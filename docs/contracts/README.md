@@ -9,8 +9,9 @@ que le code impose ou que les composants doivent vérifier.
 - Modèles immuables ; tout champ inconnu est refusé ; horodatages UTC à fuseau explicite ; `Decimal` pour prix,
   volumes et montants ; identifiants UUIDv7.
 - Maturité : `orders`, `journal`, `account`, `ledger`, `market`, `control`, `cycles`, `documents`, `compliance`,
-  `guardian`, `events` sont en **v1** (`FROZEN_V1`, 52 modèles), figés au point d'arrêt du jalon 1.0 du lot 1 ;
-  `models`, `sources`, `lab` sont des **brouillons v0** (`DRAFT_V0`, 12 modèles), figés au début des lots 2 et 3.
+  `guardian`, `events` sont en **v1** (`FROZEN_V1`, 55 modèles), figés au point d'arrêt du jalon 1.0 du lot 1 ;
+  `models`, `sources`, `lab` sont des **brouillons v0** (`DRAFT_V0`, 15 modèles avec `portfolio`), figés au début
+  des lots 2 et 3 ; `portfolio` est figé avec les rapports consolidés (ADR 0030).
   Corrections C1 à C8 intégrées avant le gel : ADR 0022.
 - Signatures : forme canonique, en-tête signé (type, version, clé), enveloppe Ed25519 vérifiée avant lecture, rotation
   par `key_id` : ADR 0023 (`traderia.core.signing`).
@@ -76,6 +77,8 @@ SENDING --(coupure, délai, redémarrage)--> UNKNOWN --(réconciliation)--> FILL
 | Contrat | Producteur | Consommateur | Transport | Invariants |
 | --- | --- | --- | --- | --- |
 | `Mandate` | Propriétaire (`SignedEnvelope` Ed25519 hors du VPS) | Risk Engine, Compliance Engine, cycles | Fichier signé, copie en table `mandates` | Version et version remplacée chaînées ; échéance obligatoire (366 jours au plus) ; un seul compte en réel ; règles du gardien incluses ; changement autre qu'un resserrement : effet 24 h après réception (ADR 0023) ; réel offensif sans certificat refusé quelle que soit la signature ; réel sans budget total de perte refusé ; aucune remise à niveau automatique en réel ; plafond absolu de 50 % |
+| `GlobalLossBudget` | Propriétaire (`SignedEnvelope` Ed25519, clé `owner-*`) | Risk Engine | Fichier signé, copie en table `global_loss_budgets` | Ne nomme aucun mandat : couvre tous les mandats réels, présents et futurs ; versions chaînées ; baisse immédiate, toute autre modification après 24 h ; `real_loss_budget_refusals` : budget global exigé en réel, budget de chaque mandat et somme des budgets des mandats réels au plus égaux au plafond, un mandat réel par compte (ADR 0030) |
+| `GlobalLossBudgetState`, `MandateLossConsumption` | Risk Engine | Contrôle, rapports, interface | Table `global_loss_budget_states` | Consommation = somme des consommations de chaque mandat réel, mandats clos compris, sans compensation par les gains ; un mandat compté une fois ; plafond atteint : verrou `exhausted_at` sur tous les comptes réels |
 | `SignedEnvelope` | CLI du propriétaire | Tout service qui charge un document signé | Fichier | Type, version de contrat, clé et instant signés ; rôle de la clé imposé par type (`owner-*`, `gate-*`) ; charge déjà canonique ; signature vérifiée avant lecture ; charge identique au document validé |
 | `RearmDocument` | Propriétaire | Contrôle | Enveloppe signée | Vise un arrêt d'urgence précis ; validité de 24 h au plus |
 | `RealUnlockDocument` | Propriétaire | Contrôle | Enveloppe signée | Contrat et refus seulement : inutilisable tant que `REAL_TRADING_AVAILABLE` est faux ; aucun exemplaire dans le dépôt (ADR 0026) |
@@ -137,6 +140,14 @@ Adaptateur = classe qui déclare un `SourceDescriptor` et produit des `SourceIte
 `ExperimentSpec` (préenregistrement avant tout lancement), `ExperimentResult` (y compris négatif), `StrategySpec`
 (version figée, statut de validation), `KnowledgeEntry` (connaissance avec preuves). Rôles de base : le laboratoire
 écrit dans le schéma `lab` ; il lit les données de marché et le journal des trades par des vues en lecture seule.
+
+## Vue consolidée des expériences (brouillon v0, ADR 0030)
+
+| Contrat | Producteur | Consommateur | Transport | Invariants |
+| --- | --- | --- | --- | --- |
+| `CostEntry` | Passerelle de modèles, registre des abonnements, propriétaire (factures) | Rapports | Table `costs` | Coût direct (`EXPERIMENT`, une expérience nommée) ou partagé (`SHARED`, aucune) ; trois postes de REFERENCE §20.1 (abonnements, IA, infrastructure) ; estimation signalée |
+| `TradingExperimentResult` | Gestionnaire de cycles (registre de l'expérience) | Rapports, interface | Inclus dans le suivant | Une expérience = un compte, un mandat, son capital et son budget ; comparaison sur le résultat diminué des coûts directs |
+| `PortfolioReport` | Rapports | Propriétaire, interface | Table `portfolio_reports` | Expériences et comptes uniques ; provenance unique (jamais démo et réel ensemble) ; chaque coût compté une fois et inclus dans la période ; coûts directs d'une expérience = somme de ses écritures ; total = directs + partagés ; aucune mutualisation de capital ni de budget |
 
 ## Journal d'audit et alertes
 

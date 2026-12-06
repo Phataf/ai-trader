@@ -1,0 +1,57 @@
+{
+  "additionalProperties": false,
+  "description": "Consommation du budget de perte d'un mandat réel, lue dans son registre (``MandateLedgerState``).",
+  "properties": {
+    "account_ref": {
+      "maxLength": 40,
+      "minLength": 3,
+      "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+      "title": "Account Ref",
+      "type": "string"
+    },
+    "active": {
+      "title": "Active",
+      "type": "boolean"
+    },
+    "loss_budget_consumed": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Loss Budget Consumed"
+    },
+    "mandate_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Mandate Id",
+      "type": "string"
+    },
+    "open_risk": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Open Risk"
+    }
+  },
+  "required": [
+    "mandate_id",
+    "account_ref",
+    "loss_budget_consumed",
+    "active"
+  ],
+  "title": "MandateLossConsumption",
+  "type": "object"
+}

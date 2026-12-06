@@ -1,0 +1,95 @@
+{
+  "$defs": {
+    "CostCategory": {
+      "description": "Postes de fonctionnement de REFERENCE §20.1 (hors coûts de transaction, déjà dans les résultats de trading).",
+      "enum": [
+        "SUBSCRIPTION",
+        "AI_MODEL",
+        "INFRASTRUCTURE"
+      ],
+      "title": "CostCategory",
+      "type": "string"
+    },
+    "CostScope": {
+      "enum": [
+        "EXPERIMENT",
+        "SHARED"
+      ],
+      "title": "CostScope",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Coût de fonctionnement constaté (facture) ou estimé, sur une période.",
+  "properties": {
+    "amount_usd": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Amount Usd"
+    },
+    "category": {
+      "$ref": "#/$defs/CostCategory"
+    },
+    "cost_id": {
+      "format": "uuid",
+      "title": "Cost Id",
+      "type": "string"
+    },
+    "estimated": {
+      "default": false,
+      "title": "Estimated",
+      "type": "boolean"
+    },
+    "experiment_id": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Experiment Id"
+    },
+    "period_end": {
+      "format": "date-time",
+      "title": "Period End",
+      "type": "string"
+    },
+    "period_start": {
+      "format": "date-time",
+      "title": "Period Start",
+      "type": "string"
+    },
+    "scope": {
+      "$ref": "#/$defs/CostScope"
+    },
+    "source": {
+      "maxLength": 500,
+      "title": "Source",
+      "type": "string"
+    }
+  },
+  "required": [
+    "cost_id",
+    "category",
+    "scope",
+    "period_start",
+    "period_end",
+    "amount_usd",
+    "source"
+  ],
+  "title": "CostEntry",
+  "type": "object"
+}
