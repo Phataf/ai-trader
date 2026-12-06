@@ -1,21 +1,22 @@
 # Avancement du projet
 
-À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). Mis à jour le 2026-12-06 (fin
-du jalon 1.1).
+À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). Mis à jour le 2026-12-06
+(finalisation du jalon 1.1 après validation du propriétaire).
 
 ## Où en est-on
 
 | Élément | État |
 | --- | --- |
-| Version | **0.3.0** sur `main` (`0dd72c1`) : contrats v1 figés (55 modèles), ADR 0022 à 0030 acceptées |
+| Version | **0.3.0** sur `main` : contrats v1 figés (55 modèles), ADR 0022 à 0030 acceptées ; PR n°5 (Gitleaks v3) fusionnée |
 | Lot en cours | Lot 1 — socle d'exécution et collecte en démo |
-| Jalon en cours | **1.1 — configuration, coffre-fort, horloge, journaux, audit, CLI** : les huit étapes sont réalisées ; en attente de revue et de fusion par le propriétaire |
-| Branche | `lot1/jalon-1.1` (depuis `main` = `0dd72c1`). La PR du jalon 1.1 est à fusionner par le propriétaire après CI verte |
-| Autres PR | PR n°4 (gel) fusionnée par le propriétaire le 2026-12-06 à 13:26:35 UTC. **PR n°5** (Gitleaks v3) : CI verte, fusionnable, en attente du propriétaire |
+| Jalon en cours | **1.1 — configuration, coffre-fort, horloge, journaux, audit, CLI** : validé par le propriétaire ; corrections du 2026-12-06 faites ; fusion de la PR n°6 par le propriétaire |
+| Branche | `lot1/jalon-1.1`, alignée sur `main` après la fusion de la PR n°5 ; **PR n°6** à fusionner par le propriétaire après trois contrôles verts sur le dernier commit |
+| Autres PR | PR n°4 (gel) fusionnée le 2026-12-06 à 13:26:35 UTC ; PR n°5 (Gitleaks v3) fusionnée le 2026-12-06 à 14:12:56 UTC, trois contrôles verts |
 | Protection de `main` | Ensemble de règles `main-protegee` (28869258) : PR obligatoire, trois contrôles requis sur le dernier commit, branche à jour, ni force-push ni suppression, aucun contournement, aucune approbation exigée |
 | Visibilité | Dépôt **public**. Cible choisie : GitHub Pro, puis dépôt privé. Le propriétaire vérifie son abonnement ; aucun changement de visibilité sans sa confirmation |
-| Prochain point d'arrêt | Revue du jalon 1.1, fusion de la PR, accords pour S2 (compte de service) et pour les prérequis du jalon 1.2 |
+| Prochain point d'arrêt | Fusion de la PR n°6 ; accords pour l'exécution de S2 complète (`ops/s2/s2.ps1`), WSL2 et PostgreSQL 16 ; puis jalon 1.2 (autorisé) |
 | Rapports | `docs/reports/jalon-1.1.md` ; S2 : `docs/reports/experiences/2026-12-06-S2-poste-proprietaire.md` ; jalon 1.0 : `docs/reports/jalon-1.0.md` |
+| ADR récentes | 0031 acceptée (comparaison contrôlée et recherche libre) ; 0032 acceptée (activation des mandats : démo à réception, réel avec délai de 24 heures) ; 0033 proposée (garanties des journaux chaînés, sources de vérité) |
 
 ## Jalons
 
@@ -24,8 +25,9 @@ du jalon 1.1).
 | Cadrage, kit 0.1.0 et 0.2.0 | Terminé (commit `2d99d4a`) |
 | Audit Claude Code Online | Terminé ; copie et suivi des corrections : `docs/reports/2026-12-06-audit-claude-code-online.md` |
 | 1.0 Socle du dépôt et gel des contrats | Terminé et fusionné (PR n°4, version 0.3.0) |
-| 1.1 Configuration, coffre-fort, horloge, journaux, audit, CLI | Réalisé sur `lot1/jalon-1.1` ; S2 partielle ; ADR 0031 proposée ; fusion en attente |
-| 1.2 à 1.12 | Non commencés ; plan du 1.2 : `docs/reports/jalon-1.1.md`, §6 |
+| 1.1 Configuration, coffre-fort, horloge, journaux, audit, CLI | Validé ; PR n°6 à fusionner par le propriétaire ; S2 complète outillée, exécution sur accord |
+| 1.2 Stockage | Autorisé après la fusion du 1.1 ; plan : `docs/NEXT_STEPS.md` et ADR 0033 |
+| 1.3 à 1.12 | Non commencés |
 
 ## Décisions du propriétaire consignées
 
@@ -69,9 +71,49 @@ du jalon 1.1).
     autorisations sont réunis, sans autre modification du système ; WSL2 reste inchangé jusqu'au jalon 1.2 ;
   - priorité aux composants opérationnels plutôt qu'à la prolongation du cadrage et des revues générales.
 
+- 2026-12-06 (validation du jalon 1.1 et préparation du 1.2) :
+  - fusion des PR n°5 puis n°6, dans cet ordre, par le propriétaire seulement, après Linux, Windows et Gitleaks
+    verts sur le dernier commit ;
+  - ADR 0031 acceptée. L'agent IA n'est jamais limité aux décisions des algorithmes déterministes ;
+  - activation des mandats (ADR 0032) :
+    - démo : le premier mandat et chaque nouveau mandat expérimental prennent effet à réception, après signature,
+      conformité et validité ; l'anti-rejeu et les autres contrôles restent obligatoires ;
+    - réel : délai de 24 heures pour le premier mandat et toute hausse de risque ; une baisse ou un arrêt d'urgence
+      prennent effet immédiatement ;
+    - aucun changement de mode, de mandat ou de compte ne contourne les protections du réel, qui reste verrouillé ;
+  - S2 complète : principe d'un compte local dédié et d'une tâche planifiée temporaire validé, identifiants fictifs,
+    commandes présentées avant exécution, pas de redémarrage sans autorisation, nettoyage après validation ;
+  - clé du propriétaire : espace sécurisé hors de tout dépôt, phrase de passe saisie par le propriétaire, clé privée
+    jamais dans git, chez Claude, dans un journal, sur le VPS ni accessible aux services ;
+  - échec intermittent gardé comme anomalie ouverte. Un nouvel échec touchant l'intégrité des données, le budget de
+    perte ou les signatures est bloquant jusqu'à résolution ;
+  - audit : garanties et limites documentées ; une chaîne de hachage n'est pas une garantie absolue (ADR 0033) ;
+  - actions Node 20 du job `quality` : migration autorisée, sans réduire aucune exigence ;
+  - branche locale de sauvegarde supprimable après vérification (faite, branche supprimée) ;
+  - WSL2 : inventaire et conséquences d'abord, arrêt seulement sur autorisation explicite ;
+  - jalon 1.2 autorisé après la fusion du 1.1 : PostgreSQL 16 dans Docker (port 5434, volume dédié, image épinglée,
+    1 Go, 2 processeurs) ; une seule source de vérité par catégorie de données.
+
 ## Résultats de vérification réellement exécutés (poste Windows, 2026-12-06)
 
-Jalon 1.1 (branche `lot1/jalon-1.1`, avant envoi) :
+Finalisation du jalon 1.1 (branche `lot1/jalon-1.1`, avant envoi, commit `9cf49be` plus documentation) :
+- `uv lock --check` ;
+- `pytest -m "not demo" --cov` : 447 réussis, 1 ignoré, couverture 96 % ;
+- porte de couverture : `src/traderia/control/` à 100 % de 58 branches ;
+- ruff et format propres ; mypy strict (93 fichiers) sans erreur ; lint-imports : 7 contrats respectés ;
+- 72 schémas inchangés ;
+- Gitleaks : historique `origin/main..HEAD` et dossiers du projet sans fuite ;
+- sonde S2 complète : phases `write`, `read`, `rotate`, `failures`, `cross-read` et `cleanup` sous le compte du
+  propriétaire, dans un dossier temporaire. Aucune valeur factice dans les fichiers. Ce n'est **pas** S2 complète,
+  qui exige le compte dédié.
+
+Échec de la CI de la PR n°6 sur `9a8160e`, corrigé dans `d8a6cbb` sans baisser aucun seuil :
+- Linux : couverture des branches de `control/` à 92,6 % (seuil 95 %), porte non lancée localement. Ajout de tests
+  et retrait d'une vérification morte : 100 % ;
+- Windows : `icacls` rendait 0 sans retirer l'héritage sur le runner. Remplacé par l'API Windows native, avec
+  relecture et échec fermé.
+
+Première version du jalon 1.1, avant ces corrections :
 - `uv lock --check` ;
 - `pytest -m "not demo" --cov` : 428 réussis, 1 ignoré (refus DPAPI hors Windows), couverture 96 % ;
 - ruff et format propres ; mypy strict (88 fichiers) sans erreur ; lint-imports : 7 contrats respectés ;
@@ -92,14 +134,17 @@ lint-imports (7) propres ; 70 schémas inchangés ; Gitleaks sans fuite.
 Voir `docs/NEXT_STEPS.md` pour l'ordre de traitement, et `docs/reports/jalon-1.1.md` (§4) pour les risques
 résiduels.
 
-- S2 incomplète : compte de service, session 0, isolement entre comptes, redémarrage, mot de passe (accord requis).
+- S2 incomplète : outillage prêt (`ops/s2/s2.ps1`), exécution sous le compte dédié à autoriser étape par étape.
   H-VAULT-01 n'est que partiellement vérifiée ; AC1-05 n'est pas prouvé.
-- Aucune clé publique dans `config/keys` : le propriétaire doit générer `owner-2026` hors de son dossier de profil.
-- Le dossier de profil du propriétaire est un dépôt git avec un dépôt distant : risque de validation accidentelle
-  d'un fichier sensible. À vérifier par le propriétaire.
-- Échec intermittent unique de la suite de tests, non reproduit (rapport du 1.1, §4).
-- Job CI `quality` sur des actions Node 20 (`checkout` v4.2.2, `setup-uv` v6.4.3) : mise à jour à autoriser.
-- Branche locale `backup/jalon-1.1-avant-fixup` (jamais poussée) : à supprimer avec l'accord du propriétaire.
+- Aucune clé publique dans `config/keys` : le propriétaire génère `owner-2026` dans `C:\TraderIA-Secure`
+  (`docs/runbook/cle-proprietaire.md`).
+- Le dossier de profil du propriétaire est un dépôt git lié au dépôt GitHub d'Epicure, sans aucun fichier suivi.
+  Risque : un ajout global puis un envoi publieraient le profil. Neutralisation proposée, décision du propriétaire.
+- Échec intermittent unique de la suite de tests, non reproduit. Capture automatique des échecs en place :
+  `test-artifacts/failures/` en local, artefact de CI. Tout nouvel échec touchant l'intégrité, le budget de perte ou
+  les signatures est bloquant.
+- Journaux chaînés : la restauration d'un état ancien n'est détectée qu'avec un point de contrôle conservé hors du
+  poste (ADR 0033). Automatisation prévue au jalon 1.2.
 - Terminal MetaTrader 5 et MetaEditor non installés sur le poste (procédure : `docs/runbook/install-poste-dev.md`).
 - PostgreSQL 16 du projet non démarré. Le fichier est prêt (`ops/dev/docker-compose.yml`, port 5434 ; 5433 est pris
   par le projet Epicure).

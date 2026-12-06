@@ -93,6 +93,34 @@ Détail : `docs/reports/experiences/2026-12-06-S2-poste-proprietaire.md` (preuve
 10. **Branche locale `backup/jalon-1.1-avant-fixup`** : sauvegarde d'avant la correction du faux positif (§5), jamais
     poussée. À supprimer avec votre accord.
 
+### État des risques après la validation du propriétaire (2026-12-06, finalisation)
+
+| Risque | Suite donnée |
+| --- | --- |
+| 1. S2 incomplète | Outillage complet, essayé en lecture seule sous le compte du propriétaire : `scripts/s2_full_probe.py`, `scripts/s2_lsa_rights.py`, `ops/s2/s2.ps1`. Exécution sous le compte dédié sur accord, étape par étape (`docs/runbook/experiences-s1-s3.md`). **Toujours ouvert** |
+| 2. Ancrage local | Point de contrôle externe (`seq:empreinte`) : `traderia audit verify --checkpoint`. Garanties et limites dans l'ADR 0033, proposée. Tests : modification, suppression intermédiaire, troncature de la fin, restauration d'un état ancien, réécriture cohérente du journal et de son ancre, interruption entre l'événement et l'ancre, écritures concurrentes |
+| 3. Horloge | Inchangé (jalon 1.4) |
+| 4. Premier mandat | Tranché par l'ADR 0032 : en démo, prise d'effet à réception ; en réel, 24 heures pour le premier mandat et toute hausse ; un changement de mode est refusé |
+| 5. Échec intermittent | **Ouvert.** Capture automatique de tout échec (nom, trace, graine Hypothesis, environnement, erreurs Windows, sorties rédigées) en local et en artefact de CI. Nouveaux tests : `os.replace` refusé puis repris, refus persistant sans perte de ligne confirmée, échec de l'ancre après une ligne durable, quatre processus qui rejouent la même enveloppe (une seule acceptée) |
+| 6. Profil sous git | Examiné en lecture seule : lié au dépôt GitHub d'Epicure, aucun fichier suivi ni commit. Neutralisation proposée (`docs/runbook/cle-proprietaire.md` §6). Rien n'est modifié |
+| 7. Clé publique | Espace `C:\TraderIA-Secure` préparé (droits réservés au compte, hors de tout dépôt) ; `traderia keys check` et empreinte SHA-256 ajoutés ; procédure de sauvegarde et de restauration écrite |
+| 8. Budget global | Inchangé. Le suivi garde désormais une perte enregistrée avant la prise d'effet du budget |
+| 9. Actions Node 20 | Fait : `actions/checkout` v7.0.1, `astral-sh/setup-uv` v10.4.2, `actions/upload-artifact` v7.0.2 (nouveau, échecs seulement). Toutes en Node 24, épinglées par SHA vérifié. Noms des contrôles inchangés, aucune exigence réduite |
+| 10. Branche de sauvegarde | Vérifiée, puis supprimée en local : seul écart, le renommage de trois lignes, présent dans la branche poussée |
+
+**Échec de la CI de la PR n°6** (premier envoi après la fusion de `main`), corrigé sans baisser aucun seuil :
+
+- Linux : la porte de couverture des branches de `control/` (95 %) n'avait pas été lancée localement : 92,6 %. Ajout
+  de tests de refus (clé active absente, perte antérieure au budget) et retrait d'une vérification morte : 100 %. La
+  porte fait désormais partie des contrôles locaux.
+- Windows : `icacls` rendait 0 sans retirer l'héritage sur le runner, et le test du coffre l'a vu. Les droits passent
+  par l'API Windows native : liste protégée, relecture, `AclError` si le résultat n'est pas exact. Un répertoire de
+  coffre existant ouvert à d'autres comptes est refusé.
+
+Résultats locaux après les corrections : 447 tests réussis, 1 ignoré ; couverture totale 96 % ; `control/` à 100 %
+des branches ; ruff, format, mypy strict, lint-imports (7 contrats) propres ; 72 schémas inchangés ; Gitleaks sans
+fuite.
+
 ## 5. Incident de la session : faux positif Gitleaks corrigé avant envoi
 
 Avant l'envoi, Gitleaks a signalé la règle `generic-api-key` dans `tests/unit/test_config_loading.py`, sur la

@@ -53,3 +53,12 @@ de service**, reste à vérifier.
 3. Lire la preuve ; tenter la lecture depuis le compte du propriétaire (étape 4) ; redémarrage (étape 5) ; mot de
    passe sur un compte jetable (étape 6).
 4. Supprimer la tâche et le compte de test à la fin, sur accord.
+
+## Mise à jour du 2026-12-06 (finalisation du jalon 1.1)
+
+- Les droits du coffre ne passent plus par `icacls` : ils sont posés par l'API Windows native et relus (liste
+  protégée, seul le compte courant), avec échec fermé. Sur le runner Windows de la CI, `icacls` rendait 0 sans
+  retirer l'héritage. La sonde partielle ci-dessus consignait encore la sortie d'`icacls`.
+- La suite de S2, sous un compte dédié en session 0, est outillée (`ops/s2/s2.ps1`) et attend l'accord du
+  propriétaire étape par étape. Ses preuves iront dans `docs/reports/experiences/s2-complete/`.
+

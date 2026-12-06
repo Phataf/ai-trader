@@ -17,6 +17,22 @@
 - CI : `secrets-scan` passe à `gitleaks/gitleaks-action` v3.0.0 (Node 24) et `actions/checkout` v6.1.0, épinglés par
   empreinte de commit vérifiée. Nom du contrôle, analyse de l'historique, moteur 8.29.1 et configuration inchangés.
   Détection testée hors ligne sur de faux secrets (`docs/reports/2026-12-06-migration-gitleaks-v3.md`).
+- ADR 0031 acceptée ; ADR 0032 : en démo, un mandat prend effet à réception (signature, conformité, validité,
+  anti-rejeu) ; en réel, délai de 24 heures pour le premier mandat et toute hausse de risque ; un mandat ne change
+  jamais de mode.
+- Coffre : droits NTFS posés par l'API Windows native et relus (échec fermé) ; répertoire ouvert à d'autres comptes
+  refusé.
+- Journaux chaînés : point de contrôle externe `seq:empreinte` (`traderia audit verify --checkpoint`), seul moyen de
+  détecter la restauration d'un état ancien ; garanties, limites et sources de vérité du jalon 1.2 (ADR 0033,
+  proposée).
+- `traderia keys check` (correspondance d'une clé restaurée) ; empreinte SHA-256 de la clé publique affichée.
+  Procédure de la clé du propriétaire : `docs/runbook/cle-proprietaire.md`.
+- Tests : capture automatique des échecs, avec sorties rédigées, en local et en artefact de CI ; reprises de
+  `os.replace` et enregistrements concurrents testés.
+- CI : job `quality` sur `actions/checkout` v7.0.1 et `astral-sh/setup-uv` v10.4.2 (Node 24, épinglés par SHA) ;
+  `actions/upload-artifact` v7.0.2 pour les échecs.
+- S2 complète outillée (`ops/s2/s2.ps1`, sondes `scripts/s2_full_probe.py` et `scripts/s2_lsa_rights.py`) ; rien
+  n'est exécuté sans l'accord du propriétaire.
 
 ## 0.3.0 — contrats v1 figés, jalon 1.0 du lot 1 (2026-12-06)
 
