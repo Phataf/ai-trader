@@ -1,0 +1,36 @@
+# Mandat de mesure pour l'approche hybride (démo B, lot 3) : signaux quantitatifs, l'IA filtre et ajuste.
+# Expérience indépendante (ADR 0030) : son compte, son mandat, ses 100 USD virtuels et son budget de perte ; une perte
+# des expériences A ou C ne réduit jamais son capital ni son budget, et inversement.
+mandate_id: hybrid-demo
+version: 1
+mode: DEMO
+account_refs: [xm-demo-b]
+issued_at: "2026-12-06T00:00:00Z"     # date de rédaction déclarée (informative)
+valid_from: "2027-01-04T00:00:00Z"
+valid_until: "2027-04-05T00:00:00Z"   # tout mandat expire (366 jours au plus) ; renouvellement = version suivante
+limits:
+  risk_per_trade: "0.02"
+  max_positions: 2
+  max_trades_per_day: 10
+cycle:
+  kind: CONTINUOUS
+  capital_reference: "100"
+  capital_policy: FIXED
+  resume_after_loss_limit: OWNER
+targets:
+  thresholds_pct: ["25", "50", "100", "200"]
+  on_target: CONTINUE
+sizing:
+  base: CAPPED_CAPITAL
+  cap_multiple: "1"
+holding:
+  allowed_horizons: [INTRADAY, SWING]
+  weekend_positions_allowed: false
+  news_blackout_minutes: 15
+reporting:
+  reports: [WEEKLY, MONTHLY]
+loss_budget:
+  total_usd: "100"            # exemple à confirmer par le propriétaire : budget propre à l'expérience B
+allowed_asset_classes: [FX_MAJOR, METAL]
+allowed_approaches: [HYBRID]
+# La signature n'est pas dans ce fichier : la CLI produit une enveloppe signée (ADR 0023), clé owner-2026.

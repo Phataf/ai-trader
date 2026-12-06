@@ -1,0 +1,307 @@
+{
+  "$defs": {
+    "Approach": {
+      "enum": [
+        "DETERMINISTIC",
+        "HYBRID",
+        "AGENT",
+        "ACCEPTANCE_TEST"
+      ],
+      "title": "Approach",
+      "type": "string"
+    },
+    "CostCategory": {
+      "description": "Postes de fonctionnement de REFERENCE §20.1 (hors coûts de transaction, déjà dans les résultats de trading).",
+      "enum": [
+        "SUBSCRIPTION",
+        "AI_MODEL",
+        "INFRASTRUCTURE"
+      ],
+      "title": "CostCategory",
+      "type": "string"
+    },
+    "CostEntry": {
+      "additionalProperties": false,
+      "description": "Coût de fonctionnement constaté (facture) ou estimé, sur une période.",
+      "properties": {
+        "amount_usd": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Amount Usd"
+        },
+        "category": {
+          "$ref": "#/$defs/CostCategory"
+        },
+        "cost_id": {
+          "format": "uuid",
+          "title": "Cost Id",
+          "type": "string"
+        },
+        "estimated": {
+          "default": false,
+          "title": "Estimated",
+          "type": "boolean"
+        },
+        "experiment_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 2,
+              "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Experiment Id"
+        },
+        "period_end": {
+          "format": "date-time",
+          "title": "Period End",
+          "type": "string"
+        },
+        "period_start": {
+          "format": "date-time",
+          "title": "Period Start",
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/CostScope"
+        },
+        "source": {
+          "maxLength": 500,
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cost_id",
+        "category",
+        "scope",
+        "period_start",
+        "period_end",
+        "amount_usd",
+        "source"
+      ],
+      "title": "CostEntry",
+      "type": "object"
+    },
+    "CostScope": {
+      "enum": [
+        "EXPERIMENT",
+        "SHARED"
+      ],
+      "title": "CostScope",
+      "type": "string"
+    },
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "TradingExperimentResult": {
+      "additionalProperties": false,
+      "description": "Résultat d'une expérience sur la période, tiré de son registre (``MandateLedgerState``, ``CycleClosure``).",
+      "properties": {
+        "account_ref": {
+          "maxLength": 40,
+          "minLength": 3,
+          "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+          "title": "Account Ref",
+          "type": "string"
+        },
+        "approach": {
+          "$ref": "#/$defs/Approach"
+        },
+        "capital_reference": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Capital Reference"
+        },
+        "data_origin": {
+          "$ref": "#/$defs/DataOrigin"
+        },
+        "direct_costs_usd": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "0",
+          "title": "Direct Costs Usd"
+        },
+        "experiment_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Experiment Id",
+          "type": "string"
+        },
+        "loss_budget_consumed": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Loss Budget Consumed"
+        },
+        "loss_budget_total": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Loss Budget Total"
+        },
+        "mandate_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Mandate Id",
+          "type": "string"
+        },
+        "max_drawdown": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Max Drawdown"
+        },
+        "trades": {
+          "minimum": 0,
+          "title": "Trades",
+          "type": "integer"
+        },
+        "trading_result": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Trading Result"
+        },
+        "unrealized_end": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Unrealized End"
+        }
+      },
+      "required": [
+        "experiment_id",
+        "approach",
+        "mandate_id",
+        "account_ref",
+        "capital_reference",
+        "trading_result",
+        "unrealized_end",
+        "max_drawdown",
+        "loss_budget_consumed",
+        "trades",
+        "data_origin"
+      ],
+      "title": "TradingExperimentResult",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Rapport consolidé d'une période : résultats par expérience, coûts directs et partagés, résultat net du projet.\n\nIl ne mélange jamais les provenances : toutes les expériences d'un rapport ont la même ``data_origin`` (une\nexpérience de démo n'est jamais additionnée à un compte réel).",
+  "properties": {
+    "costs": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/CostEntry"
+      },
+      "title": "Costs",
+      "type": "array"
+    },
+    "experiments": {
+      "items": {
+        "$ref": "#/$defs/TradingExperimentResult"
+      },
+      "minItems": 1,
+      "title": "Experiments",
+      "type": "array"
+    },
+    "generated_at": {
+      "format": "date-time",
+      "title": "Generated At",
+      "type": "string"
+    },
+    "period_end": {
+      "format": "date-time",
+      "title": "Period End",
+      "type": "string"
+    },
+    "period_start": {
+      "format": "date-time",
+      "title": "Period Start",
+      "type": "string"
+    },
+    "report_id": {
+      "format": "uuid",
+      "title": "Report Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "report_id",
+    "generated_at",
+    "period_start",
+    "period_end",
+    "experiments"
+  ],
+  "title": "PortfolioReport",
+  "type": "object"
+}

@@ -1,4 +1,5 @@
-# Mandat de mesure M1 sur la démo, approche déterministe. À convertir et signer hors du VPS :
+# Mandat de mesure M1 sur la démo, approche déterministe : expérience A, indépendante de B et C (ADR 0030).
+# À convertir et signer hors du VPS :
 #   traderia mandate sign m1-demo.yaml --key-id owner-2026   (CLI, jalon 1.1) -> m1-demo.signed.json (enveloppe)
 # Cycle financier, reporting, horizon des stratégies, détention, fenêtres d'évaluation et budget de perte sont des
 # notions distinctes (ADR 0020) : en changer une ne modifie pas les autres.
@@ -45,7 +46,8 @@ reporting:
   reports: [WEEKLY, MONTHLY]
   timezone: UTC
 loss_budget:
-  total_usd: null             # obligatoire avant tout mandat réel ; jamais remis à zéro par un cycle (ADR 0025)
+  total_usd: "100"            # exemple à confirmer par le propriétaire : budget propre à l'expérience A (ADR 0030) ;
+                              # obligatoire avant tout mandat réel ; jamais remis à zéro par un cycle (ADR 0025)
 guardian:                     # gardien MQL5 (ADR 0027) : ferme ou réduit, jamais n'ouvre
   heartbeat_stale_seconds: 60
   on_heartbeat_stale: ALERT_ONLY

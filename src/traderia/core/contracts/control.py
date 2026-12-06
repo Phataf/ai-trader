@@ -8,6 +8,7 @@ propriétaire ne remplace jamais un certificat.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Final, Literal
@@ -330,3 +331,121 @@ class ShadowMandateResult(ContractModel):
     stop_out_emulated: bool
     data_origin: DataOrigin
     approximation_note: ShortText = "taille différente : décisions de l'agent supposées identiques"
+
+
+# --- Budget global de perte du réel (ADR 0030) ---------------------------------------------------------------------
+
+
+class GlobalLossBudget(ContractModel):
+    """Plafond global de perte du propriétaire sur **tous** les mandats réels, présents et futurs. Il circule dans une
+    ``SignedEnvelope`` signée par une clé ``owner-*`` (ADR 0023 et 0030).
+
+    Il n'énumère aucun mandat : un mandat réel créé plus tard est couvert d'office, et créer plusieurs mandats ne
+    contourne jamais la limite. Anti-rejeu comme un mandat : ``(budget_id, version)`` croît strictement ; une baisse
+    du total s'applique immédiatement, toute autre modification après 24 heures (``mandate_increase_delay_hours``).
+    Aucune version ne remet à zéro la consommation constatée (``GlobalLossBudgetState``)."""
+
+    budget_id: Slug
+    version: Annotated[int, Field(ge=1)]
+    supersedes_version: Annotated[int, Field(ge=1)] | None = None
+    issued_at: UtcDatetime  # date de rédaction déclarée par le propriétaire (informative)
+    valid_from: UtcDatetime
+    total_usd: PositiveDecimal
+
+    @model_validator(mode="after")
+    def _coherence(self) -> GlobalLossBudget:
+        if (self.version == 1) != (self.supersedes_version is None):
+            raise ValueError("seule la version 1 ne remplace aucune version")
+        if self.supersedes_version is not None and self.supersedes_version != self.version - 1:
+            raise ValueError("une version remplace exactement la version précédente")
+        return self
+
+
+def global_loss_budget_change_is_tightening(previous: GlobalLossBudget, new: GlobalLossBudget) -> bool:
+    """Vrai si ``new`` ne fait que baisser le plafond (application immédiate) ; sinon délai de 24 heures."""
+    return (
+        new.budget_id == previous.budget_id
+        and new.total_usd <= previous.total_usd
+        and new.valid_from >= previous.valid_from
+    )
+
+
+def real_loss_budget_refusals(global_budget: GlobalLossBudget | None, mandates: Sequence[Mandate]) -> tuple[str, ...]:
+    """Motifs de refus de l'ensemble des mandats réels **actifs ou en attente** face au budget global (vide = admis).
+
+    Règles (ADR 0030) : un mandat réel exige un budget global signé ; chaque budget de mandat tient dans le plafond ;
+    la somme des budgets des mandats réels tient dans le plafond (aucune démultiplication par création de mandats) ;
+    un compte réel ne porte qu'un mandat réel à la fois. Les mandats de démo ne sont pas concernés : chaque expérience
+    de démo garde son propre budget, indépendant des autres."""
+    real = [m for m in mandates if m.mode is TradingMode.REAL]
+    if not real:
+        return ()
+    if global_budget is None:
+        return ("mandat réel sans budget global de perte signé par le propriétaire",)
+    reasons: list[str] = []
+    totals = [m.loss_budget.total_usd for m in real]
+    if any(t is None for t in totals):
+        reasons.append("mandat réel sans budget total de perte")
+    known = [t for t in totals if t is not None]
+    if any(t > global_budget.total_usd for t in known):
+        reasons.append("un budget de mandat dépasse le budget global de perte")
+    if sum(known, Decimal("0")) > global_budget.total_usd:
+        reasons.append("la somme des budgets des mandats réels dépasse le budget global de perte")
+    accounts = [a for m in real for a in m.account_refs]
+    if len(accounts) != len(set(accounts)):
+        reasons.append("un compte réel porte plusieurs mandats réels")
+    return tuple(reasons)
+
+
+class MandateLossConsumption(ContractModel):
+    """Consommation du budget de perte d'un mandat réel, lue dans son registre (``MandateLedgerState``)."""
+
+    mandate_id: Slug
+    account_ref: AccountRef
+    loss_budget_consumed: NonNegativeDecimal
+    open_risk: NonNegativeDecimal = Decimal("0")  # positions encore ouvertes, même après la fin du mandat
+    active: bool  # un mandat expiré, remplacé ou arrêté reste compté : ses pertes ne s'effacent jamais
+
+
+class GlobalLossBudgetState(ContractModel):
+    """État du budget global de perte du réel, tenu par le Risk Engine (sans IA).
+
+    Consommation globale = **somme** des consommations de chaque mandat réel depuis l'ouverture du budget, mandats
+    clos compris : les gains d'un mandat ne compensent jamais les pertes d'un autre (règle prudente). Une fois le
+    plafond atteint, le verrou ``exhausted_at`` bloque toute nouvelle entrée sur tous les comptes réels ; seul un
+    nouveau budget signé, après le délai de 24 heures d'une hausse, peut le lever."""
+
+    budget_id: Slug
+    budget_version: Annotated[int, Field(ge=1)]
+    as_of: UtcDatetime
+    total_usd: PositiveDecimal
+    mandates: tuple[MandateLossConsumption, ...] = ()
+    exhausted_at: UtcDatetime | None = None
+
+    @property
+    def consumed(self) -> Decimal:
+        return sum((m.loss_budget_consumed for m in self.mandates), Decimal("0"))
+
+    @property
+    def remaining(self) -> Decimal:
+        return self.total_usd - self.consumed
+
+    @property
+    def headroom(self) -> Decimal:
+        """Ce qui reste si tous les stops ouverts sur les comptes réels étaient touchés."""
+        return self.remaining - sum((m.open_risk for m in self.mandates), Decimal("0"))
+
+    @property
+    def entries_locked(self) -> bool:
+        return self.exhausted_at is not None
+
+    @model_validator(mode="after")
+    def _coherence(self) -> GlobalLossBudgetState:
+        keys = [(m.mandate_id, m.account_ref) for m in self.mandates]
+        if len(keys) != len(set(keys)):
+            raise ValueError("un mandat n'est compté qu'une fois dans le budget global")
+        if self.consumed >= self.total_usd and self.exhausted_at is None:
+            raise ValueError("budget global atteint : le verrou exhausted_at est obligatoire")
+        if self.exhausted_at is not None and self.exhausted_at > self.as_of:
+            raise ValueError("verrou du budget global postérieur à as_of")
+        return self

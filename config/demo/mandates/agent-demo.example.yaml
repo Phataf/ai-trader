@@ -1,4 +1,5 @@
 # Mandat de mesure pour l'approche agent (démo C, lot 3) : horizons libres, cycle mensuel, aucune clôture forcée.
+# Expérience C, indépendante de A et B (ADR 0030) : son compte, son mandat, ses 100 USD virtuels, son budget de perte.
 # L'agent choisit stratégies et horizons ; la fin du mois ne ferme aucune position.
 mandate_id: agent-demo
 version: 1
@@ -31,6 +32,9 @@ holding:
   max_holding_days: 60
 reporting:
   reports: [WEEKLY, MONTHLY]
+loss_budget:
+  total_usd: "100"            # exemple à confirmer par le propriétaire : budget propre à l'expérience C (ADR 0030) ;
+                              # une remise à niveau virtuelle ne le reconstitue jamais
 allowed_asset_classes: [FX_MAJOR, FX_MINOR, METAL, INDEX, ENERGY, CRYPTO]
 allowed_approaches: [AGENT]
 # La signature n'est pas dans ce fichier : la CLI produit une enveloppe signée (ADR 0023), clé owner-2026.

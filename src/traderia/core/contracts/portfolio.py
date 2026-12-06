@@ -1,0 +1,163 @@
+"""Vue consolidée des expériences de trading et des coûts du projet (ADR 0030, REFERENCE §20.1). Brouillon v0.
+
+Chaque expérience (trader A déterministe, B hybride, C agent) tourne sur son propre compte, avec son propre mandat,
+son capital virtuel de référence et son propre budget de perte : la perte d'une expérience ne réduit jamais le capital
+ni le budget d'une autre. La vue consolidée **additionne pour informer**, elle ne mutualise rien et ne déclenche
+aucune action.
+
+Coûts : un coût **direct** (``EXPERIMENT``) appartient à une seule expérience (appels d'IA de l'agent C, par exemple) ;
+un coût **partagé** (``SHARED`` : VPS, sauvegardes, données communes) n'est attribué à aucune et n'est compté qu'une
+fois, au niveau du projet. Total des coûts = coûts directs + coûts partagés, chaque écriture une seule fois. Les coûts
+de transaction (spread, commissions, swaps, glissement) restent dans le résultat de trading de chaque expérience et ne
+sont pas repris ici.
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from enum import StrEnum
+from typing import Annotated
+from uuid import UUID
+
+from pydantic import Field, model_validator
+
+from .base import (
+    AccountRef,
+    ContractModel,
+    FiniteDecimal,
+    NonNegativeDecimal,
+    PositiveDecimal,
+    ShortText,
+    Slug,
+    UtcDatetime,
+)
+from .enums import Approach, DataOrigin
+
+
+class CostCategory(StrEnum):
+    """Postes de fonctionnement de REFERENCE §20.1 (hors coûts de transaction, déjà dans les résultats de trading)."""
+
+    SUBSCRIPTION = "SUBSCRIPTION"  # données et sources
+    AI_MODEL = "AI_MODEL"  # passerelle de modèles : jetons, appels
+    INFRASTRUCTURE = "INFRASTRUCTURE"  # VPS, sauvegardes, supervision, réseau
+
+
+class CostScope(StrEnum):
+    EXPERIMENT = "EXPERIMENT"  # coût direct d'une seule expérience
+    SHARED = "SHARED"  # coût commun, compté une seule fois au niveau du projet
+
+
+class CostEntry(ContractModel):
+    """Coût de fonctionnement constaté (facture) ou estimé, sur une période."""
+
+    cost_id: UUID
+    category: CostCategory
+    scope: CostScope
+    experiment_id: Slug | None = None  # obligatoire pour un coût direct, interdit pour un coût partagé
+    period_start: UtcDatetime
+    period_end: UtcDatetime
+    amount_usd: PositiveDecimal
+    estimated: bool = False  # une estimation est signalée comme telle dans les rapports
+    source: ShortText  # fournisseur, facture ou compteur de la passerelle de modèles
+
+    @model_validator(mode="after")
+    def _coherence(self) -> CostEntry:
+        if self.period_end <= self.period_start:
+            raise ValueError("period_end doit suivre period_start")
+        if (self.scope is CostScope.EXPERIMENT) != (self.experiment_id is not None):
+            raise ValueError("un coût direct nomme son expérience ; un coût partagé n'en nomme aucune")
+        return self
+
+
+class TradingExperimentResult(ContractModel):
+    """Résultat d'une expérience sur la période, tiré de son registre (``MandateLedgerState``, ``CycleClosure``)."""
+
+    experiment_id: Slug  # par exemple trader-a, trader-b, trader-c
+    approach: Approach
+    mandate_id: Slug
+    account_ref: AccountRef
+    capital_reference: PositiveDecimal
+    trading_result: FiniteDecimal  # réalisé + commissions + swaps + frais + variation du latent, sur la période
+    unrealized_end: FiniteDecimal
+    max_drawdown: NonNegativeDecimal
+    loss_budget_total: PositiveDecimal | None = None
+    loss_budget_consumed: NonNegativeDecimal
+    trades: Annotated[int, Field(ge=0)]
+    direct_costs_usd: NonNegativeDecimal = Decimal("0")  # somme de ses CostEntry EXPERIMENT, recalculée et vérifiée
+    data_origin: DataOrigin
+
+    @property
+    def result_after_direct_costs(self) -> Decimal:
+        """Base de la comparaison entre approches : les coûts partagés, communs à toutes, n'y entrent pas."""
+        return self.trading_result - self.direct_costs_usd
+
+
+class PortfolioReport(ContractModel):
+    """Rapport consolidé d'une période : résultats par expérience, coûts directs et partagés, résultat net du projet.
+
+    Il ne mélange jamais les provenances : toutes les expériences d'un rapport ont la même ``data_origin`` (une
+    expérience de démo n'est jamais additionnée à un compte réel)."""
+
+    report_id: UUID
+    generated_at: UtcDatetime
+    period_start: UtcDatetime
+    period_end: UtcDatetime
+    experiments: Annotated[tuple[TradingExperimentResult, ...], Field(min_length=1)]
+    costs: tuple[CostEntry, ...] = ()
+
+    @property
+    def data_origin(self) -> DataOrigin:
+        return self.experiments[0].data_origin
+
+    @property
+    def trading_result(self) -> Decimal:
+        return sum((e.trading_result for e in self.experiments), Decimal("0"))
+
+    @property
+    def direct_costs(self) -> Decimal:
+        return sum((c.amount_usd for c in self.costs if c.scope is CostScope.EXPERIMENT), Decimal("0"))
+
+    @property
+    def shared_costs(self) -> Decimal:
+        return sum((c.amount_usd for c in self.costs if c.scope is CostScope.SHARED), Decimal("0"))
+
+    @property
+    def total_costs(self) -> Decimal:
+        """Chaque écriture de coût une seule fois : directs + partagés."""
+        return sum((c.amount_usd for c in self.costs), Decimal("0"))
+
+    @property
+    def net_project_result(self) -> Decimal:
+        return self.trading_result - self.total_costs
+
+    def costs_by_category(self) -> dict[CostCategory, Decimal]:
+        totals = dict.fromkeys(CostCategory, Decimal("0"))
+        for c in self.costs:
+            totals[c.category] += c.amount_usd
+        return totals
+
+    @model_validator(mode="after")
+    def _coherence(self) -> PortfolioReport:
+        if not self.period_start < self.period_end <= self.generated_at:
+            raise ValueError("ordre attendu : début < fin de période <= génération")
+        ids = [e.experiment_id for e in self.experiments]
+        if len(ids) != len(set(ids)):
+            raise ValueError("une expérience n'apparaît qu'une fois")
+        accounts = [e.account_ref for e in self.experiments]
+        if len(accounts) != len(set(accounts)):
+            raise ValueError("chaque expérience a son propre compte")
+        if len({e.data_origin for e in self.experiments}) != 1:
+            raise ValueError("un rapport consolidé ne mélange pas les provenances")
+        cost_ids = [c.cost_id for c in self.costs]
+        if len(cost_ids) != len(set(cost_ids)):
+            raise ValueError("une écriture de coût n'est comptée qu'une fois")
+        for c in self.costs:
+            if c.period_start < self.period_start or c.period_end > self.period_end:
+                raise ValueError("un coût est rattaché à une période incluse dans celle du rapport")
+            if c.scope is CostScope.EXPERIMENT and c.experiment_id not in ids:
+                raise ValueError("un coût direct vise une expérience du rapport")
+        for e in self.experiments:
+            direct = sum((c.amount_usd for c in self.costs if c.experiment_id == e.experiment_id), Decimal("0"))
+            if e.direct_costs_usd != direct:
+                raise ValueError("coûts directs d'une expérience = somme de ses écritures de coût")
+        return self

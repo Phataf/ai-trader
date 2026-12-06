@@ -47,7 +47,22 @@ intégrées avant le gel. En attente de validation au point d'arrêt du jalon 1.
 - Poste local :
   - GitHub CLI 2.106.1 et Gitleaks 8.29.1 installés (empreintes vérifiées) ;
   - PostgreSQL 16.15 de développement sur le port 5434, le port 5433 étant pris par un autre projet ;
-  - expériences S1 à S3 préparées, non exécutées.
+  - expériences S1 à S3 réécrites selon les définitions du propriétaire (session 0 et compte de service après
+    déconnexion RDP ; `keyring` et DPAPI sous compte de service ; plusieurs processus sur un terminal), non
+    exécutées ; anciennes vérifications conservées en V1 à V3 ;
+  - `.wslconfig` sauvegardé (`.wslconfig.brvm-2026-12-06`), proposition `ops/dev/wslconfig.proposed.ini` non
+    appliquée, conséquences et restauration documentées.
+- Finalisation du jalon 1.0 (ADR 0030) :
+  - expériences de démo indépendantes A (déterministe, `xm-demo-a`), B (hybride, `xm-demo-b`, nouveau mandat
+    d'exemple `hybrid-demo`) et C (agent, `xm-demo-c`), chacune avec son budget de perte d'exemple de 100 USD ;
+  - budget global de perte du réel signé par le propriétaire (`GlobalLossBudget`, `GlobalLossBudgetState`,
+    `MandateLossConsumption`, `real_loss_budget_refusals`, `global_loss_budget_change_is_tightening`) : créer
+    plusieurs mandats réels ne contourne jamais la limite ;
+  - vue consolidée en brouillon v0 (`CostEntry`, `TradingExperimentResult`, `PortfolioReport`) : coûts directs et
+    partagés, chacun compté une fois ;
+  - `FROZEN_V1` : 55 modèles ; `DRAFT_V0` : 15 ; 70 schémas ; 31 tests ajoutés ;
+  - protection de `main` proposée (`ops/github/ruleset-main.json`, `docs/runbook/protection-branche-main.md`), non
+    appliquée.
 
 ## 0.2.0 — cycles configurables et horizons multiples (2026-12-06)
 

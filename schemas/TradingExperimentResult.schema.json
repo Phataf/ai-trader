@@ -1,0 +1,163 @@
+{
+  "$defs": {
+    "Approach": {
+      "enum": [
+        "DETERMINISTIC",
+        "HYBRID",
+        "AGENT",
+        "ACCEPTANCE_TEST"
+      ],
+      "title": "Approach",
+      "type": "string"
+    },
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Résultat d'une expérience sur la période, tiré de son registre (``MandateLedgerState``, ``CycleClosure``).",
+  "properties": {
+    "account_ref": {
+      "maxLength": 40,
+      "minLength": 3,
+      "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+      "title": "Account Ref",
+      "type": "string"
+    },
+    "approach": {
+      "$ref": "#/$defs/Approach"
+    },
+    "capital_reference": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Capital Reference"
+    },
+    "data_origin": {
+      "$ref": "#/$defs/DataOrigin"
+    },
+    "direct_costs_usd": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Direct Costs Usd"
+    },
+    "experiment_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Experiment Id",
+      "type": "string"
+    },
+    "loss_budget_consumed": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Loss Budget Consumed"
+    },
+    "loss_budget_total": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Loss Budget Total"
+    },
+    "mandate_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Mandate Id",
+      "type": "string"
+    },
+    "max_drawdown": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Max Drawdown"
+    },
+    "trades": {
+      "minimum": 0,
+      "title": "Trades",
+      "type": "integer"
+    },
+    "trading_result": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Trading Result"
+    },
+    "unrealized_end": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Unrealized End"
+    }
+  },
+  "required": [
+    "experiment_id",
+    "approach",
+    "mandate_id",
+    "account_ref",
+    "capital_reference",
+    "trading_result",
+    "unrealized_end",
+    "max_drawdown",
+    "loss_budget_consumed",
+    "trades",
+    "data_origin"
+  ],
+  "title": "TradingExperimentResult",
+  "type": "object"
+}

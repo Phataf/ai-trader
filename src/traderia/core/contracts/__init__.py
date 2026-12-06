@@ -1,7 +1,8 @@
 """Contrats d'interface entre composants (version 1).
 
 Maturité : orders, journal, ledger, account, market, control, cycles, documents, compliance, guardian, events = v1,
-figés au jalon 1.0 du lot 1 ; models, sources, lab = brouillons v0, figés au début des lots 2 et 3.
+figés au jalon 1.0 du lot 1 ; models, sources, lab = brouillons v0, figés au début des lots 2 et 3 ; portfolio =
+brouillon v0, figé avec les rapports consolidés (ADR 0030).
 Toute modification d'un contrat figé passe par une ADR et une montée de version (ADR 0022).
 """
 
@@ -16,13 +17,18 @@ from .control import (
     MAX_MANDATE_VALIDITY,
     MEASUREMENT_RISK_PER_TRADE,
     MIN_TRADES_FOR_QUALIFICATION,
+    GlobalLossBudget,
+    GlobalLossBudgetState,
     KillSwitchCommand,
     KillSwitchState,
     Mandate,
+    MandateLossConsumption,
     QualificationCertificate,
     RiskLimits,
     ShadowMandateResult,
+    global_loss_budget_change_is_tightening,
     mandate_change_is_tightening,
+    real_loss_budget_refusals,
 )
 from .cycles import (
     DEFAULT_EVALUATION_WINDOWS,
@@ -110,6 +116,7 @@ from .orders import (
     StrategyRef,
     TradeIntent,
 )
+from .portfolio import CostCategory, CostEntry, CostScope, PortfolioReport, TradingExperimentResult
 from .sources import LicenceRights, SourceContribution, SourceDescriptor, SourceItem
 
 FROZEN_V1: tuple[type[ContractModel], ...] = (
@@ -147,6 +154,9 @@ FROZEN_V1: tuple[type[ContractModel], ...] = (
     EvaluationWindows,
     TargetEvent,
     Mandate,
+    GlobalLossBudget,
+    MandateLossConsumption,
+    GlobalLossBudgetState,
     QualificationCertificate,
     SignedEnvelope,
     RearmDocument,
@@ -179,6 +189,9 @@ DRAFT_V0: tuple[type[ContractModel], ...] = (
     ExperimentResult,
     StrategySpec,
     KnowledgeEntry,
+    CostEntry,
+    TradingExperimentResult,
+    PortfolioReport,
 )
 
 __all__ = [
@@ -212,6 +225,9 @@ __all__ = [
     "ComplianceDecision",
     "ComplianceStatus",
     "ContractModel",
+    "CostCategory",
+    "CostEntry",
+    "CostScope",
     "CycleClosure",
     "CycleEndReason",
     "CycleKind",
@@ -230,6 +246,8 @@ __all__ = [
     "ExpirationMode",
     "FillingMode",
     "FinancialCycle",
+    "GlobalLossBudget",
+    "GlobalLossBudgetState",
     "GuardianConfig",
     "GuardianEvent",
     "GuardianRules",
@@ -252,12 +270,14 @@ __all__ = [
     "ManagementReason",
     "Mandate",
     "MandateLedgerState",
+    "MandateLossConsumption",
     "MarginMode",
     "ModelRegistryEntry",
     "ModelRequest",
     "ModelResponse",
     "OrderCommand",
     "OrderType",
+    "PortfolioReport",
     "PositionState",
     "PositionValuation",
     "ProfitOption",
@@ -295,12 +315,15 @@ __all__ = [
     "TradeIntent",
     "TradeRecord",
     "TradeStatus",
+    "TradingExperimentResult",
     "TradingMode",
     "TradingSession",
     "UtcDatetime",
     "ValidationStatus",
     "Weekday",
     "cumulative_net_loss",
+    "global_loss_budget_change_is_tightening",
     "loss_budget_consumed",
     "mandate_change_is_tightening",
+    "real_loss_budget_refusals",
 ]

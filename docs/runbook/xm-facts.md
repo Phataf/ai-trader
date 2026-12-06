@@ -13,11 +13,13 @@ développement (état au 2026-12-06).
 | Code | Hypothèse | Où | Conséquence si elle est fausse | Vérification prévue | État |
 | --- | --- | --- | --- | --- | --- |
 | H-ACC-01 | Les comptes MT5 de XM sont en couverture (`ACCOUNT_MARGIN_MODE = 2`) | `core/contracts/account.py` (`ALLOWED_MARGIN_MODES`) | Compte en compensation refusé (`MARGIN_MODE_NOT_ALLOWED`) ; la passerelle raisonne par ticket de position | Jalon 1.4, photographie du compte en démo | À vérifier |
-| H-ACC-02 | La devise des comptes de démo XM utilisés est l'USD : le registre est tenu dans la devise du compte et le budget de perte est exprimé en USD (`LossBudget.total_usd`) | `core/contracts/cycles.py`, `ledger.py` | Compte dans une autre devise refusé au démarrage, ou conversion explicite à décider par ADR | S1, étape 2 | À vérifier |
+| H-ACC-02 | La devise des comptes de démo XM utilisés est l'USD : le registre est tenu dans la devise du compte et le budget de perte est exprimé en USD (`LossBudget.total_usd`) | `core/contracts/cycles.py`, `ledger.py` | Compte dans une autre devise refusé au démarrage, ou conversion explicite à décider par ADR | V1, étape 2 | À vérifier |
 | H-SYM-01 | Les séances de cotation et de négociation ne sont pas exposées par le paquet Python MetaTrader5 ; le gardien les exporte (`SymbolInfoSessionQuote`, `SymbolInfoSessionTrade`) | `core/contracts/market.py` (`sessions_source`) | Si le paquet les expose, le connecteur les lit directement ; le contrat ne change pas | Jalons 1.5 et 1.8 | À vérifier |
 | H-SYM-02 | La politique de remplissage RETURN n'a pas de drapeau dans `SYMBOL_FILLING_MODE` ; son usage se décide d'après le mode d'exécution et `order_check` | `core/contracts/market.py` (`FILLING_FLAGS`) | Choix du remplissage revu ; code de retour du refus consigné | Jalon 1.7, `order_check` par symbole | À vérifier |
 | H-RATE-01 | Les sous-limites par terminal et par compte de `config/compliance.yaml` sont assez prudentes pour XM | `config/compliance.yaml` | Limites resserrées par une nouvelle configuration revue | Jalon 1.5 (collecte) et recette | À vérifier |
-| H-VAULT-01 | Le Gestionnaire d'identification Windows (keyring) fonctionne sous un compte de service sans session interactive ; sinon repli DPAPI direct | `traderia.vault` (jalon 1.1) | Repli DPAPI direct seul | Jalon 1.1 sur le poste, puis sur le VPS | À vérifier |
+| H-VAULT-01 | Le Gestionnaire d'identification Windows (keyring) fonctionne sous un compte de service sans session interactive ; sinon repli DPAPI direct | `traderia.vault` (jalon 1.1) | Repli DPAPI direct seul | S2, sur le poste puis sur le VPS | À vérifier |
+| H-MT5-01 | Le terminal MT5 et `initialize` fonctionnent en session 0 sous un compte de service Windows et restent connectés après la déconnexion RDP | `traderia.mt5` (jalon 1.4), ADR 0002 | Repli : compte d'exécution dédié et tâche planifiée dans une session utilisateur, après analyse de sécurité validée | S1, sur le poste puis sur le VPS | À vérifier |
+| H-MT5-02 | Un seul processus se connecte à un terminal donné ; un second processus se rattacherait au même terminal et pourrait le perturber (`shutdown`) | `traderia.mt5` (jalon 1.4), ADR 0003 | Verrou d'exclusivité par terminal, ou lecture partagée autorisée et documentée | S3, sur le poste puis sur le VPS | À vérifier |
 
 ## Questions du prompt du lot 1 (section 5)
 
@@ -32,10 +34,12 @@ développement (état au 2026-12-06).
 | Décalage horaire du serveur et dates des changements d'heure | — | | | |
 | Horaires par symbole, jours fériés, swaps (jour du triple swap), positions pendant le week-end | — | | | |
 | Délais de réponse d'`order_send` ; comportement pendant une déconnexion | — | | | |
-| Plusieurs processus connectés au même terminal (ADR 0003) | — | | | |
-| Gestionnaire d'identification Windows sous un compte de service (H-VAULT-01) | — | | | |
+| Plusieurs processus connectés au même terminal (ADR 0003, H-MT5-02, S3) | — | | | |
+| Gestionnaire d'identification Windows sous un compte de service (H-VAULT-01, S2) | — | | | |
+| `initialize` en session 0 sous un compte de service, après déconnexion RDP (H-MT5-01, S1) | — | | | |
 | Mode de compte rapporté (`ACCOUNT_TRADE_MODE`) pour un compte de démo XM | — | | | |
 | Expiration serveur des ordres en attente (`SYMBOL_EXPIRATION_MODE`) par symbole | — | | | |
 
-Les expériences S1 à S3 (`experiences-s1-s3.md`, non exécutées) seront faites sur le poste puis refaites sur le VPS
-avant la recette.
+Les expériences S1 à S3 (définitions du propriétaire) et les vérifications complémentaires V1 à V3
+(`experiences-s1-s3.md`, non exécutées) seront faites sur le poste puis refaites sur le VPS avant la recette. Aucune
+n'est réussie sans preuve d'exécution réelle.

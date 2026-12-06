@@ -8,7 +8,7 @@ Convention : **[contrat]** = garanti dès maintenant par la validation des modè
 **[moteur]** = exigence qui ne sera garantie que par l'implémentation d'un moteur opérationnel, à démontrer au jalon
 indiqué. Rien de ce qui relève de [moteur] n'est considéré comme validé.
 
-## 1. Synthèse des ADR 0022 à 0029
+## 1. Synthèse des ADR 0022 à 0029 (ADR 0030 : §13)
 
 | ADR | Problème résolu | Décision | Alternatives écartées | Conséquences techniques | Risques résiduels | Composants | Preuves disponibles |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -229,8 +229,9 @@ En CI (gitleaks-action, 8.29.1) : réussi sur la PR n°1, sur `main` et sur la P
 - PR n°1 : **fusionnée** dans `main` le 2026-12-06 à 11:39 UTC par le compte du propriétaire, CI verte.
 - Commits de la revue (`7e39b66`, `6ff9581`) poussés sur `lot1/jalon-1.0-contrats`, hors de `main`, sans conflit.
 - PR n°2 (https://github.com/Phataf/ai-trader/pull/2) : ouverte le 2026-12-06 après `gh auth login` par le
-  propriétaire ; fusionnable sans conflit ; CI verte ; surveillance Auto-fix activée par le propriétaire ; en attente
-  de sa décision de gel et de fusion.
+  propriétaire ; **fusionnée par le compte du propriétaire à 12:16:36 UTC** (commit de fusion `e8a88f7`). Elle
+  contenait les quatre commits de la revue (`7e39b66`, `6ff9581`, `aaa5e92`, `dc79b0c`). Le job Windows de son
+  dernier commit s'est terminé, vert, à 12:17:02 UTC, après la fusion (voir §13).
 - `main` n'exige aucune vérification avant fusion (pas de protection de branche) : réglage GitHub laissé au
   propriétaire.
 - Aucune fusion ni poussée forcée de ma part.
@@ -252,3 +253,72 @@ Voir `docs/NEXT_STEPS.md`. Ordre : tests d'abord pour le registre des versions d
 5. `traderia.observability` : structlog JSON, filtre de rédaction (faux secret injecté absent des journaux, AC1-03).
 6. Audit chaîné (`AuditEvent` et `chain_hash`), vérification de la chaîne (AC1-07 : la partie base vient en 1.2).
 7. Critères visés : AC1-04, une partie d'AC1-03, d'AC1-05 et d'AC1-07.
+
+## 13. Finalisation du jalon 1.0 (décisions du propriétaire du 2026-12-06)
+
+**PR et CI.**
+
+| Exécution | Déclencheur | Commit | Linux | Windows | Gitleaks |
+| --- | --- | --- | --- | --- | --- |
+| 47648286322 | PR n°2 | `dc79b0c` (dernier commit) | Réussie (12:16:23) | Réussie (**12:17:02**) | Réussie (12:16:19) |
+| 47648336679 | Poussée sur `main` | `e8a88f7` (fusion de la PR n°2) | Réussie | Réussie | Réussie |
+
+La PR n°2 a été fusionnée à 12:16:36 UTC, donc **26 secondes avant la fin du job Windows**. Le résultat a été vert,
+mais la fusion a précédé la fin des contrôles. GitHub n'enregistre aucune demande de fusion automatique
+(`autoMergeRequest` nul), et la fusion automatique est désactivée dans les réglages du dépôt. Le dépôt est public,
+sans protection de branche ni ensemble de règles. Une protection est proposée, non appliquée :
+`docs/runbook/protection-branche-main.md` et `ops/github/ruleset-main.json`. Elle impose :
+- une PR obligatoire ;
+- les trois contrôles requis et verts sur le dernier commit, avec une branche à jour ;
+- ni force-push ni suppression de `main` ;
+- aucun contournement, même par l'administrateur.
+
+La finalisation est sur une nouvelle branche, `lot1/jalon-1.0-finalisation` (depuis `e8a88f7`), et passe par la
+PR n°3.
+
+**Ajouts.**
+
+- **ADR 0030** : trois expériences de démo indépendantes (A `xm-demo-a` déterministe, B `xm-demo-b` hybride avec
+  le nouveau mandat d'exemple `hybrid-demo`, C `xm-demo-c` agent). Chacune a son compte, son mandat, ses 100 USD
+  virtuels et son budget de perte (exemples de 100 USD, à confirmer). Rien n'est mutualisé.
+- **Budget global de perte du réel**, contrat v1 signé par une clé `owner-*` (`GlobalLossBudget`). Il couvre d'office
+  tous les mandats réels, présents et futurs. Il refuse :
+  - un mandat réel sans budget global ;
+  - un budget de mandat ou une somme de budgets supérieurs au plafond ;
+  - deux mandats réels sur un même compte.
+
+  Sa consommation additionne celle de chaque mandat, mandats clos compris, sans compensation par les gains. Le
+  verrou est obligatoire au plafond ; une baisse s'applique immédiatement, une hausse après 24 heures.
+- **Vue consolidée** en brouillon v0 (`CostEntry`, `TradingExperimentResult`, `PortfolioReport`). Les coûts directs
+  et partagés sont comptés une fois chacun ; la comparaison se fait après coûts directs ; aucune provenance n'est
+  mélangée.
+- **S1 à S3** réécrites selon les définitions du propriétaire :
+  - S1 : session 0, compte de service, déconnexion RDP ; repli soumis à une analyse de sécurité ;
+  - S2 : `keyring` et DPAPI sous compte de service ;
+  - S3 : plusieurs processus sur un terminal.
+
+  Les anciennes vérifications sont conservées en V1 à V3. Hypothèses ajoutées : H-MT5-01 et H-MT5-02. Rien n'est
+  exécuté.
+- **WSL2** : `.wslconfig` sauvegardé octet pour octet (`.wslconfig.brvm-2026-12-06`, SHA-256 `7A92C6FE…81CD`). Le
+  fichier lui-même n'est pas modifié. Proposition : `ops/dev/wslconfig.proposed.ini`. Les conséquences par projet et
+  les procédures d'application et de restauration sont décrites (`install-poste-dev.md` §4). `autoMemoryReclaim` se
+  règle dans `[experimental]` ; sa valeur par défaut documentée est `dropCache`. Aucun redémarrage n'a été fait.
+- **PostgreSQL** : port 5434 vérifié libre le 2026-12-06 (aucune écoute, aucun conteneur). Il sera revérifié avant
+  le démarrage au jalon 1.2.
+
+**Vérifications locales après finalisation** (poste Windows, réellement exécutées) :
+- `uv lock --check` réussi ;
+- `pytest -m "not demo"` : **320 réussis** (289 + 31), couverture 98 % (`portfolio.py` et `documents.py` 100 %,
+  `control.py` 99 %) ;
+- ruff, ruff format, mypy strict et lint-imports (7 contrats) propres ;
+- 70 schémas à jour ;
+- Gitleaks : historique et modifications indexées sans fuite ; `gitleaks dir` relève 26 signalements, tous dans
+  `.venv` ; aucune exclusion ajoutée à `.gitleaks.toml`.
+
+La CI de la PR n°3 est consignée dans le compte rendu au propriétaire et sera reportée ici au commit du gel.
+
+**Critères.**
+- AC1-01 : satisfait pour les commits fusionnés ; à reconfirmer sur le dernier commit de la PR n°3.
+- AC1-02 : satisfait, sauf l'acte de gel lui-même.
+- Les autres critères gardent l'état du §9.
+

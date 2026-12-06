@@ -1,0 +1,62 @@
+{
+  "additionalProperties": false,
+  "description": "Plafond global de perte du propriétaire sur **tous** les mandats réels, présents et futurs. Il circule dans une\n``SignedEnvelope`` signée par une clé ``owner-*`` (ADR 0023 et 0030).\n\nIl n'énumère aucun mandat : un mandat réel créé plus tard est couvert d'office, et créer plusieurs mandats ne\ncontourne jamais la limite. Anti-rejeu comme un mandat : ``(budget_id, version)`` croît strictement ; une baisse\ndu total s'applique immédiatement, toute autre modification après 24 heures (``mandate_increase_delay_hours``).\nAucune version ne remet à zéro la consommation constatée (``GlobalLossBudgetState``).",
+  "properties": {
+    "budget_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Budget Id",
+      "type": "string"
+    },
+    "issued_at": {
+      "format": "date-time",
+      "title": "Issued At",
+      "type": "string"
+    },
+    "supersedes_version": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Supersedes Version"
+    },
+    "total_usd": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Total Usd"
+    },
+    "valid_from": {
+      "format": "date-time",
+      "title": "Valid From",
+      "type": "string"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "budget_id",
+    "version",
+    "issued_at",
+    "valid_from",
+    "total_usd"
+  ],
+  "title": "GlobalLossBudget",
+  "type": "object"
+}

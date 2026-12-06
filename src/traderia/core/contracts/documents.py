@@ -32,10 +32,13 @@ from .base import (
 )
 from .enums import KillSwitchLevel
 
-SignedDocumentType = Literal["Mandate", "QualificationCertificate", "RearmDocument", "RealUnlockDocument"]
+SignedDocumentType = Literal[
+    "Mandate", "GlobalLossBudget", "QualificationCertificate", "RearmDocument", "RealUnlockDocument"
+]
 
 SIGNER_ROLE_BY_DOC_TYPE: Final[dict[str, str]] = {
     "Mandate": "owner",
+    "GlobalLossBudget": "owner",
     "RearmDocument": "owner",
     "RealUnlockDocument": "owner",
     "QualificationCertificate": "gate",
