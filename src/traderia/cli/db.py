@@ -8,6 +8,8 @@
   Docker du poste ; le conteneur n'écoute que sur 127.0.0.1.
 - ``stop`` arrête le conteneur sans toucher au volume ; aucune commande n'efface le volume.
 - ``migrate`` applique les migrations, puis ouvre la connexion des rôles de service dont le secret existe.
+- ``backup``, ``restore``, ``verify`` : sauvegarde jamais écrasée, restauration dans une base neuve, vérification
+  complète ; ``ckpt-keygen`` et ``checkpoint`` : points de contrôle signés déposés hors du poste (ADR 0033).
 """
 
 from __future__ import annotations
@@ -22,8 +24,29 @@ from pathlib import Path
 from typing import Annotated, Final, Literal
 
 import typer
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from sqlalchemy import Engine
 
+from traderia.core.ports import CheckedClock, SecretValue, SystemClock
+from traderia.storage.checkpoints import (
+    KEY_ID_PATTERN,
+    CheckpointError,
+    DirectoryCheckpointSink,
+    load_checkpoint_public_keys,
+    private_key_from_secret,
+    private_key_to_secret,
+    public_key_text,
+)
 from traderia.storage.db import migrate as migrations
+from traderia.storage.db.backup import (
+    BackupError,
+    DockerTools,
+    backup,
+    publish_checkpoints,
+    read_manifest,
+    restore,
+    verify_database,
+)
 from traderia.storage.db.roles import SERVICE_ROLES
 from traderia.storage.db.settings import (
     DatabaseSecretMissingError,
@@ -92,8 +115,6 @@ def secrets_init(
         if target.exists(name):
             typer.echo(f"{name} : déjà présent, conservé")
             continue
-        from traderia.core.ports import SecretValue  # noqa: PLC0415
-
         target.set(name, SecretValue(random.token_urlsafe(32)))
         typer.echo(f"{name} : créé")
 
@@ -195,3 +216,168 @@ def status(
         typer.echo(f"Révision du schéma : {migrations.current_revision(engine) or 'aucune'}")
     finally:
         engine.dispose()
+
+
+# --- sauvegarde, restauration, vérification, points de contrôle signés (ADR 0033) --------------------------------
+
+CHECKPOINT_KEYS: Final = Path("config/keys/checkpoint")
+SinkOption = Annotated[
+    list[Path] | None,
+    typer.Option("--sink", help="Dépôt extérieur de points de contrôle (autre volume ou support) ; répétable."),
+]
+
+
+def _outside_repository(path: Path, what: str) -> Path:
+    resolved = path.resolve()
+    for parent in (resolved, *resolved.parents):
+        if (parent / ".git").exists():
+            raise _fail(f"{what} dans un dépôt git refusé : {resolved}")
+    return resolved
+
+
+def _sinks(paths: list[Path] | None) -> list[DirectoryCheckpointSink]:
+    controlled = [Path.cwd()]
+    return [
+        DirectoryCheckpointSink(_outside_repository(p, "dépôt de points de contrôle"), controlled=controlled)
+        for p in paths or []
+    ]
+
+
+def _admin_engine(settings: DatabaseSettings, store: str, directory: Path, database: str | None = None) -> Engine:
+    try:
+        return make_engine(settings, settings.admin_role, _store(store, directory), database=database)
+    except DatabaseSecretMissingError as exc:
+        raise _fail(str(exc)) from exc
+
+
+@db_app.command("ckpt-keygen")
+def ckpt_keygen(
+    key_id: Annotated[str, typer.Option("--key-id", help="Identifiant ckpt-..., par exemple ckpt-2026-12.")],
+    store: StoreOption = "auto",
+    directory: DirOption = Path("vault"),
+    public_dir: Annotated[Path, typer.Option("--public-dir")] = CHECKPOINT_KEYS,
+) -> None:
+    """Crée la clé de signature des points de contrôle : privée dans le coffre (jamais affichée), publique dans
+    ``config/keys/checkpoint``. Une clé existante n'est jamais remplacée."""
+    if not KEY_ID_PATTERN.fullmatch(key_id):
+        raise _fail("identifiant attendu : ckpt-<minuscules, chiffres, tirets>")
+    target = _store(store, directory)
+    name = f"ckpt.{key_id}"
+    public = public_dir / f"{key_id}.pub"
+    if target.exists(name) or public.exists():
+        raise _fail(f"{key_id} existe déjà : jamais remplacée")
+    key = Ed25519PrivateKey.generate()
+    public_dir.mkdir(parents=True, exist_ok=True)
+    target.set(name, SecretValue(private_key_to_secret(key)))
+    public.write_text(public_key_text(key) + "\n", encoding="ascii")
+    typer.echo(f"{key_id} : clé privée dans le coffre ({name}), clé publique {public.as_posix()}")
+
+
+@db_app.command("checkpoint")
+def checkpoint(
+    key_id: Annotated[str, typer.Option("--key-id")],
+    sink: SinkOption = None,
+    store: StoreOption = "auto",
+    directory: DirOption = Path("vault"),
+    settings_path: SettingsOption = Path("config/storage/database.yaml"),
+) -> None:
+    """Signe la tête de chaque chaîne et la dépose hors du poste contrôlé. Un recul est refusé (base restaurée ?)."""
+    if not sink:
+        raise _fail("au moins un --sink extérieur")
+    settings = load_database_settings(settings_path)
+    secrets = _store(store, directory)
+    name = f"ckpt.{key_id}"
+    if not secrets.exists(name):
+        raise _fail(f"clé {key_id} absente du coffre")
+    value = secrets.get(name).reveal()
+    key = private_key_from_secret(value if isinstance(value, str) else value.decode("ascii"))
+    engine = _admin_engine(settings, store, directory)
+    try:
+        count = publish_checkpoints(
+            engine, _sinks(sink), key=key, key_id=key_id, taken_at=CheckedClock(SystemClock()).now()
+        )
+    except CheckpointError as exc:
+        raise _fail(f"point de contrôle refusé : {exc}") from exc
+    finally:
+        engine.dispose()
+    typer.echo(f"{count} point(s) de contrôle déposé(s)")
+
+
+@db_app.command("backup")
+def backup_command(
+    out: Annotated[Path, typer.Option("--out", help="Dossier de sauvegarde, hors dépôt git.")],
+    store: StoreOption = "auto",
+    directory: DirOption = Path("vault"),
+    settings_path: SettingsOption = Path("config/storage/database.yaml"),
+) -> None:
+    """Sauvegarde complète (pg_dump du conteneur), empreinte et manifeste ; rien n'est jamais écrasé ni supprimé."""
+    settings = load_database_settings(settings_path)
+    target = _outside_repository(out, "dossier de sauvegarde")
+    engine = _admin_engine(settings, store, directory)
+    try:
+        made = backup(
+            engine,
+            DockerTools(settings.container_name, settings.admin_role),
+            settings.database,
+            target,
+            taken_at=CheckedClock(SystemClock()).now(),
+        )
+    except BackupError as exc:
+        raise _fail(str(exc)) from exc
+    finally:
+        engine.dispose()
+    typer.echo(f"Sauvegarde : {made.dump}\nManifeste : {made.manifest}\nSHA-256 : {made.sha256}")
+
+
+@db_app.command("restore")
+def restore_command(
+    manifest: Annotated[Path, typer.Argument(help="Manifeste *.manifest.json de la sauvegarde.")],
+    into: Annotated[str, typer.Option("--into", help="Base NEUVE de destination (jamais la base en service).")],
+    store: StoreOption = "auto",
+    directory: DirOption = Path("vault"),
+    settings_path: SettingsOption = Path("config/storage/database.yaml"),
+) -> None:
+    """Restaure dans une base neuve après vérification de l'empreinte ; la bascule reste un geste du propriétaire."""
+    settings = load_database_settings(settings_path)
+    if into == settings.database:
+        raise _fail("restauration par-dessus la base en service refusée")
+    admin = _admin_engine(settings, store, directory, database="postgres").execution_options(
+        isolation_level="AUTOCOMMIT"
+    )
+    try:
+        restore(DockerTools(settings.container_name, settings.admin_role), manifest, admin=admin, into=into)
+    except BackupError as exc:
+        raise _fail(str(exc)) from exc
+    finally:
+        admin.engine.dispose()
+    typer.echo(f"Restauré dans {into}. Vérifier : traderia db verify --database {into} --sink <dépôt extérieur>")
+
+
+@db_app.command("verify")
+def verify_command(  # noqa: PLR0917 - options de la ligne de commande
+    database: Annotated[str | None, typer.Option("--database")] = None,
+    manifest: Annotated[Path | None, typer.Option("--manifest")] = None,
+    sink: SinkOption = None,
+    keys_dir: Annotated[Path, typer.Option("--keys")] = CHECKPOINT_KEYS,
+    store: StoreOption = "auto",
+    directory: DirOption = Path("vault"),
+    settings_path: SettingsOption = Path("config/storage/database.yaml"),
+) -> None:
+    """Vérification complète en lecture seule ; code de sortie 2 au moindre problème (échec fermé)."""
+    settings = load_database_settings(settings_path)
+    engine = _admin_engine(settings, store, directory, database=database)
+    heads = read_manifest(manifest)["heads"] if manifest is not None else None
+    keys = load_checkpoint_public_keys(keys_dir) if keys_dir.exists() else {}
+    try:
+        report = verify_database(engine, sinks=_sinks(sink), public_keys=keys, expected_heads=heads)
+    finally:
+        engine.dispose()
+    typer.echo(
+        f"Contrats : {report.contracts_checked} ; chaînes : {report.streams_checked} ; registres comptables : "
+        f"{report.ledgers_checked} ; points de contrôle vérifiés : {report.checkpoints_verified}"
+    )
+    for problem in report.problems:
+        typer.echo(f"PROBLÈME : {problem}", err=True)
+    if not report.ok:
+        raise typer.Exit(2)
+    typer.echo("Intégrité vérifiée.")

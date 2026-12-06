@@ -28,11 +28,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Final, Protocol
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from sqlalchemy import Engine, text
 
-from traderia.storage.chained_log import ChainIntegrityError
-from traderia.storage.checkpoints import CheckpointError, CheckpointSink, verify_against_sinks
+from traderia.storage.chained_log import ChainIntegrityError, Checkpoint, Record
+from traderia.storage.checkpoints import CheckpointError, CheckpointSink, sign_checkpoint, verify_against_sinks
 from traderia.storage.db import migrate
 from traderia.storage.db.records import ContractStore, RecordIntegrityError
 from traderia.storage.db.streams import CHAIN_TABLES, PgChainedStream
@@ -234,6 +234,54 @@ class IntegrityReport:
         return not self.problems
 
 
+def _check_payloads(engine: Engine, problems: list[str]) -> int:
+    checked = 0
+    with engine.connect() as connection:
+        tables = connection.execute(
+            text(
+                "SELECT table_name FROM information_schema.columns WHERE table_schema = 'tia' "
+                "AND column_name = 'payload_sha256' ORDER BY table_name"
+            )
+        ).scalars()
+        for table in list(tables):
+            row = connection.execute(
+                text(
+                    "SELECT count(*) AS n, count(*) FILTER (WHERE encode(sha256(convert_to(payload, 'UTF8')), 'hex') "  # noqa: S608 - catalogue
+                    f"<> payload_sha256) AS bad FROM tia.{table}"
+                )
+            ).one()
+            checked += int(row.n)
+            if int(row.bad):
+                problems.append(f"{table} : {row.bad} contrat(s) différent(s) de leur empreinte")
+    return checked
+
+
+def _against_sinks(
+    records: Sequence[Record],
+    name: str,
+    sinks: Sequence[CheckpointSink],
+    public_keys: Mapping[str, Ed25519PublicKey],
+    problems: list[str],
+) -> int:
+    if not sinks:
+        return 0
+    try:
+        return len(verify_against_sinks(records, stream=name, sinks=sinks, public_keys=public_keys))
+    except CheckpointError as exc:
+        problems.append(f"{name} : point de contrôle extérieur : {exc}")
+        return 0
+
+
+def _check_heads(engine: Engine, expected: Mapping[str, Mapping[str, Any]], problems: list[str]) -> None:
+    actual = chain_heads(engine)
+    for name, head in expected.items():
+        found = actual.get(name)
+        if found is None or int(found["seq"]) < int(head["seq"]):
+            problems.append(f"{name} : plus court que le manifeste")
+        elif int(found["seq"]) == int(head["seq"]) and found["hash"] != head["hash"]:
+            problems.append(f"{name} : tête différente du manifeste")
+
+
 def verify_database(
     engine: Engine,
     *,
@@ -243,60 +291,49 @@ def verify_database(
 ) -> IntegrityReport:
     """Vérification complète, en lecture seule. Échec fermé : tout problème est rapporté, aucun n'est corrigé."""
     problems: list[str] = []
-    contracts = streams = ledgers = verified = 0
+    keys = public_keys or {}
+    contracts = _check_payloads(engine, problems)
     with engine.connect() as connection:
-        payload_tables = connection.execute(
-            text(
-                "SELECT table_name FROM information_schema.columns WHERE table_schema = 'tia' "
-                "AND column_name = 'payload_sha256' ORDER BY table_name"
-            )
-        ).scalars()
-        for table in list(payload_tables):
-            row = connection.execute(
-                text(
-                    "SELECT count(*) AS n, count(*) FILTER (WHERE encode(sha256(convert_to(payload, 'UTF8')), 'hex') "  # noqa: S608 - liste fermée
-                    f"<> payload_sha256) AS bad FROM tia.{table}"
-                )
-            ).one()
-            contracts += int(row.n)
-            if int(row.bad):
-                problems.append(f"{table} : {row.bad} contrat(s) différent(s) de leur empreinte")
         chain_streams = [
             (table, str(stream))
             for table in sorted(CHAIN_TABLES)
             for (stream,) in connection.execute(text(f"SELECT DISTINCT stream FROM tia.{table}")).all()  # noqa: S608 - liste fermée
         ]
         ledger_keys = connection.execute(text("SELECT DISTINCT account_ref, mandate_id FROM tia.ledger_entries")).all()
+    verified = 0
     for table, stream in chain_streams:
         pg_stream = PgChainedStream(engine, table, stream)
-        streams += 1
         try:
             records = pg_stream.read()
         except ChainIntegrityError as exc:  # rapporté, jamais ignoré
             problems.append(f"{pg_stream.checkpoint_id} : {exc}")
             continue
-        if sinks:
-            try:
-                verified += len(
-                    verify_against_sinks(
-                        records, stream=pg_stream.checkpoint_id, sinks=sinks, public_keys=public_keys or {}
-                    )
-                )
-            except CheckpointError as exc:
-                problems.append(f"{pg_stream.checkpoint_id} : point de contrôle extérieur : {exc}")
+        verified += _against_sinks(records, pg_stream.checkpoint_id, sinks, keys, problems)
     store = ContractStore(engine)
     for account_ref, mandate_id in ledger_keys:
-        ledgers += 1
         try:
-            store.ledger(account_ref, mandate_id)
+            entries = store.ledger(account_ref, mandate_id)
         except RecordIntegrityError as exc:
             problems.append(str(exc))
+            continue
+        records = [Record(seq=e.seq, prev=e.prev_hash, body={}, hash=str(e.hash)) for e in entries]
+        verified += _against_sinks(records, f"ledger:{account_ref}:{mandate_id}", sinks, keys, problems)
     if expected_heads is not None:
-        actual = chain_heads(engine)
-        for name, head in expected_heads.items():
-            found = actual.get(name)
-            if found is None or int(found["seq"]) < int(head["seq"]):
-                problems.append(f"{name} : plus court que le manifeste")
-            elif int(found["seq"]) == int(head["seq"]) and found["hash"] != head["hash"]:
-                problems.append(f"{name} : tête différente du manifeste")
-    return IntegrityReport(contracts, streams, ledgers, verified, tuple(problems))
+        _check_heads(engine, expected_heads, problems)
+    return IntegrityReport(contracts, len(chain_streams), len(ledger_keys), verified, tuple(problems))
+
+
+def publish_checkpoints(
+    engine: Engine, sinks: Sequence[CheckpointSink], *, key: Ed25519PrivateKey, key_id: str, taken_at: datetime
+) -> int:
+    """Signe la tête de chaque chaîne (flux et registres comptables) et la dépose dans chaque dépôt extérieur. Un dépôt
+    refuse un point de contrôle en recul : c'est le signal d'une base restaurée à un état antérieur."""
+    published = 0
+    for name, head in sorted(chain_heads(engine).items()):
+        signed = sign_checkpoint(
+            Checkpoint(int(head["seq"]), str(head["hash"])), stream=name, taken_at=taken_at, key=key, key_id=key_id
+        )
+        for sink in sinks:
+            sink.publish(signed)
+            published += 1
+    return published

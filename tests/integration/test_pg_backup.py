@@ -16,11 +16,12 @@ from sqlalchemy import Engine, create_engine, text
 from tests.factories import intent
 from tests.integration.test_pg_records import chain
 from tests.pg_support import PgTestDatabase
-from traderia.storage.checkpoints import DirectoryCheckpointSink, sign_checkpoint
+from traderia.storage.checkpoints import CheckpointError, DirectoryCheckpointSink, sign_checkpoint
 from traderia.storage.db.backup import (
     Backup,
     BackupError,
     backup,
+    publish_checkpoints,
     read_manifest,
     restore,
     sha256_file,
@@ -203,3 +204,29 @@ def test_a_tampered_contract_is_reported(db: PgTestDatabase) -> None:
             connection.execute(text("ALTER TABLE tia.trade_intents DISABLE TRIGGER USER"))
             connection.execute(text("DELETE FROM tia.trade_intents WHERE intent_id = :i"), {"i": the_intent.intent_id})
             connection.execute(text("ALTER TABLE tia.trade_intents ENABLE TRIGGER USER"))
+
+
+def test_published_checkpoints_cover_ledgers_and_refuse_a_restored_database(
+    db: PgTestDatabase, tmp_path: Path, restored: tuple[str, list[Engine]]
+) -> None:
+    control = ContractStore(db.as_role("tia_control"))
+    mandate_id = "m-" + uuid.uuid4().hex[:8]
+    entries = chain(4, mandate_id)
+    for entry in entries[:2]:
+        control.put(entry)
+    old = take(db, tmp_path / "backups")
+    for entry in entries[2:]:
+        control.put(entry)
+    key = Ed25519PrivateKey.generate()
+    keys = {"ckpt-test": key.public_key()}
+    sink = DirectoryCheckpointSink(tmp_path / "offsite", controlled=[tmp_path / "backups"])
+    assert publish_checkpoints(db.engine, [sink], key=key, key_id="ckpt-test", taken_at=TAKEN) >= 1
+    assert verify_database(db.engine, sinks=[sink], public_keys=keys).ok
+
+    name, keep = restored
+    do_restore(db, old, name)
+    engine = engine_for(db, name, keep)
+    report = verify_database(engine, sinks=[sink], public_keys=keys)
+    assert any(f"ledger:xm-demo-a:{mandate_id}" in p for p in report.problems), report.problems
+    with pytest.raises(CheckpointError, match="recul"):  # le dépôt refuse d'enregistrer l'état restauré
+        publish_checkpoints(engine, [sink], key=key, key_id="ckpt-test", taken_at=TAKEN + timedelta(hours=1))
