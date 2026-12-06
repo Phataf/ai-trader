@@ -1,6 +1,7 @@
 # ADR 0033 — Journaux chaînés : garanties, limites et source de vérité par catégorie
 
-Statut : proposée, 2026-12-06. À valider par le propriétaire avant les migrations du jalon 1.2.
+Statut : **acceptée** par le propriétaire le 2026-12-06, avec une exigence ajoutée : point de contrôle externe
+authentifiable, protégé contre la modification et indépendant du stockage contrôlé (§2.2, mise en œuvre au jalon 1.2).
 
 Complète les ADR 0004 (PostgreSQL), 0018 (audit chaîné), 0023 (anti-rejeu) et 0025 (registre comptable).
 
@@ -42,17 +43,30 @@ d'épuisement. Toute reprise vérifie donc le dernier point de contrôle externe
    - les colonnes `seq`, `prev_hash` et `hash` gardent la même règle ;
    - une contrainte d'unicité sur `seq` garantit l'absence de bifurcation ;
    - l'écriture se fait dans une transaction avec un verrou consultatif par flux.
-2. **Points de contrôle externes, quotidiens et à chaque événement critique** (arrêt d'urgence, verrou de budget,
-   enregistrement de mandat) :
-   - ils sont écrits dans la sauvegarde chiffrée hors du poste (AC1-27) ;
-   - ils sont envoyés au propriétaire dans le rapport quotidien (notification) ;
-   - au démarrage, un service compare son état au dernier point de contrôle connu ; s'ils divergent, il refuse
-     d'ouvrir de nouvelles positions et alerte.
+2. **Points de contrôle externes signés, quotidiens et à chaque événement critique** (arrêt d'urgence, verrou de
+   budget, enregistrement de mandat), mis en œuvre par `traderia.storage.checkpoints` :
+   - **authentifiables** : signature Ed25519 d'une clé de rôle `ckpt-` propre au service. Le domaine de signature
+     (`traderia.checkpoint.v1`) est distinct de celui des documents et des commandes. La clé privée est dans le
+     coffre du service et la clé publique dans `config/keys/checkpoint/`, hors du dossier des signataires de
+     documents ; les contrats v1 ne changent pas ;
+   - **protégés contre la modification** : chaque dépôt est un journal chaîné ; un point de contrôle publié ne recule
+     jamais (séquence plus basse, ou même séquence avec une autre empreinte : refus) ; un dépôt altéré est refusé ;
+   - **indépendants** : un dépôt qui recouvre un répertoire contrôlé est refusé. En exploitation, il faut au moins un
+     dépôt hors du poste (sauvegarde chiffrée hors site, AC1-27), et le point de contrôle figure dans le rapport
+     quotidien au propriétaire. Sur le poste de développement : un répertoire sur un autre support ;
+   - au démarrage, un service vérifie chaque flux contre le dernier point de contrôle de chaque dépôt. Au moindre
+     écart (signature, flux plus court, enregistrement réécrit), il refuse d'ouvrir de nouvelles positions et alerte.
+
+   Limite assumée : la clé `ckpt-` est sur le poste du service. Celui qui la détient peut signer un **nouveau** faux
+   point de contrôle, mais ne peut ni modifier ni retirer ceux déjà sortis de sa portée. La détection vaut jusqu'au
+   dernier point de contrôle copié hors du poste. La signature empêche aussi qu'un dépôt peu fiable (support
+   amovible, stockage distant) fasse accepter un point de contrôle forgé sans la clé.
 3. **Vérification périodique** des chaînes par le service de contrôle, et par la CLI à la demande.
 
 Écartés pour l'instant :
 - l'horodatage par un tiers (RFC 3161) et l'ancrage public ;
-- la signature HMAC des points de contrôle.
+- la signature HMAC des points de contrôle, remplacée par Ed25519 : la vérification n'exige que la clé publique, donc
+  aucun secret dans les dépôts ni chez qui vérifie.
 
 Ils pourront être reconsidérés au jalon 1.10 (VPS, comptes de service) si le modèle de menace l'exige.
 
@@ -82,5 +96,5 @@ Ils pourront être reconsidérés au jalon 1.10 (VPS, comptes de service) si le 
 ## Alternatives écartées
 
 - **Double écriture fichier et PostgreSQL** : deux sources concurrentes, et des écarts sans arbitre.
-- **Chaîne signée par HMAC** : la clé serait sur le même poste que le journal, donc sans gain contre un administrateur
-  local, pour une complexité de gestion de clé supplémentaire.
+- **Chaîne signée ligne par ligne** : la clé serait sur le même poste que le journal, donc sans gain contre un
+  administrateur local. Seuls les points de contrôle sortis du poste sont signés.
