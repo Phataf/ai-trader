@@ -1,33 +1,37 @@
 # Avancement du projet
 
 À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). Mis à jour le 2026-12-06
-(clôture du jalon 1.2 sur sa branche).
+(clôture du jalon 1.2 et lancement des chantiers parallèles). L'état de chaque chantier est tenu dans
+`docs/chantiers/etat-chantier-N.md` ; la coordination le reporte ici.
 
 ## Où en est-on
 
 | Élément | État |
 | --- | --- |
-| Version | **0.3.0** sur `main` ; jalon 1.1 fusionné (PR n°6, `fc145ae`) |
-| Lot en cours | Lot 1 — socle d'exécution et collecte en démo |
-| Jalon en cours | **1.2 — stockage** : terminé sur la branche, rapport `docs/reports/jalon-1.2.md` ; PR n°7 à fusionner par le propriétaire après CI verte |
-| Branche | `lot1/jalon-1.2` (depuis `fc145ae`) ; PR n°7 vers `main` ouverte le 2026-12-06, CI en cours à l'ouverture |
-| Protection de `main` | Ensemble de règles `main-protegee` (28869258) : PR obligatoire, trois contrôles requis sur le dernier commit, branche à jour, ni force-push ni suppression, aucun contournement ; le nouveau job `integration-pg` n'est pas encore requis (décision du propriétaire) |
+| Version | 0.3.0 ; jalons 1.0, 1.1 et **1.2 fusionnés** (PR n°7, `cf98422`, fusionnée par le propriétaire le 2026-12-06) |
+| CI de `main` | Verte sur `cf98422` : `quality` Linux (580 réussis, 5 ignorés : DPAPI Windows seulement) et Windows (584 réussis, 1 ignoré), `integration-pg` (**100 tests PostgreSQL exécutés, aucun ignoré**), `secrets-scan` |
+| Protection de `main` | Ensemble `main-protegee` : quatre contrôles requis (`quality` Linux et Windows, `secrets-scan`, `integration-pg`), PR obligatoire, branche à jour, ni force-push ni suppression |
+| Session de coordination | Dépôt principal ; branche `coord/lancement-chantiers` (PR de coordination à fusionner par le propriétaire) |
+| Chantiers | Prompts définitifs, worktrees et branches prêts : `docs/chantiers/README.md` |
 | Visibilité | Dépôt **public**. Cible : GitHub Pro, puis dépôt privé ; aucun changement sans confirmation du propriétaire |
-| PostgreSQL 16 | Conteneur `traderia-pg16` en marche (127.0.0.1:5434, volume dédié, image épinglée, 1 Go, 2 processeurs), base `traderia_dev` en révision `0001`, sept rôles de service ouverts ; PostgreSQL 18 inchangé |
-| Prochain point d'arrêt | Fusion de la PR n°7 (jalon 1.2) ; accords en attente (`docs/NEXT_STEPS.md`) ; lancement des chantiers parallèles (`docs/reports/jalon-1.2.md` §12) |
-| Rapports | `docs/reports/jalon-1.2.md` ; `docs/reports/jalon-1.1.md` ; S2 : `docs/reports/experiences/2026-12-06-S2-poste-proprietaire.md` |
-| ADR récentes | 0031, 0032 et **0033 acceptées** (0033 le 2026-12-06 : points de contrôle signés et extérieurs, sources de vérité) |
+| PostgreSQL 16 | Conteneur `traderia-pg16` en marche (127.0.0.1:5434), base `traderia_dev` en révision `0001` |
+| Prochain point d'arrêt | Fusion de la PR de coordination ; ouverture des sessions des chantiers 1 et 2 ; actions du propriétaire (`docs/NEXT_STEPS.md`) |
+| ADR récentes | 0031, 0032 et 0033 acceptées |
 
 ## Jalons
 
 | Jalon | État |
 | --- | --- |
 | Cadrage, kit 0.1.0 et 0.2.0 | Terminé (commit `2d99d4a`) |
-| Audit Claude Code Online | Terminé ; copie et suivi des corrections : `docs/reports/2026-12-06-audit-claude-code-online.md` |
-| 1.0 Socle du dépôt et gel des contrats | Terminé et fusionné (PR n°4, version 0.3.0) |
-| 1.1 Configuration, coffre-fort, horloge, journaux, audit, CLI | Terminé et fusionné (PR n°6) ; S2 partiellement validée |
-| 1.2 Stockage | Terminé sur `lot1/jalon-1.2` ; PR n°7 à fusionner par le propriétaire |
-| 1.3 à 1.12 | Non commencés ; chantiers parallèles proposés (`prompts/CHANTIER-*.md`) |
+| Audit Claude Code Online | Terminé ; `docs/reports/2026-12-06-audit-claude-code-online.md` |
+| 1.0 Socle du dépôt et gel des contrats | Fusionné (PR n°4, version 0.3.0) |
+| 1.1 Configuration, coffre-fort, horloge, journaux, audit, CLI | Fusionné (PR n°6) ; S2 partiellement validée |
+| 1.2 Stockage | **Fusionné (PR n°7) — jalon clos** |
+| 1.3 à 1.12 | Chantier 1 (`lot1/jalon-1.3`, worktree `tia-lot1`) ; non commencés |
+| Lot 2 (2.1 à 2.8) | Chantier 2 (`lot2/jalon-2.1`, worktree `tia-lab`) ; non commencé |
+| Lot 3 (3.1 à 3.8) | Chantier 3 (`lot3/jalon-3.1`, worktree `tia-intelligence`) ; démarrage progressif |
+| Lot 4 (4.1 à 4.7) | Chantier 4 (`lot4/jalon-4.1`, worktree `tia-interface`) ; démarrage progressif |
+| Lots 5 à 8 | Après les portes ; attribution : `docs/chantiers/COORDINATION.md` §1 |
 
 ## Décisions du propriétaire consignées
 
@@ -120,7 +124,27 @@
     ressources ; jamais plusieurs services lourds en même temps sans tenir compte des ressources du poste ;
   - aucune fusion automatique ; mode réel intégralement verrouillé ; objectif : accélérer en gardant les garanties.
 
+- 2026-12-06 (reprise après interruption, session de coordination) :
+  - améliorations des points de contrôle signés et des preuves de migration validées ; sur le poste, support
+    externe indépendant (clé USB) validé ; seuil de fraîcheur de 26 heures accepté pour cette phase, **à réévaluer
+    avant tout mode réel** ; pour le VPS, étude d'un stockage indépendant, automatisé, chiffré, versionné et
+    immuable, **sans souscription sans accord** (`docs/reports/2026-12-06-etude-checkpoints-vps.md`) ;
+  - le chantier 1 couvre tout le reste du lot 1 (1.3 à 1.12, dont 1.6) ; les interfaces critiques entre le contrôle
+    et l'AI Trader sont coordonnées par la session principale ; aucun composant d'IA ne contourne le contrôle ;
+  - `traderia.collect` intégré aux règles d'import ;
+  - démarrage : coordination, chantier 1, chantier 2 ; chantiers 3 et 4 progressivement ; Opus pour
+    l'architecture, la sécurité et les mécanismes intelligents, Sonnet quand la tâche le permet ;
+  - S2, clé `owner-2026`, WSL2 : accompagnement repris, rien sans accord ; aucune nouvelle clé si l'actuelle est
+    valide ; jamais la clé privée ni la phrase de passe ;
+  - priorité : connecteur XM, AI Research Lab, puis Market Intelligence Engine et AI Trader ; aucune fusion
+    automatique ; mode réel verrouillé.
+
 ## Résultats de vérification réellement exécutés (poste Windows, 2026-12-06)
+
+Coordination (branche `coord/lancement-chantiers`) : voir la PR de coordination et la section suivante.
+
+CI de `main` après la fusion de la PR n°7 (`cf98422`, exécution 47688020026) : quatre contrôles verts ; journaux lus :
+Windows 584 réussis et 1 ignoré, Linux 580 réussis et 5 ignorés (DPAPI), `integration-pg` 100 réussis, aucun ignoré.
 
 Jalon 1.2 (branche `lot1/jalon-1.2`, avant envoi) :
 - `pytest -m "not demo"` : 564 réussis, 1 ignoré (ordre aléatoire, plusieurs passages) ; dont 90 tests
@@ -167,22 +191,22 @@ lint-imports (7) propres ; 70 schémas inchangés ; Gitleaks sans fuite.
 
 ## Anomalies ouvertes
 
-Voir `docs/NEXT_STEPS.md` pour l'ordre de traitement, et `docs/reports/jalon-1.2.md` (§10).
+Voir `docs/NEXT_STEPS.md` pour l'ordre de traitement.
 
-- S2 partiellement validée : exécution sous le compte dédié à faire par le propriétaire, étape par étape, dans une
-  console élevée (`ops/s2/s2.ps1`) ; H-VAULT-01 et AC1-05 non prouvés ; à répéter sur le VPS.
-- Clé `owner-2026` : clé publique dans `config/keys/` ; `traderia keys check` et sauvegarde chiffrée hors ligne à faire
-  par le propriétaire (`docs/runbook/cle-proprietaire.md`).
-- Dépôt git du dossier de profil (lié à Epicure) : déplacement de `.git` vers `C:\Archives-Git\…` proposé, en attente
-  de confirmation. Effet constaté : tout dossier du profil est vu « dans un dépôt git » ; les garde-fous y refusent
-  sauvegardes et points de contrôle.
-- Écart d'application de l'ADR 0033 à confirmer : registre importé marqué `.migrated.json` et en lecture seule au lieu
-  d'un renommage `*.imported` (rapport du 1.2, §10).
-- Points de contrôle signés : commandes prêtes (`db ckpt-keygen`, `db checkpoint`, `db verify`) ; automatisation
-  quotidienne et vérification au démarrage avec les services (jalons 1.9 et 1.10).
-- Échec intermittent unique du 1.1 : non reproduit ; capture des échecs active. Tout nouvel échec touchant
-  l'intégrité, le budget de perte ou les signatures est bloquant.
-- WSL2 : paramètres validés (6 Go, 4 processeurs, 2 Go d'échange) non appliqués ; `.wslconfig` du projet BRVM
-  inchangé, sauvegardé dans `.wslconfig.brvm-2026-12-06` ; accord explicite d'arrêt de WSL2 et Docker attendu.
-- Terminal MetaTrader 5 et MetaEditor non installés (`docs/runbook/install-poste-dev.md`) ; S1 et S3, V1 à V3 non
-  exécutées ; hypothèses H-ACC-01, H-ACC-02, H-SYM-01, H-SYM-02, H-RATE-01, H-MT5-01, H-MT5-02 non vérifiées.
+- **S2 interrompue** : l'étape `Setup` a créé le compte `traderia-s2` et `C:\TraderIA-S2` (python, venv, app, sonde ;
+  2026-12-06 vers 17:10), mais aucune tâche `\TraderIA\S2-Probe` n'est visible depuis une console non élevée et
+  `evidence` est vide. `Setup` refuse de reprendre (compte existant) : diagnostic dans une console élevée, puis
+  `Cleanup` et nouveau `Setup`, ou poursuite si la tâche existe. H-VAULT-01 et AC1-05 non prouvés.
+- Clé `owner-2026` : `C:\TraderIA-Secure\owner-2026.key.pem` présente (non lue), dossier réservé au compte
+  (`is_reserved_to_current_user` : `True`), hors git ; clé publique dans `config/keys/`. `keys check`, sauvegarde
+  chiffrée sur deux supports et essai de restauration à faire par le propriétaire.
+- Écart d'application de l'ADR 0033 (marqueur `.migrated.json` au lieu d'un renommage `*.imported`) : à confirmer.
+- Points de contrôle automatiques et stockage externe du VPS : jalon 1.10 et choix du propriétaire.
+- Échec intermittent unique du 1.1 : non reproduit ; tout nouvel échec touchant l'intégrité, le budget de perte ou
+  les signatures est bloquant.
+- WSL2 : `.wslconfig` actuel du projet BRVM (10 Go, 6 processeurs, 4 Go d'échange) ; réglages validés (6 Go,
+  4 processeurs, 2 Go d'échange, récupération graduelle) non appliqués. Inventaire du 2026-12-06 : seul
+  `traderia-pg16` tourne ; Ubuntu 22.04 n'a que des services système, aucune tâche cron utilisateur ; accord
+  explicite d'arrêt attendu.
+- Terminal MetaTrader 5 et MetaEditor non installés (procédure : `docs/runbook/install-poste-dev.md` §1) ; S1, S3,
+  V1 à V3 non exécutées ; hypothèses XM non vérifiées.

@@ -1,0 +1,174 @@
+# Coordination des chantiers parallèles
+
+Tenu par la **session principale de coordination** (version du 2026-12-06). À lire par chaque session de chantier
+avant toute action, avec son prompt (`prompts/CHANTIER-*.md`) et son fichier d'état (`docs/chantiers/etat-*.md`).
+
+## 1. Attribution de tous les jalons
+
+Aucun jalon ni aucune fonctionnalité de `docs/ROADMAP.md`, `docs/ACCEPTANCE.md` et `docs/REFERENCE.md` ne reste sans
+responsable.
+
+### Lot 1 — socle d'exécution et collecte en démo
+
+| Jalon | Contenu | Responsable | État |
+| --- | --- | --- | --- |
+| 1.0 | Socle du dépôt et gel des contrats | — | Fusionné (PR n°4) |
+| 1.1 | Configuration, coffre-fort, horloge, journaux, audit, CLI | — | Fusionné (PR n°6) |
+| 1.2 | Stockage PostgreSQL, Parquet et DuckDB | — | **Fusionné (PR n°7, `cf98422`)** |
+| 1.3 | Port courtier et `FakeBroker` | Chantier 1 | À faire (1er) |
+| 1.4 | Connecteur MT5 : session, sécurité du mode, découverte | Chantier 1 | À faire |
+| 1.5 | Collecte des données XM (`traderia.collect`) | Chantier 1 | À faire |
+| 1.6 | Risk Engine, Compliance Engine, gestionnaire de cycles v1, commandes signées | **Chantier 1** (omission corrigée le 2026-12-06) | À faire |
+| 1.7 | Passerelle d'exécution | Chantier 1 | À faire |
+| 1.8 | Gardien MQL5 et arrêt d'urgence | Chantier 1 | À faire |
+| 1.9 | Notifications, API minimale, CLI, chien de garde | Chantier 1 | À faire |
+| 1.10 | Exploitation, services Windows, sauvegardes, points de contrôle automatiques | Chantier 1 | À faire |
+| 1.11 | Recette en démo (porte 1) | Chantier 1 | À faire |
+| 1.12 | Premier trader déterministe XAU-ORB au mandat M1 (AC1-35) | Chantier 1 | À faire |
+
+Si le chantier 1 devient le goulot d'étranglement, la coordination peut proposer au propriétaire de détacher 1.8
+(gardien MQL5) ou 1.9 et 1.10 dans une session de plus ; les fichiers attribués (§2) le permettent sans recouvrement.
+
+### Lots 2 à 4 — jalons définis le 2026-12-06
+
+| Lot | Jalons | Responsable | Détail |
+| --- | --- | --- | --- |
+| 2. AI Research Lab | 2.1 à 2.8 | Chantier 2 | `prompts/CHANTIER-2-research-lab.md` §3 |
+| 3. Intelligence et AI Trader | 3.1 à 3.8 | Chantier 3 | `prompts/CHANTIER-3-intelligence-ai-trader.md` §3 |
+| 4. Interface | 4.1 à 4.7 | Chantier 4 | `prompts/CHANTIER-4-interface-supervision.md` §3 |
+
+### Lots 5 à 8 — après les portes (aucun chantier ouvert)
+
+| Lot | Contenu | Responsable | Ouverture |
+| --- | --- | --- | --- |
+| 5. Démo représentative | Trois approches sur trois comptes, **évaluateur de la porte statistique**, **mandats en ombre**, modèles en ombre, témoins, comptabilité du projet en neuf postes, rapports périodiques complets | Coordination, puis un chantier 5 | Porte 1, puis portes 2 à 4 pour les ajouts |
+| 6. Réel canari | Uniquement après décision du propriétaire et conditions de l'ADR 0006 | Propriétaire et coordination | Porte technique |
+| 7. Mandat offensif réel | Paramétrage, certificat (ADR 0009) | Propriétaire | Porte statistique |
+| 8. Amélioration continue | Laboratoire permanent | Chantier 2, puis exploitation | Lot 5 |
+
+### Fonctionnalités transversales, vérifiées une à une
+
+| Fonctionnalité (source) | Jalon et responsable |
+| --- | --- |
+| Arrêt d'urgence à deux niveaux, réarmement signé (§9) | 1.8, chantier 1 |
+| Porte statistique : vérification du certificat par le Risk Engine (ADR 0009) | 1.6, chantier 1 ; évaluateur : lot 5 |
+| Budget global de perte du réel (ADR 0030) | Contrat et registre faits (1.1, 1.2) ; refus en démo dans 1.6 ; usage réel : lot 6 |
+| Points de contrôle automatiques, vérification au démarrage (ADR 0033) | 1.10, chantier 1 ; stockage externe du VPS : étude de la coordination (`docs/reports/2026-12-06-etude-checkpoints-vps.md`) |
+| Univers dynamique et éligibilité quotidienne (§14) | Découverte 1.4 et 1.5 ; éligibilité appliquée par le Risk Engine 1.6 ; choix par l'agent 3.4 |
+| Évaluation des sources et des modèles (§11, §12, §13) | Mesures : 3.2 et 3.7 ; études appariées : 2.8 |
+| Recherche documentaire (arXiv, Semantic Scholar, Crossref) | Adaptateurs de sources 3.2 ; fiches de lecture 2.7 |
+| Comptabilité du projet en neuf postes (§20.1) | Coûts : `CostEntry` 3.1 ; rapports : lot 5 |
+| Vue consolidée A/B/C sans double comptage (ADR 0030) | Données 1.6 ; affichage 4.3 |
+| Visibilité du dépôt (passage en privé) | Propriétaire |
+| S2 complète, puis S1 à S3 sur le VPS | S2 : coordination et propriétaire ; S1, S3 : chantier 1 ; VPS : 1.10 |
+
+## 2. Fichiers attribués
+
+| Chemin | Chantier 1 | Chantier 2 | Chantier 3 | Chantier 4 | Coordination |
+| --- | --- | --- | --- | --- | --- |
+| `src/traderia/mt5/`, `collect/`, `control/`, `cycles/`, `notify/` | ✔ | | | | |
+| `src/traderia/strategies/xau_orb*` | ✔ (1.12) | | | | |
+| `src/traderia/strategies/` (reste), `lab/`, `research/` | | ✔ | | | |
+| `src/traderia/models_gateway/`, `sources/`, `agent/` | | | ✔ | | |
+| `ui/`, `src/traderia/api/` (sauf `api/ops/`) | | | | ✔ | |
+| `src/traderia/api/ops/` | ✔ (1.9) | | | | |
+| `mql5/`, `ops/windows/`, `ops/vps/` | ✔ | | | | |
+| `src/traderia/cli/<module>.py` | `mt5`, `collect`, `control`, `ops` | `lab` | `models`, `sources` | — | `app.py` (une ligne d'enregistrement par module, ajoutée par le chantier) |
+| `src/traderia/core/contracts/lab.py` | | ✔ jusqu'au gel (2.1) | | | après le gel |
+| `src/traderia/core/contracts/models.py`, `sources.py` | | | ✔ jusqu'au gel (3.1, 3.2) | | après le gel |
+| `src/traderia/core/ports.py` | ✔ ajout de `BrokerPort` et des ports de marché (1.3) | | | | relecture |
+| `docs/chantiers/etat-chantier-N.md` | N = 1 | N = 2 | N = 3 | N = 4 | lecture |
+
+## 3. Fichiers transversaux (coordination seulement, ou sur accord)
+
+Un chantier qui en a besoin écrit une proposition dans son fichier d'état ; la coordination la présente au
+propriétaire, puis l'intègre (ou autorise le chantier à le faire dans une PR dédiée).
+
+- Contrats figés `src/traderia/core/contracts/` (hors brouillons attribués) : ADR, montée de version, export des
+  schémas (`scripts/export_schemas.py`).
+- `pyproject.toml` (dépendances, contrats `import-linter`, configuration des outils) et `uv.lock` : **une PR de
+  dépendance à la fois**, justifiée et épinglée ; après fusion, les autres chantiers se rebasent et relancent
+  `uv sync --locked --all-extras --group dev`.
+- Migrations Alembic (`src/traderia/storage/db/migrations/versions/`), `storage/db/roles.py`, `storage/` : registre
+  des numéros au §4.
+- `.github/workflows/`, `config/compliance.yaml`, `config/control/`, `config/keys/`, `CLAUDE.md`, `docs/adr/`,
+  `docs/PROGRESS.md`, `docs/NEXT_STEPS.md`, `CHANGELOG.md`, `docs/ROADMAP.md`, `docs/ACCEPTANCE.md`.
+
+Les chantiers ne modifient pas `PROGRESS`, `NEXT_STEPS` ni `CHANGELOG` : ils tiennent leur fichier d'état, que la
+coordination reporte à chaque intégration (cela évite les conflits sur ces fichiers).
+
+## 4. Registre des migrations
+
+Une seule migration en cours à la fois. Numéro réservé ici par la coordination, sur accord du propriétaire, avant
+toute écriture ; la migration est présentée au propriétaire avant la PR.
+
+| Numéro | Objet | Chantier | État |
+| --- | --- | --- | --- |
+| 0001 | Schéma initial (jalon 1.2) | — | Fusionnée |
+| 0002 | — | à réserver | Libre |
+
+## 5. Interfaces critiques entre le contrôle et l'IA
+
+Garanties tenues par la coordination ; toute modification passe par elle, puis par le propriétaire.
+
+1. **Entrée unique du contrôle** : `TradeIntent` et `ManagementIntent` (figés), écrits par `tia_strategy` ou
+   `tia_agent`, publiés sur `control.intents`. Aucune autre voie n'atteint le Risk Engine, le Compliance Engine, la
+   passerelle ou le terminal.
+2. **Sorties** : `RiskDecision`, `ComplianceDecision` (`CheckResult` motivés), `OrderCommand` signée HMAC par le
+   service de contrôle seul ; l'agent lit décisions et refus, jamais les commandes ni les clés.
+3. **Frontières vérifiées en CI** : import-linter (l'IA, le laboratoire et les stratégies n'importent ni
+   `traderia.control`, ni `traderia.mt5`, ni `traderia.vault`, ni `traderia.notify` ; l'IA n'importe pas
+   `traderia.collect`) ; droits PostgreSQL (tests de moindre privilège : `tia_agent` n'écrit que des intentions).
+4. **Intégrité** : le Risk Engine refuse tout nouveau risque si la dernière vérification n'est pas propre ou pas
+   fraîche (ADR 0033 §6).
+5. **Aucun mode** « debug », « simulation » ou « test » ne raccourcit la chaîne en démo.
+6. Les comparaisons A/B/C utilisent les mêmes moteurs de contrôle et les mêmes conditions (ADR 0031).
+
+## 6. Plan des dépendances
+
+```
+main (jalons 1.0 à 1.2, contrats v1, stockage)
+ ├─ Chantier 1 : 1.3 ─► 1.4 (code) ─► 1.6 ─► 1.4 (démo) ─► 1.5 ─► 1.7 ─► 1.8 ─► 1.9 ─► 1.10 ─► 1.11 (porte 1) ─► 1.12
+ ├─ Chantier 2 : 2.1 ─► 2.2 ─► 2.3 ─► 2.4 ─► 2.5 ─► 2.6 ─► 2.7 ──────────────► 2.8 (attend données XM du 1.5)
+ ├─ Chantier 3 : 3.1 ─► 3.2 ─► 3.3 ─► 3.4 ─► 3.5 ─► 3.6 ─► 3.7 ──────────────► 3.8 (attend porte 1)
+ └─ Chantier 4 : 4.1 ─► 4.2 ─► 4.3 ─► 4.4 ─► 4.5 ─► 4.6 (attend 3.6) ─► 4.7 (attend 1.9, 1.10)
+
+Croisements : 2.7 utilise les sources de 3.2 (littérature) ; 3.3 lit les régimes de 2.7 ; 3.4 lit l'éligibilité de 1.6 ;
+2.6 branche ResearchModelPort sur la passerelle 3.1 ; 4.x affiche ce que publient 1.x, 2.x, 3.x.
+```
+
+## 7. Intégration
+
+- Une PR par jalon, courte ; rebase sur `origin/main` juste avant ; CI verte sur le dernier commit (quatre contrôles
+  requis) ; **fusion par le propriétaire**, jamais automatique.
+- Ordre de fusion quand plusieurs PR sont prêtes : dépendances et contrats d'abord, puis chantier 1 (chemin
+  critique), puis 2, 3, 4. Après chaque fusion, la coordination vérifie la CI de `main`, met à jour `PROGRESS`,
+  `NEXT_STEPS`, `CHANGELOG`, et signale aux autres chantiers de se rebaser.
+- Conflit sur une ligne d'enregistrement (`cli/app.py`, `api/routers.py`) : résolu par le chantier qui se rebase ;
+  conflit sur un fichier transversal : arbitré par la coordination.
+- Une PR qui touche un fichier d'un autre chantier est refusée par la coordination, sauf accord écrit.
+
+## 8. Répartition des modèles Claude
+
+| Session | Modèle par défaut | Passer à l'autre modèle quand |
+| --- | --- | --- |
+| Coordination (architecture, ADR, interfaces, intégration, sécurité) | **Opus** | Sonnet pour la mise à jour mécanique des documents de continuité |
+| Chantier 1 | **Opus** pour 1.4 (sécurité du mode), 1.6 (contrôle), 1.7 (au plus une fois), 1.8 (gardien), 1.11 | **Sonnet** pour 1.3 (`FakeBroker`), 1.5 (collecte), 1.9 et 1.10 (services, notifications), avec relecture Opus des parties sécurité |
+| Chantier 2 | **Opus** pour 2.2, 2.4, 2.6 (méthode statistique, boucle autonome) | **Sonnet** pour 2.1, 2.3, 2.5, 2.7 (données, moteur, études), relecture Opus des tests d'anticipation |
+| Chantier 3 | **Opus** (agent, injection, incertitude, sécurité de la passerelle) | **Sonnet** pour les adaptateurs de fournisseurs et de sources (3.1, 3.2) |
+| Chantier 4 | **Sonnet** (composants, vues, API de lecture) | **Opus** pour 4.7 (passkeys, VPN, CSRF, opérations sensibles) |
+| Sous-agents de recherche dans le code | Haiku ou Sonnet | — |
+
+Économie : une session par chantier, pas de sous-agents multiples sans nécessité ; reprendre une session par ses
+documents d'état plutôt que par une longue conversation ; niveau d'effort élevé réservé aux jalons de sécurité.
+
+## 9. Ressources du poste (16 Go, i7-7700HQ, GTX 1060 3 Go)
+
+- Au plus **deux charges lourdes** à la fois parmi : terminal MT5 et collecte continue, backtest du laboratoire,
+  serveur Vite, suite complète de tests d'intégration.
+- PostgreSQL partagé (`traderia-pg16`, 1 Go au plus) ; une base jetable par session de tests (les sessions peuvent
+  tester en même temps).
+- WSL2 est aujourd'hui réglé à 10 Go (projet BRVM) : l'application des réglages validés (6 Go) libère de la mémoire
+  pour Windows, sur accord explicite (`docs/NEXT_STEPS.md`).
+- Démarrage conseillé : coordination, chantier 1, chantier 2 ; chantier 3 quand 2.2 est fusionné ou que la mémoire
+  libre dépasse 4 Go en charge ; chantier 4 ensuite.

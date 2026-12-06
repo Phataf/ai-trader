@@ -21,30 +21,91 @@ ne lancer qu'un terminal MT5 à la fois sur le poste.
 
 ## 1. MetaTrader 5 et MetaEditor (démo seulement)
 
-**Source** : la page de téléchargement officielle de XM (site `xm.com`, rubrique plateformes MT5) ou, à défaut,
-l'installateur générique de MetaQuotes (site `metatrader5.com`). Ne jamais utiliser un miroir ou un lien reçu par
-message.
+Procédure officielle du projet (version du 2026-12-06, chantier 1, jalon 1.4). Le propriétaire exécute lui-même
+chaque étape qui installe un logiciel, crée un compte ou saisit un identifiant. Aucune opération réelle : seuls des
+comptes de **démonstration** XM sont créés et utilisés.
 
-**Provenance** (PowerShell, lecture seule, avant d'exécuter l'installateur) :
+### 1.1 Disposition retenue (Windows natif)
 
-```powershell
-Get-AuthenticodeSignature "$env:USERPROFILE\Downloads\xmtrading5setup.exe" | Format-List Status, SignerCertificate
-```
+| Élément | Emplacement | Remarque |
+| --- | --- | --- |
+| Terminal de démo A (approche déterministe) | `C:\TraderIA\terminals\xm-demo-a\` | Mode portable : données, journaux et dossier `MQL5` dans ce dossier |
+| Terminaux B et C (plus tard) | `C:\TraderIA\terminals\xm-demo-b\`, `xm-demo-c\` | Un terminal et un compte de démo par expérience (ADR 0003, 0030) ; un seul lancé à la fois sur le poste |
+| Python du projet | `uv` avec CPython 3.13, extra `mt5` (`MetaTrader5`, `keyring`, `pywin32`, versions de `uv.lock`) | Déjà installé : `uv sync --locked --all-extras --group dev` |
+| Mots de passe des comptes de démo | Coffre-fort du projet (`traderia vault set`), saisie masquée par le propriétaire | Jamais dans un fichier, une configuration, un test, un journal ou la conversation |
 
-Attendu : `Status = Valid` et un certificat émis au nom de l'éditeur (MetaQuotes pour le terminal ; le nom exact
-constaté est consigné dans `xm-facts.md`). Toute autre réponse : ne pas exécuter.
+`C:\TraderIA` est hors du profil et hors de tout dépôt git. Tout s'installe sur C: (D: est plein).
 
-**Installation** (par le propriétaire) : installation standard, puis copie en **mode portable** dans un dossier dédié
-(par exemple `C:\TraderIA-dev\terminals\xm-demo-a`) lancé avec `terminal64.exe /portable`, pour isoler données,
-journaux et dossier `MQL5`. Connexion à un compte de **démo** uniquement ; les identifiants sont saisis par le
-propriétaire dans le terminal, jamais dans un fichier du dépôt ni dans la conversation.
+### 1.2 Téléchargement et provenance
 
-**Validation** :
+1. Source : page officielle de XM (rubrique plateformes, MetaTrader 5 pour Windows), adresse tapée soi-même ; à
+   défaut, l'installateur générique de MetaQuotes (`metatrader5.com`). Jamais un miroir ni un lien reçu par message.
+2. Vérification de la signature avant d'exécuter (lecture seule) :
 
-- `Aide > À propos` : version et build du terminal, consignés dans `xm-facts.md` ;
-- `Outils > Options > Expert Advisors` : trading algorithmique désactivé tant que le jalon 1.4 n'est pas atteint ;
-- MetaEditor (installé avec le terminal) compile un script vide sans erreur ;
-- depuis le dépôt, `uv run pytest -m demo --demo-account xm-demo-a` (jalon 1.4 et suivants) sur le compte de démo.
+   ```powershell
+   Get-AuthenticodeSignature "$env:USERPROFILE\Downloads\xmtrading5setup.exe" | Format-List Status, SignerCertificate
+   ```
+
+   Attendu : `Status = Valid`, certificat de l'éditeur (MetaQuotes). Nom exact du fichier et du signataire consignés
+   dans `docs/runbook/xm-facts.md`. Toute autre réponse : ne pas exécuter.
+
+### 1.3 Installation
+
+1. Lancer l'installateur ; dans « Paramètres », choisir le dossier `C:\TraderIA\terminals\xm-demo-a`. Décocher tout
+   logiciel tiers proposé.
+2. Fermer le terminal s'il s'ouvre, puis le lancer **toujours** en mode portable :
+
+   ```powershell
+   & "C:\TraderIA\terminals\xm-demo-a\terminal64.exe" /portable
+   ```
+
+3. MetaEditor est installé avec le terminal (`metaeditor64.exe`, même dossier) ; le lancer aussi avec `/portable`
+   pour qu'il utilise le dossier `MQL5` du terminal.
+4. Mises à jour : automatiques chez MetaQuotes ; le build est relevé à chaque session de travail dans `xm-facts.md`,
+   car un changement de build peut modifier le comportement du paquet Python.
+
+### 1.4 Compte de démonstration XM
+
+1. Le propriétaire ouvre lui-même un compte de **démo** MT5 sur le site de XM ou depuis le terminal
+   (`Fichier > Ouvrir un compte`) : devise USD si possible (hypothèse H-ACC-02), levier noté.
+2. Il note hors du dépôt le numéro de compte et le nom du serveur (non secrets) ; le mot de passe ne figure en clair
+   nulle part hors d'un gestionnaire de mots de passe.
+3. Connexion **dans le terminal** (`Fichier > Se connecter à un compte de trading`) ; l'onglet « Journal » doit
+   montrer un serveur de démo.
+4. Numéro et serveur vont dans la configuration de démo du jalon 1.4 ; le mot de passe va au coffre par
+   `uv run traderia vault set` (saisie masquée ; nom du secret fixé au jalon 1.4).
+5. Le connecteur vérifie avant toute action numéro, serveur, `ACCOUNT_TRADE_MODE` = démo, devise, levier et mode de
+   marge ; un compte réel est refusé (ADR 0006, 0026).
+
+### 1.5 Réglages du terminal
+
+- `Outils > Options > Expert Advisors` : **trading algorithmique désactivé** jusqu'au point d'arrêt du jalon 1.7
+  (premier ordre en démo, accord du propriétaire) ; requêtes Web désactivées.
+- Notifications push désactivées ; aucun identifiant supplémentaire enregistré.
+- Market Watch : ne rien ajouter à la main ; la découverte des instruments est faite par le connecteur.
+
+### 1.6 Validation (lecture seule)
+
+- `Aide > À propos` : version et build, consignés dans `xm-facts.md`.
+- MetaEditor compile un script vide sans erreur (`Fichier > Nouveau > Script`, puis `Compiler`).
+- Le paquet Python voit le terminal, sans identifiant transmis et sans ordre :
+
+  ```powershell
+  uv run python -c "import MetaTrader5 as mt5; ok = mt5.initialize(path=r'C:\TraderIA\terminals\xm-demo-a\terminal64.exe', portable=True); print(ok, mt5.last_error()); i = mt5.terminal_info(); print(i.build if i else None, i.trade_allowed if i else None); mt5.shutdown()"
+  ```
+
+  Attendu : `True`, le build, et `trade_allowed` à `False` tant que le trading algorithmique est désactivé. La
+  commande se rattache au compte déjà connecté dans le terminal, sans lire ni transmettre d'identifiant.
+- À partir du jalon 1.4 : `uv run pytest -m demo --demo-account xm-demo-a` sur le compte de démo.
+
+### 1.7 Suite (chantier 1)
+
+- S1 (session 0 et déconnexion RDP) et S3 (plusieurs processus sur un terminal) : `experiences-s1-s3.md`, chacune
+  sur accord, avec preuves ; puis V1 (lecture seule).
+- Hypothèses H-ACC-01, H-ACC-02, H-SYM-01, H-SYM-02, H-RATE-01, H-MT5-01, H-MT5-02 : réponses datées dans
+  `xm-facts.md` ; chaque écart devient un scénario du `FakeBroker`.
+- Reconnexion automatique, limites de requêtes (`config/compliance.yaml`) et découverte dynamique : jalons 1.4 et 1.5.
+- Sur le VPS (jalon 1.10) : même disposition, un compte de service par terminal, S1 à S3 refaites.
 
 ## 2. GitHub CLI et Gitleaks
 
