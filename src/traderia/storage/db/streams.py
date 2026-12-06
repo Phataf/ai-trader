@@ -131,6 +131,11 @@ class PgChainedStream:
     def stream(self) -> str:
         return self._stream
 
+    @property
+    def checkpoint_id(self) -> str:
+        """Identifiant du flux dans les points de contrôle signés : ``pg:<table>:<flux>``."""
+        return f"pg:{self._table}:{self._stream}"
+
     def read(self, checkpoint: Checkpoint | None = None) -> list[Record]:
         with self._engine.connect() as connection:
             records = list(_Records(connection, self._table, self._stream, self.name))

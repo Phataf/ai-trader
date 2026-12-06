@@ -24,6 +24,7 @@ from sqlalchemy.exc import OperationalError
 
 from traderia.storage.chained_log import ChainedStream
 from traderia.storage.db import migrate
+from traderia.storage.db.backup import DockerTools, LocalTools, PgTools
 from traderia.storage.db.settings import DatabaseSettings, load_database_settings, url_for
 from traderia.storage.db.streams import PgChainedStream
 
@@ -97,6 +98,43 @@ class PgTestDatabase:
             with server.connect() as connection:
                 connection.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
             server.dispose()
+
+    @contextmanager
+    def child(self) -> Iterator[PgTestDatabase]:
+        """Base jetable **migrée** et isolée des autres tests (sauvegarde, restauration, falsification)."""
+        name = "traderia_test_" + uuid.uuid4().hex[:10]
+        server = self.server()
+        try:
+            with server.connect() as connection:
+                connection.execute(text(f'CREATE DATABASE "{name}"'))
+        finally:
+            server.dispose()
+        engine = create_engine(self.url_for_database(name), hide_parameters=True, pool_pre_ping=True)
+        database = PgTestDatabase(self.settings, self.password, name, engine)
+        try:
+            migrate.upgrade(engine)
+            yield database
+        finally:
+            database.dispose()
+            self.drop_database(name)
+
+    def server(self) -> Engine:
+        """Moteur d'administration en mode AUTOCOMMIT sur la base ``postgres`` (création, suppression de bases)."""
+        return create_engine(self.url_for_database("postgres"), isolation_level="AUTOCOMMIT", hide_parameters=True)
+
+    def drop_database(self, name: str) -> None:
+        server = self.server()
+        try:
+            with server.connect() as connection:
+                connection.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+        finally:
+            server.dispose()
+
+    def tools(self) -> PgTools:
+        """Outils pg_dump et pg_restore : ceux du système en CI, ceux du conteneur sur le poste du propriétaire."""
+        if os.environ.get("TRADERIA_TEST_PG_TRUST") == "1":
+            return LocalTools(self.settings.host, self.settings.port, self.settings.admin_role, self.password)
+        return DockerTools(self.settings.container_name, self.settings.admin_role)
 
     def url_for_database(self, database: str) -> Any:
         return url_for(self.settings, self.settings.admin_role, self.password, database=database)
