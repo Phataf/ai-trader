@@ -36,11 +36,14 @@ uv run traderia doc register --type Mandate --in mandat.signed.json --registry s
 
 - Types : `Mandate`, `GlobalLossBudget`, `RearmDocument`. Un document expiré n'est pas signé ; un mandat de démo ne
   vise que des comptes `xm-demo-*`.
-- `register` tient le registre anti-rejeu : une version déjà vue, plus ancienne, qui saute une version, ou une
-  enveloppe rejouée sont refusées, y compris après un redémarrage. Un resserrement de la version en vigueur prend
-  effet immédiatement ; toute autre version, **y compris la première**, prend effet 24 heures après sa réception
-  (`mandate_increase_delay_hours`), comptées sur l'horloge du service. Pour démarrer une expérience à une date donnée,
-  enregistrez son mandat au moins 24 heures avant.
+- `register` tient le registre anti-rejeu. Il refuse, y compris après un redémarrage :
+  - une version déjà vue, plus ancienne ou qui saute une version ;
+  - une enveloppe rejouée ;
+  - un changement de mode.
+- Prise d'effet (ADR 0032) :
+  - un mandat de **démo**, première version comprise, s'active dès son enregistrement (au plus tôt à `valid_from`) ;
+  - en **réel**, la première version et toute hausse de risque s'activent 24 heures après leur réception, comptées
+    sur l'horloge du service ; un resserrement s'active immédiatement.
 
 ## Coffre-fort
 

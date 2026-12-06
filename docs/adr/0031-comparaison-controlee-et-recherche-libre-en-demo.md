@@ -1,7 +1,6 @@
 # ADR 0031 — Comparaison contrôlée A/B/C et recherche libre en démo
 
-Statut : proposée, 2026-12-06. Principes décidés par le propriétaire le 2026-12-06 ; acceptation à la fin du
-jalon 1.1.
+Statut : acceptée, 2026-12-06 (validation du propriétaire à la fin du jalon 1.1).
 
 Précise l'ADR 0030.
 
@@ -32,7 +31,12 @@ sans que ces essais faussent la comparaison.
 4. **Traçabilité.** Une campagne est versionnée. Chaque participant cite le mandat exact (identifiant et version) et
    peut citer l'empreinte de sa configuration. Les fenêtres d'évaluation sont citées par empreinte. Les contrats sont
    des brouillons v0 (`ExperimentCampaign`, `CampaignParticipant`).
-5. Aucun mandat réel ni budget réel n'est autorisé.
+5. **Indépendance et consolidation.** Chaque expérience garde son capital et son budget de perte, indépendants des
+   autres ; la vue consolidée additionne sans double comptage (ADR 0030).
+6. **Liberté de décision.** Chaque approche décide selon sa propre intelligence. L'agent IA (C) n'est jamais limité
+   aux décisions, aux signaux ou aux stratégies des algorithmes déterministes : seuls le mandat commun et les moteurs
+   de contrôle déterministes l'encadrent.
+7. Aucun mandat réel ni budget réel n'est autorisé.
 
 ## Conséquences
 
