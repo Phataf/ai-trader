@@ -11,6 +11,25 @@ Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-06 (cl
 - **Décision du propriétaire :** ajouter `integration-pg` aux contrôles requis de l'ensemble de règles
   `main-protegee` (`docs/runbook/protection-branche-main.md`). Rien n'est changé sans accord.
 
+## Reprise (2026-12-06, session interrompue par la limite d'usage)
+
+Fait sur `lot1/jalon-1.2` (PR n°7) après la validation du propriétaire :
+- CI corrigée (Ubuntu 26.04 sans `postgresql-client-16` ; tests PostgreSQL exécutés dans tous les jobs, échec si un
+  test d'intégration est ignoré) ; `integration-pg` ajouté aux contrôles requis de `main`, autres règles inchangées ;
+- `.git` du profil déplacé vers `C:\Archives-Git\profil-epicure-2026-12-06.git` (vérifié, réversible) ;
+- ADR 0033 amendée : preuve de migration persistante et signée, `open_source_of_truth` sans repli, fraîcheur des
+  points de contrôle, clés distinctes, blocage du risque ; runbook `points-de-controle.md`.
+
+Reste à faire, dans l'ordre :
+1. lire le résultat de la CI de la PR n°7 sur son dernier commit ; le propriétaire fusionne ; vérifier la CI de
+   `main` et synchroniser ;
+2. dossier de lancement des chantiers (12 points demandés) : relecture des prompts `CHANTIER-1` à `4` (constat :
+   `mt5/`, `lab/`, `agent/`, `api/` sont vides ; `traderia.collect` à ajouter aux contrats `import-linter` ; 1.6 non
+   attribué ; procédure d'installation MT5 à compléter dans `install-poste-dev.md`), branches, worktrees, commandes ;
+3. S2 (vérifier l'état du Setup avant toute répétition), clé `owner-2026` (`keys check`, sauvegarde), WSL2
+   (inventaire et plan, puis accord explicite) : accompagnement du propriétaire ;
+4. PROGRESS, CHANGELOG et rapport du 1.2 à compléter avec ces décisions.
+
 ## Accords demandés (rien n'est exécuté sans accord explicite)
 
 1. **Dépôt git du dossier de profil** (lié au dépôt GitHub d'Epicure, aucun fichier suivi) : déplacer le seul
