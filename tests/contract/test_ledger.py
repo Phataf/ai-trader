@@ -26,6 +26,7 @@ from traderia.core.contracts import (
     Side,
     loss_budget_consumed,
 )
+from traderia.core.signing import chain_hash
 
 HASH = "f" * 64
 
@@ -176,7 +177,49 @@ def test_virtual_reset_exists_only_in_demo_and_real_flows_need_a_broker_deal() -
 def test_correction_is_a_new_entry_citing_the_corrected_one() -> None:
     with pytest.raises(ValidationError, match="corrects_entry_id"):
         entry(kind=LedgerEntryKind.CORRECTION, deal_ticket=None)
-    assert entry(kind=LedgerEntryKind.CORRECTION, deal_ticket=None, corrects_entry_id=uuid4()).corrects_entry_id
+    with pytest.raises(ValidationError, match="corrected_kind"):
+        entry(kind=LedgerEntryKind.CORRECTION, deal_ticket=None, corrects_entry_id=uuid4())
+    fixed = entry(
+        kind=LedgerEntryKind.CORRECTION,
+        corrects_entry_id=uuid4(),
+        corrected_kind=LedgerEntryKind.REALIZED_PNL,
+        amount=Decimal("-0.4"),
+    )
+    assert fixed.corrects_entry_id
+
+
+def test_correction_keeps_the_family_of_the_corrected_entry() -> None:
+    perf = entry(kind=LedgerEntryKind.CORRECTION, corrects_entry_id=uuid4(), corrected_kind=LedgerEntryKind.SWAP)
+    assert perf.is_performance and not perf.is_flow
+    flow = entry(
+        kind=LedgerEntryKind.CORRECTION,
+        deal_ticket=None,
+        corrects_entry_id=uuid4(),
+        corrected_kind=LedgerEntryKind.MANUAL_DEPOSIT,
+    )
+    assert flow.is_flow and not flow.is_performance
+    for target in (LedgerEntryKind.CORRECTION, LedgerEntryKind.OPENING_CAPITAL):
+        with pytest.raises(ValidationError, match="écriture d'origine"):
+            entry(kind=LedgerEntryKind.CORRECTION, corrects_entry_id=uuid4(), corrected_kind=target)
+    with pytest.raises(ValidationError, match="corrected_kind"):
+        entry(corrected_kind=LedgerEntryKind.SWAP)
+
+
+def test_entries_record_past_facts_only() -> None:
+    with pytest.raises(ValidationError, match="effective_at"):
+        entry(effective_at=NOW + timedelta(seconds=1))
+    assert entry(effective_at=NOW - timedelta(days=2)).effective_at < NOW
+
+
+def test_ledger_chain_hash_links_each_entry_to_the_previous_one() -> None:
+    first = entry(
+        seq=0, kind=LedgerEntryKind.OPENING_CAPITAL, amount=Decimal("100"), deal_ticket=None, prev_hash=GENESIS_HASH
+    )
+    first = first.model_copy(update={"hash": chain_hash(first)})
+    second = entry(seq=1, prev_hash=first.hash)
+    assert chain_hash(second) != chain_hash(second.model_copy(update={"amount": Decimal("3.6")}))
+    assert chain_hash(second) != chain_hash(second.model_copy(update={"prev_hash": GENESIS_HASH}))
+    assert chain_hash(first) == chain_hash(first.model_copy(update={"hash": "f" * 64}))  # le hash n'est pas haché
 
 
 # --- clôtures de cycle ---------------------------------------------------------------------------------------
@@ -353,3 +396,23 @@ def test_headroom_accounts_for_open_risk_and_drawdown_is_flow_independent() -> N
 def test_peak_must_dominate_current_performance_equity() -> None:
     with pytest.raises(ValidationError, match="plus haut"):
         state(peak_performance_equity=Decimal("200"))
+
+
+def test_ledger_refusals_and_edge_values() -> None:
+    with pytest.raises(ValidationError, match="comptes XM"):
+        entry(data_origin=DataOrigin.SIMULATED)
+    with pytest.raises(ValidationError, match="ended_at"):
+        closure(ended_at=NOW - timedelta(days=30))
+    with pytest.raises(ValidationError, match="plage d'écritures"):
+        closure(first_entry_seq=11)
+    with pytest.raises(ValidationError, match="perte nette cumulée"):
+        closure(cumulative_net_loss_end=Decimal("1"))
+    with pytest.raises(ValidationError, match="budget de perte consommé"):
+        closure(loss_budget_consumed_end=Decimal("1"))
+    with pytest.raises(ValidationError, match="as_of"):
+        state(cycle_started_at=NOW + timedelta(days=1))
+    with pytest.raises(ValidationError, match="postérieur à as_of"):
+        state(loss_budget_total=Decimal("500"), loss_budget_exhausted_at=NOW + timedelta(days=1))
+    s = state()
+    assert s.loss_budget_remaining is None and s.loss_budget_headroom is None
+    assert s.drawdown_fraction == Decimal("0")

@@ -9,7 +9,9 @@ import pytest
 from pydantic import ValidationError
 
 from tests.factories import NOW, certificate, strategy
-from traderia.core.contracts import Approach, DataOrigin, StrategyHorizon, ValidationStatus
+from traderia.core.contracts import Approach, DataOrigin, SizingBase, SizingRules, StrategyHorizon, ValidationStatus
+
+SIZING = SizingRules()
 
 
 def test_certificate_requires_forward_xm_data_sample_and_significance() -> None:
@@ -47,27 +49,39 @@ def test_certificate_covers_only_the_exact_artifact_scope_and_risk() -> None:
     cert = certificate()
     ref = strategy()
     at = NOW + timedelta(days=1)
-    assert cert.covers(ref, "XAUUSD", Decimal("0.10"), at)
-    assert not cert.covers(strategy(artifact_sha256="b" * 64), "XAUUSD", Decimal("0.10"), at)
-    assert not cert.covers(strategy(config_sha256="b" * 64), "XAUUSD", Decimal("0.10"), at)
-    assert not cert.covers(strategy(strategy_version="1.0.1"), "XAUUSD", Decimal("0.10"), at)
-    assert not cert.covers(strategy(horizon=StrategyHorizon.SWING), "XAUUSD", Decimal("0.10"), at)
-    assert not cert.covers(strategy(Approach.AGENT), "XAUUSD", Decimal("0.10"), at)
-    assert not cert.covers(ref, "EURUSD", Decimal("0.10"), at)
-    assert not cert.covers(ref, "XAUUSD", Decimal("0.20"), at)
-    assert not cert.covers(ref, "XAUUSD", Decimal("0.10"), NOW + timedelta(days=30))
-    assert not certificate(decision="FAILED", p_value_holm=Decimal("0.4")).covers(ref, "XAUUSD", Decimal("0.1"), at)
+    assert cert.covers(ref, "XAUUSD", Decimal("0.10"), at, sizing=SIZING)
+    assert not cert.covers(strategy(artifact_sha256="b" * 64), "XAUUSD", Decimal("0.10"), at, sizing=SIZING)
+    assert not cert.covers(strategy(config_sha256="b" * 64), "XAUUSD", Decimal("0.10"), at, sizing=SIZING)
+    assert not cert.covers(strategy(strategy_version="1.0.1"), "XAUUSD", Decimal("0.10"), at, sizing=SIZING)
+    assert not cert.covers(strategy(horizon=StrategyHorizon.SWING), "XAUUSD", Decimal("0.10"), at, sizing=SIZING)
+    assert not cert.covers(strategy(Approach.AGENT), "XAUUSD", Decimal("0.10"), at, sizing=SIZING)
+    assert not cert.covers(ref, "EURUSD", Decimal("0.10"), at, sizing=SIZING)
+    assert not cert.covers(ref, "XAUUSD", Decimal("0.20"), at, sizing=SIZING)
+    assert not cert.covers(ref, "XAUUSD", Decimal("0.10"), NOW + timedelta(days=30), sizing=SIZING)
+    assert not certificate(decision="FAILED", p_value_holm=Decimal("0.4")).covers(
+        ref, "XAUUSD", Decimal("0.1"), at, sizing=SIZING
+    )
 
 
 def test_declared_status_does_not_matter() -> None:
     cert = certificate()
     at = NOW + timedelta(days=1)
     claims = strategy(declared_status=ValidationStatus.OFFENSIVE_QUALIFIED, artifact_sha256="9" * 64)
-    assert not cert.covers(claims, "XAUUSD", Decimal("0.05"), at)
+    assert not cert.covers(claims, "XAUUSD", Decimal("0.05"), at, sizing=SIZING)
     modest = strategy(declared_status=ValidationStatus.DRAFT)
-    assert cert.covers(modest, "XAUUSD", Decimal("0.05"), at)
+    assert cert.covers(modest, "XAUUSD", Decimal("0.05"), at, sizing=SIZING)
 
 
 def test_acceptance_tests_never_qualify() -> None:
     with pytest.raises(ValidationError, match="recette"):
         certificate(approach=Approach.ACCEPTANCE_TEST)
+
+
+def test_certificate_covers_only_the_qualified_sizing_rules() -> None:
+    cert = certificate(max_cap_multiple=Decimal("2"))
+    at = NOW + timedelta(days=1)
+    risk = Decimal("0.10")
+    assert cert.covers(strategy(), "XAUUSD", risk, at, sizing=SizingRules(cap_multiple=Decimal("2")))
+    assert not cert.covers(strategy(), "XAUUSD", risk, at, sizing=SizingRules(cap_multiple=Decimal("3")))
+    other_base = SizingRules(base=next(b for b in SizingBase if b is not SizingBase.CAPPED_CAPITAL))
+    assert not cert.covers(strategy(), "XAUUSD", risk, at, sizing=other_base)

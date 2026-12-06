@@ -137,6 +137,8 @@ class Mandate(ContractModel):
                 raise ValueError("mandat réel sans budget total de perte confirmé par le propriétaire : refusé")
             if self.cycle.virtual_reset_in_demo:
                 raise ValueError("en réel, aucune remise à niveau du capital n'est automatique")
+            if len(self.account_refs) != 1:
+                raise ValueError("un mandat réel vise un seul compte : son budget de perte n'est jamais démultiplié")
         return self
 
 
@@ -268,9 +270,12 @@ class QualificationCertificate(ContractModel):
                 raise ValueError("les ordres de recette ne qualifient rien")
         return self
 
-    def covers(self, strategy: StrategyRef, symbol: str, risk_per_trade: Decimal, at: datetime) -> bool:
+    def covers(
+        self, strategy: StrategyRef, symbol: str, risk_per_trade: Decimal, at: datetime, *, sizing: SizingRules
+    ) -> bool:
         """Vrai si ce certificat (déjà vérifié par sa signature) couvre exactement cette stratégie, ce symbole, ce
-        risque et cet instant. Le statut déclaré par l'émetteur de l'intention n'intervient pas."""
+        risque, ces règles de dimensionnement et cet instant. Le statut déclaré par l'émetteur de l'intention
+        n'intervient pas."""
         return (
             self.decision == "PASSED"
             and self.issued_at <= at < self.expires_at
@@ -282,6 +287,8 @@ class QualificationCertificate(ContractModel):
             and strategy.horizon in self.horizons
             and symbol in self.symbols
             and risk_per_trade <= self.max_risk_per_trade
+            and sizing.base is self.sizing_base
+            and sizing.cap_multiple <= self.max_cap_multiple
         )
 
 

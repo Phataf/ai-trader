@@ -235,6 +235,16 @@ def test_offensive_real_mandate_without_certificate_is_refused() -> None:
         )
 
 
+def test_real_mandate_targets_a_single_account() -> None:
+    with pytest.raises(ValidationError, match="un seul compte"):
+        mandate(
+            mode=TradingMode.REAL,
+            account_refs=("xm-real-test", "xm-real-other"),
+            limits=RiskLimits(risk_per_trade=Decimal("0.02")),
+            loss_budget=LossBudget(total_usd=Decimal("300")),
+        )
+
+
 def test_offensive_demo_mandate_is_allowed_for_measurement() -> None:
     assert mandate(limits=RiskLimits(risk_per_trade=Decimal("0.33"))).offensive
 

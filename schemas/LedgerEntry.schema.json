@@ -31,7 +31,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "Écriture du registre virtuel. ``hash = SHA-256(prev_hash + JSON canonique sans hash)`` ; une correction est une\nnouvelle écriture qui cite celle qu'elle rectifie.",
+  "description": "Écriture du registre virtuel. ``hash = SHA-256(prev_hash + JSON canonique sans hash)``\n(``traderia.core.signing.chain_hash``) ; une correction est une nouvelle écriture qui cite celle qu'elle rectifie\net en reprend la famille (``corrected_kind``) : corriger un résultat réalisé modifie la performance et le budget de\nperte, corriger un flux ne les modifie pas.",
   "properties": {
     "account_ref": {
       "maxLength": 40,
@@ -50,6 +50,17 @@
         }
       ],
       "title": "Amount"
+    },
+    "corrected_kind": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LedgerEntryKind"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "corrects_entry_id": {
       "anyOf": [

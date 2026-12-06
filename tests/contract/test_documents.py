@@ -164,3 +164,12 @@ def test_no_real_configuration_or_unlock_document_exists_in_the_repository() -> 
     assert sorted(p.name for p in real_dir.iterdir()) == ["README.md"]
     suspicious = [p for p in root.joinpath("config").rglob("*") if "unlock" in p.name.lower()]
     assert suspicious == []
+
+
+def test_signed_documents_refuse_inverted_or_premature_windows() -> None:
+    with pytest.raises(ValidationError, match="valid_until doit suivre issued_at"):
+        rearm(valid_until=NOW)
+    with pytest.raises(ValidationError, match="valid_until doit suivre valid_from"):
+        unlock(valid_until=NOW)
+    with pytest.raises(ValidationError, match="après l'émission"):
+        unlock(issued_at=NOW + timedelta(hours=1))
