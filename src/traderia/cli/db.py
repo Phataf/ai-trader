@@ -28,6 +28,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from sqlalchemy import Engine
 
 from traderia.core.ports import CheckedClock, SecretValue, SystemClock
+from traderia.storage.chained_log import ChainIntegrityError
 from traderia.storage.checkpoints import (
     KEY_ID_PATTERN,
     CheckpointError,
@@ -56,6 +57,7 @@ from traderia.storage.db.settings import (
     role_password,
     secret_name,
 )
+from traderia.storage.db.streams import PgChainedStream, import_chained_log
 from traderia.vault import open_secret_store
 from traderia.vault.stores import WritableSecretStore
 
@@ -381,3 +383,30 @@ def verify_command(  # noqa: PLR0917 - options de la ligne de commande
     if not report.ok:
         raise typer.Exit(2)
     typer.echo("Intégrité vérifiée.")
+
+
+@db_app.command("import-chain")
+def import_chain(  # noqa: PLR0917 - options de la ligne de commande
+    file: Annotated[Path, typer.Option("--file", help="Journal chaîné du jalon 1.1 (*.jsonl).")],
+    table: Annotated[str, typer.Option("--table", help="document_registry, loss_budget_journal ou audit_events.")],
+    stream: Annotated[str, typer.Option("--stream", help="Nom du flux PostgreSQL, par exemple control.mandates.")],
+    store: StoreOption = "auto",
+    directory: DirOption = Path("vault"),
+    settings_path: SettingsOption = Path("config/storage/database.yaml"),
+) -> None:
+    """Importe un journal fichier à l'identique (mêmes empreintes), puis le retire du service (marqueur, fichier
+    conservé). Services arrêtés pendant l'import ; relançable sans doublon après une interruption."""
+    if table not in {"document_registry", "loss_budget_journal", "audit_events"}:
+        raise _fail("table de destination inconnue")
+    settings = load_database_settings(settings_path)
+    engine = _admin_engine(settings, store, directory)
+    try:
+        result = import_chained_log(
+            file, PgChainedStream(engine, table, stream), taken_at=CheckedClock(SystemClock()).now()
+        )
+    except (ChainIntegrityError, ValueError) as exc:
+        raise _fail(f"import refusé : {exc}") from exc
+    finally:
+        engine.dispose()
+    head = "vide" if result.head is None else f"seq {result.head.seq}, {result.head.hash[:16]}…"
+    typer.echo(f"{result.imported} importé(s), {result.already_present} déjà présent(s) ; tête : {head}")

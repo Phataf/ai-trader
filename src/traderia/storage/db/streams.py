@@ -16,6 +16,9 @@ import hashlib
 import json
 import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
 from typing import Any, Final, overload
 
 from sqlalchemy import Connection, Engine, text
@@ -23,6 +26,7 @@ from sqlalchemy import Connection, Engine, text
 from traderia.core.signing import CanonicalizationError
 from traderia.storage.chained_log import (
     GENESIS,
+    ChainedLog,
     ChainIntegrityError,
     Checkpoint,
     Record,
@@ -173,3 +177,49 @@ class PgChainedStream:
                 },
             )
             return Record(seq=seq, prev=prev, body=body, hash=digest)
+
+
+@dataclass(frozen=True, slots=True)
+class ImportResult:
+    already_present: int
+    imported: int
+    head: Checkpoint | None
+
+
+def import_chained_log(
+    source: Path, target: PgChainedStream, *, taken_at: datetime, checkpoint: Checkpoint | None = None
+) -> ImportResult:
+    """Importe un journal fichier du jalon 1.1 dans un flux PostgreSQL, **à l'identique** : mêmes corps, mêmes
+    séquences, mêmes empreintes (la tête PostgreSQL égale la tête du fichier). Reprise sans doublon après une
+    interruption : la partie déjà importée doit être un préfixe exact du fichier. Ensuite, le fichier reçoit le
+    marqueur ``.migrated.json`` et n'est plus utilisable (une seule source de vérité) ; il n'est ni modifié ni supprimé.
+
+    Les services qui écrivent dans ce journal doivent être arrêtés pendant l'import ; une écriture concurrente est
+    détectée (la tête relue après le marquage diffère) et l'import est à relancer."""
+    log = ChainedLog(source, allow_migrated=True)
+    records = log.read(checkpoint)
+    existing = target.read()
+    if len(existing) > len(records) or any(a.hash != b.hash for a, b in zip(existing, records, strict=False)):
+        raise ChainIntegrityError(f"{target.name} : contenu différent du fichier {source.name}, import refusé")
+    for record in records[len(existing) :]:
+
+        def same(current: Sequence[Record], record: Record = record) -> Mapping[str, Any]:
+            if len(current) != record.seq:
+                raise ChainIntegrityError(f"{target.name} : écriture concurrente pendant l'import")
+            return record.body
+
+        written = target.append(same)
+        if written.hash != record.hash:
+            raise ChainIntegrityError(f"{target.name} : empreinte différente à {record.seq}")
+    head = Checkpoint(records[-1].seq, records[-1].hash) if records else None
+    marker = log.migrated_marker
+    if not marker.exists():
+        body = {
+            "migrated_to": target.checkpoint_id,
+            "migrated_at": taken_at.isoformat(),
+            "head": None if head is None else {"seq": head.seq, "hash": head.hash},
+        }
+        marker.write_text(json.dumps(body, indent=2), encoding="utf-8")
+    if log.checkpoint() != head:
+        raise ChainIntegrityError(f"{source.name} : modifié pendant l'import, relancer l'import")
+    return ImportResult(len(existing), len(records) - len(existing), head)

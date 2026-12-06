@@ -43,6 +43,10 @@ class ChainIntegrityError(Exception):
     """Journal altéré, incomplet ou illisible : l'état qu'il porte ne doit pas être utilisé."""
 
 
+class MigratedLogError(ChainIntegrityError):
+    """Journal fichier migré vers PostgreSQL (jalon 1.2) : il n'est plus la source de vérité et ne sert plus."""
+
+
 class LockTimeoutError(TimeoutError):
     """Verrou de fichier non obtenu dans le délai."""
 
@@ -170,10 +174,20 @@ class ChainedStream(Protocol):
 
 
 class ChainedLog:
-    def __init__(self, path: Path) -> None:
+    """Journal fichier. Une fois migré vers PostgreSQL (marqueur ``<fichier>.migrated.json``), il est refusé en
+    écriture comme en lecture : une seule source de vérité. ``allow_migrated=True`` permet seulement la relecture
+    d'audit, jamais un ajout."""
+
+    def __init__(self, path: Path, *, allow_migrated: bool = False) -> None:
         self.path = path
         self._lock = path.with_name(path.name + ".lock")
         self._head = path.with_name(path.name + ".head")
+        self.migrated_marker = path.with_name(path.name + ".migrated.json")
+        self._allow_migrated = allow_migrated
+
+    def _refuse_if_migrated(self, *, writing: bool) -> None:
+        if self.migrated_marker.exists() and (writing or not self._allow_migrated):
+            raise MigratedLogError(f"{self.path.name} : migré vers PostgreSQL, ce fichier n'est plus utilisé")
 
     @property
     def name(self) -> str:
@@ -182,6 +196,7 @@ class ChainedLog:
     # --- lecture ----------------------------------------------------------------------------------------------------
 
     def read(self, checkpoint: Checkpoint | None = None) -> list[Record]:
+        self._refuse_if_migrated(writing=False)
         with file_lock(self._lock):
             records, _ = self._read_unlocked()
         if checkpoint is not None:
@@ -247,6 +262,7 @@ class ChainedLog:
 
     def append(self, build: Callable[[Sequence[Record]], Mapping[str, Any]]) -> Record:
         """Ajoute ``build(records)`` sous verrou. Si ``build`` lève une exception, rien n'est écrit."""
+        self._refuse_if_migrated(writing=True)
         with file_lock(self._lock):
             records, confirmed = self._read_unlocked()
             body = dict(build(records))
