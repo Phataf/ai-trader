@@ -1,12 +1,19 @@
-"""Ports transverses : horloge et coffre-fort de secrets. Les implémentations vivent hors du noyau
-(``traderia.vault`` pour le coffre-fort Windows) ; les versions de test et la restriction par service sont ici."""
+"""Ports transverses : horloge, coffre-fort de secrets et port courtier (jalon 1.3). Les implémentations vivent hors
+du noyau (``traderia.vault`` pour le coffre-fort Windows, ``traderia.mt5`` pour le courtier) ; les versions de test du
+coffre-fort et la restriction par service sont ici."""
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from enum import IntEnum, StrEnum
 from typing import Final, Protocol
+
+from .contracts.enums import DataOrigin, Side
+from .contracts.market import Timeframe
 
 SECRET_NAME_PATTERN: Final = re.compile(r"^[a-z0-9][a-z0-9.\-]{2,80}$")
 """Nom d'une entrée du coffre-fort : ``<portée>.<nom>``, par exemple ``xm-demo-a.password``, ``hmac.order-2026-12``."""
@@ -149,3 +156,654 @@ class InMemorySecretStore:
 
     def exists(self, name: str) -> bool:
         return name in self._values
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Port courtier (jalon 1.3, docs/contracts/README.md « Port courtier »)
+#
+# Interface interne du connecteur, implémentée par l'adaptateur MetaTrader5 (jalon 1.4) et par ``FakeBroker``
+# (``traderia.mt5.fake_broker``). Les valeurs y sont typées (Decimal, entiers, énumérations) mais restent au niveau du
+# courtier : heure du serveur brute, valeurs brutes de MT5, aucune provenance XM affirmée. Le connecteur et la collecte
+# les traduisent en contrats (SymbolSpec, Tick, Bar, AccountSnapshot, DealRecord) en y joignant le compte, le mode et
+# la provenance déclarée par le port (``data_origin``). Aucune méthode ne retire, ne dépose, ne transfère de fonds ni
+# ne modifie le compte (règle absolue 1).
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+class TradeRetcode(IntEnum):
+    """``TRADE_RETCODE_*`` de MT5 (codes de retour du serveur de trading). Un code inconnu reste un entier brut."""
+
+    REQUOTE = 10004
+    REJECT = 10006
+    CANCEL = 10007
+    PLACED = 10008
+    DONE = 10009
+    DONE_PARTIAL = 10010
+    ERROR = 10011
+    TIMEOUT = 10012
+    INVALID = 10013
+    INVALID_VOLUME = 10014
+    INVALID_PRICE = 10015
+    INVALID_STOPS = 10016
+    TRADE_DISABLED = 10017
+    MARKET_CLOSED = 10018
+    NO_MONEY = 10019
+    PRICE_CHANGED = 10020
+    PRICE_OFF = 10021
+    INVALID_EXPIRATION = 10022
+    ORDER_CHANGED = 10023
+    TOO_MANY_REQUESTS = 10024
+    NO_CHANGES = 10025
+    SERVER_DISABLES_AT = 10026
+    CLIENT_DISABLES_AT = 10027
+    LOCKED = 10028
+    FROZEN = 10029
+    INVALID_FILL = 10030
+    CONNECTION = 10031
+    ONLY_REAL = 10032
+    LIMIT_ORDERS = 10033
+    LIMIT_VOLUME = 10034
+    INVALID_ORDER = 10035
+    POSITION_CLOSED = 10036
+    INVALID_CLOSE_VOLUME = 10038
+    CLOSE_ORDER_EXIST = 10039
+    LIMIT_POSITIONS = 10040
+    REJECT_CANCEL = 10041
+    LONG_ONLY = 10042
+    SHORT_ONLY = 10043
+    CLOSE_ONLY = 10044
+    FIFO_CLOSE = 10045
+
+
+CHECK_OK: Final = 0
+"""Code de retour d'``order_check`` quand la demande est recevable."""
+EXECUTED_RETCODES: Final = frozenset({TradeRetcode.DONE, TradeRetcode.DONE_PARTIAL, TradeRetcode.PLACED})
+"""Codes après lesquels le serveur a exécuté ou enregistré la demande."""
+REFUSED_RETCODES: Final = frozenset(
+    {
+        TradeRetcode.REQUOTE,
+        TradeRetcode.REJECT,
+        TradeRetcode.CANCEL,
+        TradeRetcode.INVALID,
+        TradeRetcode.INVALID_VOLUME,
+        TradeRetcode.INVALID_PRICE,
+        TradeRetcode.INVALID_STOPS,
+        TradeRetcode.TRADE_DISABLED,
+        TradeRetcode.MARKET_CLOSED,
+        TradeRetcode.NO_MONEY,
+        TradeRetcode.PRICE_CHANGED,
+        TradeRetcode.PRICE_OFF,
+        TradeRetcode.INVALID_EXPIRATION,
+        TradeRetcode.ORDER_CHANGED,
+        TradeRetcode.TOO_MANY_REQUESTS,
+        TradeRetcode.NO_CHANGES,
+        TradeRetcode.SERVER_DISABLES_AT,
+        TradeRetcode.CLIENT_DISABLES_AT,
+        TradeRetcode.LOCKED,
+        TradeRetcode.FROZEN,
+        TradeRetcode.INVALID_FILL,
+        TradeRetcode.ONLY_REAL,
+        TradeRetcode.LIMIT_ORDERS,
+        TradeRetcode.LIMIT_VOLUME,
+        TradeRetcode.INVALID_ORDER,
+        TradeRetcode.POSITION_CLOSED,
+        TradeRetcode.INVALID_CLOSE_VOLUME,
+        TradeRetcode.CLOSE_ORDER_EXIST,
+        TradeRetcode.LIMIT_POSITIONS,
+        TradeRetcode.REJECT_CANCEL,
+        TradeRetcode.LONG_ONLY,
+        TradeRetcode.SHORT_ONLY,
+        TradeRetcode.CLOSE_ONLY,
+        TradeRetcode.FIFO_CLOSE,
+    }
+)
+"""Codes d'un refus certain : le serveur a reçu la demande et n'a rien exécuté. Liste fermée : tout code hors de
+``EXECUTED_RETCODES`` et de cette liste (``TIMEOUT``, ``ERROR``, ``CONNECTION``, code inconnu) donne une issue
+INCONNUE (hypothèse H-MT5-03, ``docs/runbook/xm-facts.md``)."""
+
+
+class SendOutcome(StrEnum):
+    """Issue d'un envoi, du point de vue de la passerelle. Dans le doute : ``UNKNOWN``, réconciliation obligatoire
+    avant toute nouvelle tentative, jamais de renvoi automatique."""
+
+    EXECUTED = "EXECUTED"  # exécuté ou enregistré par le serveur
+    REFUSED = "REFUSED"  # refus certain : rien n'a été exécuté
+    UNKNOWN = "UNKNOWN"  # issue incertaine
+
+
+def classify_retcode(retcode: int) -> SendOutcome:
+    """Classe un code de retour reçu. Seuls les codes listés sont certains ; tout autre code est ``UNKNOWN``."""
+    if retcode in EXECUTED_RETCODES:
+        return SendOutcome.EXECUTED
+    if retcode in REFUSED_RETCODES:
+        return SendOutcome.REFUSED
+    return SendOutcome.UNKNOWN
+
+
+class TradeAction(IntEnum):
+    """``TRADE_ACTION_*`` retenues. Pas de ``CLOSE_BY`` ni de modification d'un ordre en attente : la passerelle annule
+    et remplace."""
+
+    DEAL = 1  # ouverture au marché, ou fermeture si position_ticket est donné
+    PENDING = 5  # ordre en attente (limite ou stop)
+    SLTP = 6  # modification du stop et de l'objectif d'une position
+    REMOVE = 8  # annulation d'un ordre en attente
+
+
+class BrokerOrderType(IntEnum):
+    """``ORDER_TYPE_*`` retenus (pas de stop-limit ni de ``CLOSE_BY``)."""
+
+    BUY = 0
+    SELL = 1
+    BUY_LIMIT = 2
+    SELL_LIMIT = 3
+    BUY_STOP = 4
+    SELL_STOP = 5
+
+    @property
+    def side(self) -> Side:
+        buys = (BrokerOrderType.BUY, BrokerOrderType.BUY_LIMIT, BrokerOrderType.BUY_STOP)
+        return Side.BUY if self in buys else Side.SELL
+
+    @property
+    def is_market(self) -> bool:
+        return self in (BrokerOrderType.BUY, BrokerOrderType.SELL)
+
+
+class FillingPolicy(IntEnum):
+    """``ORDER_FILLING_*`` (valeur de la demande, à ne pas confondre avec les drapeaux du symbole)."""
+
+    FOK = 0
+    IOC = 1
+    RETURN = 2
+    BOC = 3
+
+
+class TimePolicy(IntEnum):
+    """``ORDER_TIME_*``."""
+
+    GTC = 0
+    DAY = 1
+    SPECIFIED = 2
+    SPECIFIED_DAY = 3
+
+
+class OrderState(IntEnum):
+    """``ORDER_STATE_*``."""
+
+    STARTED = 0
+    PLACED = 1
+    CANCELED = 2
+    PARTIAL = 3
+    FILLED = 4
+    REJECTED = 5
+    EXPIRED = 6
+
+
+class DealTypeRaw(IntEnum):
+    """``DEAL_TYPE_*`` utiles au faux terminal et à la traduction en ``DealKind`` (valeurs MT5)."""
+
+    BUY = 0
+    SELL = 1
+    BALANCE = 2
+    CREDIT = 3
+    CHARGE = 4
+    CORRECTION = 5
+    BONUS = 6
+    COMMISSION = 7
+
+
+class DealEntryRaw(IntEnum):
+    """``DEAL_ENTRY_*``."""
+
+    IN = 0
+    OUT = 1
+    INOUT = 2
+    OUT_BY = 3
+
+
+class DealReasonRaw(IntEnum):
+    """``DEAL_REASON_*`` (et ``ORDER_REASON_*``, mêmes valeurs pour 0 à 6)."""
+
+    CLIENT = 0
+    MOBILE = 1
+    WEB = 2
+    EXPERT = 3
+    SL = 4
+    TP = 5
+    SO = 6
+    ROLLOVER = 7
+    VMARGIN = 8
+    SPLIT = 9
+
+
+class SymbolTradeMode(IntEnum):
+    """``SYMBOL_TRADE_MODE_*``."""
+
+    DISABLED = 0
+    LONGONLY = 1
+    SHORTONLY = 2
+    CLOSEONLY = 3
+    FULL = 4
+
+
+class SwapMode(IntEnum):
+    """``SYMBOL_SWAP_MODE_*``."""
+
+    DISABLED = 0
+    POINTS = 1
+    CURRENCY_SYMBOL = 2
+    CURRENCY_MARGIN = 3
+    CURRENCY_DEPOSIT = 4
+    INTEREST_CURRENT = 5
+    INTEREST_OPEN = 6
+    REOPEN_CURRENT = 7
+    REOPEN_BID = 8
+
+
+TIMEFRAME_SECONDS: Final[dict[str, int]] = {"M1": 60, "M5": 300, "M15": 900, "H1": 3600, "D1": 86400}
+
+
+class BrokerError(RuntimeError):
+    """Erreur du port courtier. Les messages ne contiennent jamais d'identifiant secret."""
+
+
+class BrokerConnectionError(BrokerError):
+    """Connexion impossible : terminal absent, identifiants refusés, serveur injoignable."""
+
+
+class BrokerDisconnectedError(BrokerError):
+    """Le terminal est indisponible et l'appel n'a CERTAINEMENT PAS été transmis.
+
+    Garantie exigée de toute implémentation : cette erreur n'est levée par ``send`` que si l'indisponibilité a été
+    constatée AVANT tout appel au terminal pour cette demande (session absente ou fermée, terminal déjà perdu). Dès que
+    l'appel au terminal a commencé, toute défaillance lève ``BrokerOutcomeUnknownError``. Dans le doute : inconnue."""
+
+
+class BrokerOutcomeUnknownError(BrokerError):
+    """L'issue de l'envoi est inconnue : la demande a pu être transmise et exécutée (réponse perdue, terminal perdu
+    pendant l'appel, réponse vide ou illisible). La passerelle passe la commande en ``UNKNOWN`` et réconcilie par le
+    commentaire avant toute nouvelle tentative ; elle ne renvoie jamais automatiquement."""
+
+
+class BrokerSymbolError(BrokerError):
+    """Symbole inconnu du terminal."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BrokerAccountInfo:
+    """``account_info()`` : valeurs brutes (modes), montants dans la devise du compte."""
+
+    login: int
+    server: str
+    currency: str
+    leverage: int
+    trade_mode_raw: int
+    margin_mode_raw: int
+    balance: Decimal
+    equity: Decimal
+    margin: Decimal
+    free_margin: Decimal
+    margin_level_pct: Decimal | None
+    margin_so_call_pct: Decimal
+    margin_so_so_pct: Decimal
+    trade_allowed: bool
+    trade_expert: bool
+    limit_orders: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BrokerTerminalInfo:
+    """``terminal_info()`` : liaison au serveur et bouton « Algo Trading »."""
+
+    connected: bool
+    trade_allowed: bool
+    build: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BrokerSymbolInfo:
+    """``symbol_info()`` : valeurs brutes, sans décodage. Le connecteur en tire ``SymbolSpec``."""
+
+    name: str
+    description: str
+    path: str
+    currency_base: str
+    currency_profit: str
+    currency_margin: str
+    digits: int
+    point: Decimal
+    contract_size: Decimal
+    tick_size: Decimal
+    tick_value: Decimal
+    volume_min: Decimal
+    volume_max: Decimal
+    volume_step: Decimal
+    stops_level_points: int
+    freeze_level_points: int
+    trade_mode: int
+    execution_mode_raw: int
+    filling_flags_raw: int
+    expiration_flags_raw: int
+    order_flags_raw: int
+    calc_mode_raw: int
+    spread_points: int
+    spread_floating: bool
+    margin_initial: Decimal
+    margin_maintenance: Decimal
+    swap_long: Decimal
+    swap_short: Decimal
+    swap_mode: int
+    swap_rollover3days_raw: int
+    visible: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BrokerTick:
+    """Dernier tick : heure du serveur brute en millisecondes."""
+
+    time_msc: int
+    bid: Decimal
+    ask: Decimal
+    last: Decimal | None = None
+    volume: Decimal | None = None
+    flags: int = 0
+
+
+def _same_lengths(owner: str, columns: Iterable[Sequence[object]]) -> None:
+    if len({len(c) for c in columns}) > 1:
+        raise ValueError(f"{owner} : colonnes de longueurs différentes")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TickColumns:
+    """Ticks d'un intervalle, en colonnes (volumes importants). Heure du serveur brute, ordre croissant."""
+
+    time_msc: tuple[int, ...] = ()
+    bid: tuple[Decimal, ...] = ()
+    ask: tuple[Decimal, ...] = ()
+    flags: tuple[int, ...] = ()
+
+    def __post_init__(self) -> None:
+        _same_lengths("TickColumns", (self.time_msc, self.bid, self.ask, self.flags))
+
+    def __len__(self) -> int:
+        return len(self.time_msc)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BarColumns:
+    """Barres d'un intervalle, en colonnes. ``open_time`` : heure du serveur brute en secondes, ordre croissant."""
+
+    open_time: tuple[int, ...] = ()
+    open: tuple[Decimal, ...] = ()
+    high: tuple[Decimal, ...] = ()
+    low: tuple[Decimal, ...] = ()
+    close: tuple[Decimal, ...] = ()
+    tick_volume: tuple[int, ...] = ()
+    spread_points: tuple[int, ...] = ()
+    real_volume: tuple[int, ...] = ()
+
+    def __post_init__(self) -> None:
+        _same_lengths(
+            "BarColumns",
+            (
+                self.open_time,
+                self.open,
+                self.high,
+                self.low,
+                self.close,
+                self.tick_volume,
+                self.spread_points,
+                self.real_volume,
+            ),
+        )
+
+    def __len__(self) -> int:
+        return len(self.open_time)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BrokerPosition:
+    """``positions_get()``. ``stop_loss`` absent = position sans stop (incident critique pour le système)."""
+
+    ticket: int
+    identifier: int
+    symbol: str
+    side: Side
+    volume: Decimal
+    open_price: Decimal
+    current_price: Decimal
+    stop_loss: Decimal | None
+    take_profit: Decimal | None
+    open_time_msc: int
+    magic: int
+    comment: str
+    profit: Decimal
+    swap: Decimal
+    reason_raw: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BrokerOrder:
+    """Ordre en attente (``orders_get``) ou de l'historique (``history_orders_get``)."""
+
+    ticket: int
+    symbol: str
+    order_type: BrokerOrderType
+    state: OrderState
+    volume_initial: Decimal
+    volume_current: Decimal
+    price_open: Decimal
+    stop_loss: Decimal | None
+    take_profit: Decimal | None
+    setup_time_msc: int
+    done_time_msc: int | None
+    time_policy: TimePolicy
+    expiration: int | None  # heure du serveur brute, secondes
+    filling: FillingPolicy
+    magic: int
+    comment: str
+    position_ticket: int | None
+    reason_raw: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BrokerDeal:
+    """Transaction de l'historique (``history_deals_get``). Montants dans la devise du compte."""
+
+    ticket: int
+    order_ticket: int | None
+    position_ticket: int | None
+    time_msc: int
+    type_raw: int
+    entry_raw: int
+    reason_raw: int
+    symbol: str
+    volume: Decimal
+    price: Decimal
+    profit: Decimal
+    commission: Decimal
+    swap: Decimal
+    fee: Decimal
+    magic: int
+    comment: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BrokerRequest:
+    """Demande au serveur de trading (``MqlTradeRequest`` restreinte). Sa forme est vérifiée à la construction ; sa
+    recevabilité, par le serveur (``check`` puis ``send``)."""
+
+    action: TradeAction
+    symbol: str
+    order_type: BrokerOrderType | None = None
+    volume: Decimal | None = None
+    price: Decimal | None = None
+    stop_loss: Decimal | None = None
+    take_profit: Decimal | None = None
+    deviation_points: int = 0
+    magic: int = 0
+    comment: str = ""
+    filling: FillingPolicy = FillingPolicy.FOK
+    time_policy: TimePolicy = TimePolicy.GTC
+    expiration: int | None = None  # heure du serveur brute, secondes (TimePolicy.SPECIFIED)
+    position_ticket: int | None = None  # fermeture (DEAL) ou modification (SLTP)
+    order_ticket: int | None = None  # annulation (REMOVE)
+
+    def __post_init__(self) -> None:
+        self._check_values()
+        self._check_action()
+
+    def _check_values(self) -> None:
+        for name in ("volume", "price", "stop_loss", "take_profit"):
+            value = getattr(self, name)
+            if value is not None and (not isinstance(value, Decimal) or not value.is_finite() or value <= 0):
+                raise ValueError(f"BrokerRequest.{name} : Decimal fini et positif")
+        if self.deviation_points < 0 or self.magic < 0:
+            raise ValueError("BrokerRequest : déviation et numéro magique positifs ou nuls")
+        if (self.time_policy is TimePolicy.SPECIFIED) != (self.expiration is not None):
+            raise ValueError("BrokerRequest : une échéance précise exige TimePolicy.SPECIFIED, et réciproquement")
+
+    def _check_action(self) -> None:
+        match self.action:
+            case TradeAction.DEAL:
+                if self.order_type is None or not self.order_type.is_market or self.volume is None:
+                    raise ValueError("BrokerRequest DEAL : type au marché et volume obligatoires")
+                if self.order_ticket is not None:
+                    raise ValueError("BrokerRequest DEAL : pas de ticket d'ordre")
+            case TradeAction.PENDING:
+                if self.order_type is None or self.order_type.is_market or self.volume is None or self.price is None:
+                    raise ValueError("BrokerRequest PENDING : type limite ou stop, volume et prix obligatoires")
+                if self.position_ticket is not None or self.order_ticket is not None:
+                    raise ValueError("BrokerRequest PENDING : ni position ni ordre visés")
+            case TradeAction.SLTP:
+                if self.position_ticket is None or self.order_type is not None or self.volume is not None:
+                    raise ValueError("BrokerRequest SLTP : position visée seulement, sans type ni volume")
+            case TradeAction.REMOVE:
+                if self.order_ticket is None or self.order_type is not None or self.volume is not None:
+                    raise ValueError("BrokerRequest REMOVE : ordre visé seulement, sans type ni volume")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BrokerCheckResult:
+    """``order_check()`` : ``retcode`` = ``CHECK_OK`` si la demande est recevable."""
+
+    retcode: int
+    comment: str
+    margin: Decimal
+    margin_free_after: Decimal
+
+    @property
+    def ok(self) -> bool:
+        return self.retcode == CHECK_OK
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BrokerTradeResult:
+    """``order_send()`` : réponse reçue du serveur. Une réponse perdue lève ``BrokerOutcomeUnknownError``."""
+
+    retcode: int
+    comment: str = ""
+    order_ticket: int | None = None
+    deal_ticket: int | None = None
+    volume: Decimal | None = None
+    price: Decimal | None = None
+    bid: Decimal | None = None
+    ask: Decimal | None = None
+    latency_ms: int = 0
+
+    @property
+    def outcome(self) -> SendOutcome:
+        return classify_retcode(self.retcode)
+
+    @property
+    def executed(self) -> bool:
+        return self.outcome is SendOutcome.EXECUTED
+
+    @property
+    def uncertain(self) -> bool:
+        """Vrai pour toute issue non certaine (``TIMEOUT``, ``ERROR``, ``CONNECTION``, code inconnu)."""
+        return self.outcome is SendOutcome.UNKNOWN
+
+    @property
+    def known_retcode(self) -> TradeRetcode | None:
+        try:
+            return TradeRetcode(self.retcode)
+        except ValueError:
+            return None
+
+
+class MarketDataPort(Protocol):
+    """Lecture du marché (collecte, découverte). Heures du serveur brutes ; intervalles [début, fin)."""
+
+    @property
+    def data_origin(self) -> DataOrigin:
+        """Provenance des données servies : ``XM_DEMO`` ou ``XM_REAL`` pour le terminal, ``SIMULATED`` pour un faux."""
+        ...
+
+    def server_time(self) -> int:
+        """Dernière heure connue du serveur, en secondes (brute)."""
+        ...
+
+    def symbol_names(self) -> tuple[str, ...]: ...
+
+    def symbol_info(self, symbol: str) -> BrokerSymbolInfo: ...
+
+    def last_tick(self, symbol: str) -> BrokerTick: ...
+
+    def ticks_range(self, symbol: str, start_msc: int, end_msc: int) -> TickColumns: ...
+
+    def bars_range(self, symbol: str, timeframe: Timeframe, start: int, end: int) -> BarColumns: ...
+
+    def calc_margin(self, order_type: BrokerOrderType, symbol: str, volume: Decimal, price: Decimal) -> Decimal:
+        """``order_calc_margin`` : marge exigée, dans la devise du compte."""
+        ...
+
+
+class BrokerPort(MarketDataPort, Protocol):
+    """Port complet du connecteur : session, compte, positions, ordres, historique, vérification et envoi."""
+
+    def connect(self, login: int, server: str, password: SecretValue) -> None:
+        """Ouvre la session ; le mot de passe n'est révélé qu'au dernier moment et jamais conservé."""
+        ...
+
+    def disconnect(self) -> None: ...
+
+    def account_info(self) -> BrokerAccountInfo: ...
+
+    def terminal_info(self) -> BrokerTerminalInfo: ...
+
+    def positions(
+        self, *, symbol: str | None = None, magic: int | None = None, comment: str | None = None
+    ) -> tuple[BrokerPosition, ...]: ...
+
+    def open_orders(
+        self, *, symbol: str | None = None, magic: int | None = None, comment: str | None = None
+    ) -> tuple[BrokerOrder, ...]: ...
+
+    def history_orders(
+        self, start: int, end: int, *, magic: int | None = None, comment: str | None = None
+    ) -> tuple[BrokerOrder, ...]:
+        """Ordres terminés de l'intervalle [start, end) en heure du serveur (secondes)."""
+        ...
+
+    def history_deals(
+        self,
+        start: int,
+        end: int,
+        *,
+        magic: int | None = None,
+        comment: str | None = None,
+        position_ticket: int | None = None,
+    ) -> tuple[BrokerDeal, ...]:
+        """Transactions de l'intervalle [start, end) en heure du serveur (secondes)."""
+        ...
+
+    def check(self, request: BrokerRequest) -> BrokerCheckResult: ...
+
+    def send(self, request: BrokerRequest) -> BrokerTradeResult:
+        """Envoie la demande. ``BrokerDisconnectedError`` : rien n'a été transmis, et c'est certain (constaté avant
+        l'appel au terminal). ``BrokerOutcomeUnknownError`` ou ``BrokerTradeResult.outcome`` = ``UNKNOWN`` : issue
+        inconnue, réconciliation obligatoire avant toute nouvelle tentative, jamais de renvoi."""
+        ...
