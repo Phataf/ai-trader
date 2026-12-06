@@ -300,6 +300,33 @@ conteneurs.
 3. `wsl --shutdown`, attendre 8 secondes, relancer Docker Desktop, puis contrôler `nproc` (6) et `free -g` (environ
    10 Go).
 
+**Appliqué le 2026-12-06 en soirée** (autorisation explicite du propriétaire) :
+
+| Étape | Résultat constaté |
+| --- | --- |
+| Inventaire final | Seul `traderia-pg16` en marche ; une seule connexion (la vérification) ; aucun processus Python du projet ; autres projets arrêtés |
+| Empreinte avant arrêt | 45 tables (`tia`, `lab`, `public`), 16 lignes, révision `0001`, empreinte MD5 par table |
+| Arrêt de PostgreSQL | `traderia db stop` : point de reprise d'arrêt écrit, « database system is shut down », code 0 |
+| Sauvegarde de l'ancien fichier | `.wslconfig.brvm-2026-12-06` identique à l'ancien `.wslconfig` (SHA-256 comparé), conservée |
+| Application | `ops/dev/wslconfig.proposed.ini` copié vers `%USERPROFILE%\.wslconfig` ; `docker desktop stop` ; `wsl --shutdown` ; aucune distribution en marche |
+| Relance | `docker desktop start` ; Docker 29.2.1 voit 4 processeurs et 5,8 Gio ; Ubuntu : `nproc` = 4, mémoire 5 928 Mio, échange 2 048 Mio ; aucun avertissement sur `autoMemoryReclaim` (WSL 3.0.5) |
+| PostgreSQL | `traderia db up` : sain, `127.0.0.1:5434`, même volume (créé le 2026-12-06 à 17:37:37 UTC) ; **empreintes identiques sur les 45 tables** ; 100 tests d'intégration réussis |
+| Autres projets | Conteneurs BRVM, ziga, vision-plateforme et Epicure inchangés (arrêtés) ; service PostgreSQL 18 en marche, intact |
+
+Retour à l'ancienne configuration (même précaution : arrêter d'abord `traderia-pg16`) :
+
+```powershell
+uv run traderia db stop
+Copy-Item -LiteralPath $env:USERPROFILE\.wslconfig.brvm-2026-12-06 -Destination $env:USERPROFILE\.wslconfig -Force
+docker desktop stop
+wsl --shutdown
+docker desktop start
+uv run traderia db up
+```
+
+Si Docker Desktop se comportait mal avec `autoMemoryReclaim=gradual`, remplacer la valeur par `dropcache` (même
+procédure d'arrêt et de relance).
+
 ## 5. Contrôles du dépôt après installation
 
 ```powershell

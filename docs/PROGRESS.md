@@ -8,14 +8,15 @@
 
 | Élément | État |
 | --- | --- |
-| Version | 0.3.0 ; jalons 1.0, 1.1 et **1.2 fusionnés** (PR n°7, `cf98422`, fusionnée par le propriétaire le 2026-12-06) |
+| Version | 0.3.0 ; jalons 1.0, 1.1 et **1.2 fusionnés** (PR n°7, `cf98422`) ; coordination fusionnée (PR n°8, `efd28e6`) |
 | CI de `main` | Verte sur `cf98422` : `quality` Linux (580 réussis, 5 ignorés : DPAPI Windows seulement) et Windows (584 réussis, 1 ignoré), `integration-pg` (**100 tests PostgreSQL exécutés, aucun ignoré**), `secrets-scan` |
 | Protection de `main` | Ensemble `main-protegee` : quatre contrôles requis (`quality` Linux et Windows, `secrets-scan`, `integration-pg`), PR obligatoire, branche à jour, ni force-push ni suppression |
-| Session de coordination | Dépôt principal ; branche `coord/lancement-chantiers` (PR de coordination à fusionner par le propriétaire) |
-| Chantiers | Prompts définitifs, worktrees et branches prêts : `docs/chantiers/README.md` |
+| Session de coordination | Dépôt principal ; suivi de coordination sur `coord/suivi-2026-12-06` |
+| Chantiers | **Chantiers 1 et 2 autorisés à démarrer** ; quatre worktrees réalignés sur `main` (`efd28e6`), propres, environnements synchronisés : `docs/chantiers/README.md` |
 | Visibilité | Dépôt **public**. Cible : GitHub Pro, puis dépôt privé ; aucun changement sans confirmation du propriétaire |
 | PostgreSQL 16 | Conteneur `traderia-pg16` en marche (127.0.0.1:5434), base `traderia_dev` en révision `0001` |
-| Prochain point d'arrêt | Fusion de la PR de coordination ; ouverture des sessions des chantiers 1 et 2 ; actions du propriétaire (`docs/NEXT_STEPS.md`) |
+| Prochain point d'arrêt | Plans des jalons 1.3 et 2.1 présentés par leurs sessions ; actions du propriétaire (S2, clé, MT5 : `docs/NEXT_STEPS.md`) |
+| WSL2 | **Réglages validés appliqués le 2026-12-06** (6 Go, 4 processeurs, 2 Go d'échange, récupération graduelle) ; données PostgreSQL vérifiées identiques ; retour arrière : `install-poste-dev.md` §4 |
 | ADR récentes | 0031, 0032 et 0033 acceptées |
 
 ## Jalons
@@ -138,10 +139,22 @@
     valide ; jamais la clé privée ni la phrase de passe ;
   - priorité : connecteur XM, AI Research Lab, puis Market Intelligence Engine et AI Trader ; aucune fusion
     automatique ; mode réel verrouillé.
+- 2026-12-06 (validation de la coordination) :
+  - dossier de lancement, quatre prompts, répartition et worktrees validés ; PR n°8 fusionnée par le propriétaire ;
+  - démarrage des chantiers 1 (jalon 1.3) et 2 (jalon 2.1) dans leurs worktrees, par de nouvelles sessions ouvertes
+    par le propriétaire ; chantiers 3 et 4 progressivement ;
+  - la session principale coordonne seulement (avancement, architecture, interfaces, migrations, dépendances, PR,
+    conflits, intégration, critères d'acceptation, documentation globale) et n'implémente pas les jalons attribués ;
+  - WSL2 : application autorisée et faite ;
+  - S2 et clé `owner-2026` : obligatoires avant la validation des environnements qui en dépendent, sans bloquer les
+    développements indépendants ;
+  - MT5 et compte de démo A : accompagnement ; aucune opération réelle ;
+  - stockage distant immuable retenu pour le VPS ; fournisseur choisi plus tard après comparaison ; aucun abonnement.
 
 ## Résultats de vérification réellement exécutés (poste Windows, 2026-12-06)
 
-Coordination (branche `coord/lancement-chantiers`) : voir la PR de coordination et la section suivante.
+Coordination, PR n°8 : quatre contrôles verts sur `14237ed` ; localement 584 réussis et 1 ignoré, ruff, mypy, 9
+contrats d'import. Après application de WSL2 : empreintes des 45 tables identiques, 100 tests d'intégration réussis.
 
 CI de `main` après la fusion de la PR n°7 (`cf98422`, exécution 47688020026) : quatre contrôles verts ; journaux lus :
 Windows 584 réussis et 1 ignoré, Linux 580 réussis et 5 ignorés (DPAPI), `integration-pg` 100 réussis, aucun ignoré.
@@ -193,20 +206,22 @@ lint-imports (7) propres ; 70 schémas inchangés ; Gitleaks sans fuite.
 
 Voir `docs/NEXT_STEPS.md` pour l'ordre de traitement.
 
-- **S2 interrompue** : l'étape `Setup` a créé le compte `traderia-s2` et `C:\TraderIA-S2` (python, venv, app, sonde ;
-  2026-12-06 vers 17:10), mais aucune tâche `\TraderIA\S2-Probe` n'est visible depuis une console non élevée et
-  `evidence` est vide. `Setup` refuse de reprendre (compte existant) : diagnostic dans une console élevée, puis
-  `Cleanup` et nouveau `Setup`, ou poursuite si la tâche existe. H-VAULT-01 et AC1-05 non prouvés.
-- Clé `owner-2026` : `C:\TraderIA-Secure\owner-2026.key.pem` présente (non lue), dossier réservé au compte
-  (`is_reserved_to_current_user` : `True`), hors git ; clé publique dans `config/keys/`. `keys check`, sauvegarde
-  chiffrée sur deux supports et essai de restauration à faire par le propriétaire.
+- **S2 interrompue** : `Setup` a préparé `C:\TraderIA-S2` jusqu'au bout (Python, environnement avec keyring,
+  cryptography, pydantic, pyyaml, structlog importables, code et lien `.pth`) ; compte `traderia-s2` dans le seul groupe
+  Utilisateurs, dernière connexion 17:11:00 (validation du mot de passe à l'enregistrement de la tâche), aucun profil
+  créé (la tâche n'a jamais tourné) ; aucun fichier dans `evidence`, `exchange`, `work`, `control` ; aucune entrée
+  keyring `traderia-s2` côté propriétaire. Compilation de `app	raderiaault` à 17:23 sans résultat (tentative
+  probable d'`OwnerPhase`). La tâche n'est pas visible sans élévation : diagnostic élevé en lecture seule à faire par
+  le propriétaire (`docs/NEXT_STEPS.md`). H-VAULT-01 et AC1-05 non prouvés.
+- Clé `owner-2026` : `C:\TraderIA-Secure\owner-2026.key.pem` présente (non lue), dossier réservé au compte, hors git ;
+  clé publique `config/keys/owner-2026.pub` (commit `a9c7246`), empreinte SHA-256
+  `a824a95e0d96b1c816363e7cbce857f2759b8ee1dd14cce9dbc5f4f320064c13`. `keys check`, sauvegarde chiffrée sur deux
+  supports et essai de restauration à faire par le propriétaire.
 - Écart d'application de l'ADR 0033 (marqueur `.migrated.json` au lieu d'un renommage `*.imported`) : à confirmer.
 - Points de contrôle automatiques et stockage externe du VPS : jalon 1.10 et choix du propriétaire.
 - Échec intermittent unique du 1.1 : non reproduit ; tout nouvel échec touchant l'intégrité, le budget de perte ou
   les signatures est bloquant.
-- WSL2 : `.wslconfig` actuel du projet BRVM (10 Go, 6 processeurs, 4 Go d'échange) ; réglages validés (6 Go,
-  4 processeurs, 2 Go d'échange, récupération graduelle) non appliqués. Inventaire du 2026-12-06 : seul
-  `traderia-pg16` tourne ; Ubuntu 22.04 n'a que des services système, aucune tâche cron utilisateur ; accord
-  explicite d'arrêt attendu.
+- Mémoire du poste après WSL2 : Windows reste chargé (Chrome 6,5 Go, Claude 2,4 Go, VS Code 2 Go, WSL2 3,9 Go juste
+  après les tests, réduit progressivement). Avec deux sessions de chantier, fermer les onglets et fenêtres inutiles.
 - Terminal MetaTrader 5 et MetaEditor non installés (procédure : `docs/runbook/install-poste-dev.md` §1) ; S1, S3,
   V1 à V3 non exécutées ; hypothèses XM non vérifiées.
