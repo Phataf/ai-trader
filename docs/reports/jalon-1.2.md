@@ -195,8 +195,8 @@ d'échange) libérerait de la mémoire pour Windows ; elle attend l'accord expli
 
 ## 11. PR et CI
 
-PR `lot1/jalon-1.2` → `main`, ouverte à la fin de ce jalon ; état de la CI : voir `docs/PROGRESS.md` (mis à jour
-après les contrôles). Contrôles attendus : `quality` Linux et Windows, `secrets-scan`, et le nouveau
+PR n°7 `lot1/jalon-1.2` → `main` (https://github.com/Phataf/ai-trader/pull/7), ouverte le 2026-12-06 ; la CI
+était en cours à l'écriture de ce rapport : son résultat est lu sur la PR, jamais supposé. Contrôles attendus : `quality` Linux et Windows, `secrets-scan`, et le nouveau
 `integration-pg`. Le nouveau job n'est pas encore exigé par l'ensemble de règles `main-protegee` : l'ajouter aux
 contrôles requis est une décision du propriétaire (`docs/runbook/protection-branche-main.md`).
 

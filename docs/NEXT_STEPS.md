@@ -2,11 +2,11 @@
 
 Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-06 (clôture du jalon 1.2 sur sa branche).
 
-## Point d'arrêt en cours : fusion de la PR du jalon 1.2 par le propriétaire
+## Point d'arrêt en cours : fusion de la PR n°7 (jalon 1.2) par le propriétaire
 
 - PR n°6 (jalon 1.1) : fusionnée par le propriétaire ; `main` vert.
 - `lot1/jalon-1.2` : code, tests et documents du jalon ; rapport `docs/reports/jalon-1.2.md`.
-- **À faire par le propriétaire :** fusionner lui-même la PR du 1.2 une fois `quality` (Linux et Windows),
+- **À faire par le propriétaire :** fusionner lui-même la PR n°7 une fois `quality` (Linux et Windows),
   `secrets-scan` et `integration-pg` verts sur son dernier commit. Aucune fusion automatique.
 - **Décision du propriétaire :** ajouter `integration-pg` aux contrôles requis de l'ensemble de règles
   `main-protegee` (`docs/runbook/protection-branche-main.md`). Rien n'est changé sans accord.

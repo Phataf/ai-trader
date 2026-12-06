@@ -9,12 +9,12 @@
 | --- | --- |
 | Version | **0.3.0** sur `main` ; jalon 1.1 fusionné (PR n°6, `fc145ae`) |
 | Lot en cours | Lot 1 — socle d'exécution et collecte en démo |
-| Jalon en cours | **1.2 — stockage** : terminé sur la branche, rapport `docs/reports/jalon-1.2.md` ; PR à fusionner par le propriétaire après CI verte |
-| Branche | `lot1/jalon-1.2` (depuis `fc145ae`) ; PR vers `main` ouverte à la fin du jalon |
+| Jalon en cours | **1.2 — stockage** : terminé sur la branche, rapport `docs/reports/jalon-1.2.md` ; PR n°7 à fusionner par le propriétaire après CI verte |
+| Branche | `lot1/jalon-1.2` (depuis `fc145ae`) ; PR n°7 vers `main` ouverte le 2026-12-06, CI en cours à l'ouverture |
 | Protection de `main` | Ensemble de règles `main-protegee` (28869258) : PR obligatoire, trois contrôles requis sur le dernier commit, branche à jour, ni force-push ni suppression, aucun contournement ; le nouveau job `integration-pg` n'est pas encore requis (décision du propriétaire) |
 | Visibilité | Dépôt **public**. Cible : GitHub Pro, puis dépôt privé ; aucun changement sans confirmation du propriétaire |
 | PostgreSQL 16 | Conteneur `traderia-pg16` en marche (127.0.0.1:5434, volume dédié, image épinglée, 1 Go, 2 processeurs), base `traderia_dev` en révision `0001`, sept rôles de service ouverts ; PostgreSQL 18 inchangé |
-| Prochain point d'arrêt | Fusion de la PR du 1.2 ; accords en attente (`docs/NEXT_STEPS.md`) ; lancement des chantiers parallèles (`docs/reports/jalon-1.2.md` §12) |
+| Prochain point d'arrêt | Fusion de la PR n°7 (jalon 1.2) ; accords en attente (`docs/NEXT_STEPS.md`) ; lancement des chantiers parallèles (`docs/reports/jalon-1.2.md` §12) |
 | Rapports | `docs/reports/jalon-1.2.md` ; `docs/reports/jalon-1.1.md` ; S2 : `docs/reports/experiences/2026-12-06-S2-poste-proprietaire.md` |
 | ADR récentes | 0031, 0032 et **0033 acceptées** (0033 le 2026-12-06 : points de contrôle signés et extérieurs, sources de vérité) |
 
@@ -26,7 +26,7 @@
 | Audit Claude Code Online | Terminé ; copie et suivi des corrections : `docs/reports/2026-12-06-audit-claude-code-online.md` |
 | 1.0 Socle du dépôt et gel des contrats | Terminé et fusionné (PR n°4, version 0.3.0) |
 | 1.1 Configuration, coffre-fort, horloge, journaux, audit, CLI | Terminé et fusionné (PR n°6) ; S2 partiellement validée |
-| 1.2 Stockage | Terminé sur `lot1/jalon-1.2` ; PR à fusionner par le propriétaire |
+| 1.2 Stockage | Terminé sur `lot1/jalon-1.2` ; PR n°7 à fusionner par le propriétaire |
 | 1.3 à 1.12 | Non commencés ; chantiers parallèles proposés (`prompts/CHANTIER-*.md`) |
 
 ## Décisions du propriétaire consignées
