@@ -10,7 +10,7 @@
 | Lot en cours | Lot 1 — socle d'exécution et collecte en démo |
 | Jalon en cours | **1.0 — socle du dépôt et gel des contrats** : réalisé et revu, **en attente du gel par le propriétaire** |
 | Branche | `lot1/jalon-1.0-contrats` (depuis `main` = `2d99d4a`), poussée sur `origin` |
-| Pull request | PR n°1 **fusionnée dans `main`** par le propriétaire (2026-12-06 11:39 UTC, CI verte Linux et Windows, `main` = `044daa6`) ; commits de la revue (`7e39b66`, `6ff9581`) hors de `main` : **PR n°2 à ouvrir** (`gh auth login` à faire par le propriétaire) |
+| Pull request | PR n°1 **fusionnée dans `main`** par le propriétaire (2026-12-06 11:39 UTC, CI verte Linux et Windows, `main` = `044daa6`) ; **PR n°2** (https://github.com/Phataf/ai-trader/pull/2, commits de la revue) ouverte, fusionnable, CI verte Linux et Windows ; en attente du gel et de la fusion par le propriétaire |
 | Prochain point d'arrêt | **gel des contrats** : validation des contrats v1, des ADR 0022 à 0029 et du plan du jalon 1.1, après lecture de la CI |
 | Rapports | `docs/reports/jalon-1.0.md` ; revue avant gel : `docs/reports/2026-12-06-revue-avant-gel.md` |
 
@@ -40,16 +40,16 @@
 Après la revue : `uv lock --check` ; `pytest -m "not demo"` : 289 réussis, couverture 97 % ; branches critiques :
 « en attente » ; ruff et ruff format : propres ; mypy strict (63 fichiers) : aucune erreur ; lint-imports : 7
 contrats respectés ; 64 schémas à jour ; Gitleaks 8.29.1 : aucune fuite dans l'historique ni dans les modifications
-en cours. CI GitHub : verte sur Linux et Windows (Gitleaks compris) pour `5e7ef4f` et `044daa6` ; commits de la
-revue non encore vérifiés en CI (PR n°2).
+en cours. CI GitHub : verte sur Linux et Windows (Gitleaks compris) pour `5e7ef4f`, `044daa6` et la PR n°2
+(`aaa5e92`, exécution 47648080782).
 
 ## Anomalies ouvertes
 
 Voir `docs/NEXT_STEPS.md` pour l'ordre de traitement.
 
 - Terminal MetaTrader 5 et MetaEditor non installés sur le poste (procédure : `docs/runbook/install-poste-dev.md`).
-- `gh` installé mais non connecté au compte GitHub du propriétaire : PR n°2 non ouverte ; `main` ne contient pas
-  encore les corrections de la revue.
+- `main` ne contient pas encore les corrections de la revue (PR n°2 ouverte, non fusionnée) ; `main` n'a pas de
+  protection de branche exigeant la CI.
 - PostgreSQL 16 du projet non démarré (fichier prêt : `ops/dev/docker-compose.yml`, port 5434 ; 5433 est pris par
   le projet Epicure).
 - Hypothèses H-ACC-01, H-ACC-02, H-SYM-01, H-SYM-02, H-RATE-01, H-VAULT-01 non vérifiées

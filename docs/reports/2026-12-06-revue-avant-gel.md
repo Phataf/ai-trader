@@ -161,14 +161,15 @@ propriétaire** (`Phataf`) le 2026-12-06 à 11:39 UTC, avant cette revue (commit
 | --- | --- | --- | --- | --- | --- |
 | 47644868585 | PR n°1 | `5e7ef4f` | Réussie (18 s) | Réussie (54 s) | Réussie |
 | 47644989084 | Poussée sur `main` | `044daa6` | Réussie (15 s) | Réussie (51 s) | Réussie |
+| 47648080782 | PR n°2 | `aaa5e92` (commits de la revue) | Réussie | Réussie | Réussie |
 
 Étapes réussies sur chaque système : `uv sync --locked` (cohérence d'`uv.lock`), `ruff check`, `ruff format --check`,
 `mypy`, `lint-imports`, `pytest -m "not demo"` avec couverture (y compris la validation des 64 schémas JSON),
 `check_branch_coverage.py`.
 
-**Limite** : ces exécutions portent sur l'état **d'avant la revue**. Les deux commits de la revue (`7e39b66`,
-`6ff9581`) ne sont pas dans `main` et n'ont encore été vérifiés par aucune CI ; ils fusionnent sans conflit. Ils
-passeront par une nouvelle PR (n°2).
+Les deux premières exécutions portent sur l'état d'avant la revue. La PR n°2 (commits de la revue `7e39b66`,
+`6ff9581`, `aaa5e92`) a été vérifiée par l'exécution 47648080782 : **toutes les étapes réussies** sous Linux et
+Windows, Gitleaks compris.
 
 ## 7. Gitleaks
 
@@ -179,7 +180,7 @@ Gitleaks 8.29.1 installé localement (§ installation) :
 - `gitleaks dir .` : 26 signalements, **tous dans `.venv`** (bibliothèques tierces ignorées par git : exemples de
   clés de tests de `numpy`, `pyarrow`, `google-auth`, etc.), aucun dans les fichiers du dépôt.
 
-En CI (gitleaks-action, 8.29.1) : réussi sur la PR n°1 et sur `main` ; à refaire sur la PR n°2.
+En CI (gitleaks-action, 8.29.1) : réussi sur la PR n°1, sur `main` et sur la PR n°2.
 
 ## 8. Résultats définitifs des tests (poste Windows)
 
@@ -199,7 +200,7 @@ En CI (gitleaks-action, 8.29.1) : réussi sur la PR n°1 et sur `main` ; à refa
 
 | Critère | État |
 | --- | --- |
-| AC1-01 (vérifications Linux et Windows, CI verte) | Satisfait pour `5e7ef4f` (CI Linux et Windows verte) ; **à reconfirmer sur la PR n°2** (commits de la revue) |
+| AC1-01 (vérifications Linux et Windows, CI verte) | **Satisfait** : CI verte sous Linux et Windows pour `5e7ef4f`, `044daa6` et la PR n°2 (`aaa5e92`) |
 | AC1-02 (contrats figés, schémas à jour, ADR) | Satisfait sauf l'acte de gel lui-même (décision du propriétaire) |
 | AC1-03 (aucun secret dans l'historique) | Volet historique satisfait localement (Gitleaks) ; volet « faux secret absent des journaux et tables » : jalons 1.1 et 1.2 |
 | AC1-04 (mandat non signé ou altéré empêche le démarrage) | Mécanisme de vérification prêt et testé ; démarrage : 1.1 |
@@ -227,9 +228,11 @@ En CI (gitleaks-action, 8.29.1) : réussi sur la PR n°1 et sur `main` ; à refa
 
 - PR n°1 : **fusionnée** dans `main` le 2026-12-06 à 11:39 UTC par le compte du propriétaire, CI verte.
 - Commits de la revue (`7e39b66`, `6ff9581`) poussés sur `lot1/jalon-1.0-contrats`, hors de `main`, sans conflit.
-- PR n°2 : à ouvrir. GitHub CLI 2.106.1 est installé mais pas connecté au compte du propriétaire (`gh auth login`
-  à faire par lui) ; sinon, ouverture manuelle sur
-  `https://github.com/Phataf/ai-trader/compare/main...lot1/jalon-1.0-contrats`.
+- PR n°2 (https://github.com/Phataf/ai-trader/pull/2) : ouverte le 2026-12-06 après `gh auth login` par le
+  propriétaire ; fusionnable sans conflit ; CI verte ; surveillance Auto-fix activée par le propriétaire ; en attente
+  de sa décision de gel et de fusion.
+- `main` n'exige aucune vérification avant fusion (pas de protection de branche) : réglage GitHub laissé au
+  propriétaire.
 - Aucune fusion ni poussée forcée de ma part.
 
 ## 12. Plan détaillé du jalon 1.1
