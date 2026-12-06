@@ -14,7 +14,8 @@
       "enum": [
         "MOVE_STOP",
         "PARTIAL_CLOSE",
-        "CLOSE"
+        "CLOSE",
+        "CANCEL_PENDING"
       ],
       "title": "ManagementAction",
       "type": "string"
@@ -32,9 +33,23 @@
     },
     "StrategyRef": {
       "additionalProperties": false,
+      "description": "Référence à l'artefact exact d'une stratégie. ``declared_status`` est une déclaration de l'émetteur, jamais une\npreuve : le Risk Engine le recalcule depuis le registre et les certificats (ADR 0022, C7).",
       "properties": {
         "approach": {
           "$ref": "#/$defs/Approach"
+        },
+        "artifact_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Artifact Sha256",
+          "type": "string"
+        },
+        "config_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Config Sha256",
+          "type": "string"
+        },
+        "declared_status": {
+          "$ref": "#/$defs/ValidationStatus"
         },
         "horizon": {
           "$ref": "#/$defs/StrategyHorizon",
@@ -51,16 +66,15 @@
           "pattern": "^\\d+\\.\\d+\\.\\d+$",
           "title": "Strategy Version",
           "type": "string"
-        },
-        "validation_status": {
-          "$ref": "#/$defs/ValidationStatus"
         }
       },
       "required": [
         "approach",
         "strategy_id",
         "strategy_version",
-        "validation_status"
+        "artifact_sha256",
+        "config_sha256",
+        "declared_status"
       ],
       "title": "StrategyRef",
       "type": "object"
@@ -87,7 +101,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "Gestion d'une position ouverte. Le Risk Engine refuse tout stop éloigné et tout ajout à une position.",
+  "description": "Gestion d'une position ouverte ou d'un ordre en attente. Le Risk Engine refuse tout stop éloigné et tout ajout\nà une position ; il n'existe aucune action qui augmente l'exposition.",
   "properties": {
     "account_ref": {
       "maxLength": 40,
@@ -149,10 +163,31 @@
       "default": null,
       "title": "New Stop Loss"
     },
+    "order_ticket": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Order Ticket"
+    },
     "position_ticket": {
-      "exclusiveMinimum": 0,
-      "title": "Position Ticket",
-      "type": "integer"
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Position Ticket"
     },
     "rationale": {
       "maxLength": 4000,
@@ -176,9 +211,8 @@
     "expires_at",
     "account_ref",
     "mode",
-    "position_ticket",
-    "symbol",
     "action",
+    "symbol",
     "source",
     "rationale"
   ],

@@ -93,6 +93,15 @@
       "default": null,
       "title": "Length Days"
     },
+    "resume_after_loss_limit": {
+      "default": "OWNER",
+      "enum": [
+        "NEXT_CYCLE",
+        "OWNER"
+      ],
+      "title": "Resume After Loss Limit",
+      "type": "string"
+    },
     "secure_fraction": {
       "anyOf": [
         {

@@ -1,0 +1,38 @@
+# ADR 0029 — Environnement de développement local
+
+Statut : proposée, 2026-12-06. Principe validé par le propriétaire le 2026-12-06 ; acceptation au point d'arrêt du jalon 1.0
+(gel des contrats).
+
+Numérotation reconstituée : le texte d'origine d'une ADR 0026 évoquée dans l'audit en ligne n'a jamais été transmis ;
+cette ADR ne prétend pas le reproduire (voir `docs/reports/2026-12-06-audit-claude-code-online.md`, C.3).
+
+## Contexte
+
+Le développement passe de Claude Code Online au poste Windows du propriétaire (4 cœurs, 16 Go de mémoire souvent
+très sollicitée, SSD C: seul disque disponible). PostgreSQL 18 y est déjà installé comme service Windows et doit
+rester intact ; la pile du projet vise PostgreSQL 16. MetaTrader 5, MetaEditor, GitHub CLI et Gitleaks ne sont pas
+installés.
+
+## Décision
+
+- Windows natif : Python 3.13 géré par uv, `uv sync --locked` ; MT5 et MetaEditor sous Windows (installation
+  officielle XM ou MetaQuotes, signature Authenticode vérifiée, mode portable) ; DPAPI pour le coffre-fort.
+- PostgreSQL 16 dans Docker (`ops/dev/docker-compose.yml`) : écoute sur `127.0.0.1:5433` uniquement (le service
+  PostgreSQL 18 garde son port), mémoire limitée, volume nommé, mot de passe fourni par une variable d'environnement
+  exigée et jamais écrite dans le dépôt. L'installation PostgreSQL 18 n'est ni modifiée ni utilisée par le projet.
+- Docker Desktop et WSL2 sont conservés ; Docker est arrêté hors des tests d'intégration ; une limite de mémoire WSL2
+  (`.wslconfig`) est proposée au propriétaire, jamais appliquée sans son accord.
+- GitHub Actions exécute les vérifications sous Linux et Windows (actions épinglées par empreinte de commit).
+- Aucune installation ni modification du système sans autorisation : les procédures sont décrites dans
+  `docs/runbook/install-poste-dev.md`. Aucun VPS n'est acheté à ce stade ; les essais S1 à S3 seront refaits sur le
+  VPS.
+
+## Conséquences
+
+Les tests unitaires et de contrat tournent sans base ; les tests d'intégration démarrent la base Docker à la
+demande. La cible d'exploitation reste le VPS Windows (ADR 0002).
+
+## Alternatives écartées
+
+Réutiliser PostgreSQL 18 (version différente de la cible, risque pour les données existantes du propriétaire) ;
+développement entièrement sous WSL2 (MetaTrader5 et DPAPI sont propres à Windows).

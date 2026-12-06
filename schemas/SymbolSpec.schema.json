@@ -15,6 +15,27 @@
       "title": "AssetClass",
       "type": "string"
     },
+    "CalcMode": {
+      "description": "Mode de calcul du profit et de la marge (``SYMBOL_TRADE_CALC_MODE``).",
+      "enum": [
+        "FOREX",
+        "FOREX_NO_LEVERAGE",
+        "FUTURES",
+        "CFD",
+        "CFD_INDEX",
+        "CFD_LEVERAGE",
+        "EXCHANGE_STOCKS",
+        "EXCHANGE_FUTURES",
+        "EXCHANGE_FUTURES_FORTS",
+        "EXCHANGE_BONDS",
+        "EXCHANGE_STOCKS_MOEX",
+        "EXCHANGE_BONDS_MOEX",
+        "SERV_COLLATERAL",
+        "UNKNOWN"
+      ],
+      "title": "CalcMode",
+      "type": "string"
+    },
     "DataOrigin": {
       "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
       "enum": [
@@ -25,10 +46,85 @@
       ],
       "title": "DataOrigin",
       "type": "string"
+    },
+    "ExecutionMode": {
+      "description": "Mode d'exécution du symbole (``SYMBOL_TRADE_EXEMODE``).",
+      "enum": [
+        "REQUEST",
+        "INSTANT",
+        "MARKET",
+        "EXCHANGE",
+        "UNKNOWN"
+      ],
+      "title": "ExecutionMode",
+      "type": "string"
+    },
+    "ExpirationMode": {
+      "description": "Modes d'expiration des ordres en attente acceptés par le symbole (``SYMBOL_EXPIRATION_MODE``).",
+      "enum": [
+        "GTC",
+        "DAY",
+        "SPECIFIED",
+        "SPECIFIED_DAY"
+      ],
+      "title": "ExpirationMode",
+      "type": "string"
+    },
+    "FillingMode": {
+      "description": "Politiques de remplissage annoncées par le symbole (``SYMBOL_FILLING_MODE``).",
+      "enum": [
+        "FOK",
+        "IOC",
+        "BOC"
+      ],
+      "title": "FillingMode",
+      "type": "string"
+    },
+    "TradingSession": {
+      "additionalProperties": false,
+      "description": "Séance de cotation ou de trading, en heure du serveur (minutes depuis minuit, fin exclue).",
+      "properties": {
+        "day": {
+          "$ref": "#/$defs/Weekday"
+        },
+        "end_minute": {
+          "exclusiveMinimum": 0,
+          "maximum": 1440,
+          "title": "End Minute",
+          "type": "integer"
+        },
+        "start_minute": {
+          "exclusiveMaximum": 1440,
+          "minimum": 0,
+          "title": "Start Minute",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "day",
+        "start_minute",
+        "end_minute"
+      ],
+      "title": "TradingSession",
+      "type": "object"
+    },
+    "Weekday": {
+      "description": "Jour de la semaine au sens de MT5 (``ENUM_DAY_OF_WEEK`` : dimanche = 0).",
+      "enum": [
+        "SUNDAY",
+        "MONDAY",
+        "TUESDAY",
+        "WEDNESDAY",
+        "THURSDAY",
+        "FRIDAY",
+        "SATURDAY"
+      ],
+      "title": "Weekday",
+      "type": "string"
     }
   },
   "additionalProperties": false,
-  "description": "Caractéristiques d'un symbole lues dans MT5 (symbol_info), relevées chaque jour et à chaque changement.",
+  "description": "Caractéristiques d'un symbole lues dans MT5 (``symbol_info`` ; séances exportées par le gardien), relevées chaque\njour et à chaque changement. Rien n'est codé en dur : chaque valeur brute est conservée à côté de sa forme\ndécodée, et les deux doivent concorder.",
   "properties": {
     "account_ref": {
       "maxLength": 40,
@@ -40,6 +136,14 @@
     "asset_class": {
       "$ref": "#/$defs/AssetClass",
       "default": "OTHER"
+    },
+    "calc_mode": {
+      "$ref": "#/$defs/CalcMode"
+    },
+    "calc_mode_raw": {
+      "minimum": 0,
+      "title": "Calc Mode Raw",
+      "type": "integer"
     },
     "captured_at": {
       "format": "date-time",
@@ -88,6 +192,38 @@
       "title": "Digits",
       "type": "integer"
     },
+    "execution_mode": {
+      "$ref": "#/$defs/ExecutionMode"
+    },
+    "execution_mode_raw": {
+      "minimum": 0,
+      "title": "Execution Mode Raw",
+      "type": "integer"
+    },
+    "expiration_flags_raw": {
+      "minimum": 0,
+      "title": "Expiration Flags Raw",
+      "type": "integer"
+    },
+    "expiration_modes": {
+      "items": {
+        "$ref": "#/$defs/ExpirationMode"
+      },
+      "title": "Expiration Modes",
+      "type": "array"
+    },
+    "filling_flags_raw": {
+      "minimum": 0,
+      "title": "Filling Flags Raw",
+      "type": "integer"
+    },
+    "filling_modes": {
+      "items": {
+        "$ref": "#/$defs/FillingMode"
+      },
+      "title": "Filling Modes",
+      "type": "array"
+    },
     "freeze_level_points": {
       "minimum": 0,
       "title": "Freeze Level Points",
@@ -117,6 +253,11 @@
       ],
       "title": "Margin Maintenance"
     },
+    "order_flags_raw": {
+      "minimum": 0,
+      "title": "Order Flags Raw",
+      "type": "integer"
+    },
     "path": {
       "default": "",
       "maxLength": 200,
@@ -135,10 +276,27 @@
       ],
       "title": "Point"
     },
+    "quote_sessions": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/TradingSession"
+      },
+      "title": "Quote Sessions",
+      "type": "array"
+    },
     "server": {
       "maxLength": 64,
       "minLength": 1,
       "title": "Server",
+      "type": "string"
+    },
+    "sessions_source": {
+      "default": "NOT_COLLECTED",
+      "enum": [
+        "MQL5_GUARDIAN",
+        "NOT_COLLECTED"
+      ],
+      "title": "Sessions Source",
       "type": "string"
     },
     "spread_floating": {
@@ -171,6 +329,12 @@
       "title": "Swap Mode",
       "type": "integer"
     },
+    "swap_rollover3days_raw": {
+      "maximum": 6,
+      "minimum": 0,
+      "title": "Swap Rollover3Days Raw",
+      "type": "integer"
+    },
     "swap_short": {
       "anyOf": [
         {
@@ -181,6 +345,9 @@
         }
       ],
       "title": "Swap Short"
+    },
+    "swap_triple_day": {
+      "$ref": "#/$defs/Weekday"
     },
     "symbol": {
       "maxLength": 32,
@@ -217,6 +384,14 @@
       "minimum": 0,
       "title": "Trade Mode",
       "type": "integer"
+    },
+    "trade_sessions": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/TradingSession"
+      },
+      "title": "Trade Sessions",
+      "type": "array"
     },
     "visible": {
       "title": "Visible",
@@ -278,6 +453,15 @@
     "stops_level_points",
     "freeze_level_points",
     "trade_mode",
+    "execution_mode_raw",
+    "execution_mode",
+    "filling_flags_raw",
+    "filling_modes",
+    "expiration_flags_raw",
+    "expiration_modes",
+    "order_flags_raw",
+    "calc_mode_raw",
+    "calc_mode",
     "spread_points_current",
     "spread_floating",
     "margin_initial",
@@ -285,6 +469,8 @@
     "swap_long",
     "swap_short",
     "swap_mode",
+    "swap_rollover3days_raw",
+    "swap_triple_day",
     "visible",
     "data_origin"
   ],

@@ -1,0 +1,107 @@
+{
+  "$defs": {
+    "Side": {
+      "enum": [
+        "BUY",
+        "SELL"
+      ],
+      "title": "Side",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Valorisation au marché d'une position à un instant donné (bornes de cycle, rapports).",
+  "properties": {
+    "mark_price": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Mark Price"
+    },
+    "open_price": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Open Price"
+    },
+    "position_ticket": {
+      "exclusiveMinimum": 0,
+      "title": "Position Ticket",
+      "type": "integer"
+    },
+    "side": {
+      "$ref": "#/$defs/Side"
+    },
+    "swap_accrued": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Swap Accrued"
+    },
+    "symbol": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._#\\-]+$",
+      "title": "Symbol",
+      "type": "string"
+    },
+    "unrealized_pnl": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Unrealized Pnl"
+    },
+    "valued_at": {
+      "format": "date-time",
+      "title": "Valued At",
+      "type": "string"
+    },
+    "volume_lots": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Volume Lots"
+    }
+  },
+  "required": [
+    "position_ticket",
+    "symbol",
+    "side",
+    "volume_lots",
+    "open_price",
+    "mark_price",
+    "unrealized_pnl",
+    "swap_accrued",
+    "valued_at"
+  ],
+  "title": "PositionValuation",
+  "type": "object"
+}

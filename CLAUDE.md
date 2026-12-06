@@ -9,7 +9,8 @@ avantages. L'IA décide à l'intérieur d'un mandat signé par le propriétaire 
 contrôle déterministes, sans IA. Les rendements de +100 %, +200 % ou davantage sont des scénarios favorables à mesurer,
 sur une semaine comme sur plusieurs mois, jamais des obligations ni des échéances.
 
-Documents : `docs/REFERENCE.md` (référence), `docs/adr/` (décisions), `src/traderia/core/contracts/` et
+Documents : `docs/PROGRESS.md` et `docs/NEXT_STEPS.md` (état et suite, à lire en premier), `docs/REFERENCE.md`
+(référence), `docs/adr/` (décisions), `src/traderia/core/contracts/` et
 `docs/contracts/` (interfaces), `docs/DEV_RULES.md` (règles), `docs/TESTING.md` (tests), `docs/ACCEPTANCE.md`
 (critères), `docs/ROADMAP.md` (lots), `prompts/` (prompt de chaque lot), `research/sim_v2/` et `research/sim_v3/`
 (simulations du cadrage : cycles d'une semaine, puis horizons de 1 semaine à 3 mois).
@@ -89,10 +90,10 @@ tests/                    contract, unit, integration, fault, demo
 ## Commandes
 
 ```bash
-uv sync --all-extras --group dev
+uv sync --locked --all-extras --group dev
 uv run pytest -m "not demo"
 uv run ruff check . && uv run ruff format --check .
-uv run mypy
+uv run mypy                                  # src, tests et scripts, strict
 uv run lint-imports
 uv run python scripts/export_schemas.py      # après toute modification d'un contrat
 uv run pytest -m demo --demo-account xm-demo-a   # sur le VPS seulement, compte de DÉMO
@@ -123,6 +124,23 @@ uv run pytest -m demo --demo-account xm-demo-a   # sur le VPS seulement, compte 
 - Arrête-toi et demande avant : toute connexion à un compte, tout premier ordre ou campagne d'ordres, tout changement
   de mandat, de contrat figé, d'ADR ou de règle de contrôle, toute dépendance de sécurité, toute opération
   irréversible.
+
+## Continuité entre sessions et compactage du contexte
+
+L'état du projet ne doit jamais dépendre de la seule mémoire de la conversation (compactage automatique vers 400 000
+jetons, changement de session, passage du web au poste local).
+
+- En début de session, lis `docs/PROGRESS.md` puis `docs/NEXT_STEPS.md` avant toute action ; ils priment sur un
+  résumé de conversation.
+- Tiens-les à jour à chaque fin de jalon, à chaque décision du propriétaire et avant toute pause longue :
+  `PROGRESS.md` (jalons terminés, en cours, anomalies ouvertes, branche et PR), `NEXT_STEPS.md` (prochaines actions,
+  points d'arrêt, questions en attente). Les décisions vont dans `docs/adr/`, les rapports dans `docs/reports/`, les
+  changements visibles dans `CHANGELOG.md`.
+- Lors d'un compactage, conserve impérativement : les règles absolues ci-dessus ; les décisions d'architecture (ADR
+  et leur statut) ; les décisions du propriétaire non encore consignées ; les anomalies ouvertes ; le jalon, la
+  branche et la PR en cours ; les fichiers modifiés non validés ; le prochain point d'arrêt ; les résultats de tests
+  réellement exécutés (jamais supposés).
+- L'audit initial et ses décisions : `docs/reports/2026-12-06-audit-claude-code-online.md`.
 
 ## Définition de « terminé »
 

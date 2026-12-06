@@ -1,6 +1,6 @@
 [project]
 name = "traderia"
-version = "0.1.0"
+version = "0.2.0"
 description = "Trader IA autonome sur XM (MetaTrader 5) : exécution contrôlée, collecte, recherche permanente"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
@@ -92,8 +92,9 @@ ignore = ["PLR0913", "PLR2004", "RUF001", "RUF002", "RUF003"]
 [tool.mypy]
 python_version = "3.13"
 strict = true
-packages = ["traderia"]
+files = ["src/traderia", "tests", "scripts"]
 mypy_path = "src"
+explicit_package_bases = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
@@ -135,6 +136,25 @@ name = "Le contrôle ne dépend ni de l'IA ni du connecteur"
 type = "forbidden"
 source_modules = ["traderia.control"]
 forbidden_modules = ["traderia.agent", "traderia.lab", "traderia.models_gateway", "traderia.sources", "traderia.mt5"]
+
+[[tool.importlinter.contracts]]
+name = "Seuls le connecteur, le contrôle, la CLI, les notifications, la passerelle de modèles et les sources lisent le coffre-fort"
+type = "forbidden"
+source_modules = [
+    "traderia.core", "traderia.config", "traderia.storage", "traderia.observability", "traderia.strategies",
+    "traderia.cycles", "traderia.api", "traderia.agent", "traderia.lab",
+]
+forbidden_modules = ["traderia.vault"]
+
+[[tool.importlinter.contracts]]
+name = "Le coffre-fort ne dépend que du noyau"
+type = "forbidden"
+source_modules = ["traderia.vault"]
+forbidden_modules = [
+    "traderia.config", "traderia.storage", "traderia.observability", "traderia.mt5", "traderia.control",
+    "traderia.strategies", "traderia.cycles", "traderia.notify", "traderia.api", "traderia.cli",
+    "traderia.models_gateway", "traderia.sources", "traderia.agent", "traderia.lab",
+]
 
 [[tool.importlinter.contracts]]
 name = "L'API et l'interface ne passent jamais d'ordre directement"

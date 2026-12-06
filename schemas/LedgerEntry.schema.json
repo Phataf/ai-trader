@@ -1,0 +1,187 @@
+{
+  "$defs": {
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "LedgerEntryKind": {
+      "description": "Écriture du registre virtuel du mandat (ADR 0025). Les flux ne sont jamais de la performance.",
+      "enum": [
+        "OPENING_CAPITAL",
+        "REALIZED_PNL",
+        "COMMISSION",
+        "SWAP",
+        "FEE",
+        "VIRTUAL_RESET",
+        "MANUAL_DEPOSIT",
+        "MANUAL_WITHDRAWAL",
+        "RESERVE_ALLOCATION",
+        "RESERVE_RELEASE",
+        "CORRECTION"
+      ],
+      "title": "LedgerEntryKind",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Écriture du registre virtuel. ``hash = SHA-256(prev_hash + JSON canonique sans hash)`` ; une correction est une\nnouvelle écriture qui cite celle qu'elle rectifie.",
+  "properties": {
+    "account_ref": {
+      "maxLength": 40,
+      "minLength": 3,
+      "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+      "title": "Account Ref",
+      "type": "string"
+    },
+    "amount": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Amount"
+    },
+    "corrects_entry_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Corrects Entry Id"
+    },
+    "currency": {
+      "maxLength": 3,
+      "minLength": 3,
+      "pattern": "^[A-Z]{3}$",
+      "title": "Currency",
+      "type": "string"
+    },
+    "cycle_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Cycle Id",
+      "type": "string"
+    },
+    "data_origin": {
+      "$ref": "#/$defs/DataOrigin"
+    },
+    "deal_ticket": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Deal Ticket"
+    },
+    "effective_at": {
+      "format": "date-time",
+      "title": "Effective At",
+      "type": "string"
+    },
+    "entry_id": {
+      "format": "uuid",
+      "title": "Entry Id",
+      "type": "string"
+    },
+    "hash": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Hash"
+    },
+    "kind": {
+      "$ref": "#/$defs/LedgerEntryKind"
+    },
+    "mandate_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Mandate Id",
+      "type": "string"
+    },
+    "mandate_version": {
+      "minimum": 1,
+      "title": "Mandate Version",
+      "type": "integer"
+    },
+    "note": {
+      "default": "",
+      "maxLength": 500,
+      "title": "Note",
+      "type": "string"
+    },
+    "prev_hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Prev Hash",
+      "type": "string"
+    },
+    "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+    },
+    "seq": {
+      "minimum": 0,
+      "title": "Seq",
+      "type": "integer"
+    },
+    "trade_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Trade Id"
+    }
+  },
+  "required": [
+    "entry_id",
+    "seq",
+    "recorded_at",
+    "effective_at",
+    "account_ref",
+    "mandate_id",
+    "mandate_version",
+    "cycle_id",
+    "kind",
+    "amount",
+    "currency",
+    "data_origin",
+    "prev_hash"
+  ],
+  "title": "LedgerEntry",
+  "type": "object"
+}

@@ -20,10 +20,13 @@ MANDATES = sorted((Path(__file__).resolve().parents[2] / "config" / "demo" / "ma
 
 
 @pytest.mark.parametrize("path", MANDATES, ids=lambda p: p.name)
-def test_example_mandate_is_valid(path: Path) -> None:
+def test_example_mandate_is_valid_dated_and_expiring(path: Path) -> None:
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     m = Mandate.model_validate(data)
     assert m.mode.value == "DEMO"
+    assert m.issued_at <= m.valid_from < m.valid_until
+    assert m.version == 1 and m.supersedes_version is None
+    assert "signature" not in data and "signed_by" not in data, "la signature vit dans l'enveloppe (ADR 0023)"
 
 
 def test_there_are_example_mandates() -> None:

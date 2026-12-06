@@ -51,9 +51,23 @@
     },
     "StrategyRef": {
       "additionalProperties": false,
+      "description": "Référence à l'artefact exact d'une stratégie. ``declared_status`` est une déclaration de l'émetteur, jamais une\npreuve : le Risk Engine le recalcule depuis le registre et les certificats (ADR 0022, C7).",
       "properties": {
         "approach": {
           "$ref": "#/$defs/Approach"
+        },
+        "artifact_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Artifact Sha256",
+          "type": "string"
+        },
+        "config_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Config Sha256",
+          "type": "string"
+        },
+        "declared_status": {
+          "$ref": "#/$defs/ValidationStatus"
         },
         "horizon": {
           "$ref": "#/$defs/StrategyHorizon",
@@ -70,16 +84,15 @@
           "pattern": "^\\d+\\.\\d+\\.\\d+$",
           "title": "Strategy Version",
           "type": "string"
-        },
-        "validation_status": {
-          "$ref": "#/$defs/ValidationStatus"
         }
       },
       "required": [
         "approach",
         "strategy_id",
         "strategy_version",
-        "validation_status"
+        "artifact_sha256",
+        "config_sha256",
+        "declared_status"
       ],
       "title": "StrategyRef",
       "type": "object"
@@ -191,6 +204,19 @@
     },
     "order_type": {
       "$ref": "#/$defs/OrderType"
+    },
+    "pending_expires_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Pending Expires At"
     },
     "rationale": {
       "maxLength": 4000,

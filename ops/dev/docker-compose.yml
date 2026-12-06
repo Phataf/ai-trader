@@ -1,0 +1,48 @@
+# PostgreSQL 16 pour le développement et les tests d'intégration sur le poste local (ADR 0029).
+#
+# - Écoute sur 127.0.0.1:5433 uniquement : le service PostgreSQL 18 déjà installé garde son port ; il n'est ni modifié
+#   ni utilisé par le projet.
+# - Mot de passe : variable d'environnement TRADERIA_PG_PASSWORD, saisie par le propriétaire dans sa session ; jamais
+#   écrite dans le dépôt, un fichier .env versionné ou un journal. Sans elle, docker compose refuse de démarrer.
+# - Ressources limitées pour un poste de 16 Go : 512 Mo de mémoire, 1 processeur.
+# - Démarrage : docker compose -f ops/dev/docker-compose.yml up -d ; arrêt : ... stop (les données restent dans le
+#   volume nommé ; « down -v » les efface et n'est jamais lancé sans accord).
+name: traderia-dev
+
+services:
+  postgres:
+    image: postgres:16  # à épingler par empreinte (postgres:16@sha256:...) après le premier téléchargement vérifié
+    container_name: traderia-pg16
+    restart: "no"
+    ports:
+      - "127.0.0.1:5433:5432"
+    environment:
+      POSTGRES_USER: traderia
+      POSTGRES_DB: traderia_dev
+      POSTGRES_PASSWORD: ${TRADERIA_PG_PASSWORD:?définir TRADERIA_PG_PASSWORD dans la session avant le démarrage}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
+      TZ: UTC
+      PGTZ: UTC
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - work_mem=8MB
+      - -c
+      - max_connections=40
+      - -c
+      - timezone=UTC
+    mem_limit: 512m
+    cpus: 1.0
+    shm_size: 128m
+    volumes:
+      - traderia-pg16-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U traderia -d traderia_dev"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  traderia-pg16-data:

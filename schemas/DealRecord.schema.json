@@ -1,0 +1,345 @@
+{
+  "$defs": {
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "DealEntry": {
+      "description": "Sens d'une transaction par rapport à la position (``DEAL_ENTRY``).",
+      "enum": [
+        "IN",
+        "OUT",
+        "INOUT",
+        "OUT_BY",
+        "NONE"
+      ],
+      "title": "DealEntry",
+      "type": "string"
+    },
+    "DealKind": {
+      "description": "Nature d'une transaction MT5 (``DEAL_TYPE``). Seul TRADE mesure la performance du trader.",
+      "enum": [
+        "TRADE",
+        "BALANCE",
+        "CREDIT",
+        "BONUS",
+        "CHARGE",
+        "CORRECTION",
+        "COMMISSION",
+        "INTEREST",
+        "OTHER"
+      ],
+      "title": "DealKind",
+      "type": "string"
+    },
+    "DealReason": {
+      "description": "Raison d'une transaction (``DEAL_REASON``).",
+      "enum": [
+        "CLIENT",
+        "MOBILE",
+        "WEB",
+        "EXPERT",
+        "SL",
+        "TP",
+        "SO",
+        "ROLLOVER",
+        "VMARGIN",
+        "SPLIT",
+        "CORPORATE_ACTION",
+        "OTHER"
+      ],
+      "title": "DealReason",
+      "type": "string"
+    },
+    "ExecutionOrigin": {
+      "description": "Auteur d'une transaction constatée au courtier.",
+      "enum": [
+        "GATEWAY",
+        "GUARDIAN",
+        "BROKER",
+        "MANUAL",
+        "UNKNOWN"
+      ],
+      "title": "ExecutionOrigin",
+      "type": "string"
+    },
+    "Side": {
+      "enum": [
+        "BUY",
+        "SELL"
+      ],
+      "title": "Side",
+      "type": "string"
+    },
+    "TradingMode": {
+      "enum": [
+        "DEMO",
+        "REAL"
+      ],
+      "title": "TradingMode",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Transaction MT5 telle que le courtier l'a enregistrée. Les montants sont dans la devise du compte.",
+  "properties": {
+    "account_ref": {
+      "maxLength": 40,
+      "minLength": 3,
+      "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+      "title": "Account Ref",
+      "type": "string"
+    },
+    "command_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Command Id"
+    },
+    "comment": {
+      "default": "",
+      "maxLength": 64,
+      "title": "Comment",
+      "type": "string"
+    },
+    "commission": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Commission"
+    },
+    "currency": {
+      "maxLength": 3,
+      "minLength": 3,
+      "pattern": "^[A-Z]{3}$",
+      "title": "Currency",
+      "type": "string"
+    },
+    "data_origin": {
+      "$ref": "#/$defs/DataOrigin"
+    },
+    "deal_ticket": {
+      "exclusiveMinimum": 0,
+      "title": "Deal Ticket",
+      "type": "integer"
+    },
+    "entry": {
+      "$ref": "#/$defs/DealEntry"
+    },
+    "executed_at": {
+      "format": "date-time",
+      "title": "Executed At",
+      "type": "string"
+    },
+    "fee": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Fee"
+    },
+    "kind": {
+      "$ref": "#/$defs/DealKind"
+    },
+    "kind_raw": {
+      "minimum": 0,
+      "title": "Kind Raw",
+      "type": "integer"
+    },
+    "login": {
+      "exclusiveMinimum": 0,
+      "title": "Login",
+      "type": "integer"
+    },
+    "magic": {
+      "default": 0,
+      "exclusiveMaximum": 9223372036854775808,
+      "minimum": 0,
+      "title": "Magic",
+      "type": "integer"
+    },
+    "mode": {
+      "$ref": "#/$defs/TradingMode"
+    },
+    "order_ticket": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Order Ticket"
+    },
+    "origin": {
+      "$ref": "#/$defs/ExecutionOrigin"
+    },
+    "position_ticket": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Position Ticket"
+    },
+    "price": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Price"
+    },
+    "profit": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Profit"
+    },
+    "reason": {
+      "$ref": "#/$defs/DealReason"
+    },
+    "reason_raw": {
+      "minimum": 0,
+      "title": "Reason Raw",
+      "type": "integer"
+    },
+    "record_id": {
+      "format": "uuid",
+      "title": "Record Id",
+      "type": "string"
+    },
+    "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+    },
+    "server": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Server",
+      "type": "string"
+    },
+    "side": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Side"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "swap": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Swap"
+    },
+    "symbol": {
+      "anyOf": [
+        {
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._#\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Symbol"
+    },
+    "time_msc": {
+      "exclusiveMinimum": 0,
+      "title": "Time Msc",
+      "type": "integer"
+    },
+    "volume_lots": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Volume Lots"
+    }
+  },
+  "required": [
+    "record_id",
+    "recorded_at",
+    "account_ref",
+    "mode",
+    "login",
+    "server",
+    "deal_ticket",
+    "kind",
+    "kind_raw",
+    "entry",
+    "reason",
+    "reason_raw",
+    "origin",
+    "currency",
+    "executed_at",
+    "time_msc",
+    "data_origin"
+  ],
+  "title": "DealRecord",
+  "type": "object"
+}

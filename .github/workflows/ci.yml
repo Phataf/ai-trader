@@ -7,32 +7,40 @@ on:
 permissions:
   contents: read
 
+# Actions épinglées par empreinte de commit (étiquette en commentaire). Mise à jour : relever la nouvelle empreinte
+# avec `git ls-remote https://github.com/<action> refs/tags/<version>` et la vérifier avant de la recopier ici.
 jobs:
   quality:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v3
+      - uses: astral-sh/setup-uv@e92bafb6253dcd438e0484186d7669ea7a8ca1cc # v6.4.3
       - run: uv python install 3.13
-      - run: uv sync --group dev
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run mypy
-      - run: uv run lint-imports
+      # --locked : échoue si uv.lock ne correspond plus à pyproject.toml (jamais de résolution implicite en CI)
+      - run: uv sync --locked --all-extras --group dev
+      - run: uv run --locked ruff check .
+      - run: uv run --locked ruff format --check .
+      - run: uv run --locked mypy
+      - run: uv run --locked lint-imports
       # Les tests marqués demo ne tournent jamais en CI : ils exigent un terminal MT5 connecté à une démo.
-      - run: uv run pytest -m "not demo" --cov --cov-report=term-missing
+      - run: uv run --locked pytest -m "not demo" --cov --cov-report=term-missing --cov-report=json
+      # 95 % des branches sur les moteurs de contrôle et la passerelle dès qu'ils contiennent du code
+      - run: uv run --locked python scripts/check_branch_coverage.py coverage.json
 
   secrets-scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_VERSION: 8.29.1
+          GITLEAKS_CONFIG: .gitleaks.toml

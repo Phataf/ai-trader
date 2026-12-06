@@ -1,0 +1,74 @@
+{
+  "additionalProperties": false,
+  "description": "Contrat du déverrouillage du réel (ADR 0006). Sa vérification refuse toujours tant que\n``REAL_TRADING_AVAILABLE`` est faux (ADR 0026) ; il n'en existe aucun exemplaire dans le dépôt.",
+  "properties": {
+    "account_ref": {
+      "maxLength": 40,
+      "pattern": "^xm-real-[a-z0-9\\-]+$",
+      "title": "Account Ref",
+      "type": "string"
+    },
+    "acknowledgement": {
+      "const": "Je déverrouille moi-même le trading réel sur ce compte, à mes risques, dans la fenêtre indiquée.",
+      "title": "Acknowledgement",
+      "type": "string"
+    },
+    "document_id": {
+      "format": "uuid",
+      "title": "Document Id",
+      "type": "string"
+    },
+    "expected_login": {
+      "exclusiveMinimum": 0,
+      "title": "Expected Login",
+      "type": "integer"
+    },
+    "expected_server": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Expected Server",
+      "type": "string"
+    },
+    "issued_at": {
+      "format": "date-time",
+      "title": "Issued At",
+      "type": "string"
+    },
+    "mandate_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Mandate Id",
+      "type": "string"
+    },
+    "mandate_version": {
+      "minimum": 1,
+      "title": "Mandate Version",
+      "type": "integer"
+    },
+    "valid_from": {
+      "format": "date-time",
+      "title": "Valid From",
+      "type": "string"
+    },
+    "valid_until": {
+      "format": "date-time",
+      "title": "Valid Until",
+      "type": "string"
+    }
+  },
+  "required": [
+    "document_id",
+    "issued_at",
+    "account_ref",
+    "expected_login",
+    "expected_server",
+    "valid_from",
+    "valid_until",
+    "mandate_id",
+    "mandate_version",
+    "acknowledgement"
+  ],
+  "title": "RealUnlockDocument",
+  "type": "object"
+}

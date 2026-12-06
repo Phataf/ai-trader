@@ -1,0 +1,41 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "initial_seconds": {
+      "default": 1,
+      "minimum": 1,
+      "title": "Initial Seconds",
+      "type": "integer"
+    },
+    "jitter_fraction": {
+      "anyOf": [
+        {
+          "maximum": 0.5,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0.25",
+      "title": "Jitter Fraction"
+    },
+    "max_in_10_minutes": {
+      "default": 5,
+      "maximum": 20,
+      "minimum": 1,
+      "title": "Max In 10 Minutes",
+      "type": "integer"
+    },
+    "max_seconds": {
+      "default": 300,
+      "maximum": 3600,
+      "minimum": 1,
+      "title": "Max Seconds",
+      "type": "integer"
+    }
+  },
+  "title": "ReconnectPolicy",
+  "type": "object"
+}

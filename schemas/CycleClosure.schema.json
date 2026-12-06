@@ -1,0 +1,426 @@
+{
+  "$defs": {
+    "CycleEndReason": {
+      "enum": [
+        "SCHEDULE",
+        "GAIN_TARGET",
+        "LOSS_LIMIT",
+        "LOSS_BUDGET_EXHAUSTED",
+        "MANDATE_CHANGE",
+        "OWNER"
+      ],
+      "title": "CycleEndReason",
+      "type": "string"
+    },
+    "CycleKind": {
+      "description": "Durée du cycle financier. Aucune n'implique de clôture de position, de dépôt ou de retrait.",
+      "enum": [
+        "WEEKLY",
+        "MONTHLY",
+        "CUSTOM",
+        "CONTINUOUS"
+      ],
+      "title": "CycleKind",
+      "type": "string"
+    },
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "PositionValuation": {
+      "additionalProperties": false,
+      "description": "Valorisation au marché d'une position à un instant donné (bornes de cycle, rapports).",
+      "properties": {
+        "mark_price": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Mark Price"
+        },
+        "open_price": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Open Price"
+        },
+        "position_ticket": {
+          "exclusiveMinimum": 0,
+          "title": "Position Ticket",
+          "type": "integer"
+        },
+        "side": {
+          "$ref": "#/$defs/Side"
+        },
+        "swap_accrued": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Swap Accrued"
+        },
+        "symbol": {
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._#\\-]+$",
+          "title": "Symbol",
+          "type": "string"
+        },
+        "unrealized_pnl": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Unrealized Pnl"
+        },
+        "valued_at": {
+          "format": "date-time",
+          "title": "Valued At",
+          "type": "string"
+        },
+        "volume_lots": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Volume Lots"
+        }
+      },
+      "required": [
+        "position_ticket",
+        "symbol",
+        "side",
+        "volume_lots",
+        "open_price",
+        "mark_price",
+        "unrealized_pnl",
+        "swap_accrued",
+        "valued_at"
+      ],
+      "title": "PositionValuation",
+      "type": "object"
+    },
+    "Side": {
+      "enum": [
+        "BUY",
+        "SELL"
+      ],
+      "title": "Side",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Clôture comptable d'un cycle : fige ses comptes, valorise les positions ouvertes, ouvre le suivant. Elle\nn'émet aucun ordre, ne ferme aucune position, ne déplace aucun fonds et ne remet jamais à zéro le budget global\nde perte.",
+  "properties": {
+    "account_ref": {
+      "maxLength": 40,
+      "minLength": 3,
+      "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+      "title": "Account Ref",
+      "type": "string"
+    },
+    "balance_end": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Balance End"
+    },
+    "capital_start": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Capital Start"
+    },
+    "closure_id": {
+      "format": "uuid",
+      "title": "Closure Id",
+      "type": "string"
+    },
+    "commissions": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Commissions"
+    },
+    "cumulative_net_loss_end": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Cumulative Net Loss End"
+    },
+    "cycle_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Cycle Id",
+      "type": "string"
+    },
+    "cycle_kind": {
+      "$ref": "#/$defs/CycleKind"
+    },
+    "data_origin": {
+      "$ref": "#/$defs/DataOrigin"
+    },
+    "end_reason": {
+      "$ref": "#/$defs/CycleEndReason"
+    },
+    "ended_at": {
+      "format": "date-time",
+      "title": "Ended At",
+      "type": "string"
+    },
+    "fees": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Fees"
+    },
+    "first_entry_seq": {
+      "minimum": 0,
+      "title": "First Entry Seq",
+      "type": "integer"
+    },
+    "last_entry_seq": {
+      "minimum": 0,
+      "title": "Last Entry Seq",
+      "type": "integer"
+    },
+    "ledger_head_hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Ledger Head Hash",
+      "type": "string"
+    },
+    "loss_budget_consumed_end": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Loss Budget Consumed End"
+    },
+    "loss_budget_total": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Loss Budget Total"
+    },
+    "mandate_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Mandate Id",
+      "type": "string"
+    },
+    "mandate_net_performance_end": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Mandate Net Performance End"
+    },
+    "mandate_version": {
+      "minimum": 1,
+      "title": "Mandate Version",
+      "type": "integer"
+    },
+    "manual_flows": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Manual Flows"
+    },
+    "next_cycle_id": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Next Cycle Id"
+    },
+    "open_positions_end": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/PositionValuation"
+      },
+      "title": "Open Positions End",
+      "type": "array"
+    },
+    "realized_pnl": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Realized Pnl"
+    },
+    "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+    },
+    "swaps": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Swaps"
+    },
+    "trading_result": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Trading Result"
+    },
+    "unrealized_carried_in": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Unrealized Carried In"
+    },
+    "unrealized_end": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Unrealized End"
+    }
+  },
+  "required": [
+    "closure_id",
+    "account_ref",
+    "mandate_id",
+    "mandate_version",
+    "cycle_id",
+    "cycle_kind",
+    "started_at",
+    "ended_at",
+    "end_reason",
+    "first_entry_seq",
+    "last_entry_seq",
+    "ledger_head_hash",
+    "capital_start",
+    "realized_pnl",
+    "commissions",
+    "swaps",
+    "fees",
+    "manual_flows",
+    "balance_end",
+    "unrealized_carried_in",
+    "unrealized_end",
+    "trading_result",
+    "mandate_net_performance_end",
+    "cumulative_net_loss_end",
+    "loss_budget_consumed_end",
+    "data_origin"
+  ],
+  "title": "CycleClosure",
+  "type": "object"
+}

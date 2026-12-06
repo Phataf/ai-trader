@@ -8,7 +8,8 @@
         "SECURE_PART",
         "KEEP_GAINS",
         "PROPOSE_WITHDRAWAL",
-        "PAUSE_NEW_ENTRIES"
+        "PAUSE_NEW_ENTRIES",
+        "WAIT_NEXT_PERIOD"
       ],
       "title": "ProfitOption",
       "type": "string"
@@ -29,6 +30,20 @@
     "on_target": {
       "$ref": "#/$defs/ProfitOption",
       "default": "CONTINUE"
+    },
+    "pause_hours": {
+      "anyOf": [
+        {
+          "maximum": 168,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Pause Hours"
     },
     "reduce_factor": {
       "anyOf": [

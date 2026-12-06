@@ -8,14 +8,15 @@
         "SECURE_PART",
         "KEEP_GAINS",
         "PROPOSE_WITHDRAWAL",
-        "PAUSE_NEW_ENTRIES"
+        "PAUSE_NEW_ENTRIES",
+        "WAIT_NEXT_PERIOD"
       ],
       "title": "ProfitOption",
       "type": "string"
     }
   },
   "additionalProperties": false,
-  "description": "Objectif atteint : constat, action appliquée selon le mandat et options proposées au propriétaire.",
+  "description": "Objectif atteint : constat, action appliquée selon le mandat et options proposées au propriétaire.\n\nL'objectif se détecte sur l'équité valorisée au marché (``capital_value``) ; la part latente reste distincte et\nn'est jamais présentée comme acquise ni retirable (``withdrawable_at_most`` exclut le latent).",
   "properties": {
     "account_ref": {
       "maxLength": 40,
@@ -31,6 +32,17 @@
       "format": "date-time",
       "title": "At",
       "type": "string"
+    },
+    "balance_value": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Balance Value"
     },
     "capital_reference": {
       "anyOf": [
@@ -110,6 +122,17 @@
         }
       ],
       "title": "Threshold Pct"
+    },
+    "unrealized_value": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Unrealized Value"
     }
   },
   "required": [
@@ -120,6 +143,8 @@
     "cycle_id",
     "threshold_pct",
     "capital_value",
+    "balance_value",
+    "unrealized_value",
     "capital_reference",
     "applied_action",
     "options",

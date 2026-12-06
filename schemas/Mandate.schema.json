@@ -118,6 +118,15 @@
           "default": null,
           "title": "Length Days"
         },
+        "resume_after_loss_limit": {
+          "default": "OWNER",
+          "enum": [
+            "NEXT_CYCLE",
+            "OWNER"
+          ],
+          "title": "Resume After Loss Limit",
+          "type": "string"
+        },
         "secure_fraction": {
           "anyOf": [
             {
@@ -155,6 +164,54 @@
         }
       },
       "title": "FinancialCycle",
+      "type": "object"
+    },
+    "GuardianRules": {
+      "additionalProperties": false,
+      "description": "Règles du gardien, fixées par le mandat signé (ADR 0027). Le gardien peut fermer ou réduire, jamais ouvrir ni\nélargir un stop ; il agit même si Python ou PostgreSQL est indisponible.",
+      "properties": {
+        "close_unprotected_after_seconds": {
+          "default": 5,
+          "maximum": 60,
+          "minimum": 1,
+          "title": "Close Unprotected After Seconds",
+          "type": "integer"
+        },
+        "heartbeat_stale_seconds": {
+          "default": 60,
+          "maximum": 600,
+          "minimum": 15,
+          "title": "Heartbeat Stale Seconds",
+          "type": "integer"
+        },
+        "margin_level_emergency_pct": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "maximum": 1000.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Margin Level Emergency Pct"
+        },
+        "on_heartbeat_stale": {
+          "default": "ALERT_ONLY",
+          "enum": [
+            "ALERT_ONLY",
+            "CLOSE_ALL"
+          ],
+          "title": "On Heartbeat Stale",
+          "type": "string"
+        }
+      },
+      "title": "GuardianRules",
       "type": "object"
     },
     "HoldingRules": {
@@ -213,7 +270,7 @@
     },
     "LossBudget": {
       "additionalProperties": false,
-      "description": "Budget de perte fixé par le propriétaire. Le total est obligatoire avant tout mandat réel.",
+      "description": "Budget de perte fixé par le propriétaire. Le total est obligatoire avant tout mandat réel. Sa consommation se\ncalcule sur le registre en ajout seul (ADR 0025) ; une fin de cycle ou une remise à niveau virtuelle ne la remet\njamais à zéro ; une fois le total atteint, les entrées sont verrouillées jusqu'à un nouveau mandat signé.",
       "properties": {
         "per_cycle_usd": {
           "anyOf": [
@@ -259,7 +316,8 @@
         "SECURE_PART",
         "KEEP_GAINS",
         "PROPOSE_WITHDRAWAL",
-        "PAUSE_NEW_ENTRIES"
+        "PAUSE_NEW_ENTRIES",
+        "WAIT_NEXT_PERIOD"
       ],
       "title": "ProfitOption",
       "type": "string"
@@ -280,6 +338,20 @@
         "on_target": {
           "$ref": "#/$defs/ProfitOption",
           "default": "CONTINUE"
+        },
+        "pause_hours": {
+          "anyOf": [
+            {
+              "maximum": 168,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pause Hours"
         },
         "reduce_factor": {
           "anyOf": [
@@ -538,7 +610,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "Mandat signé (Ed25519) par la clé du propriétaire, conservée hors du VPS.",
+  "description": "Mandat du propriétaire. Il circule dans une ``SignedEnvelope`` Ed25519 (clé du propriétaire, conservée hors du\nVPS) : l'enveloppe porte la clé, la date déclarée et la signature (ADR 0023).\n\nAnti-rejeu : ``(mandate_id, version)`` croît strictement ; chaque version cite celle qu'elle remplace ; le registre\ndes versions (jalon 1.1) refuse une version inférieure ou égale à la dernière acceptée, et une même version au\ncontenu différent. Tout changement qui n'est pas un pur resserrement (``mandate_change_is_tightening``) ne\ns'applique que 24 heures après l'enregistrement du document par le VPS.",
   "properties": {
     "account_refs": {
       "items": {
@@ -605,9 +677,19 @@
         "end_on_loss_pct": null,
         "kind": "CONTINUOUS",
         "length_days": null,
+        "resume_after_loss_limit": "OWNER",
         "secure_fraction": null,
         "starts_at": null,
         "virtual_reset_in_demo": false
+      }
+    },
+    "guardian": {
+      "$ref": "#/$defs/GuardianRules",
+      "default": {
+        "close_unprotected_after_seconds": 5,
+        "heartbeat_stale_seconds": 60,
+        "margin_level_emergency_pct": null,
+        "on_heartbeat_stale": "ALERT_ONLY"
       }
     },
     "holding": {
@@ -624,6 +706,11 @@
         "news_blackout_minutes": 15,
         "weekend_positions_allowed": false
       }
+    },
+    "issued_at": {
+      "format": "date-time",
+      "title": "Issued At",
+      "type": "string"
     },
     "limits": {
       "$ref": "#/$defs/RiskLimits"
@@ -665,24 +752,6 @@
         "timezone": "UTC"
       }
     },
-    "signature": {
-      "anyOf": [
-        {
-          "pattern": "^[A-Za-z0-9+/]{86}==$",
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Signature"
-    },
-    "signed_by": {
-      "pattern": "^[a-z0-9][a-z0-9\\-]{2,40}$",
-      "title": "Signed By",
-      "type": "string"
-    },
     "sizing": {
       "$ref": "#/$defs/SizingRules",
       "default": {
@@ -690,11 +759,25 @@
         "cap_multiple": "1"
       }
     },
+    "supersedes_version": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Supersedes Version"
+    },
     "targets": {
       "$ref": "#/$defs/ProfitTargets",
       "default": {
         "measured_from": "CYCLE_START",
         "on_target": "CONTINUE",
+        "pause_hours": null,
         "reduce_factor": "0.5",
         "secure_fraction": "0.5",
         "thresholds_pct": [
@@ -711,17 +794,9 @@
       "type": "string"
     },
     "valid_until": {
-      "anyOf": [
-        {
-          "format": "date-time",
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Valid Until"
+      "format": "date-time",
+      "title": "Valid Until",
+      "type": "string"
     },
     "version": {
       "minimum": 1,
@@ -732,13 +807,14 @@
   "required": [
     "mandate_id",
     "version",
+    "issued_at",
     "mode",
     "account_refs",
     "valid_from",
+    "valid_until",
     "limits",
     "allowed_asset_classes",
-    "allowed_approaches",
-    "signed_by"
+    "allowed_approaches"
   ],
   "title": "Mandate",
   "type": "object"

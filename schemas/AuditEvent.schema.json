@@ -3,7 +3,7 @@
     "JsonValue": {}
   },
   "additionalProperties": false,
-  "description": "hash = SHA-256(prev_hash + JSON canonique de l'événement sans hash). Toute rupture de chaîne est un incident.",
+  "description": "hash = SHA-256(prev_hash + ``canonical_json`` de l'événement sans hash, ADR 0023). Toute rupture de chaîne est un\nincident. La charge n'accepte aucun nombre flottant (forme canonique) : décimaux en texte.",
   "properties": {
     "action": {
       "pattern": "^[a-z][a-z0-9_.]{2,60}$",

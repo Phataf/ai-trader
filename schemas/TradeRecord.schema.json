@@ -1,0 +1,369 @@
+{
+  "$defs": {
+    "Approach": {
+      "enum": [
+        "DETERMINISTIC",
+        "HYBRID",
+        "AGENT",
+        "ACCEPTANCE_TEST"
+      ],
+      "title": "Approach",
+      "type": "string"
+    },
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "ExecutionOrigin": {
+      "description": "Auteur d'une transaction constatée au courtier.",
+      "enum": [
+        "GATEWAY",
+        "GUARDIAN",
+        "BROKER",
+        "MANUAL",
+        "UNKNOWN"
+      ],
+      "title": "ExecutionOrigin",
+      "type": "string"
+    },
+    "Side": {
+      "enum": [
+        "BUY",
+        "SELL"
+      ],
+      "title": "Side",
+      "type": "string"
+    },
+    "TradeStatus": {
+      "enum": [
+        "OPEN",
+        "CLOSED"
+      ],
+      "title": "TradeStatus",
+      "type": "string"
+    },
+    "TradingMode": {
+      "enum": [
+        "DEMO",
+        "REAL"
+      ],
+      "title": "TradingMode",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Position reconstituée depuis ses transactions. Le résultat en R rapporte le net au risque initial, mesuré à\nl'ouverture entre le prix d'entrée et le stop initial, dans la devise du compte.",
+  "properties": {
+    "account_ref": {
+      "maxLength": 40,
+      "minLength": 3,
+      "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+      "title": "Account Ref",
+      "type": "string"
+    },
+    "approach": {
+      "$ref": "#/$defs/Approach"
+    },
+    "avg_entry_price": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Avg Entry Price"
+    },
+    "avg_exit_price": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Avg Exit Price"
+    },
+    "close_origins": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ExecutionOrigin"
+      },
+      "title": "Close Origins",
+      "type": "array"
+    },
+    "closed_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Closed At"
+    },
+    "closed_volume_lots": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Closed Volume Lots"
+    },
+    "commission": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Commission"
+    },
+    "data_origin": {
+      "$ref": "#/$defs/DataOrigin"
+    },
+    "deal_tickets": {
+      "items": {
+        "exclusiveMinimum": 0,
+        "type": "integer"
+      },
+      "minItems": 1,
+      "title": "Deal Tickets",
+      "type": "array"
+    },
+    "entry_volume_lots": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Entry Volume Lots"
+    },
+    "fee": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Fee"
+    },
+    "gross_profit": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Gross Profit"
+    },
+    "initial_risk_amount": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Initial Risk Amount"
+    },
+    "initial_stop_loss": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Initial Stop Loss"
+    },
+    "mandate_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Mandate Id",
+      "type": "string"
+    },
+    "mandate_version": {
+      "minimum": 1,
+      "title": "Mandate Version",
+      "type": "integer"
+    },
+    "mode": {
+      "$ref": "#/$defs/TradingMode"
+    },
+    "net_profit": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Net Profit"
+    },
+    "open_command_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Open Command Id"
+    },
+    "opened_at": {
+      "format": "date-time",
+      "title": "Opened At",
+      "type": "string"
+    },
+    "position_ticket": {
+      "exclusiveMinimum": 0,
+      "title": "Position Ticket",
+      "type": "integer"
+    },
+    "r_multiple": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "R Multiple"
+    },
+    "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "side": {
+      "$ref": "#/$defs/Side"
+    },
+    "status": {
+      "$ref": "#/$defs/TradeStatus"
+    },
+    "strategy_artifact_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Strategy Artifact Sha256",
+      "type": "string"
+    },
+    "strategy_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Strategy Id",
+      "type": "string"
+    },
+    "strategy_version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Strategy Version",
+      "type": "string"
+    },
+    "swap": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Swap"
+    },
+    "symbol": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._#\\-]+$",
+      "title": "Symbol",
+      "type": "string"
+    },
+    "trade_id": {
+      "format": "uuid",
+      "title": "Trade Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "trade_id",
+    "revision",
+    "recorded_at",
+    "account_ref",
+    "mode",
+    "mandate_id",
+    "mandate_version",
+    "approach",
+    "strategy_id",
+    "strategy_version",
+    "strategy_artifact_sha256",
+    "position_ticket",
+    "symbol",
+    "side",
+    "status",
+    "opened_at",
+    "entry_volume_lots",
+    "avg_entry_price",
+    "initial_stop_loss",
+    "initial_risk_amount",
+    "deal_tickets",
+    "data_origin"
+  ],
+  "title": "TradeRecord",
+  "type": "object"
+}

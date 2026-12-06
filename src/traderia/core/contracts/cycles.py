@@ -47,8 +47,12 @@ class FinancialCycle(ContractModel):
     capital_reference: PositiveDecimal = Decimal("100")
     capital_policy: CyclePolicy = CyclePolicy.FIXED
     secure_fraction: Fraction | None = None
-    # démo seulement : le registre virtuel repart de la référence au cycle suivant ; jamais un mouvement de fonds
+    # démo seulement : le registre virtuel repart de la référence au cycle suivant ; jamais un mouvement de fonds, et
+    # jamais un effacement des pertes historiques ni du budget de perte consommé (ADR 0025)
     virtual_reset_in_demo: bool = False
+    # après une fin de cycle sur limite de perte : reprise des entrées au cycle suivant, ou seulement sur décision du
+    # propriétaire (nouveau mandat signé). Le budget global de perte, lui, ne permet jamais de reprise automatique.
+    resume_after_loss_limit: Literal["NEXT_CYCLE", "OWNER"] = "OWNER"
 
     @model_validator(mode="after")
     def _coherence(self) -> FinancialCycle:
@@ -58,6 +62,10 @@ class FinancialCycle(ContractModel):
             raise ValueError("la sécurisation précise secure_fraction")
         if self.kind is CycleKind.CONTINUOUS and self.virtual_reset_in_demo:
             raise ValueError("un fonctionnement continu ne remet jamais le capital à niveau")
+        if self.kind is CycleKind.CONTINUOUS and self.resume_after_loss_limit == "NEXT_CYCLE":
+            raise ValueError(
+                "un fonctionnement continu n'a pas de cycle suivant : reprise sur décision du propriétaire"
+            )
         return self
 
 
@@ -74,6 +82,9 @@ class ProfitTargets(ContractModel):
     on_target: ProfitOption = ProfitOption.CONTINUE  # action appliquée en attendant votre décision
     reduce_factor: Fraction = Decimal("0.5")
     secure_fraction: Fraction = Decimal("0.5")
+    # suspension temporaire : reprise automatique au bout de pause_hours ; l'objectif atteint ne bloque jamais l'agent
+    # jusqu'à une intervention du propriétaire (ADR 0028)
+    pause_hours: Annotated[int, Field(ge=1, le=168)] | None = None
 
     @model_validator(mode="after")
     def _coherence(self) -> ProfitTargets:
@@ -82,6 +93,8 @@ class ProfitTargets(ContractModel):
             raise ValueError("seuils strictement croissants et sans doublon")
         if self.on_target is ProfitOption.PROPOSE_WITHDRAWAL:
             raise ValueError("un retrait ne s'applique jamais automatiquement : il se propose au propriétaire")
+        if (self.on_target is ProfitOption.PAUSE_NEW_ENTRIES) != (self.pause_hours is not None):
+            raise ValueError("pause_hours est exigé pour PAUSE_NEW_ENTRIES et interdit sinon")
         return self
 
 
@@ -116,7 +129,9 @@ class ReportingSchedule(ContractModel):
 
 
 class LossBudget(ContractModel):
-    """Budget de perte fixé par le propriétaire. Le total est obligatoire avant tout mandat réel."""
+    """Budget de perte fixé par le propriétaire. Le total est obligatoire avant tout mandat réel. Sa consommation se
+    calcule sur le registre en ajout seul (ADR 0025) ; une fin de cycle ou une remise à niveau virtuelle ne la remet
+    jamais à zéro ; une fois le total atteint, les entrées sont verrouillées jusqu'à un nouveau mandat signé."""
 
     total_usd: PositiveDecimal | None = None
     per_cycle_usd: PositiveDecimal | None = None
@@ -146,7 +161,10 @@ DEFAULT_EVALUATION_WINDOWS = EvaluationWindows()
 
 
 class TargetEvent(ContractModel):
-    """Objectif atteint : constat, action appliquée selon le mandat et options proposées au propriétaire."""
+    """Objectif atteint : constat, action appliquée selon le mandat et options proposées au propriétaire.
+
+    L'objectif se détecte sur l'équité valorisée au marché (``capital_value``) ; la part latente reste distincte et
+    n'est jamais présentée comme acquise ni retirable (``withdrawable_at_most`` exclut le latent)."""
 
     event_id: UUID
     at: UtcDatetime
@@ -154,7 +172,9 @@ class TargetEvent(ContractModel):
     account_ref: AccountRef
     cycle_id: Slug
     threshold_pct: PositiveDecimal
-    capital_value: PositiveDecimal
+    capital_value: PositiveDecimal  # équité valorisée au marché
+    balance_value: Decimal  # part réalisée (solde du registre)
+    unrealized_value: Decimal  # part latente, non acquise
     capital_reference: PositiveDecimal
     applied_action: ProfitOption
     options: Annotated[tuple[ProfitOption, ...], Field(min_length=1)]
@@ -165,4 +185,11 @@ class TargetEvent(ContractModel):
     def _coherence(self) -> TargetEvent:
         if self.applied_action is ProfitOption.PROPOSE_WITHDRAWAL:
             raise ValueError("le système ne retire jamais de fonds : le retrait reste une proposition")
+        if self.capital_value != self.balance_value + self.unrealized_value:
+            raise ValueError("équité = part réalisée + part latente")
         return self
+
+    @property
+    def withdrawable_at_most(self) -> Decimal:
+        """Gain réalisé au-dessus de la référence : plafond indicatif d'une proposition de retrait, latent exclu."""
+        return max(Decimal("0"), self.balance_value - self.capital_reference)

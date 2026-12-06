@@ -1,6 +1,6 @@
 {
   "additionalProperties": false,
-  "description": "Budget de perte fixé par le propriétaire. Le total est obligatoire avant tout mandat réel.",
+  "description": "Budget de perte fixé par le propriétaire. Le total est obligatoire avant tout mandat réel. Sa consommation se\ncalcule sur le registre en ajout seul (ADR 0025) ; une fin de cycle ou une remise à niveau virtuelle ne la remet\njamais à zéro ; une fois le total atteint, les entrées sont verrouillées jusqu'à un nouveau mandat signé.",
   "properties": {
     "per_cycle_usd": {
       "anyOf": [

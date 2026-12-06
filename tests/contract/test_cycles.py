@@ -2,53 +2,28 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 
+from tests.factories import NOW, mandate, strategy
 from traderia.core.contracts import (
     DEFAULT_EVALUATION_WINDOWS,
-    Approach,
     CycleKind,
     CyclePolicy,
     EvaluationWindows,
     FinancialCycle,
     HoldingRules,
     LossBudget,
-    Mandate,
-    MandateLedgerState,
     ProfitOption,
     ProfitTargets,
-    RiskLimits,
     SizingRules,
     StrategyHorizon,
-    StrategyRef,
     TargetEvent,
     TradingMode,
-    ValidationStatus,
 )
-from traderia.core.contracts.enums import AssetClass
-
-NOW = datetime(2026, 12, 7, 14, 35, tzinfo=UTC)
-
-
-def mandate(**over: object) -> Mandate:
-    base: dict[str, object] = dict(
-        mandate_id="m1-demo",
-        version=1,
-        mode=TradingMode.DEMO,
-        account_refs=("xm-demo-a",),
-        valid_from=NOW,
-        limits=RiskLimits(risk_per_trade=Decimal("0.02")),
-        allowed_asset_classes=(AssetClass.METAL,),
-        allowed_approaches=(Approach.DETERMINISTIC,),
-        signed_by="owner-2026",
-    )
-    base.update(over)
-    return Mandate.model_validate(base)
 
 
 def test_every_cycle_kind_is_accepted() -> None:
@@ -82,6 +57,23 @@ def test_securing_needs_a_fraction() -> None:
         FinancialCycle(capital_policy=CyclePolicy.SECURING)
 
 
+def test_loss_limit_resumption_is_explicit_and_continuous_needs_the_owner() -> None:
+    assert FinancialCycle().resume_after_loss_limit == "OWNER"
+    assert FinancialCycle(kind=CycleKind.WEEKLY, resume_after_loss_limit="NEXT_CYCLE").kind is CycleKind.WEEKLY
+    with pytest.raises(ValidationError, match="propriétaire"):
+        FinancialCycle(resume_after_loss_limit="NEXT_CYCLE")
+
+
+def test_pause_on_target_is_always_time_bounded() -> None:
+    with pytest.raises(ValidationError, match="pause_hours"):
+        ProfitTargets(on_target=ProfitOption.PAUSE_NEW_ENTRIES)
+    with pytest.raises(ValidationError, match="pause_hours"):
+        ProfitTargets(pause_hours=12)
+    assert ProfitTargets(on_target=ProfitOption.PAUSE_NEW_ENTRIES, pause_hours=24).pause_hours == 24
+    with pytest.raises(ValidationError):
+        ProfitTargets(on_target=ProfitOption.PAUSE_NEW_ENTRIES, pause_hours=0)
+
+
 def test_targets_are_sorted_and_never_trigger_an_automatic_withdrawal() -> None:
     assert ProfitTargets().thresholds_pct == (Decimal("25"), Decimal("50"), Decimal("100"), Decimal("200"))
     with pytest.raises(ValidationError, match="croissants"):
@@ -99,13 +91,18 @@ def test_target_event_proposes_but_never_applies_a_withdrawal() -> None:
         cycle_id="2027-01",
         threshold_pct=Decimal("100"),
         capital_value=Decimal("201"),
+        balance_value=Decimal("150"),
+        unrealized_value=Decimal("51"),
         capital_reference=Decimal("100"),
         options=tuple(ProfitOption),
         rationale="objectif atteint",
     )
-    assert TargetEvent.model_validate({**base, "applied_action": ProfitOption.CONTINUE}).options
+    event = TargetEvent.model_validate({**base, "applied_action": ProfitOption.CONTINUE})
+    assert event.options and event.withdrawable_at_most == Decimal("50")  # le latent n'est jamais retirable
     with pytest.raises(ValidationError, match="retrait"):
         TargetEvent.model_validate({**base, "applied_action": ProfitOption.PROPOSE_WITHDRAWAL})
+    with pytest.raises(ValidationError, match="latente"):
+        TargetEvent.model_validate({**base, "applied_action": ProfitOption.CONTINUE, "unrealized_value": Decimal("0")})
 
 
 def test_sizing_defaults_to_capped_capital_and_cap_is_bounded() -> None:
@@ -117,7 +114,7 @@ def test_sizing_defaults_to_capped_capital_and_cap_is_bounded() -> None:
 
 
 def test_real_mandate_requires_total_loss_budget() -> None:
-    real = dict(mode=TradingMode.REAL, account_refs=("xm-real-1",))
+    real = dict(mode=TradingMode.REAL, account_refs=("xm-real-test",))
     with pytest.raises(ValidationError, match="budget total de perte"):
         mandate(**real)
     assert mandate(**real, loss_budget=LossBudget(total_usd=Decimal("300"))).mode is TradingMode.REAL
@@ -127,7 +124,7 @@ def test_real_mandate_refuses_automatic_capital_reset() -> None:
     with pytest.raises(ValidationError, match="remise à niveau"):
         mandate(
             mode=TradingMode.REAL,
-            account_refs=("xm-real-1",),
+            account_refs=("xm-real-test",),
             loss_budget=LossBudget(total_usd=Decimal("300")),
             cycle=FinancialCycle(kind=CycleKind.MONTHLY, virtual_reset_in_demo=True),
         )
@@ -168,33 +165,4 @@ def test_cycle_end_never_closes_positions() -> None:
 
 
 def test_strategy_horizon_defaults_to_intraday() -> None:
-    ref = StrategyRef(
-        approach=Approach.DETERMINISTIC,
-        strategy_id="xau-orb",
-        strategy_version="1.0.0",
-        validation_status=ValidationStatus.DEMO_ADMITTED,
-    )
-    assert ref.horizon is StrategyHorizon.INTRADAY
-
-
-def test_ledger_sizing_capital_cannot_exceed_trading_capital() -> None:
-    base = dict(
-        account_ref="xm-demo-a",
-        mandate_id="m1-demo",
-        cycle_id="continu",
-        cycle_kind=CycleKind.CONTINUOUS,
-        cycle_started_at=NOW - timedelta(days=30),
-        as_of=NOW,
-        capital_start=Decimal("100"),
-        realized_pnl=Decimal("150"),
-        unrealized_pnl=Decimal("0"),
-        reserve=Decimal("50"),
-        margin_used=Decimal("0"),
-        open_risk=Decimal("0"),
-        trades_today=0,
-        consecutive_losses=0,
-    )
-    ok = MandateLedgerState.model_validate({**base, "sizing_capital": Decimal("100")})
-    assert ok.trading_capital == Decimal("200") and ok.equity == Decimal("250")
-    with pytest.raises(ValidationError, match="dimensionnement"):
-        MandateLedgerState.model_validate({**base, "sizing_capital": Decimal("210")})
+    assert strategy().horizon is StrategyHorizon.INTRADAY

@@ -1,12 +1,14 @@
 # Mandat de mesure M1 sur la démo, approche déterministe. À convertir et signer hors du VPS :
-#   traderia mandate sign m1-demo.yaml --key <clé privée du propriétaire>   (CLI, lot 1)
+#   traderia mandate sign m1-demo.yaml --key-id owner-2026   (CLI, jalon 1.1) -> m1-demo.signed.json (enveloppe)
 # Cycle financier, reporting, horizon des stratégies, détention, fenêtres d'évaluation et budget de perte sont des
 # notions distinctes (ADR 0020) : en changer une ne modifie pas les autres.
 mandate_id: m1-demo
 version: 1
 mode: DEMO
 account_refs: [xm-demo-a]
+issued_at: "2026-12-06T00:00:00Z"     # date de rédaction déclarée (informative)
 valid_from: "2027-01-04T00:00:00Z"
+valid_until: "2027-04-05T00:00:00Z"   # tout mandat expire (366 jours au plus) ; renouvellement = version suivante
 limits:
   risk_per_trade: "0.02"
   max_open_risk_multiple: "1.5"
@@ -24,10 +26,13 @@ cycle:                        # cycle financier : comptabilité du capital de ma
   end_on_gain_pct: null       # par exemple "100" : le cycle se clôt à +100 % (aucune position n'est fermée pour autant)
   end_on_loss_pct: null       # par exemple "50" : le cycle se clôt à -50 %
   virtual_reset_in_demo: false
+  resume_after_loss_limit: OWNER   # après une limite de perte : reprise sur décision du propriétaire
 targets:                      # seuils mesurés et signalés, jamais des obligations de trading
   thresholds_pct: ["25", "50", "100", "200"]
   measured_from: CYCLE_START
   on_target: CONTINUE         # appliqué en attendant votre décision ; toutes les options vous sont proposées
+                              # CONTINUE, REDUCE_EXPOSURE, SECURE_PART, KEEP_GAINS, PAUSE_NEW_ENTRIES (avec pause_hours),
+                              # WAIT_NEXT_PERIOD (cycles périodiques) ; un retrait n'est jamais qu'une proposition
 sizing:
   base: CAPPED_CAPITAL        # risque calculé au plus sur la référence x cap_multiple
   cap_multiple: "1"
@@ -40,8 +45,12 @@ reporting:
   reports: [WEEKLY, MONTHLY]
   timezone: UTC
 loss_budget:
-  total_usd: null             # obligatoire avant tout mandat réel
+  total_usd: null             # obligatoire avant tout mandat réel ; jamais remis à zéro par un cycle (ADR 0025)
+guardian:                     # gardien MQL5 (ADR 0027) : ferme ou réduit, jamais n'ouvre
+  heartbeat_stale_seconds: 60
+  on_heartbeat_stale: ALERT_ONLY
+  close_unprotected_after_seconds: 5
 allowed_asset_classes: [FX_MAJOR, METAL]
 allowed_approaches: [DETERMINISTIC]
 allowed_strategies: [xau-orb]
-signed_by: owner-2026
+# La signature n'est pas dans ce fichier : la CLI produit une enveloppe signée (ADR 0023), clé owner-2026.
