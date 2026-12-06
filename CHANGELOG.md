@@ -1,5 +1,40 @@
 # Journal des modifications
 
+## [Non publié] — jalon 1.0 du lot 1 (deviendra 0.3.0 au gel des contrats)
+
+Corrections de l'audit réalisé dans Claude Code Online (`docs/reports/2026-12-06-audit-claude-code-online.md`),
+intégrées avant le gel. En attente de validation au point d'arrêt du jalon 1.0.
+
+- C1 : `ManagementCommand` signée (resserrer le stop, clôture partielle ou totale, annulation d'un ordre en attente,
+  fermetures d'urgence) ; le stop ne peut que se resserrer ; voie d'exception du gardien documentée.
+- C2 : journal `DealRecord` et `TradeRecord` en ajout seul.
+- C3 : registre `LedgerEntry` chaîné, `PositionValuation`, `CycleClosure`, `MandateLedgerState` étendu (solde,
+  équité, réalisé, latent, flux, réserve, budget consommé, drawdown, verrou du budget global) ; ADR 0025.
+- C4 : `SymbolSpec` avec modes d'exécution, de remplissage, d'expiration et de calcul, triple swap, séances.
+- C5 : `AccountSnapshot` avec mode de marge, mode brut, CONTEST, autorisations de trading algorithmique et motifs de
+  blocage.
+- C6 : `SignedEnvelope`, `RearmDocument`, `RealUnlockDocument` (contrats et refus seulement).
+- C7 : `QualificationCertificate` lié à l'artefact exact ; `StrategyRef.validation_status` devient `declared_status`
+  et n'est jamais cru.
+- C8 : `OrderCommand.pending_expires_at` et `key_id` ; échéance obligatoire des ordres en attente.
+- Signatures (ADR 0023) : forme canonique exacte des décimaux (défaut de `Decimal.normalize` trouvé par Hypothesis),
+  séparation de domaine, type et version signés, enveloppe vérifiée avant lecture, rotation par `key_id`.
+- Limites de requêtes hiérarchiques (ADR 0024) : `RateLimitPolicy`, `TokenBucket`, `ReconnectPolicy` ;
+  `config/compliance.yaml` réécrit ; catégorie `MODIFICATION` fusionnée dans `TRADE`.
+- Double verrou du réel `REAL_TRADING_AVAILABLE = False` (ADR 0026) ; gardien rattaché au mandat signé
+  (`GuardianRules`, `GuardianConfig`, ADR 0027) ; objectifs et limites de perte (`WAIT_NEXT_PERIOD`, `pause_hours`,
+  `resume_after_loss_limit`, ADR 0028) ; environnement local (ADR 0029, `ops/dev/docker-compose.yml`).
+- Mandat : `issued_at`, `supersedes_version`, `valid_until` obligatoire (366 jours au plus), règles du gardien ;
+  champs de signature internes retirés (enveloppe) ; exemples de mandats datés et bornés.
+- Coffre-fort : noms de secrets validés, `ScopedSecretStore` par préfixe, frontières d'import du coffre-fort
+  (import-linter).
+- `FROZEN_V1` : 52 modèles ; `DRAFT_V0` : 12 ; 64 schémas régénérés (fins de ligne LF, schémas orphelins supprimés).
+- Outillage : `__all__` explicite, mypy strict sur `src`, `tests` et `scripts`, fabriques de test typées ; CI avec
+  `uv sync --locked`, actions épinglées par empreinte, Gitleaks 8.29.1, contrôle de couverture des branches
+  critiques ; ruff 0.17.6 aligné entre `uv.lock` et pré-commit ; `.gitleaks.toml`.
+- Documentation : ADR 0022 à 0029, contrats, référence (§8), roadmap (dépendances des jalons), tests, runbook
+  (`install-poste-dev.md`, `xm-facts.md`), `docs/PROGRESS.md`, `docs/NEXT_STEPS.md`, rapport du jalon.
+
 ## 0.2.0 — cycles configurables et horizons multiples (2026-12-06)
 
 - Six notions de temps indépendantes (ADR 0020) : cycle financier configurable (hebdomadaire, mensuel, personnalisé,

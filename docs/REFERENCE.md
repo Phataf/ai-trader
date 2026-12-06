@@ -214,7 +214,7 @@ capital n'augmente donc pas d'elle-même les tailles ; relever le plafond exige 
 | Horizon d'une stratégie | Scalping autorisé, intrajournalier, swing ou position ; choisi par l'agent parmi les horizons autorisés | `StrategyRef.horizon`, `Mandate.holding.allowed_horizons` | Dépendre de la durée du cycle |
 | Durée de détention | Règles de la stratégie, du stop, du mandat, des horaires de marché et du week-end | `Mandate.holding` (`HoldingRules`) | Être écourtée par la fin d'une semaine, d'un mois ou d'un cycle |
 | Fenêtres d'évaluation | Porte technique, canari, porte statistique, comparaison d'approches, futilité, apport d'une source, revue | `config/control/evaluation_windows.yaml` (`EvaluationWindows`), en jours de trading ou en trades | S'exprimer en cycles ou s'allonger quand le cycle s'allonge |
-| Budget de perte | Montant total que le propriétaire accepte de perdre, toutes périodes confondues ; éventuellement par cycle | `Mandate.loss_budget` ; total obligatoire en réel | Être réinitialisé par un nouveau cycle |
+| Budget de perte | Montant total que le propriétaire accepte de perdre, toutes périodes confondues ; éventuellement par cycle | `Mandate.loss_budget` ; total obligatoire en réel | Être réinitialisé par un nouveau cycle, une remise à niveau virtuelle ou un dépôt (ADR 0025) |
 
 Exemple : passer d'un cycle hebdomadaire à un cycle mensuel ne change ni la porte technique (20 jours de marché
 consécutifs sans incident), ni la porte statistique (150 trades au moins), ni l'évaluation d'une source (40 jours de
@@ -225,7 +225,12 @@ marché).
 - Cycles **hebdomadaires**, **mensuels**, de **durée personnalisée** ou **continus**, sans remise à niveau
   automatique ; capital de référence de 100 USD.
 - Fin anticipée optionnelle d'un cycle à un objectif de gain ou à une limite de perte : nouvelles entrées
-  suspendues, positions gérées selon leurs règles, proposition au propriétaire.
+  suspendues, positions gérées selon leurs règles, proposition au propriétaire. Après la limite de perte du cycle, la
+  reprise se fait sur décision du propriétaire (`resume_after_loss_limit: OWNER`, par défaut) ou au cycle suivant
+  (`NEXT_CYCLE`, impossible en fonctionnement continu). Le budget global de perte atteint ne permet **aucune** reprise
+  automatique : seul un nouveau mandat signé rouvre les entrées (ADR 0028).
+- Un cycle est une vue du registre comptable en ajout seul : à chaque borne, les positions ouvertes sont valorisées au
+  marché et ce latent est reporté au cycle suivant, sans double comptage (ADR 0025).
 - Politique de capital en fin de cycle : **capital fixe** (gain proposé au retrait, perte à recharger éventuellement
   par le propriétaire), **capitalisation** (capital reporté) ou **sécurisation** (une part du gain mise en réserve,
   hors dimensionnement). En démo seulement, le registre virtuel peut repartir de 100 USD pour la mesure ; en réel,
@@ -239,8 +244,14 @@ marché).
 - Objectif atteint : le système applique l'action prévue au mandat en attendant votre décision (par défaut :
   poursuivre, sans hausse de taille), puis l'agent analyse la situation et vous propose les options : **poursuivre**,
   **réduire l'exposition**, **sécuriser une partie des bénéfices**, **conserver les gains** hors dimensionnement,
-  **vous proposer un retrait**, **suspendre les nouvelles opérations** faute d'opportunités suffisantes (`TargetEvent`).
-  Un retrait n'est jamais automatique : vous le faites vous-même.
+  **vous proposer un retrait**, **suspendre les nouvelles opérations** pendant une durée fixée (`pause_hours`, de 1 à
+  168 heures, reprise automatique ensuite) ou **attendre la période suivante** (`WAIT_NEXT_PERIOD`) (`TargetEvent`).
+  Aucune de ces options ne bloque l'agent jusqu'à votre intervention. Un retrait n'est jamais automatique : vous le
+  faites vous-même (ADR 0028).
+- L'objectif est détecté sur l'équité valorisée au marché, mais un gain latent n'est jamais présenté comme acquis ni
+  retirable : le `TargetEvent` sépare solde et latent, et le montant retirable au plus est calculé sur le solde seul.
+  Solde, équité, réalisé, latent, commissions, swaps, frais, flux manuels, disponible, réserve et capital de
+  dimensionnement sont toujours distingués ; dépôts et retraits ne sont jamais de la performance.
 - Sur l'historique externe, à 10 % de risque sur 3 mois, arrêter les entrées après +100 % porte la probabilité de
   finir la période au-dessus de +100 % de 17 à 43 %, et plafonner les tailles à 30 % ; l'effet est en grande partie
   mécanique (le témoin au hasard en profite aussi).

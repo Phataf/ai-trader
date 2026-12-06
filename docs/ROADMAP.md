@@ -13,6 +13,7 @@ flowchart TD
   L10 --> L2["Lot 2 · AI Research Lab"]
   L10 --> L3["Lot 3 · Intelligence : modèles, sources, AI Trader"]
   L10 --> L4["Lot 4 · Interface et conversation"]
+  L1 -. "API minimale (jalon 1.9)" .-> L4
   L1 --> P1{{"Porte 1 · recette technique"}}
   P1 --> L5["Lot 5 · Démo représentative à 100 USD"]
   L2 --> P2{{"Porte 2 · admission en démo, par stratégie"}}
@@ -36,7 +37,7 @@ flowchart TD
 | 1. Socle d'exécution et collecte | Contrats figés, dépôt et CI, configuration signée, coffre-fort, stockage, connecteur MT5, collecte de données réelles, Risk et Compliance Engine v1, passerelle au plus une fois, gardien MQL5, arrêt d'urgence, gestionnaire de cycles v1, notifications, API minimale, exploitation, recette ; puis XAU-ORB au mandat M1 | 50 à 80 h | — | Porte 1 (AC1-01 à AC1-34) |
 | 2. AI Research Lab | Registre d'expériences, bibliothèque de stratégies, mémoire des connaissances, moteur de backtest sur données XM, études d'événements, régimes, dérive, opportunités manquées, autopsies, évaluation des sources et des modèles, recherche documentaire, planification autonome | 40 à 80 h | Jalons 1.0 à 1.2 ; données XM du lot 1 | Porte 2 par stratégie |
 | 3. Intelligence | Passerelle de modèles multi-fournisseurs et registre, gestionnaire de sources et quarantaine, Market Intelligence Engine, AI Trader (approches hybride et agent), calibration, budgets | 50 à 90 h | Jalons 1.0 à 1.2 ; porte 1 pour le branchement en démo | Porte 3 |
-| 4. Interface et conversation | Application web responsive (PWA), passkeys, toutes les vues de supervision et d'administration, conversation avec l'agent, administration des modèles, sources et abonnements | 40 à 70 h | Jalons 1.0 à 1.2 ; API du lot 1 | Porte 4 |
+| 4. Interface et conversation | Application web responsive (PWA), passkeys, toutes les vues de supervision et d'administration, conversation avec l'agent, administration des modèles, sources et abonnements | 40 à 70 h | Jalons 1.0 à 1.2 pour commencer ; API minimale du jalon 1.9 pour se brancher | Porte 4 |
 | 5. Démo représentative à 100 USD | Trois approches sur trois comptes, comparaison de modèles en ombre, cycles et politiques de bénéfices comparés en ombre, mandats en ombre, témoins, rapports périodiques | 10 à 20 h, puis 2 à 4 h par semaine | Porte 1 ; portes 2 à 4 pour les ajouts | Porte technique |
 | 6. Réel canari | Compte réel, taille minimale, une stratégie admise, mesure des coûts réels | 5 à 10 h | Porte technique ; conditions non techniques ; accord du propriétaire | 50 trades réels sans incident |
 | 7. Mandat offensif réel | Mandat signé, cycle et politique de bénéfices choisis, budget total de perte, certificat | Paramétrage | Porte statistique | — |
@@ -50,8 +51,8 @@ multi-fournisseurs, gestionnaire de sources évolutif, interface complète et co
 
 1. Lot 1 jusqu'à la porte 1, puis XAU-ORB au mandat M1 (approche déterministe) : premier trader autonome en démo,
    collecte de données XM dès le jalon 1.5.
-2. Lots 2, 3 et 4 en parallèle dès que les contrats sont figés (jalon 1.0) ; ils se branchent sur la démo à leur
-   porte, sans l'arrêter.
+2. Lots 2, 3 et 4 en parallèle après les jalons 1.0 à 1.2 (contrats figés, configuration, stockage) ; ils se
+   branchent sur la démo à leur porte, sans l'arrêter ; le lot 4 se branche sur l'API minimale du jalon 1.9.
 3. Vingt jours de marché consécutifs sans incident critique (porte technique) : réel canari possible, sur accord du
    propriétaire. Cette durée ne dépend pas du cycle financier choisi.
 4. Preuve statistique sur données XM prospectives : mandat offensif possible.
@@ -63,7 +64,7 @@ multi-fournisseurs, gestionnaire de sources évolutif, interface complète et co
   utilisent l'IA ne se prouvent qu'en temps réel.
 - **La mesure des coûts réels** demande au moins 50 trades au canari.
 - **L'apport d'une source** se mesure sur 40 jours de marché, quel que soit le cycle financier.
-- **En parallèle** : lots 2, 3 et 4 après le jalon 1.0 ; dans le lot 1, après les jalons 1.0 à 1.2, quatre chantiers
+- **En parallèle** : lots 2, 3 et 4 après les jalons 1.0 à 1.2 ; dans le lot 1, après les jalons 1.0 à 1.2, quatre chantiers
   indépendants (connecteur et collecte, contrôle, gardien MQL5, notifications, API et exploitation) ; en démo, trois
   approches, mandats en ombre, témoins et comparaisons de modèles tournent en même temps.
 

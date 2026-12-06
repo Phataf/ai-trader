@@ -1,0 +1,39 @@
+# Faits XM : hypothèses et vérifications
+
+Chaque information inconnue sur XM ou sur le terminal MT5 est une **hypothèse nommée** dans le code, liée à un test
+en démo. La réponse vérifiée est consignée ici, avec la date, le compte de démo (référence `xm-demo-*`, jamais un
+numéro de compte ni un identifiant), la version du terminal et la preuve (sortie de test, capture d'écran de
+l'interface, journal). Un écart devient un scénario du `FakeBroker`.
+
+Aucune ligne de ce document n'a encore été vérifiée : le terminal MT5 n'est pas installé sur le poste de
+développement (état au 2026-12-06).
+
+## Hypothèses nommées dans le code
+
+| Code | Hypothèse | Où | Conséquence si elle est fausse | Vérification prévue | État |
+| --- | --- | --- | --- | --- | --- |
+| H-ACC-01 | Les comptes MT5 de XM sont en couverture (`ACCOUNT_MARGIN_MODE = 2`) | `core/contracts/account.py` (`ALLOWED_MARGIN_MODES`) | Compte en compensation refusé (`MARGIN_MODE_NOT_ALLOWED`) ; la passerelle raisonne par ticket de position | Jalon 1.4, photographie du compte en démo | À vérifier |
+| H-SYM-01 | Les séances de cotation et de négociation ne sont pas exposées par le paquet Python MetaTrader5 ; le gardien les exporte (`SymbolInfoSessionQuote`, `SymbolInfoSessionTrade`) | `core/contracts/market.py` (`sessions_source`) | Si le paquet les expose, le connecteur les lit directement ; le contrat ne change pas | Jalons 1.5 et 1.8 | À vérifier |
+| H-SYM-02 | La politique de remplissage RETURN n'a pas de drapeau dans `SYMBOL_FILLING_MODE` ; son usage se décide d'après le mode d'exécution et `order_check` | `core/contracts/market.py` (`FILLING_FLAGS`) | Choix du remplissage revu ; code de retour du refus consigné | Jalon 1.7, `order_check` par symbole | À vérifier |
+| H-RATE-01 | Les sous-limites par terminal et par compte de `config/compliance.yaml` sont assez prudentes pour XM | `config/compliance.yaml` | Limites resserrées par une nouvelle configuration revue | Jalon 1.5 (collecte) et recette | À vérifier |
+| H-VAULT-01 | Le Gestionnaire d'identification Windows (keyring) fonctionne sous un compte de service sans session interactive ; sinon repli DPAPI direct | `traderia.vault` (jalon 1.1) | Repli DPAPI direct seul | Jalon 1.1 sur le poste, puis sur le VPS | À vérifier |
+
+## Questions du prompt du lot 1 (section 5)
+
+| Question | Réponse | Date | Compte | Preuve |
+| --- | --- | --- | --- | --- |
+| Noms des symboles selon le type de compte (suffixes), symboles visibles et chemins | — | | | |
+| Volume minimal, pas, distance minimale des stops, niveau de gel par symbole | — | | | |
+| Modes de remplissage acceptés par symbole ; code de retour d'un mode refusé | — | | | |
+| Longueur maximale du commentaire d'ordre conservée par le serveur | — | | | |
+| Code de retour quand le trading algorithmique est désactivé dans le terminal | — | | | |
+| Niveaux d'appel de marge et de stop-out du compte | — | | | |
+| Décalage horaire du serveur et dates des changements d'heure | — | | | |
+| Horaires par symbole, jours fériés, swaps (jour du triple swap), positions pendant le week-end | — | | | |
+| Délais de réponse d'`order_send` ; comportement pendant une déconnexion | — | | | |
+| Plusieurs processus connectés au même terminal (ADR 0003) | — | | | |
+| Gestionnaire d'identification Windows sous un compte de service (H-VAULT-01) | — | | | |
+| Mode de compte rapporté (`ACCOUNT_TRADE_MODE`) pour un compte de démo XM | — | | | |
+| Expiration serveur des ordres en attente (`SYMBOL_EXPIRATION_MODE`) par symbole | — | | | |
+
+Les essais S1 à S3 réalisés sur le poste de développement seront refaits sur le VPS avant la recette.

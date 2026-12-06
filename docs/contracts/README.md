@@ -8,8 +8,13 @@ que le code impose ou que les composants doivent vérifier.
 
 - Modèles immuables ; tout champ inconnu est refusé ; horodatages UTC à fuseau explicite ; `Decimal` pour prix,
   volumes et montants ; identifiants UUIDv7.
-- Maturité : `orders`, `account`, `market`, `control`, `guardian`, `events` sont en **v1**, figés au jalon 1.0 du lot 1 ;
-  `models`, `sources`, `lab` sont des **brouillons v0**, figés au début des lots 2 et 3.
+- Maturité : `orders`, `journal`, `account`, `ledger`, `market`, `control`, `cycles`, `documents`, `compliance`,
+  `guardian`, `events` sont en **v1** (`FROZEN_V1`, 52 modèles), figés au point d'arrêt du jalon 1.0 du lot 1 ;
+  `models`, `sources`, `lab` sont des **brouillons v0** (`DRAFT_V0`, 12 modèles), figés au début des lots 2 et 3.
+  Corrections C1 à C8 intégrées avant le gel : ADR 0022.
+- Signatures : forme canonique, en-tête signé (type, version, clé), enveloppe Ed25519 vérifiée avant lecture, rotation
+  par `key_id` : ADR 0023 (`traderia.core.signing`).
+- Mode réel : refusé par tous les contrats d'ordre tant que `REAL_TRADING_AVAILABLE` est faux (ADR 0026).
 - Modifier un contrat figé : ADR, nouvelle version (nouveau modèle ou champ optionnel rétrocompatible), export des
   schémas (`python scripts/export_schemas.py`), tests mis à jour. Jamais de suppression silencieuse de champ.
 - Toute donnée de marché, tout trade et tout résultat portent `data_origin` (ADR 0010).
@@ -19,10 +24,11 @@ que le code impose ou que les composants doivent vérifier.
 | Contrat | Producteur | Consommateur | Transport | Invariants principaux |
 | --- | --- | --- | --- | --- |
 | `TradeIntent` | Stratégies, AI Trader | Risk Engine | Table `trade_intents` | Stop obligatoire et du bon côté ; pas de prix pour un ordre au marché ; échéance ; provenance XM du mode ; recette interdite en réel |
-| `ManagementIntent` | Stratégies, AI Trader | Risk Engine | Table `management_intents` | Paramètres cohérents avec l'action ; le Risk Engine refuse tout stop éloigné et tout ajout |
+| `ManagementIntent` | Stratégies, AI Trader | Risk Engine | Table `management_intents` | Paramètres cohérents avec l'action ; position ou ordre en attente visé ; le Risk Engine refuse tout stop éloigné et tout ajout |
+| `ManagementCommand` | Service de contrôle (intention approuvée, arrêt d'urgence, Risk Engine, position sans stop, durée de détention, échéance d'un ordre en attente) | Passerelle d'exécution | Table `management_commands` | Signature HMAC avec `key_id` ; stop strictement resserré par rapport au stop courant (revérifié par la passerelle sur l'état MT5 avant envoi) ; clôture partielle inférieure au volume ; arrêt d'urgence et position sans stop : fermeture ou annulation seulement ; identifiants de décision exigés pour une intention |
 | `RiskDecision` | Risk Engine | Compliance Engine, audit | Table `risk_decisions` | Refus = au moins une règle non respectée et aucun volume ; approbation = volume, risque, fraction, marge |
 | `ComplianceDecision` | Compliance Engine | Service de contrôle | Table `compliance_decisions` | Report = `not_before` ; refus = règle citée |
-| `OrderCommand` | Service de contrôle | Passerelle d'exécution | Table `order_commands` | Signature HMAC ; commentaire `tia:<12>` ; échéance ; compte, serveur et mode attendus |
+| `OrderCommand` | Service de contrôle | Passerelle d'exécution | Table `order_commands` | Signature HMAC avec `key_id` ; commentaire `tia:<12>` ; échéance de la commande (5 min au plus) ; échéance d'un ordre en attente (`pending_expires_at`, 31 jours au plus, expiration serveur si le symbole l'accepte, sinon annulation par `ManagementCommand`) ; compte, serveur et mode attendus |
 | `ExecutionReport` | Passerelle | Contrôle, cycles, audit, interface | Table `execution_reports` | Exécution = prix et volume ; provenance du mode |
 | `KillSwitchCommand` | Propriétaire, gardien, Risk Engine, chien de garde, Telegram | Contrôle, passerelle | Table `kill_switch_commands` + fichier de verrou | Jamais de réarmement par cette voie |
 
@@ -37,20 +43,29 @@ SENDING --(coupure, délai, redémarrage)--> UNKNOWN --(réconciliation)--> FILL
 `SENDING` est validé en base avant l'appel au terminal. `UNKNOWN` n'est jamais renvoyé automatiquement. Un
 `command_id` ne produit jamais plus d'un ordre au courtier.
 
+### Journal des transactions (C2)
+
+| Contrat | Producteur | Consommateur | Transport | Invariants |
+| --- | --- | --- | --- | --- |
+| `DealRecord` | Passerelle (historique MT5) | Registre, cycles, audit, laboratoire | Table `deals` (ajout seul) | Code MT5 brut conservé ; origine (`GATEWAY` avec `command_id`, `GUARDIAN`, `MANUAL`, `BROKER`) ; transaction hors trade sans symbole ni volume ; provenance du mode |
+| `TradeRecord` | Passerelle (agrégation par position) | Cycles, rapports, laboratoire | Table `trades` (révisions) | Net = brut + commission + swap + frais ; trade clos = date, prix de sortie, multiple de R et origines de clôture ; stop initial du côté du risque ; transactions uniques |
+
 ## Compte et registre
 
 | Contrat | Producteur | Consommateur | Transport | Invariants |
 | --- | --- | --- | --- | --- |
-| `AccountSnapshot` | Passerelle | Risk Engine, cycles, interface | Table `account_snapshots` | `trade_mode_reported` comparé au mode ; écart = blocage |
+| `AccountSnapshot` | Passerelle | Risk Engine, cycles, interface | Table `account_snapshots` | Modes bruts MT5 conservés ; CONTEST, mode inconnu, écart de mode, réel verrouillé, mode de marge non admis (couverture seule, H-ACC-01), trading ou trading algorithmique désactivé, terminal déconnecté : blocage (`blocking_reasons`) |
 | `PositionState` | Passerelle | Risk Engine, gestion | Inclus dans le précédent | Position sans stop = incident critique |
-| `MandateLedgerState` | Risk Engine | Cycles, interface | Table `ledger_states` | Capital virtuel indépendant du solde de démo ; stop-out émulé ; réserve hors dimensionnement ; capital de dimensionnement au plus le capital de trading |
+| `LedgerEntry` | Risk Engine, passerelle (transactions), propriétaire (flux déclarés) | Cycles, rapports, audit | Table `ledger_entries` (ajout seul, chaînée) | Première écriture = capital d'ouverture ; performance liée à un ticket ; remise à niveau virtuelle en démo seulement ; correction par écriture citant l'écriture corrigée (ADR 0025) |
+| `CycleClosure`, `PositionValuation` | Gestionnaire de cycles | Rapports, interface, audit | Table `cycle_closures` | Latent valorisé à la borne et reporté une seule fois ; résultat = réalisé + latent de fin − latent reporté ; aucun ordre, aucun mouvement de fonds, budget global jamais remis à zéro |
+| `MandateLedgerState` | Risk Engine | Cycles, interface | Table `ledger_states` | Solde, équité, réalisé, latent, flux, réserve, capital de dimensionnement distincts ; budget consommé `max(0, −(P + min(0, U)))` ; verrou des entrées au budget total atteint ; capital virtuel indépendant du solde de démo ; réserve hors dimensionnement |
 | `ShadowMandateResult` | Cycles | Rapports, interface | Table `shadow_results` | Période nommée (cycle ou reporting) ; approximation déclarée |
 
 ## Données de marché
 
 | Contrat | Producteur | Consommateur | Transport | Invariants |
 | --- | --- | --- | --- | --- |
-| `SymbolSpec` | Connecteur (découverte quotidienne) | Risk Engine, univers, laboratoire | Table `symbol_specs` + Parquet | Provenance XM ; changements journalisés |
+| `SymbolSpec` | Connecteur (découverte quotidienne), sessions exportées par le gardien | Risk Engine, univers, laboratoire | Table `symbol_specs` + Parquet | Provenance XM ; valeur brute MT5 et valeur décodée concordantes (exécution, remplissage, expiration, calcul, triple swap) ; sessions de cotation et de négociation (H-SYM-01) ; rien codé en dur ; changements journalisés |
 | `Tick`, `Bar`, `SpreadSample` | Connecteur (collecte) | Stratégies, agent, laboratoire | Parquet `{origine}/{compte}/{nature}/{symbole}/{AAAA}/{MM}/{JJ}` | ask >= bid ; barres cohérentes ; heure serveur brute conservée |
 | `ServerClockSample` | Connecteur | Tous | Table `server_clock` | Décalage surveillé aux changements d'heure |
 | `CalendarEvent` | Gardien (export) puis connecteur | Risk Engine (fenêtres d'annonces), agent, laboratoire | Fichier puis table `calendar_events` | Source `MQL5_CALENDAR` |
@@ -60,11 +75,15 @@ SENDING --(coupure, délai, redémarrage)--> UNKNOWN --(réconciliation)--> FILL
 
 | Contrat | Producteur | Consommateur | Transport | Invariants |
 | --- | --- | --- | --- | --- |
-| `Mandate` | Propriétaire (signature Ed25519 hors du VPS) | Risk Engine, Compliance Engine, cycles | Fichier signé, copie en table `mandates` | Réel offensif sans certificat refusé quelle que soit la signature ; réel sans budget total de perte refusé ; aucune remise à niveau automatique en réel ; plafond absolu de 50 % |
+| `Mandate` | Propriétaire (`SignedEnvelope` Ed25519 hors du VPS) | Risk Engine, Compliance Engine, cycles | Fichier signé, copie en table `mandates` | Version et version remplacée chaînées ; échéance obligatoire (366 jours au plus) ; règles du gardien incluses ; changement autre qu'un resserrement : effet 24 h après réception (ADR 0023) ; réel offensif sans certificat refusé quelle que soit la signature ; réel sans budget total de perte refusé ; aucune remise à niveau automatique en réel ; plafond absolu de 50 % |
+| `SignedEnvelope` | CLI du propriétaire | Tout service qui charge un document signé | Fichier | Type, version de contrat, clé et instant signés ; signature vérifiée avant lecture ; charge identique au document validé |
+| `RearmDocument` | Propriétaire | Contrôle | Enveloppe signée | Vise un arrêt d'urgence précis ; validité de 24 h au plus |
+| `RealUnlockDocument` | Propriétaire | Contrôle | Enveloppe signée | Contrat et refus seulement : inutilisable tant que `REAL_TRADING_AVAILABLE` est faux ; aucun exemplaire dans le dépôt (ADR 0026) |
+| `RateLimitPolicy`, `TokenBucket`, `ReconnectPolicy` | Propriétaire (`config/compliance.yaml`, revue de code) | Compliance Engine, connecteurs | Fichier | Niveaux système, VPS, terminal, compte, symbole ; partage statique vérifié au chargement ; seaux vides au redémarrage (ADR 0024) |
 | `FinancialCycle`, `ProfitTargets`, `SizingRules`, `HoldingRules`, `ReportingSchedule`, `LossBudget` | Inclus dans `Mandate` | Gestionnaire de cycles, Risk Engine, rapports | Avec le mandat | Six notions indépendantes (ADR 0020) ; aucune fin de cycle ne ferme de position ; retrait jamais automatique ; tailles plafonnées (ADR 0021) |
 | `EvaluationWindows` | Propriétaire (`config/control/evaluation_windows.yaml`, revue de code) | Portes, laboratoire, rapports | Fichier, copie en table `evaluation_windows` | En jours de trading, trades ou heures, jamais en cycles ; planchers imposés |
 | `TargetEvent` | Gestionnaire de cycles (lot 1), enrichi par l'agent (lot 3) | Notifications, interface, audit | Table `target_events` | Action appliquée jamais un retrait ; options présentées au propriétaire |
-| `QualificationCertificate` | Évaluateur de la porte (lot 5) | Risk Engine | Table `certificates` | Provenance XM seule ; au moins 150 trades ; p de Holm au plus alpha ; alpha au plus 5 % |
+| `QualificationCertificate` | Évaluateur de la porte (lot 5), enveloppe signée par la clé de la porte | Risk Engine | Table `certificates` | Lié à l'artefact exact (empreintes du code et de la configuration, version, instruments, horizons, risque, base et multiple de dimensionnement, modèle de coûts) ; provenance XM seule ; au moins 150 trades ; p de Holm au plus alpha ; alpha au plus 5 % ; contrôle aléatoire battu et borne basse de l'avantage positive pour `PASSED` ; validité de 90 jours au plus ; le statut déclaré dans `StrategyRef` n'est jamais cru |
 | `KillSwitchState` | Contrôle | Tous | Table `kill_switch_state` | Réarmement par document signé du propriétaire |
 
 ## Gardien MQL5
@@ -77,11 +96,20 @@ des terminaux (`FILE_COMMON`).
 | `traderia_<login>_heartbeat.json` | Connecteur | Gardien | 5 s | `Heartbeat` |
 | `traderia_<login>_lock.json` | Connecteur ou gardien | Gardien, connecteur | À l'arrêt d'urgence | `LockFile` |
 | `traderia_<login>_guardian.json` | Gardien | Connecteur | 1 s | `GuardianStatus` |
+| `traderia_<login>_config.json` | Connecteur | Gardien | Au chargement d'un mandat | `GuardianConfig` (règles du mandat signé, empreinte de l'enveloppe) |
 | `traderia_calendar_<AAAAMMJJ>.json` | Gardien | Connecteur | Quotidien et sur changement | liste de `CalendarEvent` |
 
-Battement de cœur plus vieux que 60 s : le gardien signale `HEARTBEAT_STALE` ; le comportement (signalement seul ou
-fermeture) est fixé par le mandat. Verrou `CLOSE_ALL_AND_LOCK` : le gardien ferme toutes les positions et toute
-nouvelle position tant que le verrou existe.
+Battement de cœur plus vieux que `heartbeat_stale_seconds` (60 s par défaut) : le gardien signale `HEARTBEAT_STALE` ;
+le comportement (signalement seul ou fermeture) est fixé par le mandat (`GuardianRules`). Verrou
+`CLOSE_ALL_AND_LOCK` : le gardien ferme toutes les positions et toute nouvelle position tant que le verrou existe.
+
+Le gardien publie l'empreinte de la configuration appliquée (`GuardianStatus.config_sha256`) ; le connecteur la
+compare au mandat en vigueur et bloque toute nouvelle prise de risque en cas d'écart (ADR 0027).
+
+**Voie d'exception du gardien** : il ferme des positions, annule des ordres en attente ou pose un verrou sans passer
+par `ManagementCommand`, pour agir sans Python ni PostgreSQL. Il n'ouvre jamais de position, n'élargit jamais un stop
+et ne relève jamais un verrou. Ses transactions apparaissent avec l'origine `GUARDIAN` dans `DealRecord` et sont
+réconciliées par le connecteur.
 
 ## Port courtier (lot 1)
 

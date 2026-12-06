@@ -26,8 +26,16 @@ correctement ce qu'on lui demande, et qu'il se rétablit des pannes sans ordre e
 - Horloge figée ou injectée ; aucune dépendance à l'heure réelle ni au fuseau de la machine.
 - Données fictives réservées aux tests techniques ; aucune conclusion de rentabilité n'en est tirée.
 - Un test qui échoue est corrigé à la cause ; le désactiver exige l'accord écrit du propriétaire dans la PR.
-- Couverture : au moins 85 % au global, 95 % des branches sur `traderia.control` et sur la machine à états de la
-  passerelle ; tests de mutation (mutmut) sur le dimensionnement du Risk Engine avant la porte technique.
+- Couverture : au moins 85 % au global (`fail_under`), 95 % des branches sur `traderia.control` et sur la machine à
+  états de la passerelle (`src/traderia/mt5/gateway*`), vérifiés en CI par `scripts/check_branch_coverage.py` à partir
+  de `coverage.json`. Tant qu'un composant critique ne contient aucune branche (avant son jalon), le script le signale
+  « en attente » sans échouer ; dès qu'il en contient, le seuil s'applique. Tests de mutation (mutmut) sur le
+  dimensionnement du Risk Engine avant la porte technique.
+- Typage : mypy strict sur `src/traderia`, `tests` et `scripts`. Les tests de contrat construisent leurs objets par
+  `tests/factories.py` (typé) ; les propriétés de forme canonique et de signature sont vérifiées avec Hypothesis.
+- Cohérence de l'outillage, vérifiée par `tests/contract/test_versioning.py` : version du paquet, CHANGELOG, version de
+  ruff identique dans `uv.lock` et `.pre-commit-config.yaml`, actions GitHub épinglées par empreinte de commit et
+  `uv sync --locked` en CI.
 
 ## 3. Cycles et notions de temps (ADR 0020 et 0021)
 
