@@ -1,0 +1,558 @@
+"""Magasin des contrats sur PostgreSQL (jalon 1.2) : une seule source de vérité pour les ordres, transactions,
+registre comptable, cycles, contrôle, exploitation et expériences.
+
+- Chaque contrat est écrit en JSON canonique exact (``payload``) avec son empreinte (``payload_sha256``) et les
+  colonnes de clé, de recherche et d'intégrité (clés étrangères) ; la lecture revalide le contrat et son empreinte.
+- Écriture idempotente : réécrire le même contenu sous la même clé est sans effet (``duplicate=True``) ; un contenu
+  différent sous une clé existante est refusé (``RecordConflictError``), jamais écrasé.
+- Le registre comptable est une chaîne par (compte, mandat) : l'écriture vérifie l'empreinte de l'entrée
+  (``chain_hash``), la séquence et le chaînage sous verrou consultatif.
+- Tout peut s'écrire dans une transaction fournie (``connection=``) : intention, décisions, commande et message de file
+  ensemble, ou rien.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Any, Final
+
+from sqlalchemy import Connection, Engine, text
+
+from traderia.core.contracts import (
+    AccountSnapshot,
+    Alert,
+    ComplianceDecision,
+    CycleClosure,
+    DealRecord,
+    EvaluationWindows,
+    ExecutionReport,
+    KillSwitchCommand,
+    KillSwitchState,
+    LedgerEntry,
+    ManagementCommand,
+    ManagementIntent,
+    MandateLedgerState,
+    OrderCommand,
+    QualificationCertificate,
+    RiskDecision,
+    ShadowMandateResult,
+    TargetEvent,
+    TradeIntent,
+    TradeRecord,
+)
+from traderia.core.contracts.base import ContractModel
+from traderia.core.contracts.market import CalendarEvent, SymbolSpec
+from traderia.core.contracts.portfolio import CostEntry, ExperimentCampaign, PortfolioReport, TradingExperimentResult
+from traderia.core.signing import canonical_json, chain_hash
+from traderia.storage.db.streams import advisory_key
+
+GENESIS: Final = "0" * 64
+
+
+class RecordError(RuntimeError):
+    pass
+
+
+class RecordConflictError(RecordError):
+    """Une clé existante porte un autre contenu : rien n'est écrasé."""
+
+
+class RecordIntegrityError(RecordError):
+    """Contenu relu différent de son empreinte, ou chaîne comptable rompue."""
+
+
+@dataclass(frozen=True, slots=True)
+class Stored:
+    duplicate: bool
+    payload_sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class Spec:
+    table: str
+    key: tuple[str, ...]  # clé d'idempotence (unique dans la table)
+    columns: Callable[[Any], dict[str, Any]]
+    parent: Callable[[Any], tuple[str, dict[str, Any], tuple[str, ...]]] | None = None
+
+
+def _v(value: Any) -> Any:
+    return getattr(value, "value", value)
+
+
+def _order_like(kind: str) -> Callable[[Any], tuple[str, dict[str, Any], tuple[str, ...]]]:
+    def parent(cmd: Any) -> tuple[str, dict[str, Any], tuple[str, ...]]:
+        return "commands", {"command_id": cmd.command_id, "kind": kind, "comment": cmd.comment}, ("command_id",)
+
+    return parent
+
+
+def _intent_like(kind: str) -> Callable[[Any], tuple[str, dict[str, Any], tuple[str, ...]]]:
+    def parent(intent: Any) -> tuple[str, dict[str, Any], tuple[str, ...]]:
+        return "intents", {"intent_id": intent.intent_id, "kind": kind}, ("intent_id",)
+
+    return parent
+
+
+def _cycle(closure: CycleClosure) -> tuple[str, dict[str, Any], tuple[str, ...]]:
+    return (
+        "cycles",
+        {
+            "account_ref": closure.account_ref,
+            "mandate_id": closure.mandate_id,
+            "cycle_id": closure.cycle_id,
+            "kind": _v(closure.cycle_kind),
+            "started_at": closure.started_at,
+        },
+        ("account_ref", "mandate_id", "cycle_id"),
+    )
+
+
+SPECS: Final[Mapping[type[ContractModel], Spec]] = {
+    TradeIntent: Spec(
+        "trade_intents",
+        ("intent_id",),
+        lambda m: {
+            "intent_id": m.intent_id,
+            "account_ref": m.account_ref,
+            "mode": _v(m.mode),
+            "symbol": m.symbol,
+            "created_at": m.created_at,
+            "expires_at": m.expires_at,
+            "data_origin": _v(m.data_origin),
+        },
+        _intent_like("trade"),
+    ),
+    ManagementIntent: Spec(
+        "management_intents",
+        ("intent_id",),
+        lambda m: {
+            "intent_id": m.intent_id,
+            "account_ref": m.account_ref,
+            "mode": _v(m.mode),
+            "symbol": m.symbol,
+            "action": _v(m.action),
+            "created_at": m.created_at,
+            "expires_at": m.expires_at,
+        },
+        _intent_like("management"),
+    ),
+    RiskDecision: Spec(
+        "risk_decisions",
+        ("decision_id",),
+        lambda m: {
+            "decision_id": m.decision_id,
+            "intent_id": m.intent_id,
+            "status": _v(m.status),
+            "mandate_id": m.mandate_id,
+            "mandate_version": m.mandate_version,
+            "decided_at": m.decided_at,
+        },
+    ),
+    ComplianceDecision: Spec(
+        "compliance_decisions",
+        ("decision_id",),
+        lambda m: {
+            "decision_id": m.decision_id,
+            "intent_id": m.intent_id,
+            "status": _v(m.status),
+            "decided_at": m.decided_at,
+        },
+    ),
+    OrderCommand: Spec(
+        "order_commands",
+        ("command_id",),
+        lambda m: {
+            "command_id": m.command_id,
+            "intent_id": m.intent_id,
+            "risk_decision_id": m.risk_decision_id,
+            "compliance_decision_id": m.compliance_decision_id,
+            "account_ref": m.account_ref,
+            "mode": _v(m.mode),
+            "symbol": m.symbol,
+            "comment": m.comment,
+            "created_at": m.created_at,
+            "expires_at": m.expires_at,
+            "key_id": m.key_id,
+        },
+        _order_like("order"),
+    ),
+    ManagementCommand: Spec(
+        "management_commands",
+        ("command_id",),
+        lambda m: {
+            "command_id": m.command_id,
+            "reason": _v(m.reason),
+            "action": _v(m.action),
+            "management_intent_id": m.management_intent_id,
+            "risk_decision_id": m.risk_decision_id,
+            "compliance_decision_id": m.compliance_decision_id,
+            "kill_switch_command_id": m.kill_switch_command_id,
+            "account_ref": m.account_ref,
+            "mode": _v(m.mode),
+            "symbol": m.symbol,
+            "comment": m.comment,
+            "created_at": m.created_at,
+            "expires_at": m.expires_at,
+            "key_id": m.key_id,
+        },
+        _order_like("management"),
+    ),
+    ExecutionReport: Spec(
+        "execution_reports",
+        ("report_id",),
+        lambda m: {
+            "report_id": m.report_id,
+            "command_id": m.command_id,
+            "status": _v(m.status),
+            "account_ref": m.account_ref,
+            "mode": _v(m.mode),
+            "order_ticket": m.order_ticket,
+            "deal_ticket": m.deal_ticket,
+            "position_ticket": m.position_ticket,
+            "reported_at": m.reported_at,
+            "data_origin": _v(m.data_origin),
+        },
+    ),
+    DealRecord: Spec(
+        "deals",
+        ("login", "server", "deal_ticket"),  # un ticket de transaction du serveur n'est enregistré qu'une fois
+        lambda m: {
+            "record_id": m.record_id,
+            "account_ref": m.account_ref,
+            "login": m.login,
+            "server": m.server,
+            "deal_ticket": m.deal_ticket,
+            "position_ticket": m.position_ticket,
+            "origin": _v(m.origin),
+            "command_id": m.command_id,
+            "mode": _v(m.mode),
+            "executed_at": m.executed_at,
+            "data_origin": _v(m.data_origin),
+        },
+    ),
+    TradeRecord: Spec(
+        "trades",
+        ("trade_id", "revision"),
+        lambda m: {
+            "trade_id": m.trade_id,
+            "revision": m.revision,
+            "account_ref": m.account_ref,
+            "mode": _v(m.mode),
+            "mandate_id": m.mandate_id,
+            "position_ticket": m.position_ticket,
+            "status": _v(m.status),
+            "opened_at": m.opened_at,
+            "closed_at": m.closed_at,
+            "data_origin": _v(m.data_origin),
+        },
+    ),
+    LedgerEntry: Spec(
+        "ledger_entries",
+        ("entry_id",),
+        lambda m: {
+            "entry_id": m.entry_id,
+            "account_ref": m.account_ref,
+            "mandate_id": m.mandate_id,
+            "seq": m.seq,
+            "prev_hash": m.prev_hash,
+            "hash": m.hash,
+            "kind": _v(m.kind),
+            "amount": m.amount,
+            "cycle_id": m.cycle_id,
+            "corrects_entry_id": m.corrects_entry_id,
+            "effective_at": m.effective_at,
+            "entry_recorded_at": m.recorded_at,
+            "data_origin": _v(m.data_origin),
+        },
+    ),
+    MandateLedgerState: Spec(
+        "ledger_states",
+        ("account_ref", "mandate_id", "as_of"),
+        lambda m: {
+            "account_ref": m.account_ref,
+            "mandate_id": m.mandate_id,
+            "as_of": m.as_of,
+            "ledger_head_seq": m.ledger_head_seq,
+        },
+    ),
+    CycleClosure: Spec(
+        "cycle_closures",
+        ("account_ref", "mandate_id", "cycle_id"),  # un cycle ne se clôt qu'une fois
+        lambda m: {
+            "closure_id": m.closure_id,
+            "account_ref": m.account_ref,
+            "mandate_id": m.mandate_id,
+            "cycle_id": m.cycle_id,
+            "ended_at": m.ended_at,
+            "last_entry_seq": m.last_entry_seq,
+            "ledger_head_hash": m.ledger_head_hash,
+        },
+        _cycle,
+    ),
+    TargetEvent: Spec(
+        "target_events",
+        ("event_id",),
+        lambda m: {
+            "event_id": m.event_id,
+            "account_ref": m.account_ref,
+            "mandate_id": m.mandate_id,
+            "cycle_id": m.cycle_id,
+            "at": m.at,
+        },
+    ),
+    ShadowMandateResult: Spec(
+        "shadow_results",
+        ("period_id", "mandate_id", "account_ref"),
+        lambda m: {
+            "period_id": m.period_id,
+            "mandate_id": m.mandate_id,
+            "account_ref": m.account_ref,
+            "data_origin": _v(m.data_origin),
+        },
+    ),
+    KillSwitchCommand: Spec(
+        "kill_switch_commands",
+        ("command_id",),
+        lambda m: {"command_id": m.command_id, "level": _v(m.level), "origin": _v(m.origin), "issued_at": m.issued_at},
+    ),
+    KillSwitchState: Spec("kill_switch_states", (), lambda m: {"level": _v(m.level), "since": m.since}),
+    QualificationCertificate: Spec(
+        "certificates",
+        ("certificate_id",),
+        lambda m: {
+            "certificate_id": m.certificate_id,
+            "strategy_id": m.strategy_id,
+            "issued_at": m.issued_at,
+            "expires_at": m.expires_at,
+        },
+    ),
+    EvaluationWindows: Spec("evaluation_windows", ("payload_key",), lambda m: {}),
+    Alert: Spec(
+        "alerts",
+        ("alert_id",),
+        lambda m: {
+            "alert_id": m.alert_id,
+            "dedup_key": m.dedup_key,
+            "severity": _v(m.severity),
+            "code": m.code,
+            "raised_at": m.raised_at,
+        },
+    ),
+    AccountSnapshot: Spec(
+        "account_snapshots",
+        ("snapshot_id",),
+        lambda m: {
+            "snapshot_id": m.snapshot_id,
+            "account_ref": m.account_ref,
+            "mode": _v(m.mode),
+            "captured_at": m.captured_at,
+            "data_origin": _v(m.data_origin),
+        },
+    ),
+    SymbolSpec: Spec(
+        "symbol_specs",
+        ("account_ref", "symbol", "captured_at"),
+        lambda m: {"account_ref": m.account_ref, "symbol": m.symbol, "captured_at": m.captured_at},
+    ),
+    CalendarEvent: Spec(
+        "calendar_events",
+        ("value_id", "captured_at"),
+        lambda m: {
+            "value_id": m.value_id,
+            "captured_at": m.captured_at,
+            "event_time_utc": m.time_utc,
+            "currency": m.currency,
+            "importance": _v(m.importance),
+        },
+    ),
+    ExperimentCampaign: Spec(
+        "experiment_campaigns",
+        ("campaign_id", "version"),
+        lambda m: {
+            "campaign_id": m.campaign_id,
+            "version": m.version,
+            "mode": _v(m.mode),
+            "starts_at": m.starts_at,
+            "ends_at": m.ends_at,
+            "data_origin": _v(m.data_origin),
+        },
+    ),
+    TradingExperimentResult: Spec(
+        "experiment_results",
+        ("experiment_id", "campaign_id", "payload_sha256"),
+        lambda m: {
+            "experiment_id": m.experiment_id,
+            "campaign_id": m.campaign_id,
+            "account_ref": m.account_ref,
+            "mandate_id": m.mandate_id,
+            "data_origin": _v(m.data_origin),
+        },
+    ),
+    CostEntry: Spec(
+        "costs",
+        ("cost_id",),
+        lambda m: {
+            "cost_id": m.cost_id,
+            "scope": _v(m.scope),
+            "experiment_id": m.experiment_id,
+            "category": _v(m.category),
+            "period_start": m.period_start,
+            "period_end": m.period_end,
+            "amount_usd": m.amount_usd,
+        },
+    ),
+    PortfolioReport: Spec(
+        "portfolio_reports",
+        ("report_id",),
+        lambda m: {
+            "report_id": m.report_id,
+            "generated_at": m.generated_at,
+            "period_start": m.period_start,
+            "period_end": m.period_end,
+        },
+    ),
+}
+
+
+def payload_of(model: ContractModel) -> tuple[str, str]:
+    """JSON canonique exact du contrat et son empreinte SHA-256."""
+    raw = canonical_json(model)
+    return raw.decode("utf-8"), hashlib.sha256(raw).hexdigest()
+
+
+def _insert(connection: Connection, table: str, values: Mapping[str, Any], key: tuple[str, ...]) -> bool:
+    columns = ", ".join(values)
+    params = ", ".join(f":{name}" for name in values)
+    conflict = f"ON CONFLICT ({', '.join(key)}) DO NOTHING" if key else ""
+    row = connection.execute(
+        text(f"INSERT INTO tia.{table} ({columns}) VALUES ({params}) {conflict} RETURNING 1"),  # noqa: S608 - colonnes des SPECS
+        dict(values),
+    ).first()
+    return row is not None
+
+
+class ContractStore:
+    """Écriture et lecture des contrats. Le moteur porte le rôle de service ; la base refuse ce que le rôle n'a pas
+    le droit d'écrire (moindre privilège), même si l'appelant se trompe."""
+
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    @contextmanager
+    def _tx(self, connection: Connection | None) -> Iterator[Connection]:
+        if connection is not None:
+            yield connection
+            return
+        with self._engine.begin() as own:
+            yield own
+
+    def put(self, model: ContractModel, *, connection: Connection | None = None) -> Stored:
+        spec = SPECS.get(type(model))
+        if spec is None:
+            raise TypeError(f"contrat sans table : {type(model).__name__}")
+        payload, sha = payload_of(model)
+        values = {**spec.columns(model), "payload": payload, "payload_sha256": sha}
+        if spec.table == "evaluation_windows":
+            values["payload_key"] = sha
+        with self._tx(connection) as tx:
+            if isinstance(model, LedgerEntry):
+                self._check_ledger_link(tx, model)
+            if spec.parent is not None:
+                parent_table, parent_values, parent_key = spec.parent(model)
+                if not _insert(tx, parent_table, parent_values, parent_key):
+                    self._check_parent(tx, parent_table, parent_values, parent_key)
+            if _insert(tx, spec.table, values, spec.key):
+                return Stored(duplicate=False, payload_sha256=sha)
+            existing = tx.execute(
+                text(
+                    f"SELECT payload_sha256 FROM tia.{spec.table} WHERE "  # noqa: S608 - colonnes des SPECS
+                    + " AND ".join(f"{name} = :{name}" for name in spec.key)
+                ),
+                {name: values[name] for name in spec.key},
+            ).first()
+            if existing is None or existing.payload_sha256 != sha:
+                raise RecordConflictError(f"{spec.table} : clé déjà enregistrée avec un autre contenu")
+            return Stored(duplicate=True, payload_sha256=sha)
+
+    @staticmethod
+    def _check_parent(tx: Connection, table: str, values: Mapping[str, Any], key: tuple[str, ...]) -> None:
+        row = (
+            tx.execute(
+                text(f"SELECT * FROM tia.{table} WHERE " + " AND ".join(f"{k} = :{k}" for k in key)),  # noqa: S608 - SPECS
+                {k: values[k] for k in key},
+            )
+            .mappings()
+            .one()
+        )
+        if any(row[name] != value for name, value in values.items()):
+            raise RecordConflictError(f"{table} : identifiant déjà utilisé par un autre objet")
+
+    @staticmethod
+    def _check_ledger_link(tx: Connection, entry: LedgerEntry) -> None:
+        if chain_hash(entry) != entry.hash:
+            raise RecordIntegrityError("entrée comptable : empreinte invalide")
+        tx.execute(
+            text("SELECT pg_advisory_xact_lock(:k)"), {"k": advisory_key("ledger", entry.account_ref, entry.mandate_id)}
+        )
+        head = tx.execute(
+            text(
+                "SELECT seq, hash, entry_id FROM tia.ledger_entries WHERE account_ref = :a AND mandate_id = :m "
+                "ORDER BY seq DESC LIMIT 1"
+            ),
+            {"a": entry.account_ref, "m": entry.mandate_id},
+        ).first()
+        if head is not None and head.entry_id == entry.entry_id:
+            return  # réécriture de la tête : l'idempotence est vérifiée par l'empreinte
+        expected_seq, expected_prev = (0, GENESIS) if head is None else (int(head.seq) + 1, str(head.hash))
+        if entry.seq != expected_seq or entry.prev_hash != expected_prev:
+            already = tx.execute(
+                text("SELECT 1 FROM tia.ledger_entries WHERE entry_id = :e"), {"e": entry.entry_id}
+            ).first()
+            if already is None:
+                raise RecordIntegrityError(
+                    f"registre comptable {entry.account_ref}/{entry.mandate_id} : attendu seq {expected_seq}"
+                )
+
+    def get[T: ContractModel](self, cls: type[T], **key: Any) -> T | None:
+        spec = SPECS[cls]
+        names = spec.key or tuple(key)
+        with self._engine.connect() as connection:
+            row = connection.execute(
+                text(
+                    f"SELECT payload, payload_sha256 FROM tia.{spec.table} WHERE "  # noqa: S608 - colonnes des SPECS
+                    + " AND ".join(f"{name} = :{name}" for name in names)
+                ),
+                {name: key[name] for name in names},
+            ).first()
+        return None if row is None else _load(cls, row.payload, row.payload_sha256, spec.table)
+
+    def ledger(self, account_ref: str, mandate_id: str) -> list[LedgerEntry]:
+        """Chaîne comptable complète, revérifiée (séquence, chaînage, empreintes)."""
+        with self._engine.connect() as connection:
+            rows = connection.execute(
+                text(
+                    "SELECT payload, payload_sha256 FROM tia.ledger_entries WHERE account_ref = :a AND mandate_id = :m "
+                    "ORDER BY seq"
+                ),
+                {"a": account_ref, "m": mandate_id},
+            ).all()
+        entries = [_load(LedgerEntry, row.payload, row.payload_sha256, "ledger_entries") for row in rows]
+        prev = GENESIS
+        for position, entry in enumerate(entries):
+            if entry.seq != position or entry.prev_hash != prev or chain_hash(entry) != entry.hash:
+                raise RecordIntegrityError(f"registre comptable {account_ref}/{mandate_id} : rompu à {position}")
+            prev = entry.hash
+        return entries
+
+
+def _load[T: ContractModel](cls: type[T], payload: str, sha: str, table: str) -> T:
+    if hashlib.sha256(payload.encode("utf-8")).hexdigest() != sha:
+        raise RecordIntegrityError(f"{table} : contenu différent de son empreinte")
+    model = cls.model_validate(json.loads(payload))
+    if payload_of(model)[1] != sha:
+        raise RecordIntegrityError(f"{table} : contenu non canonique")
+    return model

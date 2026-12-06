@@ -236,9 +236,9 @@ TABLES: tuple[str, ...] = (
         FOREIGN KEY (campaign_id, version) REFERENCES tia.experiment_campaigns (campaign_id, version)
     )""",
     f"""CREATE TABLE tia.experiment_results (
-        experiment_id text NOT NULL, campaign_id text NOT NULL, period_end {TS} NOT NULL, {ORIGIN}, {PAYLOAD},
-        {RECORDED},
-        PRIMARY KEY (experiment_id, campaign_id, period_end)
+        experiment_id text NOT NULL, campaign_id text NOT NULL, account_ref text NOT NULL, mandate_id text NOT NULL,
+        {ORIGIN}, {PAYLOAD}, {RECORDED},
+        PRIMARY KEY (experiment_id, campaign_id, payload_sha256)
     )""",
     f"""CREATE TABLE tia.costs (
         cost_id uuid PRIMARY KEY, scope text NOT NULL, experiment_id text, category text NOT NULL,
