@@ -23,7 +23,7 @@ from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
 from traderia.core.signing import chain_hash
 from traderia.observability.logging import SecretScrubber, redact_value
-from traderia.storage.chained_log import ChainedLog, ChainIntegrityError, Record
+from traderia.storage.chained_log import ChainedLog, ChainIntegrityError, Checkpoint, Record
 
 GENESIS: Final = "0" * 64
 
@@ -32,6 +32,7 @@ GENESIS: Final = "0" * 64
 class AuditVerification:
     events: int
     head_hash: str
+    head: Checkpoint | None = None
 
 
 def _events(records: list[Record]) -> list[AuditEvent]:
@@ -49,9 +50,14 @@ def _events(records: list[Record]) -> list[AuditEvent]:
     return events
 
 
-def verify_audit(path: Path) -> AuditVerification:
-    events = _events(ChainedLog(path).read())
-    return AuditVerification(events=len(events), head_hash=events[-1].hash or GENESIS if events else GENESIS)
+def verify_audit(path: Path, checkpoint: Checkpoint | None = None) -> AuditVerification:
+    """Vérifie les deux chaînes, l'ancre et, si fourni, le point de contrôle externe. ``head`` est le point de
+    contrôle à recopier hors du poste pour la vérification suivante."""
+    log = ChainedLog(path)
+    records = log.read(checkpoint)
+    events = _events(records)
+    head = Checkpoint(records[-1].seq, records[-1].hash) if records else None
+    return AuditVerification(events=len(events), head_hash=events[-1].hash or GENESIS if events else GENESIS, head=head)
 
 
 class AuditLog:

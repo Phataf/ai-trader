@@ -200,3 +200,16 @@ def test_config_check_refuses_a_window_below_its_floor(tmp_path: Path) -> None:
     (root / "control/evaluation_windows.yaml").write_text("statistical_gate_min_trades: 30\n", encoding="utf-8")
     code, out = run("config", "check", "--root", root)
     assert code == 1 and "statistical_gate_min_trades" in out
+
+
+def test_audit_verify_prints_and_checks_an_external_checkpoint(tmp_path: Path) -> None:
+    path = tmp_path / "audit.jsonl"
+    log = AuditLog(path, FixedClock(NOW), actor="cli")
+    log.record("SYSTEM", "service.started")
+    code, out = run("audit", "verify", path)
+    checkpoint = out.split("hors du poste : ")[1].strip()
+    assert code == 0 and checkpoint.startswith("0:")
+    log.record("SYSTEM", "service.stopped")
+    assert run("audit", "verify", path, "--checkpoint", checkpoint)[0] == 0
+    assert run("audit", "verify", path, "--checkpoint", "5:" + "ab" * 32)[0] == 1
+    assert run("audit", "verify", path, "--checkpoint", "not-a-checkpoint")[0] == 1

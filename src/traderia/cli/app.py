@@ -46,7 +46,7 @@ from traderia.core.ports import CheckedClock, ClockRegressionError, SecretValue,
 from traderia.core.safety import RealTradingLockedError
 from traderia.core.signing import SignatureError, seal
 from traderia.storage.audit import verify_audit
-from traderia.storage.chained_log import ChainIntegrityError
+from traderia.storage.chained_log import ChainIntegrityError, Checkpoint
 from traderia.vault import open_secret_store
 from traderia.vault.acl import AclError, restrict_to_current_user
 from traderia.vault.dpapi import DpapiUnavailableError
@@ -256,13 +256,22 @@ def vault_check(name: str, store: StoreOption = "auto", directory: DirOption = P
 
 
 @audit_app.command("verify")
-def audit_verify(path: Path) -> None:
-    """Vérifie la double chaîne du journal d'audit (code de sortie 1 en cas de rupture)."""
+def audit_verify(
+    path: Path,
+    checkpoint: Annotated[
+        str | None, typer.Option(help="Point de contrôle noté lors d'une vérification précédente : <seq>:<empreinte>.")
+    ] = None,
+) -> None:
+    """Vérifie la double chaîne du journal d'audit et, si fourni, un point de contrôle externe (sortie 1 si rupture).
+
+    Recopiez le point de contrôle affiché hors du poste : il détecte une restauration ou une réécriture complète."""
     try:
-        report = verify_audit(path)
-    except ChainIntegrityError as exc:
+        report = verify_audit(path, Checkpoint.parse(checkpoint) if checkpoint else None)
+    except (ChainIntegrityError, ValueError) as exc:
         raise _fail(str(exc)) from exc
-    typer.echo(f"Audit intègre : {report.events} événements, tête {report.head_hash[:16]}…")
+    typer.echo(f"Audit intègre : {report.events} événements.")
+    if report.head is not None:
+        typer.echo(f"Point de contrôle à conserver hors du poste : {report.head}")
 
 
 @config_app.command("check")

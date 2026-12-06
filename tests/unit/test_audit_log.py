@@ -101,3 +101,52 @@ def test_clock_is_injected(tmp_path: Path) -> None:
     log = AuditLog(tmp_path / "audit.jsonl", clock, actor="control")
     clock.advance(timedelta(minutes=5).total_seconds())
     assert log.record("SYSTEM", "tick").occurred_at == NOW + timedelta(minutes=5)
+
+
+def _snapshot(path: Path) -> dict[Path, bytes]:
+    head = path.with_name(path.name + ".head")
+    return {p: p.read_bytes() for p in (path, head)}
+
+
+def test_restored_older_state_passes_local_checks_but_not_an_external_checkpoint(tmp_path: Path) -> None:
+    path = tmp_path / "audit.jsonl"
+    log = audit(path)
+    log.record("RISK", "intent.refused", payload={"i": 0})
+    old = _snapshot(path)  # copie complète, cohérente, d'un état antérieur
+    log.record("KILL_SWITCH", "kill_switch.engaged")
+    checkpoint = verify_audit(path).head  # noté hors du poste
+    assert checkpoint is not None
+    for file, content in old.items():
+        file.write_bytes(content)  # restauration du journal ET de l'ancre
+    assert verify_audit(path).events == 1  # limite assumée : la chaîne locale seule ne le voit pas
+    with pytest.raises(ChainIntegrityError, match="point de contrôle"):
+        verify_audit(path, checkpoint)
+
+
+def test_consistent_rewrite_of_log_and_anchor_is_caught_by_the_external_checkpoint(tmp_path: Path) -> None:
+    """La réécriture n'exige aucun secret : c'est la limite documentée de la chaîne locale (ADR 0033)."""
+    path = tmp_path / "audit.jsonl"
+    log = audit(path)
+    for i in range(3):
+        log.record("RISK", "intent.refused", payload={"i": i})
+    checkpoint = verify_audit(path).head
+    assert checkpoint is not None
+    rebuilt = tmp_path / "rebuilt.jsonl"
+    forged = audit(rebuilt)  # réécriture complète et cohérente : événements, chaîne, ancre
+    for i in (0, 7, 2):
+        forged.record("RISK", "intent.refused", payload={"i": i})
+    for suffix in ("", ".head"):
+        path.with_name(path.name + suffix).write_bytes(rebuilt.with_name(rebuilt.name + suffix).read_bytes())
+    assert verify_audit(path).events == 3  # limite assumée
+    with pytest.raises(ChainIntegrityError, match="point de contrôle"):
+        verify_audit(path, checkpoint)
+
+
+def test_checkpoint_text_round_trip_and_refusal() -> None:
+    from traderia.storage.chained_log import Checkpoint  # noqa: PLC0415
+
+    checkpoint = Checkpoint(3, "ab" * 32)
+    assert Checkpoint.parse(str(checkpoint)) == checkpoint
+    for bad in ("3", "x:" + "ab" * 32, "3:" + "zz" * 32, "3:abc"):
+        with pytest.raises(ValueError, match="point de contrôle"):
+            Checkpoint.parse(bad)

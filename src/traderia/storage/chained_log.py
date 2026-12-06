@@ -14,8 +14,10 @@ décider (fonction ``build``) puis écrit, le tout sous le même verrou : la dé
 final sans saut de ligne est un ajout jamais confirmé à son appelant : la lecture l'ignore et l'ajout suivant le
 retire. Aucune ligne confirmée n'est jamais réécrite.
 
-Limite : quelqu'un qui peut réécrire à la fois le journal et l'ancre peut reconstruire une chaîne cohérente. Les
-droits NTFS, la copie hors du poste (sauvegarde, AC1-27) et l'ancrage externe prévus au lot 1 couvrent ce cas.
+Limites (voir l'ADR 0033) : la chaîne et l'ancre sont locales. Quelqu'un qui peut réécrire à la fois le journal et
+l'ancre peut reconstruire une chaîne cohérente, ou restaurer une copie antérieure complète. Seul un point de contrôle
+conservé ailleurs (``Checkpoint``) détecte ces deux cas ; les droits NTFS par compte de service les rendent plus
+difficiles.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ import os
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -51,6 +53,33 @@ class Record:
     prev: str
     body: Mapping[str, Any]
     hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class Checkpoint:
+    """Point de contrôle conservé **hors** du journal (copie du propriétaire, notification, PostgreSQL au jalon 1.2) :
+    l'enregistrement ``seq`` doit exister avec l'empreinte ``hash``. Il détecte ce que la chaîne et l'ancre locales ne
+    peuvent pas voir : la restauration d'un état antérieur, ou la réécriture cohérente du journal et de son ancre."""
+
+    seq: int
+    hash: str
+
+    @classmethod
+    def parse(cls, text: str) -> Checkpoint:
+        seq, _, digest = text.partition(":")
+        if not seq.isdigit() or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+            raise ValueError("point de contrôle attendu sous la forme <seq>:<empreinte sha256 hexadécimale>")
+        return cls(int(seq), digest)
+
+    def __str__(self) -> str:
+        return f"{self.seq}:{self.hash}"
+
+
+def check_checkpoint(records: Sequence[Record], checkpoint: Checkpoint, name: str) -> None:
+    if checkpoint.seq >= len(records):
+        raise ChainIntegrityError(f"{name} : plus court que le point de contrôle externe (état antérieur restauré ?)")
+    if records[checkpoint.seq].hash != checkpoint.hash:
+        raise ChainIntegrityError(f"{name} : enregistrement {checkpoint.seq} différent du point de contrôle (réécrit)")
 
 
 def record_hash(seq: int, prev: str, body: Mapping[str, Any]) -> str:
@@ -134,10 +163,17 @@ class ChainedLog:
 
     # --- lecture ----------------------------------------------------------------------------------------------------
 
-    def read(self) -> list[Record]:
+    def read(self, checkpoint: Checkpoint | None = None) -> list[Record]:
         with file_lock(self._lock):
             records, _ = self._read_unlocked()
+        if checkpoint is not None:
+            check_checkpoint(records, checkpoint, self.path.name)
         return records
+
+    def checkpoint(self) -> Checkpoint | None:
+        """Tête actuelle, à recopier hors du poste (vérifiée avant d'être rendue)."""
+        records = self.read()
+        return Checkpoint(records[-1].seq, records[-1].hash) if records else None
 
     def _read_unlocked(self) -> tuple[list[Record], int]:
         """Enregistrements vérifiés et longueur en octets de la partie confirmée (sans fragment final)."""
