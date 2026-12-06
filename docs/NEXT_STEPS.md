@@ -9,8 +9,8 @@ Les étapes propres à chaque chantier sont dans `docs/chantiers/etat-chantier-N
 - **Propriétaire** : accepter ou amender les ADR **0034** (provenance stricte, contrats v2, migration `0003`) et
   **0035** (gel des contrats `lab`), proposées dans la PR de coordination `coord/integration-1.3-lab` ; fusionner
   cette PR, puis les PR de jalon dans l'ordre ci-dessous.
-- **Chantier 1** : `Timeframe` défini dans `core/contracts/market.py`, puis contrôles complets, commit, PR 1.3.
-  Recommandé : `operational_origin` déplacé dans le noyau (la collecte ne peut pas importer `traderia.mt5`).
+- **Chantier 1** : PR 1.3 ouverte (n°11) ; `Timeframe` unique dans `core/contracts/market.py`, `operational_origin`
+  dans `core/provenance.py`. Après fusion : jalon 1.4 sur `lot1/jalon-1.4`, arrêt avant toute connexion à un compte.
 - **Chantier 2** : ajustements ADR 0035 (`RegimeState` : portée, `valid_until`, `model_trained_until`, confiance
   obligatoire, motif ; `KnowledgeEntry.evidence_data_until` ; provenance la plus faible), rebase après 1.3, PR 2.1.
 - **Ordre d'intégration** : PR 1.3, puis PR 2.1 rebasée, puis contrats v2 et migration `0003` (coordination, après

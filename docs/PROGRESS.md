@@ -11,7 +11,7 @@
 | Version | 0.3.0 ; jalons 1.0, 1.1 et **1.2 fusionnés** (PR n°7, `cf98422`) ; coordination fusionnée (PR n°8, `efd28e6` ; PR n°9, `080f196`) |
 | CI de `main` | Verte sur `cf98422` : `quality` Linux (580 réussis, 5 ignorés : DPAPI Windows seulement) et Windows (584 réussis, 1 ignoré), `integration-pg` (**100 tests PostgreSQL exécutés, aucun ignoré**), `secrets-scan` |
 | Protection de `main` | Ensemble `main-protegee` : quatre contrôles requis (`quality` Linux et Windows, `secrets-scan`, `integration-pg`), PR obligatoire, branche à jour, ni force-push ni suppression |
-| Session de coordination | Dépôt principal ; branche `coord/integration-1.3-lab` (ADR 0034 et 0035, registre des migrations, consignes UX du chantier 4) |
+| Session de coordination | Dépôt principal ; PR n°10, branche `coord/integration-1.3-lab` (ADR 0034 et 0035, registre des migrations, consignes UX du chantier 4) |
 | Chantiers | **Chantiers 1 et 2 en cours** : 1.3 revu par la coordination, PR autorisée après déplacement de `Timeframe` ; contrats `lab` revus, gel sous ajustements (ADR 0035). Chantiers 3 et 4 préparés, non démarrés (ressources) |
 | Visibilité | Dépôt **public**. Cible : GitHub Pro, puis dépôt privé ; aucun changement sans confirmation du propriétaire |
 | PostgreSQL 16 | Conteneur `traderia-pg16` en marche (127.0.0.1:5434), base `traderia_dev` en révision `0001` |
@@ -28,7 +28,7 @@
 | 1.0 Socle du dépôt et gel des contrats | Fusionné (PR n°4, version 0.3.0) |
 | 1.1 Configuration, coffre-fort, horloge, journaux, audit, CLI | Fusionné (PR n°6) ; S2 partiellement validée |
 | 1.2 Stockage | **Fusionné (PR n°7) — jalon clos** |
-| 1.3 à 1.12 | Chantier 1 (`lot1/jalon-1.3`, worktree `tia-lot1`) ; 1.3 développé et revu, PR à ouvrir par le chantier (comptes de tests non intégrés tant que non vérifiés sur `main`) |
+| 1.3 à 1.12 | Chantier 1 (`lot1/jalon-1.3`, worktree `tia-lot1`) ; 1.3 développé et revu, **PR n°11 ouverte** (`b682ad1`), en attente des contrôles et de la fusion par le propriétaire ; comptes de tests du chantier (704 réussis, 1 ignoré) non intégrés tant que non vérifiés sur `main` |
 | Lot 2 (2.1 à 2.8) | Chantier 2 (`lot2/jalon-2.1`, worktree `tia-lab`) ; 2.1 en cours (huit contrats `lab` en brouillon, ajustements ADR 0035) ; migration `0002` réservée pour 2.2 |
 | Lot 3 (3.1 à 3.8) | Chantier 3 (`lot3/jalon-3.1`, worktree `tia-intelligence`) ; démarrage progressif |
 | Lot 4 (4.1 à 4.7) | Chantier 4 (`lot4/jalon-4.1`, worktree `tia-interface`) ; démarrage progressif |
