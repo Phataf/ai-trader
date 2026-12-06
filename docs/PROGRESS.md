@@ -1,23 +1,23 @@
 # Avancement du projet
 
 À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). Mis à jour le 2026-12-06
-(revue des premiers travaux des chantiers 1 et 2, ADR 0034 et 0035 proposées). L'état de chaque chantier est tenu dans
+(ADR 0034 et 0035 acceptées, jalon 1.3 fusionné, préparation du chantier 3). L'état de chaque chantier est tenu dans
 `docs/chantiers/etat-chantier-N.md` ; la coordination le reporte ici.
 
 ## Où en est-on
 
 | Élément | État |
 | --- | --- |
-| Version | 0.3.0 ; jalons 1.0, 1.1 et **1.2 fusionnés** (PR n°7, `cf98422`) ; coordination fusionnée (PR n°8, `efd28e6` ; PR n°9, `080f196`) |
-| CI de `main` | Verte sur `cf98422` : `quality` Linux (580 réussis, 5 ignorés : DPAPI Windows seulement) et Windows (584 réussis, 1 ignoré), `integration-pg` (**100 tests PostgreSQL exécutés, aucun ignoré**), `secrets-scan` |
+| Version | 0.3.0 ; jalons 1.0 à 1.2 et **1.3 fusionnés** (PR n°11, `81ec0c9`) ; coordination fusionnée (PR n°8, n°9, n°10) |
+| CI de `main` | Verte sur `81ec0c9` (quatre contrôles requis). **Contrôles intégrés exécutés par la coordination sur `81ec0c9`** : `pytest -m "not demo"` 704 réussis, 1 ignoré (refus hors Windows) ; ruff, format, mypy strict (128 fichiers), lint-imports (9 contrats) verts ; schémas inchangés après export |
 | Protection de `main` | Ensemble `main-protegee` : quatre contrôles requis (`quality` Linux et Windows, `secrets-scan`, `integration-pg`), PR obligatoire, branche à jour, ni force-push ni suppression |
-| Session de coordination | Dépôt principal ; PR n°10, branche `coord/integration-1.3-lab` (ADR 0034 et 0035, registre des migrations, consignes UX du chantier 4) |
-| Chantiers | **Chantiers 1 et 2 en cours** : 1.3 revu par la coordination, PR autorisée après déplacement de `Timeframe` ; contrats `lab` revus, gel sous ajustements (ADR 0035). Chantiers 3 et 4 préparés, non démarrés (ressources) |
+| Session de coordination | Dépôt principal ; branche `coord/acceptation-adr-0034-0035` (acceptation des ADR, règles de migration, droits FTMO, préparation du chantier 3) |
+| Chantiers | **Chantier 1** : 1.3 fusionné, 1.4 en préparation (`lot1/jalon-1.4`). **Chantier 2** : 2.1 rebasé sur `81ec0c9`, ajouts ADR 0035 § 2.5 et § 2.6 en cours, PR à ouvrir. **Chantier 3** : préparé (worktree sur `81ec0c9`, points de coordination M1 à R2), démarrage après la PR 2.1 sur vérification de la mémoire. Chantier 4 : préparé |
 | Visibilité | Dépôt **public**. Cible : GitHub Pro, puis dépôt privé ; aucun changement sans confirmation du propriétaire |
 | PostgreSQL 16 | Conteneur `traderia-pg16` en marche (127.0.0.1:5434), base `traderia_dev` en révision `0001` |
-| Prochain point d'arrêt | Acceptation des ADR 0034 et 0035 par le propriétaire ; PR 1.3, puis PR 2.1 rebasée, fusionnées par le propriétaire ; actions du propriétaire (S2, clé, MT5 : `docs/NEXT_STEPS.md`) |
+| Prochain point d'arrêt | PR 2.1 (fusion par le propriétaire) ; contrats v2 de l'ADR 0034 (coordination) avant le code de traduction du jalon 1.4 ; ouverture du chantier 3 ; actions du propriétaire (S2, clé, MT5 : `docs/NEXT_STEPS.md`) |
 | WSL2 | **Réglages validés appliqués le 2026-12-06** (6 Go, 4 processeurs, 2 Go d'échange, récupération graduelle) ; données PostgreSQL vérifiées identiques ; retour arrière : `install-poste-dev.md` §4 |
-| ADR récentes | 0031, 0032 et 0033 acceptées ; **0034** (provenance stricte) et **0035** (gel des contrats `lab`) proposées, en attente |
+| ADR récentes | 0031 à 0033 acceptées ; **0034** (provenance stricte) et **0035** (gel des contrats `lab`) **acceptées le 2026-12-06** avec les exigences complémentaires du propriétaire |
 
 ## Jalons
 
@@ -28,8 +28,9 @@
 | 1.0 Socle du dépôt et gel des contrats | Fusionné (PR n°4, version 0.3.0) |
 | 1.1 Configuration, coffre-fort, horloge, journaux, audit, CLI | Fusionné (PR n°6) ; S2 partiellement validée |
 | 1.2 Stockage | **Fusionné (PR n°7) — jalon clos** |
-| 1.3 à 1.12 | Chantier 1 (`lot1/jalon-1.3`, worktree `tia-lot1`) ; 1.3 développé et revu, **PR n°11 ouverte** (`b682ad1`), en attente des contrôles et de la fusion par le propriétaire ; comptes de tests du chantier (704 réussis, 1 ignoré) non intégrés tant que non vérifiés sur `main` |
-| Lot 2 (2.1 à 2.8) | Chantier 2 (`lot2/jalon-2.1`, worktree `tia-lab`) ; 2.1 en cours (huit contrats `lab` en brouillon, ajustements ADR 0035) ; migration `0002` réservée pour 2.2 |
+| 1.3 Port courtier, double de test, provenance | **Fusionné (PR n°11, `81ec0c9`)** ; contrôles intégrés vérifiés sur `main` |
+| 1.4 à 1.12 | Chantier 1 (`lot1/jalon-1.4`, worktree `tia-lot1`) ; 1.4 en préparation |
+| Lot 2 (2.1 à 2.8) | Chantier 2 (`lot2/jalon-2.1`, worktree `tia-lab`) ; 2.1 en cours (contrats `lab` à geler, ADR 0035 acceptée) ; migration `0002` réservée pour 2.2 |
 | Lot 3 (3.1 à 3.8) | Chantier 3 (`lot3/jalon-3.1`, worktree `tia-intelligence`) ; démarrage progressif |
 | Lot 4 (4.1 à 4.7) | Chantier 4 (`lot4/jalon-4.1`, worktree `tia-interface`) ; démarrage progressif |
 | Lots 5 à 8 | Après les portes ; attribution : `docs/chantiers/COORDINATION.md` §1 |
@@ -164,6 +165,23 @@
   - ressources : chantiers 1 et 2 prioritaires ; une seule suite complète PostgreSQL à la fois ; aucun processus
     utilisateur fermé sans accord ;
   - intégration : PR 1.3, puis PR 2.1 rebasée, puis contrats v2 et migration `0003` ; aucune fusion automatique.
+- 2026-12-06 (validation des ADR 0034 et 0035) :
+  - ADR 0034 acceptée. Exigences ajoutées :
+    - versions explicites et compatibilité documentée ;
+    - aucune modification silencieuse des documents signés ;
+    - préservation des données et des preuves de provenance ;
+    - tests contre la contamination des statistiques et de la qualification prospective.
+  - ADR 0035 acceptée : huit contrats, gel à la fusion de la PR 2.1. Exigences ajoutées :
+    - suivi global des échantillons scellés, identifiés par leur contenu ;
+    - les données simulées soutiennent des conclusions techniques ou des hypothèses synthétiques, jamais une
+      affirmation de rentabilité sur les marchés réels.
+  - Ordre d'intégration validé : PR n°10, n°11, puis PR 2.1 (n°10 et n°11 fusionnées).
+  - Migration `0002` confirmée pour le jalon 2.2. Une migration appliquée dans un environnement persistant ne se
+    modifie plus sans procédure explicite.
+  - FTMO : pas de téléchargement. La vérification des droits est terminée (rapport du 2026-12-06), et elle ne bloque
+    pas le laboratoire. Les données XM sont prioritaires dès qu'elles sont accessibles.
+  - Chantier 3 : démarrage effectif préparé sans attendre la fin du connecteur.
+  - Chantier 4 : `emilkowalski/skill`, `impeccable` et `taste-skill` maintenus dans ses instructions.
 
 ## Résultats de vérification réellement exécutés (poste Windows, 2026-12-06)
 

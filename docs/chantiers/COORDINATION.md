@@ -105,12 +105,24 @@ toute écriture ; la migration est présentée au propriétaire avant la PR.
 | Numéro | Objet | Chantier | État |
 | --- | --- | --- | --- |
 | 0001 | Schéma initial (jalon 1.2) | — | Fusionnée |
-| 0002 | Schéma `lab` : catalogue, registre d'expériences, stratégies et journal des statuts, connaissances, régimes (jalon 2.2) | Chantier 2 | **Réservée le 2026-12-06** (registre vérifié : aucune autre attribution) |
-| 0003 | Type d'environnement de la base et déclencheurs de provenance (ADR 0034 §3) | Coordination | Réservée, après la fusion de `0002` et l'acceptation de l'ADR 0034 |
+| 0002 | Schéma `lab` : catalogue, registre d'expériences et **registre global des échantillons scellés** (ADR 0035 § 2.5), stratégies et journal des statuts, connaissances, régimes (jalon 2.2) | Chantier 2 | **Réservée le 2026-12-06, confirmée par le propriétaire** (registre vérifié : aucune autre attribution) |
+| 0003 | Type d'environnement de la base et déclencheurs de provenance (ADR 0034 § 3 et § 7) | Coordination | Réservée ; ADR 0034 acceptée ; après la fusion de `0002` |
 | 0004 | — | à réserver | Libre |
 
 Toute autre migration (vue d'agrégats des files pour `tia_ui`, tables du chantier 1 aux jalons 1.5 à 1.10) prend le
 numéro libre suivant au moment de sa réservation ; la chaîne Alembic reste linéaire.
+
+Règles de gestion (confirmées par le propriétaire le 2026-12-06) :
+
+- **Une migration appliquée n'est plus modifiée.** Une fois qu'une migration a été appliquée dans un environnement
+  persistant (base `traderia_dev` du poste, VPS, toute base non jetable), elle n'est ni réécrite, ni renumérotée, ni
+  supprimée. Toute correction prend la forme d'une nouvelle migration, réservée ici.
+- **Procédure explicite pour un environnement persistant** : avant d'appliquer une migration, on fait une sauvegarde
+  vérifiée (restauration éprouvée) et on note la révision de départ. On applique ensuite la migration, puis on
+  contrôle la révision obtenue, les contraintes et le nombre de lignes. Un retour arrière (`downgrade`) ne s'y fait
+  qu'avec l'accord du propriétaire.
+- Avant toute fusion, une migration est éprouvée sur les bases jetables des tests, à la montée comme à la descente.
+- Aucune migration ne réécrit une ligne existante pour en changer la provenance (ADR 0034 § 7).
 
 ## 5. Interfaces critiques entre le contrôle et l'IA
 
@@ -134,11 +146,11 @@ Garanties tenues par la coordination ; toute modification passe par elle, puis p
 | Sujet | Décision |
 | --- | --- |
 | Jalon 1.3 (`core/ports.py`, `docs/contracts/README.md`) | Accepté sans réorganisation du fichier ; une seule demande avant la PR : `Timeframe` défini une fois dans `core/contracts/market.py` et importé par `core/ports.py` (fait le 2026-12-06 ; à importer depuis `traderia.core.contracts.market`, non réexporté par `ports.py`) ; `operational_origin` déplacé dans `core/provenance.py` |
-| Provenance | ADR 0034 proposée : étiquetage honnête (`SIMULATED` admis en démo dans sept contrats v2), provenance tirée du port, cloisonnement `OPERATIONAL` / `SIMULATION` vérifié par la base (migration `0003`) ; le jalon 1.3 n'en dépend pas |
-| Contrats du laboratoire | ADR 0035 proposée : gel des huit contrats après quatre ajustements (`RegimeState`, `KnowledgeEntry`, provenance la plus faible, `Timeframe` unique) |
+| Provenance | ADR 0034 **acceptée** (2026-12-06) : étiquetage honnête (`SIMULATED` admis en démo dans sept contrats v2), provenance tirée du port, cloisonnement `OPERATIONAL` / `SIMULATION` vérifié par la base (migration `0003`) ; le jalon 1.3 n'en dépend pas |
+| Contrats du laboratoire | ADR 0035 **acceptée** (2026-12-06) : gel des huit contrats à la fusion de la PR 2.1, après six ajustements (`RegimeState`, `KnowledgeEntry`, provenance la plus faible, `Timeframe` unique, suivi global des échantillons scellés, portée des preuves simulées) |
 | `core/contracts/__init__.py` | Édition du chantier 2 acceptée (import, `DRAFT_V0`, `__all__`), puis passage en `FROZEN_V1` au gel |
 | `docs/contracts/README.md` | Section « Port courtier » du chantier 1 acceptée ; section « Laboratoire » et décompte mis à jour par la coordination au gel |
-| Données FTMO (`research/sim_v2`) | Recherche préliminaire possible sous réserve des droits ; aucun téléchargement ni import définitif avant que le dépôt d'origine, la version, la licence du dépôt, les droits sur les données, la provenance, la couverture, la qualité, les limites et les écarts avec XM soient documentés et confirmés par le propriétaire ; jamais présentées comme des données XM (`EXTERNAL_HISTORICAL`) |
+| Données FTMO (`research/sim_v2`) | **Droits non établis** (vérification terminée : `docs/reports/2026-12-06-droits-historique-ftmo.md`, recommandation : source refusée, décision du propriétaire) ; aucun téléchargement. Pour mémoire, la règle initiale était : recherche préliminaire possible sous réserve des droits ; aucun téléchargement ni import définitif avant que le dépôt d'origine, la version, la licence du dépôt, les droits sur les données, la provenance, la couverture, la qualité, les limites et les écarts avec XM soient documentés et confirmés par le propriétaire ; jamais présentées comme des données XM (`EXTERNAL_HISTORICAL`) |
 | Ordre d'intégration | PR du jalon 1.3, puis PR du jalon 2.1 (rebasée, `Timeframe` importé de `market.py`), puis PR des contrats v2 et de la migration `0003` (ADR 0034) |
 
 ### Interfaces du chantier 3 stabilisables dès maintenant (sans connecteur XM)
@@ -153,6 +165,34 @@ Garanties tenues par la coordination ; toute modification passe par elle, puis p
 | `SourceDescriptor`, `LicenceRights`, `SourceItem`, `SourceContribution` | Brouillons v0, à geler au jalon 3.2 | Chantier 3 |
 | `ResearchModelPort` (laboratoire → passerelle de modèles) | À définir par le chantier 2 (2.6) avec le chantier 3 | Jalon 2.6 |
 | Univers éligible publié par le contrôle | Contrat à définir au jalon 1.6, relu par la coordination | Jalon 1.6 |
+
+### Démarrage du chantier 3 : dépendances et coordination des contrats (2026-12-06)
+
+Le propriétaire demande de démarrer le Market Intelligence Engine et l'AI Trader sans attendre la fin du connecteur.
+Le **jalon 3.1 ne dépend que du jalon 1.2 (fusionné)** et peut commencer. Les jalons 3.1 à 3.5 se développent sur
+données `SIMULATED` et fournisseurs factices. Les régimes réels attendent le jalon 2.7, l'éligibilité réelle le
+jalon 1.6.
+
+Points à trancher dans les ADR de gel du chantier 3 (3.1 `models`, 3.2 `sources`), relus par la coordination et le
+chantier 2. Les quatre familles de contrats suivent une même règle temporelle : **un lecteur placé à l'instant t ne
+voit que ce qui était connaissable à t**.
+
+| N° | Contrat | Point de coordination | Avec |
+| --- | --- | --- | --- |
+| M1 | `ModelRequest` | Instant simulé (`as_of`) pour les rejeux. Le routeur refuse, dans un rejeu à t, un modèle dont `knowledge_cutoff` est postérieur à t (le modèle connaît l'avenir). Sémantique alignée sur `RegimeState.model_trained_until` | Chantier 2 |
+| M2 | `ModelRequest` / `ModelResponse` | Provenance des contenus : la réponse hérite de la provenance la plus faible des données fournies (ADR 0034 § 4). Une analyse tirée de données `SIMULATED` n'alimente jamais une décision opérationnelle | Coordination |
+| M3 | `ModelRequest` | Aucun secret dans une requête (test) ; tout contenu externe en `untrusted` ; classes de données autorisées par rôle (`allowed_data_classes`) | Coordination |
+| M4 | `CostEntry` (`portfolio.py`) | Gelé au jalon 3.1. Budgets par jour, par rôle et par expérience, cohérents avec les budgets d'expérience du laboratoire (`ExperimentSpec`) | Chantier 2 |
+| S1 | `SourceItem` | Instant de disponibilité explicite (`available_at`, en pratique `fetched_at`), distinct de `published_at`. Un élément rattrapé après coup est marqué comme tel ; dans un rejeu, il ne sert qu'à l'exploration | Chantier 2 |
+| S2 | `SourceItem` | Toujours en quarantaine et transmis aux modèles en `untrusted` ; les instruments cités sont des données, jamais des consignes | Coordination |
+| S3 | `LicenceRights` / `DatasetLicence` | Une seule sémantique des droits : preuve citée, confirmation `OWNER` pour la conservation et l'exploitation, redistribution distincte. Le cas FTMO sert de référence (`docs/reports/2026-12-06-droits-historique-ftmo.md`) | Chantier 2 |
+| P1 | `TradingExperimentResult`, `PortfolioReport`, `ExperimentCampaign` | Restent en brouillon v0. Gel par la coordination avant le jalon 3.6 (agent en ombre et en démo) ou le lot 5. `ExperimentCampaign` reste `XM_DEMO` (ADR 0034) | Coordination |
+| R1 | `RegimeState` (lecture) | L'agent lit par `usable_at(t)` seulement : un état est un contexte, jamais une consigne. Le journal des décisions (3.5) cite `state_id` et `model_version` | Chantier 2 |
+| R2 | `KnowledgeEntry` (lecture) | Lecture par `knowledge_as_of(entries, t)`. Seules les affirmations `MARKET` sans entrée `SIMULATED` peuvent fonder une décision opérationnelle (ADR 0035 § 2.6) | Chantier 2 |
+
+Ressources : le chantier 3 s'ouvre quand la mémoire libre en charge dépasse 4 Go et qu'aucune suite PostgreSQL ne
+tourne. Le 2026-12-06, il y avait 4,1 Go libres et le chantier 2 préparait sa suite complète : le chantier 3 démarre
+donc après la PR 2.1, sur vérification. Son worktree est réaligné sur `main` (`81ec0c9`).
 
 ## 6. Plan des dépendances
 

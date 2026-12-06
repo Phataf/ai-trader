@@ -1,21 +1,26 @@
 # Prochaines étapes
 
-Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-06 (revue des premiers travaux des chantiers 1 et 2).
+Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-06 (ADR 0034 et 0035 acceptées, jalon 1.3 fusionné).
 Les étapes propres à chaque chantier sont dans `docs/chantiers/etat-chantier-N.md`.
 
-## Point d'arrêt en cours : intégration de 1.3 et des contrats du laboratoire
+## Point d'arrêt en cours : PR 2.1, contrats v2, ouverture du chantier 3
 
-- PR n°9 fusionnée (`080f196`) ; CI de `main` verte.
-- **Propriétaire** : accepter ou amender les ADR **0034** (provenance stricte, contrats v2, migration `0003`) et
-  **0035** (gel des contrats `lab`), proposées dans la PR de coordination `coord/integration-1.3-lab` ; fusionner
-  cette PR, puis les PR de jalon dans l'ordre ci-dessous.
-- **Chantier 1** : PR 1.3 ouverte (n°11) ; `Timeframe` unique dans `core/contracts/market.py`, `operational_origin`
-  dans `core/provenance.py`. Après fusion : jalon 1.4 sur `lot1/jalon-1.4`, arrêt avant toute connexion à un compte.
-- **Chantier 2** : ajustements ADR 0035 (`RegimeState` : portée, `valid_until`, `model_trained_until`, confiance
-  obligatoire, motif ; `KnowledgeEntry.evidence_data_until` ; provenance la plus faible), rebase après 1.3, PR 2.1.
-- **Ordre d'intégration** : PR 1.3, puis PR 2.1 rebasée, puis contrats v2 et migration `0003` (coordination, après
-  acceptation de l'ADR 0034 et fusion de `0002`). Après chaque fusion : CI de `main`, rebase des worktrees, contrôles
-  intégrés ; les comptes de tests des chantiers ne valent couverture intégrée qu'une fois vérifiés sur `main`.
+- PR n°9, n°10 et n°11 fusionnées. Sur `main` (`81ec0c9`), la CI est verte et les contrôles intégrés ont été
+  vérifiés par la coordination : 704 réussis, 1 ignoré.
+- **Propriétaire** : fusionner la PR de coordination `coord/acceptation-adr-0034-0035`, puis la PR 2.1 quand ses
+  quatre contrôles sont verts. Décider du sort de l'historique FTMO : la recommandation est de le refuser
+  (`docs/reports/2026-12-06-droits-historique-ftmo.md`).
+- **Chantier 2** : ajouts ADR 0035 § 2.5 (segment scellé décrit par son contenu) et § 2.6 (nature de l'affirmation
+  `MARKET` / `TECHNICAL` / `SYNTHETIC`) ; suite complète ; PR 2.1. Il poursuit sans l'historique FTMO.
+- **Coordination** : contrats v2 de l'ADR 0034 (sept contrats, compatibilité, garde des tests, test de vérification
+  des documents v1 signés). PR dédiée avant le code de traduction du jalon 1.4. Puis `docs/contracts/README.md`
+  après la fusion de la PR 2.1, puis migration `0003` après `0002`.
+- **Chantier 1** : préparation de 1.4 sur `lot1/jalon-1.4`. Arrêt avant toute connexion à un compte et avant le code
+  de traduction qui dépend des contrats v2.
+- **Chantier 3** : ouverture après la PR 2.1, si la mémoire libre dépasse 4 Go et qu'aucune suite PostgreSQL ne
+  tourne. Le jalon 3.1 ne dépend que de 1.2. Points de coordination des contrats : `COORDINATION.md` § 5 bis.
+- **Après chaque fusion** : CI de `main`, rebase des worktrees, contrôles intégrés. Les comptes de tests des
+  chantiers ne valent couverture intégrée qu'une fois vérifiés sur `main`.
 - **Ressources** : une seule suite complète PostgreSQL à la fois ; au moins 1,5 Go libres avant un travail lourd ;
   chantier 3 démarré seulement après vérification ; aucun processus utilisateur fermé sans accord.
 
