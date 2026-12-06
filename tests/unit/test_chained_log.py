@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -44,7 +45,7 @@ def test_records_survive_a_restart(tmp_path: Path) -> None:
 def test_builder_sees_current_records_and_can_refuse_atomically(tmp_path: Path) -> None:
     log = filled(tmp_path / "log.jsonl", 2)
 
-    def refuse(records: list[Any]) -> dict[str, Any]:
+    def refuse(records: Sequence[Any]) -> dict[str, Any]:
         assert len(records) == 2
         raise ValueError("refusé")
 

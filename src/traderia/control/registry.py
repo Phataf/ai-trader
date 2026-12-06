@@ -41,7 +41,7 @@ from traderia.core.contracts import (
 )
 from traderia.core.ports import ClockRegressionError
 from traderia.core.signing import Verified, canonical_json, sha256_hex
-from traderia.storage.chained_log import ChainedLog, Record
+from traderia.storage.chained_log import ChainedLog, ChainedStream, Record
 
 CLOCK_TOLERANCE = timedelta(seconds=2)
 
@@ -97,7 +97,7 @@ def _valid_until(document: object) -> datetime | None:
 class DocumentRegistry[D: Mandate | GlobalLossBudget]:
     def __init__(
         self,
-        path: Path,
+        path: Path | ChainedStream,
         model_type: type[D],
         *,
         id_of: Callable[[D], str],
@@ -106,7 +106,7 @@ class DocumentRegistry[D: Mandate | GlobalLossBudget]:
     ) -> None:
         if increase_delay < timedelta(hours=DEFAULT_EVALUATION_WINDOWS.mandate_increase_delay_hours):
             raise ValueError("le délai d'une hausse ne descend pas sous son plancher (24 heures)")
-        self._log = ChainedLog(path)
+        self._log: ChainedStream = ChainedLog(path) if isinstance(path, Path) else path
         self._type: type[D] = model_type
         self._id_of: Callable[[D], str] = id_of
         self._is_tightening: Callable[[D, D], bool] = is_tightening
@@ -163,7 +163,7 @@ class DocumentRegistry[D: Mandate | GlobalLossBudget]:
         document = verified.document
         doc_id = self._id_of(document)
 
-        def build(records: list[Record]) -> Mapping[str, Any]:
+        def build(records: Sequence[Record]) -> Mapping[str, Any]:
             entries = [self._entry(r) for r in records]
             if entries and now < entries[-1].received_at - CLOCK_TOLERANCE:
                 raise ClockRegressionError("horloge du service antérieure au dernier enregistrement : refus")
@@ -203,7 +203,7 @@ class DocumentRegistry[D: Mandate | GlobalLossBudget]:
         return self._entry(self._log.append(build))
 
 
-def mandate_registry(path: Path, increase_delay_hours: int = 24) -> DocumentRegistry[Mandate]:
+def mandate_registry(path: Path | ChainedStream, increase_delay_hours: int = 24) -> DocumentRegistry[Mandate]:
     return DocumentRegistry(
         path,
         Mandate,
@@ -213,7 +213,9 @@ def mandate_registry(path: Path, increase_delay_hours: int = 24) -> DocumentRegi
     )
 
 
-def global_budget_registry(path: Path, increase_delay_hours: int = 24) -> DocumentRegistry[GlobalLossBudget]:
+def global_budget_registry(
+    path: Path | ChainedStream, increase_delay_hours: int = 24
+) -> DocumentRegistry[GlobalLossBudget]:
     return DocumentRegistry(
         path,
         GlobalLossBudget,

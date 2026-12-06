@@ -231,7 +231,7 @@ class DirectoryCheckpointSink:
         return ChainedLog(self._dir / f"{_check_stream(stream).replace(':', '__')}.checkpoints.jsonl")
 
     def publish(self, signed: SignedCheckpoint) -> None:
-        def build(records: list[Record]) -> Mapping[str, Any]:
+        def build(records: Sequence[Record]) -> Mapping[str, Any]:
             if records:
                 last = SignedCheckpoint.from_dict(records[-1].body)
                 if signed.seq < last.seq or (signed.seq == last.seq and signed.hash != last.hash):

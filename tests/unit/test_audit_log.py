@@ -9,31 +9,32 @@ from pathlib import Path
 import pytest
 
 from tests.factories import NOW
+from tests.pg_support import Streams
 from traderia.core.ports import FixedClock, SecretValue
 from traderia.core.signing import chain_hash
 from traderia.observability.logging import SecretScrubber
 from traderia.storage.audit import GENESIS, AuditLog, verify_audit
-from traderia.storage.chained_log import ChainIntegrityError
+from traderia.storage.chained_log import ChainedStream, ChainIntegrityError
 
 FAKE_SECRET = "fake-secret-" + "q7" * 12  # valeur factice injectée (AC1-03)
 
 
-def audit(path: Path, scrubber: SecretScrubber | None = None) -> AuditLog:
+def audit(path: Path | ChainedStream, scrubber: SecretScrubber | None = None) -> AuditLog:
     return AuditLog(path, FixedClock(NOW), actor="control", scrubber=scrubber)
 
 
-def test_events_are_chained_with_the_frozen_contract_hash(tmp_path: Path) -> None:
-    log = audit(tmp_path / "audit.jsonl")
+def test_events_are_chained_with_the_frozen_contract_hash(streams: Streams) -> None:
+    log = audit(streams("audit"))
     first = log.record("CONFIG", "mandate.registered", subject_id="m1-demo", payload={"version": 1})
     second = log.record("SECURITY", "vault.secret_set", payload={"name": "hmac.order-hmac-2026-12"})
     assert first.seq == 0 and first.prev_hash == GENESIS and first.hash == chain_hash(first)
     assert second.prev_hash == first.hash and second.hash == chain_hash(second)
-    report = verify_audit(tmp_path / "audit.jsonl")
+    report = verify_audit(streams("audit"))
     assert report.events == 2 and report.head_hash == second.hash
 
 
-def test_chain_continues_after_restart(tmp_path: Path) -> None:
-    path = tmp_path / "audit.jsonl"
+def test_chain_continues_after_restart(streams: Streams) -> None:
+    path = streams("audit")
     audit(path).record("SYSTEM", "service.started")
     event = audit(path).record("SYSTEM", "service.started")
     assert event.seq == 1
@@ -96,9 +97,9 @@ def test_injected_fake_secret_never_reaches_the_audit(tmp_path: Path) -> None:
     assert verify_audit(path).events == 2
 
 
-def test_clock_is_injected(tmp_path: Path) -> None:
+def test_clock_is_injected(streams: Streams) -> None:
     clock = FixedClock(NOW)
-    log = AuditLog(tmp_path / "audit.jsonl", clock, actor="control")
+    log = AuditLog(streams("audit"), clock, actor="control")
     clock.advance(timedelta(minutes=5).total_seconds())
     assert log.record("SYSTEM", "tick").occurred_at == NOW + timedelta(minutes=5)
 

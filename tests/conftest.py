@@ -13,6 +13,7 @@ import sys
 import pytest
 
 from tests.failure_capture import pytest_runtest_makereport  # noqa: F401 - conservation des échecs
+from tests.pg_support import pg_db, streams  # noqa: F401 - base PostgreSQL jetable, flux fichier ou PostgreSQL
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:

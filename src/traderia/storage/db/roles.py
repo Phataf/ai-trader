@@ -1,0 +1,160 @@
+"""Rôles PostgreSQL et matrice des droits, en moindre privilège (ADR 0002, 0004, 0033 ; AC1-06).
+
+Un rôle de connexion par compte de service, plus ``tia_owner`` (sans connexion) propriétaire des objets. Aucun rôle de
+service n'a ``UPDATE``, ``DELETE`` ni ``TRUNCATE`` sur une table en ajout seul ; seules deux tables d'exploitation
+acceptent une mise à jour, colonne par colonne et ligne par ligne (sécurité au niveau des lignes) : la file de
+messages et l'état des services. Les déclencheurs ``tia.forbid_change`` refusent en plus toute modification d'une
+table en ajout seul, même au propriétaire des objets.
+
+Cette matrice est la référence : la migration l'applique, les tests d'intégration la vérifient par de vraies requêtes
+refusées.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Final
+
+OWNER_ROLE: Final = "tia_owner"
+
+SERVICE_ROLES: Final[Mapping[str, str]] = {
+    "tia_exec": "connecteur, collecte et passerelle d'exécution (svc-tia-exec)",
+    "tia_control": "Risk Engine, Compliance Engine, commandes signées, registres, budgets (svc-tia-control)",
+    "tia_strategy": "stratégies déterministes : intentions seulement (svc-tia-strategy)",
+    "tia_agent": "AI Trader : intentions seulement (svc-tia-agent, lot 3)",
+    "tia_lab": "AI Research Lab : schéma lab, lecture des données (svc-tia-lab, lot 2)",
+    "tia_ops": "notifications, rapports, sauvegardes, CLI (svc-tia-ops)",
+    "tia_ui": "interface de supervision : lecture seule (lot 4)",
+}
+
+# Tables en ajout seul : INSERT et SELECT pour les services, jamais UPDATE, DELETE ni TRUNCATE (déclencheurs).
+APPEND_ONLY: Final[tuple[str, ...]] = (
+    "intents",
+    "trade_intents",
+    "management_intents",
+    "risk_decisions",
+    "compliance_decisions",
+    "commands",
+    "order_commands",
+    "management_commands",
+    "execution_reports",
+    "deals",
+    "trades",
+    "ledger_entries",
+    "ledger_states",
+    "cycles",
+    "cycle_closures",
+    "target_events",
+    "shadow_results",
+    "kill_switch_commands",
+    "kill_switch_states",
+    "certificates",
+    "evaluation_windows",
+    "document_registry",
+    "loss_budget_journal",
+    "audit_events",
+    "checkpoint_log",
+    "alerts",
+    "account_snapshots",
+    "symbol_specs",
+    "server_clock",
+    "calendar_events",
+    "margin_cache",
+    "experiment_campaigns",
+    "experiment_participants",
+    "experiment_results",
+    "costs",
+    "portfolio_reports",
+)
+
+# Tables d'exploitation modifiables (colonnes et lignes limitées) : jamais une source de vérité financière.
+MUTABLE: Final[tuple[str, ...]] = ("queue_messages", "service_states")
+REFERENCE: Final[tuple[str, ...]] = ("queue_acl",)  # écrite par la migration seulement
+
+ALL_TABLES: Final[tuple[str, ...]] = APPEND_ONLY + MUTABLE + REFERENCE
+
+_ALL_SERVICES: Final = tuple(SERVICE_ROLES)
+_WRITERS: Final = ("tia_exec", "tia_control", "tia_strategy", "tia_agent", "tia_lab", "tia_ops")
+
+# table -> rôles autorisés à insérer
+INSERT_GRANTS: Final[Mapping[str, tuple[str, ...]]] = {
+    "intents": ("tia_strategy", "tia_agent"),
+    "trade_intents": ("tia_strategy", "tia_agent"),
+    "management_intents": ("tia_strategy", "tia_agent"),
+    "risk_decisions": ("tia_control",),
+    "compliance_decisions": ("tia_control",),
+    "commands": ("tia_control",),
+    "order_commands": ("tia_control",),
+    "management_commands": ("tia_control",),
+    "execution_reports": ("tia_exec",),
+    "deals": ("tia_exec",),
+    "trades": ("tia_exec",),
+    "ledger_entries": ("tia_control", "tia_exec"),
+    "ledger_states": ("tia_control",),
+    "cycles": ("tia_control",),
+    "cycle_closures": ("tia_control",),
+    "target_events": ("tia_control",),
+    "shadow_results": ("tia_control",),
+    "kill_switch_commands": ("tia_control", "tia_exec", "tia_ops"),
+    "kill_switch_states": ("tia_control",),
+    "certificates": ("tia_control",),
+    "evaluation_windows": ("tia_control",),
+    "document_registry": ("tia_control",),
+    "loss_budget_journal": ("tia_control",),
+    "audit_events": _WRITERS,
+    "checkpoint_log": ("tia_control", "tia_ops"),
+    "alerts": _WRITERS,
+    "account_snapshots": ("tia_exec",),
+    "symbol_specs": ("tia_exec",),
+    "server_clock": ("tia_exec",),
+    "calendar_events": ("tia_exec",),
+    "margin_cache": ("tia_exec",),
+    "experiment_campaigns": ("tia_control",),
+    "experiment_participants": ("tia_control",),
+    "experiment_results": ("tia_control",),
+    "costs": ("tia_ops", "tia_control"),
+    "portfolio_reports": ("tia_ops",),
+    "queue_messages": _WRITERS,  # limité par la sécurité au niveau des lignes (queue_acl)
+    "service_states": _WRITERS,  # limité à la ligne du rôle
+}
+
+# Lecture : tous les services lisent tout le schéma tia, sauf le laboratoire, limité aux tables utiles à la
+# recherche : ni intentions, ni décisions, ni commandes, ni registre comptable, ni registres de documents, ni
+# budget global. Le journal d'audit (épuré de tout secret) reste lisible pour expliquer un incident.
+LAB_READABLE: Final[tuple[str, ...]] = (
+    "trades",
+    "deals",
+    "symbol_specs",
+    "calendar_events",
+    "server_clock",
+    "experiment_campaigns",
+    "experiment_participants",
+    "experiment_results",
+    "queue_acl",
+    "queue_messages",
+    "service_states",
+    "alerts",
+    "audit_events",
+)
+
+
+def select_roles(table: str) -> tuple[str, ...]:
+    return tuple(r for r in _ALL_SERVICES if r != "tia_lab" or table in LAB_READABLE)
+
+
+# Colonnes modifiables des tables d'exploitation.
+UPDATE_COLUMNS: Final[Mapping[str, tuple[str, ...]]] = {
+    "queue_messages": ("status", "claimed_by", "lease_until", "attempts", "available_at", "done_at", "last_error"),
+    "service_states": ("status", "heartbeat_at", "detail", "version"),
+}
+
+# File -> (producteurs, consommateurs). Le consommateur réclame, acquitte ou rejette ; personne d'autre.
+QUEUES: Final[Mapping[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
+    "control.intents": (("tia_strategy", "tia_agent"), ("tia_control",)),
+    "exec.commands": (("tia_control",), ("tia_exec",)),
+    "control.reports": (("tia_exec",), ("tia_control",)),
+    "ops.alerts": (_WRITERS, ("tia_ops",)),
+    "lab.jobs": (("tia_lab", "tia_ops"), ("tia_lab",)),
+}
+
+LAB_TABLES: Final[tuple[str, ...]] = ("experiment_specs", "experiment_results", "strategy_specs", "knowledge_entries")

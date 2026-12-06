@@ -31,7 +31,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Any, Final
+from typing import IO, Any, Final, Protocol
 
 from traderia.core.signing import CanonicalizationError, canonical_json, sha256_hex
 
@@ -155,11 +155,29 @@ def _atomic_write(path: Path, data: bytes) -> None:
         raise
 
 
+class ChainedStream(Protocol):
+    """Flux chaîné en ajout seul : fichier (``ChainedLog``, jalon 1.1) ou table PostgreSQL (``PgChainedStream``, jalon
+    1.2). Les registres, le suivi du budget global et l'audit ne connaissent que cette interface."""
+
+    @property
+    def name(self) -> str: ...
+
+    def read(self, checkpoint: Checkpoint | None = None) -> list[Record]: ...
+
+    def checkpoint(self) -> Checkpoint | None: ...
+
+    def append(self, build: Callable[[Sequence[Record]], Mapping[str, Any]]) -> Record: ...
+
+
 class ChainedLog:
     def __init__(self, path: Path) -> None:
         self.path = path
         self._lock = path.with_name(path.name + ".lock")
         self._head = path.with_name(path.name + ".head")
+
+    @property
+    def name(self) -> str:
+        return self.path.name
 
     # --- lecture ----------------------------------------------------------------------------------------------------
 
@@ -227,7 +245,7 @@ class ChainedLog:
 
     # --- écriture ---------------------------------------------------------------------------------------------------
 
-    def append(self, build: Callable[[list[Record]], Mapping[str, Any]]) -> Record:
+    def append(self, build: Callable[[Sequence[Record]], Mapping[str, Any]]) -> Record:
         """Ajoute ``build(records)`` sous verrou. Si ``build`` lève une exception, rien n'est écrit."""
         with file_lock(self._lock):
             records, confirmed = self._read_unlocked()
