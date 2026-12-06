@@ -3,7 +3,9 @@ mandate_id: acceptance-demo
 version: 1
 mode: DEMO
 account_refs: [xm-demo-a]
+issued_at: "2026-12-06T00:00:00Z"     # date de rédaction déclarée (informative)
 valid_from: "2027-01-04T00:00:00Z"
+valid_until: "2027-04-05T00:00:00Z"   # tout mandat expire (366 jours au plus) ; renouvellement = version suivante
 limits:
   risk_per_trade: "0.01"
   max_positions: 3
@@ -20,4 +22,4 @@ holding:
   min_holding_seconds: 0      # recette technique : ouverture et fermeture immédiates autorisées
 allowed_asset_classes: [FX_MAJOR, METAL]
 allowed_approaches: [ACCEPTANCE_TEST]
-signed_by: owner-2026
+# La signature n'est pas dans ce fichier : la CLI produit une enveloppe signée (ADR 0023), clé owner-2026.

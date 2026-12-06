@@ -1,0 +1,302 @@
+{
+  "$defs": {
+    "ManagementAction": {
+      "enum": [
+        "MOVE_STOP",
+        "PARTIAL_CLOSE",
+        "CLOSE",
+        "CANCEL_PENDING"
+      ],
+      "title": "ManagementAction",
+      "type": "string"
+    },
+    "ManagementReason": {
+      "description": "Origine d'une commande de gestion. Les fermetures d'urgence suivent la même chaîne signée que les autres.",
+      "enum": [
+        "INTENT",
+        "KILL_SWITCH",
+        "RISK_ENGINE",
+        "MISSING_STOP",
+        "HOLDING_RULE",
+        "PENDING_EXPIRY"
+      ],
+      "title": "ManagementReason",
+      "type": "string"
+    },
+    "Side": {
+      "enum": [
+        "BUY",
+        "SELL"
+      ],
+      "title": "Side",
+      "type": "string"
+    },
+    "TradingMode": {
+      "enum": [
+        "DEMO",
+        "REAL"
+      ],
+      "title": "TradingMode",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Commande de gestion signée (HMAC) : rapprocher un stop, fermer en partie ou en totalité, annuler un ordre en\nattente, y compris pour les fermetures d'urgence (C1, ADR 0022).\n\nLa commande porte l'état sur lequel le contrôle s'est fondé (côté, volume, stop courant). La passerelle relit la\nposition au terminal juste avant l'envoi et refuse si l'état diffère, ou si le nouveau stop n'est pas strictement\nplus proche du prix que le stop **lu au terminal** : elle ne fait confiance ni à l'émetteur ni à sa propre base.\nLe gardien MQL5 ne passe pas par ce contrat : il agit seul quand Python est indisponible, en fermant ou réduisant,\njamais en ouvrant ni en élargissant un stop (ADR 0027).",
+  "properties": {
+    "account_ref": {
+      "maxLength": 40,
+      "minLength": 3,
+      "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+      "title": "Account Ref",
+      "type": "string"
+    },
+    "action": {
+      "$ref": "#/$defs/ManagementAction"
+    },
+    "close_volume_lots": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Close Volume Lots"
+    },
+    "command_id": {
+      "format": "uuid",
+      "title": "Command Id",
+      "type": "string"
+    },
+    "comment": {
+      "pattern": "^tia:[A-Z2-7]{12}$",
+      "title": "Comment",
+      "type": "string"
+    },
+    "compliance_decision_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Compliance Decision Id"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "current_stop_loss": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Current Stop Loss"
+    },
+    "expected_login": {
+      "exclusiveMinimum": 0,
+      "title": "Expected Login",
+      "type": "integer"
+    },
+    "expected_server": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Expected Server",
+      "type": "string"
+    },
+    "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+    },
+    "key_id": {
+      "pattern": "^[a-z0-9][a-z0-9\\-]{2,40}$",
+      "title": "Key Id",
+      "type": "string"
+    },
+    "kill_switch_command_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Kill Switch Command Id"
+    },
+    "magic": {
+      "exclusiveMaximum": 9223372036854775808,
+      "minimum": 0,
+      "title": "Magic",
+      "type": "integer"
+    },
+    "management_intent_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Management Intent Id"
+    },
+    "max_deviation_points": {
+      "default": 0,
+      "maximum": 1000,
+      "minimum": 0,
+      "title": "Max Deviation Points",
+      "type": "integer"
+    },
+    "mode": {
+      "$ref": "#/$defs/TradingMode"
+    },
+    "new_stop_loss": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "New Stop Loss"
+    },
+    "order_ticket": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Order Ticket"
+    },
+    "position_side": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Side"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "position_ticket": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Position Ticket"
+    },
+    "position_volume_lots": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Position Volume Lots"
+    },
+    "reason": {
+      "$ref": "#/$defs/ManagementReason"
+    },
+    "risk_decision_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Risk Decision Id"
+    },
+    "signature": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Signature"
+    },
+    "symbol": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._#\\-]+$",
+      "title": "Symbol",
+      "type": "string"
+    }
+  },
+  "required": [
+    "command_id",
+    "reason",
+    "created_at",
+    "expires_at",
+    "account_ref",
+    "mode",
+    "expected_login",
+    "expected_server",
+    "action",
+    "symbol",
+    "magic",
+    "comment",
+    "key_id"
+  ],
+  "title": "ManagementCommand",
+  "type": "object"
+}

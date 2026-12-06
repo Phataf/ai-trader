@@ -1,12 +1,49 @@
-# Limites du Compliance Engine. XM a demandé que le système ne ressemble pas à une cyberattaque.
-# Modification : ADR et accord du propriétaire.
+# Limites du Compliance Engine (ADR 0024). XM a demandé que le système ne ressemble pas à une cyberattaque.
+# Modification : ADR et accord du propriétaire. Contrat : traderia.core.contracts.compliance.RateLimitPolicy.
+#
+# Une requête respecte toutes les limites qui la concernent : système, VPS, terminal, compte, catégorie, symbole.
+# Partage statique : parts fixes par niveau, dont la somme ne dépasse jamais le niveau supérieur (vérifié au chargement).
+# Plafonds globaux inchangés depuis la version 0.2.0 : 1 requête de trading par seconde, rafale de 3, 60 par minute ;
+# 5 requêtes d'historique par seconde ; 1 interrogation de prix par seconde et par symbole. Les sous-limites par
+# terminal et par compte sont des valeurs initiales prudentes (hypothèse H-RATE-01, à mesurer en démo).
+#
+# Catégories : TRADE (tout order_send : ouverture, fermeture, modification de stop, annulation), ORDER_CHECK,
+# PRICE_POLL (dernier tick), HISTORY (ticks, barres, transactions), INFO (compte, symboles, positions, ordres).
 compliance:
-  trade_requests: {per_second: 1, burst: 3, per_minute: 60}
+  max_vps: 1
+  max_terminals_per_vps: 3          # démos A, B et C ; un terminal de plus est refusé au démarrage
+  accounts_per_terminal: 1
+  system:
+    TRADE:       {per_second: "1",  burst: 3,  per_minute: 60}
+    ORDER_CHECK: {per_second: "2",  burst: 6,  per_minute: 120}
+    PRICE_POLL:  {per_second: "30", burst: 30, per_minute: 1800}
+    HISTORY:     {per_second: "5",  burst: 5,  per_minute: 300}
+    INFO:        {per_second: "10", burst: 10, per_minute: 600}
+  per_vps:
+    TRADE:       {per_second: "1",  burst: 3,  per_minute: 60}
+    ORDER_CHECK: {per_second: "2",  burst: 6,  per_minute: 120}
+    PRICE_POLL:  {per_second: "30", burst: 30, per_minute: 1800}
+    HISTORY:     {per_second: "5",  burst: 5,  per_minute: 300}
+    INFO:        {per_second: "10", burst: 10, per_minute: 600}
+  per_terminal:                     # part statique : 1/3 du VPS au plus
+    TRADE:       {per_second: "0.33", burst: 1,  per_minute: 19}
+    ORDER_CHECK: {per_second: "0.66", burst: 2,  per_minute: 39}
+    PRICE_POLL:  {per_second: "10",   burst: 10, per_minute: 600}
+    HISTORY:     {per_second: "1.66", burst: 1,  per_minute: 99}
+    INFO:        {per_second: "3.33", burst: 3,  per_minute: 199}
+  per_account:                      # un compte par terminal (ADR 0003)
+    TRADE:       {per_second: "0.33", burst: 1,  per_minute: 19}
+    ORDER_CHECK: {per_second: "0.66", burst: 2,  per_minute: 39}
+    PRICE_POLL:  {per_second: "10",   burst: 10, per_minute: 600}
+    HISTORY:     {per_second: "1.66", burst: 1,  per_minute: 99}
+    INFO:        {per_second: "3.33", burst: 3,  per_minute: 199}
+  per_symbol:
+    PRICE_POLL:  {per_second: "1", burst: 1, per_minute: 60}
   modification_min_interval_seconds_per_position: 10
-  reconnect: {initial_seconds: 1, max_seconds: 300, jitter_fraction: 0.25, max_in_10_minutes: 5}
   price_polling_min_interval_seconds: 1
-  history_requests_per_second_max: 5
   duplicate_intent_window_seconds: 30
+  buckets_start_empty_after_restart: true
+  reconnect: {initial_seconds: 1, max_seconds: 300, jitter_fraction: "0.25", max_in_10_minutes: 5}
   inter_account_opposite_positions: {DEMO: warn, REAL: reject}   # clause 67.4
   forbidden_practices:
     - latency_arbitrage          # clause 67.3

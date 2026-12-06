@@ -1,0 +1,68 @@
+{
+  "$defs": {
+    "JsonValue": {}
+  },
+  "additionalProperties": false,
+  "description": "Enveloppe d'un document signé. ``payload`` est la forme canonique du document (``canonical_value``).",
+  "properties": {
+    "algorithm": {
+      "const": "ed25519",
+      "default": "ed25519",
+      "title": "Algorithm",
+      "type": "string"
+    },
+    "doc_type": {
+      "enum": [
+        "Mandate",
+        "QualificationCertificate",
+        "RearmDocument",
+        "RealUnlockDocument"
+      ],
+      "title": "Doc Type",
+      "type": "string"
+    },
+    "doc_version": {
+      "minimum": 1,
+      "title": "Doc Version",
+      "type": "integer"
+    },
+    "envelope_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Envelope Version",
+      "type": "integer"
+    },
+    "key_id": {
+      "pattern": "^[a-z0-9][a-z0-9\\-]{2,40}$",
+      "title": "Key Id",
+      "type": "string"
+    },
+    "payload": {
+      "additionalProperties": {
+        "$ref": "#/$defs/JsonValue"
+      },
+      "title": "Payload",
+      "type": "object"
+    },
+    "signature": {
+      "pattern": "^[A-Za-z0-9+/]{86}==$",
+      "title": "Signature",
+      "type": "string"
+    },
+    "signed_at": {
+      "format": "date-time",
+      "title": "Signed At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "doc_type",
+    "doc_version",
+    "key_id",
+    "signed_at",
+    "payload",
+    "signature"
+  ],
+  "title": "SignedEnvelope",
+  "type": "object"
+}

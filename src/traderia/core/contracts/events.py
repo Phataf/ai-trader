@@ -7,17 +7,17 @@ from uuid import UUID
 
 from pydantic import Field, JsonValue
 
-from .base import AccountRef, ContractModel, ShortText, Slug, UtcDatetime
+from .base import AccountRef, ContractModel, Sha256Hex, ShortText, Slug, UtcDatetime
 from .enums import Severity
 
 AuditCategory = Literal[
     "ORDER", "RISK", "COMPLIANCE", "CONFIG", "SECURITY", "KILL_SWITCH", "DATA", "MODEL", "LAB", "CYCLE", "SYSTEM"
 ]
-Sha256Hex = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
 
 class AuditEvent(ContractModel):
-    """hash = SHA-256(prev_hash + JSON canonique de l'événement sans hash). Toute rupture de chaîne est un incident."""
+    """hash = SHA-256(prev_hash + ``canonical_json`` de l'événement sans hash, ADR 0023). Toute rupture de chaîne est un
+    incident. La charge n'accepte aucun nombre flottant (forme canonique) : décimaux en texte."""
 
     event_id: UUID
     seq: Annotated[int, Field(ge=0)]

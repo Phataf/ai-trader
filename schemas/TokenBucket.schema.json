@@ -1,0 +1,35 @@
+{
+  "additionalProperties": false,
+  "description": "Seau à jetons : débit moyen, rafale et plafond par minute glissante.",
+  "properties": {
+    "burst": {
+      "minimum": 1,
+      "title": "Burst",
+      "type": "integer"
+    },
+    "per_minute": {
+      "minimum": 1,
+      "title": "Per Minute",
+      "type": "integer"
+    },
+    "per_second": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Per Second"
+    }
+  },
+  "required": [
+    "per_second",
+    "burst",
+    "per_minute"
+  ],
+  "title": "TokenBucket",
+  "type": "object"
+}

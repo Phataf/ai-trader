@@ -27,7 +27,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "Commande signée (HMAC) par le service de contrôle ; la passerelle vérifie la signature avant tout envoi.",
+  "description": "Commande d'ouverture signée (HMAC) par le service de contrôle ; la passerelle vérifie la signature avant tout\nenvoi, avec la clé désignée par ``key_id``.",
   "properties": {
     "account_ref": {
       "maxLength": 40,
@@ -77,6 +77,11 @@
       "title": "Intent Id",
       "type": "string"
     },
+    "key_id": {
+      "pattern": "^[a-z0-9][a-z0-9\\-]{2,40}$",
+      "title": "Key Id",
+      "type": "string"
+    },
     "magic": {
       "exclusiveMaximum": 9223372036854775808,
       "minimum": 0,
@@ -94,6 +99,19 @@
     },
     "order_type": {
       "$ref": "#/$defs/OrderType"
+    },
+    "pending_expires_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Pending Expires At"
     },
     "price": {
       "anyOf": [
@@ -198,7 +216,8 @@
     "stop_loss",
     "max_deviation_points",
     "magic",
-    "comment"
+    "comment",
+    "key_id"
   ],
   "title": "OrderCommand",
   "type": "object"

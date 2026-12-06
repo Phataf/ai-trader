@@ -13,7 +13,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "Capital virtuel du mandat (par exemple 100 USD) tenu par le Risk Engine, indépendant du solde de démo.\n\n`equity` est la valeur totale ; la réserve (sécurisation, gains conservés) en fait partie mais ne sert pas au\ndimensionnement. `sizing_capital` est le capital sur lequel s'applique le risque par trade, plafonné par le mandat.",
+  "description": "État courant du registre virtuel du mandat (par exemple 100 USD), tenu par le Risk Engine, indépendant du solde\ndu compte de démo. Voir les définitions en tête du module.",
   "properties": {
     "account_ref": {
       "maxLength": 40,
@@ -27,10 +27,21 @@
       "title": "As Of",
       "type": "string"
     },
-    "capital_start": {
+    "capital_reference": {
       "anyOf": [
         {
           "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Capital Reference"
+    },
+    "capital_start": {
+      "anyOf": [
+        {
           "type": "number"
         },
         {
@@ -44,6 +55,30 @@
       "title": "Consecutive Losses",
       "type": "integer"
     },
+    "cycle_commissions": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Cycle Commissions"
+    },
+    "cycle_fees": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Cycle Fees"
+    },
     "cycle_id": {
       "maxLength": 64,
       "minLength": 2,
@@ -54,10 +89,80 @@
     "cycle_kind": {
       "$ref": "#/$defs/CycleKind"
     },
+    "cycle_manual_flows": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Cycle Manual Flows"
+    },
+    "cycle_realized_pnl": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Cycle Realized Pnl"
+    },
     "cycle_started_at": {
       "format": "date-time",
       "title": "Cycle Started At",
       "type": "string"
+    },
+    "cycle_swaps": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Cycle Swaps"
+    },
+    "ledger_head_seq": {
+      "minimum": 0,
+      "title": "Ledger Head Seq",
+      "type": "integer"
+    },
+    "loss_budget_exhausted_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Loss Budget Exhausted At"
+    },
+    "loss_budget_total": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Loss Budget Total"
     },
     "mandate_id": {
       "maxLength": 64,
@@ -65,6 +170,28 @@
       "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
       "title": "Mandate Id",
       "type": "string"
+    },
+    "mandate_net_performance": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Mandate Net Performance"
+    },
+    "mandate_started_at": {
+      "format": "date-time",
+      "title": "Mandate Started At",
+      "type": "string"
+    },
+    "mandate_version": {
+      "minimum": 1,
+      "title": "Mandate Version",
+      "type": "integer"
     },
     "margin_used": {
       "anyOf": [
@@ -90,16 +217,17 @@
       ],
       "title": "Open Risk"
     },
-    "realized_pnl": {
+    "peak_performance_equity": {
       "anyOf": [
         {
+          "exclusiveMinimum": 0.0,
           "type": "number"
         },
         {
           "type": "string"
         }
       ],
-      "title": "Realized Pnl"
+      "title": "Peak Performance Equity"
     },
     "reserve": {
       "anyOf": [
@@ -152,6 +280,18 @@
       "title": "Trades Today",
       "type": "integer"
     },
+    "unrealized_carried_in": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Unrealized Carried In"
+    },
     "unrealized_pnl": {
       "anyOf": [
         {
@@ -161,24 +301,40 @@
           "type": "string"
         }
       ],
+      "default": "0",
       "title": "Unrealized Pnl"
+    },
+    "virtual_resets_total": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Virtual Resets Total"
     }
   },
   "required": [
     "account_ref",
     "mandate_id",
+    "mandate_version",
     "cycle_id",
     "cycle_kind",
+    "mandate_started_at",
     "cycle_started_at",
     "as_of",
+    "ledger_head_seq",
+    "capital_reference",
     "capital_start",
-    "realized_pnl",
-    "unrealized_pnl",
     "sizing_capital",
     "margin_used",
     "open_risk",
     "trades_today",
-    "consecutive_losses"
+    "consecutive_losses",
+    "peak_performance_equity"
   ],
   "title": "MandateLedgerState",
   "type": "object"

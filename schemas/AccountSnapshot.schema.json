@@ -11,6 +11,17 @@
       "title": "DataOrigin",
       "type": "string"
     },
+    "MarginMode": {
+      "description": "Mode de calcul de la marge (``ACCOUNT_MARGIN_MODE``).",
+      "enum": [
+        "RETAIL_NETTING",
+        "EXCHANGE",
+        "RETAIL_HEDGING",
+        "UNKNOWN"
+      ],
+      "title": "MarginMode",
+      "type": "string"
+    },
     "PositionState": {
       "additionalProperties": false,
       "properties": {
@@ -138,6 +149,17 @@
       "title": "PositionState",
       "type": "object"
     },
+    "ReportedTradeMode": {
+      "description": "Type de compte rapporté par MT5 (``ACCOUNT_TRADE_MODE``). CONTEST n'est jamais accepté.",
+      "enum": [
+        "DEMO",
+        "CONTEST",
+        "REAL",
+        "UNKNOWN"
+      ],
+      "title": "ReportedTradeMode",
+      "type": "string"
+    },
     "Side": {
       "enum": [
         "BUY",
@@ -156,7 +178,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "Photographie du compte. trade_mode_reported vient de MT5 ; la passerelle le compare à la configuration.",
+  "description": "Photographie du compte et du terminal. La passerelle refuse tout ordre tant que ``blocking_reasons`` n'est pas\nvide ; le connecteur refuse de démarrer si le mode rapporté diffère du mode configuré.",
   "properties": {
     "account_ref": {
       "maxLength": 40,
@@ -184,6 +206,7 @@
     "currency": {
       "maxLength": 3,
       "minLength": 3,
+      "pattern": "^[A-Z]{3}$",
       "title": "Currency",
       "type": "string"
     },
@@ -249,6 +272,14 @@
       "default": null,
       "title": "Margin Level Pct"
     },
+    "margin_mode": {
+      "$ref": "#/$defs/MarginMode"
+    },
+    "margin_mode_raw": {
+      "minimum": 0,
+      "title": "Margin Mode Raw",
+      "type": "integer"
+    },
     "margin_so_call_pct": {
       "anyOf": [
         {
@@ -306,12 +337,29 @@
       "title": "Snapshot Id",
       "type": "string"
     },
+    "terminal_connected": {
+      "title": "Terminal Connected",
+      "type": "boolean"
+    },
+    "terminal_trade_allowed": {
+      "title": "Terminal Trade Allowed",
+      "type": "boolean"
+    },
     "trade_allowed": {
       "title": "Trade Allowed",
       "type": "boolean"
     },
+    "trade_expert": {
+      "title": "Trade Expert",
+      "type": "boolean"
+    },
+    "trade_mode_raw": {
+      "minimum": 0,
+      "title": "Trade Mode Raw",
+      "type": "integer"
+    },
     "trade_mode_reported": {
-      "$ref": "#/$defs/TradingMode"
+      "$ref": "#/$defs/ReportedTradeMode"
     }
   },
   "required": [
@@ -320,7 +368,10 @@
     "server_time",
     "account_ref",
     "mode",
+    "trade_mode_raw",
     "trade_mode_reported",
+    "margin_mode_raw",
+    "margin_mode",
     "login",
     "server",
     "currency",
@@ -330,6 +381,9 @@
     "margin",
     "free_margin",
     "trade_allowed",
+    "trade_expert",
+    "terminal_trade_allowed",
+    "terminal_connected",
     "data_origin"
   ],
   "title": "AccountSnapshot",

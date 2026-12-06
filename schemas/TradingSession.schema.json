@@ -1,0 +1,44 @@
+{
+  "$defs": {
+    "Weekday": {
+      "description": "Jour de la semaine au sens de MT5 (``ENUM_DAY_OF_WEEK`` : dimanche = 0).",
+      "enum": [
+        "SUNDAY",
+        "MONDAY",
+        "TUESDAY",
+        "WEDNESDAY",
+        "THURSDAY",
+        "FRIDAY",
+        "SATURDAY"
+      ],
+      "title": "Weekday",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Séance de cotation ou de trading, en heure du serveur (minutes depuis minuit, fin exclue).",
+  "properties": {
+    "day": {
+      "$ref": "#/$defs/Weekday"
+    },
+    "end_minute": {
+      "exclusiveMinimum": 0,
+      "maximum": 1440,
+      "title": "End Minute",
+      "type": "integer"
+    },
+    "start_minute": {
+      "exclusiveMaximum": 1440,
+      "minimum": 0,
+      "title": "Start Minute",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "day",
+    "start_minute",
+    "end_minute"
+  ],
+  "title": "TradingSession",
+  "type": "object"
+}

@@ -1,0 +1,48 @@
+{
+  "additionalProperties": false,
+  "description": "Règles du gardien, fixées par le mandat signé (ADR 0027). Le gardien peut fermer ou réduire, jamais ouvrir ni\nélargir un stop ; il agit même si Python ou PostgreSQL est indisponible.",
+  "properties": {
+    "close_unprotected_after_seconds": {
+      "default": 5,
+      "maximum": 60,
+      "minimum": 1,
+      "title": "Close Unprotected After Seconds",
+      "type": "integer"
+    },
+    "heartbeat_stale_seconds": {
+      "default": 60,
+      "maximum": 600,
+      "minimum": 15,
+      "title": "Heartbeat Stale Seconds",
+      "type": "integer"
+    },
+    "margin_level_emergency_pct": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "maximum": 1000.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Margin Level Emergency Pct"
+    },
+    "on_heartbeat_stale": {
+      "default": "ALERT_ONLY",
+      "enum": [
+        "ALERT_ONLY",
+        "CLOSE_ALL"
+      ],
+      "title": "On Heartbeat Stale",
+      "type": "string"
+    }
+  },
+  "title": "GuardianRules",
+  "type": "object"
+}

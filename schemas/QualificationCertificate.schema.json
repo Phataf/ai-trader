@@ -20,10 +20,31 @@
       ],
       "title": "DataOrigin",
       "type": "string"
+    },
+    "SizingBase": {
+      "description": "Capital sur lequel s'applique le risque par trade.",
+      "enum": [
+        "CURRENT_CAPITAL",
+        "CAPPED_CAPITAL",
+        "REFERENCE_CAPITAL"
+      ],
+      "title": "SizingBase",
+      "type": "string"
+    },
+    "StrategyHorizon": {
+      "description": "Horizon d'une stratégie, choisi par l'agent dans les limites du mandat.",
+      "enum": [
+        "SCALP",
+        "INTRADAY",
+        "SWING",
+        "POSITION"
+      ],
+      "title": "StrategyHorizon",
+      "type": "string"
     }
   },
   "additionalProperties": false,
-  "description": "Émis par l'évaluateur de la porte statistique (service de contrôle, sans IA) et signé par sa clé.",
+  "description": "Émis par l'évaluateur de la porte statistique (service de contrôle, sans IA) et signé par sa clé, dans une\n``SignedEnvelope``. Il qualifie un **artefact** exact (code et configuration), sur des instruments, des horizons\net un niveau de risque donnés, avec des hypothèses de coûts nommées (C7, ADR 0022).",
   "properties": {
     "account_refs": {
       "items": {
@@ -57,6 +78,16 @@
       "title": "Certificate Id",
       "type": "string"
     },
+    "cost_model_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Cost Model Sha256",
+      "type": "string"
+    },
+    "cost_model_version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Cost Model Version",
+      "type": "string"
+    },
     "data_origins": {
       "items": {
         "$ref": "#/$defs/DataOrigin"
@@ -72,6 +103,17 @@
       ],
       "title": "Decision",
       "type": "string"
+    },
+    "edge_lower_bound_r": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Edge Lower Bound R"
     },
     "evidence_sha256": {
       "pattern": "^[0-9a-f]{64}$",
@@ -93,10 +135,73 @@
       "title": "Gate Rules Version",
       "type": "string"
     },
+    "horizons": {
+      "items": {
+        "$ref": "#/$defs/StrategyHorizon"
+      },
+      "minItems": 1,
+      "title": "Horizons",
+      "type": "array"
+    },
     "issued_at": {
       "format": "date-time",
       "title": "Issued At",
       "type": "string"
+    },
+    "kelly_fraction_lower": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "maximum": 1.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Kelly Fraction Lower"
+    },
+    "max_cap_multiple": {
+      "anyOf": [
+        {
+          "maximum": 10.0,
+          "minimum": 1.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Max Cap Multiple"
+    },
+    "max_risk_per_trade": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "maximum": 1.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Max Risk Per Trade"
+    },
+    "mean_cost_r": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Mean Cost R"
     },
     "mean_net_r": {
       "anyOf": [
@@ -167,22 +272,17 @@
       ],
       "title": "Sd Net R"
     },
-    "signature": {
-      "anyOf": [
-        {
-          "pattern": "^[A-Za-z0-9+/]{86}==$",
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Signature"
+    "sizing_base": {
+      "$ref": "#/$defs/SizingBase"
     },
-    "signed_by": {
-      "pattern": "^[a-z0-9][a-z0-9\\-]{2,40}$",
-      "title": "Signed By",
+    "strategy_artifact_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Strategy Artifact Sha256",
+      "type": "string"
+    },
+    "strategy_config_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Strategy Config Sha256",
       "type": "string"
     },
     "strategy_id": {
@@ -196,6 +296,17 @@
       "pattern": "^\\d+\\.\\d+\\.\\d+$",
       "title": "Strategy Version",
       "type": "string"
+    },
+    "symbols": {
+      "items": {
+        "maxLength": 32,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9._#\\-]+$",
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Symbols",
+      "type": "array"
     },
     "window_end": {
       "format": "date-time",
@@ -215,21 +326,31 @@
     "gate_rules_version",
     "strategy_id",
     "strategy_version",
+    "strategy_artifact_sha256",
+    "strategy_config_sha256",
     "approach",
+    "symbols",
+    "horizons",
     "account_refs",
+    "max_risk_per_trade",
+    "sizing_base",
+    "max_cap_multiple",
+    "cost_model_version",
+    "cost_model_sha256",
+    "mean_cost_r",
     "data_origins",
     "window_start",
     "window_end",
     "n_trades",
     "mean_net_r",
     "sd_net_r",
+    "edge_lower_bound_r",
     "p_value_one_sided",
     "family_size",
     "p_value_holm",
     "alpha",
     "decision",
-    "evidence_sha256",
-    "signed_by"
+    "evidence_sha256"
   ],
   "title": "QualificationCertificate",
   "type": "object"

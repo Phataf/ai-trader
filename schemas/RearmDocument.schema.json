@@ -1,0 +1,67 @@
+{
+  "$defs": {
+    "KillSwitchLevel": {
+      "enum": [
+        "NONE",
+        "PAUSE_ENTRIES",
+        "CLOSE_ALL_AND_LOCK"
+      ],
+      "title": "KillSwitchLevel",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Réarmement après un arrêt d'urgence, signé par la clé du propriétaire. Il vise un arrêt précis\n(``lock_command_id``) : il ne peut pas lever un arrêt ultérieur. Il ne lève jamais le verrou du budget global de\nperte, qui exige un nouveau mandat signé (ADR 0025 et 0028). Telegram ne peut pas réarmer.",
+  "properties": {
+    "account_refs": {
+      "items": {
+        "maxLength": 40,
+        "minLength": 3,
+        "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Account Refs",
+      "type": "array"
+    },
+    "document_id": {
+      "format": "uuid",
+      "title": "Document Id",
+      "type": "string"
+    },
+    "issued_at": {
+      "format": "date-time",
+      "title": "Issued At",
+      "type": "string"
+    },
+    "lock_command_id": {
+      "format": "uuid",
+      "title": "Lock Command Id",
+      "type": "string"
+    },
+    "lock_level": {
+      "$ref": "#/$defs/KillSwitchLevel"
+    },
+    "reason": {
+      "maxLength": 500,
+      "title": "Reason",
+      "type": "string"
+    },
+    "valid_until": {
+      "format": "date-time",
+      "title": "Valid Until",
+      "type": "string"
+    }
+  },
+  "required": [
+    "document_id",
+    "issued_at",
+    "valid_until",
+    "account_refs",
+    "lock_command_id",
+    "lock_level",
+    "reason"
+  ],
+  "title": "RearmDocument",
+  "type": "object"
+}

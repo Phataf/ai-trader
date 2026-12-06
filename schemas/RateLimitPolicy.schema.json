@@ -1,0 +1,212 @@
+{
+  "$defs": {
+    "CategoryLimits": {
+      "additionalProperties": {
+        "$ref": "#/$defs/TokenBucket"
+      },
+      "propertyNames": {
+        "$ref": "#/$defs/RequestCategory"
+      },
+      "type": "object"
+    },
+    "ReconnectPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "initial_seconds": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Initial Seconds",
+          "type": "integer"
+        },
+        "jitter_fraction": {
+          "anyOf": [
+            {
+              "maximum": 0.5,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "0.25",
+          "title": "Jitter Fraction"
+        },
+        "max_in_10_minutes": {
+          "default": 5,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Max In 10 Minutes",
+          "type": "integer"
+        },
+        "max_seconds": {
+          "default": 300,
+          "maximum": 3600,
+          "minimum": 1,
+          "title": "Max Seconds",
+          "type": "integer"
+        }
+      },
+      "title": "ReconnectPolicy",
+      "type": "object"
+    },
+    "RequestCategory": {
+      "description": "Catégories de requêtes au terminal soumises aux limites hiérarchiques (ADR 0024).",
+      "enum": [
+        "TRADE",
+        "ORDER_CHECK",
+        "PRICE_POLL",
+        "HISTORY",
+        "INFO"
+      ],
+      "title": "RequestCategory",
+      "type": "string"
+    },
+    "TokenBucket": {
+      "additionalProperties": false,
+      "description": "Seau à jetons : débit moyen, rafale et plafond par minute glissante.",
+      "properties": {
+        "burst": {
+          "minimum": 1,
+          "title": "Burst",
+          "type": "integer"
+        },
+        "per_minute": {
+          "minimum": 1,
+          "title": "Per Minute",
+          "type": "integer"
+        },
+        "per_second": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Per Second"
+        }
+      },
+      "required": [
+        "per_second",
+        "burst",
+        "per_minute"
+      ],
+      "title": "TokenBucket",
+      "type": "object"
+    },
+    "TradingMode": {
+      "enum": [
+        "DEMO",
+        "REAL"
+      ],
+      "title": "TradingMode",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Configuration chargée depuis ``config/compliance.yaml`` ; toute modification exige une ADR et l'accord du\npropriétaire. Le contrat refuse une hiérarchie incohérente ou un partage qui dépasserait le plafond global.",
+  "properties": {
+    "accounts_per_terminal": {
+      "const": 1,
+      "default": 1,
+      "title": "Accounts Per Terminal",
+      "type": "integer"
+    },
+    "buckets_start_empty_after_restart": {
+      "const": true,
+      "default": true,
+      "title": "Buckets Start Empty After Restart",
+      "type": "boolean"
+    },
+    "duplicate_intent_window_seconds": {
+      "default": 30,
+      "minimum": 1,
+      "title": "Duplicate Intent Window Seconds",
+      "type": "integer"
+    },
+    "forbidden_practices": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Forbidden Practices",
+      "type": "array"
+    },
+    "inter_account_opposite_positions": {
+      "additionalProperties": {
+        "enum": [
+          "warn",
+          "reject"
+        ],
+        "type": "string"
+      },
+      "propertyNames": {
+        "$ref": "#/$defs/TradingMode"
+      },
+      "title": "Inter Account Opposite Positions",
+      "type": "object"
+    },
+    "max_terminals_per_vps": {
+      "maximum": 10,
+      "minimum": 1,
+      "title": "Max Terminals Per Vps",
+      "type": "integer"
+    },
+    "max_vps": {
+      "default": 1,
+      "maximum": 4,
+      "minimum": 1,
+      "title": "Max Vps",
+      "type": "integer"
+    },
+    "modification_min_interval_seconds_per_position": {
+      "default": 10,
+      "minimum": 1,
+      "title": "Modification Min Interval Seconds Per Position",
+      "type": "integer"
+    },
+    "per_account": {
+      "$ref": "#/$defs/CategoryLimits"
+    },
+    "per_symbol": {
+      "$ref": "#/$defs/CategoryLimits"
+    },
+    "per_terminal": {
+      "$ref": "#/$defs/CategoryLimits"
+    },
+    "per_vps": {
+      "$ref": "#/$defs/CategoryLimits"
+    },
+    "price_polling_min_interval_seconds": {
+      "default": 1,
+      "minimum": 1,
+      "title": "Price Polling Min Interval Seconds",
+      "type": "integer"
+    },
+    "reconnect": {
+      "$ref": "#/$defs/ReconnectPolicy",
+      "default": {
+        "initial_seconds": 1,
+        "jitter_fraction": "0.25",
+        "max_in_10_minutes": 5,
+        "max_seconds": 300
+      }
+    },
+    "system": {
+      "$ref": "#/$defs/CategoryLimits"
+    }
+  },
+  "required": [
+    "max_terminals_per_vps",
+    "system",
+    "per_vps",
+    "per_terminal",
+    "per_account",
+    "inter_account_opposite_positions",
+    "forbidden_practices"
+  ],
+  "title": "RateLimitPolicy",
+  "type": "object"
+}

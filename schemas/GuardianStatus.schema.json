@@ -50,6 +50,19 @@
       ],
       "title": "Balance"
     },
+    "config_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Config Sha256"
+    },
     "ea_version": {
       "maxLength": 16,
       "title": "Ea Version",

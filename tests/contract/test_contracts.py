@@ -1,18 +1,19 @@
-"""Tests des contrats d'interface : invariants, signatures, provenance, schémas publiés."""
+"""Tests des contrats d'interface : invariants de la chaîne d'ordre, provenance, porte statistique, schémas publiés."""
 
 from __future__ import annotations
 
 import json
 import re
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import ValidationError
 
+from tests.factories import NOW, command, intent, mandate, strategy
+from traderia.core import contracts
 from traderia.core.contracts import (
     DRAFT_V0,
     FROZEN_V1,
@@ -20,145 +21,36 @@ from traderia.core.contracts import (
     Bar,
     ChatMessage,
     CheckResult,
+    CommandStatus,
+    ContractModel,
     DataOrigin,
     ExecutionReport,
-    FinancialCycle,
     KillSwitchCommand,
     KillSwitchLevel,
     KillSwitchOrigin,
-    Mandate,
+    LossBudget,
     ModelRequest,
-    OrderCommand,
     OrderType,
-    QualificationCertificate,
     RiskDecision,
     RiskDecisionStatus,
     RiskLimits,
-    Side,
-    StrategyRef,
-    TradeIntent,
     TradingMode,
-    ValidationStatus,
 )
-from traderia.core.contracts.enums import AssetClass, CommandStatus
 from traderia.core.ids import order_comment, short_id, uuid7
-from traderia.core.signing import SignatureError, ed25519_sign, ed25519_verify, hmac_sign, hmac_verify
 
-NOW = datetime(2026, 12, 7, 14, 35, tzinfo=UTC)
 SCHEMAS = Path(__file__).resolve().parents[2] / "schemas"
-
-
-def strategy(approach: Approach = Approach.DETERMINISTIC) -> StrategyRef:
-    return StrategyRef(
-        approach=approach,
-        strategy_id="xau-orb",
-        strategy_version="1.0.0",
-        validation_status=ValidationStatus.DEMO_ADMITTED,
-    )
-
-
-def intent(**over) -> TradeIntent:
-    base = dict(
-        intent_id=uuid7(),
-        created_at=NOW,
-        expires_at=NOW + timedelta(seconds=60),
-        account_ref="xm-demo-a",
-        mode=TradingMode.DEMO,
-        symbol="XAUUSD",
-        side=Side.BUY,
-        order_type=OrderType.MARKET,
-        stop_loss=Decimal("4530.10"),
-        take_profit=Decimal("4590.00"),
-        source=strategy(),
-        rationale="cassure haussière du premier chandelier",
-        data_origin=DataOrigin.XM_DEMO,
-    )
-    base.update(over)
-    return TradeIntent(**base)
-
-
-def command(**over) -> OrderCommand:
-    cid = uuid7()
-    base = dict(
-        command_id=cid,
-        intent_id=uuid4(),
-        risk_decision_id=uuid4(),
-        compliance_decision_id=uuid4(),
-        created_at=NOW,
-        expires_at=NOW + timedelta(seconds=30),
-        account_ref="xm-demo-a",
-        mode=TradingMode.DEMO,
-        expected_login=12345678,
-        expected_server="XMGlobal-MT5 5",
-        symbol="XAUUSD",
-        side=Side.BUY,
-        order_type=OrderType.MARKET,
-        volume_lots=Decimal("0.01"),
-        stop_loss=Decimal("4530.10"),
-        max_deviation_points=30,
-        magic=101,
-        comment=order_comment(cid),
-    )
-    base.update(over)
-    return OrderCommand(**base)
-
-
-def mandate(**over) -> Mandate:
-    base = dict(
-        mandate_id="m1-demo",
-        version=1,
-        mode=TradingMode.DEMO,
-        account_refs=("xm-demo-a",),
-        valid_from=NOW,
-        limits=RiskLimits(risk_per_trade=Decimal("0.02")),
-        cycle=FinancialCycle(),
-        allowed_asset_classes=(AssetClass.METAL,),
-        allowed_approaches=(Approach.DETERMINISTIC,),
-        signed_by="owner-2026",
-    )
-    base.update(over)
-    return Mandate(**base)
-
-
-def certificate(**over) -> QualificationCertificate:
-    base = dict(
-        certificate_id=uuid4(),
-        issued_at=NOW,
-        expires_at=NOW + timedelta(days=30),
-        gate_rules_version="1.0.0",
-        strategy_id="xau-orb",
-        strategy_version="1.0.0",
-        approach=Approach.DETERMINISTIC,
-        account_refs=("xm-demo-a",),
-        data_origins=(DataOrigin.XM_DEMO,),
-        window_start=NOW - timedelta(days=90),
-        window_end=NOW,
-        n_trades=180,
-        mean_net_r=Decimal("0.25"),
-        sd_net_r=Decimal("1.2"),
-        p_value_one_sided=Decimal("0.004"),
-        family_size=3,
-        p_value_holm=Decimal("0.012"),
-        alpha=Decimal("0.05"),
-        decision="PASSED",
-        evidence_sha256="a" * 64,
-        signed_by="gate-2026",
-    )
-    base.update(over)
-    return QualificationCertificate(**base)
-
 
 # --- identifiants --------------------------------------------------------------------------------------------
 
 
-def test_uuid7_version_variant_and_time_order():
+def test_uuid7_version_variant_and_time_order() -> None:
     a, b = uuid7(1_700_000_000_000), uuid7(1_700_000_000_001)
     assert a.version == 7 and b.version == 7
     assert (a.int >> 62) & 0b11 == 0b10
     assert a < b
 
 
-def test_order_comment_is_16_chars_and_traceable():
+def test_order_comment_is_16_chars_and_traceable() -> None:
     cid = uuid7()
     c = order_comment(cid)
     assert re.fullmatch(r"tia:[A-Z2-7]{12}", c) and len(c) == 16
@@ -168,28 +60,43 @@ def test_order_comment_is_16_chars_and_traceable():
 # --- invariants des intentions -------------------------------------------------------------------------------
 
 
-def test_market_intent_is_valid():
+def test_market_intent_is_valid() -> None:
     assert intent().stop_loss == Decimal("4530.10")
 
 
-def test_limit_buy_with_stop_above_entry_is_refused():
+def test_limit_buy_with_stop_above_entry_is_refused() -> None:
     with pytest.raises(ValidationError, match="stop doit être sous"):
-        intent(order_type=OrderType.LIMIT, entry_price=Decimal("4500"), stop_loss=Decimal("4510"))
+        intent(
+            order_type=OrderType.LIMIT,
+            entry_price=Decimal("4500"),
+            stop_loss=Decimal("4510"),
+            take_profit=None,
+            pending_expires_at=NOW + timedelta(hours=4),
+        )
 
 
-def test_market_order_cannot_carry_entry_price():
+def test_market_order_cannot_carry_entry_price_or_pending_expiry() -> None:
     with pytest.raises(ValidationError):
         intent(entry_price=Decimal("4540"))
+    with pytest.raises(ValidationError, match="échéance"):
+        intent(pending_expires_at=NOW + timedelta(hours=1))
 
 
-def test_data_origin_must_match_mode():
+def test_pending_intent_requires_an_expiry() -> None:
+    pending = dict(order_type=OrderType.LIMIT, entry_price=Decimal("4535"), take_profit=None)
+    with pytest.raises(ValidationError, match="pending_expires_at"):
+        intent(**pending)
+    assert intent(**pending, pending_expires_at=NOW + timedelta(hours=4)).pending_expires_at
+
+
+def test_data_origin_must_match_mode() -> None:
     with pytest.raises(ValidationError, match="données XM"):
         intent(data_origin=DataOrigin.EXTERNAL_HISTORICAL)
     with pytest.raises(ValidationError, match="incohérent"):
         intent(data_origin=DataOrigin.XM_REAL)
 
 
-def test_acceptance_orders_forbidden_in_real():
+def test_acceptance_orders_forbidden_in_real() -> None:
     with pytest.raises(ValidationError, match="recette"):
         intent(mode=TradingMode.REAL, data_origin=DataOrigin.XM_REAL, source=strategy(Approach.ACCEPTANCE_TEST))
 
@@ -199,12 +106,12 @@ PARIS_LIKE = datetime(2026, 12, 7, 15, 35, tzinfo=timezone(timedelta(hours=1)))
 
 
 @pytest.mark.parametrize("ts", [NAIVE, PARIS_LIKE])
-def test_only_utc_timestamps_are_accepted(ts):
+def test_only_utc_timestamps_are_accepted(ts: datetime) -> None:
     with pytest.raises(ValidationError, match="UTC"):
         intent(created_at=ts)
 
 
-def test_unknown_fields_are_refused_and_models_are_frozen():
+def test_unknown_fields_are_refused_and_models_are_frozen() -> None:
     with pytest.raises(ValidationError):
         intent(leverage=1000)
     i = intent()
@@ -212,10 +119,17 @@ def test_unknown_fields_are_refused_and_models_are_frozen():
         i.symbol = "EURUSD"  # type: ignore[misc]
 
 
+def test_declared_status_is_only_a_declaration_with_an_exact_artifact() -> None:
+    ref = strategy()
+    assert ref.artifact_sha256 and ref.config_sha256
+    with pytest.raises(ValidationError):
+        strategy(artifact_sha256="not-a-hash")
+
+
 # --- décisions -----------------------------------------------------------------------------------------------
 
 
-def test_rejection_must_cite_a_failed_rule():
+def test_rejection_must_cite_a_failed_rule() -> None:
     with pytest.raises(ValidationError):
         RiskDecision(
             decision_id=uuid4(),
@@ -229,7 +143,7 @@ def test_rejection_must_cite_a_failed_rule():
         )
 
 
-def test_approval_must_state_volume_risk_and_margin():
+def test_approval_must_state_volume_risk_and_margin() -> None:
     with pytest.raises(ValidationError):
         RiskDecision(
             decision_id=uuid4(),
@@ -244,7 +158,7 @@ def test_approval_must_state_volume_risk_and_margin():
         )
 
 
-def test_filled_report_requires_price_and_volume():
+def test_filled_report_requires_price_and_volume() -> None:
     with pytest.raises(ValidationError):
         ExecutionReport(
             report_id=uuid4(),
@@ -257,7 +171,7 @@ def test_filled_report_requires_price_and_volume():
         )
 
 
-def test_bar_must_be_consistent():
+def test_bar_must_be_consistent() -> None:
     with pytest.raises(ValidationError, match="incohérente"):
         Bar(
             account_ref="xm-demo-a",
@@ -274,63 +188,63 @@ def test_bar_must_be_consistent():
         )
 
 
-# --- signatures ----------------------------------------------------------------------------------------------
+# --- commandes d'ouverture (C8) ------------------------------------------------------------------------------
 
 
-def test_command_hmac_roundtrip_and_tamper_detection():
-    key = b"k" * 32
-    signed = hmac_sign(command(), key)
-    hmac_verify(signed, key)
-    tampered = signed.model_copy(update={"volume_lots": Decimal("1.00")})
-    with pytest.raises(SignatureError):
-        hmac_verify(tampered, key)
-    with pytest.raises(SignatureError):
-        hmac_verify(command(), key)
-    with pytest.raises(SignatureError):
-        hmac_sign(command(), b"short")
+def test_command_names_its_hmac_key() -> None:
+    assert command().key_id == "order-hmac-2026-12"
+    with pytest.raises(ValidationError):
+        command(key_id="X")
 
 
-def test_mandate_ed25519_roundtrip_tamper_and_unknown_key():
-    sk = Ed25519PrivateKey.generate()
-    signed = ed25519_sign(mandate(), sk)
-    ed25519_verify(signed, {"owner-2026": sk.public_key()})
-    with pytest.raises(SignatureError, match="invalide"):
-        ed25519_verify(signed.model_copy(update={"version": 2}), {"owner-2026": sk.public_key()})
-    with pytest.raises(SignatureError, match="inconnue"):
-        ed25519_verify(signed, {"other-key": sk.public_key()})
+def test_command_lifetime_is_bounded() -> None:
+    with pytest.raises(ValidationError, match="5 minutes"):
+        command(expires_at=NOW + timedelta(minutes=6))
+    with pytest.raises(ValidationError, match="suivre"):
+        command(expires_at=NOW)
+
+
+def test_pending_command_requires_an_expiry_after_the_command_and_within_31_days() -> None:
+    pending = dict(order_type=OrderType.LIMIT, price=Decimal("4535"))
+    with pytest.raises(ValidationError, match="pending_expires_at"):
+        command(**pending)
+    with pytest.raises(ValidationError, match="suivre"):
+        command(**pending, pending_expires_at=NOW + timedelta(seconds=10))
+    with pytest.raises(ValidationError, match="31 jours"):
+        command(**pending, pending_expires_at=NOW + timedelta(days=32))
+    assert command(**pending, pending_expires_at=NOW + timedelta(days=2)).pending_expires_at
+    with pytest.raises(ValidationError, match="échéance"):
+        command(pending_expires_at=NOW + timedelta(days=2))
+
+
+def test_real_command_cannot_even_be_built_while_real_trading_is_locked() -> None:
+    with pytest.raises(ValidationError, match="REAL_TRADING_AVAILABLE"):
+        command(mode=TradingMode.REAL, account_ref="xm-real-test")
 
 
 # --- porte statistique non contournable ----------------------------------------------------------------------
 
 
-def test_offensive_real_mandate_without_certificate_is_refused_even_if_signed():
+def test_offensive_real_mandate_without_certificate_is_refused() -> None:
     with pytest.raises(ValidationError, match="sans certificat"):
-        mandate(mode=TradingMode.REAL, account_refs=("xm-real-1",), limits=RiskLimits(risk_per_trade=Decimal("0.10")))
+        mandate(
+            mode=TradingMode.REAL,
+            account_refs=("xm-real-test",),
+            limits=RiskLimits(risk_per_trade=Decimal("0.10")),
+            loss_budget=LossBudget(total_usd=Decimal("300")),
+        )
 
 
-def test_offensive_demo_mandate_is_allowed_for_measurement():
+def test_offensive_demo_mandate_is_allowed_for_measurement() -> None:
     assert mandate(limits=RiskLimits(risk_per_trade=Decimal("0.33"))).offensive
 
 
-def test_risk_above_hard_cap_is_refused():
+def test_risk_above_hard_cap_is_refused() -> None:
     with pytest.raises(ValidationError):
         RiskLimits(risk_per_trade=Decimal("0.60"))
 
 
-def test_certificate_requires_forward_xm_data_sample_and_significance():
-    assert certificate().decision == "PASSED"
-    with pytest.raises(ValidationError, match="prospectives XM"):
-        certificate(data_origins=(DataOrigin.EXTERNAL_HISTORICAL,))
-    with pytest.raises(ValidationError, match="150"):
-        certificate(n_trades=120)
-    with pytest.raises(ValidationError, match="non établi"):
-        certificate(p_value_holm=Decimal("0.08"))
-    with pytest.raises(ValidationError):
-        certificate(alpha=Decimal("0.10"))
-    assert certificate(decision="FAILED", p_value_holm=Decimal("0.4")).decision == "FAILED"
-
-
-def test_kill_switch_cannot_be_used_to_rearm():
+def test_kill_switch_cannot_be_used_to_rearm() -> None:
     with pytest.raises(ValidationError, match="réarmement"):
         KillSwitchCommand(
             command_id=uuid4(),
@@ -341,7 +255,7 @@ def test_kill_switch_cannot_be_used_to_rearm():
         )
 
 
-def test_external_content_cannot_be_a_system_message():
+def test_external_content_cannot_be_a_system_message() -> None:
     with pytest.raises(ValidationError, match="externe"):
         ModelRequest(
             request_id=uuid4(),
@@ -355,12 +269,24 @@ def test_external_content_cannot_be_a_system_message():
         )
 
 
-# --- schémas publiés -----------------------------------------------------------------------------------------
+# --- schémas publiés et exports ------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("model", FROZEN_V1 + DRAFT_V0, ids=lambda m: m.__name__)
-def test_published_json_schema_matches_code(model):
+def test_published_json_schema_matches_code(model: type[ContractModel]) -> None:
     path = SCHEMAS / f"{model.__name__}.schema.json"
     assert path.exists(), f"schéma manquant : lancez python scripts/export_schemas.py ({path.name})"
     published = json.loads(path.read_text(encoding="utf-8"))
     assert published == model.model_json_schema(mode="validation"), "schéma périmé : relancez export_schemas.py"
+
+
+def test_no_orphan_schema() -> None:
+    expected = {f"{m.__name__}.schema.json" for m in FROZEN_V1 + DRAFT_V0}
+    assert {p.name for p in SCHEMAS.glob("*.schema.json")} == expected
+
+
+def test_every_contract_is_exported_explicitly() -> None:
+    exported = set(contracts.__all__)
+    assert {m.__name__ for m in FROZEN_V1 + DRAFT_V0} <= exported
+    assert all(hasattr(contracts, name) for name in exported)
+    assert len(contracts.__all__) == len(exported), "nom exporté deux fois"
