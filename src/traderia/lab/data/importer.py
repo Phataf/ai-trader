@@ -22,7 +22,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Final, Literal
+from typing import Final
 
 from traderia.core.contracts import Bar, DataOrigin
 from traderia.core.contracts.lab import (
@@ -33,6 +33,7 @@ from traderia.core.contracts.lab import (
     dataset_content_digest,
     quality_verdict,
 )
+from traderia.core.contracts.market import Timeframe
 from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
 from traderia.storage.market import TIMEFRAMES
@@ -65,14 +66,14 @@ def _deduplicate(bars: Sequence[Bar]) -> list[Bar]:
     return [kept[moment] for moment in sorted(kept)]
 
 
-def import_mt5_csv(  # noqa: PLR0913 - descripteur complet d'un jeu
+def import_mt5_csv(
     catalog: DatasetCatalog,
     sources: Sequence[CsvSource],
     *,
     dataset_id: str,
     version: str,
     title: str,
-    timeframe: Literal["M1", "M5", "M15", "H1", "D1"],
+    timeframe: Timeframe,
     account_ref: str,
     time_basis: TimeBasis,
     licence: DatasetLicence,

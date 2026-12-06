@@ -33,6 +33,7 @@ from pydantic import Field, JsonValue, model_validator
 
 from .base import AccountRef, ContractModel, LongText, Sha256Hex, ShortText, Slug, Symbol, UtcDatetime, Version
 from .enums import XM_ORIGINS, Approach, AssetClass, DataOrigin, StrategyHorizon, ValidationStatus
+from .market import Timeframe
 
 # --- provenance ---------------------------------------------------------------------------------------------------
 
@@ -77,7 +78,6 @@ ParameterName = Annotated[str, Field(pattern=_PARAMETER_NAME)]
 # --- catalogue des données ----------------------------------------------------------------------------------------
 
 DatasetKind = Literal["BARS", "TICKS", "SPREADS", "CALENDAR", "SYMBOL_SPECS", "TRADES"]
-Timeframe = Literal["M1", "M5", "M15", "H1", "D1"]
 
 
 class DatasetLicence(ContractModel):

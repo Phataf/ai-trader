@@ -18,6 +18,7 @@ from pydantic import JsonValue
 
 from traderia.core.contracts import Bar
 from traderia.core.contracts.lab import QualityFinding, QualitySeverity
+from traderia.core.contracts.market import Timeframe
 from traderia.storage.market import TIMEFRAMES
 
 from .mt5_csv import RowIssue
@@ -102,7 +103,12 @@ class _Columns:
     def sorted_unique(self) -> _Columns:
         _, index = np.unique(self.t, return_index=True)  # première occurrence de chaque instant, triée
         return _Columns(
-            self.t[index], self.o[index], self.h[index], self.low[index], self.c[index], self.volume[index],
+            self.t[index],
+            self.o[index],
+            self.h[index],
+            self.low[index],
+            self.c[index],
+            self.volume[index],
             self.spread[index],
         )
 
@@ -132,11 +138,11 @@ def _spans_saturday(start: npt.NDArray[np.int64], end: npt.NDArray[np.int64]) ->
     return result
 
 
-def check_bars(  # noqa: PLR0913 - paramètres nommés d'un contrôle rejouable
+def check_bars(
     bars: Sequence[Bar],
     *,
     symbol: str,
-    timeframe: str,
+    timeframe: Timeframe,
     issues: Sequence[RowIssue] = (),
     rows_read: int | None = None,
     has_spread: bool = True,
@@ -151,7 +157,9 @@ def check_bars(  # noqa: PLR0913 - paramètres nommés d'un contrôle rejouable
         rate = len(issues) / max(total, 1)
         severity: QualitySeverity = "ERROR" if rate > thresholds.max_invalid_rate else "WARNING"
         sample = "; ".join(f"ligne {i.line} : {i.reason}" for i in issues[:3])
-        findings.append(_finding("INVALID_ROW", severity, len(issues), f"{rate:.4%} des lignes ; {sample}", symbol=symbol))
+        findings.append(
+            _finding("INVALID_ROW", severity, len(issues), f"{rate:.4%} des lignes ; {sample}", symbol=symbol)
+        )
     if not bars:
         findings.append(_finding("COVERAGE", "ERROR", 1, "aucune barre valide", symbol=symbol))
         return findings
@@ -163,8 +171,14 @@ def check_bars(  # noqa: PLR0913 - paramètres nommés d'un contrôle rejouable
     misaligned = raw.t % step != 0
     if misaligned.any():
         findings.append(
-            _finding("MISALIGNED", "ERROR", int(misaligned.sum()), f"ouverture non alignée sur {timeframe}",
-                     symbol=symbol, times=raw.t[misaligned])
+            _finding(
+                "MISALIGNED",
+                "ERROR",
+                int(misaligned.sum()),
+                f"ouverture non alignée sur {timeframe}",
+                symbol=symbol,
+                times=raw.t[misaligned],
+            )
         )
     cols = raw.sorted_unique()
     findings += _gaps_and_sessions(cols, step, symbol, thresholds)
@@ -180,8 +194,14 @@ def _order_and_duplicates(raw: _Columns, bars: Sequence[Bar], symbol: str) -> li
     backwards = np.flatnonzero(np.diff(raw.t) < 0)
     if backwards.size:
         findings.append(
-            _finding("NON_MONOTONIC", "WARNING", int(backwards.size), "horodatages qui reculent dans le fichier",
-                     symbol=symbol, times=raw.t[backwards + 1])
+            _finding(
+                "NON_MONOTONIC",
+                "WARNING",
+                int(backwards.size),
+                "horodatages qui reculent dans le fichier",
+                symbol=symbol,
+                times=raw.t[backwards + 1],
+            )
         )
     seen: dict[int, Bar] = {}
     exact: list[int] = []
@@ -192,14 +212,25 @@ def _order_and_duplicates(raw: _Columns, bars: Sequence[Bar], symbol: str) -> li
             (exact if first == bar else conflicting).append(moment)
     if exact:
         findings.append(
-            _finding("DUPLICATE", "WARNING", len(exact), "doublons identiques, retirés à l'import", symbol=symbol,
-                     times=np.array(exact, dtype=np.int64))
+            _finding(
+                "DUPLICATE",
+                "WARNING",
+                len(exact),
+                "doublons identiques, retirés à l'import",
+                symbol=symbol,
+                times=np.array(exact, dtype=np.int64),
+            )
         )
     if conflicting:
         findings.append(
-            _finding("DUPLICATE", "ERROR", len(conflicting),
-                     "même instant, valeurs différentes : première occurrence conservée à l'import", symbol=symbol,
-                     times=np.array(conflicting, dtype=np.int64))
+            _finding(
+                "DUPLICATE",
+                "ERROR",
+                len(conflicting),
+                "même instant, valeurs différentes : première occurrence conservée à l'import",
+                symbol=symbol,
+                times=np.array(conflicting, dtype=np.int64),
+            )
         )
     return findings
 
@@ -211,8 +242,14 @@ def _gaps_and_sessions(cols: _Columns, step: int, symbol: str, th: QualityThresh
         saturday = weekday == SATURDAY
         if saturday.any():
             findings.append(
-                _finding("OUT_OF_SESSION", "WARNING", int(saturday.sum()), "barres un samedi (UTC), marché censé fermé",
-                         symbol=symbol, times=cols.t[saturday])
+                _finding(
+                    "OUT_OF_SESSION",
+                    "WARNING",
+                    int(saturday.sum()),
+                    "barres un samedi (UTC), marché censé fermé",
+                    symbol=symbol,
+                    times=cols.t[saturday],
+                )
             )
     if cols.t.size < 2:
         return findings
@@ -224,17 +261,28 @@ def _gaps_and_sessions(cols: _Columns, step: int, symbol: str, th: QualityThresh
     missing = int(((delta[intraday] // step) - 1).sum()) if intraday.any() else 0
     if missing:
         findings.append(
-            _finding("GAP", "INFO", missing,
-                     f"{missing} barres manquantes hors fin de semaine ({int(intraday.sum())} interruptions)",
-                     symbol=symbol, times=start[intraday])
+            _finding(
+                "GAP",
+                "INFO",
+                missing,
+                f"{missing} barres manquantes hors fin de semaine ({int(intraday.sum())} interruptions)",
+                symbol=symbol,
+                times=start[intraday],
+            )
         )
     long_gap = intraday & (delta > th.max_intraday_gap_minutes * 60)
     if long_gap.any():
         longest = int(delta[long_gap].max()) // 60
         findings.append(
-            _finding("GAP", "WARNING", int(long_gap.sum()),
-                     f"interruptions de plus de {th.max_intraday_gap_minutes} min hors fin de semaine "
-                     f"(la plus longue : {longest} min)", symbol=symbol, times=start[long_gap])
+            _finding(
+                "GAP",
+                "WARNING",
+                int(long_gap.sum()),
+                f"interruptions de plus de {th.max_intraday_gap_minutes} min hors fin de semaine "
+                f"(la plus longue : {longest} min)",
+                symbol=symbol,
+                times=start[long_gap],
+            )
         )
     if th.expect_weekend_closure and weekend.any():
         opens = end[weekend & gap]
@@ -245,9 +293,15 @@ def _gaps_and_sessions(cols: _Columns, step: int, symbol: str, th: QualityThresh
         share = float(expected.mean()) if opens.size else 1.0
         if opens.size and share < th.min_weekly_open_share:
             findings.append(
-                _finding("TIMEZONE", "WARNING", int((~expected).sum()),
-                         f"{share:.0%} des ouvertures hebdomadaires le dimanche entre {low} h et {high} h UTC : "
-                         "convention horaire douteuse", symbol=symbol, times=opens[~expected])
+                _finding(
+                    "TIMEZONE",
+                    "WARNING",
+                    int((~expected).sum()),
+                    f"{share:.0%} des ouvertures hebdomadaires le dimanche entre {low} h et {high} h UTC : "
+                    "convention horaire douteuse",
+                    symbol=symbol,
+                    times=opens[~expected],
+                )
             )
     return findings
 
@@ -259,24 +313,42 @@ def _prices(cols: _Columns, symbol: str, th: QualityThresholds) -> list[QualityF
         jumps = _robust_outliers(returns, th.outlier_robust_z)
         if jumps.any():
             findings.append(
-                _finding("OUTLIER", "WARNING", int(jumps.sum()),
-                         f"variations de clôture au-delà de {th.outlier_robust_z} écarts robustes "
-                         f"(max {float(np.abs(returns).max()):.4%})", symbol=symbol, times=cols.t[1:][jumps])
+                _finding(
+                    "OUTLIER",
+                    "WARNING",
+                    int(jumps.sum()),
+                    f"variations de clôture au-delà de {th.outlier_robust_z} écarts robustes "
+                    f"(max {float(np.abs(returns).max()):.4%})",
+                    symbol=symbol,
+                    times=cols.t[1:][jumps],
+                )
             )
     ranges = np.log(cols.h / cols.low)
     wide = _robust_outliers(ranges, th.outlier_robust_z) & (ranges > 0)
     if wide.any():
         findings.append(
-            _finding("OUTLIER", "WARNING", int(wide.sum()), "amplitudes de barre aberrantes", symbol=symbol,
-                     times=cols.t[wide])
+            _finding(
+                "OUTLIER",
+                "WARNING",
+                int(wide.sum()),
+                "amplitudes de barre aberrantes",
+                symbol=symbol,
+                times=cols.t[wide],
+            )
         )
     flat = (cols.o == cols.h) & (cols.h == cols.low) & (cols.low == cols.c)
     flat[1:] &= cols.o[1:] == cols.c[:-1]
     runs = _runs(flat, th.stale_run_bars)
     if runs:
         findings.append(
-            _finding("STALE", "WARNING", len(runs), f"suites d'au moins {th.stale_run_bars} barres figées",
-                     symbol=symbol, times=cols.t[[start for start, _ in runs]])
+            _finding(
+                "STALE",
+                "WARNING",
+                len(runs),
+                f"suites d'au moins {th.stale_run_bars} barres figées",
+                symbol=symbol,
+                times=cols.t[[start for start, _ in runs]],
+            )
         )
     return findings
 
@@ -301,8 +373,13 @@ def _spreads_and_volumes(
     findings = []
     if not has_spread:
         findings.append(
-            _finding("SPREAD_ANOMALY", "INFO", 1, "spread absent de la source : coûts à estimer par un autre jeu",
-                     symbol=symbol)
+            _finding(
+                "SPREAD_ANOMALY",
+                "INFO",
+                1,
+                "spread absent de la source : coûts à estimer par un autre jeu",
+                symbol=symbol,
+            )
         )
     else:
         zero = cols.spread == 0
@@ -316,9 +393,14 @@ def _spreads_and_volumes(
             extreme = cols.spread > limit
             if extreme.any():
                 findings.append(
-                    _finding("SPREAD_ANOMALY", "WARNING", int(extreme.sum()),
-                             f"spread au-delà de {th.spread_max_median_multiple} fois la médiane", symbol=symbol,
-                             times=cols.t[extreme])
+                    _finding(
+                        "SPREAD_ANOMALY",
+                        "WARNING",
+                        int(extreme.sum()),
+                        f"spread au-delà de {th.spread_max_median_multiple} fois la médiane",
+                        symbol=symbol,
+                        times=cols.t[extreme],
+                    )
                 )
     if not has_volume:
         findings.append(_finding("VOLUME_ANOMALY", "INFO", 1, "volume absent de la source", symbol=symbol))
@@ -326,17 +408,28 @@ def _spreads_and_volumes(
     zero_volume = cols.volume == 0
     if zero_volume.any():
         findings.append(
-            _finding("VOLUME_ANOMALY", "INFO", int(zero_volume.sum()), "barres sans tick", symbol=symbol,
-                     times=cols.t[zero_volume])
+            _finding(
+                "VOLUME_ANOMALY",
+                "INFO",
+                int(zero_volume.sum()),
+                "barres sans tick",
+                symbol=symbol,
+                times=cols.t[zero_volume],
+            )
         )
     active = cols.volume[cols.volume > 0]
     if active.size:
         extreme = cols.volume > float(np.median(active)) * th.volume_max_median_multiple
         if extreme.any():
             findings.append(
-                _finding("VOLUME_ANOMALY", "INFO", int(extreme.sum()),
-                         f"volume au-delà de {th.volume_max_median_multiple} fois la médiane", symbol=symbol,
-                         times=cols.t[extreme])
+                _finding(
+                    "VOLUME_ANOMALY",
+                    "INFO",
+                    int(extreme.sum()),
+                    f"volume au-delà de {th.volume_max_median_multiple} fois la médiane",
+                    symbol=symbol,
+                    times=cols.t[extreme],
+                )
             )
     return findings
 

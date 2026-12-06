@@ -12,7 +12,7 @@ import math
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Final, Literal
+from typing import Final
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
@@ -25,6 +25,7 @@ from traderia.core.contracts.lab import (
     dataset_content_digest,
     quality_verdict,
 )
+from traderia.core.contracts.market import Timeframe
 from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
 from traderia.storage.market import TIMEFRAMES
@@ -56,7 +57,7 @@ class SimulationParameters(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     symbol: str = Field(pattern=r"^[A-Za-z0-9._#\-]+$", max_length=32)
-    timeframe: Literal["M1", "M5", "M15", "H1", "D1"]
+    timeframe: Timeframe
     start: datetime
     bars: int = Field(ge=2, le=5_000_000)
     initial_price: Decimal = Field(gt=0, allow_inf_nan=False)
@@ -134,7 +135,7 @@ def generate_bars(params: SimulationParameters, *, seed: int, account_ref: str =
     return bars
 
 
-def generate_simulated(  # noqa: PLR0913 - descripteur complet d'un jeu
+def generate_simulated(
     catalog: DatasetCatalog,
     params: SimulationParameters,
     *,
@@ -180,8 +181,14 @@ def generate_simulated(  # noqa: PLR0913 - descripteur complet d'un jeu
             content_sha256=dataset_content_digest(files),
             notes="Données synthétiques : jamais une preuve ni une mesure XM.",
         )
-        findings = check_bars(bars, symbol=params.symbol, timeframe=params.timeframe, has_spread=True, has_volume=True,
-                              thresholds=DEFAULT_THRESHOLDS)
+        findings = check_bars(
+            bars,
+            symbol=params.symbol,
+            timeframe=params.timeframe,
+            has_spread=True,
+            has_volume=True,
+            thresholds=DEFAULT_THRESHOLDS,
+        )
         report = DataQualityReport(
             report_id=uuid7(),
             dataset_id=dataset_id,
@@ -200,4 +207,3 @@ def generate_simulated(  # noqa: PLR0913 - descripteur complet d'un jeu
         catalog.discard_unregistered(dataset_id, version)  # aucune version à moitié écrite
         raise
     return descriptor, report
-

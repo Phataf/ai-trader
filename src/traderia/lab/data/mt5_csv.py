@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 from pydantic import ValidationError
 
 from traderia.core.contracts import Bar, DataOrigin
+from traderia.core.contracts.market import Timeframe
 
 REQUIRED: Final = ("datetime", "open", "high", "low", "close")
 OPTIONAL: Final = frozenset({"volume", "tick_volume", "spread", "real_volume"})
@@ -136,7 +137,7 @@ def read_mt5_bars_csv(
     path: Path,
     *,
     symbol: str,
-    timeframe: Literal["M1", "M5", "M15", "H1", "D1"],
+    timeframe: Timeframe,
     account_ref: str,
     time_basis: TimeBasis,
     data_origin: DataOrigin = DataOrigin.EXTERNAL_HISTORICAL,
