@@ -1,0 +1,203 @@
+"""Journal chaîné en ajout seul, sur fichier JSON Lines (jalon 1.1 : registres anti-rejeu et audit local).
+
+Chaque ligne : ``{"seq", "prev", "body", "hash"}`` avec ``hash = SHA-256(JSON canonique de seq, prev et body)`` et
+``prev`` = empreinte de la ligne précédente (``GENESIS`` pour la première). La lecture vérifie toute la chaîne : une
+ligne modifiée, supprimée, déplacée ou insérée est détectée. Une ancre de tête (``<fichier>.head``, écrite de façon
+atomique après chaque ajout) détecte en plus la suppression des dernières lignes.
+
+Concurrence : chaque lecture et chaque ajout se font sous un verrou exclusif de fichier entre processus
+(``<fichier>.lock`` ; ``msvcrt`` sous Windows, ``fcntl`` ailleurs). ``append`` lit l'état vérifié, laisse l'appelant
+décider (fonction ``build``) puis écrit, le tout sous le même verrou : la décision et l'écriture sont atomiques.
+
+Écriture interrompue : une ligne est écrite d'un seul bloc, suivie d'un saut de ligne, puis ``fsync``. Un fragment
+final sans saut de ligne est un ajout jamais confirmé à son appelant : la lecture l'ignore et l'ajout suivant le
+retire. Aucune ligne confirmée n'est jamais réécrite.
+
+Limite : quelqu'un qui peut réécrire à la fois le journal et l'ancre peut reconstruire une chaîne cohérente. Les
+droits NTFS, la copie hors du poste (sauvegarde, AC1-27) et l'ancrage externe prévus au lot 1 couvrent ce cas.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import time
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import IO, Any, Final
+
+from traderia.core.signing import CanonicalizationError, canonical_json, sha256_hex
+
+GENESIS: Final = "0" * 64
+LOCK_TIMEOUT_SECONDS: Final = 30.0
+
+
+class ChainIntegrityError(Exception):
+    """Journal altéré, incomplet ou illisible : l'état qu'il porte ne doit pas être utilisé."""
+
+
+class LockTimeoutError(TimeoutError):
+    """Verrou de fichier non obtenu dans le délai."""
+
+
+@dataclass(frozen=True, slots=True)
+class Record:
+    seq: int
+    prev: str
+    body: Mapping[str, Any]
+    hash: str
+
+
+def record_hash(seq: int, prev: str, body: Mapping[str, Any]) -> str:
+    return sha256_hex(canonical_json({"seq": seq, "prev": prev, "body": dict(body)}))
+
+
+@contextmanager
+def file_lock(path: Path, timeout: float = LOCK_TIMEOUT_SECONDS) -> Iterator[None]:
+    """Verrou exclusif entre processus sur ``path`` (créé au besoin, jamais supprimé)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as handle:
+        _acquire(handle, timeout)
+        try:
+            yield
+        finally:
+            _release(handle)
+
+
+def _acquire(handle: IO[bytes], timeout: float) -> None:
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            if sys.platform == "win32":
+                import msvcrt  # noqa: PLC0415
+
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl  # noqa: PLC0415
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise LockTimeoutError(f"verrou {handle.name} non obtenu en {timeout} s") from None
+            time.sleep(0.01)
+
+
+def _release(handle: IO[bytes]) -> None:
+    if sys.platform == "win32":
+        import msvcrt  # noqa: PLC0415
+
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl  # noqa: PLC0415
+
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def _atomic_write(path: Path, data: bytes) -> None:
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+class ChainedLog:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._lock = path.with_name(path.name + ".lock")
+        self._head = path.with_name(path.name + ".head")
+
+    # --- lecture ----------------------------------------------------------------------------------------------------
+
+    def read(self) -> list[Record]:
+        with file_lock(self._lock):
+            records, _ = self._read_unlocked()
+        return records
+
+    def _read_unlocked(self) -> tuple[list[Record], int]:
+        """Enregistrements vérifiés et longueur en octets de la partie confirmée (sans fragment final)."""
+        if not self.path.exists():
+            if self._head.exists():
+                raise ChainIntegrityError(f"{self.path.name} : journal absent mais ancre présente")
+            return [], 0
+        data = self.path.read_bytes()
+        confirmed = data.rfind(b"\n") + 1  # tout ce qui suit le dernier saut de ligne est un ajout non confirmé
+        records: list[Record] = []
+        prev = GENESIS
+        for number, raw in enumerate(data[:confirmed].splitlines(), start=1):
+            record = self._parse(raw, number)
+            if record.seq != len(records):
+                raise ChainIntegrityError(f"{self.path.name}, ligne {number} : numéro de séquence inattendu")
+            if record.prev != prev:
+                raise ChainIntegrityError(f"{self.path.name}, ligne {number} : chaînage rompu")
+            if record_hash(record.seq, record.prev, record.body) != record.hash:
+                raise ChainIntegrityError(f"{self.path.name}, ligne {number} : empreinte invalide (ligne modifiée)")
+            records.append(record)
+            prev = record.hash
+        self._check_head(records)
+        return records, confirmed
+
+    def _parse(self, raw: bytes, number: int) -> Record:
+        try:
+            item = json.loads(raw)
+            record = Record(seq=item["seq"], prev=item["prev"], body=item["body"], hash=item["hash"])
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ChainIntegrityError(f"{self.path.name}, ligne {number} : ligne illisible") from exc
+        if set(item) != {"seq", "prev", "body", "hash"} or not isinstance(record.body, dict):
+            raise ChainIntegrityError(f"{self.path.name}, ligne {number} : forme inattendue")
+        if not isinstance(record.seq, int) or not isinstance(record.prev, str) or not isinstance(record.hash, str):
+            raise ChainIntegrityError(f"{self.path.name}, ligne {number} : forme inattendue")
+        return record
+
+    def _check_head(self, records: list[Record]) -> None:
+        if not self._head.exists():
+            if len(records) > 1:  # au plus un ajout entre l'écriture d'une ligne et celle de l'ancre
+                raise ChainIntegrityError(f"{self.path.name} : ancre de tête absente")
+            return
+        try:
+            head = json.loads(self._head.read_bytes())
+            seq, digest = head["seq"], head["hash"]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ChainIntegrityError(f"{self.path.name} : ancre de tête illisible") from exc
+        if not isinstance(seq, int) or seq >= len(records) or records[seq].hash != digest:
+            raise ChainIntegrityError(f"{self.path.name} : ancre de tête incohérente (lignes finales supprimées ?)")
+        if len(records) - 1 - seq > 1:
+            raise ChainIntegrityError(f"{self.path.name} : lignes au-delà de l'ancre de tête")
+
+    # --- écriture ---------------------------------------------------------------------------------------------------
+
+    def append(self, build: Callable[[list[Record]], Mapping[str, Any]]) -> Record:
+        """Ajoute ``build(records)`` sous verrou. Si ``build`` lève une exception, rien n'est écrit."""
+        with file_lock(self._lock):
+            records, confirmed = self._read_unlocked()
+            body = dict(build(records))
+            seq = len(records)
+            prev = records[-1].hash if records else GENESIS
+            try:
+                digest = record_hash(seq, prev, body)
+            except CanonicalizationError as exc:
+                raise ValueError("corps d'enregistrement non canonique") from exc
+            line = json.dumps(
+                {"seq": seq, "prev": prev, "body": body, "hash": digest}, ensure_ascii=False, separators=(",", ":")
+            )
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("r+b" if self.path.exists() else "wb") as handle:
+                handle.truncate(confirmed)  # retire un fragment final jamais confirmé
+                handle.seek(confirmed)
+                handle.write(line.encode("utf-8") + b"\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            _atomic_write(self._head, json.dumps({"seq": seq, "hash": digest}).encode("ascii"))
+            return Record(seq=seq, prev=prev, body=body, hash=digest)
