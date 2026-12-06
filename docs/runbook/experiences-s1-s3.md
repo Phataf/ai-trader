@@ -123,6 +123,43 @@ direct fonctionne. Jalon associé : 1.1 (coffre), sur le poste puis sur le VPS.
 **Critère d'échec.** Aucun des deux mécanismes ne fonctionne sans session interactive. Dans ce cas, arrêt et
 nouvelle ADR.
 
+### S2 complète sur le poste du propriétaire : outillage et ordre d'exécution
+
+Accord de principe du propriétaire (2026-12-06) : compte local dédié et tâche planifiée temporaire, identifiants
+fictifs, commandes présentées avant exécution. **Chaque commande ci-dessous attend un accord explicite** ; sans
+`-Apply`, `ops\s2\s2.ps1` affiche seulement ce qu'il ferait. Console PowerShell **élevée** (« Exécuter en tant
+qu'administrateur ») : la console habituelle du propriétaire ne l'est pas (constat de la sonde : `is_admin` faux).
+
+- `scripts/s2_full_probe.py` : sonde lancée sous chaque compte (phases `write`, `read`, `rotate`, `failures`,
+  `cross-read`, `self-change`, `cleanup`). Chaque preuve contient le contexte : compte, RID, administrateur ou non,
+  numéro de session, groupes du jeton (`INTERACTIVE`, `BATCH`, `SERVICE`, `REMOTE INTERACTIVE`), profil chargé
+  (`USERPROFILE`, `HKCU`), heure de démarrage de Windows, système `keyring` retenu. Aucune valeur : des empreintes de
+  valeurs factices jetables, et un refus d'écrire toute preuve qui contiendrait une valeur ou un mot de passe.
+- `scripts/s2_lsa_rights.py` : droits d'utilisateur du compte (lecture ; retrait au nettoyage) ; refuse tout compte
+  intégré ou groupe.
+- `ops/s2/s2.ps1` : orchestration (création, phases, mots de passe, contrôle, collecte, nettoyage).
+
+| N° | Commande (console élevée, depuis le dépôt) | Démontre |
+| --- | --- | --- |
+| 1 | `.\ops\s2\s2.ps1 -Step Setup -Apply` | Création du compte `traderia-s2` (Utilisateurs seulement), de `C:\TraderIA-S2` et de la tâche |
+| 2 | `.\ops\s2\s2.ps1 -Step OwnerPhase -Phase write -Apply` | Matériel de comparaison côté propriétaire |
+| 3 | `.\ops\s2\s2.ps1 -Step Run -Phase write -Apply` | Étapes 1 à 3 : `keyring` et DPAPI sous le compte dédié, session 0, sans session interactive, profil chargé, droits du coffre |
+| 4 | `.\ops\s2\s2.ps1 -Step Run -Phase read -Apply` | Persistance d'un processus à l'autre |
+| 5 | `.\ops\s2\s2.ps1 -Step Run -Phase rotate -Apply` | Rotation : seule la nouvelle valeur est lue |
+| 6 | `.\ops\s2\s2.ps1 -Step Run -Phase failures -Apply` | Défaillances : secret absent, blob altéré ou tronqué, mauvaise entropie, répertoire ouvert à d'autres : erreurs typées, sans valeur |
+| 7 | `.\ops\s2\s2.ps1 -Step Run -Phase cross-read -Apply` puis `-Step OwnerPhase -Phase cross-read -Apply` | Étape 4 : isolement dans les deux sens (droits NTFS, `keyring` par compte, blob DPAPI indéchiffrable par l'autre compte) |
+| 8 | **Redémarrage par le propriétaire** (sur sa décision), puis `-Step Run -Phase read -Apply` | Étape 5 : relecture après redémarrage (heure de démarrage différente dans la preuve) |
+| 9 | `-Step SelfChange -Apply` puis `-Step Run -Phase read -Apply` | Étape 6a : changement de mot de passe par le compte lui-même |
+| 10 | `-Step AdminReset -Apply`, `-Step Run -Phase read -Expect lost -Apply`, `-Step Run -Phase write -Apply`, `-Step Run -Phase read -Apply` | Étape 6b : réinitialisation par un administrateur, perte constatée, puis ressaisie |
+| 11 | `-Step Rights -Apply` | Privilèges : attendu `SeBatchLogonRight` seul |
+| 12 | `-Step Run -Phase cleanup -Apply`, `-Step OwnerPhase -Phase cleanup -Apply` | Étape 7 : effacement constaté |
+| 13 | `-Step Scan -Apply`, puis `-Step Collect -Apply` | Aucune valeur ni mot de passe dans les preuves, la tâche ou les rapports ; copie des preuves dans `docs/reports/experiences/s2-complete/` |
+| 14 | Après validation du propriétaire : `-Step Cleanup -Apply` | Suppression des droits accordés, de la tâche, du profil, du compte et de `C:\TraderIA-S2` |
+
+S2 n'est déclarée **intégralement réussie** que si les étapes 1 à 7 du protocole sont démontrées par les preuves :
+`keyring` (ou le repli DPAPI) relu en session 0 sans session interactive, persistant après redémarrage, isolé dans les
+deux sens ; conséquence d'une réinitialisation du mot de passe constatée et consignée.
+
 ## S3 — Plusieurs processus connectés au même terminal MT5
 
 **But.** Établir ce qui se passe quand deux processus Python se connectent au même terminal, et donc si l'exclusivité

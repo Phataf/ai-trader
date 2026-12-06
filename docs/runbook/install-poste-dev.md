@@ -184,6 +184,25 @@ avertissement de WSL au démarrage. Sans avertissement, et avec les valeurs ci-d
 est accepté. Si le propriétaire préfère ne rien ajouter d'expérimental, la section peut être omise : le comportement
 par défaut (`dropCache`) s'applique.
 
+**Inventaire avant application** (lecture seule, 2026-12-06 en fin de journée) :
+
+- **Conteneurs en marche : aucun.** 14 conteneurs arrêtés : ziga (5, arrêtés depuis environ 5 heures), Epicure (1,
+  depuis 3 semaines), vision-plateforme (5) et un projet `docker` (3), depuis environ 3 mois. 8 volumes nommés, dont
+  aucun pour traderia. Aucun n'est touché par l'application : un `wsl --shutdown` n'efface ni conteneur ni volume.
+- **WSL2** : `Ubuntu-22.04` (en marche depuis plus de 2 jours) et `docker-desktop`. Dans Ubuntu, aucun processus
+  applicatif : seulement systemd, la session de l'utilisateur et le relais de Docker Desktop ; aucun serveur VS Code
+  distant. VS Code est ouvert sous Windows : une fenêtre connectée à WSL perdrait sa connexion, mais aucune ne l'est
+  à cet instant.
+- **Docker Desktop** : en marche depuis le 2026-11-29 ; il s'arrête avec WSL2, à relancer ensuite.
+- **Hors WSL2, sans effet** : le service Windows `postgresql-x64-18` (port 5432) ne dépend pas de WSL2 et n'est pas
+  touché. Les ports 5433 et 5434 sont libres.
+- **Sauvegarde** : `.wslconfig.brvm-2026-12-06` et `.wslconfig` ont toujours la même empreinte `7A92C6FE…81CD`.
+
+**Conséquence immédiate d'un arrêt aujourd'hui** : rien ne tourne côté conteneurs, donc aucun travail n'est
+interrompu. Seuls Docker Desktop et la distribution Ubuntu inactive redémarrent. La conséquence durable reste la
+baisse des plafonds pour BRVM et vision-plateforme, décrite dans le tableau ci-dessous, au prochain lancement de leurs
+conteneurs.
+
 **Conséquences potentielles sur les autres projets** :
 
 | Projet | Avant | Après | Conséquence |
