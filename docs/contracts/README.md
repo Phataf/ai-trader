@@ -117,14 +117,55 @@ par `ManagementCommand`, pour agir sans Python ni PostgreSQL. Il n'ouvre jamais 
 et ne relève jamais un verrou. Ses transactions apparaissent avec l'origine `GUARDIAN` dans `DealRecord` et sont
 réconciliées par le connecteur.
 
-## Port courtier (lot 1)
+## Port courtier (lot 1, jalon 1.3)
 
-Le connecteur s'appuie sur un port interne, implémenté par l'adaptateur MetaTrader5 et par `FakeBroker` pour les
-tests. Il expose, au niveau des contrats : connexion et déconnexion (identifiants passés en `SecretValue`) ;
-photographie du compte ; liste et caractéristiques des symboles ; dernier tick ; ticks et barres sur un intervalle
-(format colonnaire pour les volumes) ; marge par lot ; vérification et envoi d'un ordre ; recherche d'ordres et de
-transactions par commentaire et numéro magique ; positions ; modification de stop ; fermeture ; heure serveur. Le
-détail est défini au jalon 1.3 et documenté ici.
+Port interne du connecteur, défini dans `src/traderia/core/ports.py` (`MarketDataPort`, `BrokerPort`) et implémenté
+par l'adaptateur MetaTrader5 (jalon 1.4) et par `FakeBroker` (`src/traderia/mt5/fake_broker.py`) pour les tests. Ses
+valeurs sont typées (`Decimal`, entiers, énumérations) mais restent **au niveau du courtier** : heure du serveur
+brute, valeurs brutes de MT5, aucune provenance XM affirmée. Le connecteur et la collecte les traduisent en contrats
+(`SymbolSpec`, `Tick`, `Bar`, `AccountSnapshot`, `DealRecord`) en y joignant le compte, le mode et la provenance
+déclarée par le port (`data_origin` : `XM_DEMO` ou `XM_REAL` pour le terminal, `SIMULATED` pour le faux terminal).
+
+| Opération | Méthode | Rendu | Remarques |
+| --- | --- | --- | --- |
+| Session | `connect(login, server, password: SecretValue)`, `disconnect()` | — | Mot de passe révélé au dernier moment, jamais conservé ; échec : `BrokerConnectionError` |
+| Compte et terminal | `account_info()`, `terminal_info()` | `BrokerAccountInfo`, `BrokerTerminalInfo` | Modes bruts (`trade_mode_raw`, `margin_mode_raw`) ; bouton « Algo Trading » |
+| Heure du serveur | `server_time()` | secondes brutes | Le connecteur mesure le décalage (`ServerClockSample`) |
+| Symboles | `symbol_names()`, `symbol_info(symbol)` | `BrokerSymbolInfo` | Valeurs brutes de `symbol_info` ; décodage par `SymbolSpec` |
+| Prix | `last_tick(symbol)`, `ticks_range(symbol, start_msc, end_msc)`, `bars_range(symbol, timeframe, start, end)` | `BrokerTick`, `TickColumns`, `BarColumns` | Colonnes pour les volumes ; intervalles [début, fin) en heure du serveur |
+| Marge | `calc_margin(order_type, symbol, volume, price)` | `Decimal` | `order_calc_margin`, devise du compte |
+| Positions et ordres | `positions(...)`, `open_orders(...)` | `BrokerPosition`, `BrokerOrder` | Filtres par symbole, numéro magique, commentaire |
+| Historique | `history_orders(start, end, ...)`, `history_deals(start, end, ...)` | `BrokerOrder`, `BrokerDeal` | Recherche par commentaire (`tia:<12>`) et numéro magique pour la réconciliation |
+| Vérification | `check(request)` | `BrokerCheckResult` | `order_check` : `CHECK_OK` (0) si recevable |
+| Envoi | `send(request)` | `BrokerTradeResult` | Ouverture, fermeture (`DEAL` avec position), ordre en attente, modification du stop (`SLTP`), annulation (`REMOVE`) |
+
+`BrokerRequest` vérifie sa forme à la construction (champs exigés par action, `Decimal` finis et positifs, échéance
+précise seulement avec `TimePolicy.SPECIFIED`) ; sa recevabilité relève du serveur. Issues d'un envoi :
+
+- réponse reçue : `BrokerTradeResult.retcode` (`TradeRetcode`, codes `TRADE_RETCODE_*` de MT5), conservé brut, et
+  `outcome` (`classify_retcode`) : `EXECUTED` pour `DONE`, `DONE_PARTIAL`, `PLACED` ; `REFUSED` pour la liste fermée
+  `REFUSED_RETCODES` (refus certains) ; `UNKNOWN` pour tout autre code (`TIMEOUT`, `ERROR`, `CONNECTION`, code
+  inconnu), hypothèse H-MT5-03 ;
+- `BrokerDisconnectedError` : rien n'a été transmis, **et c'est certain** : l'implémentation ne la lève que si
+  l'indisponibilité est constatée avant tout appel au terminal pour cette demande ;
+- `BrokerOutcomeUnknownError` : toute défaillance une fois l'appel commencé (réponse perdue, terminal perdu pendant
+  l'appel, réponse vide ou illisible) ; la passerelle passe la commande en `UNKNOWN` et réconcilie par le commentaire
+  avant toute nouvelle tentative, sans jamais renvoyer automatiquement.
+
+Provenance : la source déclare `data_origin` ; le connecteur n'en tire une donnée opérationnelle XM que par
+`traderia.core.provenance.operational_origin`, qui refuse une source `SIMULATED` ou `EXTERNAL_HISTORICAL` et une source
+XM d'un autre mode (preuve : `tests/unit/test_provenance_separation.py`).
+
+Le port ne contient aucune opération de retrait, de dépôt, de transfert ni de modification du compte (règle absolue
+1, vérifiée par `tests/contract/test_broker_port.py`). Les règles du système (stop qui ne s'élargit jamais, débits,
+chaîne signée) ne sont pas dans le port : le faux terminal accepte ce qu'accepterait le serveur.
+
+`FakeBroker` : compte (démo, concours ou réel simulé, couverture ou compensation déclarée), symboles fournis par le
+test, prix poussés ou rejoués d'un CSV, exécution au marché avec glissement, ordres en attente et échéances, stops et
+objectifs déclenchés, stop-out du courtier, commissions, swaps nocturnes (triple swap), refus du serveur, scénarios
+d'envoi (code imposé, latence, glissement, exécution partielle, réponse perdue, délai dépassé, terminal perdu) et
+déconnexions programmées. Ce n'est pas une reproduction fidèle de XM : ses simplifications sont des hypothèses
+`H-FAKE-*` de `docs/runbook/xm-facts.md`, à confirmer en démo.
 
 ## Passerelle de modèles (lot 3)
 

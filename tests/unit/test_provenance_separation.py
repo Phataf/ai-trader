@@ -1,0 +1,133 @@
+"""Une donnée simulée ne peut pas contaminer les données opérationnelles XM (règle absolue 8).
+
+Quatre barrières, prouvées ici sans modifier aucun contrat figé :
+
+1. la source déclare sa provenance et le faux terminal ne peut pas se dire XM ;
+2. le connecteur refuse de tirer une donnée opérationnelle XM d'une source non XM (``operational_origin``) ;
+3. les contrats opérationnels et de qualification refusent la provenance ``SIMULATED`` ;
+4. le magasin de marché range le simulé à part et n'en rend jamais sans qu'on le nomme.
+"""
+
+from __future__ import annotations
+
+import inspect
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from tests import factories
+from tests.fake_broker_support import FX, START, make_broker, quote
+from traderia.core.contracts import DataOrigin, TradingMode
+from traderia.core.contracts.market import Tick
+from traderia.core.ports import FixedClock
+from traderia.core.provenance import ProvenanceError, operational_origin
+from traderia.mt5.fake_broker import FakeBroker
+from traderia.storage.market import MarketStore
+
+pytestmark = pytest.mark.unit
+
+
+class _DeclaredSource:
+    """Source minimale qui déclare une provenance (tient lieu d'adaptateur vérifié)."""
+
+    def __init__(self, origin: DataOrigin) -> None:
+        self._origin = origin
+
+    @property
+    def data_origin(self) -> DataOrigin:
+        return self._origin
+
+
+# --- 1. la source déclare sa provenance --------------------------------------------------------------------------
+
+
+def test_fake_broker_cannot_claim_to_be_xm() -> None:
+    broker = make_broker()
+    assert broker.data_origin is DataOrigin.SIMULATED
+    with pytest.raises(AttributeError):
+        broker.data_origin = DataOrigin.XM_DEMO  # type: ignore[misc]
+    assert not any("origin" in name for name in inspect.signature(FakeBroker).parameters)
+
+
+# --- 2. le connecteur refuse une source non XM -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("mode", list(TradingMode))
+def test_operational_origin_refuses_the_fake_broker(mode: TradingMode) -> None:
+    with pytest.raises(ProvenanceError, match="SIMULATED"):
+        operational_origin(make_broker(), mode)
+
+
+@pytest.mark.parametrize(
+    ("declared", "mode", "accepted"),
+    [
+        (DataOrigin.XM_DEMO, TradingMode.DEMO, True),
+        (DataOrigin.XM_DEMO, TradingMode.REAL, False),
+        (DataOrigin.XM_REAL, TradingMode.DEMO, False),
+        (DataOrigin.EXTERNAL_HISTORICAL, TradingMode.DEMO, False),
+        (DataOrigin.SIMULATED, TradingMode.DEMO, False),
+    ],
+)
+def test_operational_origin_follows_the_declared_source(
+    declared: DataOrigin, mode: TradingMode, accepted: bool
+) -> None:
+    source = _DeclaredSource(declared)
+    if accepted:
+        assert operational_origin(source, mode) is declared
+    else:
+        with pytest.raises(ProvenanceError):
+            operational_origin(source, mode)
+
+
+# --- 3. les contrats opérationnels refusent le simulé ------------------------------------------------------------
+
+
+def test_operational_contracts_refuse_simulated_data() -> None:
+    with pytest.raises(ValidationError, match="compte XM"):
+        factories.symbol_spec(data_origin=DataOrigin.SIMULATED)
+    with pytest.raises(ValidationError, match="data_origin"):
+        factories.account(data_origin=DataOrigin.SIMULATED)
+
+
+def test_qualification_refuses_simulated_evidence() -> None:
+    with pytest.raises(ValidationError):
+        factories.certificate(data_origins=(DataOrigin.SIMULATED,))
+    with pytest.raises(ValidationError):
+        factories.certificate(data_origins=(DataOrigin.XM_DEMO, DataOrigin.SIMULATED))
+
+
+# --- 4. le magasin de marché sépare les provenances --------------------------------------------------------------
+
+
+def test_fake_broker_ticks_never_reach_xm_reads(tmp_path: Path) -> None:
+    """Chemin complet : ticks du faux terminal -> contrats portant la provenance du port -> magasin -> lecture XM."""
+    clock = FixedClock(START)
+    broker = make_broker(clock)
+    quote(broker, "1.08000", "1.08010")
+    quote(broker, "1.08002", "1.08012")
+    first = broker.ticks_range(FX, 0, 2**50)
+    ticks = [
+        Tick(
+            account_ref="sim-fake-a",
+            symbol=FX,
+            time_msc=t,
+            time_utc=datetime.fromtimestamp(t / 1000, UTC) - timedelta(hours=2),
+            bid=bid,
+            ask=ask,
+            flags=flags,
+            data_origin=broker.data_origin,
+        )
+        for t, bid, ask, flags in zip(first.time_msc, first.bid, first.ask, first.flags, strict=True)
+    ]
+    store = MarketStore(tmp_path / "market", FixedClock(START + timedelta(hours=1)))
+    written = store.write("ticks", ticks)
+    assert written and all("origin=SIMULATED" in p.as_posix() for p in written)
+    later = START + timedelta(hours=1)
+    assert store.as_of("ticks", later, origins=[DataOrigin.XM_DEMO]).num_rows == 0
+    simulated = store.as_of("ticks", later, origins=[DataOrigin.SIMULATED])
+    assert simulated.num_rows == 2
+    assert set(simulated.column("data_origin").to_pylist()) == {"SIMULATED"}
+    assert simulated.column("bid").to_pylist()[0] == Decimal("1.08000")

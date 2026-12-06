@@ -1,0 +1,49 @@
+"""Séparation des provenances (règle absolue 8), dans le noyau pour servir au connecteur comme à la collecte (qui
+n'importe pas ``traderia.mt5``). Proposée par l'ADR 0034 ; adaptée au type d'environnement à son acceptation.
+
+Le connecteur et la collecte ne choisissent jamais la provenance d'une donnée : ils la lisent sur le port
+(``MarketDataPort.data_origin``), qui la déclare sans paramètre de configuration possible :
+
+- ``FakeBroker`` déclare ``SIMULATED`` (propriété en lecture seule, sans option de construction) ;
+- l'adaptateur MetaTrader5 (jalon 1.4) déclare ``XM_DEMO`` seulement après la vérification du compte connecté.
+
+``operational_origin`` est le seul passage vers les contrats opérationnels qui exigent une provenance XM
+(``SymbolSpec``, ``AccountSnapshot``, ``DealRecord``, ``TradeRecord``) : il refuse une source simulée ou externe, et
+une source XM d'un autre mode que celui configuré. Une donnée simulée ne peut donc devenir une mesure XM que si un test
+l'étiquette lui-même, en mémoire ; les magasins la rangent sinon à part (``origin=SIMULATED``) et les lectures
+exigent des provenances nommées.
+"""
+
+from __future__ import annotations
+
+from typing import Protocol
+
+from .contracts.enums import XM_ORIGINS, DataOrigin, TradingMode
+
+
+class OriginSource(Protocol):
+    """Toute source qui déclare sa provenance : ``MarketDataPort``, ``BrokerPort``."""
+
+    @property
+    def data_origin(self) -> DataOrigin: ...
+
+
+class ProvenanceError(RuntimeError):
+    """Une donnée d'une source non XM, ou d'un autre mode, allait devenir une donnée opérationnelle XM."""
+
+
+def expected_xm_origin(mode: TradingMode) -> DataOrigin:
+    return DataOrigin.XM_REAL if mode is TradingMode.REAL else DataOrigin.XM_DEMO
+
+
+def operational_origin(port: OriginSource, mode: TradingMode) -> DataOrigin:
+    """Provenance XM à porter sur les contrats construits depuis ``port`` pour un compte du mode ``mode``.
+
+    Lève ``ProvenanceError`` si le port n'est pas une source XM (``SIMULATED``, ``EXTERNAL_HISTORICAL``) ou si sa
+    provenance ne correspond pas au mode configuré."""
+    declared = port.data_origin
+    if declared not in XM_ORIGINS:
+        raise ProvenanceError(f"source {declared.value} : aucune donnée opérationnelle XM ne peut en être tirée")
+    if declared is not expected_xm_origin(mode):
+        raise ProvenanceError("provenance de la source incohérente avec le mode configuré")
+    return declared

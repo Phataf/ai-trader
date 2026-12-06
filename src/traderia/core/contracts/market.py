@@ -43,6 +43,8 @@ CALC_MODE_BY_RAW: Final = {
 }
 WEEKDAY_BY_RAW: Final = dict(enumerate(Weekday))
 """``ENUM_DAY_OF_WEEK`` : 0 = dimanche ... 6 = samedi."""
+Timeframe = Literal["M1", "M5", "M15", "H1", "D1"]
+"""Unités de temps des barres collectées (``Bar.timeframe``, port courtier, laboratoire). Défini une seule fois ici."""
 
 
 def decode_flags[E](raw: int, table: tuple[tuple[int, E], ...]) -> tuple[E, ...]:
@@ -163,7 +165,7 @@ class Tick(ContractModel):
 class Bar(ContractModel):
     account_ref: AccountRef
     symbol: Symbol
-    timeframe: Literal["M1", "M5", "M15", "H1", "D1"]
+    timeframe: Timeframe
     open_time_utc: UtcDatetime
     open: PositiveDecimal
     high: PositiveDecimal
