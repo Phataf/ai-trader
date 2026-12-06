@@ -112,7 +112,7 @@ source_modules = ["traderia.core"]
 forbidden_modules = [
     "traderia.config", "traderia.vault", "traderia.storage", "traderia.observability", "traderia.mt5",
     "traderia.control", "traderia.strategies", "traderia.cycles", "traderia.notify", "traderia.api", "traderia.cli",
-    "traderia.models_gateway", "traderia.sources", "traderia.agent", "traderia.lab",
+    "traderia.models_gateway", "traderia.sources", "traderia.agent", "traderia.lab", "traderia.collect",
 ]
 
 [[tool.importlinter.contracts]]
@@ -121,7 +121,7 @@ type = "forbidden"
 source_modules = [
     "traderia.core", "traderia.config", "traderia.vault", "traderia.storage", "traderia.observability",
     "traderia.control", "traderia.strategies", "traderia.cycles", "traderia.notify", "traderia.api", "traderia.cli",
-    "traderia.models_gateway", "traderia.sources", "traderia.agent", "traderia.lab",
+    "traderia.models_gateway", "traderia.sources", "traderia.agent", "traderia.lab", "traderia.collect",
 ]
 forbidden_modules = ["MetaTrader5"]
 
@@ -135,14 +135,16 @@ forbidden_modules = ["traderia.mt5", "traderia.vault", "traderia.control", "trad
 name = "Le contrôle ne dépend ni de l'IA ni du connecteur"
 type = "forbidden"
 source_modules = ["traderia.control"]
-forbidden_modules = ["traderia.agent", "traderia.lab", "traderia.models_gateway", "traderia.sources", "traderia.mt5"]
+forbidden_modules = [
+    "traderia.agent", "traderia.lab", "traderia.models_gateway", "traderia.sources", "traderia.mt5", "traderia.collect",
+]
 
 [[tool.importlinter.contracts]]
 name = "Seuls le connecteur, le contrôle, la CLI, les notifications, la passerelle de modèles et les sources lisent le coffre-fort"
 type = "forbidden"
 source_modules = [
     "traderia.core", "traderia.config", "traderia.storage", "traderia.observability", "traderia.strategies",
-    "traderia.cycles", "traderia.api", "traderia.agent", "traderia.lab",
+    "traderia.cycles", "traderia.api", "traderia.agent", "traderia.lab", "traderia.collect",
 ]
 forbidden_modules = ["traderia.vault"]
 
@@ -153,7 +155,7 @@ source_modules = ["traderia.vault"]
 forbidden_modules = [
     "traderia.config", "traderia.storage", "traderia.observability", "traderia.mt5", "traderia.control",
     "traderia.strategies", "traderia.cycles", "traderia.notify", "traderia.api", "traderia.cli",
-    "traderia.models_gateway", "traderia.sources", "traderia.agent", "traderia.lab",
+    "traderia.models_gateway", "traderia.sources", "traderia.agent", "traderia.lab", "traderia.collect",
 ]
 
 [[tool.importlinter.contracts]]
@@ -161,3 +163,18 @@ name = "L'API et l'interface ne passent jamais d'ordre directement"
 type = "forbidden"
 source_modules = ["traderia.api"]
 forbidden_modules = ["traderia.mt5"]
+
+[[tool.importlinter.contracts]]
+name = "La collecte lit le marché par les ports du noyau : ni connecteur, ni coffre-fort, ni contrôle, ni IA"
+type = "forbidden"
+source_modules = ["traderia.collect"]
+forbidden_modules = [
+    "traderia.mt5", "traderia.vault", "traderia.control", "traderia.agent", "traderia.lab",
+    "traderia.models_gateway", "traderia.sources", "traderia.notify", "traderia.api",
+]
+
+[[tool.importlinter.contracts]]
+name = "L'IA, les sources et l'interface ne pilotent pas la collecte"
+type = "forbidden"
+source_modules = ["traderia.agent", "traderia.models_gateway", "traderia.sources", "traderia.api"]
+forbidden_modules = ["traderia.collect"]

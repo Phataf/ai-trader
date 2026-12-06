@@ -74,5 +74,6 @@ multi-fournisseurs, gestionnaire de sources évolutif, interface complète et co
 - Les contrats du noyau sont figés au jalon 1.0 ; un chantier qui a besoin d'un changement de contrat le propose par
   ADR, le propriétaire arbitre, puis tous les chantiers se rebasent.
 - Intégration sur la branche principale par pull request, CI verte, revue du propriétaire.
-- Un prompt par lot dans `prompts/` ; le prompt du lot 1 est prêt ; ceux des lots 2 à 4 seront rédigés à la fin du
-  jalon 1.2, quand le socle de stockage sera en place.
+- Un prompt par chantier dans `prompts/CHANTIER-*.md` (2026-12-06) : chantier 1 pour les jalons 1.3 à 1.12, chantiers
+  2 à 4 pour les lots 2 à 4 (jalons 2.1 à 2.8, 3.1 à 3.8, 4.1 à 4.7). Attribution, fichiers et intégration :
+  `docs/chantiers/COORDINATION.md` ; lancement : `docs/chantiers/README.md`.

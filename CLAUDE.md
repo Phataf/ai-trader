@@ -65,6 +65,7 @@ src/traderia/vault/       coffre-fort (DPAPI)
 src/traderia/storage/     PostgreSQL, files, audit, Parquet et DuckDB
 src/traderia/observability/ journaux structurés, rédaction, métriques
 src/traderia/mt5/         connecteur MT5 : seul à importer MetaTrader5 ; FakeBroker
+src/traderia/collect/     collecte des données XM par les ports du noyau (jalon 1.5)
 src/traderia/control/     Risk Engine, Compliance Engine, commandes signées, arrêt d'urgence, porte statistique
 src/traderia/strategies/  stratégies déterministes (intentions seulement)
 src/traderia/cycles/      gestionnaire de cycles configurable, objectifs, bénéfices, mandats en ombre, rapports
@@ -83,6 +84,7 @@ research/sim_v2/          simulations reproductibles du cadrage (cycles d'une se
 research/sim_v3/          simulations multi-horizons (1 semaine à 3 mois), politiques de bénéfices, économie
 ops/                      services Windows, sauvegardes, supervision
 docs/                     référence, ADR, contrats, règles, tests, critères, roadmap, runbook, rapports
+docs/chantiers/           dossier de lancement, coordination, état de chaque chantier parallèle
 prompts/                  prompts des lots
 tests/                    contract, unit, integration, fault, demo
 ```

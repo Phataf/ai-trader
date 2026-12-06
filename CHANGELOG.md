@@ -1,5 +1,20 @@
 # Journal des modifications
 
+## [Non publié] — lancement des chantiers parallèles
+
+- Jalon 1.2 clos : PR n°7 fusionnée le 2026-12-06 (`cf98422`) ; CI de `main` verte, 100 tests PostgreSQL exécutés
+  par `integration-pg` (aucun ignoré).
+- Paquet `traderia.collect` créé (vide) et intégré aux contrats `import-linter` : il n'importe ni `MetaTrader5`, ni
+  le connecteur, ni le coffre-fort, ni le contrôle, ni l'IA ; l'IA, les sources et l'API ne l'importent pas
+  (9 contrats).
+- Prompts définitifs des chantiers 1 à 4 ; le chantier 1 couvre tout le reste du lot 1 (1.3 à 1.12, dont 1.6 qui
+  n'était attribué à aucun chantier) ; jalons 2.1 à 2.8, 3.1 à 3.8 et 4.1 à 4.7 définis.
+- `docs/chantiers/` : dossier de lancement, plan de coordination (attribution de tous les jalons, fichiers attribués,
+  registre des migrations, interfaces critiques contrôle et IA, intégration, modèles Claude, ressources) et fichiers
+  d'état par chantier.
+- Procédure officielle d'installation de MetaTrader 5 et MetaEditor (`docs/runbook/install-poste-dev.md` §1).
+- Étude du stockage externe des points de contrôle pour le VPS (`docs/reports/2026-12-06-etude-checkpoints-vps.md`).
+
 ## [Non publié] — jalon 1.2 du lot 1
 
 - PostgreSQL 16 en Docker (`traderia-pg16`, `127.0.0.1:5434`, volume dédié, image épinglée par empreinte, 1 Go,

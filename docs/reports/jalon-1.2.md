@@ -200,6 +200,11 @@ PR n°7 `lot1/jalon-1.2` → `main` (https://github.com/Phataf/ai-trader/pull/7)
 `integration-pg`. Le nouveau job n'est pas encore exigé par l'ensemble de règles `main-protegee` : l'ajouter aux
 contrôles requis est une décision du propriétaire (`docs/runbook/protection-branche-main.md`).
 
+**Clôture (2026-12-06)** : PR n°7 fusionnée par le propriétaire (`cf98422`) ; les quatre contrôles requis étaient
+verts sur `45f34ed`, et la CI de `main` est verte sur `cf98422` (`integration-pg` : 100 tests PostgreSQL exécutés,
+aucun ignoré). Le jalon 1.2 est clos. Les prompts et le plan des chantiers de la section suivante sont remplacés par
+`docs/chantiers/` et les versions définitives de `prompts/CHANTIER-*.md`.
+
 ## 12. Chantiers parallèles
 
 ### Interfaces stabilisées
