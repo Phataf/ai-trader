@@ -17,10 +17,11 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # Node 24 (2026-12-06) : checkout v7.0.1 et setup-uv v10.4.2, empreintes et signatures vérifiées
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@e92bafb6253dcd438e0484186d7669ea7a8ca1cc # v6.4.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv python install 3.13
       # --locked : échoue si uv.lock ne correspond plus à pyproject.toml (jamais de résolution implicite en CI)
       - run: uv sync --locked --all-extras --group dev
@@ -32,6 +33,14 @@ jobs:
       - run: uv run --locked pytest -m "not demo" --cov --cov-report=term-missing --cov-report=json
       # 95 % des branches sur les moteurs de contrôle et la passerelle dès qu'ils contiennent du code
       - run: uv run --locked python scripts/check_branch_coverage.py coverage.json
+      # Échecs conservés en JSON expurgé par tests/failure_capture.py ; publiés seulement si le job échoue.
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-failures-${{ matrix.os }}-${{ github.run_attempt }}
+          path: test-artifacts/failures/
+          if-no-files-found: ignore
+          retention-days: 14
 
   # Contrôle obligatoire de main (ensemble de règles) : ne pas renommer ce job sans mettre à jour la protection.
   # gitleaks-action v3 (moteur Node 24) et checkout v6, selon la note de migration officielle de gitleaks-action ;

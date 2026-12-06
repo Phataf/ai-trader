@@ -99,10 +99,14 @@ class SecretScrubber:
         return text
 
 
-def _scrub_text(text: str, scrubber: SecretScrubber | None) -> str:
+def scrub_text(text: str, scrubber: SecretScrubber | None = None) -> str:
+    """Masque dans un texte libre les motifs de secrets connus et les secrets enregistrés (traces, rapports)."""
     for kind, pattern in _PATTERNS:
         text = pattern.sub(f"[REDACTED:{kind}]", text)
     return scrubber.scrub(text) if scrubber is not None else text
+
+
+_scrub_text = scrub_text
 
 
 def redact_value(key: str, value: Any, scrubber: SecretScrubber | None = None) -> Any:  # noqa: PLR0911

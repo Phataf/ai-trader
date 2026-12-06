@@ -233,3 +233,57 @@ def test_global_budget_decrease_is_immediate_increase_delayed(tmp_path: Path) ->
     entry = register(reg, budget(3, 150), now=t1 + timedelta(hours=1))
     assert entry.effective_at == t1 + timedelta(hours=1) + DAY
     assert reg.active("owner-real", t1 + timedelta(hours=2)).total_usd == 80  # type: ignore[union-attr]
+
+
+def test_registration_survives_an_anchor_write_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "m.jsonl"
+
+    def refuse(src: str, dst: object) -> None:
+        raise PermissionError(13, "Accès refusé", str(dst))
+
+    with monkeypatch.context() as patch:
+        patch.setattr("traderia.storage.chained_log.os.replace", refuse)
+        patch.setattr("traderia.storage.chained_log.time.sleep", lambda _s: None)
+        envelope = signed(v(1))
+        mandate_registry(path).register(envelope, KEYS, now=NOW)
+    restarted = mandate_registry(path)  # redémarrage
+    assert restarted.latest("m1-demo").version == 1  # type: ignore[union-attr]
+    with pytest.raises(RegistryRefusedError, match="rejeu"):
+        restarted.register(envelope, KEYS, now=NOW + timedelta(minutes=1))
+
+
+def test_concurrent_processes_register_a_replayed_envelope_only_once(tmp_path: Path) -> None:
+    import base64  # noqa: PLC0415
+    import subprocess  # noqa: PLC0415
+    import sys  # noqa: PLC0415
+
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat  # noqa: PLC0415
+
+    keys = tmp_path / "keys"
+    keys.mkdir()
+    raw = OWNER.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    (keys / "owner-2026.pub").write_text(base64.b64encode(raw).decode(), encoding="ascii")
+    (tmp_path / "m.json").write_text(signed(v(1)).model_dump_json(), encoding="utf-8")
+    script = (
+        "import sys; from pathlib import Path; from datetime import datetime\n"
+        "from traderia.config import load_envelope, load_public_keys\n"
+        "from traderia.control.registry import mandate_registry, RegistryRefusedError\n"
+        "d = Path(sys.argv[1]); now = datetime.fromisoformat(sys.argv[2])\n"
+        "try:\n"
+        "    reg = mandate_registry(d / 'reg.jsonl')\n"
+        "    reg.register(load_envelope(d / 'm.json'), load_public_keys(d / 'keys'), now=now)\n"
+        "    print('ACCEPTED')\n"
+        "except RegistryRefusedError as exc:\n"
+        "    print('REFUSED', exc)\n"
+    )
+    repo = Path(__file__).resolve().parents[2]
+    procs = [
+        subprocess.Popen(  # noqa: S603
+            [sys.executable, "-c", script, str(tmp_path), NOW.isoformat()], cwd=repo, stdout=subprocess.PIPE, text=True
+        )
+        for _ in range(4)
+    ]
+    outputs = [p.communicate(timeout=120)[0].strip() for p in procs]
+    assert all(p.returncode == 0 for p in procs), outputs
+    assert sorted(o.split()[0] for o in outputs) == ["ACCEPTED", "REFUSED", "REFUSED", "REFUSED"], outputs
+    assert len(mandate_registry(tmp_path / "reg.jsonl").entries()) == 1

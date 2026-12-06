@@ -4,6 +4,7 @@ concurrence entre processus."""
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from functools import partial
@@ -121,3 +122,44 @@ def test_lagging_head_anchor_is_tolerated_and_caught_up(tmp_path: Path) -> None:
     assert len(log.read()) == 4
     log.append(lambda _r: body(4))
     assert json.loads(head.read_bytes())["seq"] == 4
+
+
+def _flaky_replace(monkeypatch: pytest.MonkeyPatch, failures: int | None) -> list[int]:
+    """``os.replace`` refusé ``failures`` fois (None : toujours), comme quand un antivirus tient la cible."""
+    calls = [0]
+    real = os.replace
+
+    def replace(src: str, dst: object) -> None:
+        calls[0] += 1
+        if failures is None or calls[0] <= failures:
+            raise PermissionError(13, "Accès refusé", str(dst))
+        real(src, dst)  # type: ignore[arg-type]
+
+    monkeypatch.setattr("traderia.storage.chained_log.os.replace", replace)
+    monkeypatch.setattr("traderia.storage.chained_log.time.sleep", lambda _s: None)
+    return calls
+
+
+def test_transient_replace_failures_are_retried(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "log.jsonl"
+    log = filled(path, 1)
+    calls = _flaky_replace(monkeypatch, failures=3)
+    log.append(lambda _r: body(1))
+    assert calls[0] == 4
+    assert json.loads(path.with_name(path.name + ".head").read_bytes())["seq"] == 1
+
+
+def test_persistent_replace_failure_never_loses_a_confirmed_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "log.jsonl"
+    log = filled(path, 2)
+    _flaky_replace(monkeypatch, failures=None)
+    record = log.append(lambda _r: body(2))  # confirmé : la ligne est durable même si l'ancre n'a pas suivi
+    assert record.seq == 2
+    leftovers = [p for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
+    assert leftovers == [], "aucun fichier temporaire abandonné"
+    monkeypatch.undo()
+    assert [r.seq for r in ChainedLog(path).read()] == [0, 1, 2]
+    log.append(lambda _r: body(3))
+    assert json.loads(path.with_name(path.name + ".head").read_bytes())["seq"] == 3

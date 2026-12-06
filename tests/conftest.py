@@ -3,6 +3,7 @@
 - Réseau coupé par défaut (pytest-socket), sauf la boucle locale.
 - Les tests marqués demo exigent --demo-account=xm-demo-... et Windows ; ils ne tournent jamais en CI.
 - Aucun test ne peut viser un compte réel.
+- Tout échec est conservé en JSON expurgé dans test-artifacts/failures/ (tests/failure_capture.py).
 """
 
 from __future__ import annotations
@@ -10,6 +11,8 @@ from __future__ import annotations
 import sys
 
 import pytest
+
+from tests.failure_capture import pytest_runtest_makereport  # noqa: F401 - conservation des échecs
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
