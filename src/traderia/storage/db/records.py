@@ -18,6 +18,7 @@ import json
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Final
 
 from sqlalchemy import Connection, Engine, text
@@ -529,6 +530,33 @@ class ContractStore:
                 {name: key[name] for name in names},
             ).first()
         return None if row is None else _load(cls, row.payload, row.payload_sha256, spec.table)
+
+    def symbol_spec_as_of(self, account_ref: str, symbol: str, at: datetime) -> SymbolSpec | None:
+        """Dernière spécification relevée au plus tard à ``at`` : jamais une valeur relevée après (anticipation)."""
+        with self._engine.connect() as connection:
+            row = connection.execute(
+                text(
+                    "SELECT payload, payload_sha256 FROM tia.symbol_specs WHERE account_ref = :a AND symbol = :s "
+                    "AND captured_at <= :at ORDER BY captured_at DESC LIMIT 1"
+                ),
+                {"a": account_ref, "s": symbol, "at": at},
+            ).first()
+        return None if row is None else _load(SymbolSpec, row.payload, row.payload_sha256, "symbol_specs")
+
+    def calendar_as_of(self, at: datetime, start: datetime, end: datetime) -> list[CalendarEvent]:
+        """Événements prévus entre ``start`` et ``end``, dans la dernière version relevée au plus tard à ``at`` : une
+        valeur publiée (``actual``) ou révisée après ``at`` n'est jamais visible."""
+        with self._engine.connect() as connection:
+            rows = connection.execute(
+                text(
+                    "SELECT DISTINCT ON (value_id) payload, payload_sha256 FROM tia.calendar_events "
+                    "WHERE captured_at <= :at AND event_time_utc >= :start AND event_time_utc < :end "
+                    "ORDER BY value_id, captured_at DESC"
+                ),
+                {"at": at, "start": start, "end": end},
+            ).all()
+        events = [_load(CalendarEvent, row.payload, row.payload_sha256, "calendar_events") for row in rows]
+        return sorted(events, key=lambda event: (event.time_utc, event.value_id))
 
     def ledger(self, account_ref: str, mandate_id: str) -> list[LedgerEntry]:
         """Chaîne comptable complète, revérifiée (séquence, chaînage, empreintes)."""

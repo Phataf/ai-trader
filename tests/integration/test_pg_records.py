@@ -14,7 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from tests.contract.test_ledger import closure
-from tests.factories import NOW, command, intent, management
+from tests.factories import NOW, command, intent, management, symbol_spec
 from tests.pg_support import PgTestDatabase
 from traderia.core.contracts import (
     CheckResult,
@@ -29,6 +29,7 @@ from traderia.core.contracts import (
     TradingMode,
 )
 from traderia.core.contracts.enums import CommandStatus
+from traderia.core.contracts.market import CalendarEvent
 from traderia.core.ids import order_comment, uuid7
 from traderia.core.ports import FixedClock
 from traderia.core.signing import chain_hash
@@ -248,3 +249,42 @@ def test_a_cycle_closes_once(pg_db: PgTestDatabase) -> None:
             connection.execute(text("SELECT count(*) FROM tia.cycles WHERE cycle_id = :c"), {"c": cycle}).scalar_one()
             == 1
         )
+
+
+# --- métadonnées de marché à une date (anticipation) ---------------------------------------------------------
+
+
+def test_symbol_specs_and_calendar_are_read_as_of_a_date(pg_db: PgTestDatabase) -> None:
+    exec_ = ContractStore(pg_db.as_role("tia_exec"))
+    symbol = "S" + uuid4().hex[:8].upper()
+    old = symbol_spec(symbol=symbol, captured_at=NOW - timedelta(days=2), stops_level_points=10)
+    new = symbol_spec(symbol=symbol, captured_at=NOW, stops_level_points=40)
+    for item in (old, new):
+        exec_.put(item)
+    assert exec_.symbol_spec_as_of("xm-demo-a", symbol, NOW - timedelta(days=1)) == old
+    assert exec_.symbol_spec_as_of("xm-demo-a", symbol, NOW) == new
+    assert exec_.symbol_spec_as_of("xm-demo-a", symbol, NOW - timedelta(days=3)) is None
+
+    value_id = int(uuid4().int % 1_000_000_000) + 1
+    release = NOW + timedelta(hours=2)
+    base: dict[str, Any] = dict(
+        value_id=value_id,
+        event_id=840_010_001,
+        country_code="US",
+        currency="USD",
+        name="Indicateur fictif",
+        importance="HIGH",
+        time_utc=release,
+        forecast=Decimal("1.5"),
+    )
+    before = CalendarEvent.model_validate({**base, "captured_at": NOW})
+    after = CalendarEvent.model_validate(
+        {**base, "captured_at": release + timedelta(minutes=1), "actual": Decimal("2.1")}
+    )
+    for event in (before, after):
+        exec_.put(event)
+    window = (NOW, NOW + timedelta(days=1))
+    [seen_before] = [e for e in exec_.calendar_as_of(release, *window) if e.value_id == value_id]
+    assert seen_before.actual is None  # le chiffre publié n'existe pas encore à cette date
+    [seen_after] = [e for e in exec_.calendar_as_of(release + timedelta(minutes=5), *window) if e.value_id == value_id]
+    assert seen_after.actual == Decimal("2.1")
