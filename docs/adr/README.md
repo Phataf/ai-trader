@@ -25,15 +25,15 @@ Format : contexte, décision, conséquences, alternatives écartées. Une ADR ac
 | 0019 | [Frugalité des appels d'IA et des agents](0019-frugalite-des-appels-d-ia-et-des-agents.md) | Acceptée |
 | 0020 | [Cycles financiers configurables et notions de temps indépendantes](0020-cycles-financiers-configurables-et-notions-de-temps-independantes.md) | Acceptée, précisée par 0025 et 0028 |
 | 0021 | [Gestion des bénéfices et capital de dimensionnement plafonné](0021-gestion-des-benefices-et-capital-de-dimensionnement-plafonne.md) | Acceptée, précisée par 0025 et 0028 |
-| 0022 | [Évolution des contrats avant le gel (C1 à C8)](0022-evolution-des-contrats-avant-le-gel.md) | Proposée (acceptation au gel du jalon 1.0) |
-| 0023 | [Forme canonique, signatures, anti-rejeu et rotation des clés](0023-canonicalisation-signatures-anti-rejeu-et-rotation-des-cles.md) | Proposée (acceptation au gel du jalon 1.0) |
-| 0024 | [Limites hiérarchiques des requêtes au courtier](0024-limites-hierarchiques-des-requetes.md) | Proposée (acceptation au gel du jalon 1.0) |
-| 0025 | [Registre comptable en ajout seul ; cycles comme vues](0025-registre-comptable-en-ajout-seul.md) | Proposée (acceptation au gel du jalon 1.0) |
-| 0026 | [Double verrou du mode réel](0026-double-verrou-du-mode-reel.md) | Proposée (acceptation au gel du jalon 1.0) |
-| 0027 | [Gardien MQL5 rattaché au mandat signé](0027-gardien-mql5-rattache-au-mandat-signe.md) | Proposée (acceptation au gel du jalon 1.0) |
-| 0028 | [Comportement à l'objectif atteint et aux limites de perte](0028-objectifs-atteints-et-limites-de-perte.md) | Proposée (acceptation au gel du jalon 1.0) |
-| 0029 | [Environnement de développement local](0029-environnement-de-developpement-local.md) | Proposée (acceptation au gel du jalon 1.0) |
-| 0030 | [Expériences indépendantes, budget global de perte du réel et vue consolidée](0030-experiences-independantes-budget-global-du-reel-et-vue-consolidee.md) | Proposée (acceptation au gel du jalon 1.0) |
+| 0022 | [Évolution des contrats avant le gel (C1 à C8)](0022-evolution-des-contrats-avant-le-gel.md) | Acceptée |
+| 0023 | [Forme canonique, signatures, anti-rejeu et rotation des clés](0023-canonicalisation-signatures-anti-rejeu-et-rotation-des-cles.md) | Acceptée |
+| 0024 | [Limites hiérarchiques des requêtes au courtier](0024-limites-hierarchiques-des-requetes.md) | Acceptée |
+| 0025 | [Registre comptable en ajout seul ; cycles comme vues](0025-registre-comptable-en-ajout-seul.md) | Acceptée |
+| 0026 | [Double verrou du mode réel](0026-double-verrou-du-mode-reel.md) | Acceptée |
+| 0027 | [Gardien MQL5 rattaché au mandat signé](0027-gardien-mql5-rattache-au-mandat-signe.md) | Acceptée |
+| 0028 | [Comportement à l'objectif atteint et aux limites de perte](0028-objectifs-atteints-et-limites-de-perte.md) | Acceptée |
+| 0029 | [Environnement de développement local](0029-environnement-de-developpement-local.md) | Acceptée |
+| 0030 | [Expériences indépendantes, budget global de perte du réel et vue consolidée](0030-experiences-independantes-budget-global-du-reel-et-vue-consolidee.md) | Acceptée |
 
 Les numéros 0026 à 0029 ont été reconstitués lors de la reprise sur le poste local : le texte d'origine d'une ADR 0026
 mentionnée par l'audit en ligne n'a jamais été transmis (`docs/reports/2026-12-06-audit-claude-code-online.md`).

@@ -1,9 +1,20 @@
 # Journal des modifications
 
-## [Non publié] — jalon 1.0 du lot 1 (deviendra 0.3.0 au gel des contrats)
+## 0.3.0 — contrats v1 figés, jalon 1.0 du lot 1 (2026-12-06)
 
 Corrections de l'audit réalisé dans Claude Code Online (`docs/reports/2026-12-06-audit-claude-code-online.md`),
-intégrées avant le gel. En attente de validation au point d'arrêt du jalon 1.0.
+intégrées avant le gel, puis revue avant gel et finalisation. Gel des contrats v1 et acceptation des ADR 0022 à 0030
+validés par le propriétaire le 2026-12-06, après une CI verte (Linux, Windows, Gitleaks) sur le dernier commit de la
+PR n°3.
+
+- **Figés** : les 55 modèles de `FROZEN_V1`. Toute modification exige désormais une ADR et une nouvelle version du
+  contrat.
+- **Non figés** : les 15 brouillons de `DRAFT_V0` (`models`, `sources`, `lab`, `portfolio`), figés plus tard (lots 2
+  et 3, rapports consolidés).
+- 0.3.0 est la version du projet ; le format des contrats reste en version 1 (`CONTRACT_VERSION`).
+- `main` est protégée par un ensemble de règles : PR obligatoire, contrôles verts sur le dernier commit, branche à
+  jour, ni force-push ni suppression, aucun contournement.
+- Budgets des expériences A, B et C confirmés : 100 USD de capital virtuel et 100 USD de budget de perte chacune.
 
 - C1 : `ManagementCommand` signée (resserrer le stop, clôture partielle ou totale, annulation d'un ordre en attente,
   fermetures d'urgence) ; le stop ne peut que se resserrer ; voie d'exception du gardien documentée.

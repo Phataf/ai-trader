@@ -9,9 +9,12 @@ que le code impose ou que les composants doivent vérifier.
 - Modèles immuables ; tout champ inconnu est refusé ; horodatages UTC à fuseau explicite ; `Decimal` pour prix,
   volumes et montants ; identifiants UUIDv7.
 - Maturité : `orders`, `journal`, `account`, `ledger`, `market`, `control`, `cycles`, `documents`, `compliance`,
-  `guardian`, `events` sont en **v1** (`FROZEN_V1`, 55 modèles), figés au point d'arrêt du jalon 1.0 du lot 1 ;
-  `models`, `sources`, `lab` sont des **brouillons v0** (`DRAFT_V0`, 15 modèles avec `portfolio`), figés au début
-  des lots 2 et 3 ; `portfolio` est figé avec les rapports consolidés (ADR 0030).
+  `guardian`, `events` sont en **v1** (`FROZEN_V1`, 55 modèles), **figés depuis le 2026-12-06 (version 0.3.0 du
+  projet)** ; `models`, `sources`, `lab` et `portfolio` sont des **brouillons v0** (`DRAFT_V0`, 15 modèles), **non
+  figés** : ils peuvent encore changer sans ADR de rupture, et sont figés au début des lots 2 et 3 (`portfolio` avec
+  les rapports consolidés, ADR 0030). Trois notions distinctes : la **version du format** d'un contrat
+  (`CONTRACT_VERSION`, aujourd'hui 1 pour tous, signée avec les documents) ; son **état de validation** (figé dans
+  `FROZEN_V1`, brouillon dans `DRAFT_V0`) ; la **version du projet** (0.3.0). Seul `FROZEN_V1` est gelé.
   Corrections C1 à C8 intégrées avant le gel : ADR 0022.
 - Signatures : forme canonique, en-tête signé (type, version, clé), enveloppe Ed25519 vérifiée avant lecture, rotation
   par `key_id` : ADR 0023 (`traderia.core.signing`).

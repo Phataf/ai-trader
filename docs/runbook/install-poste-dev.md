@@ -81,6 +81,10 @@ du dépôt se fait avec `gitleaks git` (historique) et `gitleaks git --pre-commi
 
 ## 3. PostgreSQL 16 dans Docker (sans toucher à PostgreSQL 18)
 
+**Confirmé définitivement par le propriétaire (2026-12-06)** : PostgreSQL 16 dans Docker, port local 5434, volume
+dédié, image épinglée par empreinte, 1 Go de mémoire et 2 processeurs au départ. PostgreSQL 18 et les autres
+projets restent inchangés. Démarrage au jalon 1.2, après une nouvelle vérification du port.
+
 Fichier : `ops/dev/docker-compose.yml` (image officielle `postgres:16.15` épinglée par empreinte, écoute sur
 `127.0.0.1:5434` par défaut, 1 Go et 2 processeurs au plus, projet `traderia-dev`, conteneur `traderia-pg16`, volume
 nommé propre au projet). Le service PostgreSQL 18 reste sur son port et n'est ni arrêté ni modifié.
@@ -120,7 +124,12 @@ docker compose -f ops/dev/docker-compose.yml up -d
 `SELECT version();` renvoie PostgreSQL 16.15. Arrêt : `docker compose -f ops/dev/docker-compose.yml stop`. La commande
 `down -v`, qui efface les données, n'est jamais lancée sans accord.
 
-## 4. Docker Desktop et WSL2 (principe validé, rien n'est appliqué)
+## 4. Docker Desktop et WSL2 (paramètres validés, application reportée avant le jalon 1.2)
+
+**Décision définitive (2026-12-06)** : 6 Go, 4 processeurs, 2 Go d'échange, récupération automatique de la mémoire si
+compatible. **Application reportée** : avant le jalon 1.2, quand les services Docker seront nécessaires, après
+vérification par le propriétaire de ses autres projets actifs. La sauvegarde et les procédures ci-dessous sont
+conservées ; aucun redémarrage de WSL2 ou de Docker sans son accord explicite.
 
 **Décision du propriétaire (2026-12-06)** : principe validé pour 6 Go de mémoire, 4 processeurs, 2 Go d'échange et la
 récupération automatique de la mémoire. Conditions :

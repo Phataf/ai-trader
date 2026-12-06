@@ -186,7 +186,7 @@ def test_three_independent_demo_experiments_have_their_own_account_capital_and_b
         assert m.account_refs == (account,)
         assert m.allowed_approaches == (approach,)
         assert m.cycle.capital_reference == Decimal("100")
-        assert m.loss_budget.total_usd is not None
+        assert m.loss_budget.total_usd == Decimal("100"), "budget de perte confirmé par le propriétaire"
     accounts = [a for m in found.values() for a in m.account_refs]
     assert len(accounts) == len(set(accounts)), "aucun compte partagé entre expériences"
 

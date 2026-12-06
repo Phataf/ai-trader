@@ -1,7 +1,6 @@
 # ADR 0030 — Expériences de démo indépendantes, budget global de perte du réel et vue consolidée
 
-Statut : proposée, 2026-12-06. Principes fixés par le propriétaire le 2026-12-06 ; acceptation au point d'arrêt du
-jalon 1.0 (gel des contrats), avec les ADR 0022 à 0029.
+Statut : acceptée, 2026-12-06 (gel des contrats v1 validé par le propriétaire, version 0.3.0).
 
 Précise les ADR 0020, 0021 et 0025, et REFERENCE §20.1.
 
@@ -26,9 +25,21 @@ pour additionner leurs budgets de perte au-delà de ce que le propriétaire acce
    | Trader B | `xm-demo-b` | `HYBRID` | `hybrid-demo` |
    | Trader C | `xm-demo-c` | `AGENT` | `agent-demo` |
 
-   Aucun capital, budget ou verrou n'est mutualisé entre expériences. Les budgets de 100 USD des exemples sont à
-   confirmer par le propriétaire. Il n'existe pas de budget global de démo ; la vue consolidée informe, elle ne
-   bloque rien.
+   Aucun capital, budget, position, décision ou verrou n'est mutualisé entre expériences. Paramètres confirmés par
+   le propriétaire le 2026-12-06 : **100 USD de capital virtuel de référence et 100 USD de budget de perte maximal**
+   pour chacune. Il n'existe pas de budget global de démo ; la vue consolidée informe, elle ne bloque rien. Une
+   remise à niveau virtuelle n'a lieu que si le mandat la prévoit et conserve tout l'historique : le registre est en
+   ajout seul et le budget consommé n'est jamais reconstitué (ADR 0025).
+
+   **Comparabilité.** Pour mesurer la valeur ajoutée réelle de chaque approche, les trois expériences partagent :
+   - le même capital, le même budget de perte et le même risque par trade ;
+   - la même période de mesure et le même type de compte ;
+   - le même modèle de coûts et les mêmes fenêtres d'évaluation (`config/control/evaluation_windows.yaml`).
+
+   La comparaison se fait sur un sous-ensemble commun d'instruments et d'horizons, et chaque écart de mandat
+   (univers, cycle, positions simultanées) est déclaré dans le rapport consolidé. Les mandats d'exemple actuels
+   diffèrent encore sur le cycle, l'univers et le nombre de positions. Ils sont à aligner, sur décision du
+   propriétaire, avant la signature des mandats de démo.
 2. **Budget global de perte du réel** (`GlobalLossBudget`, contrat v1, signé par une clé `owner-*`). Il ne nomme aucun
    mandat et couvre d'office tous les mandats réels, présents et futurs. `real_loss_budget_refusals` refuse :
    - un mandat réel sans budget global signé ;

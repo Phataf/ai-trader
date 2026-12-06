@@ -30,7 +30,7 @@ holding:
 reporting:
   reports: [WEEKLY, MONTHLY]
 loss_budget:
-  total_usd: "100"            # exemple à confirmer par le propriétaire : budget propre à l'expérience B
+  total_usd: "100"            # confirmé par le propriétaire (2026-12-06) : budget propre à l'expérience B
 allowed_asset_classes: [FX_MAJOR, METAL]
 allowed_approaches: [HYBRID]
 # La signature n'est pas dans ce fichier : la CLI produit une enveloppe signée (ADR 0023), clé owner-2026.

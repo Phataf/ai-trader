@@ -1,8 +1,8 @@
 # Revue finale avant le gel des contrats (jalon 1.0)
 
 Date : 2026-12-06. Branche : `lot1/jalon-1.0-contrats`. Demandée par le propriétaire après lecture du rapport
-`jalon-1.0.md`. Aucun élément du jalon 1.1 n'est commencé ; le gel, l'acceptation des ADR, la version 0.3.0 et la
-fusion attendent la décision du propriétaire.
+`jalon-1.0.md`. Aucun élément du jalon 1.1 n'est commencé. Le gel, l'acceptation des ADR 0022 à 0030 et la version 0.3.0 ont été
+validés par le propriétaire le 2026-12-06 (§14) ; la fusion de la PR du gel lui revient.
 
 Convention : **[contrat]** = garanti dès maintenant par la validation des modèles et prouvé par un test exécuté ;
 **[moteur]** = exigence qui ne sera garantie que par l'implémentation d'un moteur opérationnel, à démontrer au jalon
@@ -321,4 +321,73 @@ La CI de la PR n°3 est consignée dans le compte rendu au propriétaire et sera
 - AC1-01 : satisfait pour les commits fusionnés ; à reconfirmer sur le dernier commit de la PR n°3.
 - AC1-02 : satisfait, sauf l'acte de gel lui-même.
 - Les autres critères gardent l'état du §9.
+
+## 14. Gel des contrats et version 0.3.0 (validation définitive du 2026-12-06)
+
+**Condition du gel.** Le propriétaire exigeait la CI verte de la PR n°3. Les trois contrôles étaient réussis sur son
+dernier commit `48574b2` (exécution 47649991899 : Gitleaks 12:34:11, Linux 12:34:23, Windows 12:34:45). La PR a
+ensuite été fusionnée par le propriétaire à 13:11:59 UTC (`94c3a1b`). La CI de `main` après fusion est verte
+(exécution 47653568236).
+
+**Protection de `main`.** L'ensemble de règles `main-protegee` (identifiant 28869258) est appliqué sur autorisation
+du propriétaire :
+- PR obligatoire, fils résolus ;
+- `quality (ubuntu-latest)`, `quality (windows-latest)` et `secrets-scan` requis, rattachés à GitHub Actions, sur
+  le dernier commit d'une branche à jour ;
+- ni force-push ni suppression ;
+- `bypass_actors` vide (`current_user_can_bypass: never`) ;
+- **aucune approbation exigée**. Le paramètre `require_extra_approval_for_unattributed_changes`, activé d'office par
+  GitHub, a été désactivé.
+
+Le propriétaire unique peut donc toujours fusionner une PR verte et à jour, et rester maître de l'ensemble de règles.
+
+**Visibilité.** Le dépôt est public. Le passage en privé est demandé. Sur GitHub Free, les branches protégées d'un
+dépôt privé relèvent de GitHub Pro : les options A à D sont présentées dans `docs/runbook/protection-branche-main.md`,
+et rien n'est changé sans un choix du propriétaire.
+
+**Application du gel.**
+- Le stash `stash@{0}` (« freeze-0.3.0 », `fa9fb20`, base `dc79b0c`) ne touchait ni contrat, ni schéma, ni test :
+  seulement les statuts d'ADR, la version et deux en-têtes. Il ne réintroduit donc aucune ancienne version des
+  contrats.
+- Il a été appliqué par `git stash apply` (non destructif) sur `lot1/jalon-1.0-gel`, depuis `94c3a1b`. Les deux
+  conflits (index des ADR, maturité des contrats) ont été résolus en faveur de l'état de l'ADR 0030 (55 et 15
+  modèles).
+- Toutes les lignes du stash sont intégrées, sauf trois remplacées volontairement : l'introduction du CHANGELOG et
+  les anciens compteurs 52 et 12.
+- Le stash est supprimé seulement après le commit.
+
+**Résultat.**
+- ADR 0022 à 0030 acceptées ; version 0.3.0 (`pyproject.toml`, `traderia.__version__`, `uv.lock`).
+- 55 modèles figés (`FROZEN_V1`) ; 15 brouillons **non figés** (`DRAFT_V0`).
+- La version du format d'un contrat (`CONTRACT_VERSION` = 1), son état (figé ou brouillon) et la version du projet
+  sont distingués dans `docs/contracts/README.md`.
+- Budgets de démo A, B et C confirmés : 100 USD de capital et 100 USD de budget de perte chacun. La règle de
+  comparabilité est ajoutée à l'ADR 0030 ; l'alignement des mandats d'exemple est une question ouverte.
+
+**Vérifications locales** (poste Windows, après le gel, réellement exécutées) :
+- `uv sync --locked` et `uv lock --check` réussis ; `traderia.__version__` = 0.3.0 ;
+- `pytest -m "not demo"` : **320 réussis**, couverture 98 % ; branches critiques « en attente » ;
+- ruff, ruff format et mypy strict propres ; lint-imports : 7 contrats respectés ;
+- 70 schémas inchangés ;
+- Gitleaks : historique et modifications indexées sans fuite.
+
+La CI du dernier commit de la PR du gel est consignée dans le compte rendu au propriétaire.
+
+**Risques résiduels.**
+1. Perte de la protection si le dépôt passe en privé sur GitHub Free.
+2. Fin de vie annoncée de `gitleaks-action@v2`, qui fonctionne encore au 2026-12-06 : migration vers la v3 à
+   autoriser.
+3. Garanties [moteur] du §3 et hypothèses XM non vérifiées, inchangées.
+4. MT5 non installé ; S1 à S3 non exécutées.
+5. `.wslconfig` non appliqué (reporté avant le jalon 1.2).
+6. Mandats A, B et C pas encore alignés pour la comparabilité.
+
+**Critères.**
+- AC1-01 : satisfait pour `48574b2` et `94c3a1b`, à reconfirmer sur le dernier commit de la PR du gel.
+- AC1-02 : satisfait par le gel.
+- AC1-03 : volet historique satisfait ; volet journaux et tables au jalon 1.1.
+- AC1-04 : jalon 1.1.
+- AC1-09 : refus par le code ; contrôle complet au jalon 1.4.
+- AC1-10, AC1-11, AC1-14 : partie contrat satisfaite ; comportement aux jalons 1.4 et 1.7.
+- Les autres critères de la porte 1 restent à démontrer à leurs jalons.
 
