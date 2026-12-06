@@ -1,0 +1,188 @@
+{
+  "$defs": {
+    "ChatMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "maxLength": 200000,
+          "title": "Content",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "system",
+            "user",
+            "assistant",
+            "tool"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "untrusted": {
+          "default": false,
+          "title": "Untrusted",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "role",
+        "content"
+      ],
+      "title": "ChatMessage",
+      "type": "object"
+    },
+    "JsonValue": {}
+  },
+  "additionalProperties": false,
+  "properties": {
+    "budget_usd_max": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Budget Usd Max"
+    },
+    "correlation_id": {
+      "anyOf": [
+        {
+          "maxLength": 80,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Correlation Id"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "data_classes": {
+      "items": {
+        "enum": [
+          "PUBLIC_MARKET",
+          "EXTERNAL_NEWS",
+          "INTERNAL_STRATEGY",
+          "ACCOUNT_STATE",
+          "OWNER_CONVERSATION"
+        ],
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Data Classes",
+      "type": "array"
+    },
+    "max_output_tokens": {
+      "exclusiveMinimum": 0,
+      "maximum": 64000,
+      "title": "Max Output Tokens",
+      "type": "integer"
+    },
+    "messages": {
+      "items": {
+        "$ref": "#/$defs/ChatMessage"
+      },
+      "minItems": 1,
+      "title": "Messages",
+      "type": "array"
+    },
+    "model_ref": {
+      "anyOf": [
+        {
+          "pattern": "^[a-z0-9\\-]+/[A-Za-z0-9._:\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Model Ref"
+    },
+    "purpose": {
+      "maxLength": 500,
+      "title": "Purpose",
+      "type": "string"
+    },
+    "request_id": {
+      "format": "uuid",
+      "title": "Request Id",
+      "type": "string"
+    },
+    "response_json_schema": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Response Json Schema"
+    },
+    "role": {
+      "enum": [
+        "NEWS_TRIAGE",
+        "MARKET_SCAN",
+        "TRADE_DECISION",
+        "POSITION_MANAGEMENT",
+        "PERIODIC_REVIEW",
+        "RESEARCH",
+        "CONVERSATION",
+        "EVALUATION"
+      ],
+      "title": "Role",
+      "type": "string"
+    },
+    "shadow": {
+      "default": false,
+      "title": "Shadow",
+      "type": "boolean"
+    },
+    "temperature": {
+      "anyOf": [
+        {
+          "maximum": 2.0,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Temperature"
+    },
+    "timeout_seconds": {
+      "default": 60,
+      "exclusiveMinimum": 0,
+      "maximum": 600,
+      "title": "Timeout Seconds",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "request_id",
+    "created_at",
+    "role",
+    "purpose",
+    "messages",
+    "data_classes",
+    "max_output_tokens",
+    "budget_usd_max"
+  ],
+  "title": "ModelRequest",
+  "type": "object"
+}

@@ -1,0 +1,33 @@
+# Comptes connus du système. Aucun secret ici : secret_ref nomme l'entrée du coffre-fort.
+# Les noms de symboles, le levier et la devise sont relevés dans MT5 et comparés à ces valeurs au démarrage.
+accounts:
+  - account_ref: xm-demo-a            # approche A, déterministe
+    mode: DEMO
+    approach: DETERMINISTIC
+    login: 0                          # numéro du compte de démo
+    server: ""                        # nom exact du serveur tel que MT5 l'affiche
+    terminal_path: 'C:\TraderIA\terminals\xm-demo-a\terminal64.exe'
+    account_type: ULTRA_LOW_MICRO
+    expected_currency: USD
+    expected_leverage: 1000
+    secret_ref: xm-demo-a.password
+  - account_ref: xm-demo-b            # approche B, hybride (lot 3)
+    mode: DEMO
+    approach: HYBRID
+    login: 0
+    server: ""
+    terminal_path: 'C:\TraderIA\terminals\xm-demo-b\terminal64.exe'
+    account_type: ULTRA_LOW_MICRO
+    expected_currency: USD
+    expected_leverage: 1000
+    secret_ref: xm-demo-b.password
+  - account_ref: xm-demo-c            # approche C, agent décisionnaire (lot 3)
+    mode: DEMO
+    approach: AGENT
+    login: 0
+    server: ""
+    terminal_path: 'C:\TraderIA\terminals\xm-demo-c\terminal64.exe'
+    account_type: ULTRA_LOW_MICRO
+    expected_currency: USD
+    expected_leverage: 1000
+    secret_ref: xm-demo-c.password

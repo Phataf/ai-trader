@@ -1,0 +1,7 @@
+group,n_trades,mean_net_R,kind
+calme,108,0.3639131216865721,regime_volatilite
+moyen,108,0.19554338073738772,regime_volatilite
+agite,108,-0.07291767843296562,regime_volatilite
+2025-S1,123,0.06507558049230894,sous_periode
+2025-S2,124,0.13766368522070963,sous_periode
+2026,93,0.12015154065382838,sous_periode

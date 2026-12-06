@@ -1,0 +1,102 @@
+{
+  "$defs": {
+    "JsonValue": {}
+  },
+  "additionalProperties": false,
+  "description": "hash = SHA-256(prev_hash + JSON canonique de l'événement sans hash). Toute rupture de chaîne est un incident.",
+  "properties": {
+    "action": {
+      "pattern": "^[a-z][a-z0-9_.]{2,60}$",
+      "title": "Action",
+      "type": "string"
+    },
+    "actor": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Actor",
+      "type": "string"
+    },
+    "category": {
+      "enum": [
+        "ORDER",
+        "RISK",
+        "COMPLIANCE",
+        "CONFIG",
+        "SECURITY",
+        "KILL_SWITCH",
+        "DATA",
+        "MODEL",
+        "LAB",
+        "CYCLE",
+        "SYSTEM"
+      ],
+      "title": "Category",
+      "type": "string"
+    },
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "hash": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Hash"
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "payload": {
+      "additionalProperties": {
+        "$ref": "#/$defs/JsonValue"
+      },
+      "title": "Payload",
+      "type": "object"
+    },
+    "prev_hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Prev Hash",
+      "type": "string"
+    },
+    "seq": {
+      "minimum": 0,
+      "title": "Seq",
+      "type": "integer"
+    },
+    "subject_id": {
+      "anyOf": [
+        {
+          "maxLength": 80,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Subject Id"
+    }
+  },
+  "required": [
+    "event_id",
+    "seq",
+    "occurred_at",
+    "actor",
+    "category",
+    "action",
+    "prev_hash"
+  ],
+  "title": "AuditEvent",
+  "type": "object"
+}

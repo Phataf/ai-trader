@@ -1,0 +1,31 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "content": {
+      "maxLength": 200000,
+      "title": "Content",
+      "type": "string"
+    },
+    "role": {
+      "enum": [
+        "system",
+        "user",
+        "assistant",
+        "tool"
+      ],
+      "title": "Role",
+      "type": "string"
+    },
+    "untrusted": {
+      "default": false,
+      "title": "Untrusted",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "role",
+    "content"
+  ],
+  "title": "ChatMessage",
+  "type": "object"
+}

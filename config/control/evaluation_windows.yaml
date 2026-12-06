@@ -1,0 +1,11 @@
+# Fenêtres d'évaluation fixes (ADR 0020). Elles se comptent en jours de trading, en trades ou en heures, jamais en
+# cycles financiers : passer d'un cycle hebdomadaire à un cycle mensuel ou continu ne les modifie pas.
+# Les planchers sont imposés par le contrat EvaluationWindows : une valeur plus basse est refusée au chargement.
+technical_gate_trading_days: 20          # porte technique : 4 semaines de marché consécutives sans incident critique
+canary_min_real_trades: 50               # réel canari : 50 trades réels sans incident
+statistical_gate_min_trades: 150         # porte statistique : jamais moins de 150 trades XM prospectifs
+approach_comparison_min_trades: 150      # remplacement d'une approche par une autre
+futility_check_trades: 100               # arrêt pour futilité
+source_evaluation_trading_days: 40       # apport d'une source : 8 semaines de marché
+underperformance_review_trading_days: 20 # revue si 4 semaines de marché sous la médiane simulée
+mandate_increase_delay_hours: 24         # délai avant toute hausse de risque signée

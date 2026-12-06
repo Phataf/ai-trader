@@ -1,0 +1,337 @@
+{
+  "$defs": {
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "PositionState": {
+      "additionalProperties": false,
+      "properties": {
+        "comment": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Comment",
+          "type": "string"
+        },
+        "magic": {
+          "minimum": 0,
+          "title": "Magic",
+          "type": "integer"
+        },
+        "open_price": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Open Price"
+        },
+        "opened_at": {
+          "format": "date-time",
+          "title": "Opened At",
+          "type": "string"
+        },
+        "position_ticket": {
+          "exclusiveMinimum": 0,
+          "title": "Position Ticket",
+          "type": "integer"
+        },
+        "profit": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Profit"
+        },
+        "side": {
+          "$ref": "#/$defs/Side"
+        },
+        "stop_loss": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stop Loss"
+        },
+        "swap": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Swap"
+        },
+        "symbol": {
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._#\\-]+$",
+          "title": "Symbol",
+          "type": "string"
+        },
+        "take_profit": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Take Profit"
+        },
+        "volume_lots": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Volume Lots"
+        }
+      },
+      "required": [
+        "position_ticket",
+        "symbol",
+        "side",
+        "volume_lots",
+        "open_price",
+        "opened_at",
+        "magic",
+        "profit",
+        "swap"
+      ],
+      "title": "PositionState",
+      "type": "object"
+    },
+    "Side": {
+      "enum": [
+        "BUY",
+        "SELL"
+      ],
+      "title": "Side",
+      "type": "string"
+    },
+    "TradingMode": {
+      "enum": [
+        "DEMO",
+        "REAL"
+      ],
+      "title": "TradingMode",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Photographie du compte. trade_mode_reported vient de MT5 ; la passerelle le compare à la configuration.",
+  "properties": {
+    "account_ref": {
+      "maxLength": 40,
+      "minLength": 3,
+      "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+      "title": "Account Ref",
+      "type": "string"
+    },
+    "balance": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Balance"
+    },
+    "captured_at": {
+      "format": "date-time",
+      "title": "Captured At",
+      "type": "string"
+    },
+    "currency": {
+      "maxLength": 3,
+      "minLength": 3,
+      "title": "Currency",
+      "type": "string"
+    },
+    "data_origin": {
+      "$ref": "#/$defs/DataOrigin"
+    },
+    "equity": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Equity"
+    },
+    "free_margin": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Free Margin"
+    },
+    "leverage": {
+      "exclusiveMinimum": 0,
+      "title": "Leverage",
+      "type": "integer"
+    },
+    "login": {
+      "exclusiveMinimum": 0,
+      "title": "Login",
+      "type": "integer"
+    },
+    "margin": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Margin"
+    },
+    "margin_level_pct": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Margin Level Pct"
+    },
+    "margin_so_call_pct": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Margin So Call Pct"
+    },
+    "margin_so_so_pct": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Margin So So Pct"
+    },
+    "mode": {
+      "$ref": "#/$defs/TradingMode"
+    },
+    "positions": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/PositionState"
+      },
+      "title": "Positions",
+      "type": "array"
+    },
+    "server": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Server",
+      "type": "string"
+    },
+    "server_time": {
+      "format": "date-time",
+      "title": "Server Time",
+      "type": "string"
+    },
+    "snapshot_id": {
+      "format": "uuid",
+      "title": "Snapshot Id",
+      "type": "string"
+    },
+    "trade_allowed": {
+      "title": "Trade Allowed",
+      "type": "boolean"
+    },
+    "trade_mode_reported": {
+      "$ref": "#/$defs/TradingMode"
+    }
+  },
+  "required": [
+    "snapshot_id",
+    "captured_at",
+    "server_time",
+    "account_ref",
+    "mode",
+    "trade_mode_reported",
+    "login",
+    "server",
+    "currency",
+    "leverage",
+    "balance",
+    "equity",
+    "margin",
+    "free_margin",
+    "trade_allowed",
+    "data_origin"
+  ],
+  "title": "AccountSnapshot",
+  "type": "object"
+}

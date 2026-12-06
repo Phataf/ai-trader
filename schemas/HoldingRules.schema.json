@@ -1,0 +1,67 @@
+{
+  "$defs": {
+    "StrategyHorizon": {
+      "description": "Horizon d'une stratégie, choisi par l'agent dans les limites du mandat.",
+      "enum": [
+        "SCALP",
+        "INTRADAY",
+        "SWING",
+        "POSITION"
+      ],
+      "title": "StrategyHorizon",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "allowed_horizons": {
+      "default": [
+        "SCALP",
+        "INTRADAY",
+        "SWING",
+        "POSITION"
+      ],
+      "items": {
+        "$ref": "#/$defs/StrategyHorizon"
+      },
+      "minItems": 1,
+      "title": "Allowed Horizons",
+      "type": "array"
+    },
+    "max_holding_days": {
+      "anyOf": [
+        {
+          "maximum": 365,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Max Holding Days"
+    },
+    "min_holding_seconds": {
+      "default": 120,
+      "maximum": 3600,
+      "minimum": 0,
+      "title": "Min Holding Seconds",
+      "type": "integer"
+    },
+    "news_blackout_minutes": {
+      "default": 15,
+      "maximum": 240,
+      "minimum": 0,
+      "title": "News Blackout Minutes",
+      "type": "integer"
+    },
+    "weekend_positions_allowed": {
+      "default": false,
+      "title": "Weekend Positions Allowed",
+      "type": "boolean"
+    }
+  },
+  "title": "HoldingRules",
+  "type": "object"
+}

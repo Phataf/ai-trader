@@ -1,0 +1,60 @@
+{
+  "$defs": {
+    "KillSwitchLevel": {
+      "enum": [
+        "NONE",
+        "PAUSE_ENTRIES",
+        "CLOSE_ALL_AND_LOCK"
+      ],
+      "title": "KillSwitchLevel",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "connector_state": {
+      "enum": [
+        "STARTING",
+        "CONNECTED",
+        "DEGRADED",
+        "PAUSED",
+        "STOPPING"
+      ],
+      "title": "Connector State",
+      "type": "string"
+    },
+    "kill_level": {
+      "$ref": "#/$defs/KillSwitchLevel"
+    },
+    "login": {
+      "exclusiveMinimum": 0,
+      "title": "Login",
+      "type": "integer"
+    },
+    "protocol": {
+      "const": 1,
+      "default": 1,
+      "title": "Protocol",
+      "type": "integer"
+    },
+    "seq": {
+      "minimum": 0,
+      "title": "Seq",
+      "type": "integer"
+    },
+    "written_at_utc": {
+      "format": "date-time",
+      "title": "Written At Utc",
+      "type": "string"
+    }
+  },
+  "required": [
+    "login",
+    "seq",
+    "written_at_utc",
+    "connector_state",
+    "kill_level"
+  ],
+  "title": "Heartbeat",
+  "type": "object"
+}

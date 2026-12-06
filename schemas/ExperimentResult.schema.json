@@ -1,0 +1,121 @@
+{
+  "$defs": {
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "JsonValue": {}
+  },
+  "additionalProperties": false,
+  "properties": {
+    "adjusted_p_value": {
+      "anyOf": [
+        {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Adjusted P Value"
+    },
+    "artifacts": {
+      "default": [],
+      "items": {
+        "maxLength": 300,
+        "type": "string"
+      },
+      "title": "Artifacts",
+      "type": "array"
+    },
+    "completed_at": {
+      "format": "date-time",
+      "title": "Completed At",
+      "type": "string"
+    },
+    "data_origins": {
+      "items": {
+        "$ref": "#/$defs/DataOrigin"
+      },
+      "minItems": 1,
+      "title": "Data Origins",
+      "type": "array"
+    },
+    "decision": {
+      "enum": [
+        "SUPPORTED",
+        "NOT_SUPPORTED",
+        "INCONCLUSIVE"
+      ],
+      "title": "Decision",
+      "type": "string"
+    },
+    "experiment_id": {
+      "format": "uuid",
+      "title": "Experiment Id",
+      "type": "string"
+    },
+    "metrics": {
+      "additionalProperties": {
+        "$ref": "#/$defs/JsonValue"
+      },
+      "title": "Metrics",
+      "type": "object"
+    },
+    "n_observations": {
+      "minimum": 0,
+      "title": "N Observations",
+      "type": "integer"
+    },
+    "notes": {
+      "default": "",
+      "maxLength": 4000,
+      "title": "Notes",
+      "type": "string"
+    },
+    "p_value": {
+      "anyOf": [
+        {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "P Value"
+    },
+    "status": {
+      "enum": [
+        "COMPLETED",
+        "ABORTED",
+        "FUTILE"
+      ],
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "experiment_id",
+    "completed_at",
+    "status",
+    "n_observations",
+    "metrics",
+    "decision",
+    "data_origins"
+  ],
+  "title": "ExperimentResult",
+  "type": "object"
+}

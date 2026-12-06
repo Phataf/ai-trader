@@ -1,0 +1,11 @@
+config,max_losing_streak,weeks_spanned
+XAU-ORB,29,7
+XAU-ORB-RND,34,9
+SPX-ORB,22,5
+SPX-ORB-RND,17,4
+EUR-ORB,25,6
+EUR-ORB-RND,30,10
+XAU-MOM,10,2
+EUR-MOM,10,1
+XAU-REV,14,2
+EUR-REV,15,1

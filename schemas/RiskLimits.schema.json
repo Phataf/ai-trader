@@ -1,0 +1,106 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "capital_floor": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "10",
+      "title": "Capital Floor"
+    },
+    "max_margin_fraction": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "maximum": 1.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0.5",
+      "title": "Max Margin Fraction"
+    },
+    "max_open_risk_multiple": {
+      "anyOf": [
+        {
+          "maximum": 5.0,
+          "minimum": 1.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "1.5",
+      "title": "Max Open Risk Multiple"
+    },
+    "max_positions": {
+      "default": 2,
+      "maximum": 20,
+      "minimum": 1,
+      "title": "Max Positions",
+      "type": "integer"
+    },
+    "max_spread_multiple": {
+      "anyOf": [
+        {
+          "maximum": 10.0,
+          "minimum": 1.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "2",
+      "title": "Max Spread Multiple"
+    },
+    "max_trades_per_day": {
+      "default": 10,
+      "maximum": 200,
+      "minimum": 1,
+      "title": "Max Trades Per Day",
+      "type": "integer"
+    },
+    "pause_after_consecutive_losses": {
+      "default": 3,
+      "maximum": 20,
+      "minimum": 1,
+      "title": "Pause After Consecutive Losses",
+      "type": "integer"
+    },
+    "pause_minutes": {
+      "default": 30,
+      "maximum": 1440,
+      "minimum": 0,
+      "title": "Pause Minutes",
+      "type": "integer"
+    },
+    "risk_per_trade": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "maximum": 1.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Risk Per Trade"
+    }
+  },
+  "required": [
+    "risk_per_trade"
+  ],
+  "title": "RiskLimits",
+  "type": "object"
+}

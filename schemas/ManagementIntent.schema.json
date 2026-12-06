@@ -1,0 +1,187 @@
+{
+  "$defs": {
+    "Approach": {
+      "enum": [
+        "DETERMINISTIC",
+        "HYBRID",
+        "AGENT",
+        "ACCEPTANCE_TEST"
+      ],
+      "title": "Approach",
+      "type": "string"
+    },
+    "ManagementAction": {
+      "enum": [
+        "MOVE_STOP",
+        "PARTIAL_CLOSE",
+        "CLOSE"
+      ],
+      "title": "ManagementAction",
+      "type": "string"
+    },
+    "StrategyHorizon": {
+      "description": "Horizon d'une stratégie, choisi par l'agent dans les limites du mandat.",
+      "enum": [
+        "SCALP",
+        "INTRADAY",
+        "SWING",
+        "POSITION"
+      ],
+      "title": "StrategyHorizon",
+      "type": "string"
+    },
+    "StrategyRef": {
+      "additionalProperties": false,
+      "properties": {
+        "approach": {
+          "$ref": "#/$defs/Approach"
+        },
+        "horizon": {
+          "$ref": "#/$defs/StrategyHorizon",
+          "default": "INTRADAY"
+        },
+        "strategy_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Strategy Id",
+          "type": "string"
+        },
+        "strategy_version": {
+          "pattern": "^\\d+\\.\\d+\\.\\d+$",
+          "title": "Strategy Version",
+          "type": "string"
+        },
+        "validation_status": {
+          "$ref": "#/$defs/ValidationStatus"
+        }
+      },
+      "required": [
+        "approach",
+        "strategy_id",
+        "strategy_version",
+        "validation_status"
+      ],
+      "title": "StrategyRef",
+      "type": "object"
+    },
+    "TradingMode": {
+      "enum": [
+        "DEMO",
+        "REAL"
+      ],
+      "title": "TradingMode",
+      "type": "string"
+    },
+    "ValidationStatus": {
+      "enum": [
+        "DRAFT",
+        "LAB_CANDIDATE",
+        "DEMO_ADMITTED",
+        "OFFENSIVE_QUALIFIED",
+        "SUSPENDED",
+        "RETIRED"
+      ],
+      "title": "ValidationStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Gestion d'une position ouverte. Le Risk Engine refuse tout stop éloigné et tout ajout à une position.",
+  "properties": {
+    "account_ref": {
+      "maxLength": 40,
+      "minLength": 3,
+      "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+      "title": "Account Ref",
+      "type": "string"
+    },
+    "action": {
+      "$ref": "#/$defs/ManagementAction"
+    },
+    "close_volume_lots": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Close Volume Lots"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+    },
+    "intent_id": {
+      "format": "uuid",
+      "title": "Intent Id",
+      "type": "string"
+    },
+    "mode": {
+      "$ref": "#/$defs/TradingMode"
+    },
+    "new_stop_loss": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "New Stop Loss"
+    },
+    "position_ticket": {
+      "exclusiveMinimum": 0,
+      "title": "Position Ticket",
+      "type": "integer"
+    },
+    "rationale": {
+      "maxLength": 4000,
+      "title": "Rationale",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/StrategyRef"
+    },
+    "symbol": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._#\\-]+$",
+      "title": "Symbol",
+      "type": "string"
+    }
+  },
+  "required": [
+    "intent_id",
+    "created_at",
+    "expires_at",
+    "account_ref",
+    "mode",
+    "position_ticket",
+    "symbol",
+    "action",
+    "source",
+    "rationale"
+  ],
+  "title": "ManagementIntent",
+  "type": "object"
+}

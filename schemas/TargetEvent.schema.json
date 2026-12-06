@@ -1,0 +1,130 @@
+{
+  "$defs": {
+    "ProfitOption": {
+      "description": "Options présentées au propriétaire quand un objectif de rendement est atteint.",
+      "enum": [
+        "CONTINUE",
+        "REDUCE_EXPOSURE",
+        "SECURE_PART",
+        "KEEP_GAINS",
+        "PROPOSE_WITHDRAWAL",
+        "PAUSE_NEW_ENTRIES"
+      ],
+      "title": "ProfitOption",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Objectif atteint : constat, action appliquée selon le mandat et options proposées au propriétaire.",
+  "properties": {
+    "account_ref": {
+      "maxLength": 40,
+      "minLength": 3,
+      "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+      "title": "Account Ref",
+      "type": "string"
+    },
+    "applied_action": {
+      "$ref": "#/$defs/ProfitOption"
+    },
+    "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+    },
+    "capital_reference": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Capital Reference"
+    },
+    "capital_value": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Capital Value"
+    },
+    "cycle_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Cycle Id",
+      "type": "string"
+    },
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "mandate_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Mandate Id",
+      "type": "string"
+    },
+    "options": {
+      "items": {
+        "$ref": "#/$defs/ProfitOption"
+      },
+      "minItems": 1,
+      "title": "Options",
+      "type": "array"
+    },
+    "rationale": {
+      "maxLength": 500,
+      "title": "Rationale",
+      "type": "string"
+    },
+    "recommended": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProfitOption"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "threshold_pct": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Threshold Pct"
+    }
+  },
+  "required": [
+    "event_id",
+    "at",
+    "mandate_id",
+    "account_ref",
+    "cycle_id",
+    "threshold_pct",
+    "capital_value",
+    "capital_reference",
+    "applied_action",
+    "options",
+    "rationale"
+  ],
+  "title": "TargetEvent",
+  "type": "object"
+}

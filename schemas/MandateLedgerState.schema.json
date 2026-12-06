@@ -1,0 +1,185 @@
+{
+  "$defs": {
+    "CycleKind": {
+      "description": "Durée du cycle financier. Aucune n'implique de clôture de position, de dépôt ou de retrait.",
+      "enum": [
+        "WEEKLY",
+        "MONTHLY",
+        "CUSTOM",
+        "CONTINUOUS"
+      ],
+      "title": "CycleKind",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Capital virtuel du mandat (par exemple 100 USD) tenu par le Risk Engine, indépendant du solde de démo.\n\n`equity` est la valeur totale ; la réserve (sécurisation, gains conservés) en fait partie mais ne sert pas au\ndimensionnement. `sizing_capital` est le capital sur lequel s'applique le risque par trade, plafonné par le mandat.",
+  "properties": {
+    "account_ref": {
+      "maxLength": 40,
+      "minLength": 3,
+      "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+      "title": "Account Ref",
+      "type": "string"
+    },
+    "as_of": {
+      "format": "date-time",
+      "title": "As Of",
+      "type": "string"
+    },
+    "capital_start": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Capital Start"
+    },
+    "consecutive_losses": {
+      "minimum": 0,
+      "title": "Consecutive Losses",
+      "type": "integer"
+    },
+    "cycle_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Cycle Id",
+      "type": "string"
+    },
+    "cycle_kind": {
+      "$ref": "#/$defs/CycleKind"
+    },
+    "cycle_started_at": {
+      "format": "date-time",
+      "title": "Cycle Started At",
+      "type": "string"
+    },
+    "mandate_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Mandate Id",
+      "type": "string"
+    },
+    "margin_used": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Margin Used"
+    },
+    "open_risk": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Open Risk"
+    },
+    "realized_pnl": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Realized Pnl"
+    },
+    "reserve": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Reserve"
+    },
+    "sizing_capital": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Sizing Capital"
+    },
+    "stop_out_emulated": {
+      "default": false,
+      "title": "Stop Out Emulated",
+      "type": "boolean"
+    },
+    "targets_reached_pct": {
+      "default": [],
+      "items": {
+        "anyOf": [
+          {
+            "exclusiveMinimum": 0.0,
+            "type": "number"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      },
+      "title": "Targets Reached Pct",
+      "type": "array"
+    },
+    "trades_today": {
+      "minimum": 0,
+      "title": "Trades Today",
+      "type": "integer"
+    },
+    "unrealized_pnl": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Unrealized Pnl"
+    }
+  },
+  "required": [
+    "account_ref",
+    "mandate_id",
+    "cycle_id",
+    "cycle_kind",
+    "cycle_started_at",
+    "as_of",
+    "capital_start",
+    "realized_pnl",
+    "unrealized_pnl",
+    "sizing_capital",
+    "margin_used",
+    "open_risk",
+    "trades_today",
+    "consecutive_losses"
+  ],
+  "title": "MandateLedgerState",
+  "type": "object"
+}

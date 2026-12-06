@@ -1,0 +1,119 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "body": {
+      "maxLength": 100000,
+      "title": "Body",
+      "type": "string"
+    },
+    "content_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Sha256",
+      "type": "string"
+    },
+    "fetched_at": {
+      "format": "date-time",
+      "title": "Fetched At",
+      "type": "string"
+    },
+    "item_id": {
+      "format": "uuid",
+      "title": "Item Id",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "MARKET_DATA",
+        "CALENDAR",
+        "NEWS",
+        "SENTIMENT",
+        "POSITIONING",
+        "RESEARCH",
+        "SOCIAL",
+        "OFFICIAL",
+        "OTHER"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "language": {
+      "default": "en",
+      "maxLength": 8,
+      "title": "Language",
+      "type": "string"
+    },
+    "published_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Published At"
+    },
+    "quarantined": {
+      "const": true,
+      "default": true,
+      "title": "Quarantined",
+      "type": "boolean"
+    },
+    "source_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Source Id",
+      "type": "string"
+    },
+    "symbols": {
+      "default": [],
+      "items": {
+        "maxLength": 32,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9._#\\-]+$",
+        "type": "string"
+      },
+      "title": "Symbols",
+      "type": "array"
+    },
+    "title": {
+      "anyOf": [
+        {
+          "maxLength": 500,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Title"
+    },
+    "url": {
+      "anyOf": [
+        {
+          "maxLength": 2000,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Url"
+    }
+  },
+  "required": [
+    "item_id",
+    "source_id",
+    "fetched_at",
+    "kind",
+    "body",
+    "content_sha256"
+  ],
+  "title": "SourceItem",
+  "type": "object"
+}

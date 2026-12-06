@@ -1,0 +1,41 @@
+{
+  "$defs": {
+    "ReportingFrequency": {
+      "enum": [
+        "DAILY",
+        "WEEKLY",
+        "MONTHLY"
+      ],
+      "title": "ReportingFrequency",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "daily_summary": {
+      "default": true,
+      "title": "Daily Summary",
+      "type": "boolean"
+    },
+    "reports": {
+      "default": [
+        "WEEKLY",
+        "MONTHLY"
+      ],
+      "items": {
+        "$ref": "#/$defs/ReportingFrequency"
+      },
+      "minItems": 1,
+      "title": "Reports",
+      "type": "array"
+    },
+    "timezone": {
+      "default": "UTC",
+      "pattern": "^[A-Za-z_]+(/[A-Za-z_]+)*$",
+      "title": "Timezone",
+      "type": "string"
+    }
+  },
+  "title": "ReportingSchedule",
+  "type": "object"
+}

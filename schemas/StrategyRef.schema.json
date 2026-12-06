@@ -1,0 +1,70 @@
+{
+  "$defs": {
+    "Approach": {
+      "enum": [
+        "DETERMINISTIC",
+        "HYBRID",
+        "AGENT",
+        "ACCEPTANCE_TEST"
+      ],
+      "title": "Approach",
+      "type": "string"
+    },
+    "StrategyHorizon": {
+      "description": "Horizon d'une stratégie, choisi par l'agent dans les limites du mandat.",
+      "enum": [
+        "SCALP",
+        "INTRADAY",
+        "SWING",
+        "POSITION"
+      ],
+      "title": "StrategyHorizon",
+      "type": "string"
+    },
+    "ValidationStatus": {
+      "enum": [
+        "DRAFT",
+        "LAB_CANDIDATE",
+        "DEMO_ADMITTED",
+        "OFFENSIVE_QUALIFIED",
+        "SUSPENDED",
+        "RETIRED"
+      ],
+      "title": "ValidationStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "approach": {
+      "$ref": "#/$defs/Approach"
+    },
+    "horizon": {
+      "$ref": "#/$defs/StrategyHorizon",
+      "default": "INTRADAY"
+    },
+    "strategy_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Strategy Id",
+      "type": "string"
+    },
+    "strategy_version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Strategy Version",
+      "type": "string"
+    },
+    "validation_status": {
+      "$ref": "#/$defs/ValidationStatus"
+    }
+  },
+  "required": [
+    "approach",
+    "strategy_id",
+    "strategy_version",
+    "validation_status"
+  ],
+  "title": "StrategyRef",
+  "type": "object"
+}

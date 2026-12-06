@@ -1,0 +1,27 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "at_server": {
+      "maxLength": 32,
+      "title": "At Server",
+      "type": "string"
+    },
+    "code": {
+      "pattern": "^[A-Z_]{3,40}$",
+      "title": "Code",
+      "type": "string"
+    },
+    "detail": {
+      "default": "",
+      "maxLength": 500,
+      "title": "Detail",
+      "type": "string"
+    }
+  },
+  "required": [
+    "at_server",
+    "code"
+  ],
+  "title": "GuardianEvent",
+  "type": "object"
+}

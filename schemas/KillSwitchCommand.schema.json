@@ -1,0 +1,71 @@
+{
+  "$defs": {
+    "KillSwitchLevel": {
+      "enum": [
+        "NONE",
+        "PAUSE_ENTRIES",
+        "CLOSE_ALL_AND_LOCK"
+      ],
+      "title": "KillSwitchLevel",
+      "type": "string"
+    },
+    "KillSwitchOrigin": {
+      "enum": [
+        "OWNER_UI",
+        "OWNER_CLI",
+        "TELEGRAM",
+        "GUARDIAN",
+        "RISK_ENGINE",
+        "COMPLIANCE_ENGINE",
+        "CONNECTOR",
+        "WATCHDOG"
+      ],
+      "title": "KillSwitchOrigin",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "account_refs": {
+      "default": [],
+      "items": {
+        "maxLength": 40,
+        "minLength": 3,
+        "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+        "type": "string"
+      },
+      "title": "Account Refs",
+      "type": "array"
+    },
+    "command_id": {
+      "format": "uuid",
+      "title": "Command Id",
+      "type": "string"
+    },
+    "issued_at": {
+      "format": "date-time",
+      "title": "Issued At",
+      "type": "string"
+    },
+    "level": {
+      "$ref": "#/$defs/KillSwitchLevel"
+    },
+    "origin": {
+      "$ref": "#/$defs/KillSwitchOrigin"
+    },
+    "reason": {
+      "maxLength": 500,
+      "title": "Reason",
+      "type": "string"
+    }
+  },
+  "required": [
+    "command_id",
+    "issued_at",
+    "level",
+    "origin",
+    "reason"
+  ],
+  "title": "KillSwitchCommand",
+  "type": "object"
+}

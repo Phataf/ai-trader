@@ -1,0 +1,19 @@
+# Configuration
+
+Aucun secret dans ce dossier. Les mots de passe, clés d'API et jetons sont dans le coffre-fort du compte de service
+qui les utilise, saisis au clavier avec `traderia vault set <nom>` (lot 1).
+
+| Fichier | Contenu | Signé |
+| --- | --- | --- |
+| `demo/accounts.example.yaml` | Comptes de démo : numéro, serveur, chemin du terminal, devise et levier attendus | Non (revue de code) |
+| `demo/collection.example.yaml` | Univers et rythme de collecte | Non |
+| `compliance.yaml` | Limites du Compliance Engine (débits, reconnexions, pratiques interdites) | Non, modifiable seulement par ADR |
+| `demo/notify.example.yaml` | Canaux de notification ; références de secrets seulement | Non |
+| `demo/mandates/*.example.yaml` | Mandats rédigés par le propriétaire (risque, cycle, objectifs, dimensionnement, détention, reporting, budget de perte), convertis et signés hors du VPS | Oui, Ed25519 |
+| `demo/shadow.example.yaml` | Risques, cycles et politiques de bénéfices recalculés en ombre en démo (lot 5) | Non |
+| `control/evaluation_windows.yaml` | Fenêtres des portes et des évaluations, en jours de trading ou en trades, jamais en cycles (ADR 0020) | Non, modifiable seulement par ADR ; planchers imposés par le contrat |
+| `keys/*.pub` | Clés publiques : propriétaire, porte statistique | Clés publiques seulement |
+| `real/` | Vide. Le mode réel exige un document de déverrouillage signé (ADR 0006), jamais créé par le code | Oui |
+
+Copier un fichier `.example.yaml` sans le suffixe `.example` pour l'utiliser ; les copies locales restent hors du
+dépôt si elles contiennent des informations propres au compte.

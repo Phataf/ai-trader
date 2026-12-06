@@ -1,0 +1,23 @@
+# Mandat de recette de la porte 1 : ordres de test à la taille minimale, démo uniquement.
+mandate_id: acceptance-demo
+version: 1
+mode: DEMO
+account_refs: [xm-demo-a]
+valid_from: "2027-01-04T00:00:00Z"
+limits:
+  risk_per_trade: "0.01"
+  max_positions: 3
+  max_trades_per_day: 80
+  pause_after_consecutive_losses: 20
+  pause_minutes: 0
+cycle:
+  kind: CONTINUOUS
+  capital_reference: "100"
+targets:
+  thresholds_pct: ["100"]
+holding:
+  allowed_horizons: [SCALP, INTRADAY]
+  min_holding_seconds: 0      # recette technique : ouverture et fermeture immédiates autorisées
+allowed_asset_classes: [FX_MAJOR, METAL]
+allowed_approaches: [ACCEPTANCE_TEST]
+signed_by: owner-2026

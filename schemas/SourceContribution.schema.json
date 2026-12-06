@@ -1,0 +1,114 @@
+{
+  "additionalProperties": false,
+  "description": "Mesure de l'apport d'une source : décisions avec et sans elle sur les mêmes situations.\n\nLa fenêtre se compte en jours de trading (40 par défaut, voir EvaluationWindows), jamais en cycles financiers.",
+  "properties": {
+    "cost_usd": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Cost Usd"
+    },
+    "delta_net_r_per_decision": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Delta Net R Per Decision"
+    },
+    "p_value_one_sided": {
+      "anyOf": [
+        {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "P Value One Sided"
+    },
+    "recommendation": {
+      "enum": [
+        "KEEP",
+        "WATCH",
+        "CANCEL"
+      ],
+      "title": "Recommendation",
+      "type": "string"
+    },
+    "reliability_score": {
+      "anyOf": [
+        {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reliability Score"
+    },
+    "situations_compared": {
+      "minimum": 0,
+      "title": "Situations Compared",
+      "type": "integer"
+    },
+    "source_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Source Id",
+      "type": "string"
+    },
+    "trading_days": {
+      "minimum": 0,
+      "title": "Trading Days",
+      "type": "integer"
+    },
+    "window_end": {
+      "format": "date-time",
+      "title": "Window End",
+      "type": "string"
+    },
+    "window_start": {
+      "format": "date-time",
+      "title": "Window Start",
+      "type": "string"
+    }
+  },
+  "required": [
+    "source_id",
+    "window_start",
+    "window_end",
+    "trading_days",
+    "situations_compared",
+    "cost_usd",
+    "recommendation"
+  ],
+  "title": "SourceContribution",
+  "type": "object"
+}

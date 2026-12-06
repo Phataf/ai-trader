@@ -1,0 +1,47 @@
+# Mandat de mesure M1 sur la démo, approche déterministe. À convertir et signer hors du VPS :
+#   traderia mandate sign m1-demo.yaml --key <clé privée du propriétaire>   (CLI, lot 1)
+# Cycle financier, reporting, horizon des stratégies, détention, fenêtres d'évaluation et budget de perte sont des
+# notions distinctes (ADR 0020) : en changer une ne modifie pas les autres.
+mandate_id: m1-demo
+version: 1
+mode: DEMO
+account_refs: [xm-demo-a]
+valid_from: "2027-01-04T00:00:00Z"
+limits:
+  risk_per_trade: "0.02"
+  max_open_risk_multiple: "1.5"
+  max_positions: 2
+  max_trades_per_day: 10
+  pause_after_consecutive_losses: 3
+  pause_minutes: 30
+  capital_floor: "10"
+  max_margin_fraction: "0.5"
+  max_spread_multiple: "2"
+cycle:                        # cycle financier : comptabilité du capital de mandat, jamais une échéance de trading
+  kind: CONTINUOUS            # WEEKLY, MONTHLY, CUSTOM (avec length_days) ou CONTINUOUS
+  capital_reference: "100"
+  capital_policy: FIXED
+  end_on_gain_pct: null       # par exemple "100" : le cycle se clôt à +100 % (aucune position n'est fermée pour autant)
+  end_on_loss_pct: null       # par exemple "50" : le cycle se clôt à -50 %
+  virtual_reset_in_demo: false
+targets:                      # seuils mesurés et signalés, jamais des obligations de trading
+  thresholds_pct: ["25", "50", "100", "200"]
+  measured_from: CYCLE_START
+  on_target: CONTINUE         # appliqué en attendant votre décision ; toutes les options vous sont proposées
+sizing:
+  base: CAPPED_CAPITAL        # risque calculé au plus sur la référence x cap_multiple
+  cap_multiple: "1"
+holding:
+  allowed_horizons: [INTRADAY]   # XAU-ORB est intrajournalière
+  weekend_positions_allowed: false
+  news_blackout_minutes: 15
+reporting:
+  daily_summary: true
+  reports: [WEEKLY, MONTHLY]
+  timezone: UTC
+loss_budget:
+  total_usd: null             # obligatoire avant tout mandat réel
+allowed_asset_classes: [FX_MAJOR, METAL]
+allowed_approaches: [DETERMINISTIC]
+allowed_strategies: [xau-orb]
+signed_by: owner-2026

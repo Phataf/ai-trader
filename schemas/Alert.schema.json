@@ -1,0 +1,84 @@
+{
+  "$defs": {
+    "Severity": {
+      "enum": [
+        "INFO",
+        "WARNING",
+        "CRITICAL"
+      ],
+      "title": "Severity",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "account_ref": {
+      "anyOf": [
+        {
+          "maxLength": 40,
+          "minLength": 3,
+          "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Account Ref"
+    },
+    "alert_id": {
+      "format": "uuid",
+      "title": "Alert Id",
+      "type": "string"
+    },
+    "channels": {
+      "default": [
+        "UI"
+      ],
+      "items": {
+        "enum": [
+          "UI",
+          "TELEGRAM",
+          "EMAIL"
+        ],
+        "type": "string"
+      },
+      "title": "Channels",
+      "type": "array"
+    },
+    "code": {
+      "pattern": "^[A-Z][A-Z0-9_]{2,60}$",
+      "title": "Code",
+      "type": "string"
+    },
+    "dedup_key": {
+      "maxLength": 120,
+      "title": "Dedup Key",
+      "type": "string"
+    },
+    "message": {
+      "maxLength": 500,
+      "title": "Message",
+      "type": "string"
+    },
+    "raised_at": {
+      "format": "date-time",
+      "title": "Raised At",
+      "type": "string"
+    },
+    "severity": {
+      "$ref": "#/$defs/Severity"
+    }
+  },
+  "required": [
+    "alert_id",
+    "raised_at",
+    "severity",
+    "code",
+    "message",
+    "dedup_key"
+  ],
+  "title": "Alert",
+  "type": "object"
+}

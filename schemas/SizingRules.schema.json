@@ -1,0 +1,38 @@
+{
+  "$defs": {
+    "SizingBase": {
+      "description": "Capital sur lequel s'applique le risque par trade.",
+      "enum": [
+        "CURRENT_CAPITAL",
+        "CAPPED_CAPITAL",
+        "REFERENCE_CAPITAL"
+      ],
+      "title": "SizingBase",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Capital servant au dimensionnement. Une forte hausse du capital n'augmente pas d'elle-même les tailles au-delà\ndu plafond ; relever le plafond exige un nouveau mandat signé.",
+  "properties": {
+    "base": {
+      "$ref": "#/$defs/SizingBase",
+      "default": "CAPPED_CAPITAL"
+    },
+    "cap_multiple": {
+      "anyOf": [
+        {
+          "maximum": 10.0,
+          "minimum": 1.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "1",
+      "title": "Cap Multiple"
+    }
+  },
+  "title": "SizingRules",
+  "type": "object"
+}

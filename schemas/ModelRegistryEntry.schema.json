@@ -1,0 +1,175 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "allowed_data_classes": {
+      "items": {
+        "enum": [
+          "PUBLIC_MARKET",
+          "EXTERNAL_NEWS",
+          "INTERNAL_STRATEGY",
+          "ACCOUNT_STATE",
+          "OWNER_CONVERSATION"
+        ],
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Allowed Data Classes",
+      "type": "array"
+    },
+    "allowed_roles": {
+      "items": {
+        "enum": [
+          "NEWS_TRIAGE",
+          "MARKET_SCAN",
+          "TRADE_DECISION",
+          "POSITION_MANAGEMENT",
+          "PERIODIC_REVIEW",
+          "RESEARCH",
+          "CONVERSATION",
+          "EVALUATION"
+        ],
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Allowed Roles",
+      "type": "array"
+    },
+    "endpoint_family": {
+      "enum": [
+        "anthropic",
+        "openai_compatible",
+        "google",
+        "local",
+        "internal"
+      ],
+      "title": "Endpoint Family",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "LLM",
+        "ML",
+        "STATISTICAL"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "knowledge_cutoff": {
+      "anyOf": [
+        {
+          "format": "date",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Knowledge Cutoff"
+    },
+    "max_context_tokens": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Max Context Tokens"
+    },
+    "model_ref": {
+      "pattern": "^[a-z0-9\\-]+/[A-Za-z0-9._:\\-]+$",
+      "title": "Model Ref",
+      "type": "string"
+    },
+    "monthly_budget_usd": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Monthly Budget Usd"
+    },
+    "notes": {
+      "default": "",
+      "maxLength": 500,
+      "title": "Notes",
+      "type": "string"
+    },
+    "price_input_per_mtok_usd": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Price Input Per Mtok Usd"
+    },
+    "price_output_per_mtok_usd": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Price Output Per Mtok Usd"
+    },
+    "provider": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Provider",
+      "type": "string"
+    },
+    "secret_ref": {
+      "anyOf": [
+        {
+          "pattern": "^[a-z0-9_.\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Secret Ref"
+    },
+    "status": {
+      "enum": [
+        "CANDIDATE",
+        "SHADOW",
+        "ACTIVE",
+        "RETIRED"
+      ],
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "model_ref",
+    "provider",
+    "kind",
+    "endpoint_family",
+    "status",
+    "allowed_roles",
+    "allowed_data_classes"
+  ],
+  "title": "ModelRegistryEntry",
+  "type": "object"
+}

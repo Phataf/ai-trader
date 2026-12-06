@@ -1,0 +1,134 @@
+{
+  "$defs": {
+    "CycleKind": {
+      "description": "Durée du cycle financier. Aucune n'implique de clôture de position, de dépôt ou de retrait.",
+      "enum": [
+        "WEEKLY",
+        "MONTHLY",
+        "CUSTOM",
+        "CONTINUOUS"
+      ],
+      "title": "CycleKind",
+      "type": "string"
+    },
+    "CyclePolicy": {
+      "description": "Politique de capital en fin de cycle : le système propose, le propriétaire décide et agit hors du système.",
+      "enum": [
+        "FIXED",
+        "CAPITALISATION",
+        "SECURING"
+      ],
+      "title": "CyclePolicy",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Période comptable du capital de mandat. Sa durée ne modifie ni la détention des positions, ni les fenêtres\nd'évaluation, ni la porte statistique.",
+  "properties": {
+    "capital_policy": {
+      "$ref": "#/$defs/CyclePolicy",
+      "default": "FIXED"
+    },
+    "capital_reference": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "100",
+      "title": "Capital Reference"
+    },
+    "end_on_gain_pct": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "End On Gain Pct"
+    },
+    "end_on_loss_pct": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "maximum": 100.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "End On Loss Pct"
+    },
+    "kind": {
+      "$ref": "#/$defs/CycleKind",
+      "default": "CONTINUOUS"
+    },
+    "length_days": {
+      "anyOf": [
+        {
+          "maximum": 366,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Length Days"
+    },
+    "secure_fraction": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "maximum": 1.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Secure Fraction"
+    },
+    "starts_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Starts At"
+    },
+    "virtual_reset_in_demo": {
+      "default": false,
+      "title": "Virtual Reset In Demo",
+      "type": "boolean"
+    }
+  },
+  "title": "FinancialCycle",
+  "type": "object"
+}

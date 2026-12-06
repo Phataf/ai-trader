@@ -1,0 +1,119 @@
+{
+  "$defs": {
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Résultat d'un mandat ou d'une politique de cycle recalculés « en ombre » sur les trades réels d'une période de\ndémo (période de reporting ou cycle financier).",
+  "properties": {
+    "account_ref": {
+      "maxLength": 40,
+      "minLength": 3,
+      "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+      "title": "Account Ref",
+      "type": "string"
+    },
+    "approximation_note": {
+      "default": "taille différente : décisions de l'agent supposées identiques",
+      "maxLength": 500,
+      "title": "Approximation Note",
+      "type": "string"
+    },
+    "capital_end": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Capital End"
+    },
+    "capital_start": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Capital Start"
+    },
+    "data_origin": {
+      "$ref": "#/$defs/DataOrigin"
+    },
+    "mandate_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Mandate Id",
+      "type": "string"
+    },
+    "max_drawdown_pct": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Max Drawdown Pct"
+    },
+    "period_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Period Id",
+      "type": "string"
+    },
+    "reached_gain_pct": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Reached Gain Pct"
+    },
+    "stop_out_emulated": {
+      "title": "Stop Out Emulated",
+      "type": "boolean"
+    },
+    "trades_taken": {
+      "minimum": 0,
+      "title": "Trades Taken",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "period_id",
+    "mandate_id",
+    "account_ref",
+    "capital_start",
+    "capital_end",
+    "reached_gain_pct",
+    "max_drawdown_pct",
+    "trades_taken",
+    "stop_out_emulated",
+    "data_origin"
+  ],
+  "title": "ShadowMandateResult",
+  "type": "object"
+}

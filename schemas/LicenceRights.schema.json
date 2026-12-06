@@ -1,0 +1,46 @@
+{
+  "additionalProperties": false,
+  "description": "Les six droits vérifiés avant toute utilisation automatisée d'une source.",
+  "properties": {
+    "algorithmic_use": {
+      "title": "Algorithmic Use",
+      "type": "boolean"
+    },
+    "automated_collection": {
+      "title": "Automated Collection",
+      "type": "boolean"
+    },
+    "evidence": {
+      "maxLength": 500,
+      "title": "Evidence",
+      "type": "string"
+    },
+    "model_training": {
+      "title": "Model Training",
+      "type": "boolean"
+    },
+    "send_to_ai_provider": {
+      "title": "Send To Ai Provider",
+      "type": "boolean"
+    },
+    "storage": {
+      "title": "Storage",
+      "type": "boolean"
+    },
+    "trading_decision": {
+      "title": "Trading Decision",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "automated_collection",
+    "algorithmic_use",
+    "trading_decision",
+    "storage",
+    "send_to_ai_provider",
+    "model_training",
+    "evidence"
+  ],
+  "title": "LicenceRights",
+  "type": "object"
+}

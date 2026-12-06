@@ -1,0 +1,205 @@
+{
+  "$defs": {
+    "OrderType": {
+      "enum": [
+        "MARKET",
+        "LIMIT",
+        "STOP"
+      ],
+      "title": "OrderType",
+      "type": "string"
+    },
+    "Side": {
+      "enum": [
+        "BUY",
+        "SELL"
+      ],
+      "title": "Side",
+      "type": "string"
+    },
+    "TradingMode": {
+      "enum": [
+        "DEMO",
+        "REAL"
+      ],
+      "title": "TradingMode",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Commande signée (HMAC) par le service de contrôle ; la passerelle vérifie la signature avant tout envoi.",
+  "properties": {
+    "account_ref": {
+      "maxLength": 40,
+      "minLength": 3,
+      "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+      "title": "Account Ref",
+      "type": "string"
+    },
+    "command_id": {
+      "format": "uuid",
+      "title": "Command Id",
+      "type": "string"
+    },
+    "comment": {
+      "pattern": "^tia:[A-Z2-7]{12}$",
+      "title": "Comment",
+      "type": "string"
+    },
+    "compliance_decision_id": {
+      "format": "uuid",
+      "title": "Compliance Decision Id",
+      "type": "string"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "expected_login": {
+      "exclusiveMinimum": 0,
+      "title": "Expected Login",
+      "type": "integer"
+    },
+    "expected_server": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Expected Server",
+      "type": "string"
+    },
+    "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+    },
+    "intent_id": {
+      "format": "uuid",
+      "title": "Intent Id",
+      "type": "string"
+    },
+    "magic": {
+      "exclusiveMaximum": 9223372036854775808,
+      "minimum": 0,
+      "title": "Magic",
+      "type": "integer"
+    },
+    "max_deviation_points": {
+      "maximum": 1000,
+      "minimum": 0,
+      "title": "Max Deviation Points",
+      "type": "integer"
+    },
+    "mode": {
+      "$ref": "#/$defs/TradingMode"
+    },
+    "order_type": {
+      "$ref": "#/$defs/OrderType"
+    },
+    "price": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Price"
+    },
+    "risk_decision_id": {
+      "format": "uuid",
+      "title": "Risk Decision Id",
+      "type": "string"
+    },
+    "side": {
+      "$ref": "#/$defs/Side"
+    },
+    "signature": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Signature"
+    },
+    "stop_loss": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Stop Loss"
+    },
+    "symbol": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._#\\-]+$",
+      "title": "Symbol",
+      "type": "string"
+    },
+    "take_profit": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Take Profit"
+    },
+    "volume_lots": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Volume Lots"
+    }
+  },
+  "required": [
+    "command_id",
+    "intent_id",
+    "risk_decision_id",
+    "compliance_decision_id",
+    "created_at",
+    "expires_at",
+    "account_ref",
+    "mode",
+    "expected_login",
+    "expected_server",
+    "symbol",
+    "side",
+    "order_type",
+    "volume_lots",
+    "stop_loss",
+    "max_deviation_points",
+    "magic",
+    "comment"
+  ],
+  "title": "OrderCommand",
+  "type": "object"
+}

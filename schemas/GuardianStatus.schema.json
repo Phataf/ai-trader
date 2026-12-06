@@ -1,0 +1,140 @@
+{
+  "$defs": {
+    "GuardianEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "at_server": {
+          "maxLength": 32,
+          "title": "At Server",
+          "type": "string"
+        },
+        "code": {
+          "pattern": "^[A-Z_]{3,40}$",
+          "title": "Code",
+          "type": "string"
+        },
+        "detail": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Detail",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at_server",
+        "code"
+      ],
+      "title": "GuardianEvent",
+      "type": "object"
+    },
+    "KillSwitchLevel": {
+      "enum": [
+        "NONE",
+        "PAUSE_ENTRIES",
+        "CLOSE_ALL_AND_LOCK"
+      ],
+      "title": "KillSwitchLevel",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "balance": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Balance"
+    },
+    "ea_version": {
+      "maxLength": 16,
+      "title": "Ea Version",
+      "type": "string"
+    },
+    "equity": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Equity"
+    },
+    "events": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/GuardianEvent"
+      },
+      "title": "Events",
+      "type": "array"
+    },
+    "heartbeat_age_seconds": {
+      "minimum": 0,
+      "title": "Heartbeat Age Seconds",
+      "type": "integer"
+    },
+    "lock_state": {
+      "$ref": "#/$defs/KillSwitchLevel"
+    },
+    "login": {
+      "exclusiveMinimum": 0,
+      "title": "Login",
+      "type": "integer"
+    },
+    "margin_level_pct": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Margin Level Pct"
+    },
+    "positions_open": {
+      "minimum": 0,
+      "title": "Positions Open",
+      "type": "integer"
+    },
+    "positions_without_stop": {
+      "minimum": 0,
+      "title": "Positions Without Stop",
+      "type": "integer"
+    },
+    "protocol": {
+      "const": 1,
+      "default": 1,
+      "title": "Protocol",
+      "type": "integer"
+    },
+    "written_at_server": {
+      "maxLength": 32,
+      "title": "Written At Server",
+      "type": "string"
+    }
+  },
+  "required": [
+    "login",
+    "written_at_server",
+    "ea_version",
+    "balance",
+    "equity",
+    "lock_state",
+    "heartbeat_age_seconds",
+    "positions_open",
+    "positions_without_stop"
+  ],
+  "title": "GuardianStatus",
+  "type": "object"
+}

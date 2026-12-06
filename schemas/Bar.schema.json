@@ -1,0 +1,130 @@
+{
+  "$defs": {
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "account_ref": {
+      "maxLength": 40,
+      "minLength": 3,
+      "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+      "title": "Account Ref",
+      "type": "string"
+    },
+    "close": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Close"
+    },
+    "data_origin": {
+      "$ref": "#/$defs/DataOrigin"
+    },
+    "high": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "High"
+    },
+    "low": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Low"
+    },
+    "open": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Open"
+    },
+    "open_time_utc": {
+      "format": "date-time",
+      "title": "Open Time Utc",
+      "type": "string"
+    },
+    "real_volume": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Real Volume",
+      "type": "integer"
+    },
+    "spread_points": {
+      "minimum": 0,
+      "title": "Spread Points",
+      "type": "integer"
+    },
+    "symbol": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._#\\-]+$",
+      "title": "Symbol",
+      "type": "string"
+    },
+    "tick_volume": {
+      "minimum": 0,
+      "title": "Tick Volume",
+      "type": "integer"
+    },
+    "timeframe": {
+      "enum": [
+        "M1",
+        "M5",
+        "M15",
+        "H1",
+        "D1"
+      ],
+      "title": "Timeframe",
+      "type": "string"
+    }
+  },
+  "required": [
+    "account_ref",
+    "symbol",
+    "timeframe",
+    "open_time_utc",
+    "open",
+    "high",
+    "low",
+    "close",
+    "tick_volume",
+    "spread_points",
+    "data_origin"
+  ],
+  "title": "Bar",
+  "type": "object"
+}

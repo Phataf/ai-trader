@@ -1,0 +1,236 @@
+{
+  "$defs": {
+    "Approach": {
+      "enum": [
+        "DETERMINISTIC",
+        "HYBRID",
+        "AGENT",
+        "ACCEPTANCE_TEST"
+      ],
+      "title": "Approach",
+      "type": "string"
+    },
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Émis par l'évaluateur de la porte statistique (service de contrôle, sans IA) et signé par sa clé.",
+  "properties": {
+    "account_refs": {
+      "items": {
+        "maxLength": 40,
+        "minLength": 3,
+        "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Account Refs",
+      "type": "array"
+    },
+    "alpha": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "maximum": 0.05,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Alpha"
+    },
+    "approach": {
+      "$ref": "#/$defs/Approach"
+    },
+    "certificate_id": {
+      "format": "uuid",
+      "title": "Certificate Id",
+      "type": "string"
+    },
+    "data_origins": {
+      "items": {
+        "$ref": "#/$defs/DataOrigin"
+      },
+      "minItems": 1,
+      "title": "Data Origins",
+      "type": "array"
+    },
+    "decision": {
+      "enum": [
+        "PASSED",
+        "FAILED"
+      ],
+      "title": "Decision",
+      "type": "string"
+    },
+    "evidence_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Evidence Sha256",
+      "type": "string"
+    },
+    "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+    },
+    "family_size": {
+      "minimum": 1,
+      "title": "Family Size",
+      "type": "integer"
+    },
+    "gate_rules_version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Gate Rules Version",
+      "type": "string"
+    },
+    "issued_at": {
+      "format": "date-time",
+      "title": "Issued At",
+      "type": "string"
+    },
+    "mean_net_r": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Mean Net R"
+    },
+    "n_trades": {
+      "minimum": 1,
+      "title": "N Trades",
+      "type": "integer"
+    },
+    "p_value_holm": {
+      "anyOf": [
+        {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "P Value Holm"
+    },
+    "p_value_one_sided": {
+      "anyOf": [
+        {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "P Value One Sided"
+    },
+    "random_control_mean_net_r": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Random Control Mean Net R"
+    },
+    "sd_net_r": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Sd Net R"
+    },
+    "signature": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9+/]{86}==$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Signature"
+    },
+    "signed_by": {
+      "pattern": "^[a-z0-9][a-z0-9\\-]{2,40}$",
+      "title": "Signed By",
+      "type": "string"
+    },
+    "strategy_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Strategy Id",
+      "type": "string"
+    },
+    "strategy_version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Strategy Version",
+      "type": "string"
+    },
+    "window_end": {
+      "format": "date-time",
+      "title": "Window End",
+      "type": "string"
+    },
+    "window_start": {
+      "format": "date-time",
+      "title": "Window Start",
+      "type": "string"
+    }
+  },
+  "required": [
+    "certificate_id",
+    "issued_at",
+    "expires_at",
+    "gate_rules_version",
+    "strategy_id",
+    "strategy_version",
+    "approach",
+    "account_refs",
+    "data_origins",
+    "window_start",
+    "window_end",
+    "n_trades",
+    "mean_net_r",
+    "sd_net_r",
+    "p_value_one_sided",
+    "family_size",
+    "p_value_holm",
+    "alpha",
+    "decision",
+    "evidence_sha256",
+    "signed_by"
+  ],
+  "title": "QualificationCertificate",
+  "type": "object"
+}

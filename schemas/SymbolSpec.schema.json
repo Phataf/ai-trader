@@ -1,0 +1,293 @@
+{
+  "$defs": {
+    "AssetClass": {
+      "enum": [
+        "FX_MAJOR",
+        "FX_MINOR",
+        "FX_EXOTIC",
+        "METAL",
+        "INDEX",
+        "ENERGY",
+        "CRYPTO",
+        "STOCK",
+        "OTHER"
+      ],
+      "title": "AssetClass",
+      "type": "string"
+    },
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Caractéristiques d'un symbole lues dans MT5 (symbol_info), relevées chaque jour et à chaque changement.",
+  "properties": {
+    "account_ref": {
+      "maxLength": 40,
+      "minLength": 3,
+      "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+      "title": "Account Ref",
+      "type": "string"
+    },
+    "asset_class": {
+      "$ref": "#/$defs/AssetClass",
+      "default": "OTHER"
+    },
+    "captured_at": {
+      "format": "date-time",
+      "title": "Captured At",
+      "type": "string"
+    },
+    "contract_size": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Contract Size"
+    },
+    "currency_base": {
+      "maxLength": 8,
+      "title": "Currency Base",
+      "type": "string"
+    },
+    "currency_margin": {
+      "maxLength": 8,
+      "title": "Currency Margin",
+      "type": "string"
+    },
+    "currency_profit": {
+      "maxLength": 8,
+      "title": "Currency Profit",
+      "type": "string"
+    },
+    "data_origin": {
+      "$ref": "#/$defs/DataOrigin"
+    },
+    "description": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Description",
+      "type": "string"
+    },
+    "digits": {
+      "maximum": 10,
+      "minimum": 0,
+      "title": "Digits",
+      "type": "integer"
+    },
+    "freeze_level_points": {
+      "minimum": 0,
+      "title": "Freeze Level Points",
+      "type": "integer"
+    },
+    "margin_initial": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Margin Initial"
+    },
+    "margin_maintenance": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Margin Maintenance"
+    },
+    "path": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Path",
+      "type": "string"
+    },
+    "point": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Point"
+    },
+    "server": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Server",
+      "type": "string"
+    },
+    "spread_floating": {
+      "title": "Spread Floating",
+      "type": "boolean"
+    },
+    "spread_points_current": {
+      "minimum": 0,
+      "title": "Spread Points Current",
+      "type": "integer"
+    },
+    "stops_level_points": {
+      "minimum": 0,
+      "title": "Stops Level Points",
+      "type": "integer"
+    },
+    "swap_long": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Swap Long"
+    },
+    "swap_mode": {
+      "minimum": 0,
+      "title": "Swap Mode",
+      "type": "integer"
+    },
+    "swap_short": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Swap Short"
+    },
+    "symbol": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._#\\-]+$",
+      "title": "Symbol",
+      "type": "string"
+    },
+    "tick_size": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Tick Size"
+    },
+    "tick_value": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Tick Value"
+    },
+    "trade_mode": {
+      "minimum": 0,
+      "title": "Trade Mode",
+      "type": "integer"
+    },
+    "visible": {
+      "title": "Visible",
+      "type": "boolean"
+    },
+    "volume_max": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Volume Max"
+    },
+    "volume_min": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Volume Min"
+    },
+    "volume_step": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Volume Step"
+    }
+  },
+  "required": [
+    "account_ref",
+    "server",
+    "captured_at",
+    "symbol",
+    "currency_base",
+    "currency_profit",
+    "currency_margin",
+    "digits",
+    "point",
+    "contract_size",
+    "tick_size",
+    "tick_value",
+    "volume_min",
+    "volume_max",
+    "volume_step",
+    "stops_level_points",
+    "freeze_level_points",
+    "trade_mode",
+    "spread_points_current",
+    "spread_floating",
+    "margin_initial",
+    "margin_maintenance",
+    "swap_long",
+    "swap_short",
+    "swap_mode",
+    "visible",
+    "data_origin"
+  ],
+  "title": "SymbolSpec",
+  "type": "object"
+}

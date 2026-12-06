@@ -1,0 +1,87 @@
+{
+  "$defs": {
+    "ProfitOption": {
+      "description": "Options présentées au propriétaire quand un objectif de rendement est atteint.",
+      "enum": [
+        "CONTINUE",
+        "REDUCE_EXPOSURE",
+        "SECURE_PART",
+        "KEEP_GAINS",
+        "PROPOSE_WITHDRAWAL",
+        "PAUSE_NEW_ENTRIES"
+      ],
+      "title": "ProfitOption",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Seuils de rendement configurables : mesurés, signalés et suivis de propositions, jamais imposés au trading.",
+  "properties": {
+    "measured_from": {
+      "default": "CYCLE_START",
+      "enum": [
+        "CYCLE_START",
+        "CAPITAL_REFERENCE"
+      ],
+      "title": "Measured From",
+      "type": "string"
+    },
+    "on_target": {
+      "$ref": "#/$defs/ProfitOption",
+      "default": "CONTINUE"
+    },
+    "reduce_factor": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "maximum": 1.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0.5",
+      "title": "Reduce Factor"
+    },
+    "secure_fraction": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "maximum": 1.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0.5",
+      "title": "Secure Fraction"
+    },
+    "thresholds_pct": {
+      "default": [
+        "25",
+        "50",
+        "100",
+        "200"
+      ],
+      "items": {
+        "anyOf": [
+          {
+            "exclusiveMinimum": 0.0,
+            "type": "number"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      },
+      "maxItems": 10,
+      "minItems": 1,
+      "title": "Thresholds Pct",
+      "type": "array"
+    }
+  },
+  "title": "ProfitTargets",
+  "type": "object"
+}

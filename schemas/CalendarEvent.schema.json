@@ -1,0 +1,135 @@
+{
+  "additionalProperties": false,
+  "description": "Événement du calendrier économique de MetaTrader, exporté par le gardien MQL5.",
+  "properties": {
+    "actual": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Actual"
+    },
+    "captured_at": {
+      "format": "date-time",
+      "title": "Captured At",
+      "type": "string"
+    },
+    "country_code": {
+      "maxLength": 8,
+      "title": "Country Code",
+      "type": "string"
+    },
+    "currency": {
+      "maxLength": 8,
+      "title": "Currency",
+      "type": "string"
+    },
+    "event_id": {
+      "exclusiveMinimum": 0,
+      "title": "Event Id",
+      "type": "integer"
+    },
+    "forecast": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Forecast"
+    },
+    "importance": {
+      "enum": [
+        "NONE",
+        "LOW",
+        "MODERATE",
+        "HIGH"
+      ],
+      "title": "Importance",
+      "type": "string"
+    },
+    "name": {
+      "maxLength": 200,
+      "title": "Name",
+      "type": "string"
+    },
+    "previous": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Previous"
+    },
+    "revised_previous": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Revised Previous"
+    },
+    "source": {
+      "const": "MQL5_CALENDAR",
+      "default": "MQL5_CALENDAR",
+      "title": "Source",
+      "type": "string"
+    },
+    "time_utc": {
+      "format": "date-time",
+      "title": "Time Utc",
+      "type": "string"
+    },
+    "unit": {
+      "default": "",
+      "maxLength": 32,
+      "title": "Unit",
+      "type": "string"
+    },
+    "value_id": {
+      "exclusiveMinimum": 0,
+      "title": "Value Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "value_id",
+    "event_id",
+    "country_code",
+    "currency",
+    "name",
+    "importance",
+    "time_utc",
+    "captured_at"
+  ],
+  "title": "CalendarEvent",
+  "type": "object"
+}

@@ -1,0 +1,54 @@
+{
+  "$defs": {
+    "KillSwitchLevel": {
+      "enum": [
+        "NONE",
+        "PAUSE_ENTRIES",
+        "CLOSE_ALL_AND_LOCK"
+      ],
+      "title": "KillSwitchLevel",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "level": {
+      "$ref": "#/$defs/KillSwitchLevel"
+    },
+    "login": {
+      "exclusiveMinimum": 0,
+      "title": "Login",
+      "type": "integer"
+    },
+    "origin": {
+      "maxLength": 40,
+      "title": "Origin",
+      "type": "string"
+    },
+    "protocol": {
+      "const": 1,
+      "default": 1,
+      "title": "Protocol",
+      "type": "integer"
+    },
+    "reason": {
+      "maxLength": 500,
+      "title": "Reason",
+      "type": "string"
+    },
+    "since_utc": {
+      "format": "date-time",
+      "title": "Since Utc",
+      "type": "string"
+    }
+  },
+  "required": [
+    "login",
+    "level",
+    "since_utc",
+    "origin",
+    "reason"
+  ],
+  "title": "LockFile",
+  "type": "object"
+}

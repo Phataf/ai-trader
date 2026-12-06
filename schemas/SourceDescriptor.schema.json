@@ -1,0 +1,174 @@
+{
+  "$defs": {
+    "LicenceRights": {
+      "additionalProperties": false,
+      "description": "Les six droits vérifiés avant toute utilisation automatisée d'une source.",
+      "properties": {
+        "algorithmic_use": {
+          "title": "Algorithmic Use",
+          "type": "boolean"
+        },
+        "automated_collection": {
+          "title": "Automated Collection",
+          "type": "boolean"
+        },
+        "evidence": {
+          "maxLength": 500,
+          "title": "Evidence",
+          "type": "string"
+        },
+        "model_training": {
+          "title": "Model Training",
+          "type": "boolean"
+        },
+        "send_to_ai_provider": {
+          "title": "Send To Ai Provider",
+          "type": "boolean"
+        },
+        "storage": {
+          "title": "Storage",
+          "type": "boolean"
+        },
+        "trading_decision": {
+          "title": "Trading Decision",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "automated_collection",
+        "algorithmic_use",
+        "trading_decision",
+        "storage",
+        "send_to_ai_provider",
+        "model_training",
+        "evidence"
+      ],
+      "title": "LicenceRights",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "access": {
+      "enum": [
+        "API",
+        "WEBSOCKET",
+        "RSS",
+        "FILE",
+        "TERMINAL"
+      ],
+      "title": "Access",
+      "type": "string"
+    },
+    "cost_monthly_usd": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Cost Monthly Usd"
+    },
+    "fallback_source_id": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Fallback Source Id"
+    },
+    "kind": {
+      "enum": [
+        "MARKET_DATA",
+        "CALENDAR",
+        "NEWS",
+        "SENTIMENT",
+        "POSITIONING",
+        "RESEARCH",
+        "SOCIAL",
+        "OFFICIAL",
+        "OTHER"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "min_interval_seconds": {
+      "default": 60,
+      "minimum": 1,
+      "title": "Min Interval Seconds",
+      "type": "integer"
+    },
+    "name": {
+      "maxLength": 120,
+      "title": "Name",
+      "type": "string"
+    },
+    "quota_per_day": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Quota Per Day"
+    },
+    "rights": {
+      "$ref": "#/$defs/LicenceRights"
+    },
+    "secret_ref": {
+      "anyOf": [
+        {
+          "pattern": "^[a-z0-9_.\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Secret Ref"
+    },
+    "source_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Source Id",
+      "type": "string"
+    },
+    "status": {
+      "default": "CANDIDATE",
+      "enum": [
+        "CANDIDATE",
+        "ACTIVE",
+        "SUSPENDED",
+        "RETIRED"
+      ],
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "source_id",
+    "name",
+    "kind",
+    "access",
+    "rights"
+  ],
+  "title": "SourceDescriptor",
+  "type": "object"
+}

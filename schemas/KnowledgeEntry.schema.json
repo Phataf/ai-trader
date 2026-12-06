@@ -1,0 +1,97 @@
+{
+  "$defs": {
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Connaissance acquise, toujours rattachée à ses preuves et à leur provenance.",
+  "properties": {
+    "confidence": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Confidence",
+      "type": "number"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "data_origins": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/DataOrigin"
+      },
+      "title": "Data Origins",
+      "type": "array"
+    },
+    "evidence_experiment_ids": {
+      "default": [],
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "title": "Evidence Experiment Ids",
+      "type": "array"
+    },
+    "evidence_source_items": {
+      "default": [],
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "title": "Evidence Source Items",
+      "type": "array"
+    },
+    "knowledge_id": {
+      "format": "uuid",
+      "title": "Knowledge Id",
+      "type": "string"
+    },
+    "scope": {
+      "maxLength": 500,
+      "title": "Scope",
+      "type": "string"
+    },
+    "statement": {
+      "maxLength": 4000,
+      "title": "Statement",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "HYPOTHESIS",
+        "SUPPORTED",
+        "REFUTED",
+        "DECAYED"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "knowledge_id",
+    "statement",
+    "status",
+    "confidence",
+    "scope",
+    "created_at",
+    "updated_at"
+  ],
+  "title": "KnowledgeEntry",
+  "type": "object"
+}

@@ -1,0 +1,137 @@
+{
+  "$defs": {
+    "Side": {
+      "enum": [
+        "BUY",
+        "SELL"
+      ],
+      "title": "Side",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "comment": {
+      "default": "",
+      "maxLength": 64,
+      "title": "Comment",
+      "type": "string"
+    },
+    "magic": {
+      "minimum": 0,
+      "title": "Magic",
+      "type": "integer"
+    },
+    "open_price": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Open Price"
+    },
+    "opened_at": {
+      "format": "date-time",
+      "title": "Opened At",
+      "type": "string"
+    },
+    "position_ticket": {
+      "exclusiveMinimum": 0,
+      "title": "Position Ticket",
+      "type": "integer"
+    },
+    "profit": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Profit"
+    },
+    "side": {
+      "$ref": "#/$defs/Side"
+    },
+    "stop_loss": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Stop Loss"
+    },
+    "swap": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Swap"
+    },
+    "symbol": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._#\\-]+$",
+      "title": "Symbol",
+      "type": "string"
+    },
+    "take_profit": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Take Profit"
+    },
+    "volume_lots": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Volume Lots"
+    }
+  },
+  "required": [
+    "position_ticket",
+    "symbol",
+    "side",
+    "volume_lots",
+    "open_price",
+    "opened_at",
+    "magic",
+    "profit",
+    "swap"
+  ],
+  "title": "PositionState",
+  "type": "object"
+}

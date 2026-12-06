@@ -1,0 +1,11 @@
+# Variantes recalculées « en ombre » sur les trades réels de la démo (lot 5). Aucune ne passe d'ordre :
+# elles mesurent ce qu'auraient donné un autre risque, un autre cycle ou une autre politique de bénéfices.
+risk_per_trade: ["0.02", "0.05", "0.10", "0.20", "0.33"]
+cycles:
+  - {kind: WEEKLY, capital_policy: FIXED, virtual_reset_in_demo: true}
+  - {kind: MONTHLY, capital_policy: FIXED, virtual_reset_in_demo: true}
+  - {kind: CUSTOM, length_days: 91, capital_policy: FIXED, virtual_reset_in_demo: true}
+  - {kind: MONTHLY, capital_policy: SECURING, secure_fraction: "0.5"}
+  - {kind: CONTINUOUS, capital_policy: CAPITALISATION}
+profit_options_on_target: [CONTINUE, REDUCE_EXPOSURE, SECURE_PART, KEEP_GAINS, PAUSE_NEW_ENTRIES]
+sizing_bases: [CURRENT_CAPITAL, CAPPED_CAPITAL]

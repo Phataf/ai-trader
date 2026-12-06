@@ -1,0 +1,66 @@
+{
+  "$defs": {
+    "KillSwitchLevel": {
+      "enum": [
+        "NONE",
+        "PAUSE_ENTRIES",
+        "CLOSE_ALL_AND_LOCK"
+      ],
+      "title": "KillSwitchLevel",
+      "type": "string"
+    },
+    "KillSwitchOrigin": {
+      "enum": [
+        "OWNER_UI",
+        "OWNER_CLI",
+        "TELEGRAM",
+        "GUARDIAN",
+        "RISK_ENGINE",
+        "COMPLIANCE_ENGINE",
+        "CONNECTOR",
+        "WATCHDOG"
+      ],
+      "title": "KillSwitchOrigin",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "level": {
+      "$ref": "#/$defs/KillSwitchLevel"
+    },
+    "origin": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/KillSwitchOrigin"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "rearm_requires_owner": {
+      "default": true,
+      "title": "Rearm Requires Owner",
+      "type": "boolean"
+    },
+    "reason": {
+      "default": "",
+      "maxLength": 500,
+      "title": "Reason",
+      "type": "string"
+    },
+    "since": {
+      "format": "date-time",
+      "title": "Since",
+      "type": "string"
+    }
+  },
+  "required": [
+    "level",
+    "since"
+  ],
+  "title": "KillSwitchState",
+  "type": "object"
+}

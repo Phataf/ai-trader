@@ -1,0 +1,32 @@
+# Mandat de mesure pour l'approche agent (démo C, lot 3) : horizons libres, cycle mensuel, aucune clôture forcée.
+# L'agent choisit stratégies et horizons ; la fin du mois ne ferme aucune position.
+mandate_id: agent-demo
+version: 1
+mode: DEMO
+account_refs: [xm-demo-c]
+valid_from: "2027-01-04T00:00:00Z"
+limits:
+  risk_per_trade: "0.02"
+  max_positions: 3
+  max_trades_per_day: 20
+cycle:
+  kind: MONTHLY
+  capital_reference: "100"
+  capital_policy: FIXED
+  end_on_loss_pct: "50"       # le cycle se clôt à -50 % : nouvelles entrées suspendues, proposition au propriétaire
+  virtual_reset_in_demo: true # démo seulement : le registre virtuel repart de 100 USD au cycle suivant
+targets:
+  thresholds_pct: ["25", "50", "100", "200", "300"]
+  on_target: CONTINUE
+sizing:
+  base: CAPPED_CAPITAL
+  cap_multiple: "1"
+holding:
+  allowed_horizons: [SCALP, INTRADAY, SWING, POSITION]
+  weekend_positions_allowed: true
+  max_holding_days: 60
+reporting:
+  reports: [WEEKLY, MONTHLY]
+allowed_asset_classes: [FX_MAJOR, FX_MINOR, METAL, INDEX, ENERGY, CRYPTO]
+allowed_approaches: [AGENT]
+signed_by: owner-2026

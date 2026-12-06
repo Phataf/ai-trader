@@ -1,0 +1,56 @@
+{
+  "additionalProperties": false,
+  "description": "Fenêtres d'évaluation fixes, en jours de trading, en trades ou en heures. Elles ne s'expriment jamais en\ncycles : passer d'un cycle hebdomadaire à un cycle mensuel ou continu ne les modifie pas.",
+  "properties": {
+    "approach_comparison_min_trades": {
+      "default": 150,
+      "minimum": 150,
+      "title": "Approach Comparison Min Trades",
+      "type": "integer"
+    },
+    "canary_min_real_trades": {
+      "default": 50,
+      "minimum": 50,
+      "title": "Canary Min Real Trades",
+      "type": "integer"
+    },
+    "futility_check_trades": {
+      "default": 100,
+      "minimum": 50,
+      "title": "Futility Check Trades",
+      "type": "integer"
+    },
+    "mandate_increase_delay_hours": {
+      "default": 24,
+      "minimum": 24,
+      "title": "Mandate Increase Delay Hours",
+      "type": "integer"
+    },
+    "source_evaluation_trading_days": {
+      "default": 40,
+      "minimum": 20,
+      "title": "Source Evaluation Trading Days",
+      "type": "integer"
+    },
+    "statistical_gate_min_trades": {
+      "default": 150,
+      "minimum": 150,
+      "title": "Statistical Gate Min Trades",
+      "type": "integer"
+    },
+    "technical_gate_trading_days": {
+      "default": 20,
+      "minimum": 20,
+      "title": "Technical Gate Trading Days",
+      "type": "integer"
+    },
+    "underperformance_review_trading_days": {
+      "default": 20,
+      "minimum": 5,
+      "title": "Underperformance Review Trading Days",
+      "type": "integer"
+    }
+  },
+  "title": "EvaluationWindows",
+  "type": "object"
+}

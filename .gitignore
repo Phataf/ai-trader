@@ -1,0 +1,37 @@
+# Environnements et caches
+.venv/
+__pycache__/
+*.pyc
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+node_modules/
+ui/dist/
+
+# Données, journaux, état local : jamais dans le dépôt
+data/
+var/
+logs/
+*.parquet
+*.duckdb
+*.log
+research/sim_v2/data/
+
+# Secrets et clés privées : jamais dans le dépôt (les clés publiques vont dans config/keys/*.pub)
+.env
+.env.*
+*.key
+*.pem
+*.pfx
+*.p12
+secrets/
+config/**/*.secret.*
+config/real/*.yaml
+config/real/*.json
+!config/keys/*.pub
+
+# MetaTrader
+*.ex5
+mql5/**/*.log

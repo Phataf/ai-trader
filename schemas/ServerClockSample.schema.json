@@ -1,0 +1,34 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "account_ref": {
+      "maxLength": 40,
+      "minLength": 3,
+      "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+      "title": "Account Ref",
+      "type": "string"
+    },
+    "measured_at_utc": {
+      "format": "date-time",
+      "title": "Measured At Utc",
+      "type": "string"
+    },
+    "offset_seconds": {
+      "title": "Offset Seconds",
+      "type": "integer"
+    },
+    "server_time_raw": {
+      "exclusiveMinimum": 0,
+      "title": "Server Time Raw",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "account_ref",
+    "measured_at_utc",
+    "server_time_raw",
+    "offset_seconds"
+  ],
+  "title": "ServerClockSample",
+  "type": "object"
+}

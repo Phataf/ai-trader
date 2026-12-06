@@ -1,0 +1,104 @@
+# Paramètres des simulations du cadrage (révision 3).
+# Toute modification change les résultats : versionner ce fichier avec les résultats qu'il produit.
+
+data:
+  source_repo: https://github.com/Gianniskas/mt5-m1-bars-us500-eurusd-xauusd
+  raw_base_url: https://raw.githubusercontent.com/Gianniskas/mt5-m1-bars-us500-eurusd-xauusd/main/
+  files: [XAUUSD_m1.csv, EURUSD_m1.csv, US500.cash_m1.csv, symbol_specs.csv, spreads_summary.csv]
+  # Provenance : export d'un terminal MT5 connecté à un serveur FTMO (courtier tiers), pas XM.
+  data_origin: EXTERNAL_HISTORICAL
+  # L'horodatage des fichiers M1, présenté comme UTC, est l'heure du serveur = heure de New York + 7 h.
+  # Vérifié sur les ouvertures hebdomadaires et les pics d'activité de 9 h 30 à New York.
+  server_time_offset_vs_new_york_hours: 7
+
+costs:
+  # Coûts de type XM Ultra Low Micro (hypothèses), en unités de prix : spread moyen et glissement par côté.
+  EURUSD: {spread: 0.00011, slippage: 0.00001}
+  XAUUSD: {spread: 0.30, slippage: 0.05}
+  US500.cash: {spread: 0.80, slippage: 0.10}
+  # Le spread varie selon l'heure UTC (profil horaire du jeu de données), borné entre 0,8 et 3 fois la médiane.
+  hourly_multiplier_clip: [0.8, 3.0]
+  # Sensibilité : spreads multipliés par ces facteurs ; le glissement est multiplié par leur racine carrée.
+  spread_factors: [0.5, 1.0, 1.5, 2.0]
+
+account:
+  start_capital: 100.0
+  ruin_threshold: 10.0          # ruine = capital du cycle à 10 USD ou moins (-90 %)
+  margin_cap_fraction: 0.50     # harmonisé avec le Risk Engine : marge des positions <= 50 % du capital du cycle
+  leverage: {EURUSD: 1000, XAUUSD: 1000, US500.cash: 100}   # 1:100 supposé sur l'indice, à relever chez XM
+  min_units: {EURUSD: 10, XAUUSD: 0.01, US500.cash: 0.1}     # 0,01 lot Micro ; indice : 0,1 lot supposé
+
+mandates: {M1: 0.02, M2: 0.10, M3: 0.20, M4: 0.33, HORS: 0.50}
+risk_grid: [0.01, 0.02, 0.05, 0.10, 0.20, 0.33, 0.50]
+# continue : aucun arrêt dans la semaine ; stop200 : arrêt dès +100 % ; stop300 : arrêt dès +200 %
+policies: [continue, stop200, stop300]
+
+bootstrap:
+  weeks: 20000                  # erreur type d'une probabilité <= 0,36 point
+  seed: 20261205
+
+cycles:
+  paths: 4000
+  horizon_weeks: 52
+  seed: 52
+  secure_fraction: 0.5          # part du gain d'une semaine gagnante mise en réserve (sécurisation)
+  risk_levels: [0.02, 0.10, 0.20, 0.33]
+
+theory:
+  weeks_per_case: 40000
+  seed: 3
+  payoffs: [1.0, 3.0]           # gain d'un trade gagnant, en R
+  edges: [-0.10, 0.0, 0.10, 0.30]
+  trades_per_week: [5, 15, 40]
+  risk_grid: [0.02, 0.05, 0.10, 0.20, 0.33, 0.50]
+
+stats:
+  alpha_gate: 0.05              # porte statistique du mandat offensif : test unilatéral, après correction de Holm
+  alpha_comparison: 0.10        # remplacement d'une approche par une autre, en démo
+  power: 0.80
+  min_trades_floor: 150
+  effect_sizes_R: [0.1, 0.2, 0.3]
+  dispersions_R: [1.2, 2.8]
+
+configurations:                 # les dix configurations testées, règles fixées d'avance, sans optimisation
+  - {id: XAU-ORB, symbol: XAUUSD, strategy: ORB}
+  - {id: XAU-ORB-RND, symbol: XAUUSD, strategy: ORB-random}
+  - {id: SPX-ORB, symbol: US500.cash, strategy: ORB}
+  - {id: SPX-ORB-RND, symbol: US500.cash, strategy: ORB-random}
+  - {id: EUR-ORB, symbol: EURUSD, strategy: ORB}
+  - {id: EUR-ORB-RND, symbol: EURUSD, strategy: ORB-random}
+  - {id: XAU-MOM, symbol: XAUUSD, strategy: MOM}
+  - {id: EUR-MOM, symbol: EURUSD, strategy: MOM}
+  - {id: XAU-REV, symbol: XAUUSD, strategy: REV}
+  - {id: EUR-REV, symbol: EURUSD, strategy: REV}
+
+strategies:
+  ORB:   # cassure du premier chandelier de 5 minutes à New York (Zarattini et Aziz, 2023)
+    range_start_ny_min: 570     # 09:30
+    entry_ny_min: 575           # 09:35
+    exit_ny_min: 959            # 15:59
+    target_R: 10
+    doji_filter: 0.05           # corps < 5 % de l'amplitude : pas de trade
+    min_risk_cost_multiple: 2   # risque >= 2 fois le coût d'un aller-retour
+    random_seed: 42             # témoin : direction tirée au hasard
+  MOM:   # cassure d'un canal de Donchian 20 en M15
+    atr: 14
+    donchian: 20
+    stop_atr: 1.5
+    target_atr: 3.0
+    max_bars_m1: 240
+    entry_hours_utc: [7, 17]
+    day_exit_utc: "19:59"
+  REV:   # retour à la moyenne sur bandes de Bollinger 20/2 en M15
+    atr: 14
+    bollinger: 20
+    bollinger_k: 2.0
+    stop_atr: 1.5
+    max_bars_m1: 240
+    entry_hours_utc: [7, 17]
+    day_exit_utc: "19:59"
+
+focus:
+  cycles: [XAU-ORB, XAU-ORB-RND, EUR-MOM]
+  sensitivity: XAU-ORB
+  regimes: XAU-ORB

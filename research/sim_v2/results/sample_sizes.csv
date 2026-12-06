@@ -1,0 +1,13 @@
+usage,alpha_one_sided,power,sigma_R,delta_R,n_trades,n_trades_formula
+porte statistique,0.05,0.8,1.2,0.1,891,891
+porte statistique,0.05,0.8,1.2,0.2,223,223
+porte statistique,0.05,0.8,1.2,0.3,150,99
+porte statistique,0.05,0.8,2.8,0.1,4848,4848
+porte statistique,0.05,0.8,2.8,0.2,1212,1212
+porte statistique,0.05,0.8,2.8,0.3,539,539
+comparaison d'approches,0.1,0.8,1.2,0.1,650,650
+comparaison d'approches,0.1,0.8,1.2,0.2,163,163
+comparaison d'approches,0.1,0.8,1.2,0.3,150,73
+comparaison d'approches,0.1,0.8,2.8,0.1,3535,3535
+comparaison d'approches,0.1,0.8,2.8,0.2,884,884
+comparaison d'approches,0.1,0.8,2.8,0.3,393,393

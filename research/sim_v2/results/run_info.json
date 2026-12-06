@@ -1,0 +1,15 @@
+{
+  "python": "3.13.18 (main, Oct 26 2026, 14:08:19) [Clang 23.1.3 ]",
+  "platform": "Linux-6.18.44-fc-v1252-x86_64-with-glibc2.39",
+  "numpy": "2.5.3",
+  "pandas": "3.0.5",
+  "data_checksums": {
+    "XAUUSD_m1.csv": "a7d856d8eacde8c2828abadd61d1fe7f977cbbf2c00269921a5798c18e886414",
+    "EURUSD_m1.csv": "d9a190ade8bbba88f32949ed883fec0be2a12f16d7a6f485d4938488c8b06c66",
+    "US500.cash_m1.csv": "5ed52a63defa0a00f10e74bebb3e38fb94c0dd6c3807c4ff1ca6883ef0367cf3",
+    "symbol_specs.csv": "ac31352c46fcd590891d51400e0e346a8816b63deef856342c9e29ee2551099c",
+    "spreads_summary.csv": "46d992c0d0417de247bf41f15787f320375fc408123460bb7267864ee78f90eb"
+  },
+  "params_sha256": "826bab967b156a34a62e265b260d008c1aaa23fcf12ecc68895cd0660f927f9e",
+  "runtime_seconds": 72.9
+}

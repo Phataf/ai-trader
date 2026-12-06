@@ -1,0 +1,18 @@
+# Limites du Compliance Engine. XM a demandé que le système ne ressemble pas à une cyberattaque.
+# Modification : ADR et accord du propriétaire.
+compliance:
+  trade_requests: {per_second: 1, burst: 3, per_minute: 60}
+  modification_min_interval_seconds_per_position: 10
+  reconnect: {initial_seconds: 1, max_seconds: 300, jitter_fraction: 0.25, max_in_10_minutes: 5}
+  price_polling_min_interval_seconds: 1
+  history_requests_per_second_max: 5
+  duplicate_intent_window_seconds: 30
+  inter_account_opposite_positions: {DEMO: warn, REAL: reject}   # clause 67.4
+  forbidden_practices:
+    - latency_arbitrage          # clause 67.3
+    - price_feed_delay_sniping   # clause 67.3
+    - quote_error_exploitation
+    - inter_account_hedging      # clause 67.4
+    - bonus_abuse
+    - martingale
+    - averaging_down

@@ -1,0 +1,189 @@
+{
+  "$defs": {
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "alpha": {
+      "exclusiveMinimum": 0,
+      "maximum": 0.2,
+      "title": "Alpha",
+      "type": "number"
+    },
+    "data_origins": {
+      "items": {
+        "$ref": "#/$defs/DataOrigin"
+      },
+      "minItems": 1,
+      "title": "Data Origins",
+      "type": "array"
+    },
+    "experiment_id": {
+      "format": "uuid",
+      "title": "Experiment Id",
+      "type": "string"
+    },
+    "failure_criteria": {
+      "maxLength": 4000,
+      "title": "Failure Criteria",
+      "type": "string"
+    },
+    "family": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Family",
+      "type": "string"
+    },
+    "futility_rule": {
+      "maxLength": 500,
+      "title": "Futility Rule",
+      "type": "string"
+    },
+    "hypothesis": {
+      "maxLength": 4000,
+      "title": "Hypothesis",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "STRATEGY_BACKTEST",
+        "STRATEGY_FORWARD",
+        "EVENT_STUDY",
+        "REGIME",
+        "SOURCE_CONTRIBUTION",
+        "MODEL_COMPARISON",
+        "DECAY_CHECK",
+        "MISSED_OPPORTUNITIES",
+        "TRADE_POSTMORTEM",
+        "OTHER"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "metrics": {
+      "items": {
+        "maxLength": 64,
+        "minLength": 2,
+        "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Metrics",
+      "type": "array"
+    },
+    "min_sample": {
+      "minimum": 1,
+      "title": "Min Sample",
+      "type": "integer"
+    },
+    "model_refs": {
+      "default": [],
+      "items": {
+        "maxLength": 120,
+        "type": "string"
+      },
+      "title": "Model Refs",
+      "type": "array"
+    },
+    "registered_at": {
+      "format": "date-time",
+      "title": "Registered At",
+      "type": "string"
+    },
+    "registered_by": {
+      "enum": [
+        "LAB_AGENT",
+        "OWNER",
+        "SYSTEM"
+      ],
+      "title": "Registered By",
+      "type": "string"
+    },
+    "sample_description": {
+      "maxLength": 4000,
+      "title": "Sample Description",
+      "type": "string"
+    },
+    "spec_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Spec Sha256"
+    },
+    "strategy_id": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Strategy Id"
+    },
+    "strategy_version": {
+      "anyOf": [
+        {
+          "pattern": "^\\d+\\.\\d+\\.\\d+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Strategy Version"
+    },
+    "success_criteria": {
+      "maxLength": 4000,
+      "title": "Success Criteria",
+      "type": "string"
+    },
+    "title": {
+      "maxLength": 200,
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "experiment_id",
+    "registered_at",
+    "registered_by",
+    "title",
+    "hypothesis",
+    "family",
+    "kind",
+    "data_origins",
+    "sample_description",
+    "metrics",
+    "min_sample",
+    "alpha",
+    "success_criteria",
+    "failure_criteria",
+    "futility_rule"
+  ],
+  "title": "ExperimentSpec",
+  "type": "object"
+}

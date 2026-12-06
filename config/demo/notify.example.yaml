@@ -1,0 +1,15 @@
+notify:
+  telegram:
+    enabled: true
+    bot_token_ref: notify.telegram.bot_token
+    allowed_chat_ids_ref: notify.telegram.chat_ids
+    commands: [status, pause, stop]   # uniquement des commandes qui réduisent le risque
+  email:
+    enabled: true
+    smtp_host: ""
+    smtp_port: 587
+    from_address: ""
+    to_address: ""
+    password_ref: notify.smtp.password
+  daily_summary_at_utc: "21:15"
+  dedup_window_minutes: 15

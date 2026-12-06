@@ -1,0 +1,58 @@
+# Paramètres des simulations multi-horizons (sim_v3, révision 3, clarification du 5 décembre 2026).
+# Les règles des stratégies intrajournalières, les coûts et le compte viennent de ../sim_v2/params.yaml, inchangés :
+# sim_v3 complète sim_v2 sans en modifier les résultats.
+# Toute modification change les résultats : versionner ce fichier avec les résultats qu'il produit.
+
+base_params: ../sim_v2/params.yaml
+data_origin: EXTERNAL_HISTORICAL
+
+calendar:
+  # Jour de trading = date du serveur (heure de New York + 7 h), du lundi au vendredi.
+  server_offset_vs_new_york_hours: 7
+  trading_days_per_month: 21
+
+horizons_days: {1_semaine: 5, 2_semaines: 10, 1_mois: 21, 2_mois: 42, 3_mois: 63}
+thresholds: [0.25, 0.50, 1.00, 2.00, 3.00]      # objectifs de rendement, mesurés, jamais imposés au système
+risk_grid: [0.01, 0.02, 0.05, 0.10, 0.20, 0.33]  # risque par trade, en fraction du capital servant au dimensionnement
+quasi_total_loss: 0.10                          # perte quasi totale : capital de trading <= 10 % du départ
+
+bootstrap:
+  # Bootstrap stationnaire par blocs de jours (Politis et Romano, 1994) : les blocs de jours consécutifs conservent
+  # l'enchaînement réel des trades, la volatilité groupée et les régimes. Mêmes tirages pour toutes les stratégies
+  # (comparaisons appariées).
+  paths: 10000
+  mean_block_days: 10
+  sensitivity_block_days: [1, 5, 21]            # 1 = jours indépendants, l'hypothèse naïve, pour comparaison
+  seed: 20261206
+
+year:
+  paths: 4000
+  days: 252
+  cycle_lengths_days: {hebdomadaire: 5, mensuel: 21, trimestriel: 63}
+  risk_levels: [0.02, 0.05, 0.10, 0.20]
+  seed: 252
+
+project_costs_usd_per_month: {Lancement: 95, Recommandé: 215}
+
+profit_policies:
+  # Que faire quand le capital atteint +100 % ? Comparaison sur 1 et 3 mois.
+  target: 1.0
+  secure_fraction: 0.5        # sécurisation : moitié du gain mise en réserve, hors trading
+  reduce_factor: 0.5          # réduction d'exposition : risque par trade divisé par deux
+  sizing_cap_multiple: 1.0    # plafond de dimensionnement : risque calculé sur 100 USD au plus
+  risk_levels: [0.05, 0.10, 0.20]
+
+strategies_intraday: [XAU-ORB, XAU-ORB-RND, SPX-ORB, XAU-REV, EUR-MOM]
+
+trend:
+  # Suivi de tendance quotidien, règles classiques fixées d'avance (canal de Donchian), positions tenues
+  # plusieurs jours ou semaines, sans clôture forcée en fin de semaine, sauf variante -W.
+  symbols: {XAUUSD: XAU, EURUSD: EUR, US500.cash: SPX}
+  entry_channel_days: 20      # clôture au-dessus du plus haut (ou sous le plus bas) des 20 jours précédents
+  exit_channel_days: 10       # sortie si clôture sous le plus bas (achat) ou au-dessus du plus haut (vente) de 10 jours
+  atr_days: 20
+  stop_atr: 2.0               # stop initial à 2 ATR, jamais élargi
+  entry_server_time: "02:00"  # exécution le lendemain du signal, après la reprise de cotation
+  random_seed: 7
+  swaps_from: symbol_specs.csv   # swaps du serveur tiers (points par lot et par nuit), triplés le mercredi
+  swap_multipliers: [1.0, 0.0]   # sensibilité : avec et sans swaps

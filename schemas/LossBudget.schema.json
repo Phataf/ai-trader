@@ -1,0 +1,40 @@
+{
+  "additionalProperties": false,
+  "description": "Budget de perte fixé par le propriétaire. Le total est obligatoire avant tout mandat réel.",
+  "properties": {
+    "per_cycle_usd": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Per Cycle Usd"
+    },
+    "total_usd": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Total Usd"
+    }
+  },
+  "title": "LossBudget",
+  "type": "object"
+}
