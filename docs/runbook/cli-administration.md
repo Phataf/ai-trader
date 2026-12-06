@@ -1,0 +1,68 @@
+# CLI d'administration `traderia` (jalon 1.1)
+
+Commande : `uv run traderia …` (ajoutez `--help` à chaque niveau). Toutes les commandes fonctionnent sans réseau.
+Aucune n'affiche, ne prend en argument ni ne journalise un secret : les valeurs se saisissent au clavier, masquées,
+deux fois.
+
+## Ce que la CLI refuse toujours
+
+- Signer un `RealUnlockDocument` ou un mandat `REAL` : le mode réel est verrouillé (ADR 0006 et 0026, règle absolue 7).
+- Écrire une clé privée dans un arbre de travail git. Sur le poste du propriétaire, le dossier de profil
+  `C:\Users\Administrateur` est lui-même un dépôt git avec un dépôt distant : la clé privée doit donc aller **hors du
+  profil** (par exemple une clé USB dédiée ou `C:\TraderiaOwnerKeys`, dossier créé avec des droits réservés au compte).
+- Réécrire une clé ou une enveloppe signée qui existe déjà.
+
+## Clés Ed25519 du propriétaire (poste du propriétaire seulement)
+
+```powershell
+uv run traderia keys generate --key-id owner-2026 --private-dir D:\traderia-owner --public-dir config\keys
+```
+
+- La clé privée `owner-2026.key.pem` est chiffrée par une phrase de passe (12 caractères au moins), saisie deux fois.
+  Elle ne va jamais sur le VPS ni dans le dépôt.
+- La clé publique `config\keys\owner-2026.pub` (base64 de 32 octets) entre dans le dépôt **par revue de code**. Le
+  préfixe du nom (`owner-`, `gate-`) est le rôle du signataire ; un document est refusé s'il est signé par un autre
+  rôle.
+- Rotation (ADR 0023) : nouvelle paire datée, ajout de la clé publique, re-signature des documents en vigueur, puis
+  retrait de l'ancienne clé publique.
+
+## Documents signés
+
+```powershell
+uv run traderia doc sign --type Mandate --in mandat.yaml --out mandat.signed.json --key D:\traderia-owner\owner-2026.key.pem
+uv run traderia doc verify --type Mandate --in mandat.signed.json
+uv run traderia doc register --type Mandate --in mandat.signed.json --registry state\mandates.jsonl
+```
+
+- Types : `Mandate`, `GlobalLossBudget`, `RearmDocument`. Un document expiré n'est pas signé ; un mandat de démo ne
+  vise que des comptes `xm-demo-*`.
+- `register` tient le registre anti-rejeu : une version déjà vue, plus ancienne, qui saute une version, ou une
+  enveloppe rejouée sont refusées, y compris après un redémarrage. Un resserrement de la version en vigueur prend
+  effet immédiatement ; toute autre version, **y compris la première**, prend effet 24 heures après sa réception
+  (`mandate_increase_delay_hours`), comptées sur l'horloge du service. Pour démarrer une expérience à une date donnée,
+  enregistrez son mandat au moins 24 heures avant.
+
+## Coffre-fort
+
+```powershell
+uv run traderia vault set hmac.order-hmac-2026-12
+uv run traderia vault check hmac.order-hmac-2026-12
+```
+
+- `--store auto` (par défaut) prend le Gestionnaire d'identification Windows s'il est utilisable sous le compte,
+  sinon le repli DPAPI (`--dir`, répertoire créé avec des droits réservés au compte). `check` dit seulement si le
+  secret existe.
+- Clé HMAC des commandes : 32 octets au moins, en base64. Les identifiants acceptés et la clé active se règlent dans
+  `config/control/hmac_keys.yaml` (exemple : `hmac_keys.example.yaml`) ; rotation avec chevauchement, ADR 0023.
+
+## Audit et configuration
+
+```powershell
+uv run traderia audit verify state\audit.jsonl
+uv run traderia config check
+```
+
+- `audit verify` contrôle la chaîne des événements (`AuditEvent`, contrat v1) et celle du fichier ; code de sortie 1
+  à la moindre ligne modifiée, supprimée, déplacée ou insérée.
+- `config check` charge les fenêtres d'évaluation (refus sous un plancher), `compliance.yaml`, les mandats de démo
+  d'exemple et les clés publiques, et refuse toute configuration dans `config/real`.

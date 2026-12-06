@@ -10,7 +10,7 @@ que le code impose ou que les composants doivent vérifier.
   volumes et montants ; identifiants UUIDv7.
 - Maturité : `orders`, `journal`, `account`, `ledger`, `market`, `control`, `cycles`, `documents`, `compliance`,
   `guardian`, `events` sont en **v1** (`FROZEN_V1`, 55 modèles), **figés depuis le 2026-12-06 (version 0.3.0 du
-  projet)** ; `models`, `sources`, `lab` et `portfolio` sont des **brouillons v0** (`DRAFT_V0`, 15 modèles), **non
+  projet)** ; `models`, `sources`, `lab` et `portfolio` sont des **brouillons v0** (`DRAFT_V0`, 17 modèles depuis les campagnes d'expérience de l'ADR 0031), **non
   figés** : ils peuvent encore changer sans ADR de rupture, et sont figés au début des lots 2 et 3 (`portfolio` avec
   les rapports consolidés, ADR 0030). Trois notions distinctes : la **version du format** d'un contrat
   (`CONTRACT_VERSION`, aujourd'hui 1 pour tous, signée avec les documents) ; son **état de validation** (figé dans

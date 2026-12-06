@@ -1,5 +1,20 @@
 # Journal des modifications
 
+## [Non publié] — jalon 1.1 du lot 1
+
+- Mandats de démo A, B et C harmonisés : conditions initiales communes, seule l'intelligence de décision diffère.
+  Campagnes d'expérience `ExperimentCampaign` en comparaison contrôlée ou en recherche libre, jamais mélangées dans un
+  rapport (ADR 0031, proposée ; brouillons `DRAFT_V0` portés à 17, 72 schémas).
+- Horloge contrôlée (`CheckedClock`) ; journaux structlog JSON avec filtre de rédaction des secrets.
+- Coffre-fort : Gestionnaire d'identification Windows (`keyring`) et repli DPAPI, répertoire réservé au compte ;
+  trousseau HMAC des commandes avec rotation par `key_id`.
+- `traderia.config` : YAML sûr, fenêtres d'évaluation refusées sous leur plancher, clés publiques Ed25519, documents
+  signés vérifiés (signature, échéance, mode ; tout document réel refusé).
+- Registres anti-rejeu des mandats et des budgets globaux, délai de 24 heures compté à la réception ; suivi du budget
+  global de perte avec verrou persistant ; audit chaîné local ; journal chaîné en ajout seul sûr entre processus.
+- CLI `traderia` : clés, documents signés, registre, coffre-fort, audit, contrôle de configuration.
+- Expérience S2 partielle sur le poste (compte interactif) ; sonde `scripts/s2_vault_probe.py`.
+
 ## 0.3.0 — contrats v1 figés, jalon 1.0 du lot 1 (2026-12-06)
 
 Corrections de l'audit réalisé dans Claude Code Online (`docs/reports/2026-12-06-audit-claude-code-online.md`),

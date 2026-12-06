@@ -11,7 +11,9 @@ Déjà disponibles :
 - `xm-facts.md` : hypothèses nommées dans le code (H-ACC-01, H-ACC-02, H-SYM-01, H-SYM-02, H-RATE-01, H-VAULT-01)
   et questions à vérifier en démo ;
 - `protection-branche-main.md` : protection proposée de `main` (ensemble de règles : PR obligatoire, contrôles CI
-  requis sur le dernier commit, pas de force-push ni de suppression) ; non appliquée.
+  requis sur le dernier commit, pas de force-push ni de suppression) ; appliquée le 2026-12-06.
 - `experiences-s1-s3.md` : procédures et critères des expériences S1 (session 0, compte de service, déconnexion RDP),
   S2 (`keyring` et DPAPI sous un compte de service) et S3 (plusieurs processus sur un terminal), plus les
-  vérifications complémentaires V1 à V3 (non exécutées).
+  vérifications complémentaires V1 à V3 (non exécutées) ; S2 partielle le 2026-12-06 ;
+- `cli-administration.md` : CLI `traderia` (clés du propriétaire, documents signés, registre anti-rejeu, coffre-fort,
+  audit, contrôle de configuration), jalon 1.1.
