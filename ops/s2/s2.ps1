@@ -136,7 +136,7 @@ switch ($Step) {
         $ownerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 
         $secure = New-FictitiousPassword
-        New-LocalUser -Name $Account -Password $secure -FullName 'TraderIA S2 (temporaire)' -Description 'Experience S2 TraderIA, a supprimer apres validation' -PasswordNeverExpires -AccountNeverExpires | Out-Null
+        New-LocalUser -Name $Account -Password $secure -FullName 'TraderIA S2 (temporaire)' -Description 'S2 TraderIA - supprimer apres validation' -PasswordNeverExpires -AccountNeverExpires | Out-Null
         Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $Account
         $s2Sid = Get-AccountSid
 
