@@ -120,12 +120,23 @@ docker compose -f ops/dev/docker-compose.yml up -d
 `SELECT version();` renvoie PostgreSQL 16.15. Arrêt : `docker compose -f ops/dev/docker-compose.yml stop`. La commande
 `down -v`, qui efface les données, n'est jamais lancée sans accord.
 
-## 4. Docker Desktop et WSL2 (étude, rien n'est appliqué)
+## 4. Docker Desktop et WSL2 (principe validé, rien n'est appliqué)
 
-**Configuration existante** (lecture seule, 2026-12-06) : `%USERPROFILE%\.wslconfig` a été écrit par le projet
-**BRVM Intelligence System** : `memory=10GB`, `processors=6`, `swap=4GB`, `localhostForwarding=true`. Docker Desktop
-dispose donc de 6 processeurs et d'environ 9,7 Go. WSL 3.0.5, distributions `Ubuntu-22.04` et `docker-desktop` en
-marche. Mémoire libre constatée : 0,9 Go sur 16 Go (navigateur et outils de développement).
+**Décision du propriétaire (2026-12-06)** : principe validé pour 6 Go de mémoire, 4 processeurs, 2 Go d'échange et la
+récupération automatique de la mémoire. Conditions :
+
+- sauvegarder d'abord la configuration existante ;
+- présenter les conséquences sur les autres projets ;
+- ne redémarrer ni WSL2 ni Docker sans autorisation explicite ;
+- prévoir la restauration.
+
+**Configuration existante** (lecture seule, 2026-12-06). `%USERPROFILE%\.wslconfig` a été écrit par le projet
+**BRVM Intelligence System** : `memory=10GB`, `processors=6`, `swap=4GB`, `localhostForwarding=true` (669 octets,
+SHA-256 `7A92C6FED6CB9F8D2832D7575C0DC0B79EE663E4AC297EA27D4FC73CCD2581CD`). WSL 3.0.5, noyau 6.18.58.1-1,
+distributions `Ubuntu-22.04` et `docker-desktop`.
+
+**Sauvegarde faite le 2026-12-06** : `%USERPROFILE%\.wslconfig.brvm-2026-12-06`, copie octet pour octet (même
+empreinte SHA-256). Le fichier `.wslconfig` lui-même **n'a pas été modifié**.
 
 **Besoins connus** :
 
@@ -137,10 +148,7 @@ marche. Mémoire libre constatée : 0,9 Go sur 16 Go (navigateur et outils de d�
 | Epicure | PostgreSQL 17 | 0,3 à 0,5 Go |
 | BRVM | inconnu (auteur du réglage actuel à 10 Go) | à confirmer |
 
-Le réglage `.wslconfig` est **global** : il s'applique à tous ces projets, pas seulement à traderia.
-
-**Proposition** (à valider ; modification du fichier personnel puis `wsl --shutdown`, qui arrête Docker Desktop et
-la distribution Ubuntu en cours d'utilisation) :
+**Proposition** : `ops/dev/wslconfig.proposed.ini` (non appliquée).
 
 ```ini
 [wsl2]
@@ -153,16 +161,55 @@ localhostForwarding=true
 autoMemoryReclaim=gradual
 ```
 
-- `memory=6GB` plutôt que les 4 Go indicatifs : 4 Go suffisent à traderia seul (et à Epicure), mais pas à
-  vision-plateforme et peu à ziga ; 6 Go laissent environ 10 Go à Windows, au terminal MT5 et au navigateur.
-  Si seul traderia doit tourner dans les prochains mois, 4 Go conviennent.
-- `processors=4` : la moitié des 8 processeurs logiques, comme proposé.
-- `swap=2GB` : comme proposé (contre 4 Go aujourd'hui), le disque C: n'ayant qu'environ 138 Go libres.
-- `autoMemoryReclaim=gradual` : rend progressivement à Windows la mémoire que WSL2 n'utilise plus (le processus
-  `vmmem` ne garde plus des gigaoctets après l'arrêt des conteneurs).
-- PostgreSQL de traderia : 1 Go et 2 processeurs au plus, comme proposé (déjà dans le fichier compose).
-- Conserver une copie du fichier actuel (`.wslconfig.brvm-2026-12-06`) avant toute modification ; aucune
-  modification sans accord, aucun redémarrage de WSL2 ou de Docker pendant qu'un autre projet travaille.
+**Prise en charge de `autoMemoryReclaim`**. D'après la documentation Microsoft `wsl-config` (page datée du
+2026-10-16, lue le 2026-12-06) :
+
+- le réglage se place dans la section `[experimental]` ;
+- valeurs : `disabled`, `gradual`, `dropCache` ; **valeur par défaut `dropCache`**. La récupération est donc déjà
+  active par défaut ; `gradual` la rend progressive plutôt qu'immédiate ;
+- la page ne donne pas de version minimale, et les notes de version consultées (2.7.14 à 3.0.5) n'annoncent aucun
+  déplacement hors de `[experimental]`.
+
+La prise en charge effective par WSL 3.0.5 sera constatée après application : une clé inconnue déclenche un
+avertissement de WSL au démarrage. Sans avertissement, et avec les valeurs ci-dessous relues dans Ubuntu, le réglage
+est accepté. Si le propriétaire préfère ne rien ajouter d'expérimental, la section peut être omise : le comportement
+par défaut (`dropCache`) s'applique.
+
+**Conséquences potentielles sur les autres projets** :
+
+| Projet | Avant | Après | Conséquence |
+| --- | --- | --- | --- |
+| BRVM | 10 Go, 6 processeurs, 4 Go d'échange | 6 Go, 4 processeurs, 2 Go d'échange | Charges lourdes plus lentes ; risque d'arrêt d'un conteneur par manque de mémoire si BRVM dépassait 6 Go. Son besoin réel est inconnu : à confirmer avant d'appliquer |
+| vision-plateforme | idem | idem | 4 Go ou plus : tient seul, mais pas en même temps que ziga ou BRVM |
+| ziga | idem | idem | 2 à 3 Go : tient seul ou avec traderia et Epicure |
+| Epicure, traderia | idem | idem | Aucun effet notable (moins de 1,5 Go à eux deux) |
+| Tous | — | — | Les projets lourds ne tournent plus tous en même temps ; Windows récupère environ 4 Go pour MT5, le navigateur et les outils |
+
+- **Application** = arrêt complet de WSL2 (`wsl --shutdown`). Cela arrête Docker Desktop, **tous les conteneurs de
+  tous les projets**, la distribution `Ubuntu-22.04` et les sessions qui en dépendent : terminaux, VS Code distant,
+  travaux en cours. Les conteneurs en `restart: unless-stopped` repartent au redémarrage de Docker Desktop ; les
+  autres doivent être relancés à la main.
+- Avec le moteur WSL2, Docker Desktop ne règle plus lui-même ses ressources : c'est ce fichier qui les fixe.
+- Les volumes Docker et les données des projets ne sont pas touchés ; seule la mémoire disponible change.
+
+**Procédure d'application** (seulement sur autorisation explicite, au moment choisi par le propriétaire) :
+
+1. Vérifier qu'aucun projet ne travaille : `docker ps` ; terminaux Ubuntu et VS Code distant fermés.
+2. Vérifier la sauvegarde : `(Get-FileHash "$env:USERPROFILE\.wslconfig.brvm-2026-12-06").Hash` doit valoir
+   `7A92C6FE…81CD`.
+3. Copier la proposition : `Copy-Item ops\dev\wslconfig.proposed.ini "$env:USERPROFILE\.wslconfig"`.
+4. `wsl --shutdown`, puis attendre au moins 8 secondes (règle des 8 secondes de la documentation).
+5. Relancer Docker Desktop. Contrôler : `wsl -d Ubuntu-22.04 -- nproc` (4), `wsl -d Ubuntu-22.04 -- free -g`
+   (environ 6 Go de mémoire, 2 Go d'échange), et l'absence d'avertissement de clé inconnue.
+6. Relancer les projets nécessaires et vérifier leurs conteneurs.
+
+**Procédure de restauration** (même condition d'autorisation pour l'arrêt de WSL2) :
+
+1. `Copy-Item "$env:USERPROFILE\.wslconfig.brvm-2026-12-06" "$env:USERPROFILE\.wslconfig" -Force`.
+2. Vérifier l'empreinte : `(Get-FileHash "$env:USERPROFILE\.wslconfig").Hash` =
+   `7A92C6FED6CB9F8D2832D7575C0DC0B79EE663E4AC297EA27D4FC73CCD2581CD`.
+3. `wsl --shutdown`, attendre 8 secondes, relancer Docker Desktop, puis contrôler `nproc` (6) et `free -g` (environ
+   10 Go).
 
 ## 5. Contrôles du dépôt après installation
 

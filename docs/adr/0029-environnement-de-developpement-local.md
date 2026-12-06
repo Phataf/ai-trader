@@ -25,12 +25,18 @@ installés.
   au jalon 1.2.
 - Docker Desktop et WSL2 sont conservés ; Docker est arrêté hors des tests d'intégration. `.wslconfig` est un fichier
   global, partagé avec d'autres projets du propriétaire (réglage actuel écrit par le projet BRVM) : une configuration
-  plus légère est proposée (`docs/runbook/install-poste-dev.md` §4), jamais appliquée sans son accord.
+  plus légère (6 Go, 4 processeurs, 2 Go d'échange, `autoMemoryReclaim=gradual`) est validée dans son principe ;
+  l'ancien fichier est sauvegardé (`.wslconfig.brvm-2026-12-06`) ; l'application, qui arrête WSL2 et tous les
+  conteneurs, attend l'autorisation explicite du propriétaire (`docs/runbook/install-poste-dev.md` §4).
 - GitHub CLI et Gitleaks installés par winget depuis les publications officielles, empreintes vérifiées (2026-12-06).
 - GitHub Actions exécute les vérifications sous Linux et Windows (actions épinglées par empreinte de commit).
 - Aucune installation ni modification du système sans autorisation : les procédures sont décrites dans
-  `docs/runbook/install-poste-dev.md`. Aucun VPS n'est acheté à ce stade ; les essais S1 à S3 seront refaits sur le
-  VPS.
+  `docs/runbook/install-poste-dev.md`. Aucun VPS n'est acheté à ce stade.
+- Expériences S1 à S3, définies par le propriétaire : S1, terminal MT5 et `initialize` en session 0 sous un compte de
+  service, notamment après déconnexion RDP (repli : compte d'exécution dédié et tâche planifiée dans une session
+  utilisateur, adopté seulement après analyse de sécurité) ; S2, `keyring` et DPAPI sous un compte de service ; S3,
+  plusieurs processus sur un même terminal. Elles sont faites d'abord sur le poste du propriétaire, puis refaites sur
+  le VPS ; aucune n'est réussie sans preuve d'exécution réelle (`docs/runbook/experiences-s1-s3.md`).
 
 ## Conséquences
 
