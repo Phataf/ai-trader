@@ -6,6 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import typer
 from typer.testing import CliRunner
 
 from tests.unit.test_cli import MemoryStore
@@ -58,3 +59,43 @@ def test_restore_never_targets_the_service_database(store: MemoryStore, tmp_path
     manifest.write_text("{}", encoding="utf-8")
     code, out = run("restore", str(manifest), "--into", "traderia_dev")
     assert code == 1 and "base en service" in out
+
+
+def test_import_needs_a_known_category_a_signed_proof_and_a_sink(store: MemoryStore, tmp_path: Path) -> None:
+    """Sans clé de point de contrôle ni dépôt, rien n'est importé : la preuve de migration doit être signée."""
+    legacy = tmp_path / "mandates.jsonl"
+    legacy.write_text("", encoding="utf-8")
+    base = ("import-chain", "--file", str(legacy), "--key-id", "ckpt-2026-12")
+    code, out = run(*base, "--category", "inconnue", "--sink", str(tmp_path / "s"))
+    assert code == 1 and "catégorie inconnue" in out
+    code, out = run(*base, "--category", "mandates")
+    assert code == 1 and "au moins un dépôt" in out
+    code, out = run(*base, "--category", "mandates", "--offsite-sink", str(tmp_path / "s"))
+    assert code == 1 and "absente du coffre" in out and "rien n'est importé" in out
+
+
+def test_freshness_policy_is_read_from_configuration(tmp_path: Path) -> None:
+    assert db_cli.load_freshness(Path("config/storage/checkpoints.yaml")).max_age_hours == 26
+    assert db_cli.load_freshness(tmp_path / "absent.yaml").min_offsite_sinks == 1
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("max_age_hours: 0\nmin_offsite_sinks: 1\n", encoding="utf-8")
+    with pytest.raises(typer.Exit):
+        db_cli.load_freshness(bad)
+    bad.write_text("ignorer_la_fraicheur: true\n", encoding="utf-8")
+    with pytest.raises(typer.Exit):
+        db_cli.load_freshness(bad)
+
+
+def test_a_checkpoint_key_equal_to_a_signer_key_is_refused(tmp_path: Path) -> None:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: PLC0415
+
+    key = Ed25519PrivateKey.generate()
+    ckpt, signers = tmp_path / "checkpoint", tmp_path / "signers"
+    ckpt.mkdir()
+    signers.mkdir()
+    (ckpt / "ckpt-2026-12.pub").write_text(public_key_text(key), encoding="ascii")
+    (signers / "owner-2026.pub").write_text(public_key_text(Ed25519PrivateKey.generate()), encoding="ascii")
+    db_cli._distinct_keys(ckpt, signers)
+    (signers / "gate-2026.pub").write_text(public_key_text(key), encoding="ascii")
+    with pytest.raises(typer.Exit):
+        db_cli._distinct_keys(ckpt, signers)

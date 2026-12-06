@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Annotated, Final, Literal
 
 import typer
+import yaml
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from sqlalchemy import Engine
 
@@ -39,6 +40,8 @@ from traderia.storage.checkpoints import (
     KEY_ID_PATTERN,
     CheckpointError,
     DirectoryCheckpointSink,
+    FreshnessPolicy,
+    ensure_distinct_keys,
     load_checkpoint_public_keys,
     private_key_from_secret,
     private_key_to_secret,
@@ -64,6 +67,7 @@ from traderia.storage.db.settings import (
     secret_name,
 )
 from traderia.storage.db.streams import PgChainedStream, import_chained_log
+from traderia.storage.db.truth import CATEGORIES
 from traderia.vault import open_secret_store
 from traderia.vault.stores import WritableSecretStore
 
@@ -229,10 +233,42 @@ def status(
 # --- sauvegarde, restauration, vérification, points de contrôle signés (ADR 0033) --------------------------------
 
 CHECKPOINT_KEYS: Final = Path("config/keys/checkpoint")
+SIGNER_KEYS: Final = Path("config/keys")
+FRESHNESS_CONFIG: Final = Path("config/storage/checkpoints.yaml")
 SinkOption = Annotated[
     list[Path] | None,
-    typer.Option("--sink", help="Dépôt extérieur de points de contrôle (autre volume ou support) ; répétable."),
+    typer.Option("--sink", help="Dépôt de points de contrôle sur le poste (autre volume) ; répétable."),
 ]
+OffsiteOption = Annotated[
+    list[Path] | None,
+    typer.Option(
+        "--offsite-sink",
+        help="Dépôt INDÉPENDANT (support hors du poste, non réinscriptible par lui) : référence de fraîcheur.",
+    ),
+]
+
+
+def load_freshness(path: Path = FRESHNESS_CONFIG) -> FreshnessPolicy:
+    """Règle de fraîcheur des points de contrôle (sans secret) ; valeurs par défaut si le fichier manque."""
+    if not path.exists():
+        return FreshnessPolicy()
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    allowed = {"max_age_hours", "min_offsite_sinks", "max_future_skew_minutes"}
+    if not isinstance(data, dict) or set(data) - allowed:
+        raise _fail(f"{path} : champs attendus {sorted(allowed)}")
+    policy = FreshnessPolicy(**{k: int(v) for k, v in data.items()})
+    if policy.max_age_hours < 1 or policy.min_offsite_sinks < 1:
+        raise _fail(f"{path} : max_age_hours et min_offsite_sinks valent au moins 1")
+    return policy
+
+
+def _distinct_keys(checkpoint_dir: Path, signer_dir: Path) -> None:
+    """La clé des points de contrôle n'est ni celle du propriétaire ni celle de la porte statistique."""
+    if checkpoint_dir.exists() and signer_dir.exists():
+        try:
+            ensure_distinct_keys(load_checkpoint_public_keys(checkpoint_dir), load_public_keys(signer_dir))
+        except CheckpointError as exc:
+            raise _fail(str(exc)) from exc
 
 
 def _outside_repository(path: Path, what: str) -> Path:
@@ -243,11 +279,14 @@ def _outside_repository(path: Path, what: str) -> Path:
     return resolved
 
 
-def _sinks(paths: list[Path] | None) -> list[DirectoryCheckpointSink]:
+def _sinks(paths: list[Path] | None, offsite: list[Path] | None = None) -> list[DirectoryCheckpointSink]:
     controlled = [Path.cwd()]
     return [
-        DirectoryCheckpointSink(_outside_repository(p, "dépôt de points de contrôle"), controlled=controlled)
-        for p in paths or []
+        DirectoryCheckpointSink(
+            _outside_repository(p, "dépôt de points de contrôle"), controlled=controlled, offsite=independent
+        )
+        for independent, group in ((False, paths), (True, offsite))
+        for p in group or []
     ]
 
 
@@ -276,22 +315,27 @@ def ckpt_keygen(
         raise _fail(f"{key_id} existe déjà : jamais remplacée")
     key = Ed25519PrivateKey.generate()
     public_dir.mkdir(parents=True, exist_ok=True)
+    if SIGNER_KEYS.exists():
+        ensure_distinct_keys({key_id: key.public_key()}, load_public_keys(SIGNER_KEYS))
     target.set(name, SecretValue(private_key_to_secret(key)))
     public.write_text(public_key_text(key) + "\n", encoding="ascii")
     typer.echo(f"{key_id} : clé privée dans le coffre ({name}), clé publique {public.as_posix()}")
 
 
 @db_app.command("checkpoint")
-def checkpoint(
+def checkpoint(  # noqa: PLR0917 - options de la ligne de commande
     key_id: Annotated[str, typer.Option("--key-id")],
     sink: SinkOption = None,
+    offsite_sink: OffsiteOption = None,
     store: StoreOption = "auto",
     directory: DirOption = Path("vault"),
     settings_path: SettingsOption = Path("config/storage/database.yaml"),
 ) -> None:
-    """Signe la tête de chaque chaîne et la dépose hors du poste contrôlé. Un recul est refusé (base restaurée ?)."""
-    if not sink:
-        raise _fail("au moins un --sink extérieur")
+    """Signe la tête de chaque chaîne et chaque preuve de migration, et les dépose dans les dépôts. Un recul est
+    refusé (base restaurée ?)."""
+    if not sink and not offsite_sink:
+        raise _fail("au moins un dépôt (--sink ou --offsite-sink)")
+    _distinct_keys(CHECKPOINT_KEYS, SIGNER_KEYS)
     settings = load_database_settings(settings_path)
     secrets = _store(store, directory)
     name = f"ckpt.{key_id}"
@@ -302,7 +346,7 @@ def checkpoint(
     engine = _admin_engine(settings, store, directory)
     try:
         count = publish_checkpoints(
-            engine, _sinks(sink), key=key, key_id=key_id, taken_at=CheckedClock(SystemClock()).now()
+            engine, _sinks(sink, offsite_sink), key=key, key_id=key_id, taken_at=CheckedClock(SystemClock()).now()
         )
     except CheckpointError as exc:
         raise _fail(f"point de contrôle refusé : {exc}") from exc
@@ -366,18 +410,29 @@ def verify_command(  # noqa: PLR0917 - options de la ligne de commande
     database: Annotated[str | None, typer.Option("--database")] = None,
     manifest: Annotated[Path | None, typer.Option("--manifest")] = None,
     sink: SinkOption = None,
+    offsite_sink: OffsiteOption = None,
     keys_dir: Annotated[Path, typer.Option("--keys")] = CHECKPOINT_KEYS,
     store: StoreOption = "auto",
     directory: DirOption = Path("vault"),
     settings_path: SettingsOption = Path("config/storage/database.yaml"),
 ) -> None:
-    """Vérification complète en lecture seule ; code de sortie 2 au moindre problème (échec fermé)."""
+    """Vérification complète en lecture seule, fraîcheur comprise (``config/storage/checkpoints.yaml``) : code de
+    sortie 2 au moindre problème (échec fermé). Sans dépôt indépendant récent, le résultat n'est jamais « vérifié »."""
     settings = load_database_settings(settings_path)
+    policy = load_freshness()
+    _distinct_keys(keys_dir, SIGNER_KEYS)
     engine = _admin_engine(settings, store, directory, database=database)
     heads = read_manifest(manifest)["heads"] if manifest is not None else None
     keys = load_checkpoint_public_keys(keys_dir) if keys_dir.exists() else {}
     try:
-        report = verify_database(engine, sinks=_sinks(sink), public_keys=keys, expected_heads=heads)
+        report = verify_database(
+            engine,
+            sinks=_sinks(sink, offsite_sink),
+            public_keys=keys,
+            expected_heads=heads,
+            now=CheckedClock(SystemClock()).now(),
+            freshness=policy,
+        )
     finally:
         engine.dispose()
     typer.echo(
@@ -387,8 +442,9 @@ def verify_command(  # noqa: PLR0917 - options de la ligne de commande
     for problem in report.problems:
         typer.echo(f"PROBLÈME : {problem}", err=True)
     if not report.ok:
+        typer.echo("Nouvelles prises de risque interdites tant que ces problèmes ne sont pas résolus.", err=True)
         raise typer.Exit(2)
-    typer.echo("Intégrité vérifiée.")
+    typer.echo("Intégrité et fraîcheur vérifiées.")
 
 
 def _envelope_check(keys: Mapping[str, Ed25519PublicKey]) -> Callable[[Record], None]:
@@ -408,27 +464,46 @@ def _envelope_check(keys: Mapping[str, Ed25519PublicKey]) -> Callable[[Record], 
 @db_app.command("import-chain")
 def import_chain(  # noqa: PLR0917 - options de la ligne de commande
     file: Annotated[Path, typer.Option("--file", help="Journal chaîné du jalon 1.1 (*.jsonl).")],
-    table: Annotated[str, typer.Option("--table", help="document_registry, loss_budget_journal ou audit_events.")],
-    stream: Annotated[str, typer.Option("--stream", help="Nom du flux PostgreSQL, par exemple control.mandates.")],
-    keys_dir: Annotated[Path, typer.Option("--keys", help="Clés publiques des signataires.")] = Path("config/keys"),
+    category_name: Annotated[str, typer.Option("--category", help="mandates, global-budgets, loss-budget ou audit.")],
+    key_id: Annotated[str, typer.Option("--key-id", help="Clé ckpt-... du coffre : preuve signée de la migration.")],
+    sink: SinkOption = None,
+    offsite_sink: OffsiteOption = None,
+    keys_dir: Annotated[Path, typer.Option("--keys", help="Clés publiques des signataires.")] = SIGNER_KEYS,
     store: StoreOption = "auto",
     directory: DirOption = Path("vault"),
     settings_path: SettingsOption = Path("config/storage/database.yaml"),
 ) -> None:
-    """Importe un journal fichier à l'identique (mêmes empreintes), puis le retire du service (marqueur, fichier
-    conservé). Services arrêtés pendant l'import ; relançable sans doublon après une interruption."""
-    if table not in {"document_registry", "loss_budget_journal", "audit_events"}:
-        raise _fail("table de destination inconnue")
+    """Importe un journal fichier à l'identique (mêmes empreintes), l'achève par un enregistrement final de migration,
+    inscrit la preuve dans PostgreSQL puis la signe dans les dépôts de points de contrôle. Services arrêtés pendant
+    l'import ; relançable sans doublon après une interruption ; jamais refait une fois la preuve inscrite."""
+    category = CATEGORIES.get(category_name)
+    if category is None:
+        raise _fail(f"catégorie inconnue (attendu : {', '.join(CATEGORIES)})")
+    if not sink and not offsite_sink:
+        raise _fail("au moins un dépôt de points de contrôle : la preuve de migration doit être signée et conservée")
+    _distinct_keys(CHECKPOINT_KEYS, SIGNER_KEYS)
+    secrets = _store(store, directory)
+    if not secrets.exists(f"ckpt.{key_id}"):
+        raise _fail(f"clé {key_id} absente du coffre : rien n'est importé")
+    value = secrets.get(f"ckpt.{key_id}").reveal()
+    key = private_key_from_secret(value if isinstance(value, str) else value.decode("ascii"))
+    sinks = _sinks(sink, offsite_sink)
     settings = load_database_settings(settings_path)
-    check = _envelope_check(load_public_keys(keys_dir)) if table == "document_registry" else None
+    check = _envelope_check(load_public_keys(keys_dir)) if category.table == "document_registry" else None
     engine = _admin_engine(settings, store, directory)
+    now = CheckedClock(SystemClock()).now()
     try:
         result = import_chained_log(
-            file, PgChainedStream(engine, table, stream), taken_at=CheckedClock(SystemClock()).now(), check=check
+            file, PgChainedStream(engine, category.table, category.stream), admin=engine, taken_at=now, check=check
         )
-    except (ChainIntegrityError, DocumentRefusedError, SignatureError, ValueError) as exc:
+        published = publish_checkpoints(engine, sinks, key=key, key_id=key_id, taken_at=now)
+    except (ChainIntegrityError, DocumentRefusedError, SignatureError, ValueError, CheckpointError) as exc:
         raise _fail(f"import refusé : {exc}") from exc
     finally:
         engine.dispose()
     head = "vide" if result.head is None else f"seq {result.head.seq}, {result.head.hash[:16]}…"
     typer.echo(f"{result.imported} importé(s), {result.already_present} déjà présent(s) ; tête : {head}")
+    typer.echo(
+        f"Preuve de migration : {result.proof.checkpoint_stream}, seq {result.proof.tombstone.seq} ; "
+        f"{published} point(s) de contrôle signé(s) déposé(s)"
+    )

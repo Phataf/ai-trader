@@ -137,6 +137,10 @@ jour, compte rendu au format de la section 7.
   toutes les options, rapports selon `ReportingSchedule`. Une fin de cycle fige les comptes du cycle et ouvre le
   suivant ; elle n'émet aucun ordre et les positions ouvertes continuent sous les règles de détention.
 - Émission des commandes signées (clé HMAC au coffre-fort du service de contrôle).
+- Intégrité (ADR 0033 §6, décision du propriétaire du 2026-12-06) : le Risk Engine refuse toute intention qui ouvre ou
+  augmente un risque tant que la dernière vérification d'intégrité (`IntegrityReport.allows_new_risk`, fraîcheur
+  comprise) n'est pas propre ; réductions et fermetures restent permises. Registres ouverts par
+  `storage.db.truth.open_source_of_truth`, jamais par un fichier.
 - Tests d'abord ; tests de propriétés AC1-16 et AC1-31 à AC1-34 (`docs/TESTING.md` §3).
 
 ### 1.7 Passerelle d'exécution

@@ -54,6 +54,7 @@ APPEND_ONLY: Final[tuple[str, ...]] = (
     "loss_budget_journal",
     "audit_events",
     "checkpoint_log",
+    "chain_migrations",
     "alerts",
     "account_snapshots",
     "symbol_specs",
@@ -103,6 +104,7 @@ INSERT_GRANTS: Final[Mapping[str, tuple[str, ...]]] = {
     "loss_budget_journal": ("tia_control",),
     "audit_events": _WRITERS,
     "checkpoint_log": ("tia_control", "tia_ops"),
+    # chain_migrations : aucun service n'insère ; seul l'administrateur l'écrit, pendant l'import (ADR 0033).
     "alerts": _WRITERS,
     "account_snapshots": ("tia_exec",),
     "symbol_specs": ("tia_exec",),

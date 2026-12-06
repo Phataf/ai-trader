@@ -32,10 +32,18 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from sqlalchemy import Engine, text
 
 from traderia.storage.chained_log import ChainIntegrityError, Checkpoint, Record
-from traderia.storage.checkpoints import CheckpointError, CheckpointSink, sign_checkpoint, verify_against_sinks
+from traderia.storage.checkpoints import (
+    CheckpointError,
+    CheckpointSink,
+    FreshnessPolicy,
+    assess_freshness,
+    sign_checkpoint,
+    verify_against_sinks,
+    verify_checkpoint_signature,
+)
 from traderia.storage.db import migrate
 from traderia.storage.db.records import ContractStore, RecordIntegrityError
-from traderia.storage.db.streams import CHAIN_TABLES, PgChainedStream
+from traderia.storage.db.streams import CHAIN_TABLES, PgChainedStream, migration_proofs
 
 _CHUNK: Final = 1 << 20
 _NAME_PATTERN_HINT: Final = "lettres minuscules, chiffres et _"
@@ -233,6 +241,12 @@ class IntegrityReport:
     def ok(self) -> bool:
         return not self.problems
 
+    @property
+    def allows_new_risk(self) -> bool:
+        """Toute anomalie (budgets, mandats, registres, fraîcheur) bloque les nouvelles prises de risque ; seules les
+        réductions de risque et les fermetures restent permises (règle du Risk Engine, jalon 1.6)."""
+        return self.ok
+
 
 def _check_payloads(engine: Engine, problems: list[str]) -> int:
     checked = 0
@@ -282,14 +296,59 @@ def _check_heads(engine: Engine, expected: Mapping[str, Mapping[str, Any]], prob
             problems.append(f"{name} : tête différente du manifeste")
 
 
+def _check_migrations(
+    engine: Engine,
+    sinks: Sequence[CheckpointSink],
+    keys: Mapping[str, Ed25519PublicKey],
+    problems: list[str],
+) -> int:
+    """Preuves de migration (ADR 0033) : chaque preuve PostgreSQL est contenue dans son flux et égale à son point de
+    contrôle signé ; un point de contrôle de migration sans preuve en base signale une base d'avant la migration."""
+    with engine.connect() as connection:
+        proofs = {p.checkpoint_stream: p for p in migration_proofs(connection)}
+    verified = 0
+    for proof in proofs.values():
+        stream = PgChainedStream(engine, proof.target_table, proof.stream)
+        if proof.head is not None:
+            try:
+                stream.read(proof.head)
+            except ChainIntegrityError:
+                problems.append(f"{proof.checkpoint_stream} : le flux ne contient plus les enregistrements migrés")
+    for sink in sinks:
+        for name in sink.streams():
+            if not name.startswith("migration:"):
+                continue
+            signed = sink.latest(name)
+            if signed is None:
+                continue
+            try:
+                verify_checkpoint_signature(signed, keys)
+            except CheckpointError as exc:
+                problems.append(f"{name} : {exc}")
+                continue
+            found = proofs.get(name)
+            if found is None:
+                problems.append(f"{name} : migration attestée par {sink.name} mais absente de PostgreSQL")
+            elif signed.checkpoint != found.tombstone:
+                problems.append(f"{name} : preuve de migration différente de celle attestée par {sink.name}")
+            else:
+                verified += 1
+    return verified
+
+
 def verify_database(
     engine: Engine,
     *,
     sinks: Sequence[CheckpointSink] = (),
     public_keys: Mapping[str, Ed25519PublicKey] | None = None,
     expected_heads: Mapping[str, Mapping[str, Any]] | None = None,
+    now: datetime | None = None,
+    freshness: FreshnessPolicy | None = None,
 ) -> IntegrityReport:
-    """Vérification complète, en lecture seule. Échec fermé : tout problème est rapporté, aucun n'est corrigé."""
+    """Vérification complète, en lecture seule. Échec fermé : tout problème est rapporté, aucun n'est corrigé ; un
+    rapport non vide interdit toute nouvelle prise de risque (``IntegrityReport.allows_new_risk``). ``freshness``
+    (avec ``now``, horloge contrôlée) exige des dépôts indépendants récents : une signature valide ne prouve pas la
+    fraîcheur."""
     problems: list[str] = []
     keys = public_keys or {}
     contracts = _check_payloads(engine, problems)
@@ -301,8 +360,10 @@ def verify_database(
         ]
         ledger_keys = connection.execute(text("SELECT DISTINCT account_ref, mandate_id FROM tia.ledger_entries")).all()
     verified = 0
+    seen: set[str] = set()
     for table, stream in chain_streams:
         pg_stream = PgChainedStream(engine, table, stream)
+        seen.add(pg_stream.checkpoint_id)
         try:
             records = pg_stream.read()
         except ChainIntegrityError as exc:  # rapporté, jamais ignoré
@@ -311,15 +372,26 @@ def verify_database(
         verified += _against_sinks(records, pg_stream.checkpoint_id, sinks, keys, problems)
     store = ContractStore(engine)
     for account_ref, mandate_id in ledger_keys:
+        name = f"ledger:{account_ref}:{mandate_id}"
+        seen.add(name)
         try:
             entries = store.ledger(account_ref, mandate_id)
         except RecordIntegrityError as exc:
             problems.append(str(exc))
             continue
         records = [Record(seq=e.seq, prev=e.prev_hash, body={}, hash=str(e.hash)) for e in entries]
-        verified += _against_sinks(records, f"ledger:{account_ref}:{mandate_id}", sinks, keys, problems)
+        verified += _against_sinks(records, name, sinks, keys, problems)
+    # Flux connus d'un dépôt mais absents de la base : base restaurée d'avant leur création.
+    for name in sorted({n for sink in sinks for n in sink.streams()} - seen):
+        if not name.startswith("migration:"):
+            verified += _against_sinks([], name, sinks, keys, problems)
+    verified += _check_migrations(engine, sinks, keys, problems)
     if expected_heads is not None:
         _check_heads(engine, expected_heads, problems)
+    if freshness is not None:
+        if now is None:
+            raise ValueError("la règle de fraîcheur exige l'instant de l'horloge contrôlée")
+        problems.extend(assess_freshness(sinks, now=now, policy=freshness, public_keys=keys))
     return IntegrityReport(contracts, len(chain_streams), len(ledger_keys), verified, tuple(problems))
 
 
@@ -328,11 +400,12 @@ def publish_checkpoints(
 ) -> int:
     """Signe la tête de chaque chaîne (flux et registres comptables) et la dépose dans chaque dépôt extérieur. Un dépôt
     refuse un point de contrôle en recul : c'est le signal d'une base restaurée à un état antérieur."""
+    heads = {name: Checkpoint(int(h["seq"]), str(h["hash"])) for name, h in chain_heads(engine).items()}
+    with engine.connect() as connection:
+        heads.update({p.checkpoint_stream: p.tombstone for p in migration_proofs(connection)})
     published = 0
-    for name, head in sorted(chain_heads(engine).items()):
-        signed = sign_checkpoint(
-            Checkpoint(int(head["seq"]), str(head["hash"])), stream=name, taken_at=taken_at, key=key, key_id=key_id
-        )
+    for name, head in sorted(heads.items()):
+        signed = sign_checkpoint(head, stream=name, taken_at=taken_at, key=key, key_id=key_id)
         for sink in sinks:
             sink.publish(signed)
             published += 1

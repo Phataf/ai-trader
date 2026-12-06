@@ -1,0 +1,7 @@
+# Règle de fraîcheur des points de contrôle signés (ADR 0033). AUCUN SECRET ICI.
+# Une signature valide ne prouve pas la fraîcheur : il faut au moins min_offsite_sinks dépôt(s) INDÉPENDANT(s)
+# (hors du poste, non réinscriptible par lui) dont le point de contrôle le plus récent a moins de max_age_hours.
+# Au-delà, « traderia db verify » échoue et toute nouvelle prise de risque est interdite.
+max_age_hours: 26
+min_offsite_sinks: 1
+max_future_skew_minutes: 5

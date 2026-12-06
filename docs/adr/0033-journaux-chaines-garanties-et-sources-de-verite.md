@@ -3,6 +3,11 @@
 Statut : **acceptée** par le propriétaire le 2026-12-06, avec une exigence ajoutée : point de contrôle externe
 authentifiable, protégé contre la modification et indépendant du stockage contrôlé (§2.2, mise en œuvre au jalon 1.2).
 
+**Amendée le 2026-12-06** (validation du jalon 1.2 par le propriétaire) : migration par marqueur `.migrated.json` et
+lecture seule validée, à condition de ne pas reposer sur le seul fichier local (§4) ; fraîcheur des points de contrôle
+et indépendance du dépôt de référence (§5) ; clé de point de contrôle distincte des clés du propriétaire et de la
+porte statistique ; toute anomalie d'intégrité bloque les nouvelles prises de risque (§6).
+
 Complète les ADR 0004 (PostgreSQL), 0018 (audit chaîné), 0023 (anti-rejeu) et 0025 (registre comptable).
 
 ## Contexte
@@ -75,7 +80,7 @@ Ils pourront être reconsidérés au jalon 1.10 (VPS, comptes de service) si le 
 | Catégorie | Source de référence | Copies ou vues dérivées | Reprise et réconciliation |
 | --- | --- | --- | --- |
 | Contenu des mandats et des budgets globaux | Les enveloppes signées par le propriétaire | — | Revérifiées (signature, mode, échéance) à chaque chargement |
-| Ordre d'acceptation, prise d'effet, anti-rejeu | Table PostgreSQL du registre des documents | Le registre fichier du 1.1, importé une fois puis gelé | Import vérifié : chaîne, enveloppes revérifiées, `received_at` d'origine conservé ; fichier renommé `*.imported` et en lecture seule ; aucune double écriture |
+| Ordre d'acceptation, prise d'effet, anti-rejeu | Table PostgreSQL du registre des documents | Le registre fichier du 1.1, importé une fois puis gelé | Import vérifié : chaîne, enveloppes revérifiées, `received_at` d'origine conservé ; fichier achevé par un enregistrement final de migration, marqué `.migrated.json` et en lecture seule (§4, au lieu du renommage `*.imported` d'abord prévu) ; aucune double écriture |
 | Consommation du budget de perte, verrou d'épuisement | Registre comptable PostgreSQL (`LedgerEntry`, ADR 0025) | État calculé (`GlobalLossBudgetState`) | Le suivi fichier du 1.1 est importé une fois ; consommation recalculée depuis le registre comptable ; la plus prudente des deux l'emporte en cas d'écart |
 | Audit des services | Table PostgreSQL `audit_events` | — | Chaîne vérifiée au démarrage, point de contrôle externe |
 | Audit du poste du propriétaire (clés, signatures, hors ligne) | Fichier chaîné local, flux distinct | — | Point de contrôle noté par le propriétaire ; jamais mélangé avec l'audit des services |
@@ -86,12 +91,78 @@ Ils pourront être reconsidérés au jalon 1.10 (VPS, comptes de service) si le 
 | Configuration sans secret | Dépôt git (`config/`) | — | `traderia config check` |
 | État d'arrêt d'urgence | PostgreSQL et fichier d'état du gardien MQL5 | — | L'état le plus restrictif l'emporte |
 
+### 4. Migration des journaux du 1.1 : preuve persistante et authentifiable (amendement du 2026-12-06)
+
+Le renommage `*.imported` d'abord prévu est remplacé : un service mal configuré repartirait d'un registre **vide**
+(perte de l'anti-rejeu et du verrou de budget). Le marqueur fait échouer, mais il ne suffit pas seul. Quatre
+protections indépendantes, posées par `traderia db import-chain` (`storage.db.streams.import_chained_log`) :
+
+1. **Enregistrement final de migration** (`traderia.chain.migrated.v1`), ajouté au journal fichier et chaîné comme les
+   autres. Un journal qui le porte est refusé en lecture et en écriture, avec ou sans marqueur ; une ligne écrite
+   après lui est une altération. Le retirer exige de tronquer le fichier : l'ancre de tête le voit.
+2. **Preuve de migration dans PostgreSQL** (`tia.chain_migrations`, en ajout seul, une ligne par flux, écrite par
+   l'administrateur seul) : nom et empreinte SHA-256 du fichier importé, nombre d'enregistrements, tête importée,
+   enregistrement final. Une seconde migration du même flux est refusée.
+3. **Point de contrôle signé de la migration** (`migration:<table>:<flux>`), déposé avec celui du flux
+   PostgreSQL dans les dépôts de points de contrôle ; l'import exige la clé `ckpt-` et au moins un dépôt.
+4. **Marqueur `.migrated.json` et lecture seule**, pour l'exploitant.
+
+PostgreSQL est ensuite la seule source de vérité de ces catégories. Les services ouvrent un registre par
+`storage.db.truth.open_source_of_truth` (catégories `mandates`, `global-budgets`, `loss-budget`, `audit`), jamais par
+un chemin de fichier. Comportements prouvés par `tests/integration/test_pg_truth.py` :
+
+| Situation | Comportement |
+| --- | --- |
+| Marqueur supprimé | Fichier toujours refusé (enregistrement final) ; PostgreSQL s'ouvre normalement |
+| Enregistrement final retiré | Ancre de tête incohérente ; empreinte différente de la preuve : refus (`LegacyRegistryError`) |
+| Ancien registre restauré à sa place | Empreinte différente de la preuve : jamais utilisé ; jamais réimporté |
+| Migration interrompue (avant la preuve) | Ni le fichier ni PostgreSQL ne s'ouvrent (`MigrationIncompleteError`) ; reprise sans doublon |
+| PostgreSQL indisponible | `SourceOfTruthUnavailableError` : **aucun repli** vers un fichier, ancien ou vide |
+| Retour d'un service à l'ancien registre | Refusé par le journal lui-même (`MigratedLogError`) ; les services n'ont plus de chemin de fichier |
+| Base restaurée d'avant la migration, fichier présent | Fichier marqué migré sans preuve en base : refus |
+| Base restaurée d'avant la migration, fichier disparu | Indétectable localement ; détecté par les points de contrôle signés (§5) : flux et migration attestés absents |
+| Flux PostgreSQL privé de sa tête importée | `SourceOfTruthIntegrityError` |
+| Budget de perte épuisé avant la migration | Verrou d'épuisement conservé après la migration ; l'ancien suivi ne peut plus repartir de zéro |
+
+### 5. Points de contrôle : indépendance et fraîcheur (amendement du 2026-12-06)
+
+**Une signature valide ne prouve pas la fraîcheur.** Un ancien point de contrôle authentique reste valide : celui qui
+restaure la base, son journal local et un ancien dépôt local ensemble passe la vérification de signature. Ce qui fait
+foi (`storage.checkpoints.assess_freshness`, `storage.db.backup.verify_database`) :
+
+- un dépôt **indépendant** au moins (`offsite`) : hors du poste, ou sur un support que le poste ne peut ni réécrire ni
+  restaurer ; il garde les points de contrôle les plus récents et refuse tout recul, même signé avec la clé du poste ;
+- sa **fraîcheur** : son point de contrôle le plus récent a moins de `max_age_hours` (26 h,
+  `config/storage/checkpoints.yaml`), selon l'horloge contrôlée ; un point de contrôle daté dans le futur ne compte
+  pas ;
+- la **non-régression** : aucun flux n'est plus court que son point de contrôle ; un flux ou une migration connus d'un
+  dépôt mais absents de la base sont des anomalies (base restaurée d'avant leur création).
+
+La fenêtre de vulnérabilité est bornée par `max_age_hours` et par la publication à chaque événement critique.
+
+**Clé de signature** : clé `ckpt-` propre aux points de contrôle, domaine de signature `traderia.checkpoint.v1`,
+privée dans le coffre du compte de service, publique dans `config/keys/checkpoint/` ; elle est refusée si ses octets
+publics égalent ceux d'une clé du propriétaire ou de la porte statistique (`ensure_distinct_keys`), et le chargeur des
+documents signés refuse toute clé `ckpt-`. Emplacements, fréquence, vérification au démarrage et à la restauration,
+rotation et reprise après incident : `docs/runbook/points-de-controle.md`.
+
+### 6. Anomalie d'intégrité : blocage des nouvelles prises de risque
+
+`IntegrityReport.allows_new_risk` est faux au moindre problème : chaîne, contrat, preuve de migration, point de
+contrôle, fraîcheur. Le Risk Engine (jalon 1.6) refuse toute intention qui ouvre ou augmente un risque tant que la
+dernière vérification d'intégrité n'est pas propre et fraîche ; seules les réductions de risque et les fermetures
+restent permises. La levée est une décision du propriétaire, après correction ; aucune anomalie n'est corrigée
+automatiquement.
+
 ## Conséquences
 
 - Au jalon 1.2, les modules `control.registry` et `control.global_budget` gardent leurs règles. Seul le stockage
   change : leur interface devient un port, mis en œuvre sur fichier (1.1) et sur PostgreSQL (1.2). Les mêmes tests
   sont rejoués sur les deux.
-- La CLI d'import refuse un fichier dont la chaîne, l'ancre ou un point de contrôle fourni est invalide.
+- La CLI d'import refuse un fichier dont la chaîne, l'ancre ou un point de contrôle fourni est invalide ; elle exige
+  une clé de point de contrôle et un dépôt, et refuse une seconde migration du même flux.
+- Les services (jalons 1.6 à 1.10) n'ont plus de chemin de registre fichier : `open_source_of_truth` seulement.
+- Le schéma `0001` gagne `tia.chain_migrations` (avant la fusion du jalon 1.2 ; aucune base de service n'existait).
 
 ## Alternatives écartées
 

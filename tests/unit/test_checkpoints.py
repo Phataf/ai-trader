@@ -19,7 +19,10 @@ from traderia.storage.checkpoints import (
     CheckpointMismatchError,
     CheckpointSignatureError,
     DirectoryCheckpointSink,
+    FreshnessPolicy,
     SignedCheckpoint,
+    assess_freshness,
+    ensure_distinct_keys,
     load_checkpoint_public_keys,
     private_key_from_secret,
     private_key_to_secret,
@@ -185,6 +188,10 @@ def test_empty_sink_and_other_stream_checkpoint(tmp_path: Path) -> None:
 
     class Liar:
         name = "liar"
+        offsite = False
+
+        def streams(self) -> list[str]:  # pragma: no cover - jamais appelé
+            raise AssertionError
 
         def publish(self, signed: SignedCheckpoint) -> None:  # pragma: no cover - jamais appelé
             raise AssertionError
@@ -211,3 +218,114 @@ def test_key_material_helpers(tmp_path: Path) -> None:
     (keys_dir / "ckpt-bad.pub").write_text(base64.b64encode(b"short").decode(), encoding="ascii")
     with pytest.raises(CheckpointError, match="illisible"):
         load_checkpoint_public_keys(keys_dir)
+
+
+# --- fraîcheur et indépendance (décision du propriétaire du 2026-12-06) -----------------------------------------------
+
+POLICY = FreshnessPolicy(max_age_hours=26, min_offsite_sinks=1)
+
+
+def offsite_sink(tmp_path: Path, name: str = "offsite") -> DirectoryCheckpointSink:
+    return DirectoryCheckpointSink(tmp_path / name, controlled=[tmp_path / "state"], offsite=True)
+
+
+def publish_at(sink: DirectoryCheckpointSink, log: ChainedLog, at: datetime) -> None:
+    head = log.checkpoint()
+    assert head is not None
+    sink.publish(sign_checkpoint(head, stream="audit:test", taken_at=at, key=KEY, key_id=KEY_ID))
+
+
+def test_a_valid_signature_is_not_proof_of_freshness(tmp_path: Path) -> None:
+    log = ChainedLog(tmp_path / "state" / "audit.jsonl")
+    fill(log, 0, 2)
+    sink = offsite_sink(tmp_path)
+    publish_at(sink, log, NOW - timedelta(days=3))  # authentique, mais ancien
+    assert verify_against_sinks(log.read(), stream="audit:test", sinks=[sink], public_keys=PUBLIC)  # signature valide
+    problems = assess_freshness([sink], now=NOW, policy=POLICY, public_keys=PUBLIC)
+    assert len(problems) == 1 and "72.0 h" in problems[0]
+    publish_at(sink, log, NOW - timedelta(hours=1))
+    assert assess_freshness([sink], now=NOW, policy=POLICY, public_keys=PUBLIC) == []
+
+
+def test_freshness_needs_an_independent_sink(tmp_path: Path) -> None:
+    log = ChainedLog(tmp_path / "state" / "audit.jsonl")
+    fill(log, 0, 1)
+    local = DirectoryCheckpointSink(tmp_path / "local", controlled=[tmp_path / "state"])
+    publish_at(local, log, NOW)
+    problems = assess_freshness([local], now=NOW, policy=POLICY, public_keys=PUBLIC)
+    assert problems and "indépendant" in problems[0]
+    empty = offsite_sink(tmp_path, "vide")
+    assert any(
+        "aucun point de contrôle" in p for p in assess_freshness([empty], now=NOW, policy=POLICY, public_keys=PUBLIC)
+    )
+
+
+def test_future_dated_or_forged_checkpoints_do_not_count(tmp_path: Path) -> None:
+    log = ChainedLog(tmp_path / "state" / "audit.jsonl")
+    fill(log, 0, 1)
+    sink = offsite_sink(tmp_path)
+    publish_at(sink, log, NOW + timedelta(hours=2))
+    assert "futur" in assess_freshness([sink], now=NOW, policy=POLICY, public_keys=PUBLIC)[0]
+    other = offsite_sink(tmp_path, "forge")
+    head = log.checkpoint()
+    assert head is not None
+    forged = sign_checkpoint(head, stream="audit:test", taken_at=NOW, key=Ed25519PrivateKey.generate(), key_id=KEY_ID)
+    other.publish(forged)
+    problems = assess_freshness([other], now=NOW, policy=POLICY, public_keys=PUBLIC)
+    assert any("signature invalide" in p for p in problems) and any("aucun" in p for p in problems)
+
+
+def test_restoring_the_log_and_a_local_sink_is_caught_by_the_independent_sink(tmp_path: Path) -> None:
+    """Attaquant capable de restaurer la base, son journal local et le dépôt local : l'ancien point de contrôle restauré
+    est authentique, mais le dépôt indépendant garde le plus récent, et ne recule jamais."""
+    state = tmp_path / "state"
+    log = ChainedLog(state / "audit.jsonl")
+    fill(log, 0, 2)
+    local = DirectoryCheckpointSink(tmp_path / "local", controlled=[state])
+    offsite = offsite_sink(tmp_path)
+    publish_at(local, log, NOW - timedelta(hours=30))
+    old_state, old_local = tmp_path / "old-state", tmp_path / "old-local"
+    shutil.copytree(state, old_state)
+    shutil.copytree(tmp_path / "local", old_local)
+    fill(log, 2, 3)  # pertes consommées, verrou de budget, etc.
+    for sink in (local, offsite):
+        publish_at(sink, log, NOW - timedelta(hours=1))
+    shutil.rmtree(state)
+    shutil.copytree(old_state, state)  # restauration de la base et de son journal
+    shutil.rmtree(tmp_path / "local")
+    shutil.copytree(old_local, tmp_path / "local")  # et de l'ancien point de contrôle local, authentique
+    restored = ChainedLog(state / "audit.jsonl").read()
+    assert verify_against_sinks(restored, stream="audit:test", sinks=[local], public_keys=PUBLIC)  # passe seul
+    with pytest.raises(CheckpointMismatchError):
+        verify_against_sinks(restored, stream="audit:test", sinks=[local, offsite], public_keys=PUBLIC)
+    # Une signature fraîche de l'état restauré, avec la clé du poste, ne fait pas reculer le dépôt indépendant.
+    head = ChainedLog(state / "audit.jsonl").checkpoint()
+    assert head is not None
+    with pytest.raises(CheckpointMismatchError, match="recul"):
+        offsite.publish(sign_checkpoint(head, stream="audit:test", taken_at=NOW, key=KEY, key_id=KEY_ID))
+
+
+def test_sinks_list_their_streams(tmp_path: Path) -> None:
+    log = ChainedLog(tmp_path / "state" / "audit.jsonl")
+    fill(log, 0, 1)
+    sink = offsite_sink(tmp_path)
+    head = log.checkpoint()
+    assert head is not None
+    for stream in ("pg:audit_events:services.audit", "migration:document_registry:control.mandates"):
+        sink.publish(sign_checkpoint(head, stream=stream, taken_at=NOW, key=KEY, key_id=KEY_ID))
+    assert sink.streams() == ["migration:document_registry:control.mandates", "pg:audit_events:services.audit"]
+
+
+def test_checkpoint_keys_are_distinct_from_owner_and_gate_keys() -> None:
+    owner, gate = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
+    signers = {"owner-2026": owner.public_key(), "gate-2026": gate.public_key()}
+    ensure_distinct_keys(PUBLIC, signers)
+    with pytest.raises(CheckpointError, match="owner-2026"):
+        ensure_distinct_keys({"ckpt-xy": owner.public_key()}, signers)
+    with pytest.raises(CheckpointError, match="gate-2026"):
+        ensure_distinct_keys({"ckpt-xy": gate.public_key()}, signers)
+    # Domaines de signature distincts : une signature de point de contrôle ne vaut pas pour un document, et
+    # inversement (traderia.checkpoint.v1 contre l'enveloppe des documents).
+    signed = sign_checkpoint(Checkpoint(0, "a" * 64), stream="audit:test", taken_at=NOW, key=owner, key_id="ckpt-xy")
+    with pytest.raises(CheckpointSignatureError):
+        verify_checkpoint_signature(signed, {"ckpt-xy": KEY.public_key()})

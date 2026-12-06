@@ -191,6 +191,21 @@ TABLES: tuple[str, ...] = (
     _chain_table("loss_budget_journal"),
     _chain_table("audit_events"),
     _chain_table("checkpoint_log"),
+    # Preuve de migration d'un journal fichier du 1.1 (ADR 0033) : une seule par flux, jamais modifiée ; écrite par
+    # l'administrateur pendant l'import, lue par les services au démarrage (aucun repli vers le fichier).
+    f"""CREATE TABLE tia.chain_migrations (
+        target_table text NOT NULL CHECK (target_table IN ('document_registry', 'loss_budget_journal', 'audit_events')),
+        stream text NOT NULL,
+        source_name text NOT NULL,
+        source_sha256 {HASH.format(col="source_sha256")},
+        records bigint NOT NULL CHECK (records >= 0),
+        head_seq bigint, head_hash char(64) CHECK (head_hash ~ '^[0-9a-f]{{64}}$'),
+        tombstone_seq bigint NOT NULL, tombstone_hash {HASH.format(col="tombstone_hash")},
+        migrated_at {TS} NOT NULL, {RECORDED},
+        PRIMARY KEY (target_table, stream),
+        CHECK ((records = 0) = (head_seq IS NULL) AND (head_seq IS NULL) = (head_hash IS NULL)),
+        CHECK (tombstone_seq = records AND (head_seq IS NULL OR head_seq = records - 1))
+    )""",
     f"""CREATE TABLE tia.alerts (
         alert_id uuid PRIMARY KEY, dedup_key text NOT NULL, severity text NOT NULL, code text NOT NULL,
         raised_at {TS} NOT NULL, {PAYLOAD}, {RECORDED}

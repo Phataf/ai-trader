@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from traderia.storage.chained_log import ChainedLog, ChainIntegrityError
+from traderia.storage.chained_log import TOMBSTONE_KIND, ChainedLog, ChainIntegrityError, MigratedLogError
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -164,3 +164,25 @@ def test_persistent_replace_failure_never_loses_a_confirmed_line(
     assert [r.seq for r in ChainedLog(path).read()] == [0, 1, 2]
     log.append(lambda _r: body(3))
     assert json.loads(path.with_name(path.name + ".head").read_bytes())["seq"] == 3
+
+
+def test_a_final_migration_record_retires_the_log_even_without_its_marker(tmp_path: Path) -> None:
+    """ADR 0033 : le marqueur local n'est qu'une des protections ; l'enregistrement final chaîné suffit seul."""
+    log = filled(tmp_path / "registry.jsonl", 3)
+    log.append(lambda _: {"kind": TOMBSTONE_KIND, "migrated_to": "pg:document_registry:x", "head": None})
+    assert not log.migrated_marker.exists()
+    with pytest.raises(MigratedLogError):
+        ChainedLog(log.path).read()
+    with pytest.raises(MigratedLogError):
+        ChainedLog(log.path, allow_migrated=True).append(lambda _: {"n": 9})
+    assert len(ChainedLog(log.path, allow_migrated=True).read()) == 4  # relecture d'audit seulement
+    # Une ligne écrite à la main après l'enregistrement final, même bien chaînée, est une altération.
+    last = ChainedLog(log.path, allow_migrated=True).read()[-1]
+    from traderia.storage.chained_log import record_hash  # noqa: PLC0415
+
+    body = {"n": 10}
+    line = {"seq": last.seq + 1, "prev": last.hash, "body": body, "hash": record_hash(last.seq + 1, last.hash, body)}
+    with log.path.open("ab") as handle:
+        handle.write(json.dumps(line).encode() + b"\n")
+    with pytest.raises(ChainIntegrityError, match="après la migration"):
+        ChainedLog(log.path, allow_migrated=True).read()

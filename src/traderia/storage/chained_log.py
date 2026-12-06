@@ -18,6 +18,12 @@ Limites (voir l'ADR 0033) : la chaîne et l'ancre sont locales. Quelqu'un qui pe
 l'ancre peut reconstruire une chaîne cohérente, ou restaurer une copie antérieure complète. Seul un point de contrôle
 conservé ailleurs (``Checkpoint``) détecte ces deux cas ; les droits NTFS par compte de service les rendent plus
 difficiles.
+
+Migration vers PostgreSQL (jalon 1.2, ADR 0033) : le journal reçoit un **enregistrement final de migration**
+(``TOMBSTONE_KIND``), chaîné comme les autres, puis un marqueur ``<fichier>.migrated.json`` et la lecture seule. Le
+marqueur seul ne suffit pas : s'il est supprimé, l'enregistrement final suffit à refuser le journal ; le retirer
+exige de tronquer le fichier, ce que détectent l'ancre de tête, la preuve de migration dans PostgreSQL et le point de
+contrôle signé de la migration.
 """
 
 from __future__ import annotations
@@ -36,6 +42,7 @@ from typing import IO, Any, Final, Protocol
 from traderia.core.signing import CanonicalizationError, canonical_json, sha256_hex
 
 GENESIS: Final = "0" * 64
+TOMBSTONE_KIND: Final = "traderia.chain.migrated.v1"
 LOCK_TIMEOUT_SECONDS: Final = 30.0
 
 
@@ -173,10 +180,15 @@ class ChainedStream(Protocol):
     def append(self, build: Callable[[Sequence[Record]], Mapping[str, Any]]) -> Record: ...
 
 
+def is_tombstone(record: Record) -> bool:
+    """Enregistrement final de migration vers PostgreSQL : après lui, le journal ne sert plus jamais."""
+    return record.body.get("kind") == TOMBSTONE_KIND
+
+
 class ChainedLog:
-    """Journal fichier. Une fois migré vers PostgreSQL (marqueur ``<fichier>.migrated.json``), il est refusé en
-    écriture comme en lecture : une seule source de vérité. ``allow_migrated=True`` permet seulement la relecture
-    d'audit, jamais un ajout."""
+    """Journal fichier. Une fois migré vers PostgreSQL (enregistrement final de migration, marqueur
+    ``<fichier>.migrated.json``), il est refusé en écriture comme en lecture : une seule source de vérité.
+    ``allow_migrated=True`` permet seulement la relecture d'audit, jamais un ajout."""
 
     def __init__(self, path: Path, *, allow_migrated: bool = False) -> None:
         self.path = path
@@ -199,6 +211,8 @@ class ChainedLog:
         self._refuse_if_migrated(writing=False)
         with file_lock(self._lock):
             records, _ = self._read_unlocked()
+        if records and is_tombstone(records[-1]) and not self._allow_migrated:
+            raise MigratedLogError(f"{self.path.name} : migré vers PostgreSQL (enregistrement final de migration)")
         if checkpoint is not None:
             check_checkpoint(records, checkpoint, self.path.name)
         return records
@@ -226,6 +240,8 @@ class ChainedLog:
                 raise ChainIntegrityError(f"{self.path.name}, ligne {number} : chaînage rompu")
             if record_hash(record.seq, record.prev, record.body) != record.hash:
                 raise ChainIntegrityError(f"{self.path.name}, ligne {number} : empreinte invalide (ligne modifiée)")
+            if records and is_tombstone(records[-1]):
+                raise ChainIntegrityError(f"{self.path.name}, ligne {number} : écriture après la migration")
             records.append(record)
             prev = record.hash
         self._check_head(records)
@@ -265,6 +281,8 @@ class ChainedLog:
         self._refuse_if_migrated(writing=True)
         with file_lock(self._lock):
             records, confirmed = self._read_unlocked()
+            if records and is_tombstone(records[-1]):
+                raise MigratedLogError(f"{self.path.name} : migré vers PostgreSQL, aucun ajout possible")
             body = dict(build(records))
             seq = len(records)
             prev = records[-1].hash if records else GENESIS

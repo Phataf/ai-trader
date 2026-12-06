@@ -14,6 +14,18 @@ réécriture cohérente du journal et de son ancre. Ici il devient :
 Limites, à ne jamais présenter autrement : la clé de signature vit sur le poste du service ; celui qui la détient peut
 signer un **nouveau** point de contrôle faux, mais ne peut pas modifier ceux déjà copiés hors de sa portée. La
 détection vaut donc jusqu'au dernier point de contrôle sorti du poste, et pas au-delà.
+
+**Une signature valide ne prouve pas la fraîcheur.** Un ancien point de contrôle, authentique, reste valide : restaurer
+la base, le journal local et un ancien dépôt local ensemble passerait la vérification de signature. Ce qui fait foi :
+
+- au moins un dépôt **indépendant** (``offsite``) : hors du poste, ou sur un support que le poste ne peut ni réécrire
+  ni restaurer (``FreshnessPolicy.min_offsite_sinks``) ;
+- la **fraîcheur** de ce dépôt : son point de contrôle le plus récent a moins de ``max_age_hours`` (horloge
+  contrôlée), sinon le dépôt est « ancien » ;
+- la **non-régression** : aucun flux de la base n'est plus court que le point de contrôle d'un dépôt, et un flux
+  connu d'un dépôt mais absent de la base est une anomalie (base restaurée d'avant sa création).
+
+La fenêtre de vulnérabilité est donc bornée par ``max_age_hours`` et par la publication à chaque événement critique.
 """
 
 from __future__ import annotations
@@ -25,7 +37,7 @@ import os
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final, Protocol
 
@@ -169,6 +181,24 @@ def load_checkpoint_public_keys(directory: Path) -> dict[str, Ed25519PublicKey]:
     return keys
 
 
+def _raw(key: Ed25519PublicKey) -> bytes:
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat  # noqa: PLC0415
+
+    return key.public_bytes(Encoding.Raw, PublicFormat.Raw)
+
+
+def ensure_distinct_keys(
+    checkpoint_keys: Mapping[str, Ed25519PublicKey], signer_keys: Mapping[str, Ed25519PublicKey]
+) -> None:
+    """Une clé de point de contrôle n'est jamais la clé du propriétaire ni celle de la porte statistique (et
+    réciproquement) : mêmes octets publics = refus, quel que soit le nom du fichier."""
+    signers = {_raw(key): key_id for key_id, key in signer_keys.items()}
+    for key_id, key in checkpoint_keys.items():
+        other = signers.get(_raw(key))
+        if other is not None:
+            raise CheckpointError(f"{key_id} : même clé que {other} ; une clé de point de contrôle doit être distincte")
+
+
 def public_key_text(key: Ed25519PrivateKey) -> str:
     from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat  # noqa: PLC0415
 
@@ -194,13 +224,17 @@ def private_key_to_secret(key: Ed25519PrivateKey) -> str:
 
 
 class CheckpointSink(Protocol):
-    """Dépôt de points de contrôle, indépendant du stockage contrôlé."""
+    """Dépôt de points de contrôle, indépendant du stockage contrôlé. ``offsite`` : hors de portée du poste qui
+    écrit la base (dépôt de référence pour la fraîcheur)."""
 
     name: str
+    offsite: bool
 
     def publish(self, signed: SignedCheckpoint) -> None: ...
 
     def latest(self, stream: str) -> SignedCheckpoint | None: ...
+
+    def streams(self) -> list[str]: ...
 
 
 def _inside(child: Path, parent: Path) -> bool:
@@ -216,7 +250,7 @@ class DirectoryCheckpointSink:
     sauvegarde). Chaque flux a son journal chaîné ``<flux>.checkpoints.jsonl`` ; un point de contrôle ne recule
     jamais."""
 
-    def __init__(self, directory: Path, *, controlled: Sequence[Path]) -> None:
+    def __init__(self, directory: Path, *, controlled: Sequence[Path], offsite: bool = False) -> None:
         resolved = Path(os.path.abspath(directory))
         for path in controlled:
             other = Path(os.path.abspath(path))
@@ -226,6 +260,7 @@ class DirectoryCheckpointSink:
                 )
         self._dir = resolved
         self.name = f"dir:{resolved}"
+        self.offsite = offsite
 
     def _log(self, stream: str) -> ChainedLog:
         return ChainedLog(self._dir / f"{_check_stream(stream).replace(':', '__')}.checkpoints.jsonl")
@@ -248,6 +283,10 @@ class DirectoryCheckpointSink:
         except ChainIntegrityError as exc:
             raise CheckpointError(f"dépôt {self.name} altéré : {exc}") from exc
         return SignedCheckpoint.from_dict(records[-1].body) if records else None
+
+    def streams(self) -> list[str]:
+        suffix = ".checkpoints.jsonl"
+        return sorted(p.name[: -len(suffix)].replace("__", ":") for p in self._dir.glob("*" + suffix))
 
 
 def verify_against_sinks(
@@ -273,3 +312,54 @@ def verify_against_sinks(
             raise CheckpointMismatchError(str(exc)) from exc
         verified.append(signed)
     return verified
+
+
+@dataclass(frozen=True)
+class FreshnessPolicy:
+    """Règle de fraîcheur (ADR 0033) : un dépôt indépendant au moins, mis à jour depuis moins de ``max_age_hours``.
+    Valeurs d'exploitation dans ``config/storage/checkpoints.yaml``."""
+
+    max_age_hours: int = 26
+    min_offsite_sinks: int = 1
+    max_future_skew_minutes: int = 5
+
+
+def assess_freshness(
+    sinks: Sequence[CheckpointSink],
+    *,
+    now: datetime,
+    policy: FreshnessPolicy,
+    public_keys: Mapping[str, Ed25519PublicKey],
+) -> list[str]:
+    """Problèmes de fraîcheur des dépôts de référence (liste vide : frais). Un point de contrôle n'est compté que si
+    sa signature est valide ; sa date n'est crue que dans les limites de la règle."""
+    problems: list[str] = []
+    offsite = [sink for sink in sinks if sink.offsite]
+    if len(offsite) < policy.min_offsite_sinks:
+        problems.append(
+            f"{len(offsite)} dépôt(s) indépendant(s) consulté(s), {policy.min_offsite_sinks} exigé(s) : "
+            "fraîcheur non prouvée"
+        )
+    for sink in offsite:
+        newest: datetime | None = None
+        for stream in sink.streams():
+            signed = sink.latest(stream)
+            if signed is None:
+                continue
+            try:
+                verify_checkpoint_signature(signed, public_keys)
+            except CheckpointSignatureError as exc:
+                problems.append(f"{sink.name} : {exc}")
+                continue
+            newest = signed.taken_at if newest is None else max(newest, signed.taken_at)
+        if newest is None:
+            problems.append(f"{sink.name} : aucun point de contrôle (dépôt vide ou absent)")
+        elif newest > now + timedelta(minutes=policy.max_future_skew_minutes):
+            problems.append(f"{sink.name} : point de contrôle daté dans le futur ({newest.isoformat()})")
+        elif now - newest > timedelta(hours=policy.max_age_hours):
+            age = (now - newest).total_seconds() / 3600
+            problems.append(
+                f"{sink.name} : dernier point de contrôle il y a {age:.1f} h (plus de {policy.max_age_hours} h) : "
+                "dépôt ancien ou restauré"
+            )
+    return problems
