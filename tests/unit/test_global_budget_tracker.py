@@ -123,3 +123,11 @@ def test_real_entry_check_hits_the_real_lock_first(tmp_path: Path) -> None:
     sign_budget(tmp_path, 1, 100, NOW)
     with pytest.raises(RealTradingLockedError):
         tracker(tmp_path).check_real_entry(BUDGET, mandates=(), new_risk=Decimal("1"), now=NOW + DAY)
+
+
+def test_loss_recorded_before_the_budget_takes_effect_is_kept_and_counted(tmp_path: Path) -> None:
+    sign_budget(tmp_path, 1, 100, NOW)  # en vigueur à NOW + 24 h
+    tr = tracker(tmp_path)
+    tr.record(BUDGET, loss("m-a", "120"), now=NOW + timedelta(hours=1))  # aucune perte constatée n'est perdue
+    state = tr.state(BUDGET, NOW + DAY)
+    assert state.consumed == Decimal("120") and state.entries_locked

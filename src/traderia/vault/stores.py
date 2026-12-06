@@ -13,7 +13,7 @@ from typing import Final, Literal, Protocol
 
 from traderia.core.ports import SecretStore, SecretValue, check_secret_name
 
-from . import dpapi
+from . import acl, dpapi
 
 KEYRING_SERVICE: Final = "traderia"
 StoreKind = Literal["keyring", "dpapi-file"]
@@ -97,7 +97,9 @@ class DpapiFileSecretStore:
     def set(self, name: str, value: SecretValue) -> None:
         if not self._dir.exists():
             self._dir.mkdir(parents=True)
-            dpapi.restrict_to_current_user(self._dir)
+            acl.restrict_to_current_user(self._dir)
+        elif not acl.is_reserved_to_current_user(self._dir):
+            raise acl.AclError(f"{self._dir} n'est pas réservé au compte courant : coffre refusé")
         blob = dpapi.protect(_text(value).encode("utf-8"))
         target = self._path(name)
         fd, tmp = tempfile.mkstemp(dir=self._dir, prefix=".tmp-", suffix=".dpapi")
@@ -106,6 +108,7 @@ class DpapiFileSecretStore:
                 handle.write(blob)
                 handle.flush()
                 os.fsync(handle.fileno())
+            acl.restrict_to_current_user(Path(tmp))  # droits explicites, sans dépendre de l'héritage
             Path(tmp).replace(target)
         finally:
             Path(tmp).unlink(missing_ok=True)

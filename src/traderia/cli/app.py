@@ -48,7 +48,8 @@ from traderia.core.signing import SignatureError, seal
 from traderia.storage.audit import verify_audit
 from traderia.storage.chained_log import ChainIntegrityError
 from traderia.vault import open_secret_store
-from traderia.vault.dpapi import DpapiUnavailableError, restrict_to_current_user
+from traderia.vault.acl import AclError, restrict_to_current_user
+from traderia.vault.dpapi import DpapiUnavailableError
 
 MIN_PASSPHRASE: Final = 12
 SIGNABLE: Final[dict[str, type[ContractModel]]] = {
@@ -209,7 +210,7 @@ def doc_register(
         ChainIntegrityError,
     ) as exc:
         raise _fail(str(exc)) from exc
-    mode = "immédiate (resserrement)" if entry.immediate else "différée"
+    mode = "immédiate" if entry.immediate else "différée de 24 heures"
     typer.echo(
         f"Enregistré : {entry.doc_id} v{entry.version}, prise d'effet {mode} "
         f"le {entry.effective_at:%Y-%m-%d %H:%M} UTC."
@@ -237,7 +238,7 @@ def vault_set(name: str, store: StoreOption = "auto", directory: DirOption = Pat
     try:
         kind, target = open_secret_store(store, directory)
         target.set(name, SecretValue(value))
-    except DpapiUnavailableError as exc:
+    except (DpapiUnavailableError, AclError) as exc:
         raise _fail(str(exc)) from exc
     typer.echo(f"Secret « {name} » enregistré ({kind}).")
 

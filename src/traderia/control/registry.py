@@ -6,12 +6,14 @@ Règles d'enregistrement, après vérification par ``traderia.config`` (signatur
 - une enveloppe déjà vue est un rejeu ;
 - un premier document commence à la version 1 ; ensuite chaque version succède exactement à la dernière enregistrée
   (une version ancienne, déjà vue ou qui saute une version est refusée), même après un redémarrage ;
-- un document expiré à l'instant de réception est refusé ;
+- un document expiré à l'instant de réception est refusé (``verify_document``) ;
 - l'horloge du service ne recule pas sous le dernier instant de réception enregistré (``ClockRegressionError``) ;
-- prise d'effet : immédiate (au plus tôt à ``valid_from``) pour un pur resserrement de la version en vigueur **et** de
-  la dernière version enregistrée ; sinon après le délai (``mandate_increase_delay_hours``, 24 heures au moins),
-  compté depuis la **réception par le service**, jamais depuis ``signed_at`` ou ``issued_at``. Une première version
-  est une hausse (de « aucun mandat » à un mandat) : elle attend aussi le délai.
+- un mandat ne change jamais de mode d'une version à l'autre : démo et réel sont des mandats distincts ;
+- prise d'effet (``activation``, ADR 0032) : un mandat de **démo** prend effet dès sa réception (au plus tôt à
+  ``valid_from``), sans délai artificiel ; en **réel** (mandats réels, budget global), un pur resserrement de la
+  version en vigueur **et** de la dernière version enregistrée prend effet immédiatement, toute autre version, y
+  compris la première, après le délai (``mandate_increase_delay_hours``, 24 heures au moins) compté depuis la
+  **réception par le service**, jamais depuis ``signed_at`` ou ``issued_at``.
 
 Document en vigueur à l'instant t : la plus haute version dont la prise d'effet est passée, si elle est valide à t.
 Sinon aucun document : on ne retombe jamais sur une version antérieure.
@@ -19,7 +21,7 @@ Sinon aucun document : on ne retombe jamais sur une version antérieure.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -33,6 +35,7 @@ from traderia.core.contracts import (
     GlobalLossBudget,
     Mandate,
     SignedEnvelope,
+    TradingMode,
     global_loss_budget_change_is_tightening,
     mandate_change_is_tightening,
 )
@@ -60,6 +63,30 @@ class RegistryEntry[D]:
     received_at: datetime
     effective_at: datetime
     immediate: bool
+
+
+def activation[D: Mandate | GlobalLossBudget](
+    *,
+    previous: Sequence[D],
+    in_force: D | None,
+    new: D,
+    now: datetime,
+    delay: timedelta,
+    is_tightening: Callable[[D, D], bool],
+) -> tuple[datetime, bool]:
+    """Instant de prise d'effet et caractère immédiat d'une nouvelle version (règle pure, ADR 0023 et 0032).
+
+    ``previous`` : versions déjà enregistrées du même document, dans l'ordre. Lève ``RegistryRefusedError`` si le
+    mode change entre deux versions d'un mandat : un changement de mode ne contourne jamais les protections du réel.
+    """
+    if isinstance(new, Mandate):
+        if any(isinstance(p, Mandate) and p.mode is not new.mode for p in previous):
+            raise RegistryRefusedError("un mandat ne change pas de mode : créez un mandat distinct")
+        if new.mode is TradingMode.DEMO:
+            return max(now, new.valid_from), True
+    last = previous[-1] if previous else None
+    immediate = last is not None and is_tightening(last, new) and (in_force is None or is_tightening(in_force, new))
+    return max(now if immediate else now + delay, new.valid_from), immediate
 
 
 def _valid_until(document: object) -> datetime | None:
@@ -152,16 +179,14 @@ class DocumentRegistry[D: Mandate | GlobalLossBudget]:
                 )
             if last is not None and document.version != last.version + 1:
                 raise RegistryRefusedError(f"la version {document.version} ne succède pas à la version {last.version}")
-            end = _valid_until(document)
-            if end is not None and now >= end:
-                raise RegistryRefusedError("document expiré à sa réception")
-            in_force = self._in_force(entries, doc_id, now)
-            immediate = (
-                last is not None
-                and self._is_tightening(last.document, document)
-                and (in_force is None or self._is_tightening(in_force, document))
+            effective_at, immediate = activation(
+                previous=[e.document for e in mine],
+                in_force=self._in_force(entries, doc_id, now),
+                new=document,
+                now=now,
+                delay=self._delay,
+                is_tightening=self._is_tightening,
             )
-            effective_at = max(now if immediate else now + self._delay, document.valid_from)
             return {
                 "kind": "document_registered",
                 "doc_type": self._type.__name__,

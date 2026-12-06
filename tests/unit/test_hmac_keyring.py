@@ -61,3 +61,10 @@ def test_short_or_unreadable_keys_are_refused() -> None:
         decode_key(base64.b64encode(b"short").decode())
     with pytest.raises(SignatureError, match="illisible"):
         decode_key("not base64 !!")
+
+
+def test_ring_refuses_an_active_key_it_does_not_hold() -> None:
+    with pytest.raises(SignatureError, match="absente"):
+        HmacKeyRing(NEW, {OLD: K_OLD})
+    overlap = ring(NEW, (NEW, OLD))
+    assert overlap.active_key_id == NEW and set(overlap.accepted_key_ids) == {NEW, OLD}

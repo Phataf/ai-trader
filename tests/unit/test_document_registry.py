@@ -14,11 +14,21 @@ from tests.factories import NOW, mandate
 from traderia.config import DocumentRefusedError
 from traderia.control.registry import (
     RegistryRefusedError,
+    activation,
     global_budget_registry,
     mandate_registry,
 )
-from traderia.core.contracts import GlobalLossBudget, Mandate, RiskLimits, SignedEnvelope
+from traderia.core.contracts import (
+    GlobalLossBudget,
+    LossBudget,
+    Mandate,
+    RiskLimits,
+    SignedEnvelope,
+    TradingMode,
+    mandate_change_is_tightening,
+)
 from traderia.core.ports import ClockRegressionError
+from traderia.core.safety import RealTradingLockedError
 from traderia.core.signing import SignatureError, seal
 from traderia.storage.chained_log import ChainIntegrityError
 
@@ -49,35 +59,88 @@ def looser(version: int) -> Mandate:
     return v(version, limits=RiskLimits(risk_per_trade=Decimal("0.03")))
 
 
-def test_first_version_waits_for_the_delay_measured_on_service_clock(tmp_path: Path) -> None:
+def real(version: int, risk: str, **over: Any) -> Mandate:
+    """Mandat réel construit comme objet de contrat seulement : jamais signé, jamais enregistré (réel verrouillé)."""
+    base: dict[str, Any] = {
+        "mode": TradingMode.REAL,
+        "mandate_id": "m1-real",
+        "account_refs": ("xm-real-test",),
+        "loss_budget": LossBudget(total_usd=Decimal(100)),
+        "limits": RiskLimits(risk_per_trade=Decimal(risk)),
+    }
+    base.update(over)
+    return v(version, **base)
+
+
+def act(previous: list[Mandate], new: Mandate, now: Any = NOW, in_force: Mandate | None = None) -> Any:
+    return activation(
+        previous=previous, in_force=in_force, new=new, now=now, delay=DAY, is_tightening=mandate_change_is_tightening
+    )
+
+
+# --- démonstration : prise d'effet immédiate, contrôles intacts (ADR 0032) -----------------------------------------
+
+
+def test_demo_first_mandate_takes_effect_on_receipt(tmp_path: Path) -> None:
     reg = mandate_registry(tmp_path / "mandates.jsonl")
     entry = register(reg, v(1))
-    assert entry.effective_at == NOW + DAY  # reçu à NOW : 24 heures sur l'horloge du service, jamais signed_at
-    assert reg.active("m1-demo", NOW + DAY - timedelta(seconds=1)) is None
-    active = reg.active("m1-demo", NOW + DAY)
+    assert entry.effective_at == NOW and entry.immediate
+    active = reg.active("m1-demo", NOW)
     assert active is not None and active.version == 1
 
 
-def test_tightening_applies_immediately_increase_after_delay(tmp_path: Path) -> None:
+def test_demo_new_version_takes_effect_without_artificial_delay(tmp_path: Path) -> None:
     reg = mandate_registry(tmp_path / "m.jsonl")
     register(reg, v(1))
-    t1 = NOW + DAY
-    assert register(reg, tighter(2), now=t1).effective_at == t1
-    assert reg.active("m1-demo", t1).version == 2  # type: ignore[union-attr]
-    entry = register(reg, v(3), now=t1 + timedelta(hours=1))  # retour à 0.02 : hausse
-    assert entry.effective_at == t1 + timedelta(hours=1) + DAY
-    assert reg.active("m1-demo", t1 + timedelta(hours=2)).version == 2  # type: ignore[union-attr]
-    assert reg.active("m1-demo", entry.effective_at).version == 3  # type: ignore[union-attr]
+    entry = register(reg, looser(2), now=NOW + timedelta(hours=1))
+    assert entry.effective_at == NOW + timedelta(hours=1)
+    assert reg.active("m1-demo", NOW + timedelta(hours=1)).version == 2  # type: ignore[union-attr]
 
 
-def test_tightening_of_a_pending_increase_is_not_immediate(tmp_path: Path) -> None:
-    """v2 (hausse) en attente ; v3 resserre v2 mais reste au-dessus de v1 en vigueur : délai."""
+def test_demo_mandate_starts_no_earlier_than_valid_from(tmp_path: Path) -> None:
     reg = mandate_registry(tmp_path / "m.jsonl")
-    register(reg, v(1, limits=RiskLimits(risk_per_trade=Decimal("0.01"))))
-    t1 = NOW + DAY
-    register(reg, v(2, limits=RiskLimits(risk_per_trade=Decimal("0.03"))), now=t1)
-    entry = register(reg, v(3, limits=RiskLimits(risk_per_trade=Decimal("0.02"))), now=t1 + timedelta(hours=1))
-    assert entry.effective_at == t1 + timedelta(hours=1) + DAY
+    entry = register(reg, v(1, valid_from=NOW + timedelta(days=2)))
+    assert entry.effective_at == NOW + timedelta(days=2)
+    assert reg.active("m1-demo", NOW + timedelta(days=1)) is None
+
+
+# --- réel : délai de 24 heures pour la première version et toute hausse, resserrement immédiat ---------------------
+
+
+def test_real_first_mandate_waits_for_the_delay_on_service_clock() -> None:
+    assert act([], real(1, "0.01")) == (NOW + DAY, False)  # reçu à NOW : jamais compté depuis signed_at
+
+
+def test_real_tightening_is_immediate_increase_is_delayed() -> None:
+    v1 = real(1, "0.02")
+    assert act([v1], real(2, "0.01"), in_force=v1) == (NOW, True)
+    v2 = real(2, "0.01")
+    assert act([v1, v2], real(3, "0.02"), in_force=v2) == (NOW + DAY, False)
+
+
+def test_real_tightening_of_a_pending_increase_is_not_immediate() -> None:
+    """v2 (hausse) en attente ; v3 resserre v2 mais reste au-dessus de v1 en vigueur : délai."""
+    v1, v2 = real(1, "0.005"), real(2, "0.02")
+    assert act([v1, v2], real(3, "0.01"), in_force=v1) == (NOW + DAY, False)
+
+
+def test_mode_never_changes_within_a_mandate() -> None:
+    with pytest.raises(RegistryRefusedError, match="mode"):
+        act([v(1, mandate_id="m1-real", account_refs=("xm-demo-a",))], real(2, "0.01"))
+    with pytest.raises(RegistryRefusedError, match="mode"):
+        act([real(1, "0.01")], v(2, mandate_id="m1-real"))
+
+
+def test_real_mandate_cannot_be_registered_while_real_is_locked(tmp_path: Path) -> None:
+    reg = mandate_registry(tmp_path / "m.jsonl")
+    with pytest.raises(RealTradingLockedError):
+        register(reg, real(1, "0.01"))
+    assert reg.entries() == []
+
+
+def test_increase_delay_cannot_go_below_its_floor(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="plancher"):
+        mandate_registry(tmp_path / "m.jsonl", increase_delay_hours=23)
 
 
 @pytest.mark.parametrize(

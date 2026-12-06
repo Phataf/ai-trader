@@ -72,7 +72,7 @@ def test_owner_flow_generate_sign_verify_register(tmp_path: Path, monkeypatch: p
     windows = REPO / "config/control/evaluation_windows.yaml"
     args = ("doc", "register", "--type", "Mandate", "--in", tmp_path / "m1.json", "--registry", tmp_path / "reg.jsonl")
     code, out = run(*args, "--keys", keys, "--windows", windows)
-    assert code == 0 and "différée" in out, out
+    assert code == 0 and "immédiate" in out, out
     code, out = run(*args, "--keys", keys, "--windows", windows)
     assert code == 1 and "rejeu" in out
 
