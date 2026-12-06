@@ -135,6 +135,12 @@ def canonical_value(value: object) -> CanonicalValue:
     raise CanonicalizationError(f"type sans forme canonique : {type(value).__name__}")
 
 
+def _plain_json(value: object) -> bytes:
+    """Sérialisation compacte d'une valeur JSON telle quelle, sans normalisation : sert à vérifier qu'une charge
+    reçue est déjà sous forme canonique."""
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+
 def canonical_json(value: object) -> bytes:
     """JSON canonique (clés triées, séparateurs compacts, UTF-8)."""
     return json.dumps(
@@ -148,6 +154,16 @@ def sha256_hex(data: bytes) -> str:
 
 def _signing_input(header: Mapping[str, object], body: object) -> bytes:
     return SIGNATURE_DOMAIN + canonical_json({**header, "body": body})
+
+
+def chain_hash(record: ContractModel) -> str:
+    """Empreinte d'un enregistrement chaîné (``AuditEvent``, ``LedgerEntry``) :
+    ``SHA-256(prev_hash + JSON canonique de l'enregistrement sans son champ hash)``."""
+    prev_hash = getattr(record, "prev_hash", None)
+    if not isinstance(prev_hash, str):
+        raise SignatureError("enregistrement non chaîné : prev_hash absent")
+    body = record.model_dump(mode="python", exclude={"hash"})
+    return sha256_hex(prev_hash.encode("ascii") + canonical_json(body))
 
 
 # --- HMAC : commandes internes (service de contrôle -> passerelle) -----------------------------------------------
@@ -242,6 +258,9 @@ def open_envelope[M: ContractModel](
         raise SignatureError("version de document obsolète ou inconnue")
     if envelope.key_id not in public_keys:
         raise SignatureError("clé de signature inconnue ou retirée")
+    if _plain_json(envelope.payload) != canonical_json(envelope.payload):
+        # sinon deux enveloppes différentes (par exemple « é » composé ou décomposé) porteraient la même signature
+        raise SignatureError("charge signée non canonique")
     data = _envelope_input(envelope.model_dump(mode="python"))
     try:
         raw = base64.b64decode(envelope.signature, validate=True)
@@ -276,6 +295,7 @@ __all__ = [
     "Verified",
     "canonical_json",
     "canonical_value",
+    "chain_hash",
     "hmac_sign",
     "hmac_verify",
     "open_envelope",

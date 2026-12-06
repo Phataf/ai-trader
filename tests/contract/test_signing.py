@@ -3,19 +3,29 @@
 from __future__ import annotations
 
 import base64
+import unicodedata
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import cast
 from uuid import UUID
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from hypothesis import given
 from hypothesis import strategies as st
+from pydantic import ValidationError
 
 from tests.factories import HMAC_KEY, HMAC_KEY_ID, NOW, certificate, command, management, mandate
 from traderia.core import signing
-from traderia.core.contracts import Mandate, QualificationCertificate, RiskLimits, SignedEnvelope
+from traderia.core.contracts import (
+    KillSwitchLevel,
+    Mandate,
+    QualificationCertificate,
+    RearmDocument,
+    RiskLimits,
+    SignedEnvelope,
+)
 from traderia.core.signing import (
     CanonicalizationError,
     SignatureError,
@@ -191,3 +201,42 @@ def _resign(env: SignedEnvelope, payload: Mapping[str, object]) -> SignedEnvelop
     fields: dict[str, object] = {**env.model_dump(mode="python"), "payload": payload}
     raw = OWNER_KEY.sign(signing._envelope_input(fields))
     return SignedEnvelope.model_validate({**fields, "signature": base64.b64encode(raw).decode("ascii")})
+
+
+# --- séparation des signataires et charge canonique ------------------------------------------------------------
+
+
+def test_gate_key_cannot_sign_a_mandate_nor_owner_key_a_certificate() -> None:
+    gate = Ed25519PrivateKey.generate()
+    mixed = {"owner-2026": OWNER_KEY.public_key(), "gate-2026": gate.public_key()}
+    with pytest.raises(ValidationError, match="owner-"):
+        seal(mandate(), gate, "gate-2026", NOW)
+    with pytest.raises(ValidationError, match="gate-"):
+        seal(certificate(), OWNER_KEY, "owner-2026", NOW)
+    assert open_envelope(seal(mandate(), OWNER_KEY, "owner-2026", NOW), Mandate, mixed).key_id == "owner-2026"
+
+
+def test_equivalent_unicode_spelling_cannot_be_swapped_inside_a_signed_payload() -> None:
+    doc = RearmDocument(
+        document_id=UUID("0190c8e0-0000-7000-8000-000000000001"),
+        issued_at=NOW,
+        valid_until=NOW + timedelta(hours=2),
+        account_refs=("xm-demo-a",),
+        lock_command_id=UUID("0190c8e0-0000-7000-8000-000000000002"),
+        lock_level=KillSwitchLevel.CLOSE_ALL_AND_LOCK,
+        reason="réarmement après vérification",
+    )
+    env = seal(doc, OWNER_KEY, "owner-2026", NOW)
+    assert open_envelope(env, RearmDocument, KEYS).document.reason == doc.reason
+    decomposed = unicodedata.normalize("NFD", doc.reason)
+    swapped = env.model_copy(update={"payload": {**env.payload, "reason": decomposed}})
+    with pytest.raises(SignatureError, match="non canonique"):
+        open_envelope(swapped, RearmDocument, KEYS)
+
+
+def test_float_injected_in_a_signed_payload_is_refused() -> None:
+    env = seal(mandate(), OWNER_KEY, "owner-2026", NOW)
+    limits = {**cast(dict[str, object], env.payload["limits"]), "risk_per_trade": 0.02}
+    tampered = env.model_copy(update={"payload": {**env.payload, "limits": limits}})
+    with pytest.raises(SignatureError):
+        open_envelope(tampered, Mandate, KEYS)

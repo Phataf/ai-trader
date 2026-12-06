@@ -17,11 +17,16 @@ installés.
 
 - Windows natif : Python 3.13 géré par uv, `uv sync --locked` ; MT5 et MetaEditor sous Windows (installation
   officielle XM ou MetaQuotes, signature Authenticode vérifiée, mode portable) ; DPAPI pour le coffre-fort.
-- PostgreSQL 16 dans Docker (`ops/dev/docker-compose.yml`) : écoute sur `127.0.0.1:5433` uniquement (le service
-  PostgreSQL 18 garde son port), mémoire limitée, volume nommé, mot de passe fourni par une variable d'environnement
-  exigée et jamais écrite dans le dépôt. L'installation PostgreSQL 18 n'est ni modifiée ni utilisée par le projet.
-- Docker Desktop et WSL2 sont conservés ; Docker est arrêté hors des tests d'intégration ; une limite de mémoire WSL2
-  (`.wslconfig`) est proposée au propriétaire, jamais appliquée sans son accord.
+- PostgreSQL 16.15 dans Docker (`ops/dev/docker-compose.yml`, image officielle épinglée par empreinte) : écoute sur
+  `127.0.0.1` seulement, port 5434 par défaut (variable `TRADERIA_PG_PORT`). Le port 5433 envisagé est déclaré par un
+  autre projet du poste (Epicure) et 5432 par PostgreSQL 18 : aucun conflit possible. Plafonds : 1 Go, 2 processeurs ;
+  projet, conteneur et volume nommés propres à traderia ; mot de passe fourni par une variable d'environnement exigée
+  et jamais écrite dans le dépôt. L'installation PostgreSQL 18 n'est ni modifiée ni utilisée par le projet. Démarrage
+  au jalon 1.2.
+- Docker Desktop et WSL2 sont conservés ; Docker est arrêté hors des tests d'intégration. `.wslconfig` est un fichier
+  global, partagé avec d'autres projets du propriétaire (réglage actuel écrit par le projet BRVM) : une configuration
+  plus légère est proposée (`docs/runbook/install-poste-dev.md` §4), jamais appliquée sans son accord.
+- GitHub CLI et Gitleaks installés par winget depuis les publications officielles, empreintes vérifiées (2026-12-06).
 - GitHub Actions exécute les vérifications sous Linux et Windows (actions épinglées par empreinte de commit).
 - Aucune installation ni modification du système sans autorisation : les procédures sont décrites dans
   `docs/runbook/install-poste-dev.md`. Aucun VPS n'est acheté à ce stade ; les essais S1 à S3 seront refaits sur le

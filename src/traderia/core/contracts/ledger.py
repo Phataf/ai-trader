@@ -76,8 +76,10 @@ def loss_budget_consumed(net_performance: Decimal, unrealized: Decimal) -> Decim
 
 
 class LedgerEntry(ContractModel):
-    """Écriture du registre virtuel. ``hash = SHA-256(prev_hash + JSON canonique sans hash)`` ; une correction est une
-    nouvelle écriture qui cite celle qu'elle rectifie."""
+    """Écriture du registre virtuel. ``hash = SHA-256(prev_hash + JSON canonique sans hash)``
+    (``traderia.core.signing.chain_hash``) ; une correction est une nouvelle écriture qui cite celle qu'elle rectifie
+    et en reprend la famille (``corrected_kind``) : corriger un résultat réalisé modifie la performance et le budget de
+    perte, corriger un flux ne les modifie pas."""
 
     entry_id: UUID
     seq: Annotated[int, Field(ge=0)]
@@ -93,6 +95,7 @@ class LedgerEntry(ContractModel):
     trade_id: UUID | None = None
     deal_ticket: Ticket | None = None
     corrects_entry_id: UUID | None = None
+    corrected_kind: LedgerEntryKind | None = None  # famille de l'écriture corrigée, pour une correction
     note: ShortText = ""
     data_origin: DataOrigin
     prev_hash: Sha256Hex
@@ -120,17 +123,27 @@ class LedgerEntry(ContractModel):
         manual = kind in (LedgerEntryKind.MANUAL_DEPOSIT, LedgerEntryKind.MANUAL_WITHDRAWAL)
         if manual and self.data_origin is DataOrigin.XM_REAL and self.deal_ticket is None:
             raise ValueError("en réel, un flux manuel provient d'une opération de solde constatée au courtier")
-        if (kind is LedgerEntryKind.CORRECTION) != (self.corrects_entry_id is not None):
-            raise ValueError("corrects_entry_id est exigé pour une correction et interdit sinon")
+        correction = kind is LedgerEntryKind.CORRECTION
+        if correction != (self.corrects_entry_id is not None) or correction != (self.corrected_kind is not None):
+            raise ValueError("corrects_entry_id et corrected_kind sont exigés pour une correction et interdits sinon")
+        if self.corrected_kind in (LedgerEntryKind.CORRECTION, LedgerEntryKind.OPENING_CAPITAL):
+            raise ValueError("une correction vise l'écriture d'origine ; le capital d'ouverture ne se corrige pas")
+        if self.effective_at > self.recorded_at:
+            raise ValueError("une écriture constate un fait passé : effective_at <= recorded_at")
         return self
 
     @property
+    def effective_kind(self) -> LedgerEntryKind:
+        """Famille comptable de l'écriture : celle de l'écriture corrigée pour une correction."""
+        return self.corrected_kind if self.corrected_kind is not None else self.kind
+
+    @property
     def is_performance(self) -> bool:
-        return self.kind in PERFORMANCE_KINDS
+        return self.effective_kind in PERFORMANCE_KINDS
 
     @property
     def is_flow(self) -> bool:
-        return self.kind in FLOW_KINDS
+        return self.effective_kind in FLOW_KINDS
 
 
 class PositionValuation(ContractModel):

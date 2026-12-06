@@ -25,8 +25,8 @@ Les contrats v1 sont complétés avant le gel, en une seule fois :
 | C4 | `SymbolSpec` : modes d'exécution, de remplissage, d'expiration et de calcul, triple swap, sessions de cotation et de négociation ; valeur brute MT5 conservée à côté de la valeur décodée | `market.py` |
 | C5 | `AccountSnapshot` : mode de marge (couverture ou compensation), mode brut, CONTEST, autorisations de trading algorithmique ; modes non admis refusés (`blocking_reasons`) | `account.py` |
 | C6 | `SignedEnvelope`, `RearmDocument`, `RealUnlockDocument` (contrats et refus seulement, ADR 0023 et 0026) ; le mandat perd ses champs de signature internes | `documents.py`, `control.py` |
-| C7 | `QualificationCertificate` lié à l'artefact exact (empreintes du code et de la configuration, version, instruments, horizons, caractéristiques du mandat, hypothèses de coûts, résultats, validité) ; le statut déclaré par l'émetteur d'une intention n'est jamais cru (`StrategyRef.declared_status`) | `control.py`, `orders.py` |
-| C8 | `OrderCommand` : `pending_expires_at`, `key_id` | `orders.py` |
+| C7 | `QualificationCertificate` lié à l'artefact exact (empreintes du code et de la configuration, version, instruments, horizons, caractéristiques du mandat dont les règles de dimensionnement, hypothèses de coûts, résultats, validité) ; le statut déclaré par l'émetteur d'une intention n'est jamais cru (`StrategyRef.declared_status`) | `control.py`, `orders.py` |
+| C8 | `OrderCommand` : `pending_expires_at`, `key_id` ; commentaire d'ordre obligatoirement dérivé de `command_id` (commandes d'ouverture et de gestion), base de la réconciliation | `orders.py` |
 
 S'y ajoutent les contrats des ADR 0024 (`TokenBucket`, `ReconnectPolicy`, `RateLimitPolicy`) et 0027
 (`GuardianRules`, `GuardianConfig`). `FROZEN_V1` compte 52 modèles, `DRAFT_V0` 12 ; les 64 schémas de

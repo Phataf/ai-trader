@@ -34,6 +34,16 @@ from .enums import KillSwitchLevel
 
 SignedDocumentType = Literal["Mandate", "QualificationCertificate", "RearmDocument", "RealUnlockDocument"]
 
+SIGNER_ROLE_BY_DOC_TYPE: Final[dict[str, str]] = {
+    "Mandate": "owner",
+    "RearmDocument": "owner",
+    "RealUnlockDocument": "owner",
+    "QualificationCertificate": "gate",
+}
+"""Rôle de la clé autorisée à signer chaque type de document (ADR 0023). L'identifiant de clé commence par ce rôle
+(``owner-2026``, ``gate-2026``) : même si un trousseau mélangeait les clés publiques, la clé de la porte ne peut pas
+signer un mandat, ni la clé du propriétaire un certificat."""
+
 MAX_REARM_VALIDITY: Final = timedelta(hours=24)
 MAX_REAL_UNLOCK_WINDOW: Final = timedelta(days=30)
 REAL_UNLOCK_ACKNOWLEDGEMENT: Final = (
@@ -52,6 +62,13 @@ class SignedEnvelope(ContractModel):
     signed_at: UtcDatetime  # déclarée par le signataire : informative, jamais une référence de temps
     payload: dict[str, JsonValue]
     signature: Ed25519Signature
+
+    @model_validator(mode="after")
+    def _signer_role(self) -> SignedEnvelope:
+        role = SIGNER_ROLE_BY_DOC_TYPE[self.doc_type]
+        if not self.key_id.startswith(f"{role}-"):
+            raise ValueError(f"un document {self.doc_type} est signé par une clé « {role}-* »")
+        return self
 
 
 class RearmDocument(ContractModel):

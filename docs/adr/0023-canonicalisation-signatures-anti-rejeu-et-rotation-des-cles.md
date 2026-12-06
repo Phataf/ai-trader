@@ -28,9 +28,12 @@ type ou d'une autre version de contrat est refusé avant toute lecture.
 **Commandes (HMAC-SHA256)** : clé d'au moins 32 octets ; `hmac_verify` reçoit l'ensemble des clés actives indexées
 par `key_id` ; une commande dont la clé est inconnue ou retirée est refusée.
 
-**Documents du propriétaire (Ed25519)** : `SignedEnvelope` (en-tête, charge JSON, signature). `open_envelope`
-vérifie dans cet ordre : type, version et clé connue ; signature sur l'en-tête et la charge brute **avant** toute
-interprétation ; validation du contrat ; égalité exacte entre la forme canonique du document validé et celle de la
+**Documents du propriétaire (Ed25519)** : `SignedEnvelope` (en-tête, charge JSON, signature). Chaque type de
+document a un rôle de signataire (`SIGNER_ROLE_BY_DOC_TYPE`) que l'identifiant de clé doit porter : `owner-*` pour le
+mandat, le réarmement et le déverrouillage du réel, `gate-*` pour le certificat ; ainsi, même un trousseau mal
+composé ne permet pas à la clé de la porte de signer un mandat. `open_envelope` vérifie dans cet ordre : type, version
+et clé connue ; charge **déjà** sous forme canonique (sinon deux charges différentes, par exemple un « é » composé ou
+décomposé, porteraient la même signature) ; signature sur l'en-tête et la charge **avant** toute interprétation ; validation du contrat ; égalité exacte entre la forme canonique du document validé et celle de la
 charge (aucune valeur ajoutée par défaut, convertie ou ignorée). Le résultat `Verified` porte le document, la clé et
 l'empreinte SHA-256 de l'enveloppe.
 

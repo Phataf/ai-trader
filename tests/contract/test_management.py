@@ -10,8 +10,9 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
-from tests.factories import NOW, management, strategy
+from tests.factories import NOW, command, management, strategy
 from traderia.core.contracts import ManagementAction, ManagementIntent, ManagementReason, Side, TradingMode
+from traderia.core.ids import order_comment
 
 EMERGENCY = dict(management_intent_id=None, risk_decision_id=None, compliance_decision_id=None)
 
@@ -122,3 +123,10 @@ def test_management_intent_supports_cancel_pending() -> None:
     assert ok.order_ticket == 9
     with pytest.raises(ValidationError):
         ManagementIntent.model_validate({**base, "action": ManagementAction.MOVE_STOP, "position_ticket": 9})
+
+
+def test_order_and_management_comments_derive_from_the_command_id() -> None:
+    with pytest.raises(ValidationError, match="order_comment"):
+        command(comment=order_comment(uuid4()))
+    with pytest.raises(ValidationError, match="order_comment"):
+        management(comment=order_comment(uuid4()))

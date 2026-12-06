@@ -17,6 +17,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from ..ids import order_comment
 from ..safety import REAL_TRADING_AVAILABLE
 from .base import (
     AccountRef,
@@ -68,6 +69,13 @@ def _refuse_real(mode: TradingMode) -> None:
         raise ValueError("commande en mode réel refusée : REAL_TRADING_AVAILABLE = False (ADR 0026)")
 
 
+def _check_comment(command_id: UUID, comment: str) -> None:
+    """Le commentaire posé au courtier dérive de ``command_id`` : c'est lui qui permet, après une issue incertaine
+    (UNKNOWN) ou un redémarrage, de retrouver l'ordre et ses transactions sans jamais renvoyer la commande."""
+    if comment != order_comment(command_id):
+        raise ValueError("le commentaire d'ordre doit être order_comment(command_id) (réconciliation)")
+
+
 class StrategyRef(ContractModel):
     """Référence à l'artefact exact d'une stratégie. ``declared_status`` est une déclaration de l'émetteur, jamais une
     preuve : le Risk Engine le recalcule depuis le registre et les certificats (ADR 0022, C7)."""
@@ -82,7 +90,11 @@ class StrategyRef(ContractModel):
 
 
 def _check_levels(side: Side, entry: Decimal | None, stop: Decimal, target: Decimal | None) -> None:
+    """Stop et objectif du bon côté. Au marché, le prix d'entrée est inconnu : l'objectif doit au moins être du côté
+    opposé au stop (la passerelle vérifie ensuite le stop contre le prix courant et la distance minimale du symbole)."""
     if entry is None:
+        if target is not None and (target <= stop if side is Side.BUY else target >= stop):
+            raise ValueError("l'objectif doit être du côté opposé au stop")
         return
     if side is Side.BUY:
         if not stop < entry:
@@ -249,6 +261,7 @@ class OrderCommand(ContractModel):
     def _coherence(self) -> OrderCommand:
         _refuse_real(self.mode)
         _check_command_window(self.created_at, self.expires_at)
+        _check_comment(self.command_id, self.comment)
         if self.order_type is OrderType.MARKET:
             if self.price is not None:
                 raise ValueError("un ordre au marché n'a pas de prix")
@@ -382,6 +395,7 @@ class ManagementCommand(ContractModel):
     def _coherence(self) -> ManagementCommand:
         _refuse_real(self.mode)
         _check_command_window(self.created_at, self.expires_at)
+        _check_comment(self.command_id, self.comment)
         _check_management_parameters(
             self.action, self.position_ticket, self.order_ticket, self.new_stop_loss, self.close_volume_lots
         )

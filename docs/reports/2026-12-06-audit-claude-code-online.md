@@ -90,7 +90,8 @@ Vérifiés dans le code le 2026-12-06 par la session Desktop (état des lieux) :
 
 ### C.1 Jalon 1.0 (branche `lot1/jalon-1.0-contrats`)
 
-Voir `docs/reports/jalon-1.0.md` pour les preuves détaillées. État : **réalisé, en attente de validation du
+Voir `docs/reports/jalon-1.0.md` pour les preuves détaillées, et `docs/reports/2026-12-06-revue-avant-gel.md`
+pour la revue critique avant gel (8 écarts de contrat supplémentaires corrigés). État : **réalisé, en attente de validation du
 propriétaire au point d'arrêt du jalon 1.0**.
 
 | Point | Statut | Où |

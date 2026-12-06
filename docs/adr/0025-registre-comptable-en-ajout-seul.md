@@ -13,8 +13,11 @@ remet jamais à zéro, ni de conserver les pertes antérieures à une remise à 
 
 ## Décision
 
-- **Registre** : suite d'écritures `LedgerEntry` en ajout seul, chaînées par empreinte (genèse fixe, numéro de
-  séquence), jamais modifiées ; une erreur se corrige par une écriture `CORRECTION` qui cite l'écriture corrigée. La
+- **Registre** : suite d'écritures `LedgerEntry` en ajout seul, chaînées par empreinte (`chain_hash` : SHA-256 de
+  l'empreinte précédente et de la forme canonique de l'écriture ; genèse fixe, numéro de séquence), jamais modifiées ;
+  une écriture constate un fait passé (`effective_at <= recorded_at`). Une erreur se corrige par une écriture
+  `CORRECTION` qui cite l'écriture corrigée et reprend sa famille (`corrected_kind`) : corriger un résultat modifie la
+  performance et le budget de perte, corriger un flux ne les modifie pas ; le capital d'ouverture ne se corrige pas. La
   première écriture est le capital d'ouverture. Trois familles : performance (trades, commissions, swaps, frais, liées
   à un ticket de transaction), flux (dépôts et retraits manuels, remise à niveau virtuelle en démo seulement),
   réserve.
@@ -26,6 +29,13 @@ remet jamais à zéro, ni de conserver les pertes antérieures à une remise à 
   `max(0, −P)` ; budget consommé `max(0, −(P + min(0, U)))` (un latent négatif consomme le budget, un latent positif
   ne le reconstitue pas) ; drawdown mesuré sur l'équité de performance depuis son plus haut ; risque restant sur
   positions ouvertes = perte au stop.
+- **Portée du budget** : un registre par couple (mandat, compte) ; le budget de perte du mandat s'applique à ce
+  registre. Un mandat réel ne vise qu'un seul compte (contrat), pour que le budget accepté ne soit jamais démultiplié
+  par le nombre de comptes. Un nouvel identifiant de mandat ouvre un nouveau registre : c'est une décision signée du
+  propriétaire, jamais un effet automatique.
+- **Changements de cycle et opérations en cours** : la clôture d'un cycle attend la réconciliation des commandes à
+  l'issue incertaine ; une transaction constatée après une clôture est écrite dans le cycle ouvert, avec sa date
+  effective, et n'en rouvre jamais un cycle clos (implémentation et preuve au jalon 1.6).
 - **Budget global** : jamais remis à zéro par une clôture de cycle, une remise à niveau virtuelle ou un dépôt. Une
   fois atteint, l'instant est verrouillé (`loss_budget_exhausted_at`) et les entrées sont bloquées jusqu'à un nouveau
   mandat signé (ADR 0028).
