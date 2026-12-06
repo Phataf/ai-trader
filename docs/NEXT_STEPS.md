@@ -6,8 +6,9 @@ Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-06.
 
 Revue avant gel faite (`docs/reports/2026-12-06-revue-avant-gel.md`). Rien du jalon 1.1 ne commence avant :
 
-1. **le propriétaire** : `gh auth login` (connexion de GitHub CLI à son compte, dans un terminal) ;
-2. ouverture de la PR `lot1/jalon-1.0-contrats` → `main` (autorisée) et lecture du premier passage de la CI (Linux et
+1. **le propriétaire** : `gh auth login` (connexion de GitHub CLI à son compte, dans un terminal), ou ouverture
+   manuelle de la PR ; la PR n°1 a déjà été fusionnée dans `main` (état d'avant la revue) ;
+2. ouverture de la PR n°2 `lot1/jalon-1.0-contrats` → `main` (commits de la revue) et lecture de sa CI (Linux et
    Windows, pytest, ruff, mypy, import-linter, Gitleaks, schémas, `uv.lock`, couverture) ; correction des anomalies
    sans affaiblir les tests ;
 3. la décision du propriétaire sur les contrats v1, les ADR 0022 à 0029 et le plan du jalon 1.1.
