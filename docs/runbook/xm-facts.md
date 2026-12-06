@@ -17,7 +17,7 @@ développement (état au 2026-12-06).
 | H-SYM-01 | Les séances de cotation et de négociation ne sont pas exposées par le paquet Python MetaTrader5 ; le gardien les exporte (`SymbolInfoSessionQuote`, `SymbolInfoSessionTrade`) | `core/contracts/market.py` (`sessions_source`) | Si le paquet les expose, le connecteur les lit directement ; le contrat ne change pas | Jalons 1.5 et 1.8 | À vérifier |
 | H-SYM-02 | La politique de remplissage RETURN n'a pas de drapeau dans `SYMBOL_FILLING_MODE` ; son usage se décide d'après le mode d'exécution et `order_check` | `core/contracts/market.py` (`FILLING_FLAGS`) | Choix du remplissage revu ; code de retour du refus consigné | Jalon 1.7, `order_check` par symbole | À vérifier |
 | H-RATE-01 | Les sous-limites par terminal et par compte de `config/compliance.yaml` sont assez prudentes pour XM | `config/compliance.yaml` | Limites resserrées par une nouvelle configuration revue | Jalon 1.5 (collecte) et recette | À vérifier |
-| H-VAULT-01 | Le Gestionnaire d'identification Windows (keyring) fonctionne sous un compte de service sans session interactive ; sinon repli DPAPI direct | `traderia.vault` (jalon 1.1) | Repli DPAPI direct seul | S2, sur le poste puis sur le VPS | À vérifier |
+| H-VAULT-01 | Le Gestionnaire d'identification Windows (keyring) fonctionne sous un compte de service sans session interactive ; sinon repli DPAPI direct | `traderia.vault` (jalon 1.1) | Repli DPAPI direct seul | S2, sur le poste puis sur le VPS | Partiellement vérifiée (2026-12-06, poste, compte interactif) ; compte de service à vérifier |
 | H-MT5-01 | Le terminal MT5 et `initialize` fonctionnent en session 0 sous un compte de service Windows et restent connectés après la déconnexion RDP | `traderia.mt5` (jalon 1.4), ADR 0002 | Repli : compte d'exécution dédié et tâche planifiée dans une session utilisateur, après analyse de sécurité validée | S1, sur le poste puis sur le VPS | À vérifier |
 | H-MT5-02 | Un seul processus se connecte à un terminal donné ; un second processus se rattacherait au même terminal et pourrait le perturber (`shutdown`) | `traderia.mt5` (jalon 1.4), ADR 0003 | Verrou d'exclusivité par terminal, ou lecture partagée autorisée et documentée | S3, sur le poste puis sur le VPS | À vérifier |
 
@@ -35,7 +35,7 @@ développement (état au 2026-12-06).
 | Horaires par symbole, jours fériés, swaps (jour du triple swap), positions pendant le week-end | — | | | |
 | Délais de réponse d'`order_send` ; comportement pendant une déconnexion | — | | | |
 | Plusieurs processus connectés au même terminal (ADR 0003, H-MT5-02, S3) | — | | | |
-| Gestionnaire d'identification Windows sous un compte de service (H-VAULT-01, S2) | — | | | |
+| Gestionnaire d'identification Windows sous un compte de service (H-VAULT-01, S2) | Compte interactif du propriétaire : `WinVaultKeyring` retenu, écriture, relecture et effacement corrects ; DPAPI direct correct. Compte de service sans session : non vérifié | 2026-12-06 | Aucun (essai local, sans courtier) | `docs/reports/experiences/2026-12-06-S2-poste-proprietaire.md` |
 | `initialize` en session 0 sous un compte de service, après déconnexion RDP (H-MT5-01, S1) | — | | | |
 | Mode de compte rapporté (`ACCOUNT_TRADE_MODE`) pour un compte de démo XM | — | | | |
 | Expiration serveur des ordres en attente (`SYMBOL_EXPIRATION_MODE`) par symbole | — | | | |

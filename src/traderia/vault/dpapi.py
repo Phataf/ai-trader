@@ -8,8 +8,10 @@ d'attendre. Un sel applicatif (« entropie ») lie les blocs au coffre de trader
 from __future__ import annotations
 
 import ctypes
+import subprocess
 import sys
 from ctypes import wintypes
+from pathlib import Path
 from typing import Final
 
 ENTROPY: Final = b"traderia.vault.v1"
@@ -56,3 +58,39 @@ def protect(data: bytes, entropy: bytes = ENTROPY) -> bytes:
 
 def unprotect(blob: bytes, entropy: bytes = ENTROPY) -> bytes:
     return _call("CryptUnprotectData", blob, entropy)
+
+
+def current_user_sid() -> str:
+    """SID du compte courant (``whoami /user``), pour des droits NTFS indépendants de la langue du système."""
+    if sys.platform != "win32":
+        raise DpapiUnavailableError("droits NTFS : Windows seulement")
+    out = subprocess.run(
+        ["whoami", "/user", "/fo", "csv", "/nh"],  # noqa: S607
+        capture_output=True,
+        encoding="oem",
+        errors="replace",
+        check=True,
+    ).stdout
+    sid = out.strip().rsplit(",", 1)[-1].strip().strip('"')
+    if not sid.startswith("S-1-"):
+        raise DpapiUnavailableError("SID du compte courant illisible")
+    return sid
+
+
+def restrict_to_current_user(directory: Path) -> None:
+    """Retire l'héritage et ne laisse que le compte courant sur le répertoire du coffre (et ce qu'il contiendra).
+
+    Défense en profondeur : DPAPI protège déjà le contenu par compte ; ces droits empêchent en plus les autres comptes
+    non administrateurs de lister, copier ou effacer les blocs (runbook S2, étape 3)."""
+    if sys.platform != "win32":
+        directory.chmod(0o700)
+        return
+    result = subprocess.run(  # noqa: S603 - arguments fixes, chemin du coffre
+        ["icacls", str(directory), "/inheritance:r", "/grant:r", f"*{current_user_sid()}:(OI)(CI)F"],  # noqa: S607
+        capture_output=True,
+        encoding="oem",
+        errors="replace",
+        check=False,
+    )
+    if result.returncode != 0:
+        raise DpapiUnavailableError(f"droits NTFS du coffre non appliqués (code {result.returncode})")

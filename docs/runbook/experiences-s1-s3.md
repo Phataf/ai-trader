@@ -188,6 +188,6 @@ Ces vérifications ne sont pas S1 à S3. Elles restent nécessaires aux jalons i
 | --- | --- | --- | --- |
 | S1 (session 0, compte de service, RDP) | Non exécutée | Non exécutée | — |
 | S1 repli (analyse de sécurité) | Non rédigée | — | — |
-| S2 (`keyring` et DPAPI, compte de service) | Non exécutée | Non exécutée | — |
+| S2 (`keyring` et DPAPI, compte de service) | Partielle : étapes 1, 2, 3, 7 sous le compte interactif (2026-12-06) ; compte de service, étapes 4 à 6 en attente d'accord | Non exécutée | `docs/reports/experiences/2026-12-06-S2-poste-proprietaire.md` |
 | S3 (plusieurs processus, un terminal) | Non exécutée | Non exécutée | — |
 | V1 à V3 | Non exécutées | Non exécutées | — |

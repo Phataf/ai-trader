@@ -77,7 +77,7 @@ class KeyringSecretStore:
 
 class DpapiFileSecretStore:
     """Un fichier ``<nom>.dpapi`` par secret, chiffré par DPAPI (portée utilisateur), écrit de façon atomique. Le
-    répertoire doit être réservé au compte de service (droits NTFS, voir le runbook)."""
+    répertoire, créé au premier secret, est réservé au compte courant (héritage retiré, droits NTFS du seul compte)."""
 
     def __init__(self, directory: Path) -> None:
         self._dir = directory
@@ -95,7 +95,9 @@ class DpapiFileSecretStore:
         return self._path(name).exists()
 
     def set(self, name: str, value: SecretValue) -> None:
-        self._dir.mkdir(parents=True, exist_ok=True)
+        if not self._dir.exists():
+            self._dir.mkdir(parents=True)
+            dpapi.restrict_to_current_user(self._dir)
         blob = dpapi.protect(_text(value).encode("utf-8"))
         target = self._path(name)
         fd, tmp = tempfile.mkstemp(dir=self._dir, prefix=".tmp-", suffix=".dpapi")

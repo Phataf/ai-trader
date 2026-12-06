@@ -3,6 +3,7 @@ poste et sur la CI Windows ; S2 (compte de service) est décrite dans docs/runbo
 
 from __future__ import annotations
 
+import re
 import sys
 import uuid
 from pathlib import Path
@@ -95,3 +96,23 @@ def test_store_selection_falls_back_to_dpapi_files(tmp_path: Path, monkeypatch: 
     assert kind == "dpapi-file" and isinstance(store, DpapiFileSecretStore)
     kind, _ = open_secret_store("dpapi-file", tmp_path)
     assert kind == "dpapi-file"
+
+
+@pytest.mark.windows
+def test_vault_directory_is_reserved_to_current_account(tmp_path: Path) -> None:
+    import subprocess  # noqa: PLC0415
+
+    vault = tmp_path / "vault"
+    DpapiFileSecretStore(vault).set("s2.canary", SecretValue(CANARY))
+    sid = dpapi.current_user_sid()
+    out = subprocess.run(  # noqa: S603
+        ["icacls", str(vault / "s2.canary.dpapi"), "/save", str(tmp_path / "acl.txt")],  # noqa: S607
+        capture_output=True,
+        check=True,
+    )
+    assert out.returncode == 0
+    dacl = (tmp_path / "acl.txt").read_bytes().decode("utf-16").split("D:", 1)[1].strip()
+    aces = re.findall(r"\(([^)]*)\)", dacl)
+    assert len(aces) == 1, dacl  # une seule entrée : aucun héritage, ni Administrateurs, ni Système, ni Utilisateurs
+    trustee = aces[0].rsplit(";", 1)[-1]
+    assert trustee == sid or (trustee == "LA" and sid.endswith("-500")), dacl  # LA : alias SDDL de l'Administrateur
