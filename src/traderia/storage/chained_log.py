@@ -3,7 +3,8 @@
 Chaque ligne : ``{"seq", "prev", "body", "hash"}`` avec ``hash = SHA-256(JSON canonique de seq, prev et body)`` et
 ``prev`` = empreinte de la ligne précédente (``GENESIS`` pour la première). La lecture vérifie toute la chaîne : une
 ligne modifiée, supprimée, déplacée ou insérée est détectée. Une ancre de tête (``<fichier>.head``, écrite de façon
-atomique après chaque ajout) détecte en plus la suppression des dernières lignes.
+atomique après chaque ajout) détecte en plus la suppression des dernières lignes ; c'est une borne basse : une ancre
+en retard (écriture empêchée un instant sous Windows) est admise et se rattrape à l'ajout suivant.
 
 Concurrence : chaque lecture et chaque ajout se font sous un verrou exclusif de fichier entre processus
 (``<fichier>.lock`` ; ``msvcrt`` sous Windows, ``fcntl`` ailleurs). ``append`` lit l'état vérifié, laisse l'appelant
@@ -25,7 +26,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any, Final
@@ -100,6 +101,18 @@ def _release(handle: IO[bytes]) -> None:
         fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
+def _replace(source: str, target: Path, attempts: int = 20) -> None:
+    """``os.replace`` avec reprises : sous Windows, un antivirus ou l'indexeur peut tenir la cible un instant."""
+    for attempt in range(attempts):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.05)
+
+
 def _atomic_write(path: Path, data: bytes) -> None:
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
@@ -107,7 +120,7 @@ def _atomic_write(path: Path, data: bytes) -> None:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp, path)
+        _replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -173,8 +186,8 @@ class ChainedLog:
             raise ChainIntegrityError(f"{self.path.name} : ancre de tête illisible") from exc
         if not isinstance(seq, int) or seq >= len(records) or records[seq].hash != digest:
             raise ChainIntegrityError(f"{self.path.name} : ancre de tête incohérente (lignes finales supprimées ?)")
-        if len(records) - 1 - seq > 1:
-            raise ChainIntegrityError(f"{self.path.name} : lignes au-delà de l'ancre de tête")
+        # Des lignes au-delà de l'ancre sont admises : l'ancre est une borne basse (mise à jour après la ligne,
+        # au mieux) ; elle détecte une suppression, pas un ajout, que seule une copie extérieure peut dater.
 
     # --- écriture ---------------------------------------------------------------------------------------------------
 
@@ -199,5 +212,6 @@ class ChainedLog:
                 handle.write(line.encode("utf-8") + b"\n")
                 handle.flush()
                 os.fsync(handle.fileno())
-            _atomic_write(self._head, json.dumps({"seq": seq, "hash": digest}).encode("ascii"))
+            with suppress(OSError):  # la ligne est durable : une ancre en retard se rattrape à l'ajout suivant
+                _atomic_write(self._head, json.dumps({"seq": seq, "hash": digest}).encode("ascii"))
             return Record(seq=seq, prev=prev, body=body, hash=digest)

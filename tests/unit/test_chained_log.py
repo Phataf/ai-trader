@@ -108,3 +108,16 @@ def test_concurrent_processes_never_fork_the_chain(tmp_path: Path) -> None:
     records = ChainedLog(path).read()
     assert [r.seq for r in records] == list(range(100))
     assert {(r.body["worker"], r.body["i"]) for r in records} == {(str(w), i) for w in range(4) for i in range(25)}
+
+
+def test_lagging_head_anchor_is_tolerated_and_caught_up(tmp_path: Path) -> None:
+    path = tmp_path / "log.jsonl"
+    log = filled(path, 2)
+    head = path.with_name(path.name + ".head")
+    stale = head.read_bytes()
+    log.append(lambda _r: body(2))
+    log.append(lambda _r: body(3))
+    head.write_bytes(stale)  # ancre restée deux ajouts en arrière (écriture empêchée)
+    assert len(log.read()) == 4
+    log.append(lambda _r: body(4))
+    assert json.loads(head.read_bytes())["seq"] == 4
