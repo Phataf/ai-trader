@@ -1,16 +1,23 @@
 # Prochaines étapes
 
-Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-06 (chantiers 1 et 2 autorisés à démarrer).
+Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-06 (revue des premiers travaux des chantiers 1 et 2).
 Les étapes propres à chaque chantier sont dans `docs/chantiers/etat-chantier-N.md`.
 
-## Point d'arrêt en cours : démarrage des chantiers 1 et 2
+## Point d'arrêt en cours : intégration de 1.3 et des contrats du laboratoire
 
-- PR n°8 fusionnée (`efd28e6`) ; CI de `main` verte ; worktrees réalignés sur `main`, propres.
-- **Propriétaire** : ouvrir deux sessions Claude Code Desktop, dossiers `C:\Users\Administrateur\Downloads\tia-lot1`
-  (chantier 1, Opus) et `C:\Users\Administrateur\Downloads\tia-lab` (chantier 2, Opus), avec le premier message de
-  `docs/chantiers/README.md` §5. Chaque session présente son plan (1.3, 2.1) et attend votre validation.
-- **Coordination** : relire les plans du point de vue des interfaces (`BrokerPort` au 1.3, gel des contrats `lab` au
-  2.1), puis chaque PR de jalon ; reporter les fichiers d'état ici et dans `PROGRESS.md`.
+- PR n°9 fusionnée (`080f196`) ; CI de `main` verte.
+- **Propriétaire** : accepter ou amender les ADR **0034** (provenance stricte, contrats v2, migration `0003`) et
+  **0035** (gel des contrats `lab`), proposées dans la PR de coordination `coord/integration-1.3-lab` ; fusionner
+  cette PR, puis les PR de jalon dans l'ordre ci-dessous.
+- **Chantier 1** : PR 1.3 ouverte (n°11) ; `Timeframe` unique dans `core/contracts/market.py`, `operational_origin`
+  dans `core/provenance.py`. Après fusion : jalon 1.4 sur `lot1/jalon-1.4`, arrêt avant toute connexion à un compte.
+- **Chantier 2** : ajustements ADR 0035 (`RegimeState` : portée, `valid_until`, `model_trained_until`, confiance
+  obligatoire, motif ; `KnowledgeEntry.evidence_data_until` ; provenance la plus faible), rebase après 1.3, PR 2.1.
+- **Ordre d'intégration** : PR 1.3, puis PR 2.1 rebasée, puis contrats v2 et migration `0003` (coordination, après
+  acceptation de l'ADR 0034 et fusion de `0002`). Après chaque fusion : CI de `main`, rebase des worktrees, contrôles
+  intégrés ; les comptes de tests des chantiers ne valent couverture intégrée qu'une fois vérifiés sur `main`.
+- **Ressources** : une seule suite complète PostgreSQL à la fois ; au moins 1,5 Go libres avant un travail lourd ;
+  chantier 3 démarré seulement après vérification ; aucun processus utilisateur fermé sans accord.
 
 ## Actions du propriétaire, avec accompagnement (n'empêchent pas les développements indépendants)
 
@@ -56,7 +63,6 @@ Procédure : `docs/runbook/install-poste-dev.md` §1. Rien n'est installé aujou
 
 ### 4. Autres décisions en attente
 
-- Écart d'application de l'ADR 0033 (marqueur `.migrated.json` au lieu d'un renommage `*.imported`) : à confirmer.
 - Stockage distant immuable du VPS : orientation validée ; fournisseur choisi après comparaison des tarifs, de la
   rétention, des garanties d'intégrité et des coûts d'exploitation, avant le jalon 1.10 ; aucun abonnement.
 - Visibilité du dépôt : passage en privé après vérification de GitHub Pro.
@@ -68,6 +74,8 @@ Procédure : `docs/runbook/install-poste-dev.md` §1. Rien n'est installé aujou
 - Après chaque fusion : CI de `main`, signal de rebase aux worktrees, report dans `PROGRESS`, `NEXT_STEPS`,
   `CHANGELOG`.
 - Ouverture du chantier 3 : quand 2.2 est fusionné ou que la mémoire libre en charge le permet ; chantier 4 ensuite.
+  Interfaces du chantier 3 stabilisables dès maintenant : `docs/chantiers/COORDINATION.md` §5 bis.
+- Après fusion des PR 1.3 et 2.1 : `docs/contracts/README.md` (section Laboratoire, comptes vérifiés sur `main`).
 - Avant tout mode réel : réévaluer le seuil de fraîcheur de 26 heures.
 
 ## Ensuite

@@ -22,6 +22,28 @@ validation du propriétaire avant de coder.**
   comme une mesure.
 - Chaque chiffre porte sa provenance (`data_origin`) ; comparaison contrôlée et recherche libre jamais mélangées.
 
+## 1 bis. Exigences UX/UI et outils de conception
+
+Cible (décision du propriétaire, 2026-12-06) : une interface **moderne, professionnelle, intuitive, responsive et
+fluide**, proche d'un terminal financier professionnel moderne, avec une identité visuelle propre au projet.
+
+- Priorités : lisibilité des données financières (chiffres alignés, unités et provenance visibles, hiérarchie claire),
+  rapidité, accessibilité, cohérence des composants, interactions familières.
+- À éviter : interfaces génériques, animations excessives, effets décoratifs inutiles, surcharge visuelle.
+- Outils installés par le propriétaire dans Claude, à utiliser quand ils améliorent la qualité :
+  - `impeccable` (skill `impeccable:impeccable`) : conception, critique, audit et finition d'écrans d'application,
+    tableaux de bord, PWA et système de composants ; outil principal du chantier ;
+  - `emilkowalski/skill` (skill `emil-design-eng:emil-design-eng`) : transitions, durées, gestes, ressenti mobile,
+    stabilité de la mise en page ; mouvement sobre et utile seulement ;
+  - `taste-skill` (skill `taste-skill:design-taste-frontend`) : conçu pour des pages vitrines, pas pour des écrans
+    d'application ; à réserver à une éventuelle page de présentation.
+- Avant usage, vérifier dans la session que le skill est bien disponible (liste des skills) ; s'il manque, continuer
+  sans lui et le signaler dans le fichier d'état.
+- Ces outils complètent les exigences du projet et ne les remplacent jamais (provenance affichée, maquettes marquées,
+  aucun ordre depuis l'interface, accessibilité).
+- Ne leur transmettre aucune donnée sensible : ni clé, ni secret, ni configuration confidentielle, ni donnée de compte
+  réelle ; seulement du code d'interface et des données fictives marquées.
+
 ## 2. Branches, worktree et intégration
 
 - Worktree : `C:\Users\Administrateur\Downloads\tia-interface` (préparé par la coordination).

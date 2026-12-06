@@ -1,23 +1,23 @@
 # Avancement du projet
 
 À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). Mis à jour le 2026-12-06
-(clôture du jalon 1.2 et lancement des chantiers parallèles). L'état de chaque chantier est tenu dans
+(revue des premiers travaux des chantiers 1 et 2, ADR 0034 et 0035 proposées). L'état de chaque chantier est tenu dans
 `docs/chantiers/etat-chantier-N.md` ; la coordination le reporte ici.
 
 ## Où en est-on
 
 | Élément | État |
 | --- | --- |
-| Version | 0.3.0 ; jalons 1.0, 1.1 et **1.2 fusionnés** (PR n°7, `cf98422`) ; coordination fusionnée (PR n°8, `efd28e6`) |
+| Version | 0.3.0 ; jalons 1.0, 1.1 et **1.2 fusionnés** (PR n°7, `cf98422`) ; coordination fusionnée (PR n°8, `efd28e6` ; PR n°9, `080f196`) |
 | CI de `main` | Verte sur `cf98422` : `quality` Linux (580 réussis, 5 ignorés : DPAPI Windows seulement) et Windows (584 réussis, 1 ignoré), `integration-pg` (**100 tests PostgreSQL exécutés, aucun ignoré**), `secrets-scan` |
 | Protection de `main` | Ensemble `main-protegee` : quatre contrôles requis (`quality` Linux et Windows, `secrets-scan`, `integration-pg`), PR obligatoire, branche à jour, ni force-push ni suppression |
-| Session de coordination | Dépôt principal ; suivi de coordination sur `coord/suivi-2026-12-06` |
-| Chantiers | **Chantiers 1 et 2 autorisés à démarrer** ; quatre worktrees réalignés sur `main` (`efd28e6`), propres, environnements synchronisés : `docs/chantiers/README.md` |
+| Session de coordination | Dépôt principal ; PR n°10, branche `coord/integration-1.3-lab` (ADR 0034 et 0035, registre des migrations, consignes UX du chantier 4) |
+| Chantiers | **Chantiers 1 et 2 en cours** : 1.3 revu par la coordination, PR autorisée après déplacement de `Timeframe` ; contrats `lab` revus, gel sous ajustements (ADR 0035). Chantiers 3 et 4 préparés, non démarrés (ressources) |
 | Visibilité | Dépôt **public**. Cible : GitHub Pro, puis dépôt privé ; aucun changement sans confirmation du propriétaire |
 | PostgreSQL 16 | Conteneur `traderia-pg16` en marche (127.0.0.1:5434), base `traderia_dev` en révision `0001` |
-| Prochain point d'arrêt | Plans des jalons 1.3 et 2.1 présentés par leurs sessions ; actions du propriétaire (S2, clé, MT5 : `docs/NEXT_STEPS.md`) |
+| Prochain point d'arrêt | Acceptation des ADR 0034 et 0035 par le propriétaire ; PR 1.3, puis PR 2.1 rebasée, fusionnées par le propriétaire ; actions du propriétaire (S2, clé, MT5 : `docs/NEXT_STEPS.md`) |
 | WSL2 | **Réglages validés appliqués le 2026-12-06** (6 Go, 4 processeurs, 2 Go d'échange, récupération graduelle) ; données PostgreSQL vérifiées identiques ; retour arrière : `install-poste-dev.md` §4 |
-| ADR récentes | 0031, 0032 et 0033 acceptées |
+| ADR récentes | 0031, 0032 et 0033 acceptées ; **0034** (provenance stricte) et **0035** (gel des contrats `lab`) proposées, en attente |
 
 ## Jalons
 
@@ -28,8 +28,8 @@
 | 1.0 Socle du dépôt et gel des contrats | Fusionné (PR n°4, version 0.3.0) |
 | 1.1 Configuration, coffre-fort, horloge, journaux, audit, CLI | Fusionné (PR n°6) ; S2 partiellement validée |
 | 1.2 Stockage | **Fusionné (PR n°7) — jalon clos** |
-| 1.3 à 1.12 | Chantier 1 (`lot1/jalon-1.3`, worktree `tia-lot1`) ; non commencés |
-| Lot 2 (2.1 à 2.8) | Chantier 2 (`lot2/jalon-2.1`, worktree `tia-lab`) ; non commencé |
+| 1.3 à 1.12 | Chantier 1 (`lot1/jalon-1.3`, worktree `tia-lot1`) ; 1.3 développé et revu, **PR n°11 ouverte** (`b682ad1`), en attente des contrôles et de la fusion par le propriétaire ; comptes de tests du chantier (704 réussis, 1 ignoré) non intégrés tant que non vérifiés sur `main` |
+| Lot 2 (2.1 à 2.8) | Chantier 2 (`lot2/jalon-2.1`, worktree `tia-lab`) ; 2.1 en cours (huit contrats `lab` en brouillon, ajustements ADR 0035) ; migration `0002` réservée pour 2.2 |
 | Lot 3 (3.1 à 3.8) | Chantier 3 (`lot3/jalon-3.1`, worktree `tia-intelligence`) ; démarrage progressif |
 | Lot 4 (4.1 à 4.7) | Chantier 4 (`lot4/jalon-4.1`, worktree `tia-interface`) ; démarrage progressif |
 | Lots 5 à 8 | Après les portes ; attribution : `docs/chantiers/COORDINATION.md` §1 |
@@ -150,6 +150,20 @@
     développements indépendants ;
   - MT5 et compte de démo A : accompagnement ; aucune opération réelle ;
   - stockage distant immuable retenu pour le VPS ; fournisseur choisi plus tard après comparaison ; aucun abonnement.
+- 2026-12-06 (validation des premiers travaux des chantiers 1 et 2) :
+  - provenance : séparation stricte `SIMULATED` / `EXTERNAL_HISTORICAL` / `XM_DEMO` / `XM_REAL` ; les objets
+    synthétiques restent dans les tests et n'atteignent ni les données opérationnelles, ni les statistiques, ni les
+    certificats (ADR 0034 proposée : contrats v2, type d'environnement de la base, migration `0003`) ;
+  - gel des contrats `lab` soumis à ajustements (ADR 0035 proposée : portée, validité et rejeu de `RegimeState`, pas
+    de connaissance rétroactive, provenance la plus faible) ;
+  - données FTMO : recherche préliminaire seulement, sous réserve des droits ; documentation complète (dépôt, version,
+    licence, droits, provenance, couverture, qualité, écarts avec XM) avant tout téléchargement ou import définitif ;
+    jamais présentées comme des données XM ;
+  - chantier 4 : outils de conception `impeccable`, `emil-design-eng`, `taste-skill` (pages vitrines seulement) en
+    complément des exigences du projet, disponibilité vérifiée avant usage, aucune donnée sensible transmise ;
+  - ressources : chantiers 1 et 2 prioritaires ; une seule suite complète PostgreSQL à la fois ; aucun processus
+    utilisateur fermé sans accord ;
+  - intégration : PR 1.3, puis PR 2.1 rebasée, puis contrats v2 et migration `0003` ; aucune fusion automatique.
 
 ## Résultats de vérification réellement exécutés (poste Windows, 2026-12-06)
 
