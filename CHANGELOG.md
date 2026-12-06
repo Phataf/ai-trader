@@ -14,6 +14,9 @@
   global de perte avec verrou persistant ; audit chaîné local ; journal chaîné en ajout seul sûr entre processus.
 - CLI `traderia` : clés, documents signés, registre, coffre-fort, audit, contrôle de configuration.
 - Expérience S2 partielle sur le poste (compte interactif) ; sonde `scripts/s2_vault_probe.py`.
+- CI : `secrets-scan` passe à `gitleaks/gitleaks-action` v3.0.0 (Node 24) et `actions/checkout` v6.1.0, épinglés par
+  empreinte de commit vérifiée. Nom du contrôle, analyse de l'historique, moteur 8.29.1 et configuration inchangés.
+  Détection testée hors ligne sur de faux secrets (`docs/reports/2026-12-06-migration-gitleaks-v3.md`).
 
 ## 0.3.0 — contrats v1 figés, jalon 1.0 du lot 1 (2026-12-06)
 
