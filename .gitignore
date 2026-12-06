@@ -6,6 +6,7 @@ __pycache__/
 .ruff_cache/
 .pytest_cache/
 .coverage
+coverage.json
 htmlcov/
 node_modules/
 ui/dist/

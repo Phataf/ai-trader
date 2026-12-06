@@ -11,32 +11,33 @@ repos:
       - id: check-added-large-files
         args: ["--maxkb=1024"]
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.7.4
+    rev: v0.17.6  # même version que ruff dans uv.lock (test de cohérence)
     hooks:
       - id: ruff
         args: ["--fix"]
       - id: ruff-format
   - repo: https://github.com/gitleaks/gitleaks
-    rev: v8.21.2
+    rev: v8.29.1  # même version que GITLEAKS_VERSION en CI
     hooks:
       - id: gitleaks
+        args: ["--config", ".gitleaks.toml"]
   - repo: local
     hooks:
       - id: mypy
         name: mypy (strict)
-        entry: uv run mypy
+        entry: uv run --locked mypy
         language: system
         pass_filenames: false
         types: [python]
       - id: import-linter
         name: frontières de modules
-        entry: uv run lint-imports
+        entry: uv run --locked lint-imports
         language: system
         pass_filenames: false
         types: [python]
       - id: schemas
         name: schémas des contrats à jour
-        entry: uv run pytest -q tests/contract -p no:cacheprovider
+        entry: uv run --locked pytest -q tests/contract -p no:cacheprovider
         language: system
         pass_filenames: false
         files: ^src/traderia/core/contracts/

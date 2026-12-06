@@ -1,0 +1,16 @@
+# Configuration gitleaks (pré-commit et CI). Les règles par défaut s'appliquent toutes ; les exceptions ci-dessous
+# sont limitées à des fichiers sans secret possible et justifiées une à une. Aucune exception ne vise src/, config/
+# ni tests/ dans leur ensemble.
+title = "traderia"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fichiers sans secret : verrou des dépendances (empreintes de paquets), schémas générés, résultats de simulation"
+paths = [
+  '''^uv\.lock$''',
+  '''^schemas/[A-Za-z]+\.schema\.json$''',
+  '''^research/sim_v[23]/results/''',
+  '''^research/sim_v[23]/CHECKSUMS\.sha256$''',
+]
