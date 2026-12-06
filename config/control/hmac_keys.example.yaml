@@ -1,0 +1,5 @@
+# Trousseau HMAC des commandes signées (ADR 0005 et 0023). Aucun secret ici : les clés sont dans le coffre-fort des
+# comptes de service du contrôle et de la passerelle, sous hmac.<key_id> (traderia vault set hmac.<key_id>).
+# Rotation : ajouter la nouvelle clé aux acceptées, la rendre active, retirer l'ancienne après le recouvrement.
+active_key_id: order-hmac-2026-12
+accepted_key_ids: [order-hmac-2026-12]

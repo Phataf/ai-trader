@@ -1,0 +1,29 @@
+# Campagne de comparaison contrôlée A/B/C (ADR 0031) : conditions identiques, seule l'intelligence décisionnelle
+# diffère. Les mandats cités sont comparés champ par champ (campaign_refusals) : capital, budget, limites de risque,
+# marge, positions, exposition, univers, détention, horaires, cycle, objectifs, dimensionnement et validité égaux.
+# Ses résultats ne sont jamais mélangés avec ceux d'une recherche libre. Toute modification = version suivante.
+campaign_id: cc-2027q1
+version: 1
+mode: CONTROLLED_COMPARISON
+title: "Comparaison contrôlée A/B/C, premier trimestre 2027"
+starts_at: "2027-01-04T00:00:00Z"
+ends_at: "2027-04-05T00:00:00Z"
+account_type: ultra-low-micro       # type de compte XM commun (relevé dans MT5 au démarrage)
+cost_model_version: "1.0.0"         # hypothèses de coûts d'exécution communes (spread, commission, glissement, swap)
+evaluation_windows_sha256: "3737233867d6d0b024369e9f41f6aa059fd7dd368af0c565ec1042122de45d08"   # config/control/evaluation_windows.yaml
+participants:
+  - participant_id: trader-a
+    approach: DETERMINISTIC
+    account_ref: xm-demo-a
+    mandate_id: m1-demo
+    mandate_version: 1
+  - participant_id: trader-b
+    approach: HYBRID
+    account_ref: xm-demo-b
+    mandate_id: hybrid-demo
+    mandate_version: 1
+  - participant_id: trader-c
+    approach: AGENT
+    account_ref: xm-demo-c
+    mandate_id: agent-demo
+    mandate_version: 1

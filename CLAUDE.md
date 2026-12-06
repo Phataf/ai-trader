@@ -96,6 +96,7 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy                                  # src, tests et scripts, strict
 uv run lint-imports
 uv run python scripts/export_schemas.py      # après toute modification d'un contrat
+uv run traderia config check                 # CLI d'administration : docs/runbook/cli-administration.md
 uv run pytest -m demo --demo-account xm-demo-a   # sur le VPS seulement, compte de DÉMO
 ```
 

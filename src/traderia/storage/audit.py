@@ -1,0 +1,103 @@
+"""Audit local chaîné (jalon 1.1, étape 7 ; ADR 0018 et 0023). PostgreSQL prendra le relais au jalon 1.2 avec la
+même règle de chaînage ; ce fichier reste la trace locale des services de contrôle et de la CLI.
+
+Deux chaînes se recoupent : celle des événements (``AuditEvent.prev_hash`` et ``hash = chain_hash(événement)``,
+contrat figé v1) et celle du transport (``ChainedLog`` : verrou entre processus, ancre de tête, écriture
+interrompue). La vérification exige les deux. La charge passe par le filtre de rédaction avant tout calcul
+d'empreinte : un secret enregistré auprès du ``SecretScrubber``, une clé sensible ou une ``SecretValue`` n'atteint
+jamais le fichier (AC1-03).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final
+
+from pydantic import ValidationError
+
+from traderia.core.contracts import AuditEvent
+from traderia.core.contracts.events import AuditCategory
+from traderia.core.ids import uuid7
+from traderia.core.ports import Clock
+from traderia.core.signing import chain_hash
+from traderia.observability.logging import SecretScrubber, redact_value
+from traderia.storage.chained_log import ChainedLog, ChainIntegrityError, Checkpoint, Record
+
+GENESIS: Final = "0" * 64
+
+
+@dataclass(frozen=True, slots=True)
+class AuditVerification:
+    events: int
+    head_hash: str
+    head: Checkpoint | None = None
+
+
+def _events(records: list[Record]) -> list[AuditEvent]:
+    events: list[AuditEvent] = []
+    prev = GENESIS
+    for record in records:
+        try:
+            event = AuditEvent.model_validate(record.body)
+        except ValidationError as exc:
+            raise ChainIntegrityError(f"audit, enregistrement {record.seq} : événement non conforme") from exc
+        if event.seq != len(events) or event.prev_hash != prev or event.hash != chain_hash(event):
+            raise ChainIntegrityError(f"audit, enregistrement {record.seq} : chaîne des événements rompue")
+        events.append(event)
+        prev = event.hash
+    return events
+
+
+def verify_audit(path: Path, checkpoint: Checkpoint | None = None) -> AuditVerification:
+    """Vérifie les deux chaînes, l'ancre et, si fourni, le point de contrôle externe. ``head`` est le point de
+    contrôle à recopier hors du poste pour la vérification suivante."""
+    log = ChainedLog(path)
+    records = log.read(checkpoint)
+    events = _events(records)
+    head = Checkpoint(records[-1].seq, records[-1].hash) if records else None
+    return AuditVerification(events=len(events), head_hash=events[-1].hash or GENESIS if events else GENESIS, head=head)
+
+
+class AuditLog:
+    def __init__(self, path: Path, clock: Clock, *, actor: str, scrubber: SecretScrubber | None = None) -> None:
+        self._log = ChainedLog(path)
+        self._clock = clock
+        self._actor = actor
+        self._scrubber = scrubber
+
+    def events(self) -> list[AuditEvent]:
+        return _events(self._log.read())
+
+    def record(
+        self,
+        category: AuditCategory,
+        action: str,
+        *,
+        subject_id: str | None = None,
+        payload: Mapping[str, Any] | None = None,
+    ) -> AuditEvent:
+        clean = {key: redact_value(key, value, self._scrubber) for key, value in (payload or {}).items()}
+        occurred_at = self._clock.now()
+        built: list[AuditEvent] = []
+
+        def build(records: list[Record]) -> Mapping[str, Any]:
+            previous = _events(records)
+            draft = AuditEvent(
+                event_id=uuid7(),
+                seq=len(previous),
+                occurred_at=occurred_at,
+                actor=self._actor,
+                category=category,
+                action=action,
+                subject_id=subject_id,
+                payload=clean,
+                prev_hash=previous[-1].hash if previous and previous[-1].hash else GENESIS,
+            )
+            event = draft.model_copy(update={"hash": chain_hash(draft)})
+            built.append(event)
+            return event.model_dump(mode="json")
+
+        self._log.append(build)
+        return built[0]

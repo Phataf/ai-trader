@@ -1,73 +1,63 @@
 # Prochaines étapes
 
-Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-06.
+Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-06 (finalisation du jalon 1.1 après la
+validation du propriétaire).
 
-## Point d'arrêt en cours : fusion du gel 0.3.0 (fin du jalon 1.0)
+## Point d'arrêt en cours : fusion de la PR n°6 (jalon 1.1) par le propriétaire
 
-Gel validé par le propriétaire le 2026-12-06, sous réserve de la CI de la PR n°3. Cette condition est remplie : les
-trois contrôles étaient verts sur `48574b2`, et la PR a été fusionnée par le propriétaire à 13:11:59 UTC.
+- PR n°5 (Gitleaks v3) : fusionnée par le propriétaire (2026-12-06 14:12:56 UTC), après trois contrôles verts.
+- `lot1/jalon-1.1` est alignée sur `main` (fusion de `main` dans la branche, sans réécriture de l'historique
+  distant). Les corrections demandées le 2026-12-06 y sont ajoutées.
+- **À faire par le propriétaire :** fusionner lui-même la PR n°6 une fois Linux, Windows et Gitleaks verts sur son
+  dernier commit. Aucune fusion automatique.
 
-Fait :
-- ADR 0022 à 0030 acceptées ;
-- version 0.3.0 ;
-- protection de `main` appliquée ;
-- budgets A, B et C confirmés.
+## Accords demandés (rien n'est exécuté sans accord explicite)
 
-Ces changements sont sur la branche `lot1/jalon-1.0-gel`, PR n°4.
+1. **S2 complète** (accord de principe donné) : exécuter `ops\s2\s2.ps1` étape par étape, dans une console élevée,
+   selon le tableau de `docs/runbook/experiences-s1-s3.md` (« S2 complète »). Sans `-Apply`, chaque étape affiche
+   seulement son plan. Points à autoriser explicitement :
+   - création du compte `traderia-s2` et de la tâche (étape 1) ;
+   - redémarrage du poste, au moment que vous choisissez (étape 8) ;
+   - nettoyage final (étape 14).
+2. **WSL2** : appliquer `ops/dev/wslconfig.proposed.ini`, ce qui arrête WSL2 et Docker Desktop. Inventaire du
+   2026-12-06 : aucun conteneur en marche. Conséquences et restauration : `docs/runbook/install-poste-dev.md` §4.
+3. **PostgreSQL 16** : démarrage du conteneur `traderia-pg16` (port 5434), après WSL2, au début du jalon 1.2. Le
+   propriétaire saisit `TRADERIA_PG_PASSWORD` dans sa session.
+4. **Clé `owner-2026`** : à générer par vous dans `C:\TraderIA-Secure` (déjà préparé et vérifié), puis sauvegardée
+   hors ligne. Procédure : `docs/runbook/cle-proprietaire.md`.
+5. **Dépôt git du dossier de profil** (lié au dépôt GitHub d'Epicure, aucun fichier suivi) : le neutraliser, en
+   renommant `.git` ou en ajoutant un `.gitignore` contenant `*` (`docs/runbook/cle-proprietaire.md` §6).
+6. **ADR 0033** (garanties des journaux chaînés, sources de vérité du jalon 1.2) : à accepter.
+7. **Visibilité** : passage en privé après vérification de GitHub Pro (`docs/runbook/protection-branche-main.md`).
+8. **MT5** : installation du terminal de démo XM et de MetaEditor avant S1 et S3 (jalon 1.4).
 
-1. À faire par le propriétaire : fusionner lui-même la PR n°4 une fois les trois contrôles verts sur son dernier
-   commit (la protection de `main` l'impose désormais), puis poser l'étiquette `v0.3.0` s'il le souhaite.
-2. Ensuite seulement : jalon 1.1.
+## Jalon 1.2 — stockage (autorisé après la fusion du 1.1)
 
-## Questions en attente pour le propriétaire
+Ordre prévu, chaque point testé avant le suivant ; sources de vérité fixées par l'ADR 0033 (§ « Sources de
+vérité ») :
 
-- **Visibilité du dépôt.** Le passage en privé fait perdre la protection de `main` sur GitHub Free (fonctionnalité de
-  GitHub Pro). Options A à D : `docs/runbook/protection-branche-main.md`. Quelle option retenez-vous ?
-- **Comparabilité A, B, C.** Les mandats d'exemple diffèrent encore sur le cycle (continu ou mensuel), la remise à
-  niveau virtuelle, l'univers et le nombre de positions. Faut-il les aligner avant la signature des mandats de démo
-  (ADR 0030) ?
-- **Gitleaks.** Le README de l'action annonce la fin de `gitleaks-action@v2` (moteur Node 20) au profit de la v3
-  (Node 24, avec `actions/checkout@v6`). La v2.3.9 fonctionne encore au 2026-12-06. La migration modifie la CI et
-  touche une dépendance de sécurité : accord à donner avant de la faire.
-- **WSL2.** À appliquer avant le jalon 1.2, au moment choisi par le propriétaire, après vérification de ses autres
-  projets (`install-poste-dev.md` §4).
-- **MT5.** Installation du terminal de démo XM et de MetaEditor, et création du compte Windows dédié : nécessaires à
-  S2 (jalon 1.1, sur accord), puis à S1 et S3 (jalon 1.4).
-
-## Plan proposé du jalon 1.1 (configuration, coffre-fort, horloge, journaux, audit)
-
-Ne commence qu'après le gel. Tests d'abord pour tout le code de sécurité.
-
-| Étape | Contenu | Tests et critères |
-| --- | --- | --- |
-| 1. Horloge | `Clock` système et horloge figée (`FrozenClock`) ; aucune lecture directe de l'heure dans la logique | Test d'absence de `datetime.now()` hors de l'horloge système |
-| 2. Journaux | `traderia.observability` : structlog JSON, filtre de rédaction (secrets, jetons, requêtes MT5 complètes, contenu d'abonnement) | Tests d'abord : faux secrets injectés jamais présents dans la sortie (AC1-03, volet journaux) |
-| 3. Coffre-fort | `traderia.vault` : `SecretStore` sur `keyring`, repli DPAPI direct (H-VAULT-01) ; `traderia vault set` à saisie masquée ; dépôt de la clé HMAC dans les coffres du contrôle et de la passerelle, rotation par `key_id` avec chevauchement | Tests unitaires avec coffre factice ; essai réel = **S2** sur le poste (sur accord, compte Windows dédié), puis sur le VPS |
-| 4. Configuration | `traderia.config` : chargement des YAML ; documents signés ouverts par `open_envelope` (rôle de clé, charge canonique) ; trousseau des clés publiques `config/keys/` | Mandat non signé, altéré, signé par la mauvaise clé ou non canonique : démarrage refusé (AC1-04) |
-| 5. Registres anti-rejeu | Registre des versions de mandat **et** de budget global de perte : version strictement croissante, version remplacée, même version au contenu différent refusée, enveloppe déjà vue refusée ; délai de 24 h compté à l'enregistrement par le VPS | Tests d'abord, avec horloge figée ; resserrement immédiat, hausse après 24 h |
-| 6. Budget global | Vérification `real_loss_budget_refusals` à l'acceptation de tout mandat réel (sans effet tant que le réel est verrouillé) | Tests : mandat réel sans budget global, somme dépassée, deux mandats sur un compte |
-| 7. Audit | Journal d'audit chaîné (`AuditEvent`, `chain_hash`), vérification de chaîne, détection d'une altération | Tests : écriture modifiée, supprimée ou réordonnée détectée |
-| 8. CLI | `traderia mandate sign` (sur le poste du propriétaire seulement : sa clé ne va jamais sur le VPS), `traderia mandate verify`, `traderia vault set`, `traderia audit verify` | Tests de bout en bout sur fichiers temporaires |
-
-Plan validé par le propriétaire le 2026-12-06. Exigences transversales, à tester explicitement :
-
-- **redémarrage et persistance** : registres anti-rejeu, verrous et consommation du budget global relus à
-  l'identique après un arrêt brutal ou un redémarrage. Aucune remise à zéro implicite : un état absent ou illisible
-  bloque les entrées, il ne les autorise jamais ;
-- **rotation des clés** : HMAC et Ed25519 par `key_id`, chevauchement, refus d'une clé retirée ;
-- **expiration** : mandats, réarmements et budgets hors de leur fenêtre refusés, horloge figée ;
-- **réutilisation d'anciens mandats** : version inférieure ou égale, enveloppe déjà vue, même version au contenu
-  différent : refus ;
-- **concurrence entre processus** : deux processus qui enregistrent ou consomment en même temps n'obtiennent jamais
-  un état incohérent (verrou de fichier ou transaction, testé par processus réels) ;
-- **indépendance de l'IA** : aucune protection n'appelle un service d'IA ni n'en dépend ; tests sans réseau
-  (pytest-socket) ;
-- **réel verrouillé** : `REAL_TRADING_AVAILABLE = False` intact ; tests de refus conservés.
-
-Hors périmètre du 1.1 : PostgreSQL (1.2), connecteur MT5 (1.4), S1 et S3 (1.4). Le jalon 1.1 ne commence qu'après la
-fusion du gel 0.3.0.
+1. Socle SQLAlchemy 2 et Alembic. Mot de passe lu dans le coffre. Migrations montantes et descendantes testées.
+2. Rôles en moindre privilège : services en INSERT et SELECT seulement sur les tables en ajout seul. Requêtes
+   refusées réellement testées (AC1-06).
+3. Files internes `SKIP LOCKED` et `LISTEN/NOTIFY` ; journal des transactions (`LedgerEntry`, chaîné, numéro de
+   séquence unique).
+4. Portage sur PostgreSQL du registre anti-rejeu, du suivi du budget global et de l'audit. Mêmes tests que les
+   versions fichier. Import unique des registres du 1.1, qui sont ensuite gelés (`*.imported`).
+5. Points de contrôle externes : écrits chaque jour et à chaque événement critique, joints à la sauvegarde et au
+   rapport quotidien, comparés au démarrage (échec fermé).
+6. Données financières et historiques : Parquet comme référence, vues DuckDB dérivées, toujours avec `data_origin`.
+7. Sauvegarde et restauration testées : `pg_dump` et Parquet, contrôle d'intégrité après restauration.
+8. Service PostgreSQL dans la CI Linux.
+9. Rapport du jalon : interfaces stabilisées, et ce qui, dans les lots 2, 3 et 4, peut avancer en parallèle.
 
 ## Ensuite
 
-Jalon 1.2 (stockage PostgreSQL 16, migrations Alembic, Parquet et DuckDB), puis proposition des quatre chantiers
-parallèles (prompt du lot 1, section 6).
+Priorité aux preuves concrètes après le jalon 1.2 :
+- connexion XM en démo ;
+- collecte des données ;
+- AI Research Lab ;
+- Market Intelligence Engine ;
+- AI Trader autonome ;
+- interface de supervision.
+
+Jalons 1.3 (port courtier et `FakeBroker`) et 1.4 (connecteur MT5, S1 et S3).

@@ -1,5 +1,8 @@
 # ADR 0023 — Forme canonique, signatures, anti-rejeu et rotation des clés
 
+> Précisée par l'ADR 0032 (2026-12-06) : le délai de 24 heures s'applique aux mandats réels et au budget global ; un
+> mandat de démo prend effet dès sa réception, contrôles et anti-rejeu inchangés.
+
 Statut : acceptée, 2026-12-06 (gel des contrats v1 validé par le propriétaire, version 0.3.0).
 
 Complète l'ADR 0005 (HMAC des commandes) et l'ADR 0008 (documents Ed25519).

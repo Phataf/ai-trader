@@ -38,6 +38,36 @@ class FixedClock:
         self._now = self._now + timedelta(seconds=seconds)
 
 
+class ClockRegressionError(RuntimeError):
+    """L'horloge système a reculé au-delà de la tolérance : les délais (24 h avant une hausse de risque, validité des
+    documents) ne peuvent plus être comptés de façon sûre. Les registres refusent alors toute écriture."""
+
+
+class CheckedClock:
+    """Horloge monotone : rend l'heure de ``inner`` sans jamais reculer. Un recul inférieur à la tolérance (correction
+    NTP) rend la dernière heure servie ; un recul plus grand, ou une heure antérieure au plancher persistant (dernier
+    horodatage des registres après un redémarrage), lève ``ClockRegressionError`` (ADR 0023)."""
+
+    def __init__(self, inner: Clock, *, max_backward_seconds: float = 2.0, floor: datetime | None = None) -> None:
+        if floor is not None and floor.tzinfo is None:
+            raise ValueError("plancher d'horloge : datetime UTC obligatoire")
+        self._inner = inner
+        self._tolerance = timedelta(seconds=max_backward_seconds)
+        self._last = floor
+
+    def now(self) -> datetime:
+        current = self._inner.now()
+        if current.tzinfo is None:
+            raise ClockRegressionError("horloge sans fuseau")
+        last = self._last
+        if last is not None and current < last:
+            if last - current > self._tolerance:
+                raise ClockRegressionError("l'horloge système a reculé au-delà de la tolérance")
+            return last
+        self._last = current
+        return current
+
+
 class SecretValue:
     """Secret enveloppé : jamais affiché par repr, str, format ou les journaux. reveal() est explicite."""
 

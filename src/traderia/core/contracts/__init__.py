@@ -116,7 +116,20 @@ from .orders import (
     StrategyRef,
     TradeIntent,
 )
-from .portfolio import CostCategory, CostEntry, CostScope, PortfolioReport, TradingExperimentResult
+from .portfolio import (
+    COMPARED_APPROACHES,
+    MANDATE_FIELDS_FREE_IN_COMPARISON,
+    CampaignParticipant,
+    CostCategory,
+    CostEntry,
+    CostScope,
+    ExperimentCampaign,
+    ExperimentMode,
+    PortfolioReport,
+    TradingExperimentResult,
+    campaign_refusals,
+    mandate_comparability_differences,
+)
 from .sources import LicenceRights, SourceContribution, SourceDescriptor, SourceItem
 
 FROZEN_V1: tuple[type[ContractModel], ...] = (
@@ -192,15 +205,19 @@ DRAFT_V0: tuple[type[ContractModel], ...] = (
     CostEntry,
     TradingExperimentResult,
     PortfolioReport,
+    CampaignParticipant,
+    ExperimentCampaign,
 )
 
 __all__ = [
     "ALLOWED_MARGIN_MODES",
+    "COMPARED_APPROACHES",
     "DEFAULT_EVALUATION_WINDOWS",
     "DRAFT_V0",
     "FROZEN_V1",
     "GENESIS_HASH",
     "HARD_MAX_RISK_PER_TRADE",
+    "MANDATE_FIELDS_FREE_IN_COMPARISON",
     "MAX_CERTIFICATE_VALIDITY",
     "MAX_COMMAND_TTL",
     "MAX_MANDATE_VALIDITY",
@@ -219,6 +236,7 @@ __all__ = [
     "Bar",
     "CalcMode",
     "CalendarEvent",
+    "CampaignParticipant",
     "ChatMessage",
     "CheckResult",
     "CommandStatus",
@@ -241,6 +259,8 @@ __all__ = [
     "ExecutionMode",
     "ExecutionOrigin",
     "ExecutionReport",
+    "ExperimentCampaign",
+    "ExperimentMode",
     "ExperimentResult",
     "ExperimentSpec",
     "ExpirationMode",
@@ -321,9 +341,11 @@ __all__ = [
     "UtcDatetime",
     "ValidationStatus",
     "Weekday",
+    "campaign_refusals",
     "cumulative_net_loss",
     "global_loss_budget_change_is_tightening",
     "loss_budget_consumed",
     "mandate_change_is_tightening",
+    "mandate_comparability_differences",
     "real_loss_budget_refusals",
 ]

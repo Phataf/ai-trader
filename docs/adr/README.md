@@ -26,7 +26,7 @@ Format : contexte, décision, conséquences, alternatives écartées. Une ADR ac
 | 0020 | [Cycles financiers configurables et notions de temps indépendantes](0020-cycles-financiers-configurables-et-notions-de-temps-independantes.md) | Acceptée, précisée par 0025 et 0028 |
 | 0021 | [Gestion des bénéfices et capital de dimensionnement plafonné](0021-gestion-des-benefices-et-capital-de-dimensionnement-plafonne.md) | Acceptée, précisée par 0025 et 0028 |
 | 0022 | [Évolution des contrats avant le gel (C1 à C8)](0022-evolution-des-contrats-avant-le-gel.md) | Acceptée |
-| 0023 | [Forme canonique, signatures, anti-rejeu et rotation des clés](0023-canonicalisation-signatures-anti-rejeu-et-rotation-des-cles.md) | Acceptée |
+| 0023 | [Forme canonique, signatures, anti-rejeu et rotation des clés](0023-canonicalisation-signatures-anti-rejeu-et-rotation-des-cles.md) | Acceptée, précisée par 0032 (activation en démo) |
 | 0024 | [Limites hiérarchiques des requêtes au courtier](0024-limites-hierarchiques-des-requetes.md) | Acceptée |
 | 0025 | [Registre comptable en ajout seul ; cycles comme vues](0025-registre-comptable-en-ajout-seul.md) | Acceptée |
 | 0026 | [Double verrou du mode réel](0026-double-verrou-du-mode-reel.md) | Acceptée |
@@ -34,6 +34,9 @@ Format : contexte, décision, conséquences, alternatives écartées. Une ADR ac
 | 0028 | [Comportement à l'objectif atteint et aux limites de perte](0028-objectifs-atteints-et-limites-de-perte.md) | Acceptée |
 | 0029 | [Environnement de développement local](0029-environnement-de-developpement-local.md) | Acceptée |
 | 0030 | [Expériences indépendantes, budget global de perte du réel et vue consolidée](0030-experiences-independantes-budget-global-du-reel-et-vue-consolidee.md) | Acceptée |
+| 0031 | [Comparaison contrôlée A/B/C et recherche libre en démo](0031-comparaison-controlee-et-recherche-libre-en-demo.md) | Acceptée |
+| 0032 | [Activation des mandats : démo immédiate, réel différé](0032-activation-des-mandats-demo-et-reel.md) | Acceptée |
+| 0033 | [Journaux chaînés : garanties, limites et source de vérité par catégorie](0033-journaux-chaines-garanties-et-sources-de-verite.md) | Proposée (à valider avant les migrations du jalon 1.2) |
 
 Les numéros 0026 à 0029 ont été reconstitués lors de la reprise sur le poste local : le texte d'origine d'une ADR 0026
 mentionnée par l'audit en ligne n'a jamais été transmis (`docs/reports/2026-12-06-audit-claude-code-online.md`).

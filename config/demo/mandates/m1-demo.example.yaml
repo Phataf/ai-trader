@@ -1,58 +1,57 @@
-# Mandat de mesure M1 sur la démo, approche déterministe : expérience A, indépendante de B et C (ADR 0030).
-# À convertir et signer hors du VPS :
-#   traderia mandate sign m1-demo.yaml --key-id owner-2026   (CLI, jalon 1.1) -> m1-demo.signed.json (enveloppe)
-# Cycle financier, reporting, horizon des stratégies, détention, fenêtres d'évaluation et budget de perte sont des
-# notions distinctes (ADR 0020) : en changer une ne modifie pas les autres.
+# Trader A : approche algorithmique déterministe (règles codées).
+# Comparaison contrôlée A/B/C (ADR 0030 et 0031) : toutes les conditions sont communes aux trois mandats ; seules
+# changent l'intelligence décisionnelle (approche), le compte et, pour A, sa stratégie. Le mandat n'impose ni décision,
+# ni stratégie, ni opération communes. Expérience indépendante : son compte, son mandat, ses 100 USD virtuels et son
+# budget de perte. À convertir et signer hors du VPS (traderia mandate sign, clé owner-2026).
 mandate_id: m1-demo
+account_refs: [xm-demo-a]
 version: 1
 mode: DEMO
-account_refs: [xm-demo-a]
 issued_at: "2026-12-06T00:00:00Z"     # date de rédaction déclarée (informative)
 valid_from: "2027-01-04T00:00:00Z"
 valid_until: "2027-04-05T00:00:00Z"   # tout mandat expire (366 jours au plus) ; renouvellement = version suivante
+# --- Conditions communes de la comparaison contrôlée (ADR 0031) : identiques pour A, B et C ------------------------
 limits:
   risk_per_trade: "0.02"
-  max_open_risk_multiple: "1.5"
+  max_open_risk_multiple: "1.5"       # limite d'exposition : risque ouvert total <= 1,5 x le risque par trade
   max_positions: 2
   max_trades_per_day: 10
   pause_after_consecutive_losses: 3
   pause_minutes: 30
   capital_floor: "10"
-  max_margin_fraction: "0.5"
+  max_margin_fraction: "0.5"          # contrainte de marge : au plus 50 % du capital de trading
   max_spread_multiple: "2"
 cycle:                        # cycle financier : comptabilité du capital de mandat, jamais une échéance de trading
-  kind: CONTINUOUS            # WEEKLY, MONTHLY, CUSTOM (avec length_days) ou CONTINUOUS
+  kind: CONTINUOUS            # cycle continu par défaut
   capital_reference: "100"
   capital_policy: FIXED
-  end_on_gain_pct: null       # par exemple "100" : le cycle se clôt à +100 % (aucune position n'est fermée pour autant)
-  end_on_loss_pct: null       # par exemple "50" : le cycle se clôt à -50 %
+  end_on_gain_pct: null
+  end_on_loss_pct: null
   virtual_reset_in_demo: false
-  resume_after_loss_limit: OWNER   # après une limite de perte : reprise sur décision du propriétaire
-targets:                      # seuils mesurés et signalés, jamais des obligations de trading
+  resume_after_loss_limit: OWNER
+targets:                      # politique de gestion des gains : seuils mesurés et signalés, jamais des obligations
   thresholds_pct: ["25", "50", "100", "200"]
   measured_from: CYCLE_START
-  on_target: CONTINUE         # appliqué en attendant votre décision ; toutes les options vous sont proposées
-                              # CONTINUE, REDUCE_EXPOSURE, SECURE_PART, KEEP_GAINS, PAUSE_NEW_ENTRIES (avec pause_hours),
-                              # WAIT_NEXT_PERIOD (cycles périodiques) ; un retrait n'est jamais qu'une proposition
+  on_target: CONTINUE
 sizing:
   base: CAPPED_CAPITAL        # risque calculé au plus sur la référence x cap_multiple
   cap_multiple: "1"
-holding:
-  allowed_horizons: [INTRADAY]   # XAU-ORB est intrajournalière
+holding:                      # règles de détention et horaires : hors fenêtre d'annonces, pas de week-end
+  allowed_horizons: [SCALP, INTRADAY, SWING]
   weekend_positions_allowed: false
+  max_holding_days: 10
   news_blackout_minutes: 15
 reporting:
   daily_summary: true
   reports: [WEEKLY, MONTHLY]
   timezone: UTC
 loss_budget:
-  total_usd: "100"            # confirmé par le propriétaire (2026-12-06) : budget propre à l'expérience A (ADR 0030) ;
-                              # obligatoire avant tout mandat réel ; jamais remis à zéro par un cycle (ADR 0025)
+  total_usd: "100"            # confirmé par le propriétaire (2026-12-06) ; jamais remis à zéro (ADR 0025)
 guardian:                     # gardien MQL5 (ADR 0027) : ferme ou réduit, jamais n'ouvre
   heartbeat_stale_seconds: 60
   on_heartbeat_stale: ALERT_ONLY
   close_unprotected_after_seconds: 5
-allowed_asset_classes: [FX_MAJOR, METAL]
+allowed_asset_classes: [FX_MAJOR, METAL]   # univers éligible commun ; chaque approche choisit librement à l'intérieur
 allowed_approaches: [DETERMINISTIC]
-allowed_strategies: [xau-orb]
+allowed_strategies: [xau-orb]          # décision propre à A : sa stratégie déterministe
 # La signature n'est pas dans ce fichier : la CLI produit une enveloppe signée (ADR 0023), clé owner-2026.
