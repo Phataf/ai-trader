@@ -79,6 +79,39 @@ ParameterName = Annotated[str, Field(pattern=_PARAMETER_NAME)]
 
 DatasetKind = Literal["BARS", "TICKS", "SPREADS", "CALENDAR", "SYMBOL_SPECS", "TRADES"]
 
+PRICE_SOURCE_PREFIX: Final = {
+    DataOrigin.XM_DEMO: "xm-demo",
+    DataOrigin.XM_REAL: "xm-real",
+    DataOrigin.EXTERNAL_HISTORICAL: "ext-",
+    DataOrigin.SIMULATED: "sim-",
+}
+"""Préfixe obligatoire de la source de prix selon la provenance : une source externe ou simulée ne peut pas porter
+le nom d'un flux XM."""
+
+
+def _check_price_source(price_source: str, origin: DataOrigin) -> None:
+    if not price_source.startswith(PRICE_SOURCE_PREFIX[origin]):
+        raise ValueError(f"source de prix {origin.value} : préfixe « {PRICE_SOURCE_PREFIX[origin]} » attendu")
+
+
+Claim = Literal["MARKET", "TECHNICAL", "SYNTHETIC"]
+"""Nature d'une affirmation (ADR 0035 §2.6).
+
+- ``MARKET`` : sur les marchés réels (rentabilité, avantage, comportement d'un instrument, régime) ; aucune donnée
+  ``SIMULATED`` ne la soutient ni ne la confirme.
+- ``TECHNICAL`` : exactitude d'un calcul ou d'une chaîne, puissance statistique, calibrage d'une méthode, robustesse
+  d'un outil ; peut conclure sur données simulées.
+- ``SYNTHETIC`` : hypothèse explicitement synthétique, sur données simulées seulement.
+
+Une affirmation ``TECHNICAL`` ou ``SYNTHETIC`` ne sert jamais de preuve à une affirmation ``MARKET``, à un changement
+de statut de stratégie ni à un certificat (règle du registre, jalon 2.2)."""
+
+
+def _check_claim(claim: Claim, origins: Iterable[DataOrigin]) -> None:
+    listed = tuple(origins)
+    if claim == "SYNTHETIC" and any(origin is not DataOrigin.SIMULATED for origin in listed):
+        raise ValueError("une hypothèse synthétique repose sur des données SIMULATED seulement")
+
 
 class DatasetLicence(ContractModel):
     """Droits d'usage d'un jeu de données externe, vérifiés avant l'import et appuyés sur une preuve."""
@@ -145,6 +178,7 @@ class DatasetDescriptor(ContractModel):
     adapter_version: Version
     source_ref: ShortText  # référence de la source (URL publique, chemin, compte de démo) ; jamais un secret
     account_ref: AccountRef  # partition du magasin : compte XM, ou étiquette de la source externe ou simulée
+    price_source: Slug  # flux de prix, stable d'une version et d'un nom de jeu à l'autre (segments scellés)
     time_basis: ShortText  # convention horaire de la source et conversion appliquée vers l'UTC
     licence: DatasetLicence | None = None
     generator: GeneratorSpec | None = None
@@ -176,6 +210,11 @@ class DatasetDescriptor(ContractModel):
                 raise ValueError("historique externe : droits de recherche et de conservation prouvés avant l'import")
             if licence.checked_by != "OWNER":
                 raise ValueError("historique externe : droits vérifiés par le propriétaire")
+        return self
+
+    @model_validator(mode="after")
+    def _source_coherence(self) -> DatasetDescriptor:
+        _check_price_source(self.price_source, self.data_origin)
         return self
 
     @model_validator(mode="after")
@@ -292,13 +331,27 @@ MIN_STRESS_COST_MARKUP: Final = Decimal("0.25")
 """Écart démo et réel (REFERENCE §16) : coûts majorés de 25 % ; plancher non négociable."""
 
 
+def _check_unique(values: tuple[str, ...], what: str) -> None:
+    if len(set(values)) != len(values):
+        raise ValueError(f"{what} en double")
+
+
 class DatasetRef(ContractModel):
-    """Référence exacte à une version du catalogue : l'empreinte fige le contenu utilisé."""
+    """Référence exacte à une version du catalogue : l'empreinte fige le contenu utilisé ; la source de prix et les
+    instruments (recopiés du descripteur, vérifiés par le registre) identifient les segments scellés."""
 
     dataset_id: Slug
     version: Version
     content_sha256: Sha256Hex
     data_origin: DataOrigin
+    price_source: Slug
+    symbols: tuple[Symbol, ...] = ()
+
+    @model_validator(mode="after")
+    def _coherence(self) -> DatasetRef:
+        _check_price_source(self.price_source, self.data_origin)
+        _check_unique(self.symbols, "symbole")
+        return self
 
 
 class ChronologicalSplit(ContractModel):
@@ -306,11 +359,11 @@ class ChronologicalSplit(ContractModel):
     ``[train_end, validation_end)`` (éventuellement vide), test scellé ``[validation_end, end)``, ouvert une seule
     fois, après le choix final. Un embargo (en jours de trading) sépare les segments.
 
-    ``holdout_id`` nomme le segment scellé (jeu de données et période) : le registre (jalon 2.2) refuse de l'ouvrir
-    une seconde fois pour sélectionner ou confirmer, quelle que soit l'expérience ; un échantillon usé ne sert plus
-    qu'à l'exploration, déclarée comme telle (``ExperimentResult.opened_holdout_id``)."""
+    ``holdout_id`` nomme le segment scellé ; ``holdout_symbols`` en donne les instruments. Le segment s'identifie par
+    son contenu (``ExperimentSpec.sealed_segment``), jamais par son nom (ADR 0035 §2.5)."""
 
     holdout_id: Slug
+    holdout_symbols: Annotated[tuple[Symbol, ...], Field(min_length=1)]
     start: UtcDatetime
     train_end: UtcDatetime
     validation_end: UtcDatetime
@@ -321,7 +374,44 @@ class ChronologicalSplit(ContractModel):
     def _coherence(self) -> ChronologicalSplit:
         if not (self.start < self.train_end <= self.validation_end < self.end):
             raise ValueError("segments chronologiques : start < train_end <= validation_end < end")
+        _check_unique(self.holdout_symbols, "instrument du segment scellé")
         return self
+
+
+class SealedSegment(ContractModel):
+    """Segment scellé identifié par son **contenu** (ADR 0035 §2.5) : jeux de données, sources de prix, instruments
+    et période ``[start, end)``. Forme canonique (listes triées, sans doublon) : deux déclarations du même contenu sont
+    égales, quel que soit leur nom (``holdout_id``, conservé pour la lecture).
+
+    Règle du registre global (jalon 2.2, en ajout seul) : l'ouverture est consignée avant toute lecture des données ;
+    un segment ouvert, et tout segment qui le chevauche (``segments_overlap``), ne sert plus à aucune confirmation,
+    réplication comprise, seulement à l'exploration déclarée comme telle."""
+
+    holdout_id: Slug
+    dataset_ids: Annotated[tuple[Slug, ...], Field(min_length=1)]
+    price_sources: Annotated[tuple[Slug, ...], Field(min_length=1)]
+    symbols: Annotated[tuple[Symbol, ...], Field(min_length=1)]
+    start: UtcDatetime
+    end: UtcDatetime  # exclue
+
+    @model_validator(mode="after")
+    def _coherence(self) -> SealedSegment:
+        if self.end <= self.start:
+            raise ValueError("segment scellé vide")
+        for values in (self.dataset_ids, self.price_sources, self.symbols):
+            if list(values) != sorted(set(values)):
+                raise ValueError("segment scellé : listes triées et sans doublon (forme canonique)")
+        return self
+
+
+def segments_overlap(first: SealedSegment, second: SealedSegment) -> bool:
+    """Vrai si les deux segments partagent des données : même jeu de données ou même source de prix, au moins un
+    instrument commun et une période commune. Les noms ne comptent pas."""
+    same_prices = bool(set(first.dataset_ids) & set(second.dataset_ids)) or bool(
+        set(first.price_sources) & set(second.price_sources)
+    )
+    same_instruments = bool(set(first.symbols) & set(second.symbols))
+    return same_prices and same_instruments and first.start < second.end and second.start < first.end
 
 
 class PrimaryTest(ContractModel):
@@ -367,6 +457,7 @@ class ExperimentSpec(ContractModel):
     parent_experiment_id: UUID | None = None  # variante, réplication ou suite d'un échec
     family: Slug  # famille de tests : correction des comparaisons multiples et nombre d'essais du Sharpe dégonflé
     purpose: Purpose
+    claim: Claim = "MARKET"  # nature de l'affirmation éprouvée ; MARKET, la plus exigeante, par défaut
     primary_test: PrimaryTest | None = None
     metrics: Annotated[tuple[Slug, ...], Field(min_length=1)]  # tous les indicateurs calculés, principal compris
     strategy_id: Slug | None = None
@@ -404,11 +495,35 @@ class ExperimentSpec(ContractModel):
             expected = "BENJAMINI_HOCHBERG" if self.purpose == "EXPLORATORY" else "HOLM"
             if test.correction != expected:
                 raise ValueError("exploration : Benjamini-Hochberg ; confirmation et qualification : Holm")
-        if self.purpose == "CONFIRMATORY" and _any_simulated(self.data_origins):
-            raise ValueError("une confirmation ne repose jamais sur des données SIMULATED")
         if (self.purpose == "PROSPECTIVE") != (self.kind == "STRATEGY_FORWARD"):
             raise ValueError("la qualification prospective est le suivi STRATEGY_FORWARD, et lui seul")
         return self
+
+    @model_validator(mode="after")
+    def _claim_coherence(self) -> ExperimentSpec:
+        _check_claim(self.claim, self.data_origins)
+        if self.purpose == "CONFIRMATORY":
+            if self.claim == "MARKET" and _any_simulated(self.data_origins):
+                raise ValueError("une confirmation sur les marchés ne repose jamais sur des données SIMULATED")
+            if self.split is None:
+                raise ValueError("toute confirmation, réplication comprise, exige un segment scellé jamais ouvert")
+        if self.purpose == "PROSPECTIVE" and self.claim != "MARKET":
+            raise ValueError("la qualification prospective est une affirmation sur les marchés (MARKET)")
+        return self
+
+    def sealed_segment(self) -> SealedSegment | None:
+        """Segment scellé de l'expérience, identifié par son contenu : tous ses jeux de données et leurs sources de
+        prix (règle prudente), les instruments du segment et sa période ``[validation_end, end)``."""
+        if self.split is None:
+            return None
+        return SealedSegment(
+            holdout_id=self.split.holdout_id,
+            dataset_ids=tuple(sorted({ref.dataset_id for ref in self.datasets})),
+            price_sources=tuple(sorted({ref.price_source for ref in self.datasets})),
+            symbols=tuple(sorted(self.split.holdout_symbols)),
+            start=self.split.validation_end,
+            end=self.split.end,
+        )
 
     @model_validator(mode="after")
     def _data_coherence(self) -> ExperimentSpec:
@@ -429,6 +544,10 @@ class ExperimentSpec(ContractModel):
                 raise ValueError("une expérience rétrospective cite les versions exactes de ses jeux de données")
             if {ref.data_origin for ref in self.datasets} != set(self.data_origins):
                 raise ValueError("data_origins = provenances des jeux de données cités")
+        if self.split is not None:
+            available = {symbol for ref in self.datasets for symbol in ref.symbols}
+            if not set(self.split.holdout_symbols) <= available:
+                raise ValueError("les instruments du segment scellé figurent dans les jeux de données cités")
         return self
 
     @model_validator(mode="after")
@@ -527,6 +646,7 @@ class ExperimentResult(ContractModel):
     completed_at: UtcDatetime
     status: ResultStatus
     decision: Literal["SUPPORTED", "NOT_SUPPORTED", "INCONCLUSIVE"]
+    claim: Claim = "MARKET"  # celle de la spécification (vérifié par le registre)
     n_observations: Annotated[int, Field(ge=0)]
     n_unit: SampleUnit
     metrics: dict[str, JsonValue]
@@ -536,7 +656,7 @@ class ExperimentResult(ContractModel):
     adjusted_p_value: Annotated[float, Field(ge=0, le=1)] | None = None
     correction: Literal["HOLM", "BENJAMINI_HOCHBERG", "NONE"] = "NONE"
     family_size: Annotated[int, Field(ge=1)] | None = None  # tests de la famille comptés, échecs compris
-    opened_holdout_id: Slug | None = None  # segment scellé ouvert par ce résultat (une seule fois par segment)
+    opened_holdout: SealedSegment | None = None  # segment scellé ouvert, par son contenu (ouverture consignée avant)
     data_origins: Annotated[tuple[DataOrigin, ...], Field(min_length=1)]
     reproducibility: ReproducibilityRecord | None = None  # absent seulement pour un essai abandonné avant exécution
     supersedes_result_id: UUID | None = None
@@ -552,7 +672,7 @@ class ExperimentResult(ContractModel):
     def _execution_coherence(self) -> ExperimentResult:
         if (self.status == "ABANDONED") == (self.reproducibility is not None):
             raise ValueError("empreintes de reproductibilité pour tout essai exécuté, aucune pour un abandon")
-        if self.status == "ABANDONED" and (self.n_observations or self.opened_holdout_id or self.cost_scenarios):
+        if self.status == "ABANDONED" and (self.n_observations or self.opened_holdout or self.cost_scenarios):
             raise ValueError("un essai abandonné n'a rien observé ni ouvert")
         scenarios = [item.scenario for item in self.cost_scenarios]
         if len(set(scenarios)) != len(scenarios):
@@ -568,8 +688,9 @@ class ExperimentResult(ContractModel):
                 raise ValueError("seule une expérience menée à terme peut conclure")
             if self.reproducibility.code_dirty:
                 raise ValueError("un résultat issu d'un code non versionné ne conclut pas")
-            if _any_simulated(self.data_origins):
-                raise ValueError("SIMULATED n'est jamais une preuve")
+            if self.claim == "MARKET" and _any_simulated(self.data_origins):
+                raise ValueError("SIMULATED n'est jamais une preuve sur les marchés")
+        _check_claim(self.claim, self.data_origins)
         if self.status in ("ABORTED", "ABANDONED", "INVALIDATED") and self.decision != "INCONCLUSIVE":
             raise ValueError("une expérience interrompue, abandonnée ou invalidée ne conclut pas")
         if self.status == "FUTILE" and self.decision == "SUPPORTED":
@@ -769,6 +890,7 @@ class KnowledgeEntry(ContractModel):
     revision: Annotated[int, Field(ge=1)]
     statement: Annotated[str, Field(min_length=1, max_length=4000)]
     status: Literal["HYPOTHESIS", "SUPPORTED", "REFUTED", "DECAYED"]
+    claim: Claim = "MARKET"  # une connaissance MARKET ne cite que des expériences MARKET (règle du registre)
     hypothesis_origin: HypothesisOrigin
     confidence: Unit
     scope: Annotated[str, Field(min_length=1, max_length=500)]  # instruments, horizons, régimes, période
@@ -807,8 +929,9 @@ class KnowledgeEntry(ContractModel):
                 raise ValueError("une connaissance établie déclare la date de la dernière donnée de ses preuves")
         if self.evidence_data_until is not None and self.evidence_data_until > self.updated_at:
             raise ValueError("une preuve ne repose pas sur des données postérieures à la révision")
-        if self.status == "SUPPORTED" and _any_simulated(self.data_origins):
-            raise ValueError("SIMULATED n'est jamais une preuve")
+        if self.status == "SUPPORTED" and self.claim == "MARKET" and _any_simulated(self.data_origins):
+            raise ValueError("SIMULATED n'est jamais une preuve sur les marchés")
+        _check_claim(self.claim, self.data_origins)
         if self.knowledge_id in self.supersedes:
             raise ValueError("une connaissance ne se remplace pas elle-même")
         return self

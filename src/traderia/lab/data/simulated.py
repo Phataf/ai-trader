@@ -42,6 +42,11 @@ _FRIDAY_CLOSE: Final = 4 * 86400 + 21 * 3600  # vendredi 21 h UTC, en secondes d
 _SUNDAY_OPEN: Final = 6 * 86400 + 21 * 3600  # dimanche 21 h UTC
 
 
+def simulated_price_source(seed: int) -> str:
+    """Source de prix d'un jeu simulé : générateur et graine (segments scellés, ADR 0035 §2.5)."""
+    return f"sim-{GENERATOR_NAME}-seed-{seed}"
+
+
 class VolatilityRegime(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -174,6 +179,7 @@ def generate_simulated(
             adapter_version=GENERATOR_VERSION,
             source_ref=f"générateur {GENERATOR_NAME} {GENERATOR_VERSION}, graine {seed}",
             account_ref=account_ref,
+            price_source=simulated_price_source(seed),
             time_basis="UTC (généré)",
             generator=generator,
             files=files,

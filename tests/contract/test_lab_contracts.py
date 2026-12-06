@@ -22,11 +22,13 @@ from traderia.core.contracts.lab import (
     ParameterBound,
     QualityFinding,
     RegimeState,
+    SealedSegment,
     StrategySpec,
     StrategyStatusChange,
     dataset_content_digest,
     knowledge_as_of,
     quality_verdict,
+    segments_overlap,
     weakest_origin,
 )
 
@@ -84,6 +86,7 @@ def dataset(**changes: Any) -> DatasetDescriptor:
         "adapter_version": "1.0.0",
         "source_ref": "https://example.org/data",
         "account_ref": "ext-public",
+        "price_source": "ext-public-feed",
         "time_basis": "heure du serveur source (New York + 7 h) convertie en UTC",
         "licence": LICENCE,
         "files": files,
@@ -95,7 +98,12 @@ def dataset(**changes: Any) -> DatasetDescriptor:
 
 def simulated_dataset(**changes: Any) -> DatasetDescriptor:
     generator = {"generator": "gbm-bars", "generator_version": "1.0.0", "seed": 7, "parameters": {"sigma": 0.01}}
-    return dataset(**merged({"data_origin": DataOrigin.SIMULATED, "licence": None, "generator": generator}, **changes))
+    return dataset(
+        **merged(
+            {"data_origin": DataOrigin.SIMULATED, "licence": None, "generator": generator, "price_source": "sim-gbm-7"},
+            **changes,
+        )
+    )
 
 
 def test_dataset_digest_is_order_independent_and_checked() -> None:
@@ -183,9 +191,12 @@ REF = {
     "version": "1.0.0",
     "content_sha256": SHA,
     "data_origin": "EXTERNAL_HISTORICAL",
+    "price_source": "ext-public-feed",
+    "symbols": ("XAUUSD", "EURUSD"),
 }
 SPLIT = {
     "holdout_id": "ext-m1-2026-test",
+    "holdout_symbols": ("XAUUSD",),
     "start": T0 - timedelta(days=400),
     "train_end": T0 - timedelta(days=200),
     "validation_end": T0 - timedelta(days=100),
@@ -264,7 +275,7 @@ def test_preregistration_refusals(changes: dict[str, Any], message: str) -> None
 
 
 def test_confirmation_never_rests_on_simulated_data_only() -> None:
-    simulated_ref = merged(REF, data_origin="SIMULATED")
+    simulated_ref = merged(REF, data_origin="SIMULATED", price_source="sim-gbm-7")
     with pytest.raises(ValidationError, match="SIMULATED"):
         ExperimentSpec.model_validate(
             spec_data(
@@ -848,3 +859,200 @@ def test_regime_replay_rule() -> None:
     late_model = regime(model_trained_until=T0 + timedelta(seconds=10))  # modèle entraîné après as_of
     assert not late_model.usable_at(T0 + timedelta(seconds=20))  # ni publié, ni recalculable sans anticipation
     assert late_model.usable_at(T0 + timedelta(seconds=30))  # publié
+
+
+# --- ADR 0035 §2.5 : segments scellés identifiés par leur contenu --------------------------------------------------
+
+
+def segment(**changes: Any) -> SealedSegment:
+    base: dict[str, Any] = {
+        "holdout_id": "ext-m1-2026-test",
+        "dataset_ids": ("ext-m1-metals-fx",),
+        "price_sources": ("ext-public-feed",),
+        "symbols": ("XAUUSD",),
+        "start": T0 - timedelta(days=100),
+        "end": T0 - timedelta(days=30),
+    }
+    return SealedSegment.model_validate(merged(base, **changes))
+
+
+def test_sealed_segment_is_derived_from_the_content_of_the_experiment() -> None:
+    spec = ExperimentSpec.model_validate(spec_data())
+    assert spec.sealed_segment() == segment()
+    assert (
+        ExperimentSpec.model_validate(
+            spec_data(
+                kind="SEASONALITY",
+                purpose="DESCRIPTIVE",
+                primary_test=None,
+                strategy_id=None,
+                strategy_version=None,
+                split=None,
+                cost_stress=None,
+                cost_assumptions="",
+                min_sample_unit="OBSERVATIONS",
+            )
+        ).sealed_segment()
+        is None
+    )
+
+
+def test_a_renamed_or_shifted_segment_still_overlaps() -> None:
+    opened = segment()
+    assert segments_overlap(opened, segment(holdout_id="another-name"))  # le nom ne compte pas
+    assert segments_overlap(opened, segment(dataset_ids=("ext-copy",)))  # même flux, autre jeu
+    assert segments_overlap(opened, segment(price_sources=("ext-other-feed",)))  # même jeu, autre version
+    assert segments_overlap(opened, segment(start=T0 - timedelta(days=40), end=T0))  # période commune
+    assert segments_overlap(opened, segment(symbols=("EURUSD", "XAUUSD")))  # un instrument commun suffit
+
+
+def test_distinct_segments_do_not_overlap() -> None:
+    opened = segment()
+    other_data = segment(dataset_ids=("ext-copy",), price_sources=("ext-other-feed",))
+    assert not segments_overlap(opened, other_data)
+    assert not segments_overlap(opened, segment(symbols=("EURUSD",)))
+    assert not segments_overlap(opened, segment(start=T0 - timedelta(days=30), end=T0))  # bornes adjacentes
+    assert not segments_overlap(opened, segment(start=T0 - timedelta(days=200), end=T0 - timedelta(days=100)))
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"symbols": ("XAUUSD", "EURUSD")}, "forme canonique"),
+        ({"dataset_ids": ("b-set", "a-set")}, "forme canonique"),
+        ({"price_sources": ("ext-a", "ext-a")}, "forme canonique"),
+        ({"end": T0 - timedelta(days=100)}, "segment scellé vide"),
+        ({"symbols": ()}, "at least 1"),
+    ],
+)
+def test_sealed_segment_refusals(changes: dict[str, Any], message: str) -> None:
+    with pytest.raises(ValidationError, match=message):
+        segment(**changes)
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"split": merged(SPLIT, holdout_symbols=("US500",))}, "figurent dans les jeux de données"),
+        ({"split": merged(SPLIT, holdout_symbols=("XAUUSD", "XAUUSD"))}, "en double"),
+        ({"split": merged(SPLIT, holdout_symbols=())}, "at least 1"),
+        ({"datasets": (merged(REF, price_source="xm-demo"),)}, "préfixe"),
+        ({"datasets": (merged(REF, symbols=("XAUUSD", "XAUUSD")),)}, "symbole en double"),
+    ],
+)
+def test_sealed_segment_declaration_refusals(changes: dict[str, Any], message: str) -> None:
+    with pytest.raises(ValidationError, match=message):
+        ExperimentSpec.model_validate(spec_data(**changes))
+
+
+def test_every_confirmation_needs_a_sealed_segment() -> None:
+    confirmation = spec_data(
+        kind="REPLICATION",
+        purpose="CONFIRMATORY",
+        primary_test=merged(TEST, correction="HOLM"),
+        strategy_id=None,
+        strategy_version=None,
+        min_sample_unit="OBSERVATIONS",
+    )
+    assert ExperimentSpec.model_validate(confirmation).sealed_segment() is not None
+    with pytest.raises(ValidationError, match="réplication comprise"):
+        ExperimentSpec.model_validate(merged(confirmation, split=None))
+
+
+@pytest.mark.parametrize(
+    ("origin", "source"),
+    [
+        (DataOrigin.EXTERNAL_HISTORICAL, "xm-demo"),
+        (DataOrigin.SIMULATED, "ext-public-feed"),
+        (DataOrigin.XM_DEMO, "xm-real"),
+    ],
+)
+def test_price_source_cannot_pose_as_another_origin(origin: DataOrigin, source: str) -> None:
+    with pytest.raises(ValidationError, match="préfixe"):
+        if origin is DataOrigin.SIMULATED:
+            simulated_dataset(price_source=source)
+        elif origin is DataOrigin.XM_DEMO:
+            dataset(data_origin=origin, licence=None, account_ref="xm-demo-a", price_source=source)
+        else:
+            dataset(price_source=source)
+
+
+def test_result_records_the_opened_segment_by_content() -> None:
+    opened = ExperimentResult.model_validate(result_data(opened_holdout=segment().model_dump()))
+    assert opened.opened_holdout == segment()
+    with pytest.raises(ValidationError, match="ni ouvert"):
+        ExperimentResult.model_validate(
+            result_data(
+                status="ABANDONED",
+                decision="INCONCLUSIVE",
+                n_observations=0,
+                reproducibility=None,
+                opened_holdout=segment().model_dump(),
+            )
+        )
+
+
+# --- ADR 0035 §2.6 : portée des preuves simulées ------------------------------------------------------------------
+
+SIM_REF = merged(REF, data_origin="SIMULATED", price_source="sim-gbm-7")
+
+
+def test_simulated_data_can_confirm_a_technical_claim_only() -> None:
+    technical = spec_data(
+        kind="REGIME",
+        purpose="CONFIRMATORY",
+        claim="TECHNICAL",
+        primary_test=merged(TEST, correction="HOLM"),
+        strategy_id=None,
+        strategy_version=None,
+        min_sample_unit="OBSERVATIONS",
+        data_origins=("SIMULATED",),
+        datasets=(SIM_REF,),
+    )
+    assert ExperimentSpec.model_validate(technical).claim == "TECHNICAL"
+    synthetic = ExperimentSpec.model_validate(merged(technical, claim="SYNTHETIC"))
+    assert synthetic.claim == "SYNTHETIC"
+    with pytest.raises(ValidationError, match="confirmation sur les marchés"):
+        ExperimentSpec.model_validate(merged(technical, claim="MARKET"))
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"claim": "SYNTHETIC"}, "synthétique"),  # données externes
+        (
+            {
+                "kind": "STRATEGY_FORWARD",
+                "purpose": "PROSPECTIVE",
+                "claim": "TECHNICAL",
+                "primary_test": merged(TEST, correction="HOLM"),
+                "data_origins": ("XM_DEMO",),
+                "datasets": (),
+                "split": None,
+            },
+            "affirmation sur les marchés",
+        ),
+    ],
+)
+def test_claim_refusals_on_preregistration(changes: dict[str, Any], message: str) -> None:
+    with pytest.raises(ValidationError, match=message):
+        ExperimentSpec.model_validate(spec_data(**changes))
+
+
+def test_result_claim_scope() -> None:
+    supported = {"decision": "SUPPORTED", "data_origins": ("SIMULATED",), "adjusted_p_value": 0.8}
+    assert ExperimentResult.model_validate(result_data(**supported, claim="TECHNICAL")).claim == "TECHNICAL"
+    assert ExperimentResult.model_validate(result_data(**supported, claim="SYNTHETIC")).claim == "SYNTHETIC"
+    with pytest.raises(ValidationError, match="sur les marchés"):
+        ExperimentResult.model_validate(result_data(**supported))
+    with pytest.raises(ValidationError, match="synthétique"):
+        ExperimentResult.model_validate(result_data(claim="SYNTHETIC", data_origins=("XM_DEMO", "SIMULATED")))
+
+
+def test_knowledge_claim_scope() -> None:
+    simulated = {"status": "SUPPORTED", "data_origins": ("SIMULATED",)}
+    assert knowledge(**simulated, claim="TECHNICAL").claim == "TECHNICAL"
+    with pytest.raises(ValidationError, match="sur les marchés"):
+        knowledge(**simulated)
+    with pytest.raises(ValidationError, match="synthétique"):
+        knowledge(claim="SYNTHETIC")  # preuves externes

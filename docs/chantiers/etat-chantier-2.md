@@ -8,62 +8,75 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-2-research-lab.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-lab` |
-| Branche en cours | `lot2/jalon-2.1` (base `efd28e6` = `origin/main` au 2026-12-06 ; rien de commité) |
-| PR en cours | Aucune : à ouvrir après la fusion de la PR 1.3 et le rebase |
-| Jalon en cours | 2.1 — contrats revus par la coordination (ADR 0035), paquet `traderia.lab.data` écrit et testé sur données fictives |
-| Prochain point d'arrêt | Fusion de la PR 1.3, puis rebase, `Timeframe` importé, suite complète annoncée à la coordination, commit, PR |
+| Branche en cours | `lot2/jalon-2.1`, rebasée sur `origin/main` `81ec0c9` (PR 1.3 fusionnée) |
+| PR en cours | PR 2.1 (numéro dans le compte rendu à la coordination) ; aucune fusion par le chantier |
+| Jalon en cours | 2.1 — contrats gelés à la fusion (ADR 0035 acceptée, points 1 à 6), `traderia.lab.data` |
+| Prochain point d'arrêt | Revue et fusion de la PR 2.1 par le propriétaire ; puis jalon 2.2 (registre, migration `0002`) |
 
 ## Fait
 
-- 2026-12-06 : synchronisation vérifiée (`lot2/jalon-2.1` = `origin/main`).
-- 2026-12-06 : contrats `lab` stabilisés puis ajustés selon le propriétaire (trois buts distincts, segment scellé
-  nommé, essais abandonnés, scénarios de coûts réaliste et majorés, régimes par instrument et horizon avec
-  incertitude) et la coordination (ADR 0035 §2 a, b, c : portée, validité et rejeu des régimes ; connaissances sans
-  rétroactivité ; provenance la plus faible partout ; recommandations `checked_by = OWNER` et commit complet). Les huit
-  contrats passent dans `FROZEN_V1` (gel effectif à la fusion). Détail : `docs/lab/contrats.md`.
-- 2026-12-06 : paquet `traderia.lab.data` : catalogue immuable avec empreintes et vérification d'intégrité,
-  instantanés Parquet lisibles par `MarketStore.as_of`, adaptateur CSV MT5 (droits, provenance `ext-…`, empreintes
-  attendues, convention horaire New York + décalage), contrôle qualité en douze constats, générateur `SIMULATED`
-  déterministe à régimes de volatilité. Détail : `docs/lab/donnees.md`.
-- 2026-12-06 : vérification documentaire des droits de l'historique FTMO (`docs/lab/donnees.md` §5) : droits **non
-  encore suffisamment établis** ; rien téléchargé.
+- 2026-12-06 : contrats `lab` stabilisés selon le propriétaire et la coordination, puis complétés des points 5 et 6
+  de l'ADR 0035 : segments scellés identifiés par leur contenu (`SealedSegment`, `segments_overlap`,
+  `price_source`, `holdout_symbols`, segment obligatoire pour toute confirmation) et nature de l'affirmation
+  (`claim` : `MARKET`, `TECHNICAL`, `SYNTHETIC`). Huit contrats dans `FROZEN_V1`. Détail : `docs/lab/contrats.md`.
+- 2026-12-06 : `Timeframe` importé de `core/contracts/market.py` (ADR 0035 §2.4) après la fusion de la PR 1.3.
+- 2026-12-06 : paquet `traderia.lab.data` (catalogue immuable et empreintes, import CSV MT5, contrôle qualité,
+  générateur simulé), testé sur données fictives seulement. Détail : `docs/lab/donnees.md`.
+- 2026-12-06 : `.gitignore` : exception `!src/traderia/lab/data/` (la règle `data/` excluait le paquet source),
+  acceptée par la coordination ; seuls des fichiers Python y sont suivis.
+- 2026-12-06 : vérification des droits de l'historique FTMO terminée côté chantier (`docs/lab/donnees.md` §5) :
+  conditions FTMO du 1er novembre 2026 lues (5.2, 9.1, 9.3, 9.4.3, 9.4.5) ; droits **non établis**, conditions
+  contraires à la copie ; recommandation : ne pas importer. Contradictions consignées (fuseau horaire non confirmé,
+  spreads « compte réel » inexpliqués, collecte non reproductible). Rien téléchargé.
 
 ## En cours
 
-- Jalon 2.1 : finalisation (rebase après 1.3, `Timeframe`, suite complète, PR). Reste éventuel du périmètre : commande
-  `traderia lab data` (import, génération, vérification, liste) — à faire dans cette PR ou au 2.2 selon le temps.
+- PR 2.1 ouverte, en attente de revue. Jalon 2.2 à démarrer après la fusion.
+
+## Préparation du jalon 2.2 (après fusion de la 2.1)
+
+- Registre persistant (migration `0002`, sous coordination ; une migration appliquée n'est plus modifiée) :
+  préenregistrements, résultats de tous les essais (interrompus, abandonnés, invalidés compris), journal en ajout seul
+  des ouvertures de segments scellés, consigné avant toute lecture, avec refus des chevauchements entre expériences
+  distinctes (tests dédiés) ; liens de preuve contrôlés (`MARKET` ne cite que du `MARKET`).
+- Reproductibilité : empreinte canonique des spécifications, commit, verrou des dépendances, empreintes des jeux.
+- Données XM : lecture des instantanés de la collecte du chantier 1 (`origin=XM_DEMO`) dans le catalogue, avec
+  `price_source` `xm-demo…` ; source prioritaire de validation pour XM dès qu'elle existe.
+- Boucle de recherche automatisable (hypothèse, préenregistrement, données, exécution, analyse, causes d'échec,
+  mémoire, nouvelles hypothèses), ouverte à des générateurs d'hypothèses humains, statistiques ou IA sous budgets.
 
 ## Décisions du propriétaire propres au chantier
 
 - 2026-12-06 : démarrer le jalon 2.1 sans refaire le cadrage ; laboratoire autonome non limité à des stratégies
-  prédéfinies ; résultats négatifs conservés et exploités ; provenances séparées ; aucune rentabilité réelle déduite
-  de données historiques ou synthétiques ; aucun service payant ; aucune promotion ni fusion automatique.
-- 2026-12-06 : orientation des huit contrats validée ; gel après revue ciblée de la coordination ; exploration,
-  confirmation et qualification prospective distinctes ; un test scellé ne sert pas indéfiniment ; trace de tous les
-  essais ; coûts réalistes et majorés conservés ; `RegimeState` par instrument et horizon, avec incertitude et
-  absence d'information.
-- 2026-12-06 : historique FTMO utilisable pour la recherche préliminaire sous réserve des droits sur les données
-  elles-mêmes ; conclusions à présenter avant le téléchargement ; jamais assimilé à XM. Commit, push et PR après
-  validation des contrats par la coordination.
+  prédéfinies ; résultats négatifs conservés ; provenances séparées ; aucune rentabilité déduite de données
+  historiques ou synthétiques ; aucun service payant ; aucune promotion ni fusion automatique.
+- 2026-12-06 : orientation des huit contrats validée ; exploration, confirmation et qualification prospective
+  distinctes ; coûts réalistes et majorés conservés ; `RegimeState` par instrument et horizon.
+- 2026-12-06 (validation du jalon 2.1) : gel à la fusion validé ; protection persistante et globale des échantillons
+  scellés contre la réutilisation indirecte ; toutes les tentatives conservées ; données simulées pour tests techniques
+  et hypothèses synthétiques seulement ; FTMO : téléchargement non autorisé, la source ne bloque pas le laboratoire ;
+  données XM prioritaires dès que le chantier 1 les fournit ; jalon 2.2 après intégration de la 2.1, cycle de recherche
+  progressivement automatisé, ouvert aux modèles d'IA sous limites de ressources et de coûts.
 
 ## Décisions de la coordination
 
 - 2026-12-06 : `contracts/__init__.py` modifiable par la PR 2.1 pour ce seul objet ; ADR 0035 rédigée par la
-  coordination (à citer, pas à dupliquer) ; migration `0002` réservée au schéma `lab` du jalon 2.2 (la `0003` à la
-  coordination ensuite) ; `RegimeState` complet dès le gel, relu par le chantier 3 sans pouvoir bloquer ;
-  `docs/contracts/README.md` mis à jour par la coordination après fusion ; `Timeframe` importé de
-  `core/contracts/market.py` après la PR 1.3 (ordre : PR 1.3, PR 2.1 rebasée, contrats v2 et migration 0003).
+  coordination ; migration `0002` réservée au schéma `lab` du jalon 2.2 (`0003` à la coordination) ; `RegimeState`
+  relu par le chantier 3 sans pouvoir bloquer ; `docs/contracts/README.md` mis à jour par la coordination.
+- 2026-12-06 : ADR 0035 acceptée avec les points 5 et 6 ; exception `.gitignore` acceptée ; créneau PostgreSQL
+  accordé avant la PR ; la coordination termine aussi la vérification FTMO de son côté.
 - Ressources : tests ciblés et `pytest -m "not demo and not integration"` pendant le développement ; suite complète
-  avant la PR seulement, après avoir prévenu la coordination et vérifié 1,5 Go libres.
+  avant une PR seulement, après avoir prévenu la coordination et vérifié 1,5 Go libres.
 
 ## Propositions à la coordination
 
-- Aucune en attente (les cinq demandes du 2026-12-06 ont reçu réponse).
+- Registre 2.2 : signaler (et refuser pour une confirmation `MARKET`, si acceptée) un segment qui couvre le même
+  marché et la même période sur un autre flux de prix (par exemple l'or XM et l'or d'un autre courtier).
+- `research/sim_v2` a utilisé l'historique FTMO : ses droits ne sont pas établis (conditions FTMO 9.4.3).
 
 ## Points ouverts pour le propriétaire
 
-- **FTMO** : lire les conditions générales de FTMO (PDF sur `cdn.ftmo.com`, à ouvrir avec votre accord) et épingler
-  le commit du dépôt ; puis décider de l'import (votre décision sera consignée dans la `DatasetLicence`).
+- FTMO : décision finale (recommandation du chantier : abandonner cette source).
 
 ## Anomalies ouvertes
 
@@ -71,10 +84,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 
 ## Résultats de tests réellement exécutés
 
-- 2026-12-06, worktree `tia-lab`, Windows 10, Python 3.13 : première étape, `uv run pytest -m "not demo"` → 698
-  réussis, 1 ignoré.
-- 2026-12-06, après les ajustements et `traderia.lab.data` : `uv run pytest -m "not demo and not integration"` → 651
-  réussis, 1 ignoré (`test_vault.py:37`, hors Windows), 100 désélectionnés ; `tests/contract` → 467 réussis ;
-  `tests/unit/test_lab_data.py` → 27 réussis ; `ruff check .` et `ruff format --check .` propres ; `mypy` strict sans
-  erreur (129 fichiers) ; `lint-imports` 9 contrats respectés ; 76 schémas exportés. Suite complète avec PostgreSQL
-  non relancée depuis (réservée à l'étape avant la PR).
+- 2026-12-06, avant rebase (base `efd28e6`) : non représentatifs de l'état intégré, conservés pour mémoire (651
+  réussis hors PostgreSQL).
+- 2026-12-06, état intégré (rebase sur `81ec0c9`, `Timeframe` commun, points 5 et 6), Windows 10, Python 3.13 :
+  `uv run pytest -m "not demo"` (PostgreSQL compris) → **895 réussis, 1 ignoré** (`test_vault.py:37`, hors Windows) ;
+  `tests/contract/test_lab_contracts.py` et `tests/unit/test_lab_data.py` → 187 réussis ; `ruff check .` et
+  `ruff format --check .` propres ; `mypy` strict sans erreur (136 fichiers) ; `lint-imports` 9 contrats respectés ;
+  76 schémas exportés (4 mis à jour).

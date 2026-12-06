@@ -250,6 +250,13 @@
       "title": "Period Start",
       "type": "string"
     },
+    "price_source": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Price Source",
+      "type": "string"
+    },
     "row_count": {
       "minimum": 0,
       "title": "Row Count",
@@ -341,6 +348,7 @@
     "adapter_version",
     "source_ref",
     "account_ref",
+    "price_source",
     "time_basis",
     "files",
     "row_count",

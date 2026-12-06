@@ -75,6 +75,7 @@ def import_mt5_csv(
     title: str,
     timeframe: Timeframe,
     account_ref: str,
+    price_source: str,
     time_basis: TimeBasis,
     licence: DatasetLicence,
     source_ref: str,
@@ -87,6 +88,8 @@ def import_mt5_csv(
     _check_rights(licence)
     if not account_ref.startswith("ext-"):
         raise LabDataError("un historique externe est rangé sous une étiquette ext-… (jamais un compte XM)")
+    if not price_source.startswith("ext-"):
+        raise LabDataError("la source de prix d'un historique externe s'écrit ext-… (jamais un flux XM)")
     if not sources or len({s.symbol for s in sources}) != len(sources):
         raise LabDataError("un fichier par symbole, au moins un")
     catalog.prepare(dataset_id, version)  # refuse une version enregistrée, retire les restes
@@ -147,6 +150,7 @@ def import_mt5_csv(
             adapter_version=ADAPTER_VERSION,
             source_ref=source_ref,
             account_ref=account_ref,
+            price_source=price_source,
             time_basis=time_basis.describe(),
             licence=licence,
             files=files,

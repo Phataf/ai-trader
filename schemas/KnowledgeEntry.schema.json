@@ -15,6 +15,16 @@
   "additionalProperties": false,
   "description": "Connaissance acquise, versionnée (``revision``, en ajout seul) et rattachée à ses preuves et à leur\nprovenance. L'AI Trader la lit, ne l'écrit jamais. Une connaissance réfutée ou usée reste en mémoire : elle\névite de refaire la même recherche et nourrit les hypothèses suivantes.",
   "properties": {
+    "claim": {
+      "default": "MARKET",
+      "enum": [
+        "MARKET",
+        "TECHNICAL",
+        "SYNTHETIC"
+      ],
+      "title": "Claim",
+      "type": "string"
+    },
     "confidence": {
       "maximum": 1,
       "minimum": 0,

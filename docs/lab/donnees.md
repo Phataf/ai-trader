@@ -9,6 +9,9 @@ Chaque jeu de données est une version immuable : `<racine>/<dataset_id>/<versio
 (`DatasetDescriptor`), `quality.json` (`DataQualityReport`) et `data/` (Parquet au format de
 `traderia.storage.market`, un fichier par symbole, unité de temps et jour). `DatasetCatalog` :
 
+- chaque version déclare sa source de prix (`price_source` : `ext-…` pour un historique externe,
+  `sim-<générateur>-seed-<graine>` pour un jeu simulé, `xm-demo…` pour la collecte XM), qui identifie les segments
+  scellés au-delà des noms de jeux ;
 - `register` vérifie que les fichiers sont exactement ceux du descripteur et que le rapport porte sur ce contenu ;
   une version enregistrée n'est jamais réécrite ; une écriture interrompue ne laisse rien (`discard_unregistered`) ;
 - `verify` recalcule toutes les empreintes (fichier absent, inattendu ou altéré) ; un fichier altéré n'est jamais lu ;
@@ -56,34 +59,47 @@ UTC, prix arrondis au nombre de décimales demandé. Même générateur, version
 mêmes octets une fois écrites. Étiquette `sim-…`, provenance `SIMULATED` : outil de méthode (le laboratoire retrouve-t-il
 un régime connu ?), de test et de témoin, jamais une preuve.
 
-## 5. Historique FTMO de `research/sim_v2` : état de la vérification des droits
+## 5. Historique FTMO de `research/sim_v2` : vérification des droits
 
-Vérification documentaire du 2026-12-06 (pages lues, aucun fichier de données téléchargé ; ce n'est pas un avis
-juridique). Décision du propriétaire et de la coordination : utilisable pour la recherche préliminaire **sous réserve
-des droits** ; aucun téléchargement ni import définitif avant que les droits soient suffisamment établis.
+Vérification documentaire des 2026-12-06 (pages et conditions lues, aucun fichier de données téléchargé ; ce n'est pas
+un avis juridique). Décision du propriétaire : téléchargement **non autorisé** ; la source ne bloque pas le laboratoire,
+qui avance sur données fictives et simulées en attendant l'historique XM, source prioritaire.
+
+### 5.1 Droits
 
 | Point | Constat |
 | --- | --- |
-| Dépôt d'origine | `github.com/Gianniskas/mt5-m1-bars-us500-eurusd-xauusd` : un seul auteur, un seul commit, sans contact |
+| Dépôt d'origine | `github.com/Gianniskas/mt5-m1-bars-us500-eurusd-xauusd` : un seul commit, `c00b90394dbaf0e51bbe1a9097094075d5487b45` (24 mai 2026, auteur affiché « Atlas Data Export »), sans contact |
 | Licence du dépôt | Aucun fichier `LICENSE` ; le README annonce MIT « pour le format et le code », sans fichier à l'appui |
-| Droits sur les données | Le README dit que les données restent la propriété du fournisseur et ne sont soumises qu'aux conditions du courtier ; aucune licence de données |
-| Conditions FTMO | Page lue : les comptes FTMO sont des comptes de démo. Conditions générales (PDF sur `cdn.ftmo.com`) **non lues** : c'est le principal point ouvert |
-| MetaQuotes (licence du terminal) | Le contenu de tiers reste la propriété de ses détenteurs ; sa distribution sans licence est exclue |
-| GitHub (conditions d'utilisation) | Sans licence, les autres utilisateurs peuvent consulter et dupliquer le dépôt sur GitHub ; la copie locale n'est pas explicitement couverte, l'accès licite aux dépôts publics n'est pas restreint |
-| Version exacte | Commit à épingler avant tout téléchargement (empreintes déjà connues : `research/sim_v2/CHECKSUMS.sha256`) |
-| Provenance | Terminal MT5 connecté à FTMO-Server4 ; du 2025-01-02 au 2026-05-15 |
-| Contenu | M1 : prix moyens (bid + ask) / 2, rééchantillonnés depuis les ticks ; colonnes `datetime, open, high, low, close, volume` (nombre de ticks), sans spread ; M10 à D1 natifs, avec spread ; `symbol_specs.csv` et `spreads_summary.csv` |
-| Incohérences | Horodatage annoncé « UTC », mais `sim_v2` a établi l'heure du serveur (New York + 7 h) : le contrôle `TIMEZONE` le tranchera ; `spreads_summary.csv` décrit comme mesuré sur « compte réel » alors que FTMO n'offre que des comptes de démo |
-| Redistribution | Exclue (aucune licence ne l'accorde) ; les données restent hors du dépôt |
+| Droits sur les données | Le README dit que les données restent la propriété du fournisseur et ne relèvent que des conditions du courtier ; aucune licence de données |
+| Conditions FTMO lues | « FTMO Challenge Terms and Conditions », mise à jour du 1er novembre 2026 (PDF lié depuis `ftmo.com/en/terms-and-conditions/`, section « Global ») |
+| Nature des cotations (FTMO 5.2, 21.1) | Les cotations de marché viennent des fournisseurs de liquidité de FTMO et servent **seulement** à reproduire les conditions de marché de la simulation |
+| Propriété (FTMO 9.1, 21.1) | Le « Contenu » couvre les données et informations des Services ; il est protégé et reste la propriété de FTMO ou de ses concédants ; permission limitée, personnelle, révocable, pour utiliser les Services |
+| Interdictions (FTMO 9.3, 9.4.3, 9.4.5) | Aucun autre droit que ceux expressément accordés ; interdiction de faire des copies ou sauvegardes du Contenu ; interdiction de le distribuer, reproduire ou diffuser hors des usages permis |
+| MetaQuotes (licence du terminal) | Le contenu de tiers reste la propriété de ses détenteurs |
+| GitHub (conditions d'utilisation) | Sans licence, consultation et duplication sur GitHub seulement ; aucun droit sur le contenu lui-même |
+| Redistribution | Exclue ; les données restent hors du dépôt |
+
+**Conclusion.** Les droits ne sont **pas établis**, et les conditions de FTMO vont dans le sens contraire : les
+cotations appartiennent à FTMO ou à ses fournisseurs de liquidité, ne servent qu'à la simulation, et leur copie comme
+leur diffusion sont exclues du droit d'usage de ses clients. Le dépôt GitHub n'apporte aucune licence qui couvrirait
+ces données. Recommandation : **ne pas télécharger ni importer cet historique**, ni enregistrer de `DatasetLicence`
+permissive pour lui. Le seul chemin propre serait une autorisation écrite de FTMO, sans intérêt face à l'historique
+XM à venir. L'adaptateur CSV reste utile pour tout historique externe dont les droits sont établis.
+
+### 5.2 Contradictions documentées
+
+| Sujet | Contradiction | Statut |
+| --- | --- | --- |
+| Fuseau horaire | Le README annonce des barres M1 en UTC (« datetime is UTC »), sans mention d'heure d'été. `research/sim_v2` a conclu à l'heure du serveur, New York + 7 h, d'après les ouvertures hebdomadaires et les pics d'activité de 9 h 30 à New York. Aucune page FTMO lue ne donne l'heure du serveur | **Hypothèse non confirmée.** Indices indirects seulement ; la convention `SERVER_NY_OFFSET` n'est pas une preuve. Si un jour ces données étaient importées, le contrôle `TIMEZONE` et une confrontation aux heures d'ouverture des marchés au comptant devraient la trancher |
+| Origine des spreads | Le README décrit `spreads_summary.csv` comme capturé sur un « compte réel » (16 au 23 mai 2026, environ 184 000 relevés) ; les conditions FTMO (1, 5.2, 5.3) disent que tous les comptes sont simulés | **Contradiction non résolue.** Spreads d'origine inconnue : jamais utilisables comme coûts réels |
+| Conditions de collecte | Barres M1 rééchantillonnées en prix moyens depuis les ticks ; M10 à D1 natifs (`copy_rates_range`) ; ni script d'export, ni version du terminal, ni type de compte des barres | **Non vérifiable** : chaîne de collecte non reproductible |
+| Statut des données | Cotations destinées à une simulation, avec un délai annoncé jusqu'à 200 ms et des commissions simulées (FAQ FTMO) | Ni un flux XM, ni un flux de marché garanti |
 
 **Différences connues avec XM** (raison pour laquelle ces données ne sont jamais assimilées à XM) : autre courtier et
 autre flux de prix ; barres M1 en prix moyens alors que les barres MT5 de XM sont en prix acheteur (écart d'un
 demi-spread) ; spreads absents des M1 et mesurés ailleurs ; noms de symboles (`US500.cash`), tailles de contrat,
 swaps, séances et heure du serveur propres à FTMO ; profondeur et liquidité inconnues ; période limitée à seize mois.
 
-**Conclusion provisoire.** Les droits ne sont pas encore suffisamment établis : il manque la lecture des conditions
-générales de FTMO et il n'existe aucune licence explicite sur les données. Le risque d'une copie privée pour la
-recherche paraît faible mais n'est pas démontré ; la redistribution est exclue. Suite proposée : lire les conditions
-générales de FTMO (PDF, accord du propriétaire requis pour l'ouvrir), épingler le commit, puis, si le propriétaire
-l'accepte, consigner sa décision dans une `DatasetLicence` (`checked_by = OWNER`, preuve citée) et importer avec les
-empreintes de `CHECKSUMS.sha256` et `TimeBasis("SERVER_NY_OFFSET", 7)`.
+Note : `research/sim_v2` (cadrage) a déjà utilisé une copie de ces fichiers ; ses résultats restent des simulations
+exploratoires du cadrage, et cette question de droits est signalée à la coordination.

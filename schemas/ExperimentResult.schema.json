@@ -193,6 +193,72 @@
       ],
       "title": "ReproducibilityRecord",
       "type": "object"
+    },
+    "SealedSegment": {
+      "additionalProperties": false,
+      "description": "Segment scellé identifié par son **contenu** (ADR 0035 §2.5) : jeux de données, sources de prix, instruments\net période ``[start, end)``. Forme canonique (listes triées, sans doublon) : deux déclarations du même contenu sont\négales, quel que soit leur nom (``holdout_id``, conservé pour la lecture).\n\nRègle du registre global (jalon 2.2, en ajout seul) : l'ouverture est consignée avant toute lecture des données ;\nun segment ouvert, et tout segment qui le chevauche (``segments_overlap``), ne sert plus à aucune confirmation,\nréplication comprise, seulement à l'exploration déclarée comme telle.",
+      "properties": {
+        "dataset_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 2,
+            "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Dataset Ids",
+          "type": "array"
+        },
+        "end": {
+          "format": "date-time",
+          "title": "End",
+          "type": "string"
+        },
+        "holdout_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Holdout Id",
+          "type": "string"
+        },
+        "price_sources": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 2,
+            "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Price Sources",
+          "type": "array"
+        },
+        "start": {
+          "format": "date-time",
+          "title": "Start",
+          "type": "string"
+        },
+        "symbols": {
+          "items": {
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._#\\-]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Symbols",
+          "type": "array"
+        }
+      },
+      "required": [
+        "holdout_id",
+        "dataset_ids",
+        "price_sources",
+        "symbols",
+        "start",
+        "end"
+      ],
+      "title": "SealedSegment",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -226,6 +292,16 @@
       },
       "title": "Artifacts",
       "type": "array"
+    },
+    "claim": {
+      "default": "MARKET",
+      "enum": [
+        "MARKET",
+        "TECHNICAL",
+        "SYNTHETIC"
+      ],
+      "title": "Claim",
+      "type": "string"
     },
     "completed_at": {
       "format": "date-time",
@@ -324,20 +400,16 @@
       "title": "Notes",
       "type": "string"
     },
-    "opened_holdout_id": {
+    "opened_holdout": {
       "anyOf": [
         {
-          "maxLength": 64,
-          "minLength": 2,
-          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
-          "type": "string"
+          "$ref": "#/$defs/SealedSegment"
         },
         {
           "type": "null"
         }
       ],
-      "default": null,
-      "title": "Opened Holdout Id"
+      "default": null
     },
     "p_value": {
       "anyOf": [

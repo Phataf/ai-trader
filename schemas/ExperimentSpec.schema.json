@@ -2,7 +2,7 @@
   "$defs": {
     "ChronologicalSplit": {
       "additionalProperties": false,
-      "description": "Séparation chronologique préenregistrée : entraînement ``[start, train_end)``, validation\n``[train_end, validation_end)`` (éventuellement vide), test scellé ``[validation_end, end)``, ouvert une seule\nfois, après le choix final. Un embargo (en jours de trading) sépare les segments.\n\n``holdout_id`` nomme le segment scellé (jeu de données et période) : le registre (jalon 2.2) refuse de l'ouvrir\nune seconde fois pour sélectionner ou confirmer, quelle que soit l'expérience ; un échantillon usé ne sert plus\nqu'à l'exploration, déclarée comme telle (``ExperimentResult.opened_holdout_id``).",
+      "description": "Séparation chronologique préenregistrée : entraînement ``[start, train_end)``, validation\n``[train_end, validation_end)`` (éventuellement vide), test scellé ``[validation_end, end)``, ouvert une seule\nfois, après le choix final. Un embargo (en jours de trading) sépare les segments.\n\n``holdout_id`` nomme le segment scellé ; ``holdout_symbols`` en donne les instruments. Le segment s'identifie par\nson contenu (``ExperimentSpec.sealed_segment``), jamais par son nom (ADR 0035 §2.5).",
       "properties": {
         "embargo_trading_days": {
           "default": 0,
@@ -23,6 +23,17 @@
           "title": "Holdout Id",
           "type": "string"
         },
+        "holdout_symbols": {
+          "items": {
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._#\\-]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Holdout Symbols",
+          "type": "array"
+        },
         "start": {
           "format": "date-time",
           "title": "Start",
@@ -41,6 +52,7 @@
       },
       "required": [
         "holdout_id",
+        "holdout_symbols",
         "start",
         "train_end",
         "validation_end",
@@ -94,7 +106,7 @@
     },
     "DatasetRef": {
       "additionalProperties": false,
-      "description": "Référence exacte à une version du catalogue : l'empreinte fige le contenu utilisé.",
+      "description": "Référence exacte à une version du catalogue : l'empreinte fige le contenu utilisé ; la source de prix et les\ninstruments (recopiés du descripteur, vérifiés par le registre) identifient les segments scellés.",
       "properties": {
         "content_sha256": {
           "pattern": "^[0-9a-f]{64}$",
@@ -111,6 +123,24 @@
           "title": "Dataset Id",
           "type": "string"
         },
+        "price_source": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Price Source",
+          "type": "string"
+        },
+        "symbols": {
+          "default": [],
+          "items": {
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._#\\-]+$",
+            "type": "string"
+          },
+          "title": "Symbols",
+          "type": "array"
+        },
         "version": {
           "pattern": "^\\d+\\.\\d+\\.\\d+$",
           "title": "Version",
@@ -121,7 +151,8 @@
         "dataset_id",
         "version",
         "content_sha256",
-        "data_origin"
+        "data_origin",
+        "price_source"
       ],
       "title": "DatasetRef",
       "type": "object"
@@ -187,6 +218,16 @@
   "additionalProperties": false,
   "description": "Préenregistrement : tout est fixé avant le premier résultat, graine comprise. ``spec_sha256`` est\nl'empreinte de la forme canonique (``traderia.core.signing.canonical_json``) de la spécification sans ce champ,\ncalculée par le registre ; elle lie chaque résultat à la spécification exacte.",
   "properties": {
+    "claim": {
+      "default": "MARKET",
+      "enum": [
+        "MARKET",
+        "TECHNICAL",
+        "SYNTHETIC"
+      ],
+      "title": "Claim",
+      "type": "string"
+    },
     "compute_budget_seconds": {
       "anyOf": [
         {

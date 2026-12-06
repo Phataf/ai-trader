@@ -157,6 +157,7 @@ def import_sample(tmp_path: Path, catalog: DatasetCatalog, **changes: Any) -> An
         "title": "Barres M1 fictives",
         "timeframe": "M1",
         "account_ref": "ext-test",
+        "price_source": "ext-test-feed",
         "time_basis": SERVER,
         "licence": licence(),
         "source_ref": "fichiers fictifs générés par le test",
@@ -180,6 +181,7 @@ def test_import_records_provenance_rights_fingerprints_and_quality(tmp_path: Pat
     assert descriptor.row_count == 1200  # doublons et ligne refusée retirés
     assert descriptor.period_start == datetime(2025, 1, 5, 22, 0, tzinfo=UTC)
     assert "New York +7" in descriptor.time_basis
+    assert descriptor.price_source == "ext-test-feed"
     found = checks(report.findings)
     assert {("DUPLICATE", "WARNING"), ("DUPLICATE", "ERROR"), ("INVALID_ROW", "ERROR")} <= found
     assert report.verdict == "FAIL"  # un doublon contradictoire ne passe jamais inaperçu
@@ -223,6 +225,7 @@ def test_checksum_mismatch_refuses_the_import_and_leaves_nothing(tmp_path: Path)
         ({"licence": licence(research_use=False)}, "recherche"),
         ({"licence": licence(checked_by="LAB_AGENT")}, "propriétaire"),
         ({"account_ref": "xm-demo-a"}, "jamais un compte XM"),
+        ({"price_source": "xm-demo"}, "jamais un flux XM"),
     ],
 )
 def test_rights_and_provenance_are_checked_before_reading(
@@ -401,5 +404,6 @@ def test_simulated_dataset_is_registered_reproducibly(tmp_path: Path) -> None:
     assert first.content_sha256 == second.content_sha256
     assert first.data_origin is DataOrigin.SIMULATED
     assert first.generator is not None and first.generator.seed == 42
+    assert first.price_source == "sim-regime-gbm-bars-seed-42"
     assert first.licence is None
     assert report.verdict in ("PASS", "WARN")
