@@ -20,15 +20,21 @@ import shutil
 import socket
 import subprocess
 import time
+from collections.abc import Callable, Mapping
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Final, Literal
 
 import typer
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from sqlalchemy import Engine
 
+from traderia.config import DocumentRefusedError, load_public_keys, verify_document
+from traderia.core.contracts import GlobalLossBudget, Mandate, SignedEnvelope
+from traderia.core.contracts.base import ContractModel
 from traderia.core.ports import CheckedClock, SecretValue, SystemClock
-from traderia.storage.chained_log import ChainIntegrityError
+from traderia.core.signing import SignatureError
+from traderia.storage.chained_log import ChainIntegrityError, Record
 from traderia.storage.checkpoints import (
     KEY_ID_PATTERN,
     CheckpointError,
@@ -385,11 +391,26 @@ def verify_command(  # noqa: PLR0917 - options de la ligne de commande
     typer.echo("Intégrité vérifiée.")
 
 
+def _envelope_check(keys: Mapping[str, Ed25519PublicKey]) -> Callable[[Record], None]:
+    """Revérifie chaque enveloppe signée du registre à son instant de réception d'origine (ADR 0033)."""
+    models: dict[str, type[ContractModel]] = {"Mandate": Mandate, "GlobalLossBudget": GlobalLossBudget}
+
+    def check(record: Record) -> None:
+        envelope = SignedEnvelope.model_validate(record.body["envelope"])
+        model = models.get(envelope.doc_type)
+        if model is None:
+            raise ValueError(f"type de document inattendu dans un registre : {envelope.doc_type}")
+        verify_document(envelope, model, keys, now=datetime.fromisoformat(str(record.body["received_at"])))
+
+    return check
+
+
 @db_app.command("import-chain")
 def import_chain(  # noqa: PLR0917 - options de la ligne de commande
     file: Annotated[Path, typer.Option("--file", help="Journal chaîné du jalon 1.1 (*.jsonl).")],
     table: Annotated[str, typer.Option("--table", help="document_registry, loss_budget_journal ou audit_events.")],
     stream: Annotated[str, typer.Option("--stream", help="Nom du flux PostgreSQL, par exemple control.mandates.")],
+    keys_dir: Annotated[Path, typer.Option("--keys", help="Clés publiques des signataires.")] = Path("config/keys"),
     store: StoreOption = "auto",
     directory: DirOption = Path("vault"),
     settings_path: SettingsOption = Path("config/storage/database.yaml"),
@@ -399,12 +420,13 @@ def import_chain(  # noqa: PLR0917 - options de la ligne de commande
     if table not in {"document_registry", "loss_budget_journal", "audit_events"}:
         raise _fail("table de destination inconnue")
     settings = load_database_settings(settings_path)
+    check = _envelope_check(load_public_keys(keys_dir)) if table == "document_registry" else None
     engine = _admin_engine(settings, store, directory)
     try:
         result = import_chained_log(
-            file, PgChainedStream(engine, table, stream), taken_at=CheckedClock(SystemClock()).now()
+            file, PgChainedStream(engine, table, stream), taken_at=CheckedClock(SystemClock()).now(), check=check
         )
-    except (ChainIntegrityError, ValueError) as exc:
+    except (ChainIntegrityError, DocumentRefusedError, SignatureError, ValueError) as exc:
         raise _fail(f"import refusé : {exc}") from exc
     finally:
         engine.dispose()

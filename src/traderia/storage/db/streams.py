@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import stat
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -187,17 +188,28 @@ class ImportResult:
 
 
 def import_chained_log(
-    source: Path, target: PgChainedStream, *, taken_at: datetime, checkpoint: Checkpoint | None = None
+    source: Path,
+    target: PgChainedStream,
+    *,
+    taken_at: datetime,
+    checkpoint: Checkpoint | None = None,
+    check: Callable[[Record], None] | None = None,
 ) -> ImportResult:
     """Importe un journal fichier du jalon 1.1 dans un flux PostgreSQL, **à l'identique** : mêmes corps, mêmes
     séquences, mêmes empreintes (la tête PostgreSQL égale la tête du fichier). Reprise sans doublon après une
-    interruption : la partie déjà importée doit être un préfixe exact du fichier. Ensuite, le fichier reçoit le
-    marqueur ``.migrated.json`` et n'est plus utilisable (une seule source de vérité) ; il n'est ni modifié ni supprimé.
+    interruption : la partie déjà importée doit être un préfixe exact du fichier. ``check`` revérifie chaque
+    enregistrement avant toute écriture. Ensuite, le fichier reçoit le marqueur ``.migrated.json``, passe en lecture
+    seule et n'est plus utilisable (une seule source de vérité, ADR 0033) ; il n'est ni modifié ni supprimé. Le
+    marqueur, plutôt qu'un renommage, garantit qu'un service mal configuré échoue au lieu de repartir d'un registre
+    vide.
 
     Les services qui écrivent dans ce journal doivent être arrêtés pendant l'import ; une écriture concurrente est
     détectée (la tête relue après le marquage diffère) et l'import est à relancer."""
     log = ChainedLog(source, allow_migrated=True)
     records = log.read(checkpoint)
+    if check is not None:
+        for record in records:  # tout est revérifié avant la moindre écriture (enveloppes signées, par exemple)
+            check(record)
     existing = target.read()
     if len(existing) > len(records) or any(a.hash != b.hash for a, b in zip(existing, records, strict=False)):
         raise ChainIntegrityError(f"{target.name} : contenu différent du fichier {source.name}, import refusé")
@@ -222,4 +234,7 @@ def import_chained_log(
         marker.write_text(json.dumps(body, indent=2), encoding="utf-8")
     if log.checkpoint() != head:
         raise ChainIntegrityError(f"{source.name} : modifié pendant l'import, relancer l'import")
+    for path in (source, source.with_name(source.name + ".head")):
+        if path.exists():
+            path.chmod(stat.S_IREAD)  # lecture seule : conservé pour l'audit, plus jamais écrit
     return ImportResult(len(existing), len(records) - len(existing), head)

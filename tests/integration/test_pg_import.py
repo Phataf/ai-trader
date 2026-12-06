@@ -3,6 +3,7 @@ seule source de vérité ensuite (jalon 1.2 ; ADR 0033)."""
 
 from __future__ import annotations
 
+import os
 import uuid
 from datetime import timedelta
 from pathlib import Path
@@ -92,3 +93,23 @@ def test_a_tampered_file_is_never_imported(pg_db: PgTestDatabase, tmp_path: Path
     with pytest.raises(ChainIntegrityError):
         import_chained_log(path, stream, taken_at=NOW)
     assert stream.read() == []
+
+
+def test_envelopes_are_reverified_before_any_write_and_the_file_becomes_read_only(
+    pg_db: PgTestDatabase, tmp_path: Path
+) -> None:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: PLC0415
+
+    from traderia.cli.db import _envelope_check  # noqa: PLC0415
+    from traderia.core.signing import SignatureError  # noqa: PLC0415
+
+    path = tmp_path / "mandates.jsonl"
+    file_registry(path, 2)
+    stream = target(pg_db)
+    foreign = {"owner-2026": Ed25519PrivateKey.generate().public_key()}
+    with pytest.raises(SignatureError):
+        import_chained_log(path, stream, taken_at=NOW, check=_envelope_check(foreign))
+    assert stream.read() == [] and not ChainedLog(path).migrated_marker.exists()
+    result = import_chained_log(path, stream, taken_at=NOW, check=_envelope_check(KEYS))
+    assert result.imported == 2
+    assert not os.access(path, os.W_OK)  # conservé en lecture seule
