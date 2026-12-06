@@ -213,3 +213,23 @@ def test_audit_verify_prints_and_checks_an_external_checkpoint(tmp_path: Path) -
     assert run("audit", "verify", path, "--checkpoint", checkpoint)[0] == 0
     assert run("audit", "verify", path, "--checkpoint", "5:" + "ab" * 32)[0] == 1
     assert run("audit", "verify", path, "--checkpoint", "not-a-checkpoint")[0] == 1
+
+
+def test_keys_check_confirms_a_restored_key_and_rejects_a_foreign_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for key_id, folder in (("owner-2026", "a"), ("owner-2027", "b")):
+        answers(monkeypatch, PASSPHRASE, PASSPHRASE)
+        code, out = run(
+            "keys", "generate", "--key-id", key_id, "--private-dir", tmp_path / folder, "--public-dir", tmp_path / "k"
+        )  # fmt: skip
+        assert code == 0 and "Empreinte SHA-256" in out
+    restored = tmp_path / "restored.key.pem"
+    restored.write_bytes((tmp_path / "a/owner-2026.key.pem").read_bytes())  # copie de sauvegarde restaurée
+    answers(monkeypatch, PASSPHRASE)
+    code, out = run("keys", "check", "--key", restored, "--public", tmp_path / "k/owner-2026.pub")
+    assert code == 0 and "Correspondance vérifiée" in out and PASSPHRASE not in out
+    answers(monkeypatch, PASSPHRASE)
+    assert run("keys", "check", "--key", restored, "--public", tmp_path / "k/owner-2027.pub")[0] == 1
+    answers(monkeypatch, "wrong-passphrase")
+    assert run("keys", "check", "--key", restored, "--public", tmp_path / "k/owner-2026.pub")[0] == 1

@@ -17,3 +17,5 @@ Déjà disponibles :
   vérifications complémentaires V1 à V3 (non exécutées) ; S2 partielle le 2026-12-06 ;
 - `cli-administration.md` : CLI `traderia` (clés du propriétaire, documents signés, registre anti-rejeu, coffre-fort,
   audit, contrôle de configuration), jalon 1.1.
+- `cle-proprietaire.md` : clé Ed25519 du propriétaire (espace `C:\TraderIA-Secure`, génération par le
+  propriétaire, sauvegarde chiffrée hors ligne, restauration, perte), constat sur le dépôt git du dossier de profil.

@@ -8,14 +8,15 @@ deux fois.
 
 - Signer un `RealUnlockDocument` ou un mandat `REAL` : le mode réel est verrouillé (ADR 0006 et 0026, règle absolue 7).
 - Écrire une clé privée dans un arbre de travail git. Sur le poste du propriétaire, le dossier de profil
-  `C:\Users\Administrateur` est lui-même un dépôt git avec un dépôt distant : la clé privée doit donc aller **hors du
-  profil** (par exemple une clé USB dédiée ou `C:\TraderiaOwnerKeys`, dossier créé avec des droits réservés au compte).
+  `C:\Users\Administrateur` est lui-même un dépôt git avec un dépôt distant : la clé privée va dans
+  `C:\TraderIA-Secure` (procédure complète : `cle-proprietaire.md`).
 - Réécrire une clé ou une enveloppe signée qui existe déjà.
 
 ## Clés Ed25519 du propriétaire (poste du propriétaire seulement)
 
 ```powershell
-uv run traderia keys generate --key-id owner-2026 --private-dir D:\traderia-owner --public-dir config\keys
+uv run traderia keys generate --key-id owner-2026 --private-dir C:\TraderIA-Secure --public-dir config\keys
+uv run traderia keys check --key C:\TraderIA-Secure\owner-2026.key.pem --public config\keys\owner-2026.pub
 ```
 
 - La clé privée `owner-2026.key.pem` est chiffrée par une phrase de passe (12 caractères au moins), saisie deux fois.
@@ -29,7 +30,7 @@ uv run traderia keys generate --key-id owner-2026 --private-dir D:\traderia-owne
 ## Documents signés
 
 ```powershell
-uv run traderia doc sign --type Mandate --in mandat.yaml --out mandat.signed.json --key D:\traderia-owner\owner-2026.key.pem
+uv run traderia doc sign --type Mandate --in mandat.yaml --out mandat.signed.json --key C:\TraderIA-Secure\owner-2026.key.pem
 uv run traderia doc verify --type Mandate --in mandat.signed.json
 uv run traderia doc register --type Mandate --in mandat.signed.json --registry state\mandates.jsonl
 ```
@@ -62,10 +63,17 @@ uv run traderia vault check hmac.order-hmac-2026-12
 
 ```powershell
 uv run traderia audit verify state\audit.jsonl
+uv run traderia audit verify state\audit.jsonl --checkpoint 128:<empreinte notée la veille>
 uv run traderia config check
 ```
 
 - `audit verify` contrôle la chaîne des événements (`AuditEvent`, contrat v1) et celle du fichier ; code de sortie 1
-  à la moindre ligne modifiée, supprimée, déplacée ou insérée.
+  à la moindre ligne modifiée, supprimée, déplacée ou insérée. Il affiche le point de contrôle courant
+  (`seq:empreinte`) à conserver **hors du poste** (papier, sauvegarde, rapport quotidien).
+- `--checkpoint` compare le journal à un point de contrôle conservé ailleurs : seul ce contrôle détecte la
+  restauration d'un état ancien ou une réécriture cohérente du journal et de son ancre (ADR 0033). Sans lui, la chaîne
+  ne prouve que la cohérence interne.
+- `keys check` vérifie qu'une clé privée restaurée correspond à la clé publique publiée et affiche l'empreinte
+  SHA-256 à comparer au papier (`cle-proprietaire.md`).
 - `config check` charge les fenêtres d'évaluation (refus sous un plancher), `compliance.yaml`, les mandats de démo
   d'exemple et les clés publiques, et refuse toute configuration dans `config/real`.

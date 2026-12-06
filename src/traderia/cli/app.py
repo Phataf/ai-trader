@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import getpass
+import hashlib
 from pathlib import Path
 from typing import Annotated, Final, Literal
 
@@ -132,6 +133,31 @@ def keys_generate(
     raw = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
     public_path.write_text(base64.b64encode(raw).decode("ascii") + "\n", encoding="ascii")
     typer.echo(f"Clé publique écrite : {public_path}. Clé privée chiffrée : {private_path}.")
+    typer.echo(f"Empreinte SHA-256 de la clé publique (à noter sur papier) : {public_fingerprint(raw)}")
+
+
+def public_fingerprint(raw: bytes) -> str:
+    """Empreinte SHA-256 de la clé publique brute, à noter sur papier (contrôle d'une restauration)."""
+    return hashlib.sha256(raw).hexdigest()
+
+
+@keys_app.command("check")
+def keys_check(
+    key: Annotated[Path, typer.Option(help="Clé privée chiffrée <key_id>.key.pem (par exemple restaurée).")],
+    public: Annotated[Path, typer.Option(help="Clé publique publiée <key_id>.pub.")],
+) -> None:
+    """Vérifie qu'une clé privée correspond à la clé publique publiée ; affiche l'empreinte, jamais la clé."""
+    try:
+        private = load_pem_private_key(key.read_bytes(), ask_secret("Phrase de passe : ").encode("utf-8"))
+        published = base64.b64decode(public.read_text(encoding="ascii").strip(), validate=True)
+    except (ValueError, TypeError, OSError) as exc:
+        raise _fail("clé illisible ou phrase de passe incorrecte") from exc
+    if not isinstance(private, Ed25519PrivateKey):
+        raise _fail("la clé n'est pas une clé Ed25519")
+    derived = private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    if derived != published:
+        raise _fail("la clé privée ne correspond pas à la clé publique publiée")
+    typer.echo(f"Correspondance vérifiée. Empreinte SHA-256 de la clé publique : {public_fingerprint(derived)}")
 
 
 # --- documents ------------------------------------------------------------------------------------------------------
