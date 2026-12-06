@@ -23,7 +23,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 
 ## Décisions du propriétaire propres au chantier
 
-- (aucune)
+- 2026-12-06 : interface moderne, professionnelle, intuitive, responsive et fluide, proche d'un terminal financier
+  professionnel avec une identité propre ; outils `impeccable`, `emilkowalski/skill` et `taste-skill` à utiliser
+  quand ils améliorent la qualité, après vérification de leur disponibilité, sans leur transmettre de donnée
+  sensible (prompt du chantier, §1 bis).
 
 ## Propositions à la coordination (fichiers transversaux, contrats, migrations, dépendances)
 

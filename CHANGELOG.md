@@ -16,6 +16,10 @@
 - Étude du stockage externe des points de contrôle pour le VPS (`docs/reports/2026-12-06-etude-checkpoints-vps.md`).
 - PR n°8 fusionnée ; poste de développement : réglages WSL2 validés appliqués (6 Go, 4 processeurs, 2 Go d'échange,
   récupération graduelle), données PostgreSQL vérifiées identiques, procédure de retour arrière consignée.
+- ADR 0034 (provenance stricte et cloisonnement des données simulées) et ADR 0035 (gel des contrats du laboratoire)
+  proposées ; registre des migrations : `0002` réservée au schéma du laboratoire (jalon 2.2), `0003` à la
+  coordination (type d'environnement de la base).
+- Chantier 4 : exigences UX et outils de conception consignés dans son prompt (§1 bis).
 
 ## [Non publié] — jalon 1.2 du lot 1
 
