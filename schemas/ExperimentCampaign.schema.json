@@ -1,0 +1,174 @@
+{
+  "$defs": {
+    "Approach": {
+      "enum": [
+        "DETERMINISTIC",
+        "HYBRID",
+        "AGENT",
+        "ACCEPTANCE_TEST"
+      ],
+      "title": "Approach",
+      "type": "string"
+    },
+    "CampaignParticipant": {
+      "additionalProperties": false,
+      "description": "Un trader d'une campagne : approche, compte, mandat exact et empreinte de sa configuration (traçabilité).",
+      "properties": {
+        "account_ref": {
+          "maxLength": 40,
+          "minLength": 3,
+          "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+          "title": "Account Ref",
+          "type": "string"
+        },
+        "approach": {
+          "$ref": "#/$defs/Approach"
+        },
+        "config_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Config Sha256"
+        },
+        "mandate_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Mandate Id",
+          "type": "string"
+        },
+        "mandate_version": {
+          "minimum": 1,
+          "title": "Mandate Version",
+          "type": "integer"
+        },
+        "participant_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Participant Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "participant_id",
+        "approach",
+        "account_ref",
+        "mandate_id",
+        "mandate_version"
+      ],
+      "title": "CampaignParticipant",
+      "type": "object"
+    },
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "ExperimentMode": {
+      "enum": [
+        "CONTROLLED_COMPARISON",
+        "FREE_RESEARCH"
+      ],
+      "title": "ExperimentMode",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Campagne d'expérimentation en démo : mode, période, conditions communes et participants, versionnée.",
+  "properties": {
+    "account_type": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Account Type",
+      "type": "string"
+    },
+    "campaign_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Campaign Id",
+      "type": "string"
+    },
+    "cost_model_version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Cost Model Version",
+      "type": "string"
+    },
+    "data_origin": {
+      "$ref": "#/$defs/DataOrigin",
+      "default": "XM_DEMO"
+    },
+    "ends_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ends At"
+    },
+    "evaluation_windows_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Evaluation Windows Sha256",
+      "type": "string"
+    },
+    "mode": {
+      "$ref": "#/$defs/ExperimentMode"
+    },
+    "participants": {
+      "items": {
+        "$ref": "#/$defs/CampaignParticipant"
+      },
+      "minItems": 1,
+      "title": "Participants",
+      "type": "array"
+    },
+    "starts_at": {
+      "format": "date-time",
+      "title": "Starts At",
+      "type": "string"
+    },
+    "title": {
+      "maxLength": 500,
+      "title": "Title",
+      "type": "string"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "campaign_id",
+    "version",
+    "mode",
+    "title",
+    "starts_at",
+    "account_type",
+    "cost_model_version",
+    "evaluation_windows_sha256",
+    "participants"
+  ],
+  "title": "ExperimentCampaign",
+  "type": "object"
+}

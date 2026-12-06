@@ -31,3 +31,13 @@ accounts:
     expected_currency: USD
     expected_leverage: 1000
     secret_ref: xm-demo-c.password
+  - account_ref: xm-demo-lab          # recherche libre (ADR 0031) : compte isolé, jamais dans une comparaison contrôlée
+    mode: DEMO
+    approach: HYBRID                  # approche déclarée par chaque campagne de recherche
+    login: 0
+    server: ""
+    terminal_path: 'C:\TraderIA\terminals\xm-demo-lab\terminal64.exe'
+    account_type: ULTRA_LOW_MICRO
+    expected_currency: USD
+    expected_leverage: 1000
+    secret_ref: xm-demo-lab.password

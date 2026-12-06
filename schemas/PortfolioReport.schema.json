@@ -114,6 +114,14 @@
       "title": "DataOrigin",
       "type": "string"
     },
+    "ExperimentMode": {
+      "enum": [
+        "CONTROLLED_COMPARISON",
+        "FREE_RESEARCH"
+      ],
+      "title": "ExperimentMode",
+      "type": "string"
+    },
     "TradingExperimentResult": {
       "additionalProperties": false,
       "description": "Résultat d'une expérience sur la période, tiré de son registre (``MandateLedgerState``, ``CycleClosure``).",
@@ -127,6 +135,13 @@
         },
         "approach": {
           "$ref": "#/$defs/Approach"
+        },
+        "campaign_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Campaign Id",
+          "type": "string"
         },
         "capital_reference": {
           "anyOf": [
@@ -210,6 +225,9 @@
           ],
           "title": "Max Drawdown"
         },
+        "mode": {
+          "$ref": "#/$defs/ExperimentMode"
+        },
         "trades": {
           "minimum": 0,
           "title": "Trades",
@@ -240,6 +258,8 @@
       },
       "required": [
         "experiment_id",
+        "campaign_id",
+        "mode",
         "approach",
         "mandate_id",
         "account_ref",

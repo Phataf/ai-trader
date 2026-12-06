@@ -10,10 +10,17 @@ un coût **partagé** (``SHARED`` : VPS, sauvegardes, données communes) n'est a
 fois, au niveau du projet. Total des coûts = coûts directs + coûts partagés, chaque écriture une seule fois. Les coûts
 de transaction (spread, commissions, swaps, glissement) restent dans le résultat de trading de chaque expérience et ne
 sont pas repris ici.
+
+Campagnes (ADR 0031) : une **comparaison contrôlée** met A, B et C dans des conditions identiques (mandats égaux hors
+approche, compte et stratégie propre) ; une **recherche libre** expérimente d'autres configurations sur des comptes
+isolés. Les résultats d'une campagne ne sont jamais mélangés avec ceux d'une autre : un rapport consolidé porte sur une
+seule campagne, donc un seul mode.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated
@@ -27,10 +34,13 @@ from .base import (
     FiniteDecimal,
     NonNegativeDecimal,
     PositiveDecimal,
+    Sha256Hex,
     ShortText,
     Slug,
     UtcDatetime,
+    Version,
 )
+from .control import Mandate
 from .enums import Approach, DataOrigin
 
 
@@ -40,6 +50,112 @@ class CostCategory(StrEnum):
     SUBSCRIPTION = "SUBSCRIPTION"  # données et sources
     AI_MODEL = "AI_MODEL"  # passerelle de modèles : jetons, appels
     INFRASTRUCTURE = "INFRASTRUCTURE"  # VPS, sauvegardes, supervision, réseau
+
+
+class ExperimentMode(StrEnum):
+    CONTROLLED_COMPARISON = "CONTROLLED_COMPARISON"  # A, B, C dans des conditions identiques
+    FREE_RESEARCH = "FREE_RESEARCH"  # configurations libres, comptes isolés, résultats jamais mélangés
+
+
+COMPARED_APPROACHES: tuple[Approach, ...] = (Approach.DETERMINISTIC, Approach.HYBRID, Approach.AGENT)
+
+MANDATE_FIELDS_FREE_IN_COMPARISON = frozenset(
+    {
+        "mandate_id",
+        "version",
+        "supersedes_version",
+        "issued_at",
+        "account_refs",
+        "allowed_approaches",
+        "allowed_strategies",
+        "qualification_certificate_ids",
+    }
+)
+"""Champs d'un mandat qui peuvent différer dans une comparaison contrôlée : identité, compte, approche et stratégies
+propres. Tout le reste (capital, budget, limites de risque, marge, positions, exposition, univers, détention, horaires,
+cycle, objectifs, dimensionnement, reporting, gardien, validité) doit être identique."""
+
+
+def mandate_comparability_differences(mandates: Sequence[Mandate]) -> tuple[str, ...]:
+    """Champs qui empêchent une comparaison contrôlée entre ces mandats (vide = conditions identiques)."""
+    if len(mandates) < 2:
+        return ()
+    dumps = [m.model_dump(mode="json", exclude=set(MANDATE_FIELDS_FREE_IN_COMPARISON)) for m in mandates]
+    return tuple(sorted(k for k in dumps[0] if any(d[k] != dumps[0][k] for d in dumps[1:])))
+
+
+class CampaignParticipant(ContractModel):
+    """Un trader d'une campagne : approche, compte, mandat exact et empreinte de sa configuration (traçabilité)."""
+
+    participant_id: Slug  # trader-a, trader-b, trader-c, lab-xxx
+    approach: Approach
+    account_ref: AccountRef
+    mandate_id: Slug
+    mandate_version: Annotated[int, Field(ge=1)]
+    config_sha256: Sha256Hex | None = None  # stratégie ou configuration de l'agent, figée pour la campagne
+
+
+class ExperimentCampaign(ContractModel):
+    """Campagne d'expérimentation en démo : mode, période, conditions communes et participants, versionnée."""
+
+    campaign_id: Slug
+    version: Annotated[int, Field(ge=1)]
+    mode: ExperimentMode
+    title: ShortText
+    starts_at: UtcDatetime
+    ends_at: UtcDatetime | None = None
+    account_type: Slug  # type de compte XM commun, par exemple ultra-low-micro
+    cost_model_version: Version  # hypothèses de coûts d'exécution communes
+    evaluation_windows_sha256: Sha256Hex  # fenêtres d'évaluation communes (config/control/evaluation_windows.yaml)
+    participants: Annotated[tuple[CampaignParticipant, ...], Field(min_length=1)]
+    data_origin: DataOrigin = DataOrigin.XM_DEMO
+
+    @model_validator(mode="after")
+    def _coherence(self) -> ExperimentCampaign:
+        if self.ends_at is not None and self.ends_at <= self.starts_at:
+            raise ValueError("ends_at doit suivre starts_at")
+        if self.data_origin is not DataOrigin.XM_DEMO:
+            raise ValueError("une campagne d'expérimentation se déroule en démo")
+        ids = [p.participant_id for p in self.participants]
+        accounts = [p.account_ref for p in self.participants]
+        if len(ids) != len(set(ids)) or len(accounts) != len(set(accounts)):
+            raise ValueError("chaque participant a son identifiant et son propre compte")
+        approaches = [p.approach for p in self.participants]
+        if Approach.ACCEPTANCE_TEST in approaches:
+            raise ValueError("les ordres de recette ne participent à aucune campagne")
+        if self.mode is ExperimentMode.CONTROLLED_COMPARISON and sorted(approaches) != sorted(COMPARED_APPROACHES):
+            raise ValueError("une comparaison contrôlée réunit exactement A (déterministe), B (hybride) et C (agent)")
+        return self
+
+    def overlaps(self, other: ExperimentCampaign) -> bool:
+        far = datetime.max.replace(tzinfo=UTC)
+        return self.starts_at < (other.ends_at or far) and other.starts_at < (self.ends_at or far)
+
+
+def campaign_refusals(campaigns: Sequence[ExperimentCampaign], mandates: Sequence[Mandate]) -> tuple[str, ...]:
+    """Motifs de refus d'un ensemble de campagnes (vide = admis) : isolement des comptes entre campagnes simultanées,
+    mandats cités présents et cohérents, conditions identiques dans une comparaison contrôlée."""
+    reasons: list[str] = []
+    by_key = {(m.mandate_id, m.version): m for m in mandates}
+    for i, a in enumerate(campaigns):
+        for b in campaigns[i + 1 :]:
+            shared = {p.account_ref for p in a.participants} & {p.account_ref for p in b.participants}
+            if shared and a.overlaps(b):
+                reasons.append(f"comptes partagés entre campagnes simultanées : {a.campaign_id} et {b.campaign_id}")
+        cited: list[Mandate] = []
+        for p in a.participants:
+            m = by_key.get((p.mandate_id, p.mandate_version))
+            if m is None:
+                reasons.append(f"{a.campaign_id} : mandat {p.mandate_id} v{p.mandate_version} introuvable")
+                continue
+            if m.account_refs != (p.account_ref,) or m.allowed_approaches != (p.approach,):
+                reasons.append(f"{a.campaign_id} : le mandat {p.mandate_id} ne vise pas ce compte ou cette approche")
+            cited.append(m)
+        if a.mode is ExperimentMode.CONTROLLED_COMPARISON:
+            diff = mandate_comparability_differences(cited)
+            if diff:
+                reasons.append(f"{a.campaign_id} : conditions différentes ({', '.join(diff)})")
+    return tuple(reasons)
 
 
 class CostScope(StrEnum):
@@ -72,7 +188,9 @@ class CostEntry(ContractModel):
 class TradingExperimentResult(ContractModel):
     """Résultat d'une expérience sur la période, tiré de son registre (``MandateLedgerState``, ``CycleClosure``)."""
 
-    experiment_id: Slug  # par exemple trader-a, trader-b, trader-c
+    experiment_id: Slug  # participant : par exemple trader-a, trader-b, trader-c
+    campaign_id: Slug
+    mode: ExperimentMode
     approach: Approach
     mandate_id: Slug
     account_ref: AccountRef
@@ -108,6 +226,14 @@ class PortfolioReport(ContractModel):
     @property
     def data_origin(self) -> DataOrigin:
         return self.experiments[0].data_origin
+
+    @property
+    def campaign_id(self) -> str:
+        return self.experiments[0].campaign_id
+
+    @property
+    def mode(self) -> ExperimentMode:
+        return self.experiments[0].mode
 
     @property
     def trading_result(self) -> Decimal:
@@ -148,6 +274,8 @@ class PortfolioReport(ContractModel):
             raise ValueError("chaque expérience a son propre compte")
         if len({e.data_origin for e in self.experiments}) != 1:
             raise ValueError("un rapport consolidé ne mélange pas les provenances")
+        if len({(e.campaign_id, e.mode) for e in self.experiments}) != 1:
+            raise ValueError("un rapport consolidé porte sur une seule campagne : jamais de mélange des modes")
         cost_ids = [c.cost_id for c in self.costs]
         if len(cost_ids) != len(set(cost_ids)):
             raise ValueError("une écriture de coût n'est comptée qu'une fois")

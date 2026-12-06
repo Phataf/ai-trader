@@ -34,6 +34,7 @@ Format : contexte, décision, conséquences, alternatives écartées. Une ADR ac
 | 0028 | [Comportement à l'objectif atteint et aux limites de perte](0028-objectifs-atteints-et-limites-de-perte.md) | Acceptée |
 | 0029 | [Environnement de développement local](0029-environnement-de-developpement-local.md) | Acceptée |
 | 0030 | [Expériences indépendantes, budget global de perte du réel et vue consolidée](0030-experiences-independantes-budget-global-du-reel-et-vue-consolidee.md) | Acceptée |
+| 0031 | [Comparaison contrôlée A/B/C et recherche libre en démo](0031-comparaison-controlee-et-recherche-libre-en-demo.md) | Proposée (acceptation à la fin du jalon 1.1) |
 
 Les numéros 0026 à 0029 ont été reconstitués lors de la reprise sur le poste local : le texte d'origine d'une ADR 0026
 mentionnée par l'audit en ligne n'a jamais été transmis (`docs/reports/2026-12-06-audit-claude-code-online.md`).

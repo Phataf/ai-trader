@@ -1,0 +1,17 @@
+# Recherche libre en démo (ADR 0031) : configurations, stratégies et paramètres différents, sur un compte isolé et
+# identifié, jamais partagé avec une campagne simultanée. Résultats rapportés à part, jamais mélangés avec la
+# comparaison contrôlée. Le mandat cité (non fourni ici) est signé comme tout mandat de démo.
+campaign_id: lab-2027q1
+version: 1
+mode: FREE_RESEARCH
+title: "Recherche libre du laboratoire, premier trimestre 2027"
+starts_at: "2027-01-04T00:00:00Z"
+account_type: ultra-low-micro
+cost_model_version: "1.0.0"
+evaluation_windows_sha256: "3737233867d6d0b024369e9f41f6aa059fd7dd368af0c565ec1042122de45d08"
+participants:
+  - participant_id: lab-explore
+    approach: HYBRID
+    account_ref: xm-demo-lab
+    mandate_id: lab-demo
+    mandate_version: 1

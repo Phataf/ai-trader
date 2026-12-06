@@ -19,6 +19,7 @@ from traderia.core.contracts import (
     CostEntry,
     CostScope,
     DataOrigin,
+    ExperimentMode,
     GlobalLossBudget,
     GlobalLossBudgetState,
     LossBudget,
@@ -214,6 +215,8 @@ def cost(amount: str, scope: CostScope, experiment: str | None = None, **over: A
 def result(experiment: str, account: str, approach: Approach, pnl: str, direct: str = "0", **over: Any) -> Any:
     base: dict[str, Any] = dict(
         experiment_id=experiment,
+        campaign_id="cc-2027q1",
+        mode=ExperimentMode.CONTROLLED_COMPARISON,
         approach=approach,
         mandate_id=f"{experiment}-mandate",
         account_ref=account,
@@ -324,3 +327,12 @@ def test_report_never_mixes_demo_and_real_nor_shares_accounts() -> None:
         report((a, a), ())
     with pytest.raises(ValidationError, match="ordre attendu"):
         PortfolioReport(report_id=uuid4(), generated_at=START, period_start=START, period_end=NOW, experiments=(b,))
+
+
+def test_report_never_mixes_campaigns_or_modes() -> None:
+    a, _, _ = abc(direct_c="0")
+    lab = result("lab-x", "xm-demo-lab", Approach.HYBRID, "3", campaign_id="lab", mode=ExperimentMode.FREE_RESEARCH)
+    with pytest.raises(ValidationError, match="seule campagne"):
+        report((a, lab), ())
+    r = report((a,), ())
+    assert (r.campaign_id, r.mode) == ("cc-2027q1", ExperimentMode.CONTROLLED_COMPARISON)
