@@ -1,0 +1,153 @@
+# PostgreSQL 16 du projet : démarrage, arrêt, sauvegarde, restauration, vérification
+
+Jalon 1.2. Conteneur Docker `traderia-pg16`, port `127.0.0.1:5434`, volume `traderia-dev_traderia-pg16-data`, image
+`postgres:16.15` épinglée par empreinte, 1 Go de mémoire et 2 processeurs au plus (`ops/dev/docker-compose.yml`).
+Le service PostgreSQL 18 du poste (port 5432) et les conteneurs des autres projets ne sont ni utilisés ni modifiés.
+
+Toutes les commandes se lancent depuis la racine du dépôt, dans une console **non élevée** du propriétaire. Aucun mot
+de passe n'est saisi, affiché ou écrit : chacun est dans le coffre du compte (secrets `db.<rôle>`).
+
+## 1. Première installation (faite le 2026-12-06)
+
+```powershell
+uv run traderia db secrets-init
+```
+
+```powershell
+uv run traderia db up
+```
+
+```powershell
+uv run traderia db migrate
+```
+
+- `secrets-init` crée un mot de passe aléatoire par rôle sans secret (`db.traderia` pour l'administration,
+  `db.tia-exec`, `db.tia-control`, …) ; un secret existant est conservé.
+- `up` refuse de démarrer si le port 5434 est tenu par autre chose que le conteneur du projet, puis attend l'état
+  `healthy`. Le mot de passe d'administration passe seulement par l'environnement du processus `docker compose`.
+- `migrate` applique les migrations (révision `0001`) puis ouvre la connexion des sept rôles de service.
+
+## 2. Démarrage, arrêt, état
+
+```powershell
+uv run traderia db up
+```
+
+```powershell
+uv run traderia db status
+```
+
+```powershell
+uv run traderia db stop
+```
+
+`stop` arrête le conteneur ; le volume et les données restent. Aucune commande du projet n'efface le volume
+(`docker compose down -v` n'est jamais lancé sans accord du propriétaire). Après un `wsl --shutdown` ou un
+redémarrage de Docker Desktop, relancer `db up` (le conteneur ne redémarre pas seul : `restart: "no"`).
+
+## 3. Rôles et droits (moindre privilège, AC1-06)
+
+| Rôle | Écrit | Lit |
+| --- | --- | --- |
+| `tia_owner` (sans connexion) | propriétaire des objets ; même lui ne peut ni modifier ni vider une table en ajout seul | — |
+| `tia_strategy`, `tia_agent` | intentions | tout `tia` ; schéma `lab` pour `tia_agent` |
+| `tia_control` | décisions, commandes, registre comptable, cycles, registres de documents, budget global, expériences | tout `tia` |
+| `tia_exec` | comptes rendus, transactions, positions, comptes, spécifications, horloge, calendrier, marge | tout `tia` |
+| `tia_lab` | schéma `lab` | données utiles à la recherche, jamais intentions, décisions, commandes, registre comptable ni registres de documents |
+| `tia_ops` | alertes, coûts, rapports, points de contrôle | tout `tia`, schéma `lab` |
+| `tia_ui` | rien | tout `tia`, schéma `lab` |
+
+Matrice de référence : `src/traderia/storage/db/roles.py`, appliquée par la migration et vérifiée par
+`tests/integration/test_pg_schema.py`. Les tables en ajout seul refusent `UPDATE`, `DELETE` et `TRUNCATE` à tous (droits
+et déclencheurs) ; les files et l'état des services sont limités colonne par colonne et ligne par ligne. Second
+verrou du réel : les tables d'ordres et de comptes n'acceptent que `mode = 'DEMO'` et aucune provenance `XM_REAL`.
+
+## 4. Sauvegarde
+
+Le dossier de sauvegarde doit être **hors de tout dépôt git** (refus sinon) et, de préférence, sur un autre support.
+
+```powershell
+uv run traderia db backup --out D:\TraderIA-Sauvegardes\pg
+```
+
+- `pg_dump` du conteneur (format personnalisé), fichier `traderia_dev-<horodatage>.dump`, empreinte SHA-256 et
+  manifeste `…manifest.json` (révision du schéma, tête de chaque chaîne et de chaque registre comptable).
+- Une sauvegarde existante n'est jamais écrasée ni supprimée ; la rétention est une décision du propriétaire.
+- Une copie interrompue reste en `.partial` et n'est jamais présentée comme une sauvegarde.
+
+**Constat du 2026-12-06** : le dossier de profil `C:\Users\Administrateur` contient un dépôt git (lié à Epicure). Tant
+qu'il est en place, tout dossier sous le profil (Bureau, Documents, dossier temporaire) est vu comme « dans un dépôt
+git » et refusé. Choisir un dossier hors du profil, ou neutraliser ce dépôt (`docs/runbook/cle-proprietaire.md` §6).
+
+Données de marché Parquet : fichiers en ajout seul, jamais réécrits sauf par la fusion quotidienne (qui conserve le
+nom des fichiers fusionnés dans les métadonnées). Les copier tels quels avec le dossier de sauvegarde, par exemple :
+
+```powershell
+robocopy D:\TraderIA-Data\market D:\TraderIA-Sauvegardes\market /E /XO /R:1 /W:1
+```
+
+## 5. Points de contrôle signés (ADR 0033)
+
+Seul moyen de détecter la restauration d'une sauvegarde **antérieure** (par exemple un budget de perte consommé
+remis à zéro). Une fois, créer la clé de signature (privée dans le coffre, publique dans `config/keys/checkpoint/`) :
+
+```powershell
+uv run traderia db ckpt-keygen --key-id ckpt-2026-12
+```
+
+Puis, chaque jour et après chaque événement critique (au jalon 1.10, par une tâche planifiée), déposer les points de
+contrôle sur au moins un support distinct du poste (clé USB, autre disque, partage de sauvegarde) :
+
+```powershell
+uv run traderia db checkpoint --key-id ckpt-2026-12 --sink E:\TraderIA-Points
+```
+
+Un dépôt refuse un point de contrôle en recul : si la base a été ramenée à un état antérieur, la commande échoue.
+Limite assumée : la clé `ckpt` est sur le poste ; un attaquant qui la détient peut signer de **nouveaux** points de
+contrôle, mais ne peut pas modifier ceux déjà déposés hors du poste.
+
+## 6. Vérification
+
+```powershell
+uv run traderia db verify --sink E:\TraderIA-Points
+```
+
+Vérifie, en lecture seule : l'empreinte de chaque contrat, chaque chaîne (registres, budget global, audit, journal des
+points de contrôle), chaque registre comptable, puis la concordance avec les points de contrôle extérieurs. Code de
+sortie 2 au moindre problème (échec fermé) : ne pas reprendre l'activité, prévenir le propriétaire.
+
+## 7. Restauration
+
+Toujours dans une base **neuve**, jamais par-dessus la base en service ; l'empreinte est vérifiée avant tout ; une
+restauration interrompue ne laisse aucune donnée partielle (une seule transaction).
+
+```powershell
+uv run traderia db restore D:\TraderIA-Sauvegardes\pg\traderia_dev-20261207T180000Z.manifest.json --into traderia_restore_20261207
+```
+
+```powershell
+uv run traderia db verify --database traderia_restore_20261207 --manifest D:\TraderIA-Sauvegardes\pg\traderia_dev-20261207T180000Z.manifest.json --sink E:\TraderIA-Points
+```
+
+Si la vérification signale un point de contrôle extérieur plus récent que la base restaurée, la sauvegarde est
+antérieure à l'état connu : ne pas basculer, chercher une sauvegarde plus récente. La bascule (renommer les bases,
+changer `database` dans `config/storage/database.yaml`) est un geste du propriétaire, services arrêtés. Une base de
+restauration abandonnée se supprime seulement sur décision du propriétaire.
+
+## 8. Import des registres fichiers du jalon 1.1
+
+Une seule fois par registre, services arrêtés. L'import est **identique** (mêmes empreintes), revérifie chaque
+enveloppe signée avant toute écriture, peut être relancé après une interruption, puis marque le fichier
+(`…migrated.json`) et le passe en lecture seule : il n'est plus une source de vérité et tout service qui l'ouvrirait
+échoue au lieu de repartir d'un registre vide.
+
+```powershell
+uv run traderia db import-chain --file D:\TraderIA-Data\registry\mandates.jsonl --table document_registry --stream control.mandates
+```
+
+## 9. Tests d'intégration
+
+`uv run pytest -m integration` crée une base jetable `traderia_test_<aléa>` dans le conteneur, y applique les
+migrations, puis la supprime : plusieurs worktrees peuvent lancer leurs tests en même temps sur le même conteneur. Sans
+conteneur ou sans secret, ces tests sont ignorés localement ; en CI (job `integration-pg`), une base absente est un
+échec.

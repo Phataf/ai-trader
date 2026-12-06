@@ -1,5 +1,29 @@
 # Journal des modifications
 
+## [Non publié] — jalon 1.2 du lot 1
+
+- PostgreSQL 16 en Docker (`traderia-pg16`, `127.0.0.1:5434`, volume dédié, image épinglée par empreinte, 1 Go,
+  2 processeurs), à côté de PostgreSQL 18, inchangé. Commandes `traderia db secrets-init/up/stop/status/migrate`.
+- Schéma `0001` (Alembic) : 36 tables en ajout seul, protégées par déclencheurs même contre le propriétaire du
+  schéma ; contraintes `mode = 'DEMO'` et `data_origin` jamais `XM_REAL` ; rôle propriétaire sans connexion et
+  sept rôles de service en moindre privilège ; sécurité au niveau des lignes sur les files et les états de service.
+- Flux chaînés sur PostgreSQL (`PgChainedStream`), enregistrements identiques octet pour octet à la version fichier ;
+  registres anti-rejeu, budget global et audit portés ; import des chaînes du 1.1, reprenable, avec revérification
+  des signatures ; fichier importé marqué, en lecture seule et refusé (une seule source de vérité).
+- `ContractStore` : 26 contrats, idempotence par empreinte (conflit refusé), intégrité référentielle, journal des
+  transactions chaîné par compte et mandat, caractéristiques et calendrier lus « à date ».
+- Files `PgQueue` : livraison au moins une fois, baux avec jeton, reprise déterministe, lettres mortes, boîte
+  d'envoi transactionnelle, `LISTEN/NOTIFY`. Ces garanties ne valent pas « au plus une fois » chez XM.
+- Données de marché : Parquet (référence) et DuckDB (vues dérivées), `available_at` contre le biais d'anticipation,
+  origines toujours nommées, compactage des jours clos.
+- Sauvegarde (`pg_dump` avec manifeste et empreinte), restauration dans une nouvelle base seulement, vérification
+  d'intégrité contre des points de contrôle externes signés (Ed25519) ; remise à zéro d'un budget de perte détectée.
+  Commandes `traderia db backup/restore/verify/checkpoint/ckpt-keygen/import-chain`.
+- ADR 0033 acceptée.
+- CI : job `integration-pg` (PostgreSQL 16 épinglé, échec si la base manque).
+- Runbook `docs/runbook/postgresql.md` ; prompts des chantiers parallèles `prompts/CHANTIER-1` à `CHANTIER-4` ;
+  rapport `docs/reports/jalon-1.2.md`.
+
 ## [Non publié] — jalon 1.1 du lot 1
 
 - Mandats de démo A, B et C harmonisés : conditions initiales communes, seule l'intelligence de décision diffère.
@@ -23,8 +47,7 @@
 - Coffre : droits NTFS posés par l'API Windows native et relus (échec fermé) ; répertoire ouvert à d'autres comptes
   refusé.
 - Journaux chaînés : point de contrôle externe `seq:empreinte` (`traderia audit verify --checkpoint`), seul moyen de
-  détecter la restauration d'un état ancien ; garanties, limites et sources de vérité du jalon 1.2 (ADR 0033,
-  proposée).
+  détecter la restauration d'un état ancien ; garanties, limites et sources de vérité du jalon 1.2 (ADR 0033).
 - `traderia keys check` (correspondance d'une clé restaurée) ; empreinte SHA-256 de la clé publique affichée.
   Procédure de la clé du propriétaire : `docs/runbook/cle-proprietaire.md`.
 - Tests : capture automatique des échecs, avec sorties rédigées, en local et en artefact de CI ; reprises de

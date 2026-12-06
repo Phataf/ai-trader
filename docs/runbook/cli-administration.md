@@ -77,3 +77,8 @@ uv run traderia config check
   SHA-256 à comparer au papier (`cle-proprietaire.md`).
 - `config check` charge les fenêtres d'évaluation (refus sous un plancher), `compliance.yaml`, les mandats de démo
   d'exemple et les clés publiques, et refuse toute configuration dans `config/real`.
+
+## Base de données (jalon 1.2)
+
+Commandes `traderia db` (`secrets-init`, `up`, `stop`, `status`, `migrate`, `backup`, `restore`, `verify`, `checkpoint`,
+`ckpt-keygen`, `import-chain`) : voir `postgresql.md`. Aucun mot de passe en argument ni dans git.
