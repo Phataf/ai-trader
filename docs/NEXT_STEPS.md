@@ -10,8 +10,11 @@ Les étapes propres à chaque chantier sont dans `docs/chantiers/etat-chantier-N
 - **Propriétaire** : fusionner la PR de coordination `coord/acceptation-adr-0034-0035`, puis la PR 2.1 quand ses
   quatre contrôles sont verts. Décider du sort de l'historique FTMO : la recommandation est de le refuser
   (`docs/reports/2026-12-06-droits-historique-ftmo.md`).
-- **Chantier 2** : ajouts ADR 0035 § 2.5 (segment scellé décrit par son contenu) et § 2.6 (nature de l'affirmation
-  `MARKET` / `TECHNICAL` / `SYNTHETIC`) ; suite complète ; PR 2.1. Il poursuit sans l'historique FTMO.
+- **Chantier 2** : PR n°13 (jalon 2.1) ouverte, contrôles en cours. Ensuite 2.2 : registre global des échantillons
+  scellés, schéma de la migration `0002` soumis à la coordination avant écriture. Il poursuit sans l'historique FTMO.
+- **Propriétaire, précision à confirmer (ADR 0035 § 2.5)** : même marché et même période sur un autre flux de prix
+  (par exemple l'or chez XM et chez un autre courtier) = chevauchement, refusé pour toute confirmation `MARKET`.
+  C'est plus strict que le texte ; la coordination est favorable.
 - **Coordination** : contrats v2 de l'ADR 0034 (sept contrats, compatibilité, garde des tests, test de vérification
   des documents v1 signés). PR dédiée avant le code de traduction du jalon 1.4. Puis `docs/contracts/README.md`
   après la fusion de la PR 2.1, puis migration `0003` après `0002`.

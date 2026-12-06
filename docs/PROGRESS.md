@@ -12,7 +12,7 @@
 | CI de `main` | Verte sur `81ec0c9` (quatre contrôles requis). **Contrôles intégrés exécutés par la coordination sur `81ec0c9`** : `pytest -m "not demo"` 704 réussis, 1 ignoré (refus hors Windows) ; ruff, format, mypy strict (128 fichiers), lint-imports (9 contrats) verts ; schémas inchangés après export |
 | Protection de `main` | Ensemble `main-protegee` : quatre contrôles requis (`quality` Linux et Windows, `secrets-scan`, `integration-pg`), PR obligatoire, branche à jour, ni force-push ni suppression |
 | Session de coordination | Dépôt principal ; branche `coord/acceptation-adr-0034-0035` (acceptation des ADR, règles de migration, droits FTMO, préparation du chantier 3) |
-| Chantiers | **Chantier 1** : 1.3 fusionné, 1.4 en préparation (`lot1/jalon-1.4`). **Chantier 2** : 2.1 rebasé sur `81ec0c9`, ajouts ADR 0035 § 2.5 et § 2.6 en cours, PR à ouvrir. **Chantier 3** : préparé (worktree sur `81ec0c9`, points de coordination M1 à R2), démarrage après la PR 2.1 sur vérification de la mémoire. Chantier 4 : préparé |
+| Chantiers | **Chantier 1** : 1.3 fusionné, 1.4 en préparation (`lot1/jalon-1.4`). **Chantier 2** : **PR n°13 ouverte** (jalon 2.1, `7805606`) : contrats `lab` gelés, ajouts ADR 0035 § 2.5 et § 2.6, `traderia.lab.data` ; résultat annoncé par le chantier 895 réussis, 1 ignoré, à vérifier sur `main` après fusion. **Chantier 3** : préparé (worktree sur `81ec0c9`, points de coordination M1 à R2), démarrage après la PR 2.1 sur vérification de la mémoire. Chantier 4 : préparé |
 | Visibilité | Dépôt **public**. Cible : GitHub Pro, puis dépôt privé ; aucun changement sans confirmation du propriétaire |
 | PostgreSQL 16 | Conteneur `traderia-pg16` en marche (127.0.0.1:5434), base `traderia_dev` en révision `0001` |
 | Prochain point d'arrêt | PR 2.1 (fusion par le propriétaire) ; contrats v2 de l'ADR 0034 (coordination) avant le code de traduction du jalon 1.4 ; ouverture du chantier 3 ; actions du propriétaire (S2, clé, MT5 : `docs/NEXT_STEPS.md`) |
@@ -30,7 +30,7 @@
 | 1.2 Stockage | **Fusionné (PR n°7) — jalon clos** |
 | 1.3 Port courtier, double de test, provenance | **Fusionné (PR n°11, `81ec0c9`)** ; contrôles intégrés vérifiés sur `main` |
 | 1.4 à 1.12 | Chantier 1 (`lot1/jalon-1.4`, worktree `tia-lot1`) ; 1.4 en préparation |
-| Lot 2 (2.1 à 2.8) | Chantier 2 (`lot2/jalon-2.1`, worktree `tia-lab`) ; 2.1 en cours (contrats `lab` à geler, ADR 0035 acceptée) ; migration `0002` réservée pour 2.2 |
+| Lot 2 (2.1 à 2.8) | Chantier 2 (worktree `tia-lab`) ; 2.1 en PR n°13 (contrats `lab` gelés en v1 à la fusion) ; migration `0002` réservée pour 2.2, schéma soumis à la coordination avant écriture |
 | Lot 3 (3.1 à 3.8) | Chantier 3 (`lot3/jalon-3.1`, worktree `tia-intelligence`) ; démarrage progressif |
 | Lot 4 (4.1 à 4.7) | Chantier 4 (`lot4/jalon-4.1`, worktree `tia-interface`) ; démarrage progressif |
 | Lots 5 à 8 | Après les portes ; attribution : `docs/chantiers/COORDINATION.md` §1 |
