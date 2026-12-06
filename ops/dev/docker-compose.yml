@@ -1,21 +1,24 @@
 # PostgreSQL 16 pour le développement et les tests d'intégration sur le poste local (ADR 0029).
 #
-# - Écoute sur 127.0.0.1:5433 uniquement : le service PostgreSQL 18 déjà installé garde son port ; il n'est ni modifié
-#   ni utilisé par le projet.
+# - Écoute sur 127.0.0.1 uniquement, port 5434 par défaut (variable TRADERIA_PG_PORT) : 5432 est pris par le service
+#   PostgreSQL 18 (et déclaré par un autre projet), 5433 est déclaré par le projet Epicure (constat du 2026-12-06,
+#   docs/runbook/install-poste-dev.md §3). PostgreSQL 18 n'est ni modifié ni utilisé par le projet.
 # - Mot de passe : variable d'environnement TRADERIA_PG_PASSWORD, saisie par le propriétaire dans sa session ; jamais
 #   écrite dans le dépôt, un fichier .env versionné ou un journal. Sans elle, docker compose refuse de démarrer.
-# - Ressources limitées pour un poste de 16 Go : 512 Mo de mémoire, 1 processeur.
+# - Ressources plafonnées pour un poste de 16 Go : 1 Go de mémoire, 2 processeurs (plafonds, pas des réservations).
+# - Nom de projet, conteneur et volume propres à traderia : aucun objet d'un autre projet n'est touché.
 # - Démarrage : docker compose -f ops/dev/docker-compose.yml up -d ; arrêt : ... stop (les données restent dans le
 #   volume nommé ; « down -v » les efface et n'est jamais lancé sans accord).
 name: traderia-dev
 
 services:
   postgres:
-    image: postgres:16  # à épingler par empreinte (postgres:16@sha256:...) après le premier téléchargement vérifié
+    # image officielle Docker Hub, épinglée par empreinte (déjà présente sur le poste : aucun téléchargement)
+    image: postgres:16.15@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657
     container_name: traderia-pg16
     restart: "no"
     ports:
-      - "127.0.0.1:5433:5432"
+      - "127.0.0.1:${TRADERIA_PG_PORT:-5434}:5432"
     environment:
       POSTGRES_USER: traderia
       POSTGRES_DB: traderia_dev
@@ -33,8 +36,8 @@ services:
       - max_connections=40
       - -c
       - timezone=UTC
-    mem_limit: 512m
-    cpus: 1.0
+    mem_limit: 1g
+    cpus: 2.0
     shm_size: 128m
     volumes:
       - traderia-pg16-data:/var/lib/postgresql/data

@@ -34,6 +34,20 @@ intégrées avant le gel. En attente de validation au point d'arrêt du jalon 1.
   critiques ; ruff 0.17.6 aligné entre `uv.lock` et pré-commit ; `.gitleaks.toml`.
 - Documentation : ADR 0022 à 0029, contrats, référence (§8), roadmap (dépendances des jalons), tests, runbook
   (`install-poste-dev.md`, `xm-facts.md`), `docs/PROGRESS.md`, `docs/NEXT_STEPS.md`, rapport du jalon.
+- Revue avant gel (`docs/reports/2026-12-06-revue-avant-gel.md`) :
+  - rôle de clé imposé par type de document ;
+  - charge signée déjà canonique (malléabilité Unicode) ;
+  - `chain_hash` ;
+  - corrections du registre qui gardent leur famille (`corrected_kind`) et date effective jamais future ;
+  - commentaire d'ordre dérivé de `command_id` ;
+  - stop et objectif vérifiés au marché ;
+  - certificat limité au dimensionnement qualifié ;
+  - un seul compte par mandat réel ;
+  - 32 tests ajoutés.
+- Poste local :
+  - GitHub CLI 2.106.1 et Gitleaks 8.29.1 installés (empreintes vérifiées) ;
+  - PostgreSQL 16.15 de développement sur le port 5434, le port 5433 étant pris par un autre projet ;
+  - expériences S1 à S3 préparées, non exécutées.
 
 ## 0.2.0 — cycles configurables et horizons multiples (2026-12-06)
 

@@ -4,24 +4,27 @@ Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-06.
 
 ## Point d'arrêt en cours : gel des contrats (fin du jalon 1.0)
 
-Rien du jalon 1.1 ne commence avant la décision du propriétaire sur :
+Revue avant gel faite (`docs/reports/2026-12-06-revue-avant-gel.md`). Rien du jalon 1.1 ne commence avant :
 
-1. les contrats v1 (`FROZEN_V1`, 52 modèles) et les corrections C1 à C8 (`docs/reports/jalon-1.0.md`) ;
-2. les ADR 0022 à 0029 (statut « proposée ») : acceptation, ou corrections demandées ;
-3. l'ouverture de la PR `lot1/jalon-1.0-contrats` → `main` et la lecture du premier passage de la CI (Linux et
-   Windows, Gitleaks) ;
-4. le plan du jalon 1.1 ci-dessous.
+1. **le propriétaire** : `gh auth login` (connexion de GitHub CLI à son compte, dans un terminal) ;
+2. ouverture de la PR `lot1/jalon-1.0-contrats` → `main` (autorisée) et lecture du premier passage de la CI (Linux et
+   Windows, pytest, ruff, mypy, import-linter, Gitleaks, schémas, `uv.lock`, couverture) ; correction des anomalies
+   sans affaiblir les tests ;
+3. la décision du propriétaire sur les contrats v1, les ADR 0022 à 0029 et le plan du jalon 1.1.
 
 Après accord : statut des ADR à « acceptée », CHANGELOG « Non publié » → `0.3.0`, version du paquet 0.3.0, schémas
 inchangés (sinon nouvelle ADR), étiquette posée par le propriétaire après fusion.
 
 ## Questions en attente pour le propriétaire
 
-- Autorisez-vous l'installation de GitHub CLI et de Gitleaks par winget (procédure `docs/runbook/install-poste-dev.md`
-  §2) ?
-- Autorisez-vous le démarrage de PostgreSQL 16 dans Docker sur `127.0.0.1:5433` (§3), utile dès le jalon 1.2 ?
-- Souhaitez-vous appliquer la limite de mémoire WSL2 proposée (§4) ?
-- Installation du terminal MT5 de démo XM et de MetaEditor (§1) : nécessaire au jalon 1.4 (connecteur), pas avant.
+- Port de PostgreSQL 16 : 5434 au lieu de 5433 (pris par le projet Epicure) : accord ?
+- `.wslconfig` (global, partagé avec BRVM, ziga, Epicure, vision-plateforme) : proposition 6 Go, 4 processeurs,
+  2 Go d'échange et récupération automatique de la mémoire (`install-poste-dev.md` §4), ou les 4 Go indicatifs ?
+- Définition des expériences S1 à S3 reconstituée (`experiences-s1-s3.md`) : la confirmez-vous, ou disposez-vous du
+  texte d'origine ?
+- Mandats de démo à plusieurs comptes : un registre et un budget par compte (règle actuelle, ADR 0025), ou un budget
+  commun à tous les comptes du mandat ?
+- Installation du terminal MT5 de démo XM et de MetaEditor (§1) : nécessaire à S1 et au jalon 1.4, pas avant.
 
 ## Plan proposé du jalon 1.1 (configuration, coffre-fort, horloge, journaux, audit)
 

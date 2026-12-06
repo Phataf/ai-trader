@@ -13,6 +13,7 @@ développement (état au 2026-12-06).
 | Code | Hypothèse | Où | Conséquence si elle est fausse | Vérification prévue | État |
 | --- | --- | --- | --- | --- | --- |
 | H-ACC-01 | Les comptes MT5 de XM sont en couverture (`ACCOUNT_MARGIN_MODE = 2`) | `core/contracts/account.py` (`ALLOWED_MARGIN_MODES`) | Compte en compensation refusé (`MARGIN_MODE_NOT_ALLOWED`) ; la passerelle raisonne par ticket de position | Jalon 1.4, photographie du compte en démo | À vérifier |
+| H-ACC-02 | La devise des comptes de démo XM utilisés est l'USD : le registre est tenu dans la devise du compte et le budget de perte est exprimé en USD (`LossBudget.total_usd`) | `core/contracts/cycles.py`, `ledger.py` | Compte dans une autre devise refusé au démarrage, ou conversion explicite à décider par ADR | S1, étape 2 | À vérifier |
 | H-SYM-01 | Les séances de cotation et de négociation ne sont pas exposées par le paquet Python MetaTrader5 ; le gardien les exporte (`SymbolInfoSessionQuote`, `SymbolInfoSessionTrade`) | `core/contracts/market.py` (`sessions_source`) | Si le paquet les expose, le connecteur les lit directement ; le contrat ne change pas | Jalons 1.5 et 1.8 | À vérifier |
 | H-SYM-02 | La politique de remplissage RETURN n'a pas de drapeau dans `SYMBOL_FILLING_MODE` ; son usage se décide d'après le mode d'exécution et `order_check` | `core/contracts/market.py` (`FILLING_FLAGS`) | Choix du remplissage revu ; code de retour du refus consigné | Jalon 1.7, `order_check` par symbole | À vérifier |
 | H-RATE-01 | Les sous-limites par terminal et par compte de `config/compliance.yaml` sont assez prudentes pour XM | `config/compliance.yaml` | Limites resserrées par une nouvelle configuration revue | Jalon 1.5 (collecte) et recette | À vérifier |
@@ -36,4 +37,5 @@ développement (état au 2026-12-06).
 | Mode de compte rapporté (`ACCOUNT_TRADE_MODE`) pour un compte de démo XM | — | | | |
 | Expiration serveur des ordres en attente (`SYMBOL_EXPIRATION_MODE`) par symbole | — | | | |
 
-Les essais S1 à S3 réalisés sur le poste de développement seront refaits sur le VPS avant la recette.
+Les expériences S1 à S3 (`experiences-s1-s3.md`, non exécutées) seront faites sur le poste puis refaites sur le VPS
+avant la recette.
