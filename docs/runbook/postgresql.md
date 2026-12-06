@@ -75,9 +75,9 @@ uv run traderia db backup --out D:\TraderIA-Sauvegardes\pg
 - Une sauvegarde existante n'est jamais écrasée ni supprimée ; la rétention est une décision du propriétaire.
 - Une copie interrompue reste en `.partial` et n'est jamais présentée comme une sauvegarde.
 
-**Constat du 2026-12-06** : le dossier de profil `C:\Users\Administrateur` contient un dépôt git (lié à Epicure). Tant
-qu'il est en place, tout dossier sous le profil (Bureau, Documents, dossier temporaire) est vu comme « dans un dépôt
-git » et refusé. Choisir un dossier hors du profil, ou neutraliser ce dépôt (`docs/runbook/cle-proprietaire.md` §6).
+Le dépôt git qui couvrait tout le dossier de profil est neutralisé depuis le 2026-12-06
+(`docs/runbook/cle-proprietaire.md` §6) : les dossiers du profil sont de nouveau acceptés, sauf ceux qui sont
+eux-mêmes dans un dépôt (comme `ai-trader`).
 
 Données de marché Parquet : fichiers en ajout seul, jamais réécrits sauf par la fusion quotidienne (qui conserve le
 nom des fichiers fusionnés dans les métadonnées). Les copier tels quels avec le dossier de sauvegarde, par exemple :
@@ -99,22 +99,25 @@ Puis, chaque jour et après chaque événement critique (au jalon 1.10, par une 
 contrôle sur au moins un support distinct du poste (clé USB, autre disque, partage de sauvegarde) :
 
 ```powershell
-uv run traderia db checkpoint --key-id ckpt-2026-12 --sink E:\TraderIA-Points
+uv run traderia db checkpoint --key-id ckpt-2026-12 --sink D:\TraderIA-Points --offsite-sink E:\TraderIA-Points
 ```
 
 Un dépôt refuse un point de contrôle en recul : si la base a été ramenée à un état antérieur, la commande échoue.
-Limite assumée : la clé `ckpt` est sur le poste ; un attaquant qui la détient peut signer de **nouveaux** points de
-contrôle, mais ne peut pas modifier ceux déjà déposés hors du poste.
+Une signature valide ne prouve pas la fraîcheur : au moins un dépôt **indépendant** (`--offsite-sink`) récent est
+exigé par la vérification. Conservation, clé, fréquence, détection d'un point de contrôle ancien ou absent,
+rotation et reprise après incident : `docs/runbook/points-de-controle.md`.
 
 ## 6. Vérification
 
 ```powershell
-uv run traderia db verify --sink E:\TraderIA-Points
+uv run traderia db verify --sink D:\TraderIA-Points --offsite-sink E:\TraderIA-Points
 ```
 
 Vérifie, en lecture seule : l'empreinte de chaque contrat, chaque chaîne (registres, budget global, audit, journal des
-points de contrôle), chaque registre comptable, puis la concordance avec les points de contrôle extérieurs. Code de
-sortie 2 au moindre problème (échec fermé) : ne pas reprendre l'activité, prévenir le propriétaire.
+points de contrôle), chaque registre comptable, chaque preuve de migration, la concordance avec les points de contrôle
+des dépôts (y compris les flux connus d'un dépôt mais absents de la base) et la fraîcheur du dépôt indépendant
+(`config/storage/checkpoints.yaml`). Code de sortie 2 au moindre problème (échec fermé) : nouvelles prises de risque
+interdites, prévenir le propriétaire.
 
 ## 7. Restauration
 
@@ -126,7 +129,7 @@ uv run traderia db restore D:\TraderIA-Sauvegardes\pg\traderia_dev-20261207T1800
 ```
 
 ```powershell
-uv run traderia db verify --database traderia_restore_20261207 --manifest D:\TraderIA-Sauvegardes\pg\traderia_dev-20261207T180000Z.manifest.json --sink E:\TraderIA-Points
+uv run traderia db verify --database traderia_restore_20261207 --manifest D:\TraderIA-Sauvegardes\pg\traderia_dev-20261207T180000Z.manifest.json --sink D:\TraderIA-Points --offsite-sink E:\TraderIA-Points
 ```
 
 Si la vérification signale un point de contrôle extérieur plus récent que la base restaurée, la sauvegarde est
@@ -136,14 +139,17 @@ restauration abandonnée se supprime seulement sur décision du propriétaire.
 
 ## 8. Import des registres fichiers du jalon 1.1
 
-Une seule fois par registre, services arrêtés. L'import est **identique** (mêmes empreintes), revérifie chaque
-enveloppe signée avant toute écriture, peut être relancé après une interruption, puis marque le fichier
-(`…migrated.json`) et le passe en lecture seule : il n'est plus une source de vérité et tout service qui l'ouvrirait
-échoue au lieu de repartir d'un registre vide.
+Une seule fois par registre, services arrêtés, clé `ckpt-` créée et dépôts branchés. L'import est **identique**
+(mêmes empreintes), revérifie chaque enveloppe signée avant toute écriture, peut être relancé après une interruption,
+puis : enregistrement final de migration dans le fichier, preuve dans `tia.chain_migrations`, points de contrôle
+signés `migration:…` et `pg:…`, marqueur `…migrated.json`, lecture seule. Le fichier n'est plus jamais une source de
+vérité ; un ancien registre restauré à sa place est refusé et jamais réimporté (ADR 0033, §4).
 
 ```powershell
-uv run traderia db import-chain --file D:\TraderIA-Data\registry\mandates.jsonl --table document_registry --stream control.mandates
+uv run traderia db import-chain --file D:\TraderIA-Data\registry\mandates.jsonl --category mandates --key-id ckpt-2026-12 --sink D:\TraderIA-Points --offsite-sink E:\TraderIA-Points
 ```
+
+Catégories : `mandates`, `global-budgets`, `loss-budget`, `audit`.
 
 ## 9. Tests d'intégration
 

@@ -46,6 +46,10 @@
           {
             "context": "secrets-scan",
             "integration_id": 15368
+          },
+          {
+            "context": "integration-pg",
+            "integration_id": 15368
           }
         ]
       }

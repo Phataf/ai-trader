@@ -21,3 +21,5 @@ Déjà disponibles :
   propriétaire, sauvegarde chiffrée hors ligne, restauration, perte), constat sur le dépôt git du dossier de profil.
 - `postgresql.md` : PostgreSQL 16 dans Docker (démarrage, arrêt, rôles, sauvegarde, points de contrôle, vérification,
   restauration, import des chaînes du 1.1, tests), jalon 1.2.
+- `points-de-controle.md` : points de contrôle signés (dépôts local et indépendant, clé, fréquence, fraîcheur,
+  vérification au démarrage et à la restauration, rotation, reprise après incident), jalon 1.2.
