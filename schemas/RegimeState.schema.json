@@ -1,0 +1,269 @@
+{
+  "$defs": {
+    "AssetClass": {
+      "enum": [
+        "FX_MAJOR",
+        "FX_MINOR",
+        "FX_EXOTIC",
+        "METAL",
+        "INDEX",
+        "ENERGY",
+        "CRYPTO",
+        "STOCK",
+        "OTHER"
+      ],
+      "title": "AssetClass",
+      "type": "string"
+    },
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "StrategyHorizon": {
+      "description": "Horizon d'une stratégie, choisi par l'agent dans les limites du mandat.",
+      "enum": [
+        "SCALP",
+        "INTRADAY",
+        "SWING",
+        "POSITION"
+      ],
+      "title": "StrategyHorizon",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "État de régime publié par le laboratoire, lu par l'agent (lot 3) et l'interface. Information de contexte,\njamais une consigne : il n'ouvre ni ne ferme rien.\n\nPortée (``scope``) : un symbole, une classe d'actifs, un univers nommé ou l'ensemble du marché, sur une unité de\ntemps et, au besoin, un horizon de stratégie ; plusieurs états coexistent pour un même instant. Incertitude :\n``confidence`` (obligatoire pour un état estimé) et ``probabilities`` (somme 1) ; ``INSUFFICIENT_DATA`` est un état\nindéterminé explicite, motivé (``reason``), sans régime, probabilité ni confiance.\n\nAnticipation (ADR 0035) : ``as_of`` est le plus grand ``available_at`` des données utilisées (une barre n'est\nconnue qu'à sa clôture), ``available_at`` l'instant de publication, ``model_trained_until`` la dernière donnée vue\nà l'entraînement du modèle, ``valid_until`` la fin de validité (au-delà, l'état est absent). ``usable_at`` dit si\nun lecteur qui rejoue l'instant t peut s'en servir. ``data_origin`` est la provenance la plus faible des entrées.",
+  "properties": {
+    "as_of": {
+      "format": "date-time",
+      "title": "As Of",
+      "type": "string"
+    },
+    "asset_class": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AssetClass"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "available_at": {
+      "format": "date-time",
+      "title": "Available At",
+      "type": "string"
+    },
+    "confidence": {
+      "anyOf": [
+        {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Confidence"
+    },
+    "data_origin": {
+      "$ref": "#/$defs/DataOrigin"
+    },
+    "dimensions": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "title": "Dimensions",
+      "type": "object"
+    },
+    "experiment_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Experiment Id"
+    },
+    "horizon": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StrategyHorizon"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "input_origins": {
+      "items": {
+        "$ref": "#/$defs/DataOrigin"
+      },
+      "minItems": 1,
+      "title": "Input Origins",
+      "type": "array"
+    },
+    "model_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Model Id",
+      "type": "string"
+    },
+    "model_trained_until": {
+      "format": "date-time",
+      "title": "Model Trained Until",
+      "type": "string"
+    },
+    "model_version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Model Version",
+      "type": "string"
+    },
+    "observations": {
+      "minimum": 0,
+      "title": "Observations",
+      "type": "integer"
+    },
+    "probabilities": {
+      "additionalProperties": {
+        "maximum": 1,
+        "minimum": 0,
+        "type": "number"
+      },
+      "title": "Probabilities",
+      "type": "object"
+    },
+    "reason": {
+      "default": "",
+      "maxLength": 500,
+      "title": "Reason",
+      "type": "string"
+    },
+    "regime": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Regime"
+    },
+    "scope": {
+      "enum": [
+        "SYMBOL",
+        "ASSET_CLASS",
+        "UNIVERSE",
+        "MARKET"
+      ],
+      "title": "Scope",
+      "type": "string"
+    },
+    "state_id": {
+      "format": "uuid",
+      "title": "State Id",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "ESTIMATED",
+        "INSUFFICIENT_DATA"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "symbol": {
+      "anyOf": [
+        {
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._#\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Symbol"
+    },
+    "timeframe": {
+      "enum": [
+        "M1",
+        "M5",
+        "M15",
+        "H1",
+        "D1"
+      ],
+      "title": "Timeframe",
+      "type": "string"
+    },
+    "universe": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Universe"
+    },
+    "valid_until": {
+      "format": "date-time",
+      "title": "Valid Until",
+      "type": "string"
+    },
+    "validation": {
+      "enum": [
+        "EXPERIMENTAL",
+        "VALIDATED"
+      ],
+      "title": "Validation",
+      "type": "string"
+    }
+  },
+  "required": [
+    "state_id",
+    "scope",
+    "timeframe",
+    "as_of",
+    "available_at",
+    "valid_until",
+    "model_trained_until",
+    "observations",
+    "status",
+    "model_id",
+    "model_version",
+    "validation",
+    "input_origins",
+    "data_origin"
+  ],
+  "title": "RegimeState",
+  "type": "object"
+}

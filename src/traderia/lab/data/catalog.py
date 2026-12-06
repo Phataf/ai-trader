@@ -1,0 +1,205 @@
+"""Catalogue des jeux de données du laboratoire : instantanés immuables, empreintes SHA-256, vérification d'intégrité.
+
+Organisation d'une version : ``<racine>/<dataset_id>/<version>/dataset.json`` (``DatasetDescriptor``),
+``quality.json`` (``DataQualityReport``) et ``data/`` (Parquet au format de ``traderia.storage.market``). Une version
+enregistrée ne se réécrit jamais : une correction fait une nouvelle version qui cite celle qu'elle remplace.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+from collections import defaultdict
+from collections.abc import Iterable, Sequence
+from datetime import datetime
+from pathlib import Path
+from typing import Final
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from traderia.core.contracts import Bar
+from traderia.core.contracts.lab import DataQualityReport, DatasetDescriptor, DatasetFile
+from traderia.core.ports import Clock
+from traderia.storage.market import SPECS, MarketStore
+
+DESCRIPTOR: Final = "dataset.json"
+QUALITY: Final = "quality.json"
+DATA: Final = "data"
+SNAPSHOT_FILE: Final = "compact-snapshot.parquet"
+_CHUNK: Final = 1 << 20
+_DATASET_ID: Final = re.compile(r"[a-z0-9][a-z0-9_.\-]{1,63}")
+_VERSION: Final = re.compile(r"\d+\.\d+\.\d+")
+
+
+class LabDataError(RuntimeError):
+    """Erreur de données du laboratoire (format, droits, provenance, catalogue)."""
+
+
+class IntegrityError(LabDataError):
+    """Un fichier ne correspond pas à l'empreinte attendue : les résultats ne seraient plus comparables."""
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while chunk := handle.read(_CHUNK):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def describe_file(path: Path, root: Path, *, rows: int | None = None) -> DatasetFile:
+    """Décrit un fichier relativement à ``root`` ; les lignes d'un Parquet sont lues dans ses métadonnées, celles
+    d'un autre fichier comptées (lignes de texte, en-tête compris) si ``rows`` n'est pas donné."""
+    if rows is None:
+        if path.suffix == ".parquet":
+            rows = pq.read_metadata(path).num_rows
+        else:
+            with path.open("rb") as handle:
+                rows = sum(chunk.count(b"\n") for chunk in iter(lambda: handle.read(_CHUNK), b""))
+    return DatasetFile(
+        path=path.relative_to(root).as_posix(),
+        sha256=file_sha256(path),
+        rows=rows,
+        size_bytes=path.stat().st_size,
+    )
+
+
+def _atomic_write_bytes(target: Path, payload: bytes) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name("." + target.name + ".tmp")
+    temporary.write_bytes(payload)
+    os.replace(temporary, target)
+
+
+def write_bar_snapshot(data_root: Path, bars: Sequence[Bar], *, ingested_at: datetime) -> list[Path]:
+    """Écrit des barres déjà triées et dédoublonnées au format du magasin de marché, un fichier par symbole, unité
+    de temps et jour UTC, avec un nom fixe : mêmes barres, même date d'acquisition et même version de pyarrow donnent
+    les mêmes octets. ``available_at`` est la clôture de la barre (aucune information future)."""
+    spec = SPECS["bars"]
+    groups: dict[Path, list[dict[str, object]]] = defaultdict(list)
+    for bar in bars:
+        directory = data_root.joinpath(
+            "bars",
+            f"origin={bar.data_origin.value}",
+            f"account={bar.account_ref}",
+            f"symbol={bar.symbol}",
+            f"tf={bar.timeframe}",
+            f"date={bar.open_time_utc.date().isoformat()}",
+        )
+        row = spec.row(bar)
+        row.update(data_origin=bar.data_origin.value, available_at=spec.available(bar), ingested_at=ingested_at)
+        groups[directory].append(row)
+    written = []
+    for directory, rows in sorted(groups.items()):
+        target = directory / SNAPSHOT_FILE
+        if target.exists():
+            raise LabDataError(f"instantané déjà écrit : {target}")
+        directory.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_name("." + target.name + ".tmp")
+        pq.write_table(pa.Table.from_pylist(rows, schema=spec.schema), temporary, compression="zstd")
+        os.replace(temporary, target)
+        written.append(target)
+    return written
+
+
+class DatasetCatalog:
+    def __init__(self, root: Path) -> None:
+        self.root = root
+
+    def version_dir(self, dataset_id: str, version: str) -> Path:
+        if not (_DATASET_ID.fullmatch(dataset_id) and _VERSION.fullmatch(version)):
+            raise LabDataError("identifiant ou version de jeu de données invalide")
+        return self.root / dataset_id / version
+
+    def data_dir(self, dataset_id: str, version: str) -> Path:
+        return self.version_dir(dataset_id, version) / DATA
+
+    def exists(self, dataset_id: str, version: str) -> bool:
+        return (self.version_dir(dataset_id, version) / DESCRIPTOR).exists()
+
+    def discard_unregistered(self, dataset_id: str, version: str) -> None:
+        """Retire les restes d'une écriture interrompue ; ne touche jamais une version enregistrée."""
+        directory = self.version_dir(dataset_id, version)
+        if directory.exists() and not (directory / DESCRIPTOR).exists():
+            shutil.rmtree(directory)
+
+    def prepare(self, dataset_id: str, version: str) -> Path:
+        """Répertoire de données vierge d'une nouvelle version (restes d'une tentative interrompue retirés)."""
+        if self.exists(dataset_id, version):
+            raise LabDataError(f"version déjà enregistrée : {dataset_id} {version}")
+        self.discard_unregistered(dataset_id, version)
+        return self.data_dir(dataset_id, version)
+
+    def register(self, descriptor: DatasetDescriptor, report: DataQualityReport) -> None:
+        """Enregistre une version après avoir vérifié que ses fichiers sont exactement ceux du descripteur et que le
+        rapport porte sur ce contenu. Une version enregistrée n'est jamais remplacée."""
+        if (report.dataset_id, report.dataset_version, report.content_sha256) != (
+            descriptor.dataset_id,
+            descriptor.version,
+            descriptor.content_sha256,
+        ):
+            raise LabDataError("le rapport de qualité ne porte pas sur ce contenu")
+        if report.data_origin is not descriptor.data_origin:
+            raise LabDataError("provenances différentes entre le rapport et le jeu de données")
+        directory = self.version_dir(descriptor.dataset_id, descriptor.version)
+        if (directory / DESCRIPTOR).exists():
+            raise LabDataError(f"version déjà enregistrée : {descriptor.dataset_id} {descriptor.version}")
+        problems = self._check_files(directory, descriptor)
+        if problems:
+            raise IntegrityError("; ".join(problems))
+        _atomic_write_bytes(directory / QUALITY, _json(report))
+        _atomic_write_bytes(directory / DESCRIPTOR, _json(descriptor))  # écrit en dernier : marque l'enregistrement
+
+    def get(self, dataset_id: str, version: str) -> DatasetDescriptor:
+        path = self.version_dir(dataset_id, version) / DESCRIPTOR
+        if not path.exists():
+            raise LabDataError(f"jeu de données inconnu : {dataset_id} {version}")
+        return DatasetDescriptor.model_validate_json(path.read_bytes())
+
+    def quality(self, dataset_id: str, version: str) -> DataQualityReport:
+        path = self.version_dir(dataset_id, version) / QUALITY
+        return DataQualityReport.model_validate_json(path.read_bytes())
+
+    def entries(self) -> list[DatasetDescriptor]:
+        if not self.root.exists():
+            return []
+        found = [DatasetDescriptor.model_validate_json(p.read_bytes()) for p in self.root.glob(f"*/*/{DESCRIPTOR}")]
+        return sorted(found, key=lambda d: (d.dataset_id, tuple(int(x) for x in d.version.split("."))))
+
+    def verify(self, dataset_id: str, version: str) -> list[str]:
+        """Recalcule toutes les empreintes ; rend la liste des écarts (vide si l'instantané est intact)."""
+        descriptor = self.get(dataset_id, version)
+        return self._check_files(self.version_dir(dataset_id, version), descriptor)
+
+    def market_store(self, dataset_id: str, version: str, clock: Clock) -> MarketStore:
+        """Lecture par ``MarketStore`` (``as_of`` avec provenances nommées) après vérification d'intégrité."""
+        problems = self.verify(dataset_id, version)
+        if problems:
+            raise IntegrityError("; ".join(problems))
+        return MarketStore(self.data_dir(dataset_id, version), clock)
+
+    @staticmethod
+    def _check_files(directory: Path, descriptor: DatasetDescriptor) -> list[str]:
+        problems = []
+        data = directory / DATA
+        present = {p.relative_to(data).as_posix() for p in data.rglob("*") if p.is_file()} if data.exists() else set()
+        expected = {item.path: item for item in descriptor.files}
+        problems += [f"fichier absent : {path}" for path in sorted(set(expected) - present)]
+        problems += [f"fichier inattendu : {path}" for path in sorted(present - set(expected))]
+        for path in sorted(set(expected) & present):
+            target = data / path  # l'empreinte d'abord : un fichier altéré n'est jamais lu
+            if (file_sha256(target), target.stat().st_size) != (expected[path].sha256, expected[path].size_bytes):
+                problems.append(f"empreinte différente : {path}")
+        return problems
+
+
+def snapshot_files(data_root: Path, written: Iterable[Path]) -> tuple[DatasetFile, ...]:
+    return tuple(sorted((describe_file(path, data_root) for path in written), key=lambda f: f.path))
+
+
+def _json(model: DatasetDescriptor | DataQualityReport) -> bytes:
+    return (json.dumps(model.model_dump(mode="json"), ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode()

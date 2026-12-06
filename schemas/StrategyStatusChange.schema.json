@@ -1,0 +1,103 @@
+{
+  "$defs": {
+    "ValidationStatus": {
+      "enum": [
+        "DRAFT",
+        "LAB_CANDIDATE",
+        "DEMO_ADMITTED",
+        "OFFENSIVE_QUALIFIED",
+        "SUSPENDED",
+        "RETIRED"
+      ],
+      "title": "ValidationStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Changement de statut d'une version de stratégie, en ajout seul. Le laboratoire propose ; l'admission en démo\n(porte 2), la qualification offensive (porte statistique, certificat vérifié par le Risk Engine) et la\nsuspension d'une stratégie en service sont des actes du propriétaire.",
+  "properties": {
+    "certificate_ref": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Certificate Ref"
+    },
+    "change_id": {
+      "format": "uuid",
+      "title": "Change Id",
+      "type": "string"
+    },
+    "decided_at": {
+      "format": "date-time",
+      "title": "Decided At",
+      "type": "string"
+    },
+    "decided_by": {
+      "enum": [
+        "LAB_AGENT",
+        "OWNER"
+      ],
+      "title": "Decided By",
+      "type": "string"
+    },
+    "evidence_experiment_ids": {
+      "default": [],
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "title": "Evidence Experiment Ids",
+      "type": "array"
+    },
+    "from_status": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ValidationStatus"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "reason": {
+      "maxLength": 4000,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+    },
+    "strategy_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Strategy Id",
+      "type": "string"
+    },
+    "to_status": {
+      "$ref": "#/$defs/ValidationStatus"
+    },
+    "version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "change_id",
+    "strategy_id",
+    "version",
+    "from_status",
+    "to_status",
+    "decided_at",
+    "decided_by",
+    "reason"
+  ],
+  "title": "StrategyStatusChange",
+  "type": "object"
+}

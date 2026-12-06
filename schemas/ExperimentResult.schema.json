@@ -1,5 +1,77 @@
 {
   "$defs": {
+    "CostScenarioResult": {
+      "additionalProperties": false,
+      "description": "Résultat d'une stratégie sous un scénario de coûts. Le scénario réaliste (coûts estimés, multiplicateurs\nneutres) et les scénarios majorés de robustesse sont tous conservés, jamais remplacés l'un par l'autre.",
+      "properties": {
+        "cost_markup": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Cost Markup"
+        },
+        "estimate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Estimate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "metrics": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Metrics",
+          "type": "object"
+        },
+        "n_observations": {
+          "minimum": 0,
+          "title": "N Observations",
+          "type": "integer"
+        },
+        "scenario": {
+          "enum": [
+            "REALISTIC",
+            "SPREAD_STRESS",
+            "COST_MARKUP",
+            "COMBINED_STRESS"
+          ],
+          "title": "Scenario",
+          "type": "string"
+        },
+        "spread_multiplier": {
+          "anyOf": [
+            {
+              "minimum": 1.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Spread Multiplier"
+        }
+      },
+      "required": [
+        "scenario",
+        "spread_multiplier",
+        "cost_markup",
+        "n_observations",
+        "metrics"
+      ],
+      "title": "CostScenarioResult",
+      "type": "object"
+    },
     "DataOrigin": {
       "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
       "enum": [
@@ -11,9 +83,120 @@
       "title": "DataOrigin",
       "type": "string"
     },
-    "JsonValue": {}
+    "Estimate": {
+      "additionalProperties": false,
+      "description": "Estimation ponctuelle de l'indicateur principal et son intervalle de confiance.",
+      "properties": {
+        "ci_high": {
+          "title": "Ci High",
+          "type": "number"
+        },
+        "ci_level": {
+          "exclusiveMaximum": 1,
+          "exclusiveMinimum": 0,
+          "title": "Ci Level",
+          "type": "number"
+        },
+        "ci_low": {
+          "title": "Ci Low",
+          "type": "number"
+        },
+        "sidedness": {
+          "default": "TWO_SIDED",
+          "enum": [
+            "ONE_SIDED_LOWER",
+            "ONE_SIDED_UPPER",
+            "TWO_SIDED"
+          ],
+          "title": "Sidedness",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "ci_low",
+        "ci_high",
+        "ci_level"
+      ],
+      "title": "Estimate",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "ReproducibilityRecord": {
+      "additionalProperties": false,
+      "description": "Tout ce qu'il faut pour rejouer un résultat à l'identique (jalon 2.2).",
+      "properties": {
+        "code_dirty": {
+          "title": "Code Dirty",
+          "type": "boolean"
+        },
+        "code_ref": {
+          "pattern": "^[0-9a-f]{40}$",
+          "title": "Code Ref",
+          "type": "string"
+        },
+        "config_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Config Sha256",
+          "type": "string"
+        },
+        "dataset_sha256s": {
+          "default": [],
+          "items": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "title": "Dataset Sha256S",
+          "type": "array"
+        },
+        "environment_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Environment Sha256",
+          "type": "string"
+        },
+        "platform": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Platform",
+          "type": "string"
+        },
+        "python_version": {
+          "pattern": "^\\d+\\.\\d+\\.\\d+",
+          "title": "Python Version",
+          "type": "string"
+        },
+        "seed": {
+          "exclusiveMaximum": 9223372036854775808,
+          "minimum": 0,
+          "title": "Seed",
+          "type": "integer"
+        },
+        "spec_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Spec Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "spec_sha256",
+        "code_ref",
+        "code_dirty",
+        "config_sha256",
+        "seed",
+        "environment_sha256",
+        "python_version",
+        "platform"
+      ],
+      "title": "ReproducibilityRecord",
+      "type": "object"
+    }
   },
   "additionalProperties": false,
+  "description": "Résultat d'une expérience préenregistrée, conservé quel qu'il soit : positif, négatif, futile, interrompu,\nabandonné ou invalidé (un résultat invalidé reste au registre et cite celui qu'il invalide). Un résultat ne prédit\nrien : il mesure le passé, ou une période prospective, sur des données de provenance déclarée ; aucune rentabilité\nréelle ne s'en déduit sans la qualification prospective et les portes du projet.",
   "properties": {
     "adjusted_p_value": {
       "anyOf": [
@@ -29,6 +212,12 @@
       "default": null,
       "title": "Adjusted P Value"
     },
+    "analysis": {
+      "maxLength": 4000,
+      "minLength": 1,
+      "title": "Analysis",
+      "type": "string"
+    },
     "artifacts": {
       "default": [],
       "items": {
@@ -42,6 +231,24 @@
       "format": "date-time",
       "title": "Completed At",
       "type": "string"
+    },
+    "correction": {
+      "default": "NONE",
+      "enum": [
+        "HOLM",
+        "BENJAMINI_HOCHBERG",
+        "NONE"
+      ],
+      "title": "Correction",
+      "type": "string"
+    },
+    "cost_scenarios": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/CostScenarioResult"
+      },
+      "title": "Cost Scenarios",
+      "type": "array"
     },
     "data_origins": {
       "items": {
@@ -60,10 +267,34 @@
       "title": "Decision",
       "type": "string"
     },
+    "estimate": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Estimate"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "experiment_id": {
       "format": "uuid",
       "title": "Experiment Id",
       "type": "string"
+    },
+    "family_size": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Family Size"
     },
     "metrics": {
       "additionalProperties": {
@@ -77,11 +308,36 @@
       "title": "N Observations",
       "type": "integer"
     },
+    "n_unit": {
+      "enum": [
+        "TRADES",
+        "OBSERVATIONS",
+        "TRADING_DAYS",
+        "EVENTS"
+      ],
+      "title": "N Unit",
+      "type": "string"
+    },
     "notes": {
       "default": "",
       "maxLength": 4000,
       "title": "Notes",
       "type": "string"
+    },
+    "opened_holdout_id": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Opened Holdout Id"
     },
     "p_value": {
       "anyOf": [
@@ -97,24 +353,58 @@
       "default": null,
       "title": "P Value"
     },
+    "reproducibility": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReproducibilityRecord"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "result_id": {
+      "format": "uuid",
+      "title": "Result Id",
+      "type": "string"
+    },
     "status": {
       "enum": [
         "COMPLETED",
+        "FUTILE",
         "ABORTED",
-        "FUTILE"
+        "ABANDONED",
+        "INVALIDATED"
       ],
       "title": "Status",
       "type": "string"
+    },
+    "supersedes_result_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Supersedes Result Id"
     }
   },
   "required": [
+    "result_id",
     "experiment_id",
     "completed_at",
     "status",
-    "n_observations",
-    "metrics",
     "decision",
-    "data_origins"
+    "n_observations",
+    "n_unit",
+    "metrics",
+    "data_origins",
+    "analysis"
   ],
   "title": "ExperimentResult",
   "type": "object"

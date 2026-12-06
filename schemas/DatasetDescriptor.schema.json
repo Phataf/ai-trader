@@ -1,0 +1,351 @@
+{
+  "$defs": {
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "DatasetFile": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "maxLength": 300,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._#=/\\-]+$",
+          "title": "Path",
+          "type": "string"
+        },
+        "rows": {
+          "minimum": 0,
+          "title": "Rows",
+          "type": "integer"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "size_bytes": {
+          "minimum": 0,
+          "title": "Size Bytes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "sha256",
+        "rows",
+        "size_bytes"
+      ],
+      "title": "DatasetFile",
+      "type": "object"
+    },
+    "DatasetLicence": {
+      "additionalProperties": false,
+      "description": "Droits d'usage d'un jeu de données externe, vérifiés avant l'import et appuyés sur une preuve.",
+      "properties": {
+        "ai_transmission": {
+          "default": false,
+          "title": "Ai Transmission",
+          "type": "boolean"
+        },
+        "checked_at": {
+          "format": "date-time",
+          "title": "Checked At",
+          "type": "string"
+        },
+        "checked_by": {
+          "enum": [
+            "OWNER",
+            "LAB_AGENT"
+          ],
+          "title": "Checked By",
+          "type": "string"
+        },
+        "evidence": {
+          "maxLength": 500,
+          "title": "Evidence",
+          "type": "string"
+        },
+        "licence": {
+          "maxLength": 500,
+          "title": "Licence",
+          "type": "string"
+        },
+        "redistribution": {
+          "default": false,
+          "title": "Redistribution",
+          "type": "boolean"
+        },
+        "research_use": {
+          "title": "Research Use",
+          "type": "boolean"
+        },
+        "restrictions": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Restrictions",
+          "type": "string"
+        },
+        "storage": {
+          "title": "Storage",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "licence",
+        "evidence",
+        "checked_at",
+        "checked_by",
+        "research_use",
+        "storage"
+      ],
+      "title": "DatasetLicence",
+      "type": "object"
+    },
+    "GeneratorSpec": {
+      "additionalProperties": false,
+      "description": "Générateur déterministe d'un jeu ``SIMULATED`` : même générateur, même version, même graine, mêmes\nparamètres = mêmes données, octet pour octet.",
+      "properties": {
+        "generator": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Generator",
+          "type": "string"
+        },
+        "generator_version": {
+          "pattern": "^\\d+\\.\\d+\\.\\d+$",
+          "title": "Generator Version",
+          "type": "string"
+        },
+        "parameters": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Parameters",
+          "type": "object"
+        },
+        "seed": {
+          "exclusiveMaximum": 9223372036854775808,
+          "minimum": 0,
+          "title": "Seed",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "generator",
+        "generator_version",
+        "seed",
+        "parameters"
+      ],
+      "title": "GeneratorSpec",
+      "type": "object"
+    },
+    "JsonValue": {}
+  },
+  "additionalProperties": false,
+  "description": "Version figée d'un jeu de données du laboratoire (instantané) : une nouvelle donnée fait une nouvelle version.\n\n``acquired_at`` est l'instant où le laboratoire a disposé de l'instantané : il borne la date de connaissance des\nmodèles d'IA évalués dessus (REFERENCE §11.3). La disponibilité ligne à ligne (clôture d'une barre) reste portée\npar chaque ligne du magasin (``available_at``).",
+  "properties": {
+    "account_ref": {
+      "maxLength": 40,
+      "minLength": 3,
+      "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+      "title": "Account Ref",
+      "type": "string"
+    },
+    "acquired_at": {
+      "format": "date-time",
+      "title": "Acquired At",
+      "type": "string"
+    },
+    "adapter": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Adapter",
+      "type": "string"
+    },
+    "adapter_version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Adapter Version",
+      "type": "string"
+    },
+    "content_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Sha256",
+      "type": "string"
+    },
+    "data_origin": {
+      "$ref": "#/$defs/DataOrigin"
+    },
+    "dataset_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Dataset Id",
+      "type": "string"
+    },
+    "files": {
+      "items": {
+        "$ref": "#/$defs/DatasetFile"
+      },
+      "minItems": 1,
+      "title": "Files",
+      "type": "array"
+    },
+    "generator": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GeneratorSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "kind": {
+      "enum": [
+        "BARS",
+        "TICKS",
+        "SPREADS",
+        "CALENDAR",
+        "SYMBOL_SPECS",
+        "TRADES"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "licence": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DatasetLicence"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "notes": {
+      "default": "",
+      "maxLength": 4000,
+      "title": "Notes",
+      "type": "string"
+    },
+    "period_end": {
+      "format": "date-time",
+      "title": "Period End",
+      "type": "string"
+    },
+    "period_start": {
+      "format": "date-time",
+      "title": "Period Start",
+      "type": "string"
+    },
+    "row_count": {
+      "minimum": 0,
+      "title": "Row Count",
+      "type": "integer"
+    },
+    "source_files": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/DatasetFile"
+      },
+      "title": "Source Files",
+      "type": "array"
+    },
+    "source_ref": {
+      "maxLength": 500,
+      "title": "Source Ref",
+      "type": "string"
+    },
+    "supersedes_version": {
+      "anyOf": [
+        {
+          "pattern": "^\\d+\\.\\d+\\.\\d+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Supersedes Version"
+    },
+    "symbols": {
+      "default": [],
+      "items": {
+        "maxLength": 32,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9._#\\-]+$",
+        "type": "string"
+      },
+      "title": "Symbols",
+      "type": "array"
+    },
+    "time_basis": {
+      "maxLength": 500,
+      "title": "Time Basis",
+      "type": "string"
+    },
+    "timeframe": {
+      "anyOf": [
+        {
+          "enum": [
+            "M1",
+            "M5",
+            "M15",
+            "H1",
+            "D1"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Timeframe"
+    },
+    "title": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "dataset_id",
+    "version",
+    "title",
+    "data_origin",
+    "kind",
+    "period_start",
+    "period_end",
+    "acquired_at",
+    "adapter",
+    "adapter_version",
+    "source_ref",
+    "account_ref",
+    "time_basis",
+    "files",
+    "row_count",
+    "content_sha256"
+  ],
+  "title": "DatasetDescriptor",
+  "type": "object"
+}
