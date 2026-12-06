@@ -105,7 +105,12 @@ toute écriture ; la migration est présentée au propriétaire avant la PR.
 | Numéro | Objet | Chantier | État |
 | --- | --- | --- | --- |
 | 0001 | Schéma initial (jalon 1.2) | — | Fusionnée |
-| 0002 | — | à réserver | Libre |
+| 0002 | Schéma `lab` : catalogue, registre d'expériences, stratégies et journal des statuts, connaissances, régimes (jalon 2.2) | Chantier 2 | **Réservée le 2026-12-06** (registre vérifié : aucune autre attribution) |
+| 0003 | Type d'environnement de la base et déclencheurs de provenance (ADR 0034 §3) | Coordination | Réservée, après la fusion de `0002` et l'acceptation de l'ADR 0034 |
+| 0004 | — | à réserver | Libre |
+
+Toute autre migration (vue d'agrégats des files pour `tia_ui`, tables du chantier 1 aux jalons 1.5 à 1.10) prend le
+numéro libre suivant au moment de sa réservation ; la chaîne Alembic reste linéaire.
 
 ## 5. Interfaces critiques entre le contrôle et l'IA
 
@@ -123,6 +128,31 @@ Garanties tenues par la coordination ; toute modification passe par elle, puis p
    fraîche (ADR 0033 §6).
 5. **Aucun mode** « debug », « simulation » ou « test » ne raccourcit la chaîne en démo.
 6. Les comparaisons A/B/C utilisent les mêmes moteurs de contrôle et les mêmes conditions (ADR 0031).
+
+## 5 bis. Décisions de coordination (2026-12-06, revue des premiers travaux)
+
+| Sujet | Décision |
+| --- | --- |
+| Jalon 1.3 (`core/ports.py`, `docs/contracts/README.md`) | Accepté sans réorganisation du fichier ; une seule demande avant la PR : `Timeframe` défini une fois dans `core/contracts/market.py` et importé par `core/ports.py` (fait le 2026-12-06 ; à importer depuis `traderia.core.contracts.market`, non réexporté par `ports.py`) ; `operational_origin` déplacé dans `core/provenance.py` |
+| Provenance | ADR 0034 proposée : étiquetage honnête (`SIMULATED` admis en démo dans sept contrats v2), provenance tirée du port, cloisonnement `OPERATIONAL` / `SIMULATION` vérifié par la base (migration `0003`) ; le jalon 1.3 n'en dépend pas |
+| Contrats du laboratoire | ADR 0035 proposée : gel des huit contrats après quatre ajustements (`RegimeState`, `KnowledgeEntry`, provenance la plus faible, `Timeframe` unique) |
+| `core/contracts/__init__.py` | Édition du chantier 2 acceptée (import, `DRAFT_V0`, `__all__`), puis passage en `FROZEN_V1` au gel |
+| `docs/contracts/README.md` | Section « Port courtier » du chantier 1 acceptée ; section « Laboratoire » et décompte mis à jour par la coordination au gel |
+| Données FTMO (`research/sim_v2`) | Recherche préliminaire possible sous réserve des droits ; aucun téléchargement ni import définitif avant que le dépôt d'origine, la version, la licence du dépôt, les droits sur les données, la provenance, la couverture, la qualité, les limites et les écarts avec XM soient documentés et confirmés par le propriétaire ; jamais présentées comme des données XM (`EXTERNAL_HISTORICAL`) |
+| Ordre d'intégration | PR du jalon 1.3, puis PR du jalon 2.1 (rebasée, `Timeframe` importé de `market.py`), puis PR des contrats v2 et de la migration `0003` (ADR 0034) |
+
+### Interfaces du chantier 3 stabilisables dès maintenant (sans connecteur XM)
+
+| Interface | État | Quand |
+| --- | --- | --- |
+| `TradeIntent`, `ManagementIntent`, `RiskDecision`, `ComplianceDecision`, `CheckResult` | Figés ; `SIMULATED` admis en démo après l'ADR 0034 | Maintenant |
+| File `control.intents`, tables d'intentions, rôle `tia_agent` | Fusionnés (jalon 1.2) | Maintenant |
+| `RegimeState`, `KnowledgeEntry` (lecture) | Gel par l'ADR 0035 | Jalon 2.1 |
+| `MarketStore.as_of` (provenances nommées, `available_at`) | Fusionné (jalon 1.2) | Maintenant |
+| `ModelRequest`, `ModelResponse`, `ModelRegistryEntry`, `CostEntry` | Brouillons v0, à geler au jalon 3.1 | Ouverture du chantier 3 |
+| `SourceDescriptor`, `LicenceRights`, `SourceItem`, `SourceContribution` | Brouillons v0, à geler au jalon 3.2 | Chantier 3 |
+| `ResearchModelPort` (laboratoire → passerelle de modèles) | À définir par le chantier 2 (2.6) avec le chantier 3 | Jalon 2.6 |
+| Univers éligible publié par le contrôle | Contrat à définir au jalon 1.6, relu par la coordination | Jalon 1.6 |
 
 ## 6. Plan des dépendances
 
@@ -166,6 +196,11 @@ documents d'état plutôt que par une longue conversation ; niveau d'effort éle
 
 - Au plus **deux charges lourdes** à la fois parmi : terminal MT5 et collecte continue, backtest du laboratoire,
   serveur Vite, suite complète de tests d'intégration.
+- **Tests (2026-12-06, mémoire libre très basse)** : pendant le développement, chaque session lance les tests ciblés
+  de ses fichiers et `pytest -m "not demo and not integration"` ; la suite complète avec PostgreSQL (`-m "not demo"`)
+  ne se lance qu'avant un commit de jalon ou une PR, **une session à la fois**. Avant toute charge lourde, vérifier
+  la mémoire libre (au moins 1,5 Go) ; sinon attendre ou prévenir la coordination. Aucun logiciel ni processus de
+  l'utilisateur n'est fermé sans son accord.
 - PostgreSQL partagé (`traderia-pg16`, 1 Go au plus) ; une base jetable par session de tests (les sessions peuvent
   tester en même temps).
 - WSL2 est aujourd'hui réglé à 10 Go (projet BRVM) : l'application des réglages validés (6 Go) libère de la mémoire
