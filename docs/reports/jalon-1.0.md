@@ -1,7 +1,8 @@
 # Compte rendu du jalon 1.0 — socle du dépôt et contrats avant gel
 
-Date : 2026-12-06. Branche : `lot1/jalon-1.0-contrats` (depuis `main` = `2d99d4a`). État : **réalisé, en attente
-de validation du propriétaire au point d'arrêt du gel des contrats**. Aucun élément du jalon 1.1 n'est commencé.
+Date : 2026-12-06. Branche : `lot1/jalon-1.0-contrats` (depuis `main` = `2d99d4a`). État : **terminé ; gel des
+contrats v1 et version 0.3.0 validés par le propriétaire le 2026-12-06** (voir `2026-12-06-revue-avant-gel.md`,
+§13 et §14). Aucun élément du jalon 1.1 n'est commencé.
 
 Tous les résultats ci-dessous proviennent de commandes réellement exécutées sur le poste Windows du propriétaire le
 2026-12-06 ; rien n'est supposé.

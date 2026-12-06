@@ -33,7 +33,7 @@ holding:
 reporting:
   reports: [WEEKLY, MONTHLY]
 loss_budget:
-  total_usd: "100"            # exemple à confirmer par le propriétaire : budget propre à l'expérience C (ADR 0030) ;
+  total_usd: "100"            # confirmé par le propriétaire (2026-12-06) : budget propre à l'expérience C (ADR 0030) ;
                               # une remise à niveau virtuelle ne le reconstitue jamais
 allowed_asset_classes: [FX_MAJOR, FX_MINOR, METAL, INDEX, ENERGY, CRYPTO]
 allowed_approaches: [AGENT]

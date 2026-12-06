@@ -1,7 +1,6 @@
 # ADR 0025 — Registre comptable en ajout seul ; cycles comme vues
 
-Statut : proposée, 2026-12-06. Principe validé par le propriétaire le 2026-12-06 ; acceptation au point d'arrêt du jalon 1.0
-(gel des contrats).
+Statut : acceptée, 2026-12-06 (gel des contrats v1 validé par le propriétaire, version 0.3.0).
 
 Précise les ADR 0020 et 0021. Précisée par l'ADR 0030 (expériences indépendantes, budget global du réel).
 

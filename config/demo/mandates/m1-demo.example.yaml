@@ -46,7 +46,7 @@ reporting:
   reports: [WEEKLY, MONTHLY]
   timezone: UTC
 loss_budget:
-  total_usd: "100"            # exemple à confirmer par le propriétaire : budget propre à l'expérience A (ADR 0030) ;
+  total_usd: "100"            # confirmé par le propriétaire (2026-12-06) : budget propre à l'expérience A (ADR 0030) ;
                               # obligatoire avant tout mandat réel ; jamais remis à zéro par un cycle (ADR 0025)
 guardian:                     # gardien MQL5 (ADR 0027) : ferme ou réduit, jamais n'ouvre
   heartbeat_stale_seconds: 60

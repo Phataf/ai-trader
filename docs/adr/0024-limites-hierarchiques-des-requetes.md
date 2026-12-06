@@ -1,7 +1,6 @@
 # ADR 0024 — Limites hiérarchiques des requêtes au courtier
 
-Statut : proposée, 2026-12-06. Principe validé par le propriétaire le 2026-12-06 ; acceptation au point d'arrêt du jalon 1.0
-(gel des contrats).
+Statut : acceptée, 2026-12-06 (gel des contrats v1 validé par le propriétaire, version 0.3.0).
 
 ## Contexte
 

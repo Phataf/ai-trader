@@ -2,37 +2,37 @@
 
 Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-06.
 
-## Point d'arrêt en cours : gel des contrats (fin du jalon 1.0)
+## Point d'arrêt en cours : fusion du gel 0.3.0 (fin du jalon 1.0)
 
-Revue avant gel et finalisation faites (`docs/reports/2026-12-06-revue-avant-gel.md`, §13). Rien du jalon 1.1 ne
-commence avant :
+Gel validé par le propriétaire le 2026-12-06, sous réserve de la CI de la PR n°3. Cette condition est remplie : les
+trois contrôles étaient verts sur `48574b2`, et la PR a été fusionnée par le propriétaire à 13:11:59 UTC.
 
-1. à faire par le propriétaire : relire la PR n°3 (finalisation) et sa CI, puis la fusionner lui-même ;
-2. à décider par le propriétaire : protéger `main` (`docs/runbook/protection-branche-main.md`, ensemble de règles prêt
-   à appliquer) ;
-3. sa décision sur le **gel des contrats v1** (55 modèles), l'**acceptation des ADR 0022 à 0030** et le **passage à
-   la version 0.3.0**.
+Fait :
+- ADR 0022 à 0030 acceptées ;
+- version 0.3.0 ;
+- protection de `main` appliquée ;
+- budgets A, B et C confirmés.
 
-Après accord, les modifications préparées dans `stash@{0}` (« freeze-0.3.0 ») sont appliquées et complétées :
-- statut des ADR 0022 à 0030 passé à « acceptée » (l'ADR 0030 est à ajouter au stash) ;
-- CHANGELOG « Non publié » → `0.3.0` ; version du paquet 0.3.0 dans `pyproject.toml`, `src/traderia/__init__.py` et
-  `uv.lock` ;
-- en-têtes de PROGRESS, NEXT_STEPS et du rapport mis à jour ;
-- vérifications complètes, puis commit poussé dans une PR que le propriétaire fusionne. L'étiquette `v0.3.0` est posée
-  par lui après la fusion.
+Ces changements sont sur la branche `lot1/jalon-1.0-gel`, PR n°4.
+
+1. À faire par le propriétaire : fusionner lui-même la PR n°4 une fois les trois contrôles verts sur son dernier
+   commit (la protection de `main` l'impose désormais), puis poser l'étiquette `v0.3.0` s'il le souhaite.
+2. Ensuite seulement : jalon 1.1.
 
 ## Questions en attente pour le propriétaire
 
-- Gel des contrats v1, acceptation des ADR 0022 à 0030, version 0.3.0 : accord ?
-- Protection de `main` par l'ensemble de règles proposé : l'appliquez-vous vous-même, ou m'autorisez-vous à le
-  faire ?
-- `.wslconfig` : moment de l'application (arrêt de WSL2 et de tous les conteneurs) ; besoin réel de mémoire de BRVM à
-  confirmer avant d'appliquer ; `autoMemoryReclaim=gradual` ou valeur par défaut (`dropCache`) ?
-- Budgets de perte des expériences de démo A, B et C : 100 USD chacune (valeurs d'exemple) ?
-- Montant du budget global de perte du réel : sans objet tant que le réel est verrouillé ; il sera exigé avant tout
-  mandat réel (ADR 0030).
-- Installation du terminal MT5 de démo XM et de MetaEditor (`install-poste-dev.md` §1), création du compte Windows
-  dédié : nécessaires à S1 à S3 (poste d'abord), au plus tôt au jalon 1.1 pour S2, au jalon 1.4 pour S1 et S3.
+- **Visibilité du dépôt.** Le passage en privé fait perdre la protection de `main` sur GitHub Free (fonctionnalité de
+  GitHub Pro). Options A à D : `docs/runbook/protection-branche-main.md`. Quelle option retenez-vous ?
+- **Comparabilité A, B, C.** Les mandats d'exemple diffèrent encore sur le cycle (continu ou mensuel), la remise à
+  niveau virtuelle, l'univers et le nombre de positions. Faut-il les aligner avant la signature des mandats de démo
+  (ADR 0030) ?
+- **Gitleaks.** Le README de l'action annonce la fin de `gitleaks-action@v2` (moteur Node 20) au profit de la v3
+  (Node 24, avec `actions/checkout@v6`). La v2.3.9 fonctionne encore au 2026-12-06. La migration modifie la CI et
+  touche une dépendance de sécurité : accord à donner avant de la faire.
+- **WSL2.** À appliquer avant le jalon 1.2, au moment choisi par le propriétaire, après vérification de ses autres
+  projets (`install-poste-dev.md` §4).
+- **MT5.** Installation du terminal de démo XM et de MetaEditor, et création du compte Windows dédié : nécessaires à
+  S2 (jalon 1.1, sur accord), puis à S1 et S3 (jalon 1.4).
 
 ## Plan proposé du jalon 1.1 (configuration, coffre-fort, horloge, journaux, audit)
 
@@ -49,7 +49,23 @@ Ne commence qu'après le gel. Tests d'abord pour tout le code de sécurité.
 | 7. Audit | Journal d'audit chaîné (`AuditEvent`, `chain_hash`), vérification de chaîne, détection d'une altération | Tests : écriture modifiée, supprimée ou réordonnée détectée |
 | 8. CLI | `traderia mandate sign` (sur le poste du propriétaire seulement : sa clé ne va jamais sur le VPS), `traderia mandate verify`, `traderia vault set`, `traderia audit verify` | Tests de bout en bout sur fichiers temporaires |
 
-Hors périmètre du 1.1 : PostgreSQL (1.2), connecteur MT5 (1.4), S1 et S3 (1.4).
+Plan validé par le propriétaire le 2026-12-06. Exigences transversales, à tester explicitement :
+
+- **redémarrage et persistance** : registres anti-rejeu, verrous et consommation du budget global relus à
+  l'identique après un arrêt brutal ou un redémarrage. Aucune remise à zéro implicite : un état absent ou illisible
+  bloque les entrées, il ne les autorise jamais ;
+- **rotation des clés** : HMAC et Ed25519 par `key_id`, chevauchement, refus d'une clé retirée ;
+- **expiration** : mandats, réarmements et budgets hors de leur fenêtre refusés, horloge figée ;
+- **réutilisation d'anciens mandats** : version inférieure ou égale, enveloppe déjà vue, même version au contenu
+  différent : refus ;
+- **concurrence entre processus** : deux processus qui enregistrent ou consomment en même temps n'obtiennent jamais
+  un état incohérent (verrou de fichier ou transaction, testé par processus réels) ;
+- **indépendance de l'IA** : aucune protection n'appelle un service d'IA ni n'en dépend ; tests sans réseau
+  (pytest-socket) ;
+- **réel verrouillé** : `REAL_TRADING_AVAILABLE = False` intact ; tests de refus conservés.
+
+Hors périmètre du 1.1 : PostgreSQL (1.2), connecteur MT5 (1.4), S1 et S3 (1.4). Le jalon 1.1 ne commence qu'après la
+fusion du gel 0.3.0.
 
 ## Ensuite
 

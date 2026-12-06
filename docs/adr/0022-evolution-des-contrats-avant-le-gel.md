@@ -1,7 +1,6 @@
 # ADR 0022 — Évolution des contrats avant le gel (corrections C1 à C8)
 
-Statut : proposée, 2026-12-06. Principe validé par le propriétaire le 2026-12-06 ; acceptation au point d'arrêt du jalon 1.0
-(gel des contrats).
+Statut : acceptée, 2026-12-06 (gel des contrats v1 validé par le propriétaire, version 0.3.0).
 
 ## Contexte
 
@@ -29,10 +28,11 @@ Les contrats v1 sont complétés avant le gel, en une seule fois :
 | C8 | `OrderCommand` : `pending_expires_at`, `key_id` ; commentaire d'ordre obligatoirement dérivé de `command_id` (commandes d'ouverture et de gestion), base de la réconciliation | `orders.py` |
 
 S'y ajoutent les contrats des ADR 0024 (`TokenBucket`, `ReconnectPolicy`, `RateLimitPolicy`) et 0027
-(`GuardianRules`, `GuardianConfig`). `FROZEN_V1` compte 52 modèles, `DRAFT_V0` 12 ; les 64 schémas de
-`schemas/` sont régénérés et vérifiés par `tests/contract` (un schéma orphelin ou périmé fait échouer les tests).
-Le paquet passe en 0.2.0 cohérente (version, CHANGELOG et contrats alignés) ; le gel au point d'arrêt du jalon 1.0
-produira la 0.3.0.
+(`GuardianRules`, `GuardianConfig`). `FROZEN_V1` compte 52 modèles, `DRAFT_V0` 12 ; les 64 schémas de `schemas/`
+sont régénérés et vérifiés par `tests/contract` (un schéma orphelin ou périmé fait échouer les tests). Après
+l'ADR 0030 : 55 modèles figés, 15 brouillons, 70 schémas.
+Le paquet passe en 0.2.0 cohérente (version, CHANGELOG et contrats alignés), puis en 0.3.0 au gel des contrats,
+validé par le propriétaire le 2026-12-06 après la revue avant gel.
 
 ## Conséquences
 

@@ -6,13 +6,15 @@
 
 | Élément | État |
 | --- | --- |
-| Version | 0.2.0 cohérente ; entrée « Non publié » du CHANGELOG, qui deviendra 0.3.0 au gel des contrats |
+| Version | **0.3.0** (contrats v1 figés, ADR 0022 à 0030 acceptées), sur la branche du gel, en attente de fusion |
 | Lot en cours | Lot 1 — socle d'exécution et collecte en démo |
-| Jalon en cours | **1.0 — socle du dépôt et gel des contrats** : réalisé, revu et finalisé (ADR 0030), **en attente du gel par le propriétaire** |
-| Branche | `lot1/jalon-1.0-finalisation` (depuis `main` = `e8a88f7`) ; `lot1/jalon-1.0-contrats` est entièrement fusionnée |
-| Pull request | PR n°1 fusionnée (11:39 UTC) ; PR n°2 (commits de la revue) **fusionnée par le compte du propriétaire à 12:16:36 UTC**, 26 s avant la fin du job Windows de son dernier commit (vert ensuite ; CI de `main` = `e8a88f7` verte) ; **PR n°3** : finalisation du jalon 1.0 (ADR 0030, S1 à S3, WSL2, protection de `main`), ouverte, à fusionner par le propriétaire après lecture de la CI |
-| Prochain point d'arrêt | **gel des contrats** : validation des contrats v1, des ADR 0022 à 0030, de la version 0.3.0 et du plan du jalon 1.1 ; modifications du gel préparées dans `stash@{0}` (« freeze-0.3.0 »), appliquées seulement après accord |
-| Rapports | `docs/reports/jalon-1.0.md` ; revue avant gel : `docs/reports/2026-12-06-revue-avant-gel.md` |
+| Jalon en cours | **1.0 — socle du dépôt et gel des contrats** : terminé, **en attente de la fusion du gel par le propriétaire** |
+| Branche | `lot1/jalon-1.0-gel` (depuis `main` = `94c3a1b`) |
+| Pull request | PR n°1, n°2, n°3 fusionnées par le propriétaire ; la n°3 après CI verte sur son dernier commit `48574b2`. **PR n°4** (gel 0.3.0) ouverte, à fusionner par le propriétaire après CI verte sur son dernier commit |
+| Protection de `main` | Ensemble de règles `main-protegee` (28869258) appliqué le 2026-12-06 : PR obligatoire, trois contrôles requis sur le dernier commit, branche à jour, ni force-push ni suppression, aucun contournement, aucune approbation exigée |
+| Visibilité | Dépôt **public** ; passage en privé demandé, en attente du choix d'option (protection perdue sur GitHub Free) |
+| Prochain point d'arrêt | Fusion de la PR n°4 par le propriétaire ; puis début du jalon 1.1 (plan validé) |
+| Rapports | `docs/reports/jalon-1.0.md` ; revue avant gel et finalisation : `docs/reports/2026-12-06-revue-avant-gel.md` (§13, §14) |
 
 ## Jalons
 
@@ -21,8 +23,8 @@
 | Cadrage, kit 0.1.0 et 0.2.0 | Terminé (commit `2d99d4a`) |
 | Audit Claude Code Online | Terminé ; copie et suivi des corrections : `docs/reports/2026-12-06-audit-claude-code-online.md` |
 | État des lieux Claude Code Desktop | Terminé le 2026-12-06 |
-| 1.0 Socle du dépôt et gel des contrats | Réalisé (C1 à C8, ADR 0022 à 0030, hygiène) ; revue avant gel faite (8 écarts corrigés) ; finalisation faite ; gel en attente |
-| 1.1 à 1.12 | Non commencés ; 1.1 ne commence qu'après le gel |
+| 1.0 Socle du dépôt et gel des contrats | Terminé : C1 à C8, ADR 0022 à 0030 acceptées, revue, finalisation, gel 0.3.0 (fusion en attente) |
+| 1.1 à 1.12 | Non commencés ; plan du 1.1 validé, début après la fusion du gel |
 
 ## Décisions du propriétaire consignées
 
@@ -45,8 +47,23 @@
   - trois expériences de démo indépendantes (A déterministe, B hybride, C agent), chacune avec 100 USD virtuels,
     son mandat et son budget, plus une vue consolidée sans double comptage ;
   - en réel, un compte par mandat et un budget global de perte couvrant tous les mandats réels (ADR 0030).
+- 2026-12-06 (validation définitive) :
+  - gel des contrats v1, ADR 0022 à 0030 et version 0.3.0 validés, sous réserve de la CI de la PR n°3 (remplie) ;
+  - protection de `main` autorisée et appliquée, sans approbation exigée ;
+  - dépôt à passer en privé : procédure et conséquences présentées, alternatives à choisir avant tout changement ;
+  - A, B et C : 100 USD de capital virtuel et 100 USD de budget de perte chacune, conditions comparables, coûts
+    communs comptés une fois ; aucun budget réel autorisé ;
+  - WSL2 : paramètres validés, application reportée avant le jalon 1.2 ;
+  - PostgreSQL 16 dans Docker, port 5434 : confirmé définitivement ;
+  - plan du jalon 1.1 en huit étapes validé, avec tests de redémarrage, persistance, rotation, expiration, rejeu et
+    concurrence.
 
 ## Résultats de vérification réellement exécutés (poste Windows, 2026-12-06)
+
+Après le gel 0.3.0 (branche `lot1/jalon-1.0-gel`) : `uv sync --locked`, `uv lock --check` ; version 0.3.0 ; 320
+tests réussis, couverture 98 % ; ruff, format, mypy strict, lint-imports (7) propres ; 70 schémas inchangés ;
+Gitleaks sans fuite (historique et modifications indexées). CI de la PR n°3 verte sur `48574b2` ; CI de `main`
+(`94c3a1b`) verte.
 
 Après la finalisation (branche `lot1/jalon-1.0-finalisation`, avant commit) :
 - `uv lock --check` ;
@@ -67,8 +84,8 @@ en cours. CI GitHub : verte sur Linux et Windows (Gitleaks compris) pour `5e7ef4
 Voir `docs/NEXT_STEPS.md` pour l'ordre de traitement.
 
 - Terminal MetaTrader 5 et MetaEditor non installés sur le poste (procédure : `docs/runbook/install-poste-dev.md`).
-- `main` n'a ni protection de branche ni ensemble de règles : la PR n°2 a pu être fusionnée avant la fin de la CI
-  Windows. Proposition prête, non appliquée : `docs/runbook/protection-branche-main.md`.
+- Protection de `main` liée à la visibilité publique : elle serait perdue en passant le dépôt en privé sur GitHub Free.
+- `gitleaks-action@v2` annoncée en fin de vie par son auteur (migration vers la v3 à autoriser).
 - PostgreSQL 16 du projet non démarré (fichier prêt : `ops/dev/docker-compose.yml`, port 5434 ; 5433 est pris par
   le projet Epicure).
 - Hypothèses H-ACC-01, H-ACC-02, H-SYM-01, H-SYM-02, H-RATE-01, H-VAULT-01, H-MT5-01, H-MT5-02 non vérifiées
@@ -77,4 +94,4 @@ Voir `docs/NEXT_STEPS.md` pour l'ordre de traitement.
 - `.wslconfig` (global, écrit par le projet BRVM : 10 Go, 6 processeurs, 4 Go d'échange) sauvegardé dans
   `.wslconfig.brvm-2026-12-06`, inchangé ; application de `ops/dev/wslconfig.proposed.ini` en attente d'autorisation
   (arrête WSL2 et tous les conteneurs).
-- Budgets de perte de 100 USD des mandats de démo A, B et C : valeurs d'exemple à confirmer.
+- Mandats d'exemple A, B et C pas encore alignés pour la comparabilité (cycle, univers, positions).

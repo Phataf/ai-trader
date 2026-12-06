@@ -1,7 +1,6 @@
 # ADR 0023 — Forme canonique, signatures, anti-rejeu et rotation des clés
 
-Statut : proposée, 2026-12-06. Principe validé par le propriétaire le 2026-12-06 ; acceptation au point d'arrêt du jalon 1.0
-(gel des contrats).
+Statut : acceptée, 2026-12-06 (gel des contrats v1 validé par le propriétaire, version 0.3.0).
 
 Complète l'ADR 0005 (HMAC des commandes) et l'ADR 0008 (documents Ed25519).
 
