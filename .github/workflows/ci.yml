@@ -29,8 +29,37 @@ jobs:
       - run: uv run --locked ruff format --check .
       - run: uv run --locked mypy
       - run: uv run --locked lint-imports
+      # PostgreSQL pour les tests d'intégration du job (jalon 1.2), sans aucun mot de passe : authentification locale
+      # « trust » dans une base jetable. Linux : même image PostgreSQL 16, épinglée par empreinte, que le poste
+      # (ops/dev/docker-compose.yml) ; pg_dump et pg_restore du conteneur. Windows (pas de conteneur de service) :
+      # grappe jetable créée avec les binaires PostgreSQL préinstallés du runner (17 en 2026-12), test de
+      # compatibilité Windows ; PostgreSQL 16 fait foi sous Linux et dans integration-pg.
+      - name: PostgreSQL de test (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          docker run -d --name traderia-ci-pg -e POSTGRES_HOST_AUTH_METHOD=trust -e TZ=UTC -p 127.0.0.1:5432:5432             postgres:16.15@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657
+          for i in $(seq 1 60); do docker exec traderia-ci-pg pg_isready -U postgres -h 127.0.0.1 && break; sleep 1; done
+          docker exec traderia-ci-pg pg_isready -U postgres -h 127.0.0.1
+          echo "TRADERIA_TEST_PG_CONTAINER=traderia-ci-pg" >> "$GITHUB_ENV"
+      - name: PostgreSQL de test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:RUNNER_TEMP 'pgdata'
+          & "$env:PGBIN\initdb.exe" -D $data -U postgres -A trust -E UTF8 --locale=C | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'initdb' }
+          & "$env:PGBIN\pg_ctl.exe" -D $data -l (Join-Path $env:RUNNER_TEMP 'pg.log') -o '-p 5432 -c listen_addresses=127.0.0.1' -w start
+          if ($LASTEXITCODE -ne 0) { throw 'pg_ctl' }
+          "TRADERIA_TEST_PG_BINDIR=$env:PGBIN" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       # Les tests marqués demo ne tournent jamais en CI : ils exigent un terminal MT5 connecté à une démo.
+      # TRADERIA_TEST_PG_REQUIRED=1 : une base absente ou un test d'intégration ignoré fait échouer le job.
       - run: uv run --locked pytest -m "not demo" --cov --cov-report=term-missing --cov-report=json
+        env:
+          TRADERIA_TEST_PG_TRUST: "1"
+          TRADERIA_TEST_PG_REQUIRED: "1"
+          TRADERIA_TEST_PG_HOST: 127.0.0.1
+          TRADERIA_TEST_PG_PORT: "5432"
+          TRADERIA_TEST_PG_USER: postgres
       # 95 % des branches sur les moteurs de contrôle et la passerelle dès qu'ils contiennent du code
       - run: uv run --locked python scripts/check_branch_coverage.py coverage.json
       # Échecs conservés en JSON expurgé par tests/failure_capture.py ; publiés seulement si le job échoue.
@@ -42,9 +71,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # Tests d'intégration PostgreSQL 16 (jalon 1.2) : même image, épinglée par empreinte, que le conteneur du poste
-  # (ops/dev/docker-compose.yml). Authentification locale sans mot de passe dans ce conteneur jetable de la CI :
-  # aucun secret. TRADERIA_TEST_PG_REQUIRED=1 transforme une base absente en échec, jamais en test ignoré.
+  # Contrôle obligatoire de main : ne pas renommer ce job sans mettre à jour la protection.
+  # Tests d'intégration PostgreSQL 16 (jalon 1.2), dans un ordre fixe : même image, épinglée par empreinte, que le
+  # conteneur du poste (ops/dev/docker-compose.yml) ; pg_dump et pg_restore du conteneur de service (même version
+  # exacte que le serveur, indépendante de l'image du runner). Authentification locale sans mot de passe dans ce
+  # conteneur jetable : aucun secret. TRADERIA_TEST_PG_REQUIRED=1 : une base absente, un test d'intégration ignoré
+  # ou aucun test exécuté fait échouer le job (tests/conftest.py).
   integration-pg:
     runs-on: ubuntu-latest
     services:
@@ -63,13 +95,12 @@ jobs:
       TRADERIA_TEST_PG_HOST: 127.0.0.1
       TRADERIA_TEST_PG_PORT: "5432"
       TRADERIA_TEST_PG_USER: postgres
+      TRADERIA_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv python install 3.13
       - run: uv sync --locked --all-extras --group dev
-      # pg_dump et pg_restore de la même version majeure que le serveur (dépôts Ubuntu 24.04)
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client-16
       - run: uv run --locked pytest -m integration -p no:randomly
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

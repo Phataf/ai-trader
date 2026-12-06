@@ -2,9 +2,10 @@
 
 - Poste du propriétaire : conteneur ``traderia-pg16`` (``config/storage/database.yaml``), mot de passe
   d'administration lu dans le coffre (``db.traderia``) ; aucun mot de passe dans le dépôt.
-- CI Linux : service PostgreSQL 16 en authentification locale sans mot de passe (``TRADERIA_TEST_PG_TRUST=1``), base
-  jetable du conteneur de la CI ; ``TRADERIA_TEST_PG_REQUIRED=1`` transforme une base absente en **échec**, jamais en
-  test ignoré.
+- CI : PostgreSQL en authentification locale sans mot de passe (``TRADERIA_TEST_PG_TRUST=1``) ; sous Linux, conteneur
+  PostgreSQL 16 épinglé (outils ``pg_dump`` du conteneur, ``TRADERIA_TEST_PG_CONTAINER``) ; sous Windows, grappe
+  jetable des binaires préinstallés du runner (``TRADERIA_TEST_PG_BINDIR``). ``TRADERIA_TEST_PG_REQUIRED=1``
+  transforme une base absente **et tout test d'intégration ignoré** en échec (``tests/conftest.py``).
 - Chaque session de tests crée une base ``traderia_test_<aléa>``, y applique les migrations, puis la supprime.
 """
 
@@ -131,9 +132,20 @@ class PgTestDatabase:
             server.dispose()
 
     def tools(self) -> PgTools:
-        """Outils pg_dump et pg_restore : ceux du système en CI, ceux du conteneur sur le poste du propriétaire."""
+        """Outils pg_dump et pg_restore : ceux du conteneur PostgreSQL 16 (poste du propriétaire, CI Linux), sinon ceux
+        du système (CI Windows, ``TRADERIA_TEST_PG_BINDIR``)."""
+        container = os.environ.get("TRADERIA_TEST_PG_CONTAINER")
+        if container:
+            return DockerTools(container, self.settings.admin_role)
         if os.environ.get("TRADERIA_TEST_PG_TRUST") == "1":
-            return LocalTools(self.settings.host, self.settings.port, self.settings.admin_role, self.password)
+            bindir = os.environ.get("TRADERIA_TEST_PG_BINDIR")
+            return LocalTools(
+                self.settings.host,
+                self.settings.port,
+                self.settings.admin_role,
+                self.password,
+                Path(bindir) if bindir else None,
+            )
         return DockerTools(self.settings.container_name, self.settings.admin_role)
 
     def url_for_database(self, database: str) -> Any:
