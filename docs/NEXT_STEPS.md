@@ -1,56 +1,73 @@
 # Prochaines étapes
 
-Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-06 (clôture du jalon 1.2, lancement des
-chantiers parallèles). Les étapes propres à chaque chantier sont dans `docs/chantiers/etat-chantier-N.md`.
+Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-06 (chantiers 1 et 2 autorisés à démarrer).
+Les étapes propres à chaque chantier sont dans `docs/chantiers/etat-chantier-N.md`.
 
-## Point d'arrêt en cours : PR de coordination et ouverture des chantiers
+## Point d'arrêt en cours : démarrage des chantiers 1 et 2
 
-1. **Propriétaire** : fusionner la PR de coordination (`coord/lancement-chantiers`) une fois les quatre contrôles
-   verts sur son dernier commit, par un commit de fusion comme les PR précédentes. Aucune fusion automatique.
-2. **Coordination** : vérifier la CI de `main`, synchroniser le dépôt principal et les quatre worktrees
-   (`docs/chantiers/README.md` §4).
-3. **Propriétaire** : ouvrir les sessions des chantiers 1 et 2 (`docs/chantiers/README.md` §5). Chantiers 3 et 4
-   progressivement (§6).
+- PR n°8 fusionnée (`efd28e6`) ; CI de `main` verte ; worktrees réalignés sur `main`, propres.
+- **Propriétaire** : ouvrir deux sessions Claude Code Desktop, dossiers `C:\Users\Administrateur\Downloads\tia-lot1`
+  (chantier 1, Opus) et `C:\Users\Administrateur\Downloads\tia-lab` (chantier 2, Opus), avec le premier message de
+  `docs/chantiers/README.md` §5. Chaque session présente son plan (1.3, 2.1) et attend votre validation.
+- **Coordination** : relire les plans du point de vue des interfaces (`BrokerPort` au 1.3, gel des contrats `lab` au
+  2.1), puis chaque PR de jalon ; reporter les fichiers d'état ici et dans `PROGRESS.md`.
 
-## Actions du propriétaire (rien n'est exécuté sans accord explicite)
+## Actions du propriétaire, avec accompagnement (n'empêchent pas les développements indépendants)
 
-1. **S2 (interrompue)** — dans une console PowerShell **élevée**, depuis le dépôt, diagnostic en lecture seule :
+### 1. S2 — diagnostic élevé, en lecture seule
 
-   ```powershell
-   Get-ScheduledTask -TaskPath '\TraderIA\' -ErrorAction SilentlyContinue | Format-List TaskName, State
-   ```
+Console PowerShell **élevée** (« Exécuter en tant qu'administrateur »), depuis le dépôt :
 
-   - tâche absente : `.\ops\s2\s2.ps1 -Step Cleanup -Apply` (retire compte, profil, droits, dossier), puis
-     `.\ops\s2\s2.ps1 -Step Setup -Apply`, puis la suite du runbook (`docs/runbook/experiences-s1-s3.md`,
-     « S2 complète ») ;
-   - tâche présente : reprendre à `-Step OwnerPhase -Phase write -Apply`.
+```powershell
+$t = Get-ScheduledTask -TaskPath '\TraderIA\' -ErrorAction SilentlyContinue; if ($t) { $t | ForEach-Object { $i = $_ | Get-ScheduledTaskInfo; "{0} | {1} | {2} | {3} | dernier lancement {4} | résultat {5}" -f $_.TaskName, $_.State, $_.Principal.UserId, $_.Principal.LogonType, $i.LastRunTime, $i.LastTaskResult } } else { 'AUCUNE TACHE \TraderIA\' } | Out-File "$env:TEMP\s2-diag.txt" -Encoding utf8; Get-Content "$env:TEMP\s2-diag.txt"
+```
 
-   Communiquez le résultat du diagnostic à la session de coordination ; S2 reste partiellement validée tant que
-   toutes les preuves ne sont pas réunies, puis est répétée sur le VPS.
-2. **Clé `owner-2026`** (existe et reste valide ; aucune nouvelle clé) : `traderia keys check` par vous (phrase de
-   passe saisie par vous), sauvegarde chiffrée sur deux clés USB BitLocker To Go, empreinte sur papier, puis essai de
-   restauration (`docs/runbook/cle-proprietaire.md` §3 et §4). L'assistant ne lit jamais la clé privée.
-3. **WSL2** : accord explicite pour appliquer `ops/dev/wslconfig.proposed.ini` (6 Go, 4 processeurs, 2 Go
-   d'échange, récupération graduelle). Effets : arrêt de WSL2 et de Docker Desktop, donc de `traderia-pg16`
-   (relance : `uv run traderia db up`) ; réglage global qui touche aussi BRVM, ziga, vision-plateforme et Epicure
-   (tous arrêtés aujourd'hui) ; sauvegarde `.wslconfig.brvm-2026-12-06` conservée. À faire avant d'ouvrir le
-   chantier 3, et hors d'une session de tests d'intégration.
-4. **MT5** : installer le terminal de démo XM et MetaEditor, créer le compte de démo A, saisir son mot de passe au
-   coffre (`docs/runbook/install-poste-dev.md` §1), pendant les jalons 1.3 et 1.4 du chantier 1.
-5. **Stockage externe des points de contrôle du VPS** : choisir l'option (recommandée : stockage objet en mode
-   conformité) avant le jalon 1.10 ; aucune souscription sans votre accord
-   (`docs/reports/2026-12-06-etude-checkpoints-vps.md`).
-6. **Écart d'application de l'ADR 0033** (marqueur `.migrated.json` au lieu d'un renommage `*.imported`) : à
-   confirmer.
-7. **Visibilité** : passage en privé après vérification de GitHub Pro (`docs/runbook/protection-branche-main.md`).
+Le résultat est écrit dans `%TEMP%\s2-diag.txt`, que la coordination lit. Suite :
+- **tâche présente** (attendu, compte `traderia-s2`, connexion `Password`) : aucune ressource recréée ; reprendre à
+  l'étape 2 du runbook, `.\ops\s2\s2.ps1 -Step OwnerPhase -Phase write -Apply` (console normale suffisante), puis
+  `-Step Run -Phase write -Apply` (console élevée), et ainsi de suite (`docs/runbook/experiences-s1-s3.md`) ;
+- **tâche absente** : `-Step Cleanup -Apply` puis `-Step Setup -Apply` (seul cas où les ressources sont recréées).
+
+### 2. Clé `owner-2026` — vérification, sauvegarde, restauration
+
+Empreinte attendue (clé publique du dépôt) :
+`a824a95e0d96b1c816363e7cbce857f2759b8ee1dd14cce9dbc5f4f320064c13`.
+
+1. Vérification (console normale ; la phrase de passe est demandée par la commande, saisie masquée) :
+   `uv run traderia keys check --key C:\TraderIA-Secure\owner-2026.key.pem --public config\keys\owner-2026.pub`
+   → « Correspondance vérifiée » et l'empreinte ci-dessus, à recopier sur papier.
+2. Deux clés USB dédiées, chiffrées par BitLocker To Go (clic droit sur le lecteur, « Activer BitLocker », mot de
+   passe différent de la phrase de passe), copie de `owner-2026.key.pem` sur chacune, rangement en deux lieux.
+3. Restauration à blanc depuis chaque clé : copier le fichier dans un dossier temporaire **hors de tout dépôt**,
+   relancer `keys check` sur cette copie, comparer l'empreinte au papier, puis effacer la copie temporaire.
+4. Dites simplement « clé vérifiée et sauvegardée » à la coordination : aucune valeur à transmettre.
+
+### 3. MetaTrader 5, MetaEditor et compte de démo A
+
+Procédure : `docs/runbook/install-poste-dev.md` §1. Rien n'est installé aujourd'hui (`C:\TraderIA` absent).
+1. Téléchargez l'installateur MT5 depuis le site officiel de XM (adresse tapée vous-même), dans `Téléchargements`.
+2. La coordination vérifie sa signature (`Get-AuthenticodeSignature`, lecture seule) avant toute exécution.
+3. Vous installez dans `C:\TraderIA\terminals\xm-demo-a`, lancez le terminal avec `/portable`, ouvrez le compte de
+   **démo** A (USD si possible), vous connectez dans le terminal ; trading algorithmique désactivé.
+4. La coordination fait la validation en lecture seule (§1.6) et consigne build, serveur, type de compte dans
+   `xm-facts.md` ; le mot de passe va au coffre par vous (`traderia vault set`) au jalon 1.4.
+5. Les caractéristiques réelles des instruments et du compte sont relevées ensuite par le chantier 1 (jalons 1.4 et
+   1.5, V1 en lecture seule), jamais par une opération réelle.
+
+### 4. Autres décisions en attente
+
+- Écart d'application de l'ADR 0033 (marqueur `.migrated.json` au lieu d'un renommage `*.imported`) : à confirmer.
+- Stockage distant immuable du VPS : orientation validée ; fournisseur choisi après comparaison des tarifs, de la
+  rétention, des garanties d'intégrité et des coûts d'exploitation, avant le jalon 1.10 ; aucun abonnement.
+- Visibilité du dépôt : passage en privé après vérification de GitHub Pro.
 
 ## Coordination (session principale)
 
-- Intégrer chaque PR de jalon après votre fusion : CI de `main`, report des fichiers d'état dans `PROGRESS`,
-  `NEXT_STEPS`, `CHANGELOG`, signal de rebase aux autres chantiers.
-- Tenir le registre des migrations et les PR de dépendance (une à la fois).
-- Relire l'ajout de `BrokerPort` (jalon 1.3) et toute interface entre le contrôle et l'IA (`COORDINATION.md` §5).
-- Accompagner S2, la clé, WSL2 ; préparer l'ADR du stockage externe des points de contrôle après votre choix.
+- Ne pas implémenter les jalons attribués aux chantiers ; tenir l'avancement, les interfaces, les migrations (registre
+  `COORDINATION.md` §4), les dépendances (une PR de dépendance à la fois), les conflits et l'intégration.
+- Après chaque fusion : CI de `main`, signal de rebase aux worktrees, report dans `PROGRESS`, `NEXT_STEPS`,
+  `CHANGELOG`.
+- Ouverture du chantier 3 : quand 2.2 est fusionné ou que la mémoire libre en charge le permet ; chantier 4 ensuite.
 - Avant tout mode réel : réévaluer le seuil de fraîcheur de 26 heures.
 
 ## Ensuite

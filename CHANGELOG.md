@@ -14,6 +14,8 @@
   d'état par chantier.
 - Procédure officielle d'installation de MetaTrader 5 et MetaEditor (`docs/runbook/install-poste-dev.md` §1).
 - Étude du stockage externe des points de contrôle pour le VPS (`docs/reports/2026-12-06-etude-checkpoints-vps.md`).
+- PR n°8 fusionnée ; poste de développement : réglages WSL2 validés appliqués (6 Go, 4 processeurs, 2 Go d'échange,
+  récupération graduelle), données PostgreSQL vérifiées identiques, procédure de retour arrière consignée.
 
 ## [Non publié] — jalon 1.2 du lot 1
 
