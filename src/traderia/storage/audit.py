@@ -10,7 +10,7 @@ jamais le fichier (AC1-03).
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -23,7 +23,7 @@ from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
 from traderia.core.signing import chain_hash
 from traderia.observability.logging import SecretScrubber, redact_value
-from traderia.storage.chained_log import ChainedLog, ChainIntegrityError, Checkpoint, Record
+from traderia.storage.chained_log import ChainedLog, ChainedStream, ChainIntegrityError, Checkpoint, Record
 
 GENESIS: Final = "0" * 64
 
@@ -35,7 +35,7 @@ class AuditVerification:
     head: Checkpoint | None = None
 
 
-def _events(records: list[Record]) -> list[AuditEvent]:
+def _events(records: Sequence[Record]) -> list[AuditEvent]:
     events: list[AuditEvent] = []
     prev = GENESIS
     for record in records:
@@ -50,10 +50,10 @@ def _events(records: list[Record]) -> list[AuditEvent]:
     return events
 
 
-def verify_audit(path: Path, checkpoint: Checkpoint | None = None) -> AuditVerification:
+def verify_audit(path: Path | ChainedStream, checkpoint: Checkpoint | None = None) -> AuditVerification:
     """Vérifie les deux chaînes, l'ancre et, si fourni, le point de contrôle externe. ``head`` est le point de
     contrôle à recopier hors du poste pour la vérification suivante."""
-    log = ChainedLog(path)
+    log: ChainedStream = ChainedLog(path) if isinstance(path, Path) else path
     records = log.read(checkpoint)
     events = _events(records)
     head = Checkpoint(records[-1].seq, records[-1].hash) if records else None
@@ -61,8 +61,10 @@ def verify_audit(path: Path, checkpoint: Checkpoint | None = None) -> AuditVerif
 
 
 class AuditLog:
-    def __init__(self, path: Path, clock: Clock, *, actor: str, scrubber: SecretScrubber | None = None) -> None:
-        self._log = ChainedLog(path)
+    def __init__(
+        self, path: Path | ChainedStream, clock: Clock, *, actor: str, scrubber: SecretScrubber | None = None
+    ) -> None:
+        self._log: ChainedStream = ChainedLog(path) if isinstance(path, Path) else path
         self._clock = clock
         self._actor = actor
         self._scrubber = scrubber
@@ -82,18 +84,19 @@ class AuditLog:
         occurred_at = self._clock.now()
         built: list[AuditEvent] = []
 
-        def build(records: list[Record]) -> Mapping[str, Any]:
-            previous = _events(records)
+        def build(records: Sequence[Record]) -> Mapping[str, Any]:
+            # longueur et dernier événement seulement : sur PostgreSQL, seul l'enregistrement de tête est relu
+            last = AuditEvent.model_validate(records[-1].body) if records else None
             draft = AuditEvent(
                 event_id=uuid7(),
-                seq=len(previous),
+                seq=len(records),
                 occurred_at=occurred_at,
                 actor=self._actor,
                 category=category,
                 action=action,
                 subject_id=subject_id,
                 payload=clean,
-                prev_hash=previous[-1].hash if previous and previous[-1].hash else GENESIS,
+                prev_hash=last.hash if last is not None and last.hash else GENESIS,
             )
             event = draft.model_copy(update={"hash": chain_hash(draft)})
             built.append(event)

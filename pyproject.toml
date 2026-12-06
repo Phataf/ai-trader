@@ -98,7 +98,7 @@ explicit_package_bases = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["MetaTrader5", "MetaTrader5.*", "keyring", "keyring.*", "win32api", "win32security"]
+module = ["MetaTrader5", "MetaTrader5.*", "keyring", "keyring.*", "win32api", "win32security", "pyarrow", "pyarrow.*"]
 ignore_missing_imports = true
 
 [tool.importlinter]

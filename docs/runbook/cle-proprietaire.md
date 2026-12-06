@@ -11,7 +11,7 @@ Seule la clé **publique** entre dans `config/keys/`, par une PR.
 ## 1. Espace sécurisé (préparé le 2026-12-06)
 
 `C:\TraderIA-Secure` :
-- se trouve hors du dossier de profil, qui est lui-même un dépôt git (voir §6), et hors de tout dépôt git ;
+- se trouve hors du dossier de profil et hors de tout dépôt git (le dépôt git du profil est neutralisé, §6) ;
 - porte une liste de contrôle d'accès **protégée** (sans héritage) avec une seule entrée : le compte `Administrateur`,
   contrôle total ;
 - n'est ouvert ni à `Système`, ni au groupe `Administrateurs`, ni aux futurs comptes de service.
@@ -77,7 +77,7 @@ Le fichier `.key.pem` est déjà chiffré par la phrase de passe. Ajoutez une se
 - Clé **compromise** : arrêt d'urgence d'abord, puis les mêmes étapes de rotation. Retirez l'ancienne clé publique
   **immédiatement**, et vérifiez le registre des documents enregistrés depuis la date de compromission.
 
-## 6. Dépôt git du dossier de profil (constat en lecture seule, 2026-12-06)
+## 6. Dépôt git du dossier de profil (constat, puis neutralisation le 2026-12-06)
 
 Aucun fichier n'a été lu, modifié ni supprimé dans ce dépôt ; aucune adresse avec identifiants n'est reproduite ici.
 
@@ -100,3 +100,20 @@ Aucun fichier n'a été lu, modifié ni supprimé dans ce dépôt ; aucune adres
     Epicure garde son propre clone ailleurs ;
   - à défaut, ajoutez un `.gitignore` contenant `*` à la racine du profil ;
   - ne conservez jamais de clé ni de secret dans le profil hors de `AppData` et des coffres prévus.
+
+### Neutralisation (2026-12-06, accord du propriétaire)
+
+- **Vérifié avant** : aucun fichier suivi, aucun index, aucune branche locale (seules les branches distantes et deux
+  étiquettes récupérées), aucun stash, aucun objet orphelin (`git fsck --dangling`), `main` distante identique à
+  GitHub ; le vrai dépôt Epicure, `C:\Users\Administrateur\Downloads\Epicure`, a son propre `.git`, sans
+  `alternates` ni `core.worktree` vers le profil.
+- **Fait** : le seul dossier `C:\Users\Administrateur\.git` est déplacé (renommage sur le même volume) vers
+  `C:\Archives-Git\profil-epicure-2026-12-06.git`. `C:\Archives-Git` est hors de tout dépôt git, héritage coupé,
+  droits réservés au compte `Administrateur` et à `SYSTEM` (le dossier déplacé garde aussi son entrée explicite
+  `Administrateurs`). Aucun autre fichier n'est touché ni supprimé.
+- **Preuves** : 111 fichiers, empreintes SHA-256 identiques avant et après
+  (`C:\Archives-Git\profil-epicure-2026-12-06.sha256.txt`) ; `git fsck` de l'archive sans erreur ; le profil
+  n'est plus un dépôt (`git rev-parse` : « not a git repository ») ; Epicure : même `HEAD`, même état.
+- **Restauration** (`C:\Archives-Git\LISEZMOI.txt`) :
+  `Move-Item -LiteralPath C:\Archives-Git\profil-epicure-2026-12-06.git -Destination C:\Users\Administrateur\.git`.
+  L'archive est conservée intégralement ; sa suppression éventuelle est votre décision.

@@ -11,6 +11,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from tests.factories import NOW, mandate
+from tests.pg_support import Streams
 from traderia.config import DocumentRefusedError
 from traderia.control.registry import (
     RegistryRefusedError,
@@ -81,24 +82,24 @@ def act(previous: list[Mandate], new: Mandate, now: Any = NOW, in_force: Mandate
 # --- démonstration : prise d'effet immédiate, contrôles intacts (ADR 0032) -----------------------------------------
 
 
-def test_demo_first_mandate_takes_effect_on_receipt(tmp_path: Path) -> None:
-    reg = mandate_registry(tmp_path / "mandates.jsonl")
+def test_demo_first_mandate_takes_effect_on_receipt(streams: Streams) -> None:
+    reg = mandate_registry(streams("registry-mandates"))
     entry = register(reg, v(1))
     assert entry.effective_at == NOW and entry.immediate
     active = reg.active("m1-demo", NOW)
     assert active is not None and active.version == 1
 
 
-def test_demo_new_version_takes_effect_without_artificial_delay(tmp_path: Path) -> None:
-    reg = mandate_registry(tmp_path / "m.jsonl")
+def test_demo_new_version_takes_effect_without_artificial_delay(streams: Streams) -> None:
+    reg = mandate_registry(streams("registry-m"))
     register(reg, v(1))
     entry = register(reg, looser(2), now=NOW + timedelta(hours=1))
     assert entry.effective_at == NOW + timedelta(hours=1)
     assert reg.active("m1-demo", NOW + timedelta(hours=1)).version == 2  # type: ignore[union-attr]
 
 
-def test_demo_mandate_starts_no_earlier_than_valid_from(tmp_path: Path) -> None:
-    reg = mandate_registry(tmp_path / "m.jsonl")
+def test_demo_mandate_starts_no_earlier_than_valid_from(streams: Streams) -> None:
+    reg = mandate_registry(streams("registry-m"))
     entry = register(reg, v(1, valid_from=NOW + timedelta(days=2)))
     assert entry.effective_at == NOW + timedelta(days=2)
     assert reg.active("m1-demo", NOW + timedelta(days=1)) is None
@@ -131,8 +132,8 @@ def test_mode_never_changes_within_a_mandate() -> None:
         act([real(1, "0.01")], v(2, mandate_id="m1-real"))
 
 
-def test_real_mandate_cannot_be_registered_while_real_is_locked(tmp_path: Path) -> None:
-    reg = mandate_registry(tmp_path / "m.jsonl")
+def test_real_mandate_cannot_be_registered_while_real_is_locked(streams: Streams) -> None:
+    reg = mandate_registry(streams("registry-m"))
     with pytest.raises(RealTradingLockedError):
         register(reg, real(1, "0.01"))
     assert reg.entries() == []
@@ -151,24 +152,24 @@ def test_increase_delay_cannot_go_below_its_floor(tmp_path: Path) -> None:
         (lambda: v(2, mandate_id="other-demo"), "version 1"),
     ],
 )
-def test_replays_old_versions_and_gaps_are_refused(tmp_path: Path, second: Any, reason: str) -> None:
-    reg = mandate_registry(tmp_path / "m.jsonl")
+def test_replays_old_versions_and_gaps_are_refused(streams: Streams, second: Any, reason: str) -> None:
+    reg = mandate_registry(streams("registry-m"))
     register(reg, v(1))
     register(reg, looser(2), now=NOW + timedelta(hours=1))
     with pytest.raises(RegistryRefusedError, match=reason):
         register(reg, second(), now=NOW + timedelta(hours=2))
 
 
-def test_same_envelope_twice_is_a_replay(tmp_path: Path) -> None:
-    reg = mandate_registry(tmp_path / "m.jsonl")
+def test_same_envelope_twice_is_a_replay(streams: Streams) -> None:
+    reg = mandate_registry(streams("registry-m"))
     envelope = signed(v(1))
     reg.register(envelope, KEYS, now=NOW)
     with pytest.raises(RegistryRefusedError, match="rejeu"):
         reg.register(envelope, KEYS, now=NOW + timedelta(minutes=1))
 
 
-def test_old_mandate_is_refused_after_restart(tmp_path: Path) -> None:
-    path = tmp_path / "m.jsonl"
+def test_old_mandate_is_refused_after_restart(streams: Streams) -> None:
+    path = streams("registry-m")
     register(mandate_registry(path), v(1))
     register(mandate_registry(path), looser(2), now=NOW + timedelta(hours=1))
     restarted = mandate_registry(path)  # redémarrage du service
@@ -177,29 +178,29 @@ def test_old_mandate_is_refused_after_restart(tmp_path: Path) -> None:
     assert restarted.latest("m1-demo").version == 2  # type: ignore[union-attr]
 
 
-def test_expired_registered_mandate_is_never_active_and_no_fallback(tmp_path: Path) -> None:
-    reg = mandate_registry(tmp_path / "m.jsonl")
+def test_expired_registered_mandate_is_never_active_and_no_fallback(streams: Streams) -> None:
+    reg = mandate_registry(streams("registry-m"))
     register(reg, v(1, valid_until=NOW + timedelta(days=3)))
     assert reg.active("m1-demo", NOW + timedelta(days=2)) is not None
     assert reg.active("m1-demo", NOW + timedelta(days=3)) is None
 
 
-def test_expired_document_cannot_be_registered(tmp_path: Path) -> None:
-    reg = mandate_registry(tmp_path / "m.jsonl")
+def test_expired_document_cannot_be_registered(streams: Streams) -> None:
+    reg = mandate_registry(streams("registry-m"))
     with pytest.raises(DocumentRefusedError, match="expiré"):
         register(reg, v(1, valid_until=NOW + timedelta(days=1)), now=NOW + timedelta(days=2))
 
 
-def test_unsigned_or_foreign_document_is_never_registered(tmp_path: Path) -> None:
-    reg = mandate_registry(tmp_path / "m.jsonl")
+def test_unsigned_or_foreign_document_is_never_registered(streams: Streams) -> None:
+    reg = mandate_registry(streams("registry-m"))
     foreign = seal(v(1), Ed25519PrivateKey.generate(), "owner-2026", NOW)
     with pytest.raises(SignatureError):
         reg.register(foreign, KEYS, now=NOW)
     assert reg.entries() == []
 
 
-def test_service_clock_regression_is_refused(tmp_path: Path) -> None:
-    reg = mandate_registry(tmp_path / "m.jsonl")
+def test_service_clock_regression_is_refused(streams: Streams) -> None:
+    reg = mandate_registry(streams("registry-m"))
     register(reg, v(1), now=NOW + timedelta(hours=5))
     with pytest.raises(ClockRegressionError):
         register(reg, looser(2), now=NOW)
@@ -214,8 +215,8 @@ def test_tampered_registry_fails_closed(tmp_path: Path) -> None:
         reg.active("m1-demo", NOW + DAY)
 
 
-def test_global_budget_decrease_is_immediate_increase_delayed(tmp_path: Path) -> None:
-    reg = global_budget_registry(tmp_path / "budgets.jsonl")
+def test_global_budget_decrease_is_immediate_increase_delayed(streams: Streams) -> None:
+    reg = global_budget_registry(streams("registry-budgets"))
 
     def budget(version: int, total: int) -> GlobalLossBudget:
         return GlobalLossBudget(

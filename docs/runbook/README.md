@@ -19,3 +19,7 @@ Déjà disponibles :
   audit, contrôle de configuration), jalon 1.1.
 - `cle-proprietaire.md` : clé Ed25519 du propriétaire (espace `C:\TraderIA-Secure`, génération par le
   propriétaire, sauvegarde chiffrée hors ligne, restauration, perte), constat sur le dépôt git du dossier de profil.
+- `postgresql.md` : PostgreSQL 16 dans Docker (démarrage, arrêt, rôles, sauvegarde, points de contrôle, vérification,
+  restauration, import des chaînes du 1.1, tests), jalon 1.2.
+- `points-de-controle.md` : points de contrôle signés (dépôts local et indépendant, clé, fréquence, fraîcheur,
+  vérification au démarrage et à la restauration, rotation, reprise après incident), jalon 1.2.

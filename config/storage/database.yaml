@@ -1,0 +1,10 @@
+# Connexion PostgreSQL 16 de développement (ADR 0029, ops/dev/docker-compose.yml). AUCUN SECRET ICI :
+# chaque mot de passe est dans le coffre-fort du compte qui se connecte (secret db.<rôle>, par exemple db.tia-exec),
+# créé par « traderia db secrets-init » et jamais affiché.
+host: 127.0.0.1
+port: 5434
+database: traderia_dev
+admin_role: traderia
+sslmode: prefer
+connect_timeout_seconds: 5
+container_name: traderia-pg16

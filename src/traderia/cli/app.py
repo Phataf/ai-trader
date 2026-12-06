@@ -324,3 +324,8 @@ def config_check(root: Annotated[Path, typer.Option()] = Path("config")) -> None
             typer.echo(f"Refus : {problem}", err=True)
         raise typer.Exit(1)
     typer.echo("Configuration valide.")
+
+
+from traderia.cli.db import db_app  # noqa: E402 - sous-commande enregistrée après les autres
+
+app.add_typer(db_app, name="db")

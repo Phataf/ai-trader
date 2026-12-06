@@ -4,15 +4,19 @@
 - Les tests marqués demo exigent --demo-account=xm-demo-... et Windows ; ils ne tournent jamais en CI.
 - Aucun test ne peut viser un compte réel.
 - Tout échec est conservé en JSON expurgé dans test-artifacts/failures/ (tests/failure_capture.py).
+- TRADERIA_TEST_PG_REQUIRED=1 (CI) : un test d'intégration ignoré, ou aucun test d'intégration exécuté, fait
+  échouer la session ; le contrôle PostgreSQL ne peut pas passer en silence sans base.
 """
 
 from __future__ import annotations
 
+import os
 import sys
 
 import pytest
 
 from tests.failure_capture import pytest_runtest_makereport  # noqa: F401 - conservation des échecs
+from tests.pg_support import pg_db, streams  # noqa: F401 - base PostgreSQL jetable, flux fichier ou PostgreSQL
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -32,3 +36,30 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             item.add_marker(pytest.mark.skip(reason="test en démo : --demo-account requis (VPS uniquement)"))
         if ("windows" in item.keywords or "demo" in item.keywords) and sys.platform != "win32":
             item.add_marker(pytest.mark.skip(reason="Windows uniquement"))
+
+
+_PG_REQUIRED = os.environ.get("TRADERIA_TEST_PG_REQUIRED") == "1"
+_integration = {"passed": 0, "skipped": 0}
+
+
+def pytest_runtest_logreport(report: pytest.TestReport) -> None:
+    if not _PG_REQUIRED or "integration" not in report.keywords:
+        return
+    if report.skipped:
+        _integration["skipped"] += 1
+    elif report.when == "call" and report.passed:
+        _integration["passed"] += 1
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    if not _PG_REQUIRED or session.config.option.collectonly:
+        return
+    if _integration["skipped"] or not _integration["passed"]:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+        reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+        if reporter is not None:
+            reporter.write_line(
+                "ÉCHEC : PostgreSQL exigé (TRADERIA_TEST_PG_REQUIRED=1) mais "
+                f"{_integration['skipped']} test(s) d'intégration ignoré(s), {_integration['passed']} réussi(s)",
+                red=True,
+            )

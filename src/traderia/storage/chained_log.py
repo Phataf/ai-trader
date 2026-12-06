@@ -18,6 +18,12 @@ Limites (voir l'ADR 0033) : la chaîne et l'ancre sont locales. Quelqu'un qui pe
 l'ancre peut reconstruire une chaîne cohérente, ou restaurer une copie antérieure complète. Seul un point de contrôle
 conservé ailleurs (``Checkpoint``) détecte ces deux cas ; les droits NTFS par compte de service les rendent plus
 difficiles.
+
+Migration vers PostgreSQL (jalon 1.2, ADR 0033) : le journal reçoit un **enregistrement final de migration**
+(``TOMBSTONE_KIND``), chaîné comme les autres, puis un marqueur ``<fichier>.migrated.json`` et la lecture seule. Le
+marqueur seul ne suffit pas : s'il est supprimé, l'enregistrement final suffit à refuser le journal ; le retirer
+exige de tronquer le fichier, ce que détectent l'ancre de tête, la preuve de migration dans PostgreSQL et le point de
+contrôle signé de la migration.
 """
 
 from __future__ import annotations
@@ -31,16 +37,21 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Any, Final
+from typing import IO, Any, Final, Protocol
 
 from traderia.core.signing import CanonicalizationError, canonical_json, sha256_hex
 
 GENESIS: Final = "0" * 64
+TOMBSTONE_KIND: Final = "traderia.chain.migrated.v1"
 LOCK_TIMEOUT_SECONDS: Final = 30.0
 
 
 class ChainIntegrityError(Exception):
     """Journal altéré, incomplet ou illisible : l'état qu'il porte ne doit pas être utilisé."""
+
+
+class MigratedLogError(ChainIntegrityError):
+    """Journal fichier migré vers PostgreSQL (jalon 1.2) : il n'est plus la source de vérité et ne sert plus."""
 
 
 class LockTimeoutError(TimeoutError):
@@ -155,17 +166,53 @@ def _atomic_write(path: Path, data: bytes) -> None:
         raise
 
 
+class ChainedStream(Protocol):
+    """Flux chaîné en ajout seul : fichier (``ChainedLog``, jalon 1.1) ou table PostgreSQL (``PgChainedStream``, jalon
+    1.2). Les registres, le suivi du budget global et l'audit ne connaissent que cette interface."""
+
+    @property
+    def name(self) -> str: ...
+
+    def read(self, checkpoint: Checkpoint | None = None) -> list[Record]: ...
+
+    def checkpoint(self) -> Checkpoint | None: ...
+
+    def append(self, build: Callable[[Sequence[Record]], Mapping[str, Any]]) -> Record: ...
+
+
+def is_tombstone(record: Record) -> bool:
+    """Enregistrement final de migration vers PostgreSQL : après lui, le journal ne sert plus jamais."""
+    return record.body.get("kind") == TOMBSTONE_KIND
+
+
 class ChainedLog:
-    def __init__(self, path: Path) -> None:
+    """Journal fichier. Une fois migré vers PostgreSQL (enregistrement final de migration, marqueur
+    ``<fichier>.migrated.json``), il est refusé en écriture comme en lecture : une seule source de vérité.
+    ``allow_migrated=True`` permet seulement la relecture d'audit, jamais un ajout."""
+
+    def __init__(self, path: Path, *, allow_migrated: bool = False) -> None:
         self.path = path
         self._lock = path.with_name(path.name + ".lock")
         self._head = path.with_name(path.name + ".head")
+        self.migrated_marker = path.with_name(path.name + ".migrated.json")
+        self._allow_migrated = allow_migrated
+
+    def _refuse_if_migrated(self, *, writing: bool) -> None:
+        if self.migrated_marker.exists() and (writing or not self._allow_migrated):
+            raise MigratedLogError(f"{self.path.name} : migré vers PostgreSQL, ce fichier n'est plus utilisé")
+
+    @property
+    def name(self) -> str:
+        return self.path.name
 
     # --- lecture ----------------------------------------------------------------------------------------------------
 
     def read(self, checkpoint: Checkpoint | None = None) -> list[Record]:
+        self._refuse_if_migrated(writing=False)
         with file_lock(self._lock):
             records, _ = self._read_unlocked()
+        if records and is_tombstone(records[-1]) and not self._allow_migrated:
+            raise MigratedLogError(f"{self.path.name} : migré vers PostgreSQL (enregistrement final de migration)")
         if checkpoint is not None:
             check_checkpoint(records, checkpoint, self.path.name)
         return records
@@ -193,6 +240,8 @@ class ChainedLog:
                 raise ChainIntegrityError(f"{self.path.name}, ligne {number} : chaînage rompu")
             if record_hash(record.seq, record.prev, record.body) != record.hash:
                 raise ChainIntegrityError(f"{self.path.name}, ligne {number} : empreinte invalide (ligne modifiée)")
+            if records and is_tombstone(records[-1]):
+                raise ChainIntegrityError(f"{self.path.name}, ligne {number} : écriture après la migration")
             records.append(record)
             prev = record.hash
         self._check_head(records)
@@ -227,10 +276,13 @@ class ChainedLog:
 
     # --- écriture ---------------------------------------------------------------------------------------------------
 
-    def append(self, build: Callable[[list[Record]], Mapping[str, Any]]) -> Record:
+    def append(self, build: Callable[[Sequence[Record]], Mapping[str, Any]]) -> Record:
         """Ajoute ``build(records)`` sous verrou. Si ``build`` lève une exception, rien n'est écrit."""
+        self._refuse_if_migrated(writing=True)
         with file_lock(self._lock):
             records, confirmed = self._read_unlocked()
+            if records and is_tombstone(records[-1]):
+                raise MigratedLogError(f"{self.path.name} : migré vers PostgreSQL, aucun ajout possible")
             body = dict(build(records))
             seq = len(records)
             prev = records[-1].hash if records else GENESIS

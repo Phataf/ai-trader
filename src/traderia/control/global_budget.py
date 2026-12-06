@@ -28,7 +28,7 @@ from traderia.core.contracts import (
     real_loss_budget_refusals,
 )
 from traderia.core.safety import ensure_real_trading_unlocked
-from traderia.storage.chained_log import ChainedLog, Record
+from traderia.storage.chained_log import ChainedLog, ChainedStream, Record
 
 
 class GlobalBudgetUnavailableError(Exception):
@@ -69,8 +69,8 @@ def entry_refusals(state: GlobalLossBudgetState, *, new_risk: Decimal) -> tuple[
 
 
 class GlobalBudgetTracker:
-    def __init__(self, path: Path, budgets: DocumentRegistry[GlobalLossBudget]) -> None:
-        self._log = ChainedLog(path)
+    def __init__(self, path: Path | ChainedStream, budgets: DocumentRegistry[GlobalLossBudget]) -> None:
+        self._log: ChainedStream = ChainedLog(path) if isinstance(path, Path) else path
         self._budgets = budgets
 
     def _budget(self, budget_id: str, now: datetime) -> GlobalLossBudget:
@@ -83,7 +83,7 @@ class GlobalBudgetTracker:
         """Enregistre la consommation d'un mandat (toujours, même sans budget en vigueur : une perte constatée ne se
         perd jamais), puis pose le verrou si le plafond en vigueur est atteint."""
 
-        def build(records: list[Record]) -> Mapping[str, Any]:
+        def build(records: Sequence[Record]) -> Mapping[str, Any]:
             previous = _consumptions(records, budget_id).get((consumption.mandate_id, consumption.account_ref))
             if previous is not None and consumption.loss_budget_consumed < previous.loss_budget_consumed:
                 raise LossConsumptionDecreaseError(
@@ -104,7 +104,7 @@ class GlobalBudgetTracker:
         if budget is None:
             return
 
-        def build(records: list[Record]) -> Mapping[str, Any]:
+        def build(records: Sequence[Record]) -> Mapping[str, Any]:
             consumed = sum((c.loss_budget_consumed for c in _consumptions(records, budget_id).values()), Decimal(0))
             if consumed < budget.total_usd or self._latched(records, budget_id, budget, consumed) is not None:
                 raise _NothingToWriteError

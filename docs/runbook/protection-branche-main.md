@@ -4,7 +4,10 @@
 - dépôt `Phataf/ai-trader` **public**, appartenant à un compte personnel ;
 - fusion automatique désactivée (`allow_auto_merge=false`) ;
 - **ensemble de règles `main-protegee` appliqué** (identifiant 28869258), sur autorisation du propriétaire ;
-- `current_user_can_bypass: never`.
+- `current_user_can_bypass: never` ;
+- **2026-12-06, jalon 1.2** : `integration-pg` ajouté aux contrôles requis, sur autorisation du propriétaire ; toutes
+  les autres règles relues après la mise à jour et inchangées (nom, cible, application, conditions, aucun
+  contournement, suppression, force-push, PR, fils résolus, `strict`).
 
 **Historique** : les PR n°1 et n°2 ont été fusionnées sans protection, la n°2 avant la fin du job Windows de son
 dernier commit. La PR n°3 a été fusionnée après la réussite des trois contrôles sur son dernier commit (`48574b2`).
@@ -18,13 +21,22 @@ Fichier : `ops/github/ruleset-main.json`. Les ensembles de règles sont disponib
 | Règle | Effet |
 | --- | --- |
 | `pull_request` | Toute modification de `main` passe par une PR ; les fils de discussion doivent être résolus. **Zéro approbation exigée** : GitHub n'accepte pas qu'un auteur approuve sa propre PR, et le propriétaire valide seul. `require_extra_approval_for_unattributed_changes`, activé d'office par GitHub, a été **désactivé** pour la même raison |
-| `required_status_checks` (`strict`) | Le bouton de fusion reste **désactivé** tant que `quality (ubuntu-latest)`, `quality (windows-latest)` et `secrets-scan` ne sont pas terminés et verts **sur le dernier commit**, avec une branche à jour par rapport à `main` |
+| `required_status_checks` (`strict`) | Le bouton de fusion reste **désactivé** tant que `quality (ubuntu-latest)`, `quality (windows-latest)`, `secrets-scan` et `integration-pg` ne sont pas terminés et verts **sur le dernier commit**, avec une branche à jour par rapport à `main` |
 | `non_fast_forward` | Aucun force-push sur `main` |
 | `deletion` | `main` ne peut pas être supprimée |
 | `bypass_actors` vide | Même le compte administrateur ne contourne pas les règles depuis l'interface ; seule une désactivation explicite de l'ensemble de règles le permet |
 
 Les contrôles sont rattachés à l'application GitHub Actions (`integration_id` 15368). Un contrôle portant le même nom
 mais publié par une autre source ne compte donc pas.
+
+`integration-pg` ne peut pas réussir sans base PostgreSQL :
+
+- le job n'a ni condition `if:` ni filtre de chemin (un contrôle requis **ignoré** compterait comme réussi : ne
+  jamais en ajouter) ;
+- `TRADERIA_TEST_PG_REQUIRED=1` : une base absente, un test d'intégration ignoré ou aucun test d'intégration exécuté
+  fait échouer la session (`tests/conftest.py`) ; les jobs `quality` appliquent la même règle ;
+- un échec reproduit : la base est remplacée par un port fermé, le job échoue (essai local du 2026-12-06, et premier
+  passage de la PR n°7 en échec quand l'outil `pg_dump` manquait).
 
 Compléments possibles, au choix du propriétaire :
 
@@ -35,9 +47,9 @@ Compléments possibles, au choix du propriétaire :
 
 ## Absence de blocage définitif pour le propriétaire unique
 
-- Aucune approbation n'est requise. Le propriétaire fusionne lui-même dès que les trois contrôles sont verts sur le
+- Aucune approbation n'est requise. Le propriétaire fusionne lui-même dès que les quatre contrôles sont verts sur le
   dernier commit et que la branche est à jour (bouton « Update branch » si `main` a avancé).
-- Les trois contrôles tournent sur toute PR, sans filtre de chemin (`.github/workflows/ci.yml`) : un contrôle requis
+- Les quatre contrôles tournent sur toute PR, sans filtre de chemin (`.github/workflows/ci.yml`) : un contrôle requis
   ne peut pas rester indéfiniment en attente faute d'être lancé.
 - Si un nom de job change, ou si un contrôle est durablement indisponible (par exemple une action devenue
   inutilisable), la fusion reste bloquée jusqu'à la correction de l'ensemble de règles. Le propriétaire, administrateur
