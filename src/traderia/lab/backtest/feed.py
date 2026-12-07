@@ -1,0 +1,231 @@
+"""Flux d'événements du backtest et vue arrêtée à l'instant courant (aucune information future).
+
+Une barre n'est connue qu'à sa **clôture** (``open_time_utc`` + durée), comme dans le magasin de marché
+(``available_at``). La stratégie ne voit les données qu'à travers une ``MarketView`` dont l'instant ne dépasse jamais
+celui du moteur ; une barre d'une unité de temps plus longue, agrégée depuis l'unité d'exécution, n'est connue qu'à la
+fin de sa période (H-BT-06 : périodes alignées sur l'époque UTC, la journée de 0 h à 24 h UTC ; le jour du serveur XM
+peut différer).
+
+Les trous de données (barre absente entre deux barres) sont relevés tels quels, jamais comblés.
+"""
+
+from __future__ import annotations
+
+from bisect import bisect_right
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Final
+
+from traderia.core.contracts import Bar, DataOrigin
+from traderia.core.contracts.lab import DatasetRef
+from traderia.core.contracts.market import Timeframe
+from traderia.core.ports import Clock
+from traderia.lab.data import DatasetCatalog
+from traderia.storage.market import TIMEFRAMES
+
+from .errors import BacktestError, LookAheadError
+
+TIMEFRAME_ORDER: Final[tuple[Timeframe, ...]] = ("M1", "M5", "M15", "H1", "D1")
+DUCKDB_MEMORY_LIMIT: Final = "2GB"
+"""Plafond mémoire de la lecture DuckDB d'un jeu (plan 2.3 § 2.1)."""
+
+
+def step_of(timeframe: Timeframe) -> timedelta:
+    return TIMEFRAMES[timeframe]
+
+
+def close_time(bar: Bar) -> datetime:
+    """Instant où la barre devient connue : sa clôture."""
+    return bar.open_time_utc + step_of(bar.timeframe)
+
+
+@dataclass(frozen=True, slots=True)
+class DataGap:
+    """Barres absentes entre deux barres consécutives d'une série (week-end compris : rien n'est supposé)."""
+
+    symbol: str
+    timeframe: Timeframe
+    after: datetime  # clôture de la dernière barre présente
+    resumes: datetime  # ouverture de la barre suivante
+    missing_bars: int
+
+
+class BarSeries:
+    """Barres d'un symbole dans une unité de temps, triées, d'une seule provenance."""
+
+    def __init__(self, bars: Sequence[Bar], *, available: Sequence[datetime] | None = None) -> None:
+        if not bars:
+            raise BacktestError("série vide")
+        first = bars[0]
+        self.symbol: str = first.symbol
+        self.timeframe: Timeframe = first.timeframe
+        self.data_origin: DataOrigin = first.data_origin
+        previous: datetime | None = None
+        for bar in bars:
+            if (bar.symbol, bar.timeframe, bar.data_origin) != (self.symbol, self.timeframe, self.data_origin):
+                raise BacktestError("une série porte un seul symbole, une seule unité de temps et une provenance")
+            if previous is not None and bar.open_time_utc <= previous:
+                raise BacktestError(f"série {self.symbol} {self.timeframe} non triée ou en double")
+            previous = bar.open_time_utc
+        self.bars: tuple[Bar, ...] = tuple(bars)
+        self.available: tuple[datetime, ...] = (
+            tuple(available) if available is not None else tuple(close_time(b) for b in bars)
+        )
+        if len(self.available) != len(self.bars):
+            raise BacktestError("une disponibilité par barre")
+        for bar, known in zip(self.bars, self.available, strict=True):
+            if known < close_time(bar):
+                raise LookAheadError("une barre ne peut être connue avant sa clôture")
+
+    def visible_count(self, at: datetime) -> int:
+        return bisect_right(self.available, at)
+
+    def gaps(self) -> list[DataGap]:
+        step = step_of(self.timeframe)
+        found = []
+        for before, after in zip(self.bars, self.bars[1:], strict=False):
+            expected = before.open_time_utc + step
+            if after.open_time_utc > expected:
+                missing = (after.open_time_utc - expected) // step
+                found.append(DataGap(self.symbol, self.timeframe, expected, after.open_time_utc, missing))
+        return found
+
+
+def _period_start(moment: datetime, step: timedelta) -> datetime:
+    seconds = int(step.total_seconds())
+    epoch = int(moment.timestamp())
+    return datetime.fromtimestamp(epoch - epoch % seconds, tz=moment.tzinfo)
+
+
+def aggregate(series: BarSeries, timeframe: Timeframe) -> BarSeries:
+    """Barres d'une unité de temps plus longue, formées des barres de ``series`` (H-BT-06). Une barre agrégée est
+    connue à la fin de sa période, même s'il y manque des barres ; son spread est le plus large de ses composantes
+    (choix prudent)."""
+    base, target = step_of(series.timeframe), step_of(timeframe)
+    if target < base or target % base:
+        raise BacktestError(f"{timeframe} n'est pas un multiple de {series.timeframe}")
+    if target == base:
+        return series
+    groups: dict[datetime, list[Bar]] = {}
+    for bar in series.bars:
+        groups.setdefault(_period_start(bar.open_time_utc, target), []).append(bar)
+    bars = []
+    for start, members in groups.items():
+        bars.append(
+            Bar(
+                account_ref=members[0].account_ref,
+                symbol=series.symbol,
+                timeframe=timeframe,
+                open_time_utc=start,
+                open=members[0].open,
+                high=max(m.high for m in members),
+                low=min(m.low for m in members),
+                close=members[-1].close,
+                tick_volume=sum(m.tick_volume for m in members),
+                spread_points=max(m.spread_points for m in members),
+                real_volume=sum(m.real_volume for m in members),
+                data_origin=series.data_origin,
+            )
+        )
+    return BarSeries(bars)
+
+
+class MarketView:
+    """Ce que la stratégie peut lire à l'instant ``now`` : les barres closes à cet instant, rien d'autre."""
+
+    __slots__ = ("_now", "_series")
+
+    def __init__(self, series: Mapping[tuple[str, Timeframe], BarSeries], now: datetime) -> None:
+        self._series = series
+        self._now = now
+
+    @property
+    def now(self) -> datetime:
+        return self._now
+
+    @property
+    def symbols(self) -> tuple[str, ...]:
+        return tuple(sorted({symbol for symbol, _ in self._series}))
+
+    def timeframes(self, symbol: str) -> tuple[Timeframe, ...]:
+        return tuple(tf for tf in TIMEFRAME_ORDER if (symbol, tf) in self._series)
+
+    def bars(self, symbol: str, timeframe: Timeframe, count: int | None = None) -> tuple[Bar, ...]:
+        """Les ``count`` dernières barres closes (toutes si ``count`` est absent), de la plus ancienne à la plus
+        récente."""
+        series = self._series.get((symbol, timeframe))
+        if series is None:
+            raise BacktestError(f"série absente : {symbol} {timeframe}")
+        end = series.visible_count(self._now)
+        start = 0 if count is None else max(0, end - count)
+        return series.bars[start:end]
+
+    def last(self, symbol: str, timeframe: Timeframe) -> Bar | None:
+        found = self.bars(symbol, timeframe, 1)
+        return found[0] if found else None
+
+
+def build_series(bars: Iterable[Bar], timeframes: Iterable[Timeframe] = ()) -> dict[tuple[str, Timeframe], BarSeries]:
+    """Séries par symbole dans l'unité des barres, plus les unités plus longues demandées (agrégées)."""
+    by_key: dict[tuple[str, Timeframe], list[Bar]] = {}
+    for bar in bars:
+        by_key.setdefault((bar.symbol, bar.timeframe), []).append(bar)
+    series: dict[tuple[str, Timeframe], BarSeries] = {}
+    for key, items in sorted(by_key.items()):
+        series[key] = BarSeries(sorted(items, key=lambda b: b.open_time_utc))
+    if len({tf for _, tf in series}) > 1:
+        raise BacktestError("une seule unité d'exécution ; les autres unités sont agrégées")
+    for (symbol, _), base in list(series.items()):
+        for timeframe in timeframes:
+            series.setdefault((symbol, timeframe), aggregate(base, timeframe))
+    return series
+
+
+def load_dataset_bars(
+    catalog: DatasetCatalog,
+    ref: DatasetRef,
+    *,
+    start: datetime,
+    end: datetime,
+    clock: Clock,
+    symbols: Sequence[str] = (),
+) -> list[Bar]:
+    """Barres d'une version exacte du catalogue, de provenance nommée, entièrement comprises dans ``[start, end)`` :
+    ouvertes à ``start`` ou après, closes à ``end`` au plus tard. L'intégrité est vérifiée avant toute lecture."""
+    descriptor = catalog.get(ref.dataset_id, ref.version)
+    if descriptor.kind != "BARS":
+        raise BacktestError("le backtest lit des barres")
+    expected = (descriptor.content_sha256, descriptor.data_origin, descriptor.price_source)
+    if expected != (ref.content_sha256, ref.data_origin, ref.price_source):
+        raise BacktestError("le jeu du catalogue ne correspond pas à la référence de l'expérience")
+    if end <= start:
+        raise BacktestError("fenêtre de lecture vide")
+    store = catalog.market_store(ref.dataset_id, ref.version, clock)  # vérifie les empreintes
+    where = "data_origin = ? AND open_time_utc >= ? AND available_at <= ?"
+    params: list[object] = [ref.data_origin.value, start, end]
+    if symbols:
+        where += " AND symbol IN (SELECT unnest(?))"
+        params.append(list(symbols))
+    with store.connect() as connection:
+        connection.execute(f"SET memory_limit = '{DUCKDB_MEMORY_LIMIT}'")
+        columns = "account_ref, symbol, timeframe, open_time_utc, open, high, low, close, tick_volume, spread_points"
+        query = f"SELECT {columns}, real_volume FROM bars WHERE {where} ORDER BY symbol, open_time_utc"  # noqa: S608
+        rows = connection.execute(query, params).fetchall()  # clauses fixes ; toutes les valeurs sont liées
+    return [
+        Bar(
+            account_ref=row[0],
+            symbol=row[1],
+            timeframe=row[2],
+            open_time_utc=row[3],
+            open=row[4],
+            high=row[5],
+            low=row[6],
+            close=row[7],
+            tick_volume=row[8],
+            spread_points=row[9],
+            real_volume=row[10],
+            data_origin=ref.data_origin,
+        )
+        for row in rows
+    ]

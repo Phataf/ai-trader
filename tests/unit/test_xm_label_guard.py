@@ -28,6 +28,10 @@ ALLOWED: dict[str, str] = {
     "integration/test_pg_schema.py": "contraintes de provenance de la base",
     "unit/test_lab_data.py": "lecture du magasin filtrée par provenance XM",
     "unit/test_lab_exposures.py": "expositions de données non simulées (ADR 0035 § 2.7)",
+    "unit/test_lab_backtest_xm.py": (
+        "paramètres d'instrument tirés d'une SymbolSpec XM ; hypothèses déclarées refusées sur historique XM "
+        "(plan 2.3, condition 2)"
+    ),
     "unit/test_mt5_adapter.py": "l'adaptateur déclare XM_DEMO pour le seul paquet officiel",
     "demo/test_mt5_readonly.py": "terminal de démo réel (jamais en CI)",
     "unit/test_provenance_receipt.py": "reçu de provenance XM : un reçu fabriqué ou une étiquette ne prouvent rien",

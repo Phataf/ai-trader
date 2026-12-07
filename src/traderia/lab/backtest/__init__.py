@@ -1,0 +1,90 @@
+"""Moteur de backtest événementiel du laboratoire (jalon 2.3).
+
+Barres du catalogue (Parquet et DuckDB) ou générées, vue arrêtée à l'instant (aucune information future), intentions
+``TradeIntent`` et ``ManagementIntent`` du noyau, exécution simulée prudente (ordres au marché et en attente, stops
+serveur jamais élargis, spreads, commissions, glissement, swaps, marge, tailles et pas de volume, exécutions
+partielles, données manquantes), scénarios brut, réaliste et majorés, résultats en R, journal des trades et liaison au
+registre du jalon 2.2. Sans MT5, sans modèle d'IA ; référence : ``docs/lab/backtest.md``.
+"""
+
+from __future__ import annotations
+
+from .costs import GROSS, REALISTIC, RunScenario, ScenarioCosts, scenarios
+from .engine import BacktestEngine, SizingPolicy
+from .errors import BacktestError, InstrumentParametersError, LookAheadError
+from .feed import BarSeries, DataGap, MarketView, aggregate, build_series, load_dataset_bars
+from .instruments import (
+    InstrumentParameters,
+    MeasuredXmCosts,
+    Sourced,
+    check_parameters_for_origin,
+    cost_assumptions_text,
+    declared,
+    from_symbol_spec,
+    prudence_issues,
+)
+from .metrics import summarize, trade_count, trades_digest, write_journal
+from .records import OrderEvent, RunOutcome, TradeRecord
+from .runner import (
+    ENGINE_VERSION,
+    EXECUTION_KIND,
+    BacktestReport,
+    BacktestRequest,
+    ExperimentRecorder,
+    check_request,
+    read_window,
+    run_backtest_experiment,
+)
+from .strategy import BACKTEST_ACCOUNT, BacktestStrategy, BookView, PendingView, PositionView, StrategyFactory
+from .witnesses import BreakoutParameters, BreakoutWitness, RandomWitness
+
+__all__ = [
+    "BACKTEST_ACCOUNT",
+    "ENGINE_VERSION",
+    "EXECUTION_KIND",
+    "GROSS",
+    "REALISTIC",
+    "BacktestEngine",
+    "BacktestError",
+    "BacktestReport",
+    "BacktestRequest",
+    "BacktestStrategy",
+    "BarSeries",
+    "BookView",
+    "BreakoutParameters",
+    "BreakoutWitness",
+    "DataGap",
+    "ExperimentRecorder",
+    "InstrumentParameters",
+    "InstrumentParametersError",
+    "LookAheadError",
+    "MarketView",
+    "MeasuredXmCosts",
+    "OrderEvent",
+    "PendingView",
+    "PositionView",
+    "RandomWitness",
+    "RunOutcome",
+    "RunScenario",
+    "ScenarioCosts",
+    "SizingPolicy",
+    "Sourced",
+    "StrategyFactory",
+    "TradeRecord",
+    "aggregate",
+    "build_series",
+    "check_parameters_for_origin",
+    "check_request",
+    "cost_assumptions_text",
+    "declared",
+    "from_symbol_spec",
+    "load_dataset_bars",
+    "prudence_issues",
+    "read_window",
+    "run_backtest_experiment",
+    "scenarios",
+    "summarize",
+    "trade_count",
+    "trades_digest",
+    "write_journal",
+]

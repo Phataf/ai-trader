@@ -1,0 +1,303 @@
+"""Paramètres d'instrument et de coûts du backtest : type **propre au laboratoire** (plan 2.3, condition 2).
+
+Ce n'est jamais une ``SymbolSpec`` et jamais une étiquette XM : chaque valeur dit d'où elle vient (``Sourced``) :
+
+- ``DECLARED_ASSUMPTION`` : hypothèse déclarée pour un test technique, avec sa référence (document, raisonnement) ;
+  jamais présentée comme une observation du courtier ;
+- ``XM_SYMBOL_SPEC`` : lue dans une ``SymbolSpec`` ``XM_DEMO`` (référence : symbole et date du relevé) ;
+- ``XM_MEASURED_COSTS`` : coût mesuré sur le compte de démo (référence : mesure).
+
+Règles :
+
+- sur un historique XM (source de prix ``xm-…``), aucune valeur déclarée : caractéristiques tirées de la
+  ``SymbolSpec``, coûts mesurés (``check_parameters_for_origin``) ;
+- une hypothèse déclarée est au moins aussi prudente que la dernière mesure XM quand elle existe
+  (``prudence_issues``) ;
+- aucune valeur tirée des données FTMO (source abandonnée) : la référence le dit, la revue le vérifie ;
+- les paramètres sont versionnés et leur empreinte entre dans la spécification d'expérience
+  (``cost_assumptions_text``).
+
+Conventions de calcul (hypothèses nommées, ``docs/lab/backtest.md``) :
+
+- H-BT-01 : les barres sont des cours acheteur (bid), comme dans MetaTrader 5 ; le cours vendeur (ask) vaut
+  bid + spread × point ; le spread d'une barre vaut pour toute la barre ;
+- H-BT-02 : ``tick_value`` est exprimé dans la devise du compte et constant sur la période (taux de conversion figé) ;
+- H-BT-03 : marge d'un lot = prix × ``margin_rate`` × ``tick_value`` / ``tick_size`` (notionnel converti comme le
+  gain) ;
+- H-BT-04 : swap en points par lot et par nuit, débité ou crédité à ``rollover_utc_minute`` (UTC) du lundi au
+  vendredi, triple le jour ``swap_triple_weekday`` (numérotation MT5, 0 = dimanche).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from decimal import Decimal
+from typing import Annotated, Final, Literal
+
+from pydantic import Field, model_validator
+
+from traderia.core.contracts import DataOrigin, SymbolSpec
+from traderia.core.contracts.base import ContractModel, CurrencyCode, FiniteDecimal, ShortText, Slug, Symbol, Version
+from traderia.core.contracts.enums import Weekday
+from traderia.lab.registry.canonical import unsigned_sha256
+
+from .errors import InstrumentParametersError
+
+ValueBasis = Literal["DECLARED_ASSUMPTION", "XM_SYMBOL_SPEC", "XM_MEASURED_COSTS"]
+XM_BASES: Final = frozenset({"XM_SYMBOL_SPEC", "XM_MEASURED_COSTS"})
+POINTS_SWAP_MODE: Final = 1
+"""``SYMBOL_SWAP_MODE_POINTS`` : seul mode de swap converti ; les autres sont refusés (jamais deviné)."""
+
+
+class Sourced(ContractModel):
+    """Une valeur et sa provenance. Une hypothèse déclarée n'est jamais une observation du courtier."""
+
+    value: FiniteDecimal
+    basis: ValueBasis
+    reference: Annotated[str, Field(min_length=1, max_length=300)]
+
+
+def declared(value: Decimal | int | str, reference: str) -> Sourced:
+    """Hypothèse déclarée pour un test technique, avec sa justification."""
+    return Sourced(value=Decimal(value), basis="DECLARED_ASSUMPTION", reference=reference)
+
+
+CONTRACT_FIELDS: Final = (
+    "point",
+    "tick_size",
+    "tick_value",
+    "contract_size",
+    "volume_min",
+    "volume_max",
+    "volume_step",
+    "stops_level_points",
+)
+COST_FIELDS: Final = (
+    "margin_rate",
+    "spread_floor_points",
+    "commission_per_lot_per_side",
+    "slippage_points",
+    "swap_long_points",
+    "swap_short_points",
+    "rollover_utc_minute",
+    "swap_triple_weekday",
+)
+_POSITIVE: Final = ("point", "tick_size", "tick_value", "contract_size", "volume_min", "volume_max", "volume_step")
+_NON_NEGATIVE: Final = ("stops_level_points", "spread_floor_points", "commission_per_lot_per_side", "slippage_points")
+_INTEGRAL: Final = ("stops_level_points", "spread_floor_points", "slippage_points", "rollover_utc_minute")
+
+
+class InstrumentParameters(ContractModel):
+    """Caractéristiques d'un instrument et coûts d'exécution utilisés par le backtest, valeur par valeur sourcées."""
+
+    parameters_id: Slug
+    version: Version
+    symbol: Symbol
+    price_source: Slug  # source de prix des données auxquelles ces paramètres s'appliquent
+    account_currency: CurrencyCode
+    digits: Annotated[int, Field(ge=0, le=10)]
+    point: Sourced
+    tick_size: Sourced
+    tick_value: Sourced  # devise du compte, par tick et par lot (H-BT-02)
+    contract_size: Sourced
+    volume_min: Sourced
+    volume_max: Sourced
+    volume_step: Sourced
+    stops_level_points: Sourced  # distance minimale entre un stop (ou un ordre en attente) et le prix
+    margin_rate: Sourced  # fraction du notionnel immobilisée (H-BT-03)
+    spread_floor_points: Sourced  # plancher du spread ; le spread de la barre s'applique s'il est plus large
+    commission_per_lot_per_side: Sourced  # devise du compte
+    slippage_points: Sourced  # glissement défavorable des ordres au marché, des ordres stop et des stops serveur
+    swap_long_points: Sourced  # points par lot et par nuit ; positif = crédit (convention MT5)
+    swap_short_points: Sourced
+    rollover_utc_minute: Sourced  # minute UTC du passage de jour du serveur (H-BT-04)
+    swap_triple_weekday: Sourced  # numérotation MT5 : 0 = dimanche ... 6 = samedi
+    liquidity_lots_per_fill: Sourced | None = None  # volume au plus exécuté par ordre et par barre ; absent = illimité
+    notes: ShortText = ""
+
+    @model_validator(mode="after")
+    def _coherence(self) -> InstrumentParameters:
+        for name in _POSITIVE:
+            if self._value(name) <= 0:
+                raise ValueError(f"{name} strictement positif")
+        for name in _NON_NEGATIVE:
+            if self._value(name) < 0:
+                raise ValueError(f"{name} positif ou nul")
+        for name in _INTEGRAL:
+            if self._value(name) != self._value(name).to_integral_value():
+                raise ValueError(f"{name} entier")
+        if not 0 < self.margin_rate.value <= 1:
+            raise ValueError("margin_rate dans ]0, 1]")
+        if not 0 <= self.rollover_utc_minute.value < 1440:
+            raise ValueError("rollover_utc_minute dans [0, 1440)")
+        triple = self.swap_triple_weekday.value
+        if triple != triple.to_integral_value() or not 0 <= triple <= 6:
+            raise ValueError("swap_triple_weekday entier de 0 (dimanche) à 6 (samedi)")
+        if self.volume_min.value > self.volume_max.value:
+            raise ValueError("volume_min > volume_max")
+        if self.liquidity_lots_per_fill is not None and self.liquidity_lots_per_fill.value <= 0:
+            raise ValueError("liquidity_lots_per_fill strictement positif")
+        return self
+
+    def _value(self, name: str) -> Decimal:
+        item = getattr(self, name)
+        assert isinstance(item, Sourced)  # noqa: S101 (champs déclarés ci-dessus)
+        return item.value
+
+    def sourced(self) -> dict[str, Sourced]:
+        """Toutes les valeurs sourcées, par nom de champ."""
+        names = (*CONTRACT_FIELDS, *COST_FIELDS, "liquidity_lots_per_fill")
+        found = {name: getattr(self, name) for name in names}
+        return {name: item for name, item in found.items() if isinstance(item, Sourced)}
+
+    def declared_fields(self) -> tuple[str, ...]:
+        return tuple(name for name, item in self.sourced().items() if item.basis == "DECLARED_ASSUMPTION")
+
+    def sha256(self) -> str:
+        """Empreinte canonique non signée : versionne les paramètres dans l'empreinte de l'expérience."""
+        return unsigned_sha256(self)
+
+    @property
+    def money_per_price_unit(self) -> Decimal:
+        """Devise du compte par unité de prix et par lot (H-BT-02)."""
+        return self.tick_value.value / self.tick_size.value
+
+    @property
+    def triple_weekday(self) -> Weekday:
+        return list(Weekday)[int(self.swap_triple_weekday.value)]
+
+
+def check_parameters_for_origin(parameters: InstrumentParameters, origin: DataOrigin) -> None:
+    """Sur un historique XM, aucune valeur déclarée : la ``SymbolSpec`` XM et les coûts mesurés (condition 2)."""
+    xm_data = origin in (DataOrigin.XM_DEMO, DataOrigin.XM_REAL) or parameters.price_source.startswith("xm-")
+    if not xm_data:
+        return
+    declared_names = parameters.declared_fields()
+    if declared_names:
+        raise InstrumentParametersError(
+            "historique XM : caractéristiques et coûts tirés de la SymbolSpec XM et des mesures, jamais déclarés "
+            f"({', '.join(declared_names)})"
+        )
+    for name in CONTRACT_FIELDS:
+        if parameters.sourced()[name].basis != "XM_SYMBOL_SPEC":
+            raise InstrumentParametersError(f"historique XM : {name} vient de la SymbolSpec XM")
+
+
+_LOWER_IS_BOLDER: Final = (
+    "spread_floor_points",
+    "commission_per_lot_per_side",
+    "slippage_points",
+    "margin_rate",
+    "stops_level_points",
+    "volume_min",
+    "volume_step",
+)
+"""Une hypothèse plus basse que la mesure serait plus favorable : refusée."""
+_HIGHER_IS_BOLDER: Final = ("swap_long_points", "swap_short_points", "volume_max", "liquidity_lots_per_fill")
+"""Une hypothèse plus haute que la mesure serait plus favorable (crédit de swap, volume, liquidité) : refusée."""
+
+
+def prudence_issues(assumed: InstrumentParameters, measured: InstrumentParameters) -> list[str]:
+    """Écarts où les hypothèses déclarées sont plus favorables que la dernière mesure XM (condition 2) ; vide si
+    elles sont au moins aussi prudentes. Seules les valeurs déclarées sont jugées ; les valeurs XM de ``measured``
+    servent de référence."""
+    if assumed.symbol != measured.symbol and not measured.price_source.startswith("xm-"):
+        raise InstrumentParametersError("la référence de prudence est une mesure XM")
+    issues = []
+    reference = measured.sourced()
+    for name, item in assumed.sourced().items():
+        if item.basis != "DECLARED_ASSUMPTION" or name not in reference:
+            continue
+        measure = reference[name]
+        if measure.basis not in XM_BASES:
+            continue
+        if name in _LOWER_IS_BOLDER and item.value < measure.value:
+            issues.append(f"{name} : {item.value} < mesure XM {measure.value}")
+        if name in _HIGHER_IS_BOLDER and item.value > measure.value:
+            issues.append(f"{name} : {item.value} > mesure XM {measure.value}")
+    if assumed.liquidity_lots_per_fill is None and measured.liquidity_lots_per_fill is not None:
+        issues.append("liquidity_lots_per_fill : illimitée alors que la mesure XM la borne")
+    return issues
+
+
+class MeasuredXmCosts(ContractModel):
+    """Coûts et paramètres de compte mesurés en démo (jamais déclarés), pour ``from_symbol_spec``."""
+
+    margin_rate: Sourced
+    spread_floor_points: Sourced
+    commission_per_lot_per_side: Sourced
+    slippage_points: Sourced
+    rollover_utc_minute: Sourced
+    liquidity_lots_per_fill: Sourced | None = None
+
+    @model_validator(mode="after")
+    def _measured(self) -> MeasuredXmCosts:
+        items = [self.margin_rate, self.spread_floor_points, self.commission_per_lot_per_side, self.slippage_points]
+        items += [self.rollover_utc_minute]
+        if self.liquidity_lots_per_fill is not None:
+            items.append(self.liquidity_lots_per_fill)
+        if any(item.basis != "XM_MEASURED_COSTS" for item in items):
+            raise ValueError("coûts mesurés en démo : basis XM_MEASURED_COSTS")
+        return self
+
+
+def from_symbol_spec(
+    spec: SymbolSpec,
+    measured: MeasuredXmCosts,
+    *,
+    parameters_id: str,
+    version: str,
+    price_source: str,
+    account_currency: str,
+) -> InstrumentParameters:
+    """Paramètres d'un historique XM : caractéristiques de la ``SymbolSpec`` ``XM_DEMO``, coûts mesurés."""
+    if spec.data_origin is not DataOrigin.XM_DEMO:
+        raise InstrumentParametersError("caractéristiques XM : SymbolSpec XM_DEMO seulement")
+    if spec.swap_mode != POINTS_SWAP_MODE:
+        raise InstrumentParametersError(f"mode de swap {spec.swap_mode} non pris en charge (points seulement)")
+    if not price_source.startswith("xm-demo"):
+        raise InstrumentParametersError("une SymbolSpec XM_DEMO s'applique à une source de prix xm-demo…")
+    reference = f"SymbolSpec {spec.symbol} {spec.server} relevée le {spec.captured_at.isoformat()}"
+
+    def spec_value(value: Decimal | int) -> Sourced:
+        return Sourced(value=Decimal(value), basis="XM_SYMBOL_SPEC", reference=reference)
+
+    triple = list(Weekday).index(spec.swap_triple_day)
+    return InstrumentParameters(
+        parameters_id=parameters_id,
+        version=version,
+        symbol=spec.symbol,
+        price_source=price_source,
+        account_currency=account_currency,
+        digits=spec.digits,
+        point=spec_value(spec.point),
+        tick_size=spec_value(spec.tick_size),
+        tick_value=spec_value(spec.tick_value),
+        contract_size=spec_value(spec.contract_size),
+        volume_min=spec_value(spec.volume_min),
+        volume_max=spec_value(spec.volume_max),
+        volume_step=spec_value(spec.volume_step),
+        stops_level_points=spec_value(spec.stops_level_points),
+        margin_rate=measured.margin_rate,
+        spread_floor_points=measured.spread_floor_points,
+        commission_per_lot_per_side=measured.commission_per_lot_per_side,
+        slippage_points=measured.slippage_points,
+        swap_long_points=spec_value(spec.swap_long),
+        swap_short_points=spec_value(spec.swap_short),
+        rollover_utc_minute=measured.rollover_utc_minute,
+        swap_triple_weekday=spec_value(triple),
+        liquidity_lots_per_fill=measured.liquidity_lots_per_fill,
+    )
+
+
+def cost_assumptions_text(parameters: Iterable[InstrumentParameters]) -> str:
+    """Texte de ``ExperimentSpec.cost_assumptions`` : identifiants, versions et empreintes des paramètres utilisés,
+    donc compris dans ``spec_sha256``. Le moteur refuse de tourner avec d'autres paramètres."""
+    items = sorted(parameters, key=lambda p: p.symbol)
+    if not items:
+        raise InstrumentParametersError("au moins un jeu de paramètres d'instrument")
+    parts = [f"{p.symbol}={p.parameters_id}@{p.version}:{p.sha256()}" for p in items]
+    text = "lab-instruments " + " ".join(parts)
+    if len(text) > 500:
+        raise InstrumentParametersError("trop d'instruments pour cost_assumptions (500 caractères)")
+    return text

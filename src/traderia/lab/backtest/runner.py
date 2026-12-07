@@ -1,0 +1,362 @@
+"""Exécution d'une expérience de backtest préenregistrée, liée au registre du jalon 2.2.
+
+Ordre imposé : vérifications de la demande (spécification préenregistrée, paramètres d'instrument compris dans son
+empreinte, provenances) ; exécution consignée ; exposition des données consignée **avant** toute lecture ; lecture de
+la seule fenêtre permise ; simulations brute, réaliste et majorées ; résultat consigné, quel qu'il soit (une
+exposition refusée ou une interruption donnent un résultat ``ABORTED``, puis l'erreur remonte : aucune exécution ne
+reste ouverte).
+
+Fenêtre lue : exploration ``[split.start, split.validation_end)`` ; confirmation, le seul segment scellé
+``[split.validation_end, split.end)``, dont l'exposition ``CONFIRMATION`` est consignée avant la lecture (règles du
+registre : un segment ouvert ne sert plus à aucune confirmation). Aucun préchauffage sur des données antérieures en
+confirmation : la stratégie attend d'avoir assez de barres (le walk-forward relève du jalon 2.4).
+
+Le résultat distingue la provenance des données de marché (``data_origins``, celle des seuls jeux de données) et la
+nature simulée de l'exécution (``metrics["execution_kind"] = "SIMULATED_BACKTEST"``) ; un backtest n'est jamais une
+qualification prospective (ADR 0034 § 4 précisée). Les indicateurs sont descriptifs : ``decision`` reste
+``INCONCLUSIVE`` jusqu'à la validation statistique du jalon 2.4.
+
+Cette interface est celle que l'agent de recherche appellera (jalons 2.4 à 2.6) : une demande entièrement décrite par
+des données (``BacktestRequest``), un registre injecté, aucun effet hors du registre et du répertoire des journaux.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Final, Literal, Protocol
+from uuid import UUID
+
+from pydantic import JsonValue
+
+from traderia.core.contracts.lab import (
+    CostScenarioResult,
+    ExperimentResult,
+    ExperimentSpec,
+    ReproducibilityRecord,
+    SealedSegment,
+)
+from traderia.core.ids import uuid7
+from traderia.core.ports import Clock
+from traderia.lab.data import DatasetCatalog
+from traderia.lab.registry import DataExposure, InstrumentRef, ResearchRun, spec_digest
+from traderia.lab.registry.reproducibility import reproducibility_record
+
+from .costs import RunScenario, scenarios
+from .engine import BacktestEngine, SizingPolicy
+from .errors import BacktestError
+from .feed import build_series, load_dataset_bars
+from .instruments import InstrumentParameters, check_parameters_for_origin, cost_assumptions_text
+from .metrics import summarize, trade_count, write_journal
+from .records import RunOutcome
+from .strategy import StrategyFactory
+
+ENGINE_VERSION: Final = "1.0.0"
+EXECUTION_KIND: Final = "SIMULATED_BACKTEST"
+HYPOTHESES: Final = ("H-BT-01", "H-BT-02", "H-BT-03", "H-BT-04", "H-BT-05", "H-BT-06")
+"""Hypothèses nommées du moteur (``docs/lab/backtest.md``), rappelées dans chaque résultat."""
+Phase = Literal["EXPLORATION", "CONFIRMATION"]
+
+
+class ExperimentRecorder(Protocol):
+    """Ce que le moteur demande au registre ; ``PgLabRegistry`` le fournit."""
+
+    def closure(self, keys: Iterable[str]) -> tuple[tuple[str, ...], tuple[InstrumentRef, ...]]: ...
+
+    def start_run(self, run: ResearchRun) -> None: ...
+
+    def record_exposure(self, exposure: DataExposure) -> None: ...
+
+    def record_result(self, result: ExperimentResult, run_id: UUID | None) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class BacktestRequest:
+    """Demande complète, décrite par des données : ce qu'un agent de recherche pourra composer seul."""
+
+    spec: ExperimentSpec
+    strategy_factory: StrategyFactory
+    strategy_config: Mapping[str, JsonValue]
+    instruments: Mapping[str, InstrumentParameters]
+    execution_timeframe: Literal["M1", "M5", "M15", "H1", "D1"]
+    sizing: SizingPolicy = field(default_factory=SizingPolicy)
+    phase: Phase = "EXPLORATION"
+
+
+@dataclass(frozen=True, slots=True)
+class BacktestReport:
+    result: ExperimentResult
+    run: ResearchRun
+    exposure: DataExposure
+    outcomes: Mapping[RunScenario, RunOutcome]
+
+
+def read_window(spec: ExperimentSpec, phase: Phase) -> tuple[datetime, datetime]:
+    if spec.split is None:
+        raise BacktestError("un backtest de stratégie préenregistre sa séparation chronologique")
+    if phase == "CONFIRMATION":
+        return spec.split.validation_end, spec.split.end
+    return spec.split.start, spec.split.validation_end
+
+
+def check_request(request: BacktestRequest) -> None:
+    """Refuse toute demande qui contournerait le préenregistrement, les provenances ou les phases."""
+    spec = request.spec
+    if spec.kind != "STRATEGY_BACKTEST" or spec.purpose == "PROSPECTIVE":
+        raise BacktestError("le moteur exécute des backtests ; jamais une qualification prospective")
+    if spec.spec_sha256 is None or spec.spec_sha256 != spec_digest(spec):
+        raise BacktestError("spécification non préenregistrée ou modifiée depuis son enregistrement")
+    if spec.cost_stress is None:
+        raise BacktestError("scénarios de coûts majorés absents de la spécification")
+    if spec.cost_assumptions != cost_assumptions_text(request.instruments.values()):
+        raise BacktestError("paramètres d'instrument différents de ceux de la spécification (cost_assumptions)")
+    expected = "CONFIRMATORY" if request.phase == "CONFIRMATION" else None
+    if (spec.purpose == "CONFIRMATORY") != (expected is not None):
+        raise BacktestError("une confirmation lit son seul segment scellé ; une exploration ne le lit jamais")
+    ref = request.strategy_factory(spec.seed).ref
+    if (ref.strategy_id, ref.strategy_version) != (spec.strategy_id, spec.strategy_version):
+        raise BacktestError("la stratégie exécutée n'est pas celle de la spécification")
+    symbols = {symbol for ref_ in spec.datasets for symbol in ref_.symbols}
+    for symbol, parameters in request.instruments.items():
+        if parameters.symbol != symbol:
+            raise BacktestError(f"paramètres de {parameters.symbol} donnés pour {symbol}")
+        sources = [ref_ for ref_ in spec.datasets if symbol in ref_.symbols]
+        if not sources:
+            raise BacktestError(f"{symbol} absent des jeux de données de la spécification")
+        for source in sources:
+            if parameters.price_source != source.price_source:
+                raise BacktestError(f"{symbol} : paramètres établis pour une autre source de prix")
+            check_parameters_for_origin(parameters, source.data_origin)
+    if not set(request.instruments) <= symbols:
+        raise BacktestError("instrument hors des jeux de données")
+
+
+def _analysis(spec: ExperimentSpec, request: BacktestRequest, extra: str) -> str:
+    declared = sorted({name for p in request.instruments.values() for name in p.declared_fields()})
+    origins = ", ".join(origin.value for origin in spec.data_origins)
+    text = (
+        f"Backtest à exécution simulée ({EXECUTION_KIND}) sur données de marché {origins} : mesure du passé, jamais "
+        "une qualification prospective ni une mesure XM de l'exécution. Indicateurs descriptifs ; validation "
+        "statistique au jalon 2.4. "
+    )
+    if declared:
+        text += f"Hypothèses déclarées (jamais des observations du courtier) : {', '.join(declared)}. "
+    return (text + extra)[:4000]
+
+
+def run_backtest_experiment(
+    request: BacktestRequest,
+    *,
+    recorder: ExperimentRecorder,
+    catalog: DatasetCatalog,
+    clock: Clock,
+    repository: Path,
+    journal_root: Path,
+) -> BacktestReport:
+    check_request(request)
+    spec = request.spec
+    start, end = read_window(spec, request.phase)
+    instruments = request.instruments
+    config: dict[str, JsonValue] = {
+        "engine_version": ENGINE_VERSION,
+        "phase": request.phase,
+        "window": [start.isoformat(), end.isoformat()],
+        "execution_timeframe": request.execution_timeframe,
+        "strategy": dict(request.strategy_config),
+        "instruments": {symbol: p.sha256() for symbol, p in sorted(instruments.items())},
+        "sizing": dict(request.sizing.as_config()),
+    }
+    reproducibility = reproducibility_record(
+        spec, repository=repository, config=config, dataset_sha256s=[ref.content_sha256 for ref in spec.datasets]
+    )
+    run = ResearchRun(
+        run_id=uuid7(),
+        experiment_id=spec.experiment_id,
+        claim=spec.claim,
+        started_at=clock.now(),
+        started_by=spec.registered_by,
+        code_ref=reproducibility.code_ref,
+        code_dirty=reproducibility.code_dirty,
+        environment_sha256=reproducibility.environment_sha256,
+    )
+    recorder.start_run(run)
+    datasets, refs = recorder.closure(f"{ref.dataset_id}@{ref.version}" for ref in spec.datasets)
+    exposure = DataExposure(
+        exposure_id=uuid7(),
+        exposed_at=clock.now(),
+        role=request.phase,
+        scope="PRICES",
+        claim=spec.claim,
+        experiment_id=spec.experiment_id,
+        run_id=run.run_id,
+        datasets=datasets,
+        instruments=refs,
+        start=start,
+        end=end,
+        data_origins=spec.data_origins,
+    )
+    try:
+        recorder.record_exposure(exposure)  # avant toute lecture
+    except Exception as error:  # exposition refusée : rien n'est lu, l'exécution est close
+        recorder.record_result(_aborted(request, reproducibility, None, clock, error), run.run_id)
+        raise
+    holdout = spec.sealed_segment() if request.phase == "CONFIRMATION" else None  # ouvert dès l'exposition
+    try:
+        outcomes, artifacts = _simulate(
+            request, catalog=catalog, clock=clock, start=start, end=end, journal_root=journal_root, run_id=run.run_id
+        )
+    except Exception as error:
+        recorder.record_result(_aborted(request, reproducibility, holdout, clock, error), run.run_id)
+        raise
+    result = _result(
+        request,
+        outcomes=outcomes,
+        artifacts=artifacts,
+        reproducibility=reproducibility,
+        holdout=holdout,
+        clock=clock,
+        start=start,
+        end=end,
+    )
+    recorder.record_result(result, run.run_id)
+    return BacktestReport(result=result, run=run, exposure=exposure, outcomes=outcomes)
+
+
+def _aborted(
+    request: BacktestRequest,
+    reproducibility: ReproducibilityRecord,
+    holdout: SealedSegment | None,
+    clock: Clock,
+    error: Exception,
+) -> ExperimentResult:
+    """Résultat d'une exécution interrompue : conservé, jamais concluant ; l'erreur remonte ensuite."""
+    spec = request.spec
+    return ExperimentResult(
+        result_id=uuid7(),
+        experiment_id=spec.experiment_id,
+        completed_at=clock.now(),
+        status="ABORTED",
+        decision="INCONCLUSIVE",
+        claim=spec.claim,
+        n_observations=0,
+        n_unit="TRADES",
+        metrics={"execution_kind": EXECUTION_KIND, "error": type(error).__name__},
+        opened_holdout=holdout,
+        data_origins=spec.data_origins,
+        reproducibility=reproducibility,
+        analysis=_analysis(spec, request, f"Interrompu : {type(error).__name__} : {error}"),
+    )
+
+
+def _simulate(
+    request: BacktestRequest,
+    *,
+    catalog: DatasetCatalog,
+    clock: Clock,
+    start: datetime,
+    end: datetime,
+    journal_root: Path,
+    run_id: UUID,
+) -> tuple[dict[RunScenario, RunOutcome], tuple[str, ...]]:
+    spec = request.spec
+    assert spec.cost_stress is not None  # noqa: S101 (vérifié par check_request)
+    bars = []
+    for ref in spec.datasets:
+        wanted = [symbol for symbol in ref.symbols if symbol in request.instruments]
+        if wanted:
+            bars += load_dataset_bars(catalog, ref, start=start, end=end, clock=clock, symbols=wanted)
+    if not bars:
+        raise BacktestError("aucune barre dans la fenêtre lue")
+    timeframes = request.strategy_factory(spec.seed).timeframes
+    series = build_series(bars, timeframes)
+    engine = BacktestEngine(series, request.instruments, execution_timeframe=request.execution_timeframe)
+    outcomes: dict[RunScenario, RunOutcome] = {}
+    artifacts = []
+    directory = journal_root / str(spec.experiment_id) / str(run_id)
+    for scenario in scenarios(spec.cost_stress):
+        outcome = engine.run(
+            request.strategy_factory(spec.seed),
+            scenario=scenario,
+            sizing=request.sizing,
+            trading_start=start,
+            trading_end=end,
+        )
+        outcomes[scenario.name] = outcome
+        target = directory / f"{scenario.name.lower()}-trades.parquet"
+        digest = write_journal(outcome.trades, target)
+        artifacts.append(f"{target.relative_to(journal_root).as_posix()} sha256:{digest}")
+    return outcomes, tuple(artifacts)
+
+
+def _scenario_result(outcome: RunOutcome, summary: dict[str, JsonValue]) -> CostScenarioResult:
+    name = outcome.scenario.contract_scenario
+    if name is None:
+        raise BacktestError("le scénario brut n'est pas un scénario de coûts du contrat")
+    return CostScenarioResult(
+        scenario=name,
+        spread_multiplier=outcome.scenario.spread_multiplier,
+        cost_markup=outcome.scenario.cost_markup,
+        n_observations=trade_count(outcome),
+        metrics=summary,
+    )
+
+
+def _result(
+    request: BacktestRequest,
+    *,
+    outcomes: Mapping[RunScenario, RunOutcome],
+    artifacts: tuple[str, ...],
+    reproducibility: ReproducibilityRecord,
+    holdout: SealedSegment | None,
+    clock: Clock,
+    start: datetime,
+    end: datetime,
+) -> ExperimentResult:
+    spec = request.spec
+    summaries = {name: summarize(outcome) for name, outcome in outcomes.items()}
+    cost_scenarios = tuple(
+        _scenario_result(outcome, summaries[name]) for name, outcome in outcomes.items() if name != "GROSS"
+    )
+    overview: dict[str, JsonValue] = {
+        name: {key: summaries[name][key] for key in ("n_trades", "mean_r", "total_r", "net_pnl", "max_drawdown_r")}
+        for name in outcomes
+    }
+    metrics: dict[str, JsonValue] = {
+        "execution_kind": EXECUTION_KIND,
+        "market_data_origins": [origin.value for origin in spec.data_origins],
+        "phase": request.phase,
+        "window": [start.isoformat(), end.isoformat()],
+        "engine_version": ENGINE_VERSION,
+        "hypotheses": list(HYPOTHESES),
+        "gross": summaries["GROSS"],
+        "performance_overview": overview,
+        "instruments": {
+            symbol: {
+                "parameters": f"{p.parameters_id}@{p.version}",
+                "sha256": p.sha256(),
+                "declared_fields": list(p.declared_fields()),
+            }
+            for symbol, p in sorted(request.instruments.items())
+        },
+        "sizing": dict(request.sizing.as_config()),
+    }
+    levels = "Brut : metrics.gross ; net : scénario REALISTIC ; coûts défavorables : SPREAD_STRESS, COST_MARKUP, "
+    return ExperimentResult(
+        result_id=uuid7(),
+        experiment_id=spec.experiment_id,
+        completed_at=clock.now(),
+        status="COMPLETED",
+        decision="INCONCLUSIVE",
+        claim=spec.claim,
+        n_observations=trade_count(outcomes["REALISTIC"]),
+        n_unit="TRADES",
+        metrics=metrics,
+        cost_scenarios=cost_scenarios,
+        opened_holdout=holdout,
+        data_origins=spec.data_origins,
+        reproducibility=reproducibility,
+        analysis=_analysis(spec, request, levels + "COMBINED_STRESS."),
+        artifacts=artifacts,
+    )

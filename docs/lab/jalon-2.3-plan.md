@@ -84,3 +84,10 @@ stratégies et générateur de variantes (2.5), boucle de recherche automatisée
 4. Résultats en R, artefacts et liaison au registre (préenregistrement, exposition, résultat, rejeu).
 5. Stratégie témoin déterministe et stratégie aléatoire sur données simulées, de bout en bout.
 6. Documentation (`docs/lab/backtest.md`), état du chantier, PR 2.3.
+
+## 5. Avancement
+
+- Incréments 1 à 5 faits le 2026-12-07 : `traderia.lab.backtest` (flux et vue, exécution, coûts et scénarios,
+  résultats et liaison au registre, témoins) ; référence `docs/lab/backtest.md`.
+- Incrément 6 en cours : `LabReadPort` PostgreSQL (option C et visibilité après validation, migration `0006` soumise
+  à la coordination avant écriture), documentation, état du chantier, PR 2.3.
