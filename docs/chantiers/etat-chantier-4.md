@@ -8,10 +8,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-4-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-interface` |
-| Branche en cours | `lot4/jalon-4.1` (créée le 2026-12-06 par la coordination, réalignée sur `main` `f0f460a` le 2026-12-07 par avance rapide, sans commit propre) |
-| PR en cours | n°24 `lot4/jalon-4.1` vers `main` (2026-12-07), avec le job CI `ui` approuvé par la coordination ; **ne pas fusionner** avant les ajustements UX/UI demandés après la revue des captures |
-| Jalon en cours | 4.1 Squelette PWA et maquettes — **réalisé le 2026-12-07**, contrôles verts, commit local sur `lot4/jalon-4.1` ; ni push ni PR |
-| Prochain point d'arrêt | Revue du 4.1 par le propriétaire (galerie hors dépôt, `traderia-captures/jalon-4.1/index.html` dans le dossier Téléchargements du propriétaire) et ses demandes d'ajustement ; validation du plan du 4.2 (`docs/ui/plan-jalon-4.2.md`) |
+| Branche en cours | `lot4/jalon-4.2`, créée le 2026-12-07 depuis `main` `d7c780a` (après la fusion du 4.1) ; locale, non poussée |
+| PR en cours | aucune. La n°24 (`lot4/jalon-4.1`, avec le job CI `ui`) a été **fusionnée manuellement par le propriétaire** le 2026-12-07 à 20:05 UTC (commit de fusion `d7c780a`), CI entièrement verte. Les ajustements UX/UI éventuels après la revue passeront par une nouvelle PR |
+| Jalon en cours | 4.1 Squelette PWA et maquettes — **fusionné le 2026-12-07** ; 4.2 API locale en lecture seule — plan validé, **aucun code écrit** |
+| Prochain point d'arrêt | Validation visuelle du 4.1 par le propriétaire (galerie et archive ZIP hors dépôt, dans `traderia-captures` du dossier Téléchargements) et ses demandes d'ajustement ; le 4.2 commence ensuite, en soumettant d'abord à Principal la conception de la vue de synthèse des files |
 
 ## Fait
 
@@ -20,7 +20,7 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   décimaux exacts en chaînes, système de conception (jetons, deux thèmes, palette P&L accessible, environnements),
   composants partagés, coquille (barre latérale repliable, Ctrl+K, densité, barre d'onglets mobile), sept écrans haute
   fidélité et huit vues secondaires réelles, tests (79), budgets du build, CSP, service worker sans cache de données,
-  captures (32 PNG à 1440 px, sombre et clair ; 7 JPG à 375 px), documentation `docs/ui/README.md`.
+  captures hors dépôt (32 PNG à 1440 px, sombre et clair ; 18 JPG à 375 px), documentation `docs/ui/README.md`.
 
 ## Historique de lancement
 
@@ -62,6 +62,15 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   Hedging. L'application n'est pas reliée aux données XM : les fixtures restent marquées fictives, aucune connexion ni
   performance simulée n'est présentée comme observée. Les vues futures distinguent l'état **de chaque terminal MT5,
   de chaque compte et des services associés**.
+- 2026-12-07 : plan du 4.2 (`docs/ui/plan-jalon-4.2.md`) **validé** avec les arbitrages de Principal. API locale par
+  défaut, en lecture seule, rôle PostgreSQL dédié ; aucune route d'écriture, aucun accès au mode réel, aucune
+  exposition des numéros de compte, noms de serveur ou secrets, **y compris dans les erreurs et les journaux**.
+  Génération automatique des schémas d'API validée ; migration de synthèse des files validée dans son principe, sous
+  revue de Principal. Contrôle `ui` obligatoire validé dans son principe après son premier passage réussi (premier
+  passage réussi le 2026-12-07 ; l'ajout à l'ensemble requis relève de la coordination ou du propriétaire). Archive
+  ZIP de la galerie demandée, hors dépôt, limitée aux captures fictives et à leur page. Le 4.2 commence après la
+  validation visuelle, une CI verte et la fusion manuelle de la n°24. Aucun binaire d'`impeccable`, aucune fusion
+  automatique.
 
 ## Conditions de lancement (coordination, 2026-12-07)
 
@@ -138,6 +147,13 @@ La pause est levée : les points « à faire ensuite » ci-dessus sont réalisé
 - `npm run check` après corrections : vert (79 tests ; entrée 161,5 kB, total 298,1 kB, CSS 16,0 kB gzip).
 - Les suites Python (`pytest`, ruff, mypy, lint-imports) n'ont pas été lancées : le 4.1 ne touche à aucun fichier
   Python.
+- 2026-12-07, CI de la PR n°24 après le rétablissement de GitHub Actions : exécution 47905325807 sur `8b65697`
+  (fusion de `main` dans la branche par le propriétaire) — quality ubuntu, quality windows, integration-pg,
+  secrets-scan et **ui : succès** (premier passage réussi du job `ui`) ; exécution précédente 47902794196 sur
+  `fee9e71` : succès. Aucune relance n'a été nécessaire.
+- 2026-12-07, archive de la galerie `traderia-captures-jalon-4.1.zip` (hors dépôt) : 51 entrées (32 PNG, 18 JPG,
+  `index.html`), noms vérifiés par motif, liens de la page tous relatifs, aucun bloc de métadonnées (texte PNG, EXIF,
+  XMP), intégrité vérifiée ; 6,9 Mo, SHA-256 `383e2fcf…4b8537`.
 
 ## Compte rendu du jalon 4.1
 
