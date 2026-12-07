@@ -20,6 +20,14 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   apporte plus de fiabilité ; reproduction à l'identique de `theory_grid.csv` et `sample_sizes.csv`, jeux
   `SIMULATED` identifiés pour le reste ; tous les essais conservés ; une conclusion historique ne remplace jamais la
   qualification prospective sur XM ; contrôle `_UNMARKED` à optimiser sans baisser ses garanties.
+- 2026-12-07 : jalon 2.4, incrément 1 (`4dc1332`) : `traderia.lab.validation.splits` — jours de trading observés
+  (H-VAL-01), jours entiers seulement, embargo de la séparation, walk-forward ancré et glissant, refus du segment
+  scellé, purge comptée, sous-périodes. 31 tests.
+- 2026-12-07 : jalon 2.4, incrément 2 (`c4f2af1`) : `statistics` — lois normale et de Student, tests de Student,
+  bootstrap par blocs, Holm et Benjamini-Hochberg, contre des références publiées ou exactes (erreur relative
+  < 1e-12 jusqu'à 10⁶ ddl et 1e-14 de probabilité). La première version (`lgamma` direct) perdait 4e-9 au-delà de 10⁶
+  ddl : algorithme corrigé (bêta logarithmique stable), tolérance inchangée ; `scipy` non nécessaire à ce stade.
+  121 tests.
 
 - 2026-12-06 : contrats `lab` stabilisés selon le propriétaire et la coordination, puis complétés des points 5 et 6
   de l'ADR 0035 : segments scellés identifiés par leur contenu (`SealedSegment`, `segments_overlap`,
