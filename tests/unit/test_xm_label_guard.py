@@ -27,6 +27,7 @@ ALLOWED: dict[str, str] = {
     "factories.py": "certificat de qualification : preuves XM seulement, par contrat",
     "integration/test_pg_schema.py": "contraintes de provenance de la base",
     "unit/test_lab_data.py": "lecture du magasin filtrée par provenance XM",
+    "unit/test_lab_exposures.py": "expositions de données non simulées (ADR 0035 § 2.7)",
     "unit/test_mt5_adapter.py": "l'adaptateur déclare XM_DEMO pour le seul paquet officiel",
     "demo/test_mt5_readonly.py": "terminal de démo réel (jamais en CI)",
 }

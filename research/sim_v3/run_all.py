@@ -4,7 +4,7 @@ Complète sim_v2 sans en modifier les résultats : mêmes données (historique e
 compte et mêmes stratégies intrajournalières, plus une famille de suivi de tendance tenue sur plusieurs jours.
 
 Usage, depuis ce dossier :
-    python ../sim_v2/fetch_data.py --data-dir ../sim_v2/data     # une fois, empreintes SHA-256 vérifiées
+    python ../sim_v2/fetch_data.py --data-dir ../sim_v2/data     # vérifie une copie locale ; aucun téléchargement
     python run_all.py --data-dir ../sim_v2/data                   # quelques minutes ; écrit results/
 
 Graines fixes (params.yaml) : deux exécutions donnent les mêmes résultats.

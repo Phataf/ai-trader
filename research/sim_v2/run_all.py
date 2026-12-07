@@ -1,7 +1,7 @@
 """Reproduit toutes les simulations du cadrage (révision 3) et écrit les résultats dans results/.
 
 Usage :
-    python fetch_data.py --data-dir data          # télécharge et vérifie les données (une fois)
+    python fetch_data.py --data-dir data          # vérifie une copie locale (source abandonnée, aucun téléchargement)
     python run_all.py --data-dir data              # environ 5 à 10 minutes sur un portable récent
 
 Tous les tirages aléatoires utilisent des graines fixes (params.yaml) : deux exécutions identiques
