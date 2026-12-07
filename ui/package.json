@@ -19,7 +19,9 @@
     "test": "vitest run",
     "contracts:gen": "node scripts/gen-contract-types.mjs",
     "contracts:check": "node scripts/gen-contract-types.mjs --check",
-    "check": "npm run contracts:check && npm run lint && npm run typecheck && npm run test && npm run build && node scripts/check-bundle.mjs"
+    "check": "npm run contracts:check && npm run lint && npm run typecheck && npm run test && npm run build && node scripts/check-bundle.mjs",
+    "check:browser": "node scripts/browser-check.mjs",
+    "captures": "node scripts/browser-check.mjs --captures"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "5.3.2",

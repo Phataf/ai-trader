@@ -57,6 +57,11 @@ export const fr = {
     mainNav: "Navigation principale",
     mobileNav: "Navigation rapide",
   },
+  /** Shorter labels for the phone tab bar, where about 70 px are available per tab. */
+  navShort: {
+    overview: "Synthèse",
+    traders: "A · B · C",
+  },
   palette: {
     open: "Rechercher",
     shortcut: "Ctrl K",

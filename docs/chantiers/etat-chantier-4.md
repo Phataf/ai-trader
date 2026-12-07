@@ -11,7 +11,7 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | Branche en cours | `lot4/jalon-4.1` (créée le 2026-12-06 par la coordination, réalignée sur `main` `f0f460a` le 2026-12-07 par avance rapide, sans commit propre) |
 | PR en cours | Aucune |
 | Jalon en cours | 4.1 Squelette PWA et maquettes — **réalisé le 2026-12-07**, contrôles verts, commit local sur `lot4/jalon-4.1` ; ni push ni PR |
-| Prochain point d'arrêt | Revue du 4.1 par le propriétaire (captures dans `docs/ui/captures/`) ; accord pour pousser la branche et ouvrir la PR |
+| Prochain point d'arrêt | Revue du 4.1 par le propriétaire (galerie hors dépôt, `traderia-captures/jalon-4.1/index.html` dans le dossier Téléchargements du propriétaire) ; accord pour pousser la branche et ouvrir la PR |
 
 ## Fait
 
@@ -49,6 +49,19 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   barre latérale rétractable, Ctrl+K, densité, navigation mobile ; précision décimale ; PWA sans cache de données ;
   licences, tailles et sécurité vérifiées ; contrôle CI dédié coordonné ; tests a11y, clavier, tailles, performances ;
   captures des écrans réellement implémentés ; aucune fusion automatique.
+- 2026-12-07 : résultats techniques du 4.1 validés (budgets du build et contrôles). `impeccable` : **guides
+  seulement**, son binaire n'est ni téléchargé ni exécuté. Captures **hors du dépôt** (dépôt public) ; galerie locale
+  claire et sombre à fournir. Vérification des contrastes, du clavier et du responsive dans un vrai navigateur ;
+  contrôle reproductible à proposer à la coordination sans installation non autorisée. Push de `14ffda0` et PR du 4.1
+  autorisés après synchronisation avec `main` et contrôles verts ; job CI de l'interface à coordonner avec Principal ;
+  ajustements UX/UI possibles après la revue des captures, **avant la fusion** ; préparer ensuite le 4.2 ; aucune
+  fusion automatique.
+- 2026-12-07 : configuration XM annoncée par le propriétaire (non observée par l'interface) : trois comptes de
+  démonstration de 100 USD virtuels chacun, 300 USD au total — A trader déterministe, compte Ultra Low Standard ;
+  B trader hybride, Standard ; C AI Trader autonome, Standard. Le compte A est connecté dans MetaTrader 5 en mode
+  Hedging. L'application n'est pas reliée aux données XM : les fixtures restent marquées fictives, aucune connexion ni
+  performance simulée n'est présentée comme observée. Les vues futures distinguent l'état **de chaque terminal MT5,
+  de chaque compte et des services associés**.
 
 ## Conditions de lancement (coordination, 2026-12-07)
 
@@ -93,8 +106,9 @@ La pause est levée : les points « à faire ensuite » ci-dessus sont réalisé
   navigateur à télécharger.
 - **Pré-commit** : ajouter un crochet local `npx --prefix ui biome check ui` limité aux fichiers `ui/`, si la
   coordination le souhaite.
-- **Playwright** (plus tard, accord requis) : tests de bout en bout et de contraste dans un vrai navigateur ; quelques
-  centaines de Mo de navigateurs.
+- **Contrôle navigateur** : `npm run check:browser` (après `npm run build`) n'installe rien et tourne sur les runners
+  GitHub (Chrome et Edge préinstallés) ; proposé comme étape du job `ui` ou job séparé, au choix de la coordination.
+  Playwright n'est plus nécessaire pour le 4.1.
 - `@types/node` non installé : la configuration Vite n'en a pas besoin aujourd'hui ; à ajouter seulement si un
   script de build l'exige.
 - Contrats `intelligence` et `decisions` encore en brouillon : l'interface lit les champs actuels sans les modifier ;
@@ -102,8 +116,7 @@ La pause est levée : les points « à faire ensuite » ci-dessus sont réalisé
 
 ## Anomalies ouvertes
 
-- (aucune) — limites connues : contraste non vérifié automatiquement (axe sous jsdom ne rend rien) ; captures
-  téléphone prises dans le navigateur intégré, pas par le script (Edge sans interface refuse moins d'environ 500 px).
+- (aucune) — limite connue : le contrôle navigateur porte sur Chromium seulement (ni Firefox ni Safari).
 
 ## Résultats de tests réellement exécutés
 
@@ -113,6 +126,16 @@ La pause est levée : les points « à faire ensuite » ci-dessus sont réalisé
 - 2026-12-07, `npm audit` : 0 vulnérabilité (183 paquets).
 - Vérifications manuelles : clavier complet ; rendu à 1440, 1280, 768 et 375 px dans les deux thèmes ; absence de
   débordement horizontal vérifiée par script sur toutes les routes à 375 px.
+- 2026-12-07, contrôle dans un vrai navigateur (`npm run check:browser`, Edge 158 sans interface, protocole
+  DevTools, aucune installation) : première exécution **298 écarts** (contraste des tons d'état du thème clair,
+  repères, noms accessibles, graphique, tableau défilant, focus initial) ; après corrections : **ok** — axe-core
+  contraste compris sur 16 routes × 2 thèmes × 2 palettes à 1440 px et 2 thèmes à 375 px ; aucun débordement ni
+  contenu rogné à 375, 768, 1280, 1440 px ; clavier (26 à 46 arrêts par écran, focus visible partout, Ctrl+K) ;
+  nombres au format français ; aucune erreur de console ni violation CSP ; vue d'ensemble DOMContentLoaded
+  95 à 143 ms, LCP 200 à 336 ms (build local).
+- Revue visuelle des captures par la session : étiquettes absentes sur les cartes de traders au téléphone,
+  mini-courbe rognée, libellés tronqués de la barre d'onglets, limites de risque au format anglais ; corrigés.
+- `npm run check` après corrections : vert (79 tests ; entrée 161,5 kB, total 298,1 kB, CSS 16,0 kB gzip).
 - Les suites Python (`pytest`, ruff, mypy, lint-imports) n'ont pas été lancées : le 4.1 ne touche à aucun fichier
   Python.
 

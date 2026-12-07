@@ -204,14 +204,7 @@ export function TimeChart({ lines = [], candles, height = 280, summary, format, 
           </span>
         )}
       </div>
-      <div
-        ref={ref}
-        className={s.canvas}
-        style={{ height }}
-        role="img"
-        aria-label={summary}
-        aria-describedby={describedBy}
-      />
+      <div ref={ref} className={s.canvas} style={{ height }} />
       <figcaption id={describedBy} className="visually-hidden">
         {summary}
       </figcaption>

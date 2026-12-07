@@ -10,7 +10,11 @@ export function OriginBadge({ origin }: { origin: DataOrigin }) {
   const label = m.origin[origin];
   return (
     <TooltipTrigger delay={350}>
-      <Button className={s.origin} data-origin={origin} aria-label={`Provenance : ${label.long}`}>
+      <Button
+        className={s.origin}
+        data-origin={origin}
+        aria-label={`${label.short}, provenance : ${label.long}`}
+      >
         {label.short}
       </Button>
       <Tooltip className={s.tooltip} offset={6}>

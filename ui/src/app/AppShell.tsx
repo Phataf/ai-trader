@@ -1,12 +1,12 @@
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { Ellipsis, FlaskConical, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useDataSource } from "@/data/hooks";
 import { useI18n } from "@/i18n";
 import { formatUtc } from "@/lib/time";
 import s from "./AppShell.module.css";
-import { GROUP_ORDER, NAV, type NavItem } from "./nav";
+import { GROUP_ORDER, NAV, type NavItem, type NavKey } from "./nav";
 import { usePreferences } from "./preferences";
 
 /** Loaded on first use (and prefetched when the browser is idle) to keep the initial bundle small. */
@@ -88,7 +88,7 @@ function MockBanner() {
   const { info } = useDataSource();
   if (!info.mock) return null;
   return (
-    <div className={s.mockBanner} role="note">
+    <section className={s.mockBanner} aria-label={m.mock.banner}>
       <FlaskConical size={15} strokeWidth={2} aria-hidden="true" />
       <strong>{m.mock.banner}</strong>
       <span className={s.mockDetail}>{m.mock.detail}</span>
@@ -97,7 +97,7 @@ function MockBanner() {
           {m.mock.frozenClock} : <time dateTime={info.frozenAt}>{formatUtc(info.frozenAt, locale)} UTC</time>
         </span>
       ) : null}
-    </div>
+    </section>
   );
 }
 
@@ -133,9 +133,15 @@ export function AppShell() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Move focus to the page heading after a route change, for keyboard and screen reader users.
+  // Move focus to the page heading after a route change, for keyboard and screen reader users. Not on the first
+  // load: there the skip link stays the first tab stop.
+  const firstPath = useRef(true);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs on path change only
   useEffect(() => {
+    if (firstPath.current) {
+      firstPath.current = false;
+      return;
+    }
     const heading = document.querySelector<HTMLElement>("main h1");
     if (heading) {
       heading.tabIndex = -1;
@@ -216,7 +222,7 @@ export function AppShell() {
               data-active={active || undefined}
             >
               <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
-              <span>{m.nav[item.key]}</span>
+              <span>{(m.navShort as Partial<Record<NavKey, string>>)[item.key] ?? m.nav[item.key]}</span>
             </Link>
           );
         })}

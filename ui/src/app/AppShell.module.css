@@ -335,8 +335,14 @@
   .header {
     padding: 0 var(--space-3);
   }
+  /* Icon-only on phones, but the label stays in the accessibility tree as the button's name. */
   .searchText {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
   .search {
     width: auto;

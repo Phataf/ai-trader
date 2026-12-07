@@ -44,7 +44,7 @@ function TraderStrip({ traders }: { traders: TraderSummary[] }) {
             </span>
             <span className={s.equityCell}>
               <span>
-                <span className="visually-hidden">{m.overview.equity} : </span>
+                <span className={s.inlineLabel}>{m.overview.equity}</span>
                 <Amount value={t.equity} className={s.big} />
                 <span className="unit"> USD</span>
               </span>
@@ -56,7 +56,7 @@ function TraderStrip({ traders }: { traders: TraderSummary[] }) {
               />
             </span>
             <span>
-              <span className="visually-hidden">{m.overview.result} : </span>
+              <span className={s.inlineLabel}>{m.overview.result}</span>
               <Amount value={t.trading_result} signed unit="USD" />
               <span className={s.sub}>
                 {" "}
@@ -64,12 +64,12 @@ function TraderStrip({ traders }: { traders: TraderSummary[] }) {
               </span>
             </span>
             <span>
-              <span className="visually-hidden">{m.overview.drawdown} : </span>
+              <span className={s.inlineLabel}>{m.overview.drawdown}</span>
               <Percent value={t.max_drawdown_fraction} digits={1} />
             </span>
-            <span>
+            <span className={s.budgetCell}>
               <Meter
-                label={<span className="visually-hidden">{m.overview.lossBudget}</span>}
+                label={<span className={s.inlineLabel}>{m.overview.lossBudget}</span>}
                 fraction={consumed}
                 valueText={
                   <>
@@ -79,7 +79,7 @@ function TraderStrip({ traders }: { traders: TraderSummary[] }) {
               />
             </span>
             <span className="num">
-              <span className="visually-hidden">{m.overview.openPositions} : </span>
+              <span className={s.inlineLabel}>{m.overview.openPositions}</span>
               {t.open_positions}
             </span>
           </Link>

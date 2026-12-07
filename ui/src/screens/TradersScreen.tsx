@@ -50,7 +50,9 @@ function MetricsTable({ traders }: { traders: TraderSummary[] }) {
     },
   ];
   return (
-    <div style={{ overflowX: "auto" }}>
+    // A scrollable region must be reachable with the keyboard on narrow screens (WCAG 2.1.1).
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: focusable scroll region, named by its label
+    <section style={{ overflowX: "auto" }} aria-label={m.traders.metrics} tabIndex={0}>
       <table className={s.metricTable}>
         <caption className="visually-hidden">{m.traders.metrics}</caption>
         <thead>
@@ -76,7 +78,7 @@ function MetricsTable({ traders }: { traders: TraderSummary[] }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </section>
   );
 }
 

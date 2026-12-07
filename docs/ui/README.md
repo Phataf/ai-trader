@@ -181,22 +181,41 @@ Les heures affichées sont en UTC explicite.
 | `src/app/serviceWorker.test.ts` | politique de cache du service worker |
 | `src/screens/audit.test.ts` | détection d'une rupture du chaînage des empreintes |
 
-Vérifications manuelles faites au 4.1 : navigation complète au clavier (focus visible, Ctrl+K, Échap, flèches dans
-les onglets et la palette, Entrée sur les lignes de tableau) ; rendu à 1440, 1280, 768 et 375 px dans les deux
-thèmes, avec un contrôle programmatique de l'absence de débordement horizontal sur toutes les routes à 375 px.
-Le contraste des couleurs n'est pas vérifié par axe sous jsdom (pas de rendu) : les paires de jetons ont été
-contrôlées à la conception ; un contrôle dans un vrai navigateur viendra avec Playwright si la coordination l'accepte.
+### Contrôle dans un vrai navigateur
+
+`npm run check:browser` (après `npm run build`) lance `ui/scripts/browser-check.mjs`. Le script ne télécharge rien :
+il pilote le navigateur Chromium déjà présent (Microsoft Edge ou Google Chrome, ou celui que désigne `BROWSER_BIN`)
+par le protocole DevTools, avec le client WebSocket intégré à Node 24, sur le build servi par `vite preview` en
+`127.0.0.1`. Il vérifie :
+
+- axe-core dans le moteur de rendu réel, **contraste compris** : 16 routes, deux thèmes, deux palettes P&L à
+  1440 px, plus les deux thèmes à 375 px ;
+- l'absence de débordement horizontal et de contenu rogné à 375, 768, 1280 et 1440 px ;
+- le clavier : lien d'évitement en premier arrêt, indicateur de focus visible à chaque arrêt (70 tabulations sur
+  quatre écrans), aucun piège, palette Ctrl+K (ouverture, focus, filtre, Entrée, Échap) ;
+- les nombres au format français (virgule décimale) dans le texte affiché, hors identifiants et numéros de jalon ;
+- aucune erreur de console ni violation de la CSP ;
+- une mesure indicative de performance (DOMContentLoaded et LCP de la vue d'ensemble, build local).
+
+Durée : environ 2 minutes. Code de sortie 1 si un écart est relevé, tous les écarts étant listés. Les runners GitHub hébergés ont Chrome et Edge
+préinstallés : le script peut devenir un job CI sans installation.
+
+Sa première exécution (2026-12-07) a relevé 298 écarts que jsdom ne voyait pas, tous corrigés au 4.1 : tons d'état
+du thème clair sous 4,5:1 sur fond teinté (vert, ambre, rouge assombris), texte tertiaire du thème sombre sur ligne
+sélectionnée, bandeau de maquette hors repère, bouton de recherche sans nom sur téléphone, nom accessible des badges
+de provenance qui ne contenait pas le texte visible, graphique `role="img"` contenant le lien d'attribution, tableau
+défilant non focalisable, focus déplacé dès le premier chargement. La revue des captures a ensuite corrigé
+l'étiquetage des cartes de traders sur téléphone, la mini-courbe rognée, les libellés tronqués de la barre d'onglets
+et les limites de risque affichées avec un point décimal.
 
 ## Captures
 
-`docs/ui/captures/` contient les captures des écrans réellement implémentés, sur données fictives :
+Les captures restent **hors du dépôt** (dépôt public). `npm run captures` les écrit avec une galerie `index.html`
+dans `%USERPROFILE%\Downloads\traderia-captures\jalon-4.1\` (autre dossier : `node scripts/browser-check.mjs
+--captures <dossier>`), après les mêmes contrôles :
 
-- `NN-ecran-sombre-1440.png` et `NN-ecran-clair-1440.png` : 16 écrans, 1440 × 1000, Edge sans interface ;
-- `NN-ecran-sombre-375.jpg` : les sept écrans haute fidélité sur téléphone (375 px), prises dans le navigateur
-  intégré (Edge sans interface refuse les fenêtres plus étroites qu'environ 500 px).
+- `NN-ecran-sombre-1440.png` et `NN-ecran-clair-1440.png` : 16 écrans, 1440 × 1000 px ;
+- `NN-ecran-sombre-375.jpg` et `NN-ecran-clair-375.jpg` : 9 écrans de revue sur téléphone, 375 × 812 px, densité 2
+  (émulation d'appareil par DevTools, ce qui lève la largeur minimale d'Edge sans interface).
 
-Pour les régénérer (serveur de développement lancé) :
-
-```powershell
-powershell -ExecutionPolicy Bypass -File ui/scripts/capture-screens.ps1
-```
+Toutes portent le bandeau « Maquette — données fictives » : aucune n'est une mesure XM.

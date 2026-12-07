@@ -6,7 +6,7 @@ import { FileSignature, KeyRound, Link2, Lock, ShieldCheck } from "lucide-react"
 import { useMemo, useState } from "react";
 import { OriginBadge, ServiceTag, SeverityTag, Tag, TraderTag } from "@/components/Badges";
 import { type Column, DataTable } from "@/components/DataTable";
-import { Amount, Percent, Time } from "@/components/Figures";
+import { Amount, Exact, Percent, Time } from "@/components/Figures";
 import { EmptyState, KeyValues, Loaded, Meter, PageHeader, Panel, PendingAction } from "@/components/Panel";
 import {
   useAudit,
@@ -312,7 +312,7 @@ export function RiskScreen() {
                               fraction={toNumberForGeometry(l.used) / toNumberForGeometry(l.max)}
                               valueText={
                                 <span className="num">
-                                  {l.used} / {l.max}
+                                  <Exact value={l.used} /> / <Exact value={l.max} />
                                   {l.unit ? ` ${l.unit}` : ""}
                                 </span>
                               }
