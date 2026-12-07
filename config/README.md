@@ -12,6 +12,8 @@ qui les utilise, saisis au clavier avec `traderia vault set <nom>` (lot 1).
 | `demo/mandates/*.example.yaml` | Mandats rédigés par le propriétaire (risque, cycle, objectifs, dimensionnement, détention, reporting, budget de perte), convertis et signés hors du VPS | Oui, Ed25519 |
 | `demo/shadow.example.yaml` | Risques, cycles et politiques de bénéfices recalculés en ombre en démo (lot 5) | Non |
 | `control/evaluation_windows.yaml` | Fenêtres des portes et des évaluations, en jours de trading ou en trades, jamais en cycles (ADR 0020) | Non, modifiable seulement par ADR ; planchers imposés par le contrat |
+| `models/registry.example.yaml` | Registre des modèles d'IA : rôles, classes de données autorisées, date de connaissance, prix, repli ; références de secrets seulement (ADR 0037) | Non (revue de code) |
+| `models/budget.example.yaml` | Budgets d'IA par requête, jour, rôle, expérience et ombre ; coûts de fonctionnement, jamais imputés au capital | Non |
 | `keys/*.pub` | Clés publiques : propriétaire, porte statistique | Clés publiques seulement |
 | `real/` | Vide. Le mode réel exige un document de déverrouillage signé (ADR 0006), jamais créé par le code | Oui |
 

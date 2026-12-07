@@ -1,0 +1,147 @@
+{
+  "$defs": {
+    "Side": {
+      "enum": [
+        "BUY",
+        "SELL"
+      ],
+      "title": "Side",
+      "type": "string"
+    },
+    "StrategyHorizon": {
+      "description": "Horizon d'une stratégie, choisi par l'agent dans les limites du mandat.",
+      "enum": [
+        "SCALP",
+        "INTRADAY",
+        "SWING",
+        "POSITION"
+      ],
+      "title": "StrategyHorizon",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Option examinée : stratégie, horizon et instrument, retenue ou écartée avec son motif.",
+  "properties": {
+    "chosen": {
+      "title": "Chosen",
+      "type": "boolean"
+    },
+    "estimated_win_probability": {
+      "anyOf": [
+        {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Estimated Win Probability"
+    },
+    "expected_r": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Expected R"
+    },
+    "horizon": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StrategyHorizon"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "option_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Option Id",
+      "type": "string"
+    },
+    "rejection_reason": {
+      "default": "",
+      "maxLength": 500,
+      "title": "Rejection Reason",
+      "type": "string"
+    },
+    "side": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Side"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "strategy_id": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Strategy Id"
+    },
+    "strategy_version": {
+      "anyOf": [
+        {
+          "pattern": "^\\d+\\.\\d+\\.\\d+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Strategy Version"
+    },
+    "symbol": {
+      "anyOf": [
+        {
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._#\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Symbol"
+    }
+  },
+  "required": [
+    "option_id",
+    "chosen"
+  ],
+  "title": "ConsideredOption",
+  "type": "object"
+}
