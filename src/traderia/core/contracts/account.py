@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Final
+from typing import Annotated, ClassVar, Final
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -21,7 +21,7 @@ from .base import (
     Ticket,
     UtcDatetime,
 )
-from .enums import DataOrigin, MarginMode, ReportedTradeMode, Side, TradingMode
+from .enums import DataOrigin, MarginMode, ReportedTradeMode, Side, TradingMode, execution_origin_allowed
 
 TRADE_MODE_BY_RAW: Final = {0: ReportedTradeMode.DEMO, 1: ReportedTradeMode.CONTEST, 2: ReportedTradeMode.REAL}
 """``ACCOUNT_TRADE_MODE`` de MT5 : 0 démo, 1 concours, 2 réel. Toute autre valeur : UNKNOWN."""
@@ -50,6 +50,8 @@ class PositionState(ContractModel):
 class AccountSnapshot(ContractModel):
     """Photographie du compte et du terminal. La passerelle refuse tout ordre tant que ``blocking_reasons`` n'est pas
     vide ; le connecteur refuse de démarrer si le mode rapporté diffère du mode configuré."""
+
+    CONTRACT_VERSION: ClassVar[int] = 2  # ADR 0034 : SIMULATED admis en démo ; forme inchangée
 
     snapshot_id: UUID
     captured_at: UtcDatetime
@@ -80,9 +82,8 @@ class AccountSnapshot(ContractModel):
 
     @model_validator(mode="after")
     def _coherence(self) -> AccountSnapshot:
-        expected = DataOrigin.XM_REAL if self.mode is TradingMode.REAL else DataOrigin.XM_DEMO
-        if self.data_origin is not expected:
-            raise ValueError("data_origin incohérent avec le mode")
+        if not execution_origin_allowed(self.mode, self.data_origin):
+            raise ValueError("data_origin incohérent avec le mode (démo : XM_DEMO ou SIMULATED ; réel : XM_REAL)")
         if TRADE_MODE_BY_RAW.get(self.trade_mode_raw, ReportedTradeMode.UNKNOWN) is not self.trade_mode_reported:
             raise ValueError("trade_mode_reported ne correspond pas au mode brut")
         if MARGIN_MODE_BY_RAW.get(self.margin_mode_raw, MarginMode.UNKNOWN) is not self.margin_mode:

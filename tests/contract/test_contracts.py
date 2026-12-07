@@ -90,10 +90,12 @@ def test_pending_intent_requires_an_expiry() -> None:
 
 
 def test_data_origin_must_match_mode() -> None:
-    with pytest.raises(ValidationError, match="données XM"):
+    """ADR 0034 (v2) : en démo, XM_DEMO ou SIMULATED ; jamais un historique externe ni une provenance réelle."""
+    with pytest.raises(ValidationError, match="incohérent"):
         intent(data_origin=DataOrigin.EXTERNAL_HISTORICAL)
     with pytest.raises(ValidationError, match="incohérent"):
         intent(data_origin=DataOrigin.XM_REAL)
+    assert intent(data_origin=DataOrigin.SIMULATED).data_origin is DataOrigin.SIMULATED
 
 
 def test_acceptance_orders_forbidden_in_real() -> None:
@@ -167,7 +169,7 @@ def test_filled_report_requires_price_and_volume() -> None:
             account_ref="xm-demo-a",
             mode=TradingMode.DEMO,
             status=CommandStatus.FILLED,
-            data_origin=DataOrigin.XM_DEMO,
+            data_origin=DataOrigin.SIMULATED,
         )
 
 
@@ -184,7 +186,7 @@ def test_bar_must_be_consistent() -> None:
             close=Decimal("1.085"),
             tick_volume=10,
             spread_points=7,
-            data_origin=DataOrigin.XM_DEMO,
+            data_origin=DataOrigin.SIMULATED,
         )
 
 

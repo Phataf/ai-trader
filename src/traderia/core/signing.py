@@ -33,7 +33,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from pydantic import BaseModel, ValidationError
 
 from .contracts.base import ContractModel
-from .contracts.documents import SignedDocumentType, SignedEnvelope
+from .contracts.documents import KNOWN_SIGNED_VERSIONS, SignedDocumentType, SignedEnvelope
 
 SIGNATURE_DOMAIN: Final = b"traderia.signature.v1\n"
 SIGNATURE_FIELD: Final = "signature"
@@ -278,6 +278,52 @@ def open_envelope[M: ContractModel](
     )
 
 
+@dataclass(frozen=True, slots=True)
+class ArchivedDocument:
+    """Document archivé dont la signature a été vérifiée contre la version sous laquelle il a été signé (ADR 0034
+    §7). Lecture seule : ``payload_canonical`` est exactement la charge signée (octets immuables), jamais
+    réinterprétée par un contrat d'une autre version, ni convertie, ni re-signée. Ce n'est pas une autorisation :
+    l'acceptation opérationnelle passe par ``open_envelope``, qui exige la version courante."""
+
+    doc_type: str
+    doc_version: int
+    key_id: str
+    signed_at: datetime
+    envelope_sha256: str
+    payload_canonical: bytes
+
+
+def verify_archived_envelope(
+    envelope: SignedEnvelope,
+    public_keys: Mapping[str, Ed25519PublicKey],
+    known_versions: Mapping[str, frozenset[int]] = KNOWN_SIGNED_VERSIONS,
+) -> ArchivedDocument:
+    """Vérifie un document archivé, quelle que soit la version courante de son contrat, sur la liste fermée des
+    versions connues (``KNOWN_SIGNED_VERSIONS``). L'enveloppe n'est pas modifiée ; une version inconnue, une charge
+    non canonique ou une signature invalide sont refusées."""
+    if envelope.doc_version not in known_versions.get(envelope.doc_type, frozenset()):
+        raise SignatureError("version de document inconnue pour ce type")
+    if envelope.key_id not in public_keys:
+        raise SignatureError("clé de signature inconnue ou retirée")
+    payload = _plain_json(envelope.payload)
+    if payload != canonical_json(envelope.payload):
+        raise SignatureError("charge signée non canonique")
+    data = _envelope_input(envelope.model_dump(mode="python"))
+    try:
+        raw = base64.b64decode(envelope.signature, validate=True)
+        public_keys[envelope.key_id].verify(raw, data)
+    except (InvalidSignature, binascii.Error, ValueError) as exc:
+        raise SignatureError("signature Ed25519 invalide") from exc
+    return ArchivedDocument(
+        doc_type=envelope.doc_type,
+        doc_version=envelope.doc_version,
+        key_id=envelope.key_id,
+        signed_at=envelope.signed_at,
+        envelope_sha256=sha256_hex(data),
+        payload_canonical=payload,
+    )
+
+
 def public_key_from_raw(raw: bytes) -> Ed25519PublicKey:
     """Clé publique Ed25519 depuis ses 32 octets bruts (fichiers ``config/keys/*.pub``, chargés au jalon 1.1)."""
     return Ed25519PublicKey.from_public_bytes(raw)
@@ -289,6 +335,7 @@ __all__ = [
     "MIN_HMAC_KEY_BYTES",
     "SIGNATURE_DOMAIN",
     "SIGNATURE_FIELD",
+    "ArchivedDocument",
     "CanonicalValue",
     "CanonicalizationError",
     "SignatureError",
@@ -302,4 +349,5 @@ __all__ = [
     "public_key_from_raw",
     "seal",
     "sha256_hex",
+    "verify_archived_envelope",
 ]

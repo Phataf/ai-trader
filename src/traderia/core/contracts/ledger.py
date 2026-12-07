@@ -28,7 +28,7 @@ Définitions (montants dans la devise du compte) :
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Annotated, Final
+from typing import Annotated, ClassVar, Final
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -75,11 +75,17 @@ def loss_budget_consumed(net_performance: Decimal, unrealized: Decimal) -> Decim
     return max(Decimal("0"), -(net_performance + min(Decimal("0"), unrealized)))
 
 
+LEDGER_ORIGINS: Final = frozenset({DataOrigin.XM_DEMO, DataOrigin.XM_REAL, DataOrigin.SIMULATED})
+"""Provenances du registre virtuel (ADR 0034, version 2) : un compte XM, ou une simulation qui le dit."""
+
+
 class LedgerEntry(ContractModel):
     """Écriture du registre virtuel. ``hash = SHA-256(prev_hash + JSON canonique sans hash)``
     (``traderia.core.signing.chain_hash``) ; une correction est une nouvelle écriture qui cite celle qu'elle rectifie
     et en reprend la famille (``corrected_kind``) : corriger un résultat réalisé modifie la performance et le budget de
     perte, corriger un flux ne les modifie pas."""
+
+    CONTRACT_VERSION: ClassVar[int] = 2  # ADR 0034 : SIMULATED admis en démo ; forme inchangée
 
     entry_id: UUID
     seq: Annotated[int, Field(ge=0)]
@@ -104,8 +110,8 @@ class LedgerEntry(ContractModel):
     @model_validator(mode="after")
     def _coherence(self) -> LedgerEntry:
         kind, amount = self.kind, self.amount
-        if self.data_origin not in (DataOrigin.XM_DEMO, DataOrigin.XM_REAL):
-            raise ValueError("le registre virtuel ne tient que des comptes XM")
+        if self.data_origin not in LEDGER_ORIGINS:
+            raise ValueError("le registre virtuel tient des comptes XM, ou simulés (jamais un historique externe)")
         if self.seq == 0 and (kind is not LedgerEntryKind.OPENING_CAPITAL or self.prev_hash != GENESIS_HASH):
             raise ValueError("la première écriture est le capital d'ouverture, chaînée à l'empreinte initiale")
         if kind is LedgerEntryKind.OPENING_CAPITAL and (self.seq != 0 or amount <= 0):
@@ -116,7 +122,7 @@ class LedgerEntry(ContractModel):
             raise ValueError("un retrait est négatif")
         if kind in RESERVE_KINDS and amount <= 0:
             raise ValueError("un mouvement de réserve s'exprime en montant positif")
-        if kind is LedgerEntryKind.VIRTUAL_RESET and self.data_origin is not DataOrigin.XM_DEMO:
+        if kind is LedgerEntryKind.VIRTUAL_RESET and self.data_origin is DataOrigin.XM_REAL:
             raise ValueError("une remise à niveau virtuelle n'existe qu'en démo")
         if kind in PERFORMANCE_KINDS and self.deal_ticket is None:
             raise ValueError("une écriture de performance provient d'une transaction du journal")

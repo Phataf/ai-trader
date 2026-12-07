@@ -1,23 +1,23 @@
 # Avancement du projet
 
-À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). Mis à jour le 2026-12-06
-(ADR 0034 et 0035 acceptées, jalon 1.3 fusionné, préparation du chantier 3). L'état de chaque chantier est tenu dans
+À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). Mis à jour le 2026-12-07
+(PR n°12 à 14 fusionnées, contrats v2 et ADR 0036, protection entre flux, abandon de FTMO, lancement du chantier 3). L'état de chaque chantier est tenu dans
 `docs/chantiers/etat-chantier-N.md` ; la coordination le reporte ici.
 
 ## Où en est-on
 
 | Élément | État |
 | --- | --- |
-| Version | 0.3.0 ; jalons 1.0 à 1.2 et **1.3 fusionnés** (PR n°11, `81ec0c9`) ; coordination fusionnée (PR n°8, n°9, n°10) |
-| CI de `main` | Verte sur `81ec0c9` (quatre contrôles requis). **Contrôles intégrés exécutés par la coordination sur `81ec0c9`** : `pytest -m "not demo"` 704 réussis, 1 ignoré (refus hors Windows) ; ruff, format, mypy strict (128 fichiers), lint-imports (9 contrats) verts ; schémas inchangés après export |
+| Version | 0.3.0 ; jalons 1.0 à 1.3, **2.1** (PR n°13) et **1.4 partie A** (PR n°14) fusionnés ; coordination fusionnée (PR n°8 à n°10, **n°12**) ; `main` = `b9027c5` |
+| CI de `main` | Verte sur `b9027c5`, et les quatre contrôles étaient verts sur le dernier commit de chaque PR (n°12 `ed7f10b`, n°13 `7ed0bad`, n°14 `5f43f4c`). **Contrôles intégrés exécutés par la coordination sur `b9027c5`** : `pytest -m "not demo"` **980 réussis, 1 ignoré** (refus hors Windows) ; ruff, format, mypy strict (155 fichiers), lint-imports (9 contrats) verts ; schémas inchangés après export |
 | Protection de `main` | Ensemble `main-protegee` : quatre contrôles requis (`quality` Linux et Windows, `secrets-scan`, `integration-pg`), PR obligatoire, branche à jour, ni force-push ni suppression |
-| Session de coordination | Dépôt principal ; branche `coord/acceptation-adr-0034-0035` (acceptation des ADR, règles de migration, droits FTMO, préparation du chantier 3) |
-| Chantiers | **Chantier 1** : 1.3 fusionné, 1.4 en préparation (`lot1/jalon-1.4`). **Chantier 2** : **PR n°13 ouverte** (jalon 2.1, `7805606`) : contrats `lab` gelés, ajouts ADR 0035 § 2.5 et § 2.6, `traderia.lab.data` ; résultat annoncé par le chantier 895 réussis, 1 ignoré, à vérifier sur `main` après fusion. **Chantier 3** : préparé (worktree sur `81ec0c9`, points de coordination M1 à R2), démarrage après la PR 2.1 sur vérification de la mémoire. Chantier 4 : préparé |
+| Session de coordination | Dépôt principal ; branche **`coord/contrats-v2`** (contrats v2 de l'ADR 0034, ADR 0036 décisions de statut signées, ADR 0035 amendée, ordre des migrations, arbitrages du chantier 3) : PR à ouvrir après les contrôles |
+| Chantiers | **Chantier 1** : 1.4 partie A fusionnée (connecteur MT5 sans traductions) ; partie B attend les contrats v2 et l'accord du propriétaire pour la première connexion en démo. **Chantier 2** : 2.1 fusionné (contrats `lab` gelés) ; 2.2 en cours sur `lot2/jalon-2.2` (journal global des expositions, migration `0002` revue par la coordination). **Chantier 3** : **démarrage confirmé par le propriétaire** au jalon 3.1 ; worktree `tia-intelligence` sur `b9027c5` ; dix points de coordination confirmés et arbitrages consignés (`COORDINATION.md` § 5 bis). Chantier 4 : worktree sur `b9027c5`, engagé progressivement |
 | Visibilité | Dépôt **public**. Cible : GitHub Pro, puis dépôt privé ; aucun changement sans confirmation du propriétaire |
-| PostgreSQL 16 | Conteneur `traderia-pg16` en marche (127.0.0.1:5434), base `traderia_dev` en révision `0001` |
-| Prochain point d'arrêt | PR 2.1 (fusion par le propriétaire) ; contrats v2 de l'ADR 0034 (coordination) avant le code de traduction du jalon 1.4 ; ouverture du chantier 3 ; actions du propriétaire (S2, clé, MT5 : `docs/NEXT_STEPS.md`) |
+| PostgreSQL 16 | Conteneur `traderia-pg16` en marche (127.0.0.1:5434), base `traderia_dev` en révision `0001` ; ordre d'application `0002` puis `0003` : `COORDINATION.md` § 4 |
+| Prochain point d'arrêt | PR des contrats v2 (fusion par le propriétaire), qui débloque la partie B du jalon 1.4 ; PR 2.2 ; actions du propriétaire (MT5, compte de démo A, S2, clé : `docs/NEXT_STEPS.md`), **aucune n'est prouvée à ce jour** |
 | WSL2 | **Réglages validés appliqués le 2026-12-06** (6 Go, 4 processeurs, 2 Go d'échange, récupération graduelle) ; données PostgreSQL vérifiées identiques ; retour arrière : `install-poste-dev.md` §4 |
-| ADR récentes | 0031 à 0033 acceptées ; **0034** (provenance stricte) et **0035** (gel des contrats `lab`) **acceptées le 2026-12-06** avec les exigences complémentaires du propriétaire |
+| ADR récentes | 0031 à 0035 acceptées ; **0035 amendée le 2026-12-07** (§ 2.7, protection entre flux de prix) ; **0036** (décisions de statut signées par le propriétaire) acceptée le 2026-12-07 |
 
 ## Jalons
 
@@ -29,9 +29,10 @@
 | 1.1 Configuration, coffre-fort, horloge, journaux, audit, CLI | Fusionné (PR n°6) ; S2 partiellement validée |
 | 1.2 Stockage | **Fusionné (PR n°7) — jalon clos** |
 | 1.3 Port courtier, double de test, provenance | **Fusionné (PR n°11, `81ec0c9`)** ; contrôles intégrés vérifiés sur `main` |
-| 1.4 à 1.12 | Chantier 1 (`lot1/jalon-1.4`, worktree `tia-lot1`) ; 1.4 en préparation |
-| Lot 2 (2.1 à 2.8) | Chantier 2 (worktree `tia-lab`) ; 2.1 en PR n°13 (contrats `lab` gelés en v1 à la fusion) ; migration `0002` réservée pour 2.2, schéma soumis à la coordination avant écriture |
-| Lot 3 (3.1 à 3.8) | Chantier 3 (`lot3/jalon-3.1`, worktree `tia-intelligence`) ; démarrage progressif |
+| 1.4 Connecteur MT5 | Partie A **fusionnée** (PR n°14) ; partie B (traductions vers les contrats, première connexion en démo) après les contrats v2 et l'accord du propriétaire |
+| 1.5 à 1.12 | Chantier 1 (worktree `tia-lot1`) |
+| Lot 2 (2.1 à 2.8) | Chantier 2 (worktree `tia-lab`) ; **2.1 fusionné** (PR n°13, contrats `lab` figés) ; 2.2 en cours (`lot2/jalon-2.2`, migration `0002` validée) |
+| Lot 3 (3.1 à 3.8) | Chantier 3 (`lot3/jalon-3.1`, worktree `tia-intelligence`) ; **3.1 démarré** (contrats `models`, passerelle, coûts) |
 | Lot 4 (4.1 à 4.7) | Chantier 4 (`lot4/jalon-4.1`, worktree `tia-interface`) ; démarrage progressif |
 | Lots 5 à 8 | Après les portes ; attribution : `docs/chantiers/COORDINATION.md` §1 |
 
@@ -183,6 +184,27 @@
   - Chantier 3 : démarrage effectif préparé sans attendre la fin du connecteur.
   - Chantier 4 : `emilkowalski/skill`, `impeccable` et `taste-skill` maintenus dans ses instructions.
 
+- 2026-12-07 (intégration des PR n°12 à 14 et lancement du chantier 3) :
+  - ordre de fusion n°12, n°13, n°14 validé et exécuté par le propriétaire ; aucune nouvelle revue générale ;
+  - contrats v2 à poursuivre immédiatement, garanties de l'ADR 0034 maintenues ;
+  - signature propriétaire des décisions de statut des stratégies : décision, stratégie et version exacte,
+    empreinte, période de validité, anti-rejeu ; une autorisation de démo n'est jamais une autorisation de réel
+    (ADR 0036) ;
+  - migration `0002` validée selon les conditions convenues avec le chantier 2 ; principe de la `0003` validé ; le
+    développement n'attend pas l'application, aucune migration n'est appliquée avant ses prérequis, aucune migration
+    appliquée dans un environnement persistant n'est modifiée ;
+  - protection entre flux de prix validée et étendue (courtier, symbole, source, unité de temps, transformation) pour
+    les affirmations de marché et de rentabilité ; comparaisons techniques entre courtiers permises ; équivalences
+    déclarées, justifiées, versionnées, vérifiables, jamais déduites des noms (ADR 0035 § 2.7) ;
+  - source FTMO **abandonnée** : aucun téléchargement, nouvel import ni usage opérationnel ; résultats dépendants de
+    `research/sim_v2` (et `sim_v3`) tracés mais jamais utilisés comme preuve de qualification ou de rentabilité ;
+    reconstruction future sur des données aux droits établis, XM d'abord ;
+  - chantier 3 démarré au jalon 3.1 sans attendre 1.4 ni 2.2, contrats et interfaces indépendants de MT5 d'abord ;
+  - trois chantiers actifs en développement, tests lourds coordonnés ; chantier 4 engagé progressivement, ses trois
+    outils de conception maintenus ;
+  - accompagnement poursuivi (MT5 et MetaEditor, compte de démo A, première connexion en lecture seule, S2,
+    sauvegarde et restauration de `owner-2026`) ; rien n'est considéré comme fait sans preuve.
+
 ## Résultats de vérification réellement exécutés (poste Windows, 2026-12-06)
 
 Coordination, PR n°8 : quatre contrôles verts sur `14237ed` ; localement 584 réussis et 1 ignoré, ruff, mypy, 9
@@ -249,11 +271,14 @@ Voir `docs/NEXT_STEPS.md` pour l'ordre de traitement.
   clé publique `config/keys/owner-2026.pub` (commit `a9c7246`), empreinte SHA-256
   `a824a95e0d96b1c816363e7cbce857f2759b8ee1dd14cce9dbc5f4f320064c13`. `keys check`, sauvegarde chiffrée sur deux
   supports et essai de restauration à faire par le propriétaire.
-- Écart d'application de l'ADR 0033 (marqueur `.migrated.json` au lieu d'un renommage `*.imported`) : à confirmer.
 - Points de contrôle automatiques et stockage externe du VPS : jalon 1.10 et choix du propriétaire.
 - Échec intermittent unique du 1.1 : non reproduit ; tout nouvel échec touchant l'intégrité, le budget de perte ou
   les signatures est bloquant.
 - Mémoire du poste après WSL2 : Windows reste chargé (Chrome 6,5 Go, Claude 2,4 Go, VS Code 2 Go, WSL2 3,9 Go juste
   après les tests, réduit progressivement). Avec deux sessions de chantier, fermer les onglets et fenêtres inutiles.
-- Terminal MetaTrader 5 et MetaEditor non installés (procédure : `docs/runbook/install-poste-dev.md` §1) ; S1, S3,
-  V1 à V3 non exécutées ; hypothèses XM non vérifiées.
+- Terminal MetaTrader 5 et MetaEditor non installés (constat du 2026-12-07 : ni `C:\TraderIA`, ni dossier
+  MetaTrader dans `Program Files`, ni `config/demo/accounts.yaml` ; procédure : `docs/runbook/install-poste-dev.md`
+  §1) ; S1, S3, V1 à V3 non exécutées ; hypothèses XM non vérifiées.
+- Contrats v2 : entre leur fusion et l'application de la migration `0003`, une ligne `SIMULATED` peut être écrite
+  dans la base de développement (déjà admis par la contrainte de la `0001`) ; aucune statistique ni certificat
+  n'existe encore pour la lire. La `0003` ferme ce point.

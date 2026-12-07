@@ -9,31 +9,62 @@ que le code impose ou que les composants doivent vérifier.
 - Modèles immuables ; tout champ inconnu est refusé ; horodatages UTC à fuseau explicite ; `Decimal` pour prix,
   volumes et montants ; identifiants UUIDv7.
 - Maturité : `orders`, `journal`, `account`, `ledger`, `market`, `control`, `cycles`, `documents`, `compliance`,
-  `guardian`, `events` sont en **v1** (`FROZEN_V1`, 55 modèles), **figés depuis le 2026-12-06 (version 0.3.0 du
-  projet)** ; `models`, `sources`, `lab` et `portfolio` sont des **brouillons v0** (`DRAFT_V0`, 17 modèles depuis les campagnes d'expérience de l'ADR 0031), **non
-  figés** : ils peuvent encore changer sans ADR de rupture, et sont figés au début des lots 2 et 3 (`portfolio` avec
-  les rapports consolidés, ADR 0030). Trois notions distinctes : la **version du format** d'un contrat
-  (`CONTRACT_VERSION`, aujourd'hui 1 pour tous, signée avec les documents) ; son **état de validation** (figé dans
-  `FROZEN_V1`, brouillon dans `DRAFT_V0`) ; la **version du projet** (0.3.0). Seul `FROZEN_V1` est gelé.
-  Corrections C1 à C8 intégrées avant le gel : ADR 0022.
+  `guardian`, `events` sont **figés depuis le 2026-12-06 (version 0.3.0 du projet)** ; `lab` est figé depuis le
+  jalon 2.1 (2026-12-07, ADR 0035) ; `StrategyStatusDecision` est figé à la fusion de l'ADR 0036. `FROZEN_V1`
+  compte 64 modèles. `models`, `sources` et `portfolio` sont des **brouillons v0** (`DRAFT_V0`, 13 modèles), **non
+  figés** : ils peuvent encore changer sans ADR de rupture ; `models` et `sources` sont figés au jalon 3.1,
+  `portfolio` avec les rapports consolidés (ADR 0030). Trois notions distinctes : la **version du format** d'un
+  contrat (`CONTRACT_VERSION`, 1 pour tous sauf les huit contrats en version 2 ci-dessous, signée avec les
+  documents) ; son **état de validation** (figé dans `FROZEN_V1`, brouillon dans `DRAFT_V0`) ; la **version du
+  projet**. Seul `FROZEN_V1` est gelé. Corrections C1 à C8 intégrées avant le gel : ADR 0022.
 - Signatures : forme canonique, en-tête signé (type, version, clé), enveloppe Ed25519 vérifiée avant lecture, rotation
   par `key_id` : ADR 0023 (`traderia.core.signing`).
 - Mode réel : refusé par tous les contrats d'ordre tant que `REAL_TRADING_AVAILABLE` est faux (ADR 0026).
 - Modifier un contrat figé : ADR, nouvelle version (nouveau modèle ou champ optionnel rétrocompatible), export des
   schémas (`python scripts/export_schemas.py`), tests mis à jour. Jamais de suppression silencieuse de champ.
-- Toute donnée de marché, tout trade et tout résultat portent `data_origin` (ADR 0010).
+- Toute donnée de marché, tout trade et tout résultat portent `data_origin` (ADR 0010). La provenance vient du port
+  (`MarketDataPort.data_origin`), jamais d'un paramètre ; une donnée simulée porte `SIMULATED`, jamais `XM_DEMO`
+  (ADR 0034, test de garde `tests/unit/test_xm_label_guard.py`).
+
+## Versions et compatibilité (ADR 0034 et 0036)
+
+Huit contrats sont en version 2. Leur forme ne change pas (mêmes champs, mêmes types, même sérialisation canonique ;
+schémas JSON identiques pour les sept contrats de l'ADR 0034) :
+
+| Contrat | v1 | v2 |
+| --- | --- | --- |
+| `TradeIntent`, `ExecutionReport`, `AccountSnapshot`, `DealRecord`, `TradeRecord` | Démo : `XM_DEMO` ; réel : `XM_REAL` | Démo : `XM_DEMO` ou `SIMULATED` ; réel : `XM_REAL` ; `EXTERNAL_HISTORICAL` jamais (`execution_origin_allowed`) |
+| `LedgerEntry` | `XM_DEMO`, `XM_REAL` | `XM_DEMO`, `XM_REAL`, `SIMULATED` ; remise à niveau virtuelle jamais en `XM_REAL` |
+| `SymbolSpec` | `XM_DEMO`, `XM_REAL` | `XM_DEMO`, `XM_REAL`, `SIMULATED` |
+| `SignedEnvelope` | Cinq types de documents | Six : `StrategyStatusDecision` en plus ; `envelope_version` reste 1, format signé inchangé |
+
+Inchangés : `QualificationCertificate` (preuves XM seulement), `ExperimentCampaign` (`XM_DEMO`), tous les documents
+signés existants (version 1).
+
+| Document | Lu par le code v2 | Équivalent v1 |
+| --- | --- | --- |
+| v1, toute provenance admise en v1 | Valide, contenu identique | Lui-même |
+| v2, provenance XM | Valide | Identique, à l'en-tête de version près |
+| v2, `SIMULATED` | Valide en mode `DEMO` seulement | Aucun : n'existe jamais dans une base `OPERATIONAL` (migration `0003`) |
+| Enveloppe signée v1 (tout type) | Valide et vérifiable telle quelle | Elle-même |
+
+Documents signés : jamais réécrits, re-signés ni convertis. L'acceptation opérationnelle exige la version courante
+(`open_envelope`, ADR 0023) ; un document archivé se vérifie contre la version de sa signature, sur la liste fermée
+`KNOWN_SIGNED_VERSIONS`, en lecture seule (`signing.verify_archived_envelope`, qui rend les octets exacts de la charge
+signée, sans la réinterpréter). Une montée de version d'un document signé ajoute sa version à la liste sans jamais en
+retirer.
 
 ## Chaîne d'ordre
 
 | Contrat | Producteur | Consommateur | Transport | Invariants principaux |
 | --- | --- | --- | --- | --- |
-| `TradeIntent` | Stratégies, AI Trader | Risk Engine | Table `trade_intents` | Stop obligatoire et du bon côté ; pas de prix pour un ordre au marché ; échéance ; provenance XM du mode ; recette interdite en réel |
+| `TradeIntent` | Stratégies, AI Trader | Risk Engine | Table `trade_intents` | Stop obligatoire et du bon côté ; pas de prix pour un ordre au marché ; échéance ; provenance du mode (v2 : `SIMULATED` admis en démo) ; recette interdite en réel |
 | `ManagementIntent` | Stratégies, AI Trader | Risk Engine | Table `management_intents` | Paramètres cohérents avec l'action ; position ou ordre en attente visé ; le Risk Engine refuse tout stop éloigné et tout ajout |
 | `ManagementCommand` | Service de contrôle (intention approuvée, arrêt d'urgence, Risk Engine, position sans stop, durée de détention, échéance d'un ordre en attente) | Passerelle d'exécution | Table `management_commands` | Signature HMAC avec `key_id` ; stop strictement resserré par rapport au stop courant (revérifié par la passerelle sur l'état MT5 avant envoi) ; clôture partielle inférieure au volume ; arrêt d'urgence et position sans stop : fermeture ou annulation seulement ; identifiants de décision exigés pour une intention |
 | `RiskDecision` | Risk Engine | Compliance Engine, audit | Table `risk_decisions` | Refus = au moins une règle non respectée et aucun volume ; approbation = volume, risque, fraction, marge |
 | `ComplianceDecision` | Compliance Engine | Service de contrôle | Table `compliance_decisions` | Report = `not_before` ; refus = règle citée |
 | `OrderCommand` | Service de contrôle | Passerelle d'exécution | Table `order_commands` | Signature HMAC avec `key_id` ; commentaire `tia:<12>` égal à `order_comment(command_id)` (aussi pour `ManagementCommand`) ; échéance de la commande (5 min au plus) ; échéance d'un ordre en attente (`pending_expires_at`, 31 jours au plus, expiration serveur si le symbole l'accepte, sinon annulation par `ManagementCommand`) ; compte, serveur et mode attendus |
-| `ExecutionReport` | Passerelle | Contrôle, cycles, audit, interface | Table `execution_reports` | Exécution = prix et volume ; provenance du mode |
+| `ExecutionReport` | Passerelle | Contrôle, cycles, audit, interface | Table `execution_reports` | Exécution = prix et volume ; provenance du mode (v2) |
 | `KillSwitchCommand` | Propriétaire, gardien, Risk Engine, chien de garde, Telegram | Contrôle, passerelle | Table `kill_switch_commands` + fichier de verrou | Jamais de réarmement par cette voie |
 
 ### Machine à états d'une commande
@@ -51,7 +82,7 @@ SENDING --(coupure, délai, redémarrage)--> UNKNOWN --(réconciliation)--> FILL
 
 | Contrat | Producteur | Consommateur | Transport | Invariants |
 | --- | --- | --- | --- | --- |
-| `DealRecord` | Passerelle (historique MT5) | Registre, cycles, audit, laboratoire | Table `deals` (ajout seul) | Code MT5 brut conservé ; origine (`GATEWAY` avec `command_id`, `GUARDIAN`, `MANUAL`, `BROKER`) ; transaction hors trade sans symbole ni volume ; provenance du mode |
+| `DealRecord` | Passerelle (historique MT5) | Registre, cycles, audit, laboratoire | Table `deals` (ajout seul) | Code MT5 brut conservé ; origine (`GATEWAY` avec `command_id`, `GUARDIAN`, `MANUAL`, `BROKER`) ; transaction hors trade sans symbole ni volume ; provenance du mode (v2) |
 | `TradeRecord` | Passerelle (agrégation par position) | Cycles, rapports, laboratoire | Table `trades` (révisions) | Net = brut + commission + swap + frais ; trade clos = date, prix de sortie, multiple de R et origines de clôture ; stop initial du côté du risque ; transactions uniques |
 
 ## Compte et registre
@@ -69,7 +100,7 @@ SENDING --(coupure, délai, redémarrage)--> UNKNOWN --(réconciliation)--> FILL
 
 | Contrat | Producteur | Consommateur | Transport | Invariants |
 | --- | --- | --- | --- | --- |
-| `SymbolSpec` | Connecteur (découverte quotidienne), sessions exportées par le gardien | Risk Engine, univers, laboratoire | Table `symbol_specs` + Parquet | Provenance XM ; valeur brute MT5 et valeur décodée concordantes (exécution, remplissage, expiration, calcul, triple swap) ; sessions de cotation et de négociation (H-SYM-01) ; rien codé en dur ; changements journalisés |
+| `SymbolSpec` | Connecteur (découverte quotidienne), sessions exportées par le gardien | Risk Engine, univers, laboratoire | Table `symbol_specs` + Parquet | Provenance XM, ou `SIMULATED` pour un faux courtier (v2), jamais un historique externe ; valeur brute MT5 et valeur décodée concordantes (exécution, remplissage, expiration, calcul, triple swap) ; sessions de cotation et de négociation (H-SYM-01) ; rien codé en dur ; changements journalisés |
 | `Tick`, `Bar`, `SpreadSample` | Connecteur (collecte) | Stratégies, agent, laboratoire | Parquet `{origine}/{compte}/{nature}/{symbole}/{AAAA}/{MM}/{JJ}` | ask >= bid ; barres cohérentes ; heure serveur brute conservée |
 | `ServerClockSample` | Connecteur | Tous | Table `server_clock` | Décalage surveillé aux changements d'heure |
 | `CalendarEvent` | Gardien (export) puis connecteur | Risk Engine (fenêtres d'annonces), agent, laboratoire | Fichier puis table `calendar_events` | Source `MQL5_CALENDAR` |
@@ -82,7 +113,8 @@ SENDING --(coupure, délai, redémarrage)--> UNKNOWN --(réconciliation)--> FILL
 | `Mandate` | Propriétaire (`SignedEnvelope` Ed25519 hors du VPS) | Risk Engine, Compliance Engine, cycles | Fichier signé, copie en table `mandates` | Version et version remplacée chaînées ; échéance obligatoire (366 jours au plus) ; un seul compte en réel ; règles du gardien incluses ; changement autre qu'un resserrement : effet 24 h après réception (ADR 0023) ; réel offensif sans certificat refusé quelle que soit la signature ; réel sans budget total de perte refusé ; aucune remise à niveau automatique en réel ; plafond absolu de 50 % |
 | `GlobalLossBudget` | Propriétaire (`SignedEnvelope` Ed25519, clé `owner-*`) | Risk Engine | Fichier signé, copie en table `global_loss_budgets` | Ne nomme aucun mandat : couvre tous les mandats réels, présents et futurs ; versions chaînées ; baisse immédiate, toute autre modification après 24 h ; `real_loss_budget_refusals` : budget global exigé en réel, budget de chaque mandat et somme des budgets des mandats réels au plus égaux au plafond, un mandat réel par compte (ADR 0030) |
 | `GlobalLossBudgetState`, `MandateLossConsumption` | Risk Engine | Contrôle, rapports, interface | Table `global_loss_budget_states` | Consommation = somme des consommations de chaque mandat réel, mandats clos compris, sans compensation par les gains ; un mandat compté une fois ; plafond atteint : verrou `exhausted_at` sur tous les comptes réels |
-| `SignedEnvelope` | CLI du propriétaire | Tout service qui charge un document signé | Fichier | Type, version de contrat, clé et instant signés ; rôle de la clé imposé par type (`owner-*`, `gate-*`) ; charge déjà canonique ; signature vérifiée avant lecture ; charge identique au document validé |
+| `SignedEnvelope` | CLI du propriétaire | Tout service qui charge un document signé | Fichier | Type, version de contrat, clé et instant signés ; rôle de la clé imposé par type (`owner-*`, `gate-*`) ; charge déjà canonique ; signature vérifiée avant lecture ; charge identique au document validé ; version 2 : type `StrategyStatusDecision` admis |
+| `StrategyStatusDecision` | Propriétaire (`SignedEnvelope`, clé `owner-*`) | Registre des statuts du laboratoire (jalon 2.2) | Enveloppe signée, consommée une fois | Décision (`from_status` → `to_status`), stratégie, version exacte et empreinte de sa spécification au registre du laboratoire ; fenêtre de 7 jours au plus ; anti-rejeu : `decision_id` unique et `previous_change_id` égal à la tête du journal ; règles de transition du journal ; portée démo seulement, jamais une autorisation de trading réel ; `status_change_refusals` vérifie le `StrategyStatusChange` enregistré (ADR 0036) |
 | `RearmDocument` | Propriétaire | Contrôle | Enveloppe signée | Vise un arrêt d'urgence précis ; validité de 24 h au plus |
 | `RealUnlockDocument` | Propriétaire | Contrôle | Enveloppe signée | Contrat et refus seulement : inutilisable tant que `REAL_TRADING_AVAILABLE` est faux ; aucun exemplaire dans le dépôt (ADR 0026) |
 | `RateLimitPolicy`, `TokenBucket`, `ReconnectPolicy` | Propriétaire (`config/compliance.yaml`, revue de code) | Compliance Engine, connecteurs | Fichier | Niveaux système, VPS, terminal, compte, symbole ; partage statique vérifié au chargement ; seaux vides au redémarrage (ADR 0024) |
@@ -181,9 +213,14 @@ Adaptateur = classe qui déclare un `SourceDescriptor` et produit des `SourceIte
 
 ## Laboratoire (lot 2)
 
-`ExperimentSpec` (préenregistrement avant tout lancement), `ExperimentResult` (y compris négatif), `StrategySpec`
-(version figée, statut de validation), `KnowledgeEntry` (connaissance avec preuves). Rôles de base : le laboratoire
-écrit dans le schéma `lab` ; il lit les données de marché et le journal des trades par des vues en lecture seule.
+Figés au jalon 2.1 (ADR 0035, huit contrats) : `DatasetDescriptor`, `DataQualityReport`, `ExperimentSpec`
+(préenregistrement avant tout lancement, segment scellé identifié par son contenu), `ExperimentResult` (y compris
+négatif, provenance la plus faible), `StrategySpec` (version figée), `StrategyStatusChange` (journal des statuts en
+ajout seul ; un changement décidé par le propriétaire est accompagné d'une `StrategyStatusDecision` signée, ADR 0036),
+`KnowledgeEntry` (connaissance avec preuves, `knowledge_as_of`, revendication `MARKET`, `TECHNICAL` ou `SYNTHETIC`) et
+`RegimeState` (`usable_at`, `INSUFFICIENT_DATA` motivé). Détail des invariants : ADR 0035 et `docs/lab/`. Rôles de
+base : le laboratoire écrit dans le schéma `lab` ; il lit les données de marché et le journal des trades par des vues
+en lecture seule ; l'AI Trader lit les connaissances et les états de régime en lecture seule (rôle `tia_agent`).
 
 ## Vue consolidée des expériences (brouillon v0, ADR 0030)
 

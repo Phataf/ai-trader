@@ -3,7 +3,7 @@
     "JsonValue": {}
   },
   "additionalProperties": false,
-  "description": "Enveloppe d'un document signé. ``payload`` est la forme canonique du document (``canonical_value``).",
+  "description": "Enveloppe d'un document signé. ``payload`` est la forme canonique du document (``canonical_value``).\n\nVersion 2 (ADR 0036) : la liste fermée des types admet ``StrategyStatusDecision``. Le format signé ne change pas\n(``envelope_version`` reste 1) : toute enveloppe v1 reste valide et vérifiable telle quelle.",
   "properties": {
     "algorithm": {
       "const": "ed25519",
@@ -17,7 +17,8 @@
         "GlobalLossBudget",
         "QualificationCertificate",
         "RearmDocument",
-        "RealUnlockDocument"
+        "RealUnlockDocument",
+        "StrategyStatusDecision"
       ],
       "title": "Doc Type",
       "type": "string"

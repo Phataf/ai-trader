@@ -38,7 +38,8 @@ Format : contexte, décision, conséquences, alternatives écartées. Une ADR ac
 | 0032 | [Activation des mandats : démo immédiate, réel différé](0032-activation-des-mandats-demo-et-reel.md) | Acceptée |
 | 0033 | [Journaux chaînés : garanties, limites et source de vérité par catégorie](0033-journaux-chaines-garanties-et-sources-de-verite.md) | Acceptée (2026-12-06) |
 | 0034 | [Provenance stricte : étiquetage honnête et cloisonnement des données simulées](0034-provenance-stricte-et-cloisonnement-des-donnees-simulees.md) | Acceptée (2026-12-06) |
-| 0035 | [Gel des contrats du laboratoire (v1)](0035-gel-des-contrats-du-laboratoire.md) | Acceptée (2026-12-06) |
+| 0035 | [Gel des contrats du laboratoire (v1)](0035-gel-des-contrats-du-laboratoire.md) | Acceptée (2026-12-06), amendée le 2026-12-07 (protection entre flux de prix) |
+| 0036 | [Décisions de statut des stratégies signées par le propriétaire](0036-decisions-de-statut-signees-par-le-proprietaire.md) | Acceptée (2026-12-07) |
 
 Les numéros 0026 à 0029 ont été reconstitués lors de la reprise sur le poste local : le texte d'origine d'une ADR 0026
 mentionnée par l'audit en ligne n'a jamais été transmis (`docs/reports/2026-12-06-audit-claude-code-online.md`).

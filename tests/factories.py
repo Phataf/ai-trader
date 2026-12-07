@@ -1,4 +1,7 @@
-"""Fabriques de contrats pour les tests : valeurs fictives, jamais un compte ni un secret réels."""
+"""Fabriques de contrats pour les tests : valeurs fictives, jamais un compte ni un secret réels.
+
+Les objets fictifs portent la provenance ``SIMULATED`` (ADR 0034 §5) ; seul le certificat de qualification, réservé
+par contrat aux preuves XM, garde ``XM_DEMO`` (fichier de la liste fermée de ``tests/unit/test_xm_label_guard.py``)."""
 
 from __future__ import annotations
 
@@ -66,7 +69,7 @@ def intent(**over: Any) -> TradeIntent:
         take_profit=Decimal("4590.00"),
         source=strategy(),
         rationale="cassure haussière du premier chandelier",
-        data_origin=DataOrigin.XM_DEMO,
+        data_origin=DataOrigin.SIMULATED,
     )
     base.update(over)
     return TradeIntent.model_validate(base)
@@ -208,7 +211,7 @@ def account(**over: Any) -> AccountSnapshot:
         trade_expert=True,
         terminal_trade_allowed=True,
         terminal_connected=True,
-        data_origin=DataOrigin.XM_DEMO,
+        data_origin=DataOrigin.SIMULATED,
     )
     base.update(over)
     return AccountSnapshot.model_validate(base)
@@ -253,7 +256,7 @@ def symbol_spec(**over: Any) -> SymbolSpec:
         swap_rollover3days_raw=3,
         swap_triple_day="WEDNESDAY",
         visible=True,
-        data_origin=DataOrigin.XM_DEMO,
+        data_origin=DataOrigin.SIMULATED,
     )
     base.update(over)
     return SymbolSpec.model_validate(base)

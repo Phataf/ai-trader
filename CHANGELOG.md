@@ -1,5 +1,23 @@
 # Journal des modifications
 
+## [Non publié] — contrats v2 et décisions de statut signées
+
+- PR n°12, n°13 (jalon 2.1, contrats du laboratoire figés) et n°14 (jalon 1.4 partie A, connecteur MT5 sans
+  traductions) fusionnées ; contrôles intégrés sur `main` : 980 réussis, 1 ignoré.
+- Contrats v2 (ADR 0034) : `TradeIntent`, `ExecutionReport`, `AccountSnapshot`, `DealRecord`, `TradeRecord`,
+  `LedgerEntry` et `SymbolSpec` admettent `SIMULATED` en démo, sans changer de forme (schémas JSON identiques) ;
+  règle unique `execution_origin_allowed` ; `EXTERNAL_HISTORICAL` toujours refusé ; certificats inchangés.
+- Documents signés archivés vérifiables contre la version de leur signature, en lecture seule
+  (`verify_archived_envelope`, liste fermée `KNOWN_SIGNED_VERSIONS`) ; aucun document réécrit ni re-signé.
+- ADR 0036 : décision de statut d'une stratégie signée par le propriétaire (`StrategyStatusDecision`) : version
+  exacte, empreinte de la spécification, fenêtre de 7 jours, anti-rejeu, démo seulement ; `SignedEnvelope` en v2.
+- Tests : fabriques en `SIMULATED` ; garde qui limite `XM_DEMO` à une liste fermée de fichiers ; matrice
+  mode × provenance.
+- ADR 0035 amendée (§ 2.7) : protection des échantillons entre flux de prix, courtiers, symboles, unités de temps et
+  transformations, par un journal global des expositions et des équivalences d'instruments déclarées.
+- Source FTMO abandonnée par le propriétaire ; ordre d'application des migrations `0002` et `0003` ; arbitrages du
+  chantier 3 (contrats, disponibilité temporelle, budgets d'IA, frontières du contrôle).
+
 ## [Non publié] — lancement des chantiers parallèles
 
 - Jalon 1.2 clos : PR n°7 fusionnée le 2026-12-06 (`cf98422`) ; CI de `main` verte, 100 tests PostgreSQL exécutés

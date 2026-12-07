@@ -21,6 +21,18 @@ class DataOrigin(StrEnum):
 
 XM_ORIGINS = frozenset({DataOrigin.XM_DEMO, DataOrigin.XM_REAL})
 
+DEMO_EXECUTION_ORIGINS = frozenset({DataOrigin.XM_DEMO, DataOrigin.SIMULATED})
+"""Provenances admises en mode ``DEMO`` par les contrats d'exécution, de compte et de registre en version 2
+(ADR 0034 §1) : une donnée simulée dit ce qu'elle est au lieu d'emprunter l'étiquette ``XM_DEMO``. En mode
+``REAL``, ``XM_REAL`` seulement ; ``EXTERNAL_HISTORICAL`` jamais."""
+
+
+def execution_origin_allowed(mode: TradingMode, origin: DataOrigin) -> bool:
+    """Règle unique des sept contrats v2 portant un mode (ADR 0034 §1)."""
+    if mode is TradingMode.REAL:
+        return origin is DataOrigin.XM_REAL
+    return origin in DEMO_EXECUTION_ORIGINS
+
 
 class Side(StrEnum):
     BUY = "BUY"

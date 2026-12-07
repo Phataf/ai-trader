@@ -158,7 +158,7 @@ def test_roles_can_only_write_their_own_contracts(pg_db: PgTestDatabase) -> None
         account_ref="xm-demo-a",
         mode=TradingMode.DEMO,
         status=CommandStatus.REJECTED,
-        data_origin=DataOrigin.XM_DEMO,
+        data_origin=DataOrigin.SIMULATED,
     )
     with pytest.raises(DBAPIError, match="permission denied"):
         ContractStore(pg_db.as_role("tia_control")).put(report)  # seule l'exécution rapporte
@@ -181,7 +181,7 @@ def ledger_entry(seq: int, prev: str, mandate_id: str, **over: Any) -> LedgerEnt
         amount=Decimal("100") if seq == 0 else Decimal("1.5"),
         currency="USD",
         deal_ticket=None if seq == 0 else 1000 + seq,
-        data_origin=DataOrigin.XM_DEMO,
+        data_origin=DataOrigin.SIMULATED,
         prev_hash=prev,
     )
     base.update(over)
