@@ -8,10 +8,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-1-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-lot1` |
-| Branche en cours | `lot1/jalon-1.5`, avancée à `origin/main` `c24b6ea` (fusion de la PR n°21, migration 0003) ; jalon 1.5a en cours (magasin, collecte sur le FakeBroker) |
-| PR en cours | Aucune. PR n°18 (partie B du jalon 1.4) validée par le propriétaire et fusionnée le 2026-12-07, CI verte |
-| Jalon en cours | 1.5 Collecte des données XM : plan **validé** par le propriétaire le 2026-12-07 (univers progressif 3, 6 puis 12). Jalon 1.4 : code fusionné, **non validé** tant que les essais sur le véritable terminal n'ont pas eu lieu |
-| Prochain point d'arrêt | (1) **compte de démo A en compensation (Netting)** : le connecteur refuse ce mode (H-ACC-01 contredite), décision du propriétaire attendue (compte en couverture ou ADR) ; (2) prérequis de la lecture seule validés par la coordination (installation, coffre-fort, configuration du compte) ; (3) aucune collecte volumineuse avant la résolution du stockage (disque D: saturé) ; (4) migration 0004 sur sa propre branche |
+| Branche en cours | `lot1/jalon-1.5` (`fc213b9` et suivants, sur `c24b6ea`, non poussée) ; `lot1/migration-0004` (`b3df793`, `644c161`, sur `c24b6ea`, non poussée) |
+| PR en cours | Aucune ouverte : les deux branches attendent l'accord de la coordination pour être poussées. Aucune fusion par le chantier |
+| Jalon en cours | 1.5 Collecte des données XM : magasin, collecte, garde de disque et migration 0004 faits sur le FakeBroker et les bases de simulation ; aucune connexion XM encore. Jalon 1.4 : **non validé** tant que les essais sur le véritable terminal n'ont pas eu lieu |
+| Prochain point d'arrêt | (1) **feu vert explicite de la coordination**, citant le propriétaire, avant la première connexion en lecture seule au compte A (Hedge) ; (2) accord de la coordination pour pousser les branches et ouvrir les PR ; (3) aucune collecte intensive avant la validation des protections de provenance et des migrations ; comptes B et C inactifs |
 
 ## Décisions du propriétaire du 2026-12-07 (validation du plan du jalon 1.5 ; MetaTrader 5 installé)
 
@@ -37,6 +37,64 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   compensation (`MARGIN_MODE_NOT_ALLOWED`) avant toute session vérifiée, donc avant toute lecture. Aucun contournement :
   signalé à la coordination ; options : compte de démo en couverture, ou ADR pour la compensation. « my.xm.com » est
   le site web, pas le nom d'un serveur MT5 : le nom exact se lit dans la fenêtre de connexion du terminal.
+
+## Décisions du propriétaire du 2026-12-07, suite (compte A en couverture ; reprise du jalon 1.5)
+
+- Changements du magasin de marché validés ; reprise depuis le commit local `3926b1a`.
+- Trois comptes de démo : A Ultra Low Standard (100 USD), B Standard (100 USD), C Standard (100 USD). A recréé en
+  **couverture (Hedge)** : XM Global Limited, serveur `XMGlobal-MT5 9`, démo, cotations récentes, trading
+  algorithmique désactivé. **Aucun contrat modifié pour accepter la compensation (Netting).** B et C restent inactifs.
+- Première connexion Python en lecture seule au compte A autorisée **après confirmation des prérequis par la
+  coordination** ; aucun ordre transmis. À vérifier et consigner dans `docs/runbook/xm-facts.md`, en séparant faits
+  XM et hypothèses du FakeBroker : identité et statut démo, devise, levier, mode de marge, stop-out, caractéristiques
+  des instruments, spreads, swaps, horaires, modes d'exécution, profondeur de l'historique, horodatage des ticks et
+  des barres.
+- Disque D: : 245 Go libres. Progression 3, 6 puis 12 maintenue. Aucune collecte intensive avant la validation des
+  protections de provenance et des migrations. Migration du budget partagé coordonnée avec la session principale
+  selon la règle de numérotation en vigueur. Aucune fusion automatique, aucune activation réelle.
+
+## Jalon 1.5 — fait (branche `lot1/jalon-1.5`, non poussée)
+
+- Magasin de marché (`storage/market.py`) : `write` rend `WriteResult` (fichiers, écrits, doublons, conflits) ;
+  conflit signalé (`market_conflict`, clé et empreintes seulement), première version conservée ; ticks distincts de
+  même milliseconde conservés (`seq_in_msc`) ; `received_at` et `acquisition` (LIVE ou BACKFILL) ; vue `usable_at` =
+  max(disponibilité, ingestion) ; barre reçue avant sa clôture théorique refusée ; ligne XM sans reçu vérifié refusée.
+- Marqueur d'environnement `ENVIRONMENT.json` à la racine Parquet (créé une fois, jamais réécrit, empreinte) :
+  OPÉRATIONNEL n'accepte que `XM_DEMO`, SIMULATION que `SIMULATED` ; sans marqueur, magasin en lecture seule.
+- Garde de disque (`storage/disk.py`) : plancher d'espace libre (20 Go par défaut) avant chaque écriture et avant le
+  compactage ; refus typé `DiskSpaceError`.
+- Collecteur (`collect/`) : réglages (phases PILOT 3, EXTENDED 6, FULL 12 ; ticks 15 s, barres 60 s), registre de
+  couverture JSONL en ajout seul, relevés incrémentaux depuis la frontière couverte, rattrapage borné après coupure,
+  erreurs isolées par symbole, historique désactivé par défaut et borné, classification des trous, rapport quotidien
+  de qualité, contrôle de démarrage (nature de la base = nature du marqueur). Flux réel `mt5/feed.py` par le service
+  du connecteur, avec reçus.
+- Garde des serveurs MCP de MetaTrader (ports 22345 et 22346) dans les tests de démo ; option `portable` du compte.
+- Relevé en lecture seule des caractéristiques XM préparé (`tests/demo/test_mt5_facts.py`), **non lancé**.
+
+## Migration 0004 (branche `lot1/migration-0004`)
+
+- Tables `tia.broker_budget_ceilings`, `tia.connector_leases` (jeton de génération), `tia.broker_budget_reservations`
+  (ajout seul, horloge de la base) ; fonctions SECURITY DEFINER (bail, réservation ; écriture des plafonds et purge ≥ 24 h par `tia_ops`) ;
+  verrous consultatifs préfixés `broker:` ; `PgSharedBudget` refuse si le budget partagé est indisponible
+  (`SharedBudgetUnavailableError`, codes de raison seulement dans les journaux).
+- Numérotation : `0004` sur `0003` ; si la 0006 du chantier 2 arrive d'abord, la seconde fusionnée se rebase et se
+  renumérote, une seule tête.
+
+## Essais réellement exécutés (2026-12-07)
+
+- `lot1/jalon-1.5` : unitaires et contrats 1351 réussis, 1 ignoré (Windows) ; ruff, mypy strict (224 fichiers) et
+  lint-imports (12 contrats) propres. Suite d'intégration complète non relancée sur cette branche depuis le collecteur.
+- `lot1/migration-0004`, sur bases filles jetables (traderia_dev intacte) : suite complète `-m "not demo"` 1551
+  réussis, 4 échecs (épingles de tête sur 0003 ; droit `UPDATE` des plafonds hors de `roles.MUTABLE`, constaté par le
+  test de sécurité). Correctifs : épingles à 0004, test 0003 ciblé sur 0003, plafonds écrits par la seule fonction
+  `set_broker_budget_ceiling` (test de sécurité inchangé). Ensuite : intégration 208/208, ruff, mypy, lint-imports
+  propres.
+- Aucune connexion à XM, aucun ordre, aucune collecte.
+
+## Reporté (noté, non fait)
+
+- Flux distinct d'échantillons de spread (le spread n'est aujourd'hui lu que dans les ticks) ; journal persistant des
+  tentatives de reconnexion de session ; cache de marge.
 
 ## Fait
 
