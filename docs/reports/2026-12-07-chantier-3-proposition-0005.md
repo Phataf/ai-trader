@@ -1,7 +1,8 @@
 # Proposition de schéma : migration 0005, grand livre des budgets d'IA et journal des appels (chantier 3)
 
 Date : 2026-12-07. Statut : **approuvée par la coordination le 2026-12-07, avec les modifications de la section
-« Revue de la coordination », qui priment sur le schéma d'origine.** Rien n'est écrit. Numéro réservé au chantier 3
+« Revue de la coordination », qui priment sur le schéma d'origine ; colonne de `lab.experiments` accordée par écrit
+par le chantier 2 (section finale).** Rien n'est écrit. Numéro réservé au chantier 3
 le 2026-12-07 (ADR 0037).
 
 Règle de numérotation convenue le 2026-12-07 avec le chantier 2 et confirmée par le propriétaire :
@@ -212,3 +213,25 @@ Modifications exigées :
 
 Exécution : la 0005 se teste contre une base fille `OPERATIONAL` (`pg_db.child(kind=EnvironmentKind.OPERATIONAL)`)
 et contre une base `SIMULATION`. Le créneau PostgreSQL se demande à la coordination avant de lancer la suite.
+
+## Accord écrit du chantier 2 (2026-12-07)
+
+Le chantier 2 accorde la colonne `lab.experiments.model_budget_usd` dans la 0005, avec un changement.
+
+- **Type.** `numeric` non borné, et non `numeric(18,6)`. Un `payload` à plus de 6 décimales serait arrondi, et un
+  arrondi vers le haut relèverait le plafond au-dessus de la valeur signée (`1.0000005` donnerait `1.000001`). DDL
+  retenue :
+  `model_budget_usd numeric GENERATED ALWAYS AS ((payload::jsonb ->> 'model_budget_usd')::numeric) STORED`, avec
+  `CHECK (model_budget_usd IS NULL OR model_budget_usd >= 0)`.
+- **Format.** `ExperimentSpec` sérialise une chaîne décimale normalisée (`"1.5"`, `"0"` par défaut, jamais `null`).
+  Le `payload` est toujours du JSON canonique, déjà vérifié par le déclencheur `lab.check_payload` (0002). La colonne
+  générée n'ajoute aucun nouveau cas d'échec.
+- **Réécriture.** `ADD COLUMN ... STORED` réécrit la table, vide dans `traderia_dev`. Les déclencheurs d'ajout seul
+  ne se déclenchent pas lors d'une réécriture.
+- **Nommage.** `<table>_<règle>`. `NULL` ou `0` vaut refus.
+- **Numérotation.** La 0006 du chantier 2 est prête contre `"0003"` ; la seconde arrivée se rebase. Sa PR déplace
+  les tests épinglés sur la tête (`test_pg_schema`, `test_pg_backup`) vers `"0006"`, et
+  `test_0003_goes_down_and_up_again` monte désormais explicitement à `"0003"`.
+
+**Conséquence pour les autres montants de la 0005.** Le même risque d'arrondi vaut pour `cap_usd`, `amount_usd` et
+`actual_usd`. Ils passent en `numeric` non borné, et la valeur écrite est exactement le `Decimal` de la passerelle.

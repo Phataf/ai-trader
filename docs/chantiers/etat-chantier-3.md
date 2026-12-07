@@ -81,7 +81,7 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
     (option C, révisions), déduplication, fraîcheur, sélection par droits, fournisseur factice ;
   - 39 tests.
 - 2026-12-07 : migration 0005 approuvée par la coordination avec des modifications (a à f, consignées dans la
-  proposition). La colonne `lab.experiments.model_budget_usd` attend l'accord écrit du chantier 2. Le créneau
+  proposition). La colonne `lab.experiments.model_budget_usd` est accordée par écrit par le chantier 2 (en `numeric` non borné, pour ne jamais arrondir le plafond vers le haut) ; tous les montants de la 0005 passent en `numeric` non borné. Le créneau
   PostgreSQL se demande à la coordination avant la suite d'intégration.
 - 2026-12-07 : documents préparés :
   - questions aux fournisseurs payants (`docs/intelligence/questions-fournisseurs-premium.md`), non envoyées ;
