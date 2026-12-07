@@ -26,7 +26,7 @@ transversal, modification à accorder par la coordination.
 ## 2. Conventions reprises de la 0001
 
 - Chaque contrat est stocké en JSON exact (`payload` texte), avec son empreinte `payload_sha256` et des colonnes de
-  recherche ; `recorded_at` vaut `now()` par défaut.
+  recherche ; `recorded_at` est posé par la base à l'insertion (`clock_timestamp()`, jamais par le client, §4).
 - Provenance :
   - `data_origin` porte la contrainte `ORIGIN` de la `0001` (`EXTERNAL_HISTORICAL`, `XM_DEMO`, `SIMULATED` ; jamais
     `XM_REAL`) ;
@@ -144,6 +144,24 @@ Toute lecture de données de marché par le laboratoire est une **exposition**, 
 - Les déclencheurs exigent l'isolation `read committed` : chaque requête du déclencheur voit les lignes validées après
   l'obtention du verrou.
 
+**Date d'enregistrement posée par la base (toutes les tables du registre)**
+- `recorded_at` est l'**instant d'insertion selon l'horloge de la base** (`clock_timestamp()`, pas `now()`, début de
+  la transaction). Le déclencheur `a0_recorded_at` (`lab.set_recorded_at()`) le pose sur chaque ligne et **remplace
+  toute valeur fournie par le client** : un déclencheur ne distingue pas une valeur explicite de la valeur par défaut.
+  La ligne devient visible à la validation de la transaction, peu après ; les transactions du laboratoire restent
+  courtes. Ajout seul : `recorded_at` ne se modifie jamais ensuite.
+- Ordre : les déclencheurs BEFORE d'un même événement s'exécutent dans l'ordre des noms (octets) ; `a0_` passe avant
+  `a_payload` et les `b_*`, et les contraintes CHECK sont évaluées après tous les déclencheurs BEFORE. Tout contrôle
+  qui lit `recorded_at` voit donc l'instant réel (test : premier déclencheur de chaque table).
+- Tables dont la sémantique temporelle repose sur `recorded_at` :
+  - `knowledge_revisions` et `regime_states` : lecture « connu à t » de `LabReadPort` (`recorded_at <= t` et
+    `usable_at(t)`, option C de la coordination) ; CHECK `updated_at <= recorded_at` et `available_at <= recorded_at`
+    (rien n'est enregistré avant sa date ou sa publication), d'où `recorded_at <= t` implique la disponibilité ;
+  - `strategy_status_changes` : fenêtre d'enregistrement d'une décision du propriétaire, jugée sur `recorded_at`
+    (test : date antidatée dans la fenêtre, insérée après sa fin, refusée).
+  Les autres tables ordonnent leurs événements sur les dates du contenu (`exposed_at`, `started_at`, `completed_at`,
+  `checked_at`…) contrôlées par leurs déclencheurs ; `recorded_at` y sert à l'audit.
+
 **Intégrité du contenu (toutes les tables à contenu)**
 - La base recalcule l'empreinte du `payload` et refuse toute colonne de recherche différente du contenu
   (`lab.check_payload`) : une colonne ne peut pas mentir sur le document.
@@ -175,7 +193,8 @@ Toute lecture de données de marché par le laboratoire est une **exposition**, 
     `decision_id`, `strategy_id`, `version`, `from_status`, `to_status`, `previous_change_id`, `reason`,
     `evidence_experiment_ids` et `certificate_ref` égaux à ceux du changement ; `strategy_spec_sha256` égal à
     `lab.strategies.payload_sha256` de la version visée (forme canonique non signée du laboratoire, §9) ;
-    enregistrement refusé si `now()` ou `decided_at` sort de `[valid_from, valid_until)` ;
+    enregistrement refusé si `recorded_at` (instant d'insertion posé par la base) ou `decided_at` sort de
+    `[valid_from, valid_until)` ;
   - la signature Ed25519 est vérifiée par la commande d'administration avant l'écriture et par chaque lecteur qui
     s'appuie sur un statut `OWNER` ; la base n'est pas crue sur parole. Un statut enregistré ne vaut jamais
     qualification : le contrôle exige le certificat.

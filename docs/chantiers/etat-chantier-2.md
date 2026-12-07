@@ -11,7 +11,7 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | Branche en cours | `lot2/jalon-2.2`, depuis `origin/main` `b9027c5` ; **rien de validé (commit) ni poussé** |
 | PR en cours | aucune (PR 2.1 #13 fusionnée par le propriétaire, `e323b4e`) ; PR 2.2 après validation de la coordination |
 | Jalon en cours | 2.2 — registre permanent, migration `0002`, reproductibilité, bases du cycle de recherche |
-| Prochain point d'arrêt | PR 2.2 ouverte, revue et fusion par le propriétaire ; aucune fusion par le chantier |
+| Prochain point d'arrêt | Fusion de la PR #16 par le propriétaire ; validation du plan 2.3 (`docs/lab/jalon-2.3-plan.md`) avant tout code |
 
 ## Fait
 
@@ -80,6 +80,41 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   `record_owner_status` et lecture vérifiée `verified_status` (`traderia.lab.registry.status`), tests de la limite
   de la base (signature fausse et clé inconnue acceptées par écriture directe, refusées par l'écriture vérifiée,
   ignorées et signalées par la lecture vérifiée ; clé `gate-*` refusée partout ; aller-retour valide).
+- 2026-12-07 : CI de la PR #16 à `fc7b373` : 4 contrôles sur 4 verts, fusionnable ; rapport de la coordination au
+  propriétaire. Plan 2.3 (`docs/lab/jalon-2.3-plan.md`, local jusqu'à la fusion) complété des réponses de la
+  coordination (`TradeIntent` `SIMULATED` sous conditions, paramètres de coûts propres au laboratoire).
+- 2026-12-07, chantier 3 (`ModelGatewayPort` implémenté au jalon 3.1, branche `lot3/jalon-3.1` non validée ;
+  `docs/intelligence/passerelle-modeles.md` §6, ADR 0037) :
+  - rôles `RESEARCH` et `EVALUATION` (plafond journalier = plafond global du laboratoire) ;
+  - chaque appel facturé produit une `CostEntry` de portée `LAB_EXPERIMENT`, `lab_experiment_id` = UUID du
+    préenregistrement (décision X6 de la coordination) ;
+  - budget d'une expérience enregistré une fois, jamais augmenté (`BudgetRegistrationError`), sur toute sa vie
+    (nouvelles tentatives, replis, changements de modèle, relectures à coût nul) ; expérience non enregistrée :
+    `BUDGET_REFUSED` ; port `LabBudgetPort` proposé (enregistrement, restant ou consommé), injecté au seul
+    laboratoire, soumis à la coordination ;
+  - `run_id` dans `correlation_id` (80 caractères au plus) ; `as_of` = fin de la fenêtre de données ;
+    `HISTORICAL_EVALUATION` (confirmatoire ; `CUTOFF_REFUSED` si la date de connaissance du modèle est inconnue ou
+    ne précède pas `as_of` d'un jour entier) ou `RETROSPECTIVE_ANALYSIS` (exploration seulement) ;
+  - `LabReadPort` : référence `InMemoryLabReader` (`core/ports.py`) et test de conformité
+    `tests/contract/test_lab_read_port.py`, à réutiliser par l'implémentation PostgreSQL du laboratoire.
+  - Côté laboratoire : plafond enregistré = `ExperimentSpec.model_budget_usd` (compris dans `spec_sha256`), au
+    préenregistrement ; une analyse confirmatoire passe par `HISTORICAL_EVALUATION`.
+  - Confirmé par le chantier 3 : `register_lab_experiment` refuse tout montant différent du premier (hausse ou
+    baisse), idempotent au même montant ; 0 accepté, toute réservation alors refusée (`BUDGET_REFUSED`).
+    Connaissances : `InMemoryLabReader` applique `recorded_at <= t` et `usable_at(t)`.
+  - **Arbitrage de la coordination (option C, adoptée)** : `LabReadPort` applique `recorded_at <= t` et
+    `usable_at(t)` aux connaissances comme aux régimes, avec le `recorded_at` de la base, jamais un champ du contenu ;
+    branche « recalculé » du contrat réservée aux reconstructions internes des backtests, marquées comme telles et
+    jamais servies par `LabReadPort`. Aucune modification de contrat ; une phrase dans l'ADR 0037 (chantier 3).
+    L'implémentation PostgreSQL (2.3) réutilise le test de conformité partagé (publié ou recalculé, enregistré
+    après t : invisible).
+- 2026-12-07 : **défaut trouvé dans la `0002` avant fusion** (signalé par le chantier, correction autorisée par la
+  coordination dans la PR #16) : `recorded_at` n'était qu'une valeur par défaut, modifiable par le client, alors que la
+  lecture « connu à t » et la fenêtre des décisions s'y fient. Correction : déclencheur `a0_recorded_at`
+  (`clock_timestamp()`, premier déclencheur de chaque table, valeur du client remplacée), CHECK
+  `available_at <= recorded_at` (régimes) et `updated_at <= recorded_at` (connaissances), fenêtre des décisions jugée
+  sur `recorded_at` ; tests : valeur antidatée remplacée, rien d'enregistré avant sa date, fenêtre échue non rouverte
+  par une date antidatée, ordre des déclencheurs, ajout seul de `recorded_at`.
 - **Point pour la coordination** : le contrôle (`traderia.control`, Risk Engine au jalon 1.6) ne peut pas importer
   `traderia.lab` (contrat `import-linter`). `verify_status_journal` ne dépend d'aucune base : à déplacer vers un paquet
   que le contrôle peut importer, ou à exposer par un port, avant le jalon 1.6.
@@ -114,6 +149,21 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   et hypothèses synthétiques seulement ; FTMO : téléchargement non autorisé, la source ne bloque pas le laboratoire ;
   données XM prioritaires dès que le chantier 1 les fournit ; jalon 2.2 après intégration de la 2.1, cycle de recherche
   progressivement automatisé, ouvert aux modèles d'IA sous limites de ressources et de coûts.
+
+- 2026-12-07 (validation du jalon 2.2) : travaux de la PR #16 validés sous réserve du rebase sur les contrats v2 et
+  de la CI finale ; fusion par le propriétaire lui-même ; migration `0002` appliquée par la coordination après
+  sauvegarde vérifiée. Registre validé : conservation permanente des expériences et résultats, protection entre flux
+  de prix et instruments équivalents, traçabilité des données déjà exploitées, rejeu distinct d'une confirmation,
+  décisions de statut signées, périodes FTMO déclarées. Garder distinctes les expériences synthétiques, techniques,
+  historiques et prospectives ; les études FTMO restent non qualifiantes.
+- 2026-12-07 (chantier 3) : `ModelGatewayPort` validé comme interface commune. À coordonner : rôles de recherche et
+  d'évaluation, budgets par expérience, `CostEntry`, catégorie `LAB_KNOWLEDGE`. Lecture des connaissances et
+  régimes selon la date de disponibilité **et** la date d'enregistrement. Budget d'une expérience jamais remis à
+  zéro par un rejeu, une interruption ou un changement de modèle.
+- 2026-12-07 (suite) : après intégration de la 2.2, jalon 2.3 selon le prompt définitif ; avancer vers les
+  composants concrets d'expérimentation, de backtest et d'évaluation scientifique ; préparer l'automatisation sans
+  anticiper les jalons 2.4 à 2.6 ; premiers tests techniques sans MT5 ni fournisseur d'IA payant ; coordination des
+  migrations et des tests PostgreSQL ; aucune fusion automatique, aucun abonnement payant, aucun trading réel.
 
 ## Décisions de la coordination
 

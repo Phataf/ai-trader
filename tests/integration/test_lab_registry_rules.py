@@ -27,6 +27,7 @@ from tests.contract.test_lab_contracts import (
     REPRO,
     dataset,
     knowledge,
+    regime,
     result_data,
     simulated_dataset,
     spec_data,
@@ -39,6 +40,7 @@ from traderia.core.contracts.lab import (
     DatasetDescriptor,
     ExperimentResult,
     ExperimentSpec,
+    RegimeState,
     StrategySpec,
     StrategyStatusChange,
 )
@@ -463,6 +465,8 @@ def test_the_framing_declarations_apply_once_and_block_a_confirmation_from_anoth
         "DELETE FROM lab.data_exposures",
         "UPDATE lab.results SET decision = 'SUPPORTED'",
         "DELETE FROM lab.instrument_equivalences",
+        "UPDATE lab.data_exposures SET recorded_at = '2000-01-01T00:00:00Z'",  # la date d'enregistrement non plus
+        "UPDATE lab.results SET recorded_at = clock_timestamp()",
     ],
 )
 def test_real_rows_cannot_be_changed_even_by_the_object_owner(world: Lab, db: Any, sql: str) -> None:
@@ -473,6 +477,101 @@ def test_real_rows_cannot_be_changed_even_by_the_object_owner(world: Lab, db: An
     with pytest.raises(DBAPIError, match="ajout seul"), db.engine.begin() as connection:
         connection.execute(text("SET ROLE tia_owner"))
         connection.execute(text(sql))
+
+
+# --- date d'enregistrement posée par le serveur (lecture « connu à t », fenêtre des décisions, audit) ---------------
+
+BACKDATED = datetime(2000, 1, 1, tzinfo=UTC)
+
+
+def simulated_regime(at: datetime, **over: Any) -> RegimeState:
+    return regime(
+        as_of=at,
+        available_at=at + timedelta(seconds=30),
+        valid_until=at + timedelta(hours=4),
+        model_trained_until=at - timedelta(days=30),
+        input_origins=("SIMULATED",),
+        data_origin="SIMULATED",
+        **over,
+    )
+
+
+def stored_recorded_at(engine: Engine, table: str, column: str, key: Any) -> datetime:
+    with engine.connect() as connection:
+        value = connection.execute(
+            text(f"SELECT recorded_at FROM lab.{table} WHERE {column} = :k"),  # noqa: S608 - noms fixes du test
+            {"k": key},
+        ).scalar_one()
+    assert isinstance(value, datetime)
+    return value
+
+
+def test_the_server_sets_recorded_at_and_overwrites_a_client_value(world: Lab, db: Any) -> None:
+    lab_engine = db.as_role("tia_lab")
+    before = datetime.now(UTC) - timedelta(seconds=5)  # base locale : même horloge, à quelques secondes près
+    state = simulated_regime(T0)
+    raw(lab_engine, "regime_states", state, {"recorded_at": BACKDATED})
+    assert stored_recorded_at(lab_engine, "regime_states", "state_id", state.state_id) >= before
+    evidence = world.experiment()
+    entry = knowledge(revision=1, created_at=T0, updated_at=T0, evidence_experiment_ids=(evidence.experiment_id,))
+    with lab_engine.begin() as connection:
+        insert_row(
+            connection,
+            "knowledge_revisions",
+            entry,
+            {"data_origin": "EXTERNAL_HISTORICAL", "recorded_at": BACKDATED},
+        )
+        connection.execute(
+            text("INSERT INTO lab.knowledge_evidence (knowledge_id, revision, experiment_id) VALUES (:k, 1, :e)"),
+            {"k": entry.knowledge_id, "e": evidence.experiment_id},
+        )
+    assert stored_recorded_at(lab_engine, "knowledge_revisions", "knowledge_id", entry.knowledge_id) >= before
+
+
+def test_nothing_is_recorded_before_it_is_published(world: Lab, db: Any) -> None:
+    """Un état de régime n'est pas enregistré avant sa publication, ni une connaissance avant sa date : ainsi
+    ``recorded_at <= t`` implique la disponibilité (règle de lecture de LabReadPort, option C)."""
+    lab_engine = db.as_role("tia_lab")
+    future = datetime.now(UTC) + timedelta(hours=1)
+    assert "check constraint" in refusal(lab_engine, "regime_states", simulated_regime(future))
+    evidence = world.experiment()
+    entry = knowledge(
+        revision=1, created_at=future, updated_at=future, evidence_experiment_ids=(evidence.experiment_id,)
+    )
+    assert "check constraint" in refusal(
+        lab_engine, "knowledge_revisions", entry, {"data_origin": "EXTERNAL_HISTORICAL"}
+    )
+
+
+def test_a_backdated_recorded_at_does_not_reopen_an_expired_decision_window(world: Lab, db: Any) -> None:
+    """Le déclencheur a0_ s'exécute avant le contrôle de la fenêtre : une date d'enregistrement antidatée dans la
+    fenêtre, insérée après sa fin, est remplacée par l'instant réel, et la décision est refusée."""
+    candidate, spec_sha = candidate_strategy(world)
+    now = datetime.now(UTC)
+    late = change(
+        from_status="LAB_CANDIDATE",
+        to_status="DEMO_ADMITTED",
+        decided_by="OWNER",
+        decided_at=now - timedelta(hours=2),
+        evidence_experiment_ids=candidate.evidence_experiment_ids,
+    )
+    window = {
+        "issued_at": (now - timedelta(hours=3)).isoformat(),
+        "valid_from": (now - timedelta(hours=3)).isoformat(),
+        "valid_until": (now - timedelta(hours=1)).isoformat(),
+    }
+    extra = {
+        "previous_change_id": candidate.change_id,
+        "recorded_at": now - timedelta(hours=2),  # dans la fenêtre, mais antidatée
+        **envelope(late, candidate.change_id, spec_sha, **window),
+    }
+    with pytest.raises(DBAPIError, match="fenêtre"), db.as_role("tia_ops").begin() as connection:
+        insert_row(connection, "strategy_status_changes", late, extra)
+        for experiment_id in late.evidence_experiment_ids:
+            connection.execute(
+                text("INSERT INTO lab.strategy_status_evidence VALUES (:c, :e)"),
+                {"c": late.change_id, "e": experiment_id},
+            )
 
 
 def test_payload_digest_and_search_columns_must_match_the_content(world: Lab, db: Any) -> None:

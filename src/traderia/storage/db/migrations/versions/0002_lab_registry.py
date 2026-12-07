@@ -35,7 +35,7 @@ TS = "timestamptz"
 SHA = "char(64) NOT NULL CHECK ({col} ~ '^[0-9a-f]{{64}}$')"
 SHA_NULL = "char(64) CHECK ({col} ~ '^[0-9a-f]{{64}}$')"
 PAYLOAD = "payload text NOT NULL, payload_sha256 char(64) NOT NULL CHECK (payload_sha256 ~ '^[0-9a-f]{64}$')"
-RECORDED = f"recorded_at {TS} NOT NULL DEFAULT now()"
+RECORDED = f"recorded_at {TS} NOT NULL DEFAULT clock_timestamp()"  # forcé par lab.set_recorded_at
 ORIGINS = "'EXTERNAL_HISTORICAL', 'XM_DEMO', 'SIMULATED'"
 ORIGIN = f"data_origin text NOT NULL CHECK (data_origin IN ({ORIGINS}))"
 ORIGIN_LIST = (
@@ -263,6 +263,7 @@ TABLES: tuple[str, ...] = (
         evidence_data_until {TS}, tags text[] NOT NULL, {ORIGIN_LIST},
         data_origin text CHECK (data_origin IN ({ORIGINS})), {PAYLOAD}, {RECORDED},
         PRIMARY KEY (knowledge_id, revision),
+        CHECK (updated_at <= recorded_at),
         CHECK (data_origin IS NOT DISTINCT FROM lab.weakest_origin(data_origins)),
         CHECK (evidence_data_until IS NULL OR evidence_data_until <= updated_at),
         CHECK (NOT (claim = 'MARKET' AND status = 'SUPPORTED' AND 'SIMULATED' = ANY(data_origins)))
@@ -281,8 +282,21 @@ TABLES: tuple[str, ...] = (
         as_of {TS} NOT NULL, available_at {TS} NOT NULL, valid_until {TS} NOT NULL, model_trained_until {TS} NOT NULL,
         validation text NOT NULL CHECK (validation IN ('EXPERIMENTAL', 'VALIDATED')),
         experiment_id uuid REFERENCES lab.experiments (experiment_id), {ORIGIN}, {PAYLOAD}, {RECORDED},
-        CHECK (available_at >= as_of AND valid_until > as_of AND model_trained_until <= available_at)
+        CHECK (available_at >= as_of AND valid_until > as_of AND model_trained_until <= available_at),
+        CHECK (available_at <= recorded_at)
     )""",
+)
+
+# recorded_at = instant d'insertion selon l'horloge de la base (clock_timestamp(), pas now() qui est le début de la
+# transaction), posé par le serveur, jamais par le client : la lecture « connu à t » (LabReadPort, recorded_at <= t),
+# la fenêtre d'enregistrement d'une décision du propriétaire et l'audit s'y fient. Une valeur fournie par le client est
+# remplacée (un déclencheur ne distingue pas une valeur explicite de la valeur par défaut). La ligne devient visible à
+# la validation de la transaction, peu après ; les transactions du laboratoire restent courtes. Nom « a0_ » : les
+# déclencheurs BEFORE d'un même événement s'exécutent dans l'ordre des noms (octets : « 0 » < « _ » < « a »), donc
+# avant a_payload et les b_*, et avant les contraintes CHECK qui comparent recorded_at.
+RECORDED_AT_FUNCTION = (
+    "CREATE FUNCTION lab.set_recorded_at() RETURNS trigger LANGUAGE plpgsql AS $$ "
+    "BEGIN NEW.recorded_at := clock_timestamp(); RETURN NEW; END $$"
 )
 
 # Colonnes de recherche contrôlées contre le contenu, par table (« colonne[=clé du contenu][/ts] »).
@@ -760,8 +774,9 @@ RULE_FUNCTIONS: tuple[str, ...] = (
                 RAISE EXCEPTION 'décision du propriétaire : la spécification enregistrée n''est pas celle visée'
                     USING ERRCODE = 'check_violation';
             END IF;
-            IF NOT coalesce(now() >= (decision ->> 'valid_from')::timestamptz
-                            AND now() < (decision ->> 'valid_until')::timestamptz
+            -- NEW.recorded_at est l'instant d'insertion posé par lab.set_recorded_at (déclencheur a0_, exécuté avant)
+            IF NOT coalesce(NEW.recorded_at >= (decision ->> 'valid_from')::timestamptz
+                            AND NEW.recorded_at < (decision ->> 'valid_until')::timestamptz
                             AND NEW.decided_at >= (decision ->> 'valid_from')::timestamptz
                             AND NEW.decided_at < (decision ->> 'valid_until')::timestamptz, false) THEN
                 RAISE EXCEPTION 'décision du propriétaire hors de sa fenêtre d''enregistrement'
@@ -897,6 +912,12 @@ def upgrade() -> None:
         op.execute(ddl)
     for ddl in RULE_FUNCTIONS:
         op.execute(ddl)
+    op.execute(RECORDED_AT_FUNCTION)
+    for table in r.LAB_REGISTRY_TABLES:
+        op.execute(
+            f"CREATE TRIGGER a0_recorded_at BEFORE INSERT ON lab.{table} "
+            "FOR EACH ROW EXECUTE FUNCTION lab.set_recorded_at()"
+        )
     for table, columns in PAYLOAD_COLUMNS.items():
         arguments = ", ".join(f"'{column}'" for column in columns)
         op.execute(

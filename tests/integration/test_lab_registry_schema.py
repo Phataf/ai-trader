@@ -132,6 +132,23 @@ def test_every_registry_table_is_append_only_even_for_its_owner(pg_db: PgTestDat
 
 
 @pytest.mark.parametrize("table", r.LAB_REGISTRY_TABLES)
+def test_every_registry_table_gets_its_recorded_at_from_the_server_first(pg_db: PgTestDatabase, table: str) -> None:
+    """``a0_recorded_at`` est le premier déclencheur BEFORE INSERT de chaque table (ordre des noms) : tout contrôle
+    qui lit ``recorded_at`` voit l'instant d'insertion posé par la base, jamais une valeur du client."""
+    with pg_db.engine.connect() as connection:
+        names = connection.execute(
+            text(
+                "SELECT t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid "
+                "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = 'lab' AND c.relname = :t AND NOT t.tgisinternal "
+                'AND (t.tgtype & 2) <> 0 AND (t.tgtype & 4) <> 0 ORDER BY t.tgname COLLATE "C"'
+            ),
+            {"t": table},
+        ).scalars()
+        assert next(iter(names)) == "a0_recorded_at"
+
+
+@pytest.mark.parametrize("table", r.LAB_REGISTRY_TABLES)
 def test_grants_follow_the_roles_matrix(pg_db: PgTestDatabase, table: str) -> None:
     with pg_db.engine.connect() as connection:
         for role in r.SERVICE_ROLES:
