@@ -27,6 +27,28 @@ uv run traderia db migrate
   `healthy`. Le mot de passe d'administration passe seulement par l'environnement du processus `docker compose`.
 - `migrate` applique les migrations (révision `0001`) puis ouvre la connexion des sept rôles de service.
 
+### Type d'environnement (migration `0003`, ADR 0034 § 3)
+
+La migration `0003` inscrit **une fois pour toutes** le type de la base : `OPERATIONAL` (base des services, lignes XM
+seulement dans les tables gardées) ou `SIMULATION` (tests, rejeux, essais ; lignes `SIMULATED` seulement). Le type ne
+se modifie jamais, même par le propriétaire des objets ; une erreur de type impose une base neuve. Sans type fourni,
+la migration échoue sans rien laisser.
+
+```powershell
+uv run traderia db migrate --environment-kind OPERATIONAL
+```
+
+- Tables gardées : `roles.ENVIRONMENT_GUARDED` (intentions de trading, comptes rendus, transactions, trades, registre
+  comptable, photographies de compte, caractéristiques des symboles, clôtures de cycle, mandats en ombre, campagnes et
+  résultats d'expériences). La provenance est lue dans la colonne `data_origin`, sinon dans le contenu du contrat ;
+  illisible = refus. `EXTERNAL_HISTORICAL` n'entre dans aucun des deux types.
+- Hors de la garde : les coûts (`tia.costs` : une dépense est réelle même sur des entrées simulées), le schéma `lab`
+  (ADR 0035) et les tables dont le contrat ne porte aucune provenance ; pour ces dernières, la barrière est le refus de
+  démarrer d'un service dont le port ne correspond pas au type de la base
+  (`traderia.storage.db.environment.check_startup`). Une base sans type refuse tout service.
+- Les bases jetables des tests sont `SIMULATION` ; une base `OPERATIONAL` jetable sert seulement aux tests qui
+  éprouvent le stockage de lignes XM.
+
 ## 2. Démarrage, arrêt, état
 
 ```powershell

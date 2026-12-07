@@ -34,6 +34,7 @@ from traderia.config import DocumentRefusedError, load_public_keys, verify_docum
 from traderia.core.contracts import GlobalLossBudget, Mandate, SignedEnvelope
 from traderia.core.contracts.base import ContractModel
 from traderia.core.ports import CheckedClock, SecretValue, SystemClock
+from traderia.core.provenance import EnvironmentKind
 from traderia.core.signing import SignatureError
 from traderia.storage.chained_log import ChainIntegrityError, Record
 from traderia.storage.checkpoints import (
@@ -188,6 +189,13 @@ def stop(settings_path: SettingsOption = Path("config/storage/database.yaml")) -
 @db_app.command("migrate")
 def migrate(
     revision: str = "head",
+    environment_kind: Annotated[
+        Literal["OPERATIONAL", "SIMULATION"] | None,
+        typer.Option(
+            "--environment-kind",
+            help="Type de la base, inscrit une fois par la migration 0003 et jamais modifiable (ADR 0034).",
+        ),
+    ] = None,
     store: StoreOption = "auto",
     directory: DirOption = Path("vault"),
     settings_path: SettingsOption = Path("config/storage/database.yaml"),
@@ -200,7 +208,8 @@ def migrate(
     except DatabaseSecretMissingError as exc:
         raise _fail(str(exc)) from exc
     try:
-        migrations.upgrade(engine, revision)
+        kind = None if environment_kind is None else EnvironmentKind(environment_kind)
+        migrations.upgrade(engine, revision, environment_kind=kind)
         passwords = {
             role: value
             for role in SERVICE_ROLES

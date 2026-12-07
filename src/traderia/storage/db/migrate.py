@@ -10,21 +10,26 @@ from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import Connection, Engine, text
 
+from traderia.core.provenance import EnvironmentKind
 from traderia.storage.db.roles import SERVICE_ROLES
 
 MIGRATIONS_DIR: Final = Path(__file__).resolve().parent / "migrations"
 
 
-def _config(connection: Connection) -> Config:
+def _config(connection: Connection, environment_kind: EnvironmentKind | None = None) -> Config:
     config = Config()
     config.set_main_option("script_location", str(MIGRATIONS_DIR))
     config.attributes["connection"] = connection
+    if environment_kind is not None:
+        config.attributes["environment_kind"] = EnvironmentKind(environment_kind).value
     return config
 
 
-def upgrade(engine: Engine, revision: str = "head") -> None:
+def upgrade(engine: Engine, revision: str = "head", *, environment_kind: EnvironmentKind | None = None) -> None:
+    """Applique les migrations. ``environment_kind`` n'est lu que par la migration 0003, qui l'inscrit une fois pour
+    toutes (ADR 0034 § 3) ; une base déjà au-delà l'ignore."""
     with engine.begin() as connection:
-        command.upgrade(_config(connection), revision)
+        command.upgrade(_config(connection, environment_kind), revision)
 
 
 def downgrade(engine: Engine, revision: str) -> None:
