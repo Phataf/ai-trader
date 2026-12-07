@@ -139,6 +139,14 @@ Le développement n'attend pas l'application ; l'application suit strictement la
 Une migration déjà appliquée dans un environnement persistant n'est jamais modifiée : une correction est une nouvelle
 migration. La CI applique toute la chaîne sur une base vide à chaque PR.
 
+Ordre confirmé par le propriétaire le 2026-12-07 : `0002` (registre permanent du laboratoire), `0003` (séparation des
+environnements opérationnel et simulé), `0004` (journal des budgets de requêtes XM). Avant chaque application sur
+`traderia_dev`, la coordination vérifie la chaîne Alembic : une seule tête (`alembic heads`), historique linéaire
+(`0001` → `0002` → `0003` → `0004`), `down_revision` de chaque fichier égal à la précédente, révision courante de la
+base égale à la précédente. Aucun service opérationnel de collecte ni de qualification n'est activé avant la mise en
+place et la vérification des protections de provenance (`0003` appliquée, type d'environnement lu par les services,
+reçu de provenance du connecteur).
+
 ## 5. Interfaces critiques entre le contrôle et l'IA
 
 Garanties tenues par la coordination ; toute modification passe par elle, puis par le propriétaire.
@@ -237,6 +245,16 @@ Propositions du chantier 3 revues le 2026-12-07 :
 | X5 | `core/contracts/intelligence.py` et `decisions.py` en brouillon v0 | Accepté en `DRAFT_V0`, gel avec P1 avant 3.6 ; `data_origin` ou `input_origins` obligatoires, instants de disponibilité explicites, décision écrite une fois et issue en ajout seul ; aucun secret |
 | X6 | `CostEntry.experiment_id` (`Slug`) face aux expériences du laboratoire (`UUID`) | Deux champs typés plutôt qu'un codage dans une chaîne : `experiment_id` (`Slug`, expériences de trading) et `lab_experiment_id` (`UUID`), exclusifs, selon `scope` ; à arrêter avec le chantier 2 avant le gel de `CostEntry` |
 | D1 | Lecture des refus du contrôle par l'agent | Accepté : vue en lecture seule limitée aux refus de ses propres intentions (ligne « Frontières ») |
+
+Le propriétaire a validé le 2026-12-07 le cadrage du jalon 3.1, l'ADR 0037, D1, X1 à X6, le gel de `models` et de
+`CostEntry`, les règles d'import et les budgets ; implémentation autorisée. Revue indépendante par la coordination
+de tout changement transversal (noyau, contrats, schémas, `pyproject.toml`, rôles et droits). Points de vigilance
+exigés, chacun prouvé par des tests : appels concurrents et idempotence ; réservation atomique des budgets avant
+l'appel puis règlement au coût réel, sans course entre vérification et action ; confidentialité (classes de données
+par fournisseur, aucun secret, contenu externe `untrusted`, journaux rédigés) ; biais temporel des modèles dans les
+rejeux (modèle dont la date de connaissance suit l'instant rejoué refusé, ou résultat limité à l'exploration ; date
+inconnue traitée comme postérieure). Les règles d'import sont une protection d'architecture ; elles ne remplacent
+ni l'isolation des processus, ni les droits, ni la séparation des secrets au déploiement.
 
 Ressources : le chantier 3 s'ouvre quand la mémoire libre en charge dépasse 4 Go et qu'aucune suite PostgreSQL ne
 tourne. Le 2026-12-06, il y avait 4,1 Go libres et le chantier 2 préparait sa suite complète : le chantier 3 démarre

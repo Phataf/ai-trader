@@ -2,6 +2,13 @@
 
 ## [Non publié] — contrats v2 et décisions de statut signées
 
+- PR n°15 fusionnée (`db2154f`) ; contrôles intégrés sur `main` : 1057 réussis, 1 ignoré.
+- ADR 0036 précisée (points 6 à 8) : vérification cryptographique de l'enveloppe par le chemin d'écriture et par
+  chaque lecteur (la base ne vérifie que la structure) ; fenêtre du document distincte de la durée du statut ;
+  une décision de statut n'est ni une qualification statistique ni une autorisation de réel.
+- Validation du jalon 3.1 consignée ; conditions de lancement du chantier 4 ; ordre des migrations `0002` à `0004`
+  et vérification de la chaîne Alembic avant application.
+
 - PR n°12, n°13 (jalon 2.1, contrats du laboratoire figés) et n°14 (jalon 1.4 partie A, connecteur MT5 sans
   traductions) fusionnées ; contrôles intégrés sur `main` : 980 réussis, 1 ignoré.
 - Contrats v2 (ADR 0034) : `TradeIntent`, `ExecutionReport`, `AccountSnapshot`, `DealRecord`, `TradeRecord`,

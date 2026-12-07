@@ -1,42 +1,37 @@
 # Prochaines étapes
 
-Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-07 (PR n°12 à 14 fusionnées, contrats v2, lancement du chantier 3).
+Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-07 (PR n°15 fusionnée, PR n°16 en revue, chantier 3 autorisé, chantier 4 préparé).
 Les étapes propres à chaque chantier sont dans `docs/chantiers/etat-chantier-N.md`.
 
-## Point d'arrêt en cours : PR des contrats v2, jalon 1.4 partie B, jalon 2.2, jalon 3.1
+## Point d'arrêt en cours : PR n°16 (jalon 2.2), application de `0002`, jalons 1.4 B et 3.1
 
-- PR n°12, n°13 et n°14 fusionnées par le propriétaire le 2026-12-07. Sur `main` (`b9027c5`) : CI verte, contrôles
-  intégrés vérifiés par la coordination (980 réussis, 1 ignoré). Les quatre worktrees sont sur `b9027c5`.
-- **Coordination** : PR `coord/contrats-v2`. Elle contient :
-  - les sept contrats en v2, avec `SIMULATED` admis en démo (ADR 0034) ;
-  - `StrategyStatusDecision` et `status_change_refusals` (ADR 0036) ;
-  - la vérification en lecture seule des documents archivés (`verify_archived_envelope`) ;
-  - le garde des étiquettes `XM_DEMO` dans les tests et les fabriques passées en `SIMULATED` ;
-  - la table de compatibilité (`docs/contracts/README.md`) ;
-  - l'ADR 0035 amendée (§ 2.7) ;
-  - l'ordre des migrations et les arbitrages du chantier 3 (`COORDINATION.md` § 4 et § 5 bis).
-
-  Ensuite : migration `0003` (écrite dès maintenant sur bases jetables, `down_revision = "0002"`).
-- **Propriétaire** : fusionner la PR des contrats v2 quand ses quatre contrôles sont verts. Elle débloque la partie B
-  du jalon 1.4.
-- **Chantier 1** : partie B du 1.4 (traductions vers les contrats, provenance tirée du port) après la fusion des
-  contrats v2. Arrêt avant la première connexion au compte de démo A (accord du propriétaire, terminal installé).
-- **Chantier 2** : jalon 2.2 sur `lot2/jalon-2.2`.
-  - Journal global des expositions et équivalences d'instruments, revus par la coordination : clé de nom retirée des
-    correspondances automatiques.
-  - Registre des statuts avec décisions signées (ADR 0036).
-  - Avis « source abandonnée » dans `research/sim_v2` et `sim_v3`.
-  - Migration `0002`, sans ligne de données.
-- **Chantier 3** : jalon 3.1 (contrats `models` et `CostEntry` gelés par ADR, passerelle avec fournisseurs factices,
-  budgets, contrat d'import de la passerelle et des sources). Arbitrages : `COORDINATION.md` § 5 bis. Aucun
-  abonnement ni service payant sans accord du propriétaire.
-- **Chantier 4** : engagé progressivement ; prompt avec les trois outils de conception (§1 bis).
-- **Après la fusion de la PR 2.2** : sauvegarde vérifiée de `traderia_dev`, `alembic upgrade 0002`, contrôle, puis
-  expositions `DECLARED` des études de cadrage par l'outil du registre (coordination). `0003` ensuite seulement.
-- **Ressources** :
-  - développement : tests ciblés et `pytest -m "not demo and not integration"` ;
-  - une seule suite complète PostgreSQL à la fois, avec au moins 1,5 Go libres (2026-12-07 : 3,2 Go libres) ;
-  - aucun processus utilisateur fermé sans accord.
+- PR n°15 fusionnée (`db2154f`) : contrats v2, ADR 0036, type d'environnement dans le noyau. `main` vérifiée par la
+  coordination : 1057 réussis, 1 ignoré. Worktree du chantier 4 réaligné ; ceux des chantiers 1 à 3 sont
+  synchronisés par leurs sessions (travail local en cours).
+- **Chantier 2, PR n°16** : rebase sur `main` ; correction du format (bloc Python de `docs/lab/interface-lot3.md`) ;
+  une seule ligne ajoutée au garde `XM_DEMO` (`unit/test_lab_exposures.py`) ; chemin d'écriture `tia_ops` qui
+  vérifie la signature (`open_envelope`) avant écriture, lecteur vérifié des statuts et tests d'enveloppe mal signée
+  (ADR 0036 point 6), dans la PR ou dans une PR de suite fusionnée avant tout enregistrement d'une décision et avant
+  le jalon 1.6. La coordination vérifie le diff du garde et la nouvelle CI ; **le propriétaire fusionne**.
+- **Après la fusion de la PR n°16 (coordination)** :
+  1. chaîne Alembic : une tête, `0001` → `0002`, base en `0001` ;
+  2. sauvegarde vérifiée de `traderia_dev` (`traderia db backup` puis vérification de restauration) ;
+  3. `alembic upgrade 0002` ;
+  4. contrôles : tables, déclencheurs, droits par rôle, contraintes, aucune ligne inattendue ;
+  5. `traderia lab declare research/declarations/cadrage-ftmo.yaml` (`--dry-run` d'abord), contrôle des
+     équivalences et des expositions `DECLARED`.
+- **Chantier 1** : partie B du 1.4 débloquée (traductions v2, provenance tirée du port, garde d'environnement,
+  proposition de reçu de provenance relue par la coordination). Aucune connexion au compte de démo A avant
+  l'installation de MT5 et votre accord. Aucun service opérationnel avant la `0003` et le reçu.
+- **Chantier 3** : jalon 3.1 autorisé ; ADR 0037 ; revue indépendante des changements transversaux par la
+  coordination avant la PR.
+- **Chantier 4** : lancement préparé (`etat-chantier-4.md`, « Conditions de lancement ») ; vous ouvrez la session
+  quand vous le souhaitez ; elle présente d'abord son plan du 4.1.
+- **Coordination ensuite** : migration `0003` (après `0002` appliquée) ; contrôle d'interface dans la CI quand le
+  squelette du chantier 4 existe.
+- **Ressources** : une seule suite complète PostgreSQL à la fois, réservée auprès de la coordination ; au moins
+  1,5 Go libres (8,5 Go libres le 2026-12-07) ; serveur Vite du chantier 4 hors des suites lourdes si la mémoire
+  baisse.
 
 ## Actions du propriétaire, avec accompagnement (n'empêchent pas les développements indépendants)
 
