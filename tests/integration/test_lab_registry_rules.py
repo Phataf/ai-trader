@@ -43,6 +43,7 @@ from traderia.core.contracts.lab import (
     RegimeState,
     StrategySpec,
     StrategyStatusChange,
+    weakest_origin,
 )
 from traderia.core.signing import open_envelope, seal
 from traderia.lab.registry import (
@@ -960,3 +961,32 @@ def test_an_unverified_result_is_refused_as_a_market_conclusion_before_any_write
             world.result(spec, run, decision=decision, **unverified)
     world.result(spec, run, decision="INCONCLUSIVE", **unverified)
     assert [r.decision for r in world.registry.results(spec.experiment_id)] == ["INCONCLUSIVE"]
+
+
+def test_the_database_refuses_an_unverified_market_conclusion_written_directly(world: Lab, db: Any) -> None:
+    """Contrainte ``CHECK`` de la migration 0006 sur ``lab.results`` : insertion brute en ``tia_lab``, sans la règle
+    Python (``conclusion_refusals``) ; un résultat de prudence non vérifiée reste consigné s'il ne conclut pas
+    (``INCONCLUSIVE`` : les expériences inconclusives sont conservées)."""
+    spec = world.experiment()
+    run = world.run(spec)
+    world.registry.record_exposure(world.exposure(spec, run, role="EXPLORATION"))
+    base = result_data(
+        experiment_id=spec.experiment_id,
+        claim=spec.claim,
+        completed_at=T0 + timedelta(hours=2),
+        reproducibility={**REPRO, "spec_sha256": spec.spec_sha256},
+    )
+    assert spec.claim == "MARKET"
+    lab_role = db.as_role("tia_lab")
+
+    def item(decision: str, prudence: str) -> tuple[ExperimentResult, dict[str, Any]]:
+        result = ExperimentResult.model_validate(
+            {**base, "result_id": uuid4(), "decision": decision, "metrics": {"execution_prudence": prudence}}
+        )
+        return result, {"run_id": run.run_id, "data_origin": weakest_origin(result.data_origins).value}
+
+    for decision in ("SUPPORTED", "NOT_SUPPORTED"):
+        result, extra = item(decision, "UNVERIFIED")
+        assert "market_conclusion_needs_verified_prudence" in refusal(lab_role, "results", result, extra)
+    result, extra = item("INCONCLUSIVE", "UNVERIFIED")
+    raw(lab_role, "results", result, extra)

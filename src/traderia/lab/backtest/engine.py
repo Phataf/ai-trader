@@ -58,6 +58,8 @@ from .records import EventKind, ExitReason, OrderEvent, RunOutcome, TradeRecord
 from .strategy import BACKTEST_ACCOUNT, BacktestStrategy, BookView, PendingView, PositionView
 
 ZERO: Final = Decimal(0)
+# Compteurs d'exécutions qui reposent sur une hypothèse du moteur (``RunOutcome.execution_counts``).
+EXECUTION_COUNTS: Final = ("gap_fills", "fills_after_data_gap", "liquidity_capped_fills")
 MAX_MARGIN_FRACTION: Final = Decimal("0.5")
 """Marge totale au plus 50 % du capital (convention du projet) : plafond du paramètre, jamais dépassé."""
 _DAY: Final = timedelta(days=1)
@@ -225,6 +227,9 @@ class _Simulation:
         self.first_decision: datetime | None = None
         self.last_decision: datetime | None = None
         self.bars_processed = 0
+        # exécutions qui dépendent d'une hypothèse du moteur, jamais d'une observation XM (docs/lab/backtest.md § 6)
+        self.execution_counts: Counter[str] = Counter()
+        self.after_data_gap = False
 
     # --- boucle ---------------------------------------------------------------------------------------------------
 
@@ -236,6 +241,8 @@ class _Simulation:
         for now in sorted(timeline):
             for symbol, index in sorted(timeline[now]):
                 bar = self.engine.base[symbol].bars[index]
+                previous = self.last_bar.get(symbol)
+                self.after_data_gap = previous is not None and bar.open_time_utc > close_time(previous)
                 self._process_bar(symbol, bar)
                 self.last_bar[symbol] = bar
                 self.bars_processed += 1
@@ -258,6 +265,7 @@ class _Simulation:
             first_decision_at=self.first_decision,
             last_decision_at=self.last_decision,
             counts=dict(sorted(counts.items())),
+            execution_counts={key: self.execution_counts[key] for key in EXECUTION_COUNTS},
         )
 
     def _decide(self, now: datetime) -> None:
@@ -510,6 +518,10 @@ class _Simulation:
             price = self._pending_fill_price(intent, bar, spread, slip)
             if price is None:
                 continue
+            if intent.order_type is OrderType.STOP and (
+                bar.open + spread > intent.entry_price if intent.side is Side.BUY else bar.open < intent.entry_price
+            ):
+                self.execution_counts["gap_fills"] += 1  # ouverture au-delà du niveau (H-BT-05)
             del self.pending[order.ticket]
             self._open(intent, bar, price, opening, spread=spread, slip=slip, from_pending=True)
 
@@ -536,6 +548,8 @@ class _Simulation:
         )
         end = close_time(bar)
         if stop_hit:
+            if bar.open < stop if buy else bar.open + spread > stop:
+                self.execution_counts["gap_fills"] += 1  # ouverture au-delà du stop (H-BT-05)
             price = min(stop, bar.open) - slip if buy else max(stop, bar.open + spread) + slip
             self._close(
                 position,
@@ -631,6 +645,13 @@ class _Simulation:
         )
         kind: EventKind = "PARTIALLY_FILLED" if volume < requested else "FILLED"
         self._event(at, intent.intent_id, kind, symbol, f"{volume} lots à {price}")
+        self._count_fill(liquidity_capped=volume < requested)
+
+    def _count_fill(self, *, liquidity_capped: bool = False) -> None:
+        if liquidity_capped:
+            self.execution_counts["liquidity_capped_fills"] += 1  # liquidité déclarée ou mesurée, jamais observée ici
+        if self.after_data_gap:
+            self.execution_counts["fills_after_data_gap"] += 1  # première barre après un trou (reprise, manque)
 
     def _entry_problem(
         self, intent: TradeIntent, price: Decimal, parameters: InstrumentParameters
@@ -692,6 +713,7 @@ class _Simulation:
             swap=position.swap * share,
         )
         self.trades.append(record)
+        self._count_fill()
         self.balance += record.net_pnl
         if volume >= position.volume:
             del self.positions[position.ticket]
@@ -762,6 +784,7 @@ class _Simulation:
             self.max_drawdown_fraction = drawdown / self.peak_equity
 
     def _finish(self) -> None:
+        self.after_data_gap = False  # fin des données : aucune barre exécutée
         for position in sorted(self.positions.values(), key=lambda p: p.ticket):
             symbol = position.intent.symbol
             last = self.last_bar[symbol]

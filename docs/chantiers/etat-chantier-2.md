@@ -8,10 +8,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-2-research-lab.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-lab` |
-| Branche en cours | `lot2/jalon-2.3`, depuis `origin/main` `f0f460a` (après la fusion de la PR #16) |
-| PR en cours | aucune ; PR 2.1 #13 et PR 2.2 #16 fusionnées par le propriétaire ; PR 2.3 à la fin du jalon |
+| Branche en cours | `lot2/jalon-2.3`, depuis `origin/main` `f0f460a`, `main` fusionnée après la PR #21 (`c24b6ea`) |
+| PR en cours | PR 2.3 (moteur de backtest et migration `0006`), ouverte le 2026-12-07 ; **fusion par le propriétaire** |
 | Jalon en cours | 2.3 — moteur de backtest événementiel (`traderia.lab.backtest`), plan validé le 2026-12-07 |
-| Prochain point d'arrêt | Revue du schéma `0006` par la coordination avant toute écriture PostgreSQL ; puis PR 2.3 (suite complète annoncée avant) |
+| Prochain point d'arrêt | Revue de la PR 2.3 (coordination : noyau ; chantier 3 : conformité) et fusion par le propriétaire ; renumérotation de `0006` si `0004` ou `0005` arrive avant ; plan 2.4 soumis |
 
 ## Fait
 
@@ -86,14 +86,32 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
     fenêtre selon la phase, résultat `COMPLETED` ou `ABORTED`, `execution_kind = SIMULATED_BACKTEST`,
     `data_origins` des seuls jeux de données ;
   - témoins de cassure et aléatoire (`witnesses`).
-- Reste au jalon 2.3, **après la fusion de la PR #19** du chantier 3 : migration `0006` (schéma approuvé) et
-  `LabReadPort` PostgreSQL (option C) ; dans la même PR, changement transversal du noyau (erreur typée du refus en
-  direct et `VISIBILITY_MARGIN` dans le noyau, règle à trois termes dans le docstring du port, `visible_from`
-  facultatif et refus en direct dans `InMemoryLabReader`, cas de conformité « `recorded_at <= t` mais
-  `visible_from > t` → invisible ») ; tests de conformité du chantier 3 rejoués ; créneau PostgreSQL demandé à la
-  coordination avant la suite d'intégration ; PR 2.3.
+- 2026-12-07 : migration `0006` (numéro provisoire, `down_revision = "0003"`) et lecture PostgreSQL
+  (`traderia.lab.memory.PgLabReader`) ; référence `docs/lab/registre-schema-0006.md` :
+  - marques de visibilité posées à la validation (`lab.knowledge_visibility`, `lab.regime_visibility`, déclencheur
+    différé `mark_visible` en `SECURITY DEFINER`, garde, ajout seul, aucun droit d'insertion) ;
+  - **preuve : barrière de validation** (verrou consultatif `LAB_COMMIT_FENCE`, partagé par l'écrivain jusqu'à sa
+    validation visible, exclusif dans une transaction courte de la lecture) ; marge de 5 s complémentaire
+    (H-LAB-VIS-01) ; attente bornée des deux côtés, échec fermé ;
+  - délais du rôle `tia_lab` ; contrainte `CHECK` sur `lab.results` (aucune conclusion `MARKET` de prudence
+    `UNVERIFIED`) ;
+  - noyau : `VISIBILITY_MARGIN`, `LiveReadTooRecentError`, `LabReadUnavailableError`, règle à trois termes ;
+    `InMemoryLabReader(clock=...)` avec `visible_from` ; cas de conformité ajoutés ;
+  - tests : conformité rejouée sur PostgreSQL, (a) à (l), garde statique `SET CONSTRAINTS` ; tests épinglés sur la
+    tête passés à `"0006"`, `test_0003_goes_down_and_up_again` épinglé sur `"0003"` (accepté par la coordination).
+- 2026-12-07 : hypothèses d'exécution distinguées des caractéristiques XM dans chaque résultat :
+  `metrics["execution_basis"]` (hypothèses du moteur, provenance de chaque valeur d'exécution,
+  `xm_observed_fills = 0`) et `metrics["execution_counts"]` (`gap_fills`, `fills_after_data_gap`,
+  `liquidity_capped_fills`) ; types de compte XM (A Ultra Low Standard, B et C Standard) documentés comme variable
+  de comparaison, sans aucune caractéristique supposée (`docs/lab/backtest.md` § 6).
+- Reste au jalon 2.3 : revue et fusion de la PR par le propriétaire.
 
 ## Tickets
+
+- 2026-12-07, **types de compte XM** : les mesures de coûts (futur `MeasuredCostsReadPort`) et les paramètres
+  d'instrument porteront le type de compte (Ultra Low Standard pour A, Standard pour B et C) ; une comparaison
+  scientifique ne se fait que sur un même type, ou avec le type déclaré comme variable. À coordonner avec le
+  chantier 1 quand les spécifications XM seront collectées.
 
 - 2026-12-07, **lecteur des coûts mesurés** (coordination) : port de lecture dans le noyau (par exemple
   `MeasuredCostsReadPort`), implémenté par `storage` sur les tables de coûts mesurés que le chantier 1 publiera
@@ -106,6 +124,17 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   règle de preuve est formalisée. D'ici là, le contrôle Python du registre s'applique (même transaction).
 
 ## Décisions de la coordination (jalon 2.3)
+
+- 2026-12-07 : numérotation des migrations : développement contre la tête de `main` (`down_revision = "0003"`),
+  numéro fixé par l'ordre d'arrivée, rebase et renumérotation par la seconde PR, une seule tête, intégration
+  PostgreSQL verte sur l'état rebasé ; numéro figé seulement une fois appliqué à `traderia_dev` (confirmé par le
+  propriétaire).
+- 2026-12-07 : barrière de validation **approuvée** (réponse à l'exigence du propriétaire sur `0006`) avec trois
+  ajustements : barrière dans sa propre transaction courte, `lock_timeout` des deux côtés avec erreur typée,
+  espace de clés à deux `int4` documenté ; tests (i), (j), (k) ajoutés. `LabReadUnavailableError` dans le noyau
+  accepté. Nouvelle formulation de H-LAB-VIS-01 acceptée.
+- 2026-12-07 : accord écrit donné au chantier 3 pour la colonne générée `model_budget_usd` de `lab.experiments`
+  (`numeric` non borné, sans arrondi du plafond) dans sa `0005`.
 
 - 2026-12-07 : visibilité après validation **approuvée avec corrections** : marque de validation par déclencheur de
   contrainte différé (`visible_from`), table en ajout seul, une marque par ligne, écrite par la seule fonction
@@ -267,8 +296,8 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 
 ## Points ouverts pour la coordination
 
-- `docs/lab/interface-lot3.md` §4 : place du `LabReadPort`, lecture des hypothèses, régimes `INSUFFICIENT_DATA`,
-  plafond de volume.
+- `docs/lab/interface-lot3.md` § 4 : plafond du nombre de révisions rendues par appel (chantier 3) ; les autres
+  questions sont tranchées (port dans le noyau, toutes les révisions lisibles, `INSUFFICIENT_DATA` rendu).
 - `src/traderia/cli/app.py` : une ligne d'enregistrement de `traderia lab`, acceptée par la coordination
   (COORDINATION §7 : résolue par celui qui rebase), signalée dans la PR.
 
@@ -277,6 +306,17 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 - (aucune)
 
 ## Résultats de tests réellement exécutés
+
+- 2026-12-07 (jalon 2.3, `0006`, lecture PostgreSQL, hypothèses d'exécution), Windows 10, Python 3.13, créneau
+  PostgreSQL accordé par la coordination, bases jetables seulement :
+  - `tests/integration/test_lab_visibility.py` (13), `test_lab_registry_rules.py`, `test_lab_registry_schema.py`,
+    `test_pg_schema.py`, `test_pg_backup.py` → **159 réussis, 1 échec** (`test_pg_environment.py`, tête épinglée
+    sur `"0003"`), corrigé puis `test_pg_environment.py` → **16 réussis** ;
+  - suite complète `TRADERIA_TEST_PG_REQUIRED=1 uv run pytest -m "not demo"` → **1644 réussis, 1 ignoré**
+    (`test_vault.py:37`), 0 échec, 5 min 46 s ; `traderia_dev` non touchée ; créneau rendu ;
+  - après les compteurs d'exécution (code du moteur seulement, sans base) : `uv run pytest -m "not demo and not
+    integration"` → **1413 réussis, 1 ignoré** ; `ruff check .` et `ruff format --check .` propres ; `mypy` strict
+    sans erreur (236 fichiers) ; `lint-imports` 12 contrats respectés ; export des schémas sans changement.
 
 - 2026-12-07 (jalon 2.3, preuves des connaissances et régimes), Windows 10, Python 3.13 :
   `tests/unit/test_lab_conclusions.py` et `tests/unit/test_lab_backtest_xm.py` → 12 réussis ;

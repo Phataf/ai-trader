@@ -132,6 +132,7 @@ def test_stop_wins_when_stop_and_target_are_both_touched_in_one_bar() -> None:
     (trade,) = outcome.trades
     assert (trade.exit_reason, trade.exit_price) == ("STOP", D("99.00"))
     assert trade.net_pnl / trade.risk_money == -1
+    assert outcome.execution_counts["gap_fills"] == 0  # stop touché dans la barre, pas franchi à l'ouverture
 
 
 def test_gap_through_the_stop_fills_at_the_open_with_slippage() -> None:
@@ -142,6 +143,7 @@ def test_gap_through_the_stop_fills_at_the_open_with_slippage() -> None:
     assert trade.entry_price == D("100.05")
     assert (trade.exit_reason, trade.exit_price) == ("STOP", D("98.45"))  # pire que le stop : ouverture - glissement
     assert trade.net_pnl / trade.risk_money < -1
+    assert outcome.execution_counts == {"gap_fills": 1, "fills_after_data_gap": 0, "liquidity_capped_fills": 0}
 
 
 def test_sell_stop_is_triggered_by_the_ask_so_a_wider_spread_stops_earlier() -> None:
@@ -188,6 +190,7 @@ def test_buy_stop_gap_fills_at_the_open_plus_spread_and_slippage() -> None:
     order = entry(at(2), Side.BUY, "99.00", order_type=OrderType.STOP, price="100.50")
     outcome = run(bars, {at(2): once(order)}, instrument=parameters(slippage_points="3"))
     assert outcome.trades[0].entry_price == D("101.13")  # 101,00 + 0,10 + 0,03
+    assert outcome.execution_counts["gap_fills"] == 1
 
 
 def test_pending_orders_expire_and_a_command_expires_before_placement() -> None:
@@ -224,6 +227,8 @@ def test_a_position_crossing_missing_data_is_exited_at_the_next_open() -> None:
     outcome = run(bars, {at(2): once(entry(at(2), Side.BUY, "99.00"))})
     (trade,) = outcome.trades
     assert (trade.exit_reason, trade.exit_price, trade.closed_at) == ("STOP", D("97.00"), at(9))
+    assert outcome.execution_counts == {"gap_fills": 1, "fills_after_data_gap": 1, "liquidity_capped_fills": 0}
+    assert summarize(outcome)["execution_counts"] == outcome.execution_counts
 
 
 # --- tailles, liquidité, marge, distance minimale -------------------------------------------------------------------
@@ -272,6 +277,7 @@ def test_liquidity_gives_a_partial_fill_and_the_rest_is_cancelled() -> None:
     (trade,) = outcome.trades
     assert (trade.requested_volume, trade.volume, trade.partial_fill) == (D("1.00"), D("0.40"), True)
     assert summarize(outcome)["partial_fills"] == 1
+    assert outcome.execution_counts["liquidity_capped_fills"] == 1
 
 
 def test_margin_counts_open_positions() -> None:

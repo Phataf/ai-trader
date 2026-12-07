@@ -868,6 +868,12 @@ class LiveReadTooRecentError(RuntimeError):
     l'appelant relit à un instant plus ancien, jamais en élargissant la marge."""
 
 
+class LabReadUnavailableError(RuntimeError):
+    """Lecture du laboratoire impossible à prouver complète : la preuve de visibilité de l'implémentation (barrière
+    de validation de la lecture PostgreSQL) n'a pas pu être établie dans le délai. Échec fermé : rien n'est rendu,
+    l'appelant traite la mémoire comme indisponible et réessaie plus tard."""
+
+
 class LabReadPort(Protocol):
     def knowledge_as_of(
         self,
@@ -878,7 +884,7 @@ class LabReadPort(Protocol):
     ) -> Mapping[UUID, KnowledgeEntry]:
         """Dernière révision enregistrée et visible à ``instant`` et utilisable à cet instant, pour chaque
         connaissance, filtrée par affirmation et étiquettes. ``LiveReadTooRecentError`` si ``instant`` tombe dans la
-        marge de visibilité."""
+        marge de visibilité ; ``LabReadUnavailableError`` si la visibilité ne peut être prouvée."""
         ...
 
     def regime_states(
@@ -894,7 +900,8 @@ class LabReadPort(Protocol):
     ) -> tuple[RegimeState, ...]:
         """États enregistrés et visibles à ``instant`` et utilisables à cet instant pour cette portée, du plus récent
         au plus ancien (``available_at``). Un état recalculé après coup n'est jamais rendu avant son enregistrement.
-        ``LiveReadTooRecentError`` si ``instant`` tombe dans la marge de visibilité."""
+        ``LiveReadTooRecentError`` si ``instant`` tombe dans la marge de visibilité ; ``LabReadUnavailableError`` si la
+        visibilité ne peut être prouvée."""
         ...
 
 

@@ -181,6 +181,7 @@ def summarize(outcome: RunOutcome) -> dict[str, JsonValue]:
         "end_of_data_closes": reasons.get("END_OF_DATA", 0),
         "partial_fills": sum(1 for t in outcome.trades if t.partial_fill and t.exit_reason != "PARTIAL_CLOSE"),
         "order_events": {key: value for key, value in sorted(outcome.counts.items())},
+        "execution_counts": {key: value for key, value in sorted(outcome.execution_counts.items())},
         "data_gaps": len(outcome.gaps),
         "missing_bars": sum(gap.missing_bars for gap in outcome.gaps),
         "bars_processed": outcome.bars_processed,

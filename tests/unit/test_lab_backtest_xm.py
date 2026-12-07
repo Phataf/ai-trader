@@ -332,6 +332,18 @@ def test_a_backtest_on_xm_history_keeps_xm_market_data_origin_and_declares_simul
     assert report.result.metrics["execution_costs"] == "PARTIALLY_DECLARED"
     assert report.result.metrics["declared_values"] == ["XAUUSD.slippage_points=5 (hypothèse prudente v1)"]
     assert "PARTIALLY_DECLARED" in report.result.analysis
+    basis = report.result.metrics["execution_basis"]
+    assert isinstance(basis, dict)
+    assert basis["xm_observed_fills"] == 0  # aucune exécution simulée n'est une exécution observée chez XM
+    assert basis["per_symbol"] == {
+        "XAUUSD": {
+            "slippage_points": "DECLARED_ASSUMPTION",
+            "liquidity_lots_per_fill": "UNBOUNDED_ASSUMPTION",
+            "spread_floor_points": "XM_MEASURED_COSTS",
+            "contract": "XM_SYMBOL_SPEC",
+        }
+    }
+    assert all(str(basis[k]).startswith("ENGINE_ASSUMPTION") for k in ("fill_prices", "gap_fills", "partial_fills"))
 
     calls = list(recorder.calls)
     with pytest.raises(InstrumentParametersError, match="jamais déclarés"):

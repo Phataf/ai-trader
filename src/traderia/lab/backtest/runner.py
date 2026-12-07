@@ -198,6 +198,32 @@ def _measurement_references(request: BacktestRequest) -> dict[str, JsonValue]:
     return references
 
 
+ENGINE_ASSUMPTIONS: Final[dict[str, JsonValue]] = {
+    "fill_prices": "ENGINE_ASSUMPTION H-BT-01 H-BT-05 : prix des barres, ordre des prix dans la barre défavorable",
+    "gap_fills": "ENGINE_ASSUMPTION H-BT-05 : exécution à l'ouverture au-delà du niveau, plus le glissement",
+    "data_gaps": "ENGINE_ASSUMPTION : rien ne s'exécute dans un trou ; exécution à la première barre suivante",
+    "partial_fills": "ENGINE_ASSUMPTION : volume plafonné par liquidity_lots_per_fill, reste annulé",
+}
+
+
+def execution_basis(request: BacktestRequest) -> dict[str, JsonValue]:
+    """D'où vient chaque aspect de l'exécution simulée : hypothèse du moteur, hypothèse déclarée, caractéristique XM
+    (spécification de symbole ou coûts mesurés). Aucune exécution d'un backtest n'est une exécution observée chez XM
+    (``xm_observed_fills`` vaut toujours 0) ; une liquidité absente est une hypothèse de liquidité illimitée."""
+    per_symbol: dict[str, JsonValue] = {
+        symbol: {
+            "slippage_points": p.slippage_points.basis,
+            "liquidity_lots_per_fill": (
+                "UNBOUNDED_ASSUMPTION" if p.liquidity_lots_per_fill is None else p.liquidity_lots_per_fill.basis
+            ),
+            "spread_floor_points": p.spread_floor_points.basis,
+            "contract": p.point.basis,
+        }
+        for symbol, p in sorted(request.instruments.items())
+    }
+    return {**ENGINE_ASSUMPTIONS, "xm_observed_fills": 0, "per_symbol": per_symbol}
+
+
 def _analysis(spec: ExperimentSpec, request: BacktestRequest, extra: str) -> str:
     declared = sorted({name for p in request.instruments.values() for name in p.declared_fields()})
     origins = ", ".join(origin.value for origin in spec.data_origins)
@@ -422,6 +448,7 @@ def _result(
         "declared_values": list[JsonValue](declared_values(request.instruments.values())),
         "xm_measurement_references": _measurement_references(request),
         "execution_prudence": execution_prudence(request),
+        "execution_basis": execution_basis(request),
         "xm_measurement_absences": {
             symbol: f"{a.consulted_source} (consultée le {a.consulted_at.isoformat()})"
             for symbol, a in sorted(request.xm_measurement_absences.items())

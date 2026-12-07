@@ -152,6 +152,37 @@ Règles :
   (`cost_assumptions_text`), donc dans `spec_sha256`. Le moteur refuse de tourner avec d'autres paramètres que ceux
   de la spécification.
 
+### Hypothèses d'exécution et caractéristiques observées chez XM
+
+Un backtest **n'observe jamais** une exécution XM : chaque exécution est simulée (`execution_kind =
+SIMULATED_BACKTEST`). Le résultat sépare ce qui vient du moteur, ce qui est déclaré et ce qui vient de XM :
+
+- `metrics["execution_basis"]` (`execution_basis`) :
+  - `fill_prices`, `gap_fills`, `data_gaps`, `partial_fills` : `ENGINE_ASSUMPTION` avec l'hypothèse nommée (prix des
+    barres, ordre des prix dans la barre défavorable, exécution à l'ouverture au-delà du niveau, rien dans un trou,
+    volume plafonné par la liquidité et reste annulé) ;
+  - `per_symbol` : provenance de chaque valeur d'exécution, `slippage_points`, `liquidity_lots_per_fill`
+    (`UNBOUNDED_ASSUMPTION` si absente : une liquidité illimitée est aussi une hypothèse), `spread_floor_points`,
+    `contract` : `DECLARED_ASSUMPTION`, `XM_SYMBOL_SPEC` ou `XM_MEASURED_COSTS` ;
+  - `xm_observed_fills = 0`, toujours.
+- `metrics["execution_counts"]` (dans chaque scénario), nombre d'exécutions qui dépendent d'une hypothèse du moteur :
+  - `gap_fills` : stop ou ordre stop exécuté à une ouverture au-delà de son niveau ;
+  - `fills_after_data_gap` : exécution à la première barre après un trou (reprise de séance, données manquantes),
+    période où la liquidité réelle est la plus incertaine ;
+  - `liquidity_capped_fills` : exécution partielle due à la liquidité déclarée ou mesurée.
+
+Ces compteurs disent **où** le résultat dépend des hypothèses : un résultat dont les gains viennent des exécutions
+après un trou ou des exécutions partielles est fragile tant que ces conditions ne sont pas mesurées chez XM. Aucune
+période de « liquidité faible » n'est inventée : le moteur ne la connaît que par les trous des données et par la
+liquidité déclarée ou mesurée.
+
+**Types de compte XM.** Le compte de démonstration A est Ultra Low Standard, B et C sont Standard (propriétaire,
+2026-12-07). Leurs conditions d'exécution diffèrent (spreads, commissions, symboles). Une mesure XM ne vaut que pour
+le type de compte où elle a été prise ; deux résultats ne se comparent scientifiquement que sur le même type de
+compte, ou avec la différence déclarée comme variable de l'expérience. Le type de compte entrera dans les mesures
+lues par le futur `MeasuredCostsReadPort` (ticket, chantier 1) et dans les paramètres d'instrument ; d'ici là, aucune
+caractéristique d'un type de compte n'est supposée.
+
 ## 7. Hypothèses nommées
 
 | Code | Hypothèse | Effet |
