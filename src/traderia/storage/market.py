@@ -271,7 +271,7 @@ SPECS: Final[Mapping[str, KindSpec]] = {
 _SAFE = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-#")
 
 
-def _segment(value: str) -> str:
+def path_segment(value: str) -> str:
     if not value or any(ch not in _SAFE for ch in value) or value in {".", ".."}:
         raise MarketStoreError(f"segment de chemin refusé : {value!r}")
     return value
@@ -531,10 +531,15 @@ class MarketStore:
 
     def _directory(self, kind: str, origin: str, partition: tuple[str, ...], day: date) -> Path:
         account, symbol, *rest = partition
-        parts = [kind, f"origin={_segment(origin)}", f"account={_segment(account)}", f"symbol={_segment(symbol)}"]
+        parts = [
+            kind,
+            f"origin={path_segment(origin)}",
+            f"account={path_segment(account)}",
+            f"symbol={path_segment(symbol)}",
+        ]
         for item in rest:  # sous-partitions nommées, par exemple tf=M5
             name, _, value = item.partition("=")
-            parts.append(f"{_segment(name)}={_segment(value)}")
+            parts.append(f"{path_segment(name)}={path_segment(value)}")
         return self.root.joinpath(*parts, f"date={day.isoformat()}")
 
     @staticmethod
@@ -652,3 +657,6 @@ def _deduplicate(table: pa.Table, spec: KindSpec) -> pa.Table:
             f"ORDER BY {spec.event}, {key}"
         ).to_arrow_table()
     return unique.cast(spec.schema)
+
+
+_segment = path_segment  # nom historique (tests)

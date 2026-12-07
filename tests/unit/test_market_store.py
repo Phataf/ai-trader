@@ -13,6 +13,7 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from structlog.testing import capture_logs
 
 from traderia.core.contracts import DataOrigin
 from traderia.core.contracts.market import Bar, SpreadSample, Tick
@@ -216,20 +217,20 @@ def bar_m1(minutes: int, close: str = "2651.0") -> Bar:
     )
 
 
-def test_a_conflict_never_overwrites_and_valid_rows_are_still_written(
-    store: MarketStore, clock: FixedClock, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_a_conflict_never_overwrites_and_valid_rows_are_still_written(store: MarketStore, clock: FixedClock) -> None:
     store.write("bars", [bar_m1(0), bar_m1(1)])
     clock.advance(60)
-    result = store.write("bars", [bar_m1(1, close="2650.5"), bar_m1(2)])  # minute 1 révisée, minute 2 nouvelle
+    with capture_logs() as logs:
+        result = store.write("bars", [bar_m1(1, close="2650.5"), bar_m1(2)])  # minute 1 révisée, minute 2 nouvelle
     assert (result.written, result.duplicates, len(result.conflicts)) == (1, 0, 1)
     [conflict] = result.conflicts
     assert dict(conflict.key)["open_time_utc"].startswith("2026-12-07 09:01")
     assert conflict.existing_sha256 != conflict.proposed_sha256 and not conflict.within_batch
     closes = store.as_of("bars", DAY + timedelta(hours=3), origins=[SIM]).column("close").to_pylist()
     assert closes == [Decimal("2651.0"), Decimal("2651.0"), Decimal("2651.0")]  # première version conservée
-    logged = capsys.readouterr().out + capsys.readouterr().err
-    assert "market_conflict" in logged and "2650.5" not in logged  # clé et empreintes, jamais les valeurs
+    [entry] = [e for e in logs if e["event"] == "market_conflict"]
+    assert entry["log_level"] == "warning" and entry["existing_sha256"] == conflict.existing_sha256
+    assert "2650.5" not in repr(entry)  # clé et empreintes, jamais les valeurs
 
 
 def test_a_conflict_inside_one_batch_keeps_the_first_occurrence(store: MarketStore) -> None:
