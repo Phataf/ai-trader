@@ -17,6 +17,7 @@ rangent le simulé à part (``origin=SIMULATED``) et les lectures exigent des pr
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Protocol
 
 from .contracts.enums import XM_ORIGINS, DataOrigin, TradingMode
@@ -48,3 +49,21 @@ def operational_origin(port: OriginSource, mode: TradingMode) -> DataOrigin:
     if declared is not expected_xm_origin(mode):
         raise ProvenanceError("provenance de la source incohérente avec le mode configuré")
     return declared
+
+
+class EnvironmentKind(StrEnum):
+    """Type d'environnement d'une base (ADR 0034 §3), inscrit par la migration ``0003`` et jamais modifiable."""
+
+    OPERATIONAL = "OPERATIONAL"  # base des services : données XM seulement dans la chaîne d'exécution
+    SIMULATION = "SIMULATION"  # tests, rejeux, essais de l'agent et du contrôle : données SIMULATED seulement
+
+
+def environment_refusal(port_origin: DataOrigin, kind: EnvironmentKind) -> str | None:
+    """Raison de refuser de démarrer un service dont le port déclare ``port_origin`` sur une base de type ``kind``
+    (``None`` : compatible). Port XM sur base ``OPERATIONAL`` ; port ``SIMULATED`` sur base ``SIMULATION`` ; tout
+    autre couple est refusé, y compris un historique externe, qui n'alimente jamais la chaîne d'exécution."""
+    if kind is EnvironmentKind.OPERATIONAL and port_origin in XM_ORIGINS:
+        return None
+    if kind is EnvironmentKind.SIMULATION and port_origin is DataOrigin.SIMULATED:
+        return None
+    return f"source {port_origin.value} incompatible avec une base {kind.value}"

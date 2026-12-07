@@ -107,7 +107,8 @@ toute écriture ; la migration est présentée au propriétaire avant la PR.
 | 0001 | Schéma initial (jalon 1.2) | — | Fusionnée |
 | 0002 | Schéma `lab` : catalogue et lignée des jeux de données, registre d'expériences et d'exécutions, **journal global des expositions** et équivalences d'instruments (ADR 0035 § 2.5 et § 2.7), stratégies, journal des statuts avec décisions signées (ADR 0036), connaissances, régimes (jalon 2.2) | Chantier 2 | **Validée par le propriétaire le 2026-12-07** ; schéma revu par la coordination (`docs/lab/registre-schema-0002.md`) ; aucune ligne de données dans la migration |
 | 0003 | Type d'environnement de la base et déclencheurs de provenance (ADR 0034 § 3 et § 7) | Coordination | **Principe validé le 2026-12-07** ; `down_revision = "0002"` ; écrite et testée sur bases jetables dès maintenant, appliquée seulement après `0002` |
-| 0004 | — | à réserver | Libre |
+| 0004 | Journal persistant des budgets de requêtes du courtier (`BudgetJournal`, futur Broker Compliance Engine) | Chantier 1 | **Réservée le 2026-12-07** ; schéma soumis à la coordination avant écriture ; après `0003` |
+| 0005 | — | à réserver | Libre |
 
 Toute autre migration (vue d'agrégats des files pour `tia_ui`, tables du chantier 1 aux jalons 1.5 à 1.10) prend le
 numéro libre suivant au moment de sa réservation ; la chaîne Alembic reste linéaire.

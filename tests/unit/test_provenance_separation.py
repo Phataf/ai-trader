@@ -24,7 +24,7 @@ from tests.fake_broker_support import FX, START, make_broker, quote
 from traderia.core.contracts import DataOrigin, TradingMode
 from traderia.core.contracts.market import Tick
 from traderia.core.ports import FixedClock
-from traderia.core.provenance import ProvenanceError, operational_origin
+from traderia.core.provenance import EnvironmentKind, ProvenanceError, environment_refusal, operational_origin
 from traderia.mt5.fake_broker import FakeBroker
 from traderia.storage.market import MarketStore
 
@@ -135,3 +135,22 @@ def test_fake_broker_ticks_never_reach_xm_reads(tmp_path: Path) -> None:
     assert simulated.num_rows == 2
     assert set(simulated.column("data_origin").to_pylist()) == {"SIMULATED"}
     assert simulated.column("bid").to_pylist()[0] == Decimal("1.08000")
+
+
+# --- 5. un service refuse de démarrer sur une base d'un autre type (ADR 0034 §3) -----------------------------------
+
+
+@pytest.mark.parametrize("origin", list(DataOrigin))
+@pytest.mark.parametrize("kind", list(EnvironmentKind))
+def test_a_service_starts_only_on_a_matching_database(origin: DataOrigin, kind: EnvironmentKind) -> None:
+    compatible = (kind is EnvironmentKind.OPERATIONAL and origin in (DataOrigin.XM_DEMO, DataOrigin.XM_REAL)) or (
+        kind is EnvironmentKind.SIMULATION and origin is DataOrigin.SIMULATED
+    )
+    refusal = environment_refusal(origin, kind)
+    assert (refusal is None) is compatible
+    if not compatible:
+        assert origin.value in str(refusal) and kind.value in str(refusal)
+
+
+def test_the_fake_broker_never_starts_on_an_operational_database() -> None:
+    assert environment_refusal(make_broker().data_origin, EnvironmentKind.OPERATIONAL) is not None
