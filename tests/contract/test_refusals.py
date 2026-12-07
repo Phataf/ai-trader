@@ -181,7 +181,7 @@ def test_execution_reports_carry_their_mode_origin_and_fill() -> None:
             status=CommandStatus.FILLED,
             fill_price=Decimal("4550"),
             filled_volume_lots=Decimal("0.01"),
-            data_origin=DataOrigin.XM_DEMO,
+            data_origin=DataOrigin.SIMULATED,
         )
         base.update(over)
         return ExecutionReport.model_validate(base)

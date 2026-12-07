@@ -7,11 +7,12 @@ Le connecteur et la collecte ne choisissent jamais la provenance d'une donnée :
 - ``FakeBroker`` déclare ``SIMULATED`` (propriété en lecture seule, sans option de construction) ;
 - l'adaptateur MetaTrader5 (jalon 1.4) déclare ``XM_DEMO`` seulement après la vérification du compte connecté.
 
-``operational_origin`` est le seul passage vers les contrats opérationnels qui exigent une provenance XM
-(``SymbolSpec``, ``AccountSnapshot``, ``DealRecord``, ``TradeRecord``) : il refuse une source simulée ou externe, et
-une source XM d'un autre mode que celui configuré. Une donnée simulée ne peut donc devenir une mesure XM que si un test
-l'étiquette lui-même, en mémoire ; les magasins la rangent sinon à part (``origin=SIMULATED``) et les lectures
-exigent des provenances nommées.
+``operational_origin`` est le seul passage vers une provenance XM sur les contrats opérationnels (``SymbolSpec``,
+``AccountSnapshot``, ``DealRecord``, ``TradeRecord``…) : il refuse une source simulée ou externe, et une source XM d'un
+autre mode que celui configuré. Depuis les contrats v2 (ADR 0034), une donnée simulée porte ``SIMULATED`` jusque dans
+ces contrats, en démo seulement ; la base ``OPERATIONAL`` la refusera (migration ``0003``), et les tests ne
+construisent ``XM_DEMO`` que dans une liste fermée de fichiers (``tests/unit/test_xm_label_guard.py``). Les magasins
+rangent le simulé à part (``origin=SIMULATED``) et les lectures exigent des provenances nommées.
 """
 
 from __future__ import annotations

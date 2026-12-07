@@ -1,0 +1,69 @@
+"""Garde des tests (ADR 0034 §5 et §7) : l'étiquette ``XM_DEMO`` n'est construite que dans une liste fermée de fichiers.
+
+Un objet de test porte ``SIMULATED`` ; ``XM_DEMO`` n'apparaît que là où le test porte sur la provenance elle-même
+(validateurs de contrats, stockage, adaptateur MetaTrader5, séparation des provenances) ou là où le contrat l'exige
+(preuves d'un certificat de qualification, campagne d'expériences en démo). Ajouter un fichier à la liste demande une
+justification dans la revue de coordination.
+"""
+
+from __future__ import annotations
+
+import io
+import tokenize
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+TESTS = Path(__file__).resolve().parents[1]
+SELF = Path(__file__).resolve().relative_to(TESTS).as_posix()  # le détecteur nomme l'étiquette qu'il cherche
+
+ALLOWED: dict[str, str] = {
+    "contract/test_contracts_v2.py": "matrice mode × provenance des contrats v2 (ADR 0034)",
+    "contract/test_lab_contracts.py": "validateurs des contrats du laboratoire",
+    "contract/test_global_budget_and_portfolio.py": "ExperimentCampaign reste XM_DEMO par contrat",
+    "unit/test_provenance_separation.py": "barrières de séparation des provenances",
+    "factories.py": "certificat de qualification : preuves XM seulement, par contrat",
+    "integration/test_pg_schema.py": "contraintes de provenance de la base",
+    "unit/test_lab_data.py": "lecture du magasin filtrée par provenance XM",
+    "unit/test_mt5_adapter.py": "l'adaptateur déclare XM_DEMO pour le seul paquet officiel",
+    "demo/test_mt5_readonly.py": "terminal de démo réel (jamais en CI)",
+}
+
+
+def _xm_demo_tokens(source: str) -> int:
+    """Nombre de constructions de l'étiquette : nom ``XM_DEMO`` ou chaîne exactement ``"XM_DEMO"``. Les mentions dans
+    un texte (docstring, commentaire) ne comptent pas."""
+    count = 0
+    for tok in tokenize.generate_tokens(io.StringIO(source).readline):
+        if (tok.type == tokenize.NAME and tok.string == "XM_DEMO") or (
+            tok.type == tokenize.STRING and tok.string.strip("'\"") == "XM_DEMO"
+        ):
+            count += 1
+    return count
+
+
+def test_xm_demo_label_is_confined_to_the_closed_list() -> None:
+    names = {path.relative_to(TESTS).as_posix(): path for path in TESTS.rglob("*.py")}
+    offenders = sorted(
+        name
+        for name, path in names.items()
+        if name not in {*ALLOWED, SELF} and _xm_demo_tokens(path.read_text(encoding="utf-8"))
+    )
+    assert not offenders, f"XM_DEMO construit hors de la liste fermée (ADR 0034 §5) : {offenders} ; utiliser SIMULATED"
+
+
+def test_closed_list_has_no_stale_entry() -> None:
+    stale = sorted(
+        name
+        for name in ALLOWED
+        if not (TESTS / name).exists() or not _xm_demo_tokens((TESTS / name).read_text(encoding="utf-8"))
+    )
+    assert not stale, f"entrées inutiles de la liste fermée, à retirer : {stale}"
+
+
+def test_the_detector_ignores_prose_but_sees_constructions() -> None:
+    assert _xm_demo_tokens('"""texte : XM_DEMO ou SIMULATED"""\n# XM_DEMO\n') == 0
+    assert _xm_demo_tokens("x = DataOrigin.XM_DEMO\n") == 1
+    assert _xm_demo_tokens("x = DataOrigin('XM_DEMO')\n") == 1

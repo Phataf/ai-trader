@@ -1,10 +1,11 @@
 """Une donnée simulée ne peut pas contaminer les données opérationnelles XM (règle absolue 8).
 
-Quatre barrières, prouvées ici sans modifier aucun contrat figé :
+Quatre barrières :
 
 1. la source déclare sa provenance et le faux terminal ne peut pas se dire XM ;
 2. le connecteur refuse de tirer une donnée opérationnelle XM d'une source non XM (``operational_origin``) ;
-3. les contrats opérationnels et de qualification refusent la provenance ``SIMULATED`` ;
+3. les contrats v2 (ADR 0034) étiquettent honnêtement le simulé (``SIMULATED``, démo seulement) et refusent
+   l'historique externe ; la qualification refuse toute preuve ``SIMULATED`` ;
 4. le magasin de marché range le simulé à part et n'en rend jamais sans qu'on le nomme.
 """
 
@@ -82,14 +83,17 @@ def test_operational_origin_follows_the_declared_source(
             operational_origin(source, mode)
 
 
-# --- 3. les contrats opérationnels refusent le simulé ------------------------------------------------------------
+# --- 3. les contrats étiquettent honnêtement le simulé -----------------------------------------------------------
 
 
-def test_operational_contracts_refuse_simulated_data() -> None:
-    with pytest.raises(ValidationError, match="compte XM"):
-        factories.symbol_spec(data_origin=DataOrigin.SIMULATED)
+def test_operational_contracts_label_simulated_data_honestly() -> None:
+    """Le simulé reste SIMULATED (jamais XM_DEMO) ; l'historique externe n'entre pas dans la chaîne opérationnelle."""
+    assert factories.symbol_spec(data_origin=DataOrigin.SIMULATED).data_origin is DataOrigin.SIMULATED
+    assert factories.account(data_origin=DataOrigin.SIMULATED).data_origin is DataOrigin.SIMULATED
+    with pytest.raises(ValidationError, match="historique externe"):
+        factories.symbol_spec(data_origin=DataOrigin.EXTERNAL_HISTORICAL)
     with pytest.raises(ValidationError, match="data_origin"):
-        factories.account(data_origin=DataOrigin.SIMULATED)
+        factories.account(data_origin=DataOrigin.EXTERNAL_HISTORICAL)
 
 
 def test_qualification_refuses_simulated_evidence() -> None:

@@ -4,7 +4,7 @@ calendrier économique et horloge du serveur. Le stockage en Parquet suit exacte
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Annotated, Final, Literal
+from typing import Annotated, ClassVar, Final, Literal
 
 from pydantic import Field, model_validator
 
@@ -65,10 +65,16 @@ class TradingSession(ContractModel):
         return self
 
 
+SYMBOL_SPEC_ORIGINS: Final = frozenset({DataOrigin.XM_DEMO, DataOrigin.XM_REAL, DataOrigin.SIMULATED})
+"""Provenances d'une caractéristique de symbole (ADR 0034, version 2) ; ``EXTERNAL_HISTORICAL`` jamais."""
+
+
 class SymbolSpec(ContractModel):
     """Caractéristiques d'un symbole lues dans MT5 (``symbol_info`` ; séances exportées par le gardien), relevées chaque
     jour et à chaque changement. Rien n'est codé en dur : chaque valeur brute est conservée à côté de sa forme
     décodée, et les deux doivent concorder."""
+
+    CONTRACT_VERSION: ClassVar[int] = 2  # ADR 0034 : SIMULATED admis en démo ; forme inchangée
 
     account_ref: AccountRef
     server: Annotated[str, Field(min_length=1, max_length=64)]
@@ -120,8 +126,11 @@ class SymbolSpec(ContractModel):
     def _coherence(self) -> SymbolSpec:
         if self.volume_min > self.volume_max:
             raise ValueError("volume_min > volume_max")
-        if self.data_origin not in (DataOrigin.XM_DEMO, DataOrigin.XM_REAL):
-            raise ValueError("une caractéristique de symbole collectée vient d'un compte XM")
+        if self.data_origin not in SYMBOL_SPEC_ORIGINS:
+            raise ValueError(
+                "une caractéristique de symbole vient d'un compte XM, ou d'un faux courtier (SIMULATED) ; "
+                "jamais d'un historique externe"
+            )
         if EXECUTION_MODE_BY_RAW.get(self.execution_mode_raw, ExecutionMode.UNKNOWN) is not self.execution_mode:
             raise ValueError("execution_mode ne correspond pas à la valeur brute")
         if decode_flags(self.filling_flags_raw, FILLING_FLAGS) != self.filling_modes:

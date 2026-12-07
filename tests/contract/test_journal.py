@@ -53,7 +53,7 @@ def deal(**over: Any) -> DealRecord:
         currency="USD",
         executed_at=NOW,
         time_msc=1_796_000_000_000,
-        data_origin=DataOrigin.XM_DEMO,
+        data_origin=DataOrigin.SIMULATED,
     )
     base.update(over)
     return DealRecord.model_validate(base)
@@ -93,7 +93,7 @@ def trade(**over: Any) -> TradeRecord:
         r_multiple=Decimal("0.9500"),
         close_origins=(ExecutionOrigin.GATEWAY, ExecutionOrigin.BROKER),
         deal_tickets=(1001, 1002, 1003),
-        data_origin=DataOrigin.XM_DEMO,
+        data_origin=DataOrigin.SIMULATED,
     )
     base.update(over)
     return TradeRecord.model_validate(base)
@@ -176,6 +176,11 @@ def test_initial_stop_must_be_on_the_risk_side_and_deals_unique() -> None:
         trade(deal_tickets=(1001, 1001))
 
 
-def test_trade_record_requires_xm_data() -> None:
-    with pytest.raises(ValidationError):
-        trade(data_origin=DataOrigin.SIMULATED)
+def test_trade_record_refuses_external_history_and_other_modes() -> None:
+    """ADR 0034 (v2) : un trade simulé le dit (SIMULATED, démo seulement) ; un historique externe n'est jamais un
+    trade du journal, ni une provenance réelle en démo."""
+    with pytest.raises(ValidationError, match="incohérent"):
+        trade(data_origin=DataOrigin.EXTERNAL_HISTORICAL)
+    with pytest.raises(ValidationError, match="incohérent"):
+        trade(data_origin=DataOrigin.XM_REAL)
+    assert trade(data_origin=DataOrigin.SIMULATED).data_origin is DataOrigin.SIMULATED

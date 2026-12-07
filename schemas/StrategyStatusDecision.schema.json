@@ -1,0 +1,117 @@
+{
+  "$defs": {
+    "ValidationStatus": {
+      "enum": [
+        "DRAFT",
+        "LAB_CANDIDATE",
+        "DEMO_ADMITTED",
+        "OFFENSIVE_QUALIFIED",
+        "SUSPENDED",
+        "RETIRED"
+      ],
+      "title": "ValidationStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Décision du propriétaire sur le statut d'une version exacte de stratégie, signée par sa clé (ADR 0036).\n\nLa signature couvre la décision (``from_status`` -> ``to_status``), la stratégie et sa version, l'empreinte de sa\nspécification exacte (``strategy_spec_sha256``), la fenêtre de validité et les éléments anti-rejeu :\n``decision_id`` (consommé une seule fois par le registre des statuts) et ``previous_change_id`` (tête du journal\ndes statuts de cette version au moment de la décision : la décision ne s'applique plus après un autre\nchangement). Le laboratoire enregistre ensuite le ``StrategyStatusChange`` correspondant\n(``status_change_refusals``).\n\nPortée : la démo seulement (``scope``). Une décision de statut n'autorise jamais le trading réel : le réel exige ses\npropres documents (déverrouillage, ADR 0006 et 0026 ; certificat de la porte statistique, ADR 0009), et\n``OFFENSIVE_QUALIFIED`` cite un certificat signé par la porte, jamais par le propriétaire.",
+  "properties": {
+    "certificate_ref": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Certificate Ref"
+    },
+    "decision_id": {
+      "format": "uuid",
+      "title": "Decision Id",
+      "type": "string"
+    },
+    "evidence_experiment_ids": {
+      "default": [],
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "title": "Evidence Experiment Ids",
+      "type": "array"
+    },
+    "from_status": {
+      "$ref": "#/$defs/ValidationStatus"
+    },
+    "issued_at": {
+      "format": "date-time",
+      "title": "Issued At",
+      "type": "string"
+    },
+    "previous_change_id": {
+      "format": "uuid",
+      "title": "Previous Change Id",
+      "type": "string"
+    },
+    "reason": {
+      "maxLength": 4000,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+    },
+    "scope": {
+      "const": "DEMO",
+      "default": "DEMO",
+      "title": "Scope",
+      "type": "string"
+    },
+    "strategy_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Strategy Id",
+      "type": "string"
+    },
+    "strategy_spec_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Strategy Spec Sha256",
+      "type": "string"
+    },
+    "to_status": {
+      "$ref": "#/$defs/ValidationStatus"
+    },
+    "valid_from": {
+      "format": "date-time",
+      "title": "Valid From",
+      "type": "string"
+    },
+    "valid_until": {
+      "format": "date-time",
+      "title": "Valid Until",
+      "type": "string"
+    },
+    "version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "decision_id",
+    "issued_at",
+    "valid_from",
+    "valid_until",
+    "strategy_id",
+    "version",
+    "strategy_spec_sha256",
+    "previous_change_id",
+    "from_status",
+    "to_status",
+    "reason"
+  ],
+  "title": "StrategyStatusDecision",
+  "type": "object"
+}

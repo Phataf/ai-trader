@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Annotated, Final
+from typing import Annotated, ClassVar, Final
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -41,7 +41,6 @@ from .base import (
     Version,
 )
 from .enums import (
-    XM_ORIGINS,
     Approach,
     CommandStatus,
     ComplianceStatus,
@@ -54,6 +53,7 @@ from .enums import (
     StrategyHorizon,
     TradingMode,
     ValidationStatus,
+    execution_origin_allowed,
 )
 
 RefList = Annotated[tuple[Annotated[str, Field(max_length=120)], ...], Field(max_length=30)]
@@ -111,6 +111,8 @@ def _check_levels(side: Side, entry: Decimal | None, stop: Decimal, target: Deci
 class TradeIntent(ContractModel):
     """Proposition d'ouverture émise par une stratégie ou par l'agent. Ne vaut jamais ordre."""
 
+    CONTRACT_VERSION: ClassVar[int] = 2  # ADR 0034 : SIMULATED admis en démo ; forme inchangée
+
     intent_id: UUID
     created_at: UtcDatetime
     expires_at: UtcDatetime
@@ -145,11 +147,8 @@ class TradeIntent(ContractModel):
                 raise ValueError("un ordre limite ou stop exige un prix d'entrée")
             _check_pending_expiry(self.created_at, self.expires_at, self.pending_expires_at)
         _check_levels(self.side, self.entry_price, self.stop_loss, self.take_profit)
-        if self.data_origin not in XM_ORIGINS:
-            raise ValueError("une intention en direct repose sur des données XM")
-        expected = DataOrigin.XM_REAL if self.mode is TradingMode.REAL else DataOrigin.XM_DEMO
-        if self.data_origin is not expected:
-            raise ValueError("data_origin incohérent avec le mode")
+        if not execution_origin_allowed(self.mode, self.data_origin):
+            raise ValueError("data_origin incohérent avec le mode (démo : XM_DEMO ou SIMULATED ; réel : XM_REAL)")
         if self.source.approach is Approach.ACCEPTANCE_TEST and self.mode is TradingMode.REAL:
             raise ValueError("les ordres de recette sont interdits en réel")
         return self
@@ -276,6 +275,8 @@ class OrderCommand(ContractModel):
 
 
 class ExecutionReport(ContractModel):
+    CONTRACT_VERSION: ClassVar[int] = 2  # ADR 0034 : SIMULATED admis en démo ; forme inchangée
+
     report_id: UUID
     command_id: UUID
     reported_at: UtcDatetime
@@ -296,9 +297,8 @@ class ExecutionReport(ContractModel):
 
     @model_validator(mode="after")
     def _coherence(self) -> ExecutionReport:
-        expected = DataOrigin.XM_REAL if self.mode is TradingMode.REAL else DataOrigin.XM_DEMO
-        if self.data_origin is not expected:
-            raise ValueError("data_origin incohérent avec le mode")
+        if not execution_origin_allowed(self.mode, self.data_origin):
+            raise ValueError("data_origin incohérent avec le mode (démo : XM_DEMO ou SIMULATED ; réel : XM_REAL)")
         filled = self.status in (CommandStatus.FILLED, CommandStatus.PARTIALLY_FILLED)
         if filled and (self.fill_price is None or self.filled_volume_lots is None):
             raise ValueError("une exécution précise prix et volume")

@@ -1,31 +1,42 @@
 # Prochaines étapes
 
-Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-06 (ADR 0034 et 0035 acceptées, jalon 1.3 fusionné).
+Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-07 (PR n°12 à 14 fusionnées, contrats v2, lancement du chantier 3).
 Les étapes propres à chaque chantier sont dans `docs/chantiers/etat-chantier-N.md`.
 
-## Point d'arrêt en cours : PR 2.1, contrats v2, ouverture du chantier 3
+## Point d'arrêt en cours : PR des contrats v2, jalon 1.4 partie B, jalon 2.2, jalon 3.1
 
-- PR n°9, n°10 et n°11 fusionnées. Sur `main` (`81ec0c9`), la CI est verte et les contrôles intégrés ont été
-  vérifiés par la coordination : 704 réussis, 1 ignoré.
-- **Propriétaire** : fusionner la PR de coordination `coord/acceptation-adr-0034-0035`, puis la PR 2.1 quand ses
-  quatre contrôles sont verts. Décider du sort de l'historique FTMO : la recommandation est de le refuser
-  (`docs/reports/2026-12-06-droits-historique-ftmo.md`).
-- **Chantier 2** : PR n°13 (jalon 2.1) ouverte, contrôles en cours. Ensuite 2.2 : registre global des échantillons
-  scellés, schéma de la migration `0002` soumis à la coordination avant écriture. Il poursuit sans l'historique FTMO.
-- **Propriétaire, précision à confirmer (ADR 0035 § 2.5)** : même marché et même période sur un autre flux de prix
-  (par exemple l'or chez XM et chez un autre courtier) = chevauchement, refusé pour toute confirmation `MARKET`.
-  C'est plus strict que le texte ; la coordination est favorable.
-- **Coordination** : contrats v2 de l'ADR 0034 (sept contrats, compatibilité, garde des tests, test de vérification
-  des documents v1 signés), et `StrategyStatusChange` ajouté aux documents signés par le propriétaire (schéma `0002`). PR dédiée avant le code de traduction du jalon 1.4. Puis `docs/contracts/README.md`
-  après la fusion de la PR 2.1, puis migration `0003` après `0002`.
-- **Chantier 1** : préparation de 1.4 sur `lot1/jalon-1.4`. Arrêt avant toute connexion à un compte et avant le code
-  de traduction qui dépend des contrats v2.
-- **Chantier 3** : ouverture après la PR 2.1, si la mémoire libre dépasse 4 Go et qu'aucune suite PostgreSQL ne
-  tourne. Le jalon 3.1 ne dépend que de 1.2. Points de coordination des contrats : `COORDINATION.md` § 5 bis.
-- **Après chaque fusion** : CI de `main`, rebase des worktrees, contrôles intégrés. Les comptes de tests des
-  chantiers ne valent couverture intégrée qu'une fois vérifiés sur `main`.
-- **Ressources** : une seule suite complète PostgreSQL à la fois ; au moins 1,5 Go libres avant un travail lourd ;
-  chantier 3 démarré seulement après vérification ; aucun processus utilisateur fermé sans accord.
+- PR n°12, n°13 et n°14 fusionnées par le propriétaire le 2026-12-07. Sur `main` (`b9027c5`) : CI verte, contrôles
+  intégrés vérifiés par la coordination (980 réussis, 1 ignoré). Les quatre worktrees sont sur `b9027c5`.
+- **Coordination** : PR `coord/contrats-v2`. Elle contient :
+  - les sept contrats en v2, avec `SIMULATED` admis en démo (ADR 0034) ;
+  - `StrategyStatusDecision` et `status_change_refusals` (ADR 0036) ;
+  - la vérification en lecture seule des documents archivés (`verify_archived_envelope`) ;
+  - le garde des étiquettes `XM_DEMO` dans les tests et les fabriques passées en `SIMULATED` ;
+  - la table de compatibilité (`docs/contracts/README.md`) ;
+  - l'ADR 0035 amendée (§ 2.7) ;
+  - l'ordre des migrations et les arbitrages du chantier 3 (`COORDINATION.md` § 4 et § 5 bis).
+
+  Ensuite : migration `0003` (écrite dès maintenant sur bases jetables, `down_revision = "0002"`).
+- **Propriétaire** : fusionner la PR des contrats v2 quand ses quatre contrôles sont verts. Elle débloque la partie B
+  du jalon 1.4.
+- **Chantier 1** : partie B du 1.4 (traductions vers les contrats, provenance tirée du port) après la fusion des
+  contrats v2. Arrêt avant la première connexion au compte de démo A (accord du propriétaire, terminal installé).
+- **Chantier 2** : jalon 2.2 sur `lot2/jalon-2.2`.
+  - Journal global des expositions et équivalences d'instruments, revus par la coordination : clé de nom retirée des
+    correspondances automatiques.
+  - Registre des statuts avec décisions signées (ADR 0036).
+  - Avis « source abandonnée » dans `research/sim_v2` et `sim_v3`.
+  - Migration `0002`, sans ligne de données.
+- **Chantier 3** : jalon 3.1 (contrats `models` et `CostEntry` gelés par ADR, passerelle avec fournisseurs factices,
+  budgets, contrat d'import de la passerelle et des sources). Arbitrages : `COORDINATION.md` § 5 bis. Aucun
+  abonnement ni service payant sans accord du propriétaire.
+- **Chantier 4** : engagé progressivement ; prompt avec les trois outils de conception (§1 bis).
+- **Après la fusion de la PR 2.2** : sauvegarde vérifiée de `traderia_dev`, `alembic upgrade 0002`, contrôle, puis
+  expositions `DECLARED` des études de cadrage par l'outil du registre (coordination). `0003` ensuite seulement.
+- **Ressources** :
+  - développement : tests ciblés et `pytest -m "not demo and not integration"` ;
+  - une seule suite complète PostgreSQL à la fois, avec au moins 1,5 Go libres (2026-12-07 : 3,2 Go libres) ;
+  - aucun processus utilisateur fermé sans accord.
 
 ## Actions du propriétaire, avec accompagnement (n'empêchent pas les développements indépendants)
 
@@ -55,11 +66,13 @@ Empreinte attendue (clé publique du dépôt) :
    passe différent de la phrase de passe), copie de `owner-2026.key.pem` sur chacune, rangement en deux lieux.
 3. Restauration à blanc depuis chaque clé : copier le fichier dans un dossier temporaire **hors de tout dépôt**,
    relancer `keys check` sur cette copie, comparer l'empreinte au papier, puis effacer la copie temporaire.
-4. Dites simplement « clé vérifiée et sauvegardée » à la coordination : aucune valeur à transmettre.
+4. Dites simplement « clé vérifiée et sauvegardée » à la coordination : aucune valeur à transmettre. La preuve
+   attendue est la sortie de `keys check` (empreinte seulement), jamais la clé ni la phrase de passe.
 
 ### 3. MetaTrader 5, MetaEditor et compte de démo A
 
-Procédure : `docs/runbook/install-poste-dev.md` §1. Rien n'est installé aujourd'hui (`C:\TraderIA` absent).
+Procédure : `docs/runbook/install-poste-dev.md` §1. Rien n'est installé au 2026-12-07 (`C:\TraderIA` absent,
+aucun dossier MetaTrader dans `Program Files`, `config/demo/accounts.yaml` absent).
 1. Téléchargez l'installateur MT5 depuis le site officiel de XM (adresse tapée vous-même), dans `Téléchargements`.
 2. La coordination vérifie sa signature (`Get-AuthenticodeSignature`, lecture seule) avant toute exécution.
 3. Vous installez dans `C:\TraderIA\terminals\xm-demo-a`, lancez le terminal avec `/portable`, ouvrez le compte de
@@ -81,9 +94,9 @@ Procédure : `docs/runbook/install-poste-dev.md` §1. Rien n'est installé aujou
   `COORDINATION.md` §4), les dépendances (une PR de dépendance à la fois), les conflits et l'intégration.
 - Après chaque fusion : CI de `main`, signal de rebase aux worktrees, report dans `PROGRESS`, `NEXT_STEPS`,
   `CHANGELOG`.
-- Ouverture du chantier 3 : quand 2.2 est fusionné ou que la mémoire libre en charge le permet ; chantier 4 ensuite.
-  Interfaces du chantier 3 stabilisables dès maintenant : `docs/chantiers/COORDINATION.md` §5 bis.
-- Après fusion des PR 1.3 et 2.1 : `docs/contracts/README.md` (section Laboratoire, comptes vérifiés sur `main`).
+- Chantier 3 ouvert le 2026-12-07 ; arbitrages et dix points : `docs/chantiers/COORDINATION.md` §5 bis. Relire
+  l'ADR de gel de `models` (3.1) et le contrat d'import de la passerelle.
+- Migration `0003` (type d'environnement, déclencheurs) après la PR des contrats v2 ; application après `0002`.
 - Avant tout mode réel : réévaluer le seuil de fraîcheur de 26 heures.
 
 ## Ensuite

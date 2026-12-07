@@ -1,5 +1,5 @@
-"""Documents signés en Ed25519 (C6, ADR 0008 et 0023) : enveloppe, réarmement après arrêt d'urgence, déverrouillage
-du réel.
+"""Documents signés en Ed25519 (C6, ADR 0008, 0023 et 0036) : enveloppe, réarmement après arrêt d'urgence,
+déverrouillage du réel, décision du propriétaire sur le statut d'une stratégie.
 
 Un document circule toujours dans une ``SignedEnvelope`` : la signature couvre le type, la version, la clé, la date
 déclarée de signature et la charge canonique. Le service qui la reçoit vérifie la signature **avant** d'interpréter la
@@ -13,8 +13,9 @@ aucune configuration réelle, aucun script d'activation n'est créé par le code
 
 from __future__ import annotations
 
-from datetime import timedelta
-from typing import Annotated, Final, Literal
+from collections.abc import Mapping
+from datetime import datetime, timedelta
+from typing import Annotated, ClassVar, Final, Literal
 from uuid import UUID
 
 from pydantic import Field, JsonValue, model_validator
@@ -26,14 +27,22 @@ from .base import (
     KeyId,
     Login,
     ServerName,
+    Sha256Hex,
     ShortText,
     Slug,
     UtcDatetime,
+    Version,
 )
-from .enums import KillSwitchLevel
+from .enums import KillSwitchLevel, ValidationStatus
+from .lab import StrategyStatusChange
 
 SignedDocumentType = Literal[
-    "Mandate", "GlobalLossBudget", "QualificationCertificate", "RearmDocument", "RealUnlockDocument"
+    "Mandate",
+    "GlobalLossBudget",
+    "QualificationCertificate",
+    "RearmDocument",
+    "RealUnlockDocument",
+    "StrategyStatusDecision",
 ]
 
 SIGNER_ROLE_BY_DOC_TYPE: Final[dict[str, str]] = {
@@ -42,12 +51,27 @@ SIGNER_ROLE_BY_DOC_TYPE: Final[dict[str, str]] = {
     "RearmDocument": "owner",
     "RealUnlockDocument": "owner",
     "QualificationCertificate": "gate",
+    "StrategyStatusDecision": "owner",
 }
 """Rôle de la clé autorisée à signer chaque type de document (ADR 0023). L'identifiant de clé commence par ce rôle
 (``owner-2026``, ``gate-2026``) : même si un trousseau mélangeait les clés publiques, la clé de la porte ne peut pas
 signer un mandat, ni la clé du propriétaire un certificat."""
 
+KNOWN_SIGNED_VERSIONS: Final[Mapping[str, frozenset[int]]] = {
+    "Mandate": frozenset({1}),
+    "GlobalLossBudget": frozenset({1}),
+    "QualificationCertificate": frozenset({1}),
+    "RearmDocument": frozenset({1}),
+    "RealUnlockDocument": frozenset({1}),
+    "StrategyStatusDecision": frozenset({1}),
+}
+"""Liste fermée des versions sous lesquelles chaque type de document a pu être signé (ADR 0034 §7). Elle sert à
+vérifier un document archivé contre la version de sa signature (``signing.verify_archived_envelope``), en lecture
+seule ; l'acceptation opérationnelle exige toujours la version courante (``open_envelope``, ADR 0023). Une montée de
+version d'un document signé ajoute sa nouvelle version ici, sans jamais retirer les anciennes."""
+
 MAX_REARM_VALIDITY: Final = timedelta(hours=24)
+MAX_STATUS_DECISION_WINDOW: Final = timedelta(days=7)
 MAX_REAL_UNLOCK_WINDOW: Final = timedelta(days=30)
 REAL_UNLOCK_ACKNOWLEDGEMENT: Final = (
     "Je déverrouille moi-même le trading réel sur ce compte, à mes risques, dans la fenêtre indiquée."
@@ -55,7 +79,12 @@ REAL_UNLOCK_ACKNOWLEDGEMENT: Final = (
 
 
 class SignedEnvelope(ContractModel):
-    """Enveloppe d'un document signé. ``payload`` est la forme canonique du document (``canonical_value``)."""
+    """Enveloppe d'un document signé. ``payload`` est la forme canonique du document (``canonical_value``).
+
+    Version 2 (ADR 0036) : la liste fermée des types admet ``StrategyStatusDecision``. Le format signé ne change pas
+    (``envelope_version`` reste 1) : toute enveloppe v1 reste valide et vérifiable telle quelle."""
+
+    CONTRACT_VERSION: ClassVar[int] = 2
 
     envelope_version: Literal[1] = 1
     doc_type: SignedDocumentType
@@ -124,3 +153,101 @@ class RealUnlockDocument(ContractModel):
         if self.valid_from < self.issued_at:
             raise ValueError("la fenêtre commence après l'émission du document")
         return self
+
+
+class StrategyStatusDecision(ContractModel):
+    """Décision du propriétaire sur le statut d'une version exacte de stratégie, signée par sa clé (ADR 0036).
+
+    La signature couvre la décision (``from_status`` -> ``to_status``), la stratégie et sa version, l'empreinte de sa
+    spécification exacte (``strategy_spec_sha256``), la fenêtre de validité et les éléments anti-rejeu :
+    ``decision_id`` (consommé une seule fois par le registre des statuts) et ``previous_change_id`` (tête du journal
+    des statuts de cette version au moment de la décision : la décision ne s'applique plus après un autre
+    changement). Le laboratoire enregistre ensuite le ``StrategyStatusChange`` correspondant
+    (``status_change_refusals``).
+
+    Portée : la démo seulement (``scope``). Une décision de statut n'autorise jamais le trading réel : le réel exige ses
+    propres documents (déverrouillage, ADR 0006 et 0026 ; certificat de la porte statistique, ADR 0009), et
+    ``OFFENSIVE_QUALIFIED`` cite un certificat signé par la porte, jamais par le propriétaire."""
+
+    decision_id: UUID
+    issued_at: UtcDatetime  # déclarée par le poste du propriétaire, informative
+    valid_from: UtcDatetime
+    valid_until: UtcDatetime  # exclue
+    scope: Literal["DEMO"] = "DEMO"
+    strategy_id: Slug
+    version: Version
+    strategy_spec_sha256: Sha256Hex  # SHA-256 de la forme canonique de la StrategySpec exacte
+    previous_change_id: UUID
+    from_status: ValidationStatus
+    to_status: ValidationStatus
+    reason: Annotated[str, Field(min_length=1, max_length=4000)]
+    evidence_experiment_ids: tuple[UUID, ...] = ()
+    certificate_ref: Sha256Hex | None = None  # empreinte de l'enveloppe du certificat, pour la qualification
+
+    @model_validator(mode="after")
+    def _coherence(self) -> StrategyStatusDecision:
+        if not (self.issued_at <= self.valid_from < self.valid_until):
+            raise ValueError("fenêtre de validité : issued_at <= valid_from < valid_until")
+        if self.valid_until - self.valid_from > MAX_STATUS_DECISION_WINDOW:
+            raise ValueError("une décision de statut s'enregistre dans les 7 jours au plus")
+        if len(set(self.evidence_experiment_ids)) != len(self.evidence_experiment_ids):
+            raise ValueError("expérience citée deux fois")
+        # les règles de transition sont celles du journal : la décision doit pouvoir y être enregistrée telle quelle
+        try:
+            self.as_status_change(change_id=self.decision_id, decided_at=self.valid_from)
+        except ValueError as exc:
+            raise ValueError(f"transition refusée par le journal des statuts : {exc}") from exc
+        return self
+
+    def as_status_change(self, *, change_id: UUID, decided_at: datetime) -> StrategyStatusChange:
+        """Changement de statut que cette décision autorise (journal ``StrategyStatusChange``, ajout seul)."""
+        return StrategyStatusChange(
+            change_id=change_id,
+            strategy_id=self.strategy_id,
+            version=self.version,
+            from_status=self.from_status,
+            to_status=self.to_status,
+            decided_at=decided_at,
+            decided_by="OWNER",
+            reason=self.reason,
+            evidence_experiment_ids=self.evidence_experiment_ids,
+            certificate_ref=self.certificate_ref,
+        )
+
+
+def status_change_refusals(
+    change: StrategyStatusChange,
+    decision: StrategyStatusDecision,
+    *,
+    spec_sha256: str,
+    head_change_id: UUID | None,
+    recorded_at: datetime,
+) -> tuple[str, ...]:
+    """Raisons de refuser l'enregistrement de ``change`` au titre de ``decision`` (vide : accepté).
+
+    ``decision`` provient d'une enveloppe vérifiée (``open_envelope``, clé « owner-* »). ``spec_sha256`` est
+    l'empreinte de la spécification enregistrée de la version visée ; ``head_change_id`` est le dernier changement
+    enregistré pour cette version ; ``recorded_at`` est l'heure d'enregistrement mesurée par l'horloge du service.
+    La consommation unique de ``decision_id`` est tenue par le registre des statuts (contrainte d'unicité)."""
+    refusals: list[str] = []
+    if change.decided_by != "OWNER":
+        refusals.append("un changement autorisé par une décision signée est un acte du propriétaire")
+    same = (
+        change.strategy_id == decision.strategy_id
+        and change.version == decision.version
+        and change.from_status == decision.from_status
+        and change.to_status == decision.to_status
+        and change.reason == decision.reason
+        and change.evidence_experiment_ids == decision.evidence_experiment_ids
+        and change.certificate_ref == decision.certificate_ref
+    )
+    if not same:
+        refusals.append("le changement ne reproduit pas exactement la décision signée")
+    if spec_sha256 != decision.strategy_spec_sha256:
+        refusals.append("la spécification enregistrée n'est pas celle que la décision vise")
+    if head_change_id != decision.previous_change_id:
+        refusals.append("le journal a changé depuis la décision (rejeu ou décision périmée)")
+    for label, instant in (("decided_at", change.decided_at), ("recorded_at", recorded_at)):
+        if not (decision.valid_from <= instant < decision.valid_until):
+            refusals.append(f"{label} hors de la fenêtre de validité de la décision")
+    return tuple(refusals)

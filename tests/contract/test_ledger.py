@@ -45,7 +45,7 @@ def entry(**over: Any) -> LedgerEntry:
         amount=Decimal("3.5"),
         currency="USD",
         deal_ticket=1002,
-        data_origin=DataOrigin.XM_DEMO,
+        data_origin=DataOrigin.SIMULATED,
         prev_hash=HASH,
     )
     base.update(over)
@@ -95,7 +95,7 @@ def closure(**over: Any) -> CycleClosure:
         cumulative_net_loss_end=Decimal("0"),
         loss_budget_consumed_end=Decimal("0"),
         next_cycle_id="2027-01",
-        data_origin=DataOrigin.XM_DEMO,
+        data_origin=DataOrigin.SIMULATED,
     )
     base.update(over)
     return CycleClosure.model_validate(base)
@@ -399,8 +399,8 @@ def test_peak_must_dominate_current_performance_equity() -> None:
 
 
 def test_ledger_refusals_and_edge_values() -> None:
-    with pytest.raises(ValidationError, match="comptes XM"):
-        entry(data_origin=DataOrigin.SIMULATED)
+    with pytest.raises(ValidationError, match="historique externe"):
+        entry(data_origin=DataOrigin.EXTERNAL_HISTORICAL)
     with pytest.raises(ValidationError, match="ended_at"):
         closure(ended_at=NOW - timedelta(days=30))
     with pytest.raises(ValidationError, match="plage d'écritures"):

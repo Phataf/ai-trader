@@ -1,9 +1,12 @@
-"""Contrats d'interface entre composants (version 1).
+"""Contrats d'interface entre composants.
 
 Maturité : orders, journal, ledger, account, market, control, cycles, documents, compliance, guardian, events = v1,
 figés au jalon 1.0 du lot 1 ; lab = v1, figé au jalon 2.1 (ADR 0035) ; models, sources = brouillons v0, figés au
 début du lot 3 ; portfolio = brouillon v0, figé avec les rapports consolidés (ADR 0030).
-Toute modification d'un contrat figé passe par une ADR et une montée de version (ADR 0022).
+Toute modification d'un contrat figé passe par une ADR et une montée de version (ADR 0022). Versions 2 (ADR 0034) :
+``TradeIntent``, ``ExecutionReport``, ``AccountSnapshot``, ``DealRecord``, ``TradeRecord``, ``LedgerEntry`` et
+``SymbolSpec`` admettent ``SIMULATED`` en démo, sans changer de forme (table de compatibilité :
+``docs/contracts/README.md``).
 """
 
 from __future__ import annotations
@@ -42,14 +45,19 @@ from .cycles import (
     TargetEvent,
 )
 from .documents import (
+    KNOWN_SIGNED_VERSIONS,
     MAX_REAL_UNLOCK_WINDOW,
     MAX_REARM_VALIDITY,
+    MAX_STATUS_DECISION_WINDOW,
     REAL_UNLOCK_ACKNOWLEDGEMENT,
     RealUnlockDocument,
     RearmDocument,
     SignedEnvelope,
+    StrategyStatusDecision,
+    status_change_refusals,
 )
 from .enums import (
+    DEMO_EXECUTION_ORIGINS,
     XM_ORIGINS,
     Approach,
     AssetClass,
@@ -87,6 +95,7 @@ from .enums import (
     TradingMode,
     ValidationStatus,
     Weekday,
+    execution_origin_allowed,
 )
 from .events import Alert, AuditEvent
 from .guardian import GuardianConfig, GuardianEvent, GuardianRules, GuardianStatus, Heartbeat, LockFile
@@ -183,6 +192,7 @@ FROZEN_V1: tuple[type[ContractModel], ...] = (
     SignedEnvelope,
     RearmDocument,
     RealUnlockDocument,
+    StrategyStatusDecision,  # ADR 0036, figé à sa fusion
     KillSwitchCommand,
     KillSwitchState,
     ShadowMandateResult,
@@ -226,10 +236,12 @@ __all__ = [
     "ALLOWED_MARGIN_MODES",
     "COMPARED_APPROACHES",
     "DEFAULT_EVALUATION_WINDOWS",
+    "DEMO_EXECUTION_ORIGINS",
     "DRAFT_V0",
     "FROZEN_V1",
     "GENESIS_HASH",
     "HARD_MAX_RISK_PER_TRADE",
+    "KNOWN_SIGNED_VERSIONS",
     "MANDATE_FIELDS_FREE_IN_COMPARISON",
     "MAX_CERTIFICATE_VALIDITY",
     "MAX_COMMAND_TTL",
@@ -237,6 +249,7 @@ __all__ = [
     "MAX_PENDING_LIFETIME",
     "MAX_REAL_UNLOCK_WINDOW",
     "MAX_REARM_VALIDITY",
+    "MAX_STATUS_DECISION_WINDOW",
     "MEASUREMENT_RISK_PER_TRADE",
     "MIN_TRADES_FOR_QUALIFICATION",
     "REAL_UNLOCK_ACKNOWLEDGEMENT",
@@ -345,6 +358,7 @@ __all__ = [
     "StrategyRef",
     "StrategySpec",
     "StrategyStatusChange",
+    "StrategyStatusDecision",
     "SymbolSpec",
     "TargetEvent",
     "Tick",
@@ -360,9 +374,11 @@ __all__ = [
     "Weekday",
     "campaign_refusals",
     "cumulative_net_loss",
+    "execution_origin_allowed",
     "global_loss_budget_change_is_tightening",
     "loss_budget_consumed",
     "mandate_change_is_tightening",
     "mandate_comparability_differences",
     "real_loss_budget_refusals",
+    "status_change_refusals",
 ]

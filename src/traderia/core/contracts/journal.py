@@ -13,7 +13,7 @@ statistique (``QualificationCertificate.evidence_sha256``). Ni l'agent ni le lab
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Annotated, Final
+from typing import Annotated, ClassVar, Final
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -36,7 +36,6 @@ from .base import (
     Version,
 )
 from .enums import (
-    XM_ORIGINS,
     Approach,
     DataOrigin,
     DealEntry,
@@ -46,18 +45,17 @@ from .enums import (
     Side,
     TradeStatus,
     TradingMode,
+    execution_origin_allowed,
 )
 
 R_MULTIPLE_QUANTUM: Final = Decimal("0.0001")
 """Précision du résultat en R : net / risque initial, arrondi au plus proche à 4 décimales."""
 
 
-def _expected_origin(mode: TradingMode) -> DataOrigin:
-    return DataOrigin.XM_REAL if mode is TradingMode.REAL else DataOrigin.XM_DEMO
-
-
 class DealRecord(ContractModel):
     """Transaction MT5 telle que le courtier l'a enregistrée. Les montants sont dans la devise du compte."""
+
+    CONTRACT_VERSION: ClassVar[int] = 2  # ADR 0034 : SIMULATED admis en démo ; forme inchangée
 
     record_id: UUID
     recorded_at: UtcDatetime
@@ -92,8 +90,8 @@ class DealRecord(ContractModel):
 
     @model_validator(mode="after")
     def _coherence(self) -> DealRecord:
-        if self.data_origin is not _expected_origin(self.mode):
-            raise ValueError("data_origin incohérent avec le mode")
+        if not execution_origin_allowed(self.mode, self.data_origin):
+            raise ValueError("data_origin incohérent avec le mode (démo : XM_DEMO ou SIMULATED ; réel : XM_REAL)")
         if self.kind is DealKind.TRADE:
             if self.symbol is None or self.side is None or self.position_ticket is None:
                 raise ValueError("une transaction de trading précise symbole, côté et position")
@@ -120,6 +118,8 @@ class DealRecord(ContractModel):
 class TradeRecord(ContractModel):
     """Position reconstituée depuis ses transactions. Le résultat en R rapporte le net au risque initial, mesuré à
     l'ouverture entre le prix d'entrée et le stop initial, dans la devise du compte."""
+
+    CONTRACT_VERSION: ClassVar[int] = 2  # ADR 0034 : SIMULATED admis en démo ; forme inchangée
 
     trade_id: UUID
     revision: Annotated[int, Field(ge=1)]  # une correction crée une révision, jamais une modification en place
@@ -157,8 +157,8 @@ class TradeRecord(ContractModel):
 
     @model_validator(mode="after")
     def _coherence(self) -> TradeRecord:
-        if self.data_origin not in XM_ORIGINS or self.data_origin is not _expected_origin(self.mode):
-            raise ValueError("un trade du journal provient du compte XM du mode")
+        if not execution_origin_allowed(self.mode, self.data_origin):
+            raise ValueError("data_origin incohérent avec le mode (démo : XM_DEMO ou SIMULATED ; réel : XM_REAL)")
         if len(set(self.deal_tickets)) != len(self.deal_tickets):
             raise ValueError("transaction citée deux fois")
         if self.net_profit != self.gross_profit + self.commission + self.swap + self.fee:

@@ -30,7 +30,7 @@ from tests.fake_broker_support import (
 )
 from traderia.core.contracts import AccountSnapshot, MarginMode, ReportedTradeMode, TradingMode
 from traderia.core.contracts.account import MARGIN_MODE_BY_RAW, TRADE_MODE_BY_RAW
-from traderia.core.contracts.enums import DataOrigin, Side
+from traderia.core.contracts.enums import Side
 from traderia.core.ids import uuid7
 from traderia.core.ports import (
     CHECK_OK,
@@ -168,7 +168,7 @@ def test_reported_modes_feed_the_account_refusals(
         trade_expert=info.trade_expert,
         terminal_trade_allowed=terminal.trade_allowed,
         terminal_connected=terminal.connected,
-        data_origin=DataOrigin.XM_DEMO,  # exigé par le contrat en mode DÉMO ; objet de test, jamais enregistré
+        data_origin=broker.data_origin,  # provenance du port (ADR 0034) : SIMULATED pour le faux terminal
     )
     assert snapshot.blocking_reasons == expected
 
