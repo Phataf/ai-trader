@@ -106,6 +106,30 @@ Aucun droit n'est considéré comme acquis : les conditions sont à lire par toi
 - **Revendeurs non officiels** et extracteurs, comme les acteurs Apify qui moissonnent FinancialJuice ou Forex
   Factory : interdits.
 
+### 3.6 Vérification sur les pages officielles (2026-12-07)
+
+Pages lues directement le 2026-12-07. Ces relevés priment sur les chiffres secondaires des tableaux ci-dessus.
+
+| Fournisseur | Relevé officiel | Écart ou point notable |
+| --- | --- | --- |
+| **Massive** | Benzinga (dépêches et notations) à 99 $/mois par jeu de données ; Stocks Advanced 199 $/mois ; chaque plan affiché « Individual use only » | Confirmé. Les prix « Business » et les droits liés à l'IA ne sont pas affichés |
+| **EODHD**, personnel | Gratuit (20 appels par jour) ; 19,99 $, 29,99 $, 59,99 $ et 99,99 $/mois ; actualités et sentiment dans tous les plans, gratuit compris ; calendrier des sociétés, données économiques et fondamentaux dans les plans Fundamentals et All-in-One | Confirmé ; aucune carte bancaire exigée pour l'offre gratuite |
+| **EODHD**, commercial | Usage interne 499 $/mois ; Enterprise 2 499 $/mois ; « affichage ou partage hors de l'entreprise interdit » | Confirmé |
+| **Tiingo** | Gratuit ; Power 30 $/mois pour un particulier ; 50 $/mois en usage interne commercial ; licence « Internal Use Only » ; actualités avec 3 mois d'historique | Les conditions interdisent d'afficher ou de partager les données avec une autre personne. **La transmission à un fournisseur d'IA est à clarifier par écrit** |
+| **Marketaux** | Gratuit : **25** requêtes par jour (et non 100) ; Basic 29 $ ; Standard 49 $ ; Pro 99 $ ; Pro 50K 199 $/mois ; ni calendrier, ni fondamentaux, ni sentiment listés | Les sources secondaires surestimaient l'offre gratuite |
+| **Alpha Vantage** | De 49,99 à 249,99 $/mois (75 à 1 200 requêtes par minute) ; une seconde grille de 499 à 2 499 $/mois, non étiquetée sur la page ; gratuit : 25 requêtes par jour ; carte exigée à la souscription | La nature de la seconde grille (commerciale ?) est à demander par écrit |
+| **FXMacroData** | Individuel 50 $/mois ; Business 250 $/mois ; offre gratuite plafonnée à 100 requêtes par jour, publications retardées de 15 min ; outils d'IA inclus ; conservation après résiliation pour usage interne | **L'essai de 14 jours exige un moyen de paiement puis facture automatiquement : exclu par ta décision** (aucun essai à facturation automatique) |
+| **FMP** | **Non lu** : accès refusé (403) | Les chiffres restent ceux des sources secondaires, **non vérifiés** |
+| **FinancialJuice** | **Non lu** : prix chargés par JavaScript | Non vérifiés ; à demander par écrit (questions préparées) |
+| **Finnhub** | **Non lu** : prix chargés par JavaScript | Non vérifiés |
+
+Conséquences pour la recommandation :
+- **Massive + Benzinga à 99 $/mois** reste le candidat confirmé pour une dépêche professionnelle par API.
+- **FMP et FinancialJuice** restent candidats, mais leurs prix et leurs droits ne sont pas vérifiés. Il faut des
+  réponses écrites avant toute fiche de décision.
+- **EODHD** est un agrégateur personnel confirmé, plus large que FMP pour les actualités et le sentiment. Il peut le
+  remplacer si FMP n'apporte pas le calendrier économique.
+
 ## 4. Recommandation : un ensemble complémentaire, sans doublon
 
 **Palier 0, au lancement et gratuit** : il couvre la vérité de référence et les révisions.

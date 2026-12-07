@@ -1,6 +1,7 @@
 # Proposition de schéma : migration 0005, grand livre des budgets d'IA et journal des appels (chantier 3)
 
-Date : 2026-12-07. Statut : **proposition soumise à la coordination ; rien n'est écrit.** Numéro réservé au chantier 3
+Date : 2026-12-07. Statut : **approuvée par la coordination le 2026-12-07, avec les modifications de la section
+« Revue de la coordination », qui priment sur le schéma d'origine.** Rien n'est écrit. Numéro réservé au chantier 3
 le 2026-12-07 (ADR 0037).
 
 Règle de numérotation convenue le 2026-12-07 avec le chantier 2 et confirmée par le propriétaire :
@@ -164,3 +165,50 @@ contenu.
    protège déjà contre deux processus appelants. Le garder ?
 4. **Ordre.** Selon la règle de numérotation ci-dessus, 0006 (chantier 2) ne dépend plus de 0005 : la première
    arrivée sur `main` prend le numéro suivant, l'autre se rebase.
+
+## Revue de la coordination (2026-12-07)
+
+Le propriétaire a validé aujourd'hui la persistance des budgets d'IA. Les appels payants restent interdits.
+
+Réponses aux questions :
+1. **Plafond du laboratoire.** Pas d'analyse de `payload` dans la fonction. Une colonne typée et dérivée, source
+   unique :
+   `lab.experiments.model_budget_usd numeric(18,6) GENERATED ALWAYS AS ((payload::jsonb->>'model_budget_usd')::numeric) STORED`,
+   avec `CHECK (model_budget_usd IS NULL OR model_budget_usd >= 0)`.
+   - Elle entre dans la 0005.
+   - `lab.experiments` appartient au chantier 2 : DDL envoyée, **accord écrit du chantier 2 requis avant
+     l'écriture**.
+   - `NULL` ou `0` signifie refus.
+2. **Rôle.** `tia_models` retenu ; ajouté à `SERVICE_ROLES`. La passerelle appelle `check_startup` comme tout service.
+3. **Bail.** Gardé dès maintenant.
+4. **Numérotation.** Celle de l'en-tête.
+
+Modifications exigées :
+- **a) Garde d'environnement.** `tia.model_calls` porte `data_origin` mais reste hors garde, comme `tia.costs` : un
+  appel d'IA coûte de l'argent réel quelle que soit la provenance des données, et les appels du laboratoire sur
+  `EXTERNAL_HISTORICAL` s'exécutent dans la base opérationnelle.
+  - Une constante `ENVIRONMENT_EXEMPT` dans `roles.py` porte cette justification.
+  - `test_pg_environment` la lit, et un test vérifie que la liste vaut exactement `{costs, model_calls}`.
+  - `XM_REAL` reste exclu par le `CHECK`.
+- **b) Historique des plafonds.** `tia.model_budget_caps` passe en ajout seul :
+  - clé `(budget_key, set_at)`, ni `UPDATE` ni `DELETE` pour personne ;
+  - le plafond effectif est la dernière ligne, lue par la fonction ;
+  - chaque ligne porte `config_sha256` de `config/models/budget.yaml` ;
+  - sans ligne, c'est le refus ;
+  - tant que le propriétaire n'autorise pas d'appel payant, la configuration livrée met tous les plafonds à 0.
+- **c) Processus évincé et coût réel.** Le coût réel payé par un processus évincé n'est jamais perdu, surtout en cas
+  de dépassement.
+  - La régularisation tardive `FENCED` est enregistrée comme une observation.
+  - Elle ne modifie pas l'imputation `RESTART` du successeur.
+  - Le rapport montre l'écart.
+  - Un test le prouve.
+- **d) Horodatage.** `recorded_at` de `tia.model_calls` vaut `clock_timestamp()`, pas `now()`.
+- **e) Espaces de verrous consultatifs.** `hashtextextended('model:'||key)` occupe l'espace à un `bigint`. La 0006
+  utilise l'espace à deux `int4`, et la 0004 le préfixe `broker:`. Les espaces de noms sont déclarés dans `roles.py`,
+  et un test vérifie qu'aucune migration n'en partage un préfixe.
+- **f) Contrats.** `CostEntry` v1, figé, porte déjà `lab_experiment_id` et `model_call_id`
+  (`src/traderia/core/contracts/portfolio.py`), avec les mêmes règles que les `CHECK` proposés. Aucune nouvelle
+  version de contrat n'est nécessaire.
+
+Exécution : la 0005 se teste contre une base fille `OPERATIONAL` (`pg_db.child(kind=EnvironmentKind.OPERATIONAL)`)
+et contre une base `SIMULATION`. Le créneau PostgreSQL se demande à la coordination avant de lancer la suite.

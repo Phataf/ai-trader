@@ -75,6 +75,19 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   la coordination (`docs/reports/2026-12-07-chantier-3-proposition-0005.md`).
 - 2026-12-07 : cadrage du 3.2 **validé par le propriétaire** ; implémentation commencée avec des fournisseurs factices
   (décisions en section 10 du cadrage).
+- 2026-12-07, partie 1 du 3.2 (commit `b8929ad`) :
+  - contrats `sources` candidats au gel, ADR 0038 proposée et soumise à la coordination ;
+  - `traderia.sources` : port d'adaptateur, budget de quotas, gestionnaire avec secours et trace, quarantaine
+    (option C, révisions), déduplication, fraîcheur, sélection par droits, fournisseur factice ;
+  - 39 tests.
+- 2026-12-07 : migration 0005 approuvée par la coordination avec des modifications (a à f, consignées dans la
+  proposition). La colonne `lab.experiments.model_budget_usd` attend l'accord écrit du chantier 2. Le créneau
+  PostgreSQL se demande à la coordination avant la suite d'intégration.
+- 2026-12-07 : documents préparés :
+  - questions aux fournisseurs payants (`docs/intelligence/questions-fournisseurs-premium.md`), non envoyées ;
+  - procédure des essais de sources gratuites (`docs/intelligence/essais-sources-gratuites.md`), aucun appel fait ;
+  - articulation des données (`docs/intelligence/articulation-donnees.md`) ;
+  - prix vérifiés sur les pages officielles (cadrage §3.6 ; FMP, FinancialJuice et Finnhub illisibles).
 - 2026-12-07 : règle de numérotation des migrations (coordination, chantier 2, confirmée par le propriétaire) : on
   développe contre la tête de `main` (`down_revision = "0003"`), l'ordre d'arrivée fixe le numéro définitif ; avant la
   demande de fusion : rebase, une seule tête Alembic, suite PostgreSQL d'intégration verte. La 0006 ne dépend plus de
