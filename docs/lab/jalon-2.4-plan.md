@@ -142,9 +142,12 @@ Au propriétaire :
    comme une qualification.
 2. **Seuils préenregistrés sans changement de contrat.** Seuil de PBO, longueur des blocs et graine du bootstrap,
    calendrier des regards et frontières d'O'Brien-Fleming fixés avant la première lecture. `ExperimentSpec` n'a pas
-   ces champs : configuration versionnée (par exemple `config/lab/validation.yaml`, emplacement à confirmer avec la
-   coordination, `config/` étant partagé), dont l'empreinte sha256 est consignée avec l'expérience à
-   l'enregistrement. La modifier ensuite ne change pas les seuils d'une expérience déjà enregistrée. Testé.
+   ces champs : configuration versionnée **`config/lab/validation.yaml`** (accordée au chantier 2 par la coordination
+   le 2026-12-07 ; répertoire `config/lab/` à créer), dont l'empreinte sha256, calculée sur les octets canoniques du
+   fichier, est consignée avec l'expérience à l'enregistrement. Conditions : aucun secret ; une ligne dans
+   `config/README.md` ; lecture par un chargeur Pydantic typé qui refuse les champs inconnus ; la modifier ensuite ne
+   change jamais une expérience déjà enregistrée (testé) ; tout changement d'un seuil est un changement de règle du
+   laboratoire, dans une PR dont la description montre l'ancienne et la nouvelle valeur.
 3. **Familles fermées.** L'appartenance à une famille (`ExperimentSpec.family`) est figée au premier regard
    confirmatoire ; une expérience ajoutée ensuite ouvre une nouvelle famille, jamais une famille élargie (sinon Holm
    et Benjamini-Hochberg seraient dégonflés après coup). Le nombre d'essais du Sharpe dégonflé compte tous les essais
