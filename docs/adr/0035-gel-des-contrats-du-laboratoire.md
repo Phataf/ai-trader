@@ -127,8 +127,9 @@ la coordination. Le statut d'une stratégie vit dans le journal en ajout seul `S
      permises, en portée `COSTS_ONLY` et en affirmation `TECHNICAL` ; elles ne servent jamais de preuve `MARKET`.
    - Les données `SIMULATED` n'exposent pas le marché réel et ne bloquent rien.
    - Usages antérieurs : les périodes des études de cadrage (`research/sim_v2`, `research/sim_v3` : US500, EURUSD,
-     XAUUSD, du 2025-01-02 au 2026-05-15) sont consignées comme expositions `DECLARED` après l'application de la
-     migration `0002`, par l'outil du registre, jamais par la migration elle-même.
+     XAUUSD, de janvier 2025 à mai 2026 ; bornes exactes, élargies par prudence, dans
+     `research/declarations/cadrage-ftmo.yaml`) sont consignées comme expositions `DECLARED` après l'application de
+     la migration `0002`, par l'outil du registre, jamais par la migration elle-même.
    - Contrats : les expositions, la lignée et les équivalences sont de nouveaux contrats du laboratoire (jalon 2.2),
      sans modification des huit contrats figés ; schéma détaillé : `docs/lab/registre-schema-0002.md` (chantier 2).
 
