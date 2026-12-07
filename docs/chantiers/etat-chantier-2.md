@@ -282,8 +282,9 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   `tests/unit/test_lab_conclusions.py` et `tests/unit/test_lab_backtest_xm.py` → 12 réussis ;
   `uv run pytest -m "not demo and not integration"` → **1229 réussis, 1 ignoré** (`test_vault.py:37`) ; ruff, format,
   `mypy` strict (204 fichiers) et `lint-imports` propres. Deux tests d'intégration ajoutés à
-  `tests/integration/test_lab_registry_rules.py` (connaissances et régimes ; résultat `UNVERIFIED` refusé)
-  **écrits, non exécutés** : créneau PostgreSQL à demander à la coordination.
+  `tests/integration/test_lab_registry_rules.py` (connaissances et régimes ; résultat `UNVERIFIED` refusé).
+- 2026-12-07, créneau PostgreSQL accordé par la coordination, base jetable : `TRADERIA_TEST_PG_REQUIRED=1 uv run
+  pytest tests/integration/test_lab_registry_rules.py` → **37 réussis** (dont les 2 nouveaux), aucun ignoré.
 - 2026-12-07 (jalon 2.3, H-BT-07 en échec fermé, refus de conclusion `UNVERIFIED`), Windows 10, Python 3.13 :
   `tests/unit/test_lab_backtest_xm.py` → 9 réussis ; `uv run pytest -m "not demo and not integration"` →
   **1226 réussis, 1 ignoré** (`test_vault.py:37`) ; `ruff check .` et `ruff format --check .` propres ; `mypy` strict
