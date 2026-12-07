@@ -439,6 +439,7 @@ class Mt5Broker:
             password=password.reveal(),
             server=server,
             timeout=self._timeout_ms,
+            portable=self._expected.portable,
         )
         if not ok:
             code = self._last_error_code()

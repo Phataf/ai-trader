@@ -10,13 +10,14 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
 from traderia.core.contracts import DataOrigin
 from traderia.core.contracts.market import Bar, SpreadSample, Tick
 from traderia.core.ports import FixedClock
-from traderia.storage.market import MarketStore, MarketStoreError, _segment
+from traderia.storage.market import SPECS, MarketStore, MarketStoreError, _segment
 
 DAY = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
 SIM = DataOrigin.SIMULATED
@@ -168,3 +169,110 @@ def test_path_segments_cannot_escape_the_store() -> None:
     for bad in ("..", "a/b", "a\\b", "", "x:y"):
         with pytest.raises(MarketStoreError):
             _segment(bad)
+
+
+# --- jalon 1.5 : conflits, ticks de même milliseconde, instants distincts -------------------------------------------
+
+
+def bar_m1(minutes: int, close: str = "2651.0") -> Bar:
+    return Bar(
+        account_ref="sim-a",
+        symbol="XAUUSD",
+        timeframe="M1",
+        open_time_utc=DAY + timedelta(minutes=minutes),
+        open=Decimal("2650.1"),
+        high=Decimal("2652.3"),
+        low=Decimal("2649.9"),
+        close=Decimal(close),
+        tick_volume=12,
+        spread_points=18,
+        data_origin=SIM,
+    )
+
+
+def test_a_conflict_never_overwrites_and_valid_rows_are_still_written(
+    store: MarketStore, clock: FixedClock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store.write("bars", [bar_m1(0), bar_m1(1)])
+    clock.advance(60)
+    result = store.write("bars", [bar_m1(1, close="2650.5"), bar_m1(2)])  # minute 1 révisée, minute 2 nouvelle
+    assert (result.written, result.duplicates, len(result.conflicts)) == (1, 0, 1)
+    [conflict] = result.conflicts
+    assert dict(conflict.key)["open_time_utc"].startswith("2026-12-07 09:01")
+    assert conflict.existing_sha256 != conflict.proposed_sha256 and not conflict.within_batch
+    closes = store.as_of("bars", DAY + timedelta(hours=3), origins=[SIM]).column("close").to_pylist()
+    assert closes == [Decimal("2651.0"), Decimal("2651.0"), Decimal("2651.0")]  # première version conservée
+    logged = capsys.readouterr().out + capsys.readouterr().err
+    assert "market_conflict" in logged and "2650.5" not in logged  # clé et empreintes, jamais les valeurs
+
+
+def test_a_conflict_inside_one_batch_keeps_the_first_occurrence(store: MarketStore) -> None:
+    result = store.write("bars", [bar_m1(0), bar_m1(0, close="2650.5"), bar_m1(0)])
+    assert (result.written, result.duplicates, len(result.conflicts)) == (1, 1, 1)
+    assert result.conflicts[0].within_batch
+    assert store.as_of("bars", DAY + timedelta(hours=1), origins=[SIM]).column("close").to_pylist() == [
+        Decimal("2651.0")
+    ]
+
+
+def test_rewriting_the_same_rows_has_no_effect(store: MarketStore, clock: FixedClock) -> None:
+    store.write("bars", [bar_m1(0), bar_m1(1)])
+    clock.advance(60)
+    again = store.write("bars", [bar_m1(0), bar_m1(1)])
+    assert (again.written, again.duplicates, again.conflicts, again.files) == (0, 2, (), ())
+
+
+def test_distinct_ticks_with_the_same_timestamp_are_all_kept(store: MarketStore, clock: FixedClock) -> None:
+    same_ms = [tick(7, "2650.10"), tick(7, "2650.20"), tick(7, "2650.10")]  # trois ticks, même milliseconde
+    assert store.write("ticks", same_ms).written == 3
+    table = store.as_of("ticks", DAY + timedelta(hours=1), origins=[SIM])
+    assert table.column("seq_in_msc").to_pylist() == [0, 1, 2]
+    clock.advance(15)
+    # relecture recouvrante depuis le début de la milliseconde, avec un quatrième tick arrivé ensuite
+    later = store.write("ticks", [*same_ms, tick(7, "2650.30"), tick(8)])
+    assert (later.written, later.duplicates, later.conflicts) == (2, 3, ())
+    assert store.as_of("ticks", DAY + timedelta(hours=2), origins=[SIM]).num_rows == 5
+
+
+def test_a_changed_tick_at_the_same_rank_is_a_conflict(store: MarketStore, clock: FixedClock) -> None:
+    store.write("ticks", [tick(3, "2650.10")])
+    clock.advance(15)
+    result = store.write("ticks", [tick(3, "2650.40")])
+    assert (result.written, len(result.conflicts)) == (0, 1)
+
+
+def test_an_unclosed_bar_is_refused(store: MarketStore, clock: FixedClock) -> None:
+    clock.advance(-3600 + 30)  # DAY + 30 s : la barre M1 de DAY n'est pas close
+    with pytest.raises(MarketStoreError, match="avant d'être disponible"):
+        store.write("bars", [bar_m1(0)])
+    with pytest.raises(MarketStoreError, match="fuseau"):
+        store.write("ticks", [tick(0)], received_at=datetime(2026, 12, 7, 9, 0))  # noqa: DTZ001 - refus attendu
+
+
+def test_backfilled_history_is_never_shown_as_already_known(store: MarketStore, clock: FixedClock) -> None:
+    clock.advance(86_400)  # téléchargée un jour après
+    store.write("bars", [bar_m1(0)], acquisition="BACKFILL")
+    at = DAY + timedelta(hours=2)
+    assert store.as_of("bars", at, origins=[SIM]).num_rows == 1  # reconstitution d'un backtest : visible
+    assert store.as_of("bars", at, origins=[SIM], basis="ingested").num_rows == 0  # le système ne l'avait pas
+    with store.connect() as connection:
+        row = connection.execute("SELECT available_at, received_at, ingested_at, usable_at, acquisition FROM bars")
+        available, received, ingested, usable, acquisition = row.fetchone() or ()
+    assert available == DAY + timedelta(minutes=1)
+    assert received == ingested == usable == DAY + timedelta(days=1, hours=1)
+    assert acquisition == "BACKFILL"
+
+
+def test_files_written_before_milestone_1_5_stay_readable(store: MarketStore) -> None:
+    legacy = store.root / "bars/origin=SIMULATED/account=sim-a/symbol=XAUUSD/tf=M1/date=2026-12-07/part-old.parquet"
+    legacy.parent.mkdir(parents=True)
+    fields = [f for f in SPECS["bars"].schema if f.name not in {"received_at", "acquisition"}]
+    row = SPECS["bars"].row(bar_m1(0)) | {
+        "data_origin": "SIMULATED",
+        "available_at": DAY + timedelta(minutes=1),
+        "ingested_at": DAY + timedelta(minutes=2),
+    }
+    pq.write_table(pa.Table.from_pylist([row], schema=pa.schema(fields)), legacy)
+    table = store.as_of("bars", DAY + timedelta(hours=1), origins=[SIM], basis="ingested")
+    assert table.num_rows == 1 and table.column("received_at").to_pylist() == [None]
+    assert store.write("bars", [bar_m1(0)]).duplicates == 1  # l'ancienne version reste la première

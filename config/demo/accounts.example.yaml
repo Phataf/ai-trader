@@ -7,9 +7,10 @@ accounts:
     login: 0                          # numéro du compte de démo
     server: ""                        # nom exact du serveur tel que MT5 l'affiche
     terminal_path: 'C:\TraderIA\terminals\xm-demo-a\terminal64.exe'
-    account_type: ULTRA_LOW_MICRO
+    portable: true                    # instance portable dédiée ; false : installation générique de MetaQuotes
+    account_type: ULTRA_LOW_STANDARD   # informatif
     expected_currency: USD
-    expected_leverage: 1000
+    expected_leverage: 1000           # valeur rapportée par account_info, à relever dans le terminal
     secret_ref: xm-demo-a.password
   - account_ref: xm-demo-b            # approche B, hybride (lot 3)
     mode: DEMO
@@ -17,7 +18,8 @@ accounts:
     login: 0
     server: ""
     terminal_path: 'C:\TraderIA\terminals\xm-demo-b\terminal64.exe'
-    account_type: ULTRA_LOW_MICRO
+    portable: true                    # instance portable dédiée ; false : installation générique de MetaQuotes
+    account_type: STANDARD
     expected_currency: USD
     expected_leverage: 1000
     secret_ref: xm-demo-b.password
@@ -27,7 +29,8 @@ accounts:
     login: 0
     server: ""
     terminal_path: 'C:\TraderIA\terminals\xm-demo-c\terminal64.exe'
-    account_type: ULTRA_LOW_MICRO
+    portable: true                    # instance portable dédiée ; false : installation générique de MetaQuotes
+    account_type: STANDARD
     expected_currency: USD
     expected_leverage: 1000
     secret_ref: xm-demo-c.password
@@ -37,6 +40,7 @@ accounts:
     login: 0
     server: ""
     terminal_path: 'C:\TraderIA\terminals\xm-demo-lab\terminal64.exe'
+    portable: true                    # instance portable dédiée ; false : installation générique de MetaQuotes
     account_type: ULTRA_LOW_MICRO
     expected_currency: USD
     expected_leverage: 1000
