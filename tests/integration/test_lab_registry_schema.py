@@ -36,7 +36,7 @@ def test_0002_replaces_the_placeholders_and_goes_down_and_up_again(pg_db: PgTest
     with pg_db.scratch() as engine:
         migrate.upgrade(engine, "0001")
         assert _tables(engine) == set(r.LAB_TABLES)
-        migrate.upgrade(engine)
+        migrate.upgrade(engine, "0002")
         assert migrate.current_revision(engine) == "0002"
         assert _tables(engine) == set(r.LAB_REGISTRY_TABLES)
         migrate.downgrade(engine, "0001")
@@ -49,7 +49,7 @@ def test_0002_replaces_the_placeholders_and_goes_down_and_up_again(pg_db: PgTest
                 text("SELECT has_table_privilege('tia_agent', 'lab.knowledge_entries', 'SELECT')")
             ).scalar_one()
         assert functions == 0 and agent  # 0001 à l'identique, droits compris
-        migrate.upgrade(engine)
+        migrate.upgrade(engine, "0002")
         assert _tables(engine) == set(r.LAB_REGISTRY_TABLES)
 
 
@@ -64,7 +64,7 @@ def test_0002_refuses_non_empty_placeholders_and_changes_nothing(pg_db: PgTestDa
                 )
             )
         with pytest.raises(DBAPIError, match="reprise distincte requise"):
-            migrate.upgrade(engine)
+            migrate.upgrade(engine, "0002")
         assert migrate.current_revision(engine) == "0001"
         assert _tables(engine) == set(r.LAB_TABLES)
 
@@ -85,7 +85,7 @@ def test_the_downgrade_refuses_to_destroy_a_non_empty_registry(pg_db: PgTestData
         }
     )
     with pg_db.scratch() as engine:
-        migrate.upgrade(engine)
+        migrate.upgrade(engine, "0002")
         PgLabRegistry(engine).declare_equivalence(item)
         with pytest.raises(DBAPIError, match="résultats à préserver"):
             migrate.downgrade(engine, "0001")

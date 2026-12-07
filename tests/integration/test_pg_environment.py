@@ -1,0 +1,230 @@
+"""Type d'environnement de la base et garde de provenance (migration 0003, ADR 0034 § 3).
+
+Une base ``OPERATIONAL`` n'accepte que des lignes XM dans les tables gardées, une base ``SIMULATION`` que des lignes
+``SIMULATED`` ; ``EXTERNAL_HISTORICAL`` n'entre dans aucune. Le type s'inscrit une fois et ne se modifie jamais, même
+par le propriétaire des objets ; un service dont le port ne correspond pas au type refuse de démarrer.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import uuid
+from collections.abc import Callable, Iterator, Mapping
+from datetime import UTC, datetime, timedelta
+from functools import partial
+
+import pytest
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
+
+from tests.pg_support import PgTestDatabase
+from traderia.core.contracts.enums import DataOrigin
+from traderia.core.provenance import EnvironmentKind
+from traderia.storage.db import migrate
+from traderia.storage.db import roles as r
+from traderia.storage.db.environment import EnvironmentStartupRefusedError, check_startup, read_environment_kind
+
+pytestmark = pytest.mark.integration
+
+NOW = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
+OPERATIONAL = EnvironmentKind.OPERATIONAL
+SIMULATION = EnvironmentKind.SIMULATION
+
+
+@pytest.fixture(scope="module")
+def operational(pg_db: PgTestDatabase) -> Iterator[PgTestDatabase]:
+    with pg_db.child(kind=OPERATIONAL) as database:
+        yield database
+
+
+def _payload(body: Mapping[str, object]) -> dict[str, str]:
+    text_ = json.dumps(body, sort_keys=True)
+    return {"payload": text_, "sha": hashlib.sha256(text_.encode()).hexdigest()}
+
+
+def _trade_intent(engine: Engine, origin: str) -> None:
+    intent = uuid.uuid4()
+    with engine.begin() as connection:
+        connection.execute(text("INSERT INTO tia.intents (intent_id, kind) VALUES (:id, 'trade')"), {"id": intent})
+        connection.execute(
+            text(
+                "INSERT INTO tia.trade_intents (intent_id, account_ref, mode, symbol, created_at, expires_at, "
+                "data_origin, payload, payload_sha256) VALUES (:id, 'xm-demo-a', 'DEMO', 'EURUSD', :at, :exp, "
+                ":origin, :payload, :sha)"
+            ),
+            {"id": intent, "origin": origin, "at": NOW, "exp": NOW + timedelta(minutes=1), **_payload({})},
+        )
+
+
+def _symbol_spec(engine: Engine, origin: str | None) -> None:
+    body: dict[str, object] = {"symbol": "EURUSD"} if origin is None else {"symbol": "EURUSD", "data_origin": origin}
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO tia.symbol_specs (account_ref, symbol, captured_at, payload, payload_sha256) "
+                "VALUES ('xm-demo-a', :symbol, :at, :payload, :sha)"
+            ),
+            {"symbol": "EURUSD" + uuid.uuid4().hex[:6], "at": NOW, **_payload(body)},
+        )
+
+
+def _refused(action: Callable[[], None], match: str) -> None:
+    with pytest.raises(DBAPIError, match=match):
+        action()
+
+
+# --- inscription du type ---------------------------------------------------------------------------------------
+
+
+def test_each_database_carries_its_kind(pg_db: PgTestDatabase, operational: PgTestDatabase) -> None:
+    for database, kind in ((pg_db, SIMULATION), (operational, OPERATIONAL)):
+        with database.engine.connect() as connection:
+            assert read_environment_kind(connection) is kind
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "INSERT INTO tia.environment (singleton, kind) VALUES (true, 'OPERATIONAL')",
+        "UPDATE tia.environment SET kind = 'OPERATIONAL'",
+        "DELETE FROM tia.environment",
+        "TRUNCATE tia.environment",
+    ],
+)
+def test_the_kind_never_changes_even_for_the_owner_role(pg_db: PgTestDatabase, sql: str) -> None:
+    owner = pg_db.as_role(r.OWNER_ROLE)
+    with pytest.raises(DBAPIError, match="ne se modifie jamais"), owner.begin() as connection:
+        connection.execute(text(sql))
+    with pg_db.engine.connect() as connection:
+        assert read_environment_kind(connection) is SIMULATION
+
+
+def test_every_service_reads_the_kind_and_none_writes_it(pg_db: PgTestDatabase) -> None:
+    for role in r.SERVICE_ROLES:
+        engine = pg_db.as_role(role)
+        with engine.connect() as connection:
+            assert connection.execute(text("SELECT tia.environment_kind()")).scalar_one() == "SIMULATION"
+            assert connection.execute(text("SELECT kind FROM tia.environment")).scalar_one() == "SIMULATION"
+        with pytest.raises(DBAPIError, match="permission denied"), engine.begin() as connection:
+            connection.execute(text("UPDATE tia.environment SET kind = 'OPERATIONAL'"))
+
+
+def test_migration_without_a_kind_fails_and_leaves_nothing(pg_db: PgTestDatabase) -> None:
+    with pg_db.scratch() as engine:
+        migrate.upgrade(engine, "0002")
+        with pytest.raises(RuntimeError, match="type d'environnement requis"):
+            migrate.upgrade(engine)
+        assert migrate.current_revision(engine) == "0002"
+        with engine.connect() as connection:
+            assert read_environment_kind(connection) is None
+            assert connection.execute(text("SELECT to_regclass('tia.environment')")).scalar_one() is None
+
+
+def test_0003_goes_down_and_up_again(pg_db: PgTestDatabase) -> None:
+    with pg_db.scratch() as engine:
+        migrate.upgrade(engine, environment_kind=OPERATIONAL)
+        assert migrate.current_revision(engine) == "0003"
+        migrate.downgrade(engine, "0002")
+        with engine.connect() as connection:
+            assert read_environment_kind(connection) is None
+            triggers = connection.execute(
+                text("SELECT count(*) FROM pg_trigger WHERE tgname = 'a0_environment_origin'")
+            ).scalar_one()
+        assert triggers == 0
+        migrate.upgrade(engine, environment_kind=SIMULATION)
+        with engine.connect() as connection:
+            assert read_environment_kind(connection) is SIMULATION
+
+
+# --- garde de provenance ---------------------------------------------------------------------------------------
+
+
+def test_every_guarded_table_has_the_guard_and_every_origin_column_is_guarded(pg_db: PgTestDatabase) -> None:
+    with pg_db.engine.connect() as connection:
+        guarded = {
+            row[0]
+            for row in connection.execute(
+                text(
+                    "SELECT c.relname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid "
+                    "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                    "WHERE n.nspname = 'tia' AND t.tgname = 'a0_environment_origin' AND t.tgenabled = 'O'"
+                )
+            )
+        }
+        with_origin_column = {
+            row[0]
+            for row in connection.execute(
+                text(
+                    "SELECT table_name FROM information_schema.columns "
+                    "WHERE table_schema = 'tia' AND column_name = 'data_origin'"
+                )
+            )
+        }
+    assert guarded == set(r.ENVIRONMENT_GUARDED)
+    assert with_origin_column <= guarded
+    assert "costs" not in guarded  # un appel de modèle sur entrées simulées coûte de l'argent réel
+
+
+def test_a_simulation_database_accepts_only_simulated_rows(pg_db: PgTestDatabase) -> None:
+    strategy, collector = pg_db.as_role("tia_strategy"), pg_db.as_role("tia_exec")
+    _trade_intent(strategy, "SIMULATED")
+    _symbol_spec(collector, "SIMULATED")
+    for origin in ("XM_DEMO", "EXTERNAL_HISTORICAL"):
+        _refused(partial(_trade_intent, strategy, origin), "base SIMULATION")
+        _refused(partial(_symbol_spec, collector, origin), "base SIMULATION")
+
+
+def test_an_operational_database_accepts_only_xm_rows(operational: PgTestDatabase) -> None:
+    strategy, collector = operational.as_role("tia_strategy"), operational.as_role("tia_exec")
+    _trade_intent(strategy, "XM_DEMO")
+    _symbol_spec(collector, "XM_DEMO")
+    for origin in ("SIMULATED", "EXTERNAL_HISTORICAL"):
+        _refused(partial(_trade_intent, strategy, origin), "base OPERATIONAL")
+        _refused(partial(_symbol_spec, collector, origin), "base OPERATIONAL")
+
+
+def test_a_row_without_a_readable_origin_is_refused(pg_db: PgTestDatabase, operational: PgTestDatabase) -> None:
+    for database in (pg_db, operational):
+        _refused(partial(_symbol_spec, database.as_role("tia_exec"), None), "provenance illisible")
+
+
+def test_the_guard_also_binds_the_owner_role(operational: PgTestDatabase) -> None:
+    owner = operational.as_role(r.OWNER_ROLE)
+    _refused(partial(_symbol_spec, owner, "SIMULATED"), "base OPERATIONAL")
+
+
+def test_costs_stay_outside_the_guard(operational: PgTestDatabase) -> None:
+    body = {"scope": "SHARED", "note": "appel de modèle sur entrées simulées : dépense réelle"}
+    with operational.as_role("tia_ops").begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO tia.costs (cost_id, scope, category, period_start, period_end, amount_usd, payload, "
+                "payload_sha256) VALUES (gen_random_uuid(), 'SHARED', 'AI_MODEL', :at, :at, 0.01, :payload, :sha)"
+            ),
+            {"at": NOW, **_payload(body)},
+        )
+
+
+# --- refus de démarrer --------------------------------------------------------------------------------------------
+
+
+def test_a_service_refuses_to_start_on_a_database_of_the_other_kind(
+    pg_db: PgTestDatabase, operational: PgTestDatabase
+) -> None:
+    assert check_startup(operational.engine, DataOrigin.XM_DEMO) is OPERATIONAL
+    assert check_startup(pg_db.engine, DataOrigin.SIMULATED) is SIMULATION
+    with pytest.raises(EnvironmentStartupRefusedError, match="OPERATIONAL"):
+        check_startup(operational.engine, DataOrigin.SIMULATED)
+    with pytest.raises(EnvironmentStartupRefusedError, match="SIMULATION"):
+        check_startup(pg_db.engine, DataOrigin.XM_DEMO)
+    with pytest.raises(EnvironmentStartupRefusedError):
+        check_startup(operational.engine, DataOrigin.EXTERNAL_HISTORICAL)
+
+
+def test_a_database_without_a_kind_refuses_every_service(pg_db: PgTestDatabase) -> None:
+    with pg_db.scratch() as engine:
+        migrate.upgrade(engine, "0002")
+        for origin in (DataOrigin.XM_DEMO, DataOrigin.SIMULATED):
+            with pytest.raises(EnvironmentStartupRefusedError, match="sans type"):
+                check_startup(engine, origin)

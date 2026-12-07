@@ -16,12 +16,15 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
 from tests.pg_support import PgTestDatabase
+from traderia.core.provenance import EnvironmentKind
 from traderia.storage.db import migrate
 from traderia.storage.db import roles as r
 
 pytestmark = pytest.mark.integration
 
 NOW = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
+
+SIMULATION = EnvironmentKind.SIMULATION
 
 
 def refused(engine: Engine, sql: str, params: dict[str, Any] | None = None) -> str:
@@ -174,7 +177,12 @@ def _trade_intent(engine: Engine, *, mode: str = "DEMO", origin: str = "XM_DEMO"
 
 
 def test_schema_is_a_second_lock_on_real_mode(pg_db: PgTestDatabase) -> None:
-    strategy = pg_db.as_role("tia_strategy")
+    # base OPERATIONAL : la garde d'environnement (0003) y laisse passer XM_REAL, c'est la 0001 qui le refuse
+    with pg_db.child(kind=EnvironmentKind.OPERATIONAL) as operational:
+        _second_lock_on_real_mode(operational.as_role("tia_strategy"))
+
+
+def _second_lock_on_real_mode(strategy: Engine) -> None:
     _trade_intent(strategy)
     with pytest.raises(DBAPIError, match="check constraint"):
         _trade_intent(strategy, mode="REAL")
@@ -286,9 +294,9 @@ def test_a_service_writes_only_its_own_state_row(pg_db: PgTestDatabase) -> None:
 def test_migrations_go_up_down_and_up_again_and_are_idempotent(pg_db: PgTestDatabase) -> None:
     with pg_db.scratch() as engine:
         assert migrate.current_revision(engine) is None
-        migrate.upgrade(engine)
-        migrate.upgrade(engine)  # sans effet
-        assert migrate.current_revision(engine) == "0002"
+        migrate.upgrade(engine, environment_kind=SIMULATION)
+        migrate.upgrade(engine, environment_kind=SIMULATION)  # sans effet
+        assert migrate.current_revision(engine) == "0003"
         with engine.begin() as connection:  # base peuplée avant la descente
             connection.execute(text("INSERT INTO tia.intents (intent_id, kind) VALUES (gen_random_uuid(), 'trade')"))
         migrate.downgrade(engine, "base")
@@ -299,8 +307,8 @@ def test_migrations_go_up_down_and_up_again_and_are_idempotent(pg_db: PgTestData
                 text("SELECT count(*) FROM pg_roles WHERE rolname = ANY(:roles)"), {"roles": list(r.SERVICE_ROLES)}
             ).scalar_one()
         assert schemas == [] and kept == len(r.SERVICE_ROLES)  # rôles de grappe conservés
-        migrate.upgrade(engine)
-        assert migrate.current_revision(engine) == "0002"
+        migrate.upgrade(engine, environment_kind=SIMULATION)
+        assert migrate.current_revision(engine) == "0003"
 
 
 def test_a_failed_migration_leaves_nothing_behind(pg_db: PgTestDatabase) -> None:
@@ -308,7 +316,7 @@ def test_a_failed_migration_leaves_nothing_behind(pg_db: PgTestDatabase) -> None
         with engine.begin() as connection:  # obstacle : un schéma tia préexistant fait échouer la migration
             connection.execute(text("CREATE SCHEMA tia"))
         with pytest.raises(DBAPIError, match="already exists"):
-            migrate.upgrade(engine)
+            migrate.upgrade(engine, environment_kind=SIMULATION)
         assert migrate.current_revision(engine) is None
         with engine.connect() as connection:
             assert connection.execute(text("SELECT count(*) FROM pg_namespace WHERE nspname = 'lab'")).scalar_one() == 0
