@@ -82,3 +82,22 @@ uv run traderia config check
 
 Commandes `traderia db` (`secrets-init`, `up`, `stop`, `status`, `migrate`, `backup`, `restore`, `verify`, `checkpoint`,
 `ckpt-keygen`, `import-chain`) : voir `postgresql.md`. Aucun mot de passe en argument ni dans git.
+
+## Modèles d'IA (jalon 3.1, ADR 0037)
+
+```powershell
+uv run traderia models check --registry config\models\registry.yaml --budget config\models\budget.yaml
+uv run traderia models list --registry config\models\registry.yaml
+```
+
+- `models check` charge le registre et la politique de budgets et vérifie leur cohérence, **hors ligne**. Il ne fait
+  aucun appel à un fournisseur et ne lit aucun secret. Code de sortie 1 si la passerelle refuserait de démarrer
+  (modèle distant sans prix, fichier non conforme aux contrats).
+- Il affiche aussi des avertissements à examiner :
+  - date de connaissance inconnue : l'évaluation historique est alors refusée ;
+  - rôle sans modèle actif ;
+  - données de compte ou conversations transmises hors du poste.
+- `models list` affiche, pour chaque modèle : statut, emplacement (local ou distant), rôles, classes de données, date
+  de connaissance, prix et repli.
+- Les clés des fournisseurs se saisissent avec `traderia vault set <secret_ref>`. Le registre ne contient que leur nom.
+- Exemples : `config/models/*.example.yaml`. Fonctionnement : `docs/intelligence/passerelle-modeles.md`.

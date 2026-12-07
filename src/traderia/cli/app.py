@@ -23,6 +23,7 @@ from cryptography.hazmat.primitives.serialization import (
     load_pem_private_key,
 )
 
+from traderia.cli.models import models_app
 from traderia.config import (
     ConfigError,
     DocumentRefusedError,
@@ -68,6 +69,7 @@ config_app = typer.Typer(no_args_is_help=True, help="Configurations sans secret.
 for name, sub in (("keys", keys_app), ("doc", doc_app), ("vault", vault_app), ("audit", audit_app)):
     app.add_typer(sub, name=name)
 app.add_typer(config_app, name="config")
+app.add_typer(models_app, name="models")
 
 
 def ask_secret(prompt: str) -> str:

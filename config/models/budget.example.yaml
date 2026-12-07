@@ -1,0 +1,22 @@
+# Budgets d'IA (ADR 0037 § 4) — EXEMPLE. Montants en USD, réservés avant chaque appel : alerte à 80 %, refus à 100 %.
+#
+# Coûts de fonctionnement, distincts du capital de 100 USD de chaque expérience de trading et de son budget de perte.
+# Les plafonds portent sur tous les modèles et fournisseurs confondus ; les jours sont des jours UTC. Les budgets des
+# expériences du laboratoire viennent de leur préenregistrement (ExperimentSpec.model_budget_usd), pas de ce fichier.
+# Valeurs d'exemple, à fixer par le propriétaire.
+
+policy_version: 1
+per_request_max_usd: "0.50"
+global_daily_usd: "5.00"
+per_role_daily_usd:
+  TRADE_DECISION: "2.00"
+  POSITION_MANAGEMENT: "1.00"
+  NEWS_TRIAGE: "0.50"
+  MARKET_SCAN: "0.50"
+  RESEARCH: "1.50"
+  EVALUATION: "1.00"
+per_experiment_daily_usd:
+  trader-a: "1.50"
+  trader-b: "1.50"
+  trader-c: "1.50"
+shadow_daily_usd: "0.50"

@@ -26,8 +26,6 @@ dependencies = [
 mt5 = ["MetaTrader5>=5.0.5640; sys_platform == 'win32'", "keyring>=25; sys_platform == 'win32'", "pywin32>=306; sys_platform == 'win32'"]
 # Laboratoire de recherche (lot 2)
 lab = ["numpy>=2", "pandas>=2.2", "scipy>=1.14", "statsmodels>=0.14", "scikit-learn>=1.5"]
-# Passerelle de modèles (lot 3)
-models = ["anthropic>=0.40", "openai>=1.50", "google-genai>=1.0"]
 
 [project.scripts]
 traderia = "traderia.cli:main"
@@ -132,6 +130,24 @@ source_modules = ["traderia.agent", "traderia.lab", "traderia.strategies"]
 forbidden_modules = ["traderia.mt5", "traderia.vault", "traderia.control", "traderia.notify"]
 
 [[tool.importlinter.contracts]]
+name = "L'agent passe par les ports du noyau : ni laboratoire, ni passerelle de modèles, ni sources (ADR 0037)"
+type = "forbidden"
+source_modules = ["traderia.agent"]
+forbidden_modules = ["traderia.lab", "traderia.models_gateway", "traderia.sources"]
+
+[[tool.importlinter.contracts]]
+name = "La passerelle de modèles et les sources ne touchent ni au contrôle, ni au connecteur, ni à l'agent, ni au coffre-fort, ni au laboratoire (ADR 0037)"
+type = "forbidden"
+source_modules = ["traderia.models_gateway", "traderia.sources"]
+forbidden_modules = ["traderia.control", "traderia.mt5", "traderia.agent", "traderia.vault", "traderia.lab"]
+
+[[tool.importlinter.contracts]]
+name = "Le laboratoire appelle les modèles par le port du noyau, jamais la passerelle directement (ADR 0037)"
+type = "forbidden"
+source_modules = ["traderia.lab"]
+forbidden_modules = ["traderia.models_gateway"]
+
+[[tool.importlinter.contracts]]
 name = "Le contrôle ne dépend ni de l'IA ni du connecteur"
 type = "forbidden"
 source_modules = ["traderia.control"]
@@ -140,11 +156,12 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "Seuls le connecteur, le contrôle, la CLI, les notifications, la passerelle de modèles et les sources lisent le coffre-fort"
+name = "Seuls le connecteur, le contrôle, la CLI et les notifications lisent le coffre-fort ; la passerelle reçoit un SecretStore"
 type = "forbidden"
 source_modules = [
     "traderia.core", "traderia.config", "traderia.storage", "traderia.observability", "traderia.strategies",
     "traderia.cycles", "traderia.api", "traderia.agent", "traderia.lab", "traderia.collect",
+    "traderia.models_gateway", "traderia.sources",
 ]
 forbidden_modules = ["traderia.vault"]
 

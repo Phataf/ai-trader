@@ -1,4 +1,43 @@
 {
+  "$defs": {
+    "ModelCapabilities": {
+      "additionalProperties": false,
+      "description": "Capacités déclarées d'un modèle ; le routeur refuse une requête qui en exige une absente.",
+      "properties": {
+        "max_context_tokens": {
+          "exclusiveMinimum": 0,
+          "title": "Max Context Tokens",
+          "type": "integer"
+        },
+        "max_output_tokens": {
+          "exclusiveMinimum": 0,
+          "title": "Max Output Tokens",
+          "type": "integer"
+        },
+        "prompt_caching": {
+          "default": false,
+          "title": "Prompt Caching",
+          "type": "boolean"
+        },
+        "structured_output": {
+          "default": false,
+          "title": "Structured Output",
+          "type": "boolean"
+        },
+        "tool_use": {
+          "default": false,
+          "title": "Tool Use",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "max_context_tokens",
+        "max_output_tokens"
+      ],
+      "title": "ModelCapabilities",
+      "type": "object"
+    }
+  },
   "additionalProperties": false,
   "properties": {
     "allowed_data_classes": {
@@ -7,6 +46,7 @@
           "PUBLIC_MARKET",
           "EXTERNAL_NEWS",
           "INTERNAL_STRATEGY",
+          "LAB_KNOWLEDGE",
           "ACCOUNT_STATE",
           "OWNER_CONVERSATION"
         ],
@@ -34,16 +74,46 @@
       "title": "Allowed Roles",
       "type": "array"
     },
+    "base_url": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Base Url"
+    },
+    "capabilities": {
+      "$ref": "#/$defs/ModelCapabilities"
+    },
     "endpoint_family": {
       "enum": [
         "anthropic",
         "openai_compatible",
         "google",
         "local",
-        "internal"
+        "internal",
+        "fake"
       ],
       "title": "Endpoint Family",
       "type": "string"
+    },
+    "fallback_model_ref": {
+      "anyOf": [
+        {
+          "pattern": "^[a-z0-9\\-]+/[A-Za-z0-9._:\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Fallback Model Ref"
     },
     "kind": {
       "enum": [
@@ -64,28 +134,20 @@
           "type": "null"
         }
       ],
-      "default": null,
       "title": "Knowledge Cutoff"
-    },
-    "max_context_tokens": {
-      "anyOf": [
-        {
-          "exclusiveMinimum": 0,
-          "type": "integer"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Max Context Tokens"
     },
     "model_ref": {
       "pattern": "^[a-z0-9\\-]+/[A-Za-z0-9._:\\-]+$",
       "title": "Model Ref",
       "type": "string"
     },
-    "monthly_budget_usd": {
+    "notes": {
+      "default": "",
+      "maxLength": 500,
+      "title": "Notes",
+      "type": "string"
+    },
+    "price_cached_input_per_mtok_usd": {
       "anyOf": [
         {
           "minimum": 0.0,
@@ -96,13 +158,7 @@
         }
       ],
       "default": "0",
-      "title": "Monthly Budget Usd"
-    },
-    "notes": {
-      "default": "",
-      "maxLength": 500,
-      "title": "Notes",
-      "type": "string"
+      "title": "Price Cached Input Per Mtok Usd"
     },
     "price_input_per_mtok_usd": {
       "anyOf": [
@@ -137,10 +193,17 @@
       "title": "Provider",
       "type": "string"
     },
+    "provider_model_id": {
+      "maxLength": 120,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._:/@\\-]+$",
+      "title": "Provider Model Id",
+      "type": "string"
+    },
     "secret_ref": {
       "anyOf": [
         {
-          "pattern": "^[a-z0-9_.\\-]+$",
+          "pattern": "^[a-z0-9][a-z0-9.\\-]{2,80}$",
           "type": "string"
         },
         {
@@ -164,11 +227,14 @@
   "required": [
     "model_ref",
     "provider",
+    "provider_model_id",
     "kind",
     "endpoint_family",
     "status",
     "allowed_roles",
-    "allowed_data_classes"
+    "allowed_data_classes",
+    "capabilities",
+    "knowledge_cutoff"
   ],
   "title": "ModelRegistryEntry",
   "type": "object"

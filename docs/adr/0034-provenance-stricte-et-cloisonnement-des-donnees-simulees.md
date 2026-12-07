@@ -1,7 +1,8 @@
 # ADR 0034 — Provenance stricte : étiquetage honnête et cloisonnement des données simulées
 
 Statut : **acceptée** le 2026-12-06 par le propriétaire (principe validé, exigences complémentaires intégrées au § 7
-et tracées au § 8). Proposée le même jour par la session de coordination.
+et tracées au § 8). Proposée le même jour par la session de coordination. Précision du § 4 validée par le propriétaire
+le 2026-12-07 (données de marché simulées et exécution simulée d'un backtest).
 
 Complète les ADR 0006 (séparation démo et réel), 0010 (provenance obligatoire), 0022 (évolution des contrats) et 0026
 (double verrou du réel).
@@ -81,6 +82,17 @@ Les types du port ne suffisent donc pas sans évolution contractuelle : l'étiqu
   état de régime dont une entrée est `SIMULATED` ne peut pas conclure (`SUPPORTED`, `VALIDATED`).
 - Un test d'intégration (PostgreSQL) prouve qu'une ligne `SIMULATED` n'entre ni dans les statistiques prospectives
   ni dans les preuves d'un certificat, même lorsqu'elle partage symbole, stratégie et période avec des lignes XM.
+- **Précision du 2026-12-07 (propriétaire)** : les données de marché simulées ne peuvent pas soutenir une conclusion
+  sur les marchés réels ; l'exécution simulée inhérente à un backtest reste autorisée. La règle « une entrée
+  `SIMULATED` ne conclut pas » vise donc les **données de marché** (jeux de données d'entrée), pas l'exécution
+  simulée. Conséquences :
+  - les intentions et comptes rendus produits dans un backtest sont étiquetés `SIMULATED` (provenance du port
+    d'exécution simulé, § 2), restent en mémoire ou dans une base `SIMULATION`, et n'entrent jamais dans les
+    provenances d'un résultat ;
+  - un résultat de backtest distingue explicitement la provenance de ses données de marché (la plus faible des jeux
+    de données d'entrée) et la nature simulée de son exécution ;
+  - un backtest historique, quelle que soit la provenance de ses données, ne constitue jamais une qualification
+    prospective : seules les mesures XM prospectives alimentent la porte statistique et les certificats.
 
 ### 5. Tests
 

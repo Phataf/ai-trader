@@ -1,0 +1,103 @@
+{
+  "additionalProperties": false,
+  "description": "Plafonds en USD, réservés avant chaque appel. Alerte à 80 % (``BUDGET_ALERT_FRACTION``), refus à 100 %.\n\nUn plafond porte sur la consommation **tous modèles et fournisseurs confondus** : changer de modèle ne contourne\naucun budget. Les jours sont des jours UTC de l'horloge injectée. Les budgets des expériences du laboratoire sont\nenregistrés auprès de la passerelle depuis ``ExperimentSpec.model_budget_usd`` ; une expérience non enregistrée est\nrefusée. Ces coûts sont des coûts de fonctionnement : jamais imputés au capital ni au budget de perte d'une\nexpérience de trading.",
+  "properties": {
+    "global_daily_usd": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Global Daily Usd"
+    },
+    "per_experiment_daily_usd": {
+      "patternProperties": {
+        "^[a-z0-9][a-z0-9_.\\-]+$": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "propertyNames": {
+        "maxLength": 64,
+        "minLength": 2
+      },
+      "title": "Per Experiment Daily Usd",
+      "type": "object"
+    },
+    "per_request_max_usd": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Per Request Max Usd"
+    },
+    "per_role_daily_usd": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "exclusiveMinimum": 0.0,
+            "type": "number"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      },
+      "propertyNames": {
+        "enum": [
+          "NEWS_TRIAGE",
+          "MARKET_SCAN",
+          "TRADE_DECISION",
+          "POSITION_MANAGEMENT",
+          "PERIODIC_REVIEW",
+          "RESEARCH",
+          "CONVERSATION",
+          "EVALUATION"
+        ]
+      },
+      "title": "Per Role Daily Usd",
+      "type": "object"
+    },
+    "policy_version": {
+      "minimum": 1,
+      "title": "Policy Version",
+      "type": "integer"
+    },
+    "shadow_daily_usd": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Shadow Daily Usd"
+    }
+  },
+  "required": [
+    "policy_version",
+    "per_request_max_usd",
+    "global_daily_usd"
+  ],
+  "title": "ModelBudgetPolicy",
+  "type": "object"
+}
