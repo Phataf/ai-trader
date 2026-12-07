@@ -6,8 +6,10 @@ coordination du 2026-12-07 : ``docs/reports/2026-12-07-chantier-1-proposition-00
 - ``tia.broker_budget_ceilings`` : plafonds par clé (ou par famille de clés, dernier segment ``*``), écrits par
   ``tia_ops`` depuis ``config/compliance.yaml`` au déploiement, par la seule fonction ``SECURITY DEFINER``
   ``set_broker_budget_ceiling`` (aucun droit ``INSERT`` ni ``UPDATE`` direct : la table n'est pas une table mutable
-  des services, ``roles.MUTABLE``). L'appelant ne passe que des clés : un connecteur bogué
-  ne peut pas relever un plafond. Une clé sans plafond est refusée (échec fermé).
+  des services, ``roles.MUTABLE``). Chaque changement laisse une ligne dans ``tia.broker_budget_ceiling_history``
+  (ajout seul pour tous, aucune exception) : clé, ancien et nouveau plafond et fenêtre, ``session_user``, heure de la
+  base et empreinte ``config_sha256`` de ``config/compliance.yaml``. L'appelant ne passe que des clés : un connecteur
+  bogué ne peut pas relever un plafond. Une clé sans plafond est refusée (échec fermé).
 - ``tia.connector_leases`` : un processus de connecteur par terminal (et par compte), avec un jeton de génération
   (fencing) incrémenté à chaque reprise. ``reserve_broker_budget`` refuse toute réservation dont le couple
   (processus, génération) n'est pas celui du bail courant ou dont le battement n'est pas frais : un processus figé puis
@@ -18,6 +20,9 @@ coordination du 2026-12-07 : ``docs/reports/2026-12-07-chantier-1-proposition-00
   n'admet une suppression que sous le réglage local de la purge ET sous le rôle propriétaire (celui de la fonction
   ``SECURITY DEFINER``). Risque résiduel, assumé : le propriétaire ``tia_owner`` (sans connexion, niveau
   administrateur) pourrait poser ce réglage et supprimer directement ; seul un administrateur peut endosser ce rôle.
+- Entrées bornées : au plus 16 clés par réservation (verrous pris bornés), longueurs des références bornées
+  comme dans le bail. Fonctions : ``search_path`` figé ``pg_catalog, tia, pg_temp``, toute relation qualifiée,
+  ``EXECUTE`` retiré à ``PUBLIC`` et accordé rôle par rôle (``roles.BUDGET_FUNCTION_ROLES``).
 - Verrous consultatifs : espace de noms ``broker:`` (``roles.ADVISORY_NAMESPACES``), distinct de ceux des autres
   chantiers.
 
@@ -42,13 +47,27 @@ depends_on = None
 KEY_PATTERN = r"^(system|vps|terminal|account|symbol|session):[A-Za-z0-9:._*-]{1,120}$"
 LEASE_STALE_SECONDS = 30
 MIN_RETENTION_SECONDS = 86_400
+MAX_KEYS = 16
+SHA256_PATTERN = r"^[0-9a-f]{64}$"
 
 TABLES = (
     f"""CREATE TABLE tia.broker_budget_ceilings (
     budget_key text PRIMARY KEY CHECK (budget_key ~ '{KEY_PATTERN}'),
     ceiling integer NOT NULL CHECK (ceiling > 0),
     window_seconds integer NOT NULL CHECK (window_seconds BETWEEN 1 AND 3600),
+    config_sha256 text NOT NULL CHECK (config_sha256 ~ '{SHA256_PATTERN}'),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+)""",
+    f"""CREATE TABLE tia.broker_budget_ceiling_history (
+    history_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    budget_key text NOT NULL CHECK (budget_key ~ '{KEY_PATTERN}'),
+    old_ceiling integer,
+    old_window_seconds integer,
+    new_ceiling integer NOT NULL,
+    new_window_seconds integer NOT NULL,
+    config_sha256 text NOT NULL CHECK (config_sha256 ~ '{SHA256_PATTERN}'),
+    set_by text NOT NULL,
+    set_at timestamptz NOT NULL DEFAULT clock_timestamp()
 )""",
     """CREATE TABLE tia.connector_leases (
     terminal_ref text PRIMARY KEY CHECK (length(terminal_ref) BETWEEN 1 AND 64),
@@ -61,9 +80,9 @@ TABLES = (
     f"""CREATE TABLE tia.broker_budget_reservations (
     reservation_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     budget_key text NOT NULL CHECK (budget_key ~ '{KEY_PATTERN}' AND position('*' IN budget_key) = 0),
-    vps_ref text NOT NULL,
-    terminal_ref text NOT NULL,
-    account_ref text NOT NULL,
+    vps_ref text NOT NULL CHECK (length(vps_ref) BETWEEN 1 AND 64),
+    terminal_ref text NOT NULL CHECK (length(terminal_ref) BETWEEN 1 AND 64),
+    account_ref text NOT NULL CHECK (length(account_ref) BETWEEN 1 AND 40),
     process_id uuid NOT NULL,
     generation bigint NOT NULL,
     reserved_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -75,18 +94,25 @@ TABLES = (
 
 # Ajout seul : modification et suppression refusées, sauf la purge (réglage local à sa transaction).
 APPEND_ONLY_GUARD = """CREATE FUNCTION tia.broker_budget_reservations_append_only() RETURNS trigger LANGUAGE plpgsql
-    SET search_path = pg_catalog, tia AS $$
+    SET search_path = pg_catalog, tia, pg_temp AS $$
     BEGIN
         IF TG_OP = 'DELETE' AND current_setting('tia.budget_purge', true) = 'on'
-                AND current_user = 'tia_owner' THEN
+                AND current_user = '{OWNER_ROLE}' THEN
             RETURN OLD;
         END IF;
         RAISE EXCEPTION 'tia.broker_budget_reservations : ajout seul (% refusé)', TG_OP
             USING ERRCODE = 'insufficient_privilege';
+    END $$""".replace("{OWNER_ROLE}", r.OWNER_ROLE)
+
+HISTORY_GUARD = """CREATE FUNCTION tia.broker_budget_ceiling_history_append_only() RETURNS trigger LANGUAGE plpgsql
+    SET search_path = pg_catalog, tia, pg_temp AS $$
+    BEGIN
+        RAISE EXCEPTION 'tia.broker_budget_ceiling_history : ajout seul (% refusé)', TG_OP
+            USING ERRCODE = 'insufficient_privilege';
     END $$"""
 
 ACQUIRE = """CREATE FUNCTION tia.acquire_connector_lease(p_terminal_ref text, p_account_ref text, p_process_id uuid)
-    RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, tia AS $$
+    RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, tia, pg_temp AS $$
     DECLARE
         lease tia.connector_leases%ROWTYPE;
         now_ts timestamptz := clock_timestamp();
@@ -118,7 +144,7 @@ ACQUIRE = """CREATE FUNCTION tia.acquire_connector_lease(p_terminal_ref text, p_
 )
 
 HEARTBEAT = """CREATE FUNCTION tia.heartbeat_connector_lease(p_terminal_ref text, p_process_id uuid,
-    p_generation bigint) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, tia AS $$
+    p_generation bigint) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, tia, pg_temp AS $$
     BEGIN
         UPDATE tia.connector_leases SET heartbeat_at = clock_timestamp()
             WHERE terminal_ref = p_terminal_ref AND process_id = p_process_id AND generation = p_generation;
@@ -128,7 +154,7 @@ HEARTBEAT = """CREATE FUNCTION tia.heartbeat_connector_lease(p_terminal_ref text
     END $$"""
 
 RELEASE = """CREATE FUNCTION tia.release_connector_lease(p_terminal_ref text, p_process_id uuid, p_generation bigint)
-    RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, tia AS $$
+    RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, tia, pg_temp AS $$
     BEGIN
         UPDATE tia.connector_leases SET heartbeat_at = '-infinity'
             WHERE terminal_ref = p_terminal_ref AND process_id = p_process_id AND generation = p_generation;
@@ -136,7 +162,7 @@ RELEASE = """CREATE FUNCTION tia.release_connector_lease(p_terminal_ref text, p_
 
 RESERVE = """CREATE FUNCTION tia.reserve_broker_budget(p_keys text[], p_vps_ref text, p_terminal_ref text,
     p_account_ref text, p_process_id uuid, p_generation bigint, p_connector_wall_at timestamptz)
-    RETURNS double precision LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, tia AS $$
+    RETURNS double precision LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, tia, pg_temp AS $$
     DECLARE
         lease tia.connector_leases%ROWTYPE;
         now_ts timestamptz := clock_timestamp();
@@ -148,6 +174,9 @@ RESERVE = """CREATE FUNCTION tia.reserve_broker_budget(p_keys text[], p_vps_ref 
     BEGIN
         IF p_keys IS NULL OR cardinality(p_keys) = 0 THEN
             RAISE EXCEPTION 'aucune clé de budget' USING ERRCODE = 'invalid_parameter_value';
+        END IF;
+        IF cardinality(p_keys) > {MAX_KEYS} THEN
+            RAISE EXCEPTION 'trop de clés de budget (au plus {MAX_KEYS})' USING ERRCODE = 'invalid_parameter_value';
         END IF;
         SELECT * INTO lease FROM tia.connector_leases WHERE terminal_ref = p_terminal_ref FOR SHARE;
         IF NOT FOUND OR lease.process_id <> p_process_id OR lease.generation <> p_generation
@@ -186,12 +215,10 @@ RESERVE = """CREATE FUNCTION tia.reserve_broker_budget(p_keys text[], p_vps_ref 
             SELECT DISTINCT unnest(p_keys), p_vps_ref, p_terminal_ref, p_account_ref, p_process_id, p_generation,
                 now_ts, p_connector_wall_at;
         RETURN 0;
-    END $$""".replace("{LEASE_STALE_SECONDS}", str(LEASE_STALE_SECONDS)).replace(
-    "{MIN_RETENTION_SECONDS}", str(MIN_RETENTION_SECONDS)
-)
+    END $$""".replace("{LEASE_STALE_SECONDS}", str(LEASE_STALE_SECONDS)).replace("{MAX_KEYS}", str(MAX_KEYS))
 
 PURGE = """CREATE FUNCTION tia.purge_broker_budget_reservations(p_retention_seconds integer) RETURNS bigint
-    LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, tia AS $$
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, tia, pg_temp AS $$
     DECLARE
         removed bigint;
     BEGIN
@@ -208,13 +235,29 @@ PURGE = """CREATE FUNCTION tia.purge_broker_budget_reservations(p_retention_seco
     "{MIN_RETENTION_SECONDS}", str(MIN_RETENTION_SECONDS)
 )
 
-SET_CEILING = """CREATE FUNCTION tia.set_broker_budget_ceiling(p_key text, p_ceiling integer, p_window_seconds integer)
-    RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, tia AS $$
-        INSERT INTO tia.broker_budget_ceilings (budget_key, ceiling, window_seconds)
-        VALUES (p_key, p_ceiling, p_window_seconds)
-        ON CONFLICT (budget_key) DO UPDATE SET ceiling = EXCLUDED.ceiling,
-            window_seconds = EXCLUDED.window_seconds, updated_at = clock_timestamp()
-    $$"""
+SET_CEILING = """CREATE FUNCTION tia.set_broker_budget_ceiling(p_key text, p_ceiling integer, p_window_seconds integer,
+    p_config_sha256 text) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path = pg_catalog, tia, pg_temp AS $$
+    DECLARE
+        current tia.broker_budget_ceilings%ROWTYPE;
+    BEGIN
+        PERFORM pg_advisory_xact_lock(hashtextextended('broker:ceiling:' || p_key, 0));
+        SELECT * INTO current FROM tia.broker_budget_ceilings WHERE budget_key = p_key FOR UPDATE;
+        IF FOUND AND current.ceiling = p_ceiling AND current.window_seconds = p_window_seconds
+                AND current.config_sha256 = p_config_sha256 THEN
+            RETURN false;  -- aucun changement : aucune ligne d'historique
+        END IF;
+        INSERT INTO tia.broker_budget_ceilings (budget_key, ceiling, window_seconds, config_sha256)
+            VALUES (p_key, p_ceiling, p_window_seconds, p_config_sha256)
+            ON CONFLICT (budget_key) DO UPDATE SET ceiling = EXCLUDED.ceiling,
+                window_seconds = EXCLUDED.window_seconds, config_sha256 = EXCLUDED.config_sha256,
+                updated_at = clock_timestamp();
+        INSERT INTO tia.broker_budget_ceiling_history (budget_key, old_ceiling, old_window_seconds, new_ceiling,
+                new_window_seconds, config_sha256, set_by)
+            VALUES (p_key, current.ceiling, current.window_seconds, p_ceiling, p_window_seconds, p_config_sha256,
+                session_user);
+        RETURN true;
+    END $$"""
 
 SIGNATURES = {
     "acquire_connector_lease": "text, text, uuid",
@@ -222,7 +265,7 @@ SIGNATURES = {
     "release_connector_lease": "text, uuid, bigint",
     "reserve_broker_budget": "text[], text, text, text, uuid, bigint, timestamptz",
     "purge_broker_budget_reservations": "integer",
-    "set_broker_budget_ceiling": "text, integer, integer",
+    "set_broker_budget_ceiling": "text, integer, integer, text",
 }
 
 
@@ -238,6 +281,15 @@ def upgrade() -> None:
     op.execute(
         "CREATE TRIGGER append_only_truncate BEFORE TRUNCATE ON tia.broker_budget_reservations "
         "FOR EACH STATEMENT EXECUTE FUNCTION tia.broker_budget_reservations_append_only()"
+    )
+    op.execute(HISTORY_GUARD)
+    op.execute(
+        "CREATE TRIGGER append_only BEFORE UPDATE OR DELETE ON tia.broker_budget_ceiling_history "
+        "FOR EACH ROW EXECUTE FUNCTION tia.broker_budget_ceiling_history_append_only()"
+    )
+    op.execute(
+        "CREATE TRIGGER append_only_truncate BEFORE TRUNCATE ON tia.broker_budget_ceiling_history "
+        "FOR EACH STATEMENT EXECUTE FUNCTION tia.broker_budget_ceiling_history_append_only()"
     )
     for statement in (ACQUIRE, HEARTBEAT, RELEASE, RESERVE, PURGE, SET_CEILING):
         op.execute(statement)
@@ -257,6 +309,8 @@ def downgrade() -> None:
         op.execute(f"DROP FUNCTION tia.{name}({arguments})")
     op.execute("DROP TABLE tia.broker_budget_reservations")
     op.execute("DROP FUNCTION tia.broker_budget_reservations_append_only()")
+    op.execute("DROP TABLE tia.broker_budget_ceiling_history")
+    op.execute("DROP FUNCTION tia.broker_budget_ceiling_history_append_only()")
     op.execute("DROP TABLE tia.connector_leases")
     op.execute("DROP TABLE tia.broker_budget_ceilings")
     op.execute("RESET ROLE")

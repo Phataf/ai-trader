@@ -1,4 +1,4 @@
-"""Budgets de requêtes du courtier partagés et bail du connecteur, en PostgreSQL (migration 0007, numéro provisoire 0004).
+"""Budgets de requêtes du courtier partagés et bail du connecteur, en PostgreSQL (migration 0007).
 
 - ``ConnectorLease`` : prise, battement et libération du bail d'un terminal ; rend le jeton de génération (fencing).
 - ``PgSharedBudget`` : implémente le port ``SharedBudget`` du connecteur (``traderia.mt5.rate_limit``, par typage
@@ -7,17 +7,21 @@
   relever un plafond). Base injoignable, bail perdu, battement périmé ou clé sans plafond :
   ``SharedBudgetUnavailableError`` (absence de transmission certaine : l'appel au terminal n'a pas lieu).
 - ``sync_ceilings`` (``tia_ops``, au déploiement) : écrit les plafonds de ``config/compliance.yaml`` pour un VPS, ses
-  terminaux et ses comptes.
+  terminaux et ses comptes, avec l'empreinte du fichier (``compliance_sha256``) ; chaque changement laisse une ligne
+  dans ``tia.broker_budget_ceiling_history`` (qui, quand, depuis quelle configuration).
 - ``purge_reservations`` (``tia_ops``) : retire les réservations plus vieilles que la rétention (14 jours calendaires
   par défaut, jamais moins de 24 h). Le rapport « dans les débits » (AC1-29) se calcule avant toute purge.
 """
 
 from __future__ import annotations
 
+import hashlib
+import re
 import threading
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import Final
 from uuid import UUID
 
@@ -32,6 +36,8 @@ from traderia.observability.logging import get_logger
 DEFAULT_RETENTION_DAYS: Final = 14
 MIN_RETENTION_SECONDS: Final = 86_400
 WINDOW_SECONDS: Final = 60
+MAX_KEYS: Final = 16  # borne de ``tia.reserve_broker_budget``
+_SHA256: Final = re.compile(r"[0-9a-f]{64}")
 
 _log = get_logger(__name__)
 
@@ -155,15 +161,26 @@ def ceiling_rows(
     return rows
 
 
-def sync_ceilings(engine: Engine, rows: Mapping[str, tuple[int, int]]) -> None:
+def compliance_sha256(path: Path) -> str:
+    """Empreinte SHA-256 des octets du fichier de conformité dont les plafonds sont tirés."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def sync_ceilings(engine: Engine, rows: Mapping[str, tuple[int, int]], *, config_sha256: str) -> int:
     """Écrit ou met à jour les plafonds (rôle ``tia_ops``, fonction ``set_broker_budget_ceiling``), en une
-    transaction."""
+    transaction ; rend le nombre de plafonds changés (chacun laisse une ligne d'historique)."""
+    if not _SHA256.fullmatch(config_sha256):
+        raise ValueError("empreinte de configuration invalide (SHA-256 hexadécimal attendu)")
+    changed = 0
     with engine.begin() as connection:
         for key, (ceiling, window) in sorted(rows.items()):
-            connection.execute(
-                text("SELECT tia.set_broker_budget_ceiling(:key, :ceiling, :window)"),
-                {"key": key, "ceiling": ceiling, "window": window},
+            changed += bool(
+                connection.execute(
+                    text("SELECT tia.set_broker_budget_ceiling(:key, :ceiling, :window, :sha)"),
+                    {"key": key, "ceiling": ceiling, "window": window, "sha": config_sha256},
+                ).scalar_one()
             )
+    return changed
 
 
 def purge_reservations(engine: Engine, *, retention_days: int = DEFAULT_RETENTION_DAYS) -> int:

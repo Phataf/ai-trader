@@ -1,8 +1,9 @@
-"""Budgets de requêtes partagés et bail du connecteur (migration 0007, numéro provisoire 0004).
+"""Budgets de requêtes partagés et bail du connecteur (migration 0007).
 
 Le bail porte un jeton de génération : un processus figé puis réveillé après une reprise ne réserve plus rien. Les
 plafonds viennent de la base, jamais de l'appelant ; une clé sans plafond est refusée. Les réservations sont en ajout
-seul ; seule la fonction de purge en retire, au-delà d'une rétention d'au moins 24 h.
+seul ; seule la fonction de purge en retire, au-delà d'une rétention d'au moins 24 h. Chaque changement de plafond
+laisse une ligne d'historique (ajout seul pour tous) avec l'empreinte de la configuration.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import threading
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from sqlalchemy import Engine, create_engine, text
@@ -23,12 +25,15 @@ from traderia.core.contracts.enums import RequestCategory
 from traderia.core.ports import BrokerDisconnectedError
 from traderia.core.provenance import EnvironmentKind
 from traderia.mt5.rate_limit import BudgetScope, RateLimiter
+from traderia.storage.db import roles as r
 from traderia.storage.db.budget import (
+    MAX_KEYS,
     ConnectorLease,
     LeaseError,
     PgSharedBudget,
     SharedBudgetUnavailableError,
     ceiling_rows,
+    compliance_sha256,
     purge_reservations,
     sync_ceilings,
 )
@@ -36,6 +41,8 @@ from traderia.storage.db.budget import (
 pytestmark = pytest.mark.integration
 
 AT = datetime(2027, 3, 10, 9, 0, tzinfo=UTC)
+CONFIG_SHA = compliance_sha256(Path(__file__).resolve().parents[2] / "config" / "compliance.yaml")
+OTHER_SHA = "0" * 64
 
 
 @pytest.fixture(params=[EnvironmentKind.SIMULATION, EnvironmentKind.OPERATIONAL], ids=lambda k: k.value)
@@ -48,8 +55,8 @@ def lease(db: PgTestDatabase, terminal: str = "term-a", account: str = "xm-demo-
     return ConnectorLease(db.as_role("tia_exec"), terminal, account, uuid.uuid4())
 
 
-def ceilings(db: PgTestDatabase, rows: dict[str, tuple[int, int]]) -> None:
-    sync_ceilings(db.as_role("tia_ops"), rows)
+def ceilings(db: PgTestDatabase, rows: dict[str, tuple[int, int]], sha: str = CONFIG_SHA) -> int:
+    return sync_ceilings(db.as_role("tia_ops"), rows, config_sha256=sha)
 
 
 def keys(terminal: str = "term-a", account: str = "xm-demo-a") -> dict[str, int]:
@@ -277,3 +284,115 @@ def test_purge_removes_only_rows_older_than_the_retention(db: PgTestDatabase) ->
     _refused(ops, "SELECT tia.purge_broker_budget_reservations(3600)")
     assert purge_reservations(ops) == 1  # 14 jours par défaut
     assert count(db) == 3
+
+
+# -------------------------------------------------------------------------------------- historique des plafonds
+
+
+def history(db: PgTestDatabase) -> list[tuple[object, ...]]:
+    with db.engine.connect() as connection:
+        return [
+            tuple(row)
+            for row in connection.execute(
+                text(
+                    "SELECT budget_key, old_ceiling, old_window_seconds, new_ceiling, new_window_seconds, "
+                    "config_sha256, set_by <> '' FROM tia.broker_budget_ceiling_history ORDER BY history_id"
+                )
+            )
+        ]
+
+
+def test_every_ceiling_change_leaves_a_history_row_with_the_config_fingerprint(db: PgTestDatabase) -> None:
+    assert ceilings(db, DEFAULT_CEILINGS) == len(DEFAULT_CEILINGS)
+    first = history(db)
+    assert len(first) == len(DEFAULT_CEILINGS)
+    assert all(row[1] is None and row[5] == CONFIG_SHA and row[6] for row in first)
+    assert ceilings(db, DEFAULT_CEILINGS) == 0  # rien de changé : aucune ligne
+    assert history(db) == first
+    raised = {**DEFAULT_CEILINGS, "terminal:term-a:HISTORY": (50, 30)}
+    assert ceilings(db, raised, OTHER_SHA) == len(DEFAULT_CEILINGS)  # nouvelle configuration : chaque clé tracée
+    changed = [row for row in history(db)[len(first) :] if row[0] == "terminal:term-a:HISTORY"]
+    assert changed == [("terminal:term-a:HISTORY", 3, 60, 50, 30, OTHER_SHA, True)]
+    with pytest.raises(ValueError, match="empreinte"):
+        sync_ceilings(db.as_role("tia_ops"), DEFAULT_CEILINGS, config_sha256="not-a-sha")
+
+
+def test_the_ceiling_history_is_append_only_for_everyone(db: PgTestDatabase) -> None:
+    ceilings(db, DEFAULT_CEILINGS)
+    insert = (
+        "INSERT INTO tia.broker_budget_ceiling_history (budget_key, new_ceiling, new_window_seconds, config_sha256, "
+        "set_by) VALUES ('system:TRADE', 1000, 60, repeat('0', 64), 'x')"
+    )
+    for role in r.SERVICE_ROLES:
+        engine = db.as_role(role)
+        _refused(engine, insert)
+        _refused(engine, "UPDATE tia.broker_budget_ceiling_history SET new_ceiling = 1000")
+        _refused(engine, "DELETE FROM tia.broker_budget_ceiling_history")
+        _refused(engine, "TRUNCATE tia.broker_budget_ceiling_history")
+    _refused(db.engine, "UPDATE tia.broker_budget_ceiling_history SET new_ceiling = 1000")  # même le propriétaire
+    _refused(db.engine, "DELETE FROM tia.broker_budget_ceiling_history")
+    _refused(db.engine, "TRUNCATE tia.broker_budget_ceiling_history")
+    assert len(history(db)) == len(DEFAULT_CEILINGS)
+
+
+@pytest.mark.parametrize(
+    ("key", "ceiling", "window"),
+    [
+        ("system:HISTORY", 0, 60),
+        ("system:HISTORY", -1, 60),
+        ("system:HISTORY", 10, 0),
+        ("system:HISTORY", 10, 3601),
+        ("bogus:HISTORY", 10, 60),
+        ("system:HISTORY; DROP", 10, 60),
+    ],
+)
+def test_out_of_bounds_ceilings_are_refused(db: PgTestDatabase, key: str, ceiling: int, window: int) -> None:
+    with pytest.raises(DBAPIError):
+        ceilings(db, {key: (ceiling, window)})
+    assert history(db) == []
+
+
+def test_each_budget_function_is_executable_only_by_its_roles(db: PgTestDatabase) -> None:
+    with db.engine.connect() as connection:
+        rows = connection.execute(
+            text(
+                "SELECT p.proname, has_function_privilege(:role, p.oid, 'EXECUTE') FROM pg_proc p "
+                "JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'tia' AND p.proname = ANY(:names)"
+            ).bindparams(role="public", names=list(r.BUDGET_FUNCTION_ROLES)),
+        ).all()
+        assert sorted(name for name, _ in rows) == sorted(r.BUDGET_FUNCTION_ROLES)
+        assert not any(allowed for _, allowed in rows)  # PUBLIC : rien
+        matrix = {
+            (role, name): bool(allowed)
+            for role in r.SERVICE_ROLES
+            for name, allowed in connection.execute(
+                text(
+                    "SELECT p.proname, has_function_privilege(:role, p.oid, 'EXECUTE') FROM pg_proc p "
+                    "JOIN pg_namespace n ON n.oid = p.pronamespace "
+                    "WHERE n.nspname = 'tia' AND p.proname = ANY(:names)"
+                ),
+                {"role": role, "names": list(r.BUDGET_FUNCTION_ROLES)},
+            )
+        }
+    assert matrix == {
+        (role, name): role in roles for role in r.SERVICE_ROLES for name, roles in r.BUDGET_FUNCTION_ROLES.items()
+    }
+    assert not matrix["tia_exec", "purge_broker_budget_reservations"]
+    assert not matrix["tia_exec", "set_broker_budget_ceiling"]
+    assert not matrix["tia_ops", "reserve_broker_budget"] and not matrix["tia_ops", "acquire_connector_lease"]
+    for role in ("tia_agent", "tia_strategy", "tia_lab", "tia_ui", "tia_control"):
+        assert not any(matrix[role, name] for name in r.BUDGET_FUNCTION_ROLES)
+
+
+def test_reservation_inputs_are_bounded(db: PgTestDatabase) -> None:
+    many = {f"symbol:xm-demo-a:HISTORY:S{i}": 1 for i in range(MAX_KEYS + 1)}
+    ceilings(db, {**DEFAULT_CEILINGS, "symbol:xm-demo-a:HISTORY:*": (100, 60)})
+    holder = lease(db)
+    holder.acquire()
+    with pytest.raises(SharedBudgetUnavailableError):  # au plus MAX_KEYS clés : verrous pris bornés
+        PgSharedBudget(holder, "vps-1").reserve(many, AT)
+    with pytest.raises(SharedBudgetUnavailableError):  # référence démesurée : refusée par la table
+        PgSharedBudget(holder, "v" * 65).reserve(keys(), AT)
+    assert count(db) == 0
+    PgSharedBudget(holder, "vps-1").reserve(dict(list(many.items())[:MAX_KEYS]), AT)
+    assert count(db) == MAX_KEYS

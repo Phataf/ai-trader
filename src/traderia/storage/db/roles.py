@@ -246,9 +246,15 @@ def lab_insert_roles(table: str) -> tuple[str, ...]:
 # --- budgets de requêtes du courtier et bail du connecteur (migration 0007, chantier 1) ------------------------------
 # Constantes propres à la 0007 (les précédentes restent figées). Aucun service n'écrit directement les réservations ni
 # les baux : tout passe par des fonctions ``SECURITY DEFINER`` ; aucun DELETE direct, la purge est une fonction.
-BUDGET_TABLES: Final[tuple[str, ...]] = ("broker_budget_ceilings", "connector_leases", "broker_budget_reservations")
+BUDGET_TABLES: Final[tuple[str, ...]] = (
+    "broker_budget_ceilings",
+    "broker_budget_ceiling_history",
+    "connector_leases",
+    "broker_budget_reservations",
+)
 BUDGET_TABLE_GRANTS: Final[Mapping[str, Mapping[str, tuple[str, ...]]]] = {
     "broker_budget_ceilings": {"SELECT": ("tia_exec", "tia_ops")},  # écrite par ``set_broker_budget_ceiling``
+    "broker_budget_ceiling_history": {"SELECT": ("tia_ops",)},  # idem, en ajout seul pour tous
     "connector_leases": {"SELECT": ("tia_exec", "tia_ops")},
     "broker_budget_reservations": {"SELECT": ("tia_exec", "tia_ops")},
 }
