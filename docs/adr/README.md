@@ -40,6 +40,7 @@ Format : contexte, décision, conséquences, alternatives écartées. Une ADR ac
 | 0034 | [Provenance stricte : étiquetage honnête et cloisonnement des données simulées](0034-provenance-stricte-et-cloisonnement-des-donnees-simulees.md) | Acceptée (2026-12-06) |
 | 0035 | [Gel des contrats du laboratoire (v1)](0035-gel-des-contrats-du-laboratoire.md) | Acceptée (2026-12-06), amendée le 2026-12-07 (protection entre flux de prix) |
 | 0036 | [Décisions de statut des stratégies signées par le propriétaire](0036-decisions-de-statut-signees-par-le-proprietaire.md) | Acceptée (2026-12-07) |
+| 0037 | [Gel des contrats de la passerelle de modèles et des coûts d'IA (v1)](0037-gel-des-contrats-des-modeles.md) | Acceptée (2026-12-07), gel à la fusion du jalon 3.1 |
 
 Les numéros 0026 à 0029 ont été reconstitués lors de la reprise sur le poste local : le texte d'origine d'une ADR 0026
 mentionnée par l'audit en ligne n'a jamais été transmis (`docs/reports/2026-12-06-audit-claude-code-online.md`).

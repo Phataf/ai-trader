@@ -1,0 +1,266 @@
+{
+  "$defs": {
+    "ModelCapabilities": {
+      "additionalProperties": false,
+      "description": "Capacités déclarées d'un modèle ; le routeur refuse une requête qui en exige une absente.",
+      "properties": {
+        "max_context_tokens": {
+          "exclusiveMinimum": 0,
+          "title": "Max Context Tokens",
+          "type": "integer"
+        },
+        "max_output_tokens": {
+          "exclusiveMinimum": 0,
+          "title": "Max Output Tokens",
+          "type": "integer"
+        },
+        "prompt_caching": {
+          "default": false,
+          "title": "Prompt Caching",
+          "type": "boolean"
+        },
+        "structured_output": {
+          "default": false,
+          "title": "Structured Output",
+          "type": "boolean"
+        },
+        "tool_use": {
+          "default": false,
+          "title": "Tool Use",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "max_context_tokens",
+        "max_output_tokens"
+      ],
+      "title": "ModelCapabilities",
+      "type": "object"
+    },
+    "ModelRegistryEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_data_classes": {
+          "items": {
+            "enum": [
+              "PUBLIC_MARKET",
+              "EXTERNAL_NEWS",
+              "INTERNAL_STRATEGY",
+              "LAB_KNOWLEDGE",
+              "ACCOUNT_STATE",
+              "OWNER_CONVERSATION"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Allowed Data Classes",
+          "type": "array"
+        },
+        "allowed_roles": {
+          "items": {
+            "enum": [
+              "NEWS_TRIAGE",
+              "MARKET_SCAN",
+              "TRADE_DECISION",
+              "POSITION_MANAGEMENT",
+              "PERIODIC_REVIEW",
+              "RESEARCH",
+              "CONVERSATION",
+              "EVALUATION"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Allowed Roles",
+          "type": "array"
+        },
+        "base_url": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Base Url"
+        },
+        "capabilities": {
+          "$ref": "#/$defs/ModelCapabilities"
+        },
+        "endpoint_family": {
+          "enum": [
+            "anthropic",
+            "openai_compatible",
+            "google",
+            "local",
+            "internal",
+            "fake"
+          ],
+          "title": "Endpoint Family",
+          "type": "string"
+        },
+        "fallback_model_ref": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9\\-]+/[A-Za-z0-9._:\\-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fallback Model Ref"
+        },
+        "kind": {
+          "enum": [
+            "LLM",
+            "ML",
+            "STATISTICAL"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "knowledge_cutoff": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Knowledge Cutoff"
+        },
+        "model_ref": {
+          "pattern": "^[a-z0-9\\-]+/[A-Za-z0-9._:\\-]+$",
+          "title": "Model Ref",
+          "type": "string"
+        },
+        "notes": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Notes",
+          "type": "string"
+        },
+        "price_cached_input_per_mtok_usd": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "0",
+          "title": "Price Cached Input Per Mtok Usd"
+        },
+        "price_input_per_mtok_usd": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "0",
+          "title": "Price Input Per Mtok Usd"
+        },
+        "price_output_per_mtok_usd": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "0",
+          "title": "Price Output Per Mtok Usd"
+        },
+        "provider": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Provider",
+          "type": "string"
+        },
+        "provider_model_id": {
+          "maxLength": 120,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:/@\\-]+$",
+          "title": "Provider Model Id",
+          "type": "string"
+        },
+        "secret_ref": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9][a-z0-9.\\-]{2,80}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Secret Ref"
+        },
+        "status": {
+          "enum": [
+            "CANDIDATE",
+            "SHADOW",
+            "ACTIVE",
+            "RETIRED"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "model_ref",
+        "provider",
+        "provider_model_id",
+        "kind",
+        "endpoint_family",
+        "status",
+        "allowed_roles",
+        "allowed_data_classes",
+        "capabilities",
+        "knowledge_cutoff"
+      ],
+      "title": "ModelRegistryEntry",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Registre versionné. Frugalité (ADR 0019) : au plus un modèle ``ACTIVE`` par rôle, les autres en ombre ; un repli\nexiste dans le registre, n'est pas retiré, partage un rôle avec le modèle remplacé et ne forme aucune boucle.",
+  "properties": {
+    "entries": {
+      "items": {
+        "$ref": "#/$defs/ModelRegistryEntry"
+      },
+      "minItems": 1,
+      "title": "Entries",
+      "type": "array"
+    },
+    "registry_version": {
+      "minimum": 1,
+      "title": "Registry Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "registry_version",
+    "entries"
+  ],
+  "title": "ModelRegistry",
+  "type": "object"
+}

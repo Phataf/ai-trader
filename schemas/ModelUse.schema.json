@@ -1,0 +1,74 @@
+{
+  "additionalProperties": false,
+  "description": "Appel de modèle qui a compté dans la décision, avec de quoi auditer l'anticipation.",
+  "properties": {
+    "as_of": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "As Of"
+    },
+    "model_knowledge_cutoff": {
+      "anyOf": [
+        {
+          "format": "date",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Model Knowledge Cutoff"
+    },
+    "model_ref": {
+      "pattern": "^[a-z0-9\\-]+/[A-Za-z0-9._:\\-]+$",
+      "title": "Model Ref",
+      "type": "string"
+    },
+    "provider_model_id": {
+      "anyOf": [
+        {
+          "maxLength": 120,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:/@\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Provider Model Id"
+    },
+    "request_id": {
+      "format": "uuid",
+      "title": "Request Id",
+      "type": "string"
+    },
+    "temporal_guarantee": {
+      "enum": [
+        "LIVE",
+        "VERIFIED_CUTOFF",
+        "LOOKAHEAD_POSSIBLE",
+        "RECORDED"
+      ],
+      "title": "Temporal Guarantee",
+      "type": "string"
+    }
+  },
+  "required": [
+    "request_id",
+    "model_ref",
+    "model_knowledge_cutoff",
+    "temporal_guarantee"
+  ],
+  "title": "ModelUse",
+  "type": "object"
+}

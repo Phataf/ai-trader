@@ -1,0 +1,21 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "knowledge_id": {
+      "format": "uuid",
+      "title": "Knowledge Id",
+      "type": "string"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "knowledge_id",
+    "revision"
+  ],
+  "title": "KnowledgeRef",
+  "type": "object"
+}

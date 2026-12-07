@@ -18,6 +18,42 @@
           "title": "Role",
           "type": "string"
         },
+        "source_ref": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Ref"
+        },
+        "tool_call_id": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool Call Id"
+        },
+        "tool_calls": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ToolCall"
+          },
+          "maxItems": 32,
+          "title": "Tool Calls",
+          "type": "array"
+        },
         "untrusted": {
           "default": false,
           "title": "Untrusted",
@@ -31,10 +67,99 @@
       "title": "ChatMessage",
       "type": "object"
     },
-    "JsonValue": {}
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "JsonValue": {},
+    "ToolCall": {
+      "additionalProperties": false,
+      "properties": {
+        "arguments": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Arguments",
+          "type": "object"
+        },
+        "call_id": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Call Id",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{1,63}$",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "call_id",
+        "name",
+        "arguments"
+      ],
+      "title": "ToolCall",
+      "type": "object"
+    },
+    "ToolSpec": {
+      "additionalProperties": false,
+      "description": "Outil proposé au modèle. Le modèle demande un appel ; l'appelant décide de l'exécuter et renvoie le résultat\ncomme message ``tool``, toujours ``untrusted``.",
+      "properties": {
+        "description": {
+          "maxLength": 500,
+          "title": "Description",
+          "type": "string"
+        },
+        "input_schema": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Input Schema",
+          "type": "object"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{1,63}$",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "input_schema"
+      ],
+      "title": "ToolSpec",
+      "type": "object"
+    }
   },
   "additionalProperties": false,
   "properties": {
+    "allow_fallback": {
+      "default": true,
+      "title": "Allow Fallback",
+      "type": "boolean"
+    },
+    "as_of": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "As Of"
+    },
     "budget_usd_max": {
       "anyOf": [
         {
@@ -71,6 +196,7 @@
           "PUBLIC_MARKET",
           "EXTERNAL_NEWS",
           "INTERNAL_STRATEGY",
+          "LAB_KNOWLEDGE",
           "ACCOUNT_STATE",
           "OWNER_CONVERSATION"
         ],
@@ -79,6 +205,55 @@
       "minItems": 1,
       "title": "Data Classes",
       "type": "array"
+    },
+    "decision_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Decision Id"
+    },
+    "experiment_id": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Experiment Id"
+    },
+    "input_origins": {
+      "items": {
+        "$ref": "#/$defs/DataOrigin"
+      },
+      "minItems": 1,
+      "title": "Input Origins",
+      "type": "array"
+    },
+    "lab_experiment_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Lab Experiment Id"
     },
     "max_output_tokens": {
       "exclusiveMinimum": 0,
@@ -112,25 +287,38 @@
       "title": "Purpose",
       "type": "string"
     },
-    "request_id": {
-      "format": "uuid",
-      "title": "Request Id",
-      "type": "string"
-    },
-    "response_json_schema": {
+    "replay_of": {
       "anyOf": [
         {
-          "additionalProperties": {
-            "$ref": "#/$defs/JsonValue"
-          },
-          "type": "object"
+          "format": "uuid",
+          "type": "string"
         },
         {
           "type": "null"
         }
       ],
       "default": null,
-      "title": "Response Json Schema"
+      "title": "Replay Of"
+    },
+    "request_id": {
+      "format": "uuid",
+      "title": "Request Id",
+      "type": "string"
+    },
+    "response_schema_id": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Response Schema Id"
     },
     "role": {
       "enum": [
@@ -165,12 +353,32 @@
       "default": "0",
       "title": "Temperature"
     },
+    "temporal_mode": {
+      "default": "PROSPECTIVE",
+      "enum": [
+        "PROSPECTIVE",
+        "HISTORICAL_EVALUATION",
+        "RETROSPECTIVE_ANALYSIS",
+        "DECISION_REPLAY"
+      ],
+      "title": "Temporal Mode",
+      "type": "string"
+    },
     "timeout_seconds": {
       "default": 60,
       "exclusiveMinimum": 0,
       "maximum": 600,
       "title": "Timeout Seconds",
       "type": "integer"
+    },
+    "tools": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ToolSpec"
+      },
+      "maxItems": 32,
+      "title": "Tools",
+      "type": "array"
     }
   },
   "required": [
@@ -180,6 +388,7 @@
     "purpose",
     "messages",
     "data_classes",
+    "input_origins",
     "max_output_tokens",
     "budget_usd_max"
   ],

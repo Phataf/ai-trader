@@ -1,0 +1,370 @@
+{
+  "$defs": {
+    "AssetClass": {
+      "enum": [
+        "FX_MAJOR",
+        "FX_MINOR",
+        "FX_EXOTIC",
+        "METAL",
+        "INDEX",
+        "ENERGY",
+        "CRYPTO",
+        "STOCK",
+        "OTHER"
+      ],
+      "title": "AssetClass",
+      "type": "string"
+    },
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "FactSubject": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_class": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssetClass"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "currency": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z]{3}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Currency"
+        },
+        "scope": {
+          "enum": [
+            "SYMBOL",
+            "ASSET_CLASS",
+            "CURRENCY",
+            "UNIVERSE",
+            "MARKET",
+            "PORTFOLIO"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9._#\\-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Symbol"
+        },
+        "universe": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 2,
+              "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Universe"
+        }
+      },
+      "required": [
+        "scope"
+      ],
+      "title": "FactSubject",
+      "type": "object"
+    },
+    "IntelligenceFact": {
+      "additionalProperties": false,
+      "properties": {
+        "available_at": {
+          "format": "date-time",
+          "title": "Available At",
+          "type": "string"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confidence"
+        },
+        "conflicts_with": {
+          "default": [],
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Conflicts With",
+          "type": "array"
+        },
+        "data_origin": {
+          "$ref": "#/$defs/DataOrigin"
+        },
+        "derived_from": {
+          "default": [],
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Derived From",
+          "type": "array"
+        },
+        "fact_id": {
+          "format": "uuid",
+          "title": "Fact Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "TECHNICAL",
+            "QUANTITATIVE",
+            "FUNDAMENTAL",
+            "MACRO",
+            "SENTIMENT",
+            "NEWS",
+            "EVENT",
+            "LIQUIDITY",
+            "EXECUTION_COST",
+            "PORTFOLIO",
+            "REGIME",
+            "LAB_KNOWLEDGE"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Name",
+          "type": "string"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "reason": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Reason",
+          "type": "string"
+        },
+        "reliability": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reliability"
+        },
+        "source_refs": {
+          "default": [],
+          "items": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Source Refs",
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "OBSERVED",
+            "ESTIMATED",
+            "MISSING",
+            "CONFLICTING",
+            "STALE"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "subject": {
+          "$ref": "#/$defs/FactSubject"
+        },
+        "summary": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Summary",
+          "type": "string"
+        },
+        "untrusted": {
+          "default": false,
+          "title": "Untrusted",
+          "type": "boolean"
+        },
+        "valid_until": {
+          "format": "date-time",
+          "title": "Valid Until",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/JsonValue"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "required": [
+        "fact_id",
+        "kind",
+        "subject",
+        "name",
+        "status",
+        "observed_at",
+        "available_at",
+        "valid_until",
+        "data_origin"
+      ],
+      "title": "IntelligenceFact",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "KnowledgeRef": {
+      "additionalProperties": false,
+      "properties": {
+        "knowledge_id": {
+          "format": "uuid",
+          "title": "Knowledge Id",
+          "type": "string"
+        },
+        "revision": {
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "knowledge_id",
+        "revision"
+      ],
+      "title": "KnowledgeRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Tout ce qu'un décideur voit à ``as_of`` : faits utilisables, états de régime et connaissances du laboratoire lus\npar ``usable_at`` et ``knowledge_as_of``, lacunes déclarées. Sa provenance est la plus faible de ses entrées.",
+  "properties": {
+    "as_of": {
+      "format": "date-time",
+      "title": "As Of",
+      "type": "string"
+    },
+    "facts": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/IntelligenceFact"
+      },
+      "maxItems": 2000,
+      "title": "Facts",
+      "type": "array"
+    },
+    "gaps": {
+      "default": [],
+      "items": {
+        "maxLength": 500,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "title": "Gaps",
+      "type": "array"
+    },
+    "input_origins": {
+      "items": {
+        "$ref": "#/$defs/DataOrigin"
+      },
+      "minItems": 1,
+      "title": "Input Origins",
+      "type": "array"
+    },
+    "knowledge_refs": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/KnowledgeRef"
+      },
+      "title": "Knowledge Refs",
+      "type": "array"
+    },
+    "regime_state_ids": {
+      "default": [],
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "title": "Regime State Ids",
+      "type": "array"
+    },
+    "snapshot_id": {
+      "format": "uuid",
+      "title": "Snapshot Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "snapshot_id",
+    "as_of",
+    "input_origins"
+  ],
+  "title": "IntelligenceSnapshot",
+  "type": "object"
+}
