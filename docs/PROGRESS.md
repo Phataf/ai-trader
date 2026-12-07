@@ -1,23 +1,24 @@
 # Avancement du projet
 
 À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). Mis à jour le 2026-12-07
-(PR n°15 fusionnée : contrats v2 et ADR 0036 ; PR n°16 du jalon 2.2 en revue ; chantier 3 autorisé ; chantier 4 préparé). L'état de chaque chantier est tenu dans
+(PR n°16 à n°18 fusionnées ; `0002` appliquée à `traderia_dev` et périodes FTMO déclarées ; PR n°19 du jalon 3.1 en
+revue ; décisions du propriétaire sur la passerelle, le mode dégradé, les backtests et l'intégrité des statuts). L'état de chaque chantier est tenu dans
 `docs/chantiers/etat-chantier-N.md` ; la coordination le reporte ici.
 
 ## Où en est-on
 
 | Élément | État |
 | --- | --- |
-| Version | 0.3.0 ; jalons 1.0 à 1.3, **2.1** (PR n°13) et **1.4 partie A** (PR n°14) fusionnés ; coordination fusionnée (PR n°8 à n°10, n°12, **n°15** : contrats v2, ADR 0036) ; `main` = `db2154f` |
-| CI de `main` | Verte sur `db2154f` ; quatre contrôles verts sur le dernier commit de la PR n°15 (`f19d973`). **Contrôles intégrés exécutés par la coordination sur `db2154f`** : `pytest -m "not demo"` **1057 réussis, 1 ignoré** (refus hors Windows) ; lint-imports (9 contrats) vert. Sur `b9027c5` auparavant : 980 réussis |
+| Version | 0.3.0 ; jalons 1.0 à 1.3, **1.4 (parties A et B, PR n°14 et n°18)**, **2.1** (PR n°13) et **2.2** (PR n°16) fusionnés ; coordination fusionnée (PR n°8 à n°10, n°12, n°15, **n°17**) ; `main` = `f0f460a` |
+| CI de `main` | Verte sur `f0f460a` (après les PR n°16, n°17 et n°18), quatre contrôles verts sur le dernier commit de chaque PR. Suites rapportées par les chantiers avant fusion : 1249 réussis, 1 ignoré (PR n°16, `37641fd`) ; 1149 réussis, 1 ignoré, couverture 94,64 % (PR n°18). Sur `db2154f` (coordination) : 1057 réussis, 1 ignoré |
 | Protection de `main` | Ensemble `main-protegee` : quatre contrôles requis (`quality` Linux et Windows, `secrets-scan`, `integration-pg`), PR obligatoire, branche à jour, ni force-push ni suppression |
-| Session de coordination | Dépôt principal ; branche **`coord/suivi-2026-12-07`** (ADR 0036 points 6 à 8 : vérification cryptographique par les consommateurs, durées, portée ; validation du chantier 3 ; préparation du chantier 4 ; ordre des migrations confirmé) |
-| Chantiers | **Chantier 1** : 1.4 partie A fusionnée (connecteur MT5 sans traductions) ; partie B attend les contrats v2 et l'accord du propriétaire pour la première connexion en démo. **Chantier 2** : 2.1 fusionné ; **PR n°16 (jalon 2.2) ouverte** : registre permanent, journal global des expositions, migration `0002` approuvée par la coordination ; CI en échec sur `73b4fd6` (format d'un bloc Python dans `docs/lab/interface-lot3.md`), rebase sur `db2154f` demandé, avec la ligne autorisée du garde `XM_DEMO` et la vérification cryptographique des décisions du propriétaire (ADR 0036 point 6). **Chantier 3** : **jalon 3.1 autorisé par le propriétaire** (ADR 0037, D1, X1 à X6, gel de `models` et `CostEntry`). **Chantier 4** : lancement préparé (jalon 4.1, composants indépendants des API ; worktree sur `db2154f`) ; session à ouvrir par le propriétaire |
+| Session de coordination | Dépôt principal ; branche **`coord/suivi-2026-12-07-b`** (ADR 0034 § 4 précisée, ADR 0036 point 9, décisions du propriétaire du 2026-12-07, suivi des migrations) ; ensuite la migration `0003` |
+| Chantiers | **Chantier 1** : 1.4 fusionné (PR n°14 et n°18 : traductions v2, reçus de provenance, ordonnancement selon le risque, réconciliation bloquante, budgets partagés) ; plan du 1.5 présenté au propriétaire ; `0004` revue, écrite après `0003`. **Chantier 2** : 2.2 fusionné (PR n°16) ; plan du 2.3 (moteur de backtest) **validé par le propriétaire**. **Chantier 3** : **PR n°19 (jalon 3.1)** ouverte : contrats `models` et `CostEntry` figés (ADR 0037), passerelle REST + `httpx`, budgets ; revue transversale faite ; `0005` réservée. **Chantier 4** : lancement préparé, au gré des ressources |
 | Visibilité | Dépôt **public**. Cible : GitHub Pro, puis dépôt privé ; aucun changement sans confirmation du propriétaire |
-| PostgreSQL 16 | Conteneur `traderia-pg16` en marche (127.0.0.1:5434), base `traderia_dev` en révision `0001` ; ordre d'application `0002` puis `0003` : `COORDINATION.md` § 4 |
-| Prochain point d'arrêt | PR n°16 rebasée et verte, fusion par le propriétaire ; puis `0002` sur `traderia_dev` (sauvegarde, chaîne Alembic, application, contrôles) et déclarations FTMO ; partie B du jalon 1.4 (débloquée) ; actions du propriétaire (MT5, compte de démo A, S2, clé : `docs/NEXT_STEPS.md`), **aucune n'est prouvée à ce jour** |
+| PostgreSQL 16 | Conteneur `traderia-pg16` (127.0.0.1:5434) ; **`traderia_dev` en révision `0002` depuis le 2026-12-07** (sauvegarde `D:\TraderIA-Sauvegardes\pg\traderia_dev-20261207T095456Z`, restaurée et comparée dans `traderia_restore_20261207`, conservée jusqu'à votre décision) ; déclarations FTMO enregistrées (3 équivalences, 2 expositions `DECLARED`) ; ordre suivant : `0003`, `0004`, `0005` (`COORDINATION.md` § 4) |
+| Prochain point d'arrêt | CI de la PR n°19, fusion par le propriétaire ; migration `0003` (coordination) ; déplacement de la vérification des statuts dans le noyau avec l'état d'intégrité dégradée (avant le 1.6) ; jalons 1.5, 2.3 et 3.2 après validation de leurs plans ; actions du propriétaire (MT5, compte de démo A, S2, clé : `docs/NEXT_STEPS.md`), **aucune n'est prouvée à ce jour** |
 | WSL2 | **Réglages validés appliqués le 2026-12-06** (6 Go, 4 processeurs, 2 Go d'échange, récupération graduelle) ; données PostgreSQL vérifiées identiques ; retour arrière : `install-poste-dev.md` §4 |
-| ADR récentes | 0031 à 0035 acceptées ; **0035 amendée le 2026-12-07** (§ 2.7, protection entre flux de prix) ; **0036** (décisions de statut signées) acceptée et validée le 2026-12-07, précisée aux points 6 à 8 ; **0037** (gel de `models`, chantier 3) validée sur le principe |
+| ADR récentes | 0031 à 0035 acceptées ; 0035 amendée le 2026-12-07 (§ 2.7) ; **0034 précisée le 2026-12-07** (§ 4 : exécution simulée d'un backtest) ; **0036** acceptée, points 6 à 8 et **point 9** (intégrité dégradée) ; **0037** (gel de `models`) dans la PR n°19 |
 
 ## Jalons
 
@@ -29,10 +30,10 @@
 | 1.1 Configuration, coffre-fort, horloge, journaux, audit, CLI | Fusionné (PR n°6) ; S2 partiellement validée |
 | 1.2 Stockage | **Fusionné (PR n°7) — jalon clos** |
 | 1.3 Port courtier, double de test, provenance | **Fusionné (PR n°11, `81ec0c9`)** ; contrôles intégrés vérifiés sur `main` |
-| 1.4 Connecteur MT5 | Partie A **fusionnée** (PR n°14) ; partie B (traductions vers les contrats, première connexion en démo) après les contrats v2 et l'accord du propriétaire |
-| 1.5 à 1.12 | Chantier 1 (worktree `tia-lot1`) |
-| Lot 2 (2.1 à 2.8) | Chantier 2 (worktree `tia-lab`) ; **2.1 fusionné** (PR n°13, contrats `lab` figés) ; 2.2 en cours (`lot2/jalon-2.2`, migration `0002` validée) |
-| Lot 3 (3.1 à 3.8) | Chantier 3 (`lot3/jalon-3.1`, worktree `tia-intelligence`) ; **3.1 démarré** (contrats `models`, passerelle, coûts) |
+| 1.4 Connecteur MT5 | **Fusionné** : partie A (PR n°14), partie B (PR n°18, `f0f460a`) ; première connexion en démo après l'installation de MT5 et votre accord |
+| 1.5 à 1.12 | Chantier 1 (worktree `tia-lot1`, `lot1/jalon-1.5`) ; plan du 1.5 (collecte) présenté au propriétaire |
+| Lot 2 (2.1 à 2.8) | Chantier 2 (worktree `tia-lab`) ; **2.1 et 2.2 fusionnés** (PR n°13 et n°16 ; `0002` appliquée) ; plan du 2.3 validé |
+| Lot 3 (3.1 à 3.8) | Chantier 3 (worktree `tia-intelligence`) ; **3.1 en revue (PR n°19)** ; cadrage du 3.2 (sources) après la fusion |
 | Lot 4 (4.1 à 4.7) | Chantier 4 (`lot4/jalon-4.1`, worktree `tia-interface`) ; démarrage progressif |
 | Lots 5 à 8 | Après les portes ; attribution : `docs/chantiers/COORDINATION.md` §1 |
 
@@ -222,6 +223,29 @@
     déploiement ;
   - trois chantiers actifs, tests lourds coordonnés ; chantier 4 préparé sur les composants indépendants des API ;
     instructions des trois outils de conception conservées ; accompagnement MT5, S2 et clé poursuivi.
+- 2026-12-07 (validation des décisions et poursuite des chantiers) :
+  - fusion des PR n°16 et n°17 validée après les quatre contrôles ; `0002` appliquée à `traderia_dev` selon la
+    procédure (chaîne Alembic, sauvegarde et restauration, application, contrôles, déclarations FTMO) ; ordre
+    suivant `0003`, `0004`, `0005` ;
+  - passerelle de modèles : **REST + `httpx` validé définitivement** plutôt que les SDK ; six corrections du 3.1,
+    gel de `models` et `CostEntry` et ouverture de la PR validés ; **appels payants toujours interdits** ;
+    exigences maintenues (budgets, concurrence, nouvelles tentatives, coûts incertains, confidentialité, isolation
+    future du service) ;
+  - mode dégradé XM : **décision au jalon 1.6** ; aucune réserve locale de requêtes d'ici là ; étude aux jalons 1.6
+    et 1.7 d'un mode strictement limité aux opérations dont la réduction du risque est démontrable ; toute
+    augmentation du risque interdite en mode dégradé ; conception tenant compte de l'état réel des positions, des
+    signatures, des limites de requêtes, de l'audit, des ordres d'issue inconnue et du gardien MQL5 ;
+  - ADR 0034 précisée : les données de marché simulées ne soutiennent aucune conclusion sur les marchés réels ;
+    l'exécution simulée d'un backtest reste autorisée ; le résultat distingue les deux ; un backtest historique
+    n'est pas une qualification prospective ; plan du jalon 2.3 validé ;
+  - visibilité temporelle : option C confirmée ; documenter la différence entre l'instant d'insertion et la
+    visibilité après validation de la transaction ; test de transaction concurrente à l'intégration des interfaces
+    de lecture et de la mémoire de décision ;
+  - décisions signées : mécanisme validé ; en cas de chaîne invalide, dernier statut vérifié affiché à titre
+    informatif seulement, état d'intégrité dégradée, alerte et blocage des nouvelles entrées de la stratégie
+    jusqu'à résolution (ADR 0036 point 9), intégré au contrôle prévu avant le 1.6 ;
+  - suite sans nouvelle revue générale : connecteur et collecte (chantier 1), backtest 2.3 (chantier 2), passerelle
+    puis sources au 3.2 (chantier 3), interface au gré des ressources (chantier 4).
 
 ## Résultats de vérification réellement exécutés (poste Windows, 2026-12-06)
 
@@ -300,3 +324,8 @@ Voir `docs/NEXT_STEPS.md` pour l'ordre de traitement.
 - Contrats v2 : entre leur fusion et l'application de la migration `0003`, une ligne `SIMULATED` peut être écrite
   dans la base de développement (déjà admis par la contrainte de la `0001`) ; aucune statistique ni certificat
   n'existe encore pour la lire. La `0003` ferme ce point.
+- **Disque `D:` plein** (constat du 2026-12-07 : 99 Mo libres sur 932 Go). La sauvegarde de `traderia_dev` (140 Ko) y
+  est passée, mais toute sauvegarde plus volumineuse et les données de marché prévues sur `D:` (`D:\TraderIA-Data`)
+  échoueront. Choix du support et du ménage : décision du propriétaire ; rien n'a été supprimé.
+- Magasin Parquet (`storage/market.py`) : une barre relue avec d'autres valeurs est ignorée sans signalement ;
+  correctif accordé au chantier 1 dans sa PR du 1.5 (conflit typé, jamais d'écrasement).
