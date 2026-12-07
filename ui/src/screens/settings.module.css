@@ -1,0 +1,55 @@
+.rows {
+  display: grid;
+  gap: var(--space-5);
+}
+.row {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.label {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.preview {
+  display: inline-flex;
+  gap: 16px;
+  padding: 6px 10px;
+  border-radius: var(--radius-m);
+  background: var(--bg-sunken);
+}
+.stored {
+  margin-top: var(--space-5);
+}
+.shortcuts {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.shortcut {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+}
+.shortcut dt {
+  display: flex;
+  gap: 4px;
+}
+.shortcut dd {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.shortcut kbd {
+  min-width: 22px;
+  padding: 1px 6px;
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  text-align: center;
+}

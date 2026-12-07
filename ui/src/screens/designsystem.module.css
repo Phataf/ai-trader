@@ -1,0 +1,120 @@
+.envs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--gap);
+}
+.env {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--bg);
+}
+.env[data-env="SIMULATION"] {
+  --specimen: var(--env-sim);
+}
+.env[data-env="DEMO"] {
+  --specimen: var(--env-demo);
+}
+.env[data-env="REAL"] {
+  --specimen: var(--env-real);
+}
+.envBand {
+  height: 4px;
+  background: var(--specimen);
+}
+.env[data-env="SIMULATION"] .envBand {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--env-sim) 0 6px,
+    color-mix(in srgb, var(--env-sim) 35%, var(--bg)) 6px 12px
+  );
+}
+.envBody {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 12px;
+}
+.envChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 13px;
+  border: 1px solid color-mix(in srgb, var(--specimen) 55%, transparent);
+  background: color-mix(in srgb, var(--specimen) 14%, transparent);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.envDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--specimen);
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.swatch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-2xs);
+}
+.chip {
+  width: 28px;
+  height: 20px;
+  border-radius: var(--radius-s);
+  border: 1px solid var(--line-strong);
+}
+
+.type {
+  display: grid;
+  gap: 6px;
+}
+.typeRow {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+}
+.typeRow code {
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+}
+
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-bottom: 8px;
+}
+.chainRow {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+@media (max-width: 560px) {
+  .chainRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.row:last-child {
+  margin-bottom: 0;
+}

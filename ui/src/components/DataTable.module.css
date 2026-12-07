@@ -1,0 +1,88 @@
+.scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  outline: none;
+}
+.table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--fs-table);
+  font-variant-numeric: tabular-nums;
+}
+.table th,
+.table td {
+  height: var(--row-h);
+  padding: 0 var(--cell-px);
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+}
+.table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--text-3);
+  border-bottom-color: var(--line-strong);
+}
+.table [data-align="end"] {
+  text-align: right;
+}
+.table [data-align="center"] {
+  text-align: center;
+}
+.sortButton {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  color: inherit;
+}
+.table th[data-align="end"] .sortButton {
+  flex-direction: row-reverse;
+}
+.sortButton:hover {
+  color: var(--text);
+}
+.sortButton:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.sortIdle {
+  opacity: 0.45;
+}
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.actionRow {
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .actionRow:hover td {
+    background: var(--surface-hover);
+  }
+}
+.actionRow:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.actionRow[data-selected] td {
+  background: var(--accent-soft);
+}
+.table td.emptyCell {
+  height: auto;
+  white-space: normal;
+}
+
+@media (max-width: 720px) {
+  .table [data-priority="low"] {
+    display: none;
+  }
+}
