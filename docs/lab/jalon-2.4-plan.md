@@ -110,3 +110,23 @@ Au propriétaire :
 
 3. Réservation d'un numéro de migration pour le déclencheur des preuves.
 4. Grammaire de `futility_rule` : validée par le laboratoire, sans changement de contrat, est-ce acceptable ?
+
+### Réponses de la coordination (2026-12-07)
+
+- **Migration du déclencheur des preuves** : plus de numéro réservé. Elle se développe contre la tête de `main` du
+  moment, avec un numéro provisoire ; l'ordre d'arrivée fixe le numéro. Avant la demande de fusion : une seule tête,
+  `integration-pg` verte, et un test sur une base fille `OPERATIONAL` en plus de `SIMULATION`
+  (`COORDINATION.md` § 4 : « déclencheur des preuves (2.4), chantier 2, provisoire »).
+- **Grammaire de `futility_rule`** : acceptée sans changement de contrat, à quatre conditions :
+  - validée par le registre, avec un refus typé et un test par forme refusée ;
+  - jamais de refus rétroactif d'une expérience déjà enregistrée (règle écrite, même si `traderia_dev` n'en a
+    aucune) ;
+  - grammaire documentée et versionnée : `grammar_version` consigné avec l'expérience ou dans les indicateurs, pour
+    qu'un changement ultérieur ne réinterprète jamais une règle ancienne ;
+  - évaluation déterministe, jamais une interprétation de texte libre.
+
+  Un nouveau champ dans un contrat figé exigerait une ADR.
+- **Questions 1 et 2** : transmises au propriétaire par la coordination, avec sa recommandation (bibliothèque
+  standard et tests de précision contre des valeurs publiées, `scipy` seulement par une PR de dépendance si un écart
+  apparaît ; reproduction limitée à ce qui ne demande pas les données FTMO). **Aucun code qui en dépend avant la
+  réponse du propriétaire.**
