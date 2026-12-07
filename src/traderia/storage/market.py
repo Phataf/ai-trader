@@ -31,12 +31,22 @@ rendue comme ``MarketConflict`` et journalisée (clé et empreintes, jamais les 
 leur rang dans la milliseconde (``seq_in_msc``) : plusieurs ticks distincts de même horodatage restent distincts.
 Une ligne XM (``XM_DEMO``) n'est écrite qu'avec un reçu de provenance vérifié (``ReceiptVerifier``).
 
+Cloisonnement des racines (exigence du propriétaire relayée par la coordination, 2026-12-07) : les contraintes de
+PostgreSQL ne protègent pas les fichiers. Une racine écrivable porte un marqueur ``ENVIRONMENT.json`` (type
+``OPERATIONAL`` ou ``SIMULATION``), créé une seule fois par ``initialize_root`` et jamais réécrit. Un magasin ouvert
+avec un type exige un marqueur intact et du même type ; une racine ``OPERATIONAL`` n'accepte que ``XM_DEMO`` (le réel
+reste verrouillé), une racine ``SIMULATION`` que ``SIMULATED`` ; ``EXTERNAL_HISTORICAL`` n'entre dans aucune (il reste
+au laboratoire). Sans type, le magasin est en LECTURE SEULE (jeux de données du laboratoire). L'empreinte du marqueur
+protège contre l'accident (fichier tronqué, édité à la main), pas contre un adversaire qui réécrirait le fichier et son
+empreinte. Chaque écriture et chaque fusion passent d'abord la garde d'espace disque (``traderia.storage.disk``).
+
 Les montants et prix sont des décimaux exacts (``decimal128(38, 10)``) ; une valeur plus fine est refusée, jamais
 arrondie.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -54,9 +64,11 @@ from traderia.core.contracts import DataOrigin
 from traderia.core.contracts.enums import XM_ORIGINS
 from traderia.core.contracts.market import Bar, SpreadSample, Tick
 from traderia.core.ports import Clock
-from traderia.core.provenance import ProvenanceReceipt, ReceiptedRow, ReceiptError
+from traderia.core.provenance import EnvironmentKind, ProvenanceReceipt, ReceiptedRow, ReceiptError
 from traderia.core.signing import canonical_json, sha256_hex
 from traderia.observability.logging import get_logger
+
+from .disk import DiskGuard
 
 DECIMAL: Final = pa.decimal128(38, 10)
 TS: Final = pa.timestamp("us", tz="UTC")
@@ -78,6 +90,62 @@ _log = get_logger(__name__)
 
 class MarketStoreError(RuntimeError):
     pass
+
+
+class MarketStoreEnvironmentError(MarketStoreError):
+    """Racine sans marqueur, marqueur altéré ou d'un autre type, provenance interdite pour ce type, ou écriture sur
+    un magasin en lecture seule."""
+
+
+MARKER: Final = "ENVIRONMENT.json"
+MARKER_SCHEMA: Final = 1
+ALLOWED_ORIGINS: Final[Mapping[EnvironmentKind, frozenset[DataOrigin]]] = {
+    EnvironmentKind.OPERATIONAL: frozenset({DataOrigin.XM_DEMO}),  # XM_REAL : mode réel verrouillé
+    EnvironmentKind.SIMULATION: frozenset({DataOrigin.SIMULATED}),
+}
+
+
+def _marker_body(kind: EnvironmentKind, created_at: datetime) -> dict[str, object]:
+    return {"schema": MARKER_SCHEMA, "kind": kind.value, "created_at": created_at.astimezone(UTC).isoformat()}
+
+
+def read_root_kind(root: Path) -> EnvironmentKind | None:
+    """Type inscrit dans le marqueur de ``root`` ; ``None`` sans marqueur ; ``MarketStoreEnvironmentError`` si le
+    marqueur est illisible ou ne correspond pas à son empreinte (accident, pas adversaire)."""
+    path = root / MARKER
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        body = {"schema": data["schema"], "kind": data["kind"], "created_at": data["created_at"]}
+        digest = data["sha256"]
+        kind = EnvironmentKind(body["kind"])
+    except (ValueError, KeyError, TypeError) as exc:
+        raise MarketStoreEnvironmentError(f"{path} : marqueur illisible") from exc
+    if body["schema"] != MARKER_SCHEMA or sha256_hex(canonical_json(body)) != digest:
+        raise MarketStoreEnvironmentError(f"{path} : marqueur altéré (empreinte)")
+    return kind
+
+
+def initialize_root(root: Path, kind: EnvironmentKind, clock: Clock) -> EnvironmentKind:
+    """Seule création d'un marqueur, explicite. Même type déjà inscrit : sans effet. Autre type, ou racine qui
+    contient déjà des fichiers sans marqueur : refus. Le marqueur n'est jamais réécrit (création exclusive)."""
+    existing = read_root_kind(root)
+    if existing is not None:
+        if existing is not kind:
+            raise MarketStoreEnvironmentError(f"{root} : racine {existing.value}, jamais {kind.value}")
+        return existing
+    if root.exists() and any(root.iterdir()):
+        raise MarketStoreEnvironmentError(f"{root} : données présentes sans marqueur ; aucun type n'est déduit")
+    root.mkdir(parents=True, exist_ok=True)
+    body = _marker_body(kind, clock.now())
+    payload = json.dumps({**body, "sha256": sha256_hex(canonical_json(body))}, indent=2, sort_keys=True)
+    with (root / MARKER).open("x", encoding="utf-8", newline="\n") as handle:  # exclusive : jamais d'écrasement
+        handle.write(payload + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    _log.info("market_root_initialized", root=str(root), kind=kind.value)
+    return kind
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,8 +336,35 @@ def _key_text(spec: KindSpec, row: Mapping[str, Any]) -> tuple[tuple[str, str], 
 
 
 class MarketStore:
-    def __init__(self, root: Path, clock: Clock, *, receipts: ReceiptVerifier | None = None) -> None:
-        self.root, self._clock, self._receipts = root, clock, receipts
+    def __init__(
+        self,
+        root: Path,
+        clock: Clock,
+        *,
+        kind: EnvironmentKind | None = None,
+        receipts: ReceiptVerifier | None = None,
+        disk: DiskGuard | None = None,
+    ) -> None:
+        """``kind`` donné : racine marquée de ce type, écrivable. ``kind`` absent : lecture seule."""
+        self.root, self._clock, self._receipts, self._disk = root, clock, receipts, disk
+        self.kind = kind
+        if kind is not None:
+            found = read_root_kind(root)
+            if found is None:
+                raise MarketStoreEnvironmentError(f"{root} : racine sans marqueur (initialize_root explicite)")
+            if found is not kind:
+                raise MarketStoreEnvironmentError(f"{root} : racine {found.value}, magasin déclaré {kind.value}")
+
+    def _writable(self) -> EnvironmentKind:
+        if self.kind is None:
+            raise MarketStoreEnvironmentError("magasin sans type d'environnement : lecture seule")
+        if read_root_kind(self.root) is not self.kind:  # marqueur retiré ou altéré depuis l'ouverture
+            raise MarketStoreEnvironmentError(f"{self.root} : marqueur absent ou modifié depuis l'ouverture")
+        return self.kind
+
+    def _check_disk(self, needed_bytes: int) -> None:
+        if self._disk is not None:
+            self._disk.check(needed_bytes)
 
     # --- écriture -------------------------------------------------------------------------------------------------
 
@@ -295,11 +390,14 @@ class MarketStore:
         clé et mêmes valeurs qu'une ligne existante = doublon sans effet ; valeurs différentes = conflit rendu et
         journalisé, rien d'écrasé ; les lignes valides restent écrites. ``acquisition`` vaut ``BACKFILL`` sauf
         déclaration contraire de la relève courante."""
+        environment = self._writable()
         spec = SPECS[kind]
         ingested = self._clock.now()
         candidates: list[tuple[Path, DataOrigin, dict[str, Any]]] = []
         for batch in batches:
-            candidates.extend(self._prepare(kind, spec, batch, ingested, acquisition))
+            candidates.extend(
+                self._prepare(kind, spec, batch, ingested=ingested, acquisition=acquisition, environment=environment)
+            )
         if not candidates:
             return WriteResult((), 0, 0, ())
         normalized = pa.Table.from_pylist([row for _, _, row in candidates], schema=spec.schema).to_pylist()
@@ -332,6 +430,8 @@ class MarketStore:
                 proposed_sha256=conflict.proposed_sha256,
                 within_batch=conflict.within_batch,
             )
+        if accepted:
+            self._check_disk(0)
         written = []
         for directory, rows in sorted(accepted.items()):
             table = pa.Table.from_pylist(rows, schema=spec.schema)
@@ -340,23 +440,40 @@ class MarketStore:
         count = sum(len(rows) for rows in accepted.values())
         return WriteResult(tuple(written), count, duplicates, tuple(conflicts))
 
-    def _prepare(
-        self, kind: str, spec: KindSpec, batch: MarketBatch, ingested: datetime, acquisition: Acquisition
-    ) -> list[tuple[Path, DataOrigin, dict[str, Any]]]:
+    def _admit(self, kind: str, spec: KindSpec, batch: MarketBatch, environment: EnvironmentKind) -> list[Any]:
+        """Contrat, provenance permise dans cette racine, reçu vérifié pour une ligne XM : tout le lot, avant tout."""
         rows = list(batch.rows)
         for record in rows:
             if not isinstance(record, spec.model):
                 raise MarketStoreError(f"{kind} : contrat attendu {spec.model.__name__}")
-            if DataOrigin(record.data_origin) is DataOrigin.XM_REAL:
+            origin = DataOrigin(record.data_origin)
+            if origin is DataOrigin.XM_REAL:
                 raise MarketStoreError("aucune donnée de compte réel (mode réel verrouillé)")
-        if not rows:
-            return []
-        if batch.receipt is not None or any(DataOrigin(r.data_origin) in XM_ORIGINS for r in rows):
+            if origin not in ALLOWED_ORIGINS[environment]:
+                raise MarketStoreEnvironmentError(
+                    f"provenance {origin.value} refusée dans une racine {environment.value}"
+                )
+        if rows and (batch.receipt is not None or any(DataOrigin(r.data_origin) in XM_ORIGINS for r in rows)):
             if batch.receipt is None:
                 raise ReceiptError("ligne XM sans reçu de provenance : refusée")
             if self._receipts is None:
                 raise ReceiptError("magasin sans vérificateur de reçus : aucune ligne XM n'y est écrite")
             self._receipts.verify(batch.receipt, rows)
+        return rows
+
+    def _prepare(
+        self,
+        kind: str,
+        spec: KindSpec,
+        batch: MarketBatch,
+        *,
+        ingested: datetime,
+        acquisition: Acquisition,
+        environment: EnvironmentKind,
+    ) -> list[tuple[Path, DataOrigin, dict[str, Any]]]:
+        rows = self._admit(kind, spec, batch, environment)
+        if not rows:
+            return []
         received = batch.received_at or (batch.receipt.read_finished_at if batch.receipt else ingested)
         if received.tzinfo is None or received.utcoffset() is None:
             raise MarketStoreError("heure de réception sans fuseau")
@@ -436,6 +553,7 @@ class MarketStore:
         """Fusionne les fichiers de chaque jour **clos** (antérieur à ``before``, par défaut le jour de l'horloge) en
         un fichier trié, dédoublonné, puis retire les fichiers fusionnés. Un arrêt brutal entre l'écriture du fichier
         fusionné et le retrait laisse des doublons que les lectures écartent et que la fusion suivante nettoie."""
+        self._writable()
         limit = before or self._clock.now().astimezone(UTC).date()
         spec = SPECS[kind]
         results = []
@@ -446,6 +564,8 @@ class MarketStore:
             sources = sorted(p for p in directory.glob("*.parquet") if not p.name.startswith("."))
             if len(sources) == 1 and sources[0].name.startswith("compact-"):
                 continue
+            # la fusion écrit avant de retirer : son pic est la taille de sortie, majorée par celle des sources
+            self._check_disk(sum(p.stat().st_size for p in sources))
             merged = ds.dataset([str(p) for p in sources], schema=spec.schema, format="parquet").to_table()
             unique = _deduplicate(merged, spec)
             target = directory / f"compact-{uuid.uuid4().hex[:12]}.parquet"
@@ -467,7 +587,9 @@ class MarketStore:
             files = sorted(str(p) for p in (self.root / kind).rglob("*.parquet") if not p.name.startswith("."))
             if not files:
                 columns = ", ".join(f"CAST(NULL AS {_duck_type(field.type)}) AS {field.name}" for field in spec.schema)
-                connection.execute(f"CREATE VIEW {kind} AS SELECT {columns}, CAST(NULL AS TIMESTAMPTZ) AS usable_at WHERE false")
+                connection.execute(
+                    f"CREATE VIEW {kind} AS SELECT {columns}, CAST(NULL AS TIMESTAMPTZ) AS usable_at WHERE false"
+                )
                 continue
             listing = "[" + ", ".join(_sql_literal(f) for f in files) + "]"
             key = ", ".join(spec.key)

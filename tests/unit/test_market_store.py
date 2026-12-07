@@ -17,7 +17,18 @@ import pytest
 from traderia.core.contracts import DataOrigin
 from traderia.core.contracts.market import Bar, SpreadSample, Tick
 from traderia.core.ports import FixedClock
-from traderia.storage.market import SPECS, MarketStore, MarketStoreError, _segment
+from traderia.core.provenance import EnvironmentKind
+from traderia.storage.disk import DiskGuard, DiskSpaceError, DiskUsage
+from traderia.storage.market import (
+    MARKER,
+    SPECS,
+    MarketStore,
+    MarketStoreEnvironmentError,
+    MarketStoreError,
+    _segment,
+    initialize_root,
+    read_root_kind,
+)
 
 DAY = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
 SIM = DataOrigin.SIMULATED
@@ -61,7 +72,8 @@ def clock() -> FixedClock:
 
 @pytest.fixture
 def store(tmp_path: Path, clock: FixedClock) -> MarketStore:
-    return MarketStore(tmp_path / "market", clock)
+    initialize_root(tmp_path / "market", EnvironmentKind.SIMULATION, clock)
+    return MarketStore(tmp_path / "market", clock, kind=EnvironmentKind.SIMULATION)
 
 
 def test_partitions_name_origin_account_symbol_and_day_and_decimals_stay_exact(store: MarketStore) -> None:
@@ -90,13 +102,27 @@ def test_ingested_basis_hides_what_was_not_yet_collected(store: MarketStore, clo
     assert store.as_of("ticks", at, origins=[SIM], basis="ingested").num_rows == 0  # pas encore collecté
 
 
-def test_origins_must_be_named_and_are_never_mixed(store: MarketStore) -> None:
-    store.write("ticks", [tick(0), tick(0, origin=DataOrigin.EXTERNAL_HISTORICAL, account_ref="ext-a")])
+def test_origins_must_be_named_and_are_never_mixed(store: MarketStore, clock: FixedClock) -> None:
+    store.write("ticks", [tick(0)])
+    # un fichier d'une autre provenance déposé à côté (lecture seule : aucune écriture ne l'accepterait ici)
+    external = (
+        store.root / "ticks/origin=EXTERNAL_HISTORICAL/account=ext-a/symbol=XAUUSD/date=2026-12-07/part-x.parquet"
+    )
+    external.parent.mkdir(parents=True)
+    row = SPECS["ticks"].row(tick(0, account_ref="ext-a")) | {
+        "seq_in_msc": 0,
+        "data_origin": "EXTERNAL_HISTORICAL",
+        "available_at": DAY,
+        "ingested_at": DAY,
+    }
+    pq.write_table(pa.Table.from_pylist([row], schema=SPECS["ticks"].schema), external)
+    reader = MarketStore(store.root, clock)  # sans type : lecture seule
     at = DAY + timedelta(hours=1)
     with pytest.raises(MarketStoreError, match="nommer"):
-        store.as_of("ticks", at, origins=[])
-    only_external = store.as_of("ticks", at, origins=[DataOrigin.EXTERNAL_HISTORICAL])
+        reader.as_of("ticks", at, origins=[])
+    only_external = reader.as_of("ticks", at, origins=[DataOrigin.EXTERNAL_HISTORICAL])
     assert only_external.column("data_origin").to_pylist() == ["EXTERNAL_HISTORICAL"]
+    assert reader.as_of("ticks", at, origins=[SIM]).column("data_origin").to_pylist() == ["SIMULATED"]
 
 
 def test_real_account_data_and_too_fine_values_are_refused(store: MarketStore) -> None:
@@ -276,3 +302,80 @@ def test_files_written_before_milestone_1_5_stay_readable(store: MarketStore) ->
     table = store.as_of("bars", DAY + timedelta(hours=1), origins=[SIM], basis="ingested")
     assert table.num_rows == 1 and table.column("received_at").to_pylist() == [None]
     assert store.write("bars", [bar_m1(0)]).duplicates == 1  # l'ancienne version reste la première
+
+
+# --- cloisonnement des racines et garde disque (exigence du propriétaire, 2026-12-07) -------------------------------
+
+
+def test_a_writable_store_needs_an_explicit_marker_of_its_kind(tmp_path: Path, clock: FixedClock) -> None:
+    root = tmp_path / "market"
+    with pytest.raises(MarketStoreEnvironmentError, match="sans marqueur"):
+        MarketStore(root, clock, kind=EnvironmentKind.SIMULATION)
+    initialize_root(root, EnvironmentKind.SIMULATION, clock)
+    assert read_root_kind(root) is EnvironmentKind.SIMULATION
+    assert initialize_root(root, EnvironmentKind.SIMULATION, clock) is EnvironmentKind.SIMULATION  # sans effet
+    with pytest.raises(MarketStoreEnvironmentError, match="jamais OPERATIONAL"):
+        initialize_root(root, EnvironmentKind.OPERATIONAL, clock)
+    with pytest.raises(MarketStoreEnvironmentError, match="magasin déclaré OPERATIONAL"):
+        MarketStore(root, clock, kind=EnvironmentKind.OPERATIONAL)
+
+
+def test_a_root_with_unmarked_data_is_never_initialized(tmp_path: Path, clock: FixedClock) -> None:
+    root = tmp_path / "market"
+    (root / "ticks").mkdir(parents=True)
+    with pytest.raises(MarketStoreEnvironmentError, match="sans marqueur"):
+        initialize_root(root, EnvironmentKind.OPERATIONAL, clock)
+
+
+def test_an_altered_or_removed_marker_is_refused(store: MarketStore, clock: FixedClock) -> None:
+    marker = store.root / MARKER
+    marker.write_text(marker.read_text(encoding="utf-8").replace("SIMULATION", "OPERATIONAL"), encoding="utf-8")
+    with pytest.raises(MarketStoreEnvironmentError, match="altéré"):
+        store.write("ticks", [tick(0)])
+    marker.unlink()
+    with pytest.raises(MarketStoreEnvironmentError, match="absent ou modifié"):
+        store.write("ticks", [tick(0)])
+    marker.write_text("{", encoding="utf-8")
+    with pytest.raises(MarketStoreEnvironmentError, match="illisible"):
+        MarketStore(store.root, clock, kind=EnvironmentKind.SIMULATION)
+
+
+def test_each_kind_accepts_only_its_origins(tmp_path: Path, clock: FixedClock, store: MarketStore) -> None:
+    with pytest.raises(MarketStoreEnvironmentError, match="EXTERNAL_HISTORICAL refusée"):
+        store.write("ticks", [tick(0, origin=DataOrigin.EXTERNAL_HISTORICAL)])
+    initialize_root(tmp_path / "ops", EnvironmentKind.OPERATIONAL, clock)
+    operational = MarketStore(tmp_path / "ops", clock, kind=EnvironmentKind.OPERATIONAL)
+    with pytest.raises(MarketStoreEnvironmentError, match="SIMULATED refusée dans une racine OPERATIONAL"):
+        operational.write("ticks", [tick(0)])
+    with pytest.raises(MarketStoreEnvironmentError, match="EXTERNAL_HISTORICAL refusée"):
+        operational.write("bars", [bar_m1(0).model_copy(update={"data_origin": DataOrigin.EXTERNAL_HISTORICAL})])
+    assert not list((tmp_path / "ops").rglob("*.parquet"))
+
+
+def test_a_store_without_kind_is_read_only(store: MarketStore, clock: FixedClock) -> None:
+    store.write("ticks", [tick(0)])
+    reader = MarketStore(store.root, clock)
+    assert reader.as_of("ticks", DAY + timedelta(hours=1), origins=[SIM]).num_rows == 1
+    with pytest.raises(MarketStoreEnvironmentError, match="lecture seule"):
+        reader.write("ticks", [tick(1)])
+    with pytest.raises(MarketStoreEnvironmentError, match="lecture seule"):
+        reader.compact("ticks")
+
+
+def test_the_disk_floor_is_checked_before_writing_and_compacting(tmp_path: Path, clock: FixedClock) -> None:
+    root = tmp_path / "market"
+    initialize_root(root, EnvironmentKind.SIMULATION, clock)
+    free = {"bytes": 10 * 1024**3}
+    guard = DiskGuard(root, 5 * 1024**3, usage=lambda _: DiskUsage(0, 0, free["bytes"]))
+    market = MarketStore(root, clock, kind=EnvironmentKind.SIMULATION, disk=guard)
+    assert market.write("ticks", [tick(0)]).written == 1
+    free["bytes"] = 4 * 1024**3
+    with pytest.raises(DiskSpaceError, match="plancher"):
+        market.write("ticks", [tick(1)])
+    clock.advance(86_400)
+    with pytest.raises(DiskSpaceError):
+        market.compact("ticks")
+    assert len(list(root.rglob("*.parquet"))) == 1  # rien d'écrit sous le plancher
+    free["bytes"] = 5 * 1024**3 + 1
+    with pytest.raises(DiskSpaceError):  # la fusion réserve la taille de ses sources en plus du plancher
+        market.compact("ticks")

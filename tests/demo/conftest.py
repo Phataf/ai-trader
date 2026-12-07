@@ -45,8 +45,9 @@ def mt5_mcp_servers_disabled() -> None:
     open_ports = listening_mcp_ports()
     if open_ports:
         pytest.fail(
-            f"serveur MCP de MetaTrader actif sur 127.0.0.1:{open_ports} : chemin d'ordres hors du contrôle. Désactiver "
-            "« Enable internal server » (Outils > Options > MCP) dans le terminal et MetaEditor, puis relancer."
+            f"serveur MCP de MetaTrader actif sur 127.0.0.1:{open_ports} : chemin d'ordres hors du contrôle. "
+            "Désactiver « Enable internal server » (Outils > Options > MCP) dans le terminal et MetaEditor, "
+            "puis relancer."
         )
 
 

@@ -19,8 +19,8 @@ from tests.mt5_support import AuditTrail
 from traderia.core.contracts.enums import DataOrigin
 from traderia.core.contracts.market import Bar, Tick
 from traderia.core.ports import FixedClock
-from traderia.core.provenance import ReceiptAuthority, ReceiptError, VerifiedSession
-from traderia.storage.market import MarketStore
+from traderia.core.provenance import EnvironmentKind, ReceiptAuthority, ReceiptError, VerifiedSession
+from traderia.storage.market import MarketStore, MarketStoreEnvironmentError, initialize_root
 
 pytestmark = pytest.mark.unit
 
@@ -75,7 +75,8 @@ def authority(clock: FixedClock) -> ReceiptAuthority:
 
 
 def store(tmp_path: Path, clock: FixedClock, authority: ReceiptAuthority | None) -> MarketStore:
-    return MarketStore(tmp_path / "market", clock, receipts=authority)
+    initialize_root(tmp_path / "market", EnvironmentKind.OPERATIONAL, clock)
+    return MarketStore(tmp_path / "market", clock, kind=EnvironmentKind.OPERATIONAL, receipts=authority)
 
 
 def test_an_xm_row_without_receipt_is_refused(tmp_path: Path, clock: FixedClock, authority: ReceiptAuthority) -> None:
@@ -133,5 +134,5 @@ def test_a_batch_mixing_receipted_xm_rows_and_simulated_rows_is_refused(
     market = store(tmp_path, clock, authority)
     rows = [tick(0)]
     receipt = authority.issue(session_epoch=1, operation="copy_ticks_range", read_started_at=T0, rows=rows)
-    with pytest.raises(ReceiptError):
+    with pytest.raises(MarketStoreEnvironmentError, match="SIMULATED refusée"):
         market.write("ticks", [*rows, tick(1, origin=DataOrigin.SIMULATED)], receipt=receipt)
