@@ -52,8 +52,10 @@ from traderia.lab.registry import (
     EquivalenceIndex,
     InstrumentEquivalence,
     InstrumentRef,
+    LabRegistryError,
     ResearchRun,
     check_exposure,
+    conclusion_refusals,
     spec_digest,
 )
 
@@ -416,6 +418,9 @@ class MemoryRecorder:
 
     def record_result(self, result: ExperimentResult, run_id: UUID | None) -> None:
         self.calls.append("record_result")
+        refusals = conclusion_refusals(result)
+        if refusals:
+            raise LabRegistryError(" ; ".join(refusals))
         self.results.append((result, run_id))
 
 

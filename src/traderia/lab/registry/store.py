@@ -37,6 +37,7 @@ from traderia.core.ids import uuid7
 from traderia.observability.logging import get_logger
 
 from .canonical import spec_digest, unsigned_canonical_json, unsigned_canonical_value
+from .conclusions import conclusion_refusals
 from .errors import LabRegistryError
 from .exposure import (
     DataExposure,
@@ -360,6 +361,10 @@ class PgLabRegistry:
         self._write(lambda c: insert_row(c, "data_exposures", exposure, values))
 
     def record_result(self, result: ExperimentResult, run_id: UUID | None) -> None:
+        """Consigne un résultat ; une conclusion refusée (``conclusion_refusals``) ne s'écrit pas."""
+        refusals = conclusion_refusals(result)
+        if refusals:
+            raise LabRegistryError(" ; ".join(refusals))
         extra = {"run_id": run_id, "data_origin": _weakest(result.data_origins)}
         self._write(lambda c: insert_row(c, "results", result, extra))
 

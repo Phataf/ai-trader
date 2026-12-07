@@ -50,13 +50,16 @@ from .engine import BacktestEngine, SizingPolicy
 from .errors import BacktestError
 from .feed import build_series, load_dataset_bars
 from .instruments import (
+    EXECUTION_ONLY_FIELDS,
     InstrumentParameters,
     MeasuredXmCosts,
+    NoXmMeasurement,
     Sourced,
     check_parameters_for_origin,
     cost_assumptions_text,
     declared_values,
     execution_costs_status,
+    is_xm_history,
 )
 from .metrics import summarize, trade_count, write_journal
 from .records import RunOutcome
@@ -67,6 +70,7 @@ EXECUTION_KIND: Final = "SIMULATED_BACKTEST"
 HYPOTHESES: Final = ("H-BT-01", "H-BT-02", "H-BT-03", "H-BT-04", "H-BT-05", "H-BT-06", "H-BT-07")
 """Hypothèses nommées du moteur (``docs/lab/backtest.md``), rappelées dans chaque résultat."""
 Phase = Literal["EXPLORATION", "CONFIRMATION"]
+ExecutionPrudence = Literal["VERIFIED", "UNVERIFIED", "NOT_APPLICABLE"]
 
 
 class ExperimentRecorder(Protocol):
@@ -93,8 +97,11 @@ class BacktestRequest:
     sizing: SizingPolicy = field(default_factory=SizingPolicy)
     phase: Phase = "EXPLORATION"
     xm_measurements: Mapping[str, MeasuredXmCosts] = field(default_factory=dict)
-    """Dernière mesure XM_DEMO des coûts par symbole, quand elle existe : une hypothèse d'exécution déclarée plus
-    favorable est refusée (H-BT-07 : l'appelant la fournit ; aucun lecteur de mesures dans le laboratoire)."""
+    """Dernière mesure XM_DEMO des coûts par symbole : une hypothèse d'exécution déclarée plus favorable est refusée
+    (H-BT-07 : l'appelant la fournit tant que le laboratoire n'a pas de lecteur des mesures du chantier 1)."""
+    xm_measurement_absences: Mapping[str, NoXmMeasurement] = field(default_factory=dict)
+    """Déclaration explicite et vérifiable qu'aucune mesure n'existe ; sur historique XM avec une valeur d'exécution
+    déclarée, l'une des deux est exigée (le silence est refusé) et le résultat est alors ``UNVERIFIED``."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +150,43 @@ def check_request(request: BacktestRequest) -> None:
             check_parameters_for_origin(parameters, source.data_origin, measured=request.xm_measurements.get(symbol))
     if not set(request.instruments) <= symbols:
         raise BacktestError("instrument hors des jeux de données")
+    _check_measurement_statements(request)
+
+
+def _declares_on_xm(request: BacktestRequest, symbol: str) -> bool:
+    """Vrai si ``symbol`` est backtesté sur un historique XM avec au moins une valeur d'exécution déclarée."""
+    parameters = request.instruments[symbol]
+    on_xm = any(is_xm_history(parameters, ref.data_origin) for ref in request.spec.datasets if symbol in ref.symbols)
+    return on_xm and any(name in EXECUTION_ONLY_FIELDS for name in parameters.declared_fields())
+
+
+def _check_measurement_statements(request: BacktestRequest) -> None:
+    """H-BT-07 en échec fermé : mesure fournie ou absence déclarée, jamais le silence ni les deux à la fois."""
+    for symbol, absence in request.xm_measurement_absences.items():
+        if absence.symbol != symbol:
+            raise BacktestError(f"déclaration d'absence de mesure de {absence.symbol} donnée pour {symbol}")
+        if symbol in request.xm_measurements:
+            raise BacktestError(f"{symbol} : mesure XM fournie et absence de mesure déclarée, contradictoires")
+    for symbol in request.instruments:
+        if not _declares_on_xm(request, symbol):
+            continue
+        if symbol not in request.xm_measurements and symbol not in request.xm_measurement_absences:
+            raise BacktestError(
+                f"{symbol} : valeur d'exécution déclarée sur historique XM sans la dernière mesure XM ni la "
+                "déclaration vérifiable de son absence (le silence ne vaut pas absence de mesure)"
+            )
+
+
+def execution_prudence(request: BacktestRequest) -> ExecutionPrudence:
+    """``VERIFIED`` : toute valeur d'exécution déclarée sur historique XM a été jugée contre une mesure ;
+    ``UNVERIFIED`` : au moins une ne l'a pas été (absence de mesure déclarée), résultat exploratoire ;
+    ``NOT_APPLICABLE`` : aucune valeur d'exécution déclarée sur historique XM."""
+    symbols = [symbol for symbol in request.instruments if _declares_on_xm(request, symbol)]
+    if not symbols:
+        return "NOT_APPLICABLE"
+    if any(symbol not in request.xm_measurements for symbol in symbols):
+        return "UNVERIFIED"
+    return "VERIFIED"
 
 
 def _measurement_references(request: BacktestRequest) -> dict[str, JsonValue]:
@@ -162,6 +206,11 @@ def _analysis(spec: ExperimentSpec, request: BacktestRequest, extra: str) -> str
         "une qualification prospective ni une mesure XM de l'exécution. Indicateurs descriptifs ; validation "
         "statistique au jalon 2.4. "
     )
+    if execution_prudence(request) == "UNVERIFIED":
+        text += (
+            "Prudence des coûts d'exécution non vérifiée (aucune mesure XM) : résultat exploratoire, aucune "
+            "conclusion MARKET avant un recalcul avec une mesure. "
+        )
     if declared:
         status = execution_costs_status(request.instruments.values())
         text += f"Coûts {status} ; hypothèses déclarées (jamais des observations du courtier) : {', '.join(declared)}. "
@@ -178,6 +227,8 @@ def run_backtest_experiment(
     journal_root: Path,
 ) -> BacktestReport:
     check_request(request)
+    if any(a.consulted_at > clock.now() for a in request.xm_measurement_absences.values()):
+        raise BacktestError("absence de mesure déclarée après l'instant de l'exécution")
     spec = request.spec
     start, end = read_window(spec, request.phase)
     instruments = request.instruments
@@ -190,6 +241,9 @@ def run_backtest_experiment(
         "instruments": {symbol: p.sha256() for symbol, p in sorted(instruments.items())},
         "sizing": dict(request.sizing.as_config()),
         "xm_measurements": {symbol: unsigned_sha256(m) for symbol, m in sorted(request.xm_measurements.items())},
+        "xm_measurement_absences": {
+            symbol: unsigned_sha256(a) for symbol, a in sorted(request.xm_measurement_absences.items())
+        },
     }
     reproducibility = reproducibility_record(
         spec, repository=repository, config=config, dataset_sha256s=[ref.content_sha256 for ref in spec.datasets]
@@ -367,6 +421,11 @@ def _result(
         "execution_costs": execution_costs_status(request.instruments.values()),
         "declared_values": list[JsonValue](declared_values(request.instruments.values())),
         "xm_measurement_references": _measurement_references(request),
+        "execution_prudence": execution_prudence(request),
+        "xm_measurement_absences": {
+            symbol: f"{a.consulted_source} (consultée le {a.consulted_at.isoformat()})"
+            for symbol, a in sorted(request.xm_measurement_absences.items())
+        },
     }
     levels = "Brut : metrics.gross ; net : scénario REALISTIC ; coûts défavorables : SPREAD_STRESS, COST_MARKUP, "
     return ExperimentResult(

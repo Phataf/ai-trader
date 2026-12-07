@@ -40,7 +40,16 @@ from typing import Annotated, Final, Literal
 from pydantic import Field, model_validator
 
 from traderia.core.contracts import DataOrigin, SymbolSpec
-from traderia.core.contracts.base import ContractModel, CurrencyCode, FiniteDecimal, ShortText, Slug, Symbol, Version
+from traderia.core.contracts.base import (
+    ContractModel,
+    CurrencyCode,
+    FiniteDecimal,
+    ShortText,
+    Slug,
+    Symbol,
+    UtcDatetime,
+    Version,
+)
 from traderia.core.contracts.enums import Weekday
 from traderia.lab.registry.canonical import unsigned_sha256
 
@@ -297,6 +306,16 @@ class MeasuredXmCosts(ContractModel):
         if any(item.basis != "XM_MEASURED_COSTS" for item in items):
             raise ValueError("coûts mesurés en démo : basis XM_MEASURED_COSTS")
         return self
+
+
+class NoXmMeasurement(ContractModel):
+    """Déclaration explicite qu'aucune mesure XM_DEMO des coûts n'existe pour ``symbol``, vérifiable plus tard : la
+    source de mesures consultée (version ou date) et l'instant de la consultation. Le silence ne vaut jamais absence
+    de mesure ; un résultat qui s'appuie sur cette déclaration reste exploratoire (``UNVERIFIED``)."""
+
+    symbol: Symbol
+    consulted_source: Annotated[str, Field(min_length=1, max_length=300)]
+    consulted_at: UtcDatetime
 
 
 def from_symbol_spec(

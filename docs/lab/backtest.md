@@ -131,6 +131,16 @@ Règles :
   - le résultat porte `metrics["execution_costs"]` : `MEASURED` (aucune valeur déclarée), `PARTIALLY_DECLARED`
     (historique XM avec des hypothèses d'exécution) ou `DECLARED` (aucune valeur XM : données simulées), avec
     `metrics["declared_values"]` (valeurs et justifications) et `metrics["xm_measurement_references"]`.
+  - **échec fermé** (H-BT-07) : avec une valeur d'exécution déclarée sur historique XM, la demande fournit soit la
+    dernière mesure XM_DEMO (`xm_measurements`), soit la déclaration explicite et vérifiable qu'aucune n'existe
+    (`xm_measurement_absences`, `NoXmMeasurement` : source de mesures consultée, version ou date, et instant de la
+    consultation, jamais postérieur à l'exécution). Ni l'une ni l'autre, ou les deux : refus avant tout effet. Le
+    silence ne vaut jamais absence de mesure ;
+  - `metrics["execution_prudence"]` : `VERIFIED` (hypothèses jugées contre une mesure), `UNVERIFIED` (absence de
+    mesure déclarée) ou `NOT_APPLICABLE` (aucune valeur d'exécution déclarée sur historique XM). Un résultat
+    `UNVERIFIED` reste **exploratoire** : le registre refuse de l'enregistrer comme conclusion `SUPPORTED` d'une
+    affirmation `MARKET` (`conclusion_refusals`, `PgLabRegistry.record_result`) tant qu'il n'est pas recalculé avec
+    une mesure.
   Tant que la commission, la marge et le passage de jour XM ne sont pas mesurés (chantier 1), aucun backtest ne
   tourne sur un historique XM.
 - Seul le mode de swap en points est converti ; les autres sont refusés, jamais devinés.
@@ -150,7 +160,7 @@ Règles :
 | H-BT-04 | Swap au passage de jour `rollover_utc_minute` (UTC), lundi à vendredi, triple le jour déclaré | swaps |
 | H-BT-05 | Ordre des prix dans une barre inconnu : règles prudentes du § 4 | stops, objectifs, ordres en attente |
 | H-BT-06 | Unités agrégées alignées sur l'époque UTC, journée de 0 h à 24 h UTC (le jour du serveur XM peut différer) | barres des unités plus longues |
-| H-BT-07 | La dernière mesure XM_DEMO des coûts est fournie par l'appelant (`xm_measurements`) ; le laboratoire n'a pas encore de lecteur des mesures du chantier 1. Son empreinte entre dans la configuration de reproductibilité | prudence des hypothèses d'exécution |
+| H-BT-07 | La dernière mesure XM_DEMO des coûts, ou la déclaration vérifiable de son absence, est fournie par l'appelant (`xm_measurements`, `xm_measurement_absences`) ; le silence est refusé. Le laboratoire n'a pas encore de lecteur des mesures du chantier 1 (port `MeasuredCostsReadPort` prévu). Leurs empreintes entrent dans la configuration de reproductibilité | prudence des hypothèses d'exécution ; résultat `UNVERIFIED` exploratoire |
 
 Elles valent pour les tests techniques. Les réponses XM (spread par barre, jour du serveur, passage de jour) iront
 dans `docs/runbook/xm-facts.md` quand le chantier 1 les mesurera.

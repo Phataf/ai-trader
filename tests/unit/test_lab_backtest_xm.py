@@ -7,12 +7,15 @@ ici pour éprouver ces règles (liste fermée de ``test_xm_label_guard.py``)."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import cast
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import Engine
 
 from tests.factories import symbol_spec
 from tests.lab_backtest_support import (
@@ -24,11 +27,18 @@ from tests.lab_backtest_support import (
     repository_root,
 )
 from traderia.core.contracts import Bar, DataOrigin
-from traderia.core.contracts.lab import DataQualityReport, DatasetDescriptor, dataset_content_digest, quality_verdict
+from traderia.core.contracts.lab import (
+    Claim,
+    DataQualityReport,
+    DatasetDescriptor,
+    dataset_content_digest,
+    quality_verdict,
+)
 from traderia.core.ids import uuid7
 from traderia.core.ports import FixedClock
 from traderia.lab.backtest import (
     EXECUTION_KIND,
+    BacktestError,
     BacktestReport,
     BacktestRequest,
     BreakoutParameters,
@@ -36,6 +46,7 @@ from traderia.lab.backtest import (
     InstrumentParameters,
     InstrumentParametersError,
     MeasuredXmCosts,
+    NoXmMeasurement,
     SizingPolicy,
     Sourced,
     check_parameters_for_origin,
@@ -47,7 +58,7 @@ from traderia.lab.backtest import (
 from traderia.lab.data import DEFAULT_THRESHOLDS, DatasetCatalog, check_bars, generate_bars
 from traderia.lab.data.catalog import snapshot_files, write_bar_snapshot
 from traderia.lab.data.simulated import SimulationParameters, VolatilityRegime
-from traderia.lab.registry import InstrumentEquivalence
+from traderia.lab.registry import InstrumentEquivalence, LabRegistryError, PgLabRegistry, conclusion_refusals
 
 D = Decimal
 XM = DataOrigin.XM_DEMO
@@ -244,20 +255,34 @@ def xm_request(
     descriptor: DatasetDescriptor,
     parameters: InstrumentParameters,
     measurements: dict[str, MeasuredXmCosts] | None = None,
+    absences: dict[str, NoXmMeasurement] | None = None,
+    claim: Claim = "TECHNICAL",
 ) -> BacktestRequest:
     breakout = BreakoutParameters(timeframe="H1", lookback=12, target_ranges=D(2))
     return BacktestRequest(
-        spec=backtest_spec(descriptor, [parameters], strategy_id=BreakoutWitness.name, data_origins=(XM,)),
+        spec=backtest_spec(descriptor, [parameters], strategy_id=BreakoutWitness.name, data_origins=(XM,), claim=claim),
         strategy_factory=lambda seed: BreakoutWitness(seed, breakout),
         strategy_config=breakout.as_config(),
         instruments={"XAUUSD": parameters},
         execution_timeframe="H1",
         sizing=SizingPolicy(initial_capital=D(1000)),
         xm_measurements=measurements or {},
+        xm_measurement_absences=absences or {},
     )
 
 
-def test_a_backtest_on_xm_history_keeps_xm_market_data_origin_and_declares_simulated_execution(tmp_path: Path) -> None:
+def no_measurement(symbol: str = "XAUUSD", consulted_at_hours: int = -1) -> NoXmMeasurement:
+    return NoXmMeasurement(
+        symbol=symbol,
+        consulted_source="mesures de coûts du chantier 1, version 0 (aucune table publiée)",
+        consulted_at=CLOCK_START + timedelta(hours=consulted_at_hours),
+    )
+
+
+Runner = Callable[[BacktestRequest], BacktestReport]
+
+
+def xm_lab(tmp_path: Path) -> tuple[DatasetDescriptor, MemoryRecorder, Runner]:
     catalog = DatasetCatalog(tmp_path / "catalog")
     descriptor = xm_dataset(catalog)
     gold = InstrumentEquivalence(
@@ -284,16 +309,25 @@ def test_a_backtest_on_xm_history_keeps_xm_market_data_origin_and_declares_simul
             journal_root=tmp_path / "journals",
         )
 
+    return descriptor, recorder, run
+
+
+def declared_slippage(points: int = 5) -> InstrumentParameters:
+    return xm_parameters(costs=unmeasured_slippage(), slippage_points=declared(points, "hypothèse prudente v1"))
+
+
+def test_a_backtest_on_xm_history_keeps_xm_market_data_origin_and_declares_simulated_execution(tmp_path: Path) -> None:
+    descriptor, recorder, run = xm_lab(tmp_path)
     report = run(xm_request(descriptor, xm_parameters()))
     assert report.result.data_origins == (XM,)  # provenance des données de marché, jamais SIMULATED
     assert report.result.metrics["execution_kind"] == EXECUTION_KIND
     assert report.result.metrics["execution_costs"] == "MEASURED"
+    assert report.result.metrics["execution_prudence"] == "NOT_APPLICABLE"
     assert report.result.metrics["declared_values"] == []
     assert report.exposure.data_origins == (XM,)
     assert report.result.n_observations > 0
 
-    partial = xm_parameters(costs=unmeasured_slippage(), slippage_points=declared(5, "hypothèse prudente v1"))
-    report = run(xm_request(descriptor, partial))
+    report = run(xm_request(descriptor, declared_slippage(), absences={"XAUUSD": no_measurement()}))
     assert report.result.data_origins == (XM,)
     assert report.result.metrics["execution_costs"] == "PARTIALLY_DECLARED"
     assert report.result.metrics["declared_values"] == ["XAUUSD.slippage_points=5 (hypothèse prudente v1)"]
@@ -305,7 +339,44 @@ def test_a_backtest_on_xm_history_keeps_xm_market_data_origin_and_declares_simul
     commission = xm_parameters().model_copy(update={"commission_per_lot_per_side": declared(0, "supposée")})
     with pytest.raises(InstrumentParametersError, match="commission_per_lot_per_side"):
         run(xm_request(descriptor, commission))
-    bolder = xm_parameters(costs=unmeasured_slippage(), slippage_points=declared(1, "hypothèse v1"))
     with pytest.raises(InstrumentParametersError, match="slippage_points : 1 < mesure XM 3"):
-        run(xm_request(descriptor, bolder, {"XAUUSD": measured()}))
+        run(xm_request(descriptor, declared_slippage(1), {"XAUUSD": measured()}))
     assert recorder.calls == calls  # refusées avant toute exposition ni lecture
+
+
+def test_silence_is_never_taken_as_the_absence_of_a_measurement(tmp_path: Path) -> None:
+    descriptor, recorder, run = xm_lab(tmp_path)
+    with pytest.raises(BacktestError, match="le silence ne vaut pas absence de mesure"):
+        run(xm_request(descriptor, declared_slippage()))
+    with pytest.raises(BacktestError, match="contradictoires"):
+        run(xm_request(descriptor, declared_slippage(), {"XAUUSD": measured()}, {"XAUUSD": no_measurement()}))
+    with pytest.raises(BacktestError, match="donnée pour XAUUSD"):
+        run(xm_request(descriptor, declared_slippage(), absences={"XAUUSD": no_measurement("EURUSD")}))
+    with pytest.raises(BacktestError, match="après l'instant de l'exécution"):
+        run(xm_request(descriptor, declared_slippage(), absences={"XAUUSD": no_measurement(consulted_at_hours=1)}))
+    assert recorder.calls == []  # refusées avant toute exposition ni lecture
+
+
+def test_an_unverified_result_stays_exploratory_until_recomputed_with_a_measurement(tmp_path: Path) -> None:
+    descriptor, recorder, run = xm_lab(tmp_path)
+    absent = {"XAUUSD": no_measurement()}
+    unverified = run(xm_request(descriptor, declared_slippage(), absences=absent, claim="MARKET")).result
+    assert unverified.claim == "MARKET"
+    assert unverified.metrics["execution_prudence"] == "UNVERIFIED"
+    assert "aucune conclusion MARKET" in unverified.analysis
+    assert unverified.metrics["xm_measurement_absences"] == {
+        "XAUUSD": f"{no_measurement().consulted_source} (consultée le {no_measurement().consulted_at.isoformat()})"
+    }
+    assert conclusion_refusals(unverified) == []  # INCONCLUSIVE : recevable
+    concluded = unverified.model_copy(update={"decision": "SUPPORTED"})
+    assert conclusion_refusals(concluded)
+    with pytest.raises(LabRegistryError, match="aucune conclusion MARKET"):
+        PgLabRegistry(cast(Engine, None)).record_result(concluded, None)  # refusé avant toute écriture
+    with pytest.raises(LabRegistryError, match="aucune conclusion MARKET"):
+        recorder.record_result(concluded, None)
+    assert conclusion_refusals(concluded.model_copy(update={"claim": "TECHNICAL"})) == []
+
+    verified = run(xm_request(descriptor, declared_slippage(), {"XAUUSD": measured()}, claim="MARKET")).result
+    assert verified.metrics["execution_prudence"] == "VERIFIED"
+    assert verified.metrics["xm_measurement_references"] == {"XAUUSD": ["mesure fictive de test"]}
+    assert conclusion_refusals(verified.model_copy(update={"decision": "SUPPORTED"})) == []

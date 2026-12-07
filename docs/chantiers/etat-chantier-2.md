@@ -93,6 +93,14 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   `visible_from > t` → invisible ») ; tests de conformité du chantier 3 rejoués ; créneau PostgreSQL demandé à la
   coordination avant la suite d'intégration ; PR 2.3.
 
+## Tickets
+
+- 2026-12-07, **lecteur des coûts mesurés** (coordination) : port de lecture dans le noyau (par exemple
+  `MeasuredCostsReadPort`), implémenté par `storage` sur les tables de coûts mesurés que le chantier 1 publiera
+  (collecte et coûts, vers 1.7 ou 1.8). Fournisseur des données : **chantier 1**. Planification par la coordination
+  quand ces tables existeront. Il remplacera la mesure fournie par l'appelant (H-BT-07) ; d'ici là, l'échec fermé et
+  le statut `UNVERIFIED` couvrent le manque.
+
 ## Décisions de la coordination (jalon 2.3)
 
 - 2026-12-07 : visibilité après validation **approuvée avec corrections** : marque de validation par déclencheur de
@@ -117,6 +125,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   volume, le passage de jour, les swaps et le spread ; glissement et autres valeurs d'exécution déclarables tant
   qu'aucune mesure n'existe, prudents, versionnés, résultat `metrics["execution_costs"] = "PARTIALLY_DECLARED"` avec
   la liste des valeurs déclarées ; plus favorables que la mesure une fois qu'elle existe : refusés. Fait (H-BT-07).
+- 2026-12-07 : H-BT-07 en **échec fermé** : avec une valeur d'exécution déclarée sur historique XM, mesure fournie ou
+  déclaration explicite et vérifiable de son absence (source consultée, instant), jamais le silence ;
+  `metrics["execution_prudence"] = "UNVERIFIED"` dans le second cas, résultat exploratoire, aucune conclusion
+  `MARKET` (`SUPPORTED`) avant un recalcul avec une mesure (refus du registre). Fait.
 
 ## Jalon 2.2 (terminé : PR #16 fusionnée par le propriétaire, `139f1b0`)
 
@@ -254,6 +266,11 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 
 ## Résultats de tests réellement exécutés
 
+- 2026-12-07 (jalon 2.3, H-BT-07 en échec fermé, refus de conclusion `UNVERIFIED`), Windows 10, Python 3.13 :
+  `tests/unit/test_lab_backtest_xm.py` → 9 réussis ; `uv run pytest -m "not demo and not integration"` →
+  **1226 réussis, 1 ignoré** (`test_vault.py:37`) ; `ruff check .` et `ruff format --check .` propres ; `mypy` strict
+  sans erreur (203 fichiers) ; `lint-imports` 9 contrats respectés. Le refus de `PgLabRegistry.record_result`
+  précède toute écriture (testé sans base) ; suite PostgreSQL non exécutée.
 - 2026-12-07 (jalon 2.3, condition 2 précisée pour l'historique XM), Windows 10, Python 3.13 :
   `tests/unit/test_lab_backtest_*.py` → 82 réussis ; `uv run pytest -m "not demo and not integration"` →
   **1224 réussis, 1 ignoré** (`test_vault.py:37`) ; `ruff check .` et `ruff format --check .` propres ; `mypy` strict
