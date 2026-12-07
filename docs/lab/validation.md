@@ -31,3 +31,24 @@ leur provenance (rien n'est importé avant le reçu de provenance du jalon 1.5 e
 | Unités | Toutes les longueurs se comptent en jours de trading (`*_trading_days`) ; aucune fin de cycle financier ne touche une fenêtre (règle absolue 12). |
 
 Tests : `tests/unit/test_lab_validation_splits.py`.
+
+## 2. Statistiques (`statistics.py`)
+
+Bibliothèque standard seule (décision du propriétaire du 2026-12-07). Les exigences d'exactitude ne baissent jamais
+pour éviter une dépendance : un écart constaté va au propriétaire comme argument pour une PR `scipy` dédiée, jamais
+comme une tolérance élargie.
+
+| Calcul | Méthode | Vérifié contre |
+| --- | --- | --- |
+| Queue normale | `math.erfc`, sans soustraction `1 - cdf` | Queues à 5, 6 et 8 écarts-types en précision de 80 chiffres (concordantes avec Abramowitz et Stegun, table 26.1) : erreur relative < 1e-13 |
+| Quantile normal | `statistics.NormalDist.inv_cdf` (AS 241) | Quantiles usuels ; inversion de la queue jusqu'à p = 1e-200 : < 1e-12 |
+| Loi de Student | Bêta incomplète régularisée, fraction continue de Lentz ; `ln B(a, b)` par le reste de Stirling et `log1p` (méthode de TOMS 708), `x` et `1 - x` et leurs logarithmes calculés depuis `q = t²/df` | Formes fermées exactes pour 1 à 5 degrés de liberté (3 et 5 en précision de 50 chiffres), queues jusqu'à 1e-14 ; référence exacte pour df pair jusqu'à 10⁶ ; valeurs critiques des tables (6 décimales) : erreur relative < 1e-12 |
+| `mean-r-t-test`, `paired-diff-t-test` | Student, `math.fsum` ; variance nulle refusée (aucune valeur p inventée) | Données *sleep* de Student : t = -4.0621, 9 ddl, p = 0.002833 |
+| `block-bootstrap-mean` | Blocs circulaires, recentrage, `p = (1 + extrêmes) / (tirages + 1)`, jamais nulle ; graine et générateur (`python-random-mt19937`) consignés | Reproductibilité par la graine ; accord avec Student sur données indépendantes |
+| Holm, Benjamini-Hochberg | Valeurs ajustées monotones, plafonnées à 1, ex aequo traités à l'identique, indépendantes de l'ordre | Exemple de Benjamini et Hochberg (1995) : 4 rejets à 0.05 (Holm : 3) |
+
+Constat consigné : la première version, avec `math.lgamma` directement, perdait jusqu'à 4e-9 en précision relative
+au-delà de 10⁶ degrés de liberté (cancellation de `lgamma` et arrondi de `df / (df + t²)`). L'algorithme a été
+corrigé ; la tolérance de 1e-12 est restée.
+
+Tests : `tests/unit/test_lab_validation_statistics.py`.
