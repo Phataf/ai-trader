@@ -217,7 +217,7 @@ Le brouillon v0 compte `SourceDescriptor`, `SourceItem`, `LicenceRights` et `Sou
    - `rights_snapshot` : les droits en vigueur à la collecte.
    - `latency_suspect` : vrai si `published_at` n'est pas prouvé.
 3. **Nouveaux enregistrements normalisés**, à geler ou à garder en brouillon selon ta préférence :
-   - `CalendarEvent` : instant prévu, importance, prévision, précédent, réel, révisions ;
+   - `EconomicEvent` (le nom `CalendarEvent` est déjà pris par le calendrier MetaTrader, figé) : instant prévu, importance, prévision, précédent, réel, révisions ;
    - `MacroObservation` : série, période, valeur, millésime ;
    - `FundamentalFact` : société, période, concept, valeur, dépôt ;
    - `SentimentReading` et `PositioningReport`.

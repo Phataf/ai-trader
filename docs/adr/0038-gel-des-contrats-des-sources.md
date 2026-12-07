@@ -160,7 +160,8 @@ parallèle, et un port sans consommateur ne serait pas testé.
 - Ajouter une source revient à écrire un adaptateur, sa déclaration et ses tests (ADR 0013). Ni l'agent ni les
   contrats ne changent.
 - Les enregistrements normalisés par type sont ajoutés en brouillon (`DRAFT_V0`) et figés au plus tard avant le 3.6 :
-  `CalendarEvent`, `MacroObservation`, `FundamentalFact`, `SentimentReading`, `PositioningReport`.
+  `EconomicEvent` (distinct de `CalendarEvent`, figé, réservé au calendrier MetaTrader), `MacroObservation`,
+  `FundamentalFact`, `SentimentReading`, `PositioningReport`.
 - La persistance de la quarantaine attend un numéro de migration. 0007 est un numéro provisoire ; le numéro définitif
   suit l'ordre d'arrivée sur `main`. La table appliquera :
   - le refus d'un contenu sans droit de conservation (contrainte sur la colonne des droits, ou refus par la fonction
