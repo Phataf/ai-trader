@@ -241,3 +241,21 @@ def lab_select_roles(table: str) -> tuple[str, ...]:
 
 def lab_insert_roles(table: str) -> tuple[str, ...]:
     return ("tia_lab", "tia_ops") if table in LAB_OPS_INSERT else ("tia_lab",)
+
+
+# --- budgets de requêtes du courtier et bail du connecteur (migration 0004, chantier 1) ------------------------------
+# Constantes propres à la 0004 (les précédentes restent figées). Aucun service n'écrit directement les réservations ni
+# les baux : tout passe par des fonctions ``SECURITY DEFINER`` ; aucun DELETE direct, la purge est une fonction.
+BUDGET_TABLES: Final[tuple[str, ...]] = ("broker_budget_ceilings", "connector_leases", "broker_budget_reservations")
+BUDGET_TABLE_GRANTS: Final[Mapping[str, Mapping[str, tuple[str, ...]]]] = {
+    "broker_budget_ceilings": {"SELECT": ("tia_exec", "tia_ops"), "INSERT, UPDATE": ("tia_ops",)},
+    "connector_leases": {"SELECT": ("tia_exec", "tia_ops")},
+    "broker_budget_reservations": {"SELECT": ("tia_exec", "tia_ops")},
+}
+BUDGET_FUNCTION_ROLES: Final[Mapping[str, tuple[str, ...]]] = {
+    "acquire_connector_lease": ("tia_exec",),
+    "heartbeat_connector_lease": ("tia_exec",),
+    "release_connector_lease": ("tia_exec",),
+    "reserve_broker_budget": ("tia_exec",),
+    "purge_broker_budget_reservations": ("tia_ops",),
+}

@@ -1,0 +1,167 @@
+"""Budgets de requêtes du courtier partagés et bail du connecteur, en PostgreSQL (migration 0004).
+
+- ``ConnectorLease`` : prise, battement et libération du bail d'un terminal ; rend le jeton de génération (fencing).
+- ``PgSharedBudget`` : implémente le port ``SharedBudget`` du connecteur (``traderia.mt5.rate_limit``, par typage
+  structurel) au moyen de ``tia.reserve_broker_budget``. Les plafonds sont ceux de ``tia.broker_budget_ceilings`` :
+  les valeurs que passe l'appelant ne servent qu'au diagnostic, jamais à la décision (un connecteur bogué ne peut pas
+  relever un plafond). Base injoignable, bail perdu, battement périmé ou clé sans plafond :
+  ``SharedBudgetUnavailableError`` (absence de transmission certaine : l'appel au terminal n'a pas lieu).
+- ``sync_ceilings`` (``tia_ops``, au déploiement) : écrit les plafonds de ``config/compliance.yaml`` pour un VPS, ses
+  terminaux et ses comptes.
+- ``purge_reservations`` (``tia_ops``) : retire les réservations plus vieilles que la rétention (14 jours calendaires
+  par défaut, jamais moins de 24 h). Le rapport « dans les débits » (AC1-29) se calcule avant toute purge.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Final
+from uuid import UUID
+
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
+
+from traderia.core.contracts.compliance import RateLimitPolicy
+from traderia.core.contracts.enums import RequestCategory
+from traderia.core.ports import BrokerDisconnectedError
+
+DEFAULT_RETENTION_DAYS: Final = 14
+MIN_RETENTION_SECONDS: Final = 86_400
+WINDOW_SECONDS: Final = 60
+
+
+class SharedBudgetUnavailableError(BrokerDisconnectedError):
+    """Budget partagé injoignable ou refusé (bail, plafond) : l'appel n'a PAS eu lieu, et c'est certain."""
+
+
+class LeaseError(RuntimeError):
+    """Bail du terminal tenu par un autre processus, lié à un autre compte, ou perdu."""
+
+
+@dataclass(slots=True)
+class ConnectorLease:
+    engine: Engine  # rôle tia_exec
+    terminal_ref: str
+    account_ref: str
+    process_id: UUID
+    generation: int | None = None
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def acquire(self) -> int:
+        """Prend le bail (ou le reprend s'il est périmé) ; ``LeaseError`` s'il est tenu par un autre processus."""
+        try:
+            with self.engine.begin() as connection:
+                generation = connection.execute(
+                    text("SELECT tia.acquire_connector_lease(:terminal, :account, :process)"),
+                    {"terminal": self.terminal_ref, "account": self.account_ref, "process": self.process_id},
+                ).scalar_one()
+        except DBAPIError as exc:
+            raise LeaseError(f"bail du terminal {self.terminal_ref} refusé") from exc
+        with self._lock:
+            self.generation = int(generation)
+        return self.generation
+
+    def token(self) -> int:
+        with self._lock:
+            if self.generation is None:
+                raise LeaseError("bail non pris")
+            return self.generation
+
+    def heartbeat(self) -> None:
+        try:
+            with self.engine.begin() as connection:
+                connection.execute(
+                    text("SELECT tia.heartbeat_connector_lease(:terminal, :process, :generation)"),
+                    {"terminal": self.terminal_ref, "process": self.process_id, "generation": self.token()},
+                )
+        except DBAPIError as exc:
+            raise LeaseError(f"bail du terminal {self.terminal_ref} perdu") from exc
+
+    def release(self) -> None:
+        with self.engine.begin() as connection:
+            connection.execute(
+                text("SELECT tia.release_connector_lease(:terminal, :process, :generation)"),
+                {"terminal": self.terminal_ref, "process": self.process_id, "generation": self.token()},
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class PgSharedBudget:
+    lease: ConnectorLease
+    vps_ref: str
+
+    def reserve(self, ceilings: Mapping[str, int], at_utc: datetime) -> float:
+        """Réserve une requête sous chaque clé (plafonds de la base) et rend 0, ou l'attente en secondes."""
+        try:
+            generation = self.lease.token()
+            with self.lease.engine.begin() as connection:
+                wait = connection.execute(
+                    text(
+                        "SELECT tia.reserve_broker_budget(:keys, :vps, :terminal, :account, :process, :generation, "
+                        ":wall)"
+                    ),
+                    {
+                        "keys": sorted(ceilings),
+                        "vps": self.vps_ref,
+                        "terminal": self.lease.terminal_ref,
+                        "account": self.lease.account_ref,
+                        "process": self.lease.process_id,
+                        "generation": generation,
+                        "wall": at_utc,
+                    },
+                ).scalar_one()
+        except (SQLAlchemyError, LeaseError) as exc:
+            raise SharedBudgetUnavailableError("budget partagé indisponible ou refusé : appel non effectué") from exc
+        return float(wait)
+
+
+def ceiling_rows(
+    policy: RateLimitPolicy,
+    *,
+    vps_refs: Iterable[str],
+    terminal_refs: Iterable[str],
+    account_refs: Iterable[str],
+) -> dict[str, tuple[int, int]]:
+    """Plafonds par clé (plafond, fenêtre en secondes) tirés de la politique de débits (``config/compliance.yaml``)."""
+    rows: dict[str, tuple[int, int]] = {}
+    for category in RequestCategory:
+        rows[f"system:{category}"] = (policy.system[category].per_minute, WINDOW_SECONDS)
+        for vps in vps_refs:
+            rows[f"vps:{vps}:{category}"] = (policy.per_vps[category].per_minute, WINDOW_SECONDS)
+        for terminal in terminal_refs:
+            rows[f"terminal:{terminal}:{category}"] = (policy.per_terminal[category].per_minute, WINDOW_SECONDS)
+        for account in account_refs:
+            rows[f"account:{account}:{category}"] = (policy.per_account[category].per_minute, WINDOW_SECONDS)
+            if category in policy.per_symbol:
+                rows[f"symbol:{account}:{category}:*"] = (policy.per_symbol[category].per_minute, WINDOW_SECONDS)
+    return rows
+
+
+def sync_ceilings(engine: Engine, rows: Mapping[str, tuple[int, int]]) -> None:
+    """Écrit ou met à jour les plafonds (rôle ``tia_ops``), en une transaction."""
+    with engine.begin() as connection:
+        for key, (ceiling, window) in sorted(rows.items()):
+            connection.execute(
+                text(
+                    "INSERT INTO tia.broker_budget_ceilings (budget_key, ceiling, window_seconds) "
+                    "VALUES (:key, :ceiling, :window) ON CONFLICT (budget_key) DO UPDATE SET "
+                    "ceiling = EXCLUDED.ceiling, window_seconds = EXCLUDED.window_seconds, "
+                    "updated_at = clock_timestamp()"
+                ),
+                {"key": key, "ceiling": ceiling, "window": window},
+            )
+
+
+def purge_reservations(engine: Engine, *, retention_days: int = DEFAULT_RETENTION_DAYS) -> int:
+    """Retire les réservations plus vieilles que la rétention (rôle ``tia_ops``) ; rend leur nombre."""
+    seconds = retention_days * 86_400
+    if seconds < MIN_RETENTION_SECONDS:
+        raise ValueError("rétention inférieure à 24 h refusée")
+    with engine.begin() as connection:
+        removed = connection.execute(
+            text("SELECT tia.purge_broker_budget_reservations(:seconds)"), {"seconds": seconds}
+        ).scalar_one()
+    return int(removed)
