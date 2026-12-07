@@ -126,3 +126,49 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_VERSION: 8.29.1
           GITLEAKS_CONFIG: .gitleaks.toml
+
+  # Interface de supervision (chantier 4, dossier ui/) : types générés à jour avec schemas/ (contracts:check), Biome,
+  # tsc strict, Vitest (axe-core sous jsdom compris), build de production et budgets du bundle ; puis contrôle dans un
+  # vrai navigateur (scripts/browser-check.mjs) : axe-core avec contraste sur toutes les routes, deux thèmes et deux
+  # palettes, débordements à quatre largeurs, clavier, format décimal français, console et CSP. Aucun secret, aucun
+  # service payant ; Chrome vient de l'image du runner, piloté par le protocole DevTools : rien n'est téléchargé à
+  # l'exécution hors des paquets npm du verrou. Aucune capture d'écran en CI (dépôt public). Contrôle non obligatoire
+  # tant que le propriétaire ne l'ajoute pas à l'ensemble main-protegee.
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ui
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # setup-node v7.2.0 (2026-12-02), empreinte relevée par git ls-remote le 2026-12-07
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      # Aucun script d'installation (le seul du verrou, fsevents, ne concerne que macOS) ; ui/.npmrc fait de même.
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - name: Navigateur du runner présent
+        run: test -x "$BROWSER_BIN"
+        env:
+          BROWSER_BIN: /usr/bin/google-chrome
+      # Compte rendu conservé ; publié seulement si le job échoue.
+      - run: |
+          set -o pipefail
+          mkdir -p ../test-artifacts/ui
+          npm run check:browser 2>&1 | tee ../test-artifacts/ui/browser-check.txt
+        env:
+          BROWSER_BIN: /usr/bin/google-chrome
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-browser-check-${{ github.run_attempt }}
+          path: test-artifacts/ui/
+          if-no-files-found: ignore
+          retention-days: 14
