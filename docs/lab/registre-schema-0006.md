@@ -91,6 +91,10 @@ plus la durée d'une barrière.
 marque et la barrière. Hypothèse **H-LAB-VIS-01** : l'horloge du serveur PostgreSQL ne recule pas de plus de
 `VISIBILITY_MARGIN` (NTP en mode progressif) ; un recul plus grand est refusé à l'écriture par la garde des marques.
 
+Hypothèse **H-LAB-VIS-02** : `synchronous_commit = on` (valeur par défaut, conservée). Avec `off`, une transaction
+devient visible avant d'être durable : un arrêt brutal pourrait effacer une ligne qu'une lecture a déjà servie, et le
+rejeu ne la retrouverait pas. Le réglage de la base n'est pas modifié.
+
 ## 4. Règle de lecture (option C complétée)
 
 Une révision de connaissance ou un état de régime est rendu à `t` si et seulement si :

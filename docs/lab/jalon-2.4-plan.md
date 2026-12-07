@@ -58,6 +58,9 @@ séparée, après accord, avec un seul chantier sur `uv.lock` à la fois.
   base, avec la décision statistique. Il faut une migration ; numéro à réserver auprès de la coordination, schéma
   soumis avant écriture.
 - Les verdicts statistiques vivent dans `ExperimentResult.metrics` : aucune nouvelle table prévue.
+- Revue de la `0006` (coordination) : le signalement des lignes sans marque (`PgLabReader`, `_UNMARKED`) parcourt
+  tout l'historique à chaque lecture. Il devient un contrôle d'intégrité périodique, ou il est borné à une fenêtre
+  récente, avant que les volumes croissent.
 
 ## 5. Reproduction de `sim_v2` et `sim_v3` : question au propriétaire
 
