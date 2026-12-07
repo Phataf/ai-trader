@@ -1,7 +1,7 @@
 # ADR 0034 — Provenance stricte : étiquetage honnête et cloisonnement des données simulées
 
-Statut : **proposée** le 2026-12-06 par la session de coordination ; elle modifie des contrats figés et attend
-l'accord du propriétaire avant toute mise en œuvre.
+Statut : **acceptée** le 2026-12-06 par le propriétaire (principe validé, exigences complémentaires intégrées au § 7
+et tracées au § 8). Proposée le même jour par la session de coordination.
 
 Complète les ADR 0006 (séparation démo et réel), 0010 (provenance obligatoire), 0022 (évolution des contrats) et 0026
 (double verrou du réel).
@@ -99,6 +99,53 @@ Les types du port ne suffisent donc pas sans évolution contractuelle : l'étiqu
 | Test d'intégration statistiques et certificats sans `SIMULATED` | Chantier 1 avec la coordination | Jalon 1.10 (ou dès que les statistiques existent) |
 | Règle de la provenance la plus faible dans les contrats `lab` | Chantier 2 | Gel des contrats `lab` (ADR 0035) |
 | Intentions de l'agent sur données simulées étiquetées `SIMULATED` | Chantier 3 | Jalon 3.6 |
+
+### 7. Versions, compatibilité et preuves historiques
+
+- **Montée de version explicite** : les sept contrats passent à `CONTRACT_VERSION = 2`. Leur forme ne change pas
+  (mêmes champs, mêmes types, même sérialisation canonique) ; seul l'ensemble des provenances admises en mode `DEMO`
+  s'élargit à `SIMULATED`.
+- **Compatibilité documentée** (tableau publié dans `docs/contracts/README.md` avec la PR des contrats v2) :
+
+  | Document | Lu par le code v2 | Équivalent v1 |
+  | --- | --- | --- |
+  | v1, toute provenance admise en v1 | Valide, contenu identique | Lui-même |
+  | v2, provenance XM | Valide | Identique, à l'en-tête de version près |
+  | v2, `SIMULATED` | Valide en mode `DEMO` seulement | Aucun : n'existe jamais dans une base `OPERATIONAL` |
+
+- **Aucune modification silencieuse des documents signés** : un document signé (enveloppe Ed25519 ou HMAC) n'est
+  jamais réécrit, re-signé, ni converti en v2. Son en-tête garde la version sous laquelle il a été signé.
+  - La vérification d'un document archivé se fait contre la version de sa signature, sur une liste fermée de versions
+    connues, en lecture seule.
+  - L'acceptation opérationnelle d'un nouveau document exige la version courante (ADR 0023, inchangée).
+  - Un test prouve qu'un document v1 signé reste vérifiable après le passage en v2, et qu'il n'est ni modifié ni
+    re-signé.
+- **Préservation des données et des preuves de provenance** :
+  - la migration `0003` ne réécrit aucune ligne existante et ne change la provenance d'aucune ligne ;
+  - le type d'environnement d'une base existante est choisi explicitement par son exploitant ;
+  - la migration refuse de typer une base dont des lignes existantes contrediraient le type demandé, et n'en corrige
+    aucune automatiquement : l'écart est exposé, la décision revient au propriétaire ;
+  - la migration est réversible sur une base de développement ; sur une base persistante, elle suit la procédure de
+    migration (sauvegarde vérifiée, puis application, puis contrôle), et aucune migration déjà appliquée n'y est
+    modifiée.
+- **Tests anti-contamination** :
+  - contrats : chaque combinaison mode × provenance est éprouvée ;
+  - base : les déclencheurs sont éprouvés dans les deux types de base ;
+  - garde des tests : la construction de `XM_DEMO` est limitée à une liste fermée de fichiers ;
+  - intégration (§ 4) : une ligne `SIMULATED` n'entre ni dans les statistiques prospectives, ni dans la porte
+    statistique, ni dans les preuves d'un certificat.
+
+### 8. Exigences du propriétaire (2026-12-06) et leur traduction
+
+| Exigence | Où elle est tenue |
+| --- | --- |
+| Séparation stricte simulation, historique externe, XM démo, XM réel | § 1 (contrats), § 2 (port), § 3 (base) |
+| Aucune donnée simulée enregistrée comme observation XM | § 2 (provenance tirée du port seul), § 3 (déclencheurs et refus de démarrer) |
+| Évolution versionnée des contrats existants | § 1 et § 7 (version 2, ADR 0022) |
+| Compatibilité documentée entre versions | § 7 (tableau, publié avec les contrats v2) |
+| Aucune modification silencieuse des documents signés | § 7 (ni réécriture, ni re-signature, ni conversion) |
+| Préservation des données historiques et des preuves de provenance | § 7 (migration sans réécriture, écarts exposés) |
+| Tests contre la contamination des statistiques et de la qualification prospective | § 4, § 5 et § 7 |
 
 ## Conséquences
 

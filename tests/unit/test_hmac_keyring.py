@@ -45,8 +45,12 @@ def test_only_the_active_key_signs() -> None:
 def test_tampered_command_is_refused() -> None:
     r = ring(OLD, (OLD,))
     signed = r.sign(command(key_id=OLD, signature=None))
+    # The last comment character is random (base32 of a uuid7): always replace it with a different one.
+    replacement = "Y" if signed.comment[-1] == "X" else "X"
+    tampered = signed.model_copy(update={"comment": signed.comment[:-1] + replacement})
+    assert tampered.comment != signed.comment
     with pytest.raises(SignatureError):
-        r.verify(signed.model_copy(update={"comment": signed.comment[:-1] + "X"}))
+        r.verify(tampered)
 
 
 def test_config_requires_active_key_among_accepted_ones() -> None:
