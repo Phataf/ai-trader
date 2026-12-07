@@ -28,7 +28,8 @@ class SourceBudgetAlert:
 @dataclass(frozen=True, slots=True)
 class SourceRefusal:
     source_id: str
-    reason: str  # code stable : QUOTA_DAY, QUOTA_MONTH, MIN_INTERVAL, SUBSCRIPTIONS_CAP
+    reason: str  # code stable : QUOTA_DAY, QUOTA_MONTH, MIN_INTERVAL, BILLING_NOT_BUDGETED, PAID_WITHOUT_BUDGET,
+    # SUBSCRIPTIONS_CAP
 
 
 @dataclass(slots=True)
@@ -57,8 +58,16 @@ class SourceBudget:
         self._usage: dict[str, _Usage] = {}
 
     def subscriptions_allowed(self, descriptors: list[SourceDescriptor]) -> SourceRefusal | None:
-        """Les abonnements actifs tiennent dans le plafond mensuel (0 USD tant que le propriétaire n'autorise rien)."""
-        total = sum((d.cost_monthly_usd for d in descriptors if d.status == "ACTIVE"), Decimal("0"))
+        """Refuse le démarrage d'une source active payante tant que le plafond est nul (0 USD tant que le propriétaire
+        n'autorise rien). Une facturation à l'usage ou inconnue n'a pas de budget borné : elle est toujours refusée.
+        Les abonnements actifs tiennent dans le plafond mensuel."""
+        active = [d for d in descriptors if d.status == "ACTIVE"]
+        for d in active:
+            if d.billing in {"USAGE", "UNKNOWN"}:
+                return SourceRefusal(d.source_id, "BILLING_NOT_BUDGETED")
+            if d.paid and self._cap == 0:
+                return SourceRefusal(d.source_id, "PAID_WITHOUT_BUDGET")
+        total = sum((d.cost_monthly_usd for d in active), Decimal("0"))
         if total > self._cap:
             return SourceRefusal("*", "SUBSCRIPTIONS_CAP")
         return None

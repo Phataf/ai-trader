@@ -3,6 +3,14 @@
 Un contenu est visible à ``t`` si et seulement s'il était enregistré à ``t`` (``recorded_at <= t``) et disponible à
 ``t`` (``available_at <= t``). Une révision ne remplace jamais : elle succède, et un lecteur placé à ``t`` voit la
 dernière révision visible à ``t`` de chaque chaîne.
+
+Le magasin refuse (ADR 0038 § 2 et § 5) :
+- un contenu sans droit de conservation ;
+- une révision dont la précédente est inconnue (orpheline), d'une autre source, d'une autre référence externe ou d'un
+  autre type, ou qui n'est pas la révision n-1 ;
+- une branche : deux révisions qui succèdent au même contenu ;
+- une seconde chaîne pour une référence externe qui en a déjà une.
+La table persistante (migration 0007, numéro provisoire) appliquera les mêmes refus.
 """
 
 from __future__ import annotations
@@ -22,6 +30,10 @@ class StoredItem:
     chain_id: UUID  # identifiant de la première révision
 
 
+class QuarantineRefusedError(ValueError):
+    """Écriture refusée par la quarantaine : le motif ne cite jamais le contenu."""
+
+
 class QuarantineStore:
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -29,28 +41,45 @@ class QuarantineStore:
         self._by_id: dict[UUID, StoredItem] = {}
         self._latest_by_ref: dict[tuple[str, str], StoredItem] = {}
         self._hashes: set[tuple[str, str]] = set()
+        self._superseded: set[UUID] = set()
 
     def put(self, item: SourceItem, recorded_at: datetime) -> StoredItem:
         with self._lock:
             if item.item_id in self._by_id:
-                raise ValueError("contenu déjà enregistré")
+                raise QuarantineRefusedError("contenu déjà enregistré")
+            if not item.rights.storage:
+                raise QuarantineRefusedError("droit de conservation non établi")
             if recorded_at < item.fetched_at:
-                raise ValueError("un contenu n'est pas enregistré avant sa collecte")
+                raise QuarantineRefusedError("un contenu n'est pas enregistré avant sa collecte")
             chain_id = item.item_id
             if item.supersedes is not None:
-                previous = self._by_id.get(item.supersedes)
-                if previous is None or previous.item.source_id != item.source_id:
-                    raise ValueError("la révision précédente est inconnue")
-                if previous.item.revision + 1 != item.revision:
-                    raise ValueError("les révisions se suivent")
-                chain_id = previous.chain_id
+                chain_id = self._check_succession(item, item.supersedes)
+            elif item.external_ref is not None and (item.source_id, item.external_ref) in self._latest_by_ref:
+                raise QuarantineRefusedError("cette référence a déjà une chaîne : un nouveau contenu lui succède")
             row = StoredItem(item, recorded_at, chain_id)
             self._rows.append(row)
             self._by_id[item.item_id] = row
+            if item.supersedes is not None:
+                self._superseded.add(item.supersedes)
             self._hashes.add((item.source_id, item.content_sha256))
             if item.external_ref is not None:
                 self._latest_by_ref[(item.source_id, item.external_ref)] = row
             return row
+
+    def _check_succession(self, item: SourceItem, supersedes: UUID) -> UUID:
+        previous = self._by_id.get(supersedes)
+        if previous is None:
+            raise QuarantineRefusedError("la révision précédente est inconnue")
+        p = previous.item
+        if p.source_id != item.source_id or p.kind != item.kind:
+            raise QuarantineRefusedError("une révision succède à un contenu de la même source et du même type")
+        if item.external_ref is None or p.external_ref != item.external_ref:
+            raise QuarantineRefusedError("une révision succède à un contenu de même référence externe")
+        if p.revision + 1 != item.revision:
+            raise QuarantineRefusedError("les révisions se suivent")
+        if supersedes in self._superseded:
+            raise QuarantineRefusedError("ce contenu a déjà une révision suivante : pas de branche")
+        return previous.chain_id
 
     def latest_for(self, source_id: str, external_ref: str) -> SourceItem | None:
         with self._lock:

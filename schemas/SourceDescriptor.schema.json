@@ -131,6 +131,16 @@
       "title": "Access",
       "type": "string"
     },
+    "billing": {
+      "enum": [
+        "FREE",
+        "SUBSCRIPTION",
+        "USAGE",
+        "UNKNOWN"
+      ],
+      "title": "Billing",
+      "type": "string"
+    },
     "cost_monthly_usd": {
       "anyOf": [
         {
@@ -282,6 +292,7 @@
     "kinds",
     "access",
     "licence_kind",
+    "billing",
     "rights"
   ],
   "title": "SourceDescriptor",

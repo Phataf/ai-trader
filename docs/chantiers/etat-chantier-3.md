@@ -11,7 +11,7 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | Branche en cours | `lot3/jalon-3.2`, partie de `main` `c24b6ea` |
 | PR en cours | Aucune (PR #19 du 3.1 fusionnée le 2026-12-07) |
 | Jalon en cours | 3.2 Gestionnaire de sources — cadrage validé le 2026-12-07, implémentation en cours (fournisseurs factices) ; 3.1 fusionné (PR #19) |
-| Prochain point d'arrêt | Revue de l'ADR 0038 (gel de `sources`) par la coordination ; premier appel réel à une source gratuite, après vérification des conditions |
+| Prochain point d'arrêt | Dernière lecture du diff des contrats `sources` par la coordination avant la PR ; premier appel réel à une source gratuite, après vérification des conditions et accord du propriétaire |
 
 ## Fait
 
@@ -88,6 +88,20 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   - procédure des essais de sources gratuites (`docs/intelligence/essais-sources-gratuites.md`), aucun appel fait ;
   - articulation des données (`docs/intelligence/articulation-donnees.md`) ;
   - prix vérifiés sur les pages officielles (cadrage §3.6 ; FMP, FinancialJuice et Finnhub illisibles).
+- 2026-12-07 : ADR 0038 approuvée sur le principe par la coordination, sous réserve de corrections intégrées avant le
+  gel :
+  - facturation déclarée (`billing`), et refus de démarrer une source payante tant que le plafond est nul ;
+  - droits dans le temps : on retient le plus restrictif des droits à la collecte et des droits actuels
+    (`RightsPolicy`) ;
+  - contrôleur désigné pour chaque usage (ADR § 6) ; la quarantaine refuse un contenu sans droit de conservation, et
+    refuse une chaîne de révisions incohérente (orpheline, branche, autre source, autre type, autre référence) ;
+  - dans l'ADR : `acquisition` et non `data_origin` pour distinguer le direct de l'historique ; URL non fiables ;
+    barrière de validation de la 0006 reprise en 0007 ; pas d'import manuel au 3.2 ;
+  - exemption de la table de quarantaine à prévoir dans la garde d'environnement de la 0003.
+
+  Contrats `sources` passés dans `FROZEN_V1` (le gel prend effet à la fusion par le propriétaire). Suite hors
+  intégration : 1385 réussis, 1 ignoré ; ruff, mypy et lint-imports verts ; 92 schémas. La suite d'intégration
+  PostgreSQL n'a pas été lancée, faute de créneau, et ces changements ne touchent pas la base.
 - 2026-12-07 : règle de numérotation des migrations (coordination, chantier 2, confirmée par le propriétaire) : on
   développe contre la tête de `main` (`down_revision = "0003"`), l'ordre d'arrivée fixe le numéro définitif ; avant la
   demande de fusion : rebase, une seule tête Alembic, suite PostgreSQL d'intégration verte. La 0006 ne dépend plus de

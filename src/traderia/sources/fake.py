@@ -39,6 +39,7 @@ def fake_descriptor(
     quota_per_day: int | None = None,
     min_interval_seconds: int = 1,
     status: str = "ACTIVE",
+    billing: str = "FREE",
 ) -> SourceDescriptor:
     return SourceDescriptor.model_validate(
         {
@@ -47,6 +48,7 @@ def fake_descriptor(
             "kinds": tuple(kinds),
             "access": "API",
             "licence_kind": "PUBLIC",
+            "billing": billing,
             "rights": rights,
             "quota_per_day": quota_per_day,
             "min_interval_seconds": min_interval_seconds,

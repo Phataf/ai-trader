@@ -22,6 +22,7 @@ from traderia.core.ports import Clock
 
 from .adapter import FetchRequest, RawItem, SourceAdapter, SourceError, SourceMalformedError
 from .budget import SourceBudget
+from .rights import RightsPolicy
 from .store import QuarantineStore
 
 AttemptOutcome = Literal["OK", "SKIPPED", "FAILED"]
@@ -86,11 +87,17 @@ class SourceManager:
         self._on_attempt = on_attempt
         refusal = budget.subscriptions_allowed([a.descriptor for a in adapters])
         if refusal is not None:
-            raise SourceConfigurationError("abonnements actifs au-delà du plafond autorisé")
+            raise SourceConfigurationError(
+                f"source payante refusée au démarrage ({refusal.reason}) : {refusal.source_id}"
+            )
 
     @property
     def descriptors(self) -> Mapping[str, SourceDescriptor]:
         return {k: a.descriptor for k, a in self._adapters.items()}
+
+    def rights_policy(self) -> RightsPolicy:
+        """Contrôle d'usage sur les droits à la collecte et les droits actuels des descripteurs déclarés."""
+        return RightsPolicy(self.descriptors)
 
     def chain(self, source_id: str, kind: SourceKind) -> tuple[str, ...]:
         """La source demandée puis ses secours successifs pour ce type, sans boucle."""

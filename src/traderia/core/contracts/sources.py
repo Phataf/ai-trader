@@ -7,6 +7,12 @@ Droits : refus par défaut. Un droit vaut « non » tant qu'il n'est pas établi
 propriétaire du 2026-12-07). Disponibilité temporelle : ``available_at`` est l'instant où le système savait vraiment ;
 en direct c'est l'instant de collecte, en historique c'est un millésime officiel ou une affirmation du fournisseur,
 cette dernière n'étant jamais confirmatoire.
+
+Facturation : seule une source ``FREE`` est gratuite. Un abonnement, une facturation à l'usage, une offre gratuite qui
+devient payante au-delà d'un quota ou une facturation inconnue rendent la source payante (``paid``).
+
+Un import manuel (fichier déposé par le propriétaire) n'est pas une acquisition de la v1 : ``access = FILE`` désigne
+un fichier téléchargé par programme depuis l'interface officielle de la source (ADR 0038 § 4).
 """
 
 from __future__ import annotations
@@ -37,6 +43,7 @@ SourceKind = Literal[
 ]
 SourceAccess = Literal["API", "WEBSOCKET", "RSS", "FILE", "TERMINAL"]
 LicenceKind = Literal["PUBLIC", "PERSONAL", "INTERNAL_COMMERCIAL", "ENTERPRISE"]
+SourceBilling = Literal["FREE", "SUBSCRIPTION", "USAGE", "UNKNOWN"]
 SourceUse = Literal[
     "AUTOMATED_COLLECTION",
     "STORAGE",
@@ -118,6 +125,7 @@ class SourceDescriptor(ContractModel):
     kinds: Annotated[tuple[SourceKind, ...], Field(min_length=1, max_length=11)]
     access: SourceAccess
     licence_kind: LicenceKind
+    billing: SourceBilling  # sans valeur par défaut : la facturation se déclare
     rights: LicenceRights
     cost_monthly_usd: NonNegativeDecimal = Decimal("0")
     quota_per_day: Annotated[int, Field(ge=0)] | None = None
@@ -130,7 +138,8 @@ class SourceDescriptor(ContractModel):
 
     @property
     def paid(self) -> bool:
-        return self.cost_monthly_usd > 0
+        """Payante dès que la facturation n'est pas ``FREE`` : abonnement, usage ou facturation inconnue."""
+        return self.billing != "FREE"
 
     def fallback_for(self, kind: SourceKind) -> str | None:
         return next((f.source_id for f in self.fallbacks if f.kind == kind), None)
@@ -148,6 +157,10 @@ class SourceDescriptor(ContractModel):
             raise ValueError("une source n'est pas son propre secours")
         if self.status == "ACTIVE" and not self.rights.automated_collection:
             raise ValueError("une source active a le droit de collecte automatisée")
+        if self.billing == "FREE" and self.cost_monthly_usd != 0:
+            raise ValueError("une source gratuite n'a pas de coût mensuel")
+        if self.billing == "SUBSCRIPTION" and self.cost_monthly_usd == 0:
+            raise ValueError("un abonnement déclare son prix mensuel ; un prix inconnu se déclare UNKNOWN")
         return self
 
 
@@ -174,7 +187,7 @@ class SourceItem(ContractModel):
     external_ref: Annotated[str, Field(min_length=1, max_length=300)] | None = None  # identifiant chez la source
     title: Annotated[str, Field(max_length=500)] | None = None
     body: ItemText
-    url: Url | None = None
+    url: Url | None = None  # donnée non fiable : jamais suivie automatiquement, jamais un lien actif pour l'agent
     symbols: Annotated[tuple[Symbol, ...], Field(max_length=50)] = ()
     language: Annotated[str, Field(min_length=2, max_length=8)] = "en"
     content_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]

@@ -242,13 +242,14 @@ FROZEN_V1: tuple[type[ContractModel], ...] = (
     ModelResponse,
     ModelCallRecord,
     CostEntry,
-)
-DRAFT_V0: tuple[type[ContractModel], ...] = (
+    # ADR 0038, jalon 3.2 : gestionnaire de sources
     LicenceRights,
     SourceFallback,
     SourceDescriptor,
     SourceItem,
     SourceContribution,
+)
+DRAFT_V0: tuple[type[ContractModel], ...] = (
     FactSubject,
     IntelligenceFact,
     KnowledgeRef,

@@ -11,6 +11,7 @@ import pytest
 
 from traderia.core.contracts.models import ChatMessage
 from traderia.core.contracts.sources import LicenceRights, SourceDescriptor, SourceItem
+from traderia.core.ids import uuid7
 from traderia.core.ports import FixedClock
 from traderia.models_gateway.providers.base import render_untrusted
 from traderia.sources.adapter import RawItem, SourceAdapter, SourceError, SourceUnavailableError
@@ -19,8 +20,8 @@ from traderia.sources.dedup import cluster
 from traderia.sources.fake import FAKE_RIGHTS, FakeSourceAdapter, fake_descriptor
 from traderia.sources.freshness import assess
 from traderia.sources.manager import CollectAttempt, SourceConfigurationError, SourceManager
-from traderia.sources.rights import RightsRefusedError, require, select_for
-from traderia.sources.store import QuarantineStore
+from traderia.sources.rights import RightsPolicy, RightsRefusedError
+from traderia.sources.store import QuarantineRefusedError, QuarantineStore
 
 T0 = datetime(2026, 12, 7, 12, tzinfo=UTC)
 NEWS = (RawItem(title="Fed holds rates", body="The Fed kept rates unchanged.", external_ref="n1"),)
@@ -150,26 +151,79 @@ def test_unknown_fallback_is_a_configuration_error() -> None:
         Rig([FakeSourceAdapter(fake_descriptor("primary", ["NEWS"], fallbacks=[("NEWS", "ghost")]))])
 
 
-def test_paid_sources_are_refused_while_no_paid_budget_is_authorized() -> None:
-    paid = SourceDescriptor.model_validate(
-        {**fake_descriptor("premium", ["NEWS"]).model_dump(), "cost_monthly_usd": Decimal("99")}
-    )
-    with pytest.raises(SourceConfigurationError, match="abonnements"):
+def _with(descriptor: SourceDescriptor, **changes: object) -> SourceDescriptor:
+    return SourceDescriptor.model_validate({**descriptor.model_dump(), **changes})
+
+
+@pytest.mark.parametrize(
+    ("billing", "cost", "reason"),
+    [
+        ("SUBSCRIPTION", Decimal("99"), "PAID_WITHOUT_BUDGET"),
+        ("USAGE", Decimal("0"), "BILLING_NOT_BUDGETED"),
+        ("UNKNOWN", Decimal("0"), "BILLING_NOT_BUDGETED"),
+    ],
+)
+def test_an_active_paid_source_cannot_start_while_the_cap_is_zero(billing: str, cost: Decimal, reason: str) -> None:
+    paid = _with(fake_descriptor("premium", ["NEWS"]), billing=billing, cost_monthly_usd=cost)
+    with pytest.raises(SourceConfigurationError, match=reason):
         Rig([FakeSourceAdapter(paid, [NEWS])])
-    candidate = SourceDescriptor.model_validate({**paid.model_dump(), "status": "CANDIDATE"})
-    rig = Rig([FakeSourceAdapter(candidate, [NEWS])])
+    rig = Rig([FakeSourceAdapter(_with(paid, status="CANDIDATE"), [NEWS])])
     assert rig.manager.collect("premium", "NEWS").attempts[0].reason == "NOT_ACTIVE"
 
 
+def test_usage_or_unknown_billing_is_refused_even_with_a_cap() -> None:
+    usage = _with(fake_descriptor("metered", ["NEWS"]), billing="USAGE")
+    budget = SourceBudget(subscriptions_cap_usd=Decimal("100"))
+    assert budget.subscriptions_allowed([usage]) is not None
+    subscription = _with(fake_descriptor("premium", ["NEWS"]), billing="SUBSCRIPTION", cost_monthly_usd=Decimal("99"))
+    assert budget.subscriptions_allowed([subscription]) is None
+    assert SourceBudget(subscriptions_cap_usd=Decimal("98")).subscriptions_allowed([subscription]) is not None
+
+
+# --- droits d'usage dans le temps -------------------------------------------------------------------------------------
+
+
 def test_use_rights_are_checked_before_ai_transmission() -> None:
-    allowed = single([NEWS]).manager.collect("fake-news", "NEWS").stored[0]
+    allowed_rig = single([NEWS])
+    allowed = allowed_rig.manager.collect("fake-news", "NEWS").stored[0]
     other = single([NEWS], rights=COLLECT_ONLY).manager.collect("fake-news", "NEWS").stored[0]
-    selection = select_for([allowed, other], "AI_TRANSMISSION", "TRANSFORMATION")
+    policy = allowed_rig.manager.rights_policy()
+    selection = policy.select_for([allowed, other], "AI_TRANSMISSION", "TRANSFORMATION")
     assert selection.allowed == (allowed,)
     assert selection.refused == (other.item_id,)
     with pytest.raises(RightsRefusedError, match="AI_TRANSMISSION"):
-        require(other.source_id, other.rights, "AI_TRANSMISSION")
-    require(allowed.source_id, allowed.rights, "AI_TRANSMISSION")
+        policy.require(other, "AI_TRANSMISSION")
+    policy.require(allowed, "AI_TRANSMISSION")
+
+
+def test_a_withdrawn_right_applies_to_contents_collected_before() -> None:
+    item = single([NEWS]).manager.collect("fake-news", "NEWS").stored[0]
+    tightened = fake_descriptor("fake-news", ["NEWS"], rights=COLLECT_ONLY)
+    policy = RightsPolicy({"fake-news": tightened})
+    assert not policy.permitted(item, "AI_TRANSMISSION")
+    assert policy.select_for([item], "AI_TRANSMISSION").refused == (item.item_id,)
+
+
+def test_a_right_granted_after_collection_does_not_cover_older_contents() -> None:
+    item = single([NEWS], rights=COLLECT_ONLY).manager.collect("fake-news", "NEWS").stored[0]
+    policy = RightsPolicy({"fake-news": fake_descriptor("fake-news", ["NEWS"])})
+    assert not policy.permitted(item, "AI_TRANSMISSION")
+
+
+@pytest.mark.parametrize("status", ["SUSPENDED", "RETIRED"])
+def test_a_suspended_or_retired_source_keeps_its_last_known_rights(status: str) -> None:
+    item = single([NEWS]).manager.collect("fake-news", "NEWS").stored[0]
+    last = fake_descriptor("fake-news", ["NEWS"], status=status)
+    assert RightsPolicy({"fake-news": last}).permitted(item, "AI_TRANSMISSION")
+    withdrawn = fake_descriptor("fake-news", ["NEWS"], rights=COLLECT_ONLY, status=status)
+    assert not RightsPolicy({"fake-news": withdrawn}).permitted(item, "DISPLAY")
+
+
+def test_a_source_without_known_descriptor_allows_nothing() -> None:
+    item = single([NEWS]).manager.collect("fake-news", "NEWS").stored[0]
+    assert not RightsPolicy({}).permitted(item, "STORAGE")
+    with pytest.raises(ValueError, match="autre identifiant"):
+        RightsPolicy({"other": fake_descriptor("fake-news", ["NEWS"])})
 
 
 # --- budgets ----------------------------------------------------------------------------------------------------------
@@ -262,8 +316,84 @@ def test_historical_download_without_declared_availability_is_refused() -> None:
 
 def test_store_refuses_recording_before_collection() -> None:
     item = single([NEWS]).manager.collect("fake-news", "NEWS").stored[0]
-    with pytest.raises(ValueError, match="avant sa collecte"):
+    with pytest.raises(QuarantineRefusedError, match="avant sa collecte"):
         QuarantineStore().put(item, recorded_at=T0 - timedelta(seconds=1))
+
+
+# --- quarantaine : conservation et chaîne des révisions ---------------------------------------------------------------
+
+
+def _raw_item(body: str, **overrides: object) -> SourceItem:
+    title = "t"
+    fields: dict[str, object] = {
+        "item_id": uuid7(),
+        "source_id": "fake-news",
+        "kind": "NEWS",
+        "data_origin": "SIMULATED",
+        "acquisition": "SIMULATED",
+        "fetched_at": T0,
+        "available_at": T0,
+        "availability_basis": "OBSERVED_FETCH",
+        "external_ref": "e",
+        "title": title,
+        "body": body,
+        "content_sha256": SourceItem.digest(title, body),
+        "rights": FAKE_RIGHTS,
+    }
+    fields.update(overrides)
+    return SourceItem.model_validate(fields)
+
+
+def _next(previous: SourceItem, body: str, **overrides: object) -> SourceItem:
+    return _raw_item(body, revision=previous.revision + 1, supersedes=previous.item_id, **overrides)
+
+
+def test_store_refuses_a_content_without_storage_right() -> None:
+    collect_only = LicenceRights(automated_collection=True, evidence="art. 2", reviewed_on=date(2026, 12, 7))
+    with pytest.raises(QuarantineRefusedError, match="conservation"):
+        QuarantineStore().put(_raw_item("v1", rights=collect_only), T0)
+
+
+def test_store_refuses_an_orphan_revision() -> None:
+    orphan = _raw_item("v2", revision=2, supersedes=uuid7())
+    with pytest.raises(QuarantineRefusedError, match="inconnue"):
+        QuarantineStore().put(orphan, T0)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "match"),
+    [
+        ({"source_id": "other-news"}, "même source"),
+        ({"kind": "MACRO"}, "même type"),
+        ({"external_ref": "f"}, "même référence"),
+        ({"external_ref": None}, "même référence"),
+    ],
+)
+def test_store_refuses_a_revision_of_another_content(overrides: dict[str, object], match: str) -> None:
+    store = QuarantineStore()
+    first = _raw_item("v1")
+    store.put(first, T0)
+    with pytest.raises(QuarantineRefusedError, match=match):
+        store.put(_next(first, "v2", **overrides), T0)
+
+
+def test_store_refuses_a_skipped_revision_number() -> None:
+    store = QuarantineStore()
+    first = _raw_item("v1")
+    store.put(first, T0)
+    with pytest.raises(QuarantineRefusedError, match="se suivent"):
+        store.put(_raw_item("v3", revision=3, supersedes=first.item_id), T0)
+
+
+def test_store_refuses_a_branch_and_a_second_chain_for_one_reference() -> None:
+    store = QuarantineStore()
+    first = _raw_item("v1")
+    store.put(first, T0)
+    store.put(_next(first, "v2"), T0)
+    with pytest.raises(QuarantineRefusedError, match="branche"):
+        store.put(_next(first, "v2-bis"), T0)
+    with pytest.raises(QuarantineRefusedError, match="déjà une chaîne"):
+        store.put(_raw_item("v1-bis"), T0)
 
 
 # --- déduplication et fraîcheur ---------------------------------------------------------------------------------------

@@ -76,6 +76,7 @@ def descriptor(**overrides: Any) -> SourceDescriptor:
         "kinds": ("MACRO",),
         "access": "API",
         "licence_kind": "PUBLIC",
+        "billing": "FREE",
         "rights": COLLECT,
     }
     fields.update(overrides)
@@ -100,9 +101,30 @@ def test_fallbacks_are_one_per_kind_and_never_self() -> None:
         descriptor(fallbacks=(SourceFallback(kind="NEWS", source_id="dbnomics"),))
 
 
-def test_paid_flag_follows_the_monthly_cost() -> None:
-    assert not descriptor().paid
-    assert descriptor(cost_monthly_usd="29").paid
+def test_billing_must_be_declared() -> None:
+    fields = descriptor().model_dump()
+    del fields["billing"]
+    with pytest.raises(ValidationError, match="billing"):
+        SourceDescriptor.model_validate(fields)
+
+
+@pytest.mark.parametrize(
+    ("billing", "cost", "paid"),
+    [("FREE", "0", False), ("SUBSCRIPTION", "29", True), ("USAGE", "0", True), ("UNKNOWN", "0", True)],
+)
+def test_only_free_billing_is_unpaid(billing: str, cost: str, paid: bool) -> None:
+    assert descriptor(billing=billing, cost_monthly_usd=cost).paid is paid
+
+
+def test_unknown_billing_with_a_secret_is_paid() -> None:
+    assert descriptor(billing="UNKNOWN", secret_ref="fred.api_key").paid
+
+
+def test_free_billing_has_no_monthly_cost_and_a_subscription_states_its_price() -> None:
+    with pytest.raises(ValidationError, match="gratuite"):
+        descriptor(billing="FREE", cost_monthly_usd="29")
+    with pytest.raises(ValidationError, match="prix mensuel"):
+        descriptor(billing="SUBSCRIPTION", cost_monthly_usd="0")
 
 
 def test_source_item_is_always_quarantined_and_untrusted() -> None:
