@@ -16,7 +16,7 @@ Les étapes propres à chaque chantier sont dans `docs/chantiers/etat-chantier-N
   (par exemple l'or chez XM et chez un autre courtier) = chevauchement, refusé pour toute confirmation `MARKET`.
   C'est plus strict que le texte ; la coordination est favorable.
 - **Coordination** : contrats v2 de l'ADR 0034 (sept contrats, compatibilité, garde des tests, test de vérification
-  des documents v1 signés). PR dédiée avant le code de traduction du jalon 1.4. Puis `docs/contracts/README.md`
+  des documents v1 signés), et `StrategyStatusChange` ajouté aux documents signés par le propriétaire (schéma `0002`). PR dédiée avant le code de traduction du jalon 1.4. Puis `docs/contracts/README.md`
   après la fusion de la PR 2.1, puis migration `0003` après `0002`.
 - **Chantier 1** : préparation de 1.4 sur `lot1/jalon-1.4`. Arrêt avant toute connexion à un compte et avant le code
   de traduction qui dépend des contrats v2.
