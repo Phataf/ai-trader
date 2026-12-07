@@ -79,6 +79,15 @@ aucun dossier MetaTrader dans `Program Files`, `config/demo/accounts.yaml` absen
 
 ### 4. Autres décisions en attente
 
+- Passerelle de modèles (chantier 3) : appels des API REST officielles par `httpx` injecté, sans les SDK des
+  fournisseurs (aucune lecture implicite des clés dans l'environnement, aucune reprise cachée qui fausserait budgets
+  et compteurs ; `httpx` déjà épinglé). Recommandé par la coordination ; à valider. Aucun appel payant d'ici là.
+- Réserve locale de budget de requêtes pour les seules commandes réduisant le risque quand la base est
+  indisponible (chantier 1) : règle de contrôle ; décision recommandée au jalon 1.6, avec le mode dégradé de la
+  chaîne d'ordres. D'ici là, budget indisponible = aucun appel.
+- Précision de l'ADR 0034 § 4 (avec le plan du jalon 2.3) : la règle « une entrée `SIMULATED` ne conclut pas » vise
+  les données de marché simulées, pas l'exécution simulée propre à tout backtest ; les intentions d'un backtest
+  sont `SIMULATED` et n'entrent jamais dans les provenances d'un résultat.
 - Stockage distant immuable du VPS : orientation validée ; fournisseur choisi après comparaison des tarifs, de la
   rétention, des garanties d'intégrité et des coûts d'exploitation, avant le jalon 1.10 ; aucun abonnement.
 - Visibilité du dépôt : passage en privé après vérification de GitHub Pro.
