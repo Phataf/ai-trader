@@ -9,9 +9,9 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | Prompt | `prompts/CHANTIER-1-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-lot1` |
 | Branche en cours | `lot1/jalon-1.4`, partie de `origin/main` à `81ec0c9` (fusion de la PR n°11, jalon 1.3) |
-| PR en cours | aucune (PR n°11 du jalon 1.3 fusionnée par le propriétaire) ; travail 1.4 non validé (non commité) |
+| PR en cours | PR n°14, « Jalon 1.4, partie A : connecteur MT5 sans traductions » (ouverte le 2026-12-07, aucune fusion de ce chantier) ; PR n°11 du jalon 1.3 fusionnée |
 | Jalon en cours | 1.4 Connecteur MT5 — adaptateur, session, limites, horloge, découverte, réconciliation et tests sans terminal écrits localement |
-| Prochain point d'arrêt | (1) créneau PostgreSQL de la coordination, puis commit et PR 1.4 partielle ; (2) **accord du propriétaire avant la première connexion au compte de démo** ; (3) contrats v2 fusionnés avant toute traduction en contrats |
+| Prochain point d'arrêt | (1) contrôles de la PR n°14, puis décision du propriétaire ; (2) **accord du propriétaire avant la première connexion au compte de démo** ; (3) contrats v2 fusionnés avant toute traduction en contrats |
 
 ## Fait
 
@@ -48,7 +48,7 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   - le faux terminal est explicitement présenté comme une simulation non fidèle à XM tant que les hypothèses
     `H-FAKE-*` ne sont pas vérifiées (docstring du module, `docs/contracts/README.md`).
 
-## Jalon 1.4 — connecteur MT5 (en cours, rien de commité)
+## Jalon 1.4 — connecteur MT5 (partie A en PR n°14 ; partie B à venir)
 
 Fichiers nouveaux, dans `src/traderia/mt5/` (seul paquet à importer `MetaTrader5`) :
 
