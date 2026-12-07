@@ -8,10 +8,35 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-1-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-lot1` |
-| Branche en cours | `lot1/jalon-1.4-b`, rebasée le 2026-12-07 sur `origin/main` à `db2154f` (fusion de la PR n°15, contrats v2) ; premier lot commité localement (`eaf211e`), suite non commitée, rien de poussé |
-| PR en cours | Aucune. PR n°14 (partie A) et n°15 (contrats v2) fusionnées ; PR de la partie B à ouvrir après le créneau PostgreSQL |
-| Jalon en cours | 1.4 Connecteur MT5, partie B : traductions v2, reçu de provenance, refus selon le type de base, ordonnanceur à risque différencié, budget partagé, réconciliation bloquante ; **jalon non validé** tant que les essais sur le véritable terminal n'ont pas eu lieu |
-| Prochain point d'arrêt | (1) relecture par la coordination du reçu de provenance, de l'ajout à la garde `XM_DEMO` et du schéma 0004 (envoyés le 2026-12-07) ; (2) créneau PostgreSQL, puis suite complète, commit, push, PR de la partie B (aucune fusion) ; (3) **accord explicite du propriétaire avant la première connexion en lecture seule au compte de démo A** (MT5 pas encore installé), aucun ordre |
+| Branche en cours | `lot1/jalon-1.5`, avancée à `origin/main` `c24b6ea` (fusion de la PR n°21, migration 0003) ; jalon 1.5a en cours (magasin, collecte sur le FakeBroker) |
+| PR en cours | Aucune. PR n°18 (partie B du jalon 1.4) validée par le propriétaire et fusionnée le 2026-12-07, CI verte |
+| Jalon en cours | 1.5 Collecte des données XM : plan **validé** par le propriétaire le 2026-12-07 (univers progressif 3, 6 puis 12). Jalon 1.4 : code fusionné, **non validé** tant que les essais sur le véritable terminal n'ont pas eu lieu |
+| Prochain point d'arrêt | (1) **compte de démo A en compensation (Netting)** : le connecteur refuse ce mode (H-ACC-01 contredite), décision du propriétaire attendue (compte en couverture ou ADR) ; (2) prérequis de la lecture seule validés par la coordination (installation, coffre-fort, configuration du compte) ; (3) aucune collecte volumineuse avant la résolution du stockage (disque D: saturé) ; (4) migration 0004 sur sa propre branche |
+
+## Décisions du propriétaire du 2026-12-07 (validation du plan du jalon 1.5 ; MetaTrader 5 installé)
+
+- Plan du 1.5 validé ; implémentation autorisée sur le FakeBroker et les bases de simulation.
+- Univers progressif, configurable et dynamique : phase pilote de 3 instruments (EURUSD, XAUUSD, US500 selon les noms
+  réels chez XM), puis 6, puis 12 après validation de la consommation et de la qualité. Les caractéristiques de **tous**
+  les symboles sont découvertes, sans collecte intensive automatique.
+- Historique initial : 30 jours de barres M1 et 7 jours de ticks, par lots bornés ; mesurer l'espace avant d'étendre.
+  **Disque D: saturé : aucune collecte volumineuse avant la résolution du stockage.**
+- Intégrité : reçus vérifiés, écritures idempotentes, conflits signalés, première version conservée ; des ticks
+  distincts de même horodatage ne sont jamais éliminés comme doublons ; distinguer heure de l'événement, clôture
+  théorique d'une barre, première réception et disponibilité effective ; un historique téléchargé après coup n'est
+  jamais présenté comme une observation dont le système disposait à l'époque.
+- Budgets : fréquences proposées validées comme réglages initiaux configurables ; la fréquence de collecte des
+  historiques n'impose pas celle de la future gestion des risques ; plafonds globaux, protection contre les processus
+  concurrents et refus si le budget partagé est indisponible, conservés. Migration 0004 après la fusion de la PR n°21
+  (fusionnée le 2026-12-07 à 12 h 25 UTC).
+- Compte de démo A créé (MT5 Standard Démo, 100 USD, USD, levier 1:1000, **Netting**, « my.xm.com » affiché comme
+  serveur). La session principale vérifie l'installation et accompagne le coffre-fort. Premiers tests en lecture
+  seule autorisés **après validation des prérequis par la coordination** ; aucun ordre, aucune collecte volumineuse,
+  aucun mode réel ; ne contourner aucun contrôle ; distinguer les faits XM observés des hypothèses du FakeBroker.
+- Constat du chantier 1 : `ALLOWED_MARGIN_MODES` n'admet que la couverture ; `check_account` refuse un compte en
+  compensation (`MARGIN_MODE_NOT_ALLOWED`) avant toute session vérifiée, donc avant toute lecture. Aucun contournement :
+  signalé à la coordination ; options : compte de démo en couverture, ou ADR pour la compensation. « my.xm.com » est
+  le site web, pas le nom d'un serveur MT5 : le nom exact se lit dans la fenêtre de connexion du terminal.
 
 ## Fait
 
@@ -200,6 +225,77 @@ Demandée par le propriétaire le 2026-12-07 (« Poursuite du jalon 1.4 — Part
 - Fermeture de session dans `stop()` : soumise au rang de la réconciliation (ce n'est pas une commande).
 
 
+- 2026-12-07 (coordination, décisions du propriétaire relayées après la fusion des PR n°16, 17 et 18 ; 0002 appliquée
+  à `traderia_dev` après une sauvegarde vérifiée et restaurée) :
+  - **Mode dégradé XM, « Decide at 1.6 »** : pas de réserve locale de requêtes. Aux jalons 1.6 et 1.7, étude d'un mode
+    dégradé strictement limité aux opérations dont la réduction du risque est démontrable. Toute augmentation du risque
+    y reste interdite. La conception tiendra compte de l'état réel des positions, des signatures, des limites de
+    requêtes, de l'audit, des ordres d'issue inconnue et du gardien MQL5. D'ici là, budget indisponible = aucun appel ;
+  - suite pour ce chantier, sans nouvelle revue générale : finaliser le connecteur et préparer la collecte (1.5). Les
+    obligations datées du reçu sont exigées au 1.5 : `verify` sur le chemin d'écriture, idempotence prouvée ;
+  - migrations dans l'ordre :
+    - la coordination écrit 0003 ;
+    - 0004 s'écrit sur une branche partie de `main` après la fusion de 0003, selon le schéma revu ;
+    - avancer plus tôt est possible en partant de la branche de 0003, en prévenant la coordination (nom de branche
+      communiqué à la poussée de 0003) ;
+  - préparation du 1.6, statuts signés : une chaîne de décisions invalide rend le dernier statut vérifié seulement
+    informatif. Elle entraîne un état d'intégrité dégradée, une alerte et le blocage des nouvelles entrées de la
+    stratégie jusqu'à résolution ; les sorties et la réduction du risque restent permises. La coordination livre
+    `verify_status_journal` et `StatusJournalPort` dans le noyau avant le 1.6 ; le Risk Engine les consommera ;
+  - créneau PostgreSQL : à demander avant chaque suite complète.
+- 2026-12-07 (coordination, réponses sur le stockage) :
+  - (a) correctif de `storage/market.py` accordé dans la PR du 1.5, revu par la coordination :
+    - même clé et mêmes valeurs : sans effet (idempotence, rejeu d'un reçu) ;
+    - même clé et valeurs différentes : jamais d'écrasement, la première version reste. La ligne en conflit n'est pas
+      écrite, et le magasin rend un conflit typé (clé, empreintes ancienne et nouvelle, provenance) que la collecte
+      consigne en anomalie ;
+    - choix de ce chantier : les lignes valides du lot sont écrites et les conflits rendus dans le résultat. Refuser le
+      lot entier créerait des trous artificiels ;
+    - tests exigés : conflit détecté, rien d'écrasé, idempotence conservée, aucune perte des lignes valides ;
+    - côté collecte, la première barrière reste : barres closes seulement, conflit détecté avant écriture ;
+    - choix accepté par la coordination, avec deux précisions :
+      - aucun conflit ne disparaît : le magasin journalise lui-même chaque conflit (structlog, niveau warning, clé
+        et empreintes, jamais les valeurs), même si l'appelant ne lit pas le résultat ;
+      - conflit à l'intérieur d'un lot : la première occurrence est écrite et les suivantes sont rendues en conflit,
+        de façon déterministe (ordre d'entrée), avec un test ;
+  - (b) `symbol_specs` et 16 autres tables sans colonne `data_origin` : les déclencheurs de 0003 liront
+    `payload::jsonb ->> 'data_origin'` ; liste des tables couvertes à venir. D'ici là, la vérification du reçu avant
+    écriture (AC1-20) est la mesure retenue.
+- 2026-12-07 (coordination) : migration 0003 poussée, PR n°21, branche `coord/migration-0003` (`e850143`) ; fusion
+  par le propriétaire.
+  - Tables gardées (`roles.ENVIRONMENT_GUARDED`, 11) : trade_intents, execution_reports, deals, trades,
+    ledger_entries, account_snapshots, symbol_specs (provenance lue dans le payload), cycle_closures, shadow_results,
+    experiment_campaigns, experiment_results.
+    - Une base OPERATIONAL n'y accepte que XM, une base SIMULATION que SIMULATED ; une provenance illisible est
+      refusée.
+    - Tables sans provenance : refus de démarrer par `traderia.storage.db.environment.check_startup(engine,
+      port_origin)`, **à brancher au démarrage du connecteur et de la collecte au 1.5**.
+  - Pour 0004 :
+    - `down_revision = "0003"` ;
+    - les bases jetables des tests sont de type SIMULATION ; les lignes XM s'éprouvent avec
+      `pg_db.child(kind=EnvironmentKind.OPERATIONAL)` ;
+    - `migrate.upgrade(environment_kind=...)` n'est nécessaire que pour franchir 0003.
+  - Choix de ce chantier : écrire 0004 sur une branche partie de `main` après la fusion de la PR n°21 (pas de rebasage
+    sur une branche en revue).
+- 2026-12-07, validation de la partie B (PR n°18) :
+  - validés : traductions v2, provenance XM, budgets partagés, ordonnanceur, réconciliation bloquante ;
+  - conditions de la coordination pour la migration 0004 validées ;
+  - réserve locale de requêtes en cas d'indisponibilité de PostgreSQL : décision **reportée aux jalons 1.6 et 1.7**.
+    D'ici là, toute requête est refusée quand le budget partagé est indisponible. Un mode dégradé, réservé aux
+    opérations dont la réduction du risque est démontrable, sera étudié plus tard ;
+  - après intégration de la PR et des migrations nécessaires, préparer le jalon 1.5 selon la roadmap, avec une
+    attention particulière à :
+    - la collecte incrémentale des ticks et des barres ;
+    - la vérification des reçus avant toute écriture XM ;
+    - l'idempotence des écritures répétées ;
+    - la détection des données manquantes ;
+    - la reprise après déconnexion ;
+    - la qualité et l'intégrité des historiques ;
+    - la conservation des horodatages ;
+    - la maîtrise des requêtes vers XM ;
+  - les données doivent alimenter le laboratoire et le Market Intelligence Engine ;
+  - le 1.4 n'est pas entièrement validé sans essai sur le véritable terminal ; autorisation explicite avant la première
+    connexion au compte A, aucun ordre ; aucune fusion automatique, aucun trading réel.
 - 2026-12-07, poursuite de la partie B :
   - horodatages, ordonnanceur, reconnexion, provenance, persistance des budgets et réconciliation validés ;
   - après la fusion de la PR n°15 : rebaser, traduire vers les contrats v2, brancher la provenance sur le type de base,

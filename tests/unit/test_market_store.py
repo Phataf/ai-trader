@@ -64,7 +64,7 @@ def store(tmp_path: Path, clock: FixedClock) -> MarketStore:
 
 
 def test_partitions_name_origin_account_symbol_and_day_and_decimals_stay_exact(store: MarketStore) -> None:
-    files = store.write("ticks", [tick(0, "2650.1234567891"), tick(5)])
+    files = store.write("ticks", [tick(0, "2650.1234567891"), tick(5)]).files
     assert len(files) == 1
     relative = files[0].relative_to(store.root).as_posix()
     assert relative.startswith("ticks/origin=SIMULATED/account=sim-a/symbol=XAUUSD/date=2026-12-07/part-")
@@ -118,7 +118,7 @@ def test_recollected_duplicates_are_read_once_and_compaction_merges_closed_days(
     assert store.compact("ticks") == []  # jour en cours : jamais fusionné
     clock.advance(86_400)
     [result] = store.compact("ticks")
-    assert (result.files_merged, result.rows_in, result.rows_out) == (2, 4, 3)
+    assert (result.files_merged, result.rows_in, result.rows_out) == (2, 3, 3)  # doublon non réécrit (jalon 1.5)
     files = list(result.directory.glob("*.parquet"))
     assert len(files) == 1 and files[0].name.startswith("compact-")
     assert pq.read_metadata(files[0]).metadata[b"traderia.sources"].count(b"part-") == 2
