@@ -26,6 +26,9 @@
   - versions et compatibilité, documents signés jamais réécrits, préservation des preuves ;
   - suivi global des échantillons scellés ;
   - portée des preuves simulées.
+- Test `test_tampered_command_is_refused` rendu déterministe : l'altération remplaçait le dernier caractère aléatoire
+  du commentaire par « X », sans effet une fois sur 32 environ (signalé par le chantier 1 ; la vérification HMAC
+  n'était pas en cause).
 - Règles de gestion des migrations ; fin de la vérification des droits de l'historique FTMO (droits non établis) ;
   points de coordination des contrats du chantier 3.
 
