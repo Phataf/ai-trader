@@ -1,0 +1,685 @@
+"""Adaptateur MetaTrader 5 : implémentation du port courtier sur le paquet officiel ``MetaTrader5`` (ADR 0003).
+
+Le module MetaTrader5 est INJECTÉ (``load_official_module()`` en production, module simulé dans les tests) : la
+logique se teste sans terminal. Ce que l'adaptateur garantit :
+
+- **compte vérifié avant tout** : ``connect`` refuse un numéro ou un serveur absents de la configuration de démo
+  avant même d'appeler ``initialize`` ; juste après, il compare le compte rapporté (mode DÉMO, numéro, serveur, devise,
+  levier, couverture, stop-out en pourcentage) et ferme la session au moindre écart. Un compte réel est toujours
+  refusé (ADR 0006, 0026) ; aucune requête de marché ou de trading avant la vérification ;
+- **provenance authentique** (ADR 0034) : ``XM_DEMO`` seulement si le module est le paquet officiel installé ET le
+  compte vérifié ; un module simulé donne ``SIMULATED`` ;
+- **lecture seule par défaut** : ``check`` et ``send`` sont refusés, avant tout appel, tant que l'adaptateur n'a pas
+  été construit avec ``trading_enabled=True`` (aucun test de connexion ne transmet d'ordre) ;
+- **non-transmission certaine ou issue inconnue** : ``send`` ne lève ``BrokerDisconnectedError`` que si la session
+  est constatée perdue AVANT l'appel à ``order_send`` (session fermée, ou ``terminal_info`` sans réponse ou sans
+  liaison au serveur juste avant). Une exception ou une réponse vide d'``order_send`` donne une issue INCONNUE ;
+- **codes de retour conservés** : ``retcode`` brut et commentaire du serveur repris tels quels, ``retcode_external``
+  journalisé ; code ``last_error`` conservé dans chaque erreur ;
+- **limites de requêtes** appliquées avant chaque appel (``RateLimiter``) ;
+- **valeurs brutes** : heures du serveur non converties, flottants convertis en ``Decimal`` par leur écriture la plus
+  courte (``repr``), 0 de MT5 pour « absent » traduit en ``None``.
+
+Aucune méthode ne retire, ne dépose, ne transfère de fonds ni ne modifie le compte (règle absolue 1) ; aucune requête
+MT5 complète ni aucun identifiant secret n'est journalisé. Les traductions en contrats (``SymbolSpec``,
+``AccountSnapshot``, ``DealRecord``...) attendent les contrats v2 (ADR 0034) et ne sont pas ici.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Iterable
+from decimal import Decimal
+from typing import Any, Final, Protocol
+
+from traderia.core.contracts.enums import DataOrigin, RequestCategory, Side
+from traderia.core.contracts.market import Timeframe
+from traderia.core.ports import (
+    BarColumns,
+    BrokerAccountInfo,
+    BrokerCheckResult,
+    BrokerDeal,
+    BrokerDisconnectedError,
+    BrokerError,
+    BrokerOrder,
+    BrokerOrderType,
+    BrokerOutcomeUnknownError,
+    BrokerPosition,
+    BrokerRequest,
+    BrokerSymbolError,
+    BrokerSymbolInfo,
+    BrokerTerminalInfo,
+    BrokerTick,
+    BrokerTradeResult,
+    FillingPolicy,
+    OrderState,
+    SecretValue,
+    TickColumns,
+    TimePolicy,
+)
+from traderia.observability.logging import get_logger
+
+from .accounts import DemoAccountConfig, check_account
+from .errors import (
+    AccountVerificationError,
+    ErrorKind,
+    Mt5ConnectionError,
+    Mt5Error,
+    Mt5LastError,
+    NotVerifiedError,
+)
+from .official import is_official_module
+from .rate_limit import RateLimiter
+
+_log = get_logger(__name__)
+
+# Constantes du paquet MetaTrader5 (vérifiées contre le paquet officiel par tests/unit/test_mt5_official.py).
+COPY_TICKS_ALL: Final = -1
+TIMEFRAME_CODES: Final[dict[str, int]] = {"M1": 1, "M5": 5, "M15": 15, "H1": 16385, "D1": 16408}
+ACCOUNT_STOPOUT_MODE_PERCENT: Final = 0
+POSITION_TYPE_BUY: Final = 0
+DEFAULT_TIMEOUT_MS: Final = 60_000
+
+
+class Mt5Module(Protocol):
+    """Fonctions du paquet MetaTrader5 utilisées par l'adaptateur (paquet officiel ou module simulé)."""
+
+    def initialize(self, path: str, **kwargs: Any) -> bool: ...
+    def shutdown(self) -> None: ...
+    def last_error(self) -> tuple[int, str]: ...
+    def version(self) -> Any: ...
+    def account_info(self) -> Any: ...
+    def terminal_info(self) -> Any: ...
+    def symbols_get(self) -> Any: ...
+    def symbol_info(self, symbol: str) -> Any: ...
+    def symbol_select(self, symbol: str, enable: bool) -> bool: ...
+    def symbol_info_tick(self, symbol: str) -> Any: ...
+    def copy_ticks_range(self, symbol: str, date_from: int, date_to: int, flags: int) -> Any: ...
+    def copy_rates_range(self, symbol: str, timeframe: int, date_from: int, date_to: int) -> Any: ...
+    def order_calc_margin(self, action: int, symbol: str, volume: float, price: float) -> Any: ...
+    def positions_get(self, **kwargs: Any) -> Any: ...
+    def orders_get(self, **kwargs: Any) -> Any: ...
+    def history_orders_get(self, date_from: int, date_to: int, **kwargs: Any) -> Any: ...
+    def history_deals_get(self, date_from: int, date_to: int, **kwargs: Any) -> Any: ...
+    def order_check(self, request: dict[str, Any]) -> Any: ...
+    def order_send(self, request: dict[str, Any]) -> Any: ...
+
+
+class TradingDisabledError(BrokerError):
+    """``check`` ou ``send`` sur un adaptateur en lecture seule : refusé avant tout appel, rien n'a été transmis."""
+
+
+class Mt5OutcomeUnknownError(BrokerOutcomeUnknownError):
+    """Issue inconnue d'un ``order_send`` ; conserve le code ``last_error`` quand il existe."""
+
+    def __init__(self, message: str, code: int | None = None) -> None:
+        super().__init__(message if code is None else f"{message} (code {code})")
+        self.code = code
+
+
+class UnsupportedBrokerValueError(BrokerError):
+    """Valeur rapportée par le terminal hors du périmètre du port (type d'ordre stop-limit posé à la main, par
+    exemple) : anomalie à remonter, jamais ignorée."""
+
+
+def dec(value: float) -> Decimal:
+    """Flottant MT5 en ``Decimal`` par son écriture la plus courte (``1.10234`` et non ``1.1023399999...``)."""
+    return Decimal(repr(float(value)))
+
+
+def _opt_dec(value: float) -> Decimal | None:
+    return None if float(value) == 0.0 else dec(value)
+
+
+def _opt_int(value: int) -> int | None:
+    return None if int(value) == 0 else int(value)
+
+
+def _matches(item_magic: int, item_comment: str, magic: int | None, comment: str | None) -> bool:
+    return (magic is None or item_magic == magic) and (comment is None or item_comment == comment)
+
+
+def _enum[E](enum_type: Callable[[int], E], value: int, what: str, ticket: int) -> E:
+    try:
+        return enum_type(int(value))
+    except ValueError as exc:
+        raise UnsupportedBrokerValueError(f"{what} {value} non pris en charge (ticket {ticket})") from exc
+
+
+# ----------------------------------------------------------------------------------------------------- conversions
+
+
+def account_from_mt5(raw: Any) -> BrokerAccountInfo:
+    margin = dec(raw.margin)
+    return BrokerAccountInfo(
+        login=int(raw.login),
+        server=str(raw.server),
+        currency=str(raw.currency),
+        leverage=int(raw.leverage),
+        trade_mode_raw=int(raw.trade_mode),
+        margin_mode_raw=int(raw.margin_mode),
+        balance=dec(raw.balance),
+        equity=dec(raw.equity),
+        margin=margin,
+        free_margin=dec(raw.margin_free),
+        margin_level_pct=None if margin == 0 else dec(raw.margin_level),
+        margin_so_call_pct=dec(raw.margin_so_call),
+        margin_so_so_pct=dec(raw.margin_so_so),
+        trade_allowed=bool(raw.trade_allowed),
+        trade_expert=bool(raw.trade_expert),
+        limit_orders=int(raw.limit_orders),
+    )
+
+
+def terminal_from_mt5(raw: Any) -> BrokerTerminalInfo:
+    return BrokerTerminalInfo(
+        connected=bool(raw.connected), trade_allowed=bool(raw.trade_allowed), build=int(raw.build)
+    )
+
+
+def symbol_from_mt5(raw: Any) -> BrokerSymbolInfo:
+    return BrokerSymbolInfo(
+        name=str(raw.name),
+        description=str(raw.description),
+        path=str(raw.path),
+        currency_base=str(raw.currency_base),
+        currency_profit=str(raw.currency_profit),
+        currency_margin=str(raw.currency_margin),
+        digits=int(raw.digits),
+        point=dec(raw.point),
+        contract_size=dec(raw.trade_contract_size),
+        tick_size=dec(raw.trade_tick_size),
+        tick_value=dec(raw.trade_tick_value),
+        volume_min=dec(raw.volume_min),
+        volume_max=dec(raw.volume_max),
+        volume_step=dec(raw.volume_step),
+        stops_level_points=int(raw.trade_stops_level),
+        freeze_level_points=int(raw.trade_freeze_level),
+        trade_mode=int(raw.trade_mode),
+        execution_mode_raw=int(raw.trade_exemode),
+        filling_flags_raw=int(raw.filling_mode),
+        expiration_flags_raw=int(raw.expiration_mode),
+        order_flags_raw=int(raw.order_mode),
+        calc_mode_raw=int(raw.trade_calc_mode),
+        spread_points=int(raw.spread),
+        spread_floating=bool(raw.spread_float),
+        margin_initial=dec(raw.margin_initial),
+        margin_maintenance=dec(raw.margin_maintenance),
+        swap_long=dec(raw.swap_long),
+        swap_short=dec(raw.swap_short),
+        swap_mode=int(raw.swap_mode),
+        swap_rollover3days_raw=int(raw.swap_rollover3days),
+        visible=bool(raw.visible),
+    )
+
+
+def tick_from_mt5(raw: Any) -> BrokerTick:
+    return BrokerTick(
+        time_msc=int(raw.time_msc),
+        bid=dec(raw.bid),
+        ask=dec(raw.ask),
+        last=_opt_dec(raw.last),
+        volume=_opt_dec(raw.volume_real),
+        flags=int(raw.flags),
+    )
+
+
+def position_from_mt5(raw: Any) -> BrokerPosition:
+    return BrokerPosition(
+        ticket=int(raw.ticket),
+        identifier=int(raw.identifier),
+        symbol=str(raw.symbol),
+        side=Side.BUY if int(raw.type) == POSITION_TYPE_BUY else Side.SELL,
+        volume=dec(raw.volume),
+        open_price=dec(raw.price_open),
+        current_price=dec(raw.price_current),
+        stop_loss=_opt_dec(raw.sl),
+        take_profit=_opt_dec(raw.tp),
+        open_time_msc=int(raw.time_msc),
+        magic=int(raw.magic),
+        comment=str(raw.comment),
+        profit=dec(raw.profit),
+        swap=dec(raw.swap),
+        reason_raw=int(raw.reason),
+    )
+
+
+def order_from_mt5(raw: Any) -> BrokerOrder:
+    ticket = int(raw.ticket)
+    return BrokerOrder(
+        ticket=ticket,
+        symbol=str(raw.symbol),
+        order_type=_enum(BrokerOrderType, raw.type, "type d'ordre", ticket),
+        state=_enum(OrderState, raw.state, "état d'ordre", ticket),
+        volume_initial=dec(raw.volume_initial),
+        volume_current=dec(raw.volume_current),
+        price_open=dec(raw.price_open),
+        stop_loss=_opt_dec(raw.sl),
+        take_profit=_opt_dec(raw.tp),
+        setup_time_msc=int(raw.time_setup_msc),
+        done_time_msc=_opt_int(raw.time_done_msc),
+        time_policy=_enum(TimePolicy, raw.type_time, "durée de validité", ticket),
+        expiration=_opt_int(raw.time_expiration),
+        filling=_enum(FillingPolicy, raw.type_filling, "politique de remplissage", ticket),
+        magic=int(raw.magic),
+        comment=str(raw.comment),
+        position_ticket=_opt_int(raw.position_id),
+        reason_raw=int(raw.reason),
+    )
+
+
+def deal_from_mt5(raw: Any) -> BrokerDeal:
+    return BrokerDeal(
+        ticket=int(raw.ticket),
+        order_ticket=_opt_int(raw.order),
+        position_ticket=_opt_int(raw.position_id),
+        time_msc=int(raw.time_msc),
+        type_raw=int(raw.type),
+        entry_raw=int(raw.entry),
+        reason_raw=int(raw.reason),
+        symbol=str(raw.symbol),
+        volume=dec(raw.volume),
+        price=dec(raw.price),
+        profit=dec(raw.profit),
+        commission=dec(raw.commission),
+        swap=dec(raw.swap),
+        fee=dec(raw.fee),
+        magic=int(raw.magic),
+        comment=str(raw.comment),
+    )
+
+
+def request_to_mt5(request: BrokerRequest) -> dict[str, Any]:
+    """``MqlTradeRequest`` du paquet : seuls les champs renseignés ; ``sl``/``tp`` à 0 = absents (MT5)."""
+    payload: dict[str, Any] = {
+        "action": int(request.action),
+        "symbol": request.symbol,
+        "magic": request.magic,
+        "comment": request.comment,
+        "deviation": request.deviation_points,
+        "type_filling": int(request.filling),
+        "type_time": int(request.time_policy),
+        "sl": float(request.stop_loss) if request.stop_loss is not None else 0.0,
+        "tp": float(request.take_profit) if request.take_profit is not None else 0.0,
+    }
+    if request.order_type is not None:
+        payload["type"] = int(request.order_type)
+    if request.volume is not None:
+        payload["volume"] = float(request.volume)
+    if request.price is not None:
+        payload["price"] = float(request.price)
+    if request.expiration is not None:
+        payload["expiration"] = request.expiration
+    if request.position_ticket is not None:
+        payload["position"] = request.position_ticket
+    if request.order_ticket is not None:
+        payload["order"] = request.order_ticket
+    return payload
+
+
+def _rows(raw: Any) -> Iterable[Any]:
+    return () if raw is None else raw
+
+
+# ------------------------------------------------------------------------------------------------------ adaptateur
+
+
+class Mt5Broker:
+    """Port courtier sur un module MetaTrader5 injecté, pour UN compte de démo configuré (ADR 0003)."""
+
+    def __init__(
+        self,
+        module: Mt5Module,
+        expected: DemoAccountConfig,
+        limiter: RateLimiter,
+        *,
+        trading_enabled: bool = False,
+        timeout_ms: int = DEFAULT_TIMEOUT_MS,
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._mt5 = module
+        self._expected = expected.require_filled()
+        self._limiter = limiter
+        self._trading_enabled = trading_enabled
+        self._timeout_ms = timeout_ms
+        self._monotonic = monotonic
+        self._official = is_official_module(module)
+        self._session_open = False
+        self._verified = False
+        self._last_server_msc = 0
+
+    # ------------------------------------------------------------------------------------------------ état
+
+    @property
+    def official(self) -> bool:
+        return self._official
+
+    @property
+    def session_open(self) -> bool:
+        return self._session_open
+
+    @property
+    def verified(self) -> bool:
+        return self._verified
+
+    @property
+    def trading_enabled(self) -> bool:
+        return self._trading_enabled
+
+    @property
+    def data_origin(self) -> DataOrigin:
+        """``SIMULATED`` pour un module qui n'est pas le paquet officiel ; ``XM_DEMO`` pour le paquet officiel sur un
+        compte de démo vérifié ; aucune provenance tant que le compte n'est pas vérifié."""
+        if not self._official:
+            return DataOrigin.SIMULATED
+        if not self._verified:
+            raise NotVerifiedError("provenance indéterminée : compte non vérifié")
+        return DataOrigin.XM_DEMO
+
+    # --------------------------------------------------------------------------------------------- session
+
+    def connect(self, login: int, server: str, password: SecretValue) -> None:
+        if not isinstance(password, SecretValue):
+            raise TypeError("mot de passe : SecretValue obligatoire")
+        if login != self._expected.login or server != self._expected.server:
+            # Aucun identifiant n'est envoyé à un compte absent de la configuration de démo.
+            raise AccountVerificationError(("ACCOUNT_NOT_CONFIGURED",))
+        self._session_open = False
+        self._verified = False
+        ok = self._mt5.initialize(
+            self._expected.terminal_path,
+            login=login,
+            password=password.reveal(),
+            server=server,
+            timeout=self._timeout_ms,
+        )
+        if not ok:
+            code = self._last_error_code()
+            self._mt5.shutdown()
+            _log.warning("mt5_initialize_failed", account_ref=self._expected.account_ref, code=code)
+            raise Mt5ConnectionError(code)
+        self._session_open = True
+        self._verify()
+
+    def _verify(self) -> None:
+        """Compare le compte rapporté à la configuration ; ferme la session au moindre écart."""
+        raw_account = self._read_for_verification(self._mt5.account_info)
+        raw_terminal = self._read_for_verification(self._mt5.terminal_info)
+        reasons = list(check_account(account_from_mt5(raw_account), terminal_from_mt5(raw_terminal), self._expected))
+        if int(raw_account.margin_so_mode) != ACCOUNT_STOPOUT_MODE_PERCENT:
+            reasons.append("STOPOUT_MODE_NOT_PERCENT")
+        if reasons:
+            self.disconnect()
+            _log.error("mt5_account_refused", account_ref=self._expected.account_ref, reasons=reasons)
+            raise AccountVerificationError(tuple(reasons))
+        self._verified = True
+        _log.info(
+            "mt5_account_verified",
+            account_ref=self._expected.account_ref,
+            official=self._official,
+            build=int(raw_terminal.build),
+        )
+
+    def _read_for_verification(self, fn: Callable[[], Any]) -> Any:
+        raw = fn()
+        if raw is None:
+            code = self._last_error_code()  # lu tout de suite : l'appel suivant l'effacerait
+            self.disconnect()
+            raise Mt5ConnectionError(code)
+        return raw
+
+    def disconnect(self) -> None:
+        self._session_open = False
+        self._verified = False
+        self._mt5.shutdown()
+
+    def mark_lost(self) -> None:
+        """Le terminal ne répond plus : la session est tenue pour perdue jusqu'à la prochaine connexion vérifiée."""
+        self._session_open = False
+        self._verified = False
+
+    # ------------------------------------------------------------------------------------------- appels
+
+    def _last_error_code(self) -> int:
+        error = self._mt5.last_error()
+        return int(error[0]) if error else int(Mt5LastError.RES_E_FAIL)
+
+    def _require_verified(self) -> None:
+        if not self._session_open:
+            raise BrokerDisconnectedError("session MT5 fermée")
+        if not self._verified:
+            raise NotVerifiedError("compte non vérifié")
+
+    def _failure(self, operation: str) -> Mt5Error:
+        error = Mt5Error(operation, self._last_error_code())
+        if error.kind is ErrorKind.TRANSIENT:
+            self.mark_lost()
+        _log.warning("mt5_call_failed", operation=operation, code=error.code, kind=str(error.kind))
+        return error
+
+    def _call(self, category: RequestCategory, operation: str, fn: Callable[[], Any], symbol: str | None = None) -> Any:
+        self._require_verified()
+        self._limiter.acquire(category, symbol)
+        result = fn()
+        if result is None:
+            raise self._failure(operation)
+        return result
+
+    # ------------------------------------------------------------------------------------------- compte
+
+    def account_info(self) -> BrokerAccountInfo:
+        return account_from_mt5(self._call(RequestCategory.INFO, "account_info", self._mt5.account_info))
+
+    def terminal_info(self) -> BrokerTerminalInfo:
+        return terminal_from_mt5(self._call(RequestCategory.INFO, "terminal_info", self._mt5.terminal_info))
+
+    # ------------------------------------------------------------------------------------------- marché
+
+    def server_time(self) -> int:
+        """Dernière heure du serveur observée dans un tick, en secondes (0 avant le premier tick)."""
+        self._require_verified()
+        return self._last_server_msc // 1000
+
+    def symbol_names(self) -> tuple[str, ...]:
+        raw = self._call(RequestCategory.INFO, "symbols_get", self._mt5.symbols_get)
+        return tuple(str(s.name) for s in raw)
+
+    def symbol_info(self, symbol: str) -> BrokerSymbolInfo:
+        self._require_verified()
+        self._limiter.acquire(RequestCategory.INFO, None)
+        raw = self._mt5.symbol_info(symbol)
+        if raw is None:
+            error = self._failure("symbol_info")
+            if error.kind is ErrorKind.TRANSIENT:
+                raise error
+            raise BrokerSymbolError(f"symbole inconnu du terminal (code {error.code})")
+        return symbol_from_mt5(raw)
+
+    def select_symbol(self, symbol: str) -> None:
+        """Ajoute le symbole à l'observation du marché (nécessaire aux ticks) ; ne touche pas au compte."""
+        self._require_verified()
+        self._limiter.acquire(RequestCategory.INFO, None)
+        if not self._mt5.symbol_select(symbol, True):
+            raise self._failure("symbol_select")
+
+    def last_tick(self, symbol: str) -> BrokerTick:
+        raw = self._call(
+            RequestCategory.PRICE_POLL, "symbol_info_tick", lambda: self._mt5.symbol_info_tick(symbol), symbol
+        )
+        tick = tick_from_mt5(raw)
+        if tick.time_msc <= 0 or tick.bid <= 0 or tick.ask <= 0:
+            raise BrokerSymbolError("aucun prix disponible pour ce symbole")
+        self._last_server_msc = max(self._last_server_msc, tick.time_msc)
+        return tick
+
+    def ticks_range(self, symbol: str, start_msc: int, end_msc: int) -> TickColumns:
+        """``copy_ticks_range`` en secondes du serveur (hypothèse H-MT5-05), puis filtre exact [début, fin) en ms."""
+        date_from, date_to = start_msc // 1000, -(-end_msc // 1000)
+        raw = self._call(
+            RequestCategory.HISTORY,
+            "copy_ticks_range",
+            lambda: self._mt5.copy_ticks_range(symbol, date_from, date_to, COPY_TICKS_ALL),
+            symbol,
+        )
+        rows = [r for r in raw if start_msc <= int(r["time_msc"]) < end_msc]
+        rows.sort(key=lambda r: int(r["time_msc"]))
+        return TickColumns(
+            time_msc=tuple(int(r["time_msc"]) for r in rows),
+            bid=tuple(dec(r["bid"]) for r in rows),
+            ask=tuple(dec(r["ask"]) for r in rows),
+            flags=tuple(int(r["flags"]) for r in rows),
+        )
+
+    def bars_range(self, symbol: str, timeframe: Timeframe, start: int, end: int) -> BarColumns:
+        """``copy_rates_range`` (borne de fin incluse chez MT5) puis filtre [début, fin), heure du serveur brute."""
+        code = TIMEFRAME_CODES[timeframe]
+        raw = self._call(
+            RequestCategory.HISTORY,
+            "copy_rates_range",
+            lambda: self._mt5.copy_rates_range(symbol, code, start, end),
+            symbol,
+        )
+        rows = sorted((r for r in raw if start <= int(r["time"]) < end), key=lambda r: int(r["time"]))
+        return BarColumns(
+            open_time=tuple(int(r["time"]) for r in rows),
+            open=tuple(dec(r["open"]) for r in rows),
+            high=tuple(dec(r["high"]) for r in rows),
+            low=tuple(dec(r["low"]) for r in rows),
+            close=tuple(dec(r["close"]) for r in rows),
+            tick_volume=tuple(int(r["tick_volume"]) for r in rows),
+            spread_points=tuple(int(r["spread"]) for r in rows),
+            real_volume=tuple(int(r["real_volume"]) for r in rows),
+        )
+
+    def calc_margin(self, order_type: BrokerOrderType, symbol: str, volume: Decimal, price: Decimal) -> Decimal:
+        raw = self._call(
+            RequestCategory.INFO,
+            "order_calc_margin",
+            lambda: self._mt5.order_calc_margin(int(order_type), symbol, float(volume), float(price)),
+        )
+        return dec(raw)
+
+    # ------------------------------------------------------------------------------- positions et historique
+
+    def positions(
+        self, *, symbol: str | None = None, magic: int | None = None, comment: str | None = None
+    ) -> tuple[BrokerPosition, ...]:
+        kwargs = {} if symbol is None else {"symbol": symbol}
+        raw = self._call(RequestCategory.INFO, "positions_get", lambda: self._mt5.positions_get(**kwargs))
+        items = (position_from_mt5(r) for r in _rows(raw))
+        return tuple(p for p in items if _matches(p.magic, p.comment, magic, comment))
+
+    def open_orders(
+        self, *, symbol: str | None = None, magic: int | None = None, comment: str | None = None
+    ) -> tuple[BrokerOrder, ...]:
+        kwargs = {} if symbol is None else {"symbol": symbol}
+        raw = self._call(RequestCategory.INFO, "orders_get", lambda: self._mt5.orders_get(**kwargs))
+        items = (order_from_mt5(r) for r in _rows(raw))
+        return tuple(o for o in items if _matches(o.magic, o.comment, magic, comment))
+
+    def history_orders(
+        self, start: int, end: int, *, magic: int | None = None, comment: str | None = None
+    ) -> tuple[BrokerOrder, ...]:
+        """Ordres terminés dont l'heure de fin tombe dans [start, end), heure du serveur en secondes."""
+        raw = self._call(
+            RequestCategory.HISTORY, "history_orders_get", lambda: self._mt5.history_orders_get(start, end)
+        )
+        items = (order_from_mt5(r) for r in _rows(raw))
+        return tuple(
+            o
+            for o in items
+            if o.done_time_msc is not None
+            and start * 1000 <= o.done_time_msc < end * 1000
+            and _matches(o.magic, o.comment, magic, comment)
+        )
+
+    def history_deals(
+        self,
+        start: int,
+        end: int,
+        *,
+        magic: int | None = None,
+        comment: str | None = None,
+        position_ticket: int | None = None,
+    ) -> tuple[BrokerDeal, ...]:
+        raw = self._call(RequestCategory.HISTORY, "history_deals_get", lambda: self._mt5.history_deals_get(start, end))
+        items = (deal_from_mt5(r) for r in _rows(raw))
+        return tuple(
+            d
+            for d in items
+            if start * 1000 <= d.time_msc < end * 1000
+            and _matches(d.magic, d.comment, magic, comment)
+            and (position_ticket is None or d.position_ticket == position_ticket)
+        )
+
+    # --------------------------------------------------------------------------------- vérification et envoi
+
+    def _require_trading(self) -> None:
+        if not self._trading_enabled:
+            raise TradingDisabledError("adaptateur en lecture seule : aucun ordre n'est vérifié ni transmis")
+
+    def check(self, request: BrokerRequest) -> BrokerCheckResult:
+        self._require_trading()
+        raw = self._call(
+            RequestCategory.ORDER_CHECK, "order_check", lambda: self._mt5.order_check(request_to_mt5(request))
+        )
+        return BrokerCheckResult(
+            retcode=int(raw.retcode),
+            comment=str(raw.comment),
+            margin=dec(raw.margin),
+            margin_free_after=dec(raw.margin_free),
+        )
+
+    def _ensure_link_before_send(self) -> None:
+        """Constat AVANT ``order_send`` : une session perdue ici garantit que rien n'a été transmis."""
+        self._require_verified()
+        self._limiter.acquire(RequestCategory.INFO, None)
+        raw = self._mt5.terminal_info()
+        if raw is None:
+            self._failure("terminal_info")
+            raise BrokerDisconnectedError("terminal sans réponse avant l'envoi : rien n'a été transmis")
+        if not bool(raw.connected):
+            raise BrokerDisconnectedError("terminal sans liaison au serveur avant l'envoi : rien n'a été transmis")
+
+    def send(self, request: BrokerRequest) -> BrokerTradeResult:
+        self._require_trading()
+        self._ensure_link_before_send()
+        self._limiter.acquire(RequestCategory.TRADE, None)
+        payload = request_to_mt5(request)
+        started = self._monotonic()
+        # À partir d'ici la demande a pu partir : toute défaillance donne une issue INCONNUE.
+        try:
+            raw = self._mt5.order_send(payload)
+        except Exception as exc:  # toute défaillance pendant l'appel : issue inconnue, typée et relevée
+            self.mark_lost()
+            raise Mt5OutcomeUnknownError(f"order_send interrompu ({type(exc).__name__})") from exc
+        latency_ms = max(0, round((self._monotonic() - started) * 1000))
+        if raw is None:
+            code = self._last_error_code()
+            failure = Mt5Error("order_send", code)
+            if failure.kind is ErrorKind.TRANSIENT:
+                self.mark_lost()
+            _log.error("mt5_send_outcome_unknown", code=code, comment=request.comment)
+            raise Mt5OutcomeUnknownError("order_send sans réponse", code)
+        result = BrokerTradeResult(
+            retcode=int(raw.retcode),
+            comment=str(raw.comment),
+            order_ticket=_opt_int(raw.order),
+            deal_ticket=_opt_int(raw.deal),
+            volume=_opt_dec(raw.volume),
+            price=_opt_dec(raw.price),
+            bid=_opt_dec(raw.bid),
+            ask=_opt_dec(raw.ask),
+            latency_ms=latency_ms,
+        )
+        _log.info(
+            "mt5_send_result",
+            retcode=result.retcode,
+            retcode_external=int(getattr(raw, "retcode_external", 0)),
+            outcome=str(result.outcome),
+            order=result.order_ticket,
+            deal=result.deal_ticket,
+            comment=request.comment,
+            latency_ms=latency_ms,
+        )
+        return result
