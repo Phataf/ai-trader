@@ -29,6 +29,7 @@ ALLOWED: dict[str, str] = {
     "unit/test_lab_data.py": "lecture du magasin filtrée par provenance XM",
     "unit/test_mt5_adapter.py": "l'adaptateur déclare XM_DEMO pour le seul paquet officiel",
     "demo/test_mt5_readonly.py": "terminal de démo réel (jamais en CI)",
+    "unit/test_provenance_receipt.py": "reçu de provenance XM : un reçu fabriqué ou une étiquette ne prouvent rien",
 }
 
 

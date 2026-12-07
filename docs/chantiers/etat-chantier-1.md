@@ -8,10 +8,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-1-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-lot1` |
-| Branche en cours | `lot1/jalon-1.4-b`, partie de `origin/main` à `b9027c5` (fusion de la PR n°14, partie A du jalon 1.4) ; travail local, non commité |
-| PR en cours | Aucune. PR n°14 (partie A) fusionnée par le propriétaire le 2026-12-07 ; PR n°15 de la coordination (contrats v2, ADR 0034) en attente de fusion |
-| Jalon en cours | 1.4 Connecteur MT5 — composants indépendants des contrats v2 (horodatages, ordonnanceur, service, budgets, réconciliation, attestation) écrits localement |
-| Prochain point d'arrêt | (1) **accord explicite du propriétaire avant la première connexion au compte de démo A** (MT5 pas encore installé) ; (2) fusion de la PR n°15 (contrats v2), puis rebasage sur main, avant toute traduction ; (3) créneau PostgreSQL de la coordination avant la suite complète et la PR |
+| Branche en cours | `lot1/jalon-1.4-b`, rebasée le 2026-12-07 sur `origin/main` à `db2154f` (fusion de la PR n°15, contrats v2) ; premier lot commité localement (`eaf211e`), suite non commitée, rien de poussé |
+| PR en cours | Aucune. PR n°14 (partie A) et n°15 (contrats v2) fusionnées ; PR de la partie B à ouvrir après le créneau PostgreSQL |
+| Jalon en cours | 1.4 Connecteur MT5, partie B : traductions v2, reçu de provenance, refus selon le type de base, ordonnanceur à risque différencié, budget partagé, réconciliation bloquante ; **jalon non validé** tant que les essais sur le véritable terminal n'ont pas eu lieu |
+| Prochain point d'arrêt | (1) relecture par la coordination du reçu de provenance, de l'ajout à la garde `XM_DEMO` et du schéma 0004 (envoyés le 2026-12-07) ; (2) créneau PostgreSQL, puis suite complète, commit, push, PR de la partie B (aucune fusion) ; (3) **accord explicite du propriétaire avant la première connexion en lecture seule au compte de démo A** (MT5 pas encore installé), aucun ordre |
 
 ## Fait
 
@@ -149,8 +149,80 @@ Reste du jalon 1.4 : traductions vers les contrats v2 et `operational_origin` se
 et le rebasage) ; première connexion en démo (accord du propriétaire) ; journal des budgets persistant (avec le Broker
 Compliance Engine) ; branchement de la garde d'environnement sur la migration 0003.
 
-## Décisions du propriétaire propres au chantier
+### Partie B, suite (2026-12-07, après la fusion de la PR n°15)
 
+Demandée par le propriétaire le 2026-12-07 (« Poursuite du jalon 1.4 — Partie B ») :
+
+- `translate.py` : traductions vers `SymbolSpec`, `AccountSnapshot` et `PositionState`, `Tick`, `Bar`, `DealRecord`.
+  - La provenance vient du port (`contract_origin`) : port officiel vérifié -> `operational_origin` ; port simulé ->
+    `SIMULATED`, refusé en mode réel ; historique externe toujours refusé.
+  - Les valeurs brutes sont conservées ; une valeur inconnue devient `UNKNOWN` ou `OTHER`.
+  - L'auteur d'une transaction n'est attribué que sur preuve :
+    - `GATEWAY` : commentaire rattaché à une commande signée ;
+    - `GUARDIAN` : numéro magique configuré ;
+    - `BROKER` : SL, TP, SO, etc. ;
+    - `MANUAL` : client, mobile, web, dépôt ;
+    - sinon `UNKNOWN`.
+  - Tests : `test_mt5_translate.py`, en `SIMULATED` seulement.
+- Reçu de provenance XM (`core/provenance.py`, fichier partagé) : `ReceiptAuthority`, `VerifiedSession`,
+  `ProvenanceReceipt`, `payload_digest`.
+  - Le reçu est lié à la session vérifiée (numéro, clé HMAC aléatoire en mémoire, oubliée à la fermeture), au compte,
+    à l'opération, aux heures et à l'empreinte canonique des lignes effectivement obtenues.
+  - Un reçu fabriqué, recopié ou altéré, ou une simple étiquette, ne passent pas `verify`.
+  - Audit `mt5.session.verified`, sans login.
+  - Défense en profondeur, pas une barrière.
+  - Tests : `test_provenance_receipt.py`, ajouté à la liste fermée de la garde `XM_DEMO`, sous réserve de l'accord de
+    la coordination.
+- `service.py` :
+  - au démarrage, refus selon `environment_refusal(port, EnvironmentKind)` : `EnvironmentRefusedError`, session
+    fermée, aucun audit ;
+  - les sessions XM sont ouvertes et fermées dans l'autorité des reçus ;
+  - `read_rows` rend les lignes, l'attestation et le reçu.
+- Ordonnanceur (`scheduler.py`) :
+  - rangs : réduction du risque, réconciliation, augmentation du risque, collecte, fond ;
+  - anti-famine : 5 s pour la réconciliation, 30 s pour la collecte, 120 s pour le fond ;
+  - une commande déclare son effet sur le risque (`classify_request`) ;
+  - `block_entries` bloque les seules augmentations du risque ; la réduction n'est jamais doublée.
+- Réconciliation bloquante (`reconcile.OutstandingBook`) : une issue inconnue reste au registre.
+  - Clôture automatique seulement sur un état sûr confirmé : `FILLED`, `PARTIALLY_FILLED`, `PENDING`, `NOT_EXECUTED`.
+  - `INCOMPLETE` et `NO_TRACE` restent ouverts : relire, jamais conclure.
+  - `PROBABLE` et `AMBIGUOUS` attendent une `OwnerResolution` auditée, dont le ticket figure parmi les candidats
+    observés et qui nomme sa preuve.
+  - Tant que le registre n'est pas vide, les entrées sont refusées et `acknowledge_reconciliation` aussi ; la
+    réduction du risque reste permise ; aucun renvoi.
+- Budgets (`rate_limit.py`) :
+  - verrou entre fils ;
+  - `SharedBudget` et `BudgetScope` : réservation atomique commune sous les plafonds système, VPS, terminal et compte ;
+    ni un terminal de trop ni un processus en double ne contournent les limites ;
+  - budget indisponible = aucun appel.
+  - Version PostgreSQL : migration 0004, schéma proposé dans
+    `docs/reports/2026-12-07-chantier-1-proposition-0004.md`, **non écrite**.
+- Fermeture de session dans `stop()` : soumise au rang de la réconciliation (ce n'est pas une commande).
+
+
+- 2026-12-07, poursuite de la partie B :
+  - horodatages, ordonnanceur, reconnexion, provenance, persistance des budgets et réconciliation validés ;
+  - après la fusion de la PR n°15 : rebaser, traduire vers les contrats v2, brancher la provenance sur le type de base,
+    coordonner le reçu ;
+  - le reçu doit être lié à la session, au compte, à la lecture, à son horodatage et aux données obtenues ; un reçu
+    fabriqué ou une simple étiquette ne prouvent rien ;
+  - migration 0004 confirmée pour ce chantier, schéma soumis avant implémentation ; vérifier les limites après
+    redémarrage, les accès concurrents, la persistance des tentatives et les budgets partagés entre terminaux ; les
+    compteurs locaux ne contournent pas les limites globales ;
+  - ordonnanceur : pas de privation indéfinie de la collecte ni de la réconciliation ; distinguer les commandes qui
+    augmentent le risque de celles qui le réduisent ; une anomalie qui bloque les entrées ne désactive ni les
+    protections ni la réduction sûre ;
+  - réconciliation : une absence de trace ne prouve jamais une absence d'exécution ; aucun renvoi automatique ;
+    `PROBABLE` et `AMBIGUOUS` restent bloquants jusqu'à résolution conforme ;
+  - finalisation : créneau PostgreSQL, suite complète, contrats et schémas, commit, push, PR ;
+  - la validation XM reste conditionnée à l'installation de MT5, au compte A et à son autorisation de connexion en
+    lecture seule ; le jalon ne sera pas déclaré entièrement validé sans essai sur le véritable terminal ; aucun ordre
+    à la première connexion ; aucune fusion automatique, aucune activation réelle.
+- 2026-12-07 (coordination, pour le jalon 1.6, aucune action maintenant) : le Risk Engine lit les statuts de stratégie
+  seulement par le lecteur vérifié du chantier 2 (`verified_status`), jamais `lab.strategy_status_changes` directement.
+  `declared_status` n'est jamais cru. Un statut n'est jamais une qualification statistique : le risque offensif exige
+  un `QualificationCertificate` valide (90 jours au plus). Un certificat expiré retire l'effet `OFFENSIVE_QUALIFIED`
+  sans réécrire le journal (ADR 0036).
 - 2026-12-07 : partie A du jalon 1.4 validée globalement ; fusion de la PR n°14 dans l'ordre de la coordination.
   Partie B : attendre les contrats v2 pour les traductions ; avancer l'ordonnanceur et le service ; séparation stricte
   opérationnel / simulé ; paquet officiel et compte validé nécessaires mais pas suffisants pour la provenance des
@@ -210,6 +282,36 @@ Compliance Engine) ; branchement de la garde d'environnement sur la migration 00
   connexion effective sans son autorisation ; aucun ordre transmis à XM** sans validation de la phase.
 
 ## Propositions à la coordination (fichiers transversaux, contrats, migrations, dépendances)
+
+Envoyées le 2026-12-07 (partie B). **Réponse du même jour :**
+
+- Reçu accepté comme défense en profondeur. Faits ensuite :
+  - fichiers en LF ;
+  - docstring : `verify` ne consomme pas le reçu, donc écriture idempotente, prouvée au 1.5 ;
+  - obligation datée : la collecte appelle `verify` à partir du 1.5, dans le processus du connecteur ;
+  - heure sans fuseau refusée dans `issue` ;
+  - deux tests ajoutés.
+- Garde `XM_DEMO` : ajout de `unit/test_provenance_receipt.py` accepté.
+- 0004 : orientation acceptée, avec ces décisions :
+  - bail avec jeton de fencing (`generation`) et test « A figé, B reprend, A refusé » ;
+  - plafonds dans `tia.broker_budget_ceilings`, jamais fournis par l'appelant ;
+  - rétention configurable, 14 jours par défaut, plancher de 24 h ;
+  - purge par une fonction dédiée, aucun `DELETE` direct ;
+  - aucune réserve de secours au 1.4 : question remise au propriétaire, sujet des jalons 1.6 et 1.7 ;
+  - écriture seulement après 0003.
+  Le tout est consigné dans `docs/reports/2026-12-07-chantier-1-proposition-0004.md`.
+- Créneau PostgreSQL accordé ; prévenir la coordination à la fin de la suite.
+
+Contenu de l'envoi :
+
+- Relecture du reçu de provenance dans `core/provenance.py` (ajout seul, aucun contrat figé touché).
+- Ajout de `unit/test_provenance_receipt.py` à la liste fermée de `test_xm_label_guard.py`.
+- Schéma de la migration 0004. Questions posées :
+  - réserve locale de secours pour les seules réductions du risque si la base est indisponible (règle de contrôle :
+    accord nécessaire) ;
+  - durée de rétention ;
+  - bail en table ou verrou consultatif.
+- Demande du créneau PostgreSQL.
 
 Envoyées le 2026-12-06 à la session de coordination. **Réponse du même jour : verdict favorable.**
 - `core/ports.py`, `SendOutcome`, `classify_retcode`, `REFUSED_RETCODES` et la section du README acceptés.
@@ -286,6 +388,15 @@ Aucune propre au chantier.
   (créneau accordé par la coordination, 3,4 Go de mémoire libre) : `uv run pytest -m "not demo" --cov` : premier
   passage 788 réussis, 1 échoué (test HMAC aléatoire, voir anomalies), 1 ignoré ; second passage **789 réussis,
   1 ignoré**, couverture 93,78 % ; branches de `control/` 100 % (58) ; mypy 147 fichiers propre ; schémas inchangés.
+
+- Jalon 1.4, partie B (2026-12-07), sur le créneau PostgreSQL accordé par la coordination :
+  - `uv run pytest -m "not demo" --cov --cov-report=json` : **1149 réussis, 1 ignoré**, couverture 94,64 % ;
+  - couverture par module : `core/provenance.py` 100 %, `mt5/translate.py` 100 %, `rate_limit` 99,5 %, `reconcile`
+    97,9 %, `scheduler` 97,4 %, `service` 97,2 % ;
+  - branches de `control/` : 100 % (58) ;
+  - `ruff check`, `ruff format`, `mypy` strict (168 fichiers) et `lint-imports` (9 contrats tenus) : propres ;
+  - schémas inchangés.
+  Aucun essai sur un véritable terminal : MT5 n'est pas installé et aucune connexion n'est autorisée.
 
 ## Compte rendu du jalon 1.3 (format de `prompts/LOT-1.md` §7)
 

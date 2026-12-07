@@ -1,8 +1,11 @@
 """Limiteur de requêtes : seaux vides au démarrage, débit, rafale, plafond par minute, limite par symbole ; ni un
-redémarrage (journal des budgets) ni une reconnexion ne rendent de budget."""
+redémarrage (journal des budgets) ni une reconnexion ne rendent de budget ; accès concurrents sûrs ; le budget partagé
+empêche un terminal de trop ou un processus en double de dépasser les plafonds globaux."""
 
 from __future__ import annotations
 
+import threading
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -11,7 +14,13 @@ import pytest
 from tests.fake_broker_support import FX, LOGIN, PASSWORD, SERVER, make_broker
 from tests.mt5_support import FakeTime, make_adapter, policy
 from traderia.core.contracts.enums import RequestCategory
-from traderia.mt5.rate_limit import BudgetJournalError, MemoryBudgetJournal, RateLimiter
+from traderia.mt5.rate_limit import (
+    BudgetJournalError,
+    BudgetScope,
+    MemoryBudgetJournal,
+    MemorySharedBudget,
+    RateLimiter,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -158,3 +167,121 @@ def test_reconnection_keeps_the_budgets() -> None:
     before = len(time.sleeps)
     adapter.last_tick(FX)
     assert len(time.sleeps) > before  # le seau du symbole est resté vide : une interrogation par seconde
+
+
+# ------------------------------------------------------------------ accès concurrents et budget partagé (ADR 0024)
+
+
+def max_per_minute(times: list[datetime]) -> int:
+    ordered = sorted(times)
+    best, start = 0, 0
+    for end, at in enumerate(ordered):
+        while (at - ordered[start]).total_seconds() >= 60:
+            start += 1
+        best = max(best, end - start + 1)
+    return best
+
+
+def test_concurrent_threads_never_exceed_the_terminal_ceiling() -> None:
+    journal, time = MemoryBudgetJournal(), FakeTime()
+    rl = RateLimiter(policy(), monotonic=time.monotonic, sleep=time.sleep, journal=journal, wall_clock=Wall(time))
+    barrier = threading.Barrier(6)
+
+    def worker() -> None:
+        barrier.wait()
+        for _ in range(8):
+            rl.acquire(RequestCategory.TRADE)
+
+    threads = [threading.Thread(target=worker) for _ in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+    taken = [e.at_utc for e in journal.entries if e.key == "terminal:TRADE"]
+    assert len(taken) == 48  # chaque requête comptée une fois, aucune perdue
+    assert max_per_minute(taken) <= policy().per_terminal[RequestCategory.TRADE].per_minute
+
+
+class RecordingShared(MemorySharedBudget):
+    def __init__(self) -> None:
+        super().__init__()
+        self.reserved: dict[str, list[datetime]] = {}
+        self.refusals = 0
+
+    def reserve(self, ceilings: Mapping[str, int], at_utc: datetime) -> float:
+        wait = super().reserve(ceilings, at_utc)
+        if wait > 0:
+            self.refusals += 1
+        else:
+            for key in ceilings:
+                self.reserved.setdefault(key, []).append(at_utc)
+        return wait
+
+
+def connectors(shared: MemorySharedBudget, scopes: list[BudgetScope]) -> list[RateLimiter]:
+    time = FakeTime()  # un temps commun : les connecteurs tournent en même temps
+    wall = Wall(time)
+    return [
+        RateLimiter(policy(), monotonic=time.monotonic, sleep=time.sleep, wall_clock=wall, shared=shared, scope=scope)
+        for scope in scopes
+    ]
+
+
+def test_a_terminal_too_many_cannot_exceed_the_vps_ceiling() -> None:
+    shared = RecordingShared()
+    scopes = [BudgetScope("vps-1", f"terminal-{i}", f"xm-demo-{i}") for i in range(4)]  # 4 parts de 1/3 : trop
+    limiters = connectors(shared, scopes)
+    for _ in range(30):
+        for rl in limiters:
+            rl.acquire(RequestCategory.TRADE)
+    ceiling = policy().per_vps[RequestCategory.TRADE].per_minute
+    assert max_per_minute(shared.reserved["vps:vps-1:TRADE"]) <= ceiling
+    assert max_per_minute(shared.reserved["system:TRADE"]) <= policy().system[RequestCategory.TRADE].per_minute
+    assert shared.refusals > 0  # les compteurs locaux seuls auraient laissé passer
+
+
+def test_a_duplicate_process_shares_the_terminal_and_account_budget() -> None:
+    shared = RecordingShared()
+    scope = BudgetScope("vps-1", "terminal-a", "xm-demo-a")
+    first, second = connectors(shared, [scope, scope])
+    for _ in range(25):
+        first.acquire(RequestCategory.TRADE)
+        second.acquire(RequestCategory.TRADE)
+    ceiling = policy().per_terminal[RequestCategory.TRADE].per_minute
+    assert max_per_minute(shared.reserved["terminal:terminal-a:TRADE"]) <= ceiling
+    assert max_per_minute(shared.reserved["account:xm-demo-a:TRADE"]) <= ceiling
+
+
+def test_an_unavailable_shared_budget_means_no_call() -> None:
+    shared, journal, time = MemorySharedBudget(), MemoryBudgetJournal(), FakeTime()
+    rl = RateLimiter(
+        policy(),
+        monotonic=time.monotonic,
+        sleep=time.sleep,
+        journal=journal,
+        wall_clock=Wall(time),
+        shared=shared,
+        scope=BudgetScope("vps-1", "terminal-a", "xm-demo-a"),
+    )
+    time.now += 100
+    shared.broken = True
+    with pytest.raises(BudgetJournalError):
+        rl.acquire(RequestCategory.INFO)
+    assert not journal.entries  # ni journalisé ni compté : l'appel n'a pas eu lieu
+    shared.broken = False
+    assert rl.acquire(RequestCategory.INFO) == 0  # le jeton n'avait pas été consommé
+    assert shared.count("account:xm-demo-a:INFO") == 1
+
+
+def test_shared_budget_requires_its_scope_and_a_wall_clock() -> None:
+    time = FakeTime()
+    with pytest.raises(ValueError, match="partagé"):
+        RateLimiter(policy(), monotonic=time.monotonic, sleep=time.sleep, shared=MemorySharedBudget())
+    with pytest.raises(ValueError, match="partagé"):
+        RateLimiter(
+            policy(),
+            monotonic=time.monotonic,
+            sleep=time.sleep,
+            shared=MemorySharedBudget(),
+            scope=BudgetScope("vps-1", "t", "a"),
+        )

@@ -38,12 +38,12 @@ from traderia.core.ports import (
 from traderia.mt5.adapter import TradingDisabledError, UnsupportedBrokerValueError, dec, order_from_mt5
 from traderia.mt5.errors import (
     AccountVerificationError,
+    AttestationError,
     ErrorKind,
     Mt5ConnectionError,
     Mt5Error,
     Mt5LastError,
     NotVerifiedError,
-    ProvenanceError,
     WrongThreadError,
 )
 from traderia.mt5.fake_broker import ForceRetcode
@@ -368,16 +368,16 @@ def test_attestation_covers_one_verified_session_and_the_current_account() -> No
     assert proof.session_epoch == 1 and proof.account_ref == ACCOUNT_REF
     assert proof.data_origin is DataOrigin.SIMULATED  # module simulé : jamais XM, même vérifié
     adapter.mark_lost()
-    with pytest.raises(ProvenanceError):
+    with pytest.raises(AttestationError):
         adapter.attest(epoch)  # session tombée pendant la lecture
     adapter.connect(LOGIN, SERVER, PASSWORD)
     assert adapter.session_epoch == 2
-    with pytest.raises(ProvenanceError):
+    with pytest.raises(AttestationError):
         adapter.attest(epoch)  # lecture commencée sous une session antérieure
-    with pytest.raises(ProvenanceError):
+    with pytest.raises(AttestationError):
         adapter.attest(0)
     sim.account_override["login"] = LOGIN + 1  # compte changé à la main dans le terminal
-    with pytest.raises(ProvenanceError):
+    with pytest.raises(AttestationError):
         adapter.attest(adapter.session_epoch)
     assert not adapter.session_open  # session fermée aussitôt
 
@@ -386,7 +386,7 @@ def test_attestation_refuses_a_terminal_switched_to_a_real_account() -> None:
     adapter, sim, _ = make_adapter()
     adapter.connect(LOGIN, SERVER, PASSWORD)
     sim.account_override["trade_mode"] = 2  # ACCOUNT_TRADE_MODE_REAL
-    with pytest.raises(ProvenanceError):
+    with pytest.raises(AttestationError):
         adapter.attest(adapter.session_epoch)
     assert not adapter.session_open
 

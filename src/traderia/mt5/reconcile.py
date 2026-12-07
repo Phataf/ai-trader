@@ -23,11 +23,13 @@ absence de transmission : seulement l'absence de trace dans ce qui a été consu
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Final, Protocol
+from typing import Any, Final, Literal, Protocol
+from uuid import UUID
 
 from traderia.core.contracts.enums import Side
 from traderia.core.ids import COMMENT_PREFIX
@@ -302,3 +304,145 @@ def reconcile(port: TradeHistoryReader, query: ReconcileQuery) -> ReconcileResul
         )
     status, final, reasons = _outcome(query, match)
     return ReconcileResult(status, query, matched, reasons, match.filled_volume, final, candidates)
+
+
+# ------------------------------------------------------------------------------------------------------------------
+# Registre des issues inconnues : bloquant jusqu'à résolution
+#
+# Une commande dont l'issue est inconnue (``UNKNOWN``) entre au registre et y reste tant que sa réconciliation n'a pas
+# établi un état SÛR du courtier. Tant qu'une entrée est ouverte, toute commande qui augmente le risque est refusée ;
+# la réduction du risque reste permise. Rien n'est jamais renvoyé : une nouvelle tentative est une nouvelle décision,
+# sous un nouvel identifiant, après clôture.
+#
+# - FILLED, PARTIALLY_FILLED, PENDING, NOT_EXECUTED (candidat CONFIRMÉ, sans conflit) : clôture automatique ;
+# - INCOMPLETE, NO_TRACE : reste ouverte, relire plus tard ; une absence de trace ne prouve jamais une absence
+#   d'exécution, aucun délai ne la transforme en « non transmis » ;
+# - PROBABLE, AMBIGUOUS : reste ouverte et attend une décision humaine explicite (``OwnerResolution``), auditée, qui
+#   désigne le ticket retenu parmi les candidats observés et la preuve consultée.
+# ------------------------------------------------------------------------------------------------------------------
+
+SETTLING_STATUSES: Final = frozenset(
+    {
+        ReconcileStatus.FILLED,
+        ReconcileStatus.PARTIALLY_FILLED,
+        ReconcileStatus.PENDING,
+        ReconcileStatus.NOT_EXECUTED,
+    }
+)
+OWNER_STATUSES: Final = frozenset({ReconcileStatus.PROBABLE, ReconcileStatus.AMBIGUOUS})
+
+
+class OutstandingError(RuntimeError):
+    """Opération refusée sur le registre des issues inconnues."""
+
+
+class OrderAuditRecorder(Protocol):
+    def record(
+        self,
+        category: Literal["ORDER"],
+        action: str,
+        *,
+        subject_id: str | None = None,
+        payload: Mapping[str, Any] | None = None,
+    ) -> object: ...
+
+
+@dataclass(frozen=True, slots=True)
+class OwnerResolution:
+    """Décision humaine sur une réconciliation PROBABLE ou AMBIGUOUS (ou restée sans trace). Ne déclenche rien chez le
+    courtier : elle consigne ce que le propriétaire a constaté (terminal, relevé du courtier)."""
+
+    command_id: UUID
+    status: ReconcileStatus  # état constaté : FILLED, PARTIALLY_FILLED, PENDING ou NOT_EXECUTED
+    order_ticket: int | None  # ticket retenu, parmi les candidats observés ; None seulement pour NOT_EXECUTED
+    evidence: str  # preuve consultée, en clair (jamais un secret)
+    decided_by: str  # référence du décideur (jamais un identifiant de compte)
+    decided_at: datetime
+
+    def __post_init__(self) -> None:
+        if self.status not in SETTLING_STATUSES:
+            raise ValueError("une résolution constate un état sûr : FILLED, PARTIALLY_FILLED, PENDING ou NOT_EXECUTED")
+        if (self.order_ticket is None) != (self.status is ReconcileStatus.NOT_EXECUTED):
+            raise ValueError("un état transmis désigne son ticket ; NOT_EXECUTED n'en désigne aucun")
+        if not self.evidence.strip() or not self.decided_by.strip():
+            raise ValueError("une résolution nomme sa preuve et son décideur")
+
+
+@dataclass(frozen=True, slots=True)
+class Outstanding:
+    command_id: UUID
+    query: ReconcileQuery
+    opened_at: datetime
+    last: ReconcileResult | None = None
+
+    @property
+    def needs_owner(self) -> bool:
+        return self.last is not None and self.last.status in OWNER_STATUSES
+
+
+class OutstandingBook:
+    """Commandes à l'issue inconnue, en mémoire du connecteur (persistance avec la passerelle, jalon 1.6). Un seul fil
+    l'utilise : celui du connecteur."""
+
+    def __init__(self, audit: OrderAuditRecorder) -> None:
+        self._audit = audit
+        self._open: dict[UUID, Outstanding] = {}
+
+    @property
+    def blocking(self) -> bool:
+        return bool(self._open)
+
+    def entries(self) -> tuple[Outstanding, ...]:
+        return tuple(self._open.values())
+
+    def open(self, command_id: UUID, query: ReconcileQuery, *, opened_at: datetime) -> None:
+        if command_id in self._open:
+            raise OutstandingError("commande déjà au registre des issues inconnues")
+        self._open[command_id] = Outstanding(command_id, query, opened_at)
+        self._audit.record("ORDER", "order.outcome.unknown", subject_id=str(command_id), payload={})
+
+    def record(self, command_id: UUID, result: ReconcileResult) -> bool:
+        """Consigne une réconciliation ; rend ``True`` si la commande sort du registre (état sûr et confirmé)."""
+        entry = self._require(command_id)
+        if result.query != entry.query:
+            raise OutstandingError("réconciliation d'une autre requête que celle de la commande")
+        settled = result.status in SETTLING_STATUSES
+        payload = {"status": result.status.value, "reasons": list(result.reasons)}
+        if settled:
+            del self._open[command_id]
+            self._audit.record("ORDER", "order.reconciled", subject_id=str(command_id), payload=payload)
+            return True
+        self._open[command_id] = Outstanding(entry.command_id, entry.query, entry.opened_at, result)
+        action = "order.reconciliation.needs_owner" if result.status in OWNER_STATUSES else "order.reconciliation.open"
+        self._audit.record("ORDER", action, subject_id=str(command_id), payload=payload)
+        return False
+
+    def resolve(self, resolution: OwnerResolution) -> None:
+        """Clôture par décision humaine. Le ticket retenu doit figurer parmi les candidats que la réconciliation a
+        observés : une décision ne crée pas de preuve qui n'a pas été lue."""
+        entry = self._require(resolution.command_id)
+        if entry.last is None:
+            raise OutstandingError("aucune réconciliation consignée : réconcilier avant de décider")
+        observed = {c.order_ticket for c in entry.last.candidates}
+        if resolution.order_ticket is not None and resolution.order_ticket not in observed:
+            raise OutstandingError("ticket retenu absent des candidats observés : relire l'historique d'abord")
+        del self._open[resolution.command_id]
+        self._audit.record(
+            "ORDER",
+            "order.reconciliation.resolved_by_owner",
+            subject_id=str(resolution.command_id),
+            payload={
+                "from_status": entry.last.status.value,
+                "status": resolution.status.value,
+                "order_ticket": resolution.order_ticket,
+                "evidence": resolution.evidence,
+                "decided_by": resolution.decided_by,
+                "decided_at": resolution.decided_at.isoformat(),
+            },
+        )
+
+    def _require(self, command_id: UUID) -> Outstanding:
+        entry = self._open.get(command_id)
+        if entry is None:
+            raise OutstandingError("commande absente du registre des issues inconnues")
+        return entry

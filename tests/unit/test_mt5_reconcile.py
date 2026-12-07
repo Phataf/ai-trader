@@ -4,11 +4,15 @@ temporairement incomplet, exécutions partielles, contradictions. Lecture d'un h
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
+from uuid import UUID
 
 import pytest
 
+from tests.mt5_support import AuditTrail
 from traderia.core.contracts.enums import Side
+from traderia.core.ids import uuid7
 from traderia.core.ports import (
     BrokerDeal,
     BrokerOrder,
@@ -24,6 +28,9 @@ from traderia.mt5.reconcile import (
     MIN_COMMENT_PREFIX,
     CommentMatch,
     Confidence,
+    OutstandingBook,
+    OutstandingError,
+    OwnerResolution,
     ReconcileQuery,
     ReconcileStatus,
     classify_comment,
@@ -245,3 +252,104 @@ def test_query_is_validated() -> None:
         query(comment="manual")
     with pytest.raises(ValueError, match="volume"):
         query(volume=Decimal(0))
+
+
+# ------------------------------------------------------------------------------------- registre des issues inconnues
+
+NOW = datetime(2027, 3, 10, 9, 0, tzinfo=UTC)
+
+
+def book_with_one() -> tuple[OutstandingBook, AuditTrail, UUID]:
+    audit = AuditTrail()
+    book = OutstandingBook(audit)
+    command_id = uuid7()
+    book.open(command_id, query(), opened_at=NOW)
+    return book, audit, command_id
+
+
+def resolution(command_id: UUID, status: ReconcileStatus, ticket: int | None) -> OwnerResolution:
+    return OwnerResolution(
+        command_id=command_id,
+        status=status,
+        order_ticket=ticket,
+        evidence="relevé du terminal consulté par le propriétaire",
+        decided_by="owner",
+        decided_at=NOW,
+    )
+
+
+def test_unknown_outcome_blocks_until_a_confirmed_safe_state() -> None:
+    book, audit, command_id = book_with_one()
+    assert book.blocking
+    partial = History(deals=(deal(volume=Decimal("0.01")),))  # transactions sans leur ordre : INCOMPLETE
+    for history in (History(), partial):  # NO_TRACE, puis INCOMPLETE : relire, jamais conclure
+        result = reconcile(history, query())
+        assert result.status in {ReconcileStatus.NO_TRACE, ReconcileStatus.INCOMPLETE}
+        assert not book.record(command_id, result)
+        assert book.blocking and not book.entries()[0].needs_owner
+    full = reconcile(History(pos=(position(),), done=(order(),), deals=(deal(),)), query())
+    assert book.record(command_id, full)
+    assert not book.blocking
+    assert [e[1] for e in audit.events] == [
+        "order.outcome.unknown",
+        "order.reconciliation.open",
+        "order.reconciliation.open",
+        "order.reconciled",
+    ]
+
+
+@pytest.mark.parametrize(
+    "history",
+    [
+        History(done=(order(comment=""),), deals=(deal(comment=""),)),  # PROBABLE
+        History(done=(order(volume=Decimal("0.05")),)),  # AMBIGUOUS
+        History(done=(order(), order(ticket=8)), deals=(deal(), deal(ticket=80, order_ticket=8))),  # plusieurs
+    ],
+)
+def test_probable_or_ambiguous_stays_blocking_and_awaits_the_owner(history: History) -> None:
+    book, _, command_id = book_with_one()
+    result = reconcile(history, query())
+    assert result.status in {ReconcileStatus.PROBABLE, ReconcileStatus.AMBIGUOUS}
+    assert not book.record(command_id, result)
+    assert book.blocking and book.entries()[0].needs_owner
+    assert not book.record(command_id, reconcile(history, query()))  # relire ne suffit pas
+    assert book.blocking
+
+
+def test_owner_resolution_names_an_observed_ticket_and_is_audited() -> None:
+    book, audit, command_id = book_with_one()
+    with pytest.raises(OutstandingError, match="réconcilier avant"):
+        book.resolve(resolution(command_id, ReconcileStatus.FILLED, 7))
+    history = History(done=(order(comment=""),), deals=(deal(comment=""),))
+    book.record(command_id, reconcile(history, query()))
+    with pytest.raises(OutstandingError, match="absent des candidats"):
+        book.resolve(resolution(command_id, ReconcileStatus.FILLED, 999))
+    assert book.blocking
+    book.resolve(resolution(command_id, ReconcileStatus.FILLED, 7))
+    assert not book.blocking
+    category, action, subject, payload = audit.events[-1]
+    assert (category, action, subject) == ("ORDER", "order.reconciliation.resolved_by_owner", str(command_id))
+    assert payload["from_status"] == "PROBABLE" and payload["order_ticket"] == 7
+
+
+def test_resolution_states_a_safe_state_with_its_evidence() -> None:
+    command_id = uuid7()
+    for status in (ReconcileStatus.PROBABLE, ReconcileStatus.NO_TRACE, ReconcileStatus.INCOMPLETE):
+        with pytest.raises(ValueError, match="état sûr"):
+            resolution(command_id, status, 7)
+    with pytest.raises(ValueError, match="ticket"):
+        resolution(command_id, ReconcileStatus.FILLED, None)
+    with pytest.raises(ValueError, match="ticket"):
+        resolution(command_id, ReconcileStatus.NOT_EXECUTED, 7)
+    with pytest.raises(ValueError, match="preuve"):
+        OwnerResolution(command_id, ReconcileStatus.NOT_EXECUTED, None, " ", "owner", NOW)
+
+
+def test_book_refuses_duplicates_unknown_commands_and_foreign_queries() -> None:
+    book, _, command_id = book_with_one()
+    with pytest.raises(OutstandingError, match="déjà"):
+        book.open(command_id, query(), opened_at=NOW)
+    with pytest.raises(OutstandingError, match="absente"):
+        book.record(uuid7(), reconcile(History(), query()))
+    with pytest.raises(OutstandingError, match="autre requête"):
+        book.record(command_id, reconcile(History(), query(volume=Decimal("0.05"))))

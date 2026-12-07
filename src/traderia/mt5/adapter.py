@@ -65,12 +65,12 @@ from traderia.observability.logging import get_logger
 from .accounts import DemoAccountConfig, check_account
 from .errors import (
     AccountVerificationError,
+    AttestationError,
     ErrorKind,
     Mt5ConnectionError,
     Mt5Error,
     Mt5LastError,
     NotVerifiedError,
-    ProvenanceError,
     WrongThreadError,
 )
 from .official import is_official_module
@@ -391,6 +391,19 @@ class Mt5Broker:
         se « reprend » jamais sous le même numéro)."""
         return self._epoch
 
+    @property
+    def account_ref(self) -> str:
+        return self._expected.account_ref
+
+    @property
+    def terminal_build(self) -> int:
+        """Version du terminal relevée à la dernière vérification (0 avant)."""
+        return self._build
+
+    @property
+    def module_version(self) -> str:
+        return str(getattr(self._mt5, "__version__", ""))
+
     def bind_call_thread(self) -> None:
         """Réserve le terminal au fil courant (ADR 0003) : tout appel venu d'un autre fil est refusé."""
         self._thread = threading.get_ident()
@@ -468,7 +481,7 @@ class Mt5Broker:
         """
         self._check_thread()
         if not (self._session_open and self._verified) or epoch != self._epoch or epoch == 0:
-            raise ProvenanceError("lecture non attestable : session perdue ou renouvelée pendant la lecture")
+            raise AttestationError("lecture non attestable : session perdue ou renouvelée pendant la lecture")
         self._limiter.acquire(RequestCategory.INFO, None)
         raw = self._mt5.account_info()
         if raw is None:
@@ -482,13 +495,13 @@ class Mt5Broker:
         if mismatch:
             self.disconnect()
             _log.error("mt5_account_changed", account_ref=self._expected.account_ref, session_epoch=epoch)
-            raise ProvenanceError("le terminal n'est plus connecté au compte vérifié : lecture non attestable")
+            raise AttestationError("le terminal n'est plus connecté au compte vérifié : lecture non attestable")
         return SessionProvenance(
             data_origin=self.data_origin,
             account_ref=self._expected.account_ref,
             session_epoch=epoch,
             terminal_build=self._build,
-            module_version=str(getattr(self._mt5, "__version__", "")),
+            module_version=self.module_version,
         )
 
     def _read_for_verification(self, fn: Callable[[], Any]) -> Any:

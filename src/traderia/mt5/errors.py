@@ -11,6 +11,7 @@ from enum import IntEnum, StrEnum
 from typing import Final
 
 from traderia.core.ports import BrokerConnectionError, BrokerError
+from traderia.core.provenance import ProvenanceError
 
 
 class Mt5LastError(IntEnum):
@@ -97,7 +98,7 @@ class UnofficialModuleError(BrokerError):
     """Le module fourni n'est pas le paquet officiel MetaTrader5 alors que la provenance XM était exigée."""
 
 
-class ProvenanceError(BrokerError):
+class AttestationError(BrokerError, ProvenanceError):
     """Une lecture ne peut pas être attestée : session perdue ou renouvelée pendant la lecture, compte non vérifié, ou
     identité du compte différente au moment de l'attestation. Les données lues ne doivent pas être enregistrées comme
     une observation XM."""
