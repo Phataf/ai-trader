@@ -1,4 +1,4 @@
-"""Budgets de requêtes partagés et bail du connecteur (migration 0004).
+"""Budgets de requêtes partagés et bail du connecteur (migration 0007, numéro provisoire 0004).
 
 Le bail porte un jeton de génération : un processus figé puis réveillé après une reprise ne réserve plus rien. Les
 plafonds viennent de la base, jamais de l'appelant ; une clé sans plafond est refusée. Les réservations sont en ajout
@@ -15,11 +15,13 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import DBAPIError
+from structlog.testing import capture_logs
 
 from tests.mt5_support import policy as rate_policy
 from tests.pg_support import PgTestDatabase
 from traderia.core.contracts.enums import RequestCategory
 from traderia.core.ports import BrokerDisconnectedError
+from traderia.core.provenance import EnvironmentKind
 from traderia.mt5.rate_limit import BudgetScope, RateLimiter
 from traderia.storage.db.budget import (
     ConnectorLease,
@@ -36,9 +38,9 @@ pytestmark = pytest.mark.integration
 AT = datetime(2027, 3, 10, 9, 0, tzinfo=UTC)
 
 
-@pytest.fixture
-def db(pg_db: PgTestDatabase) -> Iterator[PgTestDatabase]:
-    with pg_db.child() as database:
+@pytest.fixture(params=[EnvironmentKind.SIMULATION, EnvironmentKind.OPERATIONAL], ids=lambda k: k.value)
+def db(pg_db: PgTestDatabase, request: pytest.FixtureRequest) -> Iterator[PgTestDatabase]:
+    with pg_db.child(kind=request.param) as database:  # les budgets ne portent pas de provenance : les deux types
         yield database
 
 
@@ -189,7 +191,9 @@ def test_the_rate_limiter_runs_on_the_database_budget_and_fails_closed(db: PgTes
     limiter.acquire(RequestCategory.INFO, None)
     assert count(db) == 4
     broken = ConnectorLease(
-        create_engine("postgresql+psycopg://nobody@127.0.0.1:1/none", hide_parameters=True),
+        create_engine(
+            "postgresql+psycopg://nobody@127.0.0.1:1/none?connect_timeout=1", hide_parameters=True
+        ),  # comme en production : délai de connexion borné (settings.connect_timeout_seconds)
         "term-a",
         "xm-demo-a",
         holder.process_id,
@@ -198,13 +202,15 @@ def test_the_rate_limiter_runs_on_the_database_budget_and_fails_closed(db: PgTes
     unreachable = RateLimiter(
         policy,
         monotonic=lambda: clock[0],
-        sleep=lambda s: None,
+        sleep=lambda s: clock.__setitem__(0, clock[0] + s),  # seaux vides au démarrage : le temps avance
         shared=PgSharedBudget(broken, "vps-1"),
         scope=scope,
         wall_clock=lambda: AT,
     )
-    with pytest.raises(BrokerDisconnectedError):  # budget injoignable : aucun appel
+    with capture_logs() as logs, pytest.raises(BrokerDisconnectedError):  # budget injoignable : aucun appel
         unreachable.acquire(RequestCategory.INFO, None)
+    [entry] = [e for e in logs if e["event"] == "shared_budget_unavailable"]
+    assert "nobody" not in repr(entry) and "127.0.0.1" not in repr(entry)  # code de raison, jamais la connexion
     assert count(db) == 4
 
 
@@ -230,12 +236,22 @@ def test_no_role_writes_reservations_or_leases_directly(db: PgTestDatabase) -> N
         _refused(engine, insert)
         _refused(engine, "DELETE FROM tia.broker_budget_reservations")
         _refused(engine, "UPDATE tia.connector_leases SET generation = 99")
-    _refused(db.as_role("tia_exec"), "UPDATE tia.broker_budget_ceilings SET ceiling = 1000")
+    for role in ("tia_exec", "tia_ops"):  # plafonds : par la fonction de tia_ops seulement
+        _refused(db.as_role(role), "UPDATE tia.broker_budget_ceilings SET ceiling = 1000")
+        _refused(db.as_role(role), "INSERT INTO tia.broker_budget_ceilings VALUES ('system:TRADE', 1000, 60)")
+    _refused(db.as_role("tia_exec"), "SELECT tia.set_broker_budget_ceiling('system:INFO', 1000, 60)")
     _refused(
         db.as_role("tia_lab"),
         "SELECT tia.reserve_broker_budget(ARRAY['system:INFO'], 'v', 't', 'a', gen_random_uuid(), 1, now())",
     )
     _refused(db.as_role("tia_exec"), "SELECT tia.purge_broker_budget_reservations(86400)")
+    for role in ("tia_exec", "tia_ops"):  # le réglage de la purge ne donne aucun droit à un rôle de service
+        with pytest.raises(DBAPIError), db.as_role(role).begin() as connection:
+            connection.execute(text("SELECT set_config('tia.budget_purge', 'on', true)"))
+            connection.execute(text("DELETE FROM tia.broker_budget_reservations"))
+    with pytest.raises(DBAPIError), db.engine.begin() as connection:  # ni à l'administrateur hors du rôle propriétaire
+        connection.execute(text("SELECT set_config('tia.budget_purge', 'on', true)"))
+        connection.execute(text("DELETE FROM tia.broker_budget_reservations"))
     _refused(db.engine, "DELETE FROM tia.broker_budget_reservations")  # même le propriétaire : ajout seul
     _refused(db.engine, "UPDATE tia.broker_budget_reservations SET budget_key = 'system:TRADE'")
     _refused(db.engine, "TRUNCATE tia.broker_budget_reservations")

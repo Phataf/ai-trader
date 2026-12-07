@@ -333,7 +333,7 @@ def test_0006_goes_up_down_and_up_and_refuses_existing_rows(pg_db: PgTestDatabas
         assert migrate.current_revision(engine) == "0003"
         assert _role_settings(engine) == set()
     with pg_db.scratch() as engine:
-        migrate.upgrade(engine, environment_kind=EnvironmentKind.SIMULATION)
+        migrate.upgrade(engine, "0006", environment_kind=EnvironmentKind.SIMULATION)  # la 0006, pas la tête
         assert migrate.current_revision(engine) == "0006"
         assert marks <= _lab_tables(engine)
         assert _role_settings(engine) == expected_settings
@@ -345,7 +345,7 @@ def test_0006_goes_up_down_and_up_and_refuses_existing_rows(pg_db: PgTestDatabas
                 text("SELECT count(*) FROM pg_constraint WHERE conname = 'market_conclusion_needs_verified_prudence'")
             ).scalar_one()
         assert leftovers == 0
-        migrate.upgrade(engine)
+        migrate.upgrade(engine, "0006")
         assert migrate.current_revision(engine) == "0006"
         with engine.begin() as connection:  # une marque existe : la descente la perdrait
             connection.execute(text(f"SET LOCAL ROLE {r.OWNER_ROLE}"))

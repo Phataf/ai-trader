@@ -4,7 +4,9 @@ coordination du 2026-12-07 : ``docs/reports/2026-12-07-chantier-1-proposition-00
 - ``tia.broker_budget_reservations`` : une ligne par clé et par appel autorisé, en ajout seul ; heure de la BASE
   (``clock_timestamp``), seule référence commune : une horloge de poste reculée ne rend aucun budget.
 - ``tia.broker_budget_ceilings`` : plafonds par clé (ou par famille de clés, dernier segment ``*``), écrits par
-  ``tia_ops`` depuis ``config/compliance.yaml`` au déploiement. L'appelant ne passe que des clés : un connecteur bogué
+  ``tia_ops`` depuis ``config/compliance.yaml`` au déploiement, par la seule fonction ``SECURITY DEFINER``
+  ``set_broker_budget_ceiling`` (aucun droit ``INSERT`` ni ``UPDATE`` direct : la table n'est pas une table mutable
+  des services, ``roles.MUTABLE``). L'appelant ne passe que des clés : un connecteur bogué
   ne peut pas relever un plafond. Une clé sans plafond est refusée (échec fermé).
 - ``tia.connector_leases`` : un processus de connecteur par terminal (et par compte), avec un jeton de génération
   (fencing) incrémenté à chaque reprise. ``reserve_broker_budget`` refuse toute réservation dont le couple
@@ -12,13 +14,18 @@ coordination du 2026-12-07 : ``docs/reports/2026-12-07-chantier-1-proposition-00
   réveillé après une reprise ne réserve plus rien, donc n'appelle plus le terminal.
 - Purge : seule exception à l'ajout seul, par une fonction ``SECURITY DEFINER`` réservée à ``tia_ops``, qui ne retire
   que les lignes plus vieilles que la rétention (14 jours calendaires par défaut côté appelant, jamais moins de 24 h).
-  Aucun ``DELETE`` direct, pour aucun rôle.
+  Aucun ``DELETE`` direct, pour aucun rôle de service : ils n'ont pas le droit ``DELETE``, et le déclencheur
+  n'admet une suppression que sous le réglage local de la purge ET sous le rôle propriétaire (celui de la fonction
+  ``SECURITY DEFINER``). Risque résiduel, assumé : le propriétaire ``tia_owner`` (sans connexion, niveau
+  administrateur) pourrait poser ce réglage et supprimer directement ; seul un administrateur peut endosser ce rôle.
+- Verrous consultatifs : espace de noms ``broker:`` (``roles.ADVISORY_NAMESPACES``), distinct de ceux des autres
+  chantiers.
 
 Aucune réserve locale pour les commandes qui réduisent le risque : « budget indisponible = aucun appel » (décision du
 propriétaire, mode dégradé étudié aux jalons 1.6 et 1.7).
 
-Revision ID: 0004
-Revises: 0003
+Revision ID: 0007
+Revises: 0006 (numéro définitif : ordre d'arrivée sur main, docs/chantiers/COORDINATION.md § 4)
 """
 
 from __future__ import annotations
@@ -27,8 +34,8 @@ from alembic import op
 
 from traderia.storage.db import roles as r
 
-revision = "0004"
-down_revision = "0003"
+revision = "0007"
+down_revision = "0006"
 branch_labels = None
 depends_on = None
 
@@ -70,7 +77,8 @@ TABLES = (
 APPEND_ONLY_GUARD = """CREATE FUNCTION tia.broker_budget_reservations_append_only() RETURNS trigger LANGUAGE plpgsql
     SET search_path = pg_catalog, tia AS $$
     BEGIN
-        IF TG_OP = 'DELETE' AND current_setting('tia.budget_purge', true) = 'on' THEN
+        IF TG_OP = 'DELETE' AND current_setting('tia.budget_purge', true) = 'on'
+                AND current_user = 'tia_owner' THEN
             RETURN OLD;
         END IF;
         RAISE EXCEPTION 'tia.broker_budget_reservations : ajout seul (% refusé)', TG_OP
@@ -151,7 +159,7 @@ RESERVE = """CREATE FUNCTION tia.reserve_broker_budget(p_keys text[], p_vps_ref 
             RAISE EXCEPTION 'réservation refusée : battement du bail périmé' USING ERRCODE = 'lock_not_available';
         END IF;
         FOR k IN SELECT DISTINCT unnest(p_keys) ORDER BY 1 LOOP  -- ordre trié : aucun interblocage
-            PERFORM pg_advisory_xact_lock(hashtextextended(k, 0));
+            PERFORM pg_advisory_xact_lock(hashtextextended('broker:' || k, 0));
         END LOOP;
         FOR k IN SELECT DISTINCT unnest(p_keys) ORDER BY 1 LOOP
             SELECT * INTO limits FROM tia.broker_budget_ceilings
@@ -200,12 +208,21 @@ PURGE = """CREATE FUNCTION tia.purge_broker_budget_reservations(p_retention_seco
     "{MIN_RETENTION_SECONDS}", str(MIN_RETENTION_SECONDS)
 )
 
+SET_CEILING = """CREATE FUNCTION tia.set_broker_budget_ceiling(p_key text, p_ceiling integer, p_window_seconds integer)
+    RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, tia AS $$
+        INSERT INTO tia.broker_budget_ceilings (budget_key, ceiling, window_seconds)
+        VALUES (p_key, p_ceiling, p_window_seconds)
+        ON CONFLICT (budget_key) DO UPDATE SET ceiling = EXCLUDED.ceiling,
+            window_seconds = EXCLUDED.window_seconds, updated_at = clock_timestamp()
+    $$"""
+
 SIGNATURES = {
     "acquire_connector_lease": "text, text, uuid",
     "heartbeat_connector_lease": "text, uuid, bigint",
     "release_connector_lease": "text, uuid, bigint",
     "reserve_broker_budget": "text[], text, text, text, uuid, bigint, timestamptz",
     "purge_broker_budget_reservations": "integer",
+    "set_broker_budget_ceiling": "text, integer, integer",
 }
 
 
@@ -222,7 +239,7 @@ def upgrade() -> None:
         "CREATE TRIGGER append_only_truncate BEFORE TRUNCATE ON tia.broker_budget_reservations "
         "FOR EACH STATEMENT EXECUTE FUNCTION tia.broker_budget_reservations_append_only()"
     )
-    for statement in (ACQUIRE, HEARTBEAT, RELEASE, RESERVE, PURGE):
+    for statement in (ACQUIRE, HEARTBEAT, RELEASE, RESERVE, PURGE, SET_CEILING):
         op.execute(statement)
     for name, arguments in SIGNATURES.items():
         op.execute(f"REVOKE EXECUTE ON FUNCTION tia.{name}({arguments}) FROM PUBLIC")

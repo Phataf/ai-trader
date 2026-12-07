@@ -1,4 +1,4 @@
-"""Budgets de requêtes du courtier partagés et bail du connecteur, en PostgreSQL (migration 0004).
+"""Budgets de requêtes du courtier partagés et bail du connecteur, en PostgreSQL (migration 0007, numéro provisoire 0004).
 
 - ``ConnectorLease`` : prise, battement et libération du bail d'un terminal ; rend le jeton de génération (fencing).
 - ``PgSharedBudget`` : implémente le port ``SharedBudget`` du connecteur (``traderia.mt5.rate_limit``, par typage
@@ -27,10 +27,19 @@ from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from traderia.core.contracts.compliance import RateLimitPolicy
 from traderia.core.contracts.enums import RequestCategory
 from traderia.core.ports import BrokerDisconnectedError
+from traderia.observability.logging import get_logger
 
 DEFAULT_RETENTION_DAYS: Final = 14
 MIN_RETENTION_SECONDS: Final = 86_400
 WINDOW_SECONDS: Final = 60
+
+_log = get_logger(__name__)
+
+
+def _reason(exc: BaseException) -> str:
+    """Code de raison seulement (SQLSTATE ou type) : jamais de chaîne de connexion ni de message du serveur."""
+    code = getattr(getattr(exc, "orig", None), "sqlstate", None)
+    return str(code) if code else type(exc).__name__
 
 
 class SharedBudgetUnavailableError(BrokerDisconnectedError):
@@ -114,6 +123,12 @@ class PgSharedBudget:
                     },
                 ).scalar_one()
         except (SQLAlchemyError, LeaseError) as exc:
+            _log.error(
+                "shared_budget_unavailable",
+                terminal_ref=self.lease.terminal_ref,
+                account_ref=self.lease.account_ref,
+                reason=_reason(exc),
+            )
             raise SharedBudgetUnavailableError("budget partagé indisponible ou refusé : appel non effectué") from exc
         return float(wait)
 
@@ -141,16 +156,12 @@ def ceiling_rows(
 
 
 def sync_ceilings(engine: Engine, rows: Mapping[str, tuple[int, int]]) -> None:
-    """Écrit ou met à jour les plafonds (rôle ``tia_ops``), en une transaction."""
+    """Écrit ou met à jour les plafonds (rôle ``tia_ops``, fonction ``set_broker_budget_ceiling``), en une
+    transaction."""
     with engine.begin() as connection:
         for key, (ceiling, window) in sorted(rows.items()):
             connection.execute(
-                text(
-                    "INSERT INTO tia.broker_budget_ceilings (budget_key, ceiling, window_seconds) "
-                    "VALUES (:key, :ceiling, :window) ON CONFLICT (budget_key) DO UPDATE SET "
-                    "ceiling = EXCLUDED.ceiling, window_seconds = EXCLUDED.window_seconds, "
-                    "updated_at = clock_timestamp()"
-                ),
+                text("SELECT tia.set_broker_budget_ceiling(:key, :ceiling, :window)"),
                 {"key": key, "ceiling": ceiling, "window": window},
             )
 
