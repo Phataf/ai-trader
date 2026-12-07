@@ -11,7 +11,7 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | Branche en cours | `lot2/jalon-2.3`, depuis `origin/main` `f0f460a`, `main` fusionnée après la PR #21 (`c24b6ea`) |
 | PR en cours | PR 2.3 (moteur de backtest et migration `0006`), ouverte le 2026-12-07 ; **fusion par le propriétaire** |
 | Jalon en cours | 2.3 — moteur de backtest événementiel (`traderia.lab.backtest`), plan validé le 2026-12-07 |
-| Prochain point d'arrêt | Revue de la PR 2.3 (coordination : noyau ; chantier 3 : conformité) et fusion par le propriétaire ; renumérotation de `0006` si `0004` ou `0005` arrive avant ; plan 2.4 soumis |
+| Prochain point d'arrêt | Revue de la PR 2.3 (coordination : noyau ; chantier 3 : conformité) et fusion par le propriétaire ; renumérotation de `0006` si `0004` ou `0005` arrive avant ; plan 2.4 (`docs/lab/jalon-2.4-plan.md`) soumis au propriétaire, aucun code avant validation |
 
 ## Fait
 
