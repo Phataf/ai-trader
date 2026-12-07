@@ -1,0 +1,213 @@
+"""Session du connecteur : connexion, reconnexion avec attente croissante, pause et alerte (ADR 0003, AC1-10).
+
+- Le mot de passe est lu dans le coffre-fort (``SecretStore`` cloisonné au compte) à CHAQUE tentative, passé à
+  ``connect`` et jamais conservé ni journalisé.
+- Attente exponentielle à partir de ``initial_seconds``, plafonnée à ``max_seconds``, avec une gigue de
+  ± ``jitter_fraction`` tirée d'un générateur injecté : jamais de boucle agressive.
+- Au-delà de ``max_in_10_minutes`` tentatives sur dix minutes glissantes : PAUSE jusqu'à ce que la fenêtre se vide,
+  et alerte (une par pause).
+- Erreur PERMANENTE (identifiants refusés, compte non conforme, code inconnu) : ARRÊT, aucune nouvelle tentative
+  jusqu'à ``resume()`` décidé par un humain.
+- Toute reconnexion réussie revérifie le compte (``Mt5Broker.connect``) et exige une réconciliation avant tout nouvel
+  ordre (``reconciliation_required``).
+"""
+
+from __future__ import annotations
+
+import random
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass
+from enum import StrEnum
+
+from traderia.core.contracts.compliance import ReconnectPolicy
+from traderia.core.ports import BrokerConnectionError, SecretStore
+from traderia.observability.logging import get_logger
+
+from .accounts import DemoAccountConfig
+from .adapter import Mt5Broker
+from .errors import ErrorKind
+
+_log = get_logger(__name__)
+
+WINDOW_SECONDS = 600.0
+
+
+class SessionState(StrEnum):
+    DISCONNECTED = "DISCONNECTED"
+    CONNECTED = "CONNECTED"
+    WAITING = "WAITING"  # attente avant la prochaine tentative
+    PAUSED = "PAUSED"  # trop de tentatives en dix minutes : pause et alerte
+    STOPPED = "STOPPED"  # erreur permanente : intervention humaine
+
+
+class SessionEventKind(StrEnum):
+    CONNECTED = "CONNECTED"
+    RECONNECTED = "RECONNECTED"
+    ATTEMPT_FAILED = "ATTEMPT_FAILED"
+    PAUSED = "PAUSED"
+    STOPPED = "STOPPED"
+
+
+@dataclass(frozen=True, slots=True)
+class SessionEvent:
+    kind: SessionEventKind
+    attempt: int
+    detail: str = ""
+    retry_in_seconds: float | None = None
+    alert: bool = False
+
+
+class ReconnectPendingError(BrokerConnectionError):
+    """Session indisponible au terme de l'attente permise (tentatives en cours, pause ou arrêt)."""
+
+    def __init__(self, state: SessionState) -> None:
+        super().__init__(f"session MT5 indisponible ({state})")
+        self.state = state
+
+
+class Backoff:
+    """Attente exponentielle avec gigue : initial x 2^n, plafonnée, ± gigue."""
+
+    def __init__(self, policy: ReconnectPolicy, rng: random.Random) -> None:
+        self._policy = policy
+        self._rng = rng
+        self._failures = 0
+
+    def reset(self) -> None:
+        self._failures = 0
+
+    def next_delay(self) -> float:
+        policy = self._policy
+        base = min(float(policy.max_seconds), float(policy.initial_seconds) * 2.0 ** min(self._failures, 30))
+        self._failures += 1
+        jitter = base * float(policy.jitter_fraction) * self._rng.uniform(-1.0, 1.0)
+        return min(float(policy.max_seconds), max(float(policy.initial_seconds), base + jitter))
+
+
+class SessionSupervisor:
+    """Tient la session d'un compte de démo ; appelé par le fil unique du connecteur avant chaque requête."""
+
+    def __init__(
+        self,
+        broker: Mt5Broker,
+        account: DemoAccountConfig,
+        secrets: SecretStore,
+        policy: ReconnectPolicy,
+        *,
+        monotonic: Callable[[], float],
+        sleep: Callable[[float], None],
+        rng: random.Random,
+        on_event: Callable[[SessionEvent], None] | None = None,
+    ) -> None:
+        self._broker = broker
+        self._account = account.require_filled()
+        self._secrets = secrets
+        self._policy = policy
+        self._monotonic = monotonic
+        self._sleep = sleep
+        self._backoff = Backoff(policy, rng)
+        self._on_event = on_event
+        self._attempts: deque[float] = deque()
+        self._attempt_count = 0
+        self._retry_at = 0.0
+        self._paused_alerted = False
+        self._ever_connected = False
+        self.state = SessionState.DISCONNECTED
+        self.reconciliation_required = False
+        self.events: list[SessionEvent] = []
+
+    def _emit(self, event: SessionEvent) -> None:
+        self.events.append(event)
+        log = _log.error if event.alert else _log.info
+        log(
+            "mt5_session_event",
+            account_ref=self._account.account_ref,
+            kind=str(event.kind),
+            attempt=event.attempt,
+            detail=event.detail,
+            retry_in_seconds=event.retry_in_seconds,
+        )
+        if self._on_event is not None:
+            self._on_event(event)
+
+    def resume(self) -> None:
+        """Lève l'arrêt après une erreur permanente (décision humaine, cause corrigée)."""
+        if self.state is SessionState.STOPPED:
+            self.state = SessionState.DISCONNECTED
+            self._backoff.reset()
+            self._retry_at = 0.0
+
+    def acknowledge_reconciliation(self) -> None:
+        self.reconciliation_required = False
+
+    def _window_full(self, now: float) -> bool:
+        while self._attempts and self._attempts[0] <= now - WINDOW_SECONDS:
+            self._attempts.popleft()
+        return len(self._attempts) >= self._policy.max_in_10_minutes
+
+    def attempt(self) -> SessionState:
+        """Une étape, sans dormir : tente la connexion si elle est permise maintenant."""
+        if self.state is SessionState.STOPPED:
+            return self.state
+        if self._broker.session_open and self._broker.verified:
+            self.state = SessionState.CONNECTED
+            return self.state
+        now = self._monotonic()
+        if now < self._retry_at:
+            return self.state
+        if self._window_full(now):
+            self._retry_at = self._attempts[0] + WINDOW_SECONDS
+            if not self._paused_alerted:
+                self._paused_alerted = True
+                self._emit(
+                    SessionEvent(
+                        SessionEventKind.PAUSED,
+                        self._attempt_count,
+                        f"plus de {self._policy.max_in_10_minutes} tentatives en dix minutes",
+                        self._retry_at - now,
+                        alert=True,
+                    )
+                )
+            self.state = SessionState.PAUSED
+            return self.state
+        return self._try_connect(now)
+
+    def _try_connect(self, now: float) -> SessionState:
+        self._attempts.append(now)
+        self._attempt_count += 1
+        try:
+            self._broker.connect(self._account.login, self._account.server, self._secrets.get(self._account.secret_ref))
+        except BrokerConnectionError as exc:
+            kind = getattr(exc, "kind", ErrorKind.PERMANENT)
+            if kind is ErrorKind.PERMANENT:
+                self.state = SessionState.STOPPED
+                self._emit(SessionEvent(SessionEventKind.STOPPED, self._attempt_count, str(exc), alert=True))
+                return self.state
+            delay = self._backoff.next_delay()
+            self._retry_at = now + delay
+            self.state = SessionState.WAITING
+            self._emit(SessionEvent(SessionEventKind.ATTEMPT_FAILED, self._attempt_count, str(exc), delay))
+            return self.state
+        self._backoff.reset()
+        self._paused_alerted = False
+        self.state = SessionState.CONNECTED
+        if self._ever_connected:
+            self.reconciliation_required = True
+            self._emit(SessionEvent(SessionEventKind.RECONNECTED, self._attempt_count))
+        else:
+            self._emit(SessionEvent(SessionEventKind.CONNECTED, self._attempt_count))
+        self._ever_connected = True
+        return self.state
+
+    def ensure_connected(self, *, max_wait_seconds: float) -> None:
+        """Tente, puis attend la prochaine tentative permise, jusqu'à ``max_wait_seconds`` ; lève sinon."""
+        deadline = self._monotonic() + max_wait_seconds
+        while True:
+            state = self.attempt()
+            if state is SessionState.CONNECTED:
+                return
+            now = self._monotonic()
+            if state is SessionState.STOPPED or self._retry_at > deadline:
+                raise ReconnectPendingError(state)
+            self._sleep(max(0.0, self._retry_at - now))
