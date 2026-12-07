@@ -149,7 +149,7 @@ def test_owner_itself_cannot_modify_or_truncate_an_append_only_table(pg_db: PgTe
         ("tia_ops", "UPDATE tia.audit_events SET body_json = '{}'"),
         ("tia_exec", "INSERT INTO tia.queue_acl VALUES ('exec.commands', 'tia_exec', true, true)"),
         ("tia_strategy", "CREATE TABLE tia.extra (x int)"),
-        ("tia_lab", "INSERT INTO lab.knowledge_entries (item_id) VALUES ('x')"),
+        ("tia_lab", "INSERT INTO lab.experiments (experiment_id) VALUES (gen_random_uuid())"),
     ],
 )
 def test_least_privilege_refusals(pg_db: PgTestDatabase, role: str, sql: str) -> None:
@@ -288,7 +288,7 @@ def test_migrations_go_up_down_and_up_again_and_are_idempotent(pg_db: PgTestData
         assert migrate.current_revision(engine) is None
         migrate.upgrade(engine)
         migrate.upgrade(engine)  # sans effet
-        assert migrate.current_revision(engine) == "0001"
+        assert migrate.current_revision(engine) == "0002"
         with engine.begin() as connection:  # base peuplée avant la descente
             connection.execute(text("INSERT INTO tia.intents (intent_id, kind) VALUES (gen_random_uuid(), 'trade')"))
         migrate.downgrade(engine, "base")
@@ -300,7 +300,7 @@ def test_migrations_go_up_down_and_up_again_and_are_idempotent(pg_db: PgTestData
             ).scalar_one()
         assert schemas == [] and kept == len(r.SERVICE_ROLES)  # rôles de grappe conservés
         migrate.upgrade(engine)
-        assert migrate.current_revision(engine) == "0001"
+        assert migrate.current_revision(engine) == "0002"
 
 
 def test_a_failed_migration_leaves_nothing_behind(pg_db: PgTestDatabase) -> None:
