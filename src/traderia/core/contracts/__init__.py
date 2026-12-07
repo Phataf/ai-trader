@@ -1,8 +1,8 @@
 """Contrats d'interface entre composants (version 1).
 
 Maturité : orders, journal, ledger, account, market, control, cycles, documents, compliance, guardian, events = v1,
-figés au jalon 1.0 du lot 1 ; models, sources, lab = brouillons v0, figés au début des lots 2 et 3 ; portfolio =
-brouillon v0, figé avec les rapports consolidés (ADR 0030).
+figés au jalon 1.0 du lot 1 ; lab = v1, figé au jalon 2.1 (ADR 0035) ; models, sources = brouillons v0, figés au
+début du lot 3 ; portfolio = brouillon v0, figé avec les rapports consolidés (ADR 0030).
 Toute modification d'un contrat figé passe par une ADR et une montée de version (ADR 0022).
 """
 
@@ -91,7 +91,16 @@ from .enums import (
 from .events import Alert, AuditEvent
 from .guardian import GuardianConfig, GuardianEvent, GuardianRules, GuardianStatus, Heartbeat, LockFile
 from .journal import DealRecord, TradeRecord
-from .lab import ExperimentResult, ExperimentSpec, KnowledgeEntry, StrategySpec
+from .lab import (
+    DataQualityReport,
+    DatasetDescriptor,
+    ExperimentResult,
+    ExperimentSpec,
+    KnowledgeEntry,
+    RegimeState,
+    StrategySpec,
+    StrategyStatusChange,
+)
 from .ledger import (
     GENESIS_HASH,
     CycleClosure,
@@ -188,6 +197,14 @@ FROZEN_V1: tuple[type[ContractModel], ...] = (
     GuardianStatus,
     AuditEvent,
     Alert,
+    DatasetDescriptor,
+    DataQualityReport,
+    ExperimentSpec,
+    ExperimentResult,
+    StrategySpec,
+    StrategyStatusChange,
+    KnowledgeEntry,
+    RegimeState,
 )
 DRAFT_V0: tuple[type[ContractModel], ...] = (
     ModelRegistryEntry,
@@ -198,10 +215,6 @@ DRAFT_V0: tuple[type[ContractModel], ...] = (
     SourceDescriptor,
     SourceItem,
     SourceContribution,
-    ExperimentSpec,
-    ExperimentResult,
-    StrategySpec,
-    KnowledgeEntry,
     CostEntry,
     TradingExperimentResult,
     PortfolioReport,
@@ -251,6 +264,8 @@ __all__ = [
     "CycleKind",
     "CyclePolicy",
     "DataOrigin",
+    "DataQualityReport",
+    "DatasetDescriptor",
     "DealEntry",
     "DealKind",
     "DealReason",
@@ -307,6 +322,7 @@ __all__ = [
     "RealUnlockDocument",
     "RearmDocument",
     "ReconnectPolicy",
+    "RegimeState",
     "ReportedTradeMode",
     "ReportingFrequency",
     "ReportingSchedule",
@@ -328,6 +344,7 @@ __all__ = [
     "StrategyHorizon",
     "StrategyRef",
     "StrategySpec",
+    "StrategyStatusChange",
     "SymbolSpec",
     "TargetEvent",
     "Tick",

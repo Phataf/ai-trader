@@ -14,6 +14,8 @@ ui/dist/
 
 # Données, journaux, état local : jamais dans le dépôt
 data/
+# Exception : paquet source du laboratoire (aucune donnée : *.parquet et *.duckdb restent exclus)
+!src/traderia/lab/data/
 var/
 logs/
 *.parquet
