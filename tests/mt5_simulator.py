@@ -113,6 +113,7 @@ class SimulatedMt5:
     sent: list[dict[str, Any]] = field(default_factory=list)
     shutdown_count: int = 0
     raise_on_send: BaseException | None = None
+    account_override: dict[str, Any] = field(default_factory=dict)  # compte changé à la main dans le terminal
     _error: tuple[int, str] = (int(Mt5LastError.RES_S_OK), "Success")
     _fail_next: dict[str, int] = field(default_factory=dict)
     _refuse_initialize: int | None = None
@@ -185,7 +186,7 @@ class SimulatedMt5:
     def account_info(self) -> Any:
         def build() -> SimpleNamespace:
             a = self.broker.account_info()
-            return SimpleNamespace(
+            ns = SimpleNamespace(
                 login=a.login,
                 server=a.server,
                 currency=a.currency,
@@ -204,6 +205,8 @@ class SimulatedMt5:
                 trade_expert=a.trade_expert,
                 limit_orders=a.limit_orders,
             )
+            vars(ns).update(self.account_override)
+            return ns
 
         return self._guard("account_info", build)
 

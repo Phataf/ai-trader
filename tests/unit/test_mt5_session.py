@@ -1,9 +1,11 @@
 """Session et reconnexion : attente croissante plafonnée avec gigue, pause et alerte au-delà de cinq tentatives en
-dix minutes, arrêt sur erreur permanente, revérification du compte et réconciliation après reconnexion (AC1-10)."""
+dix minutes, arrêt sur erreur permanente, revérification du compte, réconciliation au démarrage et après reconnexion
+(AC1-10), tentatives consignées dans le journal des budgets."""
 
 from __future__ import annotations
 
 import random
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -13,15 +15,23 @@ from tests.mt5_support import ACCOUNT_REF, FakeTime, demo_config, make_adapter
 from traderia.core.contracts.compliance import ReconnectPolicy
 from traderia.core.ports import InMemorySecretStore
 from traderia.mt5.errors import Mt5LastError
-from traderia.mt5.session import Backoff, ReconnectPendingError, SessionEventKind, SessionState, SessionSupervisor
+from traderia.mt5.rate_limit import MemoryBudgetJournal
+from traderia.mt5.session import (
+    CONNECT_KEY,
+    Backoff,
+    ReconnectPendingError,
+    SessionEventKind,
+    SessionState,
+    SessionSupervisor,
+)
 
 pytestmark = pytest.mark.unit
 
 POLICY = ReconnectPolicy()
 
 
-def supervisor(**kwargs: object) -> tuple[SessionSupervisor, SimulatedMt5, FakeTime]:
-    time = FakeTime()
+def supervisor(time: FakeTime | None = None, **kwargs: object) -> tuple[SessionSupervisor, SimulatedMt5, FakeTime]:
+    time = time or FakeTime()
     broker = make_broker(connect=False)
     adapter, sim, _ = make_adapter(broker, time=time)
     secrets = InMemorySecretStore({f"{ACCOUNT_REF}.password": PASSWORD.reveal()})
@@ -49,10 +59,13 @@ def test_backoff_grows_exponentially_with_bounded_jitter() -> None:
     assert backoff.next_delay() <= 1.25
 
 
-def test_first_connection_then_reconnection_requires_reconciliation() -> None:
+def test_start_and_reconnection_both_require_reconciliation() -> None:
     sup, sim, _ = supervisor()
+    assert sup.reconciliation_required  # démarrage du processus : état du courtier inconnu
     sup.ensure_connected(max_wait_seconds=0)
-    assert sup.state is SessionState.CONNECTED and not sup.reconciliation_required
+    assert sup.state is SessionState.CONNECTED and sup.reconciliation_required
+    sup.acknowledge_reconciliation()
+    assert not sup.reconciliation_required
     sim.broker.lose_terminal()
     sup._broker.mark_lost()
     sup.ensure_connected(max_wait_seconds=0)
@@ -114,3 +127,44 @@ def test_secret_is_read_at_each_attempt_and_events_are_forwarded() -> None:
     assert seen == [SessionEventKind.CONNECTED]
     secret = str(PASSWORD.reveal())
     assert all(secret not in e.detail for e in sup.events)
+
+
+# ---------------------------------------------------------- tentatives consignées : un redémarrage ne les efface pas
+
+WALL = datetime(2027, 3, 10, 9, 0, tzinfo=UTC)
+
+
+def journaled(journal: MemoryBudgetJournal) -> tuple[SessionSupervisor, SimulatedMt5]:
+    time = FakeTime()
+    sup, sim, _ = supervisor(time, journal=journal, wall_clock=lambda: WALL + timedelta(seconds=time.now - 1000.0))
+    return sup, sim
+
+
+def test_previous_process_attempts_count_after_a_restart() -> None:
+    journal = MemoryBudgetJournal()
+    for age in (500, 400, 300, 200, 100):  # cinq tentatives du processus précédent dans les dix minutes
+        journal.record((CONNECT_KEY,), WALL - timedelta(seconds=age))
+    sup, sim = journaled(journal)
+    assert sup.attempt() is SessionState.PAUSED
+    assert "initialize" not in sim.calls
+    assert sup.events[-1].kind is SessionEventKind.PAUSED and sup.events[-1].alert
+
+
+def test_unreadable_journal_means_pause() -> None:
+    journal = MemoryBudgetJournal()
+    journal.broken = True
+    sup, sim = journaled(journal)
+    assert sup.attempt() is SessionState.PAUSED
+    assert "initialize" not in sim.calls
+
+
+def test_attempt_is_journaled_first_and_skipped_if_it_cannot_be() -> None:
+    journal = MemoryBudgetJournal()
+    sup, sim = journaled(journal)
+    sup.ensure_connected(max_wait_seconds=0)
+    assert [e.key for e in journal.entries] == [CONNECT_KEY]
+    sup._broker.mark_lost()
+    journal.broken = True
+    assert sup.attempt() is SessionState.WAITING
+    assert sim.calls.count("initialize") == 1  # tentative non consignée : non faite
+    assert sup.events[-1].kind is SessionEventKind.ATTEMPT_FAILED and sup.events[-1].alert

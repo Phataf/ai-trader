@@ -7,61 +7,31 @@ coffre-fort par ``traderia vault set <compte>.password``) :
     uv run pytest -m demo --demo-account xm-demo-a tests/demo/test_mt5_readonly.py
 
 Ce que fait ce test : ``initialize`` avec le terminal du compte, vérification du compte (DÉMO, numéro, serveur,
-devise, levier, couverture, stop-out), lecture du compte, du terminal, du catalogue de symboles, d'un dernier prix et
-de l'horloge du serveur, puis ``shutdown``. Ce qu'il ne fait jamais : ``order_check`` ni ``order_send`` (adaptateur
-construit en lecture seule ; ``tests/unit/test_mt5_demo_guard.py`` interdit tout appel d'envoi dans ce fichier),
-aucune modification du compte, aucun secret affiché.
+devise, levier, couverture, stop-out), lecture du compte, du terminal, du catalogue de symboles et d'un dernier prix,
+attestation de la lecture (même session, compte relu), puis ``shutdown``. Ce qu'il ne fait jamais : ``order_check``
+ni ``order_send`` (adaptateur construit en lecture seule ; ``tests/unit/test_mt5_demo_guard.py`` interdit tout appel
+d'envoi dans ce dossier), aucune modification du compte, aucun secret affiché.
 """
 
 from __future__ import annotations
 
-import os
-import time
-from collections.abc import Iterator
-from datetime import UTC, datetime
-from pathlib import Path
-
 import pytest
 
-from tests.mt5_support import policy
 from traderia.core.contracts.enums import DataOrigin
-from traderia.core.ports import ScopedSecretStore
-from traderia.mt5.accounts import load_demo_accounts
 from traderia.mt5.adapter import Mt5Broker
 from traderia.mt5.discovery import classify_asset
 from traderia.mt5.official import is_official_module, load_official_module
-from traderia.mt5.rate_limit import RateLimiter
-from traderia.mt5.server_clock import ServerClock
-from traderia.vault import open_secret_store
 
 pytestmark = [pytest.mark.demo, pytest.mark.windows]
 
-ROOT = Path(__file__).resolve().parents[2]
-ACCOUNTS = ROOT / "config" / "demo" / "accounts.yaml"
 
-
-@pytest.fixture
-def demo_broker(request: pytest.FixtureRequest) -> Iterator[Mt5Broker]:
-    account_ref = str(request.config.getoption("--demo-account"))
-    config = load_demo_accounts(ACCOUNTS)[account_ref].require_filled()
-    module = load_official_module()
-    limiter = RateLimiter(policy(), monotonic=time.monotonic, sleep=time.sleep)
-    broker = Mt5Broker(module, config, limiter)  # lecture seule : trading_enabled reste à False
-    _, store = open_secret_store("auto", Path(os.environ.get("TRADERIA_VAULT_DIR", "vault")))
-    secrets = ScopedSecretStore(store, f"connector-{account_ref}", [f"{account_ref}."])
-    broker.connect(config.login, config.server, secrets.get(config.secret_ref))
-    try:
-        yield broker
-    finally:
-        broker.disconnect()
-
-
-def test_readonly_connection_to_the_demo_account(demo_broker: Mt5Broker, request: pytest.FixtureRequest) -> None:
+def test_readonly_connection_to_the_demo_account(demo_broker: Mt5Broker, demo_account_ref: str) -> None:
     broker = demo_broker
     assert is_official_module(load_official_module())
     assert broker.official and broker.verified and not broker.trading_enabled
     assert broker.data_origin is DataOrigin.XM_DEMO
 
+    epoch = broker.session_epoch
     assert broker.account_info().trade_mode_raw == 0  # DÉMO
     assert broker.terminal_info().connected
 
@@ -71,11 +41,8 @@ def test_readonly_connection_to_the_demo_account(demo_broker: Mt5Broker, request
     visible = [i for i in infos if i.visible]
     assert visible, "aucun symbole visible dans l'observation du marché"
     assert all(classify_asset(i) for i in infos)
+    tick = broker.last_tick(visible[0].name)  # marché fermé : le tick peut être ancien, il n'en est rien déduit
+    assert tick.time_msc > 0
 
-    # Marché fermé : le tick peut être ancien et la mesure rejetée ; le décalage se mesure alors en séance.
-    clock = ServerClock(str(request.config.getoption("--demo-account")))
-    tick = broker.last_tick(visible[0].name)
-    observation = clock.observe(tick.time_msc, datetime.now(UTC))
-    if observation.accepted:
-        assert observation.offset_seconds is not None
-        assert observation.offset_seconds % 900 == 0
+    proof = broker.attest(epoch)  # la lecture entière s'est faite dans une seule session, compte relu et conforme
+    assert proof.data_origin is DataOrigin.XM_DEMO and proof.account_ref == demo_account_ref

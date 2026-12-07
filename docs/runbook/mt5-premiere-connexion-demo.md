@@ -29,15 +29,40 @@ les tests en démo. Aucun compte réel n'est visé : la configuration n'admet qu
 uv run pytest -m demo --demo-account xm-demo-a tests/demo/test_mt5_readonly.py -p no:cacheprovider --no-cov
 ```
 
+Commandes à lancer depuis la racine du dépôt, sur le poste où le terminal est installé. Si le terminal est ensuite
+basculé à la main sur un autre compte, l'attestation des lectures échoue et la session est fermée.
+
 Le test : `initialize` sur le terminal du compte ; vérification (DÉMO, numéro, serveur, devise, levier, couverture,
 stop-out en pourcentage) ; provenance `XM_DEMO` seulement avec le paquet officiel ; lecture du compte, du terminal, du
-catalogue des symboles (50 premiers), d'un dernier prix, mesure du décalage de l'horloge du serveur ; `shutdown`.
+catalogue des symboles (50 premiers) et d'un dernier prix (dont rien n'est déduit : il peut être ancien) ; attestation
+de la lecture (même session de bout en bout, compte relu et conforme) ; `shutdown`.
+
+## Deuxième étape (même accord, marché ouvert) : convention des horodatages
+
+En semaine, hors fermeture quotidienne, pour que des ticks arrivent pendant la mesure :
+
+```powershell
+uv run pytest -m demo --demo-account xm-demo-a tests/demo/test_mt5_timestamps.py -p no:cacheprovider --no-cov
+```
+
+L'expérience relève le dernier prix de trois paires majeures, une fois par seconde et par symbole, et ne retient que
+les ticks apparus entre deux relevés. Elle confronte chaque mesure à la convention documentée (heures en UTC, aucune
+conversion), vérifie que `copy_ticks_range` et `copy_rates_range` emploient la même échelle, et écrit un rapport JSON
+dans `var/experiments/` (hors dépôt ; référence du compte seulement). Variable facultative :
+`TRADERIA_PROBE_SYMBOLS=EURUSD,GBPUSD` pour imposer les symboles (noms exacts du catalogue XM).
+
+- Marché fermé : test ignoré, aucune conclusion.
+- Mesure contradictoire : le test échoue, la normalisation est bloquée ; la décision revient au propriétaire.
+- À rejouer de part et d'autre des changements d'heure de 2027 : 14 mars (États-Unis), 28 mars (Europe), 31 octobre
+  (Europe), 7 novembre (États-Unis). Sous la convention UTC, l'écart mesuré reste nul ; seuls les horaires de séance,
+  en heure du serveur, se déplacent (H-CLK-03).
 
 ## Résultats à consigner
 
 Dans `docs/runbook/xm-facts.md` : H-ACC-01 (couverture), H-ACC-03 (stop-out en pourcentage), H-MT5-04 (codes
-`last_error` observés), H-MT5-05 (heures des historiques), H-CLK-01 (décalage, en séance), H-SYM-03 (chemins des
-symboles et classes d'actif). Ne jamais y recopier le numéro du compte ni aucun identifiant.
+`last_error` observés), H-MT5-05 (même échelle de temps pour les trois fonctions), H-CLK-01 et H-CLK-02 (convention
+des horodatages, sur ticks vivants), H-SYM-03 (chemins des symboles et classes d'actif). Ne jamais y recopier le
+numéro du compte ni aucun identifiant.
 
 ## En cas d'échec
 

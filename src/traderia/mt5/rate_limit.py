@@ -1,34 +1,169 @@
 """Limiteur de requêtes du connecteur (ADR 0024, ``config/compliance.yaml``).
 
 Un processus de connecteur sert un terminal et un compte (ADR 0003) : il applique les seaux ``per_terminal``,
-``per_account`` et ``per_symbol`` de chaque catégorie. Les niveaux système et VPS sont respectés par construction : le
-contrat ``RateLimitPolicy`` vérifie au chargement que la somme des parts par terminal tient dans le niveau supérieur.
+``per_account`` et ``per_symbol`` de chaque catégorie. Le contrat ``RateLimitPolicy`` vérifie au chargement que la
+somme des parts par terminal tient dans le niveau supérieur.
 
-Chaque seau combine un débit moyen avec rafale (seau à jetons) et un plafond par minute glissante. Les seaux démarrent
-VIDES (``buckets_start_empty_after_restart``) : un redémarrage ne donne jamais droit à une rafale. L'attente se fait
+Ces parts statiques ne suffisent pas seules : un terminal de trop, ou deux processus pour le même terminal ou le même
+compte, multiplieraient les compteurs locaux. Le budget partagé (``SharedBudget``) ferme cette porte : avant chaque
+appel, une réservation ATOMIQUE, commune à tous les connecteurs du VPS, vérifie les plafonds par minute du système, du
+VPS, du terminal et du compte (clés qualifiées par ``BudgetScope``). Refus = attente ; budget partagé indisponible =
+aucun appel (``BudgetJournalError``). Les compteurs locaux ne peuvent donc pas dépasser les limites globales.
+
+Le limiteur est sûr entre fils (verrou) : vérification et consommation forment une seule opération.
+
+Chaque seau combine un débit moyen avec rafale (seau à jetons) et un plafond par minute glissante. L'attente se fait
 AVANT l'appel au terminal ; horloge monotone et sommeil injectés.
+
+Redémarrages et reconnexions ne rendent aucun budget :
+
+- les seaux à jetons démarrent VIDES (``buckets_start_empty_after_restart``) : jamais de rafale offerte ;
+- une reconnexion garde le même limiteur (même processus) ;
+- les plafonds par minute survivent au redémarrage du processus grâce au journal des budgets (``BudgetJournal``),
+  écrit AVANT chaque appel (écriture anticipée : un appel non journalisé n'a pas lieu) et relu au démarrage. Le journal
+  persistant relève du futur Broker Compliance Engine ; ce module en fixe le protocole et la restauration prudente :
+  aucun crédit n'est restauré, seulement la dette (requêtes de la dernière minute), et un journal illisible fait
+  supposer le pire (aucune requête pendant une minute).
 """
 
 from __future__ import annotations
 
+import threading
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Final, Protocol
 
 from traderia.core.contracts.compliance import RateLimitPolicy, TokenBucket
 from traderia.core.contracts.enums import RequestCategory
+from traderia.core.ports import BrokerDisconnectedError
 
-MINUTE_SECONDS = 60.0
-_EPSILON = 1e-9  # arrondis des flottants après une attente exacte
+MINUTE_SECONDS: Final = 60.0
+CATEGORIES: Final = tuple(RequestCategory)
+_EPSILON: Final = 1e-9  # arrondis des flottants après une attente exacte
+
+
+class BudgetJournalError(BrokerDisconnectedError):
+    """Journal des budgets inaccessible : l'appel n'a PAS eu lieu (absence de transmission certaine)."""
+
+
+@dataclass(frozen=True, slots=True)
+class BudgetEntry:
+    key: str  # "terminal:TRADE", "account:TRADE", "symbol:PRICE_POLL:<symbole>", "session:connect"
+    at_utc: datetime
+
+
+class BudgetJournal(Protocol):
+    """Journal à écriture anticipée des requêtes et des tentatives de connexion d'un terminal et d'un compte."""
+
+    def record(self, keys: tuple[str, ...], at_utc: datetime) -> None:
+        """Consigne l'appel à venir ; lève ``BudgetJournalError`` si l'écriture échoue (l'appel n'a alors pas lieu)."""
+        ...
+
+    def since(self, start_utc: datetime) -> Sequence[BudgetEntry] | None:
+        """Entrées postérieures à ``start_utc`` ; ``None`` si le journal est illisible ou incomplet."""
+        ...
+
+
+class MemoryBudgetJournal:
+    """Journal en mémoire (tests, simulateur) ; la version persistante relève du Broker Compliance Engine."""
+
+    def __init__(self) -> None:
+        self.entries: list[BudgetEntry] = []
+        self.broken = False
+
+    def record(self, keys: tuple[str, ...], at_utc: datetime) -> None:
+        if self.broken:
+            raise BudgetJournalError("journal des budgets indisponible : appel non effectué")
+        self.entries.extend(BudgetEntry(key, at_utc) for key in keys)
+
+    def since(self, start_utc: datetime) -> Sequence[BudgetEntry] | None:
+        if self.broken:
+            return None
+        return [e for e in self.entries if e.at_utc > start_utc]
+
+
+@dataclass(frozen=True, slots=True)
+class BudgetScope:
+    """Qualification des clés partagées : un VPS, un terminal, un compte (références, jamais un numéro de compte)."""
+
+    vps_ref: str
+    terminal_ref: str
+    account_ref: str
+
+    def shared_ceilings(self, policy: RateLimitPolicy, category: RequestCategory) -> dict[str, int]:
+        return {
+            f"system:{category}": policy.system[category].per_minute,
+            f"vps:{self.vps_ref}:{category}": policy.per_vps[category].per_minute,
+            f"terminal:{self.terminal_ref}:{category}": policy.per_terminal[category].per_minute,
+            f"account:{self.account_ref}:{category}": policy.per_account[category].per_minute,
+        }
+
+
+class SharedBudget(Protocol):
+    """Budget commun à tous les connecteurs (table PostgreSQL de la migration 0004, proposée à la coordination)."""
+
+    def reserve(self, ceilings: Mapping[str, int], at_utc: datetime) -> float:
+        """Réserve une requête sous chaque clé si AUCUN plafond par minute n'est atteint, en une seule opération
+        atomique, et rend 0 ; sinon ne réserve rien et rend l'attente (secondes). Lève ``BudgetJournalError`` si le
+        budget est inaccessible : l'appel n'a alors pas lieu."""
+        ...
+
+
+class MemorySharedBudget:
+    """Budget partagé en mémoire, sûr entre fils (tests ; plusieurs limiteurs simulent plusieurs connecteurs)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._entries: dict[str, deque[datetime]] = {}
+        self.broken = False
+
+    def reserve(self, ceilings: Mapping[str, int], at_utc: datetime) -> float:
+        with self._lock:
+            if self.broken:
+                raise BudgetJournalError("budget partagé indisponible : appel non effectué")
+            wait = 0.0
+            for key, ceiling in ceilings.items():
+                window = self._entries.setdefault(key, deque())
+                while window and (at_utc - window[0]).total_seconds() >= MINUTE_SECONDS:
+                    window.popleft()
+                if len(window) >= ceiling:  # horloge reculée : une entrée « future » compte encore (prudence)
+                    wait = max(wait, MINUTE_SECONDS - max(0.0, (at_utc - window[0]).total_seconds()))
+            if wait > 0.0:
+                return wait
+            for key in ceilings:
+                self._entries[key].append(at_utc)
+            return 0.0
+
+    def count(self, key: str) -> int:
+        with self._lock:
+            return len(self._entries.get(key, ()))
+
+
+def restored_ages(
+    entries: Sequence[BudgetEntry] | None, now_utc: datetime, horizon_seconds: float
+) -> dict[str, list[float]] | None:
+    """Âges (secondes, ≥ 0) des entrées encore dans l'horizon, par clé. Une heure future (horloge murale reculée) est
+    traitée comme « à l'instant » : prudence."""
+    if entries is None:
+        return None
+    ages: dict[str, list[float]] = {}
+    for entry in entries:
+        age = max(0.0, (now_utc - entry.at_utc).total_seconds())
+        if age < horizon_seconds:
+            ages.setdefault(entry.key, []).append(age)
+    return ages
 
 
 class _Bucket:
-    def __init__(self, spec: TokenBucket, now: float) -> None:
+    def __init__(self, spec: TokenBucket, now: float, ages: Sequence[float] = ()) -> None:
         self._rate = float(spec.per_second)
         self._burst = float(spec.burst)
         self._per_minute = spec.per_minute
         self._tokens = 0.0
         self._last = now
-        self._window: deque[float] = deque()
+        self._window: deque[float] = deque(sorted(now - age for age in ages))
 
     def wait_seconds(self, now: float) -> float:
         self._tokens = min(self._burst, self._tokens + (now - self._last) * self._rate)
@@ -45,7 +180,7 @@ class _Bucket:
 
 
 class RateLimiter:
-    """``acquire`` attend que toutes les limites applicables autorisent la requête, puis la compte."""
+    """``acquire`` attend que toutes les limites applicables autorisent la requête, la journalise, puis la compte."""
 
     def __init__(
         self,
@@ -53,37 +188,90 @@ class RateLimiter:
         *,
         monotonic: Callable[[], float],
         sleep: Callable[[float], None],
+        journal: BudgetJournal | None = None,
+        wall_clock: Callable[[], datetime] | None = None,
+        shared: SharedBudget | None = None,
+        scope: BudgetScope | None = None,
     ) -> None:
+        if (shared is None) != (scope is None) or (shared is not None and wall_clock is None):
+            raise ValueError("budget partagé, portée et horloge murale vont ensemble")
+        if (journal is None and shared is None) != (wall_clock is None):
+            raise ValueError("journal des budgets et horloge murale vont ensemble")
         self._policy = policy
+        self._shared = shared
+        self._scope = scope
+        self._lock = threading.Lock()
         self._monotonic = monotonic
         self._sleep = sleep
+        self._journal = journal
+        self._wall_clock = wall_clock
         now = monotonic()
-        self._terminal = {c: _Bucket(policy.per_terminal[c], now) for c in RequestCategory}
-        self._account = {c: _Bucket(policy.per_account[c], now) for c in RequestCategory}
+        self._blocked_until = now
+        ages: dict[str, list[float]] = {}
+        if journal is not None and wall_clock is not None:
+            wall = wall_clock()
+            restored = restored_ages(journal.since(wall - timedelta(seconds=MINUTE_SECONDS)), wall, MINUTE_SECONDS)
+            if restored is None:
+                self._blocked_until = now + MINUTE_SECONDS  # journal illisible : on suppose la dernière minute pleine
+            else:
+                ages = restored
+        self._restored = ages
+        self._started = now
+        self._terminal = {c: _Bucket(policy.per_terminal[c], now, ages.get(f"terminal:{c}", ())) for c in CATEGORIES}
+        self._account = {c: _Bucket(policy.per_account[c], now, ages.get(f"account:{c}", ())) for c in CATEGORIES}
         self._symbol_specs = dict(policy.per_symbol)
         self._symbols: dict[tuple[RequestCategory, str], _Bucket] = {}
         self.waited_seconds = 0.0
 
-    def _buckets(self, category: RequestCategory, symbol: str | None, now: float) -> list[_Bucket]:
-        buckets = [self._terminal[category], self._account[category]]
+    def _buckets(self, category: RequestCategory, symbol: str | None, now: float) -> list[tuple[str, _Bucket]]:
+        buckets = [(f"terminal:{category}", self._terminal[category]), (f"account:{category}", self._account[category])]
         if symbol is not None and category in self._symbol_specs:
-            key = (category, symbol)
-            if key not in self._symbols:
-                self._symbols[key] = _Bucket(self._symbol_specs[category], now)
-            buckets.append(self._symbols[key])
+            key = f"symbol:{category}:{symbol}"
+            if (category, symbol) not in self._symbols:
+                elapsed = now - self._started  # âges restaurés, recalés sur le temps écoulé depuis le démarrage
+                ages = [age + elapsed for age in self._restored.get(key, ())]
+                self._symbols[(category, symbol)] = _Bucket(self._symbol_specs[category], now, ages)
+            buckets.append((key, self._symbols[(category, symbol)]))
         return buckets
 
+    def _wait(self, buckets: list[tuple[str, _Bucket]], now: float) -> float:
+        wait = max(self._blocked_until - now, *(b.wait_seconds(now) for _, b in buckets))
+        return 0.0 if wait <= _EPSILON else wait
+
+    def wait_seconds(self, category: RequestCategory, symbol: str | None = None) -> float:
+        """Attente nécessaire avant une requête, sans la compter (ordonnanceur ; le budget partagé n'est consulté qu'à
+        la réservation)."""
+        with self._lock:
+            now = self._monotonic()
+            return self._wait(self._buckets(category, symbol, now), now)
+
+    def _take(self, category: RequestCategory, symbol: str | None) -> float:
+        """Sous verrou : vérifie, réserve (partagé puis journal), consomme ; rend l'attente si refus (rien de pris)."""
+        now = self._monotonic()
+        buckets = self._buckets(category, symbol, now)
+        wait = self._wait(buckets, now)
+        if wait > 0.0:
+            return wait
+        if self._wall_clock is not None:
+            wall = self._wall_clock()
+            if self._shared is not None and self._scope is not None:
+                shared_wait = self._shared.reserve(self._scope.shared_ceilings(self._policy, category), wall)
+                if shared_wait > 0.0:
+                    return shared_wait
+            if self._journal is not None:
+                self._journal.record(tuple(key for key, _ in buckets), wall)
+        for _, bucket in buckets:
+            bucket.take(now)
+        return 0.0
+
     def acquire(self, category: RequestCategory, symbol: str | None = None) -> float:
-        """Bloque jusqu'à ce que la requête soit permise ; rend la durée attendue, en secondes."""
+        """Bloque jusqu'à ce que la requête soit permise, la journalise ; rend la durée attendue, en secondes."""
         waited = 0.0
         while True:
-            now = self._monotonic()
-            buckets = self._buckets(category, symbol, now)
-            wait = max(b.wait_seconds(now) for b in buckets)
-            if wait <= _EPSILON:
-                for bucket in buckets:
-                    bucket.take(now)
-                self.waited_seconds += waited
-                return waited
-            self._sleep(wait)
+            with self._lock:
+                wait = self._take(category, symbol)
+                if wait == 0.0:
+                    self.waited_seconds += waited
+                    return waited
+            self._sleep(wait)  # hors du verrou : les autres fils avancent
             waited += wait

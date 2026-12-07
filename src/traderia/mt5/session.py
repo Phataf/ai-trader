@@ -8,8 +8,12 @@
   et alerte (une par pause).
 - Erreur PERMANENTE (identifiants refusés, compte non conforme, code inconnu) : ARRÊT, aucune nouvelle tentative
   jusqu'à ``resume()`` décidé par un humain.
-- Toute reconnexion réussie revérifie le compte (``Mt5Broker.connect``) et exige une réconciliation avant tout nouvel
-  ordre (``reconciliation_required``).
+- Toute connexion réussie revérifie le compte (``Mt5Broker.connect``). Une réconciliation est exigée avant tout
+  nouvel ordre au démarrage du processus (l'état du courtier y est inconnu : une issue du processus précédent a pu
+  rester en suspens) et après chaque reconnexion (``reconciliation_required``).
+- Les tentatives sont consignées AVANT d'être faites dans le journal des budgets (``BudgetJournal``), relu au
+  démarrage : une boucle de redémarrages du processus ne contourne ni l'attente ni la pause. Journal illisible : on
+  suppose la fenêtre de dix minutes pleine (pause et alerte).
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ import random
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from enum import StrEnum
 
 from traderia.core.contracts.compliance import ReconnectPolicy
@@ -27,10 +32,12 @@ from traderia.observability.logging import get_logger
 from .accounts import DemoAccountConfig
 from .adapter import Mt5Broker
 from .errors import ErrorKind
+from .rate_limit import BudgetJournal, BudgetJournalError, restored_ages
 
 _log = get_logger(__name__)
 
 WINDOW_SECONDS = 600.0
+CONNECT_KEY = "session:connect"
 
 
 class SessionState(StrEnum):
@@ -99,7 +106,11 @@ class SessionSupervisor:
         sleep: Callable[[float], None],
         rng: random.Random,
         on_event: Callable[[SessionEvent], None] | None = None,
+        journal: BudgetJournal | None = None,
+        wall_clock: Callable[[], datetime] | None = None,
     ) -> None:
+        if (journal is None) != (wall_clock is None):
+            raise ValueError("journal des budgets et horloge murale vont ensemble")
         self._broker = broker
         self._account = account.require_filled()
         self._secrets = secrets
@@ -108,14 +119,26 @@ class SessionSupervisor:
         self._sleep = sleep
         self._backoff = Backoff(policy, rng)
         self._on_event = on_event
-        self._attempts: deque[float] = deque()
+        self._journal = journal
+        self._wall_clock = wall_clock
+        self._attempts: deque[float] = deque(self._restore_attempts())
         self._attempt_count = 0
         self._retry_at = 0.0
         self._paused_alerted = False
         self._ever_connected = False
         self.state = SessionState.DISCONNECTED
-        self.reconciliation_required = False
+        self.reconciliation_required = True  # démarrage : état du courtier inconnu
         self.events: list[SessionEvent] = []
+
+    def _restore_attempts(self) -> list[float]:
+        if self._journal is None or self._wall_clock is None:
+            return []
+        now, wall = self._monotonic(), self._wall_clock()
+        entries = self._journal.since(wall - timedelta(seconds=WINDOW_SECONDS))
+        ages = restored_ages(entries, wall, WINDOW_SECONDS)
+        if ages is None:  # journal illisible : fenêtre supposée pleine
+            return [now] * self._policy.max_in_10_minutes
+        return sorted(now - age for age in ages.get(CONNECT_KEY, ()))
 
     def _emit(self, event: SessionEvent) -> None:
         self.events.append(event)
@@ -174,6 +197,15 @@ class SessionSupervisor:
         return self._try_connect(now)
 
     def _try_connect(self, now: float) -> SessionState:
+        if self._journal is not None and self._wall_clock is not None:
+            try:
+                self._journal.record((CONNECT_KEY,), self._wall_clock())
+            except BudgetJournalError as exc:  # tentative non consignée : elle n'a pas lieu
+                delay = self._backoff.next_delay()
+                self._retry_at = now + delay
+                self.state = SessionState.WAITING
+                self._emit(SessionEvent(SessionEventKind.ATTEMPT_FAILED, self._attempt_count, str(exc), delay, True))
+                return self.state
         self._attempts.append(now)
         self._attempt_count += 1
         try:
