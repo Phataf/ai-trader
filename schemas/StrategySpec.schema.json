@@ -11,6 +11,145 @@
       "type": "string"
     },
     "JsonValue": {},
+    "ParameterBound": {
+      "additionalProperties": false,
+      "description": "Domaine d'un paramètre réglable : le générateur de variantes (jalon 2.5) n'en sort jamais.",
+      "properties": {
+        "choices": {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "title": "Choices",
+          "type": "array"
+        },
+        "description": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Description",
+          "type": "string"
+        },
+        "high": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "High"
+        },
+        "kind": {
+          "enum": [
+            "INT",
+            "FLOAT",
+            "CHOICE",
+            "BOOL"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "low": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Low"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,47}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "step": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Step"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "title": "ParameterBound",
+      "type": "object"
+    },
+    "StrategyComponent": {
+      "additionalProperties": false,
+      "description": "Brique d'une stratégie : signal, filtre, entrée, sortie ou gestion d'une position ouverte. La taille n'est\njamais un composant : elle relève du Risk Engine et du mandat (ADR 0021).",
+      "properties": {
+        "component_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Component Id",
+          "type": "string"
+        },
+        "component_version": {
+          "pattern": "^\\d+\\.\\d+\\.\\d+$",
+          "title": "Component Version",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Description",
+          "type": "string"
+        },
+        "parameter_names": {
+          "default": [],
+          "items": {
+            "pattern": "^[a-z][a-z0-9_]{0,47}$",
+            "type": "string"
+          },
+          "title": "Parameter Names",
+          "type": "array"
+        },
+        "role": {
+          "enum": [
+            "SIGNAL",
+            "FILTER",
+            "ENTRY",
+            "EXIT",
+            "MANAGEMENT"
+          ],
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "component_id",
+        "component_version"
+      ],
+      "title": "StrategyComponent",
+      "type": "object"
+    },
     "StrategyHorizon": {
       "description": "Horizon d'une stratégie, choisi par l'agent dans les limites du mandat.",
       "enum": [
@@ -21,21 +160,10 @@
       ],
       "title": "StrategyHorizon",
       "type": "string"
-    },
-    "ValidationStatus": {
-      "enum": [
-        "DRAFT",
-        "LAB_CANDIDATE",
-        "DEMO_ADMITTED",
-        "OFFENSIVE_QUALIFIED",
-        "SUSPENDED",
-        "RETIRED"
-      ],
-      "title": "ValidationStatus",
-      "type": "string"
     }
   },
   "additionalProperties": false,
+  "description": "Version figée d'une stratégie de la bibliothèque. Son statut n'est pas porté ici : il vit dans le journal\n``StrategyStatusChange``. Une stratégie produit des intentions, jamais des ordres ; chaque position a un stop\nserveur qui ne s'élargit jamais (règle absolue 6).",
   "properties": {
     "approach": {
       "$ref": "#/$defs/Approach"
@@ -43,7 +171,7 @@
     "code_ref": {
       "anyOf": [
         {
-          "pattern": "^[0-9a-f]{7,40}$",
+          "pattern": "^[0-9a-f]{40}$",
           "type": "string"
         },
         {
@@ -52,6 +180,14 @@
       ],
       "default": null,
       "title": "Code Ref"
+    },
+    "components": {
+      "items": {
+        "$ref": "#/$defs/StrategyComponent"
+      },
+      "minItems": 2,
+      "title": "Components",
+      "type": "array"
     },
     "created_at": {
       "format": "date-time",
@@ -69,11 +205,13 @@
     },
     "description": {
       "maxLength": 4000,
+      "minLength": 1,
       "title": "Description",
       "type": "string"
     },
     "entry_rules": {
       "maxLength": 4000,
+      "minLength": 1,
       "title": "Entry Rules",
       "type": "string"
     },
@@ -88,11 +226,27 @@
     },
     "exit_rules": {
       "maxLength": 4000,
+      "minLength": 1,
       "title": "Exit Rules",
+      "type": "string"
+    },
+    "family": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Family",
       "type": "string"
     },
     "horizon": {
       "$ref": "#/$defs/StrategyHorizon"
+    },
+    "parameter_space": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ParameterBound"
+      },
+      "title": "Parameter Space",
+      "type": "array"
     },
     "parameters": {
       "additionalProperties": {
@@ -114,8 +268,11 @@
       "default": null,
       "title": "Parent Version"
     },
-    "status": {
-      "$ref": "#/$defs/ValidationStatus"
+    "stop_rule": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Stop Rule",
+      "type": "string"
     },
     "strategy_id": {
       "maxLength": 64,
@@ -131,6 +288,7 @@
     },
     "universe_rule": {
       "maxLength": 500,
+      "minLength": 1,
       "title": "Universe Rule",
       "type": "string"
     },
@@ -148,13 +306,14 @@
   "required": [
     "strategy_id",
     "version",
+    "family",
     "approach",
-    "status",
     "description",
-    "parameters",
+    "components",
     "universe_rule",
     "entry_rules",
     "exit_rules",
+    "stop_rule",
     "horizon",
     "typical_holding",
     "created_at",

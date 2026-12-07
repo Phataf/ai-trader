@@ -1,5 +1,98 @@
 {
   "$defs": {
+    "ChronologicalSplit": {
+      "additionalProperties": false,
+      "description": "Séparation chronologique préenregistrée : entraînement ``[start, train_end)``, validation\n``[train_end, validation_end)`` (éventuellement vide), test scellé ``[validation_end, end)``, ouvert une seule\nfois, après le choix final. Un embargo (en jours de trading) sépare les segments.\n\n``holdout_id`` nomme le segment scellé ; ``holdout_symbols`` en donne les instruments. Le segment s'identifie par\nson contenu (``ExperimentSpec.sealed_segment``), jamais par son nom (ADR 0035 §2.5).",
+      "properties": {
+        "embargo_trading_days": {
+          "default": 0,
+          "maximum": 60,
+          "minimum": 0,
+          "title": "Embargo Trading Days",
+          "type": "integer"
+        },
+        "end": {
+          "format": "date-time",
+          "title": "End",
+          "type": "string"
+        },
+        "holdout_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Holdout Id",
+          "type": "string"
+        },
+        "holdout_symbols": {
+          "items": {
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._#\\-]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Holdout Symbols",
+          "type": "array"
+        },
+        "start": {
+          "format": "date-time",
+          "title": "Start",
+          "type": "string"
+        },
+        "train_end": {
+          "format": "date-time",
+          "title": "Train End",
+          "type": "string"
+        },
+        "validation_end": {
+          "format": "date-time",
+          "title": "Validation End",
+          "type": "string"
+        }
+      },
+      "required": [
+        "holdout_id",
+        "holdout_symbols",
+        "start",
+        "train_end",
+        "validation_end",
+        "end"
+      ],
+      "title": "ChronologicalSplit",
+      "type": "object"
+    },
+    "CostStress": {
+      "additionalProperties": false,
+      "description": "Scénarios de coûts majorés, imposés à toute expérience de stratégie ; les planchers ne s'abaissent pas.",
+      "properties": {
+        "cost_markup": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "0.25",
+          "title": "Cost Markup"
+        },
+        "spread_multiplier": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "1.5",
+          "title": "Spread Multiplier"
+        }
+      },
+      "title": "CostStress",
+      "type": "object"
+    },
     "DataOrigin": {
       "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
       "enum": [
@@ -10,15 +103,160 @@
       ],
       "title": "DataOrigin",
       "type": "string"
+    },
+    "DatasetRef": {
+      "additionalProperties": false,
+      "description": "Référence exacte à une version du catalogue : l'empreinte fige le contenu utilisé ; la source de prix et les\ninstruments (recopiés du descripteur, vérifiés par le registre) identifient les segments scellés.",
+      "properties": {
+        "content_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Content Sha256",
+          "type": "string"
+        },
+        "data_origin": {
+          "$ref": "#/$defs/DataOrigin"
+        },
+        "dataset_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Dataset Id",
+          "type": "string"
+        },
+        "price_source": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Price Source",
+          "type": "string"
+        },
+        "symbols": {
+          "default": [],
+          "items": {
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._#\\-]+$",
+            "type": "string"
+          },
+          "title": "Symbols",
+          "type": "array"
+        },
+        "version": {
+          "pattern": "^\\d+\\.\\d+\\.\\d+$",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dataset_id",
+        "version",
+        "content_sha256",
+        "data_origin",
+        "price_source"
+      ],
+      "title": "DatasetRef",
+      "type": "object"
+    },
+    "PrimaryTest": {
+      "additionalProperties": false,
+      "description": "Test principal, unique et préenregistré. Exploration : Benjamini-Hochberg ; confirmation et qualification\nprospective : Holm (REFERENCE §16). Seul ce test peut conclure ; les autres indicateurs sont descriptifs.",
+      "properties": {
+        "alpha": {
+          "exclusiveMinimum": 0,
+          "maximum": 0.2,
+          "title": "Alpha",
+          "type": "number"
+        },
+        "alternative": {
+          "enum": [
+            "GREATER",
+            "LESS",
+            "TWO_SIDED"
+          ],
+          "title": "Alternative",
+          "type": "string"
+        },
+        "correction": {
+          "enum": [
+            "HOLM",
+            "BENJAMINI_HOCHBERG"
+          ],
+          "title": "Correction",
+          "type": "string"
+        },
+        "metric": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Metric",
+          "type": "string"
+        },
+        "null_value": {
+          "default": 0.0,
+          "title": "Null Value",
+          "type": "number"
+        },
+        "statistic": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Statistic",
+          "type": "string"
+        }
+      },
+      "required": [
+        "metric",
+        "statistic",
+        "alternative",
+        "alpha",
+        "correction"
+      ],
+      "title": "PrimaryTest",
+      "type": "object"
     }
   },
   "additionalProperties": false,
+  "description": "Préenregistrement : tout est fixé avant le premier résultat, graine comprise. ``spec_sha256`` est\nl'empreinte de la forme canonique (``traderia.core.signing.canonical_json``) de la spécification sans ce champ,\ncalculée par le registre ; elle lie chaque résultat à la spécification exacte.",
   "properties": {
-    "alpha": {
-      "exclusiveMinimum": 0,
-      "maximum": 0.2,
-      "title": "Alpha",
-      "type": "number"
+    "claim": {
+      "default": "MARKET",
+      "enum": [
+        "MARKET",
+        "TECHNICAL",
+        "SYNTHETIC"
+      ],
+      "title": "Claim",
+      "type": "string"
+    },
+    "compute_budget_seconds": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Compute Budget Seconds"
+    },
+    "cost_assumptions": {
+      "default": "",
+      "maxLength": 500,
+      "title": "Cost Assumptions",
+      "type": "string"
+    },
+    "cost_stress": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CostStress"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "data_origins": {
       "items": {
@@ -28,6 +266,14 @@
       "title": "Data Origins",
       "type": "array"
     },
+    "datasets": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/DatasetRef"
+      },
+      "title": "Datasets",
+      "type": "array"
+    },
     "experiment_id": {
       "format": "uuid",
       "title": "Experiment Id",
@@ -35,6 +281,7 @@
     },
     "failure_criteria": {
       "maxLength": 4000,
+      "minLength": 1,
       "title": "Failure Criteria",
       "type": "string"
     },
@@ -47,12 +294,28 @@
     },
     "futility_rule": {
       "maxLength": 500,
+      "minLength": 1,
       "title": "Futility Rule",
       "type": "string"
     },
     "hypothesis": {
       "maxLength": 4000,
+      "minLength": 1,
       "title": "Hypothesis",
+      "type": "string"
+    },
+    "hypothesis_origin": {
+      "enum": [
+        "DATA",
+        "LITERATURE",
+        "FAILURE",
+        "POSTMORTEM",
+        "MISSED_OPPORTUNITY",
+        "VARIANT",
+        "REPLICATION",
+        "OWNER"
+      ],
+      "title": "Hypothesis Origin",
       "type": "string"
     },
     "kind": {
@@ -61,15 +324,26 @@
         "STRATEGY_FORWARD",
         "EVENT_STUDY",
         "REGIME",
+        "SEASONALITY",
         "SOURCE_CONTRIBUTION",
         "MODEL_COMPARISON",
         "DECAY_CHECK",
         "MISSED_OPPORTUNITIES",
         "TRADE_POSTMORTEM",
+        "REPLICATION",
         "OTHER"
       ],
       "title": "Kind",
       "type": "string"
+    },
+    "knowledge_ids": {
+      "default": [],
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "title": "Knowledge Ids",
+      "type": "array"
     },
     "metrics": {
       "items": {
@@ -87,14 +361,72 @@
       "title": "Min Sample",
       "type": "integer"
     },
+    "min_sample_unit": {
+      "enum": [
+        "TRADES",
+        "OBSERVATIONS",
+        "TRADING_DAYS",
+        "EVENTS"
+      ],
+      "title": "Min Sample Unit",
+      "type": "string"
+    },
+    "model_budget_usd": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Model Budget Usd"
+    },
     "model_refs": {
       "default": [],
       "items": {
         "maxLength": 120,
+        "minLength": 1,
         "type": "string"
       },
       "title": "Model Refs",
       "type": "array"
+    },
+    "parent_experiment_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Parent Experiment Id"
+    },
+    "primary_test": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PrimaryTest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "purpose": {
+      "enum": [
+        "EXPLORATORY",
+        "CONFIRMATORY",
+        "PROSPECTIVE",
+        "DESCRIPTIVE"
+      ],
+      "title": "Purpose",
+      "type": "string"
     },
     "registered_at": {
       "format": "date-time",
@@ -112,8 +444,15 @@
     },
     "sample_description": {
       "maxLength": 4000,
+      "minLength": 1,
       "title": "Sample Description",
       "type": "string"
+    },
+    "seed": {
+      "exclusiveMaximum": 9223372036854775808,
+      "minimum": 0,
+      "title": "Seed",
+      "type": "integer"
     },
     "spec_sha256": {
       "anyOf": [
@@ -127,6 +466,17 @@
       ],
       "default": null,
       "title": "Spec Sha256"
+    },
+    "split": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ChronologicalSplit"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "strategy_id": {
       "anyOf": [
@@ -158,11 +508,13 @@
     },
     "success_criteria": {
       "maxLength": 4000,
+      "minLength": 1,
       "title": "Success Criteria",
       "type": "string"
     },
     "title": {
       "maxLength": 200,
+      "minLength": 1,
       "title": "Title",
       "type": "string"
     }
@@ -172,17 +524,20 @@
     "registered_at",
     "registered_by",
     "title",
-    "hypothesis",
-    "family",
     "kind",
+    "hypothesis",
+    "hypothesis_origin",
+    "family",
+    "purpose",
+    "metrics",
     "data_origins",
     "sample_description",
-    "metrics",
     "min_sample",
-    "alpha",
+    "min_sample_unit",
     "success_criteria",
     "failure_criteria",
-    "futility_rule"
+    "futility_rule",
+    "seed"
   ],
   "title": "ExperimentSpec",
   "type": "object"

@@ -20,6 +20,17 @@
   proposées ; registre des migrations : `0002` réservée au schéma du laboratoire (jalon 2.2), `0003` à la
   coordination (type d'environnement de la base).
 - Chantier 4 : exigences UX et outils de conception consignés dans son prompt (§1 bis).
+- Jalon 1.3 fusionné (PR n°11) : port courtier et port de marché, issue d'un envoi (`SendOutcome`), double de test
+  `FakeBroker` (`SIMULATED`), provenance opérationnelle dans le noyau (`core/provenance.py`), `Timeframe` unique.
+- ADR 0034 et 0035 acceptées avec les exigences complémentaires du propriétaire :
+  - versions et compatibilité, documents signés jamais réécrits, préservation des preuves ;
+  - suivi global des échantillons scellés ;
+  - portée des preuves simulées.
+- Test `test_tampered_command_is_refused` rendu déterministe : l'altération remplaçait le dernier caractère aléatoire
+  du commentaire par « X », sans effet une fois sur 32 environ (signalé par le chantier 1 ; la vérification HMAC
+  n'était pas en cause).
+- Règles de gestion des migrations ; fin de la vérification des droits de l'historique FTMO (droits non établis) ;
+  points de coordination des contrats du chantier 3.
 
 ## [Non publié] — jalon 1.2 du lot 1
 

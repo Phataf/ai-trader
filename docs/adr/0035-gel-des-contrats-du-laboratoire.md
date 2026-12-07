@@ -1,7 +1,16 @@
 # ADR 0035 — Gel des contrats du laboratoire (v1)
 
-Statut : **proposée** le 2026-12-06 par la session de coordination. Orientation générale et journal séparé des
-statuts validés par le propriétaire ; gel effectif à la fusion de la PR du jalon 2.1, après les ajustements du §2.
+Statut : **acceptée** le 2026-12-06 par le propriétaire. Il a validé les huit contrats et leur gel à la fusion de
+la PR du jalon 2.1, ainsi que :
+- le journal séparé des statuts ;
+- le préenregistrement ;
+- la conservation des résultats négatifs et des connaissances réfutées ;
+- les coûts réalistes et majorés ;
+- les états de régime ;
+- la séparation entre exploration, confirmation et qualification prospective.
+
+Les deux exigences qu'il a ajoutées sont les points 5 et 6 du § 2. Proposée le même jour par la session de
+coordination.
 
 Complète les ADR 0009 (porte statistique), 0010 (provenance), 0014 (laboratoire isolé), 0022 (évolution des
 contrats), 0031 (comparaison contrôlée et recherche libre) et 0034 (provenance stricte).
@@ -53,6 +62,31 @@ la coordination. Le statut d'une stratégie vit dans le journal en ajout seul `S
    (ajout compatible, sans nouvelle version) et importé par `core/ports.py` (chantier 1, jalon 1.3) et par
    `core/contracts/lab.py`.
 
+5. **Suivi global des échantillons scellés** : l'ouverture d'un échantillon scellé est tenue dans un registre
+   unique, commun à toutes les expériences. Le suivi ne se fait pas expérience par expérience.
+   - Le segment scellé est identifié par son **contenu** : jeu de données, instruments et période. Son nom
+     (`holdout_id`) ne suffit pas, car un même segment peut être déclaré sous plusieurs noms.
+   - Une fois ouvert, un segment ne sert plus à aucune confirmation, et un segment qui le chevauche (même jeu de
+     données ou même source de prix, mêmes instruments, période commune) non plus.
+   - Toute confirmation, réplication comprise, exige un segment jamais ouvert ; un segment déjà ouvert ne sert plus
+     qu'à l'exploration, déclarée comme telle.
+   - L'ouverture est enregistrée avant la lecture des données, en ajout seul.
+   - Contrats : `ExperimentSpec` décrit le segment scellé (jeu de données, instruments, période) à côté de son nom.
+   - Registre : jalon 2.2 (catalogue, puis table de la migration `0002`), éprouvé par des tests de chevauchement
+     entre expériences distinctes.
+   - Les données XM arrivées après l'enregistrement d'une expérience prospective sont neuves par construction.
+6. **Portée des preuves simulées** : une donnée `SIMULATED` peut soutenir une **conclusion technique** (exactitude
+   d'un calcul ou d'une chaîne, puissance statistique, calibrage d'une méthode, robustesse d'un outil) ou une
+   **hypothèse explicitement synthétique**. Elle ne soutient jamais une affirmation sur les marchés réels :
+   rentabilité, avantage, comportement d'un instrument, régime observé.
+   - Contrats : `ExperimentSpec`, `ExperimentResult` et `KnowledgeEntry` portent la nature de l'affirmation :
+     `MARKET`, `TECHNICAL` ou `SYNTHETIC`.
+   - La règle du point 3 s'applique aux affirmations `MARKET` : `SUPPORTED`, `VALIDATED` ou une
+     confirmation refusent toute entrée `SIMULATED`.
+   - Une affirmation `TECHNICAL` ou `SYNTHETIC` peut conclure sur données simulées, mais elle ne sert jamais de preuve
+     à une affirmation `MARKET`, à un changement de statut de stratégie ni à un certificat.
+   - `RegimeState` reste une affirmation de marché.
+
 ### 3. Recommandations (non bloquantes)
 
 - `DatasetLicence` : pour un historique externe, `checked_by = "OWNER"` exigé quand l'import et la conservation sont
@@ -63,6 +97,8 @@ la coordination. Le statut d'une stratégie vit dans le journal en ajout seul `S
 
 - L'AI Trader dispose d'une interface de régime stable, datée, bornée dans le temps et sans anticipation possible.
 - Un backtest ne peut utiliser ni un état de régime ni une connaissance acquis après l'instant rejoué.
+- Un échantillon scellé ne confirme qu'une fois, quel que soit le nom sous lequel une expérience le déclare.
+- Les données simulées servent à mettre au point et à éprouver les outils, jamais à prouver une rentabilité.
 - Après le gel, toute évolution de ces huit contrats passe par une ADR et une montée de version.
 
 ## Alternatives écartées

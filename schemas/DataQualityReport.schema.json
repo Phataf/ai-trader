@@ -1,0 +1,189 @@
+{
+  "$defs": {
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "JsonValue": {},
+    "QualityFinding": {
+      "additionalProperties": false,
+      "properties": {
+        "check": {
+          "enum": [
+            "GAP",
+            "DUPLICATE",
+            "NON_MONOTONIC",
+            "MISALIGNED",
+            "INVALID_ROW",
+            "OUTLIER",
+            "STALE",
+            "OUT_OF_SESSION",
+            "SPREAD_ANOMALY",
+            "VOLUME_ANOMALY",
+            "TIMEZONE",
+            "COVERAGE"
+          ],
+          "title": "Check",
+          "type": "string"
+        },
+        "count": {
+          "minimum": 1,
+          "title": "Count",
+          "type": "integer"
+        },
+        "detail": {
+          "maxLength": 500,
+          "title": "Detail",
+          "type": "string"
+        },
+        "first_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "First At"
+        },
+        "last_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last At"
+        },
+        "severity": {
+          "enum": [
+            "INFO",
+            "WARNING",
+            "ERROR"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9._#\\-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Symbol"
+        }
+      },
+      "required": [
+        "check",
+        "severity",
+        "count",
+        "detail"
+      ],
+      "title": "QualityFinding",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Contrôle qualité d'une version précise d'un jeu de données (liée par son empreinte).",
+  "properties": {
+    "checked_at": {
+      "format": "date-time",
+      "title": "Checked At",
+      "type": "string"
+    },
+    "checker_version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Checker Version",
+      "type": "string"
+    },
+    "content_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Sha256",
+      "type": "string"
+    },
+    "data_origin": {
+      "$ref": "#/$defs/DataOrigin"
+    },
+    "dataset_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Dataset Id",
+      "type": "string"
+    },
+    "dataset_version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Dataset Version",
+      "type": "string"
+    },
+    "findings": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/QualityFinding"
+      },
+      "title": "Findings",
+      "type": "array"
+    },
+    "report_id": {
+      "format": "uuid",
+      "title": "Report Id",
+      "type": "string"
+    },
+    "rows_checked": {
+      "minimum": 0,
+      "title": "Rows Checked",
+      "type": "integer"
+    },
+    "thresholds": {
+      "additionalProperties": {
+        "$ref": "#/$defs/JsonValue"
+      },
+      "title": "Thresholds",
+      "type": "object"
+    },
+    "verdict": {
+      "enum": [
+        "PASS",
+        "WARN",
+        "FAIL"
+      ],
+      "title": "Verdict",
+      "type": "string"
+    }
+  },
+  "required": [
+    "report_id",
+    "dataset_id",
+    "dataset_version",
+    "content_sha256",
+    "data_origin",
+    "checked_at",
+    "checker_version",
+    "rows_checked",
+    "thresholds",
+    "verdict"
+  ],
+  "title": "DataQualityReport",
+  "type": "object"
+}
