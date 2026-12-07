@@ -1,0 +1,37 @@
+{
+  "additionalProperties": false,
+  "description": "Capacités déclarées d'un modèle ; le routeur refuse une requête qui en exige une absente.",
+  "properties": {
+    "max_context_tokens": {
+      "exclusiveMinimum": 0,
+      "title": "Max Context Tokens",
+      "type": "integer"
+    },
+    "max_output_tokens": {
+      "exclusiveMinimum": 0,
+      "title": "Max Output Tokens",
+      "type": "integer"
+    },
+    "prompt_caching": {
+      "default": false,
+      "title": "Prompt Caching",
+      "type": "boolean"
+    },
+    "structured_output": {
+      "default": false,
+      "title": "Structured Output",
+      "type": "boolean"
+    },
+    "tool_use": {
+      "default": false,
+      "title": "Tool Use",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "max_context_tokens",
+    "max_output_tokens"
+  ],
+  "title": "ModelCapabilities",
+  "type": "object"
+}

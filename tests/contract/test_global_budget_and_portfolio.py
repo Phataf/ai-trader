@@ -296,7 +296,38 @@ def test_direct_cost_names_one_experiment_and_shared_cost_none() -> None:
     with pytest.raises(ValidationError, match="coût direct nomme"):
         cost("1", CostScope.SHARED, "trader-a")
     with pytest.raises(ValidationError, match="period_end"):
-        cost("1", CostScope.SHARED, period_end=START)
+        cost("1", CostScope.SHARED, period_end=START - timedelta(seconds=1))
+
+
+def test_cost_period_may_be_instantaneous_for_one_model_call() -> None:
+    """ADR 0037 : une écriture par appel de modèle, de période égale à la durée de l'appel (éventuellement nulle)."""
+    assert cost("1", CostScope.SHARED, period_end=START).period_end == START
+
+
+def test_lab_cost_names_its_lab_experiment_only() -> None:
+    lab_id = uuid4()
+    entry = cost("2", CostScope.LAB_EXPERIMENT, lab_experiment_id=lab_id, category=CostCategory.AI_MODEL)
+    assert entry.lab_experiment_id == lab_id
+    with pytest.raises(ValidationError, match="laboratoire"):
+        cost("2", CostScope.LAB_EXPERIMENT, category=CostCategory.AI_MODEL)
+    with pytest.raises(ValidationError, match="laboratoire"):
+        cost("2", CostScope.EXPERIMENT, "trader-c", lab_experiment_id=lab_id)
+    with pytest.raises(ValidationError, match="coût direct nomme"):
+        cost("2", CostScope.LAB_EXPERIMENT, "trader-c", lab_experiment_id=lab_id)
+
+
+def test_model_call_reference_only_on_ai_costs() -> None:
+    assert cost("1", CostScope.EXPERIMENT, "trader-c", model_call_id=uuid4()).model_call_id is not None
+    with pytest.raises(ValidationError, match="model_call_id"):
+        cost("1", CostScope.SHARED, category=CostCategory.INFRASTRUCTURE, model_call_id=uuid4())
+
+
+def test_lab_costs_count_once_in_the_project_total() -> None:
+    lab = cost("7", CostScope.LAB_EXPERIMENT, lab_experiment_id=uuid4(), category=CostCategory.AI_MODEL)
+    r = report(abc(direct_c="0"), (cost("5", CostScope.EXPERIMENT, "trader-b"), lab, cost("40", CostScope.SHARED)))
+    assert r.lab_costs == Decimal("7")
+    assert r.total_costs == Decimal("52")
+    assert r.direct_costs == Decimal("5")
 
 
 def test_direct_cost_must_target_an_experiment_of_the_report() -> None:

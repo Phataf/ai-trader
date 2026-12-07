@@ -1,0 +1,33 @@
+{
+  "$defs": {
+    "JsonValue": {}
+  },
+  "additionalProperties": false,
+  "properties": {
+    "arguments": {
+      "additionalProperties": {
+        "$ref": "#/$defs/JsonValue"
+      },
+      "title": "Arguments",
+      "type": "object"
+    },
+    "call_id": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Call Id",
+      "type": "string"
+    },
+    "name": {
+      "pattern": "^[a-z][a-z0-9_]{1,63}$",
+      "title": "Name",
+      "type": "string"
+    }
+  },
+  "required": [
+    "call_id",
+    "name",
+    "arguments"
+  ],
+  "title": "ToolCall",
+  "type": "object"
+}

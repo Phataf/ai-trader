@@ -7,9 +7,10 @@ aucune action.
 
 Coûts : un coût **direct** (``EXPERIMENT``) appartient à une seule expérience (appels d'IA de l'agent C, par exemple) ;
 un coût **partagé** (``SHARED`` : VPS, sauvegardes, données communes) n'est attribué à aucune et n'est compté qu'une
-fois, au niveau du projet. Total des coûts = coûts directs + coûts partagés, chaque écriture une seule fois. Les coûts
-de transaction (spread, commissions, swaps, glissement) restent dans le résultat de trading de chaque expérience et ne
-sont pas repris ici.
+fois, au niveau du projet ; un coût du **laboratoire** (``LAB_EXPERIMENT``) nomme son expérience de recherche et
+compte aussi au niveau du projet. Total des coûts = directs + laboratoire + partagés, chaque écriture une seule fois.
+Les coûts de transaction (spread, commissions, swaps, glissement) restent dans le résultat de trading de chaque
+expérience et ne sont pas repris ici.
 
 Campagnes (ADR 0031) : une **comparaison contrôlée** met A, B et C dans des conditions identiques (mandats égaux hors
 approche, compte et stratégie propre) ; une **recherche libre** expérimente d'autres configurations sur des comptes
@@ -159,17 +160,24 @@ def campaign_refusals(campaigns: Sequence[ExperimentCampaign], mandates: Sequenc
 
 
 class CostScope(StrEnum):
-    EXPERIMENT = "EXPERIMENT"  # coût direct d'une seule expérience
+    EXPERIMENT = "EXPERIMENT"  # coût direct d'une seule expérience de trading
+    LAB_EXPERIMENT = "LAB_EXPERIMENT"  # coût d'une expérience du laboratoire (ExperimentSpec), compté au projet
     SHARED = "SHARED"  # coût commun, compté une seule fois au niveau du projet
 
 
 class CostEntry(ContractModel):
-    """Coût de fonctionnement constaté (facture) ou estimé, sur une période."""
+    """Coût de fonctionnement constaté (facture) ou estimé, sur une période (figé en v1, ADR 0037).
+
+    La passerelle de modèles écrit une entrée ``AI_MODEL`` par tentative facturée ou à facturation incertaine
+    (``model_call_id``), de période égale à la durée de l'appel. Ces coûts restent séparés du résultat de trading et ne
+    touchent jamais le capital de référence ni le budget de perte d'une expérience."""
 
     cost_id: UUID
     category: CostCategory
     scope: CostScope
-    experiment_id: Slug | None = None  # obligatoire pour un coût direct, interdit pour un coût partagé
+    experiment_id: Slug | None = None  # expérience de trading : obligatoire pour EXPERIMENT, interdit sinon
+    lab_experiment_id: UUID | None = None  # ExperimentSpec du laboratoire : obligatoire pour LAB_EXPERIMENT
+    model_call_id: UUID | None = None  # ModelCallRecord.call_id, pour un coût de la passerelle de modèles
     period_start: UtcDatetime
     period_end: UtcDatetime
     amount_usd: PositiveDecimal
@@ -178,10 +186,14 @@ class CostEntry(ContractModel):
 
     @model_validator(mode="after")
     def _coherence(self) -> CostEntry:
-        if self.period_end <= self.period_start:
-            raise ValueError("period_end doit suivre period_start")
+        if self.period_end < self.period_start:
+            raise ValueError("period_end ne précède pas period_start")
         if (self.scope is CostScope.EXPERIMENT) != (self.experiment_id is not None):
             raise ValueError("un coût direct nomme son expérience ; un coût partagé n'en nomme aucune")
+        if (self.scope is CostScope.LAB_EXPERIMENT) != (self.lab_experiment_id is not None):
+            raise ValueError("un coût du laboratoire nomme son expérience (lab_experiment_id), et lui seul")
+        if self.model_call_id is not None and self.category is not CostCategory.AI_MODEL:
+            raise ValueError("model_call_id ne vise qu'un coût de modèle d'IA")
         return self
 
 
@@ -248,8 +260,12 @@ class PortfolioReport(ContractModel):
         return sum((c.amount_usd for c in self.costs if c.scope is CostScope.SHARED), Decimal("0"))
 
     @property
+    def lab_costs(self) -> Decimal:
+        return sum((c.amount_usd for c in self.costs if c.scope is CostScope.LAB_EXPERIMENT), Decimal("0"))
+
+    @property
     def total_costs(self) -> Decimal:
-        """Chaque écriture de coût une seule fois : directs + partagés."""
+        """Chaque écriture de coût une seule fois : directs + laboratoire + partagés."""
         return sum((c.amount_usd for c in self.costs), Decimal("0"))
 
     @property

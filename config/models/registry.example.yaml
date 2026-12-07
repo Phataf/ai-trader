@@ -1,0 +1,103 @@
+# Registre des modèles d'IA (ADR 0037) — EXEMPLE, aucun secret.
+#
+# Copier en registry.yaml pour l'utiliser. `secret_ref` est le NOM de l'entrée du coffre-fort (saisie par le
+# propriétaire avec `traderia vault set <nom>`), jamais la clé elle-même.
+#
+# Prix : grille publique Anthropic relevée le 2026-11-03 (USD par million de jetons). À vérifier sur la page officielle
+# des prix avant toute activation (hypothèse H-MODELS-06) ; une facture rapprochée fait foi. Un modèle distant sans
+# prix est refusé au démarrage : son budget ne serait jamais réservé.
+#
+# knowledge_cutoff : la date des données d'entraînement LA PLUS TARDIVE que le fournisseur déclare sur sa page
+# officielle (pas une date « fiable » plus ancienne). La passerelle y ajoute une marge (cutoff_margin_calendar_days,
+# 30 jours par défaut) avant d'admettre une évaluation historique. null = date inconnue : la passerelle refuse toute
+# évaluation historique avec ce modèle (CUTOFF_REFUSED) ; l'analyse rétrospective reste possible, en exploration
+# seulement.
+#
+# Un seul modèle ACTIVE par rôle. Les rôles d'un modèle ACTIVE sont ceux qu'il sert ; un repli (CANDIDATE) partage au
+# moins un rôle avec le modèle qu'il remplace. Les classes ACCOUNT_STATE et OWNER_CONVERSATION ne vont vers un
+# fournisseur distant que sur décision explicite du propriétaire : elles ne sont autorisées ici que pour le modèle
+# local.
+#
+# Aucun modèle OpenAI ni Google n'est listé : leurs identifiants et prix sont à relever sur les pages officielles par
+# le propriétaire (endpoint_family openai_compatible avec base_url https://api.openai.com/v1, ou google).
+
+registry_version: 1
+entries:
+  - model_ref: anthropic/claude-opus-5-5
+    provider: anthropic
+    provider_model_id: claude-opus-5-5
+    kind: LLM
+    endpoint_family: anthropic
+    status: ACTIVE
+    allowed_roles: [TRADE_DECISION, POSITION_MANAGEMENT, PERIODIC_REVIEW, RESEARCH, EVALUATION]
+    allowed_data_classes: [PUBLIC_MARKET, EXTERNAL_NEWS, INTERNAL_STRATEGY, LAB_KNOWLEDGE]
+    capabilities:
+      structured_output: true
+      tool_use: true
+      max_context_tokens: 1000000
+      max_output_tokens: 128000
+    price_input_per_mtok_usd: "4.00"
+    price_cached_input_per_mtok_usd: "0.20"
+    price_output_per_mtok_usd: "20.00"
+    knowledge_cutoff: null
+    secret_ref: models.anthropic
+    fallback_model_ref: anthropic/claude-sonnet-5-5
+    notes: "Réflexion toujours active ; temperature non transmise (H-MODELS-05)."
+
+  - model_ref: anthropic/claude-sonnet-5-5
+    provider: anthropic
+    provider_model_id: claude-sonnet-5-5
+    kind: LLM
+    endpoint_family: anthropic
+    status: CANDIDATE
+    allowed_roles: [TRADE_DECISION, POSITION_MANAGEMENT, PERIODIC_REVIEW, RESEARCH, EVALUATION]
+    allowed_data_classes: [PUBLIC_MARKET, EXTERNAL_NEWS, INTERNAL_STRATEGY, LAB_KNOWLEDGE]
+    capabilities:
+      structured_output: true
+      tool_use: true
+      max_context_tokens: 1000000
+      max_output_tokens: 128000
+    price_input_per_mtok_usd: "2.00"
+    price_cached_input_per_mtok_usd: "0.10"
+    price_output_per_mtok_usd: "10.00"
+    knowledge_cutoff: null
+    secret_ref: models.anthropic
+    notes: "Repli déclaré du modèle de décision ; peut aussi tourner en ombre."
+
+  - model_ref: anthropic/claude-haiku-5-5
+    provider: anthropic
+    provider_model_id: claude-haiku-5-5
+    kind: LLM
+    endpoint_family: anthropic
+    status: ACTIVE
+    allowed_roles: [NEWS_TRIAGE, MARKET_SCAN]
+    allowed_data_classes: [PUBLIC_MARKET, EXTERNAL_NEWS]
+    capabilities:
+      structured_output: true
+      tool_use: true
+      max_context_tokens: 1000000
+      max_output_tokens: 64000
+    # tarif au-delà de 100 000 jetons d'entrée, retenu pour que la réservation reste un majorant
+    price_input_per_mtok_usd: "0.50"
+    price_cached_input_per_mtok_usd: "0.05"
+    price_output_per_mtok_usd: "2.50"
+    knowledge_cutoff: null
+    secret_ref: models.anthropic
+    notes: "Tri des dépêches et balayage ; prix majorés (tarif des longs contextes)."
+
+  - model_ref: ollama/modele-local
+    provider: ollama
+    provider_model_id: "modele-local:latest"
+    kind: LLM
+    endpoint_family: local
+    status: CANDIDATE
+    allowed_roles: [CONVERSATION, NEWS_TRIAGE]
+    allowed_data_classes: [PUBLIC_MARKET, EXTERNAL_NEWS, ACCOUNT_STATE, OWNER_CONVERSATION]
+    capabilities:
+      structured_output: true
+      tool_use: false
+      max_context_tokens: 32000
+      max_output_tokens: 4000
+    knowledge_cutoff: null
+    base_url: "http://127.0.0.1:11434/v1"
+    notes: "Modèle servi sur le poste (Ollama) : nom à remplacer ; aucune donnée ne quitte la machine."

@@ -1,0 +1,344 @@
+{
+  "$defs": {
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Journal d'une tentative d'appel, **sans contenu** : empreintes et métadonnées seulement (ADR 0037 § 5). Une\ntentative refusée avant l'envoi est journalisée aussi (``NOT_BILLED``).",
+  "properties": {
+    "as_of": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "As Of"
+    },
+    "attempt": {
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "billing": {
+      "enum": [
+        "BILLED",
+        "NOT_BILLED",
+        "UNCERTAIN"
+      ],
+      "title": "Billing",
+      "type": "string"
+    },
+    "cached_input_tokens": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Cached Input Tokens",
+      "type": "integer"
+    },
+    "call_id": {
+      "format": "uuid",
+      "title": "Call Id",
+      "type": "string"
+    },
+    "cost_usd": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Cost Usd"
+    },
+    "data_classes": {
+      "items": {
+        "enum": [
+          "PUBLIC_MARKET",
+          "EXTERNAL_NEWS",
+          "INTERNAL_STRATEGY",
+          "LAB_KNOWLEDGE",
+          "ACCOUNT_STATE",
+          "OWNER_CONVERSATION"
+        ],
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Data Classes",
+      "type": "array"
+    },
+    "data_origin": {
+      "$ref": "#/$defs/DataOrigin"
+    },
+    "decision_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Decision Id"
+    },
+    "endpoint_family": {
+      "anyOf": [
+        {
+          "enum": [
+            "anthropic",
+            "openai_compatible",
+            "google",
+            "local",
+            "internal",
+            "fake"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Endpoint Family"
+    },
+    "error_class": {
+      "default": "",
+      "maxLength": 80,
+      "pattern": "^[A-Za-z0-9_.:\\-]*$",
+      "title": "Error Class",
+      "type": "string"
+    },
+    "experiment_id": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Experiment Id"
+    },
+    "fallback_from": {
+      "anyOf": [
+        {
+          "pattern": "^[a-z0-9\\-]+/[A-Za-z0-9._:\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Fallback From"
+    },
+    "finished_at": {
+      "format": "date-time",
+      "title": "Finished At",
+      "type": "string"
+    },
+    "input_tokens": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Input Tokens",
+      "type": "integer"
+    },
+    "lab_experiment_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Lab Experiment Id"
+    },
+    "latency_ms": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Latency Ms",
+      "type": "integer"
+    },
+    "model_knowledge_cutoff": {
+      "anyOf": [
+        {
+          "format": "date",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Model Knowledge Cutoff"
+    },
+    "model_ref": {
+      "anyOf": [
+        {
+          "pattern": "^[a-z0-9\\-]+/[A-Za-z0-9._:\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Model Ref"
+    },
+    "output_tokens": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Output Tokens",
+      "type": "integer"
+    },
+    "parameters_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Parameters Sha256",
+      "type": "string"
+    },
+    "provider_model_id": {
+      "anyOf": [
+        {
+          "maxLength": 120,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:/@\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Provider Model Id"
+    },
+    "request_id": {
+      "format": "uuid",
+      "title": "Request Id",
+      "type": "string"
+    },
+    "request_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Request Sha256",
+      "type": "string"
+    },
+    "reserved_usd": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Reserved Usd"
+    },
+    "response_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Response Sha256"
+    },
+    "role": {
+      "enum": [
+        "NEWS_TRIAGE",
+        "MARKET_SCAN",
+        "TRADE_DECISION",
+        "POSITION_MANAGEMENT",
+        "PERIODIC_REVIEW",
+        "RESEARCH",
+        "CONVERSATION",
+        "EVALUATION"
+      ],
+      "title": "Role",
+      "type": "string"
+    },
+    "shadow": {
+      "default": false,
+      "title": "Shadow",
+      "type": "boolean"
+    },
+    "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "OK",
+        "INVALID_OUTPUT",
+        "TIMEOUT",
+        "CANCELLED",
+        "PROVIDER_ERROR",
+        "BUDGET_REFUSED",
+        "DATA_CLASS_REFUSED",
+        "CUTOFF_REFUSED",
+        "SECRET_REFUSED",
+        "CAPABILITY_REFUSED",
+        "NO_MODEL",
+        "REPLAY_UNAVAILABLE"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "temporal_mode": {
+      "enum": [
+        "PROSPECTIVE",
+        "HISTORICAL_EVALUATION",
+        "RETROSPECTIVE_ANALYSIS",
+        "DECISION_REPLAY"
+      ],
+      "title": "Temporal Mode",
+      "type": "string"
+    }
+  },
+  "required": [
+    "call_id",
+    "request_id",
+    "attempt",
+    "started_at",
+    "finished_at",
+    "role",
+    "status",
+    "billing",
+    "data_classes",
+    "data_origin",
+    "temporal_mode",
+    "request_sha256",
+    "parameters_sha256"
+  ],
+  "title": "ModelCallRecord",
+  "type": "object"
+}

@@ -10,12 +10,13 @@ que le code impose ou que les composants doivent vérifier.
   volumes et montants ; identifiants UUIDv7.
 - Maturité : `orders`, `journal`, `account`, `ledger`, `market`, `control`, `cycles`, `documents`, `compliance`,
   `guardian`, `events` sont **figés depuis le 2026-12-06 (version 0.3.0 du projet)** ; `lab` est figé depuis le
-  jalon 2.1 (2026-12-07, ADR 0035) ; `StrategyStatusDecision` est figé à la fusion de l'ADR 0036. `FROZEN_V1`
-  compte 64 modèles. `models`, `sources` et `portfolio` sont des **brouillons v0** (`DRAFT_V0`, 13 modèles), **non
-  figés** : ils peuvent encore changer sans ADR de rupture ; `models` et `sources` sont figés au jalon 3.1,
-  `portfolio` avec les rapports consolidés (ADR 0030). Trois notions distinctes : la **version du format** d'un
-  contrat (`CONTRACT_VERSION`, 1 pour tous sauf les huit contrats en version 2 ci-dessous, signée avec les
-  documents) ; son **état de validation** (figé dans `FROZEN_V1`, brouillon dans `DRAFT_V0`) ; la **version du
+  jalon 2.1 (2026-12-07, ADR 0035) ; `StrategyStatusDecision` est figé à la fusion de l'ADR 0036 ; `models` et
+  `CostEntry` sont figés au jalon 3.1 (ADR 0037). `FROZEN_V1` compte 75 modèles. `sources`, `intelligence`,
+  `decisions` et le reste de `portfolio` sont des **brouillons v0** (`DRAFT_V0`, 16 modèles), **non figés** : ils
+  peuvent encore changer sans ADR de rupture ; `sources` est figé au jalon 3.2, `intelligence` et `decisions` avant
+  le jalon 3.6, `portfolio` avec les rapports consolidés (ADR 0030). Trois notions distinctes : la **version du
+  format** d'un contrat (`CONTRACT_VERSION`, 1 pour tous sauf les huit contrats en version 2 ci-dessous, signée avec
+  les documents) ; son **état de validation** (figé dans `FROZEN_V1`, brouillon dans `DRAFT_V0`) ; la **version du
   projet**. Seul `FROZEN_V1` est gelé. Corrections C1 à C8 intégrées avant le gel : ADR 0022.
 - Signatures : forme canonique, en-tête signé (type, version, clé), enveloppe Ed25519 vérifiée avant lecture, rotation
   par `key_id` : ADR 0023 (`traderia.core.signing`).
@@ -199,13 +200,19 @@ d'envoi (code imposé, latence, glissement, exécution partielle, réponse perdu
 déconnexions programmées. Ce n'est pas une reproduction fidèle de XM : ses simplifications sont des hypothèses
 `H-FAKE-*` de `docs/runbook/xm-facts.md`, à confirmer en démo.
 
-## Passerelle de modèles (lot 3)
+## Passerelle de modèles (lot 3, figée au jalon 3.1, ADR 0037)
 
-`POST /v1/complete` en HTTP local : corps `ModelRequest`, réponse `ModelResponse`. Le routeur choisit le modèle si
-`model_ref` est absent ; il refuse toute classe de données non autorisée pour le fournisseur ; il refuse un contenu
-`untrusted` en message système ; il applique le budget ; il journalise coût et latence. `shadow: true` = comparaison
-sans effet sur aucun ordre. Registre : `ModelRegistryEntry`.
+Interface unique de l'agent et du laboratoire : `ModelGatewayPort.complete(ModelRequest) -> ModelResponse`
+(`core/ports.py`), bibliothèque `traderia.models_gateway` au jalon 3.1, service isolé avant la démonstration. Lecture
+du laboratoire par l'agent : `LabReadPort` (référence de conformité `InMemoryLabReader`, filtre `recorded_at`).
 
+| Contrat | Producteur | Consommateur | Transport | Invariants |
+| --- | --- | --- | --- | --- |
+| `ModelRegistry`, `ModelRegistryEntry`, `ModelCapabilities` | Propriétaire (configuration) | Passerelle | `config/models/registry.yaml` | Un seul `ACTIVE` par rôle ; replis existants, non retirés, même rôle, sans boucle ; `knowledge_cutoff` explicite (`None` = inconnue) ; distant = `secret_ref`, jamais de clé ; `base_url` sans identifiant ni requête, HTTP en clair sur la boucle locale seulement ; `local` sur la boucle locale |
+| `ModelBudgetPolicy` | Propriétaire (configuration) | Passerelle (grand livre) | `config/models/budget.yaml` | Plafonds global journalier, par requête, par rôle, par expérience de trading, ombre ; aucun au-dessus du global ; alerte 80 %, refus 100 % ; budgets du laboratoire depuis `ExperimentSpec.model_budget_usd` |
+| `ModelRequest`, `ChatMessage`, `ToolSpec`, `ToolCall` | Agent, laboratoire | Passerelle | Appel du port | `input_origins` obligatoire ; `untrusted` jamais système ; résultat d'outil toujours `untrusted` ; `as_of` exactement hors `PROSPECTIVE` ; `replay_of` exactement en `DECISION_REPLAY` ; `experiment_id` (slug) et `lab_experiment_id` (UUID) exclusifs ; `request_id` = clé d'idempotence |
+| `ModelResponse` | Passerelle | Agent, laboratoire | Retour du port | Garantie temporelle conforme au régime ; `VERIFIED_CUTOFF` prouvée sur une réponse aboutie ; provenance la plus faible des entrées ; ombre jamais confirmatoire ; empreintes de la requête et des paramètres |
+| `ModelCallRecord` | Passerelle | Journal des appels, grand livre (`restore`) | Journal structuré (métadonnées), table à venir | Une tentative par écriture ; aucun contenu ; `NOT_BILLED` = coût nul, `UNCERTAIN` = réservation entière ; dépassement enregistré tel quel |
 ## Sources (lot 3)
 
 Adaptateur = classe qui déclare un `SourceDescriptor` et produit des `SourceItem` en quarantaine. Mesure d'apport :
@@ -222,11 +229,11 @@ ajout seul ; un changement décidé par le propriétaire est accompagné d'une `
 base : le laboratoire écrit dans le schéma `lab` ; il lit les données de marché et le journal des trades par des vues
 en lecture seule ; l'AI Trader lit les connaissances et les états de régime en lecture seule (rôle `tia_agent`).
 
-## Vue consolidée des expériences (brouillon v0, ADR 0030)
+## Vue consolidée des expériences (ADR 0030 ; `CostEntry` figé, le reste en brouillon v0)
 
 | Contrat | Producteur | Consommateur | Transport | Invariants |
 | --- | --- | --- | --- | --- |
-| `CostEntry` | Passerelle de modèles, registre des abonnements, propriétaire (factures) | Rapports | Table `costs` | Coût direct (`EXPERIMENT`, une expérience nommée) ou partagé (`SHARED`, aucune) ; trois postes de REFERENCE §20.1 (abonnements, IA, infrastructure) ; estimation signalée |
+| `CostEntry` (figé, ADR 0037) | Passerelle de modèles (une écriture par appel facturé), registre des abonnements, propriétaire (factures) | Rapports | Table `costs` | Coût direct d'une expérience de trading (`EXPERIMENT`, `experiment_id`), d'une expérience du laboratoire (`LAB_EXPERIMENT`, `lab_experiment_id`) ou partagé (`SHARED`, aucune) ; `model_call_id` pour les coûts d'IA seulement ; `period_end >= period_start` ; trois postes de REFERENCE §20.1 (abonnements, IA, infrastructure) ; estimation signalée ; jamais imputé au capital ni au budget de perte |
 | `TradingExperimentResult` | Gestionnaire de cycles (registre de l'expérience) | Rapports, interface | Inclus dans le suivant | Une expérience = un compte, un mandat, son capital et son budget ; comparaison sur le résultat diminué des coûts directs |
 | `PortfolioReport` | Rapports | Propriétaire, interface | Table `portfolio_reports` | Expériences et comptes uniques ; provenance unique (jamais démo et réel ensemble) ; chaque coût compté une fois et inclus dans la période ; coûts directs d'une expérience = somme de ses écritures ; total = directs + partagés ; aucune mutualisation de capital ni de budget |
 

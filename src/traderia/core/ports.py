@@ -1,19 +1,23 @@
-"""Ports transverses : horloge, coffre-fort de secrets et port courtier (jalon 1.3). Les implémentations vivent hors
-du noyau (``traderia.vault`` pour le coffre-fort Windows, ``traderia.mt5`` pour le courtier) ; les versions de test du
-coffre-fort et la restriction par service sont ici."""
+"""Ports transverses : horloge, coffre-fort de secrets, port courtier (jalon 1.3), passerelle de modèles et lecture du
+laboratoire (jalon 3.1). Les implémentations vivent hors du noyau (``traderia.vault`` pour le coffre-fort Windows,
+``traderia.mt5`` pour le courtier, ``traderia.models_gateway`` pour les modèles, le stockage du laboratoire pour ses
+lectures) ; les versions de test du coffre-fort, de la lecture du laboratoire et la restriction par service sont ici."""
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from enum import IntEnum, StrEnum
 from typing import Final, Protocol
+from uuid import UUID
 
-from .contracts.enums import DataOrigin, Side
+from .contracts.enums import AssetClass, DataOrigin, Side, StrategyHorizon
+from .contracts.lab import Claim, KnowledgeEntry, RegimeScope, RegimeState, knowledge_as_of
 from .contracts.market import Timeframe
+from .contracts.models import ModelRequest, ModelResponse
 
 SECRET_NAME_PATTERN: Final = re.compile(r"^[a-z0-9][a-z0-9.\-]{2,80}$")
 """Nom d'une entrée du coffre-fort : ``<portée>.<nom>``, par exemple ``xm-demo-a.password``, ``hmac.order-2026-12``."""
@@ -807,3 +811,131 @@ class BrokerPort(MarketDataPort, Protocol):
         l'appel au terminal). ``BrokerOutcomeUnknownError`` ou ``BrokerTradeResult.outcome`` = ``UNKNOWN`` : issue
         inconnue, réconciliation obligatoire avant toute nouvelle tentative, jamais de renvoi."""
         ...
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Passerelle de modèles (jalon 3.1, ADR 0037)
+#
+# Interface commune à l'AI Trader et au laboratoire (elle remplace le ResearchModelPort prévu au jalon 2.6). Seule la
+# passerelle lit les clés des fournisseurs ; l'appelant ne détient jamais de secret.
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+class ModelGatewayPort(Protocol):
+    def complete(self, request: ModelRequest) -> ModelResponse:
+        """Traite la requête et rend toujours une réponse typée : refus (budget, classe de données, date de
+        connaissance, secret, capacité), délai, erreur du fournisseur ou sortie invalide sont des statuts, jamais des
+        exceptions. Garanties :
+
+        - idempotence par ``request_id`` : une requête déjà traitée rend la même réponse, sans nouvel appel ni nouvelle
+          facturation ; une requête en cours est attendue ;
+        - le budget est réservé avant l'appel contre tous les plafonds (requête, jour, rôle, expérience, ombre) et
+          régularisé ensuite ; une facturation incertaine impute la réservation entière ;
+        - la réponse porte la provenance la plus faible des entrées et la garantie temporelle de son régime.
+
+        Une ``ValueError`` signale seulement une erreur de programmation (même ``request_id`` pour un autre contenu).
+        """
+        ...
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Lecture du laboratoire (jalon 3.1, accord de principe ; signature arrêtée avec le chantier 2 :
+# docs/lab/interface-lot3.md)
+#
+# L'agent lit, n'écrit jamais. Règle de lecture (arbitrage de la coordination du 2026-12-07, option C) : une révision de
+# connaissance ou un état de régime n'est rendu à l'instant t que si, à la fois, il était enregistré en base à t
+# (``recorded_at <= t``, horloge de la base) et son contrat l'autorise à t (``KnowledgeEntry.usable_at``,
+# ``RegimeState.usable_at``). Le port rend exactement ce que le système savait à t : un rejeu ou l'audit d'une décision
+# n'y voit rien d'enregistré plus tard. La branche « recalculé après coup » de ``RegimeState.usable_at`` reste
+# interne au laboratoire (reconstruction à date dans un backtest) et n'est jamais servie par ce port. Les connaissances
+# réfutées ou usées restent lisibles ; un état ``INSUFFICIENT_DATA`` est rendu, pas omis.
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+class LabReadPort(Protocol):
+    def knowledge_as_of(
+        self,
+        instant: datetime,
+        *,
+        claims: frozenset[Claim] | None = None,
+        tags: frozenset[str] | None = None,
+    ) -> Mapping[UUID, KnowledgeEntry]:
+        """Dernière révision enregistrée à ``instant`` et utilisable à cet instant, pour chaque connaissance, filtrée
+        par affirmation et étiquettes."""
+        ...
+
+    def regime_states(
+        self,
+        instant: datetime,
+        *,
+        scope: RegimeScope,
+        timeframe: Timeframe,
+        symbol: str | None = None,
+        asset_class: AssetClass | None = None,
+        universe: str | None = None,
+        horizon: StrategyHorizon | None = None,
+    ) -> tuple[RegimeState, ...]:
+        """États enregistrés à ``instant`` et utilisables à cet instant pour cette portée, du plus récent au plus ancien
+        (``available_at``). Un état recalculé après coup n'est jamais rendu avant son enregistrement."""
+        ...
+
+
+class InMemoryLabReader:
+    """Double de test de ``LabReadPort`` (données ``SIMULATED`` en pratique) et référence de conformité : chaque
+    révision et chaque état de régime porte l'instant de son enregistrement (``recorded_at``, horloge de la base) ; ce
+    qui est enregistré après ``instant`` est invisible, même si son ``updated_at`` ou son ``available_at`` le
+    précède, et même si la branche « recalculé » de ``RegimeState.usable_at`` l'admettrait."""
+
+    def __init__(self) -> None:
+        self._knowledge: list[tuple[KnowledgeEntry, datetime]] = []
+        self._regimes: list[tuple[RegimeState, datetime]] = []
+
+    def add_knowledge(self, entry: KnowledgeEntry, recorded_at: datetime) -> None:
+        if recorded_at < entry.updated_at:
+            raise ValueError("une révision n'est pas enregistrée avant sa date de mise à jour")
+        self._knowledge.append((entry, recorded_at))
+
+    def add_regime(self, state: RegimeState, recorded_at: datetime) -> None:
+        if recorded_at < state.available_at:
+            raise ValueError("un état de régime n'est pas enregistré avant sa publication")
+        self._regimes.append((state, recorded_at))
+
+    def knowledge_as_of(
+        self,
+        instant: datetime,
+        *,
+        claims: frozenset[Claim] | None = None,
+        tags: frozenset[str] | None = None,
+    ) -> Mapping[UUID, KnowledgeEntry]:
+        visible = [e for e, recorded in self._knowledge if recorded <= instant]
+        latest = knowledge_as_of(visible, instant)
+        return {
+            k: e
+            for k, e in latest.items()
+            if (claims is None or e.claim in claims) and (tags is None or tags & set(e.tags))
+        }
+
+    def regime_states(
+        self,
+        instant: datetime,
+        *,
+        scope: RegimeScope,
+        timeframe: Timeframe,
+        symbol: str | None = None,
+        asset_class: AssetClass | None = None,
+        universe: str | None = None,
+        horizon: StrategyHorizon | None = None,
+    ) -> tuple[RegimeState, ...]:
+        found = [
+            s
+            for s, recorded in self._regimes
+            if recorded <= instant
+            and s.scope == scope
+            and s.timeframe == timeframe
+            and s.symbol == symbol
+            and s.asset_class == asset_class
+            and s.universe == universe
+            and (horizon is None or s.horizon == horizon)
+            and s.usable_at(instant)
+        ]
+        return tuple(sorted(found, key=lambda s: s.available_at, reverse=True))

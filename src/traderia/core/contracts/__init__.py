@@ -44,6 +44,7 @@ from .cycles import (
     SizingRules,
     TargetEvent,
 )
+from .decisions import AgentDecision, ConsideredOption, DecisionOutcome, ModelUse
 from .documents import (
     KNOWN_SIGNED_VERSIONS,
     MAX_REAL_UNLOCK_WINDOW,
@@ -99,6 +100,7 @@ from .enums import (
 )
 from .events import Alert, AuditEvent
 from .guardian import GuardianConfig, GuardianEvent, GuardianRules, GuardianStatus, Heartbeat, LockFile
+from .intelligence import FactSubject, IntelligenceFact, IntelligenceSnapshot, KnowledgeRef
 from .journal import DealRecord, TradeRecord
 from .lab import (
     DataQualityReport,
@@ -120,7 +122,20 @@ from .ledger import (
     loss_budget_consumed,
 )
 from .market import Bar, CalendarEvent, ServerClockSample, SpreadSample, SymbolSpec, Tick, TradingSession
-from .models import ChatMessage, ModelRegistryEntry, ModelRequest, ModelResponse
+from .models import (
+    BUDGET_ALERT_FRACTION,
+    ChatMessage,
+    ModelBudgetPolicy,
+    ModelCallRecord,
+    ModelCapabilities,
+    ModelRegistry,
+    ModelRegistryEntry,
+    ModelRequest,
+    ModelResponse,
+    ToolCall,
+    ToolSpec,
+    cutoff_precedes,
+)
 from .orders import (
     MAX_COMMAND_TTL,
     MAX_PENDING_LIFETIME,
@@ -215,17 +230,32 @@ FROZEN_V1: tuple[type[ContractModel], ...] = (
     StrategyStatusChange,
     KnowledgeEntry,
     RegimeState,
-)
-DRAFT_V0: tuple[type[ContractModel], ...] = (
+    # ADR 0037, jalon 3.1 : passerelle de modèles et coûts
+    ModelCapabilities,
     ModelRegistryEntry,
+    ModelRegistry,
+    ModelBudgetPolicy,
+    ToolSpec,
+    ToolCall,
     ChatMessage,
     ModelRequest,
     ModelResponse,
+    ModelCallRecord,
+    CostEntry,
+)
+DRAFT_V0: tuple[type[ContractModel], ...] = (
     LicenceRights,
     SourceDescriptor,
     SourceItem,
     SourceContribution,
-    CostEntry,
+    FactSubject,
+    IntelligenceFact,
+    KnowledgeRef,
+    IntelligenceSnapshot,
+    ConsideredOption,
+    ModelUse,
+    AgentDecision,
+    DecisionOutcome,
     TradingExperimentResult,
     PortfolioReport,
     CampaignParticipant,
@@ -234,6 +264,7 @@ DRAFT_V0: tuple[type[ContractModel], ...] = (
 
 __all__ = [
     "ALLOWED_MARGIN_MODES",
+    "BUDGET_ALERT_FRACTION",
     "COMPARED_APPROACHES",
     "DEFAULT_EVALUATION_WINDOWS",
     "DEMO_EXECUTION_ORIGINS",
@@ -255,6 +286,7 @@ __all__ = [
     "REAL_UNLOCK_ACKNOWLEDGEMENT",
     "XM_ORIGINS",
     "AccountSnapshot",
+    "AgentDecision",
     "Alert",
     "Approach",
     "AssetClass",
@@ -268,6 +300,7 @@ __all__ = [
     "CommandStatus",
     "ComplianceDecision",
     "ComplianceStatus",
+    "ConsideredOption",
     "ContractModel",
     "CostCategory",
     "CostEntry",
@@ -283,6 +316,7 @@ __all__ = [
     "DealKind",
     "DealReason",
     "DealRecord",
+    "DecisionOutcome",
     "EvaluationWindows",
     "ExecutionMode",
     "ExecutionOrigin",
@@ -292,6 +326,7 @@ __all__ = [
     "ExperimentResult",
     "ExperimentSpec",
     "ExpirationMode",
+    "FactSubject",
     "FillingMode",
     "FinancialCycle",
     "GlobalLossBudget",
@@ -302,11 +337,14 @@ __all__ = [
     "GuardianStatus",
     "Heartbeat",
     "HoldingRules",
+    "IntelligenceFact",
+    "IntelligenceSnapshot",
     "KillSwitchCommand",
     "KillSwitchLevel",
     "KillSwitchOrigin",
     "KillSwitchState",
     "KnowledgeEntry",
+    "KnowledgeRef",
     "LedgerEntry",
     "LedgerEntryKind",
     "LicenceRights",
@@ -320,9 +358,14 @@ __all__ = [
     "MandateLedgerState",
     "MandateLossConsumption",
     "MarginMode",
+    "ModelBudgetPolicy",
+    "ModelCallRecord",
+    "ModelCapabilities",
+    "ModelRegistry",
     "ModelRegistryEntry",
     "ModelRequest",
     "ModelResponse",
+    "ModelUse",
     "OrderCommand",
     "OrderType",
     "PortfolioReport",
@@ -363,6 +406,8 @@ __all__ = [
     "TargetEvent",
     "Tick",
     "TokenBucket",
+    "ToolCall",
+    "ToolSpec",
     "TradeIntent",
     "TradeRecord",
     "TradeStatus",
@@ -374,6 +419,7 @@ __all__ = [
     "Weekday",
     "campaign_refusals",
     "cumulative_net_loss",
+    "cutoff_precedes",
     "execution_origin_allowed",
     "global_loss_budget_change_is_tightening",
     "loss_budget_consumed",
