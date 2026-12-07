@@ -9,9 +9,9 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | Prompt | `prompts/CHANTIER-4-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-interface` |
 | Branche en cours | `lot4/jalon-4.1` (créée le 2026-12-06 par la coordination, réalignée sur `main` `f0f460a` le 2026-12-07 par avance rapide, sans commit propre) |
-| PR en cours | Aucune |
+| PR en cours | n°24 `lot4/jalon-4.1` vers `main` (2026-12-07), avec le job CI `ui` approuvé par la coordination ; **ne pas fusionner** avant les ajustements UX/UI demandés après la revue des captures |
 | Jalon en cours | 4.1 Squelette PWA et maquettes — **réalisé le 2026-12-07**, contrôles verts, commit local sur `lot4/jalon-4.1` ; ni push ni PR |
-| Prochain point d'arrêt | Revue du 4.1 par le propriétaire (galerie hors dépôt, `traderia-captures/jalon-4.1/index.html` dans le dossier Téléchargements du propriétaire) ; accord pour pousser la branche et ouvrir la PR |
+| Prochain point d'arrêt | Revue du 4.1 par le propriétaire (galerie hors dépôt, `traderia-captures/jalon-4.1/index.html` dans le dossier Téléchargements du propriétaire) et ses demandes d'ajustement ; validation du plan du 4.2 (`docs/ui/plan-jalon-4.2.md`) |
 
 ## Fait
 
@@ -160,5 +160,6 @@ Critères d'acceptation couverts : lot 4, « toutes les vues de REFERENCE §17, 
         binaire (non autorisé) ; emil-design-eng appliqué (courbes, durées, aucune animation au clavier).
 Questions : accord pour pousser lot4/jalon-4.1 et ouvrir la PR ? captures (5,9 Mo) versionnées dans docs/ui/captures
         ou gardées hors du dépôt ? job CI de l'interface à ajouter par la coordination.
-Suite : 4.2 API de lecture (dépend du jalon 1.2) ; en attendant, aucun travail hors maquettes.
+Suite : ajustements UX/UI après la revue ; puis 4.2 API de lecture (jalon 1.2 fusionné), plan proposé dans
+        docs/ui/plan-jalon-4.2.md, aucun code avant sa validation.
 ```
