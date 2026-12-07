@@ -8,10 +8,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-2-research-lab.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-lab` |
-| Branche en cours | `lot2/jalon-2.2`, depuis `origin/main` `b9027c5` ; **rien de validé (commit) ni poussé** |
-| PR en cours | aucune (PR 2.1 #13 fusionnée par le propriétaire, `e323b4e`) ; PR 2.2 après validation de la coordination |
-| Jalon en cours | 2.2 — registre permanent, migration `0002`, reproductibilité, bases du cycle de recherche |
-| Prochain point d'arrêt | Fusion de la PR #16 par le propriétaire ; validation du plan 2.3 (`docs/lab/jalon-2.3-plan.md`) avant tout code |
+| Branche en cours | `lot2/jalon-2.3`, depuis `origin/main` `f0f460a` (après la fusion de la PR #16) |
+| PR en cours | aucune ; PR 2.1 #13 et PR 2.2 #16 fusionnées par le propriétaire ; PR 2.3 à la fin du jalon |
+| Jalon en cours | 2.3 — moteur de backtest événementiel (`traderia.lab.backtest`), plan validé le 2026-12-07 |
+| Prochain point d'arrêt | PR 2.3 (revue de la coordination, CI, fusion par le propriétaire) ; suite complète annoncée à la coordination avant |
 
 ## Fait
 
@@ -68,7 +68,7 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 - 2026-12-07 : `docs/lab/interface-lot3.md` : `LabReadPort` **proposé**, en attente de la coordination et du
   propriétaire (règles R1, R2 : rien d'enregistré après l'instant lu ; questions ouvertes).
 
-## En cours (jalon 2.2)
+## Jalon 2.2 (terminé : PR #16 fusionnée par le propriétaire, `139f1b0`)
 
 - PR 2.2 : #16, périmètre validé par la coordination ; travaux validés par le propriétaire le 2026-12-07 sous
   réserve du rebase et de la CI finale ; **fusion par le propriétaire**. Aucune fusion par le chantier.
@@ -160,6 +160,12 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   d'évaluation, budgets par expérience, `CostEntry`, catégorie `LAB_KNOWLEDGE`. Lecture des connaissances et
   régimes selon la date de disponibilité **et** la date d'enregistrement. Budget d'une expérience jamais remis à
   zéro par un rejeu, une interruption ou un changement de modèle.
+- 2026-12-07 (validation du plan 2.3) : plan validé, option C confirmée, précision de l'ADR 0034 § 4 validée ;
+  moteur reproductible, rigoureux et extensible (unités de temps, spreads, commissions, glissement, swaps, marge,
+  tailles minimales, contraintes des instruments, ordres au marché et en attente, stops et objectifs, exécutions
+  partielles, données manquantes, scénarios réalistes et de stress) ; performances brutes, nettes et sous coûts
+  défavorables distinguées ; aucune caractéristique du courtier inventée ; architecture prête pour l'agent de
+  recherche ; interfaces coordonnées avec le chantier 3 ; ni FTMO, ni IA payante, ni fusion automatique, ni réel.
 - 2026-12-07 (suite) : après intégration de la 2.2, jalon 2.3 selon le prompt définitif ; avancer vers les
   composants concrets d'expérimentation, de backtest et d'évaluation scientifique ; préparer l'automatisation sans
   anticiper les jalons 2.4 à 2.6 ; premiers tests techniques sans MT5 ni fournisseur d'IA payant ; coordination des
