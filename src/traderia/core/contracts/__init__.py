@@ -163,7 +163,7 @@ from .portfolio import (
     campaign_refusals,
     mandate_comparability_differences,
 )
-from .sources import LicenceRights, SourceContribution, SourceDescriptor, SourceItem
+from .sources import LicenceRights, SourceContribution, SourceDescriptor, SourceFallback, SourceItem
 
 FROZEN_V1: tuple[type[ContractModel], ...] = (
     StrategyRef,
@@ -245,6 +245,7 @@ FROZEN_V1: tuple[type[ContractModel], ...] = (
 )
 DRAFT_V0: tuple[type[ContractModel], ...] = (
     LicenceRights,
+    SourceFallback,
     SourceDescriptor,
     SourceItem,
     SourceContribution,
@@ -395,6 +396,7 @@ __all__ = [
     "SizingRules",
     "SourceContribution",
     "SourceDescriptor",
+    "SourceFallback",
     "SourceItem",
     "SpreadSample",
     "StrategyHorizon",
