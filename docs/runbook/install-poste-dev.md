@@ -16,7 +16,8 @@ et la validation. Les commandes de vérification (lecture seule) peuvent être l
 | Terminal MetaTrader 5, MetaEditor | **Absents** |
 | GitHub CLI (`gh`), Gitleaks | **Installés le 2026-12-06** avec l'accord du propriétaire : gh 2.106.1, Gitleaks 8.29.1 (§2) |
 
-Conseils de ressources : tout installer sur C: (D: est plein) ; arrêter Docker Desktop hors des tests d'intégration ;
+Conseils de ressources : logiciels sur C: ; D: réservé aux données financières et aux sauvegardes (décision du
+propriétaire du 2026-12-07, 245 Go libres ce jour-là, plancher d'espace vérifié avant chaque écriture volumineuse) ; arrêter Docker Desktop hors des tests d'intégration ;
 ne lancer qu'un terminal MT5 à la fois sur le poste.
 
 ## 1. MetaTrader 5 et MetaEditor (démo seulement)
@@ -34,7 +35,12 @@ comptes de **démonstration** XM sont créés et utilisés.
 | Python du projet | `uv` avec CPython 3.13, extra `mt5` (`MetaTrader5`, `keyring`, `pywin32`, versions de `uv.lock`) | Déjà installé : `uv sync --locked --all-extras --group dev` |
 | Mots de passe des comptes de démo | Coffre-fort du projet (`traderia vault set`), saisie masquée par le propriétaire | Jamais dans un fichier, une configuration, un test, un journal ou la conversation |
 
-`C:\TraderIA` est hors du profil et hors de tout dépôt git. Tout s'installe sur C: (D: est plein).
+`C:\TraderIA` est hors du profil et hors de tout dépôt git. Les terminaux s'installent sur C: ; les données de marché
+vont sur D: (`D:\TraderIA-Data`).
+
+Avant toute connexion d'un terminal par le système : serveurs MCP internes désactivés (« Outils > Options », onglet
+« MCP », « Enable internal server » décoché dans le terminal et dans MetaEditor ; onglet « AI Assistant » : « Trading »
+désactivé). Ils exposent la gestion d'ordres en local, hors de la chaîne de contrôle (H-MT5-07, `xm-facts.md`).
 
 ### 1.2 Téléchargement et provenance
 

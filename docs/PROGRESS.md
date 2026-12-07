@@ -1,22 +1,23 @@
 # Avancement du projet
 
-À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). Mis à jour le 2026-12-07
-(PR n°16 à n°18 fusionnées ; `0002` appliquée à `traderia_dev` et périodes FTMO déclarées ; PR n°19 du jalon 3.1 en
-revue ; décisions du propriétaire sur la passerelle, le mode dégradé, les backtests et l'intégrité des statuts). L'état de chaque chantier est tenu dans
+À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). Mis à jour le 2026-12-07 en
+fin de journée (PR n°19 à n°21 fusionnées ; `0003` appliquée à `traderia_dev` en `OPERATIONAL` ; MT5 installé, comptes
+de démo A, B et C créés par le propriétaire, compte A connecté dans le terminal en couverture ; aucune connexion
+Python encore faite). L'état de chaque chantier est tenu dans
 `docs/chantiers/etat-chantier-N.md` ; la coordination le reporte ici.
 
 ## Où en est-on
 
 | Élément | État |
 | --- | --- |
-| Version | 0.3.0 ; jalons 1.0 à 1.3, **1.4 (parties A et B, PR n°14 et n°18)**, **2.1** (PR n°13) et **2.2** (PR n°16) fusionnés ; coordination fusionnée (PR n°8 à n°10, n°12, n°15, **n°17**) ; `main` = `f0f460a` |
-| CI de `main` | Verte sur `f0f460a` (après les PR n°16, n°17 et n°18), quatre contrôles verts sur le dernier commit de chaque PR. Suites rapportées par les chantiers avant fusion : 1249 réussis, 1 ignoré (PR n°16, `37641fd`) ; 1149 réussis, 1 ignoré, couverture 94,64 % (PR n°18). Sur `db2154f` (coordination) : 1057 réussis, 1 ignoré |
+| Version | 0.3.0 ; jalons 1.0 à 1.3, 1.4 (PR n°14 et n°18), 2.1 (PR n°13), 2.2 (PR n°16) et **3.1 (PR n°19)** fusionnés ; coordination fusionnée (PR n°8 à n°10, n°12, n°15, n°17, **n°20, n°21**) ; `main` = `c24b6ea` |
+| CI de `main` | Verte sur `c24b6ea` (après les PR n°19, n°20 et n°21), quatre contrôles verts sur chaque PR avant fusion. Suite locale de la PR n°21 : 1356 réussis, 1 ignoré, plus la garde des étiquettes XM corrigée ensuite (3/3) ; intégration PostgreSQL : 215 réussis |
 | Protection de `main` | Ensemble `main-protegee` : quatre contrôles requis (`quality` Linux et Windows, `secrets-scan`, `integration-pg`), PR obligatoire, branche à jour, ni force-push ni suppression |
-| Session de coordination | Dépôt principal ; branche **`coord/suivi-2026-12-07-b`** (ADR 0034 § 4 précisée, ADR 0036 point 9, décisions du propriétaire du 2026-12-07, suivi des migrations) ; ensuite la migration `0003` |
-| Chantiers | **Chantier 1** : 1.4 fusionné (PR n°14 et n°18 : traductions v2, reçus de provenance, ordonnancement selon le risque, réconciliation bloquante, budgets partagés) ; plan du 1.5 présenté au propriétaire ; `0004` revue, écrite après `0003`. **Chantier 2** : 2.2 fusionné (PR n°16) ; plan du 2.3 (moteur de backtest) **validé par le propriétaire**. **Chantier 3** : **PR n°19 (jalon 3.1)** ouverte : contrats `models` et `CostEntry` figés (ADR 0037), passerelle REST + `httpx`, budgets ; revue transversale faite ; `0005` réservée. **Chantier 4** : lancement préparé, au gré des ressources |
+| Session de coordination | Dépôt principal ; branche **`coord/suivi-2026-12-07-c`** (règle de numérotation des migrations, `0003` appliquée, constats MT5, séparation Parquet, revue de `0005`) |
+| Chantiers | **Chantier 1** : jalon 1.5 (collecte) validé et en cours ; drapeau `portable` et garde des ports MCP prêts en local ; marqueur d'environnement des racines Parquet et garde d'espace disque acceptés ; `0004` en développement contre `0003` ; première connexion en lecture seule au compte A **en attente du feu vert de la coordination**. **Chantier 2** : 2.3 (backtest) en cours ; `0006` en développement (barrière de validation, preuve de visibilité effective), créneau PostgreSQL accordé pour ses tests. **Chantier 3** : 3.1 fusionné ; cadrage du 3.2 et ADR 0038 validés par le propriétaire ; schéma `0005` revu avec demandes. **Chantier 4** : jalon 4.1 en cours (revue, captures, contrôle CI de l'interface à préparer) |
 | Visibilité | Dépôt **public**. Cible : GitHub Pro, puis dépôt privé ; aucun changement sans confirmation du propriétaire |
-| PostgreSQL 16 | Conteneur `traderia-pg16` (127.0.0.1:5434) ; **`traderia_dev` en révision `0002` depuis le 2026-12-07** (sauvegarde `D:\TraderIA-Sauvegardes\pg\traderia_dev-20261207T095456Z`, restaurée et comparée dans `traderia_restore_20261207`, conservée jusqu'à votre décision) ; déclarations FTMO enregistrées (3 équivalences, 2 expositions `DECLARED`) ; ordre suivant : `0003`, `0004`, `0005` (`COORDINATION.md` § 4) |
-| Prochain point d'arrêt | CI de la PR n°19, fusion par le propriétaire ; migration `0003` (coordination) ; déplacement de la vérification des statuts dans le noyau avec l'état d'intégrité dégradée (avant le 1.6) ; jalons 1.5, 2.3 et 3.2 après validation de leurs plans ; actions du propriétaire (MT5, compte de démo A, S2, clé : `docs/NEXT_STEPS.md`), **aucune n'est prouvée à ce jour** |
+| PostgreSQL 16 | Conteneur `traderia-pg16` (127.0.0.1:5434) ; **`traderia_dev` en révision `0003`, type `OPERATIONAL`, depuis le 2026-12-07** (contrôle de provenance préalable : tables gardées vides ; sauvegarde `D:\TraderIA-Sauvegardes\pg\traderia_dev-20261207T161354Z`, restaurée et comparée dans `traderia_restore_pre0003`) ; `traderia_restore_20261207` et `traderia_restore_pre0003` conservées jusqu'à votre décision ; suite : migrations dans l'ordre réel d'arrivée sur `main` (`COORDINATION.md` § 4) |
+| Prochain point d'arrêt | Désactivation des serveurs MCP internes de MT5 et MetaEditor par le propriétaire, coffre-fort (`xm-demo-a.password`, mot de passe investisseur de préférence) et `config/demo/accounts.yaml` remplis par le propriétaire, puis feu vert de la coordination au chantier 1 pour la première connexion Python en lecture seule au compte A ; PR des jalons 1.5, 2.3 (avec `0006`), 3.2 (avec `0005`) et 4.1 |
 | WSL2 | **Réglages validés appliqués le 2026-12-06** (6 Go, 4 processeurs, 2 Go d'échange, récupération graduelle) ; données PostgreSQL vérifiées identiques ; retour arrière : `install-poste-dev.md` §4 |
 | ADR récentes | 0031 à 0035 acceptées ; 0035 amendée le 2026-12-07 (§ 2.7) ; **0034 précisée le 2026-12-07** (§ 4 : exécution simulée d'un backtest) ; **0036** acceptée, points 6 à 8 et **point 9** (intégrité dégradée) ; **0037** (gel de `models`) dans la PR n°19 |
 
@@ -30,10 +31,10 @@ revue ; décisions du propriétaire sur la passerelle, le mode dégradé, les ba
 | 1.1 Configuration, coffre-fort, horloge, journaux, audit, CLI | Fusionné (PR n°6) ; S2 partiellement validée |
 | 1.2 Stockage | **Fusionné (PR n°7) — jalon clos** |
 | 1.3 Port courtier, double de test, provenance | **Fusionné (PR n°11, `81ec0c9`)** ; contrôles intégrés vérifiés sur `main` |
-| 1.4 Connecteur MT5 | **Fusionné** : partie A (PR n°14), partie B (PR n°18, `f0f460a`) ; première connexion en démo après l'installation de MT5 et votre accord |
+| 1.4 Connecteur MT5 | **Fusionné** : partie A (PR n°14), partie B (PR n°18, `f0f460a`) ; première connexion en lecture seule au compte A autorisée par le propriétaire le 2026-12-07, après vérification des prérequis |
 | 1.5 à 1.12 | Chantier 1 (worktree `tia-lot1`, `lot1/jalon-1.5`) ; plan du 1.5 (collecte) présenté au propriétaire |
 | Lot 2 (2.1 à 2.8) | Chantier 2 (worktree `tia-lab`) ; **2.1 et 2.2 fusionnés** (PR n°13 et n°16 ; `0002` appliquée) ; plan du 2.3 validé |
-| Lot 3 (3.1 à 3.8) | Chantier 3 (worktree `tia-intelligence`) ; **3.1 en revue (PR n°19)** ; cadrage du 3.2 (sources) après la fusion |
+| Lot 3 (3.1 à 3.8) | Chantier 3 (worktree `tia-intelligence`) ; **3.1 fusionné (PR n°19)** ; cadrage du 3.2 (sources financières) et ADR 0038 validés par le propriétaire ; `0005` (budgets d'IA) revue |
 | Lot 4 (4.1 à 4.7) | Chantier 4 (`lot4/jalon-4.1`, worktree `tia-interface`) ; démarrage progressif |
 | Lots 5 à 8 | Après les portes ; attribution : `docs/chantiers/COORDINATION.md` §1 |
 
@@ -247,6 +248,32 @@ revue ; décisions du propriétaire sur la passerelle, le mode dégradé, les ba
   - suite sans nouvelle revue générale : connecteur et collecte (chantier 1), backtest 2.3 (chantier 2), passerelle
     puis sources au 3.2 (chantier 3), interface au gré des ressources (chantier 4).
 
+- 2026-12-07 (après-midi), décisions du propriétaire :
+  - PR n°19, n°20 et n°21 intégrées après vérification de leurs quatre contrôles ;
+  - `traderia_dev` en `OPERATIONAL`, destinée aux véritables observations XM en démonstration, **sans aucune
+    autorisation de trading réel** ; tests et simulations sur des bases séparées ; aucun effacement ni changement
+    artificiel de provenance ;
+  - migrations développées indépendamment quand c'est possible, chaîne Alembic cohérente (une seule tête) avant
+    intégration et application ; numéros fixés par l'ordre réel d'arrivée sur `main` ;
+  - laboratoire : règle des coûts XM et exceptions prudentes (glissement, liquidité) validées ; option C et
+    visibilité après validation de transaction validées, avec **preuve de visibilité effective ou borne prudente
+    après validation** pour `0006`, et tests de transactions concurrentes, lentes, annulées et de lecture sur
+    instantané antérieur ;
+  - plans 1.5, 2.3, 3.2 (et ADR 0038) et orientation UX/UI du 4.1 validés ; contrôle CI dédié à l'interface à
+    préparer sans diminuer les contrôles existants ; binaire supplémentaire d'impeccable non autorisé (guides
+    utilisables) ;
+  - trois comptes de démo XM : A (MT5 Ultra Low Standard), B et C (MT5 Standard), 100 USD virtuels chacun, 300 USD au
+    total ; numéros de compte dans la configuration locale seulement ; mots de passe saisis par le propriétaire ;
+    aucun compte créé, supprimé ni modifié sans son accord ; Netting jamais accepté par changement de contrat ;
+  - première connexion Python **en lecture seule** au compte A autorisée après vérification des prérequis, mot de
+    passe investisseur de préférence, aucun ordre même en démonstration, aucune collecte volumineuse avant validation
+    du stockage et des migrations ;
+  - installation MT5 actuelle conservée jusqu'à la validation de l'instance portable dédiée
+    (`C:\TraderIA\terminals\xm-demo-a`, puis `-b` et `-c`) ; installation officielle XM en mode portable autorisée si
+    nécessaire ; serveurs MCP internes à désactiver par une méthode officielle ;
+  - D: réservé aux données financières et aux sauvegardes, protections contre la saturation ; aucun fichier personnel
+    supprimé, déplacé ni compressé ; `traderia_restore_20261207` conservée.
+
 ## Résultats de vérification réellement exécutés (poste Windows, 2026-12-06)
 
 Coordination, PR n°8 : quatre contrôles verts sur `14237ed` ; localement 584 réussis et 1 ignoré, ruff, mypy, 9
@@ -318,14 +345,20 @@ Voir `docs/NEXT_STEPS.md` pour l'ordre de traitement.
   les signatures est bloquant.
 - Mémoire du poste après WSL2 : Windows reste chargé (Chrome 6,5 Go, Claude 2,4 Go, VS Code 2 Go, WSL2 3,9 Go juste
   après les tests, réduit progressivement). Avec deux sessions de chantier, fermer les onglets et fenêtres inutiles.
-- Terminal MetaTrader 5 et MetaEditor non installés (constat du 2026-12-07 : ni `C:\TraderIA`, ni dossier
-  MetaTrader dans `Program Files`, ni `config/demo/accounts.yaml` ; procédure : `docs/runbook/install-poste-dev.md`
-  §1) ; S1, S3, V1 à V3 non exécutées ; hypothèses XM non vérifiées.
-- Contrats v2 : entre leur fusion et l'application de la migration `0003`, une ligne `SIMULATED` peut être écrite
-  dans la base de développement (déjà admis par la contrainte de la `0001`) ; aucune statistique ni certificat
-  n'existe encore pour la lire. La `0003` ferme ce point.
-- **Disque `D:` plein** (constat du 2026-12-07 : 99 Mo libres sur 932 Go). La sauvegarde de `traderia_dev` (140 Ko) y
-  est passée, mais toute sauvegarde plus volumineuse et les données de marché prévues sur `D:` (`D:\TraderIA-Data`)
-  échoueront. Choix du support et du ménage : décision du propriétaire ; rien n'a été supprimé.
+- **MT5 installé hors procédure** (constat du 2026-12-07) : installateur générique MetaQuotes dans
+  `C:\Program Files\MetaTrader 5`, build 6380, signature valide, **pas en mode portable** (données dans
+  `%APPDATA%`). Conservé par décision du propriétaire jusqu'à la validation de l'instance portable
+  `C:\TraderIA\terminals\xm-demo-a` ; le premier test de lecture vise cette installation (`portable: false`).
+- **Serveurs MCP internes de MT5 et MetaEditor actifs** (`127.0.0.1:22346` et `22345`) : chemin d'ordres local hors de
+  la chaîne de contrôle. Désactivation par le propriétaire (« Outils > Options > MCP », « Enable internal server »,
+  et « AI Assistant » : « Trading » désactivé) ; tout test de démo échoue tant qu'un de ces ports répond (garde du
+  chantier 1, H-MT5-07).
+- S1, S3, V1 à V3 non exécutées ; hypothèses XM non vérifiées par connexion Python (`xm-facts.md`).
+- Espace disque (2026-12-07, fin de journée) : D: 245 Go libres, C: 223 Go. D: est réservé aux données financières
+  et aux sauvegardes (décision du propriétaire). `D:\Téléchargements\Telegram Desktop` (93 Go) grossit encore ;
+  aucune suppression, ni déplacement, ni compression de fichier personnel. Garde d'espace (`DiskGuard`, plancher
+  20 Go) avant chaque lot d'écriture, compactage et sauvegarde : livrée avec le jalon 1.5.
+- Racines Parquet : aucune liaison au type d'environnement aujourd'hui ; marqueur `ENVIRONMENT.json` et refus par
+  provenance livrés avec le jalon 1.5 (`COORDINATION.md` § 4). Aucune racine opérationnelle n'existe encore.
 - Magasin Parquet (`storage/market.py`) : une barre relue avec d'autres valeurs est ignorée sans signalement ;
   correctif accordé au chantier 1 dans sa PR du 1.5 (conflit typé, jamais d'écrasement).

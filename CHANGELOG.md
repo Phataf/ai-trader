@@ -2,6 +2,15 @@
 
 ## [Non publié] — contrats v2 et décisions de statut signées
 
+- PR n°19 (jalon 3.1 : contrats `models` figés, passerelle de modèles), n°20 (coordination) et n°21 (migration
+  `0003`) fusionnées ; `main` = `c24b6ea`, CI verte.
+- `0003` appliquée à `traderia_dev` en `OPERATIONAL` après contrôle de provenance et sauvegarde restaurée et comparée.
+- Règle de numérotation des migrations : développement contre la tête de `main`, numéro fixé par l'ordre d'arrivée,
+  une seule tête Alembic avant fusion.
+- Constats MT5 du poste (build 6380, compte A en couverture sur `XMGlobal-MT5 9`) et serveurs MCP internes à
+  désactiver (H-MT5-07) consignés dans `xm-facts.md` ; séparation des racines Parquet par type d'environnement et
+  garde d'espace disque arrêtées pour le jalon 1.5.
+
 - PR n°16 (jalon 2.2 : registre du laboratoire, `0002`, instant d'enregistrement posé par la base), n°17
   (coordination) et n°18 (jalon 1.4 partie B) fusionnées ; `main` = `f0f460a`, CI verte.
 - `0002` appliquée à `traderia_dev` après sauvegarde vérifiée ; périodes exploitées par les études FTMO déclarées
