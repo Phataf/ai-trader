@@ -123,7 +123,7 @@ def test_migration_without_a_kind_fails_and_leaves_nothing(pg_db: PgTestDatabase
 
 def test_0003_goes_down_and_up_again(pg_db: PgTestDatabase) -> None:
     with pg_db.scratch() as engine:
-        migrate.upgrade(engine, environment_kind=OPERATIONAL)
+        migrate.upgrade(engine, "0003", environment_kind=OPERATIONAL)  # la 0003 elle-même, pas la tête de chaîne
         assert migrate.current_revision(engine) == "0003"
         migrate.downgrade(engine, "0002")
         with engine.connect() as connection:

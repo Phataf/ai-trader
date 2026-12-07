@@ -1,0 +1,258 @@
+# Moteur de backtest du laboratoire (jalon 2.3)
+
+Paquet `traderia.lab.backtest`. Moteur événementiel sur les barres du catalogue du laboratoire (Parquet lu par
+DuckDB) ou générées, sans MT5 ni modèle d'IA. Plan validé par le propriétaire le 2026-12-07 :
+`docs/lab/jalon-2.3-plan.md`.
+
+Un backtest mesure le passé avec une **exécution simulée**. Il n'est jamais une mesure XM de l'exécution, jamais une
+qualification prospective, et ses indicateurs restent descriptifs jusqu'à la validation statistique du jalon 2.4.
+
+## 1. Organisation
+
+| Module | Rôle |
+| --- | --- |
+| `feed` | séries de barres, agrégation vers des unités plus longues, vue arrêtée à l'instant (`MarketView`), lecture bornée du catalogue, trous de données |
+| `strategy` | interface `BacktestStrategy` : lit la vue et le livre (`BookView`), rend des `TradeIntent` et `ManagementIntent` |
+| `instruments` | paramètres d'instrument et de coûts **propres au laboratoire**, valeur par valeur sourcées |
+| `costs` | scénarios brut, réaliste et majorés |
+| `engine` | exécution simulée : ordres, stops serveur, tailles, marge, swaps, exécutions partielles, fin des données |
+| `records`, `metrics` | trades, sort des intentions, indicateurs en R et en monnaie, journal Parquet, empreinte des trades |
+| `runner` | expérience préenregistrée de bout en bout, liée au registre du jalon 2.2 |
+| `witnesses` | stratégies témoins (cassure, aléatoire) : outils de vérification, jamais des stratégies de la bibliothèque |
+
+Importations : ni `traderia.mt5`, ni `traderia.vault`, ni `traderia.control`, ni `traderia.models_gateway`
+(contrats `import-linter`). Toute modélisation du risque, du dimensionnement ou de la conformité est propre au
+laboratoire et n'est jamais présentée comme une décision du Risk Engine ou du Compliance Engine.
+
+## 2. Déroulement
+
+Pour chaque instant de clôture `c` de l'unité d'exécution, tous symboles confondus :
+
+1. pour chaque symbole dont une barre `[o, c)` se clôt à `c` :
+   - les ordres au marché et les fermetures décidés avant `o` s'exécutent à l'ouverture `o` ; sans barre avant
+     l'échéance de l'intention, l'intention expire (données manquantes) ;
+   - les ordres en attente actifs sont confrontés au plus haut et au plus bas de la barre ;
+   - les stops serveur et les objectifs des positions sont confrontés à la barre ;
+   - les swaps des positions restées ouvertes sont comptés aux passages de jour de la barre ;
+2. l'équité est marquée aux clôtures (perte maximale depuis un sommet) ;
+3. la stratégie reçoit la vue arrêtée à `c` et rend ses intentions, **datées de `c`**.
+
+## 3. Aucune information future
+
+- Une barre n'est connue qu'à sa clôture (`available_at`, comme dans le magasin de marché) ; une série refuse une
+  disponibilité antérieure à la clôture (`LookAheadError`).
+- La vue ne rend que les barres closes à son instant. Une barre d'une unité plus longue, agrégée depuis l'unité
+  d'exécution, n'est connue qu'à la fin de sa période, même s'il y manque des barres.
+- Une intention datée d'un autre instant que la décision arrête l'exécution (`LookAheadError`) ; une intention rendue
+  deux fois, ou sous une autre référence de stratégie, aussi.
+- Tests dédiés (`tests/unit/test_lab_backtest_lookahead.py`) :
+  - données piégées : prix multipliés après une coupure ;
+  - futur remplacé par une autre trajectoire ;
+  - dans les deux cas, aucune intention antérieure à la coupure ne change, pour les deux témoins ;
+  - stratégie espion : rien n'est lu au-delà de l'instant ;
+  - lecture du catalogue bornée aux barres entièrement comprises dans la fenêtre.
+
+## 4. Exécution simulée : règles prudentes
+
+L'ordre des prix dans une barre est inconnu (H-BT-05). Les règles choisissent toujours l'issue la moins favorable.
+
+- Prix : barres en cours acheteur (bid), cours vendeur = bid + spread × point (H-BT-01). Achat au vendeur, vente à
+  l'acheteur ; un stop d'achat se déclenche sur le bid, un stop de vente sur le vendeur.
+- Stop et objectif touchés dans la même barre : le stop d'abord.
+- Un ordre en attente exécuté dans une barre peut y être stoppé, jamais y atteindre son objectif. Un ordre au marché,
+  exécuté à l'ouverture, peut atteindre les deux (le stop d'abord).
+- Écart d'ouverture au-delà du stop : exécution à l'ouverture, moins le glissement.
+- Ordres limite et objectifs au prix demandé, sans amélioration.
+- Ordres au marché, ordres stop et stops serveur avec glissement défavorable.
+- Prix d'exécution non arrondis au tick.
+- Ordres en attente : refusés s'ils sont du mauvais côté du marché ou plus proches que la distance minimale. Placés à
+  la barre suivante si la commande n'est pas échue, actifs jusqu'à `pending_expires_at` (jamais d'ordre sans
+  échéance).
+- Stops : un stop ne s'élargit jamais. Une demande d'élargissement est refusée et consignée
+  (`REFUSED_STOP_WIDENING`) ; un rapprochement est appliqué s'il respecte la distance minimale.
+- Fermetures et fermetures partielles à l'ouverture suivante. Le volume fermé et le volume restant respectent le
+  minimum.
+- Fin des données : les positions ouvertes sont fermées à la dernière clôture (`END_OF_DATA`, comptées à part) et les
+  ordres en attente annulés. Aucune fin de période ne ferme une position d'elle-même (règle absolue 12).
+
+### Dimensionnement simulé (`SizingPolicy`)
+
+- Le risque est fixe sur le capital de dimensionnement : le solde réalisé, plafonné par `sizing_capital_cap`. Le
+  capital de référence est de 100 USD.
+- La fraction vaut celle souhaitée par l'intention, sinon la fraction par défaut, toujours plafonnée par la fraction
+  maximale.
+- Le volume est calculé à l'exécution (distance au stop réelle) :
+  - arrondi vers le bas au pas ;
+  - refusé sous le minimum ;
+  - plafonné au maximum ;
+  - réduit par la liquidité déclarée : exécution partielle, le reste est annulé.
+- La marge totale reste au plus à 50 % de l'équité (plafond non réglable au-delà).
+- Le risque ne monte jamais pour rattraper une perte : il suit le solde.
+
+## 5. Coûts et niveaux de performance
+
+| Niveau | Où | Contenu |
+| --- | --- | --- |
+| Brut | `metrics["gross"]` | aucun coût : spread nul, ni commission, ni glissement, ni swap. Mesure du signal seul, jamais un résultat atteignable |
+| Net | `cost_scenarios` `REALISTIC` | coûts estimés par les paramètres d'instrument |
+| Coûts défavorables | `SPREAD_STRESS`, `COST_MARKUP`, `COMBINED_STRESS` | spreads × 1,5 au moins ; tous les coûts + 25 % au moins (spread, commission, glissement, swap débiteur ; un swap créditeur est diminué d'autant, jamais inversé) ; les deux |
+
+- Chaque scénario est une simulation complète. Un spread plus large peut déclencher un stop plus tôt ou laisser un
+  ordre limite non exécuté. La stratégie ne voit jamais les coûts.
+- Spread appliqué : celui de la barre, au moins le plancher des paramètres, multiplié et majoré selon le scénario.
+- Commission à l'ouverture et à la fermeture.
+- Swap en points par lot et par nuit, au passage de jour, du lundi au vendredi, triple le jour déclaré (H-BT-04).
+- Pour une sortie dans la barre, un débit est compté, jamais un crédit. Pour une entrée dans la barre par un ordre en
+  attente, aucun crédit n'est compté.
+
+## 6. Paramètres d'instrument (`InstrumentParameters`)
+
+Type **propre au laboratoire**, jamais une `SymbolSpec`, jamais étiqueté XM (plan 2.3, condition 2). Chaque valeur
+est un `Sourced` (valeur, provenance, référence) :
+
+- `DECLARED_ASSUMPTION` : hypothèse déclarée pour un test technique, avec sa justification ; jamais présentée comme
+  une observation du courtier. Les champs déclarés sont rappelés dans chaque résultat (`metrics["instruments"]`) et
+  dans son analyse.
+- `XM_SYMBOL_SPEC` : lue dans une `SymbolSpec` `XM_DEMO` (`from_symbol_spec`).
+- `XM_MEASURED_COSTS` : coût mesuré en démo (`MeasuredXmCosts`).
+
+Règles :
+
+- Sur un historique XM (provenance `XM_DEMO`, ou source `xm-…`), règle précisée par la coordination le 2026-12-07
+  (`check_parameters_for_origin`) :
+  - tirées de la `SymbolSpec` `XM_DEMO` ou des mesures, **sans repli déclaré** : caractéristiques du contrat, pas et
+    bornes de volume, distance minimale des stops, commission, taux de marge, passage de jour, swaps, plancher de
+    spread. Le spread de chaque barre vient des données XM de la période backtestée ;
+  - **déclarables tant qu'aucune mesure n'existe** : les seules valeurs propres à l'exécution
+    (`EXECUTION_ONLY_FIELDS` : glissement, liquidité par exécution), qu'aucune `SymbolSpec` ne donne. Une hypothèse
+    est déclarée explicitement, versionnée avec les paramètres et prudente ;
+  - dès qu'une mesure XM_DEMO existe (`BacktestRequest.xm_measurements`), une hypothèse plus favorable qu'elle est
+    refusée (`execution_prudence_issues`) : glissement plus faible, liquidité plus grande ou illimitée ;
+  - le résultat porte `metrics["execution_costs"]` : `MEASURED` (aucune valeur déclarée), `PARTIALLY_DECLARED`
+    (historique XM avec des hypothèses d'exécution) ou `DECLARED` (aucune valeur XM : données simulées), avec
+    `metrics["declared_values"]` (valeurs et justifications) et `metrics["xm_measurement_references"]`.
+  - **échec fermé** (H-BT-07) : avec une valeur d'exécution déclarée sur historique XM, la demande fournit soit la
+    dernière mesure XM_DEMO (`xm_measurements`), soit la déclaration explicite et vérifiable qu'aucune n'existe
+    (`xm_measurement_absences`, `NoXmMeasurement` : source de mesures consultée, version ou date, et instant de la
+    consultation, jamais postérieur à l'exécution). Ni l'une ni l'autre, ou les deux : refus avant tout effet. Le
+    silence ne vaut jamais absence de mesure ;
+  - `metrics["execution_prudence"]` : `VERIFIED` (hypothèses jugées contre une mesure), `UNVERIFIED` (absence de
+    mesure déclarée) ou `NOT_APPLICABLE` (aucune valeur d'exécution déclarée sur historique XM). Un résultat
+    `UNVERIFIED` reste **exploratoire** : le registre refuse de l'enregistrer comme conclusion (`SUPPORTED` ou
+    `NOT_SUPPORTED`) d'une affirmation `MARKET` (`conclusion_refusals`, `PgLabRegistry.record_result` ; contrainte de
+    la base avec la migration `0006`) tant qu'il n'est pas recalculé avec une mesure. Il ne fonde ni une
+    connaissance `MARKET` confirmée ni un modèle de régime validé : chaque expérience citée a un résultat non
+    invalidé `SUPPORTED` de prudence vérifiée (`knowledge_refusals`, `regime_refusals` ; base au jalon 2.4).
+  Tant que la commission, la marge et le passage de jour XM ne sont pas mesurés (chantier 1), aucun backtest ne
+  tourne sur un historique XM.
+- Seul le mode de swap en points est converti ; les autres sont refusés, jamais devinés.
+- Une hypothèse déclarée est au moins aussi prudente que la dernière mesure XM quand elle existe (`prudence_issues`).
+- Aucune valeur n'est tirée des données FTMO (source abandonnée).
+- Les paramètres sont versionnés. Leur empreinte entre dans `ExperimentSpec.cost_assumptions`
+  (`cost_assumptions_text`), donc dans `spec_sha256`. Le moteur refuse de tourner avec d'autres paramètres que ceux
+  de la spécification.
+
+### Hypothèses d'exécution et caractéristiques observées chez XM
+
+Un backtest **n'observe jamais** une exécution XM : chaque exécution est simulée (`execution_kind =
+SIMULATED_BACKTEST`). Le résultat sépare ce qui vient du moteur, ce qui est déclaré et ce qui vient de XM :
+
+- `metrics["execution_basis"]` (`execution_basis`) :
+  - `fill_prices`, `gap_fills`, `data_gaps`, `partial_fills` : `ENGINE_ASSUMPTION` avec l'hypothèse nommée (prix des
+    barres, ordre des prix dans la barre défavorable, exécution à l'ouverture au-delà du niveau, rien dans un trou,
+    volume plafonné par la liquidité et reste annulé) ;
+  - `per_symbol` : provenance de chaque valeur d'exécution, `slippage_points`, `liquidity_lots_per_fill`
+    (`UNBOUNDED_ASSUMPTION` si absente : une liquidité illimitée est aussi une hypothèse), `spread_floor_points`,
+    `contract` : `DECLARED_ASSUMPTION`, `XM_SYMBOL_SPEC` ou `XM_MEASURED_COSTS` ;
+  - `xm_observed_fills = 0`, toujours.
+- `metrics["execution_counts"]` (dans chaque scénario), nombre d'exécutions qui dépendent d'une hypothèse du moteur :
+  - `gap_fills` : stop ou ordre stop exécuté à une ouverture au-delà de son niveau ;
+  - `fills_after_data_gap` : exécution à la première barre après un trou (reprise de séance, données manquantes),
+    période où la liquidité réelle est la plus incertaine ;
+  - `liquidity_capped_fills` : exécution partielle due à la liquidité déclarée ou mesurée.
+
+Ces compteurs disent **où** le résultat dépend des hypothèses : un résultat dont les gains viennent des exécutions
+après un trou ou des exécutions partielles est fragile tant que ces conditions ne sont pas mesurées chez XM. Aucune
+période de « liquidité faible » n'est inventée : le moteur ne la connaît que par les trous des données et par la
+liquidité déclarée ou mesurée.
+
+**Types de compte XM.** Le compte de démonstration A est Ultra Low Standard, B et C sont Standard (propriétaire,
+2026-12-07). Leurs conditions d'exécution diffèrent (spreads, commissions, symboles). Une mesure XM ne vaut que pour
+le type de compte où elle a été prise ; deux résultats ne se comparent scientifiquement que sur le même type de
+compte, ou avec la différence déclarée comme variable de l'expérience. Le type de compte entrera dans les mesures
+lues par le futur `MeasuredCostsReadPort` (ticket, chantier 1) et dans les paramètres d'instrument ; d'ici là, aucune
+caractéristique d'un type de compte n'est supposée.
+
+## 7. Hypothèses nommées
+
+| Code | Hypothèse | Effet |
+| --- | --- | --- |
+| H-BT-01 | Barres en cours acheteur ; vendeur = bid + spread × point ; le spread de la barre vaut pour toute la barre | prix d'exécution et déclenchements |
+| H-BT-02 | `tick_value` en devise du compte, constant sur la période (taux de conversion figé) | gains, risque, marge |
+| H-BT-03 | Marge d'un lot = prix × `margin_rate` × `tick_value` / `tick_size` | contrôle de marge |
+| H-BT-04 | Swap au passage de jour `rollover_utc_minute` (UTC), lundi à vendredi, triple le jour déclaré | swaps |
+| H-BT-05 | Ordre des prix dans une barre inconnu : règles prudentes du § 4 | stops, objectifs, ordres en attente |
+| H-BT-06 | Unités agrégées alignées sur l'époque UTC, journée de 0 h à 24 h UTC (le jour du serveur XM peut différer) | barres des unités plus longues |
+| H-BT-07 | La dernière mesure XM_DEMO des coûts, ou la déclaration vérifiable de son absence, est fournie par l'appelant (`xm_measurements`, `xm_measurement_absences`) ; le silence est refusé. Le laboratoire n'a pas encore de lecteur des mesures du chantier 1 (port `MeasuredCostsReadPort` prévu). Leurs empreintes entrent dans la configuration de reproductibilité | prudence des hypothèses d'exécution ; résultat `UNVERIFIED` exploratoire |
+
+Elles valent pour les tests techniques. Les réponses XM (spread par barre, jour du serveur, passage de jour) iront
+dans `docs/runbook/xm-facts.md` quand le chantier 1 les mesurera.
+
+## 8. Expérience de bout en bout (`run_backtest_experiment`)
+
+Ordre imposé :
+
+1. `check_request` vérifie la demande et refuse avant tout effet :
+   - spécification `STRATEGY_BACKTEST` préenregistrée, `spec_sha256` recalculé ;
+   - jamais de qualification prospective ;
+   - scénarios majorés présents ;
+   - paramètres d'instrument identiques à ceux de la spécification ;
+   - stratégie exécutée identique à celle de la spécification ;
+   - phase cohérente avec le but : une confirmation lit son seul segment scellé, une exploration ne le lit jamais ;
+   - sources de prix et provenances des paramètres.
+2. Exécution consignée (`ResearchRun`), avec ses empreintes de reproductibilité (commit, état de l'arbre, verrou des
+   dépendances, configuration, jeux, graine).
+3. Exposition des données consignée **avant** toute lecture (`DataExposure`, rôle `EXPLORATION` ou `CONFIRMATION`,
+   jeux et ancêtres, instruments). Si elle est refusée : résultat `ABORTED`, rien n'est lu.
+4. Lecture de la seule fenêtre permise :
+   - exploration : `[split.start, split.validation_end)` ;
+   - confirmation : `[split.validation_end, split.end)`, sans préchauffage antérieur (le walk-forward relève du
+     jalon 2.4).
+5. Simulations brute, réaliste et majorées, chacune avec une stratégie neuve et la graine de l'expérience. Journal
+   Parquet par scénario, cité avec son empreinte dans `artifacts`.
+6. Résultat consigné, quel qu'il soit. Une interruption donne un résultat `ABORTED` (segment scellé compté comme
+   ouvert en confirmation), puis l'erreur remonte : aucune exécution ne reste ouverte.
+
+Le résultat distingue la provenance des données de marché et la nature de l'exécution (ADR 0034 § 4 précisée) :
+
+- `data_origins` : provenance des seuls jeux de données (un backtest sur `XM_DEMO` rend `(XM_DEMO,)`). L'étiquette
+  `SIMULATED` des intentions n'y entre jamais.
+- `metrics["execution_kind"] = "SIMULATED_BACKTEST"` et `metrics["market_data_origins"]`.
+- L'analyse dit « mesure du passé, jamais une qualification prospective ».
+- `decision = "INCONCLUSIVE"` jusqu'au jalon 2.4.
+- `metrics["trades_sha256"]` (dans chaque scénario) fige les trades : un rejeu doit les redonner exactement
+  (`replay_check` du jalon 2.2).
+
+Les intentions d'un backtest restent en mémoire : jamais écrites dans une base opérationnelle.
+
+## 9. Préparation de l'automatisation (jalons 2.4 à 2.6)
+
+Une expérience est entièrement décrite par des données (`BacktestRequest`) :
+
+- spécification préenregistrée ;
+- fabrique de stratégie et configuration ;
+- paramètres d'instrument ;
+- unité d'exécution ;
+- dimensionnement ;
+- phase.
+
+Le registre est injecté (`ExperimentRecorder`, fourni par `PgLabRegistry`). L'exécution n'a aucun effet hors du
+registre et du répertoire des journaux. L'agent de recherche pourra composer ces demandes ; la boucle elle-même
+(hypothèses, variantes, budgets) relève des jalons 2.4 à 2.6.
+
+## 10. Limites connues
+
+- Barres seulement : pas de ticks, pas de spread intrabarre.
+- Une seule unité d'exécution par expérience ; les autres unités sont agrégées.
+- Aucun appel de marge en cours de position (chaque position a un stop serveur, la marge est contrôlée à l'ouverture).
+- Conversion de devise figée (H-BT-02).

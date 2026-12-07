@@ -43,6 +43,7 @@ from traderia.core.contracts.lab import (
     RegimeState,
     StrategySpec,
     StrategyStatusChange,
+    weakest_origin,
 )
 from traderia.core.signing import open_envelope, seal
 from traderia.lab.registry import (
@@ -52,6 +53,7 @@ from traderia.lab.registry import (
     ExposureRefusedError,
     InstrumentEquivalence,
     InstrumentRef,
+    LabRegistryError,
     OwnerDecisionRefusedError,
     PgLabRegistry,
     RegistryRefusedError,
@@ -915,3 +917,76 @@ def test_the_ai_trader_reads_knowledge_and_regimes_only(world: Lab, db: Any) -> 
         assert connection.execute(text("SELECT count(*) FROM lab.knowledge_revisions")).scalar_one() == 1
     with pytest.raises(DBAPIError, match="permission denied"), agent.connect() as connection:
         connection.execute(text("SELECT count(*) FROM lab.experiments"))
+
+
+# --- preuves d'une connaissance MARKET confirmée et d'un régime validé (coordination, 2026-12-07) ---------------------
+
+
+def concluded(world: Lab, decision: str) -> ExperimentSpec:
+    spec = world.experiment()
+    run = world.run(spec)
+    world.registry.record_exposure(world.exposure(spec, run, role="EXPLORATION"))
+    world.result(spec, run, decision=decision)
+    return spec
+
+
+def test_confirmed_market_knowledge_and_validated_regimes_need_a_supported_verified_result(world: Lab, db: Any) -> None:
+    refuted = concluded(world, "NOT_SUPPORTED")
+    supported = concluded(world, "SUPPORTED")
+    at = T0 + timedelta(hours=3)
+
+    def entry(*cited: ExperimentSpec) -> Any:
+        ids = tuple(spec.experiment_id for spec in cited)
+        return knowledge(status="SUPPORTED", revision=1, created_at=at, updated_at=at, evidence_experiment_ids=ids)
+
+    with pytest.raises(LabRegistryError, match="aucun résultat non invalidé SUPPORTED"):
+        world.registry.add_knowledge(entry(supported, refuted))
+    with db.as_role("tia_lab").connect() as connection:  # refus en fin de transaction : rien n'est resté
+        assert connection.execute(text("SELECT count(*) FROM lab.knowledge_revisions")).scalar_one() == 0
+        assert connection.execute(text("SELECT count(*) FROM lab.knowledge_evidence")).scalar_one() == 0
+    world.registry.add_knowledge(entry(supported))
+
+    with pytest.raises(LabRegistryError, match="aucun résultat non invalidé SUPPORTED"):
+        world.registry.add_regime_state(regime(validation="VALIDATED", experiment_id=refuted.experiment_id))
+    world.registry.add_regime_state(regime(validation="VALIDATED", experiment_id=supported.experiment_id))
+
+
+def test_an_unverified_result_is_refused_as_a_market_conclusion_before_any_write(world: Lab) -> None:
+    spec = world.experiment()
+    run = world.run(spec)
+    world.registry.record_exposure(world.exposure(spec, run, role="EXPLORATION"))
+    unverified = {"metrics": {"execution_prudence": "UNVERIFIED"}}
+    for decision in ("SUPPORTED", "NOT_SUPPORTED"):
+        with pytest.raises(LabRegistryError, match="aucune conclusion MARKET"):
+            world.result(spec, run, decision=decision, **unverified)
+    world.result(spec, run, decision="INCONCLUSIVE", **unverified)
+    assert [r.decision for r in world.registry.results(spec.experiment_id)] == ["INCONCLUSIVE"]
+
+
+def test_the_database_refuses_an_unverified_market_conclusion_written_directly(world: Lab, db: Any) -> None:
+    """Contrainte ``CHECK`` de la migration 0006 sur ``lab.results`` : insertion brute en ``tia_lab``, sans la règle
+    Python (``conclusion_refusals``) ; un résultat de prudence non vérifiée reste consigné s'il ne conclut pas
+    (``INCONCLUSIVE`` : les expériences inconclusives sont conservées)."""
+    spec = world.experiment()
+    run = world.run(spec)
+    world.registry.record_exposure(world.exposure(spec, run, role="EXPLORATION"))
+    base = result_data(
+        experiment_id=spec.experiment_id,
+        claim=spec.claim,
+        completed_at=T0 + timedelta(hours=2),
+        reproducibility={**REPRO, "spec_sha256": spec.spec_sha256},
+    )
+    assert spec.claim == "MARKET"
+    lab_role = db.as_role("tia_lab")
+
+    def item(decision: str, prudence: str) -> tuple[ExperimentResult, dict[str, Any]]:
+        result = ExperimentResult.model_validate(
+            {**base, "result_id": uuid4(), "decision": decision, "metrics": {"execution_prudence": prudence}}
+        )
+        return result, {"run_id": run.run_id, "data_origin": weakest_origin(result.data_origins).value}
+
+    for decision in ("SUPPORTED", "NOT_SUPPORTED"):
+        result, extra = item(decision, "UNVERIFIED")
+        assert "market_conclusion_needs_verified_prudence" in refusal(lab_role, "results", result, extra)
+    result, extra = item("INCONCLUSIVE", "UNVERIFIED")
+    raw(lab_role, "results", result, extra)

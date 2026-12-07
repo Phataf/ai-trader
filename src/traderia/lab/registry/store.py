@@ -37,6 +37,7 @@ from traderia.core.ids import uuid7
 from traderia.observability.logging import get_logger
 
 from .canonical import spec_digest, unsigned_canonical_json, unsigned_canonical_value
+from .conclusions import conclusion_refusals, knowledge_refusals, regime_refusals
 from .errors import LabRegistryError
 from .exposure import (
     DataExposure,
@@ -360,6 +361,10 @@ class PgLabRegistry:
         self._write(lambda c: insert_row(c, "data_exposures", exposure, values))
 
     def record_result(self, result: ExperimentResult, run_id: UUID | None) -> None:
+        """Consigne un résultat ; une conclusion refusée (``conclusion_refusals``) ne s'écrit pas."""
+        refusals = conclusion_refusals(result)
+        if refusals:
+            raise LabRegistryError(" ; ".join(refusals))
         extra = {"run_id": run_id, "data_origin": _weakest(result.data_origins)}
         self._write(lambda c: insert_row(c, "results", result, extra))
 
@@ -486,7 +491,17 @@ class PgLabRegistry:
 
     # --- mémoire et régimes -----------------------------------------------------------------------------------------
 
+    def _cited_results(self, connection: Connection, experiment_ids: Iterable[UUID]) -> list[ExperimentResult]:
+        rows = connection.execute(
+            text("SELECT payload FROM lab.results WHERE experiment_id = ANY(:ids)"), {"ids": list(experiment_ids)}
+        )
+        return [ExperimentResult.model_validate_json(row.payload) for row in rows]
+
     def add_knowledge(self, entry: KnowledgeEntry) -> None:
+        """Ajoute une révision. Une connaissance ``MARKET`` confirmée exige, pour chaque expérience citée, un résultat
+        non invalidé ``SUPPORTED`` de prudence vérifiée (``knowledge_refusals``), lu dans la même transaction après
+        les règles de la base ; un refus annule tout."""
+
         def action(connection: Connection) -> None:
             extra = {"data_origin": _weakest(entry.data_origins)}
             insert_row(connection, "knowledge_revisions", entry, extra)
@@ -497,8 +512,21 @@ class PgLabRegistry:
                     ),
                     {"k": entry.knowledge_id, "r": entry.revision, "e": experiment_id},
                 )
+            refusals = knowledge_refusals(entry, self._cited_results(connection, entry.evidence_experiment_ids))
+            if refusals:
+                raise LabRegistryError(" ; ".join(refusals))
 
         self._write(action)
 
     def add_regime_state(self, state: RegimeState) -> None:
-        self._write(lambda c: insert_row(c, "regime_states", state))
+        """Ajoute un état. Un modèle validé exige un résultat non invalidé ``SUPPORTED`` de prudence vérifiée de son
+        expérience (``regime_refusals``) ; un refus annule tout."""
+
+        def action(connection: Connection) -> None:
+            insert_row(connection, "regime_states", state)
+            cited = () if state.experiment_id is None else (state.experiment_id,)
+            refusals = regime_refusals(state, self._cited_results(connection, cited))
+            if refusals:
+                raise LabRegistryError(" ; ".join(refusals))
+
+        self._write(action)

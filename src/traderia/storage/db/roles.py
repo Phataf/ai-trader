@@ -210,6 +210,30 @@ LAB_AGENT_READABLE: Final[tuple[str, ...]] = ("knowledge_revisions", "knowledge_
 LAB_OPS_INSERT: Final[tuple[str, ...]] = ("strategy_status_changes", "strategy_status_evidence")
 
 
+# --- visibilité après validation (migration 0006, jalon 2.3) ---------------------------------------------------------
+# Une marque par révision de connaissance et par état de régime, posée au moment de la validation de la transaction
+# qui l'écrit (docs/lab/registre-schema-0006.md). Lisibles comme la table marquée ; aucun droit d'insertion.
+LAB_VISIBILITY_TABLES: Final[Mapping[str, str]] = {
+    "knowledge_visibility": "knowledge_revisions",
+    "regime_visibility": "regime_states",
+}
+# Barrière de validation : verrou consultatif à deux clés int4 (espace distinct des clés bigint des autres verrous du
+# registre). Les écrivains le prennent en partage avant de poser la marque et le gardent jusqu'à la fin de leur
+# transaction, rendue visible avant la libération ; une lecture le prend en exclusif dans une transaction courte avant
+# de lire. Toute valeur différente casserait la preuve de visibilité : constante figée, lue par la migration 0006 et
+# par la lecture PostgreSQL.
+LAB_COMMIT_FENCE: Final[tuple[int, int]] = (20261207, 6)
+# Attente maximale de la barrière, d'un côté comme de l'autre : au-delà, l'écrivain annule toute sa transaction (aucune
+# ligne sans marque) et la lecture échoue fermée.
+LAB_FENCE_LOCK_TIMEOUT: Final = "5s"
+# Délais du rôle tia_lab dans la base (migration 0006) : une transaction du laboratoire reste courte.
+LAB_ROLE_TIMEOUTS: Final[Mapping[str, str]] = {
+    "idle_in_transaction_session_timeout": "30s",
+    "statement_timeout": "60s",
+    "lock_timeout": "10s",
+}
+
+
 def lab_select_roles(table: str) -> tuple[str, ...]:
     roles = ("tia_lab", "tia_ops", "tia_ui")
     return (*roles, "tia_agent") if table in LAB_AGENT_READABLE else roles
