@@ -100,6 +100,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   (collecte et coûts, vers 1.7 ou 1.8). Fournisseur des données : **chantier 1**. Planification par la coordination
   quand ces tables existeront. Il remplacera la mesure fournie par l'appelant (H-BT-07) ; d'ici là, l'échec fermé et
   le statut `UNVERIFIED` couvrent le manque.
+- 2026-12-07, **règle des preuves dans la base** (coordination), jalon **2.4** : la règle de `knowledge_refusals` et
+  `regime_refusals` (chaque expérience citée par une connaissance `MARKET` confirmée ou un régime validé a un résultat
+  non invalidé `SUPPORTED` de prudence vérifiée) devient un déclencheur de la base, avec les statistiques, quand la
+  règle de preuve est formalisée. D'ici là, le contrôle Python du registre s'applique (même transaction).
 
 ## Décisions de la coordination (jalon 2.3)
 
@@ -129,6 +133,14 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   déclaration explicite et vérifiable de son absence (source consultée, instant), jamais le silence ;
   `metrics["execution_prudence"] = "UNVERIFIED"` dans le second cas, résultat exploratoire, aucune conclusion
   `MARKET` (`SUPPORTED`) avant un recalcul avec une mesure (refus du registre). Fait.
+- 2026-12-07 : (a) contrainte `CHECK` sur `lab.results` dans `0006` (`ALTER TABLE ... ADD CONSTRAINT`) : aucune
+  décision qui conclut (`SUPPORTED`, `NOT_SUPPORTED`) pour une affirmation `MARKET` de prudence `UNVERIFIED` ; test
+  sur base jetable par insertion brute en `tia_lab` ; à décrire dans `registre-schema-0006.md`. À faire avec `0006`.
+  (b) côté Python dès la 2.3 : connaissance `MARKET` confirmée et régime validé refusés sans résultat non invalidé
+  `SUPPORTED` de prudence vérifiée pour chaque expérience citée (`PgLabRegistry.add_knowledge`,
+  `add_regime_state`, lecture des résultats dans la même transaction après les règles de la base). Fait ; la règle
+  de `conclusion_refusals` couvre aussi `NOT_SUPPORTED`. `MemoryRecorder` n'écrit ni connaissances ni régimes : il
+  applique `conclusion_refusals`. Base : ticket 2.4.
 
 ## Jalon 2.2 (terminé : PR #16 fusionnée par le propriétaire, `139f1b0`)
 
@@ -266,6 +278,12 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 
 ## Résultats de tests réellement exécutés
 
+- 2026-12-07 (jalon 2.3, preuves des connaissances et régimes), Windows 10, Python 3.13 :
+  `tests/unit/test_lab_conclusions.py` et `tests/unit/test_lab_backtest_xm.py` → 12 réussis ;
+  `uv run pytest -m "not demo and not integration"` → **1229 réussis, 1 ignoré** (`test_vault.py:37`) ; ruff, format,
+  `mypy` strict (204 fichiers) et `lint-imports` propres. Deux tests d'intégration ajoutés à
+  `tests/integration/test_lab_registry_rules.py` (connaissances et régimes ; résultat `UNVERIFIED` refusé)
+  **écrits, non exécutés** : créneau PostgreSQL à demander à la coordination.
 - 2026-12-07 (jalon 2.3, H-BT-07 en échec fermé, refus de conclusion `UNVERIFIED`), Windows 10, Python 3.13 :
   `tests/unit/test_lab_backtest_xm.py` → 9 réussis ; `uv run pytest -m "not demo and not integration"` →
   **1226 réussis, 1 ignoré** (`test_vault.py:37`) ; `ruff check .` et `ruff format --check .` propres ; `mypy` strict

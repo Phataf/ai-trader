@@ -2,26 +2,68 @@
 
 Prudence des coûts d'exécution non vérifiée (coordination, 2026-12-07 ; ``docs/lab/backtest.md`` § 6) : un backtest
 sur historique XM dont une valeur d'exécution est déclarée sans mesure XM_DEMO pour la juger porte
-``metrics["execution_prudence"] = "UNVERIFIED"``. Il reste exploratoire : il ne conclut jamais sur les marchés
-(``SUPPORTED`` pour une affirmation ``MARKET``) tant qu'il n'est pas recalculé avec une mesure.
+``metrics["execution_prudence"] = "UNVERIFIED"``. Il reste exploratoire :
+
+- il ne conclut jamais sur les marchés (``SUPPORTED`` ou ``NOT_SUPPORTED`` pour une affirmation ``MARKET``) tant
+  qu'il n'est pas recalculé avec une mesure (``conclusion_refusals``) ; la base l'impose aussi (migration 0006) ;
+- il ne fonde ni une connaissance ``MARKET`` confirmée ni un modèle de régime validé : chaque expérience citée a au
+  moins un résultat non invalidé, ``SUPPORTED`` et de prudence vérifiée (``knowledge_refusals``,
+  ``regime_refusals``). La règle équivalente de la base viendra au jalon 2.4 avec les statistiques.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Final
+from uuid import UUID
 
-from traderia.core.contracts.lab import ExperimentResult
+from traderia.core.contracts.lab import ExperimentResult, KnowledgeEntry, RegimeState
 
 UNVERIFIED_PRUDENCE: Final = "UNVERIFIED"
+CONCLUDING_DECISIONS: Final = frozenset({"SUPPORTED", "NOT_SUPPORTED"})
+"""Décisions qui concluent (le contrat n'en connaît pas d'autre ; ``INCONCLUSIVE`` ne conclut pas)."""
+
+
+def is_unverified(result: ExperimentResult) -> bool:
+    return result.metrics.get("execution_prudence") == UNVERIFIED_PRUDENCE
 
 
 def conclusion_refusals(result: ExperimentResult) -> list[str]:
     """Raisons de refuser l'enregistrement de ``result`` ; vide s'il est recevable."""
-    refusals = []
-    prudence = result.metrics.get("execution_prudence")
-    if result.claim == "MARKET" and result.decision == "SUPPORTED" and prudence == UNVERIFIED_PRUDENCE:
-        refusals.append(
+    if result.claim == "MARKET" and result.decision in CONCLUDING_DECISIONS and is_unverified(result):
+        return [
             "prudence des coûts d'exécution non vérifiée (aucune mesure XM) : résultat exploratoire, aucune "
             "conclusion MARKET avant un recalcul avec une mesure"
-        )
+        ]
+    return []
+
+
+def evidence_refusals(cited: Iterable[UUID], results: Iterable[ExperimentResult]) -> list[str]:
+    """Chaque expérience citée doit avoir au moins un résultat non invalidé, ``SUPPORTED`` et de prudence vérifiée.
+    ``results`` : les résultats enregistrés des expériences citées (les autres sont ignorés)."""
+    items = list(results)
+    invalidated = {r.supersedes_result_id for r in items if r.status == "INVALIDATED"}
+    refusals = []
+    for experiment_id in dict.fromkeys(cited):
+        standing = [
+            r
+            for r in items
+            if r.experiment_id == experiment_id and r.status != "INVALIDATED" and r.result_id not in invalidated
+        ]
+        if not any(r.decision == "SUPPORTED" and not is_unverified(r) for r in standing):
+            refusals.append(f"expérience {experiment_id} : aucun résultat non invalidé SUPPORTED de prudence vérifiée")
     return refusals
+
+
+def knowledge_refusals(entry: KnowledgeEntry, results: Iterable[ExperimentResult]) -> list[str]:
+    """Une connaissance ``MARKET`` confirmée repose sur des résultats qui concluent, de prudence vérifiée."""
+    if entry.status != "SUPPORTED" or entry.claim != "MARKET":
+        return []
+    return evidence_refusals(entry.evidence_experiment_ids, results)
+
+
+def regime_refusals(state: RegimeState, results: Iterable[ExperimentResult]) -> list[str]:
+    """Un modèle de régime validé repose sur une expérience qui conclut, de prudence vérifiée."""
+    if state.validation != "VALIDATED" or state.experiment_id is None:
+        return []
+    return evidence_refusals((state.experiment_id,), results)

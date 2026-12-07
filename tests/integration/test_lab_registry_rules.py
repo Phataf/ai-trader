@@ -52,6 +52,7 @@ from traderia.lab.registry import (
     ExposureRefusedError,
     InstrumentEquivalence,
     InstrumentRef,
+    LabRegistryError,
     OwnerDecisionRefusedError,
     PgLabRegistry,
     RegistryRefusedError,
@@ -915,3 +916,47 @@ def test_the_ai_trader_reads_knowledge_and_regimes_only(world: Lab, db: Any) -> 
         assert connection.execute(text("SELECT count(*) FROM lab.knowledge_revisions")).scalar_one() == 1
     with pytest.raises(DBAPIError, match="permission denied"), agent.connect() as connection:
         connection.execute(text("SELECT count(*) FROM lab.experiments"))
+
+
+# --- preuves d'une connaissance MARKET confirmée et d'un régime validé (coordination, 2026-12-07) ---------------------
+
+
+def concluded(world: Lab, decision: str) -> ExperimentSpec:
+    spec = world.experiment()
+    run = world.run(spec)
+    world.registry.record_exposure(world.exposure(spec, run, role="EXPLORATION"))
+    world.result(spec, run, decision=decision)
+    return spec
+
+
+def test_confirmed_market_knowledge_and_validated_regimes_need_a_supported_verified_result(world: Lab, db: Any) -> None:
+    refuted = concluded(world, "NOT_SUPPORTED")
+    supported = concluded(world, "SUPPORTED")
+    at = T0 + timedelta(hours=3)
+
+    def entry(*cited: ExperimentSpec) -> Any:
+        ids = tuple(spec.experiment_id for spec in cited)
+        return knowledge(status="SUPPORTED", revision=1, created_at=at, updated_at=at, evidence_experiment_ids=ids)
+
+    with pytest.raises(LabRegistryError, match="aucun résultat non invalidé SUPPORTED"):
+        world.registry.add_knowledge(entry(supported, refuted))
+    with db.as_role("tia_lab").connect() as connection:  # refus en fin de transaction : rien n'est resté
+        assert connection.execute(text("SELECT count(*) FROM lab.knowledge_revisions")).scalar_one() == 0
+        assert connection.execute(text("SELECT count(*) FROM lab.knowledge_evidence")).scalar_one() == 0
+    world.registry.add_knowledge(entry(supported))
+
+    with pytest.raises(LabRegistryError, match="aucun résultat non invalidé SUPPORTED"):
+        world.registry.add_regime_state(regime(validation="VALIDATED", experiment_id=refuted.experiment_id))
+    world.registry.add_regime_state(regime(validation="VALIDATED", experiment_id=supported.experiment_id))
+
+
+def test_an_unverified_result_is_refused_as_a_market_conclusion_before_any_write(world: Lab) -> None:
+    spec = world.experiment()
+    run = world.run(spec)
+    world.registry.record_exposure(world.exposure(spec, run, role="EXPLORATION"))
+    unverified = {"metrics": {"execution_prudence": "UNVERIFIED"}}
+    for decision in ("SUPPORTED", "NOT_SUPPORTED"):
+        with pytest.raises(LabRegistryError, match="aucune conclusion MARKET"):
+            world.result(spec, run, decision=decision, **unverified)
+    world.result(spec, run, decision="INCONCLUSIVE", **unverified)
+    assert [r.decision for r in world.registry.results(spec.experiment_id)] == ["INCONCLUSIVE"]

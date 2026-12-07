@@ -5,7 +5,14 @@ lisibles et testables sans base."""
 from __future__ import annotations
 
 from .canonical import spec_digest, unsigned_canonical_json, unsigned_sha256
-from .conclusions import UNVERIFIED_PRUDENCE, conclusion_refusals
+from .conclusions import (
+    CONCLUDING_DECISIONS,
+    UNVERIFIED_PRUDENCE,
+    conclusion_refusals,
+    evidence_refusals,
+    knowledge_refusals,
+    regime_refusals,
+)
 from .errors import LabRegistryError
 from .exposure import (
     DataExposure,
@@ -29,6 +36,7 @@ from .status import OwnerDecisionRefusedError, StatusAnomaly, VerifiedStatus, ve
 from .store import PgLabRegistry, RegistryRefusedError
 
 __all__ = [
+    "CONCLUDING_DECISIONS",
     "UNVERIFIED_PRUDENCE",
     "DataExposure",
     "DatasetLineage",
@@ -48,9 +56,12 @@ __all__ = [
     "VerifiedStatus",
     "check_exposure",
     "conclusion_refusals",
+    "evidence_refusals",
     "find_conflicts",
+    "knowledge_refusals",
     "lineage_closure",
     "normalize_symbol_name",
+    "regime_refusals",
     "review_equivalence",
     "spec_digest",
     "undeclared_instruments",

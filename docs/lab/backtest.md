@@ -138,9 +138,11 @@ Règles :
     silence ne vaut jamais absence de mesure ;
   - `metrics["execution_prudence"]` : `VERIFIED` (hypothèses jugées contre une mesure), `UNVERIFIED` (absence de
     mesure déclarée) ou `NOT_APPLICABLE` (aucune valeur d'exécution déclarée sur historique XM). Un résultat
-    `UNVERIFIED` reste **exploratoire** : le registre refuse de l'enregistrer comme conclusion `SUPPORTED` d'une
-    affirmation `MARKET` (`conclusion_refusals`, `PgLabRegistry.record_result`) tant qu'il n'est pas recalculé avec
-    une mesure.
+    `UNVERIFIED` reste **exploratoire** : le registre refuse de l'enregistrer comme conclusion (`SUPPORTED` ou
+    `NOT_SUPPORTED`) d'une affirmation `MARKET` (`conclusion_refusals`, `PgLabRegistry.record_result` ; contrainte de
+    la base avec la migration `0006`) tant qu'il n'est pas recalculé avec une mesure. Il ne fonde ni une
+    connaissance `MARKET` confirmée ni un modèle de régime validé : chaque expérience citée a un résultat non
+    invalidé `SUPPORTED` de prudence vérifiée (`knowledge_refusals`, `regime_refusals` ; base au jalon 2.4).
   Tant que la commission, la marge et le passage de jour XM ne sont pas mesurés (chantier 1), aucun backtest ne
   tourne sur un historique XM.
 - Seul le mode de swap en points est converti ; les autres sont refusés, jamais devinés.

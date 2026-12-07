@@ -375,6 +375,7 @@ def test_an_unverified_result_stays_exploratory_until_recomputed_with_a_measurem
     with pytest.raises(LabRegistryError, match="aucune conclusion MARKET"):
         recorder.record_result(concluded, None)
     assert conclusion_refusals(concluded.model_copy(update={"claim": "TECHNICAL"})) == []
+    assert conclusion_refusals(unverified.model_copy(update={"decision": "NOT_SUPPORTED"}))
 
     verified = run(xm_request(descriptor, declared_slippage(), {"XAUUSD": measured()}, claim="MARKET")).result
     assert verified.metrics["execution_prudence"] == "VERIFIED"
