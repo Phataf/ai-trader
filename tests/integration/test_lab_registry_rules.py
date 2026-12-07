@@ -18,6 +18,8 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from pydantic import ValidationError
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
@@ -32,7 +34,7 @@ from tests.contract.test_lab_contracts import (
 )
 from tests.pg_support import PgTestDatabase
 from traderia.cli.lab import apply_plan, plan_declarations, read_declarations
-from traderia.core.contracts import ValidationStatus
+from traderia.core.contracts import SignedEnvelope, StrategyStatusDecision, ValidationStatus
 from traderia.core.contracts.lab import (
     DatasetDescriptor,
     ExperimentResult,
@@ -40,6 +42,7 @@ from traderia.core.contracts.lab import (
     StrategySpec,
     StrategyStatusChange,
 )
+from traderia.core.signing import open_envelope, seal
 from traderia.lab.registry import (
     DataExposure,
     DatasetLineage,
@@ -47,6 +50,7 @@ from traderia.lab.registry import (
     ExposureRefusedError,
     InstrumentEquivalence,
     InstrumentRef,
+    OwnerDecisionRefusedError,
     PgLabRegistry,
     RegistryRefusedError,
     ResearchRun,
@@ -511,8 +515,9 @@ def change(**over: Any) -> StrategyStatusChange:
 
 
 def envelope(item: StrategyStatusChange, previous: UUID | None, spec_sha256: str, **over: Any) -> dict[str, Any]:
-    """Enveloppe ``StrategyStatusDecision`` (champs de la PR des contrats v2) qui reproduit ``item``. La signature est
-    factice : la base ne la vérifie pas (commande d'administration et lecteurs)."""
+    """Enveloppe aux champs de ``StrategyStatusDecision``, falsifiable champ par champ (``over``) pour les variantes
+    refusées ; signature factice : la base ne la vérifie pas (commande d'administration et lecteurs). Les cas
+    acceptés passent par ``sealed`` (vrai contrat, vraie signature)."""
     now = datetime.now(UTC)
     decision = {
         "decision_id": str(uuid4()),
@@ -544,6 +549,36 @@ def envelope(item: StrategyStatusChange, previous: UUID | None, spec_sha256: str
     text_ = json.dumps(body, sort_keys=True, separators=(",", ":"))
     return {
         "owner_decision_id": decision["decision_id"],
+        "owner_envelope": text_,
+        "owner_envelope_sha256": hashlib.sha256(text_.encode()).hexdigest(),
+    }
+
+
+OWNER_KEY = Ed25519PrivateKey.generate()  # clé de test, créée à chaque session ; jamais une clé du propriétaire
+
+
+def sealed(item: StrategyStatusChange, previous: UUID, spec_sha256: str) -> dict[str, Any]:
+    """Vraie décision ``StrategyStatusDecision`` (contrat fusionné, ADR 0036), scellée comme le fait la CLI du
+    propriétaire : la base accepte le document réel, pas seulement une imitation de ses champs."""
+    now = datetime.now(UTC)
+    decision = StrategyStatusDecision(
+        decision_id=uuid4(),
+        issued_at=now - timedelta(hours=1),
+        valid_from=now - timedelta(hours=1),
+        valid_until=now + timedelta(hours=1),
+        strategy_id=item.strategy_id,
+        version=item.version,
+        strategy_spec_sha256=spec_sha256,
+        previous_change_id=previous,
+        from_status=item.from_status,
+        to_status=item.to_status,
+        reason=item.reason,
+        evidence_experiment_ids=item.evidence_experiment_ids,
+        certificate_ref=item.certificate_ref,
+    )
+    text_ = seal(decision, OWNER_KEY, "owner-2026", now).model_dump_json()
+    return {
+        "owner_decision_id": str(decision.decision_id),
         "owner_envelope": text_,
         "owner_envelope_sha256": hashlib.sha256(text_.encode()).hexdigest(),
     }
@@ -584,7 +619,7 @@ def test_status_governance_in_the_database(world: Lab, db: Any) -> None:
                 {"c": admitted.change_id, "e": evidence.experiment_id},
             )
 
-    owner = envelope(admitted, candidate.change_id, spec_sha)
+    owner = sealed(admitted, candidate.change_id, spec_sha)
     with pytest.raises(DBAPIError, match="row-level security"):
         admit(lab_engine, owner)  # le laboratoire n'écrit jamais une décision du propriétaire
     refused_variants = {
@@ -602,6 +637,15 @@ def test_status_governance_in_the_database(world: Lab, db: Any) -> None:
             admit(ops, extra)
     admit(ops, owner)
     assert world.registry.status_head("xau-orb-london", "1.1.0") == admitted.change_id
+    with ops.connect() as connection:  # un lecteur revérifie la signature et l'empreinte, sans croire la base
+        stored = connection.execute(
+            text("SELECT owner_envelope FROM lab.strategy_status_changes WHERE change_id = :c"),
+            {"c": admitted.change_id},
+        ).scalar_one()
+    verified = open_envelope(
+        SignedEnvelope.model_validate_json(stored), StrategyStatusDecision, {"owner-2026": OWNER_KEY.public_key()}
+    )
+    assert verified.document.strategy_spec_sha256 == spec_sha and verified.document.scope == "DEMO"
     suspended = change(
         from_status="DEMO_ADMITTED", to_status="SUSPENDED", decided_by="OWNER", decided_at=datetime.now(UTC)
     )
@@ -612,13 +656,147 @@ def test_status_governance_in_the_database(world: Lab, db: Any) -> None:
         ops,
         "strategy_status_changes",
         suspended,
-        {"previous_change_id": admitted.change_id, **envelope(suspended, admitted.change_id, spec_sha)},
+        {"previous_change_id": admitted.change_id, **sealed(suspended, admitted.change_id, spec_sha)},
     )
     retire = StrategyStatusChange.model_construct(  # refusé par le contrat ; ici la base seule décide
         **{**change().model_dump(), "from_status": ValidationStatus.SUSPENDED, "to_status": ValidationStatus.RETIRED}
     )
     with pytest.raises(DBAPIError, match="sortie du laboratoire"):
         raw(lab_engine, "strategy_status_changes", retire, {"previous_change_id": suspended.change_id})
+
+
+OWNER_KEYS = {"owner-2026": OWNER_KEY.public_key()}
+OTHER_KEY = Ed25519PrivateKey.generate()  # clé inconnue des lecteurs
+
+
+def candidate_strategy(world: Lab) -> tuple[StrategyStatusChange, str]:
+    """Une version au statut LAB_CANDIDATE, prête pour une décision du propriétaire."""
+    strategy = StrategySpec.model_validate(strategy_data())
+    world.registry.add_strategy(strategy)
+    evidence = world.experiment()
+    born = change()
+    world.registry.propose_status(born, None)
+    candidate = change(
+        from_status="DRAFT", to_status="LAB_CANDIDATE", evidence_experiment_ids=(evidence.experiment_id,)
+    )
+    world.registry.propose_status(candidate, born.change_id)
+    return candidate, unsigned_sha256(strategy)
+
+
+def admission(candidate: StrategyStatusChange, spec_sha256: str) -> StrategyStatusDecision:
+    now = datetime.now(UTC)
+    return StrategyStatusDecision(
+        decision_id=uuid4(),
+        issued_at=now - timedelta(hours=1),
+        valid_from=now - timedelta(hours=1),
+        valid_until=now + timedelta(hours=1),
+        strategy_id=candidate.strategy_id,
+        version=candidate.version,
+        strategy_spec_sha256=spec_sha256,
+        previous_change_id=candidate.change_id,
+        from_status=ValidationStatus.LAB_CANDIDATE,
+        to_status=ValidationStatus.DEMO_ADMITTED,
+        reason="admission en démo",
+        evidence_experiment_ids=candidate.evidence_experiment_ids,
+    )
+
+
+def test_a_valid_owner_decision_round_trips_through_the_verified_paths(world: Lab, db: Any) -> None:
+    candidate, spec_sha = candidate_strategy(world)
+    ops = PgLabRegistry(db.as_role("tia_ops"))
+    decision = admission(candidate, spec_sha)
+    envelope_ = seal(decision, OWNER_KEY, "owner-2026", datetime.now(UTC))
+    assert world.registry.verified_status(candidate.strategy_id, candidate.version, OWNER_KEYS).status == (
+        ValidationStatus.LAB_CANDIDATE
+    )
+    signed_sha = ops.record_owner_status(envelope_, OWNER_KEYS, datetime.now(UTC))
+    assert signed_sha == open_envelope(envelope_, StrategyStatusDecision, OWNER_KEYS).envelope_sha256
+    status = world.registry.verified_status(candidate.strategy_id, candidate.version, OWNER_KEYS)
+    assert status.status == ValidationStatus.DEMO_ADMITTED and not status.critical
+    with pytest.raises(OwnerDecisionRefusedError, match="journal a changé"):  # une décision ne sert qu'une fois
+        ops.record_owner_status(envelope_, OWNER_KEYS, datetime.now(UTC))
+    with pytest.raises(OwnerDecisionRefusedError, match="fenêtre"):
+        ops.record_owner_status(
+            seal(admission(candidate, spec_sha), OWNER_KEY, "owner-2026", datetime.now(UTC)),
+            OWNER_KEYS,
+            datetime.now(UTC) + timedelta(days=1),
+        )
+
+
+@pytest.mark.parametrize(
+    ("label", "forge"),
+    [
+        (
+            "signature invalide",
+            lambda d, now: seal(d, OWNER_KEY, "owner-2026", now).model_copy(
+                update={"signature": seal(d, OTHER_KEY, "owner-2026", now).signature}
+            ),
+        ),
+        ("clé inconnue", lambda d, now: seal(d, OTHER_KEY, "owner-2027", now)),
+    ],
+)
+def test_the_database_checks_structure_only_so_signatures_are_verified_on_write_and_read(
+    world: Lab, db: Any, label: str, forge: Any
+) -> None:
+    """La base accepte une enveloppe bien formée à la signature fausse : c'est sa limite, connue. L'écriture vérifiée
+    la refuse ; la lecture vérifiée l'ignore et la signale. Une clé de la porte, même connue, ne signe aucun statut."""
+    candidate, spec_sha = candidate_strategy(world)
+    readers_keys = {**OWNER_KEYS, "gate-2026": OTHER_KEY.public_key()}  # même offerte, la clé gate-* est écartée
+    decision = admission(candidate, spec_sha)
+    forged = forge(decision, datetime.now(UTC))
+    ops_engine = db.as_role("tia_ops")
+    with pytest.raises(OwnerDecisionRefusedError):
+        PgLabRegistry(ops_engine).record_owner_status(forged, readers_keys, datetime.now(UTC))
+    assert world.registry.status_head(candidate.strategy_id, candidate.version) == candidate.change_id
+    written = decision.as_status_change(change_id=uuid4(), decided_at=datetime.now(UTC))
+    text_ = forged.model_dump_json()
+    with ops_engine.begin() as connection:  # écriture directe : la base, structurelle, l'accepte
+        insert_row(
+            connection,
+            "strategy_status_changes",
+            written,
+            {
+                "previous_change_id": candidate.change_id,
+                "owner_decision_id": decision.decision_id,
+                "owner_envelope": text_,
+                "owner_envelope_sha256": hashlib.sha256(text_.encode()).hexdigest(),
+            },
+        )
+        for experiment_id in written.evidence_experiment_ids:
+            connection.execute(
+                text("INSERT INTO lab.strategy_status_evidence VALUES (:c, :e)"),
+                {"c": written.change_id, "e": experiment_id},
+            )
+    assert world.registry.status_head(candidate.strategy_id, candidate.version) == written.change_id
+    status = world.registry.verified_status(candidate.strategy_id, candidate.version, readers_keys)
+    assert status.status == ValidationStatus.LAB_CANDIDATE and status.change_id == candidate.change_id, label
+    assert status.critical and [a.change_id for a in status.anomalies] == [written.change_id]
+
+
+def test_a_gate_key_never_signs_a_status_even_when_offered(world: Lab, db: Any) -> None:
+    """Refus à trois niveaux : le contrat ``SignedEnvelope``, l'écriture vérifiée (clés ``owner-*`` seulement, même
+    si l'appelant passe une clé ``gate-*``), et la base (``key_id`` en ``owner-%``)."""
+    candidate, spec_sha = candidate_strategy(world)
+    decision = admission(candidate, spec_sha)
+    now = datetime.now(UTC)
+    with pytest.raises(ValidationError, match="owner"):
+        seal(decision, OTHER_KEY, "gate-2026", now)
+    genuine = seal(decision, OWNER_KEY, "owner-2026", now)
+    gate_fields = {**genuine.model_dump(), "key_id": "gate-2026", "signature": genuine.signature}
+    gate = SignedEnvelope.model_construct(**gate_fields)  # contourne le contrat, comme un appelant fautif
+    with pytest.raises(OwnerDecisionRefusedError, match="clé"):
+        PgLabRegistry(db.as_role("tia_ops")).record_owner_status(
+            gate, {**OWNER_KEYS, "gate-2026": OWNER_KEY.public_key()}, now
+        )
+    text_ = json.dumps({**genuine.model_dump(mode="json"), "key_id": "gate-2026"})
+    owner = {
+        "previous_change_id": candidate.change_id,
+        "owner_decision_id": decision.decision_id,
+        "owner_envelope": text_,
+        "owner_envelope_sha256": hashlib.sha256(text_.encode()).hexdigest(),
+    }
+    written = decision.as_status_change(change_id=uuid4(), decided_at=now)
+    assert "non concordante" in refusal(db.as_role("tia_ops"), "strategy_status_changes", written, owner)
 
 
 def test_market_evidence_cites_market_experiments_only(world: Lab) -> None:

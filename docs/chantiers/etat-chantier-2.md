@@ -70,14 +70,19 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 
 ## En cours (jalon 2.2)
 
-- PR 2.2 ouverte : #16 (`a282c85`), périmètre validé par la coordination ; fusion par le propriétaire, **après la
-  PR #15** (contrats v2, ADR 0036). Aucune fusion par le chantier.
-- **Au rebase sur `main` après la fusion de #15** (autorisé par la coordination, 2026-12-07) : la #15 ajoute
-  `tests/unit/test_xm_label_guard.py`, qui limite l'étiquette `XM_DEMO` dans les tests à une liste fermée ;
-  `tests/unit/test_lab_exposures.py` l'emploie légitimement (lignes 87 et 374). Ajouter **exactement** cette ligne à
-  `ALLOWED`, rien d'autre dans ce fichier :
-  `"unit/test_lab_exposures.py": "expositions de données non simulées (ADR 0035 § 2.7)",`
-  puis relancer ce garde-fou et les tests ciblés du laboratoire.
+- PR 2.2 : #16, périmètre validé par la coordination ; travaux validés par le propriétaire le 2026-12-07 sous
+  réserve du rebase et de la CI finale ; **fusion par le propriétaire**. Aucune fusion par le chantier.
+- 2026-12-07, après la fusion de #15 (`db2154f`) : rebase fait ; la seule ligne autorisée ajoutée à `ALLOWED` de
+  `tests/unit/test_xm_label_guard.py` (`unit/test_lab_exposures.py`) ; échec de CI corrigé (bloc Python trop long
+  dans `docs/lab/interface-lot3.md`, que `ruff format` vérifie) ; cas accepté du test de gouvernance passé par le vrai
+  contrat `StrategyStatusDecision` et une vraie signature.
+- 2026-12-07, ADR 0036 point 6 (exigence du propriétaire, transmise par la coordination) : écriture vérifiée
+  `record_owner_status` et lecture vérifiée `verified_status` (`traderia.lab.registry.status`), tests de la limite
+  de la base (signature fausse et clé inconnue acceptées par écriture directe, refusées par l'écriture vérifiée,
+  ignorées et signalées par la lecture vérifiée ; clé `gate-*` refusée partout ; aller-retour valide).
+- **Point pour la coordination** : le contrôle (`traderia.control`, Risk Engine au jalon 1.6) ne peut pas importer
+  `traderia.lab` (contrat `import-linter`). `verify_status_journal` ne dépend d'aucune base : à déplacer vers un paquet
+  que le contrôle peut importer, ou à exposer par un port, avant le jalon 1.6.
 - Reporté aux jalons 2.4 à 2.6 (boucle de recherche) : interfaces internes de l'agent de recherche (générateur
   d'hypothèses, vue des connaissances), dans `traderia.lab`.
 - Écriture Python des décisions du propriétaire : attend le contrat `StrategyStatusDecision` (PR des contrats v2 de
@@ -162,3 +167,6 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
     (PostgreSQL compris, bases jetables) → **1143 réussis, 1 ignoré** (`test_vault.py:37`, hors Windows) ;
     `ruff check .` et `ruff format --check .` propres ; `mypy` strict sans erreur (170 fichiers) ; `lint-imports`
     9 contrats respectés ; aucun contrat de `core` modifié (pas d'export de schémas).
+- 2026-12-07, après rebase sur `db2154f` (#15) et ADR 0036 point 6 (coordination prévenue, 8,3 Go libres) :
+  `uv run pytest -m "not demo"` → **1228 réussis, 1 ignoré** (`test_vault.py:37`) ; `ruff check .`,
+  `ruff format --check .` propres ; `mypy` strict sans erreur (174 fichiers) ; `lint-imports` 9 contrats respectés.

@@ -179,8 +179,24 @@ Toute lecture de données de marché par le laboratoire est une **exposition**, 
   - la signature Ed25519 est vérifiée par la commande d'administration avant l'écriture et par chaque lecteur qui
     s'appuie sur un statut `OWNER` ; la base n'est pas crue sur parole. Un statut enregistré ne vaut jamais
     qualification : le contrôle exige le certificat.
-- L'écriture Python des décisions du propriétaire arrive avec le contrat `StrategyStatusDecision` : la base l'exige
-  dès la 0002.
+- **Limite de la base : elle contrôle la structure, pas la signature.** Une enveloppe bien formée à la signature
+  fausse, écrite directement par `tia_ops`, serait acceptée (test dédié). D'où, en Python (ADR 0036, point 6,
+  `traderia.lab.registry.status`) :
+  - écriture vérifiée `PgLabRegistry.record_owner_status(envelope, public_keys, recorded_at)` sous `tia_ops` :
+    `open_envelope` avec les seules clés `owner-*` (une clé `gate-*` ou lue dans une ligne n'est jamais retenue)
+    **avant** toute écriture, puis `status_change_refusals` (spécification enregistrée, tête du journal, horloge du
+    service) ; enveloppe stockée telle quelle. Deux empreintes, deux rôles : la colonne `owner_envelope_sha256` est
+    l'empreinte du **texte stocké** (intégrité du stockage, contrainte de la base, recalculée à la lecture) ; la valeur
+    rendue à l'appelant est `Verified.envelope_sha256`, l'empreinte de **ce qui est signé** (en-tête et charge
+    canonique) ;
+  - lecture vérifiée `PgLabRegistry.verified_status(strategy_id, version, public_keys)` : seule interface d'un
+    consommateur (contrôle, agent, interface). Chaque ligne `OWNER` est revérifiée (empreinte du texte stocké,
+    signature, concordance, spécification) ; une ligne qui échoue est tenue pour inexistante, avec celles qui en
+    dépendent ; le statut retombe sur le dernier changement vérifié ; l'anomalie, critique, est rendue et
+    journalisée. La vérification elle-même (`verify_status_journal`) ne dépend d'aucune base.
+- Fenêtre d'une décision (ADR 0036, point 7) : elle ne borne que l'enregistrement (déclencheur à l'insertion
+  seulement) ; une fenêtre échue ne retire rien à une ligne enregistrée. Le statut accordé dure jusqu'au changement
+  suivant du journal.
 
 **Index**
 - Index GIN sur `instruments` et `datasets` des expositions.

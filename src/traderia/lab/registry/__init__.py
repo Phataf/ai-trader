@@ -24,6 +24,7 @@ from .exposure import (
     underlying_from_currencies,
 )
 from .records import ReplayCheck, ResearchRun
+from .status import OwnerDecisionRefusedError, StatusAnomaly, VerifiedStatus, verify_status_journal
 from .store import PgLabRegistry, RegistryRefusedError
 
 __all__ = [
@@ -36,10 +37,13 @@ __all__ = [
     "InstrumentEquivalence",
     "InstrumentRef",
     "LabRegistryError",
+    "OwnerDecisionRefusedError",
     "PgLabRegistry",
     "RegistryRefusedError",
     "ReplayCheck",
     "ResearchRun",
+    "StatusAnomaly",
+    "VerifiedStatus",
     "check_exposure",
     "find_conflicts",
     "lineage_closure",
@@ -50,4 +54,5 @@ __all__ = [
     "underlying_from_currencies",
     "unsigned_canonical_json",
     "unsigned_sha256",
+    "verify_status_journal",
 ]

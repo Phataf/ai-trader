@@ -3,21 +3,25 @@
 Chaque écriture stocke le contrat en JSON canonique (``payload``) et en tire ses colonnes de recherche : la base vérifie
 l'empreinte et la concordance. Les règles sont appliquées deux fois : ici, avec des messages lisibles (module
 ``exposure``), puis par la base, qui reste le garde-fou. Le service se connecte comme ``tia_lab`` ; les décisions du
-propriétaire passent par ``tia_ops`` avec leur enveloppe signée ``StrategyStatusDecision`` : leur écriture arrive avec
-le contrat v2 de la coordination (la base l'exige déjà). Isolation ``read committed`` (verrous consultatifs).
+propriétaire passent par ``tia_ops`` avec leur enveloppe signée ``StrategyStatusDecision``, vérifiée avant l'écriture
+et à chaque lecture (module ``status``, ADR 0036 point 6). Isolation ``read committed`` (verrous consultatifs).
 """
 
 from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from datetime import datetime
 from typing import Any, Final
 from uuid import UUID
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pydantic import BaseModel
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import DBAPIError
 
+from traderia.core.contracts import SignedEnvelope
+from traderia.core.contracts.documents import status_change_refusals
 from traderia.core.contracts.lab import (
     DataQualityReport,
     DatasetDescriptor,
@@ -29,6 +33,8 @@ from traderia.core.contracts.lab import (
     StrategyStatusChange,
     weakest_origin,
 )
+from traderia.core.ids import uuid7
+from traderia.observability.logging import get_logger
 
 from .canonical import spec_digest, unsigned_canonical_json, unsigned_canonical_value
 from .errors import LabRegistryError
@@ -43,8 +49,16 @@ from .exposure import (
     review_equivalence,
 )
 from .records import ReplayCheck, ResearchRun
+from .status import (
+    JournalRow,
+    OwnerDecisionRefusedError,
+    VerifiedStatus,
+    open_owner_decision,
+    verify_status_journal,
+)
 
 CHECK_VIOLATION: Final = "23514"
+_log = get_logger(__name__)
 
 
 class RegistryRefusedError(LabRegistryError):
@@ -391,6 +405,84 @@ class PgLabRegistry:
         if change.decided_by != "LAB_AGENT":
             raise LabRegistryError("le laboratoire ne propose que des changements LAB_AGENT")
         self._status(change, previous_change_id, None)
+
+    def spec_sha256(self, strategy_id: str, version: str) -> str | None:
+        """Empreinte de la spécification enregistrée (``strategy_spec_sha256`` d'une décision, ADR 0036)."""
+        rows = self._rows(
+            "SELECT payload_sha256 FROM lab.strategies WHERE strategy_id = :s AND version = :v",
+            {"s": strategy_id, "v": version},
+        )
+        return str(rows[0].payload_sha256) if rows else None
+
+    def record_owner_status(
+        self, envelope: SignedEnvelope, public_keys: Mapping[str, Ed25519PublicKey], recorded_at: datetime
+    ) -> str:
+        """Enregistre une décision du propriétaire (connexion ``tia_ops``). La signature est vérifiée **avant** toute
+        écriture, avec les seules clés ``owner-*`` de la configuration ; puis ``status_change_refusals`` contre la
+        spécification enregistrée, la tête du journal et ``recorded_at`` (horloge du service). L'enveloppe est
+        stockée telle quelle.
+
+        Deux empreintes, deux rôles :
+        - colonne ``owner_envelope_sha256`` : SHA-256 du **texte stocké** de l'enveloppe (intégrité du stockage,
+          imposée par une contrainte de la base, recalculée par ``verified_status``) ;
+        - valeur rendue à l'appelant : ``Verified.envelope_sha256``, SHA-256 de **ce qui est signé** (en-tête et
+          charge canonique), identifiant de la décision signée, indépendant de la sérialisation stockée."""
+        decision, signed_sha256 = open_owner_decision(envelope, public_keys)
+        change = decision.as_status_change(change_id=uuid7(), decided_at=recorded_at)
+        head = self.status_head(decision.strategy_id, decision.version)
+        spec = self.spec_sha256(decision.strategy_id, decision.version)
+        if spec is None:
+            raise OwnerDecisionRefusedError(["version de stratégie absente du registre"])
+        refusals = status_change_refusals(
+            change, decision, spec_sha256=spec, head_change_id=head, recorded_at=recorded_at
+        )
+        if refusals:
+            raise OwnerDecisionRefusedError(refusals)
+        text_ = envelope.model_dump_json()
+        owner = {
+            "owner_decision_id": decision.decision_id,
+            "owner_envelope": text_,
+            "owner_envelope_sha256": hashlib.sha256(text_.encode("utf-8")).hexdigest(),
+        }
+        self._status(change, head, owner)
+        return signed_sha256
+
+    def verified_status(
+        self, strategy_id: str, version: str, public_keys: Mapping[str, Ed25519PublicKey]
+    ) -> VerifiedStatus:
+        """Seule lecture d'un statut pour un consommateur : chaque ligne ``OWNER`` est revérifiée (empreinte,
+        signature, concordance) ; une ligne qui échoue ne compte pas et l'anomalie, critique, est rendue et
+        journalisée."""
+        rows = self._rows(
+            "SELECT change_id, seq, previous_change_id, payload, owner_decision_id, owner_envelope,"
+            " owner_envelope_sha256 FROM lab.strategy_status_changes WHERE strategy_id = :s AND version = :v",
+            {"s": strategy_id, "v": version},
+        )
+        journal = [
+            JournalRow(
+                change_id=row.change_id,
+                seq=row.seq,
+                previous_change_id=row.previous_change_id,
+                payload=row.payload,
+                owner_decision_id=row.owner_decision_id,
+                owner_envelope=row.owner_envelope,
+                owner_envelope_sha256=row.owner_envelope_sha256,
+            )
+            for row in rows
+        ]
+        result = verify_status_journal(
+            strategy_id, version, journal, self.spec_sha256(strategy_id, version), public_keys
+        )
+        for anomaly in result.anomalies:
+            _log.critical(
+                "lab_status_unverified",
+                strategy_id=strategy_id,
+                version=version,
+                change_id=str(anomaly.change_id),
+                seq=anomaly.seq,
+                reason=anomaly.reason,
+            )
+        return result
 
     # --- mémoire et régimes -----------------------------------------------------------------------------------------
 
