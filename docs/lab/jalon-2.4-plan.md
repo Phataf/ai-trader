@@ -1,6 +1,7 @@
 # Jalon 2.4 — Validation statistique : plan proposé
 
-Statut : **proposé, en attente de validation par le propriétaire et la coordination.** Aucun code avant validation.
+Statut : **approuvé par la coordination le 2026-12-07 avec compléments** (fin du document) ; en attente des
+réponses du propriétaire aux questions 1 et 2 du § 8. Aucun code avant ces réponses.
 Dépend du jalon 2.3 (PR #23). XM non requis.
 
 ## 1. Ce que demande le prompt (CHANTIER-2, § 3, ligne 2.4)
@@ -130,3 +131,34 @@ Au propriétaire :
   standard et tests de précision contre des valeurs publiées, `scipy` seulement par une PR de dépendance si un écart
   apparaît ; reproduction limitée à ce qui ne demande pas les données FTMO). **Aucun code qui en dépend avant la
   réponse du propriétaire.**
+
+### Compléments exigés par la revue complète de la coordination (2026-12-07, avant tout code)
+
+1. **Conclusion de recherche et qualification** (ADR 0034 § 4, précision du propriétaire du 2026-12-07 : un backtest
+   historique n'est pas une qualification prospective). Dans `decision.py`, un résultat `MARKET` `SUPPORTED` sur
+   données `EXTERNAL_HISTORICAL` est une **conclusion de recherche** seulement ; il ne satisfait jamais la porte
+   statistique du mandat offensif (ADR 0009), qui exige des mesures prospectives `XM_DEMO`. Le résultat le dit :
+   `metrics["evidence_basis"] = "HISTORICAL"` ou `"PROSPECTIVE_XM"`. Test : aucun résultat `HISTORICAL` n'est lisible
+   comme une qualification.
+2. **Seuils préenregistrés sans changement de contrat.** Seuil de PBO, longueur des blocs et graine du bootstrap,
+   calendrier des regards et frontières d'O'Brien-Fleming fixés avant la première lecture. `ExperimentSpec` n'a pas
+   ces champs : configuration versionnée (par exemple `config/lab/validation.yaml`, emplacement à confirmer avec la
+   coordination, `config/` étant partagé), dont l'empreinte sha256 est consignée avec l'expérience à
+   l'enregistrement. La modifier ensuite ne change pas les seuils d'une expérience déjà enregistrée. Testé.
+3. **Familles fermées.** L'appartenance à une famille (`ExperimentSpec.family`) est figée au premier regard
+   confirmatoire ; une expérience ajoutée ensuite ouvre une nouvelle famille, jamais une famille élargie (sinon Holm
+   et Benjamini-Hochberg seraient dégonflés après coup). Le nombre d'essais du Sharpe dégonflé compte tous les essais
+   enregistrés de la famille, abandonnés, échoués et futiles compris. Testé.
+4. **Unités.** Regards et fenêtres se comptent en jours de trading ou en trades seulement (règle absolue 12) ; le
+   calendrier des regards consigne son unité.
+5. **Walk-forward et expositions.** Chaque fenêtre consigne son exposition avant lecture ; de plus, un walk-forward ne
+   lit jamais comme hors échantillon vierge une période déjà exposée à une autre expérience de la même famille : le
+   journal global des expositions (`0002`) en décide.
+6. **Précision de la bibliothèque standard.** Tests de référence : loi de Student pour de petits degrés de liberté (2
+   à 5) et dans les queues lointaines (p < 1e-6) ; quantiles de la loi normale ; Holm et Benjamini-Hochberg avec
+   ex aequo. Un échec va au propriétaire comme argument pour `scipy`, **jamais** comme une tolérance à élargir.
+7. **Données XM** (§ 6) : accord ; le type de compte est un facteur d'expérience ; rien n'est importé avant le reçu
+   de provenance du jalon 1.5 et la validation du propriétaire.
+
+Plan approuvé par la coordination avec ces compléments. Les incréments du § 7 commencent après les réponses du
+propriétaire aux questions 1 et 2.
