@@ -94,7 +94,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   - la marge de 30 jours sur la date de connaissance n'est jamais présentée comme une garantie absolue d'absence de
     biais historique ;
   - la passerelle garde une maîtrise explicite des tentatives, des coûts incertains et des appels concurrents ;
-  - la migration 0005 et la persistance des budgets d'IA se coordonnent avec la session principale.
+  - la migration 0005 et la persistance des budgets d'IA se coordonnent avec la session principale ; elle vient
+    après la 0003 et la 0004, et son schéma est envoyé à la coordination avant d'être écrit ;
+  - aucun appel payant : fournisseur factice seulement ; aucun abonnement ni service payant ; toute source reste en
+    quarantaine, marquée `untrusted`.
 - 2026-12-07, orientation du jalon 3.2 (après la fusion du 3.1). À préparer :
   - sources d'actualités financières, calendriers économiques, données macroéconomiques et fondamentales ;
   - informations révisées, déduplication des actualités, disponibilité temporelle, informations contradictoires ;
@@ -148,13 +151,18 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   plafond est lu dans `lab.experiments` (migration 0002) et n'est jamais relevé. Signature à convenir avec le
   chantier 2.
 
-## Tickets ouverts (2026-12-07, relecture de la coordination, points B)
+## Tickets ouverts (2026-12-07 : relecture de la coordination, points B ; décision du propriétaire, B3)
 
 - **B1 — Classes de données dérivées des types d'entrée (jalon 3.4).** L'assembleur de requêtes déduit les classes
   de données des types des entrées qu'il assemble, au lieu de les laisser déclarer par l'appelant. Un test le prouve.
 - **B2 — Isolation effective (avant la démonstration opérationnelle).** La passerelle devient un service distinct
   sous son propre compte Windows, seul lecteur des clés des fournisseurs. Le plan est dans
   `docs/intelligence/passerelle-modeles.md`, section 8.
+- **B3 — Transaction concurrente et rejeu (jalon 3.4, demande du propriétaire du 2026-12-07, transmise par la
+  coordination).** À l'intégration des interfaces de lecture et de la mémoire de décision : un test de transaction
+  concurrente prouve qu'un rejeu n'exploite jamais une donnée encore invisible à l'instant considéré, c'est-à-dire
+  non validée (transaction non engagée, ou `recorded_at` postérieur). Le chantier 2 conçoit la règle côté PostgreSQL
+  au jalon 2.3 ; le test du 3.4 s'appuie sur elle.
 
 ## Questions en attente
 
