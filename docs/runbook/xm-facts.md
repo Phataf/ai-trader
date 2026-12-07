@@ -5,14 +5,31 @@ en démo. La réponse vérifiée est consignée ici, avec la date, le compte de 
 numéro de compte ni un identifiant), la version du terminal et la preuve (sortie de test, capture d'écran de
 l'interface, journal). Un écart devient un scénario du `FakeBroker`.
 
-Aucune ligne de ce document n'a encore été vérifiée : le terminal MT5 n'est pas installé sur le poste de
-développement (état au 2026-12-06).
+État au 2026-12-07 : terminal MT5 installé et compte de démo A connecté dans le terminal par le propriétaire ;
+**aucune connexion Python n'a encore eu lieu**. Les constats ci-dessous viennent du journal du terminal et des
+fichiers d'installation, lus sans connexion (numéros de compte masqués). Les hypothèses du code restent « à vérifier »
+tant que le test de démo ne les a pas confirmées.
+
+## Constats du 2026-12-07 (poste du propriétaire, sans connexion Python)
+
+| Constat | Valeur | Preuve |
+| --- | --- | --- |
+| Terminal installé | Installateur générique MetaQuotes, `C:\Program Files\MetaTrader 5\terminal64.exe`, build 6380 (fichier 5.0.0.6380) ; MetaEditor et `metatester64.exe` présents | Version du fichier ; journal « build 6380 started for MetaQuotes Ltd. » |
+| Signature | `Valid`, signataire `CN=MetaQuotes Ltd., O=MetaQuotes Ltd., S=Lemesos, C=CY` (terminal, MetaEditor, désinstalleur) | `Get-AuthenticodeSignature` |
+| Écart à la procédure | Pas en mode portable : données dans `%APPDATA%\MetaQuotes\Terminal\D0E8…` ; `C:\TraderIA\terminals\xm-demo-a` pas encore créé. Le propriétaire conserve cette installation jusqu'à la validation de l'instance portable dédiée | Ligne de commande du processus, `origin.txt` |
+| Paquet Python | `MetaTrader5` 5.0.6231 (`uv.lock`) ; compatibilité avec le build 6380 à confirmer au premier `initialize` | `MetaTrader5.__version__` |
+| Serveur du compte A | `XMGlobal-MT5 9`, courtier « XM Global Limited » ; synchronisé : 0 position, 0 ordre, 1651 symboles | Journal : « authorized on XMGlobal-MT5 9 », « terminal synchronized » |
+| Mode du compte A | « demo account - hedging mode » | Journal du terminal |
+| Premier compte de démo (abandonné) | Affiché en compensation (Netting), levier 1:1000 ; le serveur saisi était `my.xm.com` (site web de XM, pas un serveur MT5) : connexion jamais établie | Journal : « connection to my.xm.com lost » ; constat du propriétaire |
+| Serveurs internes MCP | Le terminal ouvre un serveur MCP sur `127.0.0.1:22346` (gestion d'ordres et données du compte selon l'aide MetaQuotes) et MetaEditor sur `127.0.0.1:22345` : chemin d'ordres hors de la chaîne `TradeIntent` → Risk → Compliance. À désactiver par le propriétaire : « Outils > Options > MCP », décocher « Enable internal server » dans le terminal et dans MetaEditor ; onglet « AI Assistant » : « Trading » désactivé | Journal (« MCP started on 127.0.0.1:22346 »), `config\assistant.ini`, aide officielle MetaTrader 5 « MCP and AI → Configuration » |
+| Comptes de démo | A : MT5 Ultra Low Standard, 100 USD ; B et C : MT5 Standard, 100 USD chacun. Levier affiché 1:100 dans l'espace XM ; à vérifier compte par compte par `account_info` | Déclaration du propriétaire |
+
 
 ## Hypothèses nommées dans le code
 
 | Code | Hypothèse | Où | Conséquence si elle est fausse | Vérification prévue | État |
 | --- | --- | --- | --- | --- | --- |
-| H-ACC-01 | Les comptes MT5 de XM sont en couverture (`ACCOUNT_MARGIN_MODE = 2`) | `core/contracts/account.py` (`ALLOWED_MARGIN_MODES`) | Compte en compensation refusé (`MARGIN_MODE_NOT_ALLOWED`) ; la passerelle raisonne par ticket de position | Jalon 1.4, photographie du compte en démo | À vérifier |
+| H-ACC-01 | Les comptes MT5 de XM sont en couverture (`ACCOUNT_MARGIN_MODE = 2`) | `core/contracts/account.py` (`ALLOWED_MARGIN_MODES`) | Compte en compensation refusé (`MARGIN_MODE_NOT_ALLOWED`) ; la passerelle raisonne par ticket de position | Jalon 1.4, photographie du compte en démo | **Contredite pour un premier compte** (Netting, abandonné) : XM propose les deux modes. Compte A : couverture selon le journal du terminal (2026-12-07) ; B et C à vérifier. Le contrat n'accepte toujours que la couverture (décision du propriétaire : ne rien modifier pour accepter Netting) |
 | H-ACC-02 | La devise des comptes de démo XM utilisés est l'USD : le registre est tenu dans la devise du compte et le budget de perte est exprimé en USD (`LossBudget.total_usd`) | `core/contracts/cycles.py`, `ledger.py` | Compte dans une autre devise refusé au démarrage, ou conversion explicite à décider par ADR | V1, étape 2 | À vérifier |
 | H-SYM-01 | Les séances de cotation et de négociation ne sont pas exposées par le paquet Python MetaTrader5 ; le gardien les exporte (`SymbolInfoSessionQuote`, `SymbolInfoSessionTrade`) | `core/contracts/market.py` (`sessions_source`) | Si le paquet les expose, le connecteur les lit directement ; le contrat ne change pas | Jalons 1.5 et 1.8 | À vérifier |
 | H-SYM-02 | La politique de remplissage RETURN n'a pas de drapeau dans `SYMBOL_FILLING_MODE` ; son usage se décide d'après le mode d'exécution et `order_check` | `core/contracts/market.py` (`FILLING_FLAGS`) | Choix du remplissage revu ; code de retour du refus consigné | Jalon 1.7, `order_check` par symbole | À vérifier |
@@ -34,6 +51,7 @@ développement (état au 2026-12-06).
 | H-CLK-02 | Un écart ne se mesure que sur un tick VIVANT (apparu entre deux relevés à moins de 5 s d'intervalle) ; un tick ancien (marché fermé, symbole inactif) ne donne aucune mesure. Sous `SERVER_LOCAL`, un changement d'écart n'est retenu qu'après deux mesures concordantes et s'applique aux heures postérieures | `traderia.mt5.timestamps` (`LiveTickProbe`, `measure_offset`, `TimestampNormalizer`) | Fenêtre ou tolérance revues ; valeurs brutes toujours conservées, donc historique reconvertible | Jalon 1.4 en démo, puis mesures autour du 14 et du 28 mars 2027, du 31 octobre et du 7 novembre 2027 | À vérifier |
 | H-CLK-03 | Les horaires de séance (`TradingSession`) sont en heure murale du serveur, grandeur distincte des horodatages ; le fuseau du serveur se lit à une source explicite (gardien MQL5 : `TimeTradeServer() - TimeGMT()`), jamais d'une cotation | À venir (gardien, jalon 1.9 ; collecte des séances, jalon 1.5) | Horaires de séance décalés d'une heure autour des changements d'heure : relecture par le gardien | Jalon 1.9, puis autour des changements d'heure de 2027 | À vérifier |
 | H-SYM-03 | La classe d'actif se déduit des devises, du chemin du symbole (`path`) et du mode de calcul ; dans le doute : `OTHER` | `traderia.mt5.discovery` (`classify_asset`) | Table de correspondance revue d'après le catalogue réel | Jalon 1.4 en démo (catalogue), jalon 1.5 | À vérifier |
+| H-MT5-07 | Les serveurs MCP internes du terminal (`127.0.0.1:22346`) et de MetaEditor (`127.0.0.1:22345`) sont désactivés sur tout terminal utilisé par le système ; sinon un processus local pourrait passer des ordres hors de la chaîne de contrôle | `tests/demo/conftest.py` (garde : un test de démo échoue si l'un de ces ports accepte une connexion), jalon 1.5 | Test de démo refusé ; désactivation par le propriétaire (« Enable internal server ») | Avant le premier test de démo, puis après chaque mise à jour du terminal | À vérifier |
 
 ## Questions du prompt du lot 1 (section 5)
 
