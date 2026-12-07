@@ -176,7 +176,7 @@ class StrategyStatusDecision(ContractModel):
     scope: Literal["DEMO"] = "DEMO"
     strategy_id: Slug
     version: Version
-    strategy_spec_sha256: Sha256Hex  # SHA-256 de la forme canonique de la StrategySpec exacte
+    strategy_spec_sha256: Sha256Hex  # empreinte de la StrategySpec au registre du laboratoire (payload_sha256)
     previous_change_id: UUID
     from_status: ValidationStatus
     to_status: ValidationStatus

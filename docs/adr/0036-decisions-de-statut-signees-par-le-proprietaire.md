@@ -32,8 +32,10 @@ anti-rejeu. Le signer tel quel ne répondrait pas aux exigences.
    porte :
    - la décision : `from_status` et `to_status`, `reason`, `evidence_experiment_ids`, et `certificate_ref` pour une
      qualification offensive ;
-   - la stratégie : `strategy_id`, la `version` exacte et `strategy_spec_sha256`, l'empreinte SHA-256 de la forme
-     canonique de la `StrategySpec` visée ;
+   - la stratégie : `strategy_id`, la `version` exacte et `strategy_spec_sha256`, l'empreinte de la `StrategySpec`
+     visée telle qu'elle est enregistrée au registre du laboratoire (`payload_sha256` de `lab.strategies`, forme
+     canonique du registre, qui admet les flottants finis ; le noyau les refuse) ; la base vérifie l'égalité à
+     l'enregistrement ;
    - la validité : `valid_from` et `valid_until`, une fenêtre d'enregistrement de 7 jours au plus. Elle commence au
      plus tôt à l'émission. Elle ne fixe pas la durée du statut, qui vaut jusqu'au changement suivant du journal ;
    - l'anti-rejeu :
