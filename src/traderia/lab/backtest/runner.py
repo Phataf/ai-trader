@@ -42,20 +42,29 @@ from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
 from traderia.lab.data import DatasetCatalog
 from traderia.lab.registry import DataExposure, InstrumentRef, ResearchRun, spec_digest
+from traderia.lab.registry.canonical import unsigned_sha256
 from traderia.lab.registry.reproducibility import reproducibility_record
 
 from .costs import RunScenario, scenarios
 from .engine import BacktestEngine, SizingPolicy
 from .errors import BacktestError
 from .feed import build_series, load_dataset_bars
-from .instruments import InstrumentParameters, check_parameters_for_origin, cost_assumptions_text
+from .instruments import (
+    InstrumentParameters,
+    MeasuredXmCosts,
+    Sourced,
+    check_parameters_for_origin,
+    cost_assumptions_text,
+    declared_values,
+    execution_costs_status,
+)
 from .metrics import summarize, trade_count, write_journal
 from .records import RunOutcome
 from .strategy import StrategyFactory
 
 ENGINE_VERSION: Final = "1.0.0"
 EXECUTION_KIND: Final = "SIMULATED_BACKTEST"
-HYPOTHESES: Final = ("H-BT-01", "H-BT-02", "H-BT-03", "H-BT-04", "H-BT-05", "H-BT-06")
+HYPOTHESES: Final = ("H-BT-01", "H-BT-02", "H-BT-03", "H-BT-04", "H-BT-05", "H-BT-06", "H-BT-07")
 """Hypothèses nommées du moteur (``docs/lab/backtest.md``), rappelées dans chaque résultat."""
 Phase = Literal["EXPLORATION", "CONFIRMATION"]
 
@@ -83,6 +92,9 @@ class BacktestRequest:
     execution_timeframe: Literal["M1", "M5", "M15", "H1", "D1"]
     sizing: SizingPolicy = field(default_factory=SizingPolicy)
     phase: Phase = "EXPLORATION"
+    xm_measurements: Mapping[str, MeasuredXmCosts] = field(default_factory=dict)
+    """Dernière mesure XM_DEMO des coûts par symbole, quand elle existe : une hypothèse d'exécution déclarée plus
+    favorable est refusée (H-BT-07 : l'appelant la fournit ; aucun lecteur de mesures dans le laboratoire)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,9 +140,18 @@ def check_request(request: BacktestRequest) -> None:
         for source in sources:
             if parameters.price_source != source.price_source:
                 raise BacktestError(f"{symbol} : paramètres établis pour une autre source de prix")
-            check_parameters_for_origin(parameters, source.data_origin)
+            check_parameters_for_origin(parameters, source.data_origin, measured=request.xm_measurements.get(symbol))
     if not set(request.instruments) <= symbols:
         raise BacktestError("instrument hors des jeux de données")
+
+
+def _measurement_references(request: BacktestRequest) -> dict[str, JsonValue]:
+    """Références des mesures XM qui ont servi à juger la prudence des hypothèses d'exécution."""
+    references: dict[str, JsonValue] = {}
+    for symbol, measured in sorted(request.xm_measurements.items()):
+        found = [getattr(measured, name) for name in type(measured).model_fields]
+        references[symbol] = list[JsonValue](sorted({item.reference for item in found if isinstance(item, Sourced)}))
+    return references
 
 
 def _analysis(spec: ExperimentSpec, request: BacktestRequest, extra: str) -> str:
@@ -142,7 +163,8 @@ def _analysis(spec: ExperimentSpec, request: BacktestRequest, extra: str) -> str
         "statistique au jalon 2.4. "
     )
     if declared:
-        text += f"Hypothèses déclarées (jamais des observations du courtier) : {', '.join(declared)}. "
+        status = execution_costs_status(request.instruments.values())
+        text += f"Coûts {status} ; hypothèses déclarées (jamais des observations du courtier) : {', '.join(declared)}. "
     return (text + extra)[:4000]
 
 
@@ -167,6 +189,7 @@ def run_backtest_experiment(
         "strategy": dict(request.strategy_config),
         "instruments": {symbol: p.sha256() for symbol, p in sorted(instruments.items())},
         "sizing": dict(request.sizing.as_config()),
+        "xm_measurements": {symbol: unsigned_sha256(m) for symbol, m in sorted(request.xm_measurements.items())},
     }
     reproducibility = reproducibility_record(
         spec, repository=repository, config=config, dataset_sha256s=[ref.content_sha256 for ref in spec.datasets]
@@ -341,6 +364,9 @@ def _result(
             for symbol, p in sorted(request.instruments.items())
         },
         "sizing": dict(request.sizing.as_config()),
+        "execution_costs": execution_costs_status(request.instruments.values()),
+        "declared_values": list[JsonValue](declared_values(request.instruments.values())),
+        "xm_measurement_references": _measurement_references(request),
     }
     levels = "Brut : metrics.gross ; net : scénario REALISTIC ; coûts défavorables : SPREAD_STRESS, COST_MARKUP, "
     return ExperimentResult(

@@ -9,10 +9,13 @@ Ce n'est jamais une ``SymbolSpec`` et jamais une étiquette XM : chaque valeur d
 
 Règles :
 
-- sur un historique XM (source de prix ``xm-…``), aucune valeur déclarée : caractéristiques tirées de la
-  ``SymbolSpec``, coûts mesurés (``check_parameters_for_origin``) ;
+- sur un historique XM (source de prix ``xm-…``), caractéristiques tirées de la ``SymbolSpec`` ``XM_DEMO`` et coûts
+  mesurés, sans repli déclaré (commission, marge, pas de volume, passage de jour, swaps, plancher de spread) ; seules
+  les valeurs propres à l'exécution (``EXECUTION_ONLY_FIELDS`` : glissement, liquidité) peuvent être déclarées tant
+  qu'aucune mesure n'existe, et le résultat est alors marqué ``PARTIALLY_DECLARED`` (``check_parameters_for_origin``,
+  ``execution_costs_status``) ;
 - une hypothèse déclarée est au moins aussi prudente que la dernière mesure XM quand elle existe
-  (``prudence_issues``) ;
+  (``prudence_issues``, ``execution_prudence_issues``) ; plus favorable, elle est refusée ;
 - aucune valeur tirée des données FTMO (source abandonnée) : la référence le dit, la revue le vérifie ;
 - les paramètres sont versionnés et leur empreinte entre dans la spécification d'expérience
   (``cost_assumptions_text``).
@@ -30,7 +33,7 @@ Conventions de calcul (hypothèses nommées, ``docs/lab/backtest.md``) :
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from decimal import Decimal
 from typing import Annotated, Final, Literal
 
@@ -82,6 +85,10 @@ COST_FIELDS: Final = (
     "rollover_utc_minute",
     "swap_triple_weekday",
 )
+EXECUTION_ONLY_FIELDS: Final = ("slippage_points", "liquidity_lots_per_fill")
+"""Valeurs propres à l'exécution, absentes de toute ``SymbolSpec`` : seules déclarables sur un historique XM tant
+qu'aucune mesure XM n'existe (coordination, 2026-12-07)."""
+ExecutionCosts = Literal["MEASURED", "PARTIALLY_DECLARED", "DECLARED"]
 _POSITIVE: Final = ("point", "tick_size", "tick_value", "contract_size", "volume_min", "volume_max", "volume_step")
 _NON_NEGATIVE: Final = ("stops_level_points", "spread_floor_points", "commission_per_lot_per_side", "slippage_points")
 _INTEGRAL: Final = ("stops_level_points", "spread_floor_points", "slippage_points", "rollover_utc_minute")
@@ -167,20 +174,71 @@ class InstrumentParameters(ContractModel):
         return list(Weekday)[int(self.swap_triple_weekday.value)]
 
 
-def check_parameters_for_origin(parameters: InstrumentParameters, origin: DataOrigin) -> None:
-    """Sur un historique XM, aucune valeur déclarée : la ``SymbolSpec`` XM et les coûts mesurés (condition 2)."""
-    xm_data = origin in (DataOrigin.XM_DEMO, DataOrigin.XM_REAL) or parameters.price_source.startswith("xm-")
-    if not xm_data:
+def is_xm_history(parameters: InstrumentParameters, origin: DataOrigin) -> bool:
+    return origin in (DataOrigin.XM_DEMO, DataOrigin.XM_REAL) or parameters.price_source.startswith("xm-")
+
+
+def check_parameters_for_origin(
+    parameters: InstrumentParameters, origin: DataOrigin, *, measured: MeasuredXmCosts | None = None
+) -> None:
+    """Sur un historique XM : ``SymbolSpec`` XM et coûts mesurés ; seules les valeurs propres à l'exécution peuvent
+    être déclarées, jamais plus favorables que la dernière mesure XM ``measured`` quand elle existe (condition 2)."""
+    if not is_xm_history(parameters, origin):
         return
-    declared_names = parameters.declared_fields()
-    if declared_names:
+    forbidden = [name for name in parameters.declared_fields() if name not in EXECUTION_ONLY_FIELDS]
+    if forbidden:
         raise InstrumentParametersError(
             "historique XM : caractéristiques et coûts tirés de la SymbolSpec XM et des mesures, jamais déclarés "
-            f"({', '.join(declared_names)})"
+            f"({', '.join(forbidden)})"
         )
     for name in CONTRACT_FIELDS:
         if parameters.sourced()[name].basis != "XM_SYMBOL_SPEC":
             raise InstrumentParametersError(f"historique XM : {name} vient de la SymbolSpec XM")
+    if measured is not None:
+        issues = execution_prudence_issues(parameters, measured)
+        if issues:
+            raise InstrumentParametersError(
+                "hypothèse d'exécution plus favorable que la dernière mesure XM : " + " ; ".join(issues)
+            )
+
+
+def execution_prudence_issues(parameters: InstrumentParameters, measured: MeasuredXmCosts) -> list[str]:
+    """Valeurs d'exécution déclarées plus favorables que la dernière mesure XM ; vide si au moins aussi prudentes."""
+    issues = []
+    slippage = parameters.slippage_points
+    if (
+        slippage.basis == "DECLARED_ASSUMPTION"
+        and measured.slippage_points is not None
+        and slippage.value < measured.slippage_points.value
+    ):
+        issues.append(f"slippage_points : {slippage.value} < mesure XM {measured.slippage_points.value}")
+    liquidity, bound = parameters.liquidity_lots_per_fill, measured.liquidity_lots_per_fill
+    if bound is not None:
+        if liquidity is None:
+            issues.append("liquidity_lots_per_fill : illimitée alors que la mesure XM la borne")
+        elif liquidity.basis == "DECLARED_ASSUMPTION" and liquidity.value > bound.value:
+            issues.append(f"liquidity_lots_per_fill : {liquidity.value} > mesure XM {bound.value}")
+    return issues
+
+
+def execution_costs_status(parameters: Iterable[InstrumentParameters]) -> ExecutionCosts:
+    """``MEASURED`` : aucune valeur déclarée ; ``DECLARED`` : aucune valeur XM ; ``PARTIALLY_DECLARED`` sinon."""
+    items = [item for p in parameters for item in p.sourced().values()]
+    declared_count = sum(item.basis == "DECLARED_ASSUMPTION" for item in items)
+    if declared_count == 0:
+        return "MEASURED"
+    if declared_count == len(items):
+        return "DECLARED"
+    return "PARTIALLY_DECLARED"
+
+
+def declared_values(parameters: Iterable[InstrumentParameters]) -> list[str]:
+    """Valeurs déclarées, avec leur justification, pour le résultat : jamais présentées comme des mesures XM."""
+    return [
+        f"{p.symbol}.{name}={p.sourced()[name].value} ({p.sourced()[name].reference})"
+        for p in sorted(parameters, key=lambda p: p.symbol)
+        for name in p.declared_fields()
+    ]
 
 
 _LOWER_IS_BOLDER: Final = (
@@ -221,21 +279,21 @@ def prudence_issues(assumed: InstrumentParameters, measured: InstrumentParameter
 
 
 class MeasuredXmCosts(ContractModel):
-    """Coûts et paramètres de compte mesurés en démo (jamais déclarés), pour ``from_symbol_spec``."""
+    """Coûts et paramètres de compte mesurés en démo (jamais déclarés), pour ``from_symbol_spec`` et pour juger la
+    prudence des hypothèses d'exécution. Le glissement et la liquidité n'existent qu'après des campagnes d'ordres :
+    absents, ils restent inconnus (jamais devinés)."""
 
     margin_rate: Sourced
     spread_floor_points: Sourced
     commission_per_lot_per_side: Sourced
-    slippage_points: Sourced
     rollover_utc_minute: Sourced
+    slippage_points: Sourced | None = None
     liquidity_lots_per_fill: Sourced | None = None
 
     @model_validator(mode="after")
     def _measured(self) -> MeasuredXmCosts:
-        items = [self.margin_rate, self.spread_floor_points, self.commission_per_lot_per_side, self.slippage_points]
-        items += [self.rollover_utc_minute]
-        if self.liquidity_lots_per_fill is not None:
-            items.append(self.liquidity_lots_per_fill)
+        items = [self.margin_rate, self.spread_floor_points, self.commission_per_lot_per_side, self.rollover_utc_minute]
+        items += [item for item in (self.slippage_points, self.liquidity_lots_per_fill) if item is not None]
         if any(item.basis != "XM_MEASURED_COSTS" for item in items):
             raise ValueError("coûts mesurés en démo : basis XM_MEASURED_COSTS")
         return self
@@ -249,8 +307,20 @@ def from_symbol_spec(
     version: str,
     price_source: str,
     account_currency: str,
+    execution_assumptions: Mapping[str, Sourced] | None = None,
 ) -> InstrumentParameters:
-    """Paramètres d'un historique XM : caractéristiques de la ``SymbolSpec`` ``XM_DEMO``, coûts mesurés."""
+    """Paramètres d'un historique XM : caractéristiques de la ``SymbolSpec`` ``XM_DEMO``, coûts mesurés ; le glissement
+    et la liquidité peuvent venir d'hypothèses déclarées (``execution_assumptions``), jamais plus favorables que la
+    mesure quand elle existe."""
+    assumptions = dict(execution_assumptions or {})
+    unknown = sorted(set(assumptions) - set(EXECUTION_ONLY_FIELDS))
+    if unknown:
+        raise InstrumentParametersError(f"seules les valeurs d'exécution se déclarent sur XM ({', '.join(unknown)})")
+    if any(item.basis != "DECLARED_ASSUMPTION" for item in assumptions.values()):
+        raise InstrumentParametersError("execution_assumptions : hypothèses déclarées seulement")
+    slippage = assumptions.get("slippage_points", measured.slippage_points)
+    if slippage is None:
+        raise InstrumentParametersError("glissement : mesure XM ou hypothèse déclarée, jamais deviné")
     if spec.data_origin is not DataOrigin.XM_DEMO:
         raise InstrumentParametersError("caractéristiques XM : SymbolSpec XM_DEMO seulement")
     if spec.swap_mode != POINTS_SWAP_MODE:
@@ -263,7 +333,7 @@ def from_symbol_spec(
         return Sourced(value=Decimal(value), basis="XM_SYMBOL_SPEC", reference=reference)
 
     triple = list(Weekday).index(spec.swap_triple_day)
-    return InstrumentParameters(
+    parameters = InstrumentParameters(
         parameters_id=parameters_id,
         version=version,
         symbol=spec.symbol,
@@ -281,13 +351,17 @@ def from_symbol_spec(
         margin_rate=measured.margin_rate,
         spread_floor_points=measured.spread_floor_points,
         commission_per_lot_per_side=measured.commission_per_lot_per_side,
-        slippage_points=measured.slippage_points,
+        slippage_points=slippage,
         swap_long_points=spec_value(spec.swap_long),
         swap_short_points=spec_value(spec.swap_short),
         rollover_utc_minute=measured.rollover_utc_minute,
         swap_triple_weekday=spec_value(triple),
-        liquidity_lots_per_fill=measured.liquidity_lots_per_fill,
+        liquidity_lots_per_fill=assumptions.get("liquidity_lots_per_fill", measured.liquidity_lots_per_fill),
     )
+    issues = execution_prudence_issues(parameters, measured)
+    if issues:
+        raise InstrumentParametersError("hypothèse d'exécution plus favorable que la mesure XM : " + " ; ".join(issues))
+    return parameters
 
 
 def cost_assumptions_text(parameters: Iterable[InstrumentParameters]) -> str:

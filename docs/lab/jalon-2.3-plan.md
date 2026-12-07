@@ -89,5 +89,7 @@ stratégies et générateur de variantes (2.5), boucle de recherche automatisée
 
 - Incréments 1 à 5 faits le 2026-12-07 : `traderia.lab.backtest` (flux et vue, exécution, coûts et scénarios,
   résultats et liaison au registre, témoins) ; référence `docs/lab/backtest.md`.
+- Condition 2 précisée par la coordination (2026-12-07) et appliquée : sur historique XM, seules les valeurs
+  d'exécution peuvent être déclarées ; résultat `PARTIALLY_DECLARED` (H-BT-07).
 - Incrément 6 en cours : `LabReadPort` PostgreSQL (option C et visibilité après validation, migration `0006` soumise
   à la coordination avant écriture), documentation, état du chantier, PR 2.3.

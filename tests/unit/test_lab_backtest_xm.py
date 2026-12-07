@@ -1,5 +1,7 @@
-"""Backtest sur historique XM (plan 2.3, condition 2 ; ADR 0034 § 4 précisée) : caractéristiques tirées de la
-``SymbolSpec`` ``XM_DEMO``, coûts mesurés, hypothèses déclarées refusées ; le résultat garde la provenance des données
+"""Backtest sur historique XM (plan 2.3, condition 2 précisée par la coordination le 2026-12-07 ; ADR 0034 § 4
+précisée) : caractéristiques tirées de la ``SymbolSpec`` ``XM_DEMO`` et coûts mesurés sans repli déclaré ; seules les
+valeurs d'exécution (glissement, liquidité) peuvent être déclarées, jamais plus favorables que la dernière mesure, et le
+résultat est alors ``PARTIALLY_DECLARED`` ; le résultat garde la provenance des données
 de marché (``XM_DEMO``) et déclare l'exécution simulée. Les données sont fictives : l'étiquette XM_DEMO est construite
 ici pour éprouver ces règles (liste fermée de ``test_xm_label_guard.py``)."""
 
@@ -37,6 +39,8 @@ from traderia.lab.backtest import (
     SizingPolicy,
     Sourced,
     check_parameters_for_origin,
+    declared,
+    execution_costs_status,
     from_symbol_spec,
     run_backtest_experiment,
 )
@@ -64,11 +68,24 @@ def measured(**changes: Sourced) -> MeasuredXmCosts:
     return MeasuredXmCosts.model_validate({**values, **changes})
 
 
-def xm_parameters(symbol: str = "XAUUSD") -> InstrumentParameters:
+def xm_parameters(
+    symbol: str = "XAUUSD", costs: MeasuredXmCosts | None = None, **assumptions: Sourced
+) -> InstrumentParameters:
     spec = symbol_spec(data_origin=XM, symbol=symbol)
     return from_symbol_spec(
-        spec, measured(), parameters_id="xau-xm-demo", version="1.0.0", price_source=SOURCE, account_currency="USD"
+        spec,
+        measured() if costs is None else costs,
+        parameters_id="xau-xm-demo",
+        version="1.0.0",
+        price_source=SOURCE,
+        account_currency="USD",
+        execution_assumptions=assumptions,
     )
+
+
+def unmeasured_slippage() -> MeasuredXmCosts:
+    """Mesures de démo sans glissement : aucune campagne d'ordres n'a encore eu lieu."""
+    return measured().model_copy(update={"slippage_points": None})
 
 
 def test_parameters_come_from_the_xm_symbol_spec_and_measurements() -> None:
@@ -81,19 +98,60 @@ def test_parameters_come_from_the_xm_symbol_spec_and_measurements() -> None:
     check_parameters_for_origin(parameters, XM)
 
 
-def test_declared_values_are_refused_on_xm_history() -> None:
+def test_declared_costs_are_refused_on_xm_history() -> None:
     with pytest.raises(InstrumentParametersError, match="jamais déclarés"):
         check_parameters_for_origin(fx_parameters("sim-test"), XM)
-    one_assumption = xm_parameters().model_copy(
-        update={"slippage_points": Sourced(value=D(1), basis="DECLARED_ASSUMPTION", reference="supposé")}
+    declared_commission = xm_parameters().model_copy(
+        update={"commission_per_lot_per_side": declared(0, "commission supposée nulle")}
     )
-    with pytest.raises(InstrumentParametersError, match="slippage_points"):
-        check_parameters_for_origin(one_assumption, XM)
+    with pytest.raises(InstrumentParametersError, match="commission_per_lot_per_side"):
+        check_parameters_for_origin(declared_commission, XM)
+    for name in ("margin_rate", "spread_floor_points", "rollover_utc_minute", "swap_long_points", "volume_step"):
+        item = getattr(xm_parameters(), name)
+        changed = xm_parameters().model_copy(update={name: declared(item.value, "supposé")})
+        with pytest.raises(InstrumentParametersError, match=name):
+            check_parameters_for_origin(changed, XM)
     measured_contract = xm_parameters().model_copy(
         update={"tick_value": Sourced(value=D(1), basis="XM_MEASURED_COSTS", reference="mesure")}
     )
     with pytest.raises(InstrumentParametersError, match="SymbolSpec"):
         check_parameters_for_origin(measured_contract, XM)
+
+
+def test_a_declared_slippage_is_allowed_while_no_measurement_exists() -> None:
+    parameters = xm_parameters(costs=unmeasured_slippage(), slippage_points=declared(5, "hypothèse prudente v1"))
+    assert parameters.declared_fields() == ("slippage_points",)
+    check_parameters_for_origin(parameters, XM)
+    check_parameters_for_origin(parameters, XM, measured=unmeasured_slippage())
+    assert execution_costs_status([parameters]) == "PARTIALLY_DECLARED"
+    assert execution_costs_status([xm_parameters()]) == "MEASURED"
+    assert execution_costs_status([fx_parameters("sim-test")]) == "DECLARED"
+    with pytest.raises(InstrumentParametersError, match="jamais deviné"):
+        xm_parameters(costs=unmeasured_slippage())
+
+
+def test_a_declared_execution_value_less_prudent_than_the_measurement_is_refused() -> None:
+    bolder = xm_parameters(costs=unmeasured_slippage(), slippage_points=declared(1, "hypothèse v1"))
+    check_parameters_for_origin(bolder, XM)  # aucune mesure : admise
+    with pytest.raises(InstrumentParametersError, match="slippage_points : 1 < mesure XM 3"):
+        check_parameters_for_origin(bolder, XM, measured=measured())
+    with pytest.raises(InstrumentParametersError, match="slippage_points"):
+        xm_parameters(slippage_points=declared(1, "hypothèse v1"))  # la mesure existe déjà
+    prudent = xm_parameters(slippage_points=declared(4, "hypothèse plus prudente que la mesure"))
+    check_parameters_for_origin(prudent, XM, measured=measured())
+    bounded = measured(liquidity_lots_per_fill=Sourced(value=D(2), basis="XM_MEASURED_COSTS", reference="mesure"))
+    with pytest.raises(InstrumentParametersError, match="illimitée"):
+        check_parameters_for_origin(xm_parameters(), XM, measured=bounded)
+    deeper = xm_parameters(liquidity_lots_per_fill=declared(3, "supposée"))
+    with pytest.raises(InstrumentParametersError, match="liquidity_lots_per_fill : 3 > mesure XM 2"):
+        check_parameters_for_origin(deeper, XM, measured=bounded)
+
+
+def test_only_declared_execution_values_enter_from_symbol_spec() -> None:
+    with pytest.raises(InstrumentParametersError, match="commission_per_lot_per_side"):
+        xm_parameters(commission_per_lot_per_side=declared(0, "supposée"))
+    with pytest.raises(InstrumentParametersError, match="hypothèses déclarées seulement"):
+        xm_parameters(slippage_points=Sourced(value=D(5), basis="XM_MEASURED_COSTS", reference="mesure"))
 
 
 def test_from_symbol_spec_refuses_other_origins_swap_modes_and_sources() -> None:
@@ -120,7 +178,7 @@ def test_from_symbol_spec_refuses_other_origins_swap_modes_and_sources() -> None
             account_currency="USD",
         )
     with pytest.raises(ValidationError, match="XM_MEASURED_COSTS"):
-        measured(slippage_points=Sourced(value=D(1), basis="DECLARED_ASSUMPTION", reference="supposé"))
+        measured(slippage_points=declared(1, "supposé"))
 
 
 def xm_dataset(catalog: DatasetCatalog) -> DatasetDescriptor:
@@ -182,7 +240,11 @@ def xm_dataset(catalog: DatasetCatalog) -> DatasetDescriptor:
     return descriptor
 
 
-def xm_request(descriptor: DatasetDescriptor, parameters: InstrumentParameters) -> BacktestRequest:
+def xm_request(
+    descriptor: DatasetDescriptor,
+    parameters: InstrumentParameters,
+    measurements: dict[str, MeasuredXmCosts] | None = None,
+) -> BacktestRequest:
     breakout = BreakoutParameters(timeframe="H1", lookback=12, target_ranges=D(2))
     return BacktestRequest(
         spec=backtest_spec(descriptor, [parameters], strategy_id=BreakoutWitness.name, data_origins=(XM,)),
@@ -191,6 +253,7 @@ def xm_request(descriptor: DatasetDescriptor, parameters: InstrumentParameters) 
         instruments={"XAUUSD": parameters},
         execution_timeframe="H1",
         sizing=SizingPolicy(initial_capital=D(1000)),
+        xm_measurements=measurements or {},
     )
 
 
@@ -224,7 +287,25 @@ def test_a_backtest_on_xm_history_keeps_xm_market_data_origin_and_declares_simul
     report = run(xm_request(descriptor, xm_parameters()))
     assert report.result.data_origins == (XM,)  # provenance des données de marché, jamais SIMULATED
     assert report.result.metrics["execution_kind"] == EXECUTION_KIND
+    assert report.result.metrics["execution_costs"] == "MEASURED"
+    assert report.result.metrics["declared_values"] == []
     assert report.exposure.data_origins == (XM,)
     assert report.result.n_observations > 0
+
+    partial = xm_parameters(costs=unmeasured_slippage(), slippage_points=declared(5, "hypothèse prudente v1"))
+    report = run(xm_request(descriptor, partial))
+    assert report.result.data_origins == (XM,)
+    assert report.result.metrics["execution_costs"] == "PARTIALLY_DECLARED"
+    assert report.result.metrics["declared_values"] == ["XAUUSD.slippage_points=5 (hypothèse prudente v1)"]
+    assert "PARTIALLY_DECLARED" in report.result.analysis
+
+    calls = list(recorder.calls)
     with pytest.raises(InstrumentParametersError, match="jamais déclarés"):
         run(xm_request(descriptor, fx_parameters(SOURCE, symbol="XAUUSD")))
+    commission = xm_parameters().model_copy(update={"commission_per_lot_per_side": declared(0, "supposée")})
+    with pytest.raises(InstrumentParametersError, match="commission_per_lot_per_side"):
+        run(xm_request(descriptor, commission))
+    bolder = xm_parameters(costs=unmeasured_slippage(), slippage_points=declared(1, "hypothèse v1"))
+    with pytest.raises(InstrumentParametersError, match="slippage_points : 1 < mesure XM 3"):
+        run(xm_request(descriptor, bolder, {"XAUUSD": measured()}))
+    assert recorder.calls == calls  # refusées avant toute exposition ni lecture

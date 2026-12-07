@@ -118,9 +118,21 @@ est un `Sourced` (valeur, provenance, référence) :
 
 Règles :
 
-- Sur un historique XM (provenance `XM_DEMO`, ou source `xm-…`), aucune valeur n'est déclarée : les
-  caractéristiques viennent de la `SymbolSpec`, les coûts des mesures (`check_parameters_for_origin`). Tant que les
-  coûts XM ne sont pas mesurés (chantier 1), aucun backtest ne tourne sur un historique XM.
+- Sur un historique XM (provenance `XM_DEMO`, ou source `xm-…`), règle précisée par la coordination le 2026-12-07
+  (`check_parameters_for_origin`) :
+  - tirées de la `SymbolSpec` `XM_DEMO` ou des mesures, **sans repli déclaré** : caractéristiques du contrat, pas et
+    bornes de volume, distance minimale des stops, commission, taux de marge, passage de jour, swaps, plancher de
+    spread. Le spread de chaque barre vient des données XM de la période backtestée ;
+  - **déclarables tant qu'aucune mesure n'existe** : les seules valeurs propres à l'exécution
+    (`EXECUTION_ONLY_FIELDS` : glissement, liquidité par exécution), qu'aucune `SymbolSpec` ne donne. Une hypothèse
+    est déclarée explicitement, versionnée avec les paramètres et prudente ;
+  - dès qu'une mesure XM_DEMO existe (`BacktestRequest.xm_measurements`), une hypothèse plus favorable qu'elle est
+    refusée (`execution_prudence_issues`) : glissement plus faible, liquidité plus grande ou illimitée ;
+  - le résultat porte `metrics["execution_costs"]` : `MEASURED` (aucune valeur déclarée), `PARTIALLY_DECLARED`
+    (historique XM avec des hypothèses d'exécution) ou `DECLARED` (aucune valeur XM : données simulées), avec
+    `metrics["declared_values"]` (valeurs et justifications) et `metrics["xm_measurement_references"]`.
+  Tant que la commission, la marge et le passage de jour XM ne sont pas mesurés (chantier 1), aucun backtest ne
+  tourne sur un historique XM.
 - Seul le mode de swap en points est converti ; les autres sont refusés, jamais devinés.
 - Une hypothèse déclarée est au moins aussi prudente que la dernière mesure XM quand elle existe (`prudence_issues`).
 - Aucune valeur n'est tirée des données FTMO (source abandonnée).
@@ -138,6 +150,7 @@ Règles :
 | H-BT-04 | Swap au passage de jour `rollover_utc_minute` (UTC), lundi à vendredi, triple le jour déclaré | swaps |
 | H-BT-05 | Ordre des prix dans une barre inconnu : règles prudentes du § 4 | stops, objectifs, ordres en attente |
 | H-BT-06 | Unités agrégées alignées sur l'époque UTC, journée de 0 h à 24 h UTC (le jour du serveur XM peut différer) | barres des unités plus longues |
+| H-BT-07 | La dernière mesure XM_DEMO des coûts est fournie par l'appelant (`xm_measurements`) ; le laboratoire n'a pas encore de lecteur des mesures du chantier 1. Son empreinte entre dans la configuration de reproductibilité | prudence des hypothèses d'exécution |
 
 Elles valent pour les tests techniques. Les réponses XM (spread par barre, jour du serveur, passage de jour) iront
 dans `docs/runbook/xm-facts.md` quand le chantier 1 les mesurera.

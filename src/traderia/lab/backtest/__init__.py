@@ -14,12 +14,16 @@ from .engine import BacktestEngine, SizingPolicy
 from .errors import BacktestError, InstrumentParametersError, LookAheadError
 from .feed import BarSeries, DataGap, MarketView, aggregate, build_series, load_dataset_bars
 from .instruments import (
+    EXECUTION_ONLY_FIELDS,
     InstrumentParameters,
     MeasuredXmCosts,
     Sourced,
     check_parameters_for_origin,
     cost_assumptions_text,
     declared,
+    declared_values,
+    execution_costs_status,
+    execution_prudence_issues,
     from_symbol_spec,
     prudence_issues,
 )
@@ -42,6 +46,7 @@ __all__ = [
     "BACKTEST_ACCOUNT",
     "ENGINE_VERSION",
     "EXECUTION_KIND",
+    "EXECUTION_ONLY_FIELDS",
     "GROSS",
     "REALISTIC",
     "BacktestEngine",
@@ -77,6 +82,9 @@ __all__ = [
     "check_request",
     "cost_assumptions_text",
     "declared",
+    "declared_values",
+    "execution_costs_status",
+    "execution_prudence_issues",
     "from_symbol_spec",
     "load_dataset_bars",
     "prudence_issues",

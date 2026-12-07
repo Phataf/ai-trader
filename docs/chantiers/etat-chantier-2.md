@@ -77,17 +77,21 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   - exécution simulée prudente (`engine`) : marché, limite, stop, échéances, stops serveur jamais élargis, stop avant
     objectif, écarts d'ouverture, glissement, spread de la barre et plancher, commissions, swaps (triple, pas de
     week-end), tailles au pas, minimum, maximum, liquidité (exécution partielle), marge ≤ 50 %, fin des données ;
-  - paramètres d'instrument sourcés (`instruments`) : hypothèses déclarées, `SymbolSpec` XM, coûts mesurés ; refus
-    des hypothèses sur historique XM ; prudence face à une mesure XM ; empreinte dans `cost_assumptions` ;
+  - paramètres d'instrument sourcés (`instruments`) : hypothèses déclarées, `SymbolSpec` XM, coûts mesurés ; sur
+    historique XM, seules les valeurs d'exécution (glissement, liquidité) déclarables, jamais plus favorables que la
+    dernière mesure, résultat `PARTIALLY_DECLARED` ; empreinte dans `cost_assumptions` ;
   - scénarios brut, réaliste et majorés (`costs`) ; indicateurs en R et en monnaie, journal Parquet, empreinte des
     trades (`metrics`) ;
   - expérience de bout en bout (`runner`) : préenregistrement vérifié, exposition consignée avant la lecture,
     fenêtre selon la phase, résultat `COMPLETED` ou `ABORTED`, `execution_kind = SIMULATED_BACKTEST`,
     `data_origins` des seuls jeux de données ;
   - témoins de cassure et aléatoire (`witnesses`).
-- Reste au jalon 2.3 : `LabReadPort` PostgreSQL (option C) avec la règle de visibilité après validation (migration
-  `0006`, schéma soumis à la coordination avant écriture ; tests de conformité du chantier 3 après fusion de la PR
-  #19) ; PR 2.3.
+- Reste au jalon 2.3, **après la fusion de la PR #19** du chantier 3 : migration `0006` (schéma approuvé) et
+  `LabReadPort` PostgreSQL (option C) ; dans la même PR, changement transversal du noyau (erreur typée du refus en
+  direct et `VISIBILITY_MARGIN` dans le noyau, règle à trois termes dans le docstring du port, `visible_from`
+  facultatif et refus en direct dans `InMemoryLabReader`, cas de conformité « `recorded_at <= t` mais
+  `visible_from > t` → invisible ») ; tests de conformité du chantier 3 rejoués ; créneau PostgreSQL demandé à la
+  coordination avant la suite d'intégration ; PR 2.3.
 
 ## Décisions de la coordination (jalon 2.3)
 
@@ -101,6 +105,18 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 - 2026-12-07 : `metrics["execution_kind"] = "SIMULATED_BACKTEST"` accepté (`metrics` admet les textes) ; aucun
   changement de contrat ; `data_origins` = jeux de données seulement ; refus de `PROSPECTIVE` et `STRATEGY_FORWARD`.
 - 2026-12-07 : ligne `unit/test_lab_backtest_xm.py` accordée dans `ALLOWED` de `tests/unit/test_xm_label_guard.py`.
+- 2026-12-07 : schéma `0006` **approuvé** (tables de marques typées, clés étrangères, `mark_visible` en
+  `SECURITY DEFINER` à `search_path` figé, garde `BEFORE INSERT`, aucun droit d'insertion, ajout seul, refus sur
+  tables non vides, délais du rôle restaurés au retour arrière, garde statique, H-LAB-VIS-01, tests (a) à (f)). Noter
+  dans `registre-schema-0006.md` que PostgreSQL 16 n'a pas de `transaction_timeout`. Le refus de lecture en direct
+  appartient au **contrat du port** : erreur typée et constante dans le noyau, `InMemoryLabReader` l'applique ; cette
+  PR porte aussi la partie prévue par le chantier 3 (un seul changement de `core/ports.py`) ; le chantier 3 relit la
+  conformité, la coordination le noyau. Le rejeu utilise exactement l'instant `t` de la lecture en direct (la
+  mémoire de décision 3.4 l'enregistre). Si `0006` précède le `0005` du chantier 3, la coordination renumérote.
+- 2026-12-07 : condition 2 précisée pour l'historique XM : sans repli déclaré pour la commission, la marge, les pas de
+  volume, le passage de jour, les swaps et le spread ; glissement et autres valeurs d'exécution déclarables tant
+  qu'aucune mesure n'existe, prudents, versionnés, résultat `metrics["execution_costs"] = "PARTIALLY_DECLARED"` avec
+  la liste des valeurs déclarées ; plus favorables que la mesure une fois qu'elle existe : refusés. Fait (H-BT-07).
 
 ## Jalon 2.2 (terminé : PR #16 fusionnée par le propriétaire, `139f1b0`)
 
@@ -238,6 +254,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 
 ## Résultats de tests réellement exécutés
 
+- 2026-12-07 (jalon 2.3, condition 2 précisée pour l'historique XM), Windows 10, Python 3.13 :
+  `tests/unit/test_lab_backtest_*.py` → 82 réussis ; `uv run pytest -m "not demo and not integration"` →
+  **1224 réussis, 1 ignoré** (`test_vault.py:37`) ; `ruff check .` et `ruff format --check .` propres ; `mypy` strict
+  sans erreur (202 fichiers) ; `lint-imports` 9 contrats respectés. PostgreSQL non exécuté (aucun code PostgreSQL).
 - 2026-12-07 (jalon 2.3, moteur, avant PostgreSQL), Windows 10, Python 3.13 : `tests/unit/test_lab_backtest_*.py`
   → 79 réussis ; `uv run pytest -m "not demo and not integration"` → **1221 réussis, 1 ignoré** (`test_vault.py:37`) ;
   `ruff check .` et `ruff format --check` propres sur les fichiers modifiés ; `mypy` strict sans erreur (202
