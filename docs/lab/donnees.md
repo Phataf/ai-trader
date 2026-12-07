@@ -59,11 +59,22 @@ UTC, prix arrondis au nombre de décimales demandé. Même générateur, version
 mêmes octets une fois écrites. Étiquette `sim-…`, provenance `SIMULATED` : outil de méthode (le laboratoire retrouve-t-il
 un régime connu ?), de test et de témoin, jamais une preuve.
 
-## 5. Historique FTMO de `research/sim_v2` : vérification des droits
+## 5. Historique FTMO de `research/sim_v2` : source abandonnée
 
 Vérification documentaire des 2026-12-06 (pages et conditions lues, aucun fichier de données téléchargé ; ce n'est pas
-un avis juridique). Décision du propriétaire : téléchargement **non autorisé** ; la source ne bloque pas le laboratoire,
-qui avance sur données fictives et simulées en attendant l'historique XM, source prioritaire.
+un avis juridique).
+
+**Décision du propriétaire du 2026-12-07 : source abandonnée.**
+- Aucun téléchargement ni import de ces données ; `research/sim_v2/fetch_data.py` ne télécharge plus, il vérifie
+  seulement une copie locale existante.
+- Traçabilité : l'étude du cadrage (`research/sim_v2`, `research/sim_v3`) reste conservée telle quelle, avec un
+  avertissement en tête de chaque dossier ; l'adresse d'origine et les empreintes restent consignées.
+- Ses résultats ne sont jamais une preuve de qualification.
+- Ses périodes et instruments (US500, EURUSD, XAUUSD, du 2025-01-02 au 2026-05-15) sont **déjà exposés** : le registre
+  les enregistre comme exposition d'exploration, pour qu'aucune confirmation sur le marché ne les présente comme un
+  échantillon vierge, quel que soit le courtier.
+- Le laboratoire avance sans cette source : données fictives et générateurs reproductibles, puis l'historique XM du
+  chantier 1, source prioritaire.
 
 ### 5.1 Droits
 

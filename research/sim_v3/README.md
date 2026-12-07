@@ -8,11 +8,21 @@ niveaux de risque extrêmes étudiés pour des cycles d'une semaine ?
 MT5 connecté à un courtier tiers, du 2 janvier 2025 au 15 mai 2026, mêmes fichiers et mêmes empreintes SHA-256 que
 sim_v2. Aucun résultat ne provient de XM. Aucune stratégie n'est validée : les chiffres décrivent ce passé, pas l'avenir.
 
+> **Source abandonnée (décision du propriétaire du 2026-12-07)** : droits non établis sur ces données FTMO ; voir
+> l'avertissement de `../sim_v2/README.md` et `docs/lab/donnees.md` §5. Ces résultats ne sont jamais une preuve de
+> qualification, et leurs périodes et instruments sont déjà exposés pour le laboratoire.
+>
+> **Tous les résultats de `results/` dépendent des données FTMO**, directement ou par les trades de sim_v2 :
+> `trend_trades.csv.gz`, `per_trade_stats_v3.csv`, `horizons.csv`, `dependence_sensitivity.csv`,
+> `profit_policies.csv`, `year_cycles.csv`, `breakeven_capital.csv` (tiré de `horizons.csv`), `SUMMARY.md` et
+> `run_info.json` (trace). Ils sont **non utilisables comme preuve de qualification ou de rentabilité**. Déclarations
+> du registre : `research/declarations/cadrage-ftmo.yaml`.
+
 ## Reproduire
 
 ```bash
 pip install "numpy>=2" "pandas>=2.2" pyyaml
-python ../sim_v2/fetch_data.py --data-dir ../sim_v2/data   # une fois ; empreintes vérifiées
+python ../sim_v2/fetch_data.py --data-dir ../sim_v2/data   # vérifie une copie locale ; aucun téléchargement
 python run_all.py --data-dir ../sim_v2/data                 # environ 35 s ; écrit results/
 python report.py                                            # results/SUMMARY.md, tableaux lisibles
 ```

@@ -13,12 +13,46 @@ connecté à un serveur FTMO (courtier tiers). Aucun résultat de ce dossier ne 
 résultats porte la mention `EXTERNAL_HISTORICAL` ; les mesures sur XM (démo puis réel) seront produites par le
 système lui-même et étiquetées `XM_DEMO` ou `XM_REAL`.
 
+> **Source abandonnée (décision du propriétaire du 2026-12-07).** Les droits sur ces données ne sont pas établis : le
+> dépôt d'origine (commit `c00b90394dbaf0e51bbe1a9097094075d5487b45`) n'a pas de licence et les conditions de FTMO
+> (clauses 5.2, 9.1, 9.3, 9.4.3, 9.4.5) réservent les cotations à la simulation et en excluent la copie. Détail et
+> contradictions relevées (fuseau horaire, origine des spreads, collecte) : `docs/lab/donnees.md` §5.
+>
+> - Ne pas télécharger ni importer ces fichiers : `fetch_data.py` ne télécharge plus, il vérifie seulement une copie
+>   locale existante ; l'adresse reste dans `params.yaml` pour la traçabilité.
+> - Les résultats de ce dossier et de `../sim_v3/` restent l'étude du cadrage, conservée telle quelle. Ils ne sont
+>   **jamais une preuve de qualification** d'une stratégie, ni une donnée du laboratoire.
+> - Les périodes et instruments de ce dossier (US500, EURUSD, XAUUSD, du 2025-01-02 au 2026-05-15) sont **déjà
+>   exposés** : ils ne peuvent servir d'échantillon confirmatoire vierge pour une affirmation sur le marché, quel que
+>   soit le courtier (registre du laboratoire, jalon 2.2).
+
+### Résultats qui dépendent des données FTMO
+
+**Non utilisables comme preuve de qualification ou de rentabilité**, ni par le laboratoire, ni par la porte
+statistique, ni dans un rapport au propriétaire autrement que comme trace du cadrage :
+
+| Fichier de `results/` | Dépendance |
+| --- | --- |
+| `trades_spread_x1.csv.gz`, `per_trade_stats.csv` | Trades simulés sur les barres M1 FTMO |
+| `spread_sensitivity_per_trade.csv`, `spread_sensitivity_weekly.csv` | Mêmes trades, spreads majorés |
+| `weekly_cycles.csv`, `cycles_52_weeks.csv`, `fixed_capital_months_quarters.csv` | Tirages de ces trades |
+| `regimes_periods.csv` | Trades et volatilité journalière des barres FTMO |
+| `losing_streaks.csv` | Séries de pertes de ces trades |
+| `summary.json` | Synthèse des fichiers ci-dessus |
+| `run_info.json` | Empreintes des fichiers FTMO (trace seulement) |
+
+Deux fichiers ne dépendent que de `params.yaml` (aucune donnée de prix) : `theory_grid.csv` (grille théorique) et
+`sample_sizes.csv` (tailles d'échantillon d'après les seuils statistiques). Ils restent des hypothèses de travail, pas
+des mesures.
+
+Déclarations correspondantes dans le registre du laboratoire : `research/declarations/cadrage-ftmo.yaml`.
+
 ## Reproduire
 
 ```bash
 python -m venv .venv && . .venv/bin/activate      # Windows : .venv\Scripts\activate
 pip install "numpy>=2" "pandas>=2.2" pyyaml
-python fetch_data.py --data-dir data              # ~80 Mo, empreintes SHA-256 vérifiées
+python fetch_data.py --data-dir data              # vérifie une copie locale existante ; ne télécharge plus
 python run_all.py --data-dir data                 # ~75 s ; écrit results/
 ```
 
@@ -32,7 +66,7 @@ fichiers. `results/run_info.json` enregistre les versions, les empreintes des do
 | --- | --- |
 | `params.yaml` | Tous les paramètres : coûts, compte, mandats, politiques, graines, stratégies, seuils statistiques |
 | `CHECKSUMS.sha256` | Empreintes des cinq fichiers de données |
-| `fetch_data.py` | Téléchargement et vérification des données |
+| `fetch_data.py` | Vérification d'une copie locale (téléchargement retiré : source abandonnée) |
 | `simlib/engine.py` | Exécution simulée sur barres M1 avec spreads horaires et glissement |
 | `simlib/strategies.py` | Les trois familles de règles (cassure d'ouverture, momentum, retour à la moyenne) et le témoin |
 | `simlib/weekly.py` | Cycles hebdomadaires vectorisés, deux méthodes de tirage |

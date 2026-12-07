@@ -2,7 +2,8 @@
 
 Statut : **acceptée** le 2026-12-07. Le propriétaire a demandé cette signature et en a fixé les exigences (message de
 coordination du 2026-12-07, § 2) ; la forme du document est proposée par la session de coordination et figée à la
-fusion de sa PR.
+fusion de sa PR. Mécanisme validé par le propriétaire le 2026-12-07 ; précisions du même jour aux points 6 à 8
+(vérification cryptographique par les consommateurs, durées, portée).
 
 Complète les ADR 0006 (démo et réel), 0009 (porte statistique), 0023 (documents signés), 0026 (double verrou du réel),
 0034 (provenance) et 0035 (contrats du laboratoire).
@@ -63,11 +64,46 @@ anti-rejeu. Le signer tel quel ne répondrait pas aux exigences.
    `OFFENSIVE_QUALIFIED` cite le certificat de la porte et ne le remplace pas. Le document ne nomme aucun compte.
 5. **Enveloppe en version 2.** `SignedEnvelope` admet ce sixième type de document. Son format signé ne change pas
    (`envelope_version` reste 1) : toute enveloppe existante reste valide et vérifiable telle quelle (ADR 0034 §7).
+6. **Vérification cryptographique par chaque consommateur.** La base ne peut pas vérifier une signature Ed25519 :
+   elle contrôle la présence de l'enveloppe, sa structure, la concordance avec le changement, l'empreinte de la
+   spécification, la fenêtre et l'unicité de `decision_id`. Une enveloppe bien formée mais mal signée passerait ces
+   contrôles. Donc :
+   - **à l'écriture**, le seul chemin d'enregistrement d'une décision du propriétaire (commande d'administration,
+     rôle `tia_ops`) appelle `open_envelope(envelope, StrategyStatusDecision, clés owner)` **avant** toute écriture,
+     puis `status_change_refusals`, et enregistre l'enveloppe telle quelle avec son empreinte ;
+   - **à la lecture**, tout consommateur qui fonde une action sur un statut décidé par le propriétaire (Risk Engine,
+     agent, laboratoire, interface quand elle l'affiche comme acquis) revérifie l'enveloppe stockée par
+     `open_envelope`, recalcule son empreinte, et traite une ligne dont la vérification échoue comme **inexistante**
+     (le statut retombe au dernier changement vérifié), avec une alerte critique ;
+   - les clés acceptées sont les clés publiques `owner-*` de `config/keys`, jamais une clé fournie par la ligne
+     lue ;
+   - tests obligatoires : une enveloppe structurellement valide mais à signature invalide, signée par une clé
+     inconnue, ou par une clé `gate-*`, est acceptée par la base (preuve de la limite) et **refusée** par le chemin
+     d'écriture comme par le lecteur.
+7. **Deux durées distinctes** (ADR 0020 : les durées sont indépendantes) :
+   - la **fenêtre de validité du document** (`valid_from`, `valid_until`, 7 jours au plus) borne seulement le
+     moment où la décision peut être **enregistrée** ; une décision non enregistrée à temps est caduque ; une
+     décision enregistrée ne devient pas caduque quand sa fenêtre se ferme ;
+   - la **durée de l'autorisation accordée** est celle du statut dans le journal : il vaut jusqu'au changement
+     suivant (suspension, retrait, nouvelle décision). Sa remise en cause périodique relève des fenêtres
+     d'évaluation (`config/control/evaluation_windows.yaml`), en jours de trading ou en trades, jamais d'une
+     échéance de document ;
+   - pour `OFFENSIVE_QUALIFIED`, l'effet sur le risque dépend en plus du certificat de la porte, valable 90 jours au
+     plus (`MAX_CERTIFICATE_VALIDITY`) : un certificat expiré retire l'effet du statut sans réécrire le journal.
+8. **Portée.** Une décision de statut n'est **ni une qualification statistique ni une autorisation de trading
+   réel** :
+   - le Risk Engine ne croit jamais un statut déclaré (`StrategyRef.declared_status`, ADR 0022 C7) ; pour le
+     risque offensif, il exige un `QualificationCertificate` valide signé par la clé de la porte (ADR 0009) ;
+   - `OFFENSIVE_QUALIFIED` enregistre l'accord du propriétaire **sur** un certificat existant ; il ne le crée ni ne
+     le remplace ;
+   - le réel reste soumis à ses propres documents et verrous (point 4).
 
 | Partie | Responsable | Quand |
 | --- | --- | --- |
 | Contrat, rôle de signature, `status_change_refusals`, tests, schémas | Coordination | PR des contrats v2 |
 | Registre des statuts : enveloppe exigée pour `OWNER`, `decision_id` unique, tête du journal sous verrou | Chantier 2 | Jalon 2.2 |
+| Chemin d'écriture `tia_ops` avec `open_envelope` avant écriture, lecteur vérifié des statuts, tests de signature invalide (point 6) | Chantier 2 | Avant tout enregistrement d'une décision du propriétaire et avant tout consommateur (au plus tard avec le jalon 1.6) |
+| Lecture des statuts par le Risk Engine : lecteur vérifié seulement, certificat exigé pour le risque offensif | Chantier 1 | Jalon 1.6 |
 | Commande de la CLI du propriétaire qui prépare la décision à signer (sans jamais manipuler la clé privée hors de son poste) | Chantier 1 avec la coordination | Avec la CLI de signature |
 
 ## Conséquences

@@ -106,7 +106,7 @@ def test_a_restored_backup_reproduces_every_contract_and_chain(
     populate(db)
     made = take(db, tmp_path / "backups")
     assert made.sha256 == sha256_file(made.dump) == read_manifest(made.manifest)["sha256"]
-    assert read_manifest(made.manifest)["schema_revision"] == "0001"
+    assert read_manifest(made.manifest)["schema_revision"] == "0002"
     name, keep = restored
     do_restore(db, made, name)
     engine = engine_for(db, name, keep)

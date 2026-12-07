@@ -106,9 +106,10 @@ toute écriture ; la migration est présentée au propriétaire avant la PR.
 | --- | --- | --- | --- |
 | 0001 | Schéma initial (jalon 1.2) | — | Fusionnée |
 | 0002 | Schéma `lab` : catalogue et lignée des jeux de données, registre d'expériences et d'exécutions, **journal global des expositions** et équivalences d'instruments (ADR 0035 § 2.5 et § 2.7), stratégies, journal des statuts avec décisions signées (ADR 0036), connaissances, régimes (jalon 2.2) | Chantier 2 | **Validée par le propriétaire le 2026-12-07** ; schéma revu par la coordination (`docs/lab/registre-schema-0002.md`) ; aucune ligne de données dans la migration |
-| 0003 | Type d'environnement de la base et déclencheurs de provenance (ADR 0034 § 3 et § 7) | Coordination | **Principe validé le 2026-12-07** ; `down_revision = "0002"` ; écrite et testée sur bases jetables dès maintenant, appliquée seulement après `0002` |
-| 0004 | Journal persistant des budgets de requêtes du courtier (`BudgetJournal`, futur Broker Compliance Engine) | Chantier 1 | **Réservée le 2026-12-07** ; schéma soumis à la coordination avant écriture ; après `0003` |
-| 0005 | — | à réserver | Libre |
+| 0003 | Type d'environnement de la base et déclencheurs de provenance (ADR 0034 § 3 et § 7) | Coordination | **Principe validé le 2026-12-07** ; `down_revision = "0002"` ; écrite et testée sur bases jetables dès maintenant, appliquée seulement après `0002`. Les lignes de coûts (`tia.costs`) d'un appel de modèle sur entrées `SIMULATED` restent admises en base `OPERATIONAL` : la dépense est réelle |
+| 0004 | Journal persistant des budgets de requêtes du courtier (`BudgetJournal`, futur Broker Compliance Engine) | Chantier 1 | **Réservée le 2026-12-07** ; schéma revu le 2026-12-07 (`docs/reports/2026-12-07-chantier-1-proposition-0004.md`) : bail avec jeton de génération vérifié par la fonction de réservation, plafonds en table écrite par `tia_ops`, rétention de 14 jours calendaires (plancher 24 h), purge par fonction seulement, aucune réserve locale de secours au 1.4 ; écrite après `0003` |
+| 0005 | Grand livre des budgets d'IA et journal des appels de modèles (ADR 0037) | Chantier 3 | **Réservée le 2026-12-07** ; `down_revision = "0004"` ; réservation écrite avant l'appel (réservation non régularisée au redémarrage = imputée entière), fonction de réservation atomique (verrous consultatifs triés, même modèle que `0004`), plafonds en table, journal des appels en ajout seul et sans contenu, colonnes `lab_experiment_id` et `model_call_id` sur `tia.costs`, rôle propre à la passerelle ; schéma soumis à la coordination avant écriture |
+| 0006 | — | à réserver | Libre |
 
 Toute autre migration (vue d'agrégats des files pour `tia_ui`, tables du chantier 1 aux jalons 1.5 à 1.10) prend le
 numéro libre suivant au moment de sa réservation ; la chaîne Alembic reste linéaire.
@@ -138,6 +139,14 @@ Le développement n'attend pas l'application ; l'application suit strictement la
 
 Une migration déjà appliquée dans un environnement persistant n'est jamais modifiée : une correction est une nouvelle
 migration. La CI applique toute la chaîne sur une base vide à chaque PR.
+
+Ordre confirmé par le propriétaire le 2026-12-07 : `0002` (registre permanent du laboratoire), `0003` (séparation des
+environnements opérationnel et simulé), `0004` (journal des budgets de requêtes XM). Avant chaque application sur
+`traderia_dev`, la coordination vérifie la chaîne Alembic : une seule tête (`alembic heads`), historique linéaire
+(`0001` → `0002` → `0003` → `0004`), `down_revision` de chaque fichier égal à la précédente, révision courante de la
+base égale à la précédente. Aucun service opérationnel de collecte ni de qualification n'est activé avant la mise en
+place et la vérification des protections de provenance (`0003` appliquée, type d'environnement lu par les services,
+reçu de provenance du connecteur).
 
 ## 5. Interfaces critiques entre le contrôle et l'IA
 
@@ -237,6 +246,30 @@ Propositions du chantier 3 revues le 2026-12-07 :
 | X5 | `core/contracts/intelligence.py` et `decisions.py` en brouillon v0 | Accepté en `DRAFT_V0`, gel avec P1 avant 3.6 ; `data_origin` ou `input_origins` obligatoires, instants de disponibilité explicites, décision écrite une fois et issue en ajout seul ; aucun secret |
 | X6 | `CostEntry.experiment_id` (`Slug`) face aux expériences du laboratoire (`UUID`) | Deux champs typés plutôt qu'un codage dans une chaîne : `experiment_id` (`Slug`, expériences de trading) et `lab_experiment_id` (`UUID`), exclusifs, selon `scope` ; à arrêter avec le chantier 2 avant le gel de `CostEntry` |
 | D1 | Lecture des refus du contrôle par l'agent | Accepté : vue en lecture seule limitée aux refus de ses propres intentions (ligne « Frontières ») |
+
+Le propriétaire a validé le 2026-12-07 le cadrage du jalon 3.1, l'ADR 0037, D1, X1 à X6, le gel de `models` et de
+`CostEntry`, les règles d'import et les budgets ; implémentation autorisée. Revue indépendante par la coordination
+de tout changement transversal (noyau, contrats, schémas, `pyproject.toml`, rôles et droits). Points de vigilance
+exigés, chacun prouvé par des tests : appels concurrents et idempotence ; réservation atomique des budgets avant
+l'appel puis règlement au coût réel, sans course entre vérification et action ; confidentialité (classes de données
+par fournisseur, aucun secret, contenu externe `untrusted`, journaux rédigés) ; biais temporel des modèles dans les
+rejeux (modèle dont la date de connaissance suit l'instant rejoué refusé, ou résultat limité à l'exploration ; date
+inconnue traitée comme postérieure). Les règles d'import sont une protection d'architecture ; elles ne remplacent
+ni l'isolation des processus, ni les droits, ni la séparation des secrets au déploiement.
+
+Revue des fichiers transversaux du 3.1 par la coordination (2026-12-07) : `CostEntry` figé en v1 compatible avec
+`tia.costs` ; garantie `VERIFIED_CUTOFF` contrôlée sur les seules réponses abouties (une réponse refusée porte la
+garantie demandée, jamais `confirmatory`) ; avant la PR : marge réglable sur la date de connaissance (30 jours
+calendaires par défaut, date des données d'entraînement au registre), contrats d'import élargis (`vault` et `lab`
+interdits à la passerelle et aux sources ; `models_gateway` interdit au laboratoire), retrait de l'extra `models`
+inutilisé. Avant le service en démo : classes de données déduites du type des entrées (3.4) ; passerelle en service
+distinct, sous son propre compte, seule à lire les clés des fournisseurs.
+
+Arbitrage du 2026-12-07 sur la visibilité dans `LabReadPort` (connaissances et régimes) : conjonction stricte
+`recorded_at` (horloge de la base) ≤ t **et** `usable_at(t)`, conformément à la règle du propriétaire (date de
+disponibilité et date effective d'enregistrement). La branche « recalculé » de `RegimeState.usable_at` reste valide
+dans le contrat, pour les seules reconstructions à date internes au laboratoire, marquées comme telles et jamais
+servies par `LabReadPort`. Aucun changement de contrat ; une phrase dans l'ADR 0037.
 
 Ressources : le chantier 3 s'ouvre quand la mémoire libre en charge dépasse 4 Go et qu'aucune suite PostgreSQL ne
 tourne. Le 2026-12-06, il y avait 4,1 Go libres et le chantier 2 préparait sa suite complète : le chantier 3 démarre
