@@ -8,10 +8,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-1-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-lot1` |
-| Branche en cours | `lot1/jalon-1.4`, partie de `origin/main` à `81ec0c9` (fusion de la PR n°11, jalon 1.3) |
-| PR en cours | PR n°14, « Jalon 1.4, partie A : connecteur MT5 sans traductions » (ouverte le 2026-12-07, aucune fusion de ce chantier) ; PR n°11 du jalon 1.3 fusionnée |
-| Jalon en cours | 1.4 Connecteur MT5 — adaptateur, session, limites, horloge, découverte, réconciliation et tests sans terminal écrits localement |
-| Prochain point d'arrêt | (1) contrôles de la PR n°14, puis décision du propriétaire ; (2) **accord du propriétaire avant la première connexion au compte de démo** ; (3) contrats v2 fusionnés avant toute traduction en contrats |
+| Branche en cours | `lot1/jalon-1.4-b`, partie de `origin/main` à `b9027c5` (fusion de la PR n°14, partie A du jalon 1.4) ; travail local, non commité |
+| PR en cours | Aucune. PR n°14 (partie A) fusionnée par le propriétaire le 2026-12-07 ; PR n°15 de la coordination (contrats v2, ADR 0034) en attente de fusion |
+| Jalon en cours | 1.4 Connecteur MT5 — composants indépendants des contrats v2 (horodatages, ordonnanceur, service, budgets, réconciliation, attestation) écrits localement |
+| Prochain point d'arrêt | (1) **accord explicite du propriétaire avant la première connexion au compte de démo A** (MT5 pas encore installé) ; (2) fusion de la PR n°15 (contrats v2), puis rebasage sur main, avant toute traduction ; (3) créneau PostgreSQL de la coordination avant la suite complète et la PR |
 
 ## Fait
 
@@ -91,11 +91,93 @@ Préparé, **non lancé** : `tests/demo/test_mt5_readonly.py` (lecture seule) et
 `docs/runbook/mt5-premiere-connexion-demo.md`. Hypothèses ajoutées à `xm-facts.md` : H-MT5-04 à 06, H-ACC-03,
 H-CLK-01, H-CLK-02, H-SYM-03.
 
-Reste du jalon 1.4 après les points d'arrêt : première connexion en démo (accord du propriétaire), traductions en
-contrats v2 (après leur fusion), `operational_origin` selon le type d'environnement (ADR 0034), ordonnanceur à priorités
-du fil unique (ADR 0003), service du connecteur.
+Partie A fusionnée (PR n°14, `b9027c5`). Correctif HMAC de la coordination (`ed7f10b`) présent sur main, vérifié par
+`git merge-base --is-ancestor`.
+
+### Partie B, composants indépendants des contrats v2 (branche `lot1/jalon-1.4-b`, 2026-12-07, non commités)
+
+Demandés par le propriétaire le 2026-12-07 (validation de la partie A) :
+
+- `timestamps.py` remplace `server_clock.py`. Quatre heures distinctes : valeur brute conservée, UTC normalisée,
+  réception, séance. La convention documentée (UTC, sans décalage, H-CLK-01) n'applique aucune conversion, pour éviter
+  toute double conversion. Les bornes de requête passent en entiers, jamais en `datetime` naïf. Une mesure n'est faite
+  que sur un tick vivant (`LiveTickProbe` : apparu entre deux relevés, fenêtre ≤ 5 s) : jamais sur une cotation
+  ancienne ni marché fermé. Une contradiction bloque la normalisation (`ClockError`) sans changer de convention ; la
+  décision revient au propriétaire. Sous la convention `SERVER_LOCAL`, un changement d'heure est retenu après deux
+  mesures concordantes. Horaires de séance : fuseau du serveur à lire au gardien (H-CLK-03).
+- `scheduler.py` : `PriorityCallScheduler`, priorités commande > réconciliation > collecte > fond (ADR 0003) :
+  - un travail n'est lancé que si son budget est disponible maintenant, donc pas d'attente en tête de file ;
+  - une commande imminente (moins de 2 s) n'est pas doublée ;
+  - à la fermeture, les travaux jamais lancés sont annulés par `SchedulerClosedError`, ce qui garantit qu'ils ne sont
+    pas transmis.
+- `service.py` : `ConnectorService`, en préparation :
+  - fil d'appel réservé (`bind_call_thread`, `WrongThreadError` hors de ce fil) ;
+  - au démarrage, garde d'environnement : provenance du port contre type de base (`EnvironmentGuard`, branchée par la
+    migration 0003 de la coordination) ;
+  - lectures attestées ;
+  - commandes refusées tant qu'une réconciliation est due (`ReconciliationRequiredError`, aucune transmission).
+- Provenance (`adapter.py`) : `session_epoch` est renouvelé à chaque connexion vérifiée. `attest(epoch)` rend une
+  `SessionProvenance` seulement si la lecture s'est faite dans une seule session et si le compte, relu à l'instant
+  (numéro, serveur, mode DÉMO), est conforme. Compte changé dans le terminal, ou basculé en réel : `ProvenanceError` et
+  session fermée. Paquet officiel et vérification à la connexion restent nécessaires, mais ne suffisent plus.
+- Budgets (`rate_limit.py`, `session.py`) :
+  - journal à écriture anticipée (`BudgetJournal`) : un appel non journalisé n'a pas lieu (`BudgetJournalError`,
+    aucune transmission) ;
+  - au redémarrage, seule la dette de la dernière minute est restaurée, jamais de crédit. Journal illisible : une
+    minute sans requête. Heure future : comptée comme maintenant ;
+  - les tentatives de connexion sont journalisées aussi : une boucle de redémarrages ne contourne ni l'attente ni la
+    pause des dix minutes ;
+  - une reconnexion garde le même limiteur ;
+  - réconciliation exigée dès le démarrage du processus (plus seulement après une reconnexion).
+  - Le stockage persistant du journal relève du futur Broker Compliance Engine.
+- `reconcile.py` réécrit : plusieurs preuves par ordre candidat (ticket connu, commentaire exact, tronqué ou prolongé,
+  symbole, type, volume, stop, sens des transactions, nouveauté du ticket, fenêtre) :
+  - commentaire d'une autre commande : candidat exclu ;
+  - commentaire effacé : `PROBABLE`, confirmation humaine ;
+  - contradiction ou plusieurs candidats : `AMBIGUOUS` ;
+  - résultats : `FILLED`, `PARTIALLY_FILLED`, `PENDING`, `NOT_EXECUTED`, `INCOMPLETE` (historique en retard : relire
+    plus tard) et `NO_TRACE`, qui ne prouve jamais une non-transmission ;
+  - jamais de renvoi automatique.
+- Démo, préparés et **non lancés** :
+  - `tests/demo/conftest.py`, fixture commune ;
+  - `test_mt5_readonly.py`, avec attestation ;
+  - `test_mt5_timestamps.py` : expérience sur ticks vivants, contrôles croisés `copy_ticks_range` et
+    `copy_rates_range`, rapport JSON dans `var/experiments/`, à rejouer autour des changements d'heure de 2027.
+  - Runbook et `xm-facts.md` mis à jour : H-MT5-05, H-CLK-01, H-CLK-02 revus ; H-CLK-03 ajouté.
+
+Reste du jalon 1.4 : traductions vers les contrats v2 et `operational_origin` selon l'environnement (après la PR n°15
+et le rebasage) ; première connexion en démo (accord du propriétaire) ; journal des budgets persistant (avec le Broker
+Compliance Engine) ; branchement de la garde d'environnement sur la migration 0003.
 
 ## Décisions du propriétaire propres au chantier
+
+- 2026-12-07 : partie A du jalon 1.4 validée globalement ; fusion de la PR n°14 dans l'ordre de la coordination.
+  Partie B : attendre les contrats v2 pour les traductions ; avancer l'ordonnanceur et le service ; séparation stricte
+  opérationnel / simulé ; paquet officiel et compte validé nécessaires mais pas suffisants pour la provenance des
+  données persistées (garanties à coordonner) ; horodatages UTC selon la documentation, sans double conversion, valeurs
+  brutes conservées, expérience à préparer (changements d'heure), aucun décalage déduit d'une cotation ancienne ;
+  redémarrages et reconnexions sans contournement des limites, budgets à coordonner avec le Broker Compliance Engine ;
+  issue inconnue jamais renvoyée, commentaire non seul juge (tronqué, modifié, réponse perdue, exécution partielle,
+  historique incomplet). Le propriétaire installe MT5 et configure le compte de démo A ; **première connexion en
+  lecture seule seulement sur son autorisation explicite**, aucun ordre même en démo. Aucune fusion automatique, aucun
+  accès au réel.
+- 2026-12-07 (coordination) : contrats v2 dans la PR n°15, partie B des traductions après sa fusion ; garde
+  `test_xm_label_guard.py` : `XM_DEMO` seulement dans une liste fermée de fichiers de test (les nouveaux tests
+  construisent `SIMULATED`) ; un seul créneau PostgreSQL à la fois, sur demande.
+- 2026-12-07 (coordination, réponse aux propositions de provenance) : conception `session_epoch` / `attest()`
+  approuvée. (b) PR n°15 (`6e70c39`) : `traderia.core.provenance` exporte `EnvironmentKind` (OPERATIONAL /
+  SIMULATION) et `environment_refusal(port_origin, kind)` (seuls compatibles : port XM et OPERATIONAL, port SIMULATED
+  et SIMULATION) ; brancher `EnvironmentGuard` dessus après la fusion ; type lu en base avec la migration 0003, injecté
+  explicitement dans les tests d'ici là. (a) Collecte et stockage exigeront un reçu pour toute ligne XM (rien pour
+  SIMULATED) : ce chantier propose en partie B, dans `core/provenance.py` (fichier partagé, revue de la coordination
+  avant la PR), `ProvenanceReceipt` : dataclass figée (pas un contrat, aucun schéma) ; champs `data_origin` (XM
+  seulement), `account_ref`, `session_epoch`, `verified_at` (UTC, horloge injectée), `terminal_build`,
+  `module_version` ; l'écriture vérifie provenance et compte du reçu contre la ligne, et que l'époque est toujours
+  courante (session fermée = reçus invalides) ; un `AuditEvent` par session vérifiée, sans aucun identifiant de
+  connexion ; documenté comme défense en profondeur, pas comme barrière (les barrières restent le port,
+  `operational_origin`, les déclencheurs de 0003 et `EnvironmentKind` au démarrage) ; jeton privé au module facultatif ;
+  aucune colonne d'époque persistée sans ADR. (c) **Migration 0004 réservée** à ce chantier (journal persistant des
+  budgets de requêtes, après 0003) : schéma à soumettre à la coordination avant de l'écrire.
 
 - 2026-12-06 : le propriétaire demande de commencer effectivement l'implémentation du jalon 1.3 dans cette session,
   sans recommencer le cadrage (dispense explicite de la présentation préalable du plan pour ce jalon).
@@ -163,6 +245,9 @@ Propositions initiales :
 
 ## Anomalies ouvertes
 
+Aucune propre au chantier.
+
+- Résolue : le test HMAC instable (ci-dessous) a été corrigé par la coordination (`ed7f10b`, PR n°12, sur main).
 - Hors périmètre, signalée à la coordination le 2026-12-07 : `tests/unit/test_hmac_keyring.py::
   test_tampered_command_is_refused` échoue au hasard (environ une fois sur 32). Il altère le commentaire en remplaçant
   son dernier caractère par « X » ; ce caractère, aléatoire (base32 de `uuid7`), vaut parfois déjà « X » : la
@@ -221,3 +306,11 @@ Critères d'acceptation couverts : aucun critère AC n'est propre au jalon 1.3 ;
 Questions : propositions 1 à 3 ci-dessus (coordination) ; accord pour le commit et la PR du jalon 1.3.
 Suite : jalon 1.4 (code du connecteur MT5 contre FakeBroker), point d'arrêt avant la première connexion en démo.
 ```
+
+- Jalon 1.4, partie B, composants indépendants (2026-12-07, branche `lot1/jalon-1.4-b`, sans PostgreSQL) :
+  `uv run pytest -m "not demo and not integration" --cov` : **923 réussis, 1 ignoré, 102 désélectionnés**,
+  couverture 88 % (hors tests d'intégration) ; `mt5/` 97 % (accounts, discovery, errors 100 %, rate_limit 99 %,
+  reconcile 97 %, timestamps 97 %, scheduler 96 %, service 96 %, session 98 %, adapter 95 %) ; `ruff check`,
+  `ruff format --check` (269 fichiers), `mypy` strict (163 fichiers), `lint-imports` (9 contrats tenus) propres ;
+  schémas inchangés. Suite complète avec PostgreSQL non lancée (créneau à demander à la coordination). Tests en démo
+  non lancés (aucune connexion).

@@ -3,6 +3,7 @@ seule par défaut, codes de retour conservés, limites appliquées."""
 
 from __future__ import annotations
 
+import threading
 from dataclasses import replace
 from decimal import Decimal
 from types import SimpleNamespace
@@ -25,7 +26,7 @@ from tests.fake_broker_support import (
     market,
     quote,
 )
-from tests.mt5_support import demo_config, make_adapter
+from tests.mt5_support import ACCOUNT_REF, demo_config, make_adapter
 from traderia.core.contracts.enums import DataOrigin, Side
 from traderia.core.ports import (
     BrokerDisconnectedError,
@@ -42,6 +43,8 @@ from traderia.mt5.errors import (
     Mt5Error,
     Mt5LastError,
     NotVerifiedError,
+    ProvenanceError,
+    WrongThreadError,
 )
 from traderia.mt5.fake_broker import ForceRetcode
 
@@ -351,3 +354,57 @@ def test_verified_account_config_values() -> None:
     adapter, _, _ = make_adapter(broker, config=config)
     adapter.connect(LOGIN, SERVER, PASSWORD)
     assert adapter.verified
+
+
+# ------------------------------------------------------------------------- attestation de provenance, fil unique
+
+
+def test_attestation_covers_one_verified_session_and_the_current_account() -> None:
+    adapter, sim, _ = make_adapter()
+    adapter.connect(LOGIN, SERVER, PASSWORD)
+    epoch = adapter.session_epoch
+    assert epoch == 1
+    proof = adapter.attest(epoch)
+    assert proof.session_epoch == 1 and proof.account_ref == ACCOUNT_REF
+    assert proof.data_origin is DataOrigin.SIMULATED  # module simulé : jamais XM, même vérifié
+    adapter.mark_lost()
+    with pytest.raises(ProvenanceError):
+        adapter.attest(epoch)  # session tombée pendant la lecture
+    adapter.connect(LOGIN, SERVER, PASSWORD)
+    assert adapter.session_epoch == 2
+    with pytest.raises(ProvenanceError):
+        adapter.attest(epoch)  # lecture commencée sous une session antérieure
+    with pytest.raises(ProvenanceError):
+        adapter.attest(0)
+    sim.account_override["login"] = LOGIN + 1  # compte changé à la main dans le terminal
+    with pytest.raises(ProvenanceError):
+        adapter.attest(adapter.session_epoch)
+    assert not adapter.session_open  # session fermée aussitôt
+
+
+def test_attestation_refuses_a_terminal_switched_to_a_real_account() -> None:
+    adapter, sim, _ = make_adapter()
+    adapter.connect(LOGIN, SERVER, PASSWORD)
+    sim.account_override["trade_mode"] = 2  # ACCOUNT_TRADE_MODE_REAL
+    with pytest.raises(ProvenanceError):
+        adapter.attest(adapter.session_epoch)
+    assert not adapter.session_open
+
+
+def test_calls_from_another_thread_are_refused() -> None:
+    adapter, _, _ = make_adapter()
+    adapter.connect(LOGIN, SERVER, PASSWORD)
+    errors: list[BaseException] = []
+
+    def bind() -> None:
+        adapter.bind_call_thread()
+
+    thread = threading.Thread(target=bind)
+    thread.start()
+    thread.join()
+    for call in (adapter.account_info, lambda: adapter.symbol_info(FX), adapter.disconnect):
+        try:
+            call()
+        except WrongThreadError as exc:
+            errors.append(exc)
+    assert len(errors) == 3

@@ -1,5 +1,6 @@
 """Envoi par l'adaptateur MT5 sous pannes : « rien transmis » seulement si c'est certain (constaté avant
-``order_send``) ; toute autre défaillance donne une issue INCONNUE, puis réconciliation par le commentaire."""
+``order_send``) ; toute autre défaillance donne une issue INCONNUE, puis réconciliation sur plusieurs preuves (jamais
+de renvoi) : réponse perdue, exécution partielle, commentaire tronqué par le serveur."""
 
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ import pytest
 
 from tests.fake_broker_support import (
     COMMENT,
+    FX,
     LOGIN,
     MAGIC,
     PASSWORD,
@@ -21,7 +23,7 @@ from tests.fake_broker_support import (
 from tests.mt5_simulator import SimulatedMt5
 from tests.mt5_support import make_adapter
 from traderia.core.contracts.enums import Side
-from traderia.core.ports import BrokerDisconnectedError, BrokerOrderType, TradeRetcode
+from traderia.core.ports import BrokerDisconnectedError, BrokerOrderType, FillingPolicy, TradeRetcode
 from traderia.mt5.adapter import Mt5Broker, Mt5OutcomeUnknownError
 from traderia.mt5.errors import Mt5LastError
 from traderia.mt5.fake_broker import (
@@ -30,9 +32,10 @@ from traderia.mt5.fake_broker import (
     FakeBroker,
     ForceRetcode,
     LoseResponse,
+    PartialFill,
     Timeout,
 )
-from traderia.mt5.reconcile import ReconcileStatus, reconcile
+from traderia.mt5.reconcile import CommentMatch, ReconcileQuery, ReconcileResult, ReconcileStatus, reconcile
 
 pytestmark = pytest.mark.fault
 
@@ -47,8 +50,26 @@ def ready() -> tuple[Mt5Broker, SimulatedMt5, FakeBroker]:
     return adapter, sim, broker
 
 
+def query(volume: str = "0.01", **overrides: object) -> ReconcileQuery:
+    base: dict[str, object] = {
+        "comment": COMMENT,
+        "magic": MAGIC,
+        "symbol": FX,
+        "volume": Decimal(volume),
+        "order_type": BrokerOrderType.BUY,
+        "window_start": WINDOW[0],
+        "window_end": WINDOW[1],
+    }
+    base.update(overrides)
+    return ReconcileQuery(**base)  # type: ignore[arg-type]
+
+
+def result(adapter: Mt5Broker, volume: str = "0.01") -> ReconcileResult:
+    return reconcile(adapter, query(volume))
+
+
 def find(adapter: Mt5Broker) -> ReconcileStatus:
-    return reconcile(adapter, comment=COMMENT, magic=MAGIC, window_start=WINDOW[0], window_end=WINDOW[1]).status
+    return result(adapter).status
 
 
 def test_session_known_lost_before_the_call_is_certain_non_transmission() -> None:
@@ -84,7 +105,10 @@ def test_lost_response_is_unknown_then_found_by_comment() -> None:
     assert info.value.code == int(Mt5LastError.RES_E_INTERNAL_FAIL_TIMEOUT)
     assert not adapter.session_open  # liaison suspecte : reconnexion et revérification avant de réconcilier
     adapter.connect(LOGIN, SERVER, PASSWORD)
-    assert find(adapter) is ReconcileStatus.FOUND
+    found = result(adapter)
+    assert found.status is ReconcileStatus.FILLED and found.final
+    assert found.matched[0].comment_match is CommentMatch.EXACT
+    assert {"SYMBOL", "VOLUME", "ORDER_TYPE", "DEAL_DIRECTION"} <= set(found.matched[0].evidence)
 
 
 def test_terminal_lost_inside_the_package_is_unknown_even_if_nothing_was_sent() -> None:
@@ -105,7 +129,7 @@ def test_terminal_lost_during_the_call_is_unknown(executed: bool) -> None:
     assert not adapter.session_open
     broker.connect(LOGIN, SERVER, PASSWORD)
     adapter.connect(LOGIN, SERVER, PASSWORD)
-    expected = ReconcileStatus.FOUND if executed else ReconcileStatus.NOT_FOUND
+    expected = ReconcileStatus.FILLED if executed else ReconcileStatus.NO_TRACE
     assert find(adapter) is expected
 
 
@@ -150,6 +174,30 @@ def test_ambiguous_traces_require_a_human() -> None:
 
 
 def test_reconcile_refuses_an_empty_window() -> None:
-    adapter, _, _ = ready()
     with pytest.raises(ValueError, match="fenêtre"):
-        reconcile(adapter, comment=COMMENT, magic=MAGIC, window_start=10, window_end=10)
+        query(window_start=10, window_end=10)
+
+
+def test_partial_fill_with_lost_response_is_found_as_partial() -> None:
+    adapter, _, broker = ready()
+    broker.script_send(PartialFill(Decimal("0.01")), LoseResponse())
+    with pytest.raises(Mt5OutcomeUnknownError):
+        adapter.send(market(BrokerOrderType.BUY, "0.02", filling=FillingPolicy.IOC))
+    adapter.connect(LOGIN, SERVER, PASSWORD)
+    found = result(adapter, "0.02")
+    assert found.status is ReconcileStatus.PARTIALLY_FILLED and found.final  # le reste est annulé (IOC)
+    assert found.filled_volume == Decimal("0.01")
+
+
+def test_comment_truncated_by_the_server_is_still_recognised() -> None:
+    broker = make_broker(connect=False, comment_max_length=12)
+    adapter, _, _ = make_adapter(broker, trading_enabled=True)
+    adapter.connect(LOGIN, SERVER, PASSWORD)
+    quote(broker, "1.10000", "1.10010")
+    broker.script_send(LoseResponse())
+    with pytest.raises(Mt5OutcomeUnknownError):
+        adapter.send(market(BrokerOrderType.BUY))
+    adapter.connect(LOGIN, SERVER, PASSWORD)
+    found = result(adapter)
+    assert found.status is ReconcileStatus.FILLED
+    assert found.matched[0].comment_match is CommentMatch.TRUNCATED

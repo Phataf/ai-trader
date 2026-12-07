@@ -95,3 +95,13 @@ class NotVerifiedError(BrokerError):
 
 class UnofficialModuleError(BrokerError):
     """Le module fourni n'est pas le paquet officiel MetaTrader5 alors que la provenance XM était exigée."""
+
+
+class ProvenanceError(BrokerError):
+    """Une lecture ne peut pas être attestée : session perdue ou renouvelée pendant la lecture, compte non vérifié, ou
+    identité du compte différente au moment de l'attestation. Les données lues ne doivent pas être enregistrées comme
+    une observation XM."""
+
+
+class WrongThreadError(RuntimeError):
+    """Appel au terminal hors du fil unique du connecteur (ADR 0003)."""

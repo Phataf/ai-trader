@@ -27,12 +27,15 @@ MT5 complète ni aucun identifiant secret n'est journalisé. Les traductions en 
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Final, Protocol
 
-from traderia.core.contracts.enums import DataOrigin, RequestCategory, Side
+from traderia.core.contracts.account import TRADE_MODE_BY_RAW
+from traderia.core.contracts.enums import DataOrigin, ReportedTradeMode, RequestCategory, Side
 from traderia.core.contracts.market import Timeframe
 from traderia.core.ports import (
     BarColumns,
@@ -67,6 +70,8 @@ from .errors import (
     Mt5Error,
     Mt5LastError,
     NotVerifiedError,
+    ProvenanceError,
+    WrongThreadError,
 )
 from .official import is_official_module
 from .rate_limit import RateLimiter
@@ -324,6 +329,17 @@ def _rows(raw: Any) -> Iterable[Any]:
 # ------------------------------------------------------------------------------------------------------ adaptateur
 
 
+@dataclass(frozen=True, slots=True)
+class SessionProvenance:
+    """Attestation d'une lecture : provenance du port, compte, session vérifiée, terminal et paquet."""
+
+    data_origin: DataOrigin
+    account_ref: str
+    session_epoch: int
+    terminal_build: int
+    module_version: str
+
+
 class Mt5Broker:
     """Port courtier sur un module MetaTrader5 injecté, pour UN compte de démo configuré (ADR 0003)."""
 
@@ -347,6 +363,9 @@ class Mt5Broker:
         self._session_open = False
         self._verified = False
         self._last_server_msc = 0
+        self._epoch = 0
+        self._build = 0
+        self._thread: int | None = None
 
     # ------------------------------------------------------------------------------------------------ état
 
@@ -367,6 +386,20 @@ class Mt5Broker:
         return self._trading_enabled
 
     @property
+    def session_epoch(self) -> int:
+        """Numéro de la session vérifiée en cours : il change à chaque connexion vérifiée (et une session perdue ne
+        se « reprend » jamais sous le même numéro)."""
+        return self._epoch
+
+    def bind_call_thread(self) -> None:
+        """Réserve le terminal au fil courant (ADR 0003) : tout appel venu d'un autre fil est refusé."""
+        self._thread = threading.get_ident()
+
+    def _check_thread(self) -> None:
+        if self._thread is not None and threading.get_ident() != self._thread:
+            raise WrongThreadError("appel au terminal hors du fil unique du connecteur")
+
+    @property
     def data_origin(self) -> DataOrigin:
         """``SIMULATED`` pour un module qui n'est pas le paquet officiel ; ``XM_DEMO`` pour le paquet officiel sur un
         compte de démo vérifié ; aucune provenance tant que le compte n'est pas vérifié."""
@@ -379,6 +412,7 @@ class Mt5Broker:
     # --------------------------------------------------------------------------------------------- session
 
     def connect(self, login: int, server: str, password: SecretValue) -> None:
+        self._check_thread()
         if not isinstance(password, SecretValue):
             raise TypeError("mot de passe : SecretValue obligatoire")
         if login != self._expected.login or server != self._expected.server:
@@ -413,11 +447,48 @@ class Mt5Broker:
             _log.error("mt5_account_refused", account_ref=self._expected.account_ref, reasons=reasons)
             raise AccountVerificationError(tuple(reasons))
         self._verified = True
+        self._epoch += 1
+        self._build = int(raw_terminal.build)
         _log.info(
             "mt5_account_verified",
             account_ref=self._expected.account_ref,
             official=self._official,
             build=int(raw_terminal.build),
+            session_epoch=self._epoch,
+        )
+
+    def attest(self, epoch: int) -> SessionProvenance:
+        """Atteste qu'une lecture commencée sous la session ``epoch`` s'est faite tout entière dans cette session, et
+        que le compte connecté est TOUJOURS celui de la configuration (relecture immédiate de ``account_info``).
+
+        Le paquet officiel et la vérification à la connexion sont nécessaires mais pas suffisants : la session peut
+        tomber et se rouvrir pendant la lecture, ou le terminal changer de compte (manipulation humaine). Sans
+        attestation, une lecture n'est pas enregistrée comme observation XM. La base opérationnelle (ADR 0034 § 3)
+        ajoute sa propre barrière.
+        """
+        self._check_thread()
+        if not (self._session_open and self._verified) or epoch != self._epoch or epoch == 0:
+            raise ProvenanceError("lecture non attestable : session perdue ou renouvelée pendant la lecture")
+        self._limiter.acquire(RequestCategory.INFO, None)
+        raw = self._mt5.account_info()
+        if raw is None:
+            raise self._failure("account_info")
+        account = account_from_mt5(raw)
+        mismatch = (
+            account.login != self._expected.login
+            or account.server != self._expected.server
+            or TRADE_MODE_BY_RAW.get(account.trade_mode_raw) is not ReportedTradeMode.DEMO
+        )
+        if mismatch:
+            self.disconnect()
+            _log.error("mt5_account_changed", account_ref=self._expected.account_ref, session_epoch=epoch)
+            raise ProvenanceError("le terminal n'est plus connecté au compte vérifié : lecture non attestable")
+        return SessionProvenance(
+            data_origin=self.data_origin,
+            account_ref=self._expected.account_ref,
+            session_epoch=epoch,
+            terminal_build=self._build,
+            module_version=str(getattr(self._mt5, "__version__", "")),
         )
 
     def _read_for_verification(self, fn: Callable[[], Any]) -> Any:
@@ -429,6 +500,7 @@ class Mt5Broker:
         return raw
 
     def disconnect(self) -> None:
+        self._check_thread()
         self._session_open = False
         self._verified = False
         self._mt5.shutdown()
@@ -458,6 +530,7 @@ class Mt5Broker:
         return error
 
     def _call(self, category: RequestCategory, operation: str, fn: Callable[[], Any], symbol: str | None = None) -> Any:
+        self._check_thread()
         self._require_verified()
         self._limiter.acquire(category, symbol)
         result = fn()
@@ -476,7 +549,8 @@ class Mt5Broker:
     # ------------------------------------------------------------------------------------------- marché
 
     def server_time(self) -> int:
-        """Dernière heure du serveur observée dans un tick, en secondes (0 avant le premier tick)."""
+        """Valeur brute (secondes) du plus récent tick observé, 0 avant le premier : ni l'heure murale du serveur ni une
+        horloge (un tick peut être ancien, marché fermé)."""
         self._require_verified()
         return self._last_server_msc // 1000
 
@@ -485,6 +559,7 @@ class Mt5Broker:
         return tuple(str(s.name) for s in raw)
 
     def symbol_info(self, symbol: str) -> BrokerSymbolInfo:
+        self._check_thread()
         self._require_verified()
         self._limiter.acquire(RequestCategory.INFO, None)
         raw = self._mt5.symbol_info(symbol)
@@ -497,6 +572,7 @@ class Mt5Broker:
 
     def select_symbol(self, symbol: str) -> None:
         """Ajoute le symbole à l'observation du marché (nécessaire aux ticks) ; ne touche pas au compte."""
+        self._check_thread()
         self._require_verified()
         self._limiter.acquire(RequestCategory.INFO, None)
         if not self._mt5.symbol_select(symbol, True):
@@ -513,7 +589,9 @@ class Mt5Broker:
         return tick
 
     def ticks_range(self, symbol: str, start_msc: int, end_msc: int) -> TickColumns:
-        """``copy_ticks_range`` en secondes du serveur (hypothèse H-MT5-05), puis filtre exact [début, fin) en ms."""
+        """``copy_ticks_range`` puis filtre exact [début, fin) en ms. Bornes et heures rendues : valeurs brutes de MT5
+        (UTC selon la documentation, H-CLK-01), passées en ENTIERS : un ``datetime`` naïf serait lu dans le fuseau local
+        du poste (double conversion). La normalisation se fait hors de l'adaptateur (``traderia.mt5.timestamps``)."""
         date_from, date_to = start_msc // 1000, -(-end_msc // 1000)
         raw = self._call(
             RequestCategory.HISTORY,
@@ -531,7 +609,8 @@ class Mt5Broker:
         )
 
     def bars_range(self, symbol: str, timeframe: Timeframe, start: int, end: int) -> BarColumns:
-        """``copy_rates_range`` (borne de fin incluse chez MT5) puis filtre [début, fin), heure du serveur brute."""
+        """``copy_rates_range`` (borne de fin incluse chez MT5) puis filtre [début, fin) ; bornes et heures en valeurs
+        brutes entières (H-CLK-01), sans conversion ici."""
         code = TIMEFRAME_CODES[timeframe]
         raw = self._call(
             RequestCategory.HISTORY,
@@ -632,6 +711,7 @@ class Mt5Broker:
 
     def _ensure_link_before_send(self) -> None:
         """Constat AVANT ``order_send`` : une session perdue ici garantit que rien n'a été transmis."""
+        self._check_thread()
         self._require_verified()
         self._limiter.acquire(RequestCategory.INFO, None)
         raw = self._mt5.terminal_info()
