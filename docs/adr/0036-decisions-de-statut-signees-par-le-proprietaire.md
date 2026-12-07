@@ -3,7 +3,7 @@
 Statut : **acceptée** le 2026-12-07. Le propriétaire a demandé cette signature et en a fixé les exigences (message de
 coordination du 2026-12-07, § 2) ; la forme du document est proposée par la session de coordination et figée à la
 fusion de sa PR. Mécanisme validé par le propriétaire le 2026-12-07 ; précisions du même jour aux points 6 à 8
-(vérification cryptographique par les consommateurs, durées, portée).
+(vérification cryptographique par les consommateurs, durées, portée) et au point 9 (intégrité dégradée).
 
 Complète les ADR 0006 (démo et réel), 0009 (porte statistique), 0023 (documents signés), 0026 (double verrou du réel),
 0034 (provenance) et 0035 (contrats du laboratoire).
@@ -97,13 +97,25 @@ anti-rejeu. Le signer tel quel ne répondrait pas aux exigences.
    - `OFFENSIVE_QUALIFIED` enregistre l'accord du propriétaire **sur** un certificat existant ; il ne le crée ni ne
      le remplace ;
    - le réel reste soumis à ses propres documents et verrous (point 4).
+9. **Intégrité dégradée** (exigence du propriétaire du 2026-12-07). Quand une décision ou une partie de la chaîne
+   d'une version de stratégie est invalide (signature, empreinte, concordance, lien avec la tête du journal) :
+   - le dernier statut vérifié peut être **affiché à titre informatif**, jamais présenté comme acquis ;
+   - il n'autorise **aucune nouvelle prise de risque** : la stratégie concernée passe en état d'intégrité dégradée,
+     une alerte critique est émise et le Risk Engine **bloque ses nouvelles entrées** jusqu'à résolution par le
+     propriétaire ; les sorties, les réductions de risque et la protection des positions ouvertes restent permises ;
+   - la vérification est une fonction unique du noyau (`traderia.core.status_journal`), lue par le laboratoire et
+     par le Risk Engine au moyen d'un port de lecture (`StatusJournalPort`) ; son résultat porte un drapeau
+     d'intégrité que le Risk Engine traite comme bloquant pour les entrées ;
+   - tests obligatoires : une chaîne dont une ligne échoue donne l'état dégradé, l'alerte et le refus d'une entrée,
+     tout en laissant passer une sortie.
 
 | Partie | Responsable | Quand |
 | --- | --- | --- |
 | Contrat, rôle de signature, `status_change_refusals`, tests, schémas | Coordination | PR des contrats v2 |
 | Registre des statuts : enveloppe exigée pour `OWNER`, `decision_id` unique, tête du journal sous verrou | Chantier 2 | Jalon 2.2 |
 | Chemin d'écriture `tia_ops` avec `open_envelope` avant écriture, lecteur vérifié des statuts, tests de signature invalide (point 6) | Chantier 2 | Avant tout enregistrement d'une décision du propriétaire et avant tout consommateur (au plus tard avec le jalon 1.6) |
-| Lecture des statuts par le Risk Engine : lecteur vérifié seulement, certificat exigé pour le risque offensif | Chantier 1 | Jalon 1.6 |
+| Vérification dans le noyau (`traderia.core.status_journal`), `StatusJournalPort`, drapeau d'intégrité (point 9) | Coordination, relue par le chantier 2 | Avant le jalon 1.6 |
+| Lecture des statuts par le Risk Engine : lecteur vérifié seulement, certificat exigé pour le risque offensif, entrées bloquées en intégrité dégradée (point 9) | Chantier 1 | Jalon 1.6 |
 | Commande de la CLI du propriétaire qui prépare la décision à signer (sans jamais manipuler la clé privée hors de son poste) | Chantier 1 avec la coordination | Avec la CLI de signature |
 
 ## Conséquences

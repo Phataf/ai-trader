@@ -3,35 +3,32 @@
 Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-07 (PR n°15 fusionnée, PR n°16 en revue, chantier 3 autorisé, chantier 4 préparé).
 Les étapes propres à chaque chantier sont dans `docs/chantiers/etat-chantier-N.md`.
 
-## Point d'arrêt en cours : PR n°16 (jalon 2.2), application de `0002`, jalons 1.4 B et 3.1
+## Point d'arrêt en cours : PR n°19 (jalon 3.1), migration `0003`, plans des jalons 1.5, 2.3 et 3.2
 
-- PR n°15 fusionnée (`db2154f`) : contrats v2, ADR 0036, type d'environnement dans le noyau. `main` vérifiée par la
-  coordination : 1057 réussis, 1 ignoré. Worktree du chantier 4 réaligné ; ceux des chantiers 1 à 3 sont
-  synchronisés par leurs sessions (travail local en cours).
-- **Chantier 2, PR n°16** : rebase sur `main` ; correction du format (bloc Python de `docs/lab/interface-lot3.md`) ;
-  une seule ligne ajoutée au garde `XM_DEMO` (`unit/test_lab_exposures.py`) ; chemin d'écriture `tia_ops` qui
-  vérifie la signature (`open_envelope`) avant écriture, lecteur vérifié des statuts et tests d'enveloppe mal signée
-  (ADR 0036 point 6), dans la PR ou dans une PR de suite fusionnée avant tout enregistrement d'une décision et avant
-  le jalon 1.6. La coordination vérifie le diff du garde et la nouvelle CI ; **le propriétaire fusionne**.
-- **Après la fusion de la PR n°16 (coordination)** :
-  1. chaîne Alembic : une tête, `0001` → `0002`, base en `0001` ;
-  2. sauvegarde vérifiée de `traderia_dev` (`traderia db backup` puis vérification de restauration) ;
-  3. `alembic upgrade 0002` ;
-  4. contrôles : tables, déclencheurs, droits par rôle, contraintes, aucune ligne inattendue ;
-  5. `traderia lab declare research/declarations/cadrage-ftmo.yaml` (`--dry-run` d'abord), contrôle des
-     équivalences et des expositions `DECLARED`.
-- **Chantier 1** : partie B du 1.4 débloquée (traductions v2, provenance tirée du port, garde d'environnement,
-  proposition de reçu de provenance relue par la coordination). Aucune connexion au compte de démo A avant
-  l'installation de MT5 et votre accord. Aucun service opérationnel avant la `0003` et le reçu.
-- **Chantier 3** : jalon 3.1 autorisé ; ADR 0037 ; revue indépendante des changements transversaux par la
-  coordination avant la PR.
-- **Chantier 4** : lancement préparé (`etat-chantier-4.md`, « Conditions de lancement ») ; vous ouvrez la session
-  quand vous le souhaitez ; elle présente d'abord son plan du 4.1.
-- **Coordination ensuite** : migration `0003` (après `0002` appliquée) ; contrôle d'interface dans la CI quand le
-  squelette du chantier 4 existe.
-- **Ressources** : une seule suite complète PostgreSQL à la fois, réservée auprès de la coordination ; au moins
-  1,5 Go libres (8,5 Go libres le 2026-12-07) ; serveur Vite du chantier 4 hors des suites lourdes si la mémoire
-  baisse.
+- **Fait le 2026-12-07** : PR n°16, n°17 et n°18 fusionnées (`main` = `f0f460a`, CI verte). `0002` appliquée à
+  `traderia_dev` : chaîne Alembic vérifiée (une tête, `0001` → `0002`), sauvegarde
+  `D:\TraderIA-Sauvegardes\pg\traderia_dev-20261207T095456Z` restaurée dans `traderia_restore_20261207` et comparée
+  (révision, 44 tables, 74 déclencheurs, contenu de `tia.queue_acl` identiques), puis contrôles : 16 tables `lab`,
+  déclencheur `a0_recorded_at` en tête sur chacune, droits conformes à `roles.py` (`tia_agent` : 3 tables en lecture ;
+  `tia_ops` : 2 en insertion), aucune ligne inattendue, mise à jour et suppression refusées. Déclarations FTMO
+  (`--dry-run` puis application) : 3 équivalences, 2 expositions `DECLARED` ; relance sans effet.
+  `traderia db verify` sur la base restaurée : fraîcheur non prouvée faute de dépôt indépendant (attendu tant que
+  les points de contrôle du jalon 1.10 n'existent pas).
+- **PR n°19 (chantier 3, jalon 3.1)** : revue transversale faite (`FROZEN_V1` 75, `DRAFT_V0` 16, sans
+  intersection) ; la coordination vérifie les quatre contrôles sur le dernier commit ; **le propriétaire fusionne**.
+- **Coordination** : migration `0003` (type d'environnement, déclencheurs de provenance, lecture de `data_origin` dans
+  le contenu des 17 tables qui n'ont pas de colonne, lignes de coûts admises quel que soit le régime) ; puis
+  vérification des statuts dans le noyau (`traderia.core.status_journal`, `StatusJournalPort`, drapeau d'intégrité
+  dégradée, ADR 0036 point 9) avant le jalon 1.6.
+- **Chantier 1** : plan du 1.5 (collecte) présenté au propriétaire ; `0004` écrite après `0003` selon le schéma revu ;
+  correctif du magasin Parquet (conflits signalés) dans la PR du 1.5.
+- **Chantier 2** : jalon 2.3 (moteur de backtest) validé ; règle PostgreSQL de visibilité après validation de la
+  transaction et test de transaction concurrente, conception soumise à la coordination.
+- **Chantier 3** : après la fusion du 3.1, cadrage du 3.2 (sources) présenté avant implémentation ; `0005` après
+  `0004`, schéma soumis avant écriture ; aucun appel payant.
+- **Chantier 4** : démarrage quand les ressources le permettent (`etat-chantier-4.md`).
+- **Ressources** : une seule suite complète PostgreSQL à la fois, réservée auprès de la coordination. **Disque `D:`
+  plein** (99 Mo libres) : à traiter par le propriétaire avant toute donnée de marché ou sauvegarde volumineuse.
 
 ## Actions du propriétaire, avec accompagnement (n'empêchent pas les développements indépendants)
 
@@ -79,15 +76,10 @@ aucun dossier MetaTrader dans `Program Files`, `config/demo/accounts.yaml` absen
 
 ### 4. Autres décisions en attente
 
-- Passerelle de modèles (chantier 3) : appels des API REST officielles par `httpx` injecté, sans les SDK des
-  fournisseurs (aucune lecture implicite des clés dans l'environnement, aucune reprise cachée qui fausserait budgets
-  et compteurs ; `httpx` déjà épinglé). Recommandé par la coordination ; à valider. Aucun appel payant d'ici là.
-- Réserve locale de budget de requêtes pour les seules commandes réduisant le risque quand la base est
-  indisponible (chantier 1) : règle de contrôle ; décision recommandée au jalon 1.6, avec le mode dégradé de la
-  chaîne d'ordres. D'ici là, budget indisponible = aucun appel.
-- Précision de l'ADR 0034 § 4 (avec le plan du jalon 2.3) : la règle « une entrée `SIMULATED` ne conclut pas » vise
-  les données de marché simulées, pas l'exécution simulée propre à tout backtest ; les intentions d'un backtest
-  sont `SIMULATED` et n'entrent jamais dans les provenances d'un résultat.
+- Mode dégradé de la chaîne d'ordres (base indisponible) : à étudier aux jalons 1.6 et 1.7, limité aux opérations
+  dont la réduction du risque est démontrable ; d'ici là, budget indisponible = aucun appel.
+- Base de restauration `traderia_restore_20261207` : à conserver ou à supprimer, sur votre décision.
+- Disque `D:` plein : choix du support des sauvegardes et des données de marché.
 - Stockage distant immuable du VPS : orientation validée ; fournisseur choisi après comparaison des tarifs, de la
   rétention, des garanties d'intégrité et des coûts d'exploitation, avant le jalon 1.10 ; aucun abonnement.
 - Visibilité du dépôt : passage en privé après vérification de GitHub Pro.

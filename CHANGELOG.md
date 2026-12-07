@@ -2,6 +2,14 @@
 
 ## [Non publié] — contrats v2 et décisions de statut signées
 
+- PR n°16 (jalon 2.2 : registre du laboratoire, `0002`, instant d'enregistrement posé par la base), n°17
+  (coordination) et n°18 (jalon 1.4 partie B) fusionnées ; `main` = `f0f460a`, CI verte.
+- `0002` appliquée à `traderia_dev` après sauvegarde vérifiée ; périodes exploitées par les études FTMO déclarées
+  (équivalences et expositions `DECLARED`).
+- ADR 0034 § 4 précisée (exécution simulée d'un backtest, données de marché simulées) ; ADR 0036 point 9 (intégrité
+  dégradée : entrées bloquées, alerte).
+- Migrations réservées : `0004` (chantier 1, schéma revu), `0005` (chantier 3, budgets d'IA).
+
 - PR n°15 fusionnée (`db2154f`) ; contrôles intégrés sur `main` : 1057 réussis, 1 ignoré.
 - ADR 0036 précisée (points 6 à 8) : vérification cryptographique de l'enveloppe par le chemin d'écriture et par
   chaque lecteur (la base ne vérifie que la structure) ; fenêtre du document distincte de la durée du statut ;
