@@ -20,7 +20,7 @@ from sqlalchemy.exc import DBAPIError
 from structlog.testing import capture_logs
 
 from tests.mt5_support import policy as rate_policy
-from tests.pg_support import PgTestDatabase
+from tests.pg_support import PgTestDatabase, service_roles
 from traderia.core.contracts.enums import RequestCategory
 from traderia.core.ports import BrokerDisconnectedError
 from traderia.core.provenance import EnvironmentKind
@@ -323,7 +323,7 @@ def test_the_ceiling_history_is_append_only_for_everyone(db: PgTestDatabase) -> 
         "INSERT INTO tia.broker_budget_ceiling_history (budget_key, new_ceiling, new_window_seconds, config_sha256, "
         "set_by) VALUES ('system:TRADE', 1000, 60, repeat('0', 64), 'x')"
     )
-    for role in r.SERVICE_ROLES:
+    for role in service_roles():
         engine = db.as_role(role)
         _refused(engine, insert)
         _refused(engine, "UPDATE tia.broker_budget_ceiling_history SET new_ceiling = 1000")
@@ -364,7 +364,7 @@ def test_each_budget_function_is_executable_only_by_its_roles(db: PgTestDatabase
         assert not any(allowed for _, allowed in rows)  # PUBLIC : rien
         matrix = {
             (role, name): bool(allowed)
-            for role in r.SERVICE_ROLES
+            for role in service_roles()
             for name, allowed in connection.execute(
                 text(
                     "SELECT p.proname, has_function_privilege(:role, p.oid, 'EXECUTE') FROM pg_proc p "
@@ -375,7 +375,7 @@ def test_each_budget_function_is_executable_only_by_its_roles(db: PgTestDatabase
             )
         }
     assert matrix == {
-        (role, name): role in roles for role in r.SERVICE_ROLES for name, roles in r.BUDGET_FUNCTION_ROLES.items()
+        (role, name): role in roles for role in service_roles() for name, roles in r.BUDGET_FUNCTION_ROLES.items()
     }
     assert not matrix["tia_exec", "purge_broker_budget_reservations"]
     assert not matrix["tia_exec", "set_broker_budget_ceiling"]

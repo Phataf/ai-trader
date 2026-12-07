@@ -28,6 +28,7 @@ from sqlalchemy.exc import OperationalError
 from traderia.core.provenance import EnvironmentKind
 from traderia.storage.chained_log import ChainedStream
 from traderia.storage.db import migrate
+from traderia.storage.db import roles as r
 from traderia.storage.db.backup import DockerTools, LocalTools, PgTools
 from traderia.storage.db.settings import DatabaseSettings, load_database_settings, url_for
 from traderia.storage.db.streams import PgChainedStream
@@ -36,6 +37,13 @@ REPO = Path(__file__).resolve().parents[1]
 
 Streams = Callable[[str], "Path | ChainedStream"]
 """Fabrique de flux chaînés : un nom donne un fichier (jalon 1.1) ou une table PostgreSQL (jalon 1.2)."""
+
+
+def service_roles() -> tuple[str, ...]:
+    """Tous les rôles de service : ``roles.ALL_SERVICE_ROLES`` dès qu'il existe (rôles créés après la 0001, comme
+    ``tia_models`` du chantier 3, hors de ``SERVICE_ROLES`` figé), sinon ``roles.SERVICE_ROLES``. Une seule source pour
+    les matrices de droits des tests : un rôle ajouté plus tard y entre sans retouche."""
+    return tuple(getattr(r, "ALL_SERVICE_ROLES", r.SERVICE_ROLES))
 
 
 def _admin() -> tuple[DatabaseSettings, str | None] | None:
