@@ -842,14 +842,36 @@ class ModelGatewayPort(Protocol):
 # Lecture du laboratoire (jalon 3.1, accord de principe ; signature arrêtée avec le chantier 2 :
 # docs/lab/interface-lot3.md)
 #
-# L'agent lit, n'écrit jamais. Règle de lecture (arbitrage de la coordination du 2026-12-07, option C) : une révision de
-# connaissance ou un état de régime n'est rendu à l'instant t que si, à la fois, il était enregistré en base à t
-# (``recorded_at <= t``, horloge de la base) et son contrat l'autorise à t (``KnowledgeEntry.usable_at``,
-# ``RegimeState.usable_at``). Le port rend exactement ce que le système savait à t : un rejeu ou l'audit d'une décision
-# n'y voit rien d'enregistré plus tard. La branche « recalculé après coup » de ``RegimeState.usable_at`` reste
+# L'agent lit, n'écrit jamais. Règle de lecture (arbitrage de la coordination du 2026-12-07, option C, complété par la
+# migration 0006) : une révision de connaissance ou un état de régime n'est rendu à l'instant t que si les trois termes
+# tiennent : il était enregistré en base à t (``recorded_at <= t``, horloge de la base), sa transaction était validée
+# et visible à t (``visible_from <= t``, marque posée au moment de la validation) et son contrat l'autorise à t
+# (``KnowledgeEntry.usable_at``, ``RegimeState.usable_at``). Le port rend exactement ce que le système savait à t : un
+# rejeu ou l'audit d'une décision n'y voit rien d'enregistré ni de validé plus tard ; une transaction annulée n'y laisse
+# rien. Une lecture « en direct » trop proche du présent est refusée (``LiveReadTooRecentError``) : t doit précéder
+# l'heure de la base d'au moins ``VISIBILITY_MARGIN``. Cette marge est une protection complémentaire ; la preuve que
+# tout ce qui est marqué visible avant t est bien validé et lu vient de l'implémentation (barrière de validation de la
+# lecture PostgreSQL, docs/lab/registre-schema-0006.md). Le rejeu d'une décision utilise exactement l'instant t de sa
+# lecture en direct. La branche « recalculé après coup » de ``RegimeState.usable_at`` reste
 # interne au laboratoire (reconstruction à date dans un backtest) et n'est jamais servie par ce port. Les connaissances
 # réfutées ou usées restent lisibles ; un état ``INSUFFICIENT_DATA`` est rendu, pas omis.
 # ---------------------------------------------------------------------------------------------------------------------
+
+
+VISIBILITY_MARGIN: Final = timedelta(seconds=5)
+"""Écart minimal entre l'instant d'une lecture du laboratoire et l'heure de la base (protection complémentaire)."""
+
+
+class LiveReadTooRecentError(RuntimeError):
+    """Lecture du laboratoire refusée : l'instant demandé tombe dans les ``VISIBILITY_MARGIN`` précédant l'heure de la
+    base (ou après elle). Ce qui se valide en ce moment pourrait encore manquer à la lecture et apparaître au rejeu :
+    l'appelant relit à un instant plus ancien, jamais en élargissant la marge."""
+
+
+class LabReadUnavailableError(RuntimeError):
+    """Lecture du laboratoire impossible à prouver complète : la preuve de visibilité de l'implémentation (barrière
+    de validation de la lecture PostgreSQL) n'a pas pu être établie dans le délai. Échec fermé : rien n'est rendu,
+    l'appelant traite la mémoire comme indisponible et réessaie plus tard."""
 
 
 class LabReadPort(Protocol):
@@ -860,8 +882,9 @@ class LabReadPort(Protocol):
         claims: frozenset[Claim] | None = None,
         tags: frozenset[str] | None = None,
     ) -> Mapping[UUID, KnowledgeEntry]:
-        """Dernière révision enregistrée à ``instant`` et utilisable à cet instant, pour chaque connaissance, filtrée
-        par affirmation et étiquettes."""
+        """Dernière révision enregistrée et visible à ``instant`` et utilisable à cet instant, pour chaque
+        connaissance, filtrée par affirmation et étiquettes. ``LiveReadTooRecentError`` si ``instant`` tombe dans la
+        marge de visibilité ; ``LabReadUnavailableError`` si la visibilité ne peut être prouvée."""
         ...
 
     def regime_states(
@@ -875,30 +898,52 @@ class LabReadPort(Protocol):
         universe: str | None = None,
         horizon: StrategyHorizon | None = None,
     ) -> tuple[RegimeState, ...]:
-        """États enregistrés à ``instant`` et utilisables à cet instant pour cette portée, du plus récent au plus ancien
-        (``available_at``). Un état recalculé après coup n'est jamais rendu avant son enregistrement."""
+        """États enregistrés et visibles à ``instant`` et utilisables à cet instant pour cette portée, du plus récent
+        au plus ancien (``available_at``). Un état recalculé après coup n'est jamais rendu avant son enregistrement.
+        ``LiveReadTooRecentError`` si ``instant`` tombe dans la marge de visibilité ; ``LabReadUnavailableError`` si la
+        visibilité ne peut être prouvée."""
         ...
 
 
 class InMemoryLabReader:
     """Double de test de ``LabReadPort`` (données ``SIMULATED`` en pratique) et référence de conformité : chaque
-    révision et chaque état de régime porte l'instant de son enregistrement (``recorded_at``, horloge de la base) ; ce
-    qui est enregistré après ``instant`` est invisible, même si son ``updated_at`` ou son ``available_at`` le
-    précède, et même si la branche « recalculé » de ``RegimeState.usable_at`` l'admettrait."""
+    révision et chaque état de régime porte l'instant de son enregistrement (``recorded_at``, horloge de la base) et
+    celui où sa transaction est devenue visible (``visible_from``, par défaut ``recorded_at``) ; ce qui est enregistré
+    ou rendu visible après ``instant`` est invisible, même si son ``updated_at`` ou son ``available_at`` le précède, et
+    même si la branche « recalculé » de ``RegimeState.usable_at`` l'admettrait. L'horloge ``clock`` tient lieu
+    d'heure de la base pour le refus des lectures trop récentes (``VISIBILITY_MARGIN``)."""
 
-    def __init__(self) -> None:
-        self._knowledge: list[tuple[KnowledgeEntry, datetime]] = []
-        self._regimes: list[tuple[RegimeState, datetime]] = []
+    def __init__(self, *, clock: Clock) -> None:
+        self._clock = clock
+        self._knowledge: list[tuple[KnowledgeEntry, datetime, datetime]] = []
+        self._regimes: list[tuple[RegimeState, datetime, datetime]] = []
 
-    def add_knowledge(self, entry: KnowledgeEntry, recorded_at: datetime) -> None:
+    @staticmethod
+    def _visible_from(recorded_at: datetime, visible_from: datetime | None) -> datetime:
+        if visible_from is None:
+            return recorded_at
+        if visible_from < recorded_at:
+            raise ValueError("une ligne n'est pas visible avant son enregistrement")
+        return visible_from
+
+    def _check_live(self, instant: datetime) -> None:
+        if instant > self._clock.now() - VISIBILITY_MARGIN:
+            raise LiveReadTooRecentError(
+                f"lecture du laboratoire à {instant.isoformat()} refusée : moins de {VISIBILITY_MARGIN} avant l'heure "
+                "de la base"
+            )
+
+    def add_knowledge(
+        self, entry: KnowledgeEntry, recorded_at: datetime, *, visible_from: datetime | None = None
+    ) -> None:
         if recorded_at < entry.updated_at:
             raise ValueError("une révision n'est pas enregistrée avant sa date de mise à jour")
-        self._knowledge.append((entry, recorded_at))
+        self._knowledge.append((entry, recorded_at, self._visible_from(recorded_at, visible_from)))
 
-    def add_regime(self, state: RegimeState, recorded_at: datetime) -> None:
+    def add_regime(self, state: RegimeState, recorded_at: datetime, *, visible_from: datetime | None = None) -> None:
         if recorded_at < state.available_at:
             raise ValueError("un état de régime n'est pas enregistré avant sa publication")
-        self._regimes.append((state, recorded_at))
+        self._regimes.append((state, recorded_at, self._visible_from(recorded_at, visible_from)))
 
     def knowledge_as_of(
         self,
@@ -907,7 +952,8 @@ class InMemoryLabReader:
         claims: frozenset[Claim] | None = None,
         tags: frozenset[str] | None = None,
     ) -> Mapping[UUID, KnowledgeEntry]:
-        visible = [e for e, recorded in self._knowledge if recorded <= instant]
+        self._check_live(instant)
+        visible = [e for e, recorded, shown in self._knowledge if recorded <= instant and shown <= instant]
         latest = knowledge_as_of(visible, instant)
         return {
             k: e
@@ -926,10 +972,12 @@ class InMemoryLabReader:
         universe: str | None = None,
         horizon: StrategyHorizon | None = None,
     ) -> tuple[RegimeState, ...]:
+        self._check_live(instant)
         found = [
             s
-            for s, recorded in self._regimes
+            for s, recorded, shown in self._regimes
             if recorded <= instant
+            and shown <= instant
             and s.scope == scope
             and s.timeframe == timeframe
             and s.symbol == symbol

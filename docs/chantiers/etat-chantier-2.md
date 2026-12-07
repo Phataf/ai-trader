@@ -8,10 +8,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-2-research-lab.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-lab` |
-| Branche en cours | `lot2/jalon-2.2`, depuis `origin/main` `b9027c5` ; **rien de validé (commit) ni poussé** |
-| PR en cours | aucune (PR 2.1 #13 fusionnée par le propriétaire, `e323b4e`) ; PR 2.2 après validation de la coordination |
-| Jalon en cours | 2.2 — registre permanent, migration `0002`, reproductibilité, bases du cycle de recherche |
-| Prochain point d'arrêt | Fusion de la PR #16 par le propriétaire ; validation du plan 2.3 (`docs/lab/jalon-2.3-plan.md`) avant tout code |
+| Branche en cours | `lot2/jalon-2.3`, depuis `origin/main` `f0f460a`, `main` fusionnée après la PR #21 (`c24b6ea`) |
+| PR en cours | PR 2.3 (moteur de backtest et migration `0006`), ouverte le 2026-12-07 ; **fusion par le propriétaire** |
+| Jalon en cours | 2.3 — moteur de backtest événementiel (`traderia.lab.backtest`), plan validé le 2026-12-07 |
+| Prochain point d'arrêt | Revue de la PR 2.3 (coordination : noyau ; chantier 3 : conformité) et fusion par le propriétaire ; renumérotation de `0006` si `0004` ou `0005` arrive avant ; plan 2.4 (`docs/lab/jalon-2.4-plan.md`) soumis au propriétaire, aucun code avant validation |
 
 ## Fait
 
@@ -68,7 +68,110 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 - 2026-12-07 : `docs/lab/interface-lot3.md` : `LabReadPort` **proposé**, en attente de la coordination et du
   propriétaire (règles R1, R2 : rien d'enregistré après l'instant lu ; questions ouvertes).
 
-## En cours (jalon 2.2)
+## En cours (jalon 2.3)
+
+- 2026-12-07 : moteur de backtest `traderia.lab.backtest` écrit et testé (sans base, sans MT5, sans IA) ; référence
+  `docs/lab/backtest.md` :
+  - flux et vue arrêtée à l'instant (`feed`), unités agrégées connues à la fin de leur période, lecture du catalogue
+    bornée (DuckDB, 2 Go au plus), trous de données relevés ;
+  - exécution simulée prudente (`engine`) : marché, limite, stop, échéances, stops serveur jamais élargis, stop avant
+    objectif, écarts d'ouverture, glissement, spread de la barre et plancher, commissions, swaps (triple, pas de
+    week-end), tailles au pas, minimum, maximum, liquidité (exécution partielle), marge ≤ 50 %, fin des données ;
+  - paramètres d'instrument sourcés (`instruments`) : hypothèses déclarées, `SymbolSpec` XM, coûts mesurés ; sur
+    historique XM, seules les valeurs d'exécution (glissement, liquidité) déclarables, jamais plus favorables que la
+    dernière mesure, résultat `PARTIALLY_DECLARED` ; empreinte dans `cost_assumptions` ;
+  - scénarios brut, réaliste et majorés (`costs`) ; indicateurs en R et en monnaie, journal Parquet, empreinte des
+    trades (`metrics`) ;
+  - expérience de bout en bout (`runner`) : préenregistrement vérifié, exposition consignée avant la lecture,
+    fenêtre selon la phase, résultat `COMPLETED` ou `ABORTED`, `execution_kind = SIMULATED_BACKTEST`,
+    `data_origins` des seuls jeux de données ;
+  - témoins de cassure et aléatoire (`witnesses`).
+- 2026-12-07 : migration `0006` (numéro provisoire, `down_revision = "0003"`) et lecture PostgreSQL
+  (`traderia.lab.memory.PgLabReader`) ; référence `docs/lab/registre-schema-0006.md` :
+  - marques de visibilité posées à la validation (`lab.knowledge_visibility`, `lab.regime_visibility`, déclencheur
+    différé `mark_visible` en `SECURITY DEFINER`, garde, ajout seul, aucun droit d'insertion) ;
+  - **preuve : barrière de validation** (verrou consultatif `LAB_COMMIT_FENCE`, partagé par l'écrivain jusqu'à sa
+    validation visible, exclusif dans une transaction courte de la lecture) ; marge de 5 s complémentaire
+    (H-LAB-VIS-01) ; attente bornée des deux côtés, échec fermé ;
+  - délais du rôle `tia_lab` ; contrainte `CHECK` sur `lab.results` (aucune conclusion `MARKET` de prudence
+    `UNVERIFIED`) ;
+  - noyau : `VISIBILITY_MARGIN`, `LiveReadTooRecentError`, `LabReadUnavailableError`, règle à trois termes ;
+    `InMemoryLabReader(clock=...)` avec `visible_from` ; cas de conformité ajoutés ;
+  - tests : conformité rejouée sur PostgreSQL, (a) à (l), garde statique `SET CONSTRAINTS` ; tests épinglés sur la
+    tête passés à `"0006"`, `test_0003_goes_down_and_up_again` épinglé sur `"0003"` (accepté par la coordination).
+- 2026-12-07 : hypothèses d'exécution distinguées des caractéristiques XM dans chaque résultat :
+  `metrics["execution_basis"]` (hypothèses du moteur, provenance de chaque valeur d'exécution,
+  `xm_observed_fills = 0`) et `metrics["execution_counts"]` (`gap_fills`, `fills_after_data_gap`,
+  `liquidity_capped_fills`) ; types de compte XM (A Ultra Low Standard, B et C Standard) documentés comme variable
+  de comparaison, sans aucune caractéristique supposée (`docs/lab/backtest.md` § 6).
+- Reste au jalon 2.3 : revue et fusion de la PR par le propriétaire.
+
+## Tickets
+
+- 2026-12-07, **types de compte XM** : les mesures de coûts (futur `MeasuredCostsReadPort`) et les paramètres
+  d'instrument porteront le type de compte (Ultra Low Standard pour A, Standard pour B et C) ; une comparaison
+  scientifique ne se fait que sur un même type, ou avec le type déclaré comme variable. À coordonner avec le
+  chantier 1 quand les spécifications XM seront collectées.
+
+- 2026-12-07, **lecteur des coûts mesurés** (coordination) : port de lecture dans le noyau (par exemple
+  `MeasuredCostsReadPort`), implémenté par `storage` sur les tables de coûts mesurés que le chantier 1 publiera
+  (collecte et coûts, vers 1.7 ou 1.8). Fournisseur des données : **chantier 1**. Planification par la coordination
+  quand ces tables existeront. Il remplacera la mesure fournie par l'appelant (H-BT-07) ; d'ici là, l'échec fermé et
+  le statut `UNVERIFIED` couvrent le manque.
+- 2026-12-07, **règle des preuves dans la base** (coordination), jalon **2.4** : la règle de `knowledge_refusals` et
+  `regime_refusals` (chaque expérience citée par une connaissance `MARKET` confirmée ou un régime validé a un résultat
+  non invalidé `SUPPORTED` de prudence vérifiée) devient un déclencheur de la base, avec les statistiques, quand la
+  règle de preuve est formalisée. D'ici là, le contrôle Python du registre s'applique (même transaction).
+
+## Décisions de la coordination (jalon 2.3)
+
+- 2026-12-07 : numérotation des migrations : développement contre la tête de `main` (`down_revision = "0003"`),
+  numéro fixé par l'ordre d'arrivée, rebase et renumérotation par la seconde PR, une seule tête, intégration
+  PostgreSQL verte sur l'état rebasé ; numéro figé seulement une fois appliqué à `traderia_dev` (confirmé par le
+  propriétaire).
+- 2026-12-07 : barrière de validation **approuvée** (réponse à l'exigence du propriétaire sur `0006`) avec trois
+  ajustements : barrière dans sa propre transaction courte, `lock_timeout` des deux côtés avec erreur typée,
+  espace de clés à deux `int4` documenté ; tests (i), (j), (k) ajoutés. `LabReadUnavailableError` dans le noyau
+  accepté. Nouvelle formulation de H-LAB-VIS-01 acceptée.
+- 2026-12-07 : accord écrit donné au chantier 3 pour la colonne générée `model_budget_usd` de `lab.experiments`
+  (`numeric` non borné, sans arrondi du plafond) dans sa `0005`.
+
+- 2026-12-07 : visibilité après validation **approuvée avec corrections** : marque de validation par déclencheur de
+  contrainte différé (`visible_from`), table en ajout seul, une marque par ligne, écrite par la seule fonction
+  `SECURITY DEFINER` ; règle de lecture `recorded_at <= t ET visible_from <= t ET usable_at(t)` ; ligne sans marque
+  invisible et signalée ; lecture en direct refusée dans les 5 dernières secondes (constante nommée) ; garde statique
+  contre `SET CONSTRAINTS` ; délais de transaction du rôle `tia_lab` ; test honnête du cas `IMMEDIATE` ;
+  hypothèse H-LAB-VIS-01 ; cas des lignes existantes traité explicitement. Migration **`0006` réservée au chantier
+  2** (`down_revision = "0005"`), schéma soumis avant écriture ; aucune écriture PostgreSQL avant sa revue.
+- 2026-12-07 : `metrics["execution_kind"] = "SIMULATED_BACKTEST"` accepté (`metrics` admet les textes) ; aucun
+  changement de contrat ; `data_origins` = jeux de données seulement ; refus de `PROSPECTIVE` et `STRATEGY_FORWARD`.
+- 2026-12-07 : ligne `unit/test_lab_backtest_xm.py` accordée dans `ALLOWED` de `tests/unit/test_xm_label_guard.py`.
+- 2026-12-07 : schéma `0006` **approuvé** (tables de marques typées, clés étrangères, `mark_visible` en
+  `SECURITY DEFINER` à `search_path` figé, garde `BEFORE INSERT`, aucun droit d'insertion, ajout seul, refus sur
+  tables non vides, délais du rôle restaurés au retour arrière, garde statique, H-LAB-VIS-01, tests (a) à (f)). Noter
+  dans `registre-schema-0006.md` que PostgreSQL 16 n'a pas de `transaction_timeout`. Le refus de lecture en direct
+  appartient au **contrat du port** : erreur typée et constante dans le noyau, `InMemoryLabReader` l'applique ; cette
+  PR porte aussi la partie prévue par le chantier 3 (un seul changement de `core/ports.py`) ; le chantier 3 relit la
+  conformité, la coordination le noyau. Le rejeu utilise exactement l'instant `t` de la lecture en direct (la
+  mémoire de décision 3.4 l'enregistre). Si `0006` précède le `0005` du chantier 3, la coordination renumérote.
+- 2026-12-07 : condition 2 précisée pour l'historique XM : sans repli déclaré pour la commission, la marge, les pas de
+  volume, le passage de jour, les swaps et le spread ; glissement et autres valeurs d'exécution déclarables tant
+  qu'aucune mesure n'existe, prudents, versionnés, résultat `metrics["execution_costs"] = "PARTIALLY_DECLARED"` avec
+  la liste des valeurs déclarées ; plus favorables que la mesure une fois qu'elle existe : refusés. Fait (H-BT-07).
+- 2026-12-07 : H-BT-07 en **échec fermé** : avec une valeur d'exécution déclarée sur historique XM, mesure fournie ou
+  déclaration explicite et vérifiable de son absence (source consultée, instant), jamais le silence ;
+  `metrics["execution_prudence"] = "UNVERIFIED"` dans le second cas, résultat exploratoire, aucune conclusion
+  `MARKET` (`SUPPORTED`) avant un recalcul avec une mesure (refus du registre). Fait.
+- 2026-12-07 : (a) contrainte `CHECK` sur `lab.results` dans `0006` (`ALTER TABLE ... ADD CONSTRAINT`) : aucune
+  décision qui conclut (`SUPPORTED`, `NOT_SUPPORTED`) pour une affirmation `MARKET` de prudence `UNVERIFIED` ; test
+  sur base jetable par insertion brute en `tia_lab` ; à décrire dans `registre-schema-0006.md`. À faire avec `0006`.
+  (b) côté Python dès la 2.3 : connaissance `MARKET` confirmée et régime validé refusés sans résultat non invalidé
+  `SUPPORTED` de prudence vérifiée pour chaque expérience citée (`PgLabRegistry.add_knowledge`,
+  `add_regime_state`, lecture des résultats dans la même transaction après les règles de la base). Fait ; la règle
+  de `conclusion_refusals` couvre aussi `NOT_SUPPORTED`. `MemoryRecorder` n'écrit ni connaissances ni régimes : il
+  applique `conclusion_refusals`. Base : ticket 2.4.
+
+## Jalon 2.2 (terminé : PR #16 fusionnée par le propriétaire, `139f1b0`)
 
 - PR 2.2 : #16, périmètre validé par la coordination ; travaux validés par le propriétaire le 2026-12-07 sous
   réserve du rebase et de la CI finale ; **fusion par le propriétaire**. Aucune fusion par le chantier.
@@ -160,6 +263,12 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   d'évaluation, budgets par expérience, `CostEntry`, catégorie `LAB_KNOWLEDGE`. Lecture des connaissances et
   régimes selon la date de disponibilité **et** la date d'enregistrement. Budget d'une expérience jamais remis à
   zéro par un rejeu, une interruption ou un changement de modèle.
+- 2026-12-07 (validation du plan 2.3) : plan validé, option C confirmée, précision de l'ADR 0034 § 4 validée ;
+  moteur reproductible, rigoureux et extensible (unités de temps, spreads, commissions, glissement, swaps, marge,
+  tailles minimales, contraintes des instruments, ordres au marché et en attente, stops et objectifs, exécutions
+  partielles, données manquantes, scénarios réalistes et de stress) ; performances brutes, nettes et sous coûts
+  défavorables distinguées ; aucune caractéristique du courtier inventée ; architecture prête pour l'agent de
+  recherche ; interfaces coordonnées avec le chantier 3 ; ni FTMO, ni IA payante, ni fusion automatique, ni réel.
 - 2026-12-07 (suite) : après intégration de la 2.2, jalon 2.3 selon le prompt définitif ; avancer vers les
   composants concrets d'expérimentation, de backtest et d'évaluation scientifique ; préparer l'automatisation sans
   anticiper les jalons 2.4 à 2.6 ; premiers tests techniques sans MT5 ni fournisseur d'IA payant ; coordination des
@@ -187,8 +296,8 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 
 ## Points ouverts pour la coordination
 
-- `docs/lab/interface-lot3.md` §4 : place du `LabReadPort`, lecture des hypothèses, régimes `INSUFFICIENT_DATA`,
-  plafond de volume.
+- `docs/lab/interface-lot3.md` § 4 : plafond du nombre de révisions rendues par appel (chantier 3) ; les autres
+  questions sont tranchées (port dans le noyau, toutes les révisions lisibles, `INSUFFICIENT_DATA` rendu).
 - `src/traderia/cli/app.py` : une ligne d'enregistrement de `traderia lab`, acceptée par la coordination
   (COORDINATION §7 : résolue par celui qui rebase), signalée dans la PR.
 
@@ -197,6 +306,38 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 - (aucune)
 
 ## Résultats de tests réellement exécutés
+
+- 2026-12-07 (jalon 2.3, `0006`, lecture PostgreSQL, hypothèses d'exécution), Windows 10, Python 3.13, créneau
+  PostgreSQL accordé par la coordination, bases jetables seulement :
+  - `tests/integration/test_lab_visibility.py` (13), `test_lab_registry_rules.py`, `test_lab_registry_schema.py`,
+    `test_pg_schema.py`, `test_pg_backup.py` → **159 réussis, 1 échec** (`test_pg_environment.py`, tête épinglée
+    sur `"0003"`), corrigé puis `test_pg_environment.py` → **16 réussis** ;
+  - suite complète `TRADERIA_TEST_PG_REQUIRED=1 uv run pytest -m "not demo"` → **1644 réussis, 1 ignoré**
+    (`test_vault.py:37`), 0 échec, 5 min 46 s ; `traderia_dev` non touchée ; créneau rendu ;
+  - après les compteurs d'exécution (code du moteur seulement, sans base) : `uv run pytest -m "not demo and not
+    integration"` → **1413 réussis, 1 ignoré** ; `ruff check .` et `ruff format --check .` propres ; `mypy` strict
+    sans erreur (236 fichiers) ; `lint-imports` 12 contrats respectés ; export des schémas sans changement.
+
+- 2026-12-07 (jalon 2.3, preuves des connaissances et régimes), Windows 10, Python 3.13 :
+  `tests/unit/test_lab_conclusions.py` et `tests/unit/test_lab_backtest_xm.py` → 12 réussis ;
+  `uv run pytest -m "not demo and not integration"` → **1229 réussis, 1 ignoré** (`test_vault.py:37`) ; ruff, format,
+  `mypy` strict (204 fichiers) et `lint-imports` propres. Deux tests d'intégration ajoutés à
+  `tests/integration/test_lab_registry_rules.py` (connaissances et régimes ; résultat `UNVERIFIED` refusé).
+- 2026-12-07, créneau PostgreSQL accordé par la coordination, base jetable : `TRADERIA_TEST_PG_REQUIRED=1 uv run
+  pytest tests/integration/test_lab_registry_rules.py` → **37 réussis** (dont les 2 nouveaux), aucun ignoré.
+- 2026-12-07 (jalon 2.3, H-BT-07 en échec fermé, refus de conclusion `UNVERIFIED`), Windows 10, Python 3.13 :
+  `tests/unit/test_lab_backtest_xm.py` → 9 réussis ; `uv run pytest -m "not demo and not integration"` →
+  **1226 réussis, 1 ignoré** (`test_vault.py:37`) ; `ruff check .` et `ruff format --check .` propres ; `mypy` strict
+  sans erreur (203 fichiers) ; `lint-imports` 9 contrats respectés. Le refus de `PgLabRegistry.record_result`
+  précède toute écriture (testé sans base) ; suite PostgreSQL non exécutée.
+- 2026-12-07 (jalon 2.3, condition 2 précisée pour l'historique XM), Windows 10, Python 3.13 :
+  `tests/unit/test_lab_backtest_*.py` → 82 réussis ; `uv run pytest -m "not demo and not integration"` →
+  **1224 réussis, 1 ignoré** (`test_vault.py:37`) ; `ruff check .` et `ruff format --check .` propres ; `mypy` strict
+  sans erreur (202 fichiers) ; `lint-imports` 9 contrats respectés. PostgreSQL non exécuté (aucun code PostgreSQL).
+- 2026-12-07 (jalon 2.3, moteur, avant PostgreSQL), Windows 10, Python 3.13 : `tests/unit/test_lab_backtest_*.py`
+  → 79 réussis ; `uv run pytest -m "not demo and not integration"` → **1221 réussis, 1 ignoré** (`test_vault.py:37`) ;
+  `ruff check .` et `ruff format --check` propres sur les fichiers modifiés ; `mypy` strict sans erreur (202
+  fichiers) ; `lint-imports` 9 contrats respectés.
 
 - 2026-12-06, avant rebase (base `efd28e6`) : non représentatifs de l'état intégré, conservés pour mémoire (651
   réussis hors PostgreSQL).
