@@ -67,17 +67,36 @@ jusqu'aux jalons des lots 2 et 3.
   ajouter `traderia.control` et `traderia.agent` (fichier transversal, par la coordination).
 - Le contenu des files (`queue_messages`) n'est pas exposé, seulement des agrégats (nombre par file et par statut).
 
-## Points à décider ou à coordonner
+## Réponses de la coordination (2026-12-07), soumises au propriétaire avec ce plan
 
-1. **Vue d'agrégats des files pour `tia_ui`** : migration à réserver auprès de la coordination (prompt du chantier
-   §4). En attendant, l'API calcule les agrégats sans renvoyer aucun contenu.
-2. **Lancement** : une commande `traderia api serve` relève de `src/traderia/cli/`, hors de mon périmètre. Je propose
-   que la coordination l'ajoute, ou que j'y sois autorisé pour cette seule commande. Port proposé : 8765 sur
-   127.0.0.1.
-3. **Schémas exportés** : les contrats de réponse vont-ils dans `schemas/api/` par `scripts/export_schemas.py`
-   (fichier transversal) ou restent-ils propres à l'API (OpenAPI seul) ?
-4. **Type de compte** (Ultra Low Standard ou Standard) : le connecteur ne l'observe pas. Faut-il le lire dans la
-   configuration des comptes, ou le jalon 1.5 le rend-il observable ?
+1. **Vue d'agrégats des files pour `tia_ui`** : migration acceptée sur le principe.
+   - Aucun numéro n'est plus réservé : développée contre la tête de `main` avec un numéro provisoire, fixé par
+     l'ordre d'arrivée.
+   - Le schéma est soumis à la coordination **avant** d'être écrit : la vue, ses colonnes (file, statut, nombre,
+     instant le plus ancien), un `GRANT SELECT` à `tia_ui` seulement, aucun contenu de ligne.
+   - Conditions : une seule tête de migration, et `integration-pg` vert sur des bases filles SIMULATION et
+     OPERATIONAL.
+2. **`traderia api serve`** : autorisé dans `src/traderia/cli/` pour cette seule sous-commande, dans la PR du 4.2,
+   le reste de `cli/` restant intact. Conditions, chacune avec un test de refus :
+   - `127.0.0.1` par défaut, une autre adresse seulement par une option explicite ;
+   - rôle `tia_ui` en lecture seule ;
+   - aucun chemin vers le mode réel, aucune route d'écriture ;
+   - `check_startup` appelé avec la bonne origine ;
+   - aucun secret dans les arguments ni dans les journaux.
+
+   Port proposé : 8765.
+3. **Schémas de réponse** : dans `schemas/api/`, générés depuis les modèles Pydantic typés de `traderia.api` par une
+   extension de `scripts/export_schemas.py`, jamais écrits à la main. L'extension est revue par la coordination dans
+   la PR, et le contrôle de fraîcheur des exports la couvre. Ce ne sont pas des contrats du noyau et ils ne sont pas
+   figés : toute évolution apparaît dans le diff généré. Le client TypeScript est généré depuis ces schémas.
+4. **Type de compte** : l'API n'expose que `account_ref` et `account_type`, ce dernier lu dans le fichier local
+   `config/demo/accounts.yaml` (ignoré par git).
+   - Il est affiché « déclaré par le propriétaire » tant que la lecture en lecture seule du chantier 1 ne l'a pas
+     confirmé.
+   - Une fois le fait XM consigné, l'interface montre la valeur vérifiée et signale tout écart.
+   - `login` et `server` ne sortent jamais de l'API, et un test le prouve.
+
+Aucun code du 4.2 n'est écrit avant la validation de ce plan par le propriétaire.
 
 ## Critères de fin du 4.2
 
