@@ -105,11 +105,12 @@ toute écriture ; la migration est présentée au propriétaire avant la PR.
 | Numéro | Objet | Chantier | État |
 | --- | --- | --- | --- |
 | 0001 | Schéma initial (jalon 1.2) | — | Fusionnée |
-| 0002 | Schéma `lab` : catalogue et lignée des jeux de données, registre d'expériences et d'exécutions, **journal global des expositions** et équivalences d'instruments (ADR 0035 § 2.5 et § 2.7), stratégies, journal des statuts avec décisions signées (ADR 0036), connaissances, régimes (jalon 2.2) | Chantier 2 | **Validée par le propriétaire le 2026-12-07** ; schéma revu par la coordination (`docs/lab/registre-schema-0002.md`) ; aucune ligne de données dans la migration |
+| 0002 | Schéma `lab` : catalogue et lignée des jeux de données, registre d'expériences et d'exécutions, **journal global des expositions** et équivalences d'instruments (ADR 0035 § 2.5 et § 2.7), stratégies, journal des statuts avec décisions signées (ADR 0036), connaissances, régimes (jalon 2.2) | Chantier 2 | **Fusionnée (PR n°16) et appliquée à `traderia_dev` le 2026-12-07** ; validée par le propriétaire le 2026-12-07 ; schéma revu par la coordination (`docs/lab/registre-schema-0002.md`) ; aucune ligne de données dans la migration |
 | 0003 | Type d'environnement de la base et déclencheurs de provenance (ADR 0034 § 3 et § 7) | Coordination | **Principe validé le 2026-12-07** ; `down_revision = "0002"` ; écrite et testée sur bases jetables dès maintenant, appliquée seulement après `0002`. Les lignes de coûts (`tia.costs`) d'un appel de modèle sur entrées `SIMULATED` restent admises en base `OPERATIONAL` : la dépense est réelle |
 | 0004 | Journal persistant des budgets de requêtes du courtier (`BudgetJournal`, futur Broker Compliance Engine) | Chantier 1 | **Réservée le 2026-12-07** ; schéma revu le 2026-12-07 (`docs/reports/2026-12-07-chantier-1-proposition-0004.md`) : bail avec jeton de génération vérifié par la fonction de réservation, plafonds en table écrite par `tia_ops`, rétention de 14 jours calendaires (plancher 24 h), purge par fonction seulement, aucune réserve locale de secours au 1.4 ; écrite après `0003` |
 | 0005 | Grand livre des budgets d'IA et journal des appels de modèles (ADR 0037) | Chantier 3 | **Réservée le 2026-12-07** ; `down_revision = "0004"` ; réservation écrite avant l'appel (réservation non régularisée au redémarrage = imputée entière), fonction de réservation atomique (verrous consultatifs triés, même modèle que `0004`), plafonds en table, journal des appels en ajout seul et sans contenu, colonnes `lab_experiment_id` et `model_call_id` sur `tia.costs`, rôle propre à la passerelle ; schéma soumis à la coordination avant écriture |
-| 0006 | — | à réserver | Libre |
+| 0006 | Marques de visibilité après validation de transaction pour `knowledge_revisions` et `regime_states` (table `lab.visibility_marks` en ajout seul, déclencheur de contrainte différé `SECURITY DEFINER`, garde de lecture en direct à 5 s, hypothèse H-LAB-VIS-01, délais de transaction du rôle `tia_lab`) | Chantier 2 | **Réservée le 2026-12-07** ; `down_revision = "0005"` ; schéma soumis à la coordination avant écriture ; numéros non appliqués réordonnables par accord si `0005` n'est pas prête |
+| 0007 | — | à réserver | Libre |
 
 Toute autre migration (vue d'agrégats des files pour `tia_ui`, tables du chantier 1 aux jalons 1.5 à 1.10) prend le
 numéro libre suivant au moment de sa réservation ; la chaîne Alembic reste linéaire.
@@ -269,7 +270,16 @@ Arbitrage du 2026-12-07 sur la visibilité dans `LabReadPort` (connaissances et 
 `recorded_at` (horloge de la base) ≤ t **et** `usable_at(t)`, conformément à la règle du propriétaire (date de
 disponibilité et date effective d'enregistrement). La branche « recalculé » de `RegimeState.usable_at` reste valide
 dans le contrat, pour les seules reconstructions à date internes au laboratoire, marquées comme telles et jamais
-servies par `LabReadPort`. Aucun changement de contrat ; une phrase dans l'ADR 0037.
+servies par `LabReadPort`. Aucun changement de contrat ; une phrase dans l'ADR 0037. Confirmé par le propriétaire
+le 2026-12-07, avec deux exigences : documenter la différence entre l'instant d'insertion (`recorded_at`,
+`clock_timestamp()`) et la visibilité effective après validation de la transaction ; prévoir un test de transaction
+concurrente à l'intégration des interfaces de lecture (chantier 2, jalon 2.3) et de la mémoire de décision
+(chantier 3, jalon 3.4), pour qu'un rejeu n'exploite jamais une donnée qui n'était pas encore visible.
+
+Décisions du propriétaire du 2026-12-07 sur les chantiers : passerelle REST + `httpx` (sans SDK) validée
+définitivement, appels payants interdits ; mode dégradé XM décidé au jalon 1.6 (aucune réserve locale d'ici là,
+réduction du risque démontrable seulement, aucune augmentation) ; ADR 0034 § 4 précisée ; plan du 2.3 validé ;
+ADR 0036 point 9 (intégrité dégradée), livré par la coordination dans le noyau avant le 1.6.
 
 Ressources : le chantier 3 s'ouvre quand la mémoire libre en charge dépasse 4 Go et qu'aucune suite PostgreSQL ne
 tourne. Le 2026-12-06, il y avait 4,1 Go libres et le chantier 2 préparait sa suite complète : le chantier 3 démarre

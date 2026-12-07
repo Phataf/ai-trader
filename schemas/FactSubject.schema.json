@@ -1,0 +1,93 @@
+{
+  "$defs": {
+    "AssetClass": {
+      "enum": [
+        "FX_MAJOR",
+        "FX_MINOR",
+        "FX_EXOTIC",
+        "METAL",
+        "INDEX",
+        "ENERGY",
+        "CRYPTO",
+        "STOCK",
+        "OTHER"
+      ],
+      "title": "AssetClass",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "asset_class": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AssetClass"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "currency": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Z]{3}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Currency"
+    },
+    "scope": {
+      "enum": [
+        "SYMBOL",
+        "ASSET_CLASS",
+        "CURRENCY",
+        "UNIVERSE",
+        "MARKET",
+        "PORTFOLIO"
+      ],
+      "title": "Scope",
+      "type": "string"
+    },
+    "symbol": {
+      "anyOf": [
+        {
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._#\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Symbol"
+    },
+    "universe": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Universe"
+    }
+  },
+  "required": [
+    "scope"
+  ],
+  "title": "FactSubject",
+  "type": "object"
+}

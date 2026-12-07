@@ -1,0 +1,50 @@
+"""Réservation maximale et coût constaté d'un appel (USD, décimal).
+
+La réservation est un **majorant** : chaque jeton d'entrée couvre au moins un octet UTF-8, donc le nombre de jetons
+d'entrée ne dépasse pas le nombre d'octets envoyés (plus une marge fixe par message et par outil) ; la sortie est
+bornée par ``max_output_tokens``. Un coût constaté supérieur (anomalie du fournisseur) est imputé tel quel et signalé.
+"""
+
+from __future__ import annotations
+
+import json
+from decimal import ROUND_CEILING, Decimal
+
+from traderia.core.contracts.models import ModelRegistryEntry, ModelRequest
+
+MTOK = Decimal(1_000_000)
+OVERHEAD_TOKENS_PER_MESSAGE = 16
+OVERHEAD_TOKENS_PER_TOOL = 32
+OVERHEAD_TOKENS_STRUCTURED = 512  # consignes et schéma de sortie ajoutés par la passerelle
+CENT_FRACTION = Decimal("0.000001")
+
+
+def input_token_bound(request: ModelRequest, schema_json: str | None = None) -> int:
+    total = 0
+    for message in request.messages:
+        total += len(message.content.encode("utf-8")) + OVERHEAD_TOKENS_PER_MESSAGE
+        for call in message.tool_calls:
+            total += len(json.dumps(call.arguments, ensure_ascii=False).encode("utf-8")) + OVERHEAD_TOKENS_PER_TOOL
+    for tool in request.tools:
+        spec = json.dumps(tool.input_schema, ensure_ascii=False) + tool.description
+        total += len(spec.encode("utf-8")) + OVERHEAD_TOKENS_PER_TOOL
+    if schema_json is not None:
+        total += len(schema_json.encode("utf-8")) + OVERHEAD_TOKENS_STRUCTURED
+    return total
+
+
+def reservation_for(entry: ModelRegistryEntry, request: ModelRequest, schema_json: str | None = None) -> Decimal:
+    tokens_in = Decimal(input_token_bound(request, schema_json))
+    tokens_out = Decimal(min(request.max_output_tokens, entry.capabilities.max_output_tokens))
+    cost = (tokens_in * entry.price_input_per_mtok_usd + tokens_out * entry.price_output_per_mtok_usd) / MTOK
+    return cost.quantize(CENT_FRACTION, rounding=ROUND_CEILING)
+
+
+def actual_cost(entry: ModelRegistryEntry, input_tokens: int, output_tokens: int, cached_input_tokens: int) -> Decimal:
+    """``input_tokens`` compte les jetons non mis en cache ; ``cached_input_tokens`` ceux lus dans le cache."""
+    cost = (
+        Decimal(input_tokens) * entry.price_input_per_mtok_usd
+        + Decimal(cached_input_tokens) * entry.price_cached_input_per_mtok_usd
+        + Decimal(output_tokens) * entry.price_output_per_mtok_usd
+    ) / MTOK
+    return cost.quantize(CENT_FRACTION, rounding=ROUND_CEILING)

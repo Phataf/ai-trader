@@ -74,6 +74,27 @@ REFERENCE: Final[tuple[str, ...]] = ("queue_acl",)  # écrite par la migration s
 
 ALL_TABLES: Final[tuple[str, ...]] = APPEND_ONLY + MUTABLE + REFERENCE
 
+# --- type d'environnement (migration 0003, ADR 0034 § 3) ------------------------------------------------------------
+# Constantes propres à la 0003 : la 0001 lit les précédentes, qui restent donc figées. ``tia.environment`` est
+# écrite par la migration seule et lue par tous les services (refus de démarrer d'un port incompatible).
+ENVIRONMENT_TABLE: Final = "environment"
+# Tables dont chaque ligne porte une provenance (colonne ``data_origin`` ou contenu du contrat) : une base OPERATIONAL
+# n'y accepte que des lignes XM, une base SIMULATION que des lignes SIMULATED. Les coûts restent hors de la garde (un
+# appel de modèle sur entrées simulées coûte de l'argent réel).
+ENVIRONMENT_GUARDED: Final[tuple[str, ...]] = (
+    "trade_intents",
+    "execution_reports",
+    "deals",
+    "trades",
+    "ledger_entries",
+    "account_snapshots",
+    "symbol_specs",
+    "cycle_closures",
+    "shadow_results",
+    "experiment_campaigns",
+    "experiment_results",
+)
+
 _ALL_SERVICES: Final = tuple(SERVICE_ROLES)
 _WRITERS: Final = ("tia_exec", "tia_control", "tia_strategy", "tia_agent", "tia_lab", "tia_ops")
 

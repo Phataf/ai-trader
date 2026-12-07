@@ -6,7 +6,9 @@
   PostgreSQL 16 épinglé (outils ``pg_dump`` du conteneur, ``TRADERIA_TEST_PG_CONTAINER``) ; sous Windows, grappe
   jetable des binaires préinstallés du runner (``TRADERIA_TEST_PG_BINDIR``). ``TRADERIA_TEST_PG_REQUIRED=1``
   transforme une base absente **et tout test d'intégration ignoré** en échec (``tests/conftest.py``).
-- Chaque session de tests crée une base ``traderia_test_<aléa>``, y applique les migrations, puis la supprime.
+- Chaque session de tests crée une base ``traderia_test_<aléa>``, y applique les migrations, puis la supprime. Les bases
+  jetables sont de type ``SIMULATION`` (ADR 0034 § 3) ; ``child(kind=OPERATIONAL)`` sert aux seuls tests qui éprouvent
+  le stockage de lignes XM.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ import pytest
 from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.exc import OperationalError
 
+from traderia.core.provenance import EnvironmentKind
 from traderia.storage.chained_log import ChainedStream
 from traderia.storage.db import migrate
 from traderia.storage.db.backup import DockerTools, LocalTools, PgTools
@@ -101,8 +104,9 @@ class PgTestDatabase:
             server.dispose()
 
     @contextmanager
-    def child(self) -> Iterator[PgTestDatabase]:
-        """Base jetable **migrée** et isolée des autres tests (sauvegarde, restauration, falsification)."""
+    def child(self, kind: EnvironmentKind = EnvironmentKind.SIMULATION) -> Iterator[PgTestDatabase]:
+        """Base jetable **migrée** et isolée des autres tests (sauvegarde, restauration, falsification), de type
+        ``SIMULATION`` par défaut."""
         name = "traderia_test_" + uuid.uuid4().hex[:10]
         server = self.server()
         try:
@@ -113,7 +117,7 @@ class PgTestDatabase:
         engine = create_engine(self.url_for_database(name), hide_parameters=True, pool_pre_ping=True)
         database = PgTestDatabase(self.settings, self.password, name, engine)
         try:
-            migrate.upgrade(engine)
+            migrate.upgrade(engine, environment_kind=kind)
             yield database
         finally:
             database.dispose()
@@ -183,7 +187,7 @@ def pg_db() -> Iterator[PgTestDatabase]:
     engine = create_engine(
         url_for(settings, settings.admin_role, password, database=name), hide_parameters=True, pool_pre_ping=True
     )
-    migrate.upgrade(engine)
+    migrate.upgrade(engine, environment_kind=EnvironmentKind.SIMULATION)
     database = PgTestDatabase(settings, password, name, engine)
     try:
         yield database

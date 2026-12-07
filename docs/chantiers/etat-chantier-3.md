@@ -8,34 +8,205 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-3-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-intelligence` |
-| Branche en cours | `lot3/jalon-3.1` (créée le 2026-12-06 par la coordination, réalignée sur `main` `81ec0c9`, sans commit propre) |
-| PR en cours | Aucune |
-| Jalon en cours | 3.1 Gel des contrats models et passerelle de modèles — **non commencé** : présenter la compréhension et le plan, attendre la validation |
-| Prochain point d'arrêt | Validation du plan du jalon par le propriétaire |
+| Branche en cours | `lot3/jalon-3.1`, rebasée sur `origin/main` `f0f460a` (après les PR #16, #17 et #18) |
+| PR en cours | PR du jalon 3.1 vers `main`, ouverte le 2026-12-07 ; fusion par le propriétaire |
+| Jalon en cours | 3.1 Gel des contrats `models` et passerelle de modèles — **validé par le propriétaire le 2026-12-07 ; PR ouverte, fusion par le propriétaire** |
+| Prochain point d'arrêt | Fusion de la PR du 3.1 par le propriétaire (aucune fusion automatique) ; puis cadrage du 3.2 présenté avant implémentation |
 
 ## Fait
 
-- (rien encore)
+- 2026-12-07 : cadrage du 3.1 (`docs/intelligence/jalon-3.1-cadrage.md`) **validé par le propriétaire** (Q1 à Q6, D1,
+  X1 à X6, ADR 0037, arbitrages de la coordination, accords avec le chantier 2). Implémentation autorisée.
+- **Contrats.**
+  - `models` et `CostEntry` sont figés (`FROZEN_V1`, 75 modèles).
+  - `intelligence` et `decisions` sont en `DRAFT_V0` (16 modèles).
+  - Les 91 schémas sont exportés.
+- **Interfaces** (`core/ports.py`) : `ModelGatewayPort`, `LabReadPort` et `InMemoryLabReader`, avec filtre
+  `recorded_at`.
+- **Passerelle** (`traderia.models_gateway`) :
+  - routage par rôle, repli tracé, ombre ;
+  - grand livre des budgets : réservation atomique, régularisation, alertes à 80 %, `restore` ;
+  - garde des secrets, classes de données, régimes temporels, relecture ;
+  - sorties structurées nommées ;
+  - journal des appels limité aux métadonnées, `CostEntry` par appel.
+- **Adaptateurs** : Anthropic, compatibles OpenAI (dont modèles locaux), Google et factice. Ils utilisent `httpx`
+  injecté, sans reprise automatique, sans lecture de l'environnement, clé dans un en-tête. Les refus de sécurité sont
+  classés.
+- **ADR 0037** rédigée et indexée. Mises à jour :
+  - `docs/contracts/README.md` ;
+  - `config/README.md` ;
+  - `docs/runbook/cli-administration.md` ;
+  - `docs/intelligence/passerelle-modeles.md` (fonctionnement, hypothèses H-MODELS-01 à 06, reste à faire).
+- **Configuration et CLI.** Exemples `config/models/registry.example.yaml` et `budget.example.yaml`, sans secret.
+  Commandes `traderia models list|check`, hors ligne.
+- **Aucun appel réel payant, aucune connexion à un compte.**
+- 2026-12-07 : corrections demandées par la relecture de la coordination, toutes appliquées :
+  - **A1, remplacée par l'option C.** `LabReadPort` applique la conjonction stricte `recorded_at <= t` et
+    `usable_at(t)` aux connaissances comme aux états de régime. La branche « recalculé » de `RegimeState.usable_at`
+    reste interne au laboratoire. Ajouts :
+    - `InMemoryLabReader.add_regime(state, recorded_at)`, avec le même contrôle que pour les connaissances ;
+    - les cas « publié mais enregistré après t » et « recalculé enregistré après t », tous deux invisibles par le
+      port ;
+    - la règle énoncée dans le port et dans l'ADR 0037.
+  - **A2.** Nouveau réglage `cutoff_margin_calendar_days`, 30 jours calendaires par défaut :
+    - il s'ajoute à la date de connaissance avant la comparaison à `as_of` ;
+    - une valeur négative empêche le démarrage ;
+    - c'est un réglage de la passerelle : le contrat ne change pas ;
+    - test aux bornes : 31 janvier plus 30 jours, refusé le 2 mars à 23 h 59, admis le 3 mars à 0 h ;
+    - registre d'exemple : on y consigne la date des données d'entraînement la plus tardive que déclare le
+      fournisseur.
+  - **A3.** Une réponse refusée porte la garantie que son régime demandait, non prouvée, et n'est jamais
+    confirmatoire. C'est écrit dans le docstring de `ModelResponse` et dans l'ADR, et testé au niveau de la
+    passerelle.
+  - **A4.** `import-linter` :
+    - la passerelle et les sources n'importent ni `traderia.vault` ni `traderia.lab` ;
+    - le laboratoire n'importe pas `traderia.models_gateway` ;
+    - le contrat des lecteurs du coffre-fort ne nomme plus la passerelle ni les sources ;
+    - 12 contrats, tous respectés.
+  - **A5.** Fin de ligne LF dans tous les fichiers modifiés ou nouveaux du diff, vérifiée.
+  - **A6.** L'extra `models` (`anthropic`, `openai`, `google-genai`) est retiré de `pyproject.toml`.
+    - `uv.lock` régénéré hors ligne : retrait de ces paquets et de leurs dépendances, `httpx2` compris ; aucun paquet
+      ajouté ni mis à jour.
 
 ## En cours
 
-- (rien encore)
+- PR du jalon 3.1 ouverte, en attente de la CI et de la fusion par le propriétaire. Rebase sur `main` si la PR #16
+  (migration 0002) est fusionnée avant.
+- Après la fusion : jalon 3.2 (sources), selon le prompt du chantier et la validation du propriétaire du 2026-12-07.
 
 ## Décisions du propriétaire propres au chantier
 
 - 2026-12-06 : préparer le démarrage effectif du Market Intelligence Engine et de l'AI Trader sans attendre la fin du
-  connecteur MT5 : intelligence du trader, fournisseurs d'informations, mémoire, capacités de décision ; vérifier
-  les ressources avant tout traitement supplémentaire.
+  connecteur MT5.
+- 2026-12-07 : validation du cadrage 3.1 et autorisation d'implémenter. Exigences retenues :
+  - **Passerelle.** Bibliothèque d'abord, service isolé avant la démonstration opérationnelle. Adaptateurs Anthropic,
+    OpenAI, Google et factice. Un seul modèle actif par rôle, repli tracé, ombre sans influence.
+  - **Budgets.** Par requête, jour, rôle et expérience. Alerte à 80 %, refus à 100 %. Réservation atomique, échecs et
+    ombre comptés. Aucun contournement par changement de modèle. Coûts d'IA distincts du capital.
+  - **Temporalité et données.** Quatre régimes temporels, sans prétendre à la reproductibilité exacte. Vue des refus
+    en lecture seule, propres intentions seulement. Aucun secret ni contenu interdit transmis.
+  - **Limites.** Aucun appel réel payant à ce stade ; aucune fusion automatique ; mode réel verrouillé.
+- 2026-12-07, validation définitive du jalon 3.1 :
+  - les six corrections A1 à A6 de la coordination sont validées ;
+  - **appels REST avec `httpx` plutôt que les SDK des fournisseurs : choix définitif** ;
+  - commit, envoi de la branche et ouverture de la PR autorisés ; fusion par le propriétaire seulement ;
+  - l'option C sur la visibilité des connaissances et des régimes est maintenue ;
+  - la marge de 30 jours sur la date de connaissance n'est jamais présentée comme une garantie absolue d'absence de
+    biais historique ;
+  - la passerelle garde une maîtrise explicite des tentatives, des coûts incertains et des appels concurrents ;
+  - la migration 0005 et la persistance des budgets d'IA se coordonnent avec la session principale ; elle vient
+    après la 0003 et la 0004, et son schéma est envoyé à la coordination avant d'être écrit ;
+  - aucun appel payant : fournisseur factice seulement ; aucun abonnement ni service payant ; toute source reste en
+    quarantaine, marquée `untrusted`.
+- 2026-12-07, orientation du jalon 3.2 (après la fusion du 3.1). À préparer :
+  - sources d'actualités financières, calendriers économiques, données macroéconomiques et fondamentales ;
+  - informations révisées, déduplication des actualités, disponibilité temporelle, informations contradictoires ;
+  - droits d'usage et de transmission, fiabilité et fraîcheur des sources, budgets et limites de consommation.
+
+  Contraintes :
+  - l'architecture admet des sources gratuites ou payantes selon leur pertinence et les futurs abonnements ;
+  - les capacités, coûts et restrictions des services payants sont présentés au propriétaire avant toute
+    souscription ;
+  - fournisseurs factices tant que les accès réels ne sont pas autorisés ;
+  - aucun appel payant, aucune fusion automatique, aucune activation réelle.
+
+## Choix d'implémentation à signaler au propriétaire
+
+- **Appels sans SDK.** Les adaptateurs appellent les API REST officielles avec `httpx`, sans les SDK des fournisseurs
+  (ADR 0037, alternatives écartées) :
+  - le SDK Anthropic récent repose sur `httpx2` et n'accepte pas le client injecté ;
+  - les SDK lisent les clés de l'environnement et font leurs propres reprises.
+
+  L'extra `models` est retiré (A6). Choix confirmé définitivement par le propriétaire le 2026-12-07.
+- **`temperature`.** Elle n'est pas transmise à Anthropic : les modèles Claude actuels la refusent (H-MODELS-05).
+- **Exemple de registre.** Seuls des modèles Claude y figurent, avec la grille publique relevée le 2026-11-03 et une
+  date de connaissance inconnue. Les modèles OpenAI et Google sont à renseigner par le propriétaire depuis les pages
+  officielles.
+- **Modèle distant sans prix.** Il est refusé au démarrage de la passerelle, faute de quoi son budget ne limiterait
+  rien.
 
 ## Propositions à la coordination (fichiers transversaux, contrats, migrations, dépendances)
 
-- Points de coordination à trancher dans les ADR de gel `models` (3.1) et `sources` (3.2) : `docs/chantiers/COORDINATION.md`
-  § 5 bis, « Démarrage du chantier 3 » (M1 à M4, S1 à S3, P1, R1, R2).
+- **Fichiers transversaux modifiés, à relire avant la PR :**
+  - `src/traderia/core/contracts/models.py` (figé), `portfolio.py` (`CostEntry` figé), `intelligence.py` et
+    `decisions.py` (nouveaux, brouillons), `__init__.py` ;
+  - `schemas/` ;
+  - `src/traderia/core/ports.py` ;
+  - `pyproject.toml` (trois contrats d'import ajoutés, un renommé ; extra `models` retiré) et `uv.lock` ;
+  - `src/traderia/cli/app.py` (enregistrement de `traderia models`) ;
+  - `docs/adr/README.md`, `docs/contracts/README.md`, `config/README.md`, `docs/runbook/cli-administration.md` ;
+  - tests existants adaptés : `tests/contract/test_global_budget_and_portfolio.py` (période instantanée) et
+    `tests/contract/test_contracts.py` (`input_origins` désormais obligatoire).
+- **Migration 0005, réservée au chantier 3 par la coordination le 2026-12-07** (`down_revision` 0004). Elle porte le
+  grand livre des budgets d'IA et la table des appels de modèles ; à écrire avant le service en démo :
+  - lignes de réservation écrites avant l'appel ; une réservation non régularisée au redémarrage est imputée en
+    entier ;
+  - fonctions `SECURITY DEFINER` à `search_path` fixé ;
+  - verrous consultatifs par clé, pris dans l'ordre trié, comme la migration 0004 du chantier 1 ;
+  - plafonds lus dans la table ;
+  - journal des appels en ajout seul, sans contenu ;
+  - colonnes `lab_experiment_id` et `model_call_id` sur `tia.costs` ;
+  - rôle dédié à la passerelle.
+- **Port de budget du laboratoire** (`register_lab_experiment`, lecture du restant), injecté au seul laboratoire. Son
+  plafond est lu dans `lab.experiments` (migration 0002) et n'est jamais relevé. Signature à convenir avec le
+  chantier 2.
+
+## Tickets ouverts (2026-12-07 : relecture de la coordination, points B ; décision du propriétaire, B3)
+
+- **B1 — Classes de données dérivées des types d'entrée (jalon 3.4).** L'assembleur de requêtes déduit les classes
+  de données des types des entrées qu'il assemble, au lieu de les laisser déclarer par l'appelant. Un test le prouve.
+- **B2 — Isolation effective (avant la démonstration opérationnelle).** La passerelle devient un service distinct
+  sous son propre compte Windows, seul lecteur des clés des fournisseurs. Le plan est dans
+  `docs/intelligence/passerelle-modeles.md`, section 8.
+- **B3 — Transaction concurrente et rejeu (jalon 3.4, demande du propriétaire du 2026-12-07, transmise par la
+  coordination).** À l'intégration des interfaces de lecture et de la mémoire de décision : un test de transaction
+  concurrente prouve qu'un rejeu n'exploite jamais une donnée encore invisible à l'instant considéré, c'est-à-dire
+  non validée (transaction non engagée, ou `recorded_at` postérieur). Le chantier 2 conçoit la règle côté PostgreSQL
+  au jalon 2.3 ; le test du 3.4 s'appuie sur elle.
+
+## Questions en attente
+
+- (aucune pour le 3.1)
+- Résolue le 2026-12-07 : appels REST directs avec `httpx` plutôt que les SDK, choix définitif du propriétaire.
+- Résolue le 2026-12-07 : la visibilité des `RegimeState` dans `LabReadPort`. La coordination a arbitré l'option C
+  (conjonction stricte ; branche « recalculé » interne au laboratoire), sans modifier l'ADR 0035.
 
 ## Anomalies ouvertes
 
 - (aucune)
 
-## Résultats de tests réellement exécutés
+## Résultats de tests réellement exécutés (2026-12-07)
 
-- (aucun)
+Après le rebase sur `origin/main` `f0f460a` (commit du jalon 3.1) :
+- `pytest -m "not demo and not integration"` : 1322 réussis, 1 ignoré (`test_vault.py:37`, hors Windows), 201
+  désélectionnés.
+- `ruff check .` : aucun constat ; `ruff format --check .` : 322 fichiers conformes.
+- `mypy` strict : aucun problème sur 209 fichiers.
+- `lint-imports` : 12 contrats respectés, 0 rompu.
+- `scripts/export_schemas.py` : 91 schémas, aucun écart avec le commit.
+- `uv lock --check --offline` : cohérent.
+- Suite PostgreSQL : confiée à la CI ; aucune migration modifiée.
+
+Après les corrections A1 à A6, avant le rebase :
+- `pytest -m "not demo and not integration"` : 1137 réussis, 1 ignoré (`test_vault.py:37`, hors Windows), 101
+  désélectionnés.
+- `ruff check .` : aucun constat ; `ruff format --check .` : 291 fichiers conformes.
+- `mypy` strict : aucun problème sur 181 fichiers.
+- `lint-imports` : 12 contrats respectés, 0 rompu.
+- `scripts/export_schemas.py` : 91 schémas écrits.
+- `uv lock --check --offline` : cohérent.
+- Aucune fin de ligne CRLF dans les fichiers du diff.
+- Suite PostgreSQL (`integration`) non lancée : aucune migration écrite. Le créneau est à demander à la coordination
+  avant la migration 0005.
+
+Avant les corrections :
+- Après la réponse au chantier 2 : `tests/unit/test_models_budget_ledger.py`, 12 réussis (budget du laboratoire
+  fixé à l'enregistrement, 0 admis).
+- `pytest -m "not demo and not integration"` : 1128 réussis, 1 ignoré (`test_vault.py:37`, hors Windows), 101
+  désélectionnés.
+- `ruff check .` : aucun constat ; `ruff format --check .` : 291 fichiers conformes.
+- `mypy` (strict, `src`, `tests`, `scripts`) : aucun problème sur 181 fichiers.
+- `lint-imports` : 11 contrats respectés, 0 rompu.
+- `scripts/export_schemas.py` : 91 schémas écrits.
+- Suite PostgreSQL (`integration`) non lancée : aucune migration modifiée ; créneau à demander si la coordination
+  l'exige.
