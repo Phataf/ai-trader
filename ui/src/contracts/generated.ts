@@ -65,7 +65,254 @@ export type TradeModeRaw = number;
  * via the `definition` "ReportedTradeMode".
  */
 export type ReportedTradeMode = "DEMO" | "CONTEST" | "REAL" | "UNKNOWN";
-export type AccountRef1 = string | null;
+export type AccountRef1 = string;
+export type Action = "OPEN" | "MANAGE" | "ABSTAIN" | "ESCALATE";
+/**
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "Approach".
+ */
+export type Approach = "DETERMINISTIC" | "HYBRID" | "AGENT" | "ACCEPTANCE_TEST";
+export type AsOf = string | null;
+export type ConfigSha256 = string;
+export type DecidedAt = string;
+export type DecisionId = string;
+export type EscalationReason = string;
+export type ExperimentId = string;
+/**
+ * @minItems 1
+ */
+export type InputOrigins = [DataOrigin, ...DataOrigin[]];
+/**
+ * @maxItems 10
+ */
+export type IntentIds =
+  | []
+  | [string]
+  | [string, string]
+  | [string, string, string]
+  | [string, string, string, string]
+  | [string, string, string, string, string]
+  | [string, string, string, string, string, string]
+  | [string, string, string, string, string, string, string]
+  | [string, string, string, string, string, string, string, string]
+  | [string, string, string, string, string, string, string, string, string]
+  | [string, string, string, string, string, string, string, string, string, string];
+export type KnowledgeId = string;
+export type Revision = number;
+export type KnowledgeRefs = KnowledgeRef[];
+/**
+ * @maxItems 20
+ */
+export type Models =
+  | []
+  | [ModelUse]
+  | [ModelUse, ModelUse]
+  | [ModelUse, ModelUse, ModelUse]
+  | [ModelUse, ModelUse, ModelUse, ModelUse]
+  | [ModelUse, ModelUse, ModelUse, ModelUse, ModelUse]
+  | [ModelUse, ModelUse, ModelUse, ModelUse, ModelUse, ModelUse]
+  | [ModelUse, ModelUse, ModelUse, ModelUse, ModelUse, ModelUse, ModelUse]
+  | [ModelUse, ModelUse, ModelUse, ModelUse, ModelUse, ModelUse, ModelUse, ModelUse]
+  | [ModelUse, ModelUse, ModelUse, ModelUse, ModelUse, ModelUse, ModelUse, ModelUse, ModelUse]
+  | [ModelUse, ModelUse, ModelUse, ModelUse, ModelUse, ModelUse, ModelUse, ModelUse, ModelUse, ModelUse]
+  | [ModelUse, ModelUse, ModelUse, ModelUse, ModelUse, ModelUse, ModelUse, ModelUse, ModelUse, ModelUse, ModelUse]
+  | [
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse
+    ]
+  | [
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse
+    ]
+  | [
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse
+    ]
+  | [
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse
+    ]
+  | [
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse
+    ]
+  | [
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse
+    ]
+  | [
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse
+    ]
+  | [
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse
+    ]
+  | [
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse,
+      ModelUse
+    ];
+export type AsOf1 = string | null;
+export type ModelKnowledgeCutoff = string | null;
+export type ModelRef = string;
+export type ProviderModelId = string | null;
+export type RequestId = string;
+export type TemporalGuarantee = "LIVE" | "VERIFIED_CUTOFF" | "LOOKAHEAD_POSSIBLE" | "RECORDED";
+export type Chosen = boolean;
+export type EstimatedWinProbability = number | string | null;
+export type ExpectedR = number | string | null;
+/**
+ * Horizon d'une stratégie, choisi par l'agent dans les limites du mandat.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "StrategyHorizon".
+ */
+export type StrategyHorizon = "SCALP" | "INTRADAY" | "SWING" | "POSITION";
+export type OptionId = string;
+export type RejectionReason = string;
+export type StrategyId = string | null;
+export type StrategyVersion = string | null;
+export type Symbol1 = string | null;
+/**
+ * @maxItems 50
+ */
+export type Options = ConsideredOption[];
+export type PromptVersion = string;
+export type Rationale = string;
+export type RegimeStateIds = string[];
+export type SnapshotId1 = string;
+export type SnapshotSha256 = string;
+/**
+ * @maxItems 30
+ */
+export type Uncertainties = string[];
+export type AccountRef2 = string | null;
 export type AlertId = string;
 export type Channels = ("UI" | "TELEGRAM" | "EMAIL")[];
 export type Code = string;
@@ -77,7 +324,7 @@ export type RaisedAt = string;
  * via the `definition` "Severity".
  */
 export type Severity = "INFO" | "WARNING" | "CRITICAL";
-export type Action = string;
+export type Action1 = string;
 export type Actor = string;
 export type Category =
   | "ORDER"
@@ -102,7 +349,7 @@ export type JsonValue = unknown;
 export type PrevHash = string;
 export type Seq = number;
 export type SubjectId = string | null;
-export type AccountRef2 = string;
+export type AccountRef3 = string;
 export type Close = number | string;
 export type High = number | string;
 export type Low = number | string;
@@ -110,7 +357,7 @@ export type Open = number | string;
 export type OpenTimeUtc = string;
 export type RealVolume = number;
 export type SpreadPoints = number;
-export type Symbol1 = string;
+export type Symbol2 = string;
 export type TickVolume = number;
 export type Timeframe = "M1" | "M5" | "M15" | "H1" | "D1";
 export type Actual = number | string | null;
@@ -127,18 +374,21 @@ export type Source = "MQL5_CALENDAR";
 export type TimeUtc = string;
 export type Unit = string;
 export type ValueId = number;
-export type AccountRef3 = string;
-/**
- * This interface was referenced by `ContractIndex`'s JSON-Schema
- * via the `definition` "Approach".
- */
-export type Approach = "DETERMINISTIC" | "HYBRID" | "AGENT" | "ACCEPTANCE_TEST";
-export type ConfigSha256 = string | null;
+export type AccountRef4 = string;
+export type ConfigSha2561 = string | null;
 export type MandateId = string;
 export type MandateVersion = number;
 export type ParticipantId = string;
 export type Content = string;
 export type Role = "system" | "user" | "assistant" | "tool";
+export type SourceRef = string | null;
+export type ToolCallId = string | null;
+export type CallId = string;
+export type Name1 = string;
+/**
+ * @maxItems 32
+ */
+export type ToolCalls = ToolCall[];
 export type Untrusted = boolean;
 export type Detail = string;
 export type Passed = boolean;
@@ -147,8 +397,8 @@ export type RuleId = string;
  * @minItems 1
  */
 export type Checks = [CheckResult, ...CheckResult[]];
-export type DecidedAt = string;
-export type DecisionId = string;
+export type DecidedAt1 = string;
+export type DecisionId1 = string;
 export type IntentId = string;
 export type NotBefore = string | null;
 /**
@@ -166,16 +416,18 @@ export type AmountUsd = number | string;
 export type CostCategory = "SUBSCRIPTION" | "AI_MODEL" | "INFRASTRUCTURE";
 export type CostId = string;
 export type Estimated = boolean;
-export type ExperimentId = string | null;
+export type ExperimentId1 = string | null;
+export type LabExperimentId = string | null;
+export type ModelCallId = string | null;
 export type PeriodEnd = string;
 export type PeriodStart = string;
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
  * via the `definition` "CostScope".
  */
-export type CostScope = "EXPERIMENT" | "SHARED";
+export type CostScope = "EXPERIMENT" | "LAB_EXPERIMENT" | "SHARED";
 export type Source1 = string;
-export type AccountRef4 = string;
+export type AccountRef5 = string;
 export type BalanceEnd = number | string;
 export type CapitalStart = number | string;
 export type ClosureId = string;
@@ -211,7 +463,7 @@ export type MarkPrice = number | string;
 export type OpenPrice1 = number | string;
 export type PositionTicket1 = number;
 export type SwapAccrued = number | string;
-export type Symbol2 = string;
+export type Symbol3 = string;
 export type UnrealizedPnl = number | string;
 export type ValuedAt = string;
 export type VolumeLots1 = number | string;
@@ -245,12 +497,12 @@ export type Detail1 = string;
 export type FirstAt = string | null;
 export type LastAt = string | null;
 export type Severity1 = "INFO" | "WARNING" | "ERROR";
-export type Symbol3 = string | null;
+export type Symbol4 = string | null;
 export type Findings = QualityFinding[];
 export type ReportId = string;
 export type RowsChecked = number;
 export type Verdict = "PASS" | "WARN" | "FAIL";
-export type AccountRef5 = string;
+export type AccountRef6 = string;
 export type AcquiredAt = string;
 export type Adapter = string;
 export type AdapterVersion = string;
@@ -283,14 +535,14 @@ export type PeriodStart1 = string;
 export type PriceSource = string;
 export type RowCount = number;
 export type SourceFiles = DatasetFile[];
-export type SourceRef = string;
+export type SourceRef1 = string;
 export type SupersedesVersion = string | null;
 export type Symbols = string[];
 export type TimeBasis = string;
 export type Timeframe1 = ("M1" | "M5" | "M15" | "H1" | "D1") | null;
 export type Title = string;
 export type Version = string;
-export type AccountRef6 = string;
+export type AccountRef7 = string;
 export type CommandId = string | null;
 export type Comment1 = string;
 export type Commission = number | string;
@@ -351,9 +603,23 @@ export type RecordId = string;
 export type RecordedAt = string;
 export type Server1 = string;
 export type Swap1 = number | string;
-export type Symbol4 = string | null;
+export type Symbol5 = string | null;
 export type TimeMsc = number;
 export type VolumeLots2 = number | string;
+/**
+ * @maxItems 50
+ */
+export type CheckResults = CheckResult[];
+export type ControlStatus = ("ACCEPTED" | "REFUSED") | null;
+export type DecisionId2 = string;
+export type IntentId1 = string | null;
+export type Kind1 = "CONTROL_DECISION" | "EXECUTION" | "TRADE_RESULT" | "EXPIRED" | "NOTE";
+export type NetProfit = number | string | null;
+export type NetR = number | string | null;
+export type Note = string;
+export type OutcomeId = string;
+export type RecordedAt1 = string;
+export type TradeId = string | null;
 export type ApproachComparisonMinTrades = number;
 export type CanaryMinRealTrades = number;
 export type FutilityCheckTrades = number;
@@ -362,7 +628,7 @@ export type SourceEvaluationTradingDays = number;
 export type StatisticalGateMinTrades = number;
 export type TechnicalGateTradingDays = number;
 export type UnderperformanceReviewTradingDays = number;
-export type AccountRef7 = string;
+export type AccountRef8 = string;
 export type BrokerComment = string | null;
 export type BrokerRetcode = number | null;
 export type CommandId1 = string;
@@ -433,7 +699,7 @@ export type CostScenarios = CostScenarioResult[];
  */
 export type DataOrigins = [DataOrigin, ...DataOrigin[]];
 export type Decision = "SUPPORTED" | "NOT_SUPPORTED" | "INCONCLUSIVE";
-export type ExperimentId1 = string;
+export type ExperimentId2 = string;
 export type FamilySize = number | null;
 export type NObservations1 = number;
 export type NUnit = "TRADES" | "OBSERVATIONS" | "TRADING_DAYS" | "EVENTS";
@@ -456,7 +722,7 @@ export type Symbols1 = [string, ...string[]];
 export type PValue = number | null;
 export type CodeDirty = boolean;
 export type CodeRef = string;
-export type ConfigSha2561 = string;
+export type ConfigSha2562 = string;
 export type DatasetSha256S = string[];
 export type EnvironmentSha256 = string;
 export type Platform = string;
@@ -481,14 +747,14 @@ export type PriceSource1 = string;
 export type Symbols2 = string[];
 export type Version2 = string;
 export type Datasets = DatasetRef[];
-export type ExperimentId2 = string;
+export type ExperimentId3 = string;
 export type FailureCriteria = string;
 export type Family = string;
 export type FutilityRule = string;
 export type Hypothesis = string;
 export type HypothesisOrigin =
   "DATA" | "LITERATURE" | "FAILURE" | "POSTMORTEM" | "MISSED_OPPORTUNITY" | "VARIANT" | "REPLICATION" | "OWNER";
-export type Kind1 =
+export type Kind2 =
   | "STRATEGY_BACKTEST"
   | "STRATEGY_FORWARD"
   | "EVENT_STUDY"
@@ -533,10 +799,20 @@ export type HoldoutSymbols = [string, ...string[]];
 export type Start1 = string;
 export type TrainEnd = string;
 export type ValidationEnd = string;
-export type StrategyId = string | null;
-export type StrategyVersion = string | null;
+export type StrategyId1 = string | null;
+export type StrategyVersion1 = string | null;
 export type SuccessCriteria = string;
 export type Title2 = string;
+/**
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "AssetClass".
+ */
+export type AssetClass =
+  "FX_MAJOR" | "FX_MINOR" | "FX_EXOTIC" | "METAL" | "INDEX" | "ENERGY" | "CRYPTO" | "STOCK" | "OTHER";
+export type Currency3 = string | null;
+export type Scope = "SYMBOL" | "ASSET_CLASS" | "CURRENCY" | "UNIVERSE" | "MARKET" | "PORTFOLIO";
+export type Symbol6 = string | null;
+export type Universe = string | null;
 /**
  * Politique de capital en fin de cycle : le système propose, le propriétaire décide et agit hors du système.
  */
@@ -559,11 +835,11 @@ export type SupersedesVersion1 = number | null;
 export type TotalUsd = number | string;
 export type ValidFrom = string;
 export type Version3 = number;
-export type AsOf = string;
+export type AsOf2 = string;
 export type BudgetId1 = string;
 export type BudgetVersion = number;
 export type ExhaustedAt = string | null;
-export type AccountRef8 = string;
+export type AccountRef9 = string;
 export type Active = boolean;
 export type LossBudgetConsumed = number | string;
 export type MandateId2 = string;
@@ -588,7 +864,7 @@ export type AtServer = string;
 export type Code1 = string;
 export type Detail2 = string;
 export type Balance1 = number | string;
-export type ConfigSha2562 = string | null;
+export type ConfigSha2563 = string | null;
 export type EaVersion = string;
 export type Equity1 = number | string;
 export type Events = GuardianEvent[];
@@ -613,17 +889,197 @@ export type WrittenAtUtc1 = string;
  * @minItems 1
  */
 export type AllowedHorizons = [StrategyHorizon, ...StrategyHorizon[]];
-/**
- * Horizon d'une stratégie, choisi par l'agent dans les limites du mandat.
- *
- * This interface was referenced by `ContractIndex`'s JSON-Schema
- * via the `definition` "StrategyHorizon".
- */
-export type StrategyHorizon = "SCALP" | "INTRADAY" | "SWING" | "POSITION";
 export type MaxHoldingDays = number | null;
 export type MinHoldingSeconds = number;
 export type NewsBlackoutMinutes = number;
 export type WeekendPositionsAllowed = boolean;
+export type AvailableAt = string;
+export type Confidence = number | string | null;
+/**
+ * @maxItems 20
+ */
+export type ConflictsWith =
+  | []
+  | [string]
+  | [string, string]
+  | [string, string, string]
+  | [string, string, string, string]
+  | [string, string, string, string, string]
+  | [string, string, string, string, string, string]
+  | [string, string, string, string, string, string, string]
+  | [string, string, string, string, string, string, string, string]
+  | [string, string, string, string, string, string, string, string, string]
+  | [string, string, string, string, string, string, string, string, string, string]
+  | [string, string, string, string, string, string, string, string, string, string, string]
+  | [string, string, string, string, string, string, string, string, string, string, string, string]
+  | [string, string, string, string, string, string, string, string, string, string, string, string, string]
+  | [string, string, string, string, string, string, string, string, string, string, string, string, string, string]
+  | [
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string
+    ]
+  | [
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string
+    ]
+  | [
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string
+    ]
+  | [
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string
+    ]
+  | [
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string
+    ]
+  | [
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string
+    ];
+/**
+ * @maxItems 50
+ */
+export type DerivedFrom = string[];
+export type FactId = string;
+export type Kind3 =
+  | "TECHNICAL"
+  | "QUANTITATIVE"
+  | "FUNDAMENTAL"
+  | "MACRO"
+  | "SENTIMENT"
+  | "NEWS"
+  | "EVENT"
+  | "LIQUIDITY"
+  | "EXECUTION_COST"
+  | "PORTFOLIO"
+  | "REGIME"
+  | "LAB_KNOWLEDGE";
+export type Name2 = string;
+export type ObservedAt = string;
+export type Reason = string;
+export type Reliability = number | string | null;
+/**
+ * @maxItems 30
+ */
+export type SourceRefs = string[];
+export type Status1 = "OBSERVED" | "ESTIMATED" | "MISSING" | "CONFLICTING" | "STALE";
+export type Summary = string;
+export type Untrusted1 = boolean;
+export type ValidUntil = string;
+export type Value1 = {
+  [k: string]: JsonValue;
+} | null;
+export type AsOf3 = string;
+/**
+ * @maxItems 2000
+ */
+export type Facts = IntelligenceFact[];
+/**
+ * @maxItems 100
+ */
+export type Gaps = string[];
+/**
+ * @minItems 1
+ */
+export type InputOrigins1 = [DataOrigin, ...DataOrigin[]];
+export type KnowledgeRefs1 = KnowledgeRef[];
+export type RegimeStateIds1 = string[];
+export type SnapshotId2 = string;
 export type AccountRefs = string[];
 export type CommandId2 = string;
 export type IssuedAt1 = string;
@@ -633,12 +1089,12 @@ export type IssuedAt1 = string;
  */
 export type KillSwitchOrigin =
   "OWNER_UI" | "OWNER_CLI" | "TELEGRAM" | "GUARDIAN" | "RISK_ENGINE" | "COMPLIANCE_ENGINE" | "CONNECTOR" | "WATCHDOG";
-export type Reason = string;
-export type RearmRequiresOwner = boolean;
 export type Reason1 = string;
+export type RearmRequiresOwner = boolean;
+export type Reason2 = string;
 export type Since = string;
 export type Claim2 = "MARKET" | "TECHNICAL" | "SYNTHETIC";
-export type Confidence = number;
+export type Confidence1 = number;
 export type CreatedAt = string;
 export type DataOrigins2 = DataOrigin[];
 export type EvidenceDataUntil = string | null;
@@ -646,16 +1102,16 @@ export type EvidenceExperimentIds = string[];
 export type EvidenceSourceItems = string[];
 export type HypothesisOrigin1 =
   "DATA" | "LITERATURE" | "FAILURE" | "POSTMORTEM" | "MISSED_OPPORTUNITY" | "VARIANT" | "REPLICATION" | "OWNER";
-export type KnowledgeId = string;
-export type Revision = number;
-export type Scope = string;
+export type KnowledgeId1 = string;
+export type Revision1 = number;
+export type Scope1 = string;
 export type Statement = string;
-export type Status1 = "HYPOTHESIS" | "SUPPORTED" | "REFUTED" | "DECAYED";
+export type Status2 = "HYPOTHESIS" | "SUPPORTED" | "REFUTED" | "DECAYED";
 export type Supersedes = string[];
 export type Tags = string[];
 export type UpdatedAt = string;
 export type UpdatedBy = "LAB_AGENT" | "OWNER" | "SYSTEM";
-export type AccountRef9 = string;
+export type AccountRef10 = string;
 export type Amount = number | string;
 /**
  * Écriture du registre virtuel du mandat (ADR 0025). Les flux ne sont jamais de la performance.
@@ -676,7 +1132,7 @@ export type LedgerEntryKind =
   | "RESERVE_RELEASE"
   | "CORRECTION";
 export type CorrectsEntryId = string | null;
-export type Currency3 = string;
+export type Currency4 = string;
 export type CycleId1 = string;
 export type DealTicket2 = number | null;
 export type EffectiveAt = string;
@@ -684,11 +1140,11 @@ export type EntryId = string;
 export type Hash1 = string | null;
 export type MandateId4 = string;
 export type MandateVersion3 = number;
-export type Note = string;
+export type Note1 = string;
 export type PrevHash1 = string;
-export type RecordedAt1 = string;
+export type RecordedAt2 = string;
 export type Seq2 = number;
-export type TradeId = string | null;
+export type TradeId1 = string | null;
 export type AlgorithmicUse = boolean;
 export type AutomatedCollection = boolean;
 export type Evidence1 = string;
@@ -699,11 +1155,11 @@ export type TradingDecision = boolean;
 export type Login5 = number;
 export type Origin = string;
 export type Protocol3 = 1;
-export type Reason2 = string;
+export type Reason3 = string;
 export type SinceUtc = string;
 export type PerCycleUsd = number | string | null;
 export type TotalUsd2 = number | string | null;
-export type AccountRef10 = string;
+export type AccountRef11 = string;
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
  * via the `definition` "ManagementAction".
@@ -737,18 +1193,18 @@ export type ManagementReason =
   "INTENT" | "KILL_SWITCH" | "RISK_ENGINE" | "MISSING_STOP" | "HOLDING_RULE" | "PENDING_EXPIRY";
 export type RiskDecisionId = string | null;
 export type Signature = string | null;
-export type Symbol5 = string;
-export type AccountRef11 = string;
+export type Symbol7 = string;
+export type AccountRef12 = string;
 export type CloseVolumeLots1 = number | string | null;
 export type CreatedAt2 = string;
 export type ExpiresAt1 = string;
-export type IntentId1 = string;
+export type IntentId2 = string;
 export type NewStopLoss1 = number | string | null;
 export type OrderTicket3 = number | null;
 export type PositionTicket5 = number | null;
-export type Rationale = string;
+export type Rationale1 = string;
 export type ArtifactSha256 = string;
-export type ConfigSha2563 = string;
+export type ConfigSha2564 = string;
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
  * via the `definition` "ValidationStatus".
@@ -759,9 +1215,9 @@ export type ValidationStatus =
  * Horizon d'une stratégie, choisi par l'agent dans les limites du mandat.
  */
 export type StrategyHorizon1 = "SCALP" | "INTRADAY" | "SWING" | "POSITION";
-export type StrategyId1 = string;
-export type StrategyVersion1 = string;
-export type Symbol6 = string;
+export type StrategyId2 = string;
+export type StrategyVersion2 = string;
+export type Symbol8 = string;
 /**
  * @minItems 1
  */
@@ -774,12 +1230,6 @@ export type AllowedApproaches = [Approach, ...Approach[]];
  * @minItems 1
  */
 export type AllowedAssetClasses = [AssetClass, ...AssetClass[]];
-/**
- * This interface was referenced by `ContractIndex`'s JSON-Schema
- * via the `definition` "AssetClass".
- */
-export type AssetClass =
-  "FX_MAJOR" | "FX_MINOR" | "FX_EXOTIC" | "METAL" | "INDEX" | "ENERGY" | "CRYPTO" | "STOCK" | "OTHER";
 export type AllowedStrategies = string[];
 export type AllowedSymbols = string[] | null;
 export type IssuedAt2 = string;
@@ -880,10 +1330,10 @@ export type ThresholdsPct =
       number | string
     ];
 export type ValidFrom1 = string;
-export type ValidUntil = string;
+export type ValidUntil1 = string;
 export type Version4 = number;
-export type AccountRef12 = string;
-export type AsOf1 = string;
+export type AccountRef13 = string;
+export type AsOf4 = string;
 export type CapitalReference1 = number | string;
 export type CapitalStart1 = number | string;
 export type ConsecutiveLosses = number;
@@ -912,12 +1362,85 @@ export type TradesToday = number;
 export type UnrealizedCarriedIn1 = number | string;
 export type UnrealizedPnl1 = number | string;
 export type VirtualResetsTotal = number | string;
+export type GlobalDailyUsd = number | string;
+export type PerRequestMaxUsd = number | string;
+export type PolicyVersion = number;
+export type ShadowDailyUsd = number | string;
+export type AsOf5 = string | null;
+export type Attempt = number;
+export type Billing = "BILLED" | "NOT_BILLED" | "UNCERTAIN";
+export type CachedInputTokens = number;
+export type CallId1 = string;
+export type CostUsd = number | string;
+/**
+ * @minItems 1
+ */
+export type DataClasses = [
+  "PUBLIC_MARKET" | "EXTERNAL_NEWS" | "INTERNAL_STRATEGY" | "LAB_KNOWLEDGE" | "ACCOUNT_STATE" | "OWNER_CONVERSATION",
+  ...(
+    "PUBLIC_MARKET" | "EXTERNAL_NEWS" | "INTERNAL_STRATEGY" | "LAB_KNOWLEDGE" | "ACCOUNT_STATE" | "OWNER_CONVERSATION"
+  )[]
+];
+export type DecisionId3 = string | null;
+export type EndpointFamily = ("anthropic" | "openai_compatible" | "google" | "local" | "internal" | "fake") | null;
+export type ErrorClass = string;
+export type ExperimentId4 = string | null;
+export type FallbackFrom = string | null;
+export type FinishedAt = string;
+export type InputTokens = number;
+export type LabExperimentId1 = string | null;
+export type LatencyMs1 = number;
+export type ModelKnowledgeCutoff1 = string | null;
+export type ModelRef1 = string | null;
+export type OutputTokens = number;
+export type ParametersSha256 = string;
+export type ProviderModelId1 = string | null;
+export type RequestId1 = string;
+export type RequestSha256 = string;
+export type ReservedUsd = number | string;
+export type ResponseSha256 = string | null;
+export type Role1 =
+  | "NEWS_TRIAGE"
+  | "MARKET_SCAN"
+  | "TRADE_DECISION"
+  | "POSITION_MANAGEMENT"
+  | "PERIODIC_REVIEW"
+  | "RESEARCH"
+  | "CONVERSATION"
+  | "EVALUATION";
+export type Shadow = boolean;
+export type StartedAt1 = string;
+export type Status3 =
+  | "OK"
+  | "INVALID_OUTPUT"
+  | "TIMEOUT"
+  | "CANCELLED"
+  | "PROVIDER_ERROR"
+  | "BUDGET_REFUSED"
+  | "DATA_CLASS_REFUSED"
+  | "CUTOFF_REFUSED"
+  | "SECRET_REFUSED"
+  | "CAPABILITY_REFUSED"
+  | "NO_MODEL"
+  | "REPLAY_UNAVAILABLE";
+export type TemporalMode = "PROSPECTIVE" | "HISTORICAL_EVALUATION" | "RETROSPECTIVE_ANALYSIS" | "DECISION_REPLAY";
+export type MaxContextTokens = number;
+export type MaxOutputTokens = number;
+export type PromptCaching = boolean;
+export type StructuredOutput = boolean;
+export type ToolUse = boolean;
+/**
+ * @minItems 1
+ */
+export type Entries = [ModelRegistryEntry, ...ModelRegistryEntry[]];
 /**
  * @minItems 1
  */
 export type AllowedDataClasses = [
-  "PUBLIC_MARKET" | "EXTERNAL_NEWS" | "INTERNAL_STRATEGY" | "ACCOUNT_STATE" | "OWNER_CONVERSATION",
-  ...("PUBLIC_MARKET" | "EXTERNAL_NEWS" | "INTERNAL_STRATEGY" | "ACCOUNT_STATE" | "OWNER_CONVERSATION")[]
+  "PUBLIC_MARKET" | "EXTERNAL_NEWS" | "INTERNAL_STRATEGY" | "LAB_KNOWLEDGE" | "ACCOUNT_STATE" | "OWNER_CONVERSATION",
+  ...(
+    "PUBLIC_MARKET" | "EXTERNAL_NEWS" | "INTERNAL_STRATEGY" | "LAB_KNOWLEDGE" | "ACCOUNT_STATE" | "OWNER_CONVERSATION"
+  )[]
 ];
 /**
  * @minItems 1
@@ -944,40 +1467,53 @@ export type AllowedRoles = [
     | "EVALUATION"
   )[]
 ];
-export type EndpointFamily = "anthropic" | "openai_compatible" | "google" | "local" | "internal";
-export type Kind2 = "LLM" | "ML" | "STATISTICAL";
+export type BaseUrl = string | null;
+export type EndpointFamily1 = "anthropic" | "openai_compatible" | "google" | "local" | "internal" | "fake";
+export type FallbackModelRef = string | null;
+export type Kind4 = "LLM" | "ML" | "STATISTICAL";
 export type KnowledgeCutoff = string | null;
-export type MaxContextTokens = number | null;
-export type ModelRef = string;
-export type MonthlyBudgetUsd = number | string;
+export type ModelRef2 = string;
 export type Notes2 = string;
+export type PriceCachedInputPerMtokUsd = number | string;
 export type PriceInputPerMtokUsd = number | string;
 export type PriceOutputPerMtokUsd = number | string;
 export type Provider = string;
+export type ProviderModelId2 = string;
 export type SecretRef = string | null;
-export type Status2 = "CANDIDATE" | "SHADOW" | "ACTIVE" | "RETIRED";
+export type Status4 = "CANDIDATE" | "SHADOW" | "ACTIVE" | "RETIRED";
+export type RegistryVersion = number;
+export type AllowFallback = boolean;
+export type AsOf6 = string | null;
 export type BudgetUsdMax = number | string;
 export type CorrelationId = string | null;
 export type CreatedAt3 = string;
 /**
  * @minItems 1
  */
-export type DataClasses = [
-  "PUBLIC_MARKET" | "EXTERNAL_NEWS" | "INTERNAL_STRATEGY" | "ACCOUNT_STATE" | "OWNER_CONVERSATION",
-  ...("PUBLIC_MARKET" | "EXTERNAL_NEWS" | "INTERNAL_STRATEGY" | "ACCOUNT_STATE" | "OWNER_CONVERSATION")[]
+export type DataClasses1 = [
+  "PUBLIC_MARKET" | "EXTERNAL_NEWS" | "INTERNAL_STRATEGY" | "LAB_KNOWLEDGE" | "ACCOUNT_STATE" | "OWNER_CONVERSATION",
+  ...(
+    "PUBLIC_MARKET" | "EXTERNAL_NEWS" | "INTERNAL_STRATEGY" | "LAB_KNOWLEDGE" | "ACCOUNT_STATE" | "OWNER_CONVERSATION"
+  )[]
 ];
-export type MaxOutputTokens = number;
+export type DecisionId4 = string | null;
+export type ExperimentId5 = string | null;
+/**
+ * @minItems 1
+ */
+export type InputOrigins2 = [DataOrigin, ...DataOrigin[]];
+export type LabExperimentId2 = string | null;
+export type MaxOutputTokens1 = number;
 /**
  * @minItems 1
  */
 export type Messages = [ChatMessage, ...ChatMessage[]];
-export type ModelRef1 = string | null;
+export type ModelRef3 = string | null;
 export type Purpose1 = string;
-export type RequestId = string;
-export type ResponseJsonSchema = {
-  [k: string]: JsonValue;
-} | null;
-export type Role1 =
+export type ReplayOf = string | null;
+export type RequestId2 = string;
+export type ResponseSchemaId = string | null;
+export type Role2 =
   | "NEWS_TRIAGE"
   | "MARKET_SCAN"
   | "TRADE_DECISION"
@@ -986,24 +1522,57 @@ export type Role1 =
   | "RESEARCH"
   | "CONVERSATION"
   | "EVALUATION";
-export type Shadow = boolean;
+export type Shadow1 = boolean;
 export type Temperature = number | string;
+export type TemporalMode1 = "PROSPECTIVE" | "HISTORICAL_EVALUATION" | "RETROSPECTIVE_ANALYSIS" | "DECISION_REPLAY";
 export type TimeoutSeconds = number;
+export type Description = string;
+export type Name3 = string;
+/**
+ * @maxItems 32
+ */
+export type Tools = ToolSpec[];
+export type AsOf7 = string | null;
+export type Attempts = number;
+export type CachedInputTokens1 = number;
 export type Content1 = string;
-export type CostUsd = number | string;
+export type CostEstimated = boolean;
+export type CostUsd1 = number | string;
 export type CreatedAt4 = string;
+export type Error = string;
+export type FallbackFrom1 = string | null;
 export type FinishReason = string;
-export type InputTokens = number;
-export type LatencyMs1 = number;
-export type ModelRef2 = string;
-export type OutputTokens = number;
+export type InputTokens1 = number;
+export type LatencyMs2 = number;
+export type ModelKnowledgeCutoff2 = string | null;
+export type ModelRef4 = string | null;
+export type OutputTokens1 = number;
+export type ParametersSha2561 = string;
 export type Parsed = {
   [k: string]: JsonValue;
 } | null;
-export type Provider1 = string;
-export type RequestId1 = string;
-export type SchemaValid = boolean | null;
-export type AccountRef13 = string;
+export type Provider1 = string | null;
+export type ProviderModelId3 = string | null;
+export type RequestId3 = string;
+export type RequestSha2561 = string;
+export type Shadow2 = boolean;
+export type Status5 =
+  | "OK"
+  | "INVALID_OUTPUT"
+  | "TIMEOUT"
+  | "CANCELLED"
+  | "PROVIDER_ERROR"
+  | "BUDGET_REFUSED"
+  | "DATA_CLASS_REFUSED"
+  | "CUTOFF_REFUSED"
+  | "SECRET_REFUSED"
+  | "CAPABILITY_REFUSED"
+  | "NO_MODEL"
+  | "REPLAY_UNAVAILABLE";
+export type TemporalGuarantee1 = "LIVE" | "VERIFIED_CUTOFF" | "LOOKAHEAD_POSSIBLE" | "RECORDED";
+export type TemporalMode2 = "PROSPECTIVE" | "HISTORICAL_EVALUATION" | "RETROSPECTIVE_ANALYSIS" | "DECISION_REPLAY";
+export type ToolCalls1 = ToolCall[];
+export type AccountRef14 = string;
 export type CommandId4 = string;
 export type Comment3 = string;
 export type ComplianceDecisionId1 = string;
@@ -1011,7 +1580,7 @@ export type CreatedAt5 = string;
 export type ExpectedLogin1 = number;
 export type ExpectedServer1 = string;
 export type ExpiresAt2 = string;
-export type IntentId2 = string;
+export type IntentId3 = string;
 export type KeyId1 = string;
 export type Magic3 = number;
 export type MaxDeviationPoints1 = number;
@@ -1025,7 +1594,7 @@ export type Price1 = number | string | null;
 export type RiskDecisionId1 = string;
 export type Signature1 = string | null;
 export type StopLoss1 = number | string;
-export type Symbol7 = string;
+export type Symbol9 = string;
 export type TakeProfit1 = number | string | null;
 export type VolumeLots3 = number | string;
 export type Costs = CostEntry[];
@@ -1033,11 +1602,11 @@ export type Costs = CostEntry[];
  * @minItems 1
  */
 export type Experiments = [TradingExperimentResult, ...TradingExperimentResult[]];
-export type AccountRef14 = string;
+export type AccountRef15 = string;
 export type CampaignId1 = string;
 export type CapitalReference2 = number | string;
 export type DirectCostsUsd = number | string;
-export type ExperimentId3 = string;
+export type ExperimentId6 = string;
 export type LossBudgetConsumed1 = number | string;
 export type LossBudgetTotal2 = number | string | null;
 export type MandateId7 = string;
@@ -1091,8 +1660,8 @@ export type SdNetR = number | string;
 export type SizingBase1 = "CURRENT_CAPITAL" | "CAPPED_CAPITAL" | "REFERENCE_CAPITAL";
 export type StrategyArtifactSha256 = string;
 export type StrategyConfigSha256 = string;
-export type StrategyId2 = string;
-export type StrategyVersion2 = string;
+export type StrategyId3 = string;
+export type StrategyVersion3 = string;
 /**
  * @minItems 1
  */
@@ -1114,7 +1683,7 @@ export type InitialSeconds = number;
 export type JitterFraction = number | string;
 export type MaxIn10Minutes = number;
 export type MaxSeconds = number;
-export type AccountRef15 = string;
+export type AccountRef16 = string;
 export type Acknowledgement =
   "Je déverrouille moi-même le trading réel sur ce compte, à mes risques, dans la fenêtre indiquée.";
 export type DocumentId = string;
@@ -1124,7 +1693,7 @@ export type IssuedAt4 = string;
 export type MandateId8 = string;
 export type MandateVersion5 = number;
 export type ValidFrom2 = string;
-export type ValidUntil1 = string;
+export type ValidUntil2 = string;
 /**
  * @minItems 1
  */
@@ -1132,37 +1701,37 @@ export type AccountRefs3 = [string, ...string[]];
 export type DocumentId1 = string;
 export type IssuedAt5 = string;
 export type LockCommandId = string;
-export type Reason3 = string;
-export type ValidUntil2 = string;
-export type AsOf2 = string;
-export type AvailableAt = string;
-export type Confidence1 = number | null;
-export type ExperimentId4 = string | null;
+export type Reason4 = string;
+export type ValidUntil3 = string;
+export type AsOf8 = string;
+export type AvailableAt1 = string;
+export type Confidence2 = number | null;
+export type ExperimentId7 = string | null;
 /**
  * @minItems 1
  */
-export type InputOrigins = [DataOrigin, ...DataOrigin[]];
+export type InputOrigins3 = [DataOrigin, ...DataOrigin[]];
 export type ModelId = string;
 export type ModelTrainedUntil = string;
 export type ModelVersion = string;
 export type Observations = number;
-export type Reason4 = string;
+export type Reason5 = string;
 export type Regime = string | null;
-export type Scope1 = "SYMBOL" | "ASSET_CLASS" | "UNIVERSE" | "MARKET";
+export type Scope2 = "SYMBOL" | "ASSET_CLASS" | "UNIVERSE" | "MARKET";
 export type StateId = string;
-export type Status3 = "ESTIMATED" | "INSUFFICIENT_DATA";
-export type Symbol8 = string | null;
+export type Status6 = "ESTIMATED" | "INSUFFICIENT_DATA";
+export type Symbol10 = string | null;
 export type Timeframe2 = "M1" | "M5" | "M15" | "H1" | "D1";
-export type Universe = string | null;
-export type ValidUntil3 = string;
+export type Universe1 = string | null;
+export type ValidUntil4 = string;
 export type Validation = "EXPERIMENTAL" | "VALIDATED";
 /**
  * @minItems 1
  */
 export type Checks1 = [CheckResult, ...CheckResult[]];
-export type DecidedAt1 = string;
-export type DecisionId1 = string;
-export type IntentId3 = string;
+export type DecidedAt2 = string;
+export type DecisionId5 = string;
+export type IntentId4 = string;
 export type LedgerEquityBefore = number | string;
 export type MandateId9 = string;
 export type MandateVersion6 = number;
@@ -1175,11 +1744,11 @@ export type RiskFraction = number | string | null;
  */
 export type RiskDecisionStatus = "APPROVED" | "REDUCED" | "REJECTED";
 export type VolumeLots4 = number | string | null;
-export type AccountRef16 = string;
+export type AccountRef17 = string;
 export type MeasuredAtUtc = string;
 export type OffsetSeconds = number;
 export type ServerTimeRaw = number;
-export type AccountRef17 = string;
+export type AccountRef18 = string;
 export type ApproximationNote = string;
 export type CapitalEnd = number | string;
 export type CapitalStart2 = number | string;
@@ -1202,7 +1771,7 @@ export type EnvelopeVersion = 1;
 export type KeyId2 = string;
 export type Signature2 = string;
 export type SignedAt = string;
-export type CostUsd1 = number | string;
+export type CostUsd2 = number | string;
 export type DeltaNetRPerDecision = number | string | null;
 export type PValueOneSided1 = number | string | null;
 export type Recommendation = "KEEP" | "WATCH" | "CANCEL";
@@ -1215,19 +1784,19 @@ export type WindowStart1 = string;
 export type Access = "API" | "WEBSOCKET" | "RSS" | "FILE" | "TERMINAL";
 export type CostMonthlyUsd = number | string;
 export type FallbackSourceId = string | null;
-export type Kind3 =
+export type Kind5 =
   "MARKET_DATA" | "CALENDAR" | "NEWS" | "SENTIMENT" | "POSITIONING" | "RESEARCH" | "SOCIAL" | "OFFICIAL" | "OTHER";
 export type MinIntervalSeconds = number;
-export type Name1 = string;
+export type Name4 = string;
 export type QuotaPerDay = number | null;
 export type SecretRef1 = string | null;
 export type SourceId1 = string;
-export type Status4 = "CANDIDATE" | "ACTIVE" | "SUSPENDED" | "RETIRED";
+export type Status7 = "CANDIDATE" | "ACTIVE" | "SUSPENDED" | "RETIRED";
 export type Body = string;
 export type ContentSha2563 = string;
 export type FetchedAt = string;
 export type ItemId = string;
-export type Kind4 =
+export type Kind6 =
   "MARKET_DATA" | "CALENDAR" | "NEWS" | "SENTIMENT" | "POSITIONING" | "RESEARCH" | "SOCIAL" | "OFFICIAL" | "OTHER";
 export type Language = string;
 export type PublishedAt = string | null;
@@ -1236,12 +1805,12 @@ export type SourceId2 = string;
 export type Symbols4 = string[];
 export type Title3 = string | null;
 export type Url = string | null;
-export type AccountRef18 = string;
+export type AccountRef19 = string;
 export type Ask = number | string;
 export type Bid = number | string;
 export type SampledAt = string;
 export type SpreadPoints1 = number;
-export type Symbol9 = string;
+export type Symbol11 = string;
 export type CodeRef1 = string | null;
 /**
  * @minItems 2
@@ -1249,52 +1818,52 @@ export type CodeRef1 = string | null;
 export type Components = [StrategyComponent, StrategyComponent, ...StrategyComponent[]];
 export type ComponentId = string;
 export type ComponentVersion = string;
-export type Description = string;
+export type Description1 = string;
 export type ParameterNames = string[];
-export type Role2 = "SIGNAL" | "FILTER" | "ENTRY" | "EXIT" | "MANAGEMENT";
+export type Role3 = "SIGNAL" | "FILTER" | "ENTRY" | "EXIT" | "MANAGEMENT";
 export type CreatedAt6 = string;
 export type CreatedBy = "LAB_AGENT" | "OWNER" | "DEVELOPER";
-export type Description1 = string;
+export type Description2 = string;
 export type EntryRules = string;
 export type EvidenceExperimentIds1 = string[];
 export type ExitRules = string;
 export type Family1 = string;
 export type Choices = (string | number)[];
-export type Description2 = string;
+export type Description3 = string;
 export type High1 = number | null;
-export type Kind5 = "INT" | "FLOAT" | "CHOICE" | "BOOL";
+export type Kind7 = "INT" | "FLOAT" | "CHOICE" | "BOOL";
 export type Low1 = number | null;
-export type Name2 = string;
+export type Name5 = string;
 export type Step = number | null;
 export type ParameterSpace = ParameterBound[];
 export type ParentVersion = string | null;
 export type StopRule = string;
-export type StrategyId3 = string;
+export type StrategyId4 = string;
 export type TypicalHolding = string;
 export type UniverseRule = string;
 export type Version5 = string;
 export type WeekendHolding = boolean;
 export type CertificateRef = string | null;
 export type ChangeId = string;
-export type DecidedAt2 = string;
+export type DecidedAt3 = string;
 export type DecidedBy = "LAB_AGENT" | "OWNER";
 export type EvidenceExperimentIds2 = string[];
-export type Reason5 = string;
-export type StrategyId4 = string;
+export type Reason6 = string;
+export type StrategyId5 = string;
 export type Version6 = string;
 export type CertificateRef1 = string | null;
-export type DecisionId2 = string;
+export type DecisionId6 = string;
 export type EvidenceExperimentIds3 = string[];
 export type IssuedAt6 = string;
 export type PreviousChangeId = string;
-export type Reason6 = string;
-export type Scope2 = "DEMO";
-export type StrategyId5 = string;
+export type Reason7 = string;
+export type Scope3 = "DEMO";
+export type StrategyId6 = string;
 export type StrategySpecSha256 = string;
 export type ValidFrom3 = string;
-export type ValidUntil4 = string;
+export type ValidUntil5 = string;
 export type Version7 = string;
-export type AccountRef19 = string;
+export type AccountRef20 = string;
 export type AssetClass1 =
   "FX_MAJOR" | "FX_MINOR" | "FX_EXOTIC" | "METAL" | "INDEX" | "ENERGY" | "CRYPTO" | "STOCK" | "OTHER";
 /**
@@ -1324,7 +1893,7 @@ export type ContractSize = number | string;
 export type CurrencyBase = string;
 export type CurrencyMargin = string;
 export type CurrencyProfit = string;
-export type Description3 = string;
+export type Description4 = string;
 export type Digits = number;
 /**
  * Mode d'exécution du symbole (``SYMBOL_TRADE_EXEMODE``).
@@ -1377,7 +1946,7 @@ export type SwapLong = number | string;
 export type SwapMode = number;
 export type SwapRollover3DaysRaw = number;
 export type SwapShort = number | string;
-export type Symbol10 = string;
+export type Symbol12 = string;
 export type TickSize = number | string;
 export type TickValue = number | string;
 export type TradeMode = number;
@@ -1386,7 +1955,7 @@ export type Visible = boolean;
 export type VolumeMax = number | string;
 export type VolumeMin = number | string;
 export type VolumeStep = number | string;
-export type AccountRef20 = string;
+export type AccountRef21 = string;
 /**
  * Options présentées au propriétaire quand un objectif de rendement est atteint.
  *
@@ -1411,40 +1980,40 @@ export type MandateId11 = string;
 /**
  * @minItems 1
  */
-export type Options = [ProfitOption1, ...ProfitOption1[]];
-export type Rationale1 = string;
+export type Options1 = [ProfitOption1, ...ProfitOption1[]];
+export type Rationale2 = string;
 export type ThresholdPct = number | string;
 export type UnrealizedValue = number | string;
-export type AccountRef21 = string;
+export type AccountRef22 = string;
 export type Ask1 = number | string;
 export type Bid1 = number | string;
 export type Flags = number;
 export type Last = number | string | null;
-export type Symbol11 = string;
+export type Symbol13 = string;
 export type TimeMsc1 = number;
 export type TimeUtc1 = string;
 export type Volume = number | string | null;
-export type AccountRef22 = string;
+export type AccountRef23 = string;
 export type CreatedAt7 = string;
 export type EntryPrice = number | string | null;
-export type EstimatedWinProbability = number | string | null;
+export type EstimatedWinProbability1 = number | string | null;
 /**
  * @maxItems 30
  */
 export type EvidenceRefs = string[];
 export type ExpiresAt4 = string;
-export type IntentId4 = string;
+export type IntentId5 = string;
 /**
  * @maxItems 30
  */
 export type ModelRefs1 = string[];
 export type PendingExpiresAt1 = string | null;
-export type Rationale2 = string;
+export type Rationale3 = string;
 export type RequestedRiskFraction = number | string | null;
 export type StopLoss2 = number | string;
-export type Symbol12 = string;
+export type Symbol14 = string;
 export type TakeProfit2 = number | string | null;
-export type AccountRef23 = string;
+export type AccountRef24 = string;
 export type AvgEntryPrice = number | string;
 export type AvgExitPrice = number | string | null;
 export type CloseOrigins = ExecutionOrigin[];
@@ -1462,24 +2031,24 @@ export type InitialRiskAmount = number | string;
 export type InitialStopLoss = number | string;
 export type MandateId12 = string;
 export type MandateVersion7 = number;
-export type NetProfit = number | string;
+export type NetProfit1 = number | string;
 export type OpenCommandId = string | null;
 export type OpenedAt1 = string;
 export type PositionTicket6 = number;
 export type RMultiple = number | string | null;
-export type RecordedAt2 = string;
-export type Revision1 = number;
+export type RecordedAt3 = string;
+export type Revision2 = number;
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
  * via the `definition` "TradeStatus".
  */
 export type TradeStatus = "OPEN" | "CLOSED";
 export type StrategyArtifactSha2561 = string;
-export type StrategyId6 = string;
-export type StrategyVersion3 = string;
+export type StrategyId7 = string;
+export type StrategyVersion4 = string;
 export type Swap2 = number | string;
-export type Symbol13 = string;
-export type TradeId1 = string;
+export type Symbol15 = string;
+export type TradeId2 = string;
 /**
  * Politique de capital en fin de cycle : le système propose, le propriétaire décide et agit hors du système.
  *
@@ -1497,6 +2066,7 @@ export type RequestCategory = "TRADE" | "ORDER_CHECK" | "PRICE_POLL" | "HISTORY"
 
 export interface ContractIndex {
   AccountSnapshot?: AccountSnapshot;
+  AgentDecision?: AgentDecision;
   Alert?: Alert;
   AuditEvent?: AuditEvent;
   Bar?: Bar;
@@ -1505,16 +2075,19 @@ export interface ContractIndex {
   ChatMessage?: ChatMessage;
   CheckResult?: CheckResult;
   ComplianceDecision?: ComplianceDecision;
+  ConsideredOption?: ConsideredOption;
   CostEntry?: CostEntry;
   CycleClosure?: CycleClosure;
   DataQualityReport?: DataQualityReport;
   DatasetDescriptor?: DatasetDescriptor;
   DealRecord?: DealRecord;
+  DecisionOutcome?: DecisionOutcome;
   EvaluationWindows?: EvaluationWindows;
   ExecutionReport?: ExecutionReport;
   ExperimentCampaign?: ExperimentCampaign;
   ExperimentResult?: ExperimentResult;
   ExperimentSpec?: ExperimentSpec;
+  FactSubject?: FactSubject;
   FinancialCycle?: FinancialCycle;
   GlobalLossBudget?: GlobalLossBudget;
   GlobalLossBudgetState?: GlobalLossBudgetState;
@@ -1524,9 +2097,12 @@ export interface ContractIndex {
   GuardianStatus?: GuardianStatus;
   Heartbeat?: Heartbeat;
   HoldingRules?: HoldingRules;
+  IntelligenceFact?: IntelligenceFact;
+  IntelligenceSnapshot?: IntelligenceSnapshot;
   KillSwitchCommand?: KillSwitchCommand;
   KillSwitchState?: KillSwitchState;
   KnowledgeEntry?: KnowledgeEntry;
+  KnowledgeRef?: KnowledgeRef;
   LedgerEntry?: LedgerEntry;
   LicenceRights?: LicenceRights;
   LockFile?: LockFile;
@@ -1536,9 +2112,14 @@ export interface ContractIndex {
   Mandate?: Mandate;
   MandateLedgerState?: MandateLedgerState;
   MandateLossConsumption?: MandateLossConsumption;
+  ModelBudgetPolicy?: ModelBudgetPolicy;
+  ModelCallRecord?: ModelCallRecord;
+  ModelCapabilities?: ModelCapabilities;
+  ModelRegistry?: ModelRegistry;
   ModelRegistryEntry?: ModelRegistryEntry;
   ModelRequest?: ModelRequest;
   ModelResponse?: ModelResponse;
+  ModelUse?: ModelUse;
   OrderCommand?: OrderCommand;
   PortfolioReport?: PortfolioReport;
   PositionState?: PositionState;
@@ -1569,6 +2150,8 @@ export interface ContractIndex {
   TargetEvent?: TargetEvent;
   Tick?: Tick;
   TokenBucket?: TokenBucket;
+  ToolCall?: ToolCall;
+  ToolSpec?: ToolSpec;
   TradeIntent?: TradeIntent;
   TradeRecord?: TradeRecord;
   TradingExperimentResult?: TradingExperimentResult;
@@ -1629,10 +2212,77 @@ export interface PositionState {
 }
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "AgentDecision".
+ */
+export interface AgentDecision {
+  account_ref: AccountRef1;
+  action: Action;
+  approach: Approach;
+  as_of?: AsOf;
+  config_sha256: ConfigSha256;
+  decided_at: DecidedAt;
+  decision_id: DecisionId;
+  escalation_reason?: EscalationReason;
+  experiment_id: ExperimentId;
+  input_origins: InputOrigins;
+  intent_ids?: IntentIds;
+  knowledge_refs?: KnowledgeRefs;
+  mode: TradingMode;
+  models?: Models;
+  options?: Options;
+  prompt_version: PromptVersion;
+  rationale: Rationale;
+  regime_state_ids?: RegimeStateIds;
+  snapshot_id: SnapshotId1;
+  snapshot_sha256: SnapshotSha256;
+  uncertainties?: Uncertainties;
+}
+/**
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "KnowledgeRef".
+ */
+export interface KnowledgeRef {
+  knowledge_id: KnowledgeId;
+  revision: Revision;
+}
+/**
+ * Appel de modèle qui a compté dans la décision, avec de quoi auditer l'anticipation.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "ModelUse".
+ */
+export interface ModelUse {
+  as_of?: AsOf1;
+  model_knowledge_cutoff: ModelKnowledgeCutoff;
+  model_ref: ModelRef;
+  provider_model_id?: ProviderModelId;
+  request_id: RequestId;
+  temporal_guarantee: TemporalGuarantee;
+}
+/**
+ * Option examinée : stratégie, horizon et instrument, retenue ou écartée avec son motif.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "ConsideredOption".
+ */
+export interface ConsideredOption {
+  chosen: Chosen;
+  estimated_win_probability?: EstimatedWinProbability;
+  expected_r?: ExpectedR;
+  horizon?: StrategyHorizon | null;
+  option_id: OptionId;
+  rejection_reason?: RejectionReason;
+  side?: Side | null;
+  strategy_id?: StrategyId;
+  strategy_version?: StrategyVersion;
+  symbol?: Symbol1;
+}
+/**
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
  * via the `definition` "Alert".
  */
 export interface Alert {
-  account_ref?: AccountRef1;
+  account_ref?: AccountRef2;
   alert_id: AlertId;
   channels?: Channels;
   code: Code;
@@ -1649,7 +2299,7 @@ export interface Alert {
  * via the `definition` "AuditEvent".
  */
 export interface AuditEvent {
-  action: Action;
+  action: Action1;
   actor: Actor;
   category: Category;
   event_id: EventId;
@@ -1668,7 +2318,7 @@ export interface Payload {
  * via the `definition` "Bar".
  */
 export interface Bar {
-  account_ref: AccountRef2;
+  account_ref: AccountRef3;
   close: Close;
   data_origin: DataOrigin;
   high: High;
@@ -1677,7 +2327,7 @@ export interface Bar {
   open_time_utc: OpenTimeUtc;
   real_volume?: RealVolume;
   spread_points: SpreadPoints;
-  symbol: Symbol1;
+  symbol: Symbol2;
   tick_volume: TickVolume;
   timeframe: Timeframe;
 }
@@ -1710,9 +2360,9 @@ export interface CalendarEvent {
  * via the `definition` "CampaignParticipant".
  */
 export interface CampaignParticipant {
-  account_ref: AccountRef3;
+  account_ref: AccountRef4;
   approach: Approach;
-  config_sha256?: ConfigSha256;
+  config_sha256?: ConfigSha2561;
   mandate_id: MandateId;
   mandate_version: MandateVersion;
   participant_id: ParticipantId;
@@ -1724,7 +2374,22 @@ export interface CampaignParticipant {
 export interface ChatMessage {
   content: Content;
   role: Role;
+  source_ref?: SourceRef;
+  tool_call_id?: ToolCallId;
+  tool_calls?: ToolCalls;
   untrusted?: Untrusted;
+}
+/**
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "ToolCall".
+ */
+export interface ToolCall {
+  arguments: Arguments;
+  call_id: CallId;
+  name: Name1;
+}
+export interface Arguments {
+  [k: string]: JsonValue;
 }
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
@@ -1741,14 +2406,18 @@ export interface CheckResult {
  */
 export interface ComplianceDecision {
   checks: Checks;
-  decided_at: DecidedAt;
-  decision_id: DecisionId;
+  decided_at: DecidedAt1;
+  decision_id: DecisionId1;
   intent_id: IntentId;
   not_before?: NotBefore;
   status: ComplianceStatus;
 }
 /**
- * Coût de fonctionnement constaté (facture) ou estimé, sur une période.
+ * Coût de fonctionnement constaté (facture) ou estimé, sur une période (figé en v1, ADR 0037).
+ *
+ * La passerelle de modèles écrit une entrée ``AI_MODEL`` par tentative facturée ou à facturation incertaine
+ * (``model_call_id``), de période égale à la durée de l'appel. Ces coûts restent séparés du résultat de trading et ne
+ * touchent jamais le capital de référence ni le budget de perte d'une expérience.
  *
  * This interface was referenced by `ContractIndex`'s JSON-Schema
  * via the `definition` "CostEntry".
@@ -1758,7 +2427,9 @@ export interface CostEntry {
   category: CostCategory;
   cost_id: CostId;
   estimated?: Estimated;
-  experiment_id?: ExperimentId;
+  experiment_id?: ExperimentId1;
+  lab_experiment_id?: LabExperimentId;
+  model_call_id?: ModelCallId;
   period_end: PeriodEnd;
   period_start: PeriodStart;
   scope: CostScope;
@@ -1773,7 +2444,7 @@ export interface CostEntry {
  * via the `definition` "CycleClosure".
  */
 export interface CycleClosure {
-  account_ref: AccountRef4;
+  account_ref: AccountRef5;
   balance_end: BalanceEnd;
   capital_start: CapitalStart;
   closure_id: ClosureId;
@@ -1815,7 +2486,7 @@ export interface PositionValuation {
   position_ticket: PositionTicket1;
   side: Side;
   swap_accrued: SwapAccrued;
-  symbol: Symbol2;
+  symbol: Symbol3;
   unrealized_pnl: UnrealizedPnl;
   valued_at: ValuedAt;
   volume_lots: VolumeLots1;
@@ -1850,7 +2521,7 @@ export interface QualityFinding {
   first_at?: FirstAt;
   last_at?: LastAt;
   severity: Severity1;
-  symbol?: Symbol3;
+  symbol?: Symbol4;
 }
 export interface Thresholds {
   [k: string]: JsonValue;
@@ -1866,7 +2537,7 @@ export interface Thresholds {
  * via the `definition` "DatasetDescriptor".
  */
 export interface DatasetDescriptor {
-  account_ref: AccountRef5;
+  account_ref: AccountRef6;
   acquired_at: AcquiredAt;
   adapter: Adapter;
   adapter_version: AdapterVersion;
@@ -1883,7 +2554,7 @@ export interface DatasetDescriptor {
   price_source: PriceSource;
   row_count: RowCount;
   source_files?: SourceFiles;
-  source_ref: SourceRef;
+  source_ref: SourceRef1;
   supersedes_version?: SupersedesVersion;
   symbols?: Symbols;
   time_basis: TimeBasis;
@@ -1941,7 +2612,7 @@ export interface DatasetLicence {
  * via the `definition` "DealRecord".
  */
 export interface DealRecord {
-  account_ref: AccountRef6;
+  account_ref: AccountRef7;
   command_id?: CommandId;
   comment?: Comment1;
   commission?: Commission;
@@ -1968,9 +2639,30 @@ export interface DealRecord {
   server: Server1;
   side?: Side | null;
   swap?: Swap1;
-  symbol?: Symbol4;
+  symbol?: Symbol5;
   time_msc: TimeMsc;
   volume_lots?: VolumeLots2;
+}
+/**
+ * Suite constatée d'une décision, en ajout seul. Les motifs de refus (``check_results``) sont ceux des propres
+ * intentions de l'agent (D1) ; aucune commande, aucun mandat, aucun certificat.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "DecisionOutcome".
+ */
+export interface DecisionOutcome {
+  check_results?: CheckResults;
+  control_status?: ControlStatus;
+  data_origin: DataOrigin;
+  decision_id: DecisionId2;
+  intent_id?: IntentId1;
+  kind: Kind1;
+  net_profit?: NetProfit;
+  net_r?: NetR;
+  note?: Note;
+  outcome_id: OutcomeId;
+  recorded_at: RecordedAt1;
+  trade_id?: TradeId;
 }
 /**
  * Fenêtres d'évaluation fixes, en jours de trading, en trades ou en heures. Elles ne s'expriment jamais en
@@ -1994,7 +2686,7 @@ export interface EvaluationWindows {
  * via the `definition` "ExecutionReport".
  */
 export interface ExecutionReport {
-  account_ref: AccountRef7;
+  account_ref: AccountRef8;
   broker_comment?: BrokerComment;
   broker_retcode?: BrokerRetcode;
   command_id: CommandId1;
@@ -2051,7 +2743,7 @@ export interface ExperimentResult {
   data_origins: DataOrigins;
   decision: Decision;
   estimate?: Estimate | null;
-  experiment_id: ExperimentId1;
+  experiment_id: ExperimentId2;
   family_size?: FamilySize;
   metrics: Metrics1;
   n_observations: NObservations1;
@@ -2127,7 +2819,7 @@ export interface SealedSegment {
 export interface ReproducibilityRecord {
   code_dirty: CodeDirty;
   code_ref: CodeRef;
-  config_sha256: ConfigSha2561;
+  config_sha256: ConfigSha2562;
   dataset_sha256s?: DatasetSha256S;
   environment_sha256: EnvironmentSha256;
   platform: Platform;
@@ -2150,13 +2842,13 @@ export interface ExperimentSpec {
   cost_stress?: CostStress | null;
   data_origins: DataOrigins1;
   datasets?: Datasets;
-  experiment_id: ExperimentId2;
+  experiment_id: ExperimentId3;
   failure_criteria: FailureCriteria;
   family: Family;
   futility_rule: FutilityRule;
   hypothesis: Hypothesis;
   hypothesis_origin: HypothesisOrigin;
-  kind: Kind1;
+  kind: Kind2;
   knowledge_ids?: KnowledgeIds;
   metrics: Metrics2;
   min_sample: MinSample;
@@ -2172,8 +2864,8 @@ export interface ExperimentSpec {
   seed: Seed2;
   spec_sha256?: SpecSha2561;
   split?: ChronologicalSplit | null;
-  strategy_id?: StrategyId;
-  strategy_version?: StrategyVersion;
+  strategy_id?: StrategyId1;
+  strategy_version?: StrategyVersion1;
   success_criteria: SuccessCriteria;
   title: Title2;
 }
@@ -2238,6 +2930,17 @@ export interface ChronologicalSplit {
   validation_end: ValidationEnd;
 }
 /**
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "FactSubject".
+ */
+export interface FactSubject {
+  asset_class?: AssetClass | null;
+  currency?: Currency3;
+  scope: Scope;
+  symbol?: Symbol6;
+  universe?: Universe;
+}
+/**
  * Période comptable du capital de mandat. Sa durée ne modifie ni la détention des positions, ni les fenêtres
  * d'évaluation, ni la porte statistique.
  *
@@ -2288,7 +2991,7 @@ export interface GlobalLossBudget {
  * via the `definition` "GlobalLossBudgetState".
  */
 export interface GlobalLossBudgetState {
-  as_of: AsOf;
+  as_of: AsOf2;
   budget_id: BudgetId1;
   budget_version: BudgetVersion;
   exhausted_at?: ExhaustedAt;
@@ -2302,7 +3005,7 @@ export interface GlobalLossBudgetState {
  * via the `definition` "MandateLossConsumption".
  */
 export interface MandateLossConsumption {
-  account_ref: AccountRef8;
+  account_ref: AccountRef9;
   active: Active;
   loss_budget_consumed: LossBudgetConsumed;
   mandate_id: MandateId2;
@@ -2354,7 +3057,7 @@ export interface GuardianEvent {
  */
 export interface GuardianStatus {
   balance: Balance1;
-  config_sha256?: ConfigSha2562;
+  config_sha256?: ConfigSha2563;
   ea_version: EaVersion;
   equity: Equity1;
   events?: Events;
@@ -2392,6 +3095,46 @@ export interface HoldingRules {
 }
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "IntelligenceFact".
+ */
+export interface IntelligenceFact {
+  available_at: AvailableAt;
+  confidence?: Confidence;
+  conflicts_with?: ConflictsWith;
+  data_origin: DataOrigin;
+  derived_from?: DerivedFrom;
+  fact_id: FactId;
+  kind: Kind3;
+  name: Name2;
+  observed_at: ObservedAt;
+  reason?: Reason;
+  reliability?: Reliability;
+  source_refs?: SourceRefs;
+  status: Status1;
+  subject: FactSubject;
+  summary?: Summary;
+  untrusted?: Untrusted1;
+  valid_until: ValidUntil;
+  value?: Value1;
+}
+/**
+ * Tout ce qu'un décideur voit à ``as_of`` : faits utilisables, états de régime et connaissances du laboratoire lus
+ * par ``usable_at`` et ``knowledge_as_of``, lacunes déclarées. Sa provenance est la plus faible de ses entrées.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "IntelligenceSnapshot".
+ */
+export interface IntelligenceSnapshot {
+  as_of: AsOf3;
+  facts?: Facts;
+  gaps?: Gaps;
+  input_origins: InputOrigins1;
+  knowledge_refs?: KnowledgeRefs1;
+  regime_state_ids?: RegimeStateIds1;
+  snapshot_id: SnapshotId2;
+}
+/**
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
  * via the `definition` "KillSwitchCommand".
  */
 export interface KillSwitchCommand {
@@ -2400,7 +3143,7 @@ export interface KillSwitchCommand {
   issued_at: IssuedAt1;
   level: KillSwitchLevel;
   origin: KillSwitchOrigin;
-  reason: Reason;
+  reason: Reason1;
 }
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
@@ -2410,7 +3153,7 @@ export interface KillSwitchState {
   level: KillSwitchLevel;
   origin?: KillSwitchOrigin | null;
   rearm_requires_owner?: RearmRequiresOwner;
-  reason?: Reason1;
+  reason?: Reason2;
   since: Since;
 }
 /**
@@ -2423,18 +3166,18 @@ export interface KillSwitchState {
  */
 export interface KnowledgeEntry {
   claim?: Claim2;
-  confidence: Confidence;
+  confidence: Confidence1;
   created_at: CreatedAt;
   data_origins?: DataOrigins2;
   evidence_data_until?: EvidenceDataUntil;
   evidence_experiment_ids?: EvidenceExperimentIds;
   evidence_source_items?: EvidenceSourceItems;
   hypothesis_origin: HypothesisOrigin1;
-  knowledge_id: KnowledgeId;
-  revision: Revision;
-  scope: Scope;
+  knowledge_id: KnowledgeId1;
+  revision: Revision1;
+  scope: Scope1;
   statement: Statement;
-  status: Status1;
+  status: Status2;
   supersedes?: Supersedes;
   tags?: Tags;
   updated_at: UpdatedAt;
@@ -2450,11 +3193,11 @@ export interface KnowledgeEntry {
  * via the `definition` "LedgerEntry".
  */
 export interface LedgerEntry {
-  account_ref: AccountRef9;
+  account_ref: AccountRef10;
   amount: Amount;
   corrected_kind?: LedgerEntryKind | null;
   corrects_entry_id?: CorrectsEntryId;
-  currency: Currency3;
+  currency: Currency4;
   cycle_id: CycleId1;
   data_origin: DataOrigin;
   deal_ticket?: DealTicket2;
@@ -2464,11 +3207,11 @@ export interface LedgerEntry {
   kind: LedgerEntryKind;
   mandate_id: MandateId4;
   mandate_version: MandateVersion3;
-  note?: Note;
+  note?: Note1;
   prev_hash: PrevHash1;
-  recorded_at: RecordedAt1;
+  recorded_at: RecordedAt2;
   seq: Seq2;
-  trade_id?: TradeId;
+  trade_id?: TradeId1;
 }
 /**
  * Les six droits vérifiés avant toute utilisation automatisée d'une source.
@@ -2494,7 +3237,7 @@ export interface LockFile {
   login: Login5;
   origin: Origin;
   protocol?: Protocol3;
-  reason: Reason2;
+  reason: Reason3;
   since_utc: SinceUtc;
 }
 /**
@@ -2523,7 +3266,7 @@ export interface LossBudget {
  * via the `definition` "ManagementCommand".
  */
 export interface ManagementCommand {
-  account_ref: AccountRef10;
+  account_ref: AccountRef11;
   action: ManagementAction;
   close_volume_lots?: CloseVolumeLots;
   command_id: CommandId3;
@@ -2548,7 +3291,7 @@ export interface ManagementCommand {
   reason: ManagementReason;
   risk_decision_id?: RiskDecisionId;
   signature?: Signature;
-  symbol: Symbol5;
+  symbol: Symbol7;
 }
 /**
  * Gestion d'une position ouverte ou d'un ordre en attente. Le Risk Engine refuse tout stop éloigné et tout ajout
@@ -2558,19 +3301,19 @@ export interface ManagementCommand {
  * via the `definition` "ManagementIntent".
  */
 export interface ManagementIntent {
-  account_ref: AccountRef11;
+  account_ref: AccountRef12;
   action: ManagementAction;
   close_volume_lots?: CloseVolumeLots1;
   created_at: CreatedAt2;
   expires_at: ExpiresAt1;
-  intent_id: IntentId1;
+  intent_id: IntentId2;
   mode: TradingMode;
   new_stop_loss?: NewStopLoss1;
   order_ticket?: OrderTicket3;
   position_ticket?: PositionTicket5;
-  rationale: Rationale;
+  rationale: Rationale1;
   source: StrategyRef;
-  symbol: Symbol6;
+  symbol: Symbol8;
 }
 /**
  * Référence à l'artefact exact d'une stratégie. ``declared_status`` est une déclaration de l'émetteur, jamais une
@@ -2582,11 +3325,11 @@ export interface ManagementIntent {
 export interface StrategyRef {
   approach: Approach;
   artifact_sha256: ArtifactSha256;
-  config_sha256: ConfigSha2563;
+  config_sha256: ConfigSha2564;
   declared_status: ValidationStatus;
   horizon?: StrategyHorizon1;
-  strategy_id: StrategyId1;
-  strategy_version: StrategyVersion1;
+  strategy_id: StrategyId2;
+  strategy_version: StrategyVersion2;
 }
 /**
  * Mandat du propriétaire. Il circule dans une ``SignedEnvelope`` Ed25519 (clé du propriétaire, conservée hors du
@@ -2620,7 +3363,7 @@ export interface Mandate {
   supersedes_version?: SupersedesVersion2;
   targets?: ProfitTargets;
   valid_from: ValidFrom1;
-  valid_until: ValidUntil;
+  valid_until: ValidUntil1;
   version: Version4;
 }
 /**
@@ -2712,8 +3455,8 @@ export interface ProfitTargets {
  * via the `definition` "MandateLedgerState".
  */
 export interface MandateLedgerState {
-  account_ref: AccountRef12;
-  as_of: AsOf1;
+  account_ref: AccountRef13;
+  as_of: AsOf4;
   capital_reference: CapitalReference1;
   capital_start: CapitalStart1;
   consecutive_losses: ConsecutiveLosses;
@@ -2745,62 +3488,204 @@ export interface MandateLedgerState {
   virtual_resets_total?: VirtualResetsTotal;
 }
 /**
+ * Plafonds en USD, réservés avant chaque appel. Alerte à 80 % (``BUDGET_ALERT_FRACTION``), refus à 100 %.
+ *
+ * Un plafond porte sur la consommation **tous modèles et fournisseurs confondus** : changer de modèle ne contourne
+ * aucun budget. Les jours sont des jours UTC de l'horloge injectée. Les budgets des expériences du laboratoire sont
+ * enregistrés auprès de la passerelle depuis ``ExperimentSpec.model_budget_usd`` ; une expérience non enregistrée est
+ * refusée. Ces coûts sont des coûts de fonctionnement : jamais imputés au capital ni au budget de perte d'une
+ * expérience de trading.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "ModelBudgetPolicy".
+ */
+export interface ModelBudgetPolicy {
+  global_daily_usd: GlobalDailyUsd;
+  per_experiment_daily_usd?: PerExperimentDailyUsd;
+  per_request_max_usd: PerRequestMaxUsd;
+  per_role_daily_usd?: PerRoleDailyUsd;
+  policy_version: PolicyVersion;
+  shadow_daily_usd?: ShadowDailyUsd;
+}
+export interface PerExperimentDailyUsd {
+  /**
+   * This interface was referenced by `PerExperimentDailyUsd`'s JSON-Schema definition
+   * via the `patternProperty` "^[a-z0-9][a-z0-9_.\-]+$".
+   */
+  [k: string]: number | string;
+}
+export interface PerRoleDailyUsd {
+  [k: string]: number | string;
+}
+/**
+ * Journal d'une tentative d'appel, **sans contenu** : empreintes et métadonnées seulement (ADR 0037 § 5). Une
+ * tentative refusée avant l'envoi est journalisée aussi (``NOT_BILLED``).
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "ModelCallRecord".
+ */
+export interface ModelCallRecord {
+  as_of?: AsOf5;
+  attempt: Attempt;
+  billing: Billing;
+  cached_input_tokens?: CachedInputTokens;
+  call_id: CallId1;
+  cost_usd?: CostUsd;
+  data_classes: DataClasses;
+  data_origin: DataOrigin;
+  decision_id?: DecisionId3;
+  endpoint_family?: EndpointFamily;
+  error_class?: ErrorClass;
+  experiment_id?: ExperimentId4;
+  fallback_from?: FallbackFrom;
+  finished_at: FinishedAt;
+  input_tokens?: InputTokens;
+  lab_experiment_id?: LabExperimentId1;
+  latency_ms?: LatencyMs1;
+  model_knowledge_cutoff?: ModelKnowledgeCutoff1;
+  model_ref?: ModelRef1;
+  output_tokens?: OutputTokens;
+  parameters_sha256: ParametersSha256;
+  provider_model_id?: ProviderModelId1;
+  request_id: RequestId1;
+  request_sha256: RequestSha256;
+  reserved_usd?: ReservedUsd;
+  response_sha256?: ResponseSha256;
+  role: Role1;
+  shadow?: Shadow;
+  started_at: StartedAt1;
+  status: Status3;
+  temporal_mode: TemporalMode;
+}
+/**
+ * Capacités déclarées d'un modèle ; le routeur refuse une requête qui en exige une absente.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "ModelCapabilities".
+ */
+export interface ModelCapabilities {
+  max_context_tokens: MaxContextTokens;
+  max_output_tokens: MaxOutputTokens;
+  prompt_caching?: PromptCaching;
+  structured_output?: StructuredOutput;
+  tool_use?: ToolUse;
+}
+/**
+ * Registre versionné. Frugalité (ADR 0019) : au plus un modèle ``ACTIVE`` par rôle, les autres en ombre ; un repli
+ * existe dans le registre, n'est pas retiré, partage un rôle avec le modèle remplacé et ne forme aucune boucle.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "ModelRegistry".
+ */
+export interface ModelRegistry {
+  entries: Entries;
+  registry_version: RegistryVersion;
+}
+/**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
  * via the `definition` "ModelRegistryEntry".
  */
 export interface ModelRegistryEntry {
   allowed_data_classes: AllowedDataClasses;
   allowed_roles: AllowedRoles;
-  endpoint_family: EndpointFamily;
-  kind: Kind2;
-  knowledge_cutoff?: KnowledgeCutoff;
-  max_context_tokens?: MaxContextTokens;
-  model_ref: ModelRef;
-  monthly_budget_usd?: MonthlyBudgetUsd;
+  base_url?: BaseUrl;
+  capabilities: ModelCapabilities;
+  endpoint_family: EndpointFamily1;
+  fallback_model_ref?: FallbackModelRef;
+  kind: Kind4;
+  knowledge_cutoff: KnowledgeCutoff;
+  model_ref: ModelRef2;
   notes?: Notes2;
+  price_cached_input_per_mtok_usd?: PriceCachedInputPerMtokUsd;
   price_input_per_mtok_usd?: PriceInputPerMtokUsd;
   price_output_per_mtok_usd?: PriceOutputPerMtokUsd;
   provider: Provider;
+  provider_model_id: ProviderModelId2;
   secret_ref?: SecretRef;
-  status: Status2;
+  status: Status4;
 }
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
  * via the `definition` "ModelRequest".
  */
 export interface ModelRequest {
+  allow_fallback?: AllowFallback;
+  as_of?: AsOf6;
   budget_usd_max: BudgetUsdMax;
   correlation_id?: CorrelationId;
   created_at: CreatedAt3;
-  data_classes: DataClasses;
-  max_output_tokens: MaxOutputTokens;
+  data_classes: DataClasses1;
+  decision_id?: DecisionId4;
+  experiment_id?: ExperimentId5;
+  input_origins: InputOrigins2;
+  lab_experiment_id?: LabExperimentId2;
+  max_output_tokens: MaxOutputTokens1;
   messages: Messages;
-  model_ref?: ModelRef1;
+  model_ref?: ModelRef3;
   purpose: Purpose1;
-  request_id: RequestId;
-  response_json_schema?: ResponseJsonSchema;
-  role: Role1;
-  shadow?: Shadow;
+  replay_of?: ReplayOf;
+  request_id: RequestId2;
+  response_schema_id?: ResponseSchemaId;
+  role: Role2;
+  shadow?: Shadow1;
   temperature?: Temperature;
+  temporal_mode?: TemporalMode1;
   timeout_seconds?: TimeoutSeconds;
+  tools?: Tools;
 }
 /**
+ * Outil proposé au modèle. Le modèle demande un appel ; l'appelant décide de l'exécuter et renvoie le résultat
+ * comme message ``tool``, toujours ``untrusted``.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "ToolSpec".
+ */
+export interface ToolSpec {
+  description: Description;
+  input_schema: InputSchema;
+  name: Name3;
+}
+export interface InputSchema {
+  [k: string]: JsonValue;
+}
+/**
+ * Réponse typée : un échec n'est jamais une exception pour l'appelant, c'est un statut, que l'agent traduit en
+ * abstention. Les métadonnées identifient le modèle exact, sa date de connaissance, l'instant simulé et les entrées,
+ * pour auditer après coup toute contamination ; elles ne prétendent pas qu'un modèle distant régénérerait la même
+ * réponse. Une réponse refusée porte la garantie que son régime demandait, non prouvée : elle n'est jamais
+ * confirmatoire.
+ *
  * This interface was referenced by `ContractIndex`'s JSON-Schema
  * via the `definition` "ModelResponse".
  */
 export interface ModelResponse {
-  content: Content1;
-  cost_usd: CostUsd;
+  as_of?: AsOf7;
+  attempts?: Attempts;
+  cached_input_tokens?: CachedInputTokens1;
+  content?: Content1;
+  cost_estimated?: CostEstimated;
+  cost_usd?: CostUsd1;
   created_at: CreatedAt4;
-  finish_reason: FinishReason;
-  input_tokens: InputTokens;
-  latency_ms: LatencyMs1;
-  model_ref: ModelRef2;
-  output_tokens: OutputTokens;
+  data_origin: DataOrigin;
+  error?: Error;
+  fallback_from?: FallbackFrom1;
+  finish_reason?: FinishReason;
+  input_tokens?: InputTokens1;
+  latency_ms?: LatencyMs2;
+  model_knowledge_cutoff?: ModelKnowledgeCutoff2;
+  model_ref?: ModelRef4;
+  output_tokens?: OutputTokens1;
+  parameters_sha256: ParametersSha2561;
   parsed?: Parsed;
-  provider: Provider1;
-  request_id: RequestId1;
-  schema_valid?: SchemaValid;
+  provider?: Provider1;
+  provider_model_id?: ProviderModelId3;
+  request_id: RequestId3;
+  request_sha256: RequestSha2561;
+  shadow?: Shadow2;
+  status: Status5;
+  temporal_guarantee: TemporalGuarantee1;
+  temporal_mode: TemporalMode2;
+  tool_calls?: ToolCalls1;
 }
 /**
  * Commande d'ouverture signée (HMAC) par le service de contrôle ; la passerelle vérifie la signature avant tout
@@ -2810,7 +3695,7 @@ export interface ModelResponse {
  * via the `definition` "OrderCommand".
  */
 export interface OrderCommand {
-  account_ref: AccountRef13;
+  account_ref: AccountRef14;
   command_id: CommandId4;
   comment: Comment3;
   compliance_decision_id: ComplianceDecisionId1;
@@ -2818,7 +3703,7 @@ export interface OrderCommand {
   expected_login: ExpectedLogin1;
   expected_server: ExpectedServer1;
   expires_at: ExpiresAt2;
-  intent_id: IntentId2;
+  intent_id: IntentId3;
   key_id: KeyId1;
   magic: Magic3;
   max_deviation_points: MaxDeviationPoints1;
@@ -2830,7 +3715,7 @@ export interface OrderCommand {
   side: Side;
   signature?: Signature1;
   stop_loss: StopLoss1;
-  symbol: Symbol7;
+  symbol: Symbol9;
   take_profit?: TakeProfit1;
   volume_lots: VolumeLots3;
 }
@@ -2858,13 +3743,13 @@ export interface PortfolioReport {
  * via the `definition` "TradingExperimentResult".
  */
 export interface TradingExperimentResult {
-  account_ref: AccountRef14;
+  account_ref: AccountRef15;
   approach: Approach;
   campaign_id: CampaignId1;
   capital_reference: CapitalReference2;
   data_origin: DataOrigin;
   direct_costs_usd?: DirectCostsUsd;
-  experiment_id: ExperimentId3;
+  experiment_id: ExperimentId6;
   loss_budget_consumed: LossBudgetConsumed1;
   loss_budget_total?: LossBudgetTotal2;
   mandate_id: MandateId7;
@@ -2925,8 +3810,8 @@ export interface QualificationCertificate {
   sizing_base: SizingBase1;
   strategy_artifact_sha256: StrategyArtifactSha256;
   strategy_config_sha256: StrategyConfigSha256;
-  strategy_id: StrategyId2;
-  strategy_version: StrategyVersion2;
+  strategy_id: StrategyId3;
+  strategy_version: StrategyVersion3;
   symbols: Symbols3;
   window_end: WindowEnd;
   window_start: WindowStart;
@@ -2990,7 +3875,7 @@ export interface ReconnectPolicy {
  * via the `definition` "RealUnlockDocument".
  */
 export interface RealUnlockDocument {
-  account_ref: AccountRef15;
+  account_ref: AccountRef16;
   acknowledgement: Acknowledgement;
   document_id: DocumentId;
   expected_login: ExpectedLogin2;
@@ -2999,7 +3884,7 @@ export interface RealUnlockDocument {
   mandate_id: MandateId8;
   mandate_version: MandateVersion5;
   valid_from: ValidFrom2;
-  valid_until: ValidUntil1;
+  valid_until: ValidUntil2;
 }
 /**
  * Réarmement après un arrêt d'urgence, signé par la clé du propriétaire. Il vise un arrêt précis
@@ -3015,8 +3900,8 @@ export interface RearmDocument {
   issued_at: IssuedAt5;
   lock_command_id: LockCommandId;
   lock_level: KillSwitchLevel;
-  reason: Reason3;
-  valid_until: ValidUntil2;
+  reason: Reason4;
+  valid_until: ValidUntil3;
 }
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
@@ -3046,29 +3931,29 @@ export interface ReconnectPolicy1 {
  * via the `definition` "RegimeState".
  */
 export interface RegimeState {
-  as_of: AsOf2;
+  as_of: AsOf8;
   asset_class?: AssetClass | null;
-  available_at: AvailableAt;
-  confidence?: Confidence1;
+  available_at: AvailableAt1;
+  confidence?: Confidence2;
   data_origin: DataOrigin;
   dimensions?: Dimensions;
-  experiment_id?: ExperimentId4;
+  experiment_id?: ExperimentId7;
   horizon?: StrategyHorizon | null;
-  input_origins: InputOrigins;
+  input_origins: InputOrigins3;
   model_id: ModelId;
   model_trained_until: ModelTrainedUntil;
   model_version: ModelVersion;
   observations: Observations;
   probabilities?: Probabilities;
-  reason?: Reason4;
+  reason?: Reason5;
   regime?: Regime;
-  scope: Scope1;
+  scope: Scope2;
   state_id: StateId;
-  status: Status3;
-  symbol?: Symbol8;
+  status: Status6;
+  symbol?: Symbol10;
   timeframe: Timeframe2;
-  universe?: Universe;
-  valid_until: ValidUntil3;
+  universe?: Universe1;
+  valid_until: ValidUntil4;
   validation: Validation;
 }
 export interface Dimensions {
@@ -3092,9 +3977,9 @@ export interface ReportingSchedule1 {
  */
 export interface RiskDecision {
   checks: Checks1;
-  decided_at: DecidedAt1;
-  decision_id: DecisionId1;
-  intent_id: IntentId3;
+  decided_at: DecidedAt2;
+  decision_id: DecisionId5;
+  intent_id: IntentId4;
   ledger_equity_before: LedgerEquityBefore;
   mandate_id: MandateId9;
   mandate_version: MandateVersion6;
@@ -3109,7 +3994,7 @@ export interface RiskDecision {
  * via the `definition` "ServerClockSample".
  */
 export interface ServerClockSample {
-  account_ref: AccountRef16;
+  account_ref: AccountRef17;
   measured_at_utc: MeasuredAtUtc;
   offset_seconds: OffsetSeconds;
   server_time_raw: ServerTimeRaw;
@@ -3122,7 +4007,7 @@ export interface ServerClockSample {
  * via the `definition` "ShadowMandateResult".
  */
 export interface ShadowMandateResult {
-  account_ref: AccountRef17;
+  account_ref: AccountRef18;
   approximation_note?: ApproximationNote;
   capital_end: CapitalEnd;
   capital_start: CapitalStart2;
@@ -3176,7 +4061,7 @@ export interface SizingRules1 {
  * via the `definition` "SourceContribution".
  */
 export interface SourceContribution {
-  cost_usd: CostUsd1;
+  cost_usd: CostUsd2;
   delta_net_r_per_decision?: DeltaNetRPerDecision;
   p_value_one_sided?: PValueOneSided1;
   recommendation: Recommendation;
@@ -3195,14 +4080,14 @@ export interface SourceDescriptor {
   access: Access;
   cost_monthly_usd?: CostMonthlyUsd;
   fallback_source_id?: FallbackSourceId;
-  kind: Kind3;
+  kind: Kind5;
   min_interval_seconds?: MinIntervalSeconds;
-  name: Name1;
+  name: Name4;
   quota_per_day?: QuotaPerDay;
   rights: LicenceRights;
   secret_ref?: SecretRef1;
   source_id: SourceId1;
-  status?: Status4;
+  status?: Status7;
 }
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
@@ -3213,7 +4098,7 @@ export interface SourceItem {
   content_sha256: ContentSha2563;
   fetched_at: FetchedAt;
   item_id: ItemId;
-  kind: Kind4;
+  kind: Kind6;
   language?: Language;
   published_at?: PublishedAt;
   quarantined?: Quarantined;
@@ -3227,13 +4112,13 @@ export interface SourceItem {
  * via the `definition` "SpreadSample".
  */
 export interface SpreadSample {
-  account_ref: AccountRef18;
+  account_ref: AccountRef19;
   ask: Ask;
   bid: Bid;
   data_origin: DataOrigin;
   sampled_at: SampledAt;
   spread_points: SpreadPoints1;
-  symbol: Symbol9;
+  symbol: Symbol11;
 }
 /**
  * Version figée d'une stratégie de la bibliothèque. Son statut n'est pas porté ici : il vit dans le journal
@@ -3249,7 +4134,7 @@ export interface StrategySpec {
   components: Components;
   created_at: CreatedAt6;
   created_by: CreatedBy;
-  description: Description1;
+  description: Description2;
   entry_rules: EntryRules;
   evidence_experiment_ids?: EvidenceExperimentIds1;
   exit_rules: ExitRules;
@@ -3259,7 +4144,7 @@ export interface StrategySpec {
   parameters?: Parameters1;
   parent_version?: ParentVersion;
   stop_rule: StopRule;
-  strategy_id: StrategyId3;
+  strategy_id: StrategyId4;
   typical_holding: TypicalHolding;
   universe_rule: UniverseRule;
   version: Version5;
@@ -3275,9 +4160,9 @@ export interface StrategySpec {
 export interface StrategyComponent {
   component_id: ComponentId;
   component_version: ComponentVersion;
-  description?: Description;
+  description?: Description1;
   parameter_names?: ParameterNames;
-  role: Role2;
+  role: Role3;
 }
 /**
  * Domaine d'un paramètre réglable : le générateur de variantes (jalon 2.5) n'en sort jamais.
@@ -3287,11 +4172,11 @@ export interface StrategyComponent {
  */
 export interface ParameterBound {
   choices?: Choices;
-  description?: Description2;
+  description?: Description3;
   high?: High1;
-  kind: Kind5;
+  kind: Kind7;
   low?: Low1;
-  name: Name2;
+  name: Name5;
   step?: Step;
 }
 export interface Parameters1 {
@@ -3308,12 +4193,12 @@ export interface Parameters1 {
 export interface StrategyStatusChange {
   certificate_ref?: CertificateRef;
   change_id: ChangeId;
-  decided_at: DecidedAt2;
+  decided_at: DecidedAt3;
   decided_by: DecidedBy;
   evidence_experiment_ids?: EvidenceExperimentIds2;
   from_status: ValidationStatus | null;
-  reason: Reason5;
-  strategy_id: StrategyId4;
+  reason: Reason6;
+  strategy_id: StrategyId5;
   to_status: ValidationStatus;
   version: Version6;
 }
@@ -3336,18 +4221,18 @@ export interface StrategyStatusChange {
  */
 export interface StrategyStatusDecision {
   certificate_ref?: CertificateRef1;
-  decision_id: DecisionId2;
+  decision_id: DecisionId6;
   evidence_experiment_ids?: EvidenceExperimentIds3;
   from_status: ValidationStatus;
   issued_at: IssuedAt6;
   previous_change_id: PreviousChangeId;
-  reason: Reason6;
-  scope?: Scope2;
-  strategy_id: StrategyId5;
+  reason: Reason7;
+  scope?: Scope3;
+  strategy_id: StrategyId6;
   strategy_spec_sha256: StrategySpecSha256;
   to_status: ValidationStatus;
   valid_from: ValidFrom3;
-  valid_until: ValidUntil4;
+  valid_until: ValidUntil5;
   version: Version7;
 }
 /**
@@ -3359,7 +4244,7 @@ export interface StrategyStatusDecision {
  * via the `definition` "SymbolSpec".
  */
 export interface SymbolSpec {
-  account_ref: AccountRef19;
+  account_ref: AccountRef20;
   asset_class?: AssetClass1;
   calc_mode: CalcMode;
   calc_mode_raw: CalcModeRaw;
@@ -3369,7 +4254,7 @@ export interface SymbolSpec {
   currency_margin: CurrencyMargin;
   currency_profit: CurrencyProfit;
   data_origin: DataOrigin;
-  description?: Description3;
+  description?: Description4;
   digits: Digits;
   execution_mode: ExecutionMode;
   execution_mode_raw: ExecutionModeRaw;
@@ -3394,7 +4279,7 @@ export interface SymbolSpec {
   swap_rollover3days_raw: SwapRollover3DaysRaw;
   swap_short: SwapShort;
   swap_triple_day: Weekday;
-  symbol: Symbol10;
+  symbol: Symbol12;
   tick_size: TickSize;
   tick_value: TickValue;
   trade_mode: TradeMode;
@@ -3425,7 +4310,7 @@ export interface TradingSession {
  * via the `definition` "TargetEvent".
  */
 export interface TargetEvent {
-  account_ref: AccountRef20;
+  account_ref: AccountRef21;
   applied_action: ProfitOption1;
   at: At;
   balance_value: BalanceValue;
@@ -3434,8 +4319,8 @@ export interface TargetEvent {
   cycle_id: CycleId3;
   event_id: EventId2;
   mandate_id: MandateId11;
-  options: Options;
-  rationale: Rationale1;
+  options: Options1;
+  rationale: Rationale2;
   recommended?: ProfitOption1 | null;
   threshold_pct: ThresholdPct;
   unrealized_value: UnrealizedValue;
@@ -3445,13 +4330,13 @@ export interface TargetEvent {
  * via the `definition` "Tick".
  */
 export interface Tick {
-  account_ref: AccountRef21;
+  account_ref: AccountRef22;
   ask: Ask1;
   bid: Bid1;
   data_origin: DataOrigin;
   flags: Flags;
   last?: Last;
-  symbol: Symbol11;
+  symbol: Symbol13;
   time_msc: TimeMsc1;
   time_utc: TimeUtc1;
   volume?: Volume;
@@ -3463,24 +4348,24 @@ export interface Tick {
  * via the `definition` "TradeIntent".
  */
 export interface TradeIntent {
-  account_ref: AccountRef22;
+  account_ref: AccountRef23;
   created_at: CreatedAt7;
   data_origin: DataOrigin;
   entry_price?: EntryPrice;
-  estimated_win_probability?: EstimatedWinProbability;
+  estimated_win_probability?: EstimatedWinProbability1;
   evidence_refs?: EvidenceRefs;
   expires_at: ExpiresAt4;
-  intent_id: IntentId4;
+  intent_id: IntentId5;
   mode: TradingMode;
   model_refs?: ModelRefs1;
   order_type: OrderType;
   pending_expires_at?: PendingExpiresAt1;
-  rationale: Rationale2;
+  rationale: Rationale3;
   requested_risk_fraction?: RequestedRiskFraction;
   side: Side;
   source: StrategyRef;
   stop_loss: StopLoss2;
-  symbol: Symbol12;
+  symbol: Symbol14;
   take_profit?: TakeProfit2;
 }
 /**
@@ -3491,7 +4376,7 @@ export interface TradeIntent {
  * via the `definition` "TradeRecord".
  */
 export interface TradeRecord {
-  account_ref: AccountRef23;
+  account_ref: AccountRef24;
   approach: Approach;
   avg_entry_price: AvgEntryPrice;
   avg_exit_price?: AvgExitPrice;
@@ -3509,19 +4394,19 @@ export interface TradeRecord {
   mandate_id: MandateId12;
   mandate_version: MandateVersion7;
   mode: TradingMode;
-  net_profit?: NetProfit;
+  net_profit?: NetProfit1;
   open_command_id?: OpenCommandId;
   opened_at: OpenedAt1;
   position_ticket: PositionTicket6;
   r_multiple?: RMultiple;
-  recorded_at: RecordedAt2;
-  revision: Revision1;
+  recorded_at: RecordedAt3;
+  revision: Revision2;
   side: Side;
   status: TradeStatus;
   strategy_artifact_sha256: StrategyArtifactSha2561;
-  strategy_id: StrategyId6;
-  strategy_version: StrategyVersion3;
+  strategy_id: StrategyId7;
+  strategy_version: StrategyVersion4;
   swap?: Swap2;
-  symbol: Symbol13;
-  trade_id: TradeId1;
+  symbol: Symbol15;
+  trade_id: TradeId2;
 }
