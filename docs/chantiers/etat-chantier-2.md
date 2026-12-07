@@ -70,7 +70,14 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 
 ## En cours (jalon 2.2)
 
-- Reste à faire : suite complète (coordination prévenue, 1,5 Go libres), puis commit, push et PR 2.2 ; aucune fusion.
+- PR 2.2 ouverte : #16 (`a282c85`), périmètre validé par la coordination ; fusion par le propriétaire, **après la
+  PR #15** (contrats v2, ADR 0036). Aucune fusion par le chantier.
+- **Au rebase sur `main` après la fusion de #15** (autorisé par la coordination, 2026-12-07) : la #15 ajoute
+  `tests/unit/test_xm_label_guard.py`, qui limite l'étiquette `XM_DEMO` dans les tests à une liste fermée ;
+  `tests/unit/test_lab_exposures.py` l'emploie légitimement (lignes 87 et 374). Ajouter **exactement** cette ligne à
+  `ALLOWED`, rien d'autre dans ce fichier :
+  `"unit/test_lab_exposures.py": "expositions de données non simulées (ADR 0035 § 2.7)",`
+  puis relancer ce garde-fou et les tests ciblés du laboratoire.
 - Reporté aux jalons 2.4 à 2.6 (boucle de recherche) : interfaces internes de l'agent de recherche (générateur
   d'hypothèses, vue des connaissances), dans `traderia.lab`.
 - Écriture Python des décisions du propriétaire : attend le contrat `StrategyStatusDecision` (PR des contrats v2 de
