@@ -11,7 +11,7 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | Branche en cours | `lot3/jalon-3.2`, partie de `main` `c24b6ea` |
 | PR en cours | Aucune (PR #19 du 3.1 fusionnée le 2026-12-07) |
 | Jalon en cours | 3.2 Gestionnaire de sources — cadrage validé le 2026-12-07, implémentation en cours (fournisseurs factices) ; 3.1 fusionné (PR #19) |
-| Prochain point d'arrêt | Dernière lecture du diff des contrats `sources` par la coordination avant la PR ; premier appel réel à une source gratuite, après vérification des conditions et accord du propriétaire |
+| Prochain point d'arrêt | Accord du propriétaire pour pousser la branche et ouvrir la PR du 3.2 (partie 1) ; premier appel réel à une source gratuite, après vérification des conditions et accord du propriétaire |
 
 ## Fait
 
@@ -102,6 +102,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   Contrats `sources` passés dans `FROZEN_V1` (le gel prend effet à la fusion par le propriétaire). Suite hors
   intégration : 1385 réussis, 1 ignoré ; ruff, mypy et lint-imports verts ; 92 schémas. La suite d'intégration
   PostgreSQL n'a pas été lancée, faute de créneau, et ces changements ne touchent pas la base.
+- 2026-12-07 : approbation finale de l'ADR 0038 et du gel par la coordination, après relecture du diff des contrats.
+  Port des usages algorithmique et de trading reporté au 3.3 (accepté). Exemption de la quarantaine par
+  `ENVIRONMENT_EXEMPT`, forme soumise avec la 0007. Créneau PostgreSQL : seulement pour la 0005, le chantier 1
+  l'occupe pour la 0004.
 - 2026-12-07 : règle de numérotation des migrations (coordination, chantier 2, confirmée par le propriétaire) : on
   développe contre la tête de `main` (`down_revision = "0003"`), l'ordre d'arrivée fixe le numéro définitif ; avant la
   demande de fusion : rebase, une seule tête Alembic, suite PostgreSQL d'intégration verte. La 0006 ne dépend plus de

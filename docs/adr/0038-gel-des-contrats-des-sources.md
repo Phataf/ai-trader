@@ -3,7 +3,8 @@
 Statut : **proposée**, 2026-12-07. Le propriétaire a validé le gel le 2026-12-07, **après revue de la coordination**.
 La coordination l'a approuvée sur le principe le 2026-12-07, sous réserve de cinq corrections intégrées ici avant le
 gel : la facturation, les droits dans le temps, le contrôle par consommateur, le droit de conservation à l'écriture et
-la chaîne des révisions. Le gel prend effet à la fusion de la PR du jalon 3.2 par le propriétaire.
+la chaîne des révisions. Après relecture du diff des contrats (commit `13041fb`), la coordination a donné son
+approbation finale le 2026-12-07. Le gel prend effet à la fusion de la PR du jalon 3.2 par le propriétaire.
 
 Complète les ADR 0010 et 0034 (provenance), 0013 (gestionnaire de sources par adaptateurs et quarantaine), 0019
 (frugalité) et 0037 (passerelle de modèles). Cadrage : `docs/intelligence/jalon-3.2-cadrage.md`.
@@ -169,7 +170,8 @@ parallèle, et un port sans consommateur ne serait pas testé.
 
   La garde d'environnement de la 0003 n'admet que des lignes XM dans une base `OPERATIONAL`, et
   `EXTERNAL_HISTORICAL` dans aucune des deux bases. La table de quarantaine devra donc en être exemptée explicitement,
-  comme `tia.costs`. La forme de cette exemption sera soumise à la coordination avec la 0007.
+  par la liste `ENVIRONMENT_EXEMPT`, la même que pour la 0005 (décision de la coordination). La forme exacte sera
+  soumise à la coordination avec la 0007.
 - Les premiers appels réels aux sources gratuites, hors CI, se font après vérification des conditions, de la
   configuration et des limites (décision du propriétaire, Q3). Aucune offre payante ni période d'essai à facturation
   automatique.
