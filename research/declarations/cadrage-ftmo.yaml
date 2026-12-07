@@ -1,0 +1,79 @@
+# Déclarations du registre du laboratoire pour l'étude du cadrage (research/sim_v2, research/sim_v3).
+#
+# Source FTMO abandonnée (décision du propriétaire du 2026-12-07, docs/lab/donnees.md §5) : ces données ne sont ni
+# téléchargées ni importées. Ce fichier ne déclare que ce qui a DÉJÀ été vu, pour qu'aucune confirmation sur le marché
+# ne présente ces instruments et cette période comme un échantillon vierge, quel que soit le courtier.
+# Application : `traderia lab declare research/declarations/cadrage-ftmo.yaml` (rôle tia_lab, après la migration 0002) ;
+# relancer ne déclare rien deux fois. `--dry-run` contrôle le fichier sans base.
+#
+# Preuves vérifiées par la CLI, pas crues : l'empreinte de chaque document cité est recalculée sur le fichier du dépôt.
+# research/sim_v2/params.yaml a l'empreinte enregistrée par l'exécution du cadrage (results/run_info.json,
+# params_sha256). Le fichier symbol_specs.csv de FTMO (empreinte ac31352c… dans CHECKSUMS.sha256) n'est pas conservé :
+# les sous-jacents sont donc déclarés d'après la définition publique des instruments, jamais déduits d'un nom.
+
+declared_by: LAB_AGENT
+
+documents:
+  research/sim_v2/params.yaml: 826bab967b156a34a62e265b260d008c1aaa23fcf12ecc68895cd0660f927f9e
+  research/sim_v2/results/run_info.json: 95c936990135bc6320c2f702971bdd22d5182fe3b53dbd9d64fc349428d91e13
+
+equivalences:
+  - price_source: ext-ftmo-mt5
+    symbol: US500.cash
+    underlying: index:SPX
+    evidence_kind: DOCUMENT
+    evidence_ref: research/sim_v2/params.yaml
+    justification: >-
+      CFD au comptant sur l'indice S&P 500 du flux MT5 de FTMO : configurations SPX-ORB de params.yaml, « US500 » du
+      README de sim_v2. symbol_specs.csv (source abandonnée) n'est pas conservé ; le sous-jacent reste sans ambiguïté
+      par le nom de l'instrument dans params.yaml, les identifiants SPX-* et le README de sim_v2.
+  - price_source: ext-ftmo-mt5
+    symbol: EURUSD
+    underlying: fx:EUR/USD
+    evidence_kind: DOCUMENT
+    evidence_ref: research/sim_v2/params.yaml
+    justification: >-
+      Paire de change euro contre dollar américain du flux MT5 de FTMO : configurations EUR-* de params.yaml, EURUSD
+      du README de sim_v2. symbol_specs.csv (source abandonnée) n'est pas conservé ; une paire de change nommée par
+      ses deux devises ISO est sans ambiguïté.
+  - price_source: ext-ftmo-mt5
+    symbol: XAUUSD
+    underlying: metal:XAU/USD
+    evidence_kind: DOCUMENT
+    evidence_ref: research/sim_v2/params.yaml
+    justification: >-
+      Or au comptant contre dollar américain du flux MT5 de FTMO : configurations XAU-* de params.yaml, XAUUSD du
+      README de sim_v2. symbol_specs.csv (source abandonnée) n'est pas conservé ; XAU est le code ISO 4217 de l'or,
+      sans ambiguïté.
+
+# Périodes élargies d'un jour de chaque côté : l'heure du serveur FTMO n'est pas établie (donnees.md §5.2), et
+# déclarer plus large ne peut que restreindre davantage.
+exposures:
+  - exposure_id: 01938a3e-6c00-7000-8000-00000000c0a1
+    role: DECLARED
+    scope: PRICES
+    claim: MARKET
+    instruments:
+      - {price_source: ext-ftmo-mt5, symbol: US500.cash}
+      - {price_source: ext-ftmo-mt5, symbol: EURUSD}
+      - {price_source: ext-ftmo-mt5, symbol: XAUUSD}
+    start: 2025-01-01T00:00:00Z
+    end: 2026-05-17T00:00:00Z
+    data_origins: [EXTERNAL_HISTORICAL]
+    evidence: >-
+      Cadrage research/sim_v2 et research/sim_v3 : barres M1 FTMO du 2025-01-02 au 2026-05-15, exploration et
+      sélection de 17 configurations ; run_info.json (empreintes des données) ; source abandonnée le 2026-12-07.
+  - exposure_id: 01938a3e-6c00-7000-8000-00000000c0a2
+    role: DECLARED
+    scope: COSTS_ONLY
+    claim: TECHNICAL
+    instruments:
+      - {price_source: ext-ftmo-mt5, symbol: US500.cash}
+      - {price_source: ext-ftmo-mt5, symbol: EURUSD}
+      - {price_source: ext-ftmo-mt5, symbol: XAUUSD}
+    start: 2026-05-15T00:00:00Z
+    end: 2026-05-25T00:00:00Z
+    data_origins: [EXTERNAL_HISTORICAL]
+    evidence: >-
+      Cadrage research/sim_v2 : spreads_summary.csv (relevés du 16 au 23 mai 2026, origine non établie, jamais des
+      coûts réels) ; run_info.json.

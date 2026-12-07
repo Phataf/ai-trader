@@ -8,10 +8,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-2-research-lab.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-lab` |
-| Branche en cours | `lot2/jalon-2.1`, rebasée sur `origin/main` `81ec0c9` (PR 1.3 fusionnée) |
-| PR en cours | PR 2.1 (numéro dans le compte rendu à la coordination) ; aucune fusion par le chantier |
-| Jalon en cours | 2.1 — contrats gelés à la fusion (ADR 0035 acceptée, points 1 à 6), `traderia.lab.data` |
-| Prochain point d'arrêt | Revue et fusion de la PR 2.1 par le propriétaire ; puis jalon 2.2 (registre, migration `0002`) |
+| Branche en cours | `lot2/jalon-2.2`, depuis `origin/main` `b9027c5` ; **rien de validé (commit) ni poussé** |
+| PR en cours | aucune (PR 2.1 #13 fusionnée par le propriétaire, `e323b4e`) ; PR 2.2 après validation de la coordination |
+| Jalon en cours | 2.2 — registre permanent, migration `0002`, reproductibilité, bases du cycle de recherche |
+| Prochain point d'arrêt | PR 2.2 ouverte, revue et fusion par le propriétaire ; aucune fusion par le chantier |
 
 ## Fait
 
@@ -29,9 +29,54 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   contraires à la copie ; recommandation : ne pas importer. Contradictions consignées (fuseau horaire non confirmé,
   spreads « compte réel » inexpliqués, collecte non reproductible). Rien téléchargé.
 
-## En cours
+- 2026-12-07 : PR 2.1 (#13) fusionnée par le propriétaire ; contrats `lab` gelés.
+- 2026-12-07 : source FTMO abandonnée (décision du propriétaire) : `research/sim_v2/fetch_data.py` ne télécharge
+  plus rien (vérifie les empreintes des fichiers présents, sinon s'arrête) ; avis « source abandonnée » dans les
+  README de `research/sim_v2` et `sim_v3` ; `docs/lab/donnees.md` §5.
+- 2026-12-07 : `traderia.lab.registry` :
+  - `exposure` : expositions de données, règles (a) et (b), équivalences déclarées dans un vocabulaire contrôlé
+    (aucune correspondance par le nom), filiation des jeux ;
+  - `canonical` : forme canonique du laboratoire ;
+  - `records` : `ResearchRun`, `ReplayCheck` ;
+  - `store` : `PgLabRegistry`.
+- 2026-12-07 : migration `0002_lab_registry.py` écrite, éprouvée sur bases jetables seulement ; `roles.py` :
+  `LAB_TABLES` inchangée (lue par la `0001`), plus `LAB_REGISTRY_TABLES`, `LAB_AGENT_READABLE`, `LAB_OPS_INSERT` et
+  les fonctions de droits. Référence : `docs/lab/registre-schema-0002.md`.
+- 2026-12-07 : réponses au chantier 3 sur `ModelGatewayPort`, toutes adoptées (`docs/intelligence/jalon-3.1-cadrage.md`
+  § 0 du chantier 3) : clé `lab_experiment_id`, plafond par rôle et par jour, `LAB_KNOWLEDGE`, contrôle
+  `ai_transmission` côté laboratoire, appel synchrone, `as_of` = fin de la fenêtre de données.
 
-- PR 2.1 ouverte, en attente de revue. Jalon 2.2 à démarrer après la fusion.
+- 2026-12-07 : revue de la `0002` par la coordination : **approuvée** avec l'ajout obligatoire, fait — le
+  déclencheur des lignes `OWNER` contrôle `strategy_spec_sha256` = `lab.strategies.payload_sha256` (ADR 0036), plus
+  `scope = 'DEMO'`, `reason`, `evidence_experiment_ids`, `certificate_ref` et la fenêtre sur `now()`. Points §9
+  tranchés (forme canonique non signée acceptée sous conditions, `RETIRED` maintenu, rejeu accepté sous conditions,
+  noms de champs, `read committed`) : `docs/lab/registre-schema-0002.md` §9.
+- 2026-12-07 : forme canonique renommée `unsigned_canonical_*` (« jamais une forme signée »), non finis refusés,
+  `-0.0` normalisé, vecteurs de référence en octets exacts (`tests/unit/test_lab_canonical.py`).
+- 2026-12-07 : reproductibilité (`traderia.lab.registry.reproducibility`) : `reproducibility_record` (commit,
+  état de l'arbre, verrou des dépendances, configuration, jeux, graine), `result_fingerprint`, `replay_check` ; la
+  base (`lab.check_replay`) n'accepte un rejeu que sur des jeux exposés par l'exécution d'origine, même
+  spécification et même graine.
+- 2026-12-07 : CLI `traderia lab declare` (`src/traderia/cli/lab.py`, une ligne d'enregistrement dans
+  `cli/app.py`) et `research/declarations/cadrage-ftmo.yaml` : trois équivalences (`ext-ftmo-mt5`, preuve
+  `research/sim_v2/params.yaml` dont l'empreinte est recalculée) et deux expositions `DECLARED` (prix
+  2025-01-01 au 2026-05-17, coûts du 2026-05-15 au 2026-05-25), relançable sans doublon. `symbol_specs.csv` n'étant
+  pas conservé, la preuve est `params.yaml` plutôt que la spécification FTMO.
+- 2026-12-07 : README de `sim_v2` et `sim_v3` : liste des résultats dépendant de FTMO, « non utilisables comme preuve
+  de qualification ou de rentabilité » (seuls `theory_grid.csv` et `sample_sizes.csv` de `sim_v2` n'en dépendent
+  pas).
+- 2026-12-07 : `docs/lab/interface-lot3.md` : `LabReadPort` **proposé**, en attente de la coordination et du
+  propriétaire (règles R1, R2 : rien d'enregistré après l'instant lu ; questions ouvertes).
+
+## En cours (jalon 2.2)
+
+- Reste à faire : suite complète (coordination prévenue, 1,5 Go libres), puis commit, push et PR 2.2 ; aucune fusion.
+- Reporté aux jalons 2.4 à 2.6 (boucle de recherche) : interfaces internes de l'agent de recherche (générateur
+  d'hypothèses, vue des connaissances), dans `traderia.lab`.
+- Écriture Python des décisions du propriétaire : attend le contrat `StrategyStatusDecision` (PR des contrats v2 de
+  la coordination) ; la base l'exige déjà.
+- Après la fusion de la 2.2, par la coordination : application de la `0002` sur `traderia_dev` (sauvegarde,
+  montée, contrôle), puis `uv run traderia lab declare research/declarations/cadrage-ftmo.yaml`.
 
 ## Préparation du jalon 2.2 (après fusion de la 2.1)
 
@@ -76,7 +121,14 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 
 ## Points ouverts pour le propriétaire
 
-- FTMO : décision finale (recommandation du chantier : abandonner cette source).
+- (aucun ; FTMO tranché le 2026-12-07 : source abandonnée)
+
+## Points ouverts pour la coordination
+
+- `docs/lab/interface-lot3.md` §4 : place du `LabReadPort`, lecture des hypothèses, régimes `INSUFFICIENT_DATA`,
+  plafond de volume.
+- `src/traderia/cli/app.py` : une ligne d'enregistrement de `traderia lab`, acceptée par la coordination
+  (COORDINATION §7 : résolue par celui qui rebase), signalée dans la PR.
 
 ## Anomalies ouvertes
 
@@ -91,3 +143,15 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   `tests/contract/test_lab_contracts.py` et `tests/unit/test_lab_data.py` → 187 réussis ; `ruff check .` et
   `ruff format --check .` propres ; `mypy` strict sans erreur (136 fichiers) ; `lint-imports` 9 contrats respectés ;
   76 schémas exportés (4 mis à jour).
+- 2026-12-07 (jalon 2.2, travail non validé), Windows 10, Python 3.13, bases PostgreSQL jetables :
+  - `tests/unit/test_lab_exposures.py` → 60 réussis ;
+  - `tests/integration/test_lab_registry_schema.py` → 48 réussis ;
+  - `tests/integration/test_lab_registry_rules.py` → 24 réussis ;
+  - `tests/integration/test_pg_schema.py` et `test_pg_backup.py` → 29 réussis, après correction du test de moindre
+    privilège ;
+  - `ruff check` propre sur les fichiers modifiés ; `mypy` strict sans erreur sur `lab` et `storage` ;
+    `lint-imports` 9 contrats respectés ;
+  - puis, après les ajouts de la revue (coordination prévenue, 7,5 Go libres) : `uv run pytest -m "not demo"`
+    (PostgreSQL compris, bases jetables) → **1143 réussis, 1 ignoré** (`test_vault.py:37`, hors Windows) ;
+    `ruff check .` et `ruff format --check .` propres ; `mypy` strict sans erreur (170 fichiers) ; `lint-imports`
+    9 contrats respectés ; aucun contrat de `core` modifié (pas d'export de schémas).

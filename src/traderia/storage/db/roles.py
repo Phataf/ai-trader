@@ -159,4 +159,40 @@ QUEUES: Final[Mapping[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
     "lab.jobs": (("tia_lab", "tia_ops"), ("tia_lab",)),
 }
 
+# Tables provisoires du schéma lab créées par la migration 0001, qui lit cette constante : valeur figée. La migration
+# 0002 les remplace par le registre ci-dessous (et les recrée à la descente).
 LAB_TABLES: Final[tuple[str, ...]] = ("experiment_specs", "experiment_results", "strategy_specs", "knowledge_entries")
+
+# --- registre du laboratoire (migration 0002, jalon 2.2) --------------------------------------------------------------
+# Toutes en ajout seul (tia.forbid_change). Ordre de création (clés étrangères).
+LAB_REGISTRY_TABLES: Final[tuple[str, ...]] = (
+    "datasets",
+    "dataset_quality",
+    "dataset_lineage",
+    "instrument_equivalences",
+    "experiments",
+    "experiment_datasets",
+    "research_runs",
+    "data_exposures",
+    "results",
+    "replay_checks",
+    "strategies",
+    "strategy_status_changes",
+    "strategy_status_evidence",
+    "knowledge_revisions",
+    "knowledge_evidence",
+    "regime_states",
+)
+# L'AI Trader ne lit que la mémoire et les régimes (lecture à date, R1 et R2 de COORDINATION.md §5 bis).
+LAB_AGENT_READABLE: Final[tuple[str, ...]] = ("knowledge_revisions", "knowledge_evidence", "regime_states")
+# Décisions signées du propriétaire : tia_ops les enregistre (lignes OWNER seulement, sécurité au niveau des lignes).
+LAB_OPS_INSERT: Final[tuple[str, ...]] = ("strategy_status_changes", "strategy_status_evidence")
+
+
+def lab_select_roles(table: str) -> tuple[str, ...]:
+    roles = ("tia_lab", "tia_ops", "tia_ui")
+    return (*roles, "tia_agent") if table in LAB_AGENT_READABLE else roles
+
+
+def lab_insert_roles(table: str) -> tuple[str, ...]:
+    return ("tia_lab", "tia_ops") if table in LAB_OPS_INSERT else ("tia_lab",)

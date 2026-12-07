@@ -1,0 +1,53 @@
+"""Registre du laboratoire (jalon 2.2) : préenregistrement, exécutions, expositions de données, résultats de tous les
+essais, reproductibilité. La base (schéma ``lab``, migration 0002) en est le garde-fou ; ce paquet en porte les règles
+lisibles et testables sans base."""
+
+from __future__ import annotations
+
+from .canonical import spec_digest, unsigned_canonical_json, unsigned_sha256
+from .errors import LabRegistryError
+from .exposure import (
+    DataExposure,
+    DatasetLineage,
+    EquivalenceIndex,
+    EquivalenceRefusedError,
+    ExposureConflict,
+    ExposureRefusedError,
+    InstrumentEquivalence,
+    InstrumentRef,
+    check_exposure,
+    find_conflicts,
+    lineage_closure,
+    normalize_symbol_name,
+    review_equivalence,
+    undeclared_instruments,
+    underlying_from_currencies,
+)
+from .records import ReplayCheck, ResearchRun
+from .store import PgLabRegistry, RegistryRefusedError
+
+__all__ = [
+    "DataExposure",
+    "DatasetLineage",
+    "EquivalenceIndex",
+    "EquivalenceRefusedError",
+    "ExposureConflict",
+    "ExposureRefusedError",
+    "InstrumentEquivalence",
+    "InstrumentRef",
+    "LabRegistryError",
+    "PgLabRegistry",
+    "RegistryRefusedError",
+    "ReplayCheck",
+    "ResearchRun",
+    "check_exposure",
+    "find_conflicts",
+    "lineage_closure",
+    "normalize_symbol_name",
+    "review_equivalence",
+    "spec_digest",
+    "undeclared_instruments",
+    "underlying_from_currencies",
+    "unsigned_canonical_json",
+    "unsigned_sha256",
+]

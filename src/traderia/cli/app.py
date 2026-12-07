@@ -329,3 +329,7 @@ def config_check(root: Annotated[Path, typer.Option()] = Path("config")) -> None
 from traderia.cli.db import db_app  # noqa: E402 - sous-commande enregistrée après les autres
 
 app.add_typer(db_app, name="db")
+
+from traderia.cli.lab import lab_app  # noqa: E402 - registre du laboratoire (chantier 2, jalon 2.2)
+
+app.add_typer(lab_app, name="lab")

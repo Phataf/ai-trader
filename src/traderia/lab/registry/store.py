@@ -1,0 +1,412 @@
+"""Registre PostgreSQL du laboratoire (schéma ``lab``, migration 0002).
+
+Chaque écriture stocke le contrat en JSON canonique (``payload``) et en tire ses colonnes de recherche : la base vérifie
+l'empreinte et la concordance. Les règles sont appliquées deux fois : ici, avec des messages lisibles (module
+``exposure``), puis par la base, qui reste le garde-fou. Le service se connecte comme ``tia_lab`` ; les décisions du
+propriétaire passent par ``tia_ops`` avec leur enveloppe signée ``StrategyStatusDecision`` : leur écriture arrive avec
+le contrat v2 de la coordination (la base l'exige déjà). Isolation ``read committed`` (verrous consultatifs).
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import Any, Final
+from uuid import UUID
+
+from pydantic import BaseModel
+from sqlalchemy import Connection, Engine, text
+from sqlalchemy.exc import DBAPIError
+
+from traderia.core.contracts.lab import (
+    DataQualityReport,
+    DatasetDescriptor,
+    ExperimentResult,
+    ExperimentSpec,
+    KnowledgeEntry,
+    RegimeState,
+    StrategySpec,
+    StrategyStatusChange,
+    weakest_origin,
+)
+
+from .canonical import spec_digest, unsigned_canonical_json, unsigned_canonical_value
+from .errors import LabRegistryError
+from .exposure import (
+    DataExposure,
+    DatasetLineage,
+    EquivalenceIndex,
+    InstrumentEquivalence,
+    InstrumentRef,
+    check_exposure,
+    lineage_closure,
+    review_equivalence,
+)
+from .records import ReplayCheck, ResearchRun
+
+CHECK_VIOLATION: Final = "23514"
+
+
+class RegistryRefusedError(LabRegistryError):
+    """Refus de la base (déclencheur ou contrainte du schéma ``lab``)."""
+
+
+# table -> colonnes tirées du contenu : colonne -> clé du contenu
+_COLUMNS: Final[Mapping[str, Mapping[str, str]]] = {
+    "datasets": {
+        k: k
+        for k in (
+            "dataset_id",
+            "version",
+            "kind",
+            "price_source",
+            "symbols",
+            "timeframe",
+            "period_start",
+            "period_end",
+            "acquired_at",
+            "content_sha256",
+            "data_origin",
+        )
+    },
+    "dataset_quality": {
+        k: k
+        for k in (
+            "report_id",
+            "dataset_id",
+            "dataset_version",
+            "content_sha256",
+            "verdict",
+            "checked_at",
+            "data_origin",
+        )
+    },
+    "dataset_lineage": {k: k for k in ("dataset_id", "version", "parent_id", "parent_version", "transformation")},
+    "instrument_equivalences": {
+        k: k
+        for k in (
+            "price_source",
+            "symbol",
+            "revision",
+            "underlying",
+            "declared_by",
+            "declared_at",
+            "evidence_kind",
+            "evidence_ref",
+            "evidence_sha256",
+            "justification",
+            "name_match_override_reason",
+        )
+    },
+    "experiments": {
+        k: k
+        for k in (
+            "experiment_id",
+            "registered_at",
+            "registered_by",
+            "kind",
+            "purpose",
+            "claim",
+            "family",
+            "strategy_id",
+            "strategy_version",
+            "data_origins",
+        )
+    },
+    "research_runs": {
+        k: k
+        for k in (
+            "run_id",
+            "experiment_id",
+            "claim",
+            "started_at",
+            "started_by",
+            "code_ref",
+            "code_dirty",
+            "environment_sha256",
+        )
+    },
+    "data_exposures": {
+        **{
+            k: k
+            for k in (
+                "exposure_id",
+                "exposed_at",
+                "role",
+                "scope",
+                "claim",
+                "experiment_id",
+                "run_id",
+                "batch_id",
+                "datasets",
+                "data_origins",
+                "evidence",
+            )
+        },
+        "start_at": "start",
+        "end_at": "end",
+    },
+    "results": {
+        k: k
+        for k in (
+            "result_id",
+            "experiment_id",
+            "claim",
+            "completed_at",
+            "status",
+            "decision",
+            "n_observations",
+            "supersedes_result_id",
+            "data_origins",
+        )
+    },
+    "replay_checks": {k: k for k in ("check_id", "result_id", "checked_at", "matched")},
+    "strategies": {
+        k: k
+        for k in ("strategy_id", "version", "family", "approach", "horizon", "created_at", "created_by", "code_ref")
+    },
+    "strategy_status_changes": {
+        k: k
+        for k in (
+            "change_id",
+            "strategy_id",
+            "version",
+            "from_status",
+            "to_status",
+            "decided_at",
+            "decided_by",
+            "certificate_ref",
+        )
+    },
+    "knowledge_revisions": {
+        k: k
+        for k in (
+            "knowledge_id",
+            "revision",
+            "status",
+            "claim",
+            "updated_at",
+            "updated_by",
+            "evidence_data_until",
+            "tags",
+            "data_origins",
+        )
+    },
+    "regime_states": {
+        k: k
+        for k in (
+            "state_id",
+            "scope",
+            "symbol",
+            "asset_class",
+            "universe",
+            "timeframe",
+            "horizon",
+            "status",
+            "as_of",
+            "available_at",
+            "valid_until",
+            "model_trained_until",
+            "validation",
+            "experiment_id",
+            "data_origin",
+        )
+    },
+}
+
+
+def payload_of(item: BaseModel) -> tuple[str, str, dict[str, Any]]:
+    """JSON canonique, son empreinte et sa forme décodée."""
+    raw = unsigned_canonical_json(item)
+    document = unsigned_canonical_value(item)
+    if not isinstance(document, dict):
+        raise TypeError("un contrat se sérialise en objet JSON")
+    return raw.decode("utf-8"), hashlib.sha256(raw).hexdigest(), document
+
+
+def insert_row(connection: Connection, table: str, item: BaseModel, extra: Mapping[str, Any] | None = None) -> None:
+    """Insère ``item`` dans ``lab.<table>`` : contenu, empreinte, colonnes tirées du contenu, plus ``extra``."""
+    payload, digest, document = payload_of(item)
+    values: dict[str, Any] = {column: document.get(key) for column, key in _COLUMNS[table].items()}
+    values |= {"payload": payload, "payload_sha256": digest}
+    values.update(extra or {})
+    columns = ", ".join(values)
+    marks = ", ".join(f":{name}" for name in values)
+    connection.execute(text(f"INSERT INTO lab.{table} ({columns}) VALUES ({marks})"), values)  # noqa: S608 - noms figés
+
+
+def _weakest(origins: Sequence[Any]) -> str | None:
+    return weakest_origin(origins).value if origins else None
+
+
+class PgLabRegistry:
+    """Registre permanent du laboratoire sur PostgreSQL."""
+
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def _write(self, action: Callable[[Connection], None]) -> None:
+        try:
+            with self._engine.begin() as connection:
+                action(connection)
+        except DBAPIError as error:
+            state = getattr(error.orig, "sqlstate", None)
+            if state == CHECK_VIOLATION:
+                raise RegistryRefusedError(str(error.orig).splitlines()[0]) from error
+            raise
+
+    def _rows(self, sql: str, params: Mapping[str, Any] | None = None) -> list[Any]:
+        with self._engine.connect() as connection:
+            return list(connection.execute(text(sql), dict(params or {})))
+
+    # --- catalogue ---------------------------------------------------------------------------------------------------
+
+    def add_dataset(self, descriptor: DatasetDescriptor) -> None:
+        self._write(lambda c: insert_row(c, "datasets", descriptor))
+
+    def add_quality_report(self, report: DataQualityReport) -> None:
+        self._write(lambda c: insert_row(c, "dataset_quality", report))
+
+    def add_lineage(self, link: DatasetLineage) -> None:
+        lineage_closure([link.child_key], [*self.lineage(), link])  # refuse un cycle avant la base
+        self._write(lambda c: insert_row(c, "dataset_lineage", link))
+
+    def lineage(self) -> list[DatasetLineage]:
+        rows = self._rows("SELECT payload FROM lab.dataset_lineage")
+        return [DatasetLineage.model_validate_json(row.payload) for row in rows]
+
+    def closure(self, keys: Iterable[str]) -> tuple[tuple[str, ...], tuple[InstrumentRef, ...]]:
+        """Jeux cités et tous leurs ancêtres, avec leurs paires ``source:symbole``, d'après le catalogue."""
+        datasets = lineage_closure(keys, self.lineage())
+        rows = self._rows(
+            "SELECT DISTINCT price_source, unnest(symbols) AS symbol FROM lab.datasets "
+            "WHERE dataset_id || '@' || version = ANY(:keys) ORDER BY 1, 2",
+            {"keys": list(datasets)},
+        )
+        return datasets, tuple(InstrumentRef(price_source=row.price_source, symbol=row.symbol) for row in rows)
+
+    # --- équivalences -------------------------------------------------------------------------------------------------
+
+    def equivalences(self) -> EquivalenceIndex:
+        rows = self._rows("SELECT payload FROM lab.instrument_equivalences ORDER BY price_source, symbol, revision")
+        return EquivalenceIndex(InstrumentEquivalence.model_validate_json(row.payload) for row in rows)
+
+    def declare_equivalence(self, equivalence: InstrumentEquivalence) -> None:
+        review_equivalence(equivalence, self.equivalences().equivalences)
+        self._write(lambda c: insert_row(c, "instrument_equivalences", equivalence))
+
+    # --- expériences, exécutions, expositions, résultats ------------------------------------------------------------
+
+    def register_experiment(self, spec: ExperimentSpec) -> ExperimentSpec:
+        """Préenregistre ``spec`` et ses jeux cités ; renvoie la spécification avec son ``spec_sha256``."""
+        digest = spec_digest(spec)
+        if spec.spec_sha256 not in (None, digest):
+            raise LabRegistryError("spec_sha256 ne correspond pas à la spécification")
+        spec = spec.model_copy(update={"spec_sha256": digest})
+
+        def action(connection: Connection) -> None:
+            insert_row(connection, "experiments", spec, {"data_origin": _weakest(spec.data_origins)})
+            for ref in spec.datasets:
+                connection.execute(
+                    text(
+                        "INSERT INTO lab.experiment_datasets (experiment_id, dataset_id, version, content_sha256) "
+                        "VALUES (:e, :d, :v, :h)"
+                    ),
+                    {"e": spec.experiment_id, "d": ref.dataset_id, "v": ref.version, "h": ref.content_sha256},
+                )
+
+        self._write(action)
+        return spec
+
+    def start_run(self, run: ResearchRun) -> None:
+        self._write(lambda c: insert_row(c, "research_runs", run))
+
+    def open_runs(self, experiment_id: UUID | None = None) -> list[ResearchRun]:
+        """Exécutions sans résultat : des interruptions à clore par un résultat ``ABORTED``."""
+        rows = self._rows(
+            "SELECT r.payload FROM lab.research_runs r WHERE NOT EXISTS "
+            "(SELECT 1 FROM lab.results x WHERE x.run_id = r.run_id) "
+            "AND (CAST(:e AS uuid) IS NULL OR r.experiment_id = CAST(:e AS uuid)) ORDER BY r.started_at",
+            {"e": experiment_id},
+        )
+        return [ResearchRun.model_validate_json(row.payload) for row in rows]
+
+    def exposures(self) -> list[DataExposure]:
+        rows = self._rows("SELECT payload FROM lab.data_exposures ORDER BY recorded_at, exposure_id")
+        return [DataExposure.model_validate_json(row.payload) for row in rows]
+
+    def record_exposure(self, exposure: DataExposure) -> None:
+        """Consigne une exposition **avant** la lecture des données ; refusée si elle viole une règle (module
+        ``exposure``, puis déclencheur de la base sous verrou consultatif)."""
+        check_exposure(exposure, self.exposures(), self.equivalences())
+        values = {
+            "instruments": [item.key for item in exposure.instruments],
+            "data_origin": exposure.data_origin.value,
+        }
+        self._write(lambda c: insert_row(c, "data_exposures", exposure, values))
+
+    def record_result(self, result: ExperimentResult, run_id: UUID | None) -> None:
+        extra = {"run_id": run_id, "data_origin": _weakest(result.data_origins)}
+        self._write(lambda c: insert_row(c, "results", result, extra))
+
+    def results(self, experiment_id: UUID) -> list[ExperimentResult]:
+        rows = self._rows(
+            "SELECT payload FROM lab.results WHERE experiment_id = :e ORDER BY completed_at", {"e": experiment_id}
+        )
+        return [ExperimentResult.model_validate_json(row.payload) for row in rows]
+
+    def record_replay(self, check: ReplayCheck) -> None:
+        self._write(lambda c: insert_row(c, "replay_checks", check))
+
+    # --- bibliothèque et statuts ------------------------------------------------------------------------------------
+
+    def add_strategy(self, spec: StrategySpec) -> None:
+        self._write(lambda c: insert_row(c, "strategies", spec))
+
+    def status_head(self, strategy_id: str, version: str) -> UUID | None:
+        rows = self._rows(
+            "SELECT change_id FROM lab.strategy_status_changes WHERE strategy_id = :s AND version = :v "
+            "ORDER BY seq DESC LIMIT 1",
+            {"s": strategy_id, "v": version},
+        )
+        return rows[0].change_id if rows else None
+
+    def _status(
+        self, change: StrategyStatusChange, previous_change_id: UUID | None, owner: Mapping[str, Any] | None
+    ) -> None:
+        def action(connection: Connection) -> None:
+            extra = {"previous_change_id": previous_change_id, **(owner or {})}
+            insert_row(connection, "strategy_status_changes", change, extra)
+            for experiment_id in change.evidence_experiment_ids:
+                connection.execute(
+                    text("INSERT INTO lab.strategy_status_evidence (change_id, experiment_id) VALUES (:c, :e)"),
+                    {"c": change.change_id, "e": experiment_id},
+                )
+
+        self._write(action)
+
+    def propose_status(self, change: StrategyStatusChange, previous_change_id: UUID | None) -> None:
+        """Proposition du laboratoire : au plus ``LAB_CANDIDATE`` (ou retrait d'une stratégie restée au laboratoire).
+        Un statut enregistré ne vaut jamais qualification."""
+        if change.decided_by != "LAB_AGENT":
+            raise LabRegistryError("le laboratoire ne propose que des changements LAB_AGENT")
+        self._status(change, previous_change_id, None)
+
+    # --- mémoire et régimes -----------------------------------------------------------------------------------------
+
+    def add_knowledge(self, entry: KnowledgeEntry) -> None:
+        def action(connection: Connection) -> None:
+            extra = {"data_origin": _weakest(entry.data_origins)}
+            insert_row(connection, "knowledge_revisions", entry, extra)
+            for experiment_id in entry.evidence_experiment_ids:
+                connection.execute(
+                    text(
+                        "INSERT INTO lab.knowledge_evidence (knowledge_id, revision, experiment_id) VALUES (:k, :r, :e)"
+                    ),
+                    {"k": entry.knowledge_id, "r": entry.revision, "e": experiment_id},
+                )
+
+        self._write(action)
+
+    def add_regime_state(self, state: RegimeState) -> None:
+        self._write(lambda c: insert_row(c, "regime_states", state))
