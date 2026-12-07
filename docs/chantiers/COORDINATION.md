@@ -99,18 +99,31 @@ coordination reporte à chaque intégration (cela évite les conflits sur ces fi
 
 ## 4. Registre des migrations
 
-Une seule migration en cours à la fois. Numéro réservé ici par la coordination, sur accord du propriétaire, avant
-toute écriture ; la migration est présentée au propriétaire avant la PR.
+Le schéma de chaque migration est soumis à la coordination avant écriture et présenté au propriétaire avant la PR.
+
+**Règle de numérotation (convenue le 2026-12-07 avec les chantiers, confirmée par le propriétaire : « Autorise leur
+développement indépendant lorsque possible, mais impose une chaîne Alembic cohérente avant intégration et
+application »)** :
+
+1. Chaque migration se développe contre la tête de `main` (`down_revision` = tête actuelle, `"0003"` au 2026-12-07),
+   avec le numéro provisoire du tableau ci-dessous.
+2. **L'ordre d'arrivée sur `main` fixe le numéro définitif.** Avant la demande de fusion, la PR est rebasée sur
+   `main` : `revision` = tête + 1, `down_revision` = tête, fichier renommé, tests qui fixent la révision de tête
+   (`test_pg_schema`, `schema_revision` de `test_pg_backup`) mis à jour.
+3. La PR montre une seule tête Alembic et un passage vert de `integration-pg` sur l'état rebasé.
+4. Un numéro n'est figé qu'une fois appliqué à une base persistante ; rien n'est appliqué à `traderia_dev` avant
+   fusion.
+5. Une seule suite PostgreSQL complète à la fois sur le poste : le créneau se demande à la coordination.
 
 | Numéro | Objet | Chantier | État |
 | --- | --- | --- | --- |
 | 0001 | Schéma initial (jalon 1.2) | — | Fusionnée |
 | 0002 | Schéma `lab` : catalogue et lignée des jeux de données, registre d'expériences et d'exécutions, **journal global des expositions** et équivalences d'instruments (ADR 0035 § 2.5 et § 2.7), stratégies, journal des statuts avec décisions signées (ADR 0036), connaissances, régimes (jalon 2.2) | Chantier 2 | **Fusionnée (PR n°16) et appliquée à `traderia_dev` le 2026-12-07** ; validée par le propriétaire le 2026-12-07 ; schéma revu par la coordination (`docs/lab/registre-schema-0002.md`) ; aucune ligne de données dans la migration |
-| 0003 | Type d'environnement de la base et déclencheurs de provenance (ADR 0034 § 3 et § 7) | Coordination | **Principe validé le 2026-12-07** ; `down_revision = "0002"` ; écrite et testée sur bases jetables dès maintenant, appliquée seulement après `0002`. Les lignes de coûts (`tia.costs`) d'un appel de modèle sur entrées `SIMULATED` restent admises en base `OPERATIONAL` : la dépense est réelle |
-| 0004 | Journal persistant des budgets de requêtes du courtier (`BudgetJournal`, futur Broker Compliance Engine) | Chantier 1 | **Réservée le 2026-12-07** ; schéma revu le 2026-12-07 (`docs/reports/2026-12-07-chantier-1-proposition-0004.md`) : bail avec jeton de génération vérifié par la fonction de réservation, plafonds en table écrite par `tia_ops`, rétention de 14 jours calendaires (plancher 24 h), purge par fonction seulement, aucune réserve locale de secours au 1.4 ; écrite après `0003` |
-| 0005 | Grand livre des budgets d'IA et journal des appels de modèles (ADR 0037) | Chantier 3 | **Réservée le 2026-12-07** ; `down_revision = "0004"` ; réservation écrite avant l'appel (réservation non régularisée au redémarrage = imputée entière), fonction de réservation atomique (verrous consultatifs triés, même modèle que `0004`), plafonds en table, journal des appels en ajout seul et sans contenu, colonnes `lab_experiment_id` et `model_call_id` sur `tia.costs`, rôle propre à la passerelle ; schéma soumis à la coordination avant écriture |
-| 0006 | Marques de visibilité après validation de transaction pour `knowledge_revisions` et `regime_states` (table `lab.visibility_marks` en ajout seul, déclencheur de contrainte différé `SECURITY DEFINER`, garde de lecture en direct à 5 s, hypothèse H-LAB-VIS-01, délais de transaction du rôle `tia_lab`) | Chantier 2 | **Réservée le 2026-12-07** ; `down_revision = "0005"` ; schéma soumis à la coordination avant écriture ; numéros non appliqués réordonnables par accord si `0005` n'est pas prête |
-| 0007 | — | à réserver | Libre |
+| 0003 | Type d'environnement de la base et déclencheurs de provenance (ADR 0034 § 3 et § 7) | Coordination | **Fusionnée (PR n°21) et appliquée à `traderia_dev` le 2026-12-07 en `OPERATIONAL`** (choix du propriétaire : base destinée aux observations XM de démonstration ; aucune autorisation de trading réel). Onze tables gardées ; `tia.costs` hors garde (la dépense d'un appel de modèle est réelle quelle que soit la provenance des entrées) |
+| 0004 | Journal persistant des budgets de requêtes du courtier (`BudgetJournal`, futur Broker Compliance Engine) | Chantier 1 | **En développement** (branche propre depuis `main`, `down_revision = "0003"`) ; schéma revu le 2026-12-07 (`docs/reports/2026-12-07-chantier-1-proposition-0004.md`) : bail avec jeton de génération vérifié par la fonction de réservation, plafonds en table écrite par `tia_ops`, rétention de 14 jours calendaires (plancher 24 h), purge par fonction seulement, aucune réserve locale de secours ; verrous consultatifs préfixés `broker:` |
+| 0005 | Grand livre des budgets d'IA et journal des appels de modèles (ADR 0037) | Chantier 3 | **Schéma revu le 2026-12-07** (`docs/reports/2026-12-07-chantier-3-proposition-0005.md`, demandes : plafonds en ajout seul avec empreinte de la configuration et refus par défaut, plafonds à 0 tant que les appels payants sont interdits, colonne typée générée `lab.experiments.model_budget_usd` avec l'accord du chantier 2, `tia.model_calls` hors garde d'environnement par une liste d'exemptions explicite, règlement tardif `FENCED` conservé, verrous préfixés `model:`) ; numéro provisoire ; réservation écrite avant l'appel (réservation non régularisée au redémarrage = imputée entière), fonction de réservation atomique (verrous consultatifs triés, même modèle que `0004`), plafonds en table, journal des appels en ajout seul et sans contenu, colonnes `lab_experiment_id` et `model_call_id` sur `tia.costs`, rôle propre à la passerelle ; schéma soumis à la coordination avant écriture |
+| 0006 | Marques de visibilité après validation de transaction pour `knowledge_revisions` et `regime_states` (deux tables typées en ajout seul, `lab.knowledge_visibility` et `lab.regime_visibility`). **Preuve de visibilité effective** demandée par le propriétaire le 2026-12-07 : barrière de validation par verrou consultatif (espace à deux entiers) ; l'écriture prend le verrou partagé dans le déclencheur différé avant de dater `visible_from`, le lecteur prend le verrou exclusif dans une transaction courte et lit la borne `L`, puis lit dans une transaction ultérieure ; un verrou de transaction n'est libéré qu'après que la validation est visible. La marge de 5 s reste une garde complémentaire contre un recul d'horloge (H-LAB-VIS-01), pas la preuve. `lock_timeout` des deux côtés (refus sûr). Tests : transactions concurrentes, longues, annulées, instantané `REPEATABLE READ` antérieur, écrivain en file derrière la barrière, détenteur bloqué | Chantier 2 | **En développement** contre `"0003"` ; numéro provisoire |
+| 0007 | Stockage des sources en quarantaine (jalon 3.2) | Chantier 3 | Demandée ; schéma à soumettre |
 
 Toute autre migration (vue d'agrégats des files pour `tia_ui`, tables du chantier 1 aux jalons 1.5 à 1.10) prend le
 numéro libre suivant au moment de sa réservation ; la chaîne Alembic reste linéaire.
@@ -135,8 +148,8 @@ Le développement n'attend pas l'application ; l'application suit strictement la
 | --- | --- | --- | --- |
 | Contrats v2 (ADR 0034, 0036) | Aucun : pas de changement de schéma | — | — |
 | `0002` (chantier 2) | `0001` appliquée | À chaque test d'intégration | Après fusion de la PR 2.2 : sauvegarde vérifiée, `alembic upgrade 0002`, contrôle (tables, déclencheurs, droits), puis expositions `DECLARED` de `research/sim_v2` et `sim_v3` par l'outil du registre |
-| `0003` (coordination) | `0002` appliquée et contrats v2 fusionnés | Dès sa PR (montée et descente) | Après `0002` sur cette base : sauvegarde vérifiée, choix explicite du type (`SIMULATION` pour `traderia_dev`, qui ne contient que des données de test), `alembic upgrade 0003`, contrôle ; refus exposé si une ligne contredit le type |
-| `0004` et suivantes | La précédente | — | Même procédure |
+| `0003` (coordination) | `0002` appliquée et contrats v2 fusionnés | Dès sa PR (montée et descente) | **Faite le 2026-12-07** : contrôle préalable (tables gardées vides, seules lignes avec provenance : 2 expositions `EXTERNAL_HISTORICAL` du schéma `lab`, hors garde), sauvegarde `traderia_dev-20261207T161354Z` restaurée dans `traderia_restore_pre0003` et comparée (révision, tables, déclencheurs, lignes, empreinte), `traderia db migrate --environment-kind OPERATIONAL`, contrôle (type, 11 gardes, droits, refus de modification du type par le rôle propriétaire) |
+| `0004` et suivantes | La précédente, dans l'ordre réel d'arrivée sur `main` | À chaque PR, sur bases jetables `SIMULATION` et `OPERATIONAL` | Même procédure, après fusion |
 
 Une migration déjà appliquée dans un environnement persistant n'est jamais modifiée : une correction est une nouvelle
 migration. La CI applique toute la chaîne sur une base vide à chaque PR.
@@ -148,6 +161,27 @@ environnements opérationnel et simulé), `0004` (journal des budgets de requêt
 base égale à la précédente. Aucun service opérationnel de collecte ni de qualification n'est activé avant la mise en
 place et la vérification des protections de provenance (`0003` appliquée, type d'environnement lu par les services,
 reçu de provenance du connecteur).
+
+### Séparation des fichiers Parquet et garde d'espace disque (2026-12-07)
+
+Les contraintes PostgreSQL ne protègent pas les fichiers. Demande du propriétaire, conception du chantier 1 acceptée
+par la coordination, livrée dans la PR du jalon 1.5 :
+
+- marqueur `<racine>/ENVIRONMENT.json` (type, date, empreinte), créé une seule fois par `MarketStore.initialize_root`,
+  jamais réécrit ; empreinte contre l'accident, pas contre un adversaire ;
+- `MarketStore(racine, horloge, kind=…)` refuse une racine sans marqueur, un type différent, et toute ligne dont la
+  provenance ne correspond pas au type (`OPERATIONAL` : `XM_DEMO` seulement, reçu exigé ; `SIMULATION` : `SIMULATED`
+  seulement ; `EXTERNAL_HISTORICAL` réservé au laboratoire) ; sans type, le magasin est en lecture seule ;
+- registre de couverture et manifestes sous la même racine marquée ;
+- au démarrage du collecteur, le type de la base (`check_startup`) doit égaler celui du marqueur ;
+- deux racines configurées distinctes et non imbriquées : opérationnelle `D:\TraderIA-Data\market` (D: réservé aux
+  données financières et aux sauvegardes, décision du propriétaire du 2026-12-07), simulée ailleurs ;
+- `DiskGuard` (`storage/disk.py`) : plancher d'espace libre (20 Go par défaut sur D:) vérifié avant chaque lot
+  d'écriture et chaque compactage (sortie estimée comprise), erreur typée et journal ; réutilisé avant chaque
+  sauvegarde.
+
+Les catalogues du laboratoire gardent leurs propres racines (jeu de données et version), ouvertes en lecture seule
+par le magasin de marché.
 
 ## 5. Interfaces critiques entre le contrôle et l'IA
 
