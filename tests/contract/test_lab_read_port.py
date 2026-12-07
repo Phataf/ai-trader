@@ -1,8 +1,9 @@
 """Interface de lecture du laboratoire (``LabReadPort``, ADR 0037) : référence de conformité ``InMemoryLabReader``.
 
 Toute implémentation (lecture PostgreSQL du chantier 2) doit se comporter ainsi : une révision n'est visible qu'une
-fois enregistrée (``recorded_at``), aucune connaissance rétroactive, filtres par nature d'affirmation et par étiquette,
-états de régime utilisables à l'instant, du plus récent au plus ancien.
+fois enregistrée (``recorded_at``) et sa transaction validée (``visible_from``), aucune connaissance rétroactive,
+filtres par nature d'affirmation et par étiquette, états de régime utilisables à l'instant, du plus récent au plus
+ancien, lecture refusée dans la marge de visibilité (``VISIBILITY_MARGIN``) qui précède l'heure de la base.
 """
 
 from __future__ import annotations
@@ -14,12 +15,23 @@ from uuid import uuid4
 import pytest
 
 from traderia.core.contracts.lab import KnowledgeEntry, RegimeState
-from traderia.core.ports import InMemoryLabReader, LabReadPort
+from traderia.core.ports import (
+    VISIBILITY_MARGIN,
+    FixedClock,
+    InMemoryLabReader,
+    LabReadPort,
+    LiveReadTooRecentError,
+)
 
 pytestmark = pytest.mark.contract
 
 T0 = datetime(2026, 11, 2, 9, 0, tzinfo=UTC)
 H = timedelta(hours=1)
+LATER = T0 + 24 * H  # heure de la base des lectures ci-dessous : toutes bien avant la marge
+
+
+def reader_at(now: datetime = LATER) -> InMemoryLabReader:
+    return InMemoryLabReader(clock=FixedClock(now))
 
 
 def knowledge(**over: Any) -> KnowledgeEntry:
@@ -68,12 +80,12 @@ def regime(**over: Any) -> RegimeState:
 
 
 def test_in_memory_reader_satisfies_the_port() -> None:
-    reader: LabReadPort = InMemoryLabReader()
+    reader: LabReadPort = reader_at()
     assert reader.knowledge_as_of(T0) == {}
 
 
 def test_revision_is_invisible_before_it_is_recorded() -> None:
-    reader = InMemoryLabReader()
+    reader = reader_at()
     first = knowledge()
     second = first.model_copy(update={"revision": 2, "updated_at": T0 + H, "status": "DECAYED"})
     reader.add_knowledge(first, recorded_at=T0)
@@ -85,11 +97,11 @@ def test_revision_is_invisible_before_it_is_recorded() -> None:
 
 def test_revision_cannot_be_recorded_before_its_update() -> None:
     with pytest.raises(ValueError, match="enregistrée"):
-        InMemoryLabReader().add_knowledge(knowledge(), recorded_at=T0 - H)
+        reader_at().add_knowledge(knowledge(), recorded_at=T0 - H)
 
 
 def test_knowledge_is_filtered_by_claim_and_tags() -> None:
-    reader = InMemoryLabReader()
+    reader = reader_at()
     technical = knowledge()
     synthetic = knowledge(claim="SYNTHETIC", tags=("costs",))
     for entry in (technical, synthetic):
@@ -100,7 +112,7 @@ def test_knowledge_is_filtered_by_claim_and_tags() -> None:
 
 
 def test_regime_states_are_usable_at_the_instant_and_most_recent_first() -> None:
-    reader = InMemoryLabReader()
+    reader = reader_at()
     old = regime()
     new = regime(as_of=T0 + H, available_at=T0 + H + timedelta(seconds=30), valid_until=T0 + 5 * H)
     future = regime(as_of=T0 + 3 * H, available_at=T0 + 3 * H, valid_until=T0 + 6 * H)
@@ -114,7 +126,7 @@ def test_regime_states_are_usable_at_the_instant_and_most_recent_first() -> None
 
 
 def test_published_regime_recorded_after_the_instant_is_invisible() -> None:
-    reader = InMemoryLabReader()
+    reader = reader_at()
     late = regime()  # publié à T0 + 30 s, mais enregistré trois heures plus tard
     reader.add_regime(late, recorded_at=T0 + 3 * H)
     assert late.usable_at(T0 + H)
@@ -123,7 +135,7 @@ def test_published_regime_recorded_after_the_instant_is_invisible() -> None:
 
 
 def test_recomputed_regime_is_never_served_before_its_recording() -> None:
-    reader = InMemoryLabReader()
+    reader = reader_at()
     recomputed = regime(available_at=T0 + 10 * H, valid_until=T0 + 12 * H)  # recalculé après coup pour as_of = T0
     reader.add_regime(recomputed, recorded_at=T0 + 10 * H)
     assert recomputed.usable_at(T0 + H)  # admis par le contrat, pour les reconstructions internes au laboratoire
@@ -134,4 +146,33 @@ def test_recomputed_regime_is_never_served_before_its_recording() -> None:
 def test_regime_cannot_be_recorded_before_its_publication() -> None:
     state = regime()
     with pytest.raises(ValueError, match="publication"):
-        InMemoryLabReader().add_regime(state, recorded_at=T0)
+        reader_at().add_regime(state, recorded_at=T0)
+
+
+def test_row_recorded_but_not_yet_visible_is_invisible() -> None:
+    reader = reader_at()
+    entry = knowledge()
+    state = regime()
+    # enregistrées à t, mais leur transaction n'est validée qu'une heure plus tard (transaction longue)
+    reader.add_knowledge(entry, recorded_at=T0, visible_from=T0 + H)
+    reader.add_regime(state, recorded_at=state.available_at, visible_from=T0 + H)
+    assert reader.knowledge_as_of(T0 + timedelta(minutes=30)) == {}
+    assert reader.regime_states(T0 + timedelta(minutes=30), scope="SYMBOL", timeframe="H1", symbol="XAUUSD") == ()
+    assert set(reader.knowledge_as_of(T0 + H)) == {entry.knowledge_id}
+    assert reader.regime_states(T0 + H, scope="SYMBOL", timeframe="H1", symbol="XAUUSD") == (state,)
+
+
+def test_a_row_is_never_visible_before_it_is_recorded() -> None:
+    with pytest.raises(ValueError, match="visible"):
+        reader_at().add_knowledge(knowledge(), recorded_at=T0, visible_from=T0 - H)
+
+
+def test_live_read_inside_the_visibility_margin_is_refused() -> None:
+    reader = reader_at(T0)
+    reader.add_knowledge(knowledge(created_at=T0 - H, updated_at=T0 - H), recorded_at=T0 - H)
+    assert reader.knowledge_as_of(T0 - VISIBILITY_MARGIN) != {}  # à la limite : admis
+    for instant in (T0 - VISIBILITY_MARGIN + timedelta(microseconds=1), T0, T0 + H):
+        with pytest.raises(LiveReadTooRecentError):
+            reader.knowledge_as_of(instant)
+        with pytest.raises(LiveReadTooRecentError):
+            reader.regime_states(instant, scope="SYMBOL", timeframe="H1", symbol="XAUUSD")
