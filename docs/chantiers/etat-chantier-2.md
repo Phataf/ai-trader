@@ -8,12 +8,18 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-2-research-lab.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-lab` |
-| Branche en cours | `lot2/jalon-2.3`, depuis `origin/main` `f0f460a`, `main` fusionnée après la PR #21 (`c24b6ea`) |
-| PR en cours | PR 2.3 (moteur de backtest et migration `0006`), ouverte le 2026-12-07 ; **fusion par le propriétaire** |
-| Jalon en cours | 2.3 — moteur de backtest événementiel (`traderia.lab.backtest`), plan validé le 2026-12-07 |
-| Prochain point d'arrêt | Revue de la PR 2.3 (coordination : noyau ; chantier 3 : conformité) et fusion par le propriétaire ; renumérotation de `0006` si `0004` ou `0005` arrive avant ; plan 2.4 (`docs/lab/jalon-2.4-plan.md`) soumis au propriétaire, aucun code avant validation |
+| Branche en cours | `lot2/jalon-2.4`, depuis `origin/main` `d7c780a` (PR #23 et #24 fusionnées) |
+| PR en cours | aucune ; PR 2.3 (#23) fusionnée par le propriétaire le 2026-12-07 |
+| Jalon en cours | 2.4 — validation statistique (`traderia.lab.validation`), plan validé par le propriétaire le 2026-12-07 (`docs/lab/jalon-2.4-plan.md`) |
+| Prochain point d'arrêt | Migration du déclencheur des preuves (incrément 7) : schéma soumis à la coordination avant écriture, tests PostgreSQL dans un créneau ; puis PR 2.4, fusion par le propriétaire |
 
 ## Fait
+
+- 2026-12-07 : PR 2.3 (#23) fusionnée par le propriétaire. Plan 2.4 validé : bibliothèque standard, vérifiée contre
+  des références publiées (petits échantillons, probabilités extrêmes), `scipy` seulement par une PR dédiée si elle
+  apporte plus de fiabilité ; reproduction à l'identique de `theory_grid.csv` et `sample_sizes.csv`, jeux
+  `SIMULATED` identifiés pour le reste ; tous les essais conservés ; une conclusion historique ne remplace jamais la
+  qualification prospective sur XM ; contrôle `_UNMARKED` à optimiser sans baisser ses garanties.
 
 - 2026-12-06 : contrats `lab` stabilisés selon le propriétaire et la coordination, puis complétés des points 5 et 6
   de l'ADR 0035 : segments scellés identifiés par leur contenu (`SealedSegment`, `segments_overlap`,
