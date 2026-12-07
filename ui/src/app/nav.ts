@@ -1,0 +1,155 @@
+import {
+  ChartCandlestick,
+  Component,
+  Cpu,
+  FileSignature,
+  FlaskConical,
+  GitCompareArrows,
+  LayoutDashboard,
+  type LucideIcon,
+  MessagesSquare,
+  Newspaper,
+  Receipt,
+  ScrollText,
+  Server,
+  ShieldAlert,
+  SlidersHorizontal,
+  Workflow,
+} from "lucide-react";
+import type { Messages } from "@/i18n/fr";
+
+export type NavKey = Exclude<keyof Messages["nav"], "groups" | "more" | "collapse" | "expand" | "mainNav">;
+export type GroupKey = keyof Messages["nav"]["groups"];
+
+export interface NavItem {
+  key: NavKey;
+  path: string;
+  icon: LucideIcon;
+  group: GroupKey;
+  /** Shown in the phone tab bar. */
+  mobile?: boolean;
+  /** Words matched by the command palette. */
+  keywords: string;
+}
+
+export const NAV: NavItem[] = [
+  {
+    key: "overview",
+    path: "/",
+    icon: LayoutDashboard,
+    group: "supervision",
+    mobile: true,
+    keywords: "accueil tableau de bord état services alertes",
+  },
+  {
+    key: "traders",
+    path: "/traders",
+    icon: GitCompareArrows,
+    group: "trading",
+    mobile: true,
+    keywords: "comparaison a b c campagne équité",
+  },
+  {
+    key: "trading",
+    path: "/trading",
+    icon: ChartCandlestick,
+    group: "trading",
+    keywords: "positions ordres transactions performances registre graphique",
+  },
+  {
+    key: "decisions",
+    path: "/decisions",
+    icon: Workflow,
+    group: "decisions",
+    mobile: true,
+    keywords: "justification chaîne de contrôle refus preuves",
+  },
+  {
+    key: "conversation",
+    path: "/conversation",
+    icon: MessagesSquare,
+    group: "decisions",
+    mobile: true,
+    keywords: "agent chat question trader ia",
+  },
+  {
+    key: "intelligence",
+    path: "/intelligence",
+    icon: Newspaper,
+    group: "intelligence",
+    keywords: "actualités calendrier sources régimes",
+  },
+  {
+    key: "models",
+    path: "/models",
+    icon: Cpu,
+    group: "intelligence",
+    keywords: "modèles fournisseurs ia budget",
+  },
+  {
+    key: "lab",
+    path: "/lab",
+    icon: FlaskConical,
+    group: "research",
+    keywords: "laboratoire expériences stratégies connaissances",
+  },
+  {
+    key: "risk",
+    path: "/risk",
+    icon: ShieldAlert,
+    group: "governance",
+    keywords: "risques incidents limites budget de perte",
+  },
+  {
+    key: "mandates",
+    path: "/mandates",
+    icon: FileSignature,
+    group: "governance",
+    keywords: "mandats autorisations brouillons signature",
+  },
+  {
+    key: "costs",
+    path: "/costs",
+    icon: Receipt,
+    group: "governance",
+    keywords: "coûts abonnements comptabilité",
+  },
+  {
+    key: "audit",
+    path: "/audit",
+    icon: ScrollText,
+    group: "governance",
+    keywords: "journal audit empreintes",
+  },
+  {
+    key: "system",
+    path: "/system",
+    icon: Server,
+    group: "system",
+    keywords: "services intégrité points de contrôle",
+  },
+  {
+    key: "settings",
+    path: "/settings",
+    icon: SlidersHorizontal,
+    group: "system",
+    keywords: "préférences thème densité couleurs",
+  },
+  {
+    key: "designSystem",
+    path: "/design-system",
+    icon: Component,
+    group: "system",
+    keywords: "composants tokens",
+  },
+];
+
+export const GROUP_ORDER: GroupKey[] = [
+  "supervision",
+  "trading",
+  "decisions",
+  "intelligence",
+  "research",
+  "governance",
+  "system",
+];

@@ -1,0 +1,164 @@
+.origin {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-s);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  cursor: help;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+.origin:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.origin[data-origin="SIMULATED"] {
+  color: var(--env-sim);
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--env-sim) 14%, transparent) 0 3px,
+    transparent 3px 6px
+  );
+}
+.origin[data-origin="EXTERNAL_HISTORICAL"] {
+  color: var(--text-2);
+}
+.origin[data-origin="XM_DEMO"] {
+  color: var(--env-demo);
+}
+.origin[data-origin="XM_REAL"] {
+  color: var(--env-real);
+}
+
+.tooltip {
+  max-width: 280px;
+  padding: 6px 10px;
+  border-radius: var(--radius-m);
+  background: var(--surface-3);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  box-shadow: var(--shadow-pop);
+  border: 1px solid var(--line-strong);
+  transform-origin: var(--trigger-anchor-point);
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+.tooltip[data-entering],
+.tooltip[data-exiting] {
+  opacity: 0;
+  transform: scale(0.97);
+}
+.tooltip svg {
+  display: block;
+  fill: var(--surface-3);
+  stroke: var(--line-strong);
+}
+.tooltip[data-placement="bottom"] svg {
+  transform: rotate(180deg);
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.status[data-tone="ok"] {
+  color: var(--good);
+}
+.status[data-tone="degraded"],
+.status[data-tone="warning"] {
+  color: var(--warning);
+}
+.status[data-tone="down"],
+.status[data-tone="critical"] {
+  color: var(--critical);
+}
+.status[data-tone="pending"],
+.status[data-tone="info"] {
+  color: var(--text-2);
+}
+
+.trader {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.traderMark {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  color: var(--text-inverse);
+  background: var(--series);
+}
+.trader[data-trader="trader-a"] {
+  --series: var(--series-a);
+}
+.trader[data-trader="trader-b"] {
+  --series: var(--series-b);
+}
+.trader[data-trader="trader-c"] {
+  --series: var(--series-c);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-s);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+.tag[data-tone="accent"] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.tag[data-tone="good"] {
+  background: color-mix(in srgb, var(--good) 14%, transparent);
+  color: var(--good);
+}
+.tag[data-tone="warning"] {
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+  color: var(--warning);
+}
+.tag[data-tone="critical"] {
+  background: color-mix(in srgb, var(--critical) 14%, transparent);
+  color: var(--critical);
+}
+.tag[data-tone="muted"] {
+  background: transparent;
+  border: 1px solid var(--line-strong);
+}
+
+.untrusted {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 5px;
+  height: 18px;
+  border-radius: var(--radius-s);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  color: var(--warning);
+  border: 1px dashed currentColor;
+}

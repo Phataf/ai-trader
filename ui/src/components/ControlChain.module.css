@@ -1,0 +1,104 @@
+.chain {
+  --node: 18px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chain[data-compact] {
+  --node: 12px;
+  display: inline-grid;
+  grid-template-columns: repeat(5, 18px);
+  vertical-align: middle;
+}
+
+.station {
+  position: relative;
+  display: grid;
+  grid-template-rows: var(--node) auto;
+  row-gap: 8px;
+  --tone: var(--line-strong);
+}
+.station[data-state="passed"] {
+  --tone: var(--good);
+}
+.station[data-state="reduced"] {
+  --tone: var(--warning);
+}
+.station[data-state="refused"] {
+  --tone: var(--critical);
+}
+.station[data-state="pending"] {
+  --tone: var(--warning);
+}
+
+.node {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: var(--node);
+  height: var(--node);
+  border-radius: 50%;
+  border: 2px solid var(--tone);
+  background: var(--surface);
+  color: var(--tone);
+}
+.station[data-state="passed"] .node,
+.station[data-state="refused"] .node {
+  background: var(--tone);
+  color: var(--surface);
+}
+.chain[data-compact] .node svg {
+  display: none;
+}
+.station[data-state="skipped"] .node {
+  border-style: dashed;
+  color: var(--text-3);
+}
+
+.segment {
+  position: absolute;
+  top: calc(var(--node) / 2 - 1px);
+  left: var(--node);
+  right: 0;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--line-strong) 0 3px, transparent 3px 6px);
+}
+.segment[data-reached] {
+  background: var(--good);
+}
+.chain[data-compact] .segment {
+  left: var(--node);
+  right: -6px;
+}
+
+.label {
+  display: grid;
+  gap: 1px;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text);
+  padding-right: 6px;
+}
+.stateText {
+  font-weight: 400;
+  color: var(--text-3);
+}
+.station[data-state="refused"] .stateText {
+  color: var(--critical);
+}
+
+.pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+@media (max-width: 560px) {
+  .chain:not([data-compact]) .label {
+    font-size: var(--fs-2xs);
+  }
+}

@@ -1,0 +1,61 @@
+.detailTitle {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.titleCell {
+  display: grid;
+  gap: 1px;
+  min-width: 18ch;
+  white-space: normal;
+}
+.titleCell :global(.faint) {
+  font-size: var(--fs-2xs);
+}
+.inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.footNote {
+  padding: 10px var(--panel-p);
+  border-top: 1px solid var(--line);
+}
+.knowledgeMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.interval {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+.axis {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+.zero {
+  stroke: var(--text-3);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.ci {
+  stroke: var(--series-a);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.mean {
+  fill: var(--series-a);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.tick {
+  fill: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}

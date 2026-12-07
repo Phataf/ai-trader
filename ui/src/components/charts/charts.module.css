@@ -1,0 +1,87 @@
+.figure {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.canvas {
+  width: 100%;
+  min-width: 0;
+}
+.readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  min-height: 20px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.readoutTime {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+.readoutRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.readoutRow strong {
+  font-weight: 500;
+  color: var(--text);
+}
+.readoutHint {
+  color: var(--text-3);
+}
+.swatch {
+  width: 10px;
+  height: 2px;
+  border-radius: 1px;
+}
+.spark {
+  display: block;
+  overflow: visible;
+}
+.bars {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.baseline {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+.tick {
+  font-size: 10px;
+  fill: var(--text-3);
+  font-family: var(--font-sans);
+}
+.barGroup {
+  outline: none;
+  cursor: default;
+}
+.barGroup rect:not(.hit) {
+  transition: opacity var(--dur-fast) ease;
+}
+.bars:has(.barGroup[data-active]) .barGroup:not([data-active]) rect:not(.hit) {
+  opacity: 0.45;
+}
+.barGroup:focus-visible .hit {
+  stroke: var(--focus);
+  stroke-width: 2;
+}
+.hit {
+  fill: transparent;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

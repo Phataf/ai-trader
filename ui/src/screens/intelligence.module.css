@@ -1,0 +1,139 @@
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px var(--panel-p);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-sunken);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.banner svg {
+  flex: none;
+  color: var(--warning);
+}
+.news {
+  display: grid;
+  gap: 4px;
+  padding: 12px var(--panel-p);
+  border-bottom: 1px solid var(--line);
+}
+.news:last-child {
+  border-bottom: 0;
+}
+.newsHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+}
+.newsTags {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.newsTitle {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.symbols {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.symbol {
+  padding: 1px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  color: var(--text-2);
+  text-decoration: none;
+  transition: background-color var(--dur-fast) ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .symbol:hover {
+    background: var(--surface-hover);
+  }
+}
+.symbol[aria-current="true"] {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.symbol:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.regime {
+  display: grid;
+  gap: 4px;
+}
+.regimeLabel {
+  display: inline-flex;
+  gap: 8px;
+}
+.regimeMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+}
+
+.rights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-width: 420px;
+}
+.right {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+  text-decoration: line-through;
+  text-decoration-color: var(--line-strong);
+}
+.right[data-granted] {
+  color: var(--text-2);
+  text-decoration: none;
+}
+.right[data-granted] svg {
+  color: var(--good);
+}
+.sourceName,
+.contribution {
+  display: grid;
+  gap: 1px;
+}
+.sourceName :global(.faint),
+.contribution :global(.faint) {
+  font-size: var(--fs-2xs);
+}
+.wrap {
+  display: block;
+  min-width: 12ch;
+  white-space: normal;
+}
+.values {
+  display: grid;
+  justify-items: end;
+  font-size: var(--fs-2xs);
+}
+.values strong {
+  font-size: var(--fs-table);
+}
+.footNote {
+  padding: 10px var(--panel-p);
+  border-top: 1px solid var(--line);
+}
