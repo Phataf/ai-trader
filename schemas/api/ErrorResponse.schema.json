@@ -1,0 +1,22 @@
+{
+  "additionalProperties": false,
+  "description": "Réponse d'erreur : un code fixe, jamais le texte d'une exception.",
+  "properties": {
+    "error": {
+      "enum": [
+        "not_found",
+        "method_not_allowed",
+        "forbidden_origin",
+        "bad_request",
+        "internal"
+      ],
+      "title": "Error",
+      "type": "string"
+    }
+  },
+  "required": [
+    "error"
+  ],
+  "title": "ErrorResponse",
+  "type": "object"
+}

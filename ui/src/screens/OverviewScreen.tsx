@@ -5,11 +5,12 @@ import { ControlChain } from "@/components/ControlChain";
 import { Sparkline } from "@/components/charts/SvgCharts";
 import { Amount, Percent, Time } from "@/components/Figures";
 import { EmptyState, Loaded, Meter, PageHeader, Panel, PendingAction } from "@/components/Panel";
-import { useOverview } from "@/data/hooks";
+import { useDataSource, useOverview } from "@/data/hooks";
 import type { DataOrigin, Overview, TraderSummary } from "@/domain/types";
 import { useI18n } from "@/i18n";
 import { formatAmount, toNumberForGeometry } from "@/lib/decimal";
 import { formatElapsed } from "@/lib/time";
+import { HealthOverview } from "./HealthOverview";
 import s from "./screens.module.css";
 
 const SERIES_VAR = {
@@ -154,7 +155,7 @@ function PriorityStrip({ o, meta }: { o: Overview; meta: { data_origin: DataOrig
   );
 }
 
-export function OverviewScreen() {
+function MockOverview() {
   const { m } = useI18n();
   const query = useOverview();
 
@@ -341,4 +342,10 @@ export function OverviewScreen() {
       </Loaded>
     </>
   );
+}
+
+/** Mock mode shows the marked mock-ups; operational mode reads the API only, never both (see `src/data/mode.ts`). */
+export function OverviewScreen() {
+  const { info } = useDataSource();
+  return info.mock ? <MockOverview /> : <HealthOverview />;
 }

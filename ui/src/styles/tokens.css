@@ -168,3 +168,6 @@
 :root[data-env="REAL"] {
   --env: var(--env-real);
 }
+:root[data-env="UNKNOWN"] {
+  --env: var(--text-2);
+}

@@ -335,3 +335,7 @@ app.add_typer(db_app, name="db")
 from traderia.cli.lab import lab_app  # noqa: E402 - registre du laboratoire (chantier 2, jalon 2.2)
 
 app.add_typer(lab_app, name="lab")
+
+from traderia.cli.api import api_app  # noqa: E402 - API de lecture de l'interface (chantier 4, jalon 4.2)
+
+app.add_typer(api_app, name="api")
