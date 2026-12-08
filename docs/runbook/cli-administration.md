@@ -101,3 +101,20 @@ uv run traderia models list --registry config\models\registry.yaml
   de connaissance, prix et repli.
 - Les clés des fournisseurs se saisissent avec `traderia vault set <secret_ref>`. Le registre ne contient que leur nom.
 - Exemples : `config/models/*.example.yaml`. Fonctionnement : `docs/intelligence/passerelle-modeles.md`.
+
+### Autorisation de dépense d'IA (intégrité, phase 1)
+
+```powershell
+uv run traderia models authorization --authorization config\modelsuthorization.yaml
+```
+
+- Vérifie l'autorisation comme au déploiement, **hors ligne**, sans base ni réseau. Le contrôle est **fermé** :
+  autorisation absente, illisible, non conforme, datée dans le futur, modifiée pendant la vérification ou **positive**
+  → refus, code de sortie 1. Modifier le YAML seul ne permet jamais une dépense : une autorisation positive exigera la
+  signature du propriétaire (ADR 0039, proposée).
+- Affiche le montant, la date de décision et l'empreinte SHA-256, et la compare à `--previous-sha256` (empreinte du
+  dernier déploiement) quand elle est fournie.
+- Le déploiement des plafonds en base (`deploy_caps`, rôle `tia_ops`) applique la même vérification avant toute
+  écriture et inscrit l'empreinte du fichier vérifié.
+- Limite : ce contrôle ne protège pas d'un administrateur du poste qui modifierait le code ou écrirait en base avec les
+  droits de `tia_ops`. L'historique des plafonds en garde la trace, sans l'empêcher.

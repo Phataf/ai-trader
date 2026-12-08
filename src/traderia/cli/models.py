@@ -11,12 +11,15 @@ from typing import Annotated
 import typer
 
 from traderia.config import ConfigError
+from traderia.core.ports import SystemClock
+from traderia.models_gateway.caps import verify_authorization
 from traderia.models_gateway.config import check, load_budget_policy, load_registry
 
 models_app = typer.Typer(no_args_is_help=True, help="Registre des modèles d'IA et budgets (hors ligne).")
 
 REGISTRY = Path("config/models/registry.yaml")
 BUDGET = Path("config/models/budget.yaml")
+AUTHORIZATION = Path("config/models/authorization.yaml")
 
 
 @models_app.command("list")
@@ -54,3 +57,20 @@ def models_check(
     if any(f.level == "refus" for f in findings):
         raise typer.Exit(1)
     typer.echo("Registre et budgets cohérents.")
+
+
+@models_app.command("authorization")
+def models_authorization(
+    authorization: Annotated[Path, typer.Option(help="Autorisation de dépense d'IA.")] = AUTHORIZATION,
+    previous_sha256: Annotated[
+        str | None, typer.Option("--previous-sha256", help="Empreinte du dernier déploiement, pour la comparaison.")
+    ] = None,
+) -> None:
+    """Vérifie l'autorisation comme au déploiement (fermée) ; code 1 si elle est refusée. Hors ligne, sans base."""
+    try:
+        report = verify_authorization(authorization, today=SystemClock().now().date(), previous_sha256=previous_sha256)
+    except ConfigError as exc:
+        typer.echo(f"Refus : {exc}", err=True)
+        raise typer.Exit(1) from exc
+    for line in report.lines():
+        typer.echo(line)
