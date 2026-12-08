@@ -3,7 +3,7 @@ refuse dès qu'une pièce manque, est périmée ou incohérente."""
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import uuid4
@@ -26,6 +26,7 @@ from traderia.core.contracts import (
     KillSwitchState,
     LossBudget,
     ManagementAction,
+    ManagementReason,
     MandateLedgerState,
     RiskLimits,
     StrategyHorizon,
@@ -485,7 +486,10 @@ def test_multi_day_horizons_are_refused_when_weekend_holding_is_not_allowed(
     horizon: StrategyHorizon, weekend_allowed: bool, passed: bool
 ) -> None:
     holding = HoldingRules(weekend_positions_allowed=weekend_allowed)
-    result = rules.check_weekend(horizon=horizon, holding=holding)
+    wednesday = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
+    result = rules.check_weekend(
+        horizon=horizon, holding=holding, now=wednesday, settings=SETTINGS, server_offset_seconds=7200
+    )
     assert result.rule_id == rules.RULE_WEEKEND
     assert result.passed is passed
 
@@ -538,3 +542,97 @@ def test_max_holding_deadline() -> None:
     assert rules.holding_expired(opened_at=opened, now=NOW, holding=HoldingRules(max_holding_days=1))
     assert not rules.holding_expired(opened_at=opened, now=NOW, holding=HoldingRules(max_holding_days=3))
     assert not rules.holding_expired(opened_at=opened, now=NOW, holding=HoldingRules())
+
+
+# --- heure limite du vendredi (H-XM-SESSION-FRI-CUTOFF) ------------------------------------------------------------
+
+FRIDAY = datetime(2026, 12, 11, tzinfo=UTC)
+NO_WEEKEND = HoldingRules()  # weekend_positions_allowed = False
+
+
+def test_friday_cutoff_is_a_named_bounded_hypothesis() -> None:
+    assert rules.FRIDAY_CUTOFF_HYPOTHESIS == "H-XM-SESSION-FRI-CUTOFF"
+    assert SETTINGS.friday_cutoff_utc_minute == 18 * 60  # prudent : au moins deux heures avant la clôture supposée
+    assert RiskSettings(friday_cutoff_utc_minute=None).friday_cutoff_utc_minute is None  # inconnue
+    for bad in (11 * 60 + 59, 20 * 60 + 1):
+        with pytest.raises(ValueError, match="hors bornes"):
+            RiskSettings(friday_cutoff_utc_minute=bad)
+
+
+def _weekend(
+    now: datetime, *, settings: RiskSettings = SETTINGS, offset: int | None = 7200, holding: HoldingRules = NO_WEEKEND
+) -> CheckResult:
+    return rules.check_weekend(
+        horizon=StrategyHorizon.INTRADAY, holding=holding, now=now, settings=settings, server_offset_seconds=offset
+    )
+
+
+def test_entries_are_refused_after_the_friday_cutoff_and_over_the_weekend() -> None:
+    _passed(_weekend(FRIDAY + timedelta(hours=17, minutes=59)), rules.RULE_WEEKEND)
+    _refused(_weekend(FRIDAY + timedelta(hours=18)), rules.RULE_WEEKEND)
+    _refused(_weekend(FRIDAY + timedelta(days=1, hours=10)), rules.RULE_WEEKEND)  # samedi
+    _refused(_weekend(FRIDAY + timedelta(days=2, hours=22)), rules.RULE_WEEKEND)  # dimanche
+    _passed(_weekend(FRIDAY + timedelta(days=3, hours=1)), rules.RULE_WEEKEND)  # lundi
+    weekend_ok = HoldingRules(weekend_positions_allowed=True)
+    _passed(_weekend(FRIDAY + timedelta(hours=20), holding=weekend_ok), rules.RULE_WEEKEND)
+
+
+def test_unknown_cutoff_or_server_offset_refuses_every_friday_entry() -> None:
+    morning = FRIDAY + timedelta(hours=8)
+    _refused(_weekend(morning, settings=RiskSettings(friday_cutoff_utc_minute=None)), rules.RULE_WEEKEND)
+    _refused(_weekend(morning, offset=None), rules.RULE_WEEKEND)
+    # un autre jour, l'inconnue ne bloque rien
+    _passed(_weekend(FRIDAY - timedelta(days=1), offset=None), rules.RULE_WEEKEND)
+
+
+def test_open_positions_are_due_for_a_holding_rule_close_from_the_cutoff() -> None:
+    def due(
+        now: datetime, settings: RiskSettings = SETTINGS, offset: int | None = 7200, holding: HoldingRules = NO_WEEKEND
+    ) -> bool:
+        return rules.weekend_close_due(now=now, holding=holding, settings=settings, server_offset_seconds=offset)
+
+    assert not due(FRIDAY + timedelta(hours=17, minutes=59))
+    assert due(FRIDAY + timedelta(hours=18))
+    assert due(FRIDAY + timedelta(days=1))
+    assert not due(FRIDAY + timedelta(days=3))
+    assert not due(FRIDAY + timedelta(hours=20), holding=HoldingRules(weekend_positions_allowed=True))
+    # inconnue le vendredi : la fermeture (réduction de risque) est due, jamais une prise de risque
+    assert due(FRIDAY + timedelta(hours=8), settings=RiskSettings(friday_cutoff_utc_minute=None))
+    assert due(FRIDAY + timedelta(hours=8), offset=None)
+
+
+# --- réduction de risque -------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        ManagementReason.KILL_SWITCH,
+        ManagementReason.RISK_ENGINE,
+        ManagementReason.MISSING_STOP,
+        ManagementReason.HOLDING_RULE,
+    ],
+)
+def test_protective_reasons_are_risk_reductions(reason: ManagementReason) -> None:
+    assert rules.is_risk_reduction(reason=reason, unrealized_pnl=Decimal("5"))
+    assert rules.is_risk_reduction(reason=reason, unrealized_pnl=None)
+
+
+def test_a_strategy_close_reduces_risk_only_at_an_unrealized_loss() -> None:
+    assert rules.is_risk_reduction(reason=ManagementReason.INTENT, unrealized_pnl=Decimal("-0.01"))
+    assert not rules.is_risk_reduction(reason=ManagementReason.INTENT, unrealized_pnl=Decimal("0"))
+    assert not rules.is_risk_reduction(reason=ManagementReason.INTENT, unrealized_pnl=Decimal("3"))
+    assert not rules.is_risk_reduction(reason=ManagementReason.INTENT, unrealized_pnl=None)
+
+
+def test_profit_taking_before_min_holding_is_refused_with_its_reason() -> None:
+    reduction = rules.is_risk_reduction(reason=ManagementReason.INTENT, unrealized_pnl=Decimal("3"))
+    result = rules.check_min_holding(
+        action=ManagementAction.CLOSE,
+        risk_reduction=reduction,
+        opened_at=NOW - timedelta(seconds=30),
+        now=NOW,
+        holding=HoldingRules(),
+    )
+    _refused(result, rules.RULE_MIN_HOLDING)
+    assert "détention minimale" in result.detail
