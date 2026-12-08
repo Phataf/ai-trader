@@ -6,8 +6,8 @@ au plus ``command_ttl_seconds`` et jamais plus que son intention ; son commentai
 (réconciliation) ; elle est signée par la clé active du trousseau HMAC. Tout écart lève ``CommandRefusedError`` :
 aucune commande, donc aucun ordre.
 
-L'usage unique des décisions (une décision, une commande) et l'anti-rejeu s'appuient sur ``storage/db/records.py``
-(tables en ajout seul de la migration 0001), câblé dans la partie de l'incrément 3 qui demande la base.
+L'usage unique des décisions (une décision, une commande) et l'anti-rejeu sont dans ``control/issuance.py``, par
+``storage/db/records.py`` (tables en ajout seul de la migration 0001).
 """
 
 from __future__ import annotations

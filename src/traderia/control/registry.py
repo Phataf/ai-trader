@@ -153,6 +153,12 @@ class DocumentRegistry[D: Mandate | GlobalLossBudget]:
     def active(self, doc_id: str, now: datetime) -> D | None:
         return self._in_force(self.entries(), doc_id, now)
 
+    def in_force(self, now: datetime) -> list[D]:
+        """Documents en vigueur à ``now``, un par identifiant, dans l'ordre des identifiants."""
+        entries = self.entries()
+        found = (self._in_force(entries, doc_id, now) for doc_id in sorted({e.doc_id for e in entries}))
+        return [document for document in found if document is not None]
+
     # --- enregistrement ---------------------------------------------------------------------------------------------
 
     def register(
