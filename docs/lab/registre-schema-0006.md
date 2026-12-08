@@ -125,6 +125,11 @@ et des régimes (`knowledge_refusals`, `regime_refusals`) deviendra un déclench
 Bases jetables seulement (`pg_db.child`, `pg_db.scratch`), jamais `traderia_dev`. Marge réelle de 5 s, jamais
 raccourcie.
 
+Les attentes de la marge se règlent sur l'**horloge de la base** (`wait_for_db_clock`, échéance bornée), jamais sur
+une durée mesurée côté client : la barrière lit `L` par `clock_timestamp()` sur le serveur, et un écart d'horloge entre
+l'hôte et le conteneur rendait le test (d) intermittent (refus à 4,9998 s, 2026-12-08). Marge, barrière, erreurs et
+égalité avec le rejeu inchangées.
+
 | Test | Fichier | Ce qu'il prouve |
 | --- | --- | --- |
 | conformité partagée | `integration/test_lab_visibility.py` | mêmes règles que `InMemoryLabReader` : révision invisible avant sa marque, filtres, régimes ordonnés, recalculé jamais servi tôt, refus dans la marge |
