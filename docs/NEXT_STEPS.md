@@ -1,7 +1,7 @@
 # Prochaines étapes
 
-Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-07 en fin de journée (PR n°19 à n°21
-fusionnées, `0003` appliquée en `OPERATIONAL`, MT5 et comptes de démo A, B et C).
+Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-07 au soir (PR n°19 à n°24
+fusionnées, `0003` et `0006` appliquées en `OPERATIONAL`, MT5 et comptes de démo A, B et C).
 Les étapes propres à chaque chantier sont dans `docs/chantiers/etat-chantier-N.md`.
 
 ## Point d'arrêt en cours : première connexion Python en lecture seule au compte A
@@ -10,8 +10,8 @@ Prérequis, dans l'ordre (aucune connexion avant le feu vert explicite de la coo
 
 1. **Propriétaire** : désactiver les serveurs MCP internes (§3 ci-dessous). La coordination vérifie qu'aucun
    processus n'écoute sur `127.0.0.1:22345` ni `22346` ; la garde du chantier 1 fait échouer tout test de démo sinon.
-2. **Propriétaire** : mot de passe investisseur du compte A (de préférence) saisi au coffre sous `xm-demo-a.password`
-   et `config/demo/accounts.yaml` rempli (§3). La coordination lance `traderia config check` sans afficher le numéro.
+2. **Propriétaire** : `config/demo/accounts.yaml` rempli (§3). **Fait** : entrée `xm-demo-a.password` présente au
+   coffre (`traderia vault check`, 2026-12-07). La coordination lance `traderia config check` sans afficher le numéro.
 3. **Chantier 1** : exécution de `tests/demo/test_mt5_readonly.py` seul (compte, terminal, liste des symboles,
    50 caractéristiques, un dernier prix), sans `order_check` ni `order_send` ; puis, sur un second feu vert, le
    script de relevé (caractéristiques des symboles pilotes, tailles minimales et de contrat, écarts, swaps, modes
@@ -23,20 +23,18 @@ Prérequis, dans l'ordre (aucune connexion avant le feu vert explicite de la coo
 
 ## En cours dans les chantiers
 
-- **Chantier 1** : jalon 1.5 (collecte) sur `FakeBroker` et bases `SIMULATION` ; marqueur d'environnement des racines
-  Parquet, garde d'espace disque, drapeau `portable`, garde des ports MCP ; `0004` en développement contre `0003`.
-- **Chantier 2** : jalon 2.3 (backtest) ; `0006` (barrière de validation, preuve de visibilité effective, tests (a) à
-  (l)) ; créneau PostgreSQL accordé.
-- **Chantier 3** : jalon 3.2 (sources financières, ADR 0038) ; `0005` à écrire selon la revue de la coordination
-  (plafonds en ajout seul, plafonds à 0 tant que les appels payants sont interdits, exemption explicite de
-  `tia.model_calls`) ; `0007` (sources en quarantaine) demandée ; aucun appel payant.
-- **Chantier 4** : jalon 4.1 ; captures de l'interface ; contrôle CI dédié à l'interface à préparer avec la
-  coordination, sans retirer ni affaiblir les quatre contrôles requis.
-- **Coordination** : vérification des statuts dans le noyau (`traderia.core.status_journal`, `StatusJournalPort`,
-  intégrité dégradée, ADR 0036 point 9) avant le jalon 1.6 ; revue des PR 1.5, 2.3, 3.2 et 4.1 ; application des
-  migrations suivantes à `traderia_dev` après fusion, dans l'ordre réel, avec la même procédure que `0003`.
-- **Ressources** : une seule suite PostgreSQL complète à la fois, réservée auprès de la coordination ; D: 245 Go
-  libres, C: 223 Go ; plancher d'espace avant toute écriture volumineuse et toute sauvegarde.
+- **Chantier 1** : jalon 1.5 ; migration des budgets du courtier rebasée en `0007` (`down_revision = "0006"`),
+  corrections de sécurité demandées (historique des plafonds, test de catalogue des fonctions `SECURITY DEFINER`,
+  matrice des rôles, `pg_temp`, entrées bornées) ; poussée et PR autorisées après ces corrections et une suite verte.
+- **Chantier 2** : jalon 2.4 (validation statistique) commencé sur `lot2/jalon-2.4` ; déclencheur des preuves soumis
+  à la coordination avant écriture.
+- **Chantier 3** : PR du 3.2 (ADR 0038) autorisée par le propriétaire, après rebase sur `main` ; migration des
+  budgets d'IA à écrire selon la revue (même liste de sécurité que la `0007`).
+- **Chantier 4** : 4.2 après votre validation visuelle des captures du 4.1 ; vue d'agrégats soumise avant écriture.
+- **Coordination** : rendre `ui` obligatoire dans l'ensemble `main-protegee` sur votre accord explicite ; vérification
+  des statuts dans le noyau (ADR 0036 point 9) avant le 1.6 ; application des migrations suivantes à `traderia_dev`
+  après fusion, dans l'ordre réel, avec la même procédure.
+- **Ressources** : une seule suite PostgreSQL complète à la fois, réservée auprès de la coordination.
 
 ## Actions du propriétaire, avec accompagnement (n'empêchent pas les développements indépendants)
 
@@ -101,7 +99,8 @@ lancée avec `/portable`, un seul terminal à la fois sur le poste.
 
 - Mode dégradé de la chaîne d'ordres (base indisponible) : à étudier aux jalons 1.6 et 1.7, limité aux opérations
   dont la réduction du risque est démontrable ; d'ici là, budget indisponible = aucun appel.
-- Bases de restauration `traderia_restore_20261207` et `traderia_restore_pre0003` : conservées pour l'instant.
+- Bases de restauration `traderia_restore_20261207`, `traderia_restore_pre0003` et `traderia_restore_pre0006` :
+  conservées pour l'instant.
 - `D:\Téléchargements\Telegram Desktop` (93 Go, grossit encore) : limiter le téléchargement automatique dans
   Telegram si vous le souhaitez ; archivage éventuel de `torrent` (153 Go) ou `FILMS EGNONTCHE` (315 Go) sur un
   support externe : votre décision, rien n'est touché.

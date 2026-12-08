@@ -2,6 +2,11 @@
 
 ## [Non publié] — contrats v2 et décisions de statut signées
 
+- PR n°22 (coordination), n°23 (jalon 2.3 : moteur de backtest, migration `0006`, barrière de validation) et n°24
+  (jalon 4.1 : squelette de l'interface, job CI `ui`) fusionnées ; `main` = `d7c780a`, CI verte (cinq jobs).
+- `0006` appliquée à `traderia_dev` après sauvegarde restaurée et comparée ; numéros 0004 et 0005 non utilisés ;
+  migration des budgets du courtier renumérotée `0007`.
+
 - PR n°19 (jalon 3.1 : contrats `models` figés, passerelle de modèles), n°20 (coordination) et n°21 (migration
   `0003`) fusionnées ; `main` = `c24b6ea`, CI verte.
 - `0003` appliquée à `traderia_dev` en `OPERATIONAL` après contrôle de provenance et sauvegarde restaurée et comparée.

@@ -1,23 +1,22 @@
 # Avancement du projet
 
 À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). Mis à jour le 2026-12-07 en
-fin de journée (PR n°19 à n°21 fusionnées ; `0003` appliquée à `traderia_dev` en `OPERATIONAL` ; MT5 installé, comptes
-de démo A, B et C créés par le propriétaire, compte A connecté dans le terminal en couverture ; aucune connexion
-Python encore faite). L'état de chaque chantier est tenu dans
+soirée (PR n°19 à n°24 fusionnées ; `0003` puis `0006` appliquées à `traderia_dev` en `OPERATIONAL` ; comptes de démo
+A, B et C créés, compte A connecté dans le terminal en couverture ; aucune connexion Python encore faite). L'état de chaque chantier est tenu dans
 `docs/chantiers/etat-chantier-N.md` ; la coordination le reporte ici.
 
 ## Où en est-on
 
 | Élément | État |
 | --- | --- |
-| Version | 0.3.0 ; jalons 1.0 à 1.3, 1.4 (PR n°14 et n°18), 2.1 (PR n°13), 2.2 (PR n°16) et **3.1 (PR n°19)** fusionnés ; coordination fusionnée (PR n°8 à n°10, n°12, n°15, n°17, **n°20, n°21**) ; `main` = `c24b6ea` |
-| CI de `main` | Verte sur `c24b6ea` (après les PR n°19, n°20 et n°21), quatre contrôles verts sur chaque PR avant fusion. Suite locale de la PR n°21 : 1356 réussis, 1 ignoré, plus la garde des étiquettes XM corrigée ensuite (3/3) ; intégration PostgreSQL : 215 réussis |
+| Version | 0.3.0 ; jalons 1.0 à 1.3, 1.4 (PR n°14 et n°18), 2.1 (PR n°13), 2.2 (PR n°16), 3.1 (PR n°19), **2.3 (PR n°23)** et **4.1 (PR n°24)** fusionnés ; coordination fusionnée (PR n°8 à n°10, n°12, n°15, n°17, n°20 à **n°22**) ; `main` = `d7c780a` |
+| CI de `main` | Verte sur `d7c780a` (cinq jobs : `quality` Linux et Windows, `integration-pg`, `secrets-scan`, et **`ui`**, ajouté par la PR n°24 et vert à son premier passage). Panne de GitHub Actions le 2026-12-07 de 19:11 à 19:58 UTC environ (aucune exécution créée) ; contrôles repassés au vert après le rétablissement. Suite rapportée par le chantier 2 avant la PR n°23 : 1644 réussis, 1 ignoré |
 | Protection de `main` | Ensemble `main-protegee` : quatre contrôles requis (`quality` Linux et Windows, `secrets-scan`, `integration-pg`), PR obligatoire, branche à jour, ni force-push ni suppression |
-| Session de coordination | Dépôt principal ; branche **`coord/suivi-2026-12-07-c`** (règle de numérotation des migrations, `0003` appliquée, constats MT5, séparation Parquet, revue de `0005`) |
-| Chantiers | **Chantier 1** : jalon 1.5 (collecte) validé et en cours ; drapeau `portable` et garde des ports MCP prêts en local ; marqueur d'environnement des racines Parquet et garde d'espace disque acceptés ; `0004` en développement contre `0003` ; première connexion en lecture seule au compte A **en attente du feu vert de la coordination**. **Chantier 2** : 2.3 (backtest) en cours ; `0006` en développement (barrière de validation, preuve de visibilité effective), créneau PostgreSQL accordé pour ses tests. **Chantier 3** : 3.1 fusionné ; cadrage du 3.2 et ADR 0038 validés par le propriétaire ; schéma `0005` revu avec demandes. **Chantier 4** : jalon 4.1 en cours (revue, captures, contrôle CI de l'interface à préparer) |
+| Session de coordination | Dépôt principal ; branche **`coord/suivi-2026-12-07-d`** (`0006` appliquée, numéros 0004 et 0005 non utilisés, revue de sécurité de la `0007`, décisions du propriétaire du soir) |
+| Chantiers | **Chantier 1** : jalon 1.5 en cours (marqueur d'environnement Parquet, garde d'espace disque, collecte incrémentale, relevé XM en lecture seule préparé) ; migration des budgets du courtier rebasée en `0007`, corrections de sécurité en cours ; première connexion en lecture seule au compte A en attente des prérequis. **Chantier 2** : 2.3 fusionné ; **2.4 validé par le propriétaire et commencé** (bibliothèque standard, reproduction hors FTMO). **Chantier 3** : ADR 0038 validée ; poussée et PR du 3.2 autorisées ; migration des budgets d'IA à écrire. **Chantier 4** : 4.1 fusionné ; plan 4.2 validé sur le principe, démarrage après votre validation visuelle des captures |
 | Visibilité | Dépôt **public**. Cible : GitHub Pro, puis dépôt privé ; aucun changement sans confirmation du propriétaire |
-| PostgreSQL 16 | Conteneur `traderia-pg16` (127.0.0.1:5434) ; **`traderia_dev` en révision `0003`, type `OPERATIONAL`, depuis le 2026-12-07** (contrôle de provenance préalable : tables gardées vides ; sauvegarde `D:\TraderIA-Sauvegardes\pg\traderia_dev-20261207T161354Z`, restaurée et comparée dans `traderia_restore_pre0003`) ; `traderia_restore_20261207` et `traderia_restore_pre0003` conservées jusqu'à votre décision ; suite : migrations dans l'ordre réel d'arrivée sur `main` (`COORDINATION.md` § 4) |
-| Prochain point d'arrêt | Désactivation des serveurs MCP internes de MT5 et MetaEditor par le propriétaire, coffre-fort (`xm-demo-a.password`, mot de passe investisseur de préférence) et `config/demo/accounts.yaml` remplis par le propriétaire, puis feu vert de la coordination au chantier 1 pour la première connexion Python en lecture seule au compte A ; PR des jalons 1.5, 2.3 (avec `0006`), 3.2 (avec `0005`) et 4.1 |
+| PostgreSQL 16 | Conteneur `traderia-pg16` (127.0.0.1:5434) ; **`traderia_dev` en révision `0006`, type `OPERATIONAL`, depuis le 2026-12-07** (sauvegarde `D:\TraderIA-Sauvegardes\pg\traderia_dev-20261207T210718Z` restaurée et comparée dans `traderia_restore_pre0006` ; `synchronous_commit = on` et barrière de validation vérifiés) ; bases de restauration `traderia_restore_20261207`, `traderia_restore_pre0003` et `traderia_restore_pre0006` conservées jusqu'à votre décision |
+| Prochain point d'arrêt | Serveur MCP interne du terminal encore actif (`127.0.0.1:22346`, constat du 2026-12-07 à 21:10 UTC) et `config/demo/accounts.yaml` absent ; entrée `xm-demo-a.password` présente au coffre. Puis feu vert de la coordination au chantier 1 pour la première connexion en lecture seule ; contrôle `ui` à rendre obligatoire avec votre accord explicite ; PR de la `0007` et du 3.2 |
 | WSL2 | **Réglages validés appliqués le 2026-12-06** (6 Go, 4 processeurs, 2 Go d'échange, récupération graduelle) ; données PostgreSQL vérifiées identiques ; retour arrière : `install-poste-dev.md` §4 |
 | ADR récentes | 0031 à 0035 acceptées ; 0035 amendée le 2026-12-07 (§ 2.7) ; **0034 précisée le 2026-12-07** (§ 4 : exécution simulée d'un backtest) ; **0036** acceptée, points 6 à 8 et **point 9** (intégrité dégradée) ; **0037** (gel de `models`) dans la PR n°19 |
 
@@ -33,9 +32,9 @@ Python encore faite). L'état de chaque chantier est tenu dans
 | 1.3 Port courtier, double de test, provenance | **Fusionné (PR n°11, `81ec0c9`)** ; contrôles intégrés vérifiés sur `main` |
 | 1.4 Connecteur MT5 | **Fusionné** : partie A (PR n°14), partie B (PR n°18, `f0f460a`) ; première connexion en lecture seule au compte A autorisée par le propriétaire le 2026-12-07, après vérification des prérequis |
 | 1.5 à 1.12 | Chantier 1 (worktree `tia-lot1`, `lot1/jalon-1.5`) ; plan du 1.5 (collecte) présenté au propriétaire |
-| Lot 2 (2.1 à 2.8) | Chantier 2 (worktree `tia-lab`) ; **2.1 et 2.2 fusionnés** (PR n°13 et n°16 ; `0002` appliquée) ; plan du 2.3 validé |
+| Lot 2 (2.1 à 2.8) | Chantier 2 (worktree `tia-lab`) ; 2.1, 2.2 et **2.3 fusionnés** (PR n°13, n°16, n°23 ; `0002` et `0006` appliquées) ; **2.4 en cours** (`lot2/jalon-2.4`) |
 | Lot 3 (3.1 à 3.8) | Chantier 3 (worktree `tia-intelligence`) ; **3.1 fusionné (PR n°19)** ; cadrage du 3.2 (sources financières) et ADR 0038 validés par le propriétaire ; `0005` (budgets d'IA) revue |
-| Lot 4 (4.1 à 4.7) | Chantier 4 (`lot4/jalon-4.1`, worktree `tia-interface`) ; démarrage progressif |
+| Lot 4 (4.1 à 4.7) | Chantier 4 (worktree `tia-interface`) ; **4.1 fusionné (PR n°24)**, captures hors du dépôt ; plan 4.2 validé sur le principe (API locale en lecture seule, rôle dédié, aucune route d'écriture, aucun identifiant du courtier exposé) |
 | Lots 5 à 8 | Après les portes ; attribution : `docs/chantiers/COORDINATION.md` §1 |
 
 ## Décisions du propriétaire consignées
@@ -273,6 +272,19 @@ Python encore faite). L'état de chaque chantier est tenu dans
     nécessaire ; serveurs MCP internes à désactiver par une méthode officielle ;
   - D: réservé aux données financières et aux sauvegardes, protections contre la saturation ; aucun fichier personnel
     supprimé, déplacé ni compressé ; `traderia_restore_20261207` conservée.
+
+- 2026-12-07 (soir), décisions du propriétaire :
+  - PR n°22, n°23 et n°24 fusionnées par le propriétaire après les quatre contrôles verts (et sa revue UX/UI pour la
+    n°24) ;
+  - contrôle `ui` obligatoire **sur le principe**, après son premier passage réussi et la vérification de son
+    fonctionnement ;
+  - jalon 2.4 : bibliothèque standard Python avec tests d'exactitude contre des références publiées (PR dédiée si
+    SciPy devient nécessaire) ; reproduction limitée aux simulations indépendantes des données FTMO ; plan 2.4 et
+    exigences complémentaires validés ;
+  - migrations intégrées selon leur ordre réel de fusion, sans imposer les numéros provisoires ; `0006` appliquée
+    après sauvegarde, restauration vérifiée et contrôle des hypothèses de visibilité ;
+  - ADR 0038 validée définitivement ; chantier 3 autorisé à pousser et ouvrir sa PR ;
+  - plan 4.2 validé sur le principe ; intégration conditionnée à la validation du 4.1.
 
 ## Résultats de vérification réellement exécutés (poste Windows, 2026-12-06)
 
