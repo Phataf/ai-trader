@@ -125,13 +125,14 @@ def test_settings_defaults_and_bounds() -> None:
         RiskSettings(news_min_importance="NONE")
     with pytest.raises(ValueError, match="hors bornes"):
         RiskSettings(news_min_importance="CRITICAL")
-    for bad in (
+    out_of_bounds: tuple[dict[str, Any], ...] = (
         {"price_max_age_seconds": 0},
         {"price_max_age_seconds": 61},
         {"integrity_max_age_hours": 27},
         {"calendar_max_age_hours": 49},
         {"clock_skew_seconds": 11},
-    ):
+    )
+    for bad in out_of_bounds:
         with pytest.raises(ValueError, match="hors bornes"):
             RiskSettings(**bad)
 

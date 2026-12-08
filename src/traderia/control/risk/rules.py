@@ -24,9 +24,11 @@ from traderia.core.contracts import (
     KillSwitchLevel,
     KillSwitchState,
     LossBudget,
+    ManagementAction,
     Mandate,
     MandateLedgerState,
     RiskLimits,
+    StrategyHorizon,
     StrategyRef,
     SymbolSpec,
     Tick,
@@ -60,6 +62,9 @@ RULE_MAX_POSITIONS: Final = "risk.ledger.max_positions"
 RULE_TRADES_PER_DAY: Final = "risk.ledger.trades_per_day"
 RULE_LOSS_PAUSE: Final = "risk.ledger.loss_pause"
 RULE_OPEN_RISK: Final = "risk.ledger.open_risk"
+RULE_HORIZON: Final = "risk.holding.horizon"
+RULE_WEEKEND: Final = "risk.holding.weekend"
+RULE_MIN_HOLDING: Final = "risk.holding.min_holding"
 
 ENTRY_RULE_IDS: Final = (
     RULE_MANDATE_IN_FORCE,
@@ -82,14 +87,21 @@ ENTRY_RULE_IDS: Final = (
     RULE_TRADES_PER_DAY,
     RULE_LOSS_PAUSE,
     RULE_OPEN_RISK,
+    RULE_HORIZON,
+    RULE_WEEKEND,
 )
+MANAGEMENT_RULE_IDS: Final = (RULE_MIN_HOLDING,)
 
 # Hypothèse nommée (docs/runbook/xm-facts.md) : référence du spread par symbole, à mesurer en démo. Tant qu'elle
 # n'est pas mesurée, toute entrée est refusée (réponse de la coordination à la question 4).
 SPREAD_REFERENCE_HYPOTHESIS: Final = "H-XM-LIM-SPREAD-REF"
-# Importance des annonces qui ouvrent une fenêtre d'exclusion. HIGH seulement : choix provisoire, à confirmer par le
-# propriétaire avec la règle du calendrier (question 3).
-BLACKOUT_IMPORTANCE: Final = frozenset({"HIGH"})
+# Rang des importances du calendrier MetaTrader. NONE signifie « non renseignée » : elle est traitée comme inconnue,
+# donc bloquante dans la fenêtre. Le seuil est un réglage borné (RiskSettings.news_min_importance), PROVISOIRE : le
+# propriétaire le fixera avec la règle du calendrier (question 3).
+IMPORTANCE_RANK: Final = {"NONE": 0, "LOW": 1, "MODERATE": 2, "HIGH": 3}
+NEWS_THRESHOLDS: Final = frozenset({"LOW", "MODERATE", "HIGH"})
+MULTI_DAY_HORIZONS: Final = frozenset({StrategyHorizon.SWING, StrategyHorizon.POSITION})
+CLOSING_ACTIONS: Final = frozenset({ManagementAction.CLOSE, ManagementAction.PARTIAL_CLOSE})
 ENTRY_STATUSES: Final = frozenset({ValidationStatus.DEMO_ADMITTED, ValidationStatus.OFFENSIVE_QUALIFIED})
 
 
@@ -102,8 +114,11 @@ class RiskSettings:
     integrity_max_age_hours: int = 26
     calendar_max_age_hours: int = 24
     clock_skew_seconds: int = 2
+    news_min_importance: str = "MODERATE"  # provisoire (question 3) ; MODERATE est le « MEDIUM » du calendrier MT5
 
     def __post_init__(self) -> None:
+        if self.news_min_importance not in NEWS_THRESHOLDS:
+            raise ValueError(f"news_min_importance={self.news_min_importance} hors bornes {sorted(NEWS_THRESHOLDS)}")
         bounds = {
             "price_max_age_seconds": (1, 60),
             "integrity_max_age_hours": (1, 26),
@@ -316,15 +331,33 @@ def check_calendar(
     if not fresh.passed:
         return fresh
     currencies = {spec.currency_base, spec.currency_profit, spec.currency_margin}
-    window = timedelta(minutes=holding.news_blackout_minutes)
+    if "" in currencies:
+        return _no(RULE_CALENDAR, "devises du symbole inconnues : fenêtre d'annonces incalculable")
+    refusal = _blackout_refusal(
+        events,
+        currencies=currencies,
+        window=timedelta(minutes=holding.news_blackout_minutes),
+        threshold=IMPORTANCE_RANK[settings.news_min_importance],
+        now=now,
+    )
+    return _ok(RULE_CALENDAR) if refusal is None else _no(RULE_CALENDAR, refusal)
+
+
+def _blackout_refusal(
+    events: Iterable[CalendarEvent], *, currencies: set[str], window: timedelta, threshold: int, now: datetime
+) -> str | None:
     for item in events:
-        if (
-            item.importance in BLACKOUT_IMPORTANCE
-            and item.currency in currencies
-            and abs(item.time_utc - now) <= window
-        ):
-            return _no(RULE_CALENDAR, f"fenêtre d'exclusion : annonce {item.currency} importante")
-    return _ok(RULE_CALENDAR)
+        if abs(item.time_utc - now) > window:
+            continue
+        if not item.currency:
+            return "annonce sans devise dans la fenêtre d'exclusion"
+        if item.currency not in currencies:
+            continue
+        if item.importance == "NONE":
+            return f"annonce {item.currency} d'importance inconnue dans la fenêtre d'exclusion"
+        if IMPORTANCE_RANK[item.importance] >= threshold:
+            return f"fenêtre d'exclusion : annonce {item.currency} {item.importance}"
+    return None
 
 
 # --- registre virtuel -----------------------------------------------------------------------------------------------
@@ -390,3 +423,64 @@ def check_open_risk(*, ledger: MandateLedgerState, limits: RiskLimits) -> CheckR
     if open_risk_room(ledger=ledger, limits=limits) <= ZERO:
         return _no(RULE_OPEN_RISK, "risque ouvert déjà au plafond du mandat")
     return _ok(RULE_OPEN_RISK)
+
+
+# --- détention -------------------------------------------------------------------------------------------------------
+
+
+def check_horizon(
+    *, source: StrategyRef, registered_horizon: StrategyHorizon | None, holding: HoldingRules
+) -> CheckResult:
+    """L'horizon déclaré par l'émetteur n'est jamais cru seul : il doit égaler celui du registre, puis être permis."""
+    if registered_horizon is None:
+        return _no(RULE_HORIZON, "horizon enregistré de la stratégie inconnu")
+    if source.horizon is not registered_horizon:
+        return _no(RULE_HORIZON, "horizon déclaré différent de l'horizon enregistré")
+    if source.horizon not in holding.allowed_horizons:
+        return _no(RULE_HORIZON, f"horizon {source.horizon.value} non permis par le mandat")
+    return _ok(RULE_HORIZON)
+
+
+def check_weekend(*, horizon: StrategyHorizon, holding: HoldingRules) -> CheckResult:
+    """Sans détention le week-end, un horizon de plusieurs jours, ou une détention maximale d'au moins un jour, est
+    refusé : la position pourrait franchir le week-end. La fermeture des positions intrajournalières avant la clôture
+    du vendredi relève de la gestion (``HOLDING_RULE``), pas de cette règle."""
+    if holding.weekend_positions_allowed:
+        return _ok(RULE_WEEKEND)
+    if horizon in MULTI_DAY_HORIZONS:
+        return _no(RULE_WEEKEND, f"horizon {horizon.value} sans détention permise le week-end")
+    if holding.max_holding_days is not None and holding.max_holding_days >= 1:
+        return _no(RULE_WEEKEND, "détention maximale d'au moins un jour sans détention permise le week-end")
+    return _ok(RULE_WEEKEND)
+
+
+def check_min_holding(
+    *,
+    action: ManagementAction,
+    risk_reduction: bool,
+    opened_at: datetime | None,
+    now: datetime,
+    holding: HoldingRules,
+) -> CheckResult:
+    """Gestion : une fermeture avant ``min_holding_seconds`` ne passe que comme réduction de risque, et n'est alors
+    jamais refusée. Rapprocher un stop ou annuler un ordre en attente n'est pas retenu par cette règle."""
+    if action not in CLOSING_ACTIONS or risk_reduction:
+        return _ok(RULE_MIN_HOLDING)
+    if opened_at is None:
+        return _no(RULE_MIN_HOLDING, "heure d'ouverture inconnue : seule une réduction de risque peut fermer")
+    if now - opened_at < timedelta(seconds=holding.min_holding_seconds):
+        return _no(RULE_MIN_HOLDING, "fermeture avant la détention minimale hors réduction de risque")
+    return _ok(RULE_MIN_HOLDING)
+
+
+def holding_deadline(*, opened_at: datetime, holding: HoldingRules) -> datetime | None:
+    """Échéance de détention du mandat (``None`` : règle de la stratégie)."""
+    if holding.max_holding_days is None:
+        return None
+    return opened_at + timedelta(days=holding.max_holding_days)
+
+
+def holding_expired(*, opened_at: datetime, now: datetime, holding: HoldingRules) -> bool:
+    """Échéance atteinte : la gestion émet une fermeture ``HOLDING_RULE`` (réduction de risque)."""
+    deadline = holding_deadline(opened_at=opened_at, holding=holding)
+    return deadline is not None and now >= deadline
