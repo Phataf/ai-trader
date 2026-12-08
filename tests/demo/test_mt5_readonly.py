@@ -7,7 +7,9 @@ Périmètre (décision du propriétaire du 2026-12-08), dans UNE session vérifi
 
 1. identité et mode du compte sous son alias (jamais le numéro ni le nom du titulaire) : démo, serveur, devise, levier
    comparé à la valeur attendue de ``config/demo/accounts.yaml`` (écart : arrêt, jamais de correction), mode de marge,
-   niveaux d'appel et de stop-out, droits (trading du compte, experts, ordres en attente au plus) ; type de compte
+   niveaux d'appel et de stop-out, droits (trading du compte, experts, ordres en attente au plus) ; droits de
+   négociation actifs juste après ``account_info`` (mot de passe maître probable) : arrêt avant toute autre lecture,
+   sinon ``account_password_kind = INVESTOR_EVIDENCED`` (``tests/demo/readonly_preflight.py``) ; type de compte
    (Ultra Low ou Standard) : non exposé par le paquet Python, rapporté comme NON VÉRIFIABLE ;
 2. terminal, lu EN PREMIER : version, liaison ; bouton « Algo Trading » relevé, jamais modifié, et arrêt s'il est
    actif (précondition du propriétaire) ;
@@ -41,6 +43,7 @@ from typing import Any
 import pytest
 
 from tests.demo.conftest import ACCOUNTS, REPORTS
+from tests.demo.readonly_preflight import preflight
 from traderia.core.contracts.enums import DataOrigin
 from traderia.core.ports import BrokerSymbolError, BrokerSymbolInfo
 from traderia.mt5.accounts import load_demo_accounts
@@ -135,13 +138,8 @@ def test_bounded_readonly_first_connection(demo_broker: Mt5Broker, demo_account_
     ]
 
     expected = load_demo_accounts(ACCOUNTS)[demo_account_ref]
-    terminal = journal("terminal_info", broker.terminal_info)  # en premier : précondition du propriétaire
-    assert terminal.connected, "terminal non relié : arrêt"
-    assert not terminal.trade_allowed, "Algo Trading actif : arrêt"
-    account = journal("account_info", broker.account_info)
-    assert account.trade_mode_raw == 0, "compte non démo : arrêt"
-    assert account.leverage == expected.expected_leverage, "levier différent de la valeur attendue : arrêt"
-    assert account.server == expected.server, "serveur différent de la configuration : arrêt"
+    checked = preflight(broker, expected, journal)  # terminal, droits de négociation, démo, levier, serveur
+    terminal, account = checked.terminal, checked.account
     if account.trade_expert:
         uncertainties.append("trade_expert vrai : droit accordé par le serveur au compte, pas un réglage du terminal")
 
@@ -195,6 +193,7 @@ def test_bounded_readonly_first_connection(demo_broker: Mt5Broker, demo_account_
                 "limit_orders": account.limit_orders,
             },
             "account_type": "NOT_VERIFIABLE_BY_API",
+            "account_password_kind": checked.account_password_kind,
         },
         "terminal": {"build": terminal.build, "connected": terminal.connected, "algo_trading": terminal.trade_allowed},
         "positions": len(positions),
