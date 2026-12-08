@@ -22,7 +22,7 @@ des données (``BacktestRequest``), un registre injecté, aucun effet hors du re
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -31,6 +31,7 @@ from uuid import UUID
 
 from pydantic import JsonValue
 
+from traderia.core.contracts import Bar
 from traderia.core.contracts.lab import (
     CostScenarioResult,
     ExperimentResult,
@@ -44,6 +45,9 @@ from traderia.lab.data import DatasetCatalog
 from traderia.lab.registry import DataExposure, InstrumentRef, ResearchRun, spec_digest
 from traderia.lab.registry.canonical import unsigned_sha256
 from traderia.lab.registry.reproducibility import reproducibility_record
+from traderia.lab.validation.config import BoundThresholds
+from traderia.lab.validation.errors import ValidationRuleError
+from traderia.lab.validation.primary import primary_test_outcome
 
 from .costs import RunScenario, scenarios
 from .engine import BacktestEngine, SizingPolicy
@@ -61,7 +65,7 @@ from .instruments import (
     execution_costs_status,
     is_xm_history,
 )
-from .metrics import summarize, trade_count, write_journal
+from .metrics import r_values, summarize, trade_count, write_journal
 from .records import RunOutcome
 from .strategy import StrategyFactory
 
@@ -243,36 +247,46 @@ def _analysis(spec: ExperimentSpec, request: BacktestRequest, extra: str) -> str
     return (text + extra)[:4000]
 
 
-def run_backtest_experiment(
-    request: BacktestRequest,
-    *,
-    recorder: ExperimentRecorder,
-    catalog: DatasetCatalog,
-    clock: Clock,
-    repository: Path,
-    journal_root: Path,
-) -> BacktestReport:
-    check_request(request)
-    if any(a.consulted_at > clock.now() for a in request.xm_measurement_absences.values()):
-        raise BacktestError("absence de mesure déclarée après l'instant de l'exécution")
-    spec = request.spec
-    start, end = read_window(spec, request.phase)
-    instruments = request.instruments
-    config: dict[str, JsonValue] = {
+def run_config(request: BacktestRequest, start: datetime, end: datetime) -> dict[str, JsonValue]:
+    """Configuration de l'exécution, comprise dans l'empreinte de reproductibilité."""
+    return {
         "engine_version": ENGINE_VERSION,
         "phase": request.phase,
         "window": [start.isoformat(), end.isoformat()],
         "execution_timeframe": request.execution_timeframe,
         "strategy": dict(request.strategy_config),
-        "instruments": {symbol: p.sha256() for symbol, p in sorted(instruments.items())},
+        "instruments": {symbol: p.sha256() for symbol, p in sorted(request.instruments.items())},
         "sizing": dict(request.sizing.as_config()),
         "xm_measurements": {symbol: unsigned_sha256(m) for symbol, m in sorted(request.xm_measurements.items())},
         "xm_measurement_absences": {
             symbol: unsigned_sha256(a) for symbol, a in sorted(request.xm_measurement_absences.items())
         },
     }
+
+
+@dataclass(frozen=True, slots=True)
+class OpenedRun:
+    reproducibility: ReproducibilityRecord
+    run: ResearchRun
+    datasets: tuple[str, ...]
+    instruments: tuple[InstrumentRef, ...]
+
+
+def open_run(
+    request: BacktestRequest,
+    *,
+    recorder: ExperimentRecorder,
+    clock: Clock,
+    repository: Path,
+    config: Mapping[str, JsonValue],
+) -> OpenedRun:
+    """Vérifie la demande, consigne l'exécution et résout la fermeture des jeux et des instruments ; rien n'est lu."""
+    check_request(request)
+    if any(a.consulted_at > clock.now() for a in request.xm_measurement_absences.values()):
+        raise BacktestError("absence de mesure déclarée après l'instant de l'exécution")
+    spec = request.spec
     reproducibility = reproducibility_record(
-        spec, repository=repository, config=config, dataset_sha256s=[ref.content_sha256 for ref in spec.datasets]
+        spec, repository=repository, config=dict(config), dataset_sha256s=[ref.content_sha256 for ref in spec.datasets]
     )
     run = ResearchRun(
         run_id=uuid7(),
@@ -286,6 +300,28 @@ def run_backtest_experiment(
     )
     recorder.start_run(run)
     datasets, refs = recorder.closure(f"{ref.dataset_id}@{ref.version}" for ref in spec.datasets)
+    return OpenedRun(reproducibility=reproducibility, run=run, datasets=datasets, instruments=refs)
+
+
+def run_backtest_experiment(
+    request: BacktestRequest,
+    *,
+    recorder: ExperimentRecorder,
+    catalog: DatasetCatalog,
+    clock: Clock,
+    repository: Path,
+    journal_root: Path,
+    bound: BoundThresholds | None = None,
+) -> BacktestReport:
+    """``bound`` : seuils de validation en vigueur à l'enregistrement (``ValidationConfig.for_registration``), pour
+    le test principal ; absents, un test qui en dépend (bootstrap) est refusé et ``p_value`` reste vide."""
+    check_request(request)
+    spec = request.spec
+    start, end = read_window(spec, request.phase)
+    opened = open_run(
+        request, recorder=recorder, clock=clock, repository=repository, config=run_config(request, start, end)
+    )
+    reproducibility, run = opened.reproducibility, opened.run
     exposure = DataExposure(
         exposure_id=uuid7(),
         exposed_at=clock.now(),
@@ -294,8 +330,8 @@ def run_backtest_experiment(
         claim=spec.claim,
         experiment_id=spec.experiment_id,
         run_id=run.run_id,
-        datasets=datasets,
-        instruments=refs,
+        datasets=opened.datasets,
+        instruments=opened.instruments,
         start=start,
         end=end,
         data_origins=spec.data_origins,
@@ -303,7 +339,7 @@ def run_backtest_experiment(
     try:
         recorder.record_exposure(exposure)  # avant toute lecture
     except Exception as error:  # exposition refusée : rien n'est lu, l'exécution est close
-        recorder.record_result(_aborted(request, reproducibility, None, clock, error), run.run_id)
+        recorder.record_result(aborted_result(request, reproducibility, None, clock, error), run.run_id)
         raise
     holdout = spec.sealed_segment() if request.phase == "CONFIRMATION" else None  # ouvert dès l'exposition
     try:
@@ -311,7 +347,7 @@ def run_backtest_experiment(
             request, catalog=catalog, clock=clock, start=start, end=end, journal_root=journal_root, run_id=run.run_id
         )
     except Exception as error:
-        recorder.record_result(_aborted(request, reproducibility, holdout, clock, error), run.run_id)
+        recorder.record_result(aborted_result(request, reproducibility, holdout, clock, error), run.run_id)
         raise
     result = _result(
         request,
@@ -322,12 +358,13 @@ def run_backtest_experiment(
         clock=clock,
         start=start,
         end=end,
+        bound=bound,
     )
     recorder.record_result(result, run.run_id)
     return BacktestReport(result=result, run=run, exposure=exposure, outcomes=outcomes)
 
 
-def _aborted(
+def aborted_result(
     request: BacktestRequest,
     reproducibility: ReproducibilityRecord,
     holdout: SealedSegment | None,
@@ -353,6 +390,20 @@ def _aborted(
     )
 
 
+def load_request_bars(
+    request: BacktestRequest, *, catalog: DatasetCatalog, clock: Clock, start: datetime, end: datetime
+) -> list[Bar]:
+    """Barres des instruments de la demande dans ``[start, end)`` ; l'exposition doit déjà être consignée."""
+    bars: list[Bar] = []
+    for ref in request.spec.datasets:
+        wanted = [symbol for symbol in ref.symbols if symbol in request.instruments]
+        if wanted:
+            bars += load_dataset_bars(catalog, ref, start=start, end=end, clock=clock, symbols=wanted)
+    if not bars:
+        raise BacktestError("aucune barre dans la fenêtre lue")
+    return bars
+
+
 def _simulate(
     request: BacktestRequest,
     *,
@@ -365,13 +416,7 @@ def _simulate(
 ) -> tuple[dict[RunScenario, RunOutcome], tuple[str, ...]]:
     spec = request.spec
     assert spec.cost_stress is not None  # noqa: S101 (vérifié par check_request)
-    bars = []
-    for ref in spec.datasets:
-        wanted = [symbol for symbol in ref.symbols if symbol in request.instruments]
-        if wanted:
-            bars += load_dataset_bars(catalog, ref, start=start, end=end, clock=clock, symbols=wanted)
-    if not bars:
-        raise BacktestError("aucune barre dans la fenêtre lue")
+    bars = load_request_bars(request, catalog=catalog, clock=clock, start=start, end=end)
     timeframes = request.strategy_factory(spec.seed).timeframes
     series = build_series(bars, timeframes)
     engine = BacktestEngine(series, request.instruments, execution_timeframe=request.execution_timeframe)
@@ -391,6 +436,28 @@ def _simulate(
         digest = write_journal(outcome.trades, target)
         artifacts.append(f"{target.relative_to(journal_root).as_posix()} sha256:{digest}")
     return outcomes, tuple(artifacts)
+
+
+def primary_test_metrics(
+    spec: ExperimentSpec, values: Sequence[float], bound: BoundThresholds | None
+) -> dict[str, JsonValue]:
+    """Test principal préenregistré sur les R du scénario ``REALISTIC``, dans l'ordre de fermeture ; un refus
+    (étude descriptive, échantillon trop petit, variance nulle, paramètres absents) laisse ``p_value`` vide."""
+    if spec.primary_test is None:
+        return {"p_value": None, "refused": "étude descriptive : aucun test principal"}
+    try:
+        outcome = primary_test_outcome(spec, values, bootstrap=None if bound is None else bound.thresholds.bootstrap)
+    except ValidationRuleError as error:
+        return {"p_value": None, "refused": str(error)}
+    return {
+        "p_value": outcome.p_value,
+        "statistic_name": outcome.statistic_name,
+        "statistic": outcome.statistic,
+        "estimate": outcome.estimate,
+        "n": outcome.n,
+        "df": outcome.df,
+        "validation_config": None if bound is None else f"{bound.version} sha256:{bound.sha256}",
+    }
 
 
 def _scenario_result(outcome: RunOutcome, summary: dict[str, JsonValue]) -> CostScenarioResult:
@@ -416,8 +483,10 @@ def _result(
     clock: Clock,
     start: datetime,
     end: datetime,
+    bound: BoundThresholds | None,
 ) -> ExperimentResult:
     spec = request.spec
+    primary = primary_test_metrics(spec, r_values(outcomes["REALISTIC"].trades), bound)
     summaries = {name: summarize(outcome) for name, outcome in outcomes.items()}
     cost_scenarios = tuple(
         _scenario_result(outcome, summaries[name]) for name, outcome in outcomes.items() if name != "GROSS"
@@ -453,7 +522,9 @@ def _result(
             symbol: f"{a.consulted_source} (consultée le {a.consulted_at.isoformat()})"
             for symbol, a in sorted(request.xm_measurement_absences.items())
         },
+        "primary_test": primary,
     }
+    p_value = primary.get("p_value")
     levels = "Brut : metrics.gross ; net : scénario REALISTIC ; coûts défavorables : SPREAD_STRESS, COST_MARKUP, "
     return ExperimentResult(
         result_id=uuid7(),
@@ -466,6 +537,7 @@ def _result(
         n_unit="TRADES",
         metrics=metrics,
         cost_scenarios=cost_scenarios,
+        p_value=p_value if isinstance(p_value, float) else None,
         opened_holdout=holdout,
         data_origins=spec.data_origins,
         reproducibility=reproducibility,

@@ -143,3 +143,61 @@ moins 0.95 ; écart minimal au témoin aléatoire 0 ; walk-forward ancré 250 / 
 Limite connue : `registered_at` est fourni par l'appelant ; une date antidatée choisirait une version plus ancienne.
 La version 1 étant la seule, aucun effet aujourd'hui ; l'horodatage par la base à l'enregistrement est proposé avec
 le schéma du déclencheur des preuves (incrément 7).
+
+## 6. Walk-forward, test principal et décision (`walkforward.py`, `primary.py`, `decision.py`, `backtest/walkforward.py`)
+
+### Walk-forward d'une stratégie (`run_walk_forward_experiment`)
+
+1. Demande vérifiée comme un backtest (préenregistrement, coûts, provenances) ; phase `EXPLORATION` seulement : un
+   walk-forward ne lit jamais le segment scellé.
+2. **Une** exposition `EXPLORATION` de toute la région de développement `[split.start, split.validation_end)`
+   consignée avant toute lecture : le calendrier des jours de trading se lit dans les barres (H-VAL-01), il faut donc
+   avoir exposé la région avant de le connaître. Une exposition refusée donne un résultat `ABORTED`, rien n'est lu.
+3. Fenêtres de `walk_forward_for_split` (embargo de fin de région compris) ; chaque fenêtre lit ses seules barres
+   `[train.start, test.end)` et ne trade que dans `[test.start, test.end)`. L'entraînement sert d'historique :
+   stratégie déterministe, paramètres préenregistrés, rien n'est ajusté (variantes : jalon 2.5).
+4. Une position compte une fois, en R net. Une position fermée par la fin des barres de la fenêtre (`END_OF_DATA`)
+   n'est pas terminée : sa détention atteint la fin du test, elle est **purgée**, jamais lue comme un résultat.
+5. Le **témoin aléatoire** (`RandomWitness`, graine de l'expérience) tourne sur les mêmes fenêtres, les mêmes barres
+   et les mêmes scénarios de coûts.
+6. Une fenêtre de test qui chevauche l'exposition antérieure d'une autre expérience de la famille, ou un usage
+   déclaré (`DECLARED`), sur un instrument commun, est comptée à part (`previously_exposed_windows`, contrôle fait
+   avant la consignation) et sort de l'échantillon vierge ; une conclusion `MARKET` est alors refusée.
+7. Résultat `COMPLETED`, `INCONCLUSIVE`, avec la **valeur p brute** du test principal sur toutes les positions hors
+   échantillon du scénario `REALISTIC` (ordre de fermeture), les scénarios majorés, les moyennes du témoin, les
+   positions purgées par bras et par scénario, l'empreinte des trades de chaque fenêtre (rejeu) et la version des
+   seuils. Un test refusé (échantillon trop petit, variance nulle) laisse `p_value` vide avec sa raison.
+
+Le backtest simple (`run_backtest_experiment`) porte aussi la valeur p brute de son test principal : c'est elle qui
+compte pour la lecture unique d'un segment scellé en confirmation.
+
+### Test principal (`primary_test_outcome`)
+
+Seule la statistique préenregistrée : `mean-r-t-test`, `paired-diff-t-test` (série de comparaison exigée),
+`block-bootstrap-mean` (paramètres des seuils en vigueur, graine de la spécification). Une statistique inconnue, ou
+privée de ses données, est refusée, jamais remplacée ; une valeur manquante est refusée, jamais retirée.
+
+### Décision sur la famille (`family_members`, `correct_family`, `decide`, `decision_result`)
+
+- Un membre par essai **enregistré** de la famille (`PgLabRegistry.family_experiments`) ; un essai sans résultat,
+  abandonné, interrompu ou futile compte avec `p = 1`.
+- **Aucune sélection a posteriori** : seul le premier résultat non invalidé d'un essai compte ; un nouveau passage
+  ne le remplace que par une invalidation consignée.
+- Sous `min_sample` observations : `INCONCLUSIVE`. Règle de futilité franchie : `FUTILE`, `NOT_SUPPORTED`.
+- `MARKET` soutenue seulement si toutes les conditions tiennent : prudence d'exécution vérifiée ou sans objet, aucune
+  donnée `SIMULATED`, scénarios majorés présents et non négatifs, témoin aléatoire battu de l'écart préenregistré,
+  PBO sous le seuil dès que plusieurs configurations ont été essayées, Sharpe dégonflé au-dessus du seuil, aucune
+  fenêtre déjà exposée. Chaque condition manquante est nommée dans les raisons.
+- Le résultat de décision cite son résultat d'exécution (`decides_result_id`), reprend ses observations et ses
+  scénarios, jamais l'ouverture d'un segment scellé.
+- `evidence_basis` : `HISTORICAL`, `SIMULATED` ou `PROSPECTIVE_XM`. Un résultat historique, même `SUPPORTED`, est
+  une conclusion de recherche (`research_conclusion_only`) : il ne satisfait jamais la porte statistique du mandat
+  (`is_qualification_evidence` faux) et n'autorise aucun trading. La porte appartient au contrôle et au propriétaire.
+
+Limite de test : la branche positive de `is_qualification_evidence` demande l'étiquette `XM_DEMO`, confinée par
+`tests/unit/test_xm_label_guard.py` à une liste fermée ; l'ajout d'un fichier relève de la revue de coordination et
+n'a pas été fait. Seules les branches négatives sont testées.
+
+Tests : `tests/unit/test_lab_backtest_walkforward.py` (de bout en bout, données `SIMULATED`, témoin aléatoire),
+`tests/unit/test_lab_validation_walkforward.py`, `tests/unit/test_lab_validation_decision.py`,
+`tests/unit/test_lab_backtest_runner.py`.

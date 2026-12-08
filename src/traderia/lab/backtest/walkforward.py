@@ -1,0 +1,417 @@
+"""Walk-forward d'une stratégie sur la région de développement (jalon 2.4, incrément 5).
+
+Ordre imposé : demande vérifiée (comme ``run_backtest_experiment``) ; exécution consignée ; **une** exposition
+``EXPLORATION`` de toute la région de développement ``[split.start, split.validation_end)`` consignée avant toute
+lecture (le calendrier des jours de trading se lit dans les barres : H-VAL-01) ; fenêtres de ``validation.splits``,
+embargo de fin de région compris, jamais sur la période du segment scellé ; chaque fenêtre lit ses seules barres
+``[train.start, test.end)`` et ne trade que dans son test ; purge ; résultat consigné, quel qu'il soit.
+
+- **Entraînement** : la stratégie est déterministe et ses paramètres sont préenregistrés ; la partie d'entraînement
+  sert d'historique (indicateurs) et n'ajuste rien. L'optimisation de variantes relève du jalon 2.5.
+- **Positions** : une position compte une fois (fermetures partielles regroupées), en R net. Une position fermée par
+  la fin des barres de la fenêtre (``END_OF_DATA``) n'est pas terminée : sa détention atteint la fin du test, elle est
+  purgée et comptée comme telle, jamais lue comme un résultat.
+- **Témoin aléatoire** : ``baseline_factory`` (``RandomWitness`` à la graine de l'expérience) est exécuté sur les
+  mêmes fenêtres, les mêmes barres et les mêmes scénarios de coûts ; sa moyenne hors échantillon est la référence de
+  ``decision.MarketEvidence``.
+- **Test principal** : sur toutes les positions hors échantillon du scénario ``REALISTIC``, dans l'ordre de leur
+  fermeture ; un test refusé (échantillon trop petit, variance nulle) donne ``p_value = None`` et sa raison.
+- **Fenêtres déjà exposées** : une fenêtre de test qui chevauche l'exposition antérieure d'une autre expérience de
+  la famille, ou un usage déclaré, est comptée à part (``previously_exposed_windows``) ; une conclusion ``MARKET`` est
+  alors refusée.
+
+Le résultat reste ``INCONCLUSIVE`` : la décision demande la famille complète (``validation.decision``). Rien ici
+n'autorise un trading ni ne qualifie une stratégie.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Final, Literal
+from uuid import UUID
+
+from pydantic import JsonValue
+
+from traderia.core.contracts import Bar
+from traderia.core.contracts.lab import CostScenarioResult, ExperimentResult, ReproducibilityRecord
+from traderia.core.ids import uuid7
+from traderia.core.ports import Clock
+from traderia.lab.data import DatasetCatalog
+from traderia.lab.registry import DataExposure
+from traderia.lab.validation.config import BoundThresholds
+from traderia.lab.validation.decision import MarketEvidence
+from traderia.lab.validation.splits import TradingCalendar, WalkForwardScheme, WalkForwardWindow, walk_forward_for_split
+from traderia.lab.validation.walkforward import WalkForwardResult, family_exposure_check, run_walk_forward
+
+from .costs import RunScenario, ScenarioCosts, scenarios
+from .engine import BacktestEngine
+from .errors import BacktestError
+from .feed import build_series
+from .metrics import trades_digest
+from .records import TradeRecord
+from .runner import (
+    EXECUTION_KIND,
+    HYPOTHESES,
+    BacktestRequest,
+    ExecutionPrudence,
+    ExperimentRecorder,
+    aborted_result,
+    execution_prudence,
+    load_request_bars,
+    open_run,
+    primary_test_metrics,
+    run_config,
+)
+from .strategy import StrategyFactory
+
+Arm = Literal["STRATEGY", "BASELINE"]
+CALENDAR_ASSUMPTION: Final = "H-VAL-01"
+WALK_FORWARD_VERSION: Final = "1.0.0"
+_STRESS: Final = ("SPREAD_STRESS", "COST_MARKUP", "COMBINED_STRESS")
+
+
+@dataclass(frozen=True, slots=True)
+class PositionObservation:
+    """Une position d'une fenêtre : détention, R net, scénario et bras (stratégie ou témoin)."""
+
+    arm: Arm
+    scenario: RunScenario
+    window: int
+    ticket: int
+    opened_at: datetime
+    closed_at: datetime
+    value: float
+    truncated: bool  # fermée par la fin des barres de la fenêtre : détention prolongée jusqu'à la fin du test
+
+
+def position_observations(
+    trades: Sequence[TradeRecord], *, arm: Arm, scenario: RunScenario, window: WalkForwardWindow
+) -> list[PositionObservation]:
+    grouped: dict[int, list[TradeRecord]] = defaultdict(list)
+    for trade in trades:
+        grouped[trade.ticket].append(trade)
+    observations = []
+    for ticket, items in grouped.items():
+        risk = sum((t.risk_money for t in items), start=items[0].risk_money * 0)
+        if risk <= 0:
+            raise BacktestError(f"position {ticket} sans risque initial : R indéfini")
+        net = sum((t.net_pnl for t in items), start=items[0].net_pnl * 0)
+        truncated = any(t.exit_reason == "END_OF_DATA" for t in items)
+        observations.append(
+            PositionObservation(
+                arm=arm,
+                scenario=scenario,
+                window=window.index,
+                ticket=ticket,
+                opened_at=min(t.opened_at for t in items),
+                closed_at=window.test.end if truncated else max(t.closed_at for t in items),
+                value=float(net / risk),
+                truncated=truncated,
+            )
+        )
+    return sorted(observations, key=lambda o: (o.closed_at, o.ticket))
+
+
+@dataclass(frozen=True, slots=True)
+class WalkForwardRequest:
+    backtest: BacktestRequest
+    scheme: WalkForwardScheme
+    baseline_factory: StrategyFactory | None = None
+    """Témoin aléatoire à la graine de l'expérience ; absent, une conclusion ``MARKET`` est refusée."""
+
+
+@dataclass(frozen=True, slots=True)
+class WalkForwardReport:
+    result: ExperimentResult
+    exposure: DataExposure
+    windows: tuple[WalkForwardWindow, ...]
+    walk_forward: WalkForwardResult[PositionObservation]
+    execution_prudence: ExecutionPrudence
+    evaluated: Mapping[tuple[Arm, RunScenario], int] = field(default_factory=dict)
+
+    def values(self, arm: Arm = "STRATEGY", scenario: RunScenario = "REALISTIC") -> list[float]:
+        """R hors échantillon, dans l'ordre de fermeture (fenêtres successives)."""
+        return oos_values(self.walk_forward, arm, scenario)
+
+
+def oos_values(
+    outcome: WalkForwardResult[PositionObservation], arm: Arm = "STRATEGY", scenario: RunScenario = "REALISTIC"
+) -> list[float]:
+    return [o.value for o in outcome.out_of_sample if (o.arm, o.scenario) == (arm, scenario)]
+
+
+def _mean(values: Sequence[float]) -> float | None:
+    return math.fsum(values) / len(values) if values else None
+
+
+class _WindowEvaluator:
+    def __init__(self, request: WalkForwardRequest, bars: Sequence[Bar]) -> None:
+        backtest = request.backtest
+        if backtest.spec.cost_stress is None:
+            raise BacktestError("scénarios de coûts majorés absents de la spécification")
+        self.request = request
+        self.bars = sorted(bars, key=lambda b: b.open_time_utc)
+        self.scenarios: tuple[ScenarioCosts, ...] = tuple(scenarios(backtest.spec.cost_stress))
+        self.evaluated: dict[tuple[Arm, RunScenario], int] = defaultdict(int)
+        self.digests: dict[str, JsonValue] = {}
+
+    def arms(self) -> list[tuple[Arm, StrategyFactory]]:
+        arms: list[tuple[Arm, StrategyFactory]] = [("STRATEGY", self.request.backtest.strategy_factory)]
+        if self.request.baseline_factory is not None:
+            arms.append(("BASELINE", self.request.baseline_factory))
+        return arms
+
+    def __call__(self, window: WalkForwardWindow) -> list[PositionObservation]:
+        backtest = self.request.backtest
+        seed = backtest.spec.seed
+        start, end = window.train.start, window.test.end
+        bars = [b for b in self.bars if start <= b.open_time_utc < end]
+        if not bars:
+            raise BacktestError(f"fenêtre {window.index} sans barre")
+        observations: list[PositionObservation] = []
+        for arm, factory in self.arms():
+            series = build_series(bars, factory(seed).timeframes)
+            engine = BacktestEngine(series, backtest.instruments, execution_timeframe=backtest.execution_timeframe)
+            for scenario in self.scenarios:
+                outcome = engine.run(
+                    factory(seed),
+                    scenario=scenario,
+                    sizing=backtest.sizing,
+                    trading_start=window.test.start,
+                    trading_end=window.test.end,
+                )
+                found = position_observations(outcome.trades, arm=arm, scenario=scenario.name, window=window)
+                self.evaluated[arm, scenario.name] += len(found)
+                self.digests[f"{window.index}:{arm}:{scenario.name}"] = trades_digest(outcome.trades)
+                observations.extend(found)
+        return observations
+
+
+def run_walk_forward_experiment(
+    request: WalkForwardRequest,
+    *,
+    recorder: ExperimentRecorder,
+    catalog: DatasetCatalog,
+    clock: Clock,
+    repository: Path,
+    bound: BoundThresholds,
+    prior_exposures: Sequence[DataExposure] = (),
+    family_experiment_ids: Sequence[UUID] = (),
+) -> WalkForwardReport:
+    """``prior_exposures`` et ``family_experiment_ids`` : lus au registre avant l'appel (expositions antérieures et
+    essais enregistrés de la famille), pour repérer les fenêtres déjà exposées."""
+    backtest = request.backtest
+    spec = backtest.spec
+    if backtest.phase != "EXPLORATION" or spec.purpose == "CONFIRMATORY":
+        raise BacktestError("le walk-forward lit la seule région de développement, jamais le segment scellé")
+    if spec.split is None:
+        raise BacktestError("un walk-forward préenregistre sa séparation chronologique")
+    sealed = spec.sealed_segment()
+    if sealed is None:  # pragma: no cover (séparation présente)
+        raise BacktestError("segment scellé introuvable")
+    start, end = spec.split.start, spec.split.validation_end
+    config: dict[str, JsonValue] = {
+        **run_config(backtest, start, end),
+        "walk_forward_version": WALK_FORWARD_VERSION,
+        "scheme": _scheme_config(request.scheme),
+        "baseline": None if request.baseline_factory is None else request.baseline_factory(spec.seed).ref.strategy_id,
+        "validation_config": f"{bound.version} sha256:{bound.sha256}",
+    }
+    opened = open_run(backtest, recorder=recorder, clock=clock, repository=repository, config=config)
+    run = opened.run
+    exposure = DataExposure(
+        exposure_id=uuid7(),
+        exposed_at=clock.now(),
+        role="EXPLORATION",
+        scope="PRICES",
+        claim=spec.claim,
+        experiment_id=spec.experiment_id,
+        run_id=run.run_id,
+        datasets=opened.datasets,
+        instruments=opened.instruments,
+        start=start,
+        end=end,
+        data_origins=spec.data_origins,
+    )
+    try:
+        recorder.record_exposure(exposure)  # avant toute lecture, calendrier compris
+    except Exception as error:
+        recorder.record_result(aborted_result(backtest, opened.reproducibility, None, clock, error), run.run_id)
+        raise
+    try:
+        bars = load_request_bars(backtest, catalog=catalog, clock=clock, start=start, end=end)
+        calendar = TradingCalendar.from_timestamps(b.open_time_utc for b in bars)
+        windows = walk_forward_for_split(spec.split, calendar, request.scheme, sealed)
+        evaluator = _WindowEvaluator(request, bars)
+        check = family_exposure_check(
+            prior_exposures,
+            experiment_id=spec.experiment_id,
+            family_experiment_ids=family_experiment_ids,
+            instruments=[ref.key for ref in opened.instruments],
+        )
+
+        def before_read(window: WalkForwardWindow) -> None:
+            if not (start <= window.train.start and window.test.end <= end):
+                raise BacktestError(f"fenêtre {window.index} hors de la région exposée")
+
+        outcome = run_walk_forward(windows, before_read=before_read, evaluate=evaluator, previously_exposed=check)
+    except Exception as error:
+        recorder.record_result(aborted_result(backtest, opened.reproducibility, None, clock, error), run.run_id)
+        raise
+    result = _result(
+        request, outcome, evaluator=evaluator, reproducibility=opened.reproducibility, clock=clock, bound=bound
+    )
+    recorder.record_result(result, run.run_id)
+    return WalkForwardReport(
+        result=result,
+        exposure=exposure,
+        windows=windows,
+        walk_forward=outcome,
+        execution_prudence=execution_prudence(backtest),
+        evaluated=dict(evaluator.evaluated),
+    )
+
+
+def _scheme_config(scheme: WalkForwardScheme) -> dict[str, JsonValue]:
+    return {
+        "mode": scheme.mode,
+        "train_trading_days": scheme.train_trading_days,
+        "test_trading_days": scheme.test_trading_days,
+        "step_trading_days": scheme.step_trading_days,
+        "embargo_trading_days": scheme.embargo_trading_days,
+    }
+
+
+def _scenario_results(
+    outcome: WalkForwardResult[PositionObservation], evaluator: _WindowEvaluator
+) -> tuple[CostScenarioResult, ...]:
+    results = []
+    for scenario in evaluator.scenarios:
+        if scenario.contract_scenario is None:
+            continue
+        values = oos_values(outcome, "STRATEGY", scenario.name)
+        results.append(
+            CostScenarioResult(
+                scenario=scenario.contract_scenario,
+                spread_multiplier=scenario.spread_multiplier,
+                cost_markup=scenario.cost_markup,
+                n_observations=len(values),
+                metrics={"mean_r": _mean(values), "total_r": math.fsum(values), "n_positions": len(values)},
+            )
+        )
+    return tuple(results)
+
+
+def _window_metrics(outcome: WalkForwardResult[PositionObservation]) -> list[JsonValue]:
+    rows: list[JsonValue] = []
+    for item in outcome.windows:
+        kept = [o for o in item.kept if (o.arm, o.scenario) == ("STRATEGY", "REALISTIC")]
+        rows.append(
+            {
+                "index": item.window.index,
+                "train": [item.window.train.start.isoformat(), item.window.train.end.isoformat()],
+                "test": [item.window.test.start.isoformat(), item.window.test.end.isoformat()],
+                "train_trading_days": item.window.train.trading_days,
+                "test_trading_days": item.window.test.trading_days,
+                "kept_realistic": len(kept),
+                "purged_all_arms_and_scenarios": item.purged,
+                "previously_exposed": item.previously_exposed,
+            }
+        )
+    return rows
+
+
+def _result(
+    request: WalkForwardRequest,
+    outcome: WalkForwardResult[PositionObservation],
+    *,
+    evaluator: _WindowEvaluator,
+    reproducibility: ReproducibilityRecord,
+    clock: Clock,
+    bound: BoundThresholds,
+) -> ExperimentResult:
+    spec = request.backtest.spec
+    realistic = oos_values(outcome)
+    primary = primary_test_metrics(spec, realistic, bound)
+    kept = {key: len(oos_values(outcome, *key)) for key in sorted(evaluator.evaluated)}
+    baseline: dict[str, JsonValue] | None = None
+    if request.baseline_factory is not None:
+        baseline = {name: _mean(oos_values(outcome, "BASELINE", name)) for name in ("REALISTIC", *_STRESS)}
+    metrics: dict[str, JsonValue] = {
+        "execution_kind": EXECUTION_KIND,
+        "market_data_origins": [origin.value for origin in spec.data_origins],
+        "phase": "EXPLORATION",
+        "hypotheses": [*HYPOTHESES, CALENDAR_ASSUMPTION],
+        "walk_forward_version": WALK_FORWARD_VERSION,
+        "scheme": _scheme_config(request.scheme),
+        "windows": _window_metrics(outcome),
+        "out_of_sample_positions": {f"{arm}:{scenario}": count for (arm, scenario), count in kept.items()},
+        "purged_positions": {
+            f"{arm}:{scenario}": evaluator.evaluated[arm, scenario] - count for (arm, scenario), count in kept.items()
+        },
+        "previously_exposed_windows": outcome.previously_exposed_windows,
+        "virgin_out_of_sample_realistic": sum(
+            1 for o in outcome.virgin_out_of_sample if (o.arm, o.scenario) == ("STRATEGY", "REALISTIC")
+        ),
+        "mean_r_realistic": _mean(realistic),
+        "random_baseline_mean_r": baseline,
+        "primary_test": primary,
+        "execution_prudence": execution_prudence(request.backtest),
+        "trades_sha256": evaluator.digests,
+        "validation_config_version": bound.version,
+        "validation_config_sha256": bound.sha256,
+        "research_conclusion_only": True,
+    }
+    p_value = primary.get("p_value")
+    return ExperimentResult(
+        result_id=uuid7(),
+        experiment_id=spec.experiment_id,
+        completed_at=clock.now(),
+        status="COMPLETED",
+        decision="INCONCLUSIVE",
+        claim=spec.claim,
+        n_observations=len(realistic),
+        n_unit="TRADES",
+        metrics=metrics,
+        cost_scenarios=_scenario_results(outcome, evaluator),
+        p_value=p_value if isinstance(p_value, float) else None,
+        data_origins=spec.data_origins,
+        reproducibility=reproducibility,
+        analysis=(
+            f"Walk-forward à exécution simulée ({EXECUTION_KIND}) sur la région de développement, "
+            f"{len(outcome.windows)} fenêtres ; positions hors échantillon seulement, purgées et sous embargo. "
+            "Mesure du passé : jamais une qualification prospective ni une autorisation de trading. Décision à "
+            "prendre sur la famille complète (validation.decision)."
+        ),
+    )
+
+
+def market_evidence(
+    report: WalkForwardReport,
+    *,
+    configurations_tested: int,
+    pbo: float | None,
+    deflated_sharpe: float | None,
+) -> MarketEvidence:
+    """Preuves de marché d'un walk-forward : moyennes hors échantillon de la stratégie (réaliste et majorées), du
+    témoin aléatoire et fenêtres déjà exposées. ``pbo`` et ``deflated_sharpe`` viennent de la famille."""
+    strategy = _mean(report.values())
+    if strategy is None:
+        raise BacktestError("aucune position hors échantillon : aucune preuve de marché")
+    stressed = {name: mean for name in _STRESS if (mean := _mean(report.values("STRATEGY", name))) is not None}
+    baseline = _mean(report.values("BASELINE", "REALISTIC"))
+    return MarketEvidence(
+        execution_prudence=report.execution_prudence,
+        stressed_means=stressed,
+        strategy_mean=strategy,
+        random_baseline_mean=baseline,
+        configurations_tested=configurations_tested,
+        pbo=pbo,
+        deflated_sharpe=deflated_sharpe,
+        previously_exposed_windows=report.walk_forward.previously_exposed_windows,
+    )
