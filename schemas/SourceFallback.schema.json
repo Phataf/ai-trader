@@ -1,0 +1,35 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "enum": [
+        "MARKET_DATA",
+        "CALENDAR",
+        "NEWS",
+        "MACRO",
+        "FUNDAMENTAL",
+        "SENTIMENT",
+        "POSITIONING",
+        "RESEARCH",
+        "SOCIAL",
+        "OFFICIAL",
+        "OTHER"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "source_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Source Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind",
+    "source_id"
+  ],
+  "title": "SourceFallback",
+  "type": "object"
+}
