@@ -16,7 +16,7 @@ from tests.contract.test_lab_contracts import REPRO, result_data
 from tests.integration.test_lab_registry_rules import ABANDON, Lab
 from tests.pg_support import PgTestDatabase
 from traderia.core.contracts.lab import ExperimentResult, ExperimentSpec
-from traderia.lab.registry import PgLabRegistry, ResearchRun
+from traderia.lab.registry import FamilyClosedError, PgLabRegistry, ResearchRun
 from traderia.lab.validation import (
     correct_family,
     decide,
@@ -97,3 +97,23 @@ def test_a_family_decision_is_recorded_with_its_own_run(world: Lab) -> None:
     assert stored.metrics["research_conclusion_only"] is True
     assert not is_qualification_evidence(stored)
     assert world.registry.open_runs(spec.experiment_id) == []
+
+
+def test_a_family_closes_after_a_confirmation_but_not_after_an_exploration(world: Lab) -> None:
+    def open_segment(spec: ExperimentSpec, role: str, start: datetime, end: datetime) -> None:
+        run = world.run(spec, at=spec.registered_at + timedelta(minutes=1))
+        world.registry.record_exposure(world.exposure(spec, run, role=role, start=start, end=end))
+
+    explored = register(world, family="wf-open")
+    open_segment(explored, "EXPLORATION", datetime(2025, 1, 1, tzinfo=UTC), datetime(2025, 3, 1, tzinfo=UTC))
+    register(world, family="wf-open")  # une exploration ne ferme pas la famille
+    assert not world.registry.family_closed("wf-open")
+
+    confirmed = register(world, family="wf-closed")
+    # période distincte de l'exploration : une confirmation ne lit jamais des données déjà explorées
+    open_segment(confirmed, "CONFIRMATION", datetime(2025, 6, 1, tzinfo=UTC), datetime(2025, 9, 1, tzinfo=UTC))
+    assert world.registry.family_closed("wf-closed")
+    with pytest.raises(FamilyClosedError, match="fermée"):
+        register(world, family="wf-closed")
+    assert [s.experiment_id for s in world.registry.family_experiments("wf-closed")] == [confirmed.experiment_id]
+    register(world, family="wf-closed-2")  # une nouvelle hypothèse ouvre une nouvelle famille
