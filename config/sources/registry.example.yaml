@@ -1,0 +1,82 @@
+# Registre des sources de données externes (ADR 0038) — EXEMPLE, aucun secret, aucune donnée personnelle.
+#
+# Copier en registry.yaml pour l'utiliser ; vérifier avec `uv run traderia sources check`.
+#
+# Toutes les sources sont CANDIDATE : le gestionnaire n'en appelle aucune. Le passage à ACTIVE suit l'autorisation
+# explicite du propriétaire, source par source, et les conditions de docs/intelligence/validation-sources.md § 3.
+# Une source ACTIVE exige : billing FREE et coût 0 (budget payant à zéro), droits prouvés (evidence, reviewed_on,
+# terms_url), quota quotidien borné.
+#
+# Droits : refus par défaut. Un droit sans preuve écrite reste faux ; aucun n'est accordé ici (fiches de droits :
+# docs/intelligence/fiches-droits-sources.md). terms_url reste vide tant que le propriétaire n'a pas vérifié la page :
+# chaque source nomme en commentaire où lire ses conditions, et `sources check` signale l'URL manquante sans la remplir.
+# Aucune URL de ce fichier ne contient de clé ni de jeton.
+#
+# secret_ref : NOM de l'entrée du coffre-fort, saisie par le propriétaire avec `traderia vault set <nom>`, jamais la
+# clé. Le contact du User-Agent de la SEC est une donnée personnelle : fourni par le propriétaire au déploiement,
+# jamais dans ce fichier.
+
+registry_version: 1
+sources:
+  # Conditions : sec.gov, « Accessing EDGAR Data » (lue le 2026-12-08, aucune clause sur la conservation ni l'IA).
+  - source_id: sec-edgar
+    name: SEC EDGAR (companyconcept)
+    kinds: [FUNDAMENTAL]
+    access: API
+    licence_kind: PUBLIC
+    billing: FREE
+    rights: {}
+    quota_per_day: 50
+    min_interval_seconds: 1  # 10 requêtes par seconde au plus (officiel) ; 1 par seconde proposé
+    status: CANDIDATE
+
+  # Conditions : cftc.gov, pages Commitments of Traders et portail publicreporting.cftc.gov (à lire).
+  - source_id: cftc-cot
+    name: CFTC Commitments of Traders (legacy, futures)
+    kinds: [POSITIONING]
+    access: API
+    licence_kind: PUBLIC
+    billing: FREE
+    rights: {}
+    quota_per_day: 4
+    min_interval_seconds: 60
+    status: CANDIDATE
+
+  # Conditions : fred.stlouisfed.org, « FRED API Terms of Use » (lue le 2026-12-08) ; séries tierces sous droits.
+  - source_id: fred
+    name: FRED / ALFRED (Federal Reserve Bank of St. Louis)
+    kinds: [MACRO]
+    access: API
+    licence_kind: PUBLIC
+    billing: FREE
+    rights: {}
+    quota_per_day: 50
+    min_interval_seconds: 60
+    secret_ref: sources.fred
+    fallbacks:
+      - {kind: MACRO, source_id: dbnomics}
+    status: CANDIDATE
+
+  # Conditions : db.nomics.world, documentation et licence de chaque producteur (à lire, producteur par producteur).
+  - source_id: dbnomics
+    name: DBnomics
+    kinds: [MACRO]
+    access: API
+    licence_kind: PUBLIC
+    billing: FREE
+    rights: {}
+    quota_per_day: 50
+    min_interval_seconds: 60
+    status: CANDIDATE
+
+  # Conditions : ecb.europa.eu, avis juridique et droits d'auteur (à lire) ; flux exact à choisir par le propriétaire.
+  - source_id: ecb-press-rss
+    name: Banque centrale européenne, communiqués (flux RSS officiel, à choisir)
+    kinds: [OFFICIAL]
+    access: RSS
+    licence_kind: PUBLIC
+    billing: FREE
+    rights: {}
+    quota_per_day: 96
+    min_interval_seconds: 900
+    status: CANDIDATE
