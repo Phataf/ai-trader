@@ -676,7 +676,8 @@ def _model_role_snapshot(engine: Engine) -> dict[str, Any]:
         functions = connection.execute(
             text(
                 "SELECT p.oid::regprocedure::text FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace "
-                "WHERE n.nspname IN ('tia', 'lab') AND has_function_privilege(:role, p.oid, 'EXECUTE') ORDER BY 1"
+                "WHERE n.nspname IN ('tia', 'lab') AND p.prorettype <> 'trigger'::regtype "
+                "AND has_function_privilege(:role, p.oid, 'EXECUTE') ORDER BY 1"
             ),
             {"role": role},
         ).scalars()
@@ -726,9 +727,13 @@ def test_the_model_role_is_the_same_on_a_fresh_a_migrated_and_a_re_migrated_data
         assert _model_role_snapshot(migrated) == reference
     assert reference["attributes"] == (False, False, False, False, False, True)
     assert reference["member_of"] == []
+    # fonctions appelables (les fonctions de déclencheur, exécutables par PUBLIC, ne s'appellent pas directement)
+    assert not [f for f in reference["functions"] if f.split("(", 1)[0].removeprefix("tia.") in r.BUDGET_FUNCTION_ROLES]
     assert not [f for f in reference["functions"] if "broker" in f or "connector" in f]
     granted = {sig.split("(", 1)[0] for sig, roles in r.MODEL_FUNCTION_GRANTS.items() if r.MODEL_SERVICE_ROLE in roles}
-    assert {f.split("(", 1)[0].removeprefix("tia.") for f in reference["functions"]} == granted
+    model_functions = {sig.split("(", 1)[0] for sig in r.MODEL_FUNCTION_GRANTS}
+    executable = {f.split("(", 1)[0].removeprefix("tia.") for f in reference["functions"]}
+    assert executable & model_functions == granted  # les aides des migrations antérieures restent à PUBLIC
     writes = [t for t in reference["tables"] if not t.endswith(":SELECT")]
     assert writes == ["tia.costs:INSERT", "tia.model_calls:INSERT"]
     assert sorted(reference["settings"]) == sorted(f"{k}={v}" for k, v in r.MODEL_ROLE_TIMEOUTS.items())
