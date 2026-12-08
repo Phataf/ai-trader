@@ -20,7 +20,7 @@ Les schémas de réponse sont générés depuis les modèles Pydantic (`schemas/
 `npm run api:check` dans `npm run check`). Les deux contrôles de fraîcheur échouent si l'un est périmé.
 
 L'API ne lit jamais `tia.deals` ni aucune table qui porte un numéro de compte ou un nom de serveur. Elle ne lit pas
-le contenu des files : la vue `tia.queue_summary` (migration 0009, numéro provisoire) ne donne que des nombres et des
+le contenu des files : la vue `tia.queue_summary` (migration 0009, après la 0008) ne donne que des nombres et des
 instants par file et par statut.
 
 ## États d'une donnée
@@ -37,12 +37,20 @@ Chaque bloc porte son état, sa source, sa provenance et l'instant de sa lecture
 
 Une panne ne devient **jamais** `SIMULATED`, ni zéro, ni une valeur de maquette. Une file n'est complétée à zéro que
 si la vue a bien été lue. Si l'API ne répond pas, chaque bloc affiche « API locale injoignable » et
-l'environnement est « Inconnu ».
+l'environnement est « Inconnu ». Quand aucune des quatre lectures n'aboutit, les priorités montrent un bandeau unique
+au lieu de quatre lignes, et chaque bloc garde son propre état. Un service sans état en base est « non déployé » et
+nommé dans les priorités, sur une seule ligne.
+
+Sur téléphone (767 px ou moins), les blocs Services, Intégrité, Files et Comptes se replient sur une ligne d'état. Ils
+s'ouvrent seuls quand leurs données demandent l'attention. Protections et Environnement ne se replient jamais, ni une
+lecture en échec.
 
 ## Lancer l'API (poste du propriétaire)
 
-Prérequis : base migrée, et mot de passe du rôle `tia_ui` dans le coffre. Il est saisi par le propriétaire avec la
-CLI d'administration (`docs/runbook/cli-administration.md`), jamais dans un fichier ni dans la conversation.
+Prérequis : base migrée, et mot de passe du rôle `tia_ui` (`db.tia-ui`) dans le coffre. Il est saisi par le
+propriétaire avec la CLI d'administration (`docs/runbook/cli-administration.md`), jamais dans un fichier ni dans la
+conversation. Un mot de passe de moins de 6 caractères est refusé au démarrage : le filtre des journaux ne pourrait
+pas le masquer. La recette complète sur la vraie base est décrite dans `recette-locale-reelle.md`.
 
 ```powershell
 uv run traderia api serve

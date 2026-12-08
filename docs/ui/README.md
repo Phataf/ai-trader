@@ -11,7 +11,7 @@ Il existe deux modes, fixés au build et jamais mélangés :
 - **opérationnel** (`--mode operational`, jalon 4.2) : la vue d'ensemble lit l'API locale en lecture seule
   (services, intégrité, protections, comptes de démo) ; toutes les autres vues affichent « Non disponible » ;
   aucune fixture dans le build. Le lancement et les états d'une donnée sont décrits dans
-  [api-locale.md](api-locale.md).
+  [api-locale.md](api-locale.md) ; la recette sur la vraie base, dans [recette-locale-reelle.md](recette-locale-reelle.md).
 
 ## Lancer et contrôler
 
@@ -33,7 +33,7 @@ npm run check
 
 `npm run check` enchaîne : vérification des types générés depuis `schemas/` (`contracts:check`) et `schemas/api/`
 (`api:check`), Biome (lint et
-format), TypeScript strict, Vitest (123 tests), build de production, puis `scripts/check-bundle.mjs` (budgets, absence
+format), TypeScript strict, Vitest (129 tests), build de production, puis `scripts/check-bundle.mjs` (budgets, absence
 de cartes sources, CSP présente, aucun hôte externe hors liste blanche). C'est la commande proposée pour le job CI de
 l'interface.
 
