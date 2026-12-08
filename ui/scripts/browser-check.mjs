@@ -13,11 +13,19 @@
  * - no console error and no CSP violation;
  * - optional captures (`--captures <dir>`) and a static gallery page, written outside the repository by default.
  *
+ * With `--operational` (milestone 4.2), it checks the operational build (`dist-operational/`, no fixture) instead:
+ * first with no API listening (every block « injoignable », never zero nor mock data), then against a stub API on
+ * 127.0.0.1:8765 serving `scripts/api-sample.json` (SIMULATED responses validated against the real Pydantic
+ * models by `tests/unit/test_api_app.py`): axe in both themes at 1440 and 375 px, overflow, priorities first,
+ * no emergency command, keyboard, and « non disponible » on views without an operational source.
+ *
  * Usage (from ui/):  npm run build && node scripts/browser-check.mjs [--captures [dir]] [--base http://127.0.0.1:4173]
+ *                    npm run check:browser:operational
  * Exit code 1 when any check fails. Nothing leaves 127.0.0.1.
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -33,6 +41,8 @@ const option = (name, fallback) => {
 const DEFAULT_CAPTURES = join(homedir(), "Downloads", "traderia-captures", "jalon-4.1");
 const capturesDir = flag("--captures") ? resolve(option("--captures", DEFAULT_CAPTURES)) : null;
 let base = option("--base", null);
+const operational = flag("--operational");
+const DIST = operational ? "dist-operational" : "dist";
 
 const ROUTES = [
   { path: "/", name: "01-vue-ensemble", title: "Vue d'ensemble", review: true },
@@ -274,9 +284,10 @@ class Page {
 // Server
 
 async function startPreview() {
-  if (!existsSync(join(UI, "dist", "index.html"))) throw new Error("No build: run `npm run build` first");
+  if (!existsSync(join(UI, DIST, "index.html"))) throw new Error(`No build in ${DIST}/: build it first`);
   const port = 4173;
-  const child = spawn(process.execPath, [join(UI, "node_modules", "vite", "bin", "vite.js"), "preview"], {
+  const vite = join(UI, "node_modules", "vite", "bin", "vite.js");
+  const child = spawn(process.execPath, [vite, "preview", "--outDir", DIST], {
     cwd: UI,
     stdio: "ignore",
   });
@@ -577,6 +588,172 @@ async function captures(page, dir) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Operational mode (milestone 4.2)
+
+const API_PORT = 8765;
+const SAMPLE = JSON.parse(readFileSync(join(UI, "scripts", "api-sample.json"), "utf8"));
+const NO_SOURCE_ROUTES = ["/traders", "/trading", "/decisions", "/lab", "/risk", "/audit", "/system"];
+
+async function portIsFree(port) {
+  return new Promise((ok) => {
+    const probe = createServer();
+    probe.once("error", () => ok(false));
+    probe.listen(port, "127.0.0.1", () => probe.close(() => ok(true)));
+  });
+}
+
+/** Moves every instant of a sample by the same delta: read time, heartbeats and ages stay coherent. */
+function shiftInstants(value, delta) {
+  if (Array.isArray(value)) return value.map((v) => shiftInstants(v, delta));
+  if (value && typeof value === "object")
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, shiftInstants(v, delta)]));
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(value))
+    return new Date(Date.parse(value) + delta).toISOString().replace(".000Z", "Z");
+  return value;
+}
+
+/** Stub of the read API: GET only, loopback only, the sample bodies with the same no-store header. */
+async function startStubApi() {
+  const server = createServer((req, res) => {
+    const name = (req.url ?? "").replace(/^\/api\/v1\//, "");
+    if (req.method !== "GET" || !(name in SAMPLE) || name.startsWith("_")) {
+      res.writeHead(404, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end('{"error":"not_found"}');
+      return;
+    }
+    const body = shiftInstants(SAMPLE[name], Date.now() - Date.parse(SAMPLE[name].meta.generated_at));
+    res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    res.end(JSON.stringify(body));
+  });
+  await new Promise((ok) => server.listen(API_PORT, "127.0.0.1", ok));
+  return server;
+}
+
+async function waitForText(page, pattern, where) {
+  for (let i = 0; i < 120; i++) {
+    if (await page.eval(`${pattern}.test(document.body.innerText)`)) return true;
+    await sleep(100);
+  }
+  fail(where, `texte attendu absent : ${pattern}`);
+  return false;
+}
+
+/** Common checks of the operational overview: priorities before any other block, no command, no mock-up. */
+async function operationalOverview(page, where) {
+  const state = await page.eval(`(() => {
+    const prio = document.querySelector("#health-priorities")?.closest("section");
+    const services = document.querySelector("#health-services");
+    if (!prio || !services) return "bloc absent";
+    if (prio.getBoundingClientRect().height === 0) return "priorités masquées";
+    const blocks = [...document.querySelectorAll("main section[id^='health-']")];
+    if (blocks.some((b) => b.getBoundingClientRect().top < prio.getBoundingClientRect().top)) return "priorités pas en tête";
+    if (/Maquette — données fictives/.test(document.body.innerText)) return "bandeau de maquette en mode opérationnel";
+    const live = [...document.querySelectorAll("button")].filter((b) => /arrêt d.urgence|déclencher/i.test(b.textContent)
+      && !b.disabled && b.getAttribute("aria-disabled") !== "true");
+    if (live.length) return "commande d'arrêt d'urgence active";
+    return "ok";
+  })()`);
+  if (state !== "ok") fail(where, state);
+}
+
+/** Targeted captures of the operational overview (`--captures`), outside the repository. */
+async function shot(page, name, full = false) {
+  if (!capturesDir) return;
+  mkdirSync(capturesDir, { recursive: true });
+  if (full) {
+    const height = await page.eval("Math.ceil(document.documentElement.scrollHeight)");
+    await page.send("Emulation.setDeviceMetricsOverride", {
+      width: 375,
+      height,
+      deviceScaleFactor: 2,
+      mobile: true,
+    });
+    await sleep(200);
+  }
+  await page.screenshot(join(capturesDir, `${name}.png`), "png");
+  if (full) await page.viewport(PHONE);
+}
+
+async function runOperational(page) {
+  if (!(await portIsFree(API_PORT))) {
+    fail("opérationnel", `le port ${API_PORT} est occupé : arrêtez l'API locale avant ce contrôle`);
+    return;
+  }
+  // A. No API: unavailable everywhere, unknown environment, no zero, no fixture.
+  for (const theme of THEMES) {
+    await page.media(theme);
+    for (const vp of [DESKTOP, PHONE]) {
+      await page.viewport(vp);
+      await page.goto("/");
+      const where = `opérationnel sans API ${theme} ${vp.width} /`;
+      await waitForText(page, /API locale injoignable/, where);
+      await operationalOverview(page, where);
+      const leaks = await page.eval(`(() => {
+        const t = document.body.innerText;
+        return [/En marche/, /Vérifiée/, /Prêts/, /100,00/, /Simulation\\b/].filter((r) => r.test(t)).map(String);
+      })()`);
+      if (leaks.length) fail(where, `valeur affichée sans lecture : ${leaks.join(", ")}`);
+      if (!(await page.eval(`/Inconnu/.test(document.querySelector("header")?.innerText ?? "")`)))
+        fail(where, "environnement non marqué « Inconnu »");
+      await axe(page, `axe ${where}`);
+      await overflow(page, where);
+      await shot(page, `op-sans-api-${theme}-${vp.width}`);
+    }
+  }
+  page.console.length = 0; // failed /api/ requests log network errors: expected without an API
+  notes.push(
+    "opérationnel sans API : « injoignable » partout, environnement inconnu, aucun zéro ni maquette, axe 2 thèmes × 1440/375",
+  );
+
+  // B. Stub API with SIMULATED responses.
+  const stub = await startStubApi();
+  try {
+    for (const theme of THEMES) {
+      await page.media(theme);
+      for (const vp of [DESKTOP, PHONE]) {
+        await page.viewport(vp);
+        await page.goto("/");
+        const where = `opérationnel API factice ${theme} ${vp.width} /`;
+        await waitForText(page, /En marche/, where);
+        await operationalOverview(page, where);
+        await axe(page, `axe ${where}`);
+        await shot(page, `op-api-factice-${theme}-${vp.width}`, vp.mobile);
+      }
+    }
+    await page.media("dark");
+    for (const width of WIDTHS) {
+      await page.viewport({ ...(width < 768 ? PHONE : DESKTOP), width });
+      await page.goto("/");
+      await waitForText(page, /En marche/, `responsive ${width}`);
+      await overflow(page, `opérationnel responsive ${width} /`);
+    }
+    await page.viewport(PHONE);
+    await page.goto("/");
+    await waitForText(page, /En marche/, "téléphone");
+    const cards = await page.eval(`document.querySelectorAll("#health-services li dl dt").length`);
+    if (cards === 0) fail("opérationnel téléphone /", "services non présentés en fiches étiquetées");
+    await keyboard(page, "/", "opérationnel téléphone ");
+    await page.viewport(DESKTOP);
+    await keyboard(page, "/", "opérationnel ");
+    for (const path of NO_SOURCE_ROUTES) {
+      await page.goto(path);
+      const where = `opérationnel ${path}`;
+      await waitForText(page, /Non disponible : aucune source opérationnelle/, where);
+      if (await page.eval(`/Maquette — données fictives|d-1042/.test(document.body.innerText)`))
+        fail(where, "contenu de maquette en mode opérationnel");
+      await axe(page, `axe ${where}`);
+    }
+    for (const line of page.console) fail("console opérationnel", line.slice(0, 200));
+    notes.push(
+      `opérationnel API factice (SIMULATED) : priorités en tête, aucune commande, axe 2 thèmes × 1440/375, débordement ${WIDTHS.join("/")} px, clavier, ${NO_SOURCE_ROUTES.length} vues « non disponible »`,
+    );
+  } finally {
+    await new Promise((ok) => stub.close(ok));
+  }
+}
+// ---------------------------------------------------------------------------------------------------------------
+
+class OperationalDone extends Error {}
 
 const started = Date.now();
 const server = base ? null : await startPreview();
@@ -587,6 +764,10 @@ try {
   const page = await Page.open(cdp);
   await page.media("dark");
   await page.viewport(DESKTOP);
+  if (operational) {
+    await runOperational(page);
+    throw new OperationalDone();
+  }
   await page.goto("/");
 
   // 1. axe-core in the real browser: every route, both themes, both P&L palettes on desktop; both themes on phone.
@@ -643,6 +824,8 @@ try {
 
   // 5. Captures.
   if (capturesDir) await captures(page, capturesDir);
+} catch (error) {
+  if (!(error instanceof OperationalDone)) throw error;
 } finally {
   cdp.close();
   browser.child.kill();

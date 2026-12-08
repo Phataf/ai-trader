@@ -1,0 +1,233 @@
+{
+  "$defs": {
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "NormalizedProvenance": {
+      "additionalProperties": false,
+      "description": "Provenance d'un enregistrement normalisé : celle du ``SourceItem`` dont il dérive.",
+      "properties": {
+        "acquisition": {
+          "enum": [
+            "LIVE",
+            "HISTORICAL_DOWNLOAD",
+            "SIMULATED"
+          ],
+          "title": "Acquisition",
+          "type": "string"
+        },
+        "availability_basis": {
+          "enum": [
+            "OBSERVED_FETCH",
+            "OFFICIAL_VINTAGE",
+            "PROVIDER_CLAIM"
+          ],
+          "title": "Availability Basis",
+          "type": "string"
+        },
+        "available_at": {
+          "format": "date-time",
+          "title": "Available At",
+          "type": "string"
+        },
+        "data_origin": {
+          "$ref": "#/$defs/DataOrigin"
+        },
+        "revision": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "source_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "source_item_id": {
+          "format": "uuid",
+          "title": "Source Item Id",
+          "type": "string"
+        },
+        "supersedes": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Supersedes"
+        },
+        "untrusted": {
+          "const": true,
+          "default": true,
+          "title": "Untrusted",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "source_item_id",
+        "source_id",
+        "data_origin",
+        "acquisition",
+        "available_at",
+        "availability_basis"
+      ],
+      "title": "NormalizedProvenance",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Fait comptable XBRL d'un dépôt (SEC EDGAR) : société, concept, période, valeur, dépôt.",
+  "properties": {
+    "accession": {
+      "pattern": "^\\d{10}-\\d{2}-\\d{6}$",
+      "title": "Accession",
+      "type": "string"
+    },
+    "cik": {
+      "pattern": "^\\d{10}$",
+      "title": "Cik",
+      "type": "string"
+    },
+    "concept": {
+      "pattern": "^[A-Za-z][A-Za-z0-9]{0,199}$",
+      "title": "Concept",
+      "type": "string"
+    },
+    "entity_name": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Entity Name",
+      "type": "string"
+    },
+    "filed": {
+      "format": "date",
+      "title": "Filed",
+      "type": "string"
+    },
+    "fiscal_period": {
+      "anyOf": [
+        {
+          "enum": [
+            "FY",
+            "Q1",
+            "Q2",
+            "Q3",
+            "Q4",
+            "H1",
+            "H2"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Fiscal Period"
+    },
+    "fiscal_year": {
+      "anyOf": [
+        {
+          "maximum": 2200,
+          "minimum": 1900,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Fiscal Year"
+    },
+    "form": {
+      "maxLength": 20,
+      "minLength": 1,
+      "title": "Form",
+      "type": "string"
+    },
+    "period_end": {
+      "format": "date",
+      "title": "Period End",
+      "type": "string"
+    },
+    "period_start": {
+      "anyOf": [
+        {
+          "format": "date",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Period Start"
+    },
+    "provenance": {
+      "$ref": "#/$defs/NormalizedProvenance"
+    },
+    "record_id": {
+      "format": "uuid",
+      "title": "Record Id",
+      "type": "string"
+    },
+    "taxonomy": {
+      "enum": [
+        "us-gaap",
+        "ifrs-full",
+        "dei",
+        "srt"
+      ],
+      "title": "Taxonomy",
+      "type": "string"
+    },
+    "unit": {
+      "pattern": "^[A-Za-z0-9\\-/]{1,40}$",
+      "title": "Unit",
+      "type": "string"
+    },
+    "value": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Value"
+    }
+  },
+  "required": [
+    "record_id",
+    "provenance",
+    "cik",
+    "entity_name",
+    "taxonomy",
+    "concept",
+    "unit",
+    "period_end",
+    "value",
+    "form",
+    "accession",
+    "filed"
+  ],
+  "title": "FundamentalFact",
+  "type": "object"
+}

@@ -128,7 +128,7 @@ def trade_count(outcome: RunOutcome) -> int:
     return len({trade.ticket for trade in outcome.trades})
 
 
-def _r_values(trades: Sequence[TradeRecord]) -> list[float]:
+def r_values(trades: Sequence[TradeRecord]) -> list[float]:
     return [float(net / risk) for net, risk in position_results(trades) if risk > 0]
 
 
@@ -151,7 +151,7 @@ def _max_losing_streak(values: Sequence[float]) -> int:
 
 def summarize(outcome: RunOutcome) -> dict[str, JsonValue]:
     """Indicateurs descriptifs d'une simulation, valeurs JSON (flottants finis, entiers, textes)."""
-    r = _r_values(outcome.trades)
+    r = r_values(outcome.trades)
     wins = [value for value in r if value > 0]
     losses = [value for value in r if value < 0]
     total = sum((t.net_pnl for t in outcome.trades), ZERO)

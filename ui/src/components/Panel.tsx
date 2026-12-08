@@ -2,6 +2,7 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { AlertOctagon, Inbox, Lock } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button, ToggleButton, ToggleButtonGroup } from "react-aria-components";
+import { NoOperationalSourceError } from "@/data/operationalSource";
 import type { DataOrigin, Sourced } from "@/domain/types";
 import { useI18n } from "@/i18n";
 import { OriginBadge } from "./Badges";
@@ -116,6 +117,16 @@ export function Skeleton({ rows = 4 }: { rows?: number }) {
   );
 }
 
+/** Operational mode, view without a real source yet: says so, never shows fixtures or zeros. */
+export function NoOperationalSource() {
+  const { m } = useI18n();
+  return (
+    <EmptyState title={m.common.noOperationalSource} icon="lock">
+      {m.common.noOperationalSourceDetail}
+    </EmptyState>
+  );
+}
+
 /** Renders loading and error states of a sourced query; children receive the data and its provenance. */
 export function Loaded<T>({
   query,
@@ -127,6 +138,7 @@ export function Loaded<T>({
   rows?: number;
 }) {
   if (query.isPending) return <Skeleton rows={rows} />;
+  if (query.isError && query.error instanceof NoOperationalSourceError) return <NoOperationalSource />;
   if (query.isError)
     return (
       <div className={s.error} role="alert">
