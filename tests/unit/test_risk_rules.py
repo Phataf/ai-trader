@@ -636,3 +636,20 @@ def test_profit_taking_before_min_holding_is_refused_with_its_reason() -> None:
     )
     _refused(result, rules.RULE_MIN_HOLDING)
     assert "détention minimale" in result.detail
+
+
+def test_the_weekend_close_reason_names_the_unknown() -> None:
+    def reason(now: datetime, settings: RiskSettings = SETTINGS, offset: int | None = 7200) -> str | None:
+        return rules.weekend_close_reason(now=now, holding=NO_WEEKEND, settings=settings, server_offset_seconds=offset)
+
+    morning = FRIDAY + timedelta(hours=8)
+    unknown_cutoff = reason(morning, settings=RiskSettings(friday_cutoff_utc_minute=None))
+    assert unknown_cutoff is not None
+    assert "heure limite inconnue" in unknown_cutoff
+    unknown_offset = reason(morning, offset=None)
+    assert unknown_offset is not None
+    assert "décalage du serveur inconnu" in unknown_offset
+    assert reason(morning) is None
+    after = reason(FRIDAY + timedelta(hours=18))
+    assert after is not None
+    assert "après l'heure limite" in after
