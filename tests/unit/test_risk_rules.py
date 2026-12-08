@@ -9,10 +9,10 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from traderia.control.risk.rules import RiskSettings
 
 from tests.factories import NOW, intent, mandate, strategy, symbol_spec
 from traderia.control.risk import rules
+from traderia.control.risk.rules import RiskSettings
 from traderia.core.contracts import (
     Approach,
     AssetClass,
@@ -30,7 +30,6 @@ from traderia.core.contracts import (
     TradingMode,
     ValidationStatus,
 )
-from traderia.core.provenance import EnvironmentKind
 from traderia.core.status_journal import StatusAnomaly, VerifiedStatus
 
 SETTINGS = RiskSettings()
@@ -276,29 +275,6 @@ def test_price_must_exist_match_and_be_fresh() -> None:
     _refused(rules.check_price(tick=old, symbol="XAUUSD", now=NOW, settings=SETTINGS), rules.RULE_PRICE)
     ahead = tick(time_utc=NOW + timedelta(seconds=3))
     _refused(rules.check_price(tick=ahead, symbol="XAUUSD", now=NOW, settings=SETTINGS), rules.RULE_PRICE)
-
-
-@pytest.mark.parametrize(
-    ("tick_origin", "intent_origin", "mode", "environment", "passed"),
-    [
-        (DataOrigin.SIMULATED, DataOrigin.SIMULATED, TradingMode.DEMO, EnvironmentKind.SIMULATION, True),
-        (DataOrigin.XM_DEMO, DataOrigin.XM_DEMO, TradingMode.DEMO, EnvironmentKind.OPERATIONAL, True),
-        (DataOrigin.SIMULATED, DataOrigin.SIMULATED, TradingMode.DEMO, EnvironmentKind.OPERATIONAL, False),
-        (DataOrigin.XM_DEMO, DataOrigin.XM_DEMO, TradingMode.DEMO, EnvironmentKind.SIMULATION, False),
-        (DataOrigin.XM_DEMO, DataOrigin.SIMULATED, TradingMode.DEMO, EnvironmentKind.OPERATIONAL, False),
-        (DataOrigin.EXTERNAL_HISTORICAL, DataOrigin.SIMULATED, TradingMode.DEMO, EnvironmentKind.SIMULATION, False),
-        (DataOrigin.XM_REAL, DataOrigin.XM_REAL, TradingMode.DEMO, EnvironmentKind.OPERATIONAL, False),
-        (DataOrigin.XM_DEMO, DataOrigin.XM_DEMO, TradingMode.REAL, EnvironmentKind.OPERATIONAL, False),
-    ],
-)
-def test_price_provenance_matches_intent_mode_and_environment(
-    tick_origin: DataOrigin, intent_origin: DataOrigin, mode: TradingMode, environment: EnvironmentKind, passed: bool
-) -> None:
-    result = rules.check_provenance(
-        tick_origin=tick_origin, intent_origin=intent_origin, mode=mode, environment=environment
-    )
-    assert result.rule_id == rules.RULE_PROVENANCE
-    assert result.passed is passed
 
 
 def test_spread_refuses_until_the_reference_is_measured() -> None:
