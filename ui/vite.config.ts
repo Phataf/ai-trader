@@ -23,6 +23,9 @@ const CSP = [
   "form-action 'none'",
 ].join("; ");
 
+/** Read API of milestone 4.2, loopback only. The Host header is kept (127.0.0.1), as the API checks it. */
+const API_PROXY = { target: "http://127.0.0.1:8765", changeOrigin: false, secure: false, ws: false } as const;
+
 function contentSecurityPolicy(): Plugin {
   return {
     name: "traderia-csp",
@@ -32,12 +35,19 @@ function contentSecurityPolicy(): Plugin {
   };
 }
 
-export default defineConfig({
+/**
+ * `--mode operational` (milestone 4.2) builds the operational interface: it reads the local API only and contains no
+ * fixture (`src/data/mode.ts`). Any other mode builds the marked mock-ups. Set here rather than in an `.env.*` file,
+ * which the repository ignores (secrets protection).
+ */
+export default defineConfig(({ mode }) => ({
+  define: mode === "operational" ? { "import.meta.env.VITE_DATA_MODE": JSON.stringify("operational") } : {},
   plugins: [react(), contentSecurityPolicy()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   // Local only: never exposed beyond this computer before passkeys and the VPN (ADR 0015).
-  server: { host: "127.0.0.1", port: 5173, strictPort: true },
-  preview: { host: "127.0.0.1", port: 4173, strictPort: true },
+  // `/api` is relayed to the read API on the loopback address (`traderia api serve`): same origin, no CORS.
+  server: { host: "127.0.0.1", port: 5173, strictPort: true, proxy: { "/api": API_PROXY } },
+  preview: { host: "127.0.0.1", port: 4173, strictPort: true, proxy: { "/api": API_PROXY } },
   build: { target: "es2023", sourcemap: false, chunkSizeWarningLimit: 400 },
   test: {
     environment: "jsdom",
@@ -46,4 +56,4 @@ export default defineConfig({
     css: false,
     restoreMocks: true,
   },
-});
+}));

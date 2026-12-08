@@ -1,5 +1,15 @@
-import { AlertOctagon, AlertTriangle, CheckCircle2, CircleDashed, Info, MinusCircle } from "lucide-react";
+import {
+  AlertOctagon,
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  CircleDashed,
+  CircleHelp,
+  Info,
+  MinusCircle,
+} from "lucide-react";
 import { Button, OverlayArrow, Tooltip, TooltipTrigger } from "react-aria-components";
+import type { Availability } from "@/api/generated";
 import type { DataOrigin, ServiceState, Severity, TraderId } from "@/domain/types";
 import { useI18n } from "@/i18n";
 import s from "./Badges.module.css";
@@ -93,6 +103,29 @@ export function UntrustedTag() {
     <span className={s.untrusted} title={m.decisions.untrusted}>
       <MinusCircle size={12} aria-hidden="true" />
       untrusted
+    </span>
+  );
+}
+
+const AVAILABILITY = {
+  AVAILABLE: { icon: Check, tone: "info" },
+  STALE: { icon: AlertTriangle, tone: "warning" },
+  UNKNOWN: { icon: CircleHelp, tone: "pending" },
+  UNAVAILABLE: { icon: AlertOctagon, tone: "critical" },
+  NOT_DEPLOYED: { icon: CircleDashed, tone: "pending" },
+} as const;
+
+/**
+ * State of a datum (read, stale, unknown, unavailable, not deployed), not of the thing it describes. Even a fresh
+ * read stays neutral: green is kept for a demonstrated state (a running service, a verified chain).
+ */
+export function AvailabilityTag({ availability }: { availability: Availability }) {
+  const { m } = useI18n();
+  const { icon: Icon, tone } = AVAILABILITY[availability];
+  return (
+    <span className={s.status} data-tone={tone}>
+      <Icon size={14} strokeWidth={2} aria-hidden="true" />
+      {m.health.availability[availability]}
     </span>
   );
 }

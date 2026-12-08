@@ -5,8 +5,15 @@ import { createRoot } from "react-dom/client";
 import { PreferencesProvider } from "./app/preferences";
 import { router } from "./app/router";
 import { DataProvider } from "./data/hooks";
-import { mockDataSource } from "./data/mockSource";
+import { operationalDataSource } from "./data/operationalSource";
 import { I18nProvider } from "./i18n";
+
+// Fixed at build time (see `src/data/mode.ts`). The mock source is imported only in mock mode, so an operational
+// build contains no fixture at all. No fallback from one to the other.
+const source =
+  import.meta.env.VITE_DATA_MODE === "operational"
+    ? operationalDataSource
+    : (await import("./data/mockSource")).mockDataSource;
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing #root element");
@@ -15,7 +22,7 @@ createRoot(root).render(
   <StrictMode>
     <I18nProvider locale="fr-FR">
       <PreferencesProvider>
-        <DataProvider source={mockDataSource}>
+        <DataProvider source={source}>
           <RouterProvider router={router} />
         </DataProvider>
       </PreferencesProvider>

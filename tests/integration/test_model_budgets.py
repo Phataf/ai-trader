@@ -761,7 +761,7 @@ HISTORY_ROWS = {
 
 def test_the_migration_goes_down_and_up(pg_db: PgTestDatabase) -> None:
     with pg_db.scratch() as engine:
-        migrate.upgrade(engine, environment_kind=EnvironmentKind.SIMULATION)
+        migrate.upgrade(engine, "0008", environment_kind=EnvironmentKind.SIMULATION)
         assert migrate.current_revision(engine) == "0008"
         migrate.downgrade(engine, "0007")
         with engine.connect() as connection:
@@ -776,7 +776,7 @@ def test_the_migration_goes_down_and_up(pg_db: PgTestDatabase) -> None:
                 )
             ).scalar_one()
         assert left == 0 and columns == 0
-        migrate.upgrade(engine)
+        migrate.upgrade(engine, "0008")
         assert migrate.current_revision(engine) == "0008"
 
 
@@ -785,7 +785,7 @@ def test_the_migration_refuses_to_go_down_over_any_history(pg_db: PgTestDatabase
     """Appels, plafonds (empreinte de l'autorisation du propriétaire) et baux : aucune descente ne les efface."""
     role, sql = HISTORY_ROWS[history]
     with pg_db.scratch() as engine:
-        migrate.upgrade(engine, environment_kind=EnvironmentKind.SIMULATION)
+        migrate.upgrade(engine, "0008", environment_kind=EnvironmentKind.SIMULATION)
         with engine.begin() as connection:
             connection.execute(text(f"SET LOCAL ROLE {role}"))
             connection.execute(text(sql))
