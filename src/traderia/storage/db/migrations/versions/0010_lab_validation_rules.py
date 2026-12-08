@@ -4,10 +4,14 @@ Trois règles, jumelles des contrôles Python, qui ne dépendent plus du seul ch
 
 - **Preuves** (``lab.check_cited_evidence``, déclencheur de contrainte différé ``y_cited_evidence``) : une révision de
   connaissance ``MARKET`` ``SUPPORTED`` et un état de régime ``VALIDATED`` reposent, pour chaque expérience citée, sur
-  un résultat **debout** ``SUPPORTED`` de prudence d'exécution vérifiée. Debout : ni ``INVALIDATED``, ni cité par un
-  résultat ``INVALIDATED`` (définition de ``conclusions.evidence_refusals``, testée cas par cas). Vérifiée : écrite et
-  égale à ``VERIFIED`` ou ``NOT_APPLICABLE`` ; absente, nulle ou autre = non vérifiée, des deux côtés (resserrement du
-  jalon 2.4 : ni le contrat ni la contrainte de la 0006 n'imposent la clé). Une preuve ajoutée après coup est
+  un résultat **debout** ``SUPPORTED`` de prudence d'exécution justifiée. Debout : ni ``INVALIDATED``, ni cité par un
+  résultat ``INVALIDATED`` (définition de ``conclusions.evidence_refusals``, testée cas par cas). Justifiée : le couple
+  (``execution_prudence``, ``execution_costs``) écrit dans les indicateurs est ``('VERIFIED', 'PARTIALLY_DECLARED')``
+  ou ``('NOT_APPLICABLE', 'MEASURED')`` (``conclusions.EVIDENCE_PRUDENCE``, même définition des deux côtés) ; tout autre
+  couple, une clé absente ou nulle, une valeur d'un autre type est refusé. La comparaison de lignes se trouve dans le
+  ``WHERE`` d'un ``EXISTS`` : une clé absente ou nulle y donne ``NULL``, donc une ligne écartée. Elle ne doit jamais
+  devenir la valeur nue d'un ``IF`` ou d'un ``CHECK``, où ``NULL`` laisserait passer la ligne (tests des clés absente
+  et nulle). Une preuve ajoutée après coup est
   impossible : ``lab.check_cited_experiment`` (0002) n'accepte qu'une expérience citée par le contenu de la révision,
   ``links_complete`` impose toutes ses liaisons dans la transaction de la révision, la table est en ajout seul et sa
   clé primaire refuse un doublon. Chaque expérience
@@ -27,12 +31,20 @@ Trois règles, jumelles des contrôles Python, qui ne dépendent plus du seul ch
 
 ``lab.has_standing_support`` : ``EXECUTE`` retiré à ``PUBLIC``, accordé au seul ``tia_lab`` (les déclencheurs
 s'exécutent avec les droits de l'écrivain, ``tia_lab``). Toutes les fonctions sont ``SECURITY INVOKER`` (seul
-``tia_lab`` écrit ces tables et lit tout le schéma ``lab``), ``search_path`` figé, relations qualifiées. Aucune
-table, aucun rôle nouveau ; seul droit : ``EXECUTE`` de cette fonction. Détail :
+``tia_lab`` écrit ces tables et lit tout le schéma ``lab``), ``search_path`` figé, relations qualifiées.
+
+**Fonctions auxiliaires de la 0002** (``LAB_HELPER_GRANTS``) : ``PUBLIC`` gardait ``EXECUTE`` (droit par défaut) sur
+dix fonctions ``SECURITY INVOKER`` appelées par les contraintes et les déclencheurs du schéma ``lab``. Aucune
+escalade, mais le principe est le retrait : ``EXECUTE`` retiré à ``PUBLIC`` et accordé aux seuls rôles qui écrivent
+les tables où elles s'évaluent (contraintes et déclencheurs s'exécutent avec les droits de l'écrivain) : ``tia_lab``
+pour toutes, ``tia_ops`` pour ``require_read_committed`` (déclencheur des statuts, lignes du propriétaire).
+``tia_owner`` en est propriétaire. Ni la 0002 ni la 0006 ne changent ; la descente rend l'état précédent.
+
+Aucune table, aucun rôle nouveau ; seuls droits : ``EXECUTE`` de ces fonctions. Détail :
 ``docs/lab/registre-schema-0010.md``.
 
 Revision ID: 0010
-Revises: 0007 (provisoire : après la 0008 du chantier 3 et la 0009 du chantier 4, tête au moment de l'intégration)
+Revises: 0009 (numéro provisoire : renuméroté si une autre migration arrive avant l'intégration)
 """
 
 from __future__ import annotations
@@ -42,7 +54,7 @@ from alembic import op
 from traderia.storage.db import roles as r
 
 revision = "0010"
-down_revision = "0007"
+down_revision = "0009"
 branch_labels = None
 depends_on = None
 
@@ -52,6 +64,19 @@ FAMILY_NAMESPACE = "lab.family:"
 EVIDENCE_TABLES = ("knowledge_revisions", "regime_states")
 SEARCH_PATH = "SET search_path = pg_catalog, lab, pg_temp"
 STANDING_SUPPORT_ROLES = ("tia_lab",)  # écrivain des connaissances et des régimes, seul appelant (déclencheur)
+LAB_HELPER_GRANTS: dict[str, tuple[str, ...]] = {
+    "lab.origin_strength(text)": ("tia_lab",),
+    "lab.weakest_origin(text[])": ("tia_lab",),
+    "lab.no_duplicates(text[])": ("tia_lab",),
+    "lab.all_match(text[], text)": ("tia_lab",),
+    "lab.normalize_symbol_name(text)": ("tia_lab",),
+    "lab.market_keys(text[])": ("tia_lab",),
+    "lab.data_keys(text[])": ("tia_lab",),
+    "lab.dataset_ids(text[])": ("tia_lab",),
+    "lab.price_sources(text[])": ("tia_lab",),
+    "lab.require_read_committed()": ("tia_lab", "tia_ops"),
+}
+"""Fonctions auxiliaires de la 0002 et rôles qui les évaluent (écrivains des tables ``lab``)."""
 
 STANDING_SUPPORT = f"""CREATE FUNCTION lab.has_standing_support(experiment uuid) RETURNS boolean LANGUAGE sql STABLE
     {SEARCH_PATH} AS $$
@@ -60,7 +85,9 @@ STANDING_SUPPORT = f"""CREATE FUNCTION lab.has_standing_support(experiment uuid)
         WHERE r.experiment_id = experiment
           AND r.status <> 'INVALIDATED'
           AND r.decision = 'SUPPORTED'
-          AND (r.payload::jsonb -> 'metrics' ->> 'execution_prudence') IN ('VERIFIED', 'NOT_APPLICABLE')
+          AND ((r.payload::jsonb -> 'metrics' ->> 'execution_prudence'),
+               (r.payload::jsonb -> 'metrics' ->> 'execution_costs'))
+              IN (('VERIFIED', 'PARTIALLY_DECLARED'), ('NOT_APPLICABLE', 'MEASURED'))
           AND NOT EXISTS (
               SELECT 1 FROM lab.results AS i WHERE i.status = 'INVALIDATED' AND i.supersedes_result_id = r.result_id
           )
@@ -146,6 +173,9 @@ def upgrade() -> None:
         op.execute(ddl)
     op.execute("REVOKE EXECUTE ON FUNCTION lab.has_standing_support(uuid) FROM PUBLIC")
     op.execute(f"GRANT EXECUTE ON FUNCTION lab.has_standing_support(uuid) TO {', '.join(STANDING_SUPPORT_ROLES)}")
+    for signature, grantees in LAB_HELPER_GRANTS.items():
+        op.execute(f"REVOKE EXECUTE ON FUNCTION {signature} FROM PUBLIC")
+        op.execute(f"GRANT EXECUTE ON FUNCTION {signature} TO {', '.join(grantees)}")
     for table in EVIDENCE_TABLES:
         op.execute(
             f"CREATE CONSTRAINT TRIGGER y_cited_evidence AFTER INSERT ON lab.{table} DEFERRABLE INITIALLY DEFERRED "
@@ -171,4 +201,7 @@ def downgrade() -> None:
     op.execute("DROP FUNCTION lab.lock_family()")
     op.execute("DROP FUNCTION lab.check_cited_evidence()")
     op.execute("DROP FUNCTION lab.has_standing_support(uuid)")
+    for signature, grantees in LAB_HELPER_GRANTS.items():  # état de la 0002 : droit par défaut de PUBLIC
+        op.execute(f"REVOKE EXECUTE ON FUNCTION {signature} FROM {', '.join(grantees)}")
+        op.execute(f"GRANT EXECUTE ON FUNCTION {signature} TO PUBLIC")
     op.execute("RESET ROLE")

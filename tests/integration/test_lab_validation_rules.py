@@ -5,6 +5,7 @@ l'enregistrement, base ``OPERATIONAL``."""
 
 from __future__ import annotations
 
+import importlib
 import threading
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
@@ -22,10 +23,14 @@ from traderia.core.contracts.lab import ExperimentSpec, KnowledgeEntry, weakest_
 from traderia.core.provenance import EnvironmentKind
 from traderia.lab.registry import PgLabRegistry, RegistryRefusedError, evidence_refusals, spec_digest
 from traderia.lab.registry.store import insert_row
+from traderia.storage.db import migrate
 
 pytestmark = pytest.mark.integration
 
 PAST = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
+LAB_HELPER_GRANTS: dict[str, tuple[str, ...]] = importlib.import_module(
+    "traderia.storage.db.migrations.versions.0010_lab_validation_rules"
+).LAB_HELPER_GRANTS
 CONFIRMATION_PERIOD = (datetime(2025, 6, 1, tzinfo=UTC), datetime(2025, 9, 1, tzinfo=UTC))
 
 
@@ -40,18 +45,26 @@ def world(db: PgTestDatabase) -> Lab:
     return Lab(PgLabRegistry(db.as_role("tia_lab")))
 
 
-def verified(prudence: Any) -> dict[str, Any]:
+MISSING = "<absente>"
+"""Sentinelle : la clé n'est pas écrite (``None`` l'écrit nulle)."""
+
+
+def verified(prudence: Any, costs: Any = "PARTIALLY_DECLARED") -> dict[str, Any]:
     metrics: dict[str, Any] = {"mean-r": 0.1}
-    if prudence != "<absente>":
+    if prudence != MISSING:
         metrics["execution_prudence"] = prudence
+    if costs != MISSING:
+        metrics["execution_costs"] = costs
     return {"metrics": metrics}
 
 
-def concluded(world: Lab, decision: str = "SUPPORTED", prudence: Any = "VERIFIED") -> tuple[ExperimentSpec, Any]:
+def concluded(
+    world: Lab, decision: str = "SUPPORTED", prudence: Any = "VERIFIED", costs: Any = "PARTIALLY_DECLARED"
+) -> tuple[ExperimentSpec, Any]:
     spec = world.experiment()
     run = world.run(spec)
     world.registry.record_exposure(world.exposure(spec, run, role="EXPLORATION"))
-    return spec, world.result(spec, run, decision=decision, **verified(prudence))
+    return spec, world.result(spec, run, decision=decision, **verified(prudence, costs))
 
 
 def db_standing(engine: Engine, experiment_id: UUID) -> bool:
@@ -67,11 +80,23 @@ def python_standing(world: Lab, experiment_id: UUID) -> bool:
 
 
 @pytest.mark.parametrize(
-    ("prudence", "expected"),
-    [("VERIFIED", True), ("NOT_APPLICABLE", True), ("<absente>", False), (None, False), ("verified", False)],
+    ("prudence", "costs", "expected"),
+    [
+        ("VERIFIED", "PARTIALLY_DECLARED", True),
+        ("NOT_APPLICABLE", "MEASURED", True),
+        ("NOT_APPLICABLE", "DECLARED", False),  # données simulées : rien n'a été jugé
+        ("NOT_APPLICABLE", MISSING, False),
+        ("VERIFIED", "MEASURED", False),  # incohérent : rien de déclaré à juger
+        ("VERIFIED", "DECLARED", False),
+        ("VERIFIED", None, False),
+        (MISSING, MISSING, False),
+        (MISSING, "MEASURED", False),
+        (None, "MEASURED", False),
+        ("verified", "PARTIALLY_DECLARED", False),
+    ],
 )
-def test_written_prudence_parity(world: Lab, db: PgTestDatabase, prudence: Any, expected: bool) -> None:
-    spec, _ = concluded(world, prudence=prudence)
+def test_written_prudence_parity(world: Lab, db: PgTestDatabase, prudence: Any, costs: Any, expected: bool) -> None:
+    spec, _ = concluded(world, prudence=prudence, costs=costs)
     engine = db.as_role("tia_lab")
     assert python_standing(world, spec.experiment_id) is expected
     assert db_standing(engine, spec.experiment_id) is expected
@@ -153,7 +178,7 @@ def test_the_database_refuses_market_knowledge_without_standing_evidence_and_mar
 ) -> None:
     engine = db.as_role("tia_lab")
     supported, _ = concluded(world)
-    missing, _ = concluded(world, prudence="<absente>")
+    missing, _ = concluded(world, prudence=MISSING)
     refused = market_entry(supported.experiment_id, missing.experiment_id)
     with pytest.raises(DBAPIError, match="sans résultat non invalidé SUPPORTED"), engine.begin() as connection:
         write_knowledge(connection, refused)
@@ -162,6 +187,21 @@ def test_the_database_refuses_market_knowledge_without_standing_evidence_and_mar
     with engine.begin() as connection:
         write_knowledge(connection, accepted)
     assert counts(engine, accepted) == (1, 1, 1)  # acceptée et marquée visible (0006)
+
+
+def test_the_database_refuses_unjudged_simulated_style_evidence(world: Lab, db: PgTestDatabase) -> None:
+    """``NOT_APPLICABLE`` sur des coûts déclarés : rien n'a été jugé, jamais une preuve ; écrit sans Python."""
+    engine = db.as_role("tia_lab")
+    unjudged, _ = concluded(world, prudence="NOT_APPLICABLE", costs="DECLARED")
+    refused = market_entry(unjudged.experiment_id)
+    with pytest.raises(DBAPIError, match="sans résultat non invalidé SUPPORTED"), engine.begin() as connection:
+        write_knowledge(connection, refused)
+    assert counts(engine, refused) == (0, 0, 0)
+    measured, _ = concluded(world, prudence="NOT_APPLICABLE", costs="MEASURED")
+    accepted = market_entry(measured.experiment_id)
+    with engine.begin() as connection:
+        write_knowledge(connection, accepted)
+    assert counts(engine, accepted) == (1, 1, 1)
 
 
 def test_the_database_refuses_a_validated_regime_without_standing_evidence(world: Lab, db: PgTestDatabase) -> None:
@@ -300,3 +340,67 @@ def test_the_rules_hold_on_an_operational_database(pg_db: PgTestDatabase) -> Non
         assert not db_standing(engine, uuid4())
         with pytest.raises(RegistryRefusedError, match="registered_at_near_recorded_at"):
             world.experiment(registered_at=datetime.now(UTC) - timedelta(hours=1))
+
+
+# --- montée et descente à cibles explicites (COORDINATION, règle 6), droits des fonctions -----------------------------
+
+OBJECTS_0010 = """SELECT
+    (SELECT count(*) FROM pg_proc WHERE pronamespace = 'lab'::regnamespace
+        AND proname IN ('has_standing_support', 'check_cited_evidence', 'lock_family')),
+    (SELECT count(*) FROM pg_trigger WHERE tgname IN ('y_cited_evidence', 'a_family')),
+    (SELECT count(*) FROM pg_constraint WHERE conname = 'registered_at_near_recorded_at')"""
+
+PUBLIC_FUNCTIONS = """SELECT p.oid::regprocedure::text FROM pg_proc AS p
+    WHERE p.pronamespace IN ('lab'::regnamespace, 'tia'::regnamespace)
+      AND p.prorettype <> 'trigger'::regtype
+      AND has_function_privilege('public', p.oid, 'EXECUTE')
+    ORDER BY 1"""
+
+
+def objects_0010(engine: Engine) -> tuple[int, int, int]:
+    with engine.connect() as connection:
+        row = connection.execute(text(OBJECTS_0010)).one()
+    return (row[0], row[1], row[2])
+
+
+def public_functions(engine: Engine) -> list[str]:
+    with engine.connect() as connection:
+        return list(connection.execute(text(PUBLIC_FUNCTIONS)).scalars())
+
+
+def test_0010_goes_up_down_and_up_with_explicit_targets(pg_db: PgTestDatabase) -> None:
+    helpers = sorted(signature.removeprefix("lab.") for signature in LAB_HELPER_GRANTS)
+    with pg_db.scratch() as engine:
+        migrate.upgrade(engine, "0009", environment_kind=EnvironmentKind.SIMULATION)
+        assert objects_0010(engine) == (0, 0, 0)
+        before = public_functions(engine)
+        migrate.upgrade(engine, "0010")
+        assert migrate.current_revision(engine) == "0010"
+        assert objects_0010(engine) == (3, 4, 1)  # y_cited_evidence x2, a_family x2
+        assert public_functions(engine) == []
+        migrate.downgrade(engine, "0009")
+        assert migrate.current_revision(engine) == "0009"
+        assert objects_0010(engine) == (0, 0, 0)
+        assert public_functions(engine) == before  # droit par défaut de PUBLIC rendu, comme à la 0002
+        assert {name.split("(")[0] for name in helpers} <= {f.removeprefix("lab.").split("(")[0] for f in before}
+        migrate.upgrade(engine, "0010")
+        assert objects_0010(engine) == (3, 4, 1)
+
+
+def test_0010_refuses_to_rise_over_a_far_registration(pg_db: PgTestDatabase) -> None:
+    with pg_db.scratch() as engine:
+        migrate.upgrade(engine, "0009", environment_kind=EnvironmentKind.SIMULATION)
+        world = Lab(PgLabRegistry(engine))
+        world.experiment(registered_at=datetime.now(UTC) - timedelta(days=1))  # admis à la 0009
+        with pytest.raises(DBAPIError, match="migration 0010"):
+            migrate.upgrade(engine, "0010")
+        assert migrate.current_revision(engine) == "0009"
+
+
+def test_no_lab_or_tia_function_is_executable_by_public(db: PgTestDatabase) -> None:
+    assert public_functions(db.engine) == []
+    with db.as_role("tia_lab").connect() as connection:
+        granted = connection.execute(
+            text("SELECT has_function_privilege('tia_ops', 'lab.require_read_committed()', 'EXECUTE')")
+        ).scalar_one()
+    assert granted

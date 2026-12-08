@@ -1,8 +1,9 @@
 # Migration 0010 — règles de validation du laboratoire appliquées par la base (jalon 2.4, incrément 7)
 
-Numéro provisoire `0010` : la 0008 revient au chantier 3 et la 0009 au chantier 4. `down_revision` devient la tête au
-moment de l'intégration. DDL revu par la coordination le 2026-12-08 : structure approuvée, quatre points intégrés.
-Aucune table ni aucun rôle nouveau ; seul droit ajouté : `EXECUTE` de `lab.has_standing_support` pour `tia_lab`.
+Numéro provisoire `0010`, `down_revision = "0009"` (tête de `main` après les PR des chantiers 3 et 4) ; renuméroté
+si une autre migration arrive avant l'intégration. DDL revu par la coordination le 2026-12-08 : structure approuvée,
+quatre points intégrés ; delta du rebasage approuvé le même jour (couples de prudence, retrait des droits de
+`PUBLIC` sur les fonctions auxiliaires). Aucune table ni aucun rôle nouveau ; seuls droits : `EXECUTE` (§ 5).
 
 ## 1. Preuves debout et prudence écrite
 
@@ -10,7 +11,13 @@ Aucune table ni aucun rôle nouveau ; seul droit ajouté : `EXECUTE` de `lab.has
 
 - `SUPPORTED` ;
 - ni `INVALIDATED`, ni cité par un résultat `INVALIDATED` ;
-- prudence d'exécution **écrite** et égale à `VERIFIED` ou `NOT_APPLICABLE`.
+- prudence d'exécution **justifiée** : le couple (`execution_prudence`, `execution_costs`) écrit dans les indicateurs
+  vaut `('VERIFIED', 'PARTIALLY_DECLARED')` ou `('NOT_APPLICABLE', 'MEASURED')` (`conclusions.EVIDENCE_PRUDENCE`).
+
+La comparaison de lignes `(…, …) IN ((…), (…))` se trouve dans le `WHERE` d'un `EXISTS` : une clé absente ou nulle y
+donne `NULL`, et la ligne est écartée. Elle ne doit jamais devenir la valeur nue d'un `IF` ou d'un `CHECK`, où `NULL`
+laisserait passer la ligne ; les tests des clés absente et nulle le prouvent. `lab.has_standing_support` rend un
+`EXISTS`, jamais `NULL`.
 
 Le déclencheur de contrainte différé `y_cited_evidence` l'exige pour chaque expérience citée :
 
@@ -19,8 +26,9 @@ Le déclencheur de contrainte différé `y_cited_evidence` l'exige pour chaque e
 
 - **Parité avec Python** : `conclusions.evidence_refusals` et `has_evidence_prudence` appliquent la même définition ;
   un test vérifie chaque cas.
-- **Resserrement** : ni le contrat ni la contrainte de la 0006 n'imposent la clé `execution_prudence`. Une clé
-  absente, nulle ou de valeur inconnue vaut désormais *non vérifiée* comme preuve, des deux côtés. L'enregistrement
+- **Resserrement** : ni le contrat ni la contrainte de la 0006 n'imposent ces clés. Une clé absente, nulle, une
+  valeur inconnue ou un couple incohérent (`NOT_APPLICABLE` avec `DECLARED`, données simulées où rien n'a été jugé ;
+  `VERIFIED` avec `MEASURED` ou `DECLARED`, que le moteur ne produit jamais) n'est pas une preuve, des deux côtés. L'enregistrement
   d'un résultat est inchangé : seule la valeur explicite `UNVERIFIED` est refusée pour une conclusion `MARKET`.
 - **Ordre de déclenchement**, à la validation de la transaction, voulu :
   1. `links_complete` (0002), qui vérifie que les liaisons sont complètes ;
@@ -83,11 +91,22 @@ qualifiées. Seul `tia_lab` écrit ces tables et lit tout le schéma `lab`.
 `EXECUTE` sur `lab.has_standing_support` est retiré à `PUBLIC` et accordé au seul `tia_lab`. Les fonctions de
 déclencheur n'ont besoin d'aucun droit.
 
+**Fonctions auxiliaires de la 0002** : `PUBLIC` gardait le droit `EXECUTE` par défaut sur dix fonctions
+`SECURITY INVOKER` (`all_match`, `data_keys`, `dataset_ids`, `market_keys`, `no_duplicates`, `normalize_symbol_name`,
+`origin_strength`, `price_sources`, `require_read_committed`, `weakest_origin`). La 0010 le retire et l'accorde aux
+seuls rôles qui écrivent les tables où contraintes et déclencheurs les évaluent, avec les droits de l'écrivain
+(`LAB_HELPER_GRANTS`) : `tia_lab` pour toutes, `tia_ops` pour `require_read_committed` (déclencheur des statuts,
+lignes du propriétaire). `tia_owner` en est propriétaire. Ni la 0002 ni la 0006 ne changent ; la descente rend le
+droit par défaut de `PUBLIC`. Un test vérifie qu'aucune fonction non-déclencheur des schémas `lab` et `tia` n'est
+exécutable par `PUBLIC`.
+
 ## Tests
 
 `tests/integration/test_lab_validation_rules.py` couvre :
 
-- la parité de la prudence écrite et des remplacements ;
+- la parité des couples de prudence (deux acceptés, neuf refusés, dont absente, nulle et incohérents) et des
+  remplacements ;
+- le refus d'une connaissance qui cite `NOT_APPLICABLE` avec `DECLARED`, écrite sans Python ;
 - les droits de la fonction ;
 - les refus écrits sans Python ;
 - l'interaction avec la 0006 ;
@@ -96,4 +115,8 @@ déclencheur n'ont besoin d'aucun droit.
 - la fenêtre d'horodatage ;
 - une base `OPERATIONAL`.
 
-La montée, la descente et la remontée sont vérifiées par `tests/integration/test_pg_schema.py`, avec une seule tête.
+- la montée, la descente et la remontée **à cibles explicites** (`0009` -> `0010` -> `0009` -> `0010`, règle 6 de
+  `COORDINATION.md`), et le refus de monter sur un enregistrement éloigné ;
+- aucune fonction `lab` ou `tia` non-déclencheur exécutable par `PUBLIC`.
+
+`test_pg_schema.py` et `test_pg_backup.py` suivent la tête (`0010`).
