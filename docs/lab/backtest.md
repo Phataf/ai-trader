@@ -142,7 +142,14 @@ Règles :
     `NOT_SUPPORTED`) d'une affirmation `MARKET` (`conclusion_refusals`, `PgLabRegistry.record_result` ; contrainte de
     la base avec la migration `0006`) tant qu'il n'est pas recalculé avec une mesure. Il ne fonde ni une
     connaissance `MARKET` confirmée ni un modèle de régime validé : chaque expérience citée a un résultat non
-    invalidé `SUPPORTED` de prudence vérifiée (`knowledge_refusals`, `regime_refusals` ; base au jalon 2.4).
+    invalidé `SUPPORTED` de **prudence justifiée par le type de preuve** (`has_evidence_prudence`,
+    `knowledge_refusals`, `regime_refusals` ; base au jalon 2.4). Seuls deux couples
+    (`execution_prudence`, `execution_costs`) écrits dans le résultat sont justifiés : `VERIFIED` avec
+    `PARTIALLY_DECLARED` (historique XM, chaque valeur déclarée jugée contre une mesure) et `NOT_APPLICABLE` avec
+    `MEASURED` (rien de déclaré, tous les coûts mesurés ou observés chez XM, exécution prospective comprise).
+    `NOT_APPLICABLE` avec `DECLARED` (données simulées : rien à juger) n'est jamais une preuve ; une clé absente,
+    nulle, inconnue ou un couple incohérent non plus (échec fermé). Les résultats du walk-forward écrivent les deux
+    clés.
   Tant que la commission, la marge et le passage de jour XM ne sont pas mesurés (chantier 1), aucun backtest ne
   tourne sur un historique XM.
 - Seul le mode de swap en points est converti ; les autres sont refusés, jamais devinés.

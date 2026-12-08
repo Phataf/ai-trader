@@ -925,17 +925,23 @@ def test_the_ai_trader_reads_knowledge_and_regimes_only(world: Lab, db: Any) -> 
 # --- preuves d'une connaissance MARKET confirmée et d'un régime validé (coordination, 2026-12-07) ---------------------
 
 
-def concluded(world: Lab, decision: str) -> ExperimentSpec:
+JUSTIFIED: dict[str, Any] = {"execution_prudence": "VERIFIED", "execution_costs": "PARTIALLY_DECLARED"}
+
+
+def concluded(world: Lab, decision: str, **metrics: Any) -> ExperimentSpec:
+    """Résultat consigné ; par défaut de prudence justifiée (couple écrit explicitement, jalon 2.4)."""
     spec = world.experiment()
     run = world.run(spec)
     world.registry.record_exposure(world.exposure(spec, run, role="EXPLORATION"))
-    world.result(spec, run, decision=decision)
+    world.result(spec, run, decision=decision, metrics={"mean-r": 0.1, **(metrics or JUSTIFIED)})
     return spec
 
 
 def test_confirmed_market_knowledge_and_validated_regimes_need_a_supported_verified_result(world: Lab, db: Any) -> None:
     refuted = concluded(world, "NOT_SUPPORTED")
     supported = concluded(world, "SUPPORTED")
+    # NOT_APPLICABLE sur des coûts déclarés : rien n'a été jugé, ce n'est jamais une preuve (jalon 2.4)
+    unjudged = concluded(world, "SUPPORTED", execution_prudence="NOT_APPLICABLE", execution_costs="DECLARED")
     at = T0 + timedelta(hours=3)
 
     def entry(*cited: ExperimentSpec) -> Any:
@@ -947,8 +953,12 @@ def test_confirmed_market_knowledge_and_validated_regimes_need_a_supported_verif
     with db.as_role("tia_lab").connect() as connection:  # refus en fin de transaction : rien n'est resté
         assert connection.execute(text("SELECT count(*) FROM lab.knowledge_revisions")).scalar_one() == 0
         assert connection.execute(text("SELECT count(*) FROM lab.knowledge_evidence")).scalar_one() == 0
+    with pytest.raises(LabRegistryError, match="aucun résultat non invalidé SUPPORTED"):
+        world.registry.add_knowledge(entry(supported, unjudged))
     world.registry.add_knowledge(entry(supported))
 
+    with pytest.raises(LabRegistryError, match="aucun résultat non invalidé SUPPORTED"):
+        world.registry.add_regime_state(regime(validation="VALIDATED", experiment_id=unjudged.experiment_id))
     with pytest.raises(LabRegistryError, match="aucun résultat non invalidé SUPPORTED"):
         world.registry.add_regime_state(regime(validation="VALIDATED", experiment_id=refuted.experiment_id))
     world.registry.add_regime_state(regime(validation="VALIDATED", experiment_id=supported.experiment_id))

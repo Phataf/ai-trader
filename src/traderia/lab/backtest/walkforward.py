@@ -52,6 +52,7 @@ from .costs import RunScenario, ScenarioCosts, scenarios
 from .engine import BacktestEngine
 from .errors import BacktestError
 from .feed import build_series
+from .instruments import execution_costs_status
 from .metrics import trades_digest
 from .records import TradeRecord
 from .runner import (
@@ -361,6 +362,7 @@ def _result(
         "mean_r_realistic": _mean(realistic),
         "random_baseline_mean_r": baseline,
         "primary_test": primary,
+        "execution_costs": execution_costs_status(request.backtest.instruments.values()),
         "execution_prudence": execution_prudence(request.backtest),
         "trades_sha256": evaluator.digests,
         "validation_config_version": bound.version,

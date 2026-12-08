@@ -7,8 +7,22 @@ sur historique XM dont une valeur d'exécution est déclarée sans mesure XM_DEM
 - il ne conclut jamais sur les marchés (``SUPPORTED`` ou ``NOT_SUPPORTED`` pour une affirmation ``MARKET``) tant
   qu'il n'est pas recalculé avec une mesure (``conclusion_refusals``) ; la base l'impose aussi (migration 0006) ;
 - il ne fonde ni une connaissance ``MARKET`` confirmée ni un modèle de régime validé : chaque expérience citée a au
-  moins un résultat non invalidé, ``SUPPORTED`` et de prudence vérifiée (``knowledge_refusals``,
+  moins un résultat non invalidé, ``SUPPORTED`` et de prudence justifiée (``knowledge_refusals``,
   ``regime_refusals``). La règle équivalente de la base viendra au jalon 2.4 avec les statistiques.
+
+**Prudence de preuve** (jalon 2.4, resserrement) : la prudence se justifie par le type de preuve, jamais par la seule
+étiquette. Un résultat ne sert de preuve que si le couple (``execution_prudence``, ``execution_costs``) écrit dans ses
+indicateurs est l'un des deux couples justifiés (``EVIDENCE_PRUDENCE``) :
+
+- ``VERIFIED`` avec ``PARTIALLY_DECLARED`` : historique XM dont chaque valeur d'exécution déclarée a été jugée
+  contre une mesure XM ;
+- ``NOT_APPLICABLE`` avec ``MEASURED`` : aucune valeur d'exécution déclarée, tous les coûts viennent de mesures XM.
+
+``NOT_APPLICABLE`` avec ``DECLARED`` (données simulées : il n'y avait rien à juger) n'est pas une échappatoire et ne
+prouve rien ; une clé absente, nulle, inconnue ou un couple incohérent non plus (échec fermé : le contrat n'impose
+pas ces clés). L'enregistrement d'un résultat (``conclusion_refusals``, contrainte de la 0006) ne refuse que la valeur
+explicite ``UNVERIFIED`` : un résultat sans prudence justifiée s'enregistre, mais ne sert jamais de preuve. Une
+exécution prospective XM, dont les coûts sont observés et rien n'est déclaré, relève du second couple.
 """
 
 from __future__ import annotations
@@ -20,12 +34,20 @@ from uuid import UUID
 from traderia.core.contracts.lab import ExperimentResult, KnowledgeEntry, RegimeState
 
 UNVERIFIED_PRUDENCE: Final = "UNVERIFIED"
+EVIDENCE_PRUDENCE: Final = frozenset({("VERIFIED", "PARTIALLY_DECLARED"), ("NOT_APPLICABLE", "MEASURED")})
+"""Couples (``execution_prudence``, ``execution_costs``) qui justifient une preuve ; tout autre couple est refusé."""
 CONCLUDING_DECISIONS: Final = frozenset({"SUPPORTED", "NOT_SUPPORTED"})
 """Décisions qui concluent (le contrat n'en connaît pas d'autre ; ``INCONCLUSIVE`` ne conclut pas)."""
 
 
 def is_unverified(result: ExperimentResult) -> bool:
     return result.metrics.get("execution_prudence") == UNVERIFIED_PRUDENCE
+
+
+def has_evidence_prudence(result: ExperimentResult) -> bool:
+    """Vrai seulement si la prudence d'exécution et l'origine des coûts écrites forment un couple justifié."""
+    pair = (result.metrics.get("execution_prudence"), result.metrics.get("execution_costs"))
+    return pair in EVIDENCE_PRUDENCE
 
 
 def conclusion_refusals(result: ExperimentResult) -> list[str]:
@@ -39,7 +61,7 @@ def conclusion_refusals(result: ExperimentResult) -> list[str]:
 
 
 def evidence_refusals(cited: Iterable[UUID], results: Iterable[ExperimentResult]) -> list[str]:
-    """Chaque expérience citée doit avoir au moins un résultat non invalidé, ``SUPPORTED`` et de prudence vérifiée.
+    """Chaque expérience citée doit avoir au moins un résultat non invalidé, ``SUPPORTED`` et de prudence justifiée.
     ``results`` : les résultats enregistrés des expériences citées (les autres sont ignorés)."""
     items = list(results)
     invalidated = {r.supersedes_result_id for r in items if r.status == "INVALIDATED"}
@@ -50,20 +72,20 @@ def evidence_refusals(cited: Iterable[UUID], results: Iterable[ExperimentResult]
             for r in items
             if r.experiment_id == experiment_id and r.status != "INVALIDATED" and r.result_id not in invalidated
         ]
-        if not any(r.decision == "SUPPORTED" and not is_unverified(r) for r in standing):
-            refusals.append(f"expérience {experiment_id} : aucun résultat non invalidé SUPPORTED de prudence vérifiée")
+        if not any(r.decision == "SUPPORTED" and has_evidence_prudence(r) for r in standing):
+            refusals.append(f"expérience {experiment_id} : aucun résultat non invalidé SUPPORTED de prudence justifiée")
     return refusals
 
 
 def knowledge_refusals(entry: KnowledgeEntry, results: Iterable[ExperimentResult]) -> list[str]:
-    """Une connaissance ``MARKET`` confirmée repose sur des résultats qui concluent, de prudence vérifiée."""
+    """Une connaissance ``MARKET`` confirmée repose sur des résultats qui concluent, de prudence justifiée."""
     if entry.status != "SUPPORTED" or entry.claim != "MARKET":
         return []
     return evidence_refusals(entry.evidence_experiment_ids, results)
 
 
 def regime_refusals(state: RegimeState, results: Iterable[ExperimentResult]) -> list[str]:
-    """Un modèle de régime validé repose sur une expérience qui conclut, de prudence vérifiée."""
+    """Un modèle de régime validé repose sur une expérience qui conclut, de prudence justifiée."""
     if state.validation != "VALIDATED" or state.experiment_id is None:
         return []
     return evidence_refusals((state.experiment_id,), results)

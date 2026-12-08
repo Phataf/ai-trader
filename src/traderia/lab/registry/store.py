@@ -535,7 +535,7 @@ class PgLabRegistry:
 
     def add_knowledge(self, entry: KnowledgeEntry) -> None:
         """Ajoute une révision. Une connaissance ``MARKET`` confirmée exige, pour chaque expérience citée, un résultat
-        non invalidé ``SUPPORTED`` de prudence vérifiée (``knowledge_refusals``), lu dans la même transaction après
+        non invalidé ``SUPPORTED`` de prudence justifiée (``knowledge_refusals``), lu dans la même transaction après
         les règles de la base ; un refus annule tout."""
 
         def action(connection: Connection) -> None:
@@ -555,7 +555,7 @@ class PgLabRegistry:
         self._write(action)
 
     def add_regime_state(self, state: RegimeState) -> None:
-        """Ajoute un état. Un modèle validé exige un résultat non invalidé ``SUPPORTED`` de prudence vérifiée de son
+        """Ajoute un état. Un modèle validé exige un résultat non invalidé ``SUPPORTED`` de prudence justifiée de son
         expérience (``regime_refusals``) ; un refus annule tout."""
 
         def action(connection: Connection) -> None:

@@ -7,9 +7,11 @@ from __future__ import annotations
 from .canonical import spec_digest, unsigned_canonical_json, unsigned_sha256
 from .conclusions import (
     CONCLUDING_DECISIONS,
+    EVIDENCE_PRUDENCE,
     UNVERIFIED_PRUDENCE,
     conclusion_refusals,
     evidence_refusals,
+    has_evidence_prudence,
     knowledge_refusals,
     regime_refusals,
 )
@@ -45,6 +47,7 @@ from .store import FamilyClosedError, PgLabRegistry, RegistryRefusedError
 
 __all__ = [
     "CONCLUDING_DECISIONS",
+    "EVIDENCE_PRUDENCE",
     "FUTILITY_GRAMMAR_VERSIONS",
     "UNVERIFIED_PRUDENCE",
     "DataExposure",
@@ -72,6 +75,7 @@ __all__ = [
     "evidence_refusals",
     "find_conflicts",
     "grammar_version_for",
+    "has_evidence_prudence",
     "knowledge_refusals",
     "lineage_closure",
     "normalize_symbol_name",
