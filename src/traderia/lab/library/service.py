@@ -1,0 +1,137 @@
+"""Bibliothèque de stratégies (jalon 2.5, incrément 1) : enregistrement des versions et propositions de statut du
+laboratoire, toujours au travers du registre. Règles : ``traderia.lab.library.rules``.
+
+La lecture d'un statut passe par le journal vérifié (``verified_status``) : une anomalie (ligne du propriétaire non
+vérifiable) bloque toute proposition, jamais ignorée. Un statut enregistré ne vaut jamais qualification.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Protocol
+from uuid import UUID
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+from traderia.core.contracts.enums import ValidationStatus
+from traderia.core.contracts.lab import ExperimentResult, ExperimentSpec, StrategySpec, StrategyStatusChange
+from traderia.core.ids import uuid7
+from traderia.core.ports import Clock
+from traderia.core.status_journal import VerifiedStatus
+from traderia.lab.registry.errors import LabRegistryError
+
+from .rules import candidate_refusals, version_refusals
+
+
+class LibraryRefusedError(LabRegistryError):
+    """Refus de la bibliothèque, avec toutes ses raisons."""
+
+    def __init__(self, refusals: Sequence[str]) -> None:
+        self.refusals = tuple(refusals)
+        super().__init__(" ; ".join(self.refusals))
+
+
+class LibraryRegistry(Protocol):
+    """Ce que la bibliothèque demande au registre (``PgLabRegistry``)."""
+
+    def register_strategy(self, spec: StrategySpec, birth: StrategyStatusChange) -> None: ...
+
+    def strategy_versions(self, strategy_id: str) -> list[StrategySpec]: ...
+
+    def experiment_specs(self, experiment_ids: Iterable[UUID]) -> dict[UUID, ExperimentSpec]: ...
+
+    def results(self, experiment_id: UUID) -> list[ExperimentResult]: ...
+
+    def propose_status(self, change: StrategyStatusChange, previous_change_id: UUID | None) -> None: ...
+
+    def verified_status(
+        self, strategy_id: str, version: str, public_keys: Mapping[str, Ed25519PublicKey]
+    ) -> VerifiedStatus: ...
+
+
+class StrategyLibrary:
+    def __init__(
+        self, registry: LibraryRegistry, clock: Clock, owner_public_keys: Mapping[str, Ed25519PublicKey]
+    ) -> None:
+        self._registry = registry
+        self._clock = clock
+        self._keys = owner_public_keys
+
+    def register(self, spec: StrategySpec, reason: str) -> StrategyStatusChange:
+        """Enregistre une version figée et sa naissance ``DRAFT``."""
+        refusals = version_refusals(spec, self._registry.strategy_versions(spec.strategy_id))
+        if refusals:
+            raise LibraryRefusedError(refusals)
+        birth = StrategyStatusChange(
+            change_id=uuid7(),
+            strategy_id=spec.strategy_id,
+            version=spec.version,
+            from_status=None,
+            to_status=ValidationStatus.DRAFT,
+            decided_at=self._clock.now(),
+            decided_by="LAB_AGENT",
+            reason=reason,
+        )
+        self._registry.register_strategy(spec, birth)
+        return birth
+
+    def status(self, strategy_id: str, version: str) -> VerifiedStatus:
+        return self._registry.verified_status(strategy_id, version, self._keys)
+
+    def propose_candidate(
+        self, strategy_id: str, version: str, evidence_experiment_ids: Sequence[UUID], reason: str
+    ) -> StrategyStatusChange:
+        """``DRAFT`` -> ``LAB_CANDIDATE`` : candidat du laboratoire, à soumettre au propriétaire ; jamais une
+        admission ni une qualification."""
+        spec = self._version(strategy_id, version)
+        current = self._current(strategy_id, version, allowed=(ValidationStatus.DRAFT,))
+        ids = tuple(dict.fromkeys(evidence_experiment_ids))
+        cited = self._registry.experiment_specs(ids)
+        results = [result for experiment_id in ids for result in self._registry.results(experiment_id)]
+        refusals = candidate_refusals(spec, ids, cited, results)
+        if refusals:
+            raise LibraryRefusedError(refusals)
+        return self._propose(current, ValidationStatus.LAB_CANDIDATE, reason, ids)
+
+    def retire(self, strategy_id: str, version: str, reason: str) -> StrategyStatusChange:
+        """Retrait d'une version restée au laboratoire (``DRAFT`` ou ``LAB_CANDIDATE``) ; définitif. Une version
+        admise ou qualifiée ne se retire que par le propriétaire."""
+        self._version(strategy_id, version)
+        current = self._current(strategy_id, version, allowed=(ValidationStatus.DRAFT, ValidationStatus.LAB_CANDIDATE))
+        return self._propose(current, ValidationStatus.RETIRED, reason, ())
+
+    def _version(self, strategy_id: str, version: str) -> StrategySpec:
+        for spec in self._registry.strategy_versions(strategy_id):
+            if spec.version == version:
+                return spec
+        raise LibraryRefusedError([f"{strategy_id} {version} inconnue de la bibliothèque"])
+
+    def _current(self, strategy_id: str, version: str, *, allowed: tuple[ValidationStatus, ...]) -> VerifiedStatus:
+        current = self.status(strategy_id, version)
+        if current.critical:
+            raise LibraryRefusedError(
+                [f"journal des statuts de {strategy_id} {version} en anomalie : aucune proposition avant examen"]
+            )
+        if current.status not in allowed:
+            shown = current.status.value if current.status else "aucun"
+            raise LibraryRefusedError(
+                [f"statut {shown} : le laboratoire ne propose ce changement que depuis {', '.join(allowed)}"]
+            )
+        return current
+
+    def _propose(
+        self, current: VerifiedStatus, target: ValidationStatus, reason: str, evidence: tuple[UUID, ...]
+    ) -> StrategyStatusChange:
+        change = StrategyStatusChange(
+            change_id=uuid7(),
+            strategy_id=current.strategy_id,
+            version=current.version,
+            from_status=current.status,
+            to_status=target,
+            decided_at=self._clock.now(),
+            decided_by="LAB_AGENT",
+            reason=reason,
+            evidence_experiment_ids=evidence,
+        )
+        self._registry.propose_status(change, current.change_id)
+        return change

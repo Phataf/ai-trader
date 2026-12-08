@@ -418,6 +418,35 @@ class PgLabRegistry:
     def add_strategy(self, spec: StrategySpec) -> None:
         self._write(lambda c: insert_row(c, "strategies", spec))
 
+    def register_strategy(self, spec: StrategySpec, birth: StrategyStatusChange) -> None:
+        """Enregistre une version et sa naissance ``DRAFT`` dans **une** transaction (bibliothèque, jalon 2.5) : jamais
+        une version sans statut. La clé primaire refuse une version déjà enregistrée, même en concurrence."""
+        if (birth.strategy_id, birth.version) != (spec.strategy_id, spec.version) or birth.from_status is not None:
+            raise LabRegistryError("la naissance porte sur cette version, sans statut précédent")
+        if birth.decided_by != "LAB_AGENT":
+            raise LabRegistryError("le laboratoire enregistre ses versions sous LAB_AGENT")
+
+        def action(connection: Connection) -> None:
+            insert_row(connection, "strategies", spec)
+            insert_row(connection, "strategy_status_changes", birth, {"previous_change_id": None})
+
+        self._write(action)
+
+    def strategy_versions(self, strategy_id: str) -> list[StrategySpec]:
+        rows = self._rows(
+            "SELECT payload FROM lab.strategies WHERE strategy_id = :s ORDER BY created_at", {"s": strategy_id}
+        )
+        return [StrategySpec.model_validate_json(row.payload) for row in rows]
+
+    def experiment_specs(self, experiment_ids: Iterable[UUID]) -> dict[UUID, ExperimentSpec]:
+        """Spécifications enregistrées des expériences demandées (les inconnues sont absentes du résultat)."""
+        ids = list(dict.fromkeys(experiment_ids))
+        if not ids:
+            return {}
+        rows = self._rows("SELECT payload FROM lab.experiments WHERE experiment_id = ANY(:ids)", {"ids": ids})
+        specs = (ExperimentSpec.model_validate_json(row.payload) for row in rows)
+        return {spec.experiment_id: spec for spec in specs}
+
     def status_head(self, strategy_id: str, version: str) -> UUID | None:
         rows = self._rows(
             "SELECT change_id FROM lab.strategy_status_changes WHERE strategy_id = :s AND version = :v "
