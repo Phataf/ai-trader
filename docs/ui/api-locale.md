@@ -1,0 +1,99 @@
+# API de lecture locale et mode opérationnel de l'interface (jalon 4.2)
+
+Première tranche réelle : **services, intégrité, protections et comptes de démo → vue d'ensemble**. L'API lit la
+base sous le rôle `tia_ui`, en lecture seule, et n'écoute que sur `127.0.0.1`. Les autres vues de l'interface
+affichent « Non disponible » en mode opérationnel jusqu'à leur tranche.
+
+## Ce que l'API sert
+
+Quatre routes `GET`, sous `/api/v1/` ; toute autre méthode reçoit 405, tout autre chemin 404.
+
+| Route | Contenu | Source en base |
+| --- | --- | --- |
+| `environment` | type de la base (`OPERATIONAL` ou `SIMULATION`) et provenance attendue | `tia.environment` |
+| `services` | état déclaré, battement, âge, version de chaque compte de service (sans le texte libre `detail`) | `tia.service_states` |
+| `integrity` | chaînes d'audit recalculées, état de l'arrêt d'urgence, agrégats des files | quatre tables chaînées, `tia.kill_switch_states`, vue `tia.queue_summary` |
+| `accounts` | référence, approche et type **déclarés** par le propriétaire, dernière photographie du compte, écart d'horloge du serveur | `config/demo/accounts.yaml` (local), `tia.account_snapshots`, `tia.server_clock` |
+
+Les schémas de réponse sont générés depuis les modèles Pydantic (`schemas/api/*.schema.json`, par
+`uv run python scripts/export_schemas.py`). Les types TypeScript en sont tirés (`npm run api:gen`, contrôlés par
+`npm run api:check` dans `npm run check`). Les deux contrôles de fraîcheur échouent si l'un est périmé.
+
+L'API ne lit jamais `tia.deals` ni aucune table qui porte un numéro de compte ou un nom de serveur. Elle ne lit pas
+le contenu des files : la vue `tia.queue_summary` (migration 0009, numéro provisoire) ne donne que des nombres et des
+instants par file et par statut.
+
+## États d'une donnée
+
+Chaque bloc porte son état, sa source, sa provenance et l'instant de sa lecture.
+
+| État | Sens | Affichage |
+| --- | --- | --- |
+| `AVAILABLE` | lue et fraîche | « À jour », neutre : le vert est réservé à un état démontré (service en marche, chaîne vérifiée) |
+| `STALE` | lue, mais plus vieille que le seuil (120 s pour un battement, 300 s pour une photographie) | « Périmée » |
+| `UNKNOWN` | lue mais non démontrable (instant dans le futur, montant illisible, chaîne trop longue) | « Inconnue » |
+| `UNAVAILABLE` | lecture impossible (base injoignable, droit refusé, délai dépassé) | « Indisponible » |
+| `NOT_DEPLOYED` | objet absent (vue non migrée, service jamais déclaré, fichier de comptes absent) | « Non déployée » |
+
+Une panne ne devient **jamais** `SIMULATED`, ni zéro, ni une valeur de maquette. Une file n'est complétée à zéro que
+si la vue a bien été lue. Si l'API ne répond pas, chaque bloc affiche « API locale injoignable » et
+l'environnement est « Inconnu ».
+
+## Lancer l'API (poste du propriétaire)
+
+Prérequis : base migrée, et mot de passe du rôle `tia_ui` dans le coffre. Il est saisi par le propriétaire avec la
+CLI d'administration (`docs/runbook/cli-administration.md`), jamais dans un fichier ni dans la conversation.
+
+```powershell
+uv run traderia api serve
+```
+
+- L'API écoute sur `127.0.0.1:8765`. Seules `127.0.0.1` (ou une autre adresse de `127.0.0.0/8`) et `::1` sont
+  acceptées : `0.0.0.0`, `::`, une adresse du réseau et tout nom d'hôte, `localhost` compris, sont refusés **sans
+  exception**. Aucune option n'ouvre l'API au réseau avant l'authentification du jalon 4.7 (décision de la
+  coordination du 2026-12-08).
+- Elle vérifie le type de la base (`check_startup`) et refuse de démarrer si la provenance ne correspond pas :
+  `XM_DEMO` par défaut ; avec `--simulation`, elle lit une base `SIMULATION`.
+- Elle vérifie aussi `current_user = tia_ui`, et refuse de démarrer sinon.
+- Chaque lecture se fait dans une transaction `READ ONLY` avec `statement_timeout` de 3 s.
+- Aucun journal d'accès, aucun en-tête `Server`. Les erreurs ne renvoient qu'un code fixe, et le journal ne garde
+  que la section, la classe d'erreur et le SQLSTATE. Le mot de passe est ajouté au filtre de rédaction.
+- Aucun CORS. `Host` doit être la boucle locale. Une `Origin` étrangère ou `Sec-Fetch-Site: cross-site` reçoit 403.
+- Toute réponse porte `no-store`, `nosniff`, `no-referrer`, une CSP `default-src 'none'` et `X-Frame-Options: DENY`.
+
+## Lancer l'interface en mode opérationnel
+
+Le mode se fixe au build : `--mode operational` définit `VITE_DATA_MODE` dans `ui/vite.config.ts`. Les deux modes ne se mélangent
+jamais : un build opérationnel ne contient aucune fixture, et un build maquette n'appelle jamais l'API.
+
+Développement, avec l'API ci-dessus lancée :
+
+```powershell
+npm run dev -- --mode operational
+```
+
+Build et prévisualisation :
+
+```powershell
+npm run build:operational
+```
+
+```powershell
+npx vite preview --outDir dist-operational
+```
+
+Vite relaie `/api` vers `127.0.0.1:8765` en gardant l'en-tête `Host`, que l'API contrôle. Le navigateur ne voit
+qu'une seule origine. Le service worker ne met jamais `/api/` en cache, et TanStack Query ne garde les réponses
+qu'en mémoire : fermer l'onglet efface tout.
+
+## Contrôles
+
+- Python : `tests/unit/test_api_read.py`, `test_api_app.py`, `test_api_serve.py` et `test_export_schemas.py`. Ils couvrent les refus d'accès,
+  la non-divulgation (erreurs et journaux compris), CORS et origines, la boucle locale, la fraîcheur des schémas, et
+  l'échantillon de l'API factice validé contre les modèles.
+- Intégration (créneau PostgreSQL de la coordination) : `tests/integration/test_pg_queue_summary.py`.
+- Interface : `src/api/client.test.ts` et `src/app/operational.test.tsx`.
+- Navigateur : `npm run check:browser:operational`. Le contrôle se fait d'abord sans API, puis avec une API
+  factice sur `127.0.0.1:8765`, qui sert `ui/scripts/api-sample.json` (réponses SIMULATED, instants décalés
+  ensemble). Il vérifie axe dans les deux thèmes à 1440 et 375 px, le débordement, les priorités en tête, l'absence
+  de commande, le clavier, et l'affichage « non disponible » des autres vues. Le port 8765 doit être libre.

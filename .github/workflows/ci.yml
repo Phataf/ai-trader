@@ -166,6 +166,13 @@ jobs:
         env:
           BROWSER_BIN: /usr/bin/google-chrome
           BROWSER_LOG_DIR: ${{ github.workspace }}/test-artifacts/ui
+      # Mode opérationnel (jalon 4.2) : build sans fixture, API absente puis API factice sur 127.0.0.1:8765.
+      - run: |
+          set -o pipefail
+          npm run check:browser:operational 2>&1 | tee ../test-artifacts/ui/browser-check-operational.txt
+        env:
+          BROWSER_BIN: /usr/bin/google-chrome
+          BROWSER_LOG_DIR: ${{ github.workspace }}/test-artifacts/ui/operational
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

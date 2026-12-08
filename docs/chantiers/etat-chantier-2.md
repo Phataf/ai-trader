@@ -8,12 +8,44 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-2-research-lab.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-lab` |
-| Branche en cours | `lot2/jalon-2.3`, depuis `origin/main` `f0f460a`, `main` fusionnée après la PR #21 (`c24b6ea`) |
-| PR en cours | PR 2.3 (moteur de backtest et migration `0006`), ouverte le 2026-12-07 ; **fusion par le propriétaire** |
-| Jalon en cours | 2.3 — moteur de backtest événementiel (`traderia.lab.backtest`), plan validé le 2026-12-07 |
-| Prochain point d'arrêt | Revue de la PR 2.3 (coordination : noyau ; chantier 3 : conformité) et fusion par le propriétaire ; renumérotation de `0006` si `0004` ou `0005` arrive avant ; plan 2.4 (`docs/lab/jalon-2.4-plan.md`) soumis au propriétaire, aucun code avant validation |
+| Branche en cours | `lot2/jalon-2.4`, rebasée sur `origin/main` `4e10a44` (PR #29 fusionnée par le propriétaire) |
+| PR en cours | aucune pour la 2.4 (à ouvrir après la suite complète) ; PR #29 (test de visibilité) fusionnée par le propriétaire |
+| Jalon en cours | 2.4 — validation statistique (`traderia.lab.validation`), plan validé par le propriétaire le 2026-12-07 (`docs/lab/jalon-2.4-plan.md`) |
+| Prochain point d'arrêt | Migration du déclencheur des preuves (incrément 7) : schéma soumis à la coordination avant écriture, tests PostgreSQL dans un créneau ; puis PR 2.4, fusion par le propriétaire |
 
 ## Fait
+
+- 2026-12-07 : PR 2.3 (#23) fusionnée par le propriétaire. Plan 2.4 validé : bibliothèque standard, vérifiée contre
+  des références publiées (petits échantillons, probabilités extrêmes), `scipy` seulement par une PR dédiée si elle
+  apporte plus de fiabilité ; reproduction à l'identique de `theory_grid.csv` et `sample_sizes.csv`, jeux
+  `SIMULATED` identifiés pour le reste ; tous les essais conservés ; une conclusion historique ne remplace jamais la
+  qualification prospective sur XM ; contrôle `_UNMARKED` à optimiser sans baisser ses garanties.
+- 2026-12-07 : jalon 2.4, incrément 1 (`add97a9` après rebasage) : `traderia.lab.validation.splits` — jours de trading observés
+  (H-VAL-01), jours entiers seulement, embargo de la séparation, walk-forward ancré et glissant, refus du segment
+  scellé, purge comptée, sous-périodes. 31 tests.
+- 2026-12-07 : jalon 2.4, incrément 2 (`b7c8e83` après rebasage) : `statistics` — lois normale et de Student, tests de Student,
+  bootstrap par blocs, Holm et Benjamini-Hochberg, contre des références publiées ou exactes (erreur relative
+  < 1e-12 jusqu'à 10⁶ ddl et 1e-14 de probabilité). La première version (`lgamma` direct) perdait 4e-9 au-delà de 10⁶
+  ddl : algorithme corrigé (bêta logarithmique stable), tolérance inchangée ; `scipy` non nécessaire à ce stade.
+  121 tests.
+- 2026-12-08 : test de visibilité instable corrigé (attente ancrée sur l'horloge de la base, garantie de 5 s et
+  assertions inchangées), extrait en PR #29 à la demande du propriétaire, fusionnée par lui ; 2.4 rebasée, doublon
+  retiré.
+- 2026-12-08 : incrément 3 (`7f0855e`, `636a2c3`) : Sharpe dégonflé (exemple publié retrouvé : SR0 0.1132, DSR
+  0.9004 ; N = tous les essais enregistrés, aucune réduction pour dépendance), PBO par CSCV (matrice complète ou refus,
+  égalités prudentes), fréquence et annualisation déclarées, valeurs manquantes refusées.
+- 2026-12-08 : incrément 4 (`f6571d7`) : regards séquentiels O'Brien-Fleming (bornes publiées retrouvées), futilité
+  par puissance conditionnelle, grammaire `futility_rule` version 1 (adoptée le 2026-12-08, non rétroactive), familles
+  fermées après une confirmation.
+- 2026-12-08 : seuils préenregistrés (`ad52b01`) : `config/lab/validation.yaml` version 1, empreinte épinglée, version
+  liée à `registered_at`.
+- 2026-12-08 : incrément 5 (`151e450`) : walk-forward (une exposition de la région de développement avant toute
+  lecture, positions tronquées purgées, témoin aléatoire sur les mêmes fenêtres, fenêtres déjà exposées à la famille
+  comptées à part), test principal préenregistré seul, décision sur la famille complète (premier résultat non
+  invalidé, `p = 1` pour un essai sans valeur p), conditions `MARKET` nommées ; un résultat historique reste une
+  conclusion de recherche, jamais une pièce de qualification. Valeur p brute aussi dans le backtest simple.
+- 2026-12-08 : incrément 6 (`bc35100`) : `theory_grid.csv` et `sample_sizes.csv` reproduits à l'octet près (empreintes
+  épinglées, aucune donnée FTMO lue) ; références synthétiques `SIMULATED` figées des statistiques (tolérance 1e-12).
 
 - 2026-12-06 : contrats `lab` stabilisés selon le propriétaire et la coordination, puis complétés des points 5 et 6
   de l'ADR 0035 : segments scellés identifiés par leur contenu (`SealedSegment`, `segments_overlap`,
@@ -296,6 +328,12 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 
 ## Points ouverts pour la coordination
 
+- Jalon 2.4 : la branche positive de `is_qualification_evidence` (résultat prospectif XM soutenu) n'est pas testée :
+  l'étiquette `XM_DEMO` est confinée par `tests/unit/test_xm_label_guard.py` ; ajouter
+  `unit/test_lab_validation_decision.py` à la liste fermée demande la revue de coordination (non fait).
+- Jalon 2.4, incrément 7 : schéma du déclencheur des preuves (et propositions : fermeture des familles et horodatage
+  de l'enregistrement par la base) à soumettre avant écriture ; numéro provisoire après la `0009`.
+
 - `docs/lab/interface-lot3.md` § 4 : plafond du nombre de révisions rendues par appel (chantier 3) ; les autres
   questions sont tranchées (port dans le noyau, toutes les révisions lisibles, `INSUFFICIENT_DATA` rendu).
 - `src/traderia/cli/app.py` : une ligne d'enregistrement de `traderia lab`, acceptée par la coordination
@@ -306,6 +344,22 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 - (aucune)
 
 ## Résultats de tests réellement exécutés
+
+- 2026-12-08 (jalon 2.4, incréments 3 à 6, sans base), Windows 10, Python 3.13 : `uv run pytest -m "not demo and
+  not integration"` → **1814 réussis, 1 ignoré** (`test_vault.py:37`), 0 échec, 2 min 12 s ; `ruff check .` et
+  `ruff format --check .` propres ; `mypy` strict sans erreur (287 fichiers) ; `lint-imports` 12 contrats respectés ;
+  export des schémas sans changement.
+- 2026-12-08, créneau PostgreSQL accordé par la coordination (05:58–06:20 UTC), bases jetables seulement :
+  - `tests/integration/test_lab_validation_registry.py` → **1 réussi** ;
+  - suite complète `TRADERIA_TEST_PG_REQUIRED=1 uv run pytest -m "not demo"` → **2079 réussis, 1 ignoré, 8 échecs**,
+    10 min 07 s ; les 8 dans `test_lab_registry_rules.py`, même cause : `FamilyClosedError` (règle des familles
+    fermées de l'incrément 4, jamais éprouvée sur base avant ce créneau) contre des tests des expositions qui mettaient
+    toutes les expériences dans une même famille ;
+  - correction des tests seulement (une famille par expérience par défaut ; le test des confirmations ouvertes
+    ensemble enregistre ses deux membres avant la première confirmation), aucune règle relâchée ;
+    `test_lab_registry_rules.py` et `test_lab_validation_registry.py` → **39 réussis** ;
+  - seconde suite complète non lancée (fin du créneau) : à refaire dans un prochain créneau ; créneau rendu ;
+    `traderia_dev` non touchée.
 
 - 2026-12-07 (jalon 2.3, `0006`, lecture PostgreSQL, hypothèses d'exécution), Windows 10, Python 3.13, créneau
   PostgreSQL accordé par la coordination, bases jetables seulement :

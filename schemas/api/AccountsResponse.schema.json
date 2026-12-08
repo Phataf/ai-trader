@@ -1,0 +1,440 @@
+{
+  "$defs": {
+    "AccountSnapshotView": {
+      "additionalProperties": false,
+      "description": "Dernière photographie écrite par la collecte (``tia.account_snapshots``), réduite aux champs affichables.",
+      "properties": {
+        "age_seconds": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Age Seconds"
+        },
+        "availability": {
+          "$ref": "#/$defs/Availability"
+        },
+        "balance": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Balance"
+        },
+        "captured_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Captured At"
+        },
+        "currency": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z]{3}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Currency"
+        },
+        "equity": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Equity"
+        },
+        "free_margin": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Free Margin"
+        },
+        "margin": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Margin"
+        },
+        "margin_mode": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z_]{2,40}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Margin Mode"
+        },
+        "open_positions": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Open Positions"
+        },
+        "server_time": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Server Time"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "terminal_connected": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Terminal Connected"
+        },
+        "trade_allowed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Trade Allowed"
+        }
+      },
+      "required": [
+        "availability",
+        "captured_at",
+        "server_time",
+        "age_seconds",
+        "currency",
+        "balance",
+        "equity",
+        "margin",
+        "free_margin",
+        "margin_mode",
+        "terminal_connected",
+        "trade_allowed",
+        "open_positions",
+        "source"
+      ],
+      "title": "AccountSnapshotView",
+      "type": "object"
+    },
+    "AccountView": {
+      "additionalProperties": false,
+      "properties": {
+        "account_ref": {
+          "maxLength": 40,
+          "pattern": "^xm-demo-[a-z0-9][a-z0-9-]*$",
+          "title": "Account Ref",
+          "type": "string"
+        },
+        "declared": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeclaredAccount"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "server_clock": {
+          "$ref": "#/$defs/ServerClockView"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/AccountSnapshotView"
+        }
+      },
+      "required": [
+        "account_ref",
+        "declared",
+        "snapshot",
+        "server_clock"
+      ],
+      "title": "AccountView",
+      "type": "object"
+    },
+    "Availability": {
+      "description": "État d'une donnée, distinct de l'état de l'objet qu'elle décrit.",
+      "enum": [
+        "AVAILABLE",
+        "STALE",
+        "UNKNOWN",
+        "UNAVAILABLE",
+        "NOT_DEPLOYED"
+      ],
+      "title": "Availability",
+      "type": "string"
+    },
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "DeclaredAccount": {
+      "additionalProperties": false,
+      "description": "Ce que le propriétaire a déclaré dans ``config/demo/accounts.yaml`` (local, ignoré par git) : jamais le numéro\nni le serveur, que l'API ne lit même pas.",
+      "properties": {
+        "account_ref": {
+          "maxLength": 40,
+          "pattern": "^xm-demo-[a-z0-9][a-z0-9-]*$",
+          "title": "Account Ref",
+          "type": "string"
+        },
+        "account_type": {
+          "pattern": "^[A-Z0-9_]{2,40}$",
+          "title": "Account Type",
+          "type": "string"
+        },
+        "account_type_status": {
+          "const": "DECLARED_BY_OWNER",
+          "default": "DECLARED_BY_OWNER",
+          "title": "Account Type Status",
+          "type": "string"
+        },
+        "approach": {
+          "pattern": "^[A-Z_]{2,40}$",
+          "title": "Approach",
+          "type": "string"
+        }
+      },
+      "required": [
+        "account_ref",
+        "approach",
+        "account_type",
+        "account_type_status"
+      ],
+      "title": "DeclaredAccount",
+      "type": "object"
+    },
+    "EnvironmentKind": {
+      "description": "Type d'environnement d'une base (ADR 0034 §3), inscrit par la migration ``0003`` et jamais modifiable.",
+      "enum": [
+        "OPERATIONAL",
+        "SIMULATION"
+      ],
+      "title": "EnvironmentKind",
+      "type": "string"
+    },
+    "ResponseMeta": {
+      "additionalProperties": false,
+      "properties": {
+        "api_version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Api Version",
+          "type": "string"
+        },
+        "database": {
+          "$ref": "#/$defs/Availability"
+        },
+        "environment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnvironmentKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "read_only": {
+          "const": true,
+          "default": true,
+          "title": "Read Only",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "api_version",
+        "generated_at",
+        "database",
+        "environment",
+        "read_only"
+      ],
+      "title": "ResponseMeta",
+      "type": "object"
+    },
+    "ServerClockView": {
+      "additionalProperties": false,
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/Availability"
+        },
+        "measured_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Measured At"
+        },
+        "offset_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Offset Seconds"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        }
+      },
+      "required": [
+        "availability",
+        "measured_at",
+        "offset_seconds",
+        "source"
+      ],
+      "title": "ServerClockView",
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "description": "Provenance d'une donnée : la table ou le fichier lu, et la provenance déclarée des lignes s'il y en a une.",
+      "properties": {
+        "data_origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DataOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name": {
+          "maxLength": 80,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "data_origin"
+      ],
+      "title": "Source",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "accounts": {
+      "items": {
+        "$ref": "#/$defs/AccountView"
+      },
+      "title": "Accounts",
+      "type": "array"
+    },
+    "declared_availability": {
+      "$ref": "#/$defs/Availability"
+    },
+    "meta": {
+      "$ref": "#/$defs/ResponseMeta"
+    },
+    "stale_after_seconds": {
+      "exclusiveMinimum": 0,
+      "title": "Stale After Seconds",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "meta",
+    "declared_availability",
+    "stale_after_seconds",
+    "accounts"
+  ],
+  "title": "AccountsResponse",
+  "type": "object"
+}

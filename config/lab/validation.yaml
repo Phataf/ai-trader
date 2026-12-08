@@ -1,0 +1,26 @@
+# Seuils préenregistrés de la validation statistique du laboratoire (jalon 2.4). Aucun secret.
+#
+# En ajout seul : une version adoptée ne se modifie plus. Changer un seuil, c'est ajouter une version, avec sa date
+# d'adoption et son empreinte épinglée dans traderia.lab.validation.config (PINNED_SHA256), dans une PR qui montre
+# l'ancienne et la nouvelle valeur. Une expérience est jugée avec la version en vigueur à son enregistrement
+# (registered_at) : modifier ce fichier ne change jamais une expérience déjà enregistrée.
+# Les durées se comptent en jours de trading ou en observations (trades), jamais en cycles financiers.
+versions:
+  "1":
+    adopted_at: "2026-12-08T00:00:00Z"
+    sequential:
+      look_fractions: [0.5, 0.75, 1.0]   # fractions de min_sample ; frontières d'O'Brien-Fleming
+    bootstrap:
+      block_length: 5                    # observations par bloc
+      resamples: 9999                    # graine : celle de la spécification (ExperimentSpec.seed)
+    overfitting:
+      pbo_max: 0.10                      # probabilité de surapprentissage maximale (CSCV)
+      cscv_blocks: 8                     # blocs de la CSCV, pair, au plus 16
+      dsr_min: 0.95                      # Sharpe dégonflé minimal, tous les essais de la famille comptés
+    random_baseline:
+      min_margin: 0.0                    # écart minimal à la stratégie aléatoire de référence (unité de l'indicateur)
+    walk_forward:
+      mode: ANCHORED
+      train_trading_days: 250
+      test_trading_days: 60
+      embargo_trading_days: 5

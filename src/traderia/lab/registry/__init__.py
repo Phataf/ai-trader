@@ -7,9 +7,11 @@ from __future__ import annotations
 from .canonical import spec_digest, unsigned_canonical_json, unsigned_sha256
 from .conclusions import (
     CONCLUDING_DECISIONS,
+    EVIDENCE_PRUDENCE,
     UNVERIFIED_PRUDENCE,
     conclusion_refusals,
     evidence_refusals,
+    has_evidence_prudence,
     knowledge_refusals,
     regime_refusals,
 )
@@ -31,12 +33,22 @@ from .exposure import (
     undeclared_instruments,
     underlying_from_currencies,
 )
+from .futility import (
+    FUTILITY_GRAMMAR_VERSIONS,
+    FutilityRule,
+    FutilityRuleError,
+    check_futility_rule,
+    grammar_version_for,
+    parse_futility_rule,
+)
 from .records import ReplayCheck, ResearchRun
 from .status import OwnerDecisionRefusedError, StatusAnomaly, VerifiedStatus, verify_status_journal
-from .store import PgLabRegistry, RegistryRefusedError
+from .store import FamilyClosedError, PgLabRegistry, RegistryRefusedError
 
 __all__ = [
     "CONCLUDING_DECISIONS",
+    "EVIDENCE_PRUDENCE",
+    "FUTILITY_GRAMMAR_VERSIONS",
     "UNVERIFIED_PRUDENCE",
     "DataExposure",
     "DatasetLineage",
@@ -44,6 +56,9 @@ __all__ = [
     "EquivalenceRefusedError",
     "ExposureConflict",
     "ExposureRefusedError",
+    "FamilyClosedError",
+    "FutilityRule",
+    "FutilityRuleError",
     "InstrumentEquivalence",
     "InstrumentRef",
     "LabRegistryError",
@@ -55,12 +70,16 @@ __all__ = [
     "StatusAnomaly",
     "VerifiedStatus",
     "check_exposure",
+    "check_futility_rule",
     "conclusion_refusals",
     "evidence_refusals",
     "find_conflicts",
+    "grammar_version_for",
+    "has_evidence_prudence",
     "knowledge_refusals",
     "lineage_closure",
     "normalize_symbol_name",
+    "parse_futility_rule",
     "regime_refusals",
     "review_equivalence",
     "spec_digest",

@@ -99,6 +99,14 @@ from .enums import (
     execution_origin_allowed,
 )
 from .events import Alert, AuditEvent
+from .financial import (
+    EconomicEvent,
+    FundamentalFact,
+    MacroObservation,
+    NormalizedProvenance,
+    PositioningReport,
+    SentimentReading,
+)
 from .guardian import GuardianConfig, GuardianEvent, GuardianRules, GuardianStatus, Heartbeat, LockFile
 from .intelligence import FactSubject, IntelligenceFact, IntelligenceSnapshot, KnowledgeRef
 from .journal import DealRecord, TradeRecord
@@ -262,6 +270,13 @@ DRAFT_V0: tuple[type[ContractModel], ...] = (
     PortfolioReport,
     CampaignParticipant,
     ExperimentCampaign,
+    # ADR 0038, jalon 3.2 : enregistrements financiers normalisés, figés au plus tard avant le 3.6
+    NormalizedProvenance,
+    MacroObservation,
+    EconomicEvent,
+    FundamentalFact,
+    PositioningReport,
+    SentimentReading,
 )
 
 __all__ = [
@@ -319,6 +334,7 @@ __all__ = [
     "DealReason",
     "DealRecord",
     "DecisionOutcome",
+    "EconomicEvent",
     "EvaluationWindows",
     "ExecutionMode",
     "ExecutionOrigin",
@@ -331,6 +347,7 @@ __all__ = [
     "FactSubject",
     "FillingMode",
     "FinancialCycle",
+    "FundamentalFact",
     "GlobalLossBudget",
     "GlobalLossBudgetState",
     "GuardianConfig",
@@ -352,6 +369,7 @@ __all__ = [
     "LicenceRights",
     "LockFile",
     "LossBudget",
+    "MacroObservation",
     "ManagementAction",
     "ManagementCommand",
     "ManagementIntent",
@@ -368,11 +386,13 @@ __all__ = [
     "ModelRequest",
     "ModelResponse",
     "ModelUse",
+    "NormalizedProvenance",
     "OrderCommand",
     "OrderType",
     "PortfolioReport",
     "PositionState",
     "PositionValuation",
+    "PositioningReport",
     "ProfitOption",
     "ProfitTargets",
     "QualificationCertificate",
@@ -388,6 +408,7 @@ __all__ = [
     "RiskDecision",
     "RiskDecisionStatus",
     "RiskLimits",
+    "SentimentReading",
     "ServerClockSample",
     "Severity",
     "ShadowMandateResult",

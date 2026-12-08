@@ -49,6 +49,7 @@ from .exposure import (
     lineage_closure,
     review_equivalence,
 )
+from .futility import check_futility_rule
 from .records import ReplayCheck, ResearchRun
 from .status import (
     JournalRow,
@@ -64,6 +65,11 @@ _log = get_logger(__name__)
 
 class RegistryRefusedError(LabRegistryError):
     """Refus de la base (déclencheur ou contrainte du schéma ``lab``)."""
+
+
+class FamilyClosedError(LabRegistryError):
+    """Expérience ajoutée à une famille déjà regardée en confirmation : Holm et Benjamini-Hochberg seraient dégonflés
+    après coup. Elle doit ouvrir une nouvelle famille."""
 
 
 # table -> colonnes tirées du contenu : colonne -> clé du contenu
@@ -318,8 +324,14 @@ class PgLabRegistry:
         if spec.spec_sha256 not in (None, digest):
             raise LabRegistryError("spec_sha256 ne correspond pas à la spécification")
         spec = spec.model_copy(update={"spec_sha256": digest})
+        check_futility_rule(spec)  # grammaire en vigueur à l'enregistrement ; aucun refus rétroactif
 
         def action(connection: Connection) -> None:
+            if self._family_closed(connection, spec.family):
+                raise FamilyClosedError(
+                    f"famille {spec.family} fermée : un regard confirmatoire y a eu lieu ; une nouvelle expérience "
+                    "ouvre une nouvelle famille"
+                )
             insert_row(connection, "experiments", spec, {"data_origin": _weakest(spec.data_origins)})
             for ref in spec.datasets:
                 connection.execute(
@@ -332,6 +344,30 @@ class PgLabRegistry:
 
         self._write(action)
         return spec
+
+    @staticmethod
+    def _family_closed(connection: Connection, family: str) -> bool:
+        row = connection.execute(
+            text(
+                "SELECT 1 FROM lab.data_exposures AS x JOIN lab.experiments AS e USING (experiment_id) "
+                "WHERE e.family = :f AND x.role = 'CONFIRMATION' LIMIT 1"
+            ),
+            {"f": family},
+        ).first()
+        return row is not None
+
+    def family_closed(self, family: str) -> bool:
+        """Vrai dès qu'une exposition ``CONFIRMATION`` existe pour une expérience de la famille (plan 2.4,
+        complément 3) : son appartenance est figée."""
+        with self._engine.connect() as connection:
+            return self._family_closed(connection, family)
+
+    def family_experiments(self, family: str) -> list[ExperimentSpec]:
+        """Toutes les expériences enregistrées de la famille, abandonnées comprises, dans l'ordre d'enregistrement."""
+        rows = self._rows(
+            "SELECT payload FROM lab.experiments WHERE family = :f ORDER BY recorded_at, experiment_id", {"f": family}
+        )
+        return [ExperimentSpec.model_validate_json(row.payload) for row in rows]
 
     def start_run(self, run: ResearchRun) -> None:
         self._write(lambda c: insert_row(c, "research_runs", run))
@@ -499,7 +535,7 @@ class PgLabRegistry:
 
     def add_knowledge(self, entry: KnowledgeEntry) -> None:
         """Ajoute une révision. Une connaissance ``MARKET`` confirmée exige, pour chaque expérience citée, un résultat
-        non invalidé ``SUPPORTED`` de prudence vérifiée (``knowledge_refusals``), lu dans la même transaction après
+        non invalidé ``SUPPORTED`` de prudence justifiée (``knowledge_refusals``), lu dans la même transaction après
         les règles de la base ; un refus annule tout."""
 
         def action(connection: Connection) -> None:
@@ -519,7 +555,7 @@ class PgLabRegistry:
         self._write(action)
 
     def add_regime_state(self, state: RegimeState) -> None:
-        """Ajoute un état. Un modèle validé exige un résultat non invalidé ``SUPPORTED`` de prudence vérifiée de son
+        """Ajoute un état. Un modèle validé exige un résultat non invalidé ``SUPPORTED`` de prudence justifiée de son
         expérience (``regime_refusals``) ; un refus annule tout."""
 
         def action(connection: Connection) -> None:
