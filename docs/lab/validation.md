@@ -70,5 +70,20 @@ Règles :
   configuration choisie n'est pas réputée les battre ; logit nul compté comme surapprentissage ; lignes en surnombre
   retirées au début (les plus anciennes) et comptées (`rows_dropped`).
 - Le seuil de PBO est préenregistré dans `config/lab/validation.yaml` (incrément 5), jamais choisi après lecture.
+- **Conventions de fréquence** : tout Sharpe est par période de l'échantillon (par trade, par jour). L'annualisation
+  est une conversion d'affichage déclarée par son nombre de périodes par an (`period_sharpe`, `annual_sharpe`,
+  `period_variance`), jamais devinée ; un même Sharpe annuel donne un DSR différent selon la fréquence (testé).
+- **Valeurs manquantes** : refusées (`finite_sample`), jamais ignorées ni imputées ; de même les valeurs non finies.
+- **Essais de la famille** (`FamilyTrials`, `family_deflated_sharpe`) : `registered` compte tous les essais enregistrés ;
+  `sharpes` contient le Sharpe de **chaque** essai exécuté, aucun retiré ; l'essai évalué doit y figurer ; plusieurs
+  essais enregistrés avec moins de deux Sharpe connus : refus (variance inconnue, jamais supposée).
+- **Dépendance des essais** : des essais corrélés équivalent à moins d'essais indépendants. Le laboratoire n'estime
+  pas ce nombre effectif : `N` = tous les essais enregistrés, ce qui dégonfle davantage. Méthode consignée dans chaque
+  résultat (`ALL_REGISTERED_TRIALS`, `NO_REDUCTION_CONSERVATIVE`). Une réduction (regroupement d'essais corrélés)
+  demanderait une méthode préenregistrée et une revue ; elle n'existe pas.
+- **Univers comparable** (`cscv_matrix`) : mêmes périodes pour toutes les configurations ; une période absente ou une
+  valeur manquante fait échouer la construction, rien n'est complété ni retiré. Colonne constante en `SHARPE` :
+  Sharpe infini de son signe, ou nul si sa moyenne est nulle (documenté, testé).
+- Une statistique de validation n'autorise jamais un trading : elle alimente une décision de recherche (incrément 5).
 
 Tests : `tests/unit/test_lab_validation_overfitting.py`.

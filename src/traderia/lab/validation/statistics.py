@@ -218,13 +218,20 @@ class TestOutcome:
     rng: str | None = None
 
 
-def _finite_sample(values: Sequence[float], minimum: int) -> tuple[float, ...]:
-    sample = tuple(float(value) for value in values)
+def finite_sample(values: Sequence[float | None], minimum: int) -> tuple[float, ...]:
+    """Échantillon complet et fini : une valeur manquante (``None``) ou non finie est refusée, jamais ignorée ni
+    remplacée (aucune imputation silencieuse)."""
+    sample: list[float] = []
+    for value in values:
+        if value is None:
+            raise StatisticsError("valeur manquante : l'échantillon doit être complet")
+        number = float(value)
+        if not math.isfinite(number):
+            raise StatisticsError("observation non finie")
+        sample.append(number)
     if len(sample) < minimum:
         raise StatisticsError(f"au moins {minimum} observations")
-    if not all(math.isfinite(value) for value in sample):
-        raise StatisticsError("observation non finie")
-    return sample
+    return tuple(sample)
 
 
 def _check_alternative(alternative: Alternative) -> None:
@@ -233,7 +240,7 @@ def _check_alternative(alternative: Alternative) -> None:
 
 
 def mean_t_test(
-    values: Sequence[float],
+    values: Sequence[float | None],
     *,
     null_value: float = 0.0,
     alternative: Alternative,
@@ -241,7 +248,7 @@ def mean_t_test(
 ) -> TestOutcome:
     """Test de Student sur la moyenne ; refuse une variance nulle (test indéfini, jamais une valeur p inventée)."""
     _check_alternative(alternative)
-    sample = _finite_sample(values, 2)
+    sample = finite_sample(values, 2)
     n = len(sample)
     mean = math.fsum(sample) / n
     variance = math.fsum((value - mean) ** 2 for value in sample) / (n - 1)
@@ -273,7 +280,7 @@ def paired_diff_t_test(
 
 
 def block_bootstrap_mean(
-    values: Sequence[float],
+    values: Sequence[float | None],
     *,
     null_value: float = 0.0,
     alternative: Alternative,
@@ -287,7 +294,7 @@ def block_bootstrap_mean(
     ``p = (1 + #extrêmes) / (resamples + 1)``, jamais nulle. Longueur des blocs, nombre de tirages et graine sont
     préenregistrés (``config/lab/validation.yaml``)."""
     _check_alternative(alternative)
-    sample = _finite_sample(values, 2)
+    sample = finite_sample(values, 2)
     n = len(sample)
     if not 1 <= block_length <= n:
         raise StatisticsError("longueur de bloc entre 1 et la taille de l'échantillon")

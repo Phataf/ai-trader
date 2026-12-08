@@ -229,7 +229,7 @@ def test_the_mean_test_uses_the_declared_null_value() -> None:
 
 
 @pytest.mark.parametrize("values", [[1.0], [], [2.0, 2.0, 2.0], [1.0, math.inf], [1.0, math.nan, 2.0]])
-def test_an_undefined_t_test_is_refused_never_given_a_p_value(values: list[float]) -> None:
+def test_an_undefined_t_test_is_refused_never_given_a_p_value(values: list[float | None]) -> None:
     with pytest.raises(StatisticsError):
         mean_t_test(values, alternative="GREATER")
 
@@ -339,3 +339,15 @@ def test_malformed_families_are_refused(p_values: tuple[float, ...], alpha: floa
         holm(p_values, alpha)
     with pytest.raises(StatisticsError):
         benjamini_hochberg(p_values, alpha)
+
+
+def test_the_bootstrap_refuses_missing_values() -> None:
+    with pytest.raises(StatisticsError, match="manquante"):
+        block_bootstrap_mean([1.0, None, 2.0], alternative="GREATER", block_length=1, resamples=9, seed=1)
+
+
+def test_two_observations_are_the_minimum_for_a_t_test() -> None:
+    outcome = mean_t_test([1.0, 3.0], alternative="GREATER")
+    assert outcome.df == 1
+    assert outcome.statistic == pytest.approx(2.0)  # moyenne 2, écart-type sqrt(2), erreur type 1
+    assert outcome.p_value == pytest.approx(math.atan(1 / 2.0) / math.pi, rel=1e-12)  # Cauchy exacte

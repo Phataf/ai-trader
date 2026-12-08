@@ -12,6 +12,14 @@
   en échantillon est classée hors échantillon ; ``PBO`` est la part des partitions où elle finit dans la moitié
   basse (logit ``<= 0``).
 
+Conventions : tout Sharpe est **par période** de l'échantillon (par trade pour une série de trades en R, par jour
+pour une série quotidienne) ; l'annualisation n'est qu'une conversion d'affichage (``period_sharpe``,
+``annual_sharpe``), déclarée par son nombre de périodes par an, jamais devinée. Les essais de la famille (``N`` et la
+variance de leurs Sharpe) se lisent tous dans le registre : aucun essai n'est retiré après coup, gagnant ou perdant.
+**Dépendance des essais** : des essais corrélés équivalent à moins d'essais indépendants ; le laboratoire n'estime pas
+ce nombre effectif et prend ``N`` = tous les essais enregistrés, ce qui dégonfle davantage (choix prudent, consigné
+dans chaque résultat : ``ALL_REGISTERED_TRIALS``, ``NO_REDUCTION_CONSERVATIVE``).
+
 Choix prudents, consignés : ex aequo en échantillon, la première configuration ; ex aequo hors échantillon, la
 configuration choisie n'est pas réputée les battre (rang plus bas, PBO plus haute) ; logit nul (médiane exacte) compté
 comme surapprentissage ; lignes en surnombre retirées au **début** de la matrice (les plus anciennes) et comptées.
@@ -20,18 +28,43 @@ comme surapprentissage ; lignes en surnombre retirées au **début** de la matri
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from itertools import combinations
 from typing import Final, Literal
 
-from .statistics import StatisticsError, normal_cdf, normal_ppf
+from .statistics import StatisticsError, finite_sample, normal_cdf, normal_ppf
 
 EULER_MASCHERONI: Final = 0.5772156649015329
 MAX_CSCV_BLOCKS: Final = 16
 """Au plus C(16, 8) = 12 870 partitions."""
 
+TRIAL_COUNT_METHOD: Final = "ALL_REGISTERED_TRIALS"
+DEPENDENCE_TREATMENT: Final = "NO_REDUCTION_CONSERVATIVE"
+
 PboMetric = Literal["MEAN", "SHARPE"]
+
+
+def _periods_per_year(periods_per_year: float) -> float:
+    if not (math.isfinite(periods_per_year) and periods_per_year > 0):
+        raise StatisticsError("nombre de périodes par an fini et positif, déclaré")
+    return periods_per_year
+
+
+def period_sharpe(annual: float, periods_per_year: float) -> float:
+    """Sharpe annuel vers Sharpe par période (racine du nombre de périodes)."""
+    return annual / math.sqrt(_periods_per_year(periods_per_year))
+
+
+def annual_sharpe(per_period: float, periods_per_year: float) -> float:
+    """Affichage seulement : aucun calcul de validation ne lit un Sharpe annualisé."""
+    return per_period * math.sqrt(_periods_per_year(periods_per_year))
+
+
+def period_variance(annual_variance: float, periods_per_year: float) -> float:
+    """Variance annuelle des Sharpe des essais vers la variance par période."""
+    return annual_variance / _periods_per_year(periods_per_year)
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,13 +77,9 @@ class SharpeEstimate:
     kurtosis: float
 
 
-def sharpe_estimate(returns: Sequence[float]) -> SharpeEstimate:
-    sample = tuple(float(value) for value in returns)
+def sharpe_estimate(returns: Sequence[float | None]) -> SharpeEstimate:
+    sample = finite_sample(returns, 3)
     n = len(sample)
-    if n < 3:
-        raise StatisticsError("Sharpe : au moins 3 observations")
-    if not all(math.isfinite(value) for value in sample):
-        raise StatisticsError("observation non finie")
     mean = math.fsum(sample) / n
     deviations = [value - mean for value in sample]
     m2 = math.fsum(d * d for d in deviations) / n
@@ -108,6 +137,8 @@ class DeflatedSharpe:
     trial_sharpe_variance: float
     benchmark: float  # espérance du maximum sous l'hypothèse nulle
     probability: float  # DSR
+    trial_count_method: str = TRIAL_COUNT_METHOD
+    dependence_treatment: str = DEPENDENCE_TREATMENT
 
 
 def deflated_sharpe(estimate: SharpeEstimate, *, n_trials: int, trial_sharpe_variance: float) -> DeflatedSharpe:
@@ -119,6 +150,36 @@ def deflated_sharpe(estimate: SharpeEstimate, *, n_trials: int, trial_sharpe_var
         trial_sharpe_variance=trial_sharpe_variance,
         benchmark=benchmark,
         probability=probabilistic_sharpe(estimate, benchmark),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class FamilyTrials:
+    """Essais d'une famille, lus dans le registre : ``registered`` les compte tous (abandonnés, interrompus, futiles
+    compris) ; ``sharpes`` donne le Sharpe par période de **chaque** essai exécuté qui en a un, aucun retiré."""
+
+    family: str
+    registered: int
+    sharpes: tuple[float, ...]
+
+    def __post_init__(self) -> None:
+        if self.registered < 1 or len(self.sharpes) > self.registered:
+            raise StatisticsError("essais de la famille : au moins un, et pas plus de Sharpe que d'essais enregistrés")
+        if not all(math.isfinite(value) for value in self.sharpes):
+            raise StatisticsError("Sharpe d'essai non fini")
+
+
+def family_deflated_sharpe(estimate: SharpeEstimate, trials: FamilyTrials) -> DeflatedSharpe:
+    """Sharpe dégonflé de l'essai ``estimate``, qui doit figurer parmi les essais de sa famille. Avec plusieurs essais
+    enregistrés mais moins de deux Sharpe connus, la variance est inconnue : refus (jamais une variance supposée)."""
+    if not any(math.isclose(estimate.sharpe, value, rel_tol=1e-12, abs_tol=1e-15) for value in trials.sharpes):
+        raise StatisticsError("l'essai évalué ne figure pas parmi les essais enregistrés de sa famille")
+    if trials.registered == 1:
+        return deflated_sharpe(estimate, n_trials=1, trial_sharpe_variance=0.0)
+    if len(trials.sharpes) < 2:
+        raise StatisticsError("variance des Sharpe de la famille inconnue : moins de deux essais exécutés")
+    return deflated_sharpe(
+        estimate, n_trials=trials.registered, trial_sharpe_variance=trial_sharpe_variance(trials.sharpes)
     )
 
 
@@ -152,6 +213,33 @@ def _performance(columns: Sequence[Sequence[float]], rows: Sequence[int], metric
         else:
             result.append(mean / math.sqrt(variance))
     return result
+
+
+@dataclass(frozen=True, slots=True)
+class CscvMatrix:
+    """Matrice complète d'un univers comparable : mêmes périodes pour toutes les configurations, dans l'ordre."""
+
+    configurations: tuple[str, ...]
+    periods: tuple[datetime, ...]
+    rows: tuple[tuple[float, ...], ...]
+
+
+def cscv_matrix(series: Mapping[str, Mapping[datetime, float | None]]) -> CscvMatrix:
+    """Construit la matrice depuis les résultats par période de chaque configuration. Échec explicite si une
+    configuration n'a pas exactement les mêmes périodes que les autres, ou une valeur manquante ou non finie : aucune
+    période n'est complétée ni retirée pour faire tenir la matrice."""
+    if len(series) < 2:
+        raise StatisticsError("CSCV : au moins deux configurations")
+    configurations = tuple(sorted(series))
+    periods = tuple(sorted(series[configurations[0]]))
+    if not periods:
+        raise StatisticsError("CSCV : aucune période")
+    for name in configurations:
+        if set(series[name]) != set(periods):
+            raise StatisticsError(f"CSCV : univers non comparable, périodes différentes pour {name}")
+    columns = {name: finite_sample([series[name][period] for period in periods], 1) for name in configurations}
+    rows = tuple(tuple(columns[name][index] for name in configurations) for index in range(len(periods)))
+    return CscvMatrix(configurations=configurations, periods=periods, rows=rows)
 
 
 def probability_of_backtest_overfitting(
