@@ -8,10 +8,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-2-research-lab.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-lab` |
-| Branche en cours | `lot2/jalon-2.4`, rebasée sur `origin/main` `4e10a44` (PR #29 fusionnée par le propriétaire) |
-| PR en cours | aucune pour la 2.4 (à ouvrir après la suite complète) ; PR #29 (test de visibilité) fusionnée par le propriétaire |
+| Branche en cours | `lot2/jalon-2.4` (PR #34, poussée) ; `lot2/jalon-2.4-step7` (migration `0010`, locale, non poussée, sur `lot2/jalon-2.4`) |
+| PR en cours | PR #34 (moteur 2.4, sans la `0010`) : attend le propriétaire, après la PR #32 ; PR #29 fusionnée par le propriétaire |
 | Jalon en cours | 2.4 — validation statistique (`traderia.lab.validation`), plan validé par le propriétaire le 2026-12-07 (`docs/lab/jalon-2.4-plan.md`) |
-| Prochain point d'arrêt | Migration du déclencheur des preuves (incrément 7) : schéma soumis à la coordination avant écriture, tests PostgreSQL dans un créneau ; puis PR 2.4, fusion par le propriétaire |
+| Prochain point d'arrêt | Après fusion de la PR #32 : mettre la PR #34 à jour depuis `main`. Après fusion de la PR #34 (et des `0008`, `0009`) : rebaser `lot2/jalon-2.4-step7` sur `main`, `down_revision` = tête de `main`, renuméroter si l'ordre change, réépingler les tests de tête, ouvrir la PR de la `0010` (resserrement de la prudence signalé) et laisser tourner `integration-pg` |
 
 ## Fait
 
@@ -324,15 +324,16 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 
 ## Points ouverts pour le propriétaire
 
-- (aucun ; FTMO tranché le 2026-12-07 : source abandonnée)
+- Jalon 2.4 : la branche positive de `is_qualification_evidence` (résultat prospectif XM soutenu) n'est pas testée.
+  L'étiquette `XM_DEMO` est confinée par `tests/unit/test_xm_label_guard.py` ; la coordination a approuvé l'ajout de
+  `unit/test_lab_validation_decision.py` à la liste fermée (avec des cas négatifs à côté du cas positif), mais la
+  modification de ce garde a été refusée par le contrôle des permissions de la session : elle attend la décision du
+  propriétaire (non faite, non contournée).
 
 ## Points ouverts pour la coordination
 
-- Jalon 2.4 : la branche positive de `is_qualification_evidence` (résultat prospectif XM soutenu) n'est pas testée :
-  l'étiquette `XM_DEMO` est confinée par `tests/unit/test_xm_label_guard.py` ; ajouter
-  `unit/test_lab_validation_decision.py` à la liste fermée demande la revue de coordination (non fait).
-- Jalon 2.4, incrément 7 : schéma du déclencheur des preuves (et propositions : fermeture des familles et horodatage
-  de l'enregistrement par la base) à soumettre avant écriture ; numéro provisoire après la `0009`.
+- Jalon 2.4, incrément 7 : migration `0010` acceptée par la coordination le 2026-12-08 (quatre points traités).
+  PR à ouvrir après la fusion de la PR #34, non empilée, une fois les `0008` et `0009` arrivées sur `main`.
 
 - `docs/lab/interface-lot3.md` § 4 : plafond du nombre de révisions rendues par appel (chantier 3) ; les autres
   questions sont tranchées (port dans le noyau, toutes les révisions lisibles, `INSUFFICIENT_DATA` rendu).
@@ -360,6 +361,14 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
     `test_lab_registry_rules.py` et `test_lab_validation_registry.py` → **39 réussis** ;
   - seconde suite complète non lancée (fin du créneau) : à refaire dans un prochain créneau ; créneau rendu ;
     `traderia_dev` non touchée.
+- 2026-12-08, second créneau PostgreSQL accordé par la coordination (10:37–11:15 UTC, rendu à 10:56), branche
+  `lot2/jalon-2.4-step7` (migration `0010`), bases jetables seulement :
+  - `tests/integration/test_lab_validation_rules.py` → **17 réussis** ;
+  - fichiers dépendants (registre, validation, schéma, sauvegarde) → **180 réussis** ;
+  - suite complète `TRADERIA_TEST_PG_REQUIRED=1 uv run pytest -m "not demo"` → **2105 réussis, 1 ignoré**
+    (`test_vault.py:37`), 0 échec ; `traderia_dev` non touchée ;
+  - après le créneau, corrections de lint seulement dans `test_lab_validation_rules.py` (un `noqa` S608 justifié,
+    un motif brut, un `noqa` inutile retiré) : `ruff`, `mypy` strict (289 fichiers) et `lint-imports` propres.
 
 - 2026-12-07 (jalon 2.3, `0006`, lecture PostgreSQL, hypothèses d'exécution), Windows 10, Python 3.13, créneau
   PostgreSQL accordé par la coordination, bases jetables seulement :
