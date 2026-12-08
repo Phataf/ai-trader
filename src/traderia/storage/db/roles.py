@@ -241,3 +241,36 @@ def lab_select_roles(table: str) -> tuple[str, ...]:
 
 def lab_insert_roles(table: str) -> tuple[str, ...]:
     return ("tia_lab", "tia_ops") if table in LAB_OPS_INSERT else ("tia_lab",)
+
+
+# --- budgets de requêtes du courtier et bail du connecteur (migration 0007, chantier 1) ------------------------------
+# Constantes propres à la 0007 (les précédentes restent figées). Aucun service n'écrit directement les réservations ni
+# les baux : tout passe par des fonctions ``SECURITY DEFINER`` ; aucun DELETE direct, la purge est une fonction.
+BUDGET_TABLES: Final[tuple[str, ...]] = (
+    "broker_budget_ceilings",
+    "broker_budget_ceiling_history",
+    "connector_leases",
+    "broker_budget_reservations",
+)
+BUDGET_TABLE_GRANTS: Final[Mapping[str, Mapping[str, tuple[str, ...]]]] = {
+    "broker_budget_ceilings": {"SELECT": ("tia_exec", "tia_ops")},  # écrite par ``set_broker_budget_ceiling``
+    "broker_budget_ceiling_history": {"SELECT": ("tia_ops",)},  # idem, en ajout seul pour tous
+    "connector_leases": {"SELECT": ("tia_exec", "tia_ops")},
+    "broker_budget_reservations": {"SELECT": ("tia_exec", "tia_ops")},
+}
+# Espaces de noms des verrous consultatifs, pour qu'aucun chantier ne prenne le verrou d'un autre : ``broker:``
+# (budgets du courtier, 0007 : ``hashtextextended('broker:' || clé, 0)``), ``model:`` (passerelle de modèles,
+# chantier 3), clés à deux entiers 32 bits (barrières du laboratoire, chantier 2).
+ADVISORY_NAMESPACES: Final[Mapping[str, str]] = {
+    "broker:": "budgets de requêtes du courtier (migration 0007, chantier 1)",
+    "model:": "passerelle de modèles (chantier 3)",
+    "int4-pair": "barrières du laboratoire, clés à deux entiers (chantier 2)",
+}
+BUDGET_FUNCTION_ROLES: Final[Mapping[str, tuple[str, ...]]] = {
+    "acquire_connector_lease": ("tia_exec",),
+    "heartbeat_connector_lease": ("tia_exec",),
+    "release_connector_lease": ("tia_exec",),
+    "reserve_broker_budget": ("tia_exec",),
+    "purge_broker_budget_reservations": ("tia_ops",),
+    "set_broker_budget_ceiling": ("tia_ops",),
+}
