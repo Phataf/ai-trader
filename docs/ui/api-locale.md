@@ -48,8 +48,10 @@ CLI d'administration (`docs/runbook/cli-administration.md`), jamais dans un fich
 uv run traderia api serve
 ```
 
-- L'API écoute sur `127.0.0.1:8765`. Une adresse hors boucle locale est refusée, sauf `--allow-non-loopback`,
-  déconseillé et hors du périmètre du 4.2.
+- L'API écoute sur `127.0.0.1:8765`. Seules `127.0.0.1` (ou une autre adresse de `127.0.0.0/8`) et `::1` sont
+  acceptées : `0.0.0.0`, `::`, une adresse du réseau et tout nom d'hôte, `localhost` compris, sont refusés **sans
+  exception**. Aucune option n'ouvre l'API au réseau avant l'authentification du jalon 4.7 (décision de la
+  coordination du 2026-12-08).
 - Elle vérifie le type de la base (`check_startup`) et refuse de démarrer si la provenance ne correspond pas :
   `XM_DEMO` par défaut ; avec `--simulation`, elle lit une base `SIMULATION`.
 - Elle vérifie aussi `current_user = tia_ui`, et refuse de démarrer sinon.
@@ -86,7 +88,7 @@ qu'en mémoire : fermer l'onglet efface tout.
 
 ## Contrôles
 
-- Python : `tests/unit/test_api_read.py`, `test_api_app.py` et `test_api_serve.py`. Ils couvrent les refus d'accès,
+- Python : `tests/unit/test_api_read.py`, `test_api_app.py`, `test_api_serve.py` et `test_export_schemas.py`. Ils couvrent les refus d'accès,
   la non-divulgation (erreurs et journaux compris), CORS et origines, la boucle locale, la fraîcheur des schémas, et
   l'échantillon de l'API factice validé contre les modèles.
 - Intégration (créneau PostgreSQL de la coordination) : `tests/integration/test_pg_queue_summary.py`.

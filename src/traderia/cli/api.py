@@ -3,7 +3,7 @@
 Seule sous-commande de ``cli/`` propre au chantier 4 (accord de la coordination du 2026-12-07). Garde-fous, chacun
 couvert par un test de refus :
 
-- écoute sur ``127.0.0.1`` par défaut ; une autre adresse seulement par l'option explicite ``--allow-non-loopback`` ;
+- écoute sur la boucle locale seulement (``127.0.0.1`` par défaut, ou ``::1``) ; aucune option n'ouvre le réseau ;
 - connexion sous ``tia_ui`` seulement, vérifiée par ``current_user`` avant d'écouter ;
 - aucun chemin vers le mode réel : provenance ``XM_DEMO`` (base ``OPERATIONAL``) ou ``SIMULATED`` (``--simulation``),
   contrôlée par ``check_startup`` ; aucune route d'écriture (``traderia.api.app``) ;
@@ -82,13 +82,8 @@ def check_role(engine: Engine, expected: str) -> None:
 
 @api_app.command("serve")
 def serve(  # noqa: PLR0917 - options de la ligne de commande
-    host: Annotated[
-        str, typer.Option(help="Adresse d'écoute ; boucle locale seulement, sauf option explicite.")
-    ] = DEFAULT_HOST,
+    host: Annotated[str, typer.Option(help="Adresse d'écoute : 127.0.0.1 ou ::1 seulement.")] = DEFAULT_HOST,
     port: Annotated[int, typer.Option(help="Port d'écoute.")] = DEFAULT_PORT,
-    allow_non_loopback: Annotated[
-        bool, typer.Option("--allow-non-loopback", help="Accepter une adresse hors boucle locale (déconseillé).")
-    ] = False,
     simulation: Annotated[
         bool, typer.Option("--simulation", help="Lire une base SIMULATION (provenance SIMULATED).")
     ] = False,
@@ -103,7 +98,7 @@ def serve(  # noqa: PLR0917 - options de la ligne de commande
 ) -> None:
     """Lance l'API de lecture sous le rôle tia_ui, en lecture seule."""
     try:
-        plan = plan_serve(host=host, port=port, allow_non_loopback=allow_non_loopback, simulation=simulation)
+        plan = plan_serve(host=host, port=port, simulation=simulation)
     except ApiServeRefusedError as exc:
         raise _fail(str(exc)) from None
     try:

@@ -31,6 +31,11 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
     - Hôte de boucle locale seulement ; origines locales ; aucun CORS.
     - En-têtes `no-store` et CSP ; erreurs à code fixe ; journaux sans détail ; ni documentation ni OpenAPI servies.
   - **`traderia api serve`** : sous `tia_ui`, sur `127.0.0.1:8765` ; `check_startup` et `current_user` vérifiés.
+    Boucle locale **sans exception** : `127.0.0.0/8` ou `::1` seulement ; tout nom d'hôte, `localhost` compris, est
+    refusé. L'option `--allow-non-loopback` a été retirée à la demande de Principal (revue du 2026-12-08) ; elle
+    reviendra avec l'authentification du 4.7, sous revue.
+  - **Export des schémas** gardé : il n'écrit et ne retire que dans `schemas/` et `schemas/api/`, jamais dans un
+    sous-dossier ni au travers d'un lien (`tests/unit/test_export_schemas.py`).
   - **Migration 0009** (provisoire) : vue `tia.queue_summary`, approuvée par Principal le 2026-12-08.
   - **Schémas** : `schemas/api/` générés par `scripts/export_schemas.py`, et types TypeScript générés
     (`npm run api:gen` et `api:check`).
@@ -162,10 +167,10 @@ La pause est levée : les points « à faire ensuite » ci-dessus sont réalisé
   - Python, suite complète `pytest -m "not demo"` : **1890 passés, 1 ignoré** (sous Windows) en 8 min 17 s.
     - Lancée par erreur sans créneau PostgreSQL ; Principal a accordé le créneau après coup.
     - Avant la migration 0009 et les tests de schéma.
-  - Après la 0009 : ruff, `ruff format --check`, mypy strict (275 fichiers) et lint-imports (12 contrats tenus)
-    sont verts.
-  - Unitaires de l'API : 102, dont `test_api_app.py` (70) avec la fraîcheur des schémas et l'échantillon factice
-    validé.
+  - Après la 0009 et la revue de Principal : ruff, `ruff format --check`, mypy strict (276 fichiers) et lint-imports
+    (12 contrats tenus) sont verts ; `pytest -m "not demo and not integration"` : 1652 passés, 1 ignoré.
+  - Unitaires de l'API et de l'export : 135, dont la fraîcheur des schémas, l'échantillon factice validé, les refus
+    d'adresse hors boucle locale et la garde de l'export.
   - Intégration, créneau PostgreSQL accordé par Principal (06:13 à 06:22, horloge de la coordination) :
     `test_pg_queue_summary`, `test_pg_schema` et `test_pg_backup` donnent **66 passés en 73 s**, sur des bases
     jetables SIMULATION et OPERATIONAL.

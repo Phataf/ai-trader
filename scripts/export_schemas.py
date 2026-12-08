@@ -27,13 +27,22 @@ def api_schema(model: type[BaseModel]) -> dict[str, Any]:
 
 
 def write(directory: Path, schemas: dict[str, dict[str, Any]]) -> None:
-    directory.mkdir(exist_ok=True)
-    for stale in directory.glob("*.schema.json"):
-        if stale.name not in schemas:
-            stale.unlink()  # modèle supprimé ou renommé : son schéma ne doit pas survivre
+    """Écrit les schémas et retire les périmés, **dans ``schemas/`` ou ``schemas/api/`` seulement** : jamais ailleurs,
+    jamais dans un sous-dossier, jamais au travers d'un lien."""
+    target = directory.resolve()
+    if target not in {OUT.resolve(), API_OUT.resolve()}:
+        raise ValueError(f"export refusé hors de schemas/ et schemas/api/ : {directory}")
+    for name in schemas:
+        if Path(name).name != name or not name.endswith(".schema.json"):
+            raise ValueError(f"nom de schéma refusé : {name!r}")
+    target.mkdir(parents=True, exist_ok=True)
+    for stale in target.glob("*.schema.json"):  # non récursif : schemas/api/ n'est pas touché depuis schemas/
+        if stale.name in schemas or stale.is_symlink() or stale.resolve().parent != target:
+            continue
+        stale.unlink()  # modèle supprimé ou renommé : son schéma ne doit pas survivre
     for name, schema in schemas.items():
         # fins de ligne LF sous Windows aussi (.gitattributes)
-        (directory / name).write_text(render(schema), encoding="utf-8", newline="\n")
+        (target / name).write_text(render(schema), encoding="utf-8", newline="\n")
 
 
 def main() -> None:

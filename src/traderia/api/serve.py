@@ -1,8 +1,11 @@
 """Règles de lancement de l'API de lecture (``traderia api serve``, jalon 4.2), sans dépendance au coffre-fort.
 
-- **Adresse** : ``127.0.0.1`` par défaut ; toute adresse qui n'est pas de boucle locale (``0.0.0.0``, ``::``, une
-  adresse du réseau) est refusée, sauf option explicite ``--allow-non-loopback``. Pas d'authentification avant le
-  jalon 4.7 : l'API ne doit donc pas être joignable hors du poste.
+- **Adresse** : ``127.0.0.1`` par défaut ; seule une adresse IP littérale de boucle locale est acceptée
+  (``127.0.0.0/8`` ou ``::1``). Tout le reste est refusé **sans exception** : ``0.0.0.0``, ``::``, une adresse du
+  réseau, une adresse IPv6 qui encapsule une IPv4, et tout nom d'hôte, ``localhost`` compris (sa résolution ne dépend
+  pas de nous). Pas d'authentification avant le jalon 4.7 : l'API ne doit pas être joignable hors du poste, et aucune
+  option ne l'ouvre (décision de la coordination du 2026-12-08 ; une option reviendra avec l'authentification, sous
+  revue).
 - **Rôle** : toujours ``tia_ui`` (lecture seule). Aucune option ne permet d'en choisir un autre.
 - **Provenance** : une base ``OPERATIONAL`` se lit avec la provenance ``XM_DEMO`` (par défaut), une base
   ``SIMULATION`` avec ``SIMULATED`` (option ``--simulation``). ``XM_REAL`` n'est accessible par aucune option (mode
@@ -27,12 +30,14 @@ class ApiServeRefusedError(ValueError):
 
 
 def is_loopback(host: str) -> bool:
-    if host.lower() == "localhost":
-        return True
+    """Adresse IP littérale de boucle locale ; un nom d'hôte n'en est jamais une."""
     try:
-        return ipaddress.ip_address(host.strip("[]")).is_loopback
+        address = ipaddress.ip_address(host.strip("[]"))
     except ValueError:
         return False
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        return False
+    return address.is_loopback
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,14 +52,14 @@ class ServePlan:
         return frozenset({"127.0.0.1", "localhost", "::1", self.host.strip("[]").lower()})
 
 
-def plan_serve(*, host: str, port: int, allow_non_loopback: bool, simulation: bool) -> ServePlan:
+def plan_serve(*, host: str, port: int, simulation: bool) -> ServePlan:
     """Paramètres validés du lancement ; ``ApiServeRefusedError`` sinon."""
     if not 1024 <= port <= 65535:
         raise ApiServeRefusedError("port hors de la plage 1024-65535")
-    if not is_loopback(host) and not allow_non_loopback:
+    if not is_loopback(host):
         raise ApiServeRefusedError(
-            f"adresse {host!r} hors de la boucle locale : l'API n'a pas d'authentification avant le jalon 4.7 "
-            "(option explicite --allow-non-loopback requise)"
+            f"adresse {host!r} refusée : boucle locale seulement (127.0.0.1 ou ::1), l'API n'a pas "
+            "d'authentification avant le jalon 4.7"
         )
     return ServePlan(host=host, port=port, origin=DataOrigin.SIMULATED if simulation else DataOrigin.XM_DEMO)
 

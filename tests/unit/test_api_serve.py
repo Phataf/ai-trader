@@ -6,6 +6,7 @@ vers le mode réel et ``check_startup`` appelé avec la bonne provenance ; aucun
 
 from __future__ import annotations
 
+import inspect
 import io
 from pathlib import Path
 from typing import Any
@@ -29,37 +30,76 @@ pytestmark = pytest.mark.unit
 runner = CliRunner()
 
 
-@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.1.20", "10.0.0.5", "example.com", "[::]"])  # noqa: S104
-def test_non_loopback_address_is_refused_without_the_explicit_option(host: str) -> None:
-    with pytest.raises(ApiServeRefusedError, match="boucle locale"):
-        plan_serve(host=host, port=8765, allow_non_loopback=False, simulation=False)
-    assert plan_serve(host=host, port=8765, allow_non_loopback=True, simulation=False).host == host
+NON_LOOPBACK = [
+    "0.0.0.0",  # noqa: S104 - adresse refusée, objet du test
+    "::",
+    "[::]",
+    "192.168.1.20",
+    "10.0.0.5",
+    "172.16.4.2",
+    "169.254.10.1",
+    "fe80::1",
+    "::ffff:127.0.0.1",
+    "example.com",
+    "poste-proprietaire",
+    "localhost",
+    "LOCALHOST",
+    "127.0.0.1.nip.io",
+    "",
+]
 
 
-@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "::1", "[::1]", "127.0.0.2"])
+@pytest.mark.parametrize("host", NON_LOOPBACK)
+def test_every_non_loopback_address_or_hostname_is_refused_unconditionally(host: str) -> None:
+    for simulation in (False, True):
+        with pytest.raises(ApiServeRefusedError, match="boucle locale seulement"):
+            plan_serve(host=host, port=8765, simulation=simulation)
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "::1", "[::1]", "127.0.0.2"])
 def test_loopback_addresses_are_accepted(host: str) -> None:
-    assert plan_serve(host=host, port=8765, allow_non_loopback=False, simulation=False).host == host
+    assert plan_serve(host=host, port=8765, simulation=False).host == host
+
+
+def test_no_option_opens_the_api_to_the_network() -> None:
+    """Aucune option d'exposition avant l'authentification du jalon 4.7 (décision de la coordination, 2026-12-08)."""
+    assert not {name for name in _serve_options() if "loopback" in name or "network" in name or "expose" in name}
+    assert "allow_non_loopback" not in inspect.signature(plan_serve).parameters
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "192.168.1.20", "localhost", "poste-proprietaire"])  # noqa: S104
+def test_cli_refuses_a_non_loopback_host_before_any_connection(
+    host: str, monkeypatch: pytest.MonkeyPatch, recorder: Recorder
+) -> None:
+    def never(*_args: Any) -> None:
+        raise AssertionError("connexion tentée malgré le refus")
+
+    monkeypatch.setattr(api_cli, "connect", never)
+    code, output = run("--host", host)
+    assert code != 0
+    assert "boucle locale seulement" in output
+    assert not recorder.served
+
+
+def test_the_removed_exposure_option_is_rejected_by_the_cli(recorder: Recorder) -> None:
+    code, _ = run("--host", "0.0.0.0", "--allow-non-loopback")  # noqa: S104
+    assert code != 0
+    assert not recorder.served
 
 
 @pytest.mark.parametrize("port", [0, 80, 1023, 65536])
 def test_privileged_or_invalid_ports_are_refused(port: int) -> None:
     with pytest.raises(ApiServeRefusedError):
-        plan_serve(host="127.0.0.1", port=port, allow_non_loopback=False, simulation=False)
+        plan_serve(host="127.0.0.1", port=port, simulation=False)
 
 
 def test_origin_is_demo_by_default_simulated_on_request_and_never_real() -> None:
-    plans = [
-        plan_serve(host="127.0.0.1", port=8765, allow_non_loopback=flag, simulation=sim)
-        for flag in (False, True)
-        for sim in (False, True)
-    ]
+    plans = [plan_serve(host="127.0.0.1", port=8765, simulation=sim) for sim in (False, True)]
     assert all(p.role == "tia_ui" for p in plans)
     assert all(p.origin is not DataOrigin.XM_REAL for p in plans)
-    default = plan_serve(host="127.0.0.1", port=8765, allow_non_loopback=False, simulation=False)
+    default = plan_serve(host="127.0.0.1", port=8765, simulation=False)
     assert default.origin is expected_xm_origin(TradingMode.DEMO)
-    assert plan_serve(host="127.0.0.1", port=8765, allow_non_loopback=False, simulation=True).origin is (
-        DataOrigin.SIMULATED
-    )
+    assert plan_serve(host="127.0.0.1", port=8765, simulation=True).origin is (DataOrigin.SIMULATED)
 
 
 def _serve_options() -> set[str]:
@@ -70,7 +110,7 @@ def _serve_options() -> set[str]:
 
 def test_no_option_carries_a_secret_or_chooses_the_role_or_the_real_mode() -> None:
     names = _serve_options()
-    assert {"--host", "--port", "--allow-non-loopback", "--simulation"} <= names
+    assert {"--host", "--port", "--simulation"} <= names
     for name in names:
         lowered = name.lower()
         for word in ("password", "secret", "token", "key", "role", "user", "real", "dsn", "url"):
@@ -169,7 +209,7 @@ def test_connect_reads_the_password_from_the_vault_and_masks_it_in_logs(
 
     monkeypatch.setattr(api_cli, "make_engine", make_engine)
     monkeypatch.setattr(api_cli, "configure_logging", lambda **kw: configure_logging(stream=stream, **kw))
-    plan = serve_rules.plan_serve(host="127.0.0.1", port=8765, allow_non_loopback=False, simulation=True)
+    plan = serve_rules.plan_serve(host="127.0.0.1", port=8765, simulation=True)
     api_cli.connect(plan, tmp_path / "database.yaml", "auto", tmp_path)
     assert captured["role"] == "tia_ui"
     get_logger("test").info("leak_attempt", note=f"the value is {password}")
