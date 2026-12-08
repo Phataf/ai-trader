@@ -38,7 +38,7 @@ from traderia.lab.backtest import (
     run_walk_forward_experiment,
 )
 from traderia.lab.data import DatasetCatalog
-from traderia.lab.registry import DataExposure
+from traderia.lab.registry import DataExposure, has_evidence_prudence
 from traderia.lab.validation import (
     WalkForwardScheme,
     correct_family,
@@ -255,5 +255,11 @@ def test_family_decision_counts_every_registered_trial(shared: Shared) -> None:
     )
     assert recorded.metrics["decides_result_id"] == str(report.result.result_id)
     assert recorded.family_size == 4 and recorded.opened_holdout is None
-    assert not is_qualification_evidence(recorded)
+    assert not is_qualification_evidence(experiment, recorded)
+    # données simulées : coûts déclarés, rien à juger ; jamais une preuve citable (jalon 2.4)
+    assert (recorded.metrics["execution_prudence"], recorded.metrics["execution_costs"]) == (
+        "NOT_APPLICABLE",
+        "DECLARED",
+    )
+    assert not has_evidence_prudence(recorded)
     assert math.isclose(recorded.adjusted_p_value or 0.0, decision.adjusted_p_value)

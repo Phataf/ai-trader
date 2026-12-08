@@ -95,7 +95,7 @@ def test_a_family_decision_is_recorded_with_its_own_run(world: Lab) -> None:
     assert (stored.family_size, stored.p_value) == (len(family), 0.01)
     assert stored.metrics["decides_result_id"] == str(base.result_id)
     assert stored.metrics["research_conclusion_only"] is True
-    assert not is_qualification_evidence(stored)
+    assert not is_qualification_evidence(spec, stored)
     assert world.registry.open_runs(spec.experiment_id) == []
 
 

@@ -11,8 +11,9 @@ l'enregistrement. Règles :
 - **Échantillon** : sous ``min_sample`` observations, la décision est ``INCONCLUSIVE``.
 - **Futilité** : l'expérience arrêtée par sa règle est ``FUTILE`` et ``NOT_SUPPORTED``.
 - **Conclusion ``MARKET``** soutenue seulement si toutes les conditions tiennent ; sinon ``INCONCLUSIVE`` avec ses
-  raisons (l'effet peut être significatif, la preuve reste insuffisante) : prudence d'exécution vérifiée ou sans
-  objet (règle de la 2.3) ; aucune donnée ``SIMULATED`` ; scénarios de coûts majorés non négatifs ; témoin aléatoire
+  raisons (l'effet peut être significatif, la preuve reste insuffisante) : prudence d'exécution jamais
+  ``UNVERIFIED`` (règle de la 2.3 ; la prudence justifiée d'une preuve se juge à sa citation,
+  ``has_evidence_prudence``) ; aucune donnée ``SIMULATED`` ; scénarios de coûts majorés non négatifs ; témoin aléatoire
   battu d'au moins l'écart préenregistré ; PBO sous le seuil quand plusieurs configurations ont été essayées ; Sharpe
   dégonflé au-dessus du seuil ; aucune lecture hors échantillon d'une période déjà exposée.
 - **Recherche et qualification** (ADR 0034 § 4, ADR 0009) : ``evidence_basis`` vaut ``HISTORICAL``, ``SIMULATED`` ou
@@ -34,6 +35,7 @@ from pydantic import JsonValue
 
 from traderia.core.contracts import DataOrigin
 from traderia.core.contracts.lab import ExperimentResult, ExperimentSpec
+from traderia.lab.registry.conclusions import has_evidence_prudence
 
 from .config import BoundThresholds
 from .errors import ValidationRuleError
@@ -58,13 +60,25 @@ def evidence_basis(spec: ExperimentSpec) -> EvidenceBasis:
     return "HISTORICAL"
 
 
-def is_qualification_evidence(result: ExperimentResult) -> bool:
-    """Vrai seulement pour un résultat prospectif XM soutenu ; tout résultat historique ou simulé est faux. Même vrai,
-    ce n'est qu'une pièce soumise à la porte statistique du contrôle, jamais une décision du laboratoire."""
+def is_qualification_evidence(spec: ExperimentSpec, result: ExperimentResult) -> bool:
+    """Vrai seulement pour le résultat ``SUPPORTED`` mené à terme d'une expérience **prospective sur données XM**,
+    de provenance XM seule et de prudence d'exécution justifiée (``has_evidence_prudence``).
+
+    La base de preuve se recalcule depuis la spécification enregistrée (``evidence_basis(spec)`` : objectif
+    ``PROSPECTIVE``, suivi ``STRATEGY_FORWARD`` sur des données toutes postérieures à l'enregistrement, par contrat) ;
+    l'étiquette ``evidence_basis`` écrite dans le résultat doit concorder, mais ne suffit jamais : un résultat
+    historique XM, ou d'une autre expérience, qui porte l'étiquette ``PROSPECTIVE_XM`` reste faux. Tout résultat
+    historique ou simulé est faux. Même vrai, ce n'est qu'une pièce soumise à la porte statistique du contrôle,
+    jamais une décision du laboratoire ni une autorisation de trading (ADR 0009)."""
     return (
-        result.decision == "SUPPORTED"
+        result.experiment_id == spec.experiment_id
+        and evidence_basis(spec) == "PROSPECTIVE_XM"
+        and result.status == "COMPLETED"
+        and result.decision == "SUPPORTED"
         and result.metrics.get("evidence_basis") == "PROSPECTIVE_XM"
+        and result.metrics.get("research_conclusion_only") is False
         and set(result.data_origins) == {DataOrigin.XM_DEMO}
+        and has_evidence_prudence(result)
     )
 
 

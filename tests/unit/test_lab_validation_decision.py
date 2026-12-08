@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from tests.contract.test_lab_contracts import T0, result_data, spec_data
+from tests.contract.test_lab_contracts import REF, T0, TEST, merged, result_data, spec_data
 from traderia.core.contracts import DataOrigin
 from traderia.core.contracts.lab import ExperimentResult, ExperimentSpec
 from traderia.lab.registry import parse_futility_rule
@@ -75,10 +75,48 @@ def family_of(spec_: ExperimentSpec, p_value: float, others: list[float | None])
 
 
 # --- recherche et qualification ---------------------------------------------------------------------------------
+#
+# Seul fichier de décision admis dans la liste fermée de l'étiquette XM (``test_xm_label_guard``, décision du
+# propriétaire du 2026-12-08) : il prouve la branche positive de ``is_qualification_evidence`` et ses refus. Objets en
+# mémoire seulement : jamais enregistrés ni écrits, aucun reçu de provenance, aucun magasin, aucun artefact produit ;
+# le suivi prospectif ne cite aucun jeu de données (contrat), et le jeu « historique XM » est un nom de fixture.
+
+XM = DataOrigin.XM_DEMO
+OBSERVED: dict[str, Any] = {"execution_prudence": "NOT_APPLICABLE", "execution_costs": "MEASURED"}
+"""Exécution prospective : coûts observés, aucune valeur déclarée (couple justifié ``has_evidence_prudence``)."""
+LABEL: dict[str, Any] = {"evidence_basis": "PROSPECTIVE_XM", "research_conclusion_only": False}
 
 
-def test_evidence_basis_separates_history_and_simulation() -> None:
-    """La branche ``PROSPECTIVE_XM`` demande l'étiquette XM, confinée par ``test_xm_label_guard`` : non testée ici."""
+def forward() -> ExperimentSpec:
+    """Suivi prospectif sur données XM postérieures à l'enregistrement (contrat : ``STRATEGY_FORWARD``)."""
+    return spec(
+        kind="STRATEGY_FORWARD",
+        purpose="PROSPECTIVE",
+        primary_test=merged(TEST, correction="HOLM"),
+        data_origins=(XM,),
+        datasets=(),
+        split=None,
+    )
+
+
+def xm_history() -> ExperimentSpec:
+    """Confirmation sur un historique XM : une conclusion de recherche, jamais une exécution prospective."""
+    dataset = merged(REF, dataset_id="fixture-xm-history", data_origin=XM, price_source="xm-demo-fixture")
+    return spec(
+        purpose="CONFIRMATORY", primary_test=merged(TEST, correction="HOLM"), data_origins=(XM,), datasets=(dataset,)
+    )
+
+
+def decided(experiment: ExperimentSpec, origins: tuple[Any, ...] = (XM,), **metrics: Any) -> ExperimentResult:
+    """Résultat de décision d'un test principal significatif, toutes les conditions MARKET tenues."""
+    base = executed(experiment.experiment_id, 0.001, data_origins=origins, metrics={"mean-r": 0.1, **metrics})
+    decision = decide(experiment, family=family_of(experiment, 0.001, []), sequential=None, market=GOOD, bound=BOUND)
+    return decision_result(experiment, decision, base=base, result_id=uuid4(), completed_at=T0 + timedelta(1))
+
+
+def test_evidence_basis_is_derived_from_the_registered_spec() -> None:
+    assert evidence_basis(forward()) == "PROSPECTIVE_XM"
+    assert evidence_basis(xm_history()) == "HISTORICAL"
     assert evidence_basis(spec()) == "HISTORICAL"
     simulated = spec().model_copy(update={"data_origins": (DataOrigin.SIMULATED,)})
     assert evidence_basis(simulated) == "SIMULATED"
@@ -86,15 +124,77 @@ def test_evidence_basis_separates_history_and_simulation() -> None:
     assert evidence_basis(prospective_external) == "HISTORICAL"  # prospectif sans données XM : jamais PROSPECTIVE_XM
 
 
-def test_a_supported_historical_result_is_never_qualification_evidence() -> None:
-    historical = executed(uuid4(), 0.001, decision="SUPPORTED", metrics={"evidence_basis": "HISTORICAL"})
-    assert not is_qualification_evidence(historical)
-    claimed = executed(uuid4(), 0.001, decision="SUPPORTED", metrics={"evidence_basis": "PROSPECTIVE_XM"})
-    assert not is_qualification_evidence(claimed)  # l'étiquette ne suffit pas : provenance externe
+def test_a_supported_prospective_xm_result_is_a_qualification_piece_and_nothing_more() -> None:
+    experiment = forward()
+    recorded = decided(experiment, **OBSERVED)
+    assert (recorded.status, recorded.decision) == ("COMPLETED", "SUPPORTED")
+    assert recorded.metrics["evidence_basis"] == "PROSPECTIVE_XM"
+    assert recorded.metrics["research_conclusion_only"] is False
+    assert is_qualification_evidence(experiment, recorded)
+    # une pièce pour la porte statistique du contrôle (ADR 0009) : le laboratoire n'écrit aucune autorisation
+    assert not {"authorized", "operational", "qualified"} & set(recorded.metrics)
+    # pas soutenu : rien
+    short = decide(experiment, family=None, sequential=None, market=GOOD, bound=BOUND, n_observations=1)
+    base = executed(experiment.experiment_id, 0.001, data_origins=(XM,), metrics=OBSERVED)
+    inconclusive = decision_result(experiment, short, base=base, result_id=uuid4(), completed_at=T0 + timedelta(1))
+    assert not is_qualification_evidence(experiment, inconclusive)
+
+
+def test_a_supported_xm_historical_result_is_never_qualification_evidence() -> None:
+    experiment = xm_history()
+    recorded = decided(experiment, **OBSERVED)
+    assert recorded.decision == "SUPPORTED" and recorded.metrics["evidence_basis"] == "HISTORICAL"
+    assert QUALIFICATION_NOTE in recorded.analysis
+    assert not is_qualification_evidence(experiment, recorded)
+
+
+def test_the_prospective_label_without_a_prospective_run_proves_nothing() -> None:
+    labelled = decided(xm_history(), **OBSERVED)
+    labelled = labelled.model_copy(update={"metrics": {**labelled.metrics, **LABEL}})  # construit hors du registre
+    assert not is_qualification_evidence(
+        xm_history().model_copy(update={"experiment_id": labelled.experiment_id}), labelled
+    )
+    borrowed = decided(forward(), **OBSERVED)  # étiquette juste, mais d'une autre expérience prospective
+    assert not is_qualification_evidence(forward(), borrowed)
+    raw = executed(
+        forward().experiment_id, 0.001, decision="SUPPORTED", data_origins=(XM,), metrics={**OBSERVED, **LABEL}
+    )
+    assert not is_qualification_evidence(forward(), raw)  # identifiant d'une autre spécification
+
+
+def test_external_historical_and_simulated_results_are_never_qualification_evidence() -> None:
+    external = spec()
+    assert not is_qualification_evidence(external, decided(external, ("EXTERNAL_HISTORICAL",), **OBSERVED))
     simulated = executed(
         uuid4(), 0.001, decision="SUPPORTED", claim="TECHNICAL", data_origins=("SIMULATED",), metrics={}
     )
-    assert not is_qualification_evidence(simulated)
+    assert not is_qualification_evidence(spec(experiment_id=simulated.experiment_id), simulated)
+    experiment = forward()
+    genuine = decided(experiment, **OBSERVED)
+    for origins in (("EXTERNAL_HISTORICAL",), ("SIMULATED",), (XM, DataOrigin.SIMULATED)):
+        mixed = genuine.model_copy(
+            update={"data_origins": origins}
+        )  # construit hors du contrat : la règle ne s'y fie pas
+        assert not is_qualification_evidence(experiment, mixed), origins
+
+
+@pytest.mark.parametrize(
+    "metrics",
+    [
+        {},
+        {"execution_prudence": "NOT_APPLICABLE"},
+        {"execution_prudence": "NOT_APPLICABLE", "execution_costs": "DECLARED"},
+        {"execution_prudence": "VERIFIED"},
+        {"execution_prudence": "verified", "execution_costs": "PARTIALLY_DECLARED"},
+        {"execution_prudence": None, "execution_costs": "MEASURED"},
+        {"execution_prudence": "UNKNOWN", "execution_costs": "MEASURED"},
+    ],
+)
+def test_a_prospective_result_without_justified_prudence_is_never_qualification_evidence(
+    metrics: dict[str, Any],
+) -> None:
+    experiment = forward()
+    assert not is_qualification_evidence(experiment, decided(experiment, **metrics))
 
 
 # --- famille complète, sans sélection a posteriori --------------------------------------------------------------
@@ -266,7 +366,7 @@ def test_the_decision_result_cites_its_execution_and_stays_research_only() -> No
     assert recorded.metrics["decides_result_id"] == str(base.result_id)
     assert recorded.metrics["evidence_basis"] == "HISTORICAL"
     assert QUALIFICATION_NOTE in recorded.analysis
-    assert not is_qualification_evidence(recorded)
+    assert not is_qualification_evidence(experiment, recorded)
 
 
 def test_the_decision_result_refuses_a_foreign_or_unfinished_execution() -> None:

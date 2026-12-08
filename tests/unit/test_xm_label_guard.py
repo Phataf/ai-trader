@@ -42,6 +42,11 @@ ALLOWED: dict[str, str] = {
         "Risk Engine : un prix dont la provenance diffère de l'intention, du mode ou du type de la base est refusé "
         "(jalon 1.6)"
     ),
+    "unit/test_lab_validation_decision.py": (
+        "qualification prospective XM (jalon 2.4) : seul cas positif SUPPORTED et refus (historique XM, étiquette sans "
+        "exécution prospective, EXTERNAL_HISTORICAL, SIMULATED, prudence absente ou inconnue) ; objets en mémoire, "
+        "jamais écrits (décision du propriétaire du 2026-12-08, revue de coordination)"
+    ),
 }
 
 
