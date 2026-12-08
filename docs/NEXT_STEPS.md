@@ -1,18 +1,25 @@
 # Prochaines étapes
 
-Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-07 au soir (PR n°19 à n°24
-fusionnées, `0003` et `0006` appliquées en `OPERATIONAL`, MT5 et comptes de démo A, B et C).
+Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-08 vers 03:30 UTC (PR n°25
+à n°29 fusionnées, `0007` appliquée, `ui` obligatoire ; compte A toujours bloqué).
 Les étapes propres à chaque chantier sont dans `docs/chantiers/etat-chantier-N.md`.
 
 ## Point d'arrêt en cours : première connexion Python en lecture seule au compte A
 
 Prérequis, dans l'ordre (aucune connexion avant le feu vert explicite de la coordination au chantier 1) :
 
-1. **Propriétaire** : désactiver les serveurs MCP internes (§3 ci-dessous). La coordination vérifie qu'aucun
-   processus n'écoute sur `127.0.0.1:22345` ni `22346` ; la garde du chantier 1 fait échouer tout test de démo sinon.
-2. **Propriétaire** : `config/demo/accounts.yaml` rempli (§3). **Fait** : entrée `xm-demo-a.password` présente au
-   coffre (`traderia vault check`, 2026-12-07). La coordination lance `traderia config check` sans afficher le numéro.
-3. **Chantier 1** : exécution de `tests/demo/test_mt5_readonly.py` seul (compte, terminal, liste des symboles,
+1. **Propriétaire** : désactiver les serveurs MCP internes (§3 ci-dessous). **Non fait au 2026-12-08, 03:20 UTC** :
+   écoute sur `127.0.0.1:22346` (terminal), `assistant.ini` avec `Enable=1` pour le terminal et MetaEditor. La
+   coordination vérifie qu'aucun processus n'écoute sur `22345` ni `22346` ; la garde du chantier 1 fait échouer tout
+   test de démo sinon. Confirmer aussi visuellement Algo Trading désactivé et « Trading » de l'assistant IA interdit.
+2. **Propriétaire** : `config/demo/accounts.yaml` rempli (§3) : **absent au 2026-12-08**. Entrée `xm-demo-a.password`
+   présente au coffre (`traderia vault check`, revérifiée le 2026-12-08) ; la présence ne prouve ni qu'il s'agit du
+   mot de passe investisseur ni sa validité. La coordination lance `traderia config check` sans afficher le numéro.
+3. **Chantier 1** (test préparé sur branche, diff soumis à la coordination avant tout lancement) : exécution de la
+   lecture bornée — identité et mode sous alias, devise, levier comparé à l'attendu (arrêt sur écart, aucune correction
+   automatique), droits, type de compte, build, liste des symboles, au plus 50 caractéristiques avec dernier prix,
+   contrôle d'absence de positions, test des horodatages ; limiteur local selon `config/compliance.yaml` (budget partagé
+   `0007` appliqué mais ni câblé ni alimenté). Ancienne formulation : exécution de `tests/demo/test_mt5_readonly.py` seul (compte, terminal, liste des symboles,
    50 caractéristiques, un dernier prix), sans `order_check` ni `order_send` ; puis, sur un second feu vert, le
    script de relevé (caractéristiques des symboles pilotes, tailles minimales et de contrat, écarts, swaps, modes
    d'exécution, marge et stop-out, profondeur des historiques par sondages d'une barre, horodatages) ; aucune
@@ -23,18 +30,21 @@ Prérequis, dans l'ordre (aucune connexion avant le feu vert explicite de la coo
 
 ## En cours dans les chantiers
 
-- **Chantier 1** : jalon 1.5 ; migration des budgets du courtier rebasée en `0007` (`down_revision = "0006"`),
-  corrections de sécurité demandées (historique des plafonds, test de catalogue des fonctions `SECURITY DEFINER`,
-  matrice des rôles, `pg_temp`, entrées bornées) ; poussée et PR autorisées après ces corrections et une suite verte.
-- **Chantier 2** : jalon 2.4 (validation statistique) commencé sur `lot2/jalon-2.4` ; déclencheur des preuves soumis
-  à la coordination avant écriture.
-- **Chantier 3** : PR du 3.2 (ADR 0038) autorisée par le propriétaire, après rebase sur `main` ; migration des
-  budgets d'IA à écrire selon la revue (même liste de sécurité que la `0007`).
-- **Chantier 4** : 4.2 après votre validation visuelle des captures du 4.1 ; vue d'agrégats soumise avant écriture.
-- **Coordination** : rendre `ui` obligatoire dans l'ensemble `main-protegee` sur votre accord explicite ; vérification
-  des statuts dans le noyau (ADR 0036 point 9) avant le 1.6 ; application des migrations suivantes à `traderia_dev`
-  après fusion, dans l'ordre réel, avec la même procédure.
-- **Ressources** : une seule suite PostgreSQL complète à la fois, réservée auprès de la coordination.
+- **Chantier 1** : 1.5 et `0007` fusionnés ; **1.6 hors ligne** sur `lot1/jalon-1.6` (FakeBroker, refus par défaut,
+  aucun chemin d'exécution) : plan à soumettre avant code ; premier point : `verify_status_journal` déplacé dans
+  `traderia.core.status_journal` (ADR 0036 point 9) ; mandats (version, empreinte), budget de pertes global, limites
+  mesurées du courtier (hypothèses nommées jusqu'à la mesure en démo). Test de lecture du compte A préparé, non lancé.
+- **Chantier 2** : jalon 2.4 sur `lot2/jalon-2.4` (rebase sur `main` après la PR n°29) ; schéma du déclencheur des
+  preuves soumis avant écriture.
+- **Chantier 3** : budgets d'IA rebasés en **`0008`** ; suite complète puis poussée et PR (autorisées) ; durcissement
+  des prix inconnus (prix d'entrée, de sortie ou de cache absent refusé pour un modèle distant) ; intégrité de
+  l'autorisation : phase 1 (refus au déploiement, `--accept-authorization <sha256>` pour toute hausse) dans cette PR
+  ou la suivante, phase 2 (signature Ed25519 du propriétaire, sous ADR) avant toute autorisation non nulle.
+- **Chantier 4** : **4.2** : tranche verticale API locale en lecture seule et écran de santé réels ; vue
+  `tia.queue_summary` approuvée (numéro provisoire `0009`) ; durcissement du démarrage de Chrome dans
+  `browser-check.mjs` (attente portée vers 30 s, sortie d'erreur conservée) demandé.
+- **Coordination** : application de `0008` puis `0009` à `traderia_dev` après fusion, même procédure ; revue des PR ;
+  suivi des créneaux PostgreSQL (un chantier à la fois, heure d'expiration).
 
 ## Actions du propriétaire, avec accompagnement (n'empêchent pas les développements indépendants)
 
