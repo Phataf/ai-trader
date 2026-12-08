@@ -1,6 +1,10 @@
 # Proposition : contrôle d'intégrité de l'autorisation de dépense d'IA au déploiement (chantier 3)
 
-Date : 2026-12-08. Statut : **proposition soumise à la coordination, non écrite.** Demande du propriétaire du
+Date : 2026-12-08. Statut : **phase 1 écrite** sur `lot3/integrite-autorisation` (locale, non publiée), sous une
+forme plus stricte que la proposition : toute autorisation positive est refusée au chargement, sans confirmation
+`--accept-authorization` possible, tant que la signature de la phase 2 n'existe pas (exigence du propriétaire, relayée
+par la coordination le 2026-12-08 : « une modification du YAML seule ne doit jamais suffire »). Phase 2 : ADR 0041
+(numéro provisoire) proposée (`docs/adr/0041-autorisation-de-depense-ia-signee.md`). Demande du propriétaire du
 2026-12-08 : refuser le déploiement si l'autorisation est absente, altérée ou incohérente, sans changement de contrat
 sans ADR, sans dépense ni souscription.
 
