@@ -52,3 +52,23 @@ au-delà de 10⁶ degrés de liberté (cancellation de `lgamma` et arrondi de `d
 corrigé ; la tolérance de 1e-12 est restée.
 
 Tests : `tests/unit/test_lab_validation_statistics.py`.
+
+## 3. Sharpe dégonflé et probabilité de surapprentissage (`overfitting.py`)
+
+| Calcul | Méthode | Vérifié contre |
+| --- | --- | --- |
+| Sharpe probabiliste | Bailey et López de Prado (2012) : asymétrie et aplatissement de population, Sharpe par période (écart-type à `n - 1`), jamais annualisé | Formule gaussienne de Lo (2002) quand asymétrie 0 et aplatissement 3 |
+| Sharpe dégonflé | Bailey et López de Prado (2014) : seuil = espérance du maximum de `N` Sharpe nuls (constante d'Euler-Mascheroni, quantiles normaux) | Exemple publié : SR0 = 0.1132, DSR = 0.9004 (4 décimales) |
+| PBO | CSCV de Bailey, Borwein, López de Prado et Zhu (2017) : `S` blocs contigus pairs (au plus 16), toutes les partitions `S/2`, logit du rang hors échantillon | Exemple calculé à la main ; surapprentissage construit (PBO = 1) ; configuration dominante (PBO = 0) ; bruit pur (PBO proche de 1/2) |
+
+Règles :
+
+- `N` (nombre d'essais du dégonflage) compte **tous** les essais enregistrés de la famille, abandonnés, échoués et
+  futiles compris ; il se lit dans le registre (incrément 5), jamais dans la mémoire de l'agent. Un seul essai :
+  aucun dégonflage.
+- Choix prudents de la CSCV : ex aequo en échantillon, la première configuration ; ex aequo hors échantillon, la
+  configuration choisie n'est pas réputée les battre ; logit nul compté comme surapprentissage ; lignes en surnombre
+  retirées au début (les plus anciennes) et comptées (`rows_dropped`).
+- Le seuil de PBO est préenregistré dans `config/lab/validation.yaml` (incrément 5), jamais choisi après lecture.
+
+Tests : `tests/unit/test_lab_validation_overfitting.py`.
