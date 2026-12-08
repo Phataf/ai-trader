@@ -25,6 +25,7 @@ from traderia.core.contracts import (
     KillSwitchState,
     LossBudget,
     ManagementAction,
+    ManagementReason,
     Mandate,
     MandateLedgerState,
     RiskLimits,
@@ -100,6 +101,21 @@ SPREAD_REFERENCE_HYPOTHESIS: Final = "H-XM-LIM-SPREAD-REF"
 # propriétaire le fixera avec la règle du calendrier (question 3).
 IMPORTANCE_RANK: Final = {"NONE": 0, "LOW": 1, "MODERATE": 2, "HIGH": 3}
 NEWS_THRESHOLDS: Final = frozenset({"LOW", "MODERATE", "HIGH"})
+# Hypothèse nommée (docs/runbook/xm-facts.md), à mesurer en démo : heure limite du vendredi, en UTC, au-delà de
+# laquelle aucune entrée n'est prise et les positions sont fermées quand le mandat interdit le week-end. La valeur par
+# défaut (18:00 UTC) laisse au moins deux heures avant la clôture hebdomadaire supposée, donc plus que la détention
+# minimale maximale (3 600 s). À revoir quand les séances seront collectées (H-SYM-01).
+FRIDAY_CUTOFF_HYPOTHESIS: Final = "H-XM-SESSION-FRI-CUTOFF"
+FRIDAY: Final = 4  # datetime.weekday()
+PROTECTIVE_REASONS: Final = frozenset(
+    {
+        ManagementReason.KILL_SWITCH,
+        ManagementReason.RISK_ENGINE,  # dont la protection de marge (proximité du stop-out, niveau de marge)
+        ManagementReason.MISSING_STOP,
+        ManagementReason.HOLDING_RULE,
+        ManagementReason.PENDING_EXPIRY,
+    }
+)
 MULTI_DAY_HORIZONS: Final = frozenset({StrategyHorizon.SWING, StrategyHorizon.POSITION})
 CLOSING_ACTIONS: Final = frozenset({ManagementAction.CLOSE, ManagementAction.PARTIAL_CLOSE})
 ENTRY_STATUSES: Final = frozenset({ValidationStatus.DEMO_ADMITTED, ValidationStatus.OFFENSIVE_QUALIFIED})
@@ -115,8 +131,12 @@ class RiskSettings:
     calendar_max_age_hours: int = 24
     clock_skew_seconds: int = 2
     news_min_importance: str = "MODERATE"  # provisoire (question 3) ; MODERATE est le « MEDIUM » du calendrier MT5
+    friday_cutoff_utc_minute: int | None = 18 * 60  # H-XM-SESSION-FRI-CUTOFF ; None : inconnue
 
     def __post_init__(self) -> None:
+        cutoff = self.friday_cutoff_utc_minute
+        if cutoff is not None and not 12 * 60 <= cutoff <= 20 * 60:
+            raise ValueError(f"friday_cutoff_utc_minute={cutoff} hors bornes [720, 1200]")
         if self.news_min_importance not in NEWS_THRESHOLDS:
             raise ValueError(f"news_min_importance={self.news_min_importance} hors bornes {sorted(NEWS_THRESHOLDS)}")
         bounds = {
@@ -441,14 +461,56 @@ def check_horizon(
     return _ok(RULE_HORIZON)
 
 
-def check_weekend(*, horizon: StrategyHorizon, holding: HoldingRules) -> CheckResult:
-    """Sans détention le week-end, un horizon de plusieurs jours est refusé : la position franchirait le week-end.
+def _weekend_phase(*, now: datetime, settings: RiskSettings, server_offset_seconds: int | None) -> str | None:
+    """Motif d'interdiction lié au week-end à l'instant ``now`` (UTC), ou ``None`` hors de toute interdiction."""
+    day = now.weekday()
+    if day > FRIDAY:
+        return "week-end"
+    if day < FRIDAY:
+        return None
+    cutoff = settings.friday_cutoff_utc_minute
+    if cutoff is None or server_offset_seconds is None:
+        return f"vendredi : heure limite ({FRIDAY_CUTOFF_HYPOTHESIS}) ou décalage du serveur inconnu"
+    if now.hour * 60 + now.minute >= cutoff:
+        return f"vendredi après l'heure limite ({FRIDAY_CUTOFF_HYPOTHESIS})"
+    return None
+
+
+def check_weekend(
+    *,
+    horizon: StrategyHorizon,
+    holding: HoldingRules,
+    now: datetime,
+    settings: RiskSettings,
+    server_offset_seconds: int | None,
+) -> CheckResult:
+    """Sans détention le week-end : un horizon de plusieurs jours est refusé ; aucune entrée après l'heure limite du
+    vendredi ni pendant le week-end ; heure limite ou décalage du serveur inconnu, aucune entrée le vendredi.
     ``max_holding_days`` est un plafond, jamais une durée imposée : il n'entre pas dans cette règle."""
     if holding.weekend_positions_allowed:
         return _ok(RULE_WEEKEND)
     if horizon in MULTI_DAY_HORIZONS:
         return _no(RULE_WEEKEND, f"horizon {horizon.value} sans détention permise le week-end")
-    return _ok(RULE_WEEKEND)
+    phase = _weekend_phase(now=now, settings=settings, server_offset_seconds=server_offset_seconds)
+    return _ok(RULE_WEEKEND) if phase is None else _no(RULE_WEEKEND, phase)
+
+
+def weekend_close_due(
+    *, now: datetime, holding: HoldingRules, settings: RiskSettings, server_offset_seconds: int | None
+) -> bool:
+    """Gestion : fermeture ``HOLDING_RULE`` due pour les positions ouvertes dès l'heure limite du vendredi, et dès le
+    vendredi si elle ou le décalage du serveur est inconnu (une fermeture réduit le risque, elle reste permise)."""
+    if holding.weekend_positions_allowed:
+        return False
+    return _weekend_phase(now=now, settings=settings, server_offset_seconds=server_offset_seconds) is not None
+
+
+def is_risk_reduction(*, reason: ManagementReason, unrealized_pnl: Decimal | None) -> bool:
+    """Fermeture qui réduit le risque : motif protecteur, ou fermeture par une stratégie d'une position en perte
+    latente. Une prise de bénéfice d'une stratégie n'en est pas une (pas d'exploitation de latence)."""
+    if reason in PROTECTIVE_REASONS:
+        return True
+    return unrealized_pnl is not None and unrealized_pnl < ZERO
 
 
 def check_min_holding(
