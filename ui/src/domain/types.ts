@@ -28,7 +28,8 @@ export type {
   ValidationStatus,
 };
 
-export type Environment = "SIMULATION" | "DEMO" | "REAL";
+/** `UNKNOWN`: operational mode before (or without) a successful read of the database type. */
+export type Environment = "SIMULATION" | "DEMO" | "REAL" | "UNKNOWN";
 export type TraderId = "trader-a" | "trader-b" | "trader-c";
 
 /** Every response of the data source carries its provenance and its valuation instant. */
