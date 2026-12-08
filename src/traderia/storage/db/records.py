@@ -20,6 +20,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final
+from uuid import UUID
 
 from sqlalchemy import Connection, Engine, text
 
@@ -530,6 +531,19 @@ class ContractStore:
                 {name: key[name] for name in names},
             ).first()
         return None if row is None else _load(cls, row.payload, row.payload_sha256, spec.table)
+
+    def command_using(
+        self, *, intent_id: UUID, risk_decision_id: UUID, compliance_decision_id: UUID, connection: Connection
+    ) -> UUID | None:
+        """Commande d'ouverture ayant déjà consommé cette intention ou l'une de ces décisions (jalon 1.6)."""
+        row = connection.execute(
+            text(
+                "SELECT command_id FROM tia.order_commands WHERE intent_id = :i OR risk_decision_id = :r "
+                "OR compliance_decision_id = :c ORDER BY command_id LIMIT 1"
+            ),
+            {"i": intent_id, "r": risk_decision_id, "c": compliance_decision_id},
+        ).first()
+        return None if row is None else UUID(str(row.command_id))
 
     def symbol_spec_as_of(self, account_ref: str, symbol: str, at: datetime) -> SymbolSpec | None:
         """Dernière spécification relevée au plus tard à ``at`` : jamais une valeur relevée après (anticipation)."""
