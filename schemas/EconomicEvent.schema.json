@@ -1,0 +1,217 @@
+{
+  "$defs": {
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "NormalizedProvenance": {
+      "additionalProperties": false,
+      "description": "Provenance d'un enregistrement normalisé : celle du ``SourceItem`` dont il dérive.",
+      "properties": {
+        "acquisition": {
+          "enum": [
+            "LIVE",
+            "HISTORICAL_DOWNLOAD",
+            "SIMULATED"
+          ],
+          "title": "Acquisition",
+          "type": "string"
+        },
+        "availability_basis": {
+          "enum": [
+            "OBSERVED_FETCH",
+            "OFFICIAL_VINTAGE",
+            "PROVIDER_CLAIM"
+          ],
+          "title": "Availability Basis",
+          "type": "string"
+        },
+        "available_at": {
+          "format": "date-time",
+          "title": "Available At",
+          "type": "string"
+        },
+        "data_origin": {
+          "$ref": "#/$defs/DataOrigin"
+        },
+        "revision": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "source_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "source_item_id": {
+          "format": "uuid",
+          "title": "Source Item Id",
+          "type": "string"
+        },
+        "supersedes": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Supersedes"
+        },
+        "untrusted": {
+          "const": true,
+          "default": true,
+          "title": "Untrusted",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "source_item_id",
+        "source_id",
+        "data_origin",
+        "acquisition",
+        "available_at",
+        "availability_basis"
+      ],
+      "title": "NormalizedProvenance",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Publication économique d'un producteur officiel ou d'un calendrier externe : prévue, publiée, révisée.",
+  "properties": {
+    "actual": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Actual"
+    },
+    "event_ref": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Event Ref",
+      "type": "string"
+    },
+    "forecast": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Forecast"
+    },
+    "importance": {
+      "anyOf": [
+        {
+          "enum": [
+            "LOW",
+            "MEDIUM",
+            "HIGH"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Importance"
+    },
+    "name": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "previous": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Previous"
+    },
+    "provenance": {
+      "$ref": "#/$defs/NormalizedProvenance"
+    },
+    "record_id": {
+      "format": "uuid",
+      "title": "Record Id",
+      "type": "string"
+    },
+    "region": {
+      "pattern": "^[A-Z]{2}$",
+      "title": "Region",
+      "type": "string"
+    },
+    "scheduled_at": {
+      "format": "date-time",
+      "title": "Scheduled At",
+      "type": "string"
+    },
+    "stage": {
+      "enum": [
+        "SCHEDULED",
+        "ACTUAL",
+        "REVISED",
+        "CANCELLED"
+      ],
+      "title": "Stage",
+      "type": "string"
+    },
+    "unit": {
+      "default": "",
+      "maxLength": 500,
+      "title": "Unit",
+      "type": "string"
+    }
+  },
+  "required": [
+    "record_id",
+    "provenance",
+    "event_ref",
+    "region",
+    "name",
+    "scheduled_at",
+    "stage"
+  ],
+  "title": "EconomicEvent",
+  "type": "object"
+}

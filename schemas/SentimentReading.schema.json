@@ -1,0 +1,176 @@
+{
+  "$defs": {
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "NormalizedProvenance": {
+      "additionalProperties": false,
+      "description": "Provenance d'un enregistrement normalisé : celle du ``SourceItem`` dont il dérive.",
+      "properties": {
+        "acquisition": {
+          "enum": [
+            "LIVE",
+            "HISTORICAL_DOWNLOAD",
+            "SIMULATED"
+          ],
+          "title": "Acquisition",
+          "type": "string"
+        },
+        "availability_basis": {
+          "enum": [
+            "OBSERVED_FETCH",
+            "OFFICIAL_VINTAGE",
+            "PROVIDER_CLAIM"
+          ],
+          "title": "Availability Basis",
+          "type": "string"
+        },
+        "available_at": {
+          "format": "date-time",
+          "title": "Available At",
+          "type": "string"
+        },
+        "data_origin": {
+          "$ref": "#/$defs/DataOrigin"
+        },
+        "revision": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "source_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "source_item_id": {
+          "format": "uuid",
+          "title": "Source Item Id",
+          "type": "string"
+        },
+        "supersedes": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Supersedes"
+        },
+        "untrusted": {
+          "const": true,
+          "default": true,
+          "title": "Untrusted",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "source_item_id",
+        "source_id",
+        "data_origin",
+        "acquisition",
+        "available_at",
+        "availability_basis"
+      ],
+      "title": "NormalizedProvenance",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Part des positions acheteuses d'un échantillon de particuliers ou d'un indicateur, à un instant.",
+  "properties": {
+    "long_fraction": {
+      "anyOf": [
+        {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Long Fraction"
+    },
+    "measured_at": {
+      "format": "date-time",
+      "title": "Measured At",
+      "type": "string"
+    },
+    "method": {
+      "default": "",
+      "maxLength": 500,
+      "title": "Method",
+      "type": "string"
+    },
+    "provenance": {
+      "$ref": "#/$defs/NormalizedProvenance"
+    },
+    "record_id": {
+      "format": "uuid",
+      "title": "Record Id",
+      "type": "string"
+    },
+    "sample_size": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Sample Size"
+    },
+    "short_fraction": {
+      "anyOf": [
+        {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Short Fraction"
+    },
+    "subject": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._#\\-]+$",
+      "title": "Subject",
+      "type": "string"
+    }
+  },
+  "required": [
+    "record_id",
+    "provenance",
+    "subject",
+    "measured_at",
+    "long_fraction"
+  ],
+  "title": "SentimentReading",
+  "type": "object"
+}
