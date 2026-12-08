@@ -345,6 +345,12 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 
 ## Résultats de tests réellement exécutés
 
+- 2026-12-08 (jalon 2.4, incréments 3 à 6, sans base), Windows 10, Python 3.13 : `uv run pytest -m "not demo and
+  not integration"` → **1814 réussis, 1 ignoré** (`test_vault.py:37`), 0 échec, 2 min 12 s ; `ruff check .` et
+  `ruff format --check .` propres ; `mypy` strict sans erreur (287 fichiers) ; `lint-imports` 12 contrats respectés ;
+  export des schémas sans changement. Non exécutés (créneau PostgreSQL demandé à la coordination) :
+  `tests/integration/test_lab_validation_registry.py` et la suite complète avec base.
+
 - 2026-12-07 (jalon 2.3, `0006`, lecture PostgreSQL, hypothèses d'exécution), Windows 10, Python 3.13, créneau
   PostgreSQL accordé par la coordination, bases jetables seulement :
   - `tests/integration/test_lab_visibility.py` (13), `test_lab_registry_rules.py`, `test_lab_registry_schema.py`,
