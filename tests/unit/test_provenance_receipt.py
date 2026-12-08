@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 
@@ -27,8 +28,10 @@ from traderia.core.provenance import (
 )
 from traderia.mt5 import translate
 from traderia.mt5.adapter import Mt5Broker
+from traderia.mt5.feed import ConnectorFeed
 from traderia.mt5.scheduler import CallPriority
 from traderia.mt5.service import EnvironmentRefusedError
+from traderia.mt5.timestamps import TimestampNormalizer
 
 pytestmark = pytest.mark.unit
 
@@ -234,3 +237,28 @@ def test_official_port_on_a_simulation_database_refuses_to_start() -> None:
     with pytest.raises(EnvironmentRefusedError, match="XM_DEMO"):
         svc.start(connect_timeout_seconds=0)
     assert authority.current_epoch is None and sim.calls[-1] == "shutdown"
+
+
+def test_the_collection_feed_reads_ticks_and_bars_through_the_service_with_receipts() -> None:
+    """``ConnectorFeed`` (jalon 1.5) : budgets, attestation et reçu du service ; lecture vide : ni ligne ni reçu."""
+    svc, adapter, sim, authority, _ = build_service(EnvironmentKind.OPERATIONAL, official=True)
+    svc.start(connect_timeout_seconds=0)
+    try:
+        server_now = sim.broker.server_time()
+        for offset_ms in (0, 0, 250):  # deux ticks dans la même milliseconde
+            sim.broker.push_tick("TESTFX", Decimal("1.1000"), Decimal("1.1002"), time_msc=server_now * 1000 + offset_ms)
+        feed = ConnectorFeed(
+            svc, adapter, TimestampNormalizer(ACCOUNT_REF), TradingMode.DEMO, ACCOUNT_REF, timeout_seconds=5
+        )
+        assert feed.data_origin is XM
+        start = datetime.fromtimestamp(server_now, tz=UTC)  # convention UTC : valeur brute = UTC
+        ticks = feed.ticks("TESTFX", start, start + timedelta(seconds=1))
+        assert [t.time_msc - server_now * 1000 for t in ticks.rows] == [0, 0, 250]
+        assert ticks.receipt is not None and ticks.receipt.operation == "copy_ticks_range"
+        authority.verify(ticks.receipt, ticks.rows)
+        bars = feed.bars("TESTFX", "M1", start - timedelta(minutes=1), start + timedelta(minutes=1))
+        assert len(bars.rows) == 1 and bars.receipt is not None
+        empty = feed.ticks("TESTFX", start - timedelta(hours=1), start - timedelta(minutes=59))
+        assert empty.rows == () and empty.receipt is None
+    finally:
+        svc.stop()

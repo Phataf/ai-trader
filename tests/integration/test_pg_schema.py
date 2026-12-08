@@ -81,6 +81,30 @@ def test_no_service_role_can_update_an_append_only_table(pg_db: PgTestDatabase) 
         assert role in r.INSERT_GRANTS[table]
 
 
+def test_every_security_definer_function_is_pinned_owned_and_closed_to_public(pg_db: PgTestDatabase) -> None:
+    """Toute fonction ``SECURITY DEFINER`` des schémas ``tia`` et ``lab`` (0003, 0006, 0007 et suivantes) : chemin de
+    recherche figé commençant par ``pg_catalog``, propriétaire ``tia_owner``, aucun ``EXECUTE`` pour ``PUBLIC``. Les
+    fonctions de la 0007 placent en outre ``pg_temp`` en dernier."""
+    with pg_db.engine.connect() as connection:
+        rows = connection.execute(
+            text(
+                "SELECT n.nspname || '.' || p.proname, pg_get_userbyid(p.proowner), "
+                "coalesce(p.proconfig, ARRAY[]::text[]), has_function_privilege('public', p.oid, 'EXECUTE') "
+                "FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+                "WHERE n.nspname IN ('tia', 'lab') AND p.prosecdef ORDER BY 1"
+            )
+        ).all()
+    assert {name for name, *_ in rows} >= {f"tia.{name}" for name in r.BUDGET_FUNCTION_ROLES}
+    deviations = []
+    for name, owner, config, public in rows:
+        paths = [c.removeprefix("search_path=") for c in config if c.startswith("search_path=")]
+        if owner != r.OWNER_ROLE or public or len(paths) != 1 or not paths[0].startswith("pg_catalog"):
+            deviations.append((name, owner, config, public))
+        if name.removeprefix("tia.") in r.BUDGET_FUNCTION_ROLES and paths != ["pg_catalog, tia, pg_temp"]:
+            deviations.append((name, owner, config, public))
+    assert deviations == []
+
+
 def test_every_append_only_table_has_its_triggers(pg_db: PgTestDatabase) -> None:
     with pg_db.engine.connect() as connection:
         rows = connection.execute(
@@ -296,7 +320,7 @@ def test_migrations_go_up_down_and_up_again_and_are_idempotent(pg_db: PgTestData
         assert migrate.current_revision(engine) is None
         migrate.upgrade(engine, environment_kind=SIMULATION)
         migrate.upgrade(engine, environment_kind=SIMULATION)  # sans effet
-        assert migrate.current_revision(engine) == "0006"
+        assert migrate.current_revision(engine) == "0007"
         with engine.begin() as connection:  # base peuplée avant la descente
             connection.execute(text("INSERT INTO tia.intents (intent_id, kind) VALUES (gen_random_uuid(), 'trade')"))
         migrate.downgrade(engine, "base")
@@ -308,7 +332,7 @@ def test_migrations_go_up_down_and_up_again_and_are_idempotent(pg_db: PgTestData
             ).scalar_one()
         assert schemas == [] and kept == len(r.SERVICE_ROLES)  # rôles de grappe conservés
         migrate.upgrade(engine, environment_kind=SIMULATION)
-        assert migrate.current_revision(engine) == "0006"
+        assert migrate.current_revision(engine) == "0007"
 
 
 def test_a_failed_migration_leaves_nothing_behind(pg_db: PgTestDatabase) -> None:

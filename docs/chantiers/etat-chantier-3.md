@@ -8,10 +8,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-3-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-intelligence` |
-| Branche en cours | `lot3/jalon-3.1`, rebasée sur `origin/main` `f0f460a` (après les PR #16, #17 et #18) |
-| PR en cours | PR du jalon 3.1 vers `main`, ouverte le 2026-12-07 ; fusion par le propriétaire |
-| Jalon en cours | 3.1 Gel des contrats `models` et passerelle de modèles — **validé par le propriétaire le 2026-12-07 ; PR ouverte, fusion par le propriétaire** |
-| Prochain point d'arrêt | Fusion de la PR du 3.1 par le propriétaire (aucune fusion automatique) ; puis cadrage du 3.2 présenté avant implémentation |
+| Branche en cours | `lot3/jalon-3.2`, partie de `main` `c24b6ea` |
+| PR en cours | Aucune (PR #19 du 3.1 fusionnée le 2026-12-07) |
+| Jalon en cours | 3.2 Gestionnaire de sources — cadrage validé le 2026-12-07, implémentation en cours (fournisseurs factices) ; 3.1 fusionné (PR #19) |
+| Prochain point d'arrêt | Accord du propriétaire pour pousser la branche et ouvrir la PR du 3.2 (partie 1) ; premier appel réel à une source gratuite, après vérification des conditions et accord du propriétaire |
 
 ## Fait
 
@@ -70,6 +70,47 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 
 ## En cours
 
+- 2026-12-07 : PR #19 fusionnée ; branche `lot3/jalon-3.2` partie de `main` `c24b6ea`. Cadrage du 3.2 rédigé
+  (`docs/intelligence/jalon-3.2-cadrage.md`, questions Q1 à Q5 au propriétaire) ; proposition de schéma 0005 envoyée à
+  la coordination (`docs/reports/2026-12-07-chantier-3-proposition-0005.md`).
+- 2026-12-07 : cadrage du 3.2 **validé par le propriétaire** ; implémentation commencée avec des fournisseurs factices
+  (décisions en section 10 du cadrage).
+- 2026-12-07, partie 1 du 3.2 (commit `b8929ad`) :
+  - contrats `sources` candidats au gel, ADR 0038 proposée et soumise à la coordination ;
+  - `traderia.sources` : port d'adaptateur, budget de quotas, gestionnaire avec secours et trace, quarantaine
+    (option C, révisions), déduplication, fraîcheur, sélection par droits, fournisseur factice ;
+  - 39 tests.
+- 2026-12-07 : migration 0005 approuvée par la coordination avec des modifications (a à f, consignées dans la
+  proposition). La colonne `lab.experiments.model_budget_usd` est accordée par écrit par le chantier 2 (en `numeric` non borné, pour ne jamais arrondir le plafond vers le haut) ; tous les montants de la 0005 passent en `numeric` non borné. Le créneau
+  PostgreSQL se demande à la coordination avant la suite d'intégration.
+- 2026-12-07 : documents préparés :
+  - questions aux fournisseurs payants (`docs/intelligence/questions-fournisseurs-premium.md`), non envoyées ;
+  - procédure des essais de sources gratuites (`docs/intelligence/essais-sources-gratuites.md`), aucun appel fait ;
+  - articulation des données (`docs/intelligence/articulation-donnees.md`) ;
+  - prix vérifiés sur les pages officielles (cadrage §3.6 ; FMP, FinancialJuice et Finnhub illisibles).
+- 2026-12-07 : ADR 0038 approuvée sur le principe par la coordination, sous réserve de corrections intégrées avant le
+  gel :
+  - facturation déclarée (`billing`), et refus de démarrer une source payante tant que le plafond est nul ;
+  - droits dans le temps : on retient le plus restrictif des droits à la collecte et des droits actuels
+    (`RightsPolicy`) ;
+  - contrôleur désigné pour chaque usage (ADR § 6) ; la quarantaine refuse un contenu sans droit de conservation, et
+    refuse une chaîne de révisions incohérente (orpheline, branche, autre source, autre type, autre référence) ;
+  - dans l'ADR : `acquisition` et non `data_origin` pour distinguer le direct de l'historique ; URL non fiables ;
+    barrière de validation de la 0006 reprise en 0007 ; pas d'import manuel au 3.2 ;
+  - exemption de la table de quarantaine à prévoir dans la garde d'environnement de la 0003.
+
+  Contrats `sources` passés dans `FROZEN_V1` (le gel prend effet à la fusion par le propriétaire). Suite hors
+  intégration : 1385 réussis, 1 ignoré ; ruff, mypy et lint-imports verts ; 92 schémas. La suite d'intégration
+  PostgreSQL n'a pas été lancée, faute de créneau, et ces changements ne touchent pas la base.
+- 2026-12-07 : approbation finale de l'ADR 0038 et du gel par la coordination, après relecture du diff des contrats.
+  Port des usages algorithmique et de trading reporté au 3.3 (accepté). Exemption de la quarantaine par
+  `ENVIRONMENT_EXEMPT`, forme soumise avec la 0007. Créneau PostgreSQL : seulement pour la 0005, le chantier 1
+  l'occupe pour la 0004.
+- 2026-12-07 : règle de numérotation des migrations (coordination, chantier 2, confirmée par le propriétaire) : on
+  développe contre la tête de `main` (`down_revision = "0003"`), l'ordre d'arrivée fixe le numéro définitif ; avant la
+  demande de fusion : rebase, une seule tête Alembic, suite PostgreSQL d'intégration verte. La 0006 ne dépend plus de
+  la 0005. Le numéro 0007 est demandé, pas encore attribué. Revue de la 0005 par la coordination à venir.
+
 - PR du jalon 3.1 ouverte, en attente de la CI et de la fusion par le propriétaire. Rebase sur `main` si la PR #16
   (migration 0002) est fusionnée avant.
 - Après la fusion : jalon 3.2 (sources), selon le prompt du chantier et la validation du propriétaire du 2026-12-07.
@@ -109,6 +150,20 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
     souscription ;
   - fournisseurs factices tant que les accès réels ne sont pas autorisés ;
   - aucun appel payant, aucune fusion automatique, aucune activation réelle.
+
+- 2026-12-07, validation du cadrage 3.2 :
+  - Q1 : gel des contrats `sources` par l'ADR 0038 après revue de la coordination ;
+  - Q2 : `DataOrigin` conservé ; les métadonnées distinguent direct, historique téléchargé, révisé, simulé, XM ;
+  - Q3 : appels réels aux sources gratuites autorisés hors CI, après vérification des conditions, de la
+    configuration et des limites ; aucune offre payante ni essai à facturation automatique ;
+  - Q4 : refus par défaut ; droits distincts de collecte, conservation, transformation, affichage, transmission à
+    l'IA ;
+  - Q5 : questions aux fournisseurs payants préparées, aucun contact sans accord ;
+  - trois paliers validés, aucun budget payant autorisé ; tarifs à vérifier sur les sources officielles ;
+  - comptes de démo XM A, B, C créés (100 USD virtuels) ; A connecté (Hedging, XMGlobal-MT5 9) ; préparer
+    l'articulation données du courtier, sources, laboratoire et décisions de l'agent ;
+  - maintenus : REST + `httpx`, maîtrise des budgets, quarantaine, disponibilité temporelle ; aucun appel IA payant,
+    aucune souscription, aucune fusion automatique, aucun trading réel.
 
 ## Choix d'implémentation à signaler au propriétaire
 
@@ -162,7 +217,19 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   coordination).** À l'intégration des interfaces de lecture et de la mémoire de décision : un test de transaction
   concurrente prouve qu'un rejeu n'exploite jamais une donnée encore invisible à l'instant considéré, c'est-à-dire
   non validée (transaction non engagée, ou `recorded_at` postérieur). Le chantier 2 conçoit la règle côté PostgreSQL
-  au jalon 2.3 ; le test du 3.4 s'appuie sur elle.
+  au jalon 2.3 ; le test du 3.4 s'appuie sur elle. Précisions de la coordination (2026-12-07) :
+  - la règle PostgreSQL adoptée est `recorded_at <= t` ET `visible_from <= t` ET `usable_at(t)` (migration 0006 du
+    chantier 2, `visible_from` posé à la validation de la transaction) ;
+  - la mémoire de décision enregistre le `t` effectivement passé au port, jamais « maintenant » ; le rejeu d'une
+    décision relit avec ce même `t`, faute de quoi il ne peut pas être égal au direct ;
+  - une lecture en direct à un `t` postérieur à maintenant moins `VISIBILITY_MARGIN` (5 s) est refusée par une erreur
+    typée du noyau, que l'agent traduit en abstention. Le chantier 2 l'ajoute au port dans sa PR de la 0006, après
+    la fusion de la PR #19.
+  - Arbitrage de la coordination (2026-12-07) : une seule PR touche `core/ports.py`, celle du chantier 2 pour la
+    0006. Elle porte le `visible_from` facultatif de `InMemoryLabReader` (égal à `recorded_at` par défaut), le cas de
+    conformité « `recorded_at <= t` mais `visible_from > t` → invisible », la garde `VISIBILITY_MARGIN` et son
+    erreur typée. Le chantier 3 relit la partie conformité ; la coordination relit le noyau. Pas de branche du
+    chantier 3 sur ce sujet.
 
 ## Questions en attente
 

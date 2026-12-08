@@ -1145,13 +1145,17 @@ export type PrevHash1 = string;
 export type RecordedAt2 = string;
 export type Seq2 = number;
 export type TradeId1 = string | null;
+export type AiTransmission1 = boolean;
 export type AlgorithmicUse = boolean;
 export type AutomatedCollection = boolean;
+export type Display = boolean;
 export type Evidence1 = string;
 export type ModelTraining = boolean;
-export type SendToAiProvider = boolean;
+export type ReviewedOn = string | null;
 export type Storage1 = boolean;
+export type TermsUrl = string | null;
 export type TradingDecision = boolean;
+export type Transformation = boolean;
 export type Login5 = number;
 export type Origin = string;
 export type Protocol3 = 1;
@@ -1782,29 +1786,1005 @@ export type TradingDays = number;
 export type WindowEnd1 = string;
 export type WindowStart1 = string;
 export type Access = "API" | "WEBSOCKET" | "RSS" | "FILE" | "TERMINAL";
+export type Billing1 = "FREE" | "SUBSCRIPTION" | "USAGE" | "UNKNOWN";
 export type CostMonthlyUsd = number | string;
-export type FallbackSourceId = string | null;
+/**
+ * @maxItems 11
+ */
+export type Fallbacks =
+  | []
+  | [SourceFallback]
+  | [SourceFallback, SourceFallback]
+  | [SourceFallback, SourceFallback, SourceFallback]
+  | [SourceFallback, SourceFallback, SourceFallback, SourceFallback]
+  | [SourceFallback, SourceFallback, SourceFallback, SourceFallback, SourceFallback]
+  | [SourceFallback, SourceFallback, SourceFallback, SourceFallback, SourceFallback, SourceFallback]
+  | [SourceFallback, SourceFallback, SourceFallback, SourceFallback, SourceFallback, SourceFallback, SourceFallback]
+  | [
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback
+    ]
+  | [
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback
+    ]
+  | [
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback
+    ]
+  | [
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback,
+      SourceFallback
+    ];
 export type Kind5 =
-  "MARKET_DATA" | "CALENDAR" | "NEWS" | "SENTIMENT" | "POSITIONING" | "RESEARCH" | "SOCIAL" | "OFFICIAL" | "OTHER";
+  | "MARKET_DATA"
+  | "CALENDAR"
+  | "NEWS"
+  | "MACRO"
+  | "FUNDAMENTAL"
+  | "SENTIMENT"
+  | "POSITIONING"
+  | "RESEARCH"
+  | "SOCIAL"
+  | "OFFICIAL"
+  | "OTHER";
+export type SourceId1 = string;
+/**
+ * @minItems 1
+ * @maxItems 11
+ */
+export type Kinds =
+  | [
+      | "MARKET_DATA"
+      | "CALENDAR"
+      | "NEWS"
+      | "MACRO"
+      | "FUNDAMENTAL"
+      | "SENTIMENT"
+      | "POSITIONING"
+      | "RESEARCH"
+      | "SOCIAL"
+      | "OFFICIAL"
+      | "OTHER"
+    ]
+  | [
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      )
+    ]
+  | [
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      )
+    ]
+  | [
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      )
+    ]
+  | [
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      )
+    ]
+  | [
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      )
+    ]
+  | [
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      )
+    ]
+  | [
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      )
+    ]
+  | [
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      )
+    ]
+  | [
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      )
+    ]
+  | [
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      ),
+      (
+        | "MARKET_DATA"
+        | "CALENDAR"
+        | "NEWS"
+        | "MACRO"
+        | "FUNDAMENTAL"
+        | "SENTIMENT"
+        | "POSITIONING"
+        | "RESEARCH"
+        | "SOCIAL"
+        | "OFFICIAL"
+        | "OTHER"
+      )
+    ];
+export type LicenceKind = "PUBLIC" | "PERSONAL" | "INTERNAL_COMMERCIAL" | "ENTERPRISE";
 export type MinIntervalSeconds = number;
 export type Name4 = string;
 export type QuotaPerDay = number | null;
+export type QuotaPerMonth = number | null;
+export type ReliabilityPrior = number | string | null;
 export type SecretRef1 = string | null;
-export type SourceId1 = string;
+export type SourceId2 = string;
 export type Status7 = "CANDIDATE" | "ACTIVE" | "SUSPENDED" | "RETIRED";
+export type Acquisition = "LIVE" | "HISTORICAL_DOWNLOAD" | "SIMULATED";
+export type AvailabilityBasis = "OBSERVED_FETCH" | "OFFICIAL_VINTAGE" | "PROVIDER_CLAIM";
+export type AvailableAt2 = string;
 export type Body = string;
 export type ContentSha2563 = string;
+export type ExternalRef = string | null;
 export type FetchedAt = string;
 export type ItemId = string;
 export type Kind6 =
-  "MARKET_DATA" | "CALENDAR" | "NEWS" | "SENTIMENT" | "POSITIONING" | "RESEARCH" | "SOCIAL" | "OFFICIAL" | "OTHER";
+  | "MARKET_DATA"
+  | "CALENDAR"
+  | "NEWS"
+  | "MACRO"
+  | "FUNDAMENTAL"
+  | "SENTIMENT"
+  | "POSITIONING"
+  | "RESEARCH"
+  | "SOCIAL"
+  | "OFFICIAL"
+  | "OTHER";
 export type Language = string;
 export type PublishedAt = string | null;
 export type Quarantined = true;
-export type SourceId2 = string;
+export type Revision2 = number;
+export type SourceId3 = string;
+export type Supersedes1 = string | null;
+/**
+ * @maxItems 50
+ */
 export type Symbols4 = string[];
 export type Title3 = string | null;
+export type Untrusted2 = true;
 export type Url = string | null;
+export type Vintage = string | null;
 export type AccountRef19 = string;
 export type Ask = number | string;
 export type Bid = number | string;
@@ -2037,7 +3017,7 @@ export type OpenedAt1 = string;
 export type PositionTicket6 = number;
 export type RMultiple = number | string | null;
 export type RecordedAt3 = string;
-export type Revision2 = number;
+export type Revision3 = number;
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
  * via the `definition` "TradeStatus".
@@ -2140,6 +3120,7 @@ export interface ContractIndex {
   SizingRules?: SizingRules1;
   SourceContribution?: SourceContribution;
   SourceDescriptor?: SourceDescriptor;
+  SourceFallback?: SourceFallback;
   SourceItem?: SourceItem;
   SpreadSample?: SpreadSample;
   StrategyRef?: StrategyRef;
@@ -3214,19 +4195,24 @@ export interface LedgerEntry {
   trade_id?: TradeId1;
 }
 /**
- * Les six droits vérifiés avant toute utilisation automatisée d'une source.
+ * Droits d'usage d'une source, vérifiés avant chaque usage. Refus par défaut : un droit non établi vaut faux, et
+ * tout droit accordé cite sa preuve (article des conditions, contrat, courriel) et la date de lecture.
  *
  * This interface was referenced by `ContractIndex`'s JSON-Schema
  * via the `definition` "LicenceRights".
  */
 export interface LicenceRights {
-  algorithmic_use: AlgorithmicUse;
-  automated_collection: AutomatedCollection;
-  evidence: Evidence1;
-  model_training: ModelTraining;
-  send_to_ai_provider: SendToAiProvider;
-  storage: Storage1;
-  trading_decision: TradingDecision;
+  ai_transmission?: AiTransmission1;
+  algorithmic_use?: AlgorithmicUse;
+  automated_collection?: AutomatedCollection;
+  display?: Display;
+  evidence?: Evidence1;
+  model_training?: ModelTraining;
+  reviewed_on?: ReviewedOn;
+  storage?: Storage1;
+  terms_url?: TermsUrl;
+  trading_decision?: TradingDecision;
+  transformation?: Transformation;
 }
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
@@ -4073,39 +5059,69 @@ export interface SourceContribution {
   window_start: WindowStart1;
 }
 /**
+ * Déclaration d'un adaptateur : accès, licence, droits, quotas, coûts et secours par type de donnée.
+ *
  * This interface was referenced by `ContractIndex`'s JSON-Schema
  * via the `definition` "SourceDescriptor".
  */
 export interface SourceDescriptor {
   access: Access;
+  billing: Billing1;
   cost_monthly_usd?: CostMonthlyUsd;
-  fallback_source_id?: FallbackSourceId;
-  kind: Kind5;
+  fallbacks?: Fallbacks;
+  kinds: Kinds;
+  licence_kind: LicenceKind;
   min_interval_seconds?: MinIntervalSeconds;
   name: Name4;
   quota_per_day?: QuotaPerDay;
+  quota_per_month?: QuotaPerMonth;
+  reliability_prior?: ReliabilityPrior;
   rights: LicenceRights;
   secret_ref?: SecretRef1;
-  source_id: SourceId1;
+  source_id: SourceId2;
   status?: Status7;
 }
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "SourceFallback".
+ */
+export interface SourceFallback {
+  kind: Kind5;
+  source_id: SourceId1;
+}
+/**
+ * Contenu collecté, en quarantaine : une donnée, jamais une instruction.
+ *
+ * Provenance (décision du propriétaire du 2026-12-07) : ``data_origin`` garde l'énumération commune ;
+ * ``acquisition``, ``availability_basis``, ``revision`` et ``vintage`` distinguent l'information reçue en direct,
+ * l'historique téléchargé, la donnée révisée et la simulation. Une observation XM n'est jamais un ``SourceItem``.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
  * via the `definition` "SourceItem".
  */
 export interface SourceItem {
+  acquisition: Acquisition;
+  availability_basis: AvailabilityBasis;
+  available_at: AvailableAt2;
   body: Body;
   content_sha256: ContentSha2563;
+  data_origin: DataOrigin;
+  external_ref?: ExternalRef;
   fetched_at: FetchedAt;
   item_id: ItemId;
   kind: Kind6;
   language?: Language;
   published_at?: PublishedAt;
   quarantined?: Quarantined;
-  source_id: SourceId2;
+  revision?: Revision2;
+  rights: LicenceRights;
+  source_id: SourceId3;
+  supersedes?: Supersedes1;
   symbols?: Symbols4;
   title?: Title3;
+  untrusted?: Untrusted2;
   url?: Url;
+  vintage?: Vintage;
 }
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
@@ -4400,7 +5416,7 @@ export interface TradeRecord {
   position_ticket: PositionTicket6;
   r_multiple?: RMultiple;
   recorded_at: RecordedAt3;
-  revision: Revision2;
+  revision: Revision3;
   side: Side;
   status: TradeStatus;
   strategy_artifact_sha256: StrategyArtifactSha2561;

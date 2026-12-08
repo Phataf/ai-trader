@@ -1,20 +1,28 @@
-# Collecte des données de marché sur le compte de démo de référence (provenance XM_DEMO).
+# Collecte des données de marché (jalon 1.5) sur le compte de démo de référence (provenance XM_DEMO).
+# Aucun secret ici. Les noms de symboles de XM varient selon le type de compte : jamais codés en dur, relevés par la
+# découverte (caractéristiques de TOUS les symboles, sans collecte intensive) puis classés.
 collection:
   account_ref: xm-demo-a
-  discovery:
-    all_symbols_daily_at_utc: "21:30"   # relevé quotidien de tous les symboles et de leurs caractéristiques
-  tick_universe:
-    # Les noms de symboles de XM varient selon le type de compte : jamais codés en dur, résolus par découverte.
-    mode: by_class
-    per_class_limit: {FX_MAJOR: 7, FX_MINOR: 6, METAL: 2, INDEX: 4, ENERGY: 2, CRYPTO: 3}
-    explicit_add: []                    # noms exacts relevés sur le compte, après la première découverte
-  bars_m1_universe: visible_market_watch
-  tick_poll_seconds: 5                  # au moins 1 s par symbole (Compliance Engine)
-  spread_sampling_seconds: 10
-  margin_cache_seconds: 60              # marge par lot via order_calc_margin, utilisée par le Risk Engine
-  history_requests_per_second_max: 5
-  backfill_on_reconnect: true
-  storage:
-    root: 'D:\TraderIA\data\market'
-    hourly_files: true
-    daily_compaction_at_utc: "00:30"
+  # Deux racines distinctes, jamais l'une dans l'autre ; chacune porte un marqueur ENVIRONMENT.json créé une seule fois.
+  operational_root: 'D:\TraderIA-Data\market'      # données XM_DEMO (base OPERATIONAL)
+  simulation_root: 'C:\TraderIA\sim\market'        # données SIMULATED (base SIMULATION, essais)
+  min_free_gb: 20                                  # plancher d'espace libre vérifié avant chaque écriture
+  universe:
+    active_phase: PILOT                            # PILOT (3), EXTENDED (6), FULL (12) après validation
+    symbols: []                                    # liste ordonnée des noms exacts relevés chez XM (EURUSD, XAUUSD, US500…)
+  poll:                                            # fréquences de COLLECTE, sans effet sur la gestion des risques
+    tick_poll_seconds: 15
+    bar_poll_seconds: 60
+    tick_lag_seconds: 1
+    bar_close_grace_seconds: 2
+    tick_overlap_seconds: 5
+    bar_overlap_seconds: 120
+    live_window_seconds: 300
+    max_catchup_batches: 12
+  backfill:
+    enabled: false                                 # aucune collecte volumineuse sans décision explicite
+    bars_m1_days: 30
+    ticks_days: 7
+    max_bar_batch_minutes: 1440
+    max_tick_batch_minutes: 60
+    max_batches_per_run: 4

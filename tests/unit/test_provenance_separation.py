@@ -26,7 +26,7 @@ from traderia.core.contracts.market import Tick
 from traderia.core.ports import FixedClock
 from traderia.core.provenance import EnvironmentKind, ProvenanceError, environment_refusal, operational_origin
 from traderia.mt5.fake_broker import FakeBroker
-from traderia.storage.market import MarketStore
+from traderia.storage.market import MarketStore, initialize_root
 
 pytestmark = pytest.mark.unit
 
@@ -126,8 +126,10 @@ def test_fake_broker_ticks_never_reach_xm_reads(tmp_path: Path) -> None:
         )
         for t, bid, ask, flags in zip(first.time_msc, first.bid, first.ask, first.flags, strict=True)
     ]
-    store = MarketStore(tmp_path / "market", FixedClock(START + timedelta(hours=1)))
-    written = store.write("ticks", ticks)
+    clock = FixedClock(START + timedelta(hours=1))
+    initialize_root(tmp_path / "market", EnvironmentKind.SIMULATION, clock)
+    store = MarketStore(tmp_path / "market", clock, kind=EnvironmentKind.SIMULATION)
+    written = store.write("ticks", ticks).files
     assert written and all("origin=SIMULATED" in p.as_posix() for p in written)
     later = START + timedelta(hours=1)
     assert store.as_of("ticks", later, origins=[DataOrigin.XM_DEMO]).num_rows == 0

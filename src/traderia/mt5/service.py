@@ -226,7 +226,7 @@ class ConnectorService:
             rows = tuple(fn(self._broker))
             proof = self._broker.attest(epoch)
             receipt = None
-            if proof.data_origin in XM_ORIGINS:
+            if proof.data_origin in XM_ORIGINS and rows:  # lecture vide : rien à attester ni à écrire
                 receipt = self._receipts.issue(
                     session_epoch=epoch, operation=operation, read_started_at=started, rows=rows
                 )
