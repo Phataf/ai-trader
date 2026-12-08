@@ -320,7 +320,7 @@ def test_migrations_go_up_down_and_up_again_and_are_idempotent(pg_db: PgTestData
         assert migrate.current_revision(engine) is None
         migrate.upgrade(engine, environment_kind=SIMULATION)
         migrate.upgrade(engine, environment_kind=SIMULATION)  # sans effet
-        assert migrate.current_revision(engine) == "0008"
+        assert migrate.current_revision(engine) == "0009"
         with engine.begin() as connection:  # base peuplée avant la descente
             connection.execute(text("INSERT INTO tia.intents (intent_id, kind) VALUES (gen_random_uuid(), 'trade')"))
         migrate.downgrade(engine, "base")
@@ -332,7 +332,7 @@ def test_migrations_go_up_down_and_up_again_and_are_idempotent(pg_db: PgTestData
             ).scalar_one()
         assert schemas == [] and kept == len(r.SERVICE_ROLES)  # rôles de grappe conservés
         migrate.upgrade(engine, environment_kind=SIMULATION)
-        assert migrate.current_revision(engine) == "0008"
+        assert migrate.current_revision(engine) == "0009"
 
 
 def test_a_failed_migration_leaves_nothing_behind(pg_db: PgTestDatabase) -> None:

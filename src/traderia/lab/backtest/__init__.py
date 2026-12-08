@@ -28,7 +28,7 @@ from .instruments import (
     from_symbol_spec,
     prudence_issues,
 )
-from .metrics import summarize, trade_count, trades_digest, write_journal
+from .metrics import position_results, r_values, summarize, trade_count, trades_digest, write_journal
 from .records import OrderEvent, RunOutcome, TradeRecord
 from .runner import (
     ENGINE_VERSION,
@@ -39,10 +39,21 @@ from .runner import (
     check_request,
     execution_basis,
     execution_prudence,
+    primary_test_metrics,
     read_window,
     run_backtest_experiment,
 )
 from .strategy import BACKTEST_ACCOUNT, BacktestStrategy, BookView, PendingView, PositionView, StrategyFactory
+from .walkforward import (
+    WALK_FORWARD_VERSION,
+    PositionObservation,
+    WalkForwardReport,
+    WalkForwardRequest,
+    market_evidence,
+    oos_values,
+    position_observations,
+    run_walk_forward_experiment,
+)
 from .witnesses import BreakoutParameters, BreakoutWitness, RandomWitness
 
 __all__ = [
@@ -52,6 +63,7 @@ __all__ = [
     "EXECUTION_ONLY_FIELDS",
     "GROSS",
     "REALISTIC",
+    "WALK_FORWARD_VERSION",
     "BacktestEngine",
     "BacktestError",
     "BacktestReport",
@@ -71,6 +83,7 @@ __all__ = [
     "NoXmMeasurement",
     "OrderEvent",
     "PendingView",
+    "PositionObservation",
     "PositionView",
     "RandomWitness",
     "RunOutcome",
@@ -80,6 +93,8 @@ __all__ = [
     "Sourced",
     "StrategyFactory",
     "TradeRecord",
+    "WalkForwardReport",
+    "WalkForwardRequest",
     "aggregate",
     "build_series",
     "check_parameters_for_origin",
@@ -93,9 +108,16 @@ __all__ = [
     "execution_prudence_issues",
     "from_symbol_spec",
     "load_dataset_bars",
+    "market_evidence",
+    "oos_values",
+    "position_observations",
+    "position_results",
+    "primary_test_metrics",
     "prudence_issues",
+    "r_values",
     "read_window",
     "run_backtest_experiment",
+    "run_walk_forward_experiment",
     "scenarios",
     "summarize",
     "trade_count",

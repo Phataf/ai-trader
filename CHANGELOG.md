@@ -2,6 +2,12 @@
 
 ## [Non publié] — contrats v2 et décisions de statut signées
 
+- PR n°30 (coordination), n°31 (test de lecture bornée du compte A, non lancé), n°32 (ajustements 4.1, démarrage de
+  Chrome durci), n°33 (migration `0008` : budgets d'IA, journal des appels) et n°35 (jalon 1.6 partie 1 : Risk
+  Engine et Compliance Engine hors ligne) fusionnées ; `main` = `7198b5b`, CI verte.
+- `0008` appliquée à `traderia_dev` après sauvegarde restaurée et comparée ; ADR 0039 validée en principe ; créneaux
+  PostgreSQL stricts ; procédure du propriétaire pour la première lecture du compte A.
+
 - PR n°25 (coordination), n°26 (jalon 3.2 partie 1 : contrats des sources figés, gestionnaire de sources), n°27
   (migration `0007` : budgets du courtier partagés, bail du connecteur), n°28 (jalon 1.5 : collecte, séparation des
   racines Parquet, garde d'espace disque) et n°29 (attentes du test de visibilité ancrées sur l'horloge de la base)

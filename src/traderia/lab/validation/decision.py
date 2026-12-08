@@ -1,0 +1,346 @@
+"""Décision statistique d'une expérience (jalon 2.4, incrément 5).
+
+Seul le test principal préenregistré conclut, avec la correction de sa famille et les seuils en vigueur à
+l'enregistrement. Règles :
+
+- **Famille complète** : tous les essais enregistrés de la famille comptent dans la correction ; un essai sans valeur
+  p (abandonné, interrompu, futile, pas encore exécuté) compte avec ``p = 1`` : jamais retiré après coup.
+- **Aucune sélection a posteriori** : pour chaque essai, seul compte son **premier** résultat non invalidé ; un
+  nouveau passage ne remplace un résultat que par une invalidation consignée (``INVALIDATED``), jamais parce qu'il est
+  meilleur.
+- **Échantillon** : sous ``min_sample`` observations, la décision est ``INCONCLUSIVE``.
+- **Futilité** : l'expérience arrêtée par sa règle est ``FUTILE`` et ``NOT_SUPPORTED``.
+- **Conclusion ``MARKET``** soutenue seulement si toutes les conditions tiennent ; sinon ``INCONCLUSIVE`` avec ses
+  raisons (l'effet peut être significatif, la preuve reste insuffisante) : prudence d'exécution jamais
+  ``UNVERIFIED`` (règle de la 2.3 ; la prudence justifiée d'une preuve se juge à sa citation,
+  ``has_evidence_prudence``) ; aucune donnée ``SIMULATED`` ; scénarios de coûts majorés non négatifs ; témoin aléatoire
+  battu d'au moins l'écart préenregistré ; PBO sous le seuil quand plusieurs configurations ont été essayées ; Sharpe
+  dégonflé au-dessus du seuil ; aucune lecture hors échantillon d'une période déjà exposée.
+- **Recherche et qualification** (ADR 0034 § 4, ADR 0009) : ``evidence_basis`` vaut ``HISTORICAL``, ``SIMULATED`` ou
+  ``PROSPECTIVE_XM``. Un résultat ``HISTORICAL``, même ``SUPPORTED``, est une **conclusion de recherche** : il ne
+  satisfait jamais la porte statistique du mandat, qui exige des mesures prospectives XM. Aucune décision du
+  laboratoire n'autorise un trading ni ne rend une stratégie opérationnelle : la porte appartient au contrôle et au
+  propriétaire.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Final, Literal
+from uuid import UUID
+
+from pydantic import JsonValue
+
+from traderia.core.contracts import DataOrigin
+from traderia.core.contracts.lab import ExperimentResult, ExperimentSpec
+from traderia.lab.registry.conclusions import has_evidence_prudence
+
+from .config import BoundThresholds
+from .errors import ValidationRuleError
+from .sequential import SequentialOutcome
+from .statistics import correct
+
+EvidenceBasis = Literal["HISTORICAL", "SIMULATED", "PROSPECTIVE_XM"]
+ExecutionPrudence = Literal["VERIFIED", "UNVERIFIED", "NOT_APPLICABLE"]
+QUALIFICATION_NOTE: Final = (
+    "Conclusion de recherche : jamais une qualification prospective, jamais une autorisation de trading "
+    "(ADR 0034 § 4, ADR 0009)."
+)
+STRESS_SCENARIOS: Final = ("SPREAD_STRESS", "COST_MARKUP", "COMBINED_STRESS")
+_UNRUN_P: Final = 1.0
+
+
+def evidence_basis(spec: ExperimentSpec) -> EvidenceBasis:
+    if spec.purpose == "PROSPECTIVE" and set(spec.data_origins) == {DataOrigin.XM_DEMO}:
+        return "PROSPECTIVE_XM"
+    if DataOrigin.SIMULATED in spec.data_origins:
+        return "SIMULATED"
+    return "HISTORICAL"
+
+
+def is_qualification_evidence(spec: ExperimentSpec, result: ExperimentResult) -> bool:
+    """Vrai seulement pour le résultat ``SUPPORTED`` mené à terme d'une expérience **prospective sur données XM**,
+    de provenance XM seule et de prudence d'exécution justifiée (``has_evidence_prudence``).
+
+    La base de preuve se recalcule depuis la spécification enregistrée (``evidence_basis(spec)`` : objectif
+    ``PROSPECTIVE``, suivi ``STRATEGY_FORWARD`` sur des données toutes postérieures à l'enregistrement, par contrat) ;
+    l'étiquette ``evidence_basis`` écrite dans le résultat doit concorder, mais ne suffit jamais : un résultat
+    historique XM, ou d'une autre expérience, qui porte l'étiquette ``PROSPECTIVE_XM`` reste faux. Tout résultat
+    historique ou simulé est faux. Même vrai, ce n'est qu'une pièce soumise à la porte statistique du contrôle,
+    jamais une décision du laboratoire ni une autorisation de trading (ADR 0009)."""
+    return (
+        result.experiment_id == spec.experiment_id
+        and evidence_basis(spec) == "PROSPECTIVE_XM"
+        and result.status == "COMPLETED"
+        and result.decision == "SUPPORTED"
+        and result.metrics.get("evidence_basis") == "PROSPECTIVE_XM"
+        and result.metrics.get("research_conclusion_only") is False
+        and set(result.data_origins) == {DataOrigin.XM_DEMO}
+        and has_evidence_prudence(result)
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class FamilyMember:
+    """Un essai enregistré de la famille et la valeur p brute de son test principal (``None`` si aucune)."""
+
+    experiment_id: UUID
+    p_value: float | None
+
+
+def standing_result(results: Sequence[ExperimentResult]) -> ExperimentResult | None:
+    """Premier résultat non invalidé d'un essai (ordre de ``completed_at``, puis ``result_id``) ; aucun si absent."""
+    invalidated = {r.supersedes_result_id for r in results if r.status == "INVALIDATED"}
+    standing = [r for r in results if r.status != "INVALIDATED" and r.result_id not in invalidated]
+    return min(standing, key=lambda r: (r.completed_at, r.result_id)) if standing else None
+
+
+def family_members(experiment_ids: Sequence[UUID], results: Sequence[ExperimentResult]) -> tuple[FamilyMember, ...]:
+    """Un membre par essai **enregistré** de la famille (``PgLabRegistry.family_experiments``), avec la valeur p de
+    son premier résultat non invalidé ; un essai sans résultat, abandonné, interrompu ou futile compte sans valeur p."""
+    by_experiment: dict[UUID, list[ExperimentResult]] = {}
+    for result in results:
+        by_experiment.setdefault(result.experiment_id, []).append(result)
+    unknown = set(by_experiment) - set(experiment_ids)
+    if unknown:
+        raise ValidationRuleError("résultat d'un essai hors de la famille enregistrée")
+    members = []
+    for experiment_id in experiment_ids:
+        found = standing_result(by_experiment.get(experiment_id, []))
+        usable = found is not None and found.status == "COMPLETED"
+        members.append(FamilyMember(experiment_id, found.p_value if usable and found is not None else None))
+    return tuple(members)
+
+
+@dataclass(frozen=True, slots=True)
+class FamilyCorrection:
+    correction: Literal["HOLM", "BENJAMINI_HOCHBERG"]
+    alpha: float
+    family_size: int
+    raw: Mapping[UUID, float]
+    adjusted: Mapping[UUID, float]
+
+
+def correct_family(
+    members: Sequence[FamilyMember], *, correction: Literal["HOLM", "BENJAMINI_HOCHBERG"], alpha: float
+) -> FamilyCorrection:
+    """Correction sur **toute** la famille enregistrée : un essai sans valeur p compte avec ``p = 1``."""
+    if not members:
+        raise ValidationRuleError("famille vide")
+    ids = [member.experiment_id for member in members]
+    if len(set(ids)) != len(ids):
+        raise ValidationRuleError("essai en double dans la famille")
+    raw = [_UNRUN_P if member.p_value is None else member.p_value for member in members]
+    adjusted = correct(raw, correction, alpha)
+    return FamilyCorrection(
+        correction=correction,
+        alpha=alpha,
+        family_size=len(members),
+        raw=dict(zip(ids, raw, strict=True)),
+        adjusted=dict(zip(ids, adjusted.adjusted, strict=True)),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class MarketEvidence:
+    """Ce qu'une conclusion ``MARKET`` exige en plus du test principal."""
+
+    execution_prudence: ExecutionPrudence
+    stressed_means: Mapping[str, float]  # scénario de coûts majorés -> moyenne de l'indicateur principal
+    strategy_mean: float
+    random_baseline_mean: float | None  # même fenêtre, mêmes coûts, graine de l'expérience
+    configurations_tested: int
+    pbo: float | None
+    deflated_sharpe: float | None
+    previously_exposed_windows: int = 0
+
+
+def _cost_refusals(spec: ExperimentSpec, evidence: MarketEvidence) -> list[str]:
+    reasons: list[str] = []
+    if evidence.execution_prudence == "UNVERIFIED":
+        reasons.append("prudence des coûts d'exécution non vérifiée par une mesure XM")
+    if DataOrigin.SIMULATED in spec.data_origins:
+        reasons.append("données SIMULATED")
+    if not any(name in evidence.stressed_means for name in STRESS_SCENARIOS):
+        reasons.append("aucun scénario de coûts majorés")
+    reasons.extend(
+        f"scénario {name} négatif ({value:.4f})"
+        for name, value in sorted(evidence.stressed_means.items())
+        if value < 0.0
+    )
+    return reasons
+
+
+def _selection_refusals(evidence: MarketEvidence, bound: BoundThresholds) -> list[str]:
+    thresholds = bound.thresholds
+    reasons: list[str] = []
+    if evidence.random_baseline_mean is None:
+        reasons.append("témoin aléatoire absent")
+    else:
+        lead = evidence.strategy_mean - evidence.random_baseline_mean
+        if lead <= 0.0 or lead < float(thresholds.random_baseline.min_margin):
+            reasons.append("témoin aléatoire non battu de l'écart préenregistré")
+    if evidence.configurations_tested < 1:
+        raise ValidationRuleError("au moins une configuration essayée")
+    pbo_max = float(thresholds.overfitting.pbo_max)
+    if evidence.configurations_tested > 1 and evidence.pbo is None:
+        reasons.append("PBO absente alors que plusieurs configurations ont été essayées")
+    elif evidence.configurations_tested > 1 and evidence.pbo is not None and evidence.pbo > pbo_max:
+        reasons.append(f"PBO {evidence.pbo:.3f} au-dessus du seuil préenregistré")
+    if evidence.deflated_sharpe is None:
+        reasons.append("Sharpe dégonflé absent")
+    elif evidence.deflated_sharpe < float(thresholds.overfitting.dsr_min):
+        reasons.append(f"Sharpe dégonflé {evidence.deflated_sharpe:.3f} sous le seuil préenregistré")
+    if evidence.previously_exposed_windows:
+        reasons.append("période hors échantillon déjà exposée à une autre expérience de la famille")
+    return reasons
+
+
+def market_refusals(spec: ExperimentSpec, evidence: MarketEvidence, bound: BoundThresholds) -> tuple[str, ...]:
+    """Raisons qui interdisent une conclusion ``MARKET`` soutenue ; vide si toutes les conditions tiennent."""
+    return (*_cost_refusals(spec, evidence), *_selection_refusals(evidence, bound))
+
+
+@dataclass(frozen=True, slots=True)
+class Decision:
+    status: Literal["COMPLETED", "FUTILE"]
+    decision: Literal["SUPPORTED", "NOT_SUPPORTED", "INCONCLUSIVE"]
+    p_value: float | None
+    adjusted_p_value: float | None
+    correction: Literal["HOLM", "BENJAMINI_HOCHBERG", "NONE"]
+    family_size: int | None
+    evidence_basis: EvidenceBasis
+    reasons: tuple[str, ...]
+    metrics: dict[str, JsonValue] = field(default_factory=dict)
+
+
+def decide(
+    spec: ExperimentSpec,
+    *,
+    family: FamilyCorrection | None,
+    sequential: SequentialOutcome | None,
+    market: MarketEvidence | None,
+    bound: BoundThresholds,
+    n_observations: int | None = None,
+) -> Decision:
+    """Décision du test principal. ``family`` porte la valeur p brute de l'expérience (séquentielle si regards) et sa
+    valeur ajustée sur toute la famille ; ``n_observations`` : taille de l'échantillon testé (sans regards)."""
+    basis = evidence_basis(spec)
+    metrics: dict[str, JsonValue] = {
+        "evidence_basis": basis,
+        "research_conclusion_only": basis != "PROSPECTIVE_XM",
+        "qualification_note": QUALIFICATION_NOTE,
+        "validation_config_version": bound.version,
+        "validation_config_sha256": bound.sha256,
+    }
+    if sequential is not None:
+        metrics["futility_grammar_version"] = sequential.futility_grammar_version
+        metrics["sequential_looks"] = [
+            {"n": look.n, "z": look.z, "z_boundary": look.z_boundary, "conditional_power": look.conditional_power}
+            for look in sequential.looks
+        ]
+        metrics["obrien_fleming_boundary"] = sequential.plan.boundary
+    test = spec.primary_test
+    if test is None:
+        return _decision("COMPLETED", "INCONCLUSIVE", basis, ("étude descriptive : aucun test principal",), metrics)
+    if sequential is not None and sequential.reason == "FUTILITY":
+        return _decision("FUTILE", "NOT_SUPPORTED", basis, ("règle de futilité franchie",), metrics)
+    short = n_observations is not None and n_observations < spec.min_sample
+    if (sequential is not None and not sequential.complete) or short:
+        return _decision("COMPLETED", "INCONCLUSIVE", basis, ("échantillon préenregistré non atteint",), metrics)
+    if family is None or spec.experiment_id not in family.adjusted:
+        raise ValidationRuleError("l'expérience n'appartient pas à la famille corrigée")
+    if family.correction != test.correction or family.alpha != test.alpha:
+        raise ValidationRuleError("correction ou alpha différents du test principal préenregistré")
+    raw, adjusted = family.raw[spec.experiment_id], family.adjusted[spec.experiment_id]
+
+    def tested(decision: Literal["SUPPORTED", "NOT_SUPPORTED", "INCONCLUSIVE"], reasons: tuple[str, ...]) -> Decision:
+        return _decision(
+            "COMPLETED",
+            decision,
+            basis,
+            reasons,
+            metrics,
+            p_value=raw,
+            adjusted_p_value=adjusted,
+            correction=family.correction,
+            family_size=family.family_size,
+        )
+
+    if adjusted > test.alpha:
+        return tested("NOT_SUPPORTED", ("test principal non significatif après correction",))
+    reasons: tuple[str, ...] = ()
+    if spec.claim == "MARKET":
+        reasons = ("preuves de marché absentes",) if market is None else market_refusals(spec, market, bound)
+    return tested("INCONCLUSIVE", reasons) if reasons else tested("SUPPORTED", ())
+
+
+def _decision(
+    status: Literal["COMPLETED", "FUTILE"],
+    decision: Literal["SUPPORTED", "NOT_SUPPORTED", "INCONCLUSIVE"],
+    basis: EvidenceBasis,
+    reasons: tuple[str, ...],
+    metrics: dict[str, JsonValue],
+    *,
+    p_value: float | None = None,
+    adjusted_p_value: float | None = None,
+    correction: Literal["HOLM", "BENJAMINI_HOCHBERG", "NONE"] = "NONE",
+    family_size: int | None = None,
+) -> Decision:
+    return Decision(
+        status=status,
+        decision=decision,
+        p_value=p_value,
+        adjusted_p_value=adjusted_p_value,
+        correction=correction,
+        family_size=family_size,
+        evidence_basis=basis,
+        reasons=reasons,
+        metrics={**metrics, "decision_reasons": list(reasons)},
+    )
+
+
+def decision_result(
+    spec: ExperimentSpec, decision: Decision, *, base: ExperimentResult, result_id: UUID, completed_at: datetime
+) -> ExperimentResult:
+    """Résultat de décision, consigné après le résultat d'exécution ``base`` qu'il cite (``decides_result_id``) ; il
+    reprend ses observations et ses scénarios de coûts, jamais l'ouverture d'un segment scellé (déjà consignée).
+
+    Le registre lie chaque résultat mené à terme à **une** exécution qui lui est propre (``lab.results.run_id``
+    unique) : la décision se consigne avec sa propre exécution (``ResearchRun`` de décision, même expérience), jamais
+    avec celle du résultat d'exécution."""
+    if base.experiment_id != spec.experiment_id or base.status != "COMPLETED":
+        raise ValidationRuleError("la décision porte sur un résultat d'exécution mené à terme de la même expérience")
+    if decision.p_value is not None and base.p_value is not None and decision.p_value != base.p_value:
+        raise ValidationRuleError("valeur p de la décision différente de celle du résultat d'exécution")
+    return ExperimentResult(
+        result_id=result_id,
+        experiment_id=spec.experiment_id,
+        completed_at=completed_at,
+        status=decision.status,
+        decision=decision.decision,
+        claim=spec.claim,
+        n_observations=base.n_observations,
+        n_unit=base.n_unit,
+        metrics={**base.metrics, **decision.metrics, "decides_result_id": str(base.result_id)},
+        estimate=base.estimate,
+        cost_scenarios=base.cost_scenarios,
+        p_value=decision.p_value,
+        adjusted_p_value=decision.adjusted_p_value,
+        correction=decision.correction,
+        family_size=decision.family_size,
+        data_origins=base.data_origins,
+        reproducibility=base.reproducibility,
+        analysis=_decision_analysis(decision),
+        artifacts=base.artifacts,
+    )
+
+
+def _decision_analysis(decision: Decision) -> str:
+    reasons = " ; ".join(decision.reasons) if decision.reasons else "toutes les conditions préenregistrées tiennent"
+    text = f"Décision {decision.decision} ({decision.evidence_basis}) : {reasons}. "
+    if decision.evidence_basis != "PROSPECTIVE_XM":
+        text += QUALIFICATION_NOTE
+    return text[:4000]

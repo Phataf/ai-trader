@@ -1,8 +1,8 @@
 # Jalon 2.4 — Validation statistique : plan proposé
 
-Statut : **approuvé par la coordination le 2026-12-07 avec compléments** (fin du document) ; en attente des
-réponses du propriétaire aux questions 1 et 2 du § 8. Aucun code avant ces réponses.
-Dépend du jalon 2.3 (PR #23). XM non requis.
+Statut : **validé par le propriétaire le 2026-12-07** (réponses à la fin du document), après approbation de la
+coordination avec compléments. Le jalon 2.3 (PR #23) est fusionné ; développement sur `lot2/jalon-2.4`.
+XM non requis.
 
 ## 1. Ce que demande le prompt (CHANTIER-2, § 3, ligne 2.4)
 
@@ -165,3 +165,23 @@ Au propriétaire :
 
 Plan approuvé par la coordination avec ces compléments. Les incréments du § 7 commencent après les réponses du
 propriétaire aux questions 1 et 2.
+
+### Décisions du propriétaire (2026-12-07)
+
+- **Statistiques : bibliothèque standard pour commencer.** Calculs vérifiés contre des références publiées, en
+  particulier pour les petits échantillons et les probabilités extrêmes. Les exigences d'exactitude ne baissent
+  jamais pour éviter une dépendance. Si `scipy` apporte une meilleure fiabilité ou évite de réimplémenter un algorithme
+  complexe, son ajout se propose par une PR dédiée.
+- **Simulations** : reproduction à l'identique de `theory_grid.csv` et `sample_sizes.csv` (indépendants de FTMO) ;
+  pour le reste, des données synthétiques de référence explicitement identifiées (`SIMULATED`). Aucun téléchargement
+  ni nouvel import FTMO.
+- **Développement** : commence après la fusion de la PR #23 (fusionnée le 2026-12-07). Sont validés : seuils
+  préenregistrés, familles d'expériences fermées, corrections statistiques, walk-forward avec purge et embargo, règles
+  d'arrêt anticipé, stratégie aléatoire de référence.
+- **Tous les essais sont conservés**, échecs et abandons compris.
+- **Une conclusion historique, même favorable, ne remplace jamais la qualification prospective sur XM**
+  (`evidence_basis`, complément 1).
+- **Contrôle d'intégrité de la visibilité** (`_UNMARKED`) : à optimiser quand les volumes augmenteront, **sans
+  diminuer ses garanties**.
+- Migrations et tests PostgreSQL coordonnés avec Principal. Aucune fusion automatique, aucun appel d'IA payant,
+  aucune activation réelle.
