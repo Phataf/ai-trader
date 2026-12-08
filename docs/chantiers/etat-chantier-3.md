@@ -8,10 +8,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-3-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-intelligence` |
-| Branche en cours | `lot3/jalon-3.2`, partie de `main` `c24b6ea` |
-| PR en cours | Aucune (PR #19 du 3.1 fusionnée le 2026-12-07) |
-| Jalon en cours | 3.2 Gestionnaire de sources — cadrage validé le 2026-12-07, implémentation en cours (fournisseurs factices) ; 3.1 fusionné (PR #19) |
-| Prochain point d'arrêt | Accord du propriétaire pour pousser la branche et ouvrir la PR du 3.2 (partie 1) ; premier appel réel à une source gratuite, après vérification des conditions et accord du propriétaire |
+| Branche en cours | `lot3/jalon-3.2-b` (formats normalisés, adaptateurs gratuits hors ligne), partie de `main` `4e10a44` |
+| PR en cours | PR #33 (budgets d'IA, migration 0008), ouverte le 2026-12-08, CI suivie à la main, fusion par le propriétaire ; PR #26 (3.2, partie 1) fusionnée le 2026-12-08 |
+| Jalon en cours | 3.2 : partie 1 fusionnée ; budgets d'IA en PR #33 ; partie 2 (formats et adaptateurs) en cours, non poussée |
+| Prochain point d'arrêt | Fusion de la PR #33 par le propriétaire ; accord du propriétaire, source par source, avant tout appel réel (`docs/intelligence/validation-sources.md`) ; accord pour pousser la partie 2 |
 
 ## Fait
 
@@ -69,6 +69,27 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
       ajouté ni mis à jour.
 
 ## En cours
+
+- 2026-12-08 : **budgets d'IA persistants** (migration 0008), PR #33. Rebasée sur la 0007 du chantier 1 et
+  renumérotée sur confirmation de la coordination. Revue de la DDL close. Suite complète verte sur `5166c9f`
+  (1866 réussis), dans le créneau PostgreSQL accordé. Limites de confiance de l'autorisation documentées ; contrôle
+  d'intégrité (phase 1) prévu en PR séparée.
+- 2026-12-08 : **partie 2 du 3.2** sur `lot3/jalon-3.2-b`, non poussée :
+  - enregistrements normalisés en brouillon (`core/contracts/financial.py`) ;
+  - adaptateurs FRED/ALFRED, DBnomics, CFTC, SEC EDGAR et RSS officiels, testés hors ligne ;
+  - normaliseurs sous le droit de transformation ;
+  - tableau de validation source par source (`docs/intelligence/validation-sources.md`).
+  Aucun appel réel. Revue de coordination favorable (commit `02a7915`) ; suite PostgreSQL à lancer dans un créneau
+  demandé à la coordination, puis poussée et PR sur accord du propriétaire.
+- 2026-12-08, décisions de coordination pour la suite :
+  - 3.3 : l'agent consulte le port des droits (ALGORITHMIC_USE, TRADING_DECISION) en lecture seule, sans dépendance
+    vers `control`, `mt5` ou `vault` ; un test prouvera qu'un droit absent empêche la source d'alimenter une décision ;
+  - API lecture : les routes vivent dans `src/traderia/api/` (chantier 4), montées sous le rôle de lecture `tia_ui`,
+    sans route d'écriture ni déclenchement de collecte ; `traderia.sources` fournit des fonctions de requête ou un
+    port typé, sans import de FastAPI ; signatures à convenir avec le chantier 4, coordination en copie ;
+  - quarantaine persistante : migration provisoire 0011 (file : 0009 chantier 4, 0010 chantier 2), numéro définitif
+    fixé à l'arrivée ; schéma (refus de droits, chaîne de révisions, garde de la 0006, entrée explicite
+    `ENVIRONMENT_EXEMPT`) envoyé à la coordination avant écriture.
 
 - 2026-12-07 : PR #19 fusionnée ; branche `lot3/jalon-3.2` partie de `main` `c24b6ea`. Cadrage du 3.2 rédigé
   (`docs/intelligence/jalon-3.2-cadrage.md`, questions Q1 à Q5 au propriétaire) ; proposition de schéma 0005 envoyée à

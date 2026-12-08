@@ -1,0 +1,178 @@
+{
+  "$defs": {
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "NormalizedProvenance": {
+      "additionalProperties": false,
+      "description": "Provenance d'un enregistrement normalisé : celle du ``SourceItem`` dont il dérive.",
+      "properties": {
+        "acquisition": {
+          "enum": [
+            "LIVE",
+            "HISTORICAL_DOWNLOAD",
+            "SIMULATED"
+          ],
+          "title": "Acquisition",
+          "type": "string"
+        },
+        "availability_basis": {
+          "enum": [
+            "OBSERVED_FETCH",
+            "OFFICIAL_VINTAGE",
+            "PROVIDER_CLAIM"
+          ],
+          "title": "Availability Basis",
+          "type": "string"
+        },
+        "available_at": {
+          "format": "date-time",
+          "title": "Available At",
+          "type": "string"
+        },
+        "data_origin": {
+          "$ref": "#/$defs/DataOrigin"
+        },
+        "revision": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "source_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "source_item_id": {
+          "format": "uuid",
+          "title": "Source Item Id",
+          "type": "string"
+        },
+        "supersedes": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Supersedes"
+        },
+        "untrusted": {
+          "const": true,
+          "default": true,
+          "title": "Untrusted",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "source_item_id",
+        "source_id",
+        "data_origin",
+        "acquisition",
+        "available_at",
+        "availability_basis"
+      ],
+      "title": "NormalizedProvenance",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Positionnement publié par un régulateur (CFTC, Commitments of Traders) pour un marché et une date.",
+  "properties": {
+    "as_of": {
+      "format": "date",
+      "title": "As Of",
+      "type": "string"
+    },
+    "commercial_long": {
+      "minimum": 0,
+      "title": "Commercial Long",
+      "type": "integer"
+    },
+    "commercial_short": {
+      "minimum": 0,
+      "title": "Commercial Short",
+      "type": "integer"
+    },
+    "market_code": {
+      "pattern": "^[0-9A-Z+]{1,12}$",
+      "title": "Market Code",
+      "type": "string"
+    },
+    "market_name": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Market Name",
+      "type": "string"
+    },
+    "noncommercial_long": {
+      "minimum": 0,
+      "title": "Noncommercial Long",
+      "type": "integer"
+    },
+    "noncommercial_short": {
+      "minimum": 0,
+      "title": "Noncommercial Short",
+      "type": "integer"
+    },
+    "open_interest": {
+      "minimum": 0,
+      "title": "Open Interest",
+      "type": "integer"
+    },
+    "provenance": {
+      "$ref": "#/$defs/NormalizedProvenance"
+    },
+    "record_id": {
+      "format": "uuid",
+      "title": "Record Id",
+      "type": "string"
+    },
+    "report_kind": {
+      "enum": [
+        "COT_LEGACY_FUTURES",
+        "COT_LEGACY_COMBINED",
+        "COT_DISAGGREGATED",
+        "COT_TFF"
+      ],
+      "title": "Report Kind",
+      "type": "string"
+    },
+    "scheduled_release_at": {
+      "format": "date-time",
+      "title": "Scheduled Release At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "record_id",
+    "provenance",
+    "report_kind",
+    "market_code",
+    "market_name",
+    "as_of",
+    "scheduled_release_at",
+    "open_interest",
+    "noncommercial_long",
+    "noncommercial_short",
+    "commercial_long",
+    "commercial_short"
+  ],
+  "title": "PositioningReport",
+  "type": "object"
+}
