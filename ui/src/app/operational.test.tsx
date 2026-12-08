@@ -289,6 +289,19 @@ describe("operational overview", () => {
     );
   });
 
+  it("shows a chain too long to check as not demonstrated, never as verified", async () => {
+    const body = integrity();
+    const [chain] = body.chains;
+    if (!chain) throw new Error("sample without chain");
+    serve({ ...healthy(), integrity: { ...body, chains: [{ ...chain, state: "TOO_LONG" }] } });
+    await overview();
+    const chains = await screen.findByRole("region", { name: "Intégrité des journaux" }, { timeout: 5000 });
+    await within(chains).findByText("Trop longue : non démontrée");
+    expect(within(chains).queryByText("Vérifiée")).toBeNull();
+    const priorities = screen.getByRole("region", { name: "À surveiller en premier" });
+    expect(within(priorities).getByText(/Chaîne tia\.audit_events non démontrée/)).toBeTruthy();
+  });
+
   it("offers no emergency-stop command", async () => {
     serve(healthy());
     await overview();

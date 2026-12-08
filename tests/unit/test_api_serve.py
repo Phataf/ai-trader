@@ -22,7 +22,7 @@ from traderia.cli import app as cli
 from traderia.core.contracts.enums import XM_ORIGINS, DataOrigin, TradingMode
 from traderia.core.ports import InMemorySecretStore
 from traderia.core.provenance import EnvironmentKind, expected_xm_origin
-from traderia.observability.logging import configure_logging, get_logger
+from traderia.observability.logging import MIN_REGISTERED_SECRET, configure_logging, get_logger
 from traderia.storage.db.environment import EnvironmentStartupRefusedError
 
 pytestmark = pytest.mark.unit
@@ -215,3 +215,36 @@ def test_connect_reads_the_password_from_the_vault_and_masks_it_in_logs(
     get_logger("test").info("leak_attempt", note=f"the value is {password}")
     assert password not in stream.getvalue()
     assert "[REDACTED:registered]" in stream.getvalue()
+
+
+@pytest.mark.parametrize("password", ["", "a", "12345"])
+def test_connect_refuses_a_password_too_short_to_be_masked(
+    password: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    store = InMemorySecretStore({"db.tia-ui": password})
+    monkeypatch.setattr(api_cli, "open_secret_store", lambda _kind, _dir: ("memory", store))
+    monkeypatch.setattr(api_cli, "load_database_settings", lambda _path: object())
+
+    def make_engine(*_args: Any) -> object:
+        raise AssertionError("no connection with an unmaskable password")
+
+    monkeypatch.setattr(api_cli, "make_engine", make_engine)
+    plan = serve_rules.plan_serve(host="127.0.0.1", port=8765, simulation=True)
+    with pytest.raises(ApiServeRefusedError, match="trop court") as refused:
+        api_cli.connect(plan, tmp_path / "database.yaml", "auto", tmp_path)
+    assert str(MIN_REGISTERED_SECRET) in str(refused.value)
+    if len(password) >= 3:  # a one-letter value occurs in any French sentence
+        assert password not in str(refused.value)
+
+
+def test_serve_reports_a_too_short_password_without_listening(
+    monkeypatch: pytest.MonkeyPatch, recorder: Recorder
+) -> None:
+    def short(*_args: Any) -> object:
+        raise ApiServeRefusedError("mot de passe de tia_ui trop court pour être filtré des journaux")
+
+    monkeypatch.setattr(api_cli, "connect", short)
+    code, output = run("--simulation")
+    assert code != 0
+    assert "trop court" in output
+    assert not recorder.served
