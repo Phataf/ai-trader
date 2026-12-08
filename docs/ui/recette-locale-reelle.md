@@ -13,8 +13,8 @@ Ne commencez pas avant que les deux soient remplis.
 1. **La migration 0009 est appliquée à `traderia_dev` par la coordination.** Elle le fait après la fusion de la
    PR n°38, avec sauvegarde, restauration de contrôle et vérifications. Aucun chantier ni aucune session ne migre la
    base persistante. Attendez le message de la coordination qui annonce `traderia_dev` en révision `0009`.
-2. **Le secret `db.tia-ui` est dans le coffre, saisi par le propriétaire** (§ 1). Il ne figure dans aucun fichier,
-   aucune commande, aucun journal ni aucune conversation.
+2. **Le secret `db.tia-ui` est dans le coffre, généré par le propriétaire avec `traderia db secrets-init`** (§ 1). Il
+   ne figure dans aucun fichier, aucune commande, aucun journal ni aucune conversation.
 
 Personne n'accède à la base persistante en dehors de cette procédure : pas de `psql`, pas de requête manuelle, pas
 de test d'intégration (les tests utilisent des bases jetables, sous créneau de la coordination).
@@ -38,8 +38,11 @@ uv run traderia db secrets-init
 ```
 
 N'utilisez pas `traderia vault set db.tia-ui` pour ce secret. L'API refuse de démarrer avec un secret de moins de
-32 caractères ou trop peu varié (moins de 16 caractères distincts) : ce serait le signe d'une saisie à la main. Si
-elle refuse un secret existant (`trop faible`), arrêtez-vous et demandez à la coordination de le régénérer.
+32 caractères ou trop peu varié (moins de 16 caractères distincts) : ce serait le signe d'une saisie à la main.
+
+Le secret présent aujourd'hui a été contrôlé par son nom seulement : on ignore s'il a été généré. Si l'API le refuse
+(`trop faible`), le propriétaire le régénère selon sa procédure du coffre (`secrets-init` ne remplace jamais un
+secret existant), puis la coordination lance `traderia db migrate` sur `traderia_dev`.
 
 Un secret nouveau ne prend effet dans PostgreSQL qu'au prochain `traderia db migrate`, qui ouvre la connexion des
 rôles de service. Cette commande sur `traderia_dev` relève de la coordination : signalez-lui la création.
@@ -72,7 +75,7 @@ Chaque refus affiche un message, sort en code 1 et n'ouvre aucun port :
 | Message | Cause | Que faire |
 | --- | --- | --- |
 | `secret « db.tia-ui » absent du coffre` | § 1 non fait | Faire le § 1 |
-| `secret de tia_ui trop faible` | secret de moins de 32 caractères ou peu varié : saisi à la main | S'arrêter ; la coordination le régénère |
+| `secret de tia_ui trop faible` | secret de moins de 32 caractères ou peu varié : saisi à la main | S'arrêter ; le propriétaire le régénère, puis la coordination lance `db migrate` |
 | refus du type de la base | `traderia_dev` n'est pas `OPERATIONAL`, ou l'API a été lancée avec `--simulation` | Relancer sans l'option ; ne pas forcer |
 | rôle inattendu | la connexion ne s'est pas faite sous `tia_ui` | Arrêter et prévenir la coordination |
 | erreur de connexion (SQLSTATE seul) | conteneur arrêté, ou connexion non ouverte pour `tia_ui` | `uv run traderia db status`, puis la coordination |

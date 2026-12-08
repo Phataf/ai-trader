@@ -47,9 +47,9 @@ lecture en échec.
 
 ## Lancer l'API (poste du propriétaire)
 
-Prérequis : base migrée, et mot de passe du rôle `tia_ui` (`db.tia-ui`) dans le coffre. Il est saisi par le
-propriétaire avec la CLI d'administration (`docs/runbook/cli-administration.md`), jamais dans un fichier ni dans la
-conversation. Il est **généré** par `traderia db secrets-init` (32 octets aléatoires), jamais saisi à la main : l'API
+Prérequis : base migrée, et mot de passe du rôle `tia_ui` (`db.tia-ui`) dans le coffre. Il est **généré** par
+le propriétaire avec `traderia db secrets-init` (32 octets aléatoires ; `docs/runbook/cli-administration.md`), jamais
+saisi à la main ni écrit dans un fichier ou une conversation : l'API
 refuse de démarrer avec un secret de moins de 32 caractères ou de moins de 16 caractères distincts. La non-divulgation
 ne dépend pas de ce seuil, car la valeur n'entre dans aucun message, aucune réponse ni aucune erreur ; le filtre des
 journaux la masque en plus. La recette complète sur la vraie base est décrite dans `recette-locale-reelle.md`.
