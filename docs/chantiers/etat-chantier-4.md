@@ -8,12 +8,41 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-4-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-interface` |
-| Branche en cours | `lot4/jalon-4.2`, créée le 2026-12-07 depuis `main` `d7c780a` (après la fusion du 4.1) ; locale, non poussée |
-| PR en cours | aucune. La n°24 (`lot4/jalon-4.1`, avec le job CI `ui`) a été **fusionnée manuellement par le propriétaire** le 2026-12-07 à 20:05 UTC (commit de fusion `d7c780a`), CI entièrement verte. Les ajustements UX/UI éventuels après la revue passeront par une nouvelle PR |
-| Jalon en cours | 4.1 Squelette PWA et maquettes — **fusionné le 2026-12-07** ; 4.2 API locale en lecture seule — plan validé, **aucun code écrit** |
-| Prochain point d'arrêt | Validation visuelle du 4.1 par le propriétaire (galerie et archive ZIP hors dépôt, dans `traderia-captures` du dossier Téléchargements) et ses demandes d'ajustement ; le 4.2 commence ensuite, en soumettant d'abord à Principal la conception de la vue de synthèse des files |
+| Branche en cours | `lot4/jalon-4.2`, empilée sur `lot4/ux-4.1-ajustements` (PR n°32) pour éviter les conflits sur la vue d'ensemble ; poussée à l'ouverture de sa PR |
+| PR en cours | n°32 (`lot4/ux-4.1-ajustements`, ajustements UX/UI après la revue visuelle et durcissement du contrôle navigateur) : CI 5/5 verte, en attente du propriétaire. PR du 4.2 à ouvrir sur `main`, après la n°32. Aucune fusion par la session |
+| Jalon en cours | 4.2 API locale en lecture seule — **première tranche réelle livrée** (services, intégrité, protections, comptes → vue d'ensemble) ; migration 0009 provisoire (`tia.queue_summary`) |
+| Prochain point d'arrêt | Revue de la PR du 4.2 par le propriétaire et Principal ; rebasage de la 0009 sur la 0008 (PR n°33, chantier 3) dès sa fusion, puis `integration-pg` vert sur l'état rebasé ; tranche suivante : risques et incidents |
 
 ## Fait
+
+- 2026-12-08, ajustements UX/UI après la revue visuelle (PR n°32) :
+  - fixtures cohérentes : dernier cours, bougies, marqueur, P&L, risque, horodatages ;
+  - dépêche en quarantaine exclue des preuves, avec son motif ;
+  - comparaison A/B/C déclarée non comparable (écart de type de compte) ;
+  - conclusion positive du Lab distincte d'une qualification ;
+  - priorités en tête sur téléphone ;
+  - tableaux en fiches étiquetées sous 720 px ;
+  - onglets sur plusieurs lignes ;
+  - contrôle navigateur durci : attente de 30 s, sortie d'erreur de Chrome conservée.
+- 2026-12-08, jalon 4.2, première tranche réelle :
+  - **API** (`src/traderia/api/`) : quatre routes `GET /api/v1/{environment,services,integrity,accounts}`.
+    - Lecture en transaction `READ ONLY` avec `statement_timeout`.
+    - États explicites : `AVAILABLE`, `STALE`, `UNKNOWN`, `UNAVAILABLE`, `NOT_DEPLOYED`.
+    - Hôte de boucle locale seulement ; origines locales ; aucun CORS.
+    - En-têtes `no-store` et CSP ; erreurs à code fixe ; journaux sans détail ; ni documentation ni OpenAPI servies.
+  - **`traderia api serve`** : sous `tia_ui`, sur `127.0.0.1:8765` ; `check_startup` et `current_user` vérifiés.
+  - **Migration 0009** (provisoire) : vue `tia.queue_summary`, approuvée par Principal le 2026-12-08.
+  - **Schémas** : `schemas/api/` générés par `scripts/export_schemas.py`, et types TypeScript générés
+    (`npm run api:gen` et `api:check`).
+  - **Interface** :
+    - mode opérationnel fixé au build, sans fixture ;
+    - vue d'ensemble alimentée par l'API, avec provenance, source et instant par bloc ;
+    - vert réservé aux états démontrés ;
+    - « Non disponible » sur les vues sans source ;
+    - environnement « Inconnu » tant qu'il n'est pas lu ;
+    - aucun cache persistant.
+  - **Contrôle navigateur du mode opérationnel** (`npm run check:browser:operational`), ajouté au job CI `ui`.
+  - **Documentation** : `docs/ui/api-locale.md`.
 
 - 2026-12-07, jalon 4.1 : application `ui/` (React 19, TypeScript strict, Vite 8, PWA), port de lecture
   `DataSource` sans écriture et source fictive `SIMULATED` à horloge figée, types générés depuis `schemas/`,
@@ -129,6 +158,22 @@ La pause est levée : les points « à faire ensuite » ci-dessus sont réalisé
 
 ## Résultats de tests réellement exécutés
 
+- 2026-12-08, jalon 4.2 :
+  - Python, suite complète `pytest -m "not demo"` : **1890 passés, 1 ignoré** (sous Windows) en 8 min 17 s.
+    - Lancée par erreur sans créneau PostgreSQL ; Principal a accordé le créneau après coup.
+    - Avant la migration 0009 et les tests de schéma.
+  - Après la 0009 : ruff, `ruff format --check`, mypy strict (275 fichiers) et lint-imports (12 contrats tenus)
+    sont verts.
+  - Unitaires de l'API : 102, dont `test_api_app.py` (70) avec la fraîcheur des schémas et l'échantillon factice
+    validé.
+  - Intégration, créneau PostgreSQL accordé par Principal (06:13 à 06:22, horloge de la coordination) :
+    `test_pg_queue_summary`, `test_pg_schema` et `test_pg_backup` donnent **66 passés en 73 s**, sur des bases
+    jetables SIMULATION et OPERATIONAL.
+  - `npm run check` vert : 123 tests Vitest.
+    - Build maquette : entrée 71,7 kB gzip pour 180 ; JavaScript total 314,8 kB pour 420 ; CSS 17,4 kB pour 20.
+    - Build opérationnel : JavaScript 296,3 kB gzip, aucune fixture (vérifié par recherche dans le build).
+  - `check:browser` (maquette) : ok en 133 s ; DOMContentLoaded 95 ms, LCP 248 ms.
+  - `check:browser:operational` : ok en 26 s.
 - 2026-12-07, `npm run check` dans `ui/` : `contracts:check` ok ; Biome ok ; `tsc --noEmit` ok ; Vitest 5 fichiers,
   **79 tests passés** ; build ok ; `check-bundle` ok (entrée 161,4 kB gzip pour 180 ; JavaScript total 298,1 kB pour
   420 ; CSS 15,9 kB pour 20).
