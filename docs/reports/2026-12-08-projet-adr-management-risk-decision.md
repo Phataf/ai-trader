@@ -1,7 +1,8 @@
-# Projet d'ADR — Décision de risque dédiée à la gestion des positions (`ManagementRiskDecision`)
+# Projet d'ADR 0039 — Décision de risque dédiée à la gestion des positions (`ManagementRiskDecision`)
 
-Statut : proposée, 2026-12-08. Rédigé par le chantier 1 (jalon 1.6) à la demande de la coordination. Le numéro sera
-attribué par la coordination ; aucun contrat n'est modifié avant la décision du propriétaire (contrat figé).
+Statut : proposée, 2026-12-08. Rédigé par le chantier 1 (jalon 1.6) à la demande de la coordination ; numéro 0039
+attribué par la coordination, revu et soumis au propriétaire. Aucun contrat, schéma ni migration ne change avant sa
+décision (contrat figé).
 
 ## Contexte
 
@@ -53,7 +54,32 @@ attribué par la coordination ; aucun contrat n'est modifié avant la décision 
 - **Risque** : pour une approbation, `risk_after ≤ risk_before`, quelle que soit l'action. Un pur rapprochement du stop
   le vérifie de lui-même ; la clause n'admet aucune exception qui permettrait une hausse.
 - `CANCEL_PENDING` ne décrit aucune position (côté, volumes, stops et risques absents).
+- **Risque connu** : toute approbation autre que `CANCEL_PENDING` porte `risk_before` et `risk_after`. Un risque
+  inconnu donne un refus, jamais une approbation sans valeur.
 - `status = REDUCED` est refusé.
+
+### 2 bis. Validité et usage unique
+
+- Une décision n'est utilisable que dans une fenêtre bornée après `decided_at` : réglage
+  `management_decision_max_age_seconds`, 60 s par défaut, borné de 1 à 300 s, jamais au-delà de `MAX_COMMAND_TTL`
+  (5 minutes). La `ManagementCommand` est créée dans cette fenêtre ; la passerelle refuse une commande dont la décision
+  est plus ancienne. Aucune durée de validité n'existe aujourd'hui pour `RiskDecision` : le même réglage lui sera
+  proposé pour aligner les deux chemins, sans changement de contrat (vérification par la passerelle).
+- **Usage unique** : une décision autorise au plus une `ManagementCommand`. L'anti-rejeu passe par
+  `storage/db/records.py` : contrainte d'unicité sur `management_commands.management_risk_decision_id`, en plus de
+  celle qui existe déjà sur `management_intent_id`. Une décision périmée ou déjà utilisée est refusée.
+
+### 2 ter. Hors de ce contrat : contraintes de l'instrument
+
+Les contraintes de l'instrument sont vérifiées par le Compliance Engine (`ComplianceDecision`), et non par ce
+contrat :
+
+- `stops_level` (distance minimale du nouveau stop) ;
+- `freeze_level` (aucune modification près du prix) ;
+- `volume_step` et `volume_min` du volume fermé et du **volume restant** après un `PARTIAL_CLOSE` ;
+- mode de négociation du symbole (`trade_mode`).
+
+La `ManagementRiskDecision` ne porte que le risque et le mandat.
 
 ### 3. Impact sur `ManagementCommand` (contrat figé) : champ explicite
 
@@ -70,12 +96,15 @@ Pourquoi un champ explicite plutôt que réutiliser `risk_decision_id` avec un d
 - le refus d'un mélange (commande de gestion citant une décision d'entrée) devient structurel, et non une
   convention.
 
-### 4. Base de données (migration à numéroter par la coordination)
+### 4. Base de données (migration provisoire 0012, numéro définitif à l'atterrissage)
+
+Le DDL est soumis à la coordination avant d'être écrit.
 
 - Nouvelle table `tia.management_risk_decisions`, en ajout seul, droits alignés sur `tia.risk_decisions`
   (écriture `tia_control`).
 - `tia.management_commands` :
   - ajout de `management_risk_decision_id uuid REFERENCES tia.management_risk_decisions (decision_id)` ;
+  - contrainte d'unicité sur cette colonne (usage unique) ;
   - contrainte qui interdit `risk_decision_id` non nul.
 - `storage/db/records.py` écrit et relit le nouveau contrat ; aucun registre concurrent.
 
