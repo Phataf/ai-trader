@@ -79,7 +79,17 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   - adaptateurs FRED/ALFRED, DBnomics, CFTC, SEC EDGAR et RSS officiels, testés hors ligne ;
   - normaliseurs sous le droit de transformation ;
   - tableau de validation source par source (`docs/intelligence/validation-sources.md`).
-  Aucun appel réel.
+  Aucun appel réel. Revue de coordination favorable (commit `02a7915`) ; suite PostgreSQL à lancer dans un créneau
+  demandé à la coordination, puis poussée et PR sur accord du propriétaire.
+- 2026-12-08, décisions de coordination pour la suite :
+  - 3.3 : l'agent consulte le port des droits (ALGORITHMIC_USE, TRADING_DECISION) en lecture seule, sans dépendance
+    vers `control`, `mt5` ou `vault` ; un test prouvera qu'un droit absent empêche la source d'alimenter une décision ;
+  - API lecture : les routes vivent dans `src/traderia/api/` (chantier 4), montées sous le rôle de lecture `tia_ui`,
+    sans route d'écriture ni déclenchement de collecte ; `traderia.sources` fournit des fonctions de requête ou un
+    port typé, sans import de FastAPI ; signatures à convenir avec le chantier 4, coordination en copie ;
+  - quarantaine persistante : migration provisoire 0011 (file : 0009 chantier 4, 0010 chantier 2), numéro définitif
+    fixé à l'arrivée ; schéma (refus de droits, chaîne de révisions, garde de la 0006, entrée explicite
+    `ENVIRONMENT_EXEMPT`) envoyé à la coordination avant écriture.
 
 - 2026-12-07 : PR #19 fusionnée ; branche `lot3/jalon-3.2` partie de `main` `c24b6ea`. Cadrage du 3.2 rédigé
   (`docs/intelligence/jalon-3.2-cadrage.md`, questions Q1 à Q5 au propriétaire) ; proposition de schéma 0005 envoyée à
