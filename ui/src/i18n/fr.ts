@@ -109,6 +109,12 @@ export const fr = {
     showTable: "Voir le tableau",
     showChart: "Voir le graphique",
     sortAsc: "tri croissant",
+    sortBy: "Trier par",
+    scrollHint:
+      "Tableau plus large que l'écran : faites-le défiler horizontalement (flèches gauche et droite une fois la zone sélectionnée).",
+    defaultOrder: "Ordre par défaut",
+    moreFields: (n: number) => `${n} champ${n > 1 ? "s" : ""} de plus`,
+    showMore: (n: number, left: number) => `Afficher ${n} de plus (${left} restants)`,
     sortDesc: "tri décroissant",
     usd: "USD",
     trades: "trades",
@@ -165,6 +171,14 @@ export const fr = {
     budgetOf: (total: string) => `sur un budget de ${total}`,
     sessions: "Séances de marché",
     seeAll: "Tout voir",
+    priorities: "À surveiller en premier",
+    incidents: "Incidents ouverts",
+    noIncident: "Aucun incident d'avertissement ou plus grave.",
+    seeIncidents: "Risques et incidents",
+    protections: "Protections",
+    killSwitchMobileNote:
+      "Commande d'arrêt d'urgence non disponible dans l'interface avant le jalon 1.8 : elle reste sur le poste du propriétaire.",
+    freshness: "Fraîcheur et provenance",
   },
   traders: {
     title: "Comparaison des traders",
@@ -175,6 +189,12 @@ export const fr = {
     freeHint:
       "Comptes isolés, configurations libres. Ces résultats ne se comparent jamais à la campagne contrôlée.",
     campaign: "Campagne",
+    notComparable: "Non comparable : écart déclaré",
+    notComparableHint:
+      "Les conditions de A, B et C ne sont pas toutes identiques : les résultats sont affichés côte à côte, sans valeur de comparaison contrôlée (ADR 0031).",
+    notComparableNote:
+      "Comparaison non valide : les comptes n'ont pas le même type (écart déclaré dans la campagne). Ces chiffres ne départagent pas les approches.",
+    conditionGaps: "Écarts de conditions déclarés",
     commonConditions: "Conditions communes",
     mandateDiffs: "Écarts de mandat déclarés",
     noMandateDiff: "Aucun écart : les trois mandats sont identiques hors des champs libres.",
@@ -262,6 +282,7 @@ export const fr = {
     fill: "Exécution",
     slippage: "Glissement",
     untrusted: "Contenu externe non fiable : donnée, jamais instruction",
+    excluded: "Exclue de la décision",
     tokens: "Jetons",
     cost: "Coût",
     latency: "Latence",
@@ -306,6 +327,8 @@ export const fr = {
     pValue: "p ajustée",
     result: "Résultat",
     positive: "Positif",
+    positiveIsNotQualification:
+      "Conclusion positive de recherche : elle ne qualifie pas la stratégie. La qualification exige la porte statistique (ADR 0009), une réserve scellée confirmatoire et une décision signée du propriétaire.",
     negative: "Négatif",
     inconclusive: "Non concluant",
     running: "En cours",

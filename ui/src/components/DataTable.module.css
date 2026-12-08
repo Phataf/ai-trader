@@ -81,8 +81,102 @@
   white-space: normal;
 }
 
-@media (max-width: 720px) {
-  .table [data-priority="low"] {
-    display: none;
-  }
+/* --- narrow screens: cards ------------------------------------------------------------------------------------ */
+.cards {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+.cardSort {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.cardSort select {
+  flex: 1;
+  min-height: 36px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.cardSort select:focus-visible,
+.cardMore summary:focus-visible,
+.cardAction:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.cardList {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.card {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+}
+.card[data-selected] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.cardHead {
+  font-weight: 500;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cardFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+}
+.cardField {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.cardField dt {
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+}
+.cardField dd {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.cardMore summary {
+  cursor: pointer;
+  font-size: var(--fs-xs);
+  color: var(--accent);
+  border-radius: 2px;
+}
+.cardMore[open] summary {
+  margin-bottom: 6px;
+}
+.cardAction {
+  justify-self: start;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.cardEmpty {
+  padding: var(--space-3);
 }
