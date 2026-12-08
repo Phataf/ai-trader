@@ -49,11 +49,14 @@ def issuer(pg_db: PgTestDatabase) -> CommandIssuer:
     return CommandIssuer(control, audit=audit_log(pg_db), keyring=RING, binding=BINDING, settings=SETTINGS)
 
 
-def refusals(pg_db: PgTestDatabase) -> list[tuple[str, str | None, Any]]:
-    return [(e.action, e.subject_id, e.payload.get("reason")) for e in audit_log(pg_db).events()]
+def refusals(pg_db: PgTestDatabase, the_intent: TradeIntent) -> list[tuple[str, Any]]:
+    """Événements d'audit de cette intention seulement : la base et le flux d'audit sont partagés par le module."""
+    subject = str(the_intent.intent_id)
+    return [(e.action, e.payload.get("reason")) for e in audit_log(pg_db).events() if e.subject_id == subject]
 
 
 def issuance_rows(pg_db: PgTestDatabase) -> tuple[int, ...]:
+    """Lignes des registres d'émission ; la base étant partagée, les tests comparent un avant et un après."""
     with pg_db.engine.connect() as connection:
         return tuple(
             connection.execute(text(f"SELECT count(*) FROM tia.{table}")).scalar_one()  # noqa: S608 - noms fixes
@@ -108,17 +111,18 @@ def test_a_replay_leaves_no_trace(pg_db: PgTestDatabase) -> None:
     assert control.get(RiskDecision, decision_id=r2.decision_id) is None
     assert control.get(ComplianceDecision, decision_id=c2.decision_id) is None
     assert issuance_rows(pg_db) == before  # ni commande ni décision : les registres d'émission sont intacts
-    assert refusals(pg_db) == [("order_command.refused", str(the_intent.intent_id), "replay")]
+    assert refusals(pg_db, the_intent) == [("order_command.refused", "replay")]
 
 
 def test_an_unrecorded_intent_is_refused(pg_db: PgTestDatabase) -> None:
     the_intent = intent()  # jamais enregistrée par une stratégie
     r, c = approvals(the_intent)
+    before = issuance_rows(pg_db)
     with pytest.raises(CommandRefusedError, match="enregistrée"):
         issuer(pg_db).issue(intent=the_intent, risk=r, compliance=c, now=AT)
     assert ContractStore(pg_db.as_role("tia_control")).get(RiskDecision, decision_id=r.decision_id) is None
-    assert issuance_rows(pg_db) == (0, 0, 0, 0)
-    assert refusals(pg_db) == [("order_command.refused", str(the_intent.intent_id), "intent_not_recorded")]
+    assert issuance_rows(pg_db) == before
+    assert refusals(pg_db, the_intent) == [("order_command.refused", "intent_not_recorded")]
 
 
 def test_an_intent_differing_from_its_record_is_refused(pg_db: PgTestDatabase) -> None:
@@ -134,10 +138,11 @@ def test_a_decision_id_reused_with_another_content_is_refused(pg_db: PgTestDatab
     r, c = approvals(the_intent)
     ContractStore(pg_db.as_role("tia_control")).put(r)
     forged = r.model_copy(update={"mandate_version": 2})
+    before = issuance_rows(pg_db)  # la décision enregistrée avant reste, rien ne s'y ajoute
     with pytest.raises(CommandRefusedError):
         issuer(pg_db).issue(intent=the_intent, risk=forged, compliance=c, now=AT)
-    assert issuance_rows(pg_db) == (0, 0, 1, 0)  # seule la décision enregistrée avant reste
-    assert refusals(pg_db) == [("order_command.refused", str(the_intent.intent_id), "decision_conflict")]
+    assert issuance_rows(pg_db) == before
+    assert refusals(pg_db, the_intent) == [("order_command.refused", "decision_conflict")]
 
 
 def test_concurrent_issuers_produce_a_single_command(pg_db: PgTestDatabase) -> None:
@@ -154,11 +159,24 @@ def test_concurrent_issuers_produce_a_single_command(pg_db: PgTestDatabase) -> N
         except CommandReplayError:
             outcomes.append("replay")
 
+    before = issuance_rows(pg_db)
     threads = [threading.Thread(target=contender) for _ in range(4)]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join(timeout=30)
     assert sorted(outcomes) == ["issued", "replay", "replay", "replay"]
-    assert issuance_rows(pg_db) == (1, 1, 1, 1)
-    assert [reason for _, _, reason in refusals(pg_db)] == ["replay", "replay", "replay"]
+    assert issuance_rows(pg_db) == tuple(count + 1 for count in before)  # une commande, une paire de décisions
+    assert refusals(pg_db, the_intent) == [("order_command.refused", "replay")] * 3
+
+
+def test_a_refusal_is_audited_under_its_own_intent_only(pg_db: PgTestDatabase) -> None:
+    issued = recorded_intent(pg_db)
+    issuer(pg_db).issue(intent=issued, risk=risk(issued.intent_id), compliance=compliance(issued.intent_id), now=AT)
+    refused = intent()  # jamais enregistrée
+    with pytest.raises(CommandRefusedError):
+        issuer(pg_db).issue(
+            intent=refused, risk=risk(refused.intent_id), compliance=compliance(refused.intent_id), now=AT
+        )
+    assert refusals(pg_db, refused) == [("order_command.refused", "intent_not_recorded")]
+    assert refusals(pg_db, issued) == []  # le refus d'une intention n'apparaît jamais sous une autre
