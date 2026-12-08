@@ -732,6 +732,28 @@ async function runOperational(page) {
     await waitForText(page, /En marche/, "téléphone");
     const cards = await page.eval(`document.querySelectorAll("#health-services li dl dt").length`);
     if (cards === 0) fail("opérationnel téléphone /", "services non présentés en fiches étiquetées");
+    // Phone folds: each long block has a disclosure button; folded, it keeps a one-line state and shortens the page.
+    const folded = await page.eval(`(async () => {
+      const ids = ["health-services", "health-integrity", "health-queues", "health-accounts"];
+      const toggles = ids.map((id) => document.querySelector("#" + id + " h2 button[aria-expanded]"));
+      if (toggles.some((b) => !b)) return "bouton de repli absent";
+      if (document.querySelector("#health-protections h2 button")) return "protections repliables";
+      const before = document.documentElement.scrollHeight;
+      for (const b of toggles) if (b.getAttribute("aria-expanded") === "true") b.click();
+      await new Promise((r) => setTimeout(r, 100));
+      for (const id of ids) {
+        const line = document.querySelector("#" + id + "-body")?.innerText.trim() ?? "";
+        if (!line) return id + " : état replié vide";
+      }
+      if (document.documentElement.scrollHeight >= before) return "le repli ne raccourcit pas la page";
+      return "ok";
+    })()`);
+    if (folded !== "ok") fail("opérationnel téléphone repli /", folded);
+    await axe(page, "axe opérationnel téléphone replié /");
+    await overflow(page, "opérationnel téléphone replié /");
+    await shot(page, "op-api-factice-dark-375-replie", true);
+    await page.goto("/");
+    await waitForText(page, /En marche/, "téléphone");
     await keyboard(page, "/", "opérationnel téléphone ");
     await page.viewport(DESKTOP);
     await keyboard(page, "/", "opérationnel ");

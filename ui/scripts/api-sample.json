@@ -78,6 +78,18 @@
         }
       },
       {
+        "service": "tia_models",
+        "availability": "NOT_DEPLOYED",
+        "reported_status": null,
+        "heartbeat_at": null,
+        "heartbeat_age_seconds": null,
+        "version": null,
+        "source": {
+          "name": "tia.service_states",
+          "data_origin": null
+        }
+      },
+      {
         "service": "tia_ops",
         "availability": "AVAILABLE",
         "reported_status": "RUNNING",
