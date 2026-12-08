@@ -20,12 +20,15 @@ from traderia.core.contracts import (
     CheckResult,
     CycleKind,
     DataOrigin,
+    HoldingRules,
     KillSwitchLevel,
     KillSwitchOrigin,
     KillSwitchState,
     LossBudget,
+    ManagementAction,
     MandateLedgerState,
     RiskLimits,
+    StrategyHorizon,
     Tick,
     TradingMode,
     ValidationStatus,
@@ -116,7 +119,12 @@ def test_settings_defaults_and_bounds() -> None:
     assert SETTINGS.price_max_age_seconds == 5
     assert SETTINGS.integrity_max_age_hours == 26  # config/storage/checkpoints.yaml, max_age_hours
     assert SETTINGS.calendar_max_age_hours == 24
+    assert SETTINGS.news_min_importance == "MODERATE"  # provisoire (Q3) : le plus prudent des seuils proposés
     assert SETTINGS.clock_skew_seconds == 2
+    with pytest.raises(ValueError, match="hors bornes"):
+        RiskSettings(news_min_importance="NONE")
+    with pytest.raises(ValueError, match="hors bornes"):
+        RiskSettings(news_min_importance="CRITICAL")
     for bad in (
         {"price_max_age_seconds": 0},
         {"price_max_age_seconds": 61},
@@ -324,7 +332,7 @@ def test_calendar_blackout_around_high_impact_events_on_the_symbol_currencies() 
     near = event(time_utc=NOW + timedelta(minutes=10))
     just_after = event(time_utc=NOW - timedelta(minutes=14))
     elsewhere = event(time_utc=NOW + timedelta(minutes=5), currency="JPY", country_code="JP")
-    minor = event(time_utc=NOW + timedelta(minutes=5), importance="MODERATE")
+    minor = event(time_utc=NOW + timedelta(minutes=5), importance="LOW")
     for blocking in (near, just_after):
         _refused(
             rules.check_calendar(
@@ -404,3 +412,137 @@ def test_open_risk_room() -> None:
     assert rules.open_risk_room(ledger=ledger(open_risk=Decimal("1")), limits=limits) == Decimal("2.000")
     _passed(rules.check_open_risk(ledger=ledger(open_risk=Decimal("1")), limits=limits), rules.RULE_OPEN_RISK)
     _refused(rules.check_open_risk(ledger=ledger(open_risk=Decimal("3")), limits=limits), rules.RULE_OPEN_RISK)
+
+
+def test_news_threshold_defaults_to_moderate_and_is_a_bounded_setting() -> None:
+    m = mandate()
+    fresh = NOW - timedelta(hours=1)
+    moderate = (event(time_utc=NOW + timedelta(minutes=5), importance="MODERATE"),)
+
+    def check(events: tuple[CalendarEvent, ...], settings: RiskSettings = SETTINGS, spec: Any = XAU) -> CheckResult:
+        return rules.check_calendar(
+            captured_at=fresh, events=events, spec=spec, holding=m.holding, now=NOW, settings=settings
+        )
+
+    _refused(check(moderate), rules.RULE_CALENDAR)
+    _passed(check(moderate, RiskSettings(news_min_importance="HIGH")), rules.RULE_CALENDAR)
+    _refused(
+        check((event(time_utc=NOW + timedelta(minutes=5), importance="LOW"),), RiskSettings(news_min_importance="LOW")),
+        rules.RULE_CALENDAR,
+    )
+
+
+def test_unknown_importance_or_currency_mapping_refuses() -> None:
+    m = mandate()
+    fresh = NOW - timedelta(hours=1)
+    soon = NOW + timedelta(minutes=5)
+
+    def check(events: tuple[CalendarEvent, ...], spec: Any = XAU) -> CheckResult:
+        return rules.check_calendar(
+            captured_at=fresh, events=events, spec=spec, holding=m.holding, now=NOW, settings=SETTINGS
+        )
+
+    _refused(check((event(time_utc=soon, importance="NONE"),)), rules.RULE_CALENDAR)
+    _refused(check((event(time_utc=soon, currency=""),)), rules.RULE_CALENDAR)
+    _refused(check((), spec=symbol_spec(asset_class=AssetClass.METAL, currency_profit="")), rules.RULE_CALENDAR)
+    # hors de la fenêtre, une importance inconnue ne bloque pas
+    _passed(check((event(time_utc=NOW + timedelta(hours=2), importance="NONE"),)), rules.RULE_CALENDAR)
+
+
+# --- détention -------------------------------------------------------------------------------------------------------
+
+
+def test_declared_horizon_is_checked_against_the_registered_one() -> None:
+    holding = mandate().holding
+    src = strategy(horizon=StrategyHorizon.INTRADAY)
+    _passed(
+        rules.check_horizon(source=src, registered_horizon=StrategyHorizon.INTRADAY, holding=holding),
+        rules.RULE_HORIZON,
+    )
+    _refused(rules.check_horizon(source=src, registered_horizon=None, holding=holding), rules.RULE_HORIZON)
+    _refused(
+        rules.check_horizon(source=src, registered_horizon=StrategyHorizon.SWING, holding=holding), rules.RULE_HORIZON
+    )
+    narrow = HoldingRules(allowed_horizons=(StrategyHorizon.SCALP,))
+    _refused(
+        rules.check_horizon(source=src, registered_horizon=StrategyHorizon.INTRADAY, holding=narrow), rules.RULE_HORIZON
+    )
+
+
+@pytest.mark.parametrize(
+    ("horizon", "weekend_allowed", "passed"),
+    [
+        (StrategyHorizon.SCALP, False, True),
+        (StrategyHorizon.INTRADAY, False, True),
+        (StrategyHorizon.SWING, False, False),
+        (StrategyHorizon.POSITION, False, False),
+        (StrategyHorizon.SWING, True, True),
+        (StrategyHorizon.POSITION, True, True),
+    ],
+)
+def test_multi_day_horizons_are_refused_when_weekend_holding_is_not_allowed(
+    horizon: StrategyHorizon, weekend_allowed: bool, passed: bool
+) -> None:
+    holding = HoldingRules(weekend_positions_allowed=weekend_allowed)
+    result = rules.check_weekend(horizon=horizon, holding=holding)
+    assert result.rule_id == rules.RULE_WEEKEND
+    assert result.passed is passed
+
+
+def test_a_max_holding_beyond_one_day_carries_over_the_weekend() -> None:
+    long_hold = HoldingRules(max_holding_days=3)
+    _refused(rules.check_weekend(horizon=StrategyHorizon.INTRADAY, holding=long_hold), rules.RULE_WEEKEND)
+    _passed(
+        rules.check_weekend(horizon=StrategyHorizon.INTRADAY, holding=HoldingRules(max_holding_days=0)),
+        rules.RULE_WEEKEND,
+    )
+
+
+def test_closing_before_min_holding_is_allowed_only_as_a_risk_reduction() -> None:
+    holding = HoldingRules()  # 120 s
+    opened = NOW - timedelta(seconds=60)
+    for action in (ManagementAction.CLOSE, ManagementAction.PARTIAL_CLOSE):
+        _refused(
+            rules.check_min_holding(action=action, risk_reduction=False, opened_at=opened, now=NOW, holding=holding),
+            rules.RULE_MIN_HOLDING,
+        )
+        _passed(
+            rules.check_min_holding(action=action, risk_reduction=True, opened_at=opened, now=NOW, holding=holding),
+            rules.RULE_MIN_HOLDING,
+        )
+        _passed(
+            rules.check_min_holding(
+                action=action, risk_reduction=False, opened_at=NOW - timedelta(seconds=120), now=NOW, holding=holding
+            ),
+            rules.RULE_MIN_HOLDING,
+        )
+    # rapprocher un stop ou annuler un ordre en attente n'est jamais retenu par la détention minimale
+    for action in (ManagementAction.MOVE_STOP, ManagementAction.CANCEL_PENDING):
+        _passed(
+            rules.check_min_holding(action=action, risk_reduction=False, opened_at=opened, now=NOW, holding=holding),
+            rules.RULE_MIN_HOLDING,
+        )
+    # heure d'ouverture inconnue : une réduction de risque passe, le reste est refusé
+    _passed(
+        rules.check_min_holding(
+            action=ManagementAction.CLOSE, risk_reduction=True, opened_at=None, now=NOW, holding=holding
+        ),
+        rules.RULE_MIN_HOLDING,
+    )
+    _refused(
+        rules.check_min_holding(
+            action=ManagementAction.CLOSE, risk_reduction=False, opened_at=None, now=NOW, holding=holding
+        ),
+        rules.RULE_MIN_HOLDING,
+    )
+
+
+def test_max_holding_deadline() -> None:
+    opened = NOW - timedelta(days=2)
+    assert rules.holding_deadline(opened_at=opened, holding=HoldingRules()) is None
+    assert rules.holding_deadline(opened_at=opened, holding=HoldingRules(max_holding_days=1)) == opened + timedelta(
+        days=1
+    )
+    assert rules.holding_expired(opened_at=opened, now=NOW, holding=HoldingRules(max_holding_days=1))
+    assert not rules.holding_expired(opened_at=opened, now=NOW, holding=HoldingRules(max_holding_days=3))
+    assert not rules.holding_expired(opened_at=opened, now=NOW, holding=HoldingRules())
