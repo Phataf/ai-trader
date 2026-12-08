@@ -442,15 +442,12 @@ def check_horizon(
 
 
 def check_weekend(*, horizon: StrategyHorizon, holding: HoldingRules) -> CheckResult:
-    """Sans détention le week-end, un horizon de plusieurs jours, ou une détention maximale d'au moins un jour, est
-    refusé : la position pourrait franchir le week-end. La fermeture des positions intrajournalières avant la clôture
-    du vendredi relève de la gestion (``HOLDING_RULE``), pas de cette règle."""
+    """Sans détention le week-end, un horizon de plusieurs jours est refusé : la position franchirait le week-end.
+    ``max_holding_days`` est un plafond, jamais une durée imposée : il n'entre pas dans cette règle."""
     if holding.weekend_positions_allowed:
         return _ok(RULE_WEEKEND)
     if horizon in MULTI_DAY_HORIZONS:
         return _no(RULE_WEEKEND, f"horizon {horizon.value} sans détention permise le week-end")
-    if holding.max_holding_days is not None and holding.max_holding_days >= 1:
-        return _no(RULE_WEEKEND, "détention maximale d'au moins un jour sans détention permise le week-end")
     return _ok(RULE_WEEKEND)
 
 

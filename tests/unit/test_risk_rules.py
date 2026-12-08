@@ -490,15 +490,6 @@ def test_multi_day_horizons_are_refused_when_weekend_holding_is_not_allowed(
     assert result.passed is passed
 
 
-def test_a_max_holding_beyond_one_day_carries_over_the_weekend() -> None:
-    long_hold = HoldingRules(max_holding_days=3)
-    _refused(rules.check_weekend(horizon=StrategyHorizon.INTRADAY, holding=long_hold), rules.RULE_WEEKEND)
-    _passed(
-        rules.check_weekend(horizon=StrategyHorizon.INTRADAY, holding=HoldingRules(max_holding_days=0)),
-        rules.RULE_WEEKEND,
-    )
-
-
 def test_closing_before_min_holding_is_allowed_only_as_a_risk_reduction() -> None:
     holding = HoldingRules()  # 120 s
     opened = NOW - timedelta(seconds=60)
