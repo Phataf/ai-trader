@@ -87,3 +87,39 @@ Règles :
 - Une statistique de validation n'autorise jamais un trading : elle alimente une décision de recherche (incrément 5).
 
 Tests : `tests/unit/test_lab_validation_overfitting.py`.
+
+## 4. Contrôle séquentiel et futilité (`sequential.py`, `registry/futility.py`)
+
+| Calcul | Méthode | Vérifié contre |
+| --- | --- | --- |
+| Frontières d'O'Brien-Fleming | Frontière constante `c` sur l'échelle brownienne (`Z_k >= c / sqrt(t_k)`), `c` pour un risque global `alpha` par intégration numérique récursive (Armitage, McPherson et Rowe ; Jennison et Turnbull, chap. 19), règle de Simpson, fausse position d'Illinois | Constantes publiées (bilatéral 0.05) : 1.977, 2.004, 2.024, 2.040 pour 2 à 5 regards ; frontières 3.471, 2.454, 2.004 ; risque dépensé = alpha à 1e-9 ; grille quatre fois plus fine : écart de `c` de 5e-8 |
+| Valeur p séquentielle | Ordre par étapes : franchissements antérieurs + statistique au moins aussi extrême au regard d'arrêt | Regard unique : `Q(z)` exacte ; à la frontière finale : alpha ; monotone |
+| Statistique des regards | `t` du test principal converti en `z` par transformation intégrale exacte, la plus petite queue calculée directement (aucun `-inf` par arrondi ; queue bornée au plus petit flottant normal, donc `z` borné, prudent) | Cas extrêmes sur les deux queues |
+| Futilité | Puissance conditionnelle pour l'analyse finale sous l'effet préenregistré, `sigma` observé | Forme fermée |
+
+Regards : fractions préenregistrées de `min_sample` (dans `config/lab/validation.yaml`, incrément 5), le regard `k`
+lit les `n_k = ceil(fraction_k * min_sample)` premières observations ; deux regards sur le même effectif sont
+refusés. Le bootstrap n'a pas de regard intermédiaire. Une valeur manquante est refusée. Un arrêt n'autorise jamais un
+trading : il clôt l'expérience, dont le résultat reste au registre.
+
+### Grammaire de `futility_rule`, version 1 (adoptée le 2026-12-08)
+
+- `none` : aucun arrêt pour futilité ;
+- `conditional-power < P at N% min_sample effect D` : au premier regard où `N` % de `min_sample` est atteint (avant
+  le regard final), arrêt `FUTILE` si la puissance conditionnelle sous l'effet `D` (unité de l'indicateur principal)
+  est inférieure à `P` ; `0 < P <= 0.5`, `10 <= N <= 90`, `D > 0`.
+
+Règles : validée par le registre à l'enregistrement (`FutilityRuleError`, un test par forme refusée) ; la version
+appliquée est celle en vigueur à `registered_at`, consignée dans le résultat (`futility_grammar_version`) ; une
+expérience enregistrée avant l'adoption garde son texte libre, jamais évalué ni refusé après coup ; une version
+adoptée ne change plus.
+
+### Familles fermées (`PgLabRegistry.register_experiment`)
+
+Dès qu'une exposition `CONFIRMATION` existe pour une expérience d'une famille, l'enregistrement d'une nouvelle
+expérience dans cette famille est refusé (`FamilyClosedError`) : elle ouvre une nouvelle famille. Le contrôle se fait
+dans la transaction d'enregistrement ; le rendre inviolable par un déclencheur de la base fait partie du schéma
+proposé à la coordination avec le déclencheur des preuves (incrément 7).
+
+Tests : `tests/unit/test_lab_validation_sequential.py`, `tests/unit/test_lab_futility_grammar.py` ; familles fermées :
+tests PostgreSQL de l'incrément 7.
