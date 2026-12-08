@@ -8,7 +8,8 @@ base : chaque test écrit son propre jeu complet, et vérifie ses plafonds sur u
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -16,7 +17,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import DBAPIError
 
 from tests.integration.test_lab_registry_rules import Lab
@@ -429,6 +430,128 @@ def test_a_held_lease_cannot_be_taken(db: PgTestDatabase) -> None:
         ledger(db, ref=first.gateway_ref)
 
 
+def _lock_waiters(db: PgTestDatabase) -> int:
+    with db.engine.connect() as connection:
+        value: int = connection.execute(
+            text(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+            )
+        ).scalar_one()
+    return value
+
+
+def _wait_for_waiters(db: PgTestDatabase, count: int) -> None:
+    deadline = time.monotonic() + 4
+    while _lock_waiters(db) < count:
+        assert time.monotonic() < deadline, f"{count} sessions en attente attendues"
+        time.sleep(0.05)
+
+
+class _Sessions:
+    """Sessions concurrentes : chacune tourne dans son fil et range son résultat ou son erreur de base."""
+
+    def __init__(self) -> None:
+        self.outcomes: dict[str, object] = {}
+        self.threads: list[threading.Thread] = []
+
+    def start(self, name: str, call: Callable[[], object]) -> None:
+        def run() -> None:
+            try:
+                self.outcomes[name] = call()
+            except DBAPIError as error:  # résultat examiné par le test
+                self.outcomes[name] = error
+
+        thread = threading.Thread(target=run, name=name)
+        self.threads.append(thread)
+        thread.start()
+
+    def join(self) -> None:
+        for thread in self.threads:
+            thread.join(timeout=30)
+            assert not thread.is_alive(), thread.name
+        deadlocks = [v for v in self.outcomes.values() if isinstance(v, DBAPIError) and "deadlock" in str(v)]
+        assert not deadlocks, deadlocks
+
+
+def _hold_key(connection: Connection, key: str) -> None:
+    connection.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": f"model:{key}"})
+
+
+def _settlements(db: PgTestDatabase, reservation_id: UUID) -> list[tuple[str, Decimal]]:
+    with db.engine.connect() as connection:
+        rows = connection.execute(
+            text("SELECT reason, actual_usd FROM tia.model_budget_settlements WHERE reservation_id = :id"),
+            {"id": reservation_id},
+        ).all()
+    return [(str(reason), Decimal(actual)) for reason, actual in rows]
+
+
+def _late(db: PgTestDatabase, reservation_id: UUID) -> int:
+    (count,) = row(
+        db, "SELECT count(*) FROM tia.model_budget_late_settlements WHERE reservation_id = :id", id=reservation_id
+    )
+    return int(count)
+
+
+def test_reservation_takeover_and_settlement_never_deadlock(db: PgTestDatabase) -> None:
+    """Revue de la coordination (2026-12-08) : réservation en attente des clés (bail tenu en partage), reprise en
+    attente du bail (FOR UPDATE), régularisation. Bail puis clés, dans cet ordre partout : aucun cycle."""
+    exp = experiment()
+    caps_with(db, {f"experiment:{exp}": Decimal("100")})
+    book = ledger(db)
+    earlier = uuid4()
+    assert book.reserve(earlier, scope(exp), Decimal("1")) is None
+    sessions = _Sessions()
+    with db.engine.connect() as holder:
+        transaction = holder.begin()
+        _hold_key(holder, f"experiment:{exp}")
+        base = _lock_waiters(db)
+        sessions.start("reserve", lambda: book.reserve(uuid4(), scope(exp), Decimal("1")))
+        _wait_for_waiters(db, base + 1)
+        sessions.start("acquire", lambda: ledger(db, ref=book.gateway_ref))
+        _wait_for_waiters(db, base + 2)
+        sessions.start("settle", lambda: book.settle(earlier, Decimal("0.4")))
+        _wait_for_waiters(db, base + 3)
+        transaction.commit()
+    sessions.join()
+    assert sessions.outcomes["reserve"] is None
+    acquire = sessions.outcomes["acquire"]
+    assert isinstance(acquire, DBAPIError) and "bail détenu" in str(acquire)  # bail frais : la reprise est refusée
+    assert book.last_settlement == "SETTLED"
+    assert _settlements(db, earlier) == [("CALL", Decimal("0.4"))]
+    assert _late(db, earlier) == 0
+
+
+def test_a_takeover_waits_for_an_in_flight_settlement(db: PgTestDatabase) -> None:
+    """Bail périmé : la régularisation déjà engagée sur le bail passe d'abord ; la reprise ne l'impute pas une seconde
+    fois (RESTART) et n'en fait pas une observation tardive."""
+    exp = experiment()
+    caps_with(db, {f"experiment:{exp}": Decimal("100")})
+    book = ledger(db)
+    earlier = uuid4()
+    assert book.reserve(earlier, scope(exp), Decimal("1")) is None
+    make_stale(db, book.gateway_ref)
+    sessions = _Sessions()
+    with db.engine.connect() as holder:
+        transaction = holder.begin()
+        _hold_key(holder, f"experiment:{exp}")
+        base = _lock_waiters(db)
+        sessions.start("settle", lambda: book.settle(earlier, Decimal("0.7")))
+        _wait_for_waiters(db, base + 1)
+        sessions.start("acquire", lambda: ledger(db, ref=book.gateway_ref))
+        _wait_for_waiters(db, base + 2)
+        transaction.commit()
+    sessions.join()
+    assert book.last_settlement == "SETTLED"
+    assert isinstance(sessions.outcomes["acquire"], PostgresBudgetLedger)
+    (generation,) = row(
+        db, "SELECT generation FROM tia.model_gateway_leases WHERE gateway_ref = :r", r=book.gateway_ref
+    )
+    assert generation == 2
+    assert _settlements(db, earlier) == [("CALL", Decimal("0.7"))]
+    assert _late(db, earlier) == 0
+
+
 # --- laboratoire ----------------------------------------------------------------------------------------------------
 
 
@@ -536,7 +659,27 @@ def test_in_memory_and_postgres_ledgers_agree(db: PgTestDatabase) -> None:
 # --- migration ------------------------------------------------------------------------------------------------------
 
 
-def test_the_migration_goes_down_and_up_and_refuses_to_lose_costs(pg_db: PgTestDatabase) -> None:
+HISTORY_ROWS = {
+    "model_calls": (
+        r.OWNER_ROLE,
+        "INSERT INTO tia.model_calls (call_id, request_id, attempt, role, status, billing, shadow, started_at, "
+        "finished_at, reserved_usd, cost_usd, data_origin, payload, payload_sha256, recorded_at) VALUES "
+        "(gen_random_uuid(), gen_random_uuid(), 1, 'TRADE_DECISION', 'OK', 'NOT_BILLED', false, now(), now(), 0, 0, "
+        "'SIMULATED', '{}', repeat('0', 64), now())",
+    ),
+    "model_budget_caps": (
+        "tia_ops",
+        "SELECT tia.record_model_budget_caps(1, repeat('0', 64), repeat('0', 64), ARRAY['global', 'shadow'], "
+        "ARRAY[0, 0]::numeric[])",
+    ),
+    "model_gateway_lease_events": (
+        r.MODEL_SERVICE_ROLE,
+        "SELECT tia.acquire_model_gateway_lease('gw-down', gen_random_uuid())",
+    ),
+}
+
+
+def test_the_migration_goes_down_and_up(pg_db: PgTestDatabase) -> None:
     with pg_db.scratch() as engine:
         migrate.upgrade(engine, environment_kind=EnvironmentKind.SIMULATION)
         assert migrate.current_revision(engine) == "0007"
@@ -555,16 +698,17 @@ def test_the_migration_goes_down_and_up_and_refuses_to_lose_costs(pg_db: PgTestD
         assert left == 0 and columns == 0
         migrate.upgrade(engine)
         assert migrate.current_revision(engine) == "0007"
+
+
+@pytest.mark.parametrize("history", sorted(HISTORY_ROWS))
+def test_the_migration_refuses_to_go_down_over_any_history(pg_db: PgTestDatabase, history: str) -> None:
+    """Appels, plafonds (empreinte de l'autorisation du propriétaire) et baux : aucune descente ne les efface."""
+    role, sql = HISTORY_ROWS[history]
+    with pg_db.scratch() as engine:
+        migrate.upgrade(engine, environment_kind=EnvironmentKind.SIMULATION)
         with engine.begin() as connection:
-            connection.execute(text(f"SET LOCAL ROLE {r.OWNER_ROLE}"))
-            connection.execute(
-                text(
-                    "INSERT INTO tia.model_calls (call_id, request_id, attempt, role, status, billing, shadow, "
-                    "started_at, finished_at, reserved_usd, cost_usd, data_origin, payload, payload_sha256, "
-                    "recorded_at) VALUES (gen_random_uuid(), gen_random_uuid(), 1, 'TRADE_DECISION', 'OK', "
-                    "'NOT_BILLED', false, now(), now(), 0, 0, 'SIMULATED', '{}', repeat('0', 64), now())"
-                )
-            )
+            connection.execute(text(f"SET LOCAL ROLE {role}"))
+            connection.execute(text(sql))
         with pytest.raises(DBAPIError, match="descente refusée"):
             migrate.downgrade(engine, "0006")
         assert migrate.current_revision(engine) == "0007"

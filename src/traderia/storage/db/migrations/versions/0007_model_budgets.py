@@ -375,6 +375,7 @@ SETTLE = f"""CREATE FUNCTION tia.settle_model_budget(
         v_keys text[];
         v_key text;
         v_now timestamptz;
+        v_held boolean;
     BEGIN
         IF p_billing IS NULL OR p_billing NOT IN ('BILLED', 'NOT_BILLED', 'UNCERTAIN')
            OR p_actual IS NULL OR p_actual < 0 OR p_actual > {MAX}
@@ -390,13 +391,16 @@ SETTLE = f"""CREATE FUNCTION tia.settle_model_budget(
             RAISE EXCEPTION 'facturation incertaine : la réservation entière est imputée'
                 USING ERRCODE = 'invalid_parameter_value';
         END IF;
-        v_keys := v_res.budget_keys;  -- déjà triées à la réservation
-        {LOCK_KEYS}
-        v_now := clock_timestamp();
+        -- même ordre que la réservation : la ligne du bail (FOR SHARE), puis les clés triées. Dans l'ordre inverse,
+        -- une reprise en attente (FOR UPDATE) sur le bail fermerait un cycle réservation -> régularisation -> reprise.
         PERFORM 1 FROM tia.model_gateway_leases AS g
             WHERE g.gateway_ref = p_gateway_ref AND g.process_id = p_process_id AND g.generation = p_generation
             FOR SHARE;
-        IF FOUND THEN
+        v_held := FOUND;
+        v_keys := v_res.budget_keys;  -- déjà triées à la réservation
+        {LOCK_KEYS}
+        v_now := clock_timestamp();
+        IF v_held THEN
             INSERT INTO tia.model_budget_settlements
                 (reservation_id, billing, actual_usd, reason, generation, settled_at)
                 VALUES (p_reservation_id, p_billing, p_actual, 'CALL', p_generation, v_now);
@@ -464,8 +468,10 @@ def _refuse_if_rows() -> str:
     return (
         "DO $$ DECLARE n bigint; BEGIN "
         "SELECT (SELECT count(*) FROM tia.model_budget_reservations) + (SELECT count(*) FROM tia.model_calls) "
-        "INTO n; IF n > 0 THEN RAISE EXCEPTION 'descente refusée : % réservations ou appels journalisés (historique "
-        "des coûts à préserver)', n USING ERRCODE = 'object_not_in_prerequisite_state'; END IF; END $$"
+        "+ (SELECT count(*) FROM tia.model_budget_caps) + (SELECT count(*) FROM tia.model_gateway_lease_events) "
+        "INTO n; IF n > 0 THEN RAISE EXCEPTION 'descente refusée : % lignes d''historique (réservations, appels, "
+        "plafonds avec l''empreinte de l''autorisation, baux) à préserver', n "
+        "USING ERRCODE = 'object_not_in_prerequisite_state'; END IF; END $$"
     )
 
 

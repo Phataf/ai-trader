@@ -38,6 +38,20 @@ Les cinq points ci-dessous ont été tranchés comme proposé, avec des conditio
 - Les tests de tête de chaîne (`test_pg_schema`, `test_pg_backup`) attendent `0007` ; ceux de la 0006
   (`test_lab_visibility`) visent explicitement `0006`.
 
+Revue de la DDL écrite par la coordination (2026-12-08) :
+
+- **Ordre des verrous uniforme.** `settle_model_budget` prend la ligne du bail (`FOR SHARE`) avant les clés triées,
+  comme `reserve_model_budget`. Deux tests à plusieurs sessions le couvrent : aucun `deadlock_detected`, une seule
+  régularisation `CALL`, et la reprise d'un bail périmé attend la régularisation en cours sans la réimputer
+  (`RESTART`). Une sonde sur PostgreSQL a montré qu'un `FOR SHARE` sur une ligne déjà partagée est accordé même
+  derrière un `FOR UPDATE` en attente. Le cycle redouté ne se formait donc probablement pas, mais l'ordre est
+  désormais le même partout.
+- **Descente refusée** aussi quand l'historique des plafonds (empreinte de l'autorisation du propriétaire) ou des
+  baux contient des lignes. Un test est paramétré sur les trois historiques.
+- Écart accepté et signalé dans la PR : un budget épuisé refuse aussi un appel à prix nul.
+- Numérotation : la migration du chantier 1 (PR #27) devient `0007` à sa fusion ; celle-ci sera alors renommée
+  `0008` (`down_revision = "0007"`) au rebase sur `main`.
+
 ## Numérotation
 
 Sur `main` (`d7c780a`), la chaîne est `0001 → 0002 → 0003 → 0006`. La migration du chantier 1 (budgets du courtier,
