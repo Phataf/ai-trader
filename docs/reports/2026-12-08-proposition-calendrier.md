@@ -134,11 +134,60 @@ mandats.
 - Aucune source de remplacement automatique : une autre source (payante ou web) exigerait une décision du propriétaire,
   une ADR et les sources du lot 3.
 
+## 9 bis. Couverture déclarée : l'absence d'événement n'est pas une sécurité (proposition, non fixée)
+
+Constat sur `main` (7198b5b) : `check_calendar` (`src/traderia/control/risk/rules.py`) accepte une capture fraîche
+dont la liste d'événements est vide. Le propriétaire refuse « absence d'événement = sécurité » : une liste vide peut
+venir d'un export incomplet, d'une erreur de délai ou d'une devise non interrogée.
+
+Proposition, suggérée par le chantier 3 et relayée par la coordination. C'est un changement de règle de contrôle :
+rien n'est implémenté avant la décision du propriétaire, et aucune modification du Risk Engine n'accompagne ce rapport.
+
+1. **L'export déclare sa couverture.** Chaque lot exporté par le gardien porte :
+   - la période couverte, de… à…, en heure du serveur et en UTC ;
+   - les pays ou devises interrogés ;
+   - le nombre d'événements ;
+   - le code d'erreur MQL5 du dernier appel (`ERR_CALENDAR_TIMEOUT` 5401, `ERR_CALENDAR_MORE_DATA` 5400, ou aucun).
+
+   Le contrat `CalendarEvent` est figé et ne porte que des événements. Une couverture par lot demanderait donc un
+   contrat de lot à part (ADR, version et export des schémas), à proposer après la décision.
+2. **Le Risk Engine refuse une entrée dont la fenêtre d'annonces ou l'une des devises du symbole sort de la couverture
+   déclarée.**
+3. **Une capture vide sans couverture déclarée est un « calendrier non fiable »** : entrées refusées. « Vide et
+   couvert » passe ; « non couvert » refuse.
+4. **Sorties et réductions protectrices non concernées** : fermetures, réductions, arrêt d'urgence, gardien, stop
+   manquant et règle de détention restent indépendants du calendrier.
+
+Paramètres à fixer par le propriétaire :
+
+| Paramètre | Question | Proposition de départ |
+|---|---|---|
+| Période minimale couverte | Combien de temps avant et après l'instant de décision la couverture doit-elle s'étendre ? | de J-1 à J+7 en heure du serveur, et au moins la fenêtre d'annonces de part et d'autre de la durée de détention maximale du jour |
+| Devises exigées | Quelles devises le lot doit-il avoir interrogées ? | toutes les devises des symboles du mandat, hors liste versionnée « sans pays » (XAU, XAG) |
+| Compte nul sur un jour couvert | Un jour ouvré couvert sans aucun événement est-il accepté ? | accepté pour une seule devise ; refusé si toutes les devises exigées sont à zéro un jour ouvré, ce qui signale probablement un export vide |
+| Codes d'erreur MT5 | Lesquels rendent le lot non fiable ? | tout code autre que succès ; 5400 (`MORE_DATA`) accepté seulement si le gardien a relu jusqu'à épuisement et le déclare |
+| Relecture après erreur | Un lot en erreur peut-il être remplacé dans la fraîcheur ? | oui, par un lot complet plus récent ; jamais complété à la main |
+
+## 9 ter. Réponses aux questions du chantier 3 (gardien et MQL5)
+
+- **État** : rien n'est implémenté. `mql5/` ne contient que `README.md`, et aucun collecteur de calendrier n'existe
+  dans `collect` ni `mt5`. L'export appartient au gardien (jalon 1.8), avec l'ingestion et la vérification AC1-23.
+  Rien n'a été vérifié sur le terminal de démo.
+- **Voie unique** : le gardien, puisque le paquet Python n'expose pas le calendrier (H-CAL-01).
+- **Lecture** : aujourd'hui `storage.db.records.ContractStore.calendar_as_of(at, start, end)`, une lecture à date sans
+  anticipation. Le contrôle reçoit le calendrier déjà assemblé dans `RiskContext`. Proposition : un port de lecture du
+  noyau (par exemple `CalendarReadPort.as_of(at, start, end)` qui rend événements et couverture), implémenté par le
+  stockage, pour que l'agent ne dépende que du noyau. La coordination décide qui l'écrit et quand.
+- **Sources gratuites** (`EconomicEvent`, projet d'ADR 0038) : elles ne remplacent jamais le calendrier MT5 dans le
+  Risk Engine. Au mieux, elles servent de recoupement.
+
 ## 10. Ce que le propriétaire est invité à décider
 
 1. Confirmer H-CAL-02 (droits) ou demander une confirmation à XM ou MetaQuotes.
 2. Fixer la fraîcheur, l'horizon de l'export et le délai entre exports (section 5).
 3. Fixer la fenêtre, le seuil d'importance et le traitement des heures inconnues (section 8).
 4. Valider la liste des devises sans pays (XAU, XAG) et la règle de couverture (section 6).
-5. Autoriser, plus tard et séparément, le test en démo de l'export par le gardien (jalon 1.8). Aucune connexion ni
+5. Trancher la couverture déclarée (section 9 bis) : période minimale, devises exigées, compte nul sur un jour
+   couvert, codes d'erreur MT5.
+6. Autoriser, plus tard et séparément, le test en démo de l'export par le gardien (jalon 1.8). Aucune connexion ni
    aucun achat ne découle de cette proposition.
