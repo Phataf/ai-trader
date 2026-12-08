@@ -1,0 +1,177 @@
+"""``traderia api serve`` (jalon 4.2) : chaque garde-fou exigé par la coordination a son test de refus.
+
+Boucle locale par défaut, autre adresse seulement par option explicite ; rôle ``tia_ui`` seulement ; aucun chemin
+vers le mode réel et ``check_startup`` appelé avec la bonne provenance ; aucun secret en argument ni en journal.
+"""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+from typing import Any
+
+import pytest
+import typer
+from typer.testing import CliRunner
+
+from traderia.api import serve as serve_rules
+from traderia.api.serve import ApiServeRefusedError, plan_serve
+from traderia.cli import api as api_cli
+from traderia.cli import app as cli
+from traderia.core.contracts.enums import XM_ORIGINS, DataOrigin, TradingMode
+from traderia.core.ports import InMemorySecretStore
+from traderia.core.provenance import EnvironmentKind, expected_xm_origin
+from traderia.observability.logging import configure_logging, get_logger
+from traderia.storage.db.environment import EnvironmentStartupRefusedError
+
+pytestmark = pytest.mark.unit
+
+runner = CliRunner()
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.1.20", "10.0.0.5", "example.com", "[::]"])  # noqa: S104
+def test_non_loopback_address_is_refused_without_the_explicit_option(host: str) -> None:
+    with pytest.raises(ApiServeRefusedError, match="boucle locale"):
+        plan_serve(host=host, port=8765, allow_non_loopback=False, simulation=False)
+    assert plan_serve(host=host, port=8765, allow_non_loopback=True, simulation=False).host == host
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "::1", "[::1]", "127.0.0.2"])
+def test_loopback_addresses_are_accepted(host: str) -> None:
+    assert plan_serve(host=host, port=8765, allow_non_loopback=False, simulation=False).host == host
+
+
+@pytest.mark.parametrize("port", [0, 80, 1023, 65536])
+def test_privileged_or_invalid_ports_are_refused(port: int) -> None:
+    with pytest.raises(ApiServeRefusedError):
+        plan_serve(host="127.0.0.1", port=port, allow_non_loopback=False, simulation=False)
+
+
+def test_origin_is_demo_by_default_simulated_on_request_and_never_real() -> None:
+    plans = [
+        plan_serve(host="127.0.0.1", port=8765, allow_non_loopback=flag, simulation=sim)
+        for flag in (False, True)
+        for sim in (False, True)
+    ]
+    assert all(p.role == "tia_ui" for p in plans)
+    assert all(p.origin is not DataOrigin.XM_REAL for p in plans)
+    default = plan_serve(host="127.0.0.1", port=8765, allow_non_loopback=False, simulation=False)
+    assert default.origin is expected_xm_origin(TradingMode.DEMO)
+    assert plan_serve(host="127.0.0.1", port=8765, allow_non_loopback=False, simulation=True).origin is (
+        DataOrigin.SIMULATED
+    )
+
+
+def _serve_options() -> set[str]:
+    group: Any = typer.main.get_command(cli.app)
+    command = group.commands["api"].commands["serve"]
+    return {name for param in command.params for name in param.opts}
+
+
+def test_no_option_carries_a_secret_or_chooses_the_role_or_the_real_mode() -> None:
+    names = _serve_options()
+    assert {"--host", "--port", "--allow-non-loopback", "--simulation"} <= names
+    for name in names:
+        lowered = name.lower()
+        for word in ("password", "secret", "token", "key", "role", "user", "real", "dsn", "url"):
+            assert word not in lowered, name
+
+
+class Recorder:
+    def __init__(self) -> None:
+        self.origin: DataOrigin | None = None
+        self.served = False
+
+
+@pytest.fixture
+def recorder(monkeypatch: pytest.MonkeyPatch) -> Recorder:
+    rec = Recorder()
+
+    def check_startup(_engine: Any, origin: DataOrigin) -> EnvironmentKind:
+        rec.origin = origin
+        return EnvironmentKind.SIMULATION if origin is DataOrigin.SIMULATED else EnvironmentKind.OPERATIONAL
+
+    def run_server(_app: Any, _plan: Any) -> None:
+        rec.served = True
+
+    monkeypatch.setattr(api_cli, "connect", lambda *_args: object())
+    monkeypatch.setattr(api_cli, "check_startup", check_startup)
+    monkeypatch.setattr(api_cli, "check_role", lambda *_args: None)
+    monkeypatch.setattr(api_cli, "run_server", run_server)
+    return rec
+
+
+def run(*args: str) -> tuple[int, str]:
+    result = runner.invoke(cli.app, ["api", "serve", *args])
+    return result.exit_code, result.output
+
+
+def test_serve_checks_startup_with_the_demo_origin_by_default(recorder: Recorder) -> None:
+    code, output = run()
+    assert code == 0, output
+    assert recorder.origin in XM_ORIGINS
+    assert recorder.origin is not DataOrigin.XM_REAL
+    assert recorder.served
+    assert "127.0.0.1:8765" in output
+
+
+def test_serve_checks_startup_with_the_simulated_origin_on_request(recorder: Recorder) -> None:
+    code, _ = run("--simulation")
+    assert code == 0
+    assert recorder.origin is DataOrigin.SIMULATED
+
+
+def test_serve_refuses_a_public_address_before_connecting(monkeypatch: pytest.MonkeyPatch, recorder: Recorder) -> None:
+    def never(*_args: Any) -> None:
+        raise AssertionError("connexion tentée malgré le refus")
+
+    monkeypatch.setattr(api_cli, "connect", never)
+    code, output = run("--host", "0.0.0.0")  # noqa: S104
+    assert code == 1
+    assert "Refus" in output
+    assert not recorder.served
+
+
+def test_serve_refuses_an_incompatible_base(monkeypatch: pytest.MonkeyPatch, recorder: Recorder) -> None:
+    def refuse(_engine: Any, _origin: DataOrigin) -> EnvironmentKind:
+        raise EnvironmentStartupRefusedError("démarrage refusé : source incompatible")
+
+    monkeypatch.setattr(api_cli, "check_startup", refuse)
+    code, output = run()
+    assert code == 1
+    assert "démarrage refusé" in output
+    assert not recorder.served
+
+
+def test_serve_refuses_another_role(monkeypatch: pytest.MonkeyPatch, recorder: Recorder) -> None:
+    def wrong_role(*_args: Any) -> None:
+        raise ApiServeRefusedError("connexion sous 'tia_exec' au lieu de 'tia_ui'")
+
+    monkeypatch.setattr(api_cli, "check_role", wrong_role)
+    code, _ = run()
+    assert code == 1
+    assert not recorder.served
+
+
+def test_connect_reads_the_password_from_the_vault_and_masks_it_in_logs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    password = "vault-only-value-4242"
+    store = InMemorySecretStore({"db.tia-ui": password})
+    captured: dict[str, Any] = {}
+    stream = io.StringIO()
+    monkeypatch.setattr(api_cli, "open_secret_store", lambda _kind, _dir: ("memory", store))
+    monkeypatch.setattr(api_cli, "load_database_settings", lambda _path: object())
+
+    def make_engine(_settings: Any, role: str, secrets: Any) -> object:
+        captured["role"], captured["secrets"] = role, secrets
+        return object()
+
+    monkeypatch.setattr(api_cli, "make_engine", make_engine)
+    monkeypatch.setattr(api_cli, "configure_logging", lambda **kw: configure_logging(stream=stream, **kw))
+    plan = serve_rules.plan_serve(host="127.0.0.1", port=8765, allow_non_loopback=False, simulation=True)
+    api_cli.connect(plan, tmp_path / "database.yaml", "auto", tmp_path)
+    assert captured["role"] == "tia_ui"
+    get_logger("test").info("leak_attempt", note=f"the value is {password}")
+    assert password not in stream.getvalue()
+    assert "[REDACTED:registered]" in stream.getvalue()
