@@ -1,8 +1,42 @@
 # DDL finale soumise : persistance des budgets d'IA (chantier 3)
 
-Date : 2026-12-07. Statut : **soumise à la coordination, non écrite.** Cette DDL complète la proposition
+Date : 2026-12-07. Statut : **approuvée par la coordination le 2026-12-07 avec conditions, écrite le
+2026-12-08** (branche `lot3/budgets-ia`, non poussée). Cette DDL complète la proposition
 `2026-12-07-chantier-3-proposition-0005.md` et applique sa revue (a à f), l'accord écrit du chantier 2 et la liste de
 contrôle `SECURITY DEFINER` de la coordination.
+
+## Décisions de la coordination (2026-12-07) et mise en œuvre
+
+Les cinq points ci-dessous ont été tranchés comme proposé, avec des conditions :
+
+1. **Plafonds à zéro sans changement de contrat.**
+   - Autorisation explicite du propriétaire dans `config/models/authorization.yaml` (livrée à `0`, décidée le
+     2026-12-07 : aucun appel IA payant). Elle ne monte que par une PR fusionnée par le propriétaire.
+   - Le déploiement écrit `min(plafond de la politique, autorisation)` pour chaque clé, avec l'empreinte des deux
+     fichiers (`record_model_budget_caps`, historique en ajout seul).
+   - Le montant réservé vient toujours du catalogue (`reservation_for`), jamais de l'appelant ; seul un modèle à prix
+     nul au catalogue passe avec un plafond nul. Test : un modèle payant est refusé avec le plafond livré.
+2. **`tia_models` hors de `SERVICE_ROLES`.** `MODEL_SERVICE_ROLE`, créé par la migration ; `ALL_SERVICE_ROLES` lu par
+   le CLI et `set_login_passwords` ; les matrices de droits de cette migration parcourent `ALL_SERVICE_ROLES`. Si la
+   migration du chantier 1 arrive avant, `tia_models` est ajouté à sa matrice au rebase.
+3. **Clé sans plafond refusée**, en base comme en mémoire. Durcissement du 3.1, signalé dans la PR comme changement de
+   comportement. Le déploiement écrit une ligne par `ModelRole`.
+4. **Engagé** = `greatest(coût régularisé ou, à défaut, montant réservé ; coût tardif observé)`. La régularisation
+   `RESTART` ne change jamais ; le rapport montre l'écart.
+5. **`model_gateway_lease_events`** en ajout seul, cible de la clé étrangère `(gateway_ref, generation)`. Test : une
+   réservation d'une génération inconnue est refusée par la clé étrangère.
+
+Écarts et précisions apparus à l'écriture :
+
+- Un budget déjà épuisé (plafond abaissé sous l'engagé du jour) refuse aussi un appel à prix nul, en base comme en
+  mémoire (règle commune `engagé + montant > plafond`). Test dédié.
+- Le grand livre en mémoire exige désormais l'autorisation explicite ; `settle` reçoit la facturation (`BILLED`,
+  `NOT_BILLED`, `UNCERTAIN`), et une issue incertaine est régularisée au montant réservé.
+- `MODEL_AMOUNT_MAX_USD` est un entier (`1_000_000`) ; `MODEL_TABLES` commence par le bail courant (ordre des clés
+  étrangères) ; `ADVISORY_LOCK_NAMESPACES` recense aussi `ledger:` et `stream:`. Le code fait foi sur les extraits
+  ci-dessous.
+- Les tests de tête de chaîne (`test_pg_schema`, `test_pg_backup`) attendent `0007` ; ceux de la 0006
+  (`test_lab_visibility`) visent explicitement `0006`.
 
 ## Numérotation
 
@@ -79,8 +113,12 @@ MODEL_AMOUNT_MAX_USD: Final = "1000000"  # borne des montants, en USD
 MODEL_BUDGET_KEY_RE: Final = r"^(global|shadow|role:[A-Z_]{2,40}|experiment:[a-z0-9][a-z0-9-]{0,62}|lab:[0-9a-f-]{36})$"
 MODEL_CAP_KEY_RE: Final = r"^(global|shadow|role:[A-Z_]{2,40}|experiment:[a-z0-9][a-z0-9-]{0,62})$"
 MODEL_APPEND_ONLY: Final = (
-    "model_budget_caps", "model_gateway_lease_events", "model_budget_reservations",
-    "model_budget_settlements", "model_budget_late_settlements", "model_calls",
+    "model_budget_caps",
+    "model_gateway_lease_events",
+    "model_budget_reservations",
+    "model_budget_settlements",
+    "model_budget_late_settlements",
+    "model_calls",
 )
 MODEL_TABLES: Final = (*MODEL_APPEND_ONLY, "model_gateway_leases")
 ```

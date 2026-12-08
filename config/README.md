@@ -14,6 +14,7 @@ qui les utilise, saisis au clavier avec `traderia vault set <nom>` (lot 1).
 | `control/evaluation_windows.yaml` | Fenêtres des portes et des évaluations, en jours de trading ou en trades, jamais en cycles (ADR 0020) | Non, modifiable seulement par ADR ; planchers imposés par le contrat |
 | `models/registry.example.yaml` | Registre des modèles d'IA : rôles, classes de données autorisées, date de connaissance, prix, repli ; références de secrets seulement (ADR 0037) | Non (revue de code) |
 | `models/budget.example.yaml` | Budgets d'IA par requête, jour, rôle, expérience et ombre ; coûts de fonctionnement, jamais imputés au capital | Non |
+| `models/authorization.yaml` | Autorisation de dépense d'IA payante décidée par le propriétaire, livrée à `0` (aucun appel payant). Chaque plafond écrit en base vaut le minimum de la politique et de cette autorisation | Non ; ne monte que par une PR fusionnée par le propriétaire |
 | `keys/*.pub` | Clés publiques : propriétaire, porte statistique | Clés publiques seulement |
 | `real/` | Vide. Le mode réel exige un document de déverrouillage signé (ADR 0006), jamais créé par le code | Oui |
 

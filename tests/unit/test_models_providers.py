@@ -27,6 +27,7 @@ from traderia.core.contracts.models import (
 )
 from traderia.core.ports import FixedClock, InMemorySecretStore, SecretValue
 from traderia.models_gateway.budget import InMemoryBudgetLedger
+from traderia.models_gateway.caps import ModelSpendAuthorization
 from traderia.models_gateway.gateway import ModelGateway
 from traderia.models_gateway.providers.anthropic import AnthropicAdapter
 from traderia.models_gateway.providers.base import (
@@ -392,7 +393,10 @@ def test_gateway_with_anthropic_adapter_end_to_end() -> None:
     gateway = ModelGateway(
         registry=ModelRegistry(registry_version=1, entries=(ANTHROPIC,)),
         ledger=InMemoryBudgetLedger(
-            ModelBudgetPolicy(policy_version=1, per_request_max_usd=Decimal("1"), global_daily_usd=Decimal("5"))
+            ModelBudgetPolicy(policy_version=1, per_request_max_usd=Decimal("1"), global_daily_usd=Decimal("5")),
+            ModelSpendAuthorization(
+                paid_daily_usd_authorized=Decimal("5"), decided_on=date(2026, 12, 7), decided_by="OWNER"
+            ),
         ),
         adapters={"anthropic": AnthropicAdapter(http)},
         secrets=InMemorySecretStore({"models.anthropic": KEY}),

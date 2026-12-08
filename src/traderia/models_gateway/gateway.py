@@ -350,6 +350,7 @@ class ModelGateway:
             experiment_id=request.experiment_id,
             lab_experiment_id=request.lab_experiment_id,
             shadow=request.shadow,
+            request_id=request.request_id,
         )
         refused = self._ledger.reserve(call_id, scope, reservation)
         if refused is not None:
@@ -378,7 +379,7 @@ class ModelGateway:
             # annulation (KeyboardInterrupt, arrêt du service) ou erreur inattendue : la réservation ne reste jamais
             # pendante ; imputation entière si la demande a pu partir, puis journal, puis propagation
             cost = reservation if sent else ZERO
-            self._ledger.settle(call_id, cost)
+            self._ledger.settle(call_id, cost, "UNCERTAIN" if sent else "NOT_BILLED")
             self._calls.record_call(
                 self._call_record(
                     ctx,
@@ -401,7 +402,7 @@ class ModelGateway:
             status, billing = error.status, "UNCERTAIN" if uncertain else "NOT_BILLED"
         else:
             raise GatewayInvariantError("appel sans résultat ni erreur")
-        self._ledger.settle(call_id, cost)
+        self._ledger.settle(call_id, cost, billing)
         record = self._call_record(
             ctx,
             entry=entry,
