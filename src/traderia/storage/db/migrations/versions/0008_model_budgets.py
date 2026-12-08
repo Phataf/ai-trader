@@ -22,8 +22,8 @@ Toutes les fonctions sont ``SECURITY DEFINER``, propriété de ``tia_owner``, à
 (``pg_catalog, tia, pg_temp``), relations qualifiées, ``EXECUTE`` retiré à ``PUBLIC`` puis accordé rôle par rôle
 (``roles.MODEL_FUNCTION_GRANTS``), entrées bornées. Le rôle ``tia_models`` est créé ici, hors de ``SERVICE_ROLES``.
 
-Revision ID: 0007
-Revises: 0006 (numéro de travail : renuméroté au rebase selon l'ordre d'arrivée sur main, COORDINATION.md § 4)
+Revision ID: 0008
+Revises: 0007 (budgets du courtier, chantier 1 ; renumérotée de 0007 en 0008 au rebase, COORDINATION.md § 4)
 """
 
 from __future__ import annotations
@@ -32,8 +32,8 @@ from alembic import op
 
 from traderia.storage.db import roles as r
 
-revision = "0007"
-down_revision = "0006"
+revision = "0008"
+down_revision = "0007"
 branch_labels = None
 depends_on = None
 

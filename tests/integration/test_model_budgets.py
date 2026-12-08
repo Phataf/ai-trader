@@ -1,4 +1,4 @@
-"""Budgets d'IA persistants (migration de travail 0007, chantier 3 ; DDL approuvée par la coordination le 2026-12-07).
+"""Budgets d'IA persistants (migration 0008, chantier 3 ; DDL approuvée par la coordination le 2026-12-07).
 
 Chaque test tourne sur une base ``SIMULATION`` et sur une base ``OPERATIONAL``. Les plafonds forment un jeu global à la
 base : chaque test écrit son propre jeu complet, et vérifie ses plafonds sur une clé d'expérience qui lui est propre
@@ -659,6 +659,81 @@ def test_in_memory_and_postgres_ledgers_agree(db: PgTestDatabase) -> None:
 # --- migration ------------------------------------------------------------------------------------------------------
 
 
+def _model_role_snapshot(engine: Engine) -> dict[str, Any]:
+    """Droits effectifs de ``tia_models`` dans une base : tables, fonctions, réglages et attributs du rôle."""
+    role = r.MODEL_SERVICE_ROLE
+    with engine.connect() as connection:
+        tables = connection.execute(
+            text(
+                "SELECT n.nspname || '.' || c.relname || ':' || p.priv FROM pg_class AS c "
+                "JOIN pg_namespace AS n ON n.oid = c.relnamespace "
+                "CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) AS p(priv) "
+                "WHERE n.nspname IN ('tia', 'lab') AND c.relkind IN ('r', 'p', 'v') "
+                "AND has_table_privilege(:role, c.oid, p.priv) ORDER BY 1"
+            ),
+            {"role": role},
+        ).scalars()
+        functions = connection.execute(
+            text(
+                "SELECT p.oid::regprocedure::text FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace "
+                "WHERE n.nspname IN ('tia', 'lab') AND has_function_privilege(:role, p.oid, 'EXECUTE') ORDER BY 1"
+            ),
+            {"role": role},
+        ).scalars()
+        settings = connection.execute(
+            text(
+                "SELECT s.setconfig FROM pg_db_role_setting AS s JOIN pg_roles AS o ON o.oid = s.setrole "
+                "JOIN pg_database AS d ON d.oid = s.setdatabase "
+                "WHERE o.rolname = :role AND d.datname = current_database()"
+            ),
+            {"role": role},
+        ).scalar_one_or_none()
+        attributes = connection.execute(
+            text(
+                "SELECT rolsuper, rolcreaterole, rolcreatedb, rolreplication, rolbypassrls, rolinherit "
+                "FROM pg_roles WHERE rolname = :role"
+            ),
+            {"role": role},
+        ).one()
+        members = connection.execute(
+            text(
+                "SELECT g.rolname FROM pg_auth_members AS m JOIN pg_roles AS g ON g.oid = m.roleid "
+                "JOIN pg_roles AS u ON u.oid = m.member WHERE u.rolname = :role ORDER BY 1"
+            ),
+            {"role": role},
+        ).scalars()
+        return {
+            "tables": list(tables),
+            "functions": list(functions),
+            "settings": sorted(settings or []),
+            "attributes": tuple(attributes),
+            "member_of": list(members),
+        }
+
+
+def test_the_model_role_is_the_same_on_a_fresh_a_migrated_and_a_re_migrated_database(pg_db: PgTestDatabase) -> None:
+    """Base neuve (chaîne complète d'un trait), base migrée (0007 puis 0008) et base redescendue puis remontée : mêmes
+    droits pour ``tia_models``, sans privilège de rôle, et aucun ``EXECUTE`` sur les fonctions du courtier."""
+    with pg_db.scratch() as fresh:
+        migrate.upgrade(fresh, environment_kind=EnvironmentKind.OPERATIONAL)
+        reference = _model_role_snapshot(fresh)
+    with pg_db.scratch() as migrated:
+        migrate.upgrade(migrated, "0007", environment_kind=EnvironmentKind.OPERATIONAL)
+        migrate.upgrade(migrated)
+        assert _model_role_snapshot(migrated) == reference
+        migrate.downgrade(migrated, "0007")
+        migrate.upgrade(migrated)
+        assert _model_role_snapshot(migrated) == reference
+    assert reference["attributes"] == (False, False, False, False, False, True)
+    assert reference["member_of"] == []
+    assert not [f for f in reference["functions"] if "broker" in f or "connector" in f]
+    granted = {sig.split("(", 1)[0] for sig, roles in r.MODEL_FUNCTION_GRANTS.items() if r.MODEL_SERVICE_ROLE in roles}
+    assert {f.split("(", 1)[0].removeprefix("tia.") for f in reference["functions"]} == granted
+    writes = [t for t in reference["tables"] if not t.endswith(":SELECT")]
+    assert writes == ["tia.costs:INSERT", "tia.model_calls:INSERT"]
+    assert sorted(reference["settings"]) == sorted(f"{k}={v}" for k, v in r.MODEL_ROLE_TIMEOUTS.items())
+
+
 HISTORY_ROWS = {
     "model_calls": (
         r.OWNER_ROLE,
@@ -682,8 +757,8 @@ HISTORY_ROWS = {
 def test_the_migration_goes_down_and_up(pg_db: PgTestDatabase) -> None:
     with pg_db.scratch() as engine:
         migrate.upgrade(engine, environment_kind=EnvironmentKind.SIMULATION)
-        assert migrate.current_revision(engine) == "0007"
-        migrate.downgrade(engine, "0006")
+        assert migrate.current_revision(engine) == "0008"
+        migrate.downgrade(engine, "0007")
         with engine.connect() as connection:
             left = connection.execute(
                 text("SELECT count(*) FROM pg_tables WHERE schemaname = 'tia' AND tablename LIKE 'model_%'")
@@ -697,7 +772,7 @@ def test_the_migration_goes_down_and_up(pg_db: PgTestDatabase) -> None:
             ).scalar_one()
         assert left == 0 and columns == 0
         migrate.upgrade(engine)
-        assert migrate.current_revision(engine) == "0007"
+        assert migrate.current_revision(engine) == "0008"
 
 
 @pytest.mark.parametrize("history", sorted(HISTORY_ROWS))
@@ -710,5 +785,5 @@ def test_the_migration_refuses_to_go_down_over_any_history(pg_db: PgTestDatabase
             connection.execute(text(f"SET LOCAL ROLE {role}"))
             connection.execute(text(sql))
         with pytest.raises(DBAPIError, match="descente refusée"):
-            migrate.downgrade(engine, "0006")
-        assert migrate.current_revision(engine) == "0007"
+            migrate.downgrade(engine, "0007")
+        assert migrate.current_revision(engine) == "0008"

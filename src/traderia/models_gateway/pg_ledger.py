@@ -1,4 +1,4 @@
-"""Grand livre des budgets d'IA persistant (PostgreSQL), sous le rôle ``tia_models`` (migration de travail 0007).
+"""Grand livre des budgets d'IA persistant (PostgreSQL), sous le rôle ``tia_models`` (migration 0008).
 
 Même port que ``InMemoryBudgetLedger`` et même suite de conformité ; différences voulues :
 

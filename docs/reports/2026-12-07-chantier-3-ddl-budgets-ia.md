@@ -33,10 +33,13 @@ Les cinq points ci-dessous ont été tranchés comme proposé, avec des conditio
 - Le grand livre en mémoire exige désormais l'autorisation explicite ; `settle` reçoit la facturation (`BILLED`,
   `NOT_BILLED`, `UNCERTAIN`), et une issue incertaine est régularisée au montant réservé.
 - `MODEL_AMOUNT_MAX_USD` est un entier (`1_000_000`) ; `MODEL_TABLES` commence par le bail courant (ordre des clés
-  étrangères) ; `ADVISORY_LOCK_NAMESPACES` recense aussi `ledger:` et `stream:`. Le code fait foi sur les extraits
-  ci-dessous.
-- Les tests de tête de chaîne (`test_pg_schema`, `test_pg_backup`) attendent `0007` ; ceux de la 0006
-  (`test_lab_visibility`) visent explicitement `0006`.
+  étrangères). Au rebase sur la 0007 du chantier 1, l'espace `model:` est inscrit dans son `ADVISORY_NAMESPACES` ; le
+  test vérifie aussi `lab.`, `ledger:` et `stream:`. Le code fait foi sur les extraits ci-dessous.
+- **Renumérotation (2026-12-08).** La 0007 du chantier 1 (PR #27, budgets du courtier) est arrivée la première : cette
+  migration devient `0008_model_budgets.py` (`down_revision = "0007"`). Les tests de tête (`test_pg_schema`,
+  `test_pg_backup`) attendent `0008` ; ceux de la 0006 (`test_lab_visibility`) visent explicitement `0006`. La
+  matrice du chantier 1 (`test_pg_budget`, par `service_roles()`) couvre `tia_models` : aucun `EXECUTE` sur les
+  fonctions `broker_*`.
 
 Revue de la DDL écrite par la coordination (2026-12-08) :
 
@@ -49,8 +52,28 @@ Revue de la DDL écrite par la coordination (2026-12-08) :
 - **Descente refusée** aussi quand l'historique des plafonds (empreinte de l'autorisation du propriétaire) ou des
   baux contient des lignes. Un test est paramétré sur les trois historiques.
 - Écart accepté et signalé dans la PR : un budget épuisé refuse aussi un appel à prix nul.
-- Numérotation : la migration du chantier 1 (PR #27) devient `0007` à sa fusion ; celle-ci sera alors renommée
-  `0008` (`down_revision = "0007"`) au rebase sur `main`.
+- Numérotation : la migration du chantier 1 (PR #27) est devenue `0007` ; celle-ci est `0008`.
+
+Décision du propriétaire du 2026-12-08 : limites de confiance de l'autorisation.
+
+- Le budget payant reste à `0`.
+- **Limite actuelle.** L'empreinte du YAML `config/models/authorization.yaml` est inscrite dans l'historique des
+  plafonds par `tia_ops`. Rien ne prouve que le propriétaire a approuvé ce contenu. Une PR fusionnée par le
+  propriétaire n'empêche pas une modification locale du fichier, et `tia_ops` peut écrire un jeu de plafonds sans
+  passer par la commande de déploiement.
+- **Avant toute activation future**, un lien vérifiable doit exister entre trois éléments :
+  - une autorisation de dépense approuvée ;
+  - la configuration déployée ;
+  - l'identité du service.
+  Modifier le fichier seul ne doit pas suffire.
+- **Direction suggérée, non mise en œuvre maintenant** : une autorisation signée avec la clé du propriétaire
+  (signature et vérification existantes de `traderia.config.signed`). Elle serait vérifiée au déploiement avant
+  `record_model_budget_caps`, et l'historique conserverait l'empreinte du document signé au lieu de celle du YAML nu.
+  Cela demande un contrat figé, donc un ADR. Les détails sont dans
+  `2026-12-08-chantier-3-integrite-autorisation-ia.md`.
+- Modèle distant sans prix déclaré : le contrat figé met 0 par défaut. La passerelle refuse donc au démarrage un modèle
+  distant sans prix d'entrée, de sortie ou de cache annoncé (`pricing.price_unknown`). Un 0 ne vaut « gratuit » que
+  sur le poste.
 
 ## Numérotation
 

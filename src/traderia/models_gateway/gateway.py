@@ -44,7 +44,7 @@ from traderia.core.ports import Clock, SecretStore, SecretValue
 
 from .budget import BudgetLedger, BudgetScope
 from .guard import SecretGuard, parameters_sha256, request_sha256, text_sha256
-from .pricing import actual_cost, reservation_for
+from .pricing import actual_cost, price_unknown, reservation_for
 from .providers.base import (
     PreparedCall,
     ProviderAdapter,
@@ -145,13 +145,10 @@ class ModelGateway:
             raise GatewayConfigurationError("au moins une tentative par modèle")
         if self._settings.cutoff_margin_calendar_days < 0:
             raise GatewayConfigurationError("marge sur la date de connaissance négative")
-        unpriced = [
-            e.model_ref
-            for e in registry.entries
-            if e.sends_data_off_host and e.status != "RETIRED" and e.price_output_per_mtok_usd == 0
-        ]
+        unpriced = [e.model_ref for e in registry.entries if e.status != "RETIRED" and price_unknown(e)]
         if unpriced:
-            # un modèle distant sans prix serait réservé à zéro : aucun plafond ne le limiterait
+            # un modèle distant sans prix serait réservé trop bas, voire à zéro : aucun plafond ne le limiterait.
+            # Entrée, sortie et cache annoncé sont exigés ; un 0 n'est « gratuit » que sur le poste.
             raise GatewayConfigurationError(f"prix non renseignés pour des modèles distants : {', '.join(unpriced)}")
         self._registry = registry
         self._ledger = ledger
@@ -338,8 +335,11 @@ class ModelGateway:
     def _reserve(self, ctx: _Context, *, entry: ModelRegistryEntry) -> tuple[UUID, Decimal] | str:
         """Réserve le coût maximal de la tentative ; rend le motif d'un refus, journalisé sans facturation."""
         request = ctx.request
-        reservation = reservation_for(entry, request, ctx.call.schema_json)
         call_id = uuid7()
+        if price_unknown(entry):  # défense en profondeur : déjà refusé au démarrage
+            self._record_refusal(ctx, entry=entry, call_id=call_id, error_class="budget:price-unknown")
+            return "prix du modèle distant non déclaré : coût inconnu, jamais traité comme gratuit"
+        reservation = reservation_for(entry, request, ctx.call.schema_json)
         limit = min(request.budget_usd_max, self._per_request_max) - ctx.spent
         if reservation > limit:
             self._record_refusal(ctx, entry=entry, call_id=call_id, error_class="budget:per-request")

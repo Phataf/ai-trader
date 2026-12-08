@@ -78,7 +78,7 @@ redémarrage de Docker Desktop, relancer `db up` (le conteneur ne redémarre pas
 | `tia_lab` | schéma `lab` | données utiles à la recherche, jamais intentions, décisions, commandes, registre comptable ni registres de documents |
 | `tia_ops` | alertes, coûts, rapports, points de contrôle | tout `tia`, schéma `lab` |
 | `tia_ui` | rien | tout `tia`, schéma `lab` |
-| `tia_models` (migration 0007) | journal des appels de modèles et coûts ; bail, réservations et régularisations par ses fonctions seulement | tables des budgets d'IA |
+| `tia_models` (migration 0008) | journal des appels de modèles et coûts ; bail, réservations et régularisations par ses fonctions seulement | tables des budgets d'IA |
 
 Matrice de référence : `src/traderia/storage/db/roles.py`, appliquée par la migration et vérifiée par
 `tests/integration/test_pg_schema.py`. `tia_models` reste hors de `SERVICE_ROLES` (lue par les migrations 0001 et

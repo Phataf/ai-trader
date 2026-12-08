@@ -26,7 +26,7 @@ MIGRATION = (
     / "db"
     / "migrations"
     / "versions"
-    / "0007_model_budgets.py"
+    / "0008_model_budgets.py"
 )
 TRIGGER_FUNCTIONS = {"stamp_model_call"}
 
@@ -36,8 +36,13 @@ def test_the_model_role_stays_outside_the_roles_read_by_earlier_migrations() -> 
     assert set(r.ALL_SERVICE_ROLES) == {*r.SERVICE_ROLES, r.MODEL_SERVICE_ROLE}
 
 
+# Espaces de texte déjà pris hors de ``ADVISORY_NAMESPACES`` : 0002 (``lab.``), ``storage.db.records`` et ``streams``.
+OTHER_TEXT_NAMESPACES = ("lab.", "ledger:", "stream:")
+
+
 def test_no_advisory_lock_namespace_prefixes_another() -> None:
-    names = list(r.ADVISORY_LOCK_NAMESPACES)
+    assert "model:" in r.ADVISORY_NAMESPACES
+    names = [name for name in r.ADVISORY_NAMESPACES if name != "int4-pair"] + list(OTHER_TEXT_NAMESPACES)
     for a in names:
         for b in names:
             assert a == b or not b.startswith(a), (a, b)
