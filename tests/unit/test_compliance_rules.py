@@ -5,7 +5,7 @@ limiteur concurrent."""
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -17,13 +17,15 @@ from tests.factories import NOW, intent, symbol_spec
 from tests.unit.test_risk_rules import tick
 from traderia.config.loading import read_yaml
 from traderia.control.compliance import rules
-from traderia.control.compliance.rules import IntentFootprint
+from traderia.control.compliance.ports import BudgetAvailability, BudgetAvailabilityPort
+from traderia.control.compliance.rules import ComplianceSettings, IntentFootprint
 from traderia.core.contracts import (
     AssetClass,
     CheckResult,
     OrderType,
     PositionState,
     RateLimitPolicy,
+    RequestCategory,
     RiskDecision,
     RiskDecisionStatus,
     Side,
@@ -286,3 +288,89 @@ def test_the_approved_volume_fits_the_instrument(volume: str, passed: bool) -> N
     result = rules.check_volume(volume_lots=Decimal(volume), spec=XAU)
     assert result.rule_id == rules.RULE_VOLUME
     assert result.passed is passed
+
+
+# --- débits : port de lecture seule du budget partagé ---------------------------------------------------------------
+
+
+class FakeBudget:
+    """Port de lecture du budget partagé : aucune réservation, capacité restante par clé."""
+
+    def __init__(self, availability: BudgetAvailability | None) -> None:
+        self._availability = availability
+        self.calls: list[tuple[str, RequestCategory]] = []
+
+    def availability(self, account_ref: str, category: RequestCategory, at_utc: datetime) -> BudgetAvailability | None:
+        self.calls.append((account_ref, category))
+        return self._availability
+
+
+SETTINGS = ComplianceSettings()
+
+
+def test_settings_defaults_and_bounds() -> None:
+    assert SETTINGS.unknown_budget_retry_seconds == 5
+    assert SETTINGS.same_account_hedging_refused is True  # provisoire : refus par défaut
+    for bad in (0, 61):
+        with pytest.raises(ValueError, match="hors bornes"):
+            ComplianceSettings(unknown_budget_retry_seconds=bad)
+
+
+def test_the_port_is_read_only() -> None:
+    assert not hasattr(BudgetAvailabilityPort, "reserve")
+    assert isinstance(FakeBudget(None), BudgetAvailabilityPort)
+
+
+def test_capacity_left_on_every_key_passes() -> None:
+    budget = BudgetAvailability(remaining={"system:TRADE": 40, "account:xm-demo-a:TRADE": 3}, next_free_at=None)
+    result, not_before = rules.check_rate(availability=budget, now=NOW, settings=SETTINGS)
+    _passed(result, rules.RULE_RATE)
+    assert not_before is None
+
+
+def test_an_exhausted_key_delays_until_it_frees() -> None:
+    freed = NOW + timedelta(seconds=12)
+    budget = BudgetAvailability(remaining={"system:TRADE": 40, "account:xm-demo-a:TRADE": 0}, next_free_at=freed)
+    result, not_before = rules.check_rate(availability=budget, now=NOW, settings=SETTINGS)
+    _refused(result, rules.RULE_RATE)
+    assert not_before == freed
+
+
+def test_an_exhausted_key_without_a_free_time_delays_by_the_retry_setting() -> None:
+    budget = BudgetAvailability(remaining={"account:xm-demo-a:TRADE": 0}, next_free_at=None)
+    _, not_before = rules.check_rate(availability=budget, now=NOW, settings=SETTINGS)
+    assert not_before == NOW + timedelta(seconds=5)
+
+
+@pytest.mark.parametrize("availability", [None, BudgetAvailability(remaining={}, next_free_at=None)])
+def test_unknown_availability_delays_never_passes(availability: BudgetAvailability | None) -> None:
+    result, not_before = rules.check_rate(availability=availability, now=NOW, settings=SETTINGS)
+    _refused(result, rules.RULE_RATE)
+    assert "budget indisponible" in result.detail
+    assert not_before == NOW + timedelta(seconds=SETTINGS.unknown_budget_retry_seconds)
+
+
+def test_rate_is_the_only_delaying_rule() -> None:
+    assert frozenset({rules.RULE_RATE}) == rules.DELAYING_RULE_IDS
+
+
+# --- couverture dans un même compte (PROVISOIRE) --------------------------------------------------------------------
+
+
+def test_same_account_opposite_positions_are_refused_by_default() -> None:
+    i = intent()
+
+    def check(positions: tuple[PositionState, ...] | None, settings: ComplianceSettings = SETTINGS) -> CheckResult:
+        return rules.check_same_account_hedging(intent=i, positions=positions, settings=settings)
+
+    _passed(check(()), rules.RULE_SAME_ACCOUNT_HEDGING)
+    _passed(check((position(),)), rules.RULE_SAME_ACCOUNT_HEDGING)  # même côté : autre règle
+    _passed(check((position(side=Side.SELL, symbol="EURUSD"),)), rules.RULE_SAME_ACCOUNT_HEDGING)
+    opposite = (position(side=Side.SELL, profit=Decimal("4")),)
+    _refused(check(opposite), rules.RULE_SAME_ACCOUNT_HEDGING)
+    _refused(check(None), rules.RULE_SAME_ACCOUNT_HEDGING)
+    allowed = check(opposite, ComplianceSettings(same_account_hedging_refused=False))
+    _passed(allowed, rules.RULE_SAME_ACCOUNT_HEDGING)
+    assert "désactivée" in allowed.detail
+    assert rules.RULE_SAME_ACCOUNT_HEDGING in rules.ENTRY_RULE_IDS
+    assert rules.RULE_RATE in rules.ENTRY_RULE_IDS
