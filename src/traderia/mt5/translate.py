@@ -63,6 +63,7 @@ from traderia.core.ports import (
     DealEntryRaw,
     DealReasonRaw,
     DealTypeRaw,
+    TickColumns,
 )
 from traderia.core.provenance import OriginSource, ProvenanceError, operational_origin
 
@@ -269,6 +270,32 @@ def tick(
         volume=raw.volume,
         flags=raw.flags,
         data_origin=contract_origin(source, mode),
+    )
+
+
+def ticks(
+    columns: TickColumns,
+    *,
+    symbol: str,
+    source: OriginSource,
+    mode: TradingMode,
+    account_ref: str,
+    normalizer: TimestampNormalizer,
+) -> tuple[Tick, ...]:
+    """Ticks d'un intervalle, dans l'ordre de la source (le rang dans la milliseconde en dépend)."""
+    origin = contract_origin(source, mode)
+    return tuple(
+        Tick(
+            account_ref=account_ref,
+            symbol=symbol,
+            time_msc=columns.time_msc[i],
+            time_utc=normalizer.to_utc_msc(columns.time_msc[i]),
+            bid=columns.bid[i],
+            ask=columns.ask[i],
+            flags=columns.flags[i],
+            data_origin=origin,
+        )
+        for i in range(len(columns))
     )
 
 

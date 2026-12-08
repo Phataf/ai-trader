@@ -8,16 +8,26 @@ les tests en démo. Aucun compte réel n'est visé : la configuration n'admet qu
 
 ## Préalables (propriétaire)
 
-1. Terminal MT5 portable du compte installé à l'emplacement de la configuration
-   (`C:\TraderIA\terminals\xm-demo-a\terminal64.exe` dans l'exemple), connecté une première fois à la main au compte
-   de démo, bouton « Algo Trading » indifférent (aucun ordre n'est envoyé).
-2. `config/demo/accounts.yaml` copié de `accounts.example.yaml`, avec le numéro (`login`) et le nom exact du serveur
+1. Terminal MT5 du compte installé à l'emplacement de la configuration, connecté une première fois à la main au compte
+   de démo, bouton « Algo Trading » indifférent (aucun ordre n'est envoyé). Instance portable dédiée
+   (`C:\TraderIA\terminals\xm-demo-a\terminal64.exe`, `portable: true`) ; tant qu'elle n'est pas validée,
+   l'installation générique de MetaQuotes (`C:\Program Files\MetaTrader 5\terminal64.exe`, `portable: false`). Le
+   mot de passe investisseur (lecture seule) suffit : la vérification de session ne contrôle pas `trade_allowed`.
+2. **Serveurs MCP intégrés éteints** dans le terminal **et** dans MetaEditor (Outils > Options > MCP : décocher
+   « Enable internal server » ; assistant IA : « Trading » désactivé). Ils exposeraient le passage d'ordres hors de la
+   chaîne de contrôle. Tout test en démo échoue si quelque chose écoute sur `127.0.0.1:22345` ou `127.0.0.1:22346`
+   (précondition de `tests/demo/conftest.py`). Vérification manuelle :
+
+   ```powershell
+   Get-NetTCPConnection -State Listen -LocalPort 22345,22346 -ErrorAction SilentlyContinue
+   ```
+3. `config/demo/accounts.yaml` copié de `accounts.example.yaml`, avec le numéro (`login`) et le nom exact du serveur
    (`server`) du compte de démo, la devise et le levier attendus. Aucun mot de passe dans ce fichier.
    **Ce fichier est local au poste et au VPS, saisi par le propriétaire, et jamais commité** : le dépôt est public et
    un numéro de compte avec son serveur identifie le propriétaire, même sans secret. Il figure dans `.gitignore`
    (vérifié par `tests/unit/test_mt5_accounts_official.py`) ; seul `accounts.example.yaml`, aux valeurs fictives, est
    suivi. Ne recopier le numéro du compte dans aucun document, message ni journal.
-3. Mot de passe saisi par le propriétaire lui-même, saisie masquée :
+4. Mot de passe saisi par le propriétaire lui-même, saisie masquée :
 
    ```powershell
    uv run traderia vault set xm-demo-a.password

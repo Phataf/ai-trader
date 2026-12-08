@@ -34,6 +34,7 @@ class DemoAccountConfig(BaseModel):
     login: Annotated[int, Field(ge=0)]
     server: Annotated[str, Field(max_length=64)]
     terminal_path: Annotated[str, Field(min_length=1, max_length=260)]
+    portable: bool = False  # terminal installé en mode portable (données à côté de terminal64.exe)
     account_type: str
     expected_currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
     expected_leverage: Annotated[int, Field(gt=0)]

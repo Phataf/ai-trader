@@ -68,6 +68,12 @@ def test_connect_verifies_the_demo_account_and_serves_simulated_origin() -> None
     assert args["login"] == LOGIN and args["server"] == SERVER and args["password_received"]
     assert "password" not in args
     assert sim.calls[:3] == ["initialize", "account_info", "terminal_info"]
+    assert args["portable"] is False  # installation générique de MetaQuotes
+
+
+def test_a_portable_terminal_is_initialized_in_portable_mode() -> None:
+    _, sim, _ = connected(config=demo_config(portable=True))
+    assert sim.initialize_args[0]["portable"] is True
 
 
 def test_unconfigured_account_is_refused_before_initialize() -> None:

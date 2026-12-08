@@ -156,6 +156,7 @@ class SimulatedMt5:
                 "login": kwargs.get("login"),
                 "server": kwargs.get("server"),
                 "timeout": kwargs.get("timeout"),
+                "portable": kwargs.get("portable"),
                 "password_received": isinstance(password, str) and bool(password),
             }
         )
