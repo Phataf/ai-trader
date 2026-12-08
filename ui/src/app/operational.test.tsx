@@ -3,7 +3,7 @@
  * such — never mock data, never zero —, green only for a demonstrated state, priorities first, no command.
  * Responses below are typed by the generated API types; their provenance is `SIMULATED` (a simulation database).
  */
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type {
   AccountsResponse,
   EnvironmentResponse,
@@ -176,7 +176,25 @@ describe("operational overview", () => {
     serve({});
     await overview();
     expect(await screen.findAllByText(/API locale injoignable/, {}, { timeout: 5000 })).not.toHaveLength(0);
-    expect(screen.getAllByText(/ni maquette, ni zéro/).length).toBeGreaterThanOrEqual(4);
+    // One banner in the priorities instead of four identical lines…
+    const priorities = screen.getByRole("region", { name: "À surveiller en premier" });
+    expect(within(priorities).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(priorities).getByRole("alert").textContent).toMatch(/Aucune des quatre lectures/);
+    expect(screen.getAllByText(/ni par zéro/)).toHaveLength(1);
+    expect(screen.queryByText(/Lecture impossible/)).toBeNull();
+    // …while every section keeps its own unavailable state.
+    for (const name of [
+      "Protections",
+      "Environnement",
+      "Services",
+      "Intégrité des journaux",
+      "Files de messages",
+    ]) {
+      expect(within(screen.getByRole("region", { name })).getByText(/API locale injoignable/)).toBeTruthy();
+    }
+    expect(
+      within(screen.getByRole("region", { name: "Comptes de démo" })).getByText(/API locale injoignable/),
+    ).toBeTruthy();
     expect(screen.queryByText(/Maquette — données fictives/)).toBeNull();
     expect(screen.queryByText(/Trader A/)).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
@@ -241,6 +259,49 @@ describe("operational overview", () => {
     expect(within(queues).queryByText(/Une file à zéro a été lue/)).toBeNull();
   });
 
+  it("keeps a partial failure per section, with its own alert", async () => {
+    const bodies = healthy();
+    delete bodies.services;
+    serve(bodies);
+    await overview();
+    const services_ = await screen.findByRole("region", { name: "Services" }, { timeout: 5000 });
+    expect(within(services_).getByRole("alert").textContent).toMatch(/ni maquette, ni zéro/);
+    expect(screen.getByText(/Lecture impossible : Services/)).toBeTruthy();
+    expect(screen.queryByText(/Aucune des quatre lectures/)).toBeNull();
+  });
+
+  it("names services that are not deployed, in one priority line, never as running or stopped", async () => {
+    const body = services([{}, { availability: "NOT_DEPLOYED", reported_status: null, heartbeat_at: null }]);
+    const absent = body.services.at(1);
+    if (absent) body.services.push({ ...absent, service: "tia_models" });
+    serve({ ...healthy(), services: body });
+    await overview();
+    const priorities = await screen.findByRole(
+      "region",
+      { name: "À surveiller en premier" },
+      { timeout: 5000 },
+    );
+    const line = await within(priorities).findByText(/Services non déployés/);
+    expect(line.textContent).toMatch(/Contrôle, Passerelle de modèles/);
+    expect(within(priorities).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(screen.getByRole("region", { name: "Services" })).getAllByText("En marche")).toHaveLength(
+      1,
+    );
+  });
+
+  it("shows a chain too long to check as not demonstrated, never as verified", async () => {
+    const body = integrity();
+    const [chain] = body.chains;
+    if (!chain) throw new Error("sample without chain");
+    serve({ ...healthy(), integrity: { ...body, chains: [{ ...chain, state: "TOO_LONG" }] } });
+    await overview();
+    const chains = await screen.findByRole("region", { name: "Intégrité des journaux" }, { timeout: 5000 });
+    await within(chains).findByText("Trop longue : non démontrée");
+    expect(within(chains).queryByText("Vérifiée")).toBeNull();
+    const priorities = screen.getByRole("region", { name: "À surveiller en premier" });
+    expect(within(priorities).getByText(/Chaîne tia\.audit_events non démontrée/)).toBeTruthy();
+  });
+
   it("offers no emergency-stop command", async () => {
     serve(healthy());
     await overview();
@@ -255,6 +316,76 @@ describe("operational overview", () => {
     serve(healthy());
     const { container } = renderApp("/", operationalDataSource);
     await screen.findAllByText("En marche", {}, { timeout: 5000 });
+    expect(await axeViolations(container)).toEqual([]);
+  }, 20_000);
+});
+
+describe("operational overview on a phone", () => {
+  beforeEach(() => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          matches: query.includes("max-width: 767px") || query.includes("max-width: 720px"),
+          media: query,
+          onchange: null,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+          addListener: () => undefined,
+          removeListener: () => undefined,
+          dispatchEvent: () => false,
+        }) as MediaQueryList,
+    );
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("folds quiet sections to a one-line state and keeps protections open", async () => {
+    serve(healthy());
+    await overview();
+    const services_ = await screen.findByRole("region", { name: "Services" }, { timeout: 5000 });
+    const toggle = await within(services_).findByRole("button", { name: "Services" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(within(services_).getByText("2 en marche sur 2")).toBeTruthy();
+    expect(
+      within(screen.getByRole("region", { name: "Files de messages" })).getByText(
+        "2 prêts · 0 en lettres mortes",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByRole("region", { name: "Intégrité des journaux" })).getByText("1 vérifiée sur 1"),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByRole("region", { name: "Comptes de démo" })).getByText(
+        "1 photographie à jour sur 1",
+      ),
+    ).toBeTruthy();
+    const protections = screen.getByRole("region", { name: "Protections" });
+    expect(within(protections).queryByRole("button")).toBeNull();
+    expect(within(protections).getByText("Inactif")).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(within(services_).getAllByText("En marche")).toHaveLength(2);
+  });
+
+  it("opens a section that needs a look", async () => {
+    serve({ ...healthy(), integrity: integrity({ dead: 3 }) });
+    await overview();
+    const queues = await screen.findByRole("region", { name: "Files de messages" }, { timeout: 5000 });
+    await waitFor(() =>
+      expect(
+        within(queues).getByRole("button", { name: "Files de messages" }).getAttribute("aria-expanded"),
+      ).toBe("true"),
+    );
+    expect(within(queues).getByText("control.intents")).toBeTruthy();
+    const chains = screen.getByRole("region", { name: "Intégrité des journaux" });
+    expect(within(chains).getByRole("button").getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("has no detectable accessibility violation when folded", async () => {
+    serve(healthy());
+    const { container } = renderApp("/", operationalDataSource);
+    await screen.findByText("2 en marche sur 2", {}, { timeout: 5000 });
     expect(await axeViolations(container)).toEqual([]);
   }, 20_000);
 });

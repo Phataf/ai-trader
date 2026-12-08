@@ -8,10 +8,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-4-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-interface` |
-| Branche en cours | `lot4/jalon-4.2`, empilée sur `lot4/ux-4.1-ajustements` (PR n°32) pour éviter les conflits sur la vue d'ensemble ; poussée à l'ouverture de sa PR |
-| PR en cours | n°32 (`lot4/ux-4.1-ajustements`, ajustements UX/UI après la revue visuelle et durcissement du contrôle navigateur) : CI 5/5 verte, en attente du propriétaire. PR du 4.2 à ouvrir sur `main`, après la n°32. Aucune fusion par la session |
-| Jalon en cours | 4.2 API locale en lecture seule — **première tranche réelle livrée** (services, intégrité, protections, comptes → vue d'ensemble) ; migration 0009 provisoire (`tia.queue_summary`) |
-| Prochain point d'arrêt | Revue de la PR du 4.2 par le propriétaire et Principal ; rebasage de la 0009 sur la 0008 (PR n°33, chantier 3) dès sa fusion, puis `integration-pg` vert sur l'état rebasé ; tranche suivante : risques et incidents |
+| Branche en cours | `lot4/sante-mobile`, rebasée sur `main` 67cfbe8 : replis sur téléphone, bandeau unique, services non déployés nommés, secret `tia_ui` généré exigé, recette locale réelle. Publication autorisée par le propriétaire le 2026-12-08, après rebase, tests et revue |
+| PR en cours | n°38 (jalon 4.2) **fusionnée par le propriétaire** le 2026-12-08 à 17:33 UTC (`9200de3`), après revue et CI 5/5 sur `ce0a5e6`. PR de `lot4/sante-mobile` : à ouvrir. Toute branche future n'est publiée qu'avec l'accord explicite du propriétaire |
+| Jalon en cours | 4.2 API locale en lecture seule : **première tranche réelle livrée** (services, intégrité, protections, comptes → vue d'ensemble) ; migration 0009 (`tia.queue_summary`, `down_revision` 0008) |
+| Prochain point d'arrêt | Fusion de la n°38 par le propriétaire ; application de la 0009 à `traderia_dev` par la coordination ; saisie de `db.tia-ui` par le propriétaire ; puis la recette locale réelle (`docs/ui/recette-locale-reelle.md`), exécutée par le propriétaire. Tranche suivante : risques et incidents |
 
 ## Fait
 
@@ -48,6 +48,31 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
     - aucun cache persistant.
   - **Contrôle navigateur du mode opérationnel** (`npm run check:browser:operational`), ajouté au job CI `ui`.
   - **Documentation** : `docs/ui/api-locale.md`.
+  - Rebasage sur `main` après la fusion des n°32 et n°33 : `down_revision` de la 0009 posé à `"0008"` ; constantes
+    0009 ajoutées après le bloc 0008 de `roles.py` ; tête épinglée à `0009` dans `test_pg_schema` et `test_pg_backup`.
+    La vue lit `ALL_SERVICE_ROLES`, `tia_models` compris.
+  - CI d'abord rouge sur la n°38 : trois tests de `test_model_budgets.py` (chantier 3) supposaient que 0008 était la
+    tête. Correction autorisée par Principal pour ce seul fichier (`ce0a5e6`) : une cible `"0008"` explicite, sans
+    toucher aux assertions. Leçon : avant d'annoncer une PR qui change la tête, lancer toute la suite d'intégration
+    (sous créneau, ou par la CI), pas seulement les fichiers touchés.
+- 2026-12-08, suites du 4.2 (branche `lot4/sante-mobile`, locale) :
+  - **téléphone** : les blocs Services, Intégrité, Files et Comptes se replient sur une ligne d'état, par exemple
+    « 3 en marche sur 7 · 2 non déployés ». Ils s'ouvrent seuls quand leurs données demandent l'attention.
+    Protections, Environnement et lectures en échec ne se replient jamais ;
+  - **API injoignable** : un bandeau unique remplace les quatre lignes « Lecture impossible », et chaque bloc garde son
+    état ;
+  - **services non déployés** nommés sur une seule ligne de priorité, `tia_models` (« Passerelle de modèles »)
+    compris ;
+  - **secret `tia_ui`** : la revue de Principal (point 1) a d'abord donné un refus sous 6 caractères. Le propriétaire a
+    ensuite décidé, le 2026-12-08, de ne pas s'en tenir à ce seuil. Le secret est désormais **généré**
+    (`traderia db secrets-init`, 32 octets aléatoires), jamais saisi à la main. Au démarrage, l'API refuse, avant toute
+    connexion, un secret de moins de 32 caractères ou de moins de 16 caractères distincts. La non-divulgation ne
+    dépend ni de cette longueur ni du filtre des journaux : des tests le prouvent avec une erreur de pilote qui cite
+    l'URL complète, secret compris, le filtre ignorant la valeur ;
+  - **chaîne `TOO_LONG`** : un test confirme l'affichage « non démontrée », jamais vert (point 2 de la revue) ;
+  - **recette locale réelle** : `docs/ui/recette-locale-reelle.md`. Elle couvre les prérequis, le secret, le
+    démarrage, les quatre lectures, la non-divulgation, la fraîcheur, les refus, l'interface sur la vraie base, la
+    panne de l'API et les captures expurgées.
 
 - 2026-12-07, jalon 4.1 : application `ui/` (React 19, TypeScript strict, Vite 8, PWA), port de lecture
   `DataSource` sans écriture et source fictive `SIMULATED` à horloge figée, types générés depuis `schemas/`,
@@ -105,6 +130,23 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   ZIP de la galerie demandée, hors dépôt, limitée aux captures fictives et à leur page. Le 4.2 commence après la
   validation visuelle, une CI verte et la fusion manuelle de la n°24. Aucun binaire d'`impeccable`, aucune fusion
   automatique.
+- 2026-12-08 : 4.2 validé (revue favorable des huit captures, puis des neuf captures du repli mobile et du bandeau).
+  - **Fusion et migration** : la n°38 est fusionnée à la main après revue et CI sur le SHA final. La 0009 n'est
+    appliquée à `traderia_dev` que par Principal.
+  - **Publication** : celle de `lot4/sante-mobile` est autorisée après rebase, tests et revue. Toute branche future
+    demande un accord spécifique du propriétaire.
+  - **Secret `tia_ui`** : ne pas s'en tenir au seuil de 6 caractères. Il est généré fort et aléatoire, et la
+    non-divulgation est garantie indépendamment de sa longueur.
+  - **Recette locale réelle, prioritaire** après l'application de la 0009 et la fourniture de `db.tia-ui` selon la
+    procédure du propriétaire. Elle porte sur :
+    - les quatre GET ;
+    - la provenance, la fraîcheur et les droits ;
+    - les refus, la panne de l'API et l'absence de données sensibles ;
+    - des captures expurgées.
+  - **Aucun accès à la vraie base** hors procédure.
+  - **Ensuite** : les risques et incidents, puis les autres écrans selon la feuille de route.
+  - **Sécurité réseau et commandes** : l'API reste exclusivement en boucle locale avant l'authentification ; aucune
+    commande d'exécution, aucune exposition réseau.
 
 ## Conditions de lancement (coordination, 2026-12-07)
 
@@ -163,6 +205,21 @@ La pause est levée : les points « à faire ensuite » ci-dessus sont réalisé
 
 ## Résultats de tests réellement exécutés
 
+- 2026-12-08, rebasage du 4.2 et suites :
+  - Intégration, créneau PostgreSQL de Principal (12:39 à 12:47 UTC, bases jetables), sur l'état rebasé :
+    `test_pg_queue_summary`, `test_pg_schema` et `test_pg_backup` donnent **68 passés en 87 s**. Créneau libéré à
+    12:42:28.
+  - `pytest -m "not demo and not integration"` : **1869 passés, 1 ignoré**. ruff, format, mypy strict (298 fichiers)
+    et lint-imports 12/12 sont verts ; les schémas sont à jour.
+  - CI de la n°38 :
+    - d'abord **4 échecs** dans `test_model_budgets.py` (integration-pg, quality ubuntu et windows), tête épinglée à
+      0008 ;
+    - après `ce0a5e6` : **5/5 verts**.
+  - Branche `lot4/sante-mobile` :
+    - `npm run check` vert, **129 tests Vitest** ; entrée 71,7 kB gzip, JavaScript total 315,8 kB, CSS 17,6 kB ;
+    - `check:browser:operational` ok en 29 s, avec le repli à 375 px vérifié (état conservé, page raccourcie, axe et
+      débordement) ;
+    - `test_api_serve` : 41 passés ; `test_api_app` : 70 passés.
 - 2026-12-08, jalon 4.2 :
   - Python, suite complète `pytest -m "not demo"` : **1890 passés, 1 ignoré** (sous Windows) en 8 min 17 s.
     - Lancée par erreur sans créneau PostgreSQL ; Principal a accordé le créneau après coup.
