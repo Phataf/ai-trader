@@ -35,6 +35,9 @@ from traderia.core.ids import order_comment, uuid7
 from traderia.core.safety import RealTradingLockedError, ensure_real_trading_unlocked
 
 CLOCK_SKEW: Final = timedelta(seconds=2)
+# Hypothèse nommée (docs/runbook/xm-facts.md) : un écart d'exécution de 20 points suffit sur les symboles pilotes
+# sans refuser à tort les ordres. PROVISOIRE, à mesurer en démo avec la passerelle (jalon 1.7).
+DEVIATION_HYPOTHESIS: Final = "H-XM-EXEC-DEVIATION"
 
 
 class CommandRefusedError(Exception):
@@ -43,11 +46,12 @@ class CommandRefusedError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class CommandSettings:
-    """Réglages bornés. ``max_deviation_points`` est provisoire, à mesurer en démo avec la passerelle (jalon 1.7)."""
+    """Réglages bornés. ``max_deviation_points`` est PROVISOIRE (hypothèse ``H-XM-EXEC-DEVIATION``), à mesurer en
+    démo avec la passerelle (jalon 1.7)."""
 
     command_ttl_seconds: int = 30
     decision_max_age_seconds: int = 60  # aligné sur la proposition de l'ADR 0039
-    max_deviation_points: int = 20
+    max_deviation_points: int = 20  # PROVISOIRE : DEVIATION_HYPOTHESIS
 
     def __post_init__(self) -> None:
         bounds = {
