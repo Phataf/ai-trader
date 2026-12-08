@@ -8,10 +8,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-1-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-lot1` |
-| Branche en cours | `lot1/jalon-1.5` (`fc213b9` et suivants, sur `c24b6ea`, non poussée) ; `lot1/migration-0004` (`b3df793`, `644c161`, sur `c24b6ea`, non poussée) |
-| PR en cours | Aucune ouverte : les deux branches attendent l'accord de la coordination pour être poussées. Aucune fusion par le chantier |
-| Jalon en cours | 1.5 Collecte des données XM : magasin, collecte, garde de disque et migration 0004 faits sur le FakeBroker et les bases de simulation ; aucune connexion XM encore. Jalon 1.4 : **non validé** tant que les essais sur le véritable terminal n'ont pas eu lieu |
-| Prochain point d'arrêt | (1) **feu vert explicite de la coordination**, citant le propriétaire, avant la première connexion en lecture seule au compte A (Hedge) ; (2) accord de la coordination pour pousser les branches et ouvrir les PR ; (3) aucune collecte intensive avant la validation des protections de provenance et des migrations ; comptes B et C inactifs |
+| Branche en cours | `lot1/jalon-1.5`, rebasée sur `main` `d7c780a` (non poussée) ; `lot1/migration-0004` (migration renumérotée `0007`), rebasée sur `d7c780a` et poussée |
+| PR en cours | PR n°27 (migration `0007`, budgets de requêtes du courtier), ouverte le 2026-12-08, fusion par le propriétaire ; PR du jalon 1.5 après la suite complète sur l'état rebasé et l'accord de la coordination |
+| Jalon en cours | 1.5 Collecte des données XM : magasin, collecte, garde de disque et migration `0007` faits sur le FakeBroker et des bases filles jetables ; aucune connexion XM encore. Jalon 1.4 : **non validé** tant que les essais sur le véritable terminal n'ont pas eu lieu |
+| Prochain point d'arrêt | (1) **feu vert explicite de la coordination** (ports MCP, coffre-fort, configuration locale) avant la première connexion au compte A (Hedge) : d'abord la **seule lecture bornée** (`test_mt5_readonly`, puis horodatage) ; le relevé détaillé des instruments pilotes après validation de cette étape ; aucun ordre, aucun `order_check` ; (2) aucune collecte intensive avant la validation des protections de provenance et des migrations ; comptes B et C inactifs |
 
 ## Décisions du propriétaire du 2026-12-07 (validation du plan du jalon 1.5 ; MetaTrader 5 installé)
 
@@ -71,14 +71,21 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 - Garde des serveurs MCP de MetaTrader (ports 22345 et 22346) dans les tests de démo ; option `portable` du compte.
 - Relevé en lecture seule des caractéristiques XM préparé (`tests/demo/test_mt5_facts.py`), **non lancé**.
 
-## Migration 0004 (branche `lot1/migration-0004`)
+## Migration 0007 (numéro provisoire 0004 ; branche `lot1/migration-0004`, PR n°27)
 
-- Tables `tia.broker_budget_ceilings`, `tia.connector_leases` (jeton de génération), `tia.broker_budget_reservations`
-  (ajout seul, horloge de la base) ; fonctions SECURITY DEFINER (bail, réservation ; écriture des plafonds et purge ≥ 24 h par `tia_ops`) ;
-  verrous consultatifs préfixés `broker:` ; `PgSharedBudget` refuse si le budget partagé est indisponible
-  (`SharedBudgetUnavailableError`, codes de raison seulement dans les journaux).
-- Numérotation : `0004` sur `0003` ; si la 0006 du chantier 2 arrive d'abord, la seconde fusionnée se rebase et se
-  renumérote, une seule tête.
+- Tables `tia.broker_budget_ceilings`, `tia.broker_budget_ceiling_history` (ajout seul pour tous, empreinte de
+  `config/compliance.yaml`), `tia.connector_leases` (jeton de génération), `tia.broker_budget_reservations` (ajout
+  seul, horloge de la base, références bornées) ; fonctions SECURITY DEFINER (bail et réservation par `tia_exec` ;
+  plafonds et purge ≥ 24 h par `tia_ops`), `search_path = pg_catalog, tia, pg_temp`, aucun `EXECUTE` pour `PUBLIC` ;
+  au plus 16 clés par réservation ; verrous consultatifs préfixés `broker:` ; `PgSharedBudget` refuse si le budget
+  partagé est indisponible (`SharedBudgetUnavailableError`, codes de raison seulement dans les journaux).
+- Remplacement des droits directs d'écriture des plafonds par une fonction : validé par le propriétaire le
+  2026-12-08 sous réserve de la revue de sécurité de la coordination ; revue faite, points 1 à 5 intégrés (historique
+  des plafonds, test de catalogue de toutes les fonctions `SECURITY DEFINER` de `tia` et `lab`, matrice des rôles par
+  `tests/pg_support.service_roles`, `pg_temp` en dernier, entrées bornées, propriétaire tiré de `roles`).
+- Numérotation définitive `0007` sur `0006` (ordre d'arrivée sur `main` ; `0004` et `0005` restent inutilisés).
+  Épingles de tête à `0007` ; `test_lab_visibility` (chantier 2) vise `0006` explicitement (2 lignes, accord de la
+  coordination).
 
 ## Essais réellement exécutés (2026-12-07)
 
@@ -90,6 +97,16 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   `set_broker_budget_ceiling` (test de sécurité inchangé). Ensuite : intégration 208/208, ruff, mypy, lint-imports
   propres.
 - Aucune connexion à XM, aucun ordre, aucune collecte.
+
+## Essais réellement exécutés (2026-12-08)
+
+- `lot1/migration-0004` rebasée (`0007`), bases filles jetables : suite complète `-m "not demo"` 1682 réussis,
+  1 ignoré, 1 échec intermittent hors chantier (`test_lab_visibility::test_a_live_read_during_an_open_transaction_
+  equals_its_later_replay`, 1 échec sur 3 même seul : temporisation du test trop juste ; signalé à la coordination) ;
+  `test_pg_budget` 38 réussis après la dernière modification ; ruff, mypy strict (239 fichiers), lint-imports propres.
+- `lot1/jalon-1.5` rebasée : nouveau test d'intégration `tests/integration/test_collect_startup.py` (type de la base,
+  marqueur de la racine Parquet et provenance de la source concordants, bases filles `SIMULATION` et `OPERATIONAL`) :
+  réussi.
 
 ## Reporté (noté, non fait)
 

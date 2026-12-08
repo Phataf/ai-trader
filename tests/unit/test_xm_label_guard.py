@@ -37,6 +37,7 @@ ALLOWED: dict[str, str] = {
     "demo/test_mt5_readonly.py": "terminal de démo réel (jamais en CI)",
     "unit/test_provenance_receipt.py": "reçu de provenance XM : un reçu fabriqué ou une étiquette ne prouvent rien",
     "unit/test_market_store_receipts.py": "ligne XM sans reçu valide jamais écrite dans le magasin (jalon 1.5)",
+    "integration/test_collect_startup.py": "démarrage de la collecte selon le type d'une vraie base (jalon 1.5)",
 }
 
 
