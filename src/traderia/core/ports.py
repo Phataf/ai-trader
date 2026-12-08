@@ -11,13 +11,18 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from enum import IntEnum, StrEnum
-from typing import Final, Protocol
+from typing import TYPE_CHECKING, Final, Protocol
 from uuid import UUID
 
 from .contracts.enums import AssetClass, DataOrigin, Side, StrategyHorizon
 from .contracts.lab import Claim, KnowledgeEntry, RegimeScope, RegimeState, knowledge_as_of
 from .contracts.market import Timeframe
 from .contracts.models import ModelRequest, ModelResponse
+
+if TYPE_CHECKING:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+    from .status_journal import VerifiedStatus
 
 SECRET_NAME_PATTERN: Final = re.compile(r"^[a-z0-9][a-z0-9.\-]{2,80}$")
 """Nom d'une entrée du coffre-fort : ``<portée>.<nom>``, par exemple ``xm-demo-a.password``, ``hmac.order-2026-12``."""
@@ -872,6 +877,17 @@ class LabReadUnavailableError(RuntimeError):
     """Lecture du laboratoire impossible à prouver complète : la preuve de visibilité de l'implémentation (barrière
     de validation de la lecture PostgreSQL) n'a pas pu être établie dans le délai. Échec fermé : rien n'est rendu,
     l'appelant traite la mémoire comme indisponible et réessaie plus tard."""
+
+
+class StatusJournalPort(Protocol):
+    """Lecture vérifiée du statut d'une version de stratégie (ADR 0036, points 6 et 9) : seule source d'un statut pour
+    un consommateur (Risk Engine). Le résultat vient de ``traderia.core.status_journal.verify_status_journal`` ;
+    ``VerifiedStatus.degraded`` bloque toute nouvelle entrée. Les clés acceptées sont fournies par le consommateur
+    (clés publiques ``owner-*`` de ``config/keys``), jamais lues dans le registre."""
+
+    def verified_status(
+        self, strategy_id: str, version: str, public_keys: Mapping[str, Ed25519PublicKey]
+    ) -> VerifiedStatus: ...
 
 
 class LabReadPort(Protocol):
