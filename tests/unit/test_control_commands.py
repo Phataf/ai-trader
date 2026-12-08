@@ -7,15 +7,19 @@ test seulement). Tout écart lève ``CommandRefusedError`` : aucune commande, do
 
 from __future__ import annotations
 
+import secrets
+import typing
 from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 
-from tests.factories import HMAC_KEY, HMAC_KEY_ID, NOW, intent
+from tests.factories import HMAC_KEY_ID, NOW, intent
 from tests.unit.test_compliance_rules import risk
+from traderia.control import commands
 from traderia.control.commands import (
     AccountBinding,
     CommandRefusedError,
@@ -36,7 +40,9 @@ from traderia.core.ids import order_comment
 from traderia.core.signing import SignatureError
 
 COMMAND_ID = UUID("01890000-0000-7000-8000-0000000000c1")
-RING = HmacKeyRing(HMAC_KEY_ID, {HMAC_KEY_ID: HMAC_KEY})
+# Clés de test tirées au hasard à chaque exécution : aucune clé littérale ni fichier de clé dans le dépôt.
+RING = HmacKeyRing(HMAC_KEY_ID, {HMAC_KEY_ID: secrets.token_bytes(32)})
+SRC = Path(__file__).resolve().parents[2] / "src" / "traderia"
 BINDING = AccountBinding(
     account_ref="xm-demo-a",
     mode=TradingMode.DEMO,
@@ -77,7 +83,8 @@ def assemble(i: TradeIntent, **over: Any) -> Any:
 def test_settings_defaults_and_bounds() -> None:
     assert SETTINGS.command_ttl_seconds == 30
     assert SETTINGS.decision_max_age_seconds == 60
-    assert SETTINGS.max_deviation_points == 20
+    assert SETTINGS.max_deviation_points == 20  # PROVISOIRE
+    assert commands.DEVIATION_HYPOTHESIS == "H-XM-EXEC-DEVIATION"
     for bad in (
         {"command_ttl_seconds": 0},
         {"command_ttl_seconds": 301},
@@ -227,7 +234,26 @@ def test_real_mode_stays_locked_even_with_matching_bindings() -> None:
 
 
 def test_only_the_active_key_signs() -> None:
-    other = HmacKeyRing("order-hmac-2027-01", {"order-hmac-2027-01": b"z" * 32, HMAC_KEY_ID: HMAC_KEY})
+    other = HmacKeyRing(
+        "order-hmac-2027-01",
+        {"order-hmac-2027-01": secrets.token_bytes(32), HMAC_KEY_ID: secrets.token_bytes(32)},
+    )
     command = assemble(intent(), keyring=other)
     assert command.key_id == "order-hmac-2027-01"
     other.verify(command)
+
+
+def test_no_production_code_signs_with_a_key_not_loaded_through_control_keys() -> None:
+    """Seul le trousseau de ``control/keys`` (clés tirées du coffre-fort) appelle la signature et la vérification
+    HMAC ; l'assemblage n'accepte qu'un ``HmacKeyRing``, jamais des octets de clé."""
+    allowed = {SRC / "core" / "signing.py", SRC / "control" / "keys.py"}
+    callers = sorted(
+        path.relative_to(SRC).as_posix()
+        for path in SRC.rglob("*.py")
+        if path not in allowed
+        and ("hmac_sign(" in (text := path.read_text(encoding="utf-8")) or "hmac_verify(" in text)
+    )
+    assert not callers, f"signature HMAC hors du trousseau : {callers}"
+    hints = typing.get_type_hints(assemble_order_command)
+    assert hints["keyring"] is HmacKeyRing
+    assert not any(hint is bytes for hint in hints.values())
