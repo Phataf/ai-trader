@@ -13,6 +13,7 @@ from decimal import Decimal
 from typing import Final
 from uuid import UUID
 
+from traderia.control.compliance.ports import BudgetAvailability
 from traderia.core.contracts import (
     CheckResult,
     FillingMode,
@@ -39,6 +40,8 @@ RULE_TRADE_MODE: Final = "compliance.symbol.trade_mode"
 RULE_STOPS_LEVEL: Final = "compliance.symbol.stops_level"
 RULE_FILLING: Final = "compliance.symbol.filling"
 RULE_VOLUME: Final = "compliance.symbol.volume"
+RULE_RATE: Final = "compliance.rate"
+RULE_SAME_ACCOUNT_HEDGING: Final = "compliance.same_account_hedging"  # PROVISOIRE : décision du propriétaire attendue
 
 ENTRY_RULE_IDS: Final = (
     RULE_RISK_DECISION,
@@ -50,7 +53,11 @@ ENTRY_RULE_IDS: Final = (
     RULE_STOPS_LEVEL,
     RULE_FILLING,
     RULE_VOLUME,
+    RULE_RATE,
+    RULE_SAME_ACCOUNT_HEDGING,
 )
+# Règles dont l'échec diffère l'intention (DELAYED) au lieu de la refuser.
+DELAYING_RULE_IDS: Final = frozenset({RULE_RATE})
 
 # Garde de chaque pratique interdite de config/compliance.yaml : une règle nommée, ou une garantie structurelle.
 PRACTICE_GUARDS: Final = {
@@ -69,6 +76,21 @@ PRACTICE_GUARDS: Final = {
 STOPS_LEVEL_ZERO_HYPOTHESIS: Final = "H-XM-LIM-STOPS-ZERO"
 TRADE_MODE_DISABLED, TRADE_MODE_LONG_ONLY, TRADE_MODE_SHORT_ONLY, TRADE_MODE_CLOSE_ONLY, TRADE_MODE_FULL = range(5)
 MARKET_FILLINGS: Final = frozenset({FillingMode.FOK, FillingMode.IOC})
+
+
+@dataclass(frozen=True, slots=True)
+class ComplianceSettings:
+    """Réglages bornés du Compliance Engine.
+
+    ``same_account_hedging_refused`` est PROVISOIRE : la couverture dans un même compte n'est pas encore une pratique
+    interdite de ``config/compliance.yaml`` ; le refus est le défaut prudent jusqu'à la décision du propriétaire."""
+
+    unknown_budget_retry_seconds: int = 5
+    same_account_hedging_refused: bool = True
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.unknown_budget_retry_seconds <= 60:
+            raise ValueError(f"unknown_budget_retry_seconds={self.unknown_budget_retry_seconds} hors bornes [1, 60]")
 
 
 def _ok(rule_id: str, detail: str = "") -> CheckResult:
@@ -251,3 +273,39 @@ def check_volume(*, volume_lots: Decimal, spec: SymbolSpec) -> CheckResult:
     if not spec.volume_min <= volume_lots <= spec.volume_max:
         return _no(RULE_VOLUME, "volume hors des bornes du symbole")
     return _ok(RULE_VOLUME)
+
+
+# --- débits (lecture seule du budget partagé) -----------------------------------------------------------------------
+
+
+def check_rate(
+    *, availability: BudgetAvailability | None, now: datetime, settings: ComplianceSettings
+) -> tuple[CheckResult, datetime | None]:
+    """Différer quand le prochain appel dépasserait une clé, ou quand le budget est inconnu (jamais de passage sur un
+    budget inconnu : « budget indisponible = aucun appel »). Rend le résultat et ``not_before``."""
+    retry = now + timedelta(seconds=settings.unknown_budget_retry_seconds)
+    if availability is None or not availability.remaining:
+        return _no(RULE_RATE, "budget indisponible : aucun appel, intention différée"), retry
+    exhausted = sorted(key for key, left in availability.remaining.items() if left <= 0)
+    if exhausted:
+        free_at = availability.next_free_at
+        not_before = free_at if free_at is not None and free_at > now else retry
+        return _no(RULE_RATE, f"plafond atteint : {', '.join(exhausted)}"), not_before
+    return _ok(RULE_RATE), None
+
+
+# --- couverture dans un même compte (PROVISOIRE) --------------------------------------------------------------------
+
+
+def check_same_account_hedging(
+    *, intent: TradeIntent, positions: Iterable[PositionState] | None, settings: ComplianceSettings
+) -> CheckResult:
+    """Position opposée sur le même symbole dans le même compte : refusée par défaut (PROVISOIRE)."""
+    if not settings.same_account_hedging_refused:
+        return _ok(RULE_SAME_ACCOUNT_HEDGING, "règle désactivée par réglage (décision du propriétaire)")
+    if positions is None:
+        return _no(RULE_SAME_ACCOUNT_HEDGING, "positions du compte indisponibles")
+    for held in positions:
+        if held.symbol == intent.symbol and held.side is not intent.side:
+            return _no(RULE_SAME_ACCOUNT_HEDGING, "position opposée dans le même compte (règle provisoire)")
+    return _ok(RULE_SAME_ACCOUNT_HEDGING)
