@@ -67,7 +67,9 @@ from traderia.lab.registry.store import insert_row
 
 pytestmark = pytest.mark.integration
 
-T0 = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
+# Horloge des tests : instant d'import, à la seconde. Une expérience est enregistrée à l'heure courante (migration
+# 0010 : registered_at à 5 minutes au plus de recorded_at, posé par la base) ; exécutions et résultats suivent T0.
+T0 = datetime.now(UTC).replace(microsecond=0)
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 SHA = "e" * 64
 SEGMENT = (datetime(2025, 6, 1, tzinfo=UTC), datetime(2025, 9, 1, tzinfo=UTC))
@@ -140,8 +142,14 @@ class Lab:
         registry.declare_equivalence(equivalence("ext-public-feed", "EURUSD", "fx:EUR/USD"))
 
     def experiment(self, claim: str = "MARKET", **over: Any) -> ExperimentSpec:
-        # une famille par expérience par défaut : une famille est fermée après une confirmation (jalon 2.4)
-        data = {"datasets": (ref_of(self.data),), "claim": claim, "family": f"fam-{uuid4().hex[:12]}", **over}
+        data = {
+            "datasets": (ref_of(self.data),),
+            "claim": claim,
+            "family": f"fam-{uuid4().hex[:12]}",  # une famille par expérience : fermée après une confirmation (2.4)
+            "registered_at": datetime.now(UTC),  # horodatage proche de celui de la base (0010)
+            "futility_rule": "none",  # grammaire version 1 en vigueur depuis le 2026-12-08
+            **over,
+        }
         spec = ExperimentSpec.model_validate(spec_data(**data))
         return self.registry.register_experiment(spec)
 
@@ -942,7 +950,7 @@ def test_confirmed_market_knowledge_and_validated_regimes_need_a_supported_verif
     supported = concluded(world, "SUPPORTED")
     # NOT_APPLICABLE sur des coûts déclarés : rien n'a été jugé, ce n'est jamais une preuve (jalon 2.4)
     unjudged = concluded(world, "SUPPORTED", execution_prudence="NOT_APPLICABLE", execution_costs="DECLARED")
-    at = T0 + timedelta(hours=3)
+    at = T0  # updated_at <= recorded_at (0002) : jamais dans le futur de la base
 
     def entry(*cited: ExperimentSpec) -> Any:
         ids = tuple(spec.experiment_id for spec in cited)
