@@ -1,6 +1,124 @@
 {
+  "$defs": {
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "LicenceRights": {
+      "additionalProperties": false,
+      "description": "Droits d'usage d'une source, vérifiés avant chaque usage. Refus par défaut : un droit non établi vaut faux, et\ntout droit accordé cite sa preuve (article des conditions, contrat, courriel) et la date de lecture.",
+      "properties": {
+        "ai_transmission": {
+          "default": false,
+          "title": "Ai Transmission",
+          "type": "boolean"
+        },
+        "algorithmic_use": {
+          "default": false,
+          "title": "Algorithmic Use",
+          "type": "boolean"
+        },
+        "automated_collection": {
+          "default": false,
+          "title": "Automated Collection",
+          "type": "boolean"
+        },
+        "display": {
+          "default": false,
+          "title": "Display",
+          "type": "boolean"
+        },
+        "evidence": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Evidence",
+          "type": "string"
+        },
+        "model_training": {
+          "default": false,
+          "title": "Model Training",
+          "type": "boolean"
+        },
+        "reviewed_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reviewed On"
+        },
+        "storage": {
+          "default": false,
+          "title": "Storage",
+          "type": "boolean"
+        },
+        "terms_url": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "pattern": "^https?://",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Terms Url"
+        },
+        "trading_decision": {
+          "default": false,
+          "title": "Trading Decision",
+          "type": "boolean"
+        },
+        "transformation": {
+          "default": false,
+          "title": "Transformation",
+          "type": "boolean"
+        }
+      },
+      "title": "LicenceRights",
+      "type": "object"
+    }
+  },
   "additionalProperties": false,
+  "description": "Contenu collecté, en quarantaine : une donnée, jamais une instruction.\n\nProvenance (décision du propriétaire du 2026-12-07) : ``data_origin`` garde l'énumération commune ;\n``acquisition``, ``availability_basis``, ``revision`` et ``vintage`` distinguent l'information reçue en direct,\nl'historique téléchargé, la donnée révisée et la simulation. Une observation XM n'est jamais un ``SourceItem``.",
   "properties": {
+    "acquisition": {
+      "enum": [
+        "LIVE",
+        "HISTORICAL_DOWNLOAD",
+        "SIMULATED"
+      ],
+      "title": "Acquisition",
+      "type": "string"
+    },
+    "availability_basis": {
+      "enum": [
+        "OBSERVED_FETCH",
+        "OFFICIAL_VINTAGE",
+        "PROVIDER_CLAIM"
+      ],
+      "title": "Availability Basis",
+      "type": "string"
+    },
+    "available_at": {
+      "format": "date-time",
+      "title": "Available At",
+      "type": "string"
+    },
     "body": {
       "maxLength": 100000,
       "title": "Body",
@@ -10,6 +128,23 @@
       "pattern": "^[0-9a-f]{64}$",
       "title": "Content Sha256",
       "type": "string"
+    },
+    "data_origin": {
+      "$ref": "#/$defs/DataOrigin"
+    },
+    "external_ref": {
+      "anyOf": [
+        {
+          "maxLength": 300,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "External Ref"
     },
     "fetched_at": {
       "format": "date-time",
@@ -26,6 +161,8 @@
         "MARKET_DATA",
         "CALENDAR",
         "NEWS",
+        "MACRO",
+        "FUNDAMENTAL",
         "SENTIMENT",
         "POSITIONING",
         "RESEARCH",
@@ -39,6 +176,7 @@
     "language": {
       "default": "en",
       "maxLength": 8,
+      "minLength": 2,
       "title": "Language",
       "type": "string"
     },
@@ -61,12 +199,34 @@
       "title": "Quarantined",
       "type": "boolean"
     },
+    "revision": {
+      "default": 1,
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "rights": {
+      "$ref": "#/$defs/LicenceRights"
+    },
     "source_id": {
       "maxLength": 64,
       "minLength": 2,
       "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
       "title": "Source Id",
       "type": "string"
+    },
+    "supersedes": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Supersedes"
     },
     "symbols": {
       "default": [],
@@ -76,6 +236,7 @@
         "pattern": "^[A-Za-z0-9._#\\-]+$",
         "type": "string"
       },
+      "maxItems": 50,
       "title": "Symbols",
       "type": "array"
     },
@@ -92,10 +253,17 @@
       "default": null,
       "title": "Title"
     },
+    "untrusted": {
+      "const": true,
+      "default": true,
+      "title": "Untrusted",
+      "type": "boolean"
+    },
     "url": {
       "anyOf": [
         {
           "maxLength": 2000,
+          "pattern": "^https?://",
           "type": "string"
         },
         {
@@ -104,15 +272,33 @@
       ],
       "default": null,
       "title": "Url"
+    },
+    "vintage": {
+      "anyOf": [
+        {
+          "format": "date",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Vintage"
     }
   },
   "required": [
     "item_id",
     "source_id",
-    "fetched_at",
     "kind",
+    "data_origin",
+    "acquisition",
+    "fetched_at",
+    "available_at",
+    "availability_basis",
     "body",
-    "content_sha256"
+    "content_sha256",
+    "rights"
   ],
   "title": "SourceItem",
   "type": "object"

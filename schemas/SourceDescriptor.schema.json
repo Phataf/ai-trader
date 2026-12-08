@@ -2,52 +2,123 @@
   "$defs": {
     "LicenceRights": {
       "additionalProperties": false,
-      "description": "Les six droits vérifiés avant toute utilisation automatisée d'une source.",
+      "description": "Droits d'usage d'une source, vérifiés avant chaque usage. Refus par défaut : un droit non établi vaut faux, et\ntout droit accordé cite sa preuve (article des conditions, contrat, courriel) et la date de lecture.",
       "properties": {
+        "ai_transmission": {
+          "default": false,
+          "title": "Ai Transmission",
+          "type": "boolean"
+        },
         "algorithmic_use": {
+          "default": false,
           "title": "Algorithmic Use",
           "type": "boolean"
         },
         "automated_collection": {
+          "default": false,
           "title": "Automated Collection",
           "type": "boolean"
         },
+        "display": {
+          "default": false,
+          "title": "Display",
+          "type": "boolean"
+        },
         "evidence": {
+          "default": "",
           "maxLength": 500,
           "title": "Evidence",
           "type": "string"
         },
         "model_training": {
+          "default": false,
           "title": "Model Training",
           "type": "boolean"
         },
-        "send_to_ai_provider": {
-          "title": "Send To Ai Provider",
-          "type": "boolean"
+        "reviewed_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reviewed On"
         },
         "storage": {
+          "default": false,
           "title": "Storage",
           "type": "boolean"
         },
+        "terms_url": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "pattern": "^https?://",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Terms Url"
+        },
         "trading_decision": {
+          "default": false,
           "title": "Trading Decision",
+          "type": "boolean"
+        },
+        "transformation": {
+          "default": false,
+          "title": "Transformation",
           "type": "boolean"
         }
       },
-      "required": [
-        "automated_collection",
-        "algorithmic_use",
-        "trading_decision",
-        "storage",
-        "send_to_ai_provider",
-        "model_training",
-        "evidence"
-      ],
       "title": "LicenceRights",
+      "type": "object"
+    },
+    "SourceFallback": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "MARKET_DATA",
+            "CALENDAR",
+            "NEWS",
+            "MACRO",
+            "FUNDAMENTAL",
+            "SENTIMENT",
+            "POSITIONING",
+            "RESEARCH",
+            "SOCIAL",
+            "OFFICIAL",
+            "OTHER"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "source_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Source Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "source_id"
+      ],
+      "title": "SourceFallback",
       "type": "object"
     }
   },
   "additionalProperties": false,
+  "description": "Déclaration d'un adaptateur : accès, licence, droits, quotas, coûts et secours par type de donnée.",
   "properties": {
     "access": {
       "enum": [
@@ -58,6 +129,16 @@
         "TERMINAL"
       ],
       "title": "Access",
+      "type": "string"
+    },
+    "billing": {
+      "enum": [
+        "FREE",
+        "SUBSCRIPTION",
+        "USAGE",
+        "UNKNOWN"
+      ],
+      "title": "Billing",
       "type": "string"
     },
     "cost_monthly_usd": {
@@ -73,34 +154,45 @@
       "default": "0",
       "title": "Cost Monthly Usd"
     },
-    "fallback_source_id": {
-      "anyOf": [
-        {
-          "maxLength": 64,
-          "minLength": 2,
-          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Fallback Source Id"
+    "fallbacks": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/SourceFallback"
+      },
+      "maxItems": 11,
+      "title": "Fallbacks",
+      "type": "array"
     },
-    "kind": {
+    "kinds": {
+      "items": {
+        "enum": [
+          "MARKET_DATA",
+          "CALENDAR",
+          "NEWS",
+          "MACRO",
+          "FUNDAMENTAL",
+          "SENTIMENT",
+          "POSITIONING",
+          "RESEARCH",
+          "SOCIAL",
+          "OFFICIAL",
+          "OTHER"
+        ],
+        "type": "string"
+      },
+      "maxItems": 11,
+      "minItems": 1,
+      "title": "Kinds",
+      "type": "array"
+    },
+    "licence_kind": {
       "enum": [
-        "MARKET_DATA",
-        "CALENDAR",
-        "NEWS",
-        "SENTIMENT",
-        "POSITIONING",
-        "RESEARCH",
-        "SOCIAL",
-        "OFFICIAL",
-        "OTHER"
+        "PUBLIC",
+        "PERSONAL",
+        "INTERNAL_COMMERCIAL",
+        "ENTERPRISE"
       ],
-      "title": "Kind",
+      "title": "Licence Kind",
       "type": "string"
     },
     "min_interval_seconds": {
@@ -111,6 +203,7 @@
     },
     "name": {
       "maxLength": 120,
+      "minLength": 1,
       "title": "Name",
       "type": "string"
     },
@@ -127,12 +220,43 @@
       "default": null,
       "title": "Quota Per Day"
     },
+    "quota_per_month": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Quota Per Month"
+    },
+    "reliability_prior": {
+      "anyOf": [
+        {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reliability Prior"
+    },
     "rights": {
       "$ref": "#/$defs/LicenceRights"
     },
     "secret_ref": {
       "anyOf": [
         {
+          "maxLength": 80,
           "pattern": "^[a-z0-9_.\\-]+$",
           "type": "string"
         },
@@ -165,8 +289,10 @@
   "required": [
     "source_id",
     "name",
-    "kind",
+    "kinds",
     "access",
+    "licence_kind",
+    "billing",
     "rights"
   ],
   "title": "SourceDescriptor",
