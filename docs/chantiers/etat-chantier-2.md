@@ -326,7 +326,11 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 
 - Jalon 2.5 : plan soumis (`docs/lab/jalon-2.5-plan.md` sur `lot2/jalon-2.5`) ; questions : budget de variantes par
   famille (proposé : 24), premières familles de stratégies (cassure de tendance, retour à la moyenne), ordre des
-  incréments.
+  incréments. Plan poussé en documentation seule (`lot2/jalon-2.5-plan`, `b35d544`), sans PR.
+- Coordination (2026-12-08) sur le plan 2.5 : périmètre accepté ; incréments 1 à 3 d'abord, après validation du
+  propriétaire ; le test de parité de l'incrément 4 est copiloté, fichier dans `tests/integration/` tenu par le
+  chantier 1, stratégie et intentions attendues fournies par le chantier 2, cadré après la partie 2 du jalon 1.6 ;
+  incrément 5 : fixtures `InMemoryLabReader` `SIMULATED` seulement. Aucun code 2.5 avant la réponse du propriétaire.
 
 ## Décisions du propriétaire (2026-12-08)
 
