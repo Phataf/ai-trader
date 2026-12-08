@@ -5,6 +5,15 @@ propriétaire du 2026-12-07) ; référence : ``docs/lab/validation.md``.
 
 from __future__ import annotations
 
+from .config import (
+    DEFAULT_PATH,
+    PINNED_SHA256,
+    BoundThresholds,
+    ValidationConfig,
+    ValidationThresholds,
+    load_validation_config,
+    version_sha256,
+)
 from .errors import SealedSegmentOverlapError, ValidationRuleError
 from .overfitting import (
     DEPENDENCE_TREATMENT,
@@ -77,15 +86,18 @@ from .statistics import (
 
 __all__ = [
     "BOOTSTRAP_RNG",
+    "DEFAULT_PATH",
     "DEPENDENCE_TREATMENT",
     "EULER_MASCHERONI",
     "MAX_CSCV_BLOCKS",
     "MAX_EMBARGO_TRADING_DAYS",
+    "PINNED_SHA256",
     "STATISTICS",
     "TRADING_DAY_HYPOTHESIS",
     "TRIAL_COUNT_METHOD",
     "Adjusted",
     "Alternative",
+    "BoundThresholds",
     "Correction",
     "CscvMatrix",
     "DeflatedSharpe",
@@ -102,7 +114,9 @@ __all__ = [
     "Subperiod",
     "TestOutcome",
     "TradingCalendar",
+    "ValidationConfig",
     "ValidationRuleError",
+    "ValidationThresholds",
     "WalkForwardMode",
     "WalkForwardScheme",
     "WalkForwardWindow",
@@ -119,6 +133,7 @@ __all__ = [
     "family_deflated_sharpe",
     "finite_sample",
     "holm",
+    "load_validation_config",
     "log_beta",
     "mean_t_test",
     "normal_cdf",
@@ -137,6 +152,7 @@ __all__ = [
     "student_t_sf",
     "t_p_value",
     "trial_sharpe_variance",
+    "version_sha256",
     "walk_forward",
     "walk_forward_for_split",
     "yearly_subperiods",

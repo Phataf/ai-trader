@@ -123,3 +123,23 @@ proposé à la coordination avec le déclencheur des preuves (incrément 7).
 
 Tests : `tests/unit/test_lab_validation_sequential.py`, `tests/unit/test_lab_futility_grammar.py` ; familles fermées :
 tests PostgreSQL de l'incrément 7.
+
+## 5. Seuils préenregistrés (`config/lab/validation.yaml`, `config.py`)
+
+Accordés par la coordination le 2026-12-07 à cinq conditions, toutes tenues :
+
+| Condition | Mise en œuvre | Test |
+| --- | --- | --- |
+| Aucun secret | Seuils seulement | Aucune clé de type secret |
+| Ligne dans `config/README.md` | Ajoutée | — |
+| Chargeur typé, champs inconnus refusés | Modèles `ContractModel` (immuables, `extra="forbid"`), seuils en `Decimal` (forme canonique exacte), bornes | Une forme refusée par cas |
+| Une modification ne change jamais une expérience enregistrée | Versions en ajout seul, chacune datée ; l'expérience est jugée avec la version en vigueur à `registered_at` ; empreinte sha256 de chaque version (forme canonique) **épinglée** dans `PINNED_SHA256` : version modifiée, non épinglée ou retirée = chargement refusé | Nouvelle version : l'expérience antérieure garde la version 1 et son empreinte |
+| Changement de seuil = changement de règle, PR montrant ancienne et nouvelle valeur | Nouvelle version + nouvelle empreinte épinglée dans la même PR | — |
+
+Version 1 (adoptée le 2026-12-08) : regards à 50, 75 et 100 % de `min_sample` ; bootstrap par blocs de 5
+observations, 9 999 tirages (graine : celle de la spécification) ; PBO au plus 0.10 sur 8 blocs ; Sharpe dégonflé au
+moins 0.95 ; écart minimal au témoin aléatoire 0 ; walk-forward ancré 250 / 60 jours de trading, embargo 5.
+
+Limite connue : `registered_at` est fourni par l'appelant ; une date antidatée choisirait une version plus ancienne.
+La version 1 étant la seule, aucun effet aujourd'hui ; l'horodatage par la base à l'enregistrement est proposé avec
+le schéma du déclencheur des preuves (incrément 7).
