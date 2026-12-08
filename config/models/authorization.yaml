@@ -1,0 +1,11 @@
+# Autorisation de dépense d'IA payante (décision de la coordination du 2026-12-07, DDL des budgets d'IA, point 1).
+#
+# Valeur explicite du propriétaire, jamais un défaut du code. Chaque plafond effectif vaut
+# min(plafond de config/models/budget.yaml, cette autorisation) ; l'empreinte des deux fichiers est consignée avec
+# chaque jeu de plafonds écrit en base. Tant qu'elle vaut 0, seul un modèle à prix déclaré nul (factice ou local) peut
+# être appelé. Seul un changement relu dans une PR fusionnée par le propriétaire relève cette valeur.
+
+paid_daily_usd_authorized: "0"
+decided_on: 2026-12-07
+decided_by: OWNER
+note: "Budgets payants maintenus à zéro par le propriétaire le 2026-12-07 (aucun appel IA payant)."

@@ -263,7 +263,7 @@ BUDGET_TABLE_GRANTS: Final[Mapping[str, Mapping[str, tuple[str, ...]]]] = {
 # chantier 3), clés à deux entiers 32 bits (barrières du laboratoire, chantier 2).
 ADVISORY_NAMESPACES: Final[Mapping[str, str]] = {
     "broker:": "budgets de requêtes du courtier (migration 0007, chantier 1)",
-    "model:": "passerelle de modèles (chantier 3)",
+    "model:": "passerelle de modèles (migration 0008, chantier 3 : ``hashtextextended('model:' || clé, 0)``)",
     "int4-pair": "barrières du laboratoire, clés à deux entiers (chantier 2)",
 }
 BUDGET_FUNCTION_ROLES: Final[Mapping[str, tuple[str, ...]]] = {
@@ -273,4 +273,68 @@ BUDGET_FUNCTION_ROLES: Final[Mapping[str, tuple[str, ...]]] = {
     "reserve_broker_budget": ("tia_exec",),
     "purge_broker_budget_reservations": ("tia_ops",),
     "set_broker_budget_ceiling": ("tia_ops",),
+}
+
+
+# --- budgets d'IA (migration 0008, chantier 3 ; ADR 0037 ; DDL approuvée par la coordination le 2026-12-07)
+# Rôle de la passerelle de modèles. Hors de ``SERVICE_ROLES`` : la 0001 et la 0003 lisent cette constante à
+# l'exécution, et y ajouter un rôle donnerait à une base neuve des droits qu'une base migrée n'aurait pas. Le rôle est
+# créé par sa propre migration ; ``ALL_SERVICE_ROLES`` sert au CLI, aux mots de passe et aux matrices des nouvelles
+# migrations.
+MODEL_SERVICE_ROLE: Final = "tia_models"
+ALL_SERVICE_ROLES: Final[Mapping[str, str]] = {
+    **SERVICE_ROLES,
+    MODEL_SERVICE_ROLE: "passerelle de modèles : budgets d'IA et journal des appels (svc-tia-models, lot 3)",
+}
+
+# Tables qui portent une provenance mais restent hors de la garde d'environnement (0003), avec leur justification.
+ENVIRONMENT_EXEMPT: Final[Mapping[str, str]] = {
+    "costs": "un appel de modèle sur des entrées simulées coûte de l'argent réel",
+    "model_calls": (
+        "un appel de modèle coûte de l'argent réel quelle que soit la provenance des données ; les appels du "
+        "laboratoire sur EXTERNAL_HISTORICAL s'exécutent dans la base OPERATIONAL"
+    ),
+}
+
+MODEL_LEASE_STALE_SECONDS: Final = 30  # un bail sans battement depuis 30 s peut être repris
+MODEL_ALERT_FRACTION: Final = "0.8"  # égale à core.contracts.models.BUDGET_ALERT_FRACTION (test)
+MODEL_AMOUNT_MAX_USD: Final = 1_000_000  # borne de tout montant écrit
+MODEL_MAX_KEYS: Final = 5  # clés d'une réservation : global, role, experiment ou lab, shadow
+MODEL_MAX_CAP_KEYS: Final = 64  # clés d'un jeu de plafonds
+MODEL_CALL_PAYLOAD_MAX: Final = 16_384  # caractères du ModelCallRecord sérialisé
+MODEL_CAP_KEY_RE: Final = r"^(global|shadow|role:[A-Z_]{2,40}|experiment:[a-z0-9][a-z0-9-]{0,62})$"
+MODEL_BUDGET_KEY_RE: Final = (
+    r"^(global|shadow|role:[A-Z_]{2,40}|experiment:[a-z0-9][a-z0-9-]{0,62}"
+    r"|lab:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
+)
+MODEL_GATEWAY_REF_RE: Final = r"^[a-z0-9][a-z0-9-]{0,62}$"
+
+# Ordre de création (clés étrangères). Toutes en ajout seul, sauf le bail courant (modifié par les fonctions seules).
+MODEL_APPEND_ONLY: Final[tuple[str, ...]] = (
+    "model_budget_caps",
+    "model_gateway_lease_events",
+    "model_budget_reservations",
+    "model_budget_settlements",
+    "model_budget_late_settlements",
+    "model_calls",
+)
+MODEL_TABLES: Final[tuple[str, ...]] = ("model_gateway_leases", *MODEL_APPEND_ONLY)
+MODEL_READERS: Final[tuple[str, ...]] = (MODEL_SERVICE_ROLE, "tia_ops", "tia_ui")
+
+# Fonctions SECURITY DEFINER (signature complète) -> rôles autorisés à les exécuter ; () = interne.
+MODEL_FUNCTION_GRANTS: Final[Mapping[str, tuple[str, ...]]] = {
+    "model_budget_committed_on(text, date)": (),
+    "model_budget_cap(text)": (),
+    "record_model_budget_caps(integer, text, text, text[], numeric[])": ("tia_ops",),
+    "acquire_model_gateway_lease(text, uuid)": (MODEL_SERVICE_ROLE,),
+    "heartbeat_model_gateway_lease(text, uuid, bigint)": (MODEL_SERVICE_ROLE,),
+    "reserve_model_budget(text, uuid, bigint, uuid, uuid, uuid, text[], numeric, timestamptz)": (MODEL_SERVICE_ROLE,),
+    "settle_model_budget(text, uuid, bigint, uuid, text, numeric)": (MODEL_SERVICE_ROLE,),
+    "model_budget_committed(text)": (MODEL_SERVICE_ROLE, "tia_ops", "tia_ui"),
+    "lab_model_budget(uuid)": (MODEL_SERVICE_ROLE, "tia_ops", "tia_lab"),
+}
+MODEL_FUNCTION_SEARCH_PATH: Final = "pg_catalog, tia, pg_temp"
+MODEL_ROLE_TIMEOUTS: Final[Mapping[str, str]] = {
+    "statement_timeout": "30s",
+    "idle_in_transaction_session_timeout": "30s",
 }

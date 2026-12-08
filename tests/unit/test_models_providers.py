@@ -27,7 +27,9 @@ from traderia.core.contracts.models import (
 )
 from traderia.core.ports import FixedClock, InMemorySecretStore, SecretValue
 from traderia.models_gateway.budget import InMemoryBudgetLedger
-from traderia.models_gateway.gateway import ModelGateway
+from traderia.models_gateway.caps import ModelSpendAuthorization
+from traderia.models_gateway.gateway import GatewayConfigurationError, ModelGateway
+from traderia.models_gateway.pricing import price_unknown
 from traderia.models_gateway.providers.anthropic import AnthropicAdapter
 from traderia.models_gateway.providers.base import (
     UNTRUSTED_PREAMBLE,
@@ -392,7 +394,10 @@ def test_gateway_with_anthropic_adapter_end_to_end() -> None:
     gateway = ModelGateway(
         registry=ModelRegistry(registry_version=1, entries=(ANTHROPIC,)),
         ledger=InMemoryBudgetLedger(
-            ModelBudgetPolicy(policy_version=1, per_request_max_usd=Decimal("1"), global_daily_usd=Decimal("5"))
+            ModelBudgetPolicy(policy_version=1, per_request_max_usd=Decimal("1"), global_daily_usd=Decimal("5")),
+            ModelSpendAuthorization(
+                paid_daily_usd_authorized=Decimal("5"), decided_on=date(2026, 12, 7), decided_by="OWNER"
+            ),
         ),
         adapters={"anthropic": AnthropicAdapter(http)},
         secrets=InMemorySecretStore({"models.anthropic": KEY}),
@@ -411,3 +416,61 @@ def test_gateway_with_anthropic_adapter_end_to_end() -> None:
     assert KEY not in repr(calls.records) and KEY not in response.model_dump_json()
     leak = gateway.complete(request(messages=(ChatMessage(role="user", content=f"clé {KEY}"),), tools=()))
     assert leak.status == "SECRET_REFUSED" and len(rec.requests) == 1
+
+
+CACHING = CAPS.model_copy(update={"prompt_caching": True})
+UNPRICED = entry(
+    "anthropic/claude-unpriced-1",
+    "anthropic",
+    price_input_per_mtok_usd=Decimal("0"),
+    price_cached_input_per_mtok_usd=Decimal("0"),
+    price_output_per_mtok_usd=Decimal("0"),
+)
+
+
+@pytest.mark.parametrize(
+    "missing",
+    ["price_input_per_mtok_usd", "price_output_per_mtok_usd", "price_cached_input_per_mtok_usd"],
+)
+def test_a_remote_model_without_declared_price_is_never_treated_as_free(missing: str) -> None:
+    """Le contrat met 0 par défaut : pour un modèle distant, ce 0 signifie « prix inconnu ». La passerelle refuse de
+    démarrer avec un tel modèle, que la dépense payante soit autorisée ou non (ici 5 USD)."""
+    unpriced = entry("anthropic/claude-unpriced-1", "anthropic", capabilities=CACHING, **{missing: Decimal("0")})
+    http, rec = client(json_reply(ANTHROPIC_OK))
+    with pytest.raises(GatewayConfigurationError, match="anthropic/claude-unpriced-1"):
+        ModelGateway(
+            registry=ModelRegistry(registry_version=1, entries=(unpriced,)),
+            ledger=InMemoryBudgetLedger(
+                ModelBudgetPolicy(policy_version=1, per_request_max_usd=Decimal("1"), global_daily_usd=Decimal("5")),
+                ModelSpendAuthorization(
+                    paid_daily_usd_authorized=Decimal("5"), decided_on=date(2026, 12, 7), decided_by="OWNER"
+                ),
+            ),
+            adapters={"anthropic": AnthropicAdapter(http)},
+            secrets=InMemorySecretStore({"models.anthropic": KEY}),
+            schemas=OutputSchemaRegistry(),
+            clock=FixedClock(NOW),
+            call_sink=InMemoryCallSink(),
+            cost_sink=InMemoryCostSink(),
+            archive=InMemoryResponseArchive(),
+            per_request_max_usd=Decimal("1"),
+        )
+    assert rec.requests == []
+
+
+def test_only_a_model_that_stays_on_the_host_can_be_free() -> None:
+    assert price_unknown(UNPRICED)
+    assert not price_unknown(ANTHROPIC)
+    assert price_unknown(entry("anthropic/claude-half-1", "anthropic", price_output_per_mtok_usd=Decimal("0")))
+    no_cache_price = {"price_cached_input_per_mtok_usd": Decimal("0")}
+    assert price_unknown(entry("anthropic/claude-cache-1", "anthropic", capabilities=CACHING, **no_cache_price))
+    assert not price_unknown(entry("anthropic/claude-nocache-1", "anthropic", **no_cache_price))  # cache non annoncé
+    local = entry(
+        "local/llm-1",
+        "local",
+        base_url="http://127.0.0.1:8080",
+        price_input_per_mtok_usd=Decimal("0"),
+        price_cached_input_per_mtok_usd=Decimal("0"),
+        price_output_per_mtok_usd=Decimal("0"),
+    )
+    assert not price_unknown(local)

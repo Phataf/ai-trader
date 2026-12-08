@@ -1,7 +1,9 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useId, useMemo, useRef, useState } from "react";
+import { useI18n } from "@/i18n";
 import { compareDecimal, isDecimalString } from "@/lib/decimal";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import s from "./DataTable.module.css";
 
 export interface Column<T> {
@@ -12,7 +14,7 @@ export interface Column<T> {
   sortValue?: (row: T) => string | number | null;
   align?: "start" | "end" | "center";
   width?: string;
-  /** Hidden below 720 px wide; the most important columns stay. */
+  /** Below 720 px the table becomes a list of cards: low-priority fields move into an expandable section. */
   priority?: "high" | "low";
 }
 
@@ -41,9 +43,120 @@ function compare(a: string | number | null, b: string | number | null): number {
   return sa.localeCompare(sb, "fr");
 }
 
+const CARD_PAGE = 30;
+
+/**
+ * Narrow-screen form of the table: one card per row, every field labelled, nothing hidden. The first column heads
+ * the card, the other high-priority fields follow, and low-priority ones sit in an expandable section. Sorting goes
+ * through a native select; long lists are shown by pages.
+ */
+function CardList<T>({
+  rows,
+  columns,
+  rowKey,
+  caption,
+  selectedKey,
+  onRowAction,
+  sort,
+  onSort,
+  empty,
+}: {
+  rows: T[];
+  columns: Column<T>[];
+  rowKey: (row: T) => string;
+  caption: string;
+  selectedKey?: string | null;
+  onRowAction?: (row: T) => void;
+  sort: { id: string; direction: "asc" | "desc" } | null;
+  onSort: (sort: { id: string; direction: "asc" | "desc" } | null) => void;
+  empty?: ReactNode;
+}) {
+  const { m } = useI18n();
+  const id = useId();
+  const [shown, setShown] = useState(CARD_PAGE);
+  const [head, ...rest] = columns;
+  const primary = rest.filter((c) => c.priority !== "low");
+  const secondary = rest.filter((c) => c.priority === "low");
+  const sortable = columns.filter((c) => c.sortValue);
+  const field = (c: Column<T>, row: T) => (
+    <div key={c.id} className={s.cardField}>
+      <dt>{c.header}</dt>
+      <dd data-align={c.align}>{c.cell(row)}</dd>
+    </div>
+  );
+  return (
+    <section className={s.cards} aria-label={caption}>
+      {sortable.length > 0 ? (
+        <label className={s.cardSort}>
+          <span>{m.common.sortBy}</span>
+          <select
+            value={sort ? `${sort.id}:${sort.direction}` : ""}
+            onChange={(e) => {
+              const [col, direction] = e.target.value.split(":");
+              onSort(col ? { id: col, direction: direction === "asc" ? "asc" : "desc" } : null);
+            }}
+          >
+            <option value="">{m.common.defaultOrder}</option>
+            {sortable.flatMap((c) => [
+              <option key={`${c.id}:desc`} value={`${c.id}:desc`}>
+                {typeof c.header === "string" ? c.header : c.id} · {m.common.sortDesc}
+              </option>,
+              <option key={`${c.id}:asc`} value={`${c.id}:asc`}>
+                {typeof c.header === "string" ? c.header : c.id} · {m.common.sortAsc}
+              </option>,
+            ])}
+          </select>
+        </label>
+      ) : null}
+      {rows.length === 0 ? (
+        <div className={s.cardEmpty}>{empty}</div>
+      ) : (
+        <ul className={s.cardList}>
+          {rows.slice(0, shown).map((row) => {
+            const key = rowKey(row);
+            const headId = `${id}-${key}`;
+            return (
+              <li key={key} className={s.card} data-selected={selectedKey === key || undefined}>
+                {head ? (
+                  <div className={s.cardHead} id={headId}>
+                    {head.cell(row)}
+                  </div>
+                ) : null}
+                <dl className={s.cardFields}>{primary.map((c) => field(c, row))}</dl>
+                {secondary.length > 0 ? (
+                  <details className={s.cardMore}>
+                    <summary>{m.common.moreFields(secondary.length)}</summary>
+                    <dl className={s.cardFields}>{secondary.map((c) => field(c, row))}</dl>
+                  </details>
+                ) : null}
+                {onRowAction ? (
+                  <button
+                    type="button"
+                    className={s.cardAction}
+                    aria-describedby={headId}
+                    aria-current={selectedKey === key || undefined}
+                    onClick={() => onRowAction(row)}
+                  >
+                    {m.common.details}
+                  </button>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {rows.length > shown ? (
+        <button type="button" className={s.cardAction} onClick={() => setShown((n) => n + CARD_PAGE)}>
+          {m.common.showMore(Math.min(CARD_PAGE, rows.length - shown), rows.length - shown)}
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
 /**
  * Sortable data table. Headers expose `aria-sort`; rows with an action are reachable with the keyboard
- * (Enter or Space) and announce their selection.
+ * (Enter or Space) and announce their selection. Below 720 px it renders as a list of cards (`CardList`).
  */
 export function DataTable<T>({
   rows,
@@ -67,8 +180,9 @@ export function DataTable<T>({
     return sort.direction === "desc" ? out.reverse() : out;
   }, [rows, columns, sort]);
 
+  const compact = useMediaQuery("(max-width: 720px)");
   const scrollRef = useRef<HTMLDivElement>(null);
-  const virtual = sorted.length > virtualizeAbove;
+  const virtual = !compact && sorted.length > virtualizeAbove;
   const virtualizer = useVirtualizer({
     count: virtual ? sorted.length : 0,
     getScrollElement: () => scrollRef.current,
@@ -113,6 +227,22 @@ export function DataTable<T>({
       </tr>
     );
   };
+
+  if (compact) {
+    return (
+      <CardList
+        rows={sorted}
+        columns={columns}
+        rowKey={rowKey}
+        caption={caption}
+        selectedKey={selectedKey}
+        onRowAction={onRowAction}
+        sort={sort}
+        onSort={setSort}
+        empty={empty}
+      />
+    );
+  }
 
   const items = virtual ? virtualizer.getVirtualItems() : [];
   const padTop = items[0]?.start ?? 0;

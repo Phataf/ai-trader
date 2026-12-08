@@ -5,11 +5,17 @@ Garanties de l'interface ``BudgetLedger`` (toute implémentation, en mémoire ou
 1. ``reserve`` vérifie **tous** les plafonds visés et réserve le montant en une seule opération atomique : aucun
    intervalle entre la vérification et l'écriture, donc N appels concurrents ne dépassent jamais un plafond.
 2. Un plafond porte sur l'engagé (consommé + réservé), tous modèles et fournisseurs confondus.
-3. ``settle`` impute le coût constaté et libère le reste ; une réservation n'est régularisée qu'une fois.
+3. ``settle`` impute le coût constaté et libère le reste ; une réservation n'est régularisée qu'une fois. Une
+   tentative non facturée coûte 0 ; une facturation incertaine impute la réservation entière.
 4. Les jours sont des jours UTC de l'horloge injectée, fixés à la réservation.
 5. Les budgets du laboratoire sont enregistrés une fois (``ExperimentSpec.model_budget_usd``) et ne s'augmentent pas.
+   Leur plafond porte sur toute la vie de l'expérience.
 6. Le franchissement de 80 % d'un plafond émet une alerte, une fois par plafond.
-7. ``durable`` dit si l'implémentation survit à un redémarrage. L'implémentation en mémoire ne survit pas ; elle se
+7. Une clé sans plafond est refusée. Les plafonds journaliers sont ``caps.effective_caps(politique, autorisation)`` :
+   la politique bornée par l'autorisation explicite du propriétaire, un plafond par rôle (le global par défaut) et
+   par expérience configurée. Un plafond nul laisse passer un appel à coût nul (modèle factice ou local), sauf pour
+   les clés ``shadow`` et ``lab``, où un plafond nul refuse tout.
+8. ``durable`` dit si l'implémentation survit à un redémarrage. L'implémentation en mémoire ne survit pas ; elle se
    reconstruit depuis le journal des appels (``restore``). La version PostgreSQL viendra avec une migration réservée
    auprès de la coordination ; d'ici là, un service qui exige un grand livre durable refuse de démarrer.
 """
@@ -24,7 +30,9 @@ from decimal import Decimal
 from typing import Protocol
 from uuid import UUID
 
-from traderia.core.contracts.models import BUDGET_ALERT_FRACTION, ModelBudgetPolicy, ModelCallRecord
+from traderia.core.contracts.models import BUDGET_ALERT_FRACTION, Billing, ModelBudgetPolicy, ModelCallRecord
+
+from .caps import ModelSpendAuthorization, cap_key, effective_caps
 
 ZERO = Decimal("0")
 
@@ -41,6 +49,7 @@ class BudgetScope:
     experiment_id: str | None = None
     lab_experiment_id: UUID | None = None
     shadow: bool = False
+    request_id: UUID | None = None  # requête d'origine, consignée avec la réservation persistante
 
     def budget_keys(self) -> tuple[BudgetKey, ...]:
         d = self.day.isoformat()
@@ -68,12 +77,14 @@ class BudgetAlert:
 @dataclass(frozen=True, slots=True)
 class ReservationRefused:
     key: BudgetKey
-    cap: Decimal
+    cap: Decimal | None  # None : aucun plafond pour cette clé, donc refus
     committed: Decimal
     requested: Decimal
 
     @property
     def reason(self) -> str:
+        if self.cap is None:
+            return f"plafond {':'.join(self.key)} : aucun plafond configuré, refus"
         return f"plafond {':'.join(self.key)} : engagé {self.committed} + demandé {self.requested} > {self.cap}"
 
 
@@ -85,7 +96,7 @@ class BudgetLedger(Protocol):
 
     def reserve(self, reservation_id: UUID, scope: BudgetScope, amount: Decimal) -> ReservationRefused | None: ...
 
-    def settle(self, reservation_id: UUID, actual: Decimal) -> None: ...
+    def settle(self, reservation_id: UUID, actual: Decimal, billing: Billing = "BILLED") -> None: ...
 
     def committed(self, key: BudgetKey) -> Decimal: ...
 
@@ -116,12 +127,17 @@ class InMemoryBudgetLedger:
     """Implémentation sûre entre fils d'exécution d'un même processus (verrou unique). Non durable."""
 
     policy: ModelBudgetPolicy
+    authorization: ModelSpendAuthorization  # explicite : aucun défaut du code ne relève un plafond
     on_alert: Callable[[BudgetAlert], None] | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
     _accounts: dict[BudgetKey, _Account] = field(default_factory=dict, init=False, repr=False)
     _reservations: dict[UUID, _Reservation] = field(default_factory=dict, init=False, repr=False)
     _settled: set[UUID] = field(default_factory=set, init=False, repr=False)
     _lab_caps: dict[str, Decimal] = field(default_factory=dict, init=False, repr=False)
+    _caps: dict[str, Decimal] = field(default_factory=dict, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        self._caps = effective_caps(self.policy, self.authorization)
 
     @property
     def durable(self) -> bool:
@@ -140,19 +156,10 @@ class InMemoryBudgetLedger:
             self._lab_caps[key] = cap
 
     def cap_for(self, key: BudgetKey) -> Decimal | None:
-        """Plafond d'une clé ; ``None`` = pas de plafond propre (le plafond global s'applique toujours)."""
-        kind = key[0]
-        if kind == "global":
-            return self.policy.global_daily_usd
-        if kind == "role":
-            return {str(role): cap for role, cap in self.policy.per_role_daily_usd.items()}.get(key[1])
-        if kind == "experiment":
-            return self.policy.per_experiment_daily_usd.get(key[1])
-        if kind == "shadow":
-            return self.policy.shadow_daily_usd
-        if kind == "lab":
-            return self._lab_caps.get(key[1], ZERO)  # non enregistrée : plafond nul, donc refus
-        raise ValueError(f"clé de budget inconnue : {kind}")
+        """Plafond d'une clé ; ``None`` = pas de plafond : la réservation est refusée."""
+        if key[0] == "lab":
+            return self._lab_caps.get(key[1])  # non enregistrée : refus
+        return self._caps.get(cap_key(key))
 
     def reserve(self, reservation_id: UUID, scope: BudgetScope, amount: Decimal) -> ReservationRefused | None:
         if amount < 0:
@@ -164,9 +171,9 @@ class InMemoryBudgetLedger:
                 raise ValueError("identifiant de réservation déjà utilisé")
             for key in keys:
                 cap = self.cap_for(key)
-                if cap is None:
-                    continue
                 account = self._accounts.get(key, _Account())
+                if cap is None:  # clé sans plafond : refus (décision de la coordination du 2026-12-07)
+                    return ReservationRefused(key=key, cap=None, committed=account.committed, requested=amount)
                 if account.committed + amount > cap or (cap == 0 and key[0] in {"shadow", "lab"}):
                     return ReservationRefused(key=key, cap=cap, committed=account.committed, requested=amount)
             for key in keys:
@@ -177,16 +184,21 @@ class InMemoryBudgetLedger:
         self._emit(alerts)
         return None
 
-    def settle(self, reservation_id: UUID, actual: Decimal) -> None:
+    def settle(self, reservation_id: UUID, actual: Decimal, billing: Billing = "BILLED") -> None:
         if actual < 0:
             raise ValueError("coût négatif")
+        if billing == "NOT_BILLED" and actual != 0:
+            raise ValueError("une tentative non facturée ne coûte rien")
         alerts: list[BudgetAlert] = []
         with self._lock:
-            reservation = self._reservations.pop(reservation_id, None)
+            reservation = self._reservations.get(reservation_id)
             if reservation is None:
                 if reservation_id in self._settled:
                     raise ValueError("réservation déjà régularisée")
                 raise ValueError("réservation inconnue")
+            if billing == "UNCERTAIN" and actual != reservation.amount:
+                raise ValueError("une facturation incertaine impute la réservation entière")
+            del self._reservations[reservation_id]
             self._settled.add(reservation_id)
             for key in reservation.keys:
                 account = self._accounts[key]

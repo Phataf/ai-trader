@@ -66,3 +66,28 @@ describe.each(ROUTES)("route %s", (url, title) => {
     expect(await axeViolations(container)).toEqual([]);
   }, 20_000);
 });
+
+describe("Mock-up honesty (owner review, 2026-12-08)", () => {
+  it("shows the quarantined news of decision d-1042 as excluded, with its reason", async () => {
+    renderApp("/decisions?id=d-1042");
+    const excluded = await screen.findAllByText("Exclue de la décision", undefined, { timeout: 5000 });
+    expect(excluded.length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/En quarantaine à l'instant de la décision/).length).toBeGreaterThan(0);
+  });
+
+  it("labels the A/B/C comparison as not comparable when a condition gap is declared", async () => {
+    renderApp("/traders");
+    expect(
+      await screen.findByText("Non comparable : écart déclaré", undefined, { timeout: 5000 }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Comparaison contrôlée", { selector: "span[data-tone]" })).toBeNull();
+    expect(screen.getByText("Ultra Low Standard")).toBeTruthy();
+  });
+
+  it("states that a positive Lab conclusion is not a qualification", async () => {
+    renderApp("/lab");
+    expect(
+      await screen.findByText(/elle ne qualifie pas la stratégie/, undefined, { timeout: 5000 }),
+    ).toBeTruthy();
+  });
+});

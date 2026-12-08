@@ -1,5 +1,5 @@
 import { getRouteApi } from "@tanstack/react-router";
-import { BadgeCheck, CircleDashed, Lock } from "lucide-react";
+import { BadgeCheck, CircleDashed, Info, Lock } from "lucide-react";
 import { useMemo } from "react";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { OriginBadge, Tag } from "@/components/Badges";
@@ -23,7 +23,8 @@ function useOutcomeLabel() {
   return (e: ExperimentView): { label: string; tone: "good" | "neutral" | "muted" | "accent" } => {
     if (e.state === "RUNNING") return { label: m.lab.running, tone: "accent" };
     if (e.state === "ABANDONED") return { label: m.lab.abandoned, tone: "muted" };
-    if (e.outcome === "POSITIVE") return { label: m.lab.positive, tone: "good" };
+    // A positive conclusion is a research result, not a qualification: never shown in the "good" status tone.
+    if (e.outcome === "POSITIVE") return { label: m.lab.positive, tone: "accent" };
     if (e.outcome === "NEGATIVE") return { label: m.lab.negative, tone: "neutral" };
     return { label: m.lab.inconclusive, tone: "muted" };
   };
@@ -101,6 +102,14 @@ function ExperimentDetail({ experiment }: { experiment: ExperimentView }) {
       actions={<Tag tone={outcome.tone}>{outcome.label}</Tag>}
       flush
     >
+      {experiment.outcome === "POSITIVE" ? (
+        <div className={s.section}>
+          <div className={s.callout} data-tone="warning">
+            <Info size={15} aria-hidden="true" />
+            <span>{m.lab.positiveIsNotQualification}</span>
+          </div>
+        </div>
+      ) : null}
       <div className={s.section}>
         <h3 className={s.sectionTitle}>{m.lab.hypothesis}</h3>
         <p className={s.prose}>{experiment.hypothesis}</p>
