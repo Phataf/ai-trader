@@ -162,7 +162,8 @@ def test_every_guarded_table_has_the_guard_and_every_origin_column_is_guarded(pg
             )
         }
     assert guarded == set(r.ENVIRONMENT_GUARDED)
-    assert with_origin_column <= guarded
+    assert with_origin_column <= guarded | set(r.ENVIRONMENT_EXEMPT)
+    assert set(r.ENVIRONMENT_EXEMPT) == {"costs", "model_calls"}  # hors garde, justifiées dans roles
     assert "costs" not in guarded  # un appel de modèle sur entrées simulées coûte de l'argent réel
 
 

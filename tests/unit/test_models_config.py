@@ -23,6 +23,7 @@ from traderia.models_gateway import (
     ModelGateway,
     OutputSchemaRegistry,
 )
+from traderia.models_gateway.caps import load_authorization
 from traderia.models_gateway.config import check, load_budget_policy, load_registry
 from traderia.models_gateway.providers.fake import FakeProvider
 
@@ -31,6 +32,7 @@ pytestmark = pytest.mark.unit
 CONFIG = Path(__file__).resolve().parents[2] / "config" / "models"
 REGISTRY = CONFIG / "registry.example.yaml"
 BUDGET = CONFIG / "budget.example.yaml"
+AUTHORIZATION = CONFIG / "authorization.yaml"
 runner = CliRunner()
 
 
@@ -58,7 +60,7 @@ def test_examples_hold_no_secret(path: Path) -> None:
 def test_gateway_starts_on_the_example_registry() -> None:
     gateway = ModelGateway(
         registry=load_registry(REGISTRY),
-        ledger=InMemoryBudgetLedger(load_budget_policy(BUDGET)),
+        ledger=InMemoryBudgetLedger(load_budget_policy(BUDGET), load_authorization(AUTHORIZATION)),
         adapters={"anthropic": FakeProvider(), "local": FakeProvider()},
         secrets=InMemorySecretStore(),
         schemas=OutputSchemaRegistry(),

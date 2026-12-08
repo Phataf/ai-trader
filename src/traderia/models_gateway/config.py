@@ -12,6 +12,8 @@ from pathlib import Path
 from traderia.config.loading import load_yaml_model
 from traderia.core.contracts.models import ALL_ROLES, ModelBudgetPolicy, ModelRegistry
 
+from .pricing import price_unknown
+
 
 def load_registry(path: Path) -> ModelRegistry:
     return load_yaml_model(path, ModelRegistry)
@@ -33,8 +35,8 @@ def check(registry: ModelRegistry, policy: ModelBudgetPolicy) -> list[Finding]:
     for entry in registry.entries:
         if entry.status == "RETIRED":
             continue
-        if entry.sends_data_off_host and entry.price_output_per_mtok_usd == 0:
-            findings.append(Finding("refus", f"{entry.model_ref} : modèle distant sans prix"))
+        if price_unknown(entry):
+            findings.append(Finding("refus", f"{entry.model_ref} : modèle distant sans prix déclaré (coût inconnu)"))
         if entry.knowledge_cutoff is None:
             findings.append(
                 Finding(

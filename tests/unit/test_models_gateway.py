@@ -32,6 +32,7 @@ from traderia.core.contracts.models import (
 from traderia.core.contracts.portfolio import CostScope
 from traderia.core.ports import FixedClock, InMemorySecretStore
 from traderia.models_gateway.budget import BudgetAlert, InMemoryBudgetLedger
+from traderia.models_gateway.caps import ModelSpendAuthorization
 from traderia.models_gateway.gateway import GatewayConfigurationError, GatewaySettings, ModelGateway
 from traderia.models_gateway.pricing import actual_cost, reservation_for
 from traderia.models_gateway.providers.base import (
@@ -54,6 +55,9 @@ from traderia.models_gateway.sinks import (
 pytestmark = pytest.mark.unit
 
 NOW = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
+AUTHORIZED = ModelSpendAuthorization(
+    paid_daily_usd_authorized=Decimal("1000"), decided_on=date(2026, 12, 7), decided_by="OWNER", note="tests"
+)
 DAY = NOW.date().isoformat()
 CAPS = ModelCapabilities(structured_output=True, tool_use=True, max_context_tokens=200_000, max_output_tokens=8_000)
 KEY_NAME = "anthropic.api-key"
@@ -116,6 +120,7 @@ class Harness:
     per_role: dict[str, Decimal] = field(default_factory=dict)
     per_experiment: dict[str, Decimal] = field(default_factory=dict)
     shadow_daily: Decimal = Decimal("0")
+    authorization: ModelSpendAuthorization = AUTHORIZED
     secrets: dict[str, str | bytes] = field(default_factory=dict)
     settings: GatewaySettings = field(default_factory=GatewaySettings)
     clock: FixedClock = field(default_factory=lambda: FixedClock(NOW))
@@ -134,6 +139,7 @@ class Harness:
                     shadow_daily_usd=self.shadow_daily,
                 )
             ),
+            self.authorization,
             on_alert=self.alerts.append,
         )
         self.calls = InMemoryCallSink()
@@ -237,6 +243,37 @@ def test_alert_at_eighty_percent_then_refusal_at_the_cap() -> None:
     assert h.gateway.complete(request()).status == "BUDGET_REFUSED"
     refused = h.calls.records[-1]
     assert refused.status == "BUDGET_REFUSED" and refused.billing == "NOT_BILLED" and refused.cost_usd == 0
+
+
+NO_PAID_SPEND = ModelSpendAuthorization(
+    paid_daily_usd_authorized=Decimal("0"), decided_on=date(2026, 12, 7), decided_by="OWNER"
+)
+
+
+def test_a_paid_model_is_refused_while_paid_spend_is_not_authorized() -> None:
+    # le montant réservé vient du catalogue des modèles, jamais de l'appelant : même avec le plus petit budget de
+    # requête possible, un modèle payant réserve un montant positif et le plafond nul le refuse
+    h = Harness(authorization=NO_PAID_SPEND)
+    response = h.gateway.complete(request(budget_usd_max=Decimal("0.01"), allow_fallback=False))
+    assert response.status in {"BUDGET_REFUSED"}
+    assert all(r.billing == "NOT_BILLED" and r.cost_usd == 0 for r in h.calls.records)
+    assert h.fake.calls_for(str(response.request_id)) == 0
+    assert reservation_for(entry(), request(budget_usd_max=Decimal("0.01"))) > 0
+
+
+def test_a_zero_priced_model_runs_while_paid_spend_is_not_authorized() -> None:
+    free = entry("fake/local", price_input_per_mtok_usd=Decimal("0"), price_output_per_mtok_usd=Decimal("0"))
+    h = Harness(entries=(free,), authorization=NO_PAID_SPEND)
+    response = h.gateway.complete(request(allow_fallback=False))
+    assert response.ok and response.cost_usd == 0
+
+
+def test_an_unconfigured_trading_experiment_is_refused_and_a_role_defaults_to_the_global_cap() -> None:
+    h = Harness(per_experiment={"trader-a": Decimal("1")})
+    assert h.gateway.complete(request(experiment_id="trader-z")).status == "BUDGET_REFUSED"
+    assert h.calls.records[-1].error_class == "budget:experiment"
+    assert h.gateway.complete(request(experiment_id="trader-a")).ok
+    assert h.ledger.cap_for(("role", "TRADE_DECISION", DAY)) == Decimal("10")
 
 
 def test_uncertain_billing_charges_the_full_reservation_and_retries_consume_budget() -> None:
