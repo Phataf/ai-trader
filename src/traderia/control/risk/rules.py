@@ -469,8 +469,10 @@ def _weekend_phase(*, now: datetime, settings: RiskSettings, server_offset_secon
     if day < FRIDAY:
         return None
     cutoff = settings.friday_cutoff_utc_minute
-    if cutoff is None or server_offset_seconds is None:
-        return f"vendredi : heure limite ({FRIDAY_CUTOFF_HYPOTHESIS}) ou décalage du serveur inconnu"
+    if cutoff is None:
+        return f"vendredi : heure limite inconnue ({FRIDAY_CUTOFF_HYPOTHESIS})"
+    if server_offset_seconds is None:
+        return "vendredi : décalage du serveur inconnu"
     if now.hour * 60 + now.minute >= cutoff:
         return f"vendredi après l'heure limite ({FRIDAY_CUTOFF_HYPOTHESIS})"
     return None
@@ -495,14 +497,24 @@ def check_weekend(
     return _ok(RULE_WEEKEND) if phase is None else _no(RULE_WEEKEND, phase)
 
 
+def weekend_close_reason(
+    *, now: datetime, holding: HoldingRules, settings: RiskSettings, server_offset_seconds: int | None
+) -> str | None:
+    """Gestion : motif de la fermeture ``HOLDING_RULE`` due pour les positions ouvertes dès l'heure limite du vendredi,
+    et dès le vendredi 00:00 UTC si elle ou le décalage du serveur est inconnu (une fermeture réduit le risque) ;
+    ``None`` si aucune fermeture n'est due. Le motif est journalisé pour que le propriétaire voie pourquoi."""
+    if holding.weekend_positions_allowed:
+        return None
+    return _weekend_phase(now=now, settings=settings, server_offset_seconds=server_offset_seconds)
+
+
 def weekend_close_due(
     *, now: datetime, holding: HoldingRules, settings: RiskSettings, server_offset_seconds: int | None
 ) -> bool:
-    """Gestion : fermeture ``HOLDING_RULE`` due pour les positions ouvertes dès l'heure limite du vendredi, et dès le
-    vendredi si elle ou le décalage du serveur est inconnu (une fermeture réduit le risque, elle reste permise)."""
-    if holding.weekend_positions_allowed:
-        return False
-    return _weekend_phase(now=now, settings=settings, server_offset_seconds=server_offset_seconds) is not None
+    reason = weekend_close_reason(
+        now=now, holding=holding, settings=settings, server_offset_seconds=server_offset_seconds
+    )
+    return reason is not None
 
 
 def is_risk_reduction(*, reason: ManagementReason, unrealized_pnl: Decimal | None) -> bool:
