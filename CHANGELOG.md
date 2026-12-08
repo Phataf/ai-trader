@@ -2,6 +2,14 @@
 
 ## [Non publié] — contrats v2 et décisions de statut signées
 
+- PR n°25 (coordination), n°26 (jalon 3.2 partie 1 : contrats des sources figés, gestionnaire de sources), n°27
+  (migration `0007` : budgets du courtier partagés, bail du connecteur), n°28 (jalon 1.5 : collecte, séparation des
+  racines Parquet, garde d'espace disque) et n°29 (attentes du test de visibilité ancrées sur l'horloge de la base)
+  fusionnées ; `main` = `4e10a44`, CI verte.
+- `ui` ajouté aux contrôles obligatoires de `main-protegee` (cinq contrôles requis).
+- `0007` appliquée à `traderia_dev` après sauvegarde restaurée et comparée ; numéro `0008` confirmé pour les budgets
+  d'IA ; créneaux PostgreSQL accordés avec une heure d'expiration.
+
 - PR n°22 (coordination), n°23 (jalon 2.3 : moteur de backtest, migration `0006`, barrière de validation) et n°24
   (jalon 4.1 : squelette de l'interface, job CI `ui`) fusionnées ; `main` = `d7c780a`, CI verte (cinq jobs).
 - `0006` appliquée à `traderia_dev` après sauvegarde restaurée et comparée ; numéros 0004 et 0005 non utilisés ;

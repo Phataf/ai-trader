@@ -1,22 +1,22 @@
 # Avancement du projet
 
-À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). Mis à jour le 2026-12-07 en
-soirée (PR n°19 à n°24 fusionnées ; `0003` puis `0006` appliquées à `traderia_dev` en `OPERATIONAL` ; comptes de démo
-A, B et C créés, compte A connecté dans le terminal en couverture ; aucune connexion Python encore faite). L'état de chaque chantier est tenu dans
+À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). Mis à jour le 2026-12-08 vers
+03:30 UTC (PR n°25 à n°29 fusionnées ; `0007` appliquée à `traderia_dev` ; `ui` devenu contrôle obligatoire ; aucune
+connexion Python au compte A encore faite). L'état de chaque chantier est tenu dans
 `docs/chantiers/etat-chantier-N.md` ; la coordination le reporte ici.
 
 ## Où en est-on
 
 | Élément | État |
 | --- | --- |
-| Version | 0.3.0 ; jalons 1.0 à 1.3, 1.4 (PR n°14 et n°18), 2.1 (PR n°13), 2.2 (PR n°16), 3.1 (PR n°19), **2.3 (PR n°23)** et **4.1 (PR n°24)** fusionnés ; coordination fusionnée (PR n°8 à n°10, n°12, n°15, n°17, n°20 à **n°22**) ; `main` = `d7c780a` |
-| CI de `main` | Verte sur `d7c780a` (cinq jobs : `quality` Linux et Windows, `integration-pg`, `secrets-scan`, et **`ui`**, ajouté par la PR n°24 et vert à son premier passage). Panne de GitHub Actions le 2026-12-07 de 19:11 à 19:58 UTC environ (aucune exécution créée) ; contrôles repassés au vert après le rétablissement. Suite rapportée par le chantier 2 avant la PR n°23 : 1644 réussis, 1 ignoré |
-| Protection de `main` | Ensemble `main-protegee` : quatre contrôles requis (`quality` Linux et Windows, `secrets-scan`, `integration-pg`), PR obligatoire, branche à jour, ni force-push ni suppression |
-| Session de coordination | Dépôt principal ; branche **`coord/suivi-2026-12-07-d`** (`0006` appliquée, numéros 0004 et 0005 non utilisés, revue de sécurité de la `0007`, décisions du propriétaire du soir) |
-| Chantiers | **Chantier 1** : jalon 1.5 en cours (marqueur d'environnement Parquet, garde d'espace disque, collecte incrémentale, relevé XM en lecture seule préparé) ; migration des budgets du courtier rebasée en `0007`, corrections de sécurité en cours ; première connexion en lecture seule au compte A en attente des prérequis. **Chantier 2** : 2.3 fusionné ; **2.4 validé par le propriétaire et commencé** (bibliothèque standard, reproduction hors FTMO). **Chantier 3** : ADR 0038 validée ; poussée et PR du 3.2 autorisées ; migration des budgets d'IA à écrire. **Chantier 4** : 4.1 fusionné ; plan 4.2 validé sur le principe, démarrage après votre validation visuelle des captures |
+| Version | 0.3.0 ; jalons 1.0 à 1.3, 1.4 (PR n°14 et n°18), **1.5 (PR n°28)**, 2.1 (PR n°13), 2.2 (PR n°16), 2.3 (PR n°23), 3.1 (PR n°19), **3.2 partie 1 (PR n°26)** et 4.1 (PR n°24) fusionnés ; migration `0007` (PR n°27) et correctif du test de visibilité (PR n°29) fusionnés ; coordination fusionnée (PR n°8 à n°10, n°12, n°15, n°17, n°20, n°22, **n°25**) ; `main` = `4e10a44` |
+| CI de `main` | Verte sur `4e10a44` (cinq jobs). Deux échecs du seul job `ui` sur des poussées de `main` (`bf9c06e`, `05f4195`, 2026-12-08) : Chrome sans tête n'a pas écrit `DevToolsActivePort` en 10 s (`ui/scripts/browser-check.mjs`) ; échec d'infrastructure expliqué, non relancé, durcissement demandé au chantier 4. Les cinq PR n°25 à n°29 étaient vertes avant fusion |
+| Protection de `main` | Ensemble `main-protegee` (id 28869258), modifié le 2026-12-08 sur accord du propriétaire : **cinq contrôles requis** (`quality` Linux et Windows, `secrets-scan`, `integration-pg`, **`ui`**), PR obligatoire, branche à jour (strict), fils de revue résolus, ni force-push ni suppression, aucun contournement |
+| Session de coordination | Dépôt principal ; branche **`coord/suivi-2026-12-08`** (depuis `4e10a44` : `0007` appliquée, `ui` obligatoire, décisions du 2026-12-08) |
+| Chantiers | **Chantier 1** : 1.5 et `0007` fusionnés ; **1.6 hors ligne autorisé** (FakeBroker, `lot1/jalon-1.6`, plan à soumettre ; premier point : vérification des statuts signés déplacée dans le noyau) ; test de lecture du compte A préparé sans exécution. **Chantier 2** : 2.4 en cours (`lot2/jalon-2.4`, rebase sur `main` demandé). **Chantier 3** : 3.2 partie 1 fusionnée ; budgets d'IA rebasés en **`0008` (numéro confirmé)**, PR autorisée après suite verte. **Chantier 4** : **4.2 validé** (tranche verticale API et écran de santé réels) ; vue `tia.queue_summary` approuvée, numéro provisoire `0009` |
 | Visibilité | Dépôt **public**. Cible : GitHub Pro, puis dépôt privé ; aucun changement sans confirmation du propriétaire |
-| PostgreSQL 16 | Conteneur `traderia-pg16` (127.0.0.1:5434) ; **`traderia_dev` en révision `0006`, type `OPERATIONAL`, depuis le 2026-12-07** (sauvegarde `D:\TraderIA-Sauvegardes\pg\traderia_dev-20261207T210718Z` restaurée et comparée dans `traderia_restore_pre0006` ; `synchronous_commit = on` et barrière de validation vérifiés) ; bases de restauration `traderia_restore_20261207`, `traderia_restore_pre0003` et `traderia_restore_pre0006` conservées jusqu'à votre décision |
-| Prochain point d'arrêt | Serveur MCP interne du terminal encore actif (`127.0.0.1:22346`, constat du 2026-12-07 à 21:10 UTC) et `config/demo/accounts.yaml` absent ; entrée `xm-demo-a.password` présente au coffre. Puis feu vert de la coordination au chantier 1 pour la première connexion en lecture seule ; contrôle `ui` à rendre obligatoire avec votre accord explicite ; PR de la `0007` et du 3.2 |
+| PostgreSQL 16 | Conteneur `traderia-pg16` (127.0.0.1:5434) ; **`traderia_dev` en révision `0007`, type `OPERATIONAL`, depuis le 2026-12-08** (sauvegarde `D:\TraderIA-Sauvegardes\pg\traderia_dev-20261208T030615Z`, SHA-256 `7212b379…72daf1`, restaurée dans `traderia_restore_pre0007` : schéma et données identiques ; contrôles après migration : fonctions `SECURITY DEFINER` à `search_path` figé, `EXECUTE` limité à `tia_exec` et `tia_ops`, aucun pour `PUBLIC`, déclencheurs d'ajout seul, comptes de lignes inchangés ; table des plafonds du courtier vide, aucune synchronisation encore câblée). `traderia db verify` signale « fraîcheur non prouvée » faute de dépôt extérieur de points de contrôle (jalon 1.10). Bases de restauration `traderia_restore_20261207`, `_pre0003`, `_pre0006`, `_pre0007` conservées jusqu'à votre décision |
+| Prochain point d'arrêt | Compte A **bloqué** (constat du 2026-12-08, 03:20 UTC) : terminal à l'écoute sur `127.0.0.1:22346`, `assistant.ini` avec `[MCP.MetaTrader] Enable=1` et `[MCP.MetaEditor] Enable=1` ; `config/demo/accounts.yaml` absent ; entrée `xm-demo-a.password` présente (nature et validité non prouvées) ; Algo Trading et « Trading » de l'assistant IA à confirmer visuellement. Puis feu vert explicite de la coordination au chantier 1 pour la seule lecture bornée |
 | WSL2 | **Réglages validés appliqués le 2026-12-06** (6 Go, 4 processeurs, 2 Go d'échange, récupération graduelle) ; données PostgreSQL vérifiées identiques ; retour arrière : `install-poste-dev.md` §4 |
 | ADR récentes | 0031 à 0035 acceptées ; 0035 amendée le 2026-12-07 (§ 2.7) ; **0034 précisée le 2026-12-07** (§ 4 : exécution simulée d'un backtest) ; **0036** acceptée, points 6 à 8 et **point 9** (intégrité dégradée) ; **0037** (gel de `models`) dans la PR n°19 |
 
@@ -31,7 +31,7 @@ A, B et C créés, compte A connecté dans le terminal en couverture ; aucune co
 | 1.2 Stockage | **Fusionné (PR n°7) — jalon clos** |
 | 1.3 Port courtier, double de test, provenance | **Fusionné (PR n°11, `81ec0c9`)** ; contrôles intégrés vérifiés sur `main` |
 | 1.4 Connecteur MT5 | **Fusionné** : partie A (PR n°14), partie B (PR n°18, `f0f460a`) ; première connexion en lecture seule au compte A autorisée par le propriétaire le 2026-12-07, après vérification des prérequis |
-| 1.5 à 1.12 | Chantier 1 (worktree `tia-lot1`, `lot1/jalon-1.5`) ; plan du 1.5 (collecte) présenté au propriétaire |
+| 1.5 à 1.12 | Chantier 1 (worktree `tia-lot1`) ; **1.5 fusionné (PR n°28)** ; **1.6 autorisé hors ligne** le 2026-12-08 (FakeBroker, aucun passage opérationnel) |
 | Lot 2 (2.1 à 2.8) | Chantier 2 (worktree `tia-lab`) ; 2.1, 2.2 et **2.3 fusionnés** (PR n°13, n°16, n°23 ; `0002` et `0006` appliquées) ; **2.4 en cours** (`lot2/jalon-2.4`) |
 | Lot 3 (3.1 à 3.8) | Chantier 3 (worktree `tia-intelligence`) ; **3.1 fusionné (PR n°19)** ; cadrage du 3.2 (sources financières) et ADR 0038 validés par le propriétaire ; `0005` (budgets d'IA) revue |
 | Lot 4 (4.1 à 4.7) | Chantier 4 (worktree `tia-interface`) ; **4.1 fusionné (PR n°24)**, captures hors du dépôt ; plan 4.2 validé sur le principe (API locale en lecture seule, rôle dédié, aucune route d'écriture, aucun identifiant du courtier exposé) |
@@ -286,6 +286,22 @@ A, B et C créés, compte A connecté dans le terminal en couverture ; aucune co
   - ADR 0038 validée définitivement ; chantier 3 autorisé à pousser et ouvrir sa PR ;
   - plan 4.2 validé sur le principe ; intégration conditionnée à la validation du 4.1.
 
+- 2026-12-08, décisions du propriétaire :
+  - `ui` ajouté aux contrôles obligatoires de `main-protegee` (appliqué, quatre contrôles existants conservés) ;
+  - `0007` appliquée à `traderia_dev` après fusion de la PR n°27 (fait) ; trous 0004 et 0005 conservés ;
+    chantier 3 autorisé à rebaser, renuméroter en `0008` (confirmé par la coordination) et publier sa PR ;
+  - budget d'IA payant toujours à 0 ; avant toute activation, lien vérifiable entre autorisation de dépense
+    approuvée, configuration déployée et identité du service (une modification YAML seule ne suffit pas) ;
+    limites de confiance documentées par le chantier 3, sans chantier transversal ;
+  - lecture XM : feu vert seulement après absence des écoutes 22345 et 22346, Algo Trading et « Trading » de
+    l'assistant IA désactivés, `accounts.yaml` conforme et ignoré, coffre présent sans lecture du secret,
+    `traderia config check` ; levier vérifié sans correction automatique ; aucun ordre, aucun `order_check`,
+    aucune collecte intensive ; second feu vert coordonné séparément ;
+  - 4.2 validé (tranche verticale API et écran de santé réels, sans faux direct ; droits `tia_ui` minimaux) ;
+  - 1.6 hors ligne autorisé avec FakeBroker après stabilisation des PR ; passage opérationnel interdit ;
+  - créneaux PostgreSQL : un chantier à la fois ; la coordination accorde désormais chaque créneau avec une
+    heure d'expiration ; les tests unitaires hors PostgreSQL ne sont jamais bloqués.
+
 ## Résultats de vérification réellement exécutés (poste Windows, 2026-12-06)
 
 Coordination, PR n°8 : quatre contrôles verts sur `14237ed` ; localement 584 réussis et 1 ignoré, ruff, mypy, 9
@@ -361,7 +377,8 @@ Voir `docs/NEXT_STEPS.md` pour l'ordre de traitement.
   `C:\Program Files\MetaTrader 5`, build 6380, signature valide, **pas en mode portable** (données dans
   `%APPDATA%`). Conservé par décision du propriétaire jusqu'à la validation de l'instance portable
   `C:\TraderIA\terminals\xm-demo-a` ; le premier test de lecture vise cette installation (`portable: false`).
-- **Serveurs MCP internes de MT5 et MetaEditor actifs** (`127.0.0.1:22346` et `22345`) : chemin d'ordres local hors de
+- **Serveurs MCP internes de MT5 et MetaEditor actifs** (`127.0.0.1:22346` et `22345` ; toujours activés dans
+  `assistant.ini` le 2026-12-08) : chemin d'ordres local hors de
   la chaîne de contrôle. Désactivation par le propriétaire (« Outils > Options > MCP », « Enable internal server »,
   et « AI Assistant » : « Trading » désactivé) ; tout test de démo échoue tant qu'un de ces ports répond (garde du
   chantier 1, H-MT5-07).
