@@ -1,11 +1,19 @@
 # Registre des sources de données externes (ADR 0038) — EXEMPLE, aucun secret, aucune donnée personnelle.
 #
-# Copier en registry.yaml pour l'utiliser ; vérifier avec `uv run traderia sources check`.
+# Copier en config/sources/registry.yaml pour l'utiliser ; vérifier avec `uv run traderia sources check`. La copie
+# réelle est versionnée dans config/ et passe en revue comme tout changement : elle ne contient aucun secret, et chaque
+# statut y est une décision du propriétaire, traçable dans l'historique.
+#
+# ACTIVE : `sources check` la refuse tant que le contrat n'a pas de champ qui référence la décision du propriétaire
+# (ADR à venir). Aucune source ne peut donc être exécutée en continu aujourd'hui.
+#
+# licence_kind est déclaratif et non vérifié : il n'accorde aucun droit et ne rend aucune source active. `sources
+# check` signale « licence non vérifiée » tant que terms_url et reviewed_on manquent.
 #
 # Toutes les sources sont CANDIDATE : le gestionnaire n'en appelle aucune. Le passage à ACTIVE suit l'autorisation
 # explicite du propriétaire, source par source, et les conditions de docs/intelligence/validation-sources.md § 3.
-# Une source ACTIVE exige : billing FREE et coût 0 (budget payant à zéro), droits prouvés (evidence, reviewed_on,
-# terms_url), quota quotidien borné.
+# Une source ACTIVE exigera en outre : billing FREE et coût 0 (budget payant à zéro), droits prouvés (evidence,
+# reviewed_on, terms_url), quota quotidien borné.
 #
 # Droits : refus par défaut. Un droit sans preuve écrite reste faux ; aucun n'est accordé ici (fiches de droits :
 # docs/intelligence/fiches-droits-sources.md). terms_url reste vide tant que le propriétaire n'a pas vérifié la page :
@@ -18,12 +26,13 @@
 
 registry_version: 1
 sources:
-  # Conditions : sec.gov, « Accessing EDGAR Data » (lue le 2026-12-08, aucune clause sur la conservation ni l'IA).
+  # Conditions : sec.gov, « Accessing EDGAR Data » (lue le 2026-12-08 par le chantier 3 ; interprétation à
+  # confirmer par le propriétaire).
   - source_id: sec-edgar
     name: SEC EDGAR (companyconcept)
     kinds: [FUNDAMENTAL]
     access: API
-    licence_kind: PUBLIC
+    licence_kind: PUBLIC  # déclaratif, non vérifié — à confirmer par le propriétaire
     billing: FREE
     rights: {}
     quota_per_day: 50
@@ -35,19 +44,20 @@ sources:
     name: CFTC Commitments of Traders (legacy, futures)
     kinds: [POSITIONING]
     access: API
-    licence_kind: PUBLIC
+    licence_kind: PUBLIC  # déclaratif, non vérifié — à confirmer par le propriétaire
     billing: FREE
     rights: {}
     quota_per_day: 4
     min_interval_seconds: 60
     status: CANDIDATE
 
-  # Conditions : fred.stlouisfed.org, « FRED API Terms of Use » (lue le 2026-12-08) ; séries tierces sous droits.
+  # Conditions : fred.stlouisfed.org, « FRED API Terms of Use » (lue le 2026-12-08 par le chantier 3 ;
+  # interprétation à confirmer par le propriétaire).
   - source_id: fred
     name: FRED / ALFRED (Federal Reserve Bank of St. Louis)
     kinds: [MACRO]
     access: API
-    licence_kind: PUBLIC
+    licence_kind: PUBLIC  # déclaratif, non vérifié — à confirmer par le propriétaire
     billing: FREE
     rights: {}
     quota_per_day: 50
@@ -62,7 +72,7 @@ sources:
     name: DBnomics
     kinds: [MACRO]
     access: API
-    licence_kind: PUBLIC
+    licence_kind: PUBLIC  # déclaratif, non vérifié — à confirmer par le propriétaire
     billing: FREE
     rights: {}
     quota_per_day: 50
@@ -74,7 +84,7 @@ sources:
     name: Banque centrale européenne, communiqués (flux RSS officiel, à choisir)
     kinds: [OFFICIAL]
     access: RSS
-    licence_kind: PUBLIC
+    licence_kind: PUBLIC  # déclaratif, non vérifié — à confirmer par le propriétaire
     billing: FREE
     rights: {}
     quota_per_day: 96

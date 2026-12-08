@@ -21,6 +21,12 @@ from traderia.config.loading import load_yaml_model
 from traderia.core.contracts.base import ContractModel
 from traderia.core.contracts.sources import ALL_USES, SourceDescriptor, SourceKind
 
+ACTIVE_REFUSAL: Final = (
+    "ACTIVE refusée : aucune référence à une décision du propriétaire dans le contrat (refus jusqu'à une ADR)"
+)
+"""Le passage à ``ACTIVE`` est une décision du propriétaire, source par source. ``SourceDescriptor`` (figé) n'a pas de
+champ qui la référence : tant qu'une ADR ne l'ajoute pas, la vérification refuse toute source active."""
+
 RIGHTS_REVIEW_MAX_AGE: Final = timedelta(days=180)
 """Au-delà, des conditions d'utilisation relues il y a plus de six mois sont à relire avant de s'y fier."""
 
@@ -67,6 +73,7 @@ def check(registry: SourceRegistry, today: date) -> list[Finding]:
         granted = _granted(d)
         if d.status == "ACTIVE":
             active_kinds.update(d.kinds)
+            findings.append(Finding("refus", f"{d.source_id} : {ACTIVE_REFUSAL}"))
             if d.paid:
                 findings.append(Finding("refus", f"{d.source_id} : source payante active (budget payant à zéro)"))
             if d.quota_per_day is None:
@@ -80,6 +87,13 @@ def check(registry: SourceRegistry, today: date) -> list[Finding]:
                 Finding("avertissement", f"{d.source_id} : conditions lues le {d.rights.reviewed_on}, à relire")
             )
         if d.status != "RETIRED":
+            if d.rights.terms_url is None or d.rights.reviewed_on is None:
+                findings.append(
+                    Finding(
+                        "avertissement",
+                        f"{d.source_id} : licence non vérifiée ({d.licence_kind} déclaré, conditions non consignées)",
+                    )
+                )
             if d.rights.terms_url is None:
                 level: Literal["avertissement", "information"] = "avertissement" if granted else "information"
                 findings.append(Finding(level, f"{d.source_id} : URL des conditions d'utilisation non renseignée"))

@@ -15,7 +15,8 @@ from typer.testing import CliRunner
 
 from traderia.cli import app as cli
 from traderia.config import ConfigError
-from traderia.sources.registry import SourceRegistry, check, load_registry
+from traderia.core.contracts.sources import ALL_USES
+from traderia.sources.registry import ACTIVE_REFUSAL, SourceRegistry, check, load_registry
 
 EXAMPLE = Path("config/sources/registry.example.yaml")
 TODAY = date(2026, 12, 8)
@@ -81,9 +82,13 @@ def test_an_active_source_needs_written_proof_of_its_rights(missing: str) -> Non
         _registry(data)
 
 
-def test_an_active_source_with_proof_passes_and_old_terms_are_flagged() -> None:
+def test_an_active_source_is_refused_until_an_owner_decision_can_be_referenced() -> None:
     data = _activate(_data())
-    assert _refusals(_registry(data)) == []
+    assert _refusals(_registry(data)) == ["sec-edgar : " + ACTIVE_REFUSAL]
+
+
+def test_old_terms_are_flagged() -> None:
+    data = _activate(_data())
     data["sources"][0]["rights"]["reviewed_on"] = "2026-01-02"
     warnings = [f.message for f in check(_registry(data), TODAY) if f.level == "avertissement"]
     assert any("à relire" in m for m in warnings)
@@ -109,6 +114,7 @@ def test_duplicate_ids_and_unknown_fallbacks_are_refused_at_load(tmp_path: Path)
 
 def test_cli_lists_and_checks_the_example() -> None:
     checked = runner.invoke(cli.app, ["sources", "check", "--registry", str(EXAMPLE)])
+    assert "licence non vérifiée" in checked.output
     assert checked.exit_code == 0, checked.output
     assert "cohérent" in checked.output
     listed = runner.invoke(cli.app, ["sources", "list", "--registry", str(EXAMPLE)])
@@ -142,8 +148,13 @@ def test_missing_terms_and_rights_are_reported_never_filled() -> None:
 def test_the_example_names_where_to_read_each_source_terms() -> None:
     text = EXAMPLE.read_text(encoding="utf-8")
     for d in load_registry(EXAMPLE).sources:
-        block = text.split(f"- source_id: {d.source_id}")[0].rstrip().splitlines()[-1]
-        assert block.lstrip().startswith("# Conditions :"), d.source_id
+        before = text.split(f"- source_id: {d.source_id}")[0].rstrip().splitlines()
+        comments: list[str] = []
+        for line in reversed(before):
+            if not line.lstrip().startswith("#"):
+                break
+            comments.insert(0, line.strip())
+        assert comments and comments[0].startswith("# Conditions :"), d.source_id
 
 
 def test_the_cli_builds_no_network_client(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -158,3 +169,23 @@ def test_the_cli_builds_no_network_client(monkeypatch: pytest.MonkeyPatch) -> No
         result = runner.invoke(cli.app, ["sources", command, "--registry", str(EXAMPLE)])
         assert result.exit_code == 0, result.output
         assert result.exception is None
+
+
+@pytest.mark.parametrize("licence", ["PUBLIC", "PERSONAL", "INTERNAL_COMMERCIAL", "ENTERPRISE"])
+def test_the_declared_licence_grants_no_right_and_activates_nothing(licence: str) -> None:
+    data = _data()
+    data["sources"][0]["licence_kind"] = licence
+    registry = _registry(data)
+    source = registry.sources[0]
+    assert source.status == "CANDIDATE"
+    assert not any(source.rights.allows(use) for use in ALL_USES)
+    messages = [f.message for f in check(registry, TODAY)]
+    assert any("sec-edgar : licence non vérifiée" in m for m in messages)
+    assert "sec-edgar : aucun droit établi, aucune contribution à une décision" in messages
+
+
+def test_the_example_marks_every_licence_as_declarative() -> None:
+    lines = EXAMPLE.read_text(encoding="utf-8").splitlines()
+    licence_lines = [line for line in lines if line.strip().startswith("licence_kind:")]
+    assert len(licence_lines) == len(load_registry(EXAMPLE).sources)
+    assert all("non vérifié" in line for line in licence_lines)
