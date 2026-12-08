@@ -19,7 +19,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
@@ -31,8 +30,7 @@ from traderia.core.contracts.models import Billing
 from traderia.core.ports import Clock
 
 from .budget import BudgetAlert, BudgetKey, BudgetRegistrationError, BudgetScope, ReservationRefused
-from .caps import AuthorizationReport, CapKey, cap_key, effective_caps, file_sha256, verify_authorization
-from .config import load_budget_policy
+from .caps import AuthorizationReport, CapKey, cap_key, effective_caps, read_policy, verify_authorization
 
 FENCED_KEY: BudgetKey = ("lease", "fenced")
 SettleOutcome = Literal["SETTLED", "FENCED"]
@@ -195,19 +193,22 @@ def last_authorization_sha256(engine: Engine) -> str | None:
     return None if value is None else str(value)
 
 
-def deploy_caps(engine: Engine, *, policy_path: Path, authorization_path: Path, today: date) -> AuthorizationReport:
+def deploy_caps(engine: Engine, *, policy_path: Path, authorization_path: Path, clock: Clock) -> AuthorizationReport:
     """Déploiement des plafonds (rôle ``tia_ops``) après la vérification fermée de l'autorisation (phase 1).
 
-    Une autorisation absente, illisible, non conforme, datée dans le futur, positive ou modifiée pendant la
-    vérification est refusée **avant** toute écriture. Le jeu écrit porte l'empreinte du fichier vérifié.
+    Une autorisation absente, illisible, non conforme, datée dans le futur ou positive est refusée **avant** toute
+    écriture. Chaque fichier est lu une seule fois : le jeu écrit porte l'empreinte des octets analysés.
+
+    Contre une base persistante (``traderia_dev``), seule la coordination l'exécute, après accord du propriétaire ; les
+    tests n'utilisent que des bases jetables.
     """
-    report = verify_authorization(authorization_path, today=today, previous_sha256=last_authorization_sha256(engine))
-    policy = load_budget_policy(policy_path)
+    report = verify_authorization(authorization_path, clock=clock, previous_sha256=last_authorization_sha256(engine))
+    policy, policy_sha256 = read_policy(policy_path)
     record_caps(
         engine,
         effective_caps(policy, report.authorization),
         policy_version=policy.policy_version,
-        policy_sha256=file_sha256(policy_path),
+        policy_sha256=policy_sha256,
         authorization_sha256=report.sha256,
     )
     return report

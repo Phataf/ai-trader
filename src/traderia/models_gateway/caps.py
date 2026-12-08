@@ -25,16 +25,17 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from traderia.config.loading import ConfigError, load_yaml_model
+from traderia.config.loading import ConfigError, parse_yaml
 from traderia.core.contracts.base import NonNegativeDecimal, ShortText
 from traderia.core.contracts.models import ALL_ROLES, ModelBudgetPolicy
+from traderia.core.ports import Clock
 
 CapKey = str
 """Nom d'une clé de plafond en base : ``global``, ``shadow``, ``role:<ROLE>``, ``experiment:<id>``, ``lab:<uuid>``."""
@@ -62,22 +63,58 @@ class AuthorizationRefusedError(ConfigError):
     """Autorisation de dépense d'IA refusée au chargement : échec fermé, aucune dépense payante possible."""
 
 
-def load_authorization(path: Path, *, today: date | None = None) -> ModelSpendAuthorization:
-    """Charge l'autorisation, fermée : absente, illisible, non conforme, postérieure à ``today`` ou positive → refus.
-
-    Seule une autorisation nulle se charge aujourd'hui ; elle ne permet aucun appel payant.
-    """
-    if not path.is_file():
-        raise AuthorizationRefusedError(f"{path} : autorisation absente, IA payante refusée")
+def _read_authorization(path: Path, clock: Clock | None) -> tuple[ModelSpendAuthorization, str]:
+    """Une seule lecture : l'empreinte et l'analyse portent sur les mêmes octets, sans seconde ouverture."""
     try:
-        authorization = load_yaml_model(path, ModelSpendAuthorization)
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        raise AuthorizationRefusedError(f"{path} : autorisation absente, IA payante refusée") from None
+    except OSError as exc:
+        raise AuthorizationRefusedError(f"{path} : illisible ({exc.strerror}), IA payante refusée") from None
+    digest = hashlib.sha256(raw).hexdigest()
+    try:
+        data = parse_yaml(raw.decode("utf-8"), origin=str(path))
+        authorization = ModelSpendAuthorization.model_validate(data)
+    except UnicodeDecodeError:
+        raise AuthorizationRefusedError(f"{path} : encodage non UTF-8, IA payante refusée") from None
     except ConfigError as exc:
         raise AuthorizationRefusedError(f"{exc} ; IA payante refusée") from exc
-    if today is not None and authorization.decided_on > today:
-        raise AuthorizationRefusedError(f"{path} : décision datée du {authorization.decided_on}, postérieure à {today}")
+    except ValidationError as exc:
+        fields = ", ".join(".".join(str(p) for p in err["loc"]) or "<racine>" for err in exc.errors())
+        raise AuthorizationRefusedError(
+            f"{path} : non conforme à ModelSpendAuthorization ({fields}) ; IA payante refusée"
+        ) from None
+    if clock is not None:
+        today = clock.now().astimezone(UTC).date()
+        if authorization.decided_on > today:
+            raise AuthorizationRefusedError(
+                f"{path} : décision datée du {authorization.decided_on}, postérieure à {today} (UTC)"
+            )
     if authorization.paid_daily_usd_authorized > 0:
         raise AuthorizationRefusedError(f"{path} : {UNSIGNED_POSITIVE}")
-    return authorization
+    return authorization, digest
+
+
+def read_policy(path: Path) -> tuple[ModelBudgetPolicy, str]:
+    """Politique de budgets et empreinte des mêmes octets, en une seule lecture (déploiement des plafonds)."""
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise ConfigError(f"{path} : illisible ({exc.strerror})") from None
+    try:
+        data = parse_yaml(raw.decode("utf-8"), origin=str(path))
+        return ModelBudgetPolicy.model_validate(data), hashlib.sha256(raw).hexdigest()
+    except UnicodeDecodeError:
+        raise ConfigError(f"{path} : encodage non UTF-8") from None
+    except ValidationError as exc:
+        fields = ", ".join(".".join(str(p) for p in err["loc"]) or "<racine>" for err in exc.errors())
+        raise ConfigError(f"{path} : non conforme à ModelBudgetPolicy ({fields})") from None
+
+
+def load_authorization(path: Path, *, clock: Clock | None = None) -> ModelSpendAuthorization:
+    """Charge l'autorisation, fermée : absente, illisible, non conforme, postérieure au jour UTC de ``clock`` ou
+    positive → refus. Seule une autorisation nulle se charge aujourd'hui ; elle ne permet aucun appel payant."""
+    return _read_authorization(path, clock)[0]
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,17 +144,14 @@ class AuthorizationReport:
         )
 
 
-def verify_authorization(path: Path, *, today: date, previous_sha256: str | None = None) -> AuthorizationReport:
-    """Vérification fermée au déploiement (phase 1) ; ``previous_sha256`` est l'empreinte du dernier jeu de plafonds."""
-    before = file_sha256(path) if path.is_file() else None
-    authorization = load_authorization(path, today=today)
-    after = file_sha256(path)
-    if before != after:
-        raise AuthorizationRefusedError(f"{path} : modifiée pendant la vérification, IA payante refusée")
+def verify_authorization(path: Path, *, clock: Clock, previous_sha256: str | None = None) -> AuthorizationReport:
+    """Vérification fermée au déploiement (phase 1) ; ``previous_sha256`` est l'empreinte du dernier jeu de plafonds.
+    Le jour de référence est le jour UTC de l'horloge injectée, jamais l'horloge locale du poste."""
+    authorization, digest = _read_authorization(path, clock)
     return AuthorizationReport(
         authorized_usd=authorization.paid_daily_usd_authorized,
         decided_on=authorization.decided_on,
-        sha256=after,
+        sha256=digest,
         previous_sha256=previous_sha256,
         authorization=authorization,
     )

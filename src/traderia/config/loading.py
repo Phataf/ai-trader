@@ -47,15 +47,23 @@ _StrictSafeLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG
 
 def read_yaml(path: Path) -> dict[str, Any]:
     try:
-        data = yaml.load(path.read_text(encoding="utf-8"), Loader=_StrictSafeLoader)  # noqa: S506 - chargeur sûr
+        text = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise ConfigError(f"{path} : illisible ({exc.strerror})") from exc
+    return parse_yaml(text, origin=str(path))
+
+
+def parse_yaml(text: str, *, origin: str) -> dict[str, Any]:
+    """Même lecture que ``read_yaml`` sur un texte déjà lu : pour vérifier et analyser les mêmes octets, sans seconde
+    ouverture du fichier. ``origin`` nomme la source dans les messages d'erreur."""
+    try:
+        data = yaml.load(text, Loader=_StrictSafeLoader)  # noqa: S506 - chargeur sûr
     except yaml.YAMLError as exc:
-        raise ConfigError(f"{path} : YAML invalide") from exc
+        raise ConfigError(f"{origin} : YAML invalide") from exc
     except ConfigError as exc:
-        raise ConfigError(f"{path} : {exc}") from exc
+        raise ConfigError(f"{origin} : {exc}") from exc
     if not isinstance(data, dict):
-        raise ConfigError(f"{path} : une correspondance (clé: valeur) est attendue")
+        raise ConfigError(f"{origin} : une correspondance (clé: valeur) est attendue")
     return data
 
 

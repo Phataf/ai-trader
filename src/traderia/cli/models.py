@@ -68,7 +68,7 @@ def models_authorization(
 ) -> None:
     """Vérifie l'autorisation comme au déploiement (fermée) ; code 1 si elle est refusée. Hors ligne, sans base."""
     try:
-        report = verify_authorization(authorization, today=SystemClock().now().date(), previous_sha256=previous_sha256)
+        report = verify_authorization(authorization, clock=SystemClock(), previous_sha256=previous_sha256)
     except ConfigError as exc:
         typer.echo(f"Refus : {exc}", err=True)
         raise typer.Exit(1) from exc

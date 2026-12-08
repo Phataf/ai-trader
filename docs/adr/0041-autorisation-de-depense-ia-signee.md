@@ -1,7 +1,9 @@
-# ADR 0039 (numéro provisoire) — Autorisation de dépense d'IA signée par le propriétaire
+# ADR 0041 (numéro provisoire) — Autorisation de dépense d'IA signée par le propriétaire
 
 Statut : **proposée** le 2026-12-08 par le chantier 3, soumise à la coordination puis au propriétaire. Aucun code ne
-dépend de cette ADR avant son acceptation. Le numéro est fixé à l'arrivée sur `main`.
+dépend de cette ADR avant son acceptation. Le numéro est fixé à l'arrivée sur `main` (0039 et 0040 sont réservés
+au chantier 1). Ajouter un type de document signé et monter la version de `SignedEnvelope` change un contrat figé :
+la décision revient au propriétaire.
 
 Complète les ADR 0019 (frugalité), 0023 (documents signés), 0036 (décisions de statut signées) et 0037 (contrats des
 modèles).
@@ -32,7 +34,9 @@ sans l'empêcher. Seule une signature dont la clé privée reste hors du poste f
 2. **Contenu signé.** Au minimum :
    - le montant journalier autorisé ;
    - la date de décision ;
-   - une période de validité (début, fin), au-delà de laquelle l'autorisation vaut 0 ;
+   - une période de validité (début, fin), au-delà de laquelle l'autorisation vaut 0. Sa durée est bornée :
+     au plus `max_validity_calendar_days` jours calendaires (30 proposés), borne lue dans la configuration du
+     contrôle, jamais dans le document signé ; une période plus longue est refusée ;
    - l'empreinte SHA-256 de la politique de budgets (`config/models/budget.yaml`) à laquelle elle s'applique ;
    - l'identité du service autorisé à dépenser : la référence de passerelle (`gateway_ref`) et le rôle de base
      (`tia_models`) ;
@@ -46,8 +50,10 @@ sans l'empêcher. Seule une signature dont la clé privée reste hors du poste f
 4. **Trace en base.** `record_model_budget_caps` inscrit l'empreinte **du document signé**, et non celle du YAML nu,
    ainsi que son identifiant et son numéro de séquence. Cela demande un complément DDL soumis à la coordination avec
    son propre numéro de migration.
-5. **Autorisation nulle.** Elle reste admise sans signature, puisqu'elle ne permet aucune dépense. Une autorisation
-   signée peut toujours être révoquée par un fichier nul.
+5. **Autorisation nulle et révocation.** Une autorisation nulle reste admise sans signature, puisqu'elle ne permet
+   aucune dépense : un fichier nul coupe toute dépense immédiatement. La **révocation explicite** est une autorisation
+   nulle signée, de numéro de séquence supérieur : inscrite en base, elle rend inutilisable toute autorisation positive
+   de séquence inférieure, même si un fichier ancien réapparaît sur le poste.
 6. **Tests.** Clés éphémères générées dans les tests ; jamais la clé du propriétaire, et aucune clé privée dans le
    dépôt.
 

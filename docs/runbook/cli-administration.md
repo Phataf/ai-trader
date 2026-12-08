@@ -111,10 +111,13 @@ uv run traderia models authorization --authorization config\modelsuthorization.
 - Vérifie l'autorisation comme au déploiement, **hors ligne**, sans base ni réseau. Le contrôle est **fermé** :
   autorisation absente, illisible, non conforme, datée dans le futur, modifiée pendant la vérification ou **positive**
   → refus, code de sortie 1. Modifier le YAML seul ne permet jamais une dépense : une autorisation positive exigera la
-  signature du propriétaire (ADR 0039, proposée).
+  signature du propriétaire (ADR 0041, proposée, numéro provisoire).
 - Affiche le montant, la date de décision et l'empreinte SHA-256, et la compare à `--previous-sha256` (empreinte du
   dernier déploiement) quand elle est fournie.
 - Le déploiement des plafonds en base (`deploy_caps`, rôle `tia_ops`) applique la même vérification avant toute
-  écriture et inscrit l'empreinte du fichier vérifié.
+  écriture et inscrit l'empreinte des octets vérifiés (chaque fichier est lu une seule fois). Le jour de référence est
+  le jour UTC de l'horloge du service.
+- **Contre une base persistante (`traderia_dev`), seule la coordination exécute `deploy_caps`, après accord du
+  propriétaire.** Les chantiers et les tests n'utilisent que des bases jetables.
 - Limite : ce contrôle ne protège pas d'un administrateur du poste qui modifierait le code ou écrirait en base avec les
   droits de `tia_ops`. L'historique des plafonds en garde la trace, sans l'empêcher.
