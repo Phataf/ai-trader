@@ -1,22 +1,22 @@
 # Avancement du projet
 
 À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). Mis à jour le 2026-12-08 vers
-03:30 UTC (PR n°25 à n°29 fusionnées ; `0007` appliquée à `traderia_dev` ; `ui` devenu contrôle obligatoire ; aucune
-connexion Python au compte A encore faite). L'état de chaque chantier est tenu dans
+12:50 UTC (PR n°30 à n°33 et n°35 fusionnées ; `0008` appliquée à `traderia_dev` ; ADR 0039 validée en principe ;
+aucune connexion Python au compte A encore faite). L'état de chaque chantier est tenu dans
 `docs/chantiers/etat-chantier-N.md` ; la coordination le reporte ici.
 
 ## Où en est-on
 
 | Élément | État |
 | --- | --- |
-| Version | 0.3.0 ; jalons 1.0 à 1.3, 1.4 (PR n°14 et n°18), **1.5 (PR n°28)**, 2.1 (PR n°13), 2.2 (PR n°16), 2.3 (PR n°23), 3.1 (PR n°19), **3.2 partie 1 (PR n°26)** et 4.1 (PR n°24) fusionnés ; migration `0007` (PR n°27) et correctif du test de visibilité (PR n°29) fusionnés ; coordination fusionnée (PR n°8 à n°10, n°12, n°15, n°17, n°20, n°22, **n°25**) ; `main` = `4e10a44` |
-| CI de `main` | Verte sur `4e10a44` (cinq jobs). Deux échecs du seul job `ui` sur des poussées de `main` (`bf9c06e`, `05f4195`, 2026-12-08) : Chrome sans tête n'a pas écrit `DevToolsActivePort` en 10 s (`ui/scripts/browser-check.mjs`) ; échec d'infrastructure expliqué, non relancé, durcissement demandé au chantier 4. Les cinq PR n°25 à n°29 étaient vertes avant fusion |
+| Version | 0.3.0 ; jalons 1.0 à 1.5, **1.6 partie 1 (PR n°35 : Risk Engine et Compliance Engine hors ligne)**, 2.1 à 2.3, 3.1, 3.2 partie 1 et **budgets d'IA (PR n°33, `0008`)**, 4.1 et **ajustements 4.1 (PR n°32)** fusionnés ; test de lecture bornée du compte A fusionné sans exécution (PR n°31) ; coordination n°30 ; `main` = `7198b5b` |
+| CI de `main` | Verte sur chaque fusion du 2026-12-08 après-midi (`56dfe58`, `95e4365`, `2582272`, `d210af1`, `7198b5b`, cinq jobs). Démarrage de Chrome durci par la PR n°32 (attente 30 s, sortie d'erreur conservée) après deux échecs d'infrastructure du job `ui` le matin |
 | Protection de `main` | Ensemble `main-protegee` (id 28869258), modifié le 2026-12-08 sur accord du propriétaire : **cinq contrôles requis** (`quality` Linux et Windows, `secrets-scan`, `integration-pg`, **`ui`**), PR obligatoire, branche à jour (strict), fils de revue résolus, ni force-push ni suppression, aucun contournement |
-| Session de coordination | Dépôt principal ; branche **`coord/suivi-2026-12-08`** (depuis `4e10a44` : `0007` appliquée, `ui` obligatoire, décisions du 2026-12-08) |
-| Chantiers | **Chantier 1** : 1.5 et `0007` fusionnés ; **1.6 hors ligne autorisé** (FakeBroker, `lot1/jalon-1.6`, plan à soumettre ; premier point : vérification des statuts signés déplacée dans le noyau) ; test de lecture du compte A préparé sans exécution. **Chantier 2** : 2.4 en cours (`lot2/jalon-2.4`, rebase sur `main` demandé). **Chantier 3** : 3.2 partie 1 fusionnée ; budgets d'IA rebasés en **`0008` (numéro confirmé)**, PR autorisée après suite verte. **Chantier 4** : **4.2 validé** (tranche verticale API et écran de santé réels) ; vue `tia.queue_summary` approuvée, numéro provisoire `0009` |
+| Session de coordination | Dépôt principal ; branche **`coord/suivi-2026-12-08-b`** (depuis `7198b5b` : `0008` appliquée, décisions de l'après-midi, protocole PostgreSQL strict, audit des comptes Windows) |
+| Chantiers | **Chantier 1** : 1.6 partie 1 fusionnée ; partie 2 (commandes signées, anti-rejeu, frontières A/B/C) prête sur `lot1/jalon-1.6-part2`, 19 tests d'intégration verts ; ADR 0039 à finaliser selon les conditions du propriétaire, ADR 0040 (couverture interne) et proposition de calendrier à rédiger ; arrêt « droits de négociation actifs » à ajouter au test du compte A. **Chantier 2** : PR n°34 (2.4) en conflit avec `main`, rebase demandé ; `0010` prête en local. **Chantier 3** : `0008` fusionnée ; publication de 3.2-b autorisée après rebase ; quarantaine `0011` à soumettre. **Chantier 4** : 4.2 rebasé sur `7198b5b`, `0009` (`down_revision = "0008"`) en essai sur créneau, PR autorisée après suite verte |
 | Visibilité | Dépôt **public**. Cible : GitHub Pro, puis dépôt privé ; aucun changement sans confirmation du propriétaire |
-| PostgreSQL 16 | Conteneur `traderia-pg16` (127.0.0.1:5434) ; **`traderia_dev` en révision `0007`, type `OPERATIONAL`, depuis le 2026-12-08** (sauvegarde `D:\TraderIA-Sauvegardes\pg\traderia_dev-20261208T030615Z`, SHA-256 `7212b379…72daf1`, restaurée dans `traderia_restore_pre0007` : schéma et données identiques ; contrôles après migration : fonctions `SECURITY DEFINER` à `search_path` figé, `EXECUTE` limité à `tia_exec` et `tia_ops`, aucun pour `PUBLIC`, déclencheurs d'ajout seul, comptes de lignes inchangés ; table des plafonds du courtier vide, aucune synchronisation encore câblée). `traderia db verify` signale « fraîcheur non prouvée » faute de dépôt extérieur de points de contrôle (jalon 1.10). Bases de restauration `traderia_restore_20261207`, `_pre0003`, `_pre0006`, `_pre0007` conservées jusqu'à votre décision |
-| Prochain point d'arrêt | Compte A **bloqué** (constat du 2026-12-08, 03:20 UTC) : terminal à l'écoute sur `127.0.0.1:22346`, `assistant.ini` avec `[MCP.MetaTrader] Enable=1` et `[MCP.MetaEditor] Enable=1` ; `config/demo/accounts.yaml` absent ; entrée `xm-demo-a.password` présente (nature et validité non prouvées) ; Algo Trading et « Trading » de l'assistant IA à confirmer visuellement. Puis feu vert explicite de la coordination au chantier 1 pour la seule lecture bornée |
+| PostgreSQL 16 | Conteneur `traderia-pg16` (127.0.0.1:5434) ; **`traderia_dev` en révision `0008`, type `OPERATIONAL`, depuis le 2026-12-08 vers 12:40 UTC** (sauvegarde `D:\TraderIA-Sauvegardes\pg\traderia_dev-20261208T123740Z`, SHA-256 `bb3482ba…17b8`, restaurée dans `traderia_restore_pre0008` : empreintes du schéma et des données identiques ; avant migration : 0 commande de gestion, 0 commande d'ordre, 0 coût, 0 expérience ; après : fonctions `SECURITY DEFINER` de `0008` à `search_path` figé, `EXECUTE` rôle par rôle, aucun pour `PUBLIC`, `tia_models` sans connexion ni droit sur les fonctions du courtier, déclencheurs d'ajout seul présents, plafonds d'IA vides donc tout appel refusé, comptes de lignes des tables existantes inchangés). Chaîne `0001 → 0002 → 0003 → 0006 → 0007 → 0008`, une seule tête ; 0004 et 0005 non utilisés. Bases de restauration `traderia_restore_20261207`, `_pre0003`, `_pre0006`, `_pre0007`, `_pre0008` conservées jusqu'à votre décision |
+| Prochain point d'arrêt | Compte A **bloqué** (constat du 2026-12-08, 12:45 UTC) : terminal à l'écoute sur `127.0.0.1:22346`, `assistant.ini` avec `Enable=1` pour le terminal et MetaEditor (fichier inchangé depuis le 2026-12-07) ; `config/demo/accounts.yaml` absent. Procédure du propriétaire : `docs/NEXT_STEPS.md` |
 | WSL2 | **Réglages validés appliqués le 2026-12-06** (6 Go, 4 processeurs, 2 Go d'échange, récupération graduelle) ; données PostgreSQL vérifiées identiques ; retour arrière : `install-poste-dev.md` §4 |
 | ADR récentes | 0031 à 0035 acceptées ; 0035 amendée le 2026-12-07 (§ 2.7) ; **0034 précisée le 2026-12-07** (§ 4 : exécution simulée d'un backtest) ; **0036** acceptée, points 6 à 8 et **point 9** (intégrité dégradée) ; **0037** (gel de `models`) dans la PR n°19 |
 
@@ -302,6 +302,25 @@ connexion Python au compte A encore faite). L'état de chaque chantier est tenu 
   - créneaux PostgreSQL : un chantier à la fois ; la coordination accorde désormais chaque créneau avec une
     heure d'expiration ; les tests unitaires hors PostgreSQL ne sont jamais bloqués.
 
+- 2026-12-08 (après-midi), décisions du propriétaire :
+  - ADR 0039 validée en principe (`ManagementCommand` v2 et décision de gestion dédiée) avec lien signé au compte,
+    au mandat, à la position et à une photographie ; risque après ≤ risque avant ; réévaluation à l'exécution ; durée
+    de vie bornée, 60 s par défaut ; usage unique atomique ; documents v1 historiques lisibles ; sorties d'urgence
+    indépendantes jamais bloquées par cette chaîne ;
+  - refus par défaut des nouvelles positions opposées dans un même compte et symbole, à formaliser dans une ADR et
+    une configuration versionnée, sans empêcher la fermeture ni la réduction d'une position existante ;
+  - règles A/B/C et refus d'entrée sans calendrier fiable conservés ; proposition d'une politique de calendrier MT5
+    (droits, interface, fraîcheur, couverture, fenêtres, seuils, fuseaux, critères de fiabilité) à soumettre avant
+    toute fixation ; aucune connexion ni achat ;
+  - publication des branches 3.2-b et 4.2 autorisée après rebase, revue et suite applicable ; aucune fusion par
+    Claude ;
+  - ajout de `tests/unit/test_lab_validation_decision.py` seul à la liste fermée `XM_DEMO`, avec la permission
+    locale accordée par le propriétaire dans la session du chantier 2 ;
+  - priorité absolue : première lecture bornée du compte A, puis parcours vertical lecture réelle et FakeBroker de
+    bout en bout avant toute demande d'autorisation d'ordre ;
+  - créneaux PostgreSQL stricts : une commande précise par créneau, libération à la fin de la commande, aucune
+    exécution concurrente, aucun accès des chantiers aux bases persistantes.
+
 ## Résultats de vérification réellement exécutés (poste Windows, 2026-12-06)
 
 Coordination, PR n°8 : quatre contrôles verts sur `14237ed` ; localement 584 réussis et 1 ignoré, ruff, mypy, 9
@@ -357,6 +376,13 @@ lint-imports (7) propres ; 70 schémas inchangés ; Gitleaks sans fuite.
 
 Voir `docs/NEXT_STEPS.md` pour l'ordre de traitement.
 
+- **Comptes Windows** (relevé en lecture seule du 2026-12-08) : `Administrateur` (Administrateurs, docker-users),
+  `traderia-s2` (activé, groupe Utilisateurs seulement, description « S2 TraderIA - supprimer apres validation »,
+  créé le 2026-12-06 à 17:10 par `ops/s2/s2.ps1 -Step Setup`, documenté dans `docs/runbook/experiences-s1-s3.md`,
+  aucun profil créé, dernière connexion 2026-12-06 17:11 lors de l'enregistrement de la tâche), comptes système
+  désactivés (`DefaultAccount`, `Invité`, `WDAGUtilityAccount`). Aucun autre compte non expliqué. Droits de
+  `traderia-s2` : lecture et exécution sur `C:\TraderIA-S2` seulement ; aucun droit sur `C:\TraderIA-Secure` ni
+  sur le dépôt ; dossiers `evidence`, `exchange`, `work`, `control` vides. Tâche planifiée invisible sans élévation.
 - **S2 interrompue** : `Setup` a préparé `C:\TraderIA-S2` jusqu'au bout (Python, environnement avec keyring,
   cryptography, pydantic, pyyaml, structlog importables, code et lien `.pth`) ; compte `traderia-s2` dans le seul groupe
   Utilisateurs, dernière connexion 17:11:00 (validation du mot de passe à l'enregistrement de la tâche), aucun profil
