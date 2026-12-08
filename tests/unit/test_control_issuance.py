@@ -4,6 +4,7 @@ n'atteint jamais la base. Les cas d'usage unique et d'anti-rejeu sont dans ``tes
 from __future__ import annotations
 
 from datetime import timedelta
+from pathlib import Path
 from typing import Any, NoReturn
 
 import pytest
@@ -13,6 +14,8 @@ from tests.unit.test_compliance_rules import risk
 from tests.unit.test_control_commands import BINDING, RING, SETTINGS, _rejected_risk, compliance
 from traderia.control.commands import CommandRefusedError
 from traderia.control.issuance import CommandIssuer, CommandReplayError
+from traderia.core.ports import FixedClock
+from traderia.storage.audit import AuditLog, verify_audit
 
 
 class UntouchableEngine:
@@ -22,8 +25,14 @@ class UntouchableEngine:
         raise AssertionError(f"la base ne doit pas être touchée ({name})")
 
 
-def issuer() -> CommandIssuer:
-    return CommandIssuer(UntouchableEngine(), keyring=RING, binding=BINDING, settings=SETTINGS)  # type: ignore[arg-type]
+def issuer(audit: AuditLog) -> CommandIssuer:
+    return CommandIssuer(
+        UntouchableEngine(),  # type: ignore[arg-type]
+        audit=audit,
+        keyring=RING,
+        binding=BINDING,
+        settings=SETTINGS,
+    )
 
 
 def test_a_replay_is_a_command_refusal() -> None:
@@ -39,11 +48,24 @@ def test_a_replay_is_a_command_refusal() -> None:
     ],
     ids=["risk-rejected", "account-not-bound", "intent-expired"],
 )
-def test_an_assembly_refusal_never_reaches_the_database(over: dict[str, Any]) -> None:
+def test_an_assembly_refusal_never_reaches_the_database_and_is_audited(over: dict[str, Any], tmp_path: Path) -> None:
+    audit = AuditLog(tmp_path / "audit.jsonl", FixedClock(NOW), actor="control")
     the_intent = intent(account_ref=over.get("intent_account", "xm-demo-a"))
     decision = risk(the_intent.intent_id)
     if over.get("risk") == "rejected":
         decision = _rejected_risk(the_intent.intent_id)
     now = NOW + (timedelta(minutes=10) if over.get("late") else timedelta(seconds=1))
-    with pytest.raises(CommandRefusedError):
-        issuer().issue(intent=the_intent, risk=decision, compliance=compliance(the_intent.intent_id), now=now)
+    with pytest.raises(CommandRefusedError) as refused:
+        issuer(audit).issue(intent=the_intent, risk=decision, compliance=compliance(the_intent.intent_id), now=now)
+    [event] = audit.events()
+    assert (event.category, event.action, event.subject_id) == (
+        "ORDER",
+        "order_command.refused",
+        str(the_intent.intent_id),
+    )
+    assert event.payload["reason"] == "assembly"
+    assert event.payload["detail"] == str(refused.value)
+    assert event.payload["account_ref"] == the_intent.account_ref
+    assert event.payload["risk_decision_id"] == str(decision.decision_id)
+    assert "command_id" not in event.payload  # aucune commande n'a existé
+    assert verify_audit(tmp_path / "audit.jsonl").events == 1
