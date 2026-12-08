@@ -620,6 +620,25 @@ export type Note = string;
 export type OutcomeId = string;
 export type RecordedAt1 = string;
 export type TradeId = string | null;
+export type Actual1 = number | string | null;
+export type EventRef = string;
+export type Forecast1 = number | string | null;
+export type Importance1 = ("LOW" | "MEDIUM" | "HIGH") | null;
+export type Name2 = string;
+export type Previous1 = number | string | null;
+export type Acquisition = "LIVE" | "HISTORICAL_DOWNLOAD" | "SIMULATED";
+export type AvailabilityBasis = "OBSERVED_FETCH" | "OFFICIAL_VINTAGE" | "PROVIDER_CLAIM";
+export type AvailableAt = string;
+export type Revision1 = number;
+export type SourceId = string;
+export type SourceItemId = string;
+export type Supersedes = string | null;
+export type Untrusted1 = true;
+export type RecordId1 = string;
+export type Region = string;
+export type ScheduledAt = string;
+export type Stage = "SCHEDULED" | "ACTUAL" | "REVISED" | "CANCELLED";
+export type Unit1 = string;
 export type ApproachComparisonMinTrades = number;
 export type CanaryMinRealTrades = number;
 export type FutilityCheckTrades = number;
@@ -829,6 +848,20 @@ export type ResumeAfterLossLimit = "NEXT_CYCLE" | "OWNER";
 export type SecureFraction = number | string | null;
 export type StartsAt1 = string | null;
 export type VirtualResetInDemo = boolean;
+export type Accession = string;
+export type Cik = string;
+export type Concept = string;
+export type EntityName = string;
+export type Filed = string;
+export type FiscalPeriod = ("FY" | "Q1" | "Q2" | "Q3" | "Q4" | "H1" | "H2") | null;
+export type FiscalYear = number | null;
+export type Form = string;
+export type PeriodEnd2 = string;
+export type PeriodStart2 = string | null;
+export type RecordId2 = string;
+export type Taxonomy = "us-gaap" | "ifrs-full" | "dei" | "srt";
+export type Unit2 = string;
+export type Value1 = number | string;
 export type BudgetId = string;
 export type IssuedAt = string;
 export type SupersedesVersion1 = number | null;
@@ -893,7 +926,7 @@ export type MaxHoldingDays = number | null;
 export type MinHoldingSeconds = number;
 export type NewsBlackoutMinutes = number;
 export type WeekendPositionsAllowed = boolean;
-export type AvailableAt = string;
+export type AvailableAt1 = string;
 export type Confidence = number | string | null;
 /**
  * @maxItems 20
@@ -1049,7 +1082,7 @@ export type Kind3 =
   | "PORTFOLIO"
   | "REGIME"
   | "LAB_KNOWLEDGE";
-export type Name2 = string;
+export type Name3 = string;
 export type ObservedAt = string;
 export type Reason = string;
 export type Reliability = number | string | null;
@@ -1059,9 +1092,9 @@ export type Reliability = number | string | null;
 export type SourceRefs = string[];
 export type Status1 = "OBSERVED" | "ESTIMATED" | "MISSING" | "CONFLICTING" | "STALE";
 export type Summary = string;
-export type Untrusted1 = boolean;
+export type Untrusted2 = boolean;
 export type ValidUntil = string;
-export type Value1 = {
+export type Value2 = {
   [k: string]: JsonValue;
 } | null;
 export type AsOf3 = string;
@@ -1103,11 +1136,11 @@ export type EvidenceSourceItems = string[];
 export type HypothesisOrigin1 =
   "DATA" | "LITERATURE" | "FAILURE" | "POSTMORTEM" | "MISSED_OPPORTUNITY" | "VARIANT" | "REPLICATION" | "OWNER";
 export type KnowledgeId1 = string;
-export type Revision1 = number;
+export type Revision2 = number;
 export type Scope1 = string;
 export type Statement = string;
 export type Status2 = "HYPOTHESIS" | "SUPPORTED" | "REFUTED" | "DECAYED";
-export type Supersedes = string[];
+export type Supersedes1 = string[];
 export type Tags = string[];
 export type UpdatedAt = string;
 export type UpdatedBy = "LAB_AGENT" | "OWNER" | "SYSTEM";
@@ -1163,6 +1196,14 @@ export type Reason3 = string;
 export type SinceUtc = string;
 export type PerCycleUsd = number | string | null;
 export type TotalUsd2 = number | string | null;
+export type Frequency = "DAILY" | "WEEKLY" | "MONTHLY" | "QUARTERLY" | "SEMIANNUAL" | "ANNUAL" | "OTHER";
+export type Period = string;
+export type RecordId3 = string;
+export type SeriesId = string;
+export type Unit3 = string;
+export type Value3 = number | string | null;
+export type Vintage = string | null;
+export type VintageEnd = string | null;
 export type AccountRef11 = string;
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
@@ -1531,7 +1572,7 @@ export type Temperature = number | string;
 export type TemporalMode1 = "PROSPECTIVE" | "HISTORICAL_EVALUATION" | "RETROSPECTIVE_ANALYSIS" | "DECISION_REPLAY";
 export type TimeoutSeconds = number;
 export type Description = string;
-export type Name3 = string;
+export type Name4 = string;
 /**
  * @maxItems 32
  */
@@ -1619,9 +1660,20 @@ export type Trades = number;
 export type TradingResult1 = number | string;
 export type UnrealizedEnd1 = number | string;
 export type GeneratedAt = string;
-export type PeriodEnd2 = string;
-export type PeriodStart2 = string;
+export type PeriodEnd3 = string;
+export type PeriodStart3 = string;
 export type ReportId2 = string;
+export type AsOf8 = string;
+export type CommercialLong = number;
+export type CommercialShort = number;
+export type MarketCode = string;
+export type MarketName = string;
+export type NoncommercialLong = number;
+export type NoncommercialShort = number;
+export type OpenInterest = number;
+export type RecordId4 = string;
+export type ReportKind = "COT_LEGACY_FUTURES" | "COT_LEGACY_COMBINED" | "COT_DISAGGREGATED" | "COT_TFF";
+export type ScheduledReleaseAt = string;
 /**
  * @minItems 1
  */
@@ -1707,8 +1759,8 @@ export type IssuedAt5 = string;
 export type LockCommandId = string;
 export type Reason4 = string;
 export type ValidUntil3 = string;
-export type AsOf8 = string;
-export type AvailableAt1 = string;
+export type AsOf9 = string;
+export type AvailableAt2 = string;
 export type Confidence2 = number | null;
 export type ExperimentId7 = string | null;
 /**
@@ -1748,6 +1800,13 @@ export type RiskFraction = number | string | null;
  */
 export type RiskDecisionStatus = "APPROVED" | "REDUCED" | "REJECTED";
 export type VolumeLots4 = number | string | null;
+export type LongFraction = number | string;
+export type MeasuredAt = string;
+export type Method = string;
+export type RecordId5 = string;
+export type SampleSize = number | null;
+export type ShortFraction = number | string | null;
+export type Subject = string;
 export type AccountRef17 = string;
 export type MeasuredAtUtc = string;
 export type OffsetSeconds = number;
@@ -1781,7 +1840,7 @@ export type PValueOneSided1 = number | string | null;
 export type Recommendation = "KEEP" | "WATCH" | "CANCEL";
 export type ReliabilityScore = number | string | null;
 export type SituationsCompared = number;
-export type SourceId = string;
+export type SourceId1 = string;
 export type TradingDays = number;
 export type WindowEnd1 = string;
 export type WindowStart1 = string;
@@ -1858,7 +1917,7 @@ export type Kind5 =
   | "SOCIAL"
   | "OFFICIAL"
   | "OTHER";
-export type SourceId1 = string;
+export type SourceId2 = string;
 /**
  * @minItems 1
  * @maxItems 11
@@ -2744,16 +2803,16 @@ export type Kinds =
     ];
 export type LicenceKind = "PUBLIC" | "PERSONAL" | "INTERNAL_COMMERCIAL" | "ENTERPRISE";
 export type MinIntervalSeconds = number;
-export type Name4 = string;
+export type Name5 = string;
 export type QuotaPerDay = number | null;
 export type QuotaPerMonth = number | null;
 export type ReliabilityPrior = number | string | null;
 export type SecretRef1 = string | null;
-export type SourceId2 = string;
+export type SourceId3 = string;
 export type Status7 = "CANDIDATE" | "ACTIVE" | "SUSPENDED" | "RETIRED";
-export type Acquisition = "LIVE" | "HISTORICAL_DOWNLOAD" | "SIMULATED";
-export type AvailabilityBasis = "OBSERVED_FETCH" | "OFFICIAL_VINTAGE" | "PROVIDER_CLAIM";
-export type AvailableAt2 = string;
+export type Acquisition1 = "LIVE" | "HISTORICAL_DOWNLOAD" | "SIMULATED";
+export type AvailabilityBasis1 = "OBSERVED_FETCH" | "OFFICIAL_VINTAGE" | "PROVIDER_CLAIM";
+export type AvailableAt3 = string;
 export type Body = string;
 export type ContentSha2563 = string;
 export type ExternalRef = string | null;
@@ -2774,17 +2833,17 @@ export type Kind6 =
 export type Language = string;
 export type PublishedAt = string | null;
 export type Quarantined = true;
-export type Revision2 = number;
-export type SourceId3 = string;
-export type Supersedes1 = string | null;
+export type Revision3 = number;
+export type SourceId4 = string;
+export type Supersedes2 = string | null;
 /**
  * @maxItems 50
  */
 export type Symbols4 = string[];
 export type Title3 = string | null;
-export type Untrusted2 = true;
+export type Untrusted3 = true;
 export type Url = string | null;
-export type Vintage = string | null;
+export type Vintage1 = string | null;
 export type AccountRef19 = string;
 export type Ask = number | string;
 export type Bid = number | string;
@@ -2813,7 +2872,7 @@ export type Description3 = string;
 export type High1 = number | null;
 export type Kind7 = "INT" | "FLOAT" | "CHOICE" | "BOOL";
 export type Low1 = number | null;
-export type Name5 = string;
+export type Name6 = string;
 export type Step = number | null;
 export type ParameterSpace = ParameterBound[];
 export type ParentVersion = string | null;
@@ -3017,7 +3076,7 @@ export type OpenedAt1 = string;
 export type PositionTicket6 = number;
 export type RMultiple = number | string | null;
 export type RecordedAt3 = string;
-export type Revision3 = number;
+export type Revision4 = number;
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
  * via the `definition` "TradeStatus".
@@ -3062,6 +3121,7 @@ export interface ContractIndex {
   DatasetDescriptor?: DatasetDescriptor;
   DealRecord?: DealRecord;
   DecisionOutcome?: DecisionOutcome;
+  EconomicEvent?: EconomicEvent;
   EvaluationWindows?: EvaluationWindows;
   ExecutionReport?: ExecutionReport;
   ExperimentCampaign?: ExperimentCampaign;
@@ -3069,6 +3129,7 @@ export interface ContractIndex {
   ExperimentSpec?: ExperimentSpec;
   FactSubject?: FactSubject;
   FinancialCycle?: FinancialCycle;
+  FundamentalFact?: FundamentalFact;
   GlobalLossBudget?: GlobalLossBudget;
   GlobalLossBudgetState?: GlobalLossBudgetState;
   GuardianConfig?: GuardianConfig;
@@ -3087,6 +3148,7 @@ export interface ContractIndex {
   LicenceRights?: LicenceRights;
   LockFile?: LockFile;
   LossBudget?: LossBudget;
+  MacroObservation?: MacroObservation;
   ManagementCommand?: ManagementCommand;
   ManagementIntent?: ManagementIntent;
   Mandate?: Mandate;
@@ -3100,10 +3162,12 @@ export interface ContractIndex {
   ModelRequest?: ModelRequest;
   ModelResponse?: ModelResponse;
   ModelUse?: ModelUse;
+  NormalizedProvenance?: NormalizedProvenance;
   OrderCommand?: OrderCommand;
   PortfolioReport?: PortfolioReport;
   PositionState?: PositionState;
   PositionValuation?: PositionValuation;
+  PositioningReport?: PositioningReport;
   ProfitTargets?: ProfitTargets1;
   QualificationCertificate?: QualificationCertificate;
   RateLimitPolicy?: RateLimitPolicy;
@@ -3114,6 +3178,7 @@ export interface ContractIndex {
   ReportingSchedule?: ReportingSchedule1;
   RiskDecision?: RiskDecision;
   RiskLimits?: RiskLimits;
+  SentimentReading?: SentimentReading;
   ServerClockSample?: ServerClockSample;
   ShadowMandateResult?: ShadowMandateResult;
   SignedEnvelope?: SignedEnvelope;
@@ -3646,6 +3711,43 @@ export interface DecisionOutcome {
   trade_id?: TradeId;
 }
 /**
+ * Publication économique d'un producteur officiel ou d'un calendrier externe : prévue, publiée, révisée.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "EconomicEvent".
+ */
+export interface EconomicEvent {
+  actual?: Actual1;
+  event_ref: EventRef;
+  forecast?: Forecast1;
+  importance?: Importance1;
+  name: Name2;
+  previous?: Previous1;
+  provenance: NormalizedProvenance;
+  record_id: RecordId1;
+  region: Region;
+  scheduled_at: ScheduledAt;
+  stage: Stage;
+  unit?: Unit1;
+}
+/**
+ * Provenance d'un enregistrement normalisé : celle du ``SourceItem`` dont il dérive.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "NormalizedProvenance".
+ */
+export interface NormalizedProvenance {
+  acquisition: Acquisition;
+  availability_basis: AvailabilityBasis;
+  available_at: AvailableAt;
+  data_origin: DataOrigin;
+  revision?: Revision1;
+  source_id: SourceId;
+  source_item_id: SourceItemId;
+  supersedes?: Supersedes;
+  untrusted?: Untrusted1;
+}
+/**
  * Fenêtres d'évaluation fixes, en jours de trading, en trades ou en heures. Elles ne s'expriment jamais en
  * cycles : passer d'un cycle hebdomadaire à un cycle mensuel ou continu ne les modifie pas.
  *
@@ -3941,6 +4043,29 @@ export interface FinancialCycle {
   virtual_reset_in_demo?: VirtualResetInDemo;
 }
 /**
+ * Fait comptable XBRL d'un dépôt (SEC EDGAR) : société, concept, période, valeur, dépôt.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "FundamentalFact".
+ */
+export interface FundamentalFact {
+  accession: Accession;
+  cik: Cik;
+  concept: Concept;
+  entity_name: EntityName;
+  filed: Filed;
+  fiscal_period?: FiscalPeriod;
+  fiscal_year?: FiscalYear;
+  form: Form;
+  period_end: PeriodEnd2;
+  period_start?: PeriodStart2;
+  provenance: NormalizedProvenance;
+  record_id: RecordId2;
+  taxonomy: Taxonomy;
+  unit: Unit2;
+  value: Value1;
+}
+/**
  * Plafond global de perte du propriétaire sur **tous** les mandats réels, présents et futurs. Il circule dans une
  * ``SignedEnvelope`` signée par une clé ``owner-*`` (ADR 0023 et 0030).
  *
@@ -4079,14 +4204,14 @@ export interface HoldingRules {
  * via the `definition` "IntelligenceFact".
  */
 export interface IntelligenceFact {
-  available_at: AvailableAt;
+  available_at: AvailableAt1;
   confidence?: Confidence;
   conflicts_with?: ConflictsWith;
   data_origin: DataOrigin;
   derived_from?: DerivedFrom;
   fact_id: FactId;
   kind: Kind3;
-  name: Name2;
+  name: Name3;
   observed_at: ObservedAt;
   reason?: Reason;
   reliability?: Reliability;
@@ -4094,9 +4219,9 @@ export interface IntelligenceFact {
   status: Status1;
   subject: FactSubject;
   summary?: Summary;
-  untrusted?: Untrusted1;
+  untrusted?: Untrusted2;
   valid_until: ValidUntil;
-  value?: Value1;
+  value?: Value2;
 }
 /**
  * Tout ce qu'un décideur voit à ``as_of`` : faits utilisables, états de régime et connaissances du laboratoire lus
@@ -4155,11 +4280,11 @@ export interface KnowledgeEntry {
   evidence_source_items?: EvidenceSourceItems;
   hypothesis_origin: HypothesisOrigin1;
   knowledge_id: KnowledgeId1;
-  revision: Revision1;
+  revision: Revision2;
   scope: Scope1;
   statement: Statement;
   status: Status2;
-  supersedes?: Supersedes;
+  supersedes?: Supersedes1;
   tags?: Tags;
   updated_at: UpdatedAt;
   updated_by: UpdatedBy;
@@ -4237,6 +4362,23 @@ export interface LockFile {
 export interface LossBudget {
   per_cycle_usd?: PerCycleUsd;
   total_usd?: TotalUsd2;
+}
+/**
+ * Valeur d'une série macroéconomique pour une période, telle que connue dans un millésime.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "MacroObservation".
+ */
+export interface MacroObservation {
+  frequency: Frequency;
+  period: Period;
+  provenance: NormalizedProvenance;
+  record_id: RecordId3;
+  series_id: SeriesId;
+  unit?: Unit3;
+  value: Value3;
+  vintage?: Vintage;
+  vintage_end?: VintageEnd;
 }
 /**
  * Commande de gestion signée (HMAC) : rapprocher un stop, fermer en partie ou en totalité, annuler un ordre en
@@ -4629,7 +4771,7 @@ export interface ModelRequest {
 export interface ToolSpec {
   description: Description;
   input_schema: InputSchema;
-  name: Name3;
+  name: Name4;
 }
 export interface InputSchema {
   [k: string]: JsonValue;
@@ -4718,8 +4860,8 @@ export interface PortfolioReport {
   costs?: Costs;
   experiments: Experiments;
   generated_at: GeneratedAt;
-  period_end: PeriodEnd2;
-  period_start: PeriodStart2;
+  period_end: PeriodEnd3;
+  period_start: PeriodStart3;
   report_id: ReportId2;
 }
 /**
@@ -4744,6 +4886,26 @@ export interface TradingExperimentResult {
   trades: Trades;
   trading_result: TradingResult1;
   unrealized_end: UnrealizedEnd1;
+}
+/**
+ * Positionnement publié par un régulateur (CFTC, Commitments of Traders) pour un marché et une date.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "PositioningReport".
+ */
+export interface PositioningReport {
+  as_of: AsOf8;
+  commercial_long: CommercialLong;
+  commercial_short: CommercialShort;
+  market_code: MarketCode;
+  market_name: MarketName;
+  noncommercial_long: NoncommercialLong;
+  noncommercial_short: NoncommercialShort;
+  open_interest: OpenInterest;
+  provenance: NormalizedProvenance;
+  record_id: RecordId4;
+  report_kind: ReportKind;
+  scheduled_release_at: ScheduledReleaseAt;
 }
 /**
  * Seuils de rendement configurables : mesurés, signalés et suivis de propositions, jamais imposés au trading.
@@ -4917,9 +5079,9 @@ export interface ReconnectPolicy1 {
  * via the `definition` "RegimeState".
  */
 export interface RegimeState {
-  as_of: AsOf8;
+  as_of: AsOf9;
   asset_class?: AssetClass | null;
-  available_at: AvailableAt1;
+  available_at: AvailableAt2;
   confidence?: Confidence2;
   data_origin: DataOrigin;
   dimensions?: Dimensions;
@@ -4974,6 +5136,22 @@ export interface RiskDecision {
   risk_fraction?: RiskFraction;
   status: RiskDecisionStatus;
   volume_lots?: VolumeLots4;
+}
+/**
+ * Part des positions acheteuses d'un échantillon de particuliers ou d'un indicateur, à un instant.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "SentimentReading".
+ */
+export interface SentimentReading {
+  long_fraction: LongFraction;
+  measured_at: MeasuredAt;
+  method?: Method;
+  provenance: NormalizedProvenance;
+  record_id: RecordId5;
+  sample_size?: SampleSize;
+  short_fraction?: ShortFraction;
+  subject: Subject;
 }
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
@@ -5053,7 +5231,7 @@ export interface SourceContribution {
   recommendation: Recommendation;
   reliability_score?: ReliabilityScore;
   situations_compared: SituationsCompared;
-  source_id: SourceId;
+  source_id: SourceId1;
   trading_days: TradingDays;
   window_end: WindowEnd1;
   window_start: WindowStart1;
@@ -5072,13 +5250,13 @@ export interface SourceDescriptor {
   kinds: Kinds;
   licence_kind: LicenceKind;
   min_interval_seconds?: MinIntervalSeconds;
-  name: Name4;
+  name: Name5;
   quota_per_day?: QuotaPerDay;
   quota_per_month?: QuotaPerMonth;
   reliability_prior?: ReliabilityPrior;
   rights: LicenceRights;
   secret_ref?: SecretRef1;
-  source_id: SourceId2;
+  source_id: SourceId3;
   status?: Status7;
 }
 /**
@@ -5087,7 +5265,7 @@ export interface SourceDescriptor {
  */
 export interface SourceFallback {
   kind: Kind5;
-  source_id: SourceId1;
+  source_id: SourceId2;
 }
 /**
  * Contenu collecté, en quarantaine : une donnée, jamais une instruction.
@@ -5100,9 +5278,9 @@ export interface SourceFallback {
  * via the `definition` "SourceItem".
  */
 export interface SourceItem {
-  acquisition: Acquisition;
-  availability_basis: AvailabilityBasis;
-  available_at: AvailableAt2;
+  acquisition: Acquisition1;
+  availability_basis: AvailabilityBasis1;
+  available_at: AvailableAt3;
   body: Body;
   content_sha256: ContentSha2563;
   data_origin: DataOrigin;
@@ -5113,15 +5291,15 @@ export interface SourceItem {
   language?: Language;
   published_at?: PublishedAt;
   quarantined?: Quarantined;
-  revision?: Revision2;
+  revision?: Revision3;
   rights: LicenceRights;
-  source_id: SourceId3;
-  supersedes?: Supersedes1;
+  source_id: SourceId4;
+  supersedes?: Supersedes2;
   symbols?: Symbols4;
   title?: Title3;
-  untrusted?: Untrusted2;
+  untrusted?: Untrusted3;
   url?: Url;
-  vintage?: Vintage;
+  vintage?: Vintage1;
 }
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
@@ -5192,7 +5370,7 @@ export interface ParameterBound {
   high?: High1;
   kind: Kind7;
   low?: Low1;
-  name: Name5;
+  name: Name6;
   step?: Step;
 }
 export interface Parameters1 {
@@ -5416,7 +5594,7 @@ export interface TradeRecord {
   position_ticket: PositionTicket6;
   r_multiple?: RMultiple;
   recorded_at: RecordedAt3;
-  revision: Revision3;
+  revision: Revision4;
   side: Side;
   status: TradeStatus;
   strategy_artifact_sha256: StrategyArtifactSha2561;

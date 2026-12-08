@@ -1,9 +1,17 @@
-# Interface de supervision — jalon 4.1 (squelette PWA et maquettes)
+# Interface de supervision — jalons 4.1 (squelette PWA et maquettes) et 4.2 (API de lecture)
 
-Interface web du chantier 4 (lot 4), dans `ui/`. Au jalon 4.1, elle ne lit que des **données fictives**
-(`data_origin = SIMULATED`, horloge figée au 2026-12-07 14:30 UTC) et n'a **aucune action opérationnelle** : pas
-d'ordre, pas de signature, pas de modification de limite, pas de secret. Le branchement sur l'API de lecture arrive
-au jalon 4.2, les actions sensibles au 4.7 par l'API d'exploitation avec réauthentification.
+Interface web du chantier 4 (lot 4), dans `ui/`. Elle n'a **aucune action opérationnelle** : pas d'ordre, pas de
+signature, pas de modification de limite, pas de secret. Les actions sensibles arrivent au 4.7, par l'API
+d'exploitation avec réauthentification.
+
+Il existe deux modes, fixés au build et jamais mélangés :
+
+- **maquette** (par défaut) : données fictives (`data_origin = SIMULATED`, horloge figée au 2026-12-07 14:30 UTC),
+  avec un bandeau « Maquette — données fictives » ; aucun appel à l'API ;
+- **opérationnel** (`--mode operational`, jalon 4.2) : la vue d'ensemble lit l'API locale en lecture seule
+  (services, intégrité, protections, comptes de démo) ; toutes les autres vues affichent « Non disponible » ;
+  aucune fixture dans le build. Le lancement et les états d'une donnée sont décrits dans
+  [api-locale.md](api-locale.md).
 
 ## Lancer et contrôler
 
@@ -23,8 +31,9 @@ Le serveur écoute sur `http://127.0.0.1:5173` seulement.
 npm run check
 ```
 
-`npm run check` enchaîne : vérification des types générés depuis `schemas/` (`contracts:check`), Biome (lint et
-format), TypeScript strict, Vitest (79 tests), build de production, puis `scripts/check-bundle.mjs` (budgets, absence
+`npm run check` enchaîne : vérification des types générés depuis `schemas/` (`contracts:check`) et `schemas/api/`
+(`api:check`), Biome (lint et
+format), TypeScript strict, Vitest (123 tests), build de production, puis `scripts/check-bundle.mjs` (budgets, absence
 de cartes sources, CSP présente, aucun hôte externe hors liste blanche). C'est la commande proposée pour le job CI de
 l'interface.
 
@@ -199,6 +208,14 @@ par le protocole DevTools, avec le client WebSocket intégré à Node 24, sur le
   en fiches dont chaque champ est étiqueté, clavier sur deux écrans ;
 - aucune erreur de console ni violation de la CSP ;
 - une mesure indicative de performance (DOMContentLoaded et LCP de la vue d'ensemble, build local).
+
+`npm run check:browser:operational` construit le mode opérationnel (`dist-operational/`, sans fixture) et le
+contrôle de la même façon, en deux temps : d'abord sans API (chaque bloc « API locale injoignable », environnement
+« Inconnu », aucun zéro ni valeur de maquette), puis avec une API factice sur `127.0.0.1:8765` (réponses
+`SIMULATED` de `ui/scripts/api-sample.json`, validées contre les modèles Pydantic). Il vérifie : axe dans les deux
+thèmes à 1440 et 375 px, le débordement aux quatre largeurs, les priorités au-dessus de tout autre bloc, aucune
+commande d'arrêt d'urgence, le clavier sur ordinateur et téléphone, et « Non disponible » sur sept autres vues.
+Durée : environ 25 s. Le job CI `ui` exécute les deux contrôles.
 
 Le navigateur dispose de 30 s pour ouvrir son port DevTools ; s'il échoue, sa sortie d'erreur est écrite dans
 `browser-stderr.txt` (dossier `BROWSER_LOG_DIR`, l'artefact du job CI, ou le dossier temporaire).

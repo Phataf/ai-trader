@@ -338,3 +338,18 @@ MODEL_ROLE_TIMEOUTS: Final[Mapping[str, str]] = {
     "statement_timeout": "30s",
     "idle_in_transaction_session_timeout": "30s",
 }
+# --- agrégats des files pour l'interface (migration 0009 provisoire, chantier 4) ----------------------------------
+# Constantes propres à la 0009 (les précédentes restent figées). Vue aux droits du propriétaire : ``tia_ui`` lit des
+# nombres et des instants par file et par statut, jamais le contenu d'un message (décision de la coordination du
+# 2026-12-08 : lecteur ``tia_ui`` seul, droits minimaux).
+QUEUE_SUMMARY_VIEW: Final = "queue_summary"
+QUEUE_SUMMARY_READERS: Final[tuple[str, ...]] = ("tia_ui",)
+QUEUE_SUMMARY_COLUMNS: Final[tuple[str, ...]] = (
+    "queue",
+    "status",
+    "messages",
+    "oldest_created_at",
+    "oldest_available_at",
+    "earliest_lease_until",
+    "max_attempts_seen",
+)
