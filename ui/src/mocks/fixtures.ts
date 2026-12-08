@@ -127,7 +127,7 @@ function maxDrawdownFraction(units: number[]): string {
   return fromUnits(Math.round(worst * 10_000), 4);
 }
 
-export const traders: TraderSummary[] = TRADER_SEEDS.map((t, index) => {
+export const traders: TraderSummary[] = TRADER_SEEDS.map((t) => {
   const { series, units } = equitySeries(t.seed, t.drift, t.vol);
   const last = units[units.length - 1] ?? 10_000;
   const result = last - 10_000;
@@ -152,7 +152,7 @@ export const traders: TraderSummary[] = TRADER_SEEDS.map((t, index) => {
     trades: t.trades,
     wins: t.wins,
     mean_r: t.meanR,
-    state: index === 2 ? "PAUSED" : "ACTIVE",
+    state: "ACTIVE",
     equity_series: series,
   };
 });
@@ -201,8 +201,8 @@ export const services: ServiceStatus[] = [
     id: "agent",
     name: "AI Trader (C)",
     state: "ok",
-    detail: "Entrées en pause après 3 pertes",
-    since: isoMinus(MOCK_NOW, 95),
+    detail: "Actif ; pause de 30 min levée à 12:30 UTC",
+    since: isoMinus(MOCK_NOW, 120),
     version: "3.5.0",
   },
   {
@@ -236,8 +236,8 @@ export const alerts: AlertItem[] = [
     alert_id: "al-2",
     severity: "INFO",
     code: "CONSECUTIVE_LOSSES_PAUSE",
-    message: "Trader C : entrées en pause 30 min après 3 pertes consécutives.",
-    raised_at: isoMinus(MOCK_NOW, 95),
+    message: "Trader C : entrées en pause 30 min après 3 pertes consécutives (levée à 12:30 UTC).",
+    raised_at: isoMinus(MOCK_NOW, 150),
     source: "Risk Engine",
     account_ref: "xm-demo-c",
   },
@@ -407,15 +407,110 @@ export const decisions: DecisionSummary[] = DECISION_SEEDS.map(
   }),
 );
 
-/** entry, stop, target, volume (lots) per symbol: fictitious levels. */
-const LEVELS: Record<string, [string, string, string, string]> = {
-  XAUUSD: ["2648.35", "2641.80", "2661.40", "0.02"],
-  EURUSD: ["1.08412", "1.08655", "1.07930", "0.03"],
-  GBPUSD: ["1.27120", "1.26840", "1.27680", "0.02"],
-  USDJPY: ["151.284", "151.702", "150.410", "0.02"],
-  EURGBP: ["0.85310", "0.85180", "0.85570", "0.04"],
-  USDCHF: ["0.88240", "0.88460", "0.87810", "0.03"],
+/** Fictitious last quotes at MOCK_NOW: the candles end on them and every open position is valued at them. */
+export const LAST_PRICE: Record<string, string> = {
+  XAUUSD: "2652.10",
+  EURUSD: "1.08371",
+  GBPUSD: "1.27120",
+  USDJPY: "151.284",
+  EURGBP: "0.85310",
+  USDCHF: "0.88102",
 };
+const DIGITS: Record<string, number> = {
+  USD: 2,
+  XAUUSD: 2,
+  EURUSD: 5,
+  GBPUSD: 5,
+  USDJPY: 3,
+  EURGBP: 5,
+  USDCHF: 5,
+};
+
+/**
+ * Plan of each decision that proposed a trade: intended entry and stop distance in price units of the last digit,
+ * target at `targetR` times the risk, volume in hundredths of a lot, open risk of the same trader before it. The
+ * stop, target, risk amount and P&L are computed from these values, never typed, so they always agree.
+ */
+interface TradePlan {
+  entryUnits: number;
+  stopUnits: number;
+  targetR: number;
+  volumeHundredths: number;
+  openRiskBeforeCents: number;
+}
+const PLANS: Record<string, TradePlan> = {
+  "d-1042": { entryUnits: 265_040, stopUnits: 195, targetR: 2, volumeHundredths: 1, openRiskBeforeCents: 0 },
+  "d-1041": {
+    entryUnits: 108_390,
+    stopUnits: 195,
+    targetR: 2,
+    volumeHundredths: 1,
+    openRiskBeforeCents: 200,
+  },
+  "d-1039": {
+    entryUnits: 264_920,
+    stopUnits: 190,
+    targetR: 2.5,
+    volumeHundredths: 1,
+    openRiskBeforeCents: 0,
+  },
+  "d-1038": { entryUnits: 151_284, stopUnits: 295, targetR: 2, volumeHundredths: 1, openRiskBeforeCents: 0 },
+  "d-1037": { entryUnits: 265_580, stopUnits: 190, targetR: 2, volumeHundredths: 1, openRiskBeforeCents: 0 },
+  "d-1036": {
+    entryUnits: 108_412,
+    stopUnits: 100,
+    targetR: 2,
+    volumeHundredths: 1,
+    openRiskBeforeCents: 100,
+  },
+  "d-1034": { entryUnits: 85_310, stopUnits: 153, targetR: 1.5, volumeHundredths: 1, openRiskBeforeCents: 0 },
+  "d-1033": { entryUnits: 88_240, stopUnits: 88, targetR: 2, volumeHundredths: 1, openRiskBeforeCents: 0 },
+  "d-1032": { entryUnits: 264_115, stopUnits: 195, targetR: 2, volumeHundredths: 1, openRiskBeforeCents: 0 },
+  "d-1031": { entryUnits: 263_860, stopUnits: 180, targetR: 2, volumeHundredths: 1, openRiskBeforeCents: 0 },
+};
+
+function priceUnits(symbol: string, price: string): number {
+  return Math.round(Number(price) * 10 ** (DIGITS[symbol] ?? 5));
+}
+
+/**
+ * Amount in USD cents of a price move of `units` (last digit) on `volumeHundredths` hundredths of a lot. Gold:
+ * 100 oz per lot; currency pairs: 100 000 units per lot; the quote currency is converted at `rate` (the pair's
+ * own price for USDJPY and USDCHF, GBPUSD for EURGBP).
+ */
+function moveToUsdCents(symbol: string, units: number, volumeHundredths: number, rate: number): number {
+  const minor = symbol === "USDJPY" ? units * volumeHundredths * 100 : units * volumeHundredths;
+  if (symbol === "USDJPY" || symbol === "USDCHF") return Math.round(minor / rate);
+  if (symbol === "EURGBP") return Math.round(minor * Number(LAST_PRICE.GBPUSD));
+  return minor;
+}
+
+interface Levels {
+  entry: string;
+  stop: string;
+  target: string;
+  volume: string;
+  riskCents: number;
+}
+
+function levelsOf(decisionId: string, symbol: string, side: "BUY" | "SELL"): Levels | null {
+  const plan = PLANS[decisionId];
+  if (!plan) return null;
+  const digits = DIGITS[symbol] ?? 5;
+  const dir = side === "BUY" ? 1 : -1;
+  const rate = plan.entryUnits / 10 ** digits;
+  return {
+    entry: fromUnits(plan.entryUnits, digits),
+    stop: fromUnits(plan.entryUnits - dir * plan.stopUnits, digits),
+    target: fromUnits(plan.entryUnits + dir * Math.round(plan.stopUnits * plan.targetR), digits),
+    volume: fromUnits(plan.volumeHundredths, 2),
+    riskCents: moveToUsdCents(symbol, plan.stopUnits, plan.volumeHundredths, rate),
+  };
+}
+
+function pct(cents: number, sizingCents: number): string {
+  return (Math.round((cents / sizingCents) * 10_000) / 100).toFixed(2).replace(".", ",");
+}
 
 const STRATEGY_OF: Record<TraderId, string> = {
   "trader-a": "xau-orb",
@@ -424,8 +519,12 @@ const STRATEGY_OF: Record<TraderId, string> = {
 };
 
 function decisionDetail(summary: DecisionSummary): DecisionDetail {
-  const [entry, stop, target, volume] = LEVELS[summary.symbol] ?? ["1.00000", "0.99000", "1.02000", "0.01"];
-  const traded = summary.outcome !== "NO_TRADE";
+  const levels = summary.side ? levelsOf(summary.decision_id, summary.symbol, summary.side) : null;
+  const trader = traders.find((t) => t.id === summary.trader);
+  const sizingCents = trader ? priceUnits("USD", ledgerFor(trader).sizing_capital) : 10_000;
+  const riskCents = levels?.riskCents ?? 0;
+  const openBefore = PLANS[summary.decision_id]?.openRiskBeforeCents ?? 0;
+  const traded = summary.outcome !== "NO_TRADE" && levels !== null;
   const agent = summary.approach === "AGENT";
   const hybrid = summary.approach === "HYBRID";
   const detail: DecisionDetail = {
@@ -439,10 +538,11 @@ function decisionDetail(summary: DecisionSummary): DecisionDetail {
       {
         kind: "price",
         label: "Prix au moment de la décision",
-        value: entry,
+        value: levels?.entry ?? LAST_PRICE[summary.symbol] ?? "",
         source: "Flux de cotations (fictif)",
         untrusted: false,
         data_origin: "SIMULATED",
+        admission: "ADMITTED",
       },
       {
         kind: "regime",
@@ -451,6 +551,7 @@ function decisionDetail(summary: DecisionSummary): DecisionDetail {
         source: "Modèle de régimes 2.3",
         untrusted: false,
         data_origin: "SIMULATED",
+        admission: "ADMITTED",
       },
     ],
     models: agent
@@ -484,7 +585,7 @@ function decisionDetail(summary: DecisionSummary): DecisionDetail {
             engine: "RISK",
             rule_id: "risk_per_trade",
             passed: true,
-            detail: "1,96 % ≤ 2,00 % du capital de dimensionnement",
+            detail: `${pct(riskCents, sizingCents)} % ≤ 2,00 % du capital de dimensionnement (${trader ? ledgerFor(trader).sizing_capital.replace(".", ",") : "100,00"} USD)`,
           },
           {
             engine: "RISK",
@@ -492,8 +593,8 @@ function decisionDetail(summary: DecisionSummary): DecisionDetail {
             passed: summary.outcome !== "REFUSED_RISK",
             detail:
               summary.outcome === "REFUSED_RISK"
-                ? "3,41 % > 3,00 % (1,5 × risque par trade)"
-                : "1,96 % ≤ 3,00 %",
+                ? `${pct(openBefore + riskCents, sizingCents)} % > 3,00 % (1,5 × risque par trade ; ${pct(openBefore, sizingCents)} % déjà ouverts)`
+                : `${pct(openBefore + riskCents, sizingCents)} % ≤ 3,00 %`,
           },
           {
             engine: "RISK",
@@ -518,8 +619,15 @@ function decisionDetail(summary: DecisionSummary): DecisionDetail {
           },
         ]
       : [],
-    intent: traded
-      ? { entry, stop, target, volume_lots: volume, risk_amount: "1.96", risk_fraction: "0.0196" }
+    intent: levels
+      ? {
+          entry: levels.entry,
+          stop: levels.stop,
+          target: levels.target,
+          volume_lots: levels.volume,
+          risk_amount: fromUnits(riskCents),
+          risk_fraction: fromUnits(Math.round((riskCents / sizingCents) * 10_000), 4),
+        }
       : { entry: null, stop: null, target: null, volume_lots: null, risk_amount: null, risk_fraction: null },
     command_id:
       summary.chain.command === "passed"
@@ -527,14 +635,15 @@ function decisionDetail(summary: DecisionSummary): DecisionDetail {
         : null,
     execution:
       summary.outcome === "EXECUTED"
-        ? { price: entry, slippage_points: 3, ticket: `5${summary.decision_id.slice(2)}088` }
+        ? { price: levels?.entry ?? "", slippage_points: 0, ticket: `5${summary.decision_id.slice(2)}088` }
         : null,
   };
   if (summary.decision_id === "d-1042") {
     detail.rationale = [
-      "Le prix revient tester le support de 2 641 après la publication de l'ISM manufacturier, sous les attentes. Le dollar se replie sur l'ensemble des paires majeures.",
+      "Le prix revient tester le support de 2 648 après la publication de l'ISM manufacturier, sous les attentes (calendrier MT5).",
       "Le régime H1 reste en tendance haussière (confiance 0,71) et la volatilité réalisée est dans la moyenne des 20 dernières séances : la configuration correspond à la connaissance K-118.",
-      "Stop sous le plus bas de la séance de Londres, objectif au sommet précédent. Taille calculée par le Risk Engine sur le capital de dimensionnement plafonné à 100 USD.",
+      "Stop sous le support, objectif à deux fois le risque. Taille calculée par le Risk Engine sur le capital de dimensionnement plafonné à 100 USD : volume minimal de 0,01 lot, risque de 1,95 USD.",
+      "La dépêche « Le dollar recule après un ISM décevant » était en quarantaine à 14:26 : elle figure au dossier pour le contexte, mais n'a pas servi de preuve.",
     ];
     detail.evidence.push(
       {
@@ -544,14 +653,18 @@ function decisionDetail(summary: DecisionSummary): DecisionDetail {
         source: "Calendrier MT5 (fictif)",
         untrusted: false,
         data_origin: "SIMULATED",
+        admission: "ADMITTED",
       },
       {
         kind: "news",
         label: "« Le dollar recule après un ISM décevant »",
-        value: "Sentiment USD négatif",
+        value: "Sentiment USD négatif (non retenu)",
         source: "newswire-demo",
         untrusted: true,
         data_origin: "SIMULATED",
+        admission: "EXCLUDED",
+        exclusion_reason:
+          "En quarantaine à l'instant de la décision : source non vérifiée, contenu non fiable. Consignée pour le contexte, sans valeur de preuve.",
       },
       {
         kind: "knowledge",
@@ -560,87 +673,62 @@ function decisionDetail(summary: DecisionSummary): DecisionDetail {
         source: "AI Research Lab",
         untrusted: false,
         data_origin: "SIMULATED",
+        admission: "ADMITTED",
       },
     );
   }
   return detail;
 }
 
-export const decisionDetails: DecisionDetail[] = decisions.map(decisionDetail);
-
-export const positions: Position[] = [
-  {
-    ticket: "51042088",
-    trader: "trader-c",
-    account_ref: "xm-demo-c",
-    symbol: "XAUUSD",
-    side: "BUY",
-    volume_lots: "0.02",
-    entry: "2648.35",
-    stop: "2641.80",
-    target: "2661.40",
-    last_price: "2652.10",
-    unrealized: "7.50",
-    r_now: "0.57",
-    opened_at: isoMinus(MOCK_NOW, 4),
-    strategy_id: "agent-discretionary",
-    decision_id: "d-1042",
-  },
-  {
-    ticket: "51039088",
-    trader: "trader-a",
-    account_ref: "xm-demo-a",
-    symbol: "XAUUSD",
-    side: "BUY",
-    volume_lots: "0.02",
-    entry: "2644.90",
-    stop: "2638.20",
-    target: "2658.30",
-    last_price: "2652.10",
-    unrealized: "14.40",
-    r_now: "1.07",
-    opened_at: isoMinus(MOCK_NOW, 58),
-    strategy_id: "xau-orb",
-    decision_id: "d-1039",
-  },
-  {
-    ticket: "51036088",
-    trader: "trader-b",
-    account_ref: "xm-demo-b",
-    symbol: "EURUSD",
-    side: "BUY",
-    volume_lots: "0.03",
-    entry: "1.08412",
-    stop: "1.08190",
-    target: "1.08850",
-    last_price: "1.08371",
-    unrealized: "-1.23",
-    r_now: "-0.18",
-    opened_at: isoMinus(MOCK_NOW, 130),
-    strategy_id: "hybrid-meanrev",
-    decision_id: "d-1036",
-  },
-  {
-    ticket: "51033088",
-    trader: "trader-b",
-    account_ref: "xm-demo-b",
-    symbol: "USDCHF",
-    side: "SELL",
-    volume_lots: "0.02",
-    entry: "0.88240",
-    stop: "0.88460",
-    target: "0.87810",
-    last_price: "0.88102",
-    unrealized: "3.13",
-    r_now: "0.63",
-    opened_at: isoMinus(MOCK_NOW, 260),
-    strategy_id: "hybrid-meanrev",
-    decision_id: "d-1033",
-  },
+/** Open positions: the executed decisions still open at MOCK_NOW, valued at the last quote. */
+const OPEN: [decisionId: string, ticketSuffix: string][] = [
+  ["d-1042", "1042"],
+  ["d-1039", "1039"],
+  ["d-1036", "1036"],
+  ["d-1033", "1033"],
 ];
+
+export const positions: Position[] = OPEN.flatMap(([id]) => {
+  const d = decisions.find((x) => x.decision_id === id);
+  if (!d?.side) return [];
+  const levels = levelsOf(id, d.symbol, d.side);
+  const plan = PLANS[id];
+  if (!levels || !plan) return [];
+  const last = LAST_PRICE[d.symbol] ?? levels.entry;
+  const dir = d.side === "BUY" ? 1 : -1;
+  const moveUnits = dir * (priceUnits(d.symbol, last) - plan.entryUnits);
+  const lastRate = Number(last);
+  return [
+    {
+      ticket: `5${id.slice(2)}088`,
+      trader: d.trader,
+      account_ref: `xm-demo-${d.trader.slice(-1)}`,
+      symbol: d.symbol,
+      side: d.side,
+      volume_lots: levels.volume,
+      entry: levels.entry,
+      stop: levels.stop,
+      target: levels.target,
+      last_price: last,
+      unrealized: fromUnits(moveToUsdCents(d.symbol, moveUnits, plan.volumeHundredths, lastRate)),
+      r_now: (Math.round((moveUnits / plan.stopUnits) * 100) / 100).toFixed(2),
+      opened_at: d.at,
+      strategy_id: STRATEGY_OF[d.trader],
+      decision_id: id,
+    },
+  ];
+});
 
 const SYMBOLS = ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "EURGBP", "USDCHF"];
 const TRADER_IDS: TraderId[] = ["trader-a", "trader-b", "trader-c"];
+
+/** Close of the M15 candle covering `at`: a past deal is priced at the market of its time, not at the last quote. */
+function priceAt(symbol: string, at: string): string {
+  const t = Date.parse(at);
+  const candles = candlesFor(symbol);
+  const candle = candles.find((c) => Date.parse(c.t) <= t && t < Date.parse(c.t) + 15 * 60_000);
+  return candle?.c ?? candles[0]?.o ?? LAST_PRICE[symbol] ?? "1.00000";
+}
 
 export const deals: DealRow[] = (() => {
   const rnd = seeded(91);
@@ -658,7 +746,7 @@ export const deals: DealRow[] = (() => {
       side: rnd() > 0.5 ? "BUY" : "SELL",
       entry: isOut ? "OUT" : "IN",
       volume_lots: "0.02",
-      price: LEVELS[symbol]?.[0] ?? "1.00000",
+      price: priceAt(symbol, isoMinus(MOCK_NOW, 30 + i * 47)),
       profit: isOut ? fromUnits(Math.round((rnd() - 0.45) * 900)) : "0.00",
       commission: "0.00",
       swap: isOut && i % 6 === 0 ? "-0.12" : "0.00",
@@ -705,29 +793,63 @@ export function ledgerFor(trader: TraderSummary): LedgerView {
   };
 }
 
+export const decisionDetails: DecisionDetail[] = decisions.map(decisionDetail);
+
 export function candlesFor(symbol: string, count = 160): Candle[] {
   const rnd = seeded(symbol.length * 97 + symbol.charCodeAt(0));
-  const last = LEVELS[symbol]?.[0] ?? "1.00000";
-  const scale = (last.split(".")[1] ?? "").length;
-  const unit = 10 ** scale;
-  let price = Math.round(Number(last) * unit * 0.997);
-  const step = Math.max(1, Math.round(Number(last) * unit * 0.0009));
-  const out: Candle[] = [];
+  const scale = DIGITS[symbol] ?? 5;
+  const lastUnits = priceUnits(symbol, LAST_PRICE[symbol] ?? "1.00000");
+  const step = Math.max(1, Math.round(lastUnits * 0.0009));
+  const raw: { o: number; h: number; l: number; c: number }[] = [];
+  let price = 0;
   for (let i = 0; i < count; i++) {
     const open = price;
     const close = Math.round(open + (rnd() - 0.48) * step * 2);
-    const high = Math.max(open, close) + Math.round(rnd() * step);
-    const low = Math.min(open, close) - Math.round(rnd() * step);
-    out.push({
-      t: isoMinus(MOCK_NOW, (count - 1 - i) * 15),
-      o: fromUnits(open, scale),
-      h: fromUnits(high, scale),
-      l: fromUnits(low, scale),
-      c: fromUnits(close, scale),
+    raw.push({
+      o: open,
+      c: close,
+      h: Math.max(open, close) + Math.round(rnd() * step),
+      l: Math.min(open, close) - Math.round(rnd() * step),
     });
     price = close;
   }
-  return out;
+  // Shift the walk so that the last close is the last quote, then widen the candle of each open position so that
+  // its entry lies inside the range traded at that time.
+  const shift = lastUnits - (raw.at(-1)?.c ?? 0);
+  const times = raw.map((_, i) => isoMinus(MOCK_NOW, (count - 1 - i) * 15));
+  const candles = raw.map((r) => ({ o: r.o + shift, h: r.h + shift, l: r.l + shift, c: r.c + shift }));
+  for (const p of positions.filter((x) => x.symbol === symbol)) {
+    const entry = priceUnits(symbol, p.entry);
+    const at = Date.parse(p.opened_at);
+    const index = times.findIndex((t) => Date.parse(t) <= at && at < Date.parse(t) + 15 * 60_000);
+    const candle = candles[index === -1 ? candles.length - 1 : index];
+    if (candle) {
+      candle.h = Math.max(candle.h, entry);
+      candle.l = Math.min(candle.l, entry);
+    }
+    // A position still open has touched neither its stop nor its target since the entry: clip the later candles
+    // strictly inside that band.
+    const stop = priceUnits(symbol, p.stop);
+    const target = priceUnits(symbol, p.target ?? p.stop);
+    const floor = Math.min(stop, target) + 1;
+    const ceiling = Math.max(stop, target) - 1;
+    for (let i = Math.max(0, index) + 1; i < candles.length; i++) {
+      const c = candles[i];
+      if (!c) continue;
+      const clip = (v: number) => Math.min(ceiling, Math.max(floor, v));
+      c.o = clip(c.o);
+      c.c = clip(c.c);
+      c.h = clip(c.h);
+      c.l = clip(c.l);
+    }
+  }
+  return candles.map((c, i) => ({
+    t: times[i] ?? MOCK_NOW,
+    o: fromUnits(c.o, scale),
+    h: fromUnits(c.h, scale),
+    l: fromUnits(c.l, scale),
+    c: fromUnits(c.c, scale),
+  }));
 }
 
 export const overview: Overview = {
@@ -757,7 +879,7 @@ export const campaign: Campaign = {
   mode: "CONTROLLED_COMPARISON",
   title: "Comparaison A/B/C, quatrième trimestre 2026",
   starts_at: "2026-11-02T00:00:00Z",
-  account_type: "ultra-low-micro",
+  account_type: "declared-per-account",
   cost_model_version: "1.2.0",
   common_conditions: [
     { label: "Capital de référence", value: "100,00 USD par trader" },
@@ -766,10 +888,17 @@ export const campaign: Campaign = {
     { label: "Univers", value: "FX majeures et métaux" },
     { label: "Horizons", value: "Scalping, intrajournalier, swing" },
     { label: "Cycle", value: "Continu, sans remise à niveau" },
-    { label: "Type de compte", value: "Ultra Low Micro, USD" },
     { label: "Modèle de coûts", value: "Version 1.2.0" },
   ],
   mandate_differences: [],
+  condition_gaps: [
+    {
+      label: "Type de compte (déclaré par le propriétaire)",
+      values: { A: "Ultra Low Standard", B: "Standard", C: "Standard" },
+      effect:
+        "Spreads et frais différents : les résultats de A ne se comparent pas directement à ceux de B et C.",
+    },
+  ],
 };
 
 export const threads: ChatThread[] = [
@@ -796,7 +925,7 @@ export const threads: ChatThread[] = [
         blocks: [
           {
             type: "text",
-            text: "Ma décision est indépendante de celle du trader A : je ne lis ni ses signaux ni ses positions. Trois éléments ont compté :",
+            text: "Ma décision est indépendante de celle du trader A : je ne lis ni ses signaux ni ses positions. Deux éléments admis ont compté ; la dépêche, encore en quarantaine à 14:26, n'est citée que pour le contexte :",
           },
           { type: "evidence", items: decisionDetails[0]?.evidence.slice(2) ?? [] },
           { type: "decision", decision_id: "d-1042" },

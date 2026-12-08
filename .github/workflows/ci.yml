@@ -165,6 +165,7 @@ jobs:
           npm run check:browser 2>&1 | tee ../test-artifacts/ui/browser-check.txt
         env:
           BROWSER_BIN: /usr/bin/google-chrome
+          BROWSER_LOG_DIR: ${{ github.workspace }}/test-artifacts/ui
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

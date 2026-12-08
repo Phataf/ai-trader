@@ -194,8 +194,25 @@ par le protocole DevTools, avec le client WebSocket intégré à Node 24, sur le
 - le clavier : lien d'évitement en premier arrêt, indicateur de focus visible à chaque arrêt (70 tabulations sur
   quatre écrans), aucun piège, palette Ctrl+K (ouverture, focus, filtre, Entrée, Échap) ;
 - les nombres au format français (virgule décimale) dans le texte affiché, hors identifiants et numéros de jalon ;
+- au téléphone (375 px) : bandeau des priorités (incidents, protections, fraîcheur et provenance) en tête de la vue
+  d'ensemble, aucune commande d'arrêt d'urgence présentée comme active, tous les onglets visibles, tableaux rendus
+  en fiches dont chaque champ est étiqueté, clavier sur deux écrans ;
 - aucune erreur de console ni violation de la CSP ;
 - une mesure indicative de performance (DOMContentLoaded et LCP de la vue d'ensemble, build local).
+
+Le navigateur dispose de 30 s pour ouvrir son port DevTools ; s'il échoue, sa sortie d'erreur est écrite dans
+`browser-stderr.txt` (dossier `BROWSER_LOG_DIR`, l'artefact du job CI, ou le dossier temporaire).
+
+### Cohérence des maquettes
+
+`src/mocks/fixtures.test.ts` prouve que les données fictives ne se contredisent pas : chaque position est valorisée au
+dernier cours, qui est la clôture de la dernière bougie ; l'entrée est dans la bougie de l'ouverture, et ni le stop ni
+l'objectif n'ont été touchés depuis ; position et décision concordent (instant, sens, niveaux, côté du stop) ; le
+risque de chaque intention découle de l'entrée, du stop, du volume et de la taille du contrat, reste sous 2 % du
+capital de dimensionnement, et le refus du Risk Engine correspond à un risque ouvert supérieur à 3 % ; le solde plus
+le latent égale l'équité ; une dépêche en quarantaine n'est jamais une preuve admise (elle reste au dossier, marquée
+« Exclue de la décision » avec son motif) ; la comparaison A/B/C déclare l'écart de type de compte et n'est donc pas
+présentée comme contrôlée ; une conclusion positive du laboratoire n'est jamais affichée comme une qualification.
 
 Durée : environ 2 minutes. Code de sortie 1 si un écart est relevé, tous les écarts étant listés. Les runners GitHub hébergés ont Chrome et Edge
 préinstallés : le script peut devenir un job CI sans installation.

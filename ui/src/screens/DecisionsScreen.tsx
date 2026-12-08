@@ -1,8 +1,9 @@
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Check, Cpu, MessagesSquare, X } from "lucide-react";
-import { OriginBadge, Tag, TraderTag, UntrustedTag } from "@/components/Badges";
+import { Tag, TraderTag } from "@/components/Badges";
 import { ControlChain } from "@/components/ControlChain";
-import { Amount, EvidenceValue, Exact, Percent, Time } from "@/components/Figures";
+import { EvidenceList } from "@/components/Evidence";
+import { Amount, Exact, Percent, Time } from "@/components/Figures";
 import { EmptyState, KeyValues, Loaded, PageHeader, Panel } from "@/components/Panel";
 import { useDecision, useDecisions } from "@/data/hooks";
 import type { DecisionDetail, DecisionOutcome, DecisionSummary } from "@/domain/types";
@@ -133,19 +134,7 @@ function Detail({ detail, asOf }: { detail: DecisionDetail; asOf: string }) {
 
       <div className={s.section}>
         <h3 className={s.sectionTitle}>{m.decisions.evidence}</h3>
-        <ul className={s.evidence}>
-          {detail.evidence.map((e) => (
-            <li key={e.label} className={s.evidenceItem}>
-              <span>{e.label}</span>
-              <EvidenceValue value={e.value} className={s.evidenceValue} />
-              <span className={s.evidenceMeta}>
-                {e.source}
-                <OriginBadge origin={e.data_origin} />
-                {e.untrusted ? <UntrustedTag /> : null}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <EvidenceList items={detail.evidence} />
       </div>
 
       <div className={s.section}>
