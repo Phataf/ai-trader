@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 import pytest
+from structlog.testing import capture_logs
 
 from tests.factories import NOW, intent
 from tests.unit.test_compliance_rules import risk
@@ -69,3 +70,28 @@ def test_an_assembly_refusal_never_reaches_the_database_and_is_audited(over: dic
     assert event.payload["risk_decision_id"] == str(decision.decision_id)
     assert "command_id" not in event.payload  # aucune commande n'a existé
     assert verify_audit(tmp_path / "audit.jsonl").events == 1
+
+
+class BrokenAudit:
+    def record(self, *args: Any, **kwargs: Any) -> NoReturn:
+        raise OSError("journal d'audit indisponible")
+
+
+def test_an_audit_failure_is_reported_and_the_refusal_stands() -> None:
+    the_intent = intent()
+    refusing = CommandIssuer(
+        UntouchableEngine(),  # type: ignore[arg-type]
+        audit=BrokenAudit(),  # type: ignore[arg-type]
+        keyring=RING,
+        binding=BINDING,
+        settings=SETTINGS,
+    )
+    with capture_logs() as logs, pytest.raises(CommandRefusedError):
+        refusing.issue(
+            intent=the_intent,
+            risk=_rejected_risk(the_intent.intent_id),
+            compliance=compliance(the_intent.intent_id),
+            now=NOW + timedelta(seconds=1),
+        )
+    assert [log["event"] for log in logs] == ["order_command_refused", "order_command_refusal_audit_failed"]
+    assert logs[1]["log_level"] == "error"
