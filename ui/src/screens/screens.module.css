@@ -609,3 +609,59 @@
     display: none;
   }
 }
+
+/* --- operational overview (milestone 4.2) ------------------------------------------------------------------ */
+.unavailable {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--critical);
+  font-size: var(--fs-sm);
+}
+.unavailable span {
+  color: var(--text);
+}
+.healthStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.healthStatus[data-tone="ok"] {
+  color: var(--good);
+}
+.healthStatus[data-tone="warning"] {
+  color: var(--warning);
+}
+.healthStatus[data-tone="critical"] {
+  color: var(--critical);
+}
+.healthStatus[data-tone="info"] {
+  color: var(--text-2);
+}
+.healthPriorities {
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+}
+.healthAccounts {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+.healthAccount {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+}
+.healthAccountHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}

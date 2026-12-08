@@ -1,0 +1,389 @@
+{
+  "$defs": {
+    "Availability": {
+      "description": "État d'une donnée, distinct de l'état de l'objet qu'elle décrit.",
+      "enum": [
+        "AVAILABLE",
+        "STALE",
+        "UNKNOWN",
+        "UNAVAILABLE",
+        "NOT_DEPLOYED"
+      ],
+      "title": "Availability",
+      "type": "string"
+    },
+    "ChainState": {
+      "enum": [
+        "VERIFIED",
+        "BROKEN",
+        "TOO_LONG"
+      ],
+      "title": "ChainState",
+      "type": "string"
+    },
+    "ChainView": {
+      "additionalProperties": false,
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/Availability"
+        },
+        "head_recorded_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Head Recorded At"
+        },
+        "records": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Records"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChainState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "stream": {
+          "maxLength": 80,
+          "title": "Stream",
+          "type": "string"
+        },
+        "table": {
+          "enum": [
+            "audit_events",
+            "document_registry",
+            "loss_budget_journal",
+            "checkpoint_log"
+          ],
+          "title": "Table",
+          "type": "string"
+        }
+      },
+      "required": [
+        "table",
+        "stream",
+        "availability",
+        "state",
+        "records",
+        "head_recorded_at",
+        "source"
+      ],
+      "title": "ChainView",
+      "type": "object"
+    },
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "EnvironmentKind": {
+      "description": "Type d'environnement d'une base (ADR 0034 §3), inscrit par la migration ``0003`` et jamais modifiable.",
+      "enum": [
+        "OPERATIONAL",
+        "SIMULATION"
+      ],
+      "title": "EnvironmentKind",
+      "type": "string"
+    },
+    "KillSwitchView": {
+      "additionalProperties": false,
+      "description": "État seulement : l'API n'a aucune commande d'arrêt d'urgence.",
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/Availability"
+        },
+        "level": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z_]{2,40}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Level"
+        },
+        "recorded_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recorded At"
+        },
+        "since": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Since"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        }
+      },
+      "required": [
+        "availability",
+        "level",
+        "since",
+        "recorded_at",
+        "source"
+      ],
+      "title": "KillSwitchView",
+      "type": "object"
+    },
+    "QueueView": {
+      "additionalProperties": false,
+      "description": "Agrégats d'une file (vue ``tia.queue_summary``) : jamais le contenu d'un message.",
+      "properties": {
+        "claimed": {
+          "minimum": 0,
+          "title": "Claimed",
+          "type": "integer"
+        },
+        "dead": {
+          "minimum": 0,
+          "title": "Dead",
+          "type": "integer"
+        },
+        "lease_expired": {
+          "title": "Lease Expired",
+          "type": "boolean"
+        },
+        "max_attempts_seen": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Attempts Seen"
+        },
+        "oldest_ready_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Oldest Ready At"
+        },
+        "queue": {
+          "pattern": "^[a-z][a-z0-9._-]{2,60}$",
+          "title": "Queue",
+          "type": "string"
+        },
+        "ready": {
+          "minimum": 0,
+          "title": "Ready",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "queue",
+        "ready",
+        "claimed",
+        "dead",
+        "oldest_ready_at",
+        "lease_expired",
+        "max_attempts_seen"
+      ],
+      "title": "QueueView",
+      "type": "object"
+    },
+    "QueuesView": {
+      "additionalProperties": false,
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/Availability"
+        },
+        "queues": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/QueueView"
+          },
+          "title": "Queues",
+          "type": "array"
+        },
+        "read_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Read At"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        }
+      },
+      "required": [
+        "availability",
+        "queues",
+        "read_at",
+        "source"
+      ],
+      "title": "QueuesView",
+      "type": "object"
+    },
+    "ResponseMeta": {
+      "additionalProperties": false,
+      "properties": {
+        "api_version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Api Version",
+          "type": "string"
+        },
+        "database": {
+          "$ref": "#/$defs/Availability"
+        },
+        "environment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnvironmentKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "read_only": {
+          "const": true,
+          "default": true,
+          "title": "Read Only",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "api_version",
+        "generated_at",
+        "database",
+        "environment",
+        "read_only"
+      ],
+      "title": "ResponseMeta",
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "description": "Provenance d'une donnée : la table ou le fichier lu, et la provenance déclarée des lignes s'il y en a une.",
+      "properties": {
+        "data_origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DataOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name": {
+          "maxLength": 80,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "data_origin"
+      ],
+      "title": "Source",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "chains": {
+      "items": {
+        "$ref": "#/$defs/ChainView"
+      },
+      "title": "Chains",
+      "type": "array"
+    },
+    "chains_availability": {
+      "$ref": "#/$defs/Availability"
+    },
+    "kill_switch": {
+      "$ref": "#/$defs/KillSwitchView"
+    },
+    "meta": {
+      "$ref": "#/$defs/ResponseMeta"
+    },
+    "queues": {
+      "$ref": "#/$defs/QueuesView"
+    }
+  },
+  "required": [
+    "meta",
+    "chains",
+    "chains_availability",
+    "kill_switch",
+    "queues"
+  ],
+  "title": "IntegrityResponse",
+  "type": "object"
+}

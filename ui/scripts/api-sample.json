@@ -1,0 +1,355 @@
+{
+  "_comment": "Réponses fictives d'une base SIMULATION servies par l'API factice du contrôle navigateur (npm run check:browser:operational). Validées contre les modèles Pydantic par tests/unit/test_api_app.py. Jamais une mesure XM.",
+  "environment": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "environment": {
+      "availability": "AVAILABLE",
+      "kind": "SIMULATION",
+      "declared_at": "2026-12-07T09:00:00Z",
+      "expected_data_origin": "SIMULATED",
+      "source": {
+        "name": "tia.environment",
+        "data_origin": null
+      }
+    }
+  },
+  "services": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "stale_after_seconds": 120,
+    "services": [
+      {
+        "service": "tia_agent",
+        "availability": "NOT_DEPLOYED",
+        "reported_status": null,
+        "heartbeat_at": null,
+        "heartbeat_age_seconds": null,
+        "version": null,
+        "source": {
+          "name": "tia.service_states",
+          "data_origin": null
+        }
+      },
+      {
+        "service": "tia_control",
+        "availability": "AVAILABLE",
+        "reported_status": "RUNNING",
+        "heartbeat_at": "2026-12-08T06:59:48Z",
+        "heartbeat_age_seconds": 12,
+        "version": 4,
+        "source": {
+          "name": "tia.service_states",
+          "data_origin": null
+        }
+      },
+      {
+        "service": "tia_exec",
+        "availability": "AVAILABLE",
+        "reported_status": "RUNNING",
+        "heartbeat_at": "2026-12-08T06:59:48Z",
+        "heartbeat_age_seconds": 12,
+        "version": 4,
+        "source": {
+          "name": "tia.service_states",
+          "data_origin": null
+        }
+      },
+      {
+        "service": "tia_lab",
+        "availability": "STALE",
+        "reported_status": "RUNNING",
+        "heartbeat_at": "2026-12-08T06:59:48Z",
+        "heartbeat_age_seconds": 412,
+        "version": 2,
+        "source": {
+          "name": "tia.service_states",
+          "data_origin": null
+        }
+      },
+      {
+        "service": "tia_ops",
+        "availability": "AVAILABLE",
+        "reported_status": "RUNNING",
+        "heartbeat_at": "2026-12-08T06:59:48Z",
+        "heartbeat_age_seconds": 12,
+        "version": 4,
+        "source": {
+          "name": "tia.service_states",
+          "data_origin": null
+        }
+      },
+      {
+        "service": "tia_strategy",
+        "availability": "AVAILABLE",
+        "reported_status": "DEGRADED",
+        "heartbeat_at": "2026-12-08T06:59:48Z",
+        "heartbeat_age_seconds": 20,
+        "version": 3,
+        "source": {
+          "name": "tia.service_states",
+          "data_origin": null
+        }
+      }
+    ]
+  },
+  "integrity": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "chains_availability": "AVAILABLE",
+    "chains": [
+      {
+        "table": "audit_events",
+        "stream": "audit",
+        "availability": "AVAILABLE",
+        "state": "VERIFIED",
+        "records": 184,
+        "head_recorded_at": "2026-12-08T06:58:10Z",
+        "source": {
+          "name": "tia.audit_events",
+          "data_origin": null
+        }
+      },
+      {
+        "table": "document_registry",
+        "stream": "mandates",
+        "availability": "AVAILABLE",
+        "state": "VERIFIED",
+        "records": 6,
+        "head_recorded_at": "2026-12-07T09:02:00Z",
+        "source": {
+          "name": "tia.document_registry",
+          "data_origin": null
+        }
+      },
+      {
+        "table": "loss_budget_journal",
+        "stream": "xm-demo-a",
+        "availability": "AVAILABLE",
+        "state": "VERIFIED",
+        "records": 31,
+        "head_recorded_at": "2026-12-08T06:40:00Z",
+        "source": {
+          "name": "tia.loss_budget_journal",
+          "data_origin": null
+        }
+      },
+      {
+        "table": "checkpoint_log",
+        "stream": "daily",
+        "availability": "UNKNOWN",
+        "state": "TOO_LONG",
+        "records": 25000,
+        "head_recorded_at": "2026-12-08T00:00:00Z",
+        "source": {
+          "name": "tia.checkpoint_log",
+          "data_origin": null
+        }
+      }
+    ],
+    "kill_switch": {
+      "availability": "AVAILABLE",
+      "level": "NONE",
+      "since": "2026-12-07T09:00:00Z",
+      "recorded_at": "2026-12-07T09:00:00Z",
+      "source": {
+        "name": "tia.kill_switch_states",
+        "data_origin": null
+      }
+    },
+    "queues": {
+      "availability": "AVAILABLE",
+      "read_at": "2026-12-08T07:00:00Z",
+      "source": {
+        "name": "tia.queue_summary",
+        "data_origin": null
+      },
+      "queues": [
+        {
+          "queue": "control.intents",
+          "ready": 2,
+          "claimed": 1,
+          "dead": 1,
+          "oldest_ready_at": "2026-12-08T06:58:40Z",
+          "lease_expired": false,
+          "max_attempts_seen": 5
+        },
+        {
+          "queue": "control.reports",
+          "ready": 0,
+          "claimed": 0,
+          "dead": 0,
+          "oldest_ready_at": null,
+          "lease_expired": false,
+          "max_attempts_seen": null
+        },
+        {
+          "queue": "exec.commands",
+          "ready": 0,
+          "claimed": 1,
+          "dead": 0,
+          "oldest_ready_at": null,
+          "lease_expired": true,
+          "max_attempts_seen": 1
+        },
+        {
+          "queue": "lab.jobs",
+          "ready": 4,
+          "claimed": 0,
+          "dead": 0,
+          "oldest_ready_at": "2026-12-08T06:30:00Z",
+          "lease_expired": false,
+          "max_attempts_seen": 0
+        },
+        {
+          "queue": "ops.alerts",
+          "ready": 0,
+          "claimed": 0,
+          "dead": 0,
+          "oldest_ready_at": null,
+          "lease_expired": false,
+          "max_attempts_seen": null
+        }
+      ]
+    }
+  },
+  "accounts": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "declared_availability": "AVAILABLE",
+    "stale_after_seconds": 300,
+    "accounts": [
+      {
+        "account_ref": "xm-demo-a",
+        "declared": {
+          "account_ref": "xm-demo-a",
+          "approach": "DETERMINISTIC",
+          "account_type": "ULTRA_LOW_STANDARD",
+          "account_type_status": "DECLARED_BY_OWNER"
+        },
+        "snapshot": {
+          "availability": "AVAILABLE",
+          "captured_at": "2026-12-08T06:59:20Z",
+          "server_time": "2026-12-08T08:59:20Z",
+          "age_seconds": 40,
+          "currency": "USD",
+          "balance": "100.00",
+          "equity": "100.42",
+          "margin": "3.31",
+          "free_margin": "97.11",
+          "margin_mode": "RETAIL_HEDGING",
+          "terminal_connected": true,
+          "trade_allowed": true,
+          "open_positions": 1,
+          "source": {
+            "name": "tia.account_snapshots",
+            "data_origin": "SIMULATED"
+          }
+        },
+        "server_clock": {
+          "availability": "AVAILABLE",
+          "measured_at": "2026-12-08T06:59:30Z",
+          "offset_seconds": 7200,
+          "source": {
+            "name": "tia.server_clock",
+            "data_origin": "SIMULATED"
+          }
+        }
+      },
+      {
+        "account_ref": "xm-demo-b",
+        "declared": {
+          "account_ref": "xm-demo-b",
+          "approach": "HYBRID",
+          "account_type": "STANDARD",
+          "account_type_status": "DECLARED_BY_OWNER"
+        },
+        "snapshot": {
+          "availability": "AVAILABLE",
+          "captured_at": "2026-12-08T06:59:20Z",
+          "server_time": "2026-12-08T08:59:20Z",
+          "age_seconds": 40,
+          "currency": "USD",
+          "balance": "100.00",
+          "equity": "100.00",
+          "margin": "0.00",
+          "free_margin": "100.00",
+          "margin_mode": "RETAIL_HEDGING",
+          "terminal_connected": true,
+          "trade_allowed": true,
+          "open_positions": 0,
+          "source": {
+            "name": "tia.account_snapshots",
+            "data_origin": "SIMULATED"
+          }
+        },
+        "server_clock": {
+          "availability": "AVAILABLE",
+          "measured_at": "2026-12-08T06:59:30Z",
+          "offset_seconds": 7200,
+          "source": {
+            "name": "tia.server_clock",
+            "data_origin": "SIMULATED"
+          }
+        }
+      },
+      {
+        "account_ref": "xm-demo-c",
+        "declared": {
+          "account_ref": "xm-demo-c",
+          "approach": "AGENT",
+          "account_type": "STANDARD",
+          "account_type_status": "DECLARED_BY_OWNER"
+        },
+        "snapshot": {
+          "availability": "NOT_DEPLOYED",
+          "captured_at": null,
+          "server_time": null,
+          "age_seconds": null,
+          "currency": null,
+          "balance": null,
+          "equity": null,
+          "margin": null,
+          "free_margin": null,
+          "margin_mode": null,
+          "terminal_connected": null,
+          "trade_allowed": null,
+          "open_positions": null,
+          "source": {
+            "name": "tia.account_snapshots",
+            "data_origin": null
+          }
+        },
+        "server_clock": {
+          "availability": "NOT_DEPLOYED",
+          "measured_at": null,
+          "offset_seconds": null,
+          "source": {
+            "name": "tia.server_clock",
+            "data_origin": null
+          }
+        }
+      }
+    ]
+  }
+}

@@ -2,7 +2,9 @@ import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { Ellipsis, FlaskConical, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
+import { useApiEnvironment } from "@/api/hooks";
 import { useDataSource } from "@/data/hooks";
+import type { Environment } from "@/domain/types";
 import { useI18n } from "@/i18n";
 import { formatUtc } from "@/lib/time";
 import s from "./AppShell.module.css";
@@ -70,15 +72,31 @@ function NavGroups({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?:
   );
 }
 
-function EnvironmentChip() {
-  const { m } = useI18n();
+/**
+ * Environment shown by the band and the chip. Mock mode: the fixtures' declared environment. Operational mode: the
+ * type of the database as read by the API (an operational base expects XM demo data), « inconnu » until then or on
+ * failure — never guessed from fixtures.
+ */
+function useEnvironment(): Environment {
   const { info } = useDataSource();
+  const query = useApiEnvironment(!info.mock);
+  if (info.mock) return info.environment;
+  if (query.isError || !query.data) return "UNKNOWN";
+  const env = query.data.environment;
+  if (env.availability !== "AVAILABLE") return "UNKNOWN";
+  if (env.expected_data_origin === "XM_DEMO") return "DEMO";
+  if (env.expected_data_origin === "SIMULATED") return "SIMULATION";
+  return "UNKNOWN";
+}
+
+function EnvironmentChip({ environment }: { environment: Environment }) {
+  const { m } = useI18n();
   return (
-    <span className={s.envChip} data-env={info.environment}>
+    <span className={s.envChip} data-env={environment}>
       <span className={s.envDot} aria-hidden="true" />
       <span className="visually-hidden">{m.env.label} : </span>
-      {m.env[info.environment]}
-      {info.environment === "REAL" ? <strong> — {m.env.realWarning}</strong> : null}
+      {m.env[environment]}
+      {environment === "REAL" ? <strong> — {m.env.realWarning}</strong> : null}
     </span>
   );
 }
@@ -103,7 +121,7 @@ function MockBanner() {
 
 export function AppShell() {
   const { m } = useI18n();
-  const { info } = useDataSource();
+  const environment = useEnvironment();
   const prefs = usePreferences();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteLoaded, setPaletteLoaded] = useState(false);
@@ -119,8 +137,8 @@ export function AppShell() {
   const collapsed = prefs.sidebarCollapsed;
 
   useEffect(() => {
-    document.documentElement.dataset.env = info.environment;
-  }, [info.environment]);
+    document.documentElement.dataset.env = environment;
+  }, [environment]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -154,7 +172,7 @@ export function AppShell() {
       <a href="#content" className={s.skip}>
         {m.app.skipToContent}
       </a>
-      <div className={s.envBand} data-env={info.environment} aria-hidden="true" />
+      <div className={s.envBand} data-env={environment} aria-hidden="true" />
 
       <aside className={s.sidebar}>
         <div className={s.brand}>
@@ -200,7 +218,7 @@ export function AppShell() {
             <kbd className={s.kbd}>{m.palette.shortcut}</kbd>
           </Button>
           <div className={s.headerRight}>
-            <EnvironmentChip />
+            <EnvironmentChip environment={environment} />
           </div>
         </header>
         <MockBanner />

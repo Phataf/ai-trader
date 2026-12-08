@@ -19,8 +19,12 @@
     "test": "vitest run",
     "contracts:gen": "node scripts/gen-contract-types.mjs",
     "contracts:check": "node scripts/gen-contract-types.mjs --check",
-    "check": "npm run contracts:check && npm run lint && npm run typecheck && npm run test && npm run build && node scripts/check-bundle.mjs",
+    "api:gen": "node scripts/gen-api-types.mjs",
+    "api:check": "node scripts/gen-api-types.mjs --check",
+    "check": "npm run contracts:check && npm run api:check && npm run lint && npm run typecheck && npm run test && npm run build && node scripts/check-bundle.mjs",
     "check:browser": "node scripts/browser-check.mjs",
+    "build:operational": "tsc --noEmit && vite build --mode operational --outDir dist-operational",
+    "check:browser:operational": "npm run build:operational && node scripts/browser-check.mjs --operational",
     "captures": "node scripts/browser-check.mjs --captures"
   },
   "dependencies": {
