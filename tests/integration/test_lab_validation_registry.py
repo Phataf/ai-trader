@@ -28,8 +28,6 @@ from traderia.lab.validation import (
 
 pytestmark = pytest.mark.integration
 
-REGISTERED = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)  # après l'adoption des seuils et de la grammaire (version 1)
-
 
 @pytest.fixture
 def world(pg_db: PgTestDatabase) -> Iterator[Lab]:
@@ -38,7 +36,8 @@ def world(pg_db: PgTestDatabase) -> Iterator[Lab]:
 
 
 def register(world: Lab, **over: Any) -> ExperimentSpec:
-    return world.experiment(claim="TECHNICAL", registered_at=REGISTERED, futility_rule="none", **over)
+    # enregistrée à l'heure courante : seuils et grammaire de futilité version 1 en vigueur (2026-12-08)
+    return world.experiment(claim="TECHNICAL", registered_at=datetime.now(UTC), futility_rule="none", **over)
 
 
 def executed(world: Lab, spec: ExperimentSpec, run: ResearchRun, p_value: float, at: datetime) -> ExperimentResult:
@@ -61,6 +60,7 @@ def executed(world: Lab, spec: ExperimentSpec, run: ResearchRun, p_value: float,
 def test_a_family_decision_is_recorded_with_its_own_run(world: Lab) -> None:
     spec = register(world)
     sibling = register(world)
+    REGISTERED = max(spec.registered_at, sibling.registered_at)  # noqa: N806
     world.result(sibling, None, completed_at=REGISTERED + timedelta(minutes=30), **ABANDON)
     run = world.run(spec, at=REGISTERED + timedelta(hours=1))
     world.registry.record_exposure(world.exposure(spec, run, role="EXPLORATION"))
