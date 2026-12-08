@@ -4,6 +4,7 @@ limiteur concurrent."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -166,7 +167,7 @@ def test_opposite_positions_across_accounts_warn_in_demo_and_refuse_in_real() ->
     i = intent()
     opposite = {"xm-demo-b": (position(side=Side.SELL),)}
 
-    def check(others: dict[str, tuple[PositionState, ...]] | None, mode: TradingMode) -> CheckResult:
+    def check(others: Mapping[str, tuple[PositionState, ...]] | None, mode: TradingMode) -> CheckResult:
         return rules.check_inter_account_opposite(intent=i, other_accounts=others, mode=mode, policy=POLICY)
 
     clean = check({"xm-demo-b": (position(),)}, TradingMode.DEMO)
@@ -252,8 +253,9 @@ def _pending(order_type: OrderType, side: Side, entry: str, stop: str, target: s
     ],
 )
 def test_pending_orders_sit_on_the_right_side_beyond_the_stops_level(
-    order_type: OrderType, side: Side, entry: str, stop: str, target: str, passed: bool
+    order_type: OrderType, side: Side, levels: tuple[str, str, str], passed: bool
 ) -> None:
+    entry, stop, target = levels
     result = rules.check_stops_level(intent=_pending(order_type, side, entry, stop, target), spec=XAU, tick=tick())
     assert result.rule_id == rules.RULE_STOPS_LEVEL
     assert result.passed is passed

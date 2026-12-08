@@ -1,0 +1,253 @@
+"""Règles d'entrée du Compliance Engine : une fonction pure par règle, un ``rule_id`` stable, refus par défaut.
+
+Elles s'appliquent après le Risk Engine, sur l'intention et sa décision de risque approuvée. Une pièce absente
+(historique des intentions, positions, prix, caractéristiques du symbole) donne un refus, jamais une valeur supposée.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from decimal import Decimal
+from typing import Final
+from uuid import UUID
+
+from traderia.core.contracts import (
+    CheckResult,
+    FillingMode,
+    OrderType,
+    PositionState,
+    RateLimitPolicy,
+    RiskDecision,
+    RiskDecisionStatus,
+    Side,
+    SymbolSpec,
+    Tick,
+    TradeIntent,
+    TradingMode,
+)
+
+ZERO: Final = Decimal("0")
+
+RULE_RISK_DECISION: Final = "compliance.risk_decision"
+RULE_INTENT_WINDOW: Final = "compliance.intent.window"
+RULE_DUPLICATE: Final = "compliance.duplicate_intent"
+RULE_AVERAGING_DOWN: Final = "compliance.averaging_down"
+RULE_INTER_ACCOUNT: Final = "compliance.inter_account_opposite"
+RULE_TRADE_MODE: Final = "compliance.symbol.trade_mode"
+RULE_STOPS_LEVEL: Final = "compliance.symbol.stops_level"
+RULE_FILLING: Final = "compliance.symbol.filling"
+RULE_VOLUME: Final = "compliance.symbol.volume"
+
+ENTRY_RULE_IDS: Final = (
+    RULE_RISK_DECISION,
+    RULE_INTENT_WINDOW,
+    RULE_DUPLICATE,
+    RULE_AVERAGING_DOWN,
+    RULE_INTER_ACCOUNT,
+    RULE_TRADE_MODE,
+    RULE_STOPS_LEVEL,
+    RULE_FILLING,
+    RULE_VOLUME,
+)
+
+# Garde de chaque pratique interdite de config/compliance.yaml : une règle nommée, ou une garantie structurelle.
+PRACTICE_GUARDS: Final = {
+    "latency_arbitrage": "risk.holding.min_holding (détention minimale) ; aucun ordre fondé sur un écart de flux",
+    "price_feed_delay_sniping": "risk.data.price (fraîcheur du prix) et risk.holding.min_holding",
+    "quote_error_exploitation": "risk.market.spread (référence mesurée) et risk.data.price",
+    "inter_account_hedging": RULE_INTER_ACCOUNT,
+    "bonus_abuse": "structurel : aucune opération de fonds ni de bonus dans le code (règle absolue 1)",
+    "martingale": "structurel : le dimensionnement ne relève jamais le risque après une perte (AC1-33) ; "
+    "risk.ledger.loss_pause",
+    "averaging_down": RULE_AVERAGING_DOWN,
+}
+
+# Hypothèse nommée (docs/runbook/xm-facts.md) : un niveau de stop nul signifie un niveau flottant ; la distance
+# minimale retenue est alors le spread courant, à confirmer en démo par order_check.
+STOPS_LEVEL_ZERO_HYPOTHESIS: Final = "H-XM-LIM-STOPS-ZERO"
+TRADE_MODE_DISABLED, TRADE_MODE_LONG_ONLY, TRADE_MODE_SHORT_ONLY, TRADE_MODE_CLOSE_ONLY, TRADE_MODE_FULL = range(5)
+MARKET_FILLINGS: Final = frozenset({FillingMode.FOK, FillingMode.IOC})
+
+
+def _ok(rule_id: str, detail: str = "") -> CheckResult:
+    return CheckResult(rule_id=rule_id, passed=True, detail=detail)
+
+
+def _no(rule_id: str, detail: str) -> CheckResult:
+    return CheckResult(rule_id=rule_id, passed=False, detail=detail)
+
+
+@dataclass(frozen=True, slots=True)
+class IntentFootprint:
+    """Trace d'une intention déjà reçue, pour les doublons et le rejeu."""
+
+    intent_id: UUID
+    account_ref: str
+    symbol: str
+    side: Side
+    strategy_id: str
+    created_at: datetime
+
+    @classmethod
+    def of(cls, intent: TradeIntent) -> IntentFootprint:
+        return cls(
+            intent_id=intent.intent_id,
+            account_ref=intent.account_ref,
+            symbol=intent.symbol,
+            side=intent.side,
+            strategy_id=intent.source.strategy_id,
+            created_at=intent.created_at,
+        )
+
+    def same_target(self, other: IntentFootprint) -> bool:
+        return (self.account_ref, self.symbol, self.side, self.strategy_id) == (
+            other.account_ref,
+            other.symbol,
+            other.side,
+            other.strategy_id,
+        )
+
+
+# --- chaîne de décision ---------------------------------------------------------------------------------------------
+
+
+def check_risk_decision(*, intent: TradeIntent, decision: RiskDecision | None) -> CheckResult:
+    if decision is None:
+        return _no(RULE_RISK_DECISION, "décision de risque indisponible")
+    if decision.intent_id != intent.intent_id:
+        return _no(RULE_RISK_DECISION, "décision de risque d'une autre intention")
+    if decision.status is RiskDecisionStatus.REJECTED or decision.volume_lots is None:
+        return _no(RULE_RISK_DECISION, "intention refusée par le Risk Engine")
+    return _ok(RULE_RISK_DECISION)
+
+
+def check_intent_window(*, intent: TradeIntent, now: datetime) -> CheckResult:
+    if now >= intent.expires_at:
+        return _no(RULE_INTENT_WINDOW, "intention échue")
+    return _ok(RULE_INTENT_WINDOW)
+
+
+def check_duplicate(
+    *, intent: TradeIntent, recent: Iterable[IntentFootprint] | None, now: datetime, policy: RateLimitPolicy
+) -> CheckResult:
+    if recent is None:
+        return _no(RULE_DUPLICATE, "historique des intentions indisponible")
+    mine = IntentFootprint.of(intent)
+    window = timedelta(seconds=policy.duplicate_intent_window_seconds)
+    for seen in recent:
+        if seen.intent_id == intent.intent_id:
+            return _no(RULE_DUPLICATE, "intention déjà reçue : rejeu refusé")
+        if seen.same_target(mine) and abs(now - seen.created_at) <= window:
+            return _no(RULE_DUPLICATE, "intention identique dans la fenêtre des doublons")
+    return _ok(RULE_DUPLICATE)
+
+
+# --- pratiques interdites -------------------------------------------------------------------------------------------
+
+
+def check_averaging_down(*, intent: TradeIntent, positions: Iterable[PositionState] | None) -> CheckResult:
+    """Ajouter à une position perdante du même symbole et du même côté (moyenne à la baisse, grille) est refusé."""
+    if positions is None:
+        return _no(RULE_AVERAGING_DOWN, "positions du compte indisponibles")
+    for held in positions:
+        if held.symbol == intent.symbol and held.side is intent.side and held.profit + held.swap < ZERO:
+            return _no(RULE_AVERAGING_DOWN, "ajout à une position perdante : moyenne à la baisse refusée")
+    return _ok(RULE_AVERAGING_DOWN)
+
+
+def check_inter_account_opposite(
+    *,
+    intent: TradeIntent,
+    other_accounts: Mapping[str, Iterable[PositionState]] | None,
+    mode: TradingMode,
+    policy: RateLimitPolicy,
+) -> CheckResult:
+    """Positions opposées entre comptes (clause 67.4) : avertissement en démo, refus en réel, selon la politique."""
+    action = policy.inter_account_opposite_positions.get(mode)
+    if action is None:
+        return _no(RULE_INTER_ACCOUNT, f"aucune politique pour le mode {mode.value}")
+    if other_accounts is None:
+        finding = "positions des autres comptes inconnues"
+    else:
+        hits = sorted(
+            account
+            for account, held in other_accounts.items()
+            if account != intent.account_ref
+            and any(p.symbol == intent.symbol and p.side is not intent.side for p in held)
+        )
+        if not hits:
+            return _ok(RULE_INTER_ACCOUNT)
+        finding = f"position opposée sur {', '.join(hits)}"
+    if action == "warn":
+        return _ok(RULE_INTER_ACCOUNT, f"avertissement : {finding}")
+    return _no(RULE_INTER_ACCOUNT, finding)
+
+
+# --- contraintes de l'instrument ------------------------------------------------------------------------------------
+
+
+def check_trade_mode(*, spec: SymbolSpec, side: Side) -> CheckResult:
+    mode = spec.trade_mode
+    if mode == TRADE_MODE_FULL:
+        return _ok(RULE_TRADE_MODE)
+    if (mode == TRADE_MODE_LONG_ONLY and side is Side.BUY) or (mode == TRADE_MODE_SHORT_ONLY and side is Side.SELL):
+        return _ok(RULE_TRADE_MODE)
+    return _no(RULE_TRADE_MODE, f"mode de négociation {mode} : entrée {side.value} interdite")
+
+
+def _distance_refusal(label: str, distance: Decimal, minimum: Decimal) -> str | None:
+    if distance < minimum:
+        return f"{label} à {distance}, sous la distance minimale {minimum}"
+    return None
+
+
+def _pending_refusal(intent: TradeIntent, entry: Decimal, tick: Tick, minimum: Decimal) -> str | None:
+    buy = intent.side is Side.BUY
+    reference = tick.ask if buy else tick.bid
+    below = intent.order_type is OrderType.LIMIT if buy else intent.order_type is OrderType.STOP
+    gap = reference - entry if below else entry - reference
+    if gap <= ZERO:
+        return "ordre en attente du mauvais côté du prix courant"
+    return _distance_refusal("ordre en attente", gap, minimum)
+
+
+def check_stops_level(*, intent: TradeIntent, spec: SymbolSpec, tick: Tick | None) -> CheckResult:
+    """Distance minimale (``stops_level``) du stop, de l'objectif et d'un ordre en attente, comme MT5 la vérifie."""
+    if tick is None:
+        return _no(RULE_STOPS_LEVEL, "aucun prix")
+    minimum = spec.stops_level_points * spec.point if spec.stops_level_points > 0 else tick.ask - tick.bid
+    buy = intent.side is Side.BUY
+    refusal: str | None = None
+    if intent.order_type is OrderType.MARKET or intent.entry_price is None:
+        base = tick.bid if buy else tick.ask  # prix de déclenchement du stop et de l'objectif
+    else:
+        base = intent.entry_price
+        refusal = _pending_refusal(intent, base, tick, minimum)
+    if refusal is None:
+        stop_gap = base - intent.stop_loss if buy else intent.stop_loss - base
+        refusal = _distance_refusal("stop", stop_gap, minimum)
+    target = intent.take_profit
+    if refusal is None and target is not None:
+        refusal = _distance_refusal("objectif", target - base if buy else base - target, minimum)
+    if refusal is not None:
+        suffix = f" ({STOPS_LEVEL_ZERO_HYPOTHESIS})" if spec.stops_level_points == 0 else ""
+        return _no(RULE_STOPS_LEVEL, refusal + suffix)
+    return _ok(RULE_STOPS_LEVEL)
+
+
+def check_filling(*, intent: TradeIntent, spec: SymbolSpec) -> CheckResult:
+    if intent.order_type is not OrderType.MARKET:
+        return _ok(RULE_FILLING, "ordre en attente : remplissage RETURN, sans drapeau (H-SYM-02)")
+    if MARKET_FILLINGS.isdisjoint(spec.filling_modes):
+        return _no(RULE_FILLING, "aucun mode de remplissage FOK ou IOC pour un ordre au marché")
+    return _ok(RULE_FILLING)
+
+
+def check_volume(*, volume_lots: Decimal, spec: SymbolSpec) -> CheckResult:
+    if volume_lots % spec.volume_step != 0:
+        return _no(RULE_VOLUME, "volume non multiple du pas")
+    if not spec.volume_min <= volume_lots <= spec.volume_max:
+        return _no(RULE_VOLUME, "volume hors des bornes du symbole")
+    return _ok(RULE_VOLUME)
