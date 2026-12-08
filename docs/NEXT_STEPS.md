@@ -175,6 +175,12 @@ attendant, isolée pour pouvoir changer) :
   - budget global épuisé : seul un nouveau `mandate_id` rouvre les entrées (lecture appliquée) ; reprise après
     limite de perte `OWNER` : nouvelle version du mandat (lecture appliquée) ou décision signée dédiée ;
   - ADR 0042 (projet) : clôture d'un cycle sans écriture, `CycleClosure` v2, migration provisoire 0013.
+- **Plan des jalons 1.7 et 1.8** (`docs/reports/2026-12-08-plan-jalons-1.7-1.8.md`, branche locale
+  `lot1/plan-1.7-1.8`) : conditions cumulatives du premier ordre en démo (#40 fusionnée, lecture A faite, `FakeBroker`
+  de bout en bout vert, fraîcheur d'intégrité prouvée au 1.10, gardien chargé à l'empreinte conforme, votre feu vert
+  pour cet ordre précis) ; ordre recommandé : arrêt d'urgence et pont du gardien avant la passerelle ; avancer le
+  dépôt extérieur des points de contrôle (1.10), sans abonnement sans votre accord. Aucun code 1.7/1.8 avant votre
+  décision.
 - **ADR provisoires** : 0039 (décision de risque de gestion, acceptée en principe), 0040 (couverture dans le même
   compte), 0041 (autorisation de dépense IA signée, chantier 3 ; modifie un contrat figé), 0042 (ci-dessus).
 
