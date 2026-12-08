@@ -9,7 +9,8 @@ Périmètre (décision du propriétaire du 2026-12-08), dans UNE session vérifi
    comparé à la valeur attendue de ``config/demo/accounts.yaml`` (écart : arrêt, jamais de correction), mode de marge,
    niveaux d'appel et de stop-out, droits (trading du compte, experts, ordres en attente au plus) ; type de compte
    (Ultra Low ou Standard) : non exposé par le paquet Python, rapporté comme NON VÉRIFIABLE ;
-2. terminal : version, liaison, bouton « Algo Trading » (relevé, jamais modifié) ;
+2. terminal, lu EN PREMIER : version, liaison ; bouton « Algo Trading » relevé, jamais modifié, et arrêt s'il est
+   actif (précondition du propriétaire) ;
 3. état zéro position et zéro ordre en attente : toute position ou tout ordre est une divergence, arrêt prudent ;
 4. catalogue : nombre de symboles ; caractéristiques brutes d'au plus 50 symboles (dans l'ordre du terminal) ; dernier
    prix des seuls symboles déjà visibles dans l'observation du marché (aucun ``select_symbol`` : rien n'est modifié dans
@@ -134,12 +135,15 @@ def test_bounded_readonly_first_connection(demo_broker: Mt5Broker, demo_account_
     ]
 
     expected = load_demo_accounts(ACCOUNTS)[demo_account_ref]
+    terminal = journal("terminal_info", broker.terminal_info)  # en premier : précondition du propriétaire
+    assert terminal.connected, "terminal non relié : arrêt"
+    assert not terminal.trade_allowed, "Algo Trading actif : arrêt"
     account = journal("account_info", broker.account_info)
     assert account.trade_mode_raw == 0, "compte non démo : arrêt"
     assert account.leverage == expected.expected_leverage, "levier différent de la valeur attendue : arrêt"
     assert account.server == expected.server, "serveur différent de la configuration : arrêt"
-    terminal = journal("terminal_info", broker.terminal_info)
-    assert terminal.connected, "terminal non relié : arrêt"
+    if account.trade_expert:
+        uncertainties.append("trade_expert vrai : droit accordé par le serveur au compte, pas un réglage du terminal")
 
     positions = journal("positions_get", broker.positions)
     orders = journal("orders_get", broker.open_orders)
