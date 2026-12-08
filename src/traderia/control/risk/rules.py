@@ -1,0 +1,392 @@
+"""Règles d'entrée du Risk Engine (jalon 1.6) : une fonction pure par règle, un ``rule_id`` stable par règle.
+
+Chaque règle rend un ``CheckResult`` ; une pièce absente, périmée ou incohérente donne un refus motivé, jamais une
+valeur supposée. Ces règles ne valent que pour les **entrées** : réductions, fermetures et rapprochements de stop
+suivent le chemin de gestion, permis en pause comme en intégrité dégradée.
+
+Aucune règle ne lit un objectif, une échéance de cycle ou un historique de gains pour relâcher une limite
+(règle absolue 12) ; aucune n'accède au courtier, à la base ou à l'horloge système (``now`` est injecté).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from decimal import Decimal
+from typing import Final
+
+from traderia.core.contracts import (
+    CalendarEvent,
+    CheckResult,
+    DataOrigin,
+    HoldingRules,
+    KillSwitchLevel,
+    KillSwitchState,
+    LossBudget,
+    Mandate,
+    MandateLedgerState,
+    RiskLimits,
+    StrategyRef,
+    SymbolSpec,
+    Tick,
+    TradeIntent,
+    TradingMode,
+    ValidationStatus,
+)
+from traderia.core.provenance import EnvironmentKind, environment_refusal, expected_xm_origin
+from traderia.core.safety import RealTradingLockedError, ensure_real_trading_unlocked
+from traderia.core.status_journal import VerifiedStatus
+
+ZERO: Final = Decimal("0")
+
+RULE_MANDATE_IN_FORCE: Final = "risk.mandate.in_force"
+RULE_ACCOUNT: Final = "risk.mandate.account"
+RULE_MODE: Final = "risk.mandate.mode"
+RULE_REAL_LOCKED: Final = "risk.mode.real_locked"
+RULE_APPROACH: Final = "risk.mandate.approach"
+RULE_SYMBOL: Final = "risk.mandate.symbol"
+RULE_INTENT_WINDOW: Final = "risk.intent.window"
+RULE_KILL_SWITCH: Final = "risk.kill_switch"
+RULE_INTEGRITY: Final = "risk.integrity"
+RULE_STATUS: Final = "risk.strategy.status"
+RULE_PRICE: Final = "risk.data.price"
+RULE_PROVENANCE: Final = "risk.data.provenance"
+RULE_SPREAD: Final = "risk.market.spread"
+RULE_CALENDAR: Final = "risk.market.calendar"
+RULE_CAPITAL_FLOOR: Final = "risk.ledger.capital_floor"
+RULE_LOSS_BUDGET: Final = "risk.ledger.loss_budget"
+RULE_MAX_POSITIONS: Final = "risk.ledger.max_positions"
+RULE_TRADES_PER_DAY: Final = "risk.ledger.trades_per_day"
+RULE_LOSS_PAUSE: Final = "risk.ledger.loss_pause"
+RULE_OPEN_RISK: Final = "risk.ledger.open_risk"
+
+ENTRY_RULE_IDS: Final = (
+    RULE_MANDATE_IN_FORCE,
+    RULE_ACCOUNT,
+    RULE_MODE,
+    RULE_REAL_LOCKED,
+    RULE_APPROACH,
+    RULE_SYMBOL,
+    RULE_INTENT_WINDOW,
+    RULE_KILL_SWITCH,
+    RULE_INTEGRITY,
+    RULE_STATUS,
+    RULE_PRICE,
+    RULE_PROVENANCE,
+    RULE_SPREAD,
+    RULE_CALENDAR,
+    RULE_CAPITAL_FLOOR,
+    RULE_LOSS_BUDGET,
+    RULE_MAX_POSITIONS,
+    RULE_TRADES_PER_DAY,
+    RULE_LOSS_PAUSE,
+    RULE_OPEN_RISK,
+)
+
+# Hypothèse nommée (docs/runbook/xm-facts.md) : référence du spread par symbole, à mesurer en démo. Tant qu'elle
+# n'est pas mesurée, toute entrée est refusée (réponse de la coordination à la question 4).
+SPREAD_REFERENCE_HYPOTHESIS: Final = "H-XM-LIM-SPREAD-REF"
+# Importance des annonces qui ouvrent une fenêtre d'exclusion. HIGH seulement : choix provisoire, à confirmer par le
+# propriétaire avec la règle du calendrier (question 3).
+BLACKOUT_IMPORTANCE: Final = frozenset({"HIGH"})
+ENTRY_STATUSES: Final = frozenset({ValidationStatus.DEMO_ADMITTED, ValidationStatus.OFFENSIVE_QUALIFIED})
+
+
+@dataclass(frozen=True, slots=True)
+class RiskSettings:
+    """Réglages de fraîcheur bornés (question 5). Les bornes interdisent de relâcher un réglage hors de sa plage ;
+    ``integrity_max_age_hours`` ne peut dépasser ``max_age_hours`` de ``config/storage/checkpoints.yaml`` (26)."""
+
+    price_max_age_seconds: int = 5
+    integrity_max_age_hours: int = 26
+    calendar_max_age_hours: int = 24
+    clock_skew_seconds: int = 2
+
+    def __post_init__(self) -> None:
+        bounds = {
+            "price_max_age_seconds": (1, 60),
+            "integrity_max_age_hours": (1, 26),
+            "calendar_max_age_hours": (1, 48),
+            "clock_skew_seconds": (0, 10),
+        }
+        for name, (low, high) in bounds.items():
+            value = getattr(self, name)
+            if not low <= value <= high:
+                raise ValueError(f"{name}={value} hors bornes [{low}, {high}]")
+
+
+def _ok(rule_id: str) -> CheckResult:
+    return CheckResult(rule_id=rule_id, passed=True)
+
+
+def _no(rule_id: str, detail: str) -> CheckResult:
+    return CheckResult(rule_id=rule_id, passed=False, detail=detail)
+
+
+def _freshness(
+    rule_id: str, *, at: datetime, now: datetime, max_age: timedelta, skew: timedelta, what: str
+) -> CheckResult:
+    if at > now + skew:
+        return _no(rule_id, f"{what} daté dans le futur au-delà de la tolérance d'horloge")
+    if now - at > max_age:
+        return _no(rule_id, f"{what} périmé")
+    return _ok(rule_id)
+
+
+# --- mandat, compte, mode -------------------------------------------------------------------------------------------
+
+
+def check_mandate_in_force(*, mandate: Mandate | None, now: datetime) -> CheckResult:
+    if mandate is None:
+        return _no(RULE_MANDATE_IN_FORCE, "aucun mandat vérifié en vigueur")
+    if not mandate.valid_from <= now < mandate.valid_until:
+        return _no(RULE_MANDATE_IN_FORCE, "mandat hors de sa période de validité")
+    return _ok(RULE_MANDATE_IN_FORCE)
+
+
+def check_account(*, mandate: Mandate, account_ref: str) -> CheckResult:
+    if account_ref not in mandate.account_refs:
+        return _no(RULE_ACCOUNT, "compte non cité par le mandat")
+    return _ok(RULE_ACCOUNT)
+
+
+def check_mode(*, mandate: Mandate, mode: TradingMode) -> CheckResult:
+    if mode is not mandate.mode:
+        return _no(RULE_MODE, "mode de l'intention différent de celui du mandat")
+    return _ok(RULE_MODE)
+
+
+def check_real_lock(*, mode: TradingMode) -> CheckResult:
+    if mode is TradingMode.REAL:
+        try:
+            ensure_real_trading_unlocked()
+        except RealTradingLockedError as error:
+            return _no(RULE_REAL_LOCKED, str(error))
+    return _ok(RULE_REAL_LOCKED)
+
+
+def check_approach(*, mandate: Mandate, source: StrategyRef) -> CheckResult:
+    if source.approach not in mandate.allowed_approaches:
+        return _no(RULE_APPROACH, f"approche {source.approach.value} non permise par le mandat")
+    if mandate.allowed_strategies and source.strategy_id not in mandate.allowed_strategies:
+        return _no(RULE_APPROACH, "stratégie absente de la liste du mandat")
+    return _ok(RULE_APPROACH)
+
+
+def check_symbol(*, mandate: Mandate, spec: SymbolSpec | None) -> CheckResult:
+    if spec is None:
+        return _no(RULE_SYMBOL, "caractéristiques du symbole indisponibles")
+    if mandate.allowed_symbols is not None and spec.symbol not in mandate.allowed_symbols:
+        return _no(RULE_SYMBOL, "symbole absent de la liste du mandat")
+    if spec.asset_class not in mandate.allowed_asset_classes:
+        return _no(RULE_SYMBOL, f"classe d'actifs {spec.asset_class.value} non permise par le mandat")
+    return _ok(RULE_SYMBOL)
+
+
+def check_intent_window(*, intent: TradeIntent, now: datetime, settings: RiskSettings | None = None) -> CheckResult:
+    skew = timedelta(seconds=(settings or RiskSettings()).clock_skew_seconds)
+    if now >= intent.expires_at:
+        return _no(RULE_INTENT_WINDOW, "intention échue")
+    if now < intent.created_at - skew:
+        return _no(RULE_INTENT_WINDOW, "intention datée dans le futur au-delà de la tolérance d'horloge")
+    return _ok(RULE_INTENT_WINDOW)
+
+
+# --- arrêt d'urgence, intégrité, statut -----------------------------------------------------------------------------
+
+
+def check_kill_switch(*, state: KillSwitchState | None) -> CheckResult:
+    if state is None:
+        return _no(RULE_KILL_SWITCH, "état de l'arrêt d'urgence indisponible")
+    if state.level is not KillSwitchLevel.NONE:
+        return _no(RULE_KILL_SWITCH, f"arrêt d'urgence {state.level.value}")
+    return _ok(RULE_KILL_SWITCH)
+
+
+def check_integrity(
+    *, allows_new_risk: bool | None, checked_at: datetime | None, now: datetime, settings: RiskSettings
+) -> CheckResult:
+    if allows_new_risk is None or checked_at is None:
+        return _no(RULE_INTEGRITY, "rapport d'intégrité indisponible")
+    if not allows_new_risk:
+        return _no(RULE_INTEGRITY, "le rapport d'intégrité interdit toute nouvelle prise de risque")
+    return _freshness(
+        RULE_INTEGRITY,
+        at=checked_at,
+        now=now,
+        max_age=timedelta(hours=settings.integrity_max_age_hours),
+        skew=timedelta(seconds=settings.clock_skew_seconds),
+        what="rapport d'intégrité",
+    )
+
+
+def check_strategy_status(
+    *, status: VerifiedStatus | None, source: StrategyRef, mandate: Mandate, certificate_verified: bool
+) -> CheckResult:
+    """Statut recalculé depuis le journal vérifié ; ``source.declared_status`` n'est jamais cru (ADR 0022, C7)."""
+    if status is None:
+        return _no(RULE_STATUS, "statut vérifié indisponible")
+    if (status.strategy_id, status.version) != (source.strategy_id, source.strategy_version):
+        return _no(RULE_STATUS, "statut vérifié d'une autre stratégie ou version")
+    if status.degraded:
+        return _no(RULE_STATUS, "intégrité du journal des statuts dégradée : entrées bloquées (ADR 0036)")
+    if status.status not in ENTRY_STATUSES:
+        shown = "aucun" if status.status is None else status.status.value
+        return _no(RULE_STATUS, f"statut vérifié {shown} : aucune entrée")
+    if mandate.offensive:
+        return _offensive_status(status.status, certificate_verified=certificate_verified)
+    return _ok(RULE_STATUS)
+
+
+def _offensive_status(status: ValidationStatus | None, *, certificate_verified: bool) -> CheckResult:
+    if status is not ValidationStatus.OFFENSIVE_QUALIFIED:
+        return _no(RULE_STATUS, "risque offensif sans statut OFFENSIVE_QUALIFIED vérifié")
+    if not certificate_verified:
+        return _no(RULE_STATUS, "risque offensif sans certificat vérifié de la porte statistique")
+    return _ok(RULE_STATUS)
+
+
+# --- prix, provenance, spread, calendrier ---------------------------------------------------------------------------
+
+
+def check_price(*, tick: Tick | None, symbol: str, now: datetime, settings: RiskSettings) -> CheckResult:
+    if tick is None:
+        return _no(RULE_PRICE, "aucun prix")
+    if tick.symbol != symbol:
+        return _no(RULE_PRICE, "prix d'un autre symbole")
+    return _freshness(
+        RULE_PRICE,
+        at=tick.time_utc,
+        now=now,
+        max_age=timedelta(seconds=settings.price_max_age_seconds),
+        skew=timedelta(seconds=settings.clock_skew_seconds),
+        what="prix",
+    )
+
+
+def check_provenance(
+    *, tick_origin: DataOrigin, intent_origin: DataOrigin, mode: TradingMode, environment: EnvironmentKind
+) -> CheckResult:
+    """Le prix, l'intention, le mode et la base doivent concorder : une donnée simulée ne passe jamais pour XM."""
+    if tick_origin is not intent_origin:
+        return _no(RULE_PROVENANCE, "provenance du prix différente de celle de l'intention")
+    refusal = environment_refusal(tick_origin, environment)
+    if refusal is not None:
+        return _no(RULE_PROVENANCE, refusal)
+    if tick_origin is DataOrigin.SIMULATED:
+        if mode is not TradingMode.DEMO:
+            return _no(RULE_PROVENANCE, "donnée simulée hors démo")
+    elif tick_origin is not expected_xm_origin(mode):
+        return _no(RULE_PROVENANCE, "provenance XM incohérente avec le mode")
+    return _ok(RULE_PROVENANCE)
+
+
+def check_spread(*, tick: Tick, spec: SymbolSpec, reference_points: Decimal | None, limits: RiskLimits) -> CheckResult:
+    if reference_points is None or reference_points <= ZERO:
+        return _no(RULE_SPREAD, f"référence du spread non mesurée ({SPREAD_REFERENCE_HYPOTHESIS})")
+    spread_points = (tick.ask - tick.bid) / spec.point
+    ceiling = reference_points * limits.max_spread_multiple
+    if spread_points > ceiling:
+        return _no(RULE_SPREAD, f"spread {spread_points} points au-delà de {ceiling}")
+    return _ok(RULE_SPREAD)
+
+
+def check_calendar(
+    *,
+    captured_at: datetime | None,
+    events: Iterable[CalendarEvent],
+    spec: SymbolSpec,
+    holding: HoldingRules,
+    now: datetime,
+    settings: RiskSettings,
+) -> CheckResult:
+    """Calendrier absent ou périmé : entrées refusées (réponse à la question 3) ; annonce importante sur une devise du
+    symbole à moins de ``news_blackout_minutes`` : entrée refusée."""
+    if captured_at is None:
+        return _no(RULE_CALENDAR, "calendrier économique indisponible")
+    fresh = _freshness(
+        RULE_CALENDAR,
+        at=captured_at,
+        now=now,
+        max_age=timedelta(hours=settings.calendar_max_age_hours),
+        skew=timedelta(seconds=settings.clock_skew_seconds),
+        what="calendrier économique",
+    )
+    if not fresh.passed:
+        return fresh
+    currencies = {spec.currency_base, spec.currency_profit, spec.currency_margin}
+    window = timedelta(minutes=holding.news_blackout_minutes)
+    for item in events:
+        if (
+            item.importance in BLACKOUT_IMPORTANCE
+            and item.currency in currencies
+            and abs(item.time_utc - now) <= window
+        ):
+            return _no(RULE_CALENDAR, f"fenêtre d'exclusion : annonce {item.currency} importante")
+    return _ok(RULE_CALENDAR)
+
+
+# --- registre virtuel -----------------------------------------------------------------------------------------------
+
+
+def check_capital_floor(*, ledger: MandateLedgerState, limits: RiskLimits) -> CheckResult:
+    if ledger.trading_capital < limits.capital_floor:
+        return _no(RULE_CAPITAL_FLOOR, "capital de trading sous le plancher du mandat")
+    return _ok(RULE_CAPITAL_FLOOR)
+
+
+def cycle_loss_consumed(ledger: MandateLedgerState) -> Decimal:
+    """Perte du cycle en cours : réalisé, plus la dégradation latente depuis le début du cycle ; un gain latent ne
+    compense rien."""
+    latent_change = ledger.unrealized_pnl - ledger.unrealized_carried_in
+    return max(ZERO, -(ledger.cycle_performance_realized + min(ZERO, latent_change)))
+
+
+def check_loss_budget(*, ledger: MandateLedgerState, budget: LossBudget) -> CheckResult:
+    if ledger.entries_locked_by_loss_budget:
+        return _no(RULE_LOSS_BUDGET, "budget total de perte atteint : entrées verrouillées jusqu'à un nouveau mandat")
+    if budget.total_usd is not None and ledger.loss_budget_total is None:
+        return _no(RULE_LOSS_BUDGET, "budget total du mandat absent du registre")
+    headroom = ledger.loss_budget_headroom
+    if headroom is not None and headroom <= ZERO:
+        return _no(RULE_LOSS_BUDGET, "aucune marge sur le budget total de perte, stops ouverts compris")
+    per_cycle = budget.per_cycle_usd
+    if per_cycle is not None and per_cycle - cycle_loss_consumed(ledger) - ledger.open_risk <= ZERO:
+        return _no(RULE_LOSS_BUDGET, "aucune marge sur le budget de perte du cycle, stops ouverts compris")
+    return _ok(RULE_LOSS_BUDGET)
+
+
+def check_positions(*, open_positions: int, limits: RiskLimits) -> CheckResult:
+    if open_positions >= limits.max_positions:
+        return _no(RULE_MAX_POSITIONS, "nombre maximal de positions atteint")
+    return _ok(RULE_MAX_POSITIONS)
+
+
+def check_trades_today(*, ledger: MandateLedgerState, limits: RiskLimits) -> CheckResult:
+    if ledger.trades_today >= limits.max_trades_per_day:
+        return _no(RULE_TRADES_PER_DAY, "nombre maximal de trades du jour atteint")
+    return _ok(RULE_TRADES_PER_DAY)
+
+
+def check_loss_pause(
+    *, ledger: MandateLedgerState, limits: RiskLimits, last_loss_at: datetime | None, now: datetime
+) -> CheckResult:
+    if ledger.consecutive_losses < limits.pause_after_consecutive_losses:
+        return _ok(RULE_LOSS_PAUSE)
+    if last_loss_at is None:
+        return _no(RULE_LOSS_PAUSE, "série de pertes atteinte, heure de la dernière perte inconnue")
+    if now < last_loss_at + timedelta(minutes=limits.pause_minutes):
+        return _no(RULE_LOSS_PAUSE, "pause après pertes consécutives en cours")
+    return _ok(RULE_LOSS_PAUSE)
+
+
+def open_risk_room(*, ledger: MandateLedgerState, limits: RiskLimits) -> Decimal:
+    """Risque encore permis sur l'ensemble des positions : multiple du risque par trade, moins le risque ouvert."""
+    return limits.max_open_risk_multiple * limits.risk_per_trade * ledger.sizing_capital - ledger.open_risk
+
+
+def check_open_risk(*, ledger: MandateLedgerState, limits: RiskLimits) -> CheckResult:
+    if open_risk_room(ledger=ledger, limits=limits) <= ZERO:
+        return _no(RULE_OPEN_RISK, "risque ouvert déjà au plafond du mandat")
+    return _ok(RULE_OPEN_RISK)
