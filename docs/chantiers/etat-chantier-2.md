@@ -348,8 +348,18 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 - 2026-12-08 (jalon 2.4, incréments 3 à 6, sans base), Windows 10, Python 3.13 : `uv run pytest -m "not demo and
   not integration"` → **1814 réussis, 1 ignoré** (`test_vault.py:37`), 0 échec, 2 min 12 s ; `ruff check .` et
   `ruff format --check .` propres ; `mypy` strict sans erreur (287 fichiers) ; `lint-imports` 12 contrats respectés ;
-  export des schémas sans changement. Non exécutés (créneau PostgreSQL demandé à la coordination) :
-  `tests/integration/test_lab_validation_registry.py` et la suite complète avec base.
+  export des schémas sans changement.
+- 2026-12-08, créneau PostgreSQL accordé par la coordination (05:58–06:20 UTC), bases jetables seulement :
+  - `tests/integration/test_lab_validation_registry.py` → **1 réussi** ;
+  - suite complète `TRADERIA_TEST_PG_REQUIRED=1 uv run pytest -m "not demo"` → **2079 réussis, 1 ignoré, 8 échecs**,
+    10 min 07 s ; les 8 dans `test_lab_registry_rules.py`, même cause : `FamilyClosedError` (règle des familles
+    fermées de l'incrément 4, jamais éprouvée sur base avant ce créneau) contre des tests des expositions qui mettaient
+    toutes les expériences dans une même famille ;
+  - correction des tests seulement (une famille par expérience par défaut ; le test des confirmations ouvertes
+    ensemble enregistre ses deux membres avant la première confirmation), aucune règle relâchée ;
+    `test_lab_registry_rules.py` et `test_lab_validation_registry.py` → **39 réussis** ;
+  - seconde suite complète non lancée (fin du créneau) : à refaire dans un prochain créneau ; créneau rendu ;
+    `traderia_dev` non touchée.
 
 - 2026-12-07 (jalon 2.3, `0006`, lecture PostgreSQL, hypothèses d'exécution), Windows 10, Python 3.13, créneau
   PostgreSQL accordé par la coordination, bases jetables seulement :
