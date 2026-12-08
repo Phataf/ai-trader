@@ -189,7 +189,8 @@ privée de ses données, est refusée, jamais remplacée ; une valeur manquante 
   PBO sous le seuil dès que plusieurs configurations ont été essayées, Sharpe dégonflé au-dessus du seuil, aucune
   fenêtre déjà exposée. Chaque condition manquante est nommée dans les raisons.
 - Le résultat de décision cite son résultat d'exécution (`decides_result_id`), reprend ses observations et ses
-  scénarios, jamais l'ouverture d'un segment scellé.
+  scénarios, jamais l'ouverture d'un segment scellé. Il se consigne avec sa **propre** exécution (`ResearchRun` de
+  décision) : la base lie chaque résultat mené à terme à une exécution unique (`lab.results.run_id`).
 - `evidence_basis` : `HISTORICAL`, `SIMULATED` ou `PROSPECTIVE_XM`. Un résultat historique, même `SUPPORTED`, est
   une conclusion de recherche (`research_conclusion_only`) : il ne satisfait jamais la porte statistique du mandat
   (`is_qualification_evidence` faux) et n'autorise aucun trading. La porte appartient au contrôle et au propriétaire.

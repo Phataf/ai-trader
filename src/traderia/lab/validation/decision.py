@@ -292,7 +292,11 @@ def decision_result(
     spec: ExperimentSpec, decision: Decision, *, base: ExperimentResult, result_id: UUID, completed_at: datetime
 ) -> ExperimentResult:
     """Résultat de décision, consigné après le résultat d'exécution ``base`` qu'il cite (``decides_result_id``) ; il
-    reprend ses observations et ses scénarios de coûts, jamais l'ouverture d'un segment scellé (déjà consignée)."""
+    reprend ses observations et ses scénarios de coûts, jamais l'ouverture d'un segment scellé (déjà consignée).
+
+    Le registre lie chaque résultat mené à terme à **une** exécution qui lui est propre (``lab.results.run_id``
+    unique) : la décision se consigne avec sa propre exécution (``ResearchRun`` de décision, même expérience), jamais
+    avec celle du résultat d'exécution."""
     if base.experiment_id != spec.experiment_id or base.status != "COMPLETED":
         raise ValidationRuleError("la décision porte sur un résultat d'exécution mené à terme de la même expérience")
     if decision.p_value is not None and base.p_value is not None and decision.p_value != base.p_value:
