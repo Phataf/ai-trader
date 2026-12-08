@@ -1,0 +1,22 @@
+{
+  "data_origin": "SIMULATED",
+  "description": "Références synthétiques des statistiques de validation (jalon 2.4) ; jamais des données de marché.",
+  "generator": "tests/unit/test_lab_validation_reference.py::reference_outputs",
+  "rng": "python-random-mt19937",
+  "seed": 20261208,
+  "outputs": {
+    "t_statistic": 1.494048315192551,
+    "t_p_value": 0.06810876554937284,
+    "bootstrap_p_value": 0.08,
+    "sharpe": 0.08625891969587261,
+    "skewness": 0.03407705079967255,
+    "kurtosis": 2.9765441914393724,
+    "dsr_benchmark": 0.09901472960210836,
+    "dsr_probability": 0.4127458257103923,
+    "pbo": 0.15714285714285714,
+    "obf_boundary": 2.0241915765924476,
+    "obf_z_0": 2.862639180458417,
+    "obf_z_1": 2.3373351032740453,
+    "obf_z_2": 2.0241915765924476
+  }
+}

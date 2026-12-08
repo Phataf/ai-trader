@@ -34,6 +34,7 @@ from traderia.lab.backtest import (
     InstrumentParameters,
     RandomWitness,
     SizingPolicy,
+    r_values,
     run_backtest_experiment,
     trade_count,
 )
@@ -41,6 +42,7 @@ from traderia.lab.backtest.strategy import BacktestStrategy
 from traderia.lab.data import DatasetCatalog
 from traderia.lab.data.catalog import file_sha256
 from traderia.lab.registry.reproducibility import replay_check
+from traderia.lab.validation import mean_t_test
 
 D = Decimal
 BREAKOUT = BreakoutParameters(timeframe="M15", lookback=16, trend_timeframe="H1", target_ranges=D(3))
@@ -250,3 +252,15 @@ def test_an_interrupted_run_is_recorded_as_aborted_then_raised(lab: Lab) -> None
     assert (result.status, result.decision, run_id) == ("ABORTED", "INCONCLUSIVE", lab.recorder.runs[0].run_id)
     assert result.metrics == {"execution_kind": EXECUTION_KIND, "error": "ZeroDivisionError"}
     assert result.reproducibility is not None
+
+
+def test_the_result_carries_the_raw_primary_p_value_only(lab: Lab) -> None:
+    report = lab.run(lab.request())
+    values = r_values(report.outcomes["REALISTIC"].trades)
+    expected = mean_t_test(values, null_value=0.0, alternative="GREATER")
+    result = report.result
+    assert result.p_value == expected.p_value
+    assert (result.decision, result.adjusted_p_value, result.correction) == ("INCONCLUSIVE", None, "NONE")
+    primary = result.metrics["primary_test"]
+    assert isinstance(primary, dict) and primary["n"] == len(values) == result.n_observations
+    assert primary["validation_config"] is None  # aucun seuil fourni : le t-test n'en dépend pas

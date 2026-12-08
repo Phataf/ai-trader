@@ -15,6 +15,7 @@ qui les utilise, saisis au clavier avec `traderia vault set <nom>` (lot 1).
 | `models/registry.example.yaml` | Registre des modèles d'IA : rôles, classes de données autorisées, date de connaissance, prix, repli ; références de secrets seulement (ADR 0037) | Non (revue de code) |
 | `models/budget.example.yaml` | Budgets d'IA par requête, jour, rôle, expérience et ombre ; coûts de fonctionnement, jamais imputés au capital | Non |
 | `models/authorization.yaml` | Autorisation de dépense d'IA payante décidée par le propriétaire, livrée à `0` (aucun appel payant). Chaque plafond écrit en base vaut le minimum de la politique et de cette autorisation | Non ; ne monte que par une PR fusionnée par le propriétaire |
+| `lab/validation.yaml` | Seuils préenregistrés de la validation statistique du laboratoire (regards séquentiels, bootstrap, PBO, Sharpe dégonflé, témoin aléatoire, walk-forward), en versions en ajout seul, empreintes épinglées dans `traderia.lab.validation.config` | Non ; tout changement de seuil est une nouvelle version, dans une PR qui montre l'ancienne et la nouvelle valeur |
 | `keys/*.pub` | Clés publiques : propriétaire, porte statistique | Clés publiques seulement |
 | `real/` | Vide. Le mode réel exige un document de déverrouillage signé (ADR 0006), jamais créé par le code | Oui |
 
