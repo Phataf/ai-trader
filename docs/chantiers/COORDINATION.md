@@ -114,6 +114,7 @@ application »)** :
 4. Un numéro n'est figé qu'une fois appliqué à une base persistante ; rien n'est appliqué à `traderia_dev` avant
    fusion.
 5. Créneaux PostgreSQL stricts (décision du propriétaire du 2026-12-08) : le chantier envoie la commande exacte et sa durée ; la coordination accorde le créneau pour cette seule commande avec une heure d'expiration (UTC) ; le chantier annonce la libération dès la fin de la commande, réussie ou non ; une seconde commande demande un nouveau créneau ; jamais deux exécutions en même temps ; seules les bases `traderia_test_*` et les bases jetables des fixtures sont utilisées ; aucun chantier ne se connecte à `traderia_dev` ni à une base `traderia_restore_*` existante ; seule la coordination applique les migrations aux bases persistantes ; à l'expiration, arrêt et demande. Les tests hors PostgreSQL ne demandent aucun créneau. Verrou technique proposé (verrou consultatif de session pris par les fixtures, échec immédiat s'il est tenu) : en attente de l'accord du propriétaire.
+6. Un test de migration fixe sa cible explicitement (`migrate.upgrade(engine, "00NN")`) dès qu'il affirme une révision précise ; seuls les tests qui vérifient la tête elle-même (`test_pg_schema`, `test_pg_backup`) suivent la tête et sont mis à jour par la PR qui l'avance. Une PR qui avance la tête passe toute la suite d'intégration (créneau ou CI) avant d'être annoncée (constat du 2026-12-08 : trois tests de 0008 cassés par 0009 dans la PR #38).
 
 | Numéro | Objet | Chantier | État |
 | --- | --- | --- | --- |
