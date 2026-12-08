@@ -13,13 +13,14 @@ Rappels (décisions du propriétaire du 2026-12-07 et du 2026-12-08) :
 ## 1. Tableau de validation
 
 « Non établi » : aucune preuve écrite à ce jour, donc refusé par défaut. « À lire » : les conditions n'ont pas encore
-été lues sur la page officielle.
+été lues sur la page officielle. Toute lecture des conditions par le chantier 3 est une **interprétation à confirmer
+par le propriétaire**, jamais une conclusion juridique ; `licence_kind` est déclaratif et n'accorde aucun droit.
 
 | Point | FRED / ALFRED | DBnomics | CFTC (COT) | SEC EDGAR | RSS officiels (BCE, Fed, …) |
 | --- | --- | --- | --- | --- | --- |
 | Documentation officielle | Lue le 2026-12-08 : `series_observations`, `realtime_period`, conditions d'utilisation | **Non lue** : la page `/v22/apidocs` est restée vide | **Partielle** : portail lu (navigation seule), champs du jeu `6dca-aqww` non lus | Lue le 2026-12-08 : interfaces EDGAR, accès aux données | À lire, flux par flux |
-| Collecte automatisée | Prévue par l'interface ; « bande passante raisonnable » exigée | Non établi (conditions de chaque producteur) | Non établi (données publiques ; conditions à lire) | Autorisée dans la limite de 10 req./s ; aucune exploration du site | Non établi par flux |
-| Conservation | Non établi (aucune clause dans les conditions FRED) ; séries tierces sous droits | Non établi (selon le producteur) | Non établi | Non établi (aucune clause lue) | Non établi |
+| Collecte automatisée | Non établi : l'interface la décrit, avec une « bande passante raisonnable » (lecture du chantier 3, à confirmer par le propriétaire) | Non établi (conditions de chaque producteur) | Non établi (données publiques ; conditions à lire) | Non établi : la page décrit une limite de 10 req./s, sans exploration du site (lecture du chantier 3, à confirmer par le propriétaire) | Non établi par flux |
+| Conservation | Non établi (aucune clause relevée par le chantier 3 dans les conditions FRED) ; séries tierces sous droits | Non établi (selon le producteur) | Non établi | Non établi (aucune clause relevée par le chantier 3) | Non établi |
 | Transformation | Non établi | Non établi | Non établi | Non établi | Non établi |
 | Affichage | Non établi ; l'attribution FRED est obligatoire | Non établi | Non établi | Non établi | Non établi |
 | Transmission à l'IA | **Non établi** : non mentionnée | Non établi | Non établi | Non établi | Non établi |
