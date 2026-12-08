@@ -58,8 +58,8 @@ def executed(world: Lab, spec: ExperimentSpec, run: ResearchRun, p_value: float,
 
 
 def test_a_family_decision_is_recorded_with_its_own_run(world: Lab) -> None:
-    spec = register(world)
-    sibling = register(world)
+    spec = register(world, family="wf-decision")
+    sibling = register(world, family="wf-decision")
     REGISTERED = max(spec.registered_at, sibling.registered_at)  # noqa: N806
     world.result(sibling, None, completed_at=REGISTERED + timedelta(minutes=30), **ABANDON)
     run = world.run(spec, at=REGISTERED + timedelta(hours=1))

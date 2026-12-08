@@ -140,7 +140,9 @@ class Lab:
         registry.declare_equivalence(equivalence("ext-public-feed", "EURUSD", "fx:EUR/USD"))
 
     def experiment(self, claim: str = "MARKET", **over: Any) -> ExperimentSpec:
-        spec = ExperimentSpec.model_validate(spec_data(**{"datasets": (ref_of(self.data),), "claim": claim, **over}))
+        # une famille par expérience par défaut : une famille est fermée après une confirmation (jalon 2.4)
+        data = {"datasets": (ref_of(self.data),), "claim": claim, "family": f"fam-{uuid4().hex[:12]}", **over}
+        spec = ExperimentSpec.model_validate(spec_data(**data))
         return self.registry.register_experiment(spec)
 
     def run(self, spec: ExperimentSpec, at: datetime = T0 + timedelta(hours=1)) -> ResearchRun:
@@ -185,8 +187,8 @@ class Lab:
         self.registry.record_result(item, run.run_id if run else None)
         return item
 
-    def confirm(self, **over: Any) -> DataExposure:
-        spec = self.experiment()
+    def confirm(self, spec: ExperimentSpec | None = None, **over: Any) -> DataExposure:
+        spec = spec or self.experiment()
         item = self.exposure(spec, self.run(spec), **over)
         self.registry.record_exposure(item)
         return item
@@ -322,8 +324,9 @@ def test_a_late_equivalence_hardens_the_control_and_undeclared_pairs_are_refused
 
 def test_a_family_opened_together_shares_its_segment_and_no_one_else_does(world: Lab) -> None:
     batch = uuid4()
-    world.confirm(batch_id=batch)
-    world.confirm(batch_id=batch)
+    members = [world.experiment(family="orb-2026-batch") for _ in range(2)]  # tous enregistrés avant la confirmation
+    world.confirm(members[0], batch_id=batch)
+    world.confirm(members[1], batch_id=batch)
     with pytest.raises(ExposureRefusedError):
         world.confirm(batch_id=uuid4())
 
