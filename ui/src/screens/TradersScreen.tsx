@@ -5,6 +5,7 @@ import { Tag, TraderTag } from "@/components/Badges";
 import { type LineSpec, TimeChart } from "@/components/charts/TimeChart";
 import { Amount, Percent, Time } from "@/components/Figures";
 import { EmptyState, KeyValues, Loaded, PageHeader, Panel, Segmented } from "@/components/Panel";
+import { ScrollRegion } from "@/components/ScrollRegion";
 import { useCampaign, useTraders } from "@/data/hooks";
 import type { DataOrigin, TraderSummary } from "@/domain/types";
 import { useI18n } from "@/i18n";
@@ -50,9 +51,7 @@ function MetricsTable({ traders }: { traders: TraderSummary[] }) {
     },
   ];
   return (
-    // A scrollable region must be reachable with the keyboard on narrow screens (WCAG 2.1.1).
-    // biome-ignore lint/a11y/noNoninteractiveTabindex: focusable scroll region, named by its label
-    <section style={{ overflowX: "auto" }} aria-label={m.traders.metrics} tabIndex={0}>
+    <ScrollRegion label={m.traders.metrics}>
       <table className={s.metricTable}>
         <caption className="visually-hidden">{m.traders.metrics}</caption>
         <thead>
@@ -78,7 +77,7 @@ function MetricsTable({ traders }: { traders: TraderSummary[] }) {
           ))}
         </tbody>
       </table>
-    </section>
+    </ScrollRegion>
   );
 }
 
@@ -178,6 +177,14 @@ export function TradersScreen() {
                   <EquityPanel traders={list} origin={meta.data_origin} asOf={meta.as_of} period={period} />
                   <Panel title={m.traders.metrics} origin={meta.data_origin} asOf={meta.as_of} flush>
                     <MetricsTable traders={list} />
+                    {(campaign.data?.data.condition_gaps.length ?? 0) > 0 ? (
+                      <div className={s.section}>
+                        <div className={s.callout} data-tone="warning">
+                          <Info size={15} aria-hidden="true" />
+                          <span>{m.traders.notComparableNote}</span>
+                        </div>
+                      </div>
+                    ) : null}
                     <div className={s.section}>
                       <div className={s.callout}>
                         <Info size={15} aria-hidden="true" />
@@ -202,10 +209,35 @@ export function TradersScreen() {
                       </div>
                     </div>
                     <div className={s.toolbar}>
-                      <Tag tone="accent">{m.traders.controlled}</Tag>
+                      {c.condition_gaps.length === 0 ? (
+                        <Tag tone="accent">{m.traders.controlled}</Tag>
+                      ) : (
+                        <Tag tone="warning">{m.traders.notComparable}</Tag>
+                      )}
                       <Tag tone="muted">modèle de coûts {c.cost_model_version}</Tag>
                     </div>
-                    <p className={s.note}>{m.traders.controlledHint}</p>
+                    <p className={s.note}>
+                      {c.condition_gaps.length === 0 ? m.traders.controlledHint : m.traders.notComparableHint}
+                    </p>
+                    {c.condition_gaps.length > 0 ? (
+                      <div>
+                        <h3 className={s.sectionTitle}>{m.traders.conditionGaps}</h3>
+                        <ul className={s.gapList}>
+                          {c.condition_gaps.map((g) => (
+                            <li key={g.label}>
+                              <strong>{g.label}</strong>
+                              <KeyValues
+                                items={(["A", "B", "C"] as const).map((k) => ({
+                                  label: `Trader ${k}`,
+                                  value: g.values[k],
+                                }))}
+                              />
+                              <p className={s.note}>{g.effect}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
                     <div>
                       <h3 className={s.sectionTitle}>{m.traders.commonConditions}</h3>
                       <KeyValues

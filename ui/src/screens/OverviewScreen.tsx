@@ -1,12 +1,12 @@
 import { Link } from "@tanstack/react-router";
 import { OctagonX, ShieldCheck } from "lucide-react";
-import { ServiceTag, SeverityTag, TraderTag } from "@/components/Badges";
+import { OriginBadge, ServiceTag, SeverityTag, TraderTag } from "@/components/Badges";
 import { ControlChain } from "@/components/ControlChain";
 import { Sparkline } from "@/components/charts/SvgCharts";
 import { Amount, Percent, Time } from "@/components/Figures";
 import { EmptyState, Loaded, Meter, PageHeader, Panel, PendingAction } from "@/components/Panel";
 import { useOverview } from "@/data/hooks";
-import type { TraderSummary } from "@/domain/types";
+import type { DataOrigin, Overview, TraderSummary } from "@/domain/types";
 import { useI18n } from "@/i18n";
 import { formatAmount, toNumberForGeometry } from "@/lib/decimal";
 import { formatElapsed } from "@/lib/time";
@@ -89,6 +89,71 @@ function TraderStrip({ traders }: { traders: TraderSummary[] }) {
   );
 }
 
+const SEVERITY_RANK = { CRITICAL: 0, WARNING: 1, INFO: 2 } as const;
+
+/**
+ * Phone only: what needs attention first — open incidents by severity, the protections (emergency stop and
+ * integrity) and the freshness and provenance of the figures. The same panels sit in the side column on wider
+ * screens, where this strip is not rendered.
+ */
+function PriorityStrip({ o, meta }: { o: Overview; meta: { data_origin: DataOrigin; as_of: string } }) {
+  const { m } = useI18n();
+  const urgent = [...o.alerts]
+    .filter((a) => a.severity !== "INFO")
+    .sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+  return (
+    <section className={`${s.span12} ${s.priorityStrip}`} aria-label={m.overview.priorities}>
+      <div className={s.priorityBlock}>
+        <h2 className={s.sectionTitle}>{m.overview.incidents}</h2>
+        {urgent.length === 0 ? (
+          <p className={s.listText}>{m.overview.noIncident}</p>
+        ) : (
+          <ul className={s.list}>
+            {urgent.slice(0, 3).map((a) => (
+              <li key={a.alert_id} className={s.listItem}>
+                <SeverityTag severity={a.severity} />
+                <span className={s.listMain}>
+                  <span className={s.listTitle}>{a.message}</span>
+                </span>
+                <span className={s.sub}>
+                  <Time at={a.raised_at} date={false} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <Link to="/risk" className={s.linkButton}>
+          {m.overview.seeIncidents}
+        </Link>
+      </div>
+      <div className={s.priorityBlock}>
+        <h2 className={s.sectionTitle}>{m.overview.protections}</h2>
+        <div className={s.killSwitch}>
+          <span className={s.listText}>{m.overview.killSwitch}</span>
+          <span className={s.killState}>{m.overview.killSwitchLevel[o.kill_switch]}</span>
+        </div>
+        <p className={s.note}>{m.overview.killSwitchMobileNote}</p>
+        <div className={s.killSwitch}>
+          <span className={s.listText}>{m.overview.lastVerify}</span>
+          <span>
+            <ServiceTag state={o.integrity.verify_ok ? "ok" : "down"} /> · il y a{" "}
+            {formatElapsed(o.integrity.last_verify_at, meta.as_of)}
+          </span>
+        </div>
+      </div>
+      <div className={s.priorityBlock}>
+        <h2 className={s.sectionTitle}>{m.overview.freshness}</h2>
+        <div className={s.killSwitch}>
+          <OriginBadge origin={meta.data_origin} />
+          <span className={s.listText}>
+            {m.common.asOf} <Time at={meta.as_of} date={false} /> {m.common.utc}
+          </span>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function OverviewScreen() {
   const { m } = useI18n();
   const query = useOverview();
@@ -99,6 +164,7 @@ export function OverviewScreen() {
       <Loaded query={query} rows={8}>
         {(o, meta) => (
           <div className={s.grid}>
+            <PriorityStrip o={o} meta={meta} />
             <div className={`${s.span8} ${s.stack}`}>
               <Panel title={m.overview.traders} origin={meta.data_origin} asOf={meta.as_of} flush>
                 <TraderStrip traders={o.traders} />
@@ -170,38 +236,42 @@ export function OverviewScreen() {
             </div>
 
             <div className={`${s.span4} ${s.stack}`}>
-              <Panel title={m.overview.killSwitch}>
-                <div className={s.killSwitch}>
-                  <span className={s.killState}>
-                    <ShieldCheck size={18} className={s.ok} aria-hidden="true" />
-                    {m.overview.killSwitchLevel[o.kill_switch]}
-                  </span>
-                  <PendingAction
-                    label={m.overview.killSwitchAction}
-                    milestone="1.8"
-                    icon={<OctagonX size={14} aria-hidden="true" />}
-                  />
-                </div>
-              </Panel>
+              <div className={s.desktopOnly}>
+                <Panel title={m.overview.killSwitch}>
+                  <div className={s.killSwitch}>
+                    <span className={s.killState}>
+                      <ShieldCheck size={18} className={s.ok} aria-hidden="true" />
+                      {m.overview.killSwitchLevel[o.kill_switch]}
+                    </span>
+                    <PendingAction
+                      label={m.overview.killSwitchAction}
+                      milestone="1.8"
+                      icon={<OctagonX size={14} aria-hidden="true" />}
+                    />
+                  </div>
+                </Panel>
+              </div>
 
-              <Panel title={m.overview.integrity} origin={meta.data_origin}>
-                <div className={s.stack} style={{ gap: 10 }}>
-                  <div className={s.killSwitch}>
-                    <span className={s.listText}>{m.overview.lastVerify}</span>
-                    <span>
-                      <ServiceTag state={o.integrity.verify_ok ? "ok" : "down"} /> · il y a{" "}
-                      {formatElapsed(o.integrity.last_verify_at, meta.as_of)}
-                    </span>
+              <div className={s.desktopOnly}>
+                <Panel title={m.overview.integrity} origin={meta.data_origin}>
+                  <div className={s.stack} style={{ gap: 10 }}>
+                    <div className={s.killSwitch}>
+                      <span className={s.listText}>{m.overview.lastVerify}</span>
+                      <span>
+                        <ServiceTag state={o.integrity.verify_ok ? "ok" : "down"} /> · il y a{" "}
+                        {formatElapsed(o.integrity.last_verify_at, meta.as_of)}
+                      </span>
+                    </div>
+                    <div className={s.killSwitch}>
+                      <span className={s.listText}>{m.overview.checkpoint}</span>
+                      <span>
+                        <ServiceTag state={o.integrity.checkpoint_ok ? "ok" : "down"} /> · il y a{" "}
+                        {formatElapsed(o.integrity.checkpoint_at, meta.as_of)}
+                      </span>
+                    </div>
                   </div>
-                  <div className={s.killSwitch}>
-                    <span className={s.listText}>{m.overview.checkpoint}</span>
-                    <span>
-                      <ServiceTag state={o.integrity.checkpoint_ok ? "ok" : "down"} /> · il y a{" "}
-                      {formatElapsed(o.integrity.checkpoint_at, meta.as_of)}
-                    </span>
-                  </div>
-                </div>
-              </Panel>
+                </Panel>
+              </div>
 
               <Panel title={m.overview.services} origin={meta.data_origin} flush>
                 <div>

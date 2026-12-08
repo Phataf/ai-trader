@@ -363,6 +363,35 @@ def test_a_store_without_kind_is_read_only(store: MarketStore, clock: FixedClock
         reader.compact("ticks")
 
 
+def test_the_disk_guard_reserves_the_estimated_size_of_the_next_batch(tmp_path: Path, clock: FixedClock) -> None:
+    root = tmp_path / "market"
+    initialize_root(root, EnvironmentKind.SIMULATION, clock)
+    floor = 5 * 1024**3
+    free = {"bytes": floor + 1024**2}  # 1 Mio au-dessus du plancher
+    asked: list[int] = []
+
+    def usage(_: Path) -> DiskUsage:
+        return DiskUsage(0, 0, free["bytes"])
+
+    class Recording(DiskGuard):
+        def check(self, needed_bytes: int = 0) -> int:
+            asked.append(needed_bytes)
+            return super().check(needed_bytes)
+
+    market = MarketStore(root, clock, kind=EnvironmentKind.SIMULATION, disk=Recording(root, floor, usage=usage))
+    assert market.write("ticks", [tick(0)]).written == 1
+    assert asked[-1] > 0  # le lot est estimé, pas seulement le plancher
+    free["bytes"] = floor + asked[-1] - 1  # tout juste moins que le plancher plus le lot
+    with pytest.raises(DiskSpaceError, match="plancher"):
+        market.write("ticks", [tick(1)])
+    big = [tick(i) for i in range(2, 20_002)]
+    free["bytes"] = floor + 1024**2
+    with pytest.raises(DiskSpaceError):  # un lot plus gros que la marge restante est refusé avant toute écriture
+        market.write("ticks", big)
+    assert asked[-1] > 1024**2
+    assert len(list(root.rglob("*.parquet"))) == 1
+
+
 def test_the_disk_floor_is_checked_before_writing_and_compacting(tmp_path: Path, clock: FixedClock) -> None:
     root = tmp_path / "market"
     initialize_root(root, EnvironmentKind.SIMULATION, clock)

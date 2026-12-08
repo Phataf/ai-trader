@@ -83,6 +83,7 @@ function ChartBody({
       priceLines: [
         { price: position.entry, label: m.trading.entry, tone: "accent" },
         { price: position.stop, label: m.trading.stop, tone: "neg" },
+        { price: position.last_price, label: m.trading.lastPrice, tone: "neutral" },
         ...(position.target
           ? [{ price: position.target, label: m.trading.target, tone: "pos" as const }]
           : []),
@@ -95,7 +96,7 @@ function ChartBody({
       candles={spec}
       height={300}
       format={format}
-      summary={`${label} ${position.symbol} M15, ${points.length} bougies. Entrée ${format(position.entry)}, stop serveur ${format(position.stop)}${position.target ? `, objectif ${format(position.target)}` : ""}.`}
+      summary={`${label} ${position.symbol} M15, ${points.length} bougies. Dernier prix ${format(position.last_price)}, entrée ${format(position.entry)}, stop serveur ${format(position.stop)}${position.target ? `, objectif ${format(position.target)}` : ""}.`}
     />
   );
 }

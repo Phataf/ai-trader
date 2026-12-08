@@ -3,6 +3,10 @@
 La réservation est un **majorant** : chaque jeton d'entrée couvre au moins un octet UTF-8, donc le nombre de jetons
 d'entrée ne dépasse pas le nombre d'octets envoyés (plus une marge fixe par message et par outil) ; la sortie est
 bornée par ``max_output_tokens``. Un coût constaté supérieur (anomalie du fournisseur) est imputé tel quel et signalé.
+
+Un prix nul ne vaut « gratuit » que pour un modèle qui ne quitte pas le poste (factice, interne, local). Pour un
+modèle distant, le contrat figé met 0 par défaut quand le prix n'est pas renseigné : ce 0 signifie « inconnu », et la
+passerelle refuse l'appel (``price_unknown``) au lieu de le réserver à 0 sous un plafond nul.
 """
 
 from __future__ import annotations
@@ -17,6 +21,16 @@ OVERHEAD_TOKENS_PER_MESSAGE = 16
 OVERHEAD_TOKENS_PER_TOOL = 32
 OVERHEAD_TOKENS_STRUCTURED = 512  # consignes et schéma de sortie ajoutés par la passerelle
 CENT_FRACTION = Decimal("0.000001")
+
+
+def price_unknown(entry: ModelRegistryEntry) -> bool:
+    """Vrai si le coût d'un appel ne peut pas être majoré : modèle distant sans prix d'entrée ou de sortie, ou avec
+    cache annoncé sans prix du cache. Un modèle qui reste sur le poste peut être gratuit."""
+    if not entry.sends_data_off_host:
+        return False
+    if entry.price_input_per_mtok_usd == 0 or entry.price_output_per_mtok_usd == 0:
+        return True
+    return entry.capabilities.prompt_caching and entry.price_cached_input_per_mtok_usd == 0
 
 
 def input_token_bound(request: ModelRequest, schema_json: str | None = None) -> int:

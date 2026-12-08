@@ -58,7 +58,7 @@ from traderia.storage.db.backup import (
     restore,
     verify_database,
 )
-from traderia.storage.db.roles import SERVICE_ROLES
+from traderia.storage.db.roles import ALL_SERVICE_ROLES
 from traderia.storage.db.settings import (
     DatabaseSecretMissingError,
     DatabaseSettings,
@@ -123,7 +123,7 @@ def secrets_init(
     """Crée dans le coffre un mot de passe aléatoire pour chaque rôle qui n'en a pas (jamais affiché)."""
     settings = load_database_settings(settings_path)
     target = _store(store, directory)
-    for role in (settings.admin_role, *SERVICE_ROLES):
+    for role in (settings.admin_role, *ALL_SERVICE_ROLES):
         name = secret_name(role)
         if target.exists(name):
             typer.echo(f"{name} : déjà présent, conservé")
@@ -212,7 +212,7 @@ def migrate(
         migrations.upgrade(engine, revision, environment_kind=kind)
         passwords = {
             role: value
-            for role in SERVICE_ROLES
+            for role in ALL_SERVICE_ROLES
             if secrets.exists(secret_name(role)) and (value := role_password(secrets, role))
         }
         opened = migrations.set_login_passwords(engine, passwords)

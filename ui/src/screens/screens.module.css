@@ -353,6 +353,26 @@
   border-radius: var(--radius-m);
   background: var(--surface-2);
 }
+.evidenceItem[data-excluded] {
+  background: transparent;
+  border: 1px dashed var(--line-strong);
+}
+.evidenceItem[data-excluded] .evidenceValue {
+  color: var(--text-2);
+}
+.gapList {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.exclusionReason {
+  grid-column: 1 / -1;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  line-height: 1.45;
+}
 .evidenceValue {
   max-width: 32ch;
   text-align: end;
@@ -416,6 +436,13 @@
   border: 1px solid var(--line);
   font-size: var(--fs-xs);
   color: var(--text-2);
+}
+.callout[data-tone="warning"] {
+  border-color: color-mix(in oklab, var(--warning) 45%, var(--line));
+  color: var(--text);
+}
+.callout[data-tone="warning"] svg {
+  color: var(--warning);
 }
 .callout svg {
   flex-shrink: 0;
@@ -487,6 +514,27 @@
   outline-offset: -4px;
   border-radius: var(--radius-m);
 }
+/* Narrow screens: every tab stays visible (no hidden horizontal overflow); the selected one is filled. */
+@media (max-width: 767px) {
+  .tabList {
+    flex-wrap: wrap;
+    gap: 4px;
+    overflow: visible;
+    padding-bottom: 6px;
+  }
+  .tab {
+    height: 36px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-m);
+  }
+  .tab[data-selected] {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
+  .tab[data-selected]::after {
+    display: none;
+  }
+}
 .count {
   font-size: var(--fs-2xs);
   color: var(--text-3);
@@ -531,4 +579,33 @@
 }
 .metricTable [data-align="end"] {
   text-align: right;
+}
+
+/* --- overview on phones: priorities first ----------------------------------------------------------------------- */
+.priorityStrip {
+  display: none;
+}
+@media (max-width: 767px) {
+  .priorityStrip {
+    display: grid;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-l, 8px);
+    background: var(--surface);
+  }
+  .priorityBlock {
+    display: grid;
+    gap: 6px;
+  }
+  .priorityBlock + .priorityBlock {
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--line);
+  }
+  .priorityBlock .sectionTitle {
+    margin: 0;
+  }
+  .desktopOnly {
+    display: none;
+  }
 }

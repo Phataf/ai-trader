@@ -18,19 +18,25 @@ from traderia.models_gateway.budget import (
     BudgetScope,
     InMemoryBudgetLedger,
 )
+from traderia.models_gateway.caps import ModelSpendAuthorization
 
 pytestmark = pytest.mark.unit
 
 DAY = date(2026, 12, 7)
 D = DAY.isoformat()
 SCOPE = BudgetScope(day=DAY, role="TRADE_DECISION")
+AUTHORIZED = ModelSpendAuthorization(
+    paid_daily_usd_authorized=Decimal("1000"), decided_on=DAY, decided_by="OWNER", note="tests"
+)
 
 
 def ledger(alerts: list[BudgetAlert] | None = None, **over: Any) -> InMemoryBudgetLedger:
     base: dict[str, Any] = dict(policy_version=1, per_request_max_usd=Decimal("1"), global_daily_usd=Decimal("10"))
     base.update(over)
     return InMemoryBudgetLedger(
-        ModelBudgetPolicy.model_validate(base), on_alert=alerts.append if alerts is not None else None
+        ModelBudgetPolicy.model_validate(base),
+        AUTHORIZED,
+        on_alert=alerts.append if alerts is not None else None,
     )
 
 

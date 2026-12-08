@@ -78,9 +78,14 @@ redémarrage de Docker Desktop, relancer `db up` (le conteneur ne redémarre pas
 | `tia_lab` | schéma `lab` | données utiles à la recherche, jamais intentions, décisions, commandes, registre comptable ni registres de documents |
 | `tia_ops` | alertes, coûts, rapports, points de contrôle | tout `tia`, schéma `lab` |
 | `tia_ui` | rien | tout `tia`, schéma `lab` |
+| `tia_models` (migration 0008) | journal des appels de modèles et coûts ; bail, réservations et régularisations par ses fonctions seulement | tables des budgets d'IA |
 
 Matrice de référence : `src/traderia/storage/db/roles.py`, appliquée par la migration et vérifiée par
-`tests/integration/test_pg_schema.py`. Les tables en ajout seul refusent `UPDATE`, `DELETE` et `TRUNCATE` à tous (droits
+`tests/integration/test_pg_schema.py`. `tia_models` reste hors de `SERVICE_ROLES` (lue par les migrations 0001 et
+0003) : il est créé par sa propre migration et listé dans `ALL_SERVICE_ROLES`, que lisent `traderia db` et la pose
+des mots de passe. Ses droits sont vérifiés par `tests/integration/test_model_budgets.py`. Les plafonds d'IA sont
+écrits par `tia_ops` (`record_model_budget_caps`), en ajout seul, avec l'empreinte de la politique et de
+l'autorisation ; une clé sans plafond est refusée. Les tables en ajout seul refusent `UPDATE`, `DELETE` et `TRUNCATE` à tous (droits
 et déclencheurs) ; les files et l'état des services sont limités colonne par colonne et ligne par ligne. Second
 verrou du réel : les tables d'ordres et de comptes n'acceptent que `mode = 'DEMO'` et aucune provenance `XM_REAL`.
 

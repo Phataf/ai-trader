@@ -430,11 +430,12 @@ class MarketStore:
                 proposed_sha256=conflict.proposed_sha256,
                 within_batch=conflict.within_batch,
             )
-        if accepted:
-            self._check_disk(0)
+        tables = {directory: pa.Table.from_pylist(rows, schema=spec.schema) for directory, rows in accepted.items()}
+        if tables:
+            # estimation du lot : taille en mémoire Arrow, majorant du fichier Parquet compressé qui en sera tiré
+            self._check_disk(sum(table.nbytes for table in tables.values()))
         written = []
-        for directory, rows in sorted(accepted.items()):
-            table = pa.Table.from_pylist(rows, schema=spec.schema)
+        for directory, table in sorted(tables.items()):
             stamp = ingested.astimezone(UTC).strftime("%Y%m%dT%H%M%S")
             written.append(self._atomic_write(table, directory / f"part-{stamp}-{uuid.uuid4().hex[:12]}.parquet"))
         count = sum(len(rows) for rows in accepted.values())

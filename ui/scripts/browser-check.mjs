@@ -84,6 +84,18 @@ function findBrowser() {
   return found;
 }
 
+const BROWSER_START_TIMEOUT_MS = 30_000;
+
+/** Browser error output, for diagnosis: `BROWSER_LOG_DIR` (the CI artifact folder) or the temporary folder. */
+function saveBrowserLog(text) {
+  if (!text) return null;
+  const dir = process.env.BROWSER_LOG_DIR ?? tmpdir();
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "browser-stderr.txt");
+  writeFileSync(file, text);
+  return file;
+}
+
 async function launchBrowser() {
   const profile = mkdtempSync(join(tmpdir(), "traderia-browser-check-"));
   const child = spawn(
@@ -102,11 +114,29 @@ async function launchBrowser() {
       "--font-render-hinting=none",
       "about:blank",
     ],
-    { stdio: "ignore" },
+    { stdio: ["ignore", "ignore", "pipe"] },
   );
+  // Keep the end of the browser's error output: written next to the check report if the browser fails to start.
+  let stderr = "";
+  child.stderr.on("data", (chunk) => {
+    stderr = (stderr + chunk.toString()).slice(-64_000);
+  });
+  let exited = null;
+  child.on("exit", (code, signal) => {
+    exited = `code ${code}, signal ${signal}`;
+  });
   const portFile = join(profile, "DevToolsActivePort");
-  for (let i = 0; i < 100 && !existsSync(portFile); i++) await sleep(100);
-  if (!existsSync(portFile)) throw new Error("The browser did not open its DevTools port");
+  // A cold headless Chrome on a CI runner can take more than 10 s to open its port: wait up to 30 s.
+  const deadline = Date.now() + BROWSER_START_TIMEOUT_MS;
+  while (!existsSync(portFile) && exited === null && Date.now() < deadline) await sleep(100);
+  if (!existsSync(portFile)) {
+    const log = saveBrowserLog(stderr);
+    throw new Error(
+      `The browser did not open its DevTools port within ${BROWSER_START_TIMEOUT_MS / 1000} s` +
+        (exited ? ` (exited: ${exited})` : "") +
+        (log ? `; browser error output saved to ${log}` : ""),
+    );
+  }
   await sleep(100);
   const [port, path] = readFileSync(portFile, "utf8").trim().split("\n");
   return { child, profile, url: `ws://127.0.0.1:${port}${path}` };
@@ -344,8 +374,8 @@ const DESCRIBE = `(el) => el ? (el.tagName.toLowerCase() + (el.id ? "#" + el.id 
   + (el.getAttribute("aria-label") ? "[" + el.getAttribute("aria-label") + "]" : "")
   + " « " + (el.textContent || "").trim().slice(0, 30) + " »") : "aucun"`;
 
-async function keyboard(page, path) {
-  const where = `clavier ${path}`;
+async function keyboard(page, path, prefix = "") {
+  const where = `${prefix}clavier ${path}`;
   await page.goto(path);
   await page.key("Tab", { keyCode: 9 });
   const first = await page.eval(`(${DESCRIBE})(document.activeElement)`);
@@ -378,6 +408,56 @@ async function keyboard(page, path) {
     fail(where, `seulement ${seen.size} arrêts distincts en 70 tabulations (piège possible)`);
   notes.push(
     `${where} : ${seen.size} arrêts de tabulation distincts, indicateur de focus vérifié sur chacun`,
+  );
+}
+
+/**
+ * Phone behaviours that captures cannot prove (owner review, 2026-12-08): priorities first on the overview, no
+ * active-looking emergency command, every tab visible, tables as labelled cards with nothing hidden.
+ */
+async function phone(page) {
+  await page.goto("/");
+  const order = await page.eval(`(() => {
+    const strip = document.querySelector('section[aria-label="À surveiller en premier"]');
+    const traders = [...document.querySelectorAll("h2")].find((h) => h.textContent.includes("Traders de la campagne"));
+    if (!strip) return "absent";
+    const r = strip.getBoundingClientRect();
+    if (r.height === 0) return "masqué";
+    if (traders && traders.getBoundingClientRect().top < r.top) return "après les traders";
+    const text = strip.textContent;
+    for (const t of ["Incidents ouverts", "Protections", "Arrêt d'urgence", "Fraîcheur et provenance"])
+      if (!text.includes(t)) return "sans « " + t + " »";
+    return "ok";
+  })()`);
+  if (order !== "ok") fail("téléphone /", `bandeau des priorités : ${order}`);
+  const killButtons = await page.eval(`[...document.querySelectorAll("button")]
+    .filter((b) => /arrêt d.urgence/i.test(b.textContent) && b.getBoundingClientRect().height > 0
+      && !b.disabled && b.getAttribute("aria-disabled") !== "true" && !b.hasAttribute("data-disabled")).length`);
+  if (killButtons !== 0) fail("téléphone /", "commande d'arrêt d'urgence présentée comme active");
+
+  for (const path of ["/trading", "/lab"]) {
+    await page.goto(path);
+    const hidden = await page.eval(`[...document.querySelectorAll('[role="tab"]')]
+      .filter((t) => { const r = t.getBoundingClientRect(); return r.width === 0 || r.left < 0 || r.right > innerWidth; })
+      .map((t) => t.textContent.trim())`);
+    if (hidden.length) fail(`téléphone ${path}`, `onglets hors de l'écran : ${hidden.join(", ")}`);
+  }
+
+  for (const path of ["/trading", "/trading?tab=orders", "/lab", "/audit", "/intelligence"]) {
+    await page.goto(path);
+    const state = await page.eval(`(() => {
+      const cards = document.querySelectorAll("li dl dt");
+      const unlabelled = [...document.querySelectorAll("li dl > div")].filter((d) => !d.querySelector("dt")?.textContent.trim());
+      return { labels: cards.length, unlabelled: unlabelled.length };
+    })()`);
+    if (state.labels === 0)
+      fail(`téléphone ${path}`, "aucune fiche étiquetée (tableau non adapté au téléphone)");
+    if (state.unlabelled) fail(`téléphone ${path}`, `${state.unlabelled} champ(s) de fiche sans étiquette`);
+  }
+  await keyboard(page, "/trading?tab=orders", "téléphone ");
+  await keyboard(page, "/", "téléphone ");
+  notes.push(
+    "téléphone : priorités en tête de la vue d'ensemble, aucun arrêt d'urgence actif, onglets visibles, fiches étiquetées",
   );
 }
 
@@ -552,6 +632,10 @@ try {
   await page.viewport(DESKTOP);
   for (const path of ["/", "/decisions?id=d-1042", "/lab", "/audit"]) await keyboard(page, path);
   await palette(page);
+
+  // 3 bis. Phone behaviours, both themes not needed (axe covered them): layout, cards, tabs, keyboard.
+  await page.viewport(PHONE);
+  await phone(page);
 
   // 4. Performance and console.
   await measurePerformance(page);
