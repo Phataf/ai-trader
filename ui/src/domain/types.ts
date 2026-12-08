@@ -152,6 +152,12 @@ export interface EvidenceItem {
   source: string;
   untrusted: boolean;
   data_origin: DataOrigin;
+  /**
+   * Status of the item at the instant of the decision. Only an admitted item counts as evidence; an excluded one
+   * (a news item still in quarantine, for example) stays in the file for context with the reason of its exclusion.
+   */
+  admission: "ADMITTED" | "EXCLUDED";
+  exclusion_reason?: string;
 }
 
 export interface ModelUse {
@@ -263,6 +269,11 @@ export interface Campaign {
   cost_model_version: string;
   common_conditions: { label: string; value: string }[];
   mandate_differences: string[];
+  /**
+   * Conditions that differ between A, B and C. A controlled comparison is valid only when this list is empty;
+   * otherwise the results are shown side by side as not comparable, with each gap declared.
+   */
+  condition_gaps: { label: string; values: Record<"A" | "B" | "C", string>; effect: string }[];
 }
 
 export type ChatBlock =

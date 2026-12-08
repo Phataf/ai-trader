@@ -101,3 +101,64 @@ describe("DataTable", () => {
     expect(onRowAction).toHaveBeenCalledWith(rows[1]);
   });
 });
+
+describe("DataTable on a phone", () => {
+  const narrow = (matches: boolean) =>
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          matches: matches && query.includes("max-width: 720px"),
+          media: query,
+          onchange: null,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+          addListener: () => undefined,
+          removeListener: () => undefined,
+          dispatchEvent: () => false,
+        }) as MediaQueryList,
+    );
+
+  it("shows every field, labelled, with low-priority ones in an expandable section", () => {
+    narrow(true);
+    const withLow: Column<Row>[] = [
+      ...columns,
+      { id: "x", header: "Détail", cell: () => "secondaire", priority: "low" },
+    ];
+    render(
+      <Providers>
+        <DataTable rows={rows} columns={withLow} rowKey={(r) => r.id} caption="Positions" />
+      </Providers>,
+    );
+    expect(screen.queryByRole("table")).toBeNull();
+    const region = screen.getByRole("region", { name: "Positions" });
+    const cards = within(region).getAllByRole("listitem");
+    expect(cards).toHaveLength(4);
+    const first = cards[0] as HTMLElement;
+    expect(within(first).getByText("Résultat")).toBeTruthy();
+    expect(within(first).getByText("1 champ de plus")).toBeTruthy();
+    expect(within(first).getByText("secondaire")).toBeTruthy();
+    vi.restoreAllMocks();
+  });
+
+  it("sorts through a labelled select and opens a card with a real button", () => {
+    narrow(true);
+    const onRowAction = vi.fn();
+    render(
+      <Providers>
+        <DataTable
+          rows={rows}
+          columns={columns}
+          rowKey={(r) => r.id}
+          caption="Test"
+          onRowAction={onRowAction}
+        />
+      </Providers>,
+    );
+    fireEvent.change(screen.getByLabelText("Trier par"), { target: { value: "pnl:desc" } });
+    const cards = screen.getAllByRole("listitem");
+    expect(cards[0]?.textContent).toContain("100.01");
+    fireEvent.click(within(cards[0] as HTMLElement).getByRole("button", { name: "Détails" }));
+    expect(onRowAction).toHaveBeenCalledWith(rows[3]);
+    vi.restoreAllMocks();
+  });
+});

@@ -4,7 +4,8 @@ import { useMemo } from "react";
 import { Button } from "react-aria-components";
 import { OriginBadge, Tag, TraderTag, UntrustedTag } from "@/components/Badges";
 import { ControlChain } from "@/components/ControlChain";
-import { EvidenceValue, Time } from "@/components/Figures";
+import { EvidenceList } from "@/components/Evidence";
+import { Time } from "@/components/Figures";
 import { EmptyState, Loaded, PageHeader, Panel, Skeleton } from "@/components/Panel";
 import { useDecision, useThreads } from "@/data/hooks";
 import type { ChatBlock, ChatMessageView, ChatThread, EvidenceItem } from "@/domain/types";
@@ -13,24 +14,6 @@ import c from "./conversation.module.css";
 import s from "./screens.module.css";
 
 const routeApi = getRouteApi("/conversation");
-
-function EvidenceList({ items }: { items: EvidenceItem[] }) {
-  return (
-    <ul className={s.evidence}>
-      {items.map((e) => (
-        <li key={e.label} className={s.evidenceItem}>
-          <span>{e.label}</span>
-          <EvidenceValue value={e.value} className={s.evidenceValue} />
-          <span className={s.evidenceMeta}>
-            {e.source}
-            <OriginBadge origin={e.data_origin} />
-            {e.untrusted ? <UntrustedTag /> : null}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 /** A decision cited by the agent, read from the same source as the Décisions screen. */
 function DecisionCard({ id }: { id: string }) {
@@ -314,6 +297,7 @@ function Workspace({
                       <span>{e.source}</span>
                       <OriginBadge origin={e.data_origin} />
                       {e.untrusted ? <UntrustedTag /> : null}
+                      {e.admission !== "ADMITTED" ? <Tag tone="warning">{m.decisions.excluded}</Tag> : null}
                     </li>
                   ))}
                 </ul>
