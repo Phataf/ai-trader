@@ -153,6 +153,31 @@ lancée avec `/portable`, un seul terminal à la fois sur le poste.
 
 ### 4. Autres décisions en attente
 
+Décisions apparues le 2026-12-08 après-midi (rien n'est implémenté avant votre réponse ; lecture prudente appliquée en
+attendant, isolée pour pouvoir changer) :
+
+- **Rôle PostgreSQL `tia_sources`** (migration 0011, chantier 3) : nouveau rôle d'écriture des sources externes,
+  séparé de `tia_exec` ; sans connexion par défaut, `INSERT` sur `source_items` seulement. Bloque l'écriture de 0011.
+- **Liste fermée `XM_DEMO`** (PR #34) : confirmer que la permission locale accordée dans la session du chantier 2
+  vient de vous.
+- **Publication** : PR #39 (proposition de calendrier) et #41 (preuve du mot de passe investisseur du compte A)
+  ouvertes sur le seul accord de la coordination ; les garder ou les fermer. Branches locales en attente de votre
+  feu vert : `lot3/integrite-autorisation`, `lot3/sources-lecture`, `lot1/jalon-1.6-cycles`.
+- **Plan du jalon 2.5** (`docs/lab/jalon-2.5-plan.md`, branche `lot2/jalon-2.5-plan`) : budget de 24 variantes par
+  famille, deux familles (cassure de tendance, retour à la moyenne intrajournalier), incréments 1 à 3 d'abord.
+- **Calendrier** (PR #39) : fenêtres d'annonces, seuils, fuseaux, critères de fiabilité et couverture déclarée de
+  l'export MT5 (une capture vide sans couverture = calendrier non fiable).
+- **Cycles** (chantier 1, local) :
+  - règle `risk.cycle.entries_suspended` (refus des entrées pendant une suspension de cycle, sorties jamais
+    touchées) : nouvelle règle de contrôle ;
+  - « cycle suivant » (`NEXT_CYCLE`, `WAIT_NEXT_PERIOD`) = prochaine fenêtre calendaire (lecture appliquée), jamais
+    un successeur numéroté après une fin anticipée ;
+  - budget global épuisé : seul un nouveau `mandate_id` rouvre les entrées (lecture appliquée) ; reprise après
+    limite de perte `OWNER` : nouvelle version du mandat (lecture appliquée) ou décision signée dédiée ;
+  - ADR 0042 (projet) : clôture d'un cycle sans écriture, `CycleClosure` v2, migration provisoire 0013.
+- **ADR provisoires** : 0039 (décision de risque de gestion, acceptée en principe), 0040 (couverture dans le même
+  compte), 0041 (autorisation de dépense IA signée, chantier 3 ; modifie un contrat figé), 0042 (ci-dessus).
+
 - Mode dégradé de la chaîne d'ordres (base indisponible) : à étudier aux jalons 1.6 et 1.7, limité aux opérations
   dont la réduction du risque est démontrable ; d'ici là, budget indisponible = aucun appel.
 - Bases de restauration `traderia_restore_20261207`, `traderia_restore_pre0003` et `traderia_restore_pre0006` :
