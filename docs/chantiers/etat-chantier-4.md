@@ -8,8 +8,8 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-4-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-interface` |
-| Branche en cours | `lot4/sante-mobile` (locale, non poussée), empilée sur `lot4/jalon-4.2` : replis sur téléphone, bandeau unique, services non déployés nommés, refus d'un mot de passe `tia_ui` trop court, recette locale réelle. Elle sera rebasée sur `main` après la fusion de la n°38, puis publiée en PR distincte |
-| PR en cours | n°38 (`lot4/jalon-4.2`, jalon 4.2) : rebasée sur `main` 7198b5b (n°32 et n°33 fusionnées), 0009 posée sur 0008. CI 5/5 verte sur `ce0a5e6`, revue admissible par Principal ; **en attente de la fusion par le propriétaire**. Aucune fusion par la session |
+| Branche en cours | `lot4/sante-mobile`, rebasée sur `main` 67cfbe8 : replis sur téléphone, bandeau unique, services non déployés nommés, secret `tia_ui` généré exigé, recette locale réelle. Publication autorisée par le propriétaire le 2026-12-08, après rebase, tests et revue |
+| PR en cours | n°38 (jalon 4.2) **fusionnée par le propriétaire** le 2026-12-08 à 17:33 UTC (`9200de3`), après revue et CI 5/5 sur `ce0a5e6`. PR de `lot4/sante-mobile` : à ouvrir. Toute branche future n'est publiée qu'avec l'accord explicite du propriétaire |
 | Jalon en cours | 4.2 API locale en lecture seule : **première tranche réelle livrée** (services, intégrité, protections, comptes → vue d'ensemble) ; migration 0009 (`tia.queue_summary`, `down_revision` 0008) |
 | Prochain point d'arrêt | Fusion de la n°38 par le propriétaire ; application de la 0009 à `traderia_dev` par la coordination ; saisie de `db.tia-ui` par le propriétaire ; puis la recette locale réelle (`docs/ui/recette-locale-reelle.md`), exécutée par le propriétaire. Tranche suivante : risques et incidents |
 
@@ -63,8 +63,12 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
     état ;
   - **services non déployés** nommés sur une seule ligne de priorité, `tia_models` (« Passerelle de modèles »)
     compris ;
-  - **mot de passe `tia_ui`** de moins de 6 caractères : refus au démarrage, avant toute connexion (point 1 de la revue
-    de Principal) ;
+  - **secret `tia_ui`** : la revue de Principal (point 1) a d'abord donné un refus sous 6 caractères. Le propriétaire a
+    ensuite décidé, le 2026-12-08, de ne pas s'en tenir à ce seuil. Le secret est désormais **généré**
+    (`traderia db secrets-init`, 32 octets aléatoires), jamais saisi à la main. Au démarrage, l'API refuse, avant toute
+    connexion, un secret de moins de 32 caractères ou de moins de 16 caractères distincts. La non-divulgation ne
+    dépend ni de cette longueur ni du filtre des journaux : des tests le prouvent avec une erreur de pilote qui cite
+    l'URL complète, secret compris, le filtre ignorant la valeur ;
   - **chaîne `TOO_LONG`** : un test confirme l'affichage « non démontrée », jamais vert (point 2 de la revue) ;
   - **recette locale réelle** : `docs/ui/recette-locale-reelle.md`. Elle couvre les prérequis, le secret, le
     démarrage, les quatre lectures, la non-divulgation, la fraîcheur, les refus, l'interface sur la vraie base, la
@@ -126,6 +130,23 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   ZIP de la galerie demandée, hors dépôt, limitée aux captures fictives et à leur page. Le 4.2 commence après la
   validation visuelle, une CI verte et la fusion manuelle de la n°24. Aucun binaire d'`impeccable`, aucune fusion
   automatique.
+- 2026-12-08 : 4.2 validé (revue favorable des huit captures, puis des neuf captures du repli mobile et du bandeau).
+  - **Fusion et migration** : la n°38 est fusionnée à la main après revue et CI sur le SHA final. La 0009 n'est
+    appliquée à `traderia_dev` que par Principal.
+  - **Publication** : celle de `lot4/sante-mobile` est autorisée après rebase, tests et revue. Toute branche future
+    demande un accord spécifique du propriétaire.
+  - **Secret `tia_ui`** : ne pas s'en tenir au seuil de 6 caractères. Il est généré fort et aléatoire, et la
+    non-divulgation est garantie indépendamment de sa longueur.
+  - **Recette locale réelle, prioritaire** après l'application de la 0009 et la fourniture de `db.tia-ui` selon la
+    procédure du propriétaire. Elle porte sur :
+    - les quatre GET ;
+    - la provenance, la fraîcheur et les droits ;
+    - les refus, la panne de l'API et l'absence de données sensibles ;
+    - des captures expurgées.
+  - **Aucun accès à la vraie base** hors procédure.
+  - **Ensuite** : les risques et incidents, puis les autres écrans selon la feuille de route.
+  - **Sécurité réseau et commandes** : l'API reste exclusivement en boucle locale avant l'authentification ; aucune
+    commande d'exécution, aucune exposition réseau.
 
 ## Conditions de lancement (coordination, 2026-12-07)
 

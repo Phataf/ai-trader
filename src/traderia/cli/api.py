@@ -25,11 +25,18 @@ from sqlalchemy.exc import SQLAlchemyError
 from traderia.api.accounts import DEFAULT_ACCOUNTS_PATH, load_declared_accounts
 from traderia.api.app import create_app
 from traderia.api.read import PgReadRepository
-from traderia.api.serve import DEFAULT_HOST, DEFAULT_PORT, ApiServeRefusedError, ServePlan, plan_serve
+from traderia.api.serve import (
+    DEFAULT_HOST,
+    DEFAULT_PORT,
+    ApiServeRefusedError,
+    ServePlan,
+    check_secret_strength,
+    plan_serve,
+)
 from traderia.api.views import Assembler
 from traderia.config.loading import ConfigError
 from traderia.core.ports import CheckedClock, SystemClock
-from traderia.observability.logging import MIN_REGISTERED_SECRET, configure_logging
+from traderia.observability.logging import configure_logging
 from traderia.storage.db.environment import EnvironmentStartupRefusedError, check_startup
 from traderia.storage.db.settings import (
     DEFAULT_SETTINGS_PATH,
@@ -68,13 +75,10 @@ def connect(plan: ServePlan, settings: Path, store: str, directory: Path) -> Eng
     secrets = open_secret_store(store, directory)[1]  # type: ignore[arg-type]
     scrubber = configure_logging(service="tia-ui-api")
     password = role_password(secrets, plan.role)
-    if password is None or len(password) < MIN_REGISTERED_SECRET:
-        # Trop court pour le filtre des journaux : il pourrait y paraître en clair. Aucun démarrage.
-        raise ApiServeRefusedError(
-            f"mot de passe de {plan.role} trop court pour être filtré des journaux "
-            f"(moins de {MIN_REGISTERED_SECRET} caractères) : saisissez-en un plus long dans le coffre"
-        )
-    scrubber.register(password)
+    if password is None:
+        raise ApiServeRefusedError(f"aucun coffre : le secret de {plan.role} est obligatoire")
+    check_secret_strength(password)  # généré, long et varié ; sinon aucun démarrage
+    scrubber.register(password)  # défense en plus : la valeur n'entre déjà dans aucun message
     return make_engine(db_settings, plan.role, secrets)
 
 

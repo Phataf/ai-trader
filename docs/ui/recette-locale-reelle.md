@@ -30,24 +30,29 @@ Vérifiez sa présence ; la commande dit seulement s'il existe, jamais sa valeur
 uv run traderia vault check db.tia-ui
 ```
 
-S'il est absent, deux façons de le créer :
+S'il est absent, **générez-le** : jamais de saisie à la main (décision du propriétaire, 2026-12-08). La commande tire
+32 octets aléatoires (43 caractères), ne les affiche jamais et conserve tous les secrets déjà présents :
 
-- **De préférence**, un mot de passe aléatoire, jamais affiché. La commande conserve tous les secrets déjà présents :
+```powershell
+uv run traderia db secrets-init
+```
 
-  ```powershell
-  uv run traderia db secrets-init
-  ```
+N'utilisez pas `traderia vault set db.tia-ui` pour ce secret. L'API refuse de démarrer avec un secret de moins de
+32 caractères ou trop peu varié (moins de 16 caractères distincts) : ce serait le signe d'une saisie à la main. Si
+elle refuse un secret existant (`trop faible`), arrêtez-vous et demandez à la coordination de le régénérer.
 
-- Ou une saisie au clavier, masquée. Le mot de passe doit être long et aléatoire. **Sous 6 caractères, l'API refuse
-  de démarrer**, car le filtre des journaux ne pourrait pas le masquer.
+Un secret nouveau ne prend effet dans PostgreSQL qu'au prochain `traderia db migrate`, qui ouvre la connexion des
+rôles de service. Cette commande sur `traderia_dev` relève de la coordination : signalez-lui la création.
 
-  ```powershell
-  uv run traderia vault set db.tia-ui
-  ```
+**Non-divulgation.** Elle ne dépend ni de la longueur du secret ni du filtre des journaux :
 
-Un secret nouveau ou changé ne prend effet dans PostgreSQL qu'au prochain `traderia db migrate`, qui ouvre la
-connexion des rôles de service. Cette commande sur `traderia_dev` relève de la coordination : signalez-lui le
-changement.
+- la valeur n'entre dans aucun message, aucune réponse, aucune erreur ;
+- une erreur de connexion n'affiche que sa classe (`base injoignable (OperationalError)`) ;
+- une erreur de lecture ne garde que sa classe et son SQLSTATE ;
+- le filtre des journaux masque en plus la valeur, s'il la rencontre.
+
+Des tests le vérifient : une erreur de pilote qui cite l'URL complète, secret compris, ne laisse rien passer, même
+quand le filtre ignore la valeur (`tests/unit/test_api_serve.py`, `test_api_read.py`).
 
 ## 2. Lancer l'API
 
@@ -58,7 +63,7 @@ uv run traderia api serve
 Au démarrage, l'API vérifie dans l'ordre :
 
 - l'adresse d'écoute : boucle locale seulement ;
-- le secret : présent et assez long ;
+- le secret : présent, et généré (long et varié) ;
 - le type de la base : `OPERATIONAL` attendu ;
 - le rôle connecté : `current_user = tia_ui`.
 
@@ -67,7 +72,7 @@ Chaque refus affiche un message, sort en code 1 et n'ouvre aucun port :
 | Message | Cause | Que faire |
 | --- | --- | --- |
 | `secret « db.tia-ui » absent du coffre` | § 1 non fait | Faire le § 1 |
-| `trop court pour être filtré des journaux` | mot de passe de moins de 6 caractères | En saisir un plus long, puis prévenir la coordination |
+| `secret de tia_ui trop faible` | secret de moins de 32 caractères ou peu varié : saisi à la main | S'arrêter ; la coordination le régénère |
 | refus du type de la base | `traderia_dev` n'est pas `OPERATIONAL`, ou l'API a été lancée avec `--simulation` | Relancer sans l'option ; ne pas forcer |
 | rôle inattendu | la connexion ne s'est pas faite sous `tia_ui` | Arrêter et prévenir la coordination |
 | erreur de connexion (SQLSTATE seul) | conteneur arrêté, ou connexion non ouverte pour `tia_ui` | `uv run traderia db status`, puis la coordination |

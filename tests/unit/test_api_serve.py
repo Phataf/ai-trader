@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import inspect
 import io
+import secrets
 from pathlib import Path
 from typing import Any
 
 import pytest
 import typer
+from sqlalchemy.exc import OperationalError
 from typer.testing import CliRunner
 
 from traderia.api import serve as serve_rules
@@ -22,7 +24,7 @@ from traderia.cli import app as cli
 from traderia.core.contracts.enums import XM_ORIGINS, DataOrigin, TradingMode
 from traderia.core.ports import InMemorySecretStore
 from traderia.core.provenance import EnvironmentKind, expected_xm_origin
-from traderia.observability.logging import MIN_REGISTERED_SECRET, configure_logging, get_logger
+from traderia.observability.logging import configure_logging, get_logger
 from traderia.storage.db.environment import EnvironmentStartupRefusedError
 
 pytestmark = pytest.mark.unit
@@ -196,7 +198,7 @@ def test_serve_refuses_another_role(monkeypatch: pytest.MonkeyPatch, recorder: R
 def test_connect_reads_the_password_from_the_vault_and_masks_it_in_logs(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    password = "vault-only-value-4242"
+    password = secrets.token_urlsafe(32)  # comme « traderia db secrets-init »
     store = InMemorySecretStore({"db.tia-ui": password})
     captured: dict[str, Any] = {}
     stream = io.StringIO()
@@ -217,34 +219,84 @@ def test_connect_reads_the_password_from_the_vault_and_masks_it_in_logs(
     assert "[REDACTED:registered]" in stream.getvalue()
 
 
-@pytest.mark.parametrize("password", ["", "a", "12345"])
-def test_connect_refuses_a_password_too_short_to_be_masked(
-    password: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+REAL_CONNECT = api_cli.connect  # avant que la fixture ``recorder`` ne le remplace
+
+WEAK_SECRETS = {
+    "empty": "",
+    "short": "S3cret!",
+    "31 random characters": secrets.token_urlsafe(32)[:31],
+    "long but repetitive": "ab" * 30,
+    "long passphrase of few letters": "passwordpassword" * 3,
+}
+
+
+def _vault(monkeypatch: pytest.MonkeyPatch, password: str) -> dict[str, Any]:
+    """Coffre en mémoire et moteur factice ; renvoie ce que ``make_engine`` a reçu."""
     store = InMemorySecretStore({"db.tia-ui": password})
+    seen: dict[str, Any] = {}
     monkeypatch.setattr(api_cli, "open_secret_store", lambda _kind, _dir: ("memory", store))
     monkeypatch.setattr(api_cli, "load_database_settings", lambda _path: object())
 
-    def make_engine(*_args: Any) -> object:
-        raise AssertionError("no connection with an unmaskable password")
+    def make_engine(_settings: Any, role: str, _secrets: Any) -> object:
+        seen["role"] = role
+        return object()
 
     monkeypatch.setattr(api_cli, "make_engine", make_engine)
-    plan = serve_rules.plan_serve(host="127.0.0.1", port=8765, simulation=True)
-    with pytest.raises(ApiServeRefusedError, match="trop court") as refused:
-        api_cli.connect(plan, tmp_path / "database.yaml", "auto", tmp_path)
-    assert str(MIN_REGISTERED_SECRET) in str(refused.value)
-    if len(password) >= 3:  # a one-letter value occurs in any French sentence
-        assert password not in str(refused.value)
+    return seen
 
 
-def test_serve_reports_a_too_short_password_without_listening(
-    monkeypatch: pytest.MonkeyPatch, recorder: Recorder
+@pytest.mark.parametrize("password", WEAK_SECRETS.values(), ids=WEAK_SECRETS.keys())
+def test_connect_refuses_a_secret_that_was_not_generated(
+    password: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    def short(*_args: Any) -> object:
-        raise ApiServeRefusedError("mot de passe de tia_ui trop court pour être filtré des journaux")
+    seen = _vault(monkeypatch, password)
+    plan = serve_rules.plan_serve(host="127.0.0.1", port=8765, simulation=True)
+    with pytest.raises(ApiServeRefusedError, match="trop faible") as refused:
+        api_cli.connect(plan, tmp_path / "database.yaml", "auto", tmp_path)
+    assert seen == {}  # aucun moteur, aucune connexion
+    message = str(refused.value)
+    assert "secrets-init" in message
+    if password:
+        assert password not in message
 
-    monkeypatch.setattr(api_cli, "connect", short)
+
+@pytest.mark.parametrize("_round", range(20))
+def test_every_generated_secret_is_accepted(_round: int) -> None:
+    serve_rules.check_secret_strength(secrets.token_urlsafe(32))
+
+
+def test_serve_reports_a_weak_secret_without_listening(monkeypatch: pytest.MonkeyPatch, recorder: Recorder) -> None:
+    _vault(monkeypatch, "S3cret!")
+    monkeypatch.setattr(api_cli, "connect", REAL_CONNECT)
     code, output = run("--simulation")
     assert code != 0
-    assert "trop court" in output
+    assert "trop faible" in output
+    assert "S3cret!" not in output
     assert not recorder.served
+
+
+class _LeakyDriverError(Exception):
+    """Erreur de pilote dont le texte cite le secret (pire cas : une URL de connexion complète)."""
+
+
+@pytest.mark.parametrize("stage", ["connect", "check_startup", "check_role"])
+def test_a_database_error_quoting_the_secret_never_reaches_output_or_logs(
+    stage: str, monkeypatch: pytest.MonkeyPatch, recorder: Recorder
+) -> None:
+    """Non-divulgation indépendante de la longueur et du filtre : ici le filtre des journaux ignore la valeur."""
+    password = secrets.token_urlsafe(32)
+    url = f"postgresql+psycopg://tia_ui:{password}@127.0.0.1:5434/traderia_dev"
+    stream = io.StringIO()
+    configure_logging(stream=stream, service="test-api-serve", level="DEBUG")
+
+    def leaky(*_args: Any) -> object:
+        raise OperationalError(f"connection to {url} failed", None, _LeakyDriverError(url))
+
+    monkeypatch.setattr(api_cli, stage, leaky)
+    code, output = run("--simulation")
+    assert code != 0
+    assert "base injoignable (OperationalError)" in output
+    get_logger("test").info("after_failure")
+    for text in (output, stream.getvalue()):
+        assert password not in text
+        assert "traderia_dev" not in text
