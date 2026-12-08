@@ -90,6 +90,25 @@ def server_now(engine: Engine) -> datetime:
     return now
 
 
+DB_CLOCK_SLACK_SECONDS = 10.0
+"""Borne de l'attente au-delà de la durée prévue : un retard plus long fait échouer le test, il ne l'allonge pas."""
+
+
+def wait_for_db_clock(engine: Engine, target: datetime) -> None:
+    """Attend que l'horloge **de la base** atteigne ``target``.
+
+    La barrière lit son instant ``L`` par ``clock_timestamp()`` sur le serveur ; une attente mesurée côté client
+    (``time.sleep``) ne garantit pas ``L - VISIBILITY_MARGIN >= t`` : écart entre l'horloge de l'hôte et celle du
+    conteneur, ordonnancement. L'attente se règle donc sur l'horloge de la base, avec une échéance bornée. La règle
+    vérifiée (marge, barrière, erreurs, rejeu) ne change pas : seul le moment de la lecture est mieux choisi."""
+    expected = max(0.0, (target - server_now(engine)).total_seconds())
+    deadline = time.monotonic() + expected + DB_CLOCK_SLACK_SECONDS
+    while server_now(engine) < target:
+        if time.monotonic() > deadline:
+            pytest.fail(f"horloge de la base : {target.isoformat()} non atteint dans le délai borné")
+        time.sleep(0.05)
+
+
 def add_knowledge(connection: Connection, entry: KnowledgeEntry) -> None:
     insert_row(connection, "knowledge_revisions", entry, {"data_origin": None})
 
@@ -166,7 +185,7 @@ def test_pg_reader_follows_the_shared_conformance_rules(
     recomputed = live_regime(now, as_of=now - timedelta(hours=3), available_at=now)  # recalculé après coup
     for state in (old, new, other_timeframe, expired, recomputed):
         lab.add_regime_state(state)
-    time.sleep(MARGIN_WAIT)
+    wait_for_db_clock(db.engine, server_now(db.engine) + VISIBILITY_MARGIN)  # toutes les marques sont lisibles
 
     v1, v2 = (mark_of(writer, e) for e in (first, second))
     assert v1 is not None and v2 is not None
@@ -283,8 +302,8 @@ def test_a_live_read_during_an_open_transaction_equals_its_later_replay(
 
     thread, errors = in_thread(long_writer)
     assert inserted.wait(5)
-    time.sleep(MARGIN_WAIT + 0.5)
     instant = opened + timedelta(milliseconds=500)
+    wait_for_db_clock(db.engine, instant + VISIBILITY_MARGIN)  # hors de la marge, la transaction toujours ouverte
     started = time.monotonic()
     live = reader.knowledge_as_of(instant)  # la transaction ouverte ne bloque pas la barrière
     assert time.monotonic() - started < 1.0
@@ -296,7 +315,7 @@ def test_a_live_read_during_an_open_transaction_equals_its_later_replay(
     assert reader.knowledge_as_of(instant) == live  # rejeu exact
     with pytest.raises(LiveReadTooRecentError):  # validée à l'instant : encore dans la marge
         reader.knowledge_as_of(mark[1])
-    time.sleep(MARGIN_WAIT)
+    wait_for_db_clock(db.engine, mark[1] + VISIBILITY_MARGIN)
     assert set(reader.knowledge_as_of(mark[1])) == {entry.knowledge_id}
 
 
@@ -435,8 +454,8 @@ def test_a_commit_slower_than_the_margin_is_caught_by_the_fence_not_by_the_margi
     entry = hypothesis()
     started = server_now(db.engine)
     thread, errors = in_thread(lambda: PgLabRegistry(writer).add_knowledge(entry))
-    time.sleep(6.5)  # marque posée vers started, validation vers started + 8 s
     instant = started + timedelta(seconds=1)
+    wait_for_db_clock(db.engine, instant + VISIBILITY_MARGIN)  # vers started + 6 s ; validation vers started + 8 s
     assert instant <= server_now(db.engine) - VISIBILITY_MARGIN  # la marge seule autoriserait cette lecture
     assert entry.knowledge_id not in visible_by_rule_only(db.as_role("tia_agent"), instant)  # ... et manquerait
     live = reader.knowledge_as_of(instant)  # la barrière attend la validation
