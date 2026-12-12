@@ -1,0 +1,432 @@
+"""Arrêt d'urgence à deux niveaux (jalon 1.8.2 ; AC1-19 ; ADR 0008, 0023 et 0027). Aucune IA, aucune base.
+
+Arrêter ne dépend de rien :
+
+- ``engage`` retient l'arrêt en mémoire, écrit le verrou lu par le gardien, **puis** seulement le journal. Un journal
+  illisible, lent ou absent n'empêche donc ni la pause des entrées ni la fermeture par le gardien ; ce qui a échoué est
+  rendu à l'appelant (alerte) et repris par ``sync``.
+- Le journal est un fichier local chaîné, jamais PostgreSQL : les tables ``kill_switch_*`` n'en seront qu'une copie.
+- Ce module ne ferme aucune position et n'envoie aucun ordre : ``CLOSE_ALL_AND_LOCK`` agit par le verrou, que le
+  gardien applique seul (voie d'exception de l'ADR 0027).
+
+Repartir exige le propriétaire :
+
+- chaque arrêt reste actif jusqu'à un ``RearmDocument`` signé qui le vise (``lock_command_id`` et niveau) ; le niveau
+  en vigueur est celui du plus fort arrêt non levé. Lever un arrêt n'en lève jamais un autre, antérieur ou ultérieur ;
+- un document sert une fois, pour les comptes qu'il nomme, dans sa fenêtre de validité ;
+- un verrou posé par le gardien est repris comme un arrêt d'origine ``GUARDIAN``, pour que le propriétaire puisse le
+  viser ; un verrou effacé est reposé tant qu'un arrêt est actif ;
+- le verrou du budget global de perte est un autre mécanisme : aucun réarmement ne le touche (ADR 0025 et 0028).
+
+Au moindre doute (journal ou verrou illisible, compte inconnu), ``state`` rend le plus fort arrêt connu, ou ``None`` :
+``check_kill_switch`` refuse alors toute entrée. Un seul service possède l'arrêt d'urgence d'un poste.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, Final, Protocol
+from uuid import UUID
+
+import structlog
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from pydantic import ValidationError
+
+from traderia.config import verify_document
+from traderia.core.contracts import KillSwitchCommand, KillSwitchState, RearmDocument, SignedEnvelope
+from traderia.core.contracts.enums import KillSwitchLevel, KillSwitchOrigin
+from traderia.core.ids import uuid7
+from traderia.core.ports import Clock, ClockRegressionError
+from traderia.storage.chained_log import ChainedLog, ChainIntegrityError, Record
+
+LEVEL_RANK: Final = {KillSwitchLevel.NONE: 0, KillSwitchLevel.PAUSE_ENTRIES: 1, KillSwitchLevel.CLOSE_ALL_AND_LOCK: 2}
+CLOCK_TOLERANCE: Final = timedelta(seconds=2)
+ENGAGED: Final = "kill_switch_engaged"
+REARMED: Final = "kill_switch_rearmed"
+REASON_MAX: Final = 500
+JOURNAL_ERRORS: Final = (ChainIntegrityError, OSError)  # LockTimeoutError est une OSError
+
+_log = structlog.get_logger(__name__)
+
+
+class RearmRefusedError(Exception):
+    """Document bien signé mais qui ne lève aucun arrêt actif : déjà utilisé, arrêt, niveau ou compte différent."""
+
+
+class LockError(Exception):
+    """Verrou du gardien illisible ou impossible à écrire. Le message ne porte aucun numéro de compte."""
+
+
+@dataclass(frozen=True, slots=True)
+class Lock:
+    """Contenu d'un verrou, sans numéro de compte (le contrôle ne connaît que les références de compte)."""
+
+    level: KillSwitchLevel
+    since: datetime
+    origin: str
+    reason: str
+
+
+class LockPort(Protocol):
+    """Verrous du gardien, un par compte ; mis en œuvre par ``traderia.mt5.guardian_locks``. Tout échec lève
+    ``LockError``."""
+
+    @property
+    def accounts(self) -> tuple[str, ...]: ...
+
+    def read(self, account_ref: str) -> Lock | None: ...
+
+    def engage(self, account_ref: str, lock: Lock) -> None:
+        """Pose ou relève le verrou ; ne l'abaisse jamais."""
+        ...
+
+    def release(
+        self, account_ref: str, *, expected: Lock, remaining: Lock | None, authorization: SignedEnvelope
+    ) -> None:
+        """Retire exactement ``expected``, au vu du document signé, et laisse ``remaining`` à sa place."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class _Stop:
+    command: KillSwitchCommand
+    lock: Lock
+    lifted: Mapping[str, SignedEnvelope] = field(default_factory=dict)  # compte -> document qui a levé l'arrêt
+
+    def covers(self, account_ref: str) -> bool:
+        return not self.command.account_refs or account_ref in self.command.account_refs
+
+    def active(self, account_ref: str) -> bool:
+        return self.covers(account_ref) and account_ref not in self.lifted
+
+    @property
+    def rank(self) -> int:
+        return LEVEL_RANK[self.command.level]
+
+
+@dataclass(frozen=True, slots=True)
+class _History:
+    stops: Mapping[UUID, _Stop]
+    used: frozenset[str]  # documents déjà utilisés : identifiants et empreintes d'enveloppe
+    last_at: datetime | None
+    last_rearm_at: datetime | None
+
+
+def _own_lock(command: KillSwitchCommand) -> Lock:
+    return Lock(command.level, command.issued_at, command.origin.value, f"commande {command.command_id}")
+
+
+def _parse_lock(data: Mapping[str, Any]) -> Lock:
+    return Lock(
+        KillSwitchLevel(data["level"]), datetime.fromisoformat(data["since"]), str(data["origin"]), str(data["reason"])
+    )
+
+
+def _dump_lock(lock: Lock) -> dict[str, str]:
+    return {
+        "level": lock.level.value,
+        "since": lock.since.isoformat(),
+        "origin": lock.origin,
+        "reason": lock.reason,
+    }
+
+
+def _fold(records: Sequence[Record]) -> _History:
+    """État rejoué depuis le journal ; tout enregistrement inattendu rend le journal inutilisable (échec fermé)."""
+    stops: dict[UUID, _Stop] = {}
+    used: set[str] = set()
+    last_at: datetime | None = None
+    last_rearm_at: datetime | None = None
+    try:
+        for record in records:
+            body = record.body
+            last_at = datetime.fromisoformat(body["at"])
+            if body["kind"] == ENGAGED:
+                command = KillSwitchCommand.model_validate(body["command"])
+                stops[command.command_id] = _Stop(command, _parse_lock(body["lock"]))
+            elif body["kind"] == REARMED:
+                envelope = SignedEnvelope.model_validate(body["envelope"])
+                document = RearmDocument.model_validate(envelope.payload)
+                stop = stops[document.lock_command_id]
+                lifted = {**stop.lifted, **dict.fromkeys(document.account_refs, envelope)}
+                stops[document.lock_command_id] = _Stop(stop.command, stop.lock, lifted)
+                used |= {str(document.document_id), str(body["envelope_sha256"])}
+                last_rearm_at = last_at
+            else:
+                raise ChainIntegrityError("journal de l'arrêt d'urgence : enregistrement inattendu")
+    except (KeyError, TypeError, ValueError, ValidationError) as error:
+        raise ChainIntegrityError("journal de l'arrêt d'urgence : enregistrement illisible") from error
+    return _History(stops, frozenset(used), last_at, last_rearm_at)
+
+
+def _strongest(stops: Sequence[_Stop]) -> _Stop | None:
+    """Plus fort arrêt ; à niveau égal, le plus ancien."""
+    return max(stops, key=lambda stop: stop.rank, default=None)
+
+
+class _AlreadyJournaledError(Exception):
+    """Commande déjà au journal : rien à écrire."""
+
+
+class KillSwitch:
+    def __init__(self, journal: Path, locks: LockPort, clock: Clock) -> None:
+        self._journal = ChainedLog(journal)
+        self._locks = locks
+        self._clock = clock
+        self._started_at = clock.now()
+        self._pending: dict[UUID, _Stop] = {}  # arrêts pas encore au journal : actifs comme les autres
+        self._seen: set[UUID] = set()
+        self._covered: list[
+            tuple[str, Lock]
+        ] = []  # verrous recouverts par un plus fort, à reprendre s'ils sont inconnus
+        self._memory = threading.Lock()
+        self._files = threading.Lock()  # verrous : lecture puis écriture, sans attendre le journal
+        self._syncing = threading.RLock()
+        try:
+            self._seen.update(self._history().stops)
+        except JOURNAL_ERRORS as error:  # un journal abîmé n'empêche pas d'arrêter ; ``state`` refuse les entrées
+            _log.error("kill_switch_journal_unreadable", error=type(error).__name__)
+
+    # --- lecture ----------------------------------------------------------------------------------------------------
+
+    def _history(self) -> _History:
+        return _fold(self._journal.read())
+
+    def _stops(self, history: _History | None) -> list[_Stop]:
+        with self._memory:
+            pending = dict(self._pending)
+        return list((pending | dict(history.stops) if history else pending).values())
+
+    def active_stops(self, account_ref: str) -> tuple[KillSwitchCommand, ...]:
+        """Arrêts à lever un par un pour ce compte ; lève l'erreur du journal s'il est illisible."""
+        return tuple(stop.command for stop in self._stops(self._history()) if stop.active(account_ref))
+
+    def state(self, account_ref: str) -> KillSwitchState | None:
+        """Plus fort arrêt connu (mémoire, journal, verrou) ; ``None`` si rien n'est connu et que la lecture est
+        incomplète."""
+        history: _History | None = None
+        lock: Lock | None = None
+        certain = account_ref in self._locks.accounts
+        # mémoire d'abord, journal ensuite : un arrêt qui passe de l'une à l'autre reste vu
+        with self._memory:
+            pending = dict(self._pending)
+        try:
+            history = self._history()
+        except JOURNAL_ERRORS:
+            certain = False
+        if account_ref in self._locks.accounts:
+            try:
+                lock = self._locks.read(account_ref)
+            except LockError:
+                certain = False
+        stops = pending | dict(history.stops) if history else pending
+        stop = _strongest([s for s in stops.values() if s.active(account_ref)])
+        if lock is not None and (stop is None or LEVEL_RANK[lock.level] > stop.rank):
+            return KillSwitchState(
+                level=lock.level, since=lock.since, origin=_origin(lock.origin), reason=lock.reason[:REASON_MAX]
+            )
+        if stop is not None:
+            command = stop.command
+            return KillSwitchState(
+                level=command.level, since=command.issued_at, origin=command.origin, reason=command.reason
+            )
+        if not certain or history is None:
+            return None
+        return KillSwitchState(level=KillSwitchLevel.NONE, since=history.last_rearm_at or self._started_at)
+
+    # --- arrêt --------------------------------------------------------------------------------------------------------
+
+    def engage(self, command: KillSwitchCommand) -> tuple[str, ...]:
+        """Applique l'arrêt et rend ce qui a échoué (vide = tout est en place). Une commande déjà vue est sans effet."""
+        stop = _Stop(command, _own_lock(command))
+        with self._memory:
+            known = command.command_id in self._seen
+            if not known:
+                self._seen.add(command.command_id)
+                self._pending[command.command_id] = stop
+        failures: list[str] = []
+        if not known:
+            accounts = command.account_refs or self._locks.accounts
+            for account in accounts:
+                if account not in self._locks.accounts:
+                    failures.append(f"{account} : compte sans verrou connu sur ce poste")
+                    continue
+                with self._files:
+                    self._raise_lock(account, stop.lock)  # un échec est repris, et rendu, par sync
+            _log.warning("kill_switch_engaged", level=command.level.value, origin=command.origin.value)
+        return (*failures, *self.sync())
+
+    def _raise_lock(self, account: str, lock: Lock) -> None:
+        try:
+            current = self._locks.read(account)
+        except LockError:
+            current = None  # illisible : seul le niveau le plus fort passera par-dessus
+        if current is not None and LEVEL_RANK[current.level] >= LEVEL_RANK[lock.level]:
+            return
+        try:
+            self._locks.engage(account, lock)
+        except LockError as error:
+            _log.error("kill_switch_lock_failed", account_ref=account, error=str(error))
+            return
+        if current is not None:
+            self._covered.append((account, current))
+
+    # --- remise en accord du journal et des verrous ------------------------------------------------------------------
+
+    def sync(self) -> tuple[str, ...]:
+        """Porte au journal les arrêts en attente, reprend les verrous du gardien, repose les verrous manquants et
+        termine un réarmement interrompu. Rend ce qui a échoué ; à rappeler tant que ce n'est pas vide."""
+        with self._syncing:
+            try:
+                self._journal_pending()
+            except JOURNAL_ERRORS as error:
+                _log.error("kill_switch_journal_unavailable", error=type(error).__name__)
+                return (f"journal de l'arrêt d'urgence indisponible ({type(error).__name__})",)
+            return self._sync_accounts()
+
+    def _journal_pending(self) -> None:
+        with self._memory:
+            pending = list(self._pending.values())
+        for stop in pending:
+            self._journal_stop(stop)
+        with self._memory:
+            for stop in pending:
+                self._pending.pop(stop.command.command_id, None)
+
+    def _journal_stop(self, stop: _Stop) -> None:
+        def build(records: Sequence[Record]) -> Mapping[str, Any]:
+            if stop.command.command_id in _fold(records).stops:
+                raise _AlreadyJournaledError
+            return {
+                "kind": ENGAGED,
+                "at": self._clock.now().isoformat(),
+                "command": stop.command.model_dump(mode="json"),
+                "lock": _dump_lock(stop.lock),
+            }
+
+        try:
+            self._journal.append(build)
+        except _AlreadyJournaledError:
+            return
+
+    def _sync_accounts(self) -> tuple[str, ...]:
+        failures: list[str] = []
+        for account in self._locks.accounts:
+            try:
+                self._sync_account(account)
+            except LockError as error:
+                failures.append(f"{account} : {error}")
+            except JOURNAL_ERRORS as error:
+                failures.append(f"{account} : journal de l'arrêt d'urgence indisponible ({type(error).__name__})")
+        if failures:
+            _log.error("kill_switch_not_in_place", failures=len(failures))
+        return tuple(failures)
+
+    def _sync_account(self, account: str) -> None:
+        history = self._history()
+        with self._files:
+            covered = [found for ref, found in self._covered if ref == account]
+        for hidden in covered:  # un verrou du gardien recouvert reste un arrêt à lever, comme les autres
+            if not self._owners(history, account, hidden):
+                self._adopt(account, hidden)
+                history = self._history()
+            with self._files:
+                self._covered.remove((account, hidden))
+        with self._files:
+            try:
+                lock = self._locks.read(account)
+            except LockError:
+                wanted = self._wanted(history, account)
+                if wanted is None or wanted.command.level is not KillSwitchLevel.CLOSE_ALL_AND_LOCK:
+                    raise
+                self._locks.engage(account, wanted.lock)
+                return
+            owners = self._owners(history, account, lock)
+        if lock is not None and not owners:
+            self._adopt(account, lock)
+            history = self._history()
+            owners = self._owners(history, account, lock)
+        with self._files:
+            wanted = self._wanted(history, account)
+            current = LEVEL_RANK[lock.level] if lock is not None else 0
+            stale = lock is not None and not any(s.active(account) for s in owners)
+            if wanted is not None and (wanted.rank > current or (stale and wanted.rank == current)):
+                self._locks.engage(account, wanted.lock)
+            elif stale and lock is not None:
+                self._locks.release(
+                    account,
+                    expected=lock,
+                    remaining=wanted.lock if wanted else None,
+                    authorization=owners[-1].lifted[account],
+                )
+
+    def _owners(self, history: _History, account: str, lock: Lock | None) -> list[_Stop]:
+        return [stop for stop in self._stops(history) if stop.covers(account) and stop.lock == lock]
+
+    def _wanted(self, history: _History, account: str) -> _Stop | None:
+        return _strongest([s for s in self._stops(history) if s.active(account)])
+
+    def _adopt(self, account: str, lock: Lock) -> None:
+        """Verrou que ce service n'a pas posé (gardien, ou journal perdu) : il devient un arrêt du journal."""
+        command = KillSwitchCommand(
+            command_id=uuid7(),
+            issued_at=self._clock.now(),
+            level=lock.level,
+            origin=_origin(lock.origin),
+            reason=f"verrou trouvé sur le poste : {lock.reason}"[:REASON_MAX],
+            account_refs=(account,),
+        )
+        self._journal_stop(_Stop(command, lock))
+        with self._memory:
+            self._seen.add(command.command_id)
+        _log.warning("kill_switch_lock_adopted", account_ref=account, level=lock.level.value, origin=lock.origin)
+
+    # --- réarmement ---------------------------------------------------------------------------------------------------
+
+    def rearm(self, envelope: SignedEnvelope, public_keys: Mapping[str, Ed25519PublicKey]) -> tuple[str, ...]:
+        """Lève l'arrêt visé par un document signé du propriétaire ; rend ce qui reste à finir côté verrous.
+
+        Ordre : signature, dates, usage unique et cible, journal, puis verrou. Un arrêt du service entre les deux
+        laisse le verrou en place ; ``sync`` termine, au vu du document déjà consommé."""
+        now = self._clock.now()
+        verified = verify_document(envelope, RearmDocument, public_keys, now=now)
+        with self._syncing:
+            self._journal_pending()
+            self._journal.append(self._rearm_record(envelope, verified.document, verified.envelope_sha256, now))
+            _log.warning("kill_switch_rearmed", accounts=len(verified.document.account_refs))
+            return self._sync_accounts()
+
+    @staticmethod
+    def _rearm_record(
+        envelope: SignedEnvelope, document: RearmDocument, envelope_sha256: str, now: datetime
+    ) -> Callable[[Sequence[Record]], Mapping[str, Any]]:
+        def build(records: Sequence[Record]) -> Mapping[str, Any]:
+            history = _fold(records)
+            if history.last_at is not None and now < history.last_at - CLOCK_TOLERANCE:
+                raise ClockRegressionError("horloge antérieure au dernier enregistrement de l'arrêt d'urgence : refus")
+            if history.used & {str(document.document_id), envelope_sha256}:
+                raise RearmRefusedError("document de réarmement déjà utilisé")
+            stop = history.stops.get(document.lock_command_id)
+            if stop is None:
+                raise RearmRefusedError("arrêt visé inconnu")
+            if stop.command.level is not document.lock_level:
+                raise RearmRefusedError("le niveau signé n'est pas celui de l'arrêt visé")
+            if not all(stop.active(account) for account in document.account_refs):
+                raise RearmRefusedError("l'arrêt visé n'est pas actif pour chaque compte nommé")
+            return {
+                "kind": REARMED,
+                "at": now.isoformat(),
+                "envelope_sha256": envelope_sha256,
+                "envelope": envelope.model_dump(mode="json"),
+            }
+
+        return build
+
+
+def _origin(value: str) -> KillSwitchOrigin:
+    """Origine d'un verrou trouvé ; un texte inconnu vient d'un écrit hors du service : le gardien."""
+    return KillSwitchOrigin(value) if value in KillSwitchOrigin else KillSwitchOrigin.GUARDIAN

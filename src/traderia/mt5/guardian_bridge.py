@@ -8,13 +8,15 @@ section « Gardien MQL5 »).
   ``H-GUARD-01``, relevée en démo. Aucun chemin de terminal n'est codé ici.
 - L'empreinte de la configuration est celle des octets exacts du fichier écrit ; le gardien publie celle qu'il
   applique (``GuardianStatus.config_sha256``).
-- Le verrou ne fait que monter : ce module n'écrit jamais ``NONE``, ne baisse jamais un niveau et ne retire jamais le
-  fichier. Le réarmement passe par un document signé du propriétaire (ADR 0008), hors de ce module.
+- Le verrou ne fait que monter : ``write_lock`` n'écrit jamais ``NONE`` et ne baisse jamais un niveau. Seul
+  ``release_lock`` le retire ou l'abaisse, au vu d'un document de réarmement signé du propriétaire, dont il vérifie
+  lui-même la signature (ADR 0008) ; les dates et l'usage unique sont contrôlés avant par l'arrêt d'urgence
+  (``traderia.control.kill_switch``), qui appelle cette fonction.
 - Évaluation du gardien : au moindre doute (état absent, illisible, d'un autre compte, silencieux, venu du futur,
   configuration absente ou différente de celle du mandat en vigueur, verrou actif), toute nouvelle prise de risque est
   bloquée. Les sorties ne passent jamais par ici et restent permises.
-- Les messages ne portent ni numéro de compte ni serveur ; seul le nom des fichiers, imposé par le protocole, contient
-  le numéro.
+- Les messages ne portent ni numéro de compte ni serveur, donc jamais le nom d'un fichier, qui contient le numéro : ils
+  nomment sa nature (verrou, état, configuration, battement).
 """
 
 from __future__ import annotations
@@ -23,17 +25,28 @@ import hashlib
 import os
 import tempfile
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final, Literal
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pydantic import ValidationError
 
-from traderia.core.contracts import GuardianConfig, GuardianStatus, Heartbeat, LockFile, Mandate
+from traderia.core.contracts import (
+    GuardianConfig,
+    GuardianStatus,
+    Heartbeat,
+    LockFile,
+    Mandate,
+    RearmDocument,
+    SignedEnvelope,
+)
 from traderia.core.contracts.base import ContractModel
 from traderia.core.contracts.enums import KillSwitchLevel
 from traderia.core.ports import Clock
+from traderia.core.signing import SignatureError, open_envelope
 
 COMMON_FILES_HYPOTHESIS: Final = "H-GUARD-01"  # emplacement du dossier commun des terminaux, relevé en démo
 STATUS_MAX_AGE_HYPOTHESIS: Final = "H-GUARD-02"  # le gardien écrit chaque seconde ; 10 s de silence = doute
@@ -76,6 +89,12 @@ class GuardianFiles:
         return self._path("config")
 
 
+def _label(path: Path) -> str:
+    """Nature du fichier, sans son nom : le nom contient le numéro de compte."""
+    kind = path.name.removesuffix(".released").removesuffix(".json").rsplit("_", 1)[-1]
+    return {"heartbeat": "battement", "lock": "verrou", "guardian": "état du gardien", "config": "configuration"}[kind]
+
+
 def _replace(source: str, target: Path, attempts: int = 20) -> None:
     """``os.replace`` avec reprises : sous Windows, un antivirus ou le gardien peut tenir la cible un instant."""
     for attempt in range(attempts):
@@ -97,7 +116,7 @@ def _write_atomic(path: Path, data: bytes) -> None:
             os.fsync(handle.fileno())
         _replace(tmp, path)
     except OSError as error:
-        raise GuardianFileError(f"écriture de {path.name} impossible : {type(error).__name__}") from error
+        raise GuardianFileError(f"écriture impossible ({_label(path)}) : {type(error).__name__}") from error
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
@@ -113,11 +132,11 @@ def _read[M: ContractModel](path: Path, model: type[M]) -> M | None:
     except FileNotFoundError:
         return None
     except OSError as error:
-        raise GuardianFileError(f"{path.name} illisible : {type(error).__name__}") from error
+        raise GuardianFileError(f"{_label(path)} illisible : {type(error).__name__}") from error
     try:
         return model.model_validate_json(raw)
     except ValidationError as error:
-        raise GuardianFileError(f"{path.name} illisible : {error.error_count()} erreur(s) de contrat") from error
+        raise GuardianFileError(f"{_label(path)} illisible : {error.error_count()} erreur(s) de contrat") from error
 
 
 def _same_account(files: GuardianFiles, login: int, what: str) -> None:
@@ -179,10 +198,80 @@ def write_lock(files: GuardianFiles, lock: LockFile) -> None:
     _same_account(files, lock.login, "verrou")
     if lock.level is KillSwitchLevel.NONE:
         raise GuardianFileError("un verrou NONE serait un réarmement : document signé du propriétaire seulement")
-    current = read_lock(files)
+    try:
+        current = read_lock(files)
+    except GuardianFileError:
+        if lock.level is not KillSwitchLevel.CLOSE_ALL_AND_LOCK:
+            raise  # le verrou illisible est peut-être plus fort : ne pas l'abaisser sans le savoir
+        current = None  # rien n'est plus fort : un fichier abîmé n'empêche jamais la fermeture totale
     if current is not None and LEVEL_RANK[lock.level] < LEVEL_RANK[current.level]:
         raise GuardianFileError("un verrou ne peut pas baisser : réarmement par document signé seulement")
     _write_atomic(files.lock_path, _encode(lock))
+
+
+def release_lock(
+    files: GuardianFiles,
+    *,
+    account_ref: str,
+    expected: LockFile,
+    remaining: LockFile | None,
+    authorization: SignedEnvelope,
+    public_keys: Mapping[str, Ed25519PublicKey],
+) -> None:
+    """Retire le verrou ``expected`` et laisse ``remaining`` (arrêt plus faible encore actif) à sa place.
+
+    Le gardien peut poser un verrou à tout instant : le fichier est d'abord écarté par renommage, puis relu. Si ce
+    n'est pas celui que le propriétaire a visé, il est remis et la levée est refusée."""
+    try:
+        document = open_envelope(authorization, RearmDocument, public_keys).document
+    except SignatureError as error:
+        raise GuardianFileError(f"levée du verrou refusée : {error}") from error
+    if account_ref not in document.account_refs or document.lock_level is not expected.level:
+        raise GuardianFileError("levée du verrou refusée : le document vise un autre compte ou un autre niveau")
+    if not files.lock_path.exists():
+        raise GuardianFileError("levée du verrou refusée : verrou absent")
+    aside = _aside(files)
+    try:
+        _replace(str(files.lock_path), aside)
+    except OSError as error:
+        raise GuardianFileError(f"levée du verrou impossible : {type(error).__name__}") from error
+    if _read_quietly(aside) != expected:
+        _put_back(files, aside)
+        raise GuardianFileError("levée du verrou refusée : verrou remplacé entre-temps")
+    if remaining is not None:
+        write_lock(files, remaining)
+    aside.unlink(missing_ok=True)
+
+
+def _aside(files: GuardianFiles) -> Path:
+    return files.directory / f".{files.lock_path.name}.released"
+
+
+def restore_interrupted_release(files: GuardianFiles) -> None:
+    """Au démarrage : un verrou resté écarté par une levée interrompue est remis ; l'arrêt d'urgence le juge ensuite."""
+    aside = _aside(files)
+    if aside.exists():
+        _put_back(files, aside)
+
+
+def _read_quietly(path: Path) -> LockFile | None:
+    try:
+        return _read(path, LockFile)
+    except GuardianFileError:
+        return None
+
+
+def _put_back(files: GuardianFiles, aside: Path) -> None:
+    """Remet le verrou écarté, sauf si un verrou au moins aussi fort a été posé depuis."""
+    found, newer = _read_quietly(aside), _read_quietly(files.lock_path)
+    level = found.level if found is not None else KillSwitchLevel.CLOSE_ALL_AND_LOCK  # illisible : supposé le plus fort
+    if newer is not None and LEVEL_RANK[newer.level] >= LEVEL_RANK[level]:
+        aside.unlink(missing_ok=True)
+        return
+    try:
+        _replace(str(aside), files.lock_path)
+    except OSError as error:
+        raise GuardianFileError(f"verrou à remettre impossible à écrire : {type(error).__name__}") from error
 
 
 def read_status(files: GuardianFiles) -> GuardianStatus | None:

@@ -270,6 +270,39 @@ def test_a_lock_replaced_meanwhile_is_put_back(files: GuardianFiles, monkeypatch
     assert [p.name for p in files.directory.iterdir()] == [files.lock_path.name]
 
 
+def test_a_lock_left_aside_by_an_interrupted_release_comes_back(
+    files: GuardianFiles, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_lock(files, lock(L.CLOSE_ALL_AND_LOCK))
+
+    def crash(*_: object) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(bridge, "_read_quietly", crash)  # arrêt du service juste après la mise à l'écart
+        with pytest.raises(KeyboardInterrupt):
+            release(files, lock(L.CLOSE_ALL_AND_LOCK))
+    assert read_lock(files) is None
+    bridge.restore_interrupted_release(files)
+    assert read_lock(files) == lock(L.CLOSE_ALL_AND_LOCK)
+    bridge.restore_interrupted_release(files)  # sans effet
+    assert [p.name for p in files.directory.iterdir()] == [files.lock_path.name]
+
+
+def test_no_message_carries_the_login(files: GuardianFiles, monkeypatch: pytest.MonkeyPatch) -> None:
+    files.lock_path.write_bytes(b"{")
+    with pytest.raises(GuardianFileError) as read_error:
+        read_lock(files)
+
+    def broken(*_: object) -> None:
+        raise PermissionError("cible tenue")
+
+    monkeypatch.setattr(bridge, "_replace", broken)
+    with pytest.raises(GuardianFileError) as write_error:
+        write_config(files, config())
+    assert str(LOGIN) not in f"{read_error.value} {write_error.value}"
+
+
 # --- état du gardien et évaluation ---------------------------------------------------------------------------------
 
 

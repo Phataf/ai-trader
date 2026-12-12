@@ -271,6 +271,14 @@ def test_a_guardian_lock_becomes_a_stop_the_owner_can_aim_at(bench: Bench) -> No
     assert bench.lock_level(A) is None
 
 
+def test_a_guardian_lock_covered_by_a_stronger_stop_is_not_forgotten(bench: Bench) -> None:
+    bench.guardian_lock(A, PAUSE)
+    command = bench.stop(CLOSE)
+    assert len(bench.switch.active_stops(A)) == 2
+    bench.rearm(command)
+    assert (bench.level(A), bench.lock_level(A)) == (PAUSE, PAUSE)
+
+
 def test_the_same_command_twice_counts_once_even_after_a_rearm_and_a_restart(bench: Bench) -> None:
     command = bench.stop(CLOSE)
     bench.switch.engage(command)
