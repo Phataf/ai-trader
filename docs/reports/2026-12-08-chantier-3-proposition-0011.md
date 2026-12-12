@@ -7,7 +7,8 @@ de l'approbation de cette DDL et de la matrice de droits ci-dessous. DDL écrite
 20:59 UTC), sans créneau ni revue de la DDL, sur des bases jetables du PostgreSQL local : `pytest -m "not demo"` inclut
 les tests d'intégration. Résultat : 22 échecs, non retenu comme validation ; le rôle de grappe `tia_sources` a
 probablement été créé (vérification par la coordination).** La version actuelle n'a jamais été exécutée : accord de la
-coordination sur la DDL et la matrice d'abord, créneau ensuite. Numéro provisoire 0011 (file du 2026-12-08 : 0009 chantier
+coordination sur la DDL et la matrice d'abord, créneau ensuite. Première revue de la DDL le 2026-12-12 : six
+corrections demandées, intégrées ci-dessous ; approbation finale attendue. Numéro provisoire 0011 (file du 2026-12-08 : 0009 chantier
 4, 0010 chantier 2) ; le numéro définitif est fixé à l'arrivée sur `main`.
 Développement contre la tête de `main` (aujourd'hui `0008`).
 
@@ -28,7 +29,7 @@ déclencheur `c_rules`, présence des colonnes obligatoires comprise.
 CREATE TABLE tia.source_items (
     item_id uuid PRIMARY KEY,
     chain_id uuid NOT NULL,                       -- item_id de la révision 1 de la chaîne
-    source_id text NOT NULL CHECK (source_id ~ '^[a-z0-9][a-z0-9-]{0,62}$'),
+    source_id text NOT NULL CHECK (...),                     -- motif et longueur (2 à 64) de Slug
     kind text NOT NULL CHECK (kind IN (...SourceKind...)),
     data_origin text NOT NULL CHECK (data_origin IN ('EXTERNAL_HISTORICAL', 'SIMULATED')),  -- jamais XM
     acquisition text NOT NULL CHECK (acquisition IN ('LIVE', 'HISTORICAL_DOWNLOAD', 'SIMULATED')),
@@ -42,11 +43,12 @@ CREATE TABLE tia.source_items (
     external_ref text CHECK (char_length(external_ref) BETWEEN 1 AND 300),
     title text CHECK (char_length(title) <= 500),
     body text NOT NULL CHECK (char_length(body) <= 100000 AND octet_length(body) <= 400000),
-    url text CHECK (char_length(url) <= 2048),
-    symbols text[] NOT NULL DEFAULT '{}' CHECK (cardinality(symbols) <= 50),
+    url text CHECK (char_length(url) <= 2000 AND url ~ '^https?://'),
+    symbols text[] NOT NULL DEFAULT '{}' CHECK (...),       -- 50 au plus, chacun au format Symbol (32 caractères)
     language text NOT NULL CHECK (char_length(language) BETWEEN 2 AND 8),
-    content_sha256 text NOT NULL CHECK (content_sha256 ~ '^[0-9a-f]{64}$'),
-    rights jsonb NOT NULL CHECK (...),  -- storage et automated_collection : booléen JSON true exigé, à la collecte
+    content_sha256 text NOT NULL CHECK (...),                 -- recalculé comme SourceItem.digest
+    rights jsonb NOT NULL CHECK (...),  -- storage et automated_collection : booléen JSON true exigé, à la collecte,
+                                                   -- preuve et date de lecture présentes
     recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),     -- horloge de la base
     CHECK ((revision = 1) = (supersedes IS NULL)),
     CHECK (revision = 1 OR external_ref IS NOT NULL),
@@ -70,7 +72,8 @@ CREATE INDEX source_items_by_kind ON tia.source_items (kind, available_at);
 ### Chaîne de révisions
 
 Un déclencheur `BEFORE INSERT` (`tia.check_source_succession`, `search_path` figé) vérifie, pour `supersedes` non nul,
-que la révision précédente a la même source, le même type, la même référence externe, `revision = n - 1`, et recopie
+que la révision précédente a la même source, le même type, la même provenance (une révision `SIMULATED` ne masque
+jamais un contenu `EXTERNAL_HISTORICAL`), la même référence externe, `revision = n - 1`, et recopie
 son `chain_id` (l'appelant ne choisit pas la chaîne : valeur fournie différente → refus). `UNIQUE (supersedes)` refuse
 la branche, l'index partiel la seconde chaîne. Les messages d'erreur citent la règle, jamais le contenu.
 
@@ -84,7 +87,10 @@ le rôle **et les valeurs que l'instruction vient d'insérer**. Retirer le droit
 sont écrites une seule fois (`RULES`, `REQUIRED`) et servent deux fois : déclencheur `c_rules`
 (`tia.check_source_rules`), qui refuse en ne citant que le nom de la règle, puis contraintes `CHECK` et `NOT NULL`,
 second verrou. Limite : une violation d'unicité cite la clé (`source_id`, `external_ref`), donc la référence donnée par
-le fournisseur, jamais le titre, le corps ni l'adresse. Le dépôt PostgreSQL à écrire ne journalisera aucun détail.
+le fournisseur, jamais le titre, le corps ni l'adresse. Condition de la coordination : le dépôt
+PostgreSQL traduit toute erreur de la base en erreur typée, sans détail ni cause (`from None`), avec un test ; et le
+gestionnaire remplace par son empreinte toute référence qui peut porter un jeton (`?`, `#`, `@`) ou dépasse 300
+caractères (`adapter.safe_external_ref`).
 
 ### Ajout seul
 
@@ -140,14 +146,14 @@ déclencheur qui lit `tia.environment`, refuse :
 - Écrivain : rôle `tia_sources`, service de collecte des sources, le seul qui parle aux fournisseurs externes (accepté
   en principe par le propriétaire le 2026-12-08). Hors de `SERVICE_ROLES`, listé dans `ALL_SERVICE_ROLES`, comme
   `tia_models` : la 0001 et la 0003 lisent `SERVICE_ROLES` à l'exécution, et une base neuve ne doit pas recevoir des
-  droits qu'une base migrée n'aurait pas. La 0011 crée le rôle s'il manque, pose **toujours** ses attributs
-  (`SOURCES_ROLE_ATTRIBUTES` : `NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`) et refuse de
-  s'exécuter s'il a une appartenance, dans un sens ou dans l'autre. Conséquence : le rôle appartient à la grappe, donc
-  toute montée de la 0011 dans une autre base de la même grappe (test, restauration) retire la connexion au service
-  déployé ; à trancher avant le déploiement du service ; délais par
+  droits qu'une base migrée n'aurait pas. La 0011 crée le rôle en `NOLOGIN` s'il manque et ne touche
+  **jamais** à `LOGIN` sur un rôle existant : une montée dans une autre base de la grappe ne coupe pas le service. Les
+  attributs dangereux (`SUPERUSER`, `CREATEDB`, `CREATEROLE`, `REPLICATION`, `BYPASSRLS`) sont retirés s'ils sont
+  présents, et seulement alors ; une appartenance, dans un sens ou dans l'autre, fait refuser la montée. Délais par
   base (`SOURCES_ROLE_TIMEOUTS` : instruction 30 s, transaction inactive 30 s, verrou 10 s). La connexion et le mot de
   passe relèvent du coffre et de l'exploitation, hors de la migration.
-- Lecteurs, `SELECT` seulement : `tia_agent`, `tia_lab`, `tia_ops` et `tia_ui` (API lecture du lot 4).
+- Lecteurs, `SELECT` seulement : `tia_agent`, `tia_lab`, `tia_ops`. `tia_ui` n'en est pas : SQL ne peut pas imposer le
+  droit `DISPLAY` ; il viendra avec le jalon 4.x qui en a besoin.
 - Fonctions de la 0011 : `search_path` figé à `pg_catalog, tia, pg_temp` (`pg_temp` en dernier, explicitement, comme
   la 0008) ; `EXECUTE` retiré à `PUBLIC` ; aucune n'est accordée à un rôle. Un déclencheur s'exécute sans droit
   `EXECUTE` de l'appelant. Seule `tia.mark_source_visible()` est `SECURITY DEFINER` (propriétaire `tia_owner`).
@@ -165,9 +171,9 @@ déclencheur qui lit `tia.environment`, refuse :
 ### Matrice des droits (constantes `roles.SOURCES_*`, test d'égalité avec le catalogue)
 
 Légende : ✔ accordé ; — refusé, avec le test négatif qui le prouve. « Autres services » : `tia_exec`, `tia_control`,
-`tia_strategy`, `tia_models`.
+`tia_strategy`, `tia_models`, `tia_ui`.
 
-| Objet | Privilège | `tia_sources` | lecteurs (`tia_agent`, `tia_lab`, `tia_ops`, `tia_ui`) | autres services | `PUBLIC` |
+| Objet | Privilège | `tia_sources` | lecteurs (`tia_agent`, `tia_lab`, `tia_ops`) | autres services | `PUBLIC` |
 |---|---|---|---|---|---|
 | schéma `tia` | `USAGE` | ✔ (0011) | ✔ (0001) | ✔ (0001, 0008) | — |
 | `tia.source_items` hors contenu | `SELECT` | ✔ par colonne (`SOURCES_WRITER_COLUMNS` : succession, déduplication) | ✔ | — N1 | — N1 |
@@ -185,14 +191,14 @@ Légende : ✔ accordé ; — refusé, avec le test négatif qui le prouve. « A
 | toute autre table de `tia` (intentions, ordres, comptes, files, budgets, appels de modèles…) | tout | — N9 | inchangé | inchangé | — |
 | schéma `lab` et ses tables | `USAGE`, tout | — N10 | inchangé | inchangé | — |
 | fonctions du courtier, des budgets, des modèles, des files (0002, 0005, 0007, 0008, 0009) | `EXECUTE` | — N11 | inchangé | inchangé | — |
-| attributs du rôle | `LOGIN`, `SUPERUSER`, `CREATEDB`, `CREATEROLE`, `REPLICATION`, `BYPASSRLS` | — N12 | inchangé | inchangé | — |
+| attributs du rôle (`LOGIN` : absent à la création, ouvert par l'exploitation) | `SUPERUSER`, `CREATEDB`, `CREATEROLE`, `REPLICATION`, `BYPASSRLS` | — N12 | inchangé | inchangé | — |
 | appartenance | membre d'un rôle, ou rôle dont il est membre | — N12 | inchangé | inchangé | — |
 | schéma `tia` | `CREATE` | — N13 | — | — | — |
 
 Tests négatifs (intégration, créneau demandé), chacun exécuté sous `SET ROLE` du rôle visé, sur une base jetable :
 
-- **N1** : `SELECT` sur `source_items` refusé à `tia_exec`, `tia_control`, `tia_strategy`, `tia_models` et à un rôle
-  sans droit (`insufficient_privilege`).
+- **N1** : `SELECT` sur `source_items` refusé à `tia_exec`, `tia_control`, `tia_strategy`, `tia_models` et `tia_ui`
+  (`insufficient_privilege`) ; catalogue pour `PUBLIC`.
 - **N2** : `INSERT` sur `source_items` refusé à chaque lecteur et à chaque autre service.
 - **N3** : `UPDATE` et `DELETE` refusés à `tia_sources` sur `source_items` (droit absent) ; et, pour prouver le
   déclencheur indépendamment des droits, refusés au propriétaire `tia_owner` sur les deux tables.
@@ -209,11 +215,13 @@ Tests négatifs (intégration, créneau demandé), chacun exécuté sous `SET RO
 - **N10** : `tia_sources` : `USAGE` sur `lab` faux, `SELECT` sur `lab.results` refusé.
 - **N11** : `tia_sources` : hors des aides ouvertes à `PUBLIC` par des migrations antérieures, `EXECUTE` sur
   `environment_kind()` seulement ; aucune fonction `SECURITY DEFINER` exécutable (inventaire du catalogue).
-- **N12** : `pg_roles` : `tia_sources` sans `LOGIN` ni autre attribut ; `pg_auth_members` vide dans les deux sens ;
+- **N12** : `pg_roles` : `tia_sources` sans attribut dangereux ; `pg_auth_members` vide dans les deux sens ;
   délais par base égaux à `SOURCES_ROLE_TIMEOUTS`.
 - **N13** : `CREATE` sur le schéma `tia` refusé à `tia_sources`.
 - **N14** : `has_column_privilege` faux pour `title`, `body` et `url`, vrai pour toutes les autres colonnes.
-- **Rôle déjà présent** avec `LOGIN CREATEDB CREATEROLE BYPASSRLS` : corrigé ; avec une appartenance : montée refusée.
+- **Création du rôle**, sur des rôles jetables au nom aléatoire, dans une transaction toujours annulée (aucun rôle
+  `tia_*` modifié) : absent = créé sans connexion ; `LOGIN` conservé ; attributs dangereux retirés ; appartenance
+  refusée dans les deux sens.
 - **Égalité** : l'ensemble des privilèges du catalogue sur les objets de la 0011 est égal à `SOURCES_TABLE_GRANTS` et
   `SOURCES_FUNCTION_GRANTS`, ni plus ni moins ; identité du rôle sur base neuve, base migrée et base re-migrée
   (descente puis montée), comme pour `tia_models`.
@@ -228,6 +236,7 @@ déjà vu par un lecteur).
 Écrits, non validés. L'équivalence avec `QuarantineStore` attend le dépôt PostgreSQL et n'est pas écrite.
 
 - Messages d'erreur : aucun ne contient le titre, le corps ou l'URL du contenu refusé (test sur chaque refus).
+- Parité : mêmes cas limites acceptés et refusés par le contrat et par la table (`tests/source_item_cases.py`).
 - Refus : droit de conservation absent, origine XM, révision orpheline, d'une autre source, d'un autre type ou d'une
   autre référence, saut de révision, branche, seconde chaîne, `chain_id` fourni faux, `UPDATE`, `DELETE`.
 - Visibilité : transaction lente invisible avant validation, transaction annulée jamais marquée, insertion directe

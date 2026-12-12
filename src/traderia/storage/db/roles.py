@@ -370,10 +370,11 @@ QUEUE_SUMMARY_COLUMNS: Final[tuple[str, ...]] = (
 )
 
 # --- quarantaine persistante des sources (migration 0011 provisoire, chantier 3 ; ADR 0038 § 5) ----------------------
-# Constantes propres à la 0011 (les précédentes restent figées). Schéma revu par la coordination le 2026-12-08 :
+# Constantes propres à la 0011 (les précédentes restent figées). Proposition revue le 2026-12-08, DDL à approuver :
 # docs/reports/2026-12-08-chantier-3-proposition-0011.md.
 SOURCE_TABLES: Final[tuple[str, ...]] = ("source_items", "source_item_visibility")  # ordre de création
-SOURCES_READERS: Final[tuple[str, ...]] = ("tia_agent", "tia_lab", "tia_ops", "tia_ui")
+# ``tia_ui`` n'est pas lecteur : SQL ne connaît pas le droit ``DISPLAY`` ; il viendra avec le jalon 4.x qui en a besoin.
+SOURCES_READERS: Final[tuple[str, ...]] = ("tia_agent", "tia_lab", "tia_ops")
 # Colonnes de contenu non fiable : l'écrivain n'a pas besoin de les relire (la déduplication lit l'empreinte). Ce droit
 # absent ne masque PAS le détail d'erreur de PostgreSQL, qui cite les valeurs insérées : c'est le rôle du déclencheur
 # tia.check_source_rules, qui refuse avant les contraintes sans citer de valeur.
@@ -428,7 +429,8 @@ SOURCES_ROLE_TIMEOUTS: Final[Mapping[str, str]] = {
     "idle_in_transaction_session_timeout": "30s",
     "lock_timeout": "10s",
 }
-# Attributs posés à chaque montée : un rôle de grappe déjà présent avec d'autres attributs est corrigé, pas accepté.
-SOURCES_ROLE_ATTRIBUTES: Final = "NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
+# Corrigés si un rôle de grappe déjà présent les porte. ``LOGIN`` n'y est pas : ``db migrate`` l'ouvre au service
+# déployé, et une montée dans une autre base de la grappe ne doit pas le lui retirer.
+SOURCES_ROLE_ATTRIBUTES: Final = "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
 SOURCE_ITEM_BODY_MAX_CHARS: Final = 100_000  # égal à core.contracts.sources.ItemText (test)
 SOURCE_ITEM_BODY_MAX_BYTES: Final = 400_000  # 4 octets au plus par caractère UTF-8 : écrit pour borner le stockage

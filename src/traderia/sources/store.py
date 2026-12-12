@@ -6,11 +6,12 @@ dernière révision visible à ``t`` de chaque chaîne.
 
 Le magasin refuse (ADR 0038 § 2 et § 5) :
 - un contenu sans droit de conservation ;
-- une révision dont la précédente est inconnue (orpheline), d'une autre source, d'une autre référence externe ou d'un
-  autre type, ou qui n'est pas la révision n-1 ;
+- une révision dont la précédente est inconnue (orpheline), d'une autre source, d'une autre référence externe, d'un
+  autre type ou d'une autre provenance (une simulation ne masque jamais une donnée réelle), ou qui n'est pas la
+  révision n-1 ;
 - une branche : deux révisions qui succèdent au même contenu ;
 - une seconde chaîne pour une référence externe qui en a déjà une.
-La table persistante (migration 0007, numéro provisoire) appliquera les mêmes refus.
+La table persistante (migration 0011, numéro provisoire) appliquera les mêmes refus.
 """
 
 from __future__ import annotations
@@ -75,6 +76,8 @@ class QuarantineStore:
             raise QuarantineRefusedError("une révision succède à un contenu de la même source et du même type")
         if item.external_ref is None or p.external_ref != item.external_ref:
             raise QuarantineRefusedError("une révision succède à un contenu de même référence externe")
+        if p.data_origin is not item.data_origin:
+            raise QuarantineRefusedError("une révision garde la provenance de la précédente")
         if p.revision + 1 != item.revision:
             raise QuarantineRefusedError("les révisions se suivent")
         if supersedes in self._superseded:

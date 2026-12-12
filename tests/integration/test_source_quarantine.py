@@ -10,18 +10,24 @@ Aucune exécution sans créneau PostgreSQL accordé par la coordination.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import threading
 import uuid
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import timedelta
+from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import DBAPIError
 
 from tests.pg_support import PgTestDatabase, service_roles
+from tests.source_item_cases import FIELD_CASES
+from traderia.core.contracts.sources import SourceItem
 from traderia.core.provenance import EnvironmentKind
 from traderia.storage.db import migrate
 from traderia.storage.db import roles as r
@@ -40,13 +46,22 @@ OTHER_SERVICES = tuple(role for role in service_roles() if role not in (WRITER, 
 
 INSERT = text(
     "INSERT INTO tia.source_items (item_id, chain_id, source_id, kind, data_origin, acquisition, availability_basis, "
-    "fetched_at, published_at, available_at, revision, supersedes, vintage, external_ref, title, body, url, language, "
-    "content_sha256, rights) VALUES (:item_id, :chain_id, :source_id, :kind, :data_origin, :acquisition, "
+    "fetched_at, published_at, available_at, revision, supersedes, vintage, external_ref, title, body, url, symbols, "
+    "language, content_sha256, rights) VALUES (:item_id, :chain_id, :source_id, :kind, :data_origin, :acquisition, "
     ":availability_basis, now() - interval '1 minute' + :fetched_shift, NULL, "
     "now() - interval '1 minute' + :available_shift, :revision, :supersedes, :vintage, :external_ref, "
-    ":title, :body, :url, 'en', :content_sha256, CAST(:rights AS jsonb))"
+    ":title, :body, :url, CAST(:symbols AS text[]), :language, :content_sha256, CAST(:rights AS jsonb))"
 )
-RIGHTS = {"storage": True, "automated_collection": True}
+RIGHTS = {"storage": True, "automated_collection": True, "evidence": "art. 2", "reviewed_on": "2026-12-08"}
+
+
+def _migration() -> ModuleType:
+    path = Path(migrate.__file__).parent / "migrations" / "versions" / "0011_source_quarantine.py"
+    spec = importlib.util.spec_from_file_location("migration_0011", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def item(**over: Any) -> dict[str, Any]:
@@ -69,25 +84,25 @@ def item(**over: Any) -> dict[str, Any]:
         "title": MARKED_TITLE,
         "body": MARKED_BODY,
         "url": MARKED_URL,
-        "content_sha256": "a" * 64,
+        "symbols": [],
+        "language": "en",
         "rights": json.dumps(RIGHTS),
     }
     row.update(over)
+    row["symbols"] = list(row["symbols"])
+    row.setdefault("content_sha256", SourceItem.digest(row["title"], row["body"] or ""))
     return row
 
 
 def successor(previous: dict[str, Any], **over: Any) -> dict[str, Any]:
-    nxt = item(
-        chain_id=previous["chain_id"],
-        source_id=previous["source_id"],
-        kind=previous["kind"],
-        external_ref=previous["external_ref"],
-        revision=previous["revision"] + 1,
-        supersedes=previous["item_id"],
-        content_sha256="b" * 64,
-    )
-    nxt.update(over)
-    return nxt
+    kept = ("chain_id", "source_id", "kind", "data_origin", "acquisition", "availability_basis", "external_ref")
+    fields: dict[str, Any] = {name: previous[name] for name in kept}
+    fields |= {
+        "revision": previous["revision"] + 1,
+        "supersedes": previous["item_id"],
+        "body": f"{MARKED_BODY} v{previous['revision'] + 1}",
+    }
+    return item(**(fields | over))
 
 
 def add(engine: Engine, row: dict[str, Any]) -> None:
@@ -155,39 +170,55 @@ def test_a_valid_item_and_its_successor_are_accepted_and_marked(writer: Engine, 
     assert mark_of(reader, second["item_id"]) is not None
 
 
+DOWNLOAD = {"acquisition": "HISTORICAL_DOWNLOAD", "availability_basis": "PROVIDER_CLAIM"}
+
+
 @pytest.mark.parametrize(
-    ("case", "over"),
+    ("rule", "over"),
     [
-        ("no-storage-right", {"rights": json.dumps({"automated_collection": True})}),
-        ("storage-right-as-text", {"rights": json.dumps({"storage": "true", "automated_collection": True})}),
-        ("missing-body", {"body": None}),
-        ("no-collection-right", {"rights": json.dumps({"storage": True})}),
-        ("unknown-kind", {"kind": "RUMOUR"}),
-        ("simulated-origin-live", {"data_origin": "SIMULATED"}),
-        ("live-not-observed", {"availability_basis": "PROVIDER_CLAIM"}),
-        ("live-available-before-fetch", {"available_shift": timedelta(seconds=-1)}),
-        (
-            "available-after-fetch",
-            {
-                "acquisition": "HISTORICAL_DOWNLOAD",
-                "availability_basis": "PROVIDER_CLAIM",
-                "available_shift": timedelta(seconds=1),
-            },
-        ),
-        ("download-observed", {"acquisition": "HISTORICAL_DOWNLOAD"}),
-        ("vintage-missing", {"acquisition": "HISTORICAL_DOWNLOAD", "availability_basis": "OFFICIAL_VINTAGE"}),
-        ("fetched-in-future", {"fetched_shift": timedelta(hours=1), "available_shift": timedelta(hours=1)}),
-        ("bad-hash", {"content_sha256": "Z" * 64}),
-        ("bad-source-id", {"source_id": "SEC EDGAR"}),
-        ("first-revision-with-other-chain", {"chain_id": uuid.uuid4()}),
-        ("body-too-long", {"body": MARKED_BODY + "x" * r.SOURCE_ITEM_BODY_MAX_CHARS}),
+        ("rights", {"rights": json.dumps({**RIGHTS, "storage": False})}),
+        ("rights", {"rights": json.dumps({**RIGHTS, "storage": "true"})}),
+        ("rights", {"rights": json.dumps({**RIGHTS, "automated_collection": None})}),
+        ("rights", {"rights": json.dumps([RIGHTS])}),
+        ("rights_evidence", {"rights": json.dumps({**RIGHTS, "evidence": " "})}),
+        ("rights_evidence", {"rights": json.dumps({**RIGHTS, "reviewed_on": None})}),
+        ("required", {"body": None}),
+        ("kind", {"kind": "RUMOUR"}),
+        ("simulated", {"data_origin": "SIMULATED"}),
+        ("live_observed", {"availability_basis": "PROVIDER_CLAIM"}),
+        ("live_observed", {"available_shift": timedelta(seconds=-1)}),
+        ("available_by_fetch", {**DOWNLOAD, "available_shift": timedelta(seconds=1)}),
+        ("download_not_observed", {"acquisition": "HISTORICAL_DOWNLOAD"}),
+        ("vintage", {**DOWNLOAD, "availability_basis": "OFFICIAL_VINTAGE"}),
+        ("recorded_after_fetch", {"fetched_shift": timedelta(hours=1), "available_shift": timedelta(hours=1)}),
+        ("chain_start", {"chain_id": uuid.uuid4()}),
+        ("symbols", {"symbols": [None]}),
+        ("source_id", {"source_id": "ab\n"}),  # le contrat retire les espaces, la table refuse la valeur brute
+        ("url", {"url": " " + MARKED_URL}),
     ],
 )
 def test_the_table_refuses_what_the_contract_refuses(
-    db: PgTestDatabase, writer: Engine, case: str, over: dict[str, Any]
+    db: PgTestDatabase, writer: Engine, rule: str, over: dict[str, Any]
 ) -> None:
-    assert "quarantaine : règle" in refused(writer, item(**over))  # le déclencheur, pas la contrainte
-    assert count(db.engine, "source_items") == 0, case
+    assert f"règle {rule} refusée" in refused(writer, item(**over))  # le déclencheur, pas la contrainte
+    assert count(db.engine, "source_items") == 0
+
+
+def test_the_table_and_the_contract_draw_the_same_boundaries(db: PgTestDatabase, writer: Engine) -> None:
+    """Mêmes cas que le test hors ligne du contrat (``tests.source_item_cases``), une seule base pour tous."""
+    mismatches = []
+    for case in FIELD_CASES:
+        row = item(**{case.field: case.value})
+        try:
+            add(writer, row)
+            got = "accepted"
+        except DBAPIError as error:
+            got = str(error.orig)
+        expected = "accepted" if case.rule is None else f"règle {case.rule} refusée"
+        if expected not in got:
+            mismatches.append((case.name, expected, got[:200]))
+    assert mismatches == []
+    assert count(db.engine, "source_items") == sum(case.rule is None for case in FIELD_CASES)
 
 
 def test_the_succession_rules_are_enforced_without_quoting_the_content(db: PgTestDatabase, writer: Engine) -> None:
@@ -197,6 +228,8 @@ def test_the_succession_rules_are_enforced_without_quoting_the_content(db: PgTes
     assert "même source" in refused(writer, successor(first, source_id="cftc-cot"))
     assert "même source" in refused(writer, successor(first, kind="NEWS"))
     assert "référence" in refused(writer, successor(first, external_ref="ref-other"))
+    simulated = {"data_origin": "SIMULATED", "acquisition": "SIMULATED"}  # base SIMULATION : admis hors chaîne
+    assert "garde la provenance" in refused(writer, successor(first, **simulated))
     assert "se suivent" in refused(writer, successor(first, revision=3))
     assert "chaîne" in refused(writer, successor(first, chain_id=uuid.uuid4()))
     refused(writer, item(external_ref=first["external_ref"]))  # seconde chaîne pour la même référence
@@ -443,7 +476,7 @@ def _sources_role_snapshot(engine: Engine) -> dict[str, Any]:
         ).scalar_one_or_none()
         attributes = connection.execute(
             text(
-                "SELECT rolcanlogin, rolsuper, rolcreaterole, rolcreatedb, rolreplication, rolbypassrls "
+                "SELECT rolsuper, rolcreaterole, rolcreatedb, rolreplication, rolbypassrls "  # LOGIN : exploitation
                 "FROM pg_roles WHERE rolname = :role"
             ),
             {"role": WRITER},
@@ -483,33 +516,60 @@ def test_the_sources_role_is_the_same_on_a_fresh_a_migrated_and_a_re_migrated_da
     assert reference["functions"] == ["tia.environment_kind()"]
     assert reference["definers"] == []  # aucune fonction SECURITY DEFINER appelable, du courtier ou d'ailleurs
     assert reference["schemas"] == (True, False, False, False)
-    assert reference["attributes"] == (False, False, False, False, False, False)
+    assert reference["attributes"] == (False,) * 5
     assert reference["members"] == []
     assert reference["settings"] == sorted(f"{k}={v}" for k, v in r.SOURCES_ROLE_TIMEOUTS.items())
 
 
-def test_a_pre_existing_role_is_corrected_or_the_migration_refused(pg_db: PgTestDatabase) -> None:
-    """Rôle de grappe déjà présent : mauvais attributs corrigés (SUPERUSER non essayé), appartenance refusée.
-    ``pg_db`` est à la tête : le rôle existe déjà. L'état du rôle est rétabli quoi qu'il arrive."""
-    with pg_db.scratch() as engine:
-        migrate.upgrade(engine, "0009", environment_kind=EnvironmentKind.SIMULATION)
-        try:
-            with engine.begin() as connection:
-                connection.execute(text(f"ALTER ROLE {WRITER} LOGIN CREATEDB CREATEROLE BYPASSRLS"))
-                connection.execute(text(f"GRANT tia_ui TO {WRITER}"))
-            with pytest.raises(DBAPIError, match="appartenance inattendue"):
-                migrate.upgrade(engine, "0011")
-            assert migrate.current_revision(engine) == "0009"
-            with engine.begin() as connection:
-                connection.execute(text(f"REVOKE tia_ui FROM {WRITER}"))
-            migrate.upgrade(engine, "0011")
-            snapshot = _sources_role_snapshot(engine)
-            assert snapshot["attributes"] == (False, False, False, False, False, False)
-            assert snapshot["members"] == []
-        finally:
-            with engine.begin() as connection:
-                connection.execute(text(f"REVOKE tia_ui FROM {WRITER}"))
-                connection.execute(text(f"ALTER ROLE {WRITER} {r.SOURCES_ROLE_ATTRIBUTES}"))
+def _attributes(connection: Connection, role: str) -> tuple[bool, ...]:
+    return tuple(
+        connection.execute(
+            text(
+                "SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls "
+                "FROM pg_roles WHERE rolname = :role"
+            ),
+            {"role": role},
+        ).one()
+    )
+
+
+def test_the_role_setup_creates_corrects_or_refuses_without_touching_a_real_role(db: PgTestDatabase) -> None:
+    """Rôles jetables au nom aléatoire, créés puis annulés dans une transaction jamais validée : même un arrêt brutal
+    ne laisse rien dans la grappe. Aucun rôle ``tia_*`` n'est modifié."""
+    role_setup: Callable[[str], str] = _migration()._role_setup
+    role, other = (f"traderia_test_role_{uuid.uuid4().hex[:10]}" for _ in range(2))
+    setup = text(role_setup(role))
+
+    @contextmanager
+    def scenario(*statements: str) -> Iterator[Connection]:
+        with db.engine.connect() as connection:
+            transaction = connection.begin()
+            try:
+                for statement in statements:
+                    connection.execute(text(statement))
+                yield connection
+            finally:
+                transaction.rollback()
+
+    with scenario() as connection:  # rôle absent : créé sans connexion
+        connection.execute(setup)
+        assert _attributes(connection, role) == (False,) * 6
+    with scenario(f"CREATE ROLE {role} LOGIN") as connection:  # service déployé : sa connexion reste ouverte
+        connection.execute(setup)
+        assert _attributes(connection, role) == (True, *(False,) * 5)
+    wrong = "LOGIN SUPERUSER CREATEDB CREATEROLE REPLICATION BYPASSRLS"
+    with scenario(f"CREATE ROLE {role} {wrong}") as connection:
+        connection.execute(setup)
+        assert _attributes(connection, role) == (True, *(False,) * 5)
+    for granted, member in ((other, role), (role, other)):
+        statements = (f"CREATE ROLE {role}", f"CREATE ROLE {other}", f"GRANT {granted} TO {member}")
+        with scenario(*statements) as connection, pytest.raises(DBAPIError, match="appartenance inattendue"):
+            connection.execute(setup)
+    with db.engine.connect() as connection:
+        left = connection.execute(
+            text("SELECT count(*) FROM pg_roles WHERE rolname IN (:a, :b)"), {"a": role, "b": other}
+        ).scalar_one()
+    assert left == 0
 
 
 # --- migration --------------------------------------------------------------------------------------------------------

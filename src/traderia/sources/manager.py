@@ -20,7 +20,7 @@ from traderia.core.contracts.sources import AvailabilityBasis, SourceDescriptor,
 from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
 
-from .adapter import FetchRequest, RawItem, SourceAdapter, SourceError, SourceMalformedError
+from .adapter import FetchRequest, RawItem, SourceAdapter, SourceError, SourceMalformedError, safe_external_ref
 from .budget import SourceBudget
 from .rights import RightsPolicy
 from .store import QuarantineStore
@@ -183,18 +183,24 @@ class SourceManager:
         hashes: set[str],
     ) -> SourceItem | None:
         d = adapter.descriptor
-        digest = SourceItem.digest(raw.title, raw.body)
+        # le contrat retire les espaces autour des textes : l'empreinte et la référence se calculent sur la même forme
+        title = None if raw.title is None else raw.title.strip()
+        body = raw.body.strip()
+        digest = SourceItem.digest(title, body)
+        acquisition = adapter.acquisition
+        origin = DataOrigin.SIMULATED if acquisition == "SIMULATED" else DataOrigin.EXTERNAL_HISTORICAL
+        external_ref = None if raw.external_ref is None else safe_external_ref(raw.external_ref.strip())
         revision, supersedes = 1, None
-        if raw.external_ref is not None:
-            previous = pending.get(raw.external_ref) or self._store.latest_for(d.source_id, raw.external_ref)
+        if external_ref is not None:
+            previous = pending.get(external_ref) or self._store.latest_for(d.source_id, external_ref)
             if previous is not None:
+                if previous.data_origin is not origin:  # avant tout enregistrement : pas de lot à moitié stocké
+                    raise SourceMalformedError("une révision garde la provenance de la précédente")
                 if previous.content_sha256 == digest:
                     return None
                 revision, supersedes = previous.revision + 1, previous.item_id
         elif digest in hashes or self._store.contains(d.source_id, digest):
             return None
-        acquisition = adapter.acquisition
-        origin = DataOrigin.SIMULATED if acquisition == "SIMULATED" else DataOrigin.EXTERNAL_HISTORICAL
         basis: AvailabilityBasis
         if acquisition == "HISTORICAL_DOWNLOAD":
             if raw.claimed_available_at is None or raw.basis in {None, "OBSERVED_FETCH"}:
@@ -217,9 +223,9 @@ class SourceManager:
             revision=revision,
             supersedes=supersedes,
             vintage=raw.vintage,
-            external_ref=raw.external_ref,
-            title=raw.title,
-            body=raw.body,
+            external_ref=external_ref,
+            title=title,
+            body=body,
             url=raw.url,
             symbols=raw.symbols,
             language=raw.language,

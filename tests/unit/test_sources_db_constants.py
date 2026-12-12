@@ -5,17 +5,34 @@ from __future__ import annotations
 
 import importlib.util
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
-from typing import get_args
+from typing import Any, get_args
 
 import pytest
+from pydantic import ValidationError
+from sqlalchemy import text
 
+from tests.source_item_cases import FIELD_CASES, FieldCase
+from traderia.core.contracts.base import Slug, Symbol
 from traderia.core.contracts.enums import DataOrigin
-from traderia.core.contracts.sources import Acquisition, AvailabilityBasis, ItemText, SourceKind
+from traderia.core.contracts.sources import (
+    Acquisition,
+    AvailabilityBasis,
+    ItemText,
+    LicenceRights,
+    SourceItem,
+    SourceKind,
+    Url,
+)
+from traderia.core.ids import uuid7
+from traderia.sources.adapter import EXTERNAL_REF_MAX_CHARS
 from traderia.storage.db import roles as r
 
 pytestmark = pytest.mark.unit
+
+AT = datetime(2026, 12, 8, 12, tzinfo=UTC)
 
 VERSIONS = Path(__file__).parents[2] / "src" / "traderia" / "storage" / "db" / "migrations" / "versions"
 MIGRATION = VERSIONS / "0011_source_quarantine.py"
@@ -156,15 +173,89 @@ def test_the_migration_is_provisional_after_0009() -> None:
     assert "source_item_visibility" not in r.ENVIRONMENT_EXEMPT  # aucune provenance : hors de la garde de la 0003
 
 
-def test_the_role_attributes_are_set_even_when_the_role_already_exists() -> None:
-    setup = M._role_setup()
+def test_the_role_setup_corrects_dangerous_attributes_but_never_login() -> None:
     assert r.SOURCES_ROLE_ATTRIBUTES.split() == [
-        "NOLOGIN",
         "NOSUPERUSER",
         "NOCREATEDB",
         "NOCREATEROLE",
         "NOREPLICATION",
         "NOBYPASSRLS",
     ]
-    assert f"END IF; ALTER ROLE {r.SOURCES_SERVICE_ROLE} {r.SOURCES_ROLE_ATTRIBUTES};" in setup  # hors du IF
+    setup = M._role_setup("some_role")
+    assert r.SOURCES_SERVICE_ROLE not in setup
+    assert setup.count("LOGIN") == 1 and "CREATE ROLE some_role NOLOGIN; END IF;" in setup
+    altered = setup.split("rolbypassrls)) THEN ", 1)[1]  # conditionnel : seulement si un attribut est présent
+    assert altered.startswith(f"ALTER ROLE some_role {r.SOURCES_ROLE_ATTRIBUTES}; END IF;")
     assert "pg_auth_members" in setup
+    assert M._role_setup() == setup.replace("some_role", r.SOURCES_SERVICE_ROLE)
+
+
+def _constraints(alias: Any) -> dict[str, Any]:
+    (info,) = get_args(alias)[1:]
+    found: dict[str, Any] = {}
+    for part in info.metadata:
+        for name in ("min_length", "max_length", "pattern"):
+            if getattr(part, name, None) is not None:
+                found[name] = getattr(part, name)
+    return found
+
+
+def test_no_statement_holds_an_accidental_bind_parameter() -> None:
+    """``op.execute`` lit « :mot » comme un paramètre : une classe POSIX d'expression régulière casserait la montée."""
+    bodies = (M.SUCCESSION_FUNCTION, M.RULES_FUNCTION, M.ENVIRONMENT_FUNCTION, M.MARK_GUARD_FUNCTION, M.MARK_FUNCTION)
+    for statement in (*M.TABLES, *bodies, M._role_setup(), M._role_reset(), M._refuse_if_rows()):
+        assert text(statement).compile().params == {}, statement[:80]
+
+
+def test_the_adapter_reference_limit_is_the_contract_one() -> None:
+    limits = [m.max_length for m in SourceItem.model_fields["external_ref"].metadata if hasattr(m, "max_length")]
+    nested = [a for a in get_args(SourceItem.model_fields["external_ref"].annotation) if get_args(a)]
+    limits += [_constraints(a)["max_length"] for a in nested]
+    assert limits == [EXTERNAL_REF_MAX_CHARS]
+
+
+def test_patterns_and_lengths_are_the_contract_ones() -> None:
+    slug, url, symbol = _constraints(Slug), _constraints(Url), _constraints(Symbol)
+    assert (slug["pattern"].replace("\\-", "-"), slug["min_length"], slug["max_length"]) == M.SOURCE_ID
+    assert (url["pattern"], url["max_length"]) == M.URL
+    assert symbol["min_length"] == 1
+    assert (symbol["pattern"].replace("\\-", "-"), symbol["max_length"]) == (f"^{M.SYMBOL[0]}+$", M.SYMBOL[1])
+
+
+@pytest.mark.parametrize("case", FIELD_CASES, ids=lambda c: c.name)
+def test_the_contract_agrees_with_each_boundary_case(case: FieldCase) -> None:
+    fields: dict[str, Any] = {
+        "item_id": uuid7(),
+        "source_id": "sec-edgar",
+        "kind": "OFFICIAL",
+        "data_origin": "EXTERNAL_HISTORICAL",
+        "acquisition": "LIVE",
+        "fetched_at": AT,
+        "available_at": AT,
+        "availability_basis": "OBSERVED_FETCH",
+        "title": "t",
+        "body": "b",
+        "rights": LicenceRights(automated_collection=True, storage=True, evidence="art. 2", reviewed_on=AT.date()),
+        case.field: case.value,
+    }
+    fields.setdefault("content_sha256", SourceItem.digest(fields["title"], fields["body"]))
+    if case.rule is None:
+        SourceItem.model_validate(fields)
+        return
+    assert case.rule in M.RULES
+    with pytest.raises(ValidationError):
+        SourceItem.model_validate(fields)
+
+
+@pytest.mark.parametrize("case", [c for c in FIELD_CASES if c.field == "symbols"], ids=lambda c: c.name)
+def test_the_symbols_pattern_reads_the_array_text_as_the_contract_reads_its_elements(case: FieldCase) -> None:
+    """Forme texte d'un tableau PostgreSQL reproduite ici ; la base elle-même est éprouvée en intégration."""
+
+    def element(value: str) -> str:
+        bare = re.fullmatch(r"[^{}\",\\\s]+", value) and value.upper() != "NULL"
+        escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+        return value if bare else f'"{escaped}"'
+
+    rendered = "{" + ",".join(element(v) for v in case.value) + "}"
+    matches = re.fullmatch(M.SYMBOLS_TEXT.strip("^$"), rendered) is not None and len(case.value) <= 50
+    assert matches == (case.rule is None)

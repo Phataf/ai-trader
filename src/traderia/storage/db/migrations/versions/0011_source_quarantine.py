@@ -1,12 +1,14 @@
 """Quarantaine persistante des sources externes (chantier 3, ADR 0038 § 5 ; numéro provisoire).
 
-Schéma revu par la coordination le 2026-12-08 (``docs/reports/2026-12-08-chantier-3-proposition-0011.md``) ; rôle
+DDL non approuvée à ce jour ; proposition revue par la coordination le 2026-12-08
+(``docs/reports/2026-12-08-chantier-3-proposition-0011.md``) ; rôle
 ``tia_sources`` accordé en principe par le propriétaire le 2026-12-08, sous réserve de la revue de cette DDL et de sa
 matrice de droits.
 
 - ``tia.source_items`` : contenus collectés, en ajout seul, données non fiables. Les contraintes refusent ce que
   ``traderia.sources.store.QuarantineStore`` refuse : contenu sans droit de conservation, origine XM, révision
-  orpheline, d'une autre source, d'un autre type ou d'une autre référence, saut de révision, branche, seconde chaîne
+  orpheline, d'une autre source, d'un autre type, d'une autre provenance
+  ou d'une autre référence, saut de révision, branche, seconde chaîne
   pour une même référence. Les messages citent la règle, jamais le contenu
   (déclencheur ``c_rules``, avant les contraintes).
 - ``tia.source_item_visibility`` : marque de visibilité posée à la validation de la transaction, sous la barrière
@@ -14,7 +16,8 @@ matrice de droits.
   barrière en exclusif, relève l'heure ``L`` et ne sert qu'un instant ``t <= L - VISIBILITY_MARGIN``.
 - Environnement : table exemptée de la garde de la 0003 (``roles.ENVIRONMENT_EXEMPT``), avec sa garde propre : une
   base ``OPERATIONAL`` refuse ``SIMULATED`` ; une base ``SIMULATION`` admet ``EXTERNAL_HISTORICAL`` et ``SIMULATED``.
-- Rôle ``tia_sources`` : sans connexion par défaut, aucun attribut, aucune appartenance ; ``INSERT`` sur
+- Rôle ``tia_sources`` : créé sans connexion (``LOGIN`` d'un rôle existant jamais modifié), aucun autre attribut,
+  aucune appartenance ; ``INSERT`` sur
   ``source_items`` et ``SELECT`` sur ses colonnes hors contenu (``roles.SOURCES_WRITER_COLUMNS`` : sans titre, corps
   ni adresse : il n'a pas besoin de relire un contenu non fiable), plus la lecture du type
   d'environnement comme tout service. Aucun accès au schéma
@@ -58,6 +61,13 @@ KINDS = (
 ORIGINS = ("EXTERNAL_HISTORICAL", "SIMULATED")  # jamais XM_DEMO ni XM_REAL
 ACQUISITIONS = ("LIVE", "HISTORICAL_DOWNLOAD", "SIMULATED")
 BASES = ("OBSERVED_FETCH", "OFFICIAL_VINTAGE", "PROVIDER_CLAIM")
+SOURCE_ID = ("^[a-z0-9][a-z0-9_.-]+$", 2, 64)  # motif, longueurs (Slug)
+URL = ("^https?://", 2000)
+SYMBOL = ("[A-Za-z0-9._#-]", 32)  # caractères, longueur (Symbol)
+# Tableau relu en texte : un élément vide, avec espace, virgule, guillemet ou accolade y est entre guillemets, donc
+# refusé. Seul le symbole « NULL », valide pour le contrat, est aussi mis entre guillemets.
+_ELEMENT = f'({SYMBOL[0]}{{1,{SYMBOL[1]}}}|"[Nn][Uu][Ll][Ll]")'
+SYMBOLS_TEXT = f"^[{{]({_ELEMENT}(,{_ELEMENT})*)?[}}]$"
 
 
 def _in(values: tuple[str, ...]) -> str:
@@ -88,7 +98,7 @@ REQUIRED = (
 )
 RULES: dict[str, str] = {
     "required": f"num_nulls({', '.join('@' + c for c in REQUIRED)}) = 0",
-    "source_id": "@source_id ~ '^[a-z0-9][a-z0-9-]{0,62}$'",
+    "source_id": f"@source_id ~ '{SOURCE_ID[0]}' AND char_length(@source_id) BETWEEN {SOURCE_ID[1]} AND {SOURCE_ID[2]}",
     "kind": f"@kind IN ({_in(KINDS)})",
     "data_origin": f"@data_origin IN ({_in(ORIGINS)})",
     "acquisition": f"@acquisition IN ({_in(ACQUISITIONS)})",
@@ -100,14 +110,23 @@ RULES: dict[str, str] = {
         f"char_length(@body) <= {r.SOURCE_ITEM_BODY_MAX_CHARS} "
         f"AND octet_length(@body) <= {r.SOURCE_ITEM_BODY_MAX_BYTES}"
     ),
-    "url": "char_length(@url) <= 2048",
-    "symbols": "cardinality(@symbols) <= 50",
+    "url": f"char_length(@url) <= {URL[1]} AND @url ~ '{URL[0]}'",
+    "symbols": (
+        f"cardinality(@symbols) <= 50 AND num_nulls(VARIADIC @symbols) = 0 AND @symbols::text ~ '{SYMBOLS_TEXT}'"
+    ),
     "language": "char_length(@language) BETWEEN 2 AND 8",
     "content_sha256": "@content_sha256 ~ '^[0-9a-f]{64}$'",
+    # même calcul que SourceItem.digest : la déduplication repose sur cette empreinte
+    "digest": ("@content_sha256 = encode(sha256(convert_to(coalesce(@title, '') || chr(10) || @body, 'UTF8')), 'hex')"),
     # comparaison à un booléen JSON : droit absent, nul ou texte 'true' = refus
     "rights": (
         "jsonb_typeof(@rights) = 'object' AND coalesce(@rights -> 'storage' = 'true'::jsonb, false) "
         "AND coalesce(@rights -> 'automated_collection' = 'true'::jsonb, false)"
+    ),
+    # un droit accordé cite sa preuve et sa date de lecture (LicenceRights)
+    "rights_evidence": (
+        "coalesce(@rights ->> 'evidence', '') ~ '\\S' "
+        "AND coalesce(@rights ->> 'reviewed_on', '') ~ '^\\d{4}-\\d{2}-\\d{2}$'"
     ),
     "first_revision": "(@revision = 1) = (@supersedes IS NULL)",
     "not_own_successor": "@supersedes IS DISTINCT FROM @item_id",
@@ -181,7 +200,7 @@ SUCCESSION_FUNCTION = f"""CREATE FUNCTION tia.check_source_succession() RETURNS 
             RETURN NEW;
         END IF;
         -- colonnes lisibles par l'écrivain seulement (le déclencheur s'exécute avec ses droits)
-        SELECT source_id, kind, external_ref, revision, chain_id INTO prev
+        SELECT source_id, kind, data_origin, external_ref, revision, chain_id INTO prev
             FROM tia.source_items WHERE item_id = NEW.supersedes;
         IF NOT FOUND THEN
             RAISE EXCEPTION 'quarantaine : la révision précédente est inconnue' USING ERRCODE = 'foreign_key_violation';
@@ -192,6 +211,10 @@ SUCCESSION_FUNCTION = f"""CREATE FUNCTION tia.check_source_succession() RETURNS 
         END IF;
         IF prev.external_ref IS DISTINCT FROM NEW.external_ref THEN
             RAISE EXCEPTION 'quarantaine : une révision succède à un contenu de même référence externe'
+                USING ERRCODE = 'check_violation';
+        END IF;
+        IF prev.data_origin <> NEW.data_origin THEN
+            RAISE EXCEPTION 'quarantaine : une révision garde la provenance de la précédente'
                 USING ERRCODE = 'check_violation';
         END IF;
         IF prev.revision + 1 <> NEW.revision THEN
@@ -267,16 +290,21 @@ def _refuse_if_rows() -> str:
     )
 
 
-def _role_setup() -> str:
+def _role_setup(role: str = ROLE) -> str:
+    """Nom en paramètre pour le test, qui emploie un rôle jetable. ``LOGIN`` n'est jamais touché sur un rôle existant ;
+    ``ALTER ROLE`` ne s'exécute que si un attribut dangereux est présent."""
     timeouts = " ".join(
-        f"EXECUTE format('ALTER ROLE {ROLE} IN DATABASE %I SET {name} = ''{value}''', current_database());"
+        f"EXECUTE format('ALTER ROLE {role} IN DATABASE %I SET {name} = ''{value}''', current_database());"
         for name, value in r.SOURCES_ROLE_TIMEOUTS.items()
     )
     return (
-        f"DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{ROLE}') THEN "  # noqa: S608 - constantes de roles
-        f"CREATE ROLE {ROLE}; END IF; ALTER ROLE {ROLE} {r.SOURCES_ROLE_ATTRIBUTES}; "
+        f"DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{role}') THEN "  # noqa: S608 - constantes de roles
+        f"CREATE ROLE {role} NOLOGIN; END IF; "
+        f"IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{role}' AND "
+        "(rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) THEN "
+        f"ALTER ROLE {role} {r.SOURCES_ROLE_ATTRIBUTES}; END IF; "
         "IF EXISTS (SELECT 1 FROM pg_auth_members AS m JOIN pg_roles AS o ON o.oid IN (m.roleid, m.member) "
-        f"WHERE o.rolname = '{ROLE}') THEN "
+        f"WHERE o.rolname = '{role}') THEN "
         "RAISE EXCEPTION 'migration 0011 refusée : le rôle de collecte des sources a une appartenance inattendue' "
         f"USING ERRCODE = 'object_not_in_prerequisite_state'; END IF; {timeouts} END $$"
     )
