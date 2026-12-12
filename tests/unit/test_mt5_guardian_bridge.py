@@ -339,6 +339,44 @@ def test_a_lock_that_cannot_be_rewritten_is_put_back(files: GuardianFiles, monke
     assert read_lock(files) == lock(L.PAUSE_ENTRIES)
 
 
+def test_setting_a_lock_aside_never_deletes_the_one_that_follows(
+    files: GuardianFiles, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Hors Windows : entre le lien et la suppression de l'ancien nom, le gardien a pu écrire un autre verrou."""
+    monkeypatch.setattr(bridge, "_RENAME_REFUSES_EXISTING", False)
+    write_lock(files, lock(L.PAUSE_ENTRIES))
+    guardian = lock(L.CLOSE_ALL_AND_LOCK, origin="GUARDIAN")
+    original = os.unlink
+
+    def guardian_first(path: Any, *args: Any, **kwargs: Any) -> None:
+        if Path(path) == files.lock_path:
+            write_as_guardian(files, guardian)
+        original(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "unlink", guardian_first)
+    write_lock(files, lock(L.CLOSE_ALL_AND_LOCK))
+    known = [read_lock(files), *(found for _, found in bridge.read_set_aside(files))]
+    assert lock(L.PAUSE_ENTRIES) in known
+    assert files.lock_path.exists()
+    assert all(found is not None for found in known)
+
+
+def test_a_missing_folder_is_not_an_absent_lock(files: GuardianFiles) -> None:
+    files.directory.rmdir()
+    with pytest.raises(GuardianFileError, match="dossier"):
+        read_lock(files)
+    with pytest.raises(GuardianFileError, match="dossier"):
+        bridge.read_set_aside(files)
+
+
+def test_a_lock_saying_none_is_unreadable(files: GuardianFiles) -> None:
+    write_as_guardian(files, lock(L.NONE))
+    with pytest.raises(GuardianFileError, match="illisible"):
+        read_lock(files)
+    write_lock(files, lock(L.CLOSE_ALL_AND_LOCK))
+    assert [found.level for _, found in bridge.read_set_aside(files)] == [L.CLOSE_ALL_AND_LOCK]
+
+
 def test_no_message_carries_the_login(files: GuardianFiles, monkeypatch: pytest.MonkeyPatch) -> None:
     files.lock_path.write_bytes(b"{")
     with pytest.raises(GuardianFileError) as read_error:

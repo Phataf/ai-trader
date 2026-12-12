@@ -6,6 +6,7 @@ Journal local et verrous dans des dossiers temporaires : ni PostgreSQL, ni agent
 from __future__ import annotations
 
 import inspect
+import sys
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -367,9 +368,17 @@ def _full_release(bench: Bench) -> None:
 
 @pytest.mark.parametrize("moments", [(1,), (2,), (3,), (4,), (5,), (1, 2), (2, 3), (3, 4), (4, 5), (1, 2, 3)])
 @pytest.mark.parametrize("scenario", [_first_lock, _escalate, _equal_replacement, _remaining, _full_release])
+@pytest.mark.parametrize("rename_refuses_existing", [True, False])  # Windows ; autres systèmes (lien physique)
 def test_a_guardian_lock_written_at_any_moment_is_neither_lowered_nor_forgotten(
-    bench: Bench, monkeypatch: pytest.MonkeyPatch, scenario: Any, moments: tuple[int, ...]
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    scenario: Any,
+    moments: tuple[int, ...],
+    rename_refuses_existing: bool,
 ) -> None:
+    if rename_refuses_existing and sys.platform != "win32":
+        pytest.skip("os.rename écrase hors Windows")
+    monkeypatch.setattr(bridge_module, "_RENAME_REFUSES_EXISTING", rename_refuses_existing)
     original = bridge_module._move_new
     calls = 0
     last: LockFile | None = None
