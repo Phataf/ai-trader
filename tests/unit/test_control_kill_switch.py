@@ -576,9 +576,102 @@ def test_a_rearm_interrupted_before_the_lock_is_released_is_finished_by_the_sync
 
 def test_only_a_signed_envelope_can_lower_anything() -> None:
     public = {name for name, _ in inspect.getmembers(KillSwitch, inspect.isfunction) if not name.startswith("_")}
-    assert public == {"engage", "rearm", "sync", "state", "active_stops"}
+    assert public == {"engage", "trigger", "rearm", "sync", "state", "active_stops"}
     parameters = inspect.signature(KillSwitch.rearm, eval_str=True).parameters
     assert parameters["envelope"].annotation is SignedEnvelope
+
+
+# --- déclencheurs automatiques : pas d'arrêt répété ------------------------------------------------------------------
+
+
+def trip(bench: Bench, cause: str = "TEST_CAUSE", level: KillSwitchLevel = PAUSE, **over: Any) -> tuple[str, ...]:
+    bench.clock.advance(1)
+    origin = over.pop("origin", KillSwitchOrigin.RISK_ENGINE)
+    return bench.switch.trigger(origin=origin, cause=cause, level=level, detail="essai", **over)
+
+
+def test_a_repeated_trigger_issues_one_stop(bench: Bench) -> None:
+    for _ in range(3):
+        assert trip(bench) == ()
+    bench.restart()
+    trip(bench)
+    (stop,) = bench.switch.active_stops(A)
+    assert (stop.origin, stop.level) == (KillSwitchOrigin.RISK_ENGINE, PAUSE)
+    assert "TEST_CAUSE" in stop.reason
+    assert "essai" in stop.reason
+
+
+def test_another_cause_origin_or_level_is_always_a_new_stop(bench: Bench) -> None:
+    trip(bench)
+    trip(bench, cause="OTHER_CAUSE")
+    trip(bench, level=CLOSE)
+    trip(bench, origin=KillSwitchOrigin.WATCHDOG)
+    assert len(bench.switch.active_stops(A)) == 4
+    assert bench.level() is CLOSE
+
+
+def test_a_trigger_reaches_the_accounts_not_yet_stopped(bench: Bench) -> None:
+    trip(bench, account_refs=(A,))
+    trip(bench, account_refs=(A, B))
+    assert len(bench.switch.active_stops(A)) == 1
+    assert len(bench.switch.active_stops(B)) == 1
+
+
+def test_a_trigger_fires_again_after_its_stop_is_lifted(bench: Bench) -> None:
+    trip(bench)
+    (first,) = bench.switch.active_stops(A)
+    bench.rearm(first)
+    trip(bench)
+    (second,) = bench.switch.active_stops(A)
+    assert second.command_id != first.command_id
+
+
+def test_an_owner_stop_never_silences_a_trigger(bench: Bench) -> None:
+    bench.stop(PAUSE, reason="[TEST_CAUSE] essai")
+    trip(bench)
+    assert len(bench.switch.active_stops(A)) == 2
+
+
+def test_a_repeated_trigger_with_a_broken_journal_issues_one_stop(bench: Bench) -> None:
+    corrupt(bench.journal)
+    assert trip(bench)
+    trip(bench)
+    assert len(bench.switch._pending) == 1
+    assert bench.lock_level() is PAUSE
+
+
+def test_simultaneous_triggers_issue_one_stop(bench: Bench) -> None:
+    def run() -> None:
+        bench.switch.trigger(origin=KillSwitchOrigin.RISK_ENGINE, cause="TEST_CAUSE", level=PAUSE)
+
+    threads = [threading.Thread(target=run) for _ in range(5)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(bench.switch.active_stops(A)) == 1
+
+
+@pytest.mark.parametrize("origin", [KillSwitchOrigin.OWNER_CLI, KillSwitchOrigin.TELEGRAM, KillSwitchOrigin.GUARDIAN])
+def test_a_human_or_guardian_stop_is_never_a_trigger(bench: Bench, origin: KillSwitchOrigin) -> None:
+    with pytest.raises(ValueError, match="automatique"):
+        trip(bench, origin=origin)
+
+
+@pytest.mark.parametrize("cause", ["", "cause libre", "minuscule", "A] autre ["])
+def test_a_cause_is_a_code(bench: Bench, cause: str) -> None:
+    with pytest.raises(ValueError, match="cause"):
+        trip(bench, cause=cause)
+
+
+def test_two_processes_adopt_a_guardian_lock_once(bench: Bench) -> None:
+    bench.guardian_lock(A)
+    first, second = bench.switch, bench.restart()
+    lock = first._locks.read(A)
+    assert lock is not None
+    first._adopt(A, lock)
+    second._adopt(A, lock)
+    assert len(second.active_stops(A)) == 1
 
 
 # --- propriétés ------------------------------------------------------------------------------------------------------
