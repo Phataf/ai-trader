@@ -5,6 +5,10 @@ dans l'ordre et sans boucle. Chaque étape est tracée. Une source est passée (
 active, si elle est payante sans autorisation, si son droit de collecte n'est pas établi, si son budget refuse, ou si
 elle échoue. Un contenu reçu devient un ``SourceItem`` en quarantaine : même référence et même contenu, il est ignoré ;
 même référence et contenu différent, il devient une révision qui succède à la précédente, jamais un écrasement.
+
+Une réponse est enregistrée en entier ou pas du tout. Si un autre collecteur a écrit entre la relecture et l'écriture,
+la réponse déjà reçue est repréparée une fois après relecture des chaînes, sans nouvel appel à la source ; un second
+conflit arrête la collecte. Une quarantaine injoignable remonte à l'appelant : ce n'est pas une panne de la source.
 """
 
 from __future__ import annotations
@@ -23,7 +27,7 @@ from traderia.core.ports import Clock
 from .adapter import FetchRequest, RawItem, SourceAdapter, SourceError, SourceMalformedError, safe_external_ref
 from .budget import SourceBudget
 from .rights import RightsPolicy
-from .store import QuarantineStore
+from .store import QuarantineConflictError, QuarantineUnavailableError, QuarantineWriter, holds_nul
 
 AttemptOutcome = Literal["OK", "SKIPPED", "FAILED"]
 
@@ -66,7 +70,7 @@ class SourceManager:
         adapters: Sequence[SourceAdapter],
         clock: Clock,
         budget: SourceBudget,
-        store: QuarantineStore,
+        store: QuarantineWriter,
         settings: SourceSettings | None = None,
         on_attempt: Callable[[CollectAttempt], None] | None = None,
     ) -> None:
@@ -126,10 +130,16 @@ class SourceManager:
                 raws = adapter.fetch(FetchRequest(kind=kind, requested_at=requested_at, since=since))
                 if len(raws) > self._settings.max_items_per_fetch:
                     raise SourceMalformedError("trop de contenus dans une réponse")
-                stored, duplicates = self._quarantine(adapter, kind, raws, requested_at)
+                stored, duplicates = self._quarantine_with_reread(adapter, kind, raws, requested_at)
             except SourceError as exc:
                 attempts.append(self._trace(CollectAttempt(candidate, "FAILED", type(exc).__name__)))
                 continue
+            except QuarantineConflictError:  # un autre collecteur tient déjà ce contenu : pas de secours
+                attempts.append(self._trace(CollectAttempt(candidate, "FAILED", "QUARANTINE_CONFLICT")))
+                break
+            except QuarantineUnavailableError:
+                self._trace(CollectAttempt(candidate, "FAILED", "QUARANTINE_UNAVAILABLE"))
+                raise
             except ValueError:  # contenu hors contrat : rien n'est stocké de cette réponse
                 attempts.append(self._trace(CollectAttempt(candidate, "FAILED", "INVALID_ITEM")))
                 continue
@@ -150,6 +160,14 @@ class SourceManager:
         )
         return next((reason for failed, reason in checks if failed), None)
 
+    def _quarantine_with_reread(
+        self, adapter: SourceAdapter, kind: SourceKind, raws: Sequence[RawItem], fetched_at: datetime
+    ) -> tuple[tuple[SourceItem, ...], int]:
+        try:
+            return self._quarantine(adapter, kind, raws, fetched_at)
+        except QuarantineConflictError:
+            return self._quarantine(adapter, kind, raws, fetched_at)  # relit chaque chaîne, sans nouvel appel réseau
+
     def _quarantine(
         self, adapter: SourceAdapter, kind: SourceKind, raws: Sequence[RawItem], fetched_at: datetime
     ) -> tuple[tuple[SourceItem, ...], int]:
@@ -166,10 +184,8 @@ class SourceManager:
             hashes.add(item.content_sha256)
             if item.external_ref is not None:
                 pending[item.external_ref] = item
-        # tout le lot est valide avant le premier enregistrement : pas de collecte à moitié stockée
-        recorded_at = self._clock.now()
-        for item in items:
-            self._store.put(item, max(recorded_at, item.fetched_at))
+        if items:  # une seule écriture : tout ou rien
+            self._store.put_batch(items, max(self._clock.now(), fetched_at))
         return tuple(items), duplicates
 
     def _to_item(
@@ -183,6 +199,8 @@ class SourceManager:
         hashes: set[str],
     ) -> SourceItem | None:
         d = adapter.descriptor
+        if holds_nul((raw.title, raw.body, raw.external_ref, raw.url, raw.language, *raw.symbols)):
+            raise SourceMalformedError("un texte contient un caractère NUL")
         # le contrat retire les espaces autour des textes : l'empreinte et la référence se calculent sur la même forme
         title = None if raw.title is None else raw.title.strip()
         body = raw.body.strip()

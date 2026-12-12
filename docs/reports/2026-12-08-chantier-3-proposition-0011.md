@@ -6,9 +6,10 @@ de l'approbation de cette DDL et de la matrice de droits ci-dessous. DDL écrite
 `lot3/quarantaine-0011`, non publiée. **Une première version a été exécutée par erreur le 2026-12-08 (environ 20:46 à
 20:59 UTC), sans créneau ni revue de la DDL, sur des bases jetables du PostgreSQL local : `pytest -m "not demo"` inclut
 les tests d'intégration. Résultat : 22 échecs, non retenu comme validation ; le rôle de grappe `tia_sources` a
-probablement été créé (vérification par la coordination).** La version actuelle n'a jamais été exécutée : accord de la
-coordination sur la DDL et la matrice d'abord, créneau ensuite. Première revue de la DDL le 2026-12-12 : six
-corrections demandées, intégrées ci-dessous ; approbation finale attendue. Numéro provisoire 0011 (file du 2026-12-08 : 0009 chantier
+probablement été créé (vérification par la coordination).** La version actuelle n'a jamais été exécutée. Après six
+corrections, la DDL et la matrice de droits sont **acceptées par la coordination le 2026-12-12 (`ba790ce`), pour une
+exécution sur des bases jetables seulement** : ce n'est ni une preuve, ni un accord pour fusionner ou toucher
+`traderia_dev` ; les deux attendent les résultats PostgreSQL. Numéro provisoire 0011 (file du 2026-12-08 : 0009 chantier
 4, 0010 chantier 2) ; le numéro définitif est fixé à l'arrivée sur `main`.
 Développement contre la tête de `main` (aujourd'hui `0008`).
 
@@ -87,10 +88,23 @@ le rôle **et les valeurs que l'instruction vient d'insérer**. Retirer le droit
 sont écrites une seule fois (`RULES`, `REQUIRED`) et servent deux fois : déclencheur `c_rules`
 (`tia.check_source_rules`), qui refuse en ne citant que le nom de la règle, puis contraintes `CHECK` et `NOT NULL`,
 second verrou. Limite : une violation d'unicité cite la clé (`source_id`, `external_ref`), donc la référence donnée par
-le fournisseur, jamais le titre, le corps ni l'adresse. Condition de la coordination : le dépôt
-PostgreSQL traduit toute erreur de la base en erreur typée, sans détail ni cause (`from None`), avec un test ; et le
-gestionnaire remplace par son empreinte toute référence qui peut porter un jeton (`?`, `#`, `@`) ou dépasse 300
-caractères (`adapter.safe_external_ref`).
+le fournisseur, jamais le titre, le corps ni l'adresse. `PgQuarantineStore` traduit toute erreur de la base en erreur typée
+(code SQLSTATE et nom de règle seulement), levée hors du bloc `except` : ni cause, ni contexte. Le gestionnaire remplace
+par son empreinte toute référence qui peut porter un jeton (`?`, `#`, `@`) ou dépasse 300 caractères
+(`adapter.safe_external_ref`).
+
+### Magasin et lecteur (`sources/pg_store.py`, `sources/pg_reader.py`)
+
+- Une réponse = une transaction : un contenu refusé annule toute la réponse. Le magasin en mémoire fait de même.
+- Deux collecteurs sur une même référence : l'index unique tranche. Le perdant reçoit `QuarantineConflictError`, relit
+  la chaîne et retente **une fois**, sans nouvel appel à la source ; un second conflit arrête la collecte, sans secours.
+- Quarantaine injoignable : `QuarantineUnavailableError` remonte à l'appelant ; ce n'est pas une panne de la source.
+- Un caractère NUL refuse la réponse (gestionnaire et les deux magasins) : PostgreSQL ne sait pas le garder.
+- Le lecteur exige les usages voulus et retient tout contenu dont les droits ne les couvrent pas, à la collecte comme
+  aujourd'hui. Il rend `SourceReadUnavailableError` sur toute erreur, sans la citer.
+- Limites connues : sans référence externe, deux collecteurs simultanés peuvent enregistrer deux fois un même contenu ;
+  une horloge de service en avance sur la base fait refuser la réponse (`recorded_after_fetch`) ; une lecture charge
+  toutes les chaînes visibles du filtre.
 
 ### Ajout seul
 
@@ -119,9 +133,9 @@ visible. Même mécanisme que la 0006 :
 prend dans l'ordre inverse (inventaire des fonctions qui prennent une barrière, comme le test d'ordre des verrous de
 la 0008).
 
-Marge des lecteurs : constante nommée `SOURCES_VISIBILITY_MARGIN`, égale à `core.ports.VISIBILITY_MARGIN` (5 s, test
-d'égalité). Justification, identique à la 0006 : la barrière prouve la visibilité de tout ce qui est marqué avant
-`L` ; la marge absorbe en plus l'écart entre l'horloge du service et celle de la base, sans être la preuve.
+Marge des lecteurs : `PgQuarantineReader` emploie directement `core.ports.VISIBILITY_MARGIN` (5 s), sans seconde
+constante. Justification, identique à la 0006 : la barrière prouve la visibilité de tout ce qui est marqué avant `L` ;
+la marge absorbe en plus l'écart entre l'horloge du service et celle de la base, sans être la preuve.
 
 Limite du corps : 100 000 caractères (contrat `ItemText`) **et** 400 000 octets. Un caractère UTF-8 tient en 4 octets
 au plus, donc la limite d'octets découle de la première ; elle est écrite quand même pour borner le stockage si le
@@ -233,7 +247,8 @@ déjà vu par un lecteur).
 
 ## Tests (`tests/integration/test_source_quarantine.py`, créneau demandé à chaque exécution)
 
-Écrits, non validés. L'équivalence avec `QuarantineStore` attend le dépôt PostgreSQL et n'est pas écrite.
+Écrits, non validés. L'équivalence est écrite : `tests/quarantine_scenarios.py` rejoue les mêmes scénarios contre
+`QuarantineStore` (hors ligne) et `PgQuarantineStore` (`tests/integration/test_sources_pg_quarantine.py`).
 
 - Messages d'erreur : aucun ne contient le titre, le corps ou l'URL du contenu refusé (test sur chaque refus).
 - Parité : mêmes cas limites acceptés et refusés par le contrat et par la table (`tests/source_item_cases.py`).

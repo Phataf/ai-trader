@@ -1,9 +1,9 @@
 """Quarantaine persistante des sources externes (chantier 3, ADR 0038 § 5 ; numéro provisoire).
 
-DDL non approuvée à ce jour ; proposition revue par la coordination le 2026-12-08
-(``docs/reports/2026-12-08-chantier-3-proposition-0011.md``) ; rôle
-``tia_sources`` accordé en principe par le propriétaire le 2026-12-08, sous réserve de la revue de cette DDL et de sa
-matrice de droits.
+DDL et matrice de droits acceptées par la coordination le 2026-12-12 pour une exécution sur des bases jetables
+seulement : ce n'est ni une preuve, ni un accord pour fusionner ou toucher ``traderia_dev``, qui attendent les résultats
+PostgreSQL (``docs/reports/2026-12-08-chantier-3-proposition-0011.md``). Rôle ``tia_sources`` accordé en principe par le
+propriétaire le 2026-12-08.
 
 - ``tia.source_items`` : contenus collectés, en ajout seul, données non fiables. Les contraintes refusent ce que
   ``traderia.sources.store.QuarantineStore`` refuse : contenu sans droit de conservation, origine XM, révision

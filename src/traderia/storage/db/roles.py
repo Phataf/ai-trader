@@ -370,7 +370,8 @@ QUEUE_SUMMARY_COLUMNS: Final[tuple[str, ...]] = (
 )
 
 # --- quarantaine persistante des sources (migration 0011 provisoire, chantier 3 ; ADR 0038 § 5) ----------------------
-# Constantes propres à la 0011 (les précédentes restent figées). Proposition revue le 2026-12-08, DDL à approuver :
+# Constantes propres à la 0011 (les précédentes restent figées). DDL acceptée par la coordination le
+# 2026-12-12 pour des bases jetables seulement, ni fusion ni traderia_dev avant les résultats PostgreSQL :
 # docs/reports/2026-12-08-chantier-3-proposition-0011.md.
 SOURCE_TABLES: Final[tuple[str, ...]] = ("source_items", "source_item_visibility")  # ordre de création
 # ``tia_ui`` n'est pas lecteur : SQL ne connaît pas le droit ``DISPLAY`` ; il viendra avec le jalon 4.x qui en a besoin.

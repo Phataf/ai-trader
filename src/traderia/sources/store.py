@@ -10,18 +10,38 @@ Le magasin refuse (ADR 0038 § 2 et § 5) :
   autre type ou d'une autre provenance (une simulation ne masque jamais une donnée réelle), ou qui n'est pas la
   révision n-1 ;
 - une branche : deux révisions qui succèdent au même contenu ;
-- une seconde chaîne pour une référence externe qui en a déjà une.
-La table persistante (migration 0011, numéro provisoire) appliquera les mêmes refus.
+- une seconde chaîne pour une référence externe qui en a déjà une ;
+- un caractère NUL dans un texte, que PostgreSQL ne sait pas garder : refusé, jamais retiré en silence.
+Les contenus d'une même réponse sont enregistrés tous ou aucun (``put_batch``). ``PgQuarantineStore`` applique les
+mêmes refus dans la base (migration 0011, numéro provisoire).
 """
 
 from __future__ import annotations
 
 import threading
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Final, Protocol
 from uuid import UUID
 
+from traderia.core.contracts.enums import DataOrigin
 from traderia.core.contracts.sources import SourceItem, SourceKind
+
+NUL: Final = "\x00"
+
+
+def holds_nul(texts: Iterable[str | None]) -> bool:
+    return any(t is not None and NUL in t for t in texts)
+
+
+def check_storable(item: SourceItem) -> None:
+    """Refus communs aux deux magasins, avant toute écriture ; le motif ne cite jamais le contenu."""
+    texts = (item.title, item.body, item.external_ref, item.url, item.language, *item.symbols)
+    if holds_nul((*texts, item.rights.evidence, item.rights.terms_url)):
+        raise QuarantineRefusedError("un texte contient un caractère NUL")
+    if not item.rights.storage:
+        raise QuarantineRefusedError("droit de conservation non établi")
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +55,42 @@ class QuarantineRefusedError(ValueError):
     """Écriture refusée par la quarantaine : le motif ne cite jamais le contenu."""
 
 
+class QuarantineConflictError(QuarantineRefusedError):
+    """Un autre contenu occupe déjà cette place (référence, révision suivante, identifiant), le plus souvent parce
+    qu'un autre collecteur vient d'écrire. L'appelant relit la chaîne avant toute nouvelle tentative."""
+
+
+class QuarantineUnavailableError(RuntimeError):
+    """Quarantaine injoignable, ou réponse non prouvée : rien n'est tenu pour enregistré. Ce n'est pas une panne de la
+    source : aucun secours n'est appelé."""
+
+
+class ChainHead(Protocol):
+    """Ce que le collecteur relit de la dernière révision d'une référence : jamais son titre, son corps ni son adresse
+    (``tia_sources`` n'a pas le droit de les lire)."""
+
+    @property
+    def item_id(self) -> UUID: ...
+    @property
+    def revision(self) -> int: ...
+    @property
+    def data_origin(self) -> DataOrigin: ...
+    @property
+    def content_sha256(self) -> str: ...
+
+
+class QuarantineWriter(Protocol):
+    """Ce dont le gestionnaire de sources a besoin : relire la tête d'une chaîne, dédupliquer, écrire une réponse."""
+
+    def latest_for(self, source_id: str, external_ref: str) -> ChainHead | None: ...
+
+    def contains(self, source_id: str, content_sha256: str) -> bool: ...
+
+    def put_batch(self, items: Sequence[SourceItem], recorded_at: datetime) -> None:
+        """Enregistre tous les contenus d'une réponse, ou aucun."""
+        ...
+
+
 class QuarantineStore:
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -46,26 +102,44 @@ class QuarantineStore:
 
     def put(self, item: SourceItem, recorded_at: datetime) -> StoredItem:
         with self._lock:
-            if item.item_id in self._by_id:
-                raise QuarantineRefusedError("contenu déjà enregistré")
-            if not item.rights.storage:
-                raise QuarantineRefusedError("droit de conservation non établi")
-            if recorded_at < item.fetched_at:
-                raise QuarantineRefusedError("un contenu n'est pas enregistré avant sa collecte")
-            chain_id = item.item_id
-            if item.supersedes is not None:
-                chain_id = self._check_succession(item, item.supersedes)
-            elif item.external_ref is not None and (item.source_id, item.external_ref) in self._latest_by_ref:
-                raise QuarantineRefusedError("cette référence a déjà une chaîne : un nouveau contenu lui succède")
-            row = StoredItem(item, recorded_at, chain_id)
-            self._rows.append(row)
-            self._by_id[item.item_id] = row
-            if item.supersedes is not None:
-                self._superseded.add(item.supersedes)
-            self._hashes.add((item.source_id, item.content_sha256))
-            if item.external_ref is not None:
-                self._latest_by_ref[(item.source_id, item.external_ref)] = row
-            return row
+            return self._put(item, recorded_at)
+
+    def put_batch(self, items: Sequence[SourceItem], recorded_at: datetime) -> None:
+        with self._lock:
+            before = (
+                list(self._rows),
+                dict(self._by_id),
+                dict(self._latest_by_ref),
+                set(self._hashes),
+                set(self._superseded),
+            )
+            try:
+                for item in items:
+                    self._put(item, recorded_at)
+            except BaseException:
+                self._rows, self._by_id, self._latest_by_ref, self._hashes, self._superseded = before
+                raise
+
+    def _put(self, item: SourceItem, recorded_at: datetime) -> StoredItem:
+        check_storable(item)
+        if item.item_id in self._by_id:
+            raise QuarantineConflictError("contenu déjà enregistré")
+        if recorded_at < item.fetched_at:
+            raise QuarantineRefusedError("un contenu n'est pas enregistré avant sa collecte")
+        chain_id = item.item_id
+        if item.supersedes is not None:
+            chain_id = self._check_succession(item, item.supersedes)
+        elif item.external_ref is not None and (item.source_id, item.external_ref) in self._latest_by_ref:
+            raise QuarantineConflictError("cette référence a déjà une chaîne : un nouveau contenu lui succède")
+        row = StoredItem(item, recorded_at, chain_id)
+        self._rows.append(row)
+        self._by_id[item.item_id] = row
+        if item.supersedes is not None:
+            self._superseded.add(item.supersedes)
+        self._hashes.add((item.source_id, item.content_sha256))
+        if item.external_ref is not None:
+            self._latest_by_ref[(item.source_id, item.external_ref)] = row
+        return row
 
     def _check_succession(self, item: SourceItem, supersedes: UUID) -> UUID:
         previous = self._by_id.get(supersedes)
@@ -81,7 +155,7 @@ class QuarantineStore:
         if p.revision + 1 != item.revision:
             raise QuarantineRefusedError("les révisions se suivent")
         if supersedes in self._superseded:
-            raise QuarantineRefusedError("ce contenu a déjà une révision suivante : pas de branche")
+            raise QuarantineConflictError("ce contenu a déjà une révision suivante : pas de branche")
         return previous.chain_id
 
     def latest_for(self, source_id: str, external_ref: str) -> SourceItem | None:
