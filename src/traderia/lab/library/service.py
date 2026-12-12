@@ -20,6 +20,7 @@ from traderia.core.ports import Clock
 from traderia.core.status_journal import VerifiedStatus
 from traderia.lab.registry.errors import LabRegistryError
 
+from .budget import BoundBudget, VariantBudgets
 from .rules import candidate_refusals, version_refusals
 
 
@@ -38,6 +39,8 @@ class LibraryRegistry(Protocol):
 
     def strategy_versions(self, strategy_id: str) -> list[StrategySpec]: ...
 
+    def family_strategies(self, family: str) -> list[StrategySpec]: ...
+
     def experiment_specs(self, experiment_ids: Iterable[UUID]) -> dict[UUID, ExperimentSpec]: ...
 
     def results(self, experiment_id: UUID) -> list[ExperimentResult]: ...
@@ -51,15 +54,31 @@ class LibraryRegistry(Protocol):
 
 class StrategyLibrary:
     def __init__(
-        self, registry: LibraryRegistry, clock: Clock, owner_public_keys: Mapping[str, Ed25519PublicKey]
+        self,
+        registry: LibraryRegistry,
+        clock: Clock,
+        owner_public_keys: Mapping[str, Ed25519PublicKey],
+        budgets: VariantBudgets,
     ) -> None:
         self._registry = registry
         self._clock = clock
         self._keys = owner_public_keys
+        self._budgets = budgets
+
+    def family_budget(self, family: str) -> tuple[BoundBudget, int]:
+        """Budget de la famille, celui en vigueur à sa première version, et nombre de versions déjà enregistrées,
+        toutes stratégies et tous statuts confondus."""
+        versions = self._registry.family_strategies(family)
+        start = min((s.created_at for s in versions), default=self._clock.now())
+        return self._budgets.at(start), len(versions)
 
     def register(self, spec: StrategySpec, reason: str) -> StrategyStatusChange:
-        """Enregistre une version figée et sa naissance ``DRAFT``."""
+        """Enregistre une version figée et sa naissance ``DRAFT``. Toute version consomme le budget de sa famille,
+        générée ou écrite à la main."""
         refusals = version_refusals(spec, self._registry.strategy_versions(spec.strategy_id))
+        bound, used = self.family_budget(spec.family)
+        if used >= bound.budget.max_variants_per_family:
+            refusals.append(f"budget épuisé : la famille {spec.family} compte déjà {used} variantes")
         if refusals:
             raise LibraryRefusedError(refusals)
         birth = StrategyStatusChange(

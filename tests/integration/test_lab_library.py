@@ -11,15 +11,16 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from tests.contract.test_lab_contracts import TEST, merged
-from tests.integration.test_lab_registry_rules import T0, Lab
+from tests.contract.test_lab_contracts import TEST, merged, spec_data
+from tests.integration.test_lab_registry_rules import T0, Lab, ref_of
 from tests.pg_support import PgTestDatabase
-from tests.unit.test_lab_library import JUSTIFIED, strategy
+from tests.unit.test_lab_library import JUSTIFIED, NOW, strategy
 from traderia.core.contracts.enums import ValidationStatus
-from traderia.core.contracts.lab import StrategyStatusChange
-from traderia.core.ports import FixedClock
-from traderia.lab.library import LibraryRefusedError, StrategyLibrary
+from traderia.core.contracts.lab import ExperimentSpec, StrategyStatusChange
+from traderia.core.ports import FixedClock, SystemClock
+from traderia.lab.library import LibraryRefusedError, StrategyLibrary, VariantGenerator, load_variant_budgets
 from traderia.lab.registry import LabRegistryError, PgLabRegistry
+from traderia.strategies import TREND_BREAKOUT
 
 pytestmark = pytest.mark.integration
 
@@ -28,6 +29,10 @@ pytestmark = pytest.mark.integration
 def world(pg_db: PgTestDatabase) -> Iterator[Lab]:
     with pg_db.child() as child:
         yield Lab(PgLabRegistry(child.as_role("tia_lab")))
+
+
+def library_of(world: Lab) -> StrategyLibrary:
+    return StrategyLibrary(world.registry, FixedClock(NOW), {}, load_variant_budgets())
 
 
 def birth(**over: Any) -> StrategyStatusChange:
@@ -46,10 +51,12 @@ def birth(**over: Any) -> StrategyStatusChange:
 
 
 def test_library_round_trip_on_the_database(world: Lab) -> None:
-    library = StrategyLibrary(world.registry, FixedClock(T0), {})
-    spec = strategy(created_at=T0)
+    library = library_of(world)
+    spec = strategy()
     library.register(spec, "première version")
     assert [s.version for s in world.registry.strategy_versions("trend-breakout")] == ["1.0.0"]
+    assert world.registry.family_strategies("trend-breakout") == [spec]
+    assert world.registry.family_strategies("other-family") == []
     assert library.status("trend-breakout", "1.0.0").status is ValidationStatus.DRAFT
     with pytest.raises(IntegrityError):  # clé primaire : une version est figée, même hors de la bibliothèque
         world.registry.register_strategy(spec, birth())
@@ -75,7 +82,7 @@ def test_library_round_trip_on_the_database(world: Lab) -> None:
 
 
 def test_a_birth_must_match_its_version(world: Lab) -> None:
-    spec = strategy(created_at=T0)
+    spec = strategy()
     with pytest.raises(LabRegistryError, match="cette version"):
         world.registry.register_strategy(spec, birth(version="1.0.1"))
     with pytest.raises(LabRegistryError, match="cette version"):
@@ -85,4 +92,35 @@ def test_a_birth_must_match_its_version(world: Lab) -> None:
         )
     assert world.registry.strategy_versions("trend-breakout") == []
     with pytest.raises(LibraryRefusedError, match="inconnue"):
-        StrategyLibrary(world.registry, FixedClock(T0), {}).retire("trend-breakout", "1.0.0", "inconnue")
+        library_of(world).retire("trend-breakout", "1.0.0", "inconnue")
+
+
+def test_variants_are_preregistered_on_the_database(world: Lab) -> None:
+    clock = SystemClock()  # une expérience s'enregistre à l'heure courante (migration 0010)
+    library = StrategyLibrary(world.registry, clock, {}, load_variant_budgets())
+    base = TREND_BREAKOUT.specification(version="1.0.0", created_at=clock.now())
+    library.register(base, "version de base")
+    template = ExperimentSpec.model_validate(
+        spec_data(
+            datasets=(ref_of(world.data),),
+            registered_at=clock.now(),
+            strategy_id=base.strategy_id,
+            strategy_version=base.version,
+            family=base.family,
+            purpose="EXPLORATORY",
+            primary_test=merged(TEST, correction="BENJAMINI_HOCHBERG"),
+            futility_rule="none",
+        )
+    )
+    generator = VariantGenerator(library, world.registry, clock)
+    with pytest.raises(LibraryRefusedError, match="24 au plus"):
+        generator.preregister(template, total=25)
+    assert len(world.registry.family_strategies(base.family)) == 1
+    registered = generator.preregister(template, total=4)
+    assert [e.strategy_version for e in registered] == ["1.0.0", "1.1.0", "1.2.0", "1.3.0"]
+    assert [s.version for s in world.registry.family_strategies(base.family)] == [
+        e.strategy_version for e in registered
+    ]
+    stored = world.registry.family_experiments(base.family)
+    assert {e.experiment_id for e in stored} == {e.experiment_id for e in registered}
+    assert generator.preregister(template, total=4) == ()  # relues de la base, elles sont reconnues

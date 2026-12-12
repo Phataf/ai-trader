@@ -77,3 +77,39 @@ produisent que des intentions.
 - Tests PostgreSQL seulement dans un créneau strict (commande exacte, échéance, libération explicite), sur bases
   jetables ; jamais `traderia_dev`.
 - Dépendances : aucune (bibliothèque standard).
+
+## 6. Avancement (2026-12-12, branche locale `lot2/jalon-2.5`, rien de publié)
+
+| Incrément | État | Preuve exécutée |
+| --- | --- | --- |
+| 1. Bibliothèque et statuts | fait | tests unitaires ; tests PostgreSQL écrits, **jamais exécutés** (créneau à demander) |
+| 2. Composants et stratégies | fait | tests unitaires, hors ligne |
+| 3. Variantes sous budget | fait | tests unitaires, hors ligne ; test PostgreSQL écrit, **jamais exécuté** |
+| 4. Parité FakeBroker | à faire avec le chantier 1 | - |
+| 5. Fixtures pour la 3.3 | à faire | - |
+
+Suite hors ligne sur la branche, le 2026-12-12 (`-m "not demo and not integration"`) : **2360 réussis, 1 ignoré**
+(`test_vault.py:37`), 0 échec ; ruff, mypy strict (357 fichiers) et lint-imports (12 contrats) propres. Ces résultats sont **techniques** : données fictives `SIMULATED`, aucun avantage de marché affirmé, aucune
+qualification.
+
+Choix faits à l'écriture :
+
+- **Liste fermée de composants** (`traderia.strategies.components`). Aucun composant ne gère une position, n'y ajoute
+  ou ne choisit une taille. Le livre lu par une stratégie se réduit à « ce symbole est-il exposé ? ».
+- **Une version ne s'exécute que si le code présent dit la même chose** que la version enregistrée (règles, composants,
+  domaine, famille). Sinon : refus, avant toute expérience.
+- **Décision à l'instant exact d'une clôture.** Une barre manquante ne fait pas rejouer la précédente. L'appelant du
+  parcours FakeBroker (incrément 4) fournira donc cet instant, pas l'heure murale.
+- **Provenance** : une intention de provenance autre que `SIMULATED` exige des barres de cette même provenance.
+- **Budget** : toute version enregistrée compte, écrite à la main ou générée, base et retirées comprises. La famille
+  garde le budget en vigueur à sa première version. Le plafond de 24 est aussi une borne du code.
+- **Ordre d'exploration** fixé par la configuration : l'appelant demande un nombre de variantes, jamais lesquelles.
+- **Aucune variante générée après une première lecture de données par la famille** (lecture stricte du § 3).
+
+Limites connues :
+
+- Le budget est appliqué en Python, pas par la base. Deux enregistrements manuels simultanés de versions différentes
+  pourraient le dépasser d'une unité ; deux générations simultanées, non (mêmes numéros de version, clé primaire). Les
+  statistiques comptent de toute façon tous les essais enregistrés. Une contrainte en base demanderait une migration.
+- La dépendance de `traderia.strategies` au seul noyau est vérifiée par un test unitaire ; un contrat `import-linter`
+  dédié serait à ajouter dans `pyproject.toml`, fichier commun, avec l'accord de la coordination.

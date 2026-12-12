@@ -438,6 +438,14 @@ class PgLabRegistry:
         )
         return [StrategySpec.model_validate_json(row.payload) for row in rows]
 
+    def family_strategies(self, family: str) -> list[StrategySpec]:
+        """Toutes les versions de la famille d'essais, retirées comprises, dans l'ordre d'enregistrement."""
+        rows = self._rows(
+            "SELECT payload FROM lab.strategies WHERE family = :f ORDER BY recorded_at, strategy_id, version",
+            {"f": family},
+        )
+        return [StrategySpec.model_validate_json(row.payload) for row in rows]
+
     def experiment_specs(self, experiment_ids: Iterable[UUID]) -> dict[UUID, ExperimentSpec]:
         """Spécifications enregistrées des expériences demandées (les inconnues sont absentes du résultat)."""
         ids = list(dict.fromkeys(experiment_ids))

@@ -6,6 +6,7 @@ tests d'intégration)."""
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from datetime import timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -17,8 +18,16 @@ from traderia.core.contracts.enums import ValidationStatus
 from traderia.core.contracts.lab import ExperimentResult, ExperimentSpec, StrategySpec, StrategyStatusChange
 from traderia.core.ports import FixedClock
 from traderia.core.status_journal import StatusAnomaly, VerifiedStatus
-from traderia.lab.library import LibraryRefusedError, LibraryRegistry, StrategyLibrary, candidate_refusals
+from traderia.lab.library import (
+    LibraryRefusedError,
+    LibraryRegistry,
+    StrategyLibrary,
+    candidate_refusals,
+    load_variant_budgets,
+)
 
+NOW = T0 + timedelta(days=3)
+"""Après l'adoption du budget de variantes (2026-12-08)."""
 JUSTIFIED = {"execution_prudence": "VERIFIED", "execution_costs": "PARTIALLY_DECLARED"}
 
 
@@ -38,6 +47,9 @@ class MemoryRegistry:
 
     def strategy_versions(self, strategy_id: str) -> list[StrategySpec]:
         return [s for s in self.versions if s.strategy_id == strategy_id]
+
+    def family_strategies(self, family: str) -> list[StrategySpec]:
+        return [s for s in self.versions if s.family == family]
 
     def experiment_specs(self, experiment_ids: Iterable[UUID]) -> dict[UUID, ExperimentSpec]:
         return {i: self.specs[i] for i in experiment_ids if i in self.specs}
@@ -73,7 +85,9 @@ class MemoryRegistry:
 
 
 def strategy(**changes: Any) -> StrategySpec:
-    data = strategy_data(strategy_id="trend-breakout", version="1.0.0", family="trend-breakout", parent_version=None)
+    data = strategy_data(
+        strategy_id="trend-breakout", version="1.0.0", family="trend-breakout", parent_version=None, created_at=NOW
+    )
     return StrategySpec.model_validate(merged(data, **changes))
 
 
@@ -106,7 +120,7 @@ def registry() -> MemoryRegistry:
 @pytest.fixture
 def library(registry: MemoryRegistry) -> StrategyLibrary:
     typed: LibraryRegistry = registry  # le double satisfait le protocole
-    return StrategyLibrary(typed, FixedClock(T0), {})
+    return StrategyLibrary(typed, FixedClock(NOW), {}, load_variant_budgets())
 
 
 # --- versions figées ----------------------------------------------------------------------------------------------
