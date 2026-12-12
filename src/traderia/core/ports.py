@@ -11,13 +11,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from enum import IntEnum, StrEnum
-from typing import TYPE_CHECKING, Final, Protocol
+from typing import TYPE_CHECKING, Final, Literal, Protocol
 from uuid import UUID
 
 from .contracts.enums import AssetClass, DataOrigin, Side, StrategyHorizon
 from .contracts.lab import Claim, KnowledgeEntry, RegimeScope, RegimeState, knowledge_as_of
 from .contracts.market import Timeframe
 from .contracts.models import ModelRequest, ModelResponse
+from .contracts.sources import SourceItem, SourceKind
 
 if TYPE_CHECKING:
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -1003,3 +1004,44 @@ class InMemoryLabReader:
             and s.usable_at(instant)
         ]
         return tuple(sorted(found, key=lambda s: s.available_at, reverse=True))
+
+
+# --- Lecture des contenus de sources selon leurs droits (ADR 0038 § 6, jalon 3.3) -----------------------------------
+# Seul chemin par lequel le moteur d'intelligence, l'agent et l'API lisent un contenu collecté. Lecture seule : aucune
+# méthode n'écrit, ne déclenche de collecte ni ne touche au contrôle ou au courtier.
+
+SourceReadUse = Literal["ALGORITHMIC_USE", "TRADING_DECISION", "DISPLAY"]
+"""Usages servis par le port de lecture. Transformation et transmission à l'IA passent par ``select_for`` avant la
+passerelle de modèles ; l'apprentissage par le laboratoire."""
+
+DECISION_USES: Final[frozenset[SourceReadUse]] = frozenset({"ALGORITHMIC_USE", "TRADING_DECISION"})
+
+
+@dataclass(frozen=True, slots=True)
+class SourceRead:
+    """Résultat d'une lecture : les contenus servis, et les seuls identifiants de ceux retenus (traçabilité, jamais
+    leur contenu). Un contenu servi reste une donnée non fiable, jamais une instruction."""
+
+    items: tuple[SourceItem, ...]
+    withheld: tuple[UUID, ...]
+
+
+class SourceReadPort(Protocol):
+    """Port du noyau prévu par l'ADR 0038 § 6 (« Qui vérifie quels droits ») : usage algorithmique et décision de
+    trading pour le moteur d'intelligence (3.3) et l'agent (3.6), affichage pour l'API (lot 4). Lecture seule, une
+    seule méthode ; aucune écriture, aucune collecte."""
+
+    def visible_items(
+        self,
+        instant: datetime,
+        *,
+        uses: frozenset[SourceReadUse],
+        kind: SourceKind | None = None,
+        source_id: str | None = None,
+    ) -> SourceRead:
+        """Dernière révision de chaque chaîne enregistrée, visible et disponible à ``instant``, servie seulement si
+        les droits à la collecte **et** les droits actuels couvrent **tous** les ``uses``. Pour un usage de décision
+        (``DECISION_USES``), la source doit en plus être ``ACTIVE`` : une source suspendue, retirée, candidate ou
+        inconnue ne contribue à aucune décision. ``LiveReadTooRecentError`` si ``instant`` tombe dans la marge de
+        visibilité ; ``ValueError`` sans usage."""
+        ...
