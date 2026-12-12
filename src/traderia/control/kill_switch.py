@@ -29,11 +29,13 @@ La restauration cohérente d'un état antérieur complet (journal, ancre et verr
 des points de contrôle extérieurs (ADR 0033, jalon 1.10).
 
 ``state`` n'attend le verrou du journal que ``STATE_READ_TIMEOUT`` secondes, puis répond sans lui. Les sorties et la
-gestion des stops ne consultent pas ce module. Un seul service possède l'arrêt d'urgence d'un poste.
+gestion des stops ne consultent pas ce module. Le service et la
+CLI peuvent agir en même temps : le journal et les fichiers arbitrent, jamais la mémoire d'un processus.
 """
 
 from __future__ import annotations
 
+import re
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -62,6 +64,15 @@ INITIALISED: Final = "kill_switch_initialised"
 ENGAGED: Final = "kill_switch_engaged"
 REARMED: Final = "kill_switch_rearmed"
 REASON_MAX: Final = 500
+CAUSE_PATTERN: Final = re.compile(r"[A-Z][A-Z0-9_]{2,39}")
+AUTOMATIC_ORIGINS: Final = frozenset(
+    {
+        KillSwitchOrigin.RISK_ENGINE,
+        KillSwitchOrigin.COMPLIANCE_ENGINE,
+        KillSwitchOrigin.CONNECTOR,
+        KillSwitchOrigin.WATCHDOG,
+    }
+)
 JOURNAL_ERRORS: Final = (ChainIntegrityError, OSError)  # LockTimeoutError est une OSError
 
 _log = structlog.get_logger(__name__)
@@ -232,6 +243,7 @@ class KillSwitch:
         self._memory = threading.Lock()
         self._files = threading.Lock()  # verrous : lecture puis écriture, sans attendre le journal
         self._syncing = threading.RLock()
+        self._triggering = threading.Lock()
         try:
             self._seen.update(self._history().stops)
         except JOURNAL_ERRORS as error:  # un journal abîmé n'empêche pas d'arrêter ; ``state`` refuse les entrées
@@ -323,6 +335,49 @@ class KillSwitch:
             _log.warning("kill_switch_engaged", level=command.level.value, origin=command.origin.value)
         return (*failures, *self.sync())
 
+    def trigger(
+        self,
+        *,
+        origin: KillSwitchOrigin,
+        cause: str,
+        level: KillSwitchLevel,
+        detail: str = "",
+        account_refs: tuple[str, ...] = (),
+    ) -> tuple[str, ...]:
+        """Arrêt automatique, sans répétition : rien de nouveau tant que l'arrêt de même origine, cause et niveau est
+        actif pour le compte. Toute autre cause ou tout autre niveau est un nouvel arrêt, à lever par son propre
+        document. Ce module ne décide d'aucune cause : celles qui arrêtent relèvent du propriétaire."""
+        if origin not in AUTOMATIC_ORIGINS:
+            raise ValueError("cette origine n'est pas un déclencheur automatique")
+        if CAUSE_PATTERN.fullmatch(cause) is None:
+            raise ValueError("la cause est un code en majuscules, par exemple TERMINAL_LOST")
+        tag = f"[{cause}]"
+        with self._triggering:
+            try:
+                history = _fold(self._quick_journal.read())
+            except JOURNAL_ERRORS:
+                history = None  # la mémoire suffit à ne pas répéter ; dans le doute, un arrêt de plus
+            same = [
+                stop
+                for stop in self._stops(history)
+                if stop.command.origin is origin
+                and stop.command.level is level
+                and stop.command.reason.split(" ", 1)[0] == tag
+            ]
+            accounts = account_refs or self._locks.accounts
+            missing = tuple(ref for ref in accounts if not any(stop.active(ref) for stop in same))
+            if not missing and accounts:
+                return ()
+            command = KillSwitchCommand(
+                command_id=uuid7(),
+                issued_at=self._clock.now(),
+                level=level,
+                origin=origin,
+                reason=f"{tag} {detail}"[:REASON_MAX],
+                account_refs=missing,
+            )
+            return self.engage(command)
+
     def _raise_lock(self, account: str, lock: Lock) -> None:
         try:
             current = self._locks.read(account)
@@ -357,10 +412,13 @@ class KillSwitch:
             for stop in pending:
                 self._pending.pop(stop.command.command_id, None)
 
-    def _journal_stop(self, stop: _Stop) -> None:
+    def _journal_stop(self, stop: _Stop, *, adopted_for: str | None = None) -> None:
         def build(records: Sequence[Record]) -> Mapping[str, Any]:
-            if stop.command.command_id in _fold(records).stops:
+            history = _fold(records)
+            if stop.command.command_id in history.stops:
                 raise _AlreadyJournaledError
+            if adopted_for is not None and _owners(history, adopted_for, stop.lock):
+                raise _AlreadyJournaledError  # un autre processus (CLI) a repris ce verrou entre-temps
             return {
                 "kind": ENGAGED,
                 "at": self._clock.now().isoformat(),
@@ -466,7 +524,7 @@ class KillSwitch:
             reason=f"verrou trouvé sur le poste : {lock.reason}"[:REASON_MAX],
             account_refs=(account,),
         )
-        self._journal_stop(_Stop(command, lock))
+        self._journal_stop(_Stop(command, lock), adopted_for=account)
         with self._memory:
             self._seen.add(command.command_id)
         _log.warning("kill_switch_lock_adopted", account_ref=account, level=lock.level.value, origin=lock.origin)

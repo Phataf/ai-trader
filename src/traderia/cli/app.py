@@ -341,3 +341,7 @@ app.add_typer(lab_app, name="lab")
 from traderia.cli.api import api_app  # noqa: E402 - API de lecture de l'interface (chantier 4, jalon 4.2)
 
 app.add_typer(api_app, name="api")
+
+from traderia.cli.kill_switch import kill_switch_app  # noqa: E402 - arrêt d'urgence (jalon 1.8)
+
+app.add_typer(kill_switch_app, name="kill-switch")
