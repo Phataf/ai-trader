@@ -153,36 +153,31 @@ lancée avec `/portable`, un seul terminal à la fois sur le poste.
 
 ### 4. Autres décisions en attente
 
-Décisions apparues le 2026-12-08 après-midi (rien n'est implémenté avant votre réponse ; lecture prudente appliquée en
-attendant, isolée pour pouvoir changer) :
+Décisions du propriétaire du 2026-12-08 soir (transmises aux chantiers) :
 
-- **Rôle PostgreSQL `tia_sources`** (migration 0011, chantier 3) : nouveau rôle d'écriture des sources externes,
-  séparé de `tia_exec` ; sans connexion par défaut, `INSERT` sur `source_items` seulement. Bloque l'écriture de 0011.
-- **Liste fermée `XM_DEMO`** (PR #34) : confirmer que la permission locale accordée dans la session du chantier 2
-  vient de vous.
-- **Publication** : PR #39 (proposition de calendrier) et #41 (preuve du mot de passe investisseur du compte A)
-  ouvertes sur le seul accord de la coordination ; les garder ou les fermer. Branches locales en attente de votre
-  feu vert : `lot3/integrite-autorisation`, `lot3/sources-lecture`, `lot1/jalon-1.6-cycles`.
-- **Plan du jalon 2.5** (`docs/lab/jalon-2.5-plan.md`, branche `lot2/jalon-2.5-plan`) : budget de 24 variantes par
-  famille, deux familles (cassure de tendance, retour à la moyenne intrajournalier), incréments 1 à 3 d'abord.
-- **Calendrier** (PR #39) : fenêtres d'annonces, seuils, fuseaux, critères de fiabilité et couverture déclarée de
-  l'export MT5 (une capture vide sans couverture = calendrier non fiable).
-- **Cycles** (chantier 1, local) :
-  - règle `risk.cycle.entries_suspended` (refus des entrées pendant une suspension de cycle, sorties jamais
-    touchées) : nouvelle règle de contrôle ;
-  - « cycle suivant » (`NEXT_CYCLE`, `WAIT_NEXT_PERIOD`) = prochaine fenêtre calendaire (lecture appliquée), jamais
-    un successeur numéroté après une fin anticipée ;
-  - budget global épuisé : seul un nouveau `mandate_id` rouvre les entrées (lecture appliquée) ; reprise après
-    limite de perte `OWNER` : nouvelle version du mandat (lecture appliquée) ou décision signée dédiée ;
-  - ADR 0042 (projet) : clôture d'un cycle sans écriture, `CycleClosure` v2, migration provisoire 0013.
-- **Plan des jalons 1.7 et 1.8** (`docs/reports/2026-12-08-plan-jalons-1.7-1.8.md`, branche locale
-  `lot1/plan-1.7-1.8`) : conditions cumulatives du premier ordre en démo (#40 fusionnée, lecture A faite, `FakeBroker`
-  de bout en bout vert, fraîcheur d'intégrité prouvée au 1.10, gardien chargé à l'empreinte conforme, votre feu vert
-  pour cet ordre précis) ; ordre recommandé : arrêt d'urgence et pont du gardien avant la passerelle ; avancer le
-  dépôt extérieur des points de contrôle (1.10), sans abonnement sans votre accord. Aucun code 1.7/1.8 avant votre
-  décision.
-- **ADR provisoires** : 0039 (décision de risque de gestion, acceptée en principe), 0040 (couverture dans le même
-  compte), 0041 (autorisation de dépense IA signée, chantier 3 ; modifie un contrat figé), 0042 (ci-dessus).
+- Validés en principe : rôle `tia_sources` dédié (privilèges minimaux, sous revue du DDL et de la matrice des droits) ;
+  ADR 0041 (autorisation de dépense IA signée ; budget IA à 0) ; ADR 0042 (clôture vide v2, sans réécriture) ; plan 2.5
+  (24 variantes au plus par famille, cassure de tendance et retour à la moyenne, incréments 1 à 3 puis parité et
+  visibilité) ; conditions du premier ordre en démo du plan 1.7/1.8 ; arrêt d'urgence et gardien d'abord, passerelle
+  ensuite, hors ligne ; avancement du 1.10 sans abonnement ; politique de calendrier à couverture explicite (couverture
+  absente ou inconnue = refus d'entrée ; seuils et nouveau contrat à soumettre avant gel).
+- Cycles : reprise au prochain intervalle calendaire ; suspension des entrées seulement, intégrée au Risk Engine après
+  formalisation (ADR) ; reprise `OWNER` par décision signée dédiée et anti-rejeu (d'ici là, aucune reprise) ; verrou
+  du budget global persistant, sans réinitialisation implicite.
+- `XM_DEMO` limité à `tests/unit/test_lab_validation_decision.py` confirmé ; règles de prudence de la PR n°34
+  approuvées et alignées dans `0010`.
+
+Encore à décider par le propriétaire :
+
+- **Publication** de branches locales, chacune par autorisation spécifique : correction de la formulation de la PR n°41
+  (`trade_allowed` faux = droits de négociation inactifs constatés, pas une preuve du mot de passe investisseur),
+  `lot3/integrite-autorisation`, `lot3/sources-lecture`, `lot4/sante-mobile`, `lot1/jalon-1.6-cycles`,
+  `lot1/plan-1.7-1.8`, `lot2/jalon-2.5-plan`.
+- ADR 0039 (finale), 0040 (projet non encore soumis : rien n'est interprété ni implémenté), 0041 et 0042 (textes finaux),
+  ADR de suspension des cycles et de reprise signée, seuils et contrat du calendrier : soumis avant tout changement de
+  contrat figé ou de règle de contrôle.
+- Droits minimaux de `tia_ui` (aujourd'hui lecture des 49 tables de `tia`) : migration de réduction à proposer.
+- Compte A : vos actions de la procédure ci-dessus, puis contrôle et feu vert borné.
 
 - Mode dégradé de la chaîne d'ordres (base indisponible) : à étudier aux jalons 1.6 et 1.7, limité aux opérations
   dont la réduction du risque est démontrable ; d'ici là, budget indisponible = aucun appel.

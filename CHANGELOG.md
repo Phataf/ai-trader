@@ -2,6 +2,12 @@
 
 ## [Non publié] — contrats v2 et décisions de statut signées
 
+- PR n°38 (jalon 4.2 : API de lecture locale, migration `0009`), n°37 (jalon 3.2-b), n°34 (jalon 2.4), n°36
+  (coordination), n°40 (jalon 1.6 partie 2 : commandes signées, anti-rejeu), n°39 (proposition de calendrier, non
+  fixée) et n°41 (arrêt sur `trade_allowed` vrai) fusionnées ; `main` = `67cfbe8`, CI verte.
+- `0009` appliquée à `traderia_dev` après sauvegarde restaurée et comparée ; décisions du propriétaire du
+  2026-12-08 soir (cycles, calendrier, plan 1.7/1.8, `tia_sources`, ADR 0041 et 0042 en principe, plan 2.5).
+
 - PR n°30 (coordination), n°31 (test de lecture bornée du compte A, non lancé), n°32 (ajustements 4.1, démarrage de
   Chrome durci), n°33 (migration `0008` : budgets d'IA, journal des appels) et n°35 (jalon 1.6 partie 1 : Risk
   Engine et Compliance Engine hors ligne) fusionnées ; `main` = `7198b5b`, CI verte.
