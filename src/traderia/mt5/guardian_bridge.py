@@ -58,6 +58,7 @@ FUTURE_SKEW: Final = timedelta(seconds=5)
 LEVEL_RANK: Final = {KillSwitchLevel.NONE: 0, KillSwitchLevel.PAUSE_ENTRIES: 1, KillSwitchLevel.CLOSE_ALL_AND_LOCK: 2}
 LOCK_ATTEMPTS: Final = 10
 ASIDE_SUFFIX: Final = ".aside"
+_RENAME_REFUSES_EXISTING: Final = sys.platform == "win32"  # ailleurs, ``os.rename`` écrase : lien physique
 ConnectorState = Literal["STARTING", "CONNECTED", "DEGRADED", "PAUSED", "STOPPING"]
 
 
@@ -202,10 +203,20 @@ class HeartbeatWriter:
         return heartbeat
 
 
+def _require_folder(files: GuardianFiles) -> None:
+    """Sans dossier commun, rien ne dit qu'aucun verrou n'est posé."""
+    if not files.directory.is_dir():
+        raise GuardianFileError("dossier commun du gardien disparu : verrou inconnu")
+
+
 def read_lock(files: GuardianFiles) -> LockFile | None:
     lock = _read(files.lock_path, LockFile)
-    if lock is not None:
-        _same_account(files, lock.login, "verrou")
+    if lock is None:
+        _require_folder(files)
+        return None
+    _same_account(files, lock.login, "verrou")
+    if lock.level is KillSwitchLevel.NONE:
+        raise GuardianFileError("verrou illisible : le niveau NONE n'existe pas dans ce fichier")
     return lock
 
 
@@ -280,15 +291,20 @@ def release_lock(
     _delete(aside)
 
 
+def _rename(source: Path, target: Path) -> None:
+    _replace(str(source), target)
+
+
 def _move_new(source: Path, target: Path, attempts: int = 20) -> bool:
     """Déplace sans jamais écraser : ``False`` si ``target`` existe. Reprises si un fichier est tenu (Windows)."""
     for attempt in range(attempts):
         try:
-            if sys.platform == "win32":
-                os.rename(source, target)  # échoue sur une cible existante
+            if _RENAME_REFUSES_EXISTING:
+                os.rename(source, target)
             else:
                 os.link(source, target)
-                os.unlink(source)
+                with suppress(OSError):  # le verrou est posé ; un nom resté en double est nettoyé ou repris plus tard
+                    os.unlink(source)
             return True
         except FileExistsError:
             return False
@@ -317,10 +333,12 @@ def _new_aside(files: GuardianFiles) -> Path:
 
 
 def _set_lock_aside(files: GuardianFiles) -> Path | None:
-    """Écarte le verrou en place, quel qu'il soit ; ``None`` s'il n'y en a plus."""
+    """Écarte le verrou en place, quel qu'il soit ; ``None`` s'il n'y en a plus. Un seul renommage, vers un nom neuf :
+    lier puis supprimer effacerait un verrou que le gardien écrirait entre les deux."""
     aside = _new_aside(files)
     try:
-        return aside if _move_new(files.lock_path, aside) else None
+        _rename(files.lock_path, aside)
+        return aside
     except FileNotFoundError:
         return None
     except OSError as error:
@@ -340,7 +358,7 @@ def _aside_lock(aside: Path) -> LockFile:
     login = int(aside.name.split("_")[1])
     try:
         lock = LockFile.model_validate_json(aside.read_bytes())
-        if lock.login == login:
+        if lock.login == login and lock.level is not KillSwitchLevel.NONE:
             return lock
         modified = aside.stat().st_mtime
     except ValidationError:
@@ -368,6 +386,7 @@ def _token(aside: Path) -> str:
 
 
 def _asides(files: GuardianFiles) -> list[Path]:
+    _require_folder(files)
     try:
         return sorted(files.directory.glob(f".{files.lock_path.name}.*{ASIDE_SUFFIX}"))
     except OSError as error:

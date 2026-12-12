@@ -33,6 +33,8 @@ class FileGuardian:
         self._broker = broker
         self._clock = clock
         self.held: LockFile | None = None
+        self._held_since: datetime | None = None
+        self._acknowledged = False  # le connecteur a publié un niveau au moins égal depuis la prise du verrou
         self._weaker_since: datetime | None = None
         self._beats: set[int] = set()
 
@@ -57,39 +59,53 @@ class FileGuardian:
                 self._broker.send(close(position.ticket, side, str(position.volume)))
 
     def _hold(self, lock: LockFile | None) -> None:
-        self.held = lock
         self._weaker_since = None
         self._beats.clear()
+        if lock != self.held:
+            self.held = lock
+            self._held_since = self._clock.now()
+            self._acknowledged = False
 
     def _follow_lock(self) -> None:
+        beat = self._read_beat()
+        held = self.held
+        if held is not None and beat is not None and self._held_since is not None:
+            fresh = beat.written_at_utc > self._held_since
+            self._acknowledged |= fresh and LEVEL_RANK[beat.kill_level] >= LEVEL_RANK[held.level]
         try:
             found = LockFile.model_validate_json(self._files.lock_path.read_bytes())
         except FileNotFoundError:
             found = None
         except (OSError, ValueError):
             return  # illisible : la mémoire tient
-        held = self.held
+        if found is not None and (found.level is KillSwitchLevel.NONE or found.login != self._files.login):
+            return  # hors protocole : comme illisible
         if held is None or (found is not None and LEVEL_RANK[found.level] >= LEVEL_RANK[held.level]):
             self._hold(found)
+            return
+        if not self._acknowledged:
+            self._rewrite(held)
             return
         now = self._clock.now()
         if self._weaker_since is None:
             self._weaker_since = now
-        self._count_confirmation(self._weaker_since, LEVEL_RANK[found.level] if found else 0)
+        if beat is not None and beat.written_at_utc > self._weaker_since:
+            if LEVEL_RANK[beat.kill_level] <= (LEVEL_RANK[found.level] if found else 0):
+                self._beats.add(beat.seq)
+            else:
+                self._beats.clear()
         if len(self._beats) >= CONFIRMING_BEATS:
             self._hold(found)
         elif now - self._weaker_since >= REWRITE_AFTER:
-            write_as_guardian(self._files, held)  # à l'identique : un verrou déjà levé reste reconnaissable
-            self._hold(held)
+            self._rewrite(held)
 
-    def _count_confirmation(self, weaker_since: datetime, found_rank: int) -> None:
+    def _rewrite(self, held: LockFile) -> None:
+        """À l'identique : un verrou déjà levé reste reconnaissable, il est publié puis levé de nouveau."""
+        write_as_guardian(self._files, held)
+        self._hold(held)
+
+    def _read_beat(self) -> Heartbeat | None:
         try:
-            beat = Heartbeat.model_validate_json(self._files.heartbeat_path.read_bytes())
+            return Heartbeat.model_validate_json(self._files.heartbeat_path.read_bytes())
         except (OSError, ValueError):
-            return
-        if beat.written_at_utc <= weaker_since:
-            return
-        if LEVEL_RANK[beat.kill_level] <= found_rank:
-            self._beats.add(beat.seq)
-        else:
-            self._beats.clear()
+            return None

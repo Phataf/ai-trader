@@ -10,7 +10,6 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from traderia.control.kill_switch import Lock, LockError
 from traderia.core.contracts import LockFile, SignedEnvelope
-from traderia.core.contracts.enums import KillSwitchLevel
 from traderia.mt5.guardian_bridge import (
     GuardianFileError,
     GuardianFiles,
@@ -51,7 +50,7 @@ class GuardianLocks:
     def read(self, account_ref: str) -> Lock | None:
         with _errors():
             lock = read_lock(self._files[account_ref])
-        if lock is None or lock.level is KillSwitchLevel.NONE:
+        if lock is None:
             return None
         return Lock(lock.level, lock.since_utc, lock.origin, lock.reason)
 

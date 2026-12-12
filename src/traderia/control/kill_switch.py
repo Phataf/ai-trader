@@ -367,7 +367,9 @@ class KillSwitch:
             accounts = account_refs or self._locks.accounts
             missing = tuple(ref for ref in accounts if not any(stop.active(ref) for stop in same))
             if not missing and accounts:
-                return ()
+                return self.sync()  # rien de nouveau à demander, mais dire ce qui n'est pas encore en place
+            if not account_refs and missing == accounts:
+                missing = ()  # « tous » reste « tous », compte ajouté plus tard compris
             command = KillSwitchCommand(
                 command_id=uuid7(),
                 issued_at=self._clock.now(),
