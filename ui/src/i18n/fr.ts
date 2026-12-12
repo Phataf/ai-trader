@@ -208,8 +208,21 @@ export const fr = {
     priorities: "À surveiller en premier",
     noGap: (at: string) =>
       `Aucun écart dans les données lues à ${at}. Ce n'est pas une preuve de bon fonctionnement global.`,
+    allFailed: (failure: string) =>
+      `Aucune des quatre lectures de l'API locale n'a abouti (${failure}). Chaque section reste marquée indisponible ; rien n'est remplacé par une maquette ni par zéro.`,
+    summary: {
+      services: (running: number, total: number) => `${running} en marche sur ${total}`,
+      notDeployed: (n: number) => `${n} non déployé${n > 1 ? "s" : ""}`,
+      chains: (verified: number, total: number) =>
+        `${verified} vérifiée${verified > 1 ? "s" : ""} sur ${total}`,
+      queues: (ready: number, dead: number) =>
+        `${ready} prêt${ready > 1 ? "s" : ""} · ${dead} en lettres mortes`,
+      accounts: (fresh: number, total: number) =>
+        `${fresh} photographie${fresh > 1 ? "s" : ""} à jour sur ${total}`,
+    },
     issue: {
       api: (what: string) => `Lecture impossible : ${what}`,
+      notDeployed: (names: string) => `Services non déployés (aucun état enregistré) : ${names}`,
       database: "Base de données indisponible pour l'API",
       environment: "Type d'environnement non lu",
       service: (name: string, state: string) => `${name} : ${state}`,
@@ -240,6 +253,7 @@ export const fr = {
       tia_agent: "AI Trader",
       tia_lab: "Laboratoire",
       tia_ops: "Exploitation",
+      tia_models: "Passerelle de modèles",
     } as Record<string, string>,
     reported: "État déclaré",
     reportedStatus: {

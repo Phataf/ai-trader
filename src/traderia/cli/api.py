@@ -25,7 +25,14 @@ from sqlalchemy.exc import SQLAlchemyError
 from traderia.api.accounts import DEFAULT_ACCOUNTS_PATH, load_declared_accounts
 from traderia.api.app import create_app
 from traderia.api.read import PgReadRepository
-from traderia.api.serve import DEFAULT_HOST, DEFAULT_PORT, ApiServeRefusedError, ServePlan, plan_serve
+from traderia.api.serve import (
+    DEFAULT_HOST,
+    DEFAULT_PORT,
+    ApiServeRefusedError,
+    ServePlan,
+    check_secret_strength,
+    plan_serve,
+)
 from traderia.api.views import Assembler
 from traderia.config.loading import ConfigError
 from traderia.core.ports import CheckedClock, SystemClock
@@ -68,8 +75,10 @@ def connect(plan: ServePlan, settings: Path, store: str, directory: Path) -> Eng
     secrets = open_secret_store(store, directory)[1]  # type: ignore[arg-type]
     scrubber = configure_logging(service="tia-ui-api")
     password = role_password(secrets, plan.role)
-    if password and len(password) >= 6:
-        scrubber.register(password)
+    if password is None:
+        raise ApiServeRefusedError(f"aucun coffre : le secret de {plan.role} est obligatoire")
+    check_secret_strength(password)  # généré, long et varié ; sinon aucun démarrage
+    scrubber.register(password)  # défense en plus : la valeur n'entre déjà dans aucun message
     return make_engine(db_settings, plan.role, secrets)
 
 

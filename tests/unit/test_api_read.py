@@ -8,8 +8,11 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
+from sqlalchemy import Engine
+from sqlalchemy.exc import OperationalError
 
 from traderia.api import read as r
 from traderia.api.accounts import DeclaredAccounts, load_declared_accounts
@@ -294,3 +297,31 @@ def test_declared_accounts_absent_or_invalid(tmp_path: Path) -> None:
     bad = tmp_path / "bad.yaml"
     bad.write_text("accounts:\n  - account_ref: NOT-VALID\n    mode: DEMO\n", encoding="utf-8")
     assert load_declared_accounts(bad).availability is Availability.UNAVAILABLE
+
+
+class _LeakyDriverError(Exception):
+    """Erreur de pilote dont le texte cite l'URL de connexion complète, secret compris."""
+
+    sqlstate = "08001"
+
+
+def test_a_driver_error_quoting_the_secret_leaves_only_its_class_and_sqlstate() -> None:
+    """Non-divulgation indépendante de la longueur du secret : l'erreur de lecture ne garde aucun texte du pilote."""
+    secret = "x"  # même un secret d'un caractère, que le filtre des journaux ne saurait pas masquer
+    url = f"postgresql+psycopg://tia_ui:{secret}@127.0.0.1:5434/traderia_dev"
+
+    class FailingEngine:
+        def connect(self) -> Any:
+            raise OperationalError(f"connection to {url} failed", None, _LeakyDriverError(url))
+
+    repository = r.PgReadRepository(cast("Engine", FailingEngine()))
+    with pytest.raises(r.ReadUnavailableError) as failed:
+        repository.services()
+    error = failed.value
+    assert (error.kind, error.sqlstate) == ("OperationalError", "08001")
+    for text in (str(error), repr(error), str(error.args)):
+        assert url not in text
+        assert "tia_ui:" not in text
+        assert "traderia_dev" not in text
+    assert error.__cause__ is None  # ``from None`` : la chaîne d'exceptions ne transporte pas l'erreur d'origine
+    assert error.__suppress_context__
