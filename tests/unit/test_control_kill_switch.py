@@ -379,19 +379,22 @@ def test_a_guardian_lock_written_at_any_moment_is_neither_lowered_nor_forgotten(
     if rename_refuses_existing and sys.platform != "win32":
         pytest.skip("os.rename écrase hors Windows")
     monkeypatch.setattr(bridge_module, "_RENAME_REFUSES_EXISTING", rename_refuses_existing)
-    original = bridge_module._move_new
     calls = 0
     last: LockFile | None = None
 
-    def interleaved(source: Path, target: Path) -> bool:
-        nonlocal calls, last
-        calls += 1
-        if calls in moments:
-            bench.clock.advance(1)
-            last = bench.guardian_lock(A)
-        return original(source, target)
+    def interleave(original: Any) -> Any:
+        def interleaved(source: Path, target: Path) -> Any:
+            nonlocal calls, last
+            calls += 1
+            if calls in moments:
+                bench.clock.advance(1)
+                last = bench.guardian_lock(A)
+            return original(source, target)
 
-    monkeypatch.setattr(bridge_module, "_move_new", interleaved)
+        return interleaved
+
+    for name in ("_move_new", "_rename"):
+        monkeypatch.setattr(bridge_module, name, interleave(getattr(bridge_module, name)))
     scenario(bench)
     if 1 in moments:
         assert last is not None
@@ -633,6 +636,28 @@ def test_a_trigger_fires_again_after_its_stop_is_lifted(bench: Bench) -> None:
     trip(bench)
     (second,) = bench.switch.active_stops(A)
     assert second.command_id != first.command_id
+
+
+def test_a_repeated_trigger_still_reports_a_lock_out_of_place(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_: object) -> None:
+        raise PermissionError("cible tenue")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(bridge_module, "_move_new", broken)
+        assert trip(bench)
+        assert trip(bench)  # déjà demandé, toujours pas en place : ne pas annoncer que tout va bien
+    assert trip(bench) == ()
+    assert bench.lock_level() is PAUSE
+    assert len(bench.switch.active_stops(A)) == 1
+
+
+def test_a_trigger_for_everyone_covers_an_account_added_later(bench: Bench) -> None:
+    trip(bench)
+    (stop,) = bench.switch.active_stops(A)
+    assert stop.account_refs == ()
+    bench.files["xm-demo-c"] = GuardianFiles(bench.common, 51234569)
+    bench.restart()
+    assert bench.level("xm-demo-c") is PAUSE
 
 
 def test_an_owner_stop_never_silences_a_trigger(bench: Bench) -> None:

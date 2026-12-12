@@ -26,6 +26,7 @@ from traderia.core.signing import seal
 from traderia.mt5.fake_broker import FakeBroker
 from traderia.mt5.guardian_bridge import GuardianFiles, HeartbeatWriter, read_lock
 from traderia.mt5.guardian_locks import GuardianLocks
+from traderia.mt5.guardian_loop import GuardianLoop
 
 A = "xm-demo-a"
 OWNER = Ed25519PrivateKey.generate()
@@ -98,15 +99,15 @@ class Desk:
         initialise_journal(journal, self.clock)
         self.switch = KillSwitch(journal, GuardianLocks({A: self.files}, KEYS), self.clock)
         self.writer = HeartbeatWriter(self.files, self.clock)
+        self.loop = GuardianLoop(
+            switch=self.switch, writers={A: self.writer}, connector_state=lambda _: "CONNECTED", clock=self.clock
+        )
 
     def run(self, seconds: int, *, connector: bool = True) -> None:
-        for second in range(seconds):
+        for _ in range(seconds):
             self.clock.advance(1)
-            if connector and second % 5 == 0:
-                self.switch.sync()
-                state = self.switch.state(A)
-                assert state is not None
-                self.writer.beat("CONNECTED", state.level)
+            if connector:
+                assert self.loop.tick() == ()
             self.guardian.tick()
 
     def rearm(self) -> None:
@@ -140,6 +141,76 @@ def test_the_guardian_rewrites_its_lock_when_it_is_weakened(tmp_path: Path) -> N
     write_as_guardian(desk.files, lock.model_copy(update={"level": KillSwitchLevel.PAUSE_ENTRIES}))
     desk.run(16, connector=False)
     assert read_lock(desk.files) == lock
+
+
+def test_a_lock_erased_before_the_connector_saw_it_is_rewritten_at_once(tmp_path: Path) -> None:
+    """Les battements disent NONE de bonne foi : sans accusé de réception, ils ne confirment rien."""
+    desk = Desk(tmp_path)
+    desk.run(6)
+    lock = desk.guardian.set_lock()
+    desk.files.lock_path.unlink()
+    desk.run(1, connector=False)
+    assert read_lock(desk.files) == lock
+    desk.run(40)
+    assert desk.guardian.held == lock
+    (stop,) = desk.switch.active_stops(A)
+    assert stop.origin is KillSwitchOrigin.GUARDIAN
+
+
+def test_beats_saying_none_never_release_an_unacknowledged_lock(tmp_path: Path) -> None:
+    desk = Desk(tmp_path)
+    lock = desk.guardian.set_lock()
+    for _ in range(10):
+        desk.files.lock_path.unlink(missing_ok=True)
+        desk.clock.advance(5)
+        desk.writer.beat("CONNECTED", KillSwitchLevel.NONE)
+        desk.guardian.tick()
+    assert desk.guardian.held == lock
+    assert read_lock(desk.files) == lock
+
+
+def test_a_lock_lifted_before_its_acknowledgement_is_published_then_released(tmp_path: Path) -> None:
+    desk = Desk(tmp_path)
+    desk.guardian.set_lock()
+    desk.switch.sync()
+    desk.rearm()  # avant tout battement
+    assert read_lock(desk.files) is None
+    desk.run(30)
+    assert desk.guardian.held is None
+    assert read_lock(desk.files) is None
+    assert desk.switch.active_stops(A) == ()
+
+
+def test_a_connector_stop_lifted_is_followed_too(tmp_path: Path) -> None:
+    desk = Desk(tmp_path)
+    desk.switch.engage(command(KillSwitchLevel.CLOSE_ALL_AND_LOCK))
+    desk.run(6)
+    desk.rearm()
+    desk.run(20)
+    assert desk.guardian.held is None
+    assert desk.switch.active_stops(A) == ()
+
+
+def test_a_new_event_needs_its_own_acknowledgement(tmp_path: Path) -> None:
+    desk = Desk(tmp_path)
+    desk.guardian.set_lock()
+    desk.run(6)
+    later = desk.guardian.set_lock("autre motif")
+    desk.files.lock_path.unlink()
+    desk.run(1, connector=False)
+    assert read_lock(desk.files) == later
+
+
+def test_a_lock_file_saying_none_never_releases(tmp_path: Path) -> None:
+    desk = Desk(tmp_path)
+    lock = desk.guardian.set_lock()
+    desk.run(6)
+    write_as_guardian(desk.files, lock.model_copy(update={"level": KillSwitchLevel.NONE}))
+    for _ in range(4):
+        desk.clock.advance(5)
+        desk.writer.beat("CONNECTED", KillSwitchLevel.NONE)
+        desk.guardian.tick()
+    assert desk.guardian.held == lock
 
 
 def test_an_old_heartbeat_never_confirms_a_release(tmp_path: Path) -> None:

@@ -256,14 +256,19 @@ def test_a_lock_is_not_released_without_a_matching_signature(files: GuardianFile
 
 def guardian_writes_before(monkeypatch: pytest.MonkeyPatch, files: GuardianFiles, value: LockFile) -> None:
     """Le gardien pose ``value`` juste avant le prochain déplacement de fichier du pont."""
-    original = bridge._move_new
+    originals = {name: getattr(bridge, name) for name in ("_move_new", "_rename")}
 
-    def guardian_first(source: Path, target: Path) -> bool:
-        monkeypatch.setattr(bridge, "_move_new", original)
-        write_as_guardian(files, value)
-        return original(source, target)
+    def before(name: str) -> Any:
+        def guardian_first(source: Path, target: Path) -> Any:
+            for other, original in originals.items():
+                monkeypatch.setattr(bridge, other, original)
+            write_as_guardian(files, value)
+            return originals[name](source, target)
 
-    monkeypatch.setattr(bridge, "_move_new", guardian_first)
+        return guardian_first
+
+    for name in originals:
+        monkeypatch.setattr(bridge, name, before(name))
 
 
 def test_a_lock_replaced_meanwhile_is_put_back(files: GuardianFiles, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -359,6 +364,23 @@ def test_setting_a_lock_aside_never_deletes_the_one_that_follows(
     assert lock(L.PAUSE_ENTRIES) in known
     assert files.lock_path.exists()
     assert all(found is not None for found in known)
+
+
+def test_a_lock_created_by_link_is_created_even_if_its_old_name_stays(
+    files: GuardianFiles, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Hors Windows : le lien a réussi, la suppression du fichier temporaire échoue ; le verrou est bien posé."""
+    monkeypatch.setattr(bridge, "_RENAME_REFUSES_EXISTING", False)
+
+    def refused(*_: object, **__: object) -> None:
+        raise PermissionError("suppression refusée")
+
+    source = files.directory / "source.tmp"
+    source.write_bytes(b"x")
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "unlink", refused)
+        assert bridge._move_new(source, files.lock_path)
+    assert files.lock_path.read_bytes() == b"x"
 
 
 def test_a_missing_folder_is_not_an_absent_lock(files: GuardianFiles) -> None:
