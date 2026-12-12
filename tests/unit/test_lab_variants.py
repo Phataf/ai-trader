@@ -48,9 +48,6 @@ class Registry(MemoryRegistry):
         """Relue par sa forme enregistrée, comme depuis la base."""
         super().register_strategy(StrategySpec.model_validate_json(unsigned_canonical_json(spec)), birth)
 
-    def family_experiments(self, family: str) -> list[ExperimentSpec]:
-        return [s for s in self.specs.values() if s.family == family]
-
     def register_experiment(self, spec: ExperimentSpec) -> ExperimentSpec:
         if self.fail_after is not None and len(self.specs) >= self.fail_after:
             raise ConnectionError("coupure simulée")
@@ -165,8 +162,22 @@ def test_hand_written_and_retired_versions_consume_the_budget(world: World) -> N
 def test_another_strategy_of_the_family_consumes_the_same_budget(world: World) -> None:
     other = world.base.model_copy(update={"strategy_id": "sibling"})
     world.library.register(other, "autre stratégie, même famille")
-    with pytest.raises(LibraryRefusedError, match="2 variantes enregistrées, 23 demandées"):
+    with pytest.raises(LibraryRefusedError, match="2 variantes comptées, 23 demandées"):
         world.generator.preregister(world.template, total=24)
+
+
+def test_an_experiment_on_an_unregistered_version_consumes_the_budget(world: World) -> None:
+    """Une expérience peut citer une version absente de la bibliothèque : elle compte, une seule fois par version."""
+    world.generator.preregister(world.template, total=22)
+    for _ in range(2):
+        world.registry.register_experiment(world.experiment(strategy_version="7.0.0"))
+    hand = TREND_BREAKOUT.specification(version="8.0.0", created_at=NOW, parent_version="1.0.0")
+    world.library.register(hand, "vingt-quatrième")
+    extra = TREND_BREAKOUT.specification(version="9.0.0", created_at=NOW, parent_version="1.0.0")
+    with pytest.raises(LibraryRefusedError, match="compte déjà 24 variantes"):
+        world.library.register(extra, "vingt-cinquième")
+    tried = TREND_BREAKOUT.specification(version="7.0.0", created_at=NOW, parent_version="1.0.0")
+    world.library.register(tried, "déjà comptée par son expérience")
 
 
 def test_an_interrupted_generation_resumes_to_the_same_list(tmp_path: Path) -> None:

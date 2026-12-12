@@ -51,6 +51,9 @@ class MemoryRegistry:
     def family_strategies(self, family: str) -> list[StrategySpec]:
         return [s for s in self.versions if s.family == family]
 
+    def family_experiments(self, family: str) -> list[ExperimentSpec]:
+        return [s for s in self.specs.values() if s.family == family]
+
     def experiment_specs(self, experiment_ids: Iterable[UUID]) -> dict[UUID, ExperimentSpec]:
         return {i: self.specs[i] for i in experiment_ids if i in self.specs}
 

@@ -40,8 +40,6 @@ _PER_VARIANT: Final = frozenset({"experiment_id", "registered_at", "title", "str
 
 
 class VariantRegistry(LibraryRegistry, Protocol):
-    def family_experiments(self, family: str) -> list[ExperimentSpec]: ...
-
     def register_experiment(self, spec: ExperimentSpec) -> ExperimentSpec: ...
 
     def exposures(self) -> list[DataExposure]: ...
@@ -134,9 +132,9 @@ class VariantGenerator:
         bound, used = self._library.family_budget(base.family)
         planned = plan_variants(base, versions, total=total, seed=bound.budget.order_seed, created_at=self._clock.now())
         refusals = self._refusals(template, base, experiments)
-        if used + len(planned) > bound.budget.max_variants_per_family:
+        if len(used | {(s.strategy_id, s.version) for s in planned}) > bound.budget.max_variants_per_family:
             refusals.append(
-                f"budget de la famille {base.family} : {used} variantes enregistrées, {len(planned)} demandées, "
+                f"budget de la famille {base.family} : {len(used)} variantes comptées, {len(planned)} demandées, "
                 f"{bound.budget.max_variants_per_family} au plus"
             )
         if refusals:
