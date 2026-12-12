@@ -8,10 +8,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-4-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-interface` |
-| Branche en cours | `lot4/sante-mobile`, rebasée sur `main` 67cfbe8 : replis sur téléphone, bandeau unique, services non déployés nommés, secret `tia_ui` généré exigé, recette locale réelle. Publication autorisée par le propriétaire le 2026-12-08, après rebase, tests et revue |
-| PR en cours | n°38 (jalon 4.2) **fusionnée par le propriétaire** le 2026-12-08 à 17:33 UTC (`9200de3`), après revue et CI 5/5 sur `ce0a5e6`. PR de `lot4/sante-mobile` : à ouvrir. Toute branche future n'est publiée qu'avec l'accord explicite du propriétaire |
-| Jalon en cours | 4.2 API locale en lecture seule : **première tranche réelle livrée** (services, intégrité, protections, comptes → vue d'ensemble) ; migration 0009 (`tia.queue_summary`, `down_revision` 0008) |
-| Prochain point d'arrêt | Fusion de la n°38 par le propriétaire ; application de la 0009 à `traderia_dev` par la coordination ; saisie de `db.tia-ui` par le propriétaire ; puis la recette locale réelle (`docs/ui/recette-locale-reelle.md`), exécutée par le propriétaire. Tranche suivante : risques et incidents |
+| Branche en cours | `lot4/droits-tia-ui`, depuis `main` `31fe692`, **locale, non publiée** : proposition de DDL, procédure ciblée du secret, accès distant, recette corrigée |
+| PR en cours | Aucune. N°38 et n°45 (repli mobile, recette) fusionnées. Toute branche future n'est publiée qu'avec l'accord explicite du propriétaire |
+| Jalon en cours | 4.2 : réduction des droits de `tia_ui` aux dix objets lus (`docs/ui/proposition-droits-tia-ui.md`). Migration non écrite ; numéro = suivant après la tête réelle à l'arrivée (tête actuelle : 0009) |
+| Prochain point d'arrêt | Revue de la DDL par Principal, **avant tout code**. Ensuite : code et tests sous créneau, accord de publication, application par la coordination, procédure ciblée du secret, puis accord du propriétaire pour la recette locale réelle |
 
 ## Fait
 
@@ -147,6 +147,19 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   - **Ensuite** : les risques et incidents, puis les autres écrans selon la feuille de route.
   - **Sécurité réseau et commandes** : l'API reste exclusivement en boucle locale avant l'authentification ; aucune
     commande d'exécution, aucune exposition réseau.
+
+- 2026-12-12 : droits de `tia_ui` et recette.
+  - **Droits** : réduits aux dix objets réellement lus ; photographies par une vue expurgée ; audit recalculé par
+    l'API ; ni commandes, ni files brutes, ni baux, ni certificats ; aucun accès futur implicite. DDL soumise avant le
+    code ; numéro selon la tête réelle.
+  - **`traderia db secrets-init` interdit** : il risque d'activer tous les rôles, `tia_models` compris. Une procédure
+    ciblée validée est attendue (proposition : `docs/ui/procedure-secret-tia-ui.md`).
+  - **Recette locale réelle** : seulement après la correction et l'accord du propriétaire, sous `tia_ui`, en boucle
+    locale, sans fixture ni secret, avec arrêt de l'API, quatre GET et refus d'accès.
+  - **Risques et incidents** : liste minimale des droits à revoir, puis travail hors ligne.
+  - **Accès distant** : préparé par tunnel privé ou accès authentifié du 4.7 (`docs/ui/acces-distant.md`), jamais
+    d'écoute publique.
+  - **Aucune nouvelle publication** sans autorisation.
 
 ## Conditions de lancement (coordination, 2026-12-07)
 

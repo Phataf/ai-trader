@@ -256,6 +256,7 @@ def test_connect_refuses_a_secret_that_was_not_generated(
     assert seen == {}  # aucun moteur, aucune connexion
     message = str(refused.value)
     assert "role-secret tia_ui" in message
+    assert "secrets-init" not in message  # commande supprimée par #53 ; elle activait tous les rôles
     if password:
         assert password not in message
 

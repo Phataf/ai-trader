@@ -6,15 +6,17 @@ Le propriétaire l'exécute sur son poste, dans une console **non élevée**, de
 Les captures déjà produites utilisaient une API factice ou absente : elles ne prouvent rien sur la vraie base.
 Seule cette recette le fait.
 
-## 0. Prérequis : deux points d'arrêt
+> **Recette suspendue (décision du propriétaire, 2026-12-12).** Ne lancez aucune commande de cette page avant que les
+> quatre prérequis du § 0 soient remplis. En particulier, **ne lancez pas `traderia db secrets-init`** : cette commande
+> crée un secret pour tous les rôles, `tia_models` compris, et la migration suivante leur ouvre la connexion.
 
-Ne commencez pas avant que les deux soient remplis.
+## 0. Prérequis : quatre points d'arrêt
 
-1. **La migration 0009 est appliquée à `traderia_dev` par la coordination.** Elle le fait après la fusion de la
-   PR n°38, avec sauvegarde, restauration de contrôle et vérifications. Aucun chantier ni aucune session ne migre la
-   base persistante. Attendez le message de la coordination qui annonce `traderia_dev` en révision `0009`.
-2. **Le secret `db.tia-ui` est dans le coffre, généré par le propriétaire avec
-   `traderia db role-secret tia_ui`** (§ 1). Il ne figure dans aucun fichier, aucune commande, aucun journal ni aucune conversation.
+1. **Les droits de `tia_ui` sont réduits** aux dix objets lus (`proposition-droits-tia-ui.md`) : DDL revue, PR fusionnée
+   par le propriétaire, migration appliquée à `traderia_dev` par la coordination seule, avec sauvegarde et contrôles.
+2. **La procédure ciblée du secret est validée** (`procedure-secret-tia-ui.md`), puis suivie pour `tia_ui` seul.
+3. **La coordination confirme** que seul `tia_ui` a été ouvert par cette procédure.
+4. **Le propriétaire autorise** explicitement la recette.
 
 Personne n'accède à la base persistante en dehors de cette procédure : pas de `psql`, pas de requête manuelle, pas
 de test d'intégration (les tests utilisent des bases jetables, sous créneau de la coordination).
@@ -30,22 +32,11 @@ Vérifiez sa présence ; la commande dit seulement s'il existe, jamais sa valeur
 uv run traderia vault check db.tia-ui
 ```
 
-S'il est absent, **générez-le** : jamais de saisie à la main (décision du propriétaire, 2026-12-08). La commande tire
-32 octets aléatoires (43 caractères), ne les affiche jamais, ne touche à aucun autre rôle et conserve un secret déjà présent :
+S'il est absent ou refusé (`trop faible`), **arrêtez-vous** : sa création et son remplacement suivent la procédure
+ciblée validée, jamais une saisie à la main, ni `traderia vault set db.tia-ui`, ni `traderia db secrets-init`.
 
-```powershell
-uv run traderia db role-secret tia_ui
-```
-
-N'utilisez pas `traderia vault set db.tia-ui` pour ce secret. L'API refuse de démarrer avec un secret de moins de
-32 caractères ou trop peu varié (moins de 16 caractères distincts) : ce serait le signe d'une saisie à la main.
-
-Le secret présent aujourd'hui a été contrôlé par son nom seulement : on ignore s'il a été généré. Si l'API le refuse
-(`trop faible`), le propriétaire le régénère avec `traderia db role-secret tia_ui --replace`.
-
-Un secret nouveau ne prend effet dans PostgreSQL qu'après `traderia db role-open tia_ui`, qui n'ouvre que ce rôle ;
-`traderia db migrate` n'ouvre plus aucune connexion. Cette commande sur `traderia_dev` relève de la coordination, avec
-l'accord du propriétaire : signalez-lui la création.
+L'API refuse de démarrer avec un secret de moins de 32 caractères ou de moins de 16 caractères distincts. Le secret
+présent aujourd'hui a été contrôlé par son nom seulement : on ignore s'il a été généré.
 
 **Non-divulgation.** Elle ne dépend ni de la longueur du secret ni du filtre des journaux :
 
@@ -74,8 +65,8 @@ Chaque refus affiche un message, sort en code 1 et n'ouvre aucun port :
 
 | Message | Cause | Que faire |
 | --- | --- | --- |
-| `secret « db.tia-ui » absent du coffre` | § 1 non fait | Faire le § 1 |
-| `secret de tia_ui trop faible` | secret de moins de 32 caractères ou peu varié : saisi à la main | S'arrêter ; le propriétaire le régénère, puis la coordination lance `db migrate` |
+| `secret « db.tia-ui » absent du coffre` | procédure ciblée non faite | S'arrêter ; reprendre au § 0 |
+| `secret de tia_ui trop faible` | secret de moins de 32 caractères ou peu varié : saisi à la main | S'arrêter ; remplacement par la procédure ciblée |
 | refus du type de la base | `traderia_dev` n'est pas `OPERATIONAL`, ou l'API a été lancée avec `--simulation` | Relancer sans l'option ; ne pas forcer |
 | rôle inattendu | la connexion ne s'est pas faite sous `tia_ui` | Arrêter et prévenir la coordination |
 | erreur de connexion (SQLSTATE seul) | conteneur arrêté, ou connexion non ouverte pour `tia_ui` | `uv run traderia db status`, puis la coordination |
@@ -159,7 +150,11 @@ curl.exe -s -o NUL -w "%{http_code}`n" -X POST http://127.0.0.1:8765/api/v1/envi
 
 Le corps d'erreur ne contient qu'un code fixe : aucun SQLSTATE, aucun nom de table, aucun chemin.
 
-Le refus d'écriture **dans la base** n'est pas éprouvé ici, car la recette n'envoie aucune requête SQL. Le test
+**Refus d'accès dans la base.** La recette n'envoie aucune requête SQL. La lecture des tables interdites à `tia_ui`
+(commandes, files brutes, baux, certificats, photographies brutes) est refusée par les tests d'intégration prévus avec la
+réduction des droits ; la coordination joint à la recette le relevé des droits effectifs de `tia_ui` sur `traderia_dev`.
+
+Le refus d'écriture n'est pas éprouvé ici non plus. Le test
 d'intégration `test_pg_queue_summary.py` le prouve : une écriture dans la transaction de lecture est refusée avec le
 SQLSTATE `25006`, sous `tia_ui` et sous un rôle qui aurait le droit d'écrire.
 
