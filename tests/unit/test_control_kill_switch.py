@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import inspect
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -17,16 +18,19 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from tests.guardian_support import write_as_guardian
 from traderia.config import DocumentRefusedError
-from traderia.control.kill_switch import KillSwitch, RearmRefusedError
+from traderia.control.kill_switch import JournalNotInitialisedError, KillSwitch, RearmRefusedError, initialise_journal
 from traderia.control.risk.rules import check_kill_switch
 from traderia.core.contracts import KillSwitchCommand, LockFile, RearmDocument, SignedEnvelope
 from traderia.core.contracts.enums import KillSwitchLevel, KillSwitchOrigin
 from traderia.core.ids import uuid7
 from traderia.core.ports import ClockRegressionError, FixedClock
 from traderia.core.signing import SignatureError, seal
-from traderia.mt5.guardian_bridge import GuardianFiles, read_lock, write_lock
+from traderia.mt5 import guardian_bridge as bridge_module
+from traderia.mt5.guardian_bridge import GuardianFiles, read_lock
 from traderia.mt5.guardian_locks import GuardianLocks
+from traderia.storage.chained_log import ChainIntegrityError, file_lock
 
 pytestmark = pytest.mark.unit
 
@@ -48,6 +52,7 @@ class Bench:
         self.journal = root / "state" / "kill_switch.jsonl"
         self.clock = FixedClock(NOW)
         self.files = {ref: GuardianFiles(self.common, login) for ref, login in LOGINS.items()}
+        initialise_journal(self.journal, self.clock)
         self.switch = self.restart()
 
     def restart(self) -> KillSwitch:
@@ -98,7 +103,7 @@ class Bench:
         lock = LockFile(
             login=LOGINS[account], level=level, since_utc=self.clock.now(), origin="GUARDIAN", reason="marge"
         )
-        write_lock(self.files[account], lock)
+        write_as_guardian(self.files[account], lock)
         return lock
 
 
@@ -195,6 +200,8 @@ def test_a_stop_kept_in_memory_reaches_the_journal_when_it_is_back(bench: Bench)
     corrupt(bench.journal)
     command = bench.stop(CLOSE)
     bench.journal.unlink()
+    bench.journal.with_name(bench.journal.name + ".head").unlink(missing_ok=True)
+    initialise_journal(bench.journal, bench.clock)
     assert bench.switch.sync() == ()
     bench.restart()
     assert [c.command_id for c in bench.switch.active_stops(A)] == [command.command_id]
@@ -205,7 +212,7 @@ def test_an_unwritable_lock_still_blocks_entries_and_is_reported(bench: Bench, m
         raise PermissionError("cible tenue")
 
     with monkeypatch.context() as patch:
-        patch.setattr("traderia.mt5.guardian_bridge._replace", broken)
+        patch.setattr("traderia.mt5.guardian_bridge._move_new", broken)
         command = KillSwitchCommand(
             command_id=uuid7(), issued_at=NOW, level=CLOSE, origin=KillSwitchOrigin.OWNER_CLI, reason="essai"
         )
@@ -256,6 +263,157 @@ def test_a_lost_journal_does_not_lift_the_lock(bench: Bench) -> None:
     assert bench.level() is CLOSE
     bench.switch.sync()
     assert bench.lock_level() is CLOSE
+
+
+def lose_everything(bench: Bench) -> None:
+    for path in [*bench.journal.parent.iterdir(), *bench.common.iterdir()]:
+        path.unlink()
+
+
+def test_lost_files_are_not_a_first_start(bench: Bench) -> None:
+    bench.stop(CLOSE)
+    lose_everything(bench)
+    bench.restart()
+    assert bench.switch.state(A) is None
+    assert not check_kill_switch(state=bench.switch.state(A)).passed
+    assert bench.switch.sync() != ()
+    assert bench.switch.state(A) is None  # rien ne recrée le journal tout seul
+
+
+def test_an_empty_journal_is_unavailable(bench: Bench) -> None:
+    lose_everything(bench)
+    bench.journal.write_bytes(b"")
+    bench.restart()
+    assert bench.switch.state(A) is None
+
+
+def test_a_stop_never_initialises_the_journal(bench: Bench) -> None:
+    lose_everything(bench)
+    bench.restart()
+    bench.stop(CLOSE)
+    assert (bench.level(), bench.lock_level()) == (CLOSE, CLOSE)
+    with pytest.raises(JournalNotInitialisedError):
+        bench.switch.active_stops(A)
+    initialise_journal(bench.journal, bench.clock)
+    assert bench.switch.sync() == ()
+    assert len(bench.switch.active_stops(A)) == 1
+
+
+def test_the_initialisation_happens_once_and_never_hides_a_lock(bench: Bench) -> None:
+    with pytest.raises(ChainIntegrityError, match="déjà"):
+        initialise_journal(bench.journal, bench.clock)
+    bench.stop(CLOSE)
+    for path in bench.journal.parent.iterdir():
+        path.unlink()
+    initialise_journal(bench.journal, bench.clock)
+    bench.restart()
+    assert bench.level() is CLOSE
+    assert bench.switch.sync() == ()
+    assert len(bench.switch.active_stops(A)) == 1
+
+
+def test_a_held_file_never_prevents_the_construction(bench: Bench) -> None:
+    held = bridge_module._new_aside(bench.files[A])
+    held.mkdir()  # illisible comme un fichier tenu par un antivirus
+    bench.restart()
+    assert bench.switch.state(A) is None
+    assert bench.level(B) is L.NONE
+    assert any(A in failure for failure in bench.switch.sync())
+    bench.stop(CLOSE)
+    assert (bench.level(A), bench.lock_level(A), bench.lock_level(B)) == (CLOSE, CLOSE, CLOSE)
+    held.rmdir()
+    assert bench.switch.sync() == ()
+
+
+def test_a_busy_journal_holds_up_neither_the_state_nor_a_stop(bench: Bench) -> None:
+    with file_lock(bench.journal.with_name(bench.journal.name + ".lock")):
+        start = time.monotonic()
+        assert bench.switch.state(A) is None
+        assert time.monotonic() - start < 2
+        start = time.monotonic()
+        bench.stop(CLOSE)
+        assert time.monotonic() - start < 10
+        assert (bench.level(), bench.lock_level()) == (CLOSE, CLOSE)
+    assert bench.switch.sync() == ()
+
+
+# --- le gardien écrit à tout instant --------------------------------------------------------------------------------
+
+
+def _escalate(bench: Bench) -> None:
+    bench.stop(PAUSE, A)
+    bench.stop(CLOSE, A)
+
+
+def _first_lock(bench: Bench) -> None:
+    bench.stop(PAUSE, A)
+
+
+def _equal_replacement(bench: Bench) -> None:
+    first = bench.stop(CLOSE, A)
+    bench.stop(CLOSE, A)
+    bench.rearm(first, A)
+
+
+def _remaining(bench: Bench) -> None:
+    first = bench.stop(CLOSE, A)
+    bench.stop(PAUSE, A)
+    bench.rearm(first, A)
+
+
+def _full_release(bench: Bench) -> None:
+    bench.rearm(bench.stop(CLOSE, A), A)
+
+
+@pytest.mark.parametrize("moments", [(1,), (2,), (3,), (4,), (5,), (1, 2), (2, 3), (3, 4), (4, 5), (1, 2, 3)])
+@pytest.mark.parametrize("scenario", [_first_lock, _escalate, _equal_replacement, _remaining, _full_release])
+def test_a_guardian_lock_written_at_any_moment_is_neither_lowered_nor_forgotten(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, scenario: Any, moments: tuple[int, ...]
+) -> None:
+    original = bridge_module._move_new
+    calls = 0
+    last: LockFile | None = None
+
+    def interleaved(source: Path, target: Path) -> bool:
+        nonlocal calls, last
+        calls += 1
+        if calls in moments:
+            bench.clock.advance(1)
+            last = bench.guardian_lock(A)
+        return original(source, target)
+
+    monkeypatch.setattr(bridge_module, "_move_new", interleaved)
+    scenario(bench)
+    if 1 in moments:
+        assert last is not None
+    if last is None:
+        return
+    assert bench.level(A) is CLOSE
+    assert bench.lock_level(A) is CLOSE
+    for _ in range(3):
+        if bench.switch.sync() == ():
+            break
+    assert bench.switch.sync() == ()
+    assert (bench.level(A), bench.lock_level(A)) == (CLOSE, CLOSE)
+    assert KillSwitchOrigin.GUARDIAN in {c.origin for c in bench.switch.active_stops(A)}
+
+
+def test_a_crash_before_the_journal_does_not_forget_a_covered_guardian_lock(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bench.guardian_lock(A, PAUSE)
+
+    def crash() -> tuple[str, ...]:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(bench.switch, "sync", crash)
+    with pytest.raises(KeyboardInterrupt):
+        bench.stop(CLOSE)
+    bench.restart()
+    assert bench.switch.sync() == ()
+    (strong,) = [c for c in bench.switch.active_stops(A) if c.level is CLOSE]
+    bench.rearm(strong, A)
+    assert (bench.level(A), bench.lock_level(A)) == (PAUSE, PAUSE)
 
 
 def test_a_guardian_lock_becomes_a_stop_the_owner_can_aim_at(bench: Bench) -> None:

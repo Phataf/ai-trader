@@ -19,6 +19,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from tests.factories import mandate
+from tests.guardian_support import write_as_guardian
 from traderia.core.contracts import (
     GuardianConfig,
     GuardianRules,
@@ -253,24 +254,61 @@ def test_a_lock_is_not_released_without_a_matching_signature(files: GuardianFile
     assert read_lock(files) == lock(L.CLOSE_ALL_AND_LOCK)
 
 
+def guardian_writes_before(monkeypatch: pytest.MonkeyPatch, files: GuardianFiles, value: LockFile) -> None:
+    """Le gardien pose ``value`` juste avant le prochain déplacement de fichier du pont."""
+    original = bridge._move_new
+
+    def guardian_first(source: Path, target: Path) -> bool:
+        monkeypatch.setattr(bridge, "_move_new", original)
+        write_as_guardian(files, value)
+        return original(source, target)
+
+    monkeypatch.setattr(bridge, "_move_new", guardian_first)
+
+
 def test_a_lock_replaced_meanwhile_is_put_back(files: GuardianFiles, monkeypatch: pytest.MonkeyPatch) -> None:
     write_lock(files, lock(L.CLOSE_ALL_AND_LOCK))
     guardian = lock(L.CLOSE_ALL_AND_LOCK, origin="GUARDIAN")
-    original = bridge._replace
-
-    def guardian_first(source: Any, target: Any) -> None:
-        monkeypatch.setattr(bridge, "_replace", original)
-        write_lock(files, guardian)
-        original(source, target)
-
-    monkeypatch.setattr(bridge, "_replace", guardian_first)
+    guardian_writes_before(monkeypatch, files, guardian)
     with pytest.raises(GuardianFileError, match="remplacé"):
         release(files, lock(L.CLOSE_ALL_AND_LOCK))
     assert read_lock(files) == guardian
     assert [p.name for p in files.directory.iterdir()] == [files.lock_path.name]
 
 
-def test_a_lock_left_aside_by_an_interrupted_release_comes_back(
+@pytest.mark.parametrize("already_paused", [False, True])
+def test_a_guardian_lock_written_during_a_pause_is_not_lowered(
+    files: GuardianFiles, monkeypatch: pytest.MonkeyPatch, already_paused: bool
+) -> None:
+    if already_paused:
+        write_lock(files, lock(L.PAUSE_ENTRIES))
+    guardian = lock(L.CLOSE_ALL_AND_LOCK, origin="GUARDIAN")
+    guardian_writes_before(monkeypatch, files, guardian)
+    with pytest.raises(GuardianFileError, match="baisser"):
+        write_lock(files, lock(L.PAUSE_ENTRIES, origin="TELEGRAM"))
+    assert read_lock(files) == guardian
+
+
+def test_a_covered_lock_stays_on_disk_until_it_is_forgotten(files: GuardianFiles) -> None:
+    write_as_guardian(files, lock(L.PAUSE_ENTRIES, origin="GUARDIAN"))
+    write_lock(files, lock(L.CLOSE_ALL_AND_LOCK))
+    ((token, covered),) = bridge.read_set_aside(files)
+    assert covered == lock(L.PAUSE_ENTRIES, origin="GUARDIAN")
+    assert str(LOGIN) not in token
+    bridge.forget_set_aside(files, token)
+    assert bridge.read_set_aside(files) == ()
+    assert read_lock(files) == lock(L.CLOSE_ALL_AND_LOCK)
+
+
+def test_an_unreadable_covered_lock_counts_as_the_strongest(files: GuardianFiles) -> None:
+    files.lock_path.write_bytes(b"{")
+    write_lock(files, lock(L.CLOSE_ALL_AND_LOCK))
+    first = bridge.read_set_aside(files)
+    assert [found.level for _, found in first] == [L.CLOSE_ALL_AND_LOCK]
+    assert bridge.read_set_aside(files) == first  # même identité à chaque lecture
+
+
+def test_a_lock_left_aside_by_an_interrupted_release_is_not_lost(
     files: GuardianFiles, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     write_lock(files, lock(L.CLOSE_ALL_AND_LOCK))
@@ -279,14 +317,26 @@ def test_a_lock_left_aside_by_an_interrupted_release_comes_back(
         raise KeyboardInterrupt
 
     with monkeypatch.context() as patch:
-        patch.setattr(bridge, "_read_quietly", crash)  # arrêt du service juste après la mise à l'écart
+        patch.setattr(bridge, "_aside_lock", crash)  # arrêt du service juste après la mise à l'écart
         with pytest.raises(KeyboardInterrupt):
             release(files, lock(L.CLOSE_ALL_AND_LOCK))
     assert read_lock(files) is None
-    bridge.restore_interrupted_release(files)
-    assert read_lock(files) == lock(L.CLOSE_ALL_AND_LOCK)
-    bridge.restore_interrupted_release(files)  # sans effet
-    assert [p.name for p in files.directory.iterdir()] == [files.lock_path.name]
+    assert [found for _, found in bridge.read_set_aside(files)] == [lock(L.CLOSE_ALL_AND_LOCK)]
+
+
+def test_a_lock_that_cannot_be_rewritten_is_put_back(files: GuardianFiles, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_lock(files, lock(L.PAUSE_ENTRIES))
+    original = bridge._move_new
+
+    def full_disk(source: Path, target: Path) -> bool:
+        if source.suffix == ".tmp":
+            raise OSError("disque plein")
+        return original(source, target)
+
+    monkeypatch.setattr(bridge, "_move_new", full_disk)
+    with pytest.raises(GuardianFileError, match="impossible"):
+        write_lock(files, lock(L.CLOSE_ALL_AND_LOCK))
+    assert read_lock(files) == lock(L.PAUSE_ENTRIES)
 
 
 def test_no_message_carries_the_login(files: GuardianFiles, monkeypatch: pytest.MonkeyPatch) -> None:
