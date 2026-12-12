@@ -16,7 +16,7 @@ from traderia.core.ports import BrokerOrderType, Clock
 from traderia.mt5.fake_broker import FakeBroker
 from traderia.mt5.guardian_bridge import LEVEL_RANK, GuardianFiles
 
-REWRITE_AFTER = timedelta(seconds=15)
+REWRITE_AFTER = timedelta(seconds=15)  # H-GUARD-03
 CONFIRMING_BEATS = 2
 
 

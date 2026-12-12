@@ -18,8 +18,18 @@ Repartir exige le propriétaire :
   viser ; un verrou effacé est reposé tant qu'un arrêt est actif ;
 - le verrou du budget global de perte est un autre mécanisme : aucun réarmement ne le touche (ADR 0025 et 0028).
 
-Au moindre doute (journal ou verrou illisible, compte inconnu), ``state`` rend le plus fort arrêt connu, ou ``None`` :
-``check_kill_switch`` refuse alors toute entrée. Un seul service possède l'arrêt d'urgence d'un poste.
+Le gardien écrit les verrous à tout instant, sans verrou commun avec Python : le port ne lui écrase jamais un fichier,
+et garde sur le disque chaque verrou recouvert (« écarté ») jusqu'à ce que le journal le connaisse. Un arrêt brutal du
+service n'en fait donc oublier aucun.
+
+Au moindre doute (journal absent, vide ou illisible, verrou illisible, compte inconnu), ``state`` rend le plus fort
+arrêt connu, ou ``None`` : ``check_kill_switch`` refuse alors toute entrée. Un journal absent n'est jamais pris pour un
+premier démarrage : seul ``initialise_journal``, commande d'administration explicite, écrit l'enregistrement d'origine.
+La restauration cohérente d'un état antérieur complet (journal, ancre et verrous) ne se voit pas ici : c'est le rôle
+des points de contrôle extérieurs (ADR 0033, jalon 1.10).
+
+``state`` n'attend le verrou du journal que ``STATE_READ_TIMEOUT`` secondes, puis répond sans lui. Les sorties et la
+gestion des stops ne consultent pas ce module. Un seul service possède l'arrêt d'urgence d'un poste.
 """
 
 from __future__ import annotations
@@ -45,6 +55,10 @@ from traderia.storage.chained_log import ChainedLog, ChainIntegrityError, Record
 
 LEVEL_RANK: Final = {KillSwitchLevel.NONE: 0, KillSwitchLevel.PAUSE_ENTRIES: 1, KillSwitchLevel.CLOSE_ALL_AND_LOCK: 2}
 CLOCK_TOLERANCE: Final = timedelta(seconds=2)
+STATE_READ_TIMEOUT: Final = 0.5  # secondes : un contrôle d'entrée n'attend pas, il refuse
+JOURNAL_TIMEOUT: Final = 2.0  # secondes : au-delà, l'arrêt reste en mémoire et au verrou, ``sync`` reprend
+SYNC_PASSES: Final = 8
+INITIALISED: Final = "kill_switch_initialised"
 ENGAGED: Final = "kill_switch_engaged"
 REARMED: Final = "kill_switch_rearmed"
 REASON_MAX: Final = 500
@@ -55,6 +69,10 @@ _log = structlog.get_logger(__name__)
 
 class RearmRefusedError(Exception):
     """Document bien signé mais qui ne lève aucun arrêt actif : déjà utilisé, arrêt, niveau ou compte différent."""
+
+
+class JournalNotInitialisedError(ChainIntegrityError):
+    """Journal absent ou vide : premier démarrage non déclaré, ou fichiers perdus. Le service ne tranche pas."""
 
 
 class LockError(Exception):
@@ -88,6 +106,14 @@ class LockPort(Protocol):
         self, account_ref: str, *, expected: Lock, remaining: Lock | None, authorization: SignedEnvelope
     ) -> None:
         """Retire exactement ``expected``, au vu du document signé, et laisse ``remaining`` à sa place."""
+        ...
+
+    def set_aside(self, account_ref: str) -> tuple[tuple[str, Lock], ...]:
+        """Verrous recouverts ou écartés, encore sur le disque, chacun avec son jeton."""
+        ...
+
+    def forget(self, account_ref: str, token: str) -> None:
+        """Efface un verrou écarté que le journal connaît."""
         ...
 
 
@@ -141,8 +167,13 @@ def _fold(records: Sequence[Record]) -> _History:
     used: set[str] = set()
     last_at: datetime | None = None
     last_rearm_at: datetime | None = None
+    if not records:
+        raise JournalNotInitialisedError("journal de l'arrêt d'urgence absent ou vide : initialisation requise")
     try:
-        for record in records:
+        if records[0].body["kind"] != INITIALISED:
+            raise ChainIntegrityError("journal de l'arrêt d'urgence : enregistrement d'origine absent")
+        last_at = datetime.fromisoformat(records[0].body["at"])
+        for record in records[1:]:
             body = record.body
             last_at = datetime.fromisoformat(body["at"])
             if body["kind"] == ENGAGED:
@@ -163,6 +194,11 @@ def _fold(records: Sequence[Record]) -> _History:
     return _History(stops, frozenset(used), last_at, last_rearm_at)
 
 
+def _owners(history: _History, account: str, lock: Lock) -> list[_Stop]:
+    """Arrêts du journal, levés ou non, dont ce verrou est la trace sur le disque."""
+    return [stop for stop in history.stops.values() if stop.covers(account) and stop.lock == lock]
+
+
 def _strongest(stops: Sequence[_Stop]) -> _Stop | None:
     """Plus fort arrêt ; à niveau égal, le plus ancien."""
     return max(stops, key=lambda stop: stop.rank, default=None)
@@ -172,17 +208,27 @@ class _AlreadyJournaledError(Exception):
     """Commande déjà au journal : rien à écrire."""
 
 
+def initialise_journal(journal: Path, clock: Clock) -> None:
+    """Premier démarrage d'un poste, déclaré par l'administrateur. Refusé si un journal existe déjà, ou si son ancre
+    montre qu'il a existé. Ne lève rien : un verrou présent sera repris comme un arrêt actif."""
+
+    def build(records: Sequence[Record]) -> Mapping[str, Any]:
+        if records:
+            raise ChainIntegrityError("journal de l'arrêt d'urgence déjà initialisé")
+        return {"kind": INITIALISED, "at": clock.now().isoformat()}
+
+    ChainedLog(journal, lock_timeout=JOURNAL_TIMEOUT).append(build)
+
+
 class KillSwitch:
     def __init__(self, journal: Path, locks: LockPort, clock: Clock) -> None:
-        self._journal = ChainedLog(journal)
+        self._journal = ChainedLog(journal, lock_timeout=JOURNAL_TIMEOUT)
+        self._quick_journal = ChainedLog(journal, lock_timeout=STATE_READ_TIMEOUT)
         self._locks = locks
         self._clock = clock
         self._started_at = clock.now()
         self._pending: dict[UUID, _Stop] = {}  # arrêts pas encore au journal : actifs comme les autres
         self._seen: set[UUID] = set()
-        self._covered: list[
-            tuple[str, Lock]
-        ] = []  # verrous recouverts par un plus fort, à reprendre s'ils sont inconnus
         self._memory = threading.Lock()
         self._files = threading.Lock()  # verrous : lecture puis écriture, sans attendre le journal
         self._syncing = threading.RLock()
@@ -215,14 +261,12 @@ class KillSwitch:
         with self._memory:
             pending = dict(self._pending)
         try:
-            history = self._history()
+            history = _fold(self._quick_journal.read())
         except JOURNAL_ERRORS:
             certain = False
         if account_ref in self._locks.accounts:
-            try:
-                lock = self._locks.read(account_ref)
-            except LockError:
-                certain = False
+            lock, readable = self._visible_lock(account_ref, history)
+            certain = certain and readable
         stops = pending | dict(history.stops) if history else pending
         stop = _strongest([s for s in stops.values() if s.active(account_ref)])
         if lock is not None and (stop is None or LEVEL_RANK[lock.level] > stop.rank):
@@ -237,6 +281,25 @@ class KillSwitch:
         if not certain or history is None:
             return None
         return KillSwitchState(level=KillSwitchLevel.NONE, since=history.last_rearm_at or self._started_at)
+
+    def _visible_lock(self, account: str, history: _History | None) -> tuple[Lock | None, bool]:
+        """Plus fort verrou du disque, verrous écartés encore inconnus du journal compris ; puis « tout a été lu »."""
+        found: list[Lock] = []
+        readable = True
+        for _ in range(2):  # un verrou peut passer de sa place à l'écart, et en revenir, pendant la lecture
+            try:
+                current = self._locks.read(account)
+                if current is not None:
+                    found.append(current)
+            except LockError:
+                readable = False
+            try:
+                aside = [lock for _, lock in self._locks.set_aside(account)]
+            except LockError:
+                readable = False
+            else:
+                found += [lock for lock in aside if history is None or not _owners(history, account, lock)]
+        return max(found, key=lambda lock: LEVEL_RANK[lock.level], default=None), readable
 
     # --- arrêt --------------------------------------------------------------------------------------------------------
 
@@ -271,9 +334,6 @@ class KillSwitch:
             self._locks.engage(account, lock)
         except LockError as error:
             _log.error("kill_switch_lock_failed", account_ref=account, error=str(error))
-            return
-        if current is not None:
-            self._covered.append((account, current))
 
     # --- remise en accord du journal et des verrous ------------------------------------------------------------------
 
@@ -327,45 +387,71 @@ class KillSwitch:
         return tuple(failures)
 
     def _sync_account(self, account: str) -> None:
+        for _ in range(SYNC_PASSES):
+            adopted = self._absorb_set_aside(account)
+            if not self._align(account) and not adopted:
+                return
+        raise LockError("verrou sans cesse modifié : accord avec le journal non obtenu")
+
+    def _absorb_set_aside(self, account: str) -> bool:
+        """Porte au journal les verrous écartés qu'il ne connaît pas, puis seulement les efface du disque."""
+        adopted = False
+        with self._files:
+            aside = self._locks.set_aside(account)
+        for token, lock in aside:
+            if not _owners(self._history(), account, lock):
+                if self._pending_owner(account, lock):
+                    continue  # arrêt de ce service pas encore au journal : la prochaine synchronisation l'y portera
+                self._adopt(account, lock)
+                adopted = True
+            with self._files:
+                self._locks.forget(account, token)
+        return adopted
+
+    def _align(self, account: str) -> bool:
+        """Met le verrou en accord avec les arrêts actifs ; vrai si quelque chose a changé."""
         history = self._history()
         with self._files:
-            covered = [found for ref, found in self._covered if ref == account]
-        for hidden in covered:  # un verrou du gardien recouvert reste un arrêt à lever, comme les autres
-            if not self._owners(history, account, hidden):
-                self._adopt(account, hidden)
-                history = self._history()
-            with self._files:
-                self._covered.remove((account, hidden))
-        with self._files:
+            wanted = self._wanted(history, account)
             try:
                 lock = self._locks.read(account)
             except LockError:
-                wanted = self._wanted(history, account)
                 if wanted is None or wanted.command.level is not KillSwitchLevel.CLOSE_ALL_AND_LOCK:
                     raise
                 self._locks.engage(account, wanted.lock)
-                return
-            owners = self._owners(history, account, lock)
-        if lock is not None and not owners:
-            self._adopt(account, lock)
-            history = self._history()
-            owners = self._owners(history, account, lock)
-        with self._files:
-            wanted = self._wanted(history, account)
-            current = LEVEL_RANK[lock.level] if lock is not None else 0
-            stale = lock is not None and not any(s.active(account) for s in owners)
-            if wanted is not None and (wanted.rank > current or (stale and wanted.rank == current)):
+                return True
+            if lock is None:
+                if wanted is None:
+                    return False
                 self._locks.engage(account, wanted.lock)
-            elif stale and lock is not None:
-                self._locks.release(
-                    account,
-                    expected=lock,
-                    remaining=wanted.lock if wanted else None,
-                    authorization=owners[-1].lifted[account],
-                )
+                return True
+            owners = _owners(history, account, lock)
+            if owners:
+                return self._align_known(account, lock, owners, wanted)
+        if self._pending_owner(account, lock):
+            return False
+        self._adopt(account, lock)
+        return True
 
-    def _owners(self, history: _History, account: str, lock: Lock | None) -> list[_Stop]:
-        return [stop for stop in self._stops(history) if stop.covers(account) and stop.lock == lock]
+    def _align_known(self, account: str, lock: Lock, owners: Sequence[_Stop], wanted: _Stop | None) -> bool:
+        stale = not any(stop.active(account) for stop in owners)
+        current = LEVEL_RANK[lock.level]
+        if wanted is not None and (wanted.rank > current or (stale and wanted.rank == current)):
+            self._locks.engage(account, wanted.lock)
+            return True
+        if not stale:
+            return False
+        self._locks.release(
+            account,
+            expected=lock,
+            remaining=wanted.lock if wanted else None,
+            authorization=owners[-1].lifted[account],
+        )
+        return True
+
+    def _pending_owner(self, account: str, lock: Lock) -> bool:
+        with self._memory:
+            return any(stop.covers(account) and stop.lock == lock for stop in self._pending.values())
 
     def _wanted(self, history: _History, account: str) -> _Stop | None:
         return _strongest([s for s in self._stops(history) if s.active(account)])

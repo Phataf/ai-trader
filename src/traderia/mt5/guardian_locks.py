@@ -14,9 +14,10 @@ from traderia.core.contracts.enums import KillSwitchLevel
 from traderia.mt5.guardian_bridge import (
     GuardianFileError,
     GuardianFiles,
+    forget_set_aside,
     read_lock,
+    read_set_aside,
     release_lock,
-    restore_interrupted_release,
     write_lock,
 )
 
@@ -33,9 +34,6 @@ class GuardianLocks:
     def __init__(self, files: Mapping[str, GuardianFiles], public_keys: Mapping[str, Ed25519PublicKey]) -> None:
         self._files = dict(files)
         self._keys = dict(public_keys)
-        with _errors():
-            for account_files in self._files.values():
-                restore_interrupted_release(account_files)
 
     @property
     def accounts(self) -> tuple[str, ...]:
@@ -60,6 +58,15 @@ class GuardianLocks:
     def engage(self, account_ref: str, lock: Lock) -> None:
         with _errors():
             write_lock(self._files[account_ref], self._file(account_ref, lock))
+
+    def set_aside(self, account_ref: str) -> tuple[tuple[str, Lock], ...]:
+        with _errors():
+            found = read_set_aside(self._files[account_ref])
+        return tuple((token, Lock(lock.level, lock.since_utc, lock.origin, lock.reason)) for token, lock in found)
+
+    def forget(self, account_ref: str, token: str) -> None:
+        with _errors():
+            forget_set_aside(self._files[account_ref], token)
 
     def release(
         self, account_ref: str, *, expected: Lock, remaining: Lock | None, authorization: SignedEnvelope

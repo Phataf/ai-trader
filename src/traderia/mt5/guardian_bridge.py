@@ -23,9 +23,11 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 import tempfile
 import time
 from collections.abc import Mapping
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -45,6 +47,7 @@ from traderia.core.contracts import (
 )
 from traderia.core.contracts.base import ContractModel
 from traderia.core.contracts.enums import KillSwitchLevel
+from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
 from traderia.core.signing import SignatureError, open_envelope
 
@@ -53,6 +56,8 @@ STATUS_MAX_AGE_HYPOTHESIS: Final = "H-GUARD-02"  # le gardien écrit chaque seco
 STATUS_MAX_AGE: Final = timedelta(seconds=10)
 FUTURE_SKEW: Final = timedelta(seconds=5)
 LEVEL_RANK: Final = {KillSwitchLevel.NONE: 0, KillSwitchLevel.PAUSE_ENTRIES: 1, KillSwitchLevel.CLOSE_ALL_AND_LOCK: 2}
+LOCK_ATTEMPTS: Final = 10
+ASIDE_SUFFIX: Final = ".aside"
 ConnectorState = Literal["STARTING", "CONNECTED", "DEGRADED", "PAUSED", "STOPPING"]
 
 
@@ -91,7 +96,7 @@ class GuardianFiles:
 
 def _label(path: Path) -> str:
     """Nature du fichier, sans son nom : le nom contient le numéro de compte."""
-    kind = path.name.removesuffix(".released").removesuffix(".json").rsplit("_", 1)[-1]
+    kind = path.name.removesuffix(".json").rsplit("_", 1)[-1]
     return {"heartbeat": "battement", "lock": "verrou", "guardian": "état du gardien", "config": "configuration"}[kind]
 
 
@@ -108,18 +113,29 @@ def _replace(source: str, target: Path, attempts: int = 20) -> None:
 
 
 def _write_atomic(path: Path, data: bytes) -> None:
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    temporary: Path | None = None
+    try:
+        temporary = _write_temporary(path, data)
+        _replace(str(temporary), path)
+    except OSError as error:
+        raise GuardianFileError(f"écriture impossible ({_label(path)}) : {type(error).__name__}") from error
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def _write_temporary(path: Path, data: bytes) -> Path:
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    temporary = Path(name)
     try:
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        _replace(tmp, path)
-    except OSError as error:
-        raise GuardianFileError(f"écriture impossible ({_label(path)}) : {type(error).__name__}") from error
-    finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+    return temporary
 
 
 def _encode(model: ContractModel) -> bytes:
@@ -194,19 +210,44 @@ def read_lock(files: GuardianFiles) -> LockFile | None:
 
 
 def write_lock(files: GuardianFiles, lock: LockFile) -> None:
-    """Pose ou relève le verrou ; jamais ``NONE``, jamais plus bas que le verrou en place."""
+    """Pose ou relève le verrou ; jamais ``NONE``, jamais plus bas que le verrou en place.
+
+    Le gardien écrit le même fichier sans verrou commun avec Python. Un verrou absent est donc créé sans jamais
+    écraser ; un verrou présent est d'abord écarté, puis comparé tel qu'il était au moment du renommage. Le verrou
+    recouvert reste écarté sur le disque jusqu'à ce que l'arrêt d'urgence l'ait porté à son journal
+    (``read_set_aside``, ``forget_set_aside``)."""
     _same_account(files, lock.login, "verrou")
     if lock.level is KillSwitchLevel.NONE:
         raise GuardianFileError("un verrou NONE serait un réarmement : document signé du propriétaire seulement")
-    try:
-        current = read_lock(files)
-    except GuardianFileError:
-        if lock.level is not KillSwitchLevel.CLOSE_ALL_AND_LOCK:
-            raise  # le verrou illisible est peut-être plus fort : ne pas l'abaisser sans le savoir
-        current = None  # rien n'est plus fort : un fichier abîmé n'empêche jamais la fermeture totale
-    if current is not None and LEVEL_RANK[lock.level] < LEVEL_RANK[current.level]:
+    for _ in range(LOCK_ATTEMPTS):
+        try:
+            current = read_lock(files)
+        except GuardianFileError:
+            if lock.level is not KillSwitchLevel.CLOSE_ALL_AND_LOCK:
+                raise  # le verrou illisible est peut-être plus fort : ne pas l'abaisser sans le savoir
+        else:
+            if current is None:
+                if _create_lock(files, lock):
+                    return
+                continue  # posé entre-temps : le relire
+            _refuse_lowering(lock, current)
+        aside = _set_lock_aside(files)
+        if aside is None:
+            continue
+        try:
+            _refuse_lowering(lock, _aside_lock(aside))
+            created = _create_lock(files, lock)
+        except GuardianFileError:
+            _put_back(files, aside)
+            raise
+        if created:
+            return
+    raise GuardianFileError("verrou remplacé sans cesse : pose abandonnée")
+
+
+def _refuse_lowering(lock: LockFile, current: LockFile) -> None:
+    if LEVEL_RANK[lock.level] < LEVEL_RANK[current.level]:
         raise GuardianFileError("un verrou ne peut pas baisser : réarmement par document signé seulement")
-    _write_atomic(files.lock_path, _encode(lock))
 
 
 def release_lock(
@@ -220,58 +261,135 @@ def release_lock(
 ) -> None:
     """Retire le verrou ``expected`` et laisse ``remaining`` (arrêt plus faible encore actif) à sa place.
 
-    Le gardien peut poser un verrou à tout instant : le fichier est d'abord écarté par renommage, puis relu. Si ce
-    n'est pas celui que le propriétaire a visé, il est remis et la levée est refusée."""
+    Même protection que ``write_lock`` : le fichier est écarté, puis relu. Si ce n'est pas celui que le propriétaire a
+    visé, il est remis et la levée est refusée."""
     try:
         document = open_envelope(authorization, RearmDocument, public_keys).document
     except SignatureError as error:
         raise GuardianFileError(f"levée du verrou refusée : {error}") from error
     if account_ref not in document.account_refs or document.lock_level is not expected.level:
         raise GuardianFileError("levée du verrou refusée : le document vise un autre compte ou un autre niveau")
-    if not files.lock_path.exists():
+    aside = _set_lock_aside(files)
+    if aside is None:
         raise GuardianFileError("levée du verrou refusée : verrou absent")
-    aside = _aside(files)
-    try:
-        _replace(str(files.lock_path), aside)
-    except OSError as error:
-        raise GuardianFileError(f"levée du verrou impossible : {type(error).__name__}") from error
-    if _read_quietly(aside) != expected:
+    if _aside_lock(aside) != expected:
         _put_back(files, aside)
         raise GuardianFileError("levée du verrou refusée : verrou remplacé entre-temps")
     if remaining is not None:
-        write_lock(files, remaining)
-    aside.unlink(missing_ok=True)
+        _create_lock(files, remaining)  # un verrou posé entre-temps par le gardien reste en place
+    _delete(aside)
 
 
-def _aside(files: GuardianFiles) -> Path:
-    return files.directory / f".{files.lock_path.name}.released"
+def _move_new(source: Path, target: Path, attempts: int = 20) -> bool:
+    """Déplace sans jamais écraser : ``False`` si ``target`` existe. Reprises si un fichier est tenu (Windows)."""
+    for attempt in range(attempts):
+        try:
+            if sys.platform == "win32":
+                os.rename(source, target)  # échoue sur une cible existante
+            else:
+                os.link(source, target)
+                os.unlink(source)
+            return True
+        except FileExistsError:
+            return False
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.05)
+    return False
 
 
-def restore_interrupted_release(files: GuardianFiles) -> None:
-    """Au démarrage : un verrou resté écarté par une levée interrompue est remis ; l'arrêt d'urgence le juge ensuite."""
-    aside = _aside(files)
-    if aside.exists():
-        _put_back(files, aside)
-
-
-def _read_quietly(path: Path) -> LockFile | None:
+def _create_lock(files: GuardianFiles, lock: LockFile) -> bool:
+    temporary: Path | None = None
     try:
-        return _read(path, LockFile)
-    except GuardianFileError:
+        temporary = _write_temporary(files.lock_path, _encode(lock))
+        return _move_new(temporary, files.lock_path)
+    except OSError as error:
+        raise GuardianFileError(f"écriture impossible (verrou) : {type(error).__name__}") from error
+    finally:
+        if temporary is not None:
+            with suppress(OSError):
+                temporary.unlink(missing_ok=True)
+
+
+def _new_aside(files: GuardianFiles) -> Path:
+    return files.directory / f".{files.lock_path.name}.{uuid7().hex}{ASIDE_SUFFIX}"
+
+
+def _set_lock_aside(files: GuardianFiles) -> Path | None:
+    """Écarte le verrou en place, quel qu'il soit ; ``None`` s'il n'y en a plus."""
+    aside = _new_aside(files)
+    try:
+        return aside if _move_new(files.lock_path, aside) else None
+    except FileNotFoundError:
         return None
+    except OSError as error:
+        raise GuardianFileError(f"verrou impossible à remplacer : {type(error).__name__}") from error
 
 
 def _put_back(files: GuardianFiles, aside: Path) -> None:
-    """Remet le verrou écarté, sauf si un verrou au moins aussi fort a été posé depuis."""
-    found, newer = _read_quietly(aside), _read_quietly(files.lock_path)
-    level = found.level if found is not None else KillSwitchLevel.CLOSE_ALL_AND_LOCK  # illisible : supposé le plus fort
-    if newer is not None and LEVEL_RANK[newer.level] >= LEVEL_RANK[level]:
-        aside.unlink(missing_ok=True)
-        return
+    """Remet le verrou écarté, sauf si un autre a été posé depuis. Dans ce cas, ou en cas d'échec, il reste écarté :
+    l'arrêt d'urgence le compte et le reprend."""
+    with suppress(OSError):
+        _move_new(aside, files.lock_path)
+
+
+def _aside_lock(aside: Path) -> LockFile:
+    """Verrou écarté. Un contenu illisible est supposé le plus fort, sous une identité stable d'une lecture à l'autre ;
+    un fichier impossible à lire maintenant est une erreur."""
+    login = int(aside.name.split("_")[1])
     try:
-        _replace(str(aside), files.lock_path)
+        lock = LockFile.model_validate_json(aside.read_bytes())
+        if lock.login == login:
+            return lock
+        modified = aside.stat().st_mtime
+    except ValidationError:
+        modified = _modified(aside)
     except OSError as error:
-        raise GuardianFileError(f"verrou à remettre impossible à écrire : {type(error).__name__}") from error
+        raise GuardianFileError(f"verrou écarté illisible : {type(error).__name__}") from error
+    return LockFile(
+        login=login,
+        level=KillSwitchLevel.CLOSE_ALL_AND_LOCK,
+        since_utc=datetime.fromtimestamp(modified, tz=UTC),
+        origin="GUARDIAN",
+        reason=f"verrou illisible {_token(aside)}",
+    )
+
+
+def _modified(path: Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError as error:
+        raise GuardianFileError(f"verrou écarté illisible : {type(error).__name__}") from error
+
+
+def _token(aside: Path) -> str:
+    return aside.name.removesuffix(ASIDE_SUFFIX).rsplit(".", 1)[-1]
+
+
+def _asides(files: GuardianFiles) -> list[Path]:
+    try:
+        return sorted(files.directory.glob(f".{files.lock_path.name}.*{ASIDE_SUFFIX}"))
+    except OSError as error:
+        raise GuardianFileError(f"dossier du gardien illisible : {type(error).__name__}") from error
+
+
+def read_set_aside(files: GuardianFiles) -> tuple[tuple[str, LockFile], ...]:
+    """Verrous recouverts, ou écartés par une opération interrompue, avec un jeton sans numéro de compte."""
+    return tuple((_token(path), _aside_lock(path)) for path in _asides(files))
+
+
+def forget_set_aside(files: GuardianFiles, token: str) -> None:
+    """À appeler seulement quand le journal de l'arrêt d'urgence connaît ce verrou."""
+    for path in _asides(files):
+        if _token(path) == token:
+            _delete(path)
+
+
+def _delete(aside: Path) -> None:
+    """Un fichier tenu un instant reste écarté : le journal le connaît, la prochaine synchronisation l'effacera."""
+    with suppress(OSError):
+        aside.unlink(missing_ok=True)
 
 
 def read_status(files: GuardianFiles) -> GuardianStatus | None:
