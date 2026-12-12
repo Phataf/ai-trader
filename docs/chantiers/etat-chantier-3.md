@@ -8,10 +8,33 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-3-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-intelligence` |
-| Branche en cours | `lot3/jalon-3.2-b` (formats normalisés, adaptateurs gratuits hors ligne), partie de `main` `4e10a44` |
-| PR en cours | PR #33 (budgets d'IA, migration 0008), ouverte le 2026-12-08, CI suivie à la main, fusion par le propriétaire ; PR #26 (3.2, partie 1) fusionnée le 2026-12-08 |
-| Jalon en cours | 3.2 : partie 1 fusionnée ; budgets d'IA en PR #33 ; partie 2 (formats et adaptateurs) en cours, non poussée |
-| Prochain point d'arrêt | Fusion de la PR #33 par le propriétaire ; accord du propriétaire, source par source, avant tout appel réel (`docs/intelligence/validation-sources.md`) ; accord pour pousser la partie 2 |
+| Branche en cours | `lot3/quarantaine-0011` (quarantaine PostgreSQL des sources), locale, **non publiée** ; partie de `lot3/sources-lecture` |
+| PR en cours | PR #43 (intégrité de l'autorisation d'IA) et PR #44 (lecture et registre des sources) : 5 contrôles verts au 2026-12-12, fusion par le propriétaire. PR #37 fusionnée le 2026-12-08 |
+| Autre branche locale | `lot3/adr-0041` (ADR 0041), en attente de validation du propriétaire |
+| Prochain point d'arrêt | Créneau PostgreSQL accordé par la coordination pour l'exécution ciblée ci-dessous |
+
+## État au 2026-12-12 : migration 0011
+
+- DDL et matrice de droits acceptées par la coordination le 2026-12-12 (`ba790ce`), pour des bases jetables seulement ;
+  ni fusion, ni `traderia_dev` avant les résultats PostgreSQL.
+- Magasin et lecteur PostgreSQL, refus du caractère NUL : écrits au commit `3df86fc`, **jamais exécutés contre
+  PostgreSQL**. Hors ligne : 2464 tests réussis, 1 ignoré, 452 exclus (`-m "not demo and not integration"`).
+- Ordre convenu : relance de Docker, vérification du serveur par la coordination, suite complète du chantier 2 sur la
+  0010, puis deux étapes ici :
+  1. exécution ciblée (172 tests collectés), 30 minutes demandées. **Demande non remise : la session Principal était
+     fermée.** Commande, depuis ce worktree, sous Git Bash :
+
+     ```bash
+     set -o pipefail; TRADERIA_TEST_PG_REQUIRED=1 uv run pytest -v -ra --tb=long -p no:cacheprovider tests/integration/test_source_quarantine.py tests/integration/test_sources_pg_quarantine.py tests/integration/test_model_budgets.py tests/integration/test_pg_backup.py tests/integration/test_pg_environment.py tests/integration/test_pg_schema.py 2>&1 | tee 0011-targeted.log
+     ```
+
+     Le journal `0011-targeted.log` se garde complet et ne se committe pas.
+  2. suite complète après l'arrivée de la 0010 et le rebase (`down_revision = "0010"`). D'ici là,
+     `test_pg_queue_summary.py` échoue sur son attente de tête : la correction vient du chantier 2.
+- À relire par la coordination : `SourceReadUnavailableError` ajoutée à `core/ports.py` (aucun contrat figé touché) ; une
+  source `SUSPENDED` n'est bloquée que pour `ALGORITHMIC_USE` et `TRADING_DECISION`, comme dans la PR #44.
+- Incident du 2026-12-08 : `pytest -m "not demo"` a atteint PostgreSQL sans créneau (il inclut les tests d'intégration).
+  Le rôle de grappe `tia_sources` a probablement été créé ; la coordination vérifie, rien n'est supprimé ici.
 
 ## Fait
 
