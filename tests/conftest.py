@@ -8,6 +8,9 @@
   échouer la session ; le contrôle PostgreSQL ne peut pas passer en silence sans base.
 - La configuration des journaux est rendue après chaque test : sinon le suivant écrit dans un flux déjà fermé, et le
   résultat dépend de la sélection des tests.
+- TRADERIA_TEST_PG_LOCAL=1 : seule façon d'employer la base du poste, sur créneau accordé (tests/pg_support.py).
+- Une seule session PostgreSQL à la fois par serveur, tous worktrees confondus : la seconde s'arrête avant son premier
+  test, code de sortie 1.
 """
 
 from __future__ import annotations
@@ -20,7 +23,13 @@ import pytest
 import structlog
 
 from tests.failure_capture import pytest_runtest_makereport  # noqa: F401 - conservation des échecs
-from tests.pg_support import pg_db, streams  # noqa: F401 - base PostgreSQL jetable, flux fichier ou PostgreSQL
+from tests.pg_support import (  # noqa: F401 - base PostgreSQL jetable, flux fichier ou PostgreSQL
+    ServerBusyError,
+    claim_server,
+    pg_db,
+    release_server,
+    streams,
+)
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -50,6 +59,17 @@ def _logging_left_as_found() -> Iterator[None]:
     structlog.reset_defaults()
     if before is not None:
         structlog.configure(**before)
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    """Après la sélection finale (``-m``, ``-k``) : un test d'intégration retenu prend le serveur, ou tout s'arrête."""
+    if session.config.option.collectonly or not any("integration" in item.keywords for item in session.items):
+        return
+    session.config.add_cleanup(release_server)
+    try:
+        claim_server()
+    except ServerBusyError as busy:
+        pytest.exit(str(busy), returncode=pytest.ExitCode.TESTS_FAILED)
 
 
 _PG_REQUIRED = os.environ.get("TRADERIA_TEST_PG_REQUIRED") == "1"
