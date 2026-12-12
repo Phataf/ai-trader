@@ -24,6 +24,7 @@ from cryptography.hazmat.primitives.serialization import (
 )
 
 from traderia.cli.models import models_app
+from traderia.cli.sources import sources_app
 from traderia.config import (
     ConfigError,
     DocumentRefusedError,
@@ -70,6 +71,7 @@ for name, sub in (("keys", keys_app), ("doc", doc_app), ("vault", vault_app), ("
     app.add_typer(sub, name=name)
 app.add_typer(config_app, name="config")
 app.add_typer(models_app, name="models")
+app.add_typer(sources_app, name="sources")
 
 
 def ask_secret(prompt: str) -> str:
