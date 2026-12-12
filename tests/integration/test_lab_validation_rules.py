@@ -24,6 +24,7 @@ from traderia.core.provenance import EnvironmentKind
 from traderia.lab.registry import PgLabRegistry, RegistryRefusedError, evidence_refusals, spec_digest
 from traderia.lab.registry.store import insert_row
 from traderia.storage.db import migrate
+from traderia.storage.db import roles as r
 
 pytestmark = pytest.mark.integration
 
@@ -126,23 +127,24 @@ def test_supersede_parity(world: Lab, db: PgTestDatabase) -> None:
     assert not python_standing(world, never.experiment_id) and not db_standing(engine, never.experiment_id)
 
 
-def test_has_standing_support_is_not_executable_by_public(db: PgTestDatabase) -> None:
-    with db.as_role("tia_lab").connect() as connection:
-        roles = connection.execute(
+def grantees(engine: Engine, signature: str) -> set[str]:
+    """Rôles qui ont ``EXECUTE`` sur la fonction d'après ses droits écrits (``PUBLIC`` s'y lit « - »)."""
+    with engine.connect() as connection:
+        rows = connection.execute(
             text(
-                "SELECT coalesce(array_agg(grantee::regrole::text ORDER BY 1), '{}') FROM "
-                "(SELECT (aclexplode(proacl)).grantee FROM pg_proc WHERE proname = 'has_standing_support') AS acl "
-                "WHERE grantee <> 0"
-            )
-        ).scalar_one()
-        public = connection.execute(
-            text(
-                "SELECT count(*) FROM (SELECT (aclexplode(proacl)).grantee FROM pg_proc "
-                "WHERE proname = 'has_standing_support') AS acl WHERE grantee = 0"
-            )
-        ).scalar_one()
-    assert public == 0
-    assert "tia_lab" in roles
+                "SELECT a.grantee::regrole::text FROM pg_proc AS p, aclexplode(p.proacl) AS a "
+                "WHERE p.oid = to_regprocedure(:s) AND a.privilege_type = 'EXECUTE'"
+            ),
+            {"s": signature},
+        ).scalars()
+        return set(rows)
+
+
+def test_lab_functions_are_executable_by_their_owner_and_writers_only(db: PgTestDatabase) -> None:
+    """Égalité exacte : un droit accordé en trop échoue, un autre rôle du serveur n'y change rien."""
+    expected = {"lab.has_standing_support(uuid)": ("tia_lab",), **LAB_HELPER_GRANTS}
+    for signature, writers in expected.items():
+        assert grantees(db.engine, signature) == {r.OWNER_ROLE, *writers}, signature
 
 
 # --- preuves écrites sans Python, visibilité de la 0006 -------------------------------------------------------------
@@ -399,8 +401,3 @@ def test_0010_refuses_to_rise_over_a_far_registration(pg_db: PgTestDatabase) -> 
 
 def test_no_lab_or_tia_function_is_executable_by_public(db: PgTestDatabase) -> None:
     assert public_functions(db.engine) == []
-    with db.as_role("tia_lab").connect() as connection:
-        granted = connection.execute(
-            text("SELECT has_function_privilege('tia_ops', 'lab.require_read_committed()', 'EXECUTE')")
-        ).scalar_one()
-    assert granted
