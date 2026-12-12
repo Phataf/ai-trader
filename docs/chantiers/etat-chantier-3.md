@@ -8,8 +8,8 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-3-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-intelligence` |
-| Branche en cours | `lot3/quarantaine-0011` (quarantaine PostgreSQL des sources), locale, **non publiée** ; partie de `lot3/sources-lecture` |
-| PR en cours | PR #43 (intégrité de l'autorisation d'IA) et PR #44 (lecture et registre des sources) : 5 contrôles verts au 2026-12-12, fusion par le propriétaire. PR #37 fusionnée le 2026-12-08 |
+| Branche en cours | `lot3/quarantaine-0011` (quarantaine PostgreSQL des sources), locale, **non publiée**, rebasée le 2026-12-12 sur `main` `31fe692` |
+| PR en cours | Aucune. PR #43 et #44 fusionnées par le propriétaire le 2026-12-12 |
 | Autre branche locale | `lot3/adr-0041` (ADR 0041), en attente de validation du propriétaire |
 | Prochain point d'arrêt | Créneau PostgreSQL accordé par la coordination pour l'exécution ciblée ci-dessous |
 
@@ -17,12 +17,14 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 
 - DDL et matrice de droits acceptées par la coordination le 2026-12-12 (`ba790ce`), pour des bases jetables seulement ;
   ni fusion, ni `traderia_dev` avant les résultats PostgreSQL.
-- Magasin et lecteur PostgreSQL, refus du caractère NUL : écrits au commit `3df86fc`, **jamais exécutés contre
-  PostgreSQL**. Hors ligne : 2464 tests réussis, 1 ignoré, 452 exclus (`-m "not demo and not integration"`).
+- Magasin et lecteur PostgreSQL, refus du caractère NUL : écrits, **jamais exécutés contre PostgreSQL**. Vérifiés hors ligne
+  seulement (`-m "not demo and not integration"`).
+- Déduplication sans référence externe : atomique par verrou consultatif de source, sans changement de DDL ; sémantique
+  dans `docs/reports/2026-12-08-chantier-3-proposition-0011.md`.
 - Ordre convenu : relance de Docker, vérification du serveur par la coordination, suite complète du chantier 2 sur la
   0010, puis deux étapes ici :
-  1. exécution ciblée (172 tests collectés), 30 minutes demandées. **Demande non remise : la session Principal était
-     fermée.** Commande, depuis ce worktree, sous Git Bash :
+  1. exécution ciblée (178 tests collectés), 30 minutes demandées, demande transmise à Principal le 2026-12-12.
+     Commande, depuis ce worktree, sous Git Bash :
 
      ```bash
      set -o pipefail; TRADERIA_TEST_PG_REQUIRED=1 uv run pytest -v -ra --tb=long -p no:cacheprovider tests/integration/test_source_quarantine.py tests/integration/test_sources_pg_quarantine.py tests/integration/test_model_budgets.py tests/integration/test_pg_backup.py tests/integration/test_pg_environment.py tests/integration/test_pg_schema.py 2>&1 | tee 0011-targeted.log

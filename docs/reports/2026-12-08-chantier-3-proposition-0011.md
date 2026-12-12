@@ -102,8 +102,21 @@ par son empreinte toute référence qui peut porter un jeton (`?`, `#`, `@`) ou 
 - Un caractère NUL refuse la réponse (gestionnaire et les deux magasins) : PostgreSQL ne sait pas le garder.
 - Le lecteur exige les usages voulus et retient tout contenu dont les droits ne les couvrent pas, à la collecte comme
   aujourd'hui. Il rend `SourceReadUnavailableError` sur toute erreur, sans la citer.
-- Limites connues : sans référence externe, deux collecteurs simultanés peuvent enregistrer deux fois un même contenu ;
-  une horloge de service en avance sur la base fait refuser la réponse (`recorded_after_fetch`) ; une lecture charge
+- **Sémantique de la déduplication**, par source :
+
+  | Contenu reçu | Résultat |
+  | --- | --- |
+  | Référence connue, même empreinte que la dernière révision | doublon, rien n'est écrit |
+  | Référence connue, empreinte différente | révision suivante de la chaîne |
+  | Deux références différentes, même empreinte | deux contenus : ce sont deux publications |
+  | Sans référence, empreinte déjà connue de cette source (avec ou sans référence) | doublon, rien n'est écrit |
+  | Même empreinte venue d'une autre source | deux contenus ; le regroupement se fait après, à la lecture |
+
+  Sans référence, aucun index ne départage : le magasin prend un verrou consultatif par source, tenu jusqu'à la
+  validation, puis relit l'empreinte dans la même transaction. La garantie est donc atomique pour tout écrivain qui
+  passe par le magasin, sans changer la DDL acceptée ; un `INSERT` direct sous `tia_sources` ne la subirait pas.
+  Conséquence assumée : un contenu sans référence qui revient à une ancienne version est vu comme un doublon.
+- Limites connues : une horloge de service en avance sur la base fait refuser la réponse (`recorded_after_fetch`) ; une lecture charge
   toutes les chaînes visibles du filtre.
 
 ### Ajout seul

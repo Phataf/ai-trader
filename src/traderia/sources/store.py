@@ -11,6 +11,7 @@ Le magasin refuse (ADR 0038 § 2 et § 5) :
   révision n-1 ;
 - une branche : deux révisions qui succèdent au même contenu ;
 - une seconde chaîne pour une référence externe qui en a déjà une ;
+- un contenu sans référence externe dont l'empreinte est déjà connue pour cette source ;
 - un caractère NUL dans un texte, que PostgreSQL ne sait pas garder : refusé, jamais retiré en silence.
 Les contenus d'une même réponse sont enregistrés tous ou aucun (``put_batch``). ``PgQuarantineStore`` applique les
 mêmes refus dans la base (migration 0011, numéro provisoire).
@@ -131,6 +132,8 @@ class QuarantineStore:
             chain_id = self._check_succession(item, item.supersedes)
         elif item.external_ref is not None and (item.source_id, item.external_ref) in self._latest_by_ref:
             raise QuarantineConflictError("cette référence a déjà une chaîne : un nouveau contenu lui succède")
+        elif item.external_ref is None and (item.source_id, item.content_sha256) in self._hashes:
+            raise QuarantineConflictError("contenu sans référence déjà enregistré pour cette source")
         row = StoredItem(item, recorded_at, chain_id)
         self._rows.append(row)
         self._by_id[item.item_id] = row

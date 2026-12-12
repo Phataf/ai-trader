@@ -3,8 +3,10 @@
 - Une réponse = une transaction : un contenu refusé annule tous les autres.
 - La base décide : déclencheurs, contraintes et index uniques refusent ce que ``QuarantineStore`` refuse. Deux
   collecteurs qui écrivent la même référence sont départagés par l'index unique ; le perdant reçoit
-  ``QuarantineConflictError`` et relit la chaîne. Sans référence externe, aucun index ne départage : deux collecteurs
-  simultanés peuvent enregistrer deux fois le même contenu.
+  ``QuarantineConflictError`` et relit la chaîne.
+- Sans référence externe, aucun index ne départage. Chaque réponse prend donc un verrou consultatif propre à sa source,
+  tenu jusqu'à la validation, puis relit l'empreinte dans la même transaction : un contenu déjà connu de cette source
+  est un conflit. La garantie vaut pour tout écrivain qui passe par ce magasin ; la table seule ne l'impose pas.
 - ``recorded_at`` est l'horloge de la base, jamais celle de l'appelant. Une horloge du service en avance sur la base
   fait refuser la réponse (règle ``recorded_after_fetch``).
 - Erreurs : PostgreSQL cite les valeurs dans ses détails. Aucune erreur de la base ne sort d'ici ; l'erreur typée porte
@@ -20,12 +22,13 @@ from datetime import datetime
 from typing import Any, Final
 from uuid import UUID
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from traderia.core.contracts.enums import DataOrigin
 from traderia.core.contracts.sources import SourceItem
 from traderia.observability.logging import get_logger
+from traderia.storage.db.streams import advisory_key
 
 from .store import QuarantineConflictError, QuarantineRefusedError, QuarantineUnavailableError, check_storable
 
@@ -52,6 +55,9 @@ _LATEST = text(
 _CONTAINS = text(
     "SELECT EXISTS (SELECT 1 FROM tia.source_items WHERE source_id = :source_id AND content_sha256 = :sha)"
 )
+
+
+_LOCK = text("SELECT pg_advisory_xact_lock(:k)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,14 +122,26 @@ class PgQuarantineStore:
         rows = [row_of(item) for item in items]
         failure: QuarantineRefusedError | QuarantineUnavailableError | None = None
         try:
-            with self._engine.begin() as connection:
+            # READ COMMITTED : la relecture qui suit le verrou voit ce que le collecteur précédent vient de valider
+            connection = self._engine.connect().execution_options(isolation_level="READ COMMITTED")
+            with connection, connection.begin():
+                for source_id in sorted({row["source_id"] for row in rows}):
+                    connection.execute(_LOCK, {"k": advisory_key("sources.dedup", source_id)})
                 for row in rows:
+                    if row["external_ref"] is None and self._known(connection, row["source_id"], row["content_sha256"]):
+                        raise QuarantineConflictError("contenu sans référence déjà enregistré pour cette source")
                     connection.execute(_INSERT, row)
+        except QuarantineConflictError as conflict:  # la transaction est annulée : rien de la réponse n'est gardé
+            failure = conflict
         except SQLAlchemyError as error:
             failure = typed_error(error)
         if failure is not None:
             _log.warning("quarantine.write_failed", error=type(failure).__name__, reason=str(failure), items=len(rows))
             raise failure
+
+    @staticmethod
+    def _known(connection: Connection, source_id: str, content_sha256: str) -> bool:
+        return bool(connection.execute(_CONTAINS, {"source_id": source_id, "sha": content_sha256}).scalar_one())
 
     def latest_for(self, source_id: str, external_ref: str) -> StoredHead | None:
         rows = self._read(_LATEST, {"source_id": source_id, "external_ref": external_ref})

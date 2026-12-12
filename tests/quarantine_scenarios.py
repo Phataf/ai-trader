@@ -105,6 +105,38 @@ def _same_identifier() -> Scenario:
     return Scenario([[first], [other]], ("stored", "conflict"), {_ref(first): 1, _ref(other): None})
 
 
+def _same_content_without_reference() -> Scenario:
+    body, good = "same " + uuid4().hex, make("good")
+    batches = [[make(body, external_ref=None)], [good, make(body, external_ref=None)]]
+    return Scenario(batches, ("stored", "conflict"), {_ref(good): None})
+
+
+def _same_content_twice_in_one_batch() -> Scenario:
+    body, good = "same " + uuid4().hex, make("good")
+    return Scenario(
+        [[good, make(body, external_ref=None), make(body, external_ref=None)]], ("conflict",), {_ref(good): None}
+    )
+
+
+def _known_content_without_reference() -> Scenario:
+    """Le contenu existe déjà sous une référence : sa reprise sans référence n'apporte rien."""
+    first = make("same " + uuid4().hex)
+    return Scenario([[first], [make(first.body, external_ref=None)]], ("stored", "conflict"), {_ref(first): 1})
+
+
+def _same_content_under_two_references() -> Scenario:
+    """Deux références sont deux publications : chacune garde sa chaîne, même à contenu égal."""
+    first = make("same " + uuid4().hex)
+    second = make(first.body)
+    return Scenario([[first], [second]], ("stored", "stored"), {_ref(first): 1, _ref(second): 1})
+
+
+def _same_content_from_another_source() -> Scenario:
+    body = "same " + uuid4().hex
+    batches = [[make(body, external_ref=None)], [make(body, external_ref=None, source_id="other-news")]]
+    return Scenario(batches, ("stored", "stored"))
+
+
 def _no_storage_right() -> Scenario:
     item = make("v1", rights=FAKE_RIGHTS.model_copy(update={"storage": False}))
     return Scenario([[item]], ("refused",), {_ref(item): None})
@@ -122,6 +154,11 @@ SCENARIOS: dict[str, Callable[[], Scenario]] = {
     "one_conflict_stores_nothing": _one_conflict_stores_nothing,
     "branch": _branch,
     "same_identifier": _same_identifier,
+    "same_content_without_reference": _same_content_without_reference,
+    "same_content_twice_in_one_batch": _same_content_twice_in_one_batch,
+    "known_content_without_reference": _known_content_without_reference,
+    "same_content_under_two_references": _same_content_under_two_references,
+    "same_content_from_another_source": _same_content_from_another_source,
     "no_storage_right": _no_storage_right,
     "revision_of_another_source": lambda: _refused_successor(source_id="other-news"),
     "revision_of_another_kind": lambda: _refused_successor(kind="MACRO"),

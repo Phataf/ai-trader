@@ -42,6 +42,7 @@ from traderia.sources.pg_store import PgQuarantineStore
 from traderia.sources.rights import RightsPolicy
 from traderia.sources.store import QuarantineConflictError, QuarantineUnavailableError
 from traderia.storage.db import roles as r
+from traderia.storage.db.streams import advisory_key
 
 pytestmark = pytest.mark.integration
 
@@ -169,6 +170,25 @@ def test_two_managers_racing_on_one_reference_make_one_chain(db: PgTestDatabase,
     assert all(outcome.ok and calls == 1 for outcome, calls in results)
     assert sorted(outcome.stored[0].revision for outcome, _ in results) == [1, 2]
     assert count_of(db, source_id) == 2
+
+
+def test_two_collectors_store_the_same_unreferenced_content_once(
+    db: PgTestDatabase, writer: Engine, store: PgQuarantineStore
+) -> None:
+    """Aucun index ne départage : le verrou de la source fait attendre le second, qui relit et trouve le contenu."""
+    source_id = source()
+    first = q.make("same", source_id=source_id, external_ref=None)
+    second = q.make("same", source_id=source_id, external_ref=None)
+    with ThreadPoolExecutor(1) as pool:
+        with writer.begin() as connection:
+            connection.execute(pg_store._LOCK, {"k": advisory_key("sources.dedup", source_id)})
+            connection.execute(pg_store._INSERT, pg_store.row_of(first))
+            pending = pool.submit(store.put_batch, [second], q.FETCHED)
+            time.sleep(0.5)
+            assert not pending.done()
+        with pytest.raises(QuarantineConflictError):
+            pending.result(timeout=15)
+    assert count_of(db, source_id) == 1
 
 
 # --- lecteur ----------------------------------------------------------------------------------------------------------

@@ -243,6 +243,60 @@ def test_the_loser_finds_its_own_content_already_stored() -> None:
     assert outcome.ok and outcome.stored == () and outcome.duplicates == 1 and len(calls) == 1
 
 
+def test_two_collectors_of_the_same_unreferenced_content_store_it_once() -> None:
+    class RacedWithoutReference(QuarantineStore):
+        raced = False
+
+        def put_batch(self, items: Sequence[SourceItem], recorded_at: datetime) -> None:
+            if not self.raced:
+                self.raced = True
+                super().put_batch([q.make("same", title=None, source_id="wire", external_ref=None)], recorded_at)
+            super().put_batch(items, recorded_at)
+
+    store = RacedWithoutReference()
+    outcome, calls, _ = collect(store, [RawItem(body="same"), RawItem(body="new", external_ref="n1")])
+    assert outcome.ok and len(calls) == 1
+    assert outcome.duplicates == 1 and [i.body for i in outcome.stored] == ["new"]
+    assert sorted(i.body for i in store.visible(T0)) == ["new", "same"]
+
+
+def test_the_database_store_locks_the_source_before_it_looks_for_the_content() -> None:
+    """Ordre des requêtes : verrou, relecture, insertion ; un contenu connu annule la transaction entière."""
+    seen: list[str] = []
+
+    class Recorder:
+        rolled_back = False
+
+        def connect(self) -> Recorder:
+            return self
+
+        def execution_options(self, *, isolation_level: str) -> Recorder:
+            assert isolation_level == "READ COMMITTED"
+            return self
+
+        def begin(self) -> Recorder:
+            return self
+
+        def __enter__(self) -> Recorder:
+            return self
+
+        def __exit__(self, kind: object, *_: object) -> None:
+            self.rolled_back = self.rolled_back or kind is not None
+
+        def execute(self, statement: Any, parameters: Any) -> Any:
+            names = {id(pg_store._LOCK): "lock", id(pg_store._CONTAINS): "look", id(pg_store._INSERT): "insert"}
+            seen.append(names[id(statement)])
+            known = parameters.get("sha") == SourceItem.digest("t", "known")
+            return SimpleNamespace(scalar_one=lambda: known)
+
+    engine = Recorder()
+    PgQuarantineStore(engine).put_batch([q.make("new", external_ref=None), q.make("b")], T0)  # type: ignore[arg-type]
+    assert seen == ["lock", "look", "insert", "insert"] and not engine.rolled_back
+    with pytest.raises(QuarantineConflictError) as caught:
+        PgQuarantineStore(engine).put_batch([q.make("b"), q.make("known", external_ref=None)], T0)  # type: ignore[arg-type]
+    assert engine.rolled_back and caught.value.__cause__ is None
+
+
 def test_a_second_conflict_stops_without_fallback_and_stores_nothing() -> None:
     store = RacedStore(times=2)
     outcome, calls, _ = collect(store, [RawItem(body="mine", external_ref="n1"), RawItem(body="x", external_ref="n2")])
