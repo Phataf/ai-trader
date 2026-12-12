@@ -16,11 +16,21 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from tests.factories import mandate
-from traderia.core.contracts import GuardianConfig, GuardianRules, GuardianStatus, Heartbeat, LockFile
+from traderia.core.contracts import (
+    GuardianConfig,
+    GuardianRules,
+    GuardianStatus,
+    Heartbeat,
+    LockFile,
+    RearmDocument,
+)
 from traderia.core.contracts.enums import KillSwitchLevel
+from traderia.core.ids import uuid7
 from traderia.core.ports import FixedClock
+from traderia.core.signing import seal
 from traderia.mt5 import guardian_bridge as bridge
 from traderia.mt5.guardian_bridge import (
     COMMON_FILES_HYPOTHESIS,
@@ -32,6 +42,7 @@ from traderia.mt5.guardian_bridge import (
     guardian_config,
     read_lock,
     read_status,
+    release_lock,
     write_config,
     write_lock,
 )
@@ -185,6 +196,78 @@ def test_a_lock_never_goes_down_and_never_says_none(files: GuardianFiles) -> Non
 def test_a_lock_of_another_account_is_refused(files: GuardianFiles) -> None:
     with pytest.raises(GuardianFileError, match="compte"):
         write_lock(files, LockFile(login=LOGIN + 1, level=L.PAUSE_ENTRIES, since_utc=NOW, origin="x", reason=""))
+
+
+def test_only_the_strongest_level_goes_over_an_unreadable_lock(files: GuardianFiles) -> None:
+    files.lock_path.write_bytes(b"{")
+    with pytest.raises(GuardianFileError, match="illisible"):
+        write_lock(files, lock(L.PAUSE_ENTRIES))  # elle pourrait abaisser un verrou plus fort
+    write_lock(files, lock(L.CLOSE_ALL_AND_LOCK))
+    assert read_lock(files) == lock(L.CLOSE_ALL_AND_LOCK)
+
+
+OWNER = Ed25519PrivateKey.generate()
+ACCOUNT = "xm-demo-a"
+
+
+def release(files: GuardianFiles, expected: LockFile, *, remaining: LockFile | None = None, **over: Any) -> None:
+    document = RearmDocument(
+        document_id=uuid7(),
+        issued_at=NOW,
+        valid_until=NOW + timedelta(hours=1),
+        account_refs=over.get("account_refs", (ACCOUNT,)),
+        lock_command_id=uuid7(),
+        lock_level=over.get("lock_level", expected.level),
+        reason="vérifié",
+    )
+    release_lock(
+        files,
+        account_ref=ACCOUNT,
+        expected=expected,
+        remaining=remaining,
+        authorization=seal(document, over.get("key", OWNER), "owner-2026", NOW),
+        public_keys={"owner-2026": OWNER.public_key()},
+    )
+
+
+def test_a_signed_document_releases_the_lock_it_aims_at(files: GuardianFiles) -> None:
+    write_lock(files, lock(L.CLOSE_ALL_AND_LOCK))
+    release(files, lock(L.CLOSE_ALL_AND_LOCK), remaining=lock(L.PAUSE_ENTRIES))
+    assert read_lock(files) == lock(L.PAUSE_ENTRIES)
+    release(files, lock(L.PAUSE_ENTRIES))
+    assert list(files.directory.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"key": Ed25519PrivateKey.generate()},
+        {"account_refs": ("xm-demo-b",)},
+        {"lock_level": L.PAUSE_ENTRIES},
+    ],
+)
+def test_a_lock_is_not_released_without_a_matching_signature(files: GuardianFiles, over: dict[str, Any]) -> None:
+    write_lock(files, lock(L.CLOSE_ALL_AND_LOCK))
+    with pytest.raises(GuardianFileError):
+        release(files, lock(L.CLOSE_ALL_AND_LOCK), **over)
+    assert read_lock(files) == lock(L.CLOSE_ALL_AND_LOCK)
+
+
+def test_a_lock_replaced_meanwhile_is_put_back(files: GuardianFiles, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_lock(files, lock(L.CLOSE_ALL_AND_LOCK))
+    guardian = lock(L.CLOSE_ALL_AND_LOCK, origin="GUARDIAN")
+    original = bridge._replace
+
+    def guardian_first(source: Any, target: Any) -> None:
+        monkeypatch.setattr(bridge, "_replace", original)
+        write_lock(files, guardian)
+        original(source, target)
+
+    monkeypatch.setattr(bridge, "_replace", guardian_first)
+    with pytest.raises(GuardianFileError, match="remplacé"):
+        release(files, lock(L.CLOSE_ALL_AND_LOCK))
+    assert read_lock(files) == guardian
+    assert [p.name for p in files.directory.iterdir()] == [files.lock_path.name]
 
 
 # --- état du gardien et évaluation ---------------------------------------------------------------------------------
