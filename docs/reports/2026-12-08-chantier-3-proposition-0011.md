@@ -1,8 +1,14 @@
 # Proposition de schéma : migration 0011 (provisoire), quarantaine persistante des sources (chantier 3)
 
 Date : 2026-12-08. Statut : **proposition revue par la coordination le 2026-12-08 (Q1 et Q2 acceptées, compléments
-intégrés ci-dessous) ; Q3, le nouveau rôle, attend la décision du propriétaire. Rien n'est écrit.** Numéro provisoire 0011
-(file du 2026-12-08 : 0009 chantier 4, 0010 chantier 2) ; le numéro définitif est fixé à l'arrivée sur `main`.
+intégrés ci-dessous) ; Q3 : rôle `tia_sources` accepté en principe par le propriétaire le 2026-12-08, sous réserve
+de l'approbation de cette DDL et de la matrice de droits ci-dessous. DDL écrite sur la branche locale
+`lot3/quarantaine-0011`, non publiée. **Une première version a été exécutée par erreur le 2026-12-08 (environ 20:46 à
+20:59 UTC), sans créneau ni revue de la DDL, sur des bases jetables du PostgreSQL local : `pytest -m "not demo"` inclut
+les tests d'intégration. Résultat : 22 échecs, non retenu comme validation ; le rôle de grappe `tia_sources` a
+probablement été créé (vérification par la coordination).** La version actuelle n'a jamais été exécutée : accord de la
+coordination sur la DDL et la matrice d'abord, créneau ensuite. Numéro provisoire 0011 (file du 2026-12-08 : 0009 chantier
+4, 0010 chantier 2) ; le numéro définitif est fixé à l'arrivée sur `main`.
 Développement contre la tête de `main` (aujourd'hui `0008`).
 
 ## Objet
@@ -13,6 +19,9 @@ l'agent lisent les mêmes contenus avec la même règle de visibilité (option C
 magasin refuse : un service qui contournerait le code Python ne peut pas écrire une chaîne incohérente.
 
 ## Schéma proposé
+
+Extrait lisible ; la migration fait foi. Chaque `CHECK` y porte un nom (`source_items_<règle>`) et double une règle du
+déclencheur `c_rules`, présence des colonnes obligatoires comprise.
 
 ```sql
 -- Contenus collectés : ajout seul, données non fiables, jamais des instructions.
@@ -37,14 +46,20 @@ CREATE TABLE tia.source_items (
     symbols text[] NOT NULL DEFAULT '{}' CHECK (cardinality(symbols) <= 50),
     language text NOT NULL CHECK (char_length(language) BETWEEN 2 AND 8),
     content_sha256 text NOT NULL CHECK (content_sha256 ~ '^[0-9a-f]{64}$'),
-    rights jsonb NOT NULL CHECK ((rights ->> 'storage') = 'true'),  -- droit de conservation à la collecte
+    rights jsonb NOT NULL CHECK (...),  -- storage et automated_collection : booléen JSON true exigé, à la collecte
     recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),     -- horloge de la base
     CHECK ((revision = 1) = (supersedes IS NULL)),
     CHECK (revision = 1 OR external_ref IS NOT NULL),
     CHECK (revision > 1 OR chain_id = item_id),
     CHECK (recorded_at >= fetched_at),
     CHECK ((data_origin = 'SIMULATED') = (acquisition = 'SIMULATED')),
-    CHECK ((acquisition = 'LIVE') = (availability_basis = 'OBSERVED_FETCH' AND available_at = fetched_at))
+    -- correction du 2026-12-08 : implications, comme SourceItem._coherence (une équivalence refusait des contenus
+    -- simulés valides)
+    CHECK (acquisition <> 'LIVE' OR (availability_basis = 'OBSERVED_FETCH' AND available_at = fetched_at)),
+    CHECK (acquisition <> 'HISTORICAL_DOWNLOAD' OR availability_basis <> 'OBSERVED_FETCH'),
+    CHECK (available_at <= fetched_at),
+    CHECK (availability_basis <> 'OFFICIAL_VINTAGE' OR vintage IS NOT NULL),
+    CHECK (supersedes IS DISTINCT FROM item_id)
 );
 -- Une seule chaîne par référence externe d'une source.
 CREATE UNIQUE INDEX source_items_one_chain ON tia.source_items (source_id, external_ref) WHERE revision = 1;
@@ -62,6 +77,15 @@ la branche, l'index partiel la seconde chaîne. Les messages d'erreur citent la 
 Le hachage n'est pas unique : une révision peut revenir à une valeur antérieure (macroéconomie). La déduplication reste
 au gestionnaire (`SourceManager`), qui la consulte par l'index `source_items_by_hash`.
 
+### Refus sans citer le contenu
+
+Sur une violation de contrainte, PostgreSQL ajoute « Failing row contains (...) » : il y cite les colonnes lisibles par
+le rôle **et les valeurs que l'instruction vient d'insérer**. Retirer le droit de lecture ne suffit donc pas. Les règles
+sont écrites une seule fois (`RULES`, `REQUIRED`) et servent deux fois : déclencheur `c_rules`
+(`tia.check_source_rules`), qui refuse en ne citant que le nom de la règle, puis contraintes `CHECK` et `NOT NULL`,
+second verrou. Limite : une violation d'unicité cite la clé (`source_id`, `external_ref`), donc la référence donnée par
+le fournisseur, jamais le titre, le corps ni l'adresse. Le dépôt PostgreSQL à écrire ne journalisera aucun détail.
+
 ### Ajout seul
 
 Déclencheur `BEFORE UPDATE OR DELETE` qui refuse, comme les tables `APPEND_ONLY` de la 0001 ; aucun droit `UPDATE`,
@@ -77,9 +101,11 @@ visible. Même mécanisme que la 0006 :
 - `tia.mark_source_visible()` (`SECURITY DEFINER`, `search_path` et `lock_timeout` figés), déclencheur de contrainte
   différé : prend la barrière en partagé puis horodate `visible_from = clock_timestamp()` ; garde `BEFORE INSERT` à la
   profondeur 2 ;
-- lecture : fonction `tia.source_fence()` qui prend la barrière en exclusif dans une transaction courte et rend `L` ;
-  un lecteur ne sert qu'un instant `t <= L - VISIBILITY_MARGIN`. Visible à `t` : `visible_from <= t` **et**
-  `available_at <= t`, dernière révision de chaque chaîne.
+- lecture : aucune fonction propre. Le lecteur prend lui-même la barrière en exclusif
+  (`pg_advisory_xact_lock(20261208, 11)`) dans une transaction courte et relève `L = clock_timestamp()`, comme
+  `PgLabReader.fence()` pour la 0006 ; un verrou consultatif ne demande aucun droit. Un lecteur ne sert qu'un instant
+  `t <= L - VISIBILITY_MARGIN`. Visible à `t` : `visible_from <= t` **et** `available_at <= t`, dernière révision de
+  chaque chaîne.
 
 **Q1, acceptée :** barrière propre aux sources, `SOURCES_COMMIT_FENCE` (clé à deux entiers, par exemple
 `(20261208, 11)`), sans contention avec l'écriture des connaissances. Ordre d'acquisition unique, documenté dans
@@ -111,28 +137,95 @@ déclencheur qui lit `tia.environment`, refuse :
 
 ### Rôles et droits
 
-- Écrivain (**Q3, décision du propriétaire attendue**) : nouveau rôle `tia_sources`, service de collecte des
-  sources, le seul qui parle aux fournisseurs externes. La coordination préfère, techniquement, ce rôle séparé à
-  `tia_exec` : le connecteur XM ne parle pas aux fournisseurs externes, et l'inverse. Un nouveau rôle de service est
-  un changement de sécurité : **rien ne crée ce rôle avant l'accord du propriétaire.** Si l'accord est donné : hors
-  `SERVICE_ROLES` et listé dans `ALL_SERVICE_ROLES`, comme `tia_models` ; pas de `LOGIN` par défaut ; aucun
-  `SECURITY DEFINER` ni droit sur les fonctions du courtier ; `INSERT` sur `source_items` seulement (le marquage de
-  visibilité s'exécute en déclencheur, sans `EXECUTE` propre) ; aucun accès aux tables financières ni au schéma
-  `lab` ; test d'identité comme pour `tia_models` (base neuve, base migrée, base re-migrée).
-- Lecteurs, `SELECT` : `tia_agent`, `tia_lab`, `tia_ops` et `tia_ui` (API lecture du lot 4) ; `EXECUTE` sur
-  `tia.source_fence()` pour les mêmes.
+- Écrivain : rôle `tia_sources`, service de collecte des sources, le seul qui parle aux fournisseurs externes (accepté
+  en principe par le propriétaire le 2026-12-08). Hors de `SERVICE_ROLES`, listé dans `ALL_SERVICE_ROLES`, comme
+  `tia_models` : la 0001 et la 0003 lisent `SERVICE_ROLES` à l'exécution, et une base neuve ne doit pas recevoir des
+  droits qu'une base migrée n'aurait pas. La 0011 crée le rôle s'il manque, pose **toujours** ses attributs
+  (`SOURCES_ROLE_ATTRIBUTES` : `NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`) et refuse de
+  s'exécuter s'il a une appartenance, dans un sens ou dans l'autre. Conséquence : le rôle appartient à la grappe, donc
+  toute montée de la 0011 dans une autre base de la même grappe (test, restauration) retire la connexion au service
+  déployé ; à trancher avant le déploiement du service ; délais par
+  base (`SOURCES_ROLE_TIMEOUTS` : instruction 30 s, transaction inactive 30 s, verrou 10 s). La connexion et le mot de
+  passe relèvent du coffre et de l'exploitation, hors de la migration.
+- Lecteurs, `SELECT` seulement : `tia_agent`, `tia_lab`, `tia_ops` et `tia_ui` (API lecture du lot 4).
+- Fonctions de la 0011 : `search_path` figé à `pg_catalog, tia, pg_temp` (`pg_temp` en dernier, explicitement, comme
+  la 0008) ; `EXECUTE` retiré à `PUBLIC` ; aucune n'est accordée à un rôle. Un déclencheur s'exécute sans droit
+  `EXECUTE` de l'appelant. Seule `tia.mark_source_visible()` est `SECURITY DEFINER` (propriétaire `tia_owner`).
+- Aucun privilège par défaut (`ALTER DEFAULT PRIVILEGES`) n'existe dans les migrations : une table neuve n'a que les
+  droits accordés explicitement ci-dessous.
 - Limite assumée : SQL ne connaît pas les droits **actuels** des sources (descripteurs en configuration). Le contrôle
   d'usage (`RightsPolicy`, le plus restrictif des droits à la collecte et des droits actuels) reste dans le port de
-  lecture de `traderia.sources`. L'API ne sert que ce qui a le droit `DISPLAY`, l'agent ne reçoit que ce qui a
-  `ALGORITHMIC_USE` ou `TRADING_DECISION`. Un contenu sans ces droits ne contribue à aucune décision.
-- Délais du rôle `tia_sources` dans la base (transaction courte), comme `LAB_ROLE_TIMEOUTS`.
+  lecture de `traderia.sources` (`SourceReadPort`, PR #44). L'API ne sert que ce qui a le droit `DISPLAY`, l'agent ne
+  reçoit que ce qui a `ALGORITHMIC_USE` ou `TRADING_DECISION` d'une source `ACTIVE`. Un contenu sans ces droits ne
+  contribue à aucune décision.
+- Limite assumée : un verrou consultatif n'est soumis à aucun droit. Tout rôle connecté peut prendre la barrière en
+  exclusif ; l'effet est un refus des écrivains après 5 s (échec fermé, transaction annulée, aucun contenu sans
+  marque), jamais une atteinte à l'intégrité. Même propriété que la barrière de la 0006.
+
+### Matrice des droits (constantes `roles.SOURCES_*`, test d'égalité avec le catalogue)
+
+Légende : ✔ accordé ; — refusé, avec le test négatif qui le prouve. « Autres services » : `tia_exec`, `tia_control`,
+`tia_strategy`, `tia_models`.
+
+| Objet | Privilège | `tia_sources` | lecteurs (`tia_agent`, `tia_lab`, `tia_ops`, `tia_ui`) | autres services | `PUBLIC` |
+|---|---|---|---|---|---|
+| schéma `tia` | `USAGE` | ✔ (0011) | ✔ (0001) | ✔ (0001, 0008) | — |
+| `tia.source_items` hors contenu | `SELECT` | ✔ par colonne (`SOURCES_WRITER_COLUMNS` : succession, déduplication) | ✔ | — N1 | — N1 |
+| `tia.source_items` : `title`, `body`, `url` | `SELECT` | — N14 | ✔ | — N1 | — N1 |
+| `tia.source_items` | `INSERT` | ✔ | — N2 | — N2 | — N2 |
+| `tia.source_items` | `UPDATE`, `DELETE` | — N3 (droit absent et déclencheur) | — N3 | — N3 | — |
+| `tia.source_items` | `TRUNCATE` | — N4 (droit absent et déclencheur) | — N4 | — N4 | — |
+| `tia.source_items` | `REFERENCES`, `TRIGGER` | — N5 | — N5 | — N5 | — |
+| `tia.source_item_visibility` | `SELECT` | — N6 | ✔ | — N6 | — |
+| `tia.source_item_visibility` | `INSERT` | — N7 (droit absent ; garde de profondeur 2 en plus) | — N7 | — N7 | — |
+| `tia.source_item_visibility` | `UPDATE`, `DELETE`, `TRUNCATE` | — N3, N4 | — | — | — |
+| `tia.environment` | `SELECT` | ✔ (0011) | ✔ (0003) | ✔ (0003), sauf `tia_models` | — |
+| `tia.environment_kind()` | `EXECUTE` | ✔ (0011) | ✔ (0003) | ✔ (0003), sauf `tia_models` | — (0003) |
+| `tia.check_source_succession()`, `tia.check_source_rules()`, `tia.guard_source_environment()`, `tia.guard_source_visibility_mark()`, `tia.mark_source_visible()` | `EXECUTE` | — N8 | — N8 | — N8 | — N8 |
+| toute autre table de `tia` (intentions, ordres, comptes, files, budgets, appels de modèles…) | tout | — N9 | inchangé | inchangé | — |
+| schéma `lab` et ses tables | `USAGE`, tout | — N10 | inchangé | inchangé | — |
+| fonctions du courtier, des budgets, des modèles, des files (0002, 0005, 0007, 0008, 0009) | `EXECUTE` | — N11 | inchangé | inchangé | — |
+| attributs du rôle | `LOGIN`, `SUPERUSER`, `CREATEDB`, `CREATEROLE`, `REPLICATION`, `BYPASSRLS` | — N12 | inchangé | inchangé | — |
+| appartenance | membre d'un rôle, ou rôle dont il est membre | — N12 | inchangé | inchangé | — |
+| schéma `tia` | `CREATE` | — N13 | — | — | — |
+
+Tests négatifs (intégration, créneau demandé), chacun exécuté sous `SET ROLE` du rôle visé, sur une base jetable :
+
+- **N1** : `SELECT` sur `source_items` refusé à `tia_exec`, `tia_control`, `tia_strategy`, `tia_models` et à un rôle
+  sans droit (`insufficient_privilege`).
+- **N2** : `INSERT` sur `source_items` refusé à chaque lecteur et à chaque autre service.
+- **N3** : `UPDATE` et `DELETE` refusés à `tia_sources` sur `source_items` (droit absent) ; et, pour prouver le
+  déclencheur indépendamment des droits, refusés au propriétaire `tia_owner` sur les deux tables.
+- **N4** : `TRUNCATE` refusé à `tia_sources`, puis au propriétaire (déclencheur `no_truncate`), sur les deux tables.
+- **N5** : catalogue : `has_table_privilege` faux pour `REFERENCES` et `TRIGGER` sur les deux tables, pour tous les
+  rôles de service.
+- **N6** : `SELECT` sur `source_item_visibility` refusé à `tia_sources` (l'écrivain n'apprend pas l'instant de
+  lecture) et aux autres services.
+- **N7** : `INSERT` direct d'une marque refusé à `tia_sources` (`insufficient_privilege`) ; refusé au propriétaire
+  hors déclencheur par la garde de profondeur ; une ligne insérée puis annulée ne laisse aucune marque.
+- **N8** : `EXECUTE` des cinq fonctions de déclencheur refusé à tous les rôles de service et à `PUBLIC` (catalogue).
+- **N9** : `tia_sources` : `SELECT` refusé sur chaque table de `tia` autre que `source_items` et `environment`
+  (inventaire du catalogue, pas une liste écrite à la main), `INSERT` refusé sur chacune.
+- **N10** : `tia_sources` : `USAGE` sur `lab` faux, `SELECT` sur `lab.results` refusé.
+- **N11** : `tia_sources` : hors des aides ouvertes à `PUBLIC` par des migrations antérieures, `EXECUTE` sur
+  `environment_kind()` seulement ; aucune fonction `SECURITY DEFINER` exécutable (inventaire du catalogue).
+- **N12** : `pg_roles` : `tia_sources` sans `LOGIN` ni autre attribut ; `pg_auth_members` vide dans les deux sens ;
+  délais par base égaux à `SOURCES_ROLE_TIMEOUTS`.
+- **N13** : `CREATE` sur le schéma `tia` refusé à `tia_sources`.
+- **N14** : `has_column_privilege` faux pour `title`, `body` et `url`, vrai pour toutes les autres colonnes.
+- **Rôle déjà présent** avec `LOGIN CREATEDB CREATEROLE BYPASSRLS` : corrigé ; avec une appartenance : montée refusée.
+- **Égalité** : l'ensemble des privilèges du catalogue sur les objets de la 0011 est égal à `SOURCES_TABLE_GRANTS` et
+  `SOURCES_FUNCTION_GRANTS`, ni plus ni moins ; identité du rôle sur base neuve, base migrée et base re-migrée
+  (descente puis montée), comme pour `tia_models`.
 
 ### Descente
 
 Refusée si une ligne existe dans `source_items` ou `source_item_visibility` (aucune perte silencieuse d'un contenu
 déjà vu par un lecteur).
 
-## Tests prévus (intégration, créneau demandé à chaque exécution)
+## Tests (`tests/integration/test_source_quarantine.py`, créneau demandé à chaque exécution)
+
+Écrits, non validés. L'équivalence avec `QuarantineStore` attend le dépôt PostgreSQL et n'est pas écrite.
 
 - Messages d'erreur : aucun ne contient le titre, le corps ou l'URL du contenu refusé (test sur chaque refus).
 - Refus : droit de conservation absent, origine XM, révision orpheline, d'une autre source, d'un autre type ou d'une
@@ -142,5 +235,5 @@ déjà vu par un lecteur).
 - Environnement : `SIMULATED` refusé en `OPERATIONAL` (la garde se déclenche) ; `EXTERNAL_HISTORICAL` et `SIMULATED`
   acceptés en `SIMULATION`.
 - Barrières : aucun chemin ne prend la barrière des sources avant celle du laboratoire.
-- Rôles : matrice de droits de `tia_sources` et des lecteurs, base neuve égale à base migrée.
+- Rôles : matrice ci-dessus, tests N1 à N14 et égalité avec le catalogue.
 - Équivalence : la même suite de scénarios contre `QuarantineStore` et contre l'implémentation PostgreSQL.
