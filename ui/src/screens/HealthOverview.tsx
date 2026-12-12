@@ -8,8 +8,9 @@
  * - no command: the emergency stop is shown as a state, without any active button.
  */
 import type { UseQueryResult } from "@tanstack/react-query";
-import { AlertOctagon, AlertTriangle, CheckCircle2, Info } from "lucide-react";
+import { AlertOctagon, AlertTriangle, CheckCircle2, ChevronDown, Info } from "lucide-react";
 import type { ReactNode } from "react";
+import { useState } from "react";
 import { ApiError } from "@/api/client";
 import type {
   AccountsResponse,
@@ -31,6 +32,7 @@ import { EmptyState, KeyValues, PageHeader, Panel, Skeleton } from "@/components
 import { useI18n } from "@/i18n";
 import type { Messages } from "@/i18n/fr";
 import { formatUtc } from "@/lib/time";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import s from "./screens.module.css";
 
 type Tone = "critical" | "warning" | "info";
@@ -78,6 +80,12 @@ export function collectIssues(
       ["accounts", m.health.accounts],
     ] as const
   ).filter(([k]) => q[k].isError);
+  if (failed.length === 4) {
+    // One banner instead of four identical lines; each section still shows its own unavailable state.
+    return [
+      { key: "api-all", tone: "critical", text: m.health.allFailed(failureText(q.environment.error, m)) },
+    ];
+  }
   for (const [k, label] of failed) {
     out.push({
       key: `api-${k}`,
@@ -145,7 +153,16 @@ export function collectIssues(
     }
   }
   const services = q.services.isError ? undefined : q.services.data;
+  const notDeployed = (services?.services ?? []).filter((svc) => svc.availability === "NOT_DEPLOYED");
+  if (notDeployed.length > 0) {
+    out.push({
+      key: "s-not-deployed",
+      tone: "warning",
+      text: m.health.issue.notDeployed(notDeployed.map((svc) => serviceName(svc.service, m)).join(", ")),
+    });
+  }
   for (const svc of services?.services ?? []) {
+    if (svc.availability === "NOT_DEPLOYED") continue;
     if (svc.availability === "AVAILABLE" && svc.reported_status === "RUNNING") continue;
     const state =
       svc.availability === "AVAILABLE" && svc.reported_status
@@ -201,39 +218,128 @@ function SourceLine({ source, readAt }: { source: Source; readAt?: string | null
   );
 }
 
-/** A block fed by one API read: failure replaces the whole content, never with an earlier value. */
+/** How a long block folds on a phone: a one-line state that stays visible, open by default when it needs a look. */
+interface Fold<T> {
+  summary: (data: T) => string;
+  attention: (data: T) => boolean;
+}
+
+/**
+ * A block fed by one API read: failure replaces the whole content, never with an earlier value. `quiet` drops the
+ * repeated explanation when the page-level banner already gives it; the section keeps its own unavailable state.
+ */
 function ApiPanel<T extends { meta: { generated_at: string } }>({
   title,
   query,
   origin,
   children,
   id,
+  fold,
+  compact = false,
+  quiet = false,
 }: {
   title: string;
   query: UseQueryResult<T>;
   origin?: Source["data_origin"];
   children: (data: T) => ReactNode;
   id: string;
+  fold?: Fold<T>;
+  compact?: boolean;
+  quiet?: boolean;
 }) {
   const { m } = useI18n();
+  const [choice, setChoice] = useState<boolean | null>(null);
   const asOf = query.isError ? undefined : query.data?.meta.generated_at;
+  const read = query.isSuccess ? query.data : undefined;
+  // A failed read has nothing to unfold: its state is the whole block.
+  const foldable = compact && fold !== undefined && read !== undefined;
+  const open = !foldable || (choice ?? fold.attention(read));
+  const bodyId = `${id}-body`;
+  const failure = query.isError ? failureText(query.error, m) : "";
+  const heading = foldable ? (
+    <button
+      type="button"
+      className={s.foldToggle}
+      aria-expanded={open}
+      aria-controls={bodyId}
+      onClick={() => setChoice(!open)}
+    >
+      <ChevronDown size={16} strokeWidth={2} aria-hidden="true" className={s.foldIcon} />
+      <span>{title}</span>
+    </button>
+  ) : (
+    title
+  );
+  let body: ReactNode;
+  if (query.isPending) body = <Skeleton rows={3} />;
+  else if (!open) body = <p className={s.foldSummary}>{read && fold ? fold.summary(read) : null}</p>;
+  else if (query.isError)
+    body = (
+      <div className={s.unavailable} role={quiet ? undefined : "alert"}>
+        <AlertOctagon size={16} aria-hidden="true" />
+        <span>
+          <strong>{failure}.</strong> {quiet ? null : m.health.failureDetail}
+        </span>
+      </div>
+    );
+  else body = read ? children(read) : null;
   return (
-    <Panel title={title} id={id} asOf={asOf} origin={origin ?? undefined}>
-      {query.isPending ? (
-        <Skeleton rows={3} />
-      ) : query.isError ? (
-        <div className={s.unavailable} role="alert">
-          <AlertOctagon size={16} aria-hidden="true" />
-          <span>
-            <strong>{failureText(query.error, m)}.</strong> {m.health.failureDetail}
-          </span>
-        </div>
-      ) : (
-        children(query.data)
-      )}
+    <Panel title={heading} id={id} asOf={asOf} origin={origin ?? undefined}>
+      <div id={bodyId}>{body}</div>
     </Panel>
   );
 }
+
+const SERVICES_FOLD: (m: Messages) => Fold<ServicesResponse> = (m) => ({
+  summary: ({ services }) => {
+    const running = services.filter((v) => v.availability === "AVAILABLE" && v.reported_status === "RUNNING");
+    const absent = services.filter((v) => v.availability === "NOT_DEPLOYED").length;
+    const head = m.health.summary.services(running.length, services.length);
+    return absent > 0 ? `${head} · ${m.health.summary.notDeployed(absent)}` : head;
+  },
+  // A service not deployed is listed in the priorities and in the summary; it alone does not unfold the block.
+  attention: ({ services }) =>
+    services.some(
+      (v) =>
+        v.availability !== "NOT_DEPLOYED" &&
+        !(v.availability === "AVAILABLE" && v.reported_status === "RUNNING"),
+    ),
+});
+
+const CHAINS_FOLD: (m: Messages) => Fold<IntegrityResponse> = (m) => ({
+  summary: (d) =>
+    d.chains_availability !== "AVAILABLE"
+      ? m.health.availability[d.chains_availability]
+      : m.health.summary.chains(d.chains.filter((c) => c.state === "VERIFIED").length, d.chains.length),
+  attention: (d) => d.chains_availability !== "AVAILABLE" || d.chains.some((c) => c.state !== "VERIFIED"),
+});
+
+const QUEUES_FOLD: (m: Messages) => Fold<IntegrityResponse> = (m) => ({
+  summary: ({ queues }) =>
+    queues.availability !== "AVAILABLE"
+      ? m.health.availability[queues.availability]
+      : m.health.summary.queues(
+          queues.queues.reduce((n, q) => n + q.ready, 0),
+          queues.queues.reduce((n, q) => n + q.dead, 0),
+        ),
+  attention: ({ queues }) =>
+    queues.availability !== "AVAILABLE" || queues.queues.some((q) => q.dead > 0 || q.lease_expired),
+});
+
+const ACCOUNTS_FOLD: (m: Messages) => Fold<AccountsResponse> = (m) => ({
+  summary: ({ accounts }) =>
+    accounts.length === 0
+      ? m.health.noAccount
+      : m.health.summary.accounts(
+          accounts.filter((a) => a.snapshot.availability === "AVAILABLE").length,
+          accounts.length,
+        ),
+  attention: (d) =>
+    d.declared_availability !== "AVAILABLE" ||
+    d.accounts.some(
+      (a) => a.snapshot.availability !== "AVAILABLE" || a.snapshot.terminal_connected === false,
+    ),
+});
 
 function ServiceState({ svc }: { svc: ServiceView }) {
   const { m } = useI18n();
@@ -265,10 +371,14 @@ function ChainState({ chain }: { chain: ChainView }) {
   );
 }
 
-function Priorities({ issues, readAt }: { issues: Issue[]; readAt: string | null }) {
+function Priorities({ issues, readAt, down }: { issues: Issue[]; readAt: string | null; down: boolean }) {
   const { m, locale } = useI18n();
   return (
-    <section className={`${s.span12} ${s.healthPriorities}`} aria-labelledby="health-priorities">
+    <section
+      className={`${s.span12} ${s.healthPriorities}`}
+      data-down={down || undefined}
+      aria-labelledby="health-priorities"
+    >
       <h2 className={s.sectionTitle} id="health-priorities">
         {m.health.priorities}
       </h2>
@@ -277,29 +387,31 @@ function Priorities({ issues, readAt }: { issues: Issue[]; readAt: string | null
           {readAt ? m.health.noGap(`${formatUtc(readAt, locale, { seconds: true, date: false })} UTC`) : "—"}
         </p>
       ) : (
-        <ul className={s.list}>
-          {issues.map((issue) => {
-            const Icon = TONE_ICON[issue.tone];
-            return (
-              <li key={issue.key} className={s.listItem}>
-                <span className={s.healthStatus} data-tone={issue.tone}>
-                  <Icon size={14} strokeWidth={2} aria-hidden="true" />
-                  <span className="visually-hidden">
-                    {issue.tone === "critical"
-                      ? m.severity.CRITICAL
-                      : issue.tone === "warning"
-                        ? m.severity.WARNING
-                        : m.severity.INFO}{" "}
-                    :{" "}
+        <div role={down ? "alert" : undefined}>
+          <ul className={s.list}>
+            {issues.map((issue) => {
+              const Icon = TONE_ICON[issue.tone];
+              return (
+                <li key={issue.key} className={s.listItem}>
+                  <span className={s.healthStatus} data-tone={issue.tone}>
+                    <Icon size={14} strokeWidth={2} aria-hidden="true" />
+                    <span className="visually-hidden">
+                      {issue.tone === "critical"
+                        ? m.severity.CRITICAL
+                        : issue.tone === "warning"
+                          ? m.severity.WARNING
+                          : m.severity.INFO}{" "}
+                      :{" "}
+                    </span>
                   </span>
-                </span>
-                <span className={s.listMain}>
-                  <span className={s.listTitle}>{issue.text}</span>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+                  <span className={s.listMain}>
+                    <span className={s.listTitle}>{issue.text}</span>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
     </section>
   );
@@ -527,6 +639,9 @@ export function HealthOverview() {
   const pending = [environment, services, integrity, accounts].every((q) => q.isPending);
   const issues = collectIssues(m, { environment, services, integrity, accounts });
   const readAt = latestRead([environment, services, integrity, accounts]);
+  const down = [environment, services, integrity, accounts].every((q) => q.isError);
+  const compact = useMediaQuery("(max-width: 767px)");
+  const shared = { compact, quiet: down };
 
   return (
     <>
@@ -536,10 +651,10 @@ export function HealthOverview() {
         <Skeleton rows={8} />
       ) : (
         <div className={s.grid}>
-          <Priorities issues={issues} readAt={readAt} />
+          <Priorities issues={issues} readAt={readAt} down={down} />
 
           <div className={`${s.span4} ${s.stack}`}>
-            <ApiPanel title={m.health.protections} query={integrity} id="health-protections">
+            <ApiPanel title={m.health.protections} query={integrity} id="health-protections" quiet={down}>
               {(data) => {
                 const ks = data.kill_switch;
                 const level =
@@ -572,7 +687,7 @@ export function HealthOverview() {
                 );
               }}
             </ApiPanel>
-            <ApiPanel title={m.health.environment} query={environment} id="health-environment">
+            <ApiPanel title={m.health.environment} query={environment} id="health-environment" quiet={down}>
               {(data) => {
                 const env = data.environment;
                 return (
@@ -609,7 +724,13 @@ export function HealthOverview() {
           </div>
 
           <div className={`${s.span8} ${s.stack}`}>
-            <ApiPanel title={m.health.services} query={services} id="health-services">
+            <ApiPanel
+              title={m.health.services}
+              query={services}
+              id="health-services"
+              fold={SERVICES_FOLD(m)}
+              {...shared}
+            >
               {(data) => (
                 <>
                   <DataTable
@@ -627,7 +748,13 @@ export function HealthOverview() {
                 </>
               )}
             </ApiPanel>
-            <ApiPanel title={m.health.integrity} query={integrity} id="health-integrity">
+            <ApiPanel
+              title={m.health.integrity}
+              query={integrity}
+              id="health-integrity"
+              fold={CHAINS_FOLD(m)}
+              {...shared}
+            >
               {(data) => (
                 <>
                   {data.chains_availability !== "AVAILABLE" ? (
@@ -646,7 +773,13 @@ export function HealthOverview() {
                 </>
               )}
             </ApiPanel>
-            <ApiPanel title={m.health.queues} query={integrity} id="health-queues">
+            <ApiPanel
+              title={m.health.queues}
+              query={integrity}
+              id="health-queues"
+              fold={QUEUES_FOLD(m)}
+              {...shared}
+            >
               {(data) => {
                 const queues = data.queues;
                 return (
@@ -675,7 +808,13 @@ export function HealthOverview() {
           </div>
 
           <div className={s.span12}>
-            <ApiPanel title={m.health.accounts} query={accounts} id="health-accounts">
+            <ApiPanel
+              title={m.health.accounts}
+              query={accounts}
+              id="health-accounts"
+              fold={ACCOUNTS_FOLD(m)}
+              {...shared}
+            >
               {(data) =>
                 data.accounts.length === 0 ? (
                   <EmptyState title={m.health.noAccount}>

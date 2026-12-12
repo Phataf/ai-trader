@@ -53,6 +53,10 @@ class RightsPolicy:
                 raise ValueError(f"descripteur rangé sous un autre identifiant : {source_id}")
         self._descriptors = dict(descriptors)
 
+    def descriptor(self, source_id: str) -> SourceDescriptor | None:
+        """Dernier descripteur connu de la source, quel que soit son statut ; ``None`` si inconnue."""
+        return self._descriptors.get(source_id)
+
     def permitted(self, item: SourceItem, use: SourceUse) -> bool:
         return permitted(item, self._descriptors.get(item.source_id), use)
 
