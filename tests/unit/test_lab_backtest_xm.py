@@ -40,6 +40,7 @@ from traderia.core.ids import uuid7
 from traderia.core.ports import FixedClock
 from traderia.lab.backtest import (
     EXECUTION_KIND,
+    ROLLOVER_RULE_ADOPTED_AT,
     BacktestError,
     BacktestReport,
     BacktestRequest,
@@ -616,3 +617,19 @@ def test_a_walk_forward_carries_the_unmeasured_day_to_its_market_evidence(
     evidence = market_evidence(report, configurations_tested=1, pbo=None, deflated_sharpe=None)
     assert evidence.server_day_measured is not unmeasured
     assert has_evidence_prudence(report.result) is not unmeasured
+
+
+def test_an_early_swap_minute_is_refused_on_xm_history_too(tmp_path: Path) -> None:
+    """Règle datée de ``test_lab_rollover_rule.py`` : une minute mesurée n'y échappe pas."""
+    descriptor, recorder, run = xm_lab(tmp_path)
+    early = Sourced(value=D(0), basis="XM_MEASURED_COSTS", reference="mesure fictive de test")
+    request = xm_request(descriptor, xm_parameters(costs=measured(rollover_utc_minute=early)))
+    for registered, refused in ((ROLLOVER_RULE_ADOPTED_AT, True), (CLOCK_START, False)):
+        spec = request.spec.model_copy(update={"registered_at": registered, "spec_sha256": None})
+        dated = dataclasses.replace(request, spec=spec.model_copy(update={"spec_sha256": spec_digest(spec)}))
+        if not refused:
+            assert run(dated).result.status == "COMPLETED"
+            continue
+        with pytest.raises(InstrumentParametersError, match="14 h UTC"):
+            run(dated)
+        assert recorder.calls == []
