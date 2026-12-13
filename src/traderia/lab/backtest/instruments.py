@@ -52,6 +52,7 @@ from traderia.core.contracts.base import (
 )
 from traderia.core.contracts.enums import Weekday
 from traderia.lab.registry.canonical import unsigned_sha256
+from traderia.lab.registry.server_day import UTC_MIDNIGHT, ServerDay
 
 from .errors import InstrumentParametersError
 
@@ -383,7 +384,7 @@ def from_symbol_spec(
     return parameters
 
 
-def cost_assumptions_text(parameters: Iterable[InstrumentParameters]) -> str:
+def cost_assumptions_text(parameters: Iterable[InstrumentParameters], server_day: ServerDay = UTC_MIDNIGHT) -> str:
     """Texte de ``ExperimentSpec.cost_assumptions`` : identifiants, versions et empreintes des paramètres utilisés,
     donc compris dans ``spec_sha256``. Le moteur refuse de tourner avec d'autres paramètres."""
     items = sorted(parameters, key=lambda p: p.symbol)

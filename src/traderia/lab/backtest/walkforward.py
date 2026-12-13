@@ -133,6 +133,7 @@ class WalkForwardReport:
     windows: tuple[WalkForwardWindow, ...]
     walk_forward: WalkForwardResult[PositionObservation]
     execution_prudence: ExecutionPrudence
+    server_day_measured: bool
     evaluated: Mapping[tuple[Arm, RunScenario], int] = field(default_factory=dict)
 
     def values(self, arm: Arm = "STRATEGY", scenario: RunScenario = "REALISTIC") -> list[float]:
@@ -176,7 +177,7 @@ class _WindowEvaluator:
             raise BacktestError(f"fenêtre {window.index} sans barre")
         observations: list[PositionObservation] = []
         for arm, factory in self.arms():
-            series = build_series(bars, factory(seed).timeframes)
+            series = build_series(bars, factory(seed).timeframes, backtest.server_day)
             engine = BacktestEngine(series, backtest.instruments, execution_timeframe=backtest.execution_timeframe)
             for scenario in self.scenarios:
                 outcome = engine.run(
@@ -274,6 +275,7 @@ def run_walk_forward_experiment(
         windows=windows,
         walk_forward=outcome,
         execution_prudence=execution_prudence(backtest),
+        server_day_measured=True,
         evaluated=dict(evaluator.evaluated),
     )
 
@@ -409,6 +411,7 @@ def market_evidence(
     baseline = _mean(report.values("BASELINE", "REALISTIC"))
     return MarketEvidence(
         execution_prudence=report.execution_prudence,
+        server_day_measured=report.server_day_measured,
         stressed_means=stressed,
         strategy_mean=strategy,
         random_baseline_mean=baseline,

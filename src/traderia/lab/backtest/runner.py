@@ -45,6 +45,7 @@ from traderia.lab.data import DatasetCatalog
 from traderia.lab.registry import DataExposure, InstrumentRef, ResearchRun, spec_digest
 from traderia.lab.registry.canonical import unsigned_sha256
 from traderia.lab.registry.reproducibility import reproducibility_record
+from traderia.lab.registry.server_day import UTC_MIDNIGHT, ServerDay
 from traderia.lab.validation.config import BoundThresholds
 from traderia.lab.validation.errors import ValidationRuleError
 from traderia.lab.validation.primary import primary_test_outcome
@@ -70,6 +71,7 @@ from .records import RunOutcome
 from .strategy import StrategyFactory
 
 ENGINE_VERSION: Final = "1.0.0"
+SERVER_DAY_ENGINE_VERSION: Final = "1.1.0"
 EXECUTION_KIND: Final = "SIMULATED_BACKTEST"
 HYPOTHESES: Final = ("H-BT-01", "H-BT-02", "H-BT-03", "H-BT-04", "H-BT-05", "H-BT-06", "H-BT-07")
 """Hypothèses nommées du moteur (``docs/lab/backtest.md``), rappelées dans chaque résultat."""
@@ -106,6 +108,7 @@ class BacktestRequest:
     xm_measurement_absences: Mapping[str, NoXmMeasurement] = field(default_factory=dict)
     """Déclaration explicite et vérifiable qu'aucune mesure n'existe ; sur historique XM avec une valeur d'exécution
     déclarée, l'une des deux est exigée (le silence est refusé) et le résultat est alors ``UNVERIFIED``."""
+    server_day: ServerDay = UTC_MIDNIGHT
 
 
 @dataclass(frozen=True, slots=True)
@@ -427,7 +430,7 @@ def _simulate(
     assert spec.cost_stress is not None  # noqa: S101 (vérifié par check_request)
     bars = load_request_bars(request, catalog=catalog, clock=clock, start=start, end=end)
     timeframes = request.strategy_factory(spec.seed).timeframes
-    series = build_series(bars, timeframes)
+    series = build_series(bars, timeframes, request.server_day)
     engine = BacktestEngine(series, request.instruments, execution_timeframe=request.execution_timeframe)
     outcomes: dict[RunScenario, RunOutcome] = {}
     artifacts = []

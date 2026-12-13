@@ -88,6 +88,7 @@ class FamilyMember:
 
     experiment_id: UUID
     p_value: float | None
+    server_day: str | None = None
 
 
 def standing_result(results: Sequence[ExperimentResult]) -> ExperimentResult | None:
@@ -148,6 +149,7 @@ class MarketEvidence:
     """Ce qu'une conclusion ``MARKET`` exige en plus du test principal."""
 
     execution_prudence: ExecutionPrudence
+    server_day_measured: bool  # faux : barres journalières d'un historique XM dont le jour du serveur est inconnu
     stressed_means: Mapping[str, float]  # scénario de coûts majorés -> moyenne de l'indicateur principal
     strategy_mean: float
     random_baseline_mean: float | None  # même fenêtre, mêmes coûts, graine de l'expérience

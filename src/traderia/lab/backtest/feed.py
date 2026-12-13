@@ -22,6 +22,7 @@ from traderia.core.contracts.lab import DatasetRef
 from traderia.core.contracts.market import Timeframe
 from traderia.core.ports import Clock
 from traderia.lab.data import DatasetCatalog
+from traderia.lab.registry.server_day import UTC_MIDNIGHT, ServerDay
 from traderia.storage.market import TIMEFRAMES
 
 from .errors import BacktestError, LookAheadError
@@ -98,7 +99,7 @@ def _period_start(moment: datetime, step: timedelta) -> datetime:
     return datetime.fromtimestamp(epoch - epoch % seconds, tz=moment.tzinfo)
 
 
-def aggregate(series: BarSeries, timeframe: Timeframe) -> BarSeries:
+def aggregate(series: BarSeries, timeframe: Timeframe, server_day: ServerDay = UTC_MIDNIGHT) -> BarSeries:
     """Barres d'une unité de temps plus longue, formées des barres de ``series`` (H-BT-06). Une barre agrégée est
     connue à la fin de sa période, même s'il y manque des barres ; son spread est le plus large de ses composantes
     (choix prudent)."""
@@ -109,7 +110,9 @@ def aggregate(series: BarSeries, timeframe: Timeframe) -> BarSeries:
         return series
     groups: dict[datetime, list[Bar]] = {}
     for bar in series.bars:
-        groups.setdefault(_period_start(bar.open_time_utc, target), []).append(bar)
+        opened = bar.open_time_utc
+        start = server_day.start_of(opened) if timeframe == "D1" else _period_start(opened, target)
+        groups.setdefault(start, []).append(bar)
     bars = []
     for start, members in groups.items():
         bars.append(
@@ -166,7 +169,9 @@ class MarketView:
         return found[0] if found else None
 
 
-def build_series(bars: Iterable[Bar], timeframes: Iterable[Timeframe] = ()) -> dict[tuple[str, Timeframe], BarSeries]:
+def build_series(
+    bars: Iterable[Bar], timeframes: Iterable[Timeframe] = (), server_day: ServerDay = UTC_MIDNIGHT
+) -> dict[tuple[str, Timeframe], BarSeries]:
     """Séries par symbole dans l'unité des barres, plus les unités plus longues demandées (agrégées)."""
     by_key: dict[tuple[str, Timeframe], list[Bar]] = {}
     for bar in bars:
@@ -178,7 +183,7 @@ def build_series(bars: Iterable[Bar], timeframes: Iterable[Timeframe] = ()) -> d
         raise BacktestError("une seule unité d'exécution ; les autres unités sont agrégées")
     for (symbol, _), base in list(series.items()):
         for timeframe in timeframes:
-            series.setdefault((symbol, timeframe), aggregate(base, timeframe))
+            series.setdefault((symbol, timeframe), aggregate(base, timeframe, server_day))
     return series
 
 

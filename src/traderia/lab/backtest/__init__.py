@@ -33,6 +33,7 @@ from .records import OrderEvent, RunOutcome, TradeRecord
 from .runner import (
     ENGINE_VERSION,
     EXECUTION_KIND,
+    SERVER_DAY_ENGINE_VERSION,
     BacktestReport,
     BacktestRequest,
     ExperimentRecorder,
@@ -63,6 +64,7 @@ __all__ = [
     "EXECUTION_ONLY_FIELDS",
     "GROSS",
     "REALISTIC",
+    "SERVER_DAY_ENGINE_VERSION",
     "WALK_FORWARD_VERSION",
     "BacktestEngine",
     "BacktestError",
