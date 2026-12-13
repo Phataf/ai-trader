@@ -118,5 +118,16 @@ Limites connues :
   l'état ne peut être lu.
 - Les fixtures de la 3.3 sont fictives de bout en bout : elles ne viennent pas de résultats de la 2.4. La publication
   depuis des résultats enregistrés reste couverte par `tests/integration/test_lab_visibility.py`.
+- **Tendance journalière à jour (2026-12-13, demande de la coordination)** : `trend-breakout` n'entre pas si la dernière
+  barre journalière n'est pas celle de la dernière journée de marché. Sans calendrier : une journée sans barre
+  journalière mais avec des barres de décision est une barre manquante, donc un refus ; sans aucune barre, c'est une
+  fermeture (week-end, jour férié), admise jusqu'à 4 journées de suite. Faute de 24 heures de barres de décision pour
+  trancher, refus. Limites : une panne qui efface **toutes** les barres d'une à quatre journées ressemble à une fermeture
+  (le rapport de qualité du jeu la cherche) ; une journée manquante plus ancienne, à l'intérieur de la fenêtre, n'est vue
+  qu'au-delà de 4 journées ; au changement d'heure du serveur, refus possibles pendant une heure. Composant
+  `daily-trend` en `1.1.0`.
+- **Date de création d'une version** : refusée à plus de 5 minutes avant ou 1 minute après l'heure d'enregistrement, donc
+  une date antidatée ne choisit plus un budget de variantes plus ancien. Contrôle de la bibliothèque seulement ; une
+  écriture SQL directe y échappe, sans pouvoir dépasser 24 une fois la garde en base intégrée.
 - `traderia.strategies` ne dépend que du noyau : un test unitaire et, depuis le 2026-12-13, un contrat `import-linter`
   ajouté avec l'accord de la coordination.
