@@ -18,10 +18,10 @@ from traderia.control.exits import ExitStep
 from traderia.control.risk import rules as risk_rules
 from traderia.control.risk.engine import RiskInputCode
 from traderia.control_service.outcomes import Judged, NotJudged, NotJudgedCode, Refreshed
-from traderia.core.contracts import LedgerEntryKind, LossBudget, OrderType, RiskDecisionStatus, Side
+from traderia.core.contracts import LedgerEntryKind, LossBudget, OrderCommand, OrderType, RiskDecisionStatus, Side
 from traderia.core.contracts.enums import CommandStatus, ComplianceStatus
 from traderia.cycles.deals import DealCode
-from traderia.mt5.fake_broker import LoseResponse
+from traderia.mt5.fake_broker import LoseResponse, Slippage
 from traderia.mt5.reconcile import ReconcileQuery, ReconcileStatus, reconcile
 
 pytestmark = pytest.mark.unit
@@ -163,6 +163,109 @@ def test_a_gap_beyond_the_stop_locks_the_budget_and_nothing_is_sent() -> None:
         path.quote("2000.00", after=after)
         assert risk_rules.RULE_LOSS_BUDGET in failed(unsent(path))
     assert path.state.equity == path.broker.account_info().equity == D("96.70")
+
+
+# --- la demande préparée --------------------------------------------------------------------------------------------
+
+
+def test_the_request_is_the_signed_command_at_the_current_price() -> None:
+    path = Path()
+    command = path.enter()
+    (request,) = path.requests
+    assert (request.volume, request.stop_loss, request.take_profit, request.comment, request.magic) == (
+        command.volume_lots,
+        command.stop_loss,
+        command.take_profit,
+        command.comment,
+        command.magic,
+    )
+    assert (request.price, request.deviation_points) == (D("2000.20"), command.max_deviation_points)
+    path.quote("2000.50")
+    (held,) = path.broker.positions()
+    path.dispatcher().dispatch(path.closing(held))
+    assert (path.requests[1].price, path.requests[1].position_ticket) == (D("2000.50"), held.ticket)
+
+
+def accepted(path: Path, **over: Any) -> OrderCommand:
+    wanted = path.intent(**over)
+    result = path.judge(wanted)
+    assert isinstance(result, Judged), result
+    return path.sign(wanted, result)
+
+
+def test_on_a_quiet_market_an_entry_is_not_sent_and_a_close_is() -> None:
+    path = Path()
+    command = accepted(path)
+    path.clock.advance(6)  # aucune cotation depuis
+    assert path.dispatcher().dispatch(command) is CommandStatus.REJECTED
+    assert path.broker.send_count == 0
+
+    path.quote("2000.00", after=31)
+    path.enter()
+    path.clock.advance(3600)
+    (held,) = path.broker.positions()
+    assert path.dispatcher().dispatch(path.closing(held)) is CommandStatus.FILLED
+
+
+def test_an_entry_whose_stop_is_reached_before_the_send_is_not_sent() -> None:
+    path = Path()
+    command = accepted(path)
+    path.quote("1998.40")
+    assert path.dispatcher().dispatch(command) is CommandStatus.REJECTED
+    assert path.broker.send_count == 0
+
+
+def test_a_price_that_moves_before_the_send_takes_more_risk_than_approved() -> None:
+    """Limite connue : la commande ne porte ni le prix jugé ni le risque approuvé. À revoir si le prix est signé."""
+    path = Path()
+    before = agree(path)
+    path.quote("2000.00", after=31)
+    command = accepted(path)
+    path.quote("2005.00")
+    assert path.dispatcher().dispatch(command) is CommandStatus.FILLED
+    path.quote("2005.00")
+    agree(path)
+    assert (before.risk.risk_amount, path.state.open_risk) == (D("1.80"), D("6.80"))
+
+
+def test_a_stop_is_tightened_and_an_order_cancelled_through_the_same_path() -> None:
+    path = Path()
+    path.enter()
+    path.quote("2001.50")
+    (held,) = path.broker.positions()
+    tighter = path.tightening(held, "1999.50")
+    assert path.dispatcher().dispatch(tighter) is CommandStatus.SENT
+    (moved,) = path.broker.positions()
+    assert (moved.stop_loss, moved.take_profit) == (D("1999.50"), held.take_profit)
+
+    path = Path()
+    path.enter(
+        order_type=OrderType.LIMIT,
+        entry_price=D("1995.00"),
+        stop_loss=D("1993.50"),
+        pending_expires_at=START + timedelta(hours=8),
+    )
+    (order,) = path.broker.open_orders()
+    cancel = path.cancelling(order)
+    assert path.dispatcher().dispatch(cancel) is CommandStatus.SENT
+    assert path.broker.open_orders() == ()
+
+
+def test_a_close_refused_because_the_price_moved_is_asked_again() -> None:
+    """Exécution instantanée : sans écart autorisé, le courtier refuse dès que le prix bouge pendant l'envoi."""
+    path = Path(PathSettings(gold={"execution_mode_raw": 1}))
+    path.enter()
+    path.quote("2001.00")
+    (held,) = path.broker.positions()
+    path.broker.script_send(Slippage(1))
+    duty, advice = path.exit_step(path.duty(held.ticket))
+    assert advice.step is ExitStep.ISSUE
+    (first,) = duty.commands
+    assert path.journal.status(first.command_id) is CommandStatus.REJECTED
+    path.quote("2000.50")
+    duty, advice = path.exit_step(duty)
+    assert advice.step is ExitStep.ISSUE and path.broker.positions() == ()
+    assert path.exit_step(duty)[1].step is ExitStep.DONE
 
 
 # --- issue inconnue -------------------------------------------------------------------------------------------------

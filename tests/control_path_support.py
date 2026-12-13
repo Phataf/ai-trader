@@ -1,8 +1,8 @@
 """Parcours complet sur le courtier factice : lire, juger, signer, envoyer, relire. Tout est ``SIMULATED``.
 
-Le jugement, les deux moteurs, le registre, la signature, la vérification et l'envoi (``Dispatcher``) sont les vrais. Ne
-sont fictifs que le courtier, les faits sans source encore (arrêt d'urgence, calendrier, mesures, statut) et
-``request_of``, qui tient la place de ``mt5/prepare.py``, livré sur une autre branche.
+Le jugement, les deux moteurs, le registre, la signature, la vérification, la préparation (``prepare_request``) et
+l'envoi (``Dispatcher``) sont les vrais. Ne sont fictifs que le courtier et les faits sans source encore (arrêt
+d'urgence, calendrier, mesures, statut, doutes du gardien).
 
 Ce banc relie des morceaux que rien ne relie en production : aucun point d'entrée n'émet de commande.
 """
@@ -21,7 +21,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from tests.control_service_support import CALENDAR, LIMITS, PLENTY, A, MemoryRegister, measures
 from tests.factories import HMAC_KEY, HMAC_KEY_ID, intent, management, mandate
-from tests.fake_broker_support import GOLD, LOGIN, PASSWORD, SERVER, START, account, fx_symbol, gold_symbol, market
+from tests.fake_broker_support import GOLD, LOGIN, PASSWORD, SERVER, START, account, fx_symbol, gold_symbol
 from tests.mt5_support import demo_config
 from tests.unit.test_compliance_rules import POLICY, FakeBudget
 from tests.unit.test_risk_engine import FINGERPRINT
@@ -73,7 +73,6 @@ from traderia.core.contracts import (
     Mandate,
     MandateLedgerState,
     OrderCommand,
-    OrderType,
     ServerClockSample,
     Side,
     StrategyHorizon,
@@ -89,8 +88,6 @@ from traderia.core.ports import (
     BrokerTradeResult,
     FixedClock,
     OrderState,
-    TimePolicy,
-    TradeAction,
 )
 from traderia.core.provenance import EnvironmentKind
 from traderia.core.status_journal import VerifiedStatus
@@ -100,7 +97,8 @@ from traderia.mt5 import translate
 from traderia.mt5.adapter import Mt5Broker
 from traderia.mt5.command_checks import CommandVerifier
 from traderia.mt5.dispatch import Command, Dispatcher
-from traderia.mt5.fake_broker import FakeBroker
+from traderia.mt5.fake_broker import FakeBroker, FakeSymbol
+from traderia.mt5.prepare import PreparationLimits, Readings, prepare_request
 from traderia.mt5.timestamps import TimestampNormalizer
 
 D = Decimal
@@ -108,6 +106,9 @@ MAGIC = 101
 RING = HmacKeyRing(HMAC_KEY_ID, {HMAC_KEY_ID: HMAC_KEY})
 OPENED = START - timedelta(hours=1)
 CONFIG = demo_config(account_ref=A, secret_ref=f"{A}.password")
+PREPARATION = PreparationLimits(
+    read_max_age_seconds=3, quote_max_age_seconds=5, spec_max_age_seconds=60, clock_skew_seconds=2
+)
 COMMISSION = D(5)  # par lot, à l'ouverture comme à la fermeture
 TERMINAL_STATES = frozenset(CommandStatus) - {CommandStatus.PENDING, CommandStatus.SENDING, CommandStatus.UNKNOWN}
 
@@ -123,43 +124,6 @@ def path_mandate(**over: Any) -> Mandate:
         "cycle": FinancialCycle(kind=CycleKind.WEEKLY, starts_at=OPENED),
     }
     return mandate(**{**base, **over})
-
-
-def request_of(command: Command) -> BrokerRequest:
-    """Seulement ce dont le parcours a besoin : achat ou vente, ordre en attente, fermeture."""
-    if isinstance(command, ManagementCommand):
-        assert command.action in (ManagementAction.CLOSE, ManagementAction.PARTIAL_CLOSE)
-        volume = command.close_volume_lots or command.position_volume_lots
-        closing = BrokerOrderType.SELL if command.position_side is Side.BUY else BrokerOrderType.BUY
-        return market(
-            closing,
-            str(volume),
-            symbol=command.symbol,
-            position_ticket=command.position_ticket,
-            magic=command.magic,
-            comment=command.comment,
-        )
-    buy = command.side is Side.BUY
-    base = market(
-        BrokerOrderType.BUY if buy else BrokerOrderType.SELL,
-        str(command.volume_lots),
-        symbol=command.symbol,
-        sl=str(command.stop_loss),
-        tp=None if command.take_profit is None else str(command.take_profit),
-        magic=command.magic,
-        comment=command.comment,
-    )
-    if command.order_type is OrderType.MARKET:
-        return base
-    assert command.order_type is OrderType.LIMIT and command.pending_expires_at is not None
-    return replace(
-        base,
-        action=TradeAction.PENDING,
-        order_type=BrokerOrderType.BUY_LIMIT if buy else BrokerOrderType.SELL_LIMIT,
-        price=command.price,
-        time_policy=TimePolicy.SPECIFIED,
-        expiration=int(command.pending_expires_at.timestamp()),
-    )
 
 
 class Journal:
@@ -184,6 +148,7 @@ class Journal:
 @dataclass
 class PathSettings:
     mandate: Mandate = dataclasses.field(default_factory=path_mandate)
+    gold: dict[str, Any] = dataclasses.field(default_factory=dict)  # caractéristiques changées du métal
     refs: frozenset[str] = frozenset({A})  # B et C non remplis, comme recommandé tant qu'A travaille seul
 
 
@@ -196,7 +161,7 @@ class Path:
         self.broker = FakeBroker(
             clock=self.clock,
             account=account(),
-            symbols=(replace(gold_symbol(), commission_per_lot=COMMISSION), fx_symbol()),
+            symbols=(_gold(self.settings.gold), fx_symbol()),
         )
         self.broker.connect(LOGIN, SERVER, PASSWORD)
         self.ask: Ask = lambda fn: fn(self.broker)
@@ -206,6 +171,7 @@ class Path:
         self.entries: dict[UUID, OrderCommand] = {}
         self.comments: dict[str, UUID] = {}
         self.intents: list[TradeIntent] = []
+        self.requests: list[BrokerRequest] = []  # ce qui a été préparé, dans l'ordre
         mandate_ = self.settings.mandate
         window = cycle_window(mandate_.cycle, first_start=OPENED, at=OPENED, calendar=CALENDAR)
         assert window is not None
@@ -294,7 +260,8 @@ class Path:
         )
 
         def prepare(command: Command) -> Callable[[], BrokerTradeResult]:
-            request = request_of(command)
+            request = prepare_request(command, self.readings(command, port), PREPARATION)
+            self.requests.append(request)
             if isinstance(port, Mt5Broker):
                 return port.prepare_send(request)
             return lambda: port.send(request)
@@ -307,6 +274,24 @@ class Path:
             stop_move_unknown=lambda ticket: False,
             stop_state=lambda ref: KillSwitchState(level=KillSwitchLevel.NONE, since=OPENED),
             clock=self.clock,
+        )
+
+    def readings(self, command: Command, port: BrokerPort) -> Readings:
+        """Ce que la passerelle lit juste avant d'envoyer, par le même port que l'envoi."""
+        at = self.clock.now()
+        source: dict[str, Any] = {"source": port, "mode": TradingMode.DEMO, "account_ref": A}
+        name = command.symbol
+        return Readings(
+            read_at=at,
+            account_ref=A,
+            login=LOGIN,
+            server=SERVER,
+            data_origin=port.data_origin,
+            positions=port.positions(),
+            orders=port.open_orders(),
+            spec=translate.symbol_spec(port.symbol_info(name), server=SERVER, captured_at=at, **source),
+            tick=translate.tick(port.last_tick(name), symbol=name, normalizer=self.normalizer, **source),
+            now=self.clock.now(),
         )
 
     def enter(self, **over: Any) -> OrderCommand:
@@ -336,27 +321,41 @@ class Path:
         return duty, advice
 
     def closing(self, held: Any, volume: str | None = None) -> ManagementCommand:
-        now = self.clock.now()
-        command = RING.sign(
-            management(
-                reason=ManagementReason.RISK_ENGINE,
-                management_intent_id=None,
-                risk_decision_id=None,
-                compliance_decision_id=None,
-                created_at=now,
-                expires_at=now + timedelta(seconds=30),
-                expected_login=LOGIN,
-                expected_server=SERVER,
-                action=ManagementAction.CLOSE if volume is None else ManagementAction.PARTIAL_CLOSE,
-                close_volume_lots=None if volume is None else D(volume),
-                symbol=held.symbol,
-                position_ticket=held.ticket,
-                position_side=held.side,
-                position_volume_lots=held.volume,
-                current_stop_loss=held.stop_loss,
-                new_stop_loss=None,
-            )
+        return self._managing(
+            held,
+            action=ManagementAction.CLOSE if volume is None else ManagementAction.PARTIAL_CLOSE,
+            close_volume_lots=None if volume is None else D(volume),
         )
+
+    def tightening(self, held: Any, stop: str) -> ManagementCommand:
+        return self._managing(held, action=ManagementAction.MOVE_STOP, new_stop_loss=D(stop))
+
+    def cancelling(self, order: Any) -> ManagementCommand:
+        return self._managing(
+            None, action=ManagementAction.CANCEL_PENDING, symbol=order.symbol, order_ticket=order.ticket
+        )
+
+    def _managing(self, held: Any, **over: Any) -> ManagementCommand:
+        now = self.clock.now()
+        base: dict[str, Any] = {
+            "reason": ManagementReason.RISK_ENGINE,
+            "management_intent_id": None,
+            "risk_decision_id": None,
+            "compliance_decision_id": None,
+            "created_at": now,
+            "expires_at": now + timedelta(seconds=30),
+            "expected_login": LOGIN,
+            "expected_server": SERVER,
+            "position_ticket": held and held.ticket,
+            "position_side": held and held.side,
+            "position_volume_lots": held and held.volume,
+            "current_stop_loss": held and held.stop_loss,
+            "close_volume_lots": None,
+            "new_stop_loss": None,
+        }
+        if held:
+            base["symbol"] = held.symbol
+        command = RING.sign(management(**{**base, **over}))
         self.journal.add(command)
         return command
 
@@ -501,6 +500,11 @@ STEPS = (
 
 REFRESH_STEPS = ("broker_facts", "register_facts", "register", "record")
 """Les mêmes, pour une mise à jour du registre sans intention."""
+
+
+def _gold(change: dict[str, Any]) -> FakeSymbol:
+    base = gold_symbol()
+    return replace(base, info=replace(base.info, **change), commission_per_lot=COMMISSION)
 
 
 def _resting(order: Any) -> RestingOrder:

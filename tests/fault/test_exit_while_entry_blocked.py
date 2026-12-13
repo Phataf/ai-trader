@@ -11,6 +11,7 @@ Deux endroits où une entrée pourrait retenir une sortie :
 from __future__ import annotations
 
 import threading
+from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import Future
 from typing import Any
@@ -212,10 +213,31 @@ def seconds_to_close(readings: int) -> float:
     return time.now - started
 
 
-@pytest.mark.parametrize("readings", [1, 3, 50, 199, 400])
+@pytest.mark.parametrize("readings", [1, 3, 50, 195, 199, 394])
 def test_entry_readings_that_empty_the_shared_quota_delay_a_close_by_little(readings: int) -> None:
-    """Une fermeture relit le compte et la liaison avant l'envoi : elle partage donc le quota ``INFO`` avec les lectures
-    d'entrée, sans part réservée. Une lecture ne prend jamais le quota des ordres. Pire cas mesuré : 1,2 s de plus.
+    """Une fermeture relit le compte, la liaison, la position et le symbole avant l'envoi : elle partage donc le quota
+    ``INFO`` avec les lectures d'entrée, sans part réservée. Une lecture ne prend jamais le quota des ordres. Pire cas
+    mesuré, pour 195 lectures : 1,74 s de plus.
 
     Un seul terminal, sans le budget commun aux trois comptes."""
-    assert seconds_to_close(readings) <= seconds_to_close(0) + 1.2
+    assert seconds_to_close(readings) <= seconds_to_close(0) + 1.75
+
+
+def test_what_a_close_takes_from_each_quota() -> None:
+    """À relire avec la réserve proposée au propriétaire : c'est ce nombre qui la dimensionne."""
+    path = holding()
+    (held,) = path.broker.positions()
+    command = path.closing(held)
+    adapter, _, time = make_adapter(path.broker, config=CONFIG, trading_enabled=True)
+    adapter.connect(LOGIN, SERVER, PASSWORD)
+    time.sleep(120)
+    taken: Counter[RequestCategory] = Counter()
+    acquire = adapter._limiter.acquire
+
+    def counted(category: RequestCategory, symbol: str | None = None) -> float:
+        taken[category] += 1
+        return acquire(category, symbol)
+
+    adapter._limiter.acquire = counted  # type: ignore[method-assign]
+    assert path.dispatcher(adapter).dispatch(command) is CommandStatus.FILLED
+    assert taken == {RequestCategory.INFO: 8, RequestCategory.PRICE_POLL: 1, RequestCategory.TRADE: 1}
