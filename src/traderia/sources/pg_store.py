@@ -128,7 +128,9 @@ class PgQuarantineStore:
                 for source_id in sorted({row["source_id"] for row in rows}):
                     connection.execute(_LOCK, {"k": advisory_key("sources.dedup", source_id)})
                 for row in rows:
-                    if row["external_ref"] is None and self._known(connection, row["source_id"], row["content_sha256"]):
+                    # une révision sans référence n'est pas un doublon : la base la refuse (règle de succession)
+                    unreferenced = row["external_ref"] is None and row["supersedes"] is None
+                    if unreferenced and self._known(connection, row["source_id"], row["content_sha256"]):
                         raise QuarantineConflictError("contenu sans référence déjà enregistré pour cette source")
                     connection.execute(_INSERT, row)
         except QuarantineConflictError as conflict:  # la transaction est annulée : rien de la réponse n'est gardé

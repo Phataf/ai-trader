@@ -3,7 +3,8 @@
 Même résultat que ``QuarantineReader``. Visible à ``t`` : ``recorded_at <= t``, marque ``visible_from <= t`` et
 ``available_at <= t`` ; dernière révision de chaque chaîne. Même preuve que ``PgLabReader`` : une transaction courte
 prend ``roles.SOURCES_COMMIT_FENCE`` en exclusif et relève l'heure ``L`` ; la lecture suit dans une nouvelle transaction
-``READ COMMITTED``, et seul ``t <= L - VISIBILITY_MARGIN`` est servi.
+``READ COMMITTED``, et seul ``t <= L - VISIBILITY_MARGIN`` est servi. Un seul contenu enregistré sans marque, quelle que
+soit sa source, fait refuser toute la lecture.
 
 SQL n'impose pas les droits d'usage : le rôle de lecture peut lire tous les corps. Ce module est donc le contrôle :
 l'appelant nomme ses usages, et un contenu dont les droits à la collecte ou les droits actuels ne les couvrent pas est
@@ -135,8 +136,9 @@ class PgQuarantineReader:
             items = None
         if items is None:
             raise _unavailable("read")
-        if unmarked:  # impossible sans déclencheur désactivé : invisible, et signalé
+        if unmarked:  # impossible sans déclencheur désactivé : la visibilité du reste n'est plus prouvée non plus
             _log.error("source_read.unmarked_rows", count=unmarked, instant=instant.isoformat())
+            raise _unavailable("visibility")
         return items
 
 

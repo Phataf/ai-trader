@@ -137,8 +137,9 @@ def test_the_reader_reads_every_contract_field() -> None:
 class ScriptedEngine:
     """Rend la barrière puis une ligne illisible : le contrat la refuse en citant sa valeur."""
 
-    def __init__(self, row: Any) -> None:
+    def __init__(self, row: Any, unmarked: int = 0) -> None:
         self._row = row
+        self._unmarked = unmarked
 
     def connect(self) -> ScriptedEngine:
         return self
@@ -157,7 +158,7 @@ class ScriptedEngine:
 
     def execute(self, statement: Any, parameters: Any = None) -> Any:
         fence = (None, T0 + timedelta(hours=1))
-        return SimpleNamespace(one=lambda: fence, all=lambda: [self._row], scalar_one=lambda: 0)
+        return SimpleNamespace(one=lambda: fence, all=lambda: [self._row], scalar_one=lambda: self._unmarked)
 
 
 def test_a_read_failure_returns_nothing_and_quotes_nothing() -> None:
@@ -169,6 +170,7 @@ def test_a_read_failure_returns_nothing_and_quotes_nothing() -> None:
     corrupted = SimpleNamespace(**(row | {"body": LEAK}))  # empreinte fausse : refusé par le contrat
     broken: Sequence[Any] = (
         ScriptedEngine(corrupted),
+        ScriptedEngine(SimpleNamespace(**row), unmarked=1),  # un contenu sans marque : rien n'est prouvé
         BrokenEngine(database_error("08006", kind=OperationalError)),
     )
     for engine in broken:
@@ -292,6 +294,10 @@ def test_the_database_store_locks_the_source_before_it_looks_for_the_content() -
     engine = Recorder()
     PgQuarantineStore(engine).put_batch([q.make("new", external_ref=None), q.make("b")], T0)  # type: ignore[arg-type]
     assert seen == ["lock", "look", "insert", "insert"] and not engine.rolled_back
+    seen.clear()
+    orphaned = q.following(q.make("v1"), "known", external_ref=None)
+    PgQuarantineStore(engine).put_batch([orphaned], T0)  # type: ignore[arg-type]
+    assert seen == ["lock", "insert"]  # pas un doublon : c'est la base qui juge la succession
     with pytest.raises(QuarantineConflictError) as caught:
         PgQuarantineStore(engine).put_batch([q.make("b"), q.make("known", external_ref=None)], T0)  # type: ignore[arg-type]
     assert engine.rolled_back and caught.value.__cause__ is None

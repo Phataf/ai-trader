@@ -101,7 +101,8 @@ par son empreinte toute référence qui peut porter un jeton (`?`, `#`, `@`) ou 
 - Quarantaine injoignable : `QuarantineUnavailableError` remonte à l'appelant ; ce n'est pas une panne de la source.
 - Un caractère NUL refuse la réponse (gestionnaire et les deux magasins) : PostgreSQL ne sait pas le garder.
 - Le lecteur exige les usages voulus et retient tout contenu dont les droits ne les couvrent pas, à la collecte comme
-  aujourd'hui. Il rend `SourceReadUnavailableError` sur toute erreur, sans la citer.
+  aujourd'hui. Il rend `SourceReadUnavailableError` sur toute erreur, sans la citer, et dès qu'un contenu enregistré
+  n'a pas de marque de visibilité, quelle que soit sa source.
 - **Sémantique de la déduplication**, par source :
 
   | Contenu reçu | Résultat |
@@ -260,7 +261,11 @@ déjà vu par un lecteur).
 
 ## Tests (`tests/integration/test_source_quarantine.py`, créneau demandé à chaque exécution)
 
-Écrits, non validés. L'équivalence est écrite : `tests/quarantine_scenarios.py` rejoue les mêmes scénarios contre
+Exécution ciblée du 2026-12-13 (bases jetables, commit `9c4fe61`) : **177 réussis, 1 échec** sur 178, en 5 min 38. L'échec
+venait du magasin, pas de la DDL : une révision sans référence au contenu déjà connu était vue comme un doublon au lieu
+d'être refusée pour sa succession. Corrigé ensuite ; **la correction n'a pas encore été exécutée sur PostgreSQL**.
+
+L'équivalence est écrite : `tests/quarantine_scenarios.py` rejoue les mêmes scénarios contre
 `QuarantineStore` (hors ligne) et `PgQuarantineStore` (`tests/integration/test_sources_pg_quarantine.py`).
 
 - Messages d'erreur : aucun ne contient le titre, le corps ou l'URL du contenu refusé (test sur chaque refus).

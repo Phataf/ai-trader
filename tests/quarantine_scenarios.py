@@ -124,6 +124,13 @@ def _known_content_without_reference() -> Scenario:
     return Scenario([[first], [make(first.body, external_ref=None)]], ("stored", "conflict"), {_ref(first): 1})
 
 
+def _known_content_as_a_revision_without_reference() -> Scenario:
+    """Contenu déjà connu, mais porté par une révision sans référence : refus de succession, pas doublon."""
+    known, first = make("same " + uuid4().hex, external_ref=None), make("v1")
+    orphaned = following(first, known.body, external_ref=None)
+    return Scenario([[known, first], [orphaned]], ("stored", "refused"), {_ref(first): 1})
+
+
 def _same_content_under_two_references() -> Scenario:
     """Deux références sont deux publications : chacune garde sa chaîne, même à contenu égal."""
     first = make("same " + uuid4().hex)
@@ -157,6 +164,7 @@ SCENARIOS: dict[str, Callable[[], Scenario]] = {
     "same_content_without_reference": _same_content_without_reference,
     "same_content_twice_in_one_batch": _same_content_twice_in_one_batch,
     "known_content_without_reference": _known_content_without_reference,
+    "known_content_as_a_revision_without_reference": _known_content_as_a_revision_without_reference,
     "same_content_under_two_references": _same_content_under_two_references,
     "same_content_from_another_source": _same_content_from_another_source,
     "no_storage_right": _no_storage_right,

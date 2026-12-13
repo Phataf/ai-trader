@@ -264,6 +264,29 @@ def test_a_held_fence_makes_the_reader_fail_closed(db: PgTestDatabase) -> None:
     assert caught.value.__cause__ is None and caught.value.__context__ is None
 
 
+def test_one_unmarked_row_makes_every_read_fail(pg_db: PgTestDatabase) -> None:
+    """Déclencheur désactivé par l'administrateur, dans une base à part : le contenu sain d'une autre source n'est plus
+    servi non plus."""
+    with pg_db.child() as child:
+        store = PgQuarantineStore(child.as_role(r.SOURCES_SERVICE_ROLE))
+        healthy, unmarked = source(), source()
+        store.put_batch([q.make("healthy", source_id=healthy)], q.FETCHED)
+        policy = RightsPolicy({healthy: fake_descriptor(healthy, ["NEWS"])})
+        reader = PgQuarantineReader(child.as_role("tia_agent"), policy)
+        before = after_margin(child)
+        assert len(reader.visible_items(before, uses=DECISION_USES, source_id=healthy).items) == 1
+        with child.engine.begin() as connection:
+            connection.execute(text("ALTER TABLE tia.source_items DISABLE TRIGGER z_mark_visible"))
+        store.put_batch([q.make("unmarked", source_id=unmarked)], q.FETCHED)
+        with child.engine.begin() as connection:
+            connection.execute(text("ALTER TABLE tia.source_items ENABLE TRIGGER z_mark_visible"))
+        after = after_margin(child)
+        with pytest.raises(SourceReadUnavailableError, match="visibility"):
+            reader.visible_items(after, uses=DECISION_USES, source_id=healthy)
+        # avant l'enregistrement fautif, la visibilité reste prouvée : le rejeu du passé n'est pas bloqué
+        assert len(reader.visible_items(before, uses=DECISION_USES, source_id=healthy).items) == 1
+
+
 def test_the_agent_role_cannot_collect(db: PgTestDatabase) -> None:
     """Un lecteur branché par erreur sur le magasin n'écrit rien : refus de droits, rendu indisponible."""
     with pytest.raises(QuarantineUnavailableError, match="42501"):

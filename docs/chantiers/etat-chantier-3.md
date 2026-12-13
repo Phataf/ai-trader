@@ -17,20 +17,15 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 
 - DDL et matrice de droits acceptées par la coordination le 2026-12-12 (`ba790ce`), pour des bases jetables seulement ;
   ni fusion, ni `traderia_dev` avant les résultats PostgreSQL.
-- Magasin et lecteur PostgreSQL, refus du caractère NUL : écrits, **jamais exécutés contre PostgreSQL**. Vérifiés hors ligne
-  seulement (`-m "not demo and not integration"`).
+- Magasin et lecteur PostgreSQL, refus du caractère NUL : écrits et vérifiés hors ligne
+  (`-m "not demo and not integration"`) ; résultat PostgreSQL ci-dessous.
 - Déduplication sans référence externe : atomique par verrou consultatif de source, sans changement de DDL ; sémantique
   dans `docs/reports/2026-12-08-chantier-3-proposition-0011.md`.
 - Ordre convenu : relance de Docker, vérification du serveur par la coordination, suite complète du chantier 2 sur la
   0010, puis deux étapes ici :
-  1. exécution ciblée (178 tests collectés), 30 minutes demandées, demande transmise à Principal le 2026-12-12.
-     Commande, depuis ce worktree, sous Git Bash :
-
-     ```bash
-     set -o pipefail; TRADERIA_TEST_PG_REQUIRED=1 uv run pytest -v -ra --tb=long -p no:cacheprovider tests/integration/test_source_quarantine.py tests/integration/test_sources_pg_quarantine.py tests/integration/test_model_budgets.py tests/integration/test_pg_backup.py tests/integration/test_pg_environment.py tests/integration/test_pg_schema.py 2>&1 | tee 0011-targeted.log
-     ```
-
-     Le journal `0011-targeted.log` se garde complet et ne se committe pas.
+  1. exécution ciblée du 2026-12-13, créneau accordé puis rendu, commit `9c4fe61` : **177 réussis, 1 échec** sur 178
+     (journal `logs/0011-targeted-9c4fe61.log`, ignoré par Git). Écart du magasin corrigé ensuite, et le lecteur refuse
+     toute lecture si un contenu n'a pas de marque de visibilité. Nouveau créneau à demander pour ces corrections ;
   2. suite complète après l'arrivée de la 0010 et le rebase (`down_revision = "0010"`). D'ici là,
      `test_pg_queue_summary.py` échoue sur son attente de tête : la correction vient du chantier 2.
 - À relire par la coordination : `SourceReadUnavailableError` ajoutée à `core/ports.py` (aucun contrat figé touché) ; une
