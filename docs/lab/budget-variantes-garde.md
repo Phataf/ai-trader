@@ -1,7 +1,7 @@
 # Garde atomique du budget de variantes (proposition, jalon 2.5)
 
-Statut : **acceptée sur le principe par la coordination le 2026-12-13 (version `458e121`)** ; ses trois questions sont
-traitées au § 6 et restent à relire. Numéro provisoire `0014` (`0011` à `0013` sont réservés). Aucune migration existante
+Statut : **conception acceptée par la coordination le 2026-12-13 (version `3652504`)**, réponses à ses questions au § 6.
+Numéro provisoire `0014` (`0011` à `0013` sont réservés). Aucune migration existante
 ne change. DDL **jamais exécuté** ; écriture seulement après la fusion de la `0010`.
 
 Demande du propriétaire (2026-12-12) : le plafond de 24 variantes par famille devient atomique, y compris sous
@@ -157,11 +157,11 @@ strategy_version text`, sans plus. Seul le contrat `ExperimentSpec` la contrôle
 | présent | absent | refusée | **admise par le contrat, non comptée** |
 | absent | absent | refusée | admise, non comptée |
 
-Deux points à confirmer par la coordination :
+Deux choix confirmés par la coordination le 2026-12-13 :
 
 - *Stratégie sans version, autre nature.* La revue demande de refuser tout couple incomplet. Le contrat figé admet
-  celui-ci : le refuser en base rejetterait une spécification valide en Python, donc demanderait un ADR. Proposition :
-  l'admettre. Il ne nomme aucune variante, et l'interdire ne fermerait rien, puisque les deux champs vides restent admis.
+  celui-ci : le refuser en base rejetterait une spécification valide en Python, donc demanderait un ADR. Il reste
+  admis. Il ne nomme aucune variante, et l'interdire ne fermerait rien, puisque les deux champs vides restent admis.
 - *Les deux vides, expérience de stratégie.* Refusé ici, comme par le contrat. Sans cela, un backtest écrit en SQL sans
   référence échapperait au compte.
 
