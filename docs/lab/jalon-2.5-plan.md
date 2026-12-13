@@ -124,8 +124,11 @@ Limites connues :
   fermeture (week-end, jour férié), admise jusqu'à 4 journées de suite. Faute de 24 heures de barres de décision pour
   trancher, refus. Limites : une panne qui efface **toutes** les barres d'une à quatre journées ressemble à une fermeture
   (le rapport de qualité du jeu la cherche) ; une journée manquante plus ancienne, à l'intérieur de la fenêtre, n'est vue
-  qu'au-delà de 4 journées ; au changement d'heure du serveur, refus possibles pendant une heure. Composant
-  `daily-trend` en `1.1.0`.
+  qu'au-delà de 4 journées ; une journée manquante dont les seules barres sont dans la première ou la dernière heure
+  de l'intervalle (séance d'une heure le dimanche soir) n'est pas vue. Changements d'heure du serveur, le premier lundi :
+  en hiver, refus pendant l'heure qui précède la clôture de la barre journalière ; en été, aucun refus de trop, mais une
+  barre du lundi manquante n'est constatée qu'une heure plus tard. Le maximum de 4 journées est une règle de recherche,
+  fixée avant tout résultat ; la changer donne une nouvelle version du composant. Composant `daily-trend` en `1.1.0`.
 - **Date de création d'une version** : refusée à plus de 5 minutes avant ou 1 minute après l'heure d'enregistrement, donc
   une date antidatée ne choisit plus un budget de variantes plus ancien. Contrôle de la bibliothèque seulement ; une
   écriture SQL directe y échappe, sans pouvoir dépasser 24 une fois la garde en base intégrée.

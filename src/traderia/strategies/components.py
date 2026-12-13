@@ -36,6 +36,8 @@ def direction(bars: Sequence[Bar]) -> Literal[-1, 0, 1]:
 DAY: Final = timedelta(days=1)
 MAX_CLOSED_DAYS: Final = 4
 """Plus longue fermeture admise entre deux barres journalières : un pont de Pâques (vendredi à lundi)."""
+CLOCK_SHIFT: Final = timedelta(hours=1)
+"""Décalage en UTC des journées du serveur quand il change d'heure."""
 
 
 def missing_days(days: Sequence[Bar], now: datetime) -> tuple[int, int]:
@@ -49,10 +51,11 @@ def missing_days(days: Sequence[Bar], now: datetime) -> tuple[int, int]:
 
 def traded_since(days: Sequence[Bar], recent: Sequence[Bar], now: datetime) -> bool:
     """Vrai si une barre de ``recent`` s'est ouverte après la dernière barre journalière et avant la journée en cours :
-    le marché était ouvert, donc une barre journalière manque."""
+    le marché était ouvert, donc une barre journalière manque. La première et la dernière heure de cet intervalle sont
+    ignorées : après un changement d'heure du serveur, leurs barres peuvent appartenir à la journée voisine."""
     last = days[-1].open_time_utc
     today = last + DAY * ((now - last) // DAY)
-    return any(last + DAY <= b.open_time_utc < today for b in recent)
+    return any(last + DAY + CLOCK_SHIFT <= b.open_time_utc < today - CLOCK_SHIFT for b in recent)
 
 
 def mean_close(bars: Sequence[Bar]) -> Decimal:
