@@ -3,14 +3,19 @@
 Date : 2026-12-08. Statut : **proposition revue par la coordination le 2026-12-08 (Q1 et Q2 acceptées, compléments
 intégrés ci-dessous) ; Q3 : rôle `tia_sources` accepté en principe par le propriétaire le 2026-12-08, sous réserve
 de l'approbation de cette DDL et de la matrice de droits ci-dessous. DDL écrite sur la branche locale
-`lot3/quarantaine-0011`, non publiée. **Une première version a été exécutée par erreur le 2026-12-08 (environ 20:46 à
+`lot3/quarantaine-0011`. **Une première version a été exécutée par erreur le 2026-12-08 (environ 20:46 à
 20:59 UTC), sans créneau ni revue de la DDL, sur des bases jetables du PostgreSQL local : `pytest -m "not demo"` inclut
 les tests d'intégration. Résultat : 22 échecs, non retenu comme validation ; le rôle de grappe `tia_sources` a
-probablement été créé (vérification par la coordination).** La version actuelle n'a jamais été exécutée. Après six
-corrections, la DDL et la matrice de droits sont **acceptées par la coordination le 2026-12-12 (`ba790ce`), pour une
-exécution sur des bases jetables seulement** : ce n'est ni une preuve, ni un accord pour fusionner ou toucher
-`traderia_dev` ; les deux attendent les résultats PostgreSQL. La 0010 (chantier 2) est sur `main` depuis le 2026-12-13 :
-la 0011 la suit (`down_revision = "0010"`). Son numéro devient définitif à l'arrivée sur `main`.
+été créé ; la coordination l'a vérifié en lecture seule : sans connexion, sans attribut dangereux, sans mot de passe ni
+appartenance, propriétaire d'aucun objet.**
+
+Après six corrections, la DDL et la matrice de droits sont **acceptées par la coordination le 2026-12-12 (`ba790ce`),
+pour une exécution sur des bases jetables seulement**. **La suite PostgreSQL complète est verte le 2026-12-13 au commit
+`40e2d52`** (section Tests). Publier la branche, la fusionner et appliquer la migration à `traderia_dev` restent trois
+accords distincts du propriétaire.
+
+La 0010 (chantier 2) est sur `main` depuis le 2026-12-13 : la 0011 la suit (`down_revision = "0010"`). Son numéro
+devient définitif à l'arrivée sur `main`.
 
 ## Objet
 
@@ -263,7 +268,19 @@ déjà vu par un lecteur).
 Exécution ciblée du 2026-12-13 (bases jetables, commit `9c4fe61`) : **177 réussis, 1 échec** sur 178, en 5 min 38. L'échec
 venait du magasin, pas de la DDL : une révision sans référence au contenu déjà connu était vue comme un doublon au lieu
 d'être refusée pour sa succession. Après correction, même liste de fichiers au commit `5514328` : **180 réussis sur 180**, en
-5 min 58, sur une base arrêtée à la 0009. Rebasée ensuite après la 0010 ; la suite complète reste à faire.
+5 min 58, la 0011 suivant alors la 0009.
+
+**Suite complète du 2026-12-13**, après le rebase sur la 0010, au commit `40e2d52e08b25ac57f5bd8112223c2a42a3440ac`, créneau
+exclusif, bases jetables seulement, de 08:14:56 à 08:29:29 UTC :
+
+```
+TRADERIA_TEST_PG_REQUIRED=1 uv run pytest -m "not demo" -v -ra --tb=long -p no:cacheprovider
+3033 passed, 1 skipped, 3 deselected
+```
+
+Le test ignoré est `tests/unit/test_vault.py:37` (refus hors Windows). Aucune base laissée par l'exécution. Journal conservé
+localement (`Documents\tia-journaux\0011-full-40e2d52.log`), sha256
+`f90be80904b103e22b9a84562653eb3551aba8cab7a1bb229b4f54da509aa848`.
 
 L'équivalence est écrite : `tests/quarantine_scenarios.py` rejoue les mêmes scénarios contre
 `QuarantineStore` (hors ligne) et `PgQuarantineStore` (`tests/integration/test_sources_pg_quarantine.py`).
