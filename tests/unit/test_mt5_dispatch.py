@@ -465,6 +465,18 @@ def test_every_refusal_is_recorded_with_its_reason(make: Callable[[], Command]) 
     assert str(int(TradeRetcode.REJECT)) in refused.reasons[-1]
 
 
+def test_the_text_of_an_unexpected_exception_is_never_recorded() -> None:
+    # les messages du port sont sûrs ; celui d'une autre bibliothèque pourrait citer la demande
+    world = World(closing())
+
+    def leak() -> None:
+        raise ValueError("login=12345678")
+
+    world.on_prepare = leak
+    dispatcher(world).dispatch(world.command)
+    assert "12345678" not in world.reasons[-1] and "ValueError" in world.reasons[-1]
+
+
 # --- redémarrage ----------------------------------------------------------------------------------------------------
 
 

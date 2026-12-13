@@ -99,6 +99,14 @@ def test_each_finding_has_its_own_reason() -> None:
     assert len({settle_stop_move(moving_stop(), positions).reason for positions in found}) == len(found)
 
 
+def test_tighter_depends_on_the_side() -> None:
+    def why(command: ManagementCommand, stop: str, side: Side) -> str:
+        return settle_stop_move(command, (position(stop, side=side),)).reason
+
+    assert why(moving_stop(), "4541.00", Side.BUY) == why(selling(), "4559.00", Side.SELL)
+    assert why(moving_stop(), "4539.00", Side.BUY) == why(selling(), "4561.00", Side.SELL)
+
+
 @pytest.mark.parametrize("make", [closing, cancelling])
 def test_reading_a_stop_settles_nothing_else(make: Callable[[], ManagementCommand]) -> None:
     with pytest.raises(ValueError, match="MOVE_STOP"):
