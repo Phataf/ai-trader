@@ -14,6 +14,7 @@ from .catalog import DatasetCatalog, DatasetQualityError, IntegrityError, LabDat
 from .importer import CsvSource, import_mt5_csv
 from .mt5_csv import CsvFormatError, TimeBasis, read_mt5_bars_csv
 from .quality import CHECKER_VERSION, DEFAULT_THRESHOLDS, QualityThresholds, check_bars
+from .recheck import recheck_dataset
 from .simulated import GENERATOR_NAME, GENERATOR_VERSION, generate_bars, generate_simulated
 
 __all__ = [
@@ -34,4 +35,5 @@ __all__ = [
     "generate_simulated",
     "import_mt5_csv",
     "read_mt5_bars_csv",
+    "recheck_dataset",
 ]

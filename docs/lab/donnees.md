@@ -58,7 +58,7 @@ constat donne les dates ; il ne distingue pas une panne d'un jour férié. Limit
   semaines sont bonnes, elles apparaissent « plus courtes » ;
 - une panne d'une heure au plus, collée au week-end, se confond avec un changement d'heure ;
 - un jeu contrôlé avant la version `1.1.0` garde son ancien rapport : il est refusé tant qu'il n'est
-  pas contrôlé de nouveau.
+  pas contrôlé de nouveau (`recheck_dataset`).
 
 Verdict : `FAIL` dès une erreur, `WARN` dès un avertissement. Un jeu `FAIL` est enregistré (le constat est une
 connaissance) mais ne sert aucune expérience : `open_run`, passage commun du backtest et du walk-forward (témoin
@@ -69,6 +69,23 @@ rapport est un fichier du catalogue, sans sceau ; une modification à la main qu
 Aucune exception pour un marché coté en continu (`expect_weekend_closure` à faux) : rien de ce qui est préenregistré
 avec une expérience ne déclare un tel instrument, et le projet n'en utilise aucun. L'admettre demandera cette
 déclaration d'abord.
+
+### Refaire un contrôle (`recheck_dataset`)
+
+Quand la version ou les seuils du contrôle changent, `recheck_dataset(catalog, dataset_id, version, clock=...)` contrôle
+de nouveau les barres enregistrées, toujours avec les seuils par défaut actuels. Il écrit, une seule fois,
+`quality-<version du contrôle>.json`. Le jeu, son empreinte et les anciens rapports ne changent pas.
+
+- **Constats repris** : l'import a retiré les lignes refusées et les doublons, et trié les barres. `INVALID_ROW`,
+  `DUPLICATE`, `NON_MONOTONIC`, `COVERAGE` et l'absence d'une colonne sont donc repris de tous les anciens rapports,
+  gravité comprise, avec l'identifiant du rapport d'origine. Tout constat qui n'est pas recalculé est repris.
+- **Refus, sans rien écrire** : contrôle déjà à jour ; empreinte différente ; ancien rapport absent, illisible ou d'un
+  autre contenu ; nom de constat absent du contrat ; ancien rapport établi avec un autre `max_invalid_rate` ou
+  `coverage_tolerance_days`, car la gravité des constats repris en dépend. Il faut alors une nouvelle version du jeu,
+  depuis sa source.
+- Le rapport refait fait foi : s'il est illisible, d'un autre contenu ou `FAIL`, l'expérience est refusée, sans retour
+  à `quality.json`.
+- Fichiers seulement : rien n'est écrit dans une base.
 
 ## 4. Générateur simulé (`generate_simulated`)
 
