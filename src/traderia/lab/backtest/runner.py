@@ -22,6 +22,7 @@ des données (``BacktestRequest``), un registre injecté, aucun effet hors du re
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -31,9 +32,10 @@ from uuid import UUID
 
 from pydantic import JsonValue
 
-from traderia.core.contracts import Bar
+from traderia.core.contracts import Bar, DataOrigin
 from traderia.core.contracts.lab import (
     CostScenarioResult,
+    DataQualityReport,
     ExperimentResult,
     ExperimentSpec,
     ReproducibilityRecord,
@@ -41,7 +43,7 @@ from traderia.core.contracts.lab import (
 )
 from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
-from traderia.lab.data import DatasetCatalog
+from traderia.lab.data import DatasetCatalog, open_defects
 from traderia.lab.registry import DataExposure, InstrumentRef, ResearchRun, spec_digest
 from traderia.lab.registry.canonical import unsigned_sha256
 from traderia.lab.registry.reproducibility import reproducibility_record
@@ -216,6 +218,21 @@ def server_day_record(request: BacktestRequest) -> dict[str, JsonValue]:
     return record if server_day_measured(request) else {**record, "server_day_measured": False}
 
 
+def data_quality_record(spec: ExperimentSpec, quality: Sequence[DataQualityReport]) -> dict[str, JsonValue]:
+    """Clés qu'un défaut de données ouvert (``open_defects``) ajoute aux indicateurs : ``data_quality_resolved`` faux
+    et, par jeu, le rapport et le nombre de constats. Aucune clé pour un jeu ``SIMULATED``, qui ne conclut jamais sur un
+    marché, ni sans défaut. ``quality`` : un rapport par jeu cité, dans l'ordre."""
+    defects: dict[str, JsonValue] = {}
+    for ref, report in zip(spec.datasets, quality, strict=True):
+        found = Counter(finding.check for finding in open_defects(report))
+        if found and ref.data_origin is not DataOrigin.SIMULATED:
+            defects[f"{ref.dataset_id}@{ref.version}"] = {
+                "report_id": str(report.report_id),
+                "checks": dict(sorted(found.items())),
+            }
+    return {"data_quality_resolved": False, "data_defects": defects} if defects else {}
+
+
 def _declares_on_xm(request: BacktestRequest, symbol: str) -> bool:
     """Vrai si ``symbol`` est backtesté sur un historique XM avec au moins une valeur d'exécution déclarée."""
     parameters = request.instruments[symbol]
@@ -287,7 +304,7 @@ def execution_basis(request: BacktestRequest) -> dict[str, JsonValue]:
     return {**ENGINE_ASSUMPTIONS, "xm_observed_fills": 0, "per_symbol": per_symbol}
 
 
-def _analysis(spec: ExperimentSpec, request: BacktestRequest, extra: str) -> str:
+def _analysis(spec: ExperimentSpec, request: BacktestRequest, opened: OpenedRun, extra: str) -> str:
     declared = sorted({name for p in request.instruments.values() for name in p.declared_fields()})
     origins = ", ".join(origin.value for origin in spec.data_origins)
     text = (
@@ -304,6 +321,11 @@ def _analysis(spec: ExperimentSpec, request: BacktestRequest, extra: str) -> str
         text += (
             "Historique XM dont le jour du serveur n'est pas mesuré (barres journalières, heure des swaps) : résultat "
             "exploratoire, aucune conclusion MARKET. "
+        )
+    if data_quality_record(spec, opened.quality):
+        text += (
+            "Un défaut de données que rien n'explique reste ouvert dans le rapport de qualité : résultat exploratoire, "
+            "aucune conclusion MARKET. "
         )
     if declared:
         status = execution_costs_status(request.instruments.values())
@@ -337,6 +359,7 @@ class OpenedRun:
     run: ResearchRun
     datasets: tuple[str, ...]
     instruments: tuple[InstrumentRef, ...]
+    quality: tuple[DataQualityReport, ...]  # un rapport accepté par jeu cité, dans l'ordre de la spécification
 
 
 def open_run(
@@ -354,8 +377,7 @@ def open_run(
     if any(a.consulted_at > clock.now() for a in request.xm_measurement_absences.values()):
         raise BacktestError("absence de mesure déclarée après l'instant de l'exécution")
     spec = request.spec
-    for ref in spec.datasets:
-        catalog.require_quality(ref)
+    quality = tuple(catalog.require_quality(ref) for ref in spec.datasets)
     reproducibility = reproducibility_record(
         spec, repository=repository, config=dict(config), dataset_sha256s=[ref.content_sha256 for ref in spec.datasets]
     )
@@ -371,7 +393,7 @@ def open_run(
     )
     recorder.start_run(run)
     datasets, refs = recorder.closure(f"{ref.dataset_id}@{ref.version}" for ref in spec.datasets)
-    return OpenedRun(reproducibility=reproducibility, run=run, datasets=datasets, instruments=refs)
+    return OpenedRun(reproducibility=reproducibility, run=run, datasets=datasets, instruments=refs, quality=quality)
 
 
 def run_backtest_experiment(
@@ -397,7 +419,7 @@ def run_backtest_experiment(
         repository=repository,
         config=run_config(request, start, end),
     )
-    reproducibility, run = opened.reproducibility, opened.run
+    run = opened.run
     exposure = DataExposure(
         exposure_id=uuid7(),
         exposed_at=clock.now(),
@@ -415,7 +437,7 @@ def run_backtest_experiment(
     try:
         recorder.record_exposure(exposure)  # avant toute lecture
     except Exception as error:  # exposition refusée : rien n'est lu, l'exécution est close
-        recorder.record_result(aborted_result(request, reproducibility, None, clock, error), run.run_id)
+        recorder.record_result(aborted_result(request, opened, None, clock, error), run.run_id)
         raise
     holdout = spec.sealed_segment() if request.phase == "CONFIRMATION" else None  # ouvert dès l'exposition
     try:
@@ -423,13 +445,13 @@ def run_backtest_experiment(
             request, catalog=catalog, clock=clock, start=start, end=end, journal_root=journal_root, run_id=run.run_id
         )
     except Exception as error:
-        recorder.record_result(aborted_result(request, reproducibility, holdout, clock, error), run.run_id)
+        recorder.record_result(aborted_result(request, opened, holdout, clock, error), run.run_id)
         raise
     result = _result(
         request,
         outcomes=outcomes,
         artifacts=artifacts,
-        reproducibility=reproducibility,
+        opened=opened,
         holdout=holdout,
         clock=clock,
         start=start,
@@ -442,7 +464,7 @@ def run_backtest_experiment(
 
 def aborted_result(
     request: BacktestRequest,
-    reproducibility: ReproducibilityRecord,
+    opened: OpenedRun,
     holdout: SealedSegment | None,
     clock: Clock,
     error: Exception,
@@ -462,11 +484,12 @@ def aborted_result(
             "execution_kind": EXECUTION_KIND,
             "error": type(error).__name__,
             **server_day_record(request),
+            **data_quality_record(spec, opened.quality),
         },
         opened_holdout=holdout,
         data_origins=spec.data_origins,
-        reproducibility=reproducibility,
-        analysis=_analysis(spec, request, f"Interrompu : {type(error).__name__} : {error}"),
+        reproducibility=opened.reproducibility,
+        analysis=_analysis(spec, request, opened, f"Interrompu : {type(error).__name__} : {error}"),
     )
 
 
@@ -558,7 +581,7 @@ def _result(
     *,
     outcomes: Mapping[RunScenario, RunOutcome],
     artifacts: tuple[str, ...],
-    reproducibility: ReproducibilityRecord,
+    opened: OpenedRun,
     holdout: SealedSegment | None,
     clock: Clock,
     start: datetime,
@@ -604,6 +627,7 @@ def _result(
         },
         "primary_test": primary,
         **server_day_record(request),
+        **data_quality_record(spec, opened.quality),
     }
     p_value = primary.get("p_value")
     levels = "Brut : metrics.gross ; net : scénario REALISTIC ; coûts défavorables : SPREAD_STRESS, COST_MARKUP, "
@@ -621,7 +645,7 @@ def _result(
         p_value=p_value if isinstance(p_value, float) else None,
         opened_holdout=holdout,
         data_origins=spec.data_origins,
-        reproducibility=reproducibility,
-        analysis=_analysis(spec, request, levels + "COMBINED_STRESS."),
+        reproducibility=opened.reproducibility,
+        analysis=_analysis(spec, request, opened, levels + "COMBINED_STRESS."),
         artifacts=artifacts,
     )

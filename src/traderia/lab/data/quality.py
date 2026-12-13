@@ -25,6 +25,8 @@ from .mt5_csv import RowIssue
 
 CHECKER_VERSION: Final = "1.1.0"
 """Version des règles et des seuils par défaut, écrite dans chaque rapport. 1.1.0 : fermetures hebdomadaires."""
+UNKNOWN_CLOSURE: Final = "fermeture hebdomadaire habituelle non établie"
+"""Début du constat qui dit qu'une panne collée à un week-end ne se verrait pas (``open_defects`` le reconnaît)."""
 SATURDAY: Final = 5
 SUNDAY: Final = 6
 
@@ -67,7 +69,10 @@ def changed_thresholds(recorded: Mapping[str, JsonValue]) -> list[str]:
 
 
 def open_defects(report: DataQualityReport) -> tuple[QualityFinding, ...]:
-    return ()
+    """Constats que rien n'explique encore : tout avertissement ou erreur, et une fermeture hebdomadaire non établie,
+    même en simple information, car une panne collée au week-end ne se verrait alors pas. Un jour férié en fait partie :
+    seul un calendrier de séances de l'instrument, qui n'existe pas encore, pourra l'expliquer."""
+    return tuple(f for f in report.findings if f.severity != "INFO" or UNKNOWN_CLOSURE in f.detail)
 
 
 def _utc(seconds: int) -> datetime:
@@ -357,7 +362,7 @@ def _weekly_closures(
                 "GAP",
                 "INFO" if few else "WARNING",
                 int(closed.size),
-                f"fermeture hebdomadaire habituelle non établie ({reason}) : une panne collée à un week-end ne se voit "
+                f"{UNKNOWN_CLOSURE} ({reason}) : une panne collée à un week-end ne se voit "
                 f"pas ; durées de {_hours(int(lengths.min()))} à {_hours(int(lengths.max()))}",
                 symbol=symbol,
                 times=np.concatenate([closed, opened]),

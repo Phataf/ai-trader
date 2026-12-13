@@ -225,13 +225,16 @@ dans `docs/runbook/xm-facts.md` quand le chantier 1 les mesurera.
 - **Minute des swaps avec le jour par défaut** : à une minute de passage tombant avant 14 h UTC, le moteur `1.0.0` lit le
   mauvais jour de la semaine ; à 0 h, la nuit triple tombe un jour trop tôt. Ce défaut reste dans `1.0.0`, car le corriger
   changerait d'anciens résultats. `check_rollover_minutes` refuse donc une telle minute pour toute expérience
-  préenregistrée depuis le 2026-12-14 à 0 h UTC ; une expérience plus ancienne tourne et se rejoue.
+  préenregistrée depuis le 2026-12-14 à 0 h UTC, instant compris ; une expérience plus ancienne tourne et se rejoue.
+  Bornes : de 0 h 00 à 13 h 59 UTC (minutes 0 à 839), refus ; à 14 h 00 exactement (minute 840) et jusqu'à 23 h 59,
+  accepté. Un autre jour du serveur n'est pas concerné.
   **Tout code qui construit une spécification doit appeler cette fonction avant `register_experiment`** : le registre ne
   voit que l'empreinte des paramètres. Sinon, `check_request` refuse l'expérience avant tout effet, mais elle est déjà
   enregistrée et compte comme un essai de sa famille ; elle n'en est jamais retirée.
 - **Historique XM** : sans jour mesuré, tout résultat porte `metrics["server_day_measured"] = false`, jour par défaut,
   exécution en `D1` et exécution interrompue compris. La règle ne regarde ni les barres lues ni les positions gardées :
   l'heure des swaps dépend aussi de ce jour. Le registre refuse alors toute conclusion `MARKET`.
+- **Défaut de données ouvert** : même effet, avec `metrics["data_quality_resolved"] = false` (`donnees.md`, § 3).
 - **Famille** : changer de jour change la spécification, donc ajoute un essai, et cet essai **compte** dans la
   correction. Les résultats d'un même essai portent tous le même jour ; sinon, refus.
 

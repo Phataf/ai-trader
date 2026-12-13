@@ -70,6 +70,25 @@ Aucune exception pour un marché coté en continu (`expect_weekend_closure` à f
 avec une expérience ne déclare un tel instrument, et le projet n'en utilise aucun. L'admettre demandera cette
 déclaration d'abord.
 
+### Défaut de données ouvert (`open_defects`)
+
+Un constat n'est jamais une explication. Tant que rien ne l'explique, il reste **ouvert** et interdit de conclure :
+
+- sont ouverts : tout avertissement, donc une panne d'un jour ou collée à un week-end, et une fermeture hebdomadaire
+  habituelle non établie, même en simple information ;
+- le backtest sur un historique réel (XM ou externe) tourne, mais son résultat porte
+  `metrics["data_quality_resolved"] = false` et `metrics["data_defects"]` (rapport et nombre de constats par jeu).
+  Le registre refuse alors toute conclusion `MARKET`, favorable ou non, et ce résultat ne sert jamais de preuve ;
+- un jeu `FAIL` reste refusé avant l'exécution. Un jeu `SIMULATED` ne porte aucune marque : il ne conclut jamais sur un
+  marché.
+
+**Rien ne sait encore fermer un défaut.** Un jour férié compte donc comme une panne. Il faudra un calendrier de séances
+par source de prix et par symbole, versionné, préenregistré et appuyé sur une source (proposition `premiere-experience-prealables.md`,
+§ 2.1). Jusque-là, un historique réel assez long pour contenir un jour férié ne peut pas conclure.
+
+Limites : une interruption de 120 minutes au plus reste une information et ne bloque rien ; la base n'impose pas la
+marque, seul le code du registre le fait.
+
 ### Refaire un contrôle (`recheck_dataset`)
 
 Quand la version ou les seuils du contrôle changent, `recheck_dataset(catalog, dataset_id, version, clock=...)` contrôle
