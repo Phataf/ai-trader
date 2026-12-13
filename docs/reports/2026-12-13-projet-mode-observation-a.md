@@ -28,12 +28,13 @@ données exporté, mais il est documenté comme interface ; mieux valait ne pas 
 
 ## Les contrôles
 
-Au rattachement, puis avant et après chaque lot de lecture. Un écart jette le lot et ferme la session, sans reprise.
+Au rattachement, puis avant et après chaque lot de lecture. Un écart jette le lot et ferme la session, sans reprise. Il
+en va de même de toute panne imprévue : Python se détache une fois pour toutes, avec un code et sans le message d'origine.
 
 1. **Compte** : `xm-demo-a` seulement. B, C et le laboratoire sont refusés même s'ils sont configurés. Numéro, serveur,
    devise, levier, couverture et type démo conformes à la configuration.
 2. **Terminal réservé** : instance portable, dans un dossier au nom du compte ; le terminal rattaché déclare ce même
-   dossier. Le terminal générique de Program Files est refusé.
+   dossier, pour le programme et pour ses données (H-MT5-08). Le terminal générique de Program Files est refusé.
 3. **Verrou du terminal** : `trade_allowed` vaut exactement faux et `tradeapi_disabled` exactement vrai. Absent, vide ou
    d'un autre type : refus.
 4. **Ports 22345 et 22346 fermés.**
@@ -50,7 +51,7 @@ propriétaire, non prouvé par l'API ».
 
 Prouvé sur le module simulé : chaque contrôle ci-dessus, par un refus au rattachement et un arrêt pendant un lot ; aucune
 autre fonction demandée au module ; module inatteignable par attribut, y compris avec le vrai paquet, importé sans
-connexion. Onze fautes injectées dans le code sont détectées.
+connexion ; toute panne imprévue dans un contrôle, dans le lecteur ou au détachement met fin à l'observation.
 
 **Non prouvé** :
 

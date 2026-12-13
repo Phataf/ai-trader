@@ -11,6 +11,9 @@ ni mot de passe, puis lit. Trois barrières, de la plus sûre à la plus faible 
    processus de le réimporter ;
 3. **le constat** : ni position, ni ordre, ni nouvelle ligne d'historique, sinon le lot est jeté et la session fermée.
 
+Toute sortie par exception, prévue ou non, détache Python et arrête l'observation pour de bon, avec un code et jamais le
+message d'origine.
+
 Aucun de ces contrôles ne dit quel mot de passe a servi. Les droits du compte sont rapportés tels quels.
 """
 
@@ -22,6 +25,8 @@ from datetime import timedelta
 from pathlib import PureWindowsPath
 from types import MappingProxyType
 from typing import Any, Final, Protocol
+
+import structlog
 
 from traderia.core.contracts.enums import DataOrigin, RequestCategory
 from traderia.core.ports import BrokerSymbolInfo, BrokerTerminalInfo, BrokerTick, Clock
@@ -36,6 +41,8 @@ from .adapter import (
 )
 from .official import is_official_module
 from .rate_limit import RateLimiter
+
+_log = structlog.get_logger(__name__)
 
 OBSERVED_ACCOUNT: Final = "xm-demo-a"
 
@@ -167,56 +174,79 @@ class Observation:
         self._machine = machine
         self._clock = clock
         self._known: frozenset[tuple[str, int]] | None = None  # historique au rattachement ; None : session fermée
+        self._attached = False
         self._stopped = False
 
     def open(self) -> ObservationFacts:
         self._require_not_stopped()
-        self._check_machine()  # avant tout : ``initialize`` lancerait un terminal fermé
-        self._limiter.acquire(RequestCategory.INFO, None)
-        attached = self._session["initialize"](
-            self._expected.terminal_path, timeout=DEFAULT_TIMEOUT_MS, portable=self._expected.portable
-        )
-        if attached is not True:
-            self._stop("ATTACH_FAILED")
-        state = self._look()
-        self._known = state.history
-        return state.facts
+        return self._or_end(self._attach)
 
     def batch[R](self, read: Callable[[MarketReads], R]) -> R:
         """Lit entre deux contrôles complets. Au moindre écart, le résultat est jeté et la session fermée."""
         self._require_not_stopped()
         if self._known is None:
             raise ObservationStoppedError("NOT_OPEN")
-        self._unchanged()
+        self._or_end(self._unchanged)
         reads = MarketReads(self._market, self._limiter)
         try:
-            result = read(reads)
-        except BaseException:
-            self._close(stopped=True)
-            raise
+            result = self._or_end(lambda: read(reads), "READER_FAILED")
         finally:
             reads._end()
-        self._unchanged()
+        self._or_end(self._unchanged)
         return result
 
     def close(self) -> None:
         if self._known is not None:
-            self._close(stopped=True)
+            self._end()
 
-    # --- contrôles
+    # --- sortie unique
 
     def _require_not_stopped(self) -> None:
         if self._stopped:
             raise ObservationStoppedError("ALREADY_STOPPED")
 
-    def _close(self, *, stopped: bool) -> None:
-        self._stopped = stopped
-        self._known = None
-        self._session["shutdown"]()  # détache Python ; le terminal du propriétaire reste ouvert
-
-    def _stop(self, *reasons: str) -> None:
-        self._close(stopped=True)
+    def _or_end[R](self, step: Callable[[], R], failure: str = "UNEXPECTED_FAILURE") -> R:
+        """Exécute une étape ; toute exception met fin à l'observation. L'arrêt se lève hors du ``except`` : l'erreur
+        d'origine, dont le message peut citer le compte, ne le suit pas."""
+        try:
+            return step()
+        except ObservationStoppedError as exc:
+            reasons = exc.reasons
+        except Exception as exc:
+            _log.error("observation.failed", step=failure, error=type(exc).__name__)
+            reasons = (failure,)
+        except BaseException:
+            self._end()
+            raise
+        self._end()
         raise ObservationStoppedError(*reasons)
+
+    def _end(self) -> None:
+        """Détache Python, une seule fois ; le terminal du propriétaire reste ouvert."""
+        self._stopped = True
+        self._known = None
+        if not self._attached:
+            return
+        self._attached = False
+        try:
+            self._session["shutdown"]()
+        except Exception as exc:
+            _log.error("observation.shutdown_failed", error=type(exc).__name__)
+
+    # --- contrôles
+
+    def _attach(self) -> ObservationFacts:
+        self._check_machine()  # avant tout : ``initialize`` lancerait un terminal fermé
+        self._limiter.acquire(RequestCategory.INFO, None)
+        self._attached = True  # avant l'appel : un échec a pu ouvrir la liaison
+        done = self._session["initialize"](
+            self._expected.terminal_path, timeout=DEFAULT_TIMEOUT_MS, portable=self._expected.portable
+        )
+        if done is not True:
+            raise ObservationStoppedError("ATTACH_FAILED")
+        state = self._look()
+        self._known = state.history
+        return state.facts
 
     def _check_machine(self) -> None:
         reasons = []
@@ -225,27 +255,23 @@ class Observation:
         if self._path not in {PureWindowsPath(path) for path in self._machine.running_terminals()}:
             reasons.append("TERMINAL_NOT_RUNNING")
         if reasons:
-            self._stopped = True
             raise ObservationStoppedError(*reasons)
 
     def _unchanged(self) -> None:
         known = self._known
         if self._look().history != known:
-            self._stop("NEW_HISTORY")
+            raise ObservationStoppedError("NEW_HISTORY")
 
     def _read_state(self, category: RequestCategory, name: str, *args: int) -> Any:
         self._limiter.acquire(category, None)
         found = self._state[name](*args)
         if found is None:  # une lecture en échec n'est jamais une liste vide
-            self._stop("STATE_UNREADABLE")
+            raise ObservationStoppedError("STATE_UNREADABLE")
         return found
 
     def _look(self) -> _State:
         """État complet : poste, terminal, compte, positions, ordres et historique."""
-        try:
-            self._check_machine()
-        except ObservationStoppedError as exc:
-            self._stop(*exc.reasons)
+        self._check_machine()
         raw = self._read_state(RequestCategory.INFO, "terminal_info")
         reasons = []
         if getattr(raw, "trade_allowed", None) is not False:
@@ -255,6 +281,9 @@ class Observation:
         folder = getattr(raw, "path", None)
         if not isinstance(folder, str) or PureWindowsPath(folder) != self._path.parent:
             reasons.append("TERMINAL_OTHER_INSTANCE")
+        data = getattr(raw, "data_path", None)  # hors du mode portable, les données sont sous %APPDATA% (H-MT5-08)
+        if not isinstance(data, str) or not isinstance(folder, str) or PureWindowsPath(data) != PureWindowsPath(folder):
+            reasons.append("TERMINAL_NOT_PORTABLE")
         raw_account = self._read_state(RequestCategory.INFO, "account_info")
         account = account_from_mt5(raw_account)
         link = BrokerTerminalInfo(connected=getattr(raw, "connected", None) is True, trade_allowed=False, build=0)
@@ -272,7 +301,7 @@ class Observation:
             for row in self._read_state(RequestCategory.HISTORY, name, 0, end)
         )
         if reasons:
-            self._stop(*reasons)
+            raise ObservationStoppedError(*reasons)
         return _State(
             history,
             ObservationFacts(
