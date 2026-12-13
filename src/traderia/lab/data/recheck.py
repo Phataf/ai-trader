@@ -68,17 +68,19 @@ def recheck_dataset(catalog: DatasetCatalog, dataset_id: str, version: str, *, c
         if lost := NOT_REPLAYABLE & set(changed):
             raise DatasetQualityError(f"{where} : ancien rapport à d'autres seuils ({', '.join(sorted(lost))})")
     carried = list(dict.fromkeys(finding for report in previous for finding in _carried(report)))
-    absent = {(finding.check, finding.symbol) for finding in carried}
+    undated = {(f.check, f.severity, f.symbol) for f in carried if f.first_at is None}
     findings = list(carried)
     bars = _stored_bars(catalog, descriptor, clock)
     for symbol, series in bars.items():
-        findings += check_bars(
+        found = check_bars(
             series,
             symbol=symbol,
             timeframe=descriptor.timeframe,
-            has_spread=("SPREAD_ANOMALY", symbol) not in absent,
-            has_volume=("VOLUME_ANOMALY", symbol) not in absent,
+            has_spread=("SPREAD_ANOMALY", "INFO", symbol) not in undated,
+            has_volume=("VOLUME_ANOMALY", "INFO", symbol) not in undated,
         )
+        # Un constat sans date que le nouveau contrôle redonne est déjà repris : il n'est pas répété.
+        findings += [f for f in found if f.first_at is not None or (f.check, f.severity, f.symbol) not in undated]
     report = DataQualityReport(
         report_id=uuid7(),
         dataset_id=dataset_id,

@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from tests.lab_backtest_support import dataset_ref, simulated_dataset
 from tests.unit import test_lab_backtest_runner as backtest
 from tests.unit import test_lab_backtest_walkforward as walk_forward
 from traderia.core.contracts.lab import DatasetDescriptor
@@ -85,3 +86,14 @@ def test_a_warning_does_not_refuse(tmp_path: Path) -> None:
     request = lab.request()
     edit(verdict="WARN", findings=[{**FINDING, "severity": "WARNING"}])(quality_file(lab.catalog, lab.descriptor))
     assert lab.run(request).result.status == "COMPLETED"
+
+
+@pytest.mark.parametrize("bad", [0, 1])
+def test_every_dataset_of_the_experiment_is_checked(tmp_path: Path, bad: int) -> None:
+    lab = backtest.Lab(tmp_path, bars=200)
+    both = (lab.descriptor, simulated_dataset(lab.catalog, bars=200, version="1.0.1"))
+    request = lab.request(spec=lab.spec(datasets=tuple(dataset_ref(d) for d in both)))
+    quality_file(lab.catalog, both[bad]).unlink()
+    with pytest.raises(DatasetQualityError, match=rf"{both[bad].version}.*absent"):
+        lab.run(request)
+    assert (lab.recorder.calls, lab.recorder.runs) == ([], [])

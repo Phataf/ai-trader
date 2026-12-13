@@ -3,8 +3,10 @@ effacer un constat que les barres enregistrées ne peuvent plus montrer. Donnée
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
+from collections import Counter
 from collections.abc import Iterable
 from datetime import timedelta
 from pathlib import Path
@@ -31,7 +33,10 @@ from traderia.lab.data import (
     DatasetCatalog,
     DatasetQualityError,
     IntegrityError,
+    LabDataError,
     TimeBasis,
+    check_bars,
+    quality,
     recheck_dataset,
 )
 from traderia.lab.data.recheck import RECOMPUTED
@@ -102,8 +107,9 @@ def hashes(directory: Path) -> dict[str, str]:
     }
 
 
-def keys(findings: Iterable[QualityFinding]) -> set[tuple[str, str, str | None, int]]:
-    return {(f.check, f.severity, f.symbol, f.count) for f in findings}
+def keys(findings: Iterable[QualityFinding]) -> Counter[tuple[str, str, str | None, int]]:
+    """Constats comptés, pas en ensemble : un constat répété doit se voir."""
+    return Counter((f.check, f.severity, f.symbol, f.count) for f in findings)
 
 
 def finding(check: str, severity: str = "ERROR", detail: str = "constat d'un ancien contrôle") -> QualityFinding:
@@ -147,8 +153,62 @@ def test_absent_columns_are_still_absent_and_not_read_as_zeros(tmp_path: Path) -
     catalog, descriptor = imported(tmp_path, weeks({}), header="datetime,open,high,low,close")
     make_old(catalog, descriptor)
     report = recheck(catalog, descriptor)
-    assert keys(report.findings) == {("SPREAD_ANOMALY", "INFO", "EURUSD", 1), ("VOLUME_ANOMALY", "INFO", "EURUSD", 1)}
+    assert keys(report.findings) == {
+        ("SPREAD_ANOMALY", "INFO", "EURUSD", 1): 1,
+        ("VOLUME_ANOMALY", "INFO", "EURUSD", 1): 1,
+    }
     assert all("absent de la source" in f.detail for f in report.findings)
+
+
+def test_every_recomputed_finding_is_dated_except_an_absent_column() -> None:
+    """``_carried`` reconnaît une colonne absente à l'absence de date : un autre constat sans date couperait le contrôle
+    du spread ou du volume. Lu dans le code, donc vrai aussi d'un constat que les données de test ne déclenchent pas."""
+    undated = []
+    for node in ast.walk(ast.parse(Path(quality.__file__).read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "_finding":
+            check = ast.literal_eval(node.args[0])
+            if check in RECOMPUTED and "times" not in {keyword.arg for keyword in node.keywords}:
+                undated.append((check, ast.literal_eval(node.args[1]), ast.literal_eval(node.args[3])))
+    assert sorted(undated) == [
+        ("SPREAD_ANOMALY", "INFO", "spread absent de la source : coûts à estimer par un autre jeu"),
+        ("VOLUME_ANOMALY", "INFO", "volume absent de la source"),
+    ]
+
+
+def test_recomputed_findings_are_dated_on_bars_that_trigger_them_all() -> None:
+    bars = weeks({3: (0, 24)})
+    first = bars[0].open_time_utc
+    figures: dict[int, dict[str, Any]] = {
+        10: {"spread_points": 0, "tick_volume": 0},
+        11: {"spread_points": 900, "tick_volume": 9000},
+        12: {"close": bars[0].close * 5, "high": bars[0].high * 5},
+    }
+    bars = [b.model_copy(update=figures.get(i, {})) for i, b in enumerate(bars) if i not in (40, 41, 42)]
+    frozen = {"open": bars[200].close, "high": bars[200].close, "low": bars[200].close, "close": bars[200].close}
+    bars[201:240] = [b.model_copy(update=frozen) for b in bars[201:240]]
+    bars[5] = bars[5].model_copy(update={"open_time_utc": bars[5].open_time_utc + timedelta(minutes=7)})
+    saturdays = [bars[0].model_copy(update={"open_time_utc": first + timedelta(days=6, weeks=w)}) for w in range(6)]
+    found = check_bars(sorted([*bars, *saturdays], key=lambda b: b.open_time_utc), symbol="EURUSD", timeframe="H1")
+    assert {f.check for f in found} == RECOMPUTED  # chaque constat recalculé est bien déclenché
+    assert all(f.first_at and f.last_at for f in found)
+
+
+def test_a_symbol_without_any_valid_bar_is_reported_once(tmp_path: Path) -> None:
+    good = [f"{b.open_time_utc:%Y-%m-%d %H:%M:%S},{b.open},{b.high},{b.low},{b.close},20,10" for b in weeks({})]
+    sources = [
+        CsvSource(write_csv(tmp_path / "EURUSD_h1.csv", good), "EURUSD"),
+        CsvSource(write_csv(tmp_path / "XAUUSD_h1.csv", []), "XAUUSD"),
+    ]
+    catalog = DatasetCatalog(tmp_path / "catalog")
+    descriptor, original = import_sample(
+        tmp_path, catalog, sources=sources, timeframe="H1", time_basis=TimeBasis("UTC")
+    )
+    make_old(catalog, descriptor)
+    assert (
+        keys(recheck(catalog, descriptor).findings)
+        == keys(original.findings)
+        == {("COVERAGE", "ERROR", "XAUUSD", 1): 1}
+    )
 
 
 @pytest.mark.parametrize("check", sorted(set(get_args(QualityCheck)) - RECOMPUTED))
@@ -194,6 +254,41 @@ def test_a_later_recheck_carries_the_carried_findings_again(tmp_path: Path, monk
         CURRENT,
         "quality-1.2.0.json",
     }
+
+
+def test_every_earlier_report_counts_not_only_the_first_or_the_latest(tmp_path: Path) -> None:
+    """Chaque rapport garde son propre constat ; un seul rapport douteux suffit à tout arrêter."""
+    catalog, descriptor = imported(tmp_path, weeks({}))
+    make_old(catalog, descriptor)
+    first, middle, last = (folder(catalog, descriptor) / f"quality{v}.json" for v in ("", "-1.0.1", "-1.0.2"))
+    for path, check in ((middle, "INVALID_ROW"), (last, "NON_MONOTONIC"), (first, "DUPLICATE")):
+        path.write_bytes(first.read_bytes())
+        rewrite(path, [finding(check)])
+    for path in (first, middle, last):
+        content = path.read_bytes()
+        path.write_text("{", encoding="utf-8")
+        refused(catalog, descriptor, "illisible", DatasetQualityError)
+        path.write_bytes(content)
+    assert {f.check for f in recheck(catalog, descriptor).findings} == {"DUPLICATE", "INVALID_ROW", "NON_MONOTONIC"}
+
+
+def test_a_dataset_that_is_not_fully_read_is_refused(tmp_path: Path) -> None:
+    """Les fichiers sont intacts, mais le descripteur fait lire moins de barres qu'il n'en annonce."""
+    catalog, descriptor = imported(tmp_path, weeks({}))
+    make_old(catalog, descriptor)
+    path = folder(catalog, descriptor) / "dataset.json"
+    shorter = {"period_end": (descriptor.period_end - timedelta(days=1)).isoformat()}
+    path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")) | shorter), encoding="utf-8")
+    refused(catalog, descriptor, "nombre de barres", IntegrityError)
+
+
+def test_only_bars_can_be_rechecked(tmp_path: Path) -> None:
+    catalog, descriptor = imported(tmp_path, weeks({}))
+    make_old(catalog, descriptor)
+    path = folder(catalog, descriptor) / "dataset.json"
+    ticks = {"kind": "TICKS", "timeframe": None}
+    path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")) | ticks), encoding="utf-8")
+    refused(catalog, descriptor, "jeu de barres", LabDataError)
 
 
 def test_a_long_text_still_fits_once_carried(tmp_path: Path) -> None:

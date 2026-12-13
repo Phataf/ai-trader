@@ -31,6 +31,11 @@ SUNDAY: Final = 6
 
 @dataclass(frozen=True, slots=True)
 class QualityThresholds:
+    """Changer un défaut demande une nouvelle ``CHECKER_VERSION`` : les jeux enregistrés sont alors à contrôler de
+    nouveau (``recheck_dataset``). **Changer ``max_invalid_rate`` ou ``coverage_tolerance_days`` coûte plus** : leurs
+    constats ne se recalculent pas sur les barres enregistrées, donc ``recheck_dataset`` refuse et tous les jeux
+    existants sont à importer de nouveau, depuis leur source."""
+
     max_invalid_rate: float = 0.001  # au-delà : erreur
     max_intraday_gap_minutes: int = 120  # trou hors fin de semaine : avertissement au-delà
     stale_run_bars: int = 30  # suite de barres figées (OHLC identiques au close précédent)
