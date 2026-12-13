@@ -21,12 +21,13 @@
 #include <TraderIA/Protocol.mqh>
 #include <TraderIA/LockRule.mqh>
 
-#define EA_VERSION "0.1.0"
+#define EA_VERSION "0.1.1"
 #define FUTURE_SKEW_SECONDS 5
 #define MAX_EVENTS 20
 #define EVENT_REPEAT_MS 60000
-#define TRADES_PER_MINUTE 60
-#define TRADES_BURST 3
+#define TRADES_PER_SECOND 0.33      // share of one terminal and account, config/compliance.yaml (ADR 0024)
+#define TRADES_PER_MINUTE 19
+#define TRADES_BURST 1
 #define MAX_RETRY_MS 60000
 #define CONFIG_FIXED_FIELDS 10     // six header fields and four rules; the rest are magics
 
@@ -60,7 +61,9 @@ struct EventRecord
    ulong             tick;
   };
 
-long          g_login=0;
+//--- MetaTrader keeps these values when the chart symbol or timeframe changes: see OnInit
+long          g_login=0;           // 0: account not identified yet, nothing is done
+bool          g_waiting_told=false;
 string        g_prefix="";
 CLockMemory   g_lock;
 bool          g_lock_unreadable=false;
@@ -74,7 +77,7 @@ BeatRecord    g_beat;
 ulong         g_beat_tick=0;
 TicketState   g_tickets[];
 EventRecord   g_events[];
-double        g_tokens=TRADES_BURST;
+double        g_tokens=0.0;         // empty after a start: no burst is given away
 ulong         g_tokens_tick=0;
 ulong         g_sent[];
 
@@ -342,13 +345,13 @@ void CheckOwnReasons(const datetime now)
   }
 
 //+------------------------------------------------------------------+
-//| Closing. Requests respect the system limits of                   |
-//| config/compliance.yaml (1 per second, burst 3, 60 per minute).   |
+//| Closing. Requests respect the static share (ADR 0024) of         |
+//| one terminal and account: 0.33 per second, burst 1, 19 a minute. |
 //+------------------------------------------------------------------+
 bool TakeTradeToken()
   {
    ulong now=GetTickCount64();
-   g_tokens=MathMin((double)TRADES_BURST,g_tokens+(double)(now-g_tokens_tick)/1000.0);
+   g_tokens=MathMin((double)TRADES_BURST,g_tokens+(double)(now-g_tokens_tick)/1000.0*TRADES_PER_SECOND);
    g_tokens_tick=now;
    int kept=0;
    for(int i=0; i<ArraySize(g_sent); i++)
@@ -608,36 +611,69 @@ void WriteStatus(const int without_stop,const datetime now)
   }
 
 //+------------------------------------------------------------------+
-bool IsDemo()
+enum ACCOUNT_CHECK
   {
-   return AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_DEMO;
+   ACCOUNT_IS_UNKNOWN,             // not read: wait, do nothing, send nothing
+   ACCOUNT_IS_ACCEPTED,
+   ACCOUNT_IS_REFUSED
+  };
+
+//--- DEMO is the raw value 0: a failed read must never look like it (hypothesis H-GUARD-06)
+ACCOUNT_CHECK CheckAccount(long &login)
+  {
+   login=0;
+   long mode=-1;
+   if(!AccountInfoInteger(ACCOUNT_LOGIN,login) || login<=0)
+      return ACCOUNT_IS_UNKNOWN;
+   if(!AccountInfoInteger(ACCOUNT_TRADE_MODE,mode))
+      return ACCOUNT_IS_UNKNOWN;
+   if(g_login!=0 && login!=g_login)
+      return ACCOUNT_IS_REFUSED;   // the lock in memory belongs to the first account
+   if(g_login==0 && TerminalInfoInteger(TERMINAL_CONNECTED)==0)
+      return ACCOUNT_IS_UNKNOWN;
+   if(mode!=ACCOUNT_TRADE_MODE_DEMO)
+      return ACCOUNT_IS_REFUSED;   // the real mode stays locked (ADR 0006)
+   return ACCOUNT_IS_ACCEPTED;
   }
 
-int OnInit()
+void Start(const long login)
   {
-   g_login=AccountInfoInteger(ACCOUNT_LOGIN);
-   if(g_login<=0 || !IsDemo())
-     {
-      Print("guardian refused: demo account required");
-      return INIT_FAILED;          // the real mode stays locked (ADR 0006)
-     }
-   if(GuardianMagic<=0)
-     {
-      Print("guardian refused: GuardianMagic is required");
-      return INIT_PARAMETERS_INCORRECT;
-     }
+   g_login=login;
    g_prefix="traderia_"+IntegerToString(g_login)+"_";
-   DefaultRules(g_rules);
    g_beat.valid=false;
    g_beat.seq=0;
    g_beat.written=0;
    g_beat.level=LEVEL_NONE;
    g_beat_tick=GetTickCount64();
    g_tokens_tick=g_beat_tick;
+   Report("GUARDIAN_STARTED",EA_VERSION);
+  }
+
+//--- also called after a change of symbol, timeframe or inputs, with every global kept. The rules are read again,
+//--- so that the published fingerprint is always the one of the rules applied. The lock, the last heartbeat and the
+//--- request quota stay: a chart change must not make the guardian forget them.
+int OnInit()
+  {
+   if(GuardianMagic<=0)
+     {
+      Print("guardian refused: GuardianMagic is required");
+      return INIT_PARAMETERS_INCORRECT;
+     }
+   DefaultRules(g_rules);
+   g_configured=false;
+   g_config_sha="";
+   g_rejected_sha="";
+   ArrayResize(g_magics,0);
+   g_waiting_told=false;
+   long login=0;
+   if(CheckAccount(login)==ACCOUNT_IS_REFUSED)
+     {
+      Print("guardian refused: not a demo account, or not the account it was started on");
+      return INIT_FAILED;
+     }
    if(!EventSetTimer(1))
       return INIT_FAILED;
-   Report("GUARDIAN_STARTED",EA_VERSION);
-   return INIT_SUCCEEDED;
+   return INIT_SUCCEEDED;          // an account not read yet is waited for: INIT_FAILED would unload the guardian
   }
 
 void OnDeinit(const int reason)
@@ -647,12 +683,25 @@ void OnDeinit(const int reason)
 
 void OnTimer()
   {
-   if(AccountInfoInteger(ACCOUNT_LOGIN)!=g_login || !IsDemo())
+   long login=0;
+   ACCOUNT_CHECK account=CheckAccount(login);
+   if(account==ACCOUNT_IS_REFUSED)
      {
-      Print("guardian stopped: the account changed");
-      ExpertRemove();              // never act on an account it was not started on
+      Print("guardian stopped: not a demo account, or not the account it was started on");
+      EventKillTimer();
+      ExpertRemove();
       return;
      }
+   if(account==ACCOUNT_IS_UNKNOWN)
+     {
+      if(!g_waiting_told)
+         Print("guardian waiting: the account is not known yet");
+      g_waiting_told=true;
+      return;
+     }
+   g_waiting_told=false;
+   if(g_login==0)
+      Start(login);
    datetime now=TimeGMT();
    BeatRecord beat;
    ReadConfig();

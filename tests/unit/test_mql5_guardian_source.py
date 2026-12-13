@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 from traderia.core.contracts import GuardianConfig, GuardianStatus, Heartbeat, LockFile
 from traderia.core.contracts.enums import KillSwitchLevel
@@ -17,7 +18,8 @@ from traderia.core.contracts.guardian import GuardianEvent, GuardianRules
 
 pytestmark = pytest.mark.unit
 
-MQL5 = Path(__file__).resolve().parents[2] / "mql5"
+REPO = Path(__file__).resolve().parents[2]
+MQL5 = REPO / "mql5"
 EXPERT = MQL5 / "Experts" / "TraderIA" / "Guardian.mq5"
 PROTOCOL = MQL5 / "Include" / "TraderIA" / "Protocol.mqh"
 LOCK_RULE = MQL5 / "Include" / "TraderIA" / "LockRule.mqh"
@@ -75,10 +77,54 @@ def test_requests_only_close_a_position_or_delete_an_order() -> None:
 
 
 def test_the_guardian_refuses_anything_but_a_demo_account() -> None:
-    assert "ACCOUNT_TRADE_MODE_DEMO" in function("IsDemo")
+    assert re.search(r"mode!=ACCOUNT_TRADE_MODE_DEMO\)\s*return ACCOUNT_IS_REFUSED;", function("CheckAccount"))
     assert "ACCOUNT_TRADE_MODE_REAL" not in code(EXPERT)
-    assert re.search(r"!IsDemo\(\)\)\s*\{[^}]*return INIT_FAILED;", function("OnInit"))
-    assert re.search(r"!IsDemo\(\)\)\s*\{[^}]*ExpertRemove\(\);\s*return;", function("OnTimer"))
+    refused = r"==ACCOUNT_IS_REFUSED\)\s*\{[^}]*"
+    assert re.search(refused + r"return INIT_FAILED;", function("OnInit"))
+    assert re.search(refused + r"ExpertRemove\(\);\s*return;", function("OnTimer"))
+
+
+def test_a_failed_account_read_is_unknown_never_demo() -> None:
+    # DEMO vaut 0, comme une lecture échouée : seule la forme à deux arguments dit si la valeur a été lue
+    assert not re.search(r"AccountInfoInteger\(ACCOUNT_(?:LOGIN|TRADE_MODE)\)", code(EXPERT))
+    check = function("CheckAccount")
+    assert "long mode=-1;" in check
+    for name, value in (("LOGIN", "login"), ("TRADE_MODE", "mode")):
+        assert re.search(rf"!AccountInfoInteger\(ACCOUNT_{name},{value}\)[^;]*return ACCOUNT_IS_UNKNOWN;", check)
+
+
+def test_an_unknown_account_is_waited_for_without_acting() -> None:
+    assert "ACCOUNT_IS_UNKNOWN" not in function("OnInit")  # INIT_FAILED retirerait le gardien du graphique
+    timer = function("OnTimer")
+    waiting = re.search(r"if\(account==ACCOUNT_IS_UNKNOWN\)\s*\{(.*?)\n     \}", timer, flags=re.S)
+    assert waiting and waiting.group(1).rstrip().endswith("return;")
+    for action in ("ReadConfig", "FollowLock", "Protect", "WriteStatus"):
+        assert action not in waiting.group(1)
+        assert timer.index(f"{action}(") > waiting.end()
+
+
+def test_a_new_init_reads_the_rules_again_and_keeps_the_lock() -> None:
+    # MetaTrader garde les variables globales quand le symbole ou l'unité de temps du graphique change
+    init = function("OnInit")
+    for line in ("DefaultRules(g_rules);", "g_configured=false;", 'g_config_sha="";', 'g_rejected_sha="";'):
+        assert line in init
+    assert "ArrayResize(g_magics,0);" in init
+    for kept in ("g_lock", "g_beat", "g_tokens", "g_sent", "g_login"):
+        assert kept not in init, kept
+    assert re.search(r"g_login!=0 && login!=g_login\)\s*return ACCOUNT_IS_REFUSED;", function("CheckAccount"))
+    assert re.search(r"if\(g_login==0\)\s*Start\(login\);", function("OnTimer"))
+
+
+def test_the_request_quota_is_the_share_of_one_terminal_and_account() -> None:
+    policy = yaml.safe_load((REPO / "config" / "compliance.yaml").read_text(encoding="utf-8"))["compliance"]
+    defined = dict(re.findall(r"#define (TRADES_\w+) ([\d.]+)", code(EXPERT)))
+    for level in ("per_terminal", "per_account"):
+        trade = policy[level]["TRADE"]
+        assert float(defined["TRADES_PER_SECOND"]) <= float(trade["per_second"])
+        assert int(defined["TRADES_BURST"]) <= trade["burst"]
+        assert int(defined["TRADES_PER_MINUTE"]) <= trade["per_minute"]
+    assert policy["buckets_start_empty_after_restart"] is True
+    assert re.search(r"double\s+g_tokens=0\.0;", code(EXPERT))
 
 
 def test_the_account_number_is_never_printed_nor_reported() -> None:

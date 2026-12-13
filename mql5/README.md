@@ -21,20 +21,28 @@ ADR 0027), jamais des paramètres du terminal.
 
 | Fonction | Détail |
 | --- | --- |
-| Compte | Compte de démonstration seulement : refuse de démarrer sinon, et s'arrête si le compte change |
+| Compte | Compte de démonstration seulement : refuse sinon, et s'arrête si le compte change. Au démarrage du terminal, tant que le compte n'est pas lu ou que la connexion manque, il reste chargé et attend, sans rien écrire ni envoyer ; une lecture échouée vaut « inconnu », jamais « démo » (H-GUARD-06) |
+| Changement de graphique | Un changement de symbole, d'unité de temps ou de paramètres relance `OnInit` sans effacer la mémoire de l'EA : les règles et leur empreinte sont relues, le verrou tenu, le dernier battement et le quota de requêtes sont gardés |
 | Configuration | Invalide, illisible ou absente : garde la dernière valide ; sans aucune, il ne fait qu'alerter et obéir au verrou, et publie `config_sha256` nul (entrées refusées par le connecteur) |
 | Battement de cœur | Lit `traderia_<login>_heartbeat.json` ; au-delà de `heartbeat_stale_seconds`, événement `HEARTBEAT_STALE`, puis selon `on_heartbeat_stale` : alerte seule, ou verrou `CLOSE_ALL_AND_LOCK`. L'âge retenu est le plus grand de l'âge écrit et du temps écoulé depuis le dernier nouveau battement |
 | Verrou | `CLOSE_ALL_AND_LOCK` : ferme toutes les positions, même étrangères au système, puis supprime les ordres en attente, et recommence tant que le verrou est tenu |
 | Verrou illisible | Publie au moins `PAUSE_ENTRIES` ; ne ferme rien sur un fichier qu'il ne comprend pas |
 | Positions sans stop | Compte et signale toutes ; ferme celles des numéros magiques gérés après `close_unprotected_after_seconds` |
 | Marge | Sous `margin_level_emergency_pct`, s'il est fixé et qu'une position est ouverte : verrou `CLOSE_ALL_AND_LOCK` d'origine `GUARDIAN` |
-| Requêtes | Au plus 1 par seconde, rafale de 3, 60 par minute (plafonds système de `config/compliance.yaml`) ; après un refus, pause croissante par position, jusqu'à 60 s |
+| Requêtes | Part d'un terminal et d'un compte (`config/compliance.yaml`, ADR 0024) : 0,33 par seconde, sans rafale, 19 par minute, quota vide au démarrage ; après un refus, pause croissante par position, jusqu'à 60 s |
 | Numéro magique | Le paramètre `GuardianMagic`, obligatoire et distinct des numéros gérés, marque ses fermetures : le connecteur les classe `GUARDIAN` |
 | État | Écrit `traderia_<login>_guardian.json` chaque seconde (contrat `GuardianStatus`) |
 | Calendrier | **Pas encore écrit** : la règle de couverture et le format de l'export ne sont pas décidés |
 
-À savoir : le quota de requêtes du gardien s'ajoute à celui du connecteur, ils ne se voient pas. Les deux peuvent donc
-dépasser ensemble 1 requête par seconde pendant une fermeture d'urgence.
+À savoir sur ce quota :
+
+- **Une fermeture totale prend du temps** : au moins 3 s par requête, environ 4 s avec un passage par seconde. Dix
+  positions demandent donc une quarantaine de secondes, sans compter les refus. Les stops serveur restent en place
+  pendant ce temps.
+- Le gardien et le connecteur ont chacun leur compteur et ne se voient pas : à deux, ils peuvent dépasser la part du
+  compte. La règle de partage est à décider par le propriétaire
+  (`docs/reports/2026-12-13-projet-partage-quota-fermeture.md`).
+- Le compteur ne survit pas à un redémarrage du terminal : les requêtes de la minute précédente sont alors oubliées.
 
 ## Règle du verrou : le gardien ne le baisse jamais seul
 
