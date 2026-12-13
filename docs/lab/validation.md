@@ -179,6 +179,7 @@ privée de ses données, est refusée, jamais remplacée ; une valeur manquante 
 
 ### Décision sur la famille (`family_members`, `correct_family`, `decide`, `decision_result`)
 
+- Les résultats d'un même essai portent le même jour du serveur ; des essais de jours différents comptent tous.
 - Un membre par essai **enregistré** de la famille (`PgLabRegistry.family_experiments`) ; un essai sans résultat,
   abandonné, interrompu ou futile compte avec `p = 1`.
 - **Aucune sélection a posteriori** : seul le premier résultat non invalidé d'un essai compte ; un nouveau passage
