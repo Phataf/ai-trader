@@ -42,7 +42,14 @@ NONE, PAUSE, CLOSE = KillSwitchLevel.NONE, KillSwitchLevel.PAUSE_ENTRIES, KillSw
 def run_once(world: World, crash_at: int | None) -> bool:
     """Une vie du processus ; rend vrai si elle s'est terminée par un arrêt brutal."""
     world.restart(crash_at)
-    worker = Dispatcher(journal=world, prepare=world.prepare, stop_state=world.stop_state, clock=world.clock)
+    worker = Dispatcher(
+        journal=world,
+        verify=world.verify,
+        prepare=world.prepare,
+        entry_doubts=world.entry_doubts,
+        stop_state=world.stop_state,
+        clock=world.clock,
+    )
     try:
         if worker.recover(world.command.command_id) is S.PENDING:
             worker.dispatch(world.command)
@@ -99,7 +106,7 @@ SCENARIOS = st.builds(
     answer=st.sampled_from(list(Answer)),
     stops=st.lists(st.sampled_from(READINGS), min_size=1, max_size=6).map(tuple),
     advances=st.lists(st.integers(min_value=0, max_value=15), max_size=12).map(tuple),
-    crashes=st.lists(st.one_of(st.none(), st.integers(min_value=1, max_value=10)), max_size=5).map(tuple),
+    crashes=st.lists(st.one_of(st.none(), st.integers(min_value=1, max_value=16)), max_size=5).map(tuple),
 )
 
 
@@ -157,7 +164,14 @@ def test_the_real_stop_is_seen_even_between_sending_and_the_call(
             strike(desk)
 
     world.on_move = during
-    worker = Dispatcher(journal=world, prepare=world.prepare, stop_state=desk.switch.state, clock=desk.clock)
+    worker = Dispatcher(
+        journal=world,
+        verify=world.verify,
+        prepare=world.prepare,
+        entry_doubts=world.entry_doubts,
+        stop_state=desk.switch.state,
+        clock=desk.clock,
+    )
     final = worker.dispatch(world.command)
     if adds_risk(world.command):
         assert final is S.REJECTED and world.sends == 0

@@ -46,7 +46,14 @@ REFUSING: tuple[StopReading, ...] = (PAUSE, CLOSE, None, OSError)
 
 
 def dispatcher(world: World) -> Dispatcher:
-    return Dispatcher(journal=world, prepare=world.prepare, stop_state=world.stop_state, clock=world.clock)
+    return Dispatcher(
+        journal=world,
+        verify=world.verify,
+        prepare=world.prepare,
+        entry_doubts=world.entry_doubts,
+        stop_state=world.stop_state,
+        clock=world.clock,
+    )
 
 
 # --- transitions ----------------------------------------------------------------------------------------------------
@@ -257,7 +264,7 @@ def test_every_slow_step_comes_before_sending_is_written(make: Callable[[], Comm
     sending = world.events.index("move:SENDING")
     assert world.events.index("prepare") < sending
     between = world.events[sending + 1 : world.events.index("send")]
-    assert between == (["stop:NONE"] if adds_risk(world.command) else [])
+    assert between == (["doubts", "stop:NONE"] if adds_risk(world.command) else [])
 
 
 @pytest.mark.parametrize("error", [BrokerDisconnectedError, ValueError])
@@ -322,6 +329,102 @@ def test_the_recorded_status_tells_what_is_certain(answer: Answer, expected: Com
     world = World(entry(), answer)
     assert dispatcher(world).dispatch(world.command) is expected
     assert world.current is expected
+
+
+# --- contrôles avant l'envoi (jalon 1.7.2) ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("make", [*ENTRIES, *REDUCTIONS])
+def test_a_command_that_fails_verification_is_rejected_before_anything_else(make: Callable[[], Command]) -> None:
+    world = World(make())
+    world.refusals = ("SIGNATURE_INVALID",)
+    assert dispatcher(world).dispatch(world.command) is S.REJECTED
+    assert world.sends == 0 and "prepare" not in world.events
+    assert world.moves == [(S.PENDING, S.REJECTED)] and "SIGNATURE_INVALID" in world.reasons[0]
+
+
+@pytest.mark.parametrize("make", [*ENTRIES, *REDUCTIONS])
+def test_the_account_is_verified_again_after_the_slow_steps(make: Callable[[], Command]) -> None:
+    # le compte peut être changé à la main dans le terminal pendant l'attente du quota
+    world = World(make())
+
+    def account_changed() -> None:
+        world.refusals = ("ACCOUNT_LOGIN_MISMATCH",)
+
+    world.on_prepare = account_changed
+    assert dispatcher(world).dispatch(world.command) is S.REJECTED
+    assert world.sends == 0 and world.moves == [(S.PENDING, S.REJECTED)]
+    assert "ACCOUNT_LOGIN_MISMATCH" in world.reasons[-1]
+
+
+@pytest.mark.parametrize("make", [entry, closing])
+def test_an_impossible_verification_is_a_refusal(make: Callable[[], Command]) -> None:
+    world = World(make())
+
+    def mute(sent: Command) -> tuple[str, ...]:
+        raise BrokerDisconnectedError("terminal muet")
+
+    world.verify = mute  # type: ignore[method-assign]
+    assert dispatcher(world).dispatch(world.command) is S.REJECTED
+    assert world.sends == 0 and world.reasons[-1].strip()
+
+
+@pytest.mark.parametrize("doubts", [("gardien silencieux",), OSError])
+@pytest.mark.parametrize("make", ENTRIES)
+def test_any_doubt_about_the_guardian_cancels_an_entry(
+    make: Callable[[], Command], doubts: tuple[str, ...] | type[Exception]
+) -> None:
+    world = World(make())
+    world.doubts = doubts
+    assert dispatcher(world).dispatch(world.command) is S.CANCELLED
+    assert world.sends == 0 and world.moves == [(S.PENDING, S.CANCELLED)]
+
+
+@pytest.mark.parametrize("make", ENTRIES)
+def test_a_doubt_that_appears_while_sending_is_written_prevents_the_send(make: Callable[[], Command]) -> None:
+    world = World(make())
+
+    def guardian_stops(after: CommandStatus) -> None:
+        if after is S.SENDING:
+            world.doubts = ("gardien silencieux",)
+
+    world.on_move = guardian_stops
+    assert dispatcher(world).dispatch(world.command) is S.REJECTED
+    assert world.sends == 0 and "gardien silencieux" in world.reasons[-1]
+
+
+@pytest.mark.parametrize("make", REDUCTIONS)
+def test_a_reduction_never_asks_about_the_guardian(make: Callable[[], Command]) -> None:
+    world = World(make())
+    world.doubts = OSError
+    dispatcher(world).dispatch(world.command)
+    assert world.sends == 1 and "doubts" not in world.events
+
+
+@pytest.mark.parametrize("make", [entry, closing])
+def test_every_refusal_is_recorded_with_its_reason(make: Callable[[], Command]) -> None:
+    """Le service de contrôle lit ce motif dans le journal durable : il doit survivre à un arrêt du processus."""
+
+    def late(world: World) -> None:
+        world.clock.advance(30)
+
+    def no_quota(world: World) -> None:
+        def refuse() -> None:
+            raise BrokerDisconnectedError("quota indisponible")
+
+        world.on_prepare = refuse
+
+    def forged(world: World) -> None:
+        world.refusals = ("SIGNATURE_INVALID",)
+
+    for hinder in (late, no_quota, forged):
+        world = World(make())
+        hinder(world)
+        dispatcher(world).dispatch(world.command)
+        assert world.sends == 0 and world.reasons[-1].strip(), hinder.__name__
+    refused = World(make(), Answer.REFUSED)
+    dispatcher(refused).dispatch(refused.command)
+    assert str(int(TradeRetcode.REJECT)) in refused.reasons[-1]
 
 
 # --- redémarrage ----------------------------------------------------------------------------------------------------

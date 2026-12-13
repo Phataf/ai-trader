@@ -110,6 +110,10 @@ class World:
         self.states: dict[UUID, CommandStatus] = {} if status is None else {command.command_id: status}
         self.moves: list[tuple[CommandStatus, CommandStatus]] = []
         self.events: list[str] = []  # dans l'ordre : lectures de l'arrêt, changements d'état, envois
+        self.reasons: list[str] = []  # motif enregistré avec chaque changement d'état
+        self.moved_at: datetime = NOW
+        self.refusals: tuple[str, ...] = ()  # signature, compte, serveur, mode (toute commande)
+        self.doubts: tuple[str, ...] | type[Exception] = ()  # gardien, issues inconnues (entrées)
         self.sends = 0
         self.executed = False
         self.crash_at: int | None = None
@@ -139,16 +143,36 @@ class World:
     def status(self, command_id: UUID) -> CommandStatus | None:
         return self.states.get(command_id)
 
-    def move(self, command_id: UUID, before: CommandStatus, after: CommandStatus) -> None:
+    def move(self, command_id: UUID, before: CommandStatus, after: CommandStatus, reason: str = "") -> None:
         """Écriture durable, acceptée seulement si l'état enregistré est encore ``before``."""
         self.step()
         if self.states.get(command_id) is not before:
             raise ConflictError
         self.states[command_id] = after
         self.moves.append((before, after))
+        self.reasons.append(reason)
+        self.moved_at = self.now()
         self.events.append(f"move:{after}")
         self.on_move(after)
         self.step()
+
+    # --- contrôles avant l'envoi
+
+    def verify(self, sent: Command) -> tuple[str, ...]:
+        """Signature, compte, serveur et mode ; vide si tout est conforme."""
+        assert sent == self.command
+        self.step()
+        self.events.append("verify")
+        return self.refusals
+
+    def entry_doubts(self, account_ref: str) -> tuple[str, ...]:
+        """Gardien et issues inconnues ; vide si une entrée est permise."""
+        assert account_ref == self.command.account_ref
+        self.step()
+        self.events.append("doubts")
+        if isinstance(self.doubts, tuple):
+            return self.doubts
+        raise self.doubts("lecture impossible")
 
     # --- arrêt d'urgence
 
