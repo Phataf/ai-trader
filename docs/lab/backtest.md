@@ -222,6 +222,13 @@ dans `docs/runbook/xm-facts.md` quand le chantier 1 les mesurera.
 - **Swaps** : leur heure (`rollover_utc_minute`, H-BT-04) est fixe. Un jour mesuré qui la contredit dans la fenêtre lue
   est refusé, donc toute fenêtre mesurée qui contient un changement d'heure l'est aussi. Pour un jour déclaré, le
   désaccord est écrit dans `rollover_disagreements`.
+- **Minute des swaps avec le jour par défaut** : à une minute de passage tombant avant 14 h UTC, le moteur `1.0.0` lit le
+  mauvais jour de la semaine ; à 0 h, la nuit triple tombe un jour trop tôt. Ce défaut reste dans `1.0.0`, car le corriger
+  changerait d'anciens résultats. `check_rollover_minutes` refuse donc une telle minute pour toute expérience
+  préenregistrée depuis le 2026-12-14 à 0 h UTC ; une expérience plus ancienne tourne et se rejoue.
+  **Tout code qui construit une spécification doit appeler cette fonction avant `register_experiment`** : le registre ne
+  voit que l'empreinte des paramètres. Sinon, `check_request` refuse l'expérience avant tout effet, mais elle est déjà
+  enregistrée et compte comme un essai de sa famille ; elle n'en est jamais retirée.
 - **Historique XM** : sans jour mesuré, tout résultat porte `metrics["server_day_measured"] = false`, jour par défaut,
   exécution en `D1` et exécution interrompue compris. La règle ne regarde ni les barres lues ni les positions gardées :
   l'heure des swaps dépend aussi de ce jour. Le registre refuse alors toute conclusion `MARKET`.

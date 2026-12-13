@@ -67,6 +67,7 @@ from .instruments import (
     NoXmMeasurement,
     Sourced,
     check_parameters_for_origin,
+    check_rollover_minutes,
     cost_assumptions_text,
     declared_values,
     execution_costs_status,
@@ -145,6 +146,7 @@ def check_request(request: BacktestRequest) -> None:
     _check_server_day(request)
     if spec.cost_assumptions != cost_assumptions_text(request.instruments.values(), request.server_day):
         raise BacktestError("paramètres d'instrument différents de ceux de la spécification (cost_assumptions)")
+    check_rollover_minutes(request.instruments.values(), request.server_day, spec.registered_at)
     expected = "CONFIRMATORY" if request.phase == "CONFIRMATION" else None
     if (spec.purpose == "CONFIRMATORY") != (expected is not None):
         raise BacktestError("une confirmation lit son seul segment scellé ; une exploration ne le lit jamais")

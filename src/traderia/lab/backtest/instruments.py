@@ -387,12 +387,27 @@ def from_symbol_spec(
 
 EARLIEST_DEFAULT_ROLLOVER_MINUTE: Final = 14 * 60
 ROLLOVER_RULE_ADOPTED_AT: Final = datetime(2026, 12, 14, tzinfo=UTC)
+"""Adoption de ``check_rollover_minutes`` (coordination, 2026-12-13) : jamais avancée ni retirée."""
 
 
 def check_rollover_minutes(
     parameters: Iterable[InstrumentParameters], server_day: ServerDay, registered_at: datetime
 ) -> None:
-    return
+    """Refuse, pour une expérience préenregistrée depuis ``ROLLOVER_RULE_ADOPTED_AT``, un passage des swaps avant
+    14 h UTC avec le jour par défaut : le moteur ``1.0.0`` y lit le mauvais jour de la semaine (nuit triple trop tôt).
+
+    **Tout code qui construit une spécification doit l'appeler avant ``register_experiment``** : le registre ne voit
+    que l'empreinte des paramètres. ``check_request`` la rappelle en dernier recours, avant tout effet ; l'expérience
+    refusée là est déjà enregistrée, et elle compte comme un essai de sa famille. ``registered_at`` décide, jamais
+    l'horloge de l'exécution : une expérience plus ancienne tourne et se rejoue sans changement."""
+    if not server_day.is_default or registered_at < ROLLOVER_RULE_ADOPTED_AT:
+        return
+    early = [p for p in parameters if p.rollover_utc_minute.value < EARLIEST_DEFAULT_ROLLOVER_MINUTE]
+    if early:
+        found = ", ".join(f"{p.symbol} à {p.rollover_utc_minute.value}" for p in early)
+        raise InstrumentParametersError(
+            f"passage des swaps avant 14 h UTC avec le jour par défaut ({found} minutes) : jour de la semaine faux"
+        )
 
 
 def cost_assumptions_text(parameters: Iterable[InstrumentParameters], server_day: ServerDay = UTC_MIDNIGHT) -> str:
