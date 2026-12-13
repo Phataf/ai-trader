@@ -10,8 +10,8 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | Worktree | `C:\Users\Administrateur\Downloads\tia-interface` |
 | Branche en cours | `lot4/droits-tia-ui`, depuis `main` `31fe692`, **locale, non publiée** : proposition de DDL, procédure ciblée du secret, accès distant, recette corrigée |
 | PR en cours | Aucune. N°38 et n°45 (repli mobile, recette) fusionnées. Toute branche future n'est publiée qu'avec l'accord explicite du propriétaire |
-| Jalon en cours | 4.2 : réduction des droits de `tia_ui` aux dix objets lus (`docs/ui/proposition-droits-tia-ui.md`). DDL acceptée par la coordination le 2026-12-13 avec quatre corrections, intégrées. Migration `0015` (provisoire, `down_revision` `0009`) et tests **écrits en local, jamais exécutés sur PostgreSQL** |
-| Prochain point d'arrêt | Créneau PostgreSQL de la coordination, puis accord du propriétaire pour publier. Ensuite : fusion par le propriétaire, application par la coordination, procédure ciblée du secret (commandes écrites par la coordination), puis accord du propriétaire pour la recette locale réelle |
+| Jalon en cours | 4.2 : réduction des droits de `tia_ui` aux dix objets lus (`docs/ui/proposition-droits-tia-ui.md`). DDL acceptée par la coordination le 2026-12-13 avec quatre corrections, intégrées. Migration `0015` (provisoire, `down_revision` `0009`) et tests écrits en local et exécutés le 2026-12-13 sur bases jetables PostgreSQL 16 (305 tests ciblés passés à `962b65e`) ; suite d'intégration complète à faire après rebasage sur la vraie tête. DDL acceptée pour des bases jetables seulement |
+| Prochain point d'arrêt | Accord du propriétaire pour publier ; rebasage et numéro définitif. Ensuite : fusion par le propriétaire, application par la coordination, procédure ciblée du secret (commandes écrites par la coordination), puis accord du propriétaire pour la recette locale réelle |
 
 ## Fait
 

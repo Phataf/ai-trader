@@ -1,7 +1,8 @@
 # Proposition : droits de `tia_ui` réduits aux dix objets lus
 
 **Statut : acceptée dans son principe par la coordination le 2026-12-13, avec quatre corrections (§ 0). Migration
-écrite en local (`0015_ui_least_privilege.py`, numéro provisoire), exécutée sur aucune base.** Le code fait foi ; le SQL
+écrite en local (`0015_ui_least_privilege.py`, numéro provisoire) et éprouvée le 2026-12-13 sur bases jetables
+seulement : 305 tests ciblés passés à `962b65e`. Jamais appliquée à `traderia_dev`.** Le code fait foi ; le SQL
 ci-dessous en donne la lecture. Publication et application : sur accord du propriétaire seulement.
 
 Décisions du propriétaire (2026-12-12) : dix objets seulement, photographies expurgées par une vue, vérification de
