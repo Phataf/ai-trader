@@ -8,7 +8,7 @@ sur historique XM dont une valeur d'exécution est déclarée sans mesure XM_DEM
   qu'il n'est pas recalculé avec une mesure (``conclusion_refusals``) ; la base l'impose aussi (migration 0006) ;
 - il ne fonde ni une connaissance ``MARKET`` confirmée ni un modèle de régime validé : chaque expérience citée a au
   moins un résultat non invalidé, ``SUPPORTED`` et de prudence justifiée (``knowledge_refusals``,
-  ``regime_refusals``). La règle équivalente de la base viendra au jalon 2.4 avec les statistiques.
+  ``regime_refusals``). La base applique la même définition (migration 0010, ``lab.has_standing_support``).
 
 **Prudence de preuve** (jalon 2.4, resserrement) : la prudence se justifie par le type de preuve, jamais par la seule
 étiquette. Un résultat ne sert de preuve que si le couple (``execution_prudence``, ``execution_costs``) écrit dans ses

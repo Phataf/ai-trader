@@ -260,11 +260,16 @@ BUDGET_TABLE_GRANTS: Final[Mapping[str, Mapping[str, tuple[str, ...]]]] = {
 }
 # Espaces de noms des verrous consultatifs, pour qu'aucun chantier ne prenne le verrou d'un autre : ``broker:``
 # (budgets du courtier, 0007 : ``hashtextextended('broker:' || clé, 0)``), ``model:`` (passerelle de modèles,
-# chantier 3), clés à deux entiers 32 bits (barrières du laboratoire, chantier 2).
+# chantier 3), clés à deux entiers 32 bits (barrières du laboratoire, chantier 2), ``lab.family:`` (familles
+# d'expériences, 0010 : ``hashtextextended('lab.family:' || famille, 0)``).
 ADVISORY_NAMESPACES: Final[Mapping[str, str]] = {
     "broker:": "budgets de requêtes du courtier (migration 0007, chantier 1)",
     "model:": "passerelle de modèles (migration 0008, chantier 3 : ``hashtextextended('model:' || clé, 0)``)",
     "int4-pair": "barrières du laboratoire, clés à deux entiers (chantier 2)",
+    "lab.experiment:": "expériences du laboratoire, clé int4 hashtext (migration 0002, chantier 2)",
+    "lab.knowledge:": "révisions des connaissances du laboratoire, clé int4 hashtext (migration 0002, chantier 2)",
+    "lab.strategy:": "statuts des stratégies du laboratoire, clé int4 hashtext (migration 0002, chantier 2)",
+    "lab.family:": "familles d'expériences du laboratoire, fermeture après confirmation (migration 0010, chantier 2)",
 }
 BUDGET_FUNCTION_ROLES: Final[Mapping[str, tuple[str, ...]]] = {
     "acquire_connector_lease": ("tia_exec",),

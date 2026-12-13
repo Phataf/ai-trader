@@ -179,13 +179,14 @@ def test_view_owner_options_and_rls_dependency(db: PgTestDatabase) -> None:
 def test_single_head_and_clean_down_then_up(pg_db: PgTestDatabase) -> None:
     config = Config()
     config.set_main_option("script_location", str(migrate.MIGRATIONS_DIR))
-    assert ScriptDirectory.from_config(config).get_heads() == ["0009"]
+    heads = ScriptDirectory.from_config(config).get_heads()
+    assert len(heads) == 1
     with pg_db.scratch() as engine:
-        migrate.upgrade(engine, environment_kind=EnvironmentKind.SIMULATION)
+        migrate.upgrade(engine, "0009", environment_kind=EnvironmentKind.SIMULATION)
         migrate.downgrade(engine, "0008")
         with engine.connect() as connection:
             assert connection.execute(text("SELECT to_regclass(:v)"), {"v": VIEW}).scalar_one() is None
-        migrate.upgrade(engine, environment_kind=EnvironmentKind.SIMULATION)
+        migrate.upgrade(engine, "0009", environment_kind=EnvironmentKind.SIMULATION)
         assert migrate.current_revision(engine) == "0009"
         with engine.connect() as connection:
             assert connection.execute(text("SELECT to_regclass(:v)"), {"v": VIEW}).scalar_one() is not None
