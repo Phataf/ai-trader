@@ -1,6 +1,8 @@
 """Fraîcheur, doublons et désaccords des enregistrements normalisés (``core.contracts.financial``).
 
-Complète ``freshness`` et ``dedup``, qui jugent des contenus bruts :
+Complète ``sources.freshness`` et ``sources.dedup``, qui jugent des contenus bruts. Placé dans l'agent, qui
+n'importe pas ``traderia.sources`` (ADR 0037) : ce module ne dépend que des contrats du noyau.
+
 
 - **Doublons.** Une même observation (source, série, période…) publiée plusieurs fois ne compte qu'une fois : la version
   la plus récente connue à l'instant demandé. Si sa valeur est absente, elle est rendue absente : une ancienne valeur
@@ -107,6 +109,12 @@ def _content(record: DatedRecord) -> tuple[object, ...]:
             return (record.long_fraction, record.short_fraction)
 
 
+def _stable(record: DatedRecord) -> tuple[str, int, str]:
+    """Départage reproductible : l'identifiant du contenu conservé, pas celui de l'enregistrement, recréé à chaque
+    normalisation."""
+    return (str(record.provenance.source_item_id), record.provenance.revision, record.provenance.source_id)
+
+
 def reference_instant(record: DatedRecord) -> datetime:
     """Instant décrit par l'enregistrement : début de période, date des positions, fin d'exercice, mesure."""
     match record:
@@ -132,14 +140,14 @@ def latest_known[R: DatedRecord](records: Iterable[R], instant: datetime) -> Lat
     repeated = 0
     for group in versions.values():
         best = max(_rank(r) for r in group)
-        top = sorted((r for r in group if _rank(r) == best), key=lambda r: str(r.record_id))
+        top = sorted((r for r in group if _rank(r) == best), key=_stable)
         if len({_content(r) for r in top}) > 1:
             ambiguous.append(tuple(top))
             repeated += len(group) - len(top)
         else:
             kept.append(top[0])
             repeated += len(group) - 1
-    order = sorted(kept, key=lambda r: (reference_instant(r), str(r.record_id)))
+    order = sorted(kept, key=lambda r: (reference_instant(r), _stable(r)))
     return LatestObservations(tuple(order), tuple(ambiguous), repeated)
 
 
@@ -190,11 +198,15 @@ class SeriesEquivalence:
 
     name: str
     producers: Mapping[str, str]  # series_id -> producteur
+    version: int  # augmente à chaque changement, citée par les faits qui s'en servent
+    reviewed_on: date  # relecture de la déclaration, en PR
     tolerance: Decimal = Decimal("0")  # écart absolu admis (arrondis), jamais relatif
 
     def __post_init__(self) -> None:
         if len(self.producers) < 2:
             raise ValueError("une équivalence relie au moins deux séries")
+        if self.version < 1:
+            raise ValueError("une équivalence est versionnée à partir de 1")
         if not self.tolerance.is_finite() or self.tolerance < 0:
             raise ValueError("tolérance négative ou non finie")
 

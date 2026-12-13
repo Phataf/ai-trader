@@ -8,6 +8,13 @@ from typing import Any
 
 import pytest
 
+from traderia.agent.intelligence.observations import (
+    SeriesEquivalence,
+    assess_series,
+    compare_period,
+    default_max_age,
+    latest_known,
+)
 from traderia.core.contracts.financial import (
     FundamentalFact,
     MacroObservation,
@@ -18,18 +25,12 @@ from traderia.core.contracts.financial import (
 from traderia.core.contracts.sources import LicenceRights, SourceItem
 from traderia.core.ids import uuid7
 from traderia.sources.dedup import cluster
-from traderia.sources.observations import (
-    SeriesEquivalence,
-    assess_series,
-    compare_period,
-    default_max_age,
-    latest_known,
-)
 
 pytestmark = pytest.mark.unit
 
 T = datetime(2026, 12, 8, 12, tzinfo=UTC)
 CPI = "fred:CPIAUCSL"
+REVIEWED = date(2026, 12, 13)
 
 
 def proof(available_at: datetime, source_id: str = "fred") -> NormalizedProvenance:
@@ -165,25 +166,25 @@ def relay(value: str | None, **other: Any) -> MacroObservation:
 
 
 def test_two_relays_of_one_producer_agree_without_being_two_proofs() -> None:
-    same = SeriesEquivalence("us-cpi", {CPI: "BLS", RELAY: "BLS"})
+    same = SeriesEquivalence("us-cpi", {CPI: "BLS", RELAY: "BLS"}, 1, REVIEWED)
     result = compare_period([macro("310.1"), relay("310.10")], same, OCTOBER, T)
     assert result.status == "AGREED" and result.independent_producers == 1
-    apart = SeriesEquivalence("us-cpi", {CPI: "BLS", RELAY: "OTHER"})
+    apart = SeriesEquivalence("us-cpi", {CPI: "BLS", RELAY: "OTHER"}, 1, REVIEWED)
     assert compare_period([macro("310.1"), relay("310.1")], apart, OCTOBER, T).independent_producers == 2
 
 
 def test_a_disagreement_keeps_every_value() -> None:
-    strict = SeriesEquivalence("us-cpi", {CPI: "BLS", RELAY: "BLS"})
+    strict = SeriesEquivalence("us-cpi", {CPI: "BLS", RELAY: "BLS"}, 1, REVIEWED)
     rows = [macro("310.1"), relay("310.4")]
     result = compare_period(rows, strict, OCTOBER, T)
     assert result.status == "CONFLICTING" and set(result.records) == set(rows)
-    loose = SeriesEquivalence("us-cpi", {CPI: "BLS", RELAY: "BLS"}, tolerance=Decimal("0.3"))
+    loose = SeriesEquivalence("us-cpi", {CPI: "BLS", RELAY: "BLS"}, 1, REVIEWED, tolerance=Decimal("0.3"))
     assert compare_period(rows, loose, OCTOBER, T).status == "AGREED"
     assert compare_period([*rows, macro("311")], loose, OCTOBER, T).status == "CONFLICTING"  # source ambiguë
 
 
 def test_one_value_is_single_and_none_is_missing() -> None:
-    pair = SeriesEquivalence("us-cpi", {CPI: "BLS", RELAY: "BLS"})
+    pair = SeriesEquivalence("us-cpi", {CPI: "BLS", RELAY: "BLS"}, 1, REVIEWED)
     assert compare_period([macro("1"), relay(None)], pair, OCTOBER, T).status == "SINGLE"
     assert compare_period([relay(None)], pair, OCTOBER, T).status == "MISSING"
     assert compare_period([macro("1")], pair, OCTOBER, T - timedelta(seconds=1)).status == "MISSING"
@@ -193,10 +194,10 @@ def test_one_value_is_single_and_none_is_missing() -> None:
 
 def test_an_incoherent_equivalence_is_refused() -> None:
     with pytest.raises(ValueError, match="au moins deux"):
-        SeriesEquivalence("x", {CPI: "BLS"})
+        SeriesEquivalence("x", {CPI: "BLS"}, 1, REVIEWED)
     with pytest.raises(ValueError, match="tolérance"):
-        SeriesEquivalence("x", {CPI: "BLS", RELAY: "BLS"}, tolerance=Decimal("NaN"))
-    pair = SeriesEquivalence("us-cpi", {CPI: "BLS", RELAY: "BLS"})
+        SeriesEquivalence("x", {CPI: "BLS", RELAY: "BLS"}, 1, REVIEWED, tolerance=Decimal("NaN"))
+    pair = SeriesEquivalence("us-cpi", {CPI: "BLS", RELAY: "BLS"}, 1, REVIEWED)
     with pytest.raises(ValueError, match="unités"):
         compare_period([macro("1", unit="index"), relay("1", unit="percent")], pair, OCTOBER, T)
 
