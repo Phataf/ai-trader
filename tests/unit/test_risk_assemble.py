@@ -138,7 +138,7 @@ def failed(ctx: RiskContext, i: TradeIntent | None = None) -> set[str]:
 def test_complete_readings_let_a_compliant_intent_through() -> None:
     ctx = build()
     assert failed(ctx) == set()
-    assert (ctx.open_positions, ctx.cost_per_lot, ctx.mandate_sha256) == (0, 0, FINGERPRINT)
+    assert (ctx.open_positions, ctx.cost_per_lot, ctx.mandate_sha256) == (0, D(0), FINGERPRINT)
 
 
 def test_the_context_never_claims_a_verified_certificate() -> None:
@@ -163,7 +163,8 @@ def test_the_context_never_claims_a_verified_certificate() -> None:
     ],
 )
 def test_an_absent_piece_stays_absent_and_its_rule_refuses(piece: str, rule: str) -> None:
-    assert rule in failed(build(**{piece: None}))
+    absent: dict[str, Any] = {piece: None}
+    assert rule in failed(build(**absent))
 
 
 def test_an_absent_margin_refuses_the_sizing() -> None:
@@ -269,9 +270,9 @@ def test_a_ledger_of_another_account_is_refused_by_the_engine() -> None:
 
 def test_every_dropped_piece_is_logged_without_its_content() -> None:
     with capture_logs() as logs:
-        build(spec=None, kill_switch=kill(account_ref=B))
+        build(spec=None, kill_switch=kill(account_ref=B), measures=measures(spread_reference_points=None))
     dropped = {(e["piece"], e["code"]) for e in logs if e["event"] == "risk_piece_dropped"}
-    assert dropped == {("spec", "MISSING"), ("kill_switch", "FOREIGN")}
+    assert dropped == {("spec", "MISSING"), ("kill_switch", "FOREIGN"), ("spread_reference", "MISSING")}
 
 
 # --- nombre de positions : inconnu n'est pas zéro ------------------------------------------------------------------
