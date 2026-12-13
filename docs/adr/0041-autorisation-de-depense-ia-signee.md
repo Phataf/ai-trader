@@ -139,7 +139,7 @@ que le témoin, ou à partir des enregistrements copiés.
 
 | Moyen | Qui | Effet |
 | --- | --- | --- |
-| Fichier d'autorisation nul, **sans signature** | Tout administrateur du poste | Coupe au prochain contrôle de la passerelle, avant tout nouvel appel |
+| Fichier d'autorisation nul, **sans signature** | Tout administrateur du poste | Coupe dès l'appel payant suivant, sans délai (§7) |
 | Plafonds nuls inscrits en base | `tia_ops` | Coupe dès la réservation suivante, même si la passerelle est ancienne |
 | Autorisation de montant nul, signée | `aispend-*` | Annule durablement les autorisations antérieures de cette clé pour cette installation |
 | `ModelSpendRevocation`, signée | `owner-*` | Révoque une autorisation précise, ou **une clé `aispend-*` entière** |
@@ -164,8 +164,22 @@ L'IA payante est refusée si un seul de ces points échoue :
 4. politique, passerelle et rôle de base égaux à ceux signés ;
 5. séquence, registre et témoin concordants, témoin récent.
 
-Le contrôle a lieu à l'inscription, au démarrage de la passerelle, puis avant tout appel payant si le dernier contrôle
-complet dépasse un délai configuré. La passerelle revérifie la signature elle-même à partir de l'enveloppe conservée :
+**Avant chaque appel payant, sans délai ni mémoire d'un résultat précédent**, la passerelle lit :
+- le fichier d'autorisation : nul, absent ou illisible, il coupe ;
+- les plafonds inscrits en base, dans la réservation elle-même : nuls, ils coupent ;
+- les révocations inscrites en base, y compris celle de la clé ;
+- l'échéance de l'autorisation et l'heure, qui ne doit pas avoir reculé.
+
+**Le contrôle complet** (signature, installation, chaîne des registres, témoin hors du poste) est plus coûteux. Il a
+lieu à l'inscription, au démarrage de la passerelle, puis avant un appel payant dès que le dernier contrôle réussi a
+plus de `full_check_max_age_minutes`. Maximum dur proposé : **15 minutes**, que la configuration peut seulement réduire.
+Un contrôle complet qui échoue coupe aussitôt ; le résultat précédent ne sert plus.
+
+Ce délai ne concerne donc jamais une coupure faite sur le poste. Il ne joue que pour une révocation connue du seul
+témoin, qui est vue en 15 minutes au plus. Un appel déjà parti n'est pas interrompu : sa dépense est bornée par sa
+réservation.
+
+La passerelle revérifie la signature elle-même à partir de l'enveloppe conservée :
 la base ne sait pas vérifier Ed25519, et une ligne écrite directement par `tia_ops` ne vaut pas autorisation.
 `record_model_budget_caps` consigne le `document_id` et l'empreinte du document signé, et refuse un plafond payant
 positif sans autorisation inscrite.
@@ -193,7 +207,7 @@ Une répétition avec des clés éphémères, sur une base jetable et avec un mo
 4. Une autorisation vaut pour une seule installation ; une base restaurée ou copiée n'autorise rien.
 5. Une révocation ne s'annule pas et ne disparaît pas avec une sauvegarde ancienne.
 6. Deux témoins en désaccord, ou un témoin absent, valent refus.
-7. Couper ne demande aucune signature ; autoriser demande toute la chaîne.
+7. Couper ne demande aucune signature et prend effet dès l'appel payant suivant ; autoriser demande toute la chaîne.
 8. Aucune clé n'est créée, ni aucun document signé, sans le propriétaire.
 
 ## Contrats, versions et données modifiés après acceptation
@@ -224,7 +238,11 @@ Clés éphémères seulement, jamais celle du propriétaire ni une clé privée 
 - révocation suivie du retour d'un fichier ancien, puis d'une sauvegarde ancienne ;
 - clé révoquée qui signe une séquence plus élevée, y compris pour une nouvelle installation ;
 - témoin absent, ancien, en retard, en avance ; arrêt entre l'inscription et la publication ;
-- coupure par fichier nul sans aucune clé disponible.
+- coupure par fichier nul sans aucune clé disponible ;
+- **fichier mis à zéro entre deux appels**, juste après un contrôle complet réussi : le second appel est refusé sans
+  réservation ni contact avec le fournisseur ; même cas pour des plafonds nuls et pour une révocation inscrite ;
+- contrôle complet à 15 minutes exactement, puis une seconde de plus ; borne configurée au-dessus de 15 refusée ;
+- révocation connue du seul témoin : refus au contrôle complet suivant.
 
 ## Limites
 
