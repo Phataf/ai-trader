@@ -44,15 +44,17 @@ class LedgerViewError(ValueError):
     """Registre illisible pour ce mandat et ce cycle : aucun état n'est rendu (le Risk Engine refuse alors)."""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class LedgerSnapshot:
-    """Faits de marché et de compte à l'instant de l'état, fournis par l'appelant."""
+    """Faits de marché et de compte à l'instant de l'état, fournis par l'appelant. Aucun n'a de valeur par défaut : un
+    oubli compterait comme « rien d'ouvert »."""
 
     as_of: datetime
-    valuations: tuple[PositionValuation, ...] = ()
-    margin_used: Decimal = ZERO
-    open_risk: Decimal = ZERO
-    trades_today: int = 0
+    valuations: tuple[PositionValuation, ...]
+    open_trades: frozenset[UUID]  # trades dont il reste du volume (``DealBook.open_trades``)
+    margin_used: Decimal
+    open_risk: Decimal
+    trades_today: int
     stop_out_level_pct: Decimal | None = None  # niveau de stop-out rapporté par le compte ; None : rien d'émulé
 
 
@@ -105,31 +107,35 @@ def _sizing_capital(trading_capital: Decimal, mandate: Mandate) -> Decimal:
     return min(available, reference * rules.cap_multiple)
 
 
-def _closed_trades(entries: Sequence[LedgerEntry]) -> list[tuple[Decimal, datetime]]:
-    """Résultat net et dernière date de chaque trade qui a au moins un résultat, dans l'ordre de la dernière écriture.
-    Une position ouverte dont seule la commission est payée n'est pas un trade perdant."""
+def _trades_with_result(entries: Sequence[LedgerEntry]) -> list[tuple[UUID, Decimal, datetime]]:
+    """Trade, résultat net et dernière date de chaque trade qui a au moins une sortie, dans l'ordre de la dernière
+    écriture. Une position dont seule la commission d'entrée est payée n'a pas encore de résultat."""
     nets: dict[UUID, tuple[Decimal, datetime, bool]] = {}
     for entry in entries:
         if entry.trade_id is not None and entry.is_performance:
-            net, at, closed = nets.pop(entry.trade_id, (ZERO, entry.effective_at, False))  # réinséré en fin
-            closed = closed or entry.effective_kind is K.REALIZED_PNL
-            nets[entry.trade_id] = (net + entry.amount, max(at, entry.effective_at), closed)
-    return [(net, at) for net, at, closed in nets.values() if closed]
+            net, at, has_exit = nets.pop(entry.trade_id, (ZERO, entry.effective_at, False))  # réinséré en fin
+            has_exit = has_exit or entry.effective_kind is K.REALIZED_PNL
+            nets[entry.trade_id] = (net + entry.amount, max(at, entry.effective_at), has_exit)
+    return [(trade, net, at) for trade, (net, at, has_exit) in nets.items() if has_exit]
 
 
-def _consecutive_losses(entries: Sequence[LedgerEntry]) -> int:
-    """Trades perdants consécutifs les plus récents (résultat net du trade : réalisé et frais du trade)."""
+def _consecutive_losses(entries: Sequence[LedgerEntry], open_trades: frozenset[UUID]) -> int:
+    """Trades perdants consécutifs les plus récents (résultat net du trade : réalisé et frais du trade).
+
+    Un trade encore ouvert peut ajouter une perte, jamais interrompre la série : une petite sortie partielle gagnante ne
+    dit rien de la fin."""
     count = 0
-    for net, _ in reversed(_closed_trades(entries)):
-        if net >= ZERO:
+    for trade, net, _ in reversed(_trades_with_result(entries)):
+        if net < ZERO:
+            count += 1
+        elif trade not in open_trades:
             break
-        count += 1
     return count
 
 
 def last_loss_at(entries: Sequence[LedgerEntry]) -> datetime | None:
-    """Date du trade perdant le plus récent ; ``None`` s'il n'y en a aucun."""
-    return next((at for net, at in reversed(_closed_trades(entries)) if net < ZERO), None)
+    """Date du trade perdant le plus récent, perte partielle comprise ; ``None`` s'il n'y en a aucun."""
+    return next((at for _, net, at in reversed(_trades_with_result(entries)) if net < ZERO), None)
 
 
 @dataclass
@@ -241,7 +247,7 @@ def ledger_state(
             margin_used=snapshot.margin_used,
             open_risk=snapshot.open_risk,
             trades_today=snapshot.trades_today,
-            consecutive_losses=_consecutive_losses(entries),
+            consecutive_losses=_consecutive_losses(entries, snapshot.open_trades),
             targets_reached_pct=carry.targets_reached_pct,
             stop_out_emulated=stop_out,
             mandate_net_performance=totals.net_performance,

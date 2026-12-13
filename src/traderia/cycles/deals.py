@@ -7,6 +7,8 @@ autorisée.
 - **Exactement une fois.** L'identifiant d'une écriture se déduit du compte, du mandat, du ticket et de la famille :
   relire les mêmes transactions redonne les mêmes identifiants, que la clé de la table refuse en double. C'est la seule
   exception à ``uuid7()``. Une transaction déjà écrite puis relue avec un autre contenu est refusée, jamais corrigée.
+- **Numéro de compte exclu.** Il n'entre jamais dans un identifiant : assez court, il se retrouverait par essais
+  successifs. Un compte recréé sous la même référence demande donc un nouveau ``mandate_id``.
 - **Jamais d'omission silencieuse.** Une position appartient au mandat de sa commande d'ouverture ; ses sorties, d'où
   qu'elles viennent (stop, gardien, propriétaire), lui appartiennent aussi. Une transaction sans propriétaire connu ou
   sans famille décidée lève une erreur : aucun état n'est calculé, donc aucune entrée. Ce qui relève d'un autre mandat
@@ -21,7 +23,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from itertools import groupby
@@ -33,7 +35,7 @@ from traderia.core.contracts.enums import DealEntry, DealKind, ExecutionOrigin
 from traderia.core.contracts.ledger import GENESIS_HASH
 from traderia.core.signing import chain_hash
 from traderia.cycles.ledger_view import LedgerViewError, verify_chain
-from traderia.cycles.schedule import CycleCalendar, CycleWindow, require_utc
+from traderia.cycles.schedule import CycleWindow, require_utc
 
 ZERO: Final = Decimal("0")
 K = LedgerEntryKind
@@ -78,6 +80,7 @@ class BookedPosition:
     """Position reconstituée depuis ses transactions."""
 
     position_ticket: int
+    trade_id: UUID
     mandate_id: str
     symbol: str
     side: Side
@@ -95,6 +98,13 @@ class DealBook:
     positions: tuple[BookedPosition, ...]  # tous mandats confondus, fermées comprises
     other_mandates: tuple[int, ...]  # tickets non comptés ici : positions d'un autre mandat
     before_opening: tuple[int, ...]  # tickets non comptés : antérieurs à l'ouverture du registre
+
+    @property
+    def open_trades(self) -> frozenset[UUID]:
+        """Trades du mandat dont il reste du volume."""
+        return frozenset(
+            p.trade_id for p in self.positions if p.mandate_id == self.mandate_id and p.open_volume != ZERO
+        )
 
 
 # --- lecture et attribution -----------------------------------------------------------------------------------------
@@ -124,6 +134,10 @@ def _check_deal(deal: DealRecord, account: AccountKey, as_of: datetime) -> None:
             raise DealLedgerError(DealCode.UNSUPPORTED, "retournement : compte en compensation non pris en charge")
     elif deal.kind is not DealKind.BALANCE or deal.net_amount != deal.profit:
         raise DealLedgerError(DealCode.NO_FAMILY, f"opération sans famille comptable décidée ({deal.kind.value})")
+
+
+def _trade_id(account_ref: str, position_ticket: int) -> UUID:
+    return uuid5(_NAMESPACE, f"trade|{account_ref}|{position_ticket}")
 
 
 def _owner(entries: Sequence[DealRecord], owners: Mapping[UUID, str]) -> str | None:
@@ -192,7 +206,9 @@ def read_deals(
         first = entries[0]
         if first.symbol is None or first.side is None:  # garanti par le contrat DealRecord ; garde de typage
             raise DealLedgerError(DealCode.CONTRADICTION, "entrée sans symbole ni sens")
-        positions.append(BookedPosition(ticket, owner, first.symbol, first.side, volume))
+        positions.append(
+            BookedPosition(ticket, _trade_id(account.account_ref, ticket), owner, first.symbol, first.side, volume)
+        )
     return DealBook(
         account=account,
         mandate_id=mandate_id,
@@ -212,15 +228,22 @@ def check_positions(book: DealBook, positions: Sequence[PositionState]) -> None:
         raise DealLedgerError(DealCode.HISTORY_INCOMPLETE, "positions du courtier et transactions ne concordent pas")
 
 
-def trades_today(book: DealBook, *, as_of: datetime, calendar: CycleCalendar) -> int:
-    """Positions du mandat ouvertes pendant la journée de ``as_of``, encore ouvertes ou non. La journée est celle de
-    ``config/control/cycle_calendar.yaml``."""
-    today = calendar.local_day(require_utc(as_of, "instant"))
+def limit_day(instant: datetime) -> date:
+    """Journée de la limite « trades par jour » : elle commence à minuit UTC.
+
+    Le mandat ne définit pas cette journée. Elle est distincte des bornes des cycles, qui ne changent jamais un risque
+    (règle absolue 12), et de la journée du serveur du courtier."""
+    return require_utc(instant, "instant").date()
+
+
+def trades_today(book: DealBook, *, as_of: datetime) -> int:
+    """Positions du mandat ouvertes pendant la journée de ``as_of`` (``limit_day``), encore ouvertes ou non."""
+    today = limit_day(as_of)
     return len(
         {
             deal.position_ticket
             for deal in book.own
-            if deal.entry is DealEntry.IN and calendar.local_day(deal.executed_at) == today
+            if deal.entry is DealEntry.IN and limit_day(deal.executed_at) == today
         }
     )
 
@@ -238,6 +261,7 @@ class _Line:
 
 
 def _lines(book: DealBook) -> list[_Line]:
+    trades = {p.position_ticket: p.trade_id for p in book.positions}
     lines: list[_Line] = []
     for deal in book.own:
         if deal.kind is DealKind.BALANCE:
@@ -245,7 +269,7 @@ def _lines(book: DealBook) -> list[_Line]:
                 kind = K.MANUAL_DEPOSIT if deal.profit > ZERO else K.MANUAL_WITHDRAWAL
                 lines.append(_Line(deal.deal_ticket, kind, deal.profit, deal.executed_at, None))
             continue
-        trade = uuid5(_NAMESPACE, f"trade|{book.account.account_ref}|{deal.position_ticket}")
+        trade = trades[deal.position_ticket or 0]
         families = (
             (K.REALIZED_PNL, deal.profit),
             (K.COMMISSION, deal.commission),
