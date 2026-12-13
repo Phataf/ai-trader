@@ -34,6 +34,7 @@ Conventions de calcul (hypothèses nommées, ``docs/lab/backtest.md``) :
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated, Final, Literal
 
@@ -382,6 +383,16 @@ def from_symbol_spec(
     if issues:
         raise InstrumentParametersError("hypothèse d'exécution plus favorable que la mesure XM : " + " ; ".join(issues))
     return parameters
+
+
+EARLIEST_DEFAULT_ROLLOVER_MINUTE: Final = 14 * 60
+ROLLOVER_RULE_ADOPTED_AT: Final = datetime(2026, 12, 14, tzinfo=UTC)
+
+
+def check_rollover_minutes(
+    parameters: Iterable[InstrumentParameters], server_day: ServerDay, registered_at: datetime
+) -> None:
+    return
 
 
 def cost_assumptions_text(parameters: Iterable[InstrumentParameters], server_day: ServerDay = UTC_MIDNIGHT) -> str:

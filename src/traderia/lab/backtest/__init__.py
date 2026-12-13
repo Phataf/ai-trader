@@ -16,12 +16,15 @@ from .engine import BacktestEngine, SizingPolicy
 from .errors import BacktestError, InstrumentParametersError, LookAheadError
 from .feed import BarSeries, DataGap, MarketView, aggregate, build_series, load_dataset_bars
 from .instruments import (
+    EARLIEST_DEFAULT_ROLLOVER_MINUTE,
     EXECUTION_ONLY_FIELDS,
+    ROLLOVER_RULE_ADOPTED_AT,
     InstrumentParameters,
     MeasuredXmCosts,
     NoXmMeasurement,
     Sourced,
     check_parameters_for_origin,
+    check_rollover_minutes,
     cost_assumptions_text,
     declared,
     declared_values,
@@ -60,11 +63,13 @@ from .witnesses import BreakoutParameters, BreakoutWitness, RandomWitness
 
 __all__ = [
     "BACKTEST_ACCOUNT",
+    "EARLIEST_DEFAULT_ROLLOVER_MINUTE",
     "ENGINE_VERSION",
     "EXECUTION_KIND",
     "EXECUTION_ONLY_FIELDS",
     "GROSS",
     "REALISTIC",
+    "ROLLOVER_RULE_ADOPTED_AT",
     "SERVER_DAY_ENGINE_VERSION",
     "WALK_FORWARD_VERSION",
     "BacktestEngine",
@@ -102,6 +107,7 @@ __all__ = [
     "build_series",
     "check_parameters_for_origin",
     "check_request",
+    "check_rollover_minutes",
     "cost_assumptions_text",
     "declared",
     "declared_values",
