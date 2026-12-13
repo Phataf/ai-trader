@@ -14,7 +14,7 @@ import pytest
 from tests.unit import test_lab_backtest_runner as backtest
 from tests.unit import test_lab_backtest_walkforward as walk_forward
 from traderia.core.contracts.lab import DatasetDescriptor
-from traderia.lab.data import DatasetCatalog, DatasetQualityError
+from traderia.lab.data import DEFAULT_THRESHOLDS, DatasetCatalog, DatasetQualityError
 
 Change = Callable[[Path], object]
 FINDING = {"check": "DUPLICATE", "symbol": None, "count": 1, "first_at": None, "last_at": None, "detail": "test"}
@@ -27,6 +27,11 @@ def edit(**changes: Any) -> Change:
     return apply
 
 
+def thresholds(**changes: Any) -> Change:
+    return edit(thresholds={**DEFAULT_THRESHOLDS.as_dict(), **changes})
+
+
+MISSING = {k: v for k, v in DEFAULT_THRESHOLDS.as_dict().items() if k != "min_weekly_closures"}
 REFUSED: dict[str, tuple[Change, str]] = {
     "absent": (Path.unlink, "absent"),
     "illisible": (lambda path: path.write_text("{", encoding="utf-8"), "illisible"),
@@ -36,6 +41,11 @@ REFUSED: dict[str, tuple[Change, str]] = {
     "autre provenance": (edit(data_origin="EXTERNAL_HISTORICAL"), "autre contenu"),
     "ancien contrôle": (edit(checker_version="1.0.0"), "contrôle ancien, à refaire"),
     "contrôle inconnu": (edit(checker_version="9.0.0"), "contrôle ancien, à refaire"),
+    "seuil assoupli": (thresholds(max_invalid_rate=0.5), "seuils modifiés .*max_invalid_rate"),
+    "seuil durci": (thresholds(stale_run_bars=5), "seuils modifiés .*stale_run_bars"),
+    "seuil manquant": (edit(thresholds=MISSING), "seuils modifiés .*min_weekly_closures"),
+    "seuil inconnu": (thresholds(extra=1), "seuils modifiés .*extra"),
+    "sans fermeture de fin de semaine": (thresholds(expect_weekend_closure=False), "seuils modifiés .*weekend"),
     "FAIL": (edit(verdict="FAIL", findings=[{**FINDING, "severity": "ERROR"}]), "FAIL"),
 }
 

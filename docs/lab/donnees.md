@@ -43,7 +43,7 @@ Convention horaire déclarée (`TimeBasis`) : `UTC`, ou heure d'un serveur calé
 | `GAP` | Information (barres manquantes) ; avertissement au-delà de 120 min | Hors fermeture de fin de semaine |
 | `GAP`, fermeture hebdomadaire | Avertissement, un constat daté par fermeture | Écart de plus d'une heure avec la fermeture habituelle du jeu (contrôle `1.1.0`) |
 | `GAP`, habitude non établie | Information sous 4 fermetures ; avertissement sans majorité | Une panne collée à un week-end ne se voit alors pas, et le rapport le dit |
-| `OUT_OF_SESSION` | Avertissement | Barres un samedi UTC (désactivable pour les cryptomonnaies) |
+| `OUT_OF_SESSION` | Avertissement | Barres un samedi UTC |
 | `TIMEZONE` | Avertissement | Moins de 80 % des ouvertures hebdomadaires le dimanche entre 20 h et 23 h UTC |
 | `OUTLIER` | Avertissement | Variation ou amplitude au-delà de 15 écarts robustes |
 | `STALE` | Avertissement | Au moins 30 barres figées consécutives |
@@ -63,8 +63,12 @@ constat donne les dates ; il ne distingue pas une panne d'un jour férié. Limit
 Verdict : `FAIL` dès une erreur, `WARN` dès un avertissement. Un jeu `FAIL` est enregistré (le constat est une
 connaissance) mais ne sert aucune expérience : `open_run`, passage commun du backtest et du walk-forward (témoin
 aléatoire compris), refuse avant tout effet (`DatasetQualityError`) un rapport absent, illisible, d'un autre contenu,
-d'une autre version du contrôle ou `FAIL`. `WARN` passe. Limite : le rapport est un fichier du catalogue, sans sceau ; une modification à la main qui reste
-cohérente n'est pas détectée.
+d'une autre version du contrôle, établi avec d'autres seuils que ceux par défaut ou `FAIL`. `WARN` passe. Limite : le
+rapport est un fichier du catalogue, sans sceau ; une modification à la main qui reste cohérente n'est pas détectée.
+
+Aucune exception pour un marché coté en continu (`expect_weekend_closure` à faux) : rien de ce qui est préenregistré
+avec une expérience ne déclare un tel instrument, et le projet n'en utilise aucun. L'admettre demandera cette
+déclaration d'abord.
 
 ## 4. Générateur simulé (`generate_simulated`)
 

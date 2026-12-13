@@ -7,7 +7,7 @@ Les seuils sont des paramètres (``QualityThresholds``), enregistrés dans le ra
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Final
@@ -37,7 +37,7 @@ class QualityThresholds:
     outlier_robust_z: float = 15.0  # écart robuste (médiane, MAD) d'un rendement ou d'une amplitude
     spread_max_median_multiple: float = 10.0
     volume_max_median_multiple: float = 50.0
-    expect_weekend_closure: bool = True  # devises, métaux, indices ; faux pour les cryptomonnaies
+    expect_weekend_closure: bool = True  # devises, métaux, indices ; un rapport à faux ne sert aucune expérience
     weekly_open_hours_utc: tuple[int, int] = (20, 23)  # ouverture du dimanche attendue (17 h à New York)
     min_weekly_open_share: float = 0.8
     coverage_tolerance_days: int = 7
@@ -52,6 +52,13 @@ class QualityThresholds:
 
 
 DEFAULT_THRESHOLDS: Final = QualityThresholds()
+
+
+def changed_thresholds(recorded: Mapping[str, JsonValue]) -> list[str]:
+    """Seuils d'un rapport qui diffèrent des seuils par défaut, manquants et inconnus compris."""
+    current = DEFAULT_THRESHOLDS.as_dict()
+    names = sorted(current.keys() | recorded.keys())
+    return [n for n in names if n not in recorded or n not in current or recorded[n] != current[n]]
 
 
 def _utc(seconds: int) -> datetime:

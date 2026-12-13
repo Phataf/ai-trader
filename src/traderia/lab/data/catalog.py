@@ -26,7 +26,7 @@ from traderia.core.contracts.lab import DataQualityReport, DatasetDescriptor, Da
 from traderia.core.ports import Clock
 from traderia.storage.market import SPECS, MarketStore
 
-from .quality import CHECKER_VERSION
+from .quality import CHECKER_VERSION, changed_thresholds
 
 DESCRIPTOR: Final = "dataset.json"
 QUALITY: Final = "quality.json"
@@ -47,7 +47,7 @@ class IntegrityError(LabDataError):
 
 class DatasetQualityError(LabDataError):
     """Jeu de données sans preuve de qualité valable : rapport absent, illisible, d'un autre contenu, d'une autre
-    version du contrôle, ou ``FAIL``."""
+    version du contrôle, établi avec d'autres seuils, ou ``FAIL``."""
 
 
 def file_sha256(path: Path) -> str:
@@ -173,8 +173,8 @@ class DatasetCatalog:
 
     def require_quality(self, ref: DatasetRef) -> DataQualityReport:
         """Rapport de qualité du contenu exact que cite une expérience ; refus s'il manque, ne se lit pas, porte sur
-        autre chose, vient d'une autre version du contrôle (``CHECKER_VERSION``) ou conclut ``FAIL``. Un verdict
-        ``WARN`` passe : ses constats restent dans le rapport."""
+        autre chose, vient d'une autre version du contrôle (``CHECKER_VERSION``), applique d'autres seuils que ceux par
+        défaut ou conclut ``FAIL``. Un verdict ``WARN`` passe : ses constats restent dans le rapport."""
         where = f"{ref.dataset_id} {ref.version}"
         try:
             report = self.quality(ref.dataset_id, ref.version)
@@ -189,6 +189,8 @@ class DatasetCatalog:
             raise DatasetQualityError(
                 f"{where} : contrôle ancien, à refaire (rapport {report.checker_version}, contrôle {CHECKER_VERSION})"
             )
+        if changed := changed_thresholds(report.thresholds):
+            raise DatasetQualityError(f"{where} : seuils modifiés ({', '.join(changed)})")
         if report.verdict == "FAIL":
             raise DatasetQualityError(f"{where} : verdict de qualité FAIL")
         return report
