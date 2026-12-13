@@ -3,7 +3,8 @@
 La lecture seule est prouvée deux fois : le rôle ``tia_ui`` n'a que ``SELECT``, colonne par colonne, sur les dix objets
 lus ici (``roles.UI_COLUMN_GRANTS`` et ``roles.UI_VIEW_COLUMNS``), et chaque transaction est ouverte ``READ ONLY`` avec
 un délai maximal par requête. Une écriture tentée par ce code serait refusée par PostgreSQL même si le rôle avait un
-droit de trop.
+droit de trop. L'isolation ``REPEATABLE READ`` donne un seul instantané à toute la lecture : un ajout entre le
+compte d'une chaîne et la lecture de ses lignes ne la fait pas paraître rompue.
 
 Les colonnes lues sont nommées une à une : jamais ``login`` ni ``server`` (``tia.deals`` en contient ; ce module ne
 lit pas cette table), jamais le texte libre ``detail`` des services, jamais le contenu d'un message de file. Les
@@ -178,7 +179,7 @@ class PgReadRepository:
     def _read_only(self) -> Iterator[Connection]:
         try:
             with self._engine.connect() as connection, connection.begin():
-                connection.execute(text("SET TRANSACTION READ ONLY"))
+                connection.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
                 connection.execute(text(f"SET LOCAL statement_timeout = {STATEMENT_TIMEOUT_MS}"))
                 yield connection
         except SQLAlchemyError as exc:

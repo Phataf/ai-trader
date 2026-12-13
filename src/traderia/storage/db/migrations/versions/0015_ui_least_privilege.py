@@ -11,8 +11,14 @@ DDL acceptée par la coordination, docs/ui/proposition-droits-tia-ui.md).
   Vue aux droits de ``tia_owner`` (``security_invoker`` absent), avec ``security_barrier`` ; aucun ``now()``.
 - **Vue ``tia.document_registry_redacted``** : mêmes colonnes que le registre. Un corps inattendu (type de document, clé
   ou texte libre inconnus, même insérés en SQL par un administrateur) est rendu NULL : l'API ne peut plus recalculer
-  cette empreinte et le dit. Le corps rendu est ``body`` (``jsonb``) et non le texte : une clé en double y disparaîtrait
-  sinon de la vérification. L'empreinte, calculée sur la forme canonique, n'en dépend pas.
+  cette empreinte et le dit. Le corps rendu est ``body`` (``jsonb``, généré depuis ``body_json``), pas le texte : une
+  clé en double, que la vérification ignorerait, n'y paraît pas. L'empreinte, calculée sur la forme canonique, n'en
+  dépend pas. Un flux au nom inattendu devient ``flux-inattendu-<rang>`` : le rang les distingue ; une empreinte du nom
+  laisserait retrouver un numéro de compte par essais. ``prev_hash`` et ``hash`` sortent tels quels : la 0001 impose 64
+  chiffres hexadécimaux, par des contraintes ``CHECK`` que la suspension des déclencheurs ne lève pas.
+- **Limite de cette vue** : un numéro posé comme nombre ou comme texte sans espace dans un champ admis (``doc_id``,
+  ``budget_id``, ``mandate_id``, ``version``) reste visible. Aucune règle de forme ne distingue un numéro de compte d'un
+  autre identifiant. L'empreinte d'un corps retenu reste lisible aussi : elle permet de confirmer une valeur devinée.
 - **Garde finale** : les droits effectifs (hérités de ``PUBLIC`` ou d'un autre rôle compris) sont comparés à la liste
   exacte, colonne par colonne, dans les deux sens. Le moindre écart annule toute la migration.
 - **Réglages du rôle** dans cette base seulement : transactions en lecture seule et délais (``UI_ROLE_SETTINGS``).
@@ -89,7 +95,8 @@ def _texts(values: tuple[str, ...]) -> str:
 # les niveaux, racine comprise.
 REGISTRY_VIEW = f"""CREATE VIEW {REGISTRY} WITH (security_barrier = true) AS
     SELECT CASE WHEN d.stream IN ({_texts(r.UI_REGISTRY_STREAMS)}) THEN d.stream
-                ELSE '{r.UI_REGISTRY_UNEXPECTED_STREAM}' END AS stream,
+                ELSE '{r.UI_REGISTRY_UNEXPECTED_STREAM}-' || dense_rank() OVER (
+                    PARTITION BY d.stream IN ({_texts(r.UI_REGISTRY_STREAMS)}) ORDER BY d.stream) END AS stream,
            d.seq, d.prev_hash, d.hash,
            CASE WHEN d.stream IN ({_texts(r.UI_REGISTRY_STREAMS)})
                  AND jsonb_typeof(d.body) = 'object'

@@ -18,7 +18,7 @@ from uuid import uuid4
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, event, text
 from sqlalchemy.exc import DBAPIError
 
 from tests.factories import NOW as FACTORY_NOW
@@ -393,13 +393,35 @@ def test_a_duplicate_key_or_an_unexpected_stream_name_never_reaches_the_ui(pg_db
     with pg_db.child(kind=EnvironmentKind.SIMULATION) as base:
         valid = '"doc_type":"Mandate","envelope":{"doc_type":"Mandate"}'
         append_raw(base, MANDATES, '{"version":87654321,"version":1,' + valid + "}")
-        append_raw(base, "login-87654321", "{" + valid + "}")
+        for _ in range(2):  # deux flux de deux lignes : mêmes numéros de ligne, chaînes distinctes
+            append_raw(base, "login-87654321", "{" + valid + "}")
+            append_raw(base, "login-87654322", "{" + valid + "}")
         rows = visible_registry(base)
-        assert "87654321" not in repr([{k: v for k, v in row.items() if "hash" not in k} for row in rows])
+        assert "8765432" not in repr([{k: v for k, v in row.items() if "hash" not in k} for row in rows])
         assert registry_state(base) == {
             MANDATES: ChainState.VERIFIED,
-            r.UI_REGISTRY_UNEXPECTED_STREAM: ChainState.WITHHELD,
+            f"{r.UI_REGISTRY_UNEXPECTED_STREAM}-1": ChainState.WITHHELD,  # retenus, jamais « rompus » à tort
+            f"{r.UI_REGISTRY_UNEXPECTED_STREAM}-2": ChainState.WITHHELD,
         }
+
+
+@pytest.mark.parametrize("column", ["prev_hash", "hash"])
+@pytest.mark.parametrize("value", ["login-87654321", "87654321", "A" * 64, "g" * 64, ""])
+def test_the_base_refuses_anything_but_a_hash_even_without_triggers(
+    db: PgTestDatabase, column: str, value: str
+) -> None:
+    """La vue rend ces deux colonnes telles quelles : c'est la contrainte de la 0001 qui les garde."""
+    hashes = {"prev_hash": "a" * 64, "hash": "b" * 64, column: value}
+    with pytest.raises(DBAPIError) as caught, db.engine.begin() as connection:
+        connection.execute(text("SET LOCAL session_replication_role = replica"))
+        connection.execute(
+            text(
+                "INSERT INTO tia.document_registry (stream, seq, prev_hash, hash, body_json) "
+                "VALUES ('control.mandates', 1, :prev_hash, :hash, '{}')"
+            ),
+            hashes,
+        )
+    assert getattr(caught.value.orig, "sqlstate", None) == "23514"
 
 
 # --- 5. l'API sous tia_ui -------------------------------------------------------------------------------------------
@@ -435,6 +457,29 @@ def test_the_api_reads_its_four_responses_and_detects_a_broken_chain(pg_db: PgTe
                 {"b": '{"n":9}'},
             )
         assert state() is ChainState.BROKEN
+
+
+def test_an_append_during_the_read_is_never_a_broken_chain(pg_db: PgTestDatabase) -> None:
+    with pg_db.child(kind=EnvironmentKind.SIMULATION) as base:
+        ui = base.as_role(r.UI_ROLE)
+        stream = PgChainedStream(base.as_role("tia_control"), "audit_events", "control.test")
+        stream.append(lambda records: {"n": len(records)})
+        appended: list[int] = []
+
+        def append_between(_c: Any, _cursor: Any, statement: str, *_rest: Any) -> None:
+            if "GROUP BY stream" in statement and "tia.audit_events" in statement and not appended:
+                appended.append(stream.append(lambda records: {"n": len(records)}).seq)
+
+        event.listen(ui, "after_cursor_execute", append_between)
+        try:
+            api = Assembler(
+                api_read.PgReadRepository(ui), FixedClock(NOW), lambda: DeclaredAccounts(Availability.NOT_DEPLOYED)
+            )
+            seen = [(c.state, c.records) for _ in range(2) for c in api.integrity().chains]
+        finally:
+            event.remove(ui, "after_cursor_execute", append_between)
+        assert appended == [1]
+        assert seen == [(ChainState.VERIFIED, 1), (ChainState.VERIFIED, 2)]
 
 
 # --- 6. migration ---------------------------------------------------------------------------------------------------

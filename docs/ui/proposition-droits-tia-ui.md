@@ -29,7 +29,7 @@ Le compte reste de **dix objets** : sept tables et trois vues.
 
 Un corps n'est rendu que si toutes ces conditions sont vraies ; sinon il vaut `NULL` :
 
-- le flux est `control.mandates` ou `control.global-budgets` ; un autre nom devient `flux-inattendu` ;
+- le flux est `control.mandates` ou `control.global-budgets` ; un autre nom devient `flux-inattendu-<rang>` ;
 - le type est `Mandate` ou `GlobalLossBudget`, et l'enveloppe déclare le même ;
 - **toutes** les clés, à toute profondeur, sont celles des contrats ;
 - aucun texte ne contient d'espace ni ne dépasse 128 caractères.
@@ -41,11 +41,37 @@ Un corps n'est rendu que si toutes ces conditions sont vraies ; sinon il vaut `N
 | Un mandat peut-il être bloqué ? | Non : aucune écriture ne change. C'est pourquoi une contrainte sur la table a été écartée |
 | Et si un contrat gagne un champ ? | Un test unitaire échoue et demande une migration de la vue. Sans elle, l'interface dirait « non démontrée » |
 
-**Limites.** Un nombre posé exprès dans un champ admis (`version`, `mandate_id`) reste visible : aucune règle de forme ne
-distingue un numéro de compte d'un autre nombre. L'empreinte d'un corps retenu reste lisible, car le chaînage en dépend :
-elle ne révèle rien directement, mais permet de confirmer une valeur déjà devinée. Les trois autres journaux restent lus en entier. L'audit a une charge
-libre : le code y masque les secrets, mais la base ne vérifie pas ses clés. Une vue semblable est possible si chaque
-action d'audit reçoit d'abord une liste fermée de clés ; c'est un travail à part, à décider avec la coordination.
+Les colonnes `prev_hash` et `hash` ne laissent rien passer d'autre : la `0001` impose 64 chiffres hexadécimaux.
+
+**Limites.** Un numéro posé dans un champ admis (`version`, `doc_id`, `budget_id`, `mandate_id`), comme nombre ou comme
+texte sans espace, reste visible : aucune règle de forme ne le distingue d'un autre identifiant. L'empreinte d'un corps retenu reste lisible, car le chaînage en dépend :
+elle ne révèle rien directement, mais permet de confirmer une valeur déjà devinée. Les trois autres journaux restent lus en entier.
+
+### Les trois autres journaux : proposition, aucun code
+
+**`audit_events` : pas le même traitement aujourd'hui.** Deux actions écrivent du texte libre :
+`order_command.refused` (`detail`, le message du refus) et `order.reconciliation.resolved_by_owner` (`evidence`, saisi
+par le propriétaire). La vue retiendrait ces événements. La chaîne d'audit passerait à « non démontrée » dès le premier
+ordre refusé, et pour toujours, car rien ne s'y efface. On perdrait l'audit indépendant pour le protéger.
+Assouplir la règle des textes ferait l'inverse : elle laisserait passer un numéro de compte.
+
+La bonne correction est à la source, en trois temps :
+
+1. les chantiers propriétaires remplacent `detail` et `evidence` par un code fermé, et gardent le texte hors du journal
+   que lit l'interface ;
+2. chaque action déclare ses clés dans une liste fermée ; un test refuse une action ou une clé non déclarée ;
+3. une migration remplace alors la table par une vue, avec la même règle qu'ici, par action.
+
+**Le moment compte** : à faire avant les premiers ordres de démo. Après, les événements déjà écrits resteraient retenus,
+et il faudrait ouvrir un nouveau flux. L'étape 1 touche `control/issuance.py` et `mt5/reconcile.py` : à la coordination
+de l'attribuer.
+
+**`loss_budget_journal` et `checkpoint_log` : même traitement possible tout de suite.** Leurs formes sont fermées (deux
+types d'enregistrement pour l'un, six champs pour l'autre) et sans texte libre. Je propose de les joindre à la migration
+de l'étape 3, pour ne pas rouvrir la `0015` après sa revue.
+
+**En attendant**, le risque est borné : l'API ne renvoie jamais un corps, aucun écran n'en lit, `tia_ui` ne sert qu'à
+cette API en boucle locale, et l'écriture masque les clés sensibles connues.
 
 ## 1. Constat
 

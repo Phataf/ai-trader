@@ -473,10 +473,11 @@ UI_SNAPSHOT_COLUMNS: Final[tuple[str, ...]] = (
 # Registre des documents signés : ``tia_ui`` n'en lit qu'une vue. Un corps n'y paraît que si son type et **toutes** ses
 # clés, à toute profondeur, sont connus, et si aucun texte ne contient d'espace ; sinon il est retenu (NULL) et l'API
 # déclare la chaîne non démontrée. Un champ ajouté à un contrat exige donc une migration de la vue : un test unitaire
-# compare ces clés aux contrats. L'enregistrement des mandats n'est jamais bloqué.
+# compare ces clés aux contrats. L'enregistrement des mandats n'est jamais bloqué. Limite : un numéro posé sans
+# espace dans un champ admis (``doc_id``, ``budget_id``…) reste visible.
 UI_REGISTRY_VIEW: Final = "document_registry_redacted"
 UI_REGISTRY_STREAMS: Final[tuple[str, ...]] = ("control.mandates", "control.global-budgets")
-UI_REGISTRY_UNEXPECTED_STREAM: Final = "flux-inattendu"
+UI_REGISTRY_UNEXPECTED_STREAM: Final = "flux-inattendu"  # suivi de « -<rang> », jamais du nom réel
 UI_REGISTRY_DOC_TYPES: Final[tuple[str, ...]] = ("Mandate", "GlobalLossBudget")
 UI_REGISTRY_TEXT_MAX: Final = 128
 UI_REGISTRY_KEYS: Final[tuple[str, ...]] = (
