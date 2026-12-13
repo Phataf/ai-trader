@@ -386,12 +386,15 @@ def from_symbol_spec(
 
 def cost_assumptions_text(parameters: Iterable[InstrumentParameters], server_day: ServerDay = UTC_MIDNIGHT) -> str:
     """Texte de ``ExperimentSpec.cost_assumptions`` : identifiants, versions et empreintes des paramètres utilisés,
-    donc compris dans ``spec_sha256``. Le moteur refuse de tourner avec d'autres paramètres."""
+    donc compris dans ``spec_sha256``. Le moteur refuse de tourner avec d'autres paramètres. Un jour du serveur autre
+    que le défaut s'y ajoute (``registered_server_day`` le relit) ; le défaut n'y laisse aucune trace."""
     items = sorted(parameters, key=lambda p: p.symbol)
     if not items:
         raise InstrumentParametersError("au moins un jeu de paramètres d'instrument")
     parts = [f"{p.symbol}={p.parameters_id}@{p.version}:{p.sha256()}" for p in items]
     text = "lab-instruments " + " ".join(parts)
+    if not server_day.is_default:
+        text += f" server-day {server_day.label}"
     if len(text) > 500:
         raise InstrumentParametersError("trop d'instruments pour cost_assumptions (500 caractères)")
     return text

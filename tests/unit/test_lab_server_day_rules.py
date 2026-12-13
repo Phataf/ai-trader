@@ -393,7 +393,7 @@ def test_a_walk_forward_on_another_day_is_never_read_as_a_default_one(tmp_path: 
         replay_check(b, a, check_id=uuid4(), checked_at=CLOCK_START)
     forged = relabel(a, server_day=None, engine_version=None)
     check = replay_check(a, forged, check_id=uuid4(), checked_at=CLOCK_START)
-    assert not check.matched and "server_day" in " ".join(check.differences)
+    assert not check.matched and [item.split(" : ")[0] for item in check.differences] == ["metrics"]
     # famille : chaque essai compte, avec son jour
     members = family_members([spec.experiment_id, default_spec.experiment_id], [a, b])
     assert [m.server_day for m in members] == [day.label, "utc-midnight"]

@@ -67,6 +67,8 @@ from .runner import (
     open_run,
     primary_test_metrics,
     run_config,
+    server_day_measured,
+    server_day_record,
 )
 from .strategy import StrategyFactory
 
@@ -275,9 +277,13 @@ def run_walk_forward_experiment(
         windows=windows,
         walk_forward=outcome,
         execution_prudence=execution_prudence(backtest),
-        server_day_measured=True,
+        server_day_measured=_measured_day(request),
         evaluated=dict(evaluator.evaluated),
     )
+
+
+def _measured_day(request: WalkForwardRequest) -> bool:
+    return server_day_measured(request.backtest, *([request.baseline_factory] if request.baseline_factory else []))
 
 
 def _scheme_config(scheme: WalkForwardScheme) -> dict[str, JsonValue]:
@@ -370,6 +376,7 @@ def _result(
         "validation_config_version": bound.version,
         "validation_config_sha256": bound.sha256,
         "research_conclusion_only": True,
+        **server_day_record(request.backtest, measured=_measured_day(request)),
     }
     p_value = primary.get("p_value")
     return ExperimentResult(

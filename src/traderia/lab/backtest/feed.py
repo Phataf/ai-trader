@@ -3,8 +3,8 @@
 Une barre n'est connue qu'à sa **clôture** (``open_time_utc`` + durée), comme dans le magasin de marché
 (``available_at``). La stratégie ne voit les données qu'à travers une ``MarketView`` dont l'instant ne dépasse jamais
 celui du moteur ; une barre d'une unité de temps plus longue, agrégée depuis l'unité d'exécution, n'est connue qu'à la
-fin de sa période (H-BT-06 : périodes alignées sur l'époque UTC, la journée de 0 h à 24 h UTC ; le jour du serveur XM
-peut différer).
+fin de sa période (H-BT-06 : périodes alignées sur l'époque UTC ; la journée suit le ``ServerDay`` de la demande, de
+0 h à 24 h UTC par défaut ; le jour du serveur XM n'est pas mesuré).
 
 Les trous de données (barre absente entre deux barres) sont relevés tels quels, jamais comblés.
 """
@@ -102,16 +102,18 @@ def _period_start(moment: datetime, step: timedelta) -> datetime:
 def aggregate(series: BarSeries, timeframe: Timeframe, server_day: ServerDay = UTC_MIDNIGHT) -> BarSeries:
     """Barres d'une unité de temps plus longue, formées des barres de ``series`` (H-BT-06). Une barre agrégée est
     connue à la fin de sa période, même s'il y manque des barres ; son spread est le plus large de ses composantes
-    (choix prudent)."""
+    (choix prudent). Une barre ``D1`` suit ``server_day`` et n'est connue qu'à la fin réelle de sa journée, même quand
+    un changement d'heure la fait durer 25 heures."""
     base, target = step_of(series.timeframe), step_of(timeframe)
     if target < base or target % base:
         raise BacktestError(f"{timeframe} n'est pas un multiple de {series.timeframe}")
     if target == base:
         return series
+    daily = timeframe == "D1"
     groups: dict[datetime, list[Bar]] = {}
     for bar in series.bars:
         opened = bar.open_time_utc
-        start = server_day.start_of(opened) if timeframe == "D1" else _period_start(opened, target)
+        start = server_day.start_of(opened) if daily else _period_start(opened, target)
         groups.setdefault(start, []).append(bar)
     bars = []
     for start, members in groups.items():
@@ -131,7 +133,7 @@ def aggregate(series: BarSeries, timeframe: Timeframe, server_day: ServerDay = U
                 data_origin=series.data_origin,
             )
         )
-    return BarSeries(bars)
+    return BarSeries(bars, available=[server_day.known_at(start) for start in groups] if daily else None)
 
 
 class MarketView:

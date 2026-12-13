@@ -36,6 +36,7 @@ from pydantic import JsonValue
 from traderia.core.contracts import DataOrigin
 from traderia.core.contracts.lab import ExperimentResult, ExperimentSpec
 from traderia.lab.registry.conclusions import has_evidence_prudence
+from traderia.lab.registry.server_day import registered_server_day, result_server_day
 
 from .config import BoundThresholds
 from .errors import ValidationRuleError
@@ -84,23 +85,31 @@ def is_qualification_evidence(spec: ExperimentSpec, result: ExperimentResult) ->
 
 @dataclass(frozen=True, slots=True)
 class FamilyMember:
-    """Un essai enregistré de la famille et la valeur p brute de son test principal (``None`` si aucune)."""
+    """Un essai enregistré de la famille, la valeur p brute de son test principal et le jour du serveur de son résultat
+    (``None`` si aucun). Des essais de jours différents comptent tous dans la correction : changer de jour est un essai
+    de plus, jamais une façon d'en retirer un."""
 
     experiment_id: UUID
     p_value: float | None
     server_day: str | None = None
 
 
+def standing_results(results: Sequence[ExperimentResult]) -> list[ExperimentResult]:
+    """Résultats non invalidés."""
+    invalidated = {r.supersedes_result_id for r in results if r.status == "INVALIDATED"}
+    return [r for r in results if r.status != "INVALIDATED" and r.result_id not in invalidated]
+
+
 def standing_result(results: Sequence[ExperimentResult]) -> ExperimentResult | None:
     """Premier résultat non invalidé d'un essai (ordre de ``completed_at``, puis ``result_id``) ; aucun si absent."""
-    invalidated = {r.supersedes_result_id for r in results if r.status == "INVALIDATED"}
-    standing = [r for r in results if r.status != "INVALIDATED" and r.result_id not in invalidated]
+    standing = standing_results(results)
     return min(standing, key=lambda r: (r.completed_at, r.result_id)) if standing else None
 
 
 def family_members(experiment_ids: Sequence[UUID], results: Sequence[ExperimentResult]) -> tuple[FamilyMember, ...]:
     """Un membre par essai **enregistré** de la famille (``PgLabRegistry.family_experiments``), avec la valeur p de
-    son premier résultat non invalidé ; un essai sans résultat, abandonné, interrompu ou futile compte sans valeur p."""
+    son premier résultat non invalidé ; un essai sans résultat, abandonné, interrompu ou futile compte sans valeur p.
+    Les résultats d'un même essai portent tous le même jour du serveur, celui de son préenregistrement."""
     by_experiment: dict[UUID, list[ExperimentResult]] = {}
     for result in results:
         by_experiment.setdefault(result.experiment_id, []).append(result)
@@ -109,9 +118,13 @@ def family_members(experiment_ids: Sequence[UUID], results: Sequence[ExperimentR
         raise ValidationRuleError("résultat d'un essai hors de la famille enregistrée")
     members = []
     for experiment_id in experiment_ids:
-        found = standing_result(by_experiment.get(experiment_id, []))
+        own = by_experiment.get(experiment_id, [])
+        if len({result_server_day(r) for r in standing_results(own)}) > 1:
+            raise ValidationRuleError(f"essai {experiment_id} : résultats de jours du serveur différents")
+        found = standing_result(own)
         usable = found is not None and found.status == "COMPLETED"
-        members.append(FamilyMember(experiment_id, found.p_value if usable and found is not None else None))
+        p_value = found.p_value if usable and found is not None else None
+        members.append(FamilyMember(experiment_id, p_value, None if found is None else result_server_day(found)))
     return tuple(members)
 
 
@@ -163,6 +176,8 @@ def _cost_refusals(spec: ExperimentSpec, evidence: MarketEvidence) -> list[str]:
     reasons: list[str] = []
     if evidence.execution_prudence == "UNVERIFIED":
         reasons.append("prudence des coûts d'exécution non vérifiée par une mesure XM")
+    if not evidence.server_day_measured:
+        reasons.append("barres journalières sur un jour du serveur XM non mesuré")
     if DataOrigin.SIMULATED in spec.data_origins:
         reasons.append("données SIMULATED")
     if not any(name in evidence.stressed_means for name in STRESS_SCENARIOS):
@@ -315,6 +330,8 @@ def decision_result(
     avec celle du résultat d'exécution."""
     if base.experiment_id != spec.experiment_id or base.status != "COMPLETED":
         raise ValidationRuleError("la décision porte sur un résultat d'exécution mené à terme de la même expérience")
+    if result_server_day(base) != registered_server_day(spec.cost_assumptions):
+        raise ValidationRuleError("jour du serveur du résultat différent de celui du préenregistrement")
     if decision.p_value is not None and base.p_value is not None and decision.p_value != base.p_value:
         raise ValidationRuleError("valeur p de la décision différente de celle du résultat d'exécution")
     return ExperimentResult(
