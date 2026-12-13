@@ -23,6 +23,7 @@ from traderia.control.risk.assemble import (
     MandateReading,
     MarginReading,
     SymbolMeasures,
+    UnsettledEntries,
 )
 from traderia.core.contracts import (
     AccountSnapshot,
@@ -96,10 +97,11 @@ class BrokerFactsPort(Protocol):
 class ControlFactsPort(Protocol):
     def control_facts(self, intent: TradeIntent, symbols: frozenset[str]) -> ControlFacts: ...
 
-    def unsettled_entries(self, account_ref: str, *, as_of: datetime) -> tuple[UUID, ...] | None:
+    def unsettled_entries(self, account_ref: str, *, as_of: datetime) -> UnsettledEntries | None:
         """Commandes d'entrée signées qui n'avaient pas d'issue à ``as_of``, le début de la lecture du courtier, **ou**
         signées depuis. Une entrée aboutie juste après ce début n'est plus « sans issue », et sa position n'est pas
-        encore visible : sans cette date, elle échapperait au compte des risques."""
+        encore visible : sans cette date, elle échapperait au compte des risques. Règle et horloges :
+        ``traderia.control_service.unsettled``."""
         ...
 
 
@@ -126,5 +128,5 @@ class RegisterPort(Protocol):
 
     def record(self, entries: Sequence[LedgerEntry], state: MandateLedgerState) -> None:
         """Écrit les écritures et l'état calculé avec elles, **tout ou rien**. Réécrire la même chose ne change rien ;
-        toute autre différence lève ``RegisterConflictError``."""
+        toute autre différence lève ``RegisterConflictError``. Clé d'un état : le compte, le mandat et son instant."""
         ...

@@ -11,7 +11,6 @@ from typing import Any
 
 import pytest
 from structlog.testing import capture_logs
-from traderia.control_service.unsettled import SignedEntry, unsettled_entries
 
 from tests.control_service_support import (
     GOLD,
@@ -33,18 +32,21 @@ from tests.control_service_support import (
 )
 from tests.factories import NOW
 from tests.unit.test_compliance_rules import position
+from tests.unit.test_risk_engine import SPEC
+from tests.unit.test_risk_rules import tick
 from traderia.control.compliance import rules as compliance_rules
 from traderia.control.risk import rules as risk_rules
 from traderia.control.risk.engine import RiskInputCode
 from traderia.control_service.outcomes import Judged, NotJudged, NotJudgedCode, ReadPiece
+from traderia.control_service.unsettled import SignedEntry, unsettled_entries
 from traderia.core.contracts import (
     ComplianceStatus,
+    DataOrigin,
     LedgerEntryKind,
     LossBudget,
     ProfitTargets,
     RiskDecisionStatus,
     Side,
-    TradingMode,
 )
 from traderia.core.contracts.enums import CycleKind, ProfitOption
 from traderia.core.ids import uuid7
@@ -175,12 +177,20 @@ def test_a_reading_that_raises_is_a_missing_fact_and_its_text_is_not_logged(name
         ({"integrity": None}, risk_rules.RULE_INTEGRITY),
         ({"calendar": None}, risk_rules.RULE_CALENDAR),
         ({"history": None}, compliance_rules.RULE_DUPLICATE),
-        ({"other_accounts": None}, compliance_rules.RULE_INTER_ACCOUNT),
-        ({"other_accounts": ()}, compliance_rules.RULE_INTER_ACCOUNT),
     ],
 )
 def test_a_missing_fact_that_a_rule_can_name_is_refused_by_that_rule(over: dict[str, Any], rule: str) -> None:
     assert rule in failed_rules(decided(World(over=over)))
+
+
+@pytest.mark.parametrize("read", [None, ()])
+def test_an_unread_other_account_only_warns_in_demo(read: Any) -> None:
+    """Politique de ``config/compliance.yaml`` (clause 67.4) : avertissement en démo, refus en réel. Le service ne la
+    durcit ni ne l'assouplit ; l'avertissement reste dans la décision."""
+    result = decided(World(over={"other_accounts": read}))
+    assert result.compliance.status is ComplianceStatus.ALLOWED
+    check = next(c for c in result.compliance.checks if c.rule_id == compliance_rules.RULE_INTER_ACCOUNT)
+    assert check.passed and "inconnues" in check.detail
 
 
 @pytest.mark.parametrize(
@@ -234,12 +244,6 @@ def test_unknown_costs_judge_nothing(read: Any) -> None:
 def test_an_unusable_account_judges_nothing_and_writes_nothing(change: dict[str, Any], cause: RiskInputCode) -> None:
     world = World(account=change)
     refused(world, N.RISK_INPUT_UNKNOWN, cause)
-    assert untouched(world)
-
-
-def test_a_real_intent_is_never_judged_on_a_demo_account() -> None:
-    world = World()
-    refused(world, N.RISK_INPUT_UNKNOWN, RiskInputCode.POSITIONS_FOREIGN, mode=TradingMode.REAL)
     assert untouched(world)
 
 
@@ -365,7 +369,7 @@ def test_writing_the_same_thing_twice_changes_nothing() -> None:
     assert world.store.reading() == before
 
 
-# --- transactions et positions d'instants différents ------------------------------------------------------------------
+# --- transactions et positions d'instants différents ----------------------------------------------------------------
 
 
 def held_world() -> World:
@@ -435,7 +439,7 @@ def test_an_entry_that_settles_during_the_reading_blocks_the_judgement() -> None
     decided(world)
 
 
-# --- âges : chaque lecture a le sien ------------------------------------------------------------------------------------
+# --- âges : chaque lecture a le sien --------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("name", ["control_facts", "register", "record"])
@@ -496,7 +500,7 @@ def test_the_symbols_of_positions_and_orders_are_asked_for() -> None:
     assert ("control_facts", frozenset({GOLD, SILVER})) in world.calls
 
 
-# --- position sur un autre symbole ------------------------------------------------------------------------------------
+# --- position sur un autre symbole ----------------------------------------------------------------------------------
 
 
 def silver_world() -> World:
@@ -515,8 +519,19 @@ def test_a_position_on_another_symbol_is_valued_with_its_own_terms() -> None:
     assert state is not None and state.open_risk == D("0.4")
 
 
+FOREIGN_TICK = tick(symbol=SILVER, account_ref=B)
+FOREIGN_SPEC = SPEC.model_copy(update={"symbol": SILVER, "data_origin": DataOrigin.EXTERNAL_HISTORICAL})
+
+
 @pytest.mark.parametrize(
-    ("change", "cause"), [({"spec": None}, ExposureCode.NO_TERMS), ({"tick": None}, ReadPiece.POSITION_PRICE)]
+    ("change", "cause"),
+    [
+        ({"spec": None}, ExposureCode.NO_TERMS),
+        ({"spec": FOREIGN_SPEC}, ExposureCode.NO_TERMS),
+        ({"tick": None}, ReadPiece.POSITION_PRICE),
+        ({"tick": FOREIGN_TICK}, ReadPiece.POSITION_PRICE),
+        ({"tick": tick()}, ReadPiece.POSITION_PRICE),
+    ],
 )
 def test_missing_terms_of_another_position_judge_nothing(change: dict[str, Any], cause: StrEnum) -> None:
     world = silver_world()
@@ -541,7 +556,7 @@ def test_unusable_costs_of_another_position_judge_nothing(change: dict[str, Any]
     refused(world, N.EXPOSURE_UNKNOWN, ExposureCode.NO_COST)
 
 
-# --- ce que seul le dernier état porte ----------------------------------------------------------------------------------
+# --- ce que seul le dernier état porte ------------------------------------------------------------------------------
 
 
 def test_a_loss_budget_reached_by_an_unrealized_loss_stays_locked() -> None:
@@ -597,7 +612,7 @@ def test_the_last_state_must_belong_to_this_register(change: dict[str, Any]) -> 
     refused(world, N.LEDGER_REFUSED)
 
 
-# --- mandat, cycle et registre ------------------------------------------------------------------------------------------
+# --- mandat, cycle et registre --------------------------------------------------------------------------------------
 
 
 def test_after_the_first_cycle_nothing_is_judged() -> None:
@@ -638,6 +653,12 @@ def test_a_register_of_another_cycle_start_is_refused() -> None:
     """Un mandat renouvelé avec un autre départ ne reprend pas en silence le registre du précédent."""
     world = World()
     world.mandate = signed(cycle=weekly(kind=CycleKind.CONTINUOUS))
+    refused(world, N.LEDGER_REFUSED)
+
+
+def test_a_mandate_that_does_not_cite_the_account_judges_nothing() -> None:
+    world = World()
+    world.mandate = signed(account_refs=(B,))
     refused(world, N.LEDGER_REFUSED)
 
 

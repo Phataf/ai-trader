@@ -21,16 +21,46 @@ _log = get_logger(__name__)
 
 class NotJudgedCode(StrEnum):
     ACCOUNT_UNEXPECTED = "ACCOUNT_UNEXPECTED"
-    READ_FAILED = "READ_FAILED"  # une lecture indispensable manque ou a échoué
+    READ_FAILED = "READ_FAILED"  # une lecture indispensable manque ou a échoué ; cause : ``ReadPiece``
+    READING_OUTDATED = "READING_OUTDATED"  # plus ancienne que le dernier état du registre
     MANDATE_MISSING = "MANDATE_MISSING"  # sans mandat, pas de registre
+    MANDATE_UNSUPPORTED = "MANDATE_UNSUPPORTED"  # clause signée que rien ne sait encore appliquer
+    CYCLE_NOT_STARTED = "CYCLE_NOT_STARTED"
     CYCLE_ENDED = "CYCLE_ENDED"  # sa clôture attend l'ADR 0042
     DEALS_REFUSED = "DEALS_REFUSED"  # cause : ``DealCode``
-    EXPOSURE_UNKNOWN = "EXPOSURE_UNKNOWN"  # cause : ``ExposureCode``
+    EXPOSURE_UNKNOWN = "EXPOSURE_UNKNOWN"  # cause : ``ExposureCode`` ou ``ReadPiece``
     LEDGER_REFUSED = "LEDGER_REFUSED"
     LEDGER_STATE_LOST = "LEDGER_STATE_LOST"  # registre entamé, dernier état connu absent
+    REGISTER_NOT_OPENED = "REGISTER_NOT_OPENED"  # l'ouvrir n'est pas l'affaire du service
     REGISTER_CONFLICT = "REGISTER_CONFLICT"  # une autre écriture a avancé la tête
-    RISK_INPUT_UNKNOWN = "RISK_INPUT_UNKNOWN"  # positions, coût ou entrée sans issue
+    REGISTER_WRITE_FAILED = "REGISTER_WRITE_FAILED"  # écrit ou non : le prochain jugement le saura
+    RISK_INPUT_UNKNOWN = "RISK_INPUT_UNKNOWN"  # cause : ``RiskInputCode``
     SERVICE_ERROR = "SERVICE_ERROR"  # exception imprévue, journalisée
+
+
+class ReadPiece(StrEnum):
+    """Le fait qui manque."""
+
+    BROKER = "BROKER"
+    RESTING_ORDERS = "RESTING_ORDERS"
+    ACCOUNT = "ACCOUNT"
+    DEALS = "DEALS"
+    UNSETTLED_ENTRIES = "UNSETTLED_ENTRIES"
+    CONTROL = "CONTROL"
+    COMMAND_OWNERS = "COMMAND_OWNERS"
+    REGISTER = "REGISTER"
+    STRATEGY_STATUS = "STRATEGY_STATUS"
+    HORIZON = "HORIZON"
+    POSITION_PRICE = "POSITION_PRICE"
+    RESTING_MARGIN = "RESTING_MARGIN"
+
+
+class JudgementStoppedError(Exception):
+    """Arrête un jugement : devient un ``NotJudged``, jamais une décision."""
+
+    def __init__(self, code: NotJudgedCode, cause: StrEnum | None = None) -> None:
+        super().__init__(code.value)
+        self.code, self.cause = code, cause
 
 
 @dataclass(frozen=True, slots=True)

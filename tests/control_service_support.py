@@ -15,8 +15,6 @@ from typing import Any
 from uuid import UUID
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from traderia.control_service.judge import EntryJudge, JudgeSettings
-from traderia.control_service.unsettled import SignedEntry, unsettled_entries
 
 from tests.factories import NOW, intent, mandate
 from tests.factories import account as snapshot
@@ -36,6 +34,7 @@ from traderia.control.risk.assemble import (
     SymbolMeasures,
     UnsettledEntries,
 )
+from traderia.control_service.judge import EntryJudge, JudgeSettings
 from traderia.control_service.ports import (
     BrokerFacts,
     ControlFacts,
@@ -46,6 +45,7 @@ from traderia.control_service.ports import (
     SymbolFacts,
 )
 from traderia.control_service.startup import ServiceAccounts
+from traderia.control_service.unsettled import SignedEntry, unsettled_entries
 from traderia.core.contracts import (
     DataOrigin,
     DealRecord,
@@ -229,7 +229,7 @@ class World:
     # --- ports ------------------------------------------------------------------------------------------------------
 
     def broker_facts(self, account_ref: str, symbol: str, others: frozenset[str]) -> BrokerFacts:
-        started = self.clock.now()
+        started = self.account.get("captured_at", self.clock.now())
         base = BrokerFacts(
             resting=RestingOrders(orders=self.orders, started_at=started),
             account=snapshot(**{"captured_at": started, "account_ref": account_ref, **self.account}),
