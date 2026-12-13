@@ -104,13 +104,26 @@ class Chain:
         return entry
 
 
+def facts(**over: Any) -> LedgerSnapshot:
+    """Compte sans position : chaque fait est donné, aucun n'est supposé."""
+    base: dict[str, Any] = {
+        "as_of": AS_OF,
+        "valuations": (),
+        "open_trades": frozenset(),
+        "margin_used": D(0),
+        "open_risk": D(0),
+        "trades_today": 0,
+    }
+    return LedgerSnapshot(**{**base, **over})
+
+
 def state(chain: Chain, *, mandate_: Mandate | None = None, **over: Any) -> Any:
-    snapshot = LedgerSnapshot(as_of=AS_OF, **{k: v for k, v in over.items() if k in SNAPSHOT_FIELDS})
+    snapshot = facts(**{k: v for k, v in over.items() if k in SNAPSHOT_FIELDS})
     carry = over.get("carry", LedgerCarry())
     return ledger_state(entries=chain.entries, mandate=mandate_ or m(), window=CURRENT, snapshot=snapshot, carry=carry)
 
 
-SNAPSHOT_FIELDS = {"valuations", "margin_used", "open_risk", "trades_today", "stop_out_level_pct"}
+SNAPSHOT_FIELDS = {"valuations", "open_trades", "margin_used", "open_risk", "trades_today", "stop_out_level_pct"}
 
 
 # --- solde, cycles, familles -------------------------------------------------------------------------------------
@@ -304,6 +317,32 @@ def test_consecutive_losses_count_trailing_losing_trades_across_cycles() -> None
     assert state(chain).consecutive_losses == 2
 
 
+def test_a_trade_still_open_may_add_a_loss_but_never_breaks_the_streak() -> None:
+    chain, running = Chain(), uuid4()
+    chain.add(K.REALIZED_PNL, "-1", trade=uuid4())
+    chain.add(K.REALIZED_PNL, "-1", trade=uuid4())
+    chain.add(K.REALIZED_PNL, "0.2", trade=running)  # petite sortie partielle gagnante
+    assert state(chain, open_trades=frozenset({running})).consecutive_losses == 2  # la suite peut encore perdre
+    assert state(chain).consecutive_losses == 0  # fermé gagnant : la série est finie
+    chain.add(K.REALIZED_PNL, "-3", trade=running)  # deuxième sortie partielle, perdante
+    assert state(chain, open_trades=frozenset({running})).consecutive_losses == 3
+
+
+def test_an_open_trade_without_a_result_is_not_a_loss() -> None:
+    chain, running = Chain(), uuid4()
+    chain.add(K.REALIZED_PNL, "-1", trade=uuid4())
+    chain.add(K.COMMISSION, "-0.1", trade=running)
+    assert state(chain, open_trades=frozenset({running})).consecutive_losses == 1
+
+
+@pytest.mark.parametrize("field", ["valuations", "open_trades", "margin_used", "open_risk", "trades_today"])
+def test_no_fact_of_the_account_has_a_default(field: str) -> None:
+    """Un oubli compterait comme « rien d'ouvert » : il doit échouer tout de suite."""
+    given_facts = {k: v for k, v in {f: getattr(facts(), f) for f in SNAPSHOT_FIELDS}.items() if k != field}
+    with pytest.raises(TypeError, match=field):
+        LedgerSnapshot(as_of=AS_OF, **given_facts)
+
+
 def test_stop_out_is_emulated_at_the_account_level() -> None:
     assert state(Chain(), margin_used=D(200), stop_out_level_pct=D(50)).stop_out_emulated is True  # 100/200 = 50 %
     assert state(Chain(), margin_used=D(100), stop_out_level_pct=D(50)).stop_out_emulated is False
@@ -363,7 +402,7 @@ def test_a_snapshot_before_the_cycle_or_a_naive_instant_is_refused() -> None:
             entries=chain.entries,
             mandate=m(),
             window=CURRENT,
-            snapshot=LedgerSnapshot(as_of=CURRENT.started_at - timedelta(seconds=1)),
+            snapshot=facts(as_of=CURRENT.started_at - timedelta(seconds=1)),
             carry=LedgerCarry(),
         )
     with pytest.raises(LedgerViewError, match="UTC"):
@@ -371,7 +410,7 @@ def test_a_snapshot_before_the_cycle_or_a_naive_instant_is_refused() -> None:
             entries=chain.entries,
             mandate=m(),
             window=CURRENT,
-            snapshot=LedgerSnapshot(as_of=datetime(2026, 12, 9)),  # noqa: DTZ001
+            snapshot=facts(as_of=datetime(2026, 12, 9)),  # noqa: DTZ001
             carry=LedgerCarry(),
         )
 
@@ -424,7 +463,7 @@ def test_the_cycles_import_contract_is_declared() -> None:
 
 
 def test_replace_keeps_snapshots_immutable() -> None:
-    snapshot = LedgerSnapshot(as_of=AS_OF)
+    snapshot = facts()
     with pytest.raises(AttributeError):
         snapshot.as_of = AS_OF + timedelta(1)  # type: ignore[misc]
     assert replace(snapshot, trades_today=2).trades_today == 2

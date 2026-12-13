@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -28,12 +29,14 @@ from tests.fake_broker_support import (
     market,
     quote,
 )
+from tests.unit.test_cycles_ledger_view import facts
 from traderia.core.contracts import DataOrigin, DealRecord, LedgerEntry, LedgerEntryKind, Mandate, PositionState, Side
 from traderia.core.contracts.enums import DealEntry, DealKind, DealReason, ExecutionOrigin, TradingMode
 from traderia.core.contracts.ledger import GENESIS_HASH
 from traderia.core.ids import uuid7
 from traderia.core.ports import BrokerOrderType, FixedClock
 from traderia.core.signing import chain_hash
+from traderia.cycles import deals as deals_module
 from traderia.cycles.deals import (
     AccountKey,
     DealBook,
@@ -45,8 +48,8 @@ from traderia.cycles.deals import (
     read_deals,
     trades_today,
 )
-from traderia.cycles.ledger_view import LedgerCarry, LedgerSnapshot, last_loss_at, ledger_state
-from traderia.cycles.schedule import CycleCalendar, CycleWindow
+from traderia.cycles.ledger_view import LedgerCarry, last_loss_at, ledger_state
+from traderia.cycles.schedule import CycleWindow
 from traderia.mt5 import translate
 from traderia.mt5.fake_broker import FakeBroker
 from traderia.mt5.timestamps import TimestampNormalizer
@@ -528,22 +531,35 @@ def test_trades_of_the_day_count_positions_opened_today() -> None:
         deal(position_ticket=3, at=day + timedelta(days=1)),
     ]
     read = book(*deals, as_of=day + timedelta(days=1, hours=1))
-    assert trades_today(read, as_of=day + timedelta(hours=23), calendar=CycleCalendar()) == 2
-    assert trades_today(read, as_of=day + timedelta(days=1, hours=1), calendar=CycleCalendar()) == 1
-    assert trades_today(read, as_of=day + timedelta(days=2), calendar=CycleCalendar()) == 0
+    assert trades_today(read, as_of=day + timedelta(hours=23)) == 2
+    assert trades_today(read, as_of=day + timedelta(days=1, hours=1)) == 1
+    assert trades_today(read, as_of=day + timedelta(days=2)) == 0
 
 
-def test_the_day_is_the_one_of_the_calendar() -> None:
-    read = book(deal(at=datetime(2027, 1, 4, 23, 30, tzinfo=UTC)), as_of=datetime(2027, 1, 5, 0, 30, tzinfo=UTC))
-    at = datetime(2027, 1, 5, 0, 30, tzinfo=UTC)
-    assert trades_today(read, as_of=at, calendar=CycleCalendar()) == 0
-    assert trades_today(read, as_of=at, calendar=CycleCalendar(timezone="Europe/Paris")) == 1
+def test_the_day_of_the_limit_starts_at_midnight_utc() -> None:
+    midnight = datetime(2027, 1, 5, tzinfo=UTC)
+    read = book(
+        deal(position_ticket=1, at=midnight - timedelta(milliseconds=1)),
+        deal(position_ticket=2, at=midnight),
+        as_of=midnight + timedelta(minutes=30),
+    )
+    assert trades_today(read, as_of=midnight - timedelta(milliseconds=1)) == 1
+    assert trades_today(read, as_of=midnight) == 1
+    assert trades_today(read, as_of=midnight + timedelta(hours=23, minutes=59)) == 1
+    with pytest.raises(ValueError, match="UTC"):
+        trades_today(read, as_of=midnight.replace(tzinfo=None))
+
+
+def test_the_day_of_the_limit_does_not_read_the_cycle_calendar() -> None:
+    """Déplacer les bornes des cycles ne doit changer aucune limite de risque (règle absolue 12)."""
+    assert "calendar" not in inspect.signature(trades_today).parameters
+    assert "CycleCalendar" not in vars(deals_module)
 
 
 def test_a_trade_of_another_mandate_is_not_a_trade_of_this_one() -> None:
     other = uuid7()
     read = book(deal(command_id=other), owners={other: "m0-demo"})
-    assert trades_today(read, as_of=AS_OF, calendar=CycleCalendar()) == 0
+    assert trades_today(read, as_of=AS_OF) == 0
 
 
 def test_the_last_loss_is_the_most_recent_losing_trade() -> None:
@@ -567,20 +583,60 @@ def test_the_last_loss_is_the_most_recent_losing_trade() -> None:
     assert last_loss_at(register) == START + timedelta(hours=6)
 
 
+def test_the_book_names_the_trades_still_open() -> None:
+    deals = [
+        deal(position_ticket=1),
+        deal(position_ticket=2),
+        stop_out("0.5", position_ticket=2, volume_lots=D("0.01")),
+    ]
+    other = uuid7()
+    deals.append(deal(position_ticket=3, command_id=other))
+    owners = {**OWNERS, other: "m0-demo"}
+    added = new_entries(
+        book(*deals, owners=owners), register=[opening()], mandate=m(), window=WINDOW, recorded_at=AS_OF
+    )
+    running = book(*deals, owners=owners).open_trades
+    assert len(running) == 2 and {e.trade_id for e in added} < running  # l'autre mandat n'y est pas
+    closing = stop_out("0.5", position_ticket=2, volume_lots=D("0.01"))
+    assert len(book(*deals, closing, owners=owners).open_trades) == 1
+
+
+def test_a_small_partial_gain_does_not_end_a_losing_streak() -> None:
+    register = [opening()]
+    deals = [
+        deal(position_ticket=1),
+        stop_out(position_ticket=1),
+        deal(position_ticket=2, at=START + timedelta(hours=3)),
+        stop_out("0.1", position_ticket=2, volume_lots=D("0.01"), at=START + timedelta(hours=4)),
+    ]
+    write(register, *deals)
+    assert state_of(register, book(*deals)).consecutive_losses == 1
+    deals.append(stop_out("0.1", position_ticket=2, volume_lots=D("0.01"), at=START + timedelta(hours=5)))
+    write(register, *deals)
+    assert state_of(register, book(*deals)).consecutive_losses == 0
+
+
+def test_a_partial_loss_already_dates_the_last_loss() -> None:
+    register = [opening()]
+    write(register, deal(), stop_out("-0.5", volume_lots=D("0.01")))
+    assert last_loss_at(register) == START + timedelta(hours=2)
+
+
 def test_an_open_position_is_not_a_lost_trade() -> None:
     """Sa commission d'entrée est déjà payée, mais elle n'a pas encore de résultat."""
     register = [opening()]
-    write(register, deal(commission=D("-0.1")))
+    entry = deal(commission=D("-0.1"))
+    write(register, entry)
     assert last_loss_at(register) is None
-    assert state_of(register).consecutive_losses == 0
+    assert state_of(register, book(entry)).consecutive_losses == 0
 
 
-def state_of(register: list[LedgerEntry]) -> Any:
+def state_of(register: list[LedgerEntry], read: DealBook, *, at: datetime = AS_OF) -> Any:
     return ledger_state(
         entries=register,
         mandate=m(),
         window=WINDOW,
-        snapshot=LedgerSnapshot(as_of=AS_OF),
+        snapshot=facts(as_of=at, open_trades=read.open_trades),
         carry=LedgerCarry(),
     )
 
@@ -628,9 +684,7 @@ def test_the_register_follows_the_balance_of_the_fake_broker() -> None:
         assert write(register, *deals, at=at) == []
         read = book(*deals, as_of=at)
         check_positions(read, [translate.position_state(p, normalizer) for p in broker.positions()])
-        state = ledger_state(
-            entries=register, mandate=m(), window=WINDOW, snapshot=LedgerSnapshot(as_of=at), carry=LedgerCarry()
-        )
+        state = state_of(register, read, at=at)
         assert state.balance == broker.account_info().balance
         return added, state, read
 
@@ -638,7 +692,7 @@ def test_the_register_follows_the_balance_of_the_fake_broker() -> None:
     broker.send(market(BrokerOrderType.BUY, "0.04", sl="1.09000"))
     added, state, read = step()
     assert [e.kind for e in added] == [K.COMMISSION] and state.consecutive_losses == 0
-    assert trades_today(read, as_of=clock.now(), calendar=CycleCalendar()) == 1
+    assert trades_today(read, as_of=clock.now()) == 1
 
     ticket = broker.positions()[0].ticket
     clock.advance(3600)
@@ -653,7 +707,7 @@ def test_the_register_follows_the_balance_of_the_fake_broker() -> None:
     added, state, read = step()
     assert {e.kind for e in added} == {K.REALIZED_PNL, K.COMMISSION, K.SWAP}
     assert state.consecutive_losses == 1 and last_loss_at(register) == added[0].effective_at
-    assert trades_today(read, as_of=clock.now(), calendar=CycleCalendar()) == 0
+    assert trades_today(read, as_of=clock.now()) == 0
 
 
 def test_a_position_opened_by_hand_on_the_fake_broker_stops_the_register() -> None:
@@ -688,4 +742,4 @@ def test_every_amount_is_booked_exactly_once_whatever_the_readings(
     for cut in [*sorted(min(c, len(deals)) for c in cuts), len(deals)]:
         write(register, *deals[:cut])
     assert sum((e.amount for e in register[1:]), D(0)) == sum((d.net_amount for d in deals), D(0))
-    assert state_of(register).mandate_net_performance == sum((d.net_amount for d in deals), D(0))
+    assert state_of(register, book(*deals)).mandate_net_performance == sum((d.net_amount for d in deals), D(0))
