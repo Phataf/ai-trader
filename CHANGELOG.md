@@ -2,6 +2,10 @@
 
 ## [Non publié] — contrats v2 et décisions de statut signées
 
+- `traderia db secrets-init` supprimée et `traderia db migrate` n'ouvre plus aucune connexion : `role-secret`,
+  `role-open` et `role-close` agissent sur un seul rôle, limité à `login_roles` ; le serveur ne reçoit plus de mot de
+  passe en clair (vérificateur SCRAM-SHA-256).
+
 - PR n°38 (jalon 4.2 : API de lecture locale, migration `0009`), n°37 (jalon 3.2-b), n°34 (jalon 2.4), n°36
   (coordination), n°40 (jalon 1.6 partie 2 : commandes signées, anti-rejeu), n°39 (proposition de calendrier, non
   fixée) et n°41 (arrêt sur `trade_allowed` vrai) fusionnées ; `main` = `67cfbe8`, CI verte.
