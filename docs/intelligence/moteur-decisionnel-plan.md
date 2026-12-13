@@ -107,6 +107,9 @@ global.
 - Contrôle au chargement : chaque rôle a un plafond explicite, et la somme des deux enveloppes ne dépasse pas le global.
   Aucune enveloppe ne peut alors entamer l'autre, et rien n'est reporté au lendemain.
 
+**Test exigé, par la réservation en base** et pas seulement au chargement : une enveloppe épuisée refuse, l'autre réserve
+encore, dans les deux sens et avec deux réservations simultanées. Il demandera un créneau PostgreSQL.
+
 Les deux enveloppes restent à 0. Les coûts d'IA sont comptés à part du capital de 100 USD et de son budget de perte.
 
 ## 5. Étapes proposées, toutes hors ligne
@@ -133,9 +136,18 @@ Les six questions du cadrage, avec la recommandation et l'effet d'un refus :
 | Q1 | Fiabilité d'une source jamais mesurée | La laisser vide pendant 40 jours de trading | Un chiffre inventé pèserait dans les décisions |
 | Q2 | Âges maximaux des données | Valeurs prudentes du code, puis mesure par source | Aucune source n'est utilisable avant la mesure |
 | Q3 | Séries déclarées équivalentes | Liste écrite, relue en PR | FRED et DBnomics compteraient pour deux preuves |
-| Q4 | Identifiant des faits | Dériver l'identifiant du contenu, pour un rejeu identique (avis de la coordination requis) | Comparer les rejeux champ par champ |
+| Q4 | Identifiant des faits | Dériver l'identifiant du contenu, pour un rejeu identique ; **accepté par la coordination**, règle ci-dessous | Comparer les rejeux champ par champ |
 | Q5 | Régimes du laboratoire absents | Lacune déclarée jusqu'au jalon 2.7 | Le 3.3 attend le 2.7 |
 | Q6 | Dépêches contraires sans chiffre | Les garder groupées, sans jamais les compter comme une confirmation | Les séparer demanderait un modèle, donc un budget |
+
+**Règle de Q4.** `uuid5` sur un espace de noms fixe du projet et le contenu canonique du fait : sujet, valeur, statut,
+sources, révision, `data_origin`, instants, dont celui où il est devenu connaissable. Même contenu, même identifiant.
+- Deux faits en conflit se citent l'un l'autre : leurs identifiants dépendraient l'un de l'autre. On calcule donc d'abord
+  une empreinte sans le conflit, puis l'identifiant final avec les empreintes triées des faits opposés.
+- Vérifié le 2026-12-13 : `fact_id` est un `UUID` sans version imposée, dans un contrat encore en brouillon ; aucune table
+  ni aucun index ne l'utilise. Aucun contrat figé ne change.
+- Les événements, décisions, intentions et instantanés gardent `uuid7`. `CLAUDE.md` énonce `uuid7()` comme convention
+  générale : l'exception des faits y sera à mentionner, avec l'accord du propriétaire.
 
 Pour le moteur :
 
@@ -144,4 +156,4 @@ Pour le moteur :
 | D1 | Comparaison Haiku et Sonnet selon le § 3, règle de choix fixée d'avance | Oui |
 | D2 | Deux enveloppes séparées, sans report | Oui ; montants à 0 |
 | D3 | Opus hors de la première comparaison | Oui |
-| D4 | Commencer E1 et E2 hors ligne dès votre accord | Oui |
+| D4 | Commencer E1 et E2 hors ligne dès votre accord | Oui ; rien ne commence avant |
