@@ -32,6 +32,7 @@ from tests.unit.test_compliance_rules import position
 from traderia.control.risk import rules as risk_rules
 from traderia.control.risk.engine import RiskInputCode
 from traderia.control_service.judge import EntryJudge
+from traderia.control_service.ledger import Seen
 from traderia.control_service.outcomes import (
     Judged,
     NotJudged,
@@ -120,6 +121,12 @@ def test_a_refresh_computes_what_a_judgement_would_and_judges_nothing() -> None:
     assert judged.store.reading().last_state == refreshed.store.reading().last_state
     asked = {name for name, _ in refreshed.calls}
     assert asked == {"broker_facts", "register_facts", "register", "record"}
+    assert ("broker_facts", frozenset()) in refreshed.calls  # aucun autre compte n'est lu
+
+
+def test_updates_are_counted() -> None:
+    desk = holding()
+    assert desk.refresher.log.refreshed == 2 and not desk.refresher.log.not_refreshed
 
 
 def test_a_position_reaches_the_register_without_any_intent() -> None:
@@ -335,6 +342,32 @@ def test_a_peak_whose_write_failed_is_kept() -> None:
     desk.world.store.fail = ""
     desk.publish(profit="1")
     assert desk.refreshed().written and desk.state.peak_performance_equity == D("129.90")
+
+
+def test_the_highest_point_written_by_another_process_is_kept() -> None:
+    desk = holding()
+    other = Desk(desk.world)  # sa propre mémoire
+    desk.publish(profit="30")
+    other.refreshed()
+    desk.publish(profit="1", after=60)
+    desk.refreshed()
+    assert desk.state.peak_performance_equity == D("129.90")
+
+
+def test_two_observations_keep_the_first_lock_and_the_highest_point() -> None:
+    """Deux calculs simultanés partent de la même mémoire : l'ordre dans lequel ils s'y ajoutent ne compte pas."""
+    desk = holding()
+    desk.publish(profit=DIP)
+    desk.refreshed()
+    state = desk.state
+    later = state.model_copy(
+        update={
+            "loss_budget_exhausted_at": state.as_of + timedelta(seconds=5),
+            "peak_performance_equity": state.peak_performance_equity + 1,
+        }
+    )
+    expected = Seen(peak=later.peak_performance_equity, exhausted_at=state.as_of)
+    assert Seen().with_state(state).with_state(later) == Seen().with_state(later).with_state(state) == expected
 
 
 def test_a_lock_not_yet_written_is_lost_if_the_process_stops() -> None:
