@@ -42,7 +42,8 @@ from traderia.control_service.outcomes import (
     Refreshed,
 )
 from traderia.control_service.refresh import RegisterRefresher
-from traderia.core.contracts import DataOrigin, LedgerEntryKind, LossBudget, MandateLedgerState, ReportedTradeMode
+from traderia.core.contracts import LedgerEntryKind, LossBudget, MandateLedgerState, ReportedTradeMode
+from traderia.core.provenance import EnvironmentKind
 from traderia.cycles.deals import DealCode
 
 pytestmark = pytest.mark.unit
@@ -532,7 +533,6 @@ def test_the_account_must_be_expected() -> None:
     [
         ({"captured_at": NOW - timedelta(seconds=16)}, RiskInputCode.POSITIONS_STALE),
         ({"account_ref": B}, RiskInputCode.POSITIONS_FOREIGN),
-        ({"data_origin": DataOrigin.XM_DEMO}, RiskInputCode.POSITIONS_FOREIGN),
         ({"terminal_connected": False}, RiskInputCode.POSITIONS_BLOCKED),
         ({"trade_mode_raw": 1, "trade_mode_reported": ReportedTradeMode.CONTEST}, RiskInputCode.POSITIONS_BLOCKED),
     ],
@@ -541,6 +541,14 @@ def test_an_unusable_account_writes_nothing(change: dict[str, Any], cause: RiskI
     desk = Desk(World(account=change))
     desk.not_refreshed(N.RISK_INPUT_UNKNOWN, cause)
     assert not desk.world.store.states
+
+
+def test_simulated_readings_never_reach_an_operational_register() -> None:
+    world = World()
+    result = refresher_of(world, environment=EnvironmentKind.OPERATIONAL).refresh(A)
+    assert isinstance(result, NotRefreshed)
+    assert (result.code, result.cause) == (N.RISK_INPUT_UNKNOWN, RiskInputCode.POSITIONS_FOREIGN)
+    assert not world.store.states
 
 
 @pytest.mark.parametrize("name", ["trade_allowed", "trade_expert", "terminal_trade_allowed"])

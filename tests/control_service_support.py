@@ -329,14 +329,19 @@ def keeper_of(world: World) -> RegisterKeeper:
 
 
 def refresher_of(
-    world: World, register: RegisterKeeper | None = None, *, refs: tuple[str, ...] = (A, B), seconds: int = 60
+    world: World,
+    register: RegisterKeeper | None = None,
+    *,
+    refs: tuple[str, ...] = (A, B),
+    seconds: int = 60,
+    environment: EnvironmentKind = EnvironmentKind.SIMULATION,
 ) -> RegisterRefresher:
     return RegisterRefresher(
         accounts=accounts_of(refs),
         broker=world,
         control=world,
         register=register or keeper_of(world),
-        environment=EnvironmentKind.SIMULATION,
+        environment=environment,
         rewrite_after_seconds=seconds,
     )
 
