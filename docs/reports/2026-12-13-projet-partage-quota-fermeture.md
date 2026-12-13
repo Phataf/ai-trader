@@ -49,10 +49,13 @@ Deux points que cette solution ne règle pas seule :
    système, au-dessus des 3 admises), ou réserver au gardien le droit d'envoyer sous verrou total : le connecteur, qui
    lit le verrou avant chaque envoi, se tait. Je recommande le second choix. Reste alors un chevauchement : une requête du
    connecteur déjà en route à la pose du verrou, ou un verrou posé par le gardien et pas encore lu. Le plafond par minute
-   tient dans tous les cas.
+   tient dans tous les cas. **Ce chevauchement dépasse une limite écrite** (rafale de 1, ADR 0024), même s'il est rare et
+   borné à deux requêtes par compte. Votre refus de tout dépassement portait sur 19 et 60 par minute : cette limite-ci
+   demande votre accord explicite. Sans lui, un seul des deux programmes doit avoir le droit d'envoyer.
 2. **Deux gardiens sur un même terminal** auraient chacun leur part. Rien dans la source actuelle ne l'empêche. Il faut
    un verrou d'exclusivité (variable globale du terminal posée de façon atomique), et un second gardien qui alerte sans
-   rien envoyer. À écrire et à éprouver avant tout chargement.
+   rien envoyer. **Ce verrou n'est pas écrit. Le gardien ne doit être chargé nulle part avant qu'il le soit et soit
+   éprouvé.**
 
 Les demandes faites à la main par le propriétaire dans le terminal ne sont comptées par personne.
 
@@ -72,4 +75,6 @@ la même position restent possibles ; la seconde devrait être refusée par le c
 
 1. Acceptez-vous ces deux parts fixes, donc une fermeture totale plus lente ?
 2. Sous verrou total, le gardien envoie-t-il seul tant que son état est frais (recommandé) ?
-3. Après décision : amendement des ADR 0024 et 0027, puis tests et code des deux côtés.
+3. Acceptez-vous que deux requêtes puissent partir dans la même seconde sur un compte, au moment où le verrou se pose ?
+   C'est un dépassement de la rafale de 1. Le plafond de 19 par minute tient.
+4. Après décision : amendement des ADR 0024 et 0027, puis tests et code des deux côtés.
