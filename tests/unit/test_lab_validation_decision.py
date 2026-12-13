@@ -37,6 +37,7 @@ BOUND = load_validation_config().for_registration(datetime(2026, 12, 9, tzinfo=U
 GOOD = MarketEvidence(
     execution_prudence="VERIFIED",
     server_day_measured=True,
+    data_quality_resolved=True,
     stressed_means={"SPREAD_STRESS": 0.05, "COST_MARKUP": 0.04, "COMBINED_STRESS": 0.02},
     strategy_mean=0.10,
     random_baseline_mean=-0.05,
@@ -323,6 +324,7 @@ def _with(**changes: Any) -> MarketEvidence:
     [
         (_with(execution_prudence="UNVERIFIED"), "prudence"),
         (_with(server_day_measured=False), "jour du serveur"),
+        (_with(data_quality_resolved=False), "défaut de données"),
         (_with(stressed_means={"SPREAD_STRESS": 0.05, "COMBINED_STRESS": -0.01}), "COMBINED_STRESS négatif"),
         (_with(stressed_means={}), "aucun scénario de coûts majorés"),
         (_with(random_baseline_mean=None), "témoin aléatoire absent"),

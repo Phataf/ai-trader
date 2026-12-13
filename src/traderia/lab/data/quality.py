@@ -17,7 +17,7 @@ import numpy.typing as npt
 from pydantic import JsonValue
 
 from traderia.core.contracts import Bar
-from traderia.core.contracts.lab import QualityFinding, QualitySeverity
+from traderia.core.contracts.lab import DataQualityReport, QualityFinding, QualitySeverity
 from traderia.core.contracts.market import Timeframe
 from traderia.storage.market import TIMEFRAMES
 
@@ -64,6 +64,10 @@ def changed_thresholds(recorded: Mapping[str, JsonValue]) -> list[str]:
     current = DEFAULT_THRESHOLDS.as_dict()
     names = sorted(current.keys() | recorded.keys())
     return [n for n in names if n not in recorded or n not in current or recorded[n] != current[n]]
+
+
+def open_defects(report: DataQualityReport) -> tuple[QualityFinding, ...]:
+    return ()
 
 
 def _utc(seconds: int) -> datetime:

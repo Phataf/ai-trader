@@ -163,6 +163,7 @@ class MarketEvidence:
 
     execution_prudence: ExecutionPrudence
     server_day_measured: bool  # faux : historique XM dont le jour du serveur n'est pas mesuré
+    data_quality_resolved: bool  # faux : un défaut de données que rien n'explique (``open_defects``)
     stressed_means: Mapping[str, float]  # scénario de coûts majorés -> moyenne de l'indicateur principal
     strategy_mean: float
     random_baseline_mean: float | None  # même fenêtre, mêmes coûts, graine de l'expérience

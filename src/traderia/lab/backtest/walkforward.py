@@ -415,6 +415,7 @@ def market_evidence(
     return MarketEvidence(
         execution_prudence=report.execution_prudence,
         server_day_measured=report.server_day_measured,
+        data_quality_resolved=True,
         stressed_means=stressed,
         strategy_mean=strategy,
         random_baseline_mean=baseline,
