@@ -3,7 +3,8 @@
 Un Expert Advisor `Experts/TraderIA/Guardian.mq5`, à attacher à un graphique de chaque terminal. Il protégera le compte
 même si les services Python sont arrêtés (ADR 0011, 0027). Il peut fermer ou réduire, **jamais ouvrir**.
 
-> **État : source écrite, jamais compilée ni chargée dans un terminal.** Aucune position n'a été fermée par ce code.
+> **État : compilée le 2026-12-13 (MetaEditor 5.0.0.6410, 0 erreur, 0 avertissement), jamais chargée ni exécutée.** Une
+> compilation ne prouve que la syntaxe. Aucune position n'a été fermée par ce code.
 > Tant que la procédure de démo (AC1-25) n'est pas passée, l'arrêt d'urgence ne fait que poser un verrou : rien ne
 > ferme les positions à la place du propriétaire.
 

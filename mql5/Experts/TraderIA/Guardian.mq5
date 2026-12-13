@@ -16,12 +16,11 @@
 //| traderia_<login>_config.json. Behaviour: mql5/README.md.         |
 //+------------------------------------------------------------------+
 #property copyright "TraderIA"
-#property version   "0.1"
 
 #include <TraderIA/Protocol.mqh>
 #include <TraderIA/LockRule.mqh>
 
-#define EA_VERSION "0.1.1"
+#define EA_VERSION "0.1.2"
 #define FUTURE_SKEW_SECONDS 5
 #define MAX_EVENTS 20
 #define EVENT_REPEAT_MS 60000
@@ -457,8 +456,13 @@ ENUM_ORDER_TYPE_FILLING ClosingFill(const string symbol)
 void CloseSelectedPosition(const ulong ticket,const int index,const string done,const string failed)
   {
    string symbol=PositionGetString(POSITION_SYMBOL);
-   bool bought=PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY;
-   double volume=PositionGetDouble(POSITION_VOLUME);
+   long type=-1;
+   double volume=0.0;
+   if(!PositionGetInteger(POSITION_TYPE,type) || !PositionGetDouble(POSITION_VOLUME,volume) || volume<=0.0)
+      return;                      // zero would mean "bought": the next pass reads it again
+   if(type!=POSITION_TYPE_BUY && type!=POSITION_TYPE_SELL)
+      return;
+   bool bought=type==POSITION_TYPE_BUY;
    double largest=SymbolInfoDouble(symbol,SYMBOL_VOLUME_MAX);
    MqlTradeRequest request={};
    request.action=TRADE_ACTION_DEAL;
@@ -520,7 +524,14 @@ int WatchStops()
       if(ticket==0)
          continue;
       int index=TicketIndex(ticket);
-      if(PositionGetDouble(POSITION_SL)>0.0)
+      double stop=0.0;
+      if(!PositionGetDouble(POSITION_SL,stop))
+        {
+         without_stop++;           // told, but a failed read never closes: the delay starts again
+         g_tickets[index].unprotected=false;
+         continue;
+        }
+      if(stop>0.0)
         {
          g_tickets[index].unprotected=false;
          continue;
@@ -618,15 +629,31 @@ enum ACCOUNT_CHECK
    ACCOUNT_IS_REFUSED
   };
 
-//--- DEMO is the raw value 0: a failed read must never look like it (hypothesis H-GUARD-06)
+bool ReadAccount(const ENUM_ACCOUNT_INFO_INTEGER property,long &value)
+  {
+   ResetLastError();
+   value=AccountInfoInteger(property);
+   return GetLastError()==0;
+  }
+
+//--- DEMO is the raw value 0, and so is a failed read, which may set no error. The mode counts only when the account is
+//--- loaded at that very moment: the same login before and after it, and a named server (hypothesis H-GUARD-06)
 ACCOUNT_CHECK CheckAccount(long &login)
   {
    login=0;
+   long number=0;
    long mode=-1;
-   if(!AccountInfoInteger(ACCOUNT_LOGIN,login) || login<=0)
+   long again=0;
+   if(!ReadAccount(ACCOUNT_LOGIN,number) || number<=0)
       return ACCOUNT_IS_UNKNOWN;
-   if(!AccountInfoInteger(ACCOUNT_TRADE_MODE,mode))
+   bool read=ReadAccount(ACCOUNT_TRADE_MODE,mode);
+   if(!ReadAccount(ACCOUNT_LOGIN,again) || again!=number || !read)
       return ACCOUNT_IS_UNKNOWN;
+   ResetLastError();
+   string server=AccountInfoString(ACCOUNT_SERVER);
+   if(GetLastError()!=0 || server=="")
+      return ACCOUNT_IS_UNKNOWN;
+   login=number;
    if(g_login!=0 && login!=g_login)
       return ACCOUNT_IS_REFUSED;   // the lock in memory belongs to the first account
    if(g_login==0 && TerminalInfoInteger(TERMINAL_CONNECTED)==0)

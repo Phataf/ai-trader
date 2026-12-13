@@ -5,7 +5,6 @@
 //| the Experts journal.                                             |
 //+------------------------------------------------------------------+
 #property copyright "TraderIA"
-#property version   "0.1"
 
 #include <TraderIA/Protocol.mqh>
 #include <TraderIA/LockRule.mqh>
