@@ -10,7 +10,6 @@ from typing import Any
 
 import pytest
 from structlog.testing import capture_logs
-from traderia.control_service.refresh import RegisterRefresher
 
 from tests.control_service_support import (
     GOLD,
@@ -41,6 +40,7 @@ from traderia.control_service.outcomes import (
     ReadPiece,
     Refreshed,
 )
+from traderia.control_service.refresh import RegisterRefresher
 from traderia.core.contracts import DataOrigin, LedgerEntryKind, LossBudget, MandateLedgerState, ReportedTradeMode
 from traderia.cycles.deals import DealCode
 
@@ -297,21 +297,34 @@ def test_a_reading_older_than_the_unwritten_lock_is_not_judged() -> None:
     desk.not_judged(N.LOSS_LOCK_UNWRITTEN, N.LEDGER_REFUSED)
 
 
-def test_a_lock_seen_during_a_judgement_stops_it_before_the_decisions_are_returned() -> None:
-    """La mise à jour voit le creux alors que le jugement a déjà calculé son état : il ne rend pas une entrée permise."""
+@pytest.mark.parametrize(("fail", "code"), [("before", N.LOSS_LOCK_UNWRITTEN), ("", N.READING_OUTDATED)])
+def test_a_lock_seen_during_a_judgement_stops_it(fail: str, code: NotJudgedCode) -> None:
+    """La mise à jour voit le creux alors que le jugement a déjà calculé son état : aucune entrée permise ne sort."""
     desk = holding(BACK)
     desk.publish(profit=BACK)
-    register = desk.world.record
+    record = desk.world.record
 
     def record_then_dip(*args: Any, **over: Any) -> None:
-        register(*args, **over)
-        desk.world.record = register  # type: ignore[method-assign]
+        record(*args, **over)
+        desk.world.record = record  # type: ignore[method-assign]
+        recovered = dict(desk.world.account)
         desk.publish(profit=DIP, after=1)
-        desk.world.store.fail = "before"
-        desk.not_refreshed(N.LOSS_LOCK_UNWRITTEN, N.REGISTER_WRITE_FAILED)
+        desk.world.store.fail = fail
+        desk.refresher.refresh(A)
+        desk.world.account = recovered
 
     desk.world.record = record_then_dip  # type: ignore[method-assign]
-    desk.not_judged(N.LOSS_LOCK_UNWRITTEN)
+    desk.not_judged(code)
+
+
+def test_a_lock_already_in_the_register_is_not_called_unwritten_after_a_restart() -> None:
+    desk = holding()
+    desk.publish(profit=DIP)
+    desk.refreshed()
+    desk.restart()
+    desk.publish(after=60)
+    desk.world.store.fail = "before"
+    desk.not_refreshed(N.REGISTER_WRITE_FAILED)
 
 
 def test_a_peak_whose_write_failed_is_kept() -> None:
@@ -370,7 +383,12 @@ def test_two_writers_on_the_same_reading_write_one_state_and_lose_no_judgement()
     desk.world.open()
     desk.publish()
     desk.world.account["captured_at"] = desk.world.clock.now()
-    overtaken_by(desk, lambda: (desk.world.clock.advance(1), desk.refreshed()))
+
+    def same_reading() -> None:
+        desk.world.clock.advance(1)
+        desk.refreshed()
+
+    overtaken_by(desk, same_reading)
     states = len(desk.world.store.states)
     assert isinstance(desk.judge.judge(entry_intent(desk.world)), Judged)
     assert len(desk.world.store.states) == states + 1

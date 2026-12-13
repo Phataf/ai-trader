@@ -18,8 +18,6 @@ from typing import Any
 from uuid import UUID
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from traderia.control_service.refresh import RegisterRefresher
-from traderia.control_service.register import RegisterKeeper
 
 from tests.control_service_support import CALENDAR, LIMITS, PLENTY, A, MemoryRegister, measures
 from tests.factories import HMAC_KEY, HMAC_KEY_ID, intent, management, mandate
@@ -60,6 +58,8 @@ from traderia.control_service.ports import (
     RestingOrders,
     SymbolFacts,
 )
+from traderia.control_service.refresh import RegisterRefresher
+from traderia.control_service.register import RegisterKeeper
 from traderia.control_service.startup import ServiceAccounts
 from traderia.control_service.unsettled import SignedEntry, unsettled_entries
 from traderia.core.contracts import (

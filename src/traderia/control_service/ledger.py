@@ -58,14 +58,27 @@ class LedgerFacts:
     owners: Mapping[UUID, str]
     symbols: Mapping[str, SymbolFacts]
     measures: Mapping[str, SymbolMeasures]
-    register: RegisterReading
+
+
+@dataclass(frozen=True, slots=True)
+class Seen:
+    """Ce qu'un calcul antérieur a vu et que le registre ne porte peut-être pas encore."""
+
+    peak: Decimal | None = None
+    exhausted_at: datetime | None = None
+
+    def with_state(self, state: MandateLedgerState) -> Seen:
+        locked = [at for at in (self.exhausted_at, state.loss_budget_exhausted_at) if at is not None]
+        return Seen(
+            peak=max(self.peak or ZERO, state.peak_performance_equity),
+            exhausted_at=min(locked) if locked else None,
+        )
 
 
 @dataclass(frozen=True, slots=True)
 class LedgerStep:
     added: tuple[LedgerEntry, ...]
     reading: LedgerReading
-    to_record: bool  # faux : même lecture que le dernier état, rien à ajouter
 
 
 def current_window(mandate: Mandate, *, now: datetime, calendar: CycleCalendar) -> CycleWindow:
@@ -86,11 +99,17 @@ def current_window(mandate: Mandate, *, now: datetime, calendar: CycleCalendar) 
 
 
 def ledger_step(
-    facts: LedgerFacts, *, now: datetime, calendar: CycleCalendar, limits: RiskAssemblyLimits
+    facts: LedgerFacts,
+    register: RegisterReading,
+    *,
+    seen: Seen,
+    now: datetime,
+    calendar: CycleCalendar,
+    limits: RiskAssemblyLimits,
 ) -> LedgerStep:
     mandate, as_of = facts.mandate, facts.account.captured_at
     window = current_window(mandate, now=now, calendar=calendar)
-    entries, last = facts.register.entries, facts.register.last_state
+    entries, last = register.entries, register.last_state
     if not entries:
         raise JudgementStoppedError(N.REGISTER_NOT_OPENED)
     if entries[0].cycle_id != window.cycle_id:
@@ -101,7 +120,7 @@ def ledger_step(
     except DealLedgerError as error:
         raise JudgementStoppedError(N.DEALS_REFUSED, error.code) from error
     _check_last_state(last, entries, book, window, as_of)
-    register = (*entries, *added)
+    extended = (*entries, *added)
     snapshot = LedgerSnapshot(
         as_of=as_of,
         valuations=_valuations(facts, book),
@@ -112,13 +131,14 @@ def ledger_step(
         stop_out_level_pct=facts.account.margin_so_so_pct,
     )
     try:
-        state = ledger_state(entries=register, mandate=mandate, window=window, snapshot=snapshot, carry=_carry(last))
+        state = ledger_state(
+            entries=extended, mandate=mandate, window=window, snapshot=snapshot, carry=_carry(last, seen)
+        )
     except LedgerViewError as error:
         raise JudgementStoppedError(N.LEDGER_REFUSED) from error
     return LedgerStep(
         added=added,
-        reading=LedgerReading(state=state, last_loss_at=last_loss_at(register)),
-        to_record=bool(added) or last is None or last.as_of != as_of,
+        reading=LedgerReading(state=state, last_loss_at=last_loss_at(extended)),
     )
 
 
@@ -155,14 +175,15 @@ def _check_last_state(
         raise JudgementStoppedError(N.READING_OUTDATED)
 
 
-def _carry(last: MandateLedgerState | None) -> LedgerCarry:
+def _carry(last: MandateLedgerState | None, seen: Seen) -> LedgerCarry:
+    """Un verrou déjà inscrit garde son heure."""
     if last is None:
-        return LedgerCarry()
+        return LedgerCarry(peak_performance_equity=seen.peak, loss_budget_exhausted_at=seen.exhausted_at)
     return LedgerCarry(
         unrealized_carried_in=last.unrealized_carried_in,
-        peak_performance_equity=last.peak_performance_equity,
+        peak_performance_equity=max(last.peak_performance_equity, seen.peak or ZERO),
         targets_reached_pct=last.targets_reached_pct,
-        loss_budget_exhausted_at=last.loss_budget_exhausted_at,
+        loss_budget_exhausted_at=last.loss_budget_exhausted_at or seen.exhausted_at,
     )
 
 

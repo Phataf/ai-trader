@@ -29,6 +29,7 @@ from traderia.core.contracts import (
     AccountSnapshot,
     DealRecord,
     LedgerEntry,
+    Mandate,
     MandateLedgerState,
     ServerClockSample,
     Side,
@@ -88,9 +89,19 @@ class ControlFacts:
     history: IntentHistory | None
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RegisterFacts:
+    """Ce que demande la mise à jour du registre, sans aucune intention."""
+
+    mandate: Mandate | None  # en vigueur sur le compte
+    command_owners: Mapping[UUID, str] | None
+    measures: Mapping[str, SymbolMeasures] | None
+
+
 class BrokerFactsPort(Protocol):
-    def broker_facts(self, account_ref: str, symbol: str, others: frozenset[str]) -> BrokerFacts:
-        """Une seule passe, dans l'ordre : ordres en attente, compte, transactions, symboles, autres comptes."""
+    def broker_facts(self, account_ref: str, symbol: str | None, others: frozenset[str]) -> BrokerFacts:
+        """Une seule passe, dans l'ordre : ordres en attente, compte, transactions, symboles, autres comptes.
+        ``symbol=None`` : aucun symbole jugé, seulement ceux des positions et des ordres en attente."""
         ...
 
 
@@ -103,6 +114,10 @@ class ControlFactsPort(Protocol):
         encore visible : sans cette date, elle échapperait au compte des risques. Règle et horloges :
         ``traderia.control_service.unsettled``."""
         ...
+
+
+class RegisterFactsPort(Protocol):
+    def register_facts(self, account_ref: str, symbols: frozenset[str]) -> RegisterFacts: ...
 
 
 class HorizonPort(Protocol):
@@ -118,7 +133,8 @@ class RegisterReading:
 
 
 class RegisterConflictError(Exception):
-    """La tête du registre a avancé, ou un identifiant existe déjà avec un autre contenu. Rien n'a été écrit."""
+    """Le registre a changé depuis sa lecture, ou un identifiant existe déjà avec un autre contenu. Rien n'a été
+    écrit."""
 
 
 class RegisterPort(Protocol):
@@ -126,7 +142,11 @@ class RegisterPort(Protocol):
 
     def register(self, account_ref: str, mandate_id: str) -> RegisterReading: ...
 
-    def record(self, entries: Sequence[LedgerEntry], state: MandateLedgerState) -> None:
+    def record(self, entries: Sequence[LedgerEntry], state: MandateLedgerState, *, after: datetime | None) -> None:
         """Écrit les écritures et l'état calculé avec elles, **tout ou rien**. Réécrire la même chose ne change rien ;
-        toute autre différence lève ``RegisterConflictError``. Clé d'un état : le compte, le mandat et son instant."""
+        toute autre différence lève ``RegisterConflictError``. Clé d'un état : le compte, le mandat et son instant.
+
+        ``after`` : instant du dernier état lu. S'il n'est plus le dernier, c'est un conflit : un état calculé sans
+        connaître le précédent pourrait cacher le verrou de perte qu'il porte. L'attente d'un verrou de la base est
+        bornée et courte ; à son terme, l'écriture échoue."""
         ...

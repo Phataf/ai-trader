@@ -1,14 +1,17 @@
-"""Résultat d'un jugement.
+"""Résultat d'un jugement, ou d'une mise à jour du registre.
 
 ``Judged`` porte les deux décisions, acceptées ou refusées par une règle. ``NotJudged`` dit que le service n'a pas pu
 juger : ce n'est **pas** un refus de risque. Les deux types ne partagent aucun champ de décision, se comptent à part et
 portent des événements de journal différents. Un code est toujours fermé, jamais un texte.
+
+Une mise à jour du registre ne juge rien : ``Refreshed`` ou ``NotRefreshed``, mêmes codes, comptée à part.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
 from uuid import UUID
@@ -34,6 +37,9 @@ class NotJudgedCode(StrEnum):
     REGISTER_NOT_OPENED = "REGISTER_NOT_OPENED"  # l'ouvrir n'est pas l'affaire du service
     REGISTER_CONFLICT = "REGISTER_CONFLICT"  # une autre écriture a avancé la tête
     REGISTER_WRITE_FAILED = "REGISTER_WRITE_FAILED"  # écrit ou non : le prochain jugement le saura
+    LOSS_LOCK_UNWRITTEN = (
+        "LOSS_LOCK_UNWRITTEN"  # budget de perte atteint, pas encore inscrit ; cause : ce qui l'empêche
+    )
     RISK_INPUT_UNKNOWN = "RISK_INPUT_UNKNOWN"  # cause : ``RiskInputCode``
     SERVICE_ERROR = "SERVICE_ERROR"  # exception imprévue, journalisée
 
@@ -63,6 +69,11 @@ class JudgementStoppedError(Exception):
         self.code, self.cause = code, cause
 
 
+def _closed(code: object, cause: object) -> None:
+    if not isinstance(code, NotJudgedCode) or not isinstance(cause, StrEnum | None):
+        raise TypeError("code et cause : codes fermés, jamais un texte")
+
+
 @dataclass(frozen=True, slots=True)
 class Judged:
     account_ref: str
@@ -82,8 +93,7 @@ class NotJudged:
     cause: StrEnum | None = None  # code fermé du module qui a refusé, quand il en a un
 
     def __post_init__(self) -> None:
-        if not isinstance(self.code, NotJudgedCode) or not isinstance(self.cause, StrEnum | None):
-            raise TypeError("code et cause : codes fermés, jamais un texte")
+        _closed(self.code, self.cause)
 
 
 Judgement = Judged | NotJudged
@@ -123,4 +133,55 @@ class JudgementLog:
             account_ref=judgement.account_ref,
             code=judgement.code.value,
             cause=None if judgement.cause is None else judgement.cause.value,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Refreshed:
+    account_ref: str
+    mandate_id: str
+    as_of: datetime
+    written: bool
+    locked: bool  # budget de perte atteint : les entrées sont refusées
+
+
+@dataclass(frozen=True, slots=True)
+class NotRefreshed:
+    account_ref: str
+    code: NotJudgedCode
+    cause: StrEnum | None = None
+
+    def __post_init__(self) -> None:
+        _closed(self.code, self.cause)
+
+
+RefreshResult = Refreshed | NotRefreshed
+
+
+class RefreshLog:
+    """Mises à jour du registre, comptées à part des jugements. En mémoire seulement."""
+
+    def __init__(self) -> None:
+        self._refreshed = 0
+        self._not_refreshed: dict[tuple[NotJudgedCode, StrEnum | None], int] = {}
+
+    @property
+    def refreshed(self) -> int:
+        return self._refreshed
+
+    @property
+    def not_refreshed(self) -> Mapping[tuple[NotJudgedCode, StrEnum | None], int]:
+        return MappingProxyType(self._not_refreshed)
+
+    def record(self, result: RefreshResult) -> None:
+        if isinstance(result, Refreshed):
+            self._refreshed += 1
+            return
+        key = (result.code, result.cause)
+        self._not_refreshed[key] = self._not_refreshed.get(key, 0) + 1
+        _log.warning(
+            "register_not_refreshed",
+            account_ref=result.account_ref,
+            code=result.code.value,
+            cause=None if result.cause is None else result.cause.value,
         )
