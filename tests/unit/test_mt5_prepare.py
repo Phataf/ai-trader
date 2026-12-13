@@ -21,7 +21,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from tests.factories import command, management
-from tests.fake_broker_support import FX, MAGIC, OFFSET_SECONDS, SERVER, START, fx_symbol, make_broker, quote
+from tests.fake_broker_support import FX, LOGIN, MAGIC, OFFSET_SECONDS, SERVER, START, fx_symbol, make_broker, quote
 from traderia.core.contracts import DataOrigin, ManagementCommand, OrderCommand, Side, Tick, TradingMode
 from traderia.core.contracts.enums import ManagementAction, ManagementReason, OrderType
 from traderia.core.ports import (
@@ -40,7 +40,9 @@ from traderia.mt5.prepare import PreparationLimits, PreparationRefusedError, Rea
 pytestmark = pytest.mark.unit
 
 ACCOUNT = "xm-demo-a"
-LIMITS = PreparationLimits(price_max_age_seconds=5, spec_max_age_seconds=60, clock_skew_seconds=2)
+LIMITS = PreparationLimits(
+    read_max_age_seconds=3, quote_max_age_seconds=5, spec_max_age_seconds=60, clock_skew_seconds=2
+)
 BUY, SELL = Side.BUY, Side.SELL
 GRID = Decimal("0.00005")  # pas de cotation plus large que le point : un stop signé peut tomber entre deux pas
 
@@ -80,6 +82,10 @@ class Bench:
         )
         base = Readings(
             now=now,
+            read_at=now,
+            account_ref=ACCOUNT,
+            login=LOGIN,
+            server=SERVER,
             data_origin=self.broker.data_origin,
             spec=spec,
             tick=tick,
@@ -107,6 +113,7 @@ def entry(side: Side = BUY, **over: Any) -> OrderCommand:
     base: dict[str, Any] = dict(
         created_at=START,
         expires_at=START + timedelta(seconds=30),
+        expected_login=LOGIN,
         expected_server=SERVER,
         symbol=FX,
         side=side,
@@ -127,6 +134,7 @@ def managing(action: ManagementAction, ticket: int, **over: Any) -> ManagementCo
     base: dict[str, Any] = dict(
         created_at=START,
         expires_at=START + timedelta(seconds=30),
+        expected_login=LOGIN,
         expected_server=SERVER,
         symbol=FX,
         action=action,
@@ -532,13 +540,24 @@ def _aged(what: str, seconds: int) -> Change:
     return _spec(captured_at=at) if what == "spec" else _tick(time_utc=at)
 
 
+def _read(seconds: int) -> Change:
+    return lambda r: dataclasses.replace(r, read_at=START - timedelta(seconds=seconds))
+
+
+def _session(**over: Any) -> Change:
+    return lambda r: dataclasses.replace(r, **over)
+
+
 BAD: list[tuple[Change, str]] = [
     (lambda r: dataclasses.replace(r, spec=None), "SPEC_MISSING"),
     (lambda r: dataclasses.replace(r, tick=None), "PRICE_MISSING"),
     (_aged("spec", 61), "SPEC_STALE"),
     (_aged("spec", -3), "SPEC_STALE"),
-    (_aged("tick", 6), "PRICE_STALE"),
-    (_aged("tick", -3), "PRICE_STALE"),
+    (_read(4), "READ_STALE"),
+    (_read(-3), "READ_STALE"),
+    (_session(account_ref="xm-demo-b"), "SESSION_FOREIGN"),
+    (_session(login=LOGIN + 1), "SESSION_FOREIGN"),
+    (_session(server="Other-Demo"), "SESSION_FOREIGN"),
     (_spec(symbol="OTHER"), "SPEC_FOREIGN"),
     (_spec(account_ref="xm-demo-b"), "SPEC_FOREIGN"),
     (_spec(server="Other-Demo"), "SPEC_FOREIGN"),
@@ -567,9 +586,67 @@ def test_a_missing_stale_or_foreign_reading_refuses(bench: Bench, make: str, cha
     assert code(lambda: prepare_request(cmd, change(good), LIMITS)) == expected
 
 
-@pytest.mark.parametrize(("what", "seconds"), [("spec", 60), ("spec", -2), ("tick", 5), ("tick", -2)])
+@pytest.mark.parametrize(
+    ("what", "seconds"), [("spec", 60), ("spec", -2), ("tick", 5), ("tick", -2), ("read", 3), ("read", -2)]
+)
 def test_a_reading_at_the_limit_is_accepted(bench: Bench, what: str, seconds: int) -> None:
-    assert prepare_request(entry(), _aged(what, seconds)(bench.readings()), LIMITS)
+    change = _read(seconds) if what == "read" else _aged(what, seconds)
+    assert prepare_request(entry(), change(bench.readings()), LIMITS)
+
+
+# --- marché calme : la lecture est récente, la cotation ne l'est pas ------------------------------------------------
+
+
+@pytest.mark.parametrize("seconds", [6, 3600, -3])
+def test_an_entry_needs_a_recent_quote(bench: Bench, seconds: int) -> None:
+    old = _aged("tick", seconds)(bench.readings())
+    for cmd in (entry(), pending(BUY, OrderType.LIMIT, "1.07900")):
+        assert code(partial(prepare_request, cmd, old, LIMITS)) == "QUOTE_STALE"
+
+
+@pytest.mark.parametrize("seconds", [6, 3600])
+@pytest.mark.parametrize("action", [ManagementAction.CLOSE, ManagementAction.PARTIAL_CLOSE, ManagementAction.MOVE_STOP])
+def test_a_quiet_market_holds_back_neither_a_close_nor_a_tighter_stop(
+    bench: Bench, action: ManagementAction, seconds: int
+) -> None:
+    ticket = bench.hold()
+    quiet = _aged("tick", seconds)(bench.readings())
+    sent(bench, prepare_request(managing(action, ticket), quiet, LIMITS))
+
+
+def test_a_quiet_market_still_refuses_a_stop_too_close(bench: Bench) -> None:
+    cmd = managing(ManagementAction.MOVE_STOP, bench.hold(), new_stop_loss=D("1.07995"))
+    quiet = _aged("tick", 3600)(bench.readings())
+    assert code(lambda: prepare_request(cmd, quiet, LIMITS)) == "STOP_TOO_CLOSE"
+
+
+# --- annulation : elle aussi vérifie le compte et l'âge de la lecture -----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        (_read(4), "READ_STALE"),
+        (_read(-3), "READ_STALE"),
+        (_session(account_ref="xm-demo-b"), "SESSION_FOREIGN"),
+        (_session(login=LOGIN + 1), "SESSION_FOREIGN"),
+        (_session(server="Other-Demo"), "SESSION_FOREIGN"),
+    ],
+)
+def test_a_cancellation_checks_the_account_and_the_age_of_the_read(bench: Bench, change: Change, expected: str) -> None:
+    sent(bench, bench.prepare(pending(BUY, OrderType.LIMIT, "1.07900")))
+    (order,) = bench.broker.open_orders()
+    cmd = cancelling(order.ticket)
+    assert code(lambda: prepare_request(cmd, change(bench.readings()), LIMITS)) == expected
+
+
+# --- une entrée qu'on ne saurait pas fermer -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("flags", [0, 4])
+def test_a_pending_order_that_could_not_be_closed_is_refused(flags: int) -> None:
+    bench = Bench(filling_flags_raw=flags)
+    assert code(lambda: bench.prepare(pending(BUY, OrderType.LIMIT, "1.07900"))) == "FILLING_UNAVAILABLE"
 
 
 def test_unread_positions_or_orders_are_not_an_empty_list(bench: Bench) -> None:
@@ -594,8 +671,10 @@ def test_the_refusal_names_no_account(bench: Bench) -> None:
 @pytest.mark.parametrize(
     "over",
     [
-        {"price_max_age_seconds": 0},
-        {"price_max_age_seconds": 61},
+        {"read_max_age_seconds": 0},
+        {"read_max_age_seconds": 31},
+        {"quote_max_age_seconds": 0},
+        {"quote_max_age_seconds": 61},
         {"spec_max_age_seconds": 0},
         {"spec_max_age_seconds": 86_401},
         {"clock_skew_seconds": -1},
