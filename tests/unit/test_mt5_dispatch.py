@@ -29,7 +29,7 @@ from tests.dispatch_support import (
     pending_entry,
 )
 from traderia.core.contracts.enums import CommandStatus, KillSwitchLevel
-from traderia.core.ports import BrokerTradeResult, TradeRetcode
+from traderia.core.ports import BrokerDisconnectedError, BrokerTradeResult, TradeRetcode
 from traderia.mt5.dispatch import Dispatcher, TransitionError, adds_risk, check_transition, sent_status, settled_status
 from traderia.mt5.reconcile import ReconcileStatus
 
@@ -46,7 +46,7 @@ REFUSING: tuple[StopReading, ...] = (PAUSE, CLOSE, None, OSError)
 
 
 def dispatcher(world: World) -> Dispatcher:
-    return Dispatcher(journal=world, send=world.send, stop_state=world.stop_state, clock=world.clock)
+    return Dispatcher(journal=world, prepare=world.prepare, stop_state=world.stop_state, clock=world.clock)
 
 
 # --- transitions ----------------------------------------------------------------------------------------------------
@@ -140,7 +140,7 @@ def test_status_after_an_answer(
 def test_status_after_reconciliation(found: ReconcileStatus, expected: CommandStatus) -> None:
     assert settled_status(found) is expected
     world = World(entry(), status=S.UNKNOWN)
-    assert dispatcher(world).settle(world.command.command_id, found) is expected
+    assert dispatcher(world).settle(world.command, found) is expected
     assert world.current is expected and world.sends == 0
 
 
@@ -148,11 +148,22 @@ def test_every_reconciliation_status_is_handled() -> None:
     assert {settled_status(found) for found in ReconcileStatus} <= DIAGRAM[S.UNKNOWN] | {S.UNKNOWN}
 
 
+@pytest.mark.parametrize("found", list(ReconcileStatus))
+@pytest.mark.parametrize("make", [moving_stop, cancelling])
+def test_fills_never_settle_a_command_that_executes_nothing(
+    make: Callable[[], Command], found: ReconcileStatus
+) -> None:
+    # la réconciliation cherche des exécutions : elle ne prouve ni un stop déplacé ni un ordre annulé (jalon 1.7.2)
+    world = World(make(), status=S.UNKNOWN)
+    assert dispatcher(world).settle(world.command, found) is S.UNKNOWN
+    assert world.moves == []
+
+
 @pytest.mark.parametrize("status", [s for s in S if s is not S.UNKNOWN])
 def test_only_an_unknown_command_is_settled(status: CommandStatus) -> None:
     world = World(entry(), status=status)
     with pytest.raises(TransitionError):
-        dispatcher(world).settle(world.command.command_id, ReconcileStatus.FILLED)
+        dispatcher(world).settle(world.command, ReconcileStatus.FILLED)
     assert world.current is status
 
 
@@ -215,6 +226,51 @@ def test_a_command_that_expires_while_sending_is_written_is_not_sent(make: Calla
     world.on_move = slow_write
     assert dispatcher(world).dispatch(world.command) is S.REJECTED
     assert world.sends == 0
+
+
+@pytest.mark.parametrize("reading", REFUSING)
+@pytest.mark.parametrize("make", ENTRIES)
+def test_a_stop_set_during_a_slow_check_prevents_the_send(make: Callable[[], Command], reading: StopReading) -> None:
+    world = World(make())
+
+    def slow_check() -> None:
+        world.clock.advance(20)  # order_check et attente du quota ; la commande reste valable
+        world.set_stop(reading)
+
+    world.on_prepare = slow_check
+    assert dispatcher(world).dispatch(world.command) is S.REJECTED
+    assert world.sends == 0
+
+
+@pytest.mark.parametrize("make", [*ENTRIES, *REDUCTIONS])
+def test_a_command_that_expires_during_a_slow_check_is_not_sent(make: Callable[[], Command]) -> None:
+    world = World(make())
+    world.on_prepare = lambda: world.clock.advance(30)
+    assert dispatcher(world).dispatch(world.command) is S.EXPIRED
+    assert world.sends == 0 and world.moves == [(S.PENDING, S.EXPIRED)]
+
+
+@pytest.mark.parametrize("make", [*ENTRIES, *REDUCTIONS])
+def test_every_slow_step_comes_before_sending_is_written(make: Callable[[], Command]) -> None:
+    world = World(make())
+    dispatcher(world).dispatch(world.command)
+    sending = world.events.index("move:SENDING")
+    assert world.events.index("prepare") < sending
+    between = world.events[sending + 1 : world.events.index("send")]
+    assert between == (["stop:NONE"] if adds_risk(world.command) else [])
+
+
+@pytest.mark.parametrize("error", [BrokerDisconnectedError, ValueError])
+@pytest.mark.parametrize("make", [entry, closing])
+def test_a_failed_preparation_is_a_certain_refusal(make: Callable[[], Command], error: type[Exception]) -> None:
+    world = World(make())
+
+    def refuse() -> None:
+        raise error("vérification refusée")
+
+    world.on_prepare = refuse
+    assert dispatcher(world).dispatch(world.command) is S.REJECTED
+    assert world.sends == 0 and world.moves == [(S.PENDING, S.REJECTED)]
 
 
 @pytest.mark.parametrize("status", [None, *(s for s in S if s is not S.PENDING)])

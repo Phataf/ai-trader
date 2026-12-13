@@ -114,6 +114,7 @@ class World:
         self.executed = False
         self.crash_at: int | None = None
         self.on_move: Callable[[CommandStatus], None] = lambda after: None
+        self.on_prepare: Callable[[], None] = lambda: None  # vérification lente : le temps passe, un arrêt arrive
         self._steps = 0
         self._stops = list(stops)
         self._advances = list(advances)
@@ -162,13 +163,26 @@ class World:
             return KillSwitchState(level=reading, since=self.now())
         raise reading("lecture impossible")
 
+    def set_stop(self, reading: StopReading) -> None:
+        """Toute lecture suivante rend ``reading``."""
+        self._stops = [reading]
+
     def now(self) -> datetime:
         return self.clock.now()
 
     # --- courtier
 
-    def send(self, sent: Command) -> BrokerTradeResult:
+    def prepare(self, sent: Command) -> Callable[[], BrokerTradeResult]:
+        """Tout ce qui prend du temps (``order_check``, attente du quota), avant l'écriture de ``SENDING``. Rend l'appel
+        au terminal, prêt à partir."""
         assert sent == self.command
+        assert self.current is CommandStatus.PENDING
+        self.events.append("prepare")
+        self.step()
+        self.on_prepare()
+        return self.send
+
+    def send(self) -> BrokerTradeResult:
         assert self.current is CommandStatus.SENDING, "SENDING doit être enregistré avant l'appel"
         if self.answer is Answer.DISCONNECTED:
             raise BrokerDisconnectedError("session absente")

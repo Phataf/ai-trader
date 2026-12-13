@@ -42,7 +42,7 @@ NONE, PAUSE, CLOSE = KillSwitchLevel.NONE, KillSwitchLevel.PAUSE_ENTRIES, KillSw
 def run_once(world: World, crash_at: int | None) -> bool:
     """Une vie du processus ; rend vrai si elle s'est terminée par un arrêt brutal."""
     world.restart(crash_at)
-    worker = Dispatcher(journal=world, send=world.send, stop_state=world.stop_state, clock=world.clock)
+    worker = Dispatcher(journal=world, prepare=world.prepare, stop_state=world.stop_state, clock=world.clock)
     try:
         if worker.recover(world.command.command_id) is S.PENDING:
             worker.dispatch(world.command)
@@ -157,7 +157,7 @@ def test_the_real_stop_is_seen_even_between_sending_and_the_call(
             strike(desk)
 
     world.on_move = during
-    worker = Dispatcher(journal=world, send=world.send, stop_state=desk.switch.state, clock=desk.clock)
+    worker = Dispatcher(journal=world, prepare=world.prepare, stop_state=desk.switch.state, clock=desk.clock)
     final = worker.dispatch(world.command)
     if adds_risk(world.command):
         assert final is S.REJECTED and world.sends == 0
