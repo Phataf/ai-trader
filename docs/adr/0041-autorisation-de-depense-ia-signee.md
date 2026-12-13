@@ -1,77 +1,258 @@
 # ADR 0041 (numéro provisoire) — Autorisation de dépense d'IA signée par le propriétaire
 
-Statut : **proposée** le 2026-12-08 par le chantier 3, soumise à la coordination puis au propriétaire. Aucun code ne
-dépend de cette ADR avant son acceptation. Le numéro est fixé à l'arrivée sur `main` (0039 et 0040 sont réservés
-au chantier 1). Ajouter un type de document signé et monter la version de `SignedEnvelope` change un contrat figé :
-la décision revient au propriétaire.
+Statut : **proposée** le 2026-12-08 par le chantier 3, **amendée le 2026-12-13** (texte seul) d'après les préférences
+du propriétaire du 2026-12-12. Elle n'est pas acceptée : aucun code, contrat, clé ni migration n'en dépend avant la
+validation formelle du propriétaire. Le numéro est fixé à l'acceptation.
 
-Complète les ADR 0019 (frugalité), 0023 (documents signés), 0036 (décisions de statut signées) et 0037 (contrats des
-modèles).
+Complète les ADR 0019 (frugalité), 0023 (documents signés), 0033 (points de contrôle), 0036 (décisions de statut
+signées) et 0037 (contrats des modèles).
+
+**Le budget payant reste à zéro**, même si des crédits existent chez un fournisseur : un crédit est un moyen de
+paiement, jamais une autorisation. Accepter cette ADR n'autoriserait aucune dépense.
 
 ## Contexte
 
 L'autorisation de dépense d'IA payante (`config/models/authorization.yaml`) vaut 0, par décision du propriétaire du
-2026-12-07. Chaque plafond effectif vaut `min(politique, autorisation)`. Le propriétaire a fixé, le 2026-12-08, la
-limite de confiance à respecter avant toute activation :
-- un lien vérifiable doit exister entre l'autorisation approuvée, la configuration déployée et l'identité du service ;
-- modifier le YAML seul ne doit jamais suffire.
+2026-12-07. Chaque plafond effectif vaut `min(politique, autorisation)`. La phase 1, en place, refuse toute
+autorisation absente, illisible, datée dans le futur ou **positive**, et vérifie avant toute écriture.
 
-La phase 1, sans changement de contrat, est en place sur la branche `lot3/integrite-autorisation` :
-- le chargement est fermé : une autorisation absente, illisible, non conforme, datée dans le futur, modifiée pendant
-  la vérification ou **positive** est refusée ;
-- le déploiement des plafonds (`deploy_caps`) vérifie avant toute écriture ;
-- le rapport compare l'empreinte à celle du dernier déploiement.
+Une empreinte acceptée localement rend un changement détectable, sans l'empêcher. Il faut un lien vérifiable entre la
+décision du propriétaire, la configuration déployée et l'installation qui dépense.
 
-Une empreinte acceptée localement ne protège pas d'un administrateur du poste. Elle rend le changement détectable,
-sans l'empêcher. Seule une signature dont la clé privée reste hors du poste ferme ce cas.
+Préférences du propriétaire (2026-12-12) : une clé réservée à la dépense d'IA, tenue hors du poste et distincte de
+`owner-2026` ; 30 jours au plus ; une révocation monotone ; un lien avec l'installation ; l'anti-rejeu ; aucune clé
+créée sans lui.
+
+Trois constats faits dans le code et les runbooks le 2026-12-13 motivent l'amendement :
+- `owner-2026` est conservée, chiffrée, sur le poste (`C:\TraderIA-Secure`, `docs/runbook/cle-proprietaire.md`). La
+  première version de cette ADR, qui acceptait toute clé `owner-*`, ne tenait donc pas la clé hors du poste ;
+- le journal d'audit des services est dans PostgreSQL (ADR 0033, §3). Il recule avec la base lors d'une restauration
+  et ne peut pas servir de second témoin ;
+- un point de contrôle signé ne contient qu'une séquence et une empreinte : il prouve qu'une révocation manque, sans
+  permettre de la retrouver.
 
 ## Décision proposée
 
-1. **Document signé.** L'autorisation positive devient un document signé Ed25519 par le propriétaire : nouveau type
-   `ModelSpendAuthorization` dans `SignedDocumentType`, contrat figé v1, enveloppe `SignedEnvelope` inchangée
-   (`envelope_version` 1), vérifié par `traderia.config.signed` avec les clés `owner-*` de `config/keys/`, comme les
-   mandats et les décisions de statut (ADR 0036).
-2. **Contenu signé.** Au minimum :
-   - le montant journalier autorisé ;
-   - la date de décision ;
-   - une période de validité (début, fin), au-delà de laquelle l'autorisation vaut 0. Sa durée est bornée :
-     au plus `max_validity_calendar_days` jours calendaires (30 proposés), borne lue dans la configuration du
-     contrôle, jamais dans le document signé ; une période plus longue est refusée ;
-   - l'empreinte SHA-256 de la politique de budgets (`config/models/budget.yaml`) à laquelle elle s'applique ;
-   - l'identité du service autorisé à dépenser : la référence de passerelle (`gateway_ref`) et le rôle de base
-     (`tia_models`) ;
-   - un identifiant unique (`uuid7`) et un numéro de séquence croissant, contre le rejeu d'une autorisation plus
-     ancienne.
-3. **Chaîne de vérification, fermée.** IA payante refusée si l'un des points suivants échoue :
-   - signature absente ou invalide, ou clé qui n'est pas `owner-*` ;
-   - empreinte de la politique déployée différente de celle signée ;
-   - service ou rôle différent de celui signé ;
-   - période échue, ou numéro de séquence inférieur ou égal au dernier inscrit en base.
-4. **Trace en base.** `record_model_budget_caps` inscrit l'empreinte **du document signé**, et non celle du YAML nu,
-   ainsi que son identifiant et son numéro de séquence. Cela demande un complément DDL soumis à la coordination avec
-   son propre numéro de migration.
-5. **Autorisation nulle et révocation.** Une autorisation nulle reste admise sans signature, puisqu'elle ne permet
-   aucune dépense : un fichier nul coupe toute dépense immédiatement. La **révocation explicite** est une autorisation
-   nulle signée, de numéro de séquence supérieur : inscrite en base, elle rend inutilisable toute autorisation positive
-   de séquence inférieure, même si un fichier ancien réapparaît sur le poste.
-6. **Tests.** Clés éphémères générées dans les tests ; jamais la clé du propriétaire, et aucune clé privée dans le
-   dépôt.
+Principe : **refus par défaut**. Une vérification qui échoue, ne peut pas être faite ou porte sur un état incomplet
+rend l'IA payante refusée. Couper est toujours plus facile qu'autoriser. Tous les instants sont en UTC.
 
-## Conséquences
+### 1. Une clé et un rôle réservés à la dépense
 
-- Relever la dépense d'IA exige la clé privée du propriétaire, qui reste hors du poste de déploiement. Un
-  administrateur du poste peut toujours écrire en base avec les droits de `tia_ops`. L'historique en garde la trace
-  (empreinte, séquence), et la passerelle qui revérifie la signature au démarrage refuse un plafond sans document
-  valide.
-- Un nouveau type signé suppose une montée de version de `SignedEnvelope` (liste fermée des types, comme l'ADR
-  0036), l'export des schémas et la mise à jour du runbook de signature.
-- Aucune autorisation positive n'est prévue : les budgets payants restent à zéro.
+| Document | Rôle du signataire | Effet possible |
+| --- | --- | --- |
+| `ModelSpendAuthorization` (nouveau) | `aispend` (nouveau) | Autoriser un montant, ou l'annuler (montant nul) |
+| `ModelSpendRevocation` (nouveau) | `owner` | Révoquer seulement : aucun champ de montant |
+| Tous les types existants | inchangé (`owner` ou `gate`) | inchangé |
+
+- **Table modifiée** : `SIGNER_ROLE_BY_DOC_TYPE` (`src/traderia/core/contracts/documents.py`), avec une ligne par
+  nouveau type. L'enveloppe refuse déjà une clé dont l'identifiant ne commence pas par le rôle du type. Une clé
+  `owner-*` ne peut donc pas signer une autorisation de dépense, ni une clé `aispend-*` signer autre chose.
+- **Nom `aispend-AAAA-MM`, sans tiret interne** : le chargeur des clés et `traderia keys generate` lisent le rôle
+  avant le premier tiret. `ai-spend-2027-01` y serait lu comme un rôle `ai`, inconnu, donc refusé. Le nom sans tiret
+  évite de modifier cette règle de sécurité.
+- **Octets distincts** : la clé publique `aispend-*` est refusée si ses octets égalent ceux d'une clé `owner-*`,
+  `gate-*` ou `ckpt-*`. Sans ce contrôle, copier `owner-2026.pub` sous un autre nom suffirait à réunir les rôles.
+  C'est la règle déjà appliquée aux clés `ckpt-*` (`ensure_distinct_keys`).
+- La clé privée `aispend-*` n'est jamais présente sur le poste qui dépense, même chiffrée.
+
+### 2. Contenu signé de l'autorisation
+
+- `document_id` (`uuid7`), `issued_at`, `valid_from`, `valid_until` ;
+- `daily_usd` : `Decimal`, positif ou nul ;
+- `deployment_id` : l'installation visée (§4) ;
+- `policy_sha256` : l'empreinte de `config/models/budget.yaml` ;
+- `gateway_ref` et le rôle de base autorisé à dépenser ;
+- `sequence` : entier strictement croissant **pour une clé et une installation** (§5).
+
+Le type et la version du document sont déjà dans les octets signés par l'enveloppe : une signature faite pour un autre
+type ou une autre version est refusée.
+
+### 3. Durée : 30 jours, maximum dur
+
+- Le contrat fixe `MAX_MODEL_SPEND_VALIDITY = 30 jours` (30 × 24 h) et refuse tout document où
+  `valid_until - issued_at` la dépasse, ou où `valid_from` précède `issued_at`. La durée part de `issued_at`, et non
+  de `valid_from` : une autorisation signée pour un mois lointain est donc refusée elle aussi.
+- La configuration porte `max_validity_calendar_days`, de 1 à 30 : elle ne peut que **réduire** la durée. Une valeur
+  supérieure est refusée au chargement, jamais ramenée à 30 en silence.
+- `issued_at` est déclarée par le signataire. L'inscription exige donc aussi que l'échéance soit à 30 jours au plus de
+  l'instant de réception.
+- Aucun renouvellement automatique : à l'échéance, l'autorisation vaut 0.
+- **Horloge reculée** : si l'heure du poste précède le dernier instant inscrit en base ou chez le témoin, l'IA payante
+  est refusée. Sinon, reculer l'horloge ferait revivre une autorisation échue.
+
+### 4. Identifiant d'installation
+
+**Création.** Un `uuid7` créé une seule fois par installation, par une commande d'administration explicite, jamais par
+la passerelle ni au démarrage d'un service. Il n'est pas secret.
+
+**Emplacement.** Il n'est pas dans la configuration versionnée, que deux installations du même dépôt partageraient. Il
+est inscrit à deux endroits, qui doivent concorder :
+- dans la base : table `tia.deployment_identity`, en ajout seul, avec l'empreinte de la base au moment de la création
+  (identifiant du serveur PostgreSQL et numéro interne de la base) ;
+- sur l'hôte, hors de la base : dans le coffre du compte de service, lié à cette machine par DPAPI.
+
+Une ligne n'est jamais réécrite ni supprimée.
+
+| Situation | Ce qui ne concorde plus | Effet |
+| --- | --- | --- |
+| Sauvegarde restaurée dans une autre base du même serveur | Numéro interne de la base | Refus |
+| Sauvegarde restaurée sur un autre serveur | Identifiant du serveur | Refus |
+| Copie physique de la base sur une autre machine | Coffre de l'hôte absent ou différent | Refus |
+| Retour en arrière de la même base, sur place | Rien ici : c'est le témoin qui le voit (§5) | Refus |
+| Clone complet de la machine, coffre compris | Rien localement | Refus au premier écart de registre chez le témoin ; **non détecté avant** |
+
+**Reprise.** Une base restaurée ou déplacée reçoit un **nouvel** identifiant, ajouté après l'ancien. Les anciennes
+autorisations visent l'ancien et ne valent plus rien : il faut une nouvelle autorisation signée. Les révocations, elles,
+restent valables partout (§6), et le nouvel identifiant n'est créé que si le registre des révocations est complet.
+
+**Migration.** L'identité demande sa propre migration, séparée de celle du registre (§5), avec un numéro fixé à
+l'arrivée sur `main`.
+
+Hypothèse à vérifier sur une base jetable : l'identifiant du serveur (`pg_control_system()`) est lisible par un rôle
+sans privilège, et change bien lors d'une restauration logique sur un autre serveur.
+
+### 5. Anti-rejeu et second témoin hors de la base
+
+**Registre en base**, en ajout seul et chaîné (ADR 0033). Deux flux y conservent l'enveloppe signée complète : les
+autorisations, par installation, et les révocations, communes à toutes. Une fonction `SECURITY DEFINER` refuse une
+séquence inférieure ou égale à la dernière inscrite pour la même clé et la même installation. L'autorisation en vigueur
+est la dernière inscrite, si elle est encore valide et non révoquée.
+
+**Second témoin**, hors de la base et hors du poste : le dépôt indépendant de l'ADR 0033 (`--offsite-sink`), qui refuse
+déjà tout recul. Il reçoit à chaque inscription :
+- le point de contrôle signé de chaque flux (`ckpt-*`) ;
+- **une copie des enregistrements eux-mêmes**, sans secret. Le point de contrôle seul prouverait qu'une révocation
+  manque sans permettre de la rétablir. C'est un ajout à l'ADR 0033, à valider avec celle-ci.
+
+| Base et témoin | IA payante |
+| --- | --- |
+| Égaux, témoin récent | Admise, si tout le reste est valide |
+| Base plus courte que le témoin, ou différente | Refusée : base restaurée ou altérée |
+| Base en avance sur le témoin (publication interrompue) | Refusée jusqu'à la publication, qui peut être relancée sans risque |
+| Témoin absent, illisible ou plus vieux que `max_age_hours` (26 h aujourd'hui) | Refusée |
+
+Une autorisation exige l'accord **des deux** témoins. Une révocation connue **d'un seul** suffit à couper. Le registre
+n'est jamais raccourci pour rétablir l'accord : on rétablit la base à partir d'une sauvegarde au moins aussi récente
+que le témoin, ou à partir des enregistrements copiés.
+
+### 6. Couper et révoquer
+
+| Moyen | Qui | Effet |
+| --- | --- | --- |
+| Fichier d'autorisation nul, **sans signature** | Tout administrateur du poste | Coupe au prochain contrôle de la passerelle, avant tout nouvel appel |
+| Plafonds nuls inscrits en base | `tia_ops` | Coupe dès la réservation suivante, même si la passerelle est ancienne |
+| Autorisation de montant nul, signée | `aispend-*` | Annule durablement les autorisations antérieures de cette clé pour cette installation |
+| `ModelSpendRevocation`, signée | `owner-*` | Révoque une autorisation précise, ou **une clé `aispend-*` entière** |
+
+**Clé `aispend-*` perdue ou volée :**
+1. couper tout de suite, par le fichier nul et les plafonds nuls ;
+2. signer avec `owner-*` une révocation de la clé entière. Elle vaut pour toutes les installations, sans séquence à
+   comparer : un voleur qui signerait une séquence plus élevée n'y gagnerait rien ;
+3. retirer la clé publique de `config/keys/` par une PR ;
+4. créer une nouvelle clé plus tard, si le propriétaire le décide. Un identifiant ou des octets révoqués ne sont jamais
+   acceptés de nouveau.
+
+Une révocation est **définitive** : aucun document ne l'annule. Comme `owner-2026` est sur le poste, celui qui la
+volerait pourrait couper la dépense d'IA, jamais l'autoriser.
+
+### 7. Chaîne de vérification
+
+L'IA payante est refusée si un seul de ces points échoue :
+1. signature, rôle et clé : `aispend-*`, connue, distincte des autres, non révoquée ;
+2. période en cours, 30 jours au plus, horloge non reculée ;
+3. installation : base, coffre de l'hôte et document concordants ;
+4. politique, passerelle et rôle de base égaux à ceux signés ;
+5. séquence, registre et témoin concordants, témoin récent.
+
+Le contrôle a lieu à l'inscription, au démarrage de la passerelle, puis avant tout appel payant si le dernier contrôle
+complet dépasse un délai configuré. La passerelle revérifie la signature elle-même à partir de l'enveloppe conservée :
+la base ne sait pas vérifier Ed25519, et une ligne écrite directement par `tia_ops` ne vaut pas autorisation.
+`record_model_budget_caps` consigne le `document_id` et l'empreinte du document signé, et refuse un plafond payant
+positif sans autorisation inscrite.
+
+### 8. Création de la clé : procédure pour plus tard
+
+**Rien n'est exécuté maintenant.** Le propriétaire seul la lance, après l'acceptation de l'ADR, la fusion du code et sa
+décision de créer la clé :
+1. prendre un autre appareil que le poste qui dépense, à jour, chiffré, et déconnecté du réseau pendant l'opération ;
+2. y installer la version publiée du dépôt, puis créer la clé avec `traderia keys generate`, sous l'identifiant
+   `aispend-AAAA-MM`. Le propriétaire saisit lui-même la phrase de passe, différente de celle de `owner-2026`, et ne la
+   donne à personne, ni à une IA ;
+3. noter sur papier l'empreinte de la clé publique, et faire deux sauvegardes chiffrées hors ligne ;
+4. ne sortir de l'appareil **que** la clé publique. L'ajouter à `config/keys/` par une PR et comparer l'empreinte au
+   papier ;
+5. signer sur cet appareil, et ne transporter que le document signé vers le poste.
+
+Une répétition avec des clés éphémères, sur une base jetable et avec un montant nul, précède tout usage réel.
+
+## Invariants
+
+1. Budget payant à zéro tant qu'aucune autorisation valide n'est inscrite. Des crédits n'y changent rien.
+2. Une clé `owner-*` n'autorise jamais une dépense d'IA ; une clé `aispend-*` ne signe rien d'autre.
+3. Aucune autorisation ne dure plus de 30 jours ; la configuration ne peut que réduire cette durée.
+4. Une autorisation vaut pour une seule installation ; une base restaurée ou copiée n'autorise rien.
+5. Une révocation ne s'annule pas et ne disparaît pas avec une sauvegarde ancienne.
+6. Deux témoins en désaccord, ou un témoin absent, valent refus.
+7. Couper ne demande aucune signature ; autoriser demande toute la chaîne.
+8. Aucune clé n'est créée, ni aucun document signé, sans le propriétaire.
+
+## Contrats, versions et données modifiés après acceptation
+
+| Élément | Changement |
+| --- | --- |
+| `SignedDocumentType`, `SIGNER_ROLE_BY_DOC_TYPE`, `KNOWN_SIGNED_VERSIONS` | Deux types ajoutés, en version 1 ; un rôle ajouté, `aispend` |
+| `SignedEnvelope` | Contrat v2 → v3 (liste fermée des types) ; format signé inchangé, `envelope_version` 1 |
+| `ModelSpendAuthorization`, `ModelSpendRevocation` | Nouveaux contrats v1, gelés à l'acceptation ; schémas exportés |
+| Migration « identité de l'installation » | Nouvelle table ; numéro à l'arrivée |
+| Migration « registre de la dépense » | Registre, fonctions, complément de `record_model_budget_caps` ; numéro à l'arrivée |
+| ADR 0033 et dépôts de points de contrôle | Copie des enregistrements de ces deux flux dans le dépôt indépendant |
+| Runbooks | Création, signature, révocation, restauration |
+
+## Ce que l'ADR ne change pas
+
+- Le budget (zéro), la politique de budgets et le refus de la phase 1 jusqu'à la mise en service de la phase 2.
+- Les documents, clés et signatures existants : ils restent valables et vérifiables tels quels.
+- Les mandats, le Risk Engine, le Compliance Engine, les commandes d'ordre et le verrou du mode réel.
+- Les modèles gratuits ou locaux, déjà admis à prix nul.
+
+## Tests exigés
+
+Clés éphémères seulement, jamais celle du propriétaire ni une clé privée dans le dépôt. Cas obligatoires :
+- rôles croisés dans les deux sens, et mêmes octets publiés sous deux rôles ;
+- 30 jours exactement, puis une seconde de plus ; borne configurée à 31 ; document signé en avance ; horloge reculée ;
+- base restaurée dans une autre base, sur un autre serveur, et ramenée en arrière sur place ;
+- révocation suivie du retour d'un fichier ancien, puis d'une sauvegarde ancienne ;
+- clé révoquée qui signe une séquence plus élevée, y compris pour une nouvelle installation ;
+- témoin absent, ancien, en retard, en avance ; arrêt entre l'inscription et la publication ;
+- coupure par fichier nul sans aucune clé disponible.
+
+## Limites
+
+- Un administrateur du poste peut remplacer le code, les clés publiques ou appeler le fournisseur directement avec la
+  clé d'accès. Aucune mesure logicielle locale ne l'empêche. **La barrière indépendante est le plafond réglé chez le
+  fournisseur** : le propriétaire le fixe lui-même, dans son propre compte.
+- La détection d'un retour en arrière vaut jusqu'à la dernière publication hors du poste, pas au-delà. Un support
+  amovible laissé branché, ou réinscriptible par le poste, n'est pas un témoin indépendant.
+- Une IA payante en continu exige un témoin joignable au moins toutes les 26 heures.
 
 ## Alternatives écartées
 
-- **Empreinte acceptée en ligne de commande** (`--accept-authorization <sha256>`) : elle confirme une intention locale
-  mais ne prouve pas l'origine. Elle est écartée au profit du refus pur et simple de toute autorisation positive en
-  phase 1.
-- **Signature par une clé de service sur le poste** : elle ne protège pas d'un administrateur du poste.
-- **Plafond inscrit en dur dans la migration** : il rendrait toute décision du propriétaire dépendante d'une
-  migration, sans preuve d'origine pour autant.
+- **Clé `owner-*` pour autoriser** : elle est sur le poste, et une seule compromission donnerait mandats et dépenses.
+- **Révocation par la seule clé `aispend-*`** : une clé perdue ou volée ne pourrait plus être révoquée sûrement.
+- **Durée fixée par la configuration seule** : un administrateur du poste pourrait l'allonger.
+- **Identifiant dans la configuration versionnée** : toutes les installations du dépôt auraient le même.
+- **Journal d'audit comme second témoin** : il est dans la même base et reculerait avec elle.
+- **Séquence unique pour toutes les clés** : une clé volée pourrait signer une séquence énorme et bloquer la suivante.
+- **Empreinte acceptée en ligne de commande, clé de service sur le poste, plafond inscrit dans une migration** :
+  aucune n'apporte une preuve d'origine indépendante du poste.
+
+## Questions ouvertes pour le propriétaire
+
+1. **Appareil de signature** : de quel appareil, autre que ce poste et le futur VPS, disposez-vous ?
+2. **Témoin hors du poste** : un support amovible suffit pour des essais ponctuels ; un usage continu demande un
+   stockage distant en ajout seul. Recommandation : support amovible pour commencer.
+3. **Durée** : garder 30 jours, ou réduire à 7 pour la première autorisation ? Recommandation : 7.
+4. **Plafond chez le fournisseur** : acceptez-vous de le régler avant toute autorisation positive ? Recommandation :
+   en faire une condition.
+5. **Révocation par `owner-2026`** : d'accord pour que cette clé, présente sur le poste, puisse couper la dépense sans
+   jamais pouvoir l'autoriser ?
