@@ -15,6 +15,8 @@ from typing import Any
 from uuid import UUID
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from traderia.control_service.refresh import RegisterRefresher
+from traderia.control_service.register import RegisterKeeper
 
 from tests.factories import NOW, intent, mandate
 from tests.factories import account as snapshot
@@ -39,6 +41,7 @@ from traderia.control_service.ports import (
     BrokerFacts,
     ControlFacts,
     RegisterConflictError,
+    RegisterFacts,
     RegisterReading,
     RestingOrder,
     RestingOrders,
@@ -164,14 +167,25 @@ class MemoryRegister:
         self.entries: list[LedgerEntry] = list(entries)
         self.states: dict[datetime, MandateLedgerState] = {}
         self.fail = ""  # "before" : rien n'est écrit ; "after" : écrit, réponse perdue
+        self.conflicts = 0  # prochaines écritures refusées, comme si un autre écrivain passait chaque fois devant
+        self.busy = False  # verrou de la base tenu par un autre : l'attente bornée expire, rien n'est écrit
 
     def reading(self) -> RegisterReading:
         last = self.states[max(self.states)] if self.states else None
         return RegisterReading(entries=tuple(self.entries), last_state=last)
 
-    def record(self, entries: Sequence[LedgerEntry], state: MandateLedgerState) -> None:
+    def record(self, entries: Sequence[LedgerEntry], state: MandateLedgerState, *, after: datetime | None) -> None:
         if self.fail == "before":
             raise WriteError("compte 12345678")
+        if self.busy:
+            raise TimeoutError("verrou du compte 12345678 non obtenu")
+        if self.conflicts:
+            self.conflicts -= 1
+            raise RegisterConflictError("un autre écrivain est passé")
+        if self.states.get(state.as_of) == state and all(e in self.entries for e in entries):
+            return
+        if after != max(self.states, default=None):
+            raise RegisterConflictError("le dernier état n'est plus celui qui a été lu")
         known = {e.entry_id: e for e in self.entries}
         merged = list(self.entries)
         for entry in entries:
@@ -222,13 +236,13 @@ class World:
         if name in self.broken:
             raise RuntimeError("compte 12345678")
 
-    def _changed[T: BrokerFacts | ControlFacts](self, base: T) -> T:
+    def _changed[T: BrokerFacts | ControlFacts | RegisterFacts](self, base: T) -> T:
         names = {f.name for f in dataclasses.fields(base)}
         return dataclasses.replace(base, **{k: v for k, v in self.over.items() if k in names})
 
     # --- ports ------------------------------------------------------------------------------------------------------
 
-    def broker_facts(self, account_ref: str, symbol: str, others: frozenset[str]) -> BrokerFacts:
+    def broker_facts(self, account_ref: str, symbol: str | None, others: frozenset[str]) -> BrokerFacts:
         started = self.account.get("captured_at", self.clock.now())
         base = BrokerFacts(
             resting=RestingOrders(orders=self.orders, started_at=started),
@@ -272,6 +286,15 @@ class World:
         self._called("control_facts", symbols)
         return self._changed(base)
 
+    def register_facts(self, account_ref: str, symbols: frozenset[str]) -> RegisterFacts:
+        base = RegisterFacts(
+            mandate=self.mandate,
+            command_owners={self.command: self.mandate.mandate_id},
+            measures={name: measures(name) for name in (GOLD, SILVER)},
+        )
+        self._called("register_facts", symbols)
+        return self._changed(base)
+
     def unsettled_entries(self, account_ref: str, *, as_of: datetime) -> UnsettledEntries | None:
         self._called("unsettled_entries", as_of)
         if "unsettled" in self.over:
@@ -292,23 +315,44 @@ class World:
         self._called("register", (account_ref, mandate_id))
         return self.stale_register or self.store.reading()
 
-    def record(self, entries: Sequence[LedgerEntry], state: MandateLedgerState) -> None:
+    def record(self, entries: Sequence[LedgerEntry], state: MandateLedgerState, *, after: datetime | None) -> None:
         self._called("record", len(entries))
-        self.store.record(entries, state)
+        self.store.record(entries, state, after=after)
 
 
-def judge_of(world: World, *, refs: tuple[str, ...] = (A, B)) -> EntryJudge:
+def accounts_of(refs: tuple[str, ...]) -> ServiceAccounts:
+    return ServiceAccounts(ExpectedAccounts(refs=frozenset(refs), templates=(C,)))
+
+
+def keeper_of(world: World) -> RegisterKeeper:
+    return RegisterKeeper(port=world, clock=world.clock, calendar=CALENDAR, limits=LIMITS)
+
+
+def refresher_of(
+    world: World, register: RegisterKeeper | None = None, *, refs: tuple[str, ...] = (A, B), seconds: int = 60
+) -> RegisterRefresher:
+    return RegisterRefresher(
+        accounts=accounts_of(refs),
+        broker=world,
+        control=world,
+        register=register or keeper_of(world),
+        environment=EnvironmentKind.SIMULATION,
+        rewrite_after_seconds=seconds,
+    )
+
+
+def judge_of(world: World, register: RegisterKeeper | None = None, *, refs: tuple[str, ...] = (A, B)) -> EntryJudge:
     return EntryJudge(
-        accounts=ServiceAccounts(ExpectedAccounts(refs=frozenset(refs), templates=(C,))),
+        accounts=accounts_of(refs),
         broker=world,
         control=world,
         statuses=world,
         horizons=world,
         owner_keys={},
-        register=world,
+        register=register or keeper_of(world),
         budget=FakeBudget(PLENTY),
         clock=world.clock,
-        settings=JudgeSettings(environment=EnvironmentKind.SIMULATION, limits=LIMITS, policy=POLICY, calendar=CALENDAR),
+        settings=JudgeSettings(environment=EnvironmentKind.SIMULATION, policy=POLICY),
     )
 
 

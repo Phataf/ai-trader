@@ -368,7 +368,7 @@ def test_writing_the_same_thing_twice_changes_nothing() -> None:
     decided(world)
     before = world.store.reading()
     assert before.last_state is not None
-    world.store.record(before.entries[1:], before.last_state)
+    world.store.record(before.entries[1:], before.last_state, after=None)
     assert world.store.reading() == before
 
 

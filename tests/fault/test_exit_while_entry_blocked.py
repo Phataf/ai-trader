@@ -17,11 +17,12 @@ from typing import Any
 
 import pytest
 
-from tests.control_path_support import CONFIG, STEPS, Path
+from tests.control_path_support import CONFIG, REFRESH_STEPS, STEPS, Path
+from tests.control_service_support import A
 from tests.fake_broker_support import LOGIN, PASSWORD, SERVER
 from tests.mt5_support import FakeTime, TickingTime, make_adapter
 from traderia.control.exits import ExitStep
-from traderia.control_service.outcomes import Judged, Judgement, NotJudged
+from traderia.control_service.outcomes import Judged, Judgement, NotJudged, Refreshed
 from traderia.core.contracts.enums import CommandStatus, RequestCategory
 from traderia.core.ports import BrokerPort
 from traderia.mt5.scheduler import CallPriority, CommandKind, PriorityCallScheduler
@@ -107,6 +108,34 @@ def test_a_close_is_done_when_every_judgement_fails(step: str) -> None:
     for result in results:  # jamais une entrée permise sur une lecture en panne
         if isinstance(result, Judged):
             assert not all(c.passed for d in (result.risk, result.compliance) for c in d.checks)
+
+
+@pytest.mark.parametrize("step", REFRESH_STEPS)
+def test_a_close_and_a_judgement_are_done_while_a_refresh_is_stuck(step: str) -> None:
+    """Personne ne réserve le registre : ni une fermeture ni un jugement n'attendent la mise à jour."""
+    path = holding()
+    path.quote("2000.50", after=60)
+    stuck, release = threading.Event(), threading.Event()
+
+    def hang(name: str) -> None:
+        if name == step and not stuck.is_set():
+            stuck.set()
+            assert release.wait(PATIENCE)
+
+    path.hook = hang
+    refresh = in_background(lambda: path.refresher.refresh(A))
+    try:
+        assert stuck.wait(PATIENCE)
+        assert in_background(lambda: close_everything(path)).result(PATIENCE) is ExitStep.DONE
+        path.quote("2000.50")
+        assert isinstance(in_background(path.judge).result(PATIENCE), Judged)
+        assert not refresh.done()
+    finally:
+        release.set()
+    refresh.result(PATIENCE)
+    path.quote("2000.50")
+    assert isinstance(path.refresher.refresh(A), Refreshed)
+    assert path.state.equity == path.broker.account_info().equity
 
 
 # --- sur le fil unique du terminal ------------------------------------------------------------------------------------

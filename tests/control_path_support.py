@@ -18,6 +18,8 @@ from typing import Any
 from uuid import UUID
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from traderia.control_service.refresh import RegisterRefresher
+from traderia.control_service.register import RegisterKeeper
 
 from tests.control_service_support import CALENDAR, LIMITS, PLENTY, A, MemoryRegister, measures
 from tests.factories import HMAC_KEY, HMAC_KEY_ID, intent, management, mandate
@@ -52,6 +54,7 @@ from traderia.control_service.outcomes import Judged, Judgement
 from traderia.control_service.ports import (
     BrokerFacts,
     ControlFacts,
+    RegisterFacts,
     RegisterReading,
     RestingOrder,
     RestingOrders,
@@ -209,19 +212,27 @@ class Path:
         key = AccountKey(account_ref=A, login=LOGIN, server=SERVER, currency="USD")
         first = opening_entry(mandate=mandate_, account=key, window=window, opened_at=OPENED, recorded_at=OPENED)
         self.store = MemoryRegister(first)
+        accounts = ServiceAccounts(ExpectedAccounts(refs=self.settings.refs, templates=()))
+        keeper = RegisterKeeper(port=self, clock=self.clock, calendar=CALENDAR, limits=LIMITS)
+        self.refresher = RegisterRefresher(
+            accounts=accounts,
+            broker=self,
+            control=self,
+            register=keeper,
+            environment=EnvironmentKind.SIMULATION,
+            rewrite_after_seconds=60,
+        )
         self.service = EntryJudge(
-            accounts=ServiceAccounts(ExpectedAccounts(refs=self.settings.refs, templates=())),
+            accounts=accounts,
             broker=self,
             control=self,
             statuses=self,
             horizons=self,
             owner_keys={},
-            register=self,
+            register=keeper,
             budget=self,
             clock=self.clock,
-            settings=JudgeSettings(
-                environment=EnvironmentKind.SIMULATION, limits=LIMITS, policy=POLICY, calendar=CALENDAR
-            ),
+            settings=JudgeSettings(environment=EnvironmentKind.SIMULATION, policy=POLICY),
         )
         self.quote("2000.00")
 
@@ -351,7 +362,7 @@ class Path:
 
     # --- ports : courtier -------------------------------------------------------------------------------------------
 
-    def broker_facts(self, account_ref: str, symbol: str, others: frozenset[str]) -> BrokerFacts:
+    def broker_facts(self, account_ref: str, symbol: str | None, others: frozenset[str]) -> BrokerFacts:
         assert not others
         self.hook("broker_facts")
         started = self.clock.now()
@@ -361,7 +372,7 @@ class Path:
         captured = self.clock.now()
         deals = self.ask(lambda b: b.history_deals(0, 2**33))
         source: dict[str, Any] = {"source": self.broker, "mode": TradingMode.DEMO, "account_ref": account_ref}
-        names = {symbol, *(p.symbol for p in positions), *(o.symbol for o in orders)}
+        names = {symbol or GOLD, *(p.symbol for p in positions), *(o.symbol for o in orders)}
         ticks = {name: self.ask(lambda b, n=name: b.last_tick(n)) for name in names}  # type: ignore[misc]
         facts: dict[str, SymbolFacts] = {}
         for name, raw in ticks.items():
@@ -379,7 +390,7 @@ class Path:
                 positions,
                 snapshot_id=uuid7(),
                 captured_at=captured,
-                server_time_raw_msc=ticks[symbol].time_msc,
+                server_time_raw_msc=ticks[symbol or GOLD].time_msc,
                 normalizer=self.normalizer,
                 **source,
             ),
@@ -435,6 +446,15 @@ class Path:
             ),
         )
 
+    def register_facts(self, account_ref: str, symbols: frozenset[str]) -> RegisterFacts:
+        self.hook("register_facts")
+        mandate_id = self.settings.mandate.mandate_id
+        return RegisterFacts(
+            mandate=self.settings.mandate,
+            command_owners=dict.fromkeys(self.entries, mandate_id),
+            measures={s: measures(s, measured_at=self.clock.now(), cost_per_lot=2 * COMMISSION) for s in symbols},
+        )
+
     def unsettled_entries(self, account_ref: str, *, as_of: datetime) -> UnsettledEntries:
         self.hook("unsettled_entries")
         known = [
@@ -462,9 +482,9 @@ class Path:
         self.hook("register")
         return self.store.reading()
 
-    def record(self, entries: Any, state: MandateLedgerState) -> None:
+    def record(self, entries: Any, state: MandateLedgerState, *, after: datetime | None) -> None:
         self.hook("record")
-        self.store.record(entries, state)
+        self.store.record(entries, state, after=after)
 
 
 STEPS = (
@@ -478,6 +498,9 @@ STEPS = (
     "availability",
 )
 """Toutes les lectures et l'écriture d'un jugement ; un test vérifie que la liste est complète."""
+
+REFRESH_STEPS = ("broker_facts", "register_facts", "register", "record")
+"""Les mêmes, pour une mise à jour du registre sans intention."""
 
 
 def _resting(order: Any) -> RestingOrder:

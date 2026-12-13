@@ -9,15 +9,15 @@ from typing import Any
 
 import pytest
 
-from tests.control_path_support import STEPS, Path, PathSettings, path_mandate
-from tests.control_service_support import D
+from tests.control_path_support import REFRESH_STEPS, STEPS, Path, PathSettings, path_mandate
+from tests.control_service_support import A, D
 from tests.fake_broker_support import GOLD, START
 from traderia.control.commands import CommandRefusedError
 from traderia.control.compliance import rules as compliance_rules
 from traderia.control.exits import ExitStep
 from traderia.control.risk import rules as risk_rules
 from traderia.control.risk.engine import RiskInputCode
-from traderia.control_service.outcomes import Judged, NotJudged, NotJudgedCode
+from traderia.control_service.outcomes import Judged, NotJudged, NotJudgedCode, Refreshed
 from traderia.core.contracts import LedgerEntryKind, LossBudget, OrderType, RiskDecisionStatus, Side
 from traderia.core.contracts.enums import CommandStatus, ComplianceStatus
 from traderia.cycles.deals import DealCode
@@ -243,3 +243,21 @@ def test_the_bench_sees_every_step_of_a_judgement() -> None:
     path.hook = seen.append
     agree(path)
     assert tuple(seen) == STEPS
+
+
+def test_the_bench_sees_every_step_of_a_refresh() -> None:
+    path = Path()
+    seen: list[str] = []
+    path.hook = seen.append
+    assert isinstance(path.refresher.refresh(A), Refreshed)
+    assert tuple(seen) == REFRESH_STEPS
+
+
+def test_the_register_follows_the_broker_without_any_intent() -> None:
+    path = Path()
+    path.enter()
+    for bid in ("2000.50", "2001.30", "1999.40", "1998.00"):  # le dernier passe le stop
+        path.quote(bid, after=60)
+        assert isinstance(path.refresher.refresh(A), Refreshed)
+        assert path.state.equity == path.broker.account_info().equity
+    assert path.broker.positions() == () and path.state.cycle_realized_pnl < 0
