@@ -38,6 +38,7 @@ from traderia.lab.backtest import (
 )
 from traderia.lab.backtest.costs import REALISTIC
 from traderia.lab.backtest.engine import BacktestEngine
+from traderia.lab.backtest.runner import run_config
 from traderia.lab.data import generate_bars
 from traderia.lab.data.simulated import SimulationParameters, VolatilityRegime
 from traderia.lab.registry import (
@@ -182,6 +183,20 @@ def test_a_trapped_future_changes_no_earlier_decision() -> None:
     assert seen(rising) == seen(trapped)
 
 
+@pytest.mark.parametrize(("minute", "change_hour", "hours"), [(HOUR_21, 21, 23), (23 * 60, 22, 25)])
+def test_a_change_exactly_on_a_day_boundary_cuts_no_stub(minute: int, change_hour: int, hours: int) -> None:
+    """Le changement tombe pile sur un début de journée, nouveau (21 h) ou ancien (22 h) : ni journée en trop, ni barre
+    rangée dans la veille."""
+    since = datetime(2026, 3, 29, change_hour, tzinfo=UTC)
+    series = aggregate(BarSeries(around(since)), "D1", server_day((ALWAYS, HOUR_22), (since, minute)))
+    opened = datetime(2026, 3, 28, 22, tzinfo=UTC)
+    index = [b.open_time_utc for b in series.bars].index(opened)
+    assert series.bars[index].tick_volume == 10 * hours
+    assert series.bars[index + 1].open_time_utc == opened + timedelta(hours=hours)
+    assert series.bars[index + 1].tick_volume == 240
+    assert series.available[index] == opened + timedelta(hours=max(hours, 24))
+
+
 # --- l'objet ----------------------------------------------------------------------------------------------------------
 
 
@@ -245,6 +260,7 @@ def test_the_suffix_is_written_only_for_another_day() -> None:
         f"{BASE} Server-Day {OTHER}",
         f"{BASE} server-day: {OTHER}",
         f"{BASE} server-day={OTHER}",
+        f"{BASE} server-day={OTHER} server-day {OTHER}",
         f"{BASE} server_day {OTHER}",
         f"{BASE} server-day {OTHER[:-1]}",
         f"{BASE} server-day {OTHER.upper()}",
@@ -352,6 +368,14 @@ def test_a_backtest_on_another_day_says_so_and_differs(tmp_path: Path) -> None:
     assert (result_server_day(ours.result), result_server_day(default.result)) == (day.label, "utc-midnight")
     assert ours.outcomes["REALISTIC"].trades != default.outcomes["REALISTIC"].trades
     assert config(ours.result) != config(default.result)
+
+
+def test_the_reproducibility_configuration_names_the_day(tmp_path: Path) -> None:
+    lab = Lab(tmp_path, bars=400)
+    day = lab.day()
+    ours, default = (run_config(lab.daily(d), ALWAYS, SPRING) for d in (day, UTC_MIDNIGHT))
+    assert (ours["server_day"], ours["engine_version"]) == (day.label, "1.1.0")
+    assert "server_day" not in default and default["engine_version"] == "1.0.0"
 
 
 def config(result: ExperimentResult) -> str:

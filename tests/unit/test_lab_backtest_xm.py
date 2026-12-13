@@ -462,6 +462,9 @@ def test_daily_bars_on_an_unmeasured_server_day_never_conclude_on_markets(
         concluding = result.model_copy(update={"decision": decision})
         assert any("jour du serveur" in reason for reason in conclusion_refusals(concluding))
         assert not has_evidence_prudence(concluding)
+        for value in (None, "false", 0, 1):  # seule la valeur « vrai », ou l'absence de la clé, vaut une mesure
+            metrics = {**concluding.metrics, "server_day_measured": value}
+            assert conclusion_refusals(concluding.model_copy(update={"metrics": metrics}))
     assert conclusion_refusals(result) == []  # exploratoire : il s'enregistre
 
 
@@ -487,17 +490,23 @@ def test_a_measured_day_refuses_a_swap_at_another_hour(tmp_path: Path) -> None:
             run(daily_request(descriptor, day))
     assert recorder.runs == []
     later = (changing[0], DayStart(since=descriptor.period_end + timedelta(days=7, hours=1), utc_minute=1260))
-    run(daily_request(descriptor, fictitious_day(starts=later)))  # changement hors de la fenêtre lue
+    earlier = (
+        DayStart(since=MONDAY - timedelta(days=30), utc_minute=1260),
+        DayStart(since=MONDAY - timedelta(hours=23), utc_minute=1320),
+    )
+    for starts in (later, earlier):  # changement hors de la fenêtre lue, après puis avant elle
+        run(daily_request(descriptor, fictitious_day(starts=starts)))
     declared_day = fictitious_day(1260, "DECLARED_ASSUMPTION")
     written = run(daily_request(descriptor, declared_day)).result.metrics["server_day"]
     assert isinstance(written, dict)
     assert written["rollover_disagreements"] == ["XAUUSD : swap à 1320, journée à 1260 (minutes UTC)"]
 
 
-@pytest.mark.parametrize("trend", ["D1", "H1"])
+@pytest.mark.parametrize(("trend", "baseline"), [("D1", None), ("H1", None), ("H1", "H1"), ("H1", "D1")])
 def test_a_walk_forward_carries_the_unmeasured_day_to_its_market_evidence(
-    tmp_path: Path, trend: Literal["D1", "H1"]
+    tmp_path: Path, trend: Literal["D1", "H1"], baseline: Literal["D1", "H1"] | None
 ) -> None:
+    """Le témoin compte aussi : la stratégie est jugée contre lui."""
     registered = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
     descriptor, recorder, _ = xm_lab(tmp_path)
     request = daily_request(descriptor, None)
@@ -515,6 +524,9 @@ def test_a_walk_forward_carries_the_unmeasured_day_to_its_market_evidence(
             scheme=WalkForwardScheme(
                 mode="ANCHORED", train_trading_days=8, test_trading_days=5, embargo_trading_days=1
             ),
+            baseline_factory=None
+            if baseline is None
+            else lambda seed: BreakoutWitness(seed, dataclasses.replace(DAILY, trend_timeframe=baseline)),
         ),
         recorder=recorder,
         catalog=recorder.catalog,
@@ -522,7 +534,7 @@ def test_a_walk_forward_carries_the_unmeasured_day_to_its_market_evidence(
         repository=repository_root(),
         bound=load_validation_config().for_registration(registered),
     )
-    unmeasured = trend == "D1"
+    unmeasured = "D1" in (trend, baseline)
     assert report.result.metrics.get("server_day_measured") is (False if unmeasured else None)
     evidence = market_evidence(report, configurations_tested=1, pbo=None, deflated_sharpe=None)
     assert evidence.server_day_measured is not unmeasured
