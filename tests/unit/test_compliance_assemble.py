@@ -7,12 +7,12 @@ import dataclasses
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
-from uuid import uuid4
 
 import pytest
 from structlog.testing import capture_logs
 
 from tests.factories import NOW, intent
+from tests.factories import account as snapshot
 from tests.unit.test_compliance_rules import POLICY, XAU, FakeBudget, position, risk
 from tests.unit.test_risk_rules import tick
 from traderia.control.compliance import rules
@@ -24,7 +24,7 @@ from traderia.control.compliance.assemble import (
 )
 from traderia.control.compliance.engine import ComplianceContext, ComplianceEngine
 from traderia.control.compliance.ports import BudgetAvailability
-from traderia.core.contracts import AccountSnapshot, ComplianceStatus, DataOrigin, Side, TradeIntent, TradingMode
+from traderia.core.contracts import ComplianceStatus, DataOrigin, Side, TradeIntent, TradingMode
 
 pytestmark = pytest.mark.unit
 
@@ -32,34 +32,6 @@ A, B = "xm-demo-a", "xm-demo-b"
 LIMITS = AssemblyLimits(account_max_age_seconds=5, spec_max_age_seconds=60, clock_skew_seconds=2)
 WINDOW = timedelta(seconds=POLICY.duplicate_intent_window_seconds)
 FULL = BudgetAvailability(remaining={"system:TRADE": 60}, next_free_at=None)
-
-
-def snapshot(**over: Any) -> AccountSnapshot:
-    base: dict[str, Any] = dict(
-        snapshot_id=uuid4(),
-        captured_at=NOW,
-        server_time=NOW,
-        account_ref=A,
-        mode=TradingMode.DEMO,
-        trade_mode_raw=0,
-        trade_mode_reported="DEMO",
-        margin_mode_raw=2,
-        margin_mode="RETAIL_HEDGING",
-        login=12345678,
-        server="Demo-Server-Test",
-        currency="USD",
-        leverage=100,
-        balance=Decimal("100"),
-        equity=Decimal("100"),
-        margin=Decimal("0"),
-        free_margin=Decimal("100"),
-        trade_allowed=True,
-        trade_expert=True,
-        terminal_trade_allowed=True,
-        terminal_connected=True,
-        data_origin=DataOrigin.SIMULATED,
-    )
-    return AccountSnapshot.model_validate({**base, **over})
 
 
 def history(*intents: TradeIntent, **over: Any) -> IntentHistory:
@@ -140,20 +112,22 @@ def test_a_foreign_price_counts_as_absent(change: dict[str, Any]) -> None:
     assert rules.RULE_STOPS_LEVEL in failed(i, ctx)
 
 
-ACCOUNT_CHANGES: list[dict[str, Any]] = [
-    {"account_ref": B},
-    {"mode": TradingMode.REAL},
-    {"data_origin": DataOrigin.EXTERNAL_HISTORICAL},
-    {"captured_at": NOW - timedelta(seconds=6)},
-    {"captured_at": NOW + timedelta(seconds=3)},
-    {"terminal_connected": False},
+ACCOUNT_CHANGES: list[tuple[dict[str, Any], str]] = [
+    ({"account_ref": B}, "FOREIGN"),
+    ({"mode": TradingMode.REAL}, "FOREIGN"),
+    ({"data_origin": DataOrigin.EXTERNAL_HISTORICAL}, "FOREIGN"),
+    ({"captured_at": NOW - timedelta(seconds=6)}, "STALE"),
+    ({"captured_at": NOW + timedelta(seconds=3)}, "STALE"),
+    ({"terminal_connected": False}, "BLOCKED"),
 ]
 
 
-@pytest.mark.parametrize("change", ACCOUNT_CHANGES)
-def test_a_foreign_stale_or_blocked_account_leaves_its_positions_unknown(change: dict[str, Any]) -> None:
+@pytest.mark.parametrize(("change", "code"), ACCOUNT_CHANGES)
+def test_a_foreign_stale_or_blocked_account_leaves_its_positions_unknown(change: dict[str, Any], code: str) -> None:
     i = intent()
-    ctx = build(i, account=snapshot().model_copy(update=change))
+    with capture_logs() as logs:
+        ctx = build(i, account=snapshot().model_copy(update=change))
+    assert [entry["code"] for entry in logs] == [code]
     assert ctx.positions is None
     assert failed(i, ctx) >= {rules.RULE_AVERAGING_DOWN, rules.RULE_SAME_ACCOUNT_HEDGING}
 
