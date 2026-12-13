@@ -118,5 +118,5 @@ Limites connues :
   l'état ne peut être lu.
 - Les fixtures de la 3.3 sont fictives de bout en bout : elles ne viennent pas de résultats de la 2.4. La publication
   depuis des résultats enregistrés reste couverte par `tests/integration/test_lab_visibility.py`.
-- La dépendance de `traderia.strategies` au seul noyau est vérifiée par un test unitaire ; un contrat `import-linter`
-  dédié serait à ajouter dans `pyproject.toml`, fichier commun, avec l'accord de la coordination.
+- `traderia.strategies` ne dépend que du noyau : un test unitaire et, depuis le 2026-12-13, un contrat `import-linter`
+  ajouté avec l'accord de la coordination.
