@@ -91,7 +91,8 @@ def test_a_partial_close_then_a_night_then_the_final_close_stay_in_step() -> Non
     path.quote("2001.00")
     agree(path)
 
-    path.dispatcher().dispatch(path.closing(held, "0.01"))
+    assert path.dispatcher().dispatch(path.closing(held, "0.01")) is CommandStatus.FILLED
+    assert [p.volume for p in path.broker.positions()] == [D("0.01")]
     path.quote("2001.50")
     agree(path)
     path.quote("2001.50", after=86_400)  # une nuit : swap
