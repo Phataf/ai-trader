@@ -563,9 +563,9 @@ BAD: list[tuple[Change, str]] = [
     (_spec(server="Other-Demo"), "SPEC_FOREIGN"),
     (_tick(symbol="OTHER"), "PRICE_FOREIGN"),
     (_tick(account_ref="xm-demo-b"), "PRICE_FOREIGN"),
-    (_spec(data_origin=DataOrigin.XM_DEMO), "NOT_SIMULATED"),
-    (_tick(data_origin=DataOrigin.XM_DEMO), "NOT_SIMULATED"),
-    (lambda r: dataclasses.replace(r, data_origin=DataOrigin.XM_DEMO), "NOT_SIMULATED"),
+    (_spec(data_origin=DataOrigin.EXTERNAL_HISTORICAL), "NOT_SIMULATED"),
+    (_tick(data_origin=DataOrigin.EXTERNAL_HISTORICAL), "NOT_SIMULATED"),
+    (lambda r: dataclasses.replace(r, data_origin=DataOrigin.EXTERNAL_HISTORICAL), "NOT_SIMULATED"),
 ]
 
 
@@ -658,7 +658,10 @@ def test_unread_positions_or_orders_are_not_an_empty_list(bench: Bench) -> None:
 def test_even_a_cancellation_is_refused_outside_simulation(bench: Bench) -> None:
     sent(bench, bench.prepare(pending(BUY, OrderType.LIMIT, "1.07900")))
     (order,) = bench.broker.open_orders()
-    assert code(lambda: bench.prepare(cancelling(order.ticket), data_origin=DataOrigin.XM_DEMO)) == "NOT_SIMULATED"
+    assert (
+        code(lambda: bench.prepare(cancelling(order.ticket), data_origin=DataOrigin.EXTERNAL_HISTORICAL))
+        == "NOT_SIMULATED"
+    )
 
 
 def test_the_refusal_names_no_account(bench: Bench) -> None:
