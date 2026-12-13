@@ -17,17 +17,22 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
-from tests.factories import account
+from tests.factories import NOW as FACTORY_NOW
+from tests.factories import account, mandate
 from tests.pg_support import PgTestDatabase
 from traderia.api import read as api_read
 from traderia.api.accounts import DeclaredAccounts
 from traderia.api.schemas import Availability, ChainState
 from traderia.api.views import Assembler
+from traderia.control.registry import mandate_registry
 from traderia.core.ports import FixedClock
 from traderia.core.provenance import EnvironmentKind
+from traderia.core.signing import seal
+from traderia.storage.chained_log import GENESIS, record_hash
 from traderia.storage.db import migrate
 from traderia.storage.db import roles as r
 from traderia.storage.db.environment import check_startup
@@ -38,6 +43,7 @@ pytestmark = pytest.mark.integration
 
 NOW = datetime(2026, 12, 13, 9, 0, tzinfo=UTC)
 REVISION, PREVIOUS = "0015", "0011"
+MANDATES = "control.mandates"
 TABLES = (
     *(f"tia.{t}" for t in (*r.ALL_TABLES, "environment", *r.MODEL_TABLES, *r.BUDGET_TABLES)),
     *(f"lab.{t}" for t in (*r.LAB_REGISTRY_TABLES, *r.LAB_VISIBILITY_TABLES)),
@@ -300,7 +306,103 @@ def test_the_view_is_owned_protected_and_closed_to_the_others(db: PgTestDatabase
             assert refusal(db.as_role(role), f"SELECT count(*) FROM {view}") == "42501"  # noqa: S608 - constante
 
 
-# --- 4. l'API sous tia_ui -------------------------------------------------------------------------------------------
+# --- 4. registre des documents : aucun corps inattendu, même posé en SQL ---------------------------------------------
+
+
+def register_mandate(base: PgTestDatabase) -> None:
+    owner = Ed25519PrivateKey.generate()
+    registry = mandate_registry(PgChainedStream(base.as_role("tia_control"), "document_registry", MANDATES))
+    envelope = seal(mandate(), owner, "owner-2026", FACTORY_NOW - timedelta(hours=1))
+    registry.register(envelope, {"owner-2026": owner.public_key()}, now=FACTORY_NOW)
+
+
+def append_raw(base: PgTestDatabase, stream: str, body_json: str) -> None:
+    """Insertion SQL d'administrateur, chaînée correctement, que ni le registre ni le typage ne voient."""
+    with base.engine.begin() as connection:
+        head = connection.execute(
+            text("SELECT seq, hash FROM tia.document_registry WHERE stream = :s ORDER BY seq DESC LIMIT 1"),
+            {"s": stream},
+        ).one_or_none()
+        seq, prev = (0, GENESIS) if head is None else (head.seq + 1, head.hash)
+        connection.execute(
+            text(
+                "INSERT INTO tia.document_registry (stream, seq, prev_hash, hash, body_json) "
+                "VALUES (:s, :q, :p, :h, :b)"
+            ),
+            {"s": stream, "q": seq, "p": prev, "h": record_hash(seq, prev, json.loads(body_json)), "b": body_json},
+        )
+
+
+def registry_state(base: PgTestDatabase) -> dict[str, ChainState | None]:
+    api = Assembler(
+        api_read.PgReadRepository(base.as_role(r.UI_ROLE)),
+        FixedClock(NOW),
+        lambda: DeclaredAccounts(Availability.NOT_DEPLOYED),
+    )
+    return {c.stream: c.state for c in api.integrity().chains if c.table == "document_registry"}
+
+
+def visible_registry(base: PgTestDatabase) -> list[dict[str, Any]]:
+    sql = f"SELECT * FROM tia.{r.UI_REGISTRY_VIEW} ORDER BY stream, seq"  # noqa: S608 - constante
+    with base.as_role(r.UI_ROLE).connect() as connection:
+        return [dict(row) for row in connection.execute(text(sql)).mappings()]
+
+
+def test_a_signed_mandate_is_still_verified_independently(pg_db: PgTestDatabase) -> None:
+    with pg_db.child(kind=EnvironmentKind.SIMULATION) as base:
+        register_mandate(base)
+        assert registry_state(base) == {MANDATES: ChainState.VERIFIED}
+        with base.engine.begin() as connection:  # altération d'administrateur qui garde une forme admise
+            connection.execute(text("SET LOCAL session_replication_role = replica"))
+            connection.execute(
+                text("UPDATE tia.document_registry SET body_json = replace(body_json, :a, :b) WHERE stream = :s"),
+                {"a": '"max_positions":2', "b": '"max_positions":9', "s": MANDATES},
+            )
+        assert registry_state(base) == {MANDATES: ChainState.BROKEN}
+
+
+_UNLOCK = {"expected_login": 87654321, "expected_server": "Fictif-Serveur-7", "doc_type": "RealUnlockDocument"}
+
+
+@pytest.mark.parametrize(
+    "body_json",
+    [
+        json.dumps({"doc_type": "RealUnlockDocument", "envelope": {"doc_type": "RealUnlockDocument"}, "x": _UNLOCK}),
+        json.dumps({"doc_type": "Mandate", "envelope": {"doc_type": "Mandate", "payload": _UNLOCK}}),
+        json.dumps({"doc_type": "Mandate", "envelope": {"doc_type": "RealUnlockDocument"}, "doc_id": "87654321"}),
+        json.dumps({"doc_type": "Mandate", "envelope": {"doc_type": "Mandate"}, "kind": "login 87654321"}),
+        json.dumps({"doc_type": "Mandate", "envelope": {"doc_type": "Mandate"}, "reports": [[{"login": 87654321}]]}),
+        json.dumps({"doc_type": "Mandate", "envelope": {"doc_type": "Mandate"}, "87654321": True}),
+        json.dumps({"doc_type": "Mandate", "doc_id": "87654321"}),
+        json.dumps({"doc_id": "87654321"}),
+        json.dumps({"doc_type": "Mandate", "envelope": {"doc_type": "Mandate"}, "kind": "87654321" * 17}),
+    ],
+)
+def test_an_unexpected_registry_body_never_reaches_the_ui(pg_db: PgTestDatabase, body_json: str) -> None:
+    with pg_db.child(kind=EnvironmentKind.SIMULATION) as base:
+        register_mandate(base)
+        append_raw(base, MANDATES, body_json)
+        rows = visible_registry(base)
+        assert [row["body_json"] is None for row in rows] == [False, True]
+        assert "87654321" not in repr(rows)
+        assert "Fictif-Serveur" not in repr(rows)
+        assert registry_state(base) == {MANDATES: ChainState.WITHHELD}  # jamais « vérifiée »
+
+
+def test_a_duplicate_key_or_an_unexpected_stream_name_never_reaches_the_ui(pg_db: PgTestDatabase) -> None:
+    with pg_db.child(kind=EnvironmentKind.SIMULATION) as base:
+        valid = '"doc_type":"Mandate","envelope":{"doc_type":"Mandate"}'
+        append_raw(base, MANDATES, '{"version":87654321,"version":1,' + valid + "}")
+        append_raw(base, "login-87654321", "{" + valid + "}")
+        rows = visible_registry(base)
+        assert "87654321" not in repr([{k: v for k, v in row.items() if "hash" not in k} for row in rows])
+        assert registry_state(base) == {
+            MANDATES: ChainState.VERIFIED,
+            r.UI_REGISTRY_UNEXPECTED_STREAM: ChainState.WITHHELD,
+        }
+
+
+# --- 5. l'API sous tia_ui -------------------------------------------------------------------------------------------
 
 
 def test_the_api_reads_its_four_responses_and_detects_a_broken_chain(pg_db: PgTestDatabase) -> None:
@@ -309,7 +411,7 @@ def test_the_api_reads_its_four_responses_and_detects_a_broken_chain(pg_db: PgTe
         snapshot = account(captured_at=NOW, server_time=NOW)
         assert check_startup(ui, snapshot.data_origin) is EnvironmentKind.SIMULATION
         ContractStore(base.as_role("tia_exec")).put(snapshot)
-        stream = PgChainedStream(base.as_role("tia_control"), "document_registry", "control.test")
+        stream = PgChainedStream(base.as_role("tia_control"), "audit_events", "control.test")
         for _ in range(3):
             stream.append(lambda records: {"n": len(records)})
         api = Assembler(
@@ -329,13 +431,13 @@ def test_the_api_reads_its_four_responses_and_detects_a_broken_chain(pg_db: PgTe
         with base.engine.begin() as connection:  # altération d'administrateur, déclencheurs suspendus
             connection.execute(text("SET LOCAL session_replication_role = replica"))
             connection.execute(
-                text("UPDATE tia.document_registry SET body_json = :b WHERE stream = 'control.test' AND seq = 1"),
+                text("UPDATE tia.audit_events SET body_json = :b WHERE stream = 'control.test' AND seq = 1"),
                 {"b": '{"n":9}'},
             )
         assert state() is ChainState.BROKEN
 
 
-# --- 5. migration ---------------------------------------------------------------------------------------------------
+# --- 6. migration ---------------------------------------------------------------------------------------------------
 
 
 def test_down_restores_the_previous_rights_and_up_reduces_them_again(pg_db: PgTestDatabase) -> None:

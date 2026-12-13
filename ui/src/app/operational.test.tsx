@@ -302,6 +302,29 @@ describe("operational overview", () => {
     expect(within(priorities).getByText(/Chaîne tia\.audit_events non démontrée/)).toBeTruthy();
   });
 
+  it("shows a withheld or broken chain by its own state, as the API sends it", async () => {
+    const body = integrity();
+    const [chain] = body.chains;
+    if (!chain) throw new Error("sample without chain");
+    serve({
+      ...healthy(),
+      integrity: {
+        ...body,
+        chains: [
+          { ...chain, table: "document_registry", availability: "UNKNOWN", state: "WITHHELD" },
+          { ...chain, availability: "UNKNOWN", state: "BROKEN" },
+        ],
+      },
+    });
+    await overview();
+    const chains = await screen.findByRole("region", { name: "Intégrité des journaux" }, { timeout: 5000 });
+    await within(chains).findByText("Contenu inattendu retenu : non démontrée");
+    expect(within(chains).getByText("Rompue")).toBeTruthy();
+    expect(within(chains).queryByText("Vérifiée")).toBeNull();
+    const priorities = screen.getByRole("region", { name: "À surveiller en premier" });
+    expect(within(priorities).getByText(/document inattendu est retenu/)).toBeTruthy();
+  });
+
   it("offers no emergency-stop command", async () => {
     serve(healthy());
     await overview();

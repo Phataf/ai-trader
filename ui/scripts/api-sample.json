@@ -145,7 +145,7 @@
         "records": 6,
         "head_recorded_at": "2026-12-07T09:02:00Z",
         "source": {
-          "name": "tia.document_registry",
+          "name": "tia.document_registry_redacted",
           "data_origin": null
         }
       },

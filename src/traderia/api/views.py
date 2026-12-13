@@ -296,13 +296,18 @@ def _reported(status: str) -> ReportedStatus:
 
 
 def verify_chain(rows: Sequence[r.ChainRow], count: int) -> ChainState:  # noqa: PLR0911 - un refus par écart
-    """Recalcule les empreintes et le chaînage d'un flux complet, comme ``traderia.storage.db.streams``."""
+    """Recalcule les empreintes et le chaînage d'un flux complet, comme ``traderia.storage.db.streams``. Un corps retenu
+    par la base garde son chaînage vérifié, mais son empreinte ne se recalcule pas : flux jamais « vérifié »."""
     if len(rows) != count:
         return ChainState.BROKEN
-    prev = GENESIS
+    prev, withheld = GENESIS, False
     for position, row in enumerate(rows):
         if row.seq != position or row.prev_hash != prev:
             return ChainState.BROKEN
+        prev = row.hash
+        if row.body_json is None:
+            withheld = True
+            continue
         try:
             body = json.loads(row.body_json)
         except ValueError:
@@ -314,8 +319,7 @@ def verify_chain(rows: Sequence[r.ChainRow], count: int) -> ChainState:  # noqa:
                 return ChainState.BROKEN
         except CanonicalizationError:
             return ChainState.BROKEN
-        prev = row.hash
-    return ChainState.VERIFIED
+    return ChainState.WITHHELD if withheld else ChainState.VERIFIED
 
 
 def _chain_view(stream: r.ChainStream) -> ChainView:
@@ -327,7 +331,7 @@ def _chain_view(stream: r.ChainStream) -> ChainView:
         state=state,
         records=stream.count,
         head_recorded_at=stream.head_recorded_at,
-        source=Source(name=f"tia.{stream.table}"),
+        source=Source(name=f"tia.{r.CHAIN_RELATIONS[stream.table]}"),
     )
 
 

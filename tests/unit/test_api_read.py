@@ -166,6 +166,15 @@ def test_chain_verification_detects_tampering_gaps_and_reordering() -> None:
     assert verify_chain(rows[:3], 4) is ChainState.BROKEN  # ligne supprimée en fin de flux
 
 
+def test_a_withheld_body_is_never_verified_and_still_checks_the_links() -> None:
+    rows = _chain(4)
+    withheld = [*rows[:2], replace(rows[2], body_json=None), rows[3]]
+    assert verify_chain(withheld, 4) is ChainState.WITHHELD
+    assert verify_chain([*withheld[:3], replace(rows[3], prev_hash="f" * 64)], 4) is ChainState.BROKEN
+    edited = replace(rows[3], body_json='{"kind":"edited","n":3}')
+    assert verify_chain([*withheld[:3], edited], 4) is ChainState.BROKEN  # une rupture prime sur un corps retenu
+
+
 def test_integrity_states_without_any_invented_value() -> None:
     long_stream = r.ChainStream("audit_events", "long", 50_000, None, NOW)
     good = r.ChainStream("checkpoint_log", "audit", 4, tuple(_chain(4)), NOW - timedelta(minutes=1))

@@ -1,19 +1,23 @@
 """Droits de ``tia_ui`` réduits aux dix objets que l'API lit (chantier 4, décision du propriétaire du 2026-12-12 ;
 DDL acceptée par la coordination, docs/ui/proposition-droits-tia-ui.md).
 
-- **Tout est retiré, puis dix objets sont accordés** : huit tables, colonne par colonne (``roles.UI_COLUMN_GRANTS``), et
-  deux vues (``roles.UI_VIEW_COLUMNS``). Ni commande, ni intention, ni file brute, ni bail, ni certificat, ni schéma
+- **Tout est retiré, puis dix objets sont accordés** : sept tables, colonne par colonne (``roles.UI_COLUMN_GRANTS``), et
+  trois vues (``roles.UI_VIEW_COLUMNS``). Ni commande, ni intention, ni file brute, ni bail, ni certificat, ni schéma
   ``lab``, ni fonction, ni séquence, ni écriture.
 - **Vue ``tia.account_snapshot_latest``** : dernière photographie de chaque compte, réduite aux champs affichables. Le
   numéro de compte, le serveur, le levier et le détail des positions restent dans la table, que ``tia_ui`` ne lit plus.
   Chaque champ est converti en nombre, booléen ou instant, ou pris dans une liste fermée ; une valeur inattendue devient
   NULL. ``pg_input_is_valid`` (PostgreSQL 16) évite qu'une charge illisible rende tous les comptes indisponibles.
   Vue aux droits de ``tia_owner`` (``security_invoker`` absent), avec ``security_barrier`` ; aucun ``now()``.
+- **Vue ``tia.document_registry_redacted``** : mêmes colonnes que le registre. Un corps inattendu (type de document, clé
+  ou texte libre inconnus, même insérés en SQL par un administrateur) est rendu NULL : l'API ne peut plus recalculer
+  cette empreinte et le dit. Le corps rendu est ``body`` (``jsonb``) et non le texte : une clé en double y disparaîtrait
+  sinon de la vérification. L'empreinte, calculée sur la forme canonique, n'en dépend pas.
 - **Garde finale** : les droits effectifs (hérités de ``PUBLIC`` ou d'un autre rôle compris) sont comparés à la liste
   exacte, colonne par colonne, dans les deux sens. Le moindre écart annule toute la migration.
 - **Réglages du rôle** dans cette base seulement : transactions en lecture seule et délais (``UI_ROLE_SETTINGS``).
-- **Risque résiduel accepté** : ``body_json`` des quatre journaux chaînés reste lisible, sans quoi l'API ne pourrait
-  plus recalculer les empreintes.
+- **Risque résiduel accepté** : ``body_json`` des trois autres journaux chaînés reste lisible en entier, sans quoi l'API
+  ne pourrait plus recalculer les empreintes.
 - **Descente** : rend les droits de la révision précédente, donc rouvre les accès retirés. Sur une base persistante,
   accord du propriétaire requis.
 
@@ -33,6 +37,7 @@ branch_labels = None
 depends_on = None
 
 VIEW = f"tia.{r.UI_SNAPSHOT_VIEW}"
+REGISTRY = f"tia.{r.UI_REGISTRY_VIEW}"
 
 
 def _amount(name: str) -> str:
@@ -74,6 +79,33 @@ SNAPSHOT_VIEW = f"""CREATE VIEW {VIEW} WITH (security_barrier = true) AS
            CASE WHEN p ->> 'server_time' ~ '{_INSTANT}' AND pg_input_is_valid(p ->> 'server_time', 'timestamptz')
                THEN (p ->> 'server_time')::timestamptz END AS server_time
     FROM document"""  # noqa: S608 - constantes du module roles
+
+
+def _texts(values: tuple[str, ...]) -> str:
+    return ", ".join(f"'{value}'" for value in values)
+
+
+# Tout écart, une valeur absente comprise, donne NULL : ``CASE`` ne retient que « vrai ». ``strict $.**`` parcourt tous
+# les niveaux, racine comprise.
+REGISTRY_VIEW = f"""CREATE VIEW {REGISTRY} WITH (security_barrier = true) AS
+    SELECT CASE WHEN d.stream IN ({_texts(r.UI_REGISTRY_STREAMS)}) THEN d.stream
+                ELSE '{r.UI_REGISTRY_UNEXPECTED_STREAM}' END AS stream,
+           d.seq, d.prev_hash, d.hash,
+           CASE WHEN d.stream IN ({_texts(r.UI_REGISTRY_STREAMS)})
+                 AND jsonb_typeof(d.body) = 'object'
+                 AND d.body ->> 'doc_type' IN ({_texts(r.UI_REGISTRY_DOC_TYPES)})
+                 AND d.body #>> '{{envelope,doc_type}}' = d.body ->> 'doc_type'
+                 AND NOT EXISTS (
+                     SELECT 1 FROM jsonb_path_query(d.body, 'strict $.**') AS n(v)
+                     WHERE CASE jsonb_typeof(n.v)
+                         WHEN 'object' THEN EXISTS (
+                             SELECT 1 FROM jsonb_object_keys(n.v) AS k(name)
+                             WHERE k.name <> ALL (ARRAY[{_texts(r.UI_REGISTRY_KEYS)}]))
+                         WHEN 'string' THEN n.v #>> '{{}}' ~ '\\s' OR length(n.v #>> '{{}}') > {r.UI_REGISTRY_TEXT_MAX}
+                         ELSE false END)
+                THEN d.body::text END AS body_json,
+           d.recorded_at
+    FROM tia.document_registry AS d"""  # noqa: S608 - constantes du module roles
 
 
 def _expected() -> str:
@@ -165,7 +197,8 @@ def upgrade() -> None:
     op.execute(_role_settings("SET"))
     op.execute(f"SET LOCAL ROLE {r.OWNER_ROLE}")
     op.execute(SNAPSHOT_VIEW)
-    op.execute(f"REVOKE ALL ON {VIEW} FROM PUBLIC")
+    op.execute(REGISTRY_VIEW)
+    op.execute(f"REVOKE ALL ON {VIEW}, {REGISTRY} FROM PUBLIC")
     _revoke_everything()
     for table, columns in r.UI_COLUMN_GRANTS.items():
         op.execute(f"GRANT SELECT ({', '.join(columns)}) ON tia.{table} TO {r.UI_ROLE}")
@@ -177,7 +210,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute(f"SET LOCAL ROLE {r.OWNER_ROLE}")
-    op.execute(f"DROP VIEW {VIEW}")
+    op.execute(f"DROP VIEW {VIEW}, {REGISTRY}")
     _revoke_everything()
     for table in (*r.ALL_TABLES, "environment", *r.MODEL_TABLES, r.QUEUE_SUMMARY_VIEW):
         op.execute(f"GRANT SELECT ON tia.{table} TO {r.UI_ROLE}")

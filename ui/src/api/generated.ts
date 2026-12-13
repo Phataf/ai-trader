@@ -55,7 +55,7 @@ export type Records = number | null;
  * This interface was referenced by `ApiIndex`'s JSON-Schema
  * via the `definition` "ChainState".
  */
-export type ChainState = "VERIFIED" | "BROKEN" | "TOO_LONG";
+export type ChainState = "VERIFIED" | "BROKEN" | "TOO_LONG" | "WITHHELD";
 export type Stream = string;
 export type Table = "audit_events" | "document_registry" | "loss_budget_journal" | "checkpoint_log";
 export type Chains = ChainView[];
