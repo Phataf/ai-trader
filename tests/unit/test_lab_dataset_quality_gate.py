@@ -34,6 +34,8 @@ REFUSED: dict[str, tuple[Change, str]] = {
     "autre contenu": (edit(content_sha256="0" * 64), "autre contenu"),
     "autre version": (edit(dataset_version="9.9.9"), "autre contenu"),
     "autre provenance": (edit(data_origin="EXTERNAL_HISTORICAL"), "autre contenu"),
+    "ancien contrôle": (edit(checker_version="1.0.0"), "contrôle ancien, à refaire"),
+    "contrôle inconnu": (edit(checker_version="9.0.0"), "contrôle ancien, à refaire"),
     "FAIL": (edit(verdict="FAIL", findings=[{**FINDING, "severity": "ERROR"}]), "FAIL"),
 }
 

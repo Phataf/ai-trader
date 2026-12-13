@@ -57,12 +57,13 @@ constat donne les dates ; il ne distingue pas une panne d'un jour férié. Limit
 - une panne identique **toutes** les semaines passe pour l'habitude : le jeu seul ne peut pas la montrer. Si quelques
   semaines sont bonnes, elles apparaissent « plus courtes » ;
 - une panne d'une heure au plus, collée au week-end, se confond avec un changement d'heure ;
-- un jeu contrôlé avant la version `1.1.0` garde son ancien rapport : il doit être contrôlé de nouveau.
+- un jeu contrôlé avant la version `1.1.0` garde son ancien rapport : il est refusé tant qu'il n'est
+  pas contrôlé de nouveau.
 
 Verdict : `FAIL` dès une erreur, `WARN` dès un avertissement. Un jeu `FAIL` est enregistré (le constat est une
 connaissance) mais ne sert aucune expérience : `open_run`, passage commun du backtest et du walk-forward (témoin
-aléatoire compris), refuse avant tout effet (`DatasetQualityError`) un rapport absent, illisible, d'un autre contenu ou
-`FAIL`. `WARN` passe. Limite : le rapport est un fichier du catalogue, sans sceau ; une modification à la main qui reste
+aléatoire compris), refuse avant tout effet (`DatasetQualityError`) un rapport absent, illisible, d'un autre contenu,
+d'une autre version du contrôle ou `FAIL`. `WARN` passe. Limite : le rapport est un fichier du catalogue, sans sceau ; une modification à la main qui reste
 cohérente n'est pas détectée.
 
 ## 4. Générateur simulé (`generate_simulated`)
