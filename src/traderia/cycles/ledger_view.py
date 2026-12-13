@@ -71,7 +71,7 @@ def _utc(instant: datetime, what: str) -> None:
         raise LedgerViewError(f"{what} : instant en UTC à fuseau explicite attendu")
 
 
-def _verify_chain(entries: Sequence[LedgerEntry]) -> None:
+def verify_chain(entries: Sequence[LedgerEntry]) -> None:
     previous = GENESIS_HASH
     for position, entry in enumerate(entries):
         if entry.seq != position or entry.prev_hash != previous or chain_hash(entry) != entry.hash:
@@ -105,19 +105,31 @@ def _sizing_capital(trading_capital: Decimal, mandate: Mandate) -> Decimal:
     return min(available, reference * rules.cap_multiple)
 
 
-def _consecutive_losses(entries: Sequence[LedgerEntry]) -> int:
-    """Trades perdants consécutifs les plus récents (résultat net du trade : réalisé et frais du trade)."""
-    nets: dict[UUID, Decimal] = {}
+def _closed_trades(entries: Sequence[LedgerEntry]) -> list[tuple[Decimal, datetime]]:
+    """Résultat net et dernière date de chaque trade qui a au moins un résultat, dans l'ordre de la dernière écriture.
+    Une position ouverte dont seule la commission est payée n'est pas un trade perdant."""
+    nets: dict[UUID, tuple[Decimal, datetime, bool]] = {}
     for entry in entries:
         if entry.trade_id is not None and entry.is_performance:
-            net = nets.pop(entry.trade_id, ZERO) + entry.amount  # réinséré en fin : ordre de la dernière écriture
-            nets[entry.trade_id] = net
+            net, at, closed = nets.pop(entry.trade_id, (ZERO, entry.effective_at, False))  # réinséré en fin
+            closed = closed or entry.effective_kind is K.REALIZED_PNL
+            nets[entry.trade_id] = (net + entry.amount, max(at, entry.effective_at), closed)
+    return [(net, at) for net, at, closed in nets.values() if closed]
+
+
+def _consecutive_losses(entries: Sequence[LedgerEntry]) -> int:
+    """Trades perdants consécutifs les plus récents (résultat net du trade : réalisé et frais du trade)."""
     count = 0
-    for net in reversed(list(nets.values())):
+    for net, _ in reversed(_closed_trades(entries)):
         if net >= ZERO:
             break
         count += 1
     return count
+
+
+def last_loss_at(entries: Sequence[LedgerEntry]) -> datetime | None:
+    """Date du trade perdant le plus récent ; ``None`` s'il n'y en a aucun."""
+    return next((at for net, at in reversed(_closed_trades(entries)) if net < ZERO), None)
 
 
 @dataclass
@@ -187,7 +199,7 @@ def ledger_state(
         raise LedgerViewError("registre vide : le capital d'ouverture manque")
     if snapshot.as_of < window.started_at:
         raise LedgerViewError("instant de l'état antérieur au début du cycle")
-    _verify_chain(entries)
+    verify_chain(entries)
     _check_register(entries, mandate, snapshot.as_of)
     totals = _totals(entries, window)
     unrealized = sum((v.total for v in snapshot.valuations), ZERO)

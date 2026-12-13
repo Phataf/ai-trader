@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from itertools import pairwise
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -58,8 +59,8 @@ ACCOUNT = AccountKey(account_ref="sim-test", login=LOGIN, server=SERVER, currenc
 MANDATE_ID = "m1-demo"
 COMMAND = uuid7()
 OWNERS = {COMMAND: MANDATE_ID}
-WINDOW = CycleWindow("weekly-20270104", 0, START, START + timedelta(days=7))
 OPENED = START + timedelta(minutes=1)
+WINDOW = CycleWindow("weekly-20270104", 0, OPENED, START + timedelta(days=7))
 AS_OF = START + timedelta(hours=12)
 
 
@@ -165,7 +166,7 @@ def refused(code: DealCode, call: Callable[[], object]) -> None:
     assert caught.value.code is code
 
 
-# --- ouverture -------------------------------------------------------------------------------------------------------
+# --- ouverture ------------------------------------------------------------------------------------------------------
 
 
 def test_the_register_opens_with_the_reference_capital_of_the_mandate() -> None:
@@ -180,7 +181,15 @@ def test_a_mandate_that_does_not_cite_the_account_opens_nothing() -> None:
     refused(DealCode.FOREIGN, lambda: opening(account_refs=("xm-demo-b",)))
 
 
-# --- une transaction, ses écritures ----------------------------------------------------------------------------------
+def test_a_register_opened_after_its_first_cycle_started_is_refused() -> None:
+    late = OPENED + timedelta(seconds=1)
+    refused(
+        DealCode.BEFORE_OPENING,
+        lambda: opening_entry(mandate=m(), account=ACCOUNT, window=WINDOW, opened_at=late, recorded_at=late),
+    )
+
+
+# --- une transaction, ses écritures ---------------------------------------------------------------------------------
 
 
 def test_a_round_trip_gives_one_entry_per_family() -> None:
@@ -196,7 +205,7 @@ def test_a_round_trip_gives_one_entry_per_family() -> None:
     assert len({e.trade_id for e in added}) == 1 and added[0].trade_id is not None
     assert [e.seq for e in register] == list(range(6))
     assert all(e.hash == chain_hash(e) for e in register)
-    assert all(b.prev_hash == a.hash for a, b in zip(register, register[1:], strict=False))
+    assert all(b.prev_hash == a.hash for a, b in pairwise(register))
 
 
 def test_a_break_even_exit_still_leaves_its_result() -> None:
@@ -228,7 +237,7 @@ def test_a_flow_before_the_opening_is_reported_not_counted() -> None:
     assert new_entries(read, register=[opening()], mandate=m(), window=WINDOW, recorded_at=AS_OF) == ()
 
 
-# --- exactement une fois ---------------------------------------------------------------------------------------------
+# --- exactement une fois --------------------------------------------------------------------------------------------
 
 
 def test_reading_again_adds_nothing() -> None:
@@ -324,7 +333,7 @@ def test_a_recording_before_the_cycle_is_refused() -> None:
     refused(DealCode.FUTURE, lambda: write([opening()], deal(), stop_out(), window=later))
 
 
-# --- jamais d'omission silencieuse -------------------------------------------------------------------------------------
+# --- jamais d'omission silencieuse ----------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -456,7 +465,7 @@ def test_no_refusal_writes_an_amount_or_an_account() -> None:
     assert str(LOGIN + 1) not in str(caught.value) and "12.34" not in str(caught.value)
 
 
-# --- positions ouvertes : l'historique en retard ne cache pas une perte ----------------------------------------------
+# --- positions ouvertes : l'historique en retard ne cache pas une perte ---------------------------------------------
 
 
 def position(**over: Any) -> PositionState:
@@ -504,7 +513,7 @@ def test_the_open_position_of_another_mandate_is_checked_too() -> None:
     refused(DealCode.HISTORY_INCOMPLETE, lambda: check_positions(read, []))
 
 
-# --- trades du jour, dernière perte ------------------------------------------------------------------------------------
+# --- trades du jour, dernière perte ---------------------------------------------------------------------------------
 
 
 def test_trades_of_the_day_count_positions_opened_today() -> None:
@@ -574,7 +583,7 @@ def state_of(register: list[LedgerEntry]) -> Any:
     )
 
 
-# --- bout en bout sur le faux courtier ---------------------------------------------------------------------------------
+# --- bout en bout sur le faux courtier ------------------------------------------------------------------------------
 
 
 def records(broker: FakeBroker, *, at: datetime, commands: dict[str, UUID]) -> list[DealRecord]:
@@ -655,7 +664,7 @@ def test_a_position_opened_by_hand_on_the_fake_broker_stops_the_register() -> No
     refused(DealCode.UNATTRIBUTED, lambda: book(*deals, as_of=clock.now()))
 
 
-# --- propriété ---------------------------------------------------------------------------------------------------------
+# --- propriété ------------------------------------------------------------------------------------------------------
 
 MONEY = st.decimals(min_value=-20, max_value=20, places=2)
 
