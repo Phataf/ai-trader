@@ -41,6 +41,8 @@ Convention horaire déclarée (`TimeBasis`) : `UTC`, ou heure d'un serveur calé
 | `NON_MONOTONIC` | Avertissement | Horodatages qui reculent dans le fichier |
 | `MISALIGNED` | Erreur | Ouverture non alignée sur l'unité de temps |
 | `GAP` | Information (barres manquantes) ; avertissement au-delà de 120 min | Hors fermeture de fin de semaine |
+| `GAP`, fermeture hebdomadaire | Avertissement, un constat daté par fermeture | Écart de plus d'une heure avec la fermeture habituelle du jeu (contrôle `1.1.0`) |
+| `GAP`, habitude non établie | Information sous 4 fermetures ; avertissement sans majorité | Une panne collée à un week-end ne se voit alors pas, et le rapport le dit |
 | `OUT_OF_SESSION` | Avertissement | Barres un samedi UTC (désactivable pour les cryptomonnaies) |
 | `TIMEZONE` | Avertissement | Moins de 80 % des ouvertures hebdomadaires le dimanche entre 20 h et 23 h UTC |
 | `OUTLIER` | Avertissement | Variation ou amplitude au-delà de 15 écarts robustes |
@@ -48,6 +50,14 @@ Convention horaire déclarée (`TimeBasis`) : `UTC`, ou heure d'un serveur calé
 | `SPREAD_ANOMALY` | Avertissement (nul, extrême) ; information (absent) | Au-delà de 10 fois la médiane |
 | `VOLUME_ANOMALY` | Information | Volume nul, absent ou au-delà de 50 fois la médiane |
 | `COVERAGE` | Avertissement ; erreur sans aucune barre | Période attendue non couverte à 7 jours près |
+
+La fermeture habituelle est la durée, à une heure près, de plus de la moitié des fermetures hebdomadaires du jeu. Le
+constat donne les dates ; il ne distingue pas une panne d'un jour férié. Limites :
+
+- une panne identique **toutes** les semaines passe pour l'habitude : le jeu seul ne peut pas la montrer. Si quelques
+  semaines sont bonnes, elles apparaissent « plus courtes » ;
+- une panne d'une heure au plus, collée au week-end, se confond avec un changement d'heure ;
+- un jeu contrôlé avant la version `1.1.0` garde son ancien rapport : il doit être contrôlé de nouveau.
 
 Verdict : `FAIL` dès une erreur, `WARN` dès un avertissement. Un jeu `FAIL` est enregistré (le constat est une
 connaissance) mais ne sert aucune expérience : `open_run`, passage commun du backtest et du walk-forward (témoin

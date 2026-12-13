@@ -13,10 +13,11 @@ from __future__ import annotations
 from .catalog import DatasetCatalog, DatasetQualityError, IntegrityError, LabDataError
 from .importer import CsvSource, import_mt5_csv
 from .mt5_csv import CsvFormatError, TimeBasis, read_mt5_bars_csv
-from .quality import DEFAULT_THRESHOLDS, QualityThresholds, check_bars
+from .quality import CHECKER_VERSION, DEFAULT_THRESHOLDS, QualityThresholds, check_bars
 from .simulated import GENERATOR_NAME, GENERATOR_VERSION, generate_bars, generate_simulated
 
 __all__ = [
+    "CHECKER_VERSION",
     "DEFAULT_THRESHOLDS",
     "GENERATOR_NAME",
     "GENERATOR_VERSION",
