@@ -82,6 +82,8 @@ Emplacement proposé : `src/traderia/agent/intelligence/`, dans le périmètre d
 | Q5. Régimes du laboratoire | Lacune déclarée tant que le 2.7 n'est pas livré | Coordination |
 | Q6. Dépêches de sens contraire sans chiffre | Limite connue du regroupement ; ne jamais compter une grappe comme confirmation unique d'une thèse | Propriétaire |
 
+Recommandations, effet d'un refus et suite du moteur décisionnel : `docs/intelligence/moteur-decisionnel-plan.md`.
+
 ## 8. Critères d'acceptation proposés
 
 - Aucun fait postérieur à `t`, prouvé par des tests aux bornes.
