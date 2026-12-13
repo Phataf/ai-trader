@@ -67,9 +67,11 @@ from traderia.lab.registry.store import insert_row
 
 pytestmark = pytest.mark.integration
 
-# Horloge des tests : instant d'import, à la seconde. Une expérience est enregistrée à l'heure courante (migration
-# 0010 : registered_at à 5 minutes au plus de recorded_at, posé par la base) ; exécutions et résultats suivent T0.
-T0 = datetime.now(UTC).replace(microsecond=0)
+# Horloge des tests : deux minutes avant l'import. La base refuse un état enregistré avant sa publication :
+# un test qui publie à T0 + 30 s ne doit pas dépendre du temps écoulé depuis l'import. Une expérience est enregistrée à
+# l'heure courante (migration 0010 : registered_at à 5 minutes au plus de recorded_at, posé par la base) ; exécutions et
+# résultats suivent T0.
+T0 = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=2)
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 SHA = "e" * 64
 SEGMENT = (datetime(2025, 6, 1, tzinfo=UTC), datetime(2025, 9, 1, tzinfo=UTC))
