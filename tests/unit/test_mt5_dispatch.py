@@ -51,6 +51,7 @@ def dispatcher(world: World) -> Dispatcher:
         verify=world.verify,
         prepare=world.prepare,
         entry_doubts=world.entry_doubts,
+        stop_move_unknown=world.stop_move_unknown,
         stop_state=world.stop_state,
         clock=world.clock,
     )
@@ -399,6 +400,43 @@ def test_a_reduction_never_asks_about_the_guardian(make: Callable[[], Command]) 
     world.doubts = OSError
     dispatcher(world).dispatch(world.command)
     assert world.sends == 1 and "doubts" not in world.events
+
+
+@pytest.mark.parametrize("unknown", [{555}, OSError])
+def test_a_second_stop_move_waits_for_the_first(unknown: set[int] | type[Exception]) -> None:
+    # deux demandes en vol : la première, en retard, élargirait le stop posé par la seconde
+    world = World(moving_stop())
+    world.unknown_stop_moves = unknown
+    assert dispatcher(world).dispatch(world.command) is S.CANCELLED
+    assert world.sends == 0 and world.reasons[-1].strip()
+
+
+def test_a_stop_move_that_becomes_unknown_during_the_slow_steps_holds_the_next_one() -> None:
+    world = World(moving_stop())
+
+    def first_is_lost() -> None:
+        world.unknown_stop_moves = {555}
+
+    world.on_prepare = first_is_lost
+    assert dispatcher(world).dispatch(world.command) is S.REJECTED
+    assert world.sends == 0
+
+
+def test_the_stop_of_another_position_is_free() -> None:
+    world = World(moving_stop())
+    world.unknown_stop_moves = {556}
+    assert dispatcher(world).dispatch(world.command) is S.SENT
+
+
+@pytest.mark.parametrize("unknown", [{555}, OSError])
+@pytest.mark.parametrize("make", [closing, partial_closing, cancelling])
+def test_an_unknown_stop_move_never_holds_an_exit(
+    make: Callable[[], Command], unknown: set[int] | type[Exception]
+) -> None:
+    world = World(make())
+    world.unknown_stop_moves = unknown
+    dispatcher(world).dispatch(world.command)
+    assert world.sends == 1
 
 
 @pytest.mark.parametrize("make", [entry, closing])

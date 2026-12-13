@@ -1,8 +1,8 @@
 """Issue inconnue d'un stop déplacé ou d'une annulation (jalon 1.7.2).
 
 Une réconciliation cherche des exécutions ; ces deux commandes n'en produisent pas. On relit donc la position ou
-l'ordre. L'état ne dit que ce qui est prouvé : quand la question ne se pose plus, l'entrée cesse de bloquer mais la
-commande reste ``UNKNOWN``. Aucun délai ne décide à la place d'une lecture.
+l'ordre. L'état ne dit que ce qui est prouvé. Si la position a disparu, l'entrée cesse de bloquer mais la commande
+reste ``UNKNOWN``. Aucun délai ne décide à la place d'une lecture.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from tests.dispatch_support import Command, World, cancelling, closing, entry, m
 from tests.factories import NOW
 from tests.mt5_support import AuditTrail
 from traderia.core.contracts import ManagementCommand
-from traderia.core.contracts.enums import CommandStatus, Side
+from traderia.core.contracts.enums import CommandStatus, ManagementAction, Side
 from traderia.core.ids import order_comment, uuid7
 from traderia.core.ports import BrokerOrder, BrokerOrderType, BrokerPosition, FillingPolicy, OrderState, TimePolicy
 from traderia.mt5.dispatch import Dispatcher, TransitionError
@@ -66,9 +66,9 @@ def selling() -> ManagementCommand:
     [
         (moving_stop(), position("4540.00"), S.SENT, True),
         (selling(), position("4560.00", side=Side.SELL), S.SENT, True),
-        # plus serré que demandé : un changement ultérieur a pu cacher celui-ci
-        (moving_stop(), position("4541.00"), S.UNKNOWN, True),
-        (selling(), position("4559.00", side=Side.SELL), S.UNKNOWN, True),
+        # plus serré que demandé : une demande en retard pourrait encore l'élargir jusqu'au niveau demandé
+        (moving_stop(), position("4541.00"), S.UNKNOWN, False),
+        (selling(), position("4559.00", side=Side.SELL), S.UNKNOWN, False),
         # plus large, inchangé ou absent : rien n'est établi
         (moving_stop(), position("4530.10"), S.UNKNOWN, False),
         (moving_stop(), position("4539.99"), S.UNKNOWN, False),
@@ -94,11 +94,9 @@ def test_a_position_that_is_gone_stops_blocking_but_proves_nothing() -> None:
     assert (settlement.status, settlement.closes) == (S.UNKNOWN, True)
 
 
-def test_the_two_closures_without_proof_have_their_own_reasons() -> None:
-    gone = settle_stop_move(moving_stop(), ())
-    tighter = settle_stop_move(moving_stop(), (position("4541.00"),))
-    moved = settle_stop_move(moving_stop(), (position("4540.00"),))
-    assert len({gone.reason, tighter.reason, moved.reason}) == 3
+def test_each_finding_has_its_own_reason() -> None:
+    found = [(), *((position(stop),) for stop in ("4540.00", "4541.00", "4530.10", None))]
+    assert len({settle_stop_move(moving_stop(), positions).reason for positions in found}) == len(found)
 
 
 @pytest.mark.parametrize("make", [closing, cancelling])
@@ -176,15 +174,15 @@ def opened(command: ManagementCommand) -> tuple[OutstandingBook, AuditTrail]:
         window_start=0,
         window_end=60,
     )
-    book.open(command.command_id, query, opened_at=NOW)
+    ticket = command.position_ticket if command.action is ManagementAction.MOVE_STOP else None
+    book.open(command.command_id, query, opened_at=NOW, stop_move_of=ticket)
     return book, audit
 
 
-@pytest.mark.parametrize("found", [(), (position("4541.00"),)])
-def test_a_closure_without_proof_is_audited_as_such(found: tuple[BrokerPosition, ...]) -> None:
+def test_a_closure_without_proof_is_audited_as_such() -> None:
     command = moving_stop()
     book, audit = opened(command)
-    settlement = settle_stop_move(command, found)
+    settlement = settle_stop_move(command, ())
     assert book.apply(command.command_id, settlement)
     assert not book.blocking
     category, action, subject, payload = audit.events[-1]
@@ -200,18 +198,28 @@ def test_a_proven_settlement_is_audited_as_reconciled() -> None:
     assert not book.blocking and audit.events[-1][1] == "order.reconciled"
 
 
-def test_a_looser_stop_blocks_until_the_owner_decides_never_until_a_delay() -> None:
+def test_a_tighter_stop_blocks_then_the_position_disappears() -> None:
+    command = moving_stop()
+    book, audit = opened(command)
+    assert not book.apply(command.command_id, settle_stop_move(command, (position("4541.00"),)))
+    assert book.blocking and audit.events[-1][1] == "order.reconciliation.open"
+    assert book.apply(command.command_id, settle_stop_move(command, ()))
+    assert not book.blocking and audit.events[-1][1] == "order.outcome.no_longer_blocking"
+
+
+@pytest.mark.parametrize("stop", ["4530.10", "4541.00", None])
+def test_an_unproven_stop_blocks_until_the_owner_decides_never_until_a_delay(stop: str | None) -> None:
     command = moving_stop()
     book, _ = opened(command)
     for _ in range(50):
-        assert not book.apply(command.command_id, settle_stop_move(command, (position("4530.10"),)))
+        assert not book.apply(command.command_id, settle_stop_move(command, (position(stop),)))
         assert book.blocking
     book.resolve(
         OwnerResolution(
             command_id=command.command_id,
             status=ReconcileStatus.NOT_EXECUTED,
             order_ticket=None,
-            evidence="stop relu dans le terminal : inchangé",
+            evidence="stop relu dans le terminal",
             decided_by="owner",
             decided_at=NOW + timedelta(days=30),
         )
@@ -249,6 +257,7 @@ def dispatcher(world: World, doubts: Callable[[str], tuple[str, ...]] | None = N
         verify=world.verify,
         prepare=world.prepare,
         entry_doubts=doubts or world.entry_doubts,
+        stop_move_unknown=world.stop_move_unknown,
         stop_state=world.stop_state,
         clock=world.clock,
     )
@@ -282,6 +291,25 @@ def test_a_settlement_applies_only_to_an_unknown_command(status: CommandStatus) 
 def test_a_proven_settlement_always_closes(status: CommandStatus) -> None:
     with pytest.raises(ValueError, match="closes"):
         Settlement(status=status, closes=False, reason="r")
+
+
+# --- un seul déplacement de stop à l'issue inconnue par position -----------------------------------------------------
+
+
+def test_the_register_knows_which_positions_have_an_unknown_stop_move() -> None:
+    command = moving_stop()
+    book, _ = opened(command)
+    assert book.stop_move_unknown(555) and not book.stop_move_unknown(556)
+    book.apply(command.command_id, settle_stop_move(command, (position("4541.00"),)))
+    assert book.stop_move_unknown(555)  # toujours inconnu
+    book.apply(command.command_id, settle_stop_move(command, (position("4540.00"),)))
+    assert not book.stop_move_unknown(555)
+
+
+@pytest.mark.parametrize("unknown", [cancelling(), closing()])
+def test_other_unknown_outcomes_are_not_stop_moves(unknown: ManagementCommand) -> None:
+    book, _ = opened(unknown)
+    assert book.blocking and not book.stop_move_unknown(555)
 
 
 # --- une issue inconnue ne retient jamais une sortie -----------------------------------------------------------------

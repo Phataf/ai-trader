@@ -16,6 +16,7 @@ import pytest
 
 from tests.factories import NOW
 from traderia.control.exits import (
+    RETRY_CEILING,
     CommandReading,
     ExitAdvice,
     ExitDuty,
@@ -84,7 +85,7 @@ def test_repeated_refusals_slow_down_but_never_give_up() -> None:
         delay = next(d for d in range(61) if advise(refused, d, commands=refusals).step is ExitStep.ISSUE)
         assert previous <= delay
         previous = delay
-    assert previous > 1  # un marché fermé n'est pas martelé
+    assert previous == RETRY_CEILING.total_seconds() == 60  # un marché fermé n'est pas martelé
 
 
 def test_waiting_after_a_refusal_says_until_when() -> None:
@@ -138,6 +139,12 @@ def test_only_a_reading_without_the_position_ends_the_duty(status: CommandStatus
     for later, positions in product((2, 45, 86_400), (still_there, None)):
         assert advise(seen, later, positions=positions).step is not ExitStep.DONE
     assert advise(seen, 2, positions=gone).step is ExitStep.DONE
+
+
+def test_an_exit_decided_by_a_strategy_is_not_tracked_yet() -> None:
+    # elle exige une nouvelle intention et de nouvelles décisions à chaque essai : ADR 0039, pas encore approuvé
+    with pytest.raises(ValueError, match="0039"):
+        ExitDuty(account_ref="xm-demo-a", position_ticket=TICKET, reason=ManagementReason.INTENT, commands=())
 
 
 def test_the_last_command_decides() -> None:

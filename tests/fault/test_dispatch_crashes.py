@@ -47,6 +47,7 @@ def run_once(world: World, crash_at: int | None) -> bool:
         verify=world.verify,
         prepare=world.prepare,
         entry_doubts=world.entry_doubts,
+        stop_move_unknown=world.stop_move_unknown,
         stop_state=world.stop_state,
         clock=world.clock,
     )
@@ -169,6 +170,7 @@ def test_the_real_stop_is_seen_even_between_sending_and_the_call(
         verify=world.verify,
         prepare=world.prepare,
         entry_doubts=world.entry_doubts,
+        stop_move_unknown=world.stop_move_unknown,
         stop_state=desk.switch.state,
         clock=desk.clock,
     )

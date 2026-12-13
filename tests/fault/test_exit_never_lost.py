@@ -106,6 +106,7 @@ class Desk:
             verify=world.verify,
             prepare=world.prepare,
             entry_doubts=world.entry_doubts,
+            stop_move_unknown=world.stop_move_unknown,
             stop_state=world.stop_state,
             clock=self.clock,
         )

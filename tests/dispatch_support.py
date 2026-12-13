@@ -114,6 +114,7 @@ class World:
         self.moved_at: datetime = NOW
         self.refusals: tuple[str, ...] = ()  # signature, compte, serveur, mode (toute commande)
         self.doubts: tuple[str, ...] | type[Exception] = ()  # gardien, issues inconnues (entrées)
+        self.unknown_stop_moves: set[int] | type[Exception] = set()  # positions au stop à l'issue inconnue
         self.sends = 0
         self.executed = False
         self.crash_at: int | None = None
@@ -173,6 +174,12 @@ class World:
         if isinstance(self.doubts, tuple):
             return self.doubts
         raise self.doubts("lecture impossible")
+
+    def stop_move_unknown(self, position_ticket: int) -> bool:
+        """Un déplacement de stop précédent, sur cette position, est-il encore à l'issue inconnue ?"""
+        if isinstance(self.unknown_stop_moves, set):
+            return position_ticket in self.unknown_stop_moves
+        raise self.unknown_stop_moves("lecture impossible")
 
     # --- arrêt d'urgence
 
