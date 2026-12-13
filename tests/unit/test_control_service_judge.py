@@ -5,7 +5,7 @@ Les moteurs, les assembleurs et le registre virtuel sont les vrais ; seules les 
 from __future__ import annotations
 
 import dataclasses
-from datetime import timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
@@ -36,19 +36,22 @@ from tests.unit.test_risk_engine import SPEC
 from tests.unit.test_risk_rules import tick
 from traderia.control.compliance import rules as compliance_rules
 from traderia.control.risk import rules as risk_rules
-from traderia.control.risk.engine import RiskInputCode
+from traderia.control.risk.assemble import RiskReadings, risk_context
+from traderia.control.risk.engine import RiskContext, RiskInputCode
 from traderia.control_service.outcomes import Judged, NotJudged, NotJudgedCode, ReadPiece
 from traderia.control_service.unsettled import SignedEntry, unsettled_entries
 from traderia.core.contracts import (
     ComplianceStatus,
     DataOrigin,
+    DealRecord,
     LedgerEntryKind,
     LossBudget,
     ProfitTargets,
     RiskDecisionStatus,
     Side,
+    TradeIntent,
 )
-from traderia.core.contracts.enums import CycleKind, ProfitOption
+from traderia.core.contracts.enums import CycleKind, DealEntry, DealKind, DealReason, ExecutionOrigin, ProfitOption
 from traderia.core.ids import uuid7
 from traderia.cycles.deals import DealCode
 from traderia.cycles.exposure import ExposureCode
@@ -572,6 +575,18 @@ def test_a_loss_budget_reached_by_an_unrealized_loss_stays_locked() -> None:
     assert state is not None and state.loss_budget_exhausted_at == NOW + timedelta(seconds=5)
 
 
+def test_what_closed_cycles_and_targets_left_is_kept() -> None:
+    world = World()
+    decided(world)
+    left: dict[str, Any] = {"unrealized_carried_in": D("3"), "targets_reached_pct": (D(25),)}
+    world.store.states[NOW] = world.store.states[NOW].model_copy(update=left)
+    world.clock.advance(5)
+    decided(world)
+    state = world.store.reading().last_state
+    assert state is not None and state.as_of > NOW
+    assert (state.unrealized_carried_in, state.targets_reached_pct) == (D("3"), (D(25),))
+
+
 def test_the_highest_point_is_kept() -> None:
     world = World()
     decided(world)
@@ -589,6 +604,36 @@ def test_a_lost_state_is_never_replaced_by_a_new_one() -> None:
     world = held_world()
     world.store.states.clear()
     refused(world, N.LEDGER_STATE_LOST)
+
+
+def cash(at: datetime) -> DealRecord:
+    flow: dict[str, Any] = {"kind": DealKind.BALANCE, "kind_raw": 2, "entry": DealEntry.NONE, "position_ticket": None}
+    manual = {"origin": ExecutionOrigin.MANUAL, "reason": DealReason.CLIENT, "reason_raw": 0}
+    nothing = {"symbol": None, "side": None, "volume_lots": D(0), "price": D(0)}
+    return deal(None, **flow, **manual, **nothing, profit=D("10"), at=at)
+
+
+def test_a_lost_state_is_noticed_after_a_deposit_alone() -> None:
+    world = World(deals=(cash(NOW - timedelta(hours=1)),))
+    decided(world)
+    assert kinds(world) == [K.OPENING_CAPITAL, K.MANUAL_DEPOSIT]
+    world.store.states.clear()
+    world.clock.advance(5)
+    refused(world, N.LEDGER_STATE_LOST)
+
+
+def test_a_deal_found_late_for_the_same_reading_waits_for_the_next_one() -> None:
+    """Un état existe déjà à cet instant, avec un autre registre : rien n'est écrit, ni jugé sans être écrit."""
+    world = World()
+    decided(world)
+    world.deals = (cash(NOW - timedelta(hours=1)),)
+    world.account["captured_at"] = NOW
+    refused(world, N.REGISTER_CONFLICT)
+    assert kinds(world) == [K.OPENING_CAPITAL]
+    del world.account["captured_at"]
+    world.clock.advance(5)
+    decided(world)
+    assert kinds(world) == [K.OPENING_CAPITAL, K.MANUAL_DEPOSIT]
 
 
 def test_a_lost_state_is_noticed_even_when_the_position_wrote_no_entry() -> None:
@@ -680,11 +725,58 @@ def test_an_expired_mandate_is_refused_by_its_rule() -> None:
 
 
 def test_the_loss_pause_uses_the_last_loss_of_the_register() -> None:
+    """La perte vient d'être inscrite par ce jugement même : sa date compte déjà."""
     limits = signed().limits.model_copy(update={"pause_after_consecutive_losses": 1})
-    world = World(mandate=signed(limits=limits))
+    for minutes, paused in ((29, True), (31, False)):
+        world = World(mandate=signed(limits=limits))
+        decided(world)
+        world.deals = (deal(world.command), deal(None, profit=D("-2"), at=NOW - timedelta(minutes=minutes)))
+        world.clock.advance(5)
+        assert (risk_rules.RULE_LOSS_PAUSE in failed_rules(decided(world))) is paused
+
+
+def test_a_partial_gain_does_not_break_a_losing_streak() -> None:
+    other = uuid7()
+    world = World()
+    world.over["command_owners"] = {world.command: "m1-demo", other: "m1-demo"}
     decided(world)
-    world.deals = (deal(world.command), deal(None, profit=D("-2"), at=NOW - timedelta(minutes=29)))
+    lost = (
+        deal(other, position_ticket=444, at=NOW - timedelta(hours=3)),
+        deal(None, position_ticket=444, profit=D("-2"), at=NOW - timedelta(hours=2)),
+    )
+    half = deal(None, profit=D("1"), volume_lots=D("0.01"), at=NOW - timedelta(minutes=40))
+    world.deals = (*lost, deal(world.command), half)
+    world.account["positions"] = (position(opened_at=NOW - timedelta(hours=1), volume_lots=D("0.01")),)
     world.clock.advance(5)
-    assert risk_rules.RULE_LOSS_PAUSE in failed_rules(decided(world))
-    world.clock.advance(60)
-    assert risk_rules.RULE_LOSS_PAUSE not in failed_rules(decided(world))
+    decided(world)
+    state = world.store.reading().last_state
+    assert state is not None and state.consecutive_losses == 1
+
+
+def test_the_position_of_another_mandate_adds_its_risk_but_not_its_result() -> None:
+    world = World()
+    world.over["command_owners"] = {world.command: "m2-demo"}
+    world.open(profit=D("-25"))
+    decided(world)
+    state = world.store.reading().last_state
+    assert state is not None and kinds(world) == [K.OPENING_CAPITAL]
+    assert (state.unrealized_pnl, state.open_risk, state.trades_today) == (D(0), D("0.4"), 0)
+
+
+def test_the_stop_out_level_of_the_account_reaches_the_ledger() -> None:
+    world = World(account={"margin": D("500"), "margin_so_so_pct": D("20")})
+    decided(world)
+    state = world.store.reading().last_state
+    assert state is not None and state.stop_out_emulated  # 100 USD pour 500 de marge : 20 %
+
+
+def test_every_symbol_piece_and_the_server_clock_reach_the_risk_context(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[RiskReadings] = []
+
+    def spy(i: TradeIntent, readings: RiskReadings, **over: Any) -> RiskContext:
+        seen.append(readings)
+        return risk_context(i, readings, **over)
+
+    monkeypatch.setattr("traderia.control_service.judge.risk_context", spy)
+    decided(World())
+    assert [f.name for f in dataclasses.fields(seen[0]) if getattr(seen[0], f.name) is None] == []
