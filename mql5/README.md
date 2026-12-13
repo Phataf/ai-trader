@@ -28,7 +28,7 @@ ADR 0027), jamais des paramètres du terminal.
 | Battement de cœur | Lit `traderia_<login>_heartbeat.json` ; au-delà de `heartbeat_stale_seconds`, événement `HEARTBEAT_STALE`, puis selon `on_heartbeat_stale` : alerte seule, ou verrou `CLOSE_ALL_AND_LOCK`. L'âge retenu est le plus grand de l'âge écrit et du temps écoulé depuis le dernier nouveau battement |
 | Verrou | `CLOSE_ALL_AND_LOCK` : ferme toutes les positions, même étrangères au système, puis supprime les ordres en attente, et recommence tant que le verrou est tenu |
 | Verrou illisible | Publie au moins `PAUSE_ENTRIES` ; ne ferme rien sur un fichier qu'il ne comprend pas |
-| Positions sans stop | Compte et signale toutes ; ferme celles des numéros magiques gérés après `close_unprotected_after_seconds` |
+| Positions sans stop | Compte et signale toutes ; ferme celles des numéros magiques gérés après `close_unprotected_after_seconds`. Un stop illisible compte aussi comme absent dans `positions_without_stop`, mais le délai repart : une position dont le stop reste illisible n'est **jamais** fermée par cette règle. Qui lit l'état doit alerter dès que ce compteur n'est pas nul |
 | Marge | Sous `margin_level_emergency_pct`, s'il est fixé et qu'une position est ouverte : verrou `CLOSE_ALL_AND_LOCK` d'origine `GUARDIAN` |
 | Requêtes | Part d'un terminal et d'un compte (`config/compliance.yaml`, ADR 0024) : 0,33 par seconde, sans rafale, 19 par minute, quota vide au démarrage ; après un refus, pause croissante par position, jusqu'à 60 s |
 | Numéro magique | Le paramètre `GuardianMagic`, obligatoire et distinct des numéros gérés, marque ses fermetures : le connecteur les classe `GUARDIAN` |
