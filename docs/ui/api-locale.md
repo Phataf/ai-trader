@@ -31,7 +31,7 @@ Chaque bloc porte son état, sa source, sa provenance et l'instant de sa lecture
 | --- | --- | --- |
 | `AVAILABLE` | lue et fraîche | « À jour », neutre : le vert est réservé à un état démontré (service en marche, chaîne vérifiée) |
 | `STALE` | lue, mais plus vieille que le seuil (120 s pour un battement, 300 s pour une photographie) | « Périmée » |
-| `UNKNOWN` | lue mais non démontrable (instant dans le futur, montant illisible, chaîne trop longue) | « Inconnue » |
+| `UNKNOWN` | lue mais non démontrable (instant dans le futur, montant illisible, chaîne trop longue ou document inattendu retenu) | « Inconnue » |
 | `UNAVAILABLE` | lecture impossible (base injoignable, droit refusé, délai dépassé) | « Indisponible » |
 | `NOT_DEPLOYED` | objet absent (vue non migrée, service jamais déclaré, fichier de comptes absent) | « Non déployée » |
 
@@ -49,7 +49,8 @@ lecture en échec.
 
 **En attente** : sur `traderia_dev`, l'API ne se lance pas avant la réduction des droits de `tia_ui`
 (`proposition-droits-tia-ui.md`), la procédure ciblée du secret (`procedure-secret-tia-ui.md`) et l'accord du
-propriétaire. Ne lancez pas `traderia db secrets-init`, qui crée un secret pour tous les rôles.
+propriétaire. Le secret se crée avec `traderia db role-secret tia_ui`, jamais avec `traderia db secrets-init`, qui en crée
+un pour tous les rôles.
 
 Le mot de passe du rôle `tia_ui` (`db.tia-ui`) est dans le coffre. Il est **généré**, jamais
 saisi à la main ni écrit dans un fichier ou une conversation : l'API

@@ -8,10 +8,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-4-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-interface` |
-| Branche en cours | `lot4/droits-tia-ui`, depuis `main` `31fe692`, **locale, non publiée** : proposition de DDL, procédure ciblée du secret, accès distant, recette corrigée |
-| PR en cours | Aucune. N°38 et n°45 (repli mobile, recette) fusionnées. Toute branche future n'est publiée qu'avec l'accord explicite du propriétaire |
-| Jalon en cours | 4.2 : réduction des droits de `tia_ui` aux dix objets lus (`docs/ui/proposition-droits-tia-ui.md`). DDL acceptée par la coordination le 2026-12-13 avec quatre corrections, intégrées. Migration `0015` (provisoire, `down_revision` `0009`) et tests écrits en local et exécutés le 2026-12-13 sur bases jetables PostgreSQL 16 (305 tests ciblés passés à `962b65e`) ; suite d'intégration complète à faire après rebasage sur la vraie tête. DDL acceptée pour des bases jetables seulement |
-| Prochain point d'arrêt | Accord du propriétaire pour publier ; rebasage et numéro définitif. Ensuite : fusion par le propriétaire, application par la coordination, procédure ciblée du secret (commandes écrites par la coordination), puis accord du propriétaire pour la recette locale réelle |
+| Branche en cours | `lot4/droits-tia-ui` (`826a2de`, gardée intacte) et `lot4/droits-tia-ui-essai`, rebasage d'essai sur `main` `1117159` avec la vue expurgée du registre. **Locales, non publiées** |
+| PR en cours | Aucune. Accord **conditionnel** du propriétaire (2026-12-13) pour publier la seule branche des droits, sans fusion, après : 0011 fusionnée, rebasage sur la vraie tête, revue de la descente, suite PostgreSQL complète sous créneau, revue de la coordination, CI verte |
+| Jalon en cours | 4.2 : droits de `tia_ui` réduits à dix objets (`docs/ui/proposition-droits-tia-ui.md`). Migration `0015` (provisoire, `down_revision` `0010` dans l'essai). 305 tests ciblés passés sur PostgreSQL à `962b65e` ; **la vue du registre, ajoutée ensuite, n'a pas encore tourné sur PostgreSQL** |
+| Prochain point d'arrêt | Fusion de la 0011 et de `coord/db-login-cible`, puis rebasage définitif et créneau PostgreSQL. Accords séparés à obtenir du propriétaire : application à `traderia_dev`, secret et ouverture de `tia_ui`, retrait de `CONNECT`, vue des alertes, recette locale réelle, plan du 4.3 |
 
 ## Fait
 
@@ -160,6 +160,17 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   - **Accès distant** : préparé par tunnel privé ou accès authentifié du 4.7 (`docs/ui/acces-distant.md`), jamais
     d'écoute publique.
   - **Aucune nouvelle publication** sans autorisation.
+
+- 2026-12-13 : droits, recette et suite.
+  - **Publication** de la seule branche des droits : accord conditionnel, sans fusion (conditions dans le tableau du haut).
+  - **Registre des documents** : empêcher l'exposition d'identifiants même après une insertion SQL imprévue, sans perdre
+    l'audit indépendant. Réponse : vue `document_registry_redacted`.
+  - **`CONNECT` sur les bases restaurées** : étude seulement (`docs/ui/etude-connect-bases-restaurees.md`), accord séparé.
+  - **Vue des alertes** : proposition seulement (`docs/ui/proposition-vue-alertes.md`) ; incidents « Non déployés ».
+  - **Ordre** : recette locale réelle en priorité, après application autorisée et secret ciblé. Tunnel privé après
+    validation ; téléphone après le 4.7.
+  - **En attendant** : travaux hors ligne, préparation du 4.3 (`docs/ui/plan-jalon-4.3.md`) et du 4.7
+    (`docs/ui/plan-jalon-4.7.md`).
 
 ## Conditions de lancement (coordination, 2026-12-07)
 

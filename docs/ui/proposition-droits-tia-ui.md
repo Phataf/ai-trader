@@ -2,7 +2,8 @@
 
 **Statut : acceptée dans son principe par la coordination le 2026-12-13, avec quatre corrections (§ 0). Migration
 écrite en local (`0015_ui_least_privilege.py`, numéro provisoire) et éprouvée le 2026-12-13 sur bases jetables
-seulement : 305 tests ciblés passés à `962b65e`. Jamais appliquée à `traderia_dev`.** Le code fait foi ; le SQL
+seulement : 305 tests ciblés passés à `962b65e`. Jamais appliquée à `traderia_dev`. La vue du registre (§ 0 bis) a été
+ajoutée ensuite et n'a pas encore tourné sur PostgreSQL.** Le code fait foi ; le SQL
 ci-dessous en donne la lecture. Publication et application : sur accord du propriétaire seulement.
 
 Décisions du propriétaire (2026-12-12) : dix objets seulement, photographies expurgées par une vue, vérification de
@@ -16,10 +17,35 @@ futur implicite.
 | La garde ne voyait pas les droits par colonne | La garde compare chaque colonne à la liste exacte, en lecture et en écriture, dans les deux sens. Elle couvre aussi les séquences, les fonctions et les schémas |
 | Nombres en notation scientifique (« 0E-8 ») | Ce format n'arrive jamais : `payload` est écrit en JSON canonique, sans exposant (`core/signing.py`). Un test le prouve sur des photographies de `FakeBroker` (marge nulle, petites et grandes valeurs). Les nombres géants restent refusés |
 | Réglages du rôle | Dans la migration, retirés à la descente |
-| `RealUnlockDocument` dans `document_registry` | Déjà impossible par le code : le registre n'admet que `Mandate` et `GlobalLossBudget`, et `verify_document` refuse tout document réel. Trois tests échouent si cela change (`tests/unit/test_ui_grants.py`). Limite : la base n'a pas de contrainte équivalente, donc un code de `tia_control` qui écrirait dans le flux sans passer par le registre ne serait pas arrêté par PostgreSQL |
+| `RealUnlockDocument` dans `document_registry` | Déjà impossible par le code : le registre n'admet que `Mandate` et `GlobalLossBudget`, et `verify_document` refuse tout document réel. Trois tests échouent si cela change (`tests/unit/test_ui_grants.py`). La limite restante, une insertion SQL directe, est traitée au § 0 bis |
 
 `alert_summary` (§ 8) serait un onzième objet : elle reste une proposition, soumise au propriétaire par la coordination.
 L'écran « Risques et incidents » avance avec les dix objets et affiche « Non déployée » pour les alertes.
+
+## 0 bis. Registre des documents : vue expurgée (demande du propriétaire, 2026-12-13)
+
+`tia_ui` ne lit plus la table `tia.document_registry`. Il lit `tia.document_registry_redacted`, qui a les mêmes colonnes.
+Le compte reste de **dix objets** : sept tables et trois vues.
+
+Un corps n'est rendu que si toutes ces conditions sont vraies ; sinon il vaut `NULL` :
+
+- le flux est `control.mandates` ou `control.global-budgets` ; un autre nom devient `flux-inattendu` ;
+- le type est `Mandate` ou `GlobalLossBudget`, et l'enveloppe déclare le même ;
+- **toutes** les clés, à toute profondeur, sont celles des contrats ;
+- aucun texte ne contient d'espace ni ne dépasse 128 caractères.
+
+| Question | Réponse |
+| --- | --- |
+| Une insertion SQL d'administrateur passe-t-elle ? | Non : la règle s'applique à la lecture, quel que soit l'auteur de la ligne |
+| L'audit reste-t-il indépendant ? | Oui : l'API recalcule chaque empreinte visible et vérifie tout le chaînage. Un corps retenu donne `WITHHELD`, « non démontrée », jamais « vérifiée » |
+| Un mandat peut-il être bloqué ? | Non : aucune écriture ne change. C'est pourquoi une contrainte sur la table a été écartée |
+| Et si un contrat gagne un champ ? | Un test unitaire échoue et demande une migration de la vue. Sans elle, l'interface dirait « non démontrée » |
+
+**Limites.** Un nombre posé exprès dans un champ admis (`version`, `mandate_id`) reste visible : aucune règle de forme ne
+distingue un numéro de compte d'un autre nombre. L'empreinte d'un corps retenu reste lisible, car le chaînage en dépend :
+elle ne révèle rien directement, mais permet de confirmer une valeur déjà devinée. Les trois autres journaux restent lus en entier. L'audit a une charge
+libre : le code y masque les secrets, mais la base ne vérifie pas ses clés. Une vue semblable est possible si chaque
+action d'audit reçoit d'abord une liste fermée de clés ; c'est un travail à part, à décider avec la coordination.
 
 ## 1. Constat
 
@@ -41,7 +67,7 @@ ne les copie jamais, mais le rôle peut les lire. C'est l'écart le plus importa
 | --- | --- | --- |
 | `tia.environment` | `kind`, `declared_at` | toute autre |
 | `tia.service_states` | `service`, `status`, `heartbeat_at`, `version` | `detail` (texte libre) |
-| `tia.audit_events`, `tia.document_registry`, `tia.loss_budget_journal`, `tia.checkpoint_log` | `stream`, `seq`, `prev_hash`, `hash`, `body_json`, `recorded_at` | `body` (copie `jsonb`) |
+| `tia.audit_events`, `tia.loss_budget_journal`, `tia.checkpoint_log`, et la vue `tia.document_registry_redacted` | `stream`, `seq`, `prev_hash`, `hash`, `body_json`, `recorded_at` | `body` (copie `jsonb`) |
 | `tia.kill_switch_states` | `state_seq`, `level`, `since`, `recorded_at` | `payload` (motif en texte libre), `payload_sha256` |
 | `tia.server_clock` | `account_ref`, `measured_at_utc`, `offset_seconds` | `recorded_at` |
 | `tia.queue_summary` (vue, `0009`) | toutes | la table des files reste interdite |
@@ -63,7 +89,7 @@ Recalculer une chaîne exige `body_json`, donc son contenu entier. `tia_ui` gard
 quatre journaux, documents signés compris. Seul le contrat `RealUnlockDocument` porte un numéro de compte et un
 serveur, et il n'en existe aucun exemplaire. L'API ne renvoie que l'état de la chaîne, jamais un corps.
 
-À revoir avant toute ouverture du réel (jalon propriétaire), puisque ce document deviendrait alors lisible.
+Depuis le 2026-12-13, la vue du § 0 bis retient ce document même s'il entrait dans la base.
 
 ## 3. DDL
 
@@ -79,13 +105,12 @@ UI_COLUMN_GRANTS: Final[Mapping[str, tuple[str, ...]]] = {
     "environment": ("kind", "declared_at"),
     "service_states": ("service", "status", "heartbeat_at", "version"),
     "audit_events": _CHAIN_COLUMNS,
-    "document_registry": _CHAIN_COLUMNS,
     "loss_budget_journal": _CHAIN_COLUMNS,
     "checkpoint_log": _CHAIN_COLUMNS,
     "kill_switch_states": ("state_seq", "level", "since", "recorded_at"),
     "server_clock": ("account_ref", "measured_at_utc", "offset_seconds"),
 }
-UI_VIEW_COLUMNS = {"queue_summary": ..., "account_snapshot_latest": ...}  # colonnes nommées
+UI_VIEW_COLUMNS = {"queue_summary": ..., "account_snapshot_latest": ..., "document_registry_redacted": ...}
 ```
 
 ### 3.2 Montée
@@ -133,12 +158,11 @@ REVOKE ALL ON SCHEMA lab FROM tia_ui;
 GRANT SELECT (kind, declared_at) ON tia.environment TO tia_ui;
 GRANT SELECT (service, status, heartbeat_at, version) ON tia.service_states TO tia_ui;
 GRANT SELECT (stream, seq, prev_hash, hash, body_json, recorded_at) ON tia.audit_events TO tia_ui;
-GRANT SELECT (stream, seq, prev_hash, hash, body_json, recorded_at) ON tia.document_registry TO tia_ui;
 GRANT SELECT (stream, seq, prev_hash, hash, body_json, recorded_at) ON tia.loss_budget_journal TO tia_ui;
 GRANT SELECT (stream, seq, prev_hash, hash, body_json, recorded_at) ON tia.checkpoint_log TO tia_ui;
 GRANT SELECT (state_seq, level, since, recorded_at) ON tia.kill_switch_states TO tia_ui;
 GRANT SELECT (account_ref, measured_at_utc, offset_seconds) ON tia.server_clock TO tia_ui;
-GRANT SELECT ON tia.queue_summary, tia.account_snapshot_latest TO tia_ui;
+GRANT SELECT ON tia.queue_summary, tia.account_snapshot_latest, tia.document_registry_redacted TO tia_ui;
 ```
 
 Puis une garde compare les droits **effectifs** à la liste exacte et annule toute la migration au moindre écart, en
@@ -178,7 +202,8 @@ for table in (*r.LAB_REGISTRY_TABLES, "knowledge_visibility", "regime_visibility
 op.execute("GRANT EXECUTE ON FUNCTION tia.environment_kind(), tia.model_budget_committed(text) TO tia_ui")
 ```
 
-La liste sera complétée si une migration arrivée entre-temps accorde un droit à `tia_ui`. Le test 6 le détecte.
+La liste sera complétée si une migration arrivée entre-temps accorde un droit à `tia_ui`. Le test 6 le détecte. Relues le
+2026-12-13 : la `0010` (`main`) et la `0011` (`57b0368`) ne lui accordent rien. La liste reste donc exacte.
 
 ## 4. Pas d'accès futur implicite
 
@@ -237,7 +262,7 @@ La migration et l'API qui lit la vue arrivent dans la même PR. Dans les deux or
    commandes ciblées de `procedure-secret-tia-ui.md`. La condition « `role-open` refuse si la révision est antérieure à
    la réduction » viendra dans la PR de cette migration, quand son numéro sera fixé.
 2. **Bases voisines `traderia_restore_*`** : `tia_ui` peut s'y connecter. Selon le relevé de la coordination, aucune ne
-   contient de photographie de compte. Le retrait de `CONNECT` à `PUBLIC` est proposé au propriétaire.
+   contient de photographie de compte. Retrait de `CONNECT` : `etude-connect-bases-restaurees.md`, accord séparé.
 3. **Réglages du rôle** : dans la migration.
 4. **Verrous consultatifs** : hors de cette migration.
 5. **Tests des autres chantiers** : `tia_ui` sort des matrices citées au § 5, dans le même commit que le test d'égalité.
@@ -245,6 +270,8 @@ La migration et l'API qui lit la vue arrivent dans la même PR. Dans les deux or
    `tia_ops`, `tia_strategy` et `tia_ui` ont la connexion ; `tia_models`, `tia_sources` et `tia_owner` ne l'ont pas.
 
 ## 8. Droits minimaux pour « Risques et incidents »
+
+La proposition complète de la vue des alertes est dans `proposition-vue-alertes.md` ; elle prime sur l'extrait ci-dessous.
 
 **Un seul nouvel objet** serait nécessaire. Il attend l'accord du propriétaire, qui a validé dix objets :
 
@@ -267,7 +294,7 @@ inconnu s'affiche tel quel.
 | Rupture d'une chaîne, service muet, file bloquée | déjà servis par `integrity` et `services` | aucun |
 | Nombre de positions, marge, marge libre | `account_snapshot_latest` (§ 2) | aucun |
 | Consommation du budget de perte | `loss_budget_journal` (§ 2), chaîne vérifiée d'abord | aucun ; champs affichés à revoir |
-| Limites du mandat | `document_registry` (§ 2), chaîne vérifiée d'abord | aucun ; champs affichés à revoir |
+| Limites du mandat | `document_registry_redacted` (§ 0 bis), chaîne vérifiée d'abord | aucun ; champs affichés à revoir |
 | Alertes | `alert_summary` | **la vue ci-dessus** |
 
 Non demandés, avec leur motif :

@@ -1,6 +1,7 @@
 # Accès distant à l'interface : préparation
 
-**Statut : préparation seulement (2026-12-12).** Rien n'est installé, ouvert ni configuré. Chaque étape sur le poste
+**Statut : préparation seulement (2026-12-12, confirmée par le propriétaire le 2026-12-13 : tunnel privé après
+validation, téléphone après l'authentification du 4.7, `plan-jalon-4.7.md`).** Rien n'est installé, ouvert ni configuré. Chaque étape sur le poste
 demande l'accord du propriétaire.
 
 Règles fixes :

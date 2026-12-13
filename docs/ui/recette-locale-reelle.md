@@ -7,15 +7,18 @@ Les captures déjà produites utilisaient une API factice ou absente : elles ne 
 Seule cette recette le fait.
 
 > **Recette suspendue (décision du propriétaire, 2026-12-12).** Ne lancez aucune commande de cette page avant que les
-> quatre prérequis du § 0 soient remplis. En particulier, **ne lancez pas `traderia db secrets-init`** : cette commande
-> crée un secret pour tous les rôles, `tia_models` compris, et la migration suivante leur ouvre la connexion.
+> quatre prérequis du § 0 soient remplis. En particulier, **ne lancez ni `traderia db secrets-init`, ni
+> `traderia db migrate` depuis un ancien code** : ensemble, ils ouvrent la connexion de tous les rôles.
 
 ## 0. Prérequis : quatre points d'arrêt
 
 1. **Les droits de `tia_ui` sont réduits** aux dix objets lus (`proposition-droits-tia-ui.md`) : DDL revue, PR fusionnée
    par le propriétaire, migration appliquée à `traderia_dev` par la coordination seule, avec sauvegarde et contrôles.
-2. **La procédure ciblée du secret est validée** (`procedure-secret-tia-ui.md`), puis suivie pour `tia_ui` seul.
-3. **La coordination confirme** que seul `tia_ui` a été ouvert par cette procédure.
+2. **Le secret `db.tia-ui` est dans le coffre, généré par le propriétaire avec
+   `traderia db role-secret tia_ui`** (§ 1), puis `tia_ui` seul est ouvert (`procedure-secret-tia-ui.md`). Le secret ne
+   figure dans aucun fichier, aucune commande, aucun journal ni aucune conversation.
+3. **La coordination confirme** que seul `tia_ui` a été ouvert, que `tia_models` reste fermé, et joint le relevé des
+   droits effectifs de `tia_ui` sur `traderia_dev`.
 4. **Le propriétaire autorise** explicitement la recette.
 
 Personne n'accède à la base persistante en dehors de cette procédure : pas de `psql`, pas de requête manuelle, pas
@@ -32,11 +35,13 @@ Vérifiez sa présence ; la commande dit seulement s'il existe, jamais sa valeur
 uv run traderia vault check db.tia-ui
 ```
 
-S'il est absent ou refusé (`trop faible`), **arrêtez-vous** : sa création et son remplacement suivent la procédure
-ciblée validée, jamais une saisie à la main, ni `traderia vault set db.tia-ui`, ni `traderia db secrets-init`.
+S'il est absent ou refusé (`trop faible`), **arrêtez-vous** et reprenez `procedure-secret-tia-ui.md` : le propriétaire le
+génère avec `traderia db role-secret tia_ui` (`--replace` s'il existe), jamais par une saisie à la main ni par
+`traderia vault set db.tia-ui`. Un secret nouveau ne prend effet qu'après `traderia db role-open tia_ui`, lancé par la
+coordination avec l'accord du propriétaire.
 
 L'API refuse de démarrer avec un secret de moins de 32 caractères ou de moins de 16 caractères distincts. Le secret
-présent aujourd'hui a été contrôlé par son nom seulement : on ignore s'il a été généré.
+présent aujourd'hui a été contrôlé par son nom seulement : on ignore s'il a été généré, il est donc à remplacer.
 
 **Non-divulgation.** Elle ne dépend ni de la longueur du secret ni du filtre des journaux :
 
@@ -109,7 +114,7 @@ Dans chaque réponse, `meta` doit porter :
 | --- | --- |
 | `environment` | `kind` vaut `OPERATIONAL` et `expected_data_origin` vaut `XM_DEMO`. `source.name` vaut `tia.environment`. |
 | `services` | Un service sans état en base apparaît en `NOT_DEPLOYED`, `tia_models` compris, et l'interface le nomme « non déployé ». Pour un service qui a déjà déclaré un état, le battement et l'âge sont exacts. Il est `STALE` au-delà de 120 s. |
-| `integrity` | Chaînes recalculées, chacune avec un état : `VERIFIED`, `BROKEN`, ou `TOO_LONG`, affiché « non démontrée », jamais vert. Arrêt d'urgence : niveau et instants. Files : `availability` vaut `AVAILABLE` grâce à la vue 0009. Les nombres sont des agrégats, sans aucun contenu de message. |
+| `integrity` | Chaînes recalculées, chacune avec un état : `VERIFIED`, `BROKEN`, ou bien `TOO_LONG` ou `WITHHELD`, affichés « non démontrée », jamais verts. `WITHHELD` sur le registre signale un document inattendu, retenu par la base : arrêtez-vous et prévenez la coordination. Arrêt d'urgence : niveau et instants. Files : `availability` vaut `AVAILABLE` grâce à la vue 0009. Les nombres sont des agrégats, sans aucun contenu de message. |
 | `accounts` | `declared_availability` vaut `NOT_DEPLOYED` si `config/demo/accounts.yaml` (local, hors Git) n'existe pas. Il ne contient que la référence, l'approche et le type. Tant que MT5 ne collecte rien, aucune photographie n'existe : `snapshot.availability` n'est jamais `AVAILABLE`, et aucun solde n'est affiché. |
 
 **Non-divulgation.** Aucune réponse ne doit contenir de numéro de compte, de nom de serveur, d'identifiant de
@@ -181,6 +186,7 @@ Ouvrez `http://127.0.0.1:4173`. Le build opérationnel ne contient aucune fixtur
 
 | Contrôle | Attendu |
 | --- | --- |
+| Outils de développement, onglet réseau | seulement `127.0.0.1` ; aucune fixture ni ressource tierce |
 | Pastille d'environnement | « Démo », déduite de `expected_data_origin`, jamais d'une fixture |
 | Bandeau de maquette | absent |
 | Chaque bloc | source (`tia.…`), instant de lecture, provenance |
@@ -244,4 +250,5 @@ sensible :
 - comportement de l'interface en panne de l'API ;
 - emplacement des captures, hors dépôt.
 
-Arrêt : Ctrl+C dans la console de l'API, puis dans celle de la prévisualisation.
+Arrêt : Ctrl+C dans la console de l'API, puis dans celle de la prévisualisation. Si l'API ne sert plus ensuite, la
+coordination peut refermer le rôle avec `traderia db role-close tia_ui`.

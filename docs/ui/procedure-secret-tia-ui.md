@@ -1,49 +1,54 @@
-# Procédure ciblée du secret `db.tia-ui` : proposition
+# Procédure ciblée : secret et connexion de `tia_ui` seul
 
-**Statut : proposition du chantier 4 à la coordination (2026-12-12), non validée. Aucune commande n'est à lancer.**
-Les commandes nouvelles décrites ici n'existent pas encore.
+**Statut : préparée le 2026-12-13, à ne pas lancer.** Les commandes `role-secret`, `role-open` et `role-close` sont
+écrites par la coordination sur la branche `coord/db-login-cible`, pas encore fusionnée. Chaque étape sur
+`traderia_dev` demande l'accord du propriétaire. Référence des commandes : `docs/runbook/postgresql.md`.
 
-## Pourquoi `secrets-init` et `db migrate` ne conviennent pas
+## Deux interdits
 
-- `traderia db secrets-init` crée un secret pour **chaque** rôle qui n'en a pas, `tia_models` compris.
-- `traderia db migrate` ouvre ensuite la connexion de **chaque** rôle dont le secret existe.
+- **Jamais `traderia db secrets-init`** : il crée un secret pour tous les rôles, `tia_models` compris. La branche de la
+  coordination le supprime.
+- **Jamais `traderia db migrate` depuis un ancien code.** Avant `coord/db-login-cible`, cette commande ouvre la connexion
+  de **chaque** rôle dont le secret existe. La migration des droits ne s'applique donc que depuis un `main` qui contient
+  cette branche, jamais depuis un worktree en retard.
 
-Enchaînées, elles activent tous les rôles, dont la passerelle de modèles, alors qu'un seul est voulu. Le propriétaire
-a interdit `secrets-init` le 2026-12-12 jusqu'à la validation d'une procédure ciblée.
+## Ordre
 
-## Ce que la procédure doit garantir
-
-1. Un seul rôle est touché, `tia_ui`. Tout autre nom est refusé par une liste fermée dans le code.
-2. Le secret est tiré au hasard (32 octets) et n'est jamais affiché, saisi, journalisé ni passé en argument.
-3. Un secret existant n'est remplacé que sur demande explicite et confirmée.
-4. La connexion s'ouvre par un acte distinct, et seulement si la base porte déjà les droits réduits.
-5. La connexion se referme en une commande.
-6. Une migration n'ouvre plus aucun rôle d'elle-même.
-
-## Commandes proposées
-
-Le fichier `src/traderia/cli/db.py` n'appartient pas au chantier 4 : la coordination décide qui les écrit.
-
-| Commande | Effet | Qui |
+| N° | Étape | Qui |
 | --- | --- | --- |
-| `traderia db role-secret tia_ui` | crée `db.tia-ui` s'il manque ; `--replace` le remplace après confirmation ; n'ouvre aucune connexion à la base | propriétaire |
-| `traderia db role-open tia_ui` | `ALTER ROLE tia_ui LOGIN PASSWORD …` pour ce seul rôle ; refuse si la révision est antérieure à la réduction des droits ou si le secret est faible | coordination, après accord du propriétaire |
-| `traderia db role-close tia_ui` | `ALTER ROLE tia_ui NOLOGIN` et fin de ses sessions | coordination ou propriétaire |
-| `traderia db migrate` | n'ouvre plus aucune connexion (changement de comportement, à arbitrer) | coordination |
+| 1 | `main` contient `coord/db-login-cible` **et** la réduction des droits | fusions par le propriétaire |
+| 2 | Relevé par nom seulement : secrets présents, rôles ouverts, sessions de `tia_ui` | coordination |
+| 3 | Sauvegarde, puis `traderia db migrate` depuis ce `main` : aucun rôle n'est ouvert | coordination |
+| 4 | Contrôle des droits effectifs de `tia_ui` : les dix objets, rien d'autre | coordination |
+| 5 | Remplacement du secret, dans la console du propriétaire | propriétaire |
+| 6 | Ouverture de `tia_ui` seul | coordination, après accord |
+| 7 | Nouveau relevé : seul `tia_ui` a pu changer, `tia_models` reste fermé | coordination |
+| 8 | Autorisation de la recette (`recette-locale-reelle.md`) | propriétaire |
 
-Tests attendus : après `role-open tia_ui`, aucun autre rôle n'a changé de `rolcanlogin` ; un autre nom est refusé ; la
-valeur n'apparaît ni dans la sortie, ni dans un journal, ni dans une erreur.
+Étape 5. `db.tia-ui` existe déjà, mais son origine est inconnue : je recommande de le remplacer. La commande demande
+confirmation, tire 32 octets au hasard et n'affiche jamais la valeur.
 
-## Déroulé une fois validé
+```powershell
+uv run traderia db role-secret tia_ui --replace
+```
 
-1. La coordination relève l'état **par nom seulement** : secrets présents et `rolcanlogin` de chaque rôle.
-2. La coordination applique la migration des droits réduits, par une voie qui n'ouvre aucun rôle.
-3. Le propriétaire crée ou remplace `db.tia-ui`.
-4. La coordination ouvre `tia_ui` seul, puis relève de nouveau l'état : une seule ligne a changé.
-5. Le propriétaire autorise la recette (`recette-locale-reelle.md`).
+Étape 6. Elle refuse un secret faible et tout rôle absent de la liste fermée `login_roles`.
 
-## Questions à la coordination
+```powershell
+uv run traderia db role-open tia_ui
+```
 
-- La `0009` a été appliquée à `traderia_dev` le 2026-12-08. Quels rôles ont été ouverts ce jour-là ? Si `tia_models` ou
-  un autre rôle non déployé a un secret, sa connexion est peut-être déjà ouverte.
-- `db.tia-ui` existe dans le coffre, mais son origine est inconnue. Je recommande de le remplacer à l'étape 3.
+Retrait, à tout moment : la connexion est fermée et les sessions de `tia_ui` sont terminées.
+
+```powershell
+uv run traderia db role-close tia_ui
+```
+
+## À savoir
+
+- `tia_ui` **est déjà ouvert** selon le relevé de la coordination. Entre les étapes 5 et 6, la base garde l'ancien
+  secret. La coordination peut le fermer dès l'étape 2, car rien ne l'utilise encore.
+- Un rôle vaut pour toute la grappe : `tia_ui` ouvert peut aussi se connecter aux bases restaurées
+  (`etude-connect-bases-restaurees.md`). Je recommande de trancher ce point avant l'étape 6.
+- **Condition à ajouter dans la PR des droits**, une fois `coord/db-login-cible` fusionnée : `role-open tia_ui` refuse si
+  la base n'a pas encore la réduction des droits. Elle ne peut pas être écrite avant, faute du fichier.
