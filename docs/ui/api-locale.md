@@ -13,7 +13,7 @@ Quatre routes `GET`, sous `/api/v1/` ; toute autre méthode reçoit 405, tout au
 | `environment` | type de la base (`OPERATIONAL` ou `SIMULATION`) et provenance attendue | `tia.environment` |
 | `services` | état déclaré, battement, âge, version de chaque compte de service (sans le texte libre `detail`) | `tia.service_states` |
 | `integrity` | chaînes d'audit recalculées, état de l'arrêt d'urgence, agrégats des files | quatre tables chaînées, `tia.kill_switch_states`, vue `tia.queue_summary` |
-| `accounts` | référence, approche et type **déclarés** par le propriétaire, dernière photographie du compte, écart d'horloge du serveur | `config/demo/accounts.yaml` (local), `tia.account_snapshots`, `tia.server_clock` |
+| `accounts` | référence, approche et type **déclarés** par le propriétaire, dernière photographie du compte, écart d'horloge du serveur | `config/demo/accounts.yaml` (local), `tia.account_snapshot_latest`, `tia.server_clock` |
 
 Les schémas de réponse sont générés depuis les modèles Pydantic (`schemas/api/*.schema.json`, par
 `uv run python scripts/export_schemas.py`). Les types TypeScript en sont tirés (`npm run api:gen`, contrôlés par

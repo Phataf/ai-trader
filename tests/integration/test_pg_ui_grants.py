@@ -1,0 +1,381 @@
+"""Droits de ``tia_ui`` à la tête : exactement les dix objets lus par l'API (migration 0015 provisoire).
+
+Le premier test compare **tous** les droits effectifs du catalogue à ``roles.UI_COLUMN_GRANTS`` et
+``roles.UI_VIEW_COLUMNS``, sans reprendre la requête de la migration. Il remplace, pour ``tia_ui`` seulement, les
+matrices de ``test_pg_schema``, ``test_lab_registry_schema`` et ``test_model_budgets``. S'il échoue, une migration a
+accordé ou retiré un droit à ``tia_ui`` : c'est la migration qu'il faut corriger, ou faire accepter.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
+
+from tests.factories import account
+from tests.pg_support import PgTestDatabase
+from traderia.api import read as api_read
+from traderia.api.accounts import DeclaredAccounts
+from traderia.api.schemas import Availability, ChainState
+from traderia.api.views import Assembler
+from traderia.core.ports import FixedClock
+from traderia.core.provenance import EnvironmentKind
+from traderia.storage.db import migrate
+from traderia.storage.db import roles as r
+from traderia.storage.db.environment import check_startup
+from traderia.storage.db.records import ContractStore
+from traderia.storage.db.streams import PgChainedStream
+
+pytestmark = pytest.mark.integration
+
+NOW = datetime(2026, 12, 13, 9, 0, tzinfo=UTC)
+REVISION, PREVIOUS = "0015", "0011"
+TABLES = (
+    *(f"tia.{t}" for t in (*r.ALL_TABLES, "environment", *r.MODEL_TABLES, *r.BUDGET_TABLES)),
+    *(f"lab.{t}" for t in (*r.LAB_REGISTRY_TABLES, *r.LAB_VISIBILITY_TABLES)),
+)
+RESTRICTED = {f"tia.{t}" for t in r.UI_COLUMN_GRANTS}
+NULLABLE = r.UI_SNAPSHOT_COLUMNS[3:]  # champs tirés de la charge ; les trois premiers viennent des colonnes
+
+
+@pytest.fixture(scope="module")
+def db(pg_db: PgTestDatabase) -> Iterator[PgTestDatabase]:
+    with pg_db.child(kind=EnvironmentKind.SIMULATION) as database:
+        yield database
+
+
+def refusal(engine: Engine, sql: str) -> str | None:
+    with pytest.raises(DBAPIError) as caught, engine.begin() as connection:
+        connection.execute(text(sql))
+    return getattr(caught.value.orig, "sqlstate", None)
+
+
+# Schémas hors système : ``tia``, ``lab``, ``public`` et tout schéma ajouté plus tard.
+_USER = "left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'"
+_RELATIONS = "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
+_READABLE = f"{_USER} AND c.relkind IN ('r', 'p', 'v', 'm', 'f')"
+RIGHTS_QUERIES = {
+    "columns": (
+        f"SELECT n.nspname || '.' || c.relname || '.' || a.attname || ':' || p.priv {_RELATIONS} "
+        "JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped "
+        "CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'REFERENCES']) AS p(priv) "
+        f"WHERE {_READABLE} AND has_column_privilege(:role, c.oid, a.attnum, p.priv)"
+    ),
+    "tables": (
+        f"SELECT n.nspname || '.' || c.relname || ':' || p.priv {_RELATIONS} CROSS JOIN "
+        "unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) AS p(priv) "
+        f"WHERE {_READABLE} AND has_table_privilege(:role, c.oid, p.priv)"
+    ),
+    "sequences": (
+        f"SELECT s.oid::regclass::text FROM (SELECT c.oid {_RELATIONS} WHERE {_USER} AND c.relkind = 'S' OFFSET 0) s "  # noqa: S608
+        "WHERE has_sequence_privilege(:role, s.oid, 'USAGE, SELECT, UPDATE')"
+    ),
+    "functions": (
+        "SELECT p.oid::regprocedure::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "  # noqa: S608
+        f"WHERE {_USER} AND p.prorettype <> 'trigger'::regtype "
+        "AND has_schema_privilege(:role, n.oid, 'USAGE') AND has_function_privilege(:role, p.oid, 'EXECUTE')"
+    ),
+    "named_function_grants": (
+        "SELECT p.oid::regprocedure::text FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) a "
+        "JOIN pg_roles o ON o.oid = a.grantee WHERE o.rolname = :role"
+    ),
+    "schemas": (
+        "SELECT n.nspname || ':' || p.priv FROM pg_namespace n CROSS JOIN unnest(ARRAY['USAGE', 'CREATE']) AS p(priv) "  # noqa: S608
+        f"WHERE {_USER} AND n.nspname <> 'public' AND has_schema_privilege(:role, n.oid, p.priv)"
+    ),
+    "member_of": (
+        "SELECT g.rolname FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid "
+        "JOIN pg_roles o ON o.oid = m.member WHERE o.rolname = :role"
+    ),
+    "attributes": (
+        "SELECT a.name FROM pg_roles o CROSS JOIN LATERAL (VALUES ('super', o.rolsuper), ('createdb', o.rolcreatedb), "
+        "('createrole', o.rolcreaterole), ('bypassrls', o.rolbypassrls), ('replication', o.rolreplication)) "
+        "AS a(name, held) WHERE o.rolname = :role AND a.held"
+    ),
+}
+
+
+def effective_rights(engine: Engine) -> dict[str, set[str]]:
+    """Tous les droits effectifs de ``tia_ui``, hérités de ``PUBLIC`` ou d'un autre rôle compris."""
+    with engine.connect() as connection:
+        return {
+            kind: {str(value) for value in connection.execute(text(sql), {"role": r.UI_ROLE}).scalars()}
+            for kind, sql in RIGHTS_QUERIES.items()
+        }
+
+
+def role_settings(engine: Engine) -> set[str]:
+    with engine.connect() as connection:
+        return set(
+            connection.execute(
+                text(
+                    "SELECT unnest(s.setconfig) FROM pg_db_role_setting s JOIN pg_roles o ON o.oid = s.setrole "
+                    "JOIN pg_database d ON d.oid = s.setdatabase "
+                    "WHERE o.rolname = :role AND d.datname = current_database()"
+                ),
+                {"role": r.UI_ROLE},
+            ).scalars()
+        )
+
+
+# --- 1. égalité avec le catalogue, à la tête ------------------------------------------------------------------------
+
+
+def test_effective_rights_are_exactly_the_ten_objects(db: PgTestDatabase) -> None:
+    assert effective_rights(db.engine) == {
+        "columns": {
+            f"tia.{relation}.{column}:SELECT"
+            for grants in (r.UI_COLUMN_GRANTS, r.UI_VIEW_COLUMNS)
+            for relation, columns in grants.items()
+            for column in columns
+        },
+        "tables": {f"tia.{view}:SELECT" for view in r.UI_VIEW_COLUMNS},
+        "sequences": set(),
+        "functions": set(),
+        "named_function_grants": set(),
+        "schemas": {"tia:USAGE"},
+        "member_of": set(),
+        "attributes": set(),
+    }
+
+
+def test_role_settings_are_local_to_the_database(db: PgTestDatabase) -> None:
+    assert role_settings(db.engine) == {f"{name}={value}" for name, value in r.UI_ROLE_SETTINGS.items()}
+
+
+# --- 2. refus réels -------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("table", [t for t in TABLES if t not in RESTRICTED])
+def test_every_other_table_is_denied_even_for_a_count(db: PgTestDatabase, table: str) -> None:
+    assert refusal(db.as_role(r.UI_ROLE), f"SELECT count(*) FROM {table}") == "42501"  # noqa: S608
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT detail FROM tia.service_states",
+        "SELECT payload FROM tia.kill_switch_states",
+        "SELECT body FROM tia.document_registry",
+        "SELECT * FROM tia.audit_events",
+        "SELECT * FROM tia.server_clock",
+        "SELECT payload FROM tia.account_snapshots",
+        "SELECT login, server FROM tia.deals",
+        "SELECT tia.environment_kind()",
+        "SELECT tia.model_budget_committed('global')",
+        "INSERT INTO tia.service_states (service, status, heartbeat_at) VALUES ('tia_ui', 'ok', now())",
+        "UPDATE tia.service_states SET status = 'ok'",
+        "DELETE FROM tia.kill_switch_states",
+        "TRUNCATE tia.server_clock",
+    ],
+)
+def test_hidden_columns_functions_and_writes_are_denied(db: PgTestDatabase, sql: str) -> None:
+    assert refusal(db.as_role(r.UI_ROLE), sql) == "42501"
+
+
+# --- 3. vue des photographies ---------------------------------------------------------------------------------------
+
+
+def insert_raw(db: PgTestDatabase, ref: str, payload: str) -> None:
+    """Charge quelconque, posée par l'administrateur : un cas que le contrat n'écrirait jamais."""
+    with db.engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO tia.account_snapshots (snapshot_id, account_ref, mode, captured_at, data_origin, payload, "
+                "payload_sha256) VALUES (:id, :ref, 'DEMO', :at, 'SIMULATED', :payload, :sha)"
+            ),
+            {
+                "id": uuid4(),
+                "ref": ref,
+                "at": NOW,
+                "payload": payload,
+                "sha": hashlib.sha256(payload.encode()).hexdigest(),
+            },
+        )
+
+
+def view_row(db: PgTestDatabase, ref: str) -> dict[str, Any]:
+    sql = f"SELECT * FROM tia.{r.UI_SNAPSHOT_VIEW} WHERE account_ref = :ref"  # noqa: S608 - constante
+    with db.as_role(r.UI_ROLE).connect() as connection:
+        return dict(connection.execute(text(sql), {"ref": ref}).mappings().one())
+
+
+def test_a_contract_snapshot_is_read_exactly_and_redacted(db: PgTestDatabase) -> None:
+    store = ContractStore(db.as_role("tia_exec"))
+    ref = "xm-demo-exact"
+    common: dict[str, Any] = {"account_ref": ref, "login": 87654321, "server": "Fictif-Serveur 7", "leverage": 777}
+    store.put(account(**common, captured_at=NOW - timedelta(minutes=5), balance=Decimal(1)))
+    store.put(
+        account(
+            **common,
+            captured_at=NOW,
+            server_time=NOW,
+            balance=Decimal("100.25"),
+            equity=Decimal("-0.00000001"),
+            margin=Decimal(0).quantize(Decimal("1e-8")),
+            free_margin=Decimal("1E+5"),
+        )
+    )
+    row = view_row(db, ref)
+    assert tuple(row) == r.UI_SNAPSHOT_COLUMNS
+    assert row == {
+        "account_ref": ref,
+        "captured_at": NOW,  # la plus récente seulement
+        "data_origin": "SIMULATED",
+        "balance": Decimal("100.25"),
+        "equity": Decimal("-0.00000001"),
+        "margin": Decimal(0),  # marge nulle : une valeur, pas une absence
+        "free_margin": Decimal(100000),
+        "currency": "USD",
+        "margin_mode": "RETAIL_HEDGING",
+        "terminal_connected": True,
+        "trade_allowed": True,
+        "open_positions": 0,
+        "server_time": NOW,
+    }
+    for hidden in ("87654321", "Fictif-Serveur", "777"):
+        assert hidden not in repr(row)
+
+
+def test_a_value_hidden_in_an_exposed_field_does_not_cross_the_view(db: PgTestDatabase) -> None:
+    leak = "login 87654321"
+    insert_raw(db, "xm-demo-leak", json.dumps(dict.fromkeys((*NULLABLE, "positions"), leak)))
+    row = view_row(db, "xm-demo-leak")
+    assert {row[name] for name in NULLABLE} == {None}
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "{pas du json",
+        "[]",
+        '"texte"',
+        "null",
+        "{}",
+        '{"balance": "\\u0000"}',
+        '{"balance": "' + "9" * 400 + '"}',
+        '{"balance": 100.5, "equity": "1e5", "margin": "NaN", "free_margin": "Infinity"}',
+        '{"currency": "USDX", "margin_mode": "AUTRE", "trade_allowed": "true", "terminal_connected": 1}',
+        '{"server_time": "now"}',
+        '{"server_time": "infinity"}',
+        '{"server_time": "2026-13-45T10:00:00Z"}',
+        '{"server_time": "0001-01-01T00:00:00+14:00"}',
+    ],
+)
+def test_a_degraded_payload_is_unknown_and_never_breaks_the_other_accounts(db: PgTestDatabase, payload: str) -> None:
+    tag = uuid4().hex[:8]
+    bad, good = f"xm-demo-bad-{tag}", f"xm-demo-good-{tag}"
+    insert_raw(db, bad, payload)
+    insert_raw(db, good, '{"balance": "5"}')
+    row = view_row(db, bad)
+    assert {row[name] for name in NULLABLE} == {None}
+    rows = {s.account_ref: s for s in api_read.PgReadRepository(db.as_role(r.UI_ROLE)).latest_snapshots()}
+    assert rows[bad].balance is None
+    assert rows[good].balance == Decimal(5)
+
+
+def test_the_view_is_owned_protected_and_closed_to_the_others(db: PgTestDatabase) -> None:
+    view = f"tia.{r.UI_SNAPSHOT_VIEW}"
+    with db.engine.connect() as connection:
+        owner, options, row_security = connection.execute(
+            text(
+                "SELECT pg_get_userbyid(v.relowner), v.reloptions, t.relrowsecurity FROM pg_class v, pg_class t "
+                "WHERE v.oid = to_regclass(:v) AND t.oid = 'tia.account_snapshots'::regclass"
+            ),
+            {"v": view},
+        ).one()
+    assert owner == r.OWNER_ROLE
+    assert options == ["security_barrier=true"]
+    assert row_security is False
+    for role in r.ALL_SERVICE_ROLES:
+        if role != r.UI_ROLE:
+            assert refusal(db.as_role(role), f"SELECT count(*) FROM {view}") == "42501"  # noqa: S608 - constante
+
+
+# --- 4. l'API sous tia_ui -------------------------------------------------------------------------------------------
+
+
+def test_the_api_reads_its_four_responses_and_detects_a_broken_chain(pg_db: PgTestDatabase) -> None:
+    with pg_db.child(kind=EnvironmentKind.SIMULATION) as base:
+        ui = base.as_role(r.UI_ROLE)
+        snapshot = account(captured_at=NOW, server_time=NOW)
+        assert check_startup(ui, snapshot.data_origin) is EnvironmentKind.SIMULATION
+        ContractStore(base.as_role("tia_exec")).put(snapshot)
+        stream = PgChainedStream(base.as_role("tia_control"), "document_registry", "control.test")
+        for _ in range(3):
+            stream.append(lambda records: {"n": len(records)})
+        api = Assembler(
+            api_read.PgReadRepository(ui), FixedClock(NOW), lambda: DeclaredAccounts(Availability.NOT_DEPLOYED)
+        )
+        assert api.environment().meta.database is Availability.AVAILABLE
+        assert api.services().meta.database is Availability.AVAILABLE
+        (seen,) = api.accounts().accounts
+        assert seen.snapshot.availability is Availability.AVAILABLE
+        assert seen.snapshot.margin == "0"
+
+        def state() -> ChainState | None:
+            (chain,) = [c for c in api.integrity().chains if c.stream == "control.test"]
+            return chain.state
+
+        assert state() is ChainState.VERIFIED
+        with base.engine.begin() as connection:  # altération d'administrateur, déclencheurs suspendus
+            connection.execute(text("SET LOCAL session_replication_role = replica"))
+            connection.execute(
+                text("UPDATE tia.document_registry SET body_json = :b WHERE stream = 'control.test' AND seq = 1"),
+                {"b": '{"n":9}'},
+            )
+        assert state() is ChainState.BROKEN
+
+
+# --- 5. migration ---------------------------------------------------------------------------------------------------
+
+
+def test_down_restores_the_previous_rights_and_up_reduces_them_again(pg_db: PgTestDatabase) -> None:
+    with pg_db.scratch() as engine:
+        migrate.upgrade(engine, PREVIOUS, environment_kind=EnvironmentKind.SIMULATION)
+        before = effective_rights(engine)
+        assert "tia.deals.login:SELECT" in before["columns"]  # l'écart que cette migration ferme
+        migrate.upgrade(engine, REVISION)
+        reduced = effective_rights(engine)
+        assert reduced != before
+        migrate.downgrade(engine, PREVIOUS)
+        assert effective_rights(engine) == before
+        assert role_settings(engine) == set()
+        migrate.upgrade(engine, REVISION)
+        assert effective_rights(engine) == reduced
+
+
+@pytest.mark.parametrize(
+    ("grant", "named"),
+    [
+        ("GRANT SELECT (detail) ON tia.service_states TO PUBLIC", "lecture en trop tia.service_states.detail"),
+        ("GRANT SELECT (login) ON tia.deals TO PUBLIC", "lecture en trop tia.deals.login"),
+        ("GRANT SELECT ON tia.server_clock TO PUBLIC", "table tia.server_clock"),
+        ("GRANT UPDATE (status) ON tia.service_states TO PUBLIC", "écriture tia.service_states.status"),
+        (
+            "GRANT USAGE ON SEQUENCE tia.queue_messages_message_id_seq TO PUBLIC",
+            "table tia.queue_messages_message_id_seq",
+        ),
+        ("GRANT EXECUTE ON FUNCTION tia.environment_kind() TO PUBLIC", "fonction tia.environment_kind()"),
+        ("GRANT USAGE ON SCHEMA lab TO PUBLIC", "schéma lab"),
+    ],
+)
+def test_the_guard_cancels_the_migration_on_any_surviving_right(pg_db: PgTestDatabase, grant: str, named: str) -> None:
+    """Droit reçu par ``PUBLIC`` : retirer les droits nominatifs ne suffit pas, la garde doit tout annuler."""
+    with pg_db.scratch() as engine:
+        migrate.upgrade(engine, PREVIOUS, environment_kind=EnvironmentKind.SIMULATION)
+        with engine.begin() as connection:
+            connection.execute(text(grant))
+        with pytest.raises(DBAPIError) as caught:
+            migrate.upgrade(engine, REVISION)
+        assert named in str(caught.value.orig)
+        assert migrate.current_revision(engine) == PREVIOUS
+        assert role_settings(engine) == set()

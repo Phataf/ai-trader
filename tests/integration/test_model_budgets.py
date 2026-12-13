@@ -126,7 +126,7 @@ def test_function_privileges_match_the_roles_module(db: PgTestDatabase) -> None:
     for signature, allowed in r.MODEL_FUNCTION_GRANTS.items():
         for role in r.ALL_SERVICE_ROLES:
             (granted,) = row(db, "SELECT has_function_privilege(:role, :f, 'EXECUTE')", role=role, f=f"tia.{signature}")
-            if granted != (role in allowed):
+            if granted != (role in allowed and role != r.UI_ROLE):  # tia_ui : test_pg_ui_grants
                 mismatches.append((role, signature, granted))
     assert mismatches == []
 
@@ -136,7 +136,7 @@ def test_table_privileges_match_the_roles_module(db: PgTestDatabase) -> None:
     for table in r.MODEL_TABLES:
         for role in r.ALL_SERVICE_ROLES:
             expected = {
-                "SELECT": role in r.MODEL_READERS,
+                "SELECT": role in r.MODEL_READERS and role != r.UI_ROLE,  # tia_ui : test_pg_ui_grants
                 "INSERT": role == r.MODEL_SERVICE_ROLE and table == "model_calls",
                 "UPDATE": False,
                 "DELETE": False,

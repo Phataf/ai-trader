@@ -1,12 +1,13 @@
 """Lecture de la base pour l'API, sous le rôle ``tia_ui`` et dans des transactions ``READ ONLY`` (jalon 4.2).
 
-La lecture seule est prouvée deux fois : le rôle ``tia_ui`` n'a que ``SELECT`` (migrations 0001 à 0003, vue de
-synthèse des files 0009), et chaque transaction est ouverte ``READ ONLY`` avec un délai maximal par requête. Une
-écriture tentée par ce code serait refusée par PostgreSQL même si le rôle avait un droit de trop.
+La lecture seule est prouvée deux fois : le rôle ``tia_ui`` n'a que ``SELECT``, colonne par colonne, sur les dix objets
+lus ici (``roles.UI_COLUMN_GRANTS`` et ``roles.UI_VIEW_COLUMNS``), et chaque transaction est ouverte ``READ ONLY`` avec
+un délai maximal par requête. Une écriture tentée par ce code serait refusée par PostgreSQL même si le rôle avait un
+droit de trop.
 
 Les colonnes lues sont nommées une à une : jamais ``login`` ni ``server`` (``tia.deals`` en contient ; ce module ne
-lit pas cette table), jamais le texte libre ``detail`` des services, jamais le contenu d'un message de file. Le contenu
-JSON d'une photographie de compte n'est réduit aux champs affichables que plus loin (``traderia.api.views``).
+lit pas cette table), jamais le texte libre ``detail`` des services, jamais le contenu d'un message de file. Les
+photographies de compte se lisent par la vue ``tia.account_snapshot_latest``, réduite en base aux champs affichables.
 
 Erreurs : une table ou une vue absente devient ``NotDeployedError`` ; un droit refusé, une base injoignable ou toute
 autre erreur de base devient ``ReadUnavailableError``. Le texte de l'erreur PostgreSQL n'est jamais propagé : il
@@ -19,6 +20,7 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from typing import Final, Literal, Protocol
 
 from sqlalchemy import Connection, Engine, text
@@ -107,10 +109,21 @@ class QueueRow:
 
 @dataclass(frozen=True, slots=True)
 class SnapshotRow:
+    """Ligne de ``tia.account_snapshot_latest`` ; ``None`` : champ absent ou inattendu dans la photographie."""
+
     account_ref: str
     captured_at: datetime
     data_origin: str
-    payload: str
+    balance: Decimal | None
+    equity: Decimal | None
+    margin: Decimal | None
+    free_margin: Decimal | None
+    currency: str | None
+    margin_mode: str | None
+    terminal_connected: bool | None
+    trade_allowed: bool | None
+    open_positions: int | None
+    server_time: datetime | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,11 +256,12 @@ class PgReadRepository:
         def work(c: Connection) -> list[SnapshotRow]:
             rows = c.execute(
                 text(
-                    "SELECT DISTINCT ON (account_ref) account_ref, captured_at, data_origin, payload "
-                    "FROM tia.account_snapshots ORDER BY account_ref, captured_at DESC"
+                    "SELECT account_ref, captured_at, data_origin, balance, equity, margin, free_margin, currency, "
+                    "margin_mode, terminal_connected, trade_allowed, open_positions, server_time "
+                    "FROM tia.account_snapshot_latest ORDER BY account_ref"
                 )
             )
-            return [SnapshotRow(str(r.account_ref), r.captured_at, str(r.data_origin), str(r.payload)) for r in rows]
+            return [SnapshotRow(**row) for row in rows.mappings()]
 
         return self._run(work)
 

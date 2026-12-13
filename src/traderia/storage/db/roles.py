@@ -435,3 +435,53 @@ SOURCES_ROLE_TIMEOUTS: Final[Mapping[str, str]] = {
 SOURCES_ROLE_ATTRIBUTES: Final = "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
 SOURCE_ITEM_BODY_MAX_CHARS: Final = 100_000  # égal à core.contracts.sources.ItemText (test)
 SOURCE_ITEM_BODY_MAX_BYTES: Final = 400_000  # 4 octets au plus par caractère UTF-8 : écrit pour borner le stockage
+
+# --- droits de l'interface réduits aux dix objets lus (migration 0015 provisoire, chantier 4) ----------------------
+# Décision du propriétaire du 2026-12-12 ; DDL acceptée par la coordination (docs/ui/proposition-droits-tia-ui.md).
+# Constantes propres à cette migration. ``select_roles``, ``lab_select_roles``, ``MODEL_READERS`` et
+# ``MODEL_FUNCTION_GRANTS`` citent encore ``tia_ui`` : les migrations précédentes les lisent, elles restent figées. À la
+# tête, les droits de ``tia_ui`` sont **exactement** ceux-ci ; ``tests/integration/test_pg_ui_grants.py`` les compare au
+# catalogue : toute migration qui lui accorde autre chose, même sans le vouloir, fait échouer ce test.
+UI_ROLE: Final = "tia_ui"
+# Le corps des journaux chaînés est nécessaire au recalcul indépendant des empreintes par l'API.
+_UI_CHAIN_COLUMNS: Final[tuple[str, ...]] = ("stream", "seq", "prev_hash", "hash", "body_json", "recorded_at")
+UI_COLUMN_GRANTS: Final[Mapping[str, tuple[str, ...]]] = {
+    "environment": ("kind", "declared_at"),
+    "service_states": ("service", "status", "heartbeat_at", "version"),  # jamais ``detail``, texte libre
+    "audit_events": _UI_CHAIN_COLUMNS,
+    "document_registry": _UI_CHAIN_COLUMNS,
+    "loss_budget_journal": _UI_CHAIN_COLUMNS,
+    "checkpoint_log": _UI_CHAIN_COLUMNS,
+    "kill_switch_states": ("state_seq", "level", "since", "recorded_at"),  # jamais le motif, texte libre
+    "server_clock": ("account_ref", "measured_at_utc", "offset_seconds"),
+}
+UI_SNAPSHOT_VIEW: Final = "account_snapshot_latest"
+UI_SNAPSHOT_COLUMNS: Final[tuple[str, ...]] = (
+    "account_ref",
+    "captured_at",
+    "data_origin",
+    "balance",
+    "equity",
+    "margin",
+    "free_margin",
+    "currency",
+    "margin_mode",
+    "terminal_connected",
+    "trade_allowed",
+    "open_positions",
+    "server_time",
+)
+UI_VIEW_COLUMNS: Final[Mapping[str, tuple[str, ...]]] = {
+    QUEUE_SUMMARY_VIEW: QUEUE_SUMMARY_COLUMNS,
+    UI_SNAPSHOT_VIEW: UI_SNAPSHOT_COLUMNS,
+}
+# Montant de la forme canonique (``core.signing``) : écriture positionnelle, jamais d'exposant ; 18 chiffres au plus de
+# chaque côté. Au-delà, la vue rend NULL, affiché « Inconnue ».
+UI_AMOUNT_RE: Final = r"^-?[0-9]{1,18}(\.[0-9]{1,18})?$"
+UI_MARGIN_MODES: Final[tuple[str, ...]] = ("RETAIL_NETTING", "EXCHANGE", "RETAIL_HEDGING", "UNKNOWN")
+# Défense en profondeur : une session peut les changer, les droits ci-dessus non.
+UI_ROLE_SETTINGS: Final[Mapping[str, str]] = {
+    "default_transaction_read_only": "on",
+    "statement_timeout": "10s",
+    "idle_in_transaction_session_timeout": "30s",
+}

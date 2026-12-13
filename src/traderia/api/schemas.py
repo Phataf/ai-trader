@@ -174,7 +174,8 @@ class DeclaredAccount(ApiModel):
 
 
 class AccountSnapshotView(ApiModel):
-    """Dernière photographie écrite par la collecte (``tia.account_snapshots``), réduite aux champs affichables."""
+    """Dernière photographie écrite par la collecte, réduite en base aux champs affichables
+    (``tia.account_snapshot_latest``)."""
 
     availability: Availability
     captured_at: datetime | None = None

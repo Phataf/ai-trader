@@ -1,11 +1,24 @@
 # Proposition : droits de `tia_ui` réduits aux dix objets lus
 
-**Statut : DDL soumise à la coordination le 2026-12-12. Rien n'est codé, rien n'est exécuté.** Le SQL ci-dessous a été
-écrit d'après les migrations de `main` (`31fe692`, tête `0009`) ; il n'a tourné sur aucune base.
+**Statut : acceptée dans son principe par la coordination le 2026-12-13, avec quatre corrections (§ 0). Migration
+écrite en local (`0015_ui_least_privilege.py`, numéro provisoire), exécutée sur aucune base.** Le code fait foi ; le SQL
+ci-dessous en donne la lecture. Publication et application : sur accord du propriétaire seulement.
 
 Décisions du propriétaire (2026-12-12) : dix objets seulement, photographies expurgées par une vue, vérification de
 l'audit recalculée par l'API, aucune table de commandes, aucune file brute, aucun bail ni certificat, aucun accès
 futur implicite.
+
+## 0. Corrections demandées par la coordination
+
+| Demande | Réponse |
+| --- | --- |
+| La garde ne voyait pas les droits par colonne | La garde compare chaque colonne à la liste exacte, en lecture et en écriture, dans les deux sens. Elle couvre aussi les séquences, les fonctions et les schémas |
+| Nombres en notation scientifique (« 0E-8 ») | Ce format n'arrive jamais : `payload` est écrit en JSON canonique, sans exposant (`core/signing.py`). Un test le prouve sur des photographies de `FakeBroker` (marge nulle, petites et grandes valeurs). Les nombres géants restent refusés |
+| Réglages du rôle | Dans la migration, retirés à la descente |
+| `RealUnlockDocument` dans `document_registry` | Déjà impossible par le code : le registre n'admet que `Mandate` et `GlobalLossBudget`, et `verify_document` refuse tout document réel. Trois tests échouent si cela change (`tests/unit/test_ui_grants.py`). Limite : la base n'a pas de contrainte équivalente, donc un code de `tia_control` qui écrirait dans le flux sans passer par le registre ne serait pas arrêté par PostgreSQL |
+
+`alert_summary` (§ 8) serait un onzième objet : elle reste une proposition, soumise au propriétaire par la coordination.
+L'écran « Risques et incidents » avance avec les dix objets et affiche « Non déployée » pour les alertes.
 
 ## 1. Constat
 
@@ -54,7 +67,7 @@ serveur, et il n'en existe aucun exemplaire. L'API ne renvoie que l'état de la 
 ## 3. DDL
 
 Numéro : **le suivant après la tête réelle de `main` à l'arrivée**. `0010` (chantier 2), `0011` (chantier 3) et
-`0012` (chantier 1) sont déjà réservés ; `0013` est donc seulement probable. Ci-dessous, `00NN`.
+`0012` (chantier 1) sont déjà réservés, `0014` aussi (chantier 2). La coordination attribue `0015`, provisoire.
 
 ### 3.1 Constantes (`roles.py`, ajoutées à la fin ; les précédentes restent figées)
 
@@ -71,7 +84,7 @@ UI_COLUMN_GRANTS: Final[Mapping[str, tuple[str, ...]]] = {
     "kill_switch_states": ("state_seq", "level", "since", "recorded_at"),
     "server_clock": ("account_ref", "measured_at_utc", "offset_seconds"),
 }
-UI_VIEWS: Final[tuple[str, ...]] = ("queue_summary", "account_snapshot_latest")
+UI_VIEW_COLUMNS = {"queue_summary": ..., "account_snapshot_latest": ...}  # colonnes nommées
 ```
 
 ### 3.2 Montée
@@ -92,7 +105,7 @@ WITH latest AS MATERIALIZED (
 SELECT account_ref, captured_at, data_origin,
        CASE WHEN p ->> 'balance' ~ '^-?[0-9]{1,18}(\.[0-9]{1,18})?$' THEN (p ->> 'balance')::numeric END AS balance,
        CASE WHEN p ->> 'equity' ~ '^-?[0-9]{1,18}(\.[0-9]{1,18})?$' THEN (p ->> 'equity')::numeric END AS equity,
-       CASE WHEN p ->> 'margin' ~ '^[0-9]{1,18}(\.[0-9]{1,18})?$' THEN (p ->> 'margin')::numeric END AS margin,
+       CASE WHEN jsonb_typeof(p -> 'margin') = 'string' AND p ->> 'margin' ~ '^-?[0-9]{1,18}(\.[0-9]{1,18})?$' THEN (p ->> 'margin')::numeric END AS margin,
        CASE WHEN p ->> 'free_margin' ~ '^-?[0-9]{1,18}(\.[0-9]{1,18})?$'
             THEN (p ->> 'free_margin')::numeric END AS free_margin,
        CASE WHEN p ->> 'currency' ~ '^[A-Z]{3}$' THEN p ->> 'currency' END AS currency,
@@ -104,7 +117,7 @@ SELECT account_ref, captured_at, data_origin,
             THEN (p ->> 'trade_allowed')::boolean END AS trade_allowed,
        CASE WHEN jsonb_typeof(p -> 'positions') = 'array'
             THEN jsonb_array_length(p -> 'positions') END AS open_positions,
-       CASE WHEN p ->> 'server_time' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,15}(Z|[+-][0-9]{2}:[0-9]{2})$'
+       CASE WHEN p ->> 'server_time' ~ '^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,15}(Z|[+-][0-9]{2}:[0-9]{2})$'
              AND pg_input_is_valid(p ->> 'server_time', 'timestamptz')
             THEN (p ->> 'server_time')::timestamptz END AS server_time
 FROM doc;
@@ -127,21 +140,14 @@ GRANT SELECT (account_ref, measured_at_utc, offset_seconds) ON tia.server_clock 
 GRANT SELECT ON tia.queue_summary, tia.account_snapshot_latest TO tia_ui;
 ```
 
-Puis une garde qui fait échouer toute la migration si un droit de table inattendu subsiste (droit posé à la main,
-hérité d'un rôle ou de `PUBLIC`) :
+Puis une garde compare les droits **effectifs** à la liste exacte et annule toute la migration au moindre écart, en
+nommant chaque objet fautif :
 
-```sql
-DO $$ DECLARE extra text; BEGIN
-    SELECT string_agg(n.nspname || '.' || c.relname, ', ') INTO extra
-    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname IN ('tia', 'lab') AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
-      AND n.nspname || '.' || c.relname NOT IN ('tia.queue_summary', 'tia.account_snapshot_latest')
-      AND has_table_privilege('tia_ui', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER');
-    IF extra IS NOT NULL THEN
-        RAISE EXCEPTION 'droits inattendus de tia_ui : %', extra USING ERRCODE = 'insufficient_privilege';
-    END IF;
-END $$;
-```
+- colonnes lisibles en trop ou manquantes, colonnes modifiables ;
+- droits de table (`DELETE`, `TRUNCATE`, `TRIGGER`, ou `SELECT` sur une table entière) ;
+- séquences, fonctions, `USAGE` sur `lab`, `CREATE` sur un schéma.
+
+Les droits reçus par `PUBLIC` ou par un autre rôle comptent : retirer les droits nominatifs ne suffirait pas.
 
 ### 3.3 Choix de la vue
 
@@ -187,7 +193,7 @@ qui ajoute un droit, même involontaire, fait échouer la CI du chantier qui l'�
 Sur bases jetables, dans `tests/integration/test_pg_ui_grants.py`, sous créneau.
 
 1. **Égalité du catalogue** : pour chaque relation de tout schéma hors système et chaque colonne, les droits effectifs
-   (`has_column_privilege`, `has_table_privilege`) valent exactement `UI_COLUMN_GRANTS` et `UI_VIEWS`. De même pour
+   (`has_column_privilege`, `has_table_privilege`) valent exactement `UI_COLUMN_GRANTS` et `UI_VIEW_COLUMNS`. De même pour
    les schémas, les séquences, les fonctions hors déclencheurs et les appartenances à un rôle (aucune).
 2. **Refus réels sous `tia_ui`** : `SELECT` sur chaque table du « jamais », sur `detail`, sur `payload`, sur `body`, et
    `SELECT *` sur chaque table restreinte : SQLSTATE `42501`. Écritures : refusées.
@@ -224,27 +230,22 @@ La migration et l'API qui lit la vue arrivent dans la même PR. Dans les deux or
 | ancienne | nouvelle | « Non déployée » (vue absente) |
 | nouvelle | ancienne | « Indisponible » (`42501`) |
 
-## 7. Points à trancher par la coordination
+## 7. Points tranchés par la coordination (2026-12-13)
 
-1. **`db migrate` ouvre tous les rôles.** La commande donne la connexion à **chaque** rôle de service dont le secret
-   existe, `tia_models` compris. Appliquer cette migration par cette voie a donc le même risque que
-   `secrets-init`. La procédure ciblée (`procedure-secret-tia-ui.md`) est un préalable à l'application, pas seulement à
-   la recette.
-2. **Bases voisines de la grappe.** Un rôle PostgreSQL vaut pour toute la grappe. Les bases `traderia_restore_*`
-   gardent l'ancienne matrice : si `tia_ui` peut s'y connecter, il y lit tout, numéros de compte compris s'il y en a.
-   Je propose, par la coordination, `REVOKE CONNECT ON DATABASE … FROM PUBLIC` sur ces bases, ou leur suppression après
-   accord du propriétaire. Je n'ai rien vérifié sur ces bases.
-3. **Réglages du rôle**, comme en `0006` et `0008` : `ALTER ROLE tia_ui IN DATABASE … SET
-   default_transaction_read_only = on`, `statement_timeout = 10s`, `idle_in_transaction_session_timeout = 30s`.
-   Défense en profondeur seulement, car une session peut les changer. Je recommande de les ajouter.
-4. **Verrous consultatifs.** Tout rôle peut en prendre, donc gêner les barrières du laboratoire. Les délais de verrou
-   existants bornent l'effet. Hors de cette migration.
-5. **Modification des quatre tests** listés au § 5.
-6. **Réservation du numéro** à l'arrivée.
+1. **`db migrate`** n'ouvrira plus aucun rôle. La coordination écrit `cli/db.py` sur une branche à part et reprend les
+   commandes ciblées de `procedure-secret-tia-ui.md`. La condition « `role-open` refuse si la révision est antérieure à
+   la réduction » viendra dans la PR de cette migration, quand son numéro sera fixé.
+2. **Bases voisines `traderia_restore_*`** : `tia_ui` peut s'y connecter. Selon le relevé de la coordination, aucune ne
+   contient de photographie de compte. Le retrait de `CONNECT` à `PUBLIC` est proposé au propriétaire.
+3. **Réglages du rôle** : dans la migration.
+4. **Verrous consultatifs** : hors de cette migration.
+5. **Tests des autres chantiers** : `tia_ui` sort des matrices citées au § 5, dans le même commit que le test d'égalité.
+6. **Rôles ouverts** (relevé de la coordination en lecture seule) : `tia_agent`, `tia_control`, `tia_exec`, `tia_lab`,
+   `tia_ops`, `tia_strategy` et `tia_ui` ont la connexion ; `tia_models`, `tia_sources` et `tia_owner` ne l'ont pas.
 
 ## 8. Droits minimaux pour « Risques et incidents »
 
-À revoir avant tout travail hors ligne. **Un seul nouvel objet** est nécessaire :
+**Un seul nouvel objet** serait nécessaire. Il attend l'accord du propriétaire, qui a validé dix objets :
 
 ```sql
 CREATE VIEW tia.alert_summary WITH (security_barrier = true) AS

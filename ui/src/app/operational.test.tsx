@@ -124,7 +124,7 @@ function accounts(): AccountsResponse {
           terminal_connected: true,
           trade_allowed: true,
           open_positions: 0,
-          source: { name: "tia.account_snapshots", data_origin: "SIMULATED" },
+          source: { name: "tia.account_snapshot_latest", data_origin: "SIMULATED" },
         },
         server_clock: {
           availability: "UNKNOWN",

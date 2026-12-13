@@ -10,8 +10,8 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | Worktree | `C:\Users\Administrateur\Downloads\tia-interface` |
 | Branche en cours | `lot4/droits-tia-ui`, depuis `main` `31fe692`, **locale, non publiée** : proposition de DDL, procédure ciblée du secret, accès distant, recette corrigée |
 | PR en cours | Aucune. N°38 et n°45 (repli mobile, recette) fusionnées. Toute branche future n'est publiée qu'avec l'accord explicite du propriétaire |
-| Jalon en cours | 4.2 : réduction des droits de `tia_ui` aux dix objets lus (`docs/ui/proposition-droits-tia-ui.md`). Migration non écrite ; numéro = suivant après la tête réelle à l'arrivée (tête actuelle : 0009) |
-| Prochain point d'arrêt | Revue de la DDL par Principal, **avant tout code**. Ensuite : code et tests sous créneau, accord de publication, application par la coordination, procédure ciblée du secret, puis accord du propriétaire pour la recette locale réelle |
+| Jalon en cours | 4.2 : réduction des droits de `tia_ui` aux dix objets lus (`docs/ui/proposition-droits-tia-ui.md`). DDL acceptée par la coordination le 2026-12-13 avec quatre corrections, intégrées. Migration `0015` (provisoire, `down_revision` `0009`) et tests **écrits en local, jamais exécutés sur PostgreSQL** |
+| Prochain point d'arrêt | Créneau PostgreSQL de la coordination, puis accord du propriétaire pour publier. Ensuite : fusion par le propriétaire, application par la coordination, procédure ciblée du secret (commandes écrites par la coordination), puis accord du propriétaire pour la recette locale réelle |
 
 ## Fait
 

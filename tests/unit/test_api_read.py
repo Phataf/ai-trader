@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, replace
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, cast
 
@@ -20,6 +21,7 @@ from traderia.api.schemas import Availability, ChainState, ReportedStatus
 from traderia.api.views import EXPECTED_SERVICES, Assembler, verify_chain
 from traderia.core.ports import FixedClock
 from traderia.storage.chained_log import GENESIS, record_hash
+from traderia.storage.db import roles
 
 pytestmark = pytest.mark.unit
 
@@ -218,25 +220,23 @@ def test_unrecognized_kill_switch_level_is_unknown() -> None:
 # --- comptes --------------------------------------------------------------------------------------------------------
 
 
-def _snapshot(ref: str, *, age: timedelta = timedelta(seconds=30), **changes: object) -> r.SnapshotRow:
-    payload: dict[str, object] = {
-        "account_ref": ref,
-        "login": 87654321,
-        "server": "Broker-Demo 7",
-        "leverage": 1000,
-        "currency": "USD",
-        "balance": "100.00",
-        "equity": "101.25",
-        "margin": "3.10",
-        "free_margin": "98.15",
-        "margin_mode": "RETAIL_HEDGING",
-        "terminal_connected": True,
-        "trade_allowed": True,
-        "server_time": (NOW - age).isoformat(),
-        "positions": [{"ticket": 1}],
-    }
-    payload.update(changes)
-    return r.SnapshotRow(ref, NOW - age, "SIMULATED", json.dumps(payload))
+def _snapshot(ref: str, *, age: timedelta = timedelta(seconds=30), **changes: Any) -> r.SnapshotRow:
+    row = r.SnapshotRow(
+        account_ref=ref,
+        captured_at=NOW - age,
+        data_origin="SIMULATED",
+        balance=Decimal("100.00"),
+        equity=Decimal("101.25"),
+        margin=Decimal("3.10"),
+        free_margin=Decimal("98.15"),
+        currency="USD",
+        margin_mode="RETAIL_HEDGING",
+        terminal_connected=True,
+        trade_allowed=True,
+        open_positions=1,
+        server_time=NOW - age,
+    )
+    return replace(row, **changes)
 
 
 def test_account_without_snapshot_shows_no_amount() -> None:
@@ -257,20 +257,29 @@ def test_failed_snapshot_read_is_unavailable_and_carries_no_amount() -> None:
     assert response.accounts == ()  # aucun compte déduit d'une lecture en échec
 
 
-def test_stale_snapshot_and_float_amounts() -> None:
+def test_stale_snapshot_and_missing_amount() -> None:
     old = _snapshot("xm-demo-a", age=timedelta(hours=2))
-    floats = _snapshot("xm-demo-b", balance=100.5)
-    by_ref = {a.account_ref: a for a in assembler(FakeRepository(snapshots=[old, floats])).accounts().accounts}
+    unreadable = _snapshot("xm-demo-b", balance=None)  # la vue rend NULL pour tout montant inattendu
+    by_ref = {a.account_ref: a for a in assembler(FakeRepository(snapshots=[old, unreadable])).accounts().accounts}
     assert by_ref["xm-demo-a"].snapshot.availability is Availability.STALE
     assert by_ref["xm-demo-a"].snapshot.balance == "100.00"  # valeur montrée, mais marquée périmée
     assert by_ref["xm-demo-b"].snapshot.availability is Availability.UNKNOWN
-    assert by_ref["xm-demo-b"].snapshot.balance is None  # un flottant n'est jamais un montant exact
+    assert by_ref["xm-demo-b"].snapshot.balance is None
 
 
-def test_snapshot_never_exposes_login_server_or_leverage() -> None:
-    payload = assembler(FakeRepository(snapshots=[_snapshot("xm-demo-a")])).accounts().model_dump_json()
-    for forbidden in ("87654321", "Broker-Demo", '"login"', '"server"', '"leverage"'):
-        assert forbidden not in payload
+@pytest.mark.parametrize(("value", "shown"), [("0", "0"), ("0E-8", "0.00000000"), ("1E+2", "100"), ("-1.50", "-1.50")])
+def test_amounts_are_positional(value: str, shown: str) -> None:
+    (account,) = (
+        assembler(FakeRepository(snapshots=[_snapshot("xm-demo-a", margin=Decimal(value))])).accounts().accounts
+    )
+    assert account.snapshot.margin == shown
+    assert account.snapshot.availability is Availability.AVAILABLE  # une marge nulle est une valeur, pas une absence
+
+
+def test_snapshot_row_has_no_field_for_login_server_or_leverage() -> None:
+    """La réduction se fait en base : l'API ne peut même plus recevoir ces champs."""
+    assert tuple(f.name for f in fields(r.SnapshotRow)) == roles.UI_SNAPSHOT_COLUMNS
+    assert {"login", "server", "leverage", "positions", "payload"}.isdisjoint(roles.UI_SNAPSHOT_COLUMNS)
 
 
 def test_declared_accounts_keep_only_ref_approach_and_type(tmp_path: Path) -> None:

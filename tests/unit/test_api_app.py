@@ -149,7 +149,7 @@ def test_database_error_text_never_reaches_response_or_log(logs: io.StringIO) ->
 def test_responses_never_contain_account_number_server_or_secret() -> None:
     repo = FakeRepository(
         service_rows=[r.ServiceRow("tia_exec", "running", NOW, 1)],
-        snapshots=[_snapshot("xm-demo-a"), _snapshot("xm-demo-b", balance=1.5)],
+        snapshots=[_snapshot("xm-demo-a"), _snapshot("xm-demo-b", balance=None)],
         clocks=[r.ClockRow("xm-demo-a", NOW, 7200)],
     )
     c = client(repo)
