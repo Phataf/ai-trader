@@ -8,12 +8,23 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-2-research-lab.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-lab` |
-| Branche en cours | `lot2/jalon-2.4` (PR #34, rebasée sur `main` `7198b5b`, poussée `aadbbda`) ; `lot2/jalon-2.4-step7` (migration `0010`, locale) ; `lot2/jalon-2.5` (plan seulement, local) |
-| PR en cours | PR #34 (moteur 2.4, sans la `0010`) : revue de la coordination acceptée ; cinq contrôles exigés verts avant la fusion manuelle par le propriétaire |
+| Branche en cours | `lot2/jalon-2.4-step7` (migration `0010`, PR n°46) ; `lot2/jalon-2.5` (incréments 1 à 3 et 5, côté laboratoire de l'incrément 4 ; **locale**, publication non autorisée) |
+| PR en cours | PR n°46 (`0010`), publiée à `97b6f0b` avec l'accord du propriétaire ; un test dépendant de l'horloge y échoue en CI, corrigé ensuite sur la branche. Fusion par le propriétaire seulement |
 | Jalon en cours | 2.4 — validation statistique (`traderia.lab.validation`), plan validé par le propriétaire le 2026-12-07 (`docs/lab/jalon-2.4-plan.md`) |
-| Prochain point d'arrêt | Validation du plan 2.5 par le propriétaire (`docs/lab/jalon-2.5-plan.md`, trois questions). Après fusion de la PR #34 (et des `0008`, `0009`) : rebaser `lot2/jalon-2.4-step7` sur `main`, `down_revision` = tête de `main`, renuméroter si l'ordre change, réépingler les tests de tête, ouvrir la PR de la `0010` (resserrement de la prudence signalé) et laisser tourner `integration-pg` |
+| Prochain point d'arrêt | Suite complète sur le SHA corrigé dans un créneau strict, revue de la coordination, puis mise à jour de la PR n°46. Après sa fusion : rebaser `lot2/jalon-2.5`, créneau pour ses tests PostgreSQL, accord du propriétaire avant publication |
 
 ## Fait
+
+- 2026-12-13 : PR n°46 ouverte (`0010`, `97b6f0b`, rebasée sur `31fe692`). Suite complète en créneau exclusif le
+  2026-12-12 de 21:52 à 22:04 UTC : **2800 réussis, 1 ignoré, 0 échec** (journal dans
+  `Documents/tia-journaux/pg-0010-97b6f0b`). En CI, **1 échec** :
+  `test_the_server_sets_recorded_at_and_overwrites_a_client_value`. Cause : `T0` valait l'instant d'import et l'état de
+  régime est publié à `T0 + 30 s` ; la base refuse à raison un état enregistré avant sa publication, et la CI exécute ce
+  test moins de 30 s après l'import. Correction du test seulement (`T0` deux minutes plus tôt), aucune règle changée.
+- 2026-12-12 : décisions du propriétaire : `0010` publiable seule après suite verte, rebasage et revue ; aucune fusion ni
+  migration persistante par le chantier. Plafond de 24 variantes par famille à rendre atomique en base, sans modifier
+  une migration appliquée (proposition sur `lot2/jalon-2.5`, numéro `0014` provisoire). Aucune conclusion de marché ni
+  qualification à partir de simulations.
 
 - 2026-12-07 : PR 2.3 (#23) fusionnée par le propriétaire. Plan 2.4 validé : bibliothèque standard, vérifiée contre
   des références publiées (petits échantillons, probabilités extrêmes), `scipy` seulement par une PR dédiée si elle
