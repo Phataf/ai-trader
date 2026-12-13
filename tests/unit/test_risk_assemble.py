@@ -59,6 +59,7 @@ LIMITS = RiskAssemblyLimits(
     ledger_max_age_seconds=10,
     margin_max_age_seconds=30,
     server_clock_max_age_seconds=3600,
+    measures_max_age_seconds=86_400,
 )
 
 
@@ -74,6 +75,7 @@ def measures(**over: Any) -> SymbolMeasures:
         account_ref=A,
         symbol="XAUUSD",
         data_origin=DataOrigin.SIMULATED,
+        measured_at=NOW - timedelta(hours=1),
         cost_per_lot=D(0),
         spread_reference_points=D(20),
     )
@@ -298,31 +300,30 @@ def test_lists_read_after_the_positions_or_too_old_build_nothing() -> None:
     assert build(exposure=exposure(listed_at=NOW)).open_positions == 0
 
 
-def test_positions_orders_and_signed_entries_count_together() -> None:
+def test_positions_and_pending_orders_count_together() -> None:
     read = exposure(
         account=snapshot(positions=(position(position_ticket=1), position(position_ticket=2))),
         pending_orders=(PendingOrder(ticket=3, comment=""),),
-        unsettled_entries=(uuid7(),),
     )
     ctx = build(exposure=read)
-    assert ctx.open_positions == 4 and rules.RULE_MAX_POSITIONS in failed(ctx)
+    assert ctx.open_positions == 3 and rules.RULE_MAX_POSITIONS in failed(ctx)
+
+
+def test_a_signed_entry_without_an_outcome_blocks_every_other_entry() -> None:
+    """Ni son risque ni sa marge ne sont visibles au courtier : on attend son issue, même si sa position est déjà là."""
+    command = uuid7()
+    unbuildable("ENTRY_UNSETTLED", exposure=exposure(unsettled_entries=(command,)))
+    opened = snapshot(positions=(position(comment=order_comment(command)),))
+    unbuildable("ENTRY_UNSETTLED", exposure=exposure(account=opened, unsettled_entries=(command,)))
 
 
 def test_an_order_whose_position_exists_counts_once() -> None:
-    command = uuid7()
-    tag = order_comment(command)
+    tag = order_comment(uuid7())
     opened = snapshot(positions=(position(position_ticket=7, comment=tag),))
-    assert build(exposure=exposure(account=opened, unsettled_entries=(command,))).open_positions == 1
     by_comment = (PendingOrder(ticket=6, comment=tag),)
     assert build(exposure=exposure(account=opened, pending_orders=by_comment)).open_positions == 1
     by_ticket = (PendingOrder(ticket=7, comment=""),)  # en couverture, la position garde le ticket de son ordre
     assert build(exposure=exposure(account=opened, pending_orders=by_ticket)).open_positions == 1
-
-
-def test_a_signed_entry_already_resting_at_the_broker_counts_once() -> None:
-    command = uuid7()
-    pending = (PendingOrder(ticket=6, comment=order_comment(command)),)
-    assert build(exposure=exposure(pending_orders=pending, unsettled_entries=(command,))).open_positions == 1
 
 
 def test_two_positions_with_the_same_comment_count_twice() -> None:
@@ -355,6 +356,15 @@ def test_an_unknown_cost_builds_nothing(read: SymbolMeasures | None) -> None:
     unbuildable("COST_UNKNOWN", measures=read)
 
 
+@pytest.mark.parametrize("at", [NOW - timedelta(seconds=86_401), NOW + timedelta(seconds=3)])
+def test_measures_too_old_or_from_the_future_build_nothing(at: datetime) -> None:
+    unbuildable("MEASURES_STALE", measures=measures(measured_at=at))
+
+
+def test_measures_at_the_age_limit_are_kept() -> None:
+    assert build(measures=measures(measured_at=NOW - timedelta(days=1))).spread_reference_points == D(20)
+
+
 def test_the_cost_reaches_the_sizing() -> None:
     free, costly = (
         RiskEngine().evaluate(intent(), build(measures=measures(cost_per_lot=D(c)))).volume_lots for c in (0, 20)
@@ -374,6 +384,8 @@ def test_the_cost_reaches_the_sizing() -> None:
         {"margin_max_age_seconds": 301},
         {"server_clock_max_age_seconds": 0},
         {"server_clock_max_age_seconds": 86_401},
+        {"measures_max_age_seconds": 0},
+        {"measures_max_age_seconds": 604_801},
         {"account_max_age_seconds": 61},
     ],
 )
