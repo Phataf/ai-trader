@@ -36,8 +36,7 @@ def world(pg_db: PgTestDatabase) -> Iterator[Lab]:
 
 
 def register(world: Lab, **over: Any) -> ExperimentSpec:
-    # enregistrée à l'heure courante : seuils et grammaire de futilité version 1 en vigueur (2026-12-08)
-    return world.experiment(claim="TECHNICAL", registered_at=datetime.now(UTC), futility_rule="none", **over)
+    return world.experiment(claim="TECHNICAL", **over)  # enregistrée à l'heure courante, seuils version 1
 
 
 def executed(world: Lab, spec: ExperimentSpec, run: ResearchRun, p_value: float, at: datetime) -> ExperimentResult:

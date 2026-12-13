@@ -36,12 +36,15 @@ def test_the_model_role_stays_outside_the_roles_read_by_earlier_migrations() -> 
     assert set(r.ALL_SERVICE_ROLES) == {*r.SERVICE_ROLES, r.MODEL_SERVICE_ROLE}
 
 
-# Espaces de texte déjà pris hors de ``ADVISORY_NAMESPACES`` : 0002 (``lab.``), ``storage.db.records`` et ``streams``.
-OTHER_TEXT_NAMESPACES = ("lab.", "ledger:", "stream:")
+# Espaces de texte déjà pris hors de ``ADVISORY_NAMESPACES`` : ``storage.db.records`` et ``streams``. Les clés du
+# laboratoire (0002 et 0010) sont enregistrées dans ``ADVISORY_NAMESPACES`` sous leur forme exacte.
+OTHER_TEXT_NAMESPACES = ("ledger:", "stream:")
+LAB_KEYS = ("lab.experiment:", "lab.knowledge:", "lab.strategy:", "lab.family:")
 
 
 def test_no_advisory_lock_namespace_prefixes_another() -> None:
     assert "model:" in r.ADVISORY_NAMESPACES
+    assert set(LAB_KEYS) <= set(r.ADVISORY_NAMESPACES)
     names = [name for name in r.ADVISORY_NAMESPACES if name != "int4-pair"] + list(OTHER_TEXT_NAMESPACES)
     for a in names:
         for b in names:
