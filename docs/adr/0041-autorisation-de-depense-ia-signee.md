@@ -160,6 +160,10 @@ Le registre du témoin porte l'identifiant de l'installation : le support d'une 
   l'intervalle, ce sont le fichier nul, l'échéance et le plafond du fournisseur qui protègent.
 - Branché et inscriptible, il n'est plus indépendant du poste. Un support à **interrupteur de protection en écriture** est
   donc exigé : inscriptible le temps d'une publication, en lecture seule ensuite.
+- **Une publication manuelle par jour est nécessaire.** L'âge du témoin se compte depuis la dernière publication, pas depuis
+  le branchement : 26 h après elle, l'IA payante s'arrête, même si le support est resté branché. Un essai de 7 jours
+  demande donc au propriétaire, chaque jour, de déverrouiller l'écriture, publier, puis reverrouiller. Un oubli coupe, il
+  n'ouvre rien.
 - Une IA payante en continu demande un dépôt distant en ajout seul. Ce sera une décision distincte.
 
 Une autorisation exige l'accord **des deux** témoins. Une révocation connue **d'un seul** suffit à couper. Le registre
@@ -285,7 +289,8 @@ Clés éphémères seulement, jamais celle du propriétaire ni une clé privée 
 - première autorisation de 7 jours exactement, puis une seconde de plus ; même cas après une nouvelle clé et après une
   restauration ;
 - autorisation positive sans plafond du fournisseur, ou avec un plafond non bloquant : refusée ;
-- support débranché en cours d'usage, support d'une autre installation : refus.
+- support débranché en cours d'usage, support d'une autre installation : refus ;
+- support resté branché sans nouvelle publication : admis à 26 h exactement, refusé une seconde plus tard.
 
 ## Limites
 
@@ -295,7 +300,6 @@ Clés éphémères seulement, jamais celle du propriétaire ni une clé privée 
 - La détection d'un retour en arrière vaut jusqu'à la dernière publication hors du poste, pas au-delà. Un support
   amovible laissé branché, ou réinscriptible par le poste, n'est pas un témoin indépendant.
 - Une IA payante en continu exige un témoin joignable au moins toutes les 26 heures.
-
 - Le plafond du fournisseur est attesté, pas mesuré. S'il est retiré après la signature, le système ne le voit pas.
 
 ## Faisabilité, vérifiée dans le code le 2026-12-13
@@ -340,7 +344,7 @@ plafond du fournisseur.
 ## À valider par le propriétaire
 
 1. Le texte ci-dessus, y compris la différence voulue sur la révocation d'une clé entière.
-2. La protection en écriture du support amovible.
+2. La protection en écriture du support amovible, et la publication manuelle **chaque jour** d'un essai.
 3. Le passage à la mise en œuvre des contrats, qui serait un accord distinct.
 
 Restent à désigner, **plus tard et seulement si une dépense est envisagée** : l'appareil de signature, le support, et le
