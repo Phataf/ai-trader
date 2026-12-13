@@ -1,7 +1,8 @@
 # Projet : partager le quota de requêtes entre le gardien et le connecteur
 
-Statut : **proposition**, chantier 1, 2026-12-13, pour décision du propriétaire. Rien n'est appliqué. Aucune valeur de
-`config/compliance.yaml` ne change dans ce projet.
+Statut : **proposition révisée**, chantier 1, 2026-12-13, pour décision du propriétaire. Rien n'est appliqué. Le
+propriétaire a refusé tout dépassement de 19 requêtes par minute et par compte, et de 60 pour le système. L'option A, qui
+en demandait un, est donc **retirée**.
 
 ## Problème
 
@@ -15,43 +16,60 @@ Ils ne voient pas le compteur de l'autre. S'ils ferment en même temps, le compt
 0,66 requête par seconde, 38 par minute. Ils risquent aussi de fermer la même position : la seconde requête est refusée
 par le courtier, mais elle compte.
 
-## Options
+## Pourquoi un relais ne convient pas
 
-| Option | Effet | Limite |
-| --- | --- | --- |
-| A. Un seul expéditeur | Pendant `CLOSE_ALL_AND_LOCK`, seul le gardien envoie tant que son état est frais. Le connecteur prend le relais si cet état se périme | Le plafond n'est pas garanti au changement d'expéditeur (voir plus bas) |
-| B. Deux moitiés fixes | Gardien et connecteur reçoivent chacun la moitié de la part du compte, en tout temps | Plafond toujours tenu, mais fermeture et trading deux fois plus lents : plus de 6 s par requête |
-| C. Exception d'urgence | Les fermetures d'urgence sortent du quota | Relâche une limite ; non recommandée |
+Passer la main d'un expéditeur à l'autre suppose de connaître les envois de l'autre dans la minute écoulée. Or un état
+périmé ne prouve pas que le gardien a cessé d'envoyer : il peut être figé, ou ne plus réussir à écrire son fichier.
+Attendre 60 s de silence ne suffit donc pas non plus. Un compteur publié dans `GuardianStatus` aurait la même faiblesse,
+au moment précis où l'on en a besoin.
 
-## Recommandation : option A
+## Solution proposée : deux parts fixes
 
-Règle proposée :
+Chacun garde sa part en tout temps, sans rien savoir de l'autre. C'est le principe déjà retenu par l'ADR 0024 entre
+terminaux.
 
-1. Verrou `CLOSE_ALL_AND_LOCK` tenu et état du gardien frais (moins de 10 s, H-GUARD-02) : le connecteur n'envoie
-   **aucune** requête de trading. Il surveille et alerte.
-2. État du gardien périmé, illisible, ou gardien qui déclare ne pas pouvoir fermer (`TRADE_DISABLED`) : le connecteur
-   ferme lui-même, par ses commandes signées, dans son propre quota.
-3. Hors verrou total, le connecteur envoie. Le gardien n'intervient que sur une position gérée restée sans stop au-delà
-   du délai signé.
-4. Dans le doute sur l'expéditeur, une fermeture n'est jamais bloquée : mieux vaut deux demandes qu'aucune.
+| Expéditeur | Par seconde | Rafale | Par minute | Pire cas sur 60 s |
+| --- | --- | --- | --- | --- |
+| Gardien | 0,15 | 1 | 9 | 10, si le terminal redémarre et oublie son compteur |
+| Connecteur | 0,18 | 1 | 9 | 9 : son compteur est en base |
+| **Compte** | **0,33** | 2 | 18 | **19** |
+| **Système**, trois comptes | 0,99 | 6 | 54 | **57**, sous le plafond de 60 |
 
-## Ce que cette règle ne garantit pas
+Ce que cela coûte :
 
-- **Au passage de relais**, les requêtes de la minute écoulée chez l'un sont inconnues de l'autre. Sur la minute qui
-  entoure le changement, le plafond de 19 peut être dépassé, au pire jusqu'à 38.
-  L'exception touche alors aussi le niveau du système : avec deux autres terminaux à 19 chacun, 38 + 19 + 19 = 76
-  requêtes par minute, au-dessus du plafond de 60. Ce cas existe dès que trois terminaux tournent.
-- Un gardien figé puis revenu peut envoyer en même temps que le connecteur pendant quelques secondes.
-- Le point 3 laisse un recouvrement possible sur une position sans stop.
+- **Dix positions fermées par le gardien seul : environ 65 s**, au lieu d'une quarantaine. C'est une estimation, refus
+  non compris, jamais mesurée. Si le connecteur ferme aussi, l'ensemble irait plus vite, sans garantie.
+- **Aucune fermeture en 10 s n'est promise.** Les stops serveur restent en place pendant ce temps.
+- En temps normal, le connecteur n'a plus que 9 requêtes de trading par minute et par compte.
 
-Pour un plafond tenu en toute circonstance, il faut l'option B, ou un compteur publié par le gardien dans son état, donc
-un champ de plus au contrat `GuardianStatus`.
+Deux points que cette solution ne règle pas seule :
+
+1. **Rafale.** Deux requêtes peuvent partir dans la même seconde, une de chaque côté, alors que la rafale admise est de 1
+   par compte. Aucun partage sans communication ne l'évite. Il faut accepter une rafale de 2 par compte (6 pour le
+   système, au-dessus des 3 admises), ou réserver au gardien le droit d'envoyer sous verrou total : le connecteur, qui
+   lit le verrou avant chaque envoi, se tait. Je recommande le second choix. Reste alors un chevauchement : une requête du
+   connecteur déjà en route à la pose du verrou, ou un verrou posé par le gardien et pas encore lu. Le plafond par minute
+   tient dans tous les cas.
+2. **Deux gardiens sur un même terminal** auraient chacun leur part. Rien dans la source actuelle ne l'empêche. Il faut
+   un verrou d'exclusivité (variable globale du terminal posée de façon atomique), et un second gardien qui alerte sans
+   rien envoyer. À écrire et à éprouver avant tout chargement.
+
+Les demandes faites à la main par le propriétaire dans le terminal ne sont comptées par personne.
+
+## Si le gardien ne ferme pas
+
+Sous verrou total, gardien périmé, illisible ou incapable de fermer : le connecteur ferme lui-même par ses commandes
+signées, **dans sa propre part**, sans attendre. Le plafond tient même si le gardien envoyait encore. Deux demandes sur
+la même position restent possibles ; la seconde devrait être refusée par le courtier (non prouvé sur XM).
+
+## Preuves exigées
+
+- Hors ligne : les deux compteurs, envois simultanés, gardien figé puis revenu, redémarrage du terminal, trois comptes ;
+  jamais plus de 19 ni de 60 sur aucune fenêtre de 60 s.
+- Plus tard, en démo et avec un accord distinct : durée réelle de fermeture, refus de la seconde demande.
 
 ## Décisions demandées
 
-1. Option A, B ou autre ?
-2. Si A : acceptez-vous par écrit le dépassement possible au passage de relais, comme exception à l'ADR 0024, au niveau
-   du compte et à celui du système ? Sans cet accord, l'option B est la seule des trois qui respecte le plafond tel
-   quel.
-3. Après décision : amendement de l'ADR 0024 et de l'ADR 0027, puis code et tests. Le connecteur n'a aujourd'hui aucune
-   voie d'envoi branchée : rien ne presse avant le jalon 1.7.2.
+1. Acceptez-vous ces deux parts fixes, donc une fermeture totale plus lente ?
+2. Sous verrou total, le gardien envoie-t-il seul tant que son état est frais (recommandé) ?
+3. Après décision : amendement des ADR 0024 et 0027, puis tests et code des deux côtés.
