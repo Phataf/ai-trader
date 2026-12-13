@@ -10,7 +10,7 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | Worktree | `C:\Users\Administrateur\Downloads\tia-intelligence` |
 | Branche en cours | `lot3/quarantaine-0011` (quarantaine PostgreSQL des sources), locale, **non publiée**, rebasée le 2026-12-12 sur `main` `31fe692` |
 | PR en cours | Aucune. PR #43 et #44 fusionnées par le propriétaire le 2026-12-12 |
-| Autre branche locale | `lot3/adr-0041` (ADR 0041), en attente de validation du propriétaire |
+| Autres branches locales | `lot3/adr-0041-amendement` (ADR 0041, proposée, remplace `lot3/adr-0041`), en attente de validation du propriétaire ; `lot3/preparation-3.3` (fraîcheur, déduplication, cadrage 3.3, catalogue de modèles) |
 | Prochain point d'arrêt | Créneau PostgreSQL accordé par la coordination pour l'exécution ciblée ci-dessous |
 
 ## État au 2026-12-12 : migration 0011
@@ -25,7 +25,8 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   0010, puis deux étapes ici :
   1. exécution ciblée du 2026-12-13, créneau accordé puis rendu, commit `9c4fe61` : **177 réussis, 1 échec** sur 178
      (journal `logs/0011-targeted-9c4fe61.log`, ignoré par Git). Écart du magasin corrigé ensuite, et le lecteur refuse
-     toute lecture si un contenu n'a pas de marque de visibilité. Nouveau créneau à demander pour ces corrections ;
+     toute lecture si un contenu n'a pas de marque de visibilité. Second créneau, commit `5514328` : **180 réussis sur
+     180** (`logs/0011-targeted-5514328.log`) ;
   2. suite complète après l'arrivée de la 0010 et le rebase (`down_revision = "0010"`). D'ici là,
      `test_pg_queue_summary.py` échoue sur son attente de tête : la correction vient du chantier 2.
 - À relire par la coordination : `SourceReadUnavailableError` ajoutée à `core/ports.py` (aucun contrat figé touché) ; une

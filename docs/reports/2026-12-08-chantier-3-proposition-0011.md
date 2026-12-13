@@ -263,7 +263,8 @@ déjà vu par un lecteur).
 
 Exécution ciblée du 2026-12-13 (bases jetables, commit `9c4fe61`) : **177 réussis, 1 échec** sur 178, en 5 min 38. L'échec
 venait du magasin, pas de la DDL : une révision sans référence au contenu déjà connu était vue comme un doublon au lieu
-d'être refusée pour sa succession. Corrigé ensuite ; **la correction n'a pas encore été exécutée sur PostgreSQL**.
+d'être refusée pour sa succession. Après correction, même liste de fichiers au commit `5514328` : **180 réussis sur 180**, en
+5 min 58. La suite complète reste à faire après l'arrivée de la 0010.
 
 L'équivalence est écrite : `tests/quarantine_scenarios.py` rejoue les mêmes scénarios contre
 `QuarantineStore` (hors ligne) et `PgQuarantineStore` (`tests/integration/test_sources_pg_quarantine.py`).
