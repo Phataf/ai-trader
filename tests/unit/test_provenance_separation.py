@@ -156,3 +156,19 @@ def test_a_service_starts_only_on_a_matching_database(origin: DataOrigin, kind: 
 
 def test_the_fake_broker_never_starts_on_an_operational_database() -> None:
     assert environment_refusal(make_broker().data_origin, EnvironmentKind.OPERATIONAL) is not None
+
+
+def test_a_ledger_mixing_simulated_and_xm_entries_gives_no_state() -> None:
+    """Registre virtuel (jalon 1.6, cycles) : une écriture SIMULATED et une écriture XM dans le même registre ne
+    produisent aucun état ; une donnée simulée n'entre jamais dans un registre XM, ni l'inverse."""
+    from uuid import uuid4  # noqa: PLC0415
+
+    from tests.unit.test_cycles_ledger_view import Chain, state  # noqa: PLC0415
+    from traderia.core.contracts import LedgerEntryKind  # noqa: PLC0415
+    from traderia.cycles.ledger_view import LedgerViewError  # noqa: PLC0415
+
+    chain = Chain()  # capital d'ouverture SIMULATED
+    chain.origin = DataOrigin.XM_DEMO
+    chain.add(LedgerEntryKind.REALIZED_PNL, "1", trade=uuid4())
+    with pytest.raises(LedgerViewError, match="provenance"):
+        state(chain)
