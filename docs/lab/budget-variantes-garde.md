@@ -1,9 +1,11 @@
 # Garde atomique du budget de variantes (jalon 2.5)
 
 Statut : **conception acceptée par la coordination le 2026-12-13 (version `3652504`)**, réponses à ses questions au § 6.
-Écrite le 2026-12-13 sur la branche locale `lot2/garde-0014`, après la fusion de la `0010` :
+Écrite le 2026-12-13 sur la branche locale `lot2/garde-0014-v2`, après la fusion de la `0010` :
 `src/traderia/storage/db/migrations/versions/0014_lab_family_budget.py`. Numéro et parent (`0010`) provisoires, fixés à
-l'intégration. **Pas encore exécutée sur PostgreSQL** ; appliquée à aucune base persistante.
+l'intégration. **Éprouvée sur bases jetables le 2026-12-13** : 43 échecs attendus sur 55 sans la
+migration (`a8e0b9c`), 55 réussites avec elle (`9584dba`). Suite complète à jouer sur son parent définitif. Appliquée à
+aucune base persistante.
 
 Demande du propriétaire (2026-12-12) : le plafond de 24 variantes par famille devient atomique, y compris sous
 concurrence et pour un enregistrement manuel.
