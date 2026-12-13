@@ -1,7 +1,8 @@
 # ADR 0041 (numéro provisoire) — Autorisation de dépense d'IA signée par le propriétaire
 
 Statut : **proposée** le 2026-12-08 par le chantier 3, **amendée le 2026-12-13** (texte seul) d'après les préférences
-du propriétaire du 2026-12-12. Elle n'est pas acceptée : aucun code, contrat, clé ni migration n'en dépend avant la
+du propriétaire du 2026-12-12, puis ses cinq orientations du 2026-12-13. Texte final soumis à sa validation, avec les
+écarts et la faisabilité en fin de document. Elle n'est pas acceptée : aucun code, contrat, clé ni migration n'en dépend avant la
 validation formelle du propriétaire. Le numéro est fixé à l'acceptation.
 
 Complète les ADR 0019 (frugalité), 0023 (documents signés), 0033 (points de contrôle), 0036 (décisions de statut
@@ -22,6 +23,17 @@ décision du propriétaire, la configuration déployée et l'installation qui d�
 Préférences du propriétaire (2026-12-12) : une clé réservée à la dépense d'IA, tenue hors du poste et distincte de
 `owner-2026` ; 30 jours au plus ; une révocation monotone ; un lien avec l'installation ; l'anti-rejeu ; aucune clé
 créée sans lui.
+
+Orientations du propriétaire (2026-12-13) :
+1. une clé dédiée, hors du poste **et du VPS**, sur un appareil qu'il désigne avant toute création ;
+2. un support indépendant pour la révocation, amovible au départ, sans promettre une révocation à distance quand il est
+   débranché ;
+3. 7 jours pour la première autorisation éventuelle, 30 au plus, jamais de renouvellement automatique ;
+4. un plafond chez le fournisseur qui bloque réellement, préalable obligatoire ;
+5. `owner-2026` coupe seulement.
+
+Il demande aussi une révocation monotone hors de la base et liée à l'installation, le contrôle du zéro avant chaque
+appel, et un cache de 15 minutes au plus, sous conditions.
 
 Trois constats faits dans le code et les runbooks le 2026-12-13 motivent l'amendement :
 - `owner-2026` est conservée, chiffrée, sur le poste (`C:\TraderIA-Secure`, `docs/runbook/cle-proprietaire.md`). La
@@ -53,7 +65,8 @@ rend l'IA payante refusée. Couper est toujours plus facile qu'autoriser. Tous l
 - **Octets distincts** : la clé publique `aispend-*` est refusée si ses octets égalent ceux d'une clé `owner-*`,
   `gate-*` ou `ckpt-*`. Sans ce contrôle, copier `owner-2026.pub` sous un autre nom suffirait à réunir les rôles.
   C'est la règle déjà appliquée aux clés `ckpt-*` (`ensure_distinct_keys`).
-- La clé privée `aispend-*` n'est jamais présente sur le poste qui dépense, même chiffrée.
+- La clé privée `aispend-*` n'est jamais présente sur le poste de travail, le VPS ou toute machine qui dépense, même
+  chiffrée. Le propriétaire **désigne l'appareil par écrit avant** de créer la clé ; sans cette désignation, pas de clé.
 
 ### 2. Contenu signé de l'autorisation
 
@@ -62,7 +75,12 @@ rend l'IA payante refusée. Couper est toujours plus facile qu'autoriser. Tous l
 - `deployment_id` : l'installation visée (§4) ;
 - `policy_sha256` : l'empreinte de `config/models/budget.yaml` ;
 - `gateway_ref` et le rôle de base autorisé à dépenser ;
-- `sequence` : entier strictement croissant **pour une clé et une installation** (§5).
+- `sequence` : entier strictement croissant **pour une clé et une installation** (§5) ;
+- `provider_cap_usd`, sa période, la date où le propriétaire l'a constaté, et `provider_cap_blocking`, qui doit être vrai.
+  Le contrat refuse une autorisation positive sans ces champs, ou avec une simple alerte à la place d'un blocage.
+
+Le plafond du fournisseur est une **attestation signée** : le système ne peut pas le vérifier lui-même. À la signature,
+l'outil affiche la perte maximale par période, c'est-à-dire ce plafond, qui tient même si le poste est compromis.
 
 Le type et la version du document sont déjà dans les octets signés par l'enveloppe : une signature faite pour un autre
 type ou une autre version est refusée.
@@ -76,6 +94,8 @@ type ou une autre version est refusée.
   supérieure est refusée au chargement, jamais ramenée à 30 en silence.
 - `issued_at` est déclarée par le signataire. L'inscription exige donc aussi que l'échéance soit à 30 jours au plus de
   l'instant de réception.
+- **Première autorisation : 7 jours au plus.** L'inscription refuse une durée plus longue si aucune autorisation n'est encore
+  inscrite pour cette clé et cette installation. Une nouvelle clé ou une base restaurée repart donc à 7 jours.
 - Aucun renouvellement automatique : à l'échéance, l'autorisation vaut 0.
 - **Horloge reculée** : si l'heure du poste précède le dernier instant inscrit en base ou chez le témoin, l'IA payante
   est refusée. Sinon, reculer l'horloge ferait revivre une autorisation échue.
@@ -131,6 +151,17 @@ déjà tout recul. Il reçoit à chaque inscription :
 | Base en avance sur le témoin (publication interrompue) | Refusée jusqu'à la publication, qui peut être relancée sans risque |
 | Témoin absent, illisible ou plus vieux que `max_age_hours` (26 h aujourd'hui) | Refusée |
 
+Le registre du témoin porte l'identifiant de l'installation : le support d'une autre installation est refusé.
+
+**Avec un support amovible, au départ.** Il est branché par le propriétaire pour une période d'essai, puis débranché.
+- Débranché, il ne répond plus : l'IA payante s'arrête au contrôle complet suivant, en 15 minutes au plus. Le retirer est
+  donc aussi un moyen de couper.
+- **Aucune révocation à distance n'est promise** : une révocation signée ailleurs n'a d'effet qu'une fois apportée. Dans
+  l'intervalle, ce sont le fichier nul, l'échéance et le plafond du fournisseur qui protègent.
+- Branché et inscriptible, il n'est plus indépendant du poste. Un support à **interrupteur de protection en écriture** est
+  donc exigé : inscriptible le temps d'une publication, en lecture seule ensuite.
+- Une IA payante en continu demande un dépôt distant en ajout seul. Ce sera une décision distincte.
+
 Une autorisation exige l'accord **des deux** témoins. Une révocation connue **d'un seul** suffit à couper. Le registre
 n'est jamais raccourci pour rétablir l'accord : on rétablit la base à partir d'une sauvegarde au moins aussi récente
 que le témoin, ou à partir des enregistrements copiés.
@@ -175,6 +206,13 @@ lieu à l'inscription, au démarrage de la passerelle, puis avant un appel payan
 plus de `full_check_max_age_minutes`. Maximum dur proposé : **15 minutes**, que la configuration peut seulement réduire.
 Un contrôle complet qui échoue coupe aussitôt ; le résultat précédent ne sert plus.
 
+Le résultat n'est réutilisé que si **toutes** ces conditions tiennent ; sinon le contrôle complet est refait avant l'appel :
+- même processus : rien n'est écrit sur disque ni partagé, et un redémarrage repart de zéro ;
+- mêmes empreintes du fichier d'autorisation, de la politique et des clés publiques ;
+- même tête des deux registres en base, même installation, même rôle de base ;
+- échéance non atteinte, témoin encore assez récent, horloge non reculée ;
+- le montant réservé tient dans l'autorisation vérifiée.
+
 Ce délai ne concerne donc jamais une coupure faite sur le poste. Il ne joue que pour une révocation connue du seul
 témoin, qui est vue en 15 minutes au plus. Un appel déjà parti n'est pas interrompu : sa dépense est bornée par sa
 réservation.
@@ -189,7 +227,7 @@ positif sans autorisation inscrite.
 **Rien n'est exécuté maintenant.** Le propriétaire seul la lance, après l'acceptation de l'ADR, la fusion du code et sa
 décision de créer la clé :
 1. prendre un autre appareil que le poste qui dépense, à jour, chiffré, et déconnecté du réseau pendant l'opération ;
-2. y installer la version publiée du dépôt, puis créer la clé avec `traderia keys generate`, sous l'identifiant
+2. avoir désigné cet appareil par écrit au préalable (§ 1) ; y installer la version publiée du dépôt, puis créer la clé avec `traderia keys generate`, sous l'identifiant
    `aispend-AAAA-MM`. Le propriétaire saisit lui-même la phrase de passe, différente de celle de `owner-2026`, et ne la
    donne à personne, ni à une IA ;
 3. noter sur papier l'empreinte de la clé publique, et faire deux sauvegardes chiffrées hors ligne ;
@@ -242,7 +280,12 @@ Clés éphémères seulement, jamais celle du propriétaire ni une clé privée 
 - **fichier mis à zéro entre deux appels**, juste après un contrôle complet réussi : le second appel est refusé sans
   réservation ni contact avec le fournisseur ; même cas pour des plafonds nuls et pour une révocation inscrite ;
 - contrôle complet à 15 minutes exactement, puis une seconde de plus ; borne configurée au-dessus de 15 refusée ;
-- révocation connue du seul témoin : refus au contrôle complet suivant.
+- révocation connue du seul témoin : refus au contrôle complet suivant ;
+- chaque condition de réutilisation rompue, une par une : contrôle complet refait avant l'appel ;
+- première autorisation de 7 jours exactement, puis une seconde de plus ; même cas après une nouvelle clé et après une
+  restauration ;
+- autorisation positive sans plafond du fournisseur, ou avec un plafond non bloquant : refusée ;
+- support débranché en cours d'usage, support d'une autre installation : refus.
 
 ## Limites
 
@@ -252,6 +295,23 @@ Clés éphémères seulement, jamais celle du propriétaire ni une clé privée 
 - La détection d'un retour en arrière vaut jusqu'à la dernière publication hors du poste, pas au-delà. Un support
   amovible laissé branché, ou réinscriptible par le poste, n'est pas un témoin indépendant.
 - Une IA payante en continu exige un témoin joignable au moins toutes les 26 heures.
+
+- Le plafond du fournisseur est attesté, pas mesuré. S'il est retiré après la signature, le système ne le voit pas.
+
+## Faisabilité, vérifiée dans le code le 2026-12-13
+
+| Point | Constat | Conséquence |
+| --- | --- | --- |
+| Rôle `aispend` | `traderia keys generate` et le chargeur refusent un rôle inconnu ; le rôle vient de la liste fermée | Faisable, par le nouveau type de document seulement |
+| Clés distinctes | `ensure_distinct_keys` compare les clés `ckpt-*` aux clés de signature, pas les clés de signature entre elles | Contrôle à étendre |
+| Dépôt hors du poste | `DirectoryCheckpointSink` refuse déjà un recul ; « indépendant » est **déclaré** à la commande, jamais prouvé | Procédure et interrupteur d'écriture ; copie des enregistrements à ajouter |
+| Nom `ModelSpendAuthorization` | Il est **déjà pris** par la classe qui lit le fichier de la phase 1 (`models_gateway/caps.py`) | Renommer cette classe lors de la mise en œuvre, sans changer le fichier |
+| Plafond du fournisseur | Ni son existence ni son caractère bloquant ne sont vérifiés ici : aucun contact avec le fournisseur | Le propriétaire le constate dans son compte. Sans plafond bloquant, **aucune autorisation positive** |
+| Identifiant du serveur PostgreSQL | Lecture par un rôle sans privilège non vérifiée | À prouver sur base jetable ; sinon, fonction `SECURITY DEFINER` dédiée |
+| IA payante en continu | Impossible avec un support amovible débranché | Essais surveillés d'abord ; dépôt distant avant tout usage continu |
+
+Aucun obstacle de principe. Les trois points qui demandent un geste du propriétaire sont l'appareil, le support et le
+plafond du fournisseur.
 
 ## Alternatives écartées
 
@@ -264,13 +324,24 @@ Clés éphémères seulement, jamais celle du propriétaire ni une clé privée 
 - **Empreinte acceptée en ligne de commande, clé de service sur le poste, plafond inscrit dans une migration** :
   aucune n'apporte une preuve d'origine indépendante du poste.
 
-## Questions ouvertes pour le propriétaire
+## Orientations du propriétaire et écarts du texte
 
-1. **Appareil de signature** : de quel appareil, autre que ce poste et le futur VPS, disposez-vous ?
-2. **Témoin hors du poste** : un support amovible suffit pour des essais ponctuels ; un usage continu demande un
-   stockage distant en ajout seul. Recommandation : support amovible pour commencer.
-3. **Durée** : garder 30 jours, ou réduire à 7 pour la première autorisation ? Recommandation : 7.
-4. **Plafond chez le fournisseur** : acceptez-vous de le régler avant toute autorisation positive ? Recommandation :
-   en faire une condition.
-5. **Révocation par `owner-2026`** : d'accord pour que cette clé, présente sur le poste, puisse couper la dépense sans
-   jamais pouvoir l'autoriser ?
+| Orientation | Dans le texte | Écart avec la version précédente (`ea7ff3a`) |
+| --- | --- | --- |
+| Clé dédiée, hors du poste et du VPS | § 1, § 8 | VPS ajouté ; appareil désigné par écrit avant création |
+| Support indépendant, amovible au départ | § 5 | Nouveau : effet du débranchement, protection en écriture, aucune promesse à distance |
+| 7 jours d'abord, 30 au plus | § 3 | Nouveau : règle imposée à l'inscription, pas seulement conseillée |
+| Plafond du fournisseur préalable | § 2 | Nouveau : champs signés obligatoires ; absent ou non bloquant, refus |
+| `owner-2026` coupe seulement | § 1, § 6 | Aucun |
+| Révocation monotone, hors de la base, liée à l'installation | § 5, § 6 | Support lié à l'installation. **Différence voulue** : révoquer une clé entière vaut pour toutes les installations, ce qui est plus strict |
+| Contrôle du zéro avant chaque appel | § 7 | Aucun |
+| Cache de 15 minutes sous conditions | § 7 | Nouveau : liste fermée des conditions |
+
+## À valider par le propriétaire
+
+1. Le texte ci-dessus, y compris la différence voulue sur la révocation d'une clé entière.
+2. La protection en écriture du support amovible.
+3. Le passage à la mise en œuvre des contrats, qui serait un accord distinct.
+
+Restent à désigner, **plus tard et seulement si une dépense est envisagée** : l'appareil de signature, le support, et le
+plafond constaté chez le fournisseur. Aucune clé, aucun crédit et aucun appel ne sont demandés ici.
