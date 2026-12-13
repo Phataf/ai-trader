@@ -172,3 +172,16 @@ def test_a_ledger_mixing_simulated_and_xm_entries_gives_no_state() -> None:
     chain.add(LedgerEntryKind.REALIZED_PNL, "1", trade=uuid4())
     with pytest.raises(LedgerViewError, match="provenance"):
         state(chain)
+
+
+@pytest.mark.parametrize("origin", [DataOrigin.XM_DEMO, DataOrigin.XM_REAL])
+def test_only_simulated_deals_feed_the_ledger(origin: DataOrigin) -> None:
+    """La lecture d'un compte XM n'est pas autorisée : ses transactions ne produisent aucune écriture."""
+    from tests.unit.test_cycles_deals import book, deal  # noqa: PLC0415
+    from traderia.core.contracts.enums import TradingMode  # noqa: PLC0415
+    from traderia.cycles.deals import DealCode, DealLedgerError  # noqa: PLC0415
+
+    mode = TradingMode.REAL if origin is DataOrigin.XM_REAL else TradingMode.DEMO
+    with pytest.raises(DealLedgerError) as caught:
+        book(deal(data_origin=origin, mode=mode))
+    assert caught.value.code is DealCode.ORIGIN

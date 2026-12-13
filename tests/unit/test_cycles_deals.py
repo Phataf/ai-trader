@@ -203,6 +203,7 @@ def test_a_round_trip_gives_one_entry_per_family() -> None:
         (K.FEE, D("-0.05")),
     ]
     assert len({e.trade_id for e in added}) == 1 and added[0].trade_id is not None
+    assert len({e.entry_id for e in register}) == len(register)
     assert [e.seq for e in register] == list(range(6))
     assert all(e.hash == chain_hash(e) for e in register)
     assert all(b.prev_hash == a.hash for a, b in pairwise(register))
@@ -343,6 +344,7 @@ def test_a_recording_before_the_cycle_is_refused() -> None:
         {"origin": ExecutionOrigin.UNKNOWN, "command_id": None},
         {"origin": ExecutionOrigin.GUARDIAN, "command_id": None},
         {"command_id": uuid7()},  # commande inconnue
+        {"origin": ExecutionOrigin.MANUAL},  # faite à la main, même si elle cite une commande
     ],
 )
 def test_an_unattributed_entry_is_refused(change: dict[str, Any]) -> None:
