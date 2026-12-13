@@ -52,12 +52,11 @@ class RestingOrder:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class OrderLists:
-    """Lues ensemble, **avant** les positions du compte."""
+class RestingOrders:
+    """Lus **avant** les positions du compte, dans la même passe."""
 
-    resting: tuple[RestingOrder, ...]
-    unsettled_entries: tuple[UUID, ...]  # commandes d'entrée signées, sans issue connue
-    read_at: datetime
+    orders: tuple[RestingOrder, ...]
+    started_at: datetime  # début de la passe, avant le premier appel au terminal
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -69,7 +68,7 @@ class SymbolFacts:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class BrokerFacts:
-    orders: OrderLists | None
+    resting: RestingOrders | None
     account: AccountSnapshot | None
     deals: tuple[DealRecord, ...] | None  # tout l'historique du compte, lu après les positions
     symbols: Mapping[str, SymbolFacts] | None  # symbole jugé, et ceux des positions et des ordres en attente
@@ -90,12 +89,18 @@ class ControlFacts:
 
 class BrokerFactsPort(Protocol):
     def broker_facts(self, account_ref: str, symbol: str, others: frozenset[str]) -> BrokerFacts:
-        """Une seule passe, dans l'ordre : listes d'ordres, compte, transactions, symboles, autres comptes."""
+        """Une seule passe, dans l'ordre : ordres en attente, compte, transactions, symboles, autres comptes."""
         ...
 
 
 class ControlFactsPort(Protocol):
     def control_facts(self, intent: TradeIntent, symbols: frozenset[str]) -> ControlFacts: ...
+
+    def unsettled_entries(self, account_ref: str, *, as_of: datetime) -> tuple[UUID, ...] | None:
+        """Commandes d'entrée signées qui n'avaient pas d'issue à ``as_of``, le début de la lecture du courtier, **ou**
+        signées depuis. Une entrée aboutie juste après ce début n'est plus « sans issue », et sa position n'est pas
+        encore visible : sans cette date, elle échapperait au compte des risques."""
+        ...
 
 
 class HorizonPort(Protocol):

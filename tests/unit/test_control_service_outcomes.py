@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from enum import StrEnum
 from typing import get_type_hints
 from uuid import UUID, uuid4
@@ -114,4 +115,10 @@ def test_the_service_has_no_port_able_to_send_or_to_issue() -> None:
         for name in vars(port)
         if not name.startswith("_")
     }
-    assert methods == {"broker_facts", "control_facts", "register", "record", "registered_horizon"}
+    assert methods == {"broker_facts", "control_facts", "unsettled_entries", "register", "record", "registered_horizon"}
+
+
+def test_unsettled_entries_are_asked_as_of_the_start_of_the_broker_reading() -> None:
+    """Sans la date, une entrée aboutie pendant la lecture ne serait vue nulle part."""
+    asked = inspect.signature(ports.ControlFactsPort.unsettled_entries).parameters["as_of"]
+    assert asked.kind is inspect.Parameter.KEYWORD_ONLY and asked.default is inspect.Parameter.empty
