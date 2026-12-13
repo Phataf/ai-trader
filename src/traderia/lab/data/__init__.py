@@ -10,7 +10,7 @@ générateur que ``SIMULATED`` sous une étiquette ``sim-…`` ; aucune de ces d
 
 from __future__ import annotations
 
-from .catalog import DatasetCatalog, IntegrityError, LabDataError
+from .catalog import DatasetCatalog, DatasetQualityError, IntegrityError, LabDataError
 from .importer import CsvSource, import_mt5_csv
 from .mt5_csv import CsvFormatError, TimeBasis, read_mt5_bars_csv
 from .quality import DEFAULT_THRESHOLDS, QualityThresholds, check_bars
@@ -23,6 +23,7 @@ __all__ = [
     "CsvFormatError",
     "CsvSource",
     "DatasetCatalog",
+    "DatasetQualityError",
     "IntegrityError",
     "LabDataError",
     "QualityThresholds",

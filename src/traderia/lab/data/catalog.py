@@ -22,7 +22,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from traderia.core.contracts import Bar
-from traderia.core.contracts.lab import DataQualityReport, DatasetDescriptor, DatasetFile
+from traderia.core.contracts.lab import DataQualityReport, DatasetDescriptor, DatasetFile, DatasetRef
 from traderia.core.ports import Clock
 from traderia.storage.market import SPECS, MarketStore
 
@@ -41,6 +41,10 @@ class LabDataError(RuntimeError):
 
 class IntegrityError(LabDataError):
     """Un fichier ne correspond pas à l'empreinte attendue : les résultats ne seraient plus comparables."""
+
+
+class DatasetQualityError(LabDataError):
+    """Jeu de données sans preuve de qualité valable : rapport absent, illisible, d'un autre contenu, ou ``FAIL``."""
 
 
 def file_sha256(path: Path) -> str:
@@ -163,6 +167,23 @@ class DatasetCatalog:
     def quality(self, dataset_id: str, version: str) -> DataQualityReport:
         path = self.version_dir(dataset_id, version) / QUALITY
         return DataQualityReport.model_validate_json(path.read_bytes())
+
+    def require_quality(self, ref: DatasetRef) -> DataQualityReport:
+        """Rapport de qualité du contenu exact que cite une expérience ; refus s'il manque, ne se lit pas, porte sur
+        autre chose ou conclut ``FAIL``. Un verdict ``WARN`` passe : ses constats restent dans le rapport."""
+        where = f"{ref.dataset_id} {ref.version}"
+        try:
+            report = self.quality(ref.dataset_id, ref.version)
+        except FileNotFoundError:
+            raise DatasetQualityError(f"{where} : rapport de qualité absent") from None
+        except ValueError as error:  # JSON ou contrat invalide, verdict incohérent compris
+            raise DatasetQualityError(f"{where} : rapport de qualité illisible") from error
+        found = (report.dataset_id, report.dataset_version, report.content_sha256, report.data_origin)
+        if found != (ref.dataset_id, ref.version, ref.content_sha256, ref.data_origin):
+            raise DatasetQualityError(f"{where} : le rapport de qualité porte sur un autre contenu")
+        if report.verdict == "FAIL":
+            raise DatasetQualityError(f"{where} : verdict de qualité FAIL")
+        return report
 
     def entries(self) -> list[DatasetDescriptor]:
         if not self.root.exists():

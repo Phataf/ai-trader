@@ -223,7 +223,7 @@ def run_walk_forward_experiment(
         "baseline": None if request.baseline_factory is None else request.baseline_factory(spec.seed).ref.strategy_id,
         "validation_config": f"{bound.version} sha256:{bound.sha256}",
     }
-    opened = open_run(backtest, recorder=recorder, clock=clock, repository=repository, config=config)
+    opened = open_run(backtest, recorder=recorder, catalog=catalog, clock=clock, repository=repository, config=config)
     run = opened.run
     exposure = DataExposure(
         exposure_id=uuid7(),

@@ -50,7 +50,10 @@ Convention horaire déclarée (`TimeBasis`) : `UTC`, ou heure d'un serveur calé
 | `COVERAGE` | Avertissement ; erreur sans aucune barre | Période attendue non couverte à 7 jours près |
 
 Verdict : `FAIL` dès une erreur, `WARN` dès un avertissement. Un jeu `FAIL` est enregistré (le constat est une
-connaissance) mais ne pourra pas servir une expérience (règle du registre, jalon 2.2).
+connaissance) mais ne sert aucune expérience : `open_run`, passage commun du backtest et du walk-forward (témoin
+aléatoire compris), refuse avant tout effet (`DatasetQualityError`) un rapport absent, illisible, d'un autre contenu ou
+`FAIL`. `WARN` passe. Limite : le rapport est un fichier du catalogue, sans sceau ; une modification à la main qui reste
+cohérente n'est pas détectée.
 
 ## 4. Générateur simulé (`generate_simulated`)
 

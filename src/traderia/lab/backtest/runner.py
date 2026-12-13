@@ -276,15 +276,19 @@ def open_run(
     request: BacktestRequest,
     *,
     recorder: ExperimentRecorder,
+    catalog: DatasetCatalog,
     clock: Clock,
     repository: Path,
     config: Mapping[str, JsonValue],
 ) -> OpenedRun:
-    """Vérifie la demande, consigne l'exécution et résout la fermeture des jeux et des instruments ; rien n'est lu."""
+    """Vérifie la demande et la preuve de qualité de chaque jeu cité, consigne l'exécution et résout la fermeture des
+    jeux et des instruments ; aucune barre n'est lue."""
     check_request(request)
     if any(a.consulted_at > clock.now() for a in request.xm_measurement_absences.values()):
         raise BacktestError("absence de mesure déclarée après l'instant de l'exécution")
     spec = request.spec
+    for ref in spec.datasets:
+        catalog.require_quality(ref)
     reproducibility = reproducibility_record(
         spec, repository=repository, config=dict(config), dataset_sha256s=[ref.content_sha256 for ref in spec.datasets]
     )
@@ -319,7 +323,12 @@ def run_backtest_experiment(
     spec = request.spec
     start, end = read_window(spec, request.phase)
     opened = open_run(
-        request, recorder=recorder, clock=clock, repository=repository, config=run_config(request, start, end)
+        request,
+        recorder=recorder,
+        catalog=catalog,
+        clock=clock,
+        repository=repository,
+        config=run_config(request, start, end),
     )
     reproducibility, run = opened.reproducibility, opened.run
     exposure = DataExposure(
