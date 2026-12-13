@@ -42,6 +42,27 @@ class Module(SimulatedMt5):
 
     terminal: dict[str, Any]
     gone: frozenset[str]
+    account_gone: frozenset[str] = frozenset()
+    raising: str = ""  # fonction qui lève une erreur imprévue
+
+    def _enter(self, name: str) -> None:
+        if name == self.raising:
+            self.calls.append(name)
+            _fails()
+
+    def _guard(self, name: str, fn: Any) -> Any:
+        self._enter(name)
+        return super()._guard(name, fn)
+
+    def shutdown(self) -> None:
+        self._enter("shutdown")
+        super().shutdown()
+
+    def account_info(self) -> Any:
+        raw = super().account_info()
+        for name in self.account_gone if raw is not None else ():
+            delattr(raw, name)
+        return raw
 
     def terminal_info(self) -> Any:
         raw = super().terminal_info()
@@ -53,6 +74,7 @@ class Module(SimulatedMt5):
 
     def initialize(self, path: str, **kwargs: Any) -> bool:
         """Rattachement : le terminal garde le compte que le propriétaire y a ouvert."""
+        self._enter("initialize")
         self.calls.append("initialize")
         self.initialize_args.append({"path": path, **kwargs})
         if self._refuse_initialize is not None:
@@ -95,7 +117,7 @@ class Bench:
         fake = make_broker(connect=False, account=account(trade_allowed=trade_allowed), algo_trading_enabled=False)
         quote(fake, "1.10000", "1.10010")
         self.module = Module(fake)
-        self.module.terminal = {"tradeapi_disabled": True, "dlls_allowed": False, "path": FOLDER}
+        self.module.terminal = {"tradeapi_disabled": True, "dlls_allowed": False, "path": FOLDER, "data_path": FOLDER}
         self.module.gone = frozenset()
         self.machine = Machine()
         self.time = FakeTime()
@@ -115,6 +137,7 @@ def reasons(call: Callable[[], object]) -> tuple[str, ...]:
     with pytest.raises(ObservationStoppedError) as stopped:
         call()
     assert str(LOGIN) not in str(stopped.value) and "FakeBroker" not in str(stopped.value)
+    assert stopped.value.__cause__ is None and stopped.value.__context__ is None  # le message brut ne suit pas
     return stopped.value.reasons
 
 
@@ -265,6 +288,8 @@ TERMINAL_FAULTS: list[tuple[str, Any, str]] = [
     ("tradeapi_disabled", 1, "TERMINAL_API_TRADING_NOT_OFF"),
     ("path", "C:\\Program Files\\MetaTrader 5", "TERMINAL_OTHER_INSTANCE"),
     ("path", None, "TERMINAL_OTHER_INSTANCE"),
+    ("data_path", "C:\\Users\\Someone\\AppData\\Roaming\\MetaQuotes\\Terminal\\0", "TERMINAL_NOT_PORTABLE"),
+    ("data_path", None, "TERMINAL_NOT_PORTABLE"),
     ("connected", False, "TERMINAL_DISCONNECTED"),
 ]
 
@@ -306,6 +331,7 @@ def test_a_lock_lost_between_two_batches_prevents_the_next(bench: Bench) -> None
         ("connected", "TERMINAL_DISCONNECTED"),
         ("tradeapi_disabled", "TERMINAL_API_TRADING_NOT_OFF"),
         ("path", "TERMINAL_OTHER_INSTANCE"),
+        ("data_path", "TERMINAL_NOT_PORTABLE"),
     ],
 )
 def test_a_missing_field_is_a_refusal(bench: Bench, name: str, reason: str) -> None:
@@ -407,16 +433,84 @@ def test_old_history_is_not_new_activity(monkeypatch: pytest.MonkeyPatch) -> Non
 # --- lecture du marché ---------------------------------------------------------------------------------------------
 
 
-def test_a_reader_that_fails_closes_the_session(bench: Bench) -> None:
+def _ended(bench: Bench, shutdowns: int = 1) -> None:
+    """Détachée une fois pour toutes : ni nouveau rattachement, ni nouveau lot, et ``close`` n'y change rien."""
+    attached = bench.module.calls.count("initialize")
+    assert bench.module.calls.count("shutdown") == shutdowns
+    assert reasons(bench.observation.open) == ("ALREADY_STOPPED",)
+    assert reasons(lambda: bench.observation.batch(lambda m: m.names())) == ("ALREADY_STOPPED",)
+    bench.observation.close()
+    assert bench.module.calls.count("initialize") == attached
+    assert bench.module.calls.count("shutdown") == shutdowns
+
+
+def _fails(*_: Any, **__: Any) -> Any:
+    raise RuntimeError(f"compte {LOGIN} sur {SERVER}")
+
+
+def _break(bench: Bench, where: str) -> None:
+    """Une panne imprévue dans les contrôles : champ absent, budget, poste ou appel qui lève."""
+    if where == "field":
+        bench.module.account_gone = frozenset({"margin_so_mode"})
+    elif where == "budget":
+        bench.limiter.acquire = _fails  # type: ignore[method-assign]
+    elif where == "ports":
+        bench.machine.open_ports = _fails  # type: ignore[method-assign]
+    elif where == "terminals":
+        bench.machine.running_terminals = _fails  # type: ignore[method-assign]
+    else:
+        bench.module.raising = where
+
+
+FAULTS = ("field", "budget", "ports", "terminals", *STATE_FUNCTIONS)
+
+
+@pytest.mark.parametrize("where", [*FAULTS, "initialize"])
+def test_any_failure_while_attaching_ends_the_observation(bench: Bench, where: str) -> None:
+    _break(bench, where)
+    assert reasons(bench.observation.open) == ("UNEXPECTED_FAILURE",)
+    never_attached = where in ("budget", "ports", "terminals")
+    _ended(bench, shutdowns=0 if never_attached else 1)
+
+
+@pytest.mark.parametrize("where", FAULTS)
+@pytest.mark.parametrize("moment", ["before", "after"])
+def test_any_failure_around_a_batch_ends_the_observation(bench: Bench, where: str, moment: str) -> None:
+    bench.observation.open()
+    if moment == "before":
+        _break(bench, where)
+    assert reasons(lambda: bench.observation.batch(lambda _: _break(bench, where))) == ("UNEXPECTED_FAILURE",)
+    _ended(bench)
+
+
+def test_a_reader_that_fails_ends_the_observation(bench: Bench) -> None:
+    bench.observation.open()
+    assert reasons(lambda: bench.observation.batch(_fails)) == ("READER_FAILED",)
+    _ended(bench)
+
+
+def test_an_interruption_ends_the_observation_and_goes_through(bench: Bench) -> None:
     bench.observation.open()
 
     def read(_: MarketReads) -> None:
-        raise RuntimeError("lecteur en échec")
+        raise KeyboardInterrupt
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(KeyboardInterrupt):
         bench.observation.batch(read)
-    assert bench.module.calls[-1] == "shutdown"
-    assert reasons(lambda: bench.observation.batch(lambda m: m.names())) == ("ALREADY_STOPPED",)
+    _ended(bench)
+
+
+def test_a_failing_shutdown_never_hides_the_stop(bench: Bench) -> None:
+    bench.observation.open()
+    bench.module.raising = "shutdown"
+    bench.module.terminal["trade_allowed"] = True
+    assert reasons(lambda: bench.observation.batch(lambda m: m.names())) == ("TERMINAL_ALGO_TRADING_NOT_OFF",)
+    _ended(bench)
+    other = Bench()
+    other.observation.open()
+    other.module.raising = "shutdown"
+    other.observation.close()
+    _ended(other)
 
 
 def test_a_batch_needs_an_open_session(bench: Bench) -> None:
