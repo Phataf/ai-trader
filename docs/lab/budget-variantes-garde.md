@@ -1,7 +1,8 @@
 # Garde atomique du budget de variantes (proposition, jalon 2.5)
 
-Statut : **proposition, à revoir par la coordination avant toute écriture de migration.** Numéro provisoire `0014`
-(`0011` à `0013` sont réservés). Aucune migration existante ne change. DDL **jamais exécuté**.
+Statut : **acceptée sur le principe par la coordination le 2026-12-13 (version `458e121`)** ; ses trois questions sont
+traitées au § 6 et restent à relire. Numéro provisoire `0014` (`0011` à `0013` sont réservés). Aucune migration existante
+ne change. DDL **jamais exécuté** ; écriture seulement après la fusion de la `0010`.
 
 Demande du propriétaire (2026-12-12) : le plafond de 24 variantes par famille devient atomique, y compris sous
 concurrence et pour un enregistrement manuel.
@@ -15,9 +16,12 @@ concurrence et pour un enregistrement manuel.
 | Expérience citant une version jamais enregistrée (`lab.experiments` n'a pas de clé étrangère vers `lab.strategies`) | comptée par Python depuis le 2026-12-12 | comptée par la base |
 | Nouvelle version d'une stratégie sous une autre famille | refusée par Python seulement | refusée par la base |
 | Plusieurs lignes dans un seul `INSERT` | aucun contrôle | comptées une à une |
+| Expérience de stratégie sans stratégie ou sans version, écrite en SQL | refusée par le contrat seulement | refusée par la base |
+| Famille mal orthographiée dans `lab.strategies` (`Fam-x `), écrite en SQL | refusée par le contrat seulement | refusée par la base |
 
-Reste hors de portée de la base : un **clone** sous un nouvel identifiant de stratégie et une nouvelle famille. Rien ne
-le distingue d'une idée nouvelle ; la règle reste une règle de recherche, visible au registre.
+Restent hors de portée de la base, car rien ne les distingue d'une idée nouvelle : un **clone** sous un nouvel
+identifiant de stratégie et une nouvelle famille ; deux noms de famille **valides mais voisins** (`fam-x`, `fam_x`,
+`fam.x`). La règle reste alors une règle de recherche, visible au registre.
 
 ## 2. Règle
 
@@ -43,8 +47,13 @@ BEGIN
         variant := NEW.version;
     ELSE
         variant := NEW.strategy_version;
-        IF NEW.strategy_id IS NULL OR variant IS NULL THEN
-            RETURN NEW;
+        IF (variant IS NOT NULL AND NEW.strategy_id IS NULL)
+           OR (NEW.kind IN ('STRATEGY_BACKTEST', 'STRATEGY_FORWARD') AND (NEW.strategy_id IS NULL OR variant IS NULL)) THEN
+            RAISE EXCEPTION 'expérience % : référence de stratégie incomplète', NEW.experiment_id
+                USING ERRCODE = 'check_violation';
+        END IF;
+        IF variant IS NULL THEN
+            RETURN NEW;   -- aucune version citée : aucune variante
         END IF;
     END IF;
     PERFORM lab.require_read_committed();
@@ -75,6 +84,10 @@ END $$;
 
 REVOKE EXECUTE ON FUNCTION lab.check_family_budget() FROM PUBLIC;
 
+-- même motif que lab.experiments.family (0002) et que Slug
+ALTER TABLE lab.strategies ADD CONSTRAINT strategies_family_slug
+    CHECK (family ~ '^[a-z0-9][a-z0-9_.\-]+$' AND length(family) BETWEEN 2 AND 64);
+
 CREATE TRIGGER a_family_budget BEFORE INSERT ON lab.strategies
     FOR EACH ROW EXECUTE FUNCTION lab.check_family_budget();
 CREATE TRIGGER a_family_budget BEFORE INSERT ON lab.experiments
@@ -92,8 +105,9 @@ CREATE TRIGGER a_family_budget BEFORE INSERT ON lab.experiments
 - **Espace de noms `lab.lineage:`** à ajouter à `ADVISORY_NAMESPACES` ; il n'est le préfixe d'aucun autre.
 - **24 est écrit dans la migration** : c'est la décision du propriétaire. `config/lab/variants.yaml` peut fixer moins,
   jamais plus. Un test exige l'égalité entre la migration et `OWNER_MAX_VARIANTS`.
-- **Montée refusée** si une famille dépasse déjà 24 variantes ou si une stratégie a deux familles : reprise distincte,
-  aucune ligne corrigée en silence. **Descente** : les deux déclencheurs, puis la fonction.
+- **Montée refusée** si une famille dépasse déjà 24 variantes, si une stratégie a deux familles, si un nom de famille est
+  hors motif ou si une expérience porte une référence incomplète : reprise distincte, aucune ligne corrigée en silence.
+  **Descente** : les deux déclencheurs, la fonction, puis la contrainte.
 - Aucune table, aucun rôle, aucune donnée. La table reste en ajout seul : retirer une version ne libère pas de place.
 
 ## 4. Tests prévus (bases jetables, créneau strict)
@@ -115,6 +129,14 @@ CREATE TRIGGER a_family_budget BEFORE INSERT ON lab.experiments
 10. **Isolation** : `REPEATABLE READ` refusé. **Droits** : aucun `EXECUTE` pour `PUBLIC`.
 11. **Migration** : montée, descente, montée avec cibles explicites ; montée refusée sur une famille à 25 variantes et
     sur une stratégie à deux familles.
+12. **Un seul `INSERT ... SELECT` sur deux familles** : A à 23 variantes, B à 24 ; l'instruction ajoute une version à
+    chacune. Elle est refusée en entier : A reste à 23, B à 24, et aucune des deux lignes n'existe. Joué dans les deux
+    ordres (A puis B, B puis A), sur `lab.strategies` et sur `lab.experiments`.
+13. **Références incomplètes**, en SQL direct : version sans stratégie refusée ; expérience de stratégie sans l'une, sans
+    l'autre ou sans les deux, refusée ; les deux vides admises pour les autres natures. Un test exige l'égalité entre la
+    liste de la migration et `STRATEGY_KINDS`.
+14. **Orthographe de la famille**, en SQL direct dans les deux tables : `Fam-x`, `fam-x `, ` fam-x`, `fam-x` suivi d'un
+    saut de ligne et `fàm-x` refusés.
 
 ## 5. Ordre proposé
 
@@ -122,3 +144,32 @@ CREATE TRIGGER a_family_budget BEFORE INSERT ON lab.experiments
 2. Après la fusion de la `0010`, écriture sur `lot2/jalon-2.5` contre la tête réelle de `main`.
 3. Créneau strict : fichier de la garde, puis suite complète.
 4. Application à une base persistante par la coordination seule, après fusion.
+
+## 6. Réponses à la revue du 2026-12-13
+
+**1. Référence incomplète.** Aucune contrainte de la base ne l'interdit : `lab.experiments` déclare `strategy_id text,
+strategy_version text`, sans plus. Seul le contrat `ExperimentSpec` la contrôle. Le déclencheur reprend donc sa règle :
+
+| `strategy_id` | `strategy_version` | Expérience de stratégie (`STRATEGY_KINDS`) | Autre nature |
+| --- | --- | --- | --- |
+| présent | présent | comptée | comptée |
+| absent | présent | refusée | refusée |
+| présent | absent | refusée | **admise par le contrat, non comptée** |
+| absent | absent | refusée | admise, non comptée |
+
+Deux points à confirmer par la coordination :
+
+- *Stratégie sans version, autre nature.* La revue demande de refuser tout couple incomplet. Le contrat figé admet
+  celui-ci : le refuser en base rejetterait une spécification valide en Python, donc demanderait un ADR. Proposition :
+  l'admettre. Il ne nomme aucune variante, et l'interdire ne fermerait rien, puisque les deux champs vides restent admis.
+- *Les deux vides, expérience de stratégie.* Refusé ici, comme par le contrat. Sans cela, un backtest écrit en SQL sans
+  référence échapperait au compte.
+
+**2. Orthographe de la famille.** `lab.experiments.family` porte déjà le motif (`CHECK` de la `0002`) : minuscules,
+chiffres, `_`, `.`, `-`, sans espace. `lab.strategies.family` n'a que `NOT NULL` : `Fam-x ` y passerait en SQL direct.
+D'où la contrainte `strategies_family_slug`. Les noms valides mais voisins rejoignent les limites du § 1.
+
+Une variante d'écriture de l'identifiant ou de la version (`1.0.0`, `01.0.0`) compte comme une variante de plus : elle
+consomme du budget, elle n'en cache pas.
+
+**3. Insertion mêlant deux familles.** Test 12 ajouté.
