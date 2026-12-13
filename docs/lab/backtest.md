@@ -222,8 +222,9 @@ dans `docs/runbook/xm-facts.md` quand le chantier 1 les mesurera.
 - **Swaps** : leur heure (`rollover_utc_minute`, H-BT-04) est fixe. Un jour mesuré qui la contredit dans la fenêtre lue
   est refusé, donc toute fenêtre mesurée qui contient un changement d'heure l'est aussi. Pour un jour déclaré, le
   désaccord est écrit dans `rollover_disagreements`.
-- **Historique XM** : si une stratégie ou le témoin aléatoire lit des `D1` agrégées sans jour mesuré, le résultat porte
-  `metrics["server_day_measured"] = false`, jour par défaut compris. Le registre refuse alors toute conclusion `MARKET`.
+- **Historique XM** : sans jour mesuré, tout résultat porte `metrics["server_day_measured"] = false`, jour par défaut,
+  exécution en `D1` et exécution interrompue compris. La règle ne regarde ni les barres lues ni les positions gardées :
+  l'heure des swaps dépend aussi de ce jour. Le registre refuse alors toute conclusion `MARKET`.
 - **Famille** : changer de jour change la spécification, donc ajoute un essai, et cet essai **compte** dans la
   correction. Les résultats d'un même essai portent tous le même jour ; sinon, refus.
 
@@ -232,6 +233,8 @@ Ce n'est pas un réglage : aucune stratégie, aucun domaine de paramètres ni au
 
 Limites :
 
+- une exécution en `D1` refuse tout jour autre que celui par défaut : sur un historique XM, elle reste donc toujours
+  exploratoire ;
 - la base n'impose pas `server_day_measured` : seul le code du registre le fait. Une migration du laboratoire devra
   l'imposer **avant la première conclusion `MARKET` persistante** ;
 - rien ne vérifie encore qu'un jour `XM_MEASURED` vient d'une vraie mesure. **Règle : il devra citer un enregistrement

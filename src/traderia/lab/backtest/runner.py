@@ -195,25 +195,23 @@ def rollover_disagreements(request: BacktestRequest) -> list[str]:
     ]
 
 
-def server_day_measured(request: BacktestRequest, *factories: StrategyFactory) -> bool:
-    """Faux si une stratégie lit des barres ``D1`` agrégées d'un historique XM dont le jour du serveur n'est pas mesuré
-    (H-CLK-03) : le résultat reste alors exploratoire. Vrai partout ailleurs."""
-    if request.execution_timeframe == "D1" or request.server_day.basis == "XM_MEASURED":
+def server_day_measured(request: BacktestRequest) -> bool:
+    """Faux pour tout backtest sur un historique XM dont le jour du serveur n'est pas mesuré (H-CLK-03) : barres ``D1``
+    et heure des swaps en dépendent, et le résultat reste exploratoire. Quelles que soient les barres lues ou les
+    positions gardées : savoir si une position passe un début de journée inconnu est impossible."""
+    if request.server_day.basis == "XM_MEASURED":
         return True
-    spec = request.spec
-    on_xm = any(
+    return not any(
         symbol in ref.symbols and is_xm_history(p, ref.data_origin)
         for symbol, p in request.instruments.items()
-        for ref in spec.datasets
+        for ref in request.spec.datasets
     )
-    reads_daily = any("D1" in factory(spec.seed).timeframes for factory in (request.strategy_factory, *factories))
-    return not (on_xm and reads_daily)
 
 
-def server_day_record(request: BacktestRequest, *, measured: bool) -> dict[str, JsonValue]:
+def server_day_record(request: BacktestRequest) -> dict[str, JsonValue]:
     """Clés que le jour du serveur ajoute aux indicateurs ; aucune dans le cas par défaut hors historique XM."""
     record = server_day_metrics(request.server_day, rollover_disagreements(request))
-    return record if measured else {**record, "server_day_measured": False}
+    return record if server_day_measured(request) else {**record, "server_day_measured": False}
 
 
 def _declares_on_xm(request: BacktestRequest, symbol: str) -> bool:
@@ -287,7 +285,7 @@ def execution_basis(request: BacktestRequest) -> dict[str, JsonValue]:
     return {**ENGINE_ASSUMPTIONS, "xm_observed_fills": 0, "per_symbol": per_symbol}
 
 
-def _analysis(spec: ExperimentSpec, request: BacktestRequest, extra: str, *, measured_day: bool = True) -> str:
+def _analysis(spec: ExperimentSpec, request: BacktestRequest, extra: str) -> str:
     declared = sorted({name for p in request.instruments.values() for name in p.declared_fields()})
     origins = ", ".join(origin.value for origin in spec.data_origins)
     text = (
@@ -300,10 +298,10 @@ def _analysis(spec: ExperimentSpec, request: BacktestRequest, extra: str, *, mea
             "Prudence des coûts d'exécution non vérifiée (aucune mesure XM) : résultat exploratoire, aucune "
             "conclusion MARKET avant un recalcul avec une mesure. "
         )
-    if not measured_day:
+    if not server_day_measured(request):
         text += (
-            "Barres journalières découpées sur un jour du serveur XM non mesuré : résultat exploratoire, aucune "
-            "conclusion MARKET. "
+            "Historique XM dont le jour du serveur n'est pas mesuré (barres journalières, heure des swaps) : résultat "
+            "exploratoire, aucune conclusion MARKET. "
         )
     if declared:
         status = execution_costs_status(request.instruments.values())
@@ -461,7 +459,7 @@ def aborted_result(
         metrics={
             "execution_kind": EXECUTION_KIND,
             "error": type(error).__name__,
-            **server_day_record(request, measured=True),
+            **server_day_record(request),
         },
         opened_holdout=holdout,
         data_origins=spec.data_origins,
@@ -575,7 +573,6 @@ def _result(
         name: {key: summaries[name][key] for key in ("n_trades", "mean_r", "total_r", "net_pnl", "max_drawdown_r")}
         for name in outcomes
     }
-    measured_day = server_day_measured(request)
     metrics: dict[str, JsonValue] = {
         "execution_kind": EXECUTION_KIND,
         "market_data_origins": [origin.value for origin in spec.data_origins],
@@ -604,7 +601,7 @@ def _result(
             for symbol, a in sorted(request.xm_measurement_absences.items())
         },
         "primary_test": primary,
-        **server_day_record(request, measured=measured_day),
+        **server_day_record(request),
     }
     p_value = primary.get("p_value")
     levels = "Brut : metrics.gross ; net : scénario REALISTIC ; coûts défavorables : SPREAD_STRESS, COST_MARKUP, "
@@ -623,6 +620,6 @@ def _result(
         opened_holdout=holdout,
         data_origins=spec.data_origins,
         reproducibility=reproducibility,
-        analysis=_analysis(spec, request, levels + "COMBINED_STRESS.", measured_day=measured_day),
+        analysis=_analysis(spec, request, levels + "COMBINED_STRESS."),
         artifacts=artifacts,
     )
