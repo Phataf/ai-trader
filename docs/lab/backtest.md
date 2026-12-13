@@ -232,9 +232,14 @@ Ce n'est pas un réglage : aucune stratégie, aucun domaine de paramètres ni au
 
 Limites :
 
-- la base n'impose pas `server_day_measured` : seul le code du registre le fait ;
-- rien ne vérifie qu'un jour `XM_MEASURED` vient d'une vraie mesure : la référence est un texte, relu par une personne ;
-- la probabilité de surajustement et le Sharpe dégonflé reçoivent des nombres : un mélange de jours n'y est pas détecté ;
+- la base n'impose pas `server_day_measured` : seul le code du registre le fait. Une migration du laboratoire devra
+  l'imposer **avant la première conclusion `MARKET` persistante** ;
+- rien ne vérifie encore qu'un jour `XM_MEASURED` vient d'une vraie mesure. **Règle : il devra citer un enregistrement
+  vérifiable (identifiant et empreinte), comme les mesures de coûts.** D'ici là, aucune conclusion `MARKET` ne peut
+  s'appuyer sur un tel jour ; le code attend la forme de la mesure ;
+- la probabilité de surajustement et le Sharpe dégonflé reçoivent des nombres : un mélange de jours n'y est pas détecté.
+  Le contrôle appartient à la fonction, encore à écrire, qui lira le registre pour construire `FamilyTrials` et
+  `cscv_matrix` : elle refusera des membres (`family_members`) de jours différents, sans en retirer aucun ;
 - `cost_assumptions` porte le jour à titre provisoire : la prochaine version d'`ExperimentSpec` devra avoir un champ dédié.
 
 ## 8. Expérience de bout en bout (`run_backtest_experiment`)

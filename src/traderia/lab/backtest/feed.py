@@ -83,6 +83,8 @@ class BarSeries:
         return bisect_right(self.available, at)
 
     def gaps(self) -> list[DataGap]:
+        """Trous de la série, mesurés au pas fixe de son unité. Le moteur ne le demande qu'à la série d'exécution : sur
+        des ``D1`` agrégées, une journée de 25 heures ferait un faux trou d'une heure."""
         step = step_of(self.timeframe)
         found = []
         for before, after in zip(self.bars, self.bars[1:], strict=False):

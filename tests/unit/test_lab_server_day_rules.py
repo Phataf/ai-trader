@@ -9,7 +9,7 @@ import ast
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 from uuid import uuid4
 
 import pytest
@@ -20,6 +20,7 @@ from tests.unit import test_lab_backtest_runner as backtest
 from tests.unit import test_lab_backtest_walkforward as walk_forward
 from traderia.core.contracts import Bar, ExperimentResult
 from traderia.core.contracts.lab import ExperimentSpec
+from traderia.core.contracts.market import Timeframe
 from traderia.lab.backtest import (
     ENGINE_VERSION,
     SERVER_DAY_ENGINE_VERSION,
@@ -52,6 +53,7 @@ from traderia.lab.registry import (
 )
 from traderia.lab.registry.reproducibility import replay_check
 from traderia.lab.validation import ValidationRuleError, correct_family, decide, decision_result, family_members
+from traderia.storage.market import TIMEFRAMES
 
 DAILY = BreakoutParameters(timeframe="M15", lookback=16, trend_timeframe="D1", trend_lookback=3, target_ranges=D(3))
 SPRING = datetime(2026, 3, 29, 1, 0, tzinfo=UTC)
@@ -195,6 +197,24 @@ def test_a_change_exactly_on_a_day_boundary_cuts_no_stub(minute: int, change_hou
     assert series.bars[index + 1].open_time_utc == opened + timedelta(hours=hours)
     assert series.bars[index + 1].tick_volume == 240
     assert series.available[index] == opened + timedelta(hours=max(hours, 24))
+
+
+def test_only_daily_bars_are_longer_than_an_hour() -> None:
+    """Une unité plus longue qu'une heure dépend du jour du serveur. Seule ``D1`` le suit aujourd'hui : en ajouter une
+    autre (``H4``, ``W1``) demande d'étendre ``aggregate`` avant de modifier ce test."""
+    assert set(get_args(Timeframe)) == set(TIMEFRAMES)
+    assert {name for name, step in TIMEFRAMES.items() if step > H1} == {"D1"}
+
+
+def test_a_25_hour_day_is_not_reported_as_a_data_gap() -> None:
+    """``gaps`` compte au pas fixe : sur la ``D1`` agrégée, la journée de 25 heures ressemble à un trou. Le moteur ne le
+    lit que sur la série d'exécution."""
+    series = build_series(around(AUTUMN), ("D1",), CHANGING)
+    (false_gap,) = series["TEST", "D1"].gaps()
+    assert (false_gap.resumes - false_gap.after, false_gap.missing_bars) == (H1, 0)
+    trend = BreakoutParameters(timeframe="H1", lookback=3, trend_timeframe="D1", trend_lookback=2)
+    engine = BacktestEngine(series, {"TEST": parameters()}, execution_timeframe="H1")
+    assert engine.run(BreakoutWitness(1, trend), scenario=REALISTIC, sizing=SizingPolicy()).gaps == ()
 
 
 # --- l'objet ----------------------------------------------------------------------------------------------------------
