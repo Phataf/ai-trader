@@ -500,16 +500,16 @@ def _sources_role_snapshot(engine: Engine) -> dict[str, Any]:
 
 
 def test_the_sources_role_is_the_same_on_a_fresh_a_migrated_and_a_re_migrated_database(pg_db: PgTestDatabase) -> None:
-    """N9 à N13 et identité : base neuve (tête d'un trait), base migrée (0009 puis 0011), base redescendue puis
-    remontée. Montées et descentes épinglées : ``0009`` et ``0011``, jamais la tête implicite."""
+    """N9 à N13 et identité : base neuve (tête d'un trait), base migrée (0010 puis 0011), base redescendue puis
+    remontée. Montées et descentes épinglées : ``0010`` et ``0011``, jamais la tête implicite."""
     with pg_db.scratch() as fresh:
         migrate.upgrade(fresh, "0011", environment_kind=EnvironmentKind.OPERATIONAL)
         reference = _sources_role_snapshot(fresh)
     with pg_db.scratch() as migrated:
-        migrate.upgrade(migrated, "0009", environment_kind=EnvironmentKind.OPERATIONAL)
+        migrate.upgrade(migrated, "0010", environment_kind=EnvironmentKind.OPERATIONAL)
         migrate.upgrade(migrated, "0011")
         assert _sources_role_snapshot(migrated) == reference
-        migrate.downgrade(migrated, "0009")
+        migrate.downgrade(migrated, "0010")
         migrate.upgrade(migrated, "0011")
         assert _sources_role_snapshot(migrated) == reference
     assert reference["tables"] == ["tia.environment:SELECT", "tia.source_items:INSERT"]
@@ -579,7 +579,7 @@ def test_0011_goes_up_down_and_up(pg_db: PgTestDatabase) -> None:
     with pg_db.scratch() as engine:
         migrate.upgrade(engine, "0011", environment_kind=EnvironmentKind.SIMULATION)
         assert migrate.current_revision(engine) == "0011"
-        migrate.downgrade(engine, "0009")
+        migrate.downgrade(engine, "0010")
         with engine.connect() as connection:
             left = connection.execute(
                 text("SELECT count(*) FROM pg_tables WHERE schemaname = 'tia' AND tablename LIKE 'source_item%'")
@@ -606,5 +606,5 @@ def test_0011_refuses_to_go_down_over_any_item(pg_db: PgTestDatabase) -> None:
             connection.execute(text(f"SET LOCAL ROLE {WRITER}"))
             connection.execute(INSERT, item())
         with pytest.raises(DBAPIError, match="descente de la 0011"):
-            migrate.downgrade(engine, "0009")
+            migrate.downgrade(engine, "0010")
         assert migrate.current_revision(engine) == "0011"

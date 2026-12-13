@@ -9,9 +9,8 @@ les tests d'intégration. Résultat : 22 échecs, non retenu comme validation ; 
 probablement été créé (vérification par la coordination).** La version actuelle n'a jamais été exécutée. Après six
 corrections, la DDL et la matrice de droits sont **acceptées par la coordination le 2026-12-12 (`ba790ce`), pour une
 exécution sur des bases jetables seulement** : ce n'est ni une preuve, ni un accord pour fusionner ou toucher
-`traderia_dev` ; les deux attendent les résultats PostgreSQL. Numéro provisoire 0011 (file du 2026-12-08 : 0009 chantier
-4, 0010 chantier 2) ; le numéro définitif est fixé à l'arrivée sur `main`.
-Développement contre la tête de `main` (aujourd'hui `0008`).
+`traderia_dev` ; les deux attendent les résultats PostgreSQL. La 0010 (chantier 2) est sur `main` depuis le 2026-12-13 :
+la 0011 la suit (`down_revision = "0010"`). Son numéro devient définitif à l'arrivée sur `main`.
 
 ## Objet
 
@@ -264,7 +263,7 @@ déjà vu par un lecteur).
 Exécution ciblée du 2026-12-13 (bases jetables, commit `9c4fe61`) : **177 réussis, 1 échec** sur 178, en 5 min 38. L'échec
 venait du magasin, pas de la DDL : une révision sans référence au contenu déjà connu était vue comme un doublon au lieu
 d'être refusée pour sa succession. Après correction, même liste de fichiers au commit `5514328` : **180 réussis sur 180**, en
-5 min 58. La suite complète reste à faire après l'arrivée de la 0010.
+5 min 58, sur une base arrêtée à la 0009. Rebasée ensuite après la 0010 ; la suite complète reste à faire.
 
 L'équivalence est écrite : `tests/quarantine_scenarios.py` rejoue les mêmes scénarios contre
 `QuarantineStore` (hors ligne) et `PgQuarantineStore` (`tests/integration/test_sources_pg_quarantine.py`).

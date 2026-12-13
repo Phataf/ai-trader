@@ -26,7 +26,7 @@ propriétaire le 2026-12-08.
 Descente refusée si un contenu ou une marque existe.
 
 Revision ID: 0011
-Revises: 0009 (provisoire : 0010 du chantier 2 en cours ; numéro définitif selon l'ordre d'arrivée sur main)
+Revises: 0010
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ from alembic import op
 from traderia.storage.db import roles as r
 
 revision = "0011"
-down_revision = "0009"
+down_revision = "0010"
 branch_labels = None
 depends_on = None
 

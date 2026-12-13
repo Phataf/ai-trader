@@ -167,8 +167,8 @@ def test_the_role_timeouts_bound_every_transaction() -> None:
     assert all(re.fullmatch(r"[1-9][0-9]*s", value) for value in r.SOURCES_ROLE_TIMEOUTS.values())
 
 
-def test_the_migration_is_provisional_after_0009() -> None:
-    assert (M.revision, M.down_revision) == ("0011", "0009")
+def test_the_migration_follows_0010() -> None:
+    assert (M.revision, M.down_revision) == ("0011", "0010")
     assert "source_items" in r.ENVIRONMENT_EXEMPT
     assert "source_item_visibility" not in r.ENVIRONMENT_EXEMPT  # aucune provenance : hors de la garde de la 0003
 

@@ -8,12 +8,12 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-3-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-intelligence` |
-| Branche en cours | `lot3/quarantaine-0011` (quarantaine PostgreSQL des sources), locale, **non publiée**, rebasée le 2026-12-12 sur `main` `31fe692` |
+| Branche en cours | `lot3/quarantaine-0011` (quarantaine PostgreSQL des sources), locale, **non publiée**, rebasée le 2026-12-13 sur `main` `1117159` (0010 comprise) |
 | PR en cours | Aucune. PR #43 et #44 fusionnées par le propriétaire le 2026-12-12 |
 | Autres branches locales | `lot3/adr-0041-amendement` (ADR 0041, proposée, remplace `lot3/adr-0041`), en attente de validation du propriétaire ; `lot3/preparation-3.3` (fraîcheur, déduplication, cadrage 3.3, catalogue de modèles) |
-| Prochain point d'arrêt | Créneau PostgreSQL accordé par la coordination pour l'exécution ciblée ci-dessous |
+| Prochain point d'arrêt | Créneau PostgreSQL pour la suite complète, après revue des conflits par la coordination |
 
-## État au 2026-12-12 : migration 0011
+## État au 2026-12-13 : migration 0011
 
 - DDL et matrice de droits acceptées par la coordination le 2026-12-12 (`ba790ce`), pour des bases jetables seulement ;
   ni fusion, ni `traderia_dev` avant les résultats PostgreSQL.
@@ -27,8 +27,8 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
      (journal `logs/0011-targeted-9c4fe61.log`, ignoré par Git). Écart du magasin corrigé ensuite, et le lecteur refuse
      toute lecture si un contenu n'a pas de marque de visibilité. Second créneau, commit `5514328` : **180 réussis sur
      180** (`logs/0011-targeted-5514328.log`) ;
-  2. suite complète après l'arrivée de la 0010 et le rebase (`down_revision = "0010"`). D'ici là,
-     `test_pg_queue_summary.py` échoue sur son attente de tête : la correction vient du chantier 2.
+  2. suite complète : la 0010 est arrivée sur `main` le 2026-12-13, la branche est rebasée et la 0011 la suit
+     (`down_revision = "0010"`). Conflits résolus en gardant les deux côtés. **Pas encore exécutée sur PostgreSQL.**
 - À relire par la coordination : `SourceReadUnavailableError` ajoutée à `core/ports.py` (aucun contrat figé touché) ; une
   source `SUSPENDED` n'est bloquée que pour `ALGORITHMIC_USE` et `TRADING_DECISION`, comme dans la PR #44.
 - Incident du 2026-12-08 : `pytest -m "not demo"` a atteint PostgreSQL sans créneau (il inclut les tests d'intégration).
