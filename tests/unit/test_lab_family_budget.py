@@ -7,10 +7,13 @@ import re
 from typing import get_args
 
 import pytest
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 
 from traderia.core.contracts.base import Slug
 from traderia.core.contracts.lab import STRATEGY_KINDS
 from traderia.lab.library.budget import OWNER_MAX_VARIANTS
+from traderia.storage.db import migrate
 from traderia.storage.db import roles as r
 
 VERSIONS = "traderia.storage.db.migrations.versions"
@@ -49,3 +52,15 @@ def test_the_function_runs_with_the_writer_rights_and_sees_earlier_rows(guard: o
     source = getattr(guard, "CHECK_FAMILY_BUDGET")  # noqa: B009
     assert "SET search_path = pg_catalog, lab, pg_temp" in source
     assert re.search(r"SECURITY DEFINER|\bSTABLE\b|\bIMMUTABLE\b", source) is None
+
+
+def test_the_migrations_form_a_single_chain() -> None:
+    """Deux migrations au même parent donnent deux têtes : un texte fusionné sans conflit peut le cacher. Lecture des
+    fichiers seulement, aucune base."""
+    config = Config()
+    config.set_main_option("script_location", str(migrate.MIGRATIONS_DIR))
+    scripts = ScriptDirectory.from_config(config)
+    assert len(scripts.get_heads()) == 1, scripts.get_heads()
+    parents = [script.down_revision for script in scripts.walk_revisions()]
+    assert parents.count(None) == 1 and len(set(parents)) == len(parents)
+    assert len(parents) == len(list(migrate.MIGRATIONS_DIR.glob("versions/[0-9]*.py")))
