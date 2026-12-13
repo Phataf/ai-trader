@@ -85,8 +85,8 @@ produisent que des intentions.
 | 1. Bibliothèque et statuts | fait | tests unitaires ; tests PostgreSQL écrits, **jamais exécutés** (créneau à demander) |
 | 2. Composants et stratégies | fait | tests unitaires, hors ligne |
 | 3. Variantes sous budget | fait | tests unitaires, hors ligne ; test PostgreSQL écrit, **jamais exécuté** |
-| 4. Parité FakeBroker | à faire avec le chantier 1 | - |
-| 5. Fixtures pour la 3.3 | à faire | - |
+| 4. Parité FakeBroker | côté laboratoire fait ; test de bout en bout en attente du jalon 1.7 | `tests/strategy_parity_support.py`, attendus vérifiés par un calcul indépendant |
+| 5. Fixtures pour la 3.3 | fait, à relire par le chantier 3 | `tests/lab_memory_support.py`, tests d'anticipation |
 
 Suite hors ligne sur la branche, le 2026-12-12 (`-m "not demo and not integration"`) : **2360 réussis, 1 ignoré**
 (`test_vault.py:37`), 0 échec ; ruff, mypy strict (357 fichiers) et lint-imports (12 contrats) propres. Ces résultats sont **techniques** : données fictives `SIMULATED`, aucun avantage de marché affirmé, aucune
@@ -108,8 +108,15 @@ Choix faits à l'écriture :
 
 Limites connues :
 
-- Le budget est appliqué en Python, pas par la base. Deux enregistrements manuels simultanés de versions différentes
-  pourraient le dépasser d'une unité ; deux générations simultanées, non (mêmes numéros de version, clé primaire). Les
-  statistiques comptent de toute façon tous les essais enregistrés. Une contrainte en base demanderait une migration.
+- Le plafond de 24 est encore appliqué en Python, pas par la base. La garde atomique demandée par le propriétaire le
+  2026-12-12 est proposée dans `docs/lab/budget-variantes-garde.md` (migration `0014` provisoire, DDL à revoir, jamais
+  exécuté).
+- **Parité, état du chantier 1 (2026-12-12)** : aucun point d'entrée unique ne reçoit encore une `TradeIntent` ;
+  `RiskEngine.evaluate`, `ComplianceEngine.evaluate` et `CommandIssuer.issue` sont séparés, et la passerelle vers
+  `FakeBroker` est le jalon 1.7, non commencé. `has_exposure` n'existe pas de leur côté. Exigence retenue par eux pour
+  la 1.7 : vrai pour une position, un ordre en attente, une commande envoyée ou `UNKNOWN` non réconciliée, et vrai si
+  l'état ne peut être lu.
+- Les fixtures de la 3.3 sont fictives de bout en bout : elles ne viennent pas de résultats de la 2.4. La publication
+  depuis des résultats enregistrés reste couverte par `tests/integration/test_lab_visibility.py`.
 - La dépendance de `traderia.strategies` au seul noyau est vérifiée par un test unitaire ; un contrat `import-linter`
   dédié serait à ajouter dans `pyproject.toml`, fichier commun, avec l'accord de la coordination.
