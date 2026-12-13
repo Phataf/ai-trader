@@ -39,6 +39,8 @@ Règle proposée :
 
 - **Au passage de relais**, les requêtes de la minute écoulée chez l'un sont inconnues de l'autre. Sur la minute qui
   entoure le changement, le plafond de 19 peut être dépassé, au pire jusqu'à 38.
+  L'exception touche alors aussi le niveau du système : avec deux autres terminaux à 19 chacun, 38 + 19 + 19 = 76
+  requêtes par minute, au-dessus du plafond de 60. Ce cas existe dès que trois terminaux tournent.
 - Un gardien figé puis revenu peut envoyer en même temps que le connecteur pendant quelques secondes.
 - Le point 3 laisse un recouvrement possible sur une position sans stop.
 
@@ -48,7 +50,8 @@ un champ de plus au contrat `GuardianStatus`.
 ## Décisions demandées
 
 1. Option A, B ou autre ?
-2. Si A : acceptez-vous par écrit le dépassement possible au passage de relais, comme exception à l'ADR 0024 ? Sans cet
-   accord, l'option B est la seule des trois qui respecte le plafond tel quel.
+2. Si A : acceptez-vous par écrit le dépassement possible au passage de relais, comme exception à l'ADR 0024, au niveau
+   du compte et à celui du système ? Sans cet accord, l'option B est la seule des trois qui respecte le plafond tel
+   quel.
 3. Après décision : amendement de l'ADR 0024 et de l'ADR 0027, puis code et tests. Le connecteur n'a aujourd'hui aucune
    voie d'envoi branchée : rien ne presse avant le jalon 1.7.2.
