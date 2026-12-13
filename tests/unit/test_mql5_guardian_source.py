@@ -1,7 +1,8 @@
 """Garde du code source du gardien MQL5 (jalon 1.8, ADR 0027) : lecture du texte, sans compilation ni terminal.
 
 Ces tests refusent ce que le gardien n'a pas le droit de contenir et vérifient que ses noms de champs suivent les
-contrats. Ils ne prouvent ni que le code compile, ni qu'il se comporte comme prévu (testeur de stratégies, AC1-25).
+contrats. Ils ne prouvent ni que le code compile (seul MetaEditor le dit), ni qu'il se comporte comme prévu (testeur de
+stratégies, AC1-25).
 """
 
 from __future__ import annotations
@@ -84,13 +85,62 @@ def test_the_guardian_refuses_anything_but_a_demo_account() -> None:
     assert re.search(refused + r"ExpertRemove\(\);\s*return;", function("OnTimer"))
 
 
+@pytest.mark.parametrize("path", SOURCES, ids=lambda p: p.name)
+def test_the_terminal_and_account_reads_have_one_argument(path: Path) -> None:
+    """Ces familles n'ont pas de forme à deux arguments (compilation du 2026-12-13, erreur 199)."""
+    assert not re.search(r"\b(?:AccountInfo|TerminalInfo|MQLInfo)(?:Integer|Double|String)\([^()]*,", code(path))
+
+
 def test_a_failed_account_read_is_unknown_never_demo() -> None:
-    # DEMO vaut 0, comme une lecture échouée : seule la forme à deux arguments dit si la valeur a été lue
+    """DEMO vaut 0, comme une lecture échouée. Rien ne garantit qu'un échec pose une erreur : le mode n'est cru que
+    si le compte est chargé au même moment, login identique avant et après, serveur nommé."""
+    assert re.search(
+        r"ResetLastError\(\);\s*value=AccountInfoInteger\(property\);\s*return GetLastError\(\)==0;",
+        function("ReadAccount"),
+    )
     assert not re.search(r"AccountInfoInteger\(ACCOUNT_(?:LOGIN|TRADE_MODE)\)", code(EXPERT))
     check = function("CheckAccount")
-    assert "long mode=-1;" in check
-    for name, value in (("LOGIN", "login"), ("TRADE_MODE", "mode")):
-        assert re.search(rf"!AccountInfoInteger\(ACCOUNT_{name},{value}\)[^;]*return ACCOUNT_IS_UNKNOWN;", check)
+    expected = (
+        r"login=0;\s*long number=0;\s*long mode=-1;\s*long again=0;"
+        r"\s*if\(!ReadAccount\(ACCOUNT_LOGIN,number\) \|\| number<=0\)\s*return ACCOUNT_IS_UNKNOWN;"
+        r"\s*bool read=ReadAccount\(ACCOUNT_TRADE_MODE,mode\);"
+        r"\s*if\(!ReadAccount\(ACCOUNT_LOGIN,again\) \|\| again!=number \|\| !read\)\s*return ACCOUNT_IS_UNKNOWN;"
+        r"\s*ResetLastError\(\);\s*string server=AccountInfoString\(ACCOUNT_SERVER\);"
+        r'\s*if\(GetLastError\(\)!=0 \|\| server==""\)\s*return ACCOUNT_IS_UNKNOWN;\s*login=number;'
+    )
+    trusted = re.match(r"\s*" + expected, check)
+    assert trusted
+    rest = check[trusted.end() :]
+    order = ["login!=g_login", "TERMINAL_CONNECTED", "mode!=ACCOUNT_TRADE_MODE_DEMO", "return ACCOUNT_IS_ACCEPTED;"]
+    assert [rest.index(step) for step in order] == sorted(rest.index(step) for step in order)
+    assert check.count("ACCOUNT_IS_ACCEPTED") == 1
+
+
+def test_a_failed_position_read_never_closes_nor_reverses() -> None:
+    """Zéro voudrait dire « achat », « sans stop » ou « volume nul »."""
+    source = code(EXPERT)
+    assert not re.search(r"PositionGet\w+\(POSITION_(?:TYPE|VOLUME|SL)\)", source)
+    closing = function("CloseSelectedPosition")
+    guard = (
+        r"if\(!PositionGetInteger\(POSITION_TYPE,type\) \|\| !PositionGetDouble\(POSITION_VOLUME,volume\)"
+        r" \|\| volume<=0\.0\)\s*return;"
+    )
+    found = re.search(guard, closing)
+    assert found and found.end() < closing.index("SendOnce(")
+    assert re.search(r"if\(type!=POSITION_TYPE_BUY && type!=POSITION_TYPE_SELL\)\s*return;", closing)
+    watch = function("WatchStops")
+    unread = re.search(r"if\(!PositionGetDouble\(POSITION_SL,stop\)\)\s*\{([^}]*)\}", watch)
+    assert unread and "without_stop++;" in unread.group(1) and "continue;" in unread.group(1)
+    assert ".unprotected=false;" in unread.group(1)
+    assert unread.end() < watch.index(".unprotected=true;")
+
+
+def test_the_version_is_declared_once() -> None:
+    """``#property version`` n'admet que la forme du Market, à partir de 1.0 (avertissement 68) : elle laisserait croire
+    à une version publiée. Seule ``EA_VERSION`` fait foi, écrite dans l'état du gardien."""
+    for path in SOURCES:
+        assert "#property version" not in code(path), path.name
+    assert re.search(r'#define EA_VERSION "\d+\.\d+\.\d+"', code(EXPERT))
 
 
 def test_an_unknown_account_is_waited_for_without_acting() -> None:
