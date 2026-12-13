@@ -5,7 +5,12 @@ Fonction pure : l'appelant fournit ce qu'il vient de lire dans le terminal (``Re
 
 - Ce qui est signé n'est jamais ajusté : volume, sens, prix d'un ordre en attente, écart autorisé
   (``max_deviation_points``). Seuls le stop et l'objectif s'arrondissent au pas de cotation, et seulement vers le prix.
-- Une lecture absente, périmée, d'un autre compte ou d'un autre symbole refuse la commande. Aucune valeur par défaut.
+- Une lecture absente, périmée, d'un autre compte ou d'un autre symbole refuse la commande, annulation comprise. Aucune
+  valeur par défaut.
+- L'âge de la **lecture** compte toujours ; l'âge de la **cotation** ne compte que pour une entrée. Sur un marché calme,
+  relire rend le même vieux prix : l'exiger récent retiendrait une fermeture ou un stop plus serré, donc garderait un
+  risque plus grand. Le serveur juge lui aussi ces demandes sur la dernière cotation.
+- Une entrée que le symbole ne permettrait pas de fermer au marché est refusée, ordre en attente compris.
 - La position est comparée à celle que le contrôle a signée. Le stop ne compte que pour un déplacement de stop : un stop
   changé ne doit jamais retenir une fermeture.
 
@@ -66,13 +71,15 @@ class PreparationRefusedError(ValueError):
 class PreparationLimits:
     """Âges admis, donnés par la configuration : aucun n'a de valeur par défaut."""
 
-    price_max_age_seconds: int
+    read_max_age_seconds: int  # âge de la lecture du terminal, exigé pour toute action
+    quote_max_age_seconds: int  # âge de la dernière cotation, exigé pour une entrée seulement
     spec_max_age_seconds: int
     clock_skew_seconds: int
 
     def __post_init__(self) -> None:
         for name, low, high in (
-            ("price_max_age_seconds", 1, 60),
+            ("read_max_age_seconds", 1, 30),
+            ("quote_max_age_seconds", 1, 60),
             ("spec_max_age_seconds", 1, 86_400),
             ("clock_skew_seconds", 0, 10),
         ):
@@ -85,6 +92,10 @@ class Readings:
     """Ce que l'appelant vient de lire dans le terminal ; ``None`` : lecture absente ou en échec, jamais « vide »."""
 
     now: datetime
+    read_at: datetime  # instant de la plus ancienne des lectures ci-dessous, à l'horloge de l'appelant
+    account_ref: str  # compte, identifiant et serveur constatés par la session qui a lu
+    login: int
+    server: str
     data_origin: DataOrigin
     spec: SymbolSpec | None
     tick: Tick | None
@@ -97,10 +108,13 @@ def prepare_request(
 ) -> BrokerRequest:
     if readings.data_origin is not DataOrigin.SIMULATED:
         raise _not_simulated()
+    _check_session(command, readings, limits)
     if isinstance(command, ManagementCommand) and command.action is ManagementAction.CANCEL_PENDING:
         return _cancellation(command, readings)  # ni prix ni caractéristiques : rien ne doit retenir une annulation
     market = _market(command, readings, limits)
     if isinstance(command, OrderCommand):
+        if not _recent(market.tick.time_utc, readings.now, limits.quote_max_age_seconds, limits):
+            raise PreparationRefusedError("QUOTE_STALE", "dernière cotation trop ancienne pour une entrée")
         return _entry(command, market)
     position = _position(command, readings)
     if command.action is ManagementAction.MOVE_STOP:
@@ -113,7 +127,7 @@ def prepare_request(
 
 @dataclass(frozen=True, slots=True)
 class _Market:
-    """Prix et caractéristiques vérifiés : présents, récents, du bon compte et du bon symbole."""
+    """Prix et caractéristiques vérifiés : présents, du bon compte et du bon symbole. Seul l'âge du prix est à part."""
 
     spec: SymbolSpec
     tick: Tick
@@ -136,6 +150,19 @@ def _not_simulated() -> PreparationRefusedError:
     return PreparationRefusedError("NOT_SIMULATED", "préparation réservée aux données simulées")
 
 
+def _recent(at: datetime, now: datetime, max_age_seconds: int, limits: PreparationLimits) -> bool:
+    return -timedelta(seconds=limits.clock_skew_seconds) <= now - at <= timedelta(seconds=max_age_seconds)
+
+
+def _check_session(command: OrderCommand | ManagementCommand, readings: Readings, limits: PreparationLimits) -> None:
+    """Positions et ordres ne portent ni compte ni date : c'est la session qui les a lus qui en répond."""
+    read_by = (readings.account_ref, readings.login, readings.server)
+    if read_by != (command.account_ref, command.expected_login, command.expected_server):
+        raise PreparationRefusedError("SESSION_FOREIGN", "lectures d'un autre compte ou serveur")
+    if not _recent(readings.read_at, readings.now, limits.read_max_age_seconds, limits):
+        raise PreparationRefusedError("READ_STALE", "lecture du terminal périmée ou datée dans le futur")
+
+
 def _market(command: OrderCommand | ManagementCommand, readings: Readings, limits: PreparationLimits) -> _Market:
     spec, tick = readings.spec, readings.tick
     if spec is None:
@@ -149,13 +176,8 @@ def _market(command: OrderCommand | ManagementCommand, readings: Readings, limit
         raise PreparationRefusedError("PRICE_FOREIGN", "prix d'un autre compte ou symbole")
     if {spec.data_origin, tick.data_origin} != {readings.data_origin}:
         raise _not_simulated()
-    skew = timedelta(seconds=limits.clock_skew_seconds)
-    for code, at, max_age in (
-        ("SPEC_STALE", spec.captured_at, limits.spec_max_age_seconds),
-        ("PRICE_STALE", tick.time_utc, limits.price_max_age_seconds),
-    ):
-        if not -skew <= readings.now - at <= timedelta(seconds=max_age):
-            raise PreparationRefusedError(code, "lecture périmée ou datée dans le futur")
+    if not _recent(spec.captured_at, readings.now, limits.spec_max_age_seconds, limits):
+        raise PreparationRefusedError("SPEC_STALE", "caractéristiques périmées ou datées dans le futur")
     return _Market(spec, tick)
 
 
@@ -230,6 +252,7 @@ def _entry(command: OrderCommand, market: _Market) -> BrokerRequest:
     if command.side not in _ENTRY_SIDES.get(market.spec.trade_mode, frozenset()):
         raise PreparationRefusedError("ENTRY_NOT_ALLOWED", "entrée interdite par le mode de négociation du symbole")
     _check_volume(command.volume_lots, market.spec)
+    filling = _market_filling(market.spec)  # même pour un ordre en attente : il faudra pouvoir fermer au marché
     if command.order_type is not OrderType.MARKET:
         return _pending(command, market)
     reference = market.to_close(command.side)
@@ -244,7 +267,7 @@ def _entry(command: OrderCommand, market: _Market) -> BrokerRequest:
         deviation_points=command.max_deviation_points,
         magic=command.magic,
         comment=command.comment,
-        filling=_market_filling(market.spec),
+        filling=filling,
     )
 
 
