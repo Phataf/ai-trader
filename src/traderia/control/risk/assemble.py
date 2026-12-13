@@ -7,10 +7,14 @@ Deux champs du contexte ne savent pas dire « inconnu » : le nombre de position
 défaut). S'ils sont inconnus, aucun contexte n'est construit et ``RiskInputUnavailableError`` est levée, comme le fait
 le moteur sans registre.
 
-Le nombre de positions compte ensemble les positions du compte, ses ordres en attente et les entrées signées sans issue.
-Une même entrée présente dans deux listes compte une fois, reconnue par son ticket ou par le commentaire du système.
-Les listes se lisent **avant** les positions : dans l'autre sens, un ordre exécuté entre les deux lectures manquerait
-partout.
+Le nombre de positions compte ensemble les positions du compte et ses ordres en attente. Un ordre dont la position
+existe déjà compte une fois, reconnu par son ticket ou par le commentaire du système.
+
+Une entrée signée sans issue bloque toute autre entrée du compte : son risque et sa marge ne se lisent nulle part. Elle
+bloque encore quand sa position apparaît, jusqu'à ce que son issue soit enregistrée. Les sorties ne passent pas ici.
+
+La liste des entrées et celle des ordres se lisent **avant** les positions : dans l'autre sens, un ordre exécuté entre
+les deux lectures manquerait partout.
 
 Le certificat reste non vérifié : rien ne le vérifie encore, donc le risque offensif est refusé (ADR 0009).
 """
@@ -40,7 +44,7 @@ from traderia.core.contracts import (
     Tick,
     TradeIntent,
 )
-from traderia.core.ids import COMMENT_PREFIX, order_comment
+from traderia.core.ids import COMMENT_PREFIX
 from traderia.core.provenance import EnvironmentKind
 from traderia.core.status_journal import VerifiedStatus
 from traderia.observability.logging import get_logger
@@ -53,6 +57,7 @@ class RiskAssemblyLimits(AssemblyLimits):
     ledger_max_age_seconds: int
     margin_max_age_seconds: int
     server_clock_max_age_seconds: int
+    measures_max_age_seconds: int
 
     def __post_init__(self) -> None:
         AssemblyLimits.__post_init__(self)
@@ -62,6 +67,7 @@ class RiskAssemblyLimits(AssemblyLimits):
                 ("ledger_max_age_seconds", 1, 60),
                 ("margin_max_age_seconds", 1, 300),
                 ("server_clock_max_age_seconds", 1, 86_400),
+                ("measures_max_age_seconds", 1, 604_800),
             ),
         )
 
@@ -126,6 +132,7 @@ class SymbolMeasures:
     account_ref: str
     symbol: str
     data_origin: DataOrigin
+    measured_at: datetime  # la plus ancienne des deux mesures
     cost_per_lot: Decimal | None
     spread_reference_points: Decimal | None
 
@@ -166,10 +173,10 @@ def risk_context(
     limits: RiskAssemblyLimits,
     settings: RiskSettings = DEFAULT_SETTINGS,
 ) -> RiskContext:
-    """``RiskInputUnavailableError`` si le nombre de positions ou le coût par lot est inconnu."""
+    """``RiskInputUnavailableError`` : nombre de positions ou coût inconnu, ou entrée encore sans issue."""
     r = readings
     open_positions = _open_positions(intent, r.exposure, now, limits)
-    cost, spread = _measures(intent, r.measures)
+    cost, spread = _measures(intent, r.measures, now, limits)
     refusals = {
         "spec": spec_refusal(intent, r.spec, now, limits),
         "tick": tick_refusal(intent, r.tick),
@@ -236,19 +243,23 @@ def _open_positions(
         _refuse(intent, "LISTS_AFTER_POSITIONS", "ordres lus après les positions")
     if not limits.recent(exposure.listed_at, now, limits.account_max_age_seconds):
         _refuse(intent, "LISTS_STALE", "liste des ordres périmée")
+    if exposure.unsettled_entries:
+        _refuse(intent, "ENTRY_UNSETTLED", "entrée signée sans issue connue")
     positions = exposure.account.positions
     tickets = {p.position_ticket for p in positions}
     tags = {p.comment for p in positions if p.comment.startswith(COMMENT_PREFIX)}
     pending = [o for o in exposure.pending_orders if o.ticket not in tickets and o.comment not in tags]
-    tags |= {o.comment for o in pending}
-    unsettled = [c for c in set(exposure.unsettled_entries) if order_comment(c) not in tags]
-    return len(positions) + len(pending) + len(unsettled)
+    return len(positions) + len(pending)
 
 
-def _measures(intent: TradeIntent, measures: SymbolMeasures | None) -> tuple[Decimal, Decimal | None]:
+def _measures(
+    intent: TradeIntent, measures: SymbolMeasures | None, now: datetime, limits: RiskAssemblyLimits
+) -> tuple[Decimal, Decimal | None]:
     wanted = (intent.account_ref, intent.symbol, intent.data_origin)
     if measures is None or (measures.account_ref, measures.symbol, measures.data_origin) != wanted:
         _refuse(intent, "COST_UNKNOWN", "coût par lot absent ou d'un autre symbole")
+    if not limits.recent(measures.measured_at, now, limits.measures_max_age_seconds):
+        _refuse(intent, "MEASURES_STALE", "coût et spread de référence périmés")
     if measures.cost_per_lot is None or measures.cost_per_lot < 0:
         _refuse(intent, "COST_UNKNOWN", "coût par lot inconnu")
     return measures.cost_per_lot, measures.spread_reference_points
