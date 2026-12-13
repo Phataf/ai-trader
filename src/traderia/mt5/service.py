@@ -271,9 +271,7 @@ class ConnectorService:
 
         return self._submit(CallPriority.RECONCILIATION, RequestCategory.INFO, job)
 
-    def open_outstanding(
-        self, command_id: UUID, query: ReconcileQuery, *, stop_move_of: int | None = None
-    ) -> Future[None]:
+    def open_outstanding(self, command_id: UUID, query: ReconcileQuery, *, stop_move_of: int | None) -> Future[None]:
         """Une commande a reçu une issue inconnue : elle entre au registre (appelé par la passerelle).
         ``stop_move_of`` : ticket de la position, obligatoire pour un ``MOVE_STOP``, sans quoi rien ne retient le
         déplacement suivant."""

@@ -403,9 +403,7 @@ class OutstandingBook:
         première demande, en retard, pourrait sinon élargir le stop posé par la seconde."""
         return any(entry.stop_move_of == position_ticket for entry in self._open.values())
 
-    def open(
-        self, command_id: UUID, query: ReconcileQuery, *, opened_at: datetime, stop_move_of: int | None = None
-    ) -> None:
+    def open(self, command_id: UUID, query: ReconcileQuery, *, opened_at: datetime, stop_move_of: int | None) -> None:
         if command_id in self._open:
             raise OutstandingError("commande déjà au registre des issues inconnues")
         self._open[command_id] = Outstanding(command_id, query, opened_at, stop_move_of=stop_move_of)

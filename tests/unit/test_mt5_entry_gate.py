@@ -135,7 +135,7 @@ def outcome_unknown(b: Bench) -> None:
         window_start=START_SERVER_S,
         window_end=START_SERVER_S + 60,
     )
-    b.book.open(uuid7(), query, opened_at=START)
+    b.book.open(uuid7(), query, opened_at=START, stop_move_of=None)
 
 
 @pytest.mark.parametrize(
