@@ -174,6 +174,79 @@ def test_buy_limit_needs_the_ask_to_reach_the_price() -> None:
     assert gross.trades[0].entry_price == D("99.50")  # au prix demandé, sans amélioration
 
 
+def low_at(price: str, spread: int = 0) -> tuple[str, str, str, str, int]:
+    return ("100.00", "100.10", price, "100.00", spread)
+
+
+def high_at(price: str) -> tuple[str, str, str, str, int]:
+    return ("100.00", price, "99.90", "100.00", 0)
+
+
+BUY_LIMIT = {"order_type": OrderType.LIMIT, "price": "99.50", "pending": 3 * H1}
+SELL_LIMIT = {"order_type": OrderType.LIMIT, "price": "100.50", "pending": 3 * H1}
+
+
+@pytest.mark.parametrize(
+    ("side", "stop", "order", "touching", "through"),
+    [
+        (Side.BUY, "99.00", BUY_LIMIT, low_at("99.50"), low_at("99.49")),
+        (Side.BUY, "99.00", BUY_LIMIT, low_at("99.40", 10), low_at("99.39", 10)),  # le vendeur : bas + 0,10
+        (Side.SELL, "101.00", SELL_LIMIT, high_at("100.50"), high_at("100.51")),
+    ],
+)
+def test_a_touched_limit_is_not_filled_one_tick_through_is(
+    side: Side, stop: str, order: dict[str, Any], touching: Any, through: Any
+) -> None:
+    limit = entry(at(2), side, stop, **order)
+    touched = run(rows(FLAT, FLAT, touching, FLAT, FLAT, FLAT, FLAT), {at(2): once(limit)})
+    assert not touched.trades and kinds(touched) == ["PLACED", "EXPIRED"]
+    filled = run(rows(FLAT, FLAT, touching, through, FLAT, FLAT), {at(2): once(limit)})
+    assert [(t.entry_price, t.opened_at) for t in filled.trades] == [(limit.entry_price, at(3))]
+
+
+def test_the_tick_is_the_instrument_tick_not_its_point() -> None:
+    bars = rows(FLAT, FLAT, low_at("99.49"), low_at("99.45"), FLAT)
+    limit = entry(at(2), Side.BUY, "99.00", **BUY_LIMIT)
+    outcome = run(bars, {at(2): once(limit)}, instrument=parameters(tick_size="0.05", tick_value="0.05"))
+    assert [t.opened_at for t in outcome.trades] == [at(3)]
+
+
+def test_limit_orders_report_their_fill_rate_and_what_was_missed() -> None:
+    """Quatre ordres : exécuté, seulement touché, jamais approché, traversé mais refusé faute de volume."""
+    orders = [
+        entry(at(2), Side.BUY, "99.00", **BUY_LIMIT),
+        entry(at(2), Side.BUY, "98.00", **{**BUY_LIMIT, "price": "99.40"}),
+        entry(at(2), Side.BUY, "97.00", **{**BUY_LIMIT, "price": "98.00"}),
+        entry(at(2), Side.BUY, "1.00", **{**BUY_LIMIT, "price": "99.45"}, risk="0.0001"),
+    ]
+    outcome = run(rows(FLAT, FLAT, low_at("99.40"), FLAT, FLAT, FLAT, FLAT), {at(2): once(*orders)})
+    assert outcome.limit_counts == {"placed": 4, "filled": 1, "refused": 1, "missed": 2, "missed_touched": 1}
+    assert summarize(outcome)["limit_orders"] == {
+        "fill_rule": "ONE_TICK_THROUGH",
+        "fill_rate": 0.25,
+        **outcome.limit_counts,
+    }
+
+
+def test_orders_cancelled_or_open_at_the_end_are_missed_too() -> None:
+    order = entry(at(2), Side.BUY, "98.00", order_type=OrderType.LIMIT, price="99.00", pending=10 * H1)
+
+    def cancel(view: MarketView, book: BookView) -> Sequence[Action]:
+        return (manage(view.now, ManagementAction.CANCEL_PENDING, ticket=book.pending[0].ticket),)
+
+    expected = {"placed": 1, "filled": 0, "refused": 0, "missed": 1, "missed_touched": 0}
+    assert run(flat_bars(4), {at(2): once(order)}).limit_counts == expected
+    assert run(flat_bars(6), {at(2): once(order), at(3): cancel}).limit_counts == expected
+
+
+def test_a_run_without_limit_orders_reports_nothing_about_them() -> None:
+    """Le résultat d'une stratégie au marché, ou à ordres stop, reste mot pour mot celui d'avant."""
+    stop = entry(at(2), Side.BUY, "99.00", order_type=OrderType.STOP, price="100.50")
+    for action in (entry(at(2), Side.BUY, "99.00"), stop):
+        outcome = run(rows(FLAT, FLAT, high_at("100.50"), FLAT), {at(2): once(action)})
+        assert outcome.trades and not outcome.limit_counts and "limit_orders" not in summarize(outcome)
+
+
 def test_a_pending_fill_can_be_stopped_in_its_bar_but_never_reach_its_target_there() -> None:
     target_bar = ("100.00", "100.60", "99.40", "100.00", 0)
     stop_bar = ("100.00", "100.60", "98.90", "100.00", 0)
