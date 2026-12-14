@@ -10,8 +10,14 @@ Ordre de traitement d'une requête :
 5. pour chaque tentative : réservation du coût maximal contre tous les plafonds, appel, régularisation (coût constaté,
    réservation entière si la facturation est incertaine, rien si le refus précède l'envoi), journal de l'appel et
    ``CostEntry`` ;
-6. nouvelle tentative pour un échec transitoire, puis repli déclaré et tracé (``fallback_from``) ;
+6. nouvelle tentative pour un échec transitoire, puis repli déclaré et tracé (``fallback_from``). Pour un modèle
+   **distant**, donc payant : aucune relance ni repli après une facturation incertaine, et aucun repli qui ne soit
+   qualifié à l'avance (``qualified_fallbacks``) ; un refus du compte (clé, crédit, plafond) arrête la requête ;
 7. validation de la sortie structurée ; une sortie invalide est un statut, jamais une exception.
+
+Un modèle distant n'est utilisable que si sa famille figure dans ``remote_hosts`` (Anthropic seul aujourd'hui), vers
+l'hôte officiel seulement, et si un relevé de tarifs daté et valable couvre son prix. Une famille désactivée ne fait
+lire aucun secret et n'ouvre aucune connexion. Ajouter un fournisseur demande un adaptateur et un réglage, rien ici.
 """
 
 from __future__ import annotations
@@ -22,7 +28,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from types import MappingProxyType
+from typing import Any, Final
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from traderia.core.contracts.lab import weakest_origin
@@ -43,9 +51,11 @@ from traderia.core.ids import uuid7
 from traderia.core.ports import Clock, SecretStore, SecretValue
 
 from .budget import BudgetLedger, BudgetScope
+from .envelopes import EnvelopeError, check_scope
 from .guard import SecretGuard, parameters_sha256, request_sha256, text_sha256
-from .pricing import actual_cost, price_unknown, reservation_for
+from .pricing import actual_cost, input_token_bound, price_unknown, reservation_for
 from .providers.base import (
+    Effort,
     PreparedCall,
     ProviderAdapter,
     ProviderError,
@@ -55,8 +65,12 @@ from .providers.base import (
 )
 from .schemas import OutputSchemaRegistry, OutputValidationError
 from .sinks import CallSink, CostSink, ResponseArchive
+from .tariffs import TariffSheet
 
 ZERO = Decimal("0")
+ENABLED_REMOTE_HOSTS: Final[Mapping[str, str]] = MappingProxyType({"anthropic": "api.anthropic.com"})
+"""Familles distantes éligibles à une activation future, avec leur seul hôte admis. Éligible ne veut pas dire autorisé :
+le budget payant reste à zéro."""
 NOMINAL_GUARANTEE: dict[TemporalMode, TemporalGuarantee] = {
     "PROSPECTIVE": "LIVE",
     "HISTORICAL_EVALUATION": "VERIFIED_CUTOFF",
@@ -82,6 +96,11 @@ class GatewaySettings:
     # connaissance du registre (date des données d'entraînement la plus tardive déclarée), plus cette marge, précède
     # as_of. Jamais négative.
     cutoff_margin_calendar_days: int = 30
+    remote_hosts: Mapping[str, str] = field(default_factory=lambda: ENABLED_REMOTE_HOSTS)
+    # couples (modèle demandé, repli) qualifiés à l'avance ; vide : un modèle payant n'en remplace jamais un autre
+    qualified_fallbacks: frozenset[tuple[str, str]] = frozenset()
+    # niveau d'effort par rôle, le même pour tout modèle comparé dans ce rôle ; il entre dans l'empreinte des paramètres
+    effort_by_role: Mapping[str, Effort] = field(default_factory=dict)
 
 
 class _RefusalError(Exception):
@@ -136,6 +155,7 @@ class ModelGateway:
         archive: ResponseArchive,
         per_request_max_usd: Decimal,
         settings: GatewaySettings | None = None,
+        tariffs: TariffSheet | None = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._settings = settings or GatewaySettings()
@@ -150,6 +170,7 @@ class ModelGateway:
             # un modèle distant sans prix serait réservé trop bas, voire à zéro : aucun plafond ne le limiterait.
             # Entrée, sortie et cache annoncé sont exigés ; un 0 n'est « gratuit » que sur le poste.
             raise GatewayConfigurationError(f"prix non renseignés pour des modèles distants : {', '.join(unpriced)}")
+        self._tariffs = tariffs
         self._registry = registry
         self._ledger = ledger
         self._adapters = dict(adapters)
@@ -171,8 +192,20 @@ class ModelGateway:
         return [
             self._secrets.get(e.secret_ref)
             for e in self._registry.entries
-            if e.secret_ref is not None and self._secrets.exists(e.secret_ref)
+            if e.secret_ref is not None and not self._disabled(e) and self._secrets.exists(e.secret_ref)
         ]
+
+    def _disabled(self, entry: ModelRegistryEntry) -> bool:
+        """Fournisseur distant non éligible, ou adresse qui n'est pas celle du fournisseur."""
+        if not entry.sends_data_off_host:
+            return False
+        host = self._settings.remote_hosts.get(entry.endpoint_family)
+        if host is None:
+            return True
+        if entry.base_url is None:
+            return False
+        parts = urlsplit(entry.base_url)
+        return parts.scheme != "https" or parts.hostname != host
 
     # --- interface publique -----------------------------------------------------------------------------------------
 
@@ -227,7 +260,7 @@ class ModelGateway:
                 schema = self._schemas.json_schema(schema_id)
                 schema_json = self._schemas.json_schema_text(schema_id)
             primary = self._primary(request)
-            guarantee = self._check_policy(primary, request)
+            guarantee = self._check_policy(primary, request, schema_json)
         except _RefusalError as refusal:
             return self._refused(request, sha, refusal, schema_json)
         ctx = _Context(
@@ -235,7 +268,7 @@ class ModelGateway:
             sha=sha,
             primary=primary,
             guarantee=guarantee,
-            call=prepare_call(request, schema_id, schema, schema_json),
+            call=prepare_call(request, schema_id, schema, schema_json, self._settings.effort_by_role.get(request.role)),
         )
         return self._run_chain(ctx)
 
@@ -254,7 +287,11 @@ class ModelGateway:
             raise _RefusalError("NO_MODEL", f"aucun modèle actif pour le rôle {request.role}")
         return active
 
-    def _check_policy(self, entry: ModelRegistryEntry, request: ModelRequest) -> TemporalGuarantee:
+    def _check_policy(
+        self, entry: ModelRegistryEntry, request: ModelRequest, schema_json: str | None
+    ) -> TemporalGuarantee:
+        if self._disabled(entry):
+            raise _RefusalError("NO_MODEL", "fournisseur distant désactivé ou adresse non officielle", entry)
         if request.role not in entry.allowed_roles:
             raise _RefusalError("NO_MODEL", f"rôle {request.role} non autorisé pour ce modèle", entry)
         refused = sorted(set(request.data_classes) - set(entry.allowed_data_classes))
@@ -267,6 +304,8 @@ class ModelGateway:
             raise _RefusalError("CAPABILITY_REFUSED", "sortie structurée non prise en charge", entry)
         if request.max_output_tokens > caps.max_output_tokens:
             raise _RefusalError("CAPABILITY_REFUSED", "max_output_tokens au-delà de la capacité du modèle", entry)
+        if input_token_bound(request, schema_json) + request.max_output_tokens > caps.max_context_tokens:
+            raise _RefusalError("CAPABILITY_REFUSED", "requête trop longue pour la limite déclarée du modèle", entry)
         if entry.endpoint_family not in self._adapters:
             raise _RefusalError("NO_MODEL", f"aucun adaptateur pour {entry.endpoint_family}", entry)
         if request.temporal_mode == "HISTORICAL_EVALUATION":
@@ -297,8 +336,11 @@ class ModelGateway:
         """Un repli inéligible est ignoré : jamais de transmission hors politique ni de garantie différente."""
         if entry is ctx.primary:
             return True
+        remote = entry.sends_data_off_host or ctx.primary.sends_data_off_host
+        if remote and (ctx.primary.model_ref, entry.model_ref) not in self._settings.qualified_fallbacks:
+            return False
         try:
-            return self._check_policy(entry, ctx.request) == ctx.guarantee
+            return self._check_policy(entry, ctx.request, ctx.call.schema_json) == ctx.guarantee
         except _RefusalError:
             return False
 
@@ -326,6 +368,9 @@ class ModelGateway:
                 if attempt.error is None:
                     raise GatewayInvariantError("tentative sans résultat ni erreur")
                 last_status, last_reason = attempt.error.status, attempt.error.error_class
+                paid_twice = entry.sends_data_off_host and attempt.record.billing == "UNCERTAIN"
+                if attempt.error.stops_request or paid_twice:
+                    return self._final(ctx, entry=entry, status=last_status, reason=last_reason)
                 if not attempt.error.retryable:
                     break
                 if n + 1 < self._settings.max_attempts_per_model:
@@ -339,6 +384,11 @@ class ModelGateway:
         if price_unknown(entry):  # défense en profondeur : déjà refusé au démarrage
             self._record_refusal(ctx, entry=entry, call_id=call_id, error_class="budget:price-unknown")
             return "prix du modèle distant non déclaré : coût inconnu, jamais traité comme gratuit"
+        if entry.sends_data_off_host:
+            stale = "absent" if self._tariffs is None else self._tariffs.refusal(entry, self._clock.now())
+            if stale is not None:
+                self._record_refusal(ctx, entry=entry, call_id=call_id, error_class=f"budget:tariff-{stale}")
+                return f"relevé de tarifs non valable ({stale}) : coût non garanti, appel refusé"
         reservation = reservation_for(entry, request, ctx.call.schema_json)
         limit = min(request.budget_usd_max, self._per_request_max) - ctx.spent
         if reservation > limit:
@@ -352,6 +402,11 @@ class ModelGateway:
             shadow=request.shadow,
             request_id=request.request_id,
         )
+        try:
+            check_scope(scope)
+        except EnvelopeError as exc:
+            self._record_refusal(ctx, entry=entry, call_id=call_id, error_class="budget:envelope")
+            return str(exc)
         refused = self._ledger.reserve(call_id, scope, reservation)
         if refused is not None:
             self._record_refusal(ctx, entry=entry, call_id=call_id, error_class=f"budget:{refused.key[0]}")
@@ -457,7 +512,7 @@ class ModelGateway:
             shadow=request.shadow,
             fallback_from=ctx.fallback_from(entry),
             request_sha256=ctx.sha,
-            parameters_sha256=parameters_sha256(entry, request, ctx.call.schema_json),
+            parameters_sha256=parameters_sha256(entry, request, ctx.call.schema_json, ctx.call.effort),
             response_sha256=text_sha256(result.text) if result else None,
             input_tokens=result.input_tokens if result else 0,
             output_tokens=result.output_tokens if result else 0,
@@ -566,7 +621,7 @@ class ModelGateway:
             temporal_mode=ctx.request.temporal_mode,
             temporal_guarantee=ctx.guarantee,
             request_sha256=ctx.sha,
-            parameters_sha256=parameters_sha256(entry, ctx.request, ctx.call.schema_json),
+            parameters_sha256=parameters_sha256(entry, ctx.request, ctx.call.schema_json, ctx.call.effort),
         )
 
     def _refused(

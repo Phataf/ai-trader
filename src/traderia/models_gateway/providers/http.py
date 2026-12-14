@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Final
 
 import httpx
 
 from .base import (
+    ProviderAccountError,
     ProviderError,
     ProviderFailureError,
     ProviderRejectedError,
@@ -22,6 +23,25 @@ from .base import (
     ProviderUnavailableError,
     classify_http_status,
 )
+
+SPEND_CAP_CODE: Final = "enforced_spend_limit_reached"  # 429 : plafond mensuel du palier (documentation Anthropic)
+SPEND_CAP_PREFIXES: Final = (  # 400 : plafond fixé par le titulaire, pour l'organisation ou l'espace de travail
+    "You have reached your specified API usage limits",
+    "You have reached your specified workspace API usage limits",
+)
+
+
+def _spend_cap_reached(response: httpx.Response) -> bool:
+    """Vrai si le refus dit qu'un plafond de dépense est atteint. Sans ce contrôle, un 429 de plafond passerait pour une
+    surcharge passagère et serait relancé. Le texte est comparé à une liste fermée et n'est jamais recopié."""
+    if response.status_code not in {400, 429}:
+        return False
+    try:
+        error = response.json()["error"]
+        details = error.get("details") or {}
+        return details.get("error_code") == SPEND_CAP_CODE or str(error.get("message")).startswith(SPEND_CAP_PREFIXES)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False
 
 
 def default_client() -> httpx.Client:
@@ -48,6 +68,8 @@ def post_json(
         raise ProviderTimeoutError("timeout") from exc
     except httpx.TransportError as exc:
         raise ProviderFailureError("transport") from exc
+    if _spend_cap_reached(response):
+        raise ProviderAccountError("spend_cap_reached")
     if response.status_code >= 300:
         error: type[ProviderError] = (
             classify_http_status(response.status_code) if response.status_code >= 400 else ProviderRejectedError
