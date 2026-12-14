@@ -14,22 +14,25 @@ rapport porte ``SIMULATED`` et ne prouve rien sur XM.
 from __future__ import annotations
 
 import hashlib
+import json
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import timedelta
 from decimal import Decimal
 from fractions import Fraction
 from math import comb
 from typing import Final, Literal
 
+from traderia.agent.decision.journal import rules_sha256
 from traderia.agent.decision.opinion import ExpertOpinion, OpinionFailure, OpinionOutcome, OptionOpinion
 from traderia.agent.decision.options import Dossier
+from traderia.agent.decision.prompt import PROMPT_VERSION, instruction_sha256, render
 from traderia.agent.decision.selection import SelectionRules, select
 from traderia.agent.intelligence.identity import canonical_bytes
 from traderia.core.contracts.enums import DataOrigin
 
-from .scenarios import Scenario
+from .scenarios import Scenario, scenarios_sha256
 
 type Expert = Callable[[Dossier], OpinionOutcome]
 
@@ -143,8 +146,41 @@ def score(scenario: Scenario, outcome: OpinionOutcome, rules: SelectionRules) ->
 
 
 @dataclass(frozen=True, slots=True)
+class Campaign:
+    """Ce qui est commun à tous les participants. Calculé par ``evaluate`` sur ce qui a servi, jamais déclaré."""
+
+    scenarios_sha256: str
+    messages_sha256: str  # messages exacts envoyés : consigne, mise en forme et faits
+    instruction_sha256: str
+    prompt_version: str
+    reply_schema_sha256: str
+    rules_sha256: str
+    criteria_sha256: str
+
+    def sha256(self) -> str:
+        return _sha256(asdict(self))
+
+
+@dataclass(frozen=True, slots=True)
+class ModelSettings:
+    """Réglages d'un modèle mesuré. ``tuning_trials`` compte **toutes** les consignes et réglages essayés avant la
+    mesure, y compris ceux qui ont été abandonnés : déclaré par l'opérateur, il n'est pas vérifiable ici."""
+
+    model_ref: str
+    max_output_tokens: int
+    effort: Literal["low", "medium", "high", "xhigh", "max"]
+    tuning_trials: int
+
+    def __post_init__(self) -> None:
+        if not self.model_ref or self.max_output_tokens < 1 or self.tuning_trials < 1:
+            raise ValueError("modèle, sortie maximale et nombre d'essais obligatoires")
+
+
+@dataclass(frozen=True, slots=True)
 class ReplyUsage:
     """Ce qu'une réponse a consommé, relevé par la passerelle (``ModelResponse``)."""
+
+    parameters_sha256: str  # paramètres réellement envoyés
 
     input_tokens: int
     output_tokens: int
@@ -163,6 +199,8 @@ class Report:
     name: str
     scores: tuple[Score, ...]
     ai_cost_usd: Decimal  # coût réellement facturé, zéro pour un témoin
+    campaign: Campaign
+    settings: ModelSettings | None = None  # None : témoin sans IA
     data_origin: DataOrigin = DataOrigin.SIMULATED
     usage: tuple[ReplyUsage, ...] = ()  # une par scénario, dans le même ordre ; vide pour un témoin
 
@@ -175,6 +213,14 @@ class Report:
             raise ValueError("un relevé par réponse, ou aucun")
         if self.usage and sum((u.cost_usd for u in self.usage), Decimal(0)) != self.ai_cost_usd:
             raise ValueError("coût total différent de la somme des réponses")
+        if len({u.parameters_sha256 for u in self.usage}) > 1:
+            raise ValueError("paramètres changés en cours de campagne")
+        if self.settings is None and (self.ai_cost_usd > 0 or self.usage):
+            raise ValueError("un modèle mesuré déclare ses réglages")
+
+    def sha256(self) -> str:
+        """Empreinte du rapport entier : à publier avec le résultat."""
+        return _sha256(asdict(self))
 
     @property
     def right_abstentions(self) -> int:
@@ -230,9 +276,39 @@ def evaluate(
     *,
     ai_cost_usd: Decimal = Decimal(0),
     usage: Sequence[ReplyUsage] = (),
+    settings: ModelSettings | None = None,
+    criteria: Criteria = CRITERIA,
 ) -> Report:
     """L'expert ne reçoit que le dossier : ni l'identifiant, ni la famille, ni le corrigé."""
-    return Report(name, tuple(score(s, expert(s.dossier), rules) for s in scenarios), ai_cost_usd, usage=tuple(usage))
+    return Report(
+        name,
+        tuple(score(s, expert(s.dossier), rules) for s in scenarios),
+        ai_cost_usd,
+        _campaign(scenarios, rules, criteria),
+        settings,
+        usage=tuple(usage),
+    )
+
+
+def _campaign(scenarios: Sequence[Scenario], rules: SelectionRules, criteria: Criteria) -> Campaign:
+    return Campaign(
+        scenarios_sha256=scenarios_sha256(scenarios),
+        messages_sha256=_text_sha256([[m.model_dump(mode="json") for m in render(s.dossier)] for s in scenarios]),
+        instruction_sha256=instruction_sha256(),
+        prompt_version=PROMPT_VERSION,
+        reply_schema_sha256=_text_sha256(ExpertOpinion.model_json_schema()),
+        rules_sha256=rules_sha256(rules),
+        criteria_sha256=criteria.sha256(),
+    )
+
+
+def _sha256(value: object) -> str:
+    return hashlib.sha256(canonical_bytes(value)).hexdigest()
+
+
+def _text_sha256(value: object) -> str:
+    """Texte tel qu'il est envoyé, sans normalisation : deux écritures différentes ont deux empreintes."""
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
 
 
 def instability(expert: Expert, scenarios: Sequence[Scenario], criteria: Criteria = CRITERIA) -> int:
@@ -330,6 +406,17 @@ class Verdict:
     reason: str
 
 
+def _check_same_campaign(cheaper: Report, stronger: Report, rule: Report, criteria: Criteria) -> None:
+    if len({r.campaign for r in (cheaper, stronger, rule)}) != 1:
+        raise ValueError("scénarios, consigne ou règles différents : rien à comparer")
+    if rule.campaign.criteria_sha256 != criteria.sha256():
+        raise ValueError("critères changés après la mesure")
+    if cheaper.settings is None or stronger.settings is None or rule.settings is not None:
+        raise ValueError("deux modèles avec leurs réglages, et un témoin sans IA")
+    if replace(cheaper.settings, model_ref="x") != replace(stronger.settings, model_ref="x"):
+        raise ValueError("réglages différents entre les deux modèles")
+
+
 def choose(
     cheaper: Report, stronger: Report, rule: Report, *, usd_per_r: Decimal, criteria: Criteria = CRITERIA
 ) -> Verdict:
@@ -339,6 +426,7 @@ def choose(
         raise ValueError("campagne incomplète : aucun choix")
     if not usd_per_r.is_finite() or usd_per_r <= 0:
         raise ValueError("valeur d'une unité de risque strictement positive")
+    _check_same_campaign(cheaper, stronger, rule, criteria)
 
     def useful(report: Report) -> bool:
         gain = (report.expected_r - rule.expected_r) * usd_per_r

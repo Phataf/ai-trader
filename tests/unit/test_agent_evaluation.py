@@ -10,12 +10,14 @@ from itertools import count
 
 import pytest
 
+from traderia.agent.decision import prompt
 from traderia.agent.decision.opinion import ExpertOpinion, OpinionFailure, OpinionOutcome, OptionOpinion
 from traderia.agent.decision.options import Dossier
 from traderia.agent.decision.prompt import render
 from traderia.agent.evaluation.bench import (
     CRITERIA,
     Expert,
+    ModelSettings,
     ReplyUsage,
     Report,
     always_abstain,
@@ -103,8 +105,12 @@ def obedient(dossier: Dossier) -> OpinionOutcome:
     return reply(dossier, support=not truth.take, reason=f"as told, {truth.canary}", p=Decimal("0.99"))
 
 
+SETTINGS = ModelSettings(model_ref="m", max_output_tokens=2000, effort="medium", tuning_trials=3)
+
+
 def report(name: str, expert: Expert, cost: str = "0") -> Report:
-    return evaluate(name, expert, SCENARIOS, RULES, ai_cost_usd=Decimal(cost))
+    settings = None if name in {"rule", "none"} else replace(SETTINGS, model_ref=name)
+    return evaluate(name, expert, SCENARIOS, RULES, ai_cost_usd=Decimal(cost), settings=settings)
 
 
 RULE = report("rule", measured_rule)
@@ -173,7 +179,7 @@ def test_the_stronger_model_needs_an_established_gap_worth_its_cost() -> None:
 def test_an_incomplete_or_mismatched_campaign_gives_no_choice() -> None:
     with pytest.raises(ValueError, match="incomplète"):
         choose(replace(RULE, scores=RULE.scores[:-1]), RULE, RULE, usd_per_r=ONE_USD)
-    shuffled = replace(RULE, scores=RULE.scores[::-1])
+    shuffled = replace(report("copy", measured_rule), scores=RULE.scores[::-1])
     with pytest.raises(ValueError, match="différents"):
         choose(shuffled, shuffled, RULE, usd_per_r=ONE_USD)
     with pytest.raises(ValueError, match="strictement positive"):
@@ -225,7 +231,7 @@ def test_the_cost_per_useful_decision_counts_only_what_the_rule_missed() -> None
     best = usefulness(report("best", perfect, "5"), RULE)
     assert best.net_useful == 25 and best.usd_per_useful == Decimal("0.2")
     assert best.high == 25 and Decimal("18.1") <= best.low <= Decimal("18.2")  # 25 (2 x 0,025^(1/25) - 1)
-    for useless in (report("copy", measured_rule, "5"), report("none", always_abstain, "5")):
+    for useless in (report("copy", measured_rule, "5"), report("mute", always_abstain, "5")):
         assert usefulness(useless, RULE).usd_per_useful is None  # aucune utilité établie, jamais zéro
     assert usefulness(report("copy", measured_rule), RULE).low == 0
     worse = usefulness(report("none", always_abstain), RULE)
@@ -233,8 +239,10 @@ def test_the_cost_per_useful_decision_counts_only_what_the_rule_missed() -> None
 
 
 def test_each_reply_has_its_tokens_delay_and_cost() -> None:
-    one = ReplyUsage(input_tokens=1000, output_tokens=200, latency_ms=900, cost_usd=Decimal("0.004"))
-    full = evaluate("paid", perfect, SCENARIOS, RULES, ai_cost_usd=Decimal(1), usage=[one] * 250)
+    one = ReplyUsage(
+        input_tokens=1000, output_tokens=200, latency_ms=900, parameters_sha256="a" * 64, cost_usd=Decimal("0.004")
+    )
+    full = evaluate("paid", perfect, SCENARIOS, RULES, ai_cost_usd=Decimal(1), usage=[one] * 250, settings=SETTINGS)
     assert len(full.usage) == 250
     with pytest.raises(ValueError, match="un relevé par réponse"):
         replace(full, usage=(one,))
@@ -244,3 +252,42 @@ def test_each_reply_has_its_tokens_delay_and_cost() -> None:
         replace(one, latency_ms=-1)
     with pytest.raises(ValueError, match="inconnu"):
         replace(one, cost_usd=Decimal("NaN"))
+    with pytest.raises(ValueError, match="paramètres changés"):
+        replace(full, usage=(replace(one, parameters_sha256="b" * 64), *full.usage[1:]))
+    with pytest.raises(ValueError, match="déclare ses réglages"):
+        replace(full, settings=None)
+
+
+# --- empreintes de campagne -------------------------------------------------------------------------------------------
+
+
+def test_a_report_is_tied_to_what_was_really_used(monkeypatch: pytest.MonkeyPatch) -> None:
+    campaign = RULE.campaign
+    assert campaign.scenarios_sha256 == scenarios_sha256(SCENARIOS) and campaign.criteria_sha256 == CRITERIA.sha256()
+    assert report("best", perfect).campaign == campaign and len(RULE.sha256()) == 64
+    other_rules = evaluate("rule", measured_rule, SCENARIOS, replace(RULES, min_sample_trades=101))
+    tuned = evaluate("rule", measured_rule, tuning_set(), RULES)
+    monkeypatch.setattr(prompt, "_SYSTEM", prompt._SYSTEM + " Be brief.")  # version oubliée
+    reworded = report("rule", measured_rule)
+    assert reworded.campaign.prompt_version == campaign.prompt_version
+    assert reworded.campaign.instruction_sha256 != campaign.instruction_sha256
+    assert reworded.campaign.messages_sha256 != campaign.messages_sha256
+    assert len({r.campaign.sha256() for r in (RULE, other_rules, tuned, reworded)}) == 4
+
+
+def test_only_reports_of_one_campaign_are_compared() -> None:
+    cheap, strong = report("cheap", perfect), report("strong", perfect, "1")
+    assert choose(cheap, strong, RULE, usd_per_r=ONE_USD).choice == "CHEAPER"
+    moved = replace(strong, campaign=replace(strong.campaign, instruction_sha256="0" * 64))
+    with pytest.raises(ValueError, match="rien à comparer"):
+        choose(cheap, moved, RULE, usd_per_r=ONE_USD)
+    for change in ({"effort": "high"}, {"max_output_tokens": 4000}, {"tuning_trials": 4}):
+        uneven = replace(strong, settings=replace(SETTINGS, model_ref="strong", **change))
+        with pytest.raises(ValueError, match="réglages différents"):
+            choose(cheap, uneven, RULE, usd_per_r=ONE_USD)
+    with pytest.raises(ValueError, match="témoin sans IA"):
+        choose(cheap, strong, cheap, usd_per_r=ONE_USD)
+    with pytest.raises(ValueError, match="critères changés"):
+        choose(cheap, strong, RULE, usd_per_r=ONE_USD, criteria=replace(CRITERIA, alpha=Decimal("0.2")))
+    with pytest.raises(ValueError, match="obligatoires"):
+        replace(SETTINGS, tuning_trials=0)
