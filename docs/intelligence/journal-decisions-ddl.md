@@ -1,7 +1,7 @@
 # Journal des décisions en base : DDL proposée, en texte
 
-Date : 2026-12-14. Statut : **à relire. Aucun SQL n'a été exécuté, même sur une base jetable ; aucune migration n'est ajoutée.**
-Principe accepté par la coordination ; le numéro sera donné à l'arrivée et l'accord du propriétaire reste nécessaire.
+Date : 2026-12-14. Statut : **base de travail acceptée par la coordination. Aucun SQL n'a été exécuté, même sur une base jetable ; aucune migration n'est ajoutée.**
+Le numéro de migration sera donné à l'arrivée et l'accord du propriétaire reste nécessaire.
 
 ## 1. But
 
@@ -46,6 +46,20 @@ CREATE TABLE tia.agent_decision_log (
   256 Ko est une hypothèse (H-JOURNAL-01).
 - Un caractère NUL échappé fait échouer la conversion en `jsonb`, donc l'écriture.
 
+### Reprise après un arrêt
+
+Une décision peut être écrite, puis perdue avant d'être rendue. Redécider à une autre heure est refusé comme second avis.
+
+1. Au redémarrage, l'appelant appelle `DecisionArchive.recover(compte, expérience, empreinte de l'instantané)` **avant** de consulter un
+   modèle ou de décider.
+2. Il reçoit la même décision et la même intention, avec le même identifiant. Le contrôle reconnaît ainsi une intention déjà reçue.
+3. Si l'intention est échue, l'appel échoue (`ExpiredIntentError`) : elle n'est **jamais** émise. La trace reste. La règle vaut aussi pour
+   une première écriture trop lente.
+4. Si l'instantané lui-même est perdu, il faut en construire un autre : c'est une nouvelle question. L'ancienne intention a pu partir ; le
+   Risk Engine compte alors la position ouverte, comme pour toute autre.
+
+Les points 1 à 3 sont codés et testés sur le journal fichier.
+
 ## 3. Provenance
 
 Le déclencheur commun de la `0003` lit une colonne `payload`, absente ici. Il en faut un propre :
@@ -63,6 +77,14 @@ CREATE FUNCTION tia.guard_decision_origin() RETURNS trigger LANGUAGE plpgsql
         END IF;
         IF NOT origins <@ '["SIMULATED", "EXTERNAL_HISTORICAL", "XM_DEMO"]'::jsonb THEN
             RAISE EXCEPTION 'provenance refusée' USING ERRCODE = 'check_violation';
+        END IF;
+        -- historique externe en base opérationnelle : abstention seulement, donc aucune intention dans le contenu
+        IF environment = 'OPERATIONAL' AND origins @> '["EXTERNAL_HISTORICAL"]'::jsonb AND (
+            jsonb_typeof(NEW.body_json::jsonb -> 'intent') IS DISTINCT FROM 'null'
+            OR (NEW.body_json::jsonb #> '{decision,intent_ids}') IS DISTINCT FROM '[]'::jsonb
+            OR coalesce(NEW.body_json::jsonb #>> '{decision,action}', '') NOT IN ('ABSTAIN', 'ESCALATE')
+        ) THEN
+            RAISE EXCEPTION 'historique externe : abstention seulement' USING ERRCODE = 'check_violation';
         END IF;
         simulated := origins @> '["SIMULATED"]'::jsonb;
         IF simulated IS DISTINCT FROM (environment = 'SIMULATION') THEN
@@ -82,7 +104,8 @@ REVOKE ALL ON FUNCTION tia.guard_decision_origin() FROM PUBLIC;
 ```
 
 **Écart voulu avec la `0003` :** une base opérationnelle accepte une décision fondée sur `EXTERNAL_HISTORICAL`, car le moteur doit pouvoir
-écrire qu'il **s'abstient** pour cette raison. `SIMULATED` y reste refusé.
+écrire qu'il **s'abstient** pour cette raison. La base l'impose : avec cette provenance, ni intention, ni identifiant d'intention, ni action
+d'ouverture ou de gestion. `SIMULATED` y reste refusé.
 
 ## 4. Droits
 
@@ -90,6 +113,7 @@ REVOKE ALL ON FUNCTION tia.guard_decision_origin() FROM PUBLIC;
 | --- | --- | --- |
 | `tia_agent` | `SELECT`, `INSERT` | Seul auteur |
 | `tia_control`, `tia_exec`, `tia_strategy`, `tia_lab` | Aucun | Le contrôle ne doit pas voir l'avis du modèle |
+| `tia_models`, `tia_sources` | Aucun | Ils n'ont rien à y lire ni à y écrire |
 | `tia_ops`, `tia_ui` | Aucun | Les motifs et les faits peuvent venir d'une source à droits limités. Une vue de compteurs viendra à part |
 | Administrateur | Lecture | Points de contrôle, vérification et sauvegarde passent déjà par lui |
 
@@ -117,12 +141,16 @@ rôle.
 2. Deux processus simultanés sur le même instantané : un seul écrit.
 3. Second avis refusé, y compris depuis un autre flux ; un rejeu du même instantané reste possible.
 4. `UPDATE`, `DELETE`, `TRUNCATE` refusés à `tia_agent`.
-5. Lecture refusée à chacun des autres services, un par un.
+5. Lecture et écriture refusées à **tous** les autres rôles, un par un : `tia_control`, `tia_exec`, `tia_strategy`, `tia_lab`, `tia_ops`,
+   `tia_ui`, `tia_models`, `tia_sources`, et `PUBLIC`. La liste du test vient de `roles.py` : un rôle ajouté plus tard est testé d'office.
 6. `SIMULATED` refusé en base opérationnelle ; seul accepté en simulation ; provenance absente ou inconnue refusée.
 7. Type ou mode absent, identifiant illisible, NUL, entrée trop longue : refusés.
 8. `recorded_at` fourni par l'appelant : refusé par les droits.
 9. Écriture impossible : aucune intention rendue.
-10. Sauvegarde, restauration, puis chaîne et têtes identiques.
+10. `EXTERNAL_HISTORICAL` en base opérationnelle : abstention acceptée ; refus si le contenu porte une intention, un identifiant d'intention ou
+    une action `OPEN` ou `MANAGE`, chacun testé seul.
+11. Décision écrite puis perdue : retrouvée par `recover` ; échue, jamais rendue.
+12. Sauvegarde, restauration, puis chaîne et têtes identiques.
 
 ## 7. Limites
 
