@@ -22,6 +22,7 @@ TREND_TIMEFRAME: Final[Timeframe] = "D1"
 
 TREND_BREAKOUT: Final = StrategyDefinition(
     strategy_id="trend-breakout",
+    family="trend-breakout",
     description="Cassure du canal des barres précédentes, filtrée par le sens des clôtures journalières.",
     component_ids=("channel-breakout", "daily-trend", "single-market-entry", "range-stop", "range-target"),
     parameter_space=(

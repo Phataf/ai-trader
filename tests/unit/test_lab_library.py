@@ -24,6 +24,7 @@ from traderia.lab.library import (
     StrategyLibrary,
     candidate_refusals,
     load_variant_budgets,
+    signal_ids,
 )
 
 NOW = T0 + timedelta(days=3)
@@ -47,6 +48,10 @@ class MemoryRegistry:
 
     def strategy_versions(self, strategy_id: str) -> list[StrategySpec]:
         return [s for s in self.versions if s.strategy_id == strategy_id]
+
+    def signal_strategies(self, signals: Iterable[str]) -> list[StrategySpec]:
+        wanted = set(signals)
+        return [s for s in self.versions if wanted & signal_ids(s)]
 
     def family_strategies(self, family: str) -> list[StrategySpec]:
         return [s for s in self.versions if s.family == family]
@@ -179,6 +184,90 @@ def test_a_new_version_descends_from_a_registered_one_in_the_same_family(
     with pytest.raises(LibraryRefusedError, match=message):
         library.register(strategy(**changes), "seconde version")
     library.register(strategy(version="1.1.0", parent_version="1.0.0"), "seconde version")
+
+
+# --- un signal, une famille ------------------------------------------------------------------------------------------
+
+
+def signal(name: str, role: str = "SIGNAL") -> dict[str, str]:
+    return {"role": role, "component_id": name, "component_version": "1.0.0"}
+
+
+def composed(name: str, *signals: str, family: str, **changes: Any) -> StrategySpec:
+    others = (signal("single-entry", "ENTRY"), signal("range-stop", "EXIT"))
+    return strategy(
+        strategy_id=name,
+        family=family,
+        components=(*(signal(s) for s in signals), *others),
+        parameter_space=(),
+        parameters={},
+        **changes,
+    )
+
+
+def test_a_limit_variant_cannot_open_its_own_family(library: StrategyLibrary, registry: MemoryRegistry) -> None:
+    library.register(composed("trend-breakout", "channel-breakout", family="trend-breakout"), "au marché")
+    with pytest.raises(LibraryRefusedError, match=r"signal channel-breakout .*famille trend-breakout"):
+        library.register(composed("trend-breakout-limit", "channel-breakout", family="trend-limit"), "limite")
+    library.register(composed("trend-breakout-limit", "channel-breakout", family="trend-breakout"), "limite")
+    assert library.family_budget("trend-breakout")[1] == {
+        ("trend-breakout", "1.0.0"),
+        ("trend-breakout-limit", "1.0.0"),
+    }
+
+
+def test_a_new_version_of_a_signal_stays_in_its_family(library: StrategyLibrary) -> None:
+    library.register(composed("trend-breakout", "channel-breakout", family="trend-breakout"), "première")
+    spec = composed("other", "channel-breakout", family="other")
+    newer = spec.components[0].model_copy(update={"component_version": "2.0.0"})
+    with pytest.raises(LibraryRefusedError, match="signal channel-breakout"):
+        library.register(spec.model_copy(update={"components": (newer, *spec.components[1:])}), "signal 2.0.0")
+
+
+@pytest.mark.parametrize("family", ["trend-breakout", "mean-reversion", "mixed"])
+def test_two_signals_of_different_families_are_always_refused(library: StrategyLibrary, family: str) -> None:
+    library.register(composed("trend-breakout", "channel-breakout", family="trend-breakout"), "première")
+    library.register(composed("mean-reversion", "deviation-extension", family="mean-reversion"), "deuxième")
+    with pytest.raises(LibraryRefusedError, match="plusieurs familles"):
+        library.register(composed("mixed", "channel-breakout", "deviation-extension", family=family), "mélange")
+
+
+def test_a_known_signal_decides_the_family_of_a_new_one(library: StrategyLibrary) -> None:
+    library.register(composed("trend-breakout", "channel-breakout", family="trend-breakout"), "première")
+    with pytest.raises(LibraryRefusedError, match="signal channel-breakout"):
+        library.register(composed("pair", "channel-breakout", "fresh-signal", family="pair"), "neuve")
+    library.register(composed("pair", "channel-breakout", "fresh-signal", family="trend-breakout"), "rattachée")
+    with pytest.raises(LibraryRefusedError, match="signal fresh-signal"):
+        library.register(composed("alone", "fresh-signal", family="alone"), "le signal neuf est désormais connu")
+
+
+def test_only_signals_bind_a_family(library: StrategyLibrary) -> None:
+    """Entrées, filtres et sorties communs ne rapprochent pas deux idées."""
+    library.register(composed("trend-breakout", "channel-breakout", family="trend-breakout"), "première")
+    library.register(composed("mean-reversion", "deviation-extension", family="mean-reversion"), "deuxième")
+    library.register(composed("no-signal", family="no-signal"), "entrée sans signal, admise par le contrat")
+
+
+def test_a_limit_variant_after_a_confirmation_meets_the_original_cap(
+    library: StrategyLibrary, registry: MemoryRegistry
+) -> None:
+    """La confirmation ferme la famille des expériences, jamais le compte des versions."""
+    library.register(composed("trend-breakout", "channel-breakout", family="trend-breakout"), "première")
+    for n in range(1, 24):
+        version = composed(
+            "trend-breakout",
+            "channel-breakout",
+            family="trend-breakout",
+            version=f"1.{n}.0",
+            parent_version="1.0.0",
+        )
+        library.register(version, "variante")
+    supported(registry, experiment(registry))  # confirmation de 1.0.0
+    with pytest.raises(LibraryRefusedError, match="budget épuisé"):
+        library.register(composed("trend-breakout-limit", "channel-breakout", family="trend-breakout"), "limite")
+    with pytest.raises(LibraryRefusedError, match="signal channel-breakout"):
+        library.register(composed("trend-breakout-limit", "channel-breakout", family="trend-after"), "limite")
+    assert len(registry.versions) == 24
 
 
 # --- candidature --------------------------------------------------------------------------------------------------

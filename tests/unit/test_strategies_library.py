@@ -5,6 +5,7 @@ Données fictives, provenance SIMULATED. Ces tests sont techniques : ils n'affir
 from __future__ import annotations
 
 import ast
+import dataclasses
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -335,6 +336,18 @@ def test_a_registered_version_runs_only_if_the_code_still_means_the_same(definit
             library_factory(spec.model_copy(update=changes))
     with pytest.raises(CompositionError, match="sans code exécutable"):
         library_factory(spec.model_copy(update={"strategy_id": "unknown"}))
+
+
+def test_the_family_is_declared_and_a_signal_never_serves_two() -> None:
+    families: dict[str, set[str]] = {}
+    for definition in DEFINITIONS:
+        assert specification(definition).family == definition.family
+        for item in definition.components:
+            if item.role == "SIGNAL":
+                families.setdefault(item.component_id, set()).add(definition.family)
+    assert families == {"channel-breakout": {"trend-breakout"}, "deviation-extension": {"mean-reversion"}}
+    limit = dataclasses.replace(TREND_BREAKOUT, strategy_id="trend-breakout-limit")
+    assert specification(limit).family == "trend-breakout"  # un nouveau nom n'ouvre pas une nouvelle famille
 
 
 # --- contexte : provenance et mode ------------------------------------------------------------------------------------
