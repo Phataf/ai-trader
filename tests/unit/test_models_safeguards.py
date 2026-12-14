@@ -285,6 +285,7 @@ def test_tools_reserve_the_prompt_added_by_the_provider() -> None:
 
 # --- compte : crédit, plafond, révocation -----------------------------------------------------------------------------
 
+NO_CREDIT = "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing."
 ACCOUNT_REFUSALS = [
     (error(429, "rate_limit_error", code="enforced_spend_limit_reached"), "spend_cap_reached"),
     (error(400, "invalid_request_error", "You have reached your specified API usage limits."), "spend_cap_reached"),
@@ -292,7 +293,9 @@ ACCOUNT_REFUSALS = [
         error(400, "invalid_request_error", "You have reached your specified workspace API usage limits."),
         "spend_cap_reached",
     ),
-    (error(402, "billing_error"), "http_402"),  # crédit épuisé ou paiement refusé
+    (error(402, "billing_error"), "http_402"),  # paiement refusé
+    # crédit épuisé : le code HTTP n'est pas documenté
+    *((error(code, "invalid_request_error", NO_CREDIT), "credit_exhausted") for code in (400, 402, 403, 429)),
     (error(401, "authentication_error"), "http_401"),  # clé révoquée
     (error(403, "permission_error"), "http_403"),
 ]

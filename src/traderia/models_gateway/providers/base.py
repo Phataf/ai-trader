@@ -8,7 +8,7 @@ tentatives et les replis sont l'affaire de la passerelle : les clients des SDK s
 Classification des échecs, qui décide de l'imputation au budget (hypothèses ``H-MODELS-01`` à ``03`` de
 ``docs/intelligence/passerelle-modeles.md``, à confirmer sur les factures) :
 
-- ``NOT_BILLED`` : refus constaté avant tout traitement (connexion impossible, 400, 401, 403, 404, 413, 422, 429,
+- ``NOT_BILLED`` : refus constaté avant tout traitement (connexion impossible, 400, 401, 402, 403, 404, 413, 422, 429,
   503, 529) ;
 - refus du **compte** (401, 402, 403, plafond de dépense atteint) : non facturé, et il arrête toute la requête, sans
   nouvelle tentative ni repli ;
