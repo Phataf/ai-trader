@@ -207,7 +207,8 @@ def test_a_server_clock_change_costs_one_hour_at_most(
     friday: tuple[int, int, int], monday: tuple[int, int, int], refused: set[int]
 ) -> None:
     """Journées du serveur, en UTC : ouvertures de la barre du vendredi (présente) et du lundi (en cours) ; marché fermé
-    entre les deux. Une cassure à chaque heure du lundi, la barre journalière du lundi n'arrivant jamais."""
+    entre les deux. Une cassure à chaque heure du lundi, la barre journalière du lundi n'arrivant jamais. Cette borne
+    d'une heure ne vaut que si le marché ferme le week-end : coté en continu, il en perd deux (dimanche et lundi)."""
     last, start = (datetime(2026, *moment, tzinfo=UTC) for moment in (friday, monday))
     daily = [bar(last - DAY * (3 - i), c, c, c, c, timeframe="D1") for i, c in enumerate(("97", "98", "99", "100"))]
     before = [last - DAY + H1 * h for h in range(48)]
