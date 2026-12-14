@@ -1,8 +1,8 @@
 # Garde atomique du budget de variantes (jalon 2.5)
 
 Statut : **conception acceptée par la coordination le 2026-12-13 (version `3652504`)**, réponses à ses questions au § 6.
-Écrite le 2026-12-13 sur la branche locale `lot2/garde-0014-v2`, après la fusion de la `0010` :
-`src/traderia/storage/db/migrations/versions/0014_lab_family_budget.py`. Numéro et parent (`0010`) provisoires, fixés à
+Écrite le 2026-12-13 sur la branche locale `lot2/garde-0014-v2` :
+`src/traderia/storage/db/migrations/versions/0014_lab_family_budget.py`. Numéro et parent (`0011`) provisoires, fixés à
 l'intégration. **Éprouvée sur bases jetables le 2026-12-13** : 43 échecs attendus sur 55 sans la
 migration (`a8e0b9c`), 55 réussites avec elle (`9584dba`). Suite complète à jouer sur son parent définitif. Appliquée à
 aucune base persistante.
@@ -155,7 +155,7 @@ base).
 ## 5. Ordre proposé
 
 1. Revue de ce DDL par la coordination et numéro confirmé.
-2. Après la fusion de la `0010`, écriture sur `lot2/jalon-2.5` contre la tête réelle de `main`.
+2. Après la fusion de la `0011`, écriture sur `lot2/jalon-2.5` contre la tête réelle de `main`.
 3. Créneau strict : fichier de la garde, puis suite complète.
 4. Application à une base persistante par la coordination seule, après fusion.
 
