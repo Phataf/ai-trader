@@ -129,6 +129,17 @@ def test_an_expired_intent_is_never_handed_over(tmp_path: Path) -> None:
     assert len(slow.entries()) == 1
 
 
+def test_a_clock_behind_the_entry_hands_over_nothing(tmp_path: Path) -> None:
+    path = tmp_path / "decisions.jsonl"
+    written = archive(path, timedelta(seconds=10)).decide(DOSSIER, view(), RULES, REQUEST)
+    behind = archive(path, timedelta(seconds=10) - timedelta(microseconds=1))  # après la décision, avant l'écriture
+    with pytest.raises(JournalError, match="antérieure à l'écriture"):
+        behind.recover(**key())
+    with pytest.raises(JournalError, match="antérieure à l'écriture"):
+        behind.decide(DOSSIER, view(), RULES, REQUEST)
+    assert archive(path, timedelta(seconds=10)).recover(**key()) == written and len(behind.entries()) == 1
+
+
 def test_an_old_abstention_is_still_readable(tmp_path: Path) -> None:
     path = tmp_path / "decisions.jsonl"
     written = archive(path).decide(DOSSIER, OpinionFailure("UNAVAILABLE"), RULES, REQUEST)

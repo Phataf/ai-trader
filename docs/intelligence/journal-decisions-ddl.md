@@ -55,10 +55,11 @@ Une décision peut être écrite, puis perdue avant d'être rendue. Redécider �
 2. Il reçoit la même décision et la même intention, avec le même identifiant. Le contrôle reconnaît ainsi une intention déjà reçue.
 3. Si l'intention est échue, l'appel échoue (`ExpiredIntentError`) : elle n'est **jamais** émise. La trace reste. La règle vaut aussi pour
    une première écriture trop lente.
-4. Si l'instantané lui-même est perdu, il faut en construire un autre : c'est une nouvelle question. L'ancienne intention a pu partir ; le
+4. Si l'horloge est en retard sur l'heure d'écriture, rien n'est rendu : une intention échue pourrait sembler valable.
+5. Si l'instantané lui-même est perdu, il faut en construire un autre : c'est une nouvelle question. L'ancienne intention a pu partir ; le
    Risk Engine compte alors la position ouverte, comme pour toute autre.
 
-Les points 1 à 3 sont codés et testés sur le journal fichier.
+Les points 1 à 4 sont codés et testés sur le journal fichier.
 
 ## 3. Provenance
 

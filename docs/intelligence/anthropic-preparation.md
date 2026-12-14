@@ -121,7 +121,8 @@ Les étapes R1 à R3, leurs plafonds et leurs règles d'arrêt sont dans `strate
 - Un écart de moins de 8 points environ sera dit « non concluant ».
 - **Rattachement.** Chaque rapport porte les empreintes de ce qui a servi : scénarios, messages exacts, consigne, formulaire de réponse,
   règles et critères, plus les paramètres réellement envoyés. Deux rapports qui diffèrent sur un point ne se comparent pas.
-- Le **nombre de consignes et réglages essayés** avant la mesure est inscrit, abandons compris. Il est déclaré, pas vérifié.
+- Le **nombre de consignes et réglages essayés** avant la mesure est inscrit, abandons compris. Il est déclaré, pas
+  vérifiable : **tout rapport publié doit le dire à côté du chiffre.**
 - **Encore absent :** l'exactitude des faits cités à juste titre. Seuls les faits inventés sont comptés.
 - Le résultat mesure la discipline du modèle sur des cas fabriqués. Il ne qualifie aucune stratégie et ne dit rien de la
   rentabilité.

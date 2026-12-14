@@ -134,8 +134,8 @@ class DecisionArchive:
         try:
             self._stream.append(build)
         except _AlreadyRecorded as again:
-            return self._released(again.entry.record)
-        return self._released(result)
+            return self._released(again.entry.record, again.entry.recorded_at)
+        return self._released(result, recorded_at)
 
     def recover(
         self, *, account_ref: str, experiment_id: str, snapshot_sha256: str, replay: bool = False
@@ -144,10 +144,13 @@ class DecisionArchive:
         consulter un modèle ou de décider."""
         wanted = (account_ref, experiment_id, replay, snapshot_sha256)
         found = next((e for e in self.entries() if _question(e.inputs) == wanted), None)
-        return None if found is None else self._released(found.record)
+        return None if found is None else self._released(found.record, found.recorded_at)
 
-    def _released(self, decided: DecisionRecord) -> DecisionRecord:
-        if decided.intent is not None and self._clock.now() >= decided.intent.expires_at:
+    def _released(self, decided: DecisionRecord, recorded_at: datetime) -> DecisionRecord:
+        now = self._clock.now()
+        if now < recorded_at:  # une horloge qui a reculé ferait passer une intention échue pour valable
+            raise JournalError("horloge antérieure à l'écriture : décision non rendue")
+        if decided.intent is not None and now >= decided.intent.expires_at:
             raise ExpiredIntentError(f"intention échue, jamais émise : décision {decided.decision.decision_id}")
         return decided
 
