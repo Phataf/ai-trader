@@ -20,6 +20,9 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 - Décisions du propriétaire : XAUUSD non éligible tant que la couverture des annonces chinoises n'est pas prouvée ; Anthropic seul
   fournisseur éligible ; budgets à zéro ; aucun appel, aucune clé.
 - Documentation publique d'Anthropic lue le 2026-12-14 (tarifs, modèles, erreurs, limites), sans compte ni appel à l'API.
+- Revue de la coordination du 2026-12-14 (`88a78ff` acceptée), suites données : crédit épuisé reconnu par son message ; or retiré de
+  `regions-calendrier.md` ; jeu de réglage distinct, coût par décision utile, abstentions comptées à part.
+- **B et C suspendues** à une réponse écrite d'Anthropic. Textes à relire : `validation-humaine-intentions.md`, `journal-decisions-ddl.md`.
 - Écrit mais non exécuté, faute de créneau : `test_an_exhausted_envelope_leaves_the_others_open` (PostgreSQL).
 
 ## État au 2026-12-13 : migration 0011

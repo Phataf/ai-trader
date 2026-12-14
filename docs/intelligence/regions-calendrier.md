@@ -1,7 +1,7 @@
 # Régions du calendrier exigées par instrument : projet à relire
 
-Date : 2026-12-14. Statut : **table acceptée par la coordination pour les trois pilotes ; les autres lignes sont des
-candidats.** Rien n'est ajouté à `config/` avant la lecture des symboles du compte A. La coordination fera l'intégration. Aucun
+Date : 2026-12-14. Statut : **EURUSD et US500 seulement ; l'or en est retiré par décision du propriétaire du
+2026-12-14 ; les autres lignes sont des candidats.** Rien n'est ajouté à `config/` avant la lecture des symboles du compte A. La coordination fera l'intégration. Aucun
 nom de symbole n'a été lu sur un compte.
 
 ## 1. À quoi sert cette table
@@ -28,7 +28,7 @@ refus. Exiger une région de plus ne peut que faire abstenir davantage.
 | JPY | JP |
 | CHF | CH |
 | CAD | CA |
-| XAU, XAG | Aucune : métaux sans pays, comme dans la proposition du chantier 1 |
+| XAU, XAG | **CN** : grand acheteur de métaux. Couverture non prouvée, donc refus |
 
 Une devise absente de ce tableau n'a pas de région supposée : l'instrument est refusé.
 
@@ -36,20 +36,24 @@ Une devise absente de ce tableau n'a pas de région supposée : l'instrument est
 
 Le **nom de travail** n'est pas un nom de symbole XM.
 
-### Première intégration : les trois pilotes seulement
-
-Ce sont les instruments cités par `config/demo/collection.example.yaml`.
+### Première intégration : deux pilotes seulement
 
 | Nom de travail | Phase | Régions exigées |
 | --- | --- | --- |
 | EURUSD | Pilote | DE, EA, FR, US |
-| XAUUSD | Pilote | US |
 | US500 | Pilote | US |
 
-**Risque pour l'or, à trancher par le propriétaire.** La Chine est un grand acheteur d'or, mais la couverture de ses annonces par la
-source est inconnue. Avec US seul, une annonce chinoise importante peut tomber pendant une position sur l'or sans que le moteur
-l'ait vue ni signalée comme lacune. Le Risk Engine ne la verrait pas non plus : il ne regarde que les devises du symbole. Exiger
-la Chine sans couverture connue ferait, à l'inverse, refuser toute option sur l'or.
+### Or : absent de la table
+
+**Décision du propriétaire du 2026-12-14 :** XAUUSD n'est pas éligible tant que la couverture des annonces chinoises n'est pas
+prouvée. Une annonce chinoise pourrait tomber pendant une position sans que le moteur ni le Risk Engine la voient.
+
+- **Aucune option** sur l'or n'est retenue : un instrument absent de la table est refusé. C'est testé.
+- **Second verrou**, si une ligne était ajoutée par erreur : le tableau du § 2 exige la Chine pour XAU, et le contrôle au chargement
+  refuse une ligne qui ne la contient pas.
+- **Observation possible à part** : prix et écarts peuvent être collectés (l'or figure dans `config/demo/collection.example.yaml`).
+  Cela ne crée ni option ni intention.
+- Retour dans la table : preuve de couverture de la Chine sur la source réelle, puis accord du propriétaire.
 
 ### Candidats, non intégrés
 
@@ -62,7 +66,7 @@ la Chine sans couverture connue ferait, à l'inverse, refuser toute option sur l
 | EURGBP | Candidat | DE, EA, FR, GB, US |
 | EURJPY | Candidat | DE, EA, FR, JP, US |
 | GBPJPY | Candidat | GB, JP, US |
-| XAGUSD | Candidat | US |
+| XAGUSD | Candidat | CN, US : même règle que l'or, proposée par prudence |
 | US100, US30 | Candidat | US |
 | GER40 | Candidat | DE, EA, FR, US |
 | UK100 | Candidat | GB, US |
@@ -111,7 +115,7 @@ La table entre dans l'empreinte des règles de chaque décision (`config_sha256`
 | --- | --- | --- |
 | T1 | États-Unis exigés pour tous les instruments ? | Oui |
 | T2 | Ajouter l'Italie et l'Espagne à l'euro ? | Non au départ. Le Risk Engine voit déjà toute annonce en EUR. À revoir après mesure |
-| T3 | Ajouter la Chine ? | AUDUSD et NZDUSD sortent de la table. Pour l'or : US seul, **risque soumis au propriétaire** (§ 3) |
+| T3 | Ajouter la Chine ? | AUDUSD et NZDUSD sortent de la table. Or : **retiré de la table par le propriétaire** le 2026-12-14 (§ 3) |
 | T4 | Pétrole, cryptomonnaies et actions | Refusés jusqu'à une étude propre |
 
 ## 7. Limites

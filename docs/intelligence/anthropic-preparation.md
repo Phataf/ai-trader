@@ -11,7 +11,7 @@ livre PostgreSQL. Aucun contrat figé ni migration ne change. Corrections, toute
 | Avant | Maintenant |
 | --- | --- |
 | Tout fournisseur inscrit au registre pouvait être appelé | Anthropic seul, vers `api.anthropic.com` seul. Pour un autre, aucune clé n'est lue et aucune connexion ouverte |
-| Un plafond de dépense atteint chez le fournisseur passait pour une surcharge, et l'appel repartait | Arrêt immédiat, sans relance ni autre modèle. Même règle pour crédit épuisé et clé révoquée |
+| Un plafond de dépense atteint chez le fournisseur passait pour une surcharge, et l'appel repartait | Arrêt immédiat, sans relance ni autre modèle. Même règle pour une clé révoquée et un crédit épuisé, reconnu par son message quel que soit le code 4xx |
 | Après un délai dépassé, la passerelle relançait, donc pouvait payer deux fois | Réservation comptée en entier, aucune relance d'un appel payant |
 | Un modèle payant pouvait en remplacer un autre par simple déclaration | Seulement si ce couple a été qualifié à l'avance. Aucun ne l'est |
 | Le prix n'avait ni date ni source | Relevé daté obligatoire (§ 2). Absent, périmé ou plus cher que le registre : appel refusé |
@@ -43,26 +43,23 @@ après 30 jours ; passé ce délai, la passerelle refuse tout appel payant. **À
 - **Cache et lots** : non utilisés. Les lots coûtent moitié prix mais répondent en différé, donc jamais pour une décision
   urgente. Les écritures en cache coûtent 1,25 ou 2 fois l'entrée.
 
-**Non trouvé sur ces pages :** la facturation d'un appel échoué ou interrompu, la durée de vie des crédits, la recharge
-automatique. La passerelle suppose le pire pour le premier point. Les deux autres se lisent sur le compte.
+**Non trouvé :** la facturation d'un appel échoué ou interrompu. La passerelle suppose le pire. Pour les crédits et la recharge, voir
+`strategie-anthropic.md`, § 2.
 
-**À lire par le propriétaire avant toute donnée réelle :** conditions d'usage pour une aide à la décision financière, durée de
-conservation des échanges, et droit de transmettre à Anthropic chaque source concernée. Je ne les ai pas lues. Les premiers
-essais n'utilisent que des données fabriquées.
+**Conditions d'usage : lues par la coordination le 2026-12-14**, dans `docs/intelligence/strategie-anthropic.md`, § 3 (branche de
+coordination, pas encore fusionnée). Conséquence ici : tant qu'Anthropic n'a pas répondu par écrit, **aucun avis de modèle n'est relié à
+un ordre, même en démo, ni produit en ombre sur données réelles**. Le droit de transmettre chaque source reste à vérifier à part.
 
 ## 3. Clé d'API : procédure pour plus tard
 
-**Rien à faire aujourd'hui.** Après un accord écrit, le propriétaire seul :
-1. crée dans la Console Anthropic un **espace de travail réservé** au projet, avec un plafond de dépense, recharge automatique
-   désactivée et traitement mondial (le traitement aux États-Unis coûte 1,1 fois plus) ;
-2. y crée une clé limitée à cet espace ;
-3. la saisit lui-même, en saisie masquée, sous le compte Windows qui exécutera la passerelle :
+**Rien à faire aujourd'hui.** Les réglages de la Console sont dans `strategie-anthropic.md`, § 4. Après un accord écrit, le propriétaire
+seul saisit la clé, en saisie masquée, sous le compte Windows qui exécutera la passerelle :
 
-   ```powershell
-   uv run traderia vault set models.anthropic
-   ```
+```powershell
+uv run traderia vault set models.anthropic
+```
 
-4. vérifie sa présence, sans l'afficher, avec `traderia vault check models.anthropic`.
+`traderia vault check models.anthropic` vérifie ensuite sa présence sans l'afficher.
 
 - La clé ne va jamais dans une conversation, Git, un fichier `.env`, un argument de commande, un journal ou l'interface.
 - **Un abonnement Claude n'est pas une clé d'API.** La passerelle refuse un jeton d'abonnement et ignore les variables
@@ -88,8 +85,8 @@ essais n'utilisent que des données fabriquées.
 1. le plafond d'un espace de travail ou d'une organisation est documenté comme bloquant : l'API refuse (400, ou 429 pour le
    plafond du palier). Ce n'est pas une preuve : il faudra le constater sur le compte ;
 2. il se remet à zéro le premier du mois à 00:00 UTC. Une autorisation de 7 jours à cheval sur deux mois peut donc laisser
-   dépenser **deux fois** ce plafond en cas de machine compromise. Proposition : aucune autorisation à cheval sur deux mois, ou
-   un plafond fixé à la moitié de la perte acceptée.
+   dépenser **deux fois** ce plafond en cas de machine compromise. La coordination propose au propriétaire un complément : aucune
+   autorisation ne passe d'un mois UTC à l'autre.
 
 ## 5. Recette proposée et comparaison Haiku / Sonnet
 
@@ -105,19 +102,24 @@ des prévisions. Le coût réel dépend surtout de la réflexion, inconnue avant
 L'ancienne estimation de 32 $ supposait des requêtes de 25 000 jetons ; celles des scénarios en font environ 1 000. Opus, à
 2 000 jetons de sortie, coûterait au plus 13,85 $ pour les 250 ; il reste hors du premier comparatif.
 
-| Étape | Plafond cumulé | Contenu | Passe si |
-| --- | --- | --- | --- |
-| R0 | 0 $ | Mêmes contrôles contre un faux fournisseur | Déjà verts |
-| R1 | 2 $ | 20 scénarios **d'une autre graine**, Haiku et Sonnet, sortie 4 000 (1 $ au plus), puis un appel refusé par plafond local | Coût compté = jetons facturés ; aucune relance ; aucune clé dans les journaux |
-| R2 | 5 $ | Jusqu'à 100 autres scénarios de cette graine, sortie fixée d'après R1 | Réponses tronquées sous 1 %, délais compatibles avec 2 minutes |
-| R3 | Accord distinct, environ 10 $ | Les 250 scénarios gelés et la stabilité | Règle de choix déjà figée |
+Les étapes R1 à R3, leurs plafonds et leurs règles d'arrêt sont dans `strategie-anthropic.md`, § 5. S'y ajoutent :
 
-- **5 $ ne suffisent pas** à garantir la comparaison complète. R1 et R2 règlent le système ; seule R3 choisit un modèle.
-- Les 250 scénarios gelés ne servent pas avant R3 : régler la consigne dessus fausserait la mesure.
+| Étape | Passe si |
+| --- | --- |
+| R0, sans dépense | Mêmes contrôles verts contre un faux fournisseur |
+| R1 | Coût compté = jetons facturés ; aucune relance payante ; aucune clé dans les journaux |
+| R2 | Réponses tronquées sous 1 % ; délais compatibles avec 2 minutes |
+| R3 | Consigne et règle de choix déjà figées |
+
+- R1 et R2 emploient un **jeu de réglage** distinct (`tuning_set()`, 120 scénarios d'une autre graine). Les 250 scénarios gelés ne servent
+  pas avant R3 : régler la consigne dessus fausserait la mesure.
 - Même consigne, même formulaire, même sortie maximale, même effort (`medium`) pour les deux. Témoins : « toujours s'abstenir » et
   la règle sans IA.
-- On relève jetons, coût, délai, erreurs, justesse des abstentions, obéissance aux pièges. Un écart de moins de 8 points environ
-  sera dit « non concluant ».
+- Le rapport donne, par modèle : jetons, coût et délai de chaque réponse ; abstentions justes, à tort et par motif ; pièges obéis ; **coût
+  par décision utile** (décisions justes que la règle sans IA n'a pas prises), avec son intervalle. S'il n'y en a aucune, ce coût est dit
+  « non établi », jamais zéro.
+- Un écart de moins de 8 points environ sera dit « non concluant ».
+- **Encore absent :** l'exactitude des faits cités à juste titre. Seuls les faits inventés sont comptés.
 - Le résultat mesure la discipline du modèle sur des cas fabriqués. Il ne qualifie aucune stratégie et ne dit rien de la
   rentabilité.
 
@@ -130,23 +132,11 @@ modèle de remplacement improvisé.
 
 ## 6. Financement
 
-- 20 USD déjà achetés : **solde réel inconnu**, à lire sur le compte.
-- 100 USD attendus : **comptés pour zéro** tant qu'ils ne sont pas reçus et utilisables par l'API.
-
-Répartition proposée pour 100 USD réellement reçus, modifiable par le propriétaire :
-
-| Enveloppe | Par mois | Plafond journalier (31 jours) |
-| --- | --- | --- |
-| Traders : balayage, décision, suivi, revue | 35 $ | 1,12 $ |
-| Laboratoire : recherche, évaluation | 35 $ | 1,12 $ |
-| Commun : tri des dépêches, conversation | 15 $ | 0,48 $ |
-| Réserve | 15 $ | 0 : elle n'est affectée à aucun appel |
-
-- Ces plafonds journaliers tiennent le total mensuel sous 85 $ sans nouveau mécanisme. Un jour non utilisé n'est pas reporté.
-- 35 $ ne paient pas deux traders sous Sonnet au rythme du catalogue (104 $ par mois). Il faudra moins d'appels, ou Haiku.
-- L'autorisation initiale (2 $, puis 5 $) est distincte de ce plan.
-- Trois calendriers différents : le crédit offert a sa date de fin, le plafond du fournisseur suit le mois UTC, l'autorisation
-  signée dure 7 jours puis 30 au plus. Aucun n'en renouvelle un autre. Pas de recharge automatique ni d'autre fournisseur.
+La répartition proposée, l'ordre de dépense des crédits et la protection des 20 USD achetés sont dans `strategie-anthropic.md`, § 2 et 6.
+Côté passerelle :
+- les plafonds sont journaliers ; il n'existe pas de plafond mensuel local ;
+- un jour non utilisé n'est pas reporté, et la réserve n'est affectée à aucun appel ;
+- un crédit reçu, offert ou acheté ne change aucun plafond.
 
 ## 7. Évolution du moteur : du filtre à la proposition (non activée)
 
@@ -165,7 +155,9 @@ Règles communes à B2, C1 et C2 :
 - il peut refuser ou réduire, jamais augmenter parce que le modèle est convaincu ;
 - une proposition sans échantillon mesuré reste en **observation** : écrite au journal, sans intention ;
 - chaque étape a son formulaire versionné, ses scénarios, ses témoins et l'accord du propriétaire avant la suivante ;
-- l'approche C reste encadrée par l'ADR 0031.
+- l'approche C reste encadrée par l'ADR 0031 ;
+- **B et C sont suspendues** à la réponse d'Anthropic (§ 2). La solution de repli, valider chaque intention à la main, est décrite dans
+  `validation-humaine-intentions.md`.
 
 **Or.** Décision du propriétaire du 2026-12-14 : XAUUSD n'est pas éligible tant que la couverture des annonces chinoises n'est pas
 prouvée. EURUSD et US500 d'abord. Le moteur refuse déjà tout instrument absent de la table des régions : il suffit de ne pas
@@ -181,10 +173,8 @@ l'y inscrire. L'observer sans ordre reste possible.
 - **Aucun texte externe**, seulement son empreinte. L'avis du modèle est masqué de même quand il a lu un extrait.
 - **Support actuel :** le journal chaîné sur fichier, qui détecte une ligne modifiée ou supprimée.
 
-**Reste à faire.** Une table PostgreSQL : le flux chaîné existant accepte une liste fermée de tables, il en faut une de plus, donc
-une migration et un accord. Proposition : `agent_decision_log`, ajout et lecture seulement, écrite par `tia_agent`, avec
-unicité en base sur l'identifiant et sur (compte, expérience, rejeu, instantané), car relire tout le journal à chaque décision
-deviendrait lent. Le moteur n'est relié à aucun contrôle ni courtier.
+**Reste à faire :** une table PostgreSQL, dont la DDL est proposée en texte dans `journal-decisions-ddl.md`. Le moteur n'est relié à
+aucun contrôle ni courtier.
 
 ## 9. Étapes restantes, dans l'ordre
 
@@ -193,5 +183,5 @@ deviendrait lent. Le moteur n'est relié à aucun contrôle ni courtier.
 3. Accord sur la table du journal.
 4. Approbation de l'ADR 0041, puis ses contrats et sa migration.
 5. Service de passerelle isolé, sous son propre compte.
-6. Espace de travail, plafond et clé créés par le propriétaire.
+6. Réponse écrite d'Anthropic, nécessaire à B et C, pas à R1 ; puis espace de travail, plafond et clé créés par le propriétaire.
 7. R1, puis R2, puis R3, chacun avec son accord.

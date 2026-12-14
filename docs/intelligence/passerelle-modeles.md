@@ -67,7 +67,7 @@ Plafonds (`config/models/budget.yaml`), tous en USD :
 | Issue | Facturation | Imputé |
 | --- | --- | --- |
 | Réponse reçue | `BILLED` | Coût constaté (jetons × prix, arrondi au millionième supérieur) |
-| Refus avant traitement : connexion, 400, 401, 403, 404, 413, 422, 429, 503, 529, redirection | `NOT_BILLED` | 0 |
+| Refus avant traitement : connexion, 400, 401, 402, 403, 404, 413, 422, 429, 503, 529, redirection | `NOT_BILLED` | 0 |
 | Délai dépassé, coupure, 500, 502, 504, réponse illisible, refus de sécurité du modèle | `UNCERTAIN` | Réservation entière |
 | Interruption du service pendant l'appel | `UNCERTAIN` | Réservation entière, puis l'interruption est propagée |
 | Refus de politique ou de budget (rien n'est envoyé) | `NOT_BILLED` | 0, appel journalisé quand même |
