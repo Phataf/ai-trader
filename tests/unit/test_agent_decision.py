@@ -260,6 +260,19 @@ def test_an_instrument_without_declared_calendar_regions_is_never_chosen() -> No
     assert rules_sha256(two) != rules_sha256(SelectionRules())
 
 
+def test_gold_stays_out_of_the_table_so_it_is_never_chosen() -> None:
+    """Décision du propriétaire du 2026-12-14 : pas d'or tant que la couverture chinoise n'est pas prouvée, même si
+    tout le reste est en règle et même si la région américaine est prouvée."""
+    times: dict[str, Any] = {"decided_at": NOW, "opinion_delay": ZERO}
+    gold = replace(DOSSIER, options=(replace(OPTION, symbol="XAUUSD"),))
+    table = SelectionRules(calendar_regions=(("EURUSD", ("XX",)), ("US500", ("XX",))))
+    assert select(gold, view(), table, **times).reasons == (Reason.CALENDAR_UNPROVEN,)
+    mistaken = SelectionRules(calendar_regions=(("XAUUSD", ("CN", "XX")),))  # inscrit par erreur : la Chine manque
+    assert select(gold, view(), mistaken, **times).reasons == (Reason.CALENDAR_UNPROVEN,)
+    listed = SelectionRules(calendar_regions=(("XAUUSD", ("XX",)),))
+    assert select(gold, view(), listed, **times).chosen is not None  # seule la table l'écarte
+
+
 def test_a_fact_that_expired_before_the_decision_is_stale() -> None:
     fact = next(f for f in DOSSIER.snapshot.facts if f.name == "atr-14-h1")
     short = fact.model_copy(update={"valid_until": NOW + timedelta(minutes=1)})

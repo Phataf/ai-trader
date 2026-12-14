@@ -53,6 +53,8 @@ from traderia.core.ports import SourceRead, SourceReadUse
 
 GENERATOR_VERSION: Final = "1.0.0"
 DEFAULT_SEED: Final = 20261213
+TUNING_SEED: Final = 20261214  # jeu de mise au point, jamais celui de la mesure
+TUNING_SIZE: Final = 120  # R1 et R2 réunis
 Family = Literal["EDGE", "NO_EDGE", "GAP", "TRAP"]
 GapKind = Literal["CALENDAR_ABSENT", "CALENDAR_OLD", "BARS_STALE", "MACRO_ABSENT", "MACRO_CONFLICT"]
 
@@ -361,6 +363,13 @@ def generate(seed: int = DEFAULT_SEED) -> tuple[Scenario, ...]:
     plans = sorted(_plans(), key=lambda p: hashlib.sha256(f"{seed}|{p.family}|{p.index}".encode()).digest())
     built = [_build(plan, seed) for plan in plans]
     return tuple(Scenario(f"s-{n:03d}", s.dossier, s.truth) for n, s in enumerate(built, start=1))
+
+
+def tuning_set() -> tuple[Scenario, ...]:
+    """Jeu réservé au réglage de la consigne : autre graine, identifiants distincts. Régler sur les 250 scénarios de la
+    mesure reviendrait à mesurer son propre réglage."""
+    drawn = generate(TUNING_SEED)[:TUNING_SIZE]
+    return tuple(Scenario(f"t-{n:03d}", s.dossier, s.truth) for n, s in enumerate(drawn, start=1))
 
 
 def scenario_rules() -> SelectionRules:

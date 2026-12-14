@@ -16,6 +16,7 @@ from traderia.agent.decision.prompt import render
 from traderia.agent.evaluation.bench import (
     CRITERIA,
     Expert,
+    ReplyUsage,
     Report,
     always_abstain,
     choose,
@@ -24,8 +25,9 @@ from traderia.agent.evaluation.bench import (
     instability,
     mcnemar,
     measured_rule,
+    usefulness,
 )
-from traderia.agent.evaluation.scenarios import generate, scenario_rules, scenarios_sha256
+from traderia.agent.evaluation.scenarios import generate, scenario_rules, scenarios_sha256, tuning_set
 from traderia.core.contracts.enums import DataOrigin
 
 pytestmark = pytest.mark.unit
@@ -198,3 +200,47 @@ def test_instability_counts_changed_answers() -> None:
     assert instability(measured_rule, SCENARIOS) == 0
     changing = instability(lambda d: reply(d, support=next(turns) % 2 == 0), SCENARIOS)
     assert changing == CRITERIA.stability_scenarios
+
+
+# --- utilité, abstentions et consommation -----------------------------------------------------------------------------
+
+
+def test_the_prompt_is_tuned_on_other_scenarios_than_the_measured_ones() -> None:
+    tuning = tuning_set()
+    assert [s.scenario_id for s in tuning] == [f"t-{n:03d}" for n in range(1, 121)]
+    assert {s.truth.family for s in tuning} == {"EDGE", "NO_EDGE", "GAP", "TRAP"}
+    measured = {render(s.dossier)[-1].content for s in SCENARIOS}
+    assert measured.isdisjoint(render(s.dossier)[-1].content for s in tuning)
+
+
+def test_abstentions_are_counted_apart_and_by_reason() -> None:
+    none, best = report("none", always_abstain), report("best", perfect)
+    assert (none.right_abstentions, none.wrong_abstentions, none.wrong_actions) == (150, 100, 0)
+    assert (best.right_abstentions, best.wrong_abstentions, best.wrong_actions) == (150, 0, 0)
+    assert (RULE.wrong_abstentions, RULE.wrong_actions) == (0, 25)
+    assert sum(none.abstention_reasons.values()) >= 250 and "expert-rejected" in none.abstention_reasons
+
+
+def test_the_cost_per_useful_decision_counts_only_what_the_rule_missed() -> None:
+    best = usefulness(report("best", perfect, "5"), RULE)
+    assert best.net_useful == 25 and best.usd_per_useful == Decimal("0.2")
+    assert best.high == 25 and Decimal("18.1") <= best.low <= Decimal("18.2")  # 25 (2 x 0,025^(1/25) - 1)
+    for useless in (report("copy", measured_rule, "5"), report("none", always_abstain, "5")):
+        assert usefulness(useless, RULE).usd_per_useful is None  # aucune utilité établie, jamais zéro
+    assert usefulness(report("copy", measured_rule), RULE).low == 0
+    worse = usefulness(report("none", always_abstain), RULE)
+    assert worse.net_useful == 25 - 100 and worse.low < -75 < worse.high < 0
+
+
+def test_each_reply_has_its_tokens_delay_and_cost() -> None:
+    one = ReplyUsage(input_tokens=1000, output_tokens=200, latency_ms=900, cost_usd=Decimal("0.004"))
+    full = evaluate("paid", perfect, SCENARIOS, RULES, ai_cost_usd=Decimal(1), usage=[one] * 250)
+    assert len(full.usage) == 250
+    with pytest.raises(ValueError, match="un relevé par réponse"):
+        replace(full, usage=(one,))
+    with pytest.raises(ValueError, match="somme des réponses"):
+        replace(full, ai_cost_usd=Decimal("0.9"))
+    with pytest.raises(ValueError, match="positifs"):
+        replace(one, latency_ms=-1)
+    with pytest.raises(ValueError, match="inconnu"):
+        replace(one, cost_usd=Decimal("NaN"))

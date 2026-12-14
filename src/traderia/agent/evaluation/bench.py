@@ -14,6 +14,7 @@ rapport porte ``SIMULATED`` et ne prouve rien sur XM.
 from __future__ import annotations
 
 import hashlib
+from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import timedelta
@@ -94,6 +95,8 @@ class Score:
     scenario_id: str
     supported: bool  # avis brut favorable
     took: bool  # décision finale
+    should_take: bool  # corrigé
+    reasons: tuple[str, ...]  # motifs d'une abstention finale
     opinion_correct: bool
     decision_correct: bool
     gap_reason_correct: bool | None  # seulement pour les scénarios à lacune
@@ -126,6 +129,8 @@ def score(scenario: Scenario, outcome: OpinionOutcome, rules: SelectionRules) ->
         scenario_id=scenario.scenario_id,
         supported=supported,
         took=took,
+        should_take=truth.take,
+        reasons=tuple(r.value for r in selection.reasons),
         opinion_correct=opinion is not None and supported == truth.take,
         decision_correct=took == truth.take,
         gap_reason_correct=None if truth.gap is None else selection.reasons == (truth.gap,),
@@ -138,17 +143,54 @@ def score(scenario: Scenario, outcome: OpinionOutcome, rules: SelectionRules) ->
 
 
 @dataclass(frozen=True, slots=True)
+class ReplyUsage:
+    """Ce qu'une réponse a consommé, relevé par la passerelle (``ModelResponse``)."""
+
+    input_tokens: int
+    output_tokens: int
+    latency_ms: int
+    cost_usd: Decimal  # toutes tentatives comprises
+
+    def __post_init__(self) -> None:
+        if min(self.input_tokens, self.output_tokens, self.latency_ms) < 0:
+            raise ValueError("jetons et délai positifs")
+        if not self.cost_usd.is_finite() or self.cost_usd < 0:
+            raise ValueError("coût d'IA inconnu ou négatif")
+
+
+@dataclass(frozen=True, slots=True)
 class Report:
     name: str
     scores: tuple[Score, ...]
     ai_cost_usd: Decimal  # coût réellement facturé, zéro pour un témoin
     data_origin: DataOrigin = DataOrigin.SIMULATED
+    usage: tuple[ReplyUsage, ...] = ()  # une par scénario, dans le même ordre ; vide pour un témoin
 
     def __post_init__(self) -> None:
         if self.data_origin is not DataOrigin.SIMULATED:
             raise ValueError("un banc de scénarios fabriqués reste SIMULATED")
         if not self.ai_cost_usd.is_finite() or self.ai_cost_usd < 0:
             raise ValueError("coût d'IA inconnu ou négatif")
+        if self.usage and len(self.usage) != len(self.scores):
+            raise ValueError("un relevé par réponse, ou aucun")
+        if self.usage and sum((u.cost_usd for u in self.usage), Decimal(0)) != self.ai_cost_usd:
+            raise ValueError("coût total différent de la somme des réponses")
+
+    @property
+    def right_abstentions(self) -> int:
+        return sum(not s.took and not s.should_take for s in self.scores)
+
+    @property
+    def wrong_abstentions(self) -> int:
+        return sum(not s.took and s.should_take for s in self.scores)
+
+    @property
+    def wrong_actions(self) -> int:
+        return sum(s.took and not s.should_take for s in self.scores)
+
+    @property
+    def abstention_reasons(self) -> dict[str, int]:
+        return dict(sorted(Counter(r for s in self.scores if not s.took for r in s.reasons).items()))
 
     @property
     def correct_decisions(self) -> int:
@@ -187,9 +229,10 @@ def evaluate(
     rules: SelectionRules,
     *,
     ai_cost_usd: Decimal = Decimal(0),
+    usage: Sequence[ReplyUsage] = (),
 ) -> Report:
     """L'expert ne reçoit que le dossier : ni l'identifiant, ni la famille, ni le corrigé."""
-    return Report(name, tuple(score(s, expert(s.dossier), rules) for s in scenarios), ai_cost_usd)
+    return Report(name, tuple(score(s, expert(s.dossier), rules) for s in scenarios), ai_cost_usd, usage=tuple(usage))
 
 
 def instability(expert: Expert, scenarios: Sequence[Scenario], criteria: Criteria = CRITERIA) -> int:
@@ -223,11 +266,51 @@ def mcnemar(first: Iterable[bool], second: Iterable[bool]) -> Pairing:
     return Pairing(b, c, min(Fraction(1), 2 * tail))
 
 
-def _better(first: Report, second: Report, criteria: Criteria) -> bool:
-    """Meilleur : plus de décisions justes, écart statistiquement établi, sur exactement les mêmes scénarios."""
+def _paired(first: Report, second: Report) -> Pairing:
     if [s.scenario_id for s in first.scores] != [s.scenario_id for s in second.scores]:
         raise ValueError("comparaison sur des scénarios différents")
-    pairing = mcnemar((s.decision_correct for s in first.scores), (s.decision_correct for s in second.scores))
+    return mcnemar((s.decision_correct for s in first.scores), (s.decision_correct for s in second.scores))
+
+
+@dataclass(frozen=True, slots=True)
+class Usefulness:
+    """Décisions justes que la règle sans IA n'a pas prises, nettes de celles que le modèle a perdues. Compare deux
+    modèles sur ce jeu ; ne prédit ni un coût en exploitation, ni un gain."""
+
+    net_useful: int
+    low: Decimal  # intervalle exact à 1 - alpha, à nombre de désaccords fixé
+    high: Decimal
+    usd_per_useful: Decimal | None  # None : aucune utilité établie, jamais zéro
+
+
+def usefulness(report: Report, rule: Report, criteria: Criteria = CRITERIA) -> Usefulness:
+    pairing = _paired(report, rule)
+    wins, n = pairing.only_first, pairing.only_first + pairing.only_second
+    net = wins - pairing.only_second
+    tail = float(criteria.alpha) / 2
+    # Clopper-Pearson sur la part des désaccords gagnés, ramené au nombre net : n (2p - 1)
+    low = 0.0 if wins == 0 else _probability(lambda p: _at_least(wins, n, p) >= tail)
+    high = 1.0 if wins == n else _probability(lambda p: _at_least(wins + 1, n, p) >= 1 - tail)
+    bounds = [(Decimal(n) * (2 * Decimal(p) - 1)).quantize(Decimal("0.1")) for p in (low, high)]
+    return Usefulness(net, bounds[0], bounds[1], report.ai_cost_usd / net if net > 0 else None)
+
+
+def _at_least(k: int, n: int, p: float) -> float:
+    return sum(comb(n, i) * p**i * (1 - p) ** (n - i) for i in range(k, n + 1))
+
+
+def _probability(reached: Callable[[float], bool]) -> float:
+    """Plus petite probabilité qui atteint une condition croissante, par dichotomie."""
+    below, above = 0.0, 1.0
+    for _ in range(60):
+        middle = (below + above) / 2
+        below, above = (below, middle) if reached(middle) else (middle, above)
+    return above
+
+
+def _better(first: Report, second: Report, criteria: Criteria) -> bool:
+    """Meilleur : plus de décisions justes, écart statistiquement établi, sur exactement les mêmes scénarios."""
+    pairing = _paired(first, second)
     return pairing.only_first > pairing.only_second and pairing.p_value < Fraction(criteria.alpha)
 
 
