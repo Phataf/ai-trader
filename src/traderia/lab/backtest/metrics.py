@@ -24,6 +24,8 @@ from traderia.lab.registry.canonical import unsigned_sha256
 
 from .records import RunOutcome, TradeRecord
 
+LIMIT_FILL_RULE: Final = "ONE_TICK_THROUGH"
+"""Règle d'exécution des ordres limite, publiée avec leur sort (``docs/lab/backtest.md``, § 4)."""
 ZERO: Final = Decimal(0)
 _MONEY: Final = Decimal("0.00000001")
 
@@ -188,4 +190,10 @@ def summarize(outcome: RunOutcome) -> dict[str, JsonValue]:
         "decisions": outcome.decisions,
         "trades_sha256": trades_digest(outcome.trades),
     }
+    if outcome.limit_counts:  # absent sinon : le résultat d'une stratégie sans ordre limite ne change pas
+        metrics["limit_orders"] = {
+            "fill_rule": LIMIT_FILL_RULE,
+            "fill_rate": outcome.limit_counts["filled"] / outcome.limit_counts["placed"],
+            **outcome.limit_counts,
+        }
     return metrics

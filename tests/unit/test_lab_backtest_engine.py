@@ -182,8 +182,8 @@ def high_at(price: str) -> tuple[str, str, str, str, int]:
     return ("100.00", price, "99.90", "100.00", 0)
 
 
-BUY_LIMIT = {"order_type": OrderType.LIMIT, "price": "99.50", "pending": 3 * H1}
-SELL_LIMIT = {"order_type": OrderType.LIMIT, "price": "100.50", "pending": 3 * H1}
+BUY_LIMIT: dict[str, Any] = {"order_type": OrderType.LIMIT, "price": "99.50", "pending": 3 * H1}
+SELL_LIMIT: dict[str, Any] = {"order_type": OrderType.LIMIT, "price": "100.50", "pending": 3 * H1}
 
 
 @pytest.mark.parametrize(
