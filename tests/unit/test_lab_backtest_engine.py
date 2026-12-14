@@ -212,12 +212,14 @@ def test_the_tick_is_the_instrument_tick_not_its_point() -> None:
 
 
 def test_limit_orders_report_their_fill_rate_and_what_was_missed() -> None:
-    """Quatre ordres : exécuté, seulement touché, jamais approché, traversé mais refusé faute de volume."""
+    """Quatre ordres limite : exécuté, seulement touché, jamais approché, traversé mais refusé faute de volume. Un ordre
+    stop échu, lui, ne compte pas."""
     orders = [
         entry(at(2), Side.BUY, "99.00", **BUY_LIMIT),
         entry(at(2), Side.BUY, "98.00", **{**BUY_LIMIT, "price": "99.40"}),
         entry(at(2), Side.BUY, "97.00", **{**BUY_LIMIT, "price": "98.00"}),
         entry(at(2), Side.BUY, "1.00", **{**BUY_LIMIT, "price": "99.45"}, risk="0.0001"),
+        entry(at(2), Side.BUY, "99.00", order_type=OrderType.STOP, price="105.00", pending=3 * H1),
     ]
     outcome = run(rows(FLAT, FLAT, low_at("99.40"), FLAT, FLAT, FLAT, FLAT), {at(2): once(*orders)})
     assert outcome.limit_counts == {"placed": 4, "filled": 1, "refused": 1, "missed": 2, "missed_touched": 1}
