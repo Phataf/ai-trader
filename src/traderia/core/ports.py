@@ -1026,6 +1026,11 @@ class SourceRead:
     withheld: tuple[UUID, ...]
 
 
+class SourceReadUnavailableError(RuntimeError):
+    """Lecture des sources impossible à prouver complète, ou base injoignable. Échec fermé : rien n'est rendu, et le
+    message ne cite aucun contenu. L'absence de lecture ne veut jamais dire « aucun événement »."""
+
+
 class SourceReadPort(Protocol):
     """Port du noyau prévu par l'ADR 0038 § 6 (« Qui vérifie quels droits ») : usage algorithmique et décision de
     trading pour le moteur d'intelligence (3.3) et l'agent (3.6), affichage pour l'API (lot 4). Lecture seule, une
@@ -1043,5 +1048,6 @@ class SourceReadPort(Protocol):
         les droits à la collecte **et** les droits actuels couvrent **tous** les ``uses``. Pour un usage de décision
         (``DECISION_USES``), la source doit en plus être ``ACTIVE`` : une source suspendue, retirée, candidate ou
         inconnue ne contribue à aucune décision. ``LiveReadTooRecentError`` si ``instant`` tombe dans la marge de
-        visibilité ; ``ValueError`` sans usage."""
+        visibilité ; ``SourceReadUnavailableError`` si la visibilité ne peut être prouvée ; ``ValueError`` sans
+        usage."""
         ...
