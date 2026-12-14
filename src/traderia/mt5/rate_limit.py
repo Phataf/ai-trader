@@ -24,6 +24,11 @@ Redémarrages et reconnexions ne rendent aucun budget :
   persistant relève du futur Broker Compliance Engine ; ce module en fixe le protocole et la restauration prudente :
   aucun crédit n'est restauré, seulement la dette (requêtes de la dernière minute), et un journal illisible fait
   supposer le pire (aucune requête pendant une minute).
+
+Réserve des sorties (``ExitReserve``, facultative, **branchée nulle part** tant que l'ADR 0024 n'est pas amendé) : les
+requêtes ordinaires d'une catégorie s'arrêtent avant le plafond, par rafale et par minute ; les sorties gardent accès à
+tout. La réserve ne peut que retenir davantage : elle s'ajoute aux plafonds et n'en relève aucun. Une requête est
+ordinaire si l'appelant ne dit rien.
 """
 
 from __future__ import annotations
@@ -82,6 +87,18 @@ class MemoryBudgetJournal:
         if self.broken:
             return None
         return [e for e in self.entries if e.at_utc > start_utc]
+
+
+@dataclass(frozen=True, slots=True)
+class ExitReserve:
+    """Part d'une catégorie que seules les sorties peuvent prendre ; sans valeur par défaut."""
+
+    burst: int
+    per_minute: int
+
+    def __post_init__(self) -> None:
+        if self.burst < 0 or self.per_minute < 1:
+            raise ValueError("réserve des sorties : rafale négative ou part par minute nulle")
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,18 +182,29 @@ class _Bucket:
         self._last = now
         self._window: deque[float] = deque(sorted(now - age for age in ages))
 
-    def wait_seconds(self, now: float) -> float:
+    def wait_seconds(self, now: float, spare: int = 0) -> float:
+        """Attente avant une requête qui laisserait ``spare`` jetons dans le seau."""
+        needed = 1.0 + spare
         self._tokens = min(self._burst, self._tokens + (now - self._last) * self._rate)
         self._last = now
         while self._window and self._window[0] <= now - MINUTE_SECONDS:
             self._window.popleft()
-        token_wait = 0.0 if self._tokens >= 1.0 - _EPSILON else (1.0 - self._tokens) / self._rate
+        token_wait = 0.0 if self._tokens >= needed - _EPSILON else (needed - self._tokens) / self._rate
         window_wait = 0.0 if len(self._window) < self._per_minute else self._window[0] + MINUTE_SECONDS - now
         return max(token_wait, window_wait)
 
     def take(self, now: float) -> None:
         self._tokens -= 1.0
         self._window.append(now)
+
+
+def _ordinary_share(policy: RateLimitPolicy, category: RequestCategory, reserve: ExitReserve) -> TokenBucket:
+    """Ce qui reste aux requêtes ordinaires : même débit, mais un plafond par minute abaissé de la réserve."""
+    levels = (policy.per_terminal[category], policy.per_account[category])
+    per_minute = min(level.per_minute for level in levels) - reserve.per_minute
+    if per_minute < 1 or any(reserve.burst >= level.burst for level in levels):
+        raise ValueError("réserve des sorties : rien ne resterait aux requêtes ordinaires")
+    return policy.per_account[category].model_copy(update={"per_minute": per_minute})
 
 
 class RateLimiter:
@@ -192,6 +220,7 @@ class RateLimiter:
         wall_clock: Callable[[], datetime] | None = None,
         shared: SharedBudget | None = None,
         scope: BudgetScope | None = None,
+        exit_reserves: Mapping[RequestCategory, ExitReserve] | None = None,
     ) -> None:
         if (shared is None) != (scope is None) or (shared is not None and wall_clock is None):
             raise ValueError("budget partagé, portée et horloge murale vont ensemble")
@@ -219,11 +248,18 @@ class RateLimiter:
         self._started = now
         self._terminal = {c: _Bucket(policy.per_terminal[c], now, ages.get(f"terminal:{c}", ())) for c in CATEGORIES}
         self._account = {c: _Bucket(policy.per_account[c], now, ages.get(f"account:{c}", ())) for c in CATEGORIES}
+        self._reserves = dict(exit_reserves or {})
+        self._ordinary_specs = {c: _ordinary_share(policy, c, reserve) for c, reserve in self._reserves.items()}
+        self._ordinary = {
+            c: _Bucket(spec, now, ages.get(f"account:{c}:ordinary", ())) for c, spec in self._ordinary_specs.items()
+        }
         self._symbol_specs = dict(policy.per_symbol)
         self._symbols: dict[tuple[RequestCategory, str], _Bucket] = {}
         self.waited_seconds = 0.0
 
-    def _buckets(self, category: RequestCategory, symbol: str | None, now: float) -> list[tuple[str, _Bucket]]:
+    def _buckets(
+        self, category: RequestCategory, symbol: str | None, now: float, *, for_exit: bool
+    ) -> list[tuple[str, _Bucket]]:
         buckets = [(f"terminal:{category}", self._terminal[category]), (f"account:{category}", self._account[category])]
         if symbol is not None and category in self._symbol_specs:
             key = f"symbol:{category}:{symbol}"
@@ -232,30 +268,45 @@ class RateLimiter:
                 ages = [age + elapsed for age in self._restored.get(key, ())]
                 self._symbols[(category, symbol)] = _Bucket(self._symbol_specs[category], now, ages)
             buckets.append((key, self._symbols[(category, symbol)]))
+        if not for_exit and category in self._ordinary:
+            buckets.append((f"account:{category}:ordinary", self._ordinary[category]))
         return buckets
 
-    def _wait(self, buckets: list[tuple[str, _Bucket]], now: float) -> float:
+    def _wait(
+        self, category: RequestCategory, buckets: list[tuple[str, _Bucket]], now: float, *, for_exit: bool
+    ) -> float:
+        reserve = None if for_exit else self._reserves.get(category)
         wait = max(self._blocked_until - now, *(b.wait_seconds(now) for _, b in buckets))
+        if reserve is not None:
+            for bucket in (self._terminal[category], self._account[category]):
+                wait = max(wait, bucket.wait_seconds(now, reserve.burst))
         return 0.0 if wait <= _EPSILON else wait
 
-    def wait_seconds(self, category: RequestCategory, symbol: str | None = None) -> float:
+    def wait_seconds(self, category: RequestCategory, symbol: str | None = None, *, for_exit: bool = False) -> float:
         """Attente nécessaire avant une requête, sans la compter (ordonnanceur ; le budget partagé n'est consulté qu'à
         la réservation)."""
         with self._lock:
             now = self._monotonic()
-            return self._wait(self._buckets(category, symbol, now), now)
+            return self._wait(category, self._buckets(category, symbol, now, for_exit=for_exit), now, for_exit=for_exit)
 
-    def _take(self, category: RequestCategory, symbol: str | None) -> float:
+    def _shared_ceilings(self, scope: BudgetScope, category: RequestCategory, *, for_exit: bool) -> dict[str, int]:
+        ceilings = scope.shared_ceilings(self._policy, category)
+        if not for_exit and category in self._ordinary_specs:
+            ceilings[f"account:{scope.account_ref}:{category}:ordinary"] = self._ordinary_specs[category].per_minute
+        return ceilings
+
+    def _take(self, category: RequestCategory, symbol: str | None, *, for_exit: bool) -> float:
         """Sous verrou : vérifie, réserve (partagé puis journal), consomme ; rend l'attente si refus (rien de pris)."""
         now = self._monotonic()
-        buckets = self._buckets(category, symbol, now)
-        wait = self._wait(buckets, now)
+        buckets = self._buckets(category, symbol, now, for_exit=for_exit)
+        wait = self._wait(category, buckets, now, for_exit=for_exit)
         if wait > 0.0:
             return wait
         if self._wall_clock is not None:
             wall = self._wall_clock()
             if self._shared is not None and self._scope is not None:
-                shared_wait = self._shared.reserve(self._scope.shared_ceilings(self._policy, category), wall)
+                ceilings = self._shared_ceilings(self._scope, category, for_exit=for_exit)
+                shared_wait = self._shared.reserve(ceilings, wall)
                 if shared_wait > 0.0:
                     return shared_wait
             if self._journal is not None:
@@ -264,12 +315,13 @@ class RateLimiter:
             bucket.take(now)
         return 0.0
 
-    def acquire(self, category: RequestCategory, symbol: str | None = None) -> float:
-        """Bloque jusqu'à ce que la requête soit permise, la journalise ; rend la durée attendue, en secondes."""
+    def acquire(self, category: RequestCategory, symbol: str | None = None, *, for_exit: bool = False) -> float:
+        """Bloque jusqu'à ce que la requête soit permise, la journalise ; rend la durée attendue, en secondes.
+        ``for_exit`` ouvre la réserve des sorties : réservé aux requêtes sans lesquelles une sortie ne partirait pas."""
         waited = 0.0
         while True:
             with self._lock:
-                wait = self._take(category, symbol)
+                wait = self._take(category, symbol, for_exit=for_exit)
                 if wait == 0.0:
                     self.waited_seconds += waited
                     return waited
