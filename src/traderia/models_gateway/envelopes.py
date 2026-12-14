@@ -2,7 +2,7 @@
 2026-12-13). Les deux montants valent 0.
 
 Aucun contrat ne change : chaque appel porte déjà un rôle, et chaque rôle a un plafond journalier réservé en base. Il
-suffit que chaque rôle appartienne à une seule enveloppe, que les plafonds d'une enveloppe n'excèdent pas son montant, et
+suffit que chaque rôle appartienne à une seule enveloppe, que ses plafonds n'excèdent pas le montant de l'enveloppe, et
 que les deux enveloppes n'excèdent pas le global. Épuiser l'une ne peut alors plus bloquer l'autre.
 
 Le contrôle porte sur les plafonds **effectifs**, donc après l'autorisation : un plafond global abaissé par elle

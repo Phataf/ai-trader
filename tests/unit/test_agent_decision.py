@@ -248,15 +248,17 @@ def test_the_best_option_wins_and_every_other_says_why() -> None:
 
 
 def test_external_history_never_becomes_a_demo_intent() -> None:
-    """La démo n'accepte que ``XM_DEMO`` ou ``SIMULATED`` (ADR 0034) : abstention motivée, origine jamais arrangée."""
-    live = DOSSIER.snapshot.model_copy(
+    """La démo n'accepte que ``XM_DEMO`` ou ``SIMULATED`` (ADR 0034) : abstention motivée, origine jamais arrangée.
+    L'étiquette XM n'est pas construite ici (liste fermée, ADR 0034 § 5) : l'historique externe suffit."""
+    origin = DataOrigin.EXTERNAL_HISTORICAL
+    external = DOSSIER.snapshot.model_copy(
         update={
-            "facts": tuple(f.model_copy(update={"data_origin": DataOrigin.XM_DEMO}) for f in DOSSIER.snapshot.facts),
-            "input_origins": (DataOrigin.XM_DEMO,),
+            "facts": tuple(f.model_copy(update={"data_origin": origin}) for f in DOSSIER.snapshot.facts),
+            "input_origins": (origin,),
         }
     )
-    foreign = replace(OPTION, evidence_origin=DataOrigin.EXTERNAL_HISTORICAL)
-    assert run(view(), Dossier(live, (foreign,))).reasons == (Reason.ORIGIN_NOT_ALLOWED,)
+    foreign = replace(OPTION, evidence_origin=origin)
+    assert run(view(), Dossier(external, (foreign,))).reasons == (Reason.ORIGIN_NOT_ALLOWED,)
 
 
 def test_a_dossier_refuses_anticipation_and_orphan_excerpts() -> None:

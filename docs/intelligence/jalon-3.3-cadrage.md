@@ -1,6 +1,6 @@
 # Jalon 3.3 — Cadrage : Market Intelligence Engine
 
-Date : 2026-12-13. Statut : **proposition, à valider par le propriétaire avant tout code du moteur.** Aucun contrat
+Date : 2026-12-13. Statut : **Q1 à Q6 validées comme orientations par le propriétaire le 2026-12-13.** Aucun contrat
 figé, aucune migration et aucune règle de contrôle ne change dans ce document.
 
 ## 1. Compréhension
@@ -29,7 +29,7 @@ lacune déclarée, sans citer le contenu.
 
 1. Fixer `t` une seule fois, et l'enregistrer.
 2. Lire chaque port à ce même `t`. Un port indisponible donne une lacune, jamais une liste vide silencieuse.
-3. Retenir la dernière version connue de chaque observation (`sources/observations.py`).
+3. Retenir la dernière version connue de chaque observation (`agent/intelligence/observations.py`).
 4. Évaluer la fraîcheur sur la **période décrite**, pas sur la date de collecte.
 5. Comparer les séries déclarées équivalentes. FRED et DBnomics relaient souvent le même producteur : une seule preuve.
 6. Regrouper les dépêches. Deux chiffres contraires ne sont pas réunis.

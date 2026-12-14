@@ -385,7 +385,7 @@ def test_too_few_old_or_mixed_bars_are_declared() -> None:
     assert eurusd(*bars(14))["TECHNICAL"].status == "MISSING"
     assert eurusd(*bars(20, last_open=T - 3 * HOUR))["TECHNICAL"].status == "STALE"
     assert eurusd()["LIQUIDITY"].status == "MISSING"
-    mixed = [*bars(15), bars(1, last_open=T - 20 * HOUR, origin=DataOrigin.XM_DEMO)[0]]
+    mixed = [*bars(15), bars(1, last_open=T - 20 * HOUR, origin=DataOrigin.EXTERNAL_HISTORICAL)[0]]
     assert {f.status for f in eurusd(*mixed).values()} == {"MISSING"}
     assert {f.status for f in eurusd(*bars(15), bars(1)[0]).values()} == {"MISSING"}  # doublon
 
@@ -400,10 +400,10 @@ def test_an_absent_regime_is_a_declared_gap() -> None:
 
 
 def test_one_simulated_input_makes_the_snapshot_simulated() -> None:
-    request = ask(bars=(BarRequest("EURUSD", "H1"),), series=(CPI_ONLY,), context_origin=DataOrigin.XM_DEMO)
-    live = Bars(*bars(15, origin=DataOrigin.XM_DEMO))
-    assert look(request, bars=live, observations=Observations(macro("1"))).data_origin is SIM
-    assert look(request, bars=live, observations=Observations()).data_origin is DataOrigin.XM_DEMO
+    request = ask(bars=(BarRequest("EURUSD", "H1"),), series=(CPI_ONLY,), context_origin=DataOrigin.EXTERNAL_HISTORICAL)
+    real = Bars(*bars(15, origin=DataOrigin.EXTERNAL_HISTORICAL))
+    assert look(request, bars=real, observations=Observations(macro("1"))).data_origin is SIM
+    assert look(request, bars=real, observations=Observations()).data_origin is DataOrigin.EXTERNAL_HISTORICAL
 
 
 def test_a_replay_at_the_same_instant_gives_the_same_content() -> None:

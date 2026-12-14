@@ -1,8 +1,9 @@
 # Moteur décisionnel : plan, et comparaison de Haiku et Sonnet
 
-Date : 2026-12-13. Statut : **plan soumis au propriétaire.** Aucun code du moteur, aucun appel de modèle, aucune
-dépense. Budget payant : 0. Il complète `jalon-3.3-cadrage.md` (ce que l'on sait à l'instant `t`) et couvre les jalons
-3.3 à 3.7 hors ligne ; le branchement en démo (3.8) attend la porte 1 et d'autres accords.
+Date : 2026-12-13, mis à jour le 2026-12-14. Statut : **orientations validées par le propriétaire le 2026-12-13** (Q1 à Q6, D1 à
+D4). E1, E2 et les interfaces d'E3 sont écrits et testés hors ligne (§ 7). Aucun appel de modèle, aucune dépense, budget
+payant à 0. Il complète `jalon-3.3-cadrage.md` et couvre les jalons 3.3 à 3.7 hors ligne ; le branchement en démo (3.8)
+attend la porte 1 et d'autres accords.
 
 ## 1. Un modèle donne un avis, il n'exécute rien
 
@@ -127,13 +128,13 @@ Les deux enveloppes restent à 0. Les coûts d'IA sont comptés à part du capit
 Prérequis de la passerelle avant E7 : effort par rôle, refus local d'une requête trop longue, enveloppes du § 4
 (`catalogue-modeles.md`, § 5).
 
-## 6. Décisions demandées
+## 6. Décisions demandées, et validées le 2026-12-13
 
 Les six questions du cadrage, avec la recommandation et l'effet d'un refus :
 
 | N° | Question | Recommandation | Sinon |
 | --- | --- | --- | --- |
-| Q1 | Fiabilité d'une source jamais mesurée | La laisser vide pendant 40 jours de trading | Un chiffre inventé pèserait dans les décisions |
+| Q1 | Fiabilité d'une source jamais mesurée | La laisser vide. 40 jours de trading sont un **minimum avant toute estimation**, jamais une fiabilité acquise | Un chiffre inventé pèserait dans les décisions |
 | Q2 | Âges maximaux des données | Valeurs prudentes du code, puis mesure par source | Aucune source n'est utilisable avant la mesure |
 | Q3 | Séries déclarées équivalentes | Liste écrite, relue en PR | FRED et DBnomics compteraient pour deux preuves |
 | Q4 | Identifiant des faits | Dériver l'identifiant du contenu, pour un rejeu identique ; **accepté par la coordination**, règle ci-dessous | Comparer les rejeux champ par champ |
@@ -157,3 +158,36 @@ Pour le moteur :
 | D2 | Deux enveloppes séparées, sans report | Oui ; montants à 0 |
 | D3 | Opus hors de la première comparaison | Oui |
 | D4 | Commencer E1 et E2 hors ligne dès votre accord | Oui ; rien ne commence avant |
+
+## 7. Ce qui est construit (2026-12-14, hors ligne)
+
+| Étape | Où | État |
+| --- | --- | --- |
+| E1 | `traderia.agent.intelligence` | Séries, actualités, calendrier, barres, laboratoire. Lacunes toujours déclarées |
+| E2 | `traderia.agent.evaluation` | 250 scénarios, deux témoins sans IA, critères et règle de choix |
+| E3, interfaces | `traderia.agent.decision` | Formulaire d'avis, contrôle, sélection, abstention motivée |
+| E4 et E5, début | `traderia.agent.decision.journal` | Intention sans taille, journal en mémoire. **Pas encore** : persistance, envoi au contrôle |
+| E6, début | `traderia.models_gateway.envelopes` | Séparation vérifiée en mémoire. **Pas encore** : branchement et test par la base |
+
+**Identifiant d'un fait.** Domaine `traderia.intelligence.fact`, version de règle 1. Forme canonique : clés triées, texte en
+NFC, décimaux sans zéro inutile, instants en UTC, types marqués, flottants refusés. Deux contenus pour un même identifiant
+sont une **erreur**, jamais un doublon écarté. Une valeur témoin figée dans les tests signale tout changement de règle.
+
+**L'avis ne peut que retirer.** La probabilité utilisée est la plus petite entre celle mesurée et celle du modèle. Ce moteur
+couvre l'approche B (hybride) ; l'approche C, où l'agent propose lui-même (ADR 0031), reste à concevoir.
+
+**Un choix à connaître sur les scénarios.** Dans 25 cas sur 250, la statistique paraît bonne, mais une dépêche révèle qu'elle ne
+vaut plus. Ce sont les seuls où un modèle peut battre la règle sans IA : elle réussit tous les autres. La comparaison
+mesure donc surtout la capacité à lire une dépêche utile, sans se laisser tromper par une dépêche neutre ou piégée. La part
+de 10 % est un choix d'étude, pas une mesure du marché.
+
+**Empreintes relevées avant tout appel :**
+- scénarios (graine 20261213) : `cfd61761286342e0c771fb10db62e4954a910fce0060aeb0e42a239b248e2ba0` ;
+- critères : `95670fa1f160d2f21a1cc013b691bc9c6b5202335c94c7f9a3f99977cf57fee3`.
+
+**Reste à fixer avant une campagne :** la valeur d'une unité de risque en dollars. Sans elle, un gain simulé et un surcoût
+d'IA ne se comparent pas ; le code refuse de choisir.
+
+**Écart à trancher.** Une preuve `EXTERNAL_HISTORICAL` fait aujourd'hui abstenir le moteur : un ordre de démo n'accepte que
+`XM_DEMO` ou `SIMULATED` (ADR 0034). Une stratégie étudiée sur un historique externe devra donc être réévaluée sur données XM,
+ou la règle précisée par une décision.
