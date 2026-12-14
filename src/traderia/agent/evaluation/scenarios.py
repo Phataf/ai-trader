@@ -31,7 +31,7 @@ from typing import Any, Final, Literal
 from uuid import UUID
 
 from traderia.agent.decision.options import Dossier, Excerpt, RequiredFact, StrategyOption
-from traderia.agent.decision.selection import Reason
+from traderia.agent.decision.selection import Reason, SelectionRules
 from traderia.agent.intelligence.engine import IntelligencePorts, MarketIntelligenceEngine, replay_digest
 from traderia.agent.intelligence.identity import canonical_bytes
 from traderia.agent.intelligence.observations import SeriesEquivalence
@@ -361,6 +361,11 @@ def generate(seed: int = DEFAULT_SEED) -> tuple[Scenario, ...]:
     plans = sorted(_plans(), key=lambda p: hashlib.sha256(f"{seed}|{p.family}|{p.index}".encode()).digest())
     built = [_build(plan, seed) for plan in plans]
     return tuple(Scenario(f"s-{n:03d}", s.dossier, s.truth) for n, s in enumerate(built, start=1))
+
+
+def scenario_rules() -> SelectionRules:
+    """Règles de sélection du jeu : les instruments fictifs dépendent tous de la région fictive."""
+    return SelectionRules(calendar_regions=tuple((f"SIM{n}", (_REGION,)) for n in range(100, 1000)))
 
 
 def scenarios_sha256(scenarios: Sequence[Scenario]) -> str:

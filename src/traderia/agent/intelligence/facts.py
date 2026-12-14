@@ -46,6 +46,8 @@ from .ports import BarRequest, CalendarRead, SeriesRequest
 
 ABSENCE_VALIDITY: Final = timedelta(minutes=15)
 """Une absence ou une péremption constatée à ``instant`` se revérifie vite : elle ne vaut pas pour la suite."""
+WITHHELD: Final = "contenu retenu, droits non établis : la valeur la plus récente ou une révision peut manquer"
+"""Motif d'un fait refusé faute de droits ; la sélection le reconnaît et en fait un motif d'abstention distinct."""
 ATR_BARS: Final = 14
 SPREAD_BARS: Final = 60
 _PRECISION: Final = Decimal("0.0000000001")

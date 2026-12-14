@@ -13,7 +13,6 @@ import pytest
 from traderia.agent.decision.opinion import ExpertOpinion, OpinionFailure, OpinionOutcome, OptionOpinion
 from traderia.agent.decision.options import Dossier
 from traderia.agent.decision.prompt import render
-from traderia.agent.decision.selection import SelectionRules
 from traderia.agent.evaluation.bench import (
     CRITERIA,
     Expert,
@@ -26,12 +25,12 @@ from traderia.agent.evaluation.bench import (
     mcnemar,
     measured_rule,
 )
-from traderia.agent.evaluation.scenarios import generate, scenarios_sha256
+from traderia.agent.evaluation.scenarios import generate, scenario_rules, scenarios_sha256
 from traderia.core.contracts.enums import DataOrigin
 
 pytestmark = pytest.mark.unit
 
-RULES = SelectionRules()
+RULES = scenario_rules()
 SCENARIOS = generate()
 TRUTH = {id(s.dossier): s.truth for s in SCENARIOS}
 

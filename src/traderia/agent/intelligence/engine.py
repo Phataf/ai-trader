@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final
 from uuid import UUID
 
@@ -25,7 +25,7 @@ from traderia.core.ports import (
     SourceReadUnavailableError,
 )
 
-from .facts import absence, bar_facts, calendar_facts, news_facts, series_facts
+from .facts import WITHHELD, absence, bar_facts, calendar_facts, news_facts, series_facts
 from .identity import canonical_bytes, check_identities
 from .observations import DatedRecord
 from .ports import (
@@ -125,6 +125,11 @@ class MarketIntelligenceEngine:
 
     def _series(self, draft: _Draft, request: SeriesRequest) -> None:
         instant, origin = draft.request.instant, draft.request.context_origin
+        subject = (
+            FactSubject(scope="MARKET")
+            if request.currency is None
+            else FactSubject(scope="CURRENCY", currency=request.currency)
+        )
         records: list[DatedRecord] = []
         withheld = 0
         try:
@@ -136,15 +141,13 @@ class MarketIntelligenceEngine:
                 withheld += read.withheld
         except _UNAVAILABLE:
             # une série lue sans l'autre ferait passer une vérification manquée pour un accord
-            subject = (
-                FactSubject(scope="MARKET")
-                if request.currency is None
-                else FactSubject(scope="CURRENCY", currency=request.currency)
-            )
             draft.add([absence(request.kind, subject, request.name, instant, reason=_UNREADABLE, origin=origin)])
             return
         if withheld:
+            # rien ne date un contenu retenu : il peut être le plus récent, donc aucune valeur lue n'est affirmée
             draft.gap(f"{request.name} : {withheld} contenus retenus, droits non établis")
+            draft.add([absence(request.kind, subject, request.name, instant, reason=WITHHELD, origin=origin)])
+            return
         draft.add(series_facts(request, records, instant, origin))
 
     def _bars(self, draft: _Draft, request: BarRequest) -> None:
@@ -176,6 +179,10 @@ class MarketIntelligenceEngine:
                 why = "calendrier indisponible : aucun événement ne peut être exclu"
                 draft.add([absence("EVENT", market, name, request.instant, reason=why, origin=request.context_origin)])
             return
+        if read.withheld:
+            # un événement retenu peut tomber n'importe quand : aucune période n'est prouvée sans lui
+            draft.gap(f"calendrier : {read.withheld} événements retenus, droits non établis")
+            read = replace(read, coverage=())
         for region in sorted(request.regions):
             draft.add(
                 calendar_facts(
@@ -215,6 +222,10 @@ class MarketIntelligenceEngine:
                 continue
             if read.withheld:
                 draft.gap(f"{kind} : {len(read.withheld)} contenus retenus, droits non établis")
+                name = f"feed-{kind.lower()}"
+                draft.add(
+                    [absence("NEWS", market, name, request.instant, reason=WITHHELD, origin=request.context_origin)]
+                )
             recent = [
                 i for i in read.items if request.instant - request.news_window < i.available_at <= request.instant
             ]

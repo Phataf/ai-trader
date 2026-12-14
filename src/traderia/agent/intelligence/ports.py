@@ -63,6 +63,7 @@ class CalendarCoverage:
 class CalendarRead:
     coverage: tuple[CalendarCoverage, ...]
     events: tuple[EconomicEvent, ...]
+    withheld: int = 0  # événements retenus faute de droits : la couverture n'est alors plus prouvée
 
 
 class CalendarReadPort(Protocol):

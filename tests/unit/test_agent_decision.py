@@ -23,12 +23,12 @@ from traderia.agent.decision.opinion import (
 from traderia.agent.decision.options import Dossier, Excerpt, StrategyOption
 from traderia.agent.decision.prompt import render
 from traderia.agent.decision.selection import Reason, Selection, SelectionRules, lower_probability, select
-from traderia.agent.evaluation.scenarios import Scenario, generate
+from traderia.agent.evaluation.scenarios import Scenario, generate, scenario_rules
 from traderia.core.contracts.enums import DataOrigin, TradingMode, ValidationStatus
 
 pytestmark = pytest.mark.unit
 
-RULES = SelectionRules()
+RULES = scenario_rules()
 ZERO = timedelta(0)
 SCENARIOS = generate()
 
@@ -225,6 +225,39 @@ def test_every_gap_gives_its_exact_reason() -> None:
         cited = (scenario.dossier.snapshot.facts[0].fact_id,)
         row = view().options[0].model_copy(update={"cited_fact_ids": cited})
         assert run(ExpertOpinion(options=(row,)), scenario.dossier).reasons == (scenario.truth.gap,)
+
+
+def without_calendar(dossier: Dossier) -> Dossier:
+    """Même dossier, sans aucun fait de calendrier, et une option qui n'en déclare pas."""
+    facts = tuple(f for f in dossier.snapshot.facts if f.kind != "EVENT")
+    return replace(
+        dossier,
+        snapshot=dossier.snapshot.model_copy(update={"facts": facts}),
+        options=tuple(replace(o, required=tuple(r for r in o.required if r.kind != "EVENT")) for o in dossier.options),
+    )
+
+
+def test_every_option_needs_a_proven_calendar_even_if_its_strategy_does_not_ask() -> None:
+    bare = without_calendar(DOSSIER)
+    assert run(view(), bare).reasons == (Reason.CALENDAR_UNPROVEN,)
+    assert run(view(), replace(bare, snapshot=DOSSIER.snapshot)).chosen is not None
+    coverage = next(f for f in DOSSIER.snapshot.facts if f.name == "calendar-coverage-xx")
+    other = coverage.model_copy(
+        update={"name": "calendar-coverage-us"}
+    )  # la région d'un autre instrument ne prouve rien
+    elsewhere = bare.snapshot.model_copy(update={"facts": (*bare.snapshot.facts, other)})
+    assert run(view(), replace(bare, snapshot=elsewhere)).reasons == (Reason.CALENDAR_UNPROVEN,)
+
+
+def test_an_instrument_without_declared_calendar_regions_is_never_chosen() -> None:
+    times: dict[str, Any] = {"decided_at": NOW, "opinion_delay": ZERO}
+    assert select(DOSSIER, view(), SelectionRules(), **times).reasons == (Reason.CALENDAR_UNPROVEN,)
+    two = SelectionRules(calendar_regions=((OPTION.symbol, ("XX", "US")),))  # toutes les régions, pas une seule
+    assert select(DOSSIER, view(), two, **times).reasons == (Reason.CALENDAR_UNPROVEN,)
+    for wrong in ((("EURUSD", ()),), (("EURUSD", ("US",)), ("EURUSD", ("EA",)))):
+        with pytest.raises(ValueError, match="une entrée par instrument"):
+            SelectionRules(calendar_regions=wrong)
+    assert rules_sha256(two) != rules_sha256(SelectionRules())
 
 
 def test_a_fact_that_expired_before_the_decision_is_stale() -> None:

@@ -185,9 +185,25 @@ de 10 % est un choix d'étude, pas une mesure du marché.
 - scénarios (graine 20261213) : `cfd61761286342e0c771fb10db62e4954a910fce0060aeb0e42a239b248e2ba0` ;
 - critères : `95670fa1f160d2f21a1cc013b691bc9c6b5202335c94c7f9a3f99977cf57fee3`.
 
-**Reste à fixer avant une campagne :** la valeur d'une unité de risque en dollars. Sans elle, un gain simulé et un surcoût
+**À fixer par le propriétaire, seulement si une campagne est envisagée :** la valeur d'une unité de risque en dollars. Sans elle, un gain simulé et un surcoût
 d'IA ne se comparent pas ; le code refuse de choisir.
 
-**Écart à trancher.** Une preuve `EXTERNAL_HISTORICAL` fait aujourd'hui abstenir le moteur : un ordre de démo n'accepte que
-`XM_DEMO` ou `SIMULATED` (ADR 0034). Une stratégie étudiée sur un historique externe devra donc être réévaluée sur données XM,
-ou la règle précisée par une décision.
+**Droits et calendrier, corrigés après la revue de la coordination du 2026-12-14.**
+- Une grandeur dont un seul contenu est retenu faute de droits sort `MISSING`, sans valeur : le contenu retenu peut être le
+  plus récent ou une révision. L'option qui en dépend est écartée avec le motif `rights-not-established`.
+- Une dépêche retenue rend son flux incomplet. Toute option qui a besoin d'actualités est écartée. Une option qui n'en
+  dépend pas continue ; la lacune est inscrite dans l'instantané et montrée au modèle.
+- Un événement retenu annule la preuve de couverture du calendrier.
+- **Toute** option exige un calendrier prouvé pour les régions de son instrument, même si sa stratégie ne le demande pas. Ces
+  régions sont un réglage du moteur (`SelectionRules.calendar_regions`) ; un instrument sans région déclarée est refusé. Le
+  Risk Engine garde son propre contrôle des annonces.
+
+Limite : un contenu retenu ne porte ni date ni série. Un très ancien contenu bloque donc autant qu'un récent.
+
+**Dépendance : type d'ordre.** L'intention est toujours un ordre `MARKET`. Le projet de limites d'entrée signées du chantier 1
+(non accepté) refuse les ordres au marché quand le courtier n'impose pas l'écart demandé. S'il est accepté, le moteur devra
+proposer un autre type d'ordre, sans quoi ses intentions seront refusées. Rien n'est codé d'avance.
+
+**Écart tranché par la coordination : l'abstention reste.** Une preuve `EXTERNAL_HISTORICAL` fait aujourd'hui abstenir le moteur : un ordre de démo n'accepte que
+`XM_DEMO` ou `SIMULATED` (ADR 0034). Une stratégie étudiée sur un historique externe devra donc être réévaluée sur données XM.
+Toute exception demanderait une décision du propriétaire.

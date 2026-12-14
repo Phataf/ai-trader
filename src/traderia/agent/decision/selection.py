@@ -16,6 +16,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 
+from traderia.agent.intelligence.facts import WITHHELD
 from traderia.core.contracts.decisions import ConsideredOption
 from traderia.core.contracts.enums import TradingMode, execution_origin_allowed
 from traderia.core.contracts.intelligence import IntelligenceFact
@@ -32,6 +33,7 @@ class Reason(StrEnum):
     REGIME_UNAVAILABLE = "regime-unavailable"  # jusqu'au jalon 2.7
     FACT_MISSING = "fact-missing"
     FACT_STALE = "fact-stale"
+    RIGHTS_NOT_ESTABLISHED = "rights-not-established"
     FACT_CONFLICTING = "fact-conflicting"
     CALENDAR_UNPROVEN = "calendar-unproven"
     SAMPLE_TOO_SMALL = "sample-too-small"
@@ -61,20 +63,27 @@ _FAILURES: dict[OpinionFailureKind, Reason] = {
 @dataclass(frozen=True, slots=True)
 class SelectionRules:
     """Paramètres versionnés, entrés dans ``config_sha256`` de la décision. Valeurs d'étude hors ligne, non mesurées
-    sur XM (hypothèse H-SELECT-01)."""
+    sur XM (hypothèse H-SELECT-01).
 
-    version: str = "0.1.0"
+    ``calendar_regions`` donne les régions dont le calendrier doit être prouvé pour chaque instrument. C'est un réglage
+    du moteur, jamais une déclaration de la stratégie ; un instrument absent de la liste n'est pas négocié."""
+
+    version: str = "0.2.0"
     max_snapshot_age: timedelta = timedelta(minutes=5)
     max_opinion_delay: timedelta = timedelta(minutes=2)
     min_sample_trades: int = 100
     min_net_expected_r: Decimal = Decimal("0.05")
     confidence_z: Decimal = Decimal("1.2816")  # borne basse unilatérale à 90 %
+    calendar_regions: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
     def __post_init__(self) -> None:
         if min(self.max_snapshot_age, self.max_opinion_delay) <= timedelta(0) or self.min_sample_trades < 1:
             raise ValueError("durées et échantillon strictement positifs")
         if self.min_net_expected_r < 0 or self.confidence_z < 0:
             raise ValueError("les seuils ne peuvent pas accepter une espérance négative")
+        symbols = [symbol for symbol, _ in self.calendar_regions]
+        if len(set(symbols)) != len(symbols) or not all(regions for _, regions in self.calendar_regions):
+            raise ValueError("une entrée par instrument, avec au moins une région")
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,8 +107,17 @@ def lower_probability(wins: int, trades: int, z: Decimal) -> Decimal:
 
 def _fact_problem(required: RequiredFact, facts: Iterable[IntelligenceFact], at: datetime) -> Reason | None:
     found = [
-        f for f in facts if f.kind == required.kind and f.name == required.name and f.subject.symbol == required.symbol
+        f
+        for f in facts
+        if f.kind == required.kind
+        and (
+            (f.name == required.name and f.subject.symbol == required.symbol)
+            # un flux d'actualités absent ou incomplet atteint toute option qui a besoin d'actualités
+            or (required.kind == "NEWS" and f.status == "MISSING")
+        )
     ]
+    if any(f.reason == WITHHELD for f in found):
+        return Reason.RIGHTS_NOT_ESTABLISHED
     statuses = {f.status for f in found}
     if not found or "MISSING" in statuses:
         return Reason.CALENDAR_UNPROVEN if required.kind == "EVENT" else Reason.FACT_MISSING
@@ -108,6 +126,20 @@ def _fact_problem(required: RequiredFact, facts: Iterable[IntelligenceFact], at:
     if "STALE" in statuses or any(f.valid_until is not None and f.valid_until <= at for f in found):
         return Reason.FACT_STALE
     return None
+
+
+def _calendar_problem(
+    symbol: str, facts: Iterable[IntelligenceFact], rules: SelectionRules, at: datetime
+) -> Reason | None:
+    """Règle générale : toute option exige un calendrier prouvé, que sa stratégie le déclare ou non. Le contrôle des
+    annonces du Risk Engine est distinct et reste entier."""
+    regions = dict(rules.calendar_regions).get(symbol, ())
+    known = tuple(facts)
+    for region in regions:
+        problem = _fact_problem(RequiredFact("EVENT", f"calendar-coverage-{region.lower()}"), known, at)
+        if problem is not None:
+            return problem
+    return None if regions else Reason.CALENDAR_UNPROVEN
 
 
 def screen(  # noqa: PLR0911 - un motif par sortie
@@ -125,6 +157,9 @@ def screen(  # noqa: PLR0911 - un motif par sortie
         problem = _fact_problem(required, dossier.snapshot.facts, at)
         if problem is not None:
             return problem
+    problem = _calendar_problem(option.symbol, dossier.snapshot.facts, rules, at)
+    if problem is not None:
+        return problem
     if option.sample_trades < rules.min_sample_trades:
         return Reason.SAMPLE_TOO_SMALL
     if option.net_expected_r(option.measured_probability) < rules.min_net_expected_r:

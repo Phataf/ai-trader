@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -10,6 +11,10 @@ from uuid import UUID
 
 import pytest
 
+from traderia.agent.decision.opinion import ExpertOpinion, OptionOpinion
+from traderia.agent.decision.options import Dossier, RequiredFact
+from traderia.agent.decision.selection import Reason, Selection, SelectionRules, select
+from traderia.agent.evaluation.scenarios import generate
 from traderia.agent.intelligence import (
     BarRequest,
     CalendarCoverage,
@@ -26,6 +31,7 @@ from traderia.agent.intelligence import (
     make_fact,
     replay_digest,
 )
+from traderia.agent.intelligence.facts import WITHHELD
 from traderia.agent.intelligence.identity import canonical_bytes, decimal_text
 from traderia.agent.intelligence.observations import DatedRecord, SeriesEquivalence
 from traderia.agent.intelligence.reliability import MIN_TRADING_DAYS, SourceTrackRecord
@@ -82,8 +88,10 @@ class Observations:
 
 
 class Calendar:
-    def __init__(self, coverage: Sequence[CalendarCoverage] = (), events: Sequence[EconomicEvent] = ()) -> None:
-        self.read = CalendarRead(tuple(coverage), tuple(events))
+    def __init__(
+        self, coverage: Sequence[CalendarCoverage] = (), events: Sequence[EconomicEvent] = (), withheld: int = 0
+    ) -> None:
+        self.read = CalendarRead(tuple(coverage), tuple(events), withheld)
 
     def calendar(self, instant: datetime, start: datetime, end: datetime, regions: frozenset[str]) -> CalendarRead:
         return self.read
@@ -248,11 +256,68 @@ def test_contents_without_both_rights_are_counted_never_quoted() -> None:
         descriptor("off", status="SUSPENDED"),
     )
     snapshot = look(ask(news_window=timedelta(days=1)), sources=reader)
-    fact = only(snapshot)
+    (fact,) = [f for f in snapshot.facts if f.status == "OBSERVED"]
     assert fact.value is not None and fact.value["content_sha256"] == served.content_sha256
+    # le flux est incomplet : les dépêches servies restent, mais son état le dit
+    assert {(f.name, f.reason) for f in snapshot.facts if f.status == "MISSING"} == {("feed-news", WITHHELD)}
     assert any("3 contenus retenus" in g for g in snapshot.gaps)
     text = snapshot.model_dump_json()
     assert all(str(i.item_id) not in text for i in (revoked, never, suspended))
+
+
+def test_a_withheld_observation_leaves_no_value_even_when_another_one_is_fresh() -> None:
+    reader = Observations(macro("310.1"), withheld=1)
+    snapshot = look(ask(series=(CPI_ONLY,)), observations=reader)
+    fact = only(snapshot)
+    assert (fact.status, fact.value, fact.reason) == ("MISSING", None, WITHHELD)
+    assert any("1 contenus retenus" in g for g in snapshot.gaps)
+    both = look(ask(series=(CPI_BOTH,)), observations=Observations(macro("1"), macro("1", series=RELAY), withheld=1))
+    assert only(both).reason == WITHHELD
+
+
+def test_a_withheld_event_removes_the_proof_of_coverage() -> None:
+    calendar = Calendar([covered(T - HOUR, T + 30 * HOUR)], [event("cpi", T + HOUR)], withheld=1)
+    facts = us(calendar).facts
+    assert {f.name: f.status for f in facts} == {"calendar-coverage-us": "MISSING", "economic-event-us": "OBSERVED"}
+
+
+NEEDS_RATE = RequiredFact("MACRO", "us-cpi")
+NEEDS_NEWS = RequiredFact("NEWS", "news-item")
+
+
+def decide(required: RequiredFact, *, rate: int = 0, events: int = 0, feed: tuple[SourceItem, ...] = ()) -> Selection:
+    """De la lecture à la sélection : tout est favorable, sauf ce que les droits retiennent."""
+    request = ask(
+        series=(CPI_ONLY,),
+        bars=(BarRequest("EURUSD", "H1"),),
+        regions=frozenset({"US"}),
+        news_window=timedelta(days=1),
+    )
+    snapshot = look(
+        request,
+        observations=Observations(macro("310.1"), withheld=rate),
+        calendar=Calendar([covered(T - HOUR, T + 30 * HOUR)], withheld=events),
+        bars=Bars(*bars(15)),
+        sources=quarantine([item("good"), *feed], descriptor("good"), descriptor("off", trading_decision=False)),
+    )
+    good = next(s for s in generate() if s.truth.family == "EDGE").dossier.options[0]
+    option = replace(good, symbol="EURUSD", required=(required,), evidence_until=T - HOUR)
+    dossier = Dossier(snapshot, (option,))
+    cited = next(f.fact_id for f in snapshot.facts if f.kind == "TECHNICAL")
+    row = OptionOpinion(
+        option_id=option.option_id, verdict="SUPPORT", win_probability=Decimal(1), reason="ok", cited_fact_ids=(cited,)
+    )
+    rules = SelectionRules(calendar_regions=(("EURUSD", ("US",)),))
+    return select(dossier, ExpertOpinion(options=(row,)), rules, decided_at=request.instant, opinion_delay=timedelta(0))
+
+
+def test_a_withheld_content_leads_to_abstention() -> None:
+    assert decide(NEEDS_RATE).chosen is not None and decide(NEEDS_NEWS).chosen is not None
+    assert decide(NEEDS_RATE, rate=1).reasons == (Reason.RIGHTS_NOT_ESTABLISHED,)
+    assert decide(NEEDS_RATE, events=1).reasons == (Reason.CALENDAR_UNPROVEN,)
+    assert decide(NEEDS_NEWS, feed=(item("off"),)).reasons == (Reason.RIGHTS_NOT_ESTABLISHED,)
+    # une option qui ne dépend d'aucune actualité n'est pas arrêtée par une dépêche retenue
+    assert decide(NEEDS_RATE, feed=(item("off"),)).chosen is not None
 
 
 def test_external_text_never_enters_a_fact() -> None:
