@@ -18,14 +18,17 @@ fournisseurs, ni les adaptateurs. Pour chaque requête, la passerelle procède d
    - le rôle autorisé ;
    - les classes de données autorisées ;
    - les capacités : outils, sortie structurée, taille de sortie ;
+   - un fournisseur distant activé (Anthropic seul) et son adresse officielle ;
+   - la longueur de la requête ;
    - l'existence d'un adaptateur ;
    - la date de connaissance, en évaluation historique.
 
    Un refus de politique ne déclenche jamais de repli.
-5. **Tentatives.** Pour chacune : réservation du coût maximal contre tous les plafonds, appel, régularisation, puis une
+5. **Tentatives.** Pour chacune : contrôle du relevé de tarifs daté et de l'enveloppe, réservation du coût maximal contre tous les plafonds, appel, régularisation, puis une
    écriture au journal des appels et, si un coût est imputé, une `CostEntry`.
 6. **Nouvelles tentatives et repli.** Un échec transitoire est retenté avec un délai croissant (2 tentatives par
-   modèle par défaut). Ensuite vient le repli déclaré, s'il respecte toute la politique et offre la même garantie
+   modèle par défaut). **Pour un modèle distant**, donc payant : ni relance ni repli après une facturation incertaine ou un
+   refus du compte (clé, crédit, plafond), et aucun repli non qualifié à l'avance. Ensuite vient le repli déclaré, s'il respecte toute la politique et offre la même garantie
    temporelle.
 7. **Sortie structurée.** Elle est validée contre le schéma nommé. Une sortie invalide donne le statut
    `INVALID_OUTPUT`, jamais une exception.
@@ -129,7 +132,9 @@ distant reproduise une génération : seule la relecture est exacte.
 | H-MODELS-03 | Les jetons rapportés par le fournisseur sont ceux facturés | Idem |
 | H-MODELS-04 | L'écriture en cache (Anthropic) est comptée au prix d'entrée, légèrement sous le prix réel ; le cache n'est pas activé au 3.1 | À revoir avec l'activation du cache |
 | H-MODELS-05 | Les modèles Claude actuels refusent `temperature` : la passerelle ne l'envoie pas à Anthropic, la valeur reste dans l'empreinte | Documentation Anthropic ; premier appel de démonstration |
-| H-MODELS-06 | Prix de l'exemple : grille publique relevée le 2026-11-03 ; prix majorés pour Haiku (tarif des longs contextes) | Page officielle des prix avant activation |
+| H-MODELS-06 | Prix relevés le 2026-12-14 sur la page officielle publique (`config/models/tariffs.anthropic.yaml`), valables 30 jours | Confirmation du propriétaire avant activation, puis facture |
+| H-MODELS-07 | L'espace de travail traite les requêtes au tarif mondial ; le traitement aux États-Unis coûte 1,1 fois plus et n'est pas réservé | Réglage de l'espace de travail, à constater par le propriétaire |
+| H-MODELS-08 | Le plafond de dépense du fournisseur bloque réellement, par un refus 400 ou 429 | À constater sur le compte ; nos tests ne montrent que la lecture de ce refus |
 
 ## 6. Utilisation par le laboratoire (chantier 2)
 

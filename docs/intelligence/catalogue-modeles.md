@@ -13,9 +13,9 @@ sont des hypothèses de calcul, pas des mesures.
 
 ## 2. Modèles Claude
 
-Prix en USD par million de jetons, API Anthropic en direct. Source : documentation de référence fournie avec Claude
-Code, relevé du 2026-11-03, lue hors ligne. **À vérifier par le propriétaire sur la page officielle avant activation**
-(`https://platform.claude.com/docs/en/about-claude/pricing`, hypothèse H-MODELS-06).
+Prix en USD par million de jetons, API Anthropic en direct. Relus le 2026-12-14 sur la page officielle publique
+(`https://platform.claude.com/docs/en/about-claude/pricing`) : inchangés depuis le relevé du 2026-11-03. Fichier de référence :
+`config/models/tariffs.anthropic.yaml`. **À confirmer par le propriétaire avant activation** (H-MODELS-06).
 
 | Modèle | Identifiant | Entrée | Sortie | Lecture du cache | Contexte | Sortie max. |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -27,8 +27,7 @@ Code, relevé du 2026-11-03, lue hors ligne. **À vérifier par le propriétaire
 - Écriture en cache : 1,25 fois le prix d'entrée pour 5 minutes, 2 fois pour 1 heure.
 - Traitement par lots : moitié prix, réponse différée. Utile au laboratoire et à l'évaluation, pas au direct.
 - La **réflexion est active par défaut** sur ces trois modèles et facturée comme de la sortie.
-- Date de connaissance : non trouvée dans cette documentation. Elle reste `null`, donc toute évaluation historique
-  confirmatoire reste refusée.
+- Date de connaissance : juin 2026 pour les trois (page officielle des modèles, 2026-12-14).
 
 Autres fournisseurs : la passerelle sait parler aux API compatibles OpenAI, à Google et à un modèle local. Aucun
 identifiant ni prix n'est relevé ici ; un modèle distant sans prix est refusé au démarrage. Un modèle local ne coûte
@@ -57,8 +56,8 @@ Scénarios, tri et balayage toujours sous Haiku :
 | **Sonnet** | **53 $** | **104 $** | **124 $** |
 | Opus | 104 $ | 206 $ | 226 $ |
 
-Une campagne d'évaluation du 3.7 (250 situations de la taille d'une décision) : 1,25 $ sous Haiku, 25 $ sous Sonnet,
-50 $ sous Opus ; moitié moins par lots.
+Une campagne d'évaluation de 250 situations **de la taille d'une décision** : 1,25 $ sous Haiku, 25 $ sous Sonnet, 50 $ sous
+Opus. Les 250 scénarios construits sont bien plus courts : voir les coûts calculés dans `anthropic-preparation.md`, § 5.
 
 Lecture : pour un capital de référence de 100 USD par expérience, Sonnet coûterait chaque mois environ la moitié du
 capital d'un trader. Un tel montant ne se justifie que par une amélioration mesurée. Une marge de 3 est prudente tant
@@ -74,21 +73,18 @@ que rien n'est mesuré : deux traders et le laboratoire sous Sonnet pourraient a
 4. Réduire le nombre d'appels avant de changer de modèle : un contrôle déterministe décide s'il y a quelque chose à
    analyser. C'est le premier levier.
 
-Ce choix diffère de `config/models/registry.example.yaml`, où Opus est le modèle actif des décisions. L'exemple n'est
-pas modifié ici : le propriétaire tranche.
+Depuis le 2026-12-14, `config/models/registry.example.yaml` suit cette recommandation : Haiku pour le tri, Sonnet pour
+l'analyse, Opus candidat seulement.
 
-## 5. Écarts de la passerelle à traiter avant tout appel réel
+## 5. Écarts de la passerelle
 
-Constatés en lisant le code ; aucun n'est corrigé ici.
+Corrigés le 2026-12-14 : effort, taille de requête, prix daté par palier (`anthropic-preparation.md`, § 1). Restent :
 
 | Écart | Effet | Proposition |
 | --- | --- | --- |
-| Le niveau d'effort n'est pas envoyé au fournisseur | Chaque modèle prend son défaut (`high` pour Sonnet, `medium` pour Haiku et Opus) ; la réflexion n'est bornée que par la sortie maximale | Réglage d'effort par rôle, inclus dans l'empreinte des paramètres |
-| Les blocs de réflexion ne sont pas conservés entre deux tours d'outils | Le fournisseur demande de les renvoyer tels quels ; comportement non vérifié avec la passerelle | À traiter avant l'agent à outils (3.6), avec un test |
-| `max_context_tokens` n'est contrôlé nulle part | Une requête trop longue n'est refusée que par le fournisseur | Refus local avant réservation |
-| Un seul prix par modèle | Haiku est compté au tarif long, donc jusqu'à cinq fois trop cher : sûr, mais le rapport des coûts est faussé | Une fois le contrôle ci-dessus en place, limiter Haiku à 100 000 jetons au tarif court |
-| La réservation compte un jeton par octet | Elle dépasse nettement le coût réel ; une décision sous Opus réserverait environ 0,72 $, au-delà du plafond d'exemple de 0,50 $ par requête, et serait refusée | Garder ce majorant ; fixer les plafonds en le sachant |
-| Cache et lots absents | Aucune économie possible sur les consignes répétées | Après les premières mesures (H-MODELS-04) |
+| Les blocs de réflexion ne sont pas conservés entre deux tours d'outils | Le fournisseur demande de les renvoyer tels quels | À traiter avant l'agent à outils (3.6), avec un test |
+| La réservation compte un jeton par octet | Elle dépasse le coût réel | Garder ce majorant ; fixer les plafonds en le sachant |
+| Cache et lots absents | Aucune économie sur les consignes répétées | Après les premières mesures (H-MODELS-04) |
 
 ## 6. Décisions qui reviennent au propriétaire
 

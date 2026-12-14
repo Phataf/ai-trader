@@ -47,11 +47,11 @@ propres données. Le moteur décisionnel peut s'arrêter sans retirer un stop ni
 
 **Ce qui est identique :** scénarios, instantané (même empreinte), consigne, formulaire, sortie maximale, règles de
 décision et de coût. **Ce qui change :** le modèle seul. Le niveau d'effort est fixé explicitement au même niveau pour les
-deux : aujourd'hui la passerelle ne l'envoie pas, et les défauts diffèrent (`high` pour Sonnet, `medium` pour Haiku).
-C'est un prérequis.
+deux : sans réglage, les défauts diffèrent (`high` pour Sonnet, `medium` pour Haiku). La passerelle sait l'envoyer depuis le
+2026-12-14 (`GatewaySettings.effort_by_role`).
 
-**Les scénarios.** 250 situations fabriquées, déclarées `SIMULATED`, sans nom d'actif ni date réels : la date de
-connaissance des modèles est inconnue, donc un historique réel pourrait être « reconnu ». Le générateur connaît la vraie
+**Les scénarios.** 250 situations fabriquées, déclarées `SIMULATED`, sans nom d'actif ni date réels : un modèle
+pourrait « reconnaître » un historique réel antérieur à sa date de connaissance (juin 2026). Le générateur connaît la vraie
 probabilité de chaque scénario, ce qui permet de mesurer la calibration.
 
 | Famille | Nombre | Ce qui est vérifié |
@@ -83,8 +83,8 @@ fait pas mieux que la règle ne sert à rien, quel que soit son prix.
 **Ce que cette comparaison ne prouve pas.** Elle mesure la discipline de raisonnement, pas la rentabilité sur XM. Une
 preuve de rentabilité ne viendra que d'une démo prospective.
 
-**Déroulement sans dépense.** Tout est construit et testé avec le fournisseur factice. La campagne réelle coûterait environ
-26 $ (1,25 $ pour Haiku, 25 $ pour Sonnet), plus environ 6 $ pour les rejeux de stabilité. Elle demandera un accord propre.
+**Déroulement sans dépense.** Tout est construit et testé avec le fournisseur factice. La campagne réelle coûterait au plus
+environ 10 $, calculés sur les vrais scénarios (`anthropic-preparation.md`, § 5), et non 32 $. Elle demandera un accord propre.
 
 ## 4. Budgets séparés : traders et laboratoire
 
@@ -166,8 +166,8 @@ Pour le moteur :
 | E1 | `traderia.agent.intelligence` | Séries, actualités, calendrier, barres, laboratoire. Lacunes toujours déclarées |
 | E2 | `traderia.agent.evaluation` | 250 scénarios, deux témoins sans IA, critères et règle de choix |
 | E3, interfaces | `traderia.agent.decision` | Formulaire d'avis, contrôle, sélection, abstention motivée |
-| E4 et E5, début | `traderia.agent.decision.journal` | Intention sans taille, journal en mémoire. **Pas encore** : persistance, envoi au contrôle |
-| E6, début | `traderia.models_gateway.envelopes` | Séparation vérifiée en mémoire. **Pas encore** : branchement et test par la base |
+| E4 et E5, début | `traderia.agent.decision.journal` et `.archive` | Intention sans taille, journal durable sur fichier chaîné. **Pas encore** : table PostgreSQL, envoi au contrôle |
+| E6 | `traderia.models_gateway.envelopes` | Traders, laboratoire, commun ; branchées au déploiement et avant chaque appel. **Pas encore** : test par la base, écrit mais non exécuté |
 
 **Identifiant d'un fait.** Domaine `traderia.intelligence.fact`, version de règle 1. Forme canonique : clés triées, texte en
 NFC, décimaux sans zéro inutile, instants en UTC, types marqués, flottants refusés. Deux contenus pour un même identifiant
