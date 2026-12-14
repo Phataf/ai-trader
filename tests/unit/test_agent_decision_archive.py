@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from traderia.agent.decision.archive import DecisionArchive, DecisionRequest, StoredRecord
+from traderia.agent.decision.archive import DecisionArchive, DecisionRequest, ExpiredIntentError, StoredRecord
 from traderia.agent.decision.journal import JournalError
 from traderia.agent.decision.opinion import ExpertOpinion, OpinionFailure, OptionOpinion
 from traderia.agent.decision.options import Excerpt
@@ -89,6 +89,50 @@ def test_the_same_snapshot_is_not_judged_twice(tmp_path: Path, change: str) -> N
         book.decide(DOSSIER, outcome, rules, request)
     assert len(book.entries()) == 1
     book.decide(DOSSIER, outcome, rules, replace(request, experiment_id="trader-c"))  # un autre trader juge pour lui
+
+
+def key(experiment: str = "trader-b") -> dict[str, Any]:
+    return {
+        "account_ref": "sim-lab",
+        "experiment_id": experiment,
+        "snapshot_sha256": DOSSIER.snapshot.content_sha256(),
+    }
+
+
+def test_a_caller_stopped_before_the_answer_finds_its_decision_again(tmp_path: Path) -> None:
+    """Écrite puis perdue : décider de nouveau à une autre heure est refusé, la retrouver ne l'est pas."""
+    path = tmp_path / "decisions.jsonl"
+    assert archive(path).recover(**key()) is None
+    lost = archive(path).decide(DOSSIER, view(), RULES, REQUEST)
+    after = archive(path, timedelta(seconds=30))
+    with pytest.raises(JournalError, match="second avis"):
+        after.decide(DOSSIER, view(), RULES, replace(REQUEST, decided_at=NOW + timedelta(seconds=30)))
+    assert after.recover(**key()) == lost and len(after.entries()) == 1
+    assert after.recover(**key("trader-c")) is None and after.recover(**key(), replay=True) is None
+
+
+def test_an_expired_intent_is_never_handed_over(tmp_path: Path) -> None:
+    path = tmp_path / "decisions.jsonl"
+    intent = archive(path).decide(DOSSIER, view(), RULES, REQUEST).intent
+    assert intent is not None
+    life = intent.expires_at - NOW
+    assert archive(path, life - timedelta(microseconds=1)).recover(**key()) is not None
+    late = archive(path, life)
+    with pytest.raises(ExpiredIntentError):
+        late.recover(**key())
+    with pytest.raises(ExpiredIntentError):
+        late.decide(DOSSIER, view(), RULES, REQUEST)
+    assert len(late.entries()) == 1
+    slow = archive(tmp_path / "slow.jsonl", life)  # première écriture déjà trop tardive : la trace reste, sans suite
+    with pytest.raises(ExpiredIntentError):
+        slow.decide(DOSSIER, view(), RULES, REQUEST)
+    assert len(slow.entries()) == 1
+
+
+def test_an_old_abstention_is_still_readable(tmp_path: Path) -> None:
+    path = tmp_path / "decisions.jsonl"
+    written = archive(path).decide(DOSSIER, OpinionFailure("UNAVAILABLE"), RULES, REQUEST)
+    assert archive(path, timedelta(days=1)).recover(**key()) == written
 
 
 class _Broken:

@@ -10,7 +10,10 @@ recopier dans un journal que l'on ne peut pas effacer.
 
 Identifiants déterministes (demande du propriétaire du 2026-12-14) : ``uuid5`` de l'empreinte des entrées. Reprendre le
 même calcul après un arrêt rend la même décision et la même intention, sans doublon. En revanche, un **second avis** sur
-le même instantané est refusé : on ne redemande pas jusqu'à obtenir la réponse voulue.
+le même instantané est refusé : on ne redemande pas jusqu'à obtenir la réponse voulue. Un appelant interrompu entre
+l'écriture et le retour retrouve sa décision par ``recover``, sans la recalculer.
+
+Une intention échue n'est jamais rendue, ni au premier passage ni à la reprise : ``ExpiredIntentError``. Sa trace reste.
 
 Le support est injecté et n'a que deux opérations, lire et ajouter. ``storage.chained_log.ChainedLog`` (fichier) le
 fournit aujourd'hui ; sa version PostgreSQL demande une table, donc une migration et un accord distinct.
@@ -73,6 +76,10 @@ class ArchivedEntry:
     recorded_at: datetime
 
 
+class ExpiredIntentError(JournalError):
+    """La décision est écrite, mais son intention est échue : elle ne sera jamais émise."""
+
+
 class _AlreadyRecorded(Exception):  # noqa: N818 - sortie normale d'une reprise, pas une erreur
     def __init__(self, entry: ArchivedEntry) -> None:
         super().__init__()
@@ -127,8 +134,22 @@ class DecisionArchive:
         try:
             self._stream.append(build)
         except _AlreadyRecorded as again:
-            return again.entry.record
-        return result
+            return self._released(again.entry.record)
+        return self._released(result)
+
+    def recover(
+        self, *, account_ref: str, experiment_id: str, snapshot_sha256: str, replay: bool = False
+    ) -> DecisionRecord | None:
+        """Décision déjà écrite pour cet instantané, ou ``None``. Après un arrêt, l'appelant l'appelle **avant** de
+        consulter un modèle ou de décider."""
+        wanted = (account_ref, experiment_id, replay, snapshot_sha256)
+        found = next((e for e in self.entries() if _question(e.inputs) == wanted), None)
+        return None if found is None else self._released(found.record)
+
+    def _released(self, decided: DecisionRecord) -> DecisionRecord:
+        if decided.intent is not None and self._clock.now() >= decided.intent.expires_at:
+            raise ExpiredIntentError(f"intention échue, jamais émise : décision {decided.decision.decision_id}")
+        return decided
 
     def entries(self) -> tuple[ArchivedEntry, ...]:
         """Relit et revérifie chaque entrée : empreinte, identifiants et contrats."""
