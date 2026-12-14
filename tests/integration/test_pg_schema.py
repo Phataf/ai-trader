@@ -15,6 +15,7 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
+from tests.integration import test_source_quarantine as quarantine
 from tests.pg_support import PgTestDatabase
 from traderia.core.provenance import EnvironmentKind
 from traderia.storage.db import migrate
@@ -206,6 +207,14 @@ def test_schema_is_a_second_lock_on_real_mode(pg_db: PgTestDatabase) -> None:
         _second_lock_on_real_mode(operational.as_role("tia_strategy"))
 
 
+@pytest.mark.parametrize("origin", ["XM_DEMO", "XM_REAL"])
+def test_the_source_quarantine_refuses_an_xm_origin(pg_db: PgTestDatabase, origin: str) -> None:
+    """0011 : un contenu externe n'est jamais une observation XM."""
+    writer = pg_db.as_role(r.SOURCES_SERVICE_ROLE)
+    with pytest.raises(DBAPIError, match="règle data_origin"), writer.begin() as connection:
+        connection.execute(quarantine.INSERT, quarantine.item(data_origin=origin))
+
+
 def _second_lock_on_real_mode(strategy: Engine) -> None:
     _trade_intent(strategy)
     with pytest.raises(DBAPIError, match="check constraint"):
@@ -320,7 +329,7 @@ def test_migrations_go_up_down_and_up_again_and_are_idempotent(pg_db: PgTestData
         assert migrate.current_revision(engine) is None
         migrate.upgrade(engine, environment_kind=SIMULATION)
         migrate.upgrade(engine, environment_kind=SIMULATION)  # sans effet
-        assert migrate.current_revision(engine) == "0010"
+        assert migrate.current_revision(engine) == "0011"
         with engine.begin() as connection:  # base peuplée avant la descente
             connection.execute(text("INSERT INTO tia.intents (intent_id, kind) VALUES (gen_random_uuid(), 'trade')"))
         migrate.downgrade(engine, "base")
@@ -332,7 +341,7 @@ def test_migrations_go_up_down_and_up_again_and_are_idempotent(pg_db: PgTestData
             ).scalar_one()
         assert schemas == [] and kept == len(r.SERVICE_ROLES)  # rôles de grappe conservés
         migrate.upgrade(engine, environment_kind=SIMULATION)
-        assert migrate.current_revision(engine) == "0010"
+        assert migrate.current_revision(engine) == "0011"
 
 
 def test_a_failed_migration_leaves_nothing_behind(pg_db: PgTestDatabase) -> None:

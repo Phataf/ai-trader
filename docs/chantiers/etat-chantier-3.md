@@ -8,10 +8,35 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-3-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-intelligence` |
-| Branche en cours | `lot3/jalon-3.2-b` (formats normalisés, adaptateurs gratuits hors ligne), partie de `main` `4e10a44` |
-| PR en cours | PR #33 (budgets d'IA, migration 0008), ouverte le 2026-12-08, CI suivie à la main, fusion par le propriétaire ; PR #26 (3.2, partie 1) fusionnée le 2026-12-08 |
-| Jalon en cours | 3.2 : partie 1 fusionnée ; budgets d'IA en PR #33 ; partie 2 (formats et adaptateurs) en cours, non poussée |
-| Prochain point d'arrêt | Fusion de la PR #33 par le propriétaire ; accord du propriétaire, source par source, avant tout appel réel (`docs/intelligence/validation-sources.md`) ; accord pour pousser la partie 2 |
+| Branche en cours | `lot3/quarantaine-0011` (quarantaine PostgreSQL des sources), locale au 2026-12-13, publication soumise à l'accord du propriétaire, rebasée le 2026-12-13 sur `main` `1117159` (0010 comprise) |
+| PR en cours | Aucune. PR #43 et #44 fusionnées par le propriétaire le 2026-12-12 |
+| Autres branches locales | `lot3/adr-0041-amendement` (ADR 0041, proposée, remplace `lot3/adr-0041`), en attente de validation du propriétaire ; `lot3/preparation-3.3` (fraîcheur, déduplication, cadrage 3.3, catalogue de modèles) |
+| Prochain point d'arrêt | Accord du propriétaire pour publier `lot3/quarantaine-0011` et ouvrir sa PR |
+
+## État au 2026-12-13 : migration 0011
+
+- DDL et matrice de droits acceptées par la coordination le 2026-12-12 (`ba790ce`), pour des bases jetables seulement.
+  La migration n'est appliquée à aucune base persistante ; `traderia_dev` attend un accord distinct du propriétaire.
+- Magasin et lecteur PostgreSQL, refus du caractère NUL : écrits et vérifiés hors ligne
+  (`-m "not demo and not integration"`) ; résultat PostgreSQL ci-dessous.
+- Déduplication sans référence externe : atomique par verrou consultatif de source, sans changement de DDL ; sémantique
+  dans `docs/reports/2026-12-08-chantier-3-proposition-0011.md`.
+- Ordre convenu : relance de Docker, vérification du serveur par la coordination, suite complète du chantier 2 sur la
+  0010, puis deux étapes ici :
+  1. exécution ciblée du 2026-12-13, créneau accordé puis rendu, commit `9c4fe61` : **177 réussis, 1 échec** sur 178
+     (journal `logs/0011-targeted-9c4fe61.log`, ignoré par Git). Écart du magasin corrigé ensuite, et le lecteur refuse
+     toute lecture si un contenu n'a pas de marque de visibilité. Second créneau, commit `5514328` : **180 réussis sur
+     180** (`logs/0011-targeted-5514328.log`) ;
+  2. suite complète : la 0010 est arrivée sur `main` le 2026-12-13, la branche est rebasée et la 0011 la suit
+     (`down_revision = "0010"`). Conflits résolus en gardant les deux côtés, revus par la
+     coordination. Exécution du 2026-12-13 au commit `40e2d52` : **3033 réussis, 1 ignoré** (`test_vault.py:37`, hors
+     Windows), 14 min 26. Journal `Documents\tia-journaux\0011-full-40e2d52.log`, sha256
+     `f90be80904b103e22b9a84562653eb3551aba8cab7a1bb229b4f54da509aa848`.
+- À relire par la coordination : `SourceReadUnavailableError` ajoutée à `core/ports.py` (aucun contrat figé touché) ; une
+  source `SUSPENDED` n'est bloquée que pour `ALGORITHMIC_USE` et `TRADING_DECISION`, comme dans la PR #44.
+- Incident du 2026-12-08 : `pytest -m "not demo"` a atteint PostgreSQL sans créneau (il inclut les tests d'intégration).
+  Le rôle de grappe `tia_sources` a été créé ; la coordination l'a vérifié en lecture seule (sans connexion, sans droit
+  dangereux), rien n'est supprimé ici.
 
 ## Fait
 
