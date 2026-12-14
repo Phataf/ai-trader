@@ -2,8 +2,10 @@
 
 Statut : **proposée** le 2026-12-08 par le chantier 3, **amendée le 2026-12-13** (texte seul) d'après les préférences
 du propriétaire du 2026-12-12, puis ses cinq orientations du 2026-12-13. Texte final soumis à sa validation, avec les
-écarts et la faisabilité en fin de document. Elle n'est pas acceptée : aucun code, contrat, clé ni migration n'en dépend avant la
-validation formelle du propriétaire. Le numéro est fixé à l'acceptation.
+écarts et la faisabilité en fin de document. Le 2026-12-13, le propriétaire a **accepté
+l'orientation**, avec la publication quotidienne et l'arrêt à 26 heures comme premier mode seulement, et demandé une
+solution continue indépendante (ajoutée le 2026-12-14). Les contrats, la migration et le texte définitif restent soumis à
+un accord coordonné : aucun code, contrat, clé ni migration n'en dépend d'ici là. Le numéro est fixé à l'acceptation.
 
 Complète les ADR 0019 (frugalité), 0023 (documents signés), 0033 (points de contrôle), 0036 (décisions de statut
 signées) et 0037 (contrats des modèles).
@@ -164,7 +166,7 @@ Le registre du témoin porte l'identifiant de l'installation : le support d'une 
   le branchement : 26 h après elle, l'IA payante s'arrête, même si le support est resté branché. Un essai de 7 jours
   demande donc au propriétaire, chaque jour, de déverrouiller l'écriture, publier, puis reverrouiller. Un oubli coupe, il
   n'ouvre rien.
-- Une IA payante en continu demande un dépôt distant en ajout seul. Ce sera une décision distincte.
+- Une IA payante en continu demande un dépôt distant en ajout seul : voir « Fonctionnement continu ». Décision distincte.
 
 Une autorisation exige l'accord **des deux** témoins. Une révocation connue **d'un seul** suffit à couper. Le registre
 n'est jamais raccourci pour rétablir l'accord : on rétablit la base à partir d'une sauvegarde au moins aussi récente
@@ -240,6 +242,101 @@ décision de créer la clé :
 5. signer sur cet appareil, et ne transporter que le document signé vers le poste.
 
 Une répétition avec des clés éphémères, sur une base jetable et avec un montant nul, précède tout usage réel.
+
+## Fonctionnement continu, 24 heures sur 24
+
+**Statut : proposition demandée par le propriétaire le 2026-12-13, non acceptée.** Aucun service n'est choisi, ouvert ni
+contacté. La publication manuelle quotidienne avec arrêt à 26 heures (§ 5) est un **premier mode seulement** : aucun usage
+continu n'est permis tant que ce qui suit n'est pas accepté, construit et prouvé.
+
+### Le problème
+
+Le support amovible est indépendant parce que le propriétaire le débranche. En continu, il faudrait le laisser branché :
+le poste pourrait alors le réécrire, et il ne prouverait plus rien. Allonger les 26 heures ne résout rien non plus : cela
+retarderait seulement la découverte d'une révocation.
+
+### La solution proposée : un dépôt distant qui n'efface jamais
+
+Un stockage d'objets **avec verrou de conservation non contournable** (« WORM »), dans un compte du propriétaire, **chez
+un autre fournisseur que celui du VPS**. Un objet écrit ne peut être ni modifié ni supprimé avant son échéance, même par
+l'administrateur du compte.
+
+Trois accès séparés :
+
+| Accès | Où il vit | Peut | Ne peut pas |
+| --- | --- | --- | --- |
+| `witness-writer` | Coffre du compte de service, sur la machine qui dépense | Créer un objet dans `registry/`, lire tout le dépôt | Écraser, supprimer, écrire dans `revocations/`, changer le verrou |
+| `witness-revoker` | Appareil du propriétaire, jamais sur la machine qui dépense | Créer un objet dans `revocations/` | Lire ou modifier `registry/`, supprimer |
+| Administration | Propriétaire seul, double authentification | Créer le dépôt et les deux accès | Raccourcir ou lever le verrou |
+
+**Ce qui est déposé :** points de contrôle signés, copies des autorisations et des révocations signées. Ni secret, ni
+contenu de source, ni donnée de trading.
+
+### Fonctionnement
+
+1. **Publication automatique.** À chaque inscription, et toutes les 10 minutes, la machine dépose un objet numéroté par sa
+   séquence. La création est refusée si ce numéro existe déjà.
+2. **Contrôle complet** (§ 7, 15 minutes au plus). La machine liste **tout** le dépôt, y compris `revocations/`, vérifie
+   chaque signature et compare la chaîne la plus longue à sa base.
+3. **Révocation à distance.** Le propriétaire dépose une révocation signée depuis son appareil. Elle est vue au contrôle
+   suivant, donc **en 15 minutes au plus**. Rien à brancher, rien à débrancher.
+4. **Heure indépendante.** L'heure donnée par le dépôt sert de seconde horloge. Un écart de plus de 2 minutes avec celle de
+   la machine vaut refus.
+
+### Pourquoi ce n'est pas un assouplissement
+
+| Situation | Premier mode | Mode continu |
+| --- | --- | --- |
+| Témoin muet ou injoignable | Refus en 15 minutes au plus | Refus en 15 minutes au plus |
+| Âge maximal de la dernière publication | 26 heures | **30 minutes** |
+| Révocation signée ailleurs | Vue quand le support est apporté | Vue en 15 minutes au plus |
+| Base ramenée en arrière | Vue au contrôle complet | Vue au contrôle complet |
+| Machine clonée, coffre compris | Vue au premier écart | Vue à la première publication du second exemplaire : même numéro, création refusée, **les deux s'arrêtent** |
+| Machine qui tente d'effacer une révocation | Possible si le support est inscriptible | Impossible : ni droit, ni verrou levable |
+| Geste quotidien du propriétaire | Oui | Non |
+
+Les contrôles sans délai ne changent pas : fichier nul, plafonds nuls, révocation en base et échéance sont relus avant
+**chaque** appel. L'autorisation dure toujours 30 jours au plus, sans renouvellement automatique : le propriétaire garde
+donc un geste au moins mensuel. Une panne du dépôt ou du réseau arrête l'IA payante ; elle n'arrête jamais la protection
+des positions, qui ne dépend d'aucun modèle.
+
+### Ce que cela ne protège pas
+
+- Un administrateur malveillant de la machine peut toujours remplacer le programme et utiliser la clé d'accès du
+  fournisseur d'IA. Seul le **plafond bloquant chez ce fournisseur** borne alors la perte. Il reste un préalable.
+- Un voleur de `witness-writer` peut ajouter des objets faux. Leur signature échoue : l'IA payante s'arrête, elle ne
+  s'ouvre pas.
+- Le verrou a une échéance. Une révocation de clé doit survivre à toute signature possible : la clé publique révoquée est
+  donc retirée de `config/keys/`, et le verrou prolongé, **avant** cette échéance. Durée initiale proposée : 400 jours.
+
+### Solutions écartées
+
+- **Support laissé branché** : réinscriptible par le poste, donc pas indépendant.
+- **Dépôt Git distant** : la machine qui écrit peut aussi réécrire l'historique si les protections sont mal réglées, et un
+  administrateur du dépôt peut les lever.
+- **Deuxième machine du propriétaire comme témoin** : ajoute une machine à entretenir, et s'arrête avec elle. Elle reste une
+  bonne solution de repli si aucun stockage ne convient.
+- **Horodatage public** (registre de transparence ou chaîne de blocs) : prouve une date, mais pas l'absence d'une
+  révocation.
+
+### Preuves exigées avant toute activation
+
+Contre un dépôt factice local, puis contre le dépôt réel **avec une autorisation nulle** :
+- écrasement, suppression et levée du verrou refusés avec chacun des trois accès ;
+- écriture de `witness-writer` dans `revocations/` refusée ;
+- révocation déposée à distance : appel suivant refusé en 15 minutes au plus ;
+- dépôt injoignable, lent, incomplet, ou dont la liste est tronquée : refus ;
+- publication vieille de 30 minutes exactement, puis une seconde de plus ;
+- deux exemplaires de la même installation : arrêt des deux ;
+- écart d'horloge de 2 minutes exactement, puis une seconde de plus ;
+- 14 jours de fonctionnement à blanc, budget nul, avec le relevé des arrêts à tort.
+
+### Ce qui reste à vérifier et à décider
+
+- **Non vérifié :** quel fournisseur offre à la fois le verrou non contournable, la création conditionnelle et des accès
+  limités à un préfixe. Son prix non plus. Ces points se lisent dans sa documentation officielle, sans compte ni appel.
+- Décisions du propriétaire, plus tard : le fournisseur, l'abonnement, la création des deux accès. Il les crée lui-même.
+- Le dépôt distant ajoute un mode à l'ADR 0033 (`--offsite-sink`). À valider avec la coordination.
 
 ## Invariants
 
@@ -344,7 +441,7 @@ plafond du fournisseur.
 ## À valider par le propriétaire
 
 1. Le texte ci-dessus, y compris la différence voulue sur la révocation d'une clé entière.
-2. La protection en écriture du support amovible, et la publication manuelle **chaque jour** d'un essai.
+2. La solution continue, avant tout usage 24 heures sur 24. Le premier mode, lui, est accepté.
 3. Le passage à la mise en œuvre des contrats, qui serait un accord distinct.
 
 Restent à désigner, **plus tard et seulement si une dépense est envisagée** : l'appareil de signature, le support, et le
