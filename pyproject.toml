@@ -176,6 +176,16 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "Les stratégies ne dépendent que du noyau"
+type = "forbidden"
+source_modules = ["traderia.strategies"]
+forbidden_modules = [
+    "traderia.config", "traderia.vault", "traderia.storage", "traderia.observability", "traderia.mt5",
+    "traderia.control", "traderia.cycles", "traderia.notify", "traderia.api", "traderia.cli",
+    "traderia.models_gateway", "traderia.sources", "traderia.agent", "traderia.lab", "traderia.collect",
+]
+
+[[tool.importlinter.contracts]]
 name = "L'API et l'interface ne passent jamais d'ordre directement"
 type = "forbidden"
 source_modules = ["traderia.api"]
