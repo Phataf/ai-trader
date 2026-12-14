@@ -33,7 +33,7 @@ TRIGGER_FUNCTIONS = {"stamp_model_call"}
 
 def test_the_model_role_stays_outside_the_roles_read_by_earlier_migrations() -> None:
     assert r.MODEL_SERVICE_ROLE not in r.SERVICE_ROLES
-    assert set(r.ALL_SERVICE_ROLES) == {*r.SERVICE_ROLES, r.MODEL_SERVICE_ROLE}
+    assert set(r.ALL_SERVICE_ROLES) == {*r.SERVICE_ROLES, r.MODEL_SERVICE_ROLE, r.SOURCES_SERVICE_ROLE}
 
 
 # Espaces de texte déjà pris hors de ``ADVISORY_NAMESPACES`` : ``storage.db.records`` et ``streams``. Les clés du
@@ -56,7 +56,7 @@ def test_the_database_alert_threshold_is_the_contract_one() -> None:
 
 
 def test_only_the_cost_tables_are_exempt_from_the_environment_guard() -> None:
-    assert set(r.ENVIRONMENT_EXEMPT) == {"costs", "model_calls"}
+    assert set(r.ENVIRONMENT_EXEMPT) == {"costs", "model_calls", "source_items"}
     assert all(reason.strip() for reason in r.ENVIRONMENT_EXEMPT.values())
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -14,7 +15,7 @@ from traderia.core.contracts.sources import LicenceRights, SourceDescriptor, Sou
 from traderia.core.ids import uuid7
 from traderia.core.ports import FixedClock
 from traderia.models_gateway.providers.base import render_untrusted
-from traderia.sources.adapter import RawItem, SourceAdapter, SourceError, SourceUnavailableError
+from traderia.sources.adapter import RawItem, SourceAdapter, SourceError, SourceUnavailableError, safe_external_ref
 from traderia.sources.budget import SourceBudget, SourceBudgetAlert
 from traderia.sources.dedup import cluster
 from traderia.sources.fake import FAKE_RIGHTS, FakeSourceAdapter, fake_descriptor
@@ -367,6 +368,7 @@ def test_store_refuses_an_orphan_revision() -> None:
         ({"kind": "MACRO"}, "même type"),
         ({"external_ref": "f"}, "même référence"),
         ({"external_ref": None}, "même référence"),
+        ({"data_origin": "EXTERNAL_HISTORICAL", "acquisition": "LIVE"}, "garde la provenance"),
     ],
 )
 def test_store_refuses_a_revision_of_another_content(overrides: dict[str, object], match: str) -> None:
@@ -394,6 +396,52 @@ def test_store_refuses_a_branch_and_a_second_chain_for_one_reference() -> None:
         store.put(_next(first, "v2-bis"), T0)
     with pytest.raises(QuarantineRefusedError, match="déjà une chaîne"):
         store.put(_raw_item("v1-bis"), T0)
+
+
+def test_the_manager_never_chains_two_provenances() -> None:
+    """Une simulation ne succède jamais à une donnée réelle : le lot entier est refusé avant tout enregistrement."""
+    rig = single([(RawItem(title="t", body="new"), *NEWS)])
+    real = _raw_item("real", external_ref="n1", data_origin="EXTERNAL_HISTORICAL", acquisition="LIVE")
+    rig.store.put(real, T0)
+    outcome = rig.manager.collect("fake-news", "NEWS")
+    assert not outcome.ok and outcome.attempts[0].reason == "SourceMalformedError"
+    latest = rig.store.latest_for("fake-news", "n1")
+    assert latest is not None and latest.item_id == real.item_id
+    assert not rig.store.contains("fake-news", SourceItem.digest("t", "new"))
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        "https://bank.example/press?id=1&token=secret",
+        "https://user:secret@bank.example/press/1",
+        "https://bank.example/press/1#secret",
+        "r" * 301,
+    ],
+)
+def test_a_reference_that_may_carry_a_token_is_stored_as_its_digest(ref: str) -> None:
+    safe = safe_external_ref(ref)
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", safe) and "secret" not in safe
+    assert safe == safe_external_ref(ref)
+    assert safe_external_ref("r" * 301) != safe_external_ref("r" * 300 + "s")  # jamais tronquée
+    (stored,) = single([(RawItem(body="b", external_ref=ref),)]).manager.collect("fake-news", "NEWS").stored
+    assert stored.external_ref == safe
+
+
+@pytest.mark.parametrize("ref", ["press-1", "https://bank.example/press/1", "GDP:2026-Q1:2026-04-30", "r" * 300])
+def test_an_ordinary_reference_is_kept(ref: str) -> None:
+    assert safe_external_ref(ref) == ref
+
+
+def test_surrounding_whitespace_neither_loses_a_response_nor_makes_a_revision() -> None:
+    padded = (RawItem(title=" t ", body="b \n", external_ref=" e "),)
+    rig = single([padded, (RawItem(title="t", body="b", external_ref="e"),)])
+    (stored,) = rig.manager.collect("fake-news", "NEWS").stored
+    assert (stored.title, stored.body, stored.external_ref) == ("t", "b", "e")
+    assert stored.content_sha256 == SourceItem.digest("t", "b")
+    rig.clock.advance(60)
+    again = rig.manager.collect("fake-news", "NEWS")
+    assert again.ok and again.stored == () and again.duplicates == 1
 
 
 # --- déduplication et fraîcheur ---------------------------------------------------------------------------------------

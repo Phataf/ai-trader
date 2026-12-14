@@ -265,7 +265,9 @@ BUDGET_TABLE_GRANTS: Final[Mapping[str, Mapping[str, tuple[str, ...]]]] = {
 ADVISORY_NAMESPACES: Final[Mapping[str, str]] = {
     "broker:": "budgets de requêtes du courtier (migration 0007, chantier 1)",
     "model:": "passerelle de modèles (migration 0008, chantier 3 : ``hashtextextended('model:' || clé, 0)``)",
-    "int4-pair": "barrières du laboratoire, clés à deux entiers (chantier 2)",
+    "int4-pair": (
+        "barrières de validation, clés à deux entiers : laboratoire (0006, chantier 2) et sources (0011, chantier 3)"
+    ),
     "lab.experiment:": "expériences du laboratoire, clé int4 hashtext (migration 0002, chantier 2)",
     "lab.knowledge:": "révisions des connaissances du laboratoire, clé int4 hashtext (migration 0002, chantier 2)",
     "lab.strategy:": "statuts des stratégies du laboratoire, clé int4 hashtext (migration 0002, chantier 2)",
@@ -287,9 +289,13 @@ BUDGET_FUNCTION_ROLES: Final[Mapping[str, tuple[str, ...]]] = {
 # créé par sa propre migration ; ``ALL_SERVICE_ROLES`` sert au CLI, aux mots de passe et aux matrices des nouvelles
 # migrations.
 MODEL_SERVICE_ROLE: Final = "tia_models"
+# Rôle du service de collecte des sources externes (migration 0011 provisoire, chantier 3 ; accordé en principe par le
+# propriétaire le 2026-12-08) : le seul qui parle aux fournisseurs externes ; il n'écrit que la quarantaine.
+SOURCES_SERVICE_ROLE: Final = "tia_sources"
 ALL_SERVICE_ROLES: Final[Mapping[str, str]] = {
     **SERVICE_ROLES,
     MODEL_SERVICE_ROLE: "passerelle de modèles : budgets d'IA et journal des appels (svc-tia-models, lot 3)",
+    SOURCES_SERVICE_ROLE: "collecte des sources externes : quarantaine seulement (svc-tia-sources, lot 3)",
 }
 
 # Tables qui portent une provenance mais restent hors de la garde d'environnement (0003), avec leur justification.
@@ -298,6 +304,10 @@ ENVIRONMENT_EXEMPT: Final[Mapping[str, str]] = {
     "model_calls": (
         "un appel de modèle coûte de l'argent réel quelle que soit la provenance des données ; les appels du "
         "laboratoire sur EXTERNAL_HISTORICAL s'exécutent dans la base OPERATIONAL"
+    ),
+    "source_items": (
+        "contenu externe, jamais une observation XM (refusé par contrat et par contrainte) ; garde propre à la table "
+        "(0011) : SIMULATED refusé dans une base OPERATIONAL"
     ),
 }
 
@@ -358,3 +368,70 @@ QUEUE_SUMMARY_COLUMNS: Final[tuple[str, ...]] = (
     "earliest_lease_until",
     "max_attempts_seen",
 )
+
+# --- quarantaine persistante des sources (migration 0011 provisoire, chantier 3 ; ADR 0038 § 5) ----------------------
+# Constantes propres à la 0011 (les précédentes restent figées). DDL acceptée par la coordination le
+# 2026-12-12 pour des bases jetables seulement, ni fusion ni traderia_dev avant les résultats PostgreSQL :
+# docs/reports/2026-12-08-chantier-3-proposition-0011.md.
+SOURCE_TABLES: Final[tuple[str, ...]] = ("source_items", "source_item_visibility")  # ordre de création
+# ``tia_ui`` n'est pas lecteur : SQL ne connaît pas le droit ``DISPLAY`` ; il viendra avec le jalon 4.x qui en a besoin.
+SOURCES_READERS: Final[tuple[str, ...]] = ("tia_agent", "tia_lab", "tia_ops")
+# Colonnes de contenu non fiable : l'écrivain n'a pas besoin de les relire (la déduplication lit l'empreinte). Ce droit
+# absent ne masque PAS le détail d'erreur de PostgreSQL, qui cite les valeurs insérées : c'est le rôle du déclencheur
+# tia.check_source_rules, qui refuse avant les contraintes sans citer de valeur.
+SOURCE_CONTENT_COLUMNS: Final[tuple[str, ...]] = ("title", "body", "url")
+SOURCES_WRITER_COLUMNS: Final[tuple[str, ...]] = (
+    "item_id",
+    "chain_id",
+    "source_id",
+    "kind",
+    "data_origin",
+    "acquisition",
+    "availability_basis",
+    "fetched_at",
+    "published_at",
+    "available_at",
+    "revision",
+    "supersedes",
+    "vintage",
+    "external_ref",
+    "symbols",
+    "language",
+    "content_sha256",
+    "rights",
+    "recorded_at",
+)
+SOURCES_TABLE_GRANTS: Final[Mapping[str, Mapping[str, tuple[str, ...]]]] = {
+    # SELECT de l'écrivain : par colonne, SOURCES_WRITER_COLUMNS seulement (accordé à part, jamais sur la table)
+    "source_items": {"SELECT": SOURCES_READERS, "INSERT": (SOURCES_SERVICE_ROLE,)},
+    "source_item_visibility": {"SELECT": SOURCES_READERS},  # écrite par tia.mark_source_visible seulement
+    "environment": {"SELECT": (SOURCES_SERVICE_ROLE,)},  # comme tout service : refus de démarrer d'un port incompatible
+}
+SOURCES_FUNCTION_GRANTS: Final[Mapping[str, tuple[str, ...]]] = {
+    "environment_kind()": (SOURCES_SERVICE_ROLE,),
+}
+# Fonctions de déclencheur de la 0011 : aucune n'est exécutable directement (REVOKE de PUBLIC).
+SOURCES_TRIGGER_FUNCTIONS: Final[tuple[str, ...]] = (
+    "check_source_succession()",
+    "check_source_rules()",
+    "guard_source_environment()",
+    "guard_source_visibility_mark()",
+    "mark_source_visible()",
+)
+SOURCES_COMMIT_FENCE: Final[tuple[int, int]] = (20261208, 11)
+SOURCES_FENCE_LOCK_TIMEOUT: Final = "5s"
+# search_path figé des fonctions de la 0011 : pg_temp en dernier, explicitement (comme la 0008).
+SOURCES_FUNCTION_SEARCH_PATH: Final = "pg_catalog, tia, pg_temp"
+# Ordre unique d'acquisition des barrières de validation, pour tout chemin qui en prend plusieurs : laboratoire, puis
+# sources. Aucune fonction de la base ne prend les deux ; un lecteur qui lit les deux les prend dans cet ordre.
+FENCE_ACQUISITION_ORDER: Final[tuple[tuple[int, int], ...]] = (LAB_COMMIT_FENCE, SOURCES_COMMIT_FENCE)
+SOURCES_ROLE_TIMEOUTS: Final[Mapping[str, str]] = {
+    "statement_timeout": "30s",
+    "idle_in_transaction_session_timeout": "30s",
+    "lock_timeout": "10s",
+}
+# Corrigés si un rôle de grappe déjà présent les porte. ``LOGIN`` n'y est pas : ``db migrate`` l'ouvre au service
+# déployé, et une montée dans une autre base de la grappe ne doit pas le lui retirer.
+SOURCES_ROLE_ATTRIBUTES: Final = "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
+SOURCE_ITEM_BODY_MAX_CHARS: Final = 100_000  # égal à core.contracts.sources.ItemText (test)
+SOURCE_ITEM_BODY_MAX_BYTES: Final = 400_000  # 4 octets au plus par caractère UTF-8 : écrit pour borner le stockage
