@@ -33,6 +33,7 @@ from traderia.core.contracts.lab import (
     DataQualityReport,
     DatasetDescriptor,
     DatasetLicence,
+    GeneratorSpec,
     dataset_content_digest,
     quality_verdict,
 )
@@ -65,7 +66,14 @@ from traderia.lab.backtest import (
 from traderia.lab.backtest.feed import MarketView
 from traderia.lab.backtest.runner import server_day_measured
 from traderia.lab.backtest.strategy import Action, BookView
-from traderia.lab.data import CHECKER_VERSION, DEFAULT_THRESHOLDS, DatasetCatalog, check_bars, generate_bars
+from traderia.lab.data import (
+    CHECKER_VERSION,
+    DEFAULT_THRESHOLDS,
+    DatasetCatalog,
+    check_bars,
+    generate_bars,
+    open_defects,
+)
 from traderia.lab.data.catalog import snapshot_files, write_bar_snapshot
 from traderia.lab.data.simulated import SimulationParameters, VolatilityRegime
 from traderia.lab.registry import (
@@ -266,6 +274,9 @@ def xm_dataset(
         time_basis="UTC",
         files=files,
         licence=FICTITIOUS_LICENCE if origin is DataOrigin.EXTERNAL_HISTORICAL else None,
+        generator=GeneratorSpec(generator="test-fixture", generator_version="1.0.0", seed=4, parameters={})
+        if origin is DataOrigin.SIMULATED
+        else None,
         row_count=len(bars),
         content_sha256=dataset_content_digest(files),
     )
@@ -653,15 +664,16 @@ def without_friday(moment: datetime) -> bool:
     return not start <= moment < start + timedelta(days=1)
 
 
-def external_request(descriptor: DatasetDescriptor) -> BacktestRequest:
-    parameters = fx_parameters("ext-test", symbol="XAUUSD")
+def other_request(descriptor: DatasetDescriptor, origin: DataOrigin, claim: Claim = "MARKET") -> BacktestRequest:
+    """Demande sur un historique qui ne vient pas d'XM."""
+    parameters = fx_parameters(descriptor.price_source, symbol="XAUUSD")
     return BacktestRequest(
         spec=backtest_spec(
             descriptor,
             [parameters],
             strategy_id=BreakoutWitness.name,
-            data_origins=(DataOrigin.EXTERNAL_HISTORICAL,),
-            claim="MARKET",
+            data_origins=(origin,),
+            claim=claim,
         ),
         strategy_factory=lambda seed: BreakoutWitness(seed, HOURLY),
         strategy_config=HOURLY.as_config(),
@@ -712,9 +724,18 @@ def test_an_interrupted_run_carries_the_defect_too(tmp_path: Path) -> None:
 def test_an_external_history_follows_the_same_rule(tmp_path: Path, broken: bool) -> None:
     keep = without_friday if broken else lambda _: True
     descriptor, _, run = xm_lab(tmp_path, DataOrigin.EXTERNAL_HISTORICAL, "ext-test", keep)
-    result = run(external_request(descriptor)).result
+    result = run(other_request(descriptor, DataOrigin.EXTERNAL_HISTORICAL)).result
     assert ("data_quality_resolved" in result.metrics, "data_defects" in result.metrics) == (broken, broken)
     assert ("défaut de données" in result.analysis) is broken
+
+
+def test_a_simulated_dataset_is_never_marked(tmp_path: Path) -> None:
+    """Il ne conclut jamais sur un marché : la marque n'y changerait que d'anciens résultats."""
+    descriptor, recorder, run = xm_lab(tmp_path, DataOrigin.SIMULATED, "sim-test", without_friday)
+    assert open_defects(recorder.catalog.quality_reports(descriptor)[-1])  # le défaut existe bien
+    result = run(other_request(descriptor, DataOrigin.SIMULATED, "SYNTHETIC")).result
+    assert not {"data_quality_resolved", "data_defects"} & result.metrics.keys()
+    assert "défaut de données" not in result.analysis
 
 
 @pytest.mark.parametrize("broken", [True, False])
