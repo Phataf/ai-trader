@@ -1,11 +1,12 @@
 # ADR 0041 (numéro provisoire) — Autorisation de dépense d'IA signée par le propriétaire
 
-Statut : **proposée** le 2026-12-08 par le chantier 3, **amendée le 2026-12-13** (texte seul) d'après les préférences
-du propriétaire du 2026-12-12, puis ses cinq orientations du 2026-12-13. Texte final soumis à sa validation, avec les
-écarts et la faisabilité en fin de document. Le 2026-12-13, le propriétaire a **accepté
-l'orientation**, avec la publication quotidienne et l'arrêt à 26 heures comme premier mode seulement, et demandé une
-solution continue indépendante (ajoutée le 2026-12-14). Les contrats, la migration et le texte définitif restent soumis à
-un accord coordonné : aucun code, contrat, clé ni migration n'en dépend d'ici là. Le numéro est fixé à l'acceptation.
+Statut : **proposée**, premier mode seulement. Texte du 2026-12-08, amendé le 2026-12-13, **révisé le 2026-12-14** à la
+demande du propriétaire, qui s'est dit favorable au premier mode et défavorable au fonctionnement 24 heures sur 24. Sa
+confirmation sur ce texte précis reste attendue. Les contrats, la migration et le code demandent ensuite un accord
+distinct : rien n'en dépend d'ici là. Le numéro est provisoire.
+
+**Le fonctionnement continu n'est pas dans cette ADR.** Il est décrit à part, dans `projet-temoin-continu-ia.md`.
+Accepter le présent texte n'accepte rien de cet autre document.
 
 Complète les ADR 0019 (frugalité), 0023 (documents signés), 0033 (points de contrôle), 0036 (décisions de statut
 signées) et 0037 (contrats des modèles).
@@ -78,11 +79,29 @@ rend l'IA payante refusée. Couper est toujours plus facile qu'autoriser. Tous l
 - `policy_sha256` : l'empreinte de `config/models/budget.yaml` ;
 - `gateway_ref` et le rôle de base autorisé à dépenser ;
 - `sequence` : entier strictement croissant **pour une clé et une installation** (§5) ;
-- `provider_cap_usd`, sa période, la date où le propriétaire l'a constaté, et `provider_cap_blocking`, qui doit être vrai.
-  Le contrat refuse une autorisation positive sans ces champs, ou avec une simple alerte à la place d'un blocage.
+- `provider_caps` : exactement deux constats, l'un pour l'**organisation**, l'autre pour l'**espace de travail** de la clé
+  d'accès (détail ci-dessous) ;
+- `auto_reload_disabled`, qui doit être vrai, et la date où le propriétaire l'a constaté.
 
-Le plafond du fournisseur est une **attestation signée** : le système ne peut pas le vérifier lui-même. À la signature,
-l'outil affiche la perte maximale par période, c'est-à-dire ce plafond, qui tient même si le poste est compromis.
+Le contrat refuse une autorisation positive si l'un de ces champs manque.
+
+**Plafond du fournisseur : réglé ne veut pas dire bloquant.** Pour chacun des deux niveaux, le document porte :
+
+| Champ | Contenu |
+| --- | --- |
+| `amount_usd` | Montant réglé, relevé dans la console du fournisseur |
+| `period` | Mois civil UTC |
+| `seen_on` | Date du relevé : même mois civil que la période autorisée, et 7 jours au plus avant la signature |
+| `refusal_seen_on` | Date où un appel a **réellement été refusé** parce que ce plafond était atteint : 90 jours au plus, et après tout changement de type de plafond |
+
+- Une page de documentation, une alerte par courriel ou un réglage affiché ne valent pas un refus constaté.
+- Le propriétaire fait ce constat lui-même, dans son compte et hors du système, avec un plafond très bas. Si le plafond ne
+  bloque pas, l'appel d'essai est facturé à son prix. C'est un appel réel : il demande donc sa décision, séparément.
+- Un refus constaté avec un plafond bas prouve le mécanisme, pas que le montant remis ensuite est le bon : d'où `seen_on`.
+- Sans les deux refus constatés, **aucune autorisation positive**.
+
+Cela reste une **attestation signée** : le système ne peut pas vérifier la console. À la signature, l'outil affiche la perte
+maximale restante (§ 9) et demande de la confirmer.
 
 Le type et la version du document sont déjà dans les octets signés par l'enveloppe : une signature faite pour un autre
 type ou une autre version est refusée.
@@ -99,6 +118,12 @@ type ou une autre version est refusée.
 - **Première autorisation : 7 jours au plus.** L'inscription refuse une durée plus longue si aucune autorisation n'est encore
   inscrite pour cette clé et cette installation. Une nouvelle clé ou une base restaurée repart donc à 7 jours.
 - Aucun renouvellement automatique : à l'échéance, l'autorisation vaut 0.
+- **Jamais deux mois civils.** Toute autorisation, la première comme les suivantes, tient dans un seul mois civil UTC :
+  `valid_until` ne dépasse pas le premier du mois suivant à 00:00 UTC, borne exclue de la période. Le contrat, l'inscription
+  et chaque appel le contrôlent. Le plafond du fournisseur se remet à zéro à cet instant : une autorisation à cheval
+  laisserait dépenser deux fois ce plafond.
+- Conséquences, voulues : une autorisation signée le 27 s'arrête au plus tard à la fin du mois, et elle se signe dans le mois
+  qu'elle couvre, après le relevé des plafonds de ce mois (§ 2).
 - **Horloge reculée** : si l'heure du poste précède le dernier instant inscrit en base ou chez le témoin, l'IA payante
   est refusée. Sinon, reculer l'horloge ferait revivre une autorisation échue.
 
@@ -166,7 +191,7 @@ Le registre du témoin porte l'identifiant de l'installation : le support d'une 
   le branchement : 26 h après elle, l'IA payante s'arrête, même si le support est resté branché. Un essai de 7 jours
   demande donc au propriétaire, chaque jour, de déverrouiller l'écriture, publier, puis reverrouiller. Un oubli coupe, il
   n'ouvre rien.
-- Une IA payante en continu demande un dépôt distant en ajout seul : voir « Fonctionnement continu ». Décision distincte.
+- Un usage continu demanderait un autre témoin. Il n'est pas autorisé par cette ADR.
 
 Une autorisation exige l'accord **des deux** témoins. Une révocation connue **d'un seul** suffit à couper. Le registre
 n'est jamais raccourci pour rétablir l'accord : on rétablit la base à partir d'une sauvegarde au moins aussi récente
@@ -185,9 +210,13 @@ que le témoin, ou à partir des enregistrements copiés.
 1. couper tout de suite, par le fichier nul et les plafonds nuls ;
 2. signer avec `owner-*` une révocation de la clé entière. Elle vaut pour toutes les installations, sans séquence à
    comparer : un voleur qui signerait une séquence plus élevée n'y gagnerait rien ;
-3. retirer la clé publique de `config/keys/` par une PR ;
+3. inscrire son état « révoquée » par une PR, selon le projet sur les clés ;
 4. créer une nouvelle clé plus tard, si le propriétaire le décide. Un identifiant ou des octets révoqués ne sont jamais
    acceptés de nouveau.
+
+**Retirée n'est pas révoquée.** Une clé `aispend-*` saine et remplacée ne signe plus rien de nouveau, mais les autorisations
+passées restent vérifiables. Une clé révoquée rend nulles toutes ses autorisations, dates comprises. Les états des clés
+sont définis par le projet sur les clés retirées et révoquées : la présente ADR en dépend et ne les redéfinit pas.
 
 Une révocation est **définitive** : aucun document ne l'annule. Comme `owner-2026` est sur le poste, celui qui la
 volerait pourrait couper la dépense d'IA, jamais l'autoriser.
@@ -203,9 +232,11 @@ L'IA payante est refusée si un seul de ces points échoue :
 
 **Avant chaque appel payant, sans délai ni mémoire d'un résultat précédent**, la passerelle lit :
 - le fichier d'autorisation : nul, absent ou illisible, il coupe ;
-- les plafonds inscrits en base, dans la réservation elle-même : nuls, ils coupent ;
+- les plafonds inscrits en base, dans la réservation elle-même : nuls, ils coupent. Lire le plafond, additionner les dépenses
+  et les réservations en attente, puis réserver forment **une seule opération** sous verrou : deux appels simultanés ne
+  peuvent pas prendre la même somme. Sans réservation écrite, aucun appel ne part ;
 - les révocations inscrites en base, y compris celle de la clé ;
-- l'échéance de l'autorisation et l'heure, qui ne doit pas avoir reculé.
+- l'échéance de l'autorisation, le mois civil et l'heure, qui ne doit pas avoir reculé.
 
 **Le contrôle complet** (signature, installation, chaîne des registres, témoin hors du poste) est plus coûteux. Il a
 lieu à l'inscription, au démarrage de la passerelle, puis avant un appel payant dès que le dernier contrôle réussi a
@@ -243,158 +274,53 @@ décision de créer la clé :
 
 Une répétition avec des clés éphémères, sur une base jetable et avec un montant nul, précède tout usage réel.
 
-## Fonctionnement continu, 24 heures sur 24
+### 9. Perte maximale restante
 
-**Statut : proposition demandée par le propriétaire le 2026-12-13, non acceptée.** Aucun service n'est choisi, ouvert ni
-contacté. La publication manuelle quotidienne avec arrêt à 26 heures (§ 5) est un **premier mode seulement** : aucun usage
-continu n'est permis tant que ce qui suit n'est pas accepté, construit et prouvé.
+Deux rythmes différents, à ne jamais confondre :
 
-### Le problème
-
-Le support amovible est indépendant parce que le propriétaire le débranche. En continu, il faudrait le laisser branché :
-le poste pourrait alors le réécrire, et il ne prouverait plus rien. Allonger les 26 heures ne résout rien non plus : cela
-retarderait seulement la découverte d'une révocation.
-
-### La solution proposée : un dépôt distant qui n'efface jamais
-
-Un stockage d'objets **avec verrou de conservation non contournable** (« WORM »), dans un compte du propriétaire, **chez
-un autre fournisseur que celui du VPS**. Une version écrite ne doit pouvoir être ni modifiée ni supprimée avant son
-échéance, même par l'administrateur du compte. Ce verrou protège une **version**, pas forcément le nom de l'objet ni le compte
-lui-même : voir « Ce qui reste à vérifier ».
-
-Trois accès séparés :
-
-| Accès | Où il vit | Peut | Ne peut pas |
-| --- | --- | --- | --- |
-| `witness-writer` | Coffre du compte de service, sur la machine qui dépense | Créer un objet dans `registry/`, lire tout le dépôt | Écraser, supprimer, écrire dans `revocations/`, changer le verrou |
-| `witness-revoker` | Appareil du propriétaire, jamais sur la machine qui dépense | Créer un objet dans `revocations/` | Lire ou modifier `registry/`, supprimer |
-| Administration | Propriétaire seul, double authentification | Créer le dépôt et les deux accès | Raccourcir ou lever le verrou |
-
-**Ce qui est déposé :** points de contrôle signés, copies des autorisations et des révocations signées. Ni secret, ni
-contenu de source, ni donnée de trading.
-
-### Fonctionnement
-
-1. **Publication automatique.** À chaque inscription, et toutes les 10 minutes, la machine dépose un objet numéroté par sa
-   séquence. La création est refusée si ce numéro existe déjà. Chaque objet porte un numéro d'exécution tiré au hasard au
-   démarrage ; il est écrit sur disque avant l'envoi, pour qu'une reprise renvoie exactement les mêmes octets.
-2. **Contrôle complet** (§ 7, 15 minutes au plus). La machine liste **toutes les versions de tous les objets**, y compris
-   `revocations/` et `registry/conflicts/`, vérifie chaque signature et compare la chaîne la plus longue à sa base. Deux
-   versions sous un même nom, ou une marque de suppression, valent refus.
-3. **Révocation à distance.** Le propriétaire dépose une révocation signée depuis son appareil. Elle est vue au contrôle
-   suivant, donc **en 15 minutes au plus**. Rien à brancher, rien à débrancher.
-4. **Heure indépendante.** L'heure donnée par le dépôt sert de seconde horloge. Un écart de plus de 2 minutes avec celle de
-   la machine vaut refus.
-
-### Deux exemplaires de la même installation
-
-Une création refusée n'arrête que l'exemplaire refusé : celui qui a réussi n'en sait rien. Il faut donc un message.
-
-1. Un exemplaire constate un conflit dans deux cas : le numéro qu'il veut créer existe avec d'autres octets, ou le dépôt
-   contient une publication **postérieure à son démarrage** qu'il n'a pas faite.
-2. Il arrête aussitôt l'IA payante, puis dépose un **objet de conflit** signé (`ckpt-*`) dans `registry/conflicts/`. En cas
-   d'échec, il recommence, et reste arrêté.
-3. L'autre exemplaire lit cet objet à son contrôle complet suivant et s'arrête à son tour.
-4. Le conflit est définitif pour cet identifiant d'installation. Reprendre demande un nouvel identifiant (§ 4) et une
-   nouvelle autorisation signée.
-
-Une base plus courte que le dépôt **au démarrage** donne un simple refus, sans objet de conflit : ce peut être une
-restauration.
-
-**Délais.** Le premier arrêt vient au plus tard 30 minutes après la dernière publication réussie de cet exemplaire, puisque,
-sans publication, il s'arrête de toute façon. Le second vient au contrôle complet suivant le dépôt du conflit : **15 minutes
-de plus, donc 45 au total**.
-
-**Dépense maximale.** Chaque exemplaire a sa propre base, donc son propre compteur. Avec `D`, le montant autorisé par jour :
-
-| Cas | Dépense possible à deux | Dont en trop |
+| | Quand | Effet |
 | --- | --- | --- |
-| Période de conflit dans un seul jour UTC | 2 × D | D |
-| Période de conflit qui passe minuit UTC | 4 × D sur deux jours | 2 × D |
+| Crédit inclus dans l'abonnement Max | Le reste **expire** à la fin de chaque cycle de facturation, dont la date n'est pas le premier du mois | Un nouveau crédit peut arriver au milieu d'une autorisation. Il ne change aucun plafond |
+| Crédit acheté | Expire un an après l'achat, non remboursable | Dépensé **dès que le crédit inclus est épuisé ou expiré, sans arrêt entre les deux** |
+| Plafond du fournisseur | **Remis à zéro** le premier du mois à 00:00 UTC | Une clé volée peut dépenser un nouveau plafond entier |
+| Autorisation signée | Échéance propre, jamais à cheval sur deux mois | Ne suit ni le crédit, ni le plafond |
 
-Avec `N` exemplaires, la dépense peut atteindre `N × D` par jour. Les appels déjà partis sont compris : leur réservation est
-comptée avant l'envoi. Le plafond bloquant du fournisseur reste la seule limite commune à tous.
+Le système ne connaît aucun solde et ne protège pas le crédit acheté. Seuls les deux plafonds et la recharge coupée le font.
 
-**Réduction proposée, à décider :** exiger aussi une publication réussie avant d'engager plus d'un montant `S` depuis la
-précédente. L'exemplaire refusé n'aurait alors engagé que `S` au plus : l'excédent à deux passerait de `D` à `S`.
+Notations : `D` le montant autorisé par jour ; `J` le nombre de jours UTC touchés, **8 pour 7 jours** et 31 pour 30 ; `T` le
+plafond de l'espace de travail, `O` celui de l'organisation, avec `T` au plus égal à `O` ; `K` le nombre d'appels simultanés ;
+`R` le coût maximal d'un appel ; `M` le nombre de mois civils commencés avant que le propriétaire coupe la clé d'accès ; `x` le
+dépassement du plafond chez le fournisseur. Exemple non adopté : `D` = 1, `T` = 8, `O` = 10, `K` = 1, `R` = 0,10 USD.
 
-**Cas non couvert.** Si l'exemplaire refusé ne parvient jamais à déposer l'objet, ou s'il est malveillant et se tait, l'autre
-continue, dans la limite de `D` par jour. Un exemplaire malveillant relève du premier point de « Ce que cela ne protège pas ».
-
-### Pourquoi ce n'est pas un assouplissement
-
-| Situation | Premier mode | Mode continu |
+| Situation | Perte maximale | Exemple |
 | --- | --- | --- |
-| Témoin muet ou injoignable | Refus en 15 minutes au plus | Refus en 15 minutes au plus |
-| Âge maximal de la dernière publication | 26 heures | **30 minutes** |
-| Révocation signée ailleurs | Vue quand le support est apporté | Vue en 15 minutes au plus |
-| Base ramenée en arrière | Vue au contrôle complet | Vue au contrôle complet |
-| Machine clonée, coffre compris | Vue au premier écart | Le refusé s'arrête en 30 minutes au plus, l'autre en 45, grâce à un objet de conflit (voir ci-dessus) |
-| Machine qui tente d'effacer une révocation | Possible si le support est inscriptible | Refusée par les droits et par le verrou, **sous réserve** des points non vérifiés |
-| Geste quotidien du propriétaire | Oui | Non |
+| Fonctionnement normal, autorisation de 7 jours | `J × D`, ou `T` s'il est plus bas | 8 USD |
+| Appels en vol au moment d'une coupure | `K × R`, **déjà compris** dans la ligne précédente : réservés avant l'envoi | 0,10 USD |
+| `N` copies de la machine, chacune avec son compteur | `N × J × D`, ou `T + x` s'il est plus bas | 8 USD + `x` |
+| Clé d'accès volée, coupée dans le même mois | `T + x`, quels que soient nos plafonds et notre échéance | 8 USD + `x` |
+| Clé d'accès volée, découverte après un changement de mois | `M × (T + x)` | 16 USD + 2`x` sur deux mois |
+| Autre clé de l'organisation, ou compte du fournisseur volé | `M × (O + x)` pour une clé ; **non borné** par ces plafonds pour le compte, dont le voleur peut les changer | 10 USD + `x` par mois |
+| Dans tous les cas où la recharge reste coupée | Le solde disponible, crédit inclus renouvelé à chaque cycle compris | Selon le solde |
 
-Les contrôles sans délai ne changent pas : fichier nul, plafonds nuls, révocation en base et échéance sont relus avant
-**chaque** appel. L'autorisation dure toujours 30 jours au plus, sans renouvellement automatique : le propriétaire garde
-donc un geste au moins mensuel. Une panne du dépôt ou du réseau arrête l'IA payante ; elle n'arrête jamais la protection
-des positions, qui ne dépend d'aucun modèle.
-
-### Ce que cela ne protège pas
-
-- Un administrateur malveillant de la machine peut toujours remplacer le programme et utiliser la clé d'accès du
-  fournisseur d'IA. Seul le **plafond bloquant chez ce fournisseur** borne alors la perte. Il reste un préalable.
-- Un voleur de `witness-writer` peut ajouter des objets faux. Leur signature échoue : l'IA payante s'arrête, elle ne
-  s'ouvre pas.
-- Le verrou a une échéance. Une révocation de clé doit survivre à toute signature possible : la clé publique révoquée est
-  donc retirée de `config/keys/`, et le verrou prolongé, **avant** cette échéance. Durée initiale proposée : 400 jours.
-
-### Solutions écartées
-
-- **Support laissé branché** : réinscriptible par le poste, donc pas indépendant.
-- **Dépôt Git distant** : la machine qui écrit peut aussi réécrire l'historique si les protections sont mal réglées, et un
-  administrateur du dépôt peut les lever.
-- **Deuxième machine du propriétaire comme témoin** : ajoute une machine à entretenir, et s'arrête avec elle. Elle reste une
-  bonne solution de repli si aucun stockage ne convient.
-- **Horodatage public** (registre de transparence ou chaîne de blocs) : prouve une date, mais pas l'absence d'une
-  révocation.
-
-### Preuves exigées avant toute activation
-
-Contre un dépôt factice local, puis contre le dépôt réel **avec une autorisation nulle** :
-- écrasement, suppression et levée du verrou refusés avec chacun des trois accès ;
-- écriture de `witness-writer` dans `revocations/` refusée ;
-- révocation déposée à distance : appel suivant refusé en 15 minutes au plus ;
-- dépôt injoignable, lent, incomplet, ou dont la liste est tronquée : refus ;
-- publication vieille de 30 minutes exactement, puis une seconde de plus ;
-- deux exemplaires de la même installation : arrêt du refusé, dépôt de l'objet de conflit, puis arrêt de l'autre, dans les
-  délais annoncés ; même essai avec un dépôt de conflit qui échoue, et avec un passage de minuit UTC ;
-- reprise après une coupure entre l'écriture sur disque et l'envoi : mêmes octets, aucun faux conflit ;
-- seconde version sous un nom existant, et marque de suppression : refus ;
-- écart d'horloge de 2 minutes exactement, puis une seconde de plus ;
-- 14 jours de fonctionnement à blanc, budget nul, avec le relevé des arrêts à tort.
-
-### Ce qui reste à vérifier et à décider
-
-- **Non vérifié :** quel fournisseur offre à la fois le verrou non contournable, la création conditionnelle et des accès
-  limités à un préfixe. Son prix non plus. Ces points se lisent dans sa documentation officielle, sans compte ni appel.
-- **Non vérifié : la fermeture du compte.** Le verrou n'empêche peut-être pas le titulaire, ou le fournisseur, de fermer le
-  compte et de perdre tout son contenu. Le dépôt muet vaut alors refus. Mais un dépôt neuf n'aurait plus les révocations :
-  changer de dépôt exige de les y recopier toutes et de retirer les clés révoquées de `config/keys/`.
-- **Non vérifié : une seconde version sous le même nom.** Le verrou peut laisser ajouter une version ou une marque de
-  suppression par-dessus un objet. Il faut savoir si l'accès `witness-writer` peut être obligé à la création conditionnelle.
-  Dans tous les cas, le contrôle lit toutes les versions.
-- Décisions du propriétaire, plus tard : le fournisseur, l'abonnement, la création des deux accès. Il les crée lui-même.
-- Le dépôt distant ajoute un mode à l'ADR 0033 (`--offsite-sink`). À valider avec la coordination.
+- **`x` est inconnu.** Le fournisseur ne documente ni le dépassement possible, ni le délai de décompte. Il n'est donc pas
+  supposé nul. Le propriétaire note ce qu'il observe lors du constat.
+- L'échéance de notre autorisation n'arrête pas une clé d'accès volée. **À chaque échéance, et avant le premier du mois, le
+  propriétaire désactive la clé d'accès chez le fournisseur** si aucune nouvelle autorisation n'est prévue.
+- Des copies de la même machine sont un **risque reconnu** du premier mode, détecté seulement au premier écart chez le témoin.
 
 ## Invariants
 
 1. Budget payant à zéro tant qu'aucune autorisation valide n'est inscrite. Des crédits n'y changent rien.
 2. Une clé `owner-*` n'autorise jamais une dépense d'IA ; une clé `aispend-*` ne signe rien d'autre.
-3. Aucune autorisation ne dure plus de 30 jours ; la configuration ne peut que réduire cette durée.
+3. Aucune autorisation ne dure plus de 30 jours, ni ne passe d'un mois civil UTC à l'autre ; la configuration ne peut que
+   réduire cette durée.
 4. Une autorisation vaut pour une seule installation ; une base restaurée ou copiée n'autorise rien.
 5. Une révocation ne s'annule pas et ne disparaît pas avec une sauvegarde ancienne.
 6. Deux témoins en désaccord, ou un témoin absent, valent refus.
 7. Couper ne demande aucune signature et prend effet dès l'appel payant suivant ; autoriser demande toute la chaîne.
 8. Aucune clé n'est créée, ni aucun document signé, sans le propriétaire.
+9. Aucune autorisation positive sans blocage constaté sur l'organisation **et** sur l'espace de travail, recharge coupée.
+10. Le système ne recharge, n'achète, ne renouvelle et ne relève aucun plafond.
 
 ## Contrats, versions et données modifiés après acceptation
 
@@ -432,7 +358,12 @@ Clés éphémères seulement, jamais celle du propriétaire ni une clé privée 
 - chaque condition de réutilisation rompue, une par une : contrôle complet refait avant l'appel ;
 - première autorisation de 7 jours exactement, puis une seconde de plus ; même cas après une nouvelle clé et après une
   restauration ;
-- autorisation positive sans plafond du fournisseur, ou avec un plafond non bloquant : refusée ;
+- autorisation positive refusée : un seul des deux niveaux constaté, refus jamais constaté ou vieux de plus de 90 jours, relevé
+  d'un autre mois, plafond de l'espace supérieur à celui de l'organisation, recharge non coupée ;
+- autorisation qui finit le premier du mois à 00:00 UTC : admise ; une seconde plus tard : refusée. Même cas en février, au
+  changement d'année, et pour une autorisation qui n'est pas la première ;
+- appel demandé à 23:59:59 puis à 00:00:00 UTC le dernier jour du mois : admis, puis refusé ;
+- deux réservations simultanées pour la dernière somme disponible : une seule passe ;
 - support débranché en cours d'usage, support d'une autre installation : refus ;
 - support resté branché sans nouvelle publication : admis à 26 h exactement, refusé une seconde plus tard.
 
@@ -443,8 +374,8 @@ Clés éphémères seulement, jamais celle du propriétaire ni une clé privée 
   fournisseur** : le propriétaire le fixe lui-même, dans son propre compte.
 - La détection d'un retour en arrière vaut jusqu'à la dernière publication hors du poste, pas au-delà. Un support
   amovible laissé branché, ou réinscriptible par le poste, n'est pas un témoin indépendant.
-- Une IA payante en continu exige un témoin joignable au moins toutes les 26 heures.
-- Le plafond du fournisseur est attesté, pas mesuré. S'il est retiré après la signature, le système ne le voit pas.
+- Les plafonds du fournisseur sont attestés, pas mesurés. S'ils sont relevés ou retirés après la signature, le système ne le
+  voit pas. La perte maximale restante est au § 9.
 
 ## Faisabilité, vérifiée dans le code le 2026-12-13
 
@@ -456,7 +387,6 @@ Clés éphémères seulement, jamais celle du propriétaire ni une clé privée 
 | Nom `ModelSpendAuthorization` | Il est **déjà pris** par la classe qui lit le fichier de la phase 1 (`models_gateway/caps.py`) | Renommer cette classe lors de la mise en œuvre, sans changer le fichier |
 | Plafond du fournisseur | Ni son existence ni son caractère bloquant ne sont vérifiés ici : aucun contact avec le fournisseur | Le propriétaire le constate dans son compte. Sans plafond bloquant, **aucune autorisation positive** |
 | Identifiant du serveur PostgreSQL | Lecture par un rôle sans privilège non vérifiée | À prouver sur base jetable ; sinon, fonction `SECURITY DEFINER` dédiée |
-| IA payante en continu | Impossible avec un support amovible débranché | Essais surveillés d'abord ; dépôt distant avant tout usage continu |
 
 Aucun obstacle de principe. Les trois points qui demandent un geste du propriétaire sont l'appareil, le support et le
 plafond du fournisseur.
@@ -479,17 +409,34 @@ plafond du fournisseur.
 | Clé dédiée, hors du poste et du VPS | § 1, § 8 | VPS ajouté ; appareil désigné par écrit avant création |
 | Support indépendant, amovible au départ | § 5 | Nouveau : effet du débranchement, protection en écriture, aucune promesse à distance |
 | 7 jours d'abord, 30 au plus | § 3 | Nouveau : règle imposée à l'inscription, pas seulement conseillée |
-| Plafond du fournisseur préalable | § 2 | Nouveau : champs signés obligatoires ; absent ou non bloquant, refus |
+| Plafond du fournisseur préalable | § 2, § 9 | Nouveau : champs signés obligatoires ; absent ou non bloquant, refus |
 | `owner-2026` coupe seulement | § 1, § 6 | Aucun |
 | Révocation monotone, hors de la base, liée à l'installation | § 5, § 6 | Support lié à l'installation. **Différence voulue** : révoquer une clé entière vaut pour toutes les installations, ce qui est plus strict |
 | Contrôle du zéro avant chaque appel | § 7 | Aucun |
 | Cache de 15 minutes sous conditions | § 7 | Nouveau : liste fermée des conditions |
 
+## Révision du 2026-12-14 : ce qui était déjà écrit, ce qui change
+
+| Point demandé | Avant (`e169a40`) | Maintenant |
+| --- | --- | --- |
+| Aucune autorisation sur deux mois civils | Absent | **Nouveau** : § 3, pour toute autorisation |
+| Expiration du crédit et remise à zéro du plafond distinguées | Absent | **Nouveau** : § 9 |
+| Plafond réellement bloquant | Simple attestation d'un plafond « bloquant » | **Changé** : refus constaté sur les deux niveaux, § 2 |
+| Perte maximale chiffrée | « Ce plafond », sans détail | **Changé** : § 9, appels en vol, copies et clé volée compris |
+| Recharge automatique coupée | Absent | **Nouveau** : champ obligatoire, § 2 |
+| Clé `aispend` hors du poste et du VPS, `owner` coupe seulement | Présent | Inchangé, § 1 et 6 |
+| 7 jours d'abord, 30 ensuite, sans renouvellement | Présent | Inchangé, § 3 ; borné en plus par la fin du mois |
+| Témoin indépendant protégé en écriture, publication quotidienne, arrêt à 26 h | Présent | Inchangé, § 5 |
+| Zéro avant chaque appel, contrôle complet en 15 minutes au plus, révocation globale | Présent | Inchangé, § 6 et 7 ; réservation en une seule opération précisée |
+| Clé retirée ou révoquée | Retrait du fichier de clé | **Changé** : renvoi au projet sur les clés |
+| Fonctionnement 24 heures sur 24 | Dans ce texte | **Sorti** : `projet-temoin-continu-ia.md` |
+
 ## À valider par le propriétaire
 
-1. Le texte ci-dessus, y compris la différence voulue sur la révocation d'une clé entière.
-2. La solution continue, avant tout usage 24 heures sur 24. Le premier mode est accepté dans son principe seulement.
+1. Le texte ci-dessus, premier mode seulement, y compris la révocation d'une clé entière pour toutes les installations.
+2. Les deux durées proposées pour les constats : 7 jours pour le relevé, 90 jours pour le refus.
 3. Le passage à la mise en œuvre des contrats, qui serait un accord distinct.
 
-Restent à désigner, **plus tard et seulement si une dépense est envisagée** : l'appareil de signature, le support, et le
-plafond constaté chez le fournisseur. Aucune clé, aucun crédit et aucun appel ne sont demandés ici.
+Restent à faire par le propriétaire, **plus tard et seulement si une dépense est envisagée** : désigner l'appareil de
+signature et le support, régler les deux plafonds, couper la recharge, constater les deux refus. Aucune clé, aucun crédit et
+aucun appel ne sont demandés ici.
