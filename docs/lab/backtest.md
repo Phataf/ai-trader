@@ -63,7 +63,7 @@ L'ordre des prix dans une barre est inconnu (H-BT-05). Les règles choisissent t
   exécuté à l'ouverture, peut atteindre les deux (le stop d'abord).
 - Écart d'ouverture au-delà du stop : exécution à l'ouverture, moins le glissement.
 - Ordre limite : exécuté seulement si le cours le **dépasse** d'au moins un pas de cotation, spread compris
-  (H-XM-LIMIT-FILL). Un ordre seulement touché reste en attente : d'autres étaient peut-être servis avant lui. Un pas
+  (H-XM-LIMIT-TICK). Un ordre seulement touché reste en attente : d'autres étaient peut-être servis avant lui. Un pas
   est un minimum prudent, pas une mesure. Avant le 2026-12-14, un simple contact suffisait : aucun résultat persistant
   n'en dépend. La règle est écrite dans chaque résultat concerné (`limit_orders`). Le numéro du moteur ne change pas
   ici, car `1.1.0` et `1.2.0` sont déjà attribués au jour du serveur et les stratégies au marché se rejouent à
@@ -212,7 +212,7 @@ caractéristique d'un type de compte n'est supposée.
 | H-BT-05 | Ordre des prix dans une barre inconnu : règles prudentes du § 4 | stops, objectifs, ordres en attente |
 | H-BT-06 | Unités agrégées alignées sur l'époque UTC, journée de 0 h à 24 h UTC (le jour du serveur XM peut différer) | barres des unités plus longues |
 | H-BT-07 | La dernière mesure XM_DEMO des coûts, ou la déclaration vérifiable de son absence, est fournie par l'appelant (`xm_measurements`, `xm_measurement_absences`) ; le silence est refusé. Le laboratoire n'a pas encore de lecteur des mesures du chantier 1 (port `MeasuredCostsReadPort` prévu). Leurs empreintes entrent dans la configuration de reproductibilité | prudence des hypothèses d'exécution ; résultat `UNVERIFIED` exploratoire |
-| H-XM-LIMIT-FILL | Un ordre limite dépassé d'un pas de cotation est exécuté en entier | part exécutée des ordres limite ; à mesurer en démo |
+| H-XM-LIMIT-TICK | Un ordre limite dépassé d'un pas de cotation est exécuté en entier | part exécutée des ordres limite ; à mesurer en démo |
 
 Elles valent pour les tests techniques. Les réponses XM (spread par barre, jour du serveur, passage de jour) iront
 dans `docs/runbook/xm-facts.md` quand le chantier 1 les mesurera.

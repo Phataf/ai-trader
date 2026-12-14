@@ -17,7 +17,7 @@ Règles d'exécution (prudentes, H-BT-05 : l'ordre des prix dans une barre est i
 - stop et objectif touchés dans la même barre : le stop d'abord ; un ordre en attente exécuté dans la barre peut y
   être stoppé, jamais y atteindre son objectif ; un écart d'ouverture au-delà du stop s'exécute à l'ouverture ;
 - ordre limite exécuté seulement si le cours le dépasse d'au moins un pas de cotation, spread compris : le toucher ne
-  prouve pas une exécution (H-XM-LIMIT-FILL) ;
+  prouve pas une exécution (H-XM-LIMIT-TICK) ;
 - ordres limite et objectifs au prix demandé, sans amélioration ; ordres au marché, ordres stop et stops serveur avec
   glissement défavorable ;
 - volume calculé à l'exécution sur le capital de dimensionnement (risque fixe, plafonné), arrondi vers le bas au pas,
