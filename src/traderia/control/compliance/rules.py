@@ -69,6 +69,7 @@ PRACTICE_GUARDS: Final = {
     "martingale": "structurel : le dimensionnement ne relève jamais le risque après une perte (AC1-33) ; "
     "risk.ledger.loss_pause",
     "averaging_down": RULE_AVERAGING_DOWN,
+    "same_account_hedging": RULE_SAME_ACCOUNT_HEDGING,
 }
 
 # Hypothèse nommée (docs/runbook/xm-facts.md) : un niveau de stop nul signifie un niveau flottant ; la distance
