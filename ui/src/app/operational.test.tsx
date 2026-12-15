@@ -223,6 +223,7 @@ describe("operational overview", () => {
   it("shows a stale balance with its value, its provenance and the configured threshold, never zero", async () => {
     const base = accounts();
     const [a] = base.accounts;
+    if (a === undefined) throw new Error("fixture without account");
     serve({
       ...healthy(),
       accounts: {
