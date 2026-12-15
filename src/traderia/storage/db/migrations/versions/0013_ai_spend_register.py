@@ -41,8 +41,8 @@ from alembic import op
 
 from traderia.storage.db import roles as r
 
-revision = "0012"
-down_revision = "0011"
+revision = "0013"
+down_revision = "0012"
 branch_labels = None
 depends_on = None
 
