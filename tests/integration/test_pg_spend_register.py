@@ -672,13 +672,15 @@ def test_closing_ends_every_session_of_the_writer_and_its_login(db: PgTestDataba
             connection.execute(text("SELECT 1"))  # session terminée par la fermeture
     with db.engine.connect() as admin:
         attributes = admin.execute(
-            text("SELECT rolcanlogin, rolpassword IS NULL, rolvaliduntil FROM pg_authid WHERE rolname = :n"),
+            text(
+                "SELECT rolcanlogin, rolpassword IS NULL, rolvaliduntil = '-infinity' FROM pg_authid WHERE rolname = :n"
+            ),
             {"n": WRITER},
         ).one()
         sessions = admin.execute(
             text("SELECT count(*) FROM pg_stat_activity WHERE usename = :n"), {"n": WRITER}
         ).scalar_one()
-    assert attributes[0] is False and attributes[1] is True and attributes[2] is not None
+    assert attributes[0] is False and attributes[1] is True and attributes[2] is True
     assert sessions == 0
     with pytest.raises(DBAPIError), _writer_login(db).connect():
         pass  # plus aucune connexion possible
