@@ -1,8 +1,33 @@
 # Prochaines étapes
 
-**Mis à jour le 2026-12-15 vers 18:15 UTC** (prompt V19-r1). À lire après `docs/PROGRESS.md`. La version du 2026-12-08
+**Mis à jour le 2026-12-15 vers 21:25 UTC** (prompt V20-r1). À lire après `docs/PROGRESS.md`. La version du 2026-12-08
 (procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la procédure
 du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
+
+## Mise à jour V20-r1 (2026-12-15, vers 21:25 UTC) — prime sur les sections suivantes
+
+`main` = `449887ab5ff1b6c7ee4b26c56cb8110f38ed0628`, tête Alembic `0012`, aucune PR ouverte au relevé de 21:14 UTC.
+
+Objectifs du cycle, dans l'ordre du propriétaire : première observation effective du compte A ; intégrations déjà
+autorisées ; premiers résultats PostgreSQL structurels ; confidentialité et premier solde sécurisé ; préparation de la
+surveillance du marché ; journal durable et témoin ; chemin le plus court vers le premier ordre technique en démo. Le
+trader A se met en service progressivement, sans attendre B et C.
+
+| Priorité | Action | Qui | État |
+| --- | --- | --- | --- |
+| P0 | Première observation du compte A (D11, option A) | le propriétaire, accompagné par la coordination | Accordée ; terminal portable et `config/demo/accounts.yaml` à préparer par le propriétaire ; une exécution, 5 minutes au plus ; puis `xm-facts.md` par une PR de documentation |
+| P0 | Complément de preuve D12 | chantier 4 | PR ciblée (tests seuls) ; dix cas nouveaux exécutés sur `tia-pg-structure` puis en CI |
+| P0 | Tests PostgreSQL structurels (D14) | coordination (créneaux) | Registre des dépenses, garde du Lab, journal des lectures |
+| P1 | File de publication | chantiers 1, 2, 4 | `lot1/pr-preparation-envoi`, garde du Lab (`0013`), `lot1/pr-contextes`, `lot1/pr-service-parcours`, audit, indépendance, `lot1/reprise-n4-n10` (D4), confidentialité |
+| P1 | Erratum ciblé du n°6 (D9) | chantier 1 | Cinq points ; à présenter ; aucun code normatif avant l'accord |
+| P1 | Premier solde sécurisé | chantiers 1 (lecture) et 4 (conservation, affichage) | Code hors ligne ; toute lecture réelle demande une autorisation de catégorie 3 |
+| P1 | Données XM pour le laboratoire | chantiers 1 (lecture, collecte) et 2 (import `snapshot_xm_demo`, note des droits) | Code hors ligne, EURUSD d'abord ; chaque collecte effective : demande de catégorie 3 |
+| P2 | Sauvegarde (V13-f) | coordination | Plan v3.2 : restauration depuis le seul support externe ; attend D2 |
+| P2 | Mesure de l'horloge de Windows | coordination | Attend D3 |
+
+Interdits rappelés : aucun push d'un SHA non accordé ; aucune suppression (moratoire, `gc.auto 0`) ; aucune référence
+de conservation poussée ; aucune connexion à un compte, aucun `order_check`, aucun ordre ; Docker : seulement
+`tia-pg-structure` ; budget d'API 0 USD ; réel verrouillé.
 
 ## Point d'arrêt : décisions du propriétaire
 
