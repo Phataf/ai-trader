@@ -1,4 +1,4 @@
-"""Droits réduits de ``tia_ui`` (migration 0015 provisoire) : ce qui se prouve sans base.
+"""Droits réduits de ``tia_ui`` (migration 0012) : ce qui se prouve sans base.
 
 - Les montants que la vue ``tia.account_snapshot_latest`` accepte couvrent ce que la collecte écrit : la forme
   canonique n'a jamais d'exposant, même pour une marge nulle.

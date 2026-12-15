@@ -1,7 +1,7 @@
 # Proposition : droits de `tia_ui` réduits aux dix objets lus
 
 **Statut : acceptée dans son principe par la coordination le 2026-12-13, avec quatre corrections (§ 0). Migration
-écrite en local (`0015_ui_least_privilege.py`, numéro provisoire) et éprouvée le 2026-12-13 sur bases jetables
+écrite en local (`0015_ui_least_privilege.py`, numéro provisoire, devenu `0012` le 2026-12-15) et éprouvée le 2026-12-13 sur bases jetables
 seulement : 305 tests ciblés passés à `962b65e`. Jamais appliquée à `traderia_dev`. La vue du registre (§ 0 bis) a été
 ajoutée ensuite et n'a pas encore tourné sur PostgreSQL.** Rebasée le 2026-12-15 sur `main` `2fd5edc` (tête `0011`),
 avec la garde de descente du § 3.4 : **aucun test PostgreSQL n'a tourné sur cette version** ; la preuve attendue est la
@@ -70,7 +70,7 @@ de l'attribuer.
 
 **`loss_budget_journal` et `checkpoint_log` : même traitement possible tout de suite.** Leurs formes sont fermées (deux
 types d'enregistrement pour l'un, six champs pour l'autre) et sans texte libre. Je propose de les joindre à la migration
-de l'étape 3, pour ne pas rouvrir la `0015` après sa revue.
+de l'étape 3, pour ne pas rouvrir la `0012` après sa revue.
 
 **En attendant**, le risque est borné : l'API ne renvoie jamais un corps, aucun écran n'en lit, `tia_ui` ne sert qu'à
 cette API en boucle locale, et l'écriture masque les clés sensibles connues.
@@ -121,8 +121,8 @@ Depuis le 2026-12-13, la vue du § 0 bis retient ce document même s'il entrait 
 
 ## 3. DDL
 
-Numéro : **la tête réelle de `main` + 1 à l'atterrissage**, dans l'ordre fixé par la coordination. `0015` est
-provisoire ; parent actuel : `0011`, tête de `main` au 2026-12-15.
+Numéro : **`0012`**, réservé par la coordination le 2026-12-15 (tête réelle de `main` + 1). Le numéro `0015` était
+provisoire ; parent : `0011`, tête de `main` au 2026-12-15.
 
 ### 3.1 Constantes (`roles.py`, ajoutées à la fin ; les précédentes restent figées)
 

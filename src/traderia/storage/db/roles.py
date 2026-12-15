@@ -436,7 +436,7 @@ SOURCES_ROLE_ATTRIBUTES: Final = "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICAT
 SOURCE_ITEM_BODY_MAX_CHARS: Final = 100_000  # égal à core.contracts.sources.ItemText (test)
 SOURCE_ITEM_BODY_MAX_BYTES: Final = 400_000  # 4 octets au plus par caractère UTF-8 : écrit pour borner le stockage
 
-# --- droits de l'interface réduits aux dix objets lus (migration 0015 provisoire, chantier 4) ----------------------
+# --- droits de l'interface réduits aux dix objets lus (migration 0012, chantier 4) -------------------------------
 # Décision du propriétaire du 2026-12-12 ; DDL acceptée par la coordination (docs/ui/proposition-droits-tia-ui.md).
 # Constantes propres à cette migration. ``select_roles``, ``lab_select_roles``, ``MODEL_READERS`` et
 # ``MODEL_FUNCTION_GRANTS`` citent encore ``tia_ui`` : les migrations précédentes les lisent, elles restent figées. À la
@@ -575,7 +575,7 @@ UI_ROLE_SETTINGS: Final[Mapping[str, str]] = {
     "idle_in_transaction_session_timeout": "30s",
 }
 # Tables qui portent le numéro ou le serveur du compte (inventaire : ``tests/unit/test_account_identity_tables.py``).
-# La descente de la 0015 les verrouille dans cet ordre, puis refuse dès que l'une contient une ligne ; elle ne rend
+# La descente de la 0012 les verrouille dans cet ordre, puis refuse dès que l'une contient une ligne ; elle ne rend
 # jamais à ``tia_ui`` la lecture brute de ces tables. La migration du chantier 1 qui en retire les autres rôles
 # prend les mêmes verrous dans le même ordre : un ordre commun évite un blocage mutuel.
 UI_IDENTITY_TABLES: Final[tuple[str, ...]] = (

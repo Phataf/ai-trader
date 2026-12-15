@@ -1,4 +1,4 @@
-"""Droits de ``tia_ui`` à la tête : exactement les dix objets lus par l'API (migration 0015 provisoire).
+"""Droits de ``tia_ui`` à la tête : exactement les dix objets lus par l'API (migration 0012).
 
 Le premier test compare **tous** les droits effectifs du catalogue à ``roles.UI_COLUMN_GRANTS`` et
 ``roles.UI_VIEW_COLUMNS``, sans reprendre la requête de la migration. Il remplace, pour ``tia_ui`` seulement, les
@@ -48,7 +48,7 @@ from traderia.storage.db.streams import PgChainedStream
 pytestmark = pytest.mark.integration
 
 NOW = datetime(2026, 12, 13, 9, 0, tzinfo=UTC)
-REVISION, PREVIOUS = "0015", "0011"
+REVISION, PREVIOUS = "0012", "0011"
 MANDATES = "control.mandates"
 TABLES = (
     *(f"tia.{t}" for t in (*r.ALL_TABLES, "environment", *r.MODEL_TABLES, *r.BUDGET_TABLES)),

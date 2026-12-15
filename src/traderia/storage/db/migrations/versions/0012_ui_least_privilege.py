@@ -31,7 +31,7 @@ DDL acceptée par la coordination, docs/ui/proposition-droits-tia-ui.md).
   tables : elle ne rend jamais l'accès brut au numéro ni au serveur. Sur une base persistante, accord du propriétaire
   requis.
 
-Revision ID: 0015 (provisoire : numéro et ``down_revision`` fixés sur la tête réelle de main à l'arrivée)
+Revision ID: 0012 (numéro réservé par la coordination le 2026-12-15 : tête de main + 1)
 Revises: 0011
 """
 
@@ -41,7 +41,7 @@ from alembic import op
 
 from traderia.storage.db import roles as r
 
-revision = "0015"
+revision = "0012"
 down_revision = "0011"
 branch_labels = None
 depends_on = None
