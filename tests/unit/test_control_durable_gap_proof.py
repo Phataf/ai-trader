@@ -393,8 +393,8 @@ def test_no_proof_ever_lifts_a_blocking() -> None:
 # --- Perte constatée et borne conservatrice (V20-r1) ----------------------------------------------------------------
 #
 # La borne n'est pas une perte : c'est une borne conservatrice. Le double compte d'une position fermée dans la minute
-# (son latent et sa sortie) n'est jamais présenté comme une perte financière réelle ; la perte constatée vient des seules
-# transactions relues. Le verrou reste posé sur la borne : son comportement prudent ne change pas.
+# (son latent et sa sortie) n'est jamais présenté comme une perte financière réelle ; la perte constatée vient des
+# seules transactions relues. Le verrou reste posé sur la borne : son comportement prudent ne change pas.
 
 
 def _closed_in_minute(exit_amount: str) -> GapEvidence:
@@ -416,6 +416,7 @@ def test_a_lock_caused_only_by_the_double_count_says_conservative_bound_and_stil
     proof = prove_gap(_closed_in_minute("-1.35"), limits)
     assert proof.status is GapStatus.LIMIT_TOUCHED and proof.loss_lock_at == M0  # comportement prudent inchangé
     assert proof.lock_basis is LossLockBasis.CONSERVATIVE_BOUND
+    assert proof.realized_result is not None
     assert D(100) + proof.realized_result > D("97.50")  # aucune perte réelle n'atteint la limite
 
 

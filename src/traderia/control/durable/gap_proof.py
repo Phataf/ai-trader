@@ -14,7 +14,10 @@ peut pas être plus favorable que la réalité :
   texte n° 6) n'entre jamais dans la borne ; une correction favorable compte zéro.
 
 Une position fermée pendant une minute y compte deux fois (son latent et sa sortie) : la borne en est plus basse, jamais
-plus haute. C'est le choix prudent.
+plus haute. C'est le choix prudent, et il s'appelle **borne conservatrice** (``conservative_minutes``) : il n'est jamais
+présenté comme une perte financière réelle. La **perte constatée** (``realized_result``) vient des seules transactions
+relues, hors capital, chacune une fois. ``lock_basis`` dit si la limite touchée l'est par la perte constatée ou par la
+seule borne conservatrice ; le verrou est posé dans les deux cas (V20-r1 : comportement prudent inchangé sans accord).
 
 **Donnée insuffisante : jamais concluante** (liste du § 3). Le résultat ne porte alors aucune borne, pour qu'aucun
 appelant ne puisse s'en servir.
@@ -98,6 +101,13 @@ class GapReason(StrEnum):
     PENDING_ORDER_UNKNOWN = "PENDING_ORDER_UNKNOWN"
     FILL_WITHOUT_POSITION = "FILL_WITHOUT_POSITION"
     OUTCOME_UNKNOWN = "OUTCOME_UNKNOWN"  # commande d'issue inconnue
+
+
+class LossLockBasis(StrEnum):
+    """Ce qui atteint la limite touchée. Le verrou est le même dans les deux cas (V20-r1 : comportement inchangé)."""
+
+    REALIZED_LOSS = "REALIZED_LOSS"  # la perte constatée par les transactions relues atteint la limite à elle seule
+    CONSERVATIVE_BOUND = "CONSERVATIVE_BOUND"  # seule la borne conservatrice l'atteint : jamais une perte réelle
 
 
 class GapStatus(StrEnum):
@@ -215,16 +225,26 @@ class LimitFloor:
 class GapProof:
     status: GapStatus
     reasons: tuple[GapReason, ...]
-    worst_bound: Decimal | None
+    worst_bound: Decimal | None  # borne conservatrice de l'équité, jamais une perte financière réelle
     worst_minute: datetime | None
     touched_limits: tuple[str, ...]
     loss_lock_at: datetime | None
     proof_sha256: str
+    realized_result: Decimal | None = None  # perte ou gain constaté : transactions relues hors capital, une fois
+    conservative_minutes: tuple[datetime, ...] = ()  # minutes où une position fermée compte deux fois
+    lock_basis: LossLockBasis | None = None  # None : aucune limite touchée
 
     @property
     def lifts_blocking(self) -> bool:
         """Toujours faux : aucune preuve ne lève un blocage (texte séparé, décision signée distincte, non codés)."""
         return False
+
+
+@dataclass(frozen=True, slots=True)
+class _Facts:
+    realized: Decimal | None
+    doubled: tuple[datetime, ...]
+    basis: LossLockBasis | None
 
 
 def prove_gap(evidence: GapEvidence, limits: Iterable[LimitFloor]) -> GapProof:
@@ -233,13 +253,14 @@ def prove_gap(evidence: GapEvidence, limits: Iterable[LimitFloor]) -> GapProof:
     reasons: list[GapReason] = []
     deals = _sorted_deals(evidence.deals_first_read)
     bounds: list[tuple[datetime, Decimal]] = []
+    doubled: list[datetime] = []
     if _window_is_valid(evidence.window):
         reasons.extend(_check_reads(evidence))
         reasons.extend(_check_deals(evidence, deals))
         reasons.extend(_check_orders(evidence))
         prices, price_reasons = _index_prices(evidence)
         reasons.extend(price_reasons)
-        bounds, bound_reasons = _minute_bounds(evidence, deals, prices)
+        bounds, bound_reasons, doubled = _minute_bounds(evidence, deals, prices)
         reasons.extend(bound_reasons)
     else:
         reasons.append(GapReason.INVALID_WINDOW)
@@ -249,7 +270,11 @@ def prove_gap(evidence: GapEvidence, limits: Iterable[LimitFloor]) -> GapProof:
     worst_minute, worst = min(bounds, key=lambda item: (item[1], item[0]))
     touched = tuple(limit.name for limit in limits if worst <= limit.equity_floor)
     status = GapStatus.LIMIT_TOUCHED if touched else GapStatus.WITHIN_LIMITS
-    return _result(evidence, limits, status, (), (worst_minute, worst, touched))
+    realized = _realized_result(evidence, deals)
+    basis = _lock_basis(evidence, limits, touched, realized)
+    return _result(
+        evidence, limits, status, (), (worst_minute, worst, touched), facts=_Facts(realized, tuple(doubled), basis)
+    )
 
 
 # --- Contrôles de la donnée ------------------------------------------------------------------------------------------
@@ -348,11 +373,12 @@ def _realized(deal: GapDeal) -> Decimal:
 
 def _minute_bounds(
     evidence: GapEvidence, deals: tuple[GapDeal, ...], prices: Mapping[tuple[str, datetime], MinutePrice]
-) -> tuple[list[tuple[datetime, Decimal]], list[GapReason]]:
+) -> tuple[list[tuple[datetime, Decimal]], list[GapReason], list[datetime]]:
     reasons: list[GapReason] = []
     rates = {(rate.symbol, rate.minute): rate.highest_rate for rate in evidence.conversions}
     previous: dict[int, Decimal] = {}
     bounds: list[tuple[datetime, Decimal]] = []
+    doubled: list[datetime] = []
     for minute in _minutes(evidence.window):
         end = minute + _MINUTE
         bound = evidence.balance_start
@@ -373,8 +399,33 @@ def _minute_bounds(
             assert worst is not None  # noqa: S101 - aucune raison : la valeur est connue
             previous[position.ticket] = worst
             bound += worst
+            if position.held_until is not None and minute <= position.held_until < end and minute not in doubled:
+                doubled.append(minute)  # latent et sortie de la même minute : borne conservatrice
         bounds.append((minute, bound))
-    return bounds, reasons
+    return bounds, reasons, doubled
+
+
+def _realized_result(evidence: GapEvidence, deals: tuple[GapDeal, ...]) -> Decimal:
+    """Perte ou gain constaté pendant le trou : les transactions relues, hors mouvements de capital, chacune une fois,
+    avec leur signe. Ce n'est pas la borne : aucun latent, aucun double compte."""
+    return sum(
+        (
+            deal.amount
+            for deal in deals
+            if deal.nature not in _OUTSIDE_BOUND and evidence.window.started_at <= deal.broker_time
+        ),
+        _ZERO,
+    )
+
+
+def _lock_basis(
+    evidence: GapEvidence, limits: tuple[LimitFloor, ...], touched: tuple[str, ...], realized: Decimal
+) -> LossLockBasis | None:
+    if not touched:
+        return None
+    floors = [limit.equity_floor for limit in limits if limit.name in touched]
+    reached = any(evidence.balance_start + realized <= floor for floor in floors)
+    return LossLockBasis.REALIZED_LOSS if reached else LossLockBasis.CONSERVATIVE_BOUND
 
 
 def _position_worst(
@@ -447,8 +498,11 @@ def _result(
     status: GapStatus,
     reasons: tuple[GapReason, ...],
     found: tuple[datetime, Decimal, tuple[str, ...]] | None,
+    *,
+    facts: _Facts | None = None,
 ) -> GapProof:
     worst_minute, worst, touched = found if found is not None else (None, None, ())
+    facts = facts or _Facts(None, (), None)
     lock_at = worst_minute if status is GapStatus.LIMIT_TOUCHED else None
     body = {
         "evidence": _plain(_canonical_evidence(evidence)),
@@ -458,6 +512,9 @@ def _result(
         "worst_bound": worst,
         "worst_minute": worst_minute,
         "touched_limits": list(touched),
+        "realized_result": facts.realized,
+        "conservative_minutes": list(facts.doubled),
+        "lock_basis": facts.basis.value if facts.basis else None,
     }
     return GapProof(
         status=status,
@@ -467,6 +524,9 @@ def _result(
         touched_limits=touched,
         loss_lock_at=lock_at,
         proof_sha256=sha256_hex(canonical_json(body)),
+        realized_result=facts.realized,
+        conservative_minutes=facts.doubled,
+        lock_basis=facts.basis,
     )
 
 
