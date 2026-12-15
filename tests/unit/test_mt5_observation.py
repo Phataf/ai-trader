@@ -1,4 +1,4 @@
-"""Mode observation du compte de démo A (projet, non approuvé) : preuves hors ligne sur le module simulé. Aucun
+"""Mode observation du compte de démo A (texte n° 2, approuvé avec 2-a) : preuves hors ligne sur le module simulé. Aucun
 terminal, aucune connexion. Ce que ces tests ne prouvent pas : que le vrai terminal refuse un ordre quand l'option
 « API Python » y est désactivée."""
 
