@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterator
+import threading
+import time
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -20,15 +22,19 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from sqlalchemy import Engine, event, text
 from sqlalchemy.exc import DBAPIError
+from structlog.testing import capture_logs
 
 from tests.factories import NOW as FACTORY_NOW
-from tests.factories import account, mandate
+from tests.factories import account, command, management, mandate, symbol_spec
 from tests.pg_support import PgTestDatabase
 from traderia.api import read as api_read
 from traderia.api.accounts import DeclaredAccounts
 from traderia.api.schemas import Availability, ChainState
 from traderia.api.views import Assembler
 from traderia.control.registry import mandate_registry
+from traderia.core.contracts.base import ContractModel
+from traderia.core.contracts.enums import DataOrigin, DealEntry, DealKind, DealReason, ExecutionOrigin, TradingMode
+from traderia.core.contracts.journal import DealRecord
 from traderia.core.ports import FixedClock
 from traderia.core.provenance import EnvironmentKind
 from traderia.core.signing import seal
@@ -50,6 +56,9 @@ TABLES = (
 )
 RESTRICTED = {f"tia.{t}" for t in r.UI_COLUMN_GRANTS}
 NULLABLE = r.UI_SNAPSHOT_COLUMNS[3:]  # champs tirés de la charge ; les trois premiers viennent des colonnes
+# Identité témoin, fictive : elle ne doit traverser ni une vue, ni une réponse, ni un message, ni un journal.
+WITNESS_LOGIN, WITNESS_SERVER = 87654321, "Fictif-Serveur 7"
+WITNESSES = (str(WITNESS_LOGIN), "Fictif-Serveur")
 
 
 @pytest.fixture(scope="module")
@@ -430,7 +439,7 @@ def test_the_base_refuses_anything_but_a_hash_even_without_triggers(
 def test_the_api_reads_its_four_responses_and_detects_a_broken_chain(pg_db: PgTestDatabase) -> None:
     with pg_db.child(kind=EnvironmentKind.SIMULATION) as base:
         ui = base.as_role(r.UI_ROLE)
-        snapshot = account(captured_at=NOW, server_time=NOW)
+        snapshot = account(captured_at=NOW, server_time=NOW, login=WITNESS_LOGIN, server=WITNESS_SERVER)
         assert check_startup(ui, snapshot.data_origin) is EnvironmentKind.SIMULATION
         ContractStore(base.as_role("tia_exec")).put(snapshot)
         stream = PgChainedStream(base.as_role("tia_control"), "audit_events", "control.test")
@@ -439,11 +448,16 @@ def test_the_api_reads_its_four_responses_and_detects_a_broken_chain(pg_db: PgTe
         api = Assembler(
             api_read.PgReadRepository(ui), FixedClock(NOW), lambda: DeclaredAccounts(Availability.NOT_DEPLOYED)
         )
-        assert api.environment().meta.database is Availability.AVAILABLE
-        assert api.services().meta.database is Availability.AVAILABLE
-        (seen,) = api.accounts().accounts
+        with capture_logs() as logs:
+            responses = (api.environment(), api.services(), api.integrity(), api.accounts())
+        assert responses[0].meta.database is Availability.AVAILABLE
+        assert responses[1].meta.database is Availability.AVAILABLE
+        (seen,) = responses[3].accounts
         assert seen.snapshot.availability is Availability.AVAILABLE
         assert seen.snapshot.margin == "0"
+        written = " ".join([*(response.model_dump_json() for response in responses), repr(logs)])
+        for hidden in WITNESSES:
+            assert hidden not in written
 
         def state() -> ChainState | None:
             (chain,) = [c for c in api.integrity().chains if c.stream == "control.test"]
@@ -485,19 +499,143 @@ def test_an_append_during_the_read_is_never_a_broken_chain(pg_db: PgTestDatabase
 # --- 6. migration ---------------------------------------------------------------------------------------------------
 
 
-def test_down_restores_the_previous_rights_and_up_reduces_them_again(pg_db: PgTestDatabase) -> None:
+_IDENTITY_PREFIXES = tuple(f"tia.{table}{sep}" for table in r.UI_IDENTITY_TABLES for sep in (".", ":"))
+
+
+def without_identity_tables(rights: dict[str, set[str]]) -> dict[str, set[str]]:
+    return {kind: {x for x in values if not x.startswith(_IDENTITY_PREFIXES)} for kind, values in rights.items()}
+
+
+def identity_rights(rights: dict[str, set[str]]) -> set[str]:
+    return {x for values in rights.values() for x in values if x.startswith(_IDENTITY_PREFIXES)}
+
+
+def test_down_restores_the_previous_rights_except_the_identity_tables(pg_db: PgTestDatabase) -> None:
+    """Tables vides : la descente passe, mais ne rend jamais la lecture brute du numéro ni du serveur."""
     with pg_db.scratch() as engine:
         migrate.upgrade(engine, PREVIOUS, environment_kind=EnvironmentKind.SIMULATION)
         before = effective_rights(engine)
         assert "tia.deals.login:SELECT" in before["columns"]  # l'écart que cette migration ferme
+        assert {f"tia.{table}:SELECT" for table in r.UI_IDENTITY_TABLES} <= before["tables"]
         migrate.upgrade(engine, REVISION)
         reduced = effective_rights(engine)
         assert reduced != before
         migrate.downgrade(engine, PREVIOUS)
-        assert effective_rights(engine) == before
+        after = effective_rights(engine)
+        assert after == without_identity_tables(before)
+        assert identity_rights(after) == set()
         assert role_settings(engine) == set()
         migrate.upgrade(engine, REVISION)
         assert effective_rights(engine) == reduced
+
+
+def _deal() -> DealRecord:
+    return DealRecord(
+        record_id=uuid4(),
+        recorded_at=NOW,
+        account_ref="xm-demo-a",
+        mode=TradingMode.DEMO,
+        login=WITNESS_LOGIN,
+        server=WITNESS_SERVER,
+        deal_ticket=1,
+        kind=DealKind.BALANCE,
+        kind_raw=2,
+        entry=DealEntry.NONE,
+        reason=DealReason.CLIENT,
+        reason_raw=0,
+        origin=ExecutionOrigin.MANUAL,
+        currency="USD",
+        executed_at=NOW,
+        time_msc=1,
+        data_origin=DataOrigin.SIMULATED,
+    )
+
+
+IDENTITY_ROWS: dict[str, Callable[[], ContractModel]] = {
+    "account_snapshots": lambda: account(login=WITNESS_LOGIN, server=WITNESS_SERVER),
+    "deals": _deal,
+    "order_commands": lambda: command(expected_login=WITNESS_LOGIN, expected_server=WITNESS_SERVER),
+    "management_commands": lambda: management(expected_login=WITNESS_LOGIN, expected_server=WITNESS_SERVER),
+    "symbol_specs": lambda: symbol_spec(server=WITNESS_SERVER),
+}
+
+
+def test_every_identity_table_has_a_witness_row() -> None:
+    assert tuple(IDENTITY_ROWS) == r.UI_IDENTITY_TABLES
+
+
+def put_identity_row(engine: Engine, table: str) -> None:
+    """Ligne témoin posée par l'administrateur, déclencheurs et clés étrangères suspendus : seule sa présence compte."""
+    with engine.begin() as connection:
+        connection.execute(text("SET LOCAL session_replication_role = replica"))
+        ContractStore(engine).put(IDENTITY_ROWS[table](), connection=connection)
+        assert connection.execute(text(f"SELECT count(*) FROM tia.{table}")).scalar_one() == 1  # noqa: S608
+
+
+@pytest.mark.parametrize("table", r.UI_IDENTITY_TABLES)
+def test_the_downgrade_refuses_while_a_table_holds_an_account_identity(pg_db: PgTestDatabase, table: str) -> None:
+    with pg_db.scratch() as engine:
+        migrate.upgrade(engine, REVISION, environment_kind=EnvironmentKind.SIMULATION)
+        reduced, settings = effective_rights(engine), role_settings(engine)
+        put_identity_row(engine, table)
+        with pytest.raises(DBAPIError) as caught:
+            migrate.downgrade(engine, PREVIOUS)
+        assert getattr(caught.value.orig, "sqlstate", None) == "55000"
+        message = str(caught.value.orig)
+        assert f"refusée : la table tia.{table} contient des lignes" in message
+        for hidden in WITNESSES:
+            assert hidden not in message
+        assert migrate.current_revision(engine) == REVISION
+        assert effective_rights(engine) == reduced  # rien n'a bougé
+        assert role_settings(engine) == settings
+
+
+def wait_for_a_lock_wait(engine: Engine, timeout_seconds: float = 20) -> bool:
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        with engine.connect() as connection:
+            waiting = connection.execute(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity "
+                    "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                )
+            ).scalar_one()
+        if waiting:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_an_insert_in_flight_makes_the_downgrade_wait_then_refuse(pg_db: PgTestDatabase) -> None:
+    """Une photographie non validée retient la descente sur son verrou ; validée, la descente la voit et refuse."""
+    with pg_db.scratch() as engine:
+        migrate.upgrade(engine, REVISION, environment_kind=EnvironmentKind.SIMULATION)
+        outcome: list[BaseException | None] = []
+
+        def downgrade() -> None:
+            try:
+                migrate.downgrade(engine, PREVIOUS)
+            except DBAPIError as error:
+                outcome.append(error)
+            else:
+                outcome.append(None)
+
+        with engine.connect() as writer:
+            transaction = writer.begin()
+            ContractStore(engine).put(IDENTITY_ROWS["account_snapshots"](), connection=writer)
+            worker = threading.Thread(target=downgrade)
+            worker.start()
+            try:
+                assert wait_for_a_lock_wait(engine)
+                assert not outcome  # la descente attend
+            finally:
+                transaction.commit()
+                worker.join(timeout=30)
+        assert not worker.is_alive()
+        (error,) = outcome
+        assert isinstance(error, DBAPIError)
+        assert "la table tia.account_snapshots contient des lignes" in str(error.orig)
+        assert migrate.current_revision(engine) == REVISION
 
 
 @pytest.mark.parametrize(
@@ -513,6 +651,10 @@ def test_down_restores_the_previous_rights_and_up_reduces_them_again(pg_db: PgTe
         ),
         ("GRANT EXECUTE ON FUNCTION tia.environment_kind() TO PUBLIC", "fonction tia.environment_kind()"),
         ("GRANT USAGE ON SCHEMA lab TO PUBLIC", "schéma lab"),
+        *(
+            (f"GRANT SELECT (payload_sha256) ON tia.{table} TO PUBLIC", f"lecture en trop tia.{table}.payload_sha256")
+            for table in r.UI_IDENTITY_TABLES
+        ),
     ],
 )
 def test_the_guard_cancels_the_migration_on_any_surviving_right(pg_db: PgTestDatabase, grant: str, named: str) -> None:

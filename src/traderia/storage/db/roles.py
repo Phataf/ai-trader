@@ -574,3 +574,14 @@ UI_ROLE_SETTINGS: Final[Mapping[str, str]] = {
     "statement_timeout": "10s",
     "idle_in_transaction_session_timeout": "30s",
 }
+# Tables qui portent le numéro ou le serveur du compte (inventaire : ``tests/unit/test_account_identity_tables.py``).
+# La descente de la 0015 les verrouille dans cet ordre, puis refuse dès que l'une contient une ligne ; elle ne rend
+# jamais à ``tia_ui`` la lecture brute de ces tables. La migration du chantier 1 qui en retire les autres rôles
+# prend les mêmes verrous dans le même ordre : un ordre commun évite un blocage mutuel.
+UI_IDENTITY_TABLES: Final[tuple[str, ...]] = (
+    "account_snapshots",
+    "deals",
+    "order_commands",
+    "management_commands",
+    "symbol_specs",
+)

@@ -24,8 +24,12 @@ DDL acceptée par la coordination, docs/ui/proposition-droits-tia-ui.md).
 - **Réglages du rôle** dans cette base seulement : transactions en lecture seule et délais (``UI_ROLE_SETTINGS``).
 - **Risque résiduel accepté** : ``body_json`` des trois autres journaux chaînés reste lisible en entier, sans quoi l'API
   ne pourrait plus recalculer les empreintes.
-- **Descente** : rend les droits de la révision précédente, donc rouvre les accès retirés. Sur une base persistante,
-  accord du propriétaire requis.
+- **Descente** : verrouille d'abord les cinq tables qui portent l'identité du compte (``roles.UI_IDENTITY_TABLES``,
+  ``SHARE``, dans cet ordre), puis **refuse** dès que l'une contient une ligne ; le message nomme la table, jamais son
+  contenu. Le verrou tient jusqu'à la fin de la transaction : aucune ligne ne peut arriver entre le contrôle et les
+  droits rendus. Sur des tables vides, elle rend les droits de la révision précédente **sauf** la lecture de ces cinq
+  tables : elle ne rend jamais l'accès brut au numéro ni au serveur. Sur une base persistante, accord du propriétaire
+  requis.
 
 Revision ID: 0015 (provisoire : numéro et ``down_revision`` fixés sur la tête réelle de main à l'arrivée)
 Revises: 0011
@@ -215,12 +219,31 @@ def upgrade() -> None:
     op.execute("RESET ROLE")
 
 
+_IDENTITY = ", ".join(f"'{table}'" for table in r.UI_IDENTITY_TABLES)
+
+# Lit chaque table sous le verrou pris juste avant ; ``EXISTS`` s'arrête à la première ligne. Le message nomme la table
+# seule : ni valeur, ni nombre de lignes.
+REFUSE_IF_IDENTITY_ROWS = f"""DO $$ DECLARE name text; found boolean; BEGIN
+    FOREACH name IN ARRAY ARRAY[{_IDENTITY}] LOOP
+        EXECUTE format('SELECT EXISTS (SELECT 1 FROM tia.%I)', name) INTO found;
+        IF found THEN
+            RAISE EXCEPTION 'descente de la migration {revision} refusée : la table tia.% contient des lignes', name
+                USING ERRCODE = 'object_not_in_prerequisite_state';
+        END IF;
+    END LOOP;
+END $$"""  # noqa: S608 - constantes du module roles
+
+
 def downgrade() -> None:
     op.execute(f"SET LOCAL ROLE {r.OWNER_ROLE}")
+    for table in r.UI_IDENTITY_TABLES:  # un verrou à la fois, dans l'ordre commun ; tenu jusqu'à la fin
+        op.execute(f"LOCK TABLE tia.{table} IN SHARE MODE")
+    op.execute(REFUSE_IF_IDENTITY_ROWS)  # avant tout changement de droits
     op.execute(f"DROP VIEW {VIEW}, {REGISTRY}")
     _revoke_everything()
     for table in (*r.ALL_TABLES, "environment", *r.MODEL_TABLES, r.QUEUE_SUMMARY_VIEW):
-        op.execute(f"GRANT SELECT ON tia.{table} TO {r.UI_ROLE}")
+        if table not in r.UI_IDENTITY_TABLES:  # jamais l'accès brut au numéro ni au serveur
+            op.execute(f"GRANT SELECT ON tia.{table} TO {r.UI_ROLE}")
     op.execute(f"GRANT USAGE ON SCHEMA lab TO {r.UI_ROLE}")
     for table in (*r.LAB_REGISTRY_TABLES, *r.LAB_VISIBILITY_TABLES):
         op.execute(f"GRANT SELECT ON lab.{table} TO {r.UI_ROLE}")
