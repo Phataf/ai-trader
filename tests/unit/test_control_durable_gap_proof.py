@@ -24,6 +24,7 @@ from traderia.control.durable.gap_proof import (
     GapStatus,
     GapWindow,
     LimitFloor,
+    LossLockBasis,
     MinutePrice,
     PendingOrder,
     PendingOutcome,
@@ -387,3 +388,70 @@ def test_no_proof_ever_lifts_a_blocking() -> None:
         _evidence(**_prices_pair(bids=("1.09", "1.08", "1.07"))),
     ):
         assert prove_gap(evidence, LIMITS).lifts_blocking is False
+
+
+# --- Perte constatée et borne conservatrice (V20-r1) ----------------------------------------------------------------
+#
+# La borne n'est pas une perte : c'est une borne conservatrice. Le double compte d'une position fermée dans la minute
+# (son latent et sa sortie) n'est jamais présenté comme une perte financière réelle ; la perte constatée vient des seules
+# transactions relues. Le verrou reste posé sur la borne : son comportement prudent ne change pas.
+
+
+def _closed_in_minute(exit_amount: str) -> GapEvidence:
+    closed = _buy(held_until=M0 + timedelta(seconds=40))
+    exit_deal = _deal(500, M0 + timedelta(seconds=40), exit_amount)
+    return _evidence(positions=(closed,), balance_end=D(100) + D(exit_amount), **_deals(exit_deal))
+
+
+def test_a_position_closed_in_the_minute_is_named_a_conservative_bound_not_a_loss() -> None:
+    proof = prove_gap(_closed_in_minute("-1.35"), LIMITS)
+    assert proof.conservative_minutes == (M0,)
+    assert proof.realized_result == D("-1.35")  # perte constatée : la sortie relue, comptée une fois
+    assert proof.worst_bound == D("100") - D("1.35") - D("1.35")  # borne conservatrice : comptée deux fois
+    assert proof.lock_basis is None  # aucune limite touchée
+
+
+def test_a_lock_caused_only_by_the_double_count_says_conservative_bound_and_still_locks() -> None:
+    limits = (LimitFloor(name="period", equity_floor=D("97.50")),)
+    proof = prove_gap(_closed_in_minute("-1.35"), limits)
+    assert proof.status is GapStatus.LIMIT_TOUCHED and proof.loss_lock_at == M0  # comportement prudent inchangé
+    assert proof.lock_basis is LossLockBasis.CONSERVATIVE_BOUND
+    assert D(100) + proof.realized_result > D("97.50")  # aucune perte réelle n'atteint la limite
+
+
+def test_a_lock_reached_by_the_realized_loss_itself_says_realized_loss() -> None:
+    proof = prove_gap(_closed_in_minute("-12.00"), LIMITS)
+    assert proof.status is GapStatus.LIMIT_TOUCHED
+    assert proof.lock_basis is LossLockBasis.REALIZED_LOSS
+    assert proof.realized_result == D("-12.00")
+
+
+def test_the_realized_result_ignores_capital_and_keeps_its_sign() -> None:
+    deals = (
+        _deal(600, M0 + timedelta(seconds=5), "-4.00"),
+        _deal(601, M1 + timedelta(seconds=5), "1.50", DealNature.COSTS),
+        _deal(602, M1 + timedelta(seconds=6), "500.00", DealNature.CAPITAL),
+        _deal(603, M2 + timedelta(seconds=5), "-0.50", DealNature.CORRECTION),
+    )
+    proof = prove_gap(_evidence(balance_end=D("597.00"), **_deals(*deals)), LIMITS)
+    assert proof.realized_result == D("-3.00")
+    assert proof.conservative_minutes == ()
+
+
+def test_a_latent_bound_without_any_deal_is_never_a_realized_loss() -> None:
+    proof = prove_gap(_evidence(**_prices_pair(bids=("1.0990", "1.0900", "1.0950"))), LIMITS)
+    assert proof.status is GapStatus.LIMIT_TOUCHED
+    assert proof.realized_result == D(0)
+    assert proof.lock_basis is LossLockBasis.CONSERVATIVE_BOUND
+
+
+def test_a_proof_that_is_not_conclusive_states_no_realized_result_and_no_basis() -> None:
+    proof = prove_gap(_evidence(deals_second_read=None), LIMITS)
+    assert proof.status is GapStatus.NOT_CONCLUSIVE
+    assert proof.realized_result is None and proof.lock_basis is None and proof.conservative_minutes == ()
+
+
+def test_the_fingerprint_follows_the_realized_result_and_the_basis() -> None:
+    small = prove_gap(_closed_in_minute("-1.35"), LIMITS)
+    large = prove_gap(_closed_in_minute("-12.00"), LIMITS)
+    assert small.proof_sha256 != large.proof_sha256
