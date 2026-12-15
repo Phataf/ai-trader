@@ -1,39 +1,91 @@
 # Prochaines étapes
 
-**Mis à jour le 2026-12-15 vers 10:40 UTC** (prompt V14). À lire après `docs/PROGRESS.md`. La version du 2026-12-08
+**Mis à jour le 2026-12-15 vers 21:25 UTC** (prompt V20-r1). À lire après `docs/PROGRESS.md`. La version du 2026-12-08
 (procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la procédure
 du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
+
+## Mise à jour V20-r1 (2026-12-15, vers 21:25 UTC) — prime sur les sections suivantes
+
+`main` = `449887ab5ff1b6c7ee4b26c56cb8110f38ed0628`, tête Alembic `0012`, aucune PR ouverte au relevé de 21:14 UTC.
+
+Objectifs du cycle, dans l'ordre du propriétaire : première observation effective du compte A ; intégrations déjà
+autorisées ; premiers résultats PostgreSQL structurels ; confidentialité et premier solde sécurisé ; préparation de la
+surveillance du marché ; journal durable et témoin ; chemin le plus court vers le premier ordre technique en démo. Le
+trader A se met en service progressivement, sans attendre B et C.
+
+| Priorité | Action | Qui | État |
+| --- | --- | --- | --- |
+| P0 | Première observation du compte A (D11, option A) | le propriétaire, accompagné par la coordination | Accordée ; terminal portable et `config/demo/accounts.yaml` à préparer par le propriétaire ; une exécution, 5 minutes au plus ; puis `xm-facts.md` par une PR de documentation |
+| P0 | Complément de preuve D12 | chantier 4 | PR ciblée (tests seuls) ; dix cas nouveaux exécutés sur `tia-pg-structure` puis en CI |
+| P0 | Tests PostgreSQL structurels (D14) | coordination (créneaux) | Registre des dépenses, garde du Lab, journal des lectures |
+| P1 | File de publication | chantiers 1, 2, 4 | `lot1/pr-preparation-envoi`, garde du Lab (`0013`), `lot1/pr-contextes`, `lot1/pr-service-parcours`, audit, indépendance, `lot1/reprise-n4-n10` (D4), confidentialité |
+| P1 | Erratum ciblé du n°6 (D9) | chantier 1 | Cinq points ; à présenter ; aucun code normatif avant l'accord |
+| P1 | Premier solde sécurisé | chantiers 1 (lecture) et 4 (conservation, affichage) | Code hors ligne ; toute lecture réelle demande une autorisation de catégorie 3 |
+| P1 | Données XM pour le laboratoire | chantiers 1 (lecture, collecte) et 2 (import `snapshot_xm_demo`, note des droits) | Code hors ligne, EURUSD d'abord ; chaque collecte effective : demande de catégorie 3 |
+| P2 | Sauvegarde (V13-f) | coordination | Plan v3.2 : restauration depuis le seul support externe ; attend D2 |
+| P2 | Mesure de l'horloge de Windows | coordination | Attend D3 |
+
+Interdits rappelés : aucun push d'un SHA non accordé ; aucune suppression (moratoire, `gc.auto 0`) ; aucune référence
+de conservation poussée ; aucune connexion à un compte, aucun `order_check`, aucun ordre ; Docker : seulement
+`tia-pg-structure` ; budget d'API 0 USD ; réel verrouillé.
 
 ## Point d'arrêt : décisions du propriétaire
 
 Rien n'avance sur `main` sans lui. La coordination ne fusionne rien. `main` de référence :
-`8c1ae7bddb38cf793f52b3d9f90cc99a766694c7` (tête Alembic `0011`).
+`b5e3ca27d5c67cfdb151c994fe062bcf88722c9a` (tête Alembic `0011`). V17-a, b, c, d, f, g, i, j, k et l sont accordées (« Oui » du
+2026-12-15 15:12 UTC, lecture confirmée à 15:46 UTC). Confirmation V19 (17:32 UTC) : D1, D4, D5, D6, D7 et D8 accordées ;
+D9 attend un addendum ciblé ; D10 fermée ; D2 (support de sauvegarde) et D3 (créneau de l'horloge) à préciser par le
+propriétaire ; D11, D12 et D13 présentées.
+
+### Ordre recommandé des fusions (V19-r1, état réel de GitHub)
+
+1. **n°59** (rang 1, `0012`) dès que sa CI sur `67dfbe2` est verte et, si le propriétaire l'accorde, le complément de
+   preuve D12 ; sinon **n°58** si elle est prête avant. Une PR rouge ne bloque pas les autres.
+2. L'autre des deux, actualisée (quatre éléments).
+3. **n°64** (continuité) en dernier.
+4. Ensuite la file V17-f (chantier 1, une PR à la fois, en commençant par `lot1/pr-registre`), puis la configuration
+   des débits `b8d4d33` (D4) après l'indépendance `a0aee77`.
+
+Après chaque fusion, la suivante s'actualise : même patch-id, diff final relu, dépendances, contrôles verts.
+
+### Décisions ouvertes (V19-r1)
+
+| Ligne | Objet | Catégorie |
+| --- | --- | --- |
+| D2 | Support, jour et heure de la sauvegarde (V13-f accordée) | 2 |
+| D3 | Créneau de la mesure de l'horloge de Windows | 2 |
+| D9 | n°6 v5.1, sur la base de son addendum ciblé | texte |
+| D11 | Première observation du compte A | 3 |
+| D12 | Push du complément de preuve de la n°59 | 2 |
+| D13 | Trois références de conservation de plus (commits cités par un seul reflog) | 2 |
+
+Le tableau ci-dessous garde l'état V18-r2 des lignes V17 ; les lignes V17-a (n°63) et le n°11 (n°65) sont fusionnées.
 
 | Catégorie | Objet | Branche, SHA | État |
 | --- | --- | --- | --- |
-| P0, 2 | Sauvegarde chiffrée des branches locales et de l'espace de supervision (V13-f, autorisée) | inventaire du 2026-12-15 | **Le propriétaire désigne et branche le support**, puis saisit lui-même la phrase de passe ; ensuite essai de restauration |
-| 3 | Première lecture du compte A | `main` `8c1ae7b`, checklist `docs/runbook/observation-compte-a-checklist.md` | Demande de feu vert préparée ; fenêtre de lancement de `initialize()` à traiter d'abord (chantier 1) |
-| 2 | Texte n°6, ADR 0043, **version 4** | chantier 1, en rédaction | v3 refusée (V13-c) ; aucun code avant approbation |
-| 2 | Confidentialité des cinq tables (V14-a) | conception texte du chantier 4 | Ligne non remplie : code non autorisé |
-| 2 | Compte de démo dédié à la recette (V14-b) | protocole de recette 1.11 | Ligne non remplie : non autorisé |
-| 2 | Quatre branches du chantier 1 : registre `5a9029b153b41e180364e8ccb6f76e5270ed84fc`, préparation d'envoi `48c5f21db920d27842590ba3dc911f0b9393893c`, contextes `affb7867895a28678e18fce577187fa971850cc2`, service de contrôle `098d690d4cc3e476aeea58ee0a79a4c950b9340b` | empilées | Accord groupé à présenter (V13-b) avec SHA, dépendances et périmètres |
-| 2 | Renommage de la migration de `tia_ui` en `0012` | PR n°59, commit à venir | Changement autre qu'une fusion de `main` : soumis avant la sortie du brouillon |
-| 2 | Pile du n°7 (autorisation de dépense, premier mode) | chantier 3, `81db590` sur `3af69bd` | Après la passerelle (n°58) ; rôle d'écriture du registre à décider |
-| Fusion | PR n°58 (passerelle Anthropic), n°59 (`tia_ui`), continuité, `base-is-main` | brouillons | Sortie du brouillon avec 5/5 et votre accord |
-| 2 | Passage en privé | `docs/reports/2026-12-15-propositions-sauvegarde-ci-visibilite.md` § 3 | Étude seulement |
-| — | Mesure en lecture seule de l'horloge de Windows (70 min, veille comprise) | `docs/reports/2026-12-15-etude-horloge-postgresql.md` § 5 | Décide entre PostgreSQL natif et une machine indépendante |
-
-Déjà autorisé : corrections 2.5 du laboratoire (`f2fc220`) en brouillon ; garde du budget de variantes (`fa11ae6`) au
-rang de migration suivant, après l'atterrissage de `tia_ui`.
+| P0, 2 | Sauvegarde chiffrée (V13-f, accordée) | plan v2 prêt | **Le propriétaire désigne et branche le support (V17-e)** et saisit lui-même la phrase de passe ; essai de restauration ensuite |
+| P0, 2 | Références de conservation des 110 sommets et `gc.auto 0` (V17-d) | annexe de l'incident | **Fait** le 2026-12-15 à 16:08 UTC : `gc.auto 0`, 110 références vérifiées, locales. Ouvert : `maintenance.auto false` (non décidé) |
+| P0, 2 | Identité du processus du terminal (V17-a) | `lot1/observation-identite-terminal` `a934d8d6e589531caa8e98fdbbc7d84fbe1d682f` | Accordée ; publication en brouillon par le chantier 1 |
+| 3 | Première lecture du compte A | après la fusion de V17-a et 5/5 sur `main` | Demande de feu vert à compléter : SHA de `main`, commande, critères d'arrêt, limites de la protection par PID et heure de démarrage |
+| 2 | PR n°59 : push jusqu'à `f1dd79b` (V17-b, accordée) | `f1dd79bff3c4876d72feaf3382bfbd20a88f1342` | Rang 1 (`0012`) ; les 22 tests PostgreSQL touchés doivent passer en CI |
+| 2 | PR n°58 : push jusqu'à `2d817e5` et clé gardée en mémoire (V17-c, accordée) | `2d817e5279ac6e22988cd4ca8e573bf00dcb6623` | Onze propriétés ; colonne CI à remplir après le push |
+| 2 | File de publication (V17-f, accordée), une à la fois | n°11 `8fa8568852255e5898927da400c7d873c81f3d51` ; `5a9029b153b41e180364e8ccb6f76e5270ed84fc`, `48c5f21db920d27842590ba3dc911f0b9393893c`, `affb7867895a28678e18fce577187fa971850cc2`, `098d690d4cc3e476aeea58ee0a79a4c950b9340b` ; audit `caa0d931c2de44928a5472820daccd3f6aa5641b` ; indépendance `a0aee7765846a06760d88c0642f27a2946ac1764` | Chacune après fusion de `main`, gitleaks et les quatre éléments |
+| 2 | Confidentialité des cinq tables (V17-g, accordée) | textes v2 du chantier 4 | Code hors ligne, rang 3, sans changer de contrat signé |
+| 2 | Mesure de l'horloge de Windows (V17-h, accordée en principe) | plan v2 prêt | 70 min avec une sortie de veille ; NTP en lecture ; rien ne se lance avant l'heure donnée par le propriétaire |
+| — | Pertes brutes réalisées en phase de démo (V17-i, accordée) | n°6 v5 § 3.7 | Aucun montant fixé |
+| — | Quatrième compte de démo pour la recette (V17-j, principe accordé) | protocole de recette v3 | Le propriétaire le crée lui-même le moment venu |
+| 2 | Rôle d'écriture du registre des dépenses d'IA (V17-k, accordée) | pile n°7 du chantier 3 | Option B avec l'interface C ; code hors ligne seulement |
+| 1 | Continuité de Principal (V17-l, accordée) | `coord/continuite-v16` | Documentation seule |
+| Textes | n°6 v5, blocage durable v2, politique de débits v2 (configuration `b8d4d3356d610e9bcba646f7298bdb42fae76b5e`), note du témoin v3, complément du n°11 v2, protocole de recette v3 | chantier 1 | Fiches de décision d'une page déposées pour les trois premiers ; aucune décision obligatoire aujourd'hui |
 
 ## Développements parallèles (hors ligne, sans attendre)
 
 | Chantier | Travail | Notes |
 | --- | --- | --- |
-| 1 | Code hors ligne du n°11 (V13-d) ; lecture 2 sans la marge (V13-e) ; n°6 v4 (texte) ; note du témoin hors PostgreSQL ; journal durable 1.7.3 | Rien de branché sur un terminal |
+| 1 | Branches locales des n°4 et n°10, n°5, n°3 partie (a) (en attente de `lot1/pr-service-parcours`) et journal durable 1.7.3 ; aucune nouvelle branche hors des tâches V17 | Rien de branché sur un terminal |
 | 2 | Corrections du laboratoire ; familles, qualité des données, version du moteur 1.3.0 avant toute expérience persistante | Numéro de migration à l'atterrissage |
 | 3 | Pile n°7 complète en local ; tests de non-connexion ; lecture paresseuse du coffre (proposée, catégorie 2) | Clés éphémères dans les tests seulement ; aucun appel, aucune clé réelle |
-| 4 | PR n°59 ; conception texte de la confidentialité des cinq tables | Code après V14-a |
+| 4 | PR n°59 ; conception texte de la confidentialité des cinq tables | Code après V17-g |
 
 **Une seule chaîne Alembic.** Tête `0011`. Registre des réservations : `docs/chantiers/COORDINATION.md` § 4. Une seule PR
 avance la tête à la fois ; le numéro définitif est tête + 1 à l'atterrissage. La version de `SignedEnvelope` suit la

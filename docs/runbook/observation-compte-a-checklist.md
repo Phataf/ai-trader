@@ -63,6 +63,10 @@ uv run python -m traderia.mt5.observation_launch
 - Il n'écrit ni en base ni dans un fichier. Le rapport JSON va sur la sortie standard, les journaux sur la sortie
   d'erreur. Aucun numéro de compte, serveur, nom, solde ni équité n'y figure.
 - Le terminal reste ouvert après la lecture : le propriétaire le ferme.
+- Il relève l'identité du terminal (PID et heure de démarrage du processus) juste avant `initialize`, puis la compare à
+  chaque contrôle. Si le terminal s'est fermé juste avant l'appel, `initialize` en relance un au même chemin : le
+  lanceur s'arrête sur `UNEXPECTED_LAUNCH` et se détache, sans fermer ce terminal. Deux instances au même chemin :
+  `TERMINAL_NOT_UNIQUE`, avant tout appel.
 
 ## E. Après la lecture
 
@@ -76,6 +80,10 @@ uv run python -m traderia.mt5.observation_launch
 
 Tout refus (`"result": "refus"`, code de sortie 1) ; un identifiant dans une sortie ; une deuxième tentative de
 rattachement nécessaire ; un doute du propriétaire. Après un arrêt, aucune nouvelle lecture sans son accord écrit.
+
+`UNEXPECTED_LAUNCH` : un terminal a été lancé par l'appel lui-même. Le propriétaire le ferme à la main, sans y toucher
+autrement, et le signale à la coordination. Le lanceur ne l'empêche pas, il le constate : la fenêtre entre le dernier
+contrôle et `initialize` est réduite (aucune attente entre les deux), pas supprimée.
 
 ## Ce que cette lecture ne prouve pas
 

@@ -177,3 +177,131 @@ L'ancienne version du n° 8 remise au propriétaire (`8-cles.md`) a pour SHA-256
 suivie. L'empreinte `57b1306919ce80986e725aca312c819cc171d15751e9ba0f040cc78b2a7bd30c` est celle de l'ancien n° 7 (ADR
 0041, commit `e169a40`), pas du n° 8. Dans le dépôt, le dossier d'arbitrage attribue déjà chaque empreinte au bon texte ;
 aucun texte approuvé n'est modifié par cette rectification.
+
+## Confirmation V17 (2026-12-15 15:12 UTC) et confirmation de sa lecture (15:46 UTC)
+
+Textes reproduits mot pour mot depuis le prompt V18-r2 du propriétaire.
+
+> **Confirmation opérateur V17 — reçue du propriétaire le 15/12 à 15:12 UTC (texte qui fait foi)**
+> Réponse du propriétaire, mot pour mot (conversation du projet, 15/12 15:12:52 UTC) :
+>
+> Oui
+
+La question à laquelle il répondait recommandait « oui » aux lignes V17-a à V17-l. La lecture ligne par ligne retenue
+par le propriétaire :
+
+| Ligne | Objet | Effet de la réponse « Oui » |
+| --- | --- | --- |
+| V17-a | Publier en brouillon, base `main`, l'identité du terminal `lot1/observation-identite-terminal` `a934d8d6e589531caa8e98fdbbc7d84fbe1d682f` | Accordée |
+| V17-b | PR n°59 : pousser `lot4/droits-tia-ui-pr` jusqu'à `f1dd79bff3c4876d72feaf3382bfbd20a88f1342` | Accordée |
+| V17-c | PR n°58 : pousser jusqu'à `2d817e5279ac6e22988cd4ca8e573bf00dcb6623`, et accepter qu'une clé lue reste en mémoire jusqu'à l'arrêt du service | Accordée, y compris la clé gardée en mémoire jusqu'à l'arrêt du service |
+| V17-d | Références `refs/conservation/2026-12-15/<sha>` pour les 110 sommets de l'annexe de l'incident et `git config gc.auto 0` jusqu'à l'essai de restauration réussi | Accordée |
+| V17-e | Support de la sauvegarde (V13-f, déjà accordée) | Non exécutable : support et date non désignés (V13-f reste accordée) |
+| V17-f | Publications successives en brouillon, une à la fois : n°11 `8fa8568852255e5898927da400c7d873c81f3d51` ; `lot1/pr-registre` `5a9029b153b41e180364e8ccb6f76e5270ed84fc`, `lot1/pr-preparation-envoi` `48c5f21db920d27842590ba3dc911f0b9393893c`, `lot1/pr-contextes` `affb7867895a28678e18fce577187fa971850cc2`, `lot1/pr-service-parcours` `098d690d4cc3e476aeea58ee0a79a4c950b9340b` ; audit `caa0d931c2de44928a5472820daccd3f6aa5641b` ; indépendance `a0aee7765846a06760d88c0642f27a2946ac1764` | Accordée |
+| V17-g | Confidentialité des cinq tables : code hors ligne, rang 3, sans changer aucun contrat signé | Accordée |
+| V17-h | Mesure de l'horloge de Windows en lecture seule, référence NTP en lecture | Accordée en principe, non exécutable : aucune heure donnée |
+| V17-i | Phase de démo : budget de pertes brutes réalisées, non recrédité par les gains (§ 3.7 du n°6 v5) ; aucun montant fixé | Accordée |
+| V17-j | Principe d'un quatrième compte de démo dédié à la recette (O-4), créé par le propriétaire | Accordée |
+| V17-k | Registre des dépenses d'IA : rôle d'écriture dédié (option B) avec l'interface de fonctions (option C) ; code hors ligne seulement | Accordée |
+| V17-l | Catégorie 1 : publier la continuité de Principal `coord/continuite-v16` `94f62c1543f2ddd92dd119d298bbed5f6eda1d18` et ses commits suivants de documentation seule | Accordée |
+
+Non couvert (aucune décision) : toute la partie B de la V17, soit le complément du n°11 v2, le protocole 1.11 v3 et ses
+options O-1 à O-3, la note du témoin v3, le n°6 v5, le projet de blocage durable v2, la configuration de la politique
+de débits v2 et le feu vert de la première observation du compte A (catégorie 3).
+
+> **Confirmation du propriétaire — 15/12 à 15:46 UTC (texte qui fait foi, mot pour mot)**
+>
+> Je confirme que l'interprétation de mon « Oui » aux lignes V17-a à V17-l, telle qu'elle figure dans la V18,
+> correspond à mon intention.
+>
+> Applique ces autorisations sans me les redemander. Le support de sauvegarde et l'heure de mesure seront précisés
+> séparément.
+>
+> Intègre les corrections ciblées de la quatrième contre-expertise ChatGPT sans retarder les publications déjà
+> autorisées.
+>
+> Les décisions de la partie B et les autorisations opérationnelles restent distinctes. Je conserve personnellement le
+> pouvoir de fusion.
+
+Rappel : aucune de ces lignes n'autorise une fusion, un ordre, une connexion XM, l'ouverture d'un terminal, un appel à
+un fournisseur d'IA, une migration persistante ni une dépense. Budget d'exécution API : 0 USD.
+
+## Confirmation opérateur V19 — 2026-12-15 à 17:32:01 UTC (texte qui fait foi, mot pour mot)
+
+> Confirmation opérateur — V19
+>
+> * D1 : OUI, j'autorise le push en avance rapide du correctif 67dfbe2c570d9822452b9dc586c702c5159c94c0 sur la PR #59,
+>   sous les conditions de revue et de CI.
+> * D4 : OUI, selon la configuration et les conditions indiquées dans la V19.
+> * D5 : OUI, mise en œuvre hors ligne du complément n°11 v2.
+> * D6 : OUI, développement hors ligne du blocage durable v2.1, hors levée d'EVIDENCE_MISSING.
+> * D7 : OUI, conception et code hors ligne du témoin v3.
+> * D8 : OUI, protocole 1.11 v3 avec toutes les conditions prévues. Aucun ordre autorisé.
+> * D9 : attendre l'addendum ciblé demandé par ChatGPT.
+> * D10 : non nécessaire actuellement.
+> * D11 : à présenter après la fusion de la PR #63.
+>
+> Je préciserai séparément le support de sauvegarde D2 et le créneau de mesure D3.
+> Intègre ces décisions dans les prochains prompts consolidés sans me les redemander.
+> Budget d'exécution API : 0 USD. Réel verrouillé. Je conserve personnellement le pouvoir de fusionner et d'autoriser
+> les opérations effectives.
+
+Lecture appliquée (superviseur, reprise par la coordination) :
+
+| Ligne | Objet | Effet |
+| --- | --- | --- |
+| D1 | Push en avance rapide de `67dfbe2c570d9822452b9dc586c702c5159c94c0` sur la PR n°59 | Accordée ; fait à 18:03 UTC |
+| D4 | Configuration des débits `b8d4d3356d610e9bcba646f7298bdb42fae76b5e` : 9 et 9 requêtes de trading par minute, 6 réservées aux sorties, 199 lectures dont 81 pour les sorties, lectures du gardien à 0 sous l'hypothèse H-XM-GUARDIAN-READS, une seule montée de version ; publication en brouillon dans la file, après l'indépendance `a0aee77` | Accordée |
+| D5 | Complément du n°11 v2 (`33d30e3a…`) | Accordée, code hors ligne |
+| D6 | Blocage durable v2.1 (`2a422f1e…`) | Accordée, code hors ligne, sans levée d'EVIDENCE_MISSING |
+| D7 | Témoin v3 (`2d2829b0…`) | Accordée, conception et code hors ligne |
+| D8 | Protocole 1.11 v3 (`4f31258c…`) : O-1 non, O-2 oui dans un mandat signé, O-3 en phase séparée, compte R seul | Accordée ; aucun ordre |
+| D9 | n°6 v5.1 | Non accordée : addendum ciblé attendu |
+| D10 | `maintenance.auto false` | Fermée : non nécessaire |
+| D11 | Feu vert de la première observation du compte A | À décider par le propriétaire ; demande présentée après la fusion de la n°63 |
+| D2, D3 | Support de sauvegarde ; créneau de la mesure de l'horloge | À préciser par le propriétaire |
+
+« Hors ligne » : code et tests sur une branche locale ; toute publication sur GitHub reste soumise à un accord distinct,
+sauf ce que V17-f et D4 prévoient déjà. Rien de cela n'autorise une fusion, une observation, un ordre, une migration
+persistante, un appel API réel ni une dépense. Budget d'exécution API : 0 USD.
+
+## Confirmation du propriétaire — 2026-12-15 à 20:40 UTC (extraits qui font foi, mot pour mot)
+
+Le texte intégral (contre-expertise et confirmation, quatorze points) est consigné hors du dépôt, dans l'espace de
+supervision (`03-Arbitrages\2026-12-15\0-decisions-consignees-v3.md`). Les décisions qu'il contient sont reproduites
+ci-dessous mot pour mot.
+
+> D11 : OUI — OPTION A. J'autorise une première observation supervisée de mon compte de démo A selon la demande v2
+> portant le SHA-256 : 47938d7f1cd204c2366950c50942d0db1290dfe7649c591ae91e1b3618ae3c44 Code autorisé :
+> ec998c4ef9e6361658de233df245fa9fccdd8a54 Je souhaite conserver mon accès principal XM. Je ne souhaite pas créer ni
+> utiliser un nouvel accès investisseur. J'accepte explicitement, pour cette observation ponctuelle, que les droits de
+> négociation du compte soient présents et rapportés, conformément à l'option A. Cela ne constitue en aucun cas une
+> autorisation de trading. Le connecteur doit rester limité à la lecture.
+
+> D12 : OUI. J'autorise l'intégration du complément de preuve c17806b194eae512bda043aa7a70626d6aaa8db0. Puisque la PR
+> #59 est déjà fusionnée, vérifier d'abord si ce complément figure dans main. Dans le cas contraire, préparer une PR
+> indépendante et ciblée.
+
+> D13 et D13-b : OUI. J'autorise la conservation additive des quatre commits identifiés, exclusivement en local. Le
+> nombre attendu est de 114 références de conservation, sous réserve de l'inventaire actualisé. Maintenir gc.auto 0 et
+> le moratoire sur les suppressions jusqu'à la sauvegarde indépendante et à la restauration éprouvée. Ne pousser aucune
+> référence de conservation sur GitHub.
+
+> D14 : OUI. J'autorise la création, l'utilisation, l'arrêt et la suppression du seul conteneur jetable
+> tia-pg-structure, sur le port local 5445.
+
+> [D9] Je suis favorable à la v5.1 et à son addendum 1 portant le SHA-256 :
+> 589c21a7acb14b575f93d486c400f1140acb2545c674ba90fc4d7ec9bed5750f Avant l'approbation normative définitive du code
+> concerné, préparer uniquement un erratum ciblé […]
+
+> Budget API : 0 USD. Le réel reste verrouillé. Aucun ordre XM n'est autorisé par cette confirmation. Je conserve
+> exclusivement le pouvoir de décision, d'autorisation et de fusion.
+
+| Ligne | Effet |
+| --- | --- |
+| D11 | Accordée, option A : une exécution supervisée, lancée par le propriétaire, au code `ec998c4`, 5 minutes au plus ; pas une autorisation de trading ; ne vaut ni pour B et C, ni pour la collecte continue, ni pour le trading automatique |
+| D12 | Accordée ; `c17806b` absent de `main` : PR ciblée (tests seuls) |
+| D13, D13-b | Accordées ; 114 références locales de conservation, posées le 2026-12-15 à 21:15 UTC ; aucune poussée |
+| D14 | Accordée : conteneur jetable `tia-pg-structure`, port 5445, données synthétiques, PGDATA en mémoire |
+| D9 | Avis favorable ; erratum ciblé (cinq points) à présenter ; aucun code normatif avant son acceptation |
+| D2, D3 | Ouvertes |

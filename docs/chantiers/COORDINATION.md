@@ -132,7 +132,7 @@ application »)** :
 | à l'atterrissage | Décisions de gestion `tia.management_risk_decisions` et `ManagementCommand` v2 (ADR 0039 approuvée) | Chantier 1 | Écrite sous le numéro provisoire « 0012 » sur `lot1/gestion-0039` ; refus si une commande de gestion existe ; 17 tests d'intégration jamais exécutés |
 | à l'atterrissage | Garde du laboratoire (`fa11ae6`) | Chantier 2 | Publication en brouillon autorisée ; **rang réservé `0013`** (après `tia_ui`) |
 | à l'atterrissage | Règle des familles en base (`8055fb8`, provisoire « 9999 ») | Chantier 2 | Non présentée ; 14 tests de base jamais exécutés |
-| à l'atterrissage | Droits minimaux de `tia_ui` (fichier « 0015 », `down_revision` `0011`) | Chantier 4 | **`0012` réservé le 2026-12-15** ; PR n°59 en brouillon (`0bd254a`) ; renommage en `0012` soumis au propriétaire avant la sortie du brouillon |
+| 0012 | Droits minimaux de `tia_ui` (`0012_ui_least_privilege`) | Chantier 4 | **Fusionnée (PR n°59, 2026-12-15 19:16 UTC)** ; `down_revision = "0011"` ; **pas appliquée** à `traderia_dev` ; complément de preuve D12 en PR distincte (tests seuls) |
 | à l'atterrissage | Registre des autorisations et révocations de dépense d'IA `tia.ai_spend_register`, fonction `tia.ai_spend_inscribe`, identité de l'installation `tia.deployment_identity` (n°7, N7-2) | Chantier 3 | DDL annoncée et acceptée par la coordination le 2026-12-15, sous conditions (droits `PUBLIC` retirés, exécution réservée à l'administration du propriétaire, hypothèse `pg_control_system()` prouvée sous le rôle réel, H-SPEND-1) ; écrite le 2026-12-15 (`0f369ca`, provisoire « 0012 », `down_revision` `0011`), 36 tests PostgreSQL jamais exécutés ; rôle d'écriture `tia_ops` provisoire, à confirmer par le propriétaire ; à présenter avant la PR |
 | à l'atterrissage | Confidentialité des données des comptes (cinq tables existantes ; `broker_identities` protégée dès sa création) | Chantier 4 | Conception texte ; code soumis à V14-a, non remplie |
 
@@ -141,31 +141,48 @@ application »)** :
 **au moment de son atterrissage** ; les numéros provisoires ne fixent aucune priorité. La coordination tient une seule
 chaîne Alembic, linéaire.
 
-### Réservations (prompt V14, P1-1)
+### Réservations (prompt V16, P1-5)
 
-Principal réserve le numéro et la version avant toute publication. **Une seule PR qui avance la tête Alembic à la
-fois.** Ordre retenu (recommandation du superviseur) : la première PR prête (5/5) prend tête + 1 ; les droits de
-`tia_ui` et la confidentialité des tables existantes passent avant la règle des familles ; la garde du laboratoire,
-déjà autorisée, peut passer la première si elle est prête la première.
+Le registre fixe un **rang d'atterrissage, pas un numéro**. Un fichier ne prend son numéro (tête + 1) qu'au moment où
+sa PR est la prochaine à atterrir. Les comptes rendus citent le rang et le numéro réservé, jamais un numéro de fichier
+provisoire. **Une seule PR qui avance la tête Alembic à la fois**, dans l'ordre des rangs. Si un rang n'est pas prêt
+(5/5, à jour, dépendances vérifiées), le suivant prêt passe. **Mise à jour V20-r1 (2026-12-15) : tête sur `main`
+(`449887a`) : `0012`.** Les tests PostgreSQL d'une migration passent d'abord sur le conteneur jetable
+`tia-pg-structure` (D14, port 5445, créneaux attribués par la coordination), puis en CI ; ce n'est pas une
+qualification temporelle.
 
-| Rang | Prétendant | Branche, SHA | Fichier provisoire | Réservation |
+| Rang | Prétendant | Branche, SHA | Numéro réservé | État |
 | --- | --- | --- | --- | --- |
-| `0012` | Droits minimaux de `tia_ui` | `lot4/droits-tia-ui-pr` `0bd254af143e97a118bea6b6804d8672f5e95d51`, PR n°59 | « 0015 » | **Réservé** le 2026-12-15 ; seule PR qui avance la tête en ce moment |
-| `0013` | Garde du budget de variantes | `lot2/garde-0014-v2` `fa11ae63649543c256e6f16c267b412dfee4a070` | « 0014 » | En attente : `down_revision` fixé à l'atterrissage de `0012` |
-| ensuite | Confidentialité des cinq tables | chantier 4, conception | — | Après V14-a |
-| ensuite | Registre des dépenses d'IA (n°7, N7-2) | `lot3/autorisation-premier-mode` `3af69bdc0a7850c8da90382f5f5ea38f97c70acf` | « 0012 » | Après la passerelle (n°58) et l'accord du propriétaire |
-| ensuite | Décisions de gestion (ADR 0039) | `lot1/gestion-0039` `b17f42d9eb821f05ab2d5a7516ec54abaa3e38bd` | « 0012 » | À présenter |
-| ensuite | Règle des familles en base | `lot2/famille-signal-base` `8055fb83185fff2b7842b4528961f4424215cd73` | « 9999 » | Après `tia_ui` et la confidentialité |
+| 1 | Droits minimaux de `tia_ui` | PR n°59, fusionnée (`be0fa38`) | `0012` | **Fait** |
+| 2 | Garde du budget de variantes | `lot2/garde-0014-v2`, actualisée localement (`1661abd`, renumérotée) | `0013` | Tests PostgreSQL sur `tia-pg-structure`, puis publication (quatre éléments) |
+| 3 | Journal des lectures du blocage durable (D6) | chantier 1, `lot1/blocage-durable-v2.1` | à l'atterrissage | Placé avant la confidentialité et le registre des dépenses (chemin du premier ordre prioritaire ; budget d'IA à 0 USD) |
+| 4 | Confidentialité des cinq tables existantes (V17-g) | chantier 4 | à l'atterrissage | Code hors ligne accordé |
+| 5 | Registre des dépenses d'IA (n°7, N7-2, V17-k) | `lot3/registre-depense-b-c` `2354d3b34209ee38a35e3176ac54c979ba865a3a` | à l'atterrissage | Preuve PostgreSQL effective exigée avant intégration (`tia-pg-structure`, puis CI) |
+| 6 | Décisions de gestion (ADR 0039) | `lot1/gestion-0039` `b17f42d9eb821f05ab2d5a7516ec54abaa3e38bd` | à l'atterrissage | À présenter |
+| 7 | Familles du laboratoire | `lot2/famille-signal-base` `8055fb83185fff2b7842b4528961f4424215cd73` | à l'atterrissage | Après les rangs 2 et 4 |
 
 Versions de `SignedEnvelope` (`CONTRACT_VERSION` = 2 sur `main` ; `envelope_version` reste 1) :
 
-| Version | Prétendant | Réservation |
+| Ordre | Prétendant | Réservation |
 | --- | --- | --- |
-| suivante (« 3 » revendiqué) | Autorisation et révocation de dépense d'IA (N7-3, `lot3/contrat-aispend` `81db5900ff642ac28efe6d6da98b4c97fa49a618`) | **Aucune** : attribuée à la PR qui la publie, à l'atterrissage |
-| suivante (« 3 » revendiqué) | Blocage durable des pertes (n°6) | **Aucune** : v3 refusée, v4 en rédaction |
-| suivante (« 4 » revendiqué) | Droits des sources (n°9, sous réserve du n°8) | **Aucune** |
+| version suivante | Autorisation et révocation de dépense d'IA (N7-3, `lot3/contrat-aispend` `81db5900ff642ac28efe6d6da98b4c97fa49a618`) | **Réservée** (V16) |
+| la d'après | Blocage durable des pertes (n°6) | **Réservée** (V16) ; v5 en rédaction |
+| ensuite | Droits des sources (n°9, sous réserve du n°8) | Aucune |
 
 Les anciennes enveloppes signées restent vérifiables avec leurs règles.
+
+Versions des modèles de contrats figés (`CONTRACT_VERSION` de chaque modèle), réservées le 2026-12-15 :
+
+| Modèle | Version | Réservée à | Branche d'origine |
+| --- | --- | --- | --- |
+| `RateLimitPolicy` | 2 | n°4 (ADR 0040, option A) **et** n°10 (amendement de l'ADR 0024), une seule montée, une seule PR | `lot1/politique-debits-v2`, contenue dans `lot1/gestion-0039` |
+| `RiskDecision`, `OrderCommand` | 2 | n°1 (limites d'entrée signées) | `lot1/prix-limite` (`f551a02`) |
+| `EntryBounds` | 1 (nouveau) | n°1 | `lot1/prix-limite` |
+| `ManagementRiskDecision` | 1 (nouveau) | n°3 (ADR 0039) | `lot1/gestion-0039` |
+| `ManagementCommand` | 2 | n°3 (ADR 0039) | `lot1/gestion-0039` (`1e2e77d`) |
+| `CycleClosure` | 2 | n°5 (ADR 0042 § 1) ; partie SQL et déclencheur hors de portée, sans migration. Condition de la future migration : `contract_version` déduit du contenu, ou `records.py` refuse la v2 jusque-là | `lot1/cloture-cycle-vide-n5` |
+
+Un code repris depuis `main` (cherry-pick -x) garde la réservation de sa branche d'origine.
 
 Règles de gestion (confirmées par le propriétaire le 2026-12-06) :
 
