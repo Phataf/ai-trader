@@ -39,8 +39,7 @@ def listening_mcp_ports(host: str = "127.0.0.1", timeout_seconds: float = 0.5) -
     return tuple(found)
 
 
-@pytest.fixture(autouse=True)
-def mt5_mcp_servers_disabled() -> None:
+def require_mcp_servers_off() -> None:
     """Précondition de tout test en démo : aucun serveur MCP de MetaTrader n'écoute (prérequis de la coordination)."""
     open_ports = listening_mcp_ports()
     if open_ports:
@@ -49,6 +48,11 @@ def mt5_mcp_servers_disabled() -> None:
             "Désactiver « Enable internal server » (Outils > Options > MCP) dans le terminal et MetaEditor, "
             "puis relancer."
         )
+
+
+@pytest.fixture(autouse=True)
+def mt5_mcp_servers_disabled() -> None:
+    require_mcp_servers_off()
 
 
 @pytest.fixture
