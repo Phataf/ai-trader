@@ -19,6 +19,7 @@ from typer.testing import CliRunner
 
 from traderia.api import serve as serve_rules
 from traderia.api.serve import ApiServeRefusedError, plan_serve
+from traderia.api.views import Assembler
 from traderia.cli import api as api_cli
 from traderia.cli import app as cli
 from traderia.core.contracts.enums import XM_ORIGINS, DataOrigin, TradingMode
@@ -310,7 +311,7 @@ def test_serve_applies_the_configured_snapshot_threshold(
     monkeypatch: pytest.MonkeyPatch, recorder: Recorder, tmp_path: Path
 ) -> None:
     seen: list[Any] = []
-    real = api_cli.Assembler
+    real = Assembler
 
     def recording(*args: Any, **kwargs: Any) -> Any:
         seen.append(kwargs.get("freshness"))
@@ -327,7 +328,7 @@ def test_serve_applies_the_configured_snapshot_threshold(
 
 def test_serve_uses_the_shipped_threshold_by_default(monkeypatch: pytest.MonkeyPatch, recorder: Recorder) -> None:
     seen: list[Any] = []
-    real = api_cli.Assembler
+    real = Assembler
 
     def recording(*args: Any, **kwargs: Any) -> Any:
         seen.append(kwargs.get("freshness"))
