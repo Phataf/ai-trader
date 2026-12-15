@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-15, prompt V20-r1
+
+- PR n°58, n°59, n°66 et n°64 fusionnées par le propriétaire ; `main` = `449887a`, tête Alembic `0012`.
+- Confirmation du propriétaire du 2026-12-15 à 20:40 UTC consignée : D11 (option A), D12, D13 et D13-b, D14 accordées ;
+  D9 favorable, erratum ciblé à présenter.
+- Registre des migrations : rang 2 garde du Lab (`0013`), rang 3 journal des lectures (D6), puis confidentialité,
+  registre des dépenses d'IA, gestion 0039, familles du laboratoire.
+
 ## [Non publié] — 2026-12-15, prompt V19-r1
 
 - PR n°63 (identité du processus du terminal) et n°65 (codes de retour du n°11) fusionnées par le propriétaire ;
