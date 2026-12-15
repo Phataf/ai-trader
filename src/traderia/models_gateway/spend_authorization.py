@@ -210,6 +210,8 @@ class SignedSpendGate:
         document, expected = verified.payload, self._expected
         if document.daily_usd <= 0:
             raise SpendRefusedError("autorisation nulle : IA payante coupée")
+        # Défense en profondeur, hors de portée d'un test : le contenu signé exige déjà ``issued_at <= valid_from`` et
+        # ``valid_until <= month_end(valid_from)``. Ces deux contrôles ne tiendraient seuls que si cette règle cédait.
         if document.issued_at > now:
             raise SpendRefusedError("autorisation signée dans le futur")
         if not document.valid_from <= now < min(document.valid_until, month_end(document.valid_from)):
