@@ -309,6 +309,11 @@ ENVIRONMENT_EXEMPT: Final[Mapping[str, str]] = {
         "contenu externe, jamais une observation XM (refusé par contrat et par contrainte) ; garde propre à la table "
         "(0011) : SIMULATED refusé dans une base OPERATIONAL"
     ),
+    "durable_readings": (
+        "journal durable des lectures (D6, migration à numéro provisoire) : la garde de la 0003 lit ``payload``, "
+        "colonne que la table n'a pas ; garde propre à la table, déclencheur ``durable_readings_environment`` : une "
+        "base OPERATIONAL n'accepte que XM_DEMO, une base SIMULATION que SIMULATED, XM_REAL refusé par contrainte"
+    ),
 }
 
 MODEL_LEASE_STALE_SECONDS: Final = 30  # un bail sans battement depuis 30 s peut être repris
