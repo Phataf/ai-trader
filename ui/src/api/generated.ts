@@ -55,7 +55,7 @@ export type Records = number | null;
  * This interface was referenced by `ApiIndex`'s JSON-Schema
  * via the `definition` "ChainState".
  */
-export type ChainState = "VERIFIED" | "BROKEN" | "TOO_LONG";
+export type ChainState = "VERIFIED" | "BROKEN" | "TOO_LONG" | "WITHHELD";
 export type Stream = string;
 export type Table = "audit_events" | "document_registry" | "loss_budget_journal" | "checkpoint_log";
 export type Chains = ChainView[];
@@ -144,7 +144,8 @@ export interface Source {
   name: Name;
 }
 /**
- * Dernière photographie écrite par la collecte (``tia.account_snapshots``), réduite aux champs affichables.
+ * Dernière photographie écrite par la collecte, réduite en base aux champs affichables
+ * (``tia.account_snapshot_latest``).
  *
  * This interface was referenced by `ApiIndex`'s JSON-Schema
  * via the `definition` "AccountSnapshotView".
