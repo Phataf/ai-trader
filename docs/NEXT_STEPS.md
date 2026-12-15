@@ -1,6 +1,6 @@
 # Prochaines étapes
 
-**Mis à jour le 2026-12-15 vers 13:50 UTC** (prompt V16). À lire après `docs/PROGRESS.md`. La version du 2026-12-08
+**Mis à jour le 2026-12-15 vers 13:30 UTC** (prompt V16). À lire après `docs/PROGRESS.md`. La version du 2026-12-08
 (procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la procédure
 du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
 

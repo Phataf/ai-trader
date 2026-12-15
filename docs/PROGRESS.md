@@ -1,7 +1,7 @@
 # Avancement du projet
 
 À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-15 vers
-13:50 UTC** (prompt V16 du propriétaire). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est
+13:30 UTC** (prompt V16 du propriétaire). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est
 ici. L'état de chaque chantier est dans `docs/chantiers/etat-chantier-N.md`.
 
 ## Où en est-on (2026-12-15, V16)
