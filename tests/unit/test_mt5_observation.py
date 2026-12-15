@@ -219,11 +219,13 @@ def test_market_reads_die_with_their_batch(bench: Bench) -> None:
     assert len(bench.module.calls) == before
 
 
-def test_no_code_of_the_project_uses_this_mode_yet() -> None:
-    """Projet non approuvé : aucun point d'entrée."""
+def test_the_launcher_is_the_only_code_of_the_project_using_this_mode() -> None:
+    """Texte n° 2 approuvé avec 2-a : un point d'entrée, lancé à la main par le propriétaire."""
     root = Path(observation.__file__).resolve().parents[1]
-    users = [p.name for p in root.rglob("*.py") if "mt5.observation" in p.read_text("utf-8")]
-    assert users == []
+    users = sorted(
+        p.relative_to(root).as_posix() for p in root.rglob("*.py") if "mt5.observation" in p.read_text("utf-8")
+    )
+    assert users == ["mt5/observation_launch.py"]
     demo = Path(__file__).resolve().parents[1] / "demo"
     assert not [p.name for p in demo.glob("*.py") if "observation" in p.read_text("utf-8").lower().split('"""')[-1]]
 
