@@ -520,6 +520,9 @@ Propositions initiales :
 
 Aucune propre au chantier.
 
+- Trouvée et corrigée le 2026-12-15 (`lot1/mode-observation`) : la garde des tests de démo
+  (`tests/demo/conftest.py::listening_mcp_ports`, 0,5 s) prenait un délai dépassé pour un port MCP fermé ; elle passe
+  par `traderia.mt5.host.port_listening` (3 s), un refus seul vaut « fermé », tout autre résultat fait échouer la garde.
 - Résolue : le test HMAC instable (ci-dessous) a été corrigé par la coordination (`ed7f10b`, PR n°12, sur main).
 - Hors périmètre, signalée à la coordination le 2026-12-07 : `tests/unit/test_hmac_keyring.py::
   test_tampered_command_is_refused` échoue au hasard (environ une fois sur 32). Il altère le commentaire en remplaçant

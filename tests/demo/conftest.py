@@ -5,7 +5,6 @@ et sans l'accord du propriétaire pour la première connexion."""
 from __future__ import annotations
 
 import os
-import socket
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -16,6 +15,7 @@ from tests.mt5_support import policy
 from traderia.core.ports import ScopedSecretStore
 from traderia.mt5.accounts import load_demo_accounts
 from traderia.mt5.adapter import Mt5Broker
+from traderia.mt5.host import HostUnreadableError, port_listening
 from traderia.mt5.official import load_official_module
 from traderia.mt5.rate_limit import RateLimiter
 from traderia.vault import open_secret_store
@@ -28,20 +28,23 @@ MT5_MCP_PORTS = (22345, 22346)
 du compte hors de la chaîne TradeIntent -> Risk -> Compliance -> OrderCommand signée. Ils doivent être éteints."""
 
 
-def listening_mcp_ports(host: str = "127.0.0.1", timeout_seconds: float = 0.5) -> tuple[int, ...]:
-    """Ports MCP de MetaTrader sur lesquels quelque chose écoute (simple tentative de connexion TCP locale)."""
-    found = []
-    for port in MT5_MCP_PORTS:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-            probe.settimeout(timeout_seconds)
-            if probe.connect_ex((host, port)) == 0:
-                found.append(port)
-    return tuple(found)
+def listening_mcp_ports(timeout_seconds: float = 3.0) -> tuple[int, ...]:
+    """Ports MCP de MetaTrader sur lesquels quelque chose écoute : tentative de connexion TCP sur 127.0.0.1, par la
+    sonde du mode observation. Un refus vaut « fermé » ; tout autre résultat, délai dépassé compris, lève
+    ``HostUnreadableError`` et n'est jamais pris pour un port fermé."""
+    return tuple(port for port in MT5_MCP_PORTS if port_listening(port, timeout_seconds=timeout_seconds))
 
 
 def require_mcp_servers_off() -> None:
     """Précondition de tout test en démo : aucun serveur MCP de MetaTrader n'écoute (prérequis de la coordination)."""
-    open_ports = listening_mcp_ports()
+    try:
+        open_ports = listening_mcp_ports()
+    except HostUnreadableError:
+        pytest.fail(
+            f"état des ports MCP de MetaTrader {MT5_MCP_PORTS} illisible sur 127.0.0.1 (délai dépassé ou autre réponse "
+            "qu'un refus) : la garde ne peut pas montrer qu'ils sont fermés. Vérifier le terminal et MetaEditor, puis "
+            "relancer."
+        )
     if open_ports:
         pytest.fail(
             f"serveur MCP de MetaTrader actif sur 127.0.0.1:{open_ports} : chemin d'ordres hors du contrôle. "
