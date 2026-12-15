@@ -145,7 +145,7 @@
         "records": 6,
         "head_recorded_at": "2026-12-07T09:02:00Z",
         "source": {
-          "name": "tia.document_registry",
+          "name": "tia.document_registry_redacted",
           "data_origin": null
         }
       },
@@ -274,7 +274,7 @@
           "trade_allowed": true,
           "open_positions": 1,
           "source": {
-            "name": "tia.account_snapshots",
+            "name": "tia.account_snapshot_latest",
             "data_origin": "SIMULATED"
           }
         },
@@ -311,7 +311,7 @@
           "trade_allowed": true,
           "open_positions": 0,
           "source": {
-            "name": "tia.account_snapshots",
+            "name": "tia.account_snapshot_latest",
             "data_origin": "SIMULATED"
           }
         },
@@ -348,7 +348,7 @@
           "trade_allowed": null,
           "open_positions": null,
           "source": {
-            "name": "tia.account_snapshots",
+            "name": "tia.account_snapshot_latest",
             "data_origin": null
           }
         },

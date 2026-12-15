@@ -13,13 +13,15 @@ import typer
 from traderia.config import ConfigError
 from traderia.core.ports import SystemClock
 from traderia.models_gateway.caps import verify_authorization
-from traderia.models_gateway.config import check, load_budget_policy, load_registry
+from traderia.models_gateway.config import check, check_tariffs, load_budget_policy, load_registry
+from traderia.models_gateway.tariffs import load_tariffs
 
 models_app = typer.Typer(no_args_is_help=True, help="Registre des modèles d'IA et budgets (hors ligne).")
 
 REGISTRY = Path("config/models/registry.yaml")
 BUDGET = Path("config/models/budget.yaml")
 AUTHORIZATION = Path("config/models/authorization.yaml")
+TARIFFS = Path("config/models/tariffs.anthropic.yaml")
 
 
 @models_app.command("list")
@@ -45,10 +47,13 @@ def models_list(registry: Annotated[Path, typer.Option(help="Registre des modèl
 def models_check(
     registry: Annotated[Path, typer.Option(help="Registre des modèles.")] = REGISTRY,
     budget: Annotated[Path, typer.Option(help="Politique de budgets.")] = BUDGET,
+    tariffs: Annotated[Path, typer.Option(help="Relevé de tarifs daté.")] = TARIFFS,
 ) -> None:
     """Vérifie le registre et la politique de budgets ; code 1 si la passerelle refuserait de démarrer."""
     try:
-        findings = check(load_registry(registry), load_budget_policy(budget))
+        models = load_registry(registry)
+        findings = check(models, load_budget_policy(budget))
+        findings += check_tariffs(models, load_tariffs(tariffs), SystemClock().now())
     except ConfigError as exc:
         typer.echo(f"Refus : {exc}", err=True)
         raise typer.Exit(1) from exc

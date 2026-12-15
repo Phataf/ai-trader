@@ -779,21 +779,29 @@ class Mt5Broker:
                 self.mark_lost()
             _log.error("mt5_send_outcome_unknown", code=code, comment=request.comment)
             raise Mt5OutcomeUnknownError("order_send sans réponse", code)
-        result = BrokerTradeResult(
-            retcode=int(raw.retcode),
-            comment=str(raw.comment),
-            order_ticket=_opt_int(raw.order),
-            deal_ticket=_opt_int(raw.deal),
-            volume=_opt_dec(raw.volume),
-            price=_opt_dec(raw.price),
-            bid=_opt_dec(raw.bid),
-            ask=_opt_dec(raw.ask),
-            latency_ms=latency_ms,
-        )
+        try:
+            result = BrokerTradeResult(
+                retcode=int(raw.retcode),
+                comment=str(raw.comment),
+                order_ticket=_opt_int(raw.order),
+                deal_ticket=_opt_int(raw.deal),
+                volume=_opt_dec(raw.volume),
+                price=_opt_dec(raw.price),
+                bid=_opt_dec(raw.bid),
+                ask=_opt_dec(raw.ask),
+                latency_ms=latency_ms,
+            )
+            external = int(getattr(raw, "retcode_external", 0))
+        except (ValueError, TypeError, AttributeError, ArithmeticError) as exc:
+            # Texte n° 11 § 4 : la demande est partie, la réponse ne se lit pas. Issue inconnue, session perdue ; ni la
+            # réponse ni le message d'origine ne sont repris.
+            self.mark_lost()
+            _log.error("mt5_send_answer_unreadable", error=type(exc).__name__, comment=request.comment)
+            raise Mt5OutcomeUnknownError(f"order_send : réponse illisible ({type(exc).__name__})") from exc
         _log.info(
             "mt5_send_result",
             retcode=result.retcode,
-            retcode_external=int(getattr(raw, "retcode_external", 0)),
+            retcode_external=external,
             outcome=str(result.outcome),
             order=result.order_ticket,
             deal=result.deal_ticket,

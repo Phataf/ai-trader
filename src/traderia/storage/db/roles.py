@@ -435,3 +435,153 @@ SOURCES_ROLE_TIMEOUTS: Final[Mapping[str, str]] = {
 SOURCES_ROLE_ATTRIBUTES: Final = "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
 SOURCE_ITEM_BODY_MAX_CHARS: Final = 100_000  # égal à core.contracts.sources.ItemText (test)
 SOURCE_ITEM_BODY_MAX_BYTES: Final = 400_000  # 4 octets au plus par caractère UTF-8 : écrit pour borner le stockage
+
+# --- droits de l'interface réduits aux dix objets lus (migration 0012, chantier 4) -------------------------------
+# Décision du propriétaire du 2026-12-12 ; DDL acceptée par la coordination (docs/ui/proposition-droits-tia-ui.md).
+# Constantes propres à cette migration. ``select_roles``, ``lab_select_roles``, ``MODEL_READERS`` et
+# ``MODEL_FUNCTION_GRANTS`` citent encore ``tia_ui`` : les migrations précédentes les lisent, elles restent figées. À la
+# tête, les droits de ``tia_ui`` sont **exactement** ceux-ci ; ``tests/integration/test_pg_ui_grants.py`` les compare au
+# catalogue : toute migration qui lui accorde autre chose, même sans le vouloir, fait échouer ce test.
+UI_ROLE: Final = "tia_ui"
+# Le corps des journaux chaînés est nécessaire au recalcul indépendant des empreintes par l'API.
+_UI_CHAIN_COLUMNS: Final[tuple[str, ...]] = ("stream", "seq", "prev_hash", "hash", "body_json", "recorded_at")
+UI_COLUMN_GRANTS: Final[Mapping[str, tuple[str, ...]]] = {
+    "environment": ("kind", "declared_at"),
+    "service_states": ("service", "status", "heartbeat_at", "version"),  # jamais ``detail``, texte libre
+    "audit_events": _UI_CHAIN_COLUMNS,
+    "loss_budget_journal": _UI_CHAIN_COLUMNS,
+    "checkpoint_log": _UI_CHAIN_COLUMNS,
+    "kill_switch_states": ("state_seq", "level", "since", "recorded_at"),  # jamais le motif, texte libre
+    "server_clock": ("account_ref", "measured_at_utc", "offset_seconds"),
+}
+UI_SNAPSHOT_VIEW: Final = "account_snapshot_latest"
+UI_SNAPSHOT_COLUMNS: Final[tuple[str, ...]] = (
+    "account_ref",
+    "captured_at",
+    "data_origin",
+    "balance",
+    "equity",
+    "margin",
+    "free_margin",
+    "currency",
+    "margin_mode",
+    "terminal_connected",
+    "trade_allowed",
+    "open_positions",
+    "server_time",
+)
+# Registre des documents signés : ``tia_ui`` n'en lit qu'une vue. Un corps n'y paraît que si son type et **toutes** ses
+# clés, à toute profondeur, sont connus, et si aucun texte ne contient d'espace ; sinon il est retenu (NULL) et l'API
+# déclare la chaîne non démontrée. Un champ ajouté à un contrat exige donc une migration de la vue : un test unitaire
+# compare ces clés aux contrats. L'enregistrement des mandats n'est jamais bloqué. Limite : un numéro posé sans
+# espace dans un champ admis (``doc_id``, ``budget_id``…) reste visible.
+UI_REGISTRY_VIEW: Final = "document_registry_redacted"
+UI_REGISTRY_STREAMS: Final[tuple[str, ...]] = ("control.mandates", "control.global-budgets")
+UI_REGISTRY_UNEXPECTED_STREAM: Final = "flux-inattendu"  # suivi de « -<rang> », jamais du nom réel
+UI_REGISTRY_DOC_TYPES: Final[tuple[str, ...]] = ("Mandate", "GlobalLossBudget")
+UI_REGISTRY_TEXT_MAX: Final = 128
+UI_REGISTRY_KEYS: Final[tuple[str, ...]] = (
+    "account_refs",
+    "algorithm",
+    "allowed_approaches",
+    "allowed_asset_classes",
+    "allowed_horizons",
+    "allowed_strategies",
+    "allowed_symbols",
+    "base",
+    "budget_id",
+    "cap_multiple",
+    "capital_floor",
+    "capital_policy",
+    "capital_reference",
+    "close_unprotected_after_seconds",
+    "content_sha256",
+    "cycle",
+    "daily_summary",
+    "doc_id",
+    "doc_type",
+    "doc_version",
+    "effective_at",
+    "end_on_gain_pct",
+    "end_on_loss_pct",
+    "envelope",
+    "envelope_sha256",
+    "envelope_version",
+    "guardian",
+    "heartbeat_stale_seconds",
+    "holding",
+    "immediate",
+    "issued_at",
+    "key_id",
+    "kind",
+    "length_days",
+    "limits",
+    "loss_budget",
+    "mandate_id",
+    "margin_level_emergency_pct",
+    "max_holding_days",
+    "max_margin_fraction",
+    "max_open_risk_multiple",
+    "max_positions",
+    "max_spread_multiple",
+    "max_trades_per_day",
+    "measured_from",
+    "min_holding_seconds",
+    "mode",
+    "news_blackout_minutes",
+    "on_heartbeat_stale",
+    "on_target",
+    "pause_after_consecutive_losses",
+    "pause_hours",
+    "pause_minutes",
+    "payload",
+    "per_cycle_usd",
+    "qualification_certificate_ids",
+    "received_at",
+    "reduce_factor",
+    "reporting",
+    "reports",
+    "resume_after_loss_limit",
+    "risk_per_trade",
+    "secure_fraction",
+    "signature",
+    "signed_at",
+    "sizing",
+    "starts_at",
+    "supersedes_version",
+    "targets",
+    "thresholds_pct",
+    "timezone",
+    "total_usd",
+    "valid_from",
+    "valid_until",
+    "version",
+    "virtual_reset_in_demo",
+    "weekend_positions_allowed",
+)
+UI_VIEW_COLUMNS: Final[Mapping[str, tuple[str, ...]]] = {
+    QUEUE_SUMMARY_VIEW: QUEUE_SUMMARY_COLUMNS,
+    UI_SNAPSHOT_VIEW: UI_SNAPSHOT_COLUMNS,
+    UI_REGISTRY_VIEW: _UI_CHAIN_COLUMNS,
+}
+# Montant de la forme canonique (``core.signing``) : écriture positionnelle, jamais d'exposant ; 18 chiffres au plus de
+# chaque côté. Au-delà, la vue rend NULL, affiché « Inconnue ».
+UI_AMOUNT_RE: Final = r"^-?[0-9]{1,18}(\.[0-9]{1,18})?$"
+UI_MARGIN_MODES: Final[tuple[str, ...]] = ("RETAIL_NETTING", "EXCHANGE", "RETAIL_HEDGING", "UNKNOWN")
+# Défense en profondeur : une session peut les changer, les droits ci-dessus non.
+UI_ROLE_SETTINGS: Final[Mapping[str, str]] = {
+    "default_transaction_read_only": "on",
+    "statement_timeout": "10s",
+    "idle_in_transaction_session_timeout": "30s",
+}
+# Tables qui portent le numéro ou le serveur du compte (inventaire : ``tests/unit/test_account_identity_tables.py``).
+# La descente de la 0012 les verrouille dans cet ordre, puis refuse dès que l'une contient une ligne ; elle ne rend
+# jamais à ``tia_ui`` la lecture brute de ces tables. La migration du chantier 1 qui en retire les autres rôles
+# prend les mêmes verrous dans le même ordre : un ordre commun évite un blocage mutuel.
+UI_IDENTITY_TABLES: Final[tuple[str, ...]] = (
+    "account_snapshots",
+    "deals",
+    "order_commands",
+    "management_commands",
+    "symbol_specs",
+)

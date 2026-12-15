@@ -127,6 +127,116 @@ def test_breakout_needs_its_whole_channel() -> None:
     assert build_strategy(BREAKOUT, BACKTEST_CONTEXT).on_bar(view, Book()) == []
 
 
+# --- fraîcheur de la tendance journalière (MONDAY : lundi 00:00 UTC) --------------------------------------------------
+
+
+def daily_on(*offsets: int) -> list[Bar]:
+    """Barres journalières montantes, ouvertes à ``MONDAY`` décalé de ``offsets`` jours."""
+    return [
+        bar(MONDAY + DAY * o, c, c, c, c, timeframe="D1")
+        for o, c in zip(offsets, ("97", "98", "99", "100"), strict=True)
+    ]
+
+
+def breaking_out(opens: Sequence[datetime]) -> list[Bar]:
+    """Barres horaires plates ouvertes à ``opens``, dans l'ordre ; la dernière sort du canal par le haut."""
+    flat = ("100.00", "100.10", "99.90", "100.00")
+    return [bar(o, *(UP if o == opens[-1] else flat)) for o in opens]
+
+
+def hourly_until(now: datetime, closed: Sequence[int] = (), count: int = 60) -> list[Bar]:
+    """Barres horaires closes à ``now``, sauf les jours ``closed``."""
+    opens: list[datetime] = []
+    moment = now
+    while len(opens) < count:
+        moment -= H1
+        if (moment - MONDAY) // DAY not in closed:
+            opens.append(moment)
+    return breaking_out(opens[::-1])
+
+
+@pytest.mark.parametrize(
+    ("daily", "now", "closed", "enters"),
+    [
+        ((-4, -3, -2, -1), 10, (), True),  # veille présente
+        ((-6, -5, -4, -3), 10, (-2, -1), True),  # week-end : aucune barre horaire samedi ni dimanche
+        ((-7, -6, -5, -4), 10, (-3, -2, -1), True),  # vendredi férié puis week-end
+        ((-8, -7, -6, -5), 10, (-4, -3, -2, -1), True),  # quatre jours fermés, la plus longue fermeture admise
+        ((-9, -8, -7, -6), 10, (-5, -4, -3, -2, -1), False),  # cinq jours : trop ancien, même sans barre horaire
+        ((-5, -4, -3, -2), 10, (), False),  # le marché était ouvert dimanche, la barre journalière manque
+        ((-6, -5, -4, -3), 10, (-2,), False),  # samedi fermé, dimanche ouvert et manquant
+        ((-7, -6, -5, -4), 10, (-2, -1), False),  # vendredi ouvert et manquant, derrière un week-end fermé
+        ((-4, -3, -2, -1), 24, (), False),  # à minuit, la journée qui se clôt doit être là
+        ((-3, -2, -1, 0), 24, (), True),
+        ((-9, -3, -2, -1), 10, (), False),  # trou de cinq jours à l'intérieur de la fenêtre
+        ((-8, -3, -2, -1), 10, (), True),  # quatre jours : indiscernable d'une longue fermeture
+    ],
+)
+def test_the_daily_trend_must_be_current(
+    daily: tuple[int, ...], now: int, closed: tuple[int, ...], enters: bool
+) -> None:
+    """Le marché fermé se reconnaît à l'absence de barres de décision ce jour-là, sans calendrier."""
+    moment = MONDAY + H1 * now
+    view = View(moment, {("TEST", "H1"): hourly_until(moment, closed), ("TEST", "D1"): daily_on(*daily)})
+    assert bool(build_strategy(BREAKOUT, BACKTEST_CONTEXT).on_bar(view, Book())) is enters
+
+
+def test_an_old_trend_without_proof_of_closure_is_refused() -> None:
+    """Trop peu de barres de décision pour savoir si le marché était ouvert : pas d'entrée."""
+    now = MONDAY + H1 * 15
+    series: dict[tuple[str, Timeframe], Sequence[Bar]] = {("TEST", "D1"): daily_on(-6, -5, -4, -3)}
+    for count, enters in ((24, False), (25, True)):
+        view = View(now, {**series, ("TEST", "H1"): hourly_until(now, (-2, -1), count)})
+        assert bool(build_strategy(BREAKOUT, BACKTEST_CONTEXT).on_bar(view, Book())) is enters
+
+
+@pytest.mark.parametrize(
+    ("friday", "monday", "refused"),
+    [
+        ((3, 12, 22), (3, 15, 22), {24, 25}),  # semaine ordinaire : refus dès que la barre du lundi aurait dû clore
+        (
+            (3, 26, 22),
+            (3, 29, 21),
+            {25},
+        ),  # heure d'été : le lundi ouvre une heure plus tôt ; constat une heure plus tard
+        ((10, 22, 21), (10, 25, 22), {23, 24, 25}),  # heure d'hiver : une heure de refus avant la vraie clôture
+    ],
+    ids=["ordinaire", "heure d'été", "heure d'hiver"],
+)
+def test_a_server_clock_change_costs_one_hour_at_most(
+    friday: tuple[int, int, int], monday: tuple[int, int, int], refused: set[int]
+) -> None:
+    """Journées du serveur, en UTC : ouvertures de la barre du vendredi (présente) et du lundi (en cours) ; marché fermé
+    entre les deux. Une cassure à chaque heure du lundi, la barre journalière du lundi n'arrivant jamais. Cette borne
+    d'une heure ne vaut que si le marché ferme le week-end : coté en continu, il en perd deux (dimanche et lundi)."""
+    last, start = (datetime(2026, *moment, tzinfo=UTC) for moment in (friday, monday))
+    daily = [bar(last - DAY * (3 - i), c, c, c, c, timeframe="D1") for i, c in enumerate(("97", "98", "99", "100"))]
+    before = [last - DAY + H1 * h for h in range(48)]
+    strategy = build_strategy(BREAKOUT, BACKTEST_CONTEXT)
+    found = set()
+    for hour in range(1, 26):
+        hourly = breaking_out([*before, *(start + H1 * h for h in range(hour))])
+        view = View(start + H1 * hour, {("TEST", "H1"): hourly, ("TEST", "D1"): daily})
+        if strategy.on_bar(view, Book()) == []:
+            found.add(hour)
+    assert found == refused
+
+
+def test_a_missing_day_is_seen_from_a_single_bar_except_in_its_first_or_last_hour() -> None:
+    """Dimanche sans barre journalière et avec une seule barre horaire. Aux bords, elle peut appartenir à la journée
+    voisine décalée d'une heure : limite connue."""
+    now = MONDAY + H1 * 10
+    strategy = build_strategy(BREAKOUT, BACKTEST_CONTEXT)
+    unseen = set()
+    for hour in range(24):
+        opens = [MONDAY - DAY * 2 + H1 * h for h in range(24)] + [MONDAY - DAY + H1 * hour]
+        hourly = breaking_out(opens + [MONDAY + H1 * h for h in range(10)])
+        view = View(now, {("TEST", "H1"): hourly, ("TEST", "D1"): daily_on(-5, -4, -3, -2)})
+        if strategy.on_bar(view, Book()):
+            unseen.add(hour)
+    assert unseen == {0, 23}
+
+
 def alternating(last: str) -> View:
     closes = ["99.00", "101.00"] * 5 + [last]  # moyenne 100, écart type 1
     return View(

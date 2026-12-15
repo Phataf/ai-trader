@@ -7,12 +7,15 @@ secrets se contrôle à part (``traderia vault check``).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from traderia.config.loading import load_yaml_model
 from traderia.core.contracts.models import ALL_ROLES, ModelBudgetPolicy, ModelRegistry
 
+from .gateway import ENABLED_REMOTE_HOSTS
 from .pricing import price_unknown
+from .tariffs import TariffSheet
 
 
 def load_registry(path: Path) -> ModelRegistry:
@@ -27,6 +30,23 @@ def load_budget_policy(path: Path) -> ModelBudgetPolicy:
 class Finding:
     level: str  # "refus" : la passerelle refuserait de démarrer ; "avertissement" : à examiner
     message: str
+
+
+def check_tariffs(registry: ModelRegistry, tariffs: TariffSheet, now: datetime) -> list[Finding]:
+    """Constats sur les modèles distants. Un relevé périmé est un avertissement ici, et un refus à chaque appel."""
+    findings: list[Finding] = []
+    for entry in registry.entries:
+        if entry.status == "RETIRED" or not entry.sends_data_off_host:
+            continue
+        if entry.endpoint_family not in ENABLED_REMOTE_HOSTS:
+            findings.append(Finding("avertissement", f"{entry.model_ref} : fournisseur désactivé, tout appel refusé"))
+            continue
+        reason = tariffs.refusal(entry, now)
+        if reason in {"expired", "future"}:
+            findings.append(Finding("avertissement", f"relevé de tarifs à refaire ({reason}) : tout appel est refusé"))
+        elif reason is not None:
+            findings.append(Finding("refus", f"{entry.model_ref} : prix non couvert par le relevé ({reason})"))
+    return findings
 
 
 def check(registry: ModelRegistry, policy: ModelBudgetPolicy) -> list[Finding]:
