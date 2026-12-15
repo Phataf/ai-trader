@@ -158,6 +158,14 @@ Le coût de cette prudence : une surcharge passagère d'Anthropic termine la req
 Les deux plafonds de dépense restent des refus du compte : la requête s'arrête, sans relance ni repli, et rien n'est
 imputé. Tests : `test_an_account_refusal_stops_at_once_without_retry_or_fallback`.
 
+**Libellé de plafond modifié.** Le plafond fixé par le titulaire n'est reconnu que par le début de son texte. Si le
+fournisseur change ce texte, le 400 est lu comme un refus ordinaire. Avant le durcissement, un refus ordinaire
+laissait partir le repli déclaré vers un autre modèle du même compte : il y avait deux envois, sans facturation.
+
+Durcissement, proposé sur une branche locale : tout 400 arrête la requête, sans relance ni repli. Un 400 vient de la
+requête ou du compte, jamais du modèle, puisque les capacités sont vérifiées avant l'envoi. Les 404, 413 et 422
+gardent leur repli. Test : `test_a_cap_whose_wording_changed_still_never_falls_back_to_another_model`.
+
 ## 6. Utilisation par le laboratoire (chantier 2)
 
 - **Rôles.** `RESEARCH` (hypothèses, analyse) et `EVALUATION`. Le plafond journalier de ces rôles fait office de

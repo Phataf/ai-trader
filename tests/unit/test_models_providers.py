@@ -33,6 +33,7 @@ from traderia.models_gateway.pricing import price_unknown
 from traderia.models_gateway.providers.anthropic import AnthropicAdapter
 from traderia.models_gateway.providers.base import (
     UNTRUSTED_PREAMBLE,
+    ProviderBadRequestError,
     ProviderError,
     ProviderFailureError,
     ProviderOverloadedError,
@@ -332,7 +333,7 @@ def _raise(exc: Exception) -> Callable[[httpx.Request], httpx.Response]:
         (json_reply({"error": KEY}, 429), ProviderOverloadedError, "UNCERTAIN", True),
         (json_reply({"error": "x"}, 529), ProviderOverloadedError, "UNCERTAIN", True),
         (json_reply({"error": "x"}, 503), ProviderOverloadedError, "UNCERTAIN", True),
-        (json_reply({"error": "x"}, 400), ProviderRejectedError, "NOT_BILLED", False),
+        (json_reply({"error": "x"}, 400), ProviderBadRequestError, "NOT_BILLED", False),  # arrête la requête
         (json_reply({"error": "x"}, 401), ProviderRejectedError, "NOT_BILLED", False),
         (json_reply({"error": "x"}, 307), ProviderRejectedError, "NOT_BILLED", False),
         (json_reply({"error": "x"}, 500), ProviderFailureError, "UNCERTAIN", True),

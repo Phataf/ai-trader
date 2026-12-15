@@ -91,6 +91,14 @@ class ProviderRejectedError(ProviderError):
     retryable = False
 
 
+class ProviderBadRequestError(ProviderRejectedError):
+    """400 : la requête ou le compte, jamais le modèle (capacités vérifiées avant l'envoi). Non facturé, et ni relance
+    ni repli : un plafond de dépense dont le libellé aurait changé arrive aussi en 400, et un autre modèle du même
+    compte serait refusé de même (durcissement proposé au titre de la V20-r1)."""
+
+    stops_request = True
+
+
 class ProviderAccountError(ProviderRejectedError):
     """Refus lié au compte : clé absente, révoquée ou sans droit, crédit épuisé, plafond de dépense atteint. Insister ou
     passer à un autre modèle du même compte n'a pas de sens."""
@@ -119,6 +127,8 @@ def classify_http_status(status_code: int) -> type[ProviderError]:
         return ProviderAccountError
     if status_code in {429, 503, 529}:
         return ProviderOverloadedError
+    if status_code == 400:
+        return ProviderBadRequestError
     if 400 <= status_code < 500:
         return ProviderRejectedError
     return ProviderFailureError

@@ -317,6 +317,32 @@ def test_an_account_refusal_stops_at_once_without_retry_or_fallback(
     assert len(b.sent) == 1 and b.spent == 0 and b.ledger.pending_reservations() == 0
 
 
+@pytest.mark.parametrize(
+    "message",
+    [
+        "You have reached your API usage limits.",  # libellé modifié par le fournisseur
+        "Spend limit reached for this workspace.",
+        "",
+    ],
+)
+def test_a_cap_whose_wording_changed_still_never_falls_back_to_another_model(message: str) -> None:
+    """Un 400 dont le libellé n'est plus reconnu ne doit pas laisser partir un repli vers un autre modèle du même
+    compte : un plafond l'arrêterait aussi, et un refus 400 vient de la requête ou du compte, jamais du modèle (les
+    capacités sont vérifiées avant l'envoi)."""
+    first = SONNET.model_copy(update={"fallback_model_ref": HAIKU.model_ref})
+    spare = HAIKU.model_copy(update={"status": "CANDIDATE", "allowed_roles": ("TRADE_DECISION",)})
+    b = Bench(
+        error(400, "invalid_request_error", message),
+        first,
+        spare,
+        qualified_fallbacks=frozenset({(first.model_ref, spare.model_ref)}),
+    )
+    response = b.gateway.complete(ask())
+    assert response.status == "PROVIDER_ERROR" and response.error == "http_400"
+    assert len(b.sent) == 1 and b.spent == 0 and b.ledger.pending_reservations() == 0
+    assert {r.model_ref for r in b.calls.records} == {first.model_ref}
+
+
 # H-MODELS-01 : la documentation d'Anthropic (« Claude API errors », lue le 2026-12-15) ne dit rien de la facturation
 # d'un 429, d'un 503 ou d'un 529. Option prudente (décision V20-r1) : facturation incertaine, réservation entière
 # imputée et gardée jusqu'à réconciliation ; un fournisseur externe ne reçoit jamais la même requête une seconde fois,
