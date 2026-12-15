@@ -4,6 +4,8 @@
   nouvelle version qui cite sa version parente (``parent_version``). Toutes les versions d'une stratégie restent dans
   **une seule famille d'essais** : le nombre d'essais du Sharpe dégonflé, le PBO et les corrections multiples comptent
   toute la descendance, jamais une famille neuve par version.
+- **Date de création** : proche de l'heure d'enregistrement, comme le préenregistrement d'une expérience (migration
+  0010). Une date antidatée choisirait, pour la famille, un budget de variantes plus ancien.
 - **Candidature** (``LAB_CANDIDATE``, statut du laboratoire, jamais une qualification) : chaque expérience citée
   porte sur cette stratégie et cette version, affirme sur les marchés (``MARKET``), n'utilise aucune donnée
   ``SIMULATED``, et a un résultat non invalidé ``SUPPORTED`` de prudence justifiée (``evidence_refusals``, règle de la
@@ -17,11 +19,22 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from datetime import datetime, timedelta
+from typing import Final
 from uuid import UUID
 
 from traderia.core.contracts import DataOrigin
 from traderia.core.contracts.lab import ExperimentResult, ExperimentSpec, StrategySpec
 from traderia.lab.registry.conclusions import evidence_refusals
+
+CREATED_BEFORE: Final = timedelta(minutes=5)
+CREATED_AFTER: Final = timedelta(minutes=1)
+
+
+def date_refusals(spec: StrategySpec, now: datetime) -> list[str]:
+    if now - CREATED_BEFORE <= spec.created_at <= now + CREATED_AFTER:
+        return []
+    return [f"created_at {spec.created_at.isoformat()} éloigné de l'heure d'enregistrement {now.isoformat()}"]
 
 
 def version_refusals(spec: StrategySpec, existing: Iterable[StrategySpec]) -> list[str]:
