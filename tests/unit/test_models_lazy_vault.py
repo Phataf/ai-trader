@@ -80,6 +80,5 @@ def test_the_vault_is_read_once_for_many_requests() -> None:
     b = Bench(ok)
     for _ in range(3):
         assert b.gateway.complete(ask()).status == "OK"
-    reads = [name for name in b.secrets.asked if name == "models.anthropic"]
-    # une lecture pour la garde (exists et get), puis exists et get à chaque envoi, comme avant
-    assert len(reads) == 2 + 2 * 3
+    # une seule lecture (exists, puis get) : la clé lue sert à la garde et aux envois suivants
+    assert b.secrets.asked == ["models.anthropic", "models.anthropic"] and len(b.sent) == 3

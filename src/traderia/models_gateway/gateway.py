@@ -9,8 +9,10 @@ Ordre de traitement d'une requête :
    temporelles non satisfaits ; un refus de politique ne déclenche jamais de repli ;
 5. pour chaque tentative : réservation du coût maximal contre tous les plafonds, appel, régularisation (coût constaté,
    réservation entière si la facturation est incertaine, rien si le refus précède l'envoi), journal de l'appel et
-   ``CostEntry`` ; le coffre n'est lu qu'après la première réservation acceptée, juste avant l'envoi, et la garde
-   compare alors les valeurs exactes détenues (un refus libère la réservation, rien ne part) ;
+   ``CostEntry`` ; le coffre n'est lu qu'après une réservation acceptée, juste avant l'envoi, pour la seule clé du
+   fournisseur de la tentative, une fois par clé ; la garde compare alors les valeurs exactes détenues, puis ce qui a
+   été admis à la réservation (tarif daté) est revu à l'instant de l'envoi ; un refus à ce moment libère la
+   réservation, sans facturation, et rien ne part ;
 6. nouvelle tentative pour un échec transitoire, puis repli déclaré et tracé (``fallback_from``). Pour un modèle
    **distant**, donc payant : aucune relance ni repli après une facturation incertaine, et aucun repli qui ne soit
    qualifié à l'avance (``qualified_fallbacks``) ; un refus du compte (clé, crédit, plafond) arrête la requête ;
@@ -184,28 +186,37 @@ class ModelGateway:
         self._per_request_max = per_request_max_usd
         self._sleep = sleep
         # le coffre n'est pas lu ici : un budget à zéro ou un refus de politique ne lit jamais une clé
-        self._entry_guard = SecretGuard()  # motifs seulement, jusqu'à la première lecture du coffre
-        self._held_guard: SecretGuard | None = None
+        self._keys: dict[str, SecretValue] = {}  # clés lues, une par fournisseur réellement appelé
+        self._entry_guard = SecretGuard()  # motifs, puis valeurs des clés déjà lues
+        self._held_guard = self._entry_guard
         self._lock = threading.Lock()
         self._done: dict[UUID, tuple[str, ModelResponse]] = {}
         self._inflight: dict[UUID, _Inflight] = {}
         self._cancelled: set[UUID] = set()
 
-    def _full_guard(self) -> SecretGuard:
-        """Garde complète, avec les valeurs détenues. Le coffre n'est lu qu'ici, une fois, après une réservation
-        acceptée et avant le premier envoi."""
+    def _key_for(self, entry: ModelRegistryEntry) -> SecretValue | None:
+        """Clé du seul fournisseur de cette tentative. Le coffre n'est lu qu'ici, après une réservation acceptée et
+        avant l'envoi, au plus une fois par clé, sous verrou : jamais à la construction, jamais la clé d'un autre
+        fournisseur ni d'un fournisseur désactivé (refusé avant par la politique). Absente : ``None``, relue à la
+        tentative suivante. Une clé lue reste en mémoire jusqu'à l'arrêt : une rotation demande un redémarrage."""
+        ref = entry.secret_ref
+        if ref is None:
+            return None
         with self._lock:
-            if self._held_guard is None:
-                self._held_guard = SecretGuard(self._held_secrets())
-                self._entry_guard = self._held_guard
-            return self._held_guard
+            key = self._keys.get(ref)
+            if key is None and self._secrets.exists(ref):
+                key = self._secrets.get(ref)
+                self._keys[ref] = key
+                self._held_guard = SecretGuard(self._keys.values())
+                self._entry_guard = self._held_guard  # les valeurs lues sont aussi refusées dès l'entrée
+            return key
 
-    def _held_secrets(self) -> list[SecretValue]:
-        return [
-            self._secrets.get(e.secret_ref)
-            for e in self._registry.entries
-            if e.secret_ref is not None and not self._disabled(e) and self._secrets.exists(e.secret_ref)
-        ]
+    def _lapsed_at_send(self, entry: ModelRegistryEntry) -> str | None:
+        """Ce qui a été admis à la réservation, revu à l'instant de l'envoi : un tarif qui a cessé de valoir entre-temps
+        (changement de jour UTC) arrête l'envoi. Motif court, ou ``None``."""
+        if not entry.sends_data_off_host:
+            return None
+        return "absent" if self._tariffs is None else self._tariffs.refusal(entry, self._clock.now())
 
     def _disabled(self, entry: ModelRegistryEntry) -> bool:
         """Fournisseur distant non éligible, ou adresse qui n'est pas celle du fournisseur."""
@@ -373,14 +384,18 @@ class ModelGateway:
                 reserved = self._reserve(ctx, entry=entry)
                 if isinstance(reserved, str):
                     return self._final(ctx, entry=entry, status="BUDGET_REFUSED", reason=reserved)
-                violation = self._full_guard().violation(ctx.request)
-                if violation is not None:  # valeur détenue trouvée au premier envoi : rien ne part, rien n'est facturé
+                try:
+                    api_key = self._key_for(entry)
+                except BaseException:  # coffre illisible : rien n'est parti, la réservation ne reste pas pendante
                     self._ledger.settle(reserved[0], ZERO, "NOT_BILLED")
                     self._record_refusal(
-                        ctx, entry=entry, call_id=reserved[0], error_class="secret:held-value", status="SECRET_REFUSED"
+                        ctx, entry=entry, call_id=reserved[0], error_class="secret_unreadable", status="PROVIDER_ERROR"
                     )
-                    return self._final(ctx, entry=entry, status="SECRET_REFUSED", reason=violation)
-                attempt = self._attempt(ctx, entry=entry, call_id=reserved[0], reservation=reserved[1])
+                    raise
+                refused = self._refused_before_send(ctx, entry=entry, call_id=reserved[0])
+                if refused is not None:
+                    return refused
+                attempt = self._attempt(ctx, entry=entry, call_id=reserved[0], reservation=reserved[1], api_key=api_key)
                 ctx.spent += attempt.record.cost_usd
                 if attempt.result is not None:
                     return self._success(ctx, entry=entry, attempt=attempt, result=attempt.result)
@@ -395,6 +410,23 @@ class ModelGateway:
                 if n + 1 < self._settings.max_attempts_per_model:
                     self._sleep(self._settings.backoff_seconds * (2**n))
         return self._final(ctx, entry=last_entry, status=last_status, reason=last_reason)
+
+    def _refused_before_send(self, ctx: _Context, *, entry: ModelRegistryEntry, call_id: UUID) -> ModelResponse | None:
+        """Derniers contrôles, réservation faite et clé lue : valeur détenue dans la requête, puis tarif qui a cessé de
+        valoir depuis la réservation. Un refus libère la réservation, sans facturation, et rien ne part."""
+        violation = self._held_guard.violation(ctx.request)
+        lapsed = None if violation is not None else self._lapsed_at_send(entry)
+        if violation is None and lapsed is None:
+            return None
+        self._ledger.settle(call_id, ZERO, "NOT_BILLED")
+        if violation is not None:
+            self._record_refusal(
+                ctx, entry=entry, call_id=call_id, error_class="secret:held-value", status="SECRET_REFUSED"
+            )
+            return self._final(ctx, entry=entry, status="SECRET_REFUSED", reason=violation)
+        self._record_refusal(ctx, entry=entry, call_id=call_id, error_class=f"budget:send-{lapsed}")
+        reason = f"relevé de tarifs non valable à l'envoi ({lapsed}) : rien n'est parti"
+        return self._final(ctx, entry=entry, status="BUDGET_REFUSED", reason=reason)
 
     def _reserve(self, ctx: _Context, *, entry: ModelRegistryEntry) -> tuple[UUID, Decimal] | str:
         """Réserve le coût maximal de la tentative ; rend le motif d'un refus, journalisé sans facturation."""
@@ -432,18 +464,23 @@ class ModelGateway:
             return refused.reason
         return call_id, reservation
 
-    def _attempt(self, ctx: _Context, *, entry: ModelRegistryEntry, call_id: UUID, reservation: Decimal) -> _Attempt:
+    def _attempt(
+        self,
+        ctx: _Context,
+        *,
+        entry: ModelRegistryEntry,
+        call_id: UUID,
+        reservation: Decimal,
+        api_key: SecretValue | None,
+    ) -> _Attempt:
         started = self._clock.now()
         t0 = time.perf_counter()
         sent = False
         result: ProviderResult | None = None
         error: ProviderError | None = None
         try:
-            api_key: SecretValue | None = None
-            if entry.secret_ref is not None:
-                if not self._secrets.exists(entry.secret_ref):
-                    raise ProviderRejectedError("secret_absent")
-                api_key = self._secrets.get(entry.secret_ref)
+            if entry.secret_ref is not None and api_key is None:
+                raise ProviderRejectedError("secret_absent")  # avant tout envoi : réservation libérée, non facturée
             adapter = self._adapters[entry.endpoint_family]
             sent = True
             result = adapter.invoke(entry, ctx.request, ctx.call, api_key)

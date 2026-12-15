@@ -218,7 +218,7 @@ def test_an_environment_key_is_neither_read_nor_sent_only_the_vault_key_goes(env
     assert b.secrets.asked == []
     assert b.gateway.complete(ask()).status == "OK"
     assert env_key.read == [] and env_key.listed == 0
-    assert b.secrets.asked == ["models.anthropic"] * 4  # le coffre, seule voie : garde complète, puis envoi
+    assert b.secrets.asked == ["models.anthropic"] * 2  # le coffre, seule voie : exists puis get, une seule fois
     assert len(b.sent) == 1 and b.sent[0].headers["x-api-key"] == KEY
     for request in b.sent:
         assert ENV_VALUE not in str(request.headers) and ENV_VALUE.encode() not in request.content

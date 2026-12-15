@@ -103,9 +103,12 @@ class Bench:
         *entries: ModelRegistryEntry,
         tariffs: TariffSheet | None = SHEET,
         authorized: Decimal = USD,
+        clock: FixedClock | None = None,
+        secrets: SpySecrets | None = None,
         **settings: Any,
     ) -> None:
         self.sent: list[httpx.Request] = []
+        self.clock = clock or FixedClock(NOW)
 
         def handler(req: httpx.Request) -> httpx.Response:
             self.sent.append(req)
@@ -117,7 +120,7 @@ class Bench:
             paid_daily_usd_authorized=authorized, decided_on=NOW.date(), decided_by="OWNER", note="montant fictif"
         )
         self.ledger = InMemoryBudgetLedger(self.policy, self.amount)
-        self.calls, self.costs, self.secrets = InMemoryCallSink(), InMemoryCostSink(), SpySecrets()
+        self.calls, self.costs, self.secrets = InMemoryCallSink(), InMemoryCostSink(), secrets or SpySecrets()
         self.gateway = ModelGateway(
             registry=ModelRegistry(registry_version=1, entries=entries or (SONNET,)),
             ledger=self.ledger,
@@ -128,7 +131,7 @@ class Bench:
             },
             secrets=self.secrets,
             schemas=OutputSchemaRegistry(),
-            clock=FixedClock(NOW),
+            clock=self.clock,
             call_sink=self.calls,
             cost_sink=self.costs,
             archive=InMemoryResponseArchive(),
@@ -140,7 +143,7 @@ class Bench:
 
     @property
     def spent(self) -> Decimal:
-        return self.ledger.spent(("global", NOW.date().isoformat()))
+        return self.ledger.spent(("global", self.clock.now().date().isoformat()))
 
 
 def ask(**over: Any) -> ModelRequest:
