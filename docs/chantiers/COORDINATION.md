@@ -126,13 +126,46 @@ application »)** :
 | 0006 | Marques de visibilité après validation de transaction pour `knowledge_revisions` et `regime_states` (deux tables typées en ajout seul, `lab.knowledge_visibility` et `lab.regime_visibility`). **Preuve de visibilité effective** demandée par le propriétaire le 2026-12-07 : barrière de validation par verrou consultatif (espace à deux entiers) ; l'écriture prend le verrou partagé dans le déclencheur différé avant de dater `visible_from`, le lecteur prend le verrou exclusif dans une transaction courte et lit la borne `L`, puis lit dans une transaction ultérieure ; un verrou de transaction n'est libéré qu'après que la validation est visible. La marge de 5 s reste une garde complémentaire contre un recul d'horloge (H-LAB-VIS-01), pas la preuve. `lock_timeout` des deux côtés (refus sûr). Tests : transactions concurrentes, longues, annulées, instantané `REPEATABLE READ` antérieur, écrivain en file derrière la barrière, détenteur bloqué | Chantier 2 | **Fusionnée (PR n°23) et appliquée à `traderia_dev` le 2026-12-07** (`down_revision = "0003"`) ; hypothèses H-LAB-VIS-01 (pas de recul d'horloge supérieur à la marge) et H-LAB-VIS-02 (`synchronous_commit = on`, vérifié sur la base) |
 | 0007 | Budgets de requêtes du courtier partagés et bail du connecteur (ancienne « 0004 », `BudgetJournal`) | Chantier 1 | **Fusionnée (PR n°27) et appliquée à `traderia_dev` le 2026-12-08** (sauvegarde `traderia_dev-20261208T030615Z` restaurée et comparée dans `traderia_restore_pre0007`) ; revue de sécurité des fonctions `SECURITY DEFINER` du 2026-12-07 satisfaite ; verrous `broker:` ; plafonds non encore synchronisés depuis `config/compliance.yaml` |
 | 0008 | Grand livre des budgets d'IA et journal des appels de modèles (ADR 0037, ancienne « 0005 ») | Chantier 3 | **Fusionnée (PR n°33) et appliquée à `traderia_dev` le 2026-12-08** (sauvegarde `traderia_dev-20261208T123740Z` restaurée et comparée dans `traderia_restore_pre0008`) ; plafonds en ajout seul vides : tout appel refusé ; verrous `model:` |
-| 0011 (provisoire) | Stockage des sources en quarantaine (jalon 3.2, ADR 0038) | Chantier 3 | Schéma à soumettre avant écriture ; refus sans droit de conservation, chaîne des révisions, barrière de validation de la `0006`, exemption explicite de la garde d'environnement ; rôle dédié `tia_sources` autorisé en principe par le propriétaire (2026-12-08 soir), privilèges minimaux, DDL et matrice des droits à revoir |
+| 0011 | Stockage des sources en quarantaine (jalon 3.2, ADR 0038), rôle `tia_sources` | Chantier 3 | **Fusionnée (PR n°48)** ; `down_revision = "0010"` ; **pas appliquée** à `traderia_dev` (resté en `0009`) |
 | 0009 | Vue d'agrégats des files `tia.queue_summary` (jalon 4.2) | Chantier 4 | **Fusionnée (PR n°38) et appliquée à `traderia_dev` le 2026-12-08 vers 18:45 UTC** ; numéro figé |
-| 0010 (provisoire) | Règles de preuve du laboratoire en base (jalon 2.4) : preuves citées, fermeture des familles, fenêtre d'enregistrement | Chantier 2 | DDL revue et acceptée le 2026-12-08 (prudence d'exécution non renseignée = non vérifiée, des deux côtés ; verrous `lab.family:` et `lab.experiment:` ; fonction réservée à `tia_lab`) ; PR après la fusion de la PR n°34, `down_revision` = tête de `main` à l'arrivée ; delta du 2026-12-08 soir approuvé : `down_revision = "0009"`, couples de prudence justifiés de la 2.4, révocation de `EXECUTE` pour `PUBLIC` sur les fonctions d'aide `lab.*` |
-| 0012 (provisoire) | Décisions de gestion `tia.management_risk_decisions` et `ManagementCommand` v2 (ADR 0039) | Chantier 1 | ADR validée en principe le 2026-12-08 ; DDL à soumettre ; refus si une commande de gestion existe (0 au 2026-12-08) |
+| 0010 | Règles de preuve du laboratoire en base (jalon 2.4) : preuves citées, fermeture des familles, fenêtre d'enregistrement ; révocation de `EXECUTE` pour `PUBLIC` sur les fonctions d'aide `lab.*` | Chantier 2 | **Fusionnée** ; `down_revision = "0009"` ; **pas appliquée** à `traderia_dev` (resté en `0009`) ; plan d'application `docs/runbook/plan-application-0010-0011.md`, non autorisé |
+| à l'atterrissage | Décisions de gestion `tia.management_risk_decisions` et `ManagementCommand` v2 (ADR 0039 approuvée) | Chantier 1 | Écrite sous le numéro provisoire « 0012 » sur `lot1/gestion-0039` ; refus si une commande de gestion existe ; 17 tests d'intégration jamais exécutés |
+| à l'atterrissage | Garde du laboratoire (`fa11ae6`) | Chantier 2 | Publication en brouillon autorisée ; **rang réservé `0013`** (après `tia_ui`) |
+| à l'atterrissage | Règle des familles en base (`8055fb8`, provisoire « 9999 ») | Chantier 2 | Non présentée ; 14 tests de base jamais exécutés |
+| à l'atterrissage | Droits minimaux de `tia_ui` (fichier « 0015 », `down_revision` `0011`) | Chantier 4 | **`0012` réservé le 2026-12-15** ; PR n°59 en brouillon (`0bd254a`) ; renommage en `0012` soumis au propriétaire avant la sortie du brouillon |
+| à l'atterrissage | Registre des autorisations et révocations de dépense d'IA `tia.ai_spend_register`, fonction `tia.ai_spend_inscribe`, identité de l'installation `tia.deployment_identity` (n°7, N7-2) | Chantier 3 | DDL annoncée et acceptée par la coordination le 2026-12-15, sous conditions (droits `PUBLIC` retirés, exécution réservée à l'administration du propriétaire, hypothèse `pg_control_system()` prouvée sous le rôle réel, H-SPEND-1) ; écrite le 2026-12-15 (`0f369ca`, provisoire « 0012 », `down_revision` `0011`), 36 tests PostgreSQL jamais exécutés ; rôle d'écriture `tia_ops` provisoire, à confirmer par le propriétaire ; à présenter avant la PR |
+| à l'atterrissage | Confidentialité des données des comptes (cinq tables existantes ; `broker_identities` protégée dès sa création) | Chantier 4 | Conception texte ; code soumis à V14-a, non remplie |
 
-Toute autre migration (vue d'agrégats des files pour `tia_ui`, tables du chantier 1 aux jalons 1.5 à 1.10) prend le
-numéro libre suivant au moment de sa réservation ; la chaîne Alembic reste linéaire.
+**État au 2026-12-15 (V14) : tête `0011`, une seule tête, sur `main` `8c1ae7bddb38cf793f52b3d9f90cc99a766694c7`.**
+`traderia_dev` est en `0009` (déclaré) ; ni `0010` ni `0011` n'y sont appliquées. Une migration prend le numéro tête + 1
+**au moment de son atterrissage** ; les numéros provisoires ne fixent aucune priorité. La coordination tient une seule
+chaîne Alembic, linéaire.
+
+### Réservations (prompt V14, P1-1)
+
+Principal réserve le numéro et la version avant toute publication. **Une seule PR qui avance la tête Alembic à la
+fois.** Ordre retenu (recommandation du superviseur) : la première PR prête (5/5) prend tête + 1 ; les droits de
+`tia_ui` et la confidentialité des tables existantes passent avant la règle des familles ; la garde du laboratoire,
+déjà autorisée, peut passer la première si elle est prête la première.
+
+| Rang | Prétendant | Branche, SHA | Fichier provisoire | Réservation |
+| --- | --- | --- | --- | --- |
+| `0012` | Droits minimaux de `tia_ui` | `lot4/droits-tia-ui-pr` `0bd254af143e97a118bea6b6804d8672f5e95d51`, PR n°59 | « 0015 » | **Réservé** le 2026-12-15 ; seule PR qui avance la tête en ce moment |
+| `0013` | Garde du budget de variantes | `lot2/garde-0014-v2` `fa11ae63649543c256e6f16c267b412dfee4a070` | « 0014 » | En attente : `down_revision` fixé à l'atterrissage de `0012` |
+| ensuite | Confidentialité des cinq tables | chantier 4, conception | — | Après V14-a |
+| ensuite | Registre des dépenses d'IA (n°7, N7-2) | `lot3/autorisation-premier-mode` `3af69bdc0a7850c8da90382f5f5ea38f97c70acf` | « 0012 » | Après la passerelle (n°58) et l'accord du propriétaire |
+| ensuite | Décisions de gestion (ADR 0039) | `lot1/gestion-0039` `b17f42d9eb821f05ab2d5a7516ec54abaa3e38bd` | « 0012 » | À présenter |
+| ensuite | Règle des familles en base | `lot2/famille-signal-base` `8055fb83185fff2b7842b4528961f4424215cd73` | « 9999 » | Après `tia_ui` et la confidentialité |
+
+Versions de `SignedEnvelope` (`CONTRACT_VERSION` = 2 sur `main` ; `envelope_version` reste 1) :
+
+| Version | Prétendant | Réservation |
+| --- | --- | --- |
+| suivante (« 3 » revendiqué) | Autorisation et révocation de dépense d'IA (N7-3, `lot3/contrat-aispend` `81db5900ff642ac28efe6d6da98b4c97fa49a618`) | **Aucune** : attribuée à la PR qui la publie, à l'atterrissage |
+| suivante (« 3 » revendiqué) | Blocage durable des pertes (n°6) | **Aucune** : v3 refusée, v4 en rédaction |
+| suivante (« 4 » revendiqué) | Droits des sources (n°9, sous réserve du n°8) | **Aucune** |
+
+Les anciennes enveloppes signées restent vérifiables avec leurs règles.
 
 Règles de gestion (confirmées par le propriétaire le 2026-12-06) :
 
