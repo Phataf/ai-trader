@@ -133,8 +133,8 @@ class GuardianLease:
 
     def _read(self, name: str) -> int | None:
         """None : rien de sûr n'a été lu. -1 : une valeur que la règle n'écrit jamais."""
-        if not self.variables.check(name):
-            self.variables.temp(name)
+        if not self.variables.check(name) and not self.variables.temp(name) and not self.variables.check(name):
+            return None
         value = self.variables.get(name)
         if value is None:
             return None

@@ -1,10 +1,11 @@
 //+------------------------------------------------------------------+
 //| TraderIA guardian (lot 1, milestone 1.8 ; ADR 0011 and 0027).    |
 //|                                                                  |
-//| One per terminal, on any chart. It can close a position, delete  |
-//| a pending order or set a lock. It never opens, never moves a     |
-//| stop and never lifts a lock by itself. No network, no DLL, no    |
-//| secret. DEMO accounts only.                                      |
+//| One per effective account identity (login and server), on any    |
+//| chart of its terminal: a second one alerts and sends nothing.    |
+//| It can close a position, delete a pending order or set a lock.   |
+//| It never opens, never moves a stop and never lifts a lock by     |
+//| itself. No network, no DLL, no secret. DEMO accounts only.       |
 //|                                                                  |
 //| Inputs:                                                          |
 //|  GuardianMagic     magic number of its own closing deals, so the |
@@ -19,8 +20,9 @@
 
 #include <TraderIA/Protocol.mqh>
 #include <TraderIA/LockRule.mqh>
+#include <TraderIA/LeaseRule.mqh>
 
-#define EA_VERSION "0.1.2"
+#define EA_VERSION "0.2.0"
 #define FUTURE_SKEW_SECONDS 5
 #define MAX_EVENTS 20
 #define EVENT_REPEAT_MS 60000
@@ -29,6 +31,9 @@
 #define TRADES_BURST 1
 #define MAX_RETRY_MS 60000
 #define CONFIG_FIXED_FIELDS 10     // six header fields and four rules; the rest are magics
+#define LEASE_DRAW_ATTEMPTS 10
+#define LEASE_NAME_PREFIX "tia_guardian_"
+#define LEASE_NAME_HEX 24          // of the SHA-256 of login and server: the name shows neither
 
 input long GuardianMagic=0;        // Magic of the guardian (required, not a managed magic)
 input ulong CloseDeviation=100;    // Accepted deviation in points
@@ -79,6 +84,13 @@ EventRecord   g_events[];
 double        g_tokens=0.0;         // empty after a start: no burst is given away
 ulong         g_tokens_tick=0;
 ulong         g_sent[];
+string        g_read_key="";       // identity of the account just read: SHA-256 of login and server, never printed
+string        g_account_key="";    // identity of the account it was started on
+string        g_lease_name="";
+long          g_lease_token=0;     // 0: none drawn yet; drawn once per instance
+long          g_lease_word=0;      // last word it wrote
+LEASE_STATE   g_lease_state=LEASE_WAITING;
+bool          g_lease_refused=false;
 
 //+------------------------------------------------------------------+
 //| Events: published in the status, never with the account number   |
@@ -102,6 +114,122 @@ void Report(const string code,const string detail="")
    g_events[count].detail=detail;
    g_events[count].tick=now;
    Print("guardian ",code," ",detail);
+  }
+
+//+------------------------------------------------------------------+
+//| Exclusivity (owner decision E4, P2): one guardian per account    |
+//| identity. Its lease is a temporary terminal global variable,     |
+//| named by a hash of login and server, changed only by compare-    |
+//| and-set. Rule: LeaseRule.mqh. Hypothesis H-GUARD-07.             |
+//+------------------------------------------------------------------+
+string AccountKey(const long login,const string server)
+  {
+   uchar data[];
+   StringToCharArray("traderia-guardian|"+IntegerToString(login)+"|"+server,data,0,WHOLE_ARRAY,CP_UTF8);
+   return Sha256Hex(data);
+  }
+
+//--- false: nothing sure was read. found=-1: a value this rule never writes
+bool ReadLeaseWord(const string name,long &found)
+  {
+   found=-1;
+   double value=0.0;
+   //--- created at zero, gone when the terminal stops; one created meanwhile by another guardian stays as it is
+   if(!GlobalVariableCheck(name) && !GlobalVariableTemp(name) && !GlobalVariableCheck(name))
+      return false;
+   if(!GlobalVariableGet(name,value))
+      return false;
+   if(value>=0.0 && value<(double)LEASE_TOKEN_LIMIT*(double)LEASE_EXPIRY_SPAN && value==MathFloor(value))
+      found=(long)value;
+   return true;
+  }
+
+//--- once per instance, from a counter of the account identity: no two guardians of a terminal session share a token
+bool DrawLeaseToken()
+  {
+   if(g_lease_token!=0)
+      return true;
+   string name=g_lease_name+"_n";
+   for(int attempt=0; attempt<LEASE_DRAW_ATTEMPTS; attempt++)
+     {
+      long last=-1;
+      if(!ReadLeaseWord(name,last) || last<0 || last+1>=LEASE_TOKEN_LIMIT)
+         return false;
+      if(GlobalVariableSetOnCondition(name,(double)(last+1),(double)last))
+        {
+         g_lease_token=last+1;
+         return true;
+        }
+     }
+   return false;
+  }
+
+//--- for good: no request, no file written, the lease variable never touched again
+void LoseLease()
+  {
+   if(g_lease_state!=LEASE_LOST)
+      Alert("TraderIA guardian: exclusivity lost, this guardian sends nothing more; remove it");
+   g_lease_state=LEASE_LOST;
+   Report("GUARDIAN_EXCLUSIVITY_LOST","ce gardien n'envoie plus rien");
+  }
+
+void RefuseLease()
+  {
+   if(!g_lease_refused)
+      Alert("TraderIA guardian: another guardian holds this account, this one sends nothing");
+   g_lease_refused=true;
+   Report("GUARDIAN_NOT_EXCLUSIVE","un autre gardien tient ce compte, aucun envoi");
+  }
+
+//--- before each pass, each request and each file written: true only for the holder of the lease
+bool ClaimLease()
+  {
+   if(g_lease_state==LEASE_LOST)
+      return false;
+   if(!DrawLeaseToken())
+     {
+      Report("LEASE_TOKEN_UNAVAILABLE");
+      return false;
+     }
+   long now=(long)(GetTickCount64()/1000);
+   long found=-1;
+   if(!ReadLeaseWord(g_lease_name,found))
+     {
+      Report("LEASE_UNREADABLE");
+      return false;                // nothing sure: nothing done this time, the state stays
+     }
+   LEASE_ACTION action=LeaseAction(g_lease_state,g_lease_token,g_lease_word,found,now);
+   if(action==LEASE_LOSE || action==LEASE_STAY_LOST)
+     {
+      LoseLease();
+      return false;
+     }
+   if(action==LEASE_REFUSE)
+     {
+      RefuseLease();
+      return false;
+     }
+   long word=LeaseWord(g_lease_token,now+LEASE_SECONDS);
+   if(GlobalVariableSetOnCondition(g_lease_name,(double)word,(double)found))
+     {
+      if(g_lease_state!=LEASE_OWNER)
+         Report("LEASE_ACQUIRED");
+      g_lease_state=LEASE_OWNER;
+      g_lease_word=word;
+      g_lease_refused=false;
+      return true;
+     }
+   long again=-1;
+   if(!ReadLeaseWord(g_lease_name,again) || again==found)
+     {
+      Report("LEASE_WRITE_FAILED");
+      return false;
+     }
+   if(action==LEASE_RENEW)
+      LoseLease();                 // replaced between the read and the write
+   else
+      RefuseLease();
+   return false;
   }
 
 //+------------------------------------------------------------------+
@@ -270,6 +398,8 @@ bool ParseLock(const string text,LockRecord &lock)
 
 bool WriteLock(const LockRecord &lock)
   {
+   if(!ClaimLease())
+      return false;                // a guardian without the lease writes nothing: the memory holds the lock
    string text="{\"protocol\":";
    text+=PROTOCOL_VERSION;
    text+=",\"login\":"+IntegerToString(g_login);
@@ -420,7 +550,7 @@ bool TradingAllowed()
 void SendOnce(const MqlTradeRequest &request,const int index,const string done,const string failed)
   {
    ulong now=GetTickCount64();
-   if(now<g_tickets[index].next_try || !TakeTradeToken())
+   if(now<g_tickets[index].next_try || !ClaimLease() || !TakeTradeToken())
       return;
    MqlTradeResult result={};
    bool sent=OrderSend(request,result);
@@ -582,6 +712,8 @@ void Protect(const int without_stop)
 //+------------------------------------------------------------------+
 void WriteStatus(const int without_stop,const datetime now)
   {
+   if(!ClaimLease())
+      return;
    int level=g_lock.Level();
    if(g_lock_unreadable && level<LEVEL_PAUSE)
       level=LEVEL_PAUSE;           // something is written there: no entry until it is understood
@@ -654,8 +786,13 @@ ACCOUNT_CHECK CheckAccount(long &login)
    if(GetLastError()!=0 || server=="")
       return ACCOUNT_IS_UNKNOWN;
    login=number;
+   g_read_key=AccountKey(number,server);
+   if(g_read_key=="")
+      return ACCOUNT_IS_UNKNOWN;
    if(g_login!=0 && login!=g_login)
       return ACCOUNT_IS_REFUSED;   // the lock in memory belongs to the first account
+   if(g_login!=0 && g_read_key!=g_account_key)
+      return ACCOUNT_IS_REFUSED;   // same number on another server: another account, and its lease is not this one
    if(g_login==0 && TerminalInfoInteger(TERMINAL_CONNECTED)==0)
       return ACCOUNT_IS_UNKNOWN;
    if(mode!=ACCOUNT_TRADE_MODE_DEMO)
@@ -666,6 +803,8 @@ ACCOUNT_CHECK CheckAccount(long &login)
 void Start(const long login)
   {
    g_login=login;
+   g_account_key=g_read_key;
+   g_lease_name=LEASE_NAME_PREFIX+StringSubstr(g_account_key,0,LEASE_NAME_HEX);
    g_prefix="traderia_"+IntegerToString(g_login)+"_";
    g_beat.valid=false;
    g_beat.seq=0;
@@ -706,6 +845,15 @@ int OnInit()
 void OnDeinit(const int reason)
   {
    EventKillTimer();
+   if(reason==REASON_CHARTCHANGE || reason==REASON_PARAMETERS)
+      return;                      // the same instance goes on with every global: the lease stays its own
+   if(g_lease_state==LEASE_OWNER)
+      GlobalVariableSetOnCondition(g_lease_name,0.0,(double)g_lease_word);
+   if(g_lease_state!=LEASE_LOST)
+     {
+      g_lease_state=LEASE_WAITING; // freed above only if still its own; a lost lease is never touched
+      g_lease_word=0;
+     }
   }
 
 void OnTimer()
@@ -714,6 +862,8 @@ void OnTimer()
    ACCOUNT_CHECK account=CheckAccount(login);
    if(account==ACCOUNT_IS_REFUSED)
      {
+      if(g_login!=0)
+         LoseLease();              // another account identity under it: this lease is not its own any more
       Print("guardian stopped: not a demo account, or not the account it was started on");
       EventKillTimer();
       ExpertRemove();
@@ -729,6 +879,8 @@ void OnTimer()
    g_waiting_told=false;
    if(g_login==0)
       Start(login);
+   if(!ClaimLease())
+      return;                      // not the holder: alerts only, nothing read, written or sent
    datetime now=TimeGMT();
    BeatRecord beat;
    ReadConfig();
