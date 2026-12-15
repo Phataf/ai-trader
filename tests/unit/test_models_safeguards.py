@@ -49,6 +49,7 @@ MODELS = Path(__file__).parents[2] / "config" / "models"
 SHEET = load_tariffs(MODELS / "tariffs.anthropic.yaml")
 NOW = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
 KEY = "valeur-de-test-" + "z" * 16  # construite ici, jamais une clé réelle
+GUARDS = ("_entry_guard", "_held_guard")  # gardes de la passerelle : aucune ne montre la clé dans son repr
 USD = Decimal("1")
 REGISTRY = load_registry(MODELS / "registry.example.yaml")
 HAIKU, SONNET = (
@@ -414,6 +415,6 @@ def test_the_key_appears_in_no_log_record_cost_or_response(reply: Callable[[http
         for item in b.calls.records:
             LoggingCallSink().record_call(item)
     assert b.sent[0].headers["x-api-key"] == KEY and logs
-    for shown in (logs, b.calls.records, b.costs.entries, response, b.gateway.__dict__["_guard"]):
+    for shown in (logs, b.calls.records, b.costs.entries, response, *(b.gateway.__dict__[g] for g in GUARDS)):
         assert KEY not in repr(shown)
     assert KEY not in response.model_dump_json()

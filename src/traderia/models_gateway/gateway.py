@@ -4,12 +4,13 @@ Ordre de traitement d'une requête :
 
 1. idempotence par ``request_id`` (même réponse, aucun nouvel appel, aucune nouvelle facturation) ;
 2. relecture d'une décision enregistrée (``DECISION_REPLAY``), sans nouvelle génération ;
-3. garde des secrets ;
+3. garde des secrets à l'entrée : motifs de clé connus, et valeurs détenues une fois le coffre lu ;
 4. choix du modèle : demandé, ou actif du rôle ; refus des rôles, classes de données, capacités et garanties
    temporelles non satisfaits ; un refus de politique ne déclenche jamais de repli ;
 5. pour chaque tentative : réservation du coût maximal contre tous les plafonds, appel, régularisation (coût constaté,
    réservation entière si la facturation est incertaine, rien si le refus précède l'envoi), journal de l'appel et
-   ``CostEntry`` ;
+   ``CostEntry`` ; le coffre n'est lu qu'après la première réservation acceptée, juste avant l'envoi, et la garde
+   compare alors les valeurs exactes détenues (un refus libère la réservation, rien ne part) ;
 6. nouvelle tentative pour un échec transitoire, puis repli déclaré et tracé (``fallback_from``). Pour un modèle
    **distant**, donc payant : aucune relance ni repli après une facturation incertaine, et aucun repli qui ne soit
    qualifié à l'avance (``qualified_fallbacks``) ; un refus du compte (clé, crédit, plafond) arrête la requête ;
@@ -182,11 +183,22 @@ class ModelGateway:
         self._archive = archive
         self._per_request_max = per_request_max_usd
         self._sleep = sleep
-        self._guard = SecretGuard(self._held_secrets())
+        # le coffre n'est pas lu ici : un budget à zéro ou un refus de politique ne lit jamais une clé
+        self._entry_guard = SecretGuard()  # motifs seulement, jusqu'à la première lecture du coffre
+        self._held_guard: SecretGuard | None = None
         self._lock = threading.Lock()
         self._done: dict[UUID, tuple[str, ModelResponse]] = {}
         self._inflight: dict[UUID, _Inflight] = {}
         self._cancelled: set[UUID] = set()
+
+    def _full_guard(self) -> SecretGuard:
+        """Garde complète, avec les valeurs détenues. Le coffre n'est lu qu'ici, une fois, après une réservation
+        acceptée et avant le premier envoi."""
+        with self._lock:
+            if self._held_guard is None:
+                self._held_guard = SecretGuard(self._held_secrets())
+                self._entry_guard = self._held_guard
+            return self._held_guard
 
     def _held_secrets(self) -> list[SecretValue]:
         return [
@@ -251,7 +263,7 @@ class ModelGateway:
         schema_json: str | None = None
         schema_id = request.response_schema_id
         try:
-            violation = self._guard.violation(request)
+            violation = self._entry_guard.violation(request)
             if violation is not None:
                 raise _RefusalError("SECRET_REFUSED", violation)
             if schema_id is not None:
@@ -361,6 +373,13 @@ class ModelGateway:
                 reserved = self._reserve(ctx, entry=entry)
                 if isinstance(reserved, str):
                     return self._final(ctx, entry=entry, status="BUDGET_REFUSED", reason=reserved)
+                violation = self._full_guard().violation(ctx.request)
+                if violation is not None:  # valeur détenue trouvée au premier envoi : rien ne part, rien n'est facturé
+                    self._ledger.settle(reserved[0], ZERO, "NOT_BILLED")
+                    self._record_refusal(
+                        ctx, entry=entry, call_id=reserved[0], error_class="secret:held-value", status="SECRET_REFUSED"
+                    )
+                    return self._final(ctx, entry=entry, status="SECRET_REFUSED", reason=violation)
                 attempt = self._attempt(ctx, entry=entry, call_id=reserved[0], reservation=reserved[1])
                 ctx.spent += attempt.record.cost_usd
                 if attempt.result is not None:
@@ -523,7 +542,15 @@ class ModelGateway:
             error_class=_safe_error_class(error_class),
         )
 
-    def _record_refusal(self, ctx: _Context, *, entry: ModelRegistryEntry, call_id: UUID, error_class: str) -> None:
+    def _record_refusal(
+        self,
+        ctx: _Context,
+        *,
+        entry: ModelRegistryEntry,
+        call_id: UUID,
+        error_class: str,
+        status: ResponseStatus = "BUDGET_REFUSED",
+    ) -> None:
         self._calls.record_call(
             self._call_record(
                 ctx,
@@ -531,7 +558,7 @@ class ModelGateway:
                 call_id=call_id,
                 timing=(self._clock.now(), time.perf_counter()),
                 money=(ZERO, ZERO),
-                outcome=("BUDGET_REFUSED", "NOT_BILLED", error_class),
+                outcome=(status, "NOT_BILLED", error_class),
             )
         )
 

@@ -10,9 +10,9 @@
 Le garde a deux couches : pytest-socket bloque ``connect`` ; le garde complémentaire de ``tests/conftest.py`` bloque la
 résolution de noms, ``connect_ex`` et ``sendto`` hors de la boucle locale, qui reste résolue et joignable.
 
-Limite, dite ici pour ne pas être prise pour une preuve : la construction de la passerelle lit le coffre une fois pour
-sa garde de rédaction des secrets ; les tests 2 et 3 portent sur le traitement d'une requête. Ces tests ne prouvent rien
-sur le poste de production ni chez le fournisseur.
+La construction de la passerelle ne lit pas le coffre (``test_models_lazy_vault.py``) : les tests 2 et 3 couvrent donc
+toute sa vie, de la construction à la réponse. Ces tests ne prouvent rien sur le poste de production ni chez le
+fournisseur.
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ from pytest_socket import SocketConnectBlockedError
 
 from tests.conftest import NetworkGuardError
 from tests.unit.test_models_safeguards import HAIKU, KEY, MODELS, SONNET, Bench, ask, ok
+from traderia.core.ports import InMemorySecretStore
 from traderia.models_gateway.caps import load_authorization
 from traderia.models_gateway.providers.http import default_client
 
@@ -211,13 +212,13 @@ def test_the_gateway_code_has_no_path_to_an_environment_key_or_a_provider_sdk() 
 
 
 def test_an_environment_key_is_neither_read_nor_sent_only_the_vault_key_goes(env_key: WatchedEnviron) -> None:
-    b = Bench(ok)  # montant fictif positif : la requête part vers un transport simulé
-    b.secrets.asked.clear()
     env_key.read.clear()
     env_key.listed = 0
+    b = Bench(ok)  # montant fictif positif : la requête part vers un transport simulé
+    assert b.secrets.asked == []
     assert b.gateway.complete(ask()).status == "OK"
     assert env_key.read == [] and env_key.listed == 0
-    assert b.secrets.asked == ["models.anthropic", "models.anthropic"]  # le coffre : seule voie de la clé
+    assert b.secrets.asked == ["models.anthropic"] * 4  # le coffre, seule voie : garde complète, puis envoi
     assert len(b.sent) == 1 and b.sent[0].headers["x-api-key"] == KEY
     for request in b.sent:
         assert ENV_VALUE not in str(request.headers) and ENV_VALUE.encode() not in request.content
@@ -233,10 +234,10 @@ def test_the_zero_budget_refuses_before_the_vault_and_any_transport(
 ) -> None:
     zero = load_authorization(MODELS / "authorization.yaml").paid_daily_usd_authorized
     assert zero == Decimal(0)
-    b = Bench(ok, HAIKU, SONNET, authorized=zero)
-    assert b.secrets.exists("models.anthropic")  # une clé est configurée : son absence ne prouverait rien
-    b.secrets.asked.clear()
     env_key.read.clear()
+    b = Bench(ok, HAIKU, SONNET, authorized=zero)
+    # une clé est configurée (lu sans passer par l'espion) : son absence ne prouverait rien
+    assert InMemorySecretStore.exists(b.secrets, "models.anthropic")
     attempts = _no_transport(monkeypatch)
     response = b.gateway.complete(ask(role=role))
     assert response.status == "BUDGET_REFUSED"
