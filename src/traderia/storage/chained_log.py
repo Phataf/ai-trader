@@ -188,14 +188,16 @@ def is_tombstone(record: Record) -> bool:
 class ChainedLog:
     """Journal fichier. Une fois migré vers PostgreSQL (enregistrement final de migration, marqueur
     ``<fichier>.migrated.json``), il est refusé en écriture comme en lecture : une seule source de vérité.
-    ``allow_migrated=True`` permet seulement la relecture d'audit, jamais un ajout."""
+    ``allow_migrated=True`` permet seulement la relecture d'audit, jamais un ajout. ``lock_timeout`` borne l'attente
+    du verrou de fichier, pour un appelant qui préfère un refus rapide (arrêt d'urgence)."""
 
-    def __init__(self, path: Path, *, allow_migrated: bool = False) -> None:
+    def __init__(self, path: Path, *, allow_migrated: bool = False, lock_timeout: float = LOCK_TIMEOUT_SECONDS) -> None:
         self.path = path
         self._lock = path.with_name(path.name + ".lock")
         self._head = path.with_name(path.name + ".head")
         self.migrated_marker = path.with_name(path.name + ".migrated.json")
         self._allow_migrated = allow_migrated
+        self._lock_timeout = lock_timeout
 
     def _refuse_if_migrated(self, *, writing: bool) -> None:
         if self.migrated_marker.exists() and (writing or not self._allow_migrated):
@@ -209,7 +211,7 @@ class ChainedLog:
 
     def read(self, checkpoint: Checkpoint | None = None) -> list[Record]:
         self._refuse_if_migrated(writing=False)
-        with file_lock(self._lock):
+        with file_lock(self._lock, self._lock_timeout):
             records, _ = self._read_unlocked()
         if records and is_tombstone(records[-1]) and not self._allow_migrated:
             raise MigratedLogError(f"{self.path.name} : migré vers PostgreSQL (enregistrement final de migration)")
@@ -279,7 +281,7 @@ class ChainedLog:
     def append(self, build: Callable[[Sequence[Record]], Mapping[str, Any]]) -> Record:
         """Ajoute ``build(records)`` sous verrou. Si ``build`` lève une exception, rien n'est écrit."""
         self._refuse_if_migrated(writing=True)
-        with file_lock(self._lock):
+        with file_lock(self._lock, self._lock_timeout):
             records, confirmed = self._read_unlocked()
             if records and is_tombstone(records[-1]):
                 raise MigratedLogError(f"{self.path.name} : migré vers PostgreSQL, aucun ajout possible")

@@ -198,7 +198,7 @@ def test_serve_refuses_another_role(monkeypatch: pytest.MonkeyPatch, recorder: R
 def test_connect_reads_the_password_from_the_vault_and_masks_it_in_logs(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    password = secrets.token_urlsafe(32)  # comme « traderia db secrets-init »
+    password = secrets.token_urlsafe(32)  # comme « traderia db role-secret »
     store = InMemorySecretStore({"db.tia-ui": password})
     captured: dict[str, Any] = {}
     stream = io.StringIO()
@@ -255,7 +255,7 @@ def test_connect_refuses_a_secret_that_was_not_generated(
         api_cli.connect(plan, tmp_path / "database.yaml", "auto", tmp_path)
     assert seen == {}  # aucun moteur, aucune connexion
     message = str(refused.value)
-    assert "secrets-init" in message
+    assert "role-secret tia_ui" in message
     if password:
         assert password not in message
 

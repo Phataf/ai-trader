@@ -46,6 +46,12 @@ uv run traderia doc register --type Mandate --in mandat.signed.json --registry s
   - en **réel**, la première version et toute hausse de risque s'activent 24 heures après leur réception, comptées
     sur l'horloge du service ; un resserrement s'active immédiatement.
 
+## Arrêt d'urgence (jalon 1.8)
+
+`uv run traderia kill-switch init | engage | status | sync | draft | rearm` : procédure complète dans
+`arret-urgence.md`. Aucune de ces commandes ne demande de clé ni de phrase de passe ; `rearm` ne lit qu'une enveloppe
+signée.
+
 ## Coffre-fort
 
 ```powershell
@@ -80,8 +86,8 @@ uv run traderia config check
 
 ## Base de données (jalon 1.2)
 
-Commandes `traderia db` (`secrets-init`, `up`, `stop`, `status`, `migrate`, `backup`, `restore`, `verify`, `checkpoint`,
-`ckpt-keygen`, `import-chain`) : voir `postgresql.md`. Aucun mot de passe en argument ni dans git.
+Commandes `traderia db` (`role-secret`, `role-open`, `role-close`, `up`, `stop`, `status`, `migrate`, `backup`,
+`restore`, `verify`, `checkpoint`, `ckpt-keygen`, `import-chain`) : voir `postgresql.md`. Aucun mot de passe en argument ni dans git.
 
 ## Modèles d'IA (jalon 3.1, ADR 0037)
 
