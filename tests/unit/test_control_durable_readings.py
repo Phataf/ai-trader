@@ -1,7 +1,7 @@
 """Lectures enregistrées avant d'être jugées, blocage qui survit à un arrêt (blocage durable v2.1, § 2, 3, 5 et 6).
 
-Ports en mémoire : les verrous de base, les droits (aucun ``DELETE`` direct) et le « tout ou rien » ne se prouvent que sur
-PostgreSQL, en CI, avec la migration, qui n'est pas écrite. Aucune levée d'``EVIDENCE_MISSING`` n'existe (D6).
+Ports en mémoire : les verrous de base, les droits (aucun ``DELETE`` direct) et le « tout ou rien » ne se prouvent
+que sur PostgreSQL, en CI, avec la migration, qui n'est pas écrite. Aucune levée d'``EVIDENCE_MISSING`` n'existe (D6).
 """
 
 from __future__ import annotations
@@ -14,8 +14,8 @@ import pytest
 from traderia.control.durable.readings import (
     BlockKind,
     BrokerStateReading,
-    ControlLoop,
     ControllerBusyError,
+    ControlLoop,
     EntryRefusal,
     Evaluation,
     InMemoryReadingJournal,
@@ -121,7 +121,7 @@ def test_a_commit_out_of_order_is_refused() -> None:
 
 
 def test_purge_removes_processed_readings_only_and_keeps_the_evidence() -> None:
-    journal, ledger, processor = _setup()
+    journal, _, processor = _setup()
     journal.publish(_draft(T0))
     journal.publish(_draft(T0 + timedelta(seconds=1), payload="loss"))  # pose un verrou
     journal.publish(_draft(T0 + timedelta(seconds=2)))
@@ -134,6 +134,16 @@ def test_purge_removes_processed_readings_only_and_keeps_the_evidence() -> None:
     kept = [reading.reading_seq for reading in journal.stored(ACCOUNT)]
     # 2 a posé le verrou ; 3 et 5 bordent le trou (4 manquant) ; 7 n'est pas traitée
     assert kept == [2, 3, 5, 7]
+
+
+def test_after_purge_the_gate_still_reads_the_latest_reading() -> None:
+    journal, _, processor = _setup()
+    journal.publish(_draft(T0, payload="loss"))
+    journal.publish(_draft(T0 + timedelta(seconds=1)))
+    processor.run_once()
+    journal.purge(ACCOUNT)
+    assert [reading.reading_seq for reading in journal.stored(ACCOUNT)] == [1]
+    assert _gate(journal, T0 + timedelta(seconds=2)) == (EntryRefusal.LOSS_LOCK,)
 
 
 # --- Trous de preuve -------------------------------------------------------------------------------------------------
@@ -165,8 +175,8 @@ def test_a_silence_of_61_seconds_blocks_only_if_a_loss_could_have_been_born(
     before: dict[str, int], after: dict[str, int], blocked: bool
 ) -> None:
     journal, _, processor = _setup()
-    journal.publish(_draft(T0, **before))  # type: ignore[arg-type]
-    journal.publish(_draft(T0 + timedelta(seconds=61.2), **after))  # type: ignore[arg-type]
+    journal.publish(_draft(T0, **before))
+    journal.publish(_draft(T0 + timedelta(seconds=61.2), **after))
     processor.run_once()
     kinds = [block.kind for block in journal.blocks(ACCOUNT)]
     assert (BlockKind.EVIDENCE_MISSING in kinds) is blocked
@@ -373,7 +383,7 @@ def test_the_loop_catches_up_before_judging_once() -> None:
         journal.publish(_draft(T0 + timedelta(seconds=i)))
     clock.move(4)
     judged: list[tuple[EntryRefusal, ...]] = []
-    loop.tick(intent=lambda refusals: judged.append(refusals))
+    loop.tick(intent=judged.append)
     assert ledger.seen == [1, 2, 3, 4]
     assert judged == [()]
 
@@ -386,7 +396,7 @@ def test_the_loop_does_not_judge_while_a_reading_is_stuck() -> None:
     ledger.failing.add(1)
     journal.publish(_draft(T0))
     judged: list[tuple[EntryRefusal, ...]] = []
-    loop.tick(intent=lambda refusals: judged.append(refusals))
+    loop.tick(intent=judged.append)
     assert judged == []
 
 
@@ -417,7 +427,7 @@ def test_a_clock_going_back_blocks_entries_until_it_passes_the_last_reading() ->
     journal.publish(_draft(T0))
     judged: list[tuple[EntryRefusal, ...]] = []
     clock.move(-10)
-    loop.tick(intent=lambda refusals: judged.append(refusals))
+    loop.tick(intent=judged.append)
     clock.move(11)
-    loop.tick(intent=lambda refusals: judged.append(refusals))
+    loop.tick(intent=judged.append)
     assert judged == [(EntryRefusal.CLOCK_BEHIND,), ()]
