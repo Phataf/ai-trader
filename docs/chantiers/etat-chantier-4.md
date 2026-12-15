@@ -8,10 +8,10 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-4-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-interface` |
-| Branche en cours | `lot4/droits-tia-ui` (`826a2de`, gardée intacte) et `lot4/droits-tia-ui-essai`, rebasage d'essai sur `main` `1117159` avec la vue expurgée du registre. **Locales, non publiées** |
-| PR en cours | Aucune. Accord **conditionnel** du propriétaire (2026-12-13) pour publier la seule branche des droits, sans fusion, après : 0011 fusionnée, rebasage sur la vraie tête, revue de la descente, suite PostgreSQL complète sous créneau, revue de la coordination, CI verte |
-| Jalon en cours | 4.2 : droits de `tia_ui` réduits à dix objets (`docs/ui/proposition-droits-tia-ui.md`). Migration `0015` (provisoire, `down_revision` `0010` dans l'essai). 305 tests ciblés passés sur PostgreSQL à `962b65e` ; **la vue du registre, ajoutée ensuite, n'a pas encore tourné sur PostgreSQL** |
-| Prochain point d'arrêt | Fusion de la 0011 et de `coord/db-login-cible`, puis rebasage définitif et créneau PostgreSQL. Accords séparés à obtenir du propriétaire : application à `traderia_dev`, secret et ouverture de `tia_ui`, retrait de `CONNECT`, vue des alertes, recette locale réelle, plan du 4.3 |
+| Branche en cours | `lot4/sante-mobile`, rebasée sur `main` 67cfbe8 : replis sur téléphone, bandeau unique, services non déployés nommés, secret `tia_ui` généré exigé, recette locale réelle. Publication autorisée par le propriétaire le 2026-12-08, après rebase, tests et revue |
+| PR en cours | n°38 (jalon 4.2) **fusionnée par le propriétaire** le 2026-12-08 à 17:33 UTC (`9200de3`), après revue et CI 5/5 sur `ce0a5e6`. PR de `lot4/sante-mobile` : à ouvrir. Toute branche future n'est publiée qu'avec l'accord explicite du propriétaire |
+| Jalon en cours | 4.2 API locale en lecture seule : **première tranche réelle livrée** (services, intégrité, protections, comptes → vue d'ensemble) ; migration 0009 (`tia.queue_summary`, `down_revision` 0008) |
+| Prochain point d'arrêt | Fusion de la n°38 par le propriétaire ; application de la 0009 à `traderia_dev` par la coordination ; saisie de `db.tia-ui` par le propriétaire ; puis la recette locale réelle (`docs/ui/recette-locale-reelle.md`), exécutée par le propriétaire. Tranche suivante : risques et incidents |
 
 ## Fait
 
@@ -147,30 +147,6 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
   - **Ensuite** : les risques et incidents, puis les autres écrans selon la feuille de route.
   - **Sécurité réseau et commandes** : l'API reste exclusivement en boucle locale avant l'authentification ; aucune
     commande d'exécution, aucune exposition réseau.
-
-- 2026-12-12 : droits de `tia_ui` et recette.
-  - **Droits** : réduits aux dix objets réellement lus ; photographies par une vue expurgée ; audit recalculé par
-    l'API ; ni commandes, ni files brutes, ni baux, ni certificats ; aucun accès futur implicite. DDL soumise avant le
-    code ; numéro selon la tête réelle.
-  - **`traderia db secrets-init` interdit** : il risque d'activer tous les rôles, `tia_models` compris. Une procédure
-    ciblée validée est attendue (proposition : `docs/ui/procedure-secret-tia-ui.md`).
-  - **Recette locale réelle** : seulement après la correction et l'accord du propriétaire, sous `tia_ui`, en boucle
-    locale, sans fixture ni secret, avec arrêt de l'API, quatre GET et refus d'accès.
-  - **Risques et incidents** : liste minimale des droits à revoir, puis travail hors ligne.
-  - **Accès distant** : préparé par tunnel privé ou accès authentifié du 4.7 (`docs/ui/acces-distant.md`), jamais
-    d'écoute publique.
-  - **Aucune nouvelle publication** sans autorisation.
-
-- 2026-12-13 : droits, recette et suite.
-  - **Publication** de la seule branche des droits : accord conditionnel, sans fusion (conditions dans le tableau du haut).
-  - **Registre des documents** : empêcher l'exposition d'identifiants même après une insertion SQL imprévue, sans perdre
-    l'audit indépendant. Réponse : vue `document_registry_redacted`.
-  - **`CONNECT` sur les bases restaurées** : étude seulement (`docs/ui/etude-connect-bases-restaurees.md`), accord séparé.
-  - **Vue des alertes** : proposition seulement (`docs/ui/proposition-vue-alertes.md`) ; incidents « Non déployés ».
-  - **Ordre** : recette locale réelle en priorité, après application autorisée et secret ciblé. Tunnel privé après
-    validation ; téléphone après le 4.7.
-  - **En attendant** : travaux hors ligne, préparation du 4.3 (`docs/ui/plan-jalon-4.3.md`) et du 4.7
-    (`docs/ui/plan-jalon-4.7.md`).
 
 ## Conditions de lancement (coordination, 2026-12-07)
 

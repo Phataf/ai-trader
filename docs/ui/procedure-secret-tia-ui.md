@@ -56,8 +56,8 @@ uv run traderia db role-close tia_ui
 
 - Entre les étapes 5 bis et 6, la base garde l'ancien mot de passe. La coordination peut fermer `tia_ui` dès l'étape 2,
   car rien ne l'utilise encore.
-- Un rôle vaut pour toute la grappe : `tia_ui` ouvert peut aussi se connecter aux bases restaurées
-  (`etude-connect-bases-restaurees.md`). Le retrait de `CONNECT` se décide base par base, sur accord ; rien n'est
-  supprimé.
+- Un rôle vaut pour toute la grappe : `tia_ui` ouvert peut aussi se connecter aux bases restaurées. Le retrait de
+  `CONNECT` se décide base par base, sur accord ; rien n'est supprimé. L'étude suit dans une PR de documentation
+  distincte.
 - **Proposition à la coordination**, propriétaire de `traderia db` : que `role-open tia_ui` refuse tant que la base n'a
   pas la réduction des droits. Le chantier 4 ne modifie pas cette commande.

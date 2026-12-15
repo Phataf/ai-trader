@@ -306,7 +306,7 @@ La migration et l'API qui lit la vue arrivent dans la même PR. Dans les deux or
    commandes ciblées de `procedure-secret-tia-ui.md`. La condition « `role-open` refuse si la révision est antérieure à
    la réduction » viendra dans la PR de cette migration, quand son numéro sera fixé.
 2. **Bases voisines `traderia_restore_*`** : `tia_ui` peut s'y connecter. Selon le relevé de la coordination, aucune ne
-   contient de photographie de compte. Retrait de `CONNECT` : `etude-connect-bases-restaurees.md`, accord séparé.
+   contient de photographie de compte. Retrait de `CONNECT` : étude à part (PR de documentation distincte), accord séparé.
 3. **Réglages du rôle** : dans la migration.
 4. **Verrous consultatifs** : hors de cette migration.
 5. **Tests des autres chantiers** : `tia_ui` sort des matrices citées au § 5, dans le même commit que le test d'égalité.
@@ -315,7 +315,7 @@ La migration et l'API qui lit la vue arrivent dans la même PR. Dans les deux or
 
 ## 8. Droits minimaux pour « Risques et incidents »
 
-La proposition complète de la vue des alertes est dans `proposition-vue-alertes.md` ; elle prime sur l'extrait ci-dessous.
+La proposition complète de la vue des alertes viendra dans une PR de documentation distincte ; elle primera sur l'extrait ci-dessous.
 
 **Un seul nouvel objet** serait nécessaire. Il attend l'accord du propriétaire, qui a validé dix objets :
 
