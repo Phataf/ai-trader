@@ -21,7 +21,7 @@ VERSIONS = "traderia.storage.db.migrations.versions"
 
 @pytest.fixture(name="guard")
 def _guard() -> object:
-    return importlib.import_module(f"{VERSIONS}.0014_lab_family_budget")
+    return importlib.import_module(f"{VERSIONS}.0013_lab_family_budget")
 
 
 def test_the_limit_is_the_owner_decision(guard: object) -> None:

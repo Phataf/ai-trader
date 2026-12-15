@@ -54,7 +54,7 @@ COLUMNS = {
 
 def migration() -> ModuleType:
     """Numéro et parent ne sont écrits que dans la migration ; ce nom de fichier change avec eux."""
-    return importlib.import_module("traderia.storage.db.migrations.versions.0014_lab_family_budget")
+    return importlib.import_module("traderia.storage.db.migrations.versions.0013_lab_family_budget")
 
 
 @pytest.fixture(scope="module")

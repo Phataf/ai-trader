@@ -2,8 +2,8 @@
 
 Statut : **conception acceptée par la coordination le 2026-12-13 (version `3652504`)**, réponses à ses questions au § 6.
 Écrite le 2026-12-13 sur la branche locale `lot2/garde-0014-v2` :
-`src/traderia/storage/db/migrations/versions/0014_lab_family_budget.py`. Numéro et parent (`0011`) provisoires, fixés à
-l'intégration. **Éprouvée sur bases jetables le 2026-12-13** : 43 échecs attendus sur 55 sans la
+`src/traderia/storage/db/migrations/versions/0013_lab_family_budget.py`. Numéro `0013` et parent `0012` fixés à
+l'intégration du 2026-12-15 (rang 2, après les droits de `tia_ui`) ; `0014` et `0011` étaient provisoires. **Éprouvée sur bases jetables le 2026-12-13** : 43 échecs attendus sur 55 sans la
 migration (`a8e0b9c`), 55 réussites avec elle (`9584dba`). Suite complète à jouer sur son parent définitif. Appliquée à
 aucune base persistante.
 
