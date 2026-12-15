@@ -91,10 +91,26 @@ CREATE TABLE tia.ai_spend_register (
 
 # Fonctions SECURITY DEFINER, propriété de ``tia_owner`` (jamais d'un superutilisateur). Messages : la règle, jamais une
 # valeur.
+#
+# Ouverture du rôle d'écriture revérifiée à chaque appel (E5d) : une session ouverte sous ``tia_spend_admin`` lui-même
+# n'écrit que si le rôle peut se connecter et si son échéance est finie et future. ``VALID UNTIL`` n'agit qu'à
+# l'authentification par mot de passe et ne ferme aucune session : après un arrêt brutal (personne n'a refermé le
+# rôle), une session restée ouverte au-delà de l'échéance ne peut donc plus rien inscrire. Les sessions d'un
+# superutilisateur sous ``SET ROLE`` (administration, essais) ne sont pas visées : aucun autre rôle ne peut endosser le
+# rôle d'écriture, la migration refuse toute appartenance.
+WRITER_OPEN_GUARD = f"""
+    IF session_user = '{r.SPEND_WRITER}' AND NOT EXISTS (
+        SELECT 1 FROM pg_roles
+        WHERE rolname = session_user AND rolcanlogin
+          AND rolvaliduntil > clock_timestamp() AND rolvaliduntil <> 'infinity'
+    ) THEN
+        RAISE EXCEPTION 'écriture refusée : ouverture du rôle d''écriture échue, fermée ou sans échéance'
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;"""  # noqa: S608 - constante de roles
 CREATE_IDENTITY_FUNCTION = f"""
 CREATE FUNCTION tia.ai_spend_create_identity(p_deployment_id uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = {SEARCH_PATH} AS $$
-BEGIN
+BEGIN{WRITER_OPEN_GUARD}
     LOCK TABLE tia.deployment_identity IN SHARE ROW EXCLUSIVE MODE;
     INSERT INTO tia.deployment_identity (deployment_id, server_id, database_oid)
     SELECT p_deployment_id, s.system_identifier::text, d.oid
@@ -112,7 +128,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = {SEARCH_PATH} AS $$
 DECLARE
     v_rank bigint;
     v_current uuid;
-BEGIN
+BEGIN{WRITER_OPEN_GUARD}
     LOCK TABLE tia.ai_spend_register IN SHARE ROW EXCLUSIVE MODE;
     IF p_recorded_at IS NULL OR p_recorded_at < (SELECT max(recorded_at) FROM tia.ai_spend_register) THEN
         RAISE EXCEPTION 'inscription refusée : horloge antérieure à la dernière inscription'
@@ -227,6 +243,17 @@ BEGIN
     RETURN QUERY SELECT * FROM tia.reserve_model_budget(p_gateway_ref, p_process_id, p_generation, p_reservation_id,
         p_call_id, p_request_id, p_keys, p_amount, p_gateway_wall_at);
 END $$"""  # noqa: S608 - constantes de roles
+
+
+def writer_close_statements(role: str = r.SPEND_WRITER) -> tuple[str, ...]:
+    """Fermeture du rôle d'écriture, à exécuter par l'administrateur de la base à la fin de chaque ouverture, et au
+    redémarrage après un arrêt brutal : plus de connexion, plus de mot de passe, échéance passée, puis fin de toute
+    session encore ouverte sous ce rôle. Idempotente. Nom en paramètre pour les tests."""
+    return (
+        f"ALTER ROLE {role} NOLOGIN PASSWORD NULL VALID UNTIL '-infinity'",
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "  # noqa: S608 - constante de roles
+        f"WHERE usename = '{role}' AND pid <> pg_backend_pid()",
+    )
 
 
 def writer_role_setup(role: str = r.SPEND_WRITER) -> str:

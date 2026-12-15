@@ -147,3 +147,22 @@ def test_the_signed_reservation_is_a_definer_that_locks_before_reading() -> None
     assert "SECURITY DEFINER" in sql and f"SET search_path = {r.SPEND_FUNCTION_SEARCH_PATH}" in sql
     assert sql.index("FOR SHARE") < sql.index("pg_advisory_xact_lock") < sql.index("model_budget_committed_on")
     assert sql.index("model_budget_committed_on") < sql.index("tia.reserve_model_budget(")
+
+
+def test_both_writing_functions_recheck_the_opening_of_the_writer_on_each_call() -> None:
+    """E5d : arrêt brutal et sessions restées ouvertes après l'échéance. Chaque fonction d'écriture revérifie, à chaque
+    appel, que le rôle d'écriture qui l'appelle est ouvert, avec une échéance finie et future."""
+    module = MIGRATION
+    for sql in (module.CREATE_IDENTITY_FUNCTION, module.CREATE_INSCRIBE_FUNCTION):
+        body = sql.split("BEGIN", 1)[1]
+        guard = body.split("END IF;", 1)[0]
+        assert f"session_user = '{r.SPEND_WRITER}'" in guard
+        assert "rolcanlogin" in guard and "rolvaliduntil > clock_timestamp()" in guard
+        assert "rolvaliduntil <> 'infinity'" in guard
+        assert "ouverture du rôle d''écriture" in guard
+
+
+def test_the_closing_statements_remove_login_password_and_sessions() -> None:
+    statements = " ; ".join(MIGRATION.writer_close_statements())
+    assert f"ALTER ROLE {r.SPEND_WRITER} NOLOGIN PASSWORD NULL VALID UNTIL '-infinity'" in statements
+    assert "pg_terminate_backend" in statements and f"usename = '{r.SPEND_WRITER}'" in statements

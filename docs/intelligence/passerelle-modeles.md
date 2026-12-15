@@ -103,6 +103,20 @@ dédié, `tia_spend_admin` (option B avec l'interface C, décision V17-k). Ce r�
 inscription est une opération du propriétaire, à décrire dans le runbook avant la première inscription réelle. Aucun
 droit n'est ouvert sur une base persistante.
 
+**Échéance, arrêt brutal et sessions restées ouvertes (E5d).** `VALID UNTIL` ne vaut qu'à l'authentification par mot
+de passe et ne ferme aucune session. Les deux fonctions d'écriture revérifient donc, à chaque appel, qu'une session
+ouverte sous `tia_spend_admin` correspond à un rôle encore ouvert, avec une échéance finie et future. Sinon, elles
+refusent (`insufficient_privilege`).
+
+- Après un arrêt brutal, si personne n'a refermé le rôle, une session restée ouverte au-delà de l'échéance ne peut
+  plus rien inscrire.
+- La fermeture (`writer_close_statements` de la migration) retire la connexion, le mot de passe et l'échéance, puis
+  met fin à toutes les sessions du rôle.
+
+Tests PostgreSQL : `test_a_session_still_connected_after_the_deadline_can_no_longer_inscribe`,
+`test_an_opening_without_a_finite_deadline_writes_nothing`, `test_a_role_closed_while_a_session_is_open_writes_nothing`
+et `test_closing_ends_every_session_of_the_writer_and_its_login`.
+
 **Persistance.** Le grand livre en mémoire n'est pas durable. Il se reconstruit depuis le journal des appels
 (`InMemoryBudgetLedger.restore`) avant tout nouvel appel. Avec `GatewaySettings(require_durable_ledger=True)`, la
 passerelle refuse de démarrer sur un grand livre non durable. C'est le réglage prévu pour le service en démo.

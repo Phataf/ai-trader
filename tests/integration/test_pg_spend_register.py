@@ -27,8 +27,9 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.pool import NullPool
 
 from tests.integration.test_model_budgets import caps_with, ledger
 from tests.integration.test_model_budgets import scope as budget_scope
@@ -39,6 +40,7 @@ from traderia.models_gateway.envelopes import BudgetEnvelopes, Envelope, signed_
 from traderia.models_gateway.pg_ledger import record_caps
 from traderia.storage.db import migrate
 from traderia.storage.db import roles as r
+from traderia.storage.db.settings import url_for
 
 pytestmark = pytest.mark.integration
 
@@ -581,3 +583,111 @@ def test_concurrent_signed_reservations_never_pass_the_signed_amount(db: PgTestD
     with ThreadPoolExecutor(max_workers=20) as pool:
         accepted = sum(pool.map(one, range(20)))
     assert accepted == 10
+
+
+# --- ouverture temporaire du rôle d'écriture : échéance, arrêt brutal, sessions restées ouvertes (E5d) ----------------
+# Le rôle d'écriture est un rôle de grappe : chaque essai le referme dans tous les cas. Les connexions sont de vraies
+# connexions sous ``tia_spend_admin`` (``session_user``), comme celles du propriétaire, et non un ``SET ROLE``.
+
+
+def _admin(db: PgTestDatabase, sql: str) -> None:
+    with db.engine.begin() as connection:
+        connection.execute(text(sql))
+
+
+def _open_writer(db: PgTestDatabase, until: str | None) -> None:
+    deadline = f" VALID UNTIL '{until}'" if until else ""
+    _admin(db, f"ALTER ROLE {WRITER} LOGIN{deadline}")
+
+
+def _writer_login(db: PgTestDatabase) -> Engine:
+    """Connexion directe sous le rôle d'écriture, sans pool : une session réelle, fermée à la fin de l'essai."""
+    return create_engine(url_for(db.settings, WRITER, None, database=db.name), poolclass=NullPool)
+
+
+def _close_writer(db: PgTestDatabase) -> None:
+    for statement in MIGRATION.writer_close_statements():
+        _admin(db, statement)
+
+
+@pytest.fixture
+def writer_session(db: PgTestDatabase) -> Iterator[Any]:
+    engine = _writer_login(db)
+    try:
+        yield engine
+    finally:
+        _close_writer(db)
+        engine.dispose()
+
+
+def test_a_session_still_connected_after_the_deadline_can_no_longer_inscribe(
+    db: PgTestDatabase, writer_session: Engine
+) -> None:
+    """Arrêt brutal : personne n'a refermé le rôle. L'échéance passée, une session restée ouverte ne peut plus rien
+    inscrire, même sans ``pg_terminate_backend`` : la base revérifie l'ouverture à chaque appel."""
+    _open_writer(db, (datetime.now(UTC) + timedelta(hours=1)).isoformat())
+    with writer_session.connect() as connection:
+        assert connection.execute(text("SELECT session_user")).scalar_one() == WRITER
+        connection.execute(CREATE_IDENTITY, {"deployment_id": uuid.uuid4()})
+        connection.commit()
+        _admin(db, f"ALTER ROLE {WRITER} VALID UNTIL '{(datetime.now(UTC) - timedelta(seconds=1)).isoformat()}'")
+        with pytest.raises(DBAPIError) as caught:
+            connection.execute(CREATE_IDENTITY, {"deployment_id": uuid.uuid4()})
+        assert "ouverture du rôle d'écriture" in str(caught.value.orig)
+        connection.rollback()
+        deployment = connection.execute(
+            text("SELECT deployment_id FROM tia.deployment_identity ORDER BY rank DESC LIMIT 1")
+        ).scalar_one()
+        with pytest.raises(DBAPIError) as caught:
+            connection.execute(INSCRIBE, authorization(deployment))
+        assert "ouverture du rôle d'écriture" in str(caught.value.orig)
+
+
+@pytest.mark.parametrize("until", [None, "infinity"], ids=["no-deadline", "infinity"])
+def test_an_opening_without_a_finite_deadline_writes_nothing(
+    db: PgTestDatabase, writer_session: Engine, until: str | None
+) -> None:
+    _open_writer(db, until)
+    with writer_session.connect() as connection, pytest.raises(DBAPIError) as caught:
+        connection.execute(CREATE_IDENTITY, {"deployment_id": uuid.uuid4()})
+    assert "ouverture du rôle d'écriture" in str(caught.value.orig)
+
+
+def test_a_role_closed_while_a_session_is_open_writes_nothing(db: PgTestDatabase, writer_session: Engine) -> None:
+    _open_writer(db, (datetime.now(UTC) + timedelta(hours=1)).isoformat())
+    with writer_session.connect() as connection:
+        connection.execute(text("SELECT 1"))
+        _admin(db, f"ALTER ROLE {WRITER} NOLOGIN")
+        with pytest.raises(DBAPIError) as caught:
+            connection.execute(CREATE_IDENTITY, {"deployment_id": uuid.uuid4()})
+        assert "ouverture du rôle d'écriture" in str(caught.value.orig)
+
+
+def test_closing_ends_every_session_of_the_writer_and_its_login(db: PgTestDatabase, writer_session: Engine) -> None:
+    _open_writer(db, (datetime.now(UTC) + timedelta(hours=1)).isoformat())
+    with writer_session.connect() as connection:
+        connection.execute(text("SELECT 1"))
+        _close_writer(db)
+        with pytest.raises(DBAPIError):
+            connection.execute(text("SELECT 1"))  # session terminée par la fermeture
+    with db.engine.connect() as admin:
+        attributes = admin.execute(
+            text("SELECT rolcanlogin, rolpassword IS NULL, rolvaliduntil FROM pg_authid WHERE rolname = :n"),
+            {"n": WRITER},
+        ).one()
+        sessions = admin.execute(
+            text("SELECT count(*) FROM pg_stat_activity WHERE usename = :n"), {"n": WRITER}
+        ).scalar_one()
+    assert attributes[0] is False and attributes[1] is True and attributes[2] is not None
+    assert sessions == 0
+    with pytest.raises(DBAPIError), _writer_login(db).connect():
+        pass  # plus aucune connexion possible
+
+
+def test_the_service_roles_through_set_role_are_unaffected_by_the_deadline(
+    db: PgTestDatabase, deployment: uuid.UUID
+) -> None:
+    """Témoin : les essais et l'administration passent par ``SET ROLE`` depuis un superutilisateur ; la garde ne vise
+    que les sessions ouvertes sous le rôle d'écriture lui-même. Une appartenance à ce rôle reste interdite (garde de
+    la migration), donc aucun autre rôle ne peut l'endosser."""
+    assert call(db.as_role(WRITER), INSCRIBE, authorization(deployment)) >= 1
