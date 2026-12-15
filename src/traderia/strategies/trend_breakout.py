@@ -7,13 +7,15 @@ domaine, choisies sans aucun résultat ; elles n'affirment aucun avantage.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import timedelta
 from typing import ClassVar, Final, cast
 
 from traderia.core.contracts import Bar, Side, StrategyHorizon
 from traderia.core.contracts.lab import ParameterBound
 from traderia.core.contracts.market import Timeframe
+from traderia.core.ports import TIMEFRAME_SECONDS
 
-from .components import average_range, channel, direction
+from .components import DAY, MAX_CLOSED_DAYS, average_range, channel, direction, missing_days, traded_since
 from .composition import DeterministicStrategy, MarketReader, Proposal, StrategyDefinition
 
 TREND_TIMEFRAME: Final[Timeframe] = "D1"
@@ -34,7 +36,8 @@ TREND_BREAKOUT: Final = StrategyDefinition(
     entry_rules=(
         "À la clôture d'une barre : achat au marché si la clôture dépasse le plus haut des lookback barres précédentes "
         "et si la clôture journalière a monté sur trend_lookback jours ; vente symétrique. Aucune entrée avec une "
-        "exposition ouverte sur le symbole, ni sans historique complet."
+        "exposition ouverte sur le symbole, ni sans historique complet, ni si une barre journalière manque : "
+        "journée close où l'unité de décision a des barres, ou plus de 4 journées de suite sans barre journalière."
     ),
     exit_rules="Objectif serveur à target_ranges amplitudes moyennes de la clôture, ou stop serveur.",
     stop_rule="stop serveur à stop_ranges amplitudes moyennes des lookback barres précédentes, jamais déplacé",
@@ -66,7 +69,7 @@ class TrendBreakout(DeterministicStrategy):
             return None
         side, level = (Side.BUY, high) if close > high else (Side.SELL, low)
         days = self.read(view, symbol, TREND_TIMEFRAME, int(self.number("trend_lookback")) + 1)
-        if days is None or direction(days) != (1 if side is Side.BUY else -1):
+        if days is None or direction(days) != (1 if side is Side.BUY else -1) or not self._current(view, symbol, days):
             return None
         width = average_range(previous)
         return Proposal(
@@ -75,3 +78,16 @@ class TrendBreakout(DeterministicStrategy):
             target_distance=width * self.number("target_ranges"),
             rationale=f"clôture {close} hors du canal ({level}) de {len(previous)} barres, dans le sens journalier",
         )
+
+    def _current(self, view: MarketReader, symbol: str, days: Sequence[Bar]) -> bool:
+        """La tendance repose sur les dernières journées de marché. Sans calendrier : un week-end ou un jour férié se
+        reconnaît à l'absence de barres de décision. Une journée en compte au plus ``DAY / step`` ; une barre de plus
+        atteint donc la dernière journée ouverte avant la journée en cours."""
+        inside, since = missing_days(days, view.now)
+        if max(inside, since) > MAX_CLOSED_DAYS:
+            return False
+        if since == 0:
+            return True
+        step = timedelta(seconds=TIMEFRAME_SECONDS[self.timeframe])
+        recent = self.read(view, symbol, self.timeframe, DAY // step + 1)
+        return recent is not None and not traded_since(days, recent, view.now)
