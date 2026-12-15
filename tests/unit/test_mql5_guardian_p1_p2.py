@@ -242,13 +242,13 @@ def test_a_new_init_keeps_the_lease_and_only_a_real_end_releases_it() -> None:
     for kept in ("g_lease", "g_account_key", "g_read_key"):
         assert kept not in init, kept
     end = function("OnDeinit")
-    kept = re.search(r"if\(reason==REASON_CHARTCHANGE \|\| reason==REASON_PARAMETERS\)\s*return;", end)
-    assert kept
+    same = re.search(r"if\(reason==REASON_CHARTCHANGE \|\| reason==REASON_PARAMETERS\)\s*return;", end)
+    assert same
     release = re.search(
         r"if\(g_lease_state==LEASE_OWNER\)\s*GlobalVariableSetOnCondition\(g_lease_name,0\.0,\(double\)g_lease_word\);",
         end,
     )
-    assert release and release.start() > kept.end()
+    assert release and release.start() > same.end()
 
 
 def test_the_readme_documents_the_exclusivity() -> None:
