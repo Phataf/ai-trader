@@ -175,6 +175,7 @@ Versions des modèles de contrats figés (`CONTRACT_VERSION` de chaque modèle),
 | `RiskDecision`, `OrderCommand` | 2 | n°1 (limites d'entrée signées) | `lot1/prix-limite` (`f551a02`) |
 | `EntryBounds` | 1 (nouveau) | n°1 | `lot1/prix-limite` |
 | `ManagementRiskDecision` | 1 (nouveau) | n°3 (ADR 0039) | `lot1/gestion-0039` |
+| `CycleClosure` | 2 | n°5 (ADR 0042 § 1) ; partie SQL et déclencheur hors de portée, sans migration | code neuf, chantier 1 |
 
 Un code repris depuis `main` (cherry-pick -x) garde la réservation de sa branche d'origine.
 
