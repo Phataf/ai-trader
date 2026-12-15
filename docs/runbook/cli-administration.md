@@ -98,10 +98,12 @@ uv run traderia models list --registry config\models\registry.yaml
 
 - `models check` charge le registre et la politique de budgets et vérifie leur cohérence, **hors ligne**. Il ne fait
   aucun appel à un fournisseur et ne lit aucun secret. Code de sortie 1 si la passerelle refuserait de démarrer
-  (modèle distant sans prix, fichier non conforme aux contrats).
+  (modèle distant sans prix, fichier non conforme aux contrats), ou si un prix est inférieur au relevé de tarifs daté
+  (`--tariffs`, par défaut `config/models/tariffs.anthropic.yaml`).
 - Il affiche aussi des avertissements à examiner :
   - date de connaissance inconnue : l'évaluation historique est alors refusée ;
   - rôle sans modèle actif ;
+  - relevé de tarifs périmé, ou fournisseur désactivé : la passerelle refuse alors tout appel ;
   - données de compte ou conversations transmises hors du poste.
 - `models list` affiche, pour chaque modèle : statut, emplacement (local ou distant), rôles, classes de données, date
   de connaissance, prix et repli.
@@ -155,6 +157,6 @@ vert : ce lanceur n'en lit aucun. La checklist de l'opérateur est dans
   de négociation présents » ou « absents », et « mot de passe principal déclaré par le propriétaire, non prouvé par
   l'API ». Aucun numéro de compte, serveur, nom, solde ni équité. Les journaux vont sur la sortie d'erreur.
 - **Refus.** Code de sortie 1, `"result": "refus"` et les codes des motifs (`INTERNAL_SERVER_LISTENING`,
-  `TERMINAL_NOT_RUNNING`, `TERMINAL_API_TRADING_NOT_OFF`, `ACCOUNT_LEVERAGE_MISMATCH`, `POSITION_OPEN`…). Un poste
+  `TERMINAL_NOT_RUNNING`, `TERMINAL_NOT_UNIQUE`, `UNEXPECTED_LAUNCH`, `TERMINAL_API_TRADING_NOT_OFF`, `ACCOUNT_LEVERAGE_MISMATCH`, `POSITION_OPEN`…). Un poste
   illisible, un délai dépassé sur un port ou une panne imprévue valent un refus, jamais « rien d'ouvert ». Après un
   refus, aucune nouvelle lecture sans l'accord du propriétaire (critères d'arrêt du texte).

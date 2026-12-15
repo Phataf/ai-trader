@@ -1,0 +1,7 @@
+# Bornes des cycles financiers (ADR 0020 ; jalon 1.6, incrément 4). Valeurs par défaut provisoires, acceptées par la
+# coordination le 2026-12-08 et modifiables par le propriétaire. Elles ne font que dater les cycles : aucune borne ne
+# ferme une position, ne change le risque ni ne touche une fenêtre d'évaluation (config/control/evaluation_windows.yaml).
+version: 1
+timezone: UTC              # fuseau IANA des bornes (par exemple Europe/Paris) ; un fuseau inconnu est refusé
+week_starts_on: MONDAY     # premier jour d'un cycle hebdomadaire
+day_start_minute: 0        # début de journée, en minutes après minuit dans ce fuseau (0 à 1439)

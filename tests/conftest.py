@@ -1,6 +1,7 @@
 """Configuration commune des tests.
 
-- Réseau coupé par défaut (pytest-socket), sauf la boucle locale.
+- Réseau coupé par défaut, sauf la boucle locale : pytest-socket bloque ``connect`` ; le garde complémentaire ci-dessous
+  bloque la résolution de noms, ``connect_ex`` et ``sendto`` hors de la boucle locale.
 - Les tests marqués demo exigent --demo-account=xm-demo-... et Windows ; ils ne tournent jamais en CI.
 - Aucun test ne peut viser un compte réel.
 - Tout échec est conservé en JSON expurgé dans test-artifacts/failures/ (tests/failure_capture.py).
@@ -15,9 +16,12 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
+import socket
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from typing import Any, Final
 
 import pytest
 import structlog
@@ -59,6 +63,93 @@ def _logging_left_as_found() -> Iterator[None]:
     structlog.reset_defaults()
     if before is not None:
         structlog.configure(**before)
+
+
+# --- garde réseau complémentaire --------------------------------------------------------------------------------------
+# pytest-socket, avec --allow-hosts, ne bloque que ``socket.connect`` hors de la boucle locale. Ce garde ferme le
+# reste : résolution d'un nom (getaddrinfo, gethostbyname, gethostbyname_ex, gethostbyaddr), ``connect_ex`` et envoi
+# sans connexion (sendto) hors de la boucle locale. « localhost », 127.0.0.0/8 et ::1 restent résolus et joignables
+# (PostgreSQL en CI, gardien local). Mêmes échappatoires que pytest-socket (son marqueur, sa fixture et son option qui
+# rouvrent le réseau) ; aucun test ni la CI ne s'en sert (tests/unit/test_models_no_network.py).
+
+LOOPBACK_NAMES: Final = frozenset({"localhost", "localhost.", "ip6-localhost"})
+
+
+class NetworkGuardError(RuntimeError):
+    """Accès réseau hors de la boucle locale pendant un test. ``RuntimeError`` : il traverse les ``except OSError``."""
+
+    def __init__(self, action: str, target: object) -> None:
+        super().__init__(f"accès réseau refusé pendant les tests : {action} vers {target!r} (boucle locale seulement)")
+
+
+def is_loopback(host: object) -> bool:
+    if isinstance(host, bytes):
+        host = host.decode("ascii", "replace")
+    if not isinstance(host, str):
+        return False
+    if host.lower() in LOOPBACK_NAMES:
+        return True
+    try:
+        address = ipaddress.ip_address(host.split("%", 1)[0])
+    except ValueError:
+        return False
+    mapped = address.ipv4_mapped if isinstance(address, ipaddress.IPv6Address) else None
+    return address.is_loopback or (mapped is not None and mapped.is_loopback)
+
+
+def _is_address(host: object) -> bool:
+    if isinstance(host, bytes):
+        host = host.decode("ascii", "replace")
+    try:
+        ipaddress.ip_address(str(host).split("%", 1)[0])
+    except ValueError:
+        return False
+    return isinstance(host, str)
+
+
+def _destination_allowed(sock: socket.socket, address: object) -> bool:
+    if sock.family not in (socket.AF_INET, socket.AF_INET6):
+        return True  # socket Unix (--allow-unix-socket) ou famille sans réseau
+    return isinstance(address, tuple) and len(address) > 0 and is_loopback(address[0])
+
+
+def _loopback_only(action: str, original: Callable[..., Any]) -> Callable[..., Any]:
+    def guarded(host: object, *args: Any, **kwargs: Any) -> Any:
+        # une adresse littérale se lit sans DNS (``connect`` la refuse ensuite hors de la boucle locale), sauf la
+        # résolution inverse ; None : adresse locale de getaddrinfo
+        literal = action != "gethostbyaddr" and (_is_address(host) or (host is None and action == "getaddrinfo"))
+        if not (is_loopback(host) or literal):
+            raise NetworkGuardError(action, host)
+        return original(host, *args, **kwargs)
+
+    return guarded
+
+
+@pytest.fixture(autouse=True)
+def _network_guard(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    if (
+        request.node.get_closest_marker("enable_socket") is not None
+        or "socket_enabled" in request.fixturenames
+        or request.config.getoption("--force-enable-socket")
+    ):
+        return
+    for name in ("getaddrinfo", "gethostbyname", "gethostbyname_ex", "gethostbyaddr"):
+        monkeypatch.setattr(socket, name, _loopback_only(name, getattr(socket, name)))
+    true_connect_ex = socket.socket.connect_ex
+    true_sendto = socket.socket.sendto
+
+    def connect_ex(sock: socket.socket, address: Any) -> int:
+        if not _destination_allowed(sock, address):
+            raise NetworkGuardError("connect_ex", address)
+        return true_connect_ex(sock, address)
+
+    def sendto(sock: socket.socket, data: Any, *args: Any) -> int:
+        if not _destination_allowed(sock, args[-1] if args else None):
+            raise NetworkGuardError("sendto", args[-1] if args else None)
+        return true_sendto(sock, data, *args)
+
+    monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
+    monkeypatch.setattr(socket.socket, "sendto", sendto)
 
 
 def pytest_collection_finish(session: pytest.Session) -> None:
