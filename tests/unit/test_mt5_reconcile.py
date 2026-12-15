@@ -263,7 +263,7 @@ def book_with_one() -> tuple[OutstandingBook, AuditTrail, UUID]:
     audit = AuditTrail()
     book = OutstandingBook(audit)
     command_id = uuid7()
-    book.open(command_id, query(), opened_at=NOW)
+    book.open(command_id, query(), opened_at=NOW, stop_move_of=None)
     return book, audit, command_id
 
 
@@ -348,7 +348,7 @@ def test_resolution_states_a_safe_state_with_its_evidence() -> None:
 def test_book_refuses_duplicates_unknown_commands_and_foreign_queries() -> None:
     book, _, command_id = book_with_one()
     with pytest.raises(OutstandingError, match="déjà"):
-        book.open(command_id, query(), opened_at=NOW)
+        book.open(command_id, query(), opened_at=NOW, stop_move_of=None)
     with pytest.raises(OutstandingError, match="absente"):
         book.record(uuid7(), reconcile(History(), query()))
     with pytest.raises(OutstandingError, match="autre requête"):
