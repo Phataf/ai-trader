@@ -8,6 +8,7 @@ baisse n'ont donc aucune brique (règle absolue 6). Changer le calcul d'un compo
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from datetime import datetime, timedelta
 from decimal import Decimal
 from types import MappingProxyType
 from typing import Final, Literal
@@ -32,6 +33,31 @@ def direction(bars: Sequence[Bar]) -> Literal[-1, 0, 1]:
     return 1 if last > first else -1 if last < first else 0
 
 
+DAY: Final = timedelta(days=1)
+MAX_CLOSED_DAYS: Final = 4
+"""Plus longue fermeture admise entre deux barres journalières : un pont de Pâques (vendredi à lundi)."""
+CLOCK_SHIFT: Final = timedelta(hours=1)
+"""Décalage en UTC des journées du serveur quand il change d'heure."""
+
+
+def missing_days(days: Sequence[Bar], now: datetime) -> tuple[int, int]:
+    """Journées sans barre : le plus long trou entre deux barres journalières, puis celles entre la dernière et la
+    journée en cours à ``now``. Une journée dure 24 h depuis l'ouverture d'une barre journalière ; entre deux barres,
+    une heure de décalage (changement d'heure du serveur) ne compte pas."""
+    opens = [b.open_time_utc for b in days]
+    gaps = ((opens[i] - opens[i - 1] + DAY / 2) // DAY - 1 for i in range(1, len(opens)))
+    return max(gaps, default=0), (now - days[-1].open_time_utc) // DAY - 1
+
+
+def traded_since(days: Sequence[Bar], recent: Sequence[Bar], now: datetime) -> bool:
+    """Vrai si une barre de ``recent`` s'est ouverte après la dernière barre journalière et avant la journée en cours :
+    le marché était ouvert, donc une barre journalière manque. La première et la dernière heure de cet intervalle sont
+    ignorées : après un changement d'heure du serveur, leurs barres peuvent appartenir à la journée voisine."""
+    last = days[-1].open_time_utc
+    today = last + DAY * ((now - last) // DAY)
+    return any(last + DAY + CLOCK_SHIFT <= b.open_time_utc < today - CLOCK_SHIFT for b in recent)
+
+
 def mean_close(bars: Sequence[Bar]) -> Decimal:
     return sum((b.close for b in bars), Decimal(0)) / len(bars)
 
@@ -52,12 +78,16 @@ def price_quantum(bars: Sequence[Bar]) -> Decimal:
 
 
 def _component(
-    role: Literal["SIGNAL", "FILTER", "ENTRY", "EXIT"], name: str, parameters: tuple[str, ...], description: str
+    role: Literal["SIGNAL", "FILTER", "ENTRY", "EXIT"],
+    name: str,
+    parameters: tuple[str, ...],
+    description: str,
+    version: str = "1.0.0",
 ) -> StrategyComponent:
     return StrategyComponent(
         role=role,
         component_id=name,
-        component_version="1.0.0",
+        component_version=version,
         parameter_names=parameters,
         description=description,
     )
@@ -76,7 +106,13 @@ COMPONENTS: Final[Mapping[str, StrategyComponent]] = MappingProxyType(
                 ("timeframe", "lookback", "entry_deviations"),
                 "clôture éloignée de la moyenne des barres précédentes",
             ),
-            _component("FILTER", "daily-trend", ("trend_lookback",), "sens des clôtures journalières, même sens seul"),
+            _component(
+                "FILTER",
+                "daily-trend",
+                ("trend_lookback",),
+                "sens des clôtures journalières à jour, même sens seul",
+                version="1.1.0",  # 1.0.0 : aucune règle de fraîcheur
+            ),
             _component("ENTRY", "single-market-entry", (), "une entrée au marché, jamais avec une exposition ouverte"),
             _component("EXIT", "range-stop", ("stop_ranges",), "stop serveur en amplitudes moyennes"),
             _component("EXIT", "range-target", ("target_ranges",), "objectif serveur en amplitudes moyennes"),

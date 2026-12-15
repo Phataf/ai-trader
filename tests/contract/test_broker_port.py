@@ -194,7 +194,17 @@ def test_every_known_retcode_has_exactly_one_outcome() -> None:
     """Liste fermée : un code est exécuté, refusé avec certitude, ou d'issue inconnue ; jamais deux à la fois."""
     assert EXECUTED_RETCODES.isdisjoint(REFUSED_RETCODES)
     uncertain = {c for c in TradeRetcode if classify_retcode(c) is SendOutcome.UNKNOWN}
-    assert uncertain == {TradeRetcode.TIMEOUT, TradeRetcode.ERROR, TradeRetcode.CONNECTION}
+    assert uncertain == {
+        TradeRetcode.TIMEOUT,
+        TradeRetcode.ERROR,
+        TradeRetcode.CONNECTION,
+        # texte n° 11 : une exécution a pu avoir lieu
+        TradeRetcode.CANCEL,
+        TradeRetcode.ORDER_CHANGED,
+        TradeRetcode.POSITION_CLOSED,
+        TradeRetcode.CLOSE_ORDER_EXIST,
+        TradeRetcode.LOCKED,
+    }
     assert set(TradeRetcode) == EXECUTED_RETCODES | REFUSED_RETCODES | uncertain
 
 
