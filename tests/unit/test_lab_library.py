@@ -126,6 +126,32 @@ def library(registry: MemoryRegistry) -> StrategyLibrary:
     return StrategyLibrary(typed, FixedClock(NOW), {}, load_variant_budgets())
 
 
+# --- date de création -------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("offset", "accepted"),
+    [
+        (timedelta(days=-30), False),  # une date antidatée choisirait un budget plus ancien
+        (timedelta(minutes=-5, seconds=-1), False),
+        (timedelta(minutes=-5), True),
+        (timedelta(0), True),
+        (timedelta(minutes=1), True),
+        (timedelta(minutes=1, seconds=1), False),
+    ],
+)
+def test_a_version_is_dated_near_its_registration(
+    registry: MemoryRegistry, library: StrategyLibrary, offset: timedelta, accepted: bool
+) -> None:
+    spec = strategy(created_at=NOW + offset)
+    if accepted:
+        library.register(spec, "version")
+    else:
+        with pytest.raises(LibraryRefusedError, match="created_at"):
+            library.register(spec, "version")
+    assert len(registry.versions) == accepted
+
+
 # --- versions figées ----------------------------------------------------------------------------------------------
 
 
