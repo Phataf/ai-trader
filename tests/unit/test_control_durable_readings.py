@@ -50,7 +50,7 @@ def _draft(at: datetime, *, positions: int = 0, resting: int = 0, deals: int = 0
     draft = ReadingDraft(
         account_ref=ACCOUNT,
         identity=IDENTITY,
-        data_origin=DataOrigin.XM_DEMO,
+        data_origin=DataOrigin.SIMULATED,
         pass_started_at=at,
         pass_ended_at=at + timedelta(milliseconds=200),
         open_positions=positions,
@@ -83,7 +83,9 @@ def _setup() -> tuple[InMemoryReadingJournal, Ledger, ReadingProcessor]:
 
 
 def _gate(journal: InMemoryReadingJournal, now: datetime, *, memory_lock: bool = False) -> tuple[EntryRefusal, ...]:
-    return entry_gate(journal, ACCOUNT, now=now, expected=IDENTITY, origin=DataOrigin.XM_DEMO, memory_lock=memory_lock)
+    return entry_gate(
+        journal, ACCOUNT, now=now, expected=IDENTITY, origin=DataOrigin.SIMULATED, memory_lock=memory_lock
+    )
 
 
 # --- Journal : numéros, ordre, preuve qu'on ne peut pas effacer ------------------------------------------------------
@@ -247,7 +249,7 @@ def test_another_session_machine_server_or_account_refuses_entries(identity: Rea
 
 def test_a_foreign_origin_refuses_entries() -> None:
     journal, _, processor = _setup()
-    journal.publish(_draft(T0, data_origin=DataOrigin.SIMULATED))
+    journal.publish(_draft(T0, data_origin=DataOrigin.EXTERNAL_HISTORICAL))
     processor.run_once()
     assert EntryRefusal.IDENTITY_MISMATCH in _gate(journal, T0 + timedelta(seconds=1))
 
@@ -359,7 +361,7 @@ def _loop(journal: InMemoryReadingJournal, clock: StepClock, controller: str = "
         clock=clock,
         controller_id=controller,
         expected=IDENTITY,
-        origin=DataOrigin.XM_DEMO,
+        origin=DataOrigin.SIMULATED,
     )
     return loop, ledger
 

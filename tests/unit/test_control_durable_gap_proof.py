@@ -51,7 +51,7 @@ def _prices(
             source=PriceSource.TICKS,
             bid_low=D(bid),
             ask_high=D(ask),
-            data_origin=DataOrigin.XM_DEMO,
+            data_origin=DataOrigin.SIMULATED,
         )
         for minute, bid, ask in zip(MINUTES, bids, asks, strict=True)
     )
@@ -84,7 +84,7 @@ def _evidence(**changes: object) -> GapEvidence:
             started_at=T0 + timedelta(seconds=5),
             ended_at=M2 + timedelta(seconds=30),
         ),
-        expected_origin=DataOrigin.XM_DEMO,
+        expected_origin=DataOrigin.SIMULATED,
         balance_start=D(100),
         balance_end=D(100),
         deals_first_read=(),
