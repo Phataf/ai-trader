@@ -227,9 +227,14 @@ def test_the_lease_belongs_to_the_effective_account_identity() -> None:
 
 
 def test_no_identity_is_shown() -> None:
-    for call in re.findall(r"(?:Print|Report|Alert)\((.*)\);", code(EXPERT)):
-        for word in ("login", "prefix", "key", "server", "lease_name", "token", "word"):
-            assert word not in call.lower(), call
+    """Aucun argument affiché n'est tiré de l'identité ni du bail. Les textes fixes sont écartés : un code d'événement
+    comme ``LEASE_TOKEN_UNAVAILABLE`` ne montre rien ; ils sont des constantes, donc sans identifiant."""
+    calls = re.findall(r"(?:Print|Report|Alert)\((.*)\);", code(EXPERT))
+    assert any("LEASE_" in call for call in calls)
+    for call in calls:
+        expressions = re.sub(r'"(?:[^"\\]|\\.)*"', '""', call).lower()
+        for word in ("login", "prefix", "key", "server", "lease_name", "token", "word", "account", "number"):
+            assert word not in expressions, call
 
 
 def test_a_new_init_keeps_the_lease_and_only_a_real_end_releases_it() -> None:
