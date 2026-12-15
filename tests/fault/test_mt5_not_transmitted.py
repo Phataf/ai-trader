@@ -64,7 +64,7 @@ def test_an_unreadable_answer_after_order_send_is_never_a_non_transmission(
     adapter.connect(LOGIN, SERVER, PASSWORD)
     quote(broker, "1.10000", "1.10010")
     monkeypatch.setattr(sim, "order_send", lambda payload: answer)
-    with pytest.raises((ValueError, TypeError, AttributeError)) as info:
+    with pytest.raises(Mt5OutcomeUnknownError) as info:  # texte n° 11 § 4 : issue inconnue typée
         adapter.send(market(BrokerOrderType.BUY))
     assert not isinstance(info.value, BrokerDisconnectedError)
 
