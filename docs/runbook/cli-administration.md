@@ -155,6 +155,6 @@ vert : ce lanceur n'en lit aucun. La checklist de l'opérateur est dans
   de négociation présents » ou « absents », et « mot de passe principal déclaré par le propriétaire, non prouvé par
   l'API ». Aucun numéro de compte, serveur, nom, solde ni équité. Les journaux vont sur la sortie d'erreur.
 - **Refus.** Code de sortie 1, `"result": "refus"` et les codes des motifs (`INTERNAL_SERVER_LISTENING`,
-  `TERMINAL_NOT_RUNNING`, `TERMINAL_API_TRADING_NOT_OFF`, `ACCOUNT_LEVERAGE_MISMATCH`, `POSITION_OPEN`…). Un poste
+  `TERMINAL_NOT_RUNNING`, `TERMINAL_NOT_UNIQUE`, `UNEXPECTED_LAUNCH`, `TERMINAL_API_TRADING_NOT_OFF`, `ACCOUNT_LEVERAGE_MISMATCH`, `POSITION_OPEN`…). Un poste
   illisible, un délai dépassé sur un port ou une panne imprévue valent un refus, jamais « rien d'ouvert ». Après un
   refus, aucune nouvelle lecture sans l'accord du propriétaire (critères d'arrêt du texte).
