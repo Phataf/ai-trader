@@ -24,8 +24,8 @@
 #define FUTURE_SKEW_SECONDS 5
 #define MAX_EVENTS 20
 #define EVENT_REPEAT_MS 60000
-#define TRADES_PER_SECOND 0.33      // share of one terminal and account, config/compliance.yaml (ADR 0024)
-#define TRADES_PER_MINUTE 19
+#define TRADES_PER_SECOND 0.15      // guardian share of the account: partition 9 + 9 (owner decision E4, D4 rates)
+#define TRADES_PER_MINUTE 9         // the other 9 are the connector's; 0.15 x 60 = 9
 #define TRADES_BURST 1
 #define MAX_RETRY_MS 60000
 #define CONFIG_FIXED_FIELDS 10     // six header fields and four rules; the rest are magics
@@ -344,8 +344,8 @@ void CheckOwnReasons(const datetime now)
   }
 
 //+------------------------------------------------------------------+
-//| Closing. Requests respect the static share (ADR 0024) of         |
-//| one terminal and account: 0.33 per second, burst 1, 19 a minute. |
+//| Closing. Requests respect the guardian share of the account      |
+//| (ADR 0024 amended, E4): 0.15 per second, burst 1, 9 a minute.    |
 //+------------------------------------------------------------------+
 bool TakeTradeToken()
   {

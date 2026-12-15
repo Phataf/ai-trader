@@ -30,19 +30,21 @@ ADR 0027), jamais des paramètres du terminal.
 | Verrou illisible | Publie au moins `PAUSE_ENTRIES` ; ne ferme rien sur un fichier qu'il ne comprend pas |
 | Positions sans stop | Compte et signale toutes ; ferme celles des numéros magiques gérés après `close_unprotected_after_seconds`. Un stop illisible compte aussi comme absent dans `positions_without_stop`, mais le délai repart : une position dont le stop reste illisible n'est **jamais** fermée par cette règle. Qui lit l'état doit alerter dès que ce compteur n'est pas nul |
 | Marge | Sous `margin_level_emergency_pct`, s'il est fixé et qu'une position est ouverte : verrou `CLOSE_ALL_AND_LOCK` d'origine `GUARDIAN` |
-| Requêtes | Part d'un terminal et d'un compte (`config/compliance.yaml`, ADR 0024) : 0,33 par seconde, sans rafale, 19 par minute, quota vide au démarrage ; après un refus, pause croissante par position, jusqu'à 60 s |
+| Requêtes | Part du gardien dans le compte (décision E4 du propriétaire, débits D4, amendement de l'ADR 0024) : 0,15 par seconde, sans rafale, 9 par minute, quota vide au démarrage ; après un refus, pause croissante par position, jusqu'à 60 s |
 | Numéro magique | Le paramètre `GuardianMagic`, obligatoire et distinct des numéros gérés, marque ses fermetures : le connecteur les classe `GUARDIAN` |
 | État | Écrit `traderia_<login>_guardian.json` chaque seconde (contrat `GuardianStatus`) |
 | Calendrier | **Pas encore écrit** : la règle de couverture et le format de l'export ne sont pas décidés |
 
 À savoir sur ce quota :
 
-- **Une fermeture totale prend du temps** : au moins 3 s par requête, environ 4 s avec un passage par seconde. Dix
-  positions demandent donc une quarantaine de secondes, sans compter les refus. Les stops serveur restent en place
-  pendant ce temps.
-- Le gardien et le connecteur ont chacun leur compteur et ne se voient pas : à deux, ils peuvent dépasser la part du
-  compte. La règle de partage est à décider par le propriétaire
-  (`docs/reports/2026-12-13-projet-partage-quota-fermeture.md`).
+- **Une fermeture totale prend du temps** : 0,15 par seconde, soit une requête toutes les 6,7 s environ, 9 par minute
+  au plus ; le quota étant vide au démarrage, la première attend elle aussi. Dix positions demandent donc plus d'une
+  minute (environ 70 s), sans compter les refus. Les stops serveur restent en place pendant ce temps.
+- Partition des requêtes de trading du compte, **9 + 9** (décision E4) : 9 par minute pour le gardien, 9 pour le
+  connecteur. Chacun tient sa part avec son propre compteur, sans voir l'autre ; la somme reste sous la part du compte
+  (`per_account` de `config/compliance.yaml`). La configuration de cette partition (`sender_shares` de `config/compliance.yaml`,
+  version 2) est au commit `b8d4d33`, pas encore sur `main` : d'ici là, le test de la source vérifie la part du
+  connecteur contre une constante nommée.
 - Le compteur ne survit pas à un redémarrage du terminal : les requêtes de la minute précédente sont alors oubliées.
 
 ## Règle du verrou : le gardien ne le baisse jamais seul
