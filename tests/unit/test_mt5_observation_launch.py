@@ -22,7 +22,7 @@ from tests.unit.test_mt5_observation import EXE, Bench, config_a
 from traderia.core.contracts.enums import DataOrigin
 from traderia.mt5 import observation_launch as observe
 from traderia.mt5.host import LocalMachine
-from traderia.mt5.observation import AUTHENTICATION, MARKET_FUNCTIONS, ObservationStoppedError
+from traderia.mt5.observation import AUTHENTICATION, MARKET_FUNCTIONS, ObservationFacts, ObservationStoppedError
 
 pytestmark = pytest.mark.unit
 
@@ -139,6 +139,39 @@ def test_run_sends_the_logs_to_the_error_output_before_reading(monkeypatch: pyte
     assert "stream" not in steps[0]  # type: ignore[operator]  # sortie d'erreur par défaut
 
 
+def test_only_plain_terminal_values_are_reported(launch: Launch) -> None:
+    launch.bench.module.terminal["dlls_allowed"] = [True]
+    _, report, _ = launch.run()
+    assert report["dlls_allowed"] is None
+
+
+def test_the_origin_reported_is_that_of_the_facts(launch: Launch, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Le lanceur recopie la provenance établie par le mode ; il ne la choisit pas."""
+    facts = ObservationFacts(
+        data_origin=DataOrigin.EXTERNAL_HISTORICAL,
+        account_trade_allowed=False,
+        trading_rights="droits de négociation absents",
+        authentication=AUTHENTICATION,
+        dlls_allowed=False,
+        build=4000,
+    )
+
+    class Opened:
+        def __init__(self, *_: object, **__: object) -> None:
+            pass
+
+        def open(self) -> ObservationFacts:
+            return facts
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(observe, "Observation", Opened)
+    code, report, _ = launch.run()
+    assert code == 0 and report["data_origin"] == DataOrigin.EXTERNAL_HISTORICAL.value
+    assert report["trading_rights"] == "droits de négociation absents" and report["terminal_build"] == 4000
+
+
 # --- refus : code non nul ---------------------------------------------------------------------------------------------
 
 
@@ -212,7 +245,7 @@ def test_an_unreadable_host_is_refused(launch: Launch) -> None:
 
 
 def test_the_machine_of_the_launcher_is_the_local_one() -> None:
-    assert isinstance(observe.local_machine(), LocalMachine)
+    assert observe.local_machine() == LocalMachine()
 
 
 def test_the_limiter_of_the_launcher_follows_the_compliance_engine() -> None:

@@ -131,6 +131,7 @@ def test_only_metatrader_terminals_are_reported_with_their_full_path() -> None:
         "C:\\x\\terminal.exe",
         "C:\\terminal64.exe\\other.exe",
         "C:\\x\\metaeditor64.exe",
+        "C:\\x\\myterminal64.exe",
     )
     machine = LocalMachine(probe=lambda _: False, images=lambda: images)
     assert machine.running_terminals() == (A, "C:\\Program Files\\MetaTrader 5\\TERMINAL64.EXE")
