@@ -51,6 +51,7 @@ from traderia.models_gateway.sinks import (
     InMemoryResponseArchive,
     LoggingCallSink,
 )
+from traderia.models_gateway.tariffs import TariffSheet
 
 pytestmark = pytest.mark.unit
 
@@ -110,6 +111,31 @@ def request(**over: Any) -> ModelRequest:
 
 RESERVATION = reservation_for(entry(), request())
 OK_COST = actual_cost(entry(), OK.input_tokens, OK.output_tokens, 0)
+REMOTE_TARIFFS = TariffSheet.model_validate(
+    {
+        "provider": "anthropic",
+        "read_on": NOW.date(),
+        "valid_calendar_days": 1,
+        "source_urls": ["https://example.test/tarifs-fictifs"],
+        "models": [
+            {
+                "provider_model_id": "claude-test",
+                "tiers": [
+                    {
+                        "max_prompt_tokens": None,
+                        "input": "1",
+                        "output": "10",
+                        "cache_write_5m": "1",
+                        "cache_write_1h": "1",
+                        "cache_read": "1",
+                    }
+                ],
+                "training_data_cutoff": "2026-01-31",
+                "not_retired_before": "2099-01-01",
+            }
+        ],
+    }
+)
 ONE_ATTEMPT = GatewaySettings(max_attempts_per_model=1)
 
 
@@ -163,6 +189,7 @@ class Harness:
             per_request_max_usd=Decimal("1"),
             settings=self.settings,
             sleep=self.sleeps.append,
+            tariffs=REMOTE_TARIFFS,
         )
         kwargs.update(over)
         return ModelGateway(**kwargs)

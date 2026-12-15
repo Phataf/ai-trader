@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Final
 
 import httpx
 
 from .base import (
+    ProviderAccountError,
     ProviderError,
     ProviderFailureError,
     ProviderRejectedError,
@@ -22,6 +23,30 @@ from .base import (
     ProviderUnavailableError,
     classify_http_status,
 )
+
+SPEND_CAP_CODE: Final = "enforced_spend_limit_reached"  # 429 : plafond mensuel du palier (documentation Anthropic)
+SPEND_CAP_PREFIXES: Final = (  # 400 : plafond fixé par le titulaire, pour l'organisation ou l'espace de travail
+    "You have reached your specified API usage limits",
+    "You have reached your specified workspace API usage limits",
+)
+NO_CREDIT_PREFIX: Final = "Your credit balance is too low to access the Anthropic API"  # code HTTP non documenté
+
+
+def _account_refusal(response: httpx.Response) -> str | None:
+    """Motif si le refus dit que le compte ne peut plus payer : plafond atteint ou crédit épuisé. Sans ce contrôle, un
+    429 de plafond passerait pour une surcharge passagère et serait relancé, et un 400 laisserait partir un repli. La
+    documentation ne donne pas toujours le code HTTP : tout 4xx est lu. Le texte est comparé à une liste fermée et n'est
+    jamais recopié."""
+    if not 400 <= response.status_code < 500:
+        return None
+    try:
+        error = response.json()["error"]
+        details, message = error.get("details") or {}, str(error.get("message"))
+        if details.get("error_code") == SPEND_CAP_CODE or message.startswith(SPEND_CAP_PREFIXES):
+            return "spend_cap_reached"
+        return "credit_exhausted" if message.startswith(NO_CREDIT_PREFIX) else None
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
 
 
 def default_client() -> httpx.Client:
@@ -48,6 +73,8 @@ def post_json(
         raise ProviderTimeoutError("timeout") from exc
     except httpx.TransportError as exc:
         raise ProviderFailureError("transport") from exc
+    if (refusal := _account_refusal(response)) is not None:
+        raise ProviderAccountError(refusal)
     if response.status_code >= 300:
         error: type[ProviderError] = (
             classify_http_status(response.status_code) if response.status_code >= 400 else ProviderRejectedError
