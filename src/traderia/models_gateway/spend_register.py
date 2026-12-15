@@ -11,9 +11,10 @@ témoin réel est un support distinct du poste, publié par le propriétaire.
 - **Témoin** : garde une copie des mêmes enregistrements, sans secret, et refuse de reculer. Base et témoin doivent être
   égaux ; témoin absent, illisible, d'une autre installation ou publié il y a plus de 26 h : refus. Une révocation
   connue d'un seul des deux suffit à couper.
-- **Identité** : la base et l'hôte doivent donner la même installation, et la base vivante doit être celle où l'identité
-  a été créée. Une base restaurée ou copiée n'autorise rien : il faut une nouvelle identité, puis une nouvelle
-  autorisation signée.
+- **Identité** : historique en ajout seul, dont la dernière ligne est l'identité courante. La base et l'hôte doivent
+  donner la même installation, et la base vivante doit être celle où cette identité a été créée. Une base restaurée ou
+  copiée n'autorise rien : il faut une nouvelle identité (geste du propriétaire), puis une nouvelle autorisation signée
+  pour elle. Les révocations d'avant restent en vigueur.
 """
 
 from __future__ import annotations
@@ -198,7 +199,7 @@ class IdentityRow:
 
 
 class CheckedIdentity:
-    """Concordance de la base, de l'hôte et de la base vivante."""
+    """Concordance de la dernière identité en base, de l'hôte et de la base vivante."""
 
     def __init__(
         self, *, rows: Sequence[IdentityRow], host_deployment_id: UUID | None, live_server_id: str, live_oid: int
@@ -208,9 +209,9 @@ class CheckedIdentity:
         self._live = (live_server_id, live_oid)
 
     def deployment_id(self) -> UUID:
-        if len(self._rows) != 1 or self._host is None:
-            raise SpendRefusedError("identité de l'installation absente ou multiple, en base ou sur l'hôte")
-        row = self._rows[0]
+        if not self._rows or self._host is None:
+            raise SpendRefusedError("identité de l'installation absente, en base ou sur l'hôte")
+        row = self._rows[-1]
         if row.deployment_id != self._host:
             raise SpendRefusedError("identité de la base différente de celle de l'hôte : copie ou restauration")
         if (row.server_id, row.database_oid) != self._live:

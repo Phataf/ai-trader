@@ -82,9 +82,10 @@ class SignedSpendGate:
         verified = self._verifier.verify(raw)
         if not verified.key_id.startswith(SPEND_KEY_PREFIX):
             raise SpendRefusedError("seule une clé de dépense peut autoriser")
+        # Seule la dernière autorisation inscrite compte. Celles d'une installation précédente (avant une restauration)
+        # restent en historique ; une dernière autorisation pour une autre installation est refusée plus bas, par sa
+        # cible signée.
         current = [e for e in known if e.kind == "AUTHORIZATION"]
-        if any(e.deployment_id != self._expected.deployment_id for e in current):
-            raise SpendRefusedError("registre incohérent : autorisation d'une autre installation")
         if not current or current[-1].raw_sha256 != sha256(raw):
             raise SpendRefusedError("fichier différent de la dernière autorisation inscrite")
         if revoked(known, document_id=verified.payload.document_id, key_id=verified.key_id):

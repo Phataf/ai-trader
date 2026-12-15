@@ -435,3 +435,24 @@ SOURCES_ROLE_TIMEOUTS: Final[Mapping[str, str]] = {
 SOURCES_ROLE_ATTRIBUTES: Final = "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
 SOURCE_ITEM_BODY_MAX_CHARS: Final = 100_000  # égal à core.contracts.sources.ItemText (test)
 SOURCE_ITEM_BODY_MAX_BYTES: Final = 400_000  # 4 octets au plus par caractère UTF-8 : écrit pour borner le stockage
+
+# --- registre des autorisations de dépense d'IA (migration provisoire, chantier 3 ; ADR 0041 révisée, étape N7-2) ----
+# Constantes propres à cette migration (les précédentes restent figées). DDL annoncée à la coordination et acceptée le
+# 2026-12-15 pour des bases jetables et la CI seulement ; le propriétaire la voit avant toute PR.
+SPEND_TABLES: Final[tuple[str, ...]] = ("deployment_identity", "ai_spend_register")  # ordre de création
+# Lecture : la passerelle vérifie avant chaque appel payant ; le rôle d'administration publie le témoin.
+SPEND_READERS: Final[tuple[str, ...]] = (MODEL_SERVICE_ROLE, "tia_ops")
+# Écriture par les fonctions seules, sous le rôle d'administration du propriétaire, par la CLI. ``tia_ops`` est le rôle
+# de la CLI d'administration (comme ``record_model_budget_caps``) : à confirmer par la coordination.
+SPEND_WRITER: Final = "tia_ops"
+SPEND_FUNCTION_GRANTS: Final[Mapping[str, tuple[str, ...]]] = {
+    "ai_spend_create_identity(uuid)": (SPEND_WRITER,),
+    "ai_spend_inscribe(text, text, uuid, bytea, timestamptz, uuid, integer, timestamptz, timestamptz, uuid, text)": (
+        SPEND_WRITER,
+    ),
+}
+SPEND_FUNCTION_SEARCH_PATH: Final = "pg_catalog, tia, pg_temp"
+SPEND_RAW_MAX_BYTES: Final = 16_384  # document signé, sans secret
+SPEND_FIRST_VALIDITY_DAYS: Final = 7  # égal à models_gateway.spend_register.FIRST_VALIDITY (test)
+SPEND_MAX_VALIDITY_DAYS: Final = 30  # égal à models_gateway.spend_authorization.MAX_VALIDITY (test)
+SPEND_KEY_RE: Final = r"^(aispend|owner)-[a-z0-9-]{2,36}$"

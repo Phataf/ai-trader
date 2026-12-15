@@ -7,7 +7,10 @@ Implémentations en mémoire et clés éphémères seulement. Aucun appel, aucun
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import json
+import re
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -31,7 +34,14 @@ from tests.unit.test_models_gateway import ONE_ATTEMPT, Harness, request
 from tests.unit.test_models_spend_authorization import SettableClock
 from traderia.core.ids import uuid7
 from traderia.models_gateway.budget import BudgetScope
-from traderia.models_gateway.spend_authorization import SpendExpectations, SpendRefusedError
+from traderia.models_gateway.spend_authorization import (
+    ProviderCapStatement,
+    SpendAuthorizationPayload,
+    SpendEnvelopes,
+    SpendExpectations,
+    SpendRefusedError,
+    SpendRevocationPayload,
+)
 from traderia.models_gateway.spend_gate import SignedSpendGate
 from traderia.models_gateway.spend_register import (
     CheckedIdentity,
@@ -315,10 +325,18 @@ def test_a_restarted_gate_with_a_clock_behind_the_register_cuts(chain: Chain) ->
     assert chain.admit(chain.new_gate()) is not None
 
 
-def test_a_register_holding_another_installation_cuts(chain: Chain) -> None:
-    chain.inscribe(chain.sign(1, deployment_id=OTHER))  # même si le fichier est bien la dernière inscription
-    chain.authorize(1)
+def test_a_later_authorization_for_another_installation_cuts(chain: Chain) -> None:
+    raw = chain.authorize(1)
+    chain.inscribe(chain.sign(1, deployment_id=OTHER))
+    chain.publish()
+    chain.file.write_bytes(raw)
     assert chain.admit() is not None
+
+
+def test_the_history_of_a_previous_installation_does_not_cut(chain: Chain) -> None:
+    chain.inscribe(chain.sign(1, deployment_id=OTHER))  # avant une restauration et une nouvelle identité
+    chain.authorize(1)
+    assert chain.admit() is None
 
 
 def test_a_clock_behind_the_last_inscription_cuts_even_with_an_older_witness(chain: Chain) -> None:
@@ -427,19 +445,58 @@ def test_an_unreadable_register_cuts(chain: Chain) -> None:
     "identity",
     [
         identity_with(rows=()),
-        identity_with(rows=(IdentityRow(DEPLOYMENT, "pg-a", 16384), IdentityRow(OTHER, "pg-a", 16384))),
+        identity_with(rows=(IdentityRow(DEPLOYMENT, "pg-a", 16384), IdentityRow(OTHER, "pg-b", 20000))),
         identity_with(host=None),
         identity_with(host=OTHER),
         identity_with(live=("pg-b", 16384)),
         identity_with(live=("pg-a", 99999)),
         identity_with(rows=(IdentityRow(OTHER, "pg-a", 16384),), host=OTHER),
     ],
-    ids=["no-row", "two-rows", "no-host", "host-differs", "other-server", "restored-database", "other-installation"],
+    ids=["no-row", "superseded", "no-host", "host-differs", "other-server", "restored-database", "other-installation"],
 )
 def test_an_identity_that_does_not_match_cuts(tmp_path: Path, identity: CheckedIdentity) -> None:
     chain = Chain(tmp_path, identity=identity)
     chain.authorize(1)
     assert chain.admit() is not None
+
+
+def test_a_new_identity_after_a_restoration_needs_a_new_authorization(tmp_path: Path) -> None:
+    restored = IdentityRow(DEPLOYMENT, "pg-a", 16384)
+    renewed = identity_with(rows=(restored, IdentityRow(OTHER, "pg-a", 20000)), host=OTHER, live=("pg-a", 20000))
+    chain = Chain(tmp_path, identity=renewed)
+    chain.authorize(1)  # signée pour l'ancienne installation
+    assert chain.admit() is not None
+
+
+# --- document conservé en base et chez le témoin ------------------------------------------------------------------
+
+SENSITIVE = re.compile(r"login|account|compte|password|secret|private|token|cookie|server|balance|equity|vault", re.I)
+
+
+def test_the_signed_authorization_holds_exactly_these_fields() -> None:
+    """Toute nouvelle donnée signée, donc conservée en clair, passe par ce test."""
+    assert set(SpendAuthorizationPayload.model_fields) == {
+        "document_id", "issued_at", "valid_from", "valid_until", "daily_usd", "envelopes", "deployment_id",
+        "policy_sha256", "gateway_ref", "base_role", "sequence", "provider_caps", "auto_reload_disabled",
+        "auto_reload_seen_on", "note",
+    }  # fmt: skip
+    assert set(SpendRevocationPayload.model_fields) == {
+        "document_id", "issued_at", "revoked_document_id", "revoked_key_id", "reason",
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "model", [SpendAuthorizationPayload, SpendRevocationPayload, ProviderCapStatement, SpendEnvelopes]
+)
+def test_no_signed_field_names_an_account_a_server_or_a_secret(model: type[Any]) -> None:
+    assert [name for name in model.model_fields if SENSITIVE.search(name)] == []
+
+
+def test_the_stored_document_carries_the_key_name_the_content_and_the_signature_only(chain: Chain) -> None:
+    raw = chain.sign(1)
+    assert set(json.loads(raw)) == {"key_id", "payload", "signature"}
+    private = chain.signer.private.private_bytes_raw()
+    assert base64.b64encode(private) not in raw and private.hex().encode() not in raw
 
 
 # --- dans la passerelle --------------------------------------------------------------------------------------------
