@@ -5,7 +5,9 @@ Lecture seule, par la bibliothèque standard et l'API Windows (``ctypes``), sans
 - les serveurs internes de MetaTrader : une tentative de connexion TCP sur l'adresse locale, ports 22345 et 22346 ;
 - les terminaux en marche : le chemin de l'image de chaque processus, ouvert pour une requête limitée seulement
   (``PROCESS_QUERY_LIMITED_INFORMATION``). Un processus qu'on ne peut pas ouvrir (système, autre compte, terminé entre
-  temps) est omis : il ne peut que faire refuser l'observation, jamais l'autoriser.
+  temps) est omis : il ne peut que faire refuser l'observation, jamais l'autoriser ;
+- l'identité de chaque terminal : son PID et l'heure de démarrage du processus, par la même requête limitée. Un terminal
+  fermé puis relancé au même chemin n'a plus la même identité (P0-3, V14).
 
 Toute autre réponse lève ``HostUnreadableError`` : une lecture en échec n'est jamais prise pour « rien d'ouvert ». Le
 message ne cite ni adresse ni erreur d'origine.
@@ -57,8 +59,18 @@ def _dll(name: str) -> Any:
     return ctypes.WinDLL(name, use_last_error=True)  # type: ignore[attr-defined,unused-ignore]
 
 
-def process_images() -> tuple[str, ...]:
-    """Chemin complet de l'image de chaque processus que le compte courant peut interroger."""
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProcessIdentity:
+    """Une instance de processus : le chemin de son image, son PID et son heure de démarrage (FILETIME, en unités de
+    100 ns). Le PID seul peut être réattribué ; avec l'heure de démarrage, il désigne une seule instance."""
+
+    image: str
+    pid: int
+    started: int
+
+
+def process_identities() -> tuple[ProcessIdentity, ...]:
+    """Identité de chaque processus que le compte courant peut interroger."""
     if sys.platform != "win32":
         raise HostUnreadableError("processus : Windows seulement")
     kernel32 = _dll("kernel32")
@@ -68,6 +80,9 @@ def process_images() -> tuple[str, ...]:
     kernel32.OpenProcess.argtypes, kernel32.OpenProcess.restype = [dword, wintypes.BOOL, dword], wintypes.HANDLE
     kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, dword, wintypes.LPWSTR, ctypes.POINTER(dword)]
     kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    times = ctypes.POINTER(wintypes.FILETIME)
+    kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE, times, times, times, times]
+    kernel32.GetProcessTimes.restype = wintypes.BOOL
     kernel32.CloseHandle.argtypes, kernel32.CloseHandle.restype = [wintypes.HANDLE], wintypes.BOOL
     count = 1024
     while True:
@@ -78,7 +93,7 @@ def process_images() -> tuple[str, ...]:
         if needed.value < ctypes.sizeof(pids):
             break
         count *= 2
-    images = []
+    found = []
     for pid in pids[: needed.value // ctypes.sizeof(dword)]:
         handle = kernel32.OpenProcess(_QUERY_LIMITED, False, pid)
         if not handle:
@@ -86,11 +101,20 @@ def process_images() -> tuple[str, ...]:
         try:
             buffer = ctypes.create_unicode_buffer(_MAX_PATH)
             size = dword(_MAX_PATH)
-            if kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
-                images.append(buffer.value)
+            created, ended, kernel, user = (wintypes.FILETIME() for _ in range(4))
+            if kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)) and kernel32.GetProcessTimes(
+                handle, ctypes.byref(created), ctypes.byref(ended), ctypes.byref(kernel), ctypes.byref(user)
+            ):
+                started = (created.dwHighDateTime << 32) | created.dwLowDateTime
+                found.append(ProcessIdentity(image=buffer.value, pid=int(pid), started=started))
         finally:
             kernel32.CloseHandle(handle)
-    return tuple(images)
+    return tuple(found)
+
+
+def process_images() -> tuple[str, ...]:
+    """Chemin complet de l'image de chaque processus que le compte courant peut interroger."""
+    return tuple(found.image for found in process_identities())
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -99,9 +123,17 @@ class LocalMachine:
 
     probe: Callable[[int], bool] = port_listening
     images: Callable[[], tuple[str, ...]] = process_images
+    identities: Callable[[], tuple[ProcessIdentity, ...]] = process_identities
 
     def open_ports(self) -> tuple[int, ...]:
         return tuple(port for port in INTERNAL_SERVER_PORTS if self.probe(port))
 
     def running_terminals(self) -> tuple[str, ...]:
-        return tuple(image for image in self.images() if PureWindowsPath(image).name.lower() == TERMINAL_IMAGE)
+        return tuple(image for image in self.images() if _is_terminal(image))
+
+    def terminal_processes(self) -> tuple[ProcessIdentity, ...]:
+        return tuple(found for found in self.identities() if _is_terminal(found.image))
+
+
+def _is_terminal(image: str) -> bool:
+    return PureWindowsPath(image).name.lower() == TERMINAL_IMAGE

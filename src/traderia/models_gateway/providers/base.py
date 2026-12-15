@@ -8,8 +8,10 @@ tentatives et les replis sont l'affaire de la passerelle : les clients des SDK s
 Classification des échecs, qui décide de l'imputation au budget (hypothèses ``H-MODELS-01`` à ``03`` de
 ``docs/intelligence/passerelle-modeles.md``, à confirmer sur les factures) :
 
-- ``NOT_BILLED`` : refus constaté avant tout traitement (connexion impossible, 400, 401, 403, 404, 413, 422, 429,
+- ``NOT_BILLED`` : refus constaté avant tout traitement (connexion impossible, 400, 401, 402, 403, 404, 413, 422, 429,
   503, 529) ;
+- refus du **compte** (401, 402, 403, plafond de dépense atteint) : non facturé, et il arrête toute la requête, sans
+  nouvelle tentative ni repli ;
 - ``UNCERTAIN`` : délai dépassé, coupure après l'envoi, 500, 502, 504 : le fournisseur a pu facturer, la réservation
   entière est imputée.
 """
@@ -30,6 +32,9 @@ UNTRUSTED_PREAMBLE = (
 STRUCTURED_PREAMBLE = "Réponds uniquement par un objet JSON conforme à ce schéma, sans texte autour :\n"
 
 
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
+
+
 @dataclass(frozen=True, slots=True)
 class ProviderResult:
     text: str
@@ -47,6 +52,7 @@ class ProviderError(Exception):
 
     billing: Literal["NOT_BILLED", "UNCERTAIN"] = "UNCERTAIN"
     retryable: bool = False
+    stops_request: bool = False  # ni nouvelle tentative, ni repli vers un autre modèle
     status: Literal["TIMEOUT", "PROVIDER_ERROR", "CANCELLED"] = "PROVIDER_ERROR"
 
     def __init__(self, error_class: str) -> None:
@@ -74,6 +80,13 @@ class ProviderRejectedError(ProviderError):
     retryable = False
 
 
+class ProviderAccountError(ProviderRejectedError):
+    """Refus lié au compte : clé absente, révoquée ou sans droit, crédit épuisé, plafond de dépense atteint. Insister ou
+    passer à un autre modèle du même compte n'a pas de sens."""
+
+    stops_request = True
+
+
 class ProviderFailureError(ProviderError):
     """Erreur du fournisseur après l'envoi (500, 502, 504, coupure) : facturation incertaine."""
 
@@ -91,6 +104,8 @@ class ProviderRefusalError(ProviderError):
 
 
 def classify_http_status(status_code: int) -> type[ProviderError]:
+    if status_code in {401, 402, 403}:
+        return ProviderAccountError
     if status_code in {429, 503, 529}:
         return ProviderUnavailableError
     if 400 <= status_code < 500:
@@ -109,6 +124,7 @@ class PreparedCall:
     schema: dict[str, object] | None = None
     schema_json: str | None = None
     extra_system: Sequence[str] = field(default_factory=tuple)
+    effort: Effort | None = None  # niveau demandé ; None : défaut du fournisseur, différent selon le modèle
 
 
 class ProviderAdapter(Protocol):
@@ -130,7 +146,11 @@ def render_untrusted(message: ChatMessage) -> str:
 
 
 def prepare_call(
-    request: ModelRequest, schema_id: str | None, schema: dict[str, object] | None, schema_json: str | None
+    request: ModelRequest,
+    schema_id: str | None,
+    schema: dict[str, object] | None,
+    schema_json: str | None,
+    effort: Effort | None = None,
 ) -> PreparedCall:
     system_parts = [m.content for m in request.messages if m.role == "system"]
     rendered: list[ChatMessage] = []
@@ -153,4 +173,5 @@ def prepare_call(
         schema_id=schema_id,
         schema=schema,
         schema_json=schema_json,
+        effort=effort,
     )

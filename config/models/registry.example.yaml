@@ -3,8 +3,8 @@
 # Copier en registry.yaml pour l'utiliser. `secret_ref` est le NOM de l'entrée du coffre-fort (saisie par le
 # propriétaire avec `traderia vault set <nom>`), jamais la clé elle-même.
 #
-# Prix : grille publique Anthropic relevée le 2026-11-03 (USD par million de jetons). À vérifier sur la page officielle
-# des prix avant toute activation (hypothèse H-MODELS-06) ; une facture rapprochée fait foi. Un modèle distant sans
+# Prix : ceux du relevé daté config/models/tariffs.anthropic.yaml (USD par million de jetons). La passerelle refuse un
+# prix inférieur au relevé, ou un relevé périmé ; une facture rapprochée fait foi (hypothèse H-MODELS-06). Un modèle distant sans
 # prix est refusé au démarrage : son budget ne serait jamais réservé.
 #
 # knowledge_cutoff : la date des données d'entraînement LA PLUS TARDIVE que le fournisseur déclare sur sa page
@@ -13,57 +13,16 @@
 # évaluation historique avec ce modèle (CUTOFF_REFUSED) ; l'analyse rétrospective reste possible, en exploration
 # seulement.
 #
-# Un seul modèle ACTIVE par rôle. Les rôles d'un modèle ACTIVE sont ceux qu'il sert ; un repli (CANDIDATE) partage au
-# moins un rôle avec le modèle qu'il remplace. Les classes ACCOUNT_STATE et OWNER_CONVERSATION ne vont vers un
+# Un seul modèle ACTIVE par rôle. ACTIVE ne veut pas dire autorisé : le budget payant reste à zéro. Aucun repli n'est
+# déclaré ici : un modèle payant n'en remplace un autre que si ce couple a été qualifié à l'avance. Les classes ACCOUNT_STATE et OWNER_CONVERSATION ne vont vers un
 # fournisseur distant que sur décision explicite du propriétaire : elles ne sont autorisées ici que pour le modèle
 # local.
 #
-# Aucun modèle OpenAI ni Google n'est listé : leurs identifiants et prix sont à relever sur les pages officielles par
-# le propriétaire (endpoint_family openai_compatible avec base_url https://api.openai.com/v1, ou google).
+# Anthropic est le seul fournisseur distant éligible. Un modèle OpenAI, Google ou autre inscrit ici serait refusé avant
+# toute lecture de clé et toute connexion (ENABLED_REMOTE_HOSTS, src/traderia/models_gateway/gateway.py).
 
 registry_version: 1
 entries:
-  - model_ref: anthropic/claude-opus-5-5
-    provider: anthropic
-    provider_model_id: claude-opus-5-5
-    kind: LLM
-    endpoint_family: anthropic
-    status: ACTIVE
-    allowed_roles: [TRADE_DECISION, POSITION_MANAGEMENT, PERIODIC_REVIEW, RESEARCH, EVALUATION]
-    allowed_data_classes: [PUBLIC_MARKET, EXTERNAL_NEWS, INTERNAL_STRATEGY, LAB_KNOWLEDGE]
-    capabilities:
-      structured_output: true
-      tool_use: true
-      max_context_tokens: 1000000
-      max_output_tokens: 128000
-    price_input_per_mtok_usd: "4.00"
-    price_cached_input_per_mtok_usd: "0.20"
-    price_output_per_mtok_usd: "20.00"
-    knowledge_cutoff: null
-    secret_ref: models.anthropic
-    fallback_model_ref: anthropic/claude-sonnet-5-5
-    notes: "Réflexion toujours active ; temperature non transmise (H-MODELS-05)."
-
-  - model_ref: anthropic/claude-sonnet-5-5
-    provider: anthropic
-    provider_model_id: claude-sonnet-5-5
-    kind: LLM
-    endpoint_family: anthropic
-    status: CANDIDATE
-    allowed_roles: [TRADE_DECISION, POSITION_MANAGEMENT, PERIODIC_REVIEW, RESEARCH, EVALUATION]
-    allowed_data_classes: [PUBLIC_MARKET, EXTERNAL_NEWS, INTERNAL_STRATEGY, LAB_KNOWLEDGE]
-    capabilities:
-      structured_output: true
-      tool_use: true
-      max_context_tokens: 1000000
-      max_output_tokens: 128000
-    price_input_per_mtok_usd: "2.00"
-    price_cached_input_per_mtok_usd: "0.10"
-    price_output_per_mtok_usd: "10.00"
-    knowledge_cutoff: null
-    secret_ref: models.anthropic
-    notes: "Repli déclaré du modèle de décision ; peut aussi tourner en ombre."
-
   - model_ref: anthropic/claude-haiku-5-5
     provider: anthropic
     provider_model_id: claude-haiku-5-5
@@ -75,15 +34,54 @@ entries:
     capabilities:
       structured_output: true
       tool_use: true
-      max_context_tokens: 1000000
-      max_output_tokens: 64000
-    # tarif au-delà de 100 000 jetons d'entrée, retenu pour que la réservation reste un majorant
-    price_input_per_mtok_usd: "0.50"
-    price_cached_input_per_mtok_usd: "0.05"
-    price_output_per_mtok_usd: "2.50"
-    knowledge_cutoff: null
+      max_context_tokens: 100000 # limite voulue, contrôlée avant l'appel : elle garde le palier de prix le plus bas
+      max_output_tokens: 16000
+    price_input_per_mtok_usd: "0.10"
+    price_cached_input_per_mtok_usd: "0.01"
+    price_output_per_mtok_usd: "0.50"
+    knowledge_cutoff: 2026-06-30
     secret_ref: models.anthropic
-    notes: "Tri des dépêches et balayage ; prix majorés (tarif des longs contextes)."
+    notes: "Tri, extraction et balayage."
+
+  - model_ref: anthropic/claude-sonnet-5-5
+    provider: anthropic
+    provider_model_id: claude-sonnet-5-5
+    kind: LLM
+    endpoint_family: anthropic
+    status: ACTIVE
+    allowed_roles: [TRADE_DECISION, POSITION_MANAGEMENT, PERIODIC_REVIEW, RESEARCH]
+    allowed_data_classes: [PUBLIC_MARKET, EXTERNAL_NEWS, INTERNAL_STRATEGY, LAB_KNOWLEDGE]
+    capabilities:
+      structured_output: true
+      tool_use: true
+      max_context_tokens: 1000000
+      max_output_tokens: 128000
+    price_input_per_mtok_usd: "2.00"
+    price_cached_input_per_mtok_usd: "0.10"
+    price_output_per_mtok_usd: "10.00"
+    knowledge_cutoff: 2026-06-30
+    secret_ref: models.anthropic
+    notes: "Analyse et propositions. Réflexion toujours active ; temperature non transmise (H-MODELS-05)."
+
+  - model_ref: anthropic/claude-opus-5-5
+    provider: anthropic
+    provider_model_id: claude-opus-5-5
+    kind: LLM
+    endpoint_family: anthropic
+    status: CANDIDATE
+    allowed_roles: [RESEARCH, EVALUATION]
+    allowed_data_classes: [PUBLIC_MARKET, INTERNAL_STRATEGY, LAB_KNOWLEDGE]
+    capabilities:
+      structured_output: true
+      tool_use: true
+      max_context_tokens: 1000000
+      max_output_tokens: 128000
+    price_input_per_mtok_usd: "4.00"
+    price_cached_input_per_mtok_usd: "0.20"
+    price_output_per_mtok_usd: "20.00"
+    knowledge_cutoff: 2026-06-30
+    secret_ref: models.anthropic
+    notes: "Critique et recherche rares, jamais au départ."
 
   - model_ref: ollama/modele-local
     provider: ollama

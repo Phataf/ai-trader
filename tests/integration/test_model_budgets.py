@@ -34,6 +34,7 @@ from traderia.models_gateway.caps import (
     file_sha256,
     load_authorization,
 )
+from traderia.models_gateway.envelopes import ENVELOPE_OF_ROLE, BudgetEnvelopes, check_envelopes
 from traderia.models_gateway.pg_ledger import FENCED_KEY, PostgresBudgetLedger, record_caps
 from traderia.storage.db import migrate
 from traderia.storage.db import roles as r
@@ -267,6 +268,23 @@ def test_an_exhausted_budget_refuses_even_a_zero_cost_call(db: PgTestDatabase) -
     refused = book.reserve(uuid4(), scope(exp), Decimal("0"))
     assert refused is not None and refused.key[:2] == ("experiment", exp)
     assert refused.committed == Decimal("1.5")
+
+
+@pytest.mark.parametrize("exhausted", ["LAB", "TRADERS", "COMMON"])
+def test_an_exhausted_envelope_leaves_the_others_open(pg_db: PgTestDatabase, exhausted: str) -> None:
+    """Montants fictifs d'un centime par rôle, base neuve : l'isolation tient dans la réservation elle-même."""
+    cent = Decimal("0.01")
+    caps = {f"role:{role}": cent for role in ENVELOPE_OF_ROLE} | {"global": 8 * cent}
+    check_envelopes(caps, BudgetEnvelopes(4 * cent, 2 * cent, 2 * cent))
+    inside = [role for role, envelope in ENVELOPE_OF_ROLE.items() if envelope == exhausted]
+    with pg_db.child(kind=EnvironmentKind.OPERATIONAL) as fresh:  # aucune dépense du jour dans une base neuve
+        caps_with(fresh, caps)
+        book = ledger(fresh)
+        for role in inside:
+            assert book.reserve(uuid4(), scope(role=role), cent) is None
+            assert book.reserve(uuid4(), scope(role=role), cent) is not None
+        for role in set(ENVELOPE_OF_ROLE) - set(inside):
+            assert book.reserve(uuid4(), scope(role=role), cent) is None
 
 
 def test_alert_at_eighty_percent_is_reported(db: PgTestDatabase) -> None:

@@ -41,6 +41,7 @@ from .adapter import (
     symbol_from_mt5,
     tick_from_mt5,
 )
+from .host import ProcessIdentity
 from .official import is_official_module
 from .rate_limit import RateLimiter
 
@@ -82,6 +83,10 @@ class Machine(Protocol):
 
     def running_terminals(self) -> tuple[str, ...]:
         """Chemin de chaque ``terminal64.exe`` en marche."""
+        ...
+
+    def terminal_processes(self) -> tuple[ProcessIdentity, ...]:
+        """Identité (chemin, PID, heure de démarrage) de chaque ``terminal64.exe`` en marche."""
         ...
 
 
@@ -178,6 +183,7 @@ class Observation:
         self._known: frozenset[tuple[str, int]] | None = None  # historique au rattachement ; None : session fermée
         self._attached = False
         self._stopped = False
+        self._terminal: ProcessIdentity | None = None  # instance contrôlée avant ``initialize`` (P0-3, V14)
 
     def open(self) -> ObservationFacts:
         self._require_not_stopped()
@@ -238,8 +244,8 @@ class Observation:
     # --- contrôles
 
     def _attach(self) -> ObservationFacts:
-        self._check_machine()  # avant tout : ``initialize`` lancerait un terminal fermé
-        self._limiter.acquire(RequestCategory.INFO, None)
+        self._limiter.acquire(RequestCategory.INFO, None)  # avant le contrôle : aucune attente entre lui et l'appel
+        self._check_machine()  # juste avant : ``initialize`` lancerait un terminal fermé
         self._attached = True  # avant l'appel : un échec a pu ouvrir la liaison
         done = self._session["initialize"](
             self._expected.terminal_path, timeout=DEFAULT_TIMEOUT_MS, portable=self._expected.portable
@@ -258,6 +264,21 @@ class Observation:
             reasons.append("TERMINAL_NOT_RUNNING")
         if reasons:
             raise ObservationStoppedError(*reasons)
+        self._same_terminal()
+
+    def _same_terminal(self) -> None:
+        """Le terminal fermé juste avant ``initialize`` est relancé par lui, au même chemin : seule l'instance le dit.
+        La première lecture fixe l'instance ; toute autre ensuite arrête l'observation. Le terminal relancé n'est
+        jamais fermé ici : il appartient au propriétaire."""
+        mine = [found for found in self._machine.terminal_processes() if PureWindowsPath(found.image) == self._path]
+        if not mine:
+            raise ObservationStoppedError("TERMINAL_NOT_RUNNING")
+        if len(mine) > 1:
+            raise ObservationStoppedError("TERMINAL_NOT_UNIQUE")
+        if self._terminal is None:
+            self._terminal = mine[0]
+        elif mine[0] != self._terminal:
+            raise ObservationStoppedError("UNEXPECTED_LAUNCH")
 
     def _unchanged(self) -> None:
         known = self._known
