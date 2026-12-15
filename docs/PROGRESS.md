@@ -1,8 +1,19 @@
 # Avancement du projet
 
 À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-15 vers
-18:15 UTC** (prompt V19-r1 du propriétaire). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est
+21:25 UTC** (prompt V20-r1 du propriétaire ; la section « Mise à jour V20-r1 » prime sur les suivantes). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est
 ici. L'état de chaque chantier est dans `docs/chantiers/etat-chantier-N.md`.
+
+## Mise à jour V20-r1 (2026-12-15, vers 21:25 UTC)
+
+| Élément | État |
+| --- | --- |
+| `main` | `449887ab5ff1b6c7ee4b26c56cb8110f38ed0628`. Fusionnées par le propriétaire : n°58 (passerelle Anthropic, 18:59), n°59 (droits de `tia_ui`, `0012`, 19:16), n°66 (registre du chantier 1, 20:06), n°64 (continuité, 20:25), après n°63 et n°65. CI du push 5/5 après chaque fusion. Contenu fusionné identique au contenu vérifié (patch-id). Tête Alembic `0012`, une seule tête. Aucune PR ouverte au relevé de 21:14 UTC |
+| Décisions | Confirmation du propriétaire du 2026-12-15 à 20:40 UTC (`docs/reports/2026-12-15-decisions-du-proprietaire.md`) : **D11 accordée, option A** (première observation du compte A, une exécution supervisée lancée par le propriétaire, mot de passe principal, droits rapportés, aucune autorisation de trading) ; **D12** (complément de preuve des droits de `tia_ui`, PR ciblée), **D13 et D13-b** (quatre références de conservation locales, 114 au total, posées à 21:15 UTC), **D14** (conteneur PostgreSQL jetable `tia-pg-structure`, port 5445) accordées ; **D9** : avis favorable à la v5.1 et à son addendum 1, erratum ciblé à présenter, aucun code normatif avant. Ouvertes : D2 (support de sauvegarde), D3 (créneau de l'horloge), erratum D9 |
+| Observation du compte A | Accordée (D11, option A) ; **non exécutée**. Procédure de préparation de MT5 remise au propriétaire (hors dépôt). Portée corrigée : le lanceur appelle `open()` puis `close()`, jamais `batch()` : aucune comparaison de l'historique avant et après ; réglages lus une fois, au rattachement ; les journaux propres de MetaTrader ne sont pas des écritures de Trader IA ; le mot de passe principal n'est pas une restriction côté courtier. Lecture intégrale de l'historique tolérée cette fois seulement ; fenêtres bornées ensuite |
+| PostgreSQL structurel | Conteneur jetable `tia-pg-structure` (postgres 16.15 épinglé, PGDATA en tmpfs, 1 Go, 2 processeurs, `trust`) créé à 21:16 UTC ; créneaux : D12, registre des dépenses, garde du Lab, journal des lectures (D6). Ne qualifie ni l'horloge ni le poste |
+| Ordre des prochaines PR | Complément D12 ; `lot1/pr-preparation-envoi` ; garde du Lab (`0013`) ; `lot1/pr-contextes`, puis `lot1/pr-service-parcours` ; audit, indépendance, puis `lot1/reprise-n4-n10` (D4) ; confidentialité (V17-g) dès qu'elle est prête. Documentation seule à tout moment. Une PR à la fois |
+| Rangs Alembic | 1 `tia_ui` (`0012`, fait) ; 2 garde du Lab (`0013`) ; 3 journal des lectures (D6) ; 4 confidentialité ; 5 registre des dépenses d'IA ; 6 gestion 0039 ; 7 familles du Lab (`docs/chantiers/COORDINATION.md` § 4) |
 
 ## Où en est-on (2026-12-15, V19-r1)
 
@@ -39,11 +50,11 @@ ici. L'état de chaque chantier est dans `docs/chantiers/etat-chantier-N.md`.
 | Laboratoire : registre, preuves, backtest (2.1 à 2.5) | Intégrée | `main` ; corrections 2.5 sur `main` (PR n°60) ; garde du budget de variantes (`fa11ae6`) : migration au rang 2, numéro tête + 1 à l'atterrissage |
 | Laboratoire : familles, qualité des données, version du moteur, expositions | Développée | branches `lot2/*`, locales |
 | Passerelle de modèles, budgets d'IA (`0008`) | Intégrée | `main` |
-| Passerelle Anthropic | Développée | PR n°58 (brouillon) ; sans connexion fournisseur, sans clé réelle, sans dépense |
+| Passerelle Anthropic | Intégrée | `main` (PR n°58) ; sans connexion fournisseur, sans clé réelle, sans dépense ; hypothèse « 429, 503 et 529 non facturés » à corriger ou qualifier avant toute activation réelle |
 | Autorisation de dépense d'IA, premier mode (n°7) | Développée | pile locale du chantier 3 (`3af69bd`, `81db590`) ; migration et version de `SignedEnvelope` non réservées ; dépend de la n°58 |
 | Sources en quarantaine (`0011`) | Intégrée | `main` ; non appliquée |
 | Interface : lecture locale (4.1, 4.2) | Intégrée | `main` |
-| Droits minimaux de `tia_ui` | Développée | PR n°59 (brouillon), migration réservée `0012` |
+| Droits minimaux de `tia_ui` | Intégrée | `main` (PR n°59, migration `0012`, non appliquée à `traderia_dev`) ; complément de preuve D12 en PR distincte |
 | Confidentialité des cinq tables de comptes | Conçue | textes v2 du chantier 4 ; code hors ligne accordé (V17-g, rang 3), local, à partir de la tête de la n°59 |
 | Blocage durable des pertes (n°6) | Conçue | v3 refusée ; v5 déposée (SHA-256 `7648d023…`), fiche de décision déposée ; non approuvée |
 | Sauvegarde chiffrée hors du poste | Conçue | inventaire fait ; archives et restauration à faire (V13-f) |

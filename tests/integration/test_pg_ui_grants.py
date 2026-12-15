@@ -557,19 +557,81 @@ VIEW_WRITES = (
 )
 
 
-def expected_view_write_refusal(db: PgTestDatabase, view: str) -> str:
-    """Code exact d'une écriture par la vue, selon sa forme lue dans le catalogue.
+# Les trois vues de l'interface, écrites ici en toutes lettres et jamais lues dans le catalogue : une vue devenue
+# modifiable fait échouer ce fichier au lieu de changer ce qu'il attend.
+UI_NON_UPDATABLE_VIEWS = ("account_snapshot_latest", "document_registry_redacted", "queue_summary")
+# Code d'une écriture par l'une d'elles, par instruction, constaté en CI sur PostgreSQL 16 (run 49585563651 sur
+# ``f1dd79b``, puis vert sur ``67dfbe2``, run 49610069032) : la réécriture refuse avant le droit, avec 55000
+# (``object_not_in_prerequisite_state``, « cannot insert into / update / delete from view »).
+VIEW_INSERT_REFUSAL = "55000"
+VIEW_UPDATE_REFUSAL = "55000"
+VIEW_DELETE_REFUSAL = "55000"
+VIEW_WRITE_REFUSALS = {"INSERT": VIEW_INSERT_REFUSAL, "UPDATE": VIEW_UPDATE_REFUSAL, "DELETE": VIEW_DELETE_REFUSAL}
+# Les cinq colonnes du catalogue qui diraient qu'une écriture peut traverser la vue, d'elle-même ou par déclencheur.
+VIEW_WRITABILITY_COLUMNS = (
+    "is_updatable",
+    "is_insertable_into",
+    "is_trigger_updatable",
+    "is_trigger_deletable",
+    "is_trigger_insertable_into",
+)
 
-    Vue modifiable d'elle-même (``is_updatable = YES``) : seul le droit refusé l'arrête, 42501. Vue non modifiable
-    (agrégat, ``DISTINCT``, expression) : PostgreSQL 16 la refuse à la réécriture, avant le droit, avec 55000
-    (``object_not_in_prerequisite_state``, « cannot insert into view »), constaté en CI sur ``f1dd79b``.
-    """
+
+def expected_view_write_refusal(view: str, sql: str) -> str:
+    """Code exact, fixé, d'une écriture par l'une des trois vues ; une vue hors de la liste fait échouer le test."""
+    assert view in UI_NON_UPDATABLE_VIEWS, f"vue non classée : {view}"
+    return VIEW_WRITE_REFUSALS[sql.split(maxsplit=1)[0]]
+
+
+def test_the_ui_reads_exactly_the_three_fixed_views() -> None:
+    assert sorted(r.UI_VIEW_COLUMNS) == sorted(UI_NON_UPDATABLE_VIEWS)
+
+
+@pytest.mark.parametrize("view", UI_NON_UPDATABLE_VIEWS)
+def test_the_catalog_says_no_write_can_cross_the_view(db: PgTestDatabase, view: str) -> None:
     with db.engine.connect() as connection:
-        updatable = connection.execute(
-            text("SELECT is_updatable FROM information_schema.views WHERE table_schema = 'tia' AND table_name = :v"),
+        row = (
+            connection.execute(
+                text(
+                    f"SELECT {', '.join(VIEW_WRITABILITY_COLUMNS)} FROM information_schema.views "  # noqa: S608 - constante
+                    "WHERE table_schema = 'tia' AND table_name = :v"
+                ),
+                {"v": view},
+            )
+            .mappings()
+            .one()
+        )
+    assert dict(row) == dict.fromkeys(VIEW_WRITABILITY_COLUMNS, "NO")
+
+
+@pytest.mark.parametrize("view", UI_NON_UPDATABLE_VIEWS)
+def test_an_insert_through_the_view_is_refused_on_its_own(db: PgTestDatabase, view: str) -> None:
+    ui = db.as_role(r.UI_ROLE)
+    assert refusal(ui, f"INSERT INTO tia.{view} DEFAULT VALUES") == VIEW_INSERT_REFUSAL
+
+
+@pytest.mark.parametrize("view", UI_NON_UPDATABLE_VIEWS)
+def test_no_rule_and_no_trigger_can_write_through_the_view(db: PgTestDatabase, view: str) -> None:
+    """Seule la règle ``_RETURN`` d'une vue (lecture) existe ; aucun déclencheur, ``INSTEAD OF`` compris."""
+    with db.engine.connect() as connection:
+        rules = connection.execute(
+            text(
+                "SELECT rw.rulename, rw.ev_type FROM pg_rewrite rw "
+                "JOIN pg_class c ON c.oid = rw.ev_class JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = 'tia' AND c.relname = :v ORDER BY rw.rulename"
+            ),
+            {"v": view},
+        ).all()
+        triggers = connection.execute(
+            text(
+                "SELECT count(*) FROM pg_trigger t "
+                "JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = 'tia' AND c.relname = :v"
+            ),
             {"v": view},
         ).scalar_one()
-    return "42501" if updatable == "YES" else "55000"
+    assert [(name, str(event)) for name, event in rules] == [("_RETURN", "1")]
+    assert triggers == 0
 
 
 @pytest.mark.parametrize("view", sorted(r.UI_VIEW_COLUMNS))
@@ -578,7 +640,7 @@ def test_no_view_can_be_written_by_the_ui(db: PgTestDatabase, view: str, write: 
     """Écriture refusée par chaque vue, et aucun droit d'écriture sur la vue, quelle que soit sa forme."""
     ui = db.as_role(r.UI_ROLE)
     sql = write.format(view=view, column=r.UI_VIEW_COLUMNS[view][0])
-    assert refusal(ui, sql) == expected_view_write_refusal(db, view)
+    assert refusal(ui, sql) == expected_view_write_refusal(view, sql)
     with ui.connect() as connection:
         held = connection.execute(
             text(
@@ -592,9 +654,13 @@ def test_no_view_can_be_written_by_the_ui(db: PgTestDatabase, view: str, write: 
 
 @pytest.mark.parametrize("view", sorted(r.UI_VIEW_COLUMNS))
 def test_a_view_postgresql_could_write_is_closed_by_the_right_itself(db: PgTestDatabase, view: str) -> None:
-    """Une vue simple est modifiable d'elle-même en PostgreSQL : là, c'est le droit refusé (42501) qui arrête."""
-    expected = expected_view_write_refusal(db, view)
-    assert refusal(db.as_role(r.UI_ROLE), f"DELETE FROM tia.{view}") == expected  # noqa: S608 - constante
+    """Une vue simple serait modifiable d'elle-même, et seul le droit (42501) l'arrêterait.
+
+    Les trois vues ne le sont pas : le code attendu est fixé à 55000, si bien qu'une vue devenue modifiable fait
+    échouer ce test au lieu de déplacer l'attente vers 42501.
+    """
+    sql = f"DELETE FROM tia.{view}"  # noqa: S608 - constante
+    assert refusal(db.as_role(r.UI_ROLE), sql) == expected_view_write_refusal(view, sql) == VIEW_DELETE_REFUSAL
 
 
 @pytest.mark.parametrize("table", r.UI_IDENTITY_TABLES)
