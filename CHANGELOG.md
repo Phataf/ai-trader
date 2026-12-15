@@ -1,6 +1,30 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-15, décisions V13 et V14
+
+- PR n°56 (réparation de la n°55) et n°57 (mode observation du compte A) fusionnées par le propriétaire ; `main` =
+  `8c1ae7b`, tête Alembic `0011`.
+- Confirmation V13 consignée mot pour mot ; n°6 v3 refusé (v4 demandée) ; n°11 approuvé hors ligne ; sauvegarde
+  chiffrée en P0 ; contrôle `base-is-main` autorisé en brouillon.
+- Registre des réservations de migrations et de versions de `SignedEnvelope` (`COORDINATION.md` § 4) : `0012` réservé
+  aux droits de `tia_ui`.
+- Proposition de sauvegarde corrigée : deux archives chiffrées et essai de restauration.
+
+## [Non publié] — 2026-12-15, décisions V11 et V12
+
+- PR n°51 à n°54 fusionnées par le propriétaire (`main` = `2fd5edc`, tête Alembic `0011`).
+- PR n°56 (brouillon) : réparation de la n°55, fusionnée par erreur dans `lot1/pr-arret-urgence` ; PR n°57 (brouillon) :
+  mode observation du compte de démo A.
+- Décisions du propriétaire sur les textes n°1 à 10, avec leurs empreintes : `docs/reports/2026-12-15-decisions-du-proprietaire.md` ;
+  index des ADR et registre des migrations (`COORDINATION.md` § 4) mis à jour ; numéro de migration fixé à l'atterrissage.
+- Études et propositions, sans opération : horloge et PostgreSQL, protocole de recette 1.11, sauvegarde du code,
+  contrôle `base-is-main`, passage en privé.
+
 ## [Non publié] — contrats v2 et décisions de statut signées
+
+- `traderia db secrets-init` supprimée et `traderia db migrate` n'ouvre plus aucune connexion : `role-secret`,
+  `role-open` et `role-close` agissent sur un seul rôle, limité à `login_roles` ; le serveur ne reçoit plus de mot de
+  passe en clair (vérificateur SCRAM-SHA-256).
 
 - PR n°38 (jalon 4.2 : API de lecture locale, migration `0009`), n°37 (jalon 3.2-b), n°34 (jalon 2.4), n°36
   (coordination), n°40 (jalon 1.6 partie 2 : commandes signées, anti-rejeu), n°39 (proposition de calendrier, non

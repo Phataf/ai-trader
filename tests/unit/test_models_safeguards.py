@@ -50,6 +50,7 @@ MODELS = Path(__file__).parents[2] / "config" / "models"
 SHEET = load_tariffs(MODELS / "tariffs.anthropic.yaml")
 NOW = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
 KEY = "valeur-de-test-" + "z" * 16  # construite ici, jamais une clé réelle
+GUARDS = ("_entry_guard", "_held_guard")  # gardes de la passerelle : aucune ne montre la clé dans son repr
 USD = Decimal("1")
 REGISTRY = load_registry(MODELS / "registry.example.yaml")
 HAIKU, SONNET = (
@@ -103,9 +104,12 @@ class Bench:
         *entries: ModelRegistryEntry,
         tariffs: TariffSheet | None = SHEET,
         authorized: Decimal = USD,
+        clock: FixedClock | None = None,
+        secrets: SpySecrets | None = None,
         **settings: Any,
     ) -> None:
         self.sent: list[httpx.Request] = []
+        self.clock = clock or FixedClock(NOW)
 
         def handler(req: httpx.Request) -> httpx.Response:
             self.sent.append(req)
@@ -117,7 +121,7 @@ class Bench:
             paid_daily_usd_authorized=authorized, decided_on=NOW.date(), decided_by="OWNER", note="montant fictif"
         )
         self.ledger = InMemoryBudgetLedger(self.policy, self.amount)
-        self.calls, self.costs, self.secrets = InMemoryCallSink(), InMemoryCostSink(), SpySecrets()
+        self.calls, self.costs, self.secrets = InMemoryCallSink(), InMemoryCostSink(), secrets or SpySecrets()
         self.gateway = ModelGateway(
             registry=ModelRegistry(registry_version=1, entries=entries or (SONNET,)),
             ledger=self.ledger,
@@ -128,7 +132,7 @@ class Bench:
             },
             secrets=self.secrets,
             schemas=OutputSchemaRegistry(),
-            clock=FixedClock(NOW),
+            clock=self.clock,
             call_sink=self.calls,
             cost_sink=self.costs,
             archive=InMemoryResponseArchive(),
@@ -141,7 +145,7 @@ class Bench:
 
     @property
     def spent(self) -> Decimal:
-        return self.ledger.spent(("global", NOW.date().isoformat()))
+        return self.ledger.spent(("global", self.clock.now().date().isoformat()))
 
 
 def ask(**over: Any) -> ModelRequest:
@@ -416,6 +420,6 @@ def test_the_key_appears_in_no_log_record_cost_or_response(reply: Callable[[http
         for item in b.calls.records:
             LoggingCallSink().record_call(item)
     assert b.sent[0].headers["x-api-key"] == KEY and logs
-    for shown in (logs, b.calls.records, b.costs.entries, response, b.gateway.__dict__["_guard"]):
+    for shown in (logs, b.calls.records, b.costs.entries, response, *(b.gateway.__dict__[g] for g in GUARDS)):
         assert KEY not in repr(shown)
     assert KEY not in response.model_dump_json()
