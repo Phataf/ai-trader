@@ -7,10 +7,12 @@
 3. Le budget à zéro livré refuse avant tout transport, alors qu'une clé est bien configurée dans le coffre : l'absence
    de clé ne sert pas de preuve.
 
-Limites, dites ici pour ne pas être prises pour des preuves : le garde ne bloque que ``connect`` hors de la boucle
-locale ; il ne bloque ni la résolution de noms (``getaddrinfo``), ni ``connect_ex``, ni l'envoi UDP sans connexion.
-La construction de la passerelle lit le coffre une fois pour sa garde de rédaction des secrets : les tests 2 et 3
-portent sur le traitement d'une requête. Ces tests ne prouvent rien sur le poste de production ni chez le fournisseur.
+Le garde a deux couches : pytest-socket bloque ``connect`` ; le garde complémentaire de ``tests/conftest.py`` bloque la
+résolution de noms, ``connect_ex`` et ``sendto`` hors de la boucle locale, qui reste résolue et joignable.
+
+Limite, dite ici pour ne pas être prise pour une preuve : la construction de la passerelle lit le coffre une fois pour
+sa garde de rédaction des secrets ; les tests 2 et 3 portent sur le traitement d'une requête. Ces tests ne prouvent rien
+sur le poste de production ni chez le fournisseur.
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ import httpx
 import pytest
 from pytest_socket import SocketConnectBlockedError
 
+from tests.conftest import NetworkGuardError
 from tests.unit.test_models_safeguards import HAIKU, KEY, MODELS, SONNET, Bench, ask, ok
 from traderia.models_gateway.caps import load_authorization
 from traderia.models_gateway.providers.http import default_client
@@ -115,10 +118,25 @@ def test_the_network_guard_is_on_for_the_whole_suite(pytestconfig: pytest.Config
     assert "no:socket" not in addopts
 
 
+# seule mention admise : le garde complémentaire respecte les mêmes échappatoires que pytest-socket
+GUARD_ESCAPE = """        request.node.get_closest_marker("enable_socket") is not None
+        or "socket_enabled" in request.fixturenames
+        or request.config.getoption("--force-enable-socket")
+"""
+
+
+def _text(path: Path) -> str:
+    text = path.read_text(encoding="utf-8")
+    if path.resolve() == (ROOT / "tests" / "conftest.py").resolve():
+        assert text.count(GUARD_ESCAPE) == 1
+        text = text.replace(GUARD_ESCAPE, "")
+    return text
+
+
 def test_no_test_and_no_ci_job_switches_the_guard_off() -> None:
     sources = [p for p in (ROOT / "tests").rglob("*.py") if p.resolve() != THIS]
     sources += [ROOT / "pyproject.toml", *(ROOT / ".github" / "workflows").glob("*.yml")]
-    offenders = [p.relative_to(ROOT).as_posix() for p in sources if ESCAPES.search(p.read_text(encoding="utf-8"))]
+    offenders = [p.relative_to(ROOT).as_posix() for p in sources if ESCAPES.search(_text(p))]
     assert offenders == []
 
 
@@ -132,6 +150,44 @@ def test_the_production_http_client_cannot_leave_the_host() -> None:
     # adresse de documentation (RFC 5737), littérale : aucune résolution de nom n'est tentée
     with default_client() as client, pytest.raises(SocketConnectBlockedError):
         client.post("https://192.0.2.1/v1/messages", json={})
+
+
+@pytest.mark.parametrize("name", ["api.anthropic.com", "example.test"])
+def test_a_name_outside_the_loopback_is_never_resolved(name: str) -> None:
+    with pytest.raises(NetworkGuardError):
+        socket.getaddrinfo(name, 443)
+    with pytest.raises(NetworkGuardError):
+        socket.gethostbyname(name)
+    with pytest.raises(NetworkGuardError):
+        socket.gethostbyname_ex(name)
+    with pytest.raises(NetworkGuardError):
+        socket.gethostbyaddr("192.0.2.1")  # résolution inverse : DNS
+
+
+def test_the_production_client_stops_before_resolving_the_official_host() -> None:
+    with default_client() as client, pytest.raises(NetworkGuardError):
+        client.post("https://api.anthropic.com/v1/messages", json={})
+
+
+def test_connect_ex_and_sendto_stay_on_the_loopback() -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tcp, pytest.raises(NetworkGuardError):
+        tcp.connect_ex(("192.0.2.1", 443))
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+        with pytest.raises(NetworkGuardError):
+            udp.sendto(b"x", ("192.0.2.1", 53))
+        udp.bind(("127.0.0.1", 0))
+        assert udp.sendto(b"x", udp.getsockname()) == 1
+
+
+def test_the_loopback_stays_resolved_and_reachable_for_postgresql_and_the_guardian() -> None:
+    for host in ("localhost", "127.0.0.1", "::1"):
+        assert socket.getaddrinfo(host, 5432)
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = server.getsockname()[1]
+        with socket.create_connection(("localhost", port), timeout=5):
+            pass
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            assert probe.connect_ex(("127.0.0.1", port)) == 0
 
 
 # --- 2. clé dans l'environnement --------------------------------------------------------------------------------------
