@@ -80,8 +80,8 @@ uv run traderia config check
 
 ## Base de données (jalon 1.2)
 
-Commandes `traderia db` (`secrets-init`, `up`, `stop`, `status`, `migrate`, `backup`, `restore`, `verify`, `checkpoint`,
-`ckpt-keygen`, `import-chain`) : voir `postgresql.md`. Aucun mot de passe en argument ni dans git.
+Commandes `traderia db` (`role-secret`, `role-open`, `role-close`, `up`, `stop`, `status`, `migrate`, `backup`,
+`restore`, `verify`, `checkpoint`, `ckpt-keygen`, `import-chain`) : voir `postgresql.md`. Aucun mot de passe en argument ni dans git.
 
 ## Modèles d'IA (jalon 3.1, ADR 0037)
 
