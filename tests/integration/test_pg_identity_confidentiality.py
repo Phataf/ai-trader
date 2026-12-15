@@ -29,7 +29,7 @@ from traderia.storage.db.records import ContractStore
 
 pytestmark = pytest.mark.integration
 
-REVISION, PREVIOUS = "0013", "0012"  # numéro provisoire : fixé par la coordination à l'atterrissage (rang 3)
+REVISION, PREVIOUS = "0013", "0012"  # numéro provisoire : fixé à l'atterrissage (rang 4, après le journal)
 SIMULATION = EnvironmentKind.SIMULATION
 # Écrits en toutes lettres : une constante changée par erreur dans ``roles`` ne déplace pas l'attente.
 READERS = ("tia_control", "tia_exec")
@@ -312,3 +312,130 @@ def test_an_insert_in_flight_makes_the_downgrade_wait_then_refuse(pg_db: PgTestD
         assert isinstance(error, DBAPIError)
         assert "la table tia.deals contient des lignes" in str(error.orig)
         assert migrate.current_revision(engine) == REVISION
+
+
+# --- fonctions SECURITY DEFINER : liste fermée et droits effectifs (E5a, limite H-PG-IDENTITY-DEFINER) ------------
+# La garde reconnaît une fonction au nom de la table écrit dans son texte ; une recherche textuelle n'est pas une preuve
+# exhaustive. La preuve tient ici au catalogue : toute fonction ``SECURITY DEFINER`` de la base, quel que soit son
+# schéma, figure dans cette liste fermée, relue une à une ; chacune ne s'exécute que pour les rôles qu'elle nomme
+# (``has_function_privilege`` : droits effectifs, ``PUBLIC`` et appartenances comprises) ; aucun rôle applicatif
+# n'hérite d'un autre. Aucune des dix-sept ne lit l'une des cinq tables d'identité. Une fonction nouvelle, même
+# légitime, fait échouer le test jusqu'à sa relecture et son ajout ici, par un commit à part.
+CLOSED_LIST: dict[str, tuple[str, ...]] = {
+    # 0006 et 0011 : marques de visibilité, déclencheurs seulement, exécutables par aucun rôle
+    "lab.mark_visible()": (),
+    "tia.mark_source_visible()": (),
+    # 0007 : baux du connecteur et budgets du courtier
+    "tia.acquire_connector_lease(text, text, uuid)": ("tia_exec",),
+    "tia.heartbeat_connector_lease(text, uuid, bigint)": ("tia_exec",),
+    "tia.release_connector_lease(text, uuid, bigint)": ("tia_exec",),
+    "tia.reserve_broker_budget(text[], text, text, text, uuid, bigint, timestamptz)": ("tia_exec",),
+    "tia.purge_broker_budget_reservations(integer)": ("tia_ops",),
+    "tia.set_broker_budget_ceiling(text, integer, integer, text)": ("tia_ops",),
+    # 0008 : budgets d'IA ; tia_ui n'exécute plus rien depuis la 0012
+    "tia.model_budget_committed_on(text, date)": (),
+    "tia.model_budget_cap(text)": (),
+    "tia.record_model_budget_caps(integer, text, text, text[], numeric[])": ("tia_ops",),
+    "tia.acquire_model_gateway_lease(text, uuid)": ("tia_models",),
+    "tia.heartbeat_model_gateway_lease(text, uuid, bigint)": ("tia_models",),
+    "tia.reserve_model_budget(text, uuid, bigint, uuid, uuid, uuid, text[], numeric, timestamptz)": ("tia_models",),
+    "tia.settle_model_budget(text, uuid, bigint, uuid, text, numeric)": ("tia_models",),
+    "tia.model_budget_committed(text)": ("tia_models", "tia_ops"),
+    "tia.lab_model_budget(uuid)": ("tia_models", "tia_ops", "tia_lab"),
+}
+APPLICATION_ROLES = (*r.ALL_SERVICE_ROLES, "public")
+
+
+def definer_functions(engine: Engine) -> dict[str, set[str]]:
+    """Toutes les fonctions ``SECURITY DEFINER`` hors schémas système -> rôles applicatifs qui peuvent les exécuter."""
+    with engine.connect() as connection:
+        oids = connection.execute(
+            text(
+                "SELECT p.oid::regprocedure::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+                "WHERE p.prosecdef AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%' ORDER BY 1"
+            )
+        ).scalars()
+        return {
+            function: {
+                role
+                for role in APPLICATION_ROLES
+                if connection.execute(
+                    text("SELECT has_function_privilege(:r, CAST(:f AS regprocedure), 'EXECUTE')"),
+                    {"r": role, "f": function},
+                ).scalar_one()
+            }
+            for function in list(oids)
+        }
+
+
+def closed_list(engine: Engine) -> dict[str, set[str]]:
+    """La liste fermée, signatures écrites comme le catalogue les rend (``timestamptz``, espaces, schéma)."""
+    with engine.connect() as connection:
+        named = {
+            signature: connection.execute(
+                text("SELECT CAST(to_regprocedure(:s) AS text)"), {"s": signature}
+            ).scalar_one()
+            for signature in CLOSED_LIST
+        }
+    assert None not in named.values(), named  # chaque fonction de la liste existe
+    return {str(named[signature]): set(roles) for signature, roles in CLOSED_LIST.items()}
+
+
+def test_the_closed_list_agrees_with_the_roles_module() -> None:
+    budgets = {s.removeprefix("tia.").split("(")[0]: roles for s, roles in CLOSED_LIST.items() if "connector" in s}
+    budgets |= {s.removeprefix("tia.").split("(")[0]: roles for s, roles in CLOSED_LIST.items() if "broker_budget" in s}
+    assert budgets == dict(r.BUDGET_FUNCTION_ROLES)
+    models = {s.removeprefix("tia."): roles for s, roles in CLOSED_LIST.items() if "model" in s}
+    assert models == {
+        signature: tuple(role for role in roles if role != r.UI_ROLE)
+        for signature, roles in r.MODEL_FUNCTION_GRANTS.items()
+    }
+    assert not {role for roles in CLOSED_LIST.values() for role in roles} - set(r.ALL_SERVICE_ROLES)
+
+
+def test_every_security_definer_function_is_in_the_closed_list(pg_db: PgTestDatabase) -> None:
+    assert set(definer_functions(pg_db.engine)) == set(closed_list(pg_db.engine))
+
+
+def test_each_privileged_function_runs_only_for_the_roles_it_names(pg_db: PgTestDatabase) -> None:
+    assert definer_functions(pg_db.engine) == closed_list(pg_db.engine)
+
+
+def test_no_application_role_inherits_another_role(pg_db: PgTestDatabase) -> None:
+    """Une appartenance donnerait à un rôle les exécutions et les lectures d'un autre : aucune n'existe."""
+    with pg_db.engine.connect() as connection:
+        memberships = connection.execute(
+            text(
+                "SELECT pg_get_userbyid(m.roleid), pg_get_userbyid(m.member) FROM pg_auth_members m "
+                "WHERE pg_get_userbyid(m.member) = ANY(:roles) OR pg_get_userbyid(m.roleid) = ANY(:roles) ORDER BY 1, 2"
+            ),
+            {"roles": [*r.ALL_SERVICE_ROLES, r.OWNER_ROLE]},
+        ).all()
+    assert [(granted, member) for granted, member in memberships if member in r.ALL_SERVICE_ROLES] == []
+
+
+def test_a_definer_function_that_builds_the_table_name_is_caught_by_the_closed_list(pg_db: PgTestDatabase) -> None:
+    """Le cas que la garde textuelle ne voit pas : le nom de la table assemblé à l'exécution. La fonction ouvre bien
+    la table à ``tia_ops`` ; le catalogue la montre, hors liste, exécutable par ``tia_ops``."""
+    with pg_db.scratch() as engine:
+        migrate.upgrade(engine, environment_kind=SIMULATION)
+        with engine.begin() as connection:
+            connection.execute(text(f"SET LOCAL ROLE {r.OWNER_ROLE}"))
+            connection.execute(
+                text(
+                    "CREATE FUNCTION tia.c4_peek(t text) RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER "
+                    "SET search_path = pg_catalog AS $$ DECLARE n bigint; "
+                    "BEGIN EXECUTE format('SELECT count(*) FROM tia.%I', t) INTO n; RETURN n; END $$"
+                )
+            )
+            connection.execute(text("REVOKE EXECUTE ON FUNCTION tia.c4_peek(text) FROM PUBLIC"))
+            connection.execute(text("GRANT EXECUTE ON FUNCTION tia.c4_peek(text) TO tia_ops"))
+        with engine.begin() as connection:
+            connection.execute(text("SET LOCAL ROLE tia_ops"))
+            assert connection.execute(text("SELECT tia.c4_peek('account_snapshots')")).scalar_one() == 0
+        with engine.connect() as connection:
+            peek = connection.execute(text("SELECT CAST(to_regprocedure('tia.c4_peek(text)') AS text)")).scalar_one()
+        found = definer_functions(engine)
+        listed = closed_list(engine)
+    assert set(found) - set(listed) == {peek}
+    assert found[peek] == {"tia_ops"}
