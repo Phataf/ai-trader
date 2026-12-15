@@ -4,6 +4,7 @@ terminal, aucune connexion. Ce que ces tests ne prouvent pas : que le vrai termi
 
 from __future__ import annotations
 
+import ast
 import dataclasses
 from collections.abc import Callable
 from decimal import Decimal
@@ -219,12 +220,22 @@ def test_market_reads_die_with_their_batch(bench: Bench) -> None:
     assert len(bench.module.calls) == before
 
 
+def _imports_observation(path: Path) -> bool:
+    for node in ast.walk(ast.parse(path.read_text("utf-8"))):
+        if isinstance(node, ast.ImportFrom):
+            if node.module == "traderia.mt5.observation" or (node.level == 1 and node.module == "observation"):
+                return True
+            if node.module in {"traderia.mt5", None} and any(a.name == "observation" for a in node.names):
+                return True
+        if isinstance(node, ast.Import) and any(a.name == "traderia.mt5.observation" for a in node.names):
+            return True
+    return False
+
+
 def test_the_launcher_is_the_only_code_of_the_project_using_this_mode() -> None:
     """Texte n° 2 approuvé avec 2-a : un point d'entrée, lancé à la main par le propriétaire."""
     root = Path(observation.__file__).resolve().parents[1]
-    users = sorted(
-        p.relative_to(root).as_posix() for p in root.rglob("*.py") if "mt5.observation" in p.read_text("utf-8")
-    )
+    users = sorted(p.relative_to(root).as_posix() for p in root.rglob("*.py") if _imports_observation(p))
     assert users == ["mt5/observation_launch.py"]
     demo = Path(__file__).resolve().parents[1] / "demo"
     assert not [p.name for p in demo.glob("*.py") if "observation" in p.read_text("utf-8").lower().split('"""')[-1]]
