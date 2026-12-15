@@ -1,40 +1,40 @@
 # Prochaines étapes
 
-**Mis à jour le 2026-12-15 vers 13:30 UTC** (prompt V16). À lire après `docs/PROGRESS.md`. La version du 2026-12-08
+**Mis à jour le 2026-12-15 vers 15:00 UTC** (prompt V17). À lire après `docs/PROGRESS.md`. La version du 2026-12-08
 (procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la procédure
 du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
 
 ## Point d'arrêt : décisions du propriétaire
 
 Rien n'avance sur `main` sans lui. La coordination ne fusionne rien. `main` de référence :
-`b00757fe383070c5781b0ca59778351c93d36884` (tête Alembic `0011`). Les lignes V16 ne sont pas remplies : chacune vaut
+`b00757fe383070c5781b0ca59778351c93d36884` (tête Alembic `0011`). Les lignes V17 ne sont pas remplies (relevé de 14:46 UTC) : chacune vaut
 refus tant que le propriétaire ne l'a pas remplie lui-même.
 
 | Catégorie | Objet | Branche, SHA | État |
 | --- | --- | --- | --- |
-| P0, 2 | Sauvegarde chiffrée (V13-f, accordée) | plan prêt | **Le propriétaire désigne et branche le support** et saisit lui-même la phrase de passe ; essai de restauration ensuite |
-| P0, 2 | Références de conservation des commits non référencés (V16-k) | 110 sommets listés | Aucune référence écrite sans la ligne remplie |
-| P0, 2 | Identité du processus du terminal (V16-a) | `lot1/observation-identite-terminal` `a934d8d6e589531caa8e98fdbbc7d84fbe1d682f` | Dépendances vérifiées ; publication en brouillon sur accord |
-| 3 | Première lecture du compte A | après la fusion de V16-a et 5/5 sur `main` | Demande de feu vert à compléter : SHA de `main`, commande, critères d'arrêt, limites de la protection par PID et heure de démarrage |
-| 2 | PR n°58 : push des correctifs (V16-b) | `aea7f3643a023455933c6099af53292d8ac3e0d1`, `8abe21d20bb2d53b1f3b323deb2b7082e9d20cb8`, `96e02aa49ad6c698f84c8315363471122a139b30` | Onze propriétés à prouver (chantier 3) avant la sortie du brouillon |
-| 2 | PR n°59 : push des corrections (V16-c) | `de8493ffa997ee030f29ede5965e49169954f1c5`, `98616e7dcc69f91e7d553f7bf39932c5d5ec8a12` | Preuves du chantier 4 avant la sortie du brouillon |
-| 2 | Quatre branches du chantier 1 (V16-d) | `5a9029b153b41e180364e8ccb6f76e5270ed84fc`, `48c5f21db920d27842590ba3dc911f0b9393893c`, `affb7867895a28678e18fce577187fa971850cc2`, `098d690d4cc3e476aeea58ee0a79a4c950b9340b` | Publication successive en brouillon, chacune après la fusion de la précédente |
-| 2 | Code du n°11 (V16-e) | `lot1/codes-retour-n11` `8fa8568852255e5898927da400c7d873c81f3d51` | Le complément `ffae3499…` reste à revoir à part |
-| 2 | Audit sans texte libre et indépendance des modèles (V16-f) | `caa0d931c2de44928a5472820daccd3f6aa5641b`, `a0aee7765846a06760d88c0642f27a2946ac1764` | gitleaks sur les SHA finaux avant publication |
-| 2 | Confidentialité, périmètre limité (V16-g) | textes v2 du chantier 4 | Code hors ligne des droits et des vues des cinq tables, sans changer de contrat signé |
-| — | Quatrième compte de démo pour la recette (V16-h) | protocole de recette | Le propriétaire le crée lui-même le moment venu |
-| 2 | Mesure de l'horloge de Windows (V16-i) | plan prêt | 70 min avec une sortie de veille, à une heure choisie par le propriétaire ; référence extérieure à trancher |
-| — | Mesure des pertes en phase de démo (V16-j) | n°6 v5 | Pertes brutes réalisées, non recréditées par les gains ; aucun montant fixé |
-| Textes | n°6 v5, note du témoin v3, blocage durable v2, protocole de recette v3 | chantier 1 | Aucune décision demandée avant les documents |
+| P0, 2 | Sauvegarde chiffrée (V13-f, accordée) | plan v2 prêt | **Le propriétaire désigne et branche le support (V17-e)** et saisit lui-même la phrase de passe ; essai de restauration ensuite |
+| P0, 2 | Références de conservation des 110 sommets et `gc.auto 0` (V17-d) | annexe de l'incident | Aucune référence écrite, aucun réglage sans la ligne remplie ; risque d'élagage réel vers le 2026-12-20 |
+| P0, 2 | Identité du processus du terminal (V17-a) | `lot1/observation-identite-terminal` `a934d8d6e589531caa8e98fdbbc7d84fbe1d682f` | Dépendances vérifiées ; publication en brouillon sur accord |
+| 3 | Première lecture du compte A | après la fusion de V17-a et 5/5 sur `main` | Demande de feu vert à compléter : SHA de `main`, commande, critères d'arrêt, limites de la protection par PID et heure de démarrage |
+| 2 | PR n°59 : push jusqu'à `f1dd79b` (V17-b) | `f1dd79bff3c4876d72feaf3382bfbd20a88f1342` | Rang 1 (`0012`) ; les 22 tests PostgreSQL touchés doivent passer en CI |
+| 2 | PR n°58 : push jusqu'à `2d817e5` et clé gardée en mémoire (V17-c) | `2d817e5279ac6e22988cd4ca8e573bf00dcb6623` | Onze propriétés ; colonne CI à remplir après le push |
+| 2 | File de publication (V17-f), une à la fois | n°11 `8fa8568852255e5898927da400c7d873c81f3d51` ; `5a9029b153b41e180364e8ccb6f76e5270ed84fc`, `48c5f21db920d27842590ba3dc911f0b9393893c`, `affb7867895a28678e18fce577187fa971850cc2`, `098d690d4cc3e476aeea58ee0a79a4c950b9340b` ; audit `caa0d931c2de44928a5472820daccd3f6aa5641b` ; indépendance `a0aee7765846a06760d88c0642f27a2946ac1764` | Chacune après fusion de `main`, gitleaks et les quatre éléments |
+| 2 | Confidentialité des cinq tables (V17-g) | textes v2 du chantier 4 | Code hors ligne, rang 3, sans changer de contrat signé |
+| 2 | Mesure de l'horloge de Windows (V17-h) | plan v2 prêt | 70 min avec une sortie de veille ; NTP en lecture ; heure choisie par le propriétaire |
+| — | Pertes brutes réalisées en phase de démo (V17-i) | n°6 v5 § 3.7 | Aucun montant fixé |
+| — | Quatrième compte de démo pour la recette (V17-j) | protocole de recette v3 | Le propriétaire le crée lui-même le moment venu |
+| 2 | Rôle d'écriture du registre des dépenses d'IA (V17-k) | pile n°7 du chantier 3 | Option B avec l'interface C ; code hors ligne seulement |
+| 1 | Continuité de Principal (V17-l) | `coord/continuite-v16` | Documentation seule |
+| Textes | n°6 v5, blocage durable v2, politique de débits v2 (configuration `b8d4d3356d610e9bcba646f7298bdb42fae76b5e`), note du témoin v3, complément du n°11 v2, protocole de recette v3 | chantier 1 | Fiches de décision d'une page déposées pour les trois premiers ; aucune décision obligatoire aujourd'hui |
 
 ## Développements parallèles (hors ligne, sans attendre)
 
 | Chantier | Travail | Notes |
 | --- | --- | --- |
-| 1 | Code hors ligne du n°11 (V13-d) ; lecture 2 sans la marge (V13-e) ; n°6 v4 (texte) ; note du témoin hors PostgreSQL ; journal durable 1.7.3 | Rien de branché sur un terminal |
+| 1 | Branches locales des n°4 et n°10, n°5, n°3 partie (a) (en attente de `lot1/pr-service-parcours`) et journal durable 1.7.3 ; aucune nouvelle branche hors des tâches V17 | Rien de branché sur un terminal |
 | 2 | Corrections du laboratoire ; familles, qualité des données, version du moteur 1.3.0 avant toute expérience persistante | Numéro de migration à l'atterrissage |
 | 3 | Pile n°7 complète en local ; tests de non-connexion ; lecture paresseuse du coffre (proposée, catégorie 2) | Clés éphémères dans les tests seulement ; aucun appel, aucune clé réelle |
-| 4 | PR n°59 ; conception texte de la confidentialité des cinq tables | Code après V14-a |
+| 4 | PR n°59 ; conception texte de la confidentialité des cinq tables | Code après V17-g |
 
 **Une seule chaîne Alembic.** Tête `0011`. Registre des réservations : `docs/chantiers/COORDINATION.md` § 4. Une seule PR
 avance la tête à la fois ; le numéro définitif est tête + 1 à l'atterrissage. La version de `SignedEnvelope` suit la

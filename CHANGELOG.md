@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-15, prompt V17
+
+- Lignes V17 non remplies au relevé de 14:46 UTC : rien n'est autorisé de nouveau ; état et prochaines étapes mis à
+  jour pour la V17.
+- `gc.auto` non désactivé dans le dépôt local, faute de V17-d : risque signalé.
+
 ## [Non publié] — 2026-12-15, prompt V16
 
 - PR n°62, n°60 et n°61 fusionnées par le propriétaire ; `main` = `b00757f`, tête Alembic `0011`.
