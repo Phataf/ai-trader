@@ -555,8 +555,21 @@ VIEW_WRITES = (
     "UPDATE tia.{view} SET {column} = {column}",
     "DELETE FROM tia.{view}",
 )
-# 42501 : droit refusé ; 0A000 : vue non modifiable d'elle-même (agrégat, expression), refusée avant le droit.
-VIEW_WRITE_REFUSALS = {"42501", "0A000"}
+
+
+def expected_view_write_refusal(db: PgTestDatabase, view: str) -> str:
+    """Code exact d'une écriture par la vue, selon sa forme lue dans le catalogue.
+
+    Vue modifiable d'elle-même (``is_updatable = YES``) : seul le droit refusé l'arrête, 42501. Vue non modifiable
+    (agrégat, ``DISTINCT``, expression) : PostgreSQL 16 la refuse à la réécriture, avant le droit, avec 55000
+    (``object_not_in_prerequisite_state``, « cannot insert into view »), constaté en CI sur ``f1dd79b``.
+    """
+    with db.engine.connect() as connection:
+        updatable = connection.execute(
+            text("SELECT is_updatable FROM information_schema.views WHERE table_schema = 'tia' AND table_name = :v"),
+            {"v": view},
+        ).scalar_one()
+    return "42501" if updatable == "YES" else "55000"
 
 
 @pytest.mark.parametrize("view", sorted(r.UI_VIEW_COLUMNS))
@@ -565,7 +578,7 @@ def test_no_view_can_be_written_by_the_ui(db: PgTestDatabase, view: str, write: 
     """Écriture refusée par chaque vue, et aucun droit d'écriture sur la vue, quelle que soit sa forme."""
     ui = db.as_role(r.UI_ROLE)
     sql = write.format(view=view, column=r.UI_VIEW_COLUMNS[view][0])
-    assert refusal(ui, sql) in VIEW_WRITE_REFUSALS
+    assert refusal(ui, sql) == expected_view_write_refusal(db, view)
     with ui.connect() as connection:
         held = connection.execute(
             text(
@@ -580,12 +593,7 @@ def test_no_view_can_be_written_by_the_ui(db: PgTestDatabase, view: str, write: 
 @pytest.mark.parametrize("view", sorted(r.UI_VIEW_COLUMNS))
 def test_a_view_postgresql_could_write_is_closed_by_the_right_itself(db: PgTestDatabase, view: str) -> None:
     """Une vue simple est modifiable d'elle-même en PostgreSQL : là, c'est le droit refusé (42501) qui arrête."""
-    with db.engine.connect() as connection:
-        updatable = connection.execute(
-            text("SELECT is_updatable FROM information_schema.views WHERE table_schema = 'tia' AND table_name = :v"),
-            {"v": view},
-        ).scalar_one()
-    expected = "42501" if updatable == "YES" else "0A000"
+    expected = expected_view_write_refusal(db, view)
     assert refusal(db.as_role(r.UI_ROLE), f"DELETE FROM tia.{view}") == expected  # noqa: S608 - constante
 
 
