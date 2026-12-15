@@ -225,3 +225,42 @@ de débits v2 et le feu vert de la première observation du compte A (catégorie
 
 Rappel : aucune de ces lignes n'autorise une fusion, un ordre, une connexion XM, l'ouverture d'un terminal, un appel à
 un fournisseur d'IA, une migration persistante ni une dépense. Budget d'exécution API : 0 USD.
+
+## Confirmation opérateur V19 — 2026-12-15 à 17:32:01 UTC (texte qui fait foi, mot pour mot)
+
+> Confirmation opérateur — V19
+>
+> * D1 : OUI, j'autorise le push en avance rapide du correctif 67dfbe2c570d9822452b9dc586c702c5159c94c0 sur la PR #59,
+>   sous les conditions de revue et de CI.
+> * D4 : OUI, selon la configuration et les conditions indiquées dans la V19.
+> * D5 : OUI, mise en œuvre hors ligne du complément n°11 v2.
+> * D6 : OUI, développement hors ligne du blocage durable v2.1, hors levée d'EVIDENCE_MISSING.
+> * D7 : OUI, conception et code hors ligne du témoin v3.
+> * D8 : OUI, protocole 1.11 v3 avec toutes les conditions prévues. Aucun ordre autorisé.
+> * D9 : attendre l'addendum ciblé demandé par ChatGPT.
+> * D10 : non nécessaire actuellement.
+> * D11 : à présenter après la fusion de la PR #63.
+>
+> Je préciserai séparément le support de sauvegarde D2 et le créneau de mesure D3.
+> Intègre ces décisions dans les prochains prompts consolidés sans me les redemander.
+> Budget d'exécution API : 0 USD. Réel verrouillé. Je conserve personnellement le pouvoir de fusionner et d'autoriser
+> les opérations effectives.
+
+Lecture appliquée (superviseur, reprise par la coordination) :
+
+| Ligne | Objet | Effet |
+| --- | --- | --- |
+| D1 | Push en avance rapide de `67dfbe2c570d9822452b9dc586c702c5159c94c0` sur la PR n°59 | Accordée ; fait à 18:03 UTC |
+| D4 | Configuration des débits `b8d4d3356d610e9bcba646f7298bdb42fae76b5e` : 9 et 9 requêtes de trading par minute, 6 réservées aux sorties, 199 lectures dont 81 pour les sorties, lectures du gardien à 0 sous l'hypothèse H-XM-GUARDIAN-READS, une seule montée de version ; publication en brouillon dans la file, après l'indépendance `a0aee77` | Accordée |
+| D5 | Complément du n°11 v2 (`33d30e3a…`) | Accordée, code hors ligne |
+| D6 | Blocage durable v2.1 (`2a422f1e…`) | Accordée, code hors ligne, sans levée d'EVIDENCE_MISSING |
+| D7 | Témoin v3 (`2d2829b0…`) | Accordée, conception et code hors ligne |
+| D8 | Protocole 1.11 v3 (`4f31258c…`) : O-1 non, O-2 oui dans un mandat signé, O-3 en phase séparée, compte R seul | Accordée ; aucun ordre |
+| D9 | n°6 v5.1 | Non accordée : addendum ciblé attendu |
+| D10 | `maintenance.auto false` | Fermée : non nécessaire |
+| D11 | Feu vert de la première observation du compte A | À décider par le propriétaire ; demande présentée après la fusion de la n°63 |
+| D2, D3 | Support de sauvegarde ; créneau de la mesure de l'horloge | À préciser par le propriétaire |
+
+« Hors ligne » : code et tests sur une branche locale ; toute publication sur GitHub reste soumise à un accord distinct,
+sauf ce que V17-f et D4 prévoient déjà. Rien de cela n'autorise une fusion, une observation, un ordre, une migration
+persistante, un appel API réel ni une dépense. Budget d'exécution API : 0 USD.

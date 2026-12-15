@@ -1,15 +1,40 @@
 # Prochaines étapes
 
-**Mis à jour le 2026-12-15 vers 16:20 UTC** (prompt V18-r2). À lire après `docs/PROGRESS.md`. La version du 2026-12-08
+**Mis à jour le 2026-12-15 vers 18:15 UTC** (prompt V19-r1). À lire après `docs/PROGRESS.md`. La version du 2026-12-08
 (procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la procédure
 du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
 
 ## Point d'arrêt : décisions du propriétaire
 
 Rien n'avance sur `main` sans lui. La coordination ne fusionne rien. `main` de référence :
-`b00757fe383070c5781b0ca59778351c93d36884` (tête Alembic `0011`). V17-a, b, c, d, f, g, i, j, k et l sont accordées (« Oui » du
-2026-12-15 15:12 UTC, lecture confirmée à 15:46 UTC). V17-e et V17-h attendent une précision du propriétaire. La partie B
-n'est pas décidée.
+`b5e3ca27d5c67cfdb151c994fe062bcf88722c9a` (tête Alembic `0011`). V17-a, b, c, d, f, g, i, j, k et l sont accordées (« Oui » du
+2026-12-15 15:12 UTC, lecture confirmée à 15:46 UTC). Confirmation V19 (17:32 UTC) : D1, D4, D5, D6, D7 et D8 accordées ;
+D9 attend un addendum ciblé ; D10 fermée ; D2 (support de sauvegarde) et D3 (créneau de l'horloge) à préciser par le
+propriétaire ; D11, D12 et D13 présentées.
+
+### Ordre recommandé des fusions (V19-r1, état réel de GitHub)
+
+1. **n°59** (rang 1, `0012`) dès que sa CI sur `67dfbe2` est verte et, si le propriétaire l'accorde, le complément de
+   preuve D12 ; sinon **n°58** si elle est prête avant. Une PR rouge ne bloque pas les autres.
+2. L'autre des deux, actualisée (quatre éléments).
+3. **n°64** (continuité) en dernier.
+4. Ensuite la file V17-f (chantier 1, une PR à la fois, en commençant par `lot1/pr-registre`), puis la configuration
+   des débits `b8d4d33` (D4) après l'indépendance `a0aee77`.
+
+Après chaque fusion, la suivante s'actualise : même patch-id, diff final relu, dépendances, contrôles verts.
+
+### Décisions ouvertes (V19-r1)
+
+| Ligne | Objet | Catégorie |
+| --- | --- | --- |
+| D2 | Support, jour et heure de la sauvegarde (V13-f accordée) | 2 |
+| D3 | Créneau de la mesure de l'horloge de Windows | 2 |
+| D9 | n°6 v5.1, sur la base de son addendum ciblé | texte |
+| D11 | Première observation du compte A | 3 |
+| D12 | Push du complément de preuve de la n°59 | 2 |
+| D13 | Trois références de conservation de plus (commits cités par un seul reflog) | 2 |
+
+Le tableau ci-dessous garde l'état V18-r2 des lignes V17 ; les lignes V17-a (n°63) et le n°11 (n°65) sont fusionnées.
 
 | Catégorie | Objet | Branche, SHA | État |
 | --- | --- | --- | --- |

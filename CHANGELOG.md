@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-15, prompt V19-r1
+
+- PR n°63 (identité du processus du terminal) et n°65 (codes de retour du n°11) fusionnées par le propriétaire ;
+  `main` = `b5e3ca2`, tête Alembic `0011`.
+- Confirmation V19 du propriétaire (17:32 UTC) consignée mot pour mot : D1, D4, D5, D6, D7 et D8 accordées ; D9 en
+  attente d'un addendum ; D10 fermée ; D2, D3, D11, D12 et D13 ouvertes.
+- Demande de feu vert de la première observation du compte A préparée par la coordination (hors dépôt).
+
 ## [Non publié] — 2026-12-15, prompt V18-r2
 
 - Confirmation V17 du propriétaire consignée mot pour mot (« Oui » de 15:12 UTC, lecture confirmée à 15:46 UTC) :
