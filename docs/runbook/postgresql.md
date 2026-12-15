@@ -10,7 +10,7 @@ de passe n'est saisi, affiché ou écrit : chacun est dans le coffre du compte (
 ## 1. Première installation (faite le 2026-12-06)
 
 ```powershell
-uv run traderia db secrets-init
+uv run traderia db role-secret traderia
 ```
 
 ```powershell
@@ -21,11 +21,38 @@ uv run traderia db up
 uv run traderia db migrate
 ```
 
-- `secrets-init` crée un mot de passe aléatoire par rôle sans secret (`db.traderia` pour l'administration,
-  `db.tia-exec`, `db.tia-control`, …) ; un secret existant est conservé.
+- `role-secret traderia` crée le mot de passe aléatoire d'administration (`db.traderia`) ; s'il existe, il est conservé.
 - `up` refuse de démarrer si le port 5434 est tenu par autre chose que le conteneur du projet, puis attend l'état
   `healthy`. Le mot de passe d'administration passe seulement par l'environnement du processus `docker compose`.
-- `migrate` applique les migrations (révision `0001`) puis ouvre la connexion des sept rôles de service.
+- `migrate` applique les migrations et **n'ouvre aucune connexion** : un rôle de service se connecte seulement après la
+  procédure ci-dessous.
+
+### Connexion d'un rôle de service : un seul à la fois
+
+Décision du propriétaire du 2026-12-12 : `secrets-init` n'existe plus, et `migrate` n'ouvre plus les rôles. Sur
+`traderia_dev`, ces commandes demandent l'accord du propriétaire, rôle par rôle. Exemple pour `tia_ui` :
+
+```powershell
+uv run traderia db role-secret tia_ui
+```
+
+```powershell
+uv run traderia db role-open tia_ui
+```
+
+```powershell
+uv run traderia db role-close tia_ui
+```
+
+- `role-secret` crée le secret du rôle dans le coffre et ne touche pas à la base. Un secret existant est conservé ;
+  `--replace` le remplace après confirmation, et la base garde l'ancien jusqu'au prochain `role-open`.
+- `role-open` ouvre la connexion de ce rôle avec le secret du coffre, puis liste les rôles ouverts et fermés. Elle refuse
+  un secret faible et tout rôle absent de `login_roles` (`config/storage/database.yaml`) : `tia_models` et `tia_sources`
+  restent donc sans connexion, même si un secret existe. En ajouter un à la liste demande l'accord du propriétaire.
+- `role-close` retire la connexion et le mot de passe, puis termine les sessions du rôle. Le secret reste au coffre.
+- Les rôles appartiennent à la grappe : ouvrir un rôle vaut pour toutes ses bases, dont les bases restaurées.
+- Le mot de passe en clair n'est jamais envoyé au serveur, seulement son vérificateur SCRAM-SHA-256. PostgreSQL recopie
+  dans son journal une commande `ALTER ROLE` refusée : l'ancienne méthode pouvait y écrire le mot de passe.
 
 ### Type d'environnement (migration `0003`, ADR 0034 § 3)
 
