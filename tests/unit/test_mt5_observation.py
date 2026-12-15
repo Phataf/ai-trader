@@ -19,6 +19,7 @@ from traderia.core.contracts.enums import DataOrigin, Side
 from traderia.core.ports import FixedClock
 from traderia.mt5 import observation
 from traderia.mt5.accounts import DemoAccountConfig
+from traderia.mt5.host import HostUnreadableError, LocalMachine
 from traderia.mt5.observation import (
     MARKET_FUNCTIONS,
     OBSERVED_ACCOUNT,
@@ -360,6 +361,23 @@ def test_a_port_opened_or_a_terminal_closed_during_a_batch_stops(bench: Bench) -
     assert reasons(lambda: bench.observation.batch(lambda _: setattr(bench.machine, "ports", (22346,)))) == (
         "INTERNAL_SERVER_LISTENING",
     )
+
+
+def test_the_local_machine_is_the_machine_of_the_observation(bench: Bench) -> None:
+    machine: observation.Machine = LocalMachine(probe=lambda port: port == 22345, images=lambda: (EXE,))
+    watched = Observation(bench.spy, config_a(), bench.limiter, machine=machine, clock=FixedClock(START))
+    assert reasons(watched.open) == ("INTERNAL_SERVER_LISTENING",)
+    assert "initialize" not in bench.module.calls
+
+
+def test_an_unreadable_host_stops_the_observation_before_the_attachment(bench: Bench) -> None:
+    def unreadable() -> tuple[str, ...]:
+        raise HostUnreadableError("illisible")
+
+    machine = LocalMachine(probe=lambda _: False, images=unreadable)
+    watched = Observation(bench.spy, config_a(), bench.limiter, machine=machine, clock=FixedClock(START))
+    assert reasons(watched.open) == ("UNEXPECTED_FAILURE",)
+    assert "initialize" not in bench.module.calls
 
 
 # --- compte --------------------------------------------------------------------------------------------------------
