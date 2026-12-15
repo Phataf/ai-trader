@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import importlib
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 
@@ -47,3 +48,15 @@ def test_each_function_has_one_writer_and_none_lifts_a_block() -> None:
         "purge_durable_readings": ("tia_ops",),
     }
     assert set(grants) <= set(r.READINGS_FUNCTIONS)
+
+
+def test_the_journal_leaves_the_0003_guard_only_for_a_guard_of_its_own() -> None:
+    assert "durable_readings" in r.ENVIRONMENT_EXEMPT
+    assert "durable_readings" not in r.ENVIRONMENT_GUARDED
+    assert MIGRATION.__file__ is not None
+    source = Path(MIGRATION.__file__).read_text(encoding="utf-8")
+    assert (
+        '"CREATE TRIGGER durable_readings_environment BEFORE INSERT ON tia.durable_readings "\n'
+        '        "FOR EACH ROW EXECUTE FUNCTION tia.durable_readings_environment()"'
+    ) in source
+    assert MIGRATION.ENVIRONMENT_GUARD.startswith("CREATE FUNCTION tia.durable_readings_environment()")

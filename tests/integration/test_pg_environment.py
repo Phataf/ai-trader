@@ -265,3 +265,43 @@ def test_an_operational_base_refuses_a_simulated_reading(pg_db: PgTestDatabase) 
         with pytest.raises(DBAPIError):
             publish(operational, origin="SIMULATED")
         assert publish(operational, origin="XM_DEMO") == 1
+
+
+def test_the_readings_journal_is_exempt_only_because_its_own_guard_exists_and_refuses(pg_db: PgTestDatabase) -> None:
+    """Une exemption de la garde de la 0003 ne vaut que si la garde propre est prouvée (précédent : 0011)."""
+    assert "durable_readings" in r.ENVIRONMENT_EXEMPT
+    assert "durable_readings" not in r.ENVIRONMENT_GUARDED
+    with pg_db.engine.connect() as connection:
+        triggers = connection.execute(
+            text(
+                "SELECT t.tgname, p.oid::regprocedure::text, t.tgenabled, t.tgtype "
+                "FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid "
+                "WHERE t.tgrelid = 'tia.durable_readings'::regclass AND NOT t.tgisinternal "
+                "AND p.oid = 'tia.durable_readings_environment()'::regprocedure"
+            )
+        ).all()
+    assert len(triggers) == 1
+    ((name, function, enabled, kind),) = triggers
+    assert (name, function, enabled) == ("durable_readings_environment", "tia.durable_readings_environment()", "O")
+    row, before, insert = 1, 2, 4  # bits de pg_trigger.tgtype : par ligne, avant, à l'insertion
+    assert kind & row and kind & before and kind & insert
+    with pg_db.engine.connect() as connection:
+        (check,) = connection.execute(
+            text(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'tia.durable_readings'::regclass "
+                "AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%data_origin%'"
+            )
+        ).one()
+    assert "'XM_DEMO'" in check and "'SIMULATED'" in check and "XM_REAL" not in check  # second verrou : XM_REAL
+    with pg_db.child(kind=EnvironmentKind.OPERATIONAL) as operational:
+        with pytest.raises(DBAPIError, match=r"provenance SIMULATED .* \(base OPERATIONAL\)"):
+            publish(operational, origin="SIMULATED")
+        with pytest.raises(DBAPIError, match=r"provenance XM_REAL .* \(base OPERATIONAL\)"):
+            publish(operational, origin="XM_REAL")
+        assert seqs(operational) == []
+    with pg_db.child(kind=EnvironmentKind.SIMULATION) as simulation:
+        with pytest.raises(DBAPIError, match=r"provenance XM_DEMO .* \(base SIMULATION\)"):
+            publish(simulation, origin="XM_DEMO")
+        with pytest.raises(DBAPIError, match=r"provenance XM_REAL .* \(base SIMULATION\)"):
+            publish(simulation, origin="XM_REAL")
+        assert seqs(simulation) == []
