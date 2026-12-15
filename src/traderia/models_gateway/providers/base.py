@@ -8,12 +8,15 @@ tentatives et les replis sont l'affaire de la passerelle : les clients des SDK s
 Classification des échecs, qui décide de l'imputation au budget (hypothèses ``H-MODELS-01`` à ``03`` de
 ``docs/intelligence/passerelle-modeles.md``, à confirmer sur les factures) :
 
-- ``NOT_BILLED`` : refus constaté avant tout traitement (connexion impossible, 400, 401, 402, 403, 404, 413, 422, 429,
-  503, 529) ;
+- ``NOT_BILLED`` : refus constaté avant tout traitement (connexion impossible, 400, 401, 402, 403, 404, 413, 422) ;
 - refus du **compte** (401, 402, 403, plafond de dépense atteint) : non facturé, et il arrête toute la requête, sans
   nouvelle tentative ni repli ;
 - ``UNCERTAIN`` : délai dépassé, coupure après l'envoi, 500, 502, 504 : le fournisseur a pu facturer, la réservation
-  entière est imputée.
+  entière est imputée ;
+- ``UNCERTAIN`` aussi pour 429, 503 et 529 (surcharge, limite de débit) : la documentation d'Anthropic ne dit rien de
+  leur facturation (H-MODELS-01, non documentée) ; option prudente (décision V20-r1) : la réservation entière reste
+  imputée jusqu'à réconciliation, et la passerelle n'envoie jamais une seconde fois la même requête à un fournisseur
+  externe.
 """
 
 from __future__ import annotations
@@ -67,9 +70,17 @@ class ProviderTimeoutError(ProviderError):
 
 
 class ProviderUnavailableError(ProviderError):
-    """Refus transitoire constaté avant traitement (connexion, 429, 503, 529)."""
+    """Connexion impossible : rien n'a pu partir."""
 
     billing = "NOT_BILLED"
+    retryable = True
+
+
+class ProviderOverloadedError(ProviderError):
+    """Surcharge ou limite de débit (429, 503, 529) : transitoire, mais la facturation n'est pas documentée
+    (H-MODELS-01). Imputée en entier par prudence : la passerelle ne la relance pas vers un fournisseur externe."""
+
+    billing = "UNCERTAIN"
     retryable = True
 
 
@@ -107,7 +118,7 @@ def classify_http_status(status_code: int) -> type[ProviderError]:
     if status_code in {401, 402, 403}:
         return ProviderAccountError
     if status_code in {429, 503, 529}:
-        return ProviderUnavailableError
+        return ProviderOverloadedError
     if 400 <= status_code < 500:
         return ProviderRejectedError
     return ProviderFailureError

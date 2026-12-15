@@ -191,7 +191,7 @@ def test_a_disabled_provider_is_never_a_fallback_even_if_the_pair_is_qualified()
     first = SONNET.model_copy(update={"fallback_model_ref": OPENAI.model_ref})
     spare = OPENAI.model_copy(update={"status": "CANDIDATE"})
     pair = frozenset({(first.model_ref, spare.model_ref)})
-    b = Bench(error(529, "overloaded_error"), first, spare, qualified_fallbacks=pair)
+    b = Bench(error(404, "not_found_error"), first, spare, qualified_fallbacks=pair)  # refus non facturé : repli tenté
     assert b.gateway.complete(ask()).status == "PROVIDER_ERROR"
     assert {r.url.host for r in b.sent} == {"api.anthropic.com"} and "models.openai" not in b.secrets.asked
 
@@ -317,10 +317,31 @@ def test_an_account_refusal_stops_at_once_without_retry_or_fallback(
     assert len(b.sent) == 1 and b.spent == 0 and b.ledger.pending_reservations() == 0
 
 
-def test_an_ordinary_rate_limit_is_still_transient_and_free() -> None:
-    b = Bench(error(429, "rate_limit_error", "slow down"))
-    assert b.gateway.complete(ask()).error == "http_429"
-    assert len(b.sent) == 2 and b.spent == 0
+# H-MODELS-01 : la documentation d'Anthropic (« Claude API errors », lue le 2026-12-15) ne dit rien de la facturation
+# d'un 429, d'un 503 ou d'un 529. Option prudente (décision V20-r1) : facturation incertaine, réservation entière
+# imputée et gardée jusqu'à réconciliation ; un fournisseur externe ne reçoit jamais la même requête une seconde fois,
+# ni en relance ni en repli.
+OVERLOADS = [
+    error(429, "rate_limit_error", "slow down"),
+    error(503, "overloaded_error"),
+    error(529, "overloaded_error"),
+]
+
+
+@pytest.mark.parametrize("reply", OVERLOADS, ids=["429", "503", "529"])
+def test_an_overload_or_rate_limit_is_charged_in_full_and_never_sent_again(
+    reply: Callable[[httpx.Request], httpx.Response],
+) -> None:
+    first = SONNET.model_copy(update={"fallback_model_ref": HAIKU.model_ref})
+    spare = HAIKU.model_copy(update={"status": "CANDIDATE", "allowed_roles": ("TRADE_DECISION",)})
+    b = Bench(reply, first, spare, qualified_fallbacks=frozenset({(first.model_ref, spare.model_ref)}))
+    question = ask()
+    response = b.gateway.complete(question)
+    assert not response.ok and response.error.startswith("http_")
+    assert len(b.sent) == 1 and b.spent == reservation_for(SONNET, question)
+    assert b.ledger.pending_reservations() == 0  # imputée, jamais libérée
+    (record,) = b.calls.records
+    assert record.billing == "UNCERTAIN" and record.cost_usd == record.reserved_usd
 
 
 # --- facturation incertaine et remplacement de modèle -----------------------------------------------------------------
@@ -345,7 +366,7 @@ def test_a_paid_model_is_replaced_only_by_a_prequalified_one(qualified: bool, mo
     first = SONNET.model_copy(update={"fallback_model_ref": HAIKU.model_ref})
     spare = HAIKU.model_copy(update={"status": "CANDIDATE", "allowed_roles": ("TRADE_DECISION",)})
     pairs = frozenset({(first.model_ref, spare.model_ref)}) if qualified else frozenset()
-    b = Bench(error(529, "overloaded_error"), first, spare, qualified_fallbacks=pairs)
+    b = Bench(error(404, "not_found_error"), first, spare, qualified_fallbacks=pairs)  # refus non facturé
     b.gateway.complete(ask())
     assert {r.model_ref for r in b.calls.records} == {f"anthropic/{m}" for m in models}
 
