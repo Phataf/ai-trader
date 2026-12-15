@@ -305,3 +305,92 @@ def test_the_readings_journal_is_exempt_only_because_its_own_guard_exists_and_re
         with pytest.raises(DBAPIError, match=r"provenance XM_REAL .* \(base SIMULATION\)"):
             publish(simulation, origin="XM_REAL")
         assert seqs(simulation) == []
+
+
+# --- E2 (propriétaire, 22:56) : refus d'une provenance incompatible avec les vrais rôles applicatifs -----------------
+# À l'insertion (par la fonction de publication et en direct) et à la modification, pour chaque rôle de service et pour
+# le propriétaire du schéma ; jamais seulement l'administrateur.
+
+INCOMPATIBLE: tuple[tuple[EnvironmentKind, str, str], ...] = (
+    (EnvironmentKind.SIMULATION, "XM_DEMO", "SIMULATED"),
+    (EnvironmentKind.OPERATIONAL, "SIMULATED", "XM_DEMO"),
+)
+INSUFFICIENT_PRIVILEGE = "42501"
+CHECK_VIOLATION = "23514"
+PUBLISHER = "tia_exec"
+
+
+def _sqlstate(error: DBAPIError) -> str | None:
+    return getattr(error.orig, "sqlstate", None)
+
+
+def _readings(database: PgTestDatabase) -> list[tuple[int, str]]:
+    with database.engine.connect() as connection:
+        rows = connection.execute(
+            text("SELECT reading_seq, data_origin FROM tia.durable_readings ORDER BY account_ref, reading_seq")
+        )
+        return [(int(seq), str(origin)) for seq, origin in rows]
+
+
+def _insert_directly(engine: Engine, origin: str) -> None:
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO tia.durable_readings (account_ref, reading_seq, identity_sha256, data_origin, "
+                "pass_started_at, pass_ended_at, open_positions, resting_orders, deals_count, body) "
+                "VALUES ('xm-demo-a', 99, :identity, :origin, :at, :at, 0, 0, 0, '{}'::jsonb)"
+            ),
+            {"identity": "b" * 64, "origin": origin, "at": datetime(2027, 3, 10, 9, 0, tzinfo=UTC)},
+        )
+
+
+@pytest.mark.parametrize(("kind", "wrong", "right"), INCOMPATIBLE, ids=["simulation", "operational"])
+def test_e2_no_application_role_publishes_an_incompatible_origin(
+    pg_db: PgTestDatabase, kind: EnvironmentKind, wrong: str, right: str
+) -> None:
+    """Le connecteur, seul à publier, est refusé par la garde de provenance ; tout autre rôle l'est par ses droits."""
+    with pg_db.child(kind=kind) as base:
+        for role in r.ALL_SERVICE_ROLES:
+            with pytest.raises(DBAPIError) as refused:
+                publish(base, origin=wrong, engine=base.as_role(role))
+            if role == PUBLISHER:
+                assert _sqlstate(refused.value) == CHECK_VIOLATION, role
+                assert f"provenance {wrong} " in str(refused.value.orig), role
+            else:
+                assert _sqlstate(refused.value) == INSUFFICIENT_PRIVILEGE, role
+        assert _readings(base) == []
+        assert publish(base, origin=right, engine=base.as_role(PUBLISHER)) == 1  # le refus tenait à la provenance
+        assert _readings(base) == [(1, right)]
+
+
+@pytest.mark.parametrize(("kind", "wrong", "right"), INCOMPATIBLE, ids=["simulation", "operational"])
+def test_e2_no_role_inserts_an_incompatible_origin_directly_not_even_the_owner(
+    pg_db: PgTestDatabase, kind: EnvironmentKind, wrong: str, right: str
+) -> None:
+    with pg_db.child(kind=kind) as base:
+        publish(base, origin=right)  # crée le compte du journal ; la ligne 99 ne heurte aucune clé
+        for role in r.ALL_SERVICE_ROLES:
+            with pytest.raises(DBAPIError) as refused:
+                _insert_directly(base.as_role(role), wrong)
+            assert _sqlstate(refused.value) == INSUFFICIENT_PRIVILEGE, role
+        with pytest.raises(DBAPIError) as refused:
+            _insert_directly(base.as_role(r.OWNER_ROLE), wrong)
+        assert _sqlstate(refused.value) == CHECK_VIOLATION
+        assert f"provenance {wrong} " in str(refused.value.orig)
+        assert _readings(base) == [(1, right)]
+
+
+@pytest.mark.parametrize(("kind", "wrong", "right"), INCOMPATIBLE, ids=["simulation", "operational"])
+def test_e2_no_role_changes_the_origin_of_a_reading_not_even_the_owner_or_the_administrator(
+    pg_db: PgTestDatabase, kind: EnvironmentKind, wrong: str, right: str
+) -> None:
+    with pg_db.child(kind=kind) as base:
+        publish(base, origin=right)
+        change = text("UPDATE tia.durable_readings SET data_origin = :origin")
+        for role in (*r.ALL_SERVICE_ROLES, r.OWNER_ROLE):
+            with pytest.raises(DBAPIError) as refused, base.as_role(role).begin() as connection:
+                connection.execute(change, {"origin": wrong})
+            assert _sqlstate(refused.value) == INSUFFICIENT_PRIVILEGE, role
+        with pytest.raises(DBAPIError, match="ajout seul"), base.engine.begin() as connection:
+            connection.execute(change, {"origin": wrong})
+        assert _readings(base) == [(1, right)]
