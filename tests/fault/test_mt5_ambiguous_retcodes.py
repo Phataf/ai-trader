@@ -185,7 +185,8 @@ def test_a_position_closed_by_its_stop_then_a_refused_close_leaves_the_register_
 def test_a_lost_close_then_close_order_exist_records_a_single_close() -> None:
     adapter, _, broker = ready()
     ticket = broker.inject_position(FX, Side.BUY, Decimal("0.01"), stop_loss=Decimal("1.09000"), magic=MAGIC)
-    broker.script_send(LoseResponse(), ForceRetcode(int(TradeRetcode.CLOSE_ORDER_EXIST)))
+    broker.script_send(LoseResponse())  # premier envoi : exécuté, réponse perdue
+    broker.script_send(ForceRetcode(int(TradeRetcode.CLOSE_ORDER_EXIST)))  # second envoi
     with pytest.raises(Mt5OutcomeUnknownError):
         adapter.send(close(ticket, BrokerOrderType.SELL, "0.01"))
     adapter.connect(LOGIN, SERVER, PASSWORD)
@@ -236,10 +237,10 @@ def test_reject_cancel_is_still_answered_as_a_refusal() -> None:
 @pytest.mark.parametrize(
     "answer",
     [
-        SimpleNamespace(retcode="illisible", comment="", order=0, deal=0, volume=0, price=0, bid=0, ask=0),
-        SimpleNamespace(comment="sans code"),
-        SimpleNamespace(retcode=10009, comment="", order="x", deal=0, volume=0, price=0, bid=0, ask=0),
-        SimpleNamespace(retcode=10009, comment="", order=0, deal=0, volume="x", price=0, bid=0, ask=0),
+        SimpleNamespace(retcode="brut-1", comment="", order=0, deal=0, volume=0, price=0, bid=0, ask=0),
+        SimpleNamespace(comment="brut-2"),
+        SimpleNamespace(retcode=10009, comment="", order="brut-3", deal=0, volume=0, price=0, bid=0, ask=0),
+        SimpleNamespace(retcode=10009, comment="", order=0, deal=0, volume="brut-4", price=0, bid=0, ask=0),
     ],
 )
 def test_an_unreadable_answer_is_a_typed_unknown_outcome_and_a_lost_session(
@@ -252,4 +253,4 @@ def test_an_unreadable_answer_is_a_typed_unknown_outcome_and_a_lost_session(
     assert not isinstance(info.value, BrokerDisconnectedError)
     assert isinstance(info.value.__cause__, ValueError | TypeError | AttributeError | ArithmeticError)
     assert not adapter.session_open  # la prochaine demande devra reconstater la liaison
-    assert "illisible" not in str(info.value) and "sans code" not in str(info.value)
+    assert "brut" not in str(info.value)  # ni la réponse ni le message d'origine ne sont repris

@@ -233,7 +233,6 @@ REFUSED_RETCODES: Final = frozenset(
     {
         TradeRetcode.REQUOTE,
         TradeRetcode.REJECT,
-        TradeRetcode.CANCEL,
         TradeRetcode.INVALID,
         TradeRetcode.INVALID_VOLUME,
         TradeRetcode.INVALID_PRICE,
@@ -244,21 +243,17 @@ REFUSED_RETCODES: Final = frozenset(
         TradeRetcode.PRICE_CHANGED,
         TradeRetcode.PRICE_OFF,
         TradeRetcode.INVALID_EXPIRATION,
-        TradeRetcode.ORDER_CHANGED,
         TradeRetcode.TOO_MANY_REQUESTS,
         TradeRetcode.NO_CHANGES,
         TradeRetcode.SERVER_DISABLES_AT,
         TradeRetcode.CLIENT_DISABLES_AT,
-        TradeRetcode.LOCKED,
         TradeRetcode.FROZEN,
         TradeRetcode.INVALID_FILL,
         TradeRetcode.ONLY_REAL,
         TradeRetcode.LIMIT_ORDERS,
         TradeRetcode.LIMIT_VOLUME,
         TradeRetcode.INVALID_ORDER,
-        TradeRetcode.POSITION_CLOSED,
         TradeRetcode.INVALID_CLOSE_VOLUME,
-        TradeRetcode.CLOSE_ORDER_EXIST,
         TradeRetcode.LIMIT_POSITIONS,
         TradeRetcode.REJECT_CANCEL,
         TradeRetcode.LONG_ONLY,
@@ -269,7 +264,12 @@ REFUSED_RETCODES: Final = frozenset(
 )
 """Codes d'un refus certain : le serveur a reçu la demande et n'a rien exécuté. Liste fermée : tout code hors de
 ``EXECUTED_RETCODES`` et de cette liste (``TIMEOUT``, ``ERROR``, ``CONNECTION``, code inconnu) donne une issue
-INCONNUE (hypothèse H-MT5-03, ``docs/runbook/xm-facts.md``)."""
+INCONNUE (hypothèse H-MT5-03, ``docs/runbook/xm-facts.md``). Un code n'y entre qu'avec un texte qui montre qu'il prouve
+l'absence d'exécution.
+
+Texte n° 11 (approuvé) : ``CANCEL``, ``ORDER_CHANGED``, ``POSITION_CLOSED``, ``CLOSE_ORDER_EXIST`` et ``LOCKED`` n'y
+sont plus ; une exécution a pu avoir lieu. ``REJECT_CANCEL`` y reste tant que les entrées limite et stop sont refusées
+(texte n° 1, 1-a)."""
 
 
 class SendOutcome(StrEnum):
