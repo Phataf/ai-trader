@@ -6,6 +6,7 @@ Une lecture en échec lève toujours : elle n'est jamais prise pour « aucun por
 from __future__ import annotations
 
 import errno
+import os
 import socket
 import sys
 from pathlib import Path, PureWindowsPath
@@ -17,7 +18,9 @@ from traderia.mt5.host import (
     INTERNAL_SERVER_PORTS,
     HostUnreadableError,
     LocalMachine,
+    ProcessIdentity,
     port_listening,
+    process_identities,
     process_images,
 )
 
@@ -158,6 +161,47 @@ def test_the_running_processes_include_this_interpreter() -> None:
     images = process_images()
     assert images and all(PureWindowsPath(image).is_absolute() for image in images)
     assert any(PureWindowsPath(image).name.lower().startswith("python") for image in images)
+
+
+# --- identité des terminaux (P0-3, V14) -------------------------------------------------------------------------
+
+
+def _identity(image: str, pid: int = 8, started: int = 1) -> ProcessIdentity:
+    return ProcessIdentity(image=image, pid=pid, started=started)
+
+
+def test_only_metatrader_terminals_are_identified() -> None:
+    found = (_identity(A, 8, 5), _identity("C:\\Windows\\explorer.exe"), _identity("C:\\x\\myterminal64.exe"))
+    machine = LocalMachine(probe=lambda _: False, images=lambda: (), identities=lambda: found)
+    assert machine.terminal_processes() == (_identity(A, 8, 5),)
+
+
+def test_an_identity_is_the_instance_not_the_path() -> None:
+    assert _identity(A, 8, 5) != _identity(A, 8, 6) and _identity(A, 8, 5) != _identity(A, 9, 5)
+
+
+def test_unreadable_identities_are_never_an_empty_list() -> None:
+    def fails() -> tuple[ProcessIdentity, ...]:
+        raise HostUnreadableError("illisible")
+
+    with pytest.raises(HostUnreadableError):
+        LocalMachine(probe=lambda _: False, images=lambda: (), identities=fails).terminal_processes()
+
+
+def test_identities_are_read_on_windows_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    with pytest.raises(HostUnreadableError, match="Windows"):
+        process_identities()
+
+
+@pytest.mark.windows
+@pytest.mark.skipif(sys.platform != "win32", reason="énumération des processus par l'API Windows")
+def test_this_interpreter_is_identified_by_its_pid_and_start() -> None:
+    mine = [found for found in process_identities() if found.pid == os.getpid()]
+    assert len(mine) == 1 and mine[0].started > 0
+    assert PureWindowsPath(mine[0].image).name.lower().startswith("python")
+    again = [found for found in process_identities() if found.pid == os.getpid()]
+    assert again == mine
 
 
 # --- lecture seule ----------------------------------------------------------------------------------------------------
