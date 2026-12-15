@@ -46,6 +46,12 @@ uv run traderia doc register --type Mandate --in mandat.signed.json --registry s
   - en **réel**, la première version et toute hausse de risque s'activent 24 heures après leur réception, comptées
     sur l'horloge du service ; un resserrement s'active immédiatement.
 
+## Arrêt d'urgence (jalon 1.8)
+
+`uv run traderia kill-switch init | engage | status | sync | draft | rearm` : procédure complète dans
+`arret-urgence.md`. Aucune de ces commandes ne demande de clé ni de phrase de passe ; `rearm` ne lit qu'une enveloppe
+signée.
+
 ## Coffre-fort
 
 ```powershell
