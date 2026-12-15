@@ -10,7 +10,9 @@ Règles, chacune bloquante avant toute écriture :
    tests) donne un jeu ``SIMULATED``, décrit par son générateur. Une racine sans marqueur est refusée. Les reçus de
    provenance sont vérifiés à l'écriture par la collecte et ne sont pas conservés ligne à ligne : à la lecture, la
    garantie est le marqueur de la racine et la colonne ``data_origin`` (seule la provenance de la racine est lue) ;
-2. **étiquettes** : compte et source de prix ``xm-demo…`` pour ``XM_DEMO``, ``sim-…`` pour ``SIMULATED`` ;
+2. **étiquettes** : compte et source de prix ``xm-demo…`` pour ``XM_DEMO``, ``sim-…`` pour ``SIMULATED`` ; un jeu
+   ``SIMULATED`` dont un libellé nomme XM (identifiant, titre, notes, compte, source de prix, générateur) est refusé :
+   un jeu synthétique n'est jamais présenté comme venant de XM (E5c) ;
 3. **périmètre** : EURUSD d'abord (``FIRST_SYMBOLS``) ; l'or est exclu pour A, B et C ;
 4. **période** : ``[début, fin)`` close à l'instant de l'instantané ; seules les barres entièrement dans la période,
    et connues du magasin à cet instant (base ``ingested``), sont figées ;
@@ -22,6 +24,7 @@ collecte : aucune donnée réelle n'est importée sans l'autorisation de collect
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
@@ -65,6 +68,8 @@ NOTES: Final = {
     DataOrigin.XM_DEMO: "Instantané du magasin de la collecte : mesure d'un compte de démo XM, jamais du réel.",
     DataOrigin.SIMULATED: "Instantané d'un magasin simulé : jamais une preuve ni une mesure XM.",
 }
+XM_MENTION: Final = re.compile(r"xm(?!l)", re.IGNORECASE)
+"""Mention de XM dans un libellé (``xm``, ``XM_demo``, ``xm-feed``…), mais pas ``xml``."""
 
 
 def _origin(store_root: Path) -> DataOrigin:
@@ -82,6 +87,14 @@ def _check_labels(origin: DataOrigin, account_ref: str, price_source: str, gener
         raise LabDataError(f"jeu {origin.value} : source de prix {source}…")
     if (origin is DataOrigin.SIMULATED) != (generator is not None):
         raise LabDataError("un générateur décrit un instantané simulé, et lui seul")
+
+
+def _check_presentation(origin: DataOrigin, texts: dict[str, str]) -> None:
+    if origin is not DataOrigin.SIMULATED:
+        return
+    named = sorted(name for name, text in texts.items() if XM_MENTION.search(text))
+    if named:
+        raise LabDataError(f"jeu SIMULATED présenté comme venant de XM ({', '.join(named)}) : refusé")
 
 
 def _check_symbols(symbols: Sequence[str]) -> None:
@@ -152,6 +165,17 @@ def snapshot_xm_demo(
     """Fige dans le catalogue les barres du magasin connues à l'instant de l'horloge, pour une période close."""
     origin = _origin(store_root)
     _check_labels(origin, account_ref, price_source, generator)
+    _check_presentation(
+        origin,
+        {
+            "dataset_id": dataset_id,
+            "title": title,
+            "notes": notes,
+            "account_ref": account_ref,
+            "price_source": price_source,
+            "generator": generator.generator if generator else "",
+        },
+    )
     _check_symbols(symbols)
     acquired_at = clock.now()
     start, end = period
