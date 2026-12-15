@@ -736,10 +736,34 @@ class Mt5Broker:
             raise BrokerDisconnectedError("terminal sans liaison au serveur avant l'envoi : rien n'a été transmis")
 
     def send(self, request: BrokerRequest) -> BrokerTradeResult:
+        return self.prepare_send(request)()
+
+    def prepare_send(self, request: BrokerRequest) -> Callable[[], BrokerTradeResult]:
+        """Tout ce qui prend du temps, sans rien transmettre : attente du quota, puis vérification de la liaison (dans
+        cet ordre : la liaison peut tomber pendant l'attente). L'appel rendu va droit à ``order_send`` ; il sert une
+        fois, dans la session qui l'a préparé. Le quota pris reste compté si l'appel n'a jamais lieu."""
         self._require_trading()
-        self._ensure_link_before_send()
-        self._limiter.acquire(RequestCategory.TRADE, None)
+        self._check_thread()
+        self._require_verified()
         payload = request_to_mt5(request)
+        self._limiter.acquire(RequestCategory.TRADE, None)
+        self._ensure_link_before_send()
+        epoch = self._epoch
+        used = False
+
+        def call() -> BrokerTradeResult:
+            nonlocal used
+            self._check_thread()
+            if used:
+                raise RuntimeError("appel d'envoi déjà utilisé")
+            used = True
+            if not (self._session_open and self._verified) or self._epoch != epoch:
+                raise BrokerDisconnectedError("session perdue ou renouvelée avant l'envoi : rien n'a été transmis")
+            return self._order_send(request, payload)
+
+        return call
+
+    def _order_send(self, request: BrokerRequest, payload: dict[str, Any]) -> BrokerTradeResult:
         started = self._monotonic()
         # À partir d'ici la demande a pu partir : toute défaillance donne une issue INCONNUE.
         try:

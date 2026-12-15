@@ -64,7 +64,7 @@ def plan_serve(*, host: str, port: int, simulation: bool) -> ServePlan:
     return ServePlan(host=host, port=port, origin=DataOrigin.SIMULATED if simulation else DataOrigin.XM_DEMO)
 
 
-# Secret du rôle ``tia_ui`` : généré aléatoirement (``traderia db secrets-init`` : 32 octets, 43 caractères). Un secret
+# Secret du rôle ``tia_ui`` : généré aléatoirement (``traderia db role-secret`` : 32 octets, 43 caractères). Un secret
 # plus court ou peu varié trahit une saisie à la main ; il est refusé. La non-divulgation, elle, ne dépend pas de ce
 # seuil : la valeur ne passe dans aucun message, aucune réponse, aucune erreur (le filtre des journaux en plus).
 MIN_SECRET_CHARS: Final = 32
@@ -76,7 +76,7 @@ def check_secret_strength(value: str) -> None:
     if len(value) < MIN_SECRET_CHARS or len(set(value)) < MIN_SECRET_DISTINCT_CHARS:
         raise ApiServeRefusedError(
             f"secret de {API_ROLE} trop faible (au moins {MIN_SECRET_CHARS} caractères variés) : "
-            "générez-le avec « traderia db secrets-init », jamais à la main"
+            "générez-le avec « traderia db role-secret tia_ui », jamais à la main"
         )
 
 
