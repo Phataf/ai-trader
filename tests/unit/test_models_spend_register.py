@@ -468,6 +468,90 @@ def test_a_new_identity_after_a_restoration_needs_a_new_authorization(tmp_path: 
     assert chain.admit() is not None
 
 
+# --- un rôle d'écriture qui inscrit n'importe quoi n'ouvre jamais une dépense ----------------------------------------
+# La base ne vérifie aucune signature : un rôle d'écriture compromis peut inscrire n'importe quel document. Le gardien
+# revérifie à l'usage le fichier présenté ; une révocation inscrite, même fausse, ne fait que couper (prudent).
+
+
+def forged_entries(*entries: tuple[str, bytes], at: datetime = ISSUED) -> list[RegisterEntry]:
+    """Inscriptions sans aucune vérification, comme les ferait un rôle d'écriture compromis."""
+    made = []
+    for kind, raw in entries:
+        content = json.loads(raw)
+        body = content["payload"]
+        made.append(
+            RegisterEntry(
+                kind="AUTHORIZATION" if kind == "authorization" else "REVOCATION",
+                key_id=content["key_id"],
+                document_id=UUID(body["document_id"]),
+                raw_sha256=hashlib.sha256(raw).hexdigest(),
+                raw=raw,
+                recorded_at=at,
+                deployment_id=UUID(body["deployment_id"]) if kind == "authorization" else None,
+                sequence=body.get("sequence"),
+                revoked_document_id=UUID(body["revoked_document_id"]) if body.get("revoked_document_id") else None,
+                revoked_key_id=body.get("revoked_key_id"),
+            )
+        )
+    return made
+
+
+def forged_signature(raw: bytes) -> bytes:
+    envelope = json.loads(raw)
+    envelope["signature"] = base64.b64encode(b"\x00" * 64).decode()
+    return json.dumps(envelope).encode()
+
+
+def served_through_the_gateway(chain: Chain, entries: list[RegisterEntry], presented: bytes) -> Harness:
+    """Le registre et le témoin portent ``entries`` ; le fichier présenté est ``presented`` ; un appel est tenté."""
+    chain.file.write_bytes(presented)
+    gate = chain.new_gate(
+        register=FrozenRegister(tuple(entries)),
+        witness=FixedWitness(WitnessState(DEPLOYMENT, chain.clock.now(), tuple(entries))),
+    )
+    harness = Harness(settings=ONE_ATTEMPT, clock=chain.clock)
+    harness.gateway = harness.build(spend_gate=gate)
+    harness.gateway.complete(request(created_at=chain.clock.now()))
+    return harness
+
+
+@pytest.mark.parametrize("forgery", ["false-signature", "owner-key", "unknown-spend-key", "unsigned-key-name"])
+def test_an_authorization_inscribed_without_checks_never_opens_spending(chain: Chain, forgery: str) -> None:
+    genuine = chain.sign(1)
+    raw = {
+        "false-signature": lambda: forged_signature(genuine),
+        "owner-key": lambda: chain.sign(1, signer=chain.owner),  # signature valable, mais clé du propriétaire
+        "unknown-spend-key": lambda: EphemeralSigner().sign(json.loads(genuine)["payload"]),  # même nom, autre clé
+        "unsigned-key-name": lambda: chain.sign(1, signer=EphemeralSigner("aispend-forged")),  # clé inconnue
+    }[forgery]()
+    harness = served_through_the_gateway(chain, forged_entries(("authorization", raw)), raw)
+    assert harness.fake.sent == []
+
+
+def test_a_forged_revocation_cuts_and_never_reopens(chain: Chain) -> None:
+    genuine = chain.sign(1)
+    document_id = UUID(json.loads(genuine)["payload"]["document_id"])
+    fake_revocation = forged_signature(chain.owner.sign_revocation(revocation(ISSUED, revoked_document_id=document_id)))
+    cut = served_through_the_gateway(
+        chain, forged_entries(("authorization", genuine), ("revocation", fake_revocation)), genuine
+    )
+    assert cut.fake.sent == []  # prudent : une révocation inscrite coupe, même mal signée
+    unrelated = forged_signature(chain.owner.sign_revocation(revocation(ISSUED, revoked_document_id=uuid7())))
+    still_shut = served_through_the_gateway(
+        chain,
+        forged_entries(("authorization", forged_signature(genuine)), ("revocation", unrelated)),
+        forged_signature(genuine),
+    )
+    assert still_shut.fake.sent == []  # une révocation ne rouvre jamais une autorisation refusée
+
+
+def test_the_same_genuine_authorization_without_forgery_does_reach_the_provider(chain: Chain) -> None:
+    """Témoin de l'essai : sans falsification, le même chemin appelle bien le fournisseur factice."""
+    genuine = chain.sign(1)
+    harness = served_through_the_gateway(chain, forged_entries(("authorization", genuine)), genuine)
+    assert len(harness.fake.sent) == 1
+
+
 # --- document conservé en base et chez le témoin ------------------------------------------------------------------
 
 SENSITIVE = re.compile(r"login|account|compte|password|secret|private|token|cookie|server|balance|equity|vault", re.I)
