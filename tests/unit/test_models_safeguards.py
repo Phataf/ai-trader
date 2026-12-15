@@ -7,6 +7,7 @@ un refus du fournisseur ; ils ne prouvent pas qu'un plafond fournisseur existe n
 
 from __future__ import annotations
 
+import importlib.util
 import json
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
@@ -36,8 +37,14 @@ from traderia.models_gateway.config import check_tariffs, load_registry
 from traderia.models_gateway.gateway import GatewaySettings, ModelGateway
 from traderia.models_gateway.pricing import OVERHEAD_TOKENS_TOOL_USE, input_token_bound, reservation_for
 from traderia.models_gateway.providers.anthropic import AnthropicAdapter
-from traderia.models_gateway.providers.base import ProviderRejectedError, prepare_call
+from traderia.models_gateway.providers.base import (
+    ProviderAccountError,
+    ProviderRejectedError,
+    classify_http_status,
+    prepare_call,
+)
 from traderia.models_gateway.providers.google import GoogleAdapter
+from traderia.models_gateway.providers.http import default_client
 from traderia.models_gateway.providers.openai_compatible import OpenAICompatibleAdapter
 from traderia.models_gateway.schemas import OutputSchemaRegistry
 from traderia.models_gateway.sinks import InMemoryCallSink, InMemoryCostSink, InMemoryResponseArchive, LoggingCallSink
@@ -341,6 +348,64 @@ def test_a_cap_whose_wording_changed_still_never_falls_back_to_another_model(mes
     assert response.status == "PROVIDER_ERROR" and response.error == "http_400"
     assert len(b.sent) == 1 and b.spent == 0 and b.ledger.pending_reservations() == 0
     assert {r.model_ref for r in b.calls.records} == {first.model_ref}
+
+
+# E5b (V21-r1) : 402 et absence de relance cachée. Chaque tentative déclarée fait partir une seule requête HTTP : la
+# passerelle n'utilise aucun SDK de fournisseur et son client httpx n'a aucune reprise ; seule la boucle de la
+# passerelle, bornée par ``max_attempts_per_model``, peut renvoyer, et elle ne renvoie jamais une facturation
+# incertaine vers un fournisseur externe ni un refus du compte.
+ONE_SEND = [
+    (error(429, "rate_limit_error", "slow down"), "UNCERTAIN"),
+    (error(503, "overloaded_error"), "UNCERTAIN"),
+    (error(529, "overloaded_error"), "UNCERTAIN"),
+    (error(400, "invalid_request_error", "You have reached your API usage limits."), "NOT_BILLED"),
+    (error(402, "billing_error"), "NOT_BILLED"),
+    (error(429, "rate_limit_error", code="enforced_spend_limit_reached"), "NOT_BILLED"),
+]
+
+
+@pytest.mark.parametrize(
+    ("reply", "billing"), ONE_SEND, ids=["429", "503", "529", "400-cap-reworded", "402", "429-cap"]
+)
+def test_one_request_leaves_even_with_many_declared_attempts_and_a_qualified_fallback(
+    reply: Callable[[httpx.Request], httpx.Response], billing: str
+) -> None:
+    first = SONNET.model_copy(update={"fallback_model_ref": HAIKU.model_ref})
+    spare = HAIKU.model_copy(update={"status": "CANDIDATE", "allowed_roles": ("TRADE_DECISION",)})
+    b = Bench(
+        reply,
+        first,
+        spare,
+        qualified_fallbacks=frozenset({(first.model_ref, spare.model_ref)}),
+        max_attempts_per_model=5,
+    )
+    question = ask()
+    assert not b.gateway.complete(question).ok
+    assert len(b.sent) == 1 and b.ledger.pending_reservations() == 0
+    (record,) = b.calls.records
+    assert record.billing == billing and record.model_ref == first.model_ref
+    assert b.spent == (reservation_for(SONNET, question) if billing == "UNCERTAIN" else 0)
+
+
+def test_402_is_an_account_refusal_that_stops_the_request() -> None:
+    assert classify_http_status(402) is ProviderAccountError and ProviderAccountError.stops_request
+    assert ProviderAccountError.billing == "NOT_BILLED" and not ProviderAccountError.retryable
+
+
+def test_the_production_client_has_no_hidden_retry_and_no_provider_sdk() -> None:
+    client = default_client()
+    transport = client._transport
+    assert isinstance(transport, httpx.HTTPTransport)
+    assert transport._pool._retries == 0
+    assert client.follow_redirects is False
+    assert [n for n in ("anthropic", "openai", "google.genai") if _spec(n) is not None] == []
+
+
+def _spec(name: str) -> object:
+    try:
+        return importlib.util.find_spec(name)
+    except ModuleNotFoundError:  # paquet parent absent (``google``)
+        return None
 
 
 # H-MODELS-01 : la documentation d'Anthropic (« Claude API errors », lue le 2026-12-15) ne dit rien de la facturation
