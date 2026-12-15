@@ -178,3 +178,46 @@ def test_a_registered_version_is_never_replaced(tmp_path: Path) -> None:
     with pytest.raises(LabDataError, match="déjà enregistrée"):
         snapshot(catalog, root)
     assert len(catalog.entries()) == 1
+
+
+def test_a_synthetic_dataset_is_never_labelled_or_read_as_xm(tmp_path: Path) -> None:
+    """E5c : un jeu synthétique porte ``SIMULATED`` partout et aucune de ses étiquettes ne nomme XM."""
+    root = simulation_store(tmp_path / "store", [bar(minute) for minute in range(60)])
+    catalog = DatasetCatalog(tmp_path / "catalog")
+    descriptor, report = snapshot(catalog, root)
+    assert {entry.data_origin for entry in catalog.entries()} == {DataOrigin.SIMULATED}
+    assert report.data_origin is DataOrigin.SIMULATED
+    fields = descriptor.model_dump(mode="json", exclude={"notes"})
+    labels = [str(value) for value in fields.values() if isinstance(value, str)]
+    labels += [descriptor.generator.generator] if descriptor.generator else []
+    assert not [label for label in labels if "xm" in label.lower()]
+    assert descriptor.notes == "Instantané d'un magasin simulé : jamais une preuve ni une mesure XM."
+    others = [origin for origin in DataOrigin if origin is not DataOrigin.SIMULATED]
+    copy = catalog.market_store("eurusd-m1-collect", "1.0.0", FixedClock(LATER))
+    assert copy.as_of("bars", LATER, origins=others, symbol="EURUSD").num_rows == 0
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"dataset_id": "eurusd-xm-m1"},
+        {"title": "EURUSD M1 relevé sur XM"},
+        {"title": "eurusd Xm_demo"},
+        {"notes": "Barres du compte de démo XM"},
+        {"account_ref": "sim-xm-demo-a"},
+        {"price_source": "sim-xm-feed"},
+        {"generator": GeneratorSpec(generator="xm-replay", generator_version="1.0.0", seed=7, parameters={})},
+    ],
+)
+def test_a_synthetic_dataset_presented_as_coming_from_xm_is_refused(tmp_path: Path, changes: dict[str, Any]) -> None:
+    root = simulation_store(tmp_path / "store", [bar(minute) for minute in range(60)])
+    catalog = DatasetCatalog(tmp_path / "catalog")
+    with pytest.raises(LabDataError, match="présenté comme venant de XM"):
+        snapshot(catalog, root, **changes)
+    assert catalog.entries() == []
+
+
+def test_a_word_that_merely_contains_xm_letters_is_not_a_claim(tmp_path: Path) -> None:
+    root = simulation_store(tmp_path / "store", [bar(minute) for minute in range(60)])
+    descriptor, _ = snapshot(DatasetCatalog(tmp_path / "catalog"), root, title="EURUSD M1, export xml simulé")
+    assert descriptor.data_origin is DataOrigin.SIMULATED
