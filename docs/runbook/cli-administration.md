@@ -130,7 +130,8 @@ uv run python -m traderia.mt5.observation_launch
 
 **La première exécution demande un feu vert distinct du propriétaire**, donné après l'accord sur le texte
 (`docs/reports/2026-12-13-projet-mode-observation-a.md`, complément 2-a). Le relevé des symboles demande un second feu
-vert : ce lanceur n'en lit aucun.
+vert : ce lanceur n'en lit aucun. La checklist de l'opérateur est dans
+[`observation-compte-a-checklist.md`](observation-compte-a-checklist.md).
 
 - **Pourquoi pas sous `traderia`.** Seul le connecteur importe MetaTrader5 (contrat `import-linter`) ; la CLI n'atteint
   donc pas le paquet officiel. Le lanceur vit dans `traderia.mt5` et ne s'appelle pas depuis la CLI. Il n'est inscrit
