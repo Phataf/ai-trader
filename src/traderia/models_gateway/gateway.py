@@ -65,6 +65,7 @@ from .providers.base import (
 )
 from .schemas import OutputSchemaRegistry, OutputValidationError
 from .sinks import CallSink, CostSink, ResponseArchive
+from .spend_authorization import SpendGate
 from .tariffs import TariffSheet
 
 ZERO = Decimal("0")
@@ -154,6 +155,7 @@ class ModelGateway:
         cost_sink: CostSink,
         archive: ResponseArchive,
         per_request_max_usd: Decimal,
+        spend_gate: SpendGate,
         settings: GatewaySettings | None = None,
         tariffs: TariffSheet | None = None,
         sleep: Callable[[float], None] = time.sleep,
@@ -181,6 +183,7 @@ class ModelGateway:
         self._costs = cost_sink
         self._archive = archive
         self._per_request_max = per_request_max_usd
+        self._spend_gate = spend_gate  # ADR 0041 : relu avant chaque réservation payante, sans mémoire
         self._sleep = sleep
         self._guard = SecretGuard(self._held_secrets())
         self._lock = threading.Lock()
@@ -402,16 +405,28 @@ class ModelGateway:
             shadow=request.shadow,
             request_id=request.request_id,
         )
-        try:
-            check_scope(scope)
-        except EnvelopeError as exc:
-            self._record_refusal(ctx, entry=entry, call_id=call_id, error_class="budget:envelope")
-            return str(exc)
+        refusal = self._spend_refusal(ctx, entry=entry, call_id=call_id, scope=scope, reservation=reservation)
+        if refusal is not None:
+            return refusal
         refused = self._ledger.reserve(call_id, scope, reservation)
         if refused is not None:
             self._record_refusal(ctx, entry=entry, call_id=call_id, error_class=f"budget:{refused.key[0]}")
             return refused.reason
         return call_id, reservation
+
+    def _spend_refusal(
+        self, ctx: _Context, *, entry: ModelRegistryEntry, call_id: UUID, scope: BudgetScope, reservation: Decimal
+    ) -> str | None:
+        """Enveloppe de l'appel, puis autorisation signée relue avant toute réservation payante (ADR 0041)."""
+        try:
+            check_scope(scope)
+        except EnvelopeError as exc:
+            self._record_refusal(ctx, entry=entry, call_id=call_id, error_class="budget:envelope")
+            return str(exc)
+        refusal = self._spend_gate.admit(scope) if reservation > 0 else None
+        if refusal is not None:
+            self._record_refusal(ctx, entry=entry, call_id=call_id, error_class="budget:authorization")
+        return refusal
 
     def _attempt(self, ctx: _Context, *, entry: ModelRegistryEntry, call_id: UUID, reservation: Decimal) -> _Attempt:
         started = self._clock.now()

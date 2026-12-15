@@ -20,6 +20,7 @@ import pytest
 from pydantic import ValidationError
 from structlog.testing import capture_logs
 
+from tests.unit.test_models_gateway import OPEN_TEST_GATE
 from traderia.core.contracts import DataOrigin
 from traderia.core.contracts.models import (
     ChatMessage,
@@ -132,6 +133,7 @@ class Bench:
             cost_sink=self.costs,
             archive=InMemoryResponseArchive(),
             per_request_max_usd=USD,
+            spend_gate=OPEN_TEST_GATE,
             settings=GatewaySettings(**settings),
             sleep=lambda _: None,
             tariffs=tariffs,

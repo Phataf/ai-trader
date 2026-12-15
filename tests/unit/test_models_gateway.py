@@ -31,7 +31,7 @@ from traderia.core.contracts.models import (
 )
 from traderia.core.contracts.portfolio import CostScope
 from traderia.core.ports import FixedClock, InMemorySecretStore
-from traderia.models_gateway.budget import BudgetAlert, InMemoryBudgetLedger
+from traderia.models_gateway.budget import BudgetAlert, BudgetScope, InMemoryBudgetLedger
 from traderia.models_gateway.caps import ModelSpendAuthorization
 from traderia.models_gateway.gateway import GatewayConfigurationError, GatewaySettings, ModelGateway
 from traderia.models_gateway.pricing import actual_cost, reservation_for
@@ -139,6 +139,16 @@ REMOTE_TARIFFS = TariffSheet.model_validate(
 ONE_ATTEMPT = GatewaySettings(max_attempts_per_model=1)
 
 
+class _OpenTestGate:
+    """Tests seulement : admet tout appel payant fictif. Les plafonds en mémoire bornent la dépense fictive."""
+
+    def admit(self, scope: BudgetScope) -> str | None:
+        return None
+
+
+OPEN_TEST_GATE = _OpenTestGate()
+
+
 @dataclass
 class Harness:
     entries: tuple[ModelRegistryEntry, ...] = (entry(),)
@@ -187,6 +197,7 @@ class Harness:
             cost_sink=self.costs,
             archive=self.archive,
             per_request_max_usd=Decimal("1"),
+            spend_gate=OPEN_TEST_GATE,
             settings=self.settings,
             sleep=self.sleeps.append,
             tariffs=REMOTE_TARIFFS,
