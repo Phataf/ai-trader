@@ -1,4 +1,4 @@
-# Décisions du propriétaire sur les textes n° 1 à 10 (2026-12-14 et 2026-12-15)
+# Décisions du propriétaire sur les textes n° 1 à 11 (2026-12-14 et 2026-12-15)
 
 Consignées par la coordination le 2026-12-15, d'après le prompt V12 du propriétaire et sa « confirmation opérateur V11 ».
 Aucun texte approuvé n'est réécrit ici. Chaque accord vaut pour l'empreinte indiquée : un texte modifié change d'empreinte,
@@ -110,6 +110,65 @@ Aucune source externe, collecte réelle, clé réelle ni migration persistante.
   - Catégorie 3 : opérations réelles ; autorisation explicite et distincte.
 
   Aucune catégorie n'autorise une fusion, un appel API, une connexion XM ou une migration persistante.
+
+## Confirmation opérateur V13 (2026-12-15, 09:59 UTC), texte qui fait foi
+
+Reproduite mot pour mot depuis le prompt V14 du propriétaire.
+
+> **V13-a — OUI**
+> J'autorise la sortie du brouillon de la PR n°56, puis de la PR n°57 après son actualisation sur main et la réussite
+> des cinq contrôles CI sur sa nouvelle tête. Je réalise personnellement les fusions.
+>
+> **V13-b — Publications en brouillon**
+> * Continuité `dcf2e59` : OUI.
+> * Droits `tia_ui` `0bd254a` : OUI.
+> * Passerelle Anthropic `b4b38d6` : OUI, sans connexion fournisseur, sans clé réelle et sans dépense.
+> * Quatre branches du chantier 1 : accord à présenter après communication des SHA complets, des dépendances et des
+>   périmètres. Une autorisation groupée pourra alors couvrir leur publication successive.
+>
+> Les autorisations concernent les périmètres examinés. Une modification substantielle nécessite une nouvelle
+> validation. Les actualisations techniques nécessaires à l'intégration doivent être tracées et revues.
+>
+> **V13-c — NON**
+> Je n'approuve pas le texte n°6 v3 portant l'empreinte
+> `5bda45e454c16a78418279df72b36bcf6b1ef48dc39915a4d825524b1a1ccd69`.
+> Je demande une quatrième version intégrant directement les corrections de la contre-expertise ChatGPT concernant les
+> conditions de reprise, la preuve financière, le calcul cumulatif des pertes et le témoin indépendant.
+> Les travaux indépendants peuvent continuer.
+>
+> **V13-d — OUI**
+> J'approuve le texte n°11 portant l'empreinte `e2520b169fa13de1c25e686ae2d2269e580a4595bbf5eed1586c3a72b93bdcde` pour
+> sa mise en œuvre hors ligne.
+> La qualification de tous les codes de retour restants demeure nécessaire avant le premier ordre XM.
+>
+> **V13-e — OUI**
+> Marge non lue pour l'instant, texte n°2 inchangé.
+>
+> **V13-f — OUI**
+> J'autorise la préparation et la sauvegarde chiffrée des branches locales et de l'espace de supervision sur un support
+> indépendant du poste, que je désignerai.
+> Inclure les travaux non commités autorisés, sans secrets, et réaliser un essai de restauration.
+> Cette sauvegarde devient une priorité P0. Aucun transfert cloud ni dépense sans accord distinct.
+>
+> **V13-g — OUI**
+> J'autorise une PR en brouillon ajoutant le contrôle informatif base-is-main, sans affaiblir les cinq contrôles
+> existants. Vérifier son actualisation lorsque la base d'une PR change.
+>
+> **Limites générales**
+> Toutes les autorisations opérationnelles restent distinctes. Aucun ordre XM, aucune observation effective, aucune
+> migration persistante, aucun appel API réel ni aucune dépense n'est autorisé par cette confirmation.
+> Budget d'exécution API : 0 USD.
+> Je conserve exclusivement le pouvoir de fusionner les PR.
+
+Effets constatés (état GitHub du 2026-12-15) : PR n°56 fusionnée à 09:42 UTC (`d321fcc`), PR n°57 actualisée
+(`3883dbb`, même patch-id que `beb88c3`, 5/5) puis fusionnée à 09:54 UTC ; `main` = `8c1ae7b`, CI du push 5/5.
+
+Règle d'application du changement de SHA (préambule V14) : une fusion de `main` sans autre changement est tracée
+(ancien et nouveau SHA, même `git patch-id` ou diff limité à `main`) et revue par Principal avant la sortie du
+brouillon ; tout autre changement est soumis de nouveau.
+
+**Lignes V14-a (confidentialité des cinq tables, code hors ligne) et V14-b (quatrième compte de démo dédié à la
+recette) : non remplies par le propriétaire, donc non autorisées.**
 
 ## Référence historique du n° 8 (rectification)
 

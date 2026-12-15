@@ -1,9 +1,13 @@
 # Propositions : sauvegarde du code non publié, garde contre les fusions empilées, dépôt privé
 
-Statut : **propositions seulement** (prompt V12, P1-5, P1-6 et P2). Rien n'est exécuté, ni la CI ni la visibilité ne
-changent sans accord du propriétaire.
+Statut : propositions du prompt V12 (P1-5, P1-6 et P2), **corrigées le 2026-12-15 selon V13 et V14**.
 
-## 1. Sauvegarde du code non publié (P1-5)
+- § 1 : la sauvegarde est passée en **P0**, autorisée par V13-f, avec **deux archives**. Le support est désigné par le
+  propriétaire.
+- § 2 : le contrôle `base-is-main` est autorisé en PR brouillon par V13-g, selon la spécification du prompt V14 (P1-5).
+- § 3 : le passage en privé reste une étude.
+
+## 1. Sauvegarde du code non publié (P0 depuis V13-f)
 
 ### Constat, 2026-12-15
 
@@ -18,35 +22,34 @@ changent sans accord du propriétaire.
   rançongiciel.
 - Aucun essai de restauration n'a jamais été fait.
 
-### Proposition : bundle git chiffré, sur un support que garde le propriétaire
+### Méthode retenue : deux archives chiffrées, sur un support que garde le propriétaire
 
-Un seul fichier contient toutes les branches (taille actuelle des objets : environ 5 Mo). Rien n'est publié.
+Un `git bundle` ne contient ni les fichiers non commités ni l'espace de supervision. **Ce n'est pas le témoin du n°6.**
 
-1. **Créer** (session de coordination, sur le poste) :
-   `git bundle create traderia-AAAAMMJJTHHMMSSZ.bundle --branches`, puis `git bundle verify` sur le fichier.
-2. **Chiffrer** : le propriétaire tape lui-même la phrase secrète, jamais dans le chat ni dans un fichier. Deux voies
-   sans nouvelle installation :
-   - GnuPG, fourni avec Git pour Windows (2.4.5 sur le poste) : `gpg --symmetric --cipher-algo AES256` ;
-   - ou BitLocker To Go sur le support externe (Windows 10 Pro), le bundle étant écrit dedans en clair.
+1. **Inventaire** (fait le 2026-12-15, en lecture seule) : branches de tous les worktrees, avec leur SHA complet et leur
+   présence ou non sur origin ; worktrees et noms des fichiers non commités ; stashes ; espace de supervision. Les
+   fichiers qui peuvent contenir un secret (configuration de comptes, coffre, `.env`) sont listés par leur nom
+   seulement, et exclus de toute archive.
+2. **Archive n°1, références et objets Git** : `git bundle create … --all`, puis `git bundle verify`, puis chiffrement.
+   Un inventaire des références est pris à la même minute.
+3. **Archive n°2, fichiers** : les fichiers non commités que le propriétaire a retenus sur l'inventaire, et l'espace de
+   supervision ; une archive tar, puis chiffrement.
+4. **Chiffrement** : GnuPG 2.4.5, fourni avec Git pour Windows, en mode symétrique AES-256
+   (`gpg --symmetric --cipher-algo AES256`). Aucune installation. Le propriétaire saisit lui-même la phrase de passe dans
+   l'invite de GnuPG ; elle n'est écrite nulle part. Autre voie possible : BitLocker To Go sur le support.
+5. **Support** : indépendant du poste, désigné et gardé par le propriétaire. Le disque `D:` est interne au poste et ne
+   convient pas. Aucun transfert cloud, aucune dépense.
+6. **Essai de restauration**, qui qualifie la sauvegarde. Dans un dossier jetable :
+   - déchiffrer ;
+   - cloner depuis le bundle et comparer le SHA de chaque branche avec l'inventaire des références : égalité exigée ;
+   - extraire l'archive n°2 et comparer les empreintes SHA-256 des fichiers avec l'inventaire.
+   Le rapport, daté, va dans `06-Recettes-Operationnelles`.
+7. **Rythme proposé** : à chaque fin de série de travaux, et au moins chaque semaine.
 
-   Le fichier en clair est ensuite supprimé du poste, avec l'accord du propriétaire.
-3. **Copier** sur un support amovible que garde le propriétaire. Une seconde copie, dans un autre lieu, est conseillée.
-4. **Essai de restauration**, à chaque sauvegarde, dans un dossier temporaire neuf :
-   - déchiffrer le bundle ;
-   - `git clone` depuis le bundle ;
-   - comparer la liste `refname SHA` à celle du poste : l'égalité est exigée ;
-   - effacer le dossier temporaire.
+**Ce que ces archives ne contiennent pas** : la base PostgreSQL, le coffre, la configuration locale ignorée par git, les
+clés. Ces éléments ont leurs propres procédures. Aucun secret n'entre dans les archives.
 
-   La date et le résultat de l'essai vont dans le compte rendu de la coordination.
-5. **Rythme** proposé : à chaque fin de série de travaux, et au moins chaque semaine.
-
-**Ce que le bundle ne contient pas** : la base PostgreSQL, le coffre, la configuration locale ignorée par git, les clés.
-Ces éléments ont leurs propres procédures ; aucun secret n'entre dans le bundle, puisque le dépôt n'en contient pas
-(gitleaks à chaque publication).
-
-**Accord demandé** (catégorie 2, sécurité) : la méthode de chiffrement, le support, puis chaque exécution.
-
-## 2. Garde contre une nouvelle fusion empilée (P1-6)
+## 2. Garde contre une nouvelle fusion empilée (autorisée par V13-g)
 
 **Incident.** La PR n° 55 visait `lot1/pr-arret-urgence`. Elle y a été fusionnée au lieu de `main` (PR n° 56 de
 réparation).
@@ -57,36 +60,21 @@ Une PR dont la base n'est pas `main` **reste toujours en brouillon**. GitHub ref
 coordination la reclasse sur `main` après la fusion de sa dépendance, puis la sort du brouillon seulement avec 5/5 et
 l'accord du propriétaire. Cette règle est déjà appliquée depuis le 2026-12-15.
 
-### Option technique : contrôle informatif `base-is-main`
+### Contrôle informatif `base-is-main` (spécification V14, P1-5)
 
-Un job supplémentaire, dans un fichier de workflow séparé, déclenché sur `pull_request`. Il échoue si
-`github.base_ref` n'est pas `main` :
+Un job supplémentaire, dans un fichier de workflow séparé (`.github/workflows/base-is-main.yml`), avec
+`permissions: {}` :
 
-```yaml
-name: base-is-main
-on:
-  pull_request:
-    types: [opened, edited, synchronize, reopened, ready_for_review]
-permissions: {}
-jobs:
-  base-is-main:
-    runs-on: ubuntu-latest
-    steps:
-      - name: La PR vise main
-        run: test "${{ github.base_ref }}" = "main"
-```
+- il est **informatif** et non requis ;
+- il se déclenche à l'ouverture, à la réouverture, à chaque push, au changement de base (`edited`) et à la sortie du
+  brouillon (`ready_for_review`), et aussi au passage en brouillon ;
+- il **échoue** si une PR hors brouillon a une base autre que `main` ;
+- une PR brouillon empilée reste permise : il passe, avec un **avertissement visible** (annotation et résumé du job) ;
+- les cinq contrôles requis et l'ensemble de règles `main-protegee` restent inchangés.
 
-- **Il n'affaiblit rien.** Les cinq contrôles requis de `main-protegee` restent requis, inchangés. Ce job ne les remplace
-  pas et n'est pas ajouté aux contrôles requis : il ne bloque rien, il signale. Sur une PR empilée, il affiche une croix
-  rouge visible.
-- Il ne lit aucun secret et ne demande aucune permission (`permissions: {}`). L'événement `pull_request` ne donne pas accès
-  aux secrets pour une PR externe.
-- Limite : rien n'empêche techniquement la fusion d'une PR empilée prête. GitHub n'applique `main-protegee` qu'aux fusions
-  vers `main`, et une fusion vers une autre branche n'est pas protégée. C'est pourquoi la règle du brouillon reste la vraie
-  barrière.
-- Coût : environ une minute Linux par événement de PR.
-
-**Accord demandé** (catégorie 2, CI) pour l'option technique. La règle de processus ne demande rien de plus.
+Limite : rien n'empêche techniquement la fusion d'une PR empilée prête, car GitHub n'applique `main-protegee` qu'aux
+fusions vers `main`. La règle du brouillon reste la vraie barrière ; le contrôle la rend visible. Coût : quelques
+secondes Linux par événement de PR.
 
 ## 3. Passage du dépôt en privé (P2)
 

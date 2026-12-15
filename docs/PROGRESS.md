@@ -1,20 +1,21 @@
 # Avancement du projet
 
 À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-15 vers
-08:00 UTC** (prompt V12 du propriétaire). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est
+10:40 UTC** (prompt V14 du propriétaire). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est
 ici. L'état de chaque chantier est dans `docs/chantiers/etat-chantier-N.md`.
 
-## Où en est-on (2026-12-15)
+## Où en est-on (2026-12-15, V14)
 
 | Élément | État |
 | --- | --- |
-| `main` | `2fd5edc` ; PR n°51 à n°54 fusionnées par le propriétaire, 5/5 contrôles. Tête Alembic `0011`, une seule tête |
-| PR ouvertes | **n°56** (brouillon) : réparation de la n°55, fusionnée par erreur dans `lot1/pr-arret-urgence` (commit `2d84c5a`) au lieu de `main` ; même contenu, arbre `230503cf…` prouvé. **n°57** (brouillon) : mode observation du compte A (texte n°2 avec 2-a), tête `beb88c3`, indépendante de toute autre branche |
-| Décisions | Textes n°1, 2, 3, 4 et 10 approuvés le 2026-12-14 ; n°5, 7, 8 et 9 approuvés sous critères le 2026-12-15 ; n°6 refusé, troisième version soumise (`5bda45e4…`). Détail et empreintes : `docs/reports/2026-12-15-decisions-du-proprietaire.md` |
-| Catégories d'autorisation | Adoptées le 2026-12-15 (V12-c) : 1 courant, 2 sensible (avec SHA), 3 opérations réelles. Aucune n'autorise fusion, appel API, connexion XM ni migration persistante |
+| `main` | `8c1ae7bddb38cf793f52b3d9f90cc99a766694c7` ; PR n°56 (réparation de la n°55, arbre `230503cf…`) fusionnée à 09:42 UTC, PR n°57 (mode observation du compte A) fusionnée à 09:54 UTC, par le propriétaire. CI du push sur `main` : 5/5. Tête Alembic `0011`, une seule tête |
+| PR ouvertes (brouillons) | **n°58** passerelle Anthropic (`b4b38d6`, chantier 3, V13-b : sans connexion fournisseur, sans clé réelle, sans dépense) ; **n°59** droits minimaux de `tia_ui` (`0bd254a`, chantier 4, migration réservée `0012`) ; PR de continuité (cette branche) ; PR du contrôle `base-is-main` (V13-g) |
+| Décisions | n°1, 2, 3, 4 et 10 approuvés le 2026-12-14 ; n°5, 7, 8 et 9 sous critères (V11) ; n°11 approuvé hors ligne (V13-d) ; **n°6 v3 refusé (V13-c), version 4 demandée** ; marge non lue, texte n°2 inchangé (V13-e) ; sauvegarde chiffrée en P0 (V13-f) ; `base-is-main` (V13-g). V14-a et V14-b non remplies : non autorisées. Détail : `docs/reports/2026-12-15-decisions-du-proprietaire.md` |
+| Catégories d'autorisation | Adoptées le 2026-12-15 (V12-c) : 1 courant, 2 sensible (avec SHA), 3 opérations réelles. Aucune n'autorise fusion, appel API, connexion XM ni migration persistante. Changement de SHA (V13-b) : une fusion de `main` seule est tracée (même patch-id) et revue par Principal ; tout autre changement est soumis de nouveau |
 | Univers | EURUSD d'abord ; US500 sous conditions ; or exclu pour A, B et C. A déterministe ; B et C en développement et simulation seulement |
-| PostgreSQL du poste | `traderia-pg16` (127.0.0.1:5434), `traderia_dev` en `0009` ; `0010` et `0011` fusionnées, **non appliquées**. Horloge de WSL2 non qualifiée : aucune suite PostgreSQL locale ; la CI GitHub est la preuve PostgreSQL. Étude : `docs/reports/2026-12-15-etude-horloge-postgresql.md` |
-| Sauvegarde du code | Branches locales **non sauvegardées hors du poste** ; proposition : `docs/reports/2026-12-15-propositions-sauvegarde-ci-visibilite.md` |
+| PostgreSQL du poste | `traderia-pg16` (127.0.0.1:5434), `traderia_dev` en `0009` (déclaré) ; `0010` et `0011` fusionnées, **non appliquées**. Horloge de WSL2 non qualifiée : aucune suite PostgreSQL locale ; la CI GitHub est la preuve PostgreSQL. Étude : `docs/reports/2026-12-15-etude-horloge-postgresql.md` |
+| Sauvegarde du code | **P0.** Inventaire en lecture seule fait le 2026-12-15 (136 branches locales, 79 sans copie sur origin). Deux archives chiffrées à faire sur le support que le propriétaire désignera, puis essai de restauration. Aucune archive hors du poste à ce jour |
+| Observation du compte A | Code sur `main` ; **non exécutée**. Feu vert distinct (catégorie 3) à demander, après traitement de la fenêtre de lancement de `initialize()` |
 | Budget d'exécution API | 0 USD. Réel verrouillé (ADR 0006). Aucun ordre, aucune connexion XM |
 
 ## Avancement par fonctionnalité
@@ -28,20 +29,23 @@ ici. L'état de chaque chantier est dans `docs/chantiers/etat-chantier-N.md`.
 | Collecte et séparation des données (1.5) | Intégrée | `main` |
 | Risk Engine, Compliance Engine, commandes signées (1.6 parties 1 et 2) | Intégrée | `main` |
 | Arrêt d'urgence | Intégrée | `main` (PR n°54) |
-| Gardien MQL5, passerelle à envoi unique, sorties dues (1.7.1, 1.7.2, 1.8) | Développée | PR n°56 ; gardien non chargeable avant le n°10 et AC1-25 ; passerelle non branchable avant 1.7.3 |
-| Mode observation du compte A | Développée | PR n°57 ; première lecture sur feu vert distinct |
+| Gardien MQL5, passerelle à envoi unique, sorties dues (1.7.1, 1.7.2, 1.8) | Intégrée | `main` (PR n°56) ; gardien non chargeable avant le n°10 et AC1-25 ; passerelle non branchable avant 1.7.3 |
+| Mode observation du compte A | Intégrée | `main` (PR n°57) ; première lecture sur feu vert distinct (catégorie 3), non exécutée |
 | Journal durable des commandes (1.7.3) | Conçue | Prérequis de tout branchement |
 | Limites d'entrée signées (n°1), gestion 0039 (n°3), politique de débits v2 (n°4 et n°10) | Développée | `lot1/prix-limite`, `lot1/gestion-0039`, `lot1/politique-debits-v2`, locales |
 | Registre, préparation d'envoi, contextes, service de contrôle | Développée | quatre branches empilées du chantier 1, locales |
-| Codes de retour qui ne prouvent pas l'absence d'exécution | Conçue (constat) | `lot1/constat-codes-retour` ; texte à soumettre |
-| Laboratoire : registre, preuves, backtest (2.1 à 2.5) | Intégrée | `main` ; corrections 2.5 et garde : publication autorisée après la n°56 |
+| Codes de retour qui ne prouvent pas l'absence d'exécution (n°11) | Conçue | texte approuvé hors ligne (V13-d) ; code à faire, chantier 1 ; qualification de tous les codes restants avant le premier ordre XM |
+| Laboratoire : registre, preuves, backtest (2.1 à 2.5) | Intégrée | `main` ; corrections 2.5 (`f2fc220`) : publication en brouillon autorisée ; garde du budget de variantes (`fa11ae6`) : migration au rang suivant (`0013` réservé) |
 | Laboratoire : familles, qualité des données, version du moteur, expositions | Développée | branches `lot2/*`, locales |
 | Passerelle de modèles, budgets d'IA (`0008`) | Intégrée | `main` |
-| Passerelle Anthropic | Développée | `lot3/passerelle-anthropic`, locale |
-| Autorisation de dépense d'IA, premier mode (n°7) | Conçue | mise en œuvre hors ligne autorisée, chantier 3 |
+| Passerelle Anthropic | Développée | PR n°58 (brouillon) ; sans connexion fournisseur, sans clé réelle, sans dépense |
+| Autorisation de dépense d'IA, premier mode (n°7) | Développée | pile locale du chantier 3 (`3af69bd`, `81db590`) ; migration et version de `SignedEnvelope` non réservées ; dépend de la n°58 |
 | Sources en quarantaine (`0011`) | Intégrée | `main` ; non appliquée |
 | Interface : lecture locale (4.1, 4.2) | Intégrée | `main` |
-| Droits minimaux de `tia_ui` | Développée | chantier 4, à présenter |
+| Droits minimaux de `tia_ui` | Développée | PR n°59 (brouillon), migration réservée `0012` |
+| Confidentialité des cinq tables de comptes | Conçue | texte du chantier 4 ; code attendant V14-a |
+| Blocage durable des pertes (n°6) | Conçue | v3 refusée ; v4 en rédaction, chantier 1 |
+| Sauvegarde chiffrée hors du poste | Conçue | inventaire fait ; archives et restauration à faire (V13-f) |
 | Trader A, B, C | Conçue | aucune stratégie qualifiée |
 
 ## Jalons (historique, état au 2026-12-08 sauf mention)

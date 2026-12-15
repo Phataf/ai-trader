@@ -1,5 +1,15 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-15, décisions V13 et V14
+
+- PR n°56 (réparation de la n°55) et n°57 (mode observation du compte A) fusionnées par le propriétaire ; `main` =
+  `8c1ae7b`, tête Alembic `0011`.
+- Confirmation V13 consignée mot pour mot ; n°6 v3 refusé (v4 demandée) ; n°11 approuvé hors ligne ; sauvegarde
+  chiffrée en P0 ; contrôle `base-is-main` autorisé en brouillon.
+- Registre des réservations de migrations et de versions de `SignedEnvelope` (`COORDINATION.md` § 4) : `0012` réservé
+  aux droits de `tia_ui`.
+- Proposition de sauvegarde corrigée : deux archives chiffrées et essai de restauration.
+
 ## [Non publié] — 2026-12-15, décisions V11 et V12
 
 - PR n°51 à n°54 fusionnées par le propriétaire (`main` = `2fd5edc`, tête Alembic `0011`).
