@@ -148,6 +148,15 @@ class Timeout:
 
 
 @dataclass(frozen=True, slots=True)
+class RefusalAfterExecution:
+    """Refus accompagné d'une exécution (texte n° 11) : le serveur exécute la demande, puis répond ce code. Sert à
+    prouver hors ligne qu'un code ambigu n'est jamais pris pour un refus certain. Ne prouve rien sur XM."""
+
+    retcode: int
+    comment: str = "scripted"
+
+
+@dataclass(frozen=True, slots=True)
 class DisconnectBeforeSend:
     """Le terminal est perdu, et cela est constaté avant tout appel : rien n'est transmis,
     ``BrokerDisconnectedError`` (seul cas où « rien transmis » est certain)."""
@@ -170,6 +179,7 @@ SendStep = (
     | Timeout
     | DisconnectBeforeSend
     | DisconnectDuringSend
+    | RefusalAfterExecution
 )
 
 
@@ -308,6 +318,7 @@ class _Plan:
     lose_response: bool = False
     timeout: Timeout | None = None
     during: DisconnectDuringSend | None = None
+    after: RefusalAfterExecution | None = None
 
 
 class _Refusal(Exception):  # noqa: N818 - signal interne, jamais propagé hors du faux terminal
@@ -678,6 +689,8 @@ class FakeBroker:
             raise BrokerOutcomeUnknownError("réponse perdue après transmission")
         if plan.timeout is not None:
             return self._result(TradeRetcode.TIMEOUT, "Request timed out", plan)
+        if plan.after is not None:
+            return self._result(plan.after.retcode, plan.after.comment, plan)
         return result
 
     # ------------------------------------------------------------------------------------------------ validation
@@ -1325,6 +1338,8 @@ class FakeBroker:
                     plan.timeout = step
                 case DisconnectDuringSend():
                     plan.during = step
+                case RefusalAfterExecution():
+                    plan.after = step
         return plan
 
     def _result(
