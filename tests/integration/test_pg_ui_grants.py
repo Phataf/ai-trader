@@ -33,7 +33,15 @@ from traderia.api.schemas import Availability, ChainState
 from traderia.api.views import Assembler
 from traderia.control.registry import mandate_registry
 from traderia.core.contracts.base import ContractModel
-from traderia.core.contracts.enums import DataOrigin, DealEntry, DealKind, DealReason, ExecutionOrigin, TradingMode
+from traderia.core.contracts.enums import (
+    XM_ORIGINS,
+    DataOrigin,
+    DealEntry,
+    DealKind,
+    DealReason,
+    ExecutionOrigin,
+    TradingMode,
+)
 from traderia.core.contracts.journal import DealRecord
 from traderia.core.ports import FixedClock
 from traderia.core.provenance import EnvironmentKind
@@ -41,7 +49,7 @@ from traderia.core.signing import seal
 from traderia.storage.chained_log import GENESIS, record_hash
 from traderia.storage.db import migrate
 from traderia.storage.db import roles as r
-from traderia.storage.db.environment import check_startup
+from traderia.storage.db.environment import EnvironmentStartupRefusedError, check_startup
 from traderia.storage.db.records import ContractStore
 from traderia.storage.db.streams import PgChainedStream
 
@@ -494,6 +502,108 @@ def test_an_append_during_the_read_is_never_a_broken_chain(pg_db: PgTestDatabase
             event.remove(ui, "after_cursor_execute", append_between)
         assert appended == [1]
         assert seen == [(ChainState.VERIFIED, 1), (ChainState.VERIFIED, 2)]
+
+
+# Un service démarre seulement sur le couple (provenance du port, type de base) admis par ``environment_refusal`` :
+# l'API lance ``SIMULATED`` (``--simulation``) ou la provenance de démo XM, jamais le réel (``plan_serve``). Les
+# provenances XM sont nommées par ``XM_ORIGINS`` : l'étiquette de démo reste dans sa liste fermée (ADR 0034 § 5).
+STARTUP_ACCEPTED = {
+    EnvironmentKind.SIMULATION: frozenset({DataOrigin.SIMULATED}),
+    EnvironmentKind.OPERATIONAL: XM_ORIGINS,
+}
+
+
+@pytest.mark.parametrize("kind", list(EnvironmentKind))
+def test_the_api_tells_simulation_from_operational_with_two_columns_only(
+    pg_db: PgTestDatabase, kind: EnvironmentKind
+) -> None:
+    """Le type de base se lit par ``kind`` et ``declared_at`` seulement : ni fonction, ni autre colonne, ni écriture."""
+    with pg_db.child(kind=kind) as base:
+        ui = base.as_role(r.UI_ROLE)
+        with ui.connect() as connection:
+            row = connection.execute(text("SELECT kind, declared_at FROM tia.environment")).one()
+        assert row.kind == kind.value
+        assert row.declared_at is not None
+        for origin in DataOrigin:
+            if origin in STARTUP_ACCEPTED[kind]:
+                assert check_startup(ui, origin) is kind
+            else:
+                with pytest.raises(EnvironmentStartupRefusedError):
+                    check_startup(ui, origin)
+        view = Assembler(
+            api_read.PgReadRepository(ui), FixedClock(NOW), lambda: DeclaredAccounts(Availability.NOT_DEPLOYED)
+        ).environment()
+        assert view.environment.availability is Availability.AVAILABLE
+        assert view.environment.kind is kind
+        assert view.environment.declared_at == row.declared_at
+        # Base OPERATIONAL : la provenance attendue est XM et jamais le réel ; base SIMULATION : SIMULATED.
+        assert view.environment.expected_data_origin in STARTUP_ACCEPTED[kind] - {DataOrigin.XM_REAL}
+        assert len(STARTUP_ACCEPTED[kind] - {DataOrigin.XM_REAL}) == 1
+        for sql in (
+            "SELECT singleton FROM tia.environment",
+            "SELECT * FROM tia.environment",
+            "SELECT tia.environment_kind()",
+            "UPDATE tia.environment SET declared_at = now()",
+            "DELETE FROM tia.environment",
+            "INSERT INTO tia.environment (kind) VALUES ('SIMULATION')",
+        ):
+            assert refusal(ui, sql) == "42501", sql
+
+
+VIEW_WRITES = (
+    "INSERT INTO tia.{view} DEFAULT VALUES",
+    "UPDATE tia.{view} SET {column} = {column}",
+    "DELETE FROM tia.{view}",
+)
+# 42501 : droit refusé ; 0A000 : vue non modifiable d'elle-même (agrégat, expression), refusée avant le droit.
+VIEW_WRITE_REFUSALS = {"42501", "0A000"}
+
+
+@pytest.mark.parametrize("view", sorted(r.UI_VIEW_COLUMNS))
+@pytest.mark.parametrize("write", VIEW_WRITES)
+def test_no_view_can_be_written_by_the_ui(db: PgTestDatabase, view: str, write: str) -> None:
+    """Écriture refusée par chaque vue, et aucun droit d'écriture sur la vue, quelle que soit sa forme."""
+    ui = db.as_role(r.UI_ROLE)
+    sql = write.format(view=view, column=r.UI_VIEW_COLUMNS[view][0])
+    assert refusal(ui, sql) in VIEW_WRITE_REFUSALS
+    with ui.connect() as connection:
+        held = connection.execute(
+            text(
+                "SELECT has_table_privilege(current_user, :v, 'INSERT, UPDATE, DELETE, TRUNCATE') "
+                "OR has_any_column_privilege(current_user, :v, 'INSERT, UPDATE')"
+            ),
+            {"v": f"tia.{view}"},
+        ).scalar_one()
+    assert held is False
+
+
+@pytest.mark.parametrize("view", sorted(r.UI_VIEW_COLUMNS))
+def test_a_view_postgresql_could_write_is_closed_by_the_right_itself(db: PgTestDatabase, view: str) -> None:
+    """Une vue simple est modifiable d'elle-même en PostgreSQL : là, c'est le droit refusé (42501) qui arrête."""
+    with db.engine.connect() as connection:
+        updatable = connection.execute(
+            text("SELECT is_updatable FROM information_schema.views WHERE table_schema = 'tia' AND table_name = :v"),
+            {"v": view},
+        ).scalar_one()
+    expected = "42501" if updatable == "YES" else "0A000"
+    assert refusal(db.as_role(r.UI_ROLE), f"DELETE FROM tia.{view}") == expected  # noqa: S608 - constante
+
+
+@pytest.mark.parametrize("table", r.UI_IDENTITY_TABLES)
+def test_the_identity_tables_behind_the_views_are_closed_column_by_column(db: PgTestDatabase, table: str) -> None:
+    """Chaque colonne d'une table d'identité est refusée à ``tia_ui``, une à une, même celles que la vue expose."""
+    with db.engine.connect() as connection:
+        columns = connection.execute(
+            text(
+                "SELECT attname FROM pg_attribute WHERE attrelid = to_regclass(:t) AND attnum > 0 AND NOT attisdropped"
+            ),
+            {"t": f"tia.{table}"},
+        ).scalars()
+        names = sorted(str(name) for name in columns)
+    assert names
+    ui = db.as_role(r.UI_ROLE)
+    for column in names:
+        assert refusal(ui, f'SELECT "{column}" FROM tia.{table}') == "42501", column  # noqa: S608 - catalogue
 
 
 # --- 6. migration ---------------------------------------------------------------------------------------------------
