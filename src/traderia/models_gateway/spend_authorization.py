@@ -1,6 +1,8 @@
-"""Autorisation de dépense d'IA signée, premier mode (ADR 0041 révisée, décision n°7 du propriétaire), étape N7-1.
+"""Autorisation de dépense d'IA signée, premier mode (ADR 0041 révisée, décision n°7 du propriétaire) : contenu signé,
+révocation, ports. Le contrôle avant chaque appel payant est dans ``spend_gate`` ; le registre, le témoin et l'identité
+de l'installation dans ``spend_register`` (N7-2).
 
-Contenu signé et contrôle **avant chaque appel payant**, sans mémoire d'un résultat précédent :
+Règles du contrôle, sans mémoire d'un résultat précédent :
 
 - le fichier d'autorisation est relu à chaque appel ; absent, illisible, non signé ou nul, il coupe ;
 - la signature est vérifiée par un port injecté. Le vérificateur de l'enveloppe signée vient avec le contrat (N7-3) ;
@@ -11,9 +13,7 @@ Contenu signé et contrôle **avant chaque appel payant**, sans mémoire d'un r�
 - une horloge qui recule coupe ; un document signé dans le futur est refusé ;
 - chaque appel consomme une seule enveloppe (traders, laboratoire, commun) : une enveloppe nulle ferme ses rôles.
 
-Pas encore ici (N7-2) : registre en ajout seul, anti-rejeu par séquence, première autorisation de 7 jours au plus,
-révocations, témoin hors du poste et arrêt à 26 h, cache du contrôle complet de 15 minutes. Jusque-là, le contrôle
-complet est refait à chaque appel. Les montants réservés restent bornés par les plafonds du grand livre.
+Les montants réservés restent bornés par les plafonds du grand livre.
 
 Aucun plafond du fournisseur n'est vérifié ici : le document porte l'**attestation** du propriétaire qu'il les a vus
 bloquer, sur l'organisation et sur l'espace de travail, avec la recharge automatique coupée.
@@ -21,10 +21,8 @@ bloquer, sur l'organisation et sur l'espace de travail, avec la recharge automat
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 from typing import Annotated, Final, Literal, Protocol
 from uuid import UUID
 
@@ -32,15 +30,15 @@ from pydantic import Field, model_validator
 
 from traderia.config.loading import ConfigError
 from traderia.core.contracts.base import ContractModel, NonNegativeDecimal, Sha256Hex, ShortText, UtcDatetime
-from traderia.core.ports import Clock
 
 from .budget import BudgetScope
-from .envelopes import Envelope, EnvelopeError, check_scope
+from .envelopes import Envelope
 
 MAX_VALIDITY: Final = timedelta(days=30)
 CAPS_SEEN_WITHIN: Final = timedelta(days=7)  # relevé des plafonds et de la recharge, avant la signature
 REFUSAL_SEEN_WITHIN: Final = timedelta(days=90)  # refus réellement constaté chez le fournisseur
 SPEND_KEY_PREFIX: Final = "aispend-"
+OWNER_KEY_PREFIX: Final = "owner-"
 
 CapLevel = Literal["ORGANIZATION", "WORKSPACE"]
 Month = Annotated[str, Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")]
@@ -131,6 +129,22 @@ def _recent(day: date | None, reference: date, window: timedelta) -> bool:
     return day is not None and reference - window <= day <= reference
 
 
+class SpendRevocationPayload(ContractModel):
+    """Révocation signée par une clé ``owner-*`` : un document précis ou une clé ``aispend-*`` entière. Définitive."""
+
+    document_id: UUID
+    issued_at: UtcDatetime
+    revoked_document_id: UUID | None = None
+    revoked_key_id: Annotated[str, Field(pattern=r"^aispend-[a-z0-9\-]{2,36}$")] | None = None
+    reason: ShortText = ""
+
+    @model_validator(mode="after")
+    def _one_target(self) -> SpendRevocationPayload:
+        if (self.revoked_document_id is None) == (self.revoked_key_id is None):
+            raise ValueError("une révocation vise un document ou une clé, pas les deux ni aucun")
+        return self
+
+
 class SpendRefusedError(Exception):
     """Dépense payante refusée. Le motif ne cite ni contenu signé, ni clé, ni chemin du coffre."""
 
@@ -141,9 +155,19 @@ class VerifiedAuthorization:
     payload: SpendAuthorizationPayload
 
 
+@dataclass(frozen=True, slots=True)
+class VerifiedRevocation:
+    key_id: str
+    payload: SpendRevocationPayload
+
+
 class AuthorizationVerifier(Protocol):
     def verify(self, raw: bytes) -> VerifiedAuthorization:
         """Vérifie la signature et le contenu, ou lève ``SpendRefusedError``. Ne garde rien d'un appel à l'autre."""
+        ...
+
+    def verify_revocation(self, raw: bytes) -> VerifiedRevocation:
+        """Idem pour une révocation ; seule une clé ``owner-*`` révoque."""
         ...
 
 
@@ -173,66 +197,3 @@ class SpendExpectations:
     def __post_init__(self) -> None:
         if not 1 <= self.max_validity_calendar_days <= MAX_VALIDITY.days:
             raise ConfigError("durée maximale d'une autorisation : de 1 à 30 jours")
-
-
-class SignedSpendGate:
-    def __init__(
-        self,
-        *,
-        authorization_path: Path,
-        policy_path: Path,
-        verifier: AuthorizationVerifier,
-        clock: Clock,
-        expected: SpendExpectations,
-    ) -> None:
-        self._authorization = authorization_path
-        self._policy = policy_path
-        self._verifier = verifier
-        self._clock = clock
-        self._expected = expected
-        self._latest: datetime | None = None  # en mémoire seulement ; le plancher durable vient avec N7-2
-
-    def admit(self, scope: BudgetScope) -> str | None:
-        try:
-            self._check(scope)
-        except SpendRefusedError as exc:
-            return str(exc)
-        return None
-
-    def _check(self, scope: BudgetScope) -> None:
-        now = self._clock.now()
-        if self._latest is not None and now < self._latest:
-            raise SpendRefusedError("horloge reculée : IA payante refusée")
-        self._latest = now
-        verified = self._verifier.verify(_read(self._authorization, "fichier d'autorisation"))
-        if not verified.key_id.startswith(SPEND_KEY_PREFIX):
-            raise SpendRefusedError("seule une clé de dépense peut autoriser")
-        document, expected = verified.payload, self._expected
-        if document.daily_usd <= 0:
-            raise SpendRefusedError("autorisation nulle : IA payante coupée")
-        # Défense en profondeur, hors de portée d'un test : le contenu signé exige déjà ``issued_at <= valid_from`` et
-        # ``valid_until <= month_end(valid_from)``. Ces deux contrôles ne tiendraient seuls que si cette règle cédait.
-        if document.issued_at > now:
-            raise SpendRefusedError("autorisation signée dans le futur")
-        if not document.valid_from <= now < min(document.valid_until, month_end(document.valid_from)):
-            raise SpendRefusedError("hors de la période autorisée")
-        if document.valid_until - document.issued_at > timedelta(days=expected.max_validity_calendar_days):
-            raise SpendRefusedError("période plus longue que la durée configurée")
-        targets = (document.deployment_id, document.gateway_ref, document.base_role)
-        if targets != (expected.deployment_id, expected.gateway_ref, expected.base_role):
-            raise SpendRefusedError("autorisation d'une autre installation, passerelle ou rôle de base")
-        if hashlib.sha256(_read(self._policy, "politique de budgets")).hexdigest() != document.policy_sha256:
-            raise SpendRefusedError("politique de budgets différente de celle signée")
-        try:
-            envelope = check_scope(scope)
-        except EnvelopeError as exc:
-            raise SpendRefusedError(str(exc)) from None
-        if document.envelopes.amount(envelope) <= 0:
-            raise SpendRefusedError(f"enveloppe {envelope} nulle")
-
-
-def _read(path: Path, what: str) -> bytes:
-    try:
-        return path.read_bytes()
-    except OSError:
-        raise SpendRefusedError(f"{what} absent ou illisible : IA payante refusée") from None

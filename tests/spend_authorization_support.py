@@ -19,10 +19,14 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from pydantic import ValidationError
 
+from traderia.core.contracts.base import ContractModel
+from traderia.core.ids import uuid7
 from traderia.models_gateway.spend_authorization import (
     SpendAuthorizationPayload,
     SpendRefusedError,
+    SpendRevocationPayload,
     VerifiedAuthorization,
+    VerifiedRevocation,
 )
 
 ISSUED = datetime(2027, 3, 10, 8, 0, tzinfo=UTC)
@@ -73,11 +77,22 @@ class EphemeralSigner:
         return self.private.public_key()
 
     def sign(self, fields: Mapping[str, Any], *, key_id: str | None = None) -> bytes:
-        content = SpendAuthorizationPayload.model_validate(fields).model_dump(mode="json")
+        return self._sign(SpendAuthorizationPayload, fields, key_id)
+
+    def sign_revocation(self, fields: Mapping[str, Any], *, key_id: str | None = None) -> bytes:
+        return self._sign(SpendRevocationPayload, fields, key_id)
+
+    def _sign(self, model: type[ContractModel], fields: Mapping[str, Any], key_id: str | None) -> bytes:
+        content = model.model_validate(fields).model_dump(mode="json")
         canonical = json.dumps(content, sort_keys=True, separators=(",", ":")).encode()
         signature = base64.b64encode(self.private.sign(canonical)).decode()
         envelope = {"key_id": key_id or self.key_id, "payload": content, "signature": signature}
         return json.dumps(envelope).encode()
+
+
+def revocation(issued_at: datetime, **target: Any) -> dict[str, Any]:
+    """Révocation d'un document (``revoked_document_id``) ou d'une clé (``revoked_key_id``)."""
+    return {"document_id": uuid7(), "issued_at": issued_at, "reason": "essai"} | target
 
 
 class EphemeralVerifier:
@@ -87,13 +102,26 @@ class EphemeralVerifier:
         self._keys = dict(keys)
 
     def verify(self, raw: bytes) -> VerifiedAuthorization:
+        key_id, content = self._open(raw)
+        try:
+            return VerifiedAuthorization(key_id=key_id, payload=SpendAuthorizationPayload.model_validate(content))
+        except ValidationError:
+            raise SpendRefusedError("autorisation non valable") from None
+
+    def verify_revocation(self, raw: bytes) -> VerifiedRevocation:
+        key_id, content = self._open(raw)
+        try:
+            return VerifiedRevocation(key_id=key_id, payload=SpendRevocationPayload.model_validate(content))
+        except ValidationError:
+            raise SpendRefusedError("révocation non valable") from None
+
+    def _open(self, raw: bytes) -> tuple[str, Any]:
         try:
             envelope = json.loads(raw)
             key = self._keys[envelope["key_id"]]
             content = envelope["payload"]
             canonical = json.dumps(content, sort_keys=True, separators=(",", ":")).encode()
             key.verify(base64.b64decode(envelope["signature"]), canonical)
-            document = SpendAuthorizationPayload.model_validate(content)
-        except (ValueError, KeyError, TypeError, InvalidSignature, ValidationError):
-            raise SpendRefusedError("autorisation non signée, illisible ou non valable") from None
-        return VerifiedAuthorization(key_id=envelope["key_id"], payload=document)
+        except (ValueError, KeyError, TypeError, InvalidSignature):
+            raise SpendRefusedError("document non signé ou illisible") from None
+        return str(envelope["key_id"]), content

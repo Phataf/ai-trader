@@ -1,6 +1,7 @@
 """ADR 0041 révisée, premier mode, étape N7-1 : contenu signé de l'autorisation et contrôle avant chaque appel payant.
 
-Clés éphémères seulement. Aucun appel, aucune clé réelle, aucun fichier dans ``config/``.
+Le registre et le témoin (N7-2) sont ici réduits à une liste tenue par l'essai, publiée à chaque écriture : ils ont
+leurs propres tests. Clés éphémères seulement. Aucun appel, aucune clé réelle, aucun fichier dans ``config/``.
 """
 
 from __future__ import annotations
@@ -27,14 +28,23 @@ from tests.spend_authorization_support import (
 )
 from tests.unit.test_models_gateway import ONE_ATTEMPT, Harness, entry, request
 from traderia.config.loading import ConfigError
+from traderia.core.ids import uuid7
 from traderia.core.ports import FixedClock
 from traderia.models_gateway.budget import BudgetScope
 from traderia.models_gateway.spend_authorization import (
     CLOSED_SPEND_GATE,
-    SignedSpendGate,
     SpendAuthorizationPayload,
     SpendExpectations,
+    SpendRefusedError,
     month_end,
+)
+from traderia.models_gateway.spend_gate import SignedSpendGate
+from traderia.models_gateway.spend_register import (
+    CheckedIdentity,
+    IdentityRow,
+    InMemoryWitness,
+    RegisterEntry,
+    authorization_entry,
 )
 
 pytestmark = pytest.mark.unit
@@ -171,33 +181,68 @@ def test_a_zero_authorization_needs_no_cap_statement() -> None:
 # --- contrôle avant chaque appel -----------------------------------------------------------------------------------
 
 
+class ListRegister:
+    def __init__(self, entries: list[RegisterEntry]) -> None:
+        self._entries = entries
+
+    def entries(self) -> tuple[RegisterEntry, ...]:
+        return tuple(self._entries)
+
+
 class World:
-    """Fichiers, horloge, clés et gardien d'un essai."""
+    """Fichiers, horloge, clés et gardien d'un essai. Chaque document écrit est inscrit et publié, sans les règles du
+    registre, pour que chaque contrôle du gardien reste atteignable seul."""
 
     def __init__(self, tmp: Path, **expect: Any) -> None:
         self.policy = tmp / "budget.yaml"
         self.policy.write_text("policy_version: 1\n", encoding="utf-8")
         self.file = tmp / "authorization.json"
-        self.clock = SettableClock(ISSUED + timedelta(hours=1))
+        self.clock = SettableClock(ISSUED)
         self.signer = EphemeralSigner()
         self.owner = EphemeralSigner("owner-2026")  # connue du vérificateur, mais pas une clé de dépense
-        verifier = EphemeralVerifier({"aispend-2027-03": self.signer.public, "owner-2026": self.owner.public})
+        self.verifier = EphemeralVerifier({"aispend-2027-03": self.signer.public, "owner-2026": self.owner.public})
+        self.entries: list[RegisterEntry] = []
+        self.witness = InMemoryWitness(DEPLOYMENT)
+        identity = CheckedIdentity(
+            rows=[IdentityRow(DEPLOYMENT, "pg-a", 16384)],
+            host_deployment_id=DEPLOYMENT,
+            live_server_id="pg-a",
+            live_oid=16384,
+        )
         fields: dict[str, Any] = {"deployment_id": DEPLOYMENT, "gateway_ref": GATEWAY, "base_role": BASE_ROLE}
         self.gate = SignedSpendGate(
             authorization_path=self.file,
             policy_path=self.policy,
-            verifier=verifier,
+            verifier=self.verifier,
+            register=ListRegister(self.entries),
+            witness=self.witness,
+            identity=identity,
             clock=self.clock,
             expected=SpendExpectations(**(fields | expect)),
         )
+        self._sequence = 0
         self.write()
+
+    def at(self, instant: datetime) -> None:
+        """Avance l'horloge, et le témoin est republié à cet instant."""
+        self.clock.set(instant)
+        self.witness.publish(self.entries, at=instant)
 
     @property
     def policy_sha256(self) -> str:
         return hashlib.sha256(self.policy.read_bytes()).hexdigest()
 
     def write(self, *, signer: EphemeralSigner | None = None, **over: Any) -> None:
-        self.file.write_bytes((signer or self.signer).sign(payload(self.policy_sha256, **over)))
+        self._sequence += 1
+        fields = {"document_id": uuid7(), "sequence": self._sequence} | over
+        raw = (signer or self.signer).sign(payload(self.policy_sha256, **fields))
+        self.file.write_bytes(raw)
+        try:
+            verified = self.verifier.verify(raw)
+        except SpendRefusedError:
+            return  # signature étrangère : rien à inscrire, le gardien la refuse lui-même
+        self.entries.append(authorization_entry(raw, verified, received_at=self.clock.now()))
+        self.witness.publish(self.entries, at=self.clock.now())
 
     def admit(self, role: str = "TRADE_DECISION", **scope: Any) -> str | None:
         return self.gate.admit(BudgetScope(day=self.clock.now().date(), role=role, **scope))
@@ -247,11 +292,10 @@ def test_a_zero_signed_authorization_cuts(world: World) -> None:
 
 
 def test_the_window_is_half_open(world: World) -> None:
-    world.clock.set(ISSUED)
     assert world.admit() is None
-    world.clock.set(ISSUED + timedelta(days=7) - SECOND)
+    world.at(ISSUED + timedelta(days=7) - SECOND)
     assert world.admit() is None
-    world.clock.set(ISSUED + timedelta(days=7))
+    world.at(ISSUED + timedelta(days=7))
     assert world.admit() is not None
 
 
@@ -272,6 +316,7 @@ def test_a_clock_that_steps_back_cuts_until_it_catches_up(world: World) -> None:
 def test_the_last_second_of_the_month_is_admitted_and_the_first_of_the_next_is_not(world: World) -> None:
     issued = datetime(2027, 3, 25, tzinfo=UTC)
     seen = issued.date()
+    world.at(datetime(2027, 3, 31, 23, 59, 59, tzinfo=UTC))
     world.write(
         issued_at=issued,
         valid_from=issued,
@@ -279,9 +324,8 @@ def test_the_last_second_of_the_month_is_admitted_and_the_first_of_the_next_is_n
         auto_reload_seen_on=seen,
         provider_caps=[cap("ORGANIZATION", "10", seen), cap("WORKSPACE", "8", seen)],
     )
-    world.clock.set(datetime(2027, 3, 31, 23, 59, 59, tzinfo=UTC))
     assert world.admit() is None
-    world.clock.set(datetime(2027, 4, 1, tzinfo=UTC))
+    world.at(datetime(2027, 4, 1, tzinfo=UTC))
     assert world.admit() is not None
 
 
