@@ -264,3 +264,44 @@ Lecture appliquée (superviseur, reprise par la coordination) :
 « Hors ligne » : code et tests sur une branche locale ; toute publication sur GitHub reste soumise à un accord distinct,
 sauf ce que V17-f et D4 prévoient déjà. Rien de cela n'autorise une fusion, une observation, un ordre, une migration
 persistante, un appel API réel ni une dépense. Budget d'exécution API : 0 USD.
+
+## Confirmation du propriétaire — 2026-12-15 à 20:40 UTC (extraits qui font foi, mot pour mot)
+
+Le texte intégral (contre-expertise et confirmation, quatorze points) est consigné hors du dépôt, dans l'espace de
+supervision (`03-Arbitrages\2026-12-15\0-decisions-consignees-v3.md`). Les décisions qu'il contient sont reproduites
+ci-dessous mot pour mot.
+
+> D11 : OUI — OPTION A. J'autorise une première observation supervisée de mon compte de démo A selon la demande v2
+> portant le SHA-256 : 47938d7f1cd204c2366950c50942d0db1290dfe7649c591ae91e1b3618ae3c44 Code autorisé :
+> ec998c4ef9e6361658de233df245fa9fccdd8a54 Je souhaite conserver mon accès principal XM. Je ne souhaite pas créer ni
+> utiliser un nouvel accès investisseur. J'accepte explicitement, pour cette observation ponctuelle, que les droits de
+> négociation du compte soient présents et rapportés, conformément à l'option A. Cela ne constitue en aucun cas une
+> autorisation de trading. Le connecteur doit rester limité à la lecture.
+
+> D12 : OUI. J'autorise l'intégration du complément de preuve c17806b194eae512bda043aa7a70626d6aaa8db0. Puisque la PR
+> #59 est déjà fusionnée, vérifier d'abord si ce complément figure dans main. Dans le cas contraire, préparer une PR
+> indépendante et ciblée.
+
+> D13 et D13-b : OUI. J'autorise la conservation additive des quatre commits identifiés, exclusivement en local. Le
+> nombre attendu est de 114 références de conservation, sous réserve de l'inventaire actualisé. Maintenir gc.auto 0 et
+> le moratoire sur les suppressions jusqu'à la sauvegarde indépendante et à la restauration éprouvée. Ne pousser aucune
+> référence de conservation sur GitHub.
+
+> D14 : OUI. J'autorise la création, l'utilisation, l'arrêt et la suppression du seul conteneur jetable
+> tia-pg-structure, sur le port local 5445.
+
+> [D9] Je suis favorable à la v5.1 et à son addendum 1 portant le SHA-256 :
+> 589c21a7acb14b575f93d486c400f1140acb2545c674ba90fc4d7ec9bed5750f Avant l'approbation normative définitive du code
+> concerné, préparer uniquement un erratum ciblé […]
+
+> Budget API : 0 USD. Le réel reste verrouillé. Aucun ordre XM n'est autorisé par cette confirmation. Je conserve
+> exclusivement le pouvoir de décision, d'autorisation et de fusion.
+
+| Ligne | Effet |
+| --- | --- |
+| D11 | Accordée, option A : une exécution supervisée, lancée par le propriétaire, au code `ec998c4`, 5 minutes au plus ; pas une autorisation de trading ; ne vaut ni pour B et C, ni pour la collecte continue, ni pour le trading automatique |
+| D12 | Accordée ; `c17806b` absent de `main` : PR ciblée (tests seuls) |
+| D13, D13-b | Accordées ; 114 références locales de conservation, posées le 2026-12-15 à 21:15 UTC ; aucune poussée |
+| D14 | Accordée : conteneur jetable `tia-pg-structure`, port 5445, données synthétiques, PGDATA en mémoire |
+| D9 | Avis favorable ; erratum ciblé (cinq points) à présenter ; aucun code normatif avant son acceptation |
+| D2, D3 | Ouvertes |
