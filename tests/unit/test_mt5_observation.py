@@ -16,7 +16,7 @@ import pytest
 from tests.fake_broker_support import FX, LOGIN, PASSWORD, SERVER, START, account, make_broker, quote
 from tests.mt5_simulator import SimulatedMt5
 from tests.mt5_support import FakeTime, demo_config, policy
-from traderia.core.contracts.enums import DataOrigin, Side
+from traderia.core.contracts.enums import DataOrigin, RequestCategory, Side
 from traderia.core.ports import FixedClock
 from traderia.mt5 import observation
 from traderia.mt5.accounts import DemoAccountConfig
@@ -347,9 +347,9 @@ def test_nothing_waits_between_the_last_check_and_the_attachment(bench: Bench) -
     bench.machine.log = bench.module.calls
     take = bench.limiter.acquire
 
-    def logged(category: Any, symbol: Any) -> None:
+    def logged(category: RequestCategory, symbol: str | None = None) -> float:
         bench.module.calls.append("budget")
-        take(category, symbol)
+        return take(category, symbol)
 
     bench.limiter.acquire = logged  # type: ignore[method-assign]
     bench.observation.open()
