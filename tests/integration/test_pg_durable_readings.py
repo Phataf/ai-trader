@@ -42,7 +42,8 @@ ACCOUNT = "xm-demo-a"
 T0 = datetime(2027, 3, 10, 9, 0, tzinfo=UTC)
 CONTROLLER = uuid.UUID("0190a000-0000-7000-8000-000000000001")
 OTHER_CONTROLLER = uuid.UUID("0190a000-0000-7000-8000-000000000002")
-BODY = {"account": "synthetic", "positions": [], "orders": []}
+BODY: dict[str, object] = {"account": "synthetic", "positions": [], "orders": []}
+IDENTITY_SHA = "a" * 64  # empreinte de l'identité de session lue (machine, compte, serveur) : jamais l'identité
 
 
 @pytest.fixture
@@ -59,21 +60,24 @@ def publish(
     positions: int = 0,
     account: str = ACCOUNT,
     engine: Engine | None = None,
+    body: dict[str, object] | None = None,
+    identity_sha256: str = IDENTITY_SHA,
 ) -> int:
     with (engine or db.as_role("tia_exec")).begin() as connection:
         return int(
             connection.execute(
                 text(
-                    "SELECT tia.publish_durable_reading(:account, :origin, :started, :ended, :positions, 0, 0, "
-                    "CAST(:body AS jsonb))"
+                    "SELECT tia.publish_durable_reading(:account, :identity, :origin, :started, :ended, :positions, "
+                    "0, 0, CAST(:body AS jsonb))"
                 ),
                 {
                     "account": account,
+                    "identity": identity_sha256,
                     "origin": origin,
                     "started": at,
                     "ended": at + timedelta(seconds=1),
                     "positions": positions,
-                    "body": json.dumps(BODY),
+                    "body": json.dumps(BODY if body is None else body),
                 },
             ).scalar_one()
         )
@@ -244,7 +248,7 @@ def test_the_connector_can_neither_mark_processed_nor_purge(db: PgTestDatabase) 
 def test_the_control_cannot_publish(db: PgTestDatabase) -> None:
     refused(
         db.as_role("tia_control"),
-        "SELECT tia.publish_durable_reading(:a, 'SIMULATED', now(), now(), 0, 0, 0, '{}'::jsonb)",
+        "SELECT tia.publish_durable_reading(:a, repeat('a', 64), 'SIMULATED', now(), now(), 0, 0, 0, '{}'::jsonb)",
         {"a": ACCOUNT},
     )
 
@@ -402,4 +406,23 @@ def test_an_operational_base_refuses_a_simulated_reading(pg_db: PgTestDatabase) 
 def test_any_other_origin_is_refused(db: PgTestDatabase, origin: str) -> None:
     with pytest.raises(DBAPIError):
         publish(db, origin=origin)
+    assert seqs(db) == []
+
+
+# --- Identité du compte : jamais en clair -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("key", ["login", "server", "expected_login", "expected_server"])
+def test_a_body_carrying_the_account_identity_is_refused_at_any_depth(db: PgTestDatabase, key: str) -> None:
+    with pytest.raises(DBAPIError):
+        publish(db, body={key: "synthetic"})
+    with pytest.raises(DBAPIError):
+        publish(db, body={"account": {"nested": [{key: "synthetic"}]}})
+    assert seqs(db) == []
+
+
+@pytest.mark.parametrize("identity", ["", "A" * 64, "a" * 63, "g" * 64])
+def test_the_identity_is_a_lowercase_sha256(db: PgTestDatabase, identity: str) -> None:
+    with pytest.raises(DBAPIError):
+        publish(db, identity_sha256=identity)
     assert seqs(db) == []
