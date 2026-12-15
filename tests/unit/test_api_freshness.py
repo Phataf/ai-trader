@@ -11,10 +11,12 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from tests.unit.test_api_read import NOW, FakeRepository, _snapshot
 from traderia.api import freshness as f
 from traderia.api.accounts import DeclaredAccounts
+from traderia.api.app import API_PREFIX, create_app
 from traderia.api.schemas import Availability
 from traderia.api.views import Assembler, Freshness
 from traderia.config.loading import ConfigError
@@ -132,3 +134,22 @@ def test_a_stale_snapshot_with_a_missing_amount_is_unknown_never_zero(missing: s
     assert account.snapshot.availability is Availability.UNKNOWN
     assert getattr(account.snapshot, missing) is None
     assert "0" not in {account.snapshot.balance, account.snapshot.equity}
+
+
+# --- premier solde sécurisé, hors ligne : de la ligne de la vue à la réponse HTTP lue par l'interface -------------
+
+
+def test_the_first_balance_travels_to_the_interface_with_its_origin_and_threshold() -> None:
+    """Ligne de ``tia.account_snapshot_latest`` (provenance ``SIMULATED``, aucune lecture réelle) -> assembleur au
+    seuil configuré -> réponse HTTP : montant exact en texte, provenance, âge, seuil appliqué ; aucun identifiant."""
+    app = create_app(_accounts(600, age=timedelta(seconds=900)))
+    body = TestClient(app, base_url="http://127.0.0.1:8765").get(f"{API_PREFIX}/accounts").json()
+    assert body["stale_after_seconds"] == 600
+    (account,) = body["accounts"]
+    snapshot = account["snapshot"]
+    assert snapshot["availability"] == "STALE"
+    assert snapshot["age_seconds"] == 900
+    assert snapshot["balance"] == "100.00"
+    assert snapshot["source"] == {"name": "tia.account_snapshot_latest", "data_origin": "SIMULATED"}
+    for forbidden in ('"login"', '"server"', '"password"', '"leverage"', '"account_number"'):
+        assert forbidden not in str(body).replace("'", '"')
