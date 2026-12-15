@@ -1,21 +1,22 @@
 # Avancement du projet
 
 À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-15 vers
-10:40 UTC** (prompt V14 du propriétaire). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est
+13:50 UTC** (prompt V16 du propriétaire). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est
 ici. L'état de chaque chantier est dans `docs/chantiers/etat-chantier-N.md`.
 
-## Où en est-on (2026-12-15, V14)
+## Où en est-on (2026-12-15, V16)
 
 | Élément | État |
 | --- | --- |
-| `main` | `8c1ae7bddb38cf793f52b3d9f90cc99a766694c7` ; PR n°56 (réparation de la n°55, arbre `230503cf…`) fusionnée à 09:42 UTC, PR n°57 (mode observation du compte A) fusionnée à 09:54 UTC, par le propriétaire. CI du push sur `main` : 5/5. Tête Alembic `0011`, une seule tête |
-| PR ouvertes (brouillons) | **n°58** passerelle Anthropic (`b4b38d6`, chantier 3, V13-b : sans connexion fournisseur, sans clé réelle, sans dépense) ; **n°59** droits minimaux de `tia_ui` (`0bd254a`, chantier 4, migration réservée `0012`) ; PR de continuité (cette branche) ; PR du contrôle `base-is-main` (V13-g) |
-| Décisions | n°1, 2, 3, 4 et 10 approuvés le 2026-12-14 ; n°5, 7, 8 et 9 sous critères (V11) ; n°11 approuvé hors ligne (V13-d) ; **n°6 v3 refusé (V13-c), version 4 demandée** ; marge non lue, texte n°2 inchangé (V13-e) ; sauvegarde chiffrée en P0 (V13-f) ; `base-is-main` (V13-g). V14-a et V14-b non remplies : non autorisées. Détail : `docs/reports/2026-12-15-decisions-du-proprietaire.md` |
-| Catégories d'autorisation | Adoptées le 2026-12-15 (V12-c) : 1 courant, 2 sensible (avec SHA), 3 opérations réelles. Aucune n'autorise fusion, appel API, connexion XM ni migration persistante. Changement de SHA (V13-b) : une fusion de `main` seule est tracée (même patch-id) et revue par Principal ; tout autre changement est soumis de nouveau |
+| `main` | `b00757fe383070c5781b0ca59778351c93d36884` ; PR n°62 (`base-is-main`, 12:27 UTC), n°60 (corrections du laboratoire 2.5, 12:40) et n°61 (continuité, 12:59) fusionnées par le propriétaire, après n°56 et n°57. CI du push sur `main` : 5/5. Tête Alembic `0011`, une seule tête |
+| PR ouvertes (brouillons, base `main`) | **n°58** passerelle Anthropic (`40b54e0`, chantier 3) ; correctifs locaux `aea7f36`, `8abe21d`, `96e02aa`, push soumis à V16-b. **n°59** droits de `tia_ui` (`16e0e3c`, chantier 4), CI rouge ; corrections locales `de8493f`, `98616e7`, push soumis à V16-c |
+| Décisions | Confirmations V11 et V13 seules valables (`docs/reports/2026-12-15-decisions-du-proprietaire.md`). Lignes V16-a à V16-k : **non remplies à ce jour, donc non autorisées**. Les lignes V14 et V15 n'ont jamais été envoyées |
+| Changement de SHA (V13-b, précisé en V16) | Une actualisation technique se prouve par quatre éléments ensemble : même patch-id, relecture du diff final contre `main`, dépendances vérifiées, cinq contrôles verts sur le nouveau SHA. Revue par Principal avant la sortie du brouillon |
+| Moratoire sur les worktrees | Depuis le 2026-12-15 vers 13:15 UTC, après l'incident de 11:38 UTC (suppression de trois worktrees par un nettoyage trop large ; aucun commit perdu ; rapport dans l'espace de supervision). Aucune suppression, déplacement ni nettoyage de worktree ; ni `gc`, ni `prune`, ni suppression de branche ou de référence. Levée après l'essai de restauration réussi et sur accord écrit |
 | Univers | EURUSD d'abord ; US500 sous conditions ; or exclu pour A, B et C. A déterministe ; B et C en développement et simulation seulement |
-| PostgreSQL du poste | `traderia-pg16` (127.0.0.1:5434), `traderia_dev` en `0009` (déclaré) ; `0010` et `0011` fusionnées, **non appliquées**. Horloge de WSL2 non qualifiée : aucune suite PostgreSQL locale ; la CI GitHub est la preuve PostgreSQL. Étude : `docs/reports/2026-12-15-etude-horloge-postgresql.md` |
-| Sauvegarde du code | **P0.** Inventaire en lecture seule fait le 2026-12-15 (136 branches locales, 79 sans copie sur origin). Deux archives chiffrées à faire sur le support que le propriétaire désignera, puis essai de restauration. Aucune archive hors du poste à ce jour |
-| Observation du compte A | Code sur `main` ; **non exécutée**. Feu vert distinct (catégorie 3) à demander, après traitement de la fenêtre de lancement de `initialize()` |
+| PostgreSQL du poste | `traderia_dev` en `0009` (déclaré) ; `0010` et `0011` non appliquées. Horloge de WSL2 non qualifiée : aucune suite PostgreSQL locale ; la CI est la preuve PostgreSQL. Mesure de l'horloge de Windows préparée (V16-i) |
+| Sauvegarde du code | **P0.** Relevé du 2026-12-15 13:18 UTC : 139 branches locales, 78 sans équivalent distant, 78 porteuses de commits absents de `origin` ; 110 sommets de commits non référencés. Gitleaks sur toutes les branches locales : 2 signalements dans des tests, faux positifs probables, absents de `origin`. Plan prêt ; **support à désigner par le propriétaire** ; aucune archive à ce jour |
+| Observation du compte A | Code sur `main` ; **non exécutée**. Identité du processus du terminal : `lot1/observation-identite-terminal` `a934d8d6e589531caa8e98fdbbc7d84fbe1d682f` (fusion de `main` `b00757f` dans `6b54190`, même patch-id, indépendante des n°58 et n°59), publication soumise à V16-a. Feu vert de catégorie 3 après sa fusion |
 | Budget d'exécution API | 0 USD. Réel verrouillé (ADR 0006). Aucun ordre, aucune connexion XM |
 
 ## Avancement par fonctionnalité

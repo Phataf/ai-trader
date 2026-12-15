@@ -141,29 +141,29 @@ application »)** :
 **au moment de son atterrissage** ; les numéros provisoires ne fixent aucune priorité. La coordination tient une seule
 chaîne Alembic, linéaire.
 
-### Réservations (prompt V14, P1-1)
+### Réservations (prompt V16, P1-5)
 
-Principal réserve le numéro et la version avant toute publication. **Une seule PR qui avance la tête Alembic à la
-fois.** Ordre retenu (recommandation du superviseur) : la première PR prête (5/5) prend tête + 1 ; les droits de
-`tia_ui` et la confidentialité des tables existantes passent avant la règle des familles ; la garde du laboratoire,
-déjà autorisée, peut passer la première si elle est prête la première.
+Le registre fixe un **rang d'atterrissage, pas un numéro**. Un fichier ne prend son numéro (tête + 1) qu'au moment où
+sa PR est la prochaine à atterrir. Les comptes rendus citent le rang et le numéro réservé, jamais un numéro de fichier
+provisoire. **Une seule PR qui avance la tête Alembic à la fois**, dans l'ordre des rangs. Si un rang n'est pas prêt
+(5/5, à jour, dépendances vérifiées), le suivant prêt passe. Tête sur `main` (`b00757f`) : `0011`.
 
-| Rang | Prétendant | Branche, SHA | Fichier provisoire | Réservation |
+| Rang | Prétendant | Branche, SHA | Numéro réservé | État |
 | --- | --- | --- | --- | --- |
-| `0012` | Droits minimaux de `tia_ui` | `lot4/droits-tia-ui-pr` `0bd254af143e97a118bea6b6804d8672f5e95d51`, PR n°59 | « 0015 » | **Réservé** le 2026-12-15 ; seule PR qui avance la tête en ce moment |
-| `0013` | Garde du budget de variantes | `lot2/garde-0014-v2` `fa11ae63649543c256e6f16c267b412dfee4a070` | « 0014 » | En attente : `down_revision` fixé à l'atterrissage de `0012` |
-| ensuite | Confidentialité des cinq tables | chantier 4, conception | — | Après V14-a |
-| ensuite | Registre des dépenses d'IA (n°7, N7-2) | `lot3/autorisation-premier-mode` `3af69bdc0a7850c8da90382f5f5ea38f97c70acf` | « 0012 » | Après la passerelle (n°58) et l'accord du propriétaire |
-| ensuite | Décisions de gestion (ADR 0039) | `lot1/gestion-0039` `b17f42d9eb821f05ab2d5a7516ec54abaa3e38bd` | « 0012 » | À présenter |
-| ensuite | Règle des familles en base | `lot2/famille-signal-base` `8055fb83185fff2b7842b4528961f4424215cd73` | « 9999 » | Après `tia_ui` et la confidentialité |
+| 1 | Droits minimaux de `tia_ui` | `lot4/droits-tia-ui-pr`, PR n°59 `16e0e3c5544edc1b7c0069a8fbdae63f39d69356` ; corrections locales `de8493ffa997ee030f29ede5965e49169954f1c5`, `98616e7dcc69f91e7d553f7bf39932c5d5ec8a12` | `0012` | CI rouge sur `16e0e3c` ; push des corrections soumis à V16-c |
+| 2 | Garde du budget de variantes | `lot2/garde-0014-v2` `fa11ae63649543c256e6f16c267b412dfee4a070` | à l'atterrissage | Autorisée ; `down_revision` fixé quand le rang 1 a atterri |
+| 3 | Confidentialité des cinq tables existantes | chantier 4, textes v2 | à l'atterrissage | Code soumis à V16-g |
+| 4 | Registre des dépenses d'IA (n°7, N7-2) | `lot3/autorisation-premier-mode` `3af69bdc0a7850c8da90382f5f5ea38f97c70acf` | à l'atterrissage | Après la passerelle (n°58) ; rôle d'écriture à décider |
+| 5 | Décisions de gestion (ADR 0039) | `lot1/gestion-0039` `b17f42d9eb821f05ab2d5a7516ec54abaa3e38bd` | à l'atterrissage | À présenter |
+| 6 | Familles du laboratoire | `lot2/famille-signal-base` `8055fb83185fff2b7842b4528961f4424215cd73` | à l'atterrissage | Après les rangs 1 et 3 |
 
 Versions de `SignedEnvelope` (`CONTRACT_VERSION` = 2 sur `main` ; `envelope_version` reste 1) :
 
-| Version | Prétendant | Réservation |
+| Ordre | Prétendant | Réservation |
 | --- | --- | --- |
-| suivante (« 3 » revendiqué) | Autorisation et révocation de dépense d'IA (N7-3, `lot3/contrat-aispend` `81db5900ff642ac28efe6d6da98b4c97fa49a618`) | **Aucune** : attribuée à la PR qui la publie, à l'atterrissage |
-| suivante (« 3 » revendiqué) | Blocage durable des pertes (n°6) | **Aucune** : v3 refusée, v4 en rédaction |
-| suivante (« 4 » revendiqué) | Droits des sources (n°9, sous réserve du n°8) | **Aucune** |
+| version suivante | Autorisation et révocation de dépense d'IA (N7-3, `lot3/contrat-aispend` `81db5900ff642ac28efe6d6da98b4c97fa49a618`) | **Réservée** (V16) |
+| la d'après | Blocage durable des pertes (n°6) | **Réservée** (V16) ; v5 en rédaction |
+| ensuite | Droits des sources (n°9, sous réserve du n°8) | Aucune |
 
 Les anciennes enveloppes signées restent vérifiables avec leurs règles.
 

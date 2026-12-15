@@ -1,5 +1,14 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-15, prompt V16
+
+- PR n°62, n°60 et n°61 fusionnées par le propriétaire ; `main` = `b00757f`, tête Alembic `0011`.
+- Moratoire sur les worktrees et l'historique local après l'incident de 11:38 UTC (trois worktrees supprimés par un
+  nettoyage trop large, aucun commit perdu).
+- Registre des migrations : rangs d'atterrissage, pas de numéros ; versions suivantes de `SignedEnvelope` réservées
+  au N7-3 puis au n°6.
+- État et prochaines étapes mis à jour ; lignes V16 non remplies, donc non autorisées.
+
 ## [Non publié] — 2026-12-15, décisions V13 et V14
 
 - PR n°56 (réparation de la n°55) et n°57 (mode observation du compte A) fusionnées par le propriétaire ; `main` =
