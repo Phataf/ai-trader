@@ -301,3 +301,53 @@ def test_a_database_error_quoting_the_secret_never_reaches_output_or_logs(
     for text in (output, stream.getvalue()):
         assert password not in text
         assert "traderia_dev" not in text
+
+
+# --- seuil de fraîcheur (H-UI-SNAPSHOT-STALE) ---------------------------------------------------------------------
+
+
+def test_serve_applies_the_configured_snapshot_threshold(
+    monkeypatch: pytest.MonkeyPatch, recorder: Recorder, tmp_path: Path
+) -> None:
+    seen: list[Any] = []
+    real = api_cli.Assembler
+
+    def recording(*args: Any, **kwargs: Any) -> Any:
+        seen.append(kwargs.get("freshness"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(api_cli, "Assembler", recording)
+    path = tmp_path / "freshness.yaml"
+    path.write_text("snapshot_stale_after_seconds: 600\n", encoding="utf-8")
+    code, output = run("--simulation", "--freshness", str(path))
+    assert code == 0, output
+    assert [item.snapshot_stale_after_seconds for item in seen] == [600]
+    assert recorder.served
+
+
+def test_serve_uses_the_shipped_threshold_by_default(monkeypatch: pytest.MonkeyPatch, recorder: Recorder) -> None:
+    seen: list[Any] = []
+    real = api_cli.Assembler
+
+    def recording(*args: Any, **kwargs: Any) -> Any:
+        seen.append(kwargs.get("freshness"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(api_cli, "Assembler", recording)
+    code, output = run("--simulation")
+    assert code == 0, output
+    assert [item.snapshot_stale_after_seconds for item in seen] == [300]
+
+
+def test_serve_refuses_an_invalid_threshold_before_connecting(
+    monkeypatch: pytest.MonkeyPatch, recorder: Recorder, tmp_path: Path
+) -> None:
+    connected: list[bool] = []
+    monkeypatch.setattr(api_cli, "connect", lambda *_args: connected.append(True))
+    path = tmp_path / "freshness.yaml"
+    path.write_text("snapshot_stale_after_seconds: 0\n", encoding="utf-8")
+    code, output = run("--simulation", "--freshness", str(path))
+    assert code != 0
+    assert "snapshot_stale_after_seconds" in output
+    assert connected == []
+    assert not recorder.served
