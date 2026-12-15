@@ -116,6 +116,7 @@ def test_a_restored_backup_reproduces_every_contract_and_chain(
     assert report.ok, report.problems
     assert report.contracts_checked > 0 and report.streams_checked > 0 and report.ledgers_checked > 0
     assert fingerprint(engine) == fingerprint(db.engine)
+    assert {"document_registry", "loss_budget_journal", "audit_events", "checkpoint_log"} <= fingerprint(engine).keys()
 
 
 def test_backups_are_never_overwritten_and_history_is_kept(db: PgTestDatabase, tmp_path: Path) -> None:
