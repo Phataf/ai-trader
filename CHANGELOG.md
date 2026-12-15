@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-15, prompt V18-r2
+
+- Confirmation V17 du propriétaire consignée mot pour mot (« Oui » de 15:12 UTC, lecture confirmée à 15:46 UTC) :
+  V17-a, b, c, d, f, g, i, j, k et l accordées ; V17-e et V17-h à préciser ; partie B non décidée.
+- Historique Git local protégé (V17-d) : `gc.auto 0` et 110 références locales de conservation.
+
 ## [Non publié] — 2026-12-15, prompt V17
 
 - Lignes V17 non remplies au relevé de 14:46 UTC : rien n'est autorisé de nouveau ; état et prochaines étapes mis à

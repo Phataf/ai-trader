@@ -177,3 +177,51 @@ L'ancienne version du n° 8 remise au propriétaire (`8-cles.md`) a pour SHA-256
 suivie. L'empreinte `57b1306919ce80986e725aca312c819cc171d15751e9ba0f040cc78b2a7bd30c` est celle de l'ancien n° 7 (ADR
 0041, commit `e169a40`), pas du n° 8. Dans le dépôt, le dossier d'arbitrage attribue déjà chaque empreinte au bon texte ;
 aucun texte approuvé n'est modifié par cette rectification.
+
+## Confirmation V17 (2026-12-15 15:12 UTC) et confirmation de sa lecture (15:46 UTC)
+
+Textes reproduits mot pour mot depuis le prompt V18-r2 du propriétaire.
+
+> **Confirmation opérateur V17 — reçue du propriétaire le 15/12 à 15:12 UTC (texte qui fait foi)**
+> Réponse du propriétaire, mot pour mot (conversation du projet, 15/12 15:12:52 UTC) :
+>
+> Oui
+
+La question à laquelle il répondait recommandait « oui » aux lignes V17-a à V17-l. La lecture ligne par ligne retenue
+par le propriétaire :
+
+| Ligne | Objet | Effet de la réponse « Oui » |
+| --- | --- | --- |
+| V17-a | Publier en brouillon, base `main`, l'identité du terminal `lot1/observation-identite-terminal` `a934d8d6e589531caa8e98fdbbc7d84fbe1d682f` | Accordée |
+| V17-b | PR n°59 : pousser `lot4/droits-tia-ui-pr` jusqu'à `f1dd79bff3c4876d72feaf3382bfbd20a88f1342` | Accordée |
+| V17-c | PR n°58 : pousser jusqu'à `2d817e5279ac6e22988cd4ca8e573bf00dcb6623`, et accepter qu'une clé lue reste en mémoire jusqu'à l'arrêt du service | Accordée, y compris la clé gardée en mémoire jusqu'à l'arrêt du service |
+| V17-d | Références `refs/conservation/2026-12-15/<sha>` pour les 110 sommets de l'annexe de l'incident et `git config gc.auto 0` jusqu'à l'essai de restauration réussi | Accordée |
+| V17-e | Support de la sauvegarde (V13-f, déjà accordée) | Non exécutable : support et date non désignés (V13-f reste accordée) |
+| V17-f | Publications successives en brouillon, une à la fois : n°11 `8fa8568852255e5898927da400c7d873c81f3d51` ; `lot1/pr-registre` `5a9029b153b41e180364e8ccb6f76e5270ed84fc`, `lot1/pr-preparation-envoi` `48c5f21db920d27842590ba3dc911f0b9393893c`, `lot1/pr-contextes` `affb7867895a28678e18fce577187fa971850cc2`, `lot1/pr-service-parcours` `098d690d4cc3e476aeea58ee0a79a4c950b9340b` ; audit `caa0d931c2de44928a5472820daccd3f6aa5641b` ; indépendance `a0aee7765846a06760d88c0642f27a2946ac1764` | Accordée |
+| V17-g | Confidentialité des cinq tables : code hors ligne, rang 3, sans changer aucun contrat signé | Accordée |
+| V17-h | Mesure de l'horloge de Windows en lecture seule, référence NTP en lecture | Accordée en principe, non exécutable : aucune heure donnée |
+| V17-i | Phase de démo : budget de pertes brutes réalisées, non recrédité par les gains (§ 3.7 du n°6 v5) ; aucun montant fixé | Accordée |
+| V17-j | Principe d'un quatrième compte de démo dédié à la recette (O-4), créé par le propriétaire | Accordée |
+| V17-k | Registre des dépenses d'IA : rôle d'écriture dédié (option B) avec l'interface de fonctions (option C) ; code hors ligne seulement | Accordée |
+| V17-l | Catégorie 1 : publier la continuité de Principal `coord/continuite-v16` `94f62c1543f2ddd92dd119d298bbed5f6eda1d18` et ses commits suivants de documentation seule | Accordée |
+
+Non couvert (aucune décision) : toute la partie B de la V17, soit le complément du n°11 v2, le protocole 1.11 v3 et ses
+options O-1 à O-3, la note du témoin v3, le n°6 v5, le projet de blocage durable v2, la configuration de la politique
+de débits v2 et le feu vert de la première observation du compte A (catégorie 3).
+
+> **Confirmation du propriétaire — 15/12 à 15:46 UTC (texte qui fait foi, mot pour mot)**
+>
+> Je confirme que l'interprétation de mon « Oui » aux lignes V17-a à V17-l, telle qu'elle figure dans la V18,
+> correspond à mon intention.
+>
+> Applique ces autorisations sans me les redemander. Le support de sauvegarde et l'heure de mesure seront précisés
+> séparément.
+>
+> Intègre les corrections ciblées de la quatrième contre-expertise ChatGPT sans retarder les publications déjà
+> autorisées.
+>
+> Les décisions de la partie B et les autorisations opérationnelles restent distinctes. Je conserve personnellement le
+> pouvoir de fusion.
+
+Rappel : aucune de ces lignes n'autorise une fusion, un ordre, une connexion XM, l'ouverture d'un terminal, un appel à
+un fournisseur d'IA, une migration persistante ni une dépense. Budget d'exécution API : 0 USD.
