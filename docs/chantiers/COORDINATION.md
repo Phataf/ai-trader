@@ -167,6 +167,17 @@ Versions de `SignedEnvelope` (`CONTRACT_VERSION` = 2 sur `main` ; `envelope_vers
 
 Les anciennes enveloppes signées restent vérifiables avec leurs règles.
 
+Versions des modèles de contrats figés (`CONTRACT_VERSION` de chaque modèle), réservées le 2026-12-15 :
+
+| Modèle | Version | Réservée à | Branche d'origine |
+| --- | --- | --- | --- |
+| `RateLimitPolicy` | 2 | n°4 (ADR 0040, option A) **et** n°10 (amendement de l'ADR 0024), une seule montée, une seule PR | `lot1/politique-debits-v2`, contenue dans `lot1/gestion-0039` |
+| `RiskDecision`, `OrderCommand` | 2 | n°1 (limites d'entrée signées) | `lot1/prix-limite` (`f551a02`) |
+| `EntryBounds` | 1 (nouveau) | n°1 | `lot1/prix-limite` |
+| `ManagementRiskDecision` | 1 (nouveau) | n°3 (ADR 0039) | `lot1/gestion-0039` |
+
+Un code repris depuis `main` (cherry-pick -x) garde la réservation de sa branche d'origine.
+
 Règles de gestion (confirmées par le propriétaire le 2026-12-06) :
 
 - **Une migration appliquée n'est plus modifiée.** Une fois qu'une migration a été appliquée dans un environnement
