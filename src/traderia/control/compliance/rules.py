@@ -41,7 +41,7 @@ RULE_STOPS_LEVEL: Final = "compliance.symbol.stops_level"
 RULE_FILLING: Final = "compliance.symbol.filling"
 RULE_VOLUME: Final = "compliance.symbol.volume"
 RULE_RATE: Final = "compliance.rate"
-RULE_SAME_ACCOUNT_HEDGING: Final = "compliance.same_account_hedging"  # PROVISOIRE : décision du propriétaire attendue
+RULE_SAME_ACCOUNT_HEDGING: Final = "compliance.same_account_hedging"  # ADR 0040, option A
 
 ENTRY_RULE_IDS: Final = (
     RULE_RISK_DECISION,
@@ -81,13 +81,10 @@ MARKET_FILLINGS: Final = frozenset({FillingMode.FOK, FillingMode.IOC})
 
 @dataclass(frozen=True, slots=True)
 class ComplianceSettings:
-    """Réglages bornés du Compliance Engine.
-
-    ``same_account_hedging_refused`` est PROVISOIRE : la couverture dans un même compte n'est pas encore une pratique
-    interdite de ``config/compliance.yaml`` ; le refus est le défaut prudent jusqu'à la décision du propriétaire."""
+    """Réglages bornés du Compliance Engine. Aucun ne désactive une règle (ADR 0040 : la couverture dans un même compte
+    est une pratique interdite obligatoire)."""
 
     unknown_budget_retry_seconds: int = 5
-    same_account_hedging_refused: bool = True
 
     def __post_init__(self) -> None:
         if not 1 <= self.unknown_budget_retry_seconds <= 60:
@@ -295,18 +292,19 @@ def check_rate(
     return _ok(RULE_RATE), None
 
 
-# --- couverture dans un même compte (PROVISOIRE) --------------------------------------------------------------------
+# --- couverture dans un même compte (ADR 0040, option A) ------------------------------------------------------------
 
 
 def check_same_account_hedging(
     *, intent: TradeIntent, positions: Iterable[PositionState] | None, settings: ComplianceSettings
 ) -> CheckResult:
-    """Position opposée sur le même symbole dans le même compte : refusée par défaut (PROVISOIRE)."""
-    if not settings.same_account_hedging_refused:
-        return _ok(RULE_SAME_ACCOUNT_HEDGING, "règle désactivée par réglage (décision du propriétaire)")
+    """Position opposée sur le même symbole dans le même compte : refusée, toujours (ADR 0040).
+
+    Ne voit encore que les positions : les ordres en attente et les commandes non réconciliées n'ont pas de lecture."""
+    del settings  # aucun réglage ne désactive cette règle
     if positions is None:
         return _no(RULE_SAME_ACCOUNT_HEDGING, "positions du compte indisponibles")
     for held in positions:
         if held.symbol == intent.symbol and held.side is not intent.side:
-            return _no(RULE_SAME_ACCOUNT_HEDGING, "position opposée dans le même compte (règle provisoire)")
+            return _no(RULE_SAME_ACCOUNT_HEDGING, "position opposée dans le même compte")
     return _ok(RULE_SAME_ACCOUNT_HEDGING)
