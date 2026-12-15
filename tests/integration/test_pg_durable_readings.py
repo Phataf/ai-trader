@@ -11,8 +11,8 @@ Ce que la base doit prouver, et que le port en mémoire ne prouvait pas :
 - **un seul contrôle par compte** ; un autre identifiant ne peut ni réclamer le compte ni écrire ;
 - **blocages en ajout seul pour tous**, propriétaire des objets compris : aucune fonction ne lève un
   ``EVIDENCE_MISSING`` (D6 : levée non accordée) ;
-- **ménage** par ``tia_ops`` seulement : lectures traitées et non gardées ; les lectures non traitées, gardées, et
-  tous les blocages restent ;
+- **ménage** par ``tia_ops`` seulement : lectures traitées et non gardées ; les lectures non traitées, gardées, la
+  dernière traitée (lecture précédente au redémarrage) et tous les blocages restent ;
 - **journal plein** : 24 h de lectures non traitées, la publication est refusée et rien n'est effacé ;
 - **provenance** : une base SIMULATION n'accepte que SIMULATED, une base OPERATIONAL que XM.
 
@@ -346,8 +346,10 @@ def test_purge_removes_only_processed_readings_that_are_not_kept(db: PgTestDatab
     commit(db, 1)
     commit(db, 2, keep=[2])
     commit(db, 3)
-    assert purge(db) == 2  # 1 et 3 ; 2 est gardée ; 4 et 5 ne sont pas traitées
-    assert seqs(db) == [2, 4, 5]
+    # 1 seulement : 2 est gardée, 3 est la dernière traitée (lecture précédente au redémarrage), 4 et 5 ne sont pas
+    # traitées
+    assert purge(db) == 1
+    assert seqs(db) == [2, 3, 4, 5]
     assert purge(db) == 0
 
 
@@ -367,7 +369,8 @@ def test_the_next_number_never_reuses_a_purged_one(db: PgTestDatabase) -> None:
     claim(db)
     commit(db, 1)
     commit(db, 2)
-    assert purge(db) == 2
+    assert purge(db) == 1
+    assert seqs(db) == [2]
     assert publish(db, at=T0 + timedelta(seconds=10)) == 3
 
 
