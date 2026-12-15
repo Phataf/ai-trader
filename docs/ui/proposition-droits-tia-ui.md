@@ -3,7 +3,9 @@
 **Statut : acceptée dans son principe par la coordination le 2026-12-13, avec quatre corrections (§ 0). Migration
 écrite en local (`0015_ui_least_privilege.py`, numéro provisoire) et éprouvée le 2026-12-13 sur bases jetables
 seulement : 305 tests ciblés passés à `962b65e`. Jamais appliquée à `traderia_dev`. La vue du registre (§ 0 bis) a été
-ajoutée ensuite et n'a pas encore tourné sur PostgreSQL.** Le code fait foi ; le SQL
+ajoutée ensuite et n'a pas encore tourné sur PostgreSQL.** Rebasée le 2026-12-15 sur `main` `2fd5edc` (tête `0011`),
+avec la garde de descente du § 3.4 : **aucun test PostgreSQL n'a tourné sur cette version** ; la preuve attendue est la
+CI, sur accord de publication. Le code fait foi ; le SQL
 ci-dessous en donne la lecture. Publication et application : sur accord du propriétaire seulement.
 
 Décisions du propriétaire (2026-12-12) : dix objets seulement, photographies expurgées par une vue, vérification de
@@ -119,8 +121,8 @@ Depuis le 2026-12-13, la vue du § 0 bis retient ce document même s'il entrait 
 
 ## 3. DDL
 
-Numéro : **le suivant après la tête réelle de `main` à l'arrivée**. `0010` (chantier 2), `0011` (chantier 3) et
-`0012` (chantier 1) sont déjà réservés, `0014` aussi (chantier 2). La coordination attribue `0015`, provisoire.
+Numéro : **la tête réelle de `main` + 1 à l'atterrissage**, dans l'ordre fixé par la coordination. `0015` est
+provisoire ; parent actuel : `0011`, tête de `main` au 2026-12-15.
 
 ### 3.1 Constantes (`roles.py`, ajoutées à la fin ; les précédentes restent figées)
 
@@ -214,16 +216,30 @@ Les droits reçus par `PUBLIC` ou par un autre rôle comptent : retirer les droi
 
 ### 3.4 Descente
 
-Elle rend exactement les droits de la révision précédente, donc **rouvre** les accès retirés. Sur une base
-persistante, elle demande l'accord du propriétaire (règle de la coordination).
+Règle acceptée par la coordination le 2026-12-14 (`proposition-vues-comptes.md`), écrite au rebasage sur `2fd5edc` :
+
+1. Elle verrouille d'abord les cinq tables qui portent l'identité du compte (`roles.UI_IDENTITY_TABLES` :
+   `account_snapshots`, `deals`, `order_commands`, `management_commands`, `symbol_specs`), en mode `SHARE`, dans cet
+   ordre. La migration du chantier 1 prend les mêmes verrous dans le même ordre.
+2. Elle **refuse** dès que l'une contient une ligne (SQLSTATE `55000`). Le message nomme la table, jamais son contenu ni
+   un nombre de lignes. Le verrou tient jusqu'à la fin de la transaction : aucune ligne ne peut arriver entre le
+   contrôle et les droits rendus.
+3. Sur des tables vides, elle rend les droits de la révision précédente **sauf la lecture de ces cinq tables** : elle ne
+   rend jamais l'accès brut au numéro ni au serveur.
+4. Sur une base persistante, elle demande l'accord du propriétaire.
 
 ```python
-op.execute("DROP VIEW tia.account_snapshot_latest")
-op.execute("REVOKE ALL ON ALL TABLES IN SCHEMA tia FROM tia_ui")  # retire aussi les droits par colonne
+op.execute("SET LOCAL ROLE tia_owner")
+for table in r.UI_IDENTITY_TABLES:
+    op.execute(f"LOCK TABLE tia.{table} IN SHARE MODE")
+op.execute(REFUSE_IF_IDENTITY_ROWS)  # DO $$ … EXISTS … RAISE … tia.<table> … $$, avant tout changement de droits
+op.execute("DROP VIEW tia.account_snapshot_latest, tia.document_registry_redacted")
+# REVOKE ALL sur tables, séquences et fonctions de tia et lab, puis USAGE retiré sur lab
 for table in (*r.ALL_TABLES, "environment", *r.MODEL_TABLES, r.QUEUE_SUMMARY_VIEW):
-    op.execute(f"GRANT SELECT ON tia.{table} TO tia_ui")
+    if table not in r.UI_IDENTITY_TABLES:
+        op.execute(f"GRANT SELECT ON tia.{table} TO tia_ui")
 op.execute("GRANT USAGE ON SCHEMA lab TO tia_ui")
-for table in (*r.LAB_REGISTRY_TABLES, "knowledge_visibility", "regime_visibility"):
+for table in (*r.LAB_REGISTRY_TABLES, *r.LAB_VISIBILITY_TABLES):
     op.execute(f"GRANT SELECT ON lab.{table} TO tia_ui")
 op.execute("GRANT EXECUTE ON FUNCTION tia.environment_kind(), tia.model_budget_committed(text) TO tia_ui")
 ```
@@ -255,8 +271,10 @@ Sur bases jetables, dans `tests/integration/test_pg_ui_grants.py`, sous créneau
    `NULL` pour ce compte, les autres comptes restent lisibles.
 5. **API sous `tia_ui`** : les quatre `GET` lisent toutes leurs sections ; `check_startup` et `check_role` passent ; la
    recalculation des chaînes détecte une altération.
-6. **Montée, descente, montée** : droits effectifs avant et après la descente identiques ; base neuve et base migrée
-   identiques.
+6. **Montée, descente, montée** : après la descente, droits effectifs de la révision précédente moins les cinq tables
+   d'identité ; après la remontée, identiques à la première montée. Descente refusée avec une ligne dans chacune des
+   cinq tables, droits inchangés ; insertion en cours : la descente attend, puis refuse ; un droit `PUBLIC` sur l'une
+   d'elles fait échouer la garde de la montée ; un numéro et un serveur témoins absents des réponses et des journaux.
 7. **Listes égales** : `margin_mode` de la vue et énumération `MarginMode`.
 
 Révision visée explicite pour 6, conformément à la règle 6 de la coordination ; 1 suit la tête, par définition.

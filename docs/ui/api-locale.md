@@ -48,9 +48,9 @@ lecture en échec.
 ## Lancer l'API (poste du propriétaire)
 
 **En attente** : sur `traderia_dev`, l'API ne se lance pas avant la réduction des droits de `tia_ui`
-(`proposition-droits-tia-ui.md`), la procédure ciblée du secret (`procedure-secret-tia-ui.md`) et l'accord du
-propriétaire. Le secret se crée avec `traderia db role-secret tia_ui`, jamais avec `traderia db secrets-init`, qui en crée
-un pour tous les rôles.
+(`proposition-droits-tia-ui.md`), son application par la coordination, la procédure ciblée du secret
+(`procedure-secret-tia-ui.md`) et l'accord du propriétaire. Le secret existant est conservé ; il se remplace seulement
+sur accord, avec `traderia db role-secret tia_ui --replace`, puis `traderia db role-open tia_ui` aligne la base.
 
 Le mot de passe du rôle `tia_ui` (`db.tia-ui`) est dans le coffre. Il est **généré**, jamais
 saisi à la main ni écrit dans un fichier ou une conversation : l'API
