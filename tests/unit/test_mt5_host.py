@@ -79,6 +79,24 @@ def test_any_other_answer_than_listening_or_refused_is_unreadable(monkeypatch: p
         port_listening(22345)
 
 
+@pytest.mark.parametrize("code", [errno.EAGAIN, errno.EWOULDBLOCK, errno.ETIMEDOUT, 10035, 10060])
+def test_a_timeout_is_a_refusal_never_a_closed_port(monkeypatch: pytest.MonkeyPatch, code: int) -> None:
+    """Délai dépassé : le port est illisible, donc l'observation refuse ; il n'est jamais déclaré fermé."""
+    monkeypatch.setattr(socket.socket, "connect_ex", lambda self, address: code)
+    machine = LocalMachine(images=lambda: (A,))
+    with pytest.raises(HostUnreadableError):
+        machine.open_ports()
+
+
+def test_a_raised_timeout_is_a_refusal_never_a_closed_port(monkeypatch: pytest.MonkeyPatch) -> None:
+    def slow(self: socket.socket, address: object) -> int:
+        raise TimeoutError
+
+    monkeypatch.setattr(socket.socket, "connect_ex", slow)
+    with pytest.raises(HostUnreadableError):
+        LocalMachine(images=lambda: (A,)).open_ports()
+
+
 def test_a_failing_socket_is_unreadable(monkeypatch: pytest.MonkeyPatch) -> None:
     def broken(self: socket.socket, address: object) -> int:
         raise OSError("refusé par le système")
