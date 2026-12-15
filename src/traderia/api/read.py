@@ -1,12 +1,15 @@
 """Lecture de la base pour l'API, sous le rôle ``tia_ui`` et dans des transactions ``READ ONLY`` (jalon 4.2).
 
-La lecture seule est prouvée deux fois : le rôle ``tia_ui`` n'a que ``SELECT`` (migrations 0001 à 0003, vue de
-synthèse des files 0009), et chaque transaction est ouverte ``READ ONLY`` avec un délai maximal par requête. Une
-écriture tentée par ce code serait refusée par PostgreSQL même si le rôle avait un droit de trop.
+La lecture seule est prouvée deux fois : le rôle ``tia_ui`` n'a que ``SELECT``, colonne par colonne, sur les dix objets
+lus ici (``roles.UI_COLUMN_GRANTS`` et ``roles.UI_VIEW_COLUMNS``), et chaque transaction est ouverte ``READ ONLY`` avec
+un délai maximal par requête. Une écriture tentée par ce code serait refusée par PostgreSQL même si le rôle avait un
+droit de trop. L'isolation ``REPEATABLE READ`` donne un seul instantané à toute la lecture : un ajout entre le
+compte d'une chaîne et la lecture de ses lignes ne la fait pas paraître rompue.
 
 Les colonnes lues sont nommées une à une : jamais ``login`` ni ``server`` (``tia.deals`` en contient ; ce module ne
-lit pas cette table), jamais le texte libre ``detail`` des services, jamais le contenu d'un message de file. Le contenu
-JSON d'une photographie de compte n'est réduit aux champs affichables que plus loin (``traderia.api.views``).
+lit pas cette table), jamais le texte libre ``detail`` des services, jamais le contenu d'un message de file. Les
+photographies de compte se lisent par la vue ``tia.account_snapshot_latest``, réduite en base aux champs affichables, et
+le registre des documents par ``tia.document_registry_redacted``, qui retient tout corps inattendu.
 
 Erreurs : une table ou une vue absente devient ``NotDeployedError`` ; un droit refusé, une base injoignable ou toute
 autre erreur de base devient ``ReadUnavailableError``. Le texte de l'erreur PostgreSQL n'est jamais propagé : il
@@ -15,10 +18,11 @@ peut citer des valeurs. Seuls la classe et le code SQLSTATE sont gardés, pour l
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from typing import Final, Literal, Protocol
 
 from sqlalchemy import Connection, Engine, text
@@ -27,10 +31,17 @@ from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 STATEMENT_TIMEOUT_MS: Final = 3_000
 CHAIN_TABLES: Final = ("audit_events", "document_registry", "loss_budget_journal", "checkpoint_log")
 ChainTable = Literal["audit_events", "document_registry", "loss_budget_journal", "checkpoint_log"]
+# Relation lue pour chaque journal : le registre des documents passe par sa vue expurgée.
+CHAIN_RELATIONS: Final[Mapping[ChainTable, str]] = {
+    "audit_events": "audit_events",
+    "document_registry": "document_registry_redacted",
+    "loss_budget_journal": "loss_budget_journal",
+    "checkpoint_log": "checkpoint_log",
+}
 # Au-delà, un flux n'est pas recalculé à chaque requête : il est déclaré « trop long », jamais « vérifié ».
 CHAIN_VERIFY_MAX_RECORDS: Final = 20_000
 
-# Requêtes des journaux chaînés : ``table`` vient de ``CHAIN_TABLES`` (liste fermée), jamais d'une entrée.
+# Requêtes des journaux chaînés : ``table`` vient de ``CHAIN_RELATIONS`` (liste fermée), jamais d'une entrée.
 _HEADS: Final = (
     "SELECT stream, count(*) AS n, max(recorded_at) AS head FROM tia.{table} GROUP BY stream ORDER BY stream"
 )
@@ -74,7 +85,7 @@ class ChainRow:
     seq: int
     prev_hash: str
     hash: str
-    body_json: str
+    body_json: str | None  # None : corps retenu par la vue du registre
     recorded_at: datetime
 
 
@@ -107,10 +118,21 @@ class QueueRow:
 
 @dataclass(frozen=True, slots=True)
 class SnapshotRow:
+    """Ligne de ``tia.account_snapshot_latest`` ; ``None`` : champ absent ou inattendu dans la photographie."""
+
     account_ref: str
     captured_at: datetime
     data_origin: str
-    payload: str
+    balance: Decimal | None
+    equity: Decimal | None
+    margin: Decimal | None
+    free_margin: Decimal | None
+    currency: str | None
+    margin_mode: str | None
+    terminal_connected: bool | None
+    trade_allowed: bool | None
+    open_positions: int | None
+    server_time: datetime | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,7 +179,7 @@ class PgReadRepository:
     def _read_only(self) -> Iterator[Connection]:
         try:
             with self._engine.connect() as connection, connection.begin():
-                connection.execute(text("SET TRANSACTION READ ONLY"))
+                connection.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
                 connection.execute(text(f"SET LOCAL statement_timeout = {STATEMENT_TIMEOUT_MS}"))
                 yield connection
         except SQLAlchemyError as exc:
@@ -190,15 +212,16 @@ class PgReadRepository:
         def work(c: Connection) -> list[ChainStream]:
             out: list[ChainStream] = []
             for table in CHAIN_TABLES:
-                heads = c.execute(text(_HEADS.format(table=table))).all()
+                relation = CHAIN_RELATIONS[table]
+                heads = c.execute(text(_HEADS.format(table=relation))).all()
                 for head in heads:
                     count = int(head.n)
                     rows: tuple[ChainRow, ...] | None = None
                     if count <= CHAIN_VERIFY_MAX_RECORDS:
                         rows = tuple(
-                            ChainRow(int(r.seq), str(r.prev_hash), str(r.hash), str(r.body_json), r.recorded_at)
+                            ChainRow(int(r.seq), str(r.prev_hash), str(r.hash), r.body_json, r.recorded_at)
                             for r in c.execute(
-                                text(_RECORDS.format(table=table)),
+                                text(_RECORDS.format(table=relation)),
                                 {"s": head.stream},
                             )
                         )
@@ -243,11 +266,12 @@ class PgReadRepository:
         def work(c: Connection) -> list[SnapshotRow]:
             rows = c.execute(
                 text(
-                    "SELECT DISTINCT ON (account_ref) account_ref, captured_at, data_origin, payload "
-                    "FROM tia.account_snapshots ORDER BY account_ref, captured_at DESC"
+                    "SELECT account_ref, captured_at, data_origin, balance, equity, margin, free_margin, currency, "
+                    "margin_mode, terminal_connected, trade_allowed, open_positions, server_time "
+                    "FROM tia.account_snapshot_latest ORDER BY account_ref"
                 )
             )
-            return [SnapshotRow(str(r.account_ref), r.captured_at, str(r.data_origin), str(r.payload)) for r in rows]
+            return [SnapshotRow(**row) for row in rows.mappings()]
 
         return self._run(work)
 
@@ -265,6 +289,7 @@ class PgReadRepository:
 
 
 __all__ = [
+    "CHAIN_RELATIONS",
     "CHAIN_TABLES",
     "CHAIN_VERIFY_MAX_RECORDS",
     "STATEMENT_TIMEOUT_MS",
