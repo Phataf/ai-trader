@@ -26,11 +26,11 @@ from tests.spend_authorization_support import (
     cap,
     payload,
 )
-from tests.unit.test_models_gateway import ONE_ATTEMPT, Harness, entry, request
+from tests.unit.test_models_gateway import ONE_ATTEMPT, RESERVATION, Harness, entry, request
 from traderia.config.loading import ConfigError
 from traderia.core.ids import uuid7
 from traderia.core.ports import FixedClock
-from traderia.models_gateway.budget import BudgetScope
+from traderia.models_gateway.budget import BudgetScope, SpendBound
 from traderia.models_gateway.spend_authorization import (
     CLOSED_SPEND_GATE,
     SpendAuthorizationPayload,
@@ -412,3 +412,53 @@ def test_a_free_local_model_does_not_need_an_authorization() -> None:
     h = Harness(entries=(free,), settings=ONE_ATTEMPT)
     h.gateway = h.build(spend_gate=CLOSED_SPEND_GATE)
     assert h.gateway.complete(request()).status == "OK"
+
+
+# --- montant signé et porte revue à l'envoi (V17-k) ------------------------------------------------------------------
+
+
+def test_the_signed_gate_hands_out_the_signed_amounts(world: World) -> None:
+    signed = world.gate.authorize(BudgetScope(day=world.clock.now().date(), role="RESEARCH"))
+    assert isinstance(signed, SpendBound)
+    assert (signed.daily_usd, signed.envelope, signed.envelope_usd) == (Decimal("1"), "LAB", Decimal("0.40"))
+    assert signed.envelope_roles == ("RESEARCH", "EVALUATION")
+
+
+def test_a_refused_authorization_hands_out_no_amount(world: World) -> None:
+    world.file.write_bytes(ZERO_FILE)
+    assert isinstance(world.gate.authorize(BudgetScope(day=world.clock.now().date(), role="TRADE_DECISION")), str)
+
+
+def test_the_gateway_spends_no_more_than_the_signed_daily_amount(tmp_path: Path) -> None:
+    world, h = gateway_world(tmp_path)
+    one_call = str(RESERVATION)  # la première réservation tient tout juste ; son coût réel imputé, plus rien ne tient
+    world.write(
+        daily_usd=one_call,
+        envelopes={"traders_daily_usd": one_call, "lab_daily_usd": "0", "common_daily_usd": "0"},
+    )
+    assert h.gateway.complete(request(created_at=world.clock.now())).status == "OK"
+    second = h.gateway.complete(request(created_at=world.clock.now()))
+    assert second.status == "BUDGET_REFUSED" and len(h.fake.sent) == 1
+    assert h.calls.records[-1].error_class == "budget:signed"
+
+
+def test_an_authorization_withdrawn_between_reservation_and_send_stops_the_send(tmp_path: Path) -> None:
+    world, h = gateway_world(tmp_path)
+
+    class Withdrawing:
+        """La vraie porte ; le fichier est remis à zéro juste après la réservation, avant l'envoi."""
+
+        def authorize(self, scope: BudgetScope) -> SpendBound | str:
+            granted = world.gate.authorize(scope)
+            world.file.write_bytes(ZERO_FILE)
+            return granted
+
+        def admit(self, scope: BudgetScope) -> str | None:
+            return world.gate.admit(scope)
+
+    h.gateway = h.build(spend_gate=Withdrawing())
+    response = h.gateway.complete(request(created_at=world.clock.now()))
+    assert response.status == "BUDGET_REFUSED" and h.fake.sent == []
+    assert h.calls.records[-1].error_class == "budget:send-authorization"
+    assert h.ledger.pending_reservations() == 0
+    assert h.spent("global", world.clock.now().date().isoformat()) == 0

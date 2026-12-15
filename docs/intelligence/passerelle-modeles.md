@@ -74,6 +74,35 @@ Plafonds (`config/models/budget.yaml`), tous en USD :
 
 **Alertes.** Une alerte est émise une fois par plafond à 80 %. Le refus intervient à 100 % (`BUDGET_REFUSED`).
 
+**Montant signé (ADR 0041, décision V17-k du propriétaire, code hors ligne).** Avant chaque réservation payante, la porte
+signée (`SignedSpendGate.authorize`) vérifie l'autorisation et rend deux montants signés : le quotidien et celui de
+l'enveloppe de l'appel (traders, laboratoire ou commun). Le grand livre les applique dans la même opération atomique
+que la réservation :
+
+- en mémoire, sous le même verrou ;
+- en base, par `tia.reserve_model_budget_signed`, sous la ligne du bail et les verrous des clés, puis délégation à
+  `tia.reserve_model_budget`.
+
+Le plafond effectif est donc le plus petit de la base et de la signature. Un plafond relevé en base par `tia_ops` ne
+relève jamais la dépense. Refus : `BUDGET_REFUSED`, classe `budget:signed`.
+
+**Porte revue à l'envoi.** Juste avant l'envoi effectif, après la lecture de la clé, la passerelle revoit le relevé de
+tarifs puis l'autorisation signée (`SignedSpendGate.admit`). Une autorisation retirée, révoquée ou échue depuis la
+réservation arrête l'appel : rien ne part, et la réservation est libérée sans facturation (classe
+`budget:send-authorization`).
+
+**Rôle d'écriture du registre.** Le registre des autorisations s'écrit par ses deux fonctions seulement, sous un rôle
+dédié, `tia_spend_admin` (option B avec l'interface C, décision V17-k). Ce rôle :
+
+- est créé par la migration sans connexion ni attribut dangereux, et ce n'est pas un service : la CLI ne lui donne
+  aucun mot de passe ;
+- n'a aucun droit sur les plafonds de budget ni sur les objets des modèles ;
+- refuse toute appartenance, dans un sens comme dans l'autre (la migration est annulée).
+
+`tia_ops`, qui écrit les plafonds, n'a plus aucun droit sur le registre. Ouvrir la connexion de ce rôle le temps d'une
+inscription est une opération du propriétaire, à décrire dans le runbook avant la première inscription réelle. Aucun
+droit n'est ouvert sur une base persistante.
+
 **Persistance.** Le grand livre en mémoire n'est pas durable. Il se reconstruit depuis le journal des appels
 (`InMemoryBudgetLedger.restore`) avant tout nouvel appel. Avec `GatewaySettings(require_durable_ledger=True)`, la
 passerelle refuse de démarrer sur un grand livre non durable. C'est le réglage prévu pour le service en démo.

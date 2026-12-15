@@ -12,9 +12,17 @@ la voit avant toute PR. Jamais exécutée sur ``traderia_dev`` ni sur une base p
   sérialise les inscriptions : séquence strictement croissante par clé et installation, première autorisation de
   7 jours au plus, échéance à 30 jours au plus de la réception, clé ou document révoqués refusés, horloge jamais
   antérieure à la dernière inscription, autorisation pour l'installation courante seulement.
-- Droits : aucun accès direct en écriture ; ``EXECUTE`` des deux fonctions au seul rôle d'administration
-  (``roles.SPEND_WRITER``) ; ``SELECT`` à ``roles.SPEND_READERS``. ``REVOKE ALL ... FROM PUBLIC`` explicite sur les
-  tables, la séquence et les fonctions, puis une garde qui annule la migration si un autre rôle garde un droit.
+- Droits : aucun accès direct en écriture ; ``EXECUTE`` des deux fonctions au seul rôle d'écriture dédié
+  (``roles.SPEND_WRITER``, option B de la décision V17-k), créé ici sans connexion ni attribut dangereux, sans aucun
+  autre droit ; ``SELECT`` à ``roles.SPEND_READERS``. ``tia_ops``, qui écrit les plafonds de budget, n'a aucun droit
+  sur le registre. ``REVOKE ALL ... FROM PUBLIC`` explicite sur les tables, la séquence et les fonctions, puis une garde
+  qui annule la migration si un autre rôle garde un droit, ou si le rôle d'écriture a une appartenance.
+- ``tia.reserve_model_budget_signed`` (décision V17-k) : la passerelle seule réserve sous le montant signé. Dans la même
+  transaction, sous la ligne du bail et les verrous des clés pris dans le même ordre que ``reserve_model_budget``, elle
+  refuse si l'engagé du jour plus la réservation dépasse le montant quotidien signé ou celui de l'enveloppe de l'appel,
+  puis délègue à ``reserve_model_budget``. Le plafond effectif est le plus petit de la base et de la signature : un
+  plafond relevé par ``tia_ops`` ne relève jamais la dépense. Les montants signés viennent du document vérifié par la
+  passerelle à chaque appel ; la base ne vérifie pas la signature.
 
 Hypothèse nommée **H-SPEND-1** : ``pg_control_system()`` est exécutable sans superutilisateur (documentation de
 PostgreSQL 16 : aucune restriction annoncée, ``EXECUTE`` à ``PUBLIC`` par défaut). Prouvée par un test qui lit
@@ -156,6 +164,88 @@ BEGIN
 END $$"""  # noqa: S608 - constantes de roles
 
 
+# Le verrou de la clé ``global`` est pris par toute réservation et toute régularisation : tenu ici, il sérialise le
+# contrôle signé avec toutes les autres écritures du grand livre. Au passage de minuit UTC, ``reserve_model_budget``
+# peut dater la réservation du lendemain : aucune autre réservation n'a pu s'inscrire ce jour-là pendant que ce verrou
+# est tenu, l'engagé du lendemain est donc nul et le contrôle fait la veille reste le plus strict.
+CREATE_SIGNED_RESERVE_FUNCTION = f"""
+CREATE FUNCTION tia.reserve_model_budget_signed(
+    p_gateway_ref text, p_process_id uuid, p_generation bigint, p_reservation_id uuid, p_call_id uuid,
+    p_request_id uuid, p_keys text[], p_amount numeric, p_gateway_wall_at timestamptz,
+    p_signed_daily numeric, p_signed_envelope numeric, p_envelope_roles text[])
+RETURNS TABLE (out_reason text, out_key text, out_cap numeric, out_committed numeric, out_alerts text[],
+               out_alert_caps numeric[], out_alert_committed numeric[])
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = {SEARCH_PATH} SET lock_timeout = '5s' AS $$
+DECLARE
+    v_keys text[];
+    v_key text;
+    v_day date;
+    v_total numeric;
+    v_envelope numeric;
+BEGIN
+    IF p_signed_daily IS NULL OR p_signed_daily < 0 OR p_signed_envelope IS NULL OR p_signed_envelope < 0
+       OR p_amount IS NULL OR p_amount < 0
+       OR p_envelope_roles IS NULL OR cardinality(p_envelope_roles) NOT BETWEEN 1 AND {r.SPEND_ENVELOPE_MAX_ROLES}
+       OR EXISTS (SELECT 1 FROM unnest(p_envelope_roles) AS x WHERE x IS NULL OR x !~ '^[A-Z_]{{2,40}}$')
+       OR p_keys IS NULL OR cardinality(p_keys) NOT BETWEEN 1 AND {r.MODEL_MAX_KEYS}
+       OR NOT ('global' = ANY (p_keys)) THEN
+        RAISE EXCEPTION 'réservation signée hors bornes' USING ERRCODE = 'invalid_parameter_value';
+    END IF;
+    -- même ordre que reserve_model_budget et settle_model_budget : la ligne du bail, puis les clés triées
+    PERFORM 1 FROM tia.model_gateway_leases AS g
+        WHERE g.gateway_ref = p_gateway_ref AND g.process_id = p_process_id AND g.generation = p_generation
+        FOR SHARE;
+    v_keys := ARRAY(SELECT DISTINCT k
+                    FROM unnest(p_keys || ARRAY(SELECT 'role:' || x FROM unnest(p_envelope_roles) AS x)) AS k
+                    ORDER BY k);
+    FOREACH v_key IN ARRAY v_keys LOOP
+        IF v_key IS NULL OR v_key !~ '{r.MODEL_BUDGET_KEY_RE}' THEN
+            RAISE EXCEPTION 'réservation signée : clé hors bornes' USING ERRCODE = 'invalid_parameter_value';
+        END IF;
+        PERFORM pg_advisory_xact_lock(hashtextextended('model:' || v_key, 0));
+    END LOOP;
+    v_day := (clock_timestamp() AT TIME ZONE 'UTC')::date;
+    v_total := tia.model_budget_committed_on('global', v_day);
+    IF v_total + p_amount > p_signed_daily THEN
+        RETURN QUERY SELECT 'SIGNED_EXCEEDED'::text, 'signed:global'::text, p_signed_daily, v_total,
+            ARRAY[]::text[], NULL::numeric[], NULL::numeric[];
+        RETURN;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM unnest(p_keys) AS k
+                   WHERE k LIKE 'role:%' AND substr(k, 6) = ANY (p_envelope_roles)) THEN
+        RETURN QUERY SELECT 'SIGNED_EXCEEDED'::text, 'signed:envelope'::text, p_signed_envelope, 0::numeric,
+            ARRAY[]::text[], NULL::numeric[], NULL::numeric[];
+        RETURN;
+    END IF;
+    SELECT coalesce(sum(tia.model_budget_committed_on('role:' || x, v_day)), 0) INTO v_envelope
+        FROM unnest(p_envelope_roles) AS x;
+    IF v_envelope + p_amount > p_signed_envelope THEN
+        RETURN QUERY SELECT 'SIGNED_EXCEEDED'::text, 'signed:envelope'::text, p_signed_envelope, v_envelope,
+            ARRAY[]::text[], NULL::numeric[], NULL::numeric[];
+        RETURN;
+    END IF;
+    RETURN QUERY SELECT * FROM tia.reserve_model_budget(p_gateway_ref, p_process_id, p_generation, p_reservation_id,
+        p_call_id, p_request_id, p_keys, p_amount, p_gateway_wall_at);
+END $$"""  # noqa: S608 - constantes de roles
+
+
+def writer_role_setup(role: str = r.SPEND_WRITER) -> str:
+    """Crée le rôle d'écriture sans connexion. Sur un rôle existant, ``LOGIN`` n'est jamais touché ; un attribut
+    dangereux est retiré ; une appartenance, dans un sens ou dans l'autre, annule la migration. Nom en paramètre pour
+    les tests."""
+    return (
+        f"DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{role}') THEN "  # noqa: S608 - constantes
+        f"CREATE ROLE {role} NOLOGIN; END IF; "
+        f"IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{role}' AND "
+        "(rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) THEN "
+        f"ALTER ROLE {role} {r.SPEND_WRITER_ATTRIBUTES}; END IF; "
+        "IF EXISTS (SELECT 1 FROM pg_auth_members AS m JOIN pg_roles AS o ON o.oid IN (m.roleid, m.member) "
+        f"WHERE o.rolname = '{role}') THEN "
+        "RAISE EXCEPTION 'migration du registre de dépense refusée : le rôle d''écriture a une appartenance' "
+        "USING ERRCODE = 'object_not_in_prerequisite_state'; END IF; END $$"
+    )
+
+
 def _guard() -> str:
     """Annule la migration si un rôle autre que le propriétaire des objets et les superutilisateurs garde un droit hors
     de la matrice, directement, par ``PUBLIC`` ou par appartenance. Le message nomme le rôle, le droit et l'objet."""
@@ -163,7 +253,7 @@ def _guard() -> str:
     relations = _names(tuple(f"tia.{t}" for t in r.SPEND_TABLES))
     sequences = _names(tuple(f"tia.{t}_rank_seq" for t in r.SPEND_TABLES))
     checks = []
-    for signature, allowed in r.SPEND_FUNCTION_GRANTS.items():
+    for signature, allowed in {**r.SPEND_FUNCTION_GRANTS, **r.SPEND_BOUND_FUNCTION_GRANTS}.items():
         checks.append(
             f"SELECT format('%s EXECUTE tia.%s', o.rolname, '{signature}') FROM others o "  # noqa: S608 - roles
             f"WHERE has_function_privilege(o.oid, 'tia.{signature}', 'EXECUTE') "
@@ -215,6 +305,7 @@ def _refuse_rows(revision_label: str) -> str:
 
 
 def upgrade() -> None:
+    op.execute(writer_role_setup())
     op.execute(f"SET LOCAL ROLE {r.OWNER_ROLE}")
     op.execute(CREATE_IDENTITY)
     op.execute(CREATE_REGISTER)
@@ -229,11 +320,13 @@ def upgrade() -> None:
         )
     op.execute(CREATE_IDENTITY_FUNCTION)
     op.execute(CREATE_INSCRIBE_FUNCTION)
+    op.execute(CREATE_SIGNED_RESERVE_FUNCTION)
+    op.execute(f"GRANT USAGE ON SCHEMA tia TO {r.SPEND_WRITER}")
     for table in r.SPEND_TABLES:
         op.execute(f"REVOKE ALL ON tia.{table} FROM PUBLIC")
         op.execute(f"REVOKE ALL ON SEQUENCE tia.{table}_rank_seq FROM PUBLIC")
         op.execute(f"GRANT SELECT ON tia.{table} TO {', '.join(r.SPEND_READERS)}")
-    for signature, roles in r.SPEND_FUNCTION_GRANTS.items():
+    for signature, roles in {**r.SPEND_FUNCTION_GRANTS, **r.SPEND_BOUND_FUNCTION_GRANTS}.items():
         op.execute(f"REVOKE ALL ON FUNCTION tia.{signature} FROM PUBLIC")
         op.execute(f"GRANT EXECUTE ON FUNCTION tia.{signature} TO {', '.join(roles)}")
     op.execute(_guard())
@@ -244,8 +337,9 @@ def downgrade() -> None:
     op.execute(f"SET LOCAL ROLE {r.OWNER_ROLE}")
     op.execute(f"LOCK TABLE {', '.join(f'tia.{t}' for t in r.SPEND_TABLES)} IN SHARE MODE")
     op.execute(_refuse_rows(revision))
-    for signature in r.SPEND_FUNCTION_GRANTS:
+    for signature in (*r.SPEND_FUNCTION_GRANTS, *r.SPEND_BOUND_FUNCTION_GRANTS):
         op.execute(f"DROP FUNCTION tia.{signature}")
+    op.execute(f"REVOKE USAGE ON SCHEMA tia FROM {r.SPEND_WRITER}")  # le rôle reste, sans aucun droit
     for table in reversed(r.SPEND_TABLES):
         op.execute(f"DROP TABLE tia.{table}")
     op.execute("RESET ROLE")

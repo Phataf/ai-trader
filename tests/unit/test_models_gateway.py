@@ -31,8 +31,9 @@ from traderia.core.contracts.models import (
 )
 from traderia.core.contracts.portfolio import CostScope
 from traderia.core.ports import FixedClock, InMemorySecretStore
-from traderia.models_gateway.budget import BudgetAlert, BudgetScope, InMemoryBudgetLedger
+from traderia.models_gateway.budget import BudgetAlert, BudgetScope, InMemoryBudgetLedger, SpendBound
 from traderia.models_gateway.caps import ModelSpendAuthorization
+from traderia.models_gateway.envelopes import BudgetEnvelopes, check_scope, signed_bound
 from traderia.models_gateway.gateway import GatewayConfigurationError, GatewaySettings, ModelGateway
 from traderia.models_gateway.pricing import actual_cost, reservation_for
 from traderia.models_gateway.providers.base import (
@@ -140,10 +141,17 @@ ONE_ATTEMPT = GatewaySettings(max_attempts_per_model=1)
 
 
 class _OpenTestGate:
-    """Tests seulement : admet tout appel payant fictif. Les plafonds en mémoire bornent la dépense fictive."""
+    """Tests seulement : admet tout appel payant fictif, avec des montants signés fictifs très au-dessus des plafonds en
+    mémoire, qui bornent seuls la dépense fictive de ces tests (la borne signée a ses propres tests)."""
+
+    def authorize(self, scope: BudgetScope) -> SpendBound | str:
+        return signed_bound(_WIDE, daily_usd=_WIDE.total, envelope=check_scope(scope))
 
     def admit(self, scope: BudgetScope) -> str | None:
         return None
+
+
+_WIDE = BudgetEnvelopes(traders_daily_usd=Decimal(10**6), lab_daily_usd=Decimal(10**6), common_daily_usd=Decimal(10**6))
 
 
 OPEN_TEST_GATE = _OpenTestGate()

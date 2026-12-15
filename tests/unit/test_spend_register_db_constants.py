@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
 
@@ -92,3 +93,57 @@ def test_no_error_message_quotes_a_value() -> None:
     """Les messages de la fonction d'inscription nomment la règle ; aucun ``%`` n'y insère une valeur."""
     messages = re.findall(r"RAISE EXCEPTION '([^']*)'", MIGRATION.CREATE_INSCRIBE_FUNCTION)
     assert messages and all("%" not in m for m in messages)
+
+
+# --- rôle d'écriture dédié (option B, décision V17-k) et réservation sous le montant signé ---------------------------
+
+
+def _strings(value: object) -> set[str]:
+    if isinstance(value, str):
+        return {value}
+    if isinstance(value, dict | Mapping):
+        return {s for k, v in value.items() for s in (_strings(k) | _strings(v))}
+    if isinstance(value, tuple | list | set | frozenset):
+        return {s for item in value for s in _strings(item)}
+    return set()
+
+
+def test_the_writer_is_a_dedicated_role_outside_the_services() -> None:
+    assert r.SPEND_WRITER == "tia_spend_admin"
+    assert r.SPEND_WRITER not in (*r.ALL_SERVICE_ROLES, *r.SERVICE_ROLES, r.OWNER_ROLE)
+
+
+def test_the_writer_holds_no_right_outside_the_register() -> None:
+    """Aucune autre matrice du module ne nomme le rôle : ni plafonds de budget, ni décisions, ni coûts."""
+    for name, value in vars(r).items():
+        if name.startswith(("SPEND_", "_")) or not name.isupper():
+            continue
+        assert r.SPEND_WRITER not in _strings(value), name
+
+
+def test_the_administration_role_neither_reads_nor_writes_the_register() -> None:
+    assert "tia_ops" not in r.SPEND_READERS
+    assert all("tia_ops" not in roles for roles in r.SPEND_FUNCTION_GRANTS.values())
+    assert all("tia_ops" not in roles for roles in r.SPEND_BOUND_FUNCTION_GRANTS.values())
+
+
+def test_the_writer_role_is_created_without_login_and_never_given_a_password() -> None:
+    sql = MIGRATION.writer_role_setup()
+    assert f"CREATE ROLE {r.SPEND_WRITER} NOLOGIN" in sql
+    assert f"ALTER ROLE {r.SPEND_WRITER} {r.SPEND_WRITER_ATTRIBUTES}" in sql
+    assert "PASSWORD" not in sql.upper() and " LOGIN" not in sql.replace("NOLOGIN", "")
+    assert "pg_auth_members" in sql  # une appartenance, dans un sens ou dans l'autre, annule la migration
+
+
+def test_only_the_gateway_reserves_under_the_signed_amount() -> None:
+    assert list(r.SPEND_BOUND_FUNCTION_GRANTS.values()) == [(r.MODEL_SERVICE_ROLE,)]
+    declared = _declared(MIGRATION.CREATE_SIGNED_RESERVE_FUNCTION)
+    granted = {sig.split("(")[0]: sig.split("(")[1].rstrip(")") for sig in r.SPEND_BOUND_FUNCTION_GRANTS}
+    assert declared == granted
+
+
+def test_the_signed_reservation_is_a_definer_that_locks_before_reading() -> None:
+    sql = MIGRATION.CREATE_SIGNED_RESERVE_FUNCTION
+    assert "SECURITY DEFINER" in sql and f"SET search_path = {r.SPEND_FUNCTION_SEARCH_PATH}" in sql
+    assert sql.index("FOR SHARE") < sql.index("pg_advisory_xact_lock") < sql.index("model_budget_committed_on")
+    assert sql.index("model_budget_committed_on") < sql.index("tia.reserve_model_budget(")

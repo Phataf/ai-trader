@@ -6,6 +6,10 @@ Cas : hypothèse H-SPEND-1 (identifiant système lisible sous les rôles réels,
 la base, messages sans valeur ; ajout seul ; inscriptions concurrentes sérialisées ; matrice de droits ; garde qui
 annule la migration sur un droit survivant ; montée, descente et remontée ; descente refusée sur un historique.
 
+Décision V17-k : rôle d'écriture dédié (sans connexion, sans attribut dangereux, sans aucun droit sur les plafonds ni
+sur les objets des modèles ; ``tia_ops`` n'a plus aucun droit sur le registre) ; réservation sous le montant signé,
+quotidien et par enveloppe, quels que soient les plafonds en base, y compris sous concurrence.
+
 Aucune exécution sur le poste (horloge de WSL2) : la preuve vient de la CI.
 """
 
@@ -15,7 +19,9 @@ import importlib.util
 import threading
 import uuid
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -24,9 +30,13 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
+from tests.integration.test_model_budgets import caps_with, ledger
+from tests.integration.test_model_budgets import scope as budget_scope
 from tests.pg_support import PgTestDatabase, service_roles
 from tests.spend_authorization_support import EphemeralSigner, EphemeralVerifier, payload, revocation
 from traderia.core.provenance import EnvironmentKind
+from traderia.models_gateway.envelopes import BudgetEnvelopes, Envelope, signed_bound
+from traderia.models_gateway.pg_ledger import record_caps
 from traderia.storage.db import migrate
 from traderia.storage.db import roles as r
 
@@ -189,17 +199,18 @@ def _expected(table: str, role: str, privilege: str) -> bool:
 
 
 def test_table_and_function_privileges_match_the_roles_module(db: PgTestDatabase) -> None:
+    roles = (*service_roles(), "tia_ui", WRITER)
     with db.engine.connect() as connection:
         for table in r.SPEND_TABLES:
-            for role in (*service_roles(), "tia_ui"):
+            for role in roles:
                 for privilege in TABLE_PRIVILEGES:
                     held = connection.execute(
                         text("SELECT has_table_privilege(:role, :rel, :priv)"),
                         {"role": role, "rel": f"tia.{table}", "priv": privilege},
                     ).scalar_one()
                     assert held is _expected(table, role, privilege), (role, privilege, table)
-        for signature, allowed in r.SPEND_FUNCTION_GRANTS.items():
-            for role in (*service_roles(), "tia_ui"):
+        for signature, allowed in {**r.SPEND_FUNCTION_GRANTS, **r.SPEND_BOUND_FUNCTION_GRANTS}.items():
+            for role in roles:
                 held = connection.execute(
                     text("SELECT has_function_privilege(:role, :fn, 'EXECUTE')"),
                     {"role": role, "fn": f"tia.{signature}"},
@@ -410,15 +421,18 @@ def test_a_grant_to_public_is_removed_before_the_guard_and_never_survives(pg_db:
 
 
 def test_a_membership_in_the_writer_role_cancels_the_migration(pg_db: PgTestDatabase) -> None:
-    """Appartenance de grappe : nettoyée dans tous les cas, elle ne doit pas survivre à l'essai."""
+    """Appartenance de grappe : nettoyée dans tous les cas, elle ne doit pas survivre à l'essai. Le rôle d'écriture est
+    un rôle de grappe : il peut exister avant la migration (essai précédent) ; il est alors repris tel quel."""
     with pg_db.scratch() as engine:
         migrate.upgrade(engine, PREVIOUS, environment_kind=EnvironmentKind.SIMULATION)
         with engine.begin() as connection:
+            connection.execute(text(MIGRATION.writer_role_setup()))
             connection.execute(text(f"GRANT {WRITER} TO tia_ui"))
         try:
             with pytest.raises(DBAPIError) as caught:
                 migrate.upgrade(engine, REVISION)
-            assert "tia_ui EXECUTE tia.ai_spend_inscribe" in str(caught.value.orig)
+            assert "le rôle d'écriture a une appartenance" in str(caught.value.orig)
+            assert migrate.current_revision(engine) == PREVIOUS
         finally:
             with engine.begin() as connection:
                 connection.execute(text(f"REVOKE {WRITER} FROM tia_ui"))
@@ -452,3 +466,118 @@ def test_the_downgrade_is_refused_over_any_row_without_quoting_it(pg_db: PgTestD
         message = str(caught.value.orig)
         assert "contient des lignes" in message and str(deployment) not in message
         assert migrate.current_revision(engine) == REVISION
+
+
+# --- rôle d'écriture dédié (option B, décision V17-k) -----------------------------------------------------------------
+
+
+def test_the_writer_role_cannot_log_in_and_has_no_dangerous_attribute(db: PgTestDatabase) -> None:
+    with db.engine.connect() as connection:
+        attributes = connection.execute(
+            text(
+                "SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls "
+                "FROM pg_roles WHERE rolname = :name"
+            ),
+            {"name": WRITER},
+        ).one()
+        members = connection.execute(
+            text(
+                "SELECT count(*) FROM pg_auth_members AS m JOIN pg_roles AS o ON o.oid IN (m.roleid, m.member) "
+                "WHERE o.rolname = :name"
+            ),
+            {"name": WRITER},
+        ).scalar_one()
+    assert not any(attributes) and members == 0
+
+
+def test_the_writer_can_touch_neither_the_budget_caps_nor_any_model_object(db: PgTestDatabase) -> None:
+    with pytest.raises(DBAPIError, match="permission denied"):
+        record_caps(
+            db.as_role(WRITER),
+            {"global": Decimal(1), "shadow": Decimal(0)},
+            policy_version=1,
+            policy_sha256="0" * 64,
+            authorization_sha256="0" * 64,
+        )
+    with db.engine.connect() as connection:
+        for signature in (*r.MODEL_FUNCTION_GRANTS, *r.SPEND_BOUND_FUNCTION_GRANTS):
+            held = connection.execute(
+                text("SELECT has_function_privilege(:role, :fn, 'EXECUTE')"), {"role": WRITER, "fn": f"tia.{signature}"}
+            ).scalar_one()
+            assert held is False, signature
+        for table in r.MODEL_TABLES:
+            for privilege in TABLE_PRIVILEGES:
+                held = connection.execute(
+                    text("SELECT has_table_privilege(:role, :rel, :priv)"),
+                    {"role": WRITER, "rel": f"tia.{table}", "priv": privilege},
+                ).scalar_one()
+                assert held is False, (table, privilege)
+
+
+def test_the_administration_role_can_neither_inscribe_nor_read_the_register(
+    db: PgTestDatabase, deployment: uuid.UUID
+) -> None:
+    ops = db.as_role("tia_ops")
+    for statement, params in (
+        (INSCRIBE, authorization(deployment)),
+        (CREATE_IDENTITY, {"deployment_id": uuid.uuid4()}),
+        (text("SELECT count(*) FROM tia.ai_spend_register"), {}),
+    ):
+        with pytest.raises(DBAPIError, match="permission denied"):
+            call(ops, statement, params)
+
+
+# --- réservation sous le montant signé (décision V17-k) ---------------------------------------------------------------
+
+
+def _signed(daily: str, envelope: Envelope = "TRADERS", amount: str = "5") -> Any:
+    envelopes = BudgetEnvelopes(
+        traders_daily_usd=Decimal(amount), lab_daily_usd=Decimal(amount), common_daily_usd=Decimal(amount)
+    )
+    return signed_bound(envelopes, daily_usd=Decimal(daily), envelope=envelope)
+
+
+def test_the_signed_daily_amount_bounds_a_reservation_whatever_the_caps(db: PgTestDatabase) -> None:
+    caps_with(db, {})  # plafonds en base au maximum
+    book = ledger(db)
+    signed = _signed("0.30")
+    for _ in range(3):
+        assert book.reserve(uuid.uuid4(), budget_scope(), Decimal("0.10"), signed) is None
+    refused = book.reserve(uuid.uuid4(), budget_scope(), Decimal("0.10"), signed)
+    assert refused is not None and refused.key[:2] == ("signed", "global")
+    assert refused.cap == Decimal("0.30") and refused.committed == Decimal("0.30")
+
+
+def test_the_signed_envelope_amount_is_shared_by_its_roles(db: PgTestDatabase) -> None:
+    caps_with(db, {})
+    book = ledger(db)
+    traders = _signed("5", amount="0.20")
+    assert book.reserve(uuid.uuid4(), budget_scope(role="TRADE_DECISION"), Decimal("0.15"), traders) is None
+    refused = book.reserve(uuid.uuid4(), budget_scope(role="MARKET_SCAN"), Decimal("0.10"), traders)
+    assert refused is not None and refused.key[:2] == ("signed", "TRADERS")
+    research = _signed("5", envelope="LAB", amount="0.20")
+    assert book.reserve(uuid.uuid4(), budget_scope(role="RESEARCH"), Decimal("0.10"), research) is None
+
+
+def test_a_role_outside_the_signed_envelope_reserves_nothing(db: PgTestDatabase) -> None:
+    caps_with(db, {})
+    book = ledger(db)
+    refused = book.reserve(uuid.uuid4(), budget_scope(role="RESEARCH"), Decimal("0.10"), _signed("5"))
+    assert refused is not None and refused.key[:2] == ("signed", "TRADERS")
+    with db.engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM tia.model_budget_reservations")).scalar_one() == 0
+
+
+def test_concurrent_signed_reservations_never_pass_the_signed_amount(db: PgTestDatabase) -> None:
+    caps_with(db, {})
+    book = ledger(db)
+    signed = _signed("1.00")
+    start = threading.Barrier(20)
+
+    def one(_: int) -> bool:
+        start.wait()
+        return book.reserve(uuid.uuid4(), budget_scope(), Decimal("0.10"), signed) is None
+
+    with ThreadPoolExecutor(max_workers=20) as pool:
+        accepted = sum(pool.map(one, range(20)))
+    assert accepted == 10

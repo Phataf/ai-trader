@@ -31,7 +31,7 @@ from pydantic import Field, model_validator
 from traderia.config.loading import ConfigError
 from traderia.core.contracts.base import ContractModel, NonNegativeDecimal, Sha256Hex, ShortText, UtcDatetime
 
-from .budget import BudgetScope
+from .budget import BudgetScope, SpendBound
 from .envelopes import Envelope
 
 MAX_VALIDITY: Final = timedelta(days=30)
@@ -172,14 +172,25 @@ class AuthorizationVerifier(Protocol):
 
 
 class SpendGate(Protocol):
+    def authorize(self, scope: BudgetScope) -> SpendBound | str:
+        """Contrôle complet avant chaque réservation payante : les montants signés qui bornent la réservation, ou le
+        motif du refus. Aucun résultat n'est conservé d'un appel à l'autre."""
+        ...
+
     def admit(self, scope: BudgetScope) -> str | None:
-        """Motif du refus d'un appel payant, ou ``None``. Appelé avant chaque réservation payante."""
+        """Le même contrôle, revu juste avant l'envoi effectif : motif du refus, ou ``None``."""
         ...
 
 
+_CLOSED = "aucune autorisation signée branchée : IA payante refusée"
+
+
 class _ClosedSpendGate:
+    def authorize(self, scope: BudgetScope) -> SpendBound | str:
+        return _CLOSED
+
     def admit(self, scope: BudgetScope) -> str | None:
-        return "aucune autorisation signée branchée : IA payante refusée"
+        return _CLOSED
 
 
 CLOSED_SPEND_GATE: Final[SpendGate] = _ClosedSpendGate()

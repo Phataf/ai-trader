@@ -440,17 +440,29 @@ SOURCE_ITEM_BODY_MAX_BYTES: Final = 400_000  # 4 octets au plus par caractère U
 # Constantes propres à cette migration (les précédentes restent figées). DDL annoncée à la coordination et acceptée le
 # 2026-12-15 pour des bases jetables et la CI seulement ; le propriétaire la voit avant toute PR.
 SPEND_TABLES: Final[tuple[str, ...]] = ("deployment_identity", "ai_spend_register")  # ordre de création
-# Lecture : la passerelle vérifie avant chaque appel payant ; le rôle d'administration publie le témoin.
-SPEND_READERS: Final[tuple[str, ...]] = (MODEL_SERVICE_ROLE, "tia_ops")
-# Écriture par les fonctions seules, sous le rôle d'administration du propriétaire, par la CLI. ``tia_ops`` est le rôle
-# de la CLI d'administration (comme ``record_model_budget_caps``) : à confirmer par la coordination.
-SPEND_WRITER: Final = "tia_ops"
+# Écriture par les fonctions seules, sous un rôle dédié (option B, avec l'interface de fonctions de l'option C ;
+# décision V17-k du propriétaire, 2026-12-15). Ce n'est pas un service : il n'entre pas dans ``ALL_SERVICE_ROLES`` et
+# la CLI ne lui donne aucun mot de passe. Créé sans connexion ; le propriétaire l'ouvre le temps d'une inscription,
+# puis le referme.
+# Il ne détient aucun droit hors du registre : ni plafonds de budget, ni coupe-circuit, ni décisions, ni coûts (test).
+# ``tia_ops``, qui écrit les plafonds de budget, n'a plus aucun droit sur le registre.
+SPEND_WRITER: Final = "tia_spend_admin"
+SPEND_WRITER_ATTRIBUTES: Final = "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
+# Lecture : la passerelle vérifie avant chaque appel payant ; le rôle d'écriture publie le témoin hors de PostgreSQL.
+SPEND_READERS: Final[tuple[str, ...]] = (MODEL_SERVICE_ROLE, SPEND_WRITER)
 SPEND_FUNCTION_GRANTS: Final[Mapping[str, tuple[str, ...]]] = {
     "ai_spend_create_identity(uuid)": (SPEND_WRITER,),
     "ai_spend_inscribe(text, text, uuid, bytea, timestamptz, uuid, integer, timestamptz, timestamptz, uuid, text)": (
         SPEND_WRITER,
     ),
 }
+# Réservation sous le montant signé (décision V17-k) : la passerelle seule ; elle borne, dans la même transaction et
+# sous les mêmes verrous que ``reserve_model_budget``, l'engagé du jour par le montant quotidien et par l'enveloppe.
+SPEND_BOUND_FUNCTION_GRANTS: Final[Mapping[str, tuple[str, ...]]] = {
+    "reserve_model_budget_signed(text, uuid, bigint, uuid, uuid, uuid, text[], numeric, timestamptz, numeric, "
+    "numeric, text[])": (MODEL_SERVICE_ROLE,),
+}
+SPEND_ENVELOPE_MAX_ROLES: Final = 8  # rôles d'une enveloppe signée (au plus tous les rôles de ModelRole)
 SPEND_FUNCTION_SEARCH_PATH: Final = "pg_catalog, tia, pg_temp"
 SPEND_RAW_MAX_BYTES: Final = 16_384  # document signé, sans secret
 SPEND_FIRST_VALIDITY_DAYS: Final = 7  # égal à models_gateway.spend_register.FIRST_VALIDITY (test)

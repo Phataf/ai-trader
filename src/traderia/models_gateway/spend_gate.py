@@ -11,6 +11,11 @@ Dans l'ordre, chaque point refusant seul :
 6. contenu : montant positif, période en cours dans un seul mois, durée configurée, passerelle, rôle de base et
    politique ;
 7. enveloppe de l'appel non nulle.
+
+``authorize`` rend alors les montants signés (quotidien et enveloppe de l'appel), que le grand livre applique dans la
+même opération atomique que la réservation (décision V17-k) : le plafond effectif est le plus petit de la base et de la
+signature. ``admit`` refait le même contrôle juste avant l'envoi effectif : un document retiré, révoqué ou échu entre la
+réservation et l'envoi arrête l'appel, rien ne part.
 """
 
 from __future__ import annotations
@@ -21,8 +26,8 @@ from pathlib import Path
 
 from traderia.core.ports import Clock
 
-from .budget import BudgetScope
-from .envelopes import EnvelopeError, check_scope
+from .budget import BudgetScope, SpendBound
+from .envelopes import EnvelopeError, check_scope, signed_bound
 from .spend_authorization import (
     SPEND_KEY_PREFIX,
     AuthorizationVerifier,
@@ -65,14 +70,17 @@ class SignedSpendGate:
         self._expected = expected
         self._latest: datetime | None = None
 
-    def admit(self, scope: BudgetScope) -> str | None:
+    def authorize(self, scope: BudgetScope) -> SpendBound | str:
         try:
-            self._check(scope)
+            return self._check(scope)
         except SpendRefusedError as exc:
             return str(exc)
-        return None
 
-    def _check(self, scope: BudgetScope) -> None:
+    def admit(self, scope: BudgetScope) -> str | None:
+        granted = self.authorize(scope)
+        return granted if isinstance(granted, str) else None
+
+    def _check(self, scope: BudgetScope) -> SpendBound:
         now = self._clock.now()
         if self._latest is not None and now < self._latest:
             raise SpendRefusedError("horloge reculée : IA payante refusée")
@@ -97,6 +105,7 @@ class SignedSpendGate:
             raise SpendRefusedError(str(exc)) from None
         if verified.payload.envelopes.amount(envelope) <= 0:
             raise SpendRefusedError(f"enveloppe {envelope} nulle")
+        return signed_bound(verified.payload.envelopes, daily_usd=verified.payload.daily_usd, envelope=envelope)
 
     def _durable_state(self, now: datetime) -> tuple[RegisterEntry, ...]:
         """Installation, registre et témoin concordants ; horloge jamais avant eux. Rend les enregistrements."""
