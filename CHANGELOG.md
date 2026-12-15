@@ -1,5 +1,15 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-15, décisions V11 et V12
+
+- PR n°51 à n°54 fusionnées par le propriétaire (`main` = `2fd5edc`, tête Alembic `0011`).
+- PR n°56 (brouillon) : réparation de la n°55, fusionnée par erreur dans `lot1/pr-arret-urgence` ; PR n°57 (brouillon) :
+  mode observation du compte de démo A.
+- Décisions du propriétaire sur les textes n°1 à 10, avec leurs empreintes : `docs/reports/2026-12-15-decisions-du-proprietaire.md` ;
+  index des ADR et registre des migrations (`COORDINATION.md` § 4) mis à jour ; numéro de migration fixé à l'atterrissage.
+- Études et propositions, sans opération : horloge et PostgreSQL, protocole de recette 1.11, sauvegarde du code,
+  contrôle `base-is-main`, passage en privé.
+
 ## [Non publié] — contrats v2 et décisions de statut signées
 
 - `traderia db secrets-init` supprimée et `traderia db migrate` n'ouvre plus aucune connexion : `role-secret`,

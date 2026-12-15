@@ -27,7 +27,7 @@ Format : contexte, décision, conséquences, alternatives écartées. Une ADR ac
 | 0021 | [Gestion des bénéfices et capital de dimensionnement plafonné](0021-gestion-des-benefices-et-capital-de-dimensionnement-plafonne.md) | Acceptée, précisée par 0025 et 0028 |
 | 0022 | [Évolution des contrats avant le gel (C1 à C8)](0022-evolution-des-contrats-avant-le-gel.md) | Acceptée |
 | 0023 | [Forme canonique, signatures, anti-rejeu et rotation des clés](0023-canonicalisation-signatures-anti-rejeu-et-rotation-des-cles.md) | Acceptée, précisée par 0032 (activation en démo) |
-| 0024 | [Limites hiérarchiques des requêtes au courtier](0024-limites-hierarchiques-des-requetes.md) | Acceptée |
+| 0024 | [Limites hiérarchiques des requêtes au courtier](0024-limites-hierarchiques-des-requetes.md) | Acceptée ; **amendement** (réserve des sorties, partage du quota gardien/connecteur) approuvé le 2026-12-14, SHA-256 `7312586d…ad201`, texte pas encore sur `main` |
 | 0025 | [Registre comptable en ajout seul ; cycles comme vues](0025-registre-comptable-en-ajout-seul.md) | Acceptée |
 | 0026 | [Double verrou du mode réel](0026-double-verrou-du-mode-reel.md) | Acceptée |
 | 0027 | [Gardien MQL5 rattaché au mandat signé](0027-gardien-mql5-rattache-au-mandat-signe.md) | Acceptée |
@@ -42,6 +42,16 @@ Format : contexte, décision, conséquences, alternatives écartées. Une ADR ac
 | 0036 | [Décisions de statut des stratégies signées par le propriétaire](0036-decisions-de-statut-signees-par-le-proprietaire.md) | Acceptée (2026-12-07) |
 | 0037 | [Gel des contrats de la passerelle de modèles et des coûts d'IA (v1)](0037-gel-des-contrats-des-modeles.md) | Acceptée (2026-12-07), gel à la fusion du jalon 3.1 |
 | 0038 | [Gel des contrats du gestionnaire de sources (v1)](0038-gel-des-contrats-des-sources.md) | Proposée (2026-12-07), gel validé par le propriétaire après revue de la coordination |
+| 0039 | Décision de risque pour la gestion des positions (`lot1/gestion-0039`, pas encore sur `main`) | Approuvée le 2026-12-14, SHA-256 `f3f4ce55…3390f` |
+| 0040 | Couverture dans un même compte, option A (`ed0278e`, pas encore sur `main`) | Option A approuvée le 2026-12-14, SHA-256 `8b61f0b7…86121` |
+| 0041 | [Autorisation de dépense d'IA signée](0041-autorisation-de-depense-ia-signee.md) | Version de `main` : proposée. Version révisée (`lot3/adr-0041-premier-mode`, `d04aa8b`, SHA-256 `bc376f60…c632`) **approuvée le 2026-12-15 pour le premier mode seulement** ; elle remplacera ce fichier à sa fusion |
+| 0042 | Clôture d'un cycle sans écriture (`lot1/adr-drafts-1.6`, `eec1ef4`, pas encore sur `main`) | Version révisée approuvée le 2026-12-15 sous critères, SHA-256 `fee41c0c…f509` |
+| 0043 | Reprise signée après une limite de perte (`lot1/adr-drafts-1.6`, `3e67e82`, pas encore sur `main`) | **Proposée** : troisième version soumise le 2026-12-15, SHA-256 `5bda45e4…cd69` ; les deux précédentes ne sont pas approuvées |
+
+Les décisions du 2026-12-14 et du 2026-12-15, avec les empreintes complètes et les critères de réalisation, sont dans
+`docs/reports/2026-12-15-decisions-du-proprietaire.md`. Les projets de texte sur les clés retirées et révoquées
+([`projet-cles-retirees-et-revoquees.md`](projet-cles-retirees-et-revoquees.md), approuvé dans son principe sous critères)
+et sur les droits signés des sources (approuvé sous réserve du n° 8) recevront un numéro à leur adoption définitive.
 
 Les numéros 0026 à 0029 ont été reconstitués lors de la reprise sur le poste local : le texte d'origine d'une ADR 0026
 mentionnée par l'audit en ligne n'a jamais été transmis (`docs/reports/2026-12-06-audit-claude-code-online.md`).

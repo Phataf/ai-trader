@@ -1,26 +1,50 @@
 # Avancement du projet
 
-À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). Mis à jour le 2026-12-08 vers
-19:00 UTC (PR n°34 et n°36 à n°41 fusionnées ; `0009` appliquée à `traderia_dev` ; aucune connexion Python au
-compte A encore faite). L'état de chaque chantier est tenu dans
-`docs/chantiers/etat-chantier-N.md` ; la coordination le reporte ici.
+À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-15 vers
+08:00 UTC** (prompt V12 du propriétaire). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est
+ici. L'état de chaque chantier est dans `docs/chantiers/etat-chantier-N.md`.
 
-## Où en est-on
+## Où en est-on (2026-12-15)
 
 | Élément | État |
 | --- | --- |
-| Version | 0.3.0 ; jalons 1.0 à 1.5, **1.6 parties 1 et 2 (PR n°35, n°40 : Risk Engine, Compliance Engine, commandes signées et anti-rejeu, hors ligne)**, 2.1 à **2.4 (PR n°34)**, 3.1, **3.2 (PR n°37)**, budgets d'IA (`0008`), 4.1 et **4.2 (PR n°38 : API de lecture locale, `0009`)** fusionnés ; proposition de calendrier (PR n°39, non fixée) ; arrêt sur `trade_allowed` vrai (PR n°41, formulation à corriger) ; `main` = `67cfbe8` |
-| CI de `main` | Verte sur chaque fusion du 2026-12-08 soir (`9200de3` #38, `4881350` #37, `a5074b6` #34, `dfd4392` #36, `4a5de34` #40, `073b252` #39, `67cfbe8` #41 ; cinq contrôles requis). |
-| Protection de `main` | Ensemble `main-protegee` (id 28869258), modifié le 2026-12-08 sur accord du propriétaire : **cinq contrôles requis** (`quality` Linux et Windows, `secrets-scan`, `integration-pg`, **`ui`**), PR obligatoire, branche à jour (strict), fils de revue résolus, ni force-push ni suppression, aucun contournement |
-| Session de coordination | Dépôt principal ; branche **`coord/suivi-2026-12-08-c`** (depuis `67cfbe8` : `0009` appliquée, décisions du propriétaire du 2026-12-08 soir) ; ne fusionne jamais |
-| Chantiers | **Chantier 1** : 1.6 parties 1 et 2 fusionnées ; en local (non publiées) : cycles v1 (calendrier, vue du registre, fin de cycle, objectifs, suspensions, étape pure), plan 1.7/1.8, correction de la formulation de la PR n°41 ; ensuite arrêt d'urgence et gardien hors ligne. **Chantier 2** : 2.4 fusionnée ; `0010` (delta approuvé) et 2.5 incréments 1 à 3 en local. **Chantier 3** : 3.2 fusionnée ; `0011` (`tia_sources`) à écrire, intégrité de l'autorisation IA et lecture des sources en local. **Chantier 4** : 4.2 fusionnée ; santé mobile en local ; inventaire des droits de `tia_ui` demandé. Aucune stratégie qualifiée |
-| Visibilité | Dépôt **public**. Cible : GitHub Pro, puis dépôt privé ; aucun changement sans confirmation du propriétaire |
-| PostgreSQL 16 | Conteneur `traderia-pg16` (127.0.0.1:5434) ; **`traderia_dev` en révision `0009`, type `OPERATIONAL`, depuis le 2026-12-08 vers 18:45 UTC** (sauvegarde `D:\TraderIA-Sauvegardes\pg\traderia_dev-20261208T184322Z`, SHA-256 `d6f29a43…ffaa`, restaurée dans `traderia_restore_pre0009` : empreintes du schéma et des données identiques ; avant et après : 0 commande, 0 message de file ; après : vue `tia.queue_summary` en `security_barrier`, `SELECT` pour `tia_ui` seul (et le propriétaire), aucun droit `PUBLIC`, aucune fonction `SECURITY DEFINER` sans `search_path`). Constats antérieurs à `0009`, inchangés : `PUBLIC` garde `EXECUTE` sur 10 fonctions d'aide `lab.*` (`SECURITY INVOKER`, révocation demandée dans `0010`) ; `tia_ui` lit les 49 tables de `tia` par conception de `0001` (inventaire des droits minimaux demandé au chantier 4). Chaîne `0001 → 0002 → 0003 → 0006 → 0007 → 0008 → 0009`, une seule tête. Bases de restauration `traderia_restore_20261207`, `_pre0003`, `_pre0006`, `_pre0007`, `_pre0008`, `_pre0009` conservées jusqu'à votre décision |
-| Prochain point d'arrêt | Compte A **bloqué** (constat du 2026-12-08, 18:50 UTC) : terminal (PID 25216, lancé le 2026-12-07) à l'écoute sur `127.0.0.1:22346`, `assistant.ini` avec `Enable=1` pour le terminal et MetaEditor (inchangé depuis le 2026-12-07 12:37 UTC) ; `config/demo/accounts.yaml` absent (chemin ignoré par git) ; entrées du coffre `xm-demo-a.password` et `db.tia-ui` présentes ; `config check` valide. Procédure du propriétaire : `docs/NEXT_STEPS.md` |
-| WSL2 | **Réglages validés appliqués le 2026-12-06** (6 Go, 4 processeurs, 2 Go d'échange, récupération graduelle) ; données PostgreSQL vérifiées identiques ; retour arrière : `install-poste-dev.md` §4 |
-| ADR récentes | 0031 à 0035 acceptées ; 0035 amendée le 2026-12-07 (§ 2.7) ; **0034 précisée le 2026-12-07** (§ 4 : exécution simulée d'un backtest) ; **0036** acceptée, points 6 à 8 et **point 9** (intégrité dégradée) ; **0037** (gel de `models`) dans la PR n°19 |
+| `main` | `2fd5edc` ; PR n°51 à n°54 fusionnées par le propriétaire, 5/5 contrôles. Tête Alembic `0011`, une seule tête |
+| PR ouvertes | **n°56** (brouillon) : réparation de la n°55, fusionnée par erreur dans `lot1/pr-arret-urgence` (commit `2d84c5a`) au lieu de `main` ; même contenu, arbre `230503cf…` prouvé. **n°57** (brouillon) : mode observation du compte A (texte n°2 avec 2-a), tête `beb88c3`, indépendante de toute autre branche |
+| Décisions | Textes n°1, 2, 3, 4 et 10 approuvés le 2026-12-14 ; n°5, 7, 8 et 9 approuvés sous critères le 2026-12-15 ; n°6 refusé, troisième version soumise (`5bda45e4…`). Détail et empreintes : `docs/reports/2026-12-15-decisions-du-proprietaire.md` |
+| Catégories d'autorisation | Adoptées le 2026-12-15 (V12-c) : 1 courant, 2 sensible (avec SHA), 3 opérations réelles. Aucune n'autorise fusion, appel API, connexion XM ni migration persistante |
+| Univers | EURUSD d'abord ; US500 sous conditions ; or exclu pour A, B et C. A déterministe ; B et C en développement et simulation seulement |
+| PostgreSQL du poste | `traderia-pg16` (127.0.0.1:5434), `traderia_dev` en `0009` ; `0010` et `0011` fusionnées, **non appliquées**. Horloge de WSL2 non qualifiée : aucune suite PostgreSQL locale ; la CI GitHub est la preuve PostgreSQL. Étude : `docs/reports/2026-12-15-etude-horloge-postgresql.md` |
+| Sauvegarde du code | Branches locales **non sauvegardées hors du poste** ; proposition : `docs/reports/2026-12-15-propositions-sauvegarde-ci-visibilite.md` |
+| Budget d'exécution API | 0 USD. Réel verrouillé (ADR 0006). Aucun ordre, aucune connexion XM |
 
-## Jalons
+## Avancement par fonctionnalité
+
+Échelle : **Conçue** (texte), **Développée** (code et tests hors ligne, sur une branche), **Intégrée** (sur `main`, 5/5),
+**Qualifiée** (preuve XM démo), **Opérationnelle**. Aucune fonctionnalité n'est qualifiée ni opérationnelle.
+
+| Fonctionnalité | Niveau | Où |
+| --- | --- | --- |
+| Contrats, configuration, coffre, journaux, audit, CLI (1.0 à 1.2) | Intégrée | `main` |
+| Collecte et séparation des données (1.5) | Intégrée | `main` |
+| Risk Engine, Compliance Engine, commandes signées (1.6 parties 1 et 2) | Intégrée | `main` |
+| Arrêt d'urgence | Intégrée | `main` (PR n°54) |
+| Gardien MQL5, passerelle à envoi unique, sorties dues (1.7.1, 1.7.2, 1.8) | Développée | PR n°56 ; gardien non chargeable avant le n°10 et AC1-25 ; passerelle non branchable avant 1.7.3 |
+| Mode observation du compte A | Développée | PR n°57 ; première lecture sur feu vert distinct |
+| Journal durable des commandes (1.7.3) | Conçue | Prérequis de tout branchement |
+| Limites d'entrée signées (n°1), gestion 0039 (n°3), politique de débits v2 (n°4 et n°10) | Développée | `lot1/prix-limite`, `lot1/gestion-0039`, `lot1/politique-debits-v2`, locales |
+| Registre, préparation d'envoi, contextes, service de contrôle | Développée | quatre branches empilées du chantier 1, locales |
+| Codes de retour qui ne prouvent pas l'absence d'exécution | Conçue (constat) | `lot1/constat-codes-retour` ; texte à soumettre |
+| Laboratoire : registre, preuves, backtest (2.1 à 2.5) | Intégrée | `main` ; corrections 2.5 et garde : publication autorisée après la n°56 |
+| Laboratoire : familles, qualité des données, version du moteur, expositions | Développée | branches `lot2/*`, locales |
+| Passerelle de modèles, budgets d'IA (`0008`) | Intégrée | `main` |
+| Passerelle Anthropic | Développée | `lot3/passerelle-anthropic`, locale |
+| Autorisation de dépense d'IA, premier mode (n°7) | Conçue | mise en œuvre hors ligne autorisée, chantier 3 |
+| Sources en quarantaine (`0011`) | Intégrée | `main` ; non appliquée |
+| Interface : lecture locale (4.1, 4.2) | Intégrée | `main` |
+| Droits minimaux de `tia_ui` | Développée | chantier 4, à présenter |
+| Trader A, B, C | Conçue | aucune stratégie qualifiée |
+
+## Jalons (historique, état au 2026-12-08 sauf mention)
 
 | Jalon | État |
 | --- | --- |
@@ -375,6 +399,23 @@ lint-imports (7) propres ; 70 schémas inchangés ; Gitleaks sans fuite.
 ## Anomalies ouvertes
 
 Voir `docs/NEXT_STEPS.md` pour l'ordre de traitement.
+
+Nouvelles au 2026-12-15 :
+
+- **Codes de retour qui peuvent masquer une exécution** (constat du chantier 1, `lot1/constat-codes-retour` `0923f25`) :
+  `REFUSED_RETCODES` (`core/ports.py`) contient CANCEL et ORDER_CHANGED ; POSITION_CLOSED, CLOSE_ORDER_EXIST et LOCKED sont
+  aussi à reclasser. Une entrée au marché qui reçoit CANCEL ou LOCKED devient REJECTED sans réconciliation, et la suivante
+  peut partir : double ordre possible. **Bloquant avant tout premier ordre**, même en démo. Texte à soumettre ; aucune
+  liste changée.
+- Réponse illisible **après** `order_send` : l'issue devient bien `UNKNOWN`, mais l'exception n'est pas typée et la
+  session n'est pas marquée perdue (P2).
+- Fusion empilée : la PR n°55 a été fusionnée dans `lot1/pr-arret-urgence` au lieu de `main`. Réparation : PR n°56.
+  Règle : une PR dont la base n'est pas `main` reste en brouillon.
+- Branches locales non sauvegardées hors du poste.
+- Horloge de WSL2 (reculs toutes les 30 à 40 s) et de Windows (avance de 1,08 s le 14/12, sauts à la sortie de veille) :
+  non qualifiées.
+- Coûts non réestimés par la gestion 0039 : limite connue, épinglée par un test (`b17f42d`) ; à corriger avant le premier
+  ordre.
 
 - **Comptes Windows** (relevé en lecture seule du 2026-12-08) : `Administrateur` (Administrateurs, docker-users),
   `traderia-s2` (activé, groupe Utilisateurs seulement, description « S2 TraderIA - supprimer apres validation »,
