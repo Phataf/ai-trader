@@ -16,7 +16,8 @@
       "enum": [
         "VERIFIED",
         "BROKEN",
-        "TOO_LONG"
+        "TOO_LONG",
+        "WITHHELD"
       ],
       "title": "ChainState",
       "type": "string"

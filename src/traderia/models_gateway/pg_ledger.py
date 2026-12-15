@@ -31,6 +31,7 @@ from traderia.core.ports import Clock
 
 from .budget import BudgetAlert, BudgetKey, BudgetRegistrationError, BudgetScope, ReservationRefused
 from .caps import AuthorizationReport, CapKey, cap_key, effective_caps, read_policy, verify_authorization
+from .envelopes import ZERO_ENVELOPES, check_envelopes
 
 FENCED_KEY: BudgetKey = ("lease", "fenced")
 SettleOutcome = Literal["SETTLED", "FENCED"]
@@ -204,9 +205,11 @@ def deploy_caps(engine: Engine, *, policy_path: Path, authorization_path: Path, 
     """
     report = verify_authorization(authorization_path, clock=clock, previous_sha256=last_authorization_sha256(engine))
     policy, policy_sha256 = read_policy(policy_path)
+    caps = effective_caps(policy, report.authorization)
+    check_envelopes(caps, ZERO_ENVELOPES)  # avant toute écriture : aucune enveloppe n'est ouverte aujourd'hui
     record_caps(
         engine,
-        effective_caps(policy, report.authorization),
+        caps,
         policy_version=policy.policy_version,
         policy_sha256=policy_sha256,
         authorization_sha256=report.sha256,

@@ -736,10 +736,34 @@ class Mt5Broker:
             raise BrokerDisconnectedError("terminal sans liaison au serveur avant l'envoi : rien n'a été transmis")
 
     def send(self, request: BrokerRequest) -> BrokerTradeResult:
+        return self.prepare_send(request)()
+
+    def prepare_send(self, request: BrokerRequest) -> Callable[[], BrokerTradeResult]:
+        """Tout ce qui prend du temps, sans rien transmettre : attente du quota, puis vérification de la liaison (dans
+        cet ordre : la liaison peut tomber pendant l'attente). L'appel rendu va droit à ``order_send`` ; il sert une
+        fois, dans la session qui l'a préparé. Le quota pris reste compté si l'appel n'a jamais lieu."""
         self._require_trading()
-        self._ensure_link_before_send()
-        self._limiter.acquire(RequestCategory.TRADE, None)
+        self._check_thread()
+        self._require_verified()
         payload = request_to_mt5(request)
+        self._limiter.acquire(RequestCategory.TRADE, None)
+        self._ensure_link_before_send()
+        epoch = self._epoch
+        used = False
+
+        def call() -> BrokerTradeResult:
+            nonlocal used
+            self._check_thread()
+            if used:
+                raise RuntimeError("appel d'envoi déjà utilisé")
+            used = True
+            if not (self._session_open and self._verified) or self._epoch != epoch:
+                raise BrokerDisconnectedError("session perdue ou renouvelée avant l'envoi : rien n'a été transmis")
+            return self._order_send(request, payload)
+
+        return call
+
+    def _order_send(self, request: BrokerRequest, payload: dict[str, Any]) -> BrokerTradeResult:
         started = self._monotonic()
         # À partir d'ici la demande a pu partir : toute défaillance donne une issue INCONNUE.
         try:
@@ -755,21 +779,29 @@ class Mt5Broker:
                 self.mark_lost()
             _log.error("mt5_send_outcome_unknown", code=code, comment=request.comment)
             raise Mt5OutcomeUnknownError("order_send sans réponse", code)
-        result = BrokerTradeResult(
-            retcode=int(raw.retcode),
-            comment=str(raw.comment),
-            order_ticket=_opt_int(raw.order),
-            deal_ticket=_opt_int(raw.deal),
-            volume=_opt_dec(raw.volume),
-            price=_opt_dec(raw.price),
-            bid=_opt_dec(raw.bid),
-            ask=_opt_dec(raw.ask),
-            latency_ms=latency_ms,
-        )
+        try:
+            result = BrokerTradeResult(
+                retcode=int(raw.retcode),
+                comment=str(raw.comment),
+                order_ticket=_opt_int(raw.order),
+                deal_ticket=_opt_int(raw.deal),
+                volume=_opt_dec(raw.volume),
+                price=_opt_dec(raw.price),
+                bid=_opt_dec(raw.bid),
+                ask=_opt_dec(raw.ask),
+                latency_ms=latency_ms,
+            )
+            external = int(getattr(raw, "retcode_external", 0))
+        except (ValueError, TypeError, AttributeError, ArithmeticError) as exc:
+            # Texte n° 11 § 4 : la demande est partie, la réponse ne se lit pas. Issue inconnue, session perdue ; ni la
+            # réponse ni le message d'origine ne sont repris.
+            self.mark_lost()
+            _log.error("mt5_send_answer_unreadable", error=type(exc).__name__, comment=request.comment)
+            raise Mt5OutcomeUnknownError(f"order_send : réponse illisible ({type(exc).__name__})") from exc
         _log.info(
             "mt5_send_result",
             retcode=result.retcode,
-            retcode_external=int(getattr(raw, "retcode_external", 0)),
+            retcode_external=external,
             outcome=str(result.outcome),
             order=result.order_ticket,
             deal=result.deal_ticket,

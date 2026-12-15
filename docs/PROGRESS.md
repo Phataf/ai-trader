@@ -1,26 +1,55 @@
 # Avancement du projet
 
-À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). Mis à jour le 2026-12-08 vers
-19:00 UTC (PR n°34 et n°36 à n°41 fusionnées ; `0009` appliquée à `traderia_dev` ; aucune connexion Python au
-compte A encore faite). L'état de chaque chantier est tenu dans
-`docs/chantiers/etat-chantier-N.md` ; la coordination le reporte ici.
+À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-15 vers
+18:15 UTC** (prompt V19-r1 du propriétaire). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est
+ici. L'état de chaque chantier est dans `docs/chantiers/etat-chantier-N.md`.
 
-## Où en est-on
+## Où en est-on (2026-12-15, V19-r1)
 
 | Élément | État |
 | --- | --- |
-| Version | 0.3.0 ; jalons 1.0 à 1.5, **1.6 parties 1 et 2 (PR n°35, n°40 : Risk Engine, Compliance Engine, commandes signées et anti-rejeu, hors ligne)**, 2.1 à **2.4 (PR n°34)**, 3.1, **3.2 (PR n°37)**, budgets d'IA (`0008`), 4.1 et **4.2 (PR n°38 : API de lecture locale, `0009`)** fusionnés ; proposition de calendrier (PR n°39, non fixée) ; arrêt sur `trade_allowed` vrai (PR n°41, formulation à corriger) ; `main` = `67cfbe8` |
-| CI de `main` | Verte sur chaque fusion du 2026-12-08 soir (`9200de3` #38, `4881350` #37, `a5074b6` #34, `dfd4392` #36, `4a5de34` #40, `073b252` #39, `67cfbe8` #41 ; cinq contrôles requis). |
-| Protection de `main` | Ensemble `main-protegee` (id 28869258), modifié le 2026-12-08 sur accord du propriétaire : **cinq contrôles requis** (`quality` Linux et Windows, `secrets-scan`, `integration-pg`, **`ui`**), PR obligatoire, branche à jour (strict), fils de revue résolus, ni force-push ni suppression, aucun contournement |
-| Session de coordination | Dépôt principal ; branche **`coord/suivi-2026-12-08-c`** (depuis `67cfbe8` : `0009` appliquée, décisions du propriétaire du 2026-12-08 soir) ; ne fusionne jamais |
-| Chantiers | **Chantier 1** : 1.6 parties 1 et 2 fusionnées ; en local (non publiées) : cycles v1 (calendrier, vue du registre, fin de cycle, objectifs, suspensions, étape pure), plan 1.7/1.8, correction de la formulation de la PR n°41 ; ensuite arrêt d'urgence et gardien hors ligne. **Chantier 2** : 2.4 fusionnée ; `0010` (delta approuvé) et 2.5 incréments 1 à 3 en local. **Chantier 3** : 3.2 fusionnée ; `0011` (`tia_sources`) à écrire, intégrité de l'autorisation IA et lecture des sources en local. **Chantier 4** : 4.2 fusionnée ; santé mobile en local ; inventaire des droits de `tia_ui` demandé. Aucune stratégie qualifiée |
-| Visibilité | Dépôt **public**. Cible : GitHub Pro, puis dépôt privé ; aucun changement sans confirmation du propriétaire |
-| PostgreSQL 16 | Conteneur `traderia-pg16` (127.0.0.1:5434) ; **`traderia_dev` en révision `0009`, type `OPERATIONAL`, depuis le 2026-12-08 vers 18:45 UTC** (sauvegarde `D:\TraderIA-Sauvegardes\pg\traderia_dev-20261208T184322Z`, SHA-256 `d6f29a43…ffaa`, restaurée dans `traderia_restore_pre0009` : empreintes du schéma et des données identiques ; avant et après : 0 commande, 0 message de file ; après : vue `tia.queue_summary` en `security_barrier`, `SELECT` pour `tia_ui` seul (et le propriétaire), aucun droit `PUBLIC`, aucune fonction `SECURITY DEFINER` sans `search_path`). Constats antérieurs à `0009`, inchangés : `PUBLIC` garde `EXECUTE` sur 10 fonctions d'aide `lab.*` (`SECURITY INVOKER`, révocation demandée dans `0010`) ; `tia_ui` lit les 49 tables de `tia` par conception de `0001` (inventaire des droits minimaux demandé au chantier 4). Chaîne `0001 → 0002 → 0003 → 0006 → 0007 → 0008 → 0009`, une seule tête. Bases de restauration `traderia_restore_20261207`, `_pre0003`, `_pre0006`, `_pre0007`, `_pre0008`, `_pre0009` conservées jusqu'à votre décision |
-| Prochain point d'arrêt | Compte A **bloqué** (constat du 2026-12-08, 18:50 UTC) : terminal (PID 25216, lancé le 2026-12-07) à l'écoute sur `127.0.0.1:22346`, `assistant.ini` avec `Enable=1` pour le terminal et MetaEditor (inchangé depuis le 2026-12-07 12:37 UTC) ; `config/demo/accounts.yaml` absent (chemin ignoré par git) ; entrées du coffre `xm-demo-a.password` et `db.tia-ui` présentes ; `config check` valide. Procédure du propriétaire : `docs/NEXT_STEPS.md` |
-| WSL2 | **Réglages validés appliqués le 2026-12-06** (6 Go, 4 processeurs, 2 Go d'échange, récupération graduelle) ; données PostgreSQL vérifiées identiques ; retour arrière : `install-poste-dev.md` §4 |
-| ADR récentes | 0031 à 0035 acceptées ; 0035 amendée le 2026-12-07 (§ 2.7) ; **0034 précisée le 2026-12-07** (§ 4 : exécution simulée d'un backtest) ; **0036** acceptée, points 6 à 8 et **point 9** (intégrité dégradée) ; **0037** (gel de `models`) dans la PR n°19 |
+| `main` | `b5e3ca27d5c67cfdb151c994fe062bcf88722c9a` ; PR n°63 (identité du processus du terminal, 17:31:04 UTC) puis n°65 (codes de retour du n°11, 18:01:30 UTC, actualisée par « Update branch », même patch-id) fusionnées par le propriétaire, après n°62, n°60 et n°61. CI du push sur `ec998c4` : 5/5 ; sur `b5e3ca2` : en cours au relevé de 18:09 UTC. Tête Alembic `0011`, une seule tête |
+| PR ouvertes (brouillons, base `main`) | **n°58** passerelle Anthropic, `2d817e5279ac6e22988cd4ca8e573bf00dcb6623` (V17-c), 6/6 à l'ancienne base, en retard sur `main`. **n°59** droits de `tia_ui`, `67dfbe2c570d9822452b9dc586c702c5159c94c0` (correctif du SQLSTATE 55000, D1, poussé à 18:03 UTC), CI en cours (`integration-pg` verte). **n°64** continuité (cette branche). Toutes en retard sur `main` : chacune s'actualise quand elle devient la prochaine à fusionner (quatre éléments) |
+| Décisions | Confirmations V11, V13, V17 (15:12 et 15:46 UTC) et **V19 (17:32 UTC)** consignées mot pour mot (`docs/reports/2026-12-15-decisions-du-proprietaire.md`). V19 : **D1, D4, D5, D6, D7 et D8 accordées** (push de `67dfbe2` ; débits `b8d4d33` ; complément n°11 v2, blocage durable v2.1 sans levée d'EVIDENCE_MISSING, témoin v3 : code hors ligne ; protocole 1.11 v3, aucun ordre) ; D9 (n°6 v5.1) attend un addendum ciblé ; D10 fermée ; D11 (feu vert de l'observation A) présentée ; D2 (support) et D3 (créneau de l'horloge) à préciser par le propriétaire ; D12 et D13 nouvelles. Les lignes V14, V15 et V16 n'ont aucune valeur |
+| Changement de SHA (V13-b, précisé en V16) | Une actualisation technique se prouve par quatre éléments ensemble : même patch-id, relecture du diff final contre `main`, dépendances vérifiées, cinq contrôles verts sur le nouveau SHA. Revue par Principal avant la sortie du brouillon |
+| Moratoire sur les worktrees | Depuis le 2026-12-15 vers 13:15 UTC, après l'incident de 11:38 UTC (suppression de trois worktrees par un nettoyage trop large ; aucun commit perdu ; rapport dans l'espace de supervision). Aucune suppression, déplacement ni nettoyage de worktree ; ni `gc`, ni `prune`, ni suppression de branche ou de référence. Levée après l'essai de restauration réussi et sur accord écrit. **Protection faite (V17-d)** : `gc.auto 0` posé dans le dépôt local du poste le 2026-12-15 à 16:07 UTC (lu `0` depuis les 32 worktrees) ; 110 références locales `refs/conservation/2026-12-15/<sha>` créées à 16:08 UTC, une par sommet de l'annexe de l'incident, jamais poussées. Restent non joignables 3 commits plus récents, encore cités par un reflog. `maintenance.auto false` non décidé, non posé. Relevé : `git.autofetch` actif dans VS Code et Cursor (signalé, non modifié) |
+| Univers | EURUSD d'abord ; US500 sous conditions ; or exclu pour A, B et C. A déterministe ; B et C en développement et simulation seulement |
+| PostgreSQL du poste | `traderia_dev` en `0009` (déclaré) ; `0010` et `0011` non appliquées. Horloge de WSL2 non qualifiée : aucune suite PostgreSQL locale ; la CI est la preuve PostgreSQL. Mesure de l'horloge de Windows préparée (V17-h accordée en principe ; heure à donner par le propriétaire), veille exclue du calcul de dérive |
+| Sauvegarde du code | **P0.** Relevé du 2026-12-15 13:18 UTC : 139 branches locales, 78 sans équivalent distant, 78 porteuses de commits absents de `origin` ; 110 sommets de commits non référencés. Gitleaks sur toutes les branches locales : 2 signalements dans des tests, faux positifs probables, absents de `origin`. Relevé de 14:46 UTC : 145 branches locales, 84 sans équivalent distant, 84 porteuses de commits absents de `origin` (ensembles différents). Plan prêt ; restauration à vérifier sur toutes les références, `refs/conservation/*` et `refs/remotes/*` comprises ; **support, jour et heure à préciser par le propriétaire** (V17-e) ; aucune archive à ce jour |
+| Observation du compte A | Code sur `main` (n°57 et n°63) ; **non exécutée**. Demande de feu vert D11 (catégorie 3) déposée par la coordination : SHA `ec998c4ef9e6361658de233df245fa9fccdd8a54`, arbre détaché dédié, commande, critères d'arrêt, limites du contrôle par PID. Préalables du propriétaire non remplis : terminal portable non installé, `config/demo/accounts.yaml` absent |
+| Budget d'exécution API | 0 USD. Réel verrouillé (ADR 0006). Aucun ordre, aucune connexion XM |
 
-## Jalons
+## Avancement par fonctionnalité
+
+Échelle : **Conçue** (texte), **Développée** (code et tests hors ligne, sur une branche), **Intégrée** (sur `main`, 5/5),
+**Qualifiée** (preuve XM démo), **Opérationnelle**. Aucune fonctionnalité n'est qualifiée ni opérationnelle.
+
+| Fonctionnalité | Niveau | Où |
+| --- | --- | --- |
+| Contrats, configuration, coffre, journaux, audit, CLI (1.0 à 1.2) | Intégrée | `main` |
+| Collecte et séparation des données (1.5) | Intégrée | `main` |
+| Risk Engine, Compliance Engine, commandes signées (1.6 parties 1 et 2) | Intégrée | `main` |
+| Arrêt d'urgence | Intégrée | `main` (PR n°54) |
+| Gardien MQL5, passerelle à envoi unique, sorties dues (1.7.1, 1.7.2, 1.8) | Intégrée | `main` (PR n°56) ; gardien non chargeable avant le n°10 et AC1-25 ; passerelle non branchable avant 1.7.3 |
+| Mode observation du compte A | Intégrée | `main` (PR n°57, identité du processus PR n°63) ; première lecture sur feu vert distinct (D11, catégorie 3), non exécutée |
+| Journal durable des commandes (1.7.3) | Développée (parties 1 et 3, premier changement) | `lot1/journal-durable-1.7.3` `3f8fb8c`, locale ; partie 2 (SQL) au rang 7 ; prérequis de tout branchement |
+| Limites d'entrée signées (n°1), gestion 0039 (n°3), politique de débits v2 (n°4 et n°10) | Développée | `lot1/prix-limite`, `lot1/gestion-0039`, `lot1/politique-debits-v2`, locales |
+| Registre, préparation d'envoi, contextes, service de contrôle | Développée | quatre branches empilées du chantier 1, locales |
+| Codes de retour qui ne prouvent pas l'absence d'exécution (n°11) | Intégrée | `main` (PR n°65) ; complément v2 en code hors ligne (D5) ; qualification de tous les codes restants avant le premier ordre XM |
+| Laboratoire : registre, preuves, backtest (2.1 à 2.5) | Intégrée | `main` ; corrections 2.5 sur `main` (PR n°60) ; garde du budget de variantes (`fa11ae6`) : migration au rang 2, numéro tête + 1 à l'atterrissage |
+| Laboratoire : familles, qualité des données, version du moteur, expositions | Développée | branches `lot2/*`, locales |
+| Passerelle de modèles, budgets d'IA (`0008`) | Intégrée | `main` |
+| Passerelle Anthropic | Développée | PR n°58 (brouillon) ; sans connexion fournisseur, sans clé réelle, sans dépense |
+| Autorisation de dépense d'IA, premier mode (n°7) | Développée | pile locale du chantier 3 (`3af69bd`, `81db590`) ; migration et version de `SignedEnvelope` non réservées ; dépend de la n°58 |
+| Sources en quarantaine (`0011`) | Intégrée | `main` ; non appliquée |
+| Interface : lecture locale (4.1, 4.2) | Intégrée | `main` |
+| Droits minimaux de `tia_ui` | Développée | PR n°59 (brouillon), migration réservée `0012` |
+| Confidentialité des cinq tables de comptes | Conçue | textes v2 du chantier 4 ; code hors ligne accordé (V17-g, rang 3), local, à partir de la tête de la n°59 |
+| Blocage durable des pertes (n°6) | Conçue | v3 refusée ; v5 déposée (SHA-256 `7648d023…`), fiche de décision déposée ; non approuvée |
+| Sauvegarde chiffrée hors du poste | Conçue | inventaire fait ; archives et restauration à faire (V13-f) |
+| Trader A, B, C | Conçue | aucune stratégie qualifiée |
+
+## Jalons (historique, état au 2026-12-08 sauf mention)
 
 | Jalon | État |
 | --- | --- |
@@ -375,6 +404,23 @@ lint-imports (7) propres ; 70 schémas inchangés ; Gitleaks sans fuite.
 ## Anomalies ouvertes
 
 Voir `docs/NEXT_STEPS.md` pour l'ordre de traitement.
+
+Nouvelles au 2026-12-15 :
+
+- **Codes de retour qui peuvent masquer une exécution** (constat du chantier 1, `lot1/constat-codes-retour` `0923f25`) :
+  `REFUSED_RETCODES` (`core/ports.py`) contient CANCEL et ORDER_CHANGED ; POSITION_CLOSED, CLOSE_ORDER_EXIST et LOCKED sont
+  aussi à reclasser. Une entrée au marché qui reçoit CANCEL ou LOCKED devient REJECTED sans réconciliation, et la suivante
+  peut partir : double ordre possible. **Bloquant avant tout premier ordre**, même en démo. Texte à soumettre ; aucune
+  liste changée.
+- Réponse illisible **après** `order_send` : l'issue devient bien `UNKNOWN`, mais l'exception n'est pas typée et la
+  session n'est pas marquée perdue (P2).
+- Fusion empilée : la PR n°55 a été fusionnée dans `lot1/pr-arret-urgence` au lieu de `main`. Réparation : PR n°56.
+  Règle : une PR dont la base n'est pas `main` reste en brouillon.
+- Branches locales non sauvegardées hors du poste.
+- Horloge de WSL2 (reculs toutes les 30 à 40 s) et de Windows (avance de 1,08 s le 14/12, sauts à la sortie de veille) :
+  non qualifiées.
+- Coûts non réestimés par la gestion 0039 : limite connue, épinglée par un test (`b17f42d`) ; à corriger avant le premier
+  ordre.
 
 - **Comptes Windows** (relevé en lecture seule du 2026-12-08) : `Administrateur` (Administrateurs, docker-users),
   `traderia-s2` (activé, groupe Utilisateurs seulement, description « S2 TraderIA - supprimer apres validation »,

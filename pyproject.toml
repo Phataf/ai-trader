@@ -205,3 +205,12 @@ name = "L'IA, les sources et l'interface ne pilotent pas la collecte"
 type = "forbidden"
 source_modules = ["traderia.agent", "traderia.models_gateway", "traderia.sources", "traderia.api"]
 forbidden_modules = ["traderia.collect"]
+
+[[tool.importlinter.contracts]]
+name = "Le gestionnaire de cycles date et compte : ni connecteur, ni contrôle (commandes, clés), ni IA (règles 1 et 12)"
+type = "forbidden"
+source_modules = ["traderia.cycles"]
+forbidden_modules = [
+    "traderia.mt5", "traderia.collect", "traderia.vault", "traderia.agent", "traderia.lab", "traderia.models_gateway",
+    "traderia.sources", "traderia.control",
+]

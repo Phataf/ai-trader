@@ -55,7 +55,7 @@ def test_privilege_matrix_matches_the_roles_module(pg_db: PgTestDatabase) -> Non
     for table in r.ALL_TABLES:
         for role in r.SERVICE_ROLES:
             expected = {
-                "SELECT": role in r.select_roles(table),
+                "SELECT": role in r.select_roles(table) and role != r.UI_ROLE,  # tia_ui : test_pg_ui_grants
                 "INSERT": role in r.INSERT_GRANTS.get(table, ()),
                 "DELETE": False,
                 "TRUNCATE": False,
