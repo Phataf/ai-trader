@@ -14,7 +14,8 @@ Ce que la base doit prouver, et que le port en mémoire ne prouvait pas :
 - **ménage** par ``tia_ops`` seulement : lectures traitées et non gardées ; les lectures non traitées, gardées, la
   dernière traitée (lecture précédente au redémarrage) et tous les blocages restent ;
 - **journal plein** : 24 h de lectures non traitées, la publication est refusée et rien n'est effacé ;
-- **provenance** : une base SIMULATION n'accepte que SIMULATED, une base OPERATIONAL que XM.
+- **provenance** : une base SIMULATION n'accepte que SIMULATED, une base OPERATIONAL que XM (les deux cas XM sont
+  dans ``test_pg_environment.py``, liste fermée de la garde des étiquettes, ADR 0034 § 5).
 
 Données synthétiques seulement. Un résultat prouve le SQL contre PostgreSQL 16 ; il ne qualifie ni l'horloge ni le
 poste.
@@ -389,17 +390,9 @@ def test_a_full_journal_refuses_to_publish_and_erases_nothing(db: PgTestDatabase
 # --- Provenance ------------------------------------------------------------------------------------------------------
 
 
-def test_a_simulation_base_refuses_an_xm_reading(db: PgTestDatabase) -> None:
-    with pytest.raises(DBAPIError):
-        publish(db, origin="XM_DEMO")
-    assert seqs(db) == []
-
-
-def test_an_operational_base_refuses_a_simulated_reading(pg_db: PgTestDatabase) -> None:
-    with pg_db.child(kind=EnvironmentKind.OPERATIONAL) as operational:
-        with pytest.raises(DBAPIError):
-            publish(operational, origin="SIMULATED")
-        assert publish(operational, origin="XM_DEMO") == 1
+# Les deux cas qui construisent l'étiquette XM (base SIMULATION qui refuse une lecture XM, base OPERATIONAL qui
+# refuse une lecture simulée) vivent dans ``test_pg_environment.py``, fichier de la liste fermée de la garde des
+# étiquettes (ADR 0034 § 5) ; ce fichier ne construit que des provenances non XM.
 
 
 @pytest.mark.parametrize("origin", ["EXTERNAL_HISTORICAL", "XM_REAL", ""])

@@ -18,6 +18,7 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
+from tests.integration.test_pg_durable_readings import publish, seqs
 from tests.pg_support import PgTestDatabase
 from traderia.core.contracts.enums import DataOrigin
 from traderia.core.provenance import EnvironmentKind
@@ -239,3 +240,27 @@ def test_a_database_without_a_kind_refuses_every_service(pg_db: PgTestDatabase) 
         for origin in (DataOrigin.XM_DEMO, DataOrigin.SIMULATED):
             with pytest.raises(EnvironmentStartupRefusedError, match="sans type"):
                 check_startup(engine, origin)
+
+
+# --- journal durable des lectures (D6, migration à numéro provisoire) : sa garde propre -------------------------------
+# Les deux cas de provenance XM du journal, déplacés ici sans changement depuis ``test_pg_durable_readings.py`` : ce
+# fichier est dans la liste fermée de la garde des étiquettes (ADR 0034 § 5).
+
+
+@pytest.fixture
+def db(pg_db: PgTestDatabase) -> Iterator[PgTestDatabase]:
+    with pg_db.child(kind=EnvironmentKind.SIMULATION) as database:
+        yield database
+
+
+def test_a_simulation_base_refuses_an_xm_reading(db: PgTestDatabase) -> None:
+    with pytest.raises(DBAPIError):
+        publish(db, origin="XM_DEMO")
+    assert seqs(db) == []
+
+
+def test_an_operational_base_refuses_a_simulated_reading(pg_db: PgTestDatabase) -> None:
+    with pg_db.child(kind=EnvironmentKind.OPERATIONAL) as operational:
+        with pytest.raises(DBAPIError):
+            publish(operational, origin="SIMULATED")
+        assert publish(operational, origin="XM_DEMO") == 1
