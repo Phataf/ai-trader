@@ -257,3 +257,68 @@ def test_the_readme_documents_the_exclusivity() -> None:
         assert words in readme, words
     assert "One per terminal" not in raw(EXPERT)
     assert "H-GUARD-07" in (REPO / "docs" / "runbook" / "xm-facts.md").read_text(encoding="utf-8")
+
+
+# --- Renforcement demandé par la coordination (V21-r1) : aucun affichage dans la règle du bail, aucun appel sur
+# plusieurs lignes qui échappe au contrôle, noms interdits étendus. Les tests ci-dessus restent tels quels.
+
+DISPLAYS = ("Print", "PrintFormat", "Report", "Alert", "Comment")
+FORBIDDEN_IN_DISPLAY = (
+    "login",
+    "prefix",
+    "key",
+    "server",
+    "lease_name",
+    "token",
+    "word",
+    "account",
+    "number",
+    "ident",
+    "hash",
+    "sha",
+)
+
+
+def displayed_calls(text: str) -> list[str]:
+    """Arguments de chaque appel d'affichage, parenthèses équilibrées, sur autant de lignes qu'il en faut. Les
+    parenthèses des textes entre guillemets ne comptent pas."""
+    calls = []
+    for found in re.finditer(rf"\b(?:{'|'.join(DISPLAYS)})\s*\(", text):
+        depth, position, quoted = 1, found.end(), False
+        while depth:
+            assert position < len(text), f"appel non fermé : {found.group(0)}"
+            char = text[position]
+            if quoted:
+                if char == "\\":
+                    position += 1
+                elif char == '"':
+                    quoted = False
+            elif char == '"':
+                quoted = True
+            elif char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+            position += 1
+        calls.append(text[found.end() : position - 1])
+    return calls
+
+
+def test_the_call_finder_sees_calls_written_on_several_lines() -> None:
+    sample = 'void F()\n  {\n   Alert("a (b)",\n         g_login,\n         Fn(x));\n   Print("y");\n  }\n'
+    assert displayed_calls(sample) == ['"a (b)",\n         g_login,\n         Fn(x)', '"y"']
+
+
+def test_the_lease_rule_displays_nothing() -> None:
+    assert displayed_calls(code(LEASE_RULE)) == []
+
+
+@pytest.mark.parametrize("path", [EXPERT, LEASE_RULE], ids=["expert", "lease_rule"])
+def test_no_displayed_argument_comes_from_the_identity_even_across_lines(path: Path) -> None:
+    calls = displayed_calls(code(path))
+    single_line = re.findall(r"(?:Print|Report|Alert)\((.*)\);", code(path))
+    assert len(calls) >= len(single_line)
+    for call in calls:
+        expressions = re.sub(r'"(?:[^"\\]|\\.)*"', '""', call).lower()
+        for word in FORBIDDEN_IN_DISPLAY:
+            assert word not in expressions, (path.name, word, call)
