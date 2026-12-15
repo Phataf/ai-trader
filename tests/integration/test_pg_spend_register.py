@@ -457,7 +457,7 @@ def test_the_downgrade_is_refused_over_any_row_without_quoting_it(pg_db: PgTestD
         migrate.upgrade(engine, REVISION, environment_kind=EnvironmentKind.SIMULATION)
         deployment = uuid.uuid4()
         with engine.begin() as connection:
-            connection.execute(text(f"SET ROLE {WRITER}"))
+            connection.execute(text(f"SET LOCAL ROLE {WRITER}"))
             connection.execute(CREATE_IDENTITY, {"deployment_id": deployment})
             if table == "ai_spend_register":
                 connection.execute(INSCRIBE, authorization(deployment))
