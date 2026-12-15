@@ -23,3 +23,5 @@ Déjà disponibles :
   restauration, import des chaînes du 1.1, tests), jalon 1.2.
 - `points-de-controle.md` : points de contrôle signés (dépôts local et indépendant, clé, fréquence, fraîcheur,
   vérification au démarrage et à la restauration, rotation, reprise après incident), jalon 1.2.
+- `arret-urgence.md` : arrêt d'urgence (arrêter, lire l'état, réarmer, fichiers perdus), jalon 1.8 ; outillage hors
+  ligne, fermeture réelle non prouvée tant que le gardien MQL5 n'est pas recetté en démo.

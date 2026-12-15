@@ -1,11 +1,17 @@
 """Base PostgreSQL jetable pour les tests (jalon 1.2).
 
-- Poste du propriétaire : conteneur ``traderia-pg16`` (``config/storage/database.yaml``), mot de passe
-  d'administration lu dans le coffre (``db.traderia``) ; aucun mot de passe dans le dépôt.
+- Poste du propriétaire : **seulement sur demande explicite**, ``TRADERIA_TEST_PG_LOCAL=1`` : conteneur
+  ``traderia-pg16`` (``config/storage/database.yaml``), mot de passe d'administration lu dans le coffre
+  (``db.traderia``). Sans cette variable, le coffre n'est jamais ouvert et les tests d'intégration sont ignorés, avec
+  leur motif. Avec elle, une base injoignable est un échec, jamais un test ignoré.
 - CI : PostgreSQL en authentification locale sans mot de passe (``TRADERIA_TEST_PG_TRUST=1``) ; sous Linux, conteneur
   PostgreSQL 16 épinglé (outils ``pg_dump`` du conteneur, ``TRADERIA_TEST_PG_CONTAINER``) ; sous Windows, grappe
   jetable des binaires préinstallés du runner (``TRADERIA_TEST_PG_BINDIR``). ``TRADERIA_TEST_PG_REQUIRED=1``
-  transforme une base absente **et tout test d'intégration ignoré** en échec (``tests/conftest.py``).
+  transforme une base absente **et tout test d'intégration ignoré** en échec (``tests/conftest.py``) ; seule, elle
+  n'ouvre pas la base locale.
+- Une seule session de tests à la fois par serveur, tous worktrees confondus : verrou consultatif tenu par le serveur
+  pendant toute la session (``claim_server``), pris avant le premier test. S'il est déjà tenu, la session s'arrête
+  aussitôt, sans rien créer. Le serveur le rend dès que la connexion tombe, même après un arrêt brutal.
 - Chaque session de tests crée une base ``traderia_test_<aléa>``, y applique les migrations, puis la supprime. Les bases
   jetables sont de type ``SIMULATION`` (ADR 0034 § 3) ; ``child(kind=OPERATIONAL)`` sert aux seuls tests qui éprouvent
   le stockage de lignes XM.
@@ -22,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, create_engine, event, text
+from sqlalchemy import Connection, Engine, create_engine, event, text
 from sqlalchemy.exc import OperationalError
 
 from traderia.core.provenance import EnvironmentKind
@@ -30,7 +36,13 @@ from traderia.storage.chained_log import ChainedStream
 from traderia.storage.db import migrate
 from traderia.storage.db import roles as r
 from traderia.storage.db.backup import DockerTools, LocalTools, PgTools
-from traderia.storage.db.settings import DatabaseSettings, load_database_settings, url_for
+from traderia.storage.db.settings import (
+    DatabaseSecretMissingError,
+    DatabaseSettings,
+    load_database_settings,
+    role_password,
+    url_for,
+)
 from traderia.storage.db.streams import PgChainedStream
 
 REPO = Path(__file__).resolve().parents[1]
@@ -46,8 +58,23 @@ def service_roles() -> tuple[str, ...]:
     return tuple(getattr(r, "ALL_SERVICE_ROLES", r.SERVICE_ROLES))
 
 
+LOCAL_OPT_IN = "TRADERIA_TEST_PG_LOCAL"
+NOT_REQUESTED = f"PostgreSQL de test non demandé : {LOCAL_OPT_IN}=1 pour la base locale, sur créneau accordé"
+
+
+def _flag(name: str) -> bool:
+    return os.environ.get(name) == "1"
+
+
+def _must_run() -> bool:
+    """Base exigée (CI) ou demandée explicitement : son absence est un échec, jamais un test ignoré."""
+    return _flag("TRADERIA_TEST_PG_REQUIRED") or _flag(LOCAL_OPT_IN)
+
+
 def _admin() -> tuple[DatabaseSettings, str | None] | None:
-    if os.environ.get("TRADERIA_TEST_PG_TRUST") == "1":
+    """Serveur de test et mot de passe ; ``None`` si aucun serveur n'est demandé. Le coffre ne s'ouvre que pour
+    ``TRADERIA_TEST_PG_LOCAL=1`` ; ses erreurs remontent telles quelles."""
+    if _flag("TRADERIA_TEST_PG_TRUST"):
         settings = DatabaseSettings(
             host=os.environ.get("TRADERIA_TEST_PG_HOST", "127.0.0.1"),
             port=int(os.environ.get("TRADERIA_TEST_PG_PORT", "5432")),
@@ -55,18 +82,97 @@ def _admin() -> tuple[DatabaseSettings, str | None] | None:
             sslmode="disable",
         )
         return settings, None
-    try:
-        from traderia.vault import open_secret_store  # noqa: PLC0415 - poste du propriétaire seulement
-
-        settings = load_database_settings(REPO / "config" / "storage" / "database.yaml")
-        store = open_secret_store("auto", REPO / "vault")[1]
-        name = "db." + settings.admin_role.replace("_", "-")
-        if not store.exists(name):
-            return None
-        value = store.get(name).reveal()
-        return settings, value if isinstance(value, str) else value.decode("utf-8")
-    except Exception:
+    if not _flag(LOCAL_OPT_IN):
         return None
+    from traderia.vault import open_secret_store  # noqa: PLC0415 - poste du propriétaire seulement
+
+    settings = load_database_settings(REPO / "config" / "storage" / "database.yaml")
+    return settings, role_password(open_secret_store("auto", REPO / "vault")[1], settings.admin_role)
+
+
+# --- une seule session de tests par serveur ---------------------------------------------------------------------------
+
+SESSION_LOCK = "traderia:test-session"
+_APPLICATION_PREFIX = "traderia-tests "
+
+
+class ServerBusyError(Exception):
+    """Une autre session de tests tient le serveur. Le message nomme son worktree et son processus, rien d'autre."""
+
+
+class ServerClaim:
+    """Verrou consultatif de session, pris sur la base ``postgres`` : commun à tous les worktrees, rendu par le serveur
+    avec la connexion. Aucune attente : déjà tenu = ``ServerBusyError``."""
+
+    def __init__(self, server: Engine, key: str = SESSION_LOCK) -> None:
+        self._engine = server
+        self._connection: Connection | None = server.connect()
+        try:
+            name = f"{_APPLICATION_PREFIX}{REPO.name} pid={os.getpid()}"[:63]
+            self._connection.execute(text("SELECT set_config('application_name', :name, false)"), {"name": name})
+            taken = self._connection.execute(
+                text("SELECT pg_try_advisory_lock(hashtextextended(:key, 0))"), {"key": key}
+            ).scalar_one()
+            if not taken:
+                raise ServerBusyError(
+                    f"une autre session de tests PostgreSQL est en cours ({self._holder(key)}) : arrêt immédiat, rien "
+                    "n'a été créé ; attendre son annonce de libération"
+                )
+        except BaseException:
+            self.close()
+            raise
+
+    def _holder(self, key: str) -> str:
+        assert self._connection is not None
+        name = self._connection.execute(
+            text(
+                "SELECT a.application_name FROM pg_locks AS l JOIN pg_stat_activity AS a USING (pid) "
+                "WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1 "
+                "AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database()) "
+                "AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended(:key, 0)"
+            ),
+            {"key": key},
+        ).scalar()
+        return str(name).removeprefix(_APPLICATION_PREFIX) if name else "détenteur inconnu"
+
+    def close(self) -> None:
+        if self._connection is not None:
+            self._connection.close()
+            self._connection = None
+            self._engine.dispose()
+
+
+_held: list[ServerClaim] = []  # zéro ou un verrou : celui de cette session
+
+
+def claim_server() -> None:
+    """Prend le verrou du serveur de test, une fois par session. Sans serveur demandé : rien. Secret absent ou serveur
+    injoignable : ``pg_db`` tranche, test par test."""
+    if _held:
+        return
+    try:
+        admin = _admin()
+    except DatabaseSecretMissingError:
+        return
+    if admin is None:
+        return
+    settings, password = admin
+    server = create_engine(
+        url_for(settings, settings.admin_role, password, database="postgres"),
+        isolation_level="AUTOCOMMIT",
+        hide_parameters=True,
+        pool_size=1,
+        max_overflow=0,
+    )
+    try:
+        _held.append(ServerClaim(server))
+    except OperationalError:
+        server.dispose()
+
+
+def release_server() -> None:
+    while _held:
+        _held.pop().close()
 
 
 @dataclass
@@ -171,13 +277,14 @@ class PgTestDatabase:
 
 @pytest.fixture(scope="session")
 def pg_db() -> Iterator[PgTestDatabase]:
-    required = os.environ.get("TRADERIA_TEST_PG_REQUIRED") == "1"
+    required = _must_run()
     admin = _admin()
     if admin is None:
         if required:
-            pytest.fail("PostgreSQL de test exigé mais indisponible (TRADERIA_TEST_PG_REQUIRED=1)")
-        pytest.skip("PostgreSQL de test indisponible (conteneur arrêté ou secret absent)")
+            pytest.fail(f"PostgreSQL exigé (TRADERIA_TEST_PG_REQUIRED=1) sans serveur désigné. {NOT_REQUESTED}")
+        pytest.skip(NOT_REQUESTED)
     settings, password = admin
+    claim_server()  # déjà pris en début de session (tests/conftest.py) ; ici, second rempart
     server = create_engine(
         url_for(settings, settings.admin_role, password, database="postgres"),
         isolation_level="AUTOCOMMIT",
