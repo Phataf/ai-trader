@@ -16,7 +16,7 @@ from traderia.storage.db import roles as r
 
 pytestmark = pytest.mark.unit
 
-MIGRATION = importlib.import_module("traderia.storage.db.migrations.versions.0013_durable_readings")
+MIGRATION = importlib.import_module("traderia.storage.db.migrations.versions.0015_durable_readings")
 
 
 def test_the_full_journal_threshold_is_the_one_of_the_control() -> None:
@@ -28,7 +28,7 @@ def test_every_identity_field_of_the_inventory_is_refused_in_a_reading_body() ->
 
 
 def test_the_migration_follows_the_head_and_says_its_number_is_provisional() -> None:
-    assert (MIGRATION.revision, MIGRATION.down_revision) == ("0013", "0012")
+    assert (MIGRATION.revision, MIGRATION.down_revision) == ("0015", "0014")
     assert MIGRATION.__doc__ is not None and "provisoire" in MIGRATION.__doc__
 
 
