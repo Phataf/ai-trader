@@ -48,7 +48,7 @@ def request_id_of(response: httpx.Response, header: str | None) -> str | None:
     en forme de clé. La valeur n'est jamais journalisée ni recopiée dans un message d'erreur."""
     if header is None:
         return None
-    raw = response.headers.get(header)
+    raw: str | None = response.headers.get(header)
     if raw is None or not REQUEST_ID_FORM.fullmatch(raw) or KEY_SHAPED.match(raw):
         return None
     return raw

@@ -107,7 +107,7 @@ def test_an_adapter_that_names_no_header_reads_none() -> None:
     ids=["empty", "space", "semicolon", "too-long", "non-ascii", "key-shaped"],
 )
 def test_only_a_short_closed_form_is_kept(value: str) -> None:
-    response = httpx.Response(200, headers={REQUEST_ID_HEADER: value.encode("utf-8")}, json=ANSWER)
+    response = httpx.Response(200, headers={REQUEST_ID_HEADER.encode("ascii"): value.encode("utf-8")}, json=ANSWER)
     assert request_id_of(response, REQUEST_ID_HEADER) is None
 
 
