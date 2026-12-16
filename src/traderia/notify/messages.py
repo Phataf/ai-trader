@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Final
 
-from traderia.core.contracts.enums import KillSwitchLevel, KillSwitchOrigin
+from traderia.core.contracts.enums import KillSwitchLevel, KillSwitchOrigin, ServiceState
 
 TELEGRAM_TEXT_LIMIT: Final = 4096
 """Longueur maximale d'un message Telegram (API Bot, ``sendMessage``)."""
@@ -26,16 +26,6 @@ class NotificationKind(StrEnum):
     STATE = "STATE"
     PAUSE = "PAUSE"
     STOP = "STOP"
-
-
-class ServiceState(StrEnum):
-    """États d'un service vus par le chien de garde. Un service dont rien n'est connu est ``UNKNOWN``."""
-
-    STARTING = "STARTING"
-    OK = "OK"
-    DEGRADED = "DEGRADED"
-    STOPPED = "STOPPED"
-    UNKNOWN = "UNKNOWN"
 
 
 STATE_LABELS: Final[dict[ServiceState, str]] = {
@@ -143,3 +133,18 @@ def render(notification: Notification) -> str:
         f"Trader IA – Arrêt d'urgence enclenché par {origin} ({_when(n.occurred_at)}) : fermeture des positions "
         "demandée, non confirmée par ce message ; verrou posé. Réarmement par document signé seulement."
     )
+
+
+__all__ = [
+    "ORIGIN_LABELS",
+    "SERVICE_NAME_PATTERN",
+    "STATE_LABELS",
+    "TELEGRAM_TEXT_LIMIT",
+    "Notification",
+    "NotificationKind",
+    "ServiceState",
+    "entries_paused",
+    "render",
+    "state_changed",
+    "trading_stopped",
+]
