@@ -13,6 +13,7 @@ pas. La température de la requête reste dans l'empreinte des paramètres mais 
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any
 
 import httpx
@@ -20,11 +21,19 @@ import httpx
 from traderia.core.contracts.models import ChatMessage, ModelRegistryEntry, ModelRequest, ToolCall
 from traderia.core.ports import SecretValue
 
-from .base import PreparedCall, ProviderAccountError, ProviderRefusalError, ProviderRejectedError, ProviderResult
-from .http import as_int, post_json
+from .base import (
+    PreparedCall,
+    ProviderAccountError,
+    ProviderError,
+    ProviderRefusalError,
+    ProviderRejectedError,
+    ProviderResult,
+)
+from .http import as_int, send_json
 
 DEFAULT_BASE_URL = "https://api.anthropic.com"
 API_VERSION = "2023-06-01"
+REQUEST_ID_HEADER = "request-id"  # identifiant de chaque réponse, erreurs comprises (documentation Anthropic)
 # préfixe d'un jeton de connexion d'abonnement Claude : jamais utilisé comme clé d'API
 SUBSCRIPTION_TOKEN_PREFIX = "sk-ant-oat"  # noqa: S105 - un préfixe public, pas un secret
 
@@ -63,10 +72,19 @@ class AnthropicAdapter:
                 {"name": t.name, "description": t.description, "input_schema": t.input_schema} for t in request.tools
             ]
         base = (entry.base_url or DEFAULT_BASE_URL).rstrip("/")
-        payload = post_json(
-            self._client, f"{base}/v1/messages", headers=headers, body=body, timeout_seconds=request.timeout_seconds
+        reply = send_json(
+            self._client,
+            f"{base}/v1/messages",
+            headers=headers,
+            body=body,
+            timeout_seconds=request.timeout_seconds,
+            request_id_header=REQUEST_ID_HEADER,
         )
-        return _result(payload)
+        try:
+            return dataclasses.replace(_result(reply.payload), provider_request_id=reply.request_id)
+        except ProviderError as exc:  # refus de sécurité : une réponse est arrivée, son identifiant est gardé
+            exc.provider_request_id = reply.request_id
+            raise
 
 
 def _message(message: ChatMessage) -> dict[str, Any]:
