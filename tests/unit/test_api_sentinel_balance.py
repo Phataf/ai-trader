@@ -1,7 +1,9 @@
 """Affichage du solde du MVP 1 : aucun montant n'entre dans les journaux de la lecture (test à solde sentinelle).
 
 Des montants sentinelles, choisis pour n'apparaître nulle part ailleurs, traversent le chemin de lecture de l'écran
-(dépôt, ``Assembler``, route ``GET /api/v1/accounts``) dans une base ``OPERATIONAL`` d'origine ``XM_DEMO``.
+(dépôt, ``Assembler``, route ``GET /api/v1/accounts``) dans une base ``SIMULATION``, sur des photographies
+``SIMULATED`` : l'étiquette des données réelles reste confinée à sa liste fermée (ADR 0034 §5). Le chemin de lecture
+est le même quelle que soit la provenance.
 Le test vérifie que la réponse les montre (preuve qu'ils sont bien passés), puis qu'aucun journal ne les contient :
 ni le journal structuré au niveau DEBUG, ni le journal standard de Python (Starlette, httpx, uvicorn). Il couvre la
 lecture réussie, la photographie périmée, la base injoignable et une erreur inattendue dont le message cite le solde.
@@ -37,14 +39,14 @@ FREE_MARGIN: Final = Decimal("727765.29")
 SENTINELS: Final = tuple(str(v) for v in (BALANCE, EQUITY, MARGIN, FREE_MARGIN))
 # Parties entières aussi : un montant reformaté (flottant, arrondi, séparateurs) reste repéré.
 FRAGMENTS: Final = (*SENTINELS, "731946", "731947", "4182", "727765")
-OPERATIONAL: Final = r.EnvironmentRow("OPERATIONAL", NOW - timedelta(days=3))
+SIMULATION: Final = r.EnvironmentRow("SIMULATION", NOW - timedelta(days=3))
 
 
 def snapshot(*, age: timedelta = timedelta(seconds=20)) -> r.SnapshotRow:
     return r.SnapshotRow(
         account_ref="xm-demo-a",
         captured_at=NOW - age,
-        data_origin="XM_DEMO",
+        data_origin="SIMULATED",
         balance=BALANCE,
         equity=EQUITY,
         margin=MARGIN,
@@ -86,11 +88,11 @@ def test_balance_reaches_the_screen_and_never_the_logs(
     structured: io.StringIO, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    response = client(FakeRepository(env=OPERATIONAL, snapshots=[snapshot()])).get(f"{API_PREFIX}/accounts")
+    response = client(FakeRepository(env=SIMULATION, snapshots=[snapshot()])).get(f"{API_PREFIX}/accounts")
     assert response.status_code == 200
     body = response.text
     assert str(BALANCE) in body and str(EQUITY) in body  # la sentinelle a bien traversé la lecture
-    assert '"XM_DEMO"' in body
+    assert '"SIMULATED"' in body
     assert_no_amount(all_logs(structured, caplog))
 
 
@@ -99,7 +101,7 @@ def test_stale_snapshot_keeps_amounts_out_of_the_logs(
 ) -> None:
     caplog.set_level(logging.DEBUG)
     stale = snapshot(age=timedelta(hours=2))
-    response = client(FakeRepository(env=OPERATIONAL, snapshots=[stale])).get(f"{API_PREFIX}/accounts")
+    response = client(FakeRepository(env=SIMULATION, snapshots=[stale])).get(f"{API_PREFIX}/accounts")
     assert response.status_code == 200
     assert str(BALANCE) in response.text  # dernier solde montré, marqué périmé
     assert_no_amount(all_logs(structured, caplog))
@@ -108,7 +110,7 @@ def test_stale_snapshot_keeps_amounts_out_of_the_logs(
 def test_unreachable_database_logs_its_class_only(structured: io.StringIO, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
     failing = r.ReadUnavailableError("OperationalError", "08006")
-    response = client(FakeRepository(env=OPERATIONAL, snapshots=failing)).get(f"{API_PREFIX}/accounts")
+    response = client(FakeRepository(env=SIMULATION, snapshots=failing)).get(f"{API_PREFIX}/accounts")
     assert response.status_code == 200
     logs = all_logs(structured, caplog)
     assert "api_read_unavailable" in logs
@@ -129,7 +131,7 @@ def test_unexpected_error_citing_the_balance_logs_its_class_only(
         def latest_snapshots(self) -> list[r.SnapshotRow]:
             raise SentinelInMessageError(f"balance={BALANCE} equity={EQUITY}")
 
-    repo = replace(Exploding(), env=OPERATIONAL)
+    repo = replace(Exploding(), env=SIMULATION)
     response = client(repo).get(f"{API_PREFIX}/accounts")
     assert response.status_code == 500
     logs = all_logs(structured, caplog)
