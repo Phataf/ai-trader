@@ -13,6 +13,20 @@ ni mot de passe, puis lit. Trois barrières, de la plus sûre à la plus faible 
    processus de le réimporter ;
 3. **le constat** : ni position, ni ordre, ni nouvelle ligne d'historique, sinon le lot est jeté et la session fermée.
 
+Lanceur à paliers (N3, V25) : chaque état complet se lit par paliers, dans cet ordre, et le premier palier en échec
+arrête la lecture, sans aucun appel des paliers suivants :
+
+1. ``poste`` : serveurs internes fermés, terminal désigné en marche, une seule instance, même processus ;
+2. ``terminal`` : ``terminal_info`` (trading algorithmique coupé, protection Python active, même instance, dossier
+   portable, liaison établie) ;
+3. ``compte`` : ``account_info`` (identité, mode DÉMO, devise, levier, mode de marge et de stop-out) ;
+4. ``engagements`` : ``positions_get`` puis ``orders_get`` ;
+5. ``historique`` : ``history_orders_get`` puis ``history_deals_get``, seulement si une référence est nécessaire.
+
+La référence d'historique ne sert qu'au contrôle d'invariance des lots. Une session qui fera des lots (une collecte) la
+lit à l'ouverture, comme avant, et refait le contrôle complet avant et après chaque lot. Une session ouverte sans
+référence (``history_baseline=False`` : le lanceur, qui ne fait aucun lot) ne lit pas l'historique et refuse tout lot.
+
 Toute sortie par exception, prévue ou non, détache Python et arrête l'observation pour de bon, avec un code et jamais le
 message d'origine.
 
@@ -31,7 +45,7 @@ from typing import Any, Final, Protocol
 import structlog
 
 from traderia.core.contracts.enums import DataOrigin, RequestCategory
-from traderia.core.ports import BrokerSymbolInfo, BrokerTerminalInfo, BrokerTick, Clock
+from traderia.core.ports import BrokerAccountInfo, BrokerSymbolInfo, BrokerTerminalInfo, BrokerTick, Clock
 
 from .accounts import DemoAccountConfig, check_account
 from .adapter import (
@@ -63,15 +77,20 @@ MARKET_FUNCTIONS: Final = ("symbols_get", "symbol_info", "symbol_info_tick")
 
 AUTHENTICATION: Final = "mot de passe principal déclaré par le propriétaire, non prouvé par l'API"
 
+TIERS: Final = ("poste", "terminal", "compte", "engagements", "historique")
+"""Paliers de la lecture d'un état complet, dans leur ordre."""
+
 type Calls = Mapping[str, Callable[..., Any]]
 
 
 class ObservationStoppedError(RuntimeError):
-    """Arrêt définitif de cette observation ; les motifs sont des codes, jamais un identifiant ni une valeur."""
+    """Arrêt définitif de cette observation ; les motifs sont des codes, jamais un identifiant ni une valeur.
+    ``tier`` : le palier en échec, ou ``None`` hors des paliers (rattachement refusé, échec imprévu, etc.)."""
 
-    def __init__(self, *reasons: str) -> None:
+    def __init__(self, *reasons: str, tier: str | None = None) -> None:
         super().__init__("observation arrêtée : " + ", ".join(reasons))
         self.reasons = reasons
+        self.tier = tier
 
 
 class Machine(Protocol):
@@ -104,7 +123,7 @@ class ObservationFacts:
 
 @dataclass(frozen=True, slots=True)
 class _State:
-    history: frozenset[tuple[str, int]]
+    history: frozenset[tuple[str, int]] | None  # None : historique non lu (aucune référence demandée)
     facts: ObservationFacts
 
 
@@ -165,7 +184,14 @@ class Observation:
     """Une observation, une seule session, aucune reprise. ``open``, puis des lots, puis ``close``."""
 
     def __init__(
-        self, module: object, config: DemoAccountConfig, limiter: RateLimiter, *, machine: Machine, clock: Clock
+        self,
+        module: object,
+        config: DemoAccountConfig,
+        limiter: RateLimiter,
+        *,
+        machine: Machine,
+        clock: Clock,
+        history_baseline: bool = True,
     ) -> None:
         if config.account_ref != OBSERVED_ACCOUNT:
             raise ObservationStoppedError("ACCOUNT_NOT_OBSERVABLE")
@@ -180,7 +206,9 @@ class Observation:
         self._limiter = limiter
         self._machine = machine
         self._clock = clock
-        self._known: frozenset[tuple[str, int]] | None = None  # historique au rattachement ; None : session fermée
+        self._history_baseline = history_baseline
+        self._known: frozenset[tuple[str, int]] | None = None  # historique au rattachement ; None : aucun
+        self._open = False
         self._attached = False
         self._stopped = False
         self._terminal: ProcessIdentity | None = None  # instance contrôlée avant ``initialize`` (P0-3, V14)
@@ -192,8 +220,10 @@ class Observation:
     def batch[R](self, read: Callable[[MarketReads], R]) -> R:
         """Lit entre deux contrôles complets. Au moindre écart, le résultat est jeté et la session fermée."""
         self._require_not_stopped()
-        if self._known is None:
+        if not self._open:
             raise ObservationStoppedError("NOT_OPEN")
+        if self._known is None:
+            self._or_end(self._no_baseline)
         self._or_end(self._unchanged)
         reads = MarketReads(self._market, self._limiter)
         try:
@@ -204,7 +234,7 @@ class Observation:
         return result
 
     def close(self) -> None:
-        if self._known is not None:
+        if self._open:
             self._end()
 
     # --- sortie unique
@@ -216,10 +246,11 @@ class Observation:
     def _or_end[R](self, step: Callable[[], R], failure: str = "UNEXPECTED_FAILURE") -> R:
         """Exécute une étape ; toute exception met fin à l'observation. L'arrêt se lève hors du ``except`` : l'erreur
         d'origine, dont le message peut citer le compte, ne le suit pas."""
+        tier: str | None = None
         try:
             return step()
         except ObservationStoppedError as exc:
-            reasons = exc.reasons
+            reasons, tier = exc.reasons, exc.tier
         except Exception as exc:
             _log.error("observation.failed", step=failure, error=type(exc).__name__)
             reasons = (failure,)
@@ -227,11 +258,12 @@ class Observation:
             self._end()
             raise
         self._end()
-        raise ObservationStoppedError(*reasons)
+        raise ObservationStoppedError(*reasons, tier=tier)
 
     def _end(self) -> None:
         """Détache Python, une seule fois ; le terminal du propriétaire reste ouvert."""
         self._stopped = True
+        self._open = False
         self._known = None
         if not self._attached:
             return
@@ -245,15 +277,16 @@ class Observation:
 
     def _attach(self) -> ObservationFacts:
         self._limiter.acquire(RequestCategory.INFO, None)  # avant le contrôle : aucune attente entre lui et l'appel
-        self._check_machine()  # juste avant : ``initialize`` lancerait un terminal fermé
+        _tier("poste", self._check_machine)  # juste avant : ``initialize`` lancerait un terminal fermé
         self._attached = True  # avant l'appel : un échec a pu ouvrir la liaison
         done = self._session["initialize"](
             self._expected.terminal_path, timeout=DEFAULT_TIMEOUT_MS, portable=self._expected.portable
         )
         if done is not True:
             raise ObservationStoppedError("ATTACH_FAILED")
-        state = self._look()
+        state = self._look(history=self._history_baseline)
         self._known = state.history
+        self._open = True
         return state.facts
 
     def _check_machine(self) -> None:
@@ -280,10 +313,13 @@ class Observation:
         elif mine[0] != self._terminal:
             raise ObservationStoppedError("UNEXPECTED_LAUNCH")
 
+    def _no_baseline(self) -> None:
+        raise ObservationStoppedError("NO_HISTORY_BASELINE")
+
     def _unchanged(self) -> None:
         known = self._known
-        if self._look().history != known:
-            raise ObservationStoppedError("NEW_HISTORY")
+        if self._look(history=True).history != known:
+            raise ObservationStoppedError("NEW_HISTORY", tier="historique")
 
     def _read_state(self, category: RequestCategory, name: str, *args: int) -> Any:
         self._limiter.acquire(category, None)
@@ -292,9 +328,26 @@ class Observation:
             raise ObservationStoppedError("STATE_UNREADABLE")
         return found
 
-    def _look(self) -> _State:
-        """État complet : poste, terminal, compte, positions, ordres et historique."""
-        self._check_machine()
+    def _look(self, *, history: bool) -> _State:
+        """État complet, palier par palier : le premier palier en échec arrête la lecture (aucun appel au-delà)."""
+        _tier("poste", self._check_machine)
+        raw = _tier("terminal", self._terminal_tier)
+        account = _tier("compte", lambda: self._account_tier(raw))
+        _tier("engagements", self._commitments_tier)
+        seen = _tier("historique", self._history_tier) if history else None
+        return _State(
+            seen,
+            ObservationFacts(
+                data_origin=DataOrigin.XM_DEMO if self._official else DataOrigin.SIMULATED,
+                account_trade_allowed=account.trade_allowed,
+                trading_rights=f"droits de négociation {'présents' if account.trade_allowed else 'absents'}",
+                authentication=AUTHENTICATION,
+                dlls_allowed=getattr(raw, "dlls_allowed", None),
+                build=getattr(raw, "build", None),
+            ),
+        )
+
+    def _terminal_tier(self) -> Any:
         raw = self._read_state(RequestCategory.INFO, "terminal_info")
         reasons = []
         if getattr(raw, "trade_allowed", None) is not False:
@@ -307,32 +360,47 @@ class Observation:
         data = getattr(raw, "data_path", None)  # hors du mode portable, les données sont sous %APPDATA% (H-MT5-08)
         if not isinstance(data, str) or not isinstance(folder, str) or PureWindowsPath(data) != PureWindowsPath(folder):
             reasons.append("TERMINAL_NOT_PORTABLE")
+        if getattr(raw, "connected", None) is not True:
+            reasons.append("TERMINAL_DISCONNECTED")
+        if reasons:
+            raise ObservationStoppedError(*reasons)
+        return raw
+
+    def _account_tier(self, raw: Any) -> BrokerAccountInfo:
         raw_account = self._read_state(RequestCategory.INFO, "account_info")
         account = account_from_mt5(raw_account)
         link = BrokerTerminalInfo(connected=getattr(raw, "connected", None) is True, trade_allowed=False, build=0)
-        reasons += check_account(account, link, self._expected)
+        reasons = list(check_account(account, link, self._expected))
         if int(raw_account.margin_so_mode) != ACCOUNT_STOPOUT_MODE_PERCENT:
             reasons.append("STOPOUT_MODE_NOT_PERCENT")
+        if reasons:
+            raise ObservationStoppedError(*reasons)
+        return account
+
+    def _commitments_tier(self) -> None:
+        reasons = []
         if len(self._read_state(RequestCategory.INFO, "positions_get")):
             reasons.append("POSITION_OPEN")
         if len(self._read_state(RequestCategory.INFO, "orders_get")):
             reasons.append("ORDER_PENDING")
+        if reasons:
+            raise ObservationStoppedError(*reasons)
+
+    def _history_tier(self) -> frozenset[tuple[str, int]]:
         end = int((self._clock.now() + timedelta(days=2)).timestamp())  # au-delà de tout décalage du serveur
-        history = frozenset(
+        return frozenset(
             (name, int(row.ticket))
             for name in ("history_orders_get", "history_deals_get")
             for row in self._read_state(RequestCategory.HISTORY, name, 0, end)
         )
-        if reasons:
-            raise ObservationStoppedError(*reasons)
-        return _State(
-            history,
-            ObservationFacts(
-                data_origin=DataOrigin.XM_DEMO if self._official else DataOrigin.SIMULATED,
-                account_trade_allowed=account.trade_allowed,
-                trading_rights=f"droits de négociation {'présents' if account.trade_allowed else 'absents'}",
-                authentication=AUTHENTICATION,
-                dlls_allowed=getattr(raw, "dlls_allowed", None),
-                build=getattr(raw, "build", None),
-            ),
-        )
+
+
+def _tier[R](tier: str, step: Callable[[], R]) -> R:
+    """Exécute un palier ; un arrêt sans palier reçoit celui-ci (le message d'origine ne suit pas)."""
+    try:
+        return step()
+    except ObservationStoppedError as exc:
+        if exc.tier is not None:
+            raise
+        stopped = ObservationStoppedError(*exc.reasons, tier=tier)
+    raise stopped

@@ -5,10 +5,13 @@ Il vit dans le connecteur, parce que seul le connecteur importe MetaTrader5 ; au
 l'appelle. Le propriétaire le lance lui-même, jamais un service ni une tâche planifiée, et **la première exécution
 demande son feu vert distinct** (docs/runbook/cli-administration.md).
 
-Il s'en tient aux faits du rattachement : les contrôles 1 à 6 du texte, puis ``ObservationFacts`` et les deux phrases du
-rapport. Aucune liste de symboles, aucune fiche, aucun prix : leur relevé demande un second feu vert. Aucune lecture du
-coffre, aucune écriture en base ni dans un fichier ; un rapport JSON sur la sortie standard, sans numéro de compte,
-serveur, nom, solde ni équité. Code de sortie 1 à chaque refus, avec les codes des motifs et jamais l'erreur d'origine.
+Il s'en tient aux faits du rattachement : les contrôles 1 à 6 du texte, lus par paliers (poste, terminal, compte,
+engagements ; ``traderia.mt5.observation``), puis ``ObservationFacts`` et les deux phrases du rapport. Sans lot, il ne
+lit pas l'historique : la référence d'historique ne sert qu'aux lots d'une collecte. Aucune liste de symboles, aucune
+fiche, aucun prix : leur relevé demande un second feu vert. Aucune lecture du coffre, aucune écriture en base ni dans un
+fichier ; un rapport JSON sur la sortie standard, sans numéro de compte, serveur, nom, solde ni équité. Code de sortie 1
+à chaque refus, avec le palier en échec (ou ``null`` hors des paliers), les codes des motifs et jamais l'erreur
+d'origine.
 """
 
 from __future__ import annotations
@@ -92,6 +95,7 @@ def _facts(facts: ObservationFacts) -> Report:
 
 def _observe(accounts: Path, compliance: Path) -> tuple[int, Report]:
     origin: str | None = None
+    tier: str | None = None
     try:
         config, policy = _configuration(accounts, compliance)
         try:
@@ -99,13 +103,17 @@ def _observe(accounts: Path, compliance: Path) -> tuple[int, Report]:
         except OfficialModuleUnavailableError:
             raise _RefusedError("OFFICIAL_PACKAGE_UNAVAILABLE") from None
         origin = (DataOrigin.XM_DEMO if is_official_module(module) else DataOrigin.SIMULATED).value
-        observation = Observation(module, config, build_limiter(policy), machine=local_machine(), clock=_clock())
+        observation = Observation(
+            module, config, build_limiter(policy), machine=local_machine(), clock=_clock(), history_baseline=False
+        )
         try:
             facts = observation.open()
         finally:
             observation.close()
     except (_RefusedError, ObservationStoppedError) as stopped:
-        return 1, {"result": "refus", "data_origin": origin, "reasons": list(stopped.reasons)}
+        if isinstance(stopped, ObservationStoppedError):
+            tier = stopped.tier
+        return 1, {"result": "refus", "data_origin": origin, "palier": tier, "reasons": list(stopped.reasons)}
     return 0, _facts(facts)
 
 
