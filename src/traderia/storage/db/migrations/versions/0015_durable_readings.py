@@ -30,8 +30,8 @@ empreinte SHA-256 de l'identité de session lue, et un corps qui porte ``login``
 Fonctions : ``SECURITY DEFINER``, propriétaire ``tia_owner``, ``search_path`` figé ``pg_catalog, tia, pg_temp``,
 ``EXECUTE`` retiré à ``PUBLIC`` et accordé rôle par rôle (``roles.READINGS_FUNCTION_GRANTS``).
 
-Revision ID: 0013 (provisoire, rang 3)
-Revises: 0012
+Revision ID: 0015 (provisoire, rang 3)
+Revises: 0014
 """
 
 from __future__ import annotations
@@ -40,8 +40,8 @@ from alembic import op
 
 from traderia.storage.db import roles as r
 
-revision = "0013"
-down_revision = "0012"
+revision = "0015"
+down_revision = "0014"
 branch_labels = None
 depends_on = None
 
