@@ -3,4 +3,20 @@
 Telegram et courriel : alertes dédupliquées, résumé quotidien, rapports périodiques (hebdomadaires, mensuels, de fin
 de cycle) et objectifs atteints avec leurs options. Depuis Telegram, seules les commandes qui réduisent le risque sont
 acceptées (pause, arrêt) ; aucune ne déplace de fonds.
+
+État au jalon 1.9 : notifications Telegram **sortantes seulement**, en liste fermée (état d'un service, pause des
+entrées, arrêt d'urgence ; AC1-19), dédupliquées et limitées en débit (``messages``, ``throttle``, ``telegram``). Aucune
+commande entrante n'est lue : la pause ou l'arrêt par Telegram toucherait l'arrêt d'urgence et viendra par une décision
+et une PR distinctes. Le courriel, le résumé quotidien et les rapports périodiques restent hors de ce jalon.
+
+Paramètres de conception (choisis par le projet, ce ne sont pas des faits XM ni des faits Telegram) :
+
+- déduplication : un même message (même ``dedup_key``) n'est pas renvoyé pendant 900 s (``Deduplicator``) ;
+- débit : au plus 10 notifications par fenêtre glissante de 60 s, chacune envoyée à chaque salon (``RateLimiter``) ;
+- liste blanche : 1 à 10 salons.
+
+Hypothèse nommée **H-NOTIFY-TELEGRAM-LIMIT** : l'API Bot de Telegram limite le débit d'envoi d'un robot (de l'ordre
+d'un message par seconde et par salon, et d'une vingtaine par minute dans un groupe, selon sa documentation
+publique) ; ces limites ne sont ni mesurées ni garanties ici. Nos 10 messages par 60 s visent à rester en dessous ; un
+refus du service est classé ``HTTP_STATUS`` ou ``REJECTED`` et le message est retenté au suivant, jamais en boucle.
 """

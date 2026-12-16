@@ -146,7 +146,11 @@ def ceiling_rows(
     terminal_refs: Iterable[str],
     account_refs: Iterable[str],
 ) -> dict[str, tuple[int, int]]:
-    """Plafonds par clé (plafond, fenêtre en secondes) tirés de la politique de débits (``config/compliance.yaml``)."""
+    """Plafonds par clé (plafond, fenêtre en secondes) tirés de la politique de débits (``config/compliance.yaml``).
+
+    Pour chaque compte et chaque catégorie partagée avec le gardien (D4) : la part du connecteur, sorties comprises
+    (``…:connector``), et la part ordinaire, réserve des sorties déduite (``…:ordinary``). Le limiteur réserve ces
+    clés ; une clé sans plafond fait refuser la requête (échec fermé)."""
     rows: dict[str, tuple[int, int]] = {}
     for category in RequestCategory:
         rows[f"system:{category}"] = (policy.system[category].per_minute, WINDOW_SECONDS)
@@ -156,6 +160,12 @@ def ceiling_rows(
             rows[f"terminal:{terminal}:{category}"] = (policy.per_terminal[category].per_minute, WINDOW_SECONDS)
         for account in account_refs:
             rows[f"account:{account}:{category}"] = (policy.per_account[category].per_minute, WINDOW_SECONDS)
+            if category in policy.sender_shares:
+                rows[f"account:{account}:{category}:connector"] = (
+                    policy.connector_per_minute(category),
+                    WINDOW_SECONDS,
+                )
+                rows[f"account:{account}:{category}:ordinary"] = (policy.ordinary_per_minute(category), WINDOW_SECONDS)
             if category in policy.per_symbol:
                 rows[f"symbol:{account}:{category}:*"] = (policy.per_symbol[category].per_minute, WINDOW_SECONDS)
     return rows
