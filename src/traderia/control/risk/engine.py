@@ -22,9 +22,12 @@ from typing import Final
 from traderia.control.risk import rules
 from traderia.control.risk.rules import RiskSettings
 from traderia.control.risk.sizing import (
+    ACCEPTANCE_ACCOUNT,
+    RULE_ACCEPTANCE_SCOPE,
     SizedEntry,
     SizingRequest,
     floor_to_step,
+    size_acceptance,
     size_entry,
     sizing_capital,
     stop_distance,
@@ -43,7 +46,9 @@ from traderia.core.contracts import (
     SymbolSpec,
     Tick,
     TradeIntent,
+    TradingMode,
 )
+from traderia.core.contracts.enums import Approach
 from traderia.core.ids import uuid7
 from traderia.core.provenance import EnvironmentKind
 from traderia.core.status_journal import VerifiedStatus
@@ -304,6 +309,8 @@ class RiskEngine:
             cost_per_lot=ctx.cost_per_lot,
             risk_cap=risk_cap,
         )
+        if intent.source.approach is Approach.ACCEPTANCE_TEST:
+            return self._size_acceptance(intent, request, requested=requested, limit=limits.risk_per_trade)
         result = size_entry(request)
         if not isinstance(result, SizedEntry):
             return CheckResult(rule_id=result.rule_id, passed=False, detail=result.detail), None, False
@@ -314,6 +321,24 @@ class RiskEngine:
             nominal = floor_to_step(min(by_risk, spec.volume_max), spec.volume_step)
         reduced = (requested is not None and requested > limits.risk_per_trade) or result.volume_lots < nominal
         detail = f"{result.volume_lots} lots, risque {result.risk_amount}, marge {result.margin_required}"
+        return CheckResult(rule_id=RULE_SIZING, passed=True, detail=detail), result, reduced
+
+    @staticmethod
+    def _size_acceptance(
+        intent: TradeIntent, request: SizingRequest, *, requested: Decimal | None, limit: Decimal
+    ) -> tuple[CheckResult, SizedEntry | None, bool]:
+        """Règle T1 : ordre de recette au volume minimal du symbole, en démo et sur le terminal R seulement."""
+        if intent.mode is not TradingMode.DEMO or intent.account_ref != ACCEPTANCE_ACCOUNT:
+            detail = "ordre de recette hors du terminal R en démo : refus"
+            return CheckResult(rule_id=RULE_ACCEPTANCE_SCOPE, passed=False, detail=detail), None, False
+        result = size_acceptance(request)
+        if not isinstance(result, SizedEntry):
+            return CheckResult(rule_id=result.rule_id, passed=False, detail=result.detail), None, False
+        detail = (
+            f"{result.volume_lots} lots (minimum du symbole), risque {result.risk_amount}, "
+            f"marge {result.margin_required}"
+        )
+        reduced = requested is not None and requested > limit
         return CheckResult(rule_id=RULE_SIZING, passed=True, detail=detail), result, reduced
 
     # --- décision -------------------------------------------------------------------------------------------------
