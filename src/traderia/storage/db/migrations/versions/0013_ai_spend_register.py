@@ -37,6 +37,8 @@ Revises: 0011
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from alembic import op
 
 from traderia.storage.db import roles as r
@@ -254,6 +256,22 @@ def writer_close_statements(role: str = r.SPEND_WRITER) -> tuple[str, ...]:
         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "  # noqa: S608 - constante de roles
         f"WHERE usename = '{role}' AND pid <> pg_backend_pid()",
     )
+
+
+def writer_open_statements(until: datetime, *, now: datetime, role: str = r.SPEND_WRITER) -> tuple[str, ...]:
+    """Ouverture du rôle d'écriture le temps d'une inscription, par l'administrateur de la base : la fermeture complète
+    d'abord, fin de toute session du rôle comprise, puis la connexion jusqu'à une échéance finie et future. Une session
+    d'une ouverture précédente, restée connectée après un arrêt brutal, ne reprend donc jamais ses écritures. Le mot de
+    passe n'est jamais fixé ici. Un ``ALTER ROLE`` manuel contourne cette fonction : risque résiduel nommé au runbook.
+    Horloge injectée ; nom en paramètre pour les tests."""
+    if not isinstance(now, datetime) or now.utcoffset() is None:
+        raise ValueError("ouverture refusée : horloge sans fuseau")
+    if not isinstance(until, datetime) or until.utcoffset() is None:
+        raise ValueError("ouverture refusée : échéance absente, infinie ou sans fuseau")
+    if until <= now:
+        raise ValueError("ouverture refusée : échéance déjà passée")
+    deadline = until.astimezone(UTC).isoformat()
+    return (*writer_close_statements(role), f"ALTER ROLE {role} LOGIN VALID UNTIL '{deadline}'")
 
 
 def writer_role_setup(role: str = r.SPEND_WRITER) -> str:

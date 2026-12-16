@@ -112,10 +112,19 @@ refusent (`insufficient_privilege`).
   plus rien inscrire.
 - La fermeture (`writer_close_statements` de la migration) retire la connexion, le mot de passe et l'échéance, puis
   met fin à toutes les sessions du rôle.
+- L'ouverture (`writer_open_statements` de la migration, V25) commence par cette fermeture complète, puis ouvre la
+  connexion jusqu'à une échéance finie et future ; elle refuse une échéance absente, infinie, sans fuseau ou passée,
+  et ne fixe jamais de mot de passe. Une session d'une ouverture précédente, restée connectée après un arrêt brutal,
+  est donc terminée avant la nouvelle ouverture et ne reprend jamais ses écritures.
+- **Risque résiduel nommé** : un `ALTER ROLE … LOGIN` manuel contourne cette fonction. Toute ouverture passe par elle
+  (runbook PostgreSQL, section 3). Un marqueur d'ouverture en base, comparé à la naissance de la session, ne
+  supprimerait pas ce risque : il dépendrait lui aussi de la procédure. Il n'est pas codé.
 
 Tests PostgreSQL : `test_a_session_still_connected_after_the_deadline_can_no_longer_inscribe`,
 `test_an_opening_without_a_finite_deadline_writes_nothing`, `test_a_role_closed_while_a_session_is_open_writes_nothing`
-et `test_closing_ends_every_session_of_the_writer_and_its_login`.
+`test_closing_ends_every_session_of_the_writer_and_its_login`, `test_a_transaction_open_at_closing_is_ended_and_inscribes_nothing`,
+`test_an_old_session_cannot_write_again_after_a_new_opening` et `test_an_opening_cycle_leaves_role_separation_and_signed_bounds_intact` ; hors base :
+`tests/unit/test_spend_writer_opening.py`.
 
 **Persistance.** Le grand livre en mémoire n'est pas durable. Il se reconstruit depuis le journal des appels
 (`InMemoryBudgetLedger.restore`) avant tout nouvel appel. Avec `GatewaySettings(require_durable_ledger=True)`, la
