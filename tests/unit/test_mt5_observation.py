@@ -16,11 +16,11 @@ import pytest
 from tests.fake_broker_support import FX, LOGIN, PASSWORD, SERVER, START, account, make_broker, quote
 from tests.mt5_simulator import SimulatedMt5
 from tests.mt5_support import FakeTime, demo_config, policy
-from traderia.core.contracts.enums import DataOrigin, Side
+from traderia.core.contracts.enums import DataOrigin, RequestCategory, Side
 from traderia.core.ports import FixedClock
 from traderia.mt5 import observation
 from traderia.mt5.accounts import DemoAccountConfig
-from traderia.mt5.host import HostUnreadableError, LocalMachine
+from traderia.mt5.host import HostUnreadableError, LocalMachine, ProcessIdentity
 from traderia.mt5.observation import (
     MARKET_FUNCTIONS,
     OBSERVED_ACCOUNT,
@@ -46,6 +46,7 @@ class Module(SimulatedMt5):
     gone: frozenset[str]
     account_gone: frozenset[str] = frozenset()
     raising: str = ""  # fonction qui lève une erreur imprévue
+    launched: Callable[[], None] | None = None  # ce que fait le poste pendant ``initialize``
 
     def _enter(self, name: str) -> None:
         if name == self.raising:
@@ -79,6 +80,8 @@ class Module(SimulatedMt5):
         self._enter("initialize")
         self.calls.append("initialize")
         self.initialize_args.append({"path": path, **kwargs})
+        if self.launched is not None:
+            self.launched()
         if self._refuse_initialize is not None:
             return False
         self.broker.connect(LOGIN, SERVER, PASSWORD)  # tapé par le propriétaire dans le terminal
@@ -101,12 +104,22 @@ class Spy:
 class Machine:
     ports: tuple[int, ...] = ()
     terminals: tuple[str, ...] = (EXE, "C:\\Program Files\\MetaTrader 5\\terminal64.exe")
+    started: int = 133_000_000_000_000_000  # démarrage du terminal contrôlé, en unités de 100 ns
+    log: list[str] | None = None
 
     def open_ports(self) -> tuple[int, ...]:
         return self.ports
 
     def running_terminals(self) -> tuple[str, ...]:
         return self.terminals
+
+    def terminal_processes(self) -> tuple[ProcessIdentity, ...]:
+        if self.log is not None:
+            self.log.append("machine")
+        return tuple(
+            ProcessIdentity(image=image, pid=4000 + 4 * rank, started=self.started)
+            for rank, image in enumerate(self.terminals)
+        )
 
 
 def config_a(**over: Any) -> DemoAccountConfig:
@@ -275,6 +288,73 @@ def test_a_closed_terminal_is_never_started(bench: Bench) -> None:
     bench.machine.terminals = ("C:\\Program Files\\MetaTrader 5\\terminal64.exe",)
     assert reasons(bench.observation.open) == ("TERMINAL_NOT_RUNNING",)
     assert bench.module.calls == []
+
+
+# --- le terminal contrôlé est celui auquel on se rattache (P0-3, V14) ----------------------------------------------
+
+
+def test_a_terminal_relaunched_by_the_attachment_is_detected_and_left(bench: Bench) -> None:
+    """Fermé entre le contrôle et ``initialize`` : MetaTrader relance le même exécutable, au même chemin. Le contrôle de
+    chemin passe ; l'instance, elle, a changé. Python se détache ; le terminal lancé reste au propriétaire."""
+
+    def relaunch() -> None:
+        bench.machine.started += 1
+
+    bench.module.launched = relaunch
+    assert reasons(bench.observation.open) == ("UNEXPECTED_LAUNCH",)
+    assert bench.module.calls.count("initialize") == 1 and bench.module.calls[-1] == "shutdown"
+    assert not bench.module.sent
+
+
+def test_a_relaunch_reusing_the_identifier_is_still_detected(bench: Bench) -> None:
+    def relaunch() -> None:
+        bench.machine.started += 10_000_000  # même PID, une seconde plus tard
+
+    bench.module.launched = relaunch
+    assert reasons(bench.observation.open) == ("UNEXPECTED_LAUNCH",)
+
+
+def test_a_terminal_restarted_between_two_batches_stops_the_next(bench: Bench) -> None:
+    bench.observation.open()
+    bench.observation.batch(lambda market: market.names())
+    bench.machine.started += 1
+    calls = len(bench.module.calls)
+    assert reasons(lambda: bench.observation.batch(lambda market: market.names())) == ("UNEXPECTED_LAUNCH",)
+    assert "symbols_get" not in bench.module.calls[calls:]
+
+
+def test_a_terminal_restarted_during_a_batch_discards_it(bench: Bench) -> None:
+    bench.observation.open()
+    assert reasons(lambda: bench.observation.batch(lambda _: setattr(bench.machine, "started", 1))) == (
+        "UNEXPECTED_LAUNCH",
+    )
+
+
+def test_two_instances_of_the_dedicated_terminal_prevent_the_attachment(bench: Bench) -> None:
+    bench.machine.terminals = (EXE, EXE)
+    assert reasons(bench.observation.open) == ("TERMINAL_NOT_UNIQUE",)
+    assert bench.module.calls == []
+
+
+def test_a_terminal_gone_from_the_identities_is_not_running(bench: Bench) -> None:
+    bench.machine.terminal_processes = lambda: ()  # type: ignore[method-assign]
+    assert reasons(bench.observation.open) == ("TERMINAL_NOT_RUNNING",)
+    assert bench.module.calls == []
+
+
+def test_nothing_waits_between_the_last_check_and_the_attachment(bench: Bench) -> None:
+    """La fenêtre entre le contrôle du poste et ``initialize`` ne contient aucune attente du budget de requêtes."""
+    bench.machine.log = bench.module.calls
+    take = bench.limiter.acquire
+
+    def logged(category: RequestCategory, symbol: str | None = None) -> float:
+        bench.module.calls.append("budget")
+        return take(category, symbol)
+
+    bench.limiter.acquire = logged  # type: ignore[method-assign]
+    bench.observation.open()
+    first = bench.module.calls.index("initialize")
+    assert bench.module.calls[first - 1] == "machine"
 
 
 @pytest.mark.parametrize("port", [22345, 22346])

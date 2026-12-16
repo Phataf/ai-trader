@@ -8,10 +8,22 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-3-*.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-intelligence` |
-| Branche en cours | `lot3/quarantaine-0011` (quarantaine PostgreSQL des sources), locale au 2026-12-13, publication soumise à l'accord du propriétaire, rebasée le 2026-12-13 sur `main` `1117159` (0010 comprise) |
-| PR en cours | Aucune. PR #43 et #44 fusionnées par le propriétaire le 2026-12-12 |
-| Autres branches locales | `lot3/adr-0041-amendement` (ADR 0041, proposée, remplace `lot3/adr-0041`), en attente de validation du propriétaire ; `lot3/preparation-3.3` (fraîcheur, déduplication, cadrage 3.3, catalogue de modèles) |
-| Prochain point d'arrêt | Accord du propriétaire pour publier `lot3/quarantaine-0011` et ouvrir sa PR |
+| Branche en cours | `lot3/passerelle-anthropic`, locale, partie de `lot3/moteur-e1-e2` (`210e3cd`) avec `main` `af1206b` |
+| PR en cours | Aucune. PR #48 (migration 0011) fusionnée par le propriétaire le 2026-12-14 |
+| Autres branches locales | `lot3/moteur-e1-e2`, `lot3/acces-medie-ddl`, `lot3/adr-0041-h24` : textes soumis au propriétaire, ne pas les déplacer |
+| Prochain point d'arrêt | Revue de la coordination, puis accord du propriétaire pour publier |
+
+## État au 2026-12-14 : préparation d'Anthropic et journal des décisions
+
+- Passerelle durcie, relevé de tarifs daté, enveloppes branchées, journal durable sur fichier : détail et étapes restantes dans
+  `docs/intelligence/anthropic-preparation.md`.
+- Décisions du propriétaire : XAUUSD non éligible tant que la couverture des annonces chinoises n'est pas prouvée ; Anthropic seul
+  fournisseur éligible ; budgets à zéro ; aucun appel, aucune clé.
+- Documentation publique d'Anthropic lue le 2026-12-14 (tarifs, modèles, erreurs, limites), sans compte ni appel à l'API.
+- Revue de la coordination du 2026-12-14 (`88a78ff` acceptée), suites données : crédit épuisé reconnu par son message ; or retiré de
+  `regions-calendrier.md` ; jeu de réglage distinct, coût par décision utile, abstentions comptées à part.
+- **B et C suspendues** à une réponse écrite d'Anthropic. Textes à relire : `validation-humaine-intentions.md`, `journal-decisions-ddl.md`.
+- Écrit mais non exécuté, faute de créneau : `test_an_exhausted_envelope_leaves_the_others_open` (PostgreSQL).
 
 ## État au 2026-12-13 : migration 0011
 

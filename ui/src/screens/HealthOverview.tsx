@@ -130,10 +130,11 @@ export function collectIssues(
           text: m.health.issue.chainBroken(tableName(c.table)),
         });
       } else if (c.state !== "VERIFIED") {
+        const unproven = c.state === "WITHHELD" ? m.health.issue.chainWithheld : m.health.issue.chainUnproven;
         out.push({
           key: `c-${c.table}-${c.stream}`,
           tone: "warning",
-          text: m.health.issue.chainUnproven(tableName(c.table)),
+          text: unproven(tableName(c.table)),
         });
       }
     }
@@ -358,8 +359,8 @@ function ServiceState({ svc }: { svc: ServiceView }) {
 
 function ChainState({ chain }: { chain: ChainView }) {
   const { m } = useI18n();
-  if (chain.availability !== "AVAILABLE" || chain.state === null)
-    return <AvailabilityTag availability={chain.availability} />;
+  // L'API rend « inconnue » toute chaîne non vérifiée : l'état précis (rompue, retenue) prime sur cette étiquette.
+  if (chain.state === null) return <AvailabilityTag availability={chain.availability} />;
   const tone = chain.state === "VERIFIED" ? "ok" : chain.state === "BROKEN" ? "critical" : "warning";
   const Icon =
     chain.state === "VERIFIED" ? CheckCircle2 : chain.state === "BROKEN" ? AlertOctagon : AlertTriangle;

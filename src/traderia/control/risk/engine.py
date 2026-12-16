@@ -17,6 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from enum import StrEnum
 from typing import Final
 
 from traderia.control.risk import rules
@@ -62,8 +63,31 @@ DEFAULT_SETTINGS: Final = RiskSettings()  # immuable : partagé sans risque
 _log = get_logger(__name__)
 
 
+class RiskInputCode(StrEnum):
+    """Pourquoi aucune décision n'est possible. Distinct de tout refus par une règle."""
+
+    LEDGER_MISSING = "LEDGER_MISSING"
+    EQUITY_NOT_POSITIVE = "EQUITY_NOT_POSITIVE"
+    POSITIONS_MISSING = "POSITIONS_MISSING"
+    POSITIONS_FOREIGN = "POSITIONS_FOREIGN"
+    POSITIONS_STALE = "POSITIONS_STALE"
+    POSITIONS_BLOCKED = "POSITIONS_BLOCKED"
+    LISTS_AFTER_POSITIONS = "LISTS_AFTER_POSITIONS"
+    LISTS_STALE = "LISTS_STALE"
+    UNSETTLED_AFTER_START = "UNSETTLED_AFTER_START"
+    UNSETTLED_READ_EARLY = "UNSETTLED_READ_EARLY"
+    UNSETTLED_STALE = "UNSETTLED_STALE"
+    ENTRY_UNSETTLED = "ENTRY_UNSETTLED"
+    COST_UNKNOWN = "COST_UNKNOWN"
+    MEASURES_STALE = "MEASURES_STALE"
+
+
 class RiskInputUnavailableError(Exception):
     """Pièce sans laquelle le contrat ``RiskDecision`` ne peut être construit (registre absent, équité nulle)."""
+
+    def __init__(self, code: RiskInputCode, message: str) -> None:
+        super().__init__(f"{message} : aucune décision possible")
+        self.code = code
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,9 +137,9 @@ class RiskEngine:
     def evaluate(self, intent: TradeIntent, ctx: RiskContext) -> RiskDecision:
         ledger = ctx.ledger
         if ledger is None:
-            raise RiskInputUnavailableError("registre virtuel indisponible : aucune décision possible")
+            raise RiskInputUnavailableError(RiskInputCode.LEDGER_MISSING, "registre virtuel indisponible")
         if ledger.equity <= ZERO:
-            raise RiskInputUnavailableError("équité du registre nulle ou négative : aucune décision possible")
+            raise RiskInputUnavailableError(RiskInputCode.EQUITY_NOT_POSITIVE, "équité du registre nulle ou négative")
         mandate = ctx.mandate
         checks = [*self._entry_checks(intent, ctx, ledger), self._consistency(intent, mandate, ledger)]
         sized: SizedEntry | None = None
