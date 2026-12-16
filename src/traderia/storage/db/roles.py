@@ -272,6 +272,7 @@ ADVISORY_NAMESPACES: Final[Mapping[str, str]] = {
     "lab.knowledge:": "révisions des connaissances du laboratoire, clé int4 hashtext (migration 0002, chantier 2)",
     "lab.strategy:": "statuts des stratégies du laboratoire, clé int4 hashtext (migration 0002, chantier 2)",
     "lab.family:": "familles d'expériences du laboratoire, fermeture après confirmation (migration 0010, chantier 2)",
+    "lab.lineage:": "famille unique des versions d'une stratégie, budget de variantes (jalon 2.5, chantier 2)",
 }
 BUDGET_FUNCTION_ROLES: Final[Mapping[str, tuple[str, ...]]] = {
     "acquire_connector_lease": ("tia_exec",),
@@ -625,3 +626,12 @@ READINGS_FUNCTIONS: Final[tuple[str, ...]] = (
 )
 READINGS_MAX_UNPROCESSED_HOURS: Final = 24  # égal à control.durable.readings.MAX_UNPROCESSED_AGE (test)
 READINGS_IDENTITY_KEYS: Final[tuple[str, ...]] = ("login", "server", "expected_login", "expected_server")
+# Confidentialité des cinq tables d'identité (V17-g, accordée le 2026-12-15 ; conception
+# ``docs/ui/conception-confidentialite-comptes.md`` v2). Seuls ces deux rôles les lisent à la tête ; ``select_roles``
+# reste figée, car les migrations précédentes la lisent. ``tia_ui`` ne lit que ``account_snapshot_latest`` (0012) ;
+# ``tia_models``, ``tia_sources`` et ``PUBLIC`` n'ont jamais eu ce droit et ne l'ont toujours pas.
+IDENTITY_READERS: Final[tuple[str, ...]] = ("tia_control", "tia_exec")
+# Rôles dont la migration retire la lecture (table et colonnes) ; la descente la leur rend, là où ``select_roles`` la
+# leur donnait. Tout autre accès (``PUBLIC``, appartenance, autre rôle) n'est jamais nettoyé en silence : la garde le
+# signale et annule la migration.
+IDENTITY_REVOKED_ROLES: Final[tuple[str, ...]] = ("tia_strategy", "tia_agent", "tia_ops", "tia_lab")

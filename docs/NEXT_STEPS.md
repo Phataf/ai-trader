@@ -1,10 +1,49 @@
 # Prochaines étapes
 
-**Mis à jour le 2026-12-15 vers 21:25 UTC** (prompt V20-r1). À lire après `docs/PROGRESS.md`. La version du 2026-12-08
+**Mis à jour le 2026-12-15 vers 23:25 UTC** (prompt V21-r1). À lire après `docs/PROGRESS.md`. La version du 2026-12-08
 (procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la procédure
 du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
 
-## Mise à jour V20-r1 (2026-12-15, vers 21:25 UTC) — prime sur les sections suivantes
+## Mise à jour V21-r1 (2026-12-15, vers 23:25 UTC) — prime sur les sections suivantes
+
+`main` = `60182bd3fa990063cb9b69b47f632fdba9c729aa` : n°67 (complément D12) fusionnée à 22:23 UTC, n°68 (continuité)
+à 22:41 UTC, contenus identiques aux PR ; CI 5/5 ; tête Alembic `0012`, chaîne unique ; aucune dépendance nouvelle.
+Confirmation du propriétaire de 22:56 UTC (`docs/reports/2026-12-15-decisions-du-proprietaire.md`) : E1, E2, E3 (voie
+A), E4 (P1 et P2 hors ligne), E5a à E5d et la conservation de `9af7a71` accordées ; **D11 accordée, exécution
+suspendue** jusqu'à la qualification des protections ; D2 et D3 ouvertes.
+
+| Priorité | Action | Qui | État |
+| --- | --- | --- | --- |
+| P0 | Protection contre les ordres Python (`tradeapi_disabled`) | coordination, puis le propriétaire | Build 6410 ; la case est grisée et décochée quand le trading algorithmique est coupé (`[Experts] Api=0`) ; le lanceur refuserait ; voies V1 à V3 présentées, aucune exécutée ; diagnostic `terminal_info()` borné : demande distincte, accord du propriétaire requis |
+| P0 | Publications, une à la fois | chantiers, coordination | Ordre : `lot1/pr-preparation-envoi` ; H-MODELS (prioritaire) ; garde du Lab (`0013`) ; `lot1/pr-contextes`, puis `lot1/pr-service-parcours` ; journal 1.7.3 et D6 (`0014`) ; audit, indépendance, reprise n°4 et n°10 (D4) ; confidentialité (`0015`) ; import `snapshot_xm_demo` ; registre des dépenses (rang 5). La première PR verte et à jour passe |
+| P0 | Créneaux PostgreSQL D14 | coordination | Garde du Lab (fait, 259 tests), confidentialité, registre des dépenses, journal (avec sauvegarde et restauration, E2) |
+| P1 | D9 en code | chantier 1 | Hors ligne, tests d'abord |
+| P1 | Authentification de test temporaire au lieu de `trust` | chantier 1 | Fichier de mot de passe par créneau, chemin passé par variable d'environnement ; `trust` jusqu'à la fusion |
+| P1 | Droits XM restants (E6) | chantier 2 | Sept points ; réponse du support consignée hors dépôt ; aucun message à XM à la place du propriétaire |
+| P2 | Sauvegarde | coordination | Plan v3.3 : chiffrement en flux éprouvé sur un dépôt synthétique, gel des écritures, worktrees et travaux non commités restaurés ; attend D2 |
+| P2 | Horloge | coordination | Attend D3 |
+
+### Feuille de route vers le premier ordre technique en démo (V21-r1, P1-6)
+
+Un premier ordre technique ne qualifie aucune stratégie. Il prouve seulement que la chaîne d'exécution fonctionne de
+bout en bout, sous contrôle, sur le compte R. Avancement en Conçu / Développé / Intégré / Qualifié / Opérationnel.
+
+| Étape | Contenu | Où | Avancement |
+| --- | --- | --- | --- |
+| 1. D9 (n°6 v5.1, addendum 1, erratum 1) | Reprise signée et suspension des entrées ; cas d'acceptation « même exposition comptée deux fois » ; seuil d'alerte de deux lectures en échec | chantier 1, hors ligne | Conçu (texte accordé, E1) ; développement en cours |
+| 2. Journal durable (1.7.3, D6) | Lectures durables, garde de provenance de `durable_readings` | `f50fe01`, rang 3 (`0014` réservé) | Développé ; tests PostgreSQL structurels verts ; preuves E2 (vrais rôles, sauvegarde et restauration) à ajouter |
+| 3. Témoin relié et éprouvé (D7) | Témoin hors PostgreSQL relié au journal | `lot1/temoin-v3` `e633a2d`, local | Développé hors ligne ; non relié |
+| 4. Gardien MQL5 | Corrections P1 et P2 (E4), partition 9 + 9, exclusivité par identité de compte | chantier 1, hors ligne ; protocole `14eead0` en revue | Conçu ; corrections en développement ; aucun chargement |
+| 5. Horloge (D3) | Mesure de la dérive de Windows | plan v2 hors dépôt | Conçu ; attend D3 |
+| 6. Mécanismes de reprise | Reprise n°4 et n°10 (D4), blocage durable | `lot1/reprise-n4-n10` `b8d4d33` | Développé ; publication à son rang |
+| 7. Qualification du terminal | D11 (observation de A), protection Python (H-MT5-TRADEAPI-GREYED), identité, isolation | coordination et propriétaire | Conçu ; contrôles locaux faits ; **bloqué** par l'option Python grisée |
+| 8. Compte R | Compte de recette dédié, distinct de A | propriétaire | Conçu |
+| 9. Recette signée (protocole 1.11 v3, D8) | Un ordre technique minimal, sous mandat signé, rejoué depuis le journal | coordination et chantier 1 | Conçu ; aucun ordre autorisé |
+
+Trace d'horodatage : les mentions « vers 21:25 UTC » de la mise à jour V20-r1 (ici et dans `docs/PROGRESS.md`) se
+lisent « vers 21:21 UTC », heure du commit `7e0ca43`.
+
+## Mise à jour V20-r1 (2026-12-15, vers 21:25 UTC)
 
 `main` = `449887ab5ff1b6c7ee4b26c56cb8110f38ed0628`, tête Alembic `0012`, aucune PR ouverte au relevé de 21:14 UTC.
 

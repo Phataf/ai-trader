@@ -9,7 +9,9 @@ et ne suit aucune redirection. Les messages d'erreur ne contiennent jamais le co
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any, Final
 
 import httpx
@@ -30,6 +32,26 @@ SPEND_CAP_PREFIXES: Final = (  # 400 : plafond fixé par le titulaire, pour l'or
     "You have reached your specified workspace API usage limits",
 )
 NO_CREDIT_PREFIX: Final = "Your credit balance is too low to access the Anthropic API"  # code HTTP non documenté
+# identifiant de requête renvoyé par le fournisseur : donnée externe, gardée seulement sous une forme courte et fermée
+REQUEST_ID_FORM: Final = re.compile(r"[A-Za-z0-9_\-]{1,128}")
+KEY_SHAPED: Final = re.compile(r"sk-|AIza", re.IGNORECASE)
+
+
+@dataclass(frozen=True, slots=True)
+class JsonReply:
+    payload: dict[str, Any]
+    request_id: str | None = None
+
+
+def request_id_of(response: httpx.Response, header: str | None) -> str | None:
+    """Identifiant de requête lu dans l'en-tête ``header``, ou ``None`` : en-tête absent, forme inattendue, ou valeur
+    en forme de clé. La valeur n'est jamais journalisée ni recopiée dans un message d'erreur."""
+    if header is None:
+        return None
+    raw: str | None = response.headers.get(header)
+    if raw is None or not REQUEST_ID_FORM.fullmatch(raw) or KEY_SHAPED.match(raw):
+        return None
+    return raw
 
 
 def _account_refusal(response: httpx.Response) -> str | None:
@@ -63,6 +85,20 @@ def post_json(
     timeout_seconds: float,
 ) -> dict[str, Any]:
     """Envoie la requête et rend le corps JSON d'une réponse 2xx, sinon lève une ``ProviderError`` classée."""
+    return send_json(client, url, headers=headers, body=body, timeout_seconds=timeout_seconds).payload
+
+
+def send_json(
+    client: httpx.Client,
+    url: str,
+    *,
+    headers: Mapping[str, str],
+    body: Mapping[str, Any],
+    timeout_seconds: float,
+    request_id_header: str | None = None,
+) -> JsonReply:
+    """Comme ``post_json``, avec l'identifiant de requête du fournisseur lu dans ``request_id_header``. Toute erreur
+    levée après l'arrivée d'une réponse porte cet identifiant ; un délai ou une coupure avant réponse n'en a pas."""
     try:
         response = client.post(url, headers=dict(headers), json=body, timeout=timeout_seconds)
     except httpx.ConnectTimeout as exc:
@@ -73,6 +109,15 @@ def post_json(
         raise ProviderTimeoutError("timeout") from exc
     except httpx.TransportError as exc:
         raise ProviderFailureError("transport") from exc
+    request_id = request_id_of(response, request_id_header)
+    try:
+        return JsonReply(payload=_payload(response), request_id=request_id)
+    except ProviderError as exc:
+        exc.provider_request_id = request_id
+        raise
+
+
+def _payload(response: httpx.Response) -> dict[str, Any]:
     if (refusal := _account_refusal(response)) is not None:
         raise ProviderAccountError(refusal)
     if response.status_code >= 300:
