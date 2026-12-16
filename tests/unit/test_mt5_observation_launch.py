@@ -283,12 +283,20 @@ def test_the_reading_writes_no_file(launch: Launch, tmp_path: Path, monkeypatch:
     assert sorted(tmp_path.rglob("*")) == before
 
 
+MANUAL_LAUNCHERS = frozenset({"ops/windows/observation-launch.ps1"})  # D11 : lancé à la main par le propriétaire
+SCHEDULERS = ("Register-ScheduledTask", "schtasks", "New-Service", "sc.exe", "nssm", "Start-Job")
+
+
 def test_the_command_is_scheduled_nowhere() -> None:
     for folder in ("ops", "scripts", "mql5", ".github"):
         for path in (ROOT / folder).rglob("*"):
             if path.is_file() and path.suffix not in {".png", ".ex5"}:
                 text = path.read_text("utf-8", errors="ignore")
+                if path.relative_to(ROOT).as_posix() in MANUAL_LAUNCHERS:
+                    assert not any(word in text for word in SCHEDULERS), path  # lanceur manuel, jamais planifié
+                    continue
                 assert "observation_launch" not in text and "mt5.observation" not in text, path
+                assert "observation-launch" not in text, path  # aucun autre fichier n'appelle le lanceur manuel
 
 
 def test_the_launcher_is_a_module_of_the_connector_run_by_hand() -> None:
