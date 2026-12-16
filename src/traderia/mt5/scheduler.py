@@ -102,6 +102,7 @@ class _Job:
     symbol: str | None = field(compare=False)
     fn: Callable[[], Any] = field(compare=False)
     future: Future[Any] = field(compare=False)
+    for_exit: bool = field(default=False, compare=False)
 
     @property
     def rank(self) -> int:
@@ -141,9 +142,15 @@ class PriorityCallScheduler:
         *,
         symbol: str | None = None,
         command_kind: CommandKind | None = None,
+        for_exit: bool = False,
     ) -> Future[T]:
+        """``for_exit`` : la commande est une sortie au sens de ``rate_limit.is_exit_request`` (D4), calculé par le
+        contrôle sur la demande signée ; son attente se compte alors dans la réserve des sorties. Seule une commande
+        qui réduit le risque peut le dire ; un stop resserré la réduit sans être une sortie (part ordinaire)."""
         if (priority is CallPriority.COMMAND) != (command_kind is not None):
             raise ValueError("une commande déclare son effet sur le risque ; un autre travail, non")
+        if for_exit and command_kind is not CommandKind.RISK_REDUCING:
+            raise ValueError("seule une commande qui réduit le risque peut être une sortie")
         future: Future[T] = Future()
         with self._cv:
             if self._closed:
@@ -152,7 +159,9 @@ class PriorityCallScheduler:
             if command_kind is CommandKind.RISK_INCREASING and self._entries_blocked is not None:
                 future.set_exception(EntriesBlockedError(f"entrées bloquées ({self._entries_blocked})"))
                 return future
-            job = _Job(priority, command_kind, next(self._seq), self._monotonic(), category, symbol, fn, future)
+            job = _Job(
+                priority, command_kind, next(self._seq), self._monotonic(), category, symbol, fn, future, for_exit
+            )
             self._jobs.append(job)
             self._cv.notify_all()
         return future
@@ -201,7 +210,7 @@ class PriorityCallScheduler:
         for rank, _, job in self._order(self._monotonic()):
             if held_rank is not None and rank > held_rank:
                 break  # une commande plus urgente est imminente : rien de moins urgent ne passe
-            wait = self._limiter.wait_seconds(job.category, job.symbol)
+            wait = self._limiter.wait_seconds(job.category, job.symbol, for_exit=job.for_exit)
             if wait <= 0.0:
                 return job, 0.0
             shortest = min(shortest, wait)

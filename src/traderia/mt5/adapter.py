@@ -74,7 +74,7 @@ from .errors import (
     WrongThreadError,
 )
 from .official import is_official_module
-from .rate_limit import RateLimiter
+from .rate_limit import RateLimiter, is_exit_request
 
 _log = get_logger(__name__)
 
@@ -723,11 +723,12 @@ class Mt5Broker:
             margin_free_after=dec(raw.margin_free),
         )
 
-    def _ensure_link_before_send(self) -> None:
-        """Constat AVANT ``order_send`` : une session perdue ici garantit que rien n'a été transmis."""
+    def _ensure_link_before_send(self, *, for_exit: bool) -> None:
+        """Constat AVANT ``order_send`` : une session perdue ici garantit que rien n'a été transmis. Pour une sortie,
+        cette lecture est de celles que la sortie exige : elle prend la réserve des sorties (D4)."""
         self._check_thread()
         self._require_verified()
-        self._limiter.acquire(RequestCategory.INFO, None)
+        self._limiter.acquire(RequestCategory.INFO, None, for_exit=for_exit)
         raw = self._mt5.terminal_info()
         if raw is None:
             self._failure("terminal_info")
@@ -736,18 +737,26 @@ class Mt5Broker:
             raise BrokerDisconnectedError("terminal sans liaison au serveur avant l'envoi : rien n'a été transmis")
 
     def send(self, request: BrokerRequest) -> BrokerTradeResult:
+        """Envoi du port : toujours ordinaire pour le quota (aucune position relue n'accompagne la demande)."""
         return self.prepare_send(request)()
 
-    def prepare_send(self, request: BrokerRequest) -> Callable[[], BrokerTradeResult]:
+    def prepare_send(
+        self, request: BrokerRequest, *, closing: BrokerPosition | None = None
+    ) -> Callable[[], BrokerTradeResult]:
         """Tout ce qui prend du temps, sans rien transmettre : attente du quota, puis vérification de la liaison (dans
         cet ordre : la liaison peut tomber pendant l'attente). L'appel rendu va droit à ``order_send`` ; il sert une
-        fois, dans la session qui l'a préparé. Le quota pris reste compté si l'appel n'a jamais lieu."""
+        fois, dans la session qui l'a préparé. Le quota pris reste compté si l'appel n'a jamais lieu.
+
+        ``closing`` : la position que le contrôle a relue pour une fermeture. La demande ne prend la réserve des
+        sorties que si ``is_exit_request(request, closing)`` l'établit (REMOVE, ou DEAL qui ferme ou réduit cette
+        position) ; sinon elle est ordinaire, quoi que l'appelant passe."""
         self._require_trading()
         self._check_thread()
         self._require_verified()
         payload = request_to_mt5(request)
-        self._limiter.acquire(RequestCategory.TRADE, None)
-        self._ensure_link_before_send()
+        for_exit = is_exit_request(request, closing)
+        self._limiter.acquire(RequestCategory.TRADE, None, for_exit=for_exit)
+        self._ensure_link_before_send(for_exit=for_exit)
         epoch = self._epoch
         used = False
 
