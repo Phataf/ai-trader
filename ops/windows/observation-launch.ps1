@@ -7,6 +7,11 @@
 #
 # Ce qu'il fait, une seule fois :
 # 1. il refuse d'écraser quoi que ce soit : le rapport JSON, son issue et sa sortie d'erreur doivent être absents ;
+# 1 bis. période prudentielle (D4-bis) : si un autre processus Python du projet tourne (ligne de commande qui nomme
+#    traderia, exécutable sous la racine du dépôt, ou processus Python illisible), il refuse sans rien
+#    démarrer ; sinon il attend 60 s, pour que la minute de requêtes d'un éventuel processus précédent soit
+#    écoulée, vérifie de nouveau, et refuse de même ; un refus écrit l'issue « refusé » (PID et image seulement)
+#    et sort avec le code 2 ;
 # 2. il lance l'observation par « uv run --no-sync », depuis la racine du dépôt, avec les fichiers de comptes et de
 #    débits en arguments, la sortie standard (le rapport JSON) dans -Rapport et la sortie d'erreur (journaux filtrés)
 #    à côté ;
@@ -14,7 +19,8 @@
 # 4. au-delà, il arrête SEULEMENT le processus Python de l'observation et ses enfants (enfants du lanceur uv, nés après
 #    le lancement), jamais terminal64.exe ni ce qui en descend, jamais le lanceur uv lui-même ;
 # 5. il écrit l'issue à côté du JSON (<rapport>.issue.json) : « terminé » avec le code de sortie, ou « interrompu » ;
-# 6. il ne relance rien.
+#    toute issue porte l'attente prudentielle et ses heures ;
+# 6. il ne relance rien. Code de sortie du script : 0 terminé, 1 interrompu, 2 refusé.
 #
 # Commande (console PowerShell ordinaire, non élevée), depuis la racine du dépôt :
 #   .\ops\windows\observation-launch.ps1 -Accounts 'config\demo\accounts.yaml' -Compliance 'config\compliance.yaml' `
@@ -34,6 +40,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $DelaiSecondes = 120
+$AttentePrudentielleSecondes = 60
 $ImageTerminal = 'terminal64.exe'
 $Racine = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 
@@ -56,6 +63,45 @@ function Write-Issue([System.Collections.IDictionary]$contenu) {
     [IO.File]::WriteAllText($Issue, $texte + "`r`n", (New-Object Text.UTF8Encoding($false)))
 }
 
+function Get-ProjectPythonProcesses {
+    # Autres processus Python du projet : ligne de commande qui nomme traderia, ou exécutable sous la racine du dépôt.
+    # Un processus Python dont ni la ligne de commande ni l'exécutable ne se lisent compte aussi (prudence).
+    $prefixe = $Racine.TrimEnd('\') + '\'
+    $trouves = New-Object System.Collections.Generic.List[object]
+    foreach ($processus in @(Get-CimInstance -ClassName Win32_Process)) {
+        if (-not ($processus.Name -like 'python*.exe' -or $processus.Name -like 'pythonw*.exe')) { continue }
+        if ([int]$processus.ProcessId -eq $PID) { continue }
+        $illisible = ($null -eq $processus.CommandLine -and $null -eq $processus.ExecutablePath)
+        $nomme = ($null -ne $processus.CommandLine -and $processus.CommandLine -like '*traderia*')
+        $sousRacine = ($null -ne $processus.ExecutablePath -and
+            $processus.ExecutablePath.StartsWith($prefixe, [StringComparison]::OrdinalIgnoreCase))
+        if ($illisible -or $nomme -or $sousRacine) { $trouves.Add($processus) }
+    }
+    return $trouves
+}
+
+function Format-Utc($instant) {
+    if ($null -eq $instant) { return $null }
+    return $instant.ToString('o')
+}
+
+function Write-Refusal([string]$verification, [object[]]$processus) {
+    # Refus sans rien démarrer : rien n'est lancé ni arrêté ; seuls le PID et l'image de chaque processus sont écrits.
+    $liste = @(foreach ($p in $processus) { [ordered]@{ pid = [int]$p.ProcessId; image = [string]$p.Name } })
+    Write-Issue ([ordered]@{
+        issue                  = 'refusé'
+        motif                  = 'AUTRE_PROCESSUS_PYTHON'
+        verification           = $verification
+        processus              = $liste
+        attente_prudentielle_s = $AttentePrudentielleSecondes
+        debut_attente_utc      = (Format-Utc $debutAttente)
+        fin_attente_utc        = (Format-Utc $finAttente)
+    })
+    Write-Host ('Observation refusée (' + $verification + ') : ' + $liste.Count + `
+        ' autre(s) processus Python du projet ; rien n''est lancé.')
+    exit 2
+}
+
 function Get-ObservationProcesses([int]$lanceur, [datetime]$depuis) {
     # Descendants du lanceur uv nés après le lancement ; terminal64.exe et ses descendants sont exclus.
     $tous = @(Get-CimInstance -ClassName Win32_Process)
@@ -75,6 +121,17 @@ function Get-ObservationProcesses([int]$lanceur, [datetime]$depuis) {
     return $trouves
 }
 
+# Période prudentielle (D4-bis) : vérification, attente, nouvelle vérification ; aucun lancement avant.
+$debutAttente = $null
+$finAttente = $null
+$autres = @(Get-ProjectPythonProcesses)
+if ($autres.Count -gt 0) { Write-Refusal -verification 'avant_attente' -processus $autres }
+$debutAttente = [DateTime]::UtcNow
+Start-Sleep -Seconds $AttentePrudentielleSecondes
+$finAttente = [DateTime]::UtcNow
+$autres = @(Get-ProjectPythonProcesses)
+if ($autres.Count -gt 0) { Write-Refusal -verification 'apres_attente' -processus $autres }
+
 $debut = [DateTime]::UtcNow
 $depuis = (Get-Date).AddSeconds(-1)
 $arguments = @(
@@ -93,6 +150,9 @@ if ($lanceur.WaitForExit($DelaiSecondes * 1000)) {
         debut_utc   = $debut.ToString('o')
         fin_utc     = [DateTime]::UtcNow.ToString('o')
         delai_s     = $DelaiSecondes
+        attente_prudentielle_s = $AttentePrudentielleSecondes
+        debut_attente_utc      = (Format-Utc $debutAttente)
+        fin_attente_utc        = (Format-Utc $finAttente)
     })
     Write-Host ("Observation terminée, code de sortie " + $lanceur.ExitCode + '.')
     exit 0
@@ -122,6 +182,9 @@ Write-Issue ([ordered]@{
     processus_arretes = $arretes
     non_arretes       = $nonArretes
     lanceur_termine   = $lanceurTermine
+    attente_prudentielle_s = $AttentePrudentielleSecondes
+    debut_attente_utc      = (Format-Utc $debutAttente)
+    fin_attente_utc        = (Format-Utc $finAttente)
 })
 Write-Host ("Observation interrompue après " + $DelaiSecondes + ' s ; ' + $arretes + ' processus arrêtés ; rien n''est relancé.')
 exit 1
