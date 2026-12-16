@@ -222,7 +222,7 @@ def test_a_late_call_never_replays_a_slot() -> None:
     series = bars(80)
     orders = AcceptanceOrders(p, SIM)
     moment = run(orders, series)[0].created_at
-    view = {(SYMBOL, "M15"): series}
+    view: dict[tuple[str, Timeframe], Sequence[Bar]] = {(SYMBOL, "M15"): series}
     assert len(orders.on_bar(View(moment, view), Book())) == 1
     for late in (timedelta(minutes=1), M15 * 4):
         decided = orders.on_bar(View(moment + late, view), Book())
