@@ -118,5 +118,26 @@ Limites connues :
   l'état ne peut être lu.
 - Les fixtures de la 3.3 sont fictives de bout en bout : elles ne viennent pas de résultats de la 2.4. La publication
   depuis des résultats enregistrés reste couverte par `tests/integration/test_lab_visibility.py`.
+- **Tendance journalière à jour (2026-12-13, demande de la coordination)** : `trend-breakout` n'entre pas si la dernière
+  barre journalière n'est pas celle de la dernière journée de marché. Sans calendrier : une journée sans barre
+  journalière mais avec des barres de décision est une barre manquante, donc un refus ; sans aucune barre, c'est une
+  fermeture (week-end, jour férié), admise jusqu'à 4 journées de suite. Faute de 24 heures de barres de décision pour
+  trancher, refus. Limites : une panne qui efface **toutes** les barres d'une à quatre journées ressemble à une fermeture ;
+  une journée manquante plus ancienne, à l'intérieur de la fenêtre, n'est vue qu'au-delà de 4 journées ; une journée
+  manquante dont les seules barres sont dans la première ou la dernière heure de l'intervalle (séance d'une heure le
+  dimanche soir) n'est pas vue. Le maximum de 4 journées est une règle de recherche,
+  fixée avant tout résultat ; la changer donne une nouvelle version du composant. Composant `daily-trend` en `1.1.0`.
+- **Changements d'heure du serveur, limites connues et non corrigées.** La stratégie compte des journées de 24 heures et
+  ne connaît pas le jour du serveur. Heures données pour un serveur fictif dont la journée commence à 22 h UTC l'hiver et
+  à 21 h l'été :
+  - en hiver, refus pendant l'heure qui précède la clôture de la journée : le lundi si le marché ferme le week-end, le
+    dimanche et le lundi s'il est coté en continu ; le mardi si le marché ferme le week-end et que ce lundi est férié.
+    L'AI Trader en direct perdra les mêmes heures, car il utilise le même composant ;
+  - en été, aucun refus de trop, mais une barre du lundi manquante n'est constatée qu'une heure plus tard. Sur un marché
+    continu, la barre de la journée de 23 heures est connue une heure en retard : les entrées du dimanche entre 21 h et
+    22 h UTC reposent sur une tendance vieille d'un jour.
+- **Date de création d'une version** : refusée à plus de 5 minutes avant ou 1 minute après l'heure d'enregistrement, donc
+  une date antidatée ne choisit plus un budget de variantes plus ancien. Contrôle de la bibliothèque seulement ; une
+  écriture SQL directe y échappe, sans pouvoir dépasser 24 une fois la garde en base intégrée.
 - `traderia.strategies` ne dépend que du noyau : un test unitaire et, depuis le 2026-12-13, un contrat `import-linter`
   ajouté avec l'accord de la coordination.

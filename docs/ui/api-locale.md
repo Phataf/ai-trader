@@ -13,7 +13,7 @@ Quatre routes `GET`, sous `/api/v1/` ; toute autre méthode reçoit 405, tout au
 | `environment` | type de la base (`OPERATIONAL` ou `SIMULATION`) et provenance attendue | `tia.environment` |
 | `services` | état déclaré, battement, âge, version de chaque compte de service (sans le texte libre `detail`) | `tia.service_states` |
 | `integrity` | chaînes d'audit recalculées, état de l'arrêt d'urgence, agrégats des files | quatre tables chaînées, `tia.kill_switch_states`, vue `tia.queue_summary` |
-| `accounts` | référence, approche et type **déclarés** par le propriétaire, dernière photographie du compte, écart d'horloge du serveur | `config/demo/accounts.yaml` (local), `tia.account_snapshots`, `tia.server_clock` |
+| `accounts` | référence, approche et type **déclarés** par le propriétaire, dernière photographie du compte, écart d'horloge du serveur | `config/demo/accounts.yaml` (local), `tia.account_snapshot_latest`, `tia.server_clock` |
 
 Les schémas de réponse sont générés depuis les modèles Pydantic (`schemas/api/*.schema.json`, par
 `uv run python scripts/export_schemas.py`). Les types TypeScript en sont tirés (`npm run api:gen`, contrôlés par
@@ -31,7 +31,7 @@ Chaque bloc porte son état, sa source, sa provenance et l'instant de sa lecture
 | --- | --- | --- |
 | `AVAILABLE` | lue et fraîche | « À jour », neutre : le vert est réservé à un état démontré (service en marche, chaîne vérifiée) |
 | `STALE` | lue, mais plus vieille que le seuil (120 s pour un battement, 300 s pour une photographie) | « Périmée » |
-| `UNKNOWN` | lue mais non démontrable (instant dans le futur, montant illisible, chaîne trop longue) | « Inconnue » |
+| `UNKNOWN` | lue mais non démontrable (instant dans le futur, montant illisible, chaîne trop longue ou document inattendu retenu) | « Inconnue » |
 | `UNAVAILABLE` | lecture impossible (base injoignable, droit refusé, délai dépassé) | « Indisponible » |
 | `NOT_DEPLOYED` | objet absent (vue non migrée, service jamais déclaré, fichier de comptes absent) | « Non déployée » |
 
@@ -47,8 +47,12 @@ lecture en échec.
 
 ## Lancer l'API (poste du propriétaire)
 
-Prérequis : base migrée, et mot de passe du rôle `tia_ui` (`db.tia-ui`) dans le coffre. Il est **généré** par
-le propriétaire avec `traderia db secrets-init` (32 octets aléatoires ; `docs/runbook/cli-administration.md`), jamais
+**En attente** : sur `traderia_dev`, l'API ne se lance pas avant la réduction des droits de `tia_ui`
+(`proposition-droits-tia-ui.md`), son application par la coordination, la procédure ciblée du secret
+(`procedure-secret-tia-ui.md`) et l'accord du propriétaire. Le secret existant est conservé ; il se remplace seulement
+sur accord, avec `traderia db role-secret tia_ui --replace`, puis `traderia db role-open tia_ui` aligne la base.
+
+Le mot de passe du rôle `tia_ui` (`db.tia-ui`) est dans le coffre. Il est **généré**, jamais
 saisi à la main ni écrit dans un fichier ou une conversation : l'API
 refuse de démarrer avec un secret de moins de 32 caractères ou de moins de 16 caractères distincts. La non-divulgation
 ne dépend pas de ce seuil, car la valeur n'entre dans aucun message, aucune réponse ni aucune erreur ; le filtre des

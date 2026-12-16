@@ -3,16 +3,23 @@ remplacée, sauvegardes et dépôts hors dépôt git, restauration jamais par-de
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 import typer
+from pydantic import ValidationError
 from typer.testing import CliRunner
 
 from tests.unit.test_cli import MemoryStore
+from traderia.api import serve
 from traderia.cli import app as cli
 from traderia.cli import db as db_cli
 from traderia.storage.checkpoints import load_checkpoint_public_keys, private_key_from_secret, public_key_text
+from traderia.storage.db import logins, migrate
+from traderia.storage.db.roles import ALL_SERVICE_ROLES
+from traderia.storage.db.settings import DatabaseSettings, load_database_settings
 
 runner = CliRunner()
 
@@ -99,3 +106,106 @@ def test_a_checkpoint_key_equal_to_a_signer_key_is_refused(tmp_path: Path) -> No
     (signers / "gate-2026.pub").write_text(public_key_text(key), encoding="ascii")
     with pytest.raises(typer.Exit):
         db_cli._distinct_keys(ckpt, signers)
+
+
+# --- connexion des rôles : un seul à la fois, jamais par une migration ------------------------------------------------
+
+
+class FakeEngine:
+    """Moteur sans base : ``begin`` rend un jeton de connexion ; ce que la CLI demande est relevé ailleurs."""
+
+    @contextmanager
+    def begin(self) -> Iterator[object]:
+        yield object()
+
+    def dispose(self) -> None:
+        return None
+
+
+@pytest.fixture
+def opened(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
+    calls: list[tuple[str, ...]] = []
+
+    def end_sessions(_connection: object, role: str) -> int:
+        calls.append(("end", role))
+        return 0
+
+    monkeypatch.setattr(db_cli, "make_engine", lambda *_a, **_k: FakeEngine())
+    monkeypatch.setattr(migrate, "upgrade", lambda *_a, **_k: calls.append(("upgrade",)))
+    monkeypatch.setattr(migrate, "current_revision", lambda _engine: "00NN")
+    monkeypatch.setattr(logins, "open_login", lambda _c, role, password: calls.append(("open", role, password)))
+    monkeypatch.setattr(logins, "close_login", lambda _c, role: calls.append(("close", role)))
+    monkeypatch.setattr(logins, "end_sessions", end_sessions)
+    monkeypatch.setattr(logins, "login_states", lambda _c: {"tia_ui": True, "tia_models": False})
+    return calls
+
+
+def test_a_secret_is_created_for_one_role_only_and_never_shown(
+    store: MemoryStore, opened: list[tuple[str, ...]]
+) -> None:
+    code, out = run("role-secret", "tia_ui")
+    assert code == 0, out
+    assert set(store.values) == {"db.tia-ui"} and len(store.values["db.tia-ui"]) >= logins.MIN_PASSWORD_CHARS
+    assert store.values["db.tia-ui"] not in out
+    assert opened == []  # aucune connexion à la base
+
+
+@pytest.mark.parametrize("role", ["tia_models", "tia_owner", "tia_inconnu", "postgres"])
+def test_a_role_that_may_not_log_in_gets_neither_secret_nor_login(
+    store: MemoryStore, opened: list[tuple[str, ...]], role: str
+) -> None:
+    code, out = run("role-secret", role)
+    assert code == 1 and "aucun secret créé" in out and store.values == {}
+    store.values["db." + role.replace("_", "-")] = "x" * 43  # même avec un secret posé autrement
+    store.values["db.traderia"] = "y" * 43
+    code, out = run("role-open", role)
+    assert code == 1 and "connexion non ouverte" in out and opened == []
+
+
+def test_an_existing_secret_is_kept_unless_replacement_is_confirmed(store: MemoryStore) -> None:
+    store.values["db.tia-ui"] = "old"
+    assert run("role-secret", "tia_ui")[0] == 0 and store.values["db.tia-ui"] == "old"
+    refused = runner.invoke(cli.app, ["db", "role-secret", "tia_ui", "--replace"], input="n\n")
+    assert refused.exit_code == 1 and store.values["db.tia-ui"] == "old"
+    accepted = runner.invoke(cli.app, ["db", "role-secret", "tia_ui", "--replace"], input="y\n")
+    assert accepted.exit_code == 0 and store.values["db.tia-ui"] != "old"
+    assert store.values["db.tia-ui"] not in accepted.output
+    store.values["db.traderia"] = "admin"
+    code, out = run("role-secret", "traderia", "--replace")
+    assert code == 1 and "ne se remplace pas" in out and store.values["db.traderia"] == "admin"
+
+
+def test_a_migration_opens_no_role_even_when_every_secret_exists(
+    store: MemoryStore, opened: list[tuple[str, ...]]
+) -> None:
+    for role in ("traderia", *ALL_SERVICE_ROLES):
+        store.values["db." + role.replace("_", "-")] = "x" * 43
+    code, out = run("migrate")
+    assert code == 0, out
+    assert opened == [("upgrade",)] and "aucune connexion de rôle modifiée" in out
+
+
+def test_one_role_is_opened_then_closed_and_the_password_stays_hidden(
+    store: MemoryStore, opened: list[tuple[str, ...]]
+) -> None:
+    store.values["db.traderia"] = "y" * 43
+    assert run("role-open", "tia_ui")[0] == 1 and opened == []  # secret absent
+    store.values["db.tia-ui"] = "x" * 43
+    code, out = run("role-open", "tia_ui")
+    assert code == 0 and opened == [("open", "tia_ui", "x" * 43)]
+    assert "x" * 43 not in out and "fermées : tia_models" in out
+    opened.clear()
+    assert run("role-close", "tia_models")[0] == 0  # fermer reste permis pour tout rôle de service
+    assert opened == [("close", "tia_models"), ("end", "tia_models")]
+
+
+def test_the_api_and_the_database_refuse_the_same_weak_secrets() -> None:
+    assert logins.MIN_PASSWORD_CHARS == serve.MIN_SECRET_CHARS
+    assert logins.MIN_PASSWORD_DISTINCT_CHARS == serve.MIN_SECRET_DISTINCT_CHARS
+
+
+def test_the_configuration_names_only_known_roles_and_opens_none_by_default() -> None:
+    assert DatabaseSettings().login_roles == ()
+    assert not {"tia_models", "tia_owner"} & set(load_database_settings().login_roles)
+    with pytest.raises(ValidationError, match="inconnus"):
+        DatabaseSettings(login_roles=("tia_inconnu",))

@@ -56,7 +56,9 @@ def request_sha256(request: ModelRequest) -> str:
     return hashlib.sha256(request.model_dump_json().encode("utf-8")).hexdigest()
 
 
-def parameters_sha256(entry: ModelRegistryEntry | None, request: ModelRequest, schema_json: str | None) -> str:
+def parameters_sha256(
+    entry: ModelRegistryEntry | None, request: ModelRequest, schema_json: str | None, effort: str | None = None
+) -> str:
     """Ce qui a été réellement demandé : modèle exact, paramètres, schéma de sortie et outils."""
     payload = {
         "model": None if entry is None else [entry.model_ref, entry.provider_model_id, entry.endpoint_family],
@@ -66,6 +68,8 @@ def parameters_sha256(entry: ModelRegistryEntry | None, request: ModelRequest, s
         "schema": schema_json,
         "tools": [t.model_dump(mode="json") for t in request.tools],
     }
+    if effort is not None:  # absent : même empreinte qu'avant l'ajout de ce réglage
+        payload["effort"] = effort
     canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 

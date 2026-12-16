@@ -20,11 +20,13 @@ import httpx
 from traderia.core.contracts.models import ChatMessage, ModelRegistryEntry, ModelRequest, ToolCall
 from traderia.core.ports import SecretValue
 
-from .base import PreparedCall, ProviderRefusalError, ProviderRejectedError, ProviderResult
+from .base import PreparedCall, ProviderAccountError, ProviderRefusalError, ProviderRejectedError, ProviderResult
 from .http import as_int, post_json
 
 DEFAULT_BASE_URL = "https://api.anthropic.com"
 API_VERSION = "2023-06-01"
+# préfixe d'un jeton de connexion d'abonnement Claude : jamais utilisé comme clé d'API
+SUBSCRIPTION_TOKEN_PREFIX = "sk-ant-oat"  # noqa: S105 - un préfixe public, pas un secret
 
 
 class AnthropicAdapter:
@@ -38,9 +40,12 @@ class AnthropicAdapter:
     ) -> ProviderResult:
         if api_key is None:
             raise ProviderRejectedError("secret_absent")
-        key = api_key.reveal()
+        raw = api_key.reveal()
+        key = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+        if key.startswith(SUBSCRIPTION_TOKEN_PREFIX):
+            raise ProviderAccountError("subscription_token_refused")
         headers = {
-            "x-api-key": key.decode("utf-8") if isinstance(key, bytes) else key,
+            "x-api-key": key,
             "anthropic-version": API_VERSION,
             "content-type": "application/json",
         }
@@ -51,6 +56,8 @@ class AnthropicAdapter:
         }
         if call.system:
             body["system"] = call.system
+        if call.effort is not None:
+            body["output_config"] = {"effort": call.effort}
         if request.tools:
             body["tools"] = [
                 {"name": t.name, "description": t.description, "input_schema": t.input_schema} for t in request.tools

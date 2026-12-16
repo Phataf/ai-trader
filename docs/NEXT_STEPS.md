@@ -1,207 +1,161 @@
 # Prochaines étapes
 
-Lu après `docs/PROGRESS.md` en début de session. Mis à jour le 2026-12-08 vers 12:50 UTC (PR n°30
-à n°33 et n°35 fusionnées, `0008` appliquée ; compte A toujours bloqué).
-Les étapes propres à chaque chantier sont dans `docs/chantiers/etat-chantier-N.md`.
+**Mis à jour le 2026-12-15 vers 23:25 UTC** (prompt V21-r1). À lire après `docs/PROGRESS.md`. La version du 2026-12-08
+(procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la procédure
+du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
 
-## Point d'arrêt en cours : première lecture bornée du compte A (priorité absolue)
+## Mise à jour V21-r1 (2026-12-15, vers 23:25 UTC) — prime sur les sections suivantes
 
-Constat du 2026-12-08 à 12:45 UTC : serveur MCP du terminal à l'écoute sur `127.0.0.1:22346` ; `assistant.ini`
-avec `Enable=1` pour le terminal et MetaEditor ; `config/demo/accounts.yaml` absent ; entrée `xm-demo-a.password`
-présente au coffre (nature et validité non prouvées) ; `traderia config check` valide (sans fichier de comptes).
+`main` = `60182bd3fa990063cb9b69b47f632fdba9c729aa` : n°67 (complément D12) fusionnée à 22:23 UTC, n°68 (continuité)
+à 22:41 UTC, contenus identiques aux PR ; CI 5/5 ; tête Alembic `0012`, chaîne unique ; aucune dépendance nouvelle.
+Confirmation du propriétaire de 22:56 UTC (`docs/reports/2026-12-15-decisions-du-proprietaire.md`) : E1, E2, E3 (voie
+A), E4 (P1 et P2 hors ligne), E5a à E5d et la conservation de `9af7a71` accordées ; **D11 accordée, exécution
+suspendue** jusqu'à la qualification des protections ; D2 et D3 ouvertes.
 
-### Procédure du propriétaire (sur le poste, sans transmettre aucune valeur)
+| Priorité | Action | Qui | État |
+| --- | --- | --- | --- |
+| P0 | Protection contre les ordres Python (`tradeapi_disabled`) | coordination, puis le propriétaire | Build 6410 ; la case est grisée et décochée quand le trading algorithmique est coupé (`[Experts] Api=0`) ; le lanceur refuserait ; voies V1 à V3 présentées, aucune exécutée ; diagnostic `terminal_info()` borné : demande distincte, accord du propriétaire requis |
+| P0 | Publications, une à la fois | chantiers, coordination | Ordre : `lot1/pr-preparation-envoi` ; H-MODELS (prioritaire) ; garde du Lab (`0013`) ; `lot1/pr-contextes`, puis `lot1/pr-service-parcours` ; journal 1.7.3 et D6 (`0014`) ; audit, indépendance, reprise n°4 et n°10 (D4) ; confidentialité (`0015`) ; import `snapshot_xm_demo` ; registre des dépenses (rang 5). La première PR verte et à jour passe |
+| P0 | Créneaux PostgreSQL D14 | coordination | Garde du Lab (fait, 259 tests), confidentialité, registre des dépenses, journal (avec sauvegarde et restauration, E2) |
+| P1 | D9 en code | chantier 1 | Hors ligne, tests d'abord |
+| P1 | Authentification de test temporaire au lieu de `trust` | chantier 1 | Fichier de mot de passe par créneau, chemin passé par variable d'environnement ; `trust` jusqu'à la fusion |
+| P1 | Droits XM restants (E6) | chantier 2 | Sept points ; réponse du support consignée hors dépôt ; aucun message à XM à la place du propriétaire |
+| P2 | Sauvegarde | coordination | Plan v3.3 : chiffrement en flux éprouvé sur un dépôt synthétique, gel des écritures, worktrees et travaux non commités restaurés ; attend D2 |
+| P2 | Horloge | coordination | Attend D3 |
 
-1. **MetaTrader 5** (`C:\Program Files\MetaTrader 5\terminal64.exe`) :
-   - « Outils > Options », onglet « MCP » : décocher « Enable internal server » ; valider ;
-   - même fenêtre, onglet « AI Assistant » : « Trading » sur la valeur qui interdit toute opération, « Web » bloqué,
-     opérations shell désactivées ; valider ;
-   - barre d'outils : bouton « Algo Trading » désactivé (icône sans le triangle vert) ;
-   - « Fichier > Quitter », puis relancer le terminal et vérifier qu'il est relié au serveur `XMGlobal-MT5 9`.
-2. **MetaEditor** (bouton « IDE » du terminal ou `metaeditor64.exe`) : « Outils > Options », onglet « MCP »,
-   décocher « Enable internal server » ; valider ; fermer MetaEditor.
-3. **Levier** : dans le terminal, « Navigateur > Comptes », survoler le compte A ; relever le levier affiché (l'espace
-   XM indique 1:100). Ne rien modifier.
-4. **Mot de passe investisseur** : si XM vous l'a fourni à l'ouverture, l'utiliser ; sinon, dans le terminal,
-   « Outils > Options », onglet « Serveur », « Changer », cocher le mot de passe investisseur (lecture seule) et le
-   définir. Puis, depuis le dépôt, ressaisir l'entrée du coffre (saisie masquée, deux fois) :
-   `uv run traderia vault set xm-demo-a.password`
-5. **Configuration** : `Copy-Item config\demo\accounts.example.yaml config\demo\accounts.yaml`, puis dans le bloc
-   `xm-demo-a` seulement : `login` (numéro du compte A), `server: "XMGlobal-MT5 9"`,
-   `terminal_path: 'C:\Program Files\MetaTrader 5\terminal64.exe'`, `portable: false`,
-   `account_type: ULTRA_LOW_STANDARD`, `expected_currency: USD`, `expected_leverage` = levier relevé au point 3 (100 si
-   le terminal affiche 1:100). Les autres blocs restent à `login: 0`.
-6. Dire à la coordination « MCP, Algo Trading et configuration prêts » : aucune valeur à transmettre.
+### Feuille de route vers le premier ordre technique en démo (V21-r1, P1-6)
 
-### Vérifications de la coordination avant le feu vert
+Un premier ordre technique ne qualifie aucune stratégie. Il prouve seulement que la chaîne d'exécution fonctionne de
+bout en bout, sous contrôle, sur le compte R. Avancement en Conçu / Développé / Intégré / Qualifié / Opérationnel.
 
-- aucun processus à l'écoute sur `127.0.0.1:22345` ni `22346` ; `assistant.ini` avec `Enable=0` pour les deux ;
-- `git check-ignore config/demo/accounts.yaml` positif, fichier non suivi ; `traderia config check` valide ; numéro
-  jamais affiché ;
-- `traderia vault check xm-demo-a.password` : présence seulement, jamais la valeur ;
-- terminal relié, compte de démo (vérifié aussi par le test : `trade_mode` démo, serveur et levier égaux à la
-  configuration, Algo Trading inactif, droits de négociation inactifs = preuve du mot de passe investisseur).
+| Étape | Contenu | Où | Avancement |
+| --- | --- | --- | --- |
+| 1. D9 (n°6 v5.1, addendum 1, erratum 1) | Reprise signée et suspension des entrées ; cas d'acceptation « même exposition comptée deux fois » ; seuil d'alerte de deux lectures en échec | chantier 1, hors ligne | Conçu (texte accordé, E1) ; développement en cours |
+| 2. Journal durable (1.7.3, D6) | Lectures durables, garde de provenance de `durable_readings` | `f50fe01`, rang 3 (`0014` réservé) | Développé ; tests PostgreSQL structurels verts ; preuves E2 (vrais rôles, sauvegarde et restauration) à ajouter |
+| 3. Témoin relié et éprouvé (D7) | Témoin hors PostgreSQL relié au journal | `lot1/temoin-v3` `e633a2d`, local | Développé hors ligne ; non relié |
+| 4. Gardien MQL5 | Corrections P1 et P2 (E4), partition 9 + 9, exclusivité par identité de compte | chantier 1, hors ligne ; protocole `14eead0` en revue | Conçu ; corrections en développement ; aucun chargement |
+| 5. Horloge (D3) | Mesure de la dérive de Windows | plan v2 hors dépôt | Conçu ; attend D3 |
+| 6. Mécanismes de reprise | Reprise n°4 et n°10 (D4), blocage durable | `lot1/reprise-n4-n10` `b8d4d33` | Développé ; publication à son rang |
+| 7. Qualification du terminal | D11 (observation de A), protection Python (H-MT5-TRADEAPI-GREYED), identité, isolation | coordination et propriétaire | Conçu ; contrôles locaux faits ; **bloqué** par l'option Python grisée |
+| 8. Compte R | Compte de recette dédié, distinct de A | propriétaire | Conçu |
+| 9. Recette signée (protocole 1.11 v3, D8) | Un ordre technique minimal, sous mandat signé, rejoué depuis le journal | coordination et chantier 1 | Conçu ; aucun ordre autorisé |
 
-### Feu vert limité (premier)
+Trace d'horodatage : les mentions « vers 21:25 UTC » de la mise à jour V20-r1 (ici et dans `docs/PROGRESS.md`) se
+lisent « vers 21:21 UTC », heure du commit `7e0ca43`.
 
-Chantier 1, une seule exécution : `tests/demo/test_mt5_readonly.py` puis le test borné des horodatages. Aucun ordre,
-aucun `order_check`, aucun historique massif, aucune sélection de symbole. Le relevé des trois symboles pilotes
-(`tests/demo/test_mt5_facts.py`) exige un **second feu vert** distinct. Résultats consignés dans `xm-facts.md`.
+## Mise à jour V20-r1 (2026-12-15, vers 21:25 UTC)
 
-### Ensuite : parcours vertical avant toute demande d'ordre
+`main` = `449887ab5ff1b6c7ee4b26c56cb8110f38ed0628`, tête Alembic `0012`, aucune PR ouverte au relevé de 21:14 UTC.
 
-1. Lecture réelle du compte A (ci-dessus), puis collecte bornée des pilotes (second feu vert).
-2. Chaîne complète sur FakeBroker : intention → Risk Engine → Compliance Engine → commande signée → passerelle
-   simulée (1.7) → réconciliation ; puis gestion (ADR 0039) et arrêt d'urgence (1.8).
-3. Seulement après : demande d'autorisation du premier ordre en démo (point d'arrêt du jalon 1.7).
+Objectifs du cycle, dans l'ordre du propriétaire : première observation effective du compte A ; intégrations déjà
+autorisées ; premiers résultats PostgreSQL structurels ; confidentialité et premier solde sécurisé ; préparation de la
+surveillance du marché ; journal durable et témoin ; chemin le plus court vers le premier ordre technique en démo. Le
+trader A se met en service progressivement, sans attendre B et C.
 
-## En cours dans les chantiers
+| Priorité | Action | Qui | État |
+| --- | --- | --- | --- |
+| P0 | Première observation du compte A (D11, option A) | le propriétaire, accompagné par la coordination | Accordée ; terminal portable et `config/demo/accounts.yaml` à préparer par le propriétaire ; une exécution, 5 minutes au plus ; puis `xm-facts.md` par une PR de documentation |
+| P0 | Complément de preuve D12 | chantier 4 | PR ciblée (tests seuls) ; dix cas nouveaux exécutés sur `tia-pg-structure` puis en CI |
+| P0 | Tests PostgreSQL structurels (D14) | coordination (créneaux) | Registre des dépenses, garde du Lab, journal des lectures |
+| P1 | File de publication | chantiers 1, 2, 4 | `lot1/pr-preparation-envoi`, garde du Lab (`0013`), `lot1/pr-contextes`, `lot1/pr-service-parcours`, audit, indépendance, `lot1/reprise-n4-n10` (D4), confidentialité |
+| P1 | Erratum ciblé du n°6 (D9) | chantier 1 | Cinq points ; à présenter ; aucun code normatif avant l'accord |
+| P1 | Premier solde sécurisé | chantiers 1 (lecture) et 4 (conservation, affichage) | Code hors ligne ; toute lecture réelle demande une autorisation de catégorie 3 |
+| P1 | Données XM pour le laboratoire | chantiers 1 (lecture, collecte) et 2 (import `snapshot_xm_demo`, note des droits) | Code hors ligne, EURUSD d'abord ; chaque collecte effective : demande de catégorie 3 |
+| P2 | Sauvegarde (V13-f) | coordination | Plan v3.2 : restauration depuis le seul support externe ; attend D2 |
+| P2 | Mesure de l'horloge de Windows | coordination | Attend D3 |
 
-- **Chantier 1** : 1.6 partie 2 (commandes signées, anti-rejeu, frontières A/B/C) prête, PR après rebase et suite
-  complète ; ADR 0039 à finaliser selon les conditions du propriétaire (lien signé, photographie, réévaluation à
-  l'exécution, durée de vie 60 s, usage unique, documents v1 lisibles, sorties d'urgence indépendantes) ; ADR 0040
-  (couverture interne refusée par défaut) et `config/compliance.yaml` versionnée ; proposition de calendrier ;
-  arrêt « droits de négociation actifs » dans le test du compte A ; incrément 4 (cycles v1).
-- **Chantier 2** : rebase de la PR n°34 sur `main` (conflits) ; entrée `XM_DEMO` autorisée pour
-  `test_lab_validation_decision.py` (permission locale accordée par le propriétaire) ; `0010` après la n°34.
-- **Chantier 3** : rebase de 3.2-b, suite applicable, publication autorisée ; schéma `0011` (quarantaine) à soumettre.
-- **Chantier 4** : `0009` rebasée sur `0008`, essai d'intégration sur créneau, puis PR du 4.2.
-- **Coordination** : `0009`, `0010`, `0011`, `0012` appliquées à `traderia_dev` dans leur ordre réel de fusion, même
-  procédure ; numéros provisoires jusqu'à la fusion, jamais de renumérotation d'une migration fusionnée ou appliquée.
+Interdits rappelés : aucun push d'un SHA non accordé ; aucune suppression (moratoire, `gc.auto 0`) ; aucune référence
+de conservation poussée ; aucune connexion à un compte, aucun `order_check`, aucun ordre ; Docker : seulement
+`tia-pg-structure` ; budget d'API 0 USD ; réel verrouillé.
 
-## État des jalons et dépendances du premier trader A en démo
+## Point d'arrêt : décisions du propriétaire
 
-| Bloc | État | Bloque le trader A ? |
+Rien n'avance sur `main` sans lui. La coordination ne fusionne rien. `main` de référence :
+`b5e3ca27d5c67cfdb151c994fe062bcf88722c9a` (tête Alembic `0011`). V17-a, b, c, d, f, g, i, j, k et l sont accordées (« Oui » du
+2026-12-15 15:12 UTC, lecture confirmée à 15:46 UTC). Confirmation V19 (17:32 UTC) : D1, D4, D5, D6, D7 et D8 accordées ;
+D9 attend un addendum ciblé ; D10 fermée ; D2 (support de sauvegarde) et D3 (créneau de l'horloge) à préciser par le
+propriétaire ; D11, D12 et D13 présentées.
+
+### Ordre recommandé des fusions (V19-r1, état réel de GitHub)
+
+1. **n°59** (rang 1, `0012`) dès que sa CI sur `67dfbe2` est verte et, si le propriétaire l'accorde, le complément de
+   preuve D12 ; sinon **n°58** si elle est prête avant. Une PR rouge ne bloque pas les autres.
+2. L'autre des deux, actualisée (quatre éléments).
+3. **n°64** (continuité) en dernier.
+4. Ensuite la file V17-f (chantier 1, une PR à la fois, en commençant par `lot1/pr-registre`), puis la configuration
+   des débits `b8d4d33` (D4) après l'indépendance `a0aee77`.
+
+Après chaque fusion, la suivante s'actualise : même patch-id, diff final relu, dépendances, contrôles verts.
+
+### Décisions ouvertes (V19-r1)
+
+| Ligne | Objet | Catégorie |
 | --- | --- | --- |
-| 1.5 collecte | Fusionné ; lecture bornée de A préparée, non lancée | Oui : prérequis MCP et configuration (propriétaire) |
-| 1.6 contrôle | Partie 1 fusionnée ; partie 2 prête ; gestion selon ADR 0039 ; cycles v1 à faire | Oui |
-| 1.7 passerelle | À faire (machine à états, `order_check` puis `order_send`, réconciliation) ; point d'arrêt avant le premier ordre | Oui |
-| 1.8 gardien et arrêt d'urgence | À faire | Oui |
-| 1.9 notifications, API minimale, chien de garde | À faire (API de lecture du 4.2 en cours) | Oui |
-| 1.10 exploitation | À faire (services, sauvegardes hors poste, points de contrôle extérieurs) | Oui |
-| 1.11 recette (porte 1) | À faire ; campagne AC1-29 sur votre validation | Oui |
-| 1.12 XAU-ORB au mandat M1 | Après la porte 1 | — |
-| Lot 2 (laboratoire) | 2.1 à 2.3 fusionnés ; 2.4 en PR (n°34) ; aucune qualification déclarée | Non (branché après la porte) |
-| Lot 3 (intelligence) | 3.1, 3.2 partie 1 et budgets d'IA fusionnés ; 3.2-b prêt ; appels payants à 0 | Non |
-| Lot 4 (interface) | 4.1 et ajustements fusionnés ; 4.2 en cours | Non (lecture seule) |
+| D2 | Support, jour et heure de la sauvegarde (V13-f accordée) | 2 |
+| D3 | Créneau de la mesure de l'horloge de Windows | 2 |
+| D9 | n°6 v5.1, sur la base de son addendum ciblé | texte |
+| D11 | Première observation du compte A | 3 |
+| D12 | Push du complément de preuve de la n°59 | 2 |
+| D13 | Trois références de conservation de plus (commits cités par un seul reflog) | 2 |
 
-Aucune stratégie n'est qualifiée : aucune preuve prospective XM n'existe encore.
+Le tableau ci-dessous garde l'état V18-r2 des lignes V17 ; les lignes V17-a (n°63) et le n°11 (n°65) sont fusionnées.
 
-## Actions du propriétaire, avec accompagnement (n'empêchent pas les développements indépendants)
+| Catégorie | Objet | Branche, SHA | État |
+| --- | --- | --- | --- |
+| P0, 2 | Sauvegarde chiffrée (V13-f, accordée) | plan v2 prêt | **Le propriétaire désigne et branche le support (V17-e)** et saisit lui-même la phrase de passe ; essai de restauration ensuite |
+| P0, 2 | Références de conservation des 110 sommets et `gc.auto 0` (V17-d) | annexe de l'incident | **Fait** le 2026-12-15 à 16:08 UTC : `gc.auto 0`, 110 références vérifiées, locales. Ouvert : `maintenance.auto false` (non décidé) |
+| P0, 2 | Identité du processus du terminal (V17-a) | `lot1/observation-identite-terminal` `a934d8d6e589531caa8e98fdbbc7d84fbe1d682f` | Accordée ; publication en brouillon par le chantier 1 |
+| 3 | Première lecture du compte A | après la fusion de V17-a et 5/5 sur `main` | Demande de feu vert à compléter : SHA de `main`, commande, critères d'arrêt, limites de la protection par PID et heure de démarrage |
+| 2 | PR n°59 : push jusqu'à `f1dd79b` (V17-b, accordée) | `f1dd79bff3c4876d72feaf3382bfbd20a88f1342` | Rang 1 (`0012`) ; les 22 tests PostgreSQL touchés doivent passer en CI |
+| 2 | PR n°58 : push jusqu'à `2d817e5` et clé gardée en mémoire (V17-c, accordée) | `2d817e5279ac6e22988cd4ca8e573bf00dcb6623` | Onze propriétés ; colonne CI à remplir après le push |
+| 2 | File de publication (V17-f, accordée), une à la fois | n°11 `8fa8568852255e5898927da400c7d873c81f3d51` ; `5a9029b153b41e180364e8ccb6f76e5270ed84fc`, `48c5f21db920d27842590ba3dc911f0b9393893c`, `affb7867895a28678e18fce577187fa971850cc2`, `098d690d4cc3e476aeea58ee0a79a4c950b9340b` ; audit `caa0d931c2de44928a5472820daccd3f6aa5641b` ; indépendance `a0aee7765846a06760d88c0642f27a2946ac1764` | Chacune après fusion de `main`, gitleaks et les quatre éléments |
+| 2 | Confidentialité des cinq tables (V17-g, accordée) | textes v2 du chantier 4 | Code hors ligne, rang 3, sans changer de contrat signé |
+| 2 | Mesure de l'horloge de Windows (V17-h, accordée en principe) | plan v2 prêt | 70 min avec une sortie de veille ; NTP en lecture ; rien ne se lance avant l'heure donnée par le propriétaire |
+| — | Pertes brutes réalisées en phase de démo (V17-i, accordée) | n°6 v5 § 3.7 | Aucun montant fixé |
+| — | Quatrième compte de démo pour la recette (V17-j, principe accordé) | protocole de recette v3 | Le propriétaire le crée lui-même le moment venu |
+| 2 | Rôle d'écriture du registre des dépenses d'IA (V17-k, accordée) | pile n°7 du chantier 3 | Option B avec l'interface C ; code hors ligne seulement |
+| 1 | Continuité de Principal (V17-l, accordée) | `coord/continuite-v16` | Documentation seule |
+| Textes | n°6 v5, blocage durable v2, politique de débits v2 (configuration `b8d4d3356d610e9bcba646f7298bdb42fae76b5e`), note du témoin v3, complément du n°11 v2, protocole de recette v3 | chantier 1 | Fiches de décision d'une page déposées pour les trois premiers ; aucune décision obligatoire aujourd'hui |
 
-### 1. S2 — diagnostic élevé, en lecture seule
+## Développements parallèles (hors ligne, sans attendre)
 
-Relevé non élevé du 2026-12-08 : compte `traderia-s2` activé (Utilisateurs seulement, origine documentée :
-`ops/s2/s2.ps1 -Step Setup`, 2026-12-06), aucun profil, lecture et exécution sur `C:\TraderIA-S2` seulement,
-dossiers de preuve vides ; tâche invisible sans élévation. Le compte reste en place jusqu'à la fin de S2 ; sa
-suppression (`-Step Cleanup`) n'a lieu que sur votre accord, après le rapport.
+| Chantier | Travail | Notes |
+| --- | --- | --- |
+| 1 | Branches locales des n°4 et n°10, n°5, n°3 partie (a) (en attente de `lot1/pr-service-parcours`) et journal durable 1.7.3 ; aucune nouvelle branche hors des tâches V17 | Rien de branché sur un terminal |
+| 2 | Corrections du laboratoire ; familles, qualité des données, version du moteur 1.3.0 avant toute expérience persistante | Numéro de migration à l'atterrissage |
+| 3 | Pile n°7 complète en local ; tests de non-connexion ; lecture paresseuse du coffre (proposée, catégorie 2) | Clés éphémères dans les tests seulement ; aucun appel, aucune clé réelle |
+| 4 | PR n°59 ; conception texte de la confidentialité des cinq tables | Code après V17-g |
 
-Console PowerShell **élevée** (« Exécuter en tant qu'administrateur »), depuis le dépôt :
+**Une seule chaîne Alembic.** Tête `0011`. Registre des réservations : `docs/chantiers/COORDINATION.md` § 4. Une seule PR
+avance la tête à la fois ; le numéro définitif est tête + 1 à l'atterrissage. La version de `SignedEnvelope` suit la
+même règle ; aucune n'est réservée.
 
-```powershell
-$t = Get-ScheduledTask -TaskPath '\TraderIA\' -ErrorAction SilentlyContinue; if ($t) { $t | ForEach-Object { $i = $_ | Get-ScheduledTaskInfo; "{0} | {1} | {2} | {3} | dernier lancement {4} | résultat {5}" -f $_.TaskName, $_.State, $_.Principal.UserId, $_.Principal.LogonType, $i.LastRunTime, $i.LastTaskResult } } else { 'AUCUNE TACHE \TraderIA\' } | Out-File "$env:TEMP\s2-diag.txt" -Encoding utf8; Get-Content "$env:TEMP\s2-diag.txt"
-```
+## Avant tout premier ordre XM, même en démo
 
-Le résultat est écrit dans `%TEMP%\s2-diag.txt`, que la coordination lit. Suite :
-- **tâche présente** (attendu, compte `traderia-s2`, connexion `Password`) : aucune ressource recréée ; reprendre à
-  l'étape 2 du runbook, `.\ops\s2\s2.ps1 -Step OwnerPhase -Phase write -Apply` (console normale suffisante), puis
-  `-Step Run -Phase write -Apply` (console élevée), et ainsi de suite (`docs/runbook/experiences-s1-s3.md`) ;
-- **tâche absente** : `-Step Cleanup -Apply` puis `-Step Setup -Apply` (seul cas où les ressources sont recréées).
+À établir et prouver hors ligne et en CI, puis en recette (`docs/reports/2026-12-15-protocole-recette-1.11.md`) :
 
-### 2. Clé `owner-2026` — vérification, sauvegarde, restauration
+1. journal durable 1.7.3 ;
+2. réconciliation d'une réponse perdue (exécution comparée au prix signé ; inconnu = blocage) ;
+3. exécutions partielles et issues inconnues ;
+4. **codes de retour qui peuvent masquer une exécution** (texte n°11 approuvé hors ligne ; qualification de tous les
+   codes restants) ;
+5. partage du quota et exclusivité gardien/connecteur (n°10) ;
+6. recalcul des coûts dans les décisions de gestion (n°3) ;
+7. tenue face aux redémarrages et aux opérations concurrentes ;
+8. horloge de la base qualifiée ;
+9. témoin hors PostgreSQL du blocage des pertes (n°6 v4) ;
+10. sauvegarde chiffrée qualifiée par un essai de restauration ;
+11. mandat de recette signé, distinct, compte de démo dédié de préférence ; phase 1 (un ordre par propriété), puis phase 2
+   (au moins 300 ordres sur au moins cinq jours de marché).
 
-Empreinte attendue (clé publique du dépôt) :
-`a824a95e0d96b1c816363e7cbce857f2759b8ee1dd14cce9dbc5f4f320064c13`.
+## Règles en vigueur
 
-1. Vérification (console normale ; la phrase de passe est demandée par la commande, saisie masquée) :
-   `uv run traderia keys check --key C:\TraderIA-Secure\owner-2026.key.pem --public config\keys\owner-2026.pub`
-   → « Correspondance vérifiée » et l'empreinte ci-dessus, à recopier sur papier.
-2. Deux clés USB dédiées, chiffrées par BitLocker To Go (clic droit sur le lecteur, « Activer BitLocker », mot de
-   passe différent de la phrase de passe), copie de `owner-2026.key.pem` sur chacune, rangement en deux lieux.
-3. Restauration à blanc depuis chaque clé : copier le fichier dans un dossier temporaire **hors de tout dépôt**,
-   relancer `keys check` sur cette copie, comparer l'empreinte au papier, puis effacer la copie temporaire.
-4. Dites simplement « clé vérifiée et sauvegardée » à la coordination : aucune valeur à transmettre. La preuve
-   attendue est la sortie de `keys check` (empreinte seulement), jamais la clé ni la phrase de passe.
-
-### 3. MetaTrader 5 : MCP, coffre-fort et configuration du compte A
-
-État constaté le 2026-12-07 : installateur générique MetaQuotes dans `C:\Program Files\MetaTrader 5` (build 6380,
-signature MetaQuotes valide), données dans `%APPDATA%` (pas en mode portable), compte A connecté sur
-`XMGlobal-MT5 9` en couverture. Installation conservée jusqu'à la validation de l'instance portable dédiée.
-
-1. **Serveurs MCP internes** (méthode officielle, aide MetaTrader 5 « MCP and AI → Configuration ») :
-   - terminal : « Outils > Options », onglet « MCP », décocher « Enable internal server » ;
-   - MetaEditor : même chemin, même case ;
-   - onglet « AI Assistant » : « Trading » sur la valeur qui interdit toute opération, « Web » bloqué, opérations
-     shell dangereuses désactivées ;
-   - redémarrer le terminal, puis prévenir la coordination, qui vérifie les ports.
-2. **Mot de passe investisseur** (lecture seule imposée par le serveur) : s'il n'existe pas, il se définit dans le
-   terminal (« Outils > Options », onglet « Serveur », « Changer » le mot de passe, case « investisseur ») ; c'est
-   un changement de paramètre du compte que vous faites vous-même.
-3. **Coffre-fort** (saisie masquée, depuis le dépôt) :
-   `uv run traderia vault set xm-demo-a.password`
-4. **Configuration** : copier `config/demo/accounts.example.yaml` en `config/demo/accounts.yaml` (ignoré par git,
-   jamais commité) et, pour `xm-demo-a` seulement : `login` (numéro du compte), `server: "XMGlobal-MT5 9"`,
-   `terminal_path: 'C:\Program Files\MetaTrader 5\terminal64.exe'`, `portable: false`,
-   `account_type: ULTRA_LOW_STANDARD`, `expected_currency: USD`, `expected_leverage` égal au levier affiché par le
-   terminal pour ce compte (survoler le compte dans le « Navigateur » ; l'espace XM affiche 1:100). Un écart donne un
-   refus sûr, corrigé ensuite.
-5. Dites « MCP désactivé, coffre et configuration prêts » : aucune valeur à transmettre.
-
-Plus tard (après la validation du compte A) : instance portable `C:\TraderIA\terminals\xm-demo-a` (puis `-b`, `-c`),
-lancée avec `/portable`, un seul terminal à la fois sur le poste.
-
-### 4. Autres décisions en attente
-
-Décisions du propriétaire du 2026-12-08 soir (transmises aux chantiers) :
-
-- Validés en principe : rôle `tia_sources` dédié (privilèges minimaux, sous revue du DDL et de la matrice des droits) ;
-  ADR 0041 (autorisation de dépense IA signée ; budget IA à 0) ; ADR 0042 (clôture vide v2, sans réécriture) ; plan 2.5
-  (24 variantes au plus par famille, cassure de tendance et retour à la moyenne, incréments 1 à 3 puis parité et
-  visibilité) ; conditions du premier ordre en démo du plan 1.7/1.8 ; arrêt d'urgence et gardien d'abord, passerelle
-  ensuite, hors ligne ; avancement du 1.10 sans abonnement ; politique de calendrier à couverture explicite (couverture
-  absente ou inconnue = refus d'entrée ; seuils et nouveau contrat à soumettre avant gel).
-- Cycles : reprise au prochain intervalle calendaire ; suspension des entrées seulement, intégrée au Risk Engine après
-  formalisation (ADR) ; reprise `OWNER` par décision signée dédiée et anti-rejeu (d'ici là, aucune reprise) ; verrou
-  du budget global persistant, sans réinitialisation implicite.
-- `XM_DEMO` limité à `tests/unit/test_lab_validation_decision.py` confirmé ; règles de prudence de la PR n°34
-  approuvées et alignées dans `0010`.
-
-Encore à décider par le propriétaire :
-
-- **Publication** de branches locales, chacune par autorisation spécifique : correction de la formulation de la PR n°41
-  (`trade_allowed` faux = droits de négociation inactifs constatés, pas une preuve du mot de passe investisseur),
-  `lot3/integrite-autorisation`, `lot3/sources-lecture`, `lot4/sante-mobile`, `lot1/jalon-1.6-cycles`,
-  `lot1/plan-1.7-1.8`, `lot2/jalon-2.5-plan`.
-- ADR 0039 (finale), 0040 (projet non encore soumis : rien n'est interprété ni implémenté), 0041 et 0042 (textes finaux),
-  ADR de suspension des cycles et de reprise signée, seuils et contrat du calendrier : soumis avant tout changement de
-  contrat figé ou de règle de contrôle.
-- Droits minimaux de `tia_ui` (aujourd'hui lecture des 49 tables de `tia`) : migration de réduction à proposer.
-- Compte A : vos actions de la procédure ci-dessus, puis contrôle et feu vert borné.
-
-- Mode dégradé de la chaîne d'ordres (base indisponible) : à étudier aux jalons 1.6 et 1.7, limité aux opérations
-  dont la réduction du risque est démontrable ; d'ici là, budget indisponible = aucun appel.
-- Bases de restauration `traderia_restore_20261207`, `traderia_restore_pre0003` et `traderia_restore_pre0006` :
-  conservées pour l'instant.
-- `D:\Téléchargements\Telegram Desktop` (93 Go, grossit encore) : limiter le téléchargement automatique dans
-  Telegram si vous le souhaitez ; archivage éventuel de `torrent` (153 Go) ou `FILMS EGNONTCHE` (315 Go) sur un
-  support externe : votre décision, rien n'est touché.
-- Stockage distant immuable du VPS : orientation validée ; fournisseur choisi après comparaison des tarifs, de la
-  rétention, des garanties d'intégrité et des coûts d'exploitation, avant le jalon 1.10 ; aucun abonnement.
-- Visibilité du dépôt : passage en privé après vérification de GitHub Pro.
-
-## Coordination (session principale)
-
-- Ne pas implémenter les jalons attribués aux chantiers ; tenir l'avancement, les interfaces, les migrations (registre
-  `COORDINATION.md` §4), les dépendances (une PR de dépendance à la fois), les conflits et l'intégration.
-- Après chaque fusion : CI de `main`, signal de rebase aux worktrees, report dans `PROGRESS`, `NEXT_STEPS`,
-  `CHANGELOG`.
-- Chantier 3 ouvert le 2026-12-07 ; arbitrages et dix points : `docs/chantiers/COORDINATION.md` §5 bis. Relire
-  l'ADR de gel de `models` (3.1) et le contrat d'import de la passerelle.
-- Migrations : règle de numérotation et ordre d'application au § 4 de `COORDINATION.md`.
-- Avant tout mode réel : réévaluer le seuil de fraîcheur de 26 heures.
-
-## Ensuite
-
-Priorité aux preuves concrètes : connexion XM en démo, collecte, AI Research Lab, Market Intelligence Engine, AI
-Trader autonome, interface. Le mode réel reste intégralement verrouillé.
+- Une PR dont la base n'est pas `main` reste en brouillon (contrôle informatif `base-is-main`).
+- Changement de SHA d'une branche autorisée : fusion de `main` seule tracée (même patch-id) et revue par Principal ;
+  tout autre changement soumis de nouveau au propriétaire.
+- Une branche publiée se met à jour par fusion de `main`, jamais par force-push.
+- Aucune suite PostgreSQL locale sans un contrôle de 60 s sans recul ; la CI est la preuve PostgreSQL.
+- Gitleaks sur toute la plage avant chaque demande de publication.
+- Aucune connexion XM, aucun ordre, aucun `order_check`, aucun appel à un fournisseur d'IA, aucune dépense, aucune
+  migration appliquée à une base persistante sans autorisation spécifique.
+- Compte rendu de la coordination : hors dépôt, dans l'espace de supervision.
