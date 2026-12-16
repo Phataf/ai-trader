@@ -21,9 +21,8 @@
   quatre rôles, là où ``select_roles`` la donnait, et rien à ``tia_ui``. Sur une base persistante, accord du
   propriétaire requis.
 
-Revision ID: 0013 (numéro provisoire, hors registre : rang 3 de la file ; la coordination fixe le numéro à
-l'atterrissage)
-Revises: 0012
+Revision ID: 0014 (fixé à l'atterrissage, après la garde du Lab ``0013`` ; instruction du propriétaire du 2026-12-16)
+Revises: 0013
 """
 
 from __future__ import annotations
@@ -32,8 +31,8 @@ from alembic import op
 
 from traderia.storage.db import roles as r
 
-revision = "0013"
-down_revision = "0012"
+revision = "0014"
+down_revision = "0013"
 branch_labels = None
 depends_on = None
 
