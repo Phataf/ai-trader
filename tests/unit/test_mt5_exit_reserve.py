@@ -273,7 +273,7 @@ def test_a_reserve_that_leaves_nothing_to_ordinary_readings_is_refused(burst: in
 
 def test_without_a_reserve_nothing_changes() -> None:
     time = FakeTime()
-    limiter = RateLimiter(policy(), monotonic=time.monotonic, sleep=time.sleep)
+    limiter = RateLimiter(policy(), monotonic=time.monotonic, sleep=time.sleep, exit_reserves={})  # D4 : sans réserve
     time.now += 100
     assert [limiter.acquire(Q.INFO) for _ in range(3)] == [0.0, 0.0, 0.0]
     assert limiter.wait_seconds(Q.INFO) == limiter.wait_seconds(Q.INFO, for_exit=True) > 0.0

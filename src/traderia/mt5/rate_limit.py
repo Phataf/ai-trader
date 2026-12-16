@@ -25,10 +25,23 @@ Redémarrages et reconnexions ne rendent aucun budget :
   aucun crédit n'est restauré, seulement la dette (requêtes de la dernière minute), et un journal illisible fait
   supposer le pire (aucune requête pendant une minute).
 
-Réserve des sorties (``ExitReserve``, facultative, **branchée nulle part** tant que l'ADR 0024 n'est pas amendé) : les
-requêtes ordinaires d'une catégorie s'arrêtent avant le plafond, par rafale et par minute ; les sorties gardent accès à
-tout. La réserve ne peut que retenir davantage : elle s'ajoute aux plafonds et n'en relève aucun. Une requête est
-ordinaire si l'appelant ne dit rien.
+Part du connecteur et réserve des sorties (amendement de l'ADR 0024, D4 accordée le 15/12 ; D4 (i), V25) :
+
+- le connecteur tient sa part fixe par compte (``sender_shares``, seau ``account:<cat>:connector``), SORTIES
+  COMPRISES : 9 requêtes de trading par minute, le reste du compte étant la part du gardien. Aucune exception au débit
+  n'est illimitée (N11) ;
+- dans cette part, les requêtes ordinaires s'arrêtent avant le plafond, par rafale et par minute (seau
+  ``account:<cat>:ordinary``, part du connecteur moins ``exit_reserves``) : 3 requêtes de trading et 118 lectures par
+  minute ; les sorties gardent accès à toute la part du connecteur. La réserve ne peut que retenir davantage : elle
+  s'ajoute aux plafonds et n'en relève aucun. Sans réserve donnée, c'est celle de la politique ;
+- une requête est ordinaire si l'appelant ne dit rien. Seul ``is_exit_request`` dit qu'une demande de trading est une
+  sortie : un REMOVE, ou un DEAL qui ferme ou réduit la position désignée.
+
+Limites connues (D4 (i)) : un stop resserré (SLTP) prend la part ordinaire ; il garde la priorité d'une réduction du
+risque dans l'ordonnanceur. Texte de D4 : « Resserrer un stop : Ordinaire (proposé) », car un stop suiveur viderait la
+réserve (``docs/reports/2026-12-14-projet-amendement-adr-0024.md``). Seules les lectures du chemin d'envoi d'une sortie
+(liaison vérifiée avant ``order_send``) prennent la réserve : les lectures qui précèdent une fermeture (réconciliation,
+positions) restent ordinaires.
 """
 
 from __future__ import annotations
@@ -42,7 +55,7 @@ from typing import Final, Protocol
 
 from traderia.core.contracts.compliance import RateLimitPolicy, TokenBucket
 from traderia.core.contracts.enums import RequestCategory
-from traderia.core.ports import BrokerDisconnectedError
+from traderia.core.ports import BrokerDisconnectedError, BrokerPosition, BrokerRequest, TradeAction
 
 MINUTE_SECONDS: Final = 60.0
 CATEGORIES: Final = tuple(RequestCategory)
@@ -99,6 +112,26 @@ class ExitReserve:
     def __post_init__(self) -> None:
         if self.burst < 0 or self.per_minute < 1:
             raise ValueError("réserve des sorties : rafale négative ou part par minute nulle")
+
+
+def is_exit_request(request: BrokerRequest, position: BrokerPosition | None) -> bool:
+    """Vrai si la demande a droit à la réserve des sorties (D4) : un REMOVE (annulation d'un ordre en attente), ou un
+    DEAL qui ferme ou réduit la position désignée, ``position`` étant celle que le contrôle a relue : même ticket, même
+    symbole, sens opposé, volume au plus celui de la position. Tout le reste est ordinaire, y compris une ouverture, un
+    DEAL du même sens, un volume qui retournerait la position, un stop resserré, et tout cas que le contrôle ne peut
+    établir (position inconnue)."""
+    if request.action is TradeAction.REMOVE:
+        return True
+    if request.action is not TradeAction.DEAL or request.position_ticket is None or position is None:
+        return False
+    if request.order_type is None or request.volume is None:
+        return False
+    return (
+        position.ticket == request.position_ticket
+        and position.symbol == request.symbol
+        and request.order_type.side is not position.side
+        and request.volume <= position.volume
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,10 +231,17 @@ class _Bucket:
         self._window.append(now)
 
 
+def _connector_share(policy: RateLimitPolicy, category: RequestCategory) -> TokenBucket:
+    """Part du connecteur, sorties comprises : même débit que le compte, plafond par minute de ``sender_shares``."""
+    return policy.per_account[category].model_copy(update={"per_minute": policy.connector_per_minute(category)})
+
+
 def _ordinary_share(policy: RateLimitPolicy, category: RequestCategory, reserve: ExitReserve) -> TokenBucket:
-    """Ce qui reste aux requêtes ordinaires : même débit, mais un plafond par minute abaissé de la réserve."""
+    """Ce qui reste aux requêtes ordinaires : même débit, mais un plafond par minute abaissé de la réserve, pris sur la
+    plus petite des limites du terminal, du compte et de la part du connecteur."""
     levels = (policy.per_terminal[category], policy.per_account[category])
-    per_minute = min(level.per_minute for level in levels) - reserve.per_minute
+    ceiling = min(*(level.per_minute for level in levels), policy.connector_per_minute(category))
+    per_minute = ceiling - reserve.per_minute
     if per_minute < 1 or any(reserve.burst >= level.burst for level in levels):
         raise ValueError("réserve des sorties : rien ne resterait aux requêtes ordinaires")
     return policy.per_account[category].model_copy(update={"per_minute": per_minute})
@@ -248,7 +288,15 @@ class RateLimiter:
         self._started = now
         self._terminal = {c: _Bucket(policy.per_terminal[c], now, ages.get(f"terminal:{c}", ())) for c in CATEGORIES}
         self._account = {c: _Bucket(policy.per_account[c], now, ages.get(f"account:{c}", ())) for c in CATEGORIES}
-        self._reserves = dict(exit_reserves or {})
+        self._connector_specs = {c: _connector_share(policy, c) for c in policy.sender_shares}
+        self._connector = {
+            c: _Bucket(spec, now, ages.get(f"account:{c}:connector", ())) for c, spec in self._connector_specs.items()
+        }
+        if exit_reserves is None:
+            exit_reserves = {
+                c: ExitReserve(burst=r.burst, per_minute=r.per_minute) for c, r in policy.exit_reserves.items()
+            }
+        self._reserves = dict(exit_reserves)
         self._ordinary_specs = {c: _ordinary_share(policy, c, reserve) for c, reserve in self._reserves.items()}
         self._ordinary = {
             c: _Bucket(spec, now, ages.get(f"account:{c}:ordinary", ())) for c, spec in self._ordinary_specs.items()
@@ -268,6 +316,8 @@ class RateLimiter:
                 ages = [age + elapsed for age in self._restored.get(key, ())]
                 self._symbols[(category, symbol)] = _Bucket(self._symbol_specs[category], now, ages)
             buckets.append((key, self._symbols[(category, symbol)]))
+        if category in self._connector:
+            buckets.append((f"account:{category}:connector", self._connector[category]))
         if not for_exit and category in self._ordinary:
             buckets.append((f"account:{category}:ordinary", self._ordinary[category]))
         return buckets
@@ -291,6 +341,8 @@ class RateLimiter:
 
     def _shared_ceilings(self, scope: BudgetScope, category: RequestCategory, *, for_exit: bool) -> dict[str, int]:
         ceilings = scope.shared_ceilings(self._policy, category)
+        if category in self._connector_specs:
+            ceilings[f"account:{scope.account_ref}:{category}:connector"] = self._connector_specs[category].per_minute
         if not for_exit and category in self._ordinary_specs:
             ceilings[f"account:{scope.account_ref}:{category}:ordinary"] = self._ordinary_specs[category].per_minute
         return ceilings
