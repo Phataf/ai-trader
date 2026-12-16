@@ -272,6 +272,7 @@ ADVISORY_NAMESPACES: Final[Mapping[str, str]] = {
     "lab.knowledge:": "révisions des connaissances du laboratoire, clé int4 hashtext (migration 0002, chantier 2)",
     "lab.strategy:": "statuts des stratégies du laboratoire, clé int4 hashtext (migration 0002, chantier 2)",
     "lab.family:": "familles d'expériences du laboratoire, fermeture après confirmation (migration 0010, chantier 2)",
+    "lab.lineage:": "famille unique des versions d'une stratégie, budget de variantes (jalon 2.5, chantier 2)",
 }
 BUDGET_FUNCTION_ROLES: Final[Mapping[str, tuple[str, ...]]] = {
     "acquire_connector_lease": ("tia_exec",),

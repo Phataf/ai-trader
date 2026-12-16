@@ -24,6 +24,13 @@ class CostSink(Protocol):
     def record_cost(self, entry: CostEntry) -> None: ...
 
 
+class ProviderRefSink(Protocol):
+    """Identifiant de requête du fournisseur, par tentative, rangé à part du journal des appels (contrat figé). Il
+    sert au rattachement de la réconciliation ; il n'est jamais journalisé avec un contenu."""
+
+    def record_ref(self, call_id: UUID, provider_request_id: str) -> None: ...
+
+
 class ResponseArchive(Protocol):
     """Réponses abouties enregistrées, relues par ``DECISION_REPLAY`` sans nouvelle génération."""
 
@@ -50,6 +57,16 @@ class InMemoryCostSink:
     def record_cost(self, entry: CostEntry) -> None:
         with self._lock:
             self.entries.append(entry)
+
+
+class InMemoryProviderRefSink:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.refs: dict[UUID, str] = {}
+
+    def record_ref(self, call_id: UUID, provider_request_id: str) -> None:
+        with self._lock:
+            self.refs.setdefault(call_id, provider_request_id)
 
 
 class InMemoryResponseArchive:

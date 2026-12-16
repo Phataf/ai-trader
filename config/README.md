@@ -17,6 +17,7 @@ qui les utilise, saisis au clavier avec `traderia vault set <nom>` (lot 1).
 | `models/authorization.yaml` | Autorisation de dépense d'IA payante décidée par le propriétaire, livrée à `0` (aucun appel payant). Chaque plafond écrit en base vaut le minimum de la politique et de cette autorisation | Non ; ne monte que par une PR fusionnée par le propriétaire |
 | `lab/variants.yaml` | Budget de variantes par famille de stratégies du laboratoire (24 au plus, décision du propriétaire du 2026-12-08) et graine de l'ordre d'exploration, en versions en ajout seul, empreintes épinglées dans `traderia.lab.library.budget` | Non ; tout changement est une nouvelle version, dans une PR qui montre l'ancienne et la nouvelle valeur |
 | `lab/validation.yaml` | Seuils préenregistrés de la validation statistique du laboratoire (regards séquentiels, bootstrap, PBO, Sharpe dégonflé, témoin aléatoire, walk-forward), en versions en ajout seul, empreintes épinglées dans `traderia.lab.validation.config` | Non ; tout changement de seuil est une nouvelle version, dans une PR qui montre l'ancienne et la nouvelle valeur |
+| `ui/freshness.yaml` | Seuil de fraîcheur de la photographie du compte affichée par l'interface (hypothèse `H-UI-SNAPSHOT-STALE`, 300 s, bornes 30 à 3600 s) | Non (revue de code) |
 | `keys/*.pub` | Clés publiques : propriétaire, porte statistique | Clés publiques seulement |
 | `real/` | Vide. Le mode réel exige un document de déverrouillage signé (ADR 0006), jamais créé par le code | Oui |
 
