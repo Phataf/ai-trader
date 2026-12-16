@@ -23,7 +23,11 @@ Redémarrages et reconnexions ne rendent aucun budget :
   écrit AVANT chaque appel (écriture anticipée : un appel non journalisé n'a pas lieu) et relu au démarrage. Le journal
   persistant relève du futur Broker Compliance Engine ; ce module en fixe le protocole et la restauration prudente :
   aucun crédit n'est restauré, seulement la dette (requêtes de la dernière minute), et un journal illisible fait
-  supposer le pire (aucune requête pendant une minute).
+  supposer le pire (aucune requête ordinaire pendant une minute). D4-bis (V25) : le limiteur ne reprend qu'après cette
+  minute ET une nouvelle lecture réussie du journal ; chaque lecture en échec ouvre une nouvelle minute de blocage.
+  Pendant le blocage, une sortie (``for_exit``) passe dans la seule réserve des sorties de sa catégorie (TRADE : 6 par
+  minute ; INFO : 81) ; une catégorie sans réserve (ORDER_CHECK, PRICE_POLL, HISTORY) reste bloquée, sorties
+  comprises. Ce qu'une sortie prend pendant le blocage est journalisé, et compté à la relecture.
 
 Part du connecteur et réserve des sorties (amendement de l'ADR 0024, D4 accordée le 15/12 ; D4 (i), V25) :
 
@@ -230,6 +234,11 @@ class _Bucket:
         self._tokens -= 1.0
         self._window.append(now)
 
+    def restore(self, now: float, ages: Sequence[float]) -> None:
+        """Fenêtre de la minute remplacée par celle du journal relu (qui contient aussi ce que ce limiteur a pris) ;
+        les jetons ne changent pas : aucun crédit n'est rendu."""
+        self._window = deque(sorted(now - age for age in ages))
+
 
 def _connector_share(policy: RateLimitPolicy, category: RequestCategory) -> TokenBucket:
     """Part du connecteur, sorties comprises : même débit que le compte, plafond par minute de ``sender_shares``."""
@@ -276,12 +285,13 @@ class RateLimiter:
         self._wall_clock = wall_clock
         now = monotonic()
         self._blocked_until = now
+        self._unread = False  # D4-bis : journal illisible au démarrage, pas encore relu
         ages: dict[str, list[float]] = {}
         if journal is not None and wall_clock is not None:
-            wall = wall_clock()
-            restored = restored_ages(journal.since(wall - timedelta(seconds=MINUTE_SECONDS)), wall, MINUTE_SECONDS)
+            restored = self._read_journal(journal, wall_clock)
             if restored is None:
                 self._blocked_until = now + MINUTE_SECONDS  # journal illisible : on suppose la dernière minute pleine
+                self._unread = True
             else:
                 ages = restored
         self._restored = ages
@@ -303,7 +313,48 @@ class RateLimiter:
         }
         self._symbol_specs = dict(policy.per_symbol)
         self._symbols: dict[tuple[RequestCategory, str], _Bucket] = {}
+        # Pendant le blocage d'un journal illisible, les sorties ne prennent que la réserve (D4-bis) : même débit que
+        # la part du connecteur, plafond par minute de la réserve. Seau local, jamais journalisé sous une clé propre.
+        self._blocked_exits = {
+            c: _Bucket(self._connector_specs[c].model_copy(update={"per_minute": r.per_minute}), now)
+            for c, r in self._reserves.items()
+            if c in self._connector_specs and r.per_minute > 0
+        }
         self.waited_seconds = 0.0
+
+    @staticmethod
+    def _read_journal(journal: BudgetJournal, wall_clock: Callable[[], datetime]) -> dict[str, list[float]] | None:
+        wall = wall_clock()
+        return restored_ages(journal.since(wall - timedelta(seconds=MINUTE_SECONDS)), wall, MINUTE_SECONDS)
+
+    def _refresh(self, now: float) -> None:
+        """D4-bis : après la période de blocage, une nouvelle lecture du journal ; en échec, une nouvelle période
+        complète ; réussie, la dette de la dernière minute remplace les fenêtres et le blocage cesse."""
+        if not self._unread or now < self._blocked_until:
+            return
+        if self._journal is None or self._wall_clock is None:  # pragma: no cover - exclu par le constructeur
+            return
+        ages = self._read_journal(self._journal, self._wall_clock)
+        if ages is None:
+            self._blocked_until = now + MINUTE_SECONDS
+            return
+        self._unread = False
+        self._restored, self._started = ages, now
+        for category in CATEGORIES:
+            self._terminal[category].restore(now, ages.get(f"terminal:{category}", ()))
+            self._account[category].restore(now, ages.get(f"account:{category}", ()))
+        for category, bucket in self._connector.items():
+            bucket.restore(now, ages.get(f"account:{category}:connector", ()))
+        for category, bucket in self._ordinary.items():
+            bucket.restore(now, ages.get(f"account:{category}:ordinary", ()))
+        for (category, symbol), bucket in self._symbols.items():
+            bucket.restore(now, ages.get(f"symbol:{category}:{symbol}", ()))
+
+    def _exit_during_block(self, category: RequestCategory, *, for_exit: bool) -> _Bucket | None:
+        """Seau de la réserve si une sortie demande à passer pendant le blocage d'un journal illisible."""
+        if not (for_exit and self._unread):
+            return None
+        return self._blocked_exits.get(category)
 
     def _buckets(
         self, category: RequestCategory, symbol: str | None, now: float, *, for_exit: bool
@@ -326,7 +377,10 @@ class RateLimiter:
         self, category: RequestCategory, buckets: list[tuple[str, _Bucket]], now: float, *, for_exit: bool
     ) -> float:
         reserve = None if for_exit else self._reserves.get(category)
-        wait = max(self._blocked_until - now, *(b.wait_seconds(now) for _, b in buckets))
+        during_block = self._exit_during_block(category, for_exit=for_exit)
+        blocked = 0.0 if during_block is not None else self._blocked_until - now
+        extra = () if during_block is None else (during_block.wait_seconds(now),)
+        wait = max(blocked, *extra, *(b.wait_seconds(now) for _, b in buckets))
         if reserve is not None:
             for bucket in (self._terminal[category], self._account[category]):
                 wait = max(wait, bucket.wait_seconds(now, reserve.burst))
@@ -337,6 +391,7 @@ class RateLimiter:
         la réservation)."""
         with self._lock:
             now = self._monotonic()
+            self._refresh(now)
             return self._wait(category, self._buckets(category, symbol, now, for_exit=for_exit), now, for_exit=for_exit)
 
     def _shared_ceilings(self, scope: BudgetScope, category: RequestCategory, *, for_exit: bool) -> dict[str, int]:
@@ -350,10 +405,12 @@ class RateLimiter:
     def _take(self, category: RequestCategory, symbol: str | None, *, for_exit: bool) -> float:
         """Sous verrou : vérifie, réserve (partagé puis journal), consomme ; rend l'attente si refus (rien de pris)."""
         now = self._monotonic()
+        self._refresh(now)
         buckets = self._buckets(category, symbol, now, for_exit=for_exit)
         wait = self._wait(category, buckets, now, for_exit=for_exit)
         if wait > 0.0:
             return wait
+        during_block = self._exit_during_block(category, for_exit=for_exit)
         if self._wall_clock is not None:
             wall = self._wall_clock()
             if self._shared is not None and self._scope is not None:
@@ -365,6 +422,8 @@ class RateLimiter:
                 self._journal.record(tuple(key for key, _ in buckets), wall)
         for _, bucket in buckets:
             bucket.take(now)
+        if during_block is not None:
+            during_block.take(now)
         return 0.0
 
     def acquire(self, category: RequestCategory, symbol: str | None = None, *, for_exit: bool = False) -> float:
