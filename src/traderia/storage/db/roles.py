@@ -586,3 +586,12 @@ UI_IDENTITY_TABLES: Final[tuple[str, ...]] = (
     "management_commands",
     "symbol_specs",
 )
+# Confidentialité des cinq tables d'identité (V17-g, accordée le 2026-12-15 ; conception
+# ``docs/ui/conception-confidentialite-comptes.md`` v2). Seuls ces deux rôles les lisent à la tête ; ``select_roles``
+# reste figée, car les migrations précédentes la lisent. ``tia_ui`` ne lit que ``account_snapshot_latest`` (0012) ;
+# ``tia_models``, ``tia_sources`` et ``PUBLIC`` n'ont jamais eu ce droit et ne l'ont toujours pas.
+IDENTITY_READERS: Final[tuple[str, ...]] = ("tia_control", "tia_exec")
+# Rôles dont la migration retire la lecture (table et colonnes) ; la descente la leur rend, là où ``select_roles`` la
+# leur donnait. Tout autre accès (``PUBLIC``, appartenance, autre rôle) n'est jamais nettoyé en silence : la garde le
+# signale et annule la migration.
+IDENTITY_REVOKED_ROLES: Final[tuple[str, ...]] = ("tia_strategy", "tia_agent", "tia_ops", "tia_lab")

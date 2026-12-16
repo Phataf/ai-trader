@@ -25,6 +25,14 @@ RULE_MARGIN_UNKNOWN: Final = "risk.sizing.margin_unknown"
 RULE_NO_RISK_ROOM: Final = "risk.sizing.no_risk_room"
 RULE_NO_MARGIN_ROOM: Final = "risk.sizing.no_margin_room"
 RULE_BELOW_MIN_VOLUME: Final = "risk.sizing.below_min_volume"
+RULE_ACCEPTANCE_SCOPE: Final = "risk.sizing.acceptance_scope"
+RULE_ACCEPTANCE_MIN_UNKNOWN: Final = "risk.sizing.acceptance_min_unknown"
+RULE_ACCEPTANCE_OVER_RISK: Final = "risk.sizing.acceptance_over_risk"
+RULE_ACCEPTANCE_OVER_MARGIN: Final = "risk.sizing.acceptance_over_margin"
+
+# Règle T1 (V25) : les ordres de recette ne partent que du terminal R, en démo. Référence logique du compte de R :
+# hypothèse H-ACCOUNT-R-REF (docs/runbook/xm-facts.md) ; A observe et ne trade jamais.
+ACCEPTANCE_ACCOUNT: Final = "xm-demo-r"
 
 
 def sizing_capital(*, trading_capital: Decimal, capital_reference: Decimal, rules: SizingRules) -> Decimal:
@@ -125,4 +133,36 @@ def size_entry(request: SizingRequest) -> SizedEntry | SizingRefusal:
         risk_amount=volume * loss_per_lot,
         margin_required=volume * request.margin_per_lot,
         loss_per_lot=loss_per_lot,
+    )
+
+
+def size_acceptance(request: SizingRequest) -> SizedEntry | SizingRefusal:
+    """Règle T1 : un ordre de recette a pour taille le volume minimal du symbole, tel quel (jamais au-dessus, jamais
+    arrondi). Il n'est admis que si ce minimum tient dans le risque et la marge permis ; sinon, refus. Un minimum
+    inconnu (nul, ou au-delà du maximum) est un refus."""
+    refusal = _input_refusal(request)
+    if refusal is not None:
+        return refusal
+    spec = request.spec
+    volume = spec.volume_min
+    if volume <= ZERO or volume > spec.volume_max:
+        return SizingRefusal(RULE_ACCEPTANCE_MIN_UNKNOWN, "volume minimal du symbole inconnu : refus")
+    distance = request.entry - request.stop if request.side is Side.BUY else request.stop - request.entry
+    loss_per_lot = distance / spec.tick_size * spec.tick_value + max(request.cost_per_lot, ZERO)
+    risk_budget = request.sizing_capital * request.risk_fraction
+    if request.risk_cap is not None:
+        risk_budget = min(risk_budget, request.risk_cap)
+    if risk_budget <= ZERO:
+        return SizingRefusal(RULE_NO_RISK_ROOM, "aucun risque disponible")
+    risk_amount = volume * loss_per_lot
+    if risk_amount > risk_budget:
+        return SizingRefusal(RULE_ACCEPTANCE_OVER_RISK, f"risque au minimum {risk_amount} au-delà de {risk_budget}")
+    margin_room = request.trading_capital * request.max_margin_fraction - request.margin_used
+    margin_required = volume * request.margin_per_lot
+    if margin_required > margin_room:
+        return SizingRefusal(
+            RULE_ACCEPTANCE_OVER_MARGIN, f"marge au minimum {margin_required} au-delà de {max(margin_room, ZERO)}"
+        )
+    return SizedEntry(
+        volume_lots=volume, risk_amount=risk_amount, margin_required=margin_required, loss_per_lot=loss_per_lot
     )

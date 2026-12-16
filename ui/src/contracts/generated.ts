@@ -1748,18 +1748,23 @@ export type WindowStart = string;
 export type AccountsPerTerminal = 1;
 export type BucketsStartEmptyAfterRestart = true;
 export type DuplicateIntentWindowSeconds = number;
+export type Burst = number;
+export type PerMinute = number;
 export type ForbiddenPractices = string[];
 export type MaxTerminalsPerVps = number;
 export type MaxVps = number;
 export type ModificationMinIntervalSecondsPerPosition = number;
-export type Burst = number;
-export type PerMinute = number;
+export type Burst1 = number;
+export type PerMinute1 = number;
 export type PerSecond = number | string;
+export type PolicyVersion1 = 2;
 export type PricePollingMinIntervalSeconds = number;
 export type InitialSeconds = number;
 export type JitterFraction = number | string;
 export type MaxIn10Minutes = number;
 export type MaxSeconds = number;
+export type Connector = number;
+export type Guardian = number;
 export type AccountRef16 = string;
 export type Acknowledgement =
   "Je déverrouille moi-même le trading réel sur ce compte, à mes risques, dans la fenêtre indiquée.";
@@ -5044,6 +5049,7 @@ export interface RateLimitPolicy {
   accounts_per_terminal?: AccountsPerTerminal;
   buckets_start_empty_after_restart?: BucketsStartEmptyAfterRestart;
   duplicate_intent_window_seconds?: DuplicateIntentWindowSeconds;
+  exit_reserves: ExitReserves;
   forbidden_practices: ForbiddenPractices;
   inter_account_opposite_positions: InterAccountOppositePositions;
   max_terminals_per_vps: MaxTerminalsPerVps;
@@ -5053,9 +5059,24 @@ export interface RateLimitPolicy {
   per_symbol?: CategoryLimits;
   per_terminal: CategoryLimits;
   per_vps: CategoryLimits;
+  policy_version: PolicyVersion1;
   price_polling_min_interval_seconds?: PricePollingMinIntervalSeconds;
   reconnect?: ReconnectPolicy;
+  sender_shares: SenderShares;
   system: CategoryLimits;
+}
+export interface ExitReserves {
+  [k: string]: ExitReserveShare;
+}
+/**
+ * Ce que les demandes ordinaires du connecteur laissent toujours aux sorties.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "ExitReserveShare".
+ */
+export interface ExitReserveShare {
+  burst: Burst;
+  per_minute: PerMinute;
 }
 export interface InterAccountOppositePositions {
   [k: string]: "warn" | "reject";
@@ -5074,8 +5095,8 @@ export interface CategoryLimits {
  * via the `definition` "TokenBucket".
  */
 export interface TokenBucket {
-  burst: Burst;
-  per_minute: PerMinute;
+  burst: Burst1;
+  per_minute: PerMinute1;
   per_second: PerSecond;
 }
 export interface ReconnectPolicy {
@@ -5083,6 +5104,19 @@ export interface ReconnectPolicy {
   jitter_fraction?: JitterFraction;
   max_in_10_minutes?: MaxIn10Minutes;
   max_seconds?: MaxSeconds;
+}
+export interface SenderShares {
+  [k: string]: SenderShares1;
+}
+/**
+ * Part fixe de chaque expéditeur, par minute et par compte. Chacun la tient seul, sans voir l'autre.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "SenderShares".
+ */
+export interface SenderShares1 {
+  connector: Connector;
+  guardian: Guardian;
 }
 /**
  * Contrat du déverrouillage du réel (ADR 0006). Sa vérification refuse toujours tant que
