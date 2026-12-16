@@ -47,6 +47,10 @@ ALLOWED: dict[str, str] = {
         "exécution prospective, EXTERNAL_HISTORICAL, SIMULATED, prudence absente ou inconnue) ; objets en mémoire, "
         "jamais écrits (décision du propriétaire du 2026-12-08, revue de coordination)"
     ),
+    "unit/test_strategies_acceptance.py": (
+        "recette technique : un contexte XM_DEMO sur des barres SIMULATED est refusé (StrategyDataError), provenance "
+        "elle-même"
+    ),
 }
 
 
