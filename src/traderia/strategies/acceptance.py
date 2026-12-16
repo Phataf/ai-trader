@@ -12,8 +12,10 @@ qualifie rien :
 - **sans état** : mêmes barres et même plan donnent les mêmes intentions, aux mêmes identifiants ; un appel tardif ne
   rejoue jamais un créneau ;
 - **garde-fous de la composition** : stop serveur et objectif sur chaque intention ; aucune taille (le Risk Engine
-  décide ; la taille minimale relève du mandat de recette) ; aucune entrée sur un symbole exposé ; aucune provenance
-  forgée ; aucun contexte en mode réel.
+  décide ; la taille minimale relève du mandat de recette) ; aucune provenance forgée ; aucun contexte en mode réel ;
+- **ordres au marché seulement, un à la fois** : aucune entrée tant qu'une position ou un reliquat subsiste sur le
+  symbole, ni tant qu'une entrée signée du compte reste sans issue connue (``AcceptanceBook``, qui relie chaque élément
+  par sa nature, son ticket et son volume, jamais par le commentaire d'ordre).
 
 Usage : éprouver la chaîne en simulation (entrée, stop serveur, fermeture par le stop ou l'objectif, verrous, débits,
 taille minimale), puis, seulement sur accord du propriétaire, en démo sur le terminal de recette.
@@ -29,6 +31,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal, localcontext
 from pathlib import Path
 from typing import Final, Literal, get_args
+from uuid import UUID
 
 from traderia.core.contracts import (
     Approach,
@@ -54,6 +57,7 @@ ACCEPTANCE_NAMESPACE: Final = uuid.UUID("1102f47a-7005-4313-af40-fe380eedae9e")
 EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 
 SideRule = Literal["ALTERNATE", "BUY", "SELL"]
+BookKind = Literal["POSITION", "RESTING_ORDER"]
 
 
 class AcceptancePlanError(ValueError):
@@ -150,6 +154,70 @@ class AcceptancePlan:
         if self.side_rule == "SELL":
             return Side.SELL
         return Side.BUY if slot % 2 == 0 else Side.SELL
+
+
+class AcceptanceBookError(ValueError):
+    """Livre ambigu, avec toutes ses raisons : la recette n'entre pas sur un livre qu'elle ne sait pas lire."""
+
+    def __init__(self, refusals: Sequence[str]) -> None:
+        self.refusals = tuple(refusals)
+        super().__init__(" ; ".join(self.refusals))
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BookItem:
+    """Une exposition lue sur le compte : une position, ou un ordre encore actif (un reliquat après une exécution
+    partielle). Le commentaire n'est qu'une étiquette : il ne relie ni ne confond jamais deux éléments."""
+
+    kind: BookKind
+    symbol: str
+    ticket: int
+    volume_lots: Decimal
+    comment: str = ""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AcceptanceBook:
+    """Livre vu par la recette (porte 1, première recette : ordres au marché seulement).
+
+    Une entrée nouvelle attend qu'aucune position ni aucun reliquat ne subsiste sur le symbole, et qu'aucune entrée
+    signée du compte ne reste sans issue connue. Les éléments se distinguent par leur nature et leur ticket, et leurs
+    volumes s'additionnent : une position et son reliquat sont deux expositions, jamais leur maximum (ADR 0043,
+    addendum 1, erratum 1). Une entrée incertaine retient tous les symboles : son issue peut être n'importe laquelle."""
+
+    items: tuple[BookItem, ...] = ()
+    uncertain: frozenset[UUID] = frozenset()  # commandes d'entrée signées sans issue connue
+
+    def __post_init__(self) -> None:
+        refusals: list[str] = []
+        seen: set[tuple[str, int]] = set()
+        for item in self.items:
+            if item.kind not in get_args(BookKind):
+                refusals.append(f"nature {item.kind!r} hors de {', '.join(get_args(BookKind))}")
+            if not isinstance(item.symbol, str) or not item.symbol:
+                refusals.append("symbole absent")
+            if isinstance(item.ticket, bool) or not isinstance(item.ticket, int) or item.ticket < 1:
+                refusals.append(f"ticket {item.ticket!r} : entier positif attendu")
+            if not _positive(item.volume_lots):
+                refusals.append(f"volume du ticket {item.ticket!r} : décimal fini et positif attendu")
+            key = (item.kind, item.ticket)
+            if key in seen:
+                refusals.append(f"deux fois le même ticket {item.ticket!r} ({item.kind})")
+            seen.add(key)
+        if not all(isinstance(c, UUID) for c in self.uncertain):
+            refusals.append("entrée incertaine sans identifiant de commande")
+        if refusals:
+            raise AcceptanceBookError(refusals)
+
+    def exposure(self, symbol: str) -> tuple[BookItem, ...]:
+        return tuple(i for i in self.items if i.symbol == symbol)
+
+    def volume(self, symbol: str) -> Decimal:
+        """Positions et reliquats du symbole, additionnés."""
+        return sum((i.volume_lots for i in self.exposure(symbol)), Decimal(0))
+
+    def has_exposure(self, symbol: str) -> bool:
+        return bool(self.uncertain) or bool(self.exposure(symbol))
 
 
 _PACKAGE: Final = Path(__file__).resolve().parent

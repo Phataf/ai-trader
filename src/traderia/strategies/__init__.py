@@ -21,9 +21,12 @@ from traderia.core.contracts.lab import StrategySpec
 
 from .acceptance import (
     ACCEPTANCE_STRATEGY_ID,
+    AcceptanceBook,
+    AcceptanceBookError,
     AcceptanceOrders,
     AcceptancePlan,
     AcceptancePlanError,
+    BookItem,
 )
 from .composition import (
     CompositionError,
@@ -57,9 +60,12 @@ __all__ = [
     "MEAN_REVERSION",
     "STRATEGIES",
     "TREND_BREAKOUT",
+    "AcceptanceBook",
+    "AcceptanceBookError",
     "AcceptanceOrders",
     "AcceptancePlan",
     "AcceptancePlanError",
+    "BookItem",
     "CompositionError",
     "DeterministicStrategy",
     "ExposureReader",
