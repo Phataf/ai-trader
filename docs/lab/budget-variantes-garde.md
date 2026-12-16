@@ -1,8 +1,11 @@
-# Garde atomique du budget de variantes (proposition, jalon 2.5)
+# Garde atomique du budget de variantes (jalon 2.5)
 
 Statut : **conception acceptée par la coordination le 2026-12-13 (version `3652504`)**, réponses à ses questions au § 6.
-Numéro provisoire `0014` (`0011` à `0013` sont réservés). Aucune migration existante
-ne change. DDL **jamais exécuté** ; écriture seulement après la fusion de la `0010`.
+Écrite le 2026-12-13 sur la branche locale `lot2/garde-0014-v2` :
+`src/traderia/storage/db/migrations/versions/0013_lab_family_budget.py`. Numéro `0013` et parent `0012` fixés à
+l'intégration du 2026-12-15 (rang 2, après les droits de `tia_ui`) ; `0014` et `0011` étaient provisoires. **Éprouvée sur bases jetables le 2026-12-13** : 43 échecs attendus sur 55 sans la
+migration (`a8e0b9c`), 55 réussites avec elle (`9584dba`). Suite complète à jouer sur son parent définitif. Appliquée à
+aucune base persistante.
 
 Demande du propriétaire (2026-12-12) : le plafond de 24 variantes par famille devient atomique, y compris sous
 concurrence et pour un enregistrement manuel.
@@ -34,7 +37,9 @@ dégonflé) comptent toujours **chaque** expérience ; cette garde n'y change ri
 Une stratégie garde une seule famille dans `lab.strategies`. Les **expériences** d'une stratégie peuvent ouvrir une
 autre famille : la règle de la 2.4 l'exige après une confirmation. Chaque famille a alors son propre plafond.
 
-## 3. DDL proposé
+## 3. DDL
+
+Le fichier de migration fait foi ; l'extrait ci-dessous en donne la conception.
 
 ```sql
 CREATE FUNCTION lab.check_family_budget() RETURNS trigger LANGUAGE plpgsql
@@ -108,9 +113,18 @@ CREATE TRIGGER a_family_budget BEFORE INSERT ON lab.experiments
 - **Montée refusée** si une famille dépasse déjà 24 variantes, si une stratégie a deux familles, si un nom de famille est
   hors motif ou si une expérience porte une référence incomplète : reprise distincte, aucune ligne corrigée en silence.
   **Descente** : les deux déclencheurs, la fonction, puis la contrainte.
+- **Contrôle des lignes existantes sans course** : les deux tables sont verrouillées en écriture avant lui.
 - Aucune table, aucun rôle, aucune donnée. La table reste en ajout seul : retirer une version ne libère pas de place.
 
-## 4. Tests prévus (bases jetables, créneau strict)
+**Limite connue, côté Python.** `VariantGenerator.preregister` contrôle tout avant d'écrire, puis enregistre version par
+version. Si une autre session prend des places entre les deux, la base refuse la suite : les versions déjà écrites
+restent, sans expérience, et comptent. Le plafond tient ; le lot peut être incomplet, et relancer avec un total plus bas
+le complète.
+
+## 4. Tests (bases jetables, créneau strict)
+
+Fichiers : `tests/integration/test_lab_family_budget.py` (55 tests) et `tests/unit/test_lab_family_budget.py` (hors
+base).
 
 1. **Course sur la dernière place.** Famille à 23. A insère la 24e et garde sa transaction ouverte ; B insère une autre
    version dans un second fil. Le test attend que `pg_stat_activity` montre B en attente d'un verrou `advisory` (aucune
@@ -141,7 +155,7 @@ CREATE TRIGGER a_family_budget BEFORE INSERT ON lab.experiments
 ## 5. Ordre proposé
 
 1. Revue de ce DDL par la coordination et numéro confirmé.
-2. Après la fusion de la `0010`, écriture sur `lot2/jalon-2.5` contre la tête réelle de `main`.
+2. Après la fusion de la `0011`, écriture sur `lot2/jalon-2.5` contre la tête réelle de `main`.
 3. Créneau strict : fichier de la garde, puis suite complète.
 4. Application à une base persistante par la coordination seule, après fusion.
 
