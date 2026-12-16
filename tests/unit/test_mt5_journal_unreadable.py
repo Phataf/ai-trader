@@ -144,7 +144,7 @@ def test_exits_remain_possible_during_the_block_within_the_reserve() -> None:
 
 
 def test_info_exits_use_their_own_reserve_during_the_block() -> None:
-    _, clocks, limiter = _unreadable()
+    _, _, limiter = _unreadable()
     assert limiter.wait_seconds(Q.INFO) == pytest.approx(BLOCK)
     assert limiter.wait_seconds(Q.INFO, for_exit=True) < 1.0
 
