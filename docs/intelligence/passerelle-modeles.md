@@ -132,6 +132,19 @@ distant reproduise une génération : seule la relecture est exacte.
     contrat est figé. Elle n'est jamais journalisée ni recopiée dans un message d'erreur.
   - Elle sert au rattachement exact de la réconciliation des facturations incertaines. Seule une destination en
     mémoire existe ; une table persistante demandera une migration, à son rang.
+  - **Registre des références (V25).** Il n'écrase jamais : un second identifiant pour la même tentative est gardé à
+    part et signalé (`CONFLICT`, journal `provider_ref_conflict`). Une réponse dont l'identifiant n'a pas pu être
+    gardé (écriture en échec, valeur écartée par le garde) marque la référence **inconnue** ; « inconnue » n'efface
+    jamais une référence connue, et un identifiant arrivé plus tard la résout.
+  - **Indépendance du coût.** La passerelle écrit le journal, le grand livre et le coût **avant** la référence. Un
+    registre en échec ne fait perdre aucune comptabilisation et ne déclenche aucun nouvel envoi ; l'échec est
+    journalisé avec l'appel et le type d'erreur seulement (`provider_ref_unrecorded`).
+  - **Aucune divulgation.** Ni `repr`, ni `str`, ni les journaux ne montrent un identifiant ; le registre et ses
+    entrées refusent `pickle`, et JSON les refuse aussi. La persistance passe par `snapshot` et `from_entries`.
+  - **Redémarrage et réconciliation tardive.** Le registre relu rend les mêmes états. `reconcilable(journal,
+    registre)` rend les tentatives `UNCERTAIN` à rapprocher de la facture : par l'identifiant s'il est connu, sinon
+    par leur fenêtre (modèle, début, fin). Elle ne règle rien : le règlement passe par une décision signée.
+  - Tests : `tests/unit/test_models_provider_refs.py`.
   - Les adaptateurs OpenAI et Google ne la lisent pas : Anthropic est le seul fournisseur externe prévu.
 
 ## 5. Hypothèses à confirmer
