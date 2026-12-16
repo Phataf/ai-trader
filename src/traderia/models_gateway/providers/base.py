@@ -47,7 +47,8 @@ class ProviderResult:
     finish_reason: str = ""
     provider_model_id: str | None = None
     tool_calls: tuple[ToolCall, ...] = ()
-    provider_request_id: str | None = None  # identifiant rendu par le fournisseur, pour la réconciliation
+    # identifiant rendu par le fournisseur, pour la réconciliation ; jamais montré par repr
+    provider_request_id: str | None = field(default=None, repr=False)
 
 
 class ProviderError(Exception):

@@ -52,6 +52,7 @@ from traderia.core.contracts.models import (
 from traderia.core.contracts.portfolio import CostCategory, CostEntry, CostScope
 from traderia.core.ids import uuid7
 from traderia.core.ports import Clock, SecretStore, SecretValue
+from traderia.observability.logging import get_logger
 
 from .budget import BudgetLedger, BudgetScope
 from .envelopes import EnvelopeError, check_scope
@@ -185,6 +186,7 @@ class ModelGateway:
         self._costs = cost_sink
         self._archive = archive
         self._provider_refs = provider_ref_sink
+        self._log = get_logger("traderia.models_gateway")
         self._per_request_max = per_request_max_usd
         self._sleep = sleep
         # le coffre n'est pas lu ici : un budget à zéro ou un refus de politique ne lit jamais une clé
@@ -526,19 +528,42 @@ class ModelGateway:
             result=result,
         )
         self._calls.record_call(record)
-        self._link_provider_ref(call_id, result, error)
         if cost > 0:
             self._costs.record_cost(self._cost_entry(ctx.request, entry, record))
+        self._link_provider_ref(call_id, result, error)  # après le coût : il n'en dépend jamais
         return _Attempt(record=record, result=result, error=error)
 
     def _link_provider_ref(self, call_id: UUID, result: ProviderResult | None, error: ProviderError | None) -> None:
-        """Range l'identifiant de requête du fournisseur, s'il en a rendu un, à part du journal des appels. Une valeur
-        qui contient une clé détenue ou un motif de clé n'est jamais gardée."""
+        """Range l'identifiant de requête du fournisseur, s'il en a rendu un, à part du journal des appels.
+
+        - Une valeur qui contient une clé détenue ou un motif de clé n'est jamais gardée : la référence est inconnue.
+        - Un échec d'écriture ne touche ni le journal, ni le coût, ni le grand livre, déjà écrits, et ne déclenche
+          aucun nouvel envoi : la référence est marquée inconnue, et l'échec est journalisé sans valeur ni message.
+        - Un second identifiant pour le même appel est signalé ; le registre n'écrase rien."""
         if self._provider_refs is None:
             return
         ref = result.provider_request_id if result is not None else error.provider_request_id if error else None
-        if ref is not None and not self._held_guard.flags(ref):
-            self._provider_refs.record_ref(call_id, ref)
+        if ref is None:
+            return
+        if self._held_guard.flags(ref):
+            self._mark_ref_unknown(call_id)
+            return
+        try:
+            outcome = self._provider_refs.record_ref(call_id, ref)
+        except Exception as exc:  # jamais silencieux : journalisé sans valeur ni message, puis marqué inconnu
+            self._log.warning("provider_ref_unrecorded", call_id=str(call_id), error_type=type(exc).__name__)
+            self._mark_ref_unknown(call_id)
+            return
+        if outcome == "CONFLICT":
+            self._log.warning("provider_ref_conflict", call_id=str(call_id))
+
+    def _mark_ref_unknown(self, call_id: UUID) -> None:
+        if self._provider_refs is None:
+            return
+        try:
+            self._provider_refs.mark_unknown(call_id)
+        except Exception as exc:  # jamais silencieux : journalisé sans valeur ni message
+            self._log.warning("provider_ref_unknown_unrecorded", call_id=str(call_id), error_type=type(exc).__name__)
 
     # --- journal et coûts -------------------------------------------------------------------------------------------
 
