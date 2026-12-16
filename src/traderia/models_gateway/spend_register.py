@@ -121,6 +121,44 @@ def revoked(entries: Sequence[RegisterEntry], *, document_id: UUID, key_id: str)
     )
 
 
+def check_authorization(
+    entries: Sequence[RegisterEntry], verified: VerifiedAuthorization, *, received_at: datetime
+) -> None:
+    """Règles d'inscription d'une autorisation contre l'état du registre ; ``SpendRefusedError`` au premier refus. La
+    base refait les mêmes contrôles dans ``ai_spend_inscribe``."""
+    document, key = verified.payload, verified.key_id
+    if not key.startswith(SPEND_KEY_PREFIX):
+        raise SpendRefusedError("seule une clé de dépense signe une autorisation")
+    _admissible(entries, received_at, document.document_id)
+    if revoked(entries, document_id=document.document_id, key_id=key):
+        raise SpendRefusedError("clé ou document révoqué")
+    sequences = [
+        e.sequence or 0
+        for e in entries
+        if e.kind == "AUTHORIZATION" and e.key_id == key and e.deployment_id == document.deployment_id
+    ]
+    if sequences and document.sequence <= max(sequences):
+        raise SpendRefusedError("séquence déjà inscrite ou plus basse : rejeu refusé")
+    if not sequences and document.valid_until - document.issued_at > FIRST_VALIDITY:
+        raise SpendRefusedError("première autorisation de plus de 7 jours")
+    if document.valid_until - received_at > MAX_VALIDITY:
+        raise SpendRefusedError("échéance à plus de 30 jours de la réception")
+
+
+def check_revocation(entries: Sequence[RegisterEntry], verified: VerifiedRevocation, *, received_at: datetime) -> None:
+    """Règles d'inscription d'une révocation ; seule une clé du propriétaire révoque."""
+    if not verified.key_id.startswith(OWNER_KEY_PREFIX):
+        raise SpendRefusedError("seule une clé du propriétaire révoque")
+    _admissible(entries, received_at, verified.payload.document_id)
+
+
+def _admissible(entries: Sequence[RegisterEntry], received_at: datetime, document_id: UUID) -> None:
+    if entries and received_at < entries[-1].recorded_at:
+        raise SpendRefusedError("horloge reculée : inscription refusée")
+    if any(e.document_id == document_id for e in entries):
+        raise SpendRefusedError("document déjà inscrit")
+
+
 class InMemorySpendRegister:
     """Registre en ajout seul. Chaque inscription lit l'état et écrit sous un même verrou : deux inscriptions
     simultanées de la même séquence n'en laissent passer qu'une."""
@@ -134,38 +172,14 @@ class InMemorySpendRegister:
             return tuple(self._entries)
 
     def inscribe_authorization(self, raw: bytes, verified: VerifiedAuthorization, *, received_at: datetime) -> None:
-        document, key = verified.payload, verified.key_id
-        if not key.startswith(SPEND_KEY_PREFIX):
-            raise SpendRefusedError("seule une clé de dépense signe une autorisation")
         with self._lock:
-            self._admissible(received_at, document.document_id)
-            if revoked(self._entries, document_id=document.document_id, key_id=key):
-                raise SpendRefusedError("clé ou document révoqué")
-            sequences = [
-                e.sequence or 0
-                for e in self._entries
-                if e.kind == "AUTHORIZATION" and e.key_id == key and e.deployment_id == document.deployment_id
-            ]
-            if sequences and document.sequence <= max(sequences):
-                raise SpendRefusedError("séquence déjà inscrite ou plus basse : rejeu refusé")
-            if not sequences and document.valid_until - document.issued_at > FIRST_VALIDITY:
-                raise SpendRefusedError("première autorisation de plus de 7 jours")
-            if document.valid_until - received_at > MAX_VALIDITY:
-                raise SpendRefusedError("échéance à plus de 30 jours de la réception")
+            check_authorization(self._entries, verified, received_at=received_at)
             self._entries.append(authorization_entry(raw, verified, received_at=received_at))
 
     def inscribe_revocation(self, raw: bytes, verified: VerifiedRevocation, *, received_at: datetime) -> None:
-        if not verified.key_id.startswith(OWNER_KEY_PREFIX):
-            raise SpendRefusedError("seule une clé du propriétaire révoque")
         with self._lock:
-            self._admissible(received_at, verified.payload.document_id)
+            check_revocation(self._entries, verified, received_at=received_at)
             self._entries.append(revocation_entry(raw, verified, received_at=received_at))
-
-    def _admissible(self, received_at: datetime, document_id: UUID) -> None:
-        if self._entries and received_at < self._entries[-1].recorded_at:
-            raise SpendRefusedError("horloge reculée : inscription refusée")
-        if any(e.document_id == document_id for e in self._entries):
-            raise SpendRefusedError("document déjà inscrit")
 
 
 class InMemoryWitness:
