@@ -86,7 +86,7 @@ def _state(name: OpsServiceName, row: ServiceRow, now: datetime, settings: Heart
     beat = row.heartbeat_at.astimezone(UTC)
     ahead = beat - now
     if ahead > FUTURE_TOLERANCE:
-        # Horloge douteuse (hôte ou base) : rien n'est démontré. Ni l'instant lu ni aucune autre valeur n'est journalisé.
+        # Horloge douteuse (hôte ou base) : rien n'est démontré ; ni l'instant lu ni autre valeur n'est journalisé.
         get_logger("traderia.api.ops").warning(
             "ops_heartbeat_in_future", service=name, ahead_seconds=int(ahead.total_seconds())
         )
