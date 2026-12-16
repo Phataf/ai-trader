@@ -1,0 +1,82 @@
+{
+  "$defs": {
+    "ServiceState": {
+      "description": "État d'un service vu par l'exploitation (jalon 1.9). Un service dont rien n'est démontré est ``UNKNOWN``.",
+      "enum": [
+        "STARTING",
+        "OK",
+        "DEGRADED",
+        "STOPPED",
+        "UNKNOWN"
+      ],
+      "title": "ServiceState",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "État d'un service.\n\nPas de ``data_origin`` : ``DataOrigin`` est la provenance de toute donnée de marché, de tout trade et de tout\nrésultat ; l'état d'un service n'est rien de cela, c'est une mesure d'exploitation. Aucune valeur nouvelle de\n``DataOrigin`` n'est donc créée. Le texte libre ``detail`` de ``tia.service_states`` n'est jamais lu.\n\n``last_beat_utc`` est absent si et seulement si l'état est ``UNKNOWN`` : un état connu repose sur un battement lu,\net un état inconnu n'en affiche aucun. ``state_since_utc`` et ``instance_id`` restent absents jusqu'à la migration\nqui les ajoute à ``tia.service_states``.",
+  "properties": {
+    "instance_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Instance Id"
+    },
+    "last_beat_utc": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Last Beat Utc"
+    },
+    "service": {
+      "enum": [
+        "tia_agent",
+        "tia_control",
+        "tia_exec",
+        "tia_lab",
+        "tia_models",
+        "tia_ops",
+        "tia_sources",
+        "tia_strategy"
+      ],
+      "title": "Service",
+      "type": "string"
+    },
+    "state": {
+      "$ref": "#/$defs/ServiceState"
+    },
+    "state_since_utc": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "State Since Utc"
+    }
+  },
+  "required": [
+    "service",
+    "state",
+    "last_beat_utc"
+  ],
+  "title": "ServiceHealth",
+  "type": "object"
+}

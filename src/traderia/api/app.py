@@ -14,6 +14,9 @@ Sécurité, en plus du rôle ``tia_ui`` en lecture seule :
 - **erreurs sans détail** : un code fixe (``ErrorResponse``), jamais le texte d'une exception ; le journal ne garde
   que la classe de l'erreur ;
 - ni documentation interactive ni schéma OpenAPI servis : les schémas sont exportés hors ligne (``schemas/api/``).
+
+Jalon 1.9 : la route d'exploitation ``/api/v1/ops/health`` (``OpsHealthReport``) n'est servie que si un ``OpsHealth``
+est fourni ; elle obéit aux mêmes règles (lecture seule, hôte local, aucune origine étrangère).
 """
 
 from __future__ import annotations
@@ -26,8 +29,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from traderia.api.ops import OpsHealth
 from traderia.api.schemas import AccountsResponse, EnvironmentResponse, IntegrityResponse, ServicesResponse
 from traderia.api.views import Assembler
+from traderia.core.contracts import OpsHealthReport
 from traderia.observability.logging import get_logger
 
 log = get_logger("traderia.api")
@@ -72,6 +77,7 @@ def create_app(
     *,
     allowed_hosts: Iterable[str] = LOOPBACK_HOSTS,
     allowed_origins: Iterable[str] = DEFAULT_ALLOWED_ORIGINS,
+    ops: OpsHealth | None = None,
 ) -> FastAPI:
     hosts = frozenset(h.lower() for h in allowed_hosts)
     origins = frozenset(allowed_origins)
@@ -132,6 +138,13 @@ def create_app(
     @app.get(f"{API_PREFIX}/accounts", response_model=AccountsResponse)
     def accounts() -> AccountsResponse:
         return assembler.accounts()
+
+    if ops is not None:
+        health = ops
+
+        @app.get(f"{API_PREFIX}/ops/health", response_model=OpsHealthReport)
+        def ops_health() -> OpsHealthReport:
+            return health.health()
 
     return app
 

@@ -1617,6 +1617,27 @@ export type Status5 =
 export type TemporalGuarantee1 = "LIVE" | "VERIFIED_CUTOFF" | "LOOKAHEAD_POSSIBLE" | "RECORDED";
 export type TemporalMode2 = "PROSPECTIVE" | "HISTORICAL_EVALUATION" | "RETROSPECTIVE_ANALYSIS" | "DECISION_REPLAY";
 export type ToolCalls1 = ToolCall[];
+/**
+ * Qualification des horloges qui fondent un âge (D3). ``UNQUALIFIED`` tant qu'un réglage explicite, après D3, ne
+ * dit pas ``ACTIVE`` : un état dérivé d'un âge n'est alors pas fiable.
+ */
+export type ClockCheck = "UNQUALIFIED" | "ACTIVE";
+export type DegradedAfterSeconds = number;
+export type GeneratedAtUtc = string;
+export type InstanceId = string | null;
+export type LastBeatUtc = string | null;
+export type Service =
+  "tia_agent" | "tia_control" | "tia_exec" | "tia_lab" | "tia_models" | "tia_ops" | "tia_sources" | "tia_strategy";
+/**
+ * État d'un service vu par l'exploitation (jalon 1.9). Un service dont rien n'est démontré est ``UNKNOWN``.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "ServiceState".
+ */
+export type ServiceState = "STARTING" | "OK" | "DEGRADED" | "STOPPED" | "UNKNOWN";
+export type StateSinceUtc = string | null;
+export type Services = ServiceHealth[];
+export type StoppedAfterSeconds = number;
 export type AccountRef14 = string;
 export type CommandId4 = string;
 export type Comment3 = string;
@@ -3101,6 +3122,14 @@ export type TradeId2 = string;
  */
 export type CyclePolicy1 = "FIXED" | "CAPITALISATION" | "SECURING";
 /**
+ * Qualification des horloges qui fondent un âge (D3). ``UNQUALIFIED`` tant qu'un réglage explicite, après D3, ne
+ * dit pas ``ACTIVE`` : un état dérivé d'un âge n'est alors pas fiable.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "ClockCheck".
+ */
+export type ClockCheck1 = "UNQUALIFIED" | "ACTIVE";
+/**
  * Catégories de requêtes au terminal soumises aux limites hiérarchiques (ADR 0024).
  *
  * This interface was referenced by `ContractIndex`'s JSON-Schema
@@ -3168,6 +3197,7 @@ export interface ContractIndex {
   ModelResponse?: ModelResponse;
   ModelUse?: ModelUse;
   NormalizedProvenance?: NormalizedProvenance;
+  OpsHealthReport?: OpsHealthReport;
   OrderCommand?: OrderCommand;
   PortfolioReport?: PortfolioReport;
   PositionState?: PositionState;
@@ -3185,6 +3215,7 @@ export interface ContractIndex {
   RiskLimits?: RiskLimits;
   SentimentReading?: SentimentReading;
   ServerClockSample?: ServerClockSample;
+  ServiceHealth?: ServiceHealth;
   ShadowMandateResult?: ShadowMandateResult;
   SignedEnvelope?: SignedEnvelope;
   SizingRules?: SizingRules1;
@@ -4819,6 +4850,44 @@ export interface ModelResponse {
   temporal_guarantee: TemporalGuarantee1;
   temporal_mode: TemporalMode2;
   tool_calls?: ToolCalls1;
+}
+/**
+ * État de tous les services suivis, un par service, dans l'ordre de ``OPS_SERVICES``.
+ *
+ * ``clock_check`` vaut ``UNQUALIFIED`` par défaut : l'âge d'un battement compare l'horloge de l'hôte à un instant
+ * écrit par la base ; tant que D3 n'a pas qualifié ces horloges, un état dérivé d'un âge n'est pas fiable, et
+ * l'interface affiche « horloge non qualifiée ». Seul un réglage explicite, après D3, donne ``ACTIVE``.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "OpsHealthReport".
+ */
+export interface OpsHealthReport {
+  clock_check?: ClockCheck;
+  degraded_after_seconds: DegradedAfterSeconds;
+  generated_at_utc: GeneratedAtUtc;
+  services: Services;
+  stopped_after_seconds: StoppedAfterSeconds;
+}
+/**
+ * État d'un service.
+ *
+ * Pas de ``data_origin`` : ``DataOrigin`` est la provenance de toute donnée de marché, de tout trade et de tout
+ * résultat ; l'état d'un service n'est rien de cela, c'est une mesure d'exploitation. Aucune valeur nouvelle de
+ * ``DataOrigin`` n'est donc créée. Le texte libre ``detail`` de ``tia.service_states`` n'est jamais lu.
+ *
+ * ``last_beat_utc`` est absent si et seulement si l'état est ``UNKNOWN`` : un état connu repose sur un battement lu,
+ * et un état inconnu n'en affiche aucun. ``state_since_utc`` et ``instance_id`` restent absents jusqu'à la migration
+ * qui les ajoute à ``tia.service_states``.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "ServiceHealth".
+ */
+export interface ServiceHealth {
+  instance_id?: InstanceId;
+  last_beat_utc: LastBeatUtc;
+  service: Service;
+  state: ServiceState;
+  state_since_utc?: StateSinceUtc;
 }
 /**
  * Commande d'ouverture signée (HMAC) par le service de contrôle ; la passerelle vérifie la signature avant tout
