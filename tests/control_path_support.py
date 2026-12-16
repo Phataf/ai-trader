@@ -147,9 +147,17 @@ class Journal:
 
 @dataclass
 class PathSettings:
+    """``account_ref`` : le compte du banc, A par défaut. Un autre compte demande un mandat qui le nomme ; les comptes
+    attendus suivent le compte du banc tant qu'on ne les donne pas."""
+
     mandate: Mandate = dataclasses.field(default_factory=path_mandate)
     gold: dict[str, Any] = dataclasses.field(default_factory=dict)  # caractéristiques changées du métal
     refs: frozenset[str] = frozenset({A})  # B et C non remplis, comme recommandé tant qu'A travaille seul
+    account_ref: str = A
+
+    def __post_init__(self) -> None:
+        if self.account_ref != A and self.refs == frozenset({A}):
+            self.refs = frozenset({self.account_ref})
 
 
 class Path:
@@ -157,6 +165,9 @@ class Path:
 
     def __init__(self, settings: PathSettings | None = None) -> None:
         self.settings = settings or PathSettings()
+        self.account_ref = self.settings.account_ref
+        ref = self.account_ref
+        self.config = CONFIG if ref == A else demo_config(account_ref=ref, secret_ref=f"{ref}.password")
         self.clock = FixedClock(START)
         self.broker = FakeBroker(
             clock=self.clock,
@@ -166,7 +177,7 @@ class Path:
         self.broker.connect(LOGIN, SERVER, PASSWORD)
         self.ask: Ask = lambda fn: fn(self.broker)
         self.hook: Callable[[str], None] = lambda step: None
-        self.normalizer = TimestampNormalizer(A)
+        self.normalizer = TimestampNormalizer(self.account_ref)
         self.journal = Journal(self.clock)
         self.entries: dict[UUID, OrderCommand] = {}
         self.comments: dict[str, UUID] = {}
@@ -175,7 +186,7 @@ class Path:
         mandate_ = self.settings.mandate
         window = cycle_window(mandate_.cycle, first_start=OPENED, at=OPENED, calendar=CALENDAR)
         assert window is not None
-        key = AccountKey(account_ref=A, login=LOGIN, server=SERVER, currency="USD")
+        key = AccountKey(account_ref=self.account_ref, login=LOGIN, server=SERVER, currency="USD")
         first = opening_entry(mandate=mandate_, account=key, window=window, opened_at=OPENED, recorded_at=OPENED)
         self.store = MemoryRegister(first)
         accounts = ServiceAccounts(ExpectedAccounts(refs=self.settings.refs, templates=()))
@@ -219,6 +230,7 @@ class Path:
     def intent(self, **over: Any) -> TradeIntent:
         now = self.clock.now()
         base: dict[str, Any] = {
+            "account_ref": self.account_ref,
             "created_at": now,
             "expires_at": now + timedelta(seconds=60),
             "symbol": GOLD,
@@ -239,7 +251,11 @@ class Path:
             risk=judged.risk,
             compliance=judged.compliance,
             binding=AccountBinding(
-                account_ref=A, mode=TradingMode.DEMO, expected_login=LOGIN, expected_server=SERVER, magic=MAGIC
+                account_ref=self.account_ref,
+                mode=TradingMode.DEMO,
+                expected_login=LOGIN,
+                expected_server=SERVER,
+                magic=MAGIC,
             ),
             keyring=RING,
             now=self.clock.now(),
@@ -254,7 +270,7 @@ class Path:
         port = broker or self.broker
         verifier = CommandVerifier(
             keyring=RING,
-            expected=CONFIG,
+            expected=self.config,
             account_info=port.account_info,
             terminal_info=port.terminal_info,
         )
@@ -279,11 +295,11 @@ class Path:
     def readings(self, command: Command, port: BrokerPort) -> Readings:
         """Ce que la passerelle lit juste avant d'envoyer, par le même port que l'envoi."""
         at = self.clock.now()
-        source: dict[str, Any] = {"source": port, "mode": TradingMode.DEMO, "account_ref": A}
+        source: dict[str, Any] = {"source": port, "mode": TradingMode.DEMO, "account_ref": self.account_ref}
         name = command.symbol
         return Readings(
             read_at=at,
-            account_ref=A,
+            account_ref=self.account_ref,
             login=LOGIN,
             server=SERVER,
             data_origin=port.data_origin,
@@ -306,7 +322,9 @@ class Path:
     # --- sorties ----------------------------------------------------------------------------------------------------
 
     def duty(self, ticket: int) -> ExitDuty:
-        return ExitDuty(account_ref=A, position_ticket=ticket, reason=ManagementReason.RISK_ENGINE, commands=())
+        return ExitDuty(
+            account_ref=self.account_ref, position_ticket=ticket, reason=ManagementReason.RISK_ENGINE, commands=()
+        )
 
     def exit_step(self, duty: ExitDuty, send: Callable[[Command], object] | None = None) -> tuple[ExitDuty, ExitAdvice]:
         """Un tour du suivi d'une sortie : lire les positions, suivre l'avis, signer et envoyer s'il le faut."""
@@ -420,7 +438,7 @@ class Path:
     def _margin(self, symbol: str, side: Side, price: Decimal, at: datetime) -> MarginReading:
         kind = BrokerOrderType.BUY if side is Side.BUY else BrokerOrderType.SELL
         per_lot = self.ask(lambda b: b.calc_margin(kind, symbol, D(1), price))
-        return MarginReading(account_ref=A, symbol=symbol, side=side, per_lot=per_lot, measured_at=at)
+        return MarginReading(account_ref=self.account_ref, symbol=symbol, side=side, per_lot=per_lot, measured_at=at)
 
     # --- ports : contrôle -------------------------------------------------------------------------------------------
 
@@ -431,13 +449,18 @@ class Path:
             mandate=MandateReading(mandate=self.settings.mandate, sha256=FINGERPRINT),
             command_owners=dict.fromkeys(self.entries, self.settings.mandate.mandate_id),
             kill_switch=KillSwitchReading(
-                account_ref=A, state=KillSwitchState(level=KillSwitchLevel.NONE, since=OPENED), read_at=now
+                account_ref=self.account_ref,
+                state=KillSwitchState(level=KillSwitchLevel.NONE, since=OPENED),
+                read_at=now,
             ),
             integrity=IntegrityReading(allows_new_risk=True, checked_at=now),
             calendar=CalendarReading(
                 captured_at=now, events=(event(time_utc=now + timedelta(hours=6), captured_at=now),)
             ),
-            measures={s: measures(s, measured_at=now, cost_per_lot=2 * COMMISSION) for s in symbols},
+            measures={
+                s: measures(s, account_ref=self.account_ref, measured_at=now, cost_per_lot=2 * COMMISSION)
+                for s in symbols
+            },
             history=IntentHistory(
                 since=OPENED,
                 intents=tuple(self.intents),
@@ -451,7 +474,10 @@ class Path:
         return RegisterFacts(
             mandate=self.settings.mandate,
             command_owners=dict.fromkeys(self.entries, mandate_id),
-            measures={s: measures(s, measured_at=self.clock.now(), cost_per_lot=2 * COMMISSION) for s in symbols},
+            measures={
+                s: measures(s, account_ref=self.account_ref, measured_at=self.clock.now(), cost_per_lot=2 * COMMISSION)
+                for s in symbols
+            },
         )
 
     def unsettled_entries(self, account_ref: str, *, as_of: datetime) -> UnsettledEntries:
