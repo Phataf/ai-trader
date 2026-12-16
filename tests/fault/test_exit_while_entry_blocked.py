@@ -234,9 +234,9 @@ def test_what_a_close_takes_from_each_quota() -> None:
     taken: Counter[RequestCategory] = Counter()
     acquire = adapter._limiter.acquire
 
-    def counted(category: RequestCategory, symbol: str | None = None) -> float:
+    def counted(category: RequestCategory, symbol: str | None = None, *, for_exit: bool = False) -> float:
         taken[category] += 1
-        return acquire(category, symbol)
+        return acquire(category, symbol, for_exit=for_exit)
 
     adapter._limiter.acquire = counted  # type: ignore[method-assign]
     assert path.dispatcher(adapter).dispatch(command) is CommandStatus.FILLED

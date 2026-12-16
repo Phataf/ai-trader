@@ -347,9 +347,9 @@ def test_nothing_waits_between_the_last_check_and_the_attachment(bench: Bench) -
     bench.machine.log = bench.module.calls
     take = bench.limiter.acquire
 
-    def logged(category: RequestCategory, symbol: str | None = None) -> float:
+    def logged(category: RequestCategory, symbol: str | None = None, *, for_exit: bool = False) -> float:
         bench.module.calls.append("budget")
-        return take(category, symbol)
+        return take(category, symbol, for_exit=for_exit)
 
     bench.limiter.acquire = logged  # type: ignore[method-assign]
     bench.observation.open()
