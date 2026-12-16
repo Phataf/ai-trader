@@ -41,6 +41,10 @@ class SecretGuard:
                 values.append(text)
         self._values = tuple(values)
 
+    def flags(self, text: str) -> bool:
+        """Vrai si le texte contient une valeur détenue ou un motif de clé connu."""
+        return any(value in text for value in self._values) or any(p.search(text) for p in SECRET_PATTERNS)
+
     def violation(self, request: ModelRequest) -> str | None:
         """Motif rédigé du refus, ou ``None`` si la requête est propre."""
         for text in request_texts(request):
