@@ -7,12 +7,15 @@ import itertools
 import random
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 
 from traderia.core.contracts import Side
 from traderia.lab.validation import (
     ClosedTrade,
+    Criterion,
+    RejectionReport,
     Segment,
     Subperiod,
     ValidationRuleError,
@@ -70,8 +73,8 @@ def trades(
     return tuple(result)
 
 
-def judge(series: Sequence[ClosedTrade], family: str = "trend-breakout", **changes: object):  # type: ignore[no-untyped-def]
-    values: dict[str, object] = {
+def judge(series: Sequence[ClosedTrade], family: str = "trend-breakout", **changes: Any) -> RejectionReport:
+    values: dict[str, Any] = {
         "family": family,
         "subperiods": SUBPERIODS,
         "witness_declared": WITNESS,
@@ -80,10 +83,10 @@ def judge(series: Sequence[ClosedTrade], family: str = "trend-breakout", **chang
         "bound": V2,
         "seed": SEED,
     }
-    return rejection_criteria(series, **{**values, **changes})  # type: ignore[arg-type]
+    return rejection_criteria(series, **{**values, **changes})
 
 
-def by_code(report, code: str):  # type: ignore[no-untyped-def]
+def by_code(report: RejectionReport, code: str) -> Criterion:
     (criterion,) = [c for c in report.criteria if c.code == code]
     return criterion
 
@@ -200,7 +203,7 @@ def test_the_report_is_deterministic() -> None:
     [{"family": "opening-breakout"}, {"bound": V1}],
     ids=["unknown-family", "version-1"],
 )
-def test_criteria_outside_their_scope_are_refused(changes: dict[str, object]) -> None:
+def test_criteria_outside_their_scope_are_refused(changes: dict[str, Any]) -> None:
     with pytest.raises(ValidationRuleError):
         judge(trades(HEALTHY), **changes)
 

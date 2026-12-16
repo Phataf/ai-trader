@@ -176,7 +176,7 @@ def spec(**changes: Any) -> ExperimentSpec:
 
 def confirmation(**changes: Any) -> ExperimentSpec:
     test = merged(TEST, statistic="block-bootstrap-mean", alpha=0.05, correction="HOLM")
-    return spec(purpose="CONFIRMATORY", primary_test=test, min_sample=30, **changes)
+    return spec(purpose="CONFIRMATORY", primary_test=test, **{"min_sample": 30, **changes})
 
 
 def test_a_conforming_specification_has_no_refusal() -> None:
