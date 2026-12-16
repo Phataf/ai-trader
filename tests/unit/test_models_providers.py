@@ -33,8 +33,10 @@ from traderia.models_gateway.pricing import price_unknown
 from traderia.models_gateway.providers.anthropic import AnthropicAdapter
 from traderia.models_gateway.providers.base import (
     UNTRUSTED_PREAMBLE,
+    ProviderBadRequestError,
     ProviderError,
     ProviderFailureError,
+    ProviderOverloadedError,
     ProviderRefusalError,
     ProviderRejectedError,
     ProviderTimeoutError,
@@ -46,6 +48,7 @@ from traderia.models_gateway.providers.http import default_client
 from traderia.models_gateway.providers.openai_compatible import OpenAICompatibleAdapter
 from traderia.models_gateway.schemas import OutputSchemaRegistry
 from traderia.models_gateway.sinks import InMemoryCallSink, InMemoryCostSink, InMemoryResponseArchive
+from traderia.models_gateway.tariffs import TariffSheet
 
 pytestmark = pytest.mark.unit
 
@@ -325,10 +328,12 @@ def _raise(exc: Exception) -> Callable[[httpx.Request], httpx.Response]:
 @pytest.mark.parametrize(
     ("reply", "error", "billing", "retryable"),
     [
-        (json_reply({"error": KEY}, 429), ProviderUnavailableError, "NOT_BILLED", True),
-        (json_reply({"error": "x"}, 529), ProviderUnavailableError, "NOT_BILLED", True),
-        (json_reply({"error": "x"}, 503), ProviderUnavailableError, "NOT_BILLED", True),
-        (json_reply({"error": "x"}, 400), ProviderRejectedError, "NOT_BILLED", False),
+        # H-MODELS-01 non documentée (décision V20-r1, option prudente) : 429, 503 et 529 restent relançables mais
+        # leur facturation est incertaine ; la réservation entière reste imputée jusqu'à réconciliation
+        (json_reply({"error": KEY}, 429), ProviderOverloadedError, "UNCERTAIN", True),
+        (json_reply({"error": "x"}, 529), ProviderOverloadedError, "UNCERTAIN", True),
+        (json_reply({"error": "x"}, 503), ProviderOverloadedError, "UNCERTAIN", True),
+        (json_reply({"error": "x"}, 400), ProviderBadRequestError, "NOT_BILLED", False),  # arrête la requête
         (json_reply({"error": "x"}, 401), ProviderRejectedError, "NOT_BILLED", False),
         (json_reply({"error": "x"}, 307), ProviderRejectedError, "NOT_BILLED", False),
         (json_reply({"error": "x"}, 500), ProviderFailureError, "UNCERTAIN", True),
@@ -388,6 +393,33 @@ def test_default_client_ignores_environment_and_redirects() -> None:
 # --- passerelle et adaptateur réel, de bout en bout -------------------------------------------------------------------
 
 
+SHEET = TariffSheet.model_validate(
+    {
+        "provider": "anthropic",
+        "read_on": NOW.date(),
+        "valid_calendar_days": 1,
+        "source_urls": ["https://example.test/tarifs-fictifs"],
+        "models": [
+            {
+                "provider_model_id": ANTHROPIC.provider_model_id,
+                "tiers": [
+                    {
+                        "max_prompt_tokens": None,
+                        "input": "3",
+                        "output": "15",
+                        "cache_write_5m": "3.75",
+                        "cache_write_1h": "6",
+                        "cache_read": "0.3",
+                    }
+                ],
+                "training_data_cutoff": "2026-01-31",
+                "not_retired_before": "2099-01-01",
+            }
+        ],
+    }
+)
+
+
 def test_gateway_with_anthropic_adapter_end_to_end() -> None:
     http, rec = client(json_reply(ANTHROPIC_OK))
     calls = InMemoryCallSink()
@@ -407,6 +439,7 @@ def test_gateway_with_anthropic_adapter_end_to_end() -> None:
         cost_sink=InMemoryCostSink(),
         archive=InMemoryResponseArchive(),
         per_request_max_usd=Decimal("1"),
+        tariffs=SHEET,
     )
     news = ChatMessage(role="user", content="Dépêche : la Fed relève ses taux.", untrusted=True, source_ref="rss:1")
     response = gateway.complete(request(messages=(news,), tools=(), data_classes=("EXTERNAL_NEWS",)))

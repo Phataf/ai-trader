@@ -104,8 +104,14 @@ def test_every_service_reads_the_kind_and_none_writes_it(pg_db: PgTestDatabase) 
     for role in r.SERVICE_ROLES:
         engine = pg_db.as_role(role)
         with engine.connect() as connection:
-            assert connection.execute(text("SELECT tia.environment_kind()")).scalar_one() == "SIMULATION"
             assert connection.execute(text("SELECT kind FROM tia.environment")).scalar_one() == "SIMULATION"
+        if role == r.UI_ROLE:
+            # Droits réduits de l'interface (migration 0012) : la colonne ``kind`` seulement, aucune fonction.
+            with pytest.raises(DBAPIError, match="permission denied"), engine.connect() as connection:
+                connection.execute(text("SELECT tia.environment_kind()"))
+        else:
+            with engine.connect() as connection:
+                assert connection.execute(text("SELECT tia.environment_kind()")).scalar_one() == "SIMULATION"
         with pytest.raises(DBAPIError, match="permission denied"), engine.begin() as connection:
             connection.execute(text("UPDATE tia.environment SET kind = 'OPERATIONAL'"))
 
@@ -152,15 +158,19 @@ def test_every_guarded_table_has_the_guard_and_every_origin_column_is_guarded(pg
                 )
             )
         }
-        with_origin_column = {
-            row[0]
-            for row in connection.execute(
-                text(
-                    "SELECT table_name FROM information_schema.columns "
-                    "WHERE table_schema = 'tia' AND column_name = 'data_origin'"
-                )
+        origin_columns = connection.execute(
+            text(
+                "SELECT c.table_name, t.table_type FROM information_schema.columns c "
+                "JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name "
+                "WHERE c.table_schema = 'tia' AND c.column_name = 'data_origin'"
             )
-        }
+        ).all()
+    with_origin_column = {name for name, kind in origin_columns if kind == "BASE TABLE"}
+    # Une vue ne porte pas de déclencheur : la seule qui expose une provenance lit une table gardée (migration 0012).
+    views_with_origin = {name for name, kind in origin_columns if kind == "VIEW"}
+    assert {kind for _, kind in origin_columns} <= {"BASE TABLE", "VIEW"}
+    assert views_with_origin == {r.UI_SNAPSHOT_VIEW}
+    assert "account_snapshots" in guarded
     assert guarded == set(r.ENVIRONMENT_GUARDED)
     assert with_origin_column <= guarded | set(r.ENVIRONMENT_EXEMPT)
     assert set(r.ENVIRONMENT_EXEMPT) == {"costs", "model_calls", "source_items"}  # hors garde, justifiées dans roles

@@ -1,0 +1,42 @@
+name: base-is-main
+
+# Contrôle informatif, non requis (autorisé par le propriétaire, V13-g). Il signale une PR prête dont la base n'est pas
+# `main` (incident de la PR n°55, fusionnée dans une branche empilée). Une PR brouillon empilée reste permise, avec un
+# avertissement visible. Les cinq contrôles requis de l'ensemble de règles `main-protegee` restent inchangés.
+# `edited` couvre le changement de base ; `ready_for_review` et `converted_to_draft` le passage hors du brouillon et
+# son retour.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review, converted_to_draft]
+
+permissions: {}
+
+concurrency:
+  group: base-is-main-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  base-is-main:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: La PR vise main, ou reste en brouillon
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          IS_DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          if [ "$BASE_REF" = "main" ]; then
+            echo "La PR vise main."
+            exit 0
+          fi
+          if [ "$IS_DRAFT" = "true" ]; then
+            echo "::warning title=PR empilée::Cette PR brouillon vise « $BASE_REF », pas main. Elle reste en brouillon jusqu'à son reclassement sur main."
+            {
+              echo "### PR empilée"
+              echo ""
+              echo "Base : \`$BASE_REF\`, pas \`main\`. Permise en brouillon seulement ; à reclasser sur \`main\` avant de sortir du brouillon."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "::error title=Base incorrecte::Cette PR n'est pas un brouillon et vise « $BASE_REF », pas main. Repasser en brouillon ou changer la base pour main."
+          exit 1
