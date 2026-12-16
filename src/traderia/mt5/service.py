@@ -175,6 +175,7 @@ class ConnectorService:
         *,
         symbol: str | None = None,
         command_kind: CommandKind | None = None,
+        for_exit: bool = False,
     ) -> Future[T]:
         def job() -> T:
             try:
@@ -182,7 +183,9 @@ class ConnectorService:
             finally:
                 self._sync_receipts()  # une session perdue pendant le travail ferme aussitôt ses reçus
 
-        return self._scheduler.submit(priority, category, job, symbol=symbol, command_kind=command_kind)
+        return self._scheduler.submit(
+            priority, category, job, symbol=symbol, command_kind=command_kind, for_exit=for_exit
+        )
 
     # --------------------------------------------------------------------------------------------- travaux
 
@@ -234,10 +237,14 @@ class ConnectorService:
 
         return self._submit(priority, category, job, symbol=symbol)
 
-    def command[T](self, category: RequestCategory, kind: CommandKind, fn: Callable[[Mt5Broker], T]) -> Future[T]:
+    def command[T](
+        self, category: RequestCategory, kind: CommandKind, fn: Callable[[Mt5Broker], T], *, for_exit: bool = False
+    ) -> Future[T]:
         """Travail de commande (``check``, ``send``). Tant qu'une réconciliation est due, une commande qui augmente le
         risque est refusée (rien n'est transmis) ; une commande qui le réduit (fermeture, annulation, stop resserré)
-        reste permise : une anomalie ne désactive jamais la réduction sûre du risque."""
+        reste permise : une anomalie ne désactive jamais la réduction sûre du risque. ``for_exit`` : sortie au sens de
+        ``rate_limit.is_exit_request`` sur la demande signée (réserve des sorties, D4) ; ``fn`` passe alors la
+        position relue à ``prepare_send(..., closing=...)``."""
 
         def job() -> T:
             self._ready()
@@ -250,7 +257,7 @@ class ConnectorService:
                     )
             return fn(self._broker)
 
-        return self._submit(CallPriority.COMMAND, category, job, command_kind=kind)
+        return self._submit(CallPriority.COMMAND, category, job, command_kind=kind, for_exit=for_exit)
 
     def reconciliation[T](self, fn: Callable[[Mt5Broker], T]) -> Future[T]:
         """Travail de réconciliation (juste sous les commandes) ; la levée de l'exigence reste explicite."""

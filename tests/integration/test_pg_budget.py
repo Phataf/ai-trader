@@ -196,7 +196,7 @@ def test_the_rate_limiter_runs_on_the_database_budget_and_fails_closed(db: PgTes
         wall_clock=lambda: AT,
     )
     limiter.acquire(RequestCategory.INFO, None)
-    assert count(db) == 4
+    assert count(db) == 6  # système, VPS, terminal, compte, part du connecteur et part ordinaire (D4)
     broken = ConnectorLease(
         create_engine(
             "postgresql+psycopg://nobody@127.0.0.1:1/none?connect_timeout=1", hide_parameters=True
@@ -218,7 +218,7 @@ def test_the_rate_limiter_runs_on_the_database_budget_and_fails_closed(db: PgTes
         unreachable.acquire(RequestCategory.INFO, None)
     [entry] = [e for e in logs if e["event"] == "shared_budget_unavailable"]
     assert "nobody" not in repr(entry) and "127.0.0.1" not in repr(entry)  # code de raison, jamais la connexion
-    assert count(db) == 4
+    assert count(db) == 6
 
 
 # -------------------------------------------------------------------------------------- droits et purge
