@@ -1,10 +1,20 @@
 # Avancement du projet
 
 À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-15 vers
-21:25 UTC** (prompt V20-r1 du propriétaire ; la section « Mise à jour V20-r1 » prime sur les suivantes). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est
+23:25 UTC** (prompt V21-r1 du propriétaire ; la section « Mise à jour V21-r1 » prime sur les suivantes). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est
 ici. L'état de chaque chantier est dans `docs/chantiers/etat-chantier-N.md`.
 
-## Mise à jour V20-r1 (2026-12-15, vers 21:25 UTC)
+## Mise à jour V21-r1 (2026-12-15, vers 23:25 UTC)
+
+| Élément | État |
+| --- | --- |
+| `main` | `60182bd3fa990063cb9b69b47f632fdba9c729aa`. Fusionnées par le propriétaire : n°67 (complément D12, 22:23 UTC, `e59b63a`), n°68 (continuité V20, 22:41 UTC). CI 5/5 après chaque fusion ; `integration-pg` sur `main` : 666 réussis, 0 échec. Tête Alembic `0012`, une seule tête. Aucune dépendance nouvelle |
+| Décisions | Confirmation du propriétaire de 22:56 UTC : **E1** (D9 : ADR 0043 v5.1, addendum 1, erratum 1 `30dc779a…` ; implémentation hors ligne), **E2** (journal 1.7.3 et D6 `f50fe01`, à son rang, garde de provenance de `durable_readings`), **E3 voie A** (amendement n°2, bougies et ticks, EURUSD seul, hors ligne), **E4** (corrections P1 et P2 du gardien hors ligne ; protocole `14eead0` déposé pour revue), **E5a** (confidentialité `57754cb`), **E5b** (H-MODELS `fac4389`, `0ab2ee0`, prioritaire), **E5c** (import `633adfd`), **E5d** (registre des dépenses), conservation locale de `9af7a71` (faite, 115 références). **D11 : accordée (option A), exécution suspendue.** D2 et D3 ouvertes. Réponse du support XM consignée comme preuve écrite du propriétaire (hors dépôt) : autorisation de principe des EA, sans dérogation aux conditions générales, ni approbation des quotas, ni droit sur les données |
+| Observation du compte A | **Suspendue.** Terminal portable préparé par le propriétaire ; build 6410 ; un seul processus `/portable` ; ports 22345 et 22346 fermés ; aucun EA attaché. Blocage : la case « Désactiver le trading algorithmique via l'API Python externe » est grisée et décochée quand le trading algorithmique est coupé ; hypothèse H-MT5-TRADEAPI-GREYED (non versée à `xm-facts.md` avant le diagnostic). Le lanceur `ec998c4` lit compte, positions, ordres et historique avant de vérifier ses motifs d'arrêt : une version qui s'arrête avant demanderait une nouvelle décision sur D11 |
+| PostgreSQL structurel (D14) | Créneau 8 : garde du Lab au SHA actualisé, 259 réussis. Authentification de test temporaire en préparation |
+| Prochaines PR | Voir `docs/NEXT_STEPS.md`, mise à jour V21-r1 |
+
+## Mise à jour V20-r1 (2026-12-15, vers 21:25 UTC ; lire 21:21)
 
 | Élément | État |
 | --- | --- |
