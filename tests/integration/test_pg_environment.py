@@ -18,6 +18,7 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
+from tests.integration.test_pg_durable_readings import publish, seqs
 from tests.pg_support import PgTestDatabase
 from traderia.core.contracts.enums import DataOrigin
 from traderia.core.provenance import EnvironmentKind
@@ -104,8 +105,14 @@ def test_every_service_reads_the_kind_and_none_writes_it(pg_db: PgTestDatabase) 
     for role in r.SERVICE_ROLES:
         engine = pg_db.as_role(role)
         with engine.connect() as connection:
-            assert connection.execute(text("SELECT tia.environment_kind()")).scalar_one() == "SIMULATION"
             assert connection.execute(text("SELECT kind FROM tia.environment")).scalar_one() == "SIMULATION"
+        if role == r.UI_ROLE:
+            # Droits réduits de l'interface (migration 0012) : la colonne ``kind`` seulement, aucune fonction.
+            with pytest.raises(DBAPIError, match="permission denied"), engine.connect() as connection:
+                connection.execute(text("SELECT tia.environment_kind()"))
+        else:
+            with engine.connect() as connection:
+                assert connection.execute(text("SELECT tia.environment_kind()")).scalar_one() == "SIMULATION"
         with pytest.raises(DBAPIError, match="permission denied"), engine.begin() as connection:
             connection.execute(text("UPDATE tia.environment SET kind = 'OPERATIONAL'"))
 
@@ -152,18 +159,23 @@ def test_every_guarded_table_has_the_guard_and_every_origin_column_is_guarded(pg
                 )
             )
         }
-        with_origin_column = {
-            row[0]
-            for row in connection.execute(
-                text(
-                    "SELECT table_name FROM information_schema.columns "
-                    "WHERE table_schema = 'tia' AND column_name = 'data_origin'"
-                )
+        origin_columns = connection.execute(
+            text(
+                "SELECT c.table_name, t.table_type FROM information_schema.columns c "
+                "JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name "
+                "WHERE c.table_schema = 'tia' AND c.column_name = 'data_origin'"
             )
-        }
+        ).all()
+    with_origin_column = {name for name, kind in origin_columns if kind == "BASE TABLE"}
+    # Une vue ne porte pas de déclencheur : la seule qui expose une provenance lit une table gardée (migration 0012).
+    views_with_origin = {name for name, kind in origin_columns if kind == "VIEW"}
+    assert {kind for _, kind in origin_columns} <= {"BASE TABLE", "VIEW"}
+    assert views_with_origin == {r.UI_SNAPSHOT_VIEW}
+    assert "account_snapshots" in guarded
     assert guarded == set(r.ENVIRONMENT_GUARDED)
     assert with_origin_column <= guarded | set(r.ENVIRONMENT_EXEMPT)
-    assert set(r.ENVIRONMENT_EXEMPT) == {"costs", "model_calls", "source_items"}  # hors garde, justifiées dans roles
+    # hors garde, justifiées dans roles
+    assert set(r.ENVIRONMENT_EXEMPT) == {"costs", "model_calls", "source_items", "durable_readings"}
     assert "costs" not in guarded  # un appel de modèle sur entrées simulées coûte de l'argent réel
 
 
@@ -229,3 +241,156 @@ def test_a_database_without_a_kind_refuses_every_service(pg_db: PgTestDatabase) 
         for origin in (DataOrigin.XM_DEMO, DataOrigin.SIMULATED):
             with pytest.raises(EnvironmentStartupRefusedError, match="sans type"):
                 check_startup(engine, origin)
+
+
+# --- journal durable des lectures (D6, migration à numéro provisoire) : sa garde propre -------------------------------
+# Les deux cas de provenance XM du journal, déplacés ici sans changement depuis ``test_pg_durable_readings.py`` : ce
+# fichier est dans la liste fermée de la garde des étiquettes (ADR 0034 § 5).
+
+
+@pytest.fixture
+def db(pg_db: PgTestDatabase) -> Iterator[PgTestDatabase]:
+    with pg_db.child(kind=EnvironmentKind.SIMULATION) as database:
+        yield database
+
+
+def test_a_simulation_base_refuses_an_xm_reading(db: PgTestDatabase) -> None:
+    with pytest.raises(DBAPIError):
+        publish(db, origin="XM_DEMO")
+    assert seqs(db) == []
+
+
+def test_an_operational_base_refuses_a_simulated_reading(pg_db: PgTestDatabase) -> None:
+    with pg_db.child(kind=EnvironmentKind.OPERATIONAL) as operational:
+        with pytest.raises(DBAPIError):
+            publish(operational, origin="SIMULATED")
+        assert publish(operational, origin="XM_DEMO") == 1
+
+
+def test_the_readings_journal_is_exempt_only_because_its_own_guard_exists_and_refuses(pg_db: PgTestDatabase) -> None:
+    """Une exemption de la garde de la 0003 ne vaut que si la garde propre est prouvée (précédent : 0011)."""
+    assert "durable_readings" in r.ENVIRONMENT_EXEMPT
+    assert "durable_readings" not in r.ENVIRONMENT_GUARDED
+    with pg_db.engine.connect() as connection:
+        triggers = connection.execute(
+            text(
+                "SELECT t.tgname, p.oid::regprocedure::text, t.tgenabled, t.tgtype "
+                "FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid "
+                "WHERE t.tgrelid = 'tia.durable_readings'::regclass AND NOT t.tgisinternal "
+                "AND p.oid = 'tia.durable_readings_environment()'::regprocedure"
+            )
+        ).all()
+    assert len(triggers) == 1
+    ((name, function, enabled, kind),) = triggers
+    assert (name, function, enabled) == ("durable_readings_environment", "tia.durable_readings_environment()", "O")
+    row, before, insert = 1, 2, 4  # bits de pg_trigger.tgtype : par ligne, avant, à l'insertion
+    assert kind & row and kind & before and kind & insert
+    with pg_db.engine.connect() as connection:
+        (check,) = connection.execute(
+            text(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'tia.durable_readings'::regclass "
+                "AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%data_origin%'"
+            )
+        ).one()
+    assert "'XM_DEMO'" in check and "'SIMULATED'" in check and "XM_REAL" not in check  # second verrou : XM_REAL
+    with pg_db.child(kind=EnvironmentKind.OPERATIONAL) as operational:
+        with pytest.raises(DBAPIError, match=r"provenance SIMULATED .* \(base OPERATIONAL\)"):
+            publish(operational, origin="SIMULATED")
+        with pytest.raises(DBAPIError, match=r"provenance XM_REAL .* \(base OPERATIONAL\)"):
+            publish(operational, origin="XM_REAL")
+        assert seqs(operational) == []
+    with pg_db.child(kind=EnvironmentKind.SIMULATION) as simulation:
+        with pytest.raises(DBAPIError, match=r"provenance XM_DEMO .* \(base SIMULATION\)"):
+            publish(simulation, origin="XM_DEMO")
+        with pytest.raises(DBAPIError, match=r"provenance XM_REAL .* \(base SIMULATION\)"):
+            publish(simulation, origin="XM_REAL")
+        assert seqs(simulation) == []
+
+
+# --- E2 (propriétaire, 22:56) : refus d'une provenance incompatible avec les vrais rôles applicatifs -----------------
+# À l'insertion (par la fonction de publication et en direct) et à la modification, pour chaque rôle de service et pour
+# le propriétaire du schéma ; jamais seulement l'administrateur.
+
+INCOMPATIBLE: tuple[tuple[EnvironmentKind, str, str], ...] = (
+    (EnvironmentKind.SIMULATION, "XM_DEMO", "SIMULATED"),
+    (EnvironmentKind.OPERATIONAL, "SIMULATED", "XM_DEMO"),
+)
+INSUFFICIENT_PRIVILEGE = "42501"
+CHECK_VIOLATION = "23514"
+PUBLISHER = "tia_exec"
+
+
+def _sqlstate(error: DBAPIError) -> str | None:
+    return getattr(error.orig, "sqlstate", None)
+
+
+def _readings(database: PgTestDatabase) -> list[tuple[int, str]]:
+    with database.engine.connect() as connection:
+        rows = connection.execute(
+            text("SELECT reading_seq, data_origin FROM tia.durable_readings ORDER BY account_ref, reading_seq")
+        )
+        return [(int(seq), str(origin)) for seq, origin in rows]
+
+
+def _insert_directly(engine: Engine, origin: str) -> None:
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO tia.durable_readings (account_ref, reading_seq, identity_sha256, data_origin, "
+                "pass_started_at, pass_ended_at, open_positions, resting_orders, deals_count, body) "
+                "VALUES ('xm-demo-a', 99, :identity, :origin, :at, :at, 0, 0, 0, '{}'::jsonb)"
+            ),
+            {"identity": "b" * 64, "origin": origin, "at": datetime(2027, 3, 10, 9, 0, tzinfo=UTC)},
+        )
+
+
+@pytest.mark.parametrize(("kind", "wrong", "right"), INCOMPATIBLE, ids=["simulation", "operational"])
+def test_e2_no_application_role_publishes_an_incompatible_origin(
+    pg_db: PgTestDatabase, kind: EnvironmentKind, wrong: str, right: str
+) -> None:
+    """Le connecteur, seul à publier, est refusé par la garde de provenance ; tout autre rôle l'est par ses droits."""
+    with pg_db.child(kind=kind) as base:
+        for role in r.ALL_SERVICE_ROLES:
+            with pytest.raises(DBAPIError) as refused:
+                publish(base, origin=wrong, engine=base.as_role(role))
+            if role == PUBLISHER:
+                assert _sqlstate(refused.value) == CHECK_VIOLATION, role
+                assert f"provenance {wrong} " in str(refused.value.orig), role
+            else:
+                assert _sqlstate(refused.value) == INSUFFICIENT_PRIVILEGE, role
+        assert _readings(base) == []
+        assert publish(base, origin=right, engine=base.as_role(PUBLISHER)) == 1  # le refus tenait à la provenance
+        assert _readings(base) == [(1, right)]
+
+
+@pytest.mark.parametrize(("kind", "wrong", "right"), INCOMPATIBLE, ids=["simulation", "operational"])
+def test_e2_no_role_inserts_an_incompatible_origin_directly_not_even_the_owner(
+    pg_db: PgTestDatabase, kind: EnvironmentKind, wrong: str, right: str
+) -> None:
+    with pg_db.child(kind=kind) as base:
+        publish(base, origin=right)  # crée le compte du journal ; la ligne 99 ne heurte aucune clé
+        for role in r.ALL_SERVICE_ROLES:
+            with pytest.raises(DBAPIError) as refused:
+                _insert_directly(base.as_role(role), wrong)
+            assert _sqlstate(refused.value) == INSUFFICIENT_PRIVILEGE, role
+        with pytest.raises(DBAPIError) as refused:
+            _insert_directly(base.as_role(r.OWNER_ROLE), wrong)
+        assert _sqlstate(refused.value) == CHECK_VIOLATION
+        assert f"provenance {wrong} " in str(refused.value.orig)
+        assert _readings(base) == [(1, right)]
+
+
+@pytest.mark.parametrize(("kind", "wrong", "right"), INCOMPATIBLE, ids=["simulation", "operational"])
+def test_e2_no_role_changes_the_origin_of_a_reading_not_even_the_owner_or_the_administrator(
+    pg_db: PgTestDatabase, kind: EnvironmentKind, wrong: str, right: str
+) -> None:
+    with pg_db.child(kind=kind) as base:
+        publish(base, origin=right)
+        change = text("UPDATE tia.durable_readings SET data_origin = :origin")
+        for role in (*r.ALL_SERVICE_ROLES, r.OWNER_ROLE):
+            with pytest.raises(DBAPIError) as refused, base.as_role(role).begin() as connection:
+                connection.execute(change, {"origin": wrong})
+            assert _sqlstate(refused.value) == INSUFFICIENT_PRIVILEGE, role
+        with pytest.raises(DBAPIError, match="ajout seul"), base.engine.begin() as connection:
+            connection.execute(change, {"origin": wrong})
+        assert _readings(base) == [(1, right)]

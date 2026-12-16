@@ -19,7 +19,7 @@ Montée refusée, sans corriger aucune ligne, si une ligne existante viole une d
 verrouillées en écriture avant ce contrôle. Aucune table, aucun rôle, aucune donnée. Fonction ``SECURITY INVOKER``, sans
 ``EXECUTE`` pour ``PUBLIC``.
 
-Revision ID et parent provisoires : écrits ici seulement (et dans le nom du fichier), fixés à l'intégration.
+Revision ID ``0013`` et parent ``0012`` (droits de ``tia_ui``), fixés à l'intégration, au rang 2 de la coordination.
 """
 
 from __future__ import annotations
@@ -28,8 +28,8 @@ from alembic import op
 
 from traderia.storage.db import roles as r
 
-revision = "0014"
-down_revision = "0011"
+revision = "0013"
+down_revision = "0012"
 branch_labels = None
 depends_on = None
 

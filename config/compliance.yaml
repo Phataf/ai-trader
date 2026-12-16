@@ -10,6 +10,7 @@
 # Catégories : TRADE (tout order_send : ouverture, fermeture, modification de stop, annulation), ORDER_CHECK,
 # PRICE_POLL (dernier tick), HISTORY (ticks, barres, transactions), INFO (compte, symboles, positions, ordres).
 compliance:
+  policy_version: 2                 # ADR 0040 et amendement de l'ADR 0024 (2026-12-14) ; une version 1 est refusée
   max_vps: 1
   max_terminals_per_vps: 3          # démos A, B et C ; un terminal de plus est refusé au démarrage
   accounts_per_terminal: 1
@@ -39,6 +40,16 @@ compliance:
     INFO:        {per_second: "3.33", burst: 3,  per_minute: 199}
   per_symbol:
     PRICE_POLL:  {per_second: "1", burst: 1, per_minute: 60}
+  # Parts fixes par compte (amendement de l'ADR 0024) : chacun tient la sienne sans voir l'autre, somme <= compte.
+  # Le gardien MQL5 ne lit que la mémoire du terminal (hypothèse H-XM-GUARDIAN-READS, à prouver) : part de lecture nulle.
+  sender_shares:
+    TRADE:       {guardian: 9, connector: 9}
+    INFO:        {guardian: 0, connector: 199}
+  # Réserve des sorties dans la part du connecteur : fermeture, réduction, annulation, arrêt d'urgence et leurs lectures.
+  # Ordinaires : 3 requêtes de trading et 118 lectures par minute au plus ; 81 = 9 sorties x 9 lectures.
+  exit_reserves:
+    TRADE:       {burst: 0, per_minute: 6}
+    INFO:        {burst: 2, per_minute: 81}
   modification_min_interval_seconds_per_position: 10
   price_polling_min_interval_seconds: 1
   duplicate_intent_window_seconds: 30
@@ -53,3 +64,4 @@ compliance:
     - bonus_abuse
     - martingale
     - averaging_down
+    - same_account_hedging       # ADR 0040, option A : jamais de positions opposées dans un même compte

@@ -24,6 +24,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from traderia.api.accounts import DEFAULT_ACCOUNTS_PATH, load_declared_accounts
 from traderia.api.app import create_app
+from traderia.api.freshness import DEFAULT_FRESHNESS_PATH, load_snapshot_stale_seconds
+from traderia.api.ops import DEFAULT_HEARTBEAT_PATH, OpsHealth, load_heartbeat_settings
 from traderia.api.read import PgReadRepository
 from traderia.api.serve import (
     DEFAULT_HOST,
@@ -33,7 +35,7 @@ from traderia.api.serve import (
     check_secret_strength,
     plan_serve,
 )
-from traderia.api.views import Assembler
+from traderia.api.views import Assembler, Freshness
 from traderia.config.loading import ConfigError
 from traderia.core.ports import CheckedClock, SystemClock
 from traderia.observability.logging import configure_logging
@@ -102,6 +104,9 @@ def serve(  # noqa: PLR0917 - options de la ligne de commande
     accounts: Annotated[
         Path, typer.Option("--accounts", help="Comptes de démo déclarés (local) ; seuls référence et type sont lus.")
     ] = DEFAULT_ACCOUNTS_PATH,
+    freshness: Annotated[
+        Path, typer.Option("--freshness", help="Seuil de fraîcheur de la photographie du compte (H-UI-SNAPSHOT-STALE).")
+    ] = DEFAULT_FRESHNESS_PATH,
     store: Annotated[Literal["auto", "keyring", "dpapi-file"], typer.Option("--store")] = "auto",
     directory: Annotated[Path, typer.Option("--dir", help="Répertoire du repli DPAPI.")] = Path("vault"),
 ) -> None:
@@ -111,6 +116,11 @@ def serve(  # noqa: PLR0917 - options de la ligne de commande
     except ApiServeRefusedError as exc:
         raise _fail(str(exc)) from None
     try:
+        snapshot_stale = load_snapshot_stale_seconds(freshness)  # avant toute connexion
+    except ConfigError as exc:
+        raise _fail(str(exc)) from None
+    try:
+        heartbeat = load_heartbeat_settings(DEFAULT_HEARTBEAT_PATH)
         engine = connect(plan, settings, store, directory)
         kind = check_startup(engine, plan.origin)
         check_role(engine, plan.role)
@@ -118,9 +128,17 @@ def serve(  # noqa: PLR0917 - options de la ligne de commande
         raise _fail(str(exc)) from None
     except SQLAlchemyError as exc:
         raise _fail(f"base injoignable ({type(exc).__name__})") from None  # jamais le texte : il peut citer l'URL
+    repo = PgReadRepository(engine)
+    clock = CheckedClock(SystemClock())
     app = create_app(
-        Assembler(PgReadRepository(engine), CheckedClock(SystemClock()), lambda: load_declared_accounts(accounts)),
+        Assembler(
+            repo,
+            clock,
+            lambda: load_declared_accounts(accounts),
+            freshness=Freshness(snapshot_stale_after_seconds=snapshot_stale),
+        ),
         allowed_hosts=plan.allowed_hosts,
+        ops=OpsHealth(repo, clock, heartbeat),
     )
     typer.echo(
         f"API de lecture sur http://{plan.host}:{plan.port}/api/v1 (base {kind.value}, rôle {plan.role}, "

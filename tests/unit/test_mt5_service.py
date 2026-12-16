@@ -119,7 +119,7 @@ def test_an_unknown_outcome_blocks_entries_until_the_owner_resolves_it() -> None
             window_end=now_s + 60,
             order_type=BrokerOrderType.BUY,
         )
-        svc.open_outstanding(command_id, lost).result(5)
+        svc.open_outstanding(command_id, lost, stop_move_of=None).result(5)
         assert svc.reconcile_outstanding(command_id, lost).result(5).status is ReconcileStatus.NO_TRACE
         with pytest.raises(ReconciliationBlockedError):  # aucune trace ne prouve une absence d'exécution
             svc.acknowledge_reconciliation().result(5)

@@ -228,6 +228,8 @@ export const fr = {
       service: (name: string, state: string) => `${name} : ${state}`,
       chainBroken: (table: string) => `Chaîne ${table} rompue : enregistrement modifié, supprimé ou déplacé`,
       chainUnproven: (table: string) => `Chaîne ${table} non démontrée`,
+      chainWithheld: (table: string) =>
+        `Chaîne ${table} non démontrée : un document inattendu est retenu par la base`,
       chains: (state: string) => `Chaînes d'audit : ${state}`,
       killSwitchActive: (level: string) => `Arrêt d'urgence actif : ${level}`,
       killSwitch: (state: string) => `État de l'arrêt d'urgence : ${state}`,
@@ -278,7 +280,12 @@ export const fr = {
     chain: "Chaîne",
     stream: "Flux",
     chainState: "Vérification",
-    chainStates: { VERIFIED: "Vérifiée", BROKEN: "Rompue", TOO_LONG: "Trop longue : non démontrée" },
+    chainStates: {
+      VERIFIED: "Vérifiée",
+      BROKEN: "Rompue",
+      TOO_LONG: "Trop longue : non démontrée",
+      WITHHELD: "Contenu inattendu retenu : non démontrée",
+    },
     records: "Enregistrements",
     head: "Dernier enregistrement",
     noChain: "Aucune chaîne enregistrée dans la base.",

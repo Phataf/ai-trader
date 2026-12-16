@@ -24,14 +24,14 @@ absence de transmission : seulement l'absence de trace dans ce qui a été consu
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Final, Literal, Protocol
 from uuid import UUID
 
-from traderia.core.contracts.enums import Side
+from traderia.core.contracts.enums import CommandStatus, Side
 from traderia.core.ids import COMMENT_PREFIX
 from traderia.core.ports import (
     BrokerDeal,
@@ -42,6 +42,8 @@ from traderia.core.ports import (
     DealTypeRaw,
     OrderState,
 )
+
+from .settlement import Settlement
 
 MIN_COMMENT_PREFIX: Final = len(COMMENT_PREFIX) + 6  # 30 bits du suffixe : collision fortuite négligeable
 _FINAL_WITHOUT_FILL: Final = frozenset({OrderState.CANCELED, OrderState.REJECTED, OrderState.EXPIRED})
@@ -373,11 +375,12 @@ class Outstanding:
     command_id: UUID
     query: ReconcileQuery
     opened_at: datetime
-    last: ReconcileResult | None = None
+    last: ReconcileResult | Settlement | None = None
+    stop_move_of: int | None = None  # position dont la commande déplaçait le stop
 
     @property
     def needs_owner(self) -> bool:
-        return self.last is not None and self.last.status in OWNER_STATUSES
+        return isinstance(self.last, ReconcileResult) and self.last.status in OWNER_STATUSES
 
 
 class OutstandingBook:
@@ -395,10 +398,15 @@ class OutstandingBook:
     def entries(self) -> tuple[Outstanding, ...]:
         return tuple(self._open.values())
 
-    def open(self, command_id: UUID, query: ReconcileQuery, *, opened_at: datetime) -> None:
+    def stop_move_unknown(self, position_ticket: int) -> bool:
+        """Un déplacement de stop de cette position est-il à l'issue inconnue ? Un second attendrait sa résolution : la
+        première demande, en retard, pourrait sinon élargir le stop posé par la seconde."""
+        return any(entry.stop_move_of == position_ticket for entry in self._open.values())
+
+    def open(self, command_id: UUID, query: ReconcileQuery, *, opened_at: datetime, stop_move_of: int | None) -> None:
         if command_id in self._open:
             raise OutstandingError("commande déjà au registre des issues inconnues")
-        self._open[command_id] = Outstanding(command_id, query, opened_at)
+        self._open[command_id] = Outstanding(command_id, query, opened_at, stop_move_of=stop_move_of)
         self._audit.record("ORDER", "order.outcome.unknown", subject_id=str(command_id), payload={})
 
     def record(self, command_id: UUID, result: ReconcileResult) -> bool:
@@ -412,10 +420,25 @@ class OutstandingBook:
             del self._open[command_id]
             self._audit.record("ORDER", "order.reconciled", subject_id=str(command_id), payload=payload)
             return True
-        self._open[command_id] = Outstanding(entry.command_id, entry.query, entry.opened_at, result)
+        self._open[command_id] = replace(entry, last=result)
         action = "order.reconciliation.needs_owner" if result.status in OWNER_STATUSES else "order.reconciliation.open"
         self._audit.record("ORDER", action, subject_id=str(command_id), payload=payload)
         return False
+
+    def apply(self, command_id: UUID, settlement: Settlement) -> bool:
+        """Consigne la lecture qui suit un stop déplacé ou une annulation ; rend ``True`` si l'entrée cesse de bloquer.
+        L'audit distingue une issue établie d'une entrée fermée sans preuve."""
+        entry = self._require(command_id)
+        payload = {"status": settlement.status.value, "reason": settlement.reason}
+        if not settlement.closes:
+            self._open[command_id] = replace(entry, last=settlement)
+            action = "order.reconciliation.open"
+        else:
+            del self._open[command_id]
+            unproven = settlement.status is CommandStatus.UNKNOWN
+            action = "order.outcome.no_longer_blocking" if unproven else "order.reconciled"
+        self._audit.record("ORDER", action, subject_id=str(command_id), payload=payload)
+        return settlement.closes
 
     def resolve(self, resolution: OwnerResolution) -> None:
         """Clôture par décision humaine. Le ticket retenu doit figurer parmi les candidats que la réconciliation a
@@ -423,7 +446,8 @@ class OutstandingBook:
         entry = self._require(resolution.command_id)
         if entry.last is None:
             raise OutstandingError("aucune réconciliation consignée : réconcilier avant de décider")
-        observed = {c.order_ticket for c in entry.last.candidates}
+        candidates = entry.last.candidates if isinstance(entry.last, ReconcileResult) else ()
+        observed = {c.order_ticket for c in candidates}
         if resolution.order_ticket is not None and resolution.order_ticket not in observed:
             raise OutstandingError("ticket retenu absent des candidats observés : relire l'historique d'abord")
         del self._open[resolution.command_id]

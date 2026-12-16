@@ -78,7 +78,7 @@ def test_cli_check_and_list_examples() -> None:
     assert result.exit_code == 0, result.output
     assert "cohérents" in result.output
     listed = runner.invoke(cli.app, ["models", "list", "--registry", str(REGISTRY)])
-    assert listed.exit_code == 0 and "anthropic/claude-opus-5-5 [ACTIVE, distant]" in listed.output
+    assert listed.exit_code == 0 and "anthropic/claude-sonnet-5-5 [ACTIVE, distant]" in listed.output
 
 
 def test_cli_check_refuses_an_unpriced_remote_model(tmp_path: Path) -> None:

@@ -74,7 +74,7 @@ from .errors import (
     WrongThreadError,
 )
 from .official import is_official_module
-from .rate_limit import RateLimiter
+from .rate_limit import RateLimiter, is_exit_request
 
 _log = get_logger(__name__)
 
@@ -723,11 +723,12 @@ class Mt5Broker:
             margin_free_after=dec(raw.margin_free),
         )
 
-    def _ensure_link_before_send(self) -> None:
-        """Constat AVANT ``order_send`` : une session perdue ici garantit que rien n'a été transmis."""
+    def _ensure_link_before_send(self, *, for_exit: bool) -> None:
+        """Constat AVANT ``order_send`` : une session perdue ici garantit que rien n'a été transmis. Pour une sortie,
+        cette lecture est de celles que la sortie exige : elle prend la réserve des sorties (D4)."""
         self._check_thread()
         self._require_verified()
-        self._limiter.acquire(RequestCategory.INFO, None)
+        self._limiter.acquire(RequestCategory.INFO, None, for_exit=for_exit)
         raw = self._mt5.terminal_info()
         if raw is None:
             self._failure("terminal_info")
@@ -736,10 +737,42 @@ class Mt5Broker:
             raise BrokerDisconnectedError("terminal sans liaison au serveur avant l'envoi : rien n'a été transmis")
 
     def send(self, request: BrokerRequest) -> BrokerTradeResult:
+        """Envoi du port : toujours ordinaire pour le quota (aucune position relue n'accompagne la demande)."""
+        return self.prepare_send(request)()
+
+    def prepare_send(
+        self, request: BrokerRequest, *, closing: BrokerPosition | None = None
+    ) -> Callable[[], BrokerTradeResult]:
+        """Tout ce qui prend du temps, sans rien transmettre : attente du quota, puis vérification de la liaison (dans
+        cet ordre : la liaison peut tomber pendant l'attente). L'appel rendu va droit à ``order_send`` ; il sert une
+        fois, dans la session qui l'a préparé. Le quota pris reste compté si l'appel n'a jamais lieu.
+
+        ``closing`` : la position que le contrôle a relue pour une fermeture. La demande ne prend la réserve des
+        sorties que si ``is_exit_request(request, closing)`` l'établit (REMOVE, ou DEAL qui ferme ou réduit cette
+        position) ; sinon elle est ordinaire, quoi que l'appelant passe."""
         self._require_trading()
-        self._ensure_link_before_send()
-        self._limiter.acquire(RequestCategory.TRADE, None)
+        self._check_thread()
+        self._require_verified()
         payload = request_to_mt5(request)
+        for_exit = is_exit_request(request, closing)
+        self._limiter.acquire(RequestCategory.TRADE, None, for_exit=for_exit)
+        self._ensure_link_before_send(for_exit=for_exit)
+        epoch = self._epoch
+        used = False
+
+        def call() -> BrokerTradeResult:
+            nonlocal used
+            self._check_thread()
+            if used:
+                raise RuntimeError("appel d'envoi déjà utilisé")
+            used = True
+            if not (self._session_open and self._verified) or self._epoch != epoch:
+                raise BrokerDisconnectedError("session perdue ou renouvelée avant l'envoi : rien n'a été transmis")
+            return self._order_send(request, payload)
+
+        return call
+
+    def _order_send(self, request: BrokerRequest, payload: dict[str, Any]) -> BrokerTradeResult:
         started = self._monotonic()
         # À partir d'ici la demande a pu partir : toute défaillance donne une issue INCONNUE.
         try:
@@ -755,21 +788,29 @@ class Mt5Broker:
                 self.mark_lost()
             _log.error("mt5_send_outcome_unknown", code=code, comment=request.comment)
             raise Mt5OutcomeUnknownError("order_send sans réponse", code)
-        result = BrokerTradeResult(
-            retcode=int(raw.retcode),
-            comment=str(raw.comment),
-            order_ticket=_opt_int(raw.order),
-            deal_ticket=_opt_int(raw.deal),
-            volume=_opt_dec(raw.volume),
-            price=_opt_dec(raw.price),
-            bid=_opt_dec(raw.bid),
-            ask=_opt_dec(raw.ask),
-            latency_ms=latency_ms,
-        )
+        try:
+            result = BrokerTradeResult(
+                retcode=int(raw.retcode),
+                comment=str(raw.comment),
+                order_ticket=_opt_int(raw.order),
+                deal_ticket=_opt_int(raw.deal),
+                volume=_opt_dec(raw.volume),
+                price=_opt_dec(raw.price),
+                bid=_opt_dec(raw.bid),
+                ask=_opt_dec(raw.ask),
+                latency_ms=latency_ms,
+            )
+            external = int(getattr(raw, "retcode_external", 0))
+        except (ValueError, TypeError, AttributeError, ArithmeticError) as exc:
+            # Texte n° 11 § 4 : la demande est partie, la réponse ne se lit pas. Issue inconnue, session perdue ; ni la
+            # réponse ni le message d'origine ne sont repris.
+            self.mark_lost()
+            _log.error("mt5_send_answer_unreadable", error=type(exc).__name__, comment=request.comment)
+            raise Mt5OutcomeUnknownError(f"order_send : réponse illisible ({type(exc).__name__})") from exc
         _log.info(
             "mt5_send_result",
             retcode=result.retcode,
-            retcode_external=int(getattr(raw, "retcode_external", 0)),
+            retcode_external=external,
             outcome=str(result.outcome),
             order=result.order_ticket,
             deal=result.deal_ticket,

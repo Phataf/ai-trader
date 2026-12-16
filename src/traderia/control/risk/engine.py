@@ -17,14 +17,18 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from enum import StrEnum
 from typing import Final
 
 from traderia.control.risk import rules
 from traderia.control.risk.rules import RiskSettings
 from traderia.control.risk.sizing import (
+    ACCEPTANCE_ACCOUNT,
+    RULE_ACCEPTANCE_SCOPE,
     SizedEntry,
     SizingRequest,
     floor_to_step,
+    size_acceptance,
     size_entry,
     sizing_capital,
     stop_distance,
@@ -43,7 +47,9 @@ from traderia.core.contracts import (
     SymbolSpec,
     Tick,
     TradeIntent,
+    TradingMode,
 )
+from traderia.core.contracts.enums import Approach
 from traderia.core.ids import uuid7
 from traderia.core.provenance import EnvironmentKind
 from traderia.core.status_journal import VerifiedStatus
@@ -57,8 +63,31 @@ DEFAULT_SETTINGS: Final = RiskSettings()  # immuable : partagé sans risque
 _log = get_logger(__name__)
 
 
+class RiskInputCode(StrEnum):
+    """Pourquoi aucune décision n'est possible. Distinct de tout refus par une règle."""
+
+    LEDGER_MISSING = "LEDGER_MISSING"
+    EQUITY_NOT_POSITIVE = "EQUITY_NOT_POSITIVE"
+    POSITIONS_MISSING = "POSITIONS_MISSING"
+    POSITIONS_FOREIGN = "POSITIONS_FOREIGN"
+    POSITIONS_STALE = "POSITIONS_STALE"
+    POSITIONS_BLOCKED = "POSITIONS_BLOCKED"
+    LISTS_AFTER_POSITIONS = "LISTS_AFTER_POSITIONS"
+    LISTS_STALE = "LISTS_STALE"
+    UNSETTLED_AFTER_START = "UNSETTLED_AFTER_START"
+    UNSETTLED_READ_EARLY = "UNSETTLED_READ_EARLY"
+    UNSETTLED_STALE = "UNSETTLED_STALE"
+    ENTRY_UNSETTLED = "ENTRY_UNSETTLED"
+    COST_UNKNOWN = "COST_UNKNOWN"
+    MEASURES_STALE = "MEASURES_STALE"
+
+
 class RiskInputUnavailableError(Exception):
     """Pièce sans laquelle le contrat ``RiskDecision`` ne peut être construit (registre absent, équité nulle)."""
+
+    def __init__(self, code: RiskInputCode, message: str) -> None:
+        super().__init__(f"{message} : aucune décision possible")
+        self.code = code
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,9 +137,9 @@ class RiskEngine:
     def evaluate(self, intent: TradeIntent, ctx: RiskContext) -> RiskDecision:
         ledger = ctx.ledger
         if ledger is None:
-            raise RiskInputUnavailableError("registre virtuel indisponible : aucune décision possible")
+            raise RiskInputUnavailableError(RiskInputCode.LEDGER_MISSING, "registre virtuel indisponible")
         if ledger.equity <= ZERO:
-            raise RiskInputUnavailableError("équité du registre nulle ou négative : aucune décision possible")
+            raise RiskInputUnavailableError(RiskInputCode.EQUITY_NOT_POSITIVE, "équité du registre nulle ou négative")
         mandate = ctx.mandate
         checks = [*self._entry_checks(intent, ctx, ledger), self._consistency(intent, mandate, ledger)]
         sized: SizedEntry | None = None
@@ -304,6 +333,8 @@ class RiskEngine:
             cost_per_lot=ctx.cost_per_lot,
             risk_cap=risk_cap,
         )
+        if intent.source.approach is Approach.ACCEPTANCE_TEST:
+            return self._size_acceptance(intent, request, requested=requested, limit=limits.risk_per_trade)
         result = size_entry(request)
         if not isinstance(result, SizedEntry):
             return CheckResult(rule_id=result.rule_id, passed=False, detail=result.detail), None, False
@@ -314,6 +345,24 @@ class RiskEngine:
             nominal = floor_to_step(min(by_risk, spec.volume_max), spec.volume_step)
         reduced = (requested is not None and requested > limits.risk_per_trade) or result.volume_lots < nominal
         detail = f"{result.volume_lots} lots, risque {result.risk_amount}, marge {result.margin_required}"
+        return CheckResult(rule_id=RULE_SIZING, passed=True, detail=detail), result, reduced
+
+    @staticmethod
+    def _size_acceptance(
+        intent: TradeIntent, request: SizingRequest, *, requested: Decimal | None, limit: Decimal
+    ) -> tuple[CheckResult, SizedEntry | None, bool]:
+        """Règle T1 : ordre de recette au volume minimal du symbole, en démo et sur le terminal R seulement."""
+        if intent.mode is not TradingMode.DEMO or intent.account_ref != ACCEPTANCE_ACCOUNT:
+            detail = "ordre de recette hors du terminal R en démo : refus"
+            return CheckResult(rule_id=RULE_ACCEPTANCE_SCOPE, passed=False, detail=detail), None, False
+        result = size_acceptance(request)
+        if not isinstance(result, SizedEntry):
+            return CheckResult(rule_id=result.rule_id, passed=False, detail=result.detail), None, False
+        detail = (
+            f"{result.volume_lots} lots (minimum du symbole), risque {result.risk_amount}, "
+            f"marge {result.margin_required}"
+        )
+        reduced = requested is not None and requested > limit
         return CheckResult(rule_id=RULE_SIZING, passed=True, detail=detail), result, reduced
 
     # --- décision -------------------------------------------------------------------------------------------------

@@ -46,6 +46,12 @@ uv run traderia doc register --type Mandate --in mandat.signed.json --registry s
   - en **réel**, la première version et toute hausse de risque s'activent 24 heures après leur réception, comptées
     sur l'horloge du service ; un resserrement s'active immédiatement.
 
+## Arrêt d'urgence (jalon 1.8)
+
+`uv run traderia kill-switch init | engage | status | sync | draft | rearm` : procédure complète dans
+`arret-urgence.md`. Aucune de ces commandes ne demande de clé ni de phrase de passe ; `rearm` ne lit qu'une enveloppe
+signée.
+
 ## Coffre-fort
 
 ```powershell
@@ -80,8 +86,8 @@ uv run traderia config check
 
 ## Base de données (jalon 1.2)
 
-Commandes `traderia db` (`secrets-init`, `up`, `stop`, `status`, `migrate`, `backup`, `restore`, `verify`, `checkpoint`,
-`ckpt-keygen`, `import-chain`) : voir `postgresql.md`. Aucun mot de passe en argument ni dans git.
+Commandes `traderia db` (`role-secret`, `role-open`, `role-close`, `up`, `stop`, `status`, `migrate`, `backup`,
+`restore`, `verify`, `checkpoint`, `ckpt-keygen`, `import-chain`) : voir `postgresql.md`. Aucun mot de passe en argument ni dans git.
 
 ## Modèles d'IA (jalon 3.1, ADR 0037)
 
@@ -92,10 +98,12 @@ uv run traderia models list --registry config\models\registry.yaml
 
 - `models check` charge le registre et la politique de budgets et vérifie leur cohérence, **hors ligne**. Il ne fait
   aucun appel à un fournisseur et ne lit aucun secret. Code de sortie 1 si la passerelle refuserait de démarrer
-  (modèle distant sans prix, fichier non conforme aux contrats).
+  (modèle distant sans prix, fichier non conforme aux contrats), ou si un prix est inférieur au relevé de tarifs daté
+  (`--tariffs`, par défaut `config/models/tariffs.anthropic.yaml`).
 - Il affiche aussi des avertissements à examiner :
   - date de connaissance inconnue : l'évaluation historique est alors refusée ;
   - rôle sans modèle actif ;
+  - relevé de tarifs périmé, ou fournisseur désactivé : la passerelle refuse alors tout appel ;
   - données de compte ou conversations transmises hors du poste.
 - `models list` affiche, pour chaque modèle : statut, emplacement (local ou distant), rôles, classes de données, date
   de connaissance, prix et repli.
@@ -121,3 +129,34 @@ uv run traderia models authorization --authorization config\modelsuthorization.
   propriétaire.** Les chantiers et les tests n'utilisent que des bases jetables.
 - Limite : ce contrôle ne protège pas d'un administrateur du poste qui modifierait le code ou écrirait en base avec les
   droits de `tia_ops`. L'historique des plafonds en garde la trace, sans l'empêcher.
+
+## Observation du compte de démo A (texte n° 2, hors de `traderia`)
+
+```powershell
+uv run python -m traderia.mt5.observation_launch
+```
+
+**La première exécution demande un feu vert distinct du propriétaire**, donné après l'accord sur le texte
+(`docs/reports/2026-12-13-projet-mode-observation-a.md`, complément 2-a). Le relevé des symboles demande un second feu
+vert : ce lanceur n'en lit aucun. La checklist de l'opérateur est dans
+[`observation-compte-a-checklist.md`](observation-compte-a-checklist.md).
+
+- **Pourquoi pas sous `traderia`.** Seul le connecteur importe MetaTrader5 (contrat `import-linter`) ; la CLI n'atteint
+  donc pas le paquet officiel. Le lanceur vit dans `traderia.mt5` et ne s'appelle pas depuis la CLI. Il n'est inscrit
+  dans aucun service, aucune tâche planifiée ni aucun script : le propriétaire le lance lui-même.
+- **Prérequis du texte, avant de lancer** :
+  1. un terminal portable dans `C:\TraderIA\terminals\xm-demo-a`, ouvert et connecté au compte A par le propriétaire ;
+     « Algo Trading » coupé, l'option « désactiver le trading par l'API Python » cochée, les serveurs internes
+     (ports 22345 et 22346) éteints, aucun programme chargé ;
+  2. `config/demo/accounts.yaml` rempli pour `xm-demo-a` avec les valeurs relevées dans le terminal (levier, type de
+     compte). Tant que la configuration dit autre chose que le terminal, le lanceur refuse.
+- **Ce qu'il fait.** Il lit le poste (ports, terminaux en marche), se rattache au terminal ouvert sans identifiant ni
+  mot de passe, applique les contrôles 1 à 6 du texte, puis se détache. Le terminal reste ouvert : le propriétaire le
+  ferme. Il ne lit jamais le coffre, n'écrit ni en base ni dans un fichier.
+- **Ce qu'il affiche.** Un rapport JSON sur la sortie standard, avec `data_origin` : les faits du rattachement, « droits
+  de négociation présents » ou « absents », et « mot de passe principal déclaré par le propriétaire, non prouvé par
+  l'API ». Aucun numéro de compte, serveur, nom, solde ni équité. Les journaux vont sur la sortie d'erreur.
+- **Refus.** Code de sortie 1, `"result": "refus"` et les codes des motifs (`INTERNAL_SERVER_LISTENING`,
+  `TERMINAL_NOT_RUNNING`, `TERMINAL_NOT_UNIQUE`, `UNEXPECTED_LAUNCH`, `TERMINAL_API_TRADING_NOT_OFF`, `ACCOUNT_LEVERAGE_MISMATCH`, `POSITION_OPEN`…). Un poste
+  illisible, un délai dépassé sur un port ou une panne imprévue valent un refus, jamais « rien d'ouvert ». Après un
+  refus, aucune nouvelle lecture sans l'accord du propriétaire (critères d'arrêt du texte).
