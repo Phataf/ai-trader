@@ -56,7 +56,7 @@ def test_the_database_alert_threshold_is_the_contract_one() -> None:
 
 
 def test_only_the_cost_tables_are_exempt_from_the_environment_guard() -> None:
-    assert set(r.ENVIRONMENT_EXEMPT) == {"costs", "model_calls", "source_items"}
+    assert set(r.ENVIRONMENT_EXEMPT) == {"costs", "model_calls", "source_items", "durable_readings"}
     assert all(reason.strip() for reason in r.ENVIRONMENT_EXEMPT.values())
 
 
