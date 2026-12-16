@@ -1,17 +1,19 @@
 """Une donnée simulée ne peut pas contaminer les données opérationnelles XM (règle absolue 8).
 
-Quatre barrières :
+Cinq barrières :
 
 1. la source déclare sa provenance et le faux terminal ne peut pas se dire XM ;
 2. le connecteur refuse de tirer une donnée opérationnelle XM d'une source non XM (``operational_origin``) ;
 3. les contrats v2 (ADR 0034) étiquettent honnêtement le simulé (``SIMULATED``, démo seulement) et refusent
    l'historique externe ; la qualification refuse toute preuve ``SIMULATED`` ;
-4. le magasin de marché range le simulé à part et n'en rend jamais sans qu'on le nomme.
+4. le magasin de marché range le simulé à part et n'en rend jamais sans qu'on le nomme ;
+5. la préparation d'un envoi (jalon 1.7) refuse tout ce qui n'est pas ``SIMULATED``.
 """
 
 from __future__ import annotations
 
 import inspect
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -21,11 +23,12 @@ from pydantic import ValidationError
 
 from tests import factories
 from tests.fake_broker_support import FX, START, make_broker, quote
-from traderia.core.contracts import DataOrigin, TradingMode
+from traderia.core.contracts import DataOrigin, ManagementCommand, OrderCommand, TradingMode
 from traderia.core.contracts.market import Tick
 from traderia.core.ports import FixedClock
 from traderia.core.provenance import EnvironmentKind, ProvenanceError, environment_refusal, operational_origin
 from traderia.mt5.fake_broker import FakeBroker
+from traderia.mt5.prepare import PreparationLimits, PreparationRefusedError, Readings, prepare_request
 from traderia.storage.market import MarketStore, initialize_root
 
 pytestmark = pytest.mark.unit
@@ -185,3 +188,32 @@ def test_only_simulated_deals_feed_the_ledger(origin: DataOrigin) -> None:
     with pytest.raises(DealLedgerError) as caught:
         book(deal(data_origin=origin, mode=mode))
     assert caught.value.code is DealCode.ORIGIN
+
+
+# --- 5. rien n'est préparé pour un envoi hors simulation -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("origin", [DataOrigin.XM_DEMO, DataOrigin.XM_REAL, DataOrigin.EXTERNAL_HISTORICAL])
+@pytest.mark.parametrize("build", [factories.command, factories.management])
+def test_no_request_is_prepared_from_other_than_simulated_readings(
+    build: Callable[[], OrderCommand | ManagementCommand], origin: DataOrigin
+) -> None:
+    command = build()
+    readings = Readings(
+        now=START,
+        read_at=START,
+        account_ref=command.account_ref,
+        login=command.expected_login,
+        server=command.expected_server,
+        data_origin=origin,
+        spec=None,
+        tick=None,
+        positions=(),
+        orders=(),
+    )
+    limits = PreparationLimits(
+        read_max_age_seconds=3, quote_max_age_seconds=5, spec_max_age_seconds=60, clock_skew_seconds=2
+    )
+    with pytest.raises(PreparationRefusedError) as refused:
+        prepare_request(command, readings, limits)
+    assert refused.value.code == "NOT_SIMULATED"
