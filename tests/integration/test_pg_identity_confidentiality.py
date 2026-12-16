@@ -93,7 +93,7 @@ def test_the_constants_follow_the_conception() -> None:
 
 
 def test_only_control_and_exec_read_the_five_tables(pg_db: PgTestDatabase) -> None:
-    assert migrate.current_revision(pg_db.engine) == REVISION
+    assert migrate.current_revision(pg_db.engine) == "0015"  # tête : le journal durable des lectures suit la 0014
     assert identity_rights(pg_db.engine) == {(role, table, "*") for role in READERS for table in TABLES}
 
 
@@ -319,7 +319,7 @@ def test_an_insert_in_flight_makes_the_downgrade_wait_then_refuse(pg_db: PgTestD
 # exhaustive. La preuve tient ici au catalogue : toute fonction ``SECURITY DEFINER`` de la base, quel que soit son
 # schéma, figure dans cette liste fermée, relue une à une ; chacune ne s'exécute que pour les rôles qu'elle nomme
 # (``has_function_privilege`` : droits effectifs, ``PUBLIC`` et appartenances comprises) ; aucun rôle applicatif
-# n'hérite d'un autre. Aucune des dix-sept ne lit l'une des cinq tables d'identité. Une fonction nouvelle, même
+# n'hérite d'un autre. Aucune des vingt et une ne lit l'une des cinq tables d'identité. Une fonction nouvelle, même
 # légitime, fait échouer le test jusqu'à sa relecture et son ajout ici, par un commit à part.
 CLOSED_LIST: dict[str, tuple[str, ...]] = {
     # 0006 et 0011 : marques de visibilité, déclencheurs seulement, exécutables par aucun rôle
@@ -342,6 +342,13 @@ CLOSED_LIST: dict[str, tuple[str, ...]] = {
     "tia.settle_model_budget(text, uuid, bigint, uuid, text, numeric)": ("tia_models",),
     "tia.model_budget_committed(text)": ("tia_models", "tia_ops"),
     "tia.lab_model_budget(uuid)": ("tia_models", "tia_ops", "tia_lab"),
+    # 0015 : journal durable des lectures (roles.READINGS_FUNCTION_GRANTS)
+    "tia.publish_durable_reading(text, text, text, timestamptz, timestamptz, integer, integer, integer, jsonb)": (
+        "tia_exec",
+    ),
+    "tia.claim_durable_controller(text, uuid)": ("tia_control",),
+    "tia.commit_durable_reading(text, uuid, bigint, jsonb, jsonb, bigint[])": ("tia_control",),
+    "tia.purge_durable_readings(text)": ("tia_ops",),
 }
 APPLICATION_ROLES = (*r.ALL_SERVICE_ROLES, "public")
 
