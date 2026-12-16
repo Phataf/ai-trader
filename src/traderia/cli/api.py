@@ -24,6 +24,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from traderia.api.accounts import DEFAULT_ACCOUNTS_PATH, load_declared_accounts
 from traderia.api.app import create_app
+from traderia.api.ops import DEFAULT_HEARTBEAT_PATH, OpsHealth, load_heartbeat_settings
 from traderia.api.read import PgReadRepository
 from traderia.api.serve import (
     DEFAULT_HOST,
@@ -111,6 +112,7 @@ def serve(  # noqa: PLR0917 - options de la ligne de commande
     except ApiServeRefusedError as exc:
         raise _fail(str(exc)) from None
     try:
+        heartbeat = load_heartbeat_settings(DEFAULT_HEARTBEAT_PATH)
         engine = connect(plan, settings, store, directory)
         kind = check_startup(engine, plan.origin)
         check_role(engine, plan.role)
@@ -118,9 +120,12 @@ def serve(  # noqa: PLR0917 - options de la ligne de commande
         raise _fail(str(exc)) from None
     except SQLAlchemyError as exc:
         raise _fail(f"base injoignable ({type(exc).__name__})") from None  # jamais le texte : il peut citer l'URL
+    repo = PgReadRepository(engine)
+    clock = CheckedClock(SystemClock())
     app = create_app(
-        Assembler(PgReadRepository(engine), CheckedClock(SystemClock()), lambda: load_declared_accounts(accounts)),
+        Assembler(repo, clock, lambda: load_declared_accounts(accounts)),
         allowed_hosts=plan.allowed_hosts,
+        ops=OpsHealth(repo, clock, heartbeat),
     )
     typer.echo(
         f"API de lecture sur http://{plan.host}:{plan.port}/api/v1 (base {kind.value}, rôle {plan.role}, "
