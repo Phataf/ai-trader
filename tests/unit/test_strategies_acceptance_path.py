@@ -22,7 +22,6 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from tests.control_path_support import COMMISSION, Path, PathSettings, path_mandate
-from tests.control_service_support import A
 from tests.factories import strategy
 from tests.fake_broker_support import LOGIN, PASSWORD, SERVER, START, account, fx_symbol
 from traderia.control.commands import CommandRefusedError
@@ -32,6 +31,7 @@ from traderia.core.contracts import (
     AssetClass,
     Bar,
     DataOrigin,
+    ManagementCommand,
     OrderCommand,
     OrderType,
     Side,
@@ -62,7 +62,8 @@ D = Decimal
 M1 = timedelta(minutes=1)
 VERSION = "1.0.0"
 BARS = 60
-SIM = IntentContext(A, TradingMode.DEMO, DataOrigin.SIMULATED)
+R = "xm-demo-r"  # terminal R : la recette n'envoie que de là, en démo (règle T1, H-ACCOUNT-R-REF)
+SIM = IntentContext(R, TradingMode.DEMO, DataOrigin.SIMULATED)
 CHANGE = UUID("0193f0a0-0000-7000-8000-00000000c002")
 EURUSD = "EURUSD"
 OTHER = "USDTEST"
@@ -174,13 +175,20 @@ class RecettePath(Path):
         self.hook("registered_horizon")
         return StrategyHorizon.SCALP if strategy_id == ACCEPTANCE_STRATEGY_ID else StrategyHorizon.INTRADAY
 
+    def _managing(self, held: Any, **over: Any) -> ManagementCommand:
+        # Le banc signe ses commandes de gestion pour le compte par défaut des fabriques (A) ; ici, celui du banc.
+        return super()._managing(held, **{"account_ref": self.account_ref, **over})
+
 
 def recette_path() -> RecettePath:
     allowed = (Approach.ACCEPTANCE_TEST, Approach.DETERMINISTIC)  # la seconde sert seulement à poser un reliquat
     mandate = path_mandate(
-        allowed_approaches=allowed, allowed_asset_classes=(AssetClass.FX_MAJOR,), allowed_symbols=(EURUSD,)
+        account_refs=(R,),
+        allowed_approaches=allowed,
+        allowed_asset_classes=(AssetClass.FX_MAJOR,),
+        allowed_symbols=(EURUSD,),
     )
-    return RecettePath(PathSettings(mandate=mandate))
+    return RecettePath(PathSettings(mandate=mandate, account_ref=R))
 
 
 def plan() -> AcceptancePlan:
@@ -225,7 +233,7 @@ def book_of(path: Path) -> AcceptanceBook:
         )
         for o in path.broker.open_orders()
     )
-    unsettled = path.unsettled_entries(A, as_of=now)
+    unsettled = path.unsettled_entries(path.account_ref, as_of=now)
     return AcceptanceBook(items=held + rest, uncertain=frozenset(unsettled.command_ids))
 
 
@@ -260,7 +268,7 @@ class Session:
             timeframe="M1",
             source=broker,
             mode=TradingMode.DEMO,
-            account_ref=A,
+            account_ref=self.path.account_ref,
             normalizer=self.path.normalizer,
         )
 
