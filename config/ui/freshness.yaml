@@ -1,0 +1,5 @@
+# Seuil de fraîcheur de la photographie du compte affichée par l'interface, en secondes.
+# Hypothèse H-UI-SNAPSHOT-STALE (docs/runbook/xm-facts.md) : 300 s, tant que la période réelle de capture n'est pas
+# mesurée en démo. Bornes : 30 à 3600 s ; hors bornes, l'API de lecture refuse de démarrer.
+# Au-delà du seuil, le dernier solde reste affiché, marqué « Périmée » ; un montant absent reste « Inconnu », jamais 0.
+snapshot_stale_after_seconds: 300

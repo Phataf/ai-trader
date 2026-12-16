@@ -220,6 +220,39 @@ describe("operational overview", () => {
     expect(within(account).queryByText("0 s")).toBeNull();
   });
 
+  it("shows a stale balance with its value, its provenance and the configured threshold, never zero", async () => {
+    const base = accounts();
+    const [a] = base.accounts;
+    if (a === undefined) throw new Error("fixture without account");
+    serve({
+      ...healthy(),
+      accounts: {
+        ...base,
+        stale_after_seconds: 600, // H-UI-SNAPSHOT-STALE, read from config/ui/freshness.yaml by the API
+        accounts: [
+          { ...a, snapshot: { ...a.snapshot, availability: "STALE", age_seconds: 900 } },
+          {
+            ...a,
+            account_ref: "xm-demo-b",
+            declared: null,
+            snapshot: { ...a.snapshot, availability: "UNKNOWN", balance: null, equity: null },
+          },
+        ],
+      },
+    });
+    await overview();
+    const stale = await screen.findByRole("article", { name: "xm-demo-a" }, { timeout: 5000 });
+    expect(within(stale).getByText("Périmée")).toBeTruthy();
+    expect(within(stale).getAllByText(/^100[,.]00$/).length).toBeGreaterThan(0); // the last value, marked stale
+    expect(within(stale).getByText("SIM")).toBeTruthy(); // SIMULATED stays labelled
+    expect(screen.getByText(/Périmé au-delà de 600 s\./)).toBeTruthy();
+    expect(screen.queryByText(/Périmé au-delà de 300 s/)).toBeNull();
+    const unknown = screen.getByRole("article", { name: "xm-demo-b" });
+    expect(within(unknown).getAllByText("Inconnue").length).toBeGreaterThan(0);
+    expect(within(unknown).queryByText(/^0([,.]00)?$/)).toBeNull();
+    expect(within(unknown).queryByText(/^100[,.]00$/)).toBeNull(); // no amount for an unknown snapshot
+  });
+
   it("puts priorities before every other block, worst first", async () => {
     serve({
       ...healthy(),

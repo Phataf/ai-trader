@@ -17,6 +17,7 @@ from typing import Final
 
 from traderia.api import read as r
 from traderia.api.accounts import DeclaredAccounts
+from traderia.api.freshness import DEFAULT_SNAPSHOT_STALE_SECONDS
 from traderia.api.schemas import (
     AccountSnapshotView,
     AccountsResponse,
@@ -61,7 +62,7 @@ _SNAPSHOT_SOURCE: Final = f"tia.{UI_SNAPSHOT_VIEW}"
 @dataclass(frozen=True, slots=True)
 class Freshness:
     service_stale_after_seconds: int = 120
-    snapshot_stale_after_seconds: int = 300
+    snapshot_stale_after_seconds: int = DEFAULT_SNAPSHOT_STALE_SECONDS  # H-UI-SNAPSHOT-STALE, réglable
 
 
 @dataclass(frozen=True, slots=True)
