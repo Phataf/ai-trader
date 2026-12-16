@@ -310,6 +310,11 @@ ENVIRONMENT_EXEMPT: Final[Mapping[str, str]] = {
         "contenu externe, jamais une observation XM (refusé par contrat et par contrainte) ; garde propre à la table "
         "(0011) : SIMULATED refusé dans une base OPERATIONAL"
     ),
+    "durable_readings": (
+        "journal durable des lectures (D6, migration à numéro provisoire) : la garde de la 0003 lit ``payload``, "
+        "colonne que la table n'a pas ; garde propre à la table, déclencheur ``durable_readings_environment`` : une "
+        "base OPERATIONAL n'accepte que XM_DEMO, une base SIMULATION que SIMULATED, XM_REAL refusé par contrainte"
+    ),
 }
 
 MODEL_LEASE_STALE_SECONDS: Final = 30  # un bail sans battement depuis 30 s peut être repris
@@ -586,6 +591,41 @@ UI_IDENTITY_TABLES: Final[tuple[str, ...]] = (
     "management_commands",
     "symbol_specs",
 )
+
+# --- journal durable des lectures (migration à numéro provisoire, rang 3, chantier 1 ; blocage durable v2.1, D6) ---
+# Constantes propres à cette migration (les précédentes restent figées). Aucun service n'écrit directement : le
+# connecteur publie par ``publish_durable_reading`` (numéro sous le verrou du compte, sans trou), le contrôle réclame le
+# compte et écrit son traitement tout ou rien par ``commit_durable_reading``, les opérations font le ménage par
+# ``purge_durable_readings``. Les blocages et les lectures gardées sont en ajout seul pour tous ; aucune fonction ne
+# lève un blocage (D6 : levée d'``EVIDENCE_MISSING`` non accordée).
+READINGS_TABLES: Final[tuple[str, ...]] = (
+    "durable_reading_accounts",
+    "durable_readings",
+    "durable_reading_keep",
+    "durable_blocks",
+)
+READINGS_READERS: Final[tuple[str, ...]] = ("tia_control", "tia_ops")
+READINGS_TABLE_GRANTS: Final[Mapping[str, Mapping[str, tuple[str, ...]]]] = {
+    table: {"SELECT": READINGS_READERS} for table in READINGS_TABLES
+}
+READINGS_FUNCTION_GRANTS: Final[Mapping[str, tuple[str, ...]]] = {
+    "publish_durable_reading(text, text, text, timestamptz, timestamptz, integer, integer, integer, jsonb)": (
+        "tia_exec",
+    ),
+    "claim_durable_controller(text, uuid)": ("tia_control",),
+    "commit_durable_reading(text, uuid, bigint, jsonb, jsonb, bigint[])": ("tia_control",),
+    "purge_durable_readings(text)": ("tia_ops",),
+}
+READINGS_FUNCTIONS: Final[tuple[str, ...]] = (
+    "publish_durable_reading",
+    "claim_durable_controller",
+    "commit_durable_reading",
+    "purge_durable_readings",
+    "durable_readings_append_only",
+    "durable_readings_environment",
+)
+READINGS_MAX_UNPROCESSED_HOURS: Final = 24  # égal à control.durable.readings.MAX_UNPROCESSED_AGE (test)
+READINGS_IDENTITY_KEYS: Final[tuple[str, ...]] = ("login", "server", "expected_login", "expected_server")
 # Confidentialité des cinq tables d'identité (V17-g, accordée le 2026-12-15 ; conception
 # ``docs/ui/conception-confidentialite-comptes.md`` v2). Seuls ces deux rôles les lisent à la tête ; ``select_roles``
 # reste figée, car les migrations précédentes la lisent. ``tia_ui`` ne lit que ``account_snapshot_latest`` (0012) ;
