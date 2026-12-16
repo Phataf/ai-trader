@@ -29,7 +29,7 @@ from traderia.storage.db.records import ContractStore
 
 pytestmark = pytest.mark.integration
 
-REVISION, PREVIOUS = "0013", "0012"  # numéro provisoire : fixé à l'atterrissage (rang 4, après le journal)
+REVISION, PREVIOUS = "0014", "0013"  # fixé à l'atterrissage, après la garde du Lab (0013)
 SIMULATION = EnvironmentKind.SIMULATION
 # Écrits en toutes lettres : une constante changée par erreur dans ``roles`` ne déplace pas l'attente.
 READERS = ("tia_control", "tia_exec")
