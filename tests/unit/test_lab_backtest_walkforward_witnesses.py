@@ -19,6 +19,8 @@ from traderia.core.ports import FixedClock
 from traderia.lab.backtest import BacktestError, WalkForwardReport, market_evidence
 from traderia.lab.validation import load_validation_config, witness_seeds
 
+pytestmark = pytest.mark.slow
+
 V2_AT = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)  # après l'adoption de la version 2
 SEEDS = 199
 V2_TEST = PrimaryTest(
