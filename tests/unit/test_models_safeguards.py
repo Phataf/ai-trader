@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import socket
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -40,11 +41,12 @@ from traderia.models_gateway.providers.anthropic import AnthropicAdapter
 from traderia.models_gateway.providers.base import (
     ProviderAccountError,
     ProviderRejectedError,
+    ProviderUnavailableError,
     classify_http_status,
     prepare_call,
 )
 from traderia.models_gateway.providers.google import GoogleAdapter
-from traderia.models_gateway.providers.http import default_client
+from traderia.models_gateway.providers.http import default_client, post_json
 from traderia.models_gateway.providers.openai_compatible import OpenAICompatibleAdapter
 from traderia.models_gateway.schemas import OutputSchemaRegistry
 from traderia.models_gateway.sinks import InMemoryCallSink, InMemoryCostSink, InMemoryResponseArchive, LoggingCallSink
@@ -392,12 +394,20 @@ def test_402_is_an_account_refusal_that_stops_the_request() -> None:
     assert ProviderAccountError.billing == "NOT_BILLED" and not ProviderAccountError.retryable
 
 
-def test_the_production_client_has_no_hidden_retry_and_no_provider_sdk() -> None:
-    client = default_client()
-    transport = client._transport
-    assert isinstance(transport, httpx.HTTPTransport)
-    assert transport._pool._retries == 0
-    assert client.follow_redirects is False
+def test_the_production_client_has_no_hidden_retry_and_no_provider_sdk(monkeypatch: pytest.MonkeyPatch) -> None:
+    # preuve par le comportement, sans attribut privé de ``httpx`` : chaque ouverture de connexion du client de
+    # production est comptée et refusée, sans aucun socket ouvert ; une relance du transport en ferait plusieurs
+    attempts: list[object] = []
+
+    def refuse(address: object, *args: object, **kwargs: object) -> socket.socket:
+        attempts.append(address)
+        raise ConnectionRefusedError("refused")
+
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    with default_client() as client, pytest.raises(ProviderUnavailableError):
+        post_json(client, "http://127.0.0.1:9/v1/messages", headers={}, body={}, timeout_seconds=1.0)
+    assert attempts == [("127.0.0.1", 9)]
+    assert client.follow_redirects is False and client.trust_env is False
     assert [n for n in ("anthropic", "openai", "google.genai") if _spec(n) is not None] == []
 
 

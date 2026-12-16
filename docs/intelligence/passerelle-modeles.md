@@ -123,6 +123,16 @@ distant reproduise une génération : seule la relecture est exacte.
   `finishReason` de sécurité) est un échec facturé de façon incertaine. Il n'est pas retenté, mais le repli déclaré
   peut prendre le relais. La passerelle n'utilise pas le repli côté serveur des fournisseurs : chaque changement de
   modèle reste visible dans son journal.
+- **Identifiant de requête du fournisseur.** Quand Anthropic répond, même par une erreur, l'en-tête `request-id`
+  identifie la requête. L'adaptateur le lit et le porte dans son résultat ou dans son erreur. Un délai dépassé ou une
+  coupure avant réponse n'en a pas.
+  - La valeur est une donnée externe. Elle n'est gardée que sous une forme courte et fermée : 1 à 128 caractères parmi
+    lettres, chiffres, `_` et `-`. Une valeur en forme de clé, ou qui contient une clé détenue, est écartée.
+  - La passerelle la range par tentative (`call_id`) dans un `ProviderRefSink`, à part du journal des appels, dont le
+    contrat est figé. Elle n'est jamais journalisée ni recopiée dans un message d'erreur.
+  - Elle sert au rattachement exact de la réconciliation des facturations incertaines. Seule une destination en
+    mémoire existe ; une table persistante demandera une migration, à son rang.
+  - Les adaptateurs OpenAI et Google ne la lisent pas : Anthropic est le seul fournisseur externe prévu.
 
 ## 5. Hypothèses à confirmer
 

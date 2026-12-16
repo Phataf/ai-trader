@@ -47,6 +47,7 @@ class ProviderResult:
     finish_reason: str = ""
     provider_model_id: str | None = None
     tool_calls: tuple[ToolCall, ...] = ()
+    provider_request_id: str | None = None  # identifiant rendu par le fournisseur, pour la réconciliation
 
 
 class ProviderError(Exception):
@@ -61,6 +62,8 @@ class ProviderError(Exception):
     def __init__(self, error_class: str) -> None:
         super().__init__(error_class)
         self.error_class = error_class
+        # identifiant de requête du fournisseur quand une réponse est arrivée ; jamais recopié dans le message
+        self.provider_request_id: str | None = None
 
 
 class ProviderTimeoutError(ProviderError):
