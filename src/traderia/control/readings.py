@@ -8,8 +8,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Final
 
-from traderia.core.contracts import AccountSnapshot, SymbolSpec, Tick, TradeIntent
+from traderia.core.contracts import AccountSnapshot, DataOrigin, SymbolSpec, Tick, TradeIntent
+from traderia.core.contracts.enums import TradingMode
+
+TRADING_PERMISSIONS: Final = frozenset(
+    {"ACCOUNT_TRADE_DISABLED", "ACCOUNT_EXPERT_TRADING_DISABLED", "TERMINAL_ALGO_TRADING_DISABLED"}
+)
+"""Raisons qui interdisent d'envoyer un ordre, sans rendre la lecture du compte moins vraie."""
 
 
 def check_bounds(owner: object, bounds: tuple[tuple[str, int, int], ...]) -> None:
@@ -60,10 +67,28 @@ def account_refusal(
     intent: TradeIntent, account_ref: str, account: AccountSnapshot | None, now: datetime, limits: AssemblyLimits
 ) -> str | None:
     """``account_ref`` : compte attendu, celui de l'intention ou un autre compte actif."""
+    return snapshot_refusal(
+        account, account_ref=account_ref, mode=intent.mode, origin=intent.data_origin, now=now, limits=limits
+    )
+
+
+def snapshot_refusal(
+    account: AccountSnapshot | None,
+    *,
+    account_ref: str,
+    mode: TradingMode,
+    origin: DataOrigin,
+    now: datetime,
+    limits: AssemblyLimits,
+    trading: bool = True,
+) -> str | None:
+    """``trading=False`` : la lecture sert à suivre le compte, pas à y ouvrir une position. Les seules raisons levées
+    sont alors les droits de négociation."""
     if account is None:
         return "MISSING"
-    if (account.account_ref, account.mode, account.data_origin) != (account_ref, intent.mode, intent.data_origin):
+    if (account.account_ref, account.mode, account.data_origin) != (account_ref, mode, origin):
         return "FOREIGN"
     if not limits.recent(account.captured_at, now, limits.account_max_age_seconds):
         return "STALE"
-    return "BLOCKED" if account.blocking_reasons else None
+    reasons = set(account.blocking_reasons)
+    return "BLOCKED" if (reasons if trading else reasons - TRADING_PERMISSIONS) else None
