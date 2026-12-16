@@ -349,7 +349,7 @@ def test_only_market_deals_are_sent_and_no_order_is_left_resting(session: Sessio
 
 
 def test_the_volume_sent_is_the_one_the_risk_engine_decided(session: Session) -> None:
-    """La règle T1 fixera cette valeur ; ce test ne dit que d'où elle vient."""
+    """La règle T1 fixe cette valeur (test_strategies_acceptance_t1) ; ce test ne dit que d'où elle vient."""
     for command, request in zip(session.signed, session.path.requests, strict=True):
         assert request.volume == command.volume_lots == session.judged[command.intent_id].risk.volume_lots
 
