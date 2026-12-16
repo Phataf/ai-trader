@@ -693,3 +693,146 @@ def test_the_service_roles_through_set_role_are_unaffected_by_the_deadline(
     que les sessions ouvertes sous le rôle d'écriture lui-même. Une appartenance à ce rôle reste interdite (garde de
     la migration), donc aucun autre rôle ne peut l'endosser."""
     assert call(db.as_role(WRITER), INSCRIBE, authorization(deployment)) >= 1
+
+
+# --- ouverture par writer_open_statements : transaction à la fermeture, ancienne session, séparation intacte (V25) ----
+
+
+def _open_writer_properly(db: PgTestDatabase, until: datetime) -> None:
+    """Ouverture telle que le runbook l'impose : la fermeture complète d'abord, puis la connexion jusqu'à l'échéance."""
+    for statement in MIGRATION.writer_open_statements(until, now=datetime.now(UTC)):
+        _admin(db, statement)
+
+
+def _close_writer_within(db: PgTestDatabase, seconds: int) -> None:
+    """Fermeture bornée dans le temps : elle ne doit attendre aucun verrou tenu par une session du rôle."""
+    with db.engine.begin() as connection:
+        connection.execute(text(f"SET LOCAL statement_timeout = '{seconds}s'"))
+        for statement in MIGRATION.writer_close_statements():
+            connection.execute(text(statement))
+
+
+def _register_rows(db: PgTestDatabase) -> int:
+    with db.engine.connect() as connection:
+        return int(connection.execute(text("SELECT count(*) FROM tia.ai_spend_register")).scalar_one())
+
+
+def test_a_transaction_open_at_closing_is_ended_and_inscribes_nothing(
+    db: PgTestDatabase, writer_session: Engine
+) -> None:
+    """Une inscription non validée au moment de la fermeture est perdue, jamais écrite à moitié ; la fermeture n'attend
+    pas le verrou ``SHARE ROW EXCLUSIVE`` que tient la transaction."""
+    _open_writer_properly(db, datetime.now(UTC) + timedelta(hours=1))
+    with writer_session.connect() as connection:
+        connection.execute(CREATE_IDENTITY, {"deployment_id": uuid.uuid4()})
+        connection.commit()
+        deployment = connection.execute(
+            text("SELECT deployment_id FROM tia.deployment_identity ORDER BY rank DESC LIMIT 1")
+        ).scalar_one()
+        assert connection.execute(INSCRIBE, authorization(deployment)).scalar_one() >= 1  # transaction encore ouverte
+        _close_writer_within(db, 5)
+        with pytest.raises(DBAPIError):
+            connection.commit()  # session terminée par la fermeture : la validation n'a pas lieu
+    assert _register_rows(db) == 0
+    with db.engine.connect() as admin:
+        sessions = admin.execute(
+            text("SELECT count(*) FROM pg_stat_activity WHERE usename = :n"), {"n": WRITER}
+        ).scalar_one()
+    assert sessions == 0
+
+
+def test_an_old_session_cannot_write_again_after_a_new_opening(db: PgTestDatabase, writer_session: Engine) -> None:
+    """Arrêt brutal sans fermeture, échéance passée, puis nouvelle ouverture : la session de l'ouverture précédente,
+    restée connectée, ne reprend pas ses écritures ; une session de la nouvelle ouverture écrit."""
+    _open_writer_properly(db, datetime.now(UTC) + timedelta(hours=1))
+    with writer_session.connect() as old:
+        old.execute(CREATE_IDENTITY, {"deployment_id": uuid.uuid4()})
+        old.commit()
+        _admin(db, f"ALTER ROLE {WRITER} VALID UNTIL '{(datetime.now(UTC) - timedelta(seconds=1)).isoformat()}'")
+        _open_writer_properly(db, datetime.now(UTC) + timedelta(hours=1))
+        with pytest.raises(DBAPIError):
+            old.execute(CREATE_IDENTITY, {"deployment_id": uuid.uuid4()})
+    fresh = _writer_login(db)
+    try:
+        with fresh.connect() as connection:
+            connection.execute(CREATE_IDENTITY, {"deployment_id": uuid.uuid4()})
+            connection.commit()
+    finally:
+        fresh.dispose()
+    with db.engine.connect() as admin:
+        identities = admin.execute(text("SELECT count(*) FROM tia.deployment_identity")).scalar_one()
+    assert identities == 2  # la première ouverture et la nouvelle ; rien de l'ancienne session après la réouverture
+
+
+def _separation(db: PgTestDatabase) -> tuple[Any, ...]:
+    """Droits sur le registre, les fonctions et les objets des modèles ; attributs et appartenances du rédacteur."""
+    roles = (*service_roles(), "tia_ui", WRITER)
+    signatures = (*r.SPEND_FUNCTION_GRANTS, *r.SPEND_BOUND_FUNCTION_GRANTS, *r.MODEL_FUNCTION_GRANTS)
+    with db.engine.connect() as connection:
+        tables = tuple(
+            connection.execute(
+                text("SELECT has_table_privilege(:role, :rel, :priv)"),
+                {"role": role, "rel": f"tia.{table}", "priv": privilege},
+            ).scalar_one()
+            for table in (*r.SPEND_TABLES, *r.MODEL_TABLES)
+            for role in roles
+            for privilege in TABLE_PRIVILEGES
+        )
+        functions = tuple(
+            connection.execute(
+                text("SELECT has_function_privilege(:role, :fn, 'EXECUTE')"), {"role": role, "fn": f"tia.{signature}"}
+            ).scalar_one()
+            for signature in signatures
+            for role in roles
+        )
+        attributes = connection.execute(
+            text(
+                "SELECT rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls FROM pg_roles "
+                "WHERE rolname = :name"
+            ),
+            {"name": WRITER},
+        ).one()
+        members = connection.execute(
+            text(
+                "SELECT count(*) FROM pg_auth_members AS m JOIN pg_roles AS o ON o.oid IN (m.roleid, m.member) "
+                "WHERE o.rolname = :name"
+            ),
+            {"name": WRITER},
+        ).scalar_one()
+    return tables, functions, tuple(attributes), members
+
+
+def test_an_opening_cycle_leaves_role_separation_and_signed_bounds_intact(
+    db: PgTestDatabase, writer_session: Engine
+) -> None:
+    before = _separation(db)
+    _open_writer_properly(db, datetime.now(UTC) + timedelta(hours=1))
+    with writer_session.connect() as connection:
+        connection.execute(CREATE_IDENTITY, {"deployment_id": uuid.uuid4()})
+        connection.commit()
+        deployment = connection.execute(
+            text("SELECT deployment_id FROM tia.deployment_identity ORDER BY rank DESC LIMIT 1")
+        ).scalar_one()
+        connection.execute(INSCRIBE, authorization(deployment))
+        connection.commit()
+    _close_writer(db)
+    assert _separation(db) == before
+    assert not any(before[2]) and before[3] == 0
+    with db.engine.connect() as admin:
+        assert (
+            admin.execute(text("SELECT rolcanlogin FROM pg_roles WHERE rolname = :n"), {"n": WRITER}).scalar_one()
+            is False
+        )
+    for statement, params in (
+        (INSCRIBE, authorization(deployment, sequence=2)),
+        (text("SELECT count(*) FROM tia.ai_spend_register"), {}),
+    ):
+        with pytest.raises(DBAPIError, match="permission denied"):
+            call(db.as_role("tia_ops"), statement, params)
+    caps_with(db, {})
+    book = ledger(db)
+    signed = _signed("0.20")
+    for _ in range(2):
+        assert book.reserve(uuid.uuid4(), budget_scope(), Decimal("0.10"), signed) is None
+    refused = book.reserve(uuid.uuid4(), budget_scope(), Decimal("0.10"), signed)
+    assert refused is not None and refused.key[:2] == ("signed", "global")
