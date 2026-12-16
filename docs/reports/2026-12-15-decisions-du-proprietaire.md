@@ -305,3 +305,46 @@ ci-dessous mot pour mot.
 | D14 | Accordée : conteneur jetable `tia-pg-structure`, port 5445, données synthétiques, PGDATA en mémoire |
 | D9 | Avis favorable ; erratum ciblé (cinq points) à présenter ; aucun code normatif avant son acceptation |
 | D2, D3 | Ouvertes |
+
+## Confirmation du propriétaire — 2026-12-15 à 22:56 UTC (extraits qui font foi, mot pour mot)
+
+Le texte intégral (septième contre-expertise et confirmation, quinze points) est consigné hors du dépôt, dans l'espace
+de supervision (`03-Arbitrages\2026-12-15\0-decisions-consignees-v4.md`).
+
+> D11 option A a été accordée le 15 décembre à 20:40 UTC, selon la demande v2 et au SHA :
+> ec998c4ef9e6361658de233df245fa9fccdd8a54 Toutefois, son exécution reste suspendue jusqu'à la qualification des
+> protections.
+
+> E1 : OUI. J'approuve pour le développement hors ligne l'ADR 0043 v5.1, son addendum 1 et l'erratum 1 portant le
+> SHA-256 : 30dc779a45a8d3f28cc56c6bf16b4b884d8f1a6e04829c4475eb14a38f9113c5
+
+> E2 : OUI. J'autorise la publication à son rang du journal 1.7.3 et D6, branche de référence :
+> f50fe018972a212a21bfb922a35ecafab08eae65
+
+> E3 : OUI, voie A. J'approuve le développement hors ligne de l'amendement du texte n°2 selon la note de référence :
+> 95682d126d264a7934854e6eb4579f999f292ed0948b816f4c90d0a1a1026114 EURUSD exclusivement.
+
+> E4 : OUI pour les corrections hors ligne P1 et P2 du gardien.
+
+> E5a : OUI Confidentialité V17-g, 57754cb, à son rang.
+> E5b : OUI H-MODELS, fac4389 et 0ab2ee0.
+> E5c : OUI Import snapshot_xm_demo, 633adfd.
+> E5d : OUI Pile n°7, 81db590, 3af69bd et ae736f4, à son rang.
+
+> Je souhaite également conserver, après vérification, la référence locale additive du commit :
+> 9af7a7151abc95faa08482855fed527892a7ba53 Sa conservation n'autorise ni son intégration ni sa publication.
+
+> Budget d'exécution API : 0 USD. Le réel reste verrouillé. Aucun ordre XM, aucun lancement de connecteur et aucune
+> migration persistante non autorisés. Je conserve exclusivement le pouvoir de décision, d'autorisation et de fusion.
+
+| Ligne | Effet |
+| --- | --- |
+| D11 | Accordée (option A), **exécution suspendue** ; protection Python à qualifier ; diagnostic `terminal_info()` seulement sur accord distinct |
+| E1 | D9 en code, hors ligne ; cas « même exposition comptée deux fois » ajouté ; seuil de deux lectures en échec = alerte complémentaire |
+| E2 | Journal à son rang ; `durable_readings` exempté seulement avec sa garde de provenance ; refus prouvés avec les vrais rôles ; intégrité après sauvegarde et restauration |
+| E3 | Amendement n°2, EURUSD seul, hors ligne ; aucune collecte effective sans autorisation |
+| E4 | Corrections P1 et P2 hors ligne ; protocole `14eead0` en revue ; aucun chargement du gardien |
+| E5a à E5d | Publications à leur rang, avec les quatre éléments, résultats PostgreSQL au SHA final et CI |
+| `9af7a71` | Référence locale additive posée à 23:13 UTC ; jamais poussée |
+| Réponse du support XM | Preuve écrite du propriétaire, consignée hors dépôt ; ni dérogation aux conditions générales, ni approbation des quotas, ni droit sur les données |
+| D2, D3 | Ouvertes |

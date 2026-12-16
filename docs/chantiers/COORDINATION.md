@@ -151,11 +151,16 @@ provisoire. **Une seule PR qui avance la tête Alembic à la fois**, dans l'ordr
 `tia-pg-structure` (D14, port 5445, créneaux attribués par la coordination), puis en CI ; ce n'est pas une
 qualification temporelle.
 
+**Mise à jour V21-r1 (2026-12-15) : tête sur `main` (`60182bd`) : `0012`.** Les n°67 et n°68 n'apportent ni
+migration ni dépendance ; aucune renumérotation n'est due à elles. Rangs inchangés ; numéros réservés : garde du Lab
+`0013`, journal `0014`, confidentialité `0015`, puis registre des dépenses. L'ordre des PR (sans migration comprises)
+est dans `docs/NEXT_STEPS.md` ; H-MODELS, sans migration, y est prioritaire.
+
 | Rang | Prétendant | Branche, SHA | Numéro réservé | État |
 | --- | --- | --- | --- | --- |
 | 1 | Droits minimaux de `tia_ui` | PR n°59, fusionnée (`be0fa38`) | `0012` | **Fait** |
-| 2 | Garde du budget de variantes | `lot2/garde-0014-v2`, actualisée localement (`1661abd`, renumérotée) | `0013` | Tests PostgreSQL sur `tia-pg-structure`, puis publication (quatre éléments) |
-| 3 | Journal des lectures du blocage durable (D6) | chantier 1, `lot1/blocage-durable-v2.1` | à l'atterrissage | Placé avant la confidentialité et le registre des dépenses (chemin du premier ordre prioritaire ; budget d'IA à 0 USD) |
+| 2 | Garde du budget de variantes | `lot2/garde-0014-v2` `45d21814300ea6609d178c1ffb023c72d0e12528` (fusion de `main` `60182bd`) | `0013` | `tia-pg-structure` : 259 réussis (V21-r1) ; publication en brouillon, puis CI |
+| 3 | Journal des lectures du blocage durable (D6) | chantier 1, `f50fe018972a212a21bfb922a35ecafab08eae65` (E2) | `0014` | Placé avant la confidentialité et le registre des dépenses (chemin du premier ordre prioritaire ; budget d'IA à 0 USD) |
 | 4 | Confidentialité des cinq tables existantes (V17-g) | chantier 4 | à l'atterrissage | Code hors ligne accordé |
 | 5 | Registre des dépenses d'IA (n°7, N7-2, V17-k) | `lot3/registre-depense-b-c` `2354d3b34209ee38a35e3176ac54c979ba865a3a` | à l'atterrissage | Preuve PostgreSQL effective exigée avant intégration (`tia-pg-structure`, puis CI) |
 | 6 | Décisions de gestion (ADR 0039) | `lot1/gestion-0039` `b17f42d9eb821f05ab2d5a7516ec54abaa3e38bd` | à l'atterrissage | À présenter |
