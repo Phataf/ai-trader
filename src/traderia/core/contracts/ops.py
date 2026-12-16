@@ -29,7 +29,8 @@ OPS_SERVICES: Final[tuple[OpsServiceName, ...]] = (
     "tia_strategy",
 )
 """Comptes de service suivis, triés : copie de ``ALL_SERVICE_ROLES`` (``storage.db.roles``) sans ``tia_ui``, qui lit
-seulement et n'écrit aucun battement. Le noyau n'importe pas ``storage`` ; un test vérifie l'égalité des deux listes,
+seulement et n'écrit aucun battement ; c'est le choix déjà fait par ``EXPECTED_SERVICES`` (``api.views``) pour la vue
+des services de l'API de lecture. Le noyau n'importe pas ``storage`` ; un test vérifie l'égalité des deux listes,
 si bien qu'un rôle ajouté (``tia_watchdog`` à la migration de l'exploitation) rend l'écart visible."""
 
 Seconds = Annotated[int, Field(gt=0, le=86_400)]

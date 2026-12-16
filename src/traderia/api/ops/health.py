@@ -3,7 +3,8 @@
 Règle, service par service de ``OPS_SERVICES`` :
 
 - ligne absente, table illisible, état écrit hors de la liste connue, battement dans le futur au-delà de 60 s :
-  ``UNKNOWN``, sans battement affiché ;
+  ``UNKNOWN``, sans battement affiché ; un battement dans le futur est en plus journalisé en avertissement (horloge
+  douteuse), avec le seul nom du service et l'avance en secondes ;
 - service qui se déclare arrêté : ``STOPPED`` ;
 - âge du battement ≥ ``stopped_after_seconds`` : ``STOPPED`` ; ≥ ``degraded_after_seconds`` : ``DEGRADED`` ;
 - sinon, l'état déclaré.
@@ -28,6 +29,7 @@ from traderia.config.loading import ConfigError, read_yaml
 from traderia.core.contracts.enums import ClockCheck, ServiceState
 from traderia.core.contracts.ops import OPS_SERVICES, OpsHealthReport, OpsServiceName, ServiceHealth
 from traderia.core.ports import Clock
+from traderia.observability.logging import get_logger
 
 DEFAULT_HEARTBEAT_PATH: Final = Path("config/ops/heartbeat.yaml")
 DEFAULT_DEGRADED_AFTER_SECONDS: Final = 30
@@ -82,7 +84,13 @@ def load_heartbeat_settings(path: Path = DEFAULT_HEARTBEAT_PATH) -> HeartbeatSet
 def _state(name: OpsServiceName, row: ServiceRow, now: datetime, settings: HeartbeatSettings) -> ServiceHealth:
     declared = _DECLARED.get(row.status.strip().lower(), ServiceState.UNKNOWN)
     beat = row.heartbeat_at.astimezone(UTC)
-    if declared is ServiceState.UNKNOWN or beat - now > FUTURE_TOLERANCE:
+    ahead = beat - now
+    if ahead > FUTURE_TOLERANCE:
+        # Horloge douteuse (hôte ou base) : rien n'est démontré. Ni l'instant lu ni aucune autre valeur n'est journalisé.
+        get_logger("traderia.api.ops").warning(
+            "ops_heartbeat_in_future", service=name, ahead_seconds=int(ahead.total_seconds())
+        )
+    if declared is ServiceState.UNKNOWN or ahead > FUTURE_TOLERANCE:
         return ServiceHealth(service=name, state=ServiceState.UNKNOWN, last_beat_utc=None)
     age = max(0.0, (now - beat).total_seconds())
     state = declared
