@@ -156,8 +156,10 @@ seuils gelés ont des bornes dans le type (une version qui les baisse est illisi
 - Bootstrap, surapprentissage et walk-forward identiques à la version 1. L'empreinte d'une version ignore les champs
   absents : celle de la version 1 est inchangée.
 
-Reste à faire : produire les moyennes des 199 témoins dans le walk-forward (`backtest/walkforward.py`), qui ne fait
-tourner aujourd'hui que le témoin de la graine de l'expérience.
+- **Walk-forward** (`backtest/walkforward.py`) : en version 2, les 199 témoins tournent sur les mêmes fenêtres et les
+  mêmes barres, au seul scénario `REALISTIC`, sous la même purge (bras `WITNESS`) ; `WalkForwardReport.witness_means`
+  donne une moyenne par graine, aucune si un témoin n'a gardé aucune position. Une spécification hors du protocole
+  est refusée avant toute consignation. Coût mesuré sur le poste : environ 80 s pour un walk-forward de test.
 
 Limite connue : `registered_at` est fourni par l'appelant ; une date antidatée choisirait une version plus ancienne.
 Avec la version 2, cette limite a un effet : une expérience antidatée avant le 2026-12-17 échapperait au protocole de
