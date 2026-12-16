@@ -4,7 +4,9 @@ Le plan de recette décide sur les barres lues du courtier factice ; chaque inte
 moteurs, la commande signée, la préparation et l'envoi du banc (``tests/control_path_support``, importé tel quel).
 Ordres au marché seulement ; aucune entrée nouvelle tant qu'une position, un reliquat ou une entrée incertaine
 subsiste. La taille est celle que le Risk Engine décide : la règle T1 n'est pas encore sur ``main``, et aucun test ne
-fixe sa valeur. Tout est ``SIMULATED`` : aucune valeur ni aucun nom XM, aucune mesure, aucun gain.
+fixe sa valeur. La recette vise EURUSD seul (« EURUSD d'abord ; or exclu ») : un EURUSD fictif s'ajoute au banc, ici
+même. ``EURUSD`` y est le nom générique de l'instrument, pas un nom de symbole XM. Tout est ``SIMULATED`` : aucune
+valeur XM, aucune mesure, aucun gain.
 """
 
 from __future__ import annotations
@@ -19,9 +21,10 @@ from uuid import UUID
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from tests.control_path_support import Path, PathSettings, path_mandate
+from tests.control_path_support import COMMISSION, Path, PathSettings, path_mandate
 from tests.control_service_support import A
-from tests.fake_broker_support import GOLD, START
+from tests.factories import strategy
+from tests.fake_broker_support import LOGIN, PASSWORD, SERVER, START, account, fx_symbol
 from traderia.control.commands import CommandRefusedError
 from traderia.control_service.outcomes import Judged
 from traderia.core.contracts import (
@@ -42,7 +45,7 @@ from traderia.core.contracts.market import Timeframe
 from traderia.core.ports import BrokerOrderType, BrokerRequest, TradeAction
 from traderia.core.status_journal import VerifiedStatus
 from traderia.mt5 import translate
-from traderia.mt5.fake_broker import Timeout
+from traderia.mt5.fake_broker import FakeBroker, FakeSymbol, Timeout
 from traderia.strategies import (
     ACCEPTANCE_STRATEGY_ID,
     AcceptanceBook,
@@ -61,57 +64,59 @@ VERSION = "1.0.0"
 BARS = 60
 SIM = IntentContext(A, TradingMode.DEMO, DataOrigin.SIMULATED)
 CHANGE = UUID("0193f0a0-0000-7000-8000-00000000c002")
-OTHER = "EURTEST"
+EURUSD = "EURUSD"
+OTHER = "USDTEST"
+FIXTURE = "resting-order-fixture"  # source de l'ordre actif posé par un test, hors recette
 
 
 # --- le livre de la recette : positions, reliquats, entrées incertaines ---------------------------------------------
 
 
-def position(ticket: int, volume: str = "0.01", *, symbol: str = GOLD, comment: str = "tia:x") -> BookItem:
+def position(ticket: int, volume: str = "0.01", *, symbol: str = EURUSD, comment: str = "tia:x") -> BookItem:
     return BookItem(kind="POSITION", symbol=symbol, ticket=ticket, volume_lots=D(volume), comment=comment)
 
 
-def resting(ticket: int, volume: str = "0.01", *, symbol: str = GOLD, comment: str = "tia:x") -> BookItem:
+def resting(ticket: int, volume: str = "0.01", *, symbol: str = EURUSD, comment: str = "tia:x") -> BookItem:
     return BookItem(kind="RESTING_ORDER", symbol=symbol, ticket=ticket, volume_lots=D(volume), comment=comment)
 
 
 def test_an_empty_book_lets_the_plan_enter() -> None:
     book = AcceptanceBook()
-    assert not book.has_exposure(GOLD)
-    assert book.exposure(GOLD) == () and book.volume(GOLD) == 0
+    assert not book.has_exposure(EURUSD)
+    assert book.exposure(EURUSD) == () and book.volume(EURUSD) == 0
 
 
 def test_a_position_blocks_its_own_symbol_only() -> None:
     book = AcceptanceBook(items=(position(7),))
-    assert book.has_exposure(GOLD)
+    assert book.has_exposure(EURUSD)
     assert not book.has_exposure(OTHER)
 
 
 def test_a_remainder_still_resting_blocks_the_symbol() -> None:
     book = AcceptanceBook(items=(resting(8, "0.02"),))
-    assert book.has_exposure(GOLD) and book.volume(GOLD) == D("0.02")
+    assert book.has_exposure(EURUSD) and book.volume(EURUSD) == D("0.02")
     assert not book.has_exposure(OTHER)
 
 
 def test_an_entry_without_a_known_outcome_blocks_every_symbol() -> None:
     """Son symbole et son volume sont ceux de la commande, mais l'issue est inconnue : rien n'entre nulle part."""
     book = AcceptanceBook(uncertain=frozenset({CHANGE}))
-    assert book.has_exposure(GOLD) and book.has_exposure(OTHER)
+    assert book.has_exposure(EURUSD) and book.has_exposure(OTHER)
 
 
 def test_two_items_with_one_comment_and_two_tickets_both_count() -> None:
     """Le commentaire d'ordre ne relie rien : deux tickets sont deux expositions."""
     book = AcceptanceBook(items=(position(7, "0.01", comment="tia:same"), position(9, "0.03", comment="tia:same")))
-    assert book.exposure(GOLD) == book.items
-    assert book.volume(GOLD) == D("0.04")
+    assert book.exposure(EURUSD) == book.items
+    assert book.volume(EURUSD) == D("0.04")
 
 
 def test_a_position_and_its_remainder_add_even_with_one_ticket_and_one_comment() -> None:
     """Après une exécution partielle, la position porte le ticket de l'ordre resté actif : volume exécuté et reliquat
     sont deux expositions, additionnées (ADR 0043, addendum 1, erratum 1), jamais leur maximum."""
     book = AcceptanceBook(items=(position(7, "0.01", comment="tia:same"), resting(7, "0.02", comment="tia:same")))
-    assert len(book.exposure(GOLD)) == 2
-    assert book.volume(GOLD) == D("0.03")
+    assert len(book.exposure(EURUSD)) == 2
+    assert book.volume(EURUSD) == D("0.03")
 
 
 @pytest.mark.parametrize(
@@ -131,46 +136,57 @@ def test_an_ambiguous_book_is_refused(items: tuple[BookItem, ...], reason: str) 
 
 def test_an_unknown_kind_is_refused() -> None:
     with pytest.raises(AcceptanceBookError, match="nature"):
-        AcceptanceBook(items=(BookItem(kind="DEAL", symbol=GOLD, ticket=1, volume_lots=D(1)),))  # type: ignore[arg-type]
+        AcceptanceBook(items=(BookItem(kind="DEAL", symbol=EURUSD, ticket=1, volume_lots=D(1)),))  # type: ignore[arg-type]
 
 
 # --- le banc : intentions de recette, jugement, commande signée, envoi ----------------------------------------------
 
 
+def eurusd() -> FakeSymbol:
+    """Paire fictive du banc (5 décimales, 1 point par lot vaut 1 USD), sous le nom EURUSD, avec la commission du
+    banc pour que le coût mesuré et le coût débité soient les mêmes."""
+    return fx_symbol(name=EURUSD, commission_per_lot=COMMISSION)
+
+
 class RecettePath(Path):
-    """Le banc du chantier 1, tel quel ; seuls le statut vérifié et l'horizon enregistré de la recette s'ajoutent."""
+    """Le banc du chantier 1, tel quel ; s'ajoutent le terminal fictif à EURUSD seul, le statut vérifié et l'horizon
+    enregistré des stratégies du test."""
+
+    def __init__(self, settings: PathSettings | None = None) -> None:
+        super().__init__(settings)
+        # Le banc ne connaît que ses symboles fictifs ; la recette vise EURUSD seul. Même horloge, même compte.
+        self.broker = FakeBroker(clock=self.clock, account=account(), symbols=(eurusd(),))
+        self.broker.connect(LOGIN, SERVER, PASSWORD)
 
     def verified_status(
         self, strategy_id: str, version: str, public_keys: Mapping[str, Ed25519PublicKey]
     ) -> VerifiedStatus:
-        if strategy_id != ACCEPTANCE_STRATEGY_ID:
-            return super().verified_status(strategy_id, version, public_keys)
         self.hook("verified_status")
         return VerifiedStatus(
-            strategy_id=ACCEPTANCE_STRATEGY_ID,
-            version=VERSION,
+            strategy_id=strategy_id,
+            version=version,
             status=ValidationStatus.DEMO_ADMITTED,
             change_id=CHANGE,
             anomalies=(),
         )
 
     def registered_horizon(self, strategy_id: str, version: str) -> StrategyHorizon:
-        if strategy_id != ACCEPTANCE_STRATEGY_ID:
-            return super().registered_horizon(strategy_id, version)
         self.hook("registered_horizon")
-        return StrategyHorizon.SCALP
+        return StrategyHorizon.SCALP if strategy_id == ACCEPTANCE_STRATEGY_ID else StrategyHorizon.INTRADAY
 
 
 def recette_path() -> RecettePath:
     allowed = (Approach.ACCEPTANCE_TEST, Approach.DETERMINISTIC)  # la seconde sert seulement à poser un reliquat
-    mandate = path_mandate(allowed_approaches=allowed, allowed_asset_classes=(AssetClass.METAL,))
+    mandate = path_mandate(
+        allowed_approaches=allowed, allowed_asset_classes=(AssetClass.FX_MAJOR,), allowed_symbols=(EURUSD,)
+    )
     return RecettePath(PathSettings(mandate=mandate))
 
 
 def plan() -> AcceptancePlan:
     return AcceptancePlan(
         version=VERSION,
-        symbol=GOLD,
+        symbol=EURUSD,
         timeframe="M1",
         start=START + 5 * M1,
         end=START + (BARS - 2) * M1,
@@ -189,7 +205,7 @@ class View:
 
     @property
     def symbols(self) -> tuple[str, ...]:
-        return (GOLD,)
+        return (EURUSD,)
 
     def bars(self, symbol: str, timeframe: Timeframe, count: int | None = None) -> tuple[Bar, ...]:
         closed = tuple(b for b in self.series if b.open_time_utc + M1 <= self.now)
@@ -227,20 +243,20 @@ class Session:
     state: int = 20261216
 
     def bid(self, price: Decimal) -> Decimal:
-        """Marche pseudo-aléatoire en centimes entiers, reproductible."""
+        """Marche pseudo-aléatoire en points entiers (0,00001), reproductible."""
         self.state = (1_103_515_245 * self.state + 12_345) % 2**31
-        return price + D((self.state >> 16) % 81 - 40).scaleb(-2)
+        return price + D((self.state >> 16) % 81 - 40).scaleb(-5)
 
     def tick(self, at: datetime, bid: Decimal) -> None:
         self.path.clock.advance((at - self.path.clock.now()).total_seconds())
-        self.path.broker.push_tick(GOLD, bid, bid + D("0.20"))
+        self.path.broker.push_tick(EURUSD, bid, bid + D("0.00010"))
 
     def bars(self) -> tuple[Bar, ...]:
         broker = self.path.broker
-        columns = broker.bars_range(GOLD, "M1", 0, broker.server_time() + 60)
+        columns = broker.bars_range(EURUSD, "M1", 0, broker.server_time() + 60)
         return translate.bars(
             columns,
-            symbol=GOLD,
+            symbol=EURUSD,
             timeframe="M1",
             source=broker,
             mode=TradingMode.DEMO,
@@ -251,7 +267,7 @@ class Session:
     def decide(self) -> None:
         now = self.path.clock.now()
         book = book_of(self.path)
-        if self.orders.plan.slot(now) is not None and book.has_exposure(GOLD):
+        if self.orders.plan.slot(now) is not None and book.has_exposure(EURUSD):
             self.blocked.append(now)
         for wanted in self.orders.on_bar(View(now, self.bars()), book):
             self.intents.append(wanted)
@@ -267,7 +283,7 @@ class Session:
             self.path.dispatcher().dispatch(command)
 
     def run(self, minutes: range = range(1, BARS)) -> Session:
-        price = D("2000.00")
+        price = D("1.10000")
         for m in minutes:
             opened = START + m * M1
             price = self.bid(price)
@@ -364,12 +380,14 @@ def test_an_entry_without_an_answer_stops_every_later_entry() -> None:
 def test_a_resting_order_holds_every_slot_until_it_is_cancelled() -> None:
     """Un ordre encore actif sur le symbole (ce qu'est un reliquat pour le livre) retient chaque créneau."""
     session = Session()
-    session.tick(START + M1 - timedelta(seconds=30), D("2000.00"))
+    session.tick(START + M1 - timedelta(seconds=30), D("1.10000"))
     resting_order = session.path.enter(
+        symbol=EURUSD,
+        source=strategy(strategy_id=FIXTURE),
         order_type=OrderType.LIMIT,
-        entry_price=D("1990.00"),
-        stop_loss=D("1988.50"),
-        take_profit=D("1995.00"),
+        entry_price=D("1.09000"),
+        stop_loss=D("1.08900"),
+        take_profit=D("1.09500"),
         pending_expires_at=START + timedelta(hours=8),
     )
     session.run(range(1, BARS // 2))
@@ -392,6 +410,13 @@ def test_two_sessions_send_the_same_requests() -> None:
     first, second = Session().run(), Session().run()
     assert shape(first) and shape(first) == shape(second)
     assert [i.intent_id for i in first.intents] == [i.intent_id for i in second.intents]
+
+
+def test_the_session_trades_eurusd_only(session: Session) -> None:
+    assert session.path.broker.symbol_names() == (EURUSD,)
+    assert {i.symbol for i in session.intents} == {EURUSD}
+    assert {r.symbol for r in session.path.requests} == {EURUSD}
+    assert session.path.settings.mandate.allowed_symbols == (EURUSD,)
 
 
 def test_everything_in_the_session_is_simulated(session: Session) -> None:
