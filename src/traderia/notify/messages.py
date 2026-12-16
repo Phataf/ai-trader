@@ -136,9 +136,10 @@ def render(notification: Notification) -> str:
     if n.kind is NotificationKind.PAUSE:
         return (
             f"Trader IA – Pause des entrées enclenchée par {origin} ({_when(n.occurred_at)}). "
-            "Aucune nouvelle position ne sera ouverte."
+            "Aucune nouvelle position ne sera ouverte. Les positions existantes ne sont pas fermées par cette pause."
         )
+    # Une fermeture n'est confirmée que par la réconciliation avec le courtier, jamais par ce message.
     return (
         f"Trader IA – Arrêt d'urgence enclenché par {origin} ({_when(n.occurred_at)}) : fermeture des positions "
-        "et verrou. Réarmement par document signé seulement."
+        "demandée, non confirmée par ce message ; verrou posé. Réarmement par document signé seulement."
     )
