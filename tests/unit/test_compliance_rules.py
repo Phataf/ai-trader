@@ -310,7 +310,7 @@ SETTINGS = ComplianceSettings()
 
 def test_settings_defaults_and_bounds() -> None:
     assert SETTINGS.unknown_budget_retry_seconds == 5
-    assert SETTINGS.same_account_hedging_refused is True  # provisoire : refus par défaut
+    assert not hasattr(SETTINGS, "same_account_hedging_refused")  # ADR 0040 : aucun réglage ne désactive le refus
     for bad in (0, 61):
         with pytest.raises(ValueError, match="hors bornes"):
             ComplianceSettings(unknown_budget_retry_seconds=bad)
@@ -354,10 +354,15 @@ def test_rate_is_the_only_delaying_rule() -> None:
     assert frozenset({rules.RULE_RATE}) == rules.DELAYING_RULE_IDS
 
 
-# --- couverture dans un même compte (PROVISOIRE) --------------------------------------------------------------------
+# --- couverture dans un même compte (ADR 0040, option A) ------------------------------------------------------------
 
 
-def test_same_account_opposite_positions_are_refused_by_default() -> None:
+def test_no_setting_can_switch_off_the_same_account_hedging_refusal() -> None:
+    with pytest.raises(TypeError):
+        ComplianceSettings(same_account_hedging_refused=False)  # type: ignore[call-arg]
+
+
+def test_same_account_opposite_positions_are_always_refused() -> None:
     i = intent()
 
     def check(positions: tuple[PositionState, ...] | None, settings: ComplianceSettings = SETTINGS) -> CheckResult:
@@ -369,8 +374,6 @@ def test_same_account_opposite_positions_are_refused_by_default() -> None:
     opposite = (position(side=Side.SELL, profit=Decimal("4")),)
     _refused(check(opposite), rules.RULE_SAME_ACCOUNT_HEDGING)
     _refused(check(None), rules.RULE_SAME_ACCOUNT_HEDGING)
-    allowed = check(opposite, ComplianceSettings(same_account_hedging_refused=False))
-    _passed(allowed, rules.RULE_SAME_ACCOUNT_HEDGING)
-    assert "désactivée" in allowed.detail
+    assert "provisoire" not in check(opposite).detail
     assert rules.RULE_SAME_ACCOUNT_HEDGING in rules.ENTRY_RULE_IDS
     assert rules.RULE_RATE in rules.ENTRY_RULE_IDS

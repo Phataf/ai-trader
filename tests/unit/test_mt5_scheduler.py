@@ -31,7 +31,7 @@ INCREASE = CommandKind.RISK_INCREASING
 
 def scheduler() -> tuple[PriorityCallScheduler, RateLimiter, FakeTime]:
     time = FakeTime()
-    limiter = RateLimiter(policy(), monotonic=time.monotonic, sleep=time.sleep)
+    limiter = RateLimiter(policy(), monotonic=time.monotonic, sleep=time.sleep, exit_reserves={})  # priorités seules
     time.now += 100  # rafales reconstituées
     return PriorityCallScheduler(limiter, monotonic=time.monotonic), limiter, time
 

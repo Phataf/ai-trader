@@ -1,0 +1,133 @@
+{
+  "$defs": {
+    "ClockCheck": {
+      "description": "Qualification des horloges qui fondent un âge (D3). ``UNQUALIFIED`` tant qu'un réglage explicite, après D3, ne\ndit pas ``ACTIVE`` : un état dérivé d'un âge n'est alors pas fiable.",
+      "enum": [
+        "UNQUALIFIED",
+        "ACTIVE"
+      ],
+      "title": "ClockCheck",
+      "type": "string"
+    },
+    "ServiceHealth": {
+      "additionalProperties": false,
+      "description": "État d'un service.\n\nPas de ``data_origin`` : ``DataOrigin`` est la provenance de toute donnée de marché, de tout trade et de tout\nrésultat ; l'état d'un service n'est rien de cela, c'est une mesure d'exploitation. Aucune valeur nouvelle de\n``DataOrigin`` n'est donc créée. Le texte libre ``detail`` de ``tia.service_states`` n'est jamais lu.\n\n``last_beat_utc`` est absent si et seulement si l'état est ``UNKNOWN`` : un état connu repose sur un battement lu,\net un état inconnu n'en affiche aucun. ``state_since_utc`` et ``instance_id`` restent absents jusqu'à la migration\nqui les ajoute à ``tia.service_states``.",
+      "properties": {
+        "instance_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Instance Id"
+        },
+        "last_beat_utc": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Beat Utc"
+        },
+        "service": {
+          "enum": [
+            "tia_agent",
+            "tia_control",
+            "tia_exec",
+            "tia_lab",
+            "tia_models",
+            "tia_ops",
+            "tia_sources",
+            "tia_strategy"
+          ],
+          "title": "Service",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/ServiceState"
+        },
+        "state_since_utc": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State Since Utc"
+        }
+      },
+      "required": [
+        "service",
+        "state",
+        "last_beat_utc"
+      ],
+      "title": "ServiceHealth",
+      "type": "object"
+    },
+    "ServiceState": {
+      "description": "État d'un service vu par l'exploitation (jalon 1.9). Un service dont rien n'est démontré est ``UNKNOWN``.",
+      "enum": [
+        "STARTING",
+        "OK",
+        "DEGRADED",
+        "STOPPED",
+        "UNKNOWN"
+      ],
+      "title": "ServiceState",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "État de tous les services suivis, un par service, dans l'ordre de ``OPS_SERVICES``.\n\n``clock_check`` vaut ``UNQUALIFIED`` par défaut : l'âge d'un battement compare l'horloge de l'hôte à un instant\nécrit par la base ; tant que D3 n'a pas qualifié ces horloges, un état dérivé d'un âge n'est pas fiable, et\nl'interface affiche « horloge non qualifiée ». Seul un réglage explicite, après D3, donne ``ACTIVE``.",
+  "properties": {
+    "clock_check": {
+      "$ref": "#/$defs/ClockCheck",
+      "default": "UNQUALIFIED"
+    },
+    "degraded_after_seconds": {
+      "exclusiveMinimum": 0,
+      "maximum": 86400,
+      "title": "Degraded After Seconds",
+      "type": "integer"
+    },
+    "generated_at_utc": {
+      "format": "date-time",
+      "title": "Generated At Utc",
+      "type": "string"
+    },
+    "services": {
+      "items": {
+        "$ref": "#/$defs/ServiceHealth"
+      },
+      "title": "Services",
+      "type": "array"
+    },
+    "stopped_after_seconds": {
+      "exclusiveMinimum": 0,
+      "maximum": 86400,
+      "title": "Stopped After Seconds",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "generated_at_utc",
+    "degraded_after_seconds",
+    "stopped_after_seconds",
+    "services"
+  ],
+  "title": "OpsHealthReport",
+  "type": "object"
+}

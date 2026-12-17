@@ -67,7 +67,7 @@ from .providers.base import (
     prepare_call,
 )
 from .schemas import OutputSchemaRegistry, OutputValidationError
-from .sinks import CallSink, CostSink, ResponseArchive
+from .sinks import CallSink, CostSink, ProviderRefSink, ResponseArchive
 from .spend_authorization import SpendGate
 from .tariffs import TariffSheet
 
@@ -171,6 +171,7 @@ class ModelGateway:
         settings: GatewaySettings | None = None,
         tariffs: TariffSheet | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        provider_ref_sink: ProviderRefSink | None = None,
     ) -> None:
         self._settings = settings or GatewaySettings()
         if self._settings.require_durable_ledger and not ledger.durable:
@@ -194,6 +195,7 @@ class ModelGateway:
         self._calls = call_sink
         self._costs = cost_sink
         self._archive = archive
+        self._provider_refs = provider_ref_sink
         self._per_request_max = per_request_max_usd
         self._spend_gate = spend_gate  # ADR 0041 : relu avant chaque réservation payante, sans mémoire
         self._sleep = sleep
@@ -573,9 +575,19 @@ class ModelGateway:
             result=result,
         )
         self._calls.record_call(record)
+        self._link_provider_ref(call_id, result, error)
         if cost > 0:
             self._costs.record_cost(self._cost_entry(ctx.request, entry, record))
         return _Attempt(record=record, result=result, error=error)
+
+    def _link_provider_ref(self, call_id: UUID, result: ProviderResult | None, error: ProviderError | None) -> None:
+        """Range l'identifiant de requête du fournisseur, s'il en a rendu un, à part du journal des appels. Une valeur
+        qui contient une clé détenue ou un motif de clé n'est jamais gardée."""
+        if self._provider_refs is None:
+            return
+        ref = result.provider_request_id if result is not None else error.provider_request_id if error else None
+        if ref is not None and not self._held_guard.flags(ref):
+            self._provider_refs.record_ref(call_id, ref)
 
     # --- journal et coûts -------------------------------------------------------------------------------------------
 
