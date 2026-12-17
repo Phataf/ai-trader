@@ -1,13 +1,17 @@
 //+------------------------------------------------------------------+
-//| TraderIA guardian - self test of the protocol and of the lock    |
-//| rule inside the real MQL5 runtime. It sends no request, reads no |
+//| TraderIA guardian - self test of the protocol, of the lock rule  |
+//| and of the exclusivity lease rule inside the real MQL5 runtime.  |
+//| It sends no request, touches no terminal variable, reads no      |
 //| account data and writes no file. Result: "self test" lines in    |
-//| the Experts journal.                                             |
+//| the Experts journal. The lease cases are those of                |
+//| tests/guardian_lease_support.py (tests/unit/test_mql5_guardian_  |
+//| p1_p2.py checks them against it).                                |
 //+------------------------------------------------------------------+
 #property copyright "TraderIA"
 
 #include <TraderIA/Protocol.mqh>
 #include <TraderIA/LockRule.mqh>
+#include <TraderIA/LeaseRule.mqh>
 
 int g_checks=0;
 int g_failures=0;
@@ -139,12 +143,37 @@ void TestLockRule()
    Check(Pass(doubtful,false,none,2,110,LEVEL_NONE,110)==LOCK_KEPT && doubtful.Level()==LEVEL_CLOSE,"unreadable file: memory stands");
   }
 
+void TestLeaseRule()
+  {
+   long largest=LeaseWord(LEASE_TOKEN_LIMIT-1,LEASE_EXPIRY_SPAN-1);
+   Check(LeaseToken(largest)==LEASE_TOKEN_LIMIT-1 && LeaseExpiry(largest)==LEASE_EXPIRY_SPAN-1,"lease word packing");
+   Check((long)(double)largest==largest,"lease word exact in a double");
+   Check(!LeaseValid(0) && !LeaseValid(-1) && !LeaseValid(5) && LeaseValid(LeaseWord(1,0)),"lease word validity");
+
+   Check(LeaseAction(LEASE_WAITING,1,0,0,100)==LEASE_ACQUIRE,"free: acquired");
+   Check(LeaseAction(LEASE_WAITING,2,0,LeaseWord(1,110),100)==LEASE_REFUSE,"held by another: refused");
+   Check(LeaseAction(LEASE_WAITING,2,0,LeaseWord(1,110),109)==LEASE_REFUSE,"one second before the expiry: refused");
+   Check(LeaseAction(LEASE_WAITING,2,0,LeaseWord(1,110),110)==LEASE_ACQUIRE,"expired: taken over");
+   Check(LeaseAction(LEASE_WAITING,1,0,LeaseWord(1,110),100)==LEASE_ACQUIRE,"its own token: taken back");
+   Check(LeaseAction(LEASE_WAITING,2,0,-1,1000000)==LEASE_REFUSE,"unknown value: never taken");
+   Check(LeaseAction(LEASE_WAITING,2,0,5,1000000)==LEASE_REFUSE,"token zero: never taken");
+   Check(LeaseAction(LEASE_OWNER,1,LeaseWord(1,110),LeaseWord(1,110),105)==LEASE_RENEW,"own word: renewed");
+   Check(LeaseAction(LEASE_OWNER,1,LeaseWord(1,110),LeaseWord(1,110),500)==LEASE_RENEW,"late but untouched: renewed");
+   Check(LeaseAction(LEASE_OWNER,1,LeaseWord(1,110),LeaseWord(2,140),130)==LEASE_LOSE,"taken over: lost");
+   Check(LeaseAction(LEASE_OWNER,1,LeaseWord(1,110),0,105)==LEASE_LOSE,"freed by another: lost");
+   Check(LeaseAction(LEASE_OWNER,1,LeaseWord(1,110),-1,105)==LEASE_LOSE,"overwritten with an unknown value: lost");
+   Check(LeaseAction(LEASE_OWNER,1,LeaseWord(1,110),LeaseWord(1,120),105)==LEASE_LOSE,"another word: lost");
+   Check(LeaseAction(LEASE_LOST,1,LeaseWord(1,110),0,200)==LEASE_STAY_LOST,"lost for good, even when free");
+   Check(LeaseAction(LEASE_LOST,1,LeaseWord(1,110),LeaseWord(1,110),105)==LEASE_STAY_LOST,"lost for good, own word");
+  }
+
 void OnStart()
   {
    TestJson();
    TestTime();
    TestHash();
    TestLockRule();
+   TestLeaseRule();
    Print("self test: ",IntegerToString(g_checks)," checks, ",IntegerToString(g_failures)," failed");
   }
 //+------------------------------------------------------------------+

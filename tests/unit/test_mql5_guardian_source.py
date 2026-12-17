@@ -24,8 +24,10 @@ MQL5 = REPO / "mql5"
 EXPERT = MQL5 / "Experts" / "TraderIA" / "Guardian.mq5"
 PROTOCOL = MQL5 / "Include" / "TraderIA" / "Protocol.mqh"
 LOCK_RULE = MQL5 / "Include" / "TraderIA" / "LockRule.mqh"
+LEASE_RULE = MQL5 / "Include" / "TraderIA" / "LeaseRule.mqh"  # exclusivité par identité de compte (E4, P2)
 SELF_TEST = MQL5 / "Scripts" / "TraderIA" / "GuardianSelfTest.mq5"
-SOURCES = (EXPERT, PROTOCOL, LOCK_RULE, SELF_TEST)
+SOURCES = (EXPERT, PROTOCOL, LOCK_RULE, LEASE_RULE, SELF_TEST)
+INCLUDES = {"<TraderIA/Protocol.mqh>", "<TraderIA/LockRule.mqh>", "<TraderIA/LeaseRule.mqh>"}
 
 
 def code(path: Path) -> str:
@@ -51,12 +53,12 @@ def test_no_network_no_dll_no_other_program(path: Path) -> None:
         r"#import|#resource|WebRequest|Socket\w+|SendMail|SendFTP|SendNotification|Database\w+|\.ex5|\.dll|CTrade"
     )
     assert re.findall(forbidden, code(path)) == []
-    assert set(re.findall(r"#include\s+(\S+)", code(path))) <= {"<TraderIA/Protocol.mqh>", "<TraderIA/LockRule.mqh>"}
+    assert set(re.findall(r"#include\s+(\S+)", code(path))) <= INCLUDES
 
 
 def test_only_the_expert_can_send_and_only_from_one_place() -> None:
     sending = re.compile(r"\bOrderSend\w*\s*\(|\bMqlTradeRequest\b")
-    for path in (PROTOCOL, LOCK_RULE, SELF_TEST):
+    for path in (PROTOCOL, LOCK_RULE, LEASE_RULE, SELF_TEST):
         assert not sending.search(code(path)), path.name
     assert len(re.findall(r"\bOrderSend\w*\s*\(", code(EXPERT))) == 1
     assert "OrderSend(request,result)" in function("SendOnce")
