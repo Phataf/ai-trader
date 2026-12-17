@@ -295,12 +295,22 @@ def test_after_a_restart_the_open_remainder_still_settles_only_when_closed() -> 
     assert world.sends == 1
 
 
+def caught_after_execution() -> World:
+    """Mort du processus pendant l'appel, après l'exécution chez le courtier : le premier point d'arrêt qui laisse
+    ``SENDING`` au journal et la demande exécutée."""
+    for crash_at in range(1, 30):
+        world = World(entry(), Answer.LOST_EXECUTED)
+        world.restart(crash_at=crash_at)
+        with pytest.raises(CrashError):
+            dispatcher(world).dispatch(world.command)
+        if world.current is S.SENDING and world.executed:
+            return world
+    raise AssertionError("aucun point d'arrêt après l'exécution")
+
+
 def test_a_command_caught_while_sending_reopens_as_unknown_after_the_restart() -> None:
-    world = World(entry(), Answer.LOST_EXECUTED)
-    world.restart(crash_at=7)  # mort pendant l'appel, après l'exécution
-    with pytest.raises(CrashError):
-        dispatcher(world).dispatch(world.command)
-    assert world.current is S.SENDING
+    world = caught_after_execution()
+    assert world.current is S.SENDING and world.executed and world.sends == 1
     world.restart()
     assert dispatcher(world).recover(world.command.command_id) is S.UNKNOWN
     journal = JournalKeeps()
