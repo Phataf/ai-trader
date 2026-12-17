@@ -41,11 +41,20 @@ Part du connecteur et réserve des sorties (amendement de l'ADR 0024, D4 accord�
 - une requête est ordinaire si l'appelant ne dit rien. Seul ``is_exit_request`` dit qu'une demande de trading est une
   sortie : un REMOVE, ou un DEAL qui ferme ou réduit la position désignée.
 
+Lectures d'une sortie (D4 : « fermeture, réduction, annulation d'un ordre en attente et arrêt d'urgence, avec leurs
+lectures ») : seule une commande de gestion signée qui déclare une sortie (``declares_exit`` : CLOSE, PARTIAL_CLOSE,
+CANCEL_PENDING) ouvre la réserve à ses propres lectures, dans le bloc ``Mt5Broker.exit_reads`` : vérification du compte,
+positions, ordres, caractéristiques du symbole, réconciliation de cette commande. La signature est vérifiée localement,
+sans requête, avant l'ouverture du bloc. Aucune méthode de lecture n'accepte de drapeau de sortie. L'envoi reste jugé
+par ``is_exit_request`` sur la position relue : une commande qui déclare une sortie sans en être une (position
+disparue, retournée) a pris ses lectures dans la réserve, et son envoi est ordinaire ou refusé à la préparation.
+
 Limites connues (D4 (i)) : un stop resserré (SLTP) prend la part ordinaire ; il garde la priorité d'une réduction du
 risque dans l'ordonnanceur. Texte de D4 : « Resserrer un stop : Ordinaire (proposé) », car un stop suiveur viderait la
-réserve (``docs/reports/2026-12-14-projet-amendement-adr-0024.md``). Seules les lectures du chemin d'envoi d'une sortie
-(liaison vérifiée avant ``order_send``) prennent la réserve : les lectures qui précèdent une fermeture (réconciliation,
-positions) restent ordinaires.
+réserve (``docs/reports/2026-12-14-projet-amendement-adr-0024.md``). Une réconciliation générale, sans commande de
+sortie, reste ordinaire. Pendant le blocage D4-bis, le comportement est celui décrit plus haut, inchangé : une sortie
+passe dans la seule réserve de sa catégorie, et une catégorie sans réserve (ORDER_CHECK, PRICE_POLL, HISTORY) reste
+bloquée, sorties comprises ; le dernier prix (PRICE_POLL) qu'une fermeture relit attend donc la fin du blocage.
 """
 
 from __future__ import annotations
@@ -58,7 +67,8 @@ from datetime import datetime, timedelta
 from typing import Final, Protocol
 
 from traderia.core.contracts.compliance import RateLimitPolicy, TokenBucket
-from traderia.core.contracts.enums import RequestCategory
+from traderia.core.contracts.enums import ManagementAction, RequestCategory
+from traderia.core.contracts.orders import ManagementCommand, OrderCommand
 from traderia.core.ports import BrokerDisconnectedError, BrokerPosition, BrokerRequest, TradeAction
 
 MINUTE_SECONDS: Final = 60.0
@@ -116,6 +126,18 @@ class ExitReserve:
     def __post_init__(self) -> None:
         if self.burst < 0 or self.per_minute < 1:
             raise ValueError("réserve des sorties : rafale négative ou part par minute nulle")
+
+
+EXIT_ACTIONS: Final = frozenset(
+    {ManagementAction.CLOSE, ManagementAction.PARTIAL_CLOSE, ManagementAction.CANCEL_PENDING}
+)
+
+
+def declares_exit(command: OrderCommand | ManagementCommand) -> bool:
+    """Vrai si la commande déclare une sortie (D4) : une fermeture, une réduction ou une annulation. Condition
+    nécessaire de ``is_exit_request``, lisible avant toute lecture : elle ouvre la réserve aux lectures de la sortie.
+    Une entrée et un stop resserré ne déclarent jamais de sortie. Ne vérifie pas la signature."""
+    return isinstance(command, ManagementCommand) and command.action in EXIT_ACTIONS
 
 
 def is_exit_request(request: BrokerRequest, position: BrokerPosition | None) -> bool:
