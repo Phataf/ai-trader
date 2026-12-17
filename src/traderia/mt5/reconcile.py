@@ -316,7 +316,9 @@ def reconcile(port: TradeHistoryReader, query: ReconcileQuery) -> ReconcileResul
 # la réduction du risque reste permise. Rien n'est jamais renvoyé : une nouvelle tentative est une nouvelle décision,
 # sous un nouvel identifiant, après clôture.
 #
-# - FILLED, PARTIALLY_FILLED, PENDING, NOT_EXECUTED (candidat CONFIRMÉ, sans conflit) : clôture automatique ;
+# - FILLED, PENDING, NOT_EXECUTED (candidat CONFIRMÉ, sans conflit) : clôture automatique ;
+# - PARTIALLY_FILLED : clôture seulement si le résultat est ``final`` (reliquat clos chez le courtier). Un reliquat
+#   encore ouvert garde l'entrée ouverte et bloquante ; on relit plus tard, rien n'est renvoyé (ADR 0045) ;
 # - INCOMPLETE, NO_TRACE : reste ouverte, relire plus tard ; une absence de trace ne prouve jamais une absence
 #   d'exécution, aucun délai ne la transforme en « non transmis » ;
 # - PROBABLE, AMBIGUOUS : reste ouverte et attend une décision humaine explicite (``OwnerResolution``), auditée, qui
@@ -332,6 +334,14 @@ SETTLING_STATUSES: Final = frozenset(
     }
 )
 OWNER_STATUSES: Final = frozenset({ReconcileStatus.PROBABLE, ReconcileStatus.AMBIGUOUS})
+
+
+def settles(result: ReconcileResult) -> bool:
+    """La réconciliation établit-elle un état sûr qui sort la commande du registre ? Une exécution partielle seulement
+    si elle est définitive (ADR 0045) ; la passerelle suit la même règle (``dispatch.settled_status``)."""
+    if result.status is ReconcileStatus.PARTIALLY_FILLED:
+        return result.final
+    return result.status in SETTLING_STATUSES
 
 
 class OutstandingError(RuntimeError):
@@ -414,7 +424,7 @@ class OutstandingBook:
         entry = self._require(command_id)
         if result.query != entry.query:
             raise OutstandingError("réconciliation d'une autre requête que celle de la commande")
-        settled = result.status in SETTLING_STATUSES
+        settled = settles(result)
         payload = {"status": result.status.value, "reasons": list(result.reasons)}
         if settled:
             del self._open[command_id]

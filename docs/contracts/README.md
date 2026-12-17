@@ -73,11 +73,16 @@ retirer.
 ```
 PENDING --(vérifications passerelle)--> SENDING --(order_send)--> SENT | FILLED | PARTIALLY_FILLED | REJECTED
 PENDING --(échéance, arrêt d'urgence, signature invalide)--> EXPIRED | CANCELLED | REJECTED
-SENDING --(coupure, délai, redémarrage)--> UNKNOWN --(réconciliation)--> FILLED | SENT | FAILED
+SENDING --(coupure, délai, redémarrage)--> UNKNOWN --(réconciliation)--> FILLED | SENT | FAILED | PARTIALLY_FILLED
 ```
 
 `SENDING` est validé en base avant l'appel au terminal. `UNKNOWN` n'est jamais renvoyé automatiquement. Un
 `command_id` ne produit jamais plus d'un ordre au courtier.
+
+`PARTIALLY_FILLED` est définitif : exécution partielle, reliquat clos chez le courtier. Depuis `UNKNOWN`, il ne
+s'atteint que par la réconciliation, sur un résultat définitif. Un reliquat encore ouvert laisse la commande `UNKNOWN`
+et son entrée au registre des issues inconnues, qui bloque les entrées jusqu'à sa clôture ; rien n'est renvoyé
+(ADR 0045).
 
 ### Journal des transactions (C2)
 
