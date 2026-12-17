@@ -19,7 +19,16 @@ from traderia.core.contracts.enums import KillSwitchLevel, KillSwitchOrigin, Ser
 TELEGRAM_TEXT_LIMIT: Final = 4096
 """Longueur maximale d'un message Telegram (API Bot, ``sendMessage``)."""
 
-SERVICE_NAME_PATTERN: Final = re.compile(r"^[a-z][a-z0-9-]{1,39}$")
+SERVICE_NAME_PATTERN: Final = re.compile(r"^[a-z][a-z0-9_-]{1,39}$")
+"""Nom court de service : comptes de service PostgreSQL (``tia_exec``) compris.
+
+Le souligné est sans danger parce que tout message part en **texte brut** : aucun ``parse_mode`` (Markdown ou HTML)
+n'est jamais passé à l'API d'envoi, si bien qu'aucun caractère n'est interprété comme un balisage. Ajouter un
+``parse_mode`` est interdit : il rendrait ces caractères actifs ; un test vérifie que l'appel d'envoi n'en passe aucun
+(``tests/unit/test_notify_plain_text.py``)."""
+
+CLOCK_UNQUALIFIED_MARK: Final = "(horloge non qualifiée)"
+"""Marque fixe d'un état fondé sur l'âge d'un battement quand les horloges ne sont pas qualifiées (D3)."""
 
 
 class NotificationKind(StrEnum):
@@ -63,6 +72,7 @@ class Notification:
     state: ServiceState | None = None
     level: KillSwitchLevel | None = None
     origin: KillSwitchOrigin | None = None
+    clock_unqualified: bool = False
 
     def __post_init__(self) -> None:
         offset = self.occurred_at.utcoffset()
@@ -81,7 +91,13 @@ class Notification:
 
     def _check_kill_switch(self) -> None:
         expected = _LEVEL_OF[self.kind]
-        if self.level is not expected or self.origin is None or self.service is not None or self.state is not None:
+        if (
+            self.level is not expected
+            or self.origin is None
+            or self.service is not None
+            or self.state is not None
+            or self.clock_unqualified
+        ):
             raise ValueError(f"notification {self.kind.value} : niveau {expected.value} et origine seulement")
 
     @property
@@ -98,8 +114,10 @@ def _present[T](value: T | None) -> T:
     return value
 
 
-def state_changed(service: str, state: ServiceState, at: datetime) -> Notification:
-    return Notification(kind=NotificationKind.STATE, occurred_at=at, service=service, state=state)
+def state_changed(service: str, state: ServiceState, at: datetime, *, clock_unqualified: bool = False) -> Notification:
+    return Notification(
+        kind=NotificationKind.STATE, occurred_at=at, service=service, state=state, clock_unqualified=clock_unqualified
+    )
 
 
 def entries_paused(origin: KillSwitchOrigin, at: datetime) -> Notification:
@@ -121,7 +139,8 @@ def render(notification: Notification) -> str:
     n = notification
     if n.kind is NotificationKind.STATE:
         state = STATE_LABELS[_present(n.state)]
-        return f"Trader IA – état du service {_present(n.service)} : {state} ({_when(n.occurred_at)})."
+        mark = f" {CLOCK_UNQUALIFIED_MARK}" if n.clock_unqualified else ""
+        return f"Trader IA – état du service {_present(n.service)} : {state} ({_when(n.occurred_at)}){mark}."
     origin = ORIGIN_LABELS[_present(n.origin)]
     if n.kind is NotificationKind.PAUSE:
         return (
@@ -136,6 +155,7 @@ def render(notification: Notification) -> str:
 
 
 __all__ = [
+    "CLOCK_UNQUALIFIED_MARK",
     "ORIGIN_LABELS",
     "SERVICE_NAME_PATTERN",
     "STATE_LABELS",
