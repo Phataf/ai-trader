@@ -621,7 +621,7 @@ def test_call_journal_is_outside_the_environment_guard_and_server_stamped(db: Pg
         assert recorded.year > 2000  # imposé par le serveur
     with pytest.raises(DBAPIError):
         _call(models, "XM_REAL", NOW)
-    assert set(r.ENVIRONMENT_EXEMPT) == {"costs", "model_calls", "source_items"}
+    assert set(r.ENVIRONMENT_EXEMPT) == {"costs", "model_calls", "source_items", "durable_readings"}
 
 
 def test_costs_link_a_model_call_and_a_lab_experiment(db: PgTestDatabase) -> None:

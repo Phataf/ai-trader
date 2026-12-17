@@ -310,6 +310,11 @@ ENVIRONMENT_EXEMPT: Final[Mapping[str, str]] = {
         "contenu externe, jamais une observation XM (refusé par contrat et par contrainte) ; garde propre à la table "
         "(0011) : SIMULATED refusé dans une base OPERATIONAL"
     ),
+    "durable_readings": (
+        "journal durable des lectures (D6, migration à numéro provisoire) : la garde de la 0003 lit ``payload``, "
+        "colonne que la table n'a pas ; garde propre à la table, déclencheur ``durable_readings_environment`` : une "
+        "base OPERATIONAL n'accepte que XM_DEMO, une base SIMULATION que SIMULATED, XM_REAL refusé par contrainte"
+    ),
 }
 
 MODEL_LEASE_STALE_SECONDS: Final = 30  # un bail sans battement depuis 30 s peut être repris
@@ -586,3 +591,80 @@ UI_IDENTITY_TABLES: Final[tuple[str, ...]] = (
     "management_commands",
     "symbol_specs",
 )
+
+# --- journal durable des lectures (migration à numéro provisoire, rang 3, chantier 1 ; blocage durable v2.1, D6) ---
+# Constantes propres à cette migration (les précédentes restent figées). Aucun service n'écrit directement : le
+# connecteur publie par ``publish_durable_reading`` (numéro sous le verrou du compte, sans trou), le contrôle réclame le
+# compte et écrit son traitement tout ou rien par ``commit_durable_reading``, les opérations font le ménage par
+# ``purge_durable_readings``. Les blocages et les lectures gardées sont en ajout seul pour tous ; aucune fonction ne
+# lève un blocage (D6 : levée d'``EVIDENCE_MISSING`` non accordée).
+READINGS_TABLES: Final[tuple[str, ...]] = (
+    "durable_reading_accounts",
+    "durable_readings",
+    "durable_reading_keep",
+    "durable_blocks",
+)
+READINGS_READERS: Final[tuple[str, ...]] = ("tia_control", "tia_ops")
+READINGS_TABLE_GRANTS: Final[Mapping[str, Mapping[str, tuple[str, ...]]]] = {
+    table: {"SELECT": READINGS_READERS} for table in READINGS_TABLES
+}
+READINGS_FUNCTION_GRANTS: Final[Mapping[str, tuple[str, ...]]] = {
+    "publish_durable_reading(text, text, text, timestamptz, timestamptz, integer, integer, integer, jsonb)": (
+        "tia_exec",
+    ),
+    "claim_durable_controller(text, uuid)": ("tia_control",),
+    "commit_durable_reading(text, uuid, bigint, jsonb, jsonb, bigint[])": ("tia_control",),
+    "purge_durable_readings(text)": ("tia_ops",),
+}
+READINGS_FUNCTIONS: Final[tuple[str, ...]] = (
+    "publish_durable_reading",
+    "claim_durable_controller",
+    "commit_durable_reading",
+    "purge_durable_readings",
+    "durable_readings_append_only",
+    "durable_readings_environment",
+)
+READINGS_MAX_UNPROCESSED_HOURS: Final = 24  # égal à control.durable.readings.MAX_UNPROCESSED_AGE (test)
+READINGS_IDENTITY_KEYS: Final[tuple[str, ...]] = ("login", "server", "expected_login", "expected_server")
+# Confidentialité des cinq tables d'identité (V17-g, accordée le 2026-12-15 ; conception
+# ``docs/ui/conception-confidentialite-comptes.md`` v2). Seuls ces deux rôles les lisent à la tête ; ``select_roles``
+# reste figée, car les migrations précédentes la lisent. ``tia_ui`` ne lit que ``account_snapshot_latest`` (0012) ;
+# ``tia_models``, ``tia_sources`` et ``PUBLIC`` n'ont jamais eu ce droit et ne l'ont toujours pas.
+IDENTITY_READERS: Final[tuple[str, ...]] = ("tia_control", "tia_exec")
+# Rôles dont la migration retire la lecture (table et colonnes) ; la descente la leur rend, là où ``select_roles`` la
+# leur donnait. Tout autre accès (``PUBLIC``, appartenance, autre rôle) n'est jamais nettoyé en silence : la garde le
+# signale et annule la migration.
+IDENTITY_REVOKED_ROLES: Final[tuple[str, ...]] = ("tia_strategy", "tia_agent", "tia_ops", "tia_lab")
+
+# --- registre des autorisations de dépense d'IA (migration provisoire, chantier 3 ; ADR 0041 révisée, étape N7-2) ----
+# Constantes propres à cette migration (les précédentes restent figées). DDL annoncée à la coordination et acceptée le
+# 2026-12-15 pour des bases jetables et la CI seulement ; le propriétaire la voit avant toute PR.
+SPEND_TABLES: Final[tuple[str, ...]] = ("deployment_identity", "ai_spend_register")  # ordre de création
+# Écriture par les fonctions seules, sous un rôle dédié (option B, avec l'interface de fonctions de l'option C ;
+# décision V17-k du propriétaire, 2026-12-15). Ce n'est pas un service : il n'entre pas dans ``ALL_SERVICE_ROLES`` et
+# la CLI ne lui donne aucun mot de passe. Créé sans connexion ; le propriétaire l'ouvre le temps d'une inscription,
+# puis le referme.
+# Il ne détient aucun droit hors du registre : ni plafonds de budget, ni coupe-circuit, ni décisions, ni coûts (test).
+# ``tia_ops``, qui écrit les plafonds de budget, n'a plus aucun droit sur le registre.
+SPEND_WRITER: Final = "tia_spend_admin"
+SPEND_WRITER_ATTRIBUTES: Final = "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
+# Lecture : la passerelle vérifie avant chaque appel payant ; le rôle d'écriture publie le témoin hors de PostgreSQL.
+SPEND_READERS: Final[tuple[str, ...]] = (MODEL_SERVICE_ROLE, SPEND_WRITER)
+SPEND_FUNCTION_GRANTS: Final[Mapping[str, tuple[str, ...]]] = {
+    "ai_spend_create_identity(uuid)": (SPEND_WRITER,),
+    "ai_spend_inscribe(text, text, uuid, bytea, timestamptz, uuid, integer, timestamptz, timestamptz, uuid, text)": (
+        SPEND_WRITER,
+    ),
+}
+# Réservation sous le montant signé (décision V17-k) : la passerelle seule ; elle borne, dans la même transaction et
+# sous les mêmes verrous que ``reserve_model_budget``, l'engagé du jour par le montant quotidien et par l'enveloppe.
+SPEND_BOUND_FUNCTION_GRANTS: Final[Mapping[str, tuple[str, ...]]] = {
+    "reserve_model_budget_signed(text, uuid, bigint, uuid, uuid, uuid, text[], numeric, timestamptz, numeric, "
+    "numeric, text[])": (MODEL_SERVICE_ROLE,),
+}
+SPEND_ENVELOPE_MAX_ROLES: Final = 8  # rôles d'une enveloppe signée (au plus tous les rôles de ModelRole)
+SPEND_FUNCTION_SEARCH_PATH: Final = "pg_catalog, tia, pg_temp"
+SPEND_RAW_MAX_BYTES: Final = 16_384  # document signé, sans secret
+SPEND_FIRST_VALIDITY_DAYS: Final = 7  # égal à models_gateway.spend_register.FIRST_VALIDITY (test)
+SPEND_MAX_VALIDITY_DAYS: Final = 30  # égal à models_gateway.spend_authorization.MAX_VALIDITY (test)
+SPEND_KEY_RE: Final = r"^(aispend|owner)-[a-z0-9-]{2,36}$"

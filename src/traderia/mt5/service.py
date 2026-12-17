@@ -28,11 +28,14 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Final
 from uuid import UUID
 
+from traderia.control.keys import HmacKeyRing
 from traderia.core.contracts.enums import XM_ORIGINS, RequestCategory
+from traderia.core.contracts.orders import ManagementCommand, OrderCommand
 from traderia.core.ports import BrokerDisconnectedError, Clock
 from traderia.core.provenance import (
     EnvironmentKind,
@@ -175,6 +178,7 @@ class ConnectorService:
         *,
         symbol: str | None = None,
         command_kind: CommandKind | None = None,
+        for_exit: bool = False,
     ) -> Future[T]:
         def job() -> T:
             try:
@@ -182,7 +186,9 @@ class ConnectorService:
             finally:
                 self._sync_receipts()  # une session perdue pendant le travail ferme aussitôt ses reçus
 
-        return self._scheduler.submit(priority, category, job, symbol=symbol, command_kind=command_kind)
+        return self._scheduler.submit(
+            priority, category, job, symbol=symbol, command_kind=command_kind, for_exit=for_exit
+        )
 
     # --------------------------------------------------------------------------------------------- travaux
 
@@ -234,10 +240,14 @@ class ConnectorService:
 
         return self._submit(priority, category, job, symbol=symbol)
 
-    def command[T](self, category: RequestCategory, kind: CommandKind, fn: Callable[[Mt5Broker], T]) -> Future[T]:
+    def command[T](
+        self, category: RequestCategory, kind: CommandKind, fn: Callable[[Mt5Broker], T], *, for_exit: bool = False
+    ) -> Future[T]:
         """Travail de commande (``check``, ``send``). Tant qu'une réconciliation est due, une commande qui augmente le
         risque est refusée (rien n'est transmis) ; une commande qui le réduit (fermeture, annulation, stop resserré)
-        reste permise : une anomalie ne désactive jamais la réduction sûre du risque."""
+        reste permise : une anomalie ne désactive jamais la réduction sûre du risque. ``for_exit`` : sortie au sens de
+        ``rate_limit.is_exit_request`` sur la demande signée (réserve des sorties, D4) ; ``fn`` passe alors la
+        position relue à ``prepare_send(..., closing=...)``."""
 
         def job() -> T:
             self._ready()
@@ -250,7 +260,7 @@ class ConnectorService:
                     )
             return fn(self._broker)
 
-        return self._submit(CallPriority.COMMAND, category, job, command_kind=kind)
+        return self._submit(CallPriority.COMMAND, category, job, command_kind=kind, for_exit=for_exit)
 
     def reconciliation[T](self, fn: Callable[[Mt5Broker], T]) -> Future[T]:
         """Travail de réconciliation (juste sous les commandes) ; la levée de l'exigence reste explicite."""
@@ -281,12 +291,25 @@ class ConnectorService:
             lambda: self._outstanding.open(command_id, query, opened_at=self._clock.now(), stop_move_of=stop_move_of),
         )
 
-    def reconcile_outstanding(self, command_id: UUID, query: ReconcileQuery) -> Future[ReconcileResult]:
-        """Relit l'historique et consigne le résultat : clôture seulement sur un état sûr et confirmé."""
+    def reconcile_outstanding(
+        self,
+        command_id: UUID,
+        query: ReconcileQuery,
+        *,
+        exit_of: OrderCommand | ManagementCommand | None = None,
+        keyring: HmacKeyRing | None = None,
+    ) -> Future[ReconcileResult]:
+        """Relit l'historique et consigne le résultat : clôture seulement sur un état sûr et confirmé. ``exit_of`` :
+        la commande signée réconciliée, avec ``keyring`` ; ses lectures prennent la réserve des sorties si elle en est
+        une (``Mt5Broker.exit_reads``, D4). Sans elle, la réconciliation est ordinaire."""
+        if (exit_of is None) != (keyring is None):
+            raise ValueError("la commande réconciliée et son trousseau se donnent ensemble")
 
         def job() -> ReconcileResult:
             self._ready()
-            result = reconcile(self._broker, query)
+            scope = nullcontext() if exit_of is None or keyring is None else self._broker.exit_reads(exit_of, keyring)
+            with scope:
+                result = reconcile(self._broker, query)
             self._outstanding.record(command_id, result)
             return result
 

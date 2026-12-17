@@ -37,6 +37,7 @@ from traderia.core.contracts import (
     Side,
     StrategyHorizon,
     StrategyRef,
+    Tick,
     TradeIntent,
     TradingMode,
     ValidationStatus,
@@ -79,6 +80,24 @@ class MarketReader(Protocol):
 
     def bars(self, symbol: str, timeframe: Timeframe, count: int | None = None) -> tuple[Bar, ...]: ...
 
+    def quote(self, symbol: str) -> Tick | None:
+        """Cotation exécutable du symbole à ``now`` (demande pour un achat, offre pour une vente), ou rien. Live et
+        courtier factice : le dernier tick ; backtest : la dernière barre close et le spread du scénario, jamais un
+        prix postérieur à ``now`` (la vue du backtest lève ``LookAheadError`` sinon).
+
+        Une stratégie ancrée sur l'exécution refuse une cotation antérieure à ``now`` et accepte celle datée de
+        ``now`` ou après. En direct, l'appelant décide donc au premier tick reçu à la clôture ou après, en attendant
+        au plus ``quote_max_age_seconds`` ; sans tick dans ce délai, aucune entrée sur cette barre. Un appel à heure
+        fixe sans tick depuis la clôture n'entrerait pas, sans que rien ne le signale."""
+        ...
+
+
+Anchor = Literal["CLOSE", "EXECUTION"]
+"""Point de départ des distances d'une proposition. ``EXECUTION`` : la cotation exécutable lue à la décision, à
+laquelle l'ordre au marché s'exécute ; le rapport objectif/stop conçu est alors celui de l'entrée. ``CLOSE`` : la
+clôture de la barre (l'offre) ; un niveau absolu, comme la moyenne de mean-reversion, ne dépend ainsi d'aucune
+cotation."""
+
 
 class ExposureReader(Protocol):
     """Seule question qu'une stratégie pose au livre : ni prix d'entrée, ni volume, ni résultat."""
@@ -109,6 +128,7 @@ class Proposal:
     stop_distance: Decimal
     target_distance: Decimal
     rationale: str
+    anchor: Anchor = "CLOSE"
 
 
 def check_origin(origin: DataOrigin, bars: Iterable[Bar]) -> None:
@@ -300,20 +320,37 @@ class DeterministicStrategy(ABC):
                 if bars is None or bars[-1].open_time_utc + step != view.now:
                     continue
                 proposal = self.propose(view, symbol, bars)
-                intent = None if proposal is None else self._intent(view.now, step, symbol, bars, proposal)
+                intent = None if proposal is None else self._intent(view, step, symbol, bars, proposal)
                 if intent is not None:
                     intents.append(intent)
         return intents
 
+    def _anchor(self, view: MarketReader, symbol: str, bars: Sequence[Bar], proposal: Proposal) -> Decimal | None:
+        """Prix d'où partent les distances. Une cotation absente ou antérieure à la décision : aucune entrée."""
+        if proposal.anchor == "CLOSE":
+            return bars[-1].close
+        tick = view.quote(symbol)
+        if tick is None or tick.symbol != symbol or tick.time_utc < view.now:
+            return None
+        if self.context.data_origin is not DataOrigin.SIMULATED and tick.data_origin is not self.context.data_origin:
+            raise StrategyDataError(
+                f"intention {self.context.data_origin} demandée sur une cotation {tick.data_origin}"
+            )
+        return tick.ask if proposal.side is Side.BUY else tick.bid
+
     def _intent(
-        self, now: datetime, step: timedelta, symbol: str, bars: Sequence[Bar], proposal: Proposal
+        self, view: MarketReader, step: timedelta, symbol: str, bars: Sequence[Bar], proposal: Proposal
     ) -> TradeIntent | None:
-        close, quantum = bars[-1].close, price_quantum(bars)
+        now = view.now
+        anchor = self._anchor(view, symbol, bars, proposal)
+        if anchor is None:
+            return None
+        quantum = price_quantum(bars)
         sign = 1 if proposal.side is Side.BUY else -1
-        stop = (close - sign * proposal.stop_distance).quantize(quantum)
-        target = (close + sign * proposal.target_distance).quantize(quantum)
+        stop = (anchor - sign * proposal.stop_distance).quantize(quantum)
+        target = (anchor + sign * proposal.target_distance).quantize(quantum)
         # Distance nulle ou négative, aussi après arrondi : pas d'entrée plutôt qu'un niveau dégénéré.
-        if min(stop, target) <= 0 or sign * (close - stop) <= 0 or sign * (target - close) <= 0:
+        if min(stop, target) <= 0 or sign * (anchor - stop) <= 0 or sign * (target - anchor) <= 0:
             return None
         key = (self._ref.strategy_id, self._ref.strategy_version, self._ref.config_sha256, self._ref.artifact_sha256)
         where = (self.context.account_ref, self.context.mode.value, symbol, now.isoformat())

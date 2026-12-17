@@ -63,6 +63,7 @@ from .enums import (
     Approach,
     AssetClass,
     CalcMode,
+    ClockCheck,
     CommandStatus,
     ComplianceStatus,
     CycleEndReason,
@@ -88,6 +89,7 @@ from .enums import (
     ReportingFrequency,
     RequestCategory,
     RiskDecisionStatus,
+    ServiceState,
     Severity,
     Side,
     SizingBase,
@@ -144,6 +146,7 @@ from .models import (
     ToolSpec,
     cutoff_precedes,
 )
+from .ops import OpsHealthReport, ServiceHealth
 from .orders import (
     MAX_COMMAND_TTL,
     MAX_PENDING_LIFETIME,
@@ -277,6 +280,9 @@ DRAFT_V0: tuple[type[ContractModel], ...] = (
     FundamentalFact,
     PositioningReport,
     SentimentReading,
+    # Jalon 1.9 : exploitation (état des services), brouillons jusqu'à la migration de tia.service_states
+    ServiceHealth,
+    OpsHealthReport,
 )
 
 __all__ = [
@@ -314,6 +320,7 @@ __all__ = [
     "CampaignParticipant",
     "ChatMessage",
     "CheckResult",
+    "ClockCheck",
     "CommandStatus",
     "ComplianceDecision",
     "ComplianceStatus",
@@ -387,6 +394,7 @@ __all__ = [
     "ModelResponse",
     "ModelUse",
     "NormalizedProvenance",
+    "OpsHealthReport",
     "OrderCommand",
     "OrderType",
     "PortfolioReport",
@@ -410,6 +418,8 @@ __all__ = [
     "RiskLimits",
     "SentimentReading",
     "ServerClockSample",
+    "ServiceHealth",
+    "ServiceState",
     "Severity",
     "ShadowMandateResult",
     "Side",

@@ -37,7 +37,7 @@ jobs:
       - name: PostgreSQL de test (Linux)
         if: runner.os == 'Linux'
         run: |
-          docker run -d --name traderia-ci-pg -e POSTGRES_HOST_AUTH_METHOD=trust -e TZ=UTC -p 127.0.0.1:5432:5432             postgres:16.15@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657
+          docker run -d --name traderia-ci-pg -e POSTGRES_HOST_AUTH_METHOD=trust -e TZ=UTC -p 127.0.0.1:5432:5432             public.ecr.aws/docker/library/postgres:16.15@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657
           for i in $(seq 1 60); do docker exec traderia-ci-pg pg_isready -U postgres -h 127.0.0.1 && break; sleep 1; done
           docker exec traderia-ci-pg pg_isready -U postgres -h 127.0.0.1
           echo "TRADERIA_TEST_PG_CONTAINER=traderia-ci-pg" >> "$GITHUB_ENV"
@@ -81,7 +81,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16.15@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657
+        image: public.ecr.aws/docker/library/postgres:16.15@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657
         env:
           POSTGRES_HOST_AUTH_METHOD: trust
           TZ: UTC

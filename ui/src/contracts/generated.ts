@@ -1617,6 +1617,27 @@ export type Status5 =
 export type TemporalGuarantee1 = "LIVE" | "VERIFIED_CUTOFF" | "LOOKAHEAD_POSSIBLE" | "RECORDED";
 export type TemporalMode2 = "PROSPECTIVE" | "HISTORICAL_EVALUATION" | "RETROSPECTIVE_ANALYSIS" | "DECISION_REPLAY";
 export type ToolCalls1 = ToolCall[];
+/**
+ * Qualification des horloges qui fondent un âge (D3). ``UNQUALIFIED`` tant qu'un réglage explicite, après D3, ne
+ * dit pas ``ACTIVE`` : un état dérivé d'un âge n'est alors pas fiable.
+ */
+export type ClockCheck = "UNQUALIFIED" | "ACTIVE";
+export type DegradedAfterSeconds = number;
+export type GeneratedAtUtc = string;
+export type InstanceId = string | null;
+export type LastBeatUtc = string | null;
+export type Service =
+  "tia_agent" | "tia_control" | "tia_exec" | "tia_lab" | "tia_models" | "tia_ops" | "tia_sources" | "tia_strategy";
+/**
+ * État d'un service vu par l'exploitation (jalon 1.9). Un service dont rien n'est démontré est ``UNKNOWN``.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "ServiceState".
+ */
+export type ServiceState = "STARTING" | "OK" | "DEGRADED" | "STOPPED" | "UNKNOWN";
+export type StateSinceUtc = string | null;
+export type Services = ServiceHealth[];
+export type StoppedAfterSeconds = number;
 export type AccountRef14 = string;
 export type CommandId4 = string;
 export type Comment3 = string;
@@ -1727,18 +1748,23 @@ export type WindowStart = string;
 export type AccountsPerTerminal = 1;
 export type BucketsStartEmptyAfterRestart = true;
 export type DuplicateIntentWindowSeconds = number;
+export type Burst = number;
+export type PerMinute = number;
 export type ForbiddenPractices = string[];
 export type MaxTerminalsPerVps = number;
 export type MaxVps = number;
 export type ModificationMinIntervalSecondsPerPosition = number;
-export type Burst = number;
-export type PerMinute = number;
+export type Burst1 = number;
+export type PerMinute1 = number;
 export type PerSecond = number | string;
+export type PolicyVersion1 = 2;
 export type PricePollingMinIntervalSeconds = number;
 export type InitialSeconds = number;
 export type JitterFraction = number | string;
 export type MaxIn10Minutes = number;
 export type MaxSeconds = number;
+export type Connector = number;
+export type Guardian = number;
 export type AccountRef16 = string;
 export type Acknowledgement =
   "Je déverrouille moi-même le trading réel sur ce compte, à mes risques, dans la fenêtre indiquée.";
@@ -3096,6 +3122,14 @@ export type TradeId2 = string;
  */
 export type CyclePolicy1 = "FIXED" | "CAPITALISATION" | "SECURING";
 /**
+ * Qualification des horloges qui fondent un âge (D3). ``UNQUALIFIED`` tant qu'un réglage explicite, après D3, ne
+ * dit pas ``ACTIVE`` : un état dérivé d'un âge n'est alors pas fiable.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "ClockCheck".
+ */
+export type ClockCheck1 = "UNQUALIFIED" | "ACTIVE";
+/**
  * Catégories de requêtes au terminal soumises aux limites hiérarchiques (ADR 0024).
  *
  * This interface was referenced by `ContractIndex`'s JSON-Schema
@@ -3163,6 +3197,7 @@ export interface ContractIndex {
   ModelResponse?: ModelResponse;
   ModelUse?: ModelUse;
   NormalizedProvenance?: NormalizedProvenance;
+  OpsHealthReport?: OpsHealthReport;
   OrderCommand?: OrderCommand;
   PortfolioReport?: PortfolioReport;
   PositionState?: PositionState;
@@ -3180,6 +3215,7 @@ export interface ContractIndex {
   RiskLimits?: RiskLimits;
   SentimentReading?: SentimentReading;
   ServerClockSample?: ServerClockSample;
+  ServiceHealth?: ServiceHealth;
   ShadowMandateResult?: ShadowMandateResult;
   SignedEnvelope?: SignedEnvelope;
   SizingRules?: SizingRules1;
@@ -4816,6 +4852,44 @@ export interface ModelResponse {
   tool_calls?: ToolCalls1;
 }
 /**
+ * État de tous les services suivis, un par service, dans l'ordre de ``OPS_SERVICES``.
+ *
+ * ``clock_check`` vaut ``UNQUALIFIED`` par défaut : l'âge d'un battement compare l'horloge de l'hôte à un instant
+ * écrit par la base ; tant que D3 n'a pas qualifié ces horloges, un état dérivé d'un âge n'est pas fiable, et
+ * l'interface affiche « horloge non qualifiée ». Seul un réglage explicite, après D3, donne ``ACTIVE``.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "OpsHealthReport".
+ */
+export interface OpsHealthReport {
+  clock_check?: ClockCheck;
+  degraded_after_seconds: DegradedAfterSeconds;
+  generated_at_utc: GeneratedAtUtc;
+  services: Services;
+  stopped_after_seconds: StoppedAfterSeconds;
+}
+/**
+ * État d'un service.
+ *
+ * Pas de ``data_origin`` : ``DataOrigin`` est la provenance de toute donnée de marché, de tout trade et de tout
+ * résultat ; l'état d'un service n'est rien de cela, c'est une mesure d'exploitation. Aucune valeur nouvelle de
+ * ``DataOrigin`` n'est donc créée. Le texte libre ``detail`` de ``tia.service_states`` n'est jamais lu.
+ *
+ * ``last_beat_utc`` est absent si et seulement si l'état est ``UNKNOWN`` : un état connu repose sur un battement lu,
+ * et un état inconnu n'en affiche aucun. ``state_since_utc`` et ``instance_id`` restent absents jusqu'à la migration
+ * qui les ajoute à ``tia.service_states``.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "ServiceHealth".
+ */
+export interface ServiceHealth {
+  instance_id?: InstanceId;
+  last_beat_utc: LastBeatUtc;
+  service: Service;
+  state: ServiceState;
+  state_since_utc?: StateSinceUtc;
+}
+/**
  * Commande d'ouverture signée (HMAC) par le service de contrôle ; la passerelle vérifie la signature avant tout
  * envoi, avec la clé désignée par ``key_id``.
  *
@@ -4975,6 +5049,7 @@ export interface RateLimitPolicy {
   accounts_per_terminal?: AccountsPerTerminal;
   buckets_start_empty_after_restart?: BucketsStartEmptyAfterRestart;
   duplicate_intent_window_seconds?: DuplicateIntentWindowSeconds;
+  exit_reserves: ExitReserves;
   forbidden_practices: ForbiddenPractices;
   inter_account_opposite_positions: InterAccountOppositePositions;
   max_terminals_per_vps: MaxTerminalsPerVps;
@@ -4984,9 +5059,24 @@ export interface RateLimitPolicy {
   per_symbol?: CategoryLimits;
   per_terminal: CategoryLimits;
   per_vps: CategoryLimits;
+  policy_version: PolicyVersion1;
   price_polling_min_interval_seconds?: PricePollingMinIntervalSeconds;
   reconnect?: ReconnectPolicy;
+  sender_shares: SenderShares;
   system: CategoryLimits;
+}
+export interface ExitReserves {
+  [k: string]: ExitReserveShare;
+}
+/**
+ * Ce que les demandes ordinaires du connecteur laissent toujours aux sorties.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "ExitReserveShare".
+ */
+export interface ExitReserveShare {
+  burst: Burst;
+  per_minute: PerMinute;
 }
 export interface InterAccountOppositePositions {
   [k: string]: "warn" | "reject";
@@ -5005,8 +5095,8 @@ export interface CategoryLimits {
  * via the `definition` "TokenBucket".
  */
 export interface TokenBucket {
-  burst: Burst;
-  per_minute: PerMinute;
+  burst: Burst1;
+  per_minute: PerMinute1;
   per_second: PerSecond;
 }
 export interface ReconnectPolicy {
@@ -5014,6 +5104,19 @@ export interface ReconnectPolicy {
   jitter_fraction?: JitterFraction;
   max_in_10_minutes?: MaxIn10Minutes;
   max_seconds?: MaxSeconds;
+}
+export interface SenderShares {
+  [k: string]: SenderShares1;
+}
+/**
+ * Part fixe de chaque expéditeur, par minute et par compte. Chacun la tient seul, sans voir l'autre.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "SenderShares".
+ */
+export interface SenderShares1 {
+  connector: Connector;
+  guardian: Guardian;
 }
 /**
  * Contrat du déverrouillage du réel (ADR 0006). Sa vérification refuse toujours tant que
