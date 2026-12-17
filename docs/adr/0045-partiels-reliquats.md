@@ -60,14 +60,17 @@ n'accompagne ce texte : la correction vient dans une PR distincte.
 8. **Reprise après un redémarrage : le registre se reconstruit depuis le journal.**
    - Toute commande `UNKNOWN` au journal, y compris celles que `recover` fait passer de `SENDING` à `UNKNOWN`, rouvre
      une entrée au registre.
-   - La requête de réconciliation se reconstruit depuis la commande signée et le journal : commentaire, numéro
-     magique, symbole, volume, type d'ordre, stop, et la fenêtre (depuis l'instant de `SENDING` au journal).
-   - Ce qui ne survit pas : les tickets vus avant l'envoi et le dernier résultat lu. Sans eux, une correspondance sur
-     les seuls attributs ne peut plus être `PROBABLE`. Seuls le commentaire ou un ticket connu confirment. C'est plus
-     prudent : une entrée qui attendait une décision humaine doit être relue avant toute décision.
+   - La requête de réconciliation se reconstruit depuis ce que le journal en garde : la requête (commentaire, numéro
+     magique, symbole, volume, type d'ordre, stop, fenêtre) et l'instant de `SENDING`. Aucun code ne construit encore
+     de requête depuis une commande signée : ce constructeur vient avec la passerelle et le journal durable du
+     jalon 1.7.3.
+   - Ce qui ne survit pas : le dernier résultat lu. Si le journal ne garde pas les tickets vus avant l'envoi, une
+     correspondance sur les seuls attributs ne peut plus être `PROBABLE` : seuls le commentaire ou un ticket connu
+     confirment. C'est plus prudent : une entrée qui attendait une décision humaine doit être relue avant toute
+     décision.
    - Le registre n'est donc pas une seconde source de vérité : il se déduit du journal. Cela demande au journal une
-     lecture de plus, la liste des commandes `UNKNOWN` avec l'instant de leur `SENDING`, que le journal durable du
-     jalon 1.7.3 fournira.
+     lecture de plus, la liste des commandes `UNKNOWN` avec leur requête et l'instant de leur `SENDING`, que le
+     journal durable du jalon 1.7.3 fournira. Le registre gagne une réouverture auditée (`OutstandingBook.reopen`).
    - Cette ADR ne demande ni migration ni branchement réel. Les tests de reprise portent sur la reconstruction depuis
      un double du journal.
 
