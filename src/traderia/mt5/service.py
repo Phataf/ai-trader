@@ -28,11 +28,14 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Final
 from uuid import UUID
 
+from traderia.control.keys import HmacKeyRing
 from traderia.core.contracts.enums import XM_ORIGINS, RequestCategory
+from traderia.core.contracts.orders import ManagementCommand, OrderCommand
 from traderia.core.ports import BrokerDisconnectedError, Clock
 from traderia.core.provenance import (
     EnvironmentKind,
@@ -288,12 +291,25 @@ class ConnectorService:
             lambda: self._outstanding.open(command_id, query, opened_at=self._clock.now(), stop_move_of=stop_move_of),
         )
 
-    def reconcile_outstanding(self, command_id: UUID, query: ReconcileQuery) -> Future[ReconcileResult]:
-        """Relit l'historique et consigne le résultat : clôture seulement sur un état sûr et confirmé."""
+    def reconcile_outstanding(
+        self,
+        command_id: UUID,
+        query: ReconcileQuery,
+        *,
+        exit_of: OrderCommand | ManagementCommand | None = None,
+        keyring: HmacKeyRing | None = None,
+    ) -> Future[ReconcileResult]:
+        """Relit l'historique et consigne le résultat : clôture seulement sur un état sûr et confirmé. ``exit_of`` :
+        la commande signée réconciliée, avec ``keyring`` ; ses lectures prennent la réserve des sorties si elle en est
+        une (``Mt5Broker.exit_reads``, D4). Sans elle, la réconciliation est ordinaire."""
+        if (exit_of is None) != (keyring is None):
+            raise ValueError("la commande réconciliée et son trousseau se donnent ensemble")
 
         def job() -> ReconcileResult:
             self._ready()
-            result = reconcile(self._broker, query)
+            scope = nullcontext() if exit_of is None or keyring is None else self._broker.exit_reads(exit_of, keyring)
+            with scope:
+                result = reconcile(self._broker, query)
             self._outstanding.record(command_id, result)
             return result
 

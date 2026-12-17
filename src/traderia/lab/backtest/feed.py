@@ -171,7 +171,18 @@ class MarketView:
         return series.bars[start:end]
 
     def quote(self, symbol: str) -> Tick | None:
-        return None if self._quotes is None else self._quotes(symbol, self._now)
+        """La cotation de la source à ``now``. Une cotation datée après ``now`` arrête le backtest : une stratégie
+        ancrée sur l'exécution l'accepterait (en direct, le tick qui suit la clôture est le bon), et le résultat
+        reposerait sur un prix futur."""
+        if self._quotes is None:
+            return None
+        found = self._quotes(symbol, self._now)
+        if found is not None and found.time_utc > self._now:
+            raise LookAheadError(
+                f"cotation {symbol} datée de {found.time_utc.isoformat()} lue à {self._now.isoformat()} : une "
+                "cotation de backtest n'est jamais postérieure à l'instant de la décision"
+            )
+        return found
 
     def last(self, symbol: str, timeframe: Timeframe) -> Bar | None:
         found = self.bars(symbol, timeframe, 1)

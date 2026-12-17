@@ -4,11 +4,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol, runtime_checkable
+from typing import Final, Protocol, runtime_checkable
 
 from traderia.observability.logging import get_logger
 
 from .messages import Notification
+
+H_NOTIFY_MAX_ATTEMPTS: Final = 5
+"""Hypothèse nommée **H-NOTIFY-MAX-ATTEMPTS** (paramètre de conception, non signé) : au plus 5 tentatives d'envoi d'une
+même notification par le chien de garde, une par relevé ; au-delà, l'abandon est journalisé en erreur."""
+
+H_NOTIFY_MAX_AGE_SECONDS: Final = 3600.0
+"""Hypothèse nommée **H-NOTIFY-MAX-AGE-SECONDS** (paramètre de conception, non signé) : une notification non livrée
+depuis 3600 s n'est plus retentée ; l'abandon est journalisé en erreur. Exception : l'alerte d'un arrêt d'urgence ne se
+périme jamais tant que l'arrêt reste actif."""
 
 
 class DeliveryStatus(StrEnum):
