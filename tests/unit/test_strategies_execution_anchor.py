@@ -213,18 +213,19 @@ def test_t4_simulated_session_trend_entries_keep_the_designed_ratio() -> None:
             assert r <= -1 + QUANTUM / stop
 
 
-# --- T7 : mean-reversion inchangée ------------------------------------------------------------------------------------
+# --- T7 : mean-reversion, objectif absolu ----------------------------------------------------------------------------
 
 
-def test_t7_mean_reversion_ignores_the_quote() -> None:
-    """Son objectif est la moyenne, un niveau absolu : ni lui ni son stop ne suivent la cotation."""
+def test_t7_mean_reversion_keeps_its_target_at_the_mean_whatever_the_quote() -> None:
+    """Son objectif est la moyenne, un niveau absolu : il ne suit pas la cotation. Depuis mean-reversion 1.1.0, son
+    stop la suit (``test_strategies_mean_reversion_anchor.py``) ; sans cotation, aucune entrée."""
     reversion = specification(MEAN_REVERSION, lookback=10)
     rows = [("100.00", "100.10", "99.90", "100.10" if i % 2 else "99.90") for i in range(10)]
     bars = [bar(MONDAY + H1 * i, *row) for i, row in enumerate([*rows, ("99.90", "99.90", "98.00", "98.00")])]
     now = bars[-1].open_time_utc + H1
     series: dict[tuple[str, Timeframe], Sequence[Bar]] = {("TEST", "H1"): bars}
     strategy = build_strategy(reversion, BACKTEST_CONTEXT)
-    without = strategy.on_bar(QuotedView(now, series, None), Book())
-    assert without
+    assert strategy.on_bar(QuotedView(now, series, None), Book()) == []
     for bid, ask in (("98.00", "98.02"), ("97.50", "97.60"), ("98.40", "98.45")):
-        assert strategy.on_bar(QuotedView(now, series, quote(now, bid, ask)), Book()) == without
+        (intent,) = strategy.on_bar(QuotedView(now, series, quote(now, bid, ask)), Book())
+        assert (intent.side, intent.take_profit) == (Side.BUY, D("100.00"))
