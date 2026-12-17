@@ -36,6 +36,7 @@ from traderia.core.contracts import (
     OrderType,
     Side,
     StrategyHorizon,
+    Tick,
     TradeIntent,
     TradingMode,
     ValidationStatus,
@@ -218,6 +219,10 @@ class View:
     def bars(self, symbol: str, timeframe: Timeframe, count: int | None = None) -> tuple[Bar, ...]:
         closed = tuple(b for b in self.series if b.open_time_utc + M1 <= self.now)
         return closed if count is None else closed[-count:]
+
+    def quote(self, symbol: str) -> Tick | None:
+        """Les ordres de recette ne lisent aucune cotation : leurs niveaux sont fixés par le plan."""
+        return None
 
 
 def book_of(path: Path) -> AcceptanceBook:

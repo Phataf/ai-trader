@@ -12,12 +12,12 @@ Les trous de données (barre absente entre deux barres) sont relevés tels quels
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final
 
-from traderia.core.contracts import Bar, DataOrigin
+from traderia.core.contracts import Bar, DataOrigin, Tick
 from traderia.core.contracts.lab import DatasetRef
 from traderia.core.contracts.market import Timeframe
 from traderia.core.ports import Clock
@@ -131,14 +131,23 @@ def aggregate(series: BarSeries, timeframe: Timeframe) -> BarSeries:
     return BarSeries(bars)
 
 
+QuoteSource = Callable[[str, datetime], Tick | None]
+"""Cotation exécutable d'un symbole à un instant ; ``BacktestEngine.quotes`` la tire de la dernière barre close."""
+
+
 class MarketView:
-    """Ce que la stratégie peut lire à l'instant ``now`` : les barres closes à cet instant, rien d'autre."""
+    """Ce que la stratégie peut lire à l'instant ``now`` : les barres closes à cet instant et, si l'appelant en fournit
+    une source, la cotation exécutable à cet instant ; rien d'autre. Sans source, aucune cotation : une stratégie qui
+    s'ancre sur l'exécution n'entre pas."""
 
-    __slots__ = ("_now", "_series")
+    __slots__ = ("_now", "_quotes", "_series")
 
-    def __init__(self, series: Mapping[tuple[str, Timeframe], BarSeries], now: datetime) -> None:
+    def __init__(
+        self, series: Mapping[tuple[str, Timeframe], BarSeries], now: datetime, quotes: QuoteSource | None = None
+    ) -> None:
         self._series = series
         self._now = now
+        self._quotes = quotes
 
     @property
     def now(self) -> datetime:
@@ -160,6 +169,9 @@ class MarketView:
         end = series.visible_count(self._now)
         start = 0 if count is None else max(0, end - count)
         return series.bars[start:end]
+
+    def quote(self, symbol: str) -> Tick | None:
+        return None if self._quotes is None else self._quotes(symbol, self._now)
 
     def last(self, symbol: str, timeframe: Timeframe) -> Bar | None:
         found = self.bars(symbol, timeframe, 1)
