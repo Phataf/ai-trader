@@ -12,7 +12,7 @@ from __future__ import annotations
 from .costs import GROSS, REALISTIC, RunScenario, ScenarioCosts, scenarios
 from .engine import BacktestEngine, SizingPolicy
 from .errors import BacktestError, InstrumentParametersError, LookAheadError
-from .feed import BarSeries, DataGap, MarketView, aggregate, build_series, load_dataset_bars
+from .feed import BarSeries, DataGap, MarketView, QuoteSource, aggregate, build_series, load_dataset_bars
 from .instruments import (
     EXECUTION_ONLY_FIELDS,
     InstrumentParameters,
@@ -85,6 +85,7 @@ __all__ = [
     "PendingView",
     "PositionObservation",
     "PositionView",
+    "QuoteSource",
     "RandomWitness",
     "RunOutcome",
     "RunScenario",

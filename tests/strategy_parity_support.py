@@ -101,7 +101,8 @@ def _case(definition: StrategyDefinition, parameters: dict[str, Any], rows: str)
     return ParityCase(definition.strategy_id, spec, tuple(expected))
 
 
-# heure de clôture depuis le début, sens, stop, objectif
+# heure de clôture depuis le début, sens, stop, objectif ; trend-breakout 1.1.0 : depuis la demande pour un achat
+# (clôture + spread du scénario REALISTIC), depuis l'offre pour une vente
 _BREAKOUT_ROWS = """
 149 SELL 100.57 99.47
 151 SELL 100.34 99.09
@@ -117,7 +118,7 @@ _BREAKOUT_ROWS = """
 192 BUY 99.88 101.06
 195 BUY 99.87 101.15
 196 BUY 100.28 101.71
-198 BUY 100.35 101.72
+198 BUY 100.35 101.73
 199 BUY 100.42 101.81
 205 BUY 100.69 102.05
 206 BUY 100.81 102.09

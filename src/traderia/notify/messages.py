@@ -30,6 +30,12 @@ n'est jamais passé à l'API d'envoi, si bien qu'aucun caractère n'est interpr�
 CLOCK_UNQUALIFIED_MARK: Final = "(horloge non qualifiée)"
 """Marque fixe d'un état fondé sur l'âge d'un battement quand les horloges ne sont pas qualifiées (D3)."""
 
+ORIGIN_UNREAD_LABEL: Final = "origine non lue"
+"""Mention fixe d'une pause ou d'un arrêt dont l'origine n'est pas lisible (tâche 4.11, E6) : ``tia_ui`` lit le niveau
+et l'instant de ``tia.kill_switch_states``, jamais le motif. Le message le dit au lieu d'inventer une origine
+(arbitrage de la coordination du 2026-12-17 ; un droit de lecture plus large reviendrait au propriétaire). La mention ne
+nomme pas le chien de garde, pour ne pas se confondre avec l'origine ``WATCHDOG``."""
+
 
 class NotificationKind(StrEnum):
     STATE = "STATE"
@@ -73,6 +79,7 @@ class Notification:
     level: KillSwitchLevel | None = None
     origin: KillSwitchOrigin | None = None
     clock_unqualified: bool = False
+    origin_unread: bool = False
 
     def __post_init__(self) -> None:
         offset = self.occurred_at.utcoffset()
@@ -84,7 +91,13 @@ class Notification:
             self._check_kill_switch()
 
     def _check_state(self) -> None:
-        if self.service is None or self.state is None or self.level is not None or self.origin is not None:
+        if (
+            self.service is None
+            or self.state is None
+            or self.level is not None
+            or self.origin is not None
+            or self.origin_unread
+        ):
             raise ValueError("notification STATE : service et état seulement")
         if not SERVICE_NAME_PATTERN.fullmatch(self.service):
             raise ValueError("notification STATE : nom de service invalide")
@@ -93,18 +106,21 @@ class Notification:
         expected = _LEVEL_OF[self.kind]
         if (
             self.level is not expected
-            or self.origin is None
+            or (self.origin is None) is not self.origin_unread  # origine connue, ou déclarée non lue : jamais les deux
             or self.service is not None
             or self.state is not None
             or self.clock_unqualified
         ):
-            raise ValueError(f"notification {self.kind.value} : niveau {expected.value} et origine seulement")
+            raise ValueError(
+                f"notification {self.kind.value} : niveau {expected.value} et origine (connue ou non lue) seulement"
+            )
 
     @property
     def dedup_key(self) -> str:
         if self.kind is NotificationKind.STATE:
             return f"state:{_present(self.service)}:{_present(self.state).value}"
-        return f"{self.kind.value.lower()}:{_present(self.origin).value}"
+        origin = "ORIGIN_UNREAD" if self.origin_unread else _present(self.origin).value
+        return f"{self.kind.value.lower()}:{origin}"
 
 
 def _present[T](value: T | None) -> T:
@@ -130,6 +146,18 @@ def trading_stopped(origin: KillSwitchOrigin, at: datetime) -> Notification:
     )
 
 
+def entries_paused_origin_unread(at: datetime) -> Notification:
+    return Notification(
+        kind=NotificationKind.PAUSE, occurred_at=at, level=KillSwitchLevel.PAUSE_ENTRIES, origin_unread=True
+    )
+
+
+def trading_stopped_origin_unread(at: datetime) -> Notification:
+    return Notification(
+        kind=NotificationKind.STOP, occurred_at=at, level=KillSwitchLevel.CLOSE_ALL_AND_LOCK, origin_unread=True
+    )
+
+
 def _when(at: datetime) -> str:
     return at.strftime("%Y-%m-%d %H:%M") + " UTC"
 
@@ -141,15 +169,19 @@ def render(notification: Notification) -> str:
         state = STATE_LABELS[_present(n.state)]
         mark = f" {CLOCK_UNQUALIFIED_MARK}" if n.clock_unqualified else ""
         return f"Trader IA – état du service {_present(n.service)} : {state} ({_when(n.occurred_at)}){mark}."
-    origin = ORIGIN_LABELS[_present(n.origin)]
+    when = _when(n.occurred_at)
+    if n.origin_unread:
+        by, unread = "", f" ; {ORIGIN_UNREAD_LABEL}"
+    else:
+        by, unread = f" par {ORIGIN_LABELS[_present(n.origin)]}", ""
     if n.kind is NotificationKind.PAUSE:
         return (
-            f"Trader IA – Pause des entrées enclenchée par {origin} ({_when(n.occurred_at)}). "
+            f"Trader IA – Pause des entrées enclenchée{by} ({when}){unread}. "
             "Aucune nouvelle position ne sera ouverte. Les positions existantes ne sont pas fermées par cette pause."
         )
     # Une fermeture n'est confirmée que par la réconciliation avec le courtier, jamais par ce message.
     return (
-        f"Trader IA – Arrêt d'urgence enclenché par {origin} ({_when(n.occurred_at)}) : fermeture des positions "
+        f"Trader IA – Arrêt d'urgence enclenché{by} ({when}){unread} : fermeture des positions "
         "demandée, non confirmée par ce message ; verrou posé. Réarmement par document signé seulement."
     )
 
@@ -157,6 +189,7 @@ def render(notification: Notification) -> str:
 __all__ = [
     "CLOCK_UNQUALIFIED_MARK",
     "ORIGIN_LABELS",
+    "ORIGIN_UNREAD_LABEL",
     "SERVICE_NAME_PATTERN",
     "STATE_LABELS",
     "TELEGRAM_TEXT_LIMIT",
@@ -164,7 +197,9 @@ __all__ = [
     "NotificationKind",
     "ServiceState",
     "entries_paused",
+    "entries_paused_origin_unread",
     "render",
     "state_changed",
     "trading_stopped",
+    "trading_stopped_origin_unread",
 ]

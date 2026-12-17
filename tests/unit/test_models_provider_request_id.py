@@ -17,6 +17,7 @@ import httpx
 import pytest
 from structlog.testing import capture_logs
 
+from tests.unit.test_models_gateway import OPEN_TEST_GATE
 from traderia.core.contracts.models import ModelBudgetPolicy, ModelCallRecord, ModelRegistry, ModelRegistryEntry
 from traderia.core.ports import FixedClock, SecretValue
 from traderia.models_gateway.budget import InMemoryBudgetLedger
@@ -254,6 +255,7 @@ class Rig:
             settings=GatewaySettings(max_attempts_per_model=3),
             sleep=lambda _: None,
             tariffs=SHEET,
+            spend_gate=OPEN_TEST_GATE,
             **kwargs,
         )
 
