@@ -48,8 +48,7 @@ ADR 0027), jamais des paramètres du terminal.
 - Partition des requêtes de trading du compte, **9 + 9** (décision E4) : 9 par minute pour le gardien, 9 pour le
   connecteur. Chacun tient sa part avec son propre compteur, sans voir l'autre ; la somme reste sous la part du compte
   (`per_account` de `config/compliance.yaml`). La configuration de cette partition (`sender_shares` de `config/compliance.yaml`,
-  version 2) est au commit `b8d4d33`, pas encore sur `main` : d'ici là, le test de la source vérifie la part du
-  connecteur contre une constante nommée.
+  version 2, commit `b8d4d33`) est sur `main` : le test de la source vérifie les deux parts contre elle.
 - Le compteur ne survit pas à un redémarrage du terminal : les requêtes de la minute précédente sont alors oubliées.
 
 ## Règle du verrou : le gardien ne le baisse jamais seul

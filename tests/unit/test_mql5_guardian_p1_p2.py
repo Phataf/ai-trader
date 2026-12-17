@@ -42,9 +42,9 @@ README = MQL5 / "README.md"
 GUARDIAN_TRADES_PER_MINUTE = 9
 GUARDIAN_TRADES_PER_SECOND = Decimal("0.15")
 GUARDIAN_TRADES_BURST = 1
-# Part du connecteur : `sender_shares.TRADE.connector` de config/compliance.yaml version 2, au commit b8d4d33 (branche
-# locale, pas encore sur main). Tant que ce fichier n'est pas sur main, la partition 9 + 9 se vérifie contre cette
-# constante ; dès qu'il y est, contre le fichier lui-même.
+# Part du connecteur : `sender_shares.TRADE.connector` de config/compliance.yaml version 2 (commit b8d4d33, sur main).
+# La partition 9 + 9 se vérifie contre le fichier lui-même ; cette constante ne sert que de repli s'il n'a pas
+# `sender_shares`.
 D4_CONNECTOR_TRADES_PER_MINUTE = 9
 
 
@@ -68,7 +68,7 @@ def test_the_guardian_quota_is_its_share_of_the_9_plus_9_partition() -> None:
     policy = yaml.safe_load((REPO / "config" / "compliance.yaml").read_text(encoding="utf-8"))["compliance"]
     shares = policy.get("sender_shares")
     if shares is None:
-        connector = D4_CONNECTOR_TRADES_PER_MINUTE  # b8d4d33, pas encore sur main
+        connector = D4_CONNECTOR_TRADES_PER_MINUTE  # repli : sender_shares absent
     else:
         assert shares["TRADE"]["guardian"] == GUARDIAN_TRADES_PER_MINUTE
         connector = shares["TRADE"]["connector"]
