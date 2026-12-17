@@ -64,8 +64,8 @@ def test_stop_with_unread_origin_never_claims_a_confirmed_close() -> None:
 
 
 def test_unread_origin_has_its_own_dedup_key() -> None:
-    assert entries_paused_origin_unread(AT).dedup_key == "pause:ORIGIN_UNREAD"
-    assert trading_stopped_origin_unread(AT).dedup_key == "stop:ORIGIN_UNREAD"
+    assert entries_paused_origin_unread(AT).dedup_key == "pause:ORIGIN_UNREAD:2026-12-17T07:05:00+00:00"
+    assert trading_stopped_origin_unread(AT).dedup_key == "stop:ORIGIN_UNREAD:2026-12-17T07:05:00+00:00"
 
 
 def test_origin_is_either_known_or_declared_unread_never_both_nor_neither() -> None:
@@ -111,11 +111,11 @@ def run(watchdog: Watchdog, ticks: int) -> list[object]:
     return [watchdog.tick().kill_switch for _ in range(ticks)]
 
 
-def test_first_reading_is_silent_even_when_a_stop_is_active() -> None:
+def test_first_reading_raises_an_alert_when_a_stop_is_active() -> None:
     watchdog, sent = dog([KillSwitchLevel.CLOSE_ALL_AND_LOCK])
     tick = watchdog.tick()
-    assert tick.baseline and tick.kill_switch is None
-    assert sent.sent == []
+    assert tick.baseline and tick.kill_switch is not None
+    assert [(n.kind, n.at_start) for n in sent.sent] == [(NotificationKind.STOP, True)]
 
 
 def test_pause_then_stop_are_each_notified_once_with_origin_unread() -> None:
@@ -144,7 +144,7 @@ def test_rearm_to_none_is_logged_not_notified() -> None:
     watchdog, sent = dog([KillSwitchLevel.CLOSE_ALL_AND_LOCK, KillSwitchLevel.NONE])
     with structlog.testing.capture_logs() as logs:
         changes = run(watchdog, 2)
-    assert sent.sent == []
+    assert [(n.kind, n.at_start) for n in sent.sent] == [(NotificationKind.STOP, True)]  # démarrage ; réarmement muet
     change = changes[1]
     assert change is not None
     assert getattr(change, "outcome", "absent") is None
@@ -163,10 +163,10 @@ def test_unreadable_level_keeps_the_last_known_one_and_is_logged() -> None:
     assert sum(e["event"] == "watchdog.kill_switch_unread" for e in logs) == 2
 
 
-def test_unreadable_first_reading_makes_the_next_readable_one_the_silent_baseline() -> None:
+def test_unreadable_first_reading_makes_the_next_readable_one_the_start_reading() -> None:
     watchdog, sent = dog([None, KillSwitchLevel.PAUSE_ENTRIES, KillSwitchLevel.CLOSE_ALL_AND_LOCK])
     run(watchdog, 3)
-    assert [n.kind for n in sent.sent] == [NotificationKind.STOP]
+    assert [(n.kind, n.at_start) for n in sent.sent] == [(NotificationKind.PAUSE, True), (NotificationKind.STOP, False)]
 
 
 def test_change_instant_is_taken_in_utc_or_falls_back_to_the_report_time() -> None:

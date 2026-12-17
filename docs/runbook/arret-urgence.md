@@ -90,3 +90,23 @@ uv run traderia kill-switch sync --common $commun
 
 N'effacez jamais un verrou à la main : il serait reposé. Un verrou au contenu abîmé bloque les entrées ; posez
 `close-all`, qui passe par-dessus, puis réarmez normalement.
+
+## 6. Notifications du chien de garde
+
+`uv run traderia ops watch` lit le niveau de l'arrêt (niveau et instant seulement, jamais le motif) et notifie dans le
+journal. Telegram reste désactivé ; son activation réelle est soumise à une autorisation séparée du propriétaire.
+
+- **Au démarrage**, un arrêt déjà actif déclenche une alerte critique (« ALERTE – … actif au démarrage du chien de
+  garde ») ; une pause active est notifiée, sans ce mot ; aucun arrêt : rien n'est envoyé.
+- **Ensuite**, chaque passage à la pause ou à l'arrêt est notifié une fois, avec la mention « origine non lue ». La clé
+  de déduplication porte l'instant du niveau : le même événement n'est jamais renvoyé, et un nouvel arrêt n'est jamais
+  avalé par la fenêtre de 900 s.
+- **Échec d'envoi** : l'envoi est retenté à chaque relevé, et chaque échec est journalisé (`watchdog.delivery_failed`).
+  Avec plusieurs destinataires, une nouvelle tentative ne vise que ceux qui n'ont pas reçu le message. À l'arrêt de la
+  commande, la ligne « Envois en attente : n ; abandonnés : m. » rend compte des envois non livrés.
+- **Bornes, non signées** (hypothèses nommées, paramètres de conception dans `traderia.notify.delivery`) :
+  `H-NOTIFY-MAX-ATTEMPTS` = 5 tentatives et `H-NOTIFY-MAX-AGE-SECONDS` = 3600 s par notification. Au-delà, l'abandon est
+  journalisé en erreur (`watchdog.delivery_abandoned`). L'alerte d'un arrêt ne se périme jamais tant que l'arrêt reste
+  actif : elle est retentée à chaque relevé et chaque échec est journalisé en erreur.
+- **Limite** : la mémoire des envois vit dans le processus. Après un redémarrage du chien de garde, l'alerte de
+  démarrage repart, ce qui est voulu ; une déduplication persistante demanderait une migration (tâche à part).

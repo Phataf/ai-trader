@@ -10,6 +10,10 @@
   achat, offre pour une vente), et non plus depuis la clôture ; aucune entrée sans cotation à jour. Composants
   `range-stop` et `range-target` en `1.1.0` ; cotation du backtest = dernière clôture + spread du scénario ;
   `mean-reversion` inchangée (identifiants et empreinte de code modifiés seulement). Aucun contrôle modifié.
+- Backtest : une cotation datée après l'instant de la décision lève `LookAheadError` (`MarketView.quote`). La
+  stratégie ancrée sur l'exécution reste inchangée : elle refuse toujours une cotation antérieure à la clôture. Une
+  limite est écrite pour l'appelant en direct : décider au premier tick reçu à la clôture ou après, en attendant au plus
+  `quote_max_age_seconds`. Empreinte de code des stratégies modifiée (docstring de `MarketReader.quote`).
 
 ## [Non publié] — 2026-12-15, prompt V20-r1
 

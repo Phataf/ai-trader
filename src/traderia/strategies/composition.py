@@ -83,7 +83,12 @@ class MarketReader(Protocol):
     def quote(self, symbol: str) -> Tick | None:
         """Cotation exécutable du symbole à ``now`` (demande pour un achat, offre pour une vente), ou rien. Live et
         courtier factice : le dernier tick ; backtest : la dernière barre close et le spread du scénario, jamais un
-        prix postérieur à ``now``."""
+        prix postérieur à ``now`` (la vue du backtest lève ``LookAheadError`` sinon).
+
+        Une stratégie ancrée sur l'exécution refuse une cotation antérieure à ``now`` et accepte celle datée de
+        ``now`` ou après. En direct, l'appelant décide donc au premier tick reçu à la clôture ou après, en attendant
+        au plus ``quote_max_age_seconds`` ; sans tick dans ce délai, aucune entrée sur cette barre. Un appel à heure
+        fixe sans tick depuis la clôture n'entrerait pas, sans que rien ne le signale."""
         ...
 
 

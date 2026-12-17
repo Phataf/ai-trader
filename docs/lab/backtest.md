@@ -50,6 +50,10 @@ Pour chaque instant de clôture `c` de l'unité d'exécution, tous symboles conf
   Jamais l'ouverture suivante : l'ordre au marché s'y exécute ensuite, et l'écart entre clôture et ouverture compte
   comme glissement. Sans barre close, aucune cotation. Une stratégie ancrée sur l'exécution (`trend-breakout` 1.1.0)
   y compte ses distances de stop et d'objectif.
+- Une cotation datée après l'instant de la décision arrête l'exécution (`LookAheadError`, levée par
+  `MarketView.quote`). La stratégie ancrée accepte une cotation datée de l'instant ou après, car en direct le tick
+  qui suit la clôture est le bon prix. La vue du backtest est donc la seule frontière contre un prix futur servi par
+  une source (`tests/unit/test_lab_backtest_quote_lookahead.py`).
 - Tests dédiés (`tests/unit/test_lab_backtest_lookahead.py`) :
   - données piégées : prix multipliés après une coupure ;
   - futur remplacé par une autre trajectoire ;
