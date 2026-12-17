@@ -76,8 +76,8 @@ def test_every_rendering_is_short_plain_text(state: ServiceState, origin: KillSw
 
 def test_dedup_keys_follow_the_closed_fields_only() -> None:
     assert state_changed("api", ServiceState.OK, AT).dedup_key == "state:api:OK"
-    assert entries_paused(KillSwitchOrigin.TELEGRAM, AT).dedup_key == "pause:TELEGRAM"
-    assert trading_stopped(KillSwitchOrigin.GUARDIAN, AT).dedup_key == "stop:GUARDIAN"
+    assert entries_paused(KillSwitchOrigin.TELEGRAM, AT).dedup_key == "pause:TELEGRAM:2026-12-16T13:05:42+00:00"
+    assert trading_stopped(KillSwitchOrigin.GUARDIAN, AT).dedup_key == "stop:GUARDIAN:2026-12-16T13:05:42+00:00"
     later = AT + timedelta(minutes=3)
     assert state_changed("api", ServiceState.OK, later).dedup_key == state_changed("api", ServiceState.OK, AT).dedup_key
 
