@@ -84,6 +84,10 @@ def test_another_envelope_or_other_roles_never_cover_the_reservation() -> None:
         daily_usd=Decimal("9"), envelope="TRADERS", envelope_usd=Decimal("9"), envelope_roles=("TRADE_DECISION",)
     )
     assert not fewer_roles.covers(reserved)
+    renamed = SpendBound(
+        daily_usd=Decimal("9"), envelope="LAB", envelope_usd=Decimal("9"), envelope_roles=reserved.envelope_roles
+    )
+    assert not renamed.covers(reserved)  # l'engagé signé se compte par enveloppe : un autre nom, un autre compte
 
 
 # --- (1) montants revus à l'envoi -----------------------------------------------------------------------------------
