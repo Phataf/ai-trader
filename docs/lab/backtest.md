@@ -45,6 +45,11 @@ Pour chaque instant de clôture `c` de l'unité d'exécution, tous symboles conf
   d'exécution, n'est connue qu'à la fin de sa période, même s'il y manque des barres.
 - Une intention datée d'un autre instant que la décision arrête l'exécution (`LookAheadError`) ; une intention rendue
   deux fois, ou sous une autre référence de stratégie, aussi.
+- La vue rend aussi une cotation exécutable (`MarketView.quote`, source `BacktestEngine.quotes`) : offre = clôture de la
+  dernière barre close de l'unité d'exécution, demande = offre + spread du scénario × point, datée de cette clôture.
+  Jamais l'ouverture suivante : l'ordre au marché s'y exécute ensuite, et l'écart entre clôture et ouverture compte
+  comme glissement. Sans barre close, aucune cotation. Une stratégie ancrée sur l'exécution (`trend-breakout` 1.1.0)
+  y compte ses distances de stop et d'objectif.
 - Tests dédiés (`tests/unit/test_lab_backtest_lookahead.py`) :
   - données piégées : prix multipliés après une coupure ;
   - futur remplacé par une autre trajectoire ;

@@ -39,6 +39,8 @@ def context(i: TradeIntent, **over: Any) -> ComplianceContext:
         tick=tick(),
         recent_intents=(),
         positions=(),
+        resting_orders=(),
+        unsettled_entries=(),
         other_accounts={},
     )
     return dataclasses.replace(base, **over)

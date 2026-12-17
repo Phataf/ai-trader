@@ -42,8 +42,14 @@ def intent(hour: int, side: Side, stop: Fraction, target: Fraction) -> ExpectedI
     return ExpectedIntent(PARITY_START + H1 * hour, PARITY_SYMBOL, side, cents(stop), cents(target))
 
 
+ASK_SPREAD = Fraction(10, 100_000)
+"""Spread du scénario REALISTIC sur l'instrument de test (plancher de 10 points de 0,00001, barres sans spread)."""
+
+
 def breakout_oracle() -> Iterator[ExpectedIntent]:
-    """Canal de 10 barres, 3 jours de tendance, stop à 2 amplitudes, objectif à 3."""
+    """Canal de 10 barres, 3 jours de tendance, stop à 2 amplitudes, objectif à 3, comptés depuis la cotation
+    exécutable à la décision (trend-breakout 1.1.0) : la demande (clôture + spread) pour un achat, l'offre (clôture)
+    pour une vente."""
     for hour in range(11, len(BARS) + 1):
         past, close = BARS[hour - 11 : hour - 1], Fraction(BARS[hour - 1].close)
         day = hour // 24  # nombre de journées entièrement closes
@@ -52,7 +58,8 @@ def breakout_oracle() -> Iterator[ExpectedIntent]:
         trend = BARS[24 * day - 1].close - BARS[24 * (day - 3) - 1].close
         width = sum((Fraction(b.high) - Fraction(b.low) for b in past), Fraction(0)) / 10
         if close > max(b.high for b in past) and trend > 0:
-            yield intent(hour, Side.BUY, close - 2 * width, close + 3 * width)
+            ask = close + ASK_SPREAD
+            yield intent(hour, Side.BUY, ask - 2 * width, ask + 3 * width)
         if close < min(b.low for b in past) and trend < 0:
             yield intent(hour, Side.SELL, close + 2 * width, close - 3 * width)
 
@@ -81,7 +88,9 @@ class Book:
 def replay(case: ParityCase, book: Book) -> list[TradeIntent]:
     strategy = build_strategy(case.spec, BACKTEST_CONTEXT)
     series = build_series(BARS, strategy.timeframes)
-    return [i for b in BARS for i in strategy.on_bar(MarketView(series, b.open_time_utc + H1), book)]
+    instrument = fx_parameters("sim-test").model_copy(update={"symbol": PARITY_SYMBOL})
+    quotes = BacktestEngine(series, {PARITY_SYMBOL: instrument}, execution_timeframe="H1").quotes(REALISTIC)
+    return [i for b in BARS for i in strategy.on_bar(MarketView(series, b.open_time_utc + H1, quotes), book)]
 
 
 def test_the_expected_breakouts_match_an_independent_calculation() -> None:

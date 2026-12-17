@@ -1,5 +1,6 @@
 """Validation statistique du laboratoire (jalon 2.4) : fenêtres chronologiques, statistiques, contrôle séquentiel,
-walk-forward et décision. Bibliothèque standard seule, vérifiée contre des références publiées (décision du
+walk-forward et décision ; version 2 (N13-bis) : protocole, témoin sur sa distribution, séance du segment scellé et
+critères de rejet R1 à R8. Bibliothèque standard seule, vérifiée contre des références publiées (décision du
 propriétaire du 2026-12-07) ; référence : ``docs/lab/validation.md``.
 """
 
@@ -9,11 +10,16 @@ from .config import (
     DEFAULT_PATH,
     PINNED_SHA256,
     BoundThresholds,
+    FrozenThresholds,
+    PrimaryProtocol,
+    RejectionThresholds,
+    SealedSegmentThresholds,
     ValidationConfig,
     ValidationThresholds,
     load_validation_config,
     version_sha256,
 )
+from .confirmation import SealedReading, SealedVerdict, confirm_sealed_session
 from .decision import (
     QUALIFICATION_NOTE,
     STRESS_SCENARIOS,
@@ -57,6 +63,15 @@ from .overfitting import (
 )
 from .primary import (
     primary_test_outcome,
+)
+from .protocol import WITNESS_SEED_DOMAIN, WitnessOutcome, protocol_refusals, witness_seeds, witness_test
+from .rejection import (
+    REJECTION_FAMILIES,
+    ClosedTrade,
+    Criterion,
+    RejectionFamily,
+    RejectionReport,
+    rejection_criteria,
 )
 from .sequential import (
     LookPlan,
@@ -131,14 +146,18 @@ __all__ = [
     "MAX_EMBARGO_TRADING_DAYS",
     "PINNED_SHA256",
     "QUALIFICATION_NOTE",
+    "REJECTION_FAMILIES",
     "STATISTICS",
     "STRESS_SCENARIOS",
     "TRADING_DAY_HYPOTHESIS",
     "TRIAL_COUNT_METHOD",
+    "WITNESS_SEED_DOMAIN",
     "Adjusted",
     "Alternative",
     "BoundThresholds",
+    "ClosedTrade",
     "Correction",
+    "Criterion",
     "CscvMatrix",
     "Decision",
     "DeflatedSharpe",
@@ -146,6 +165,7 @@ __all__ = [
     "FamilyCorrection",
     "FamilyMember",
     "FamilyTrials",
+    "FrozenThresholds",
     "HoldingPeriod",
     "LookPlan",
     "LookRecord",
@@ -153,8 +173,15 @@ __all__ = [
     "Observation",
     "PboMetric",
     "PboResult",
+    "PrimaryProtocol",
     "Purged",
+    "RejectionFamily",
+    "RejectionReport",
+    "RejectionThresholds",
+    "SealedReading",
     "SealedSegmentOverlapError",
+    "SealedSegmentThresholds",
+    "SealedVerdict",
     "Segment",
     "SequentialOutcome",
     "SharpeEstimate",
@@ -171,10 +198,12 @@ __all__ = [
     "WalkForwardScheme",
     "WalkForwardWindow",
     "WindowOutcome",
+    "WitnessOutcome",
     "annual_sharpe",
     "benjamini_hochberg",
     "block_bootstrap_mean",
     "conditional_power",
+    "confirm_sealed_session",
     "correct",
     "correct_family",
     "crossing_probabilities",
@@ -208,8 +237,10 @@ __all__ = [
     "primary_test_outcome",
     "probabilistic_sharpe",
     "probability_of_backtest_overfitting",
+    "protocol_refusals",
     "purge",
     "regularized_beta",
+    "rejection_criteria",
     "run_sequential",
     "run_walk_forward",
     "sharpe_estimate",
@@ -223,5 +254,7 @@ __all__ = [
     "version_sha256",
     "walk_forward",
     "walk_forward_for_split",
+    "witness_seeds",
+    "witness_test",
     "yearly_subperiods",
 ]
