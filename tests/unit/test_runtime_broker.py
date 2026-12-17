@@ -308,8 +308,7 @@ FAILURES: dict[str, Callable[[BrokerFacts], bool]] = {
 def test_a_failed_read_gives_none_never_a_default_and_is_logged_without_content(
     method: str, error: BaseException
 ) -> None:
-    broker, clock = world(symbols=(gold_symbol(),))
-    broker.push_tick(GOLD, D("2000.00"), D("2000.20"))
+    broker, clock = world()
     recorder = Recorder(broker, clock)
     recorder.failing[method] = error
     with capture_logs() as logs:
