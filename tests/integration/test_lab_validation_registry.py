@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from tests.contract.test_lab_contracts import REPRO, result_data
+from tests.contract.test_lab_contracts import REPRO, TEST, merged, result_data
 from tests.integration.test_lab_registry_rules import ABANDON, Lab
 from tests.pg_support import PgTestDatabase
 from traderia.core.contracts.lab import ExperimentResult, ExperimentSpec
@@ -35,8 +35,15 @@ def world(pg_db: PgTestDatabase) -> Iterator[Lab]:
         yield Lab(PgLabRegistry(child.as_role("tia_lab")))
 
 
+# Enregistrée à l'heure courante (la base refuse un registered_at éloigné de son horloge, 0010) : depuis le
+# 2026-12-17, ce sont les seuils de la version 2, dont le protocole (N13-bis) impose le bootstrap par blocs, alpha au
+# plus 0.05 et au moins 200 trades dans la région de développement.
+V2_TEST = merged(TEST, statistic="block-bootstrap-mean", alpha=0.05, correction="BENJAMINI_HOCHBERG")
+V2_MIN_SAMPLE = 200
+
+
 def register(world: Lab, **over: Any) -> ExperimentSpec:
-    return world.experiment(claim="TECHNICAL", **over)  # enregistrée à l'heure courante, seuils version 1
+    return world.experiment(claim="TECHNICAL", primary_test=V2_TEST, min_sample=V2_MIN_SAMPLE, **over)
 
 
 def executed(world: Lab, spec: ExperimentSpec, run: ResearchRun, p_value: float, at: datetime) -> ExperimentResult:
@@ -49,6 +56,7 @@ def executed(world: Lab, spec: ExperimentSpec, run: ResearchRun, p_value: float,
         adjusted_p_value=None,
         correction="NONE",
         family_size=None,
+        n_observations=spec.min_sample,  # échantillon préenregistré atteint : la décision porte le test principal
         reproducibility={**REPRO, "spec_sha256": spec.spec_sha256},
     )
     item = ExperimentResult.model_validate(data)
@@ -78,6 +86,7 @@ def test_a_family_decision_is_recorded_with_its_own_run(world: Lab) -> None:
     test = spec.primary_test
     assert test is not None
     bound = load_validation_config().for_registration(spec.registered_at)
+    assert bound.thresholds.protocol_v2  # la décision est jugée sous le protocole en vigueur à l'enregistrement
     corrected = correct_family(members, correction=test.correction, alpha=test.alpha)
     decision = decide(
         spec, family=corrected, sequential=None, market=None, bound=bound, n_observations=base.n_observations

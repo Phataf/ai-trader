@@ -47,6 +47,7 @@ Format : contexte, décision, conséquences, alternatives écartées. Une ADR ac
 | 0041 | [Autorisation de dépense d'IA signée](0041-autorisation-de-depense-ia-signee.md) | Version de `main` : proposée. Version révisée (`lot3/adr-0041-premier-mode`, `d04aa8b`, SHA-256 `bc376f60…c632`) **approuvée le 2026-12-15 pour le premier mode seulement** ; elle remplacera ce fichier à sa fusion |
 | 0042 | Clôture d'un cycle sans écriture (`lot1/adr-drafts-1.6`, `eec1ef4`, pas encore sur `main`) | Version révisée approuvée le 2026-12-15 sous critères, SHA-256 `fee41c0c…f509` |
 | 0043 | Reprise signée après une limite de perte (`lot1/adr-drafts-1.6`, `3e67e82`, pas encore sur `main`) | **Proposée** : troisième version soumise le 2026-12-15, SHA-256 `5bda45e4…cd69` ; les deux précédentes ne sont pas approuvées |
+| 0044 | [Racine de composition `traderia.runtime`](0044-racine-de-composition-runtime.md) | Acceptée (2026-12-17), décision du propriétaire « ADR-R OUI » ; texte approuvé SHA-256 `60afad1d…ea16b` |
 
 Les décisions du 2026-12-14 et du 2026-12-15, avec les empreintes complètes et les critères de réalisation, sont dans
 `docs/reports/2026-12-15-decisions-du-proprietaire.md`. Les projets de texte sur les clés retirées et révoquées
