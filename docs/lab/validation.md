@@ -140,9 +140,31 @@ Version 1 (adoptée le 2026-12-08) : regards à 50, 75 et 100 % de `min_sample` 
 observations, 9 999 tirages (graine : celle de la spécification) ; PBO au plus 0.10 sur 8 blocs ; Sharpe dégonflé au
 moins 0.95 ; écart minimal au témoin aléatoire 0 ; walk-forward ancré 250 / 60 jours de trading, embargo 5.
 
+Version 2 (adoptée le 2026-12-17, décision N13-bis du propriétaire du 2026-12-16) : un protocole complet, dont les
+seuils gelés ont des bornes dans le type (une version qui les baisse est illisible).
+
+- **Option A** : test principal `block-bootstrap-mean`, un seul regard d'efficacité (`look_fractions: [1.0]`) ;
+  alpha au plus 0.05 ; au moins 200 trades hors échantillon dans la région de développement. Une spécification
+  d'exploration ou de confirmation hors de ce protocole n'est pas jugée (`protocol_refusals`, `decide`).
+- **Témoin sur sa distribution** : 199 graines dérivées de celle de l'expérience (`witness_seeds`), mêmes barres,
+  mêmes fenêtres, mêmes coûts ; `p_témoin = (1 + #{témoins >= stratégie}) / 200`, au plus 0.05 (`witness_test`).
+  L'écart ponctuel `min_margin` ne décide plus en version 2.
+- **Segment scellé** de 120 jours de trading au moins, lu en une seule séance pour les finalistes de toutes les
+  familles, gelées avant, avec Holm ; 30 trades au moins par finaliste, `INCONCLUSIVE` en dessous (valeur p comptée à
+  1, jamais retirée) ; R net moyen au plus nul : rejet R8 (`confirm_sealed_session`).
+- **Critères R1 à R8**, qui ne peuvent que rejeter (`rejection_criteria`, `rejection.py`).
+- Bootstrap, surapprentissage et walk-forward identiques à la version 1. L'empreinte d'une version ignore les champs
+  absents : celle de la version 1 est inchangée.
+
+- **Walk-forward** (`backtest/walkforward.py`) : en version 2, les 199 témoins tournent sur les mêmes fenêtres et les
+  mêmes barres, au seul scénario `REALISTIC`, sous la même purge (bras `WITNESS`) ; `WalkForwardReport.witness_means`
+  donne une moyenne par graine, aucune si un témoin n'a gardé aucune position. Une spécification hors du protocole
+  est refusée avant toute consignation. Coût mesuré sur le poste : environ 80 s pour un walk-forward de test.
+
 Limite connue : `registered_at` est fourni par l'appelant ; une date antidatée choisirait une version plus ancienne.
-La version 1 étant la seule, aucun effet aujourd'hui ; l'horodatage par la base à l'enregistrement est proposé avec
-le schéma du déclencheur des preuves (incrément 7).
+Avec la version 2, cette limite a un effet : une expérience antidatée avant le 2026-12-17 échapperait au protocole de
+la version 2. L'horodatage par la base à l'enregistrement est proposé avec le schéma du déclencheur des preuves
+(incrément 7) ; d'ici là, aucune expérience n'est enregistrée dans une base persistante.
 
 ## 6. Walk-forward, test principal et décision (`walkforward.py`, `primary.py`, `decision.py`, `backtest/walkforward.py`)
 
