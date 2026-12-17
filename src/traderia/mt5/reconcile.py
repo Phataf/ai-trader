@@ -419,6 +419,15 @@ class OutstandingBook:
         self._open[command_id] = Outstanding(command_id, query, opened_at, stop_move_of=stop_move_of)
         self._audit.record("ORDER", "order.outcome.unknown", subject_id=str(command_id), payload={})
 
+    def reopen(self, command_id: UUID, query: ReconcileQuery, *, opened_at: datetime, stop_move_of: int | None) -> None:
+        """Après un redémarrage, rouvre une commande que le journal garde ``UNKNOWN`` (ADR 0045, règle 8). Le registre
+        se déduit du journal : ``query`` et ``opened_at`` (instant de ``SENDING``) viennent de ce qu'il en garde. Le
+        dernier résultat lu ne survit pas : il faut relire avant toute décision humaine."""
+        if command_id in self._open:
+            raise OutstandingError("commande déjà au registre des issues inconnues")
+        self._open[command_id] = Outstanding(command_id, query, opened_at, stop_move_of=stop_move_of)
+        self._audit.record("ORDER", "order.outcome.unknown_restored", subject_id=str(command_id), payload={})
+
     def record(self, command_id: UUID, result: ReconcileResult) -> bool:
         """Consigne une réconciliation ; rend ``True`` si la commande sort du registre (état sûr et confirmé)."""
         entry = self._require(command_id)
