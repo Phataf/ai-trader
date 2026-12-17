@@ -30,6 +30,11 @@ référence (``history_baseline=False`` : le lanceur, qui ne fait aucun lot) ne 
 Toute sortie par exception, prévue ou non, détache Python et arrête l'observation pour de bon, avec un code et jamais le
 message d'origine.
 
+Échec du rattachement (D11-e) : ``initialize`` rend autre chose que ``True`` (``ATTACH_FAILED``) ou lève
+(``UNEXPECTED_FAILURE``). ``last_error`` est alors lu une fois, juste après, sans rien entre les deux, et son code
+entier accompagne l'arrêt (``attach_error_code``), ou ``None`` s'il n'a pas pu être lu. Aucune nouvelle tentative. Ce
+module ne l'interprète pas : seule la grille v3 le fait.
+
 Aucun de ces contrôles ne dit quel mot de passe a servi. Les droits du compte sont rapportés tels quels.
 """
 
@@ -85,12 +90,23 @@ type Calls = Mapping[str, Callable[..., Any]]
 
 class ObservationStoppedError(RuntimeError):
     """Arrêt définitif de cette observation ; les motifs sont des codes, jamais un identifiant ni une valeur.
-    ``tier`` : le palier en échec, ou ``None`` hors des paliers (rattachement refusé, échec imprévu, etc.)."""
+    ``tier`` : le palier en échec, ou ``None`` hors des paliers (rattachement refusé, échec imprévu, etc.).
+    ``initialize_failed`` : ``initialize`` a échoué (``ATTACH_FAILED`` s'il a rendu autre chose que ``True``,
+    ``UNEXPECTED_FAILURE`` s'il a levé). ``attach_error_code`` : dans ce cas seulement, le code entier de ``last_error``
+    tel que rendu, ou ``None`` s'il n'a pas pu être lu ; jamais interprété ici (D11-e : grille v3)."""
 
-    def __init__(self, *reasons: str, tier: str | None = None) -> None:
+    def __init__(
+        self,
+        *reasons: str,
+        tier: str | None = None,
+        initialize_failed: bool = False,
+        attach_error_code: int | None = None,
+    ) -> None:
         super().__init__("observation arrêtée : " + ", ".join(reasons))
         self.reasons = reasons
         self.tier = tier
+        self.initialize_failed = initialize_failed
+        self.attach_error_code = attach_error_code if initialize_failed else None
 
 
 class Machine(Protocol):
@@ -247,10 +263,13 @@ class Observation:
         """Exécute une étape ; toute exception met fin à l'observation. L'arrêt se lève hors du ``except`` : l'erreur
         d'origine, dont le message peut citer le compte, ne le suit pas."""
         tier: str | None = None
+        initialize_failed = False
+        code: int | None = None
         try:
             return step()
         except ObservationStoppedError as exc:
             reasons, tier = exc.reasons, exc.tier
+            initialize_failed, code = exc.initialize_failed, exc.attach_error_code
         except Exception as exc:
             _log.error("observation.failed", step=failure, error=type(exc).__name__)
             reasons = (failure,)
@@ -258,7 +277,7 @@ class Observation:
             self._end()
             raise
         self._end()
-        raise ObservationStoppedError(*reasons, tier=tier)
+        raise ObservationStoppedError(*reasons, tier=tier, initialize_failed=initialize_failed, attach_error_code=code)
 
     def _end(self) -> None:
         """Détache Python, une seule fois ; le terminal du propriétaire reste ouvert."""
@@ -279,15 +298,41 @@ class Observation:
         self._limiter.acquire(RequestCategory.INFO, None)  # avant le contrôle : aucune attente entre lui et l'appel
         _tier("poste", self._check_machine)  # juste avant : ``initialize`` lancerait un terminal fermé
         self._attached = True  # avant l'appel : un échec a pu ouvrir la liaison
-        done = self._session["initialize"](
-            self._expected.terminal_path, timeout=DEFAULT_TIMEOUT_MS, portable=self._expected.portable
-        )
-        if done is not True:
-            raise ObservationStoppedError("ATTACH_FAILED")
+        stopped: ObservationStoppedError | None = None
+        try:
+            done = self._session["initialize"](
+                self._expected.terminal_path, timeout=DEFAULT_TIMEOUT_MS, portable=self._expected.portable
+            )
+        except Exception as exc:  # un échec aussi : last_error tout de suite, puis la panne imprévue habituelle
+            code = self._attach_error_code()
+            _log.error("observation.failed", step="UNEXPECTED_FAILURE", error=type(exc).__name__)
+            stopped = ObservationStoppedError("UNEXPECTED_FAILURE", initialize_failed=True, attach_error_code=code)
+        else:
+            if done is not True:
+                code = self._attach_error_code()
+                stopped = ObservationStoppedError("ATTACH_FAILED", initialize_failed=True, attach_error_code=code)
+        if stopped is not None:
+            raise stopped  # hors du ``except`` : l'erreur d'origine ne suit pas
         state = self._look(history=self._history_baseline)
         self._known = state.history
         self._open = True
         return state.facts
+
+    def _attach_error_code(self) -> int | None:
+        """Code de ``last_error``, lu une seule fois et tout de suite après l'échec de ``initialize`` (l'appel suivant
+        l'effacerait), sans rien entre les deux. Gardé en entier s'il a la forme du paquet, ``(code entier, message)``
+        ; sinon, ou si l'appel échoue, aucun code : il n'est jamais inventé. Le message n'est pas repris (il pourrait
+        citer le compte)."""
+        try:
+            error = self._session["last_error"]()
+        except Exception as exc:
+            _log.error("observation.last_error_failed", error=type(exc).__name__)
+            return None
+        if isinstance(error, tuple) and len(error) == 2:
+            code = error[0]
+            if isinstance(code, int) and not isinstance(code, bool):
+                return int(code)
+        return None
 
     def _check_machine(self) -> None:
         reasons = []

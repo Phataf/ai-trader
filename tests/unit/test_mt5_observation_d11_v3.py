@@ -2,9 +2,10 @@
 
 1. Chacun des cinq refus du terminal, pris seul, lève avant tout autre appel : ni ``account_info``, ni
    ``positions_get``, ni ``orders_get``, ni historique ; un seul ``shutdown``.
-2. ``initialize`` en échec : ``last_error`` est appelé une fois, juste après, sans rien entre les deux ; son code est
-   gardé en entier, ou absent (``None``) si l'appel échoue ou rend une forme inattendue ; jamais inventé, jamais
-   réessayé. Le lanceur le rapporte dans ``attach_error_code`` ; seule la grille v3 l'interprète.
+2. ``initialize`` en échec (il rend autre chose que ``True``, ou il lève) : ``last_error`` est appelé une fois, juste
+   après, sans rien entre les deux ; son code est gardé en entier, ou absent (``None``) si l'appel échoue ou rend une
+   forme inattendue ; jamais inventé, jamais réessayé. Le lanceur le rapporte dans ``attach_error_code`` ; seule la
+   grille v3 l'interprète.
 3. Cas nominal : ordre exact des appels, budget de requêtes et contrôles du poste compris.
 
 Module simulé ; aucun terminal, aucune connexion.
@@ -81,7 +82,12 @@ def _bench(*, history_baseline: bool, last_error: Callable[[], Any] | None = Non
 
         bench.module.last_error = noted  # type: ignore[method-assign]
     bench.observation = Observation(
-        bench.spy, config_a(), bench.limiter, machine=bench.machine, clock=FixedClock(START), history_baseline=history_baseline
+        bench.spy,
+        config_a(),
+        bench.limiter,
+        machine=bench.machine,
+        clock=FixedClock(START),
+        history_baseline=history_baseline,
     )
     return bench
 
@@ -231,7 +237,7 @@ def test_the_launcher_reports_attach_error_code(
     launch = Launch(tmp_path, monkeypatch, capsys)
     calls = launch.bench.module.calls
 
-    def noted() -> object:
+    def noted() -> Any:
         calls.append("last_error")
         return answer
 
@@ -250,14 +256,49 @@ def test_the_launcher_reports_attach_error_code(
     assert calls[calls.index("initialize") + 1] == "last_error"
 
 
-def test_an_exception_from_initialize_stays_an_unexpected_failure_without_code() -> None:
-    """Le vrai ``initialize`` rend un booléen ; une exception reste une panne imprévue, sans lecture de
-    ``last_error`` (rien n'est inventé)."""
-    bench = _bench(history_baseline=False, last_error=lambda: (-10005, "x"))
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        pytest.param((-10005, "x"), -10005, id="code"),
+        pytest.param(("-10005", "x"), None, id="unexpected"),
+    ],
+)
+def test_an_exception_from_initialize_also_reads_last_error_right_after(answer: object, expected: int | None) -> None:
+    """Une exception levée par ``initialize`` est aussi un échec : le motif reste ``UNEXPECTED_FAILURE``, mais
+    ``last_error`` est lu une fois, juste après, sans rien entre les deux ni nouvelle tentative ; code valide gardé,
+    sinon ``None``. Le message de l'exception ne suit pas."""
+    bench = _bench(history_baseline=False, last_error=lambda: answer)
     bench.module.raising = "initialize"
     stopped = _stopped(bench)
     assert stopped.reasons == ("UNEXPECTED_FAILURE",)
-    assert stopped.attach_error_code is None
+    assert stopped.tier is None
+    assert stopped.initialize_failed is True
+    assert stopped.attach_error_code == expected
+    assert bench.module.calls == ["budget", "ports", "terminals", "machine", "initialize", "last_error", "shutdown"]
+    assert stopped.__cause__ is None and stopped.__context__ is None
+    assert "compte" not in str(stopped)
+
+
+def test_the_launcher_reports_the_code_after_an_exception_from_initialize(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    launch = Launch(tmp_path, monkeypatch, capsys)
+    launch.bench.module.last_error = lambda: (-10005, "IPC timeout")  # type: ignore[method-assign]
+    launch.bench.module.raising = "initialize"
+    code, report, output = launch.run()
+    assert code == 1
+    assert report["reasons"] == ["UNEXPECTED_FAILURE"] and report["palier"] is None
+    assert report["attach_error_code"] == -10005
+    assert "IPC timeout" not in output
+
+
+def test_a_failure_after_the_attachment_carries_no_code() -> None:
+    """Hors de ``initialize``, une panne imprévue ne lit pas ``last_error`` et ne porte aucun code."""
+    bench = _bench(history_baseline=False, last_error=lambda: (-10005, "x"))
+    bench.module.raising = "account_info"
+    stopped = _stopped(bench)
+    assert stopped.reasons == ("UNEXPECTED_FAILURE",)
+    assert stopped.initialize_failed is False and stopped.attach_error_code is None
     assert "last_error" not in bench.module.calls
 
 

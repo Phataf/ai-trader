@@ -11,7 +11,9 @@ lit pas l'historique : la référence d'historique ne sert qu'aux lots d'une col
 fiche, aucun prix : leur relevé demande un second feu vert. Aucune lecture du coffre, aucune écriture en base ni dans un
 fichier ; un rapport JSON sur la sortie standard, sans numéro de compte, serveur, nom, solde ni équité. Code de sortie 1
 à chaque refus, avec le palier en échec (ou ``null`` hors des paliers), les codes des motifs et jamais l'erreur
-d'origine.
+d'origine. Un échec de ``initialize`` (``ATTACH_FAILED``, ou ``UNEXPECTED_FAILURE`` s'il a levé) porte en plus
+``attach_error_code`` : le code entier de ``last_error``, lu juste après, ou ``null`` s'il n'a pas pu être lu (D11-e) ;
+ce lanceur ne l'interprète pas.
 """
 
 from __future__ import annotations
@@ -95,7 +97,6 @@ def _facts(facts: ObservationFacts) -> Report:
 
 def _observe(accounts: Path, compliance: Path) -> tuple[int, Report]:
     origin: str | None = None
-    tier: str | None = None
     try:
         config, policy = _configuration(accounts, compliance)
         try:
@@ -111,9 +112,12 @@ def _observe(accounts: Path, compliance: Path) -> tuple[int, Report]:
         finally:
             observation.close()
     except (_RefusedError, ObservationStoppedError) as stopped:
+        report: Report = {"result": "refus", "data_origin": origin, "palier": None, "reasons": list(stopped.reasons)}
         if isinstance(stopped, ObservationStoppedError):
-            tier = stopped.tier
-        return 1, {"result": "refus", "data_origin": origin, "palier": tier, "reasons": list(stopped.reasons)}
+            report["palier"] = stopped.tier
+            if stopped.initialize_failed:  # entier brut ou null ; seule la grille v3 l'interprète (D11-e)
+                report["attach_error_code"] = stopped.attach_error_code
+        return 1, report
     return 0, _facts(facts)
 
 
