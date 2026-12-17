@@ -176,8 +176,15 @@ def watch(  # noqa: PLR0917 - options de la ligne de commande
     except KeyboardInterrupt:
         stop.set()
         typer.echo("Chien de garde arrêté.")
+        typer.echo(_delivery_summary(dog))
         return
     typer.echo(f"Chien de garde arrêté après {done} relevé(s).")
+    typer.echo(_delivery_summary(dog))
+
+
+def _delivery_summary(dog: Watchdog) -> str:
+    """Envois encore en attente et envois abandonnés : un échec d'envoi n'est jamais silencieux."""
+    return f"Envois en attente : {dog.pending} ; abandonnés : {dog.abandoned_total}."
 
 
 __all__ = [
