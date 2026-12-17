@@ -14,6 +14,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src" / "traderia"
 ME = "traderia.control_service"
+COMPOSITION_ROOT = "traderia.runtime"  # ADR 0044 : seule à assembler le service
 PACKAGES = {f"traderia.{p.name}" for p in SRC.iterdir() if (p / "__init__.py").is_file()}
 
 
@@ -40,7 +41,8 @@ def test_the_service_never_reaches_the_connector_the_vault_the_database_or_the_a
     mine = [c for c in contracts() if c["source_modules"] == [ME]]
     assert len(mine) == 1 and mine[0]["type"] == "forbidden"
     allowed = {"traderia.core", "traderia.config", "traderia.observability", "traderia.control", "traderia.cycles"}
-    assert set(mine[0]["forbidden_modules"]) == PACKAGES - allowed - {ME}
+    # Le service n'importe pas la racine : c'est le contrat « Aucun paquet n'importe la racine de composition ».
+    assert set(mine[0]["forbidden_modules"]) == PACKAGES - allowed - {ME, COMPOSITION_ROOT}
     assert imports_of(ME) <= allowed
 
 
@@ -48,7 +50,7 @@ def test_no_package_may_import_the_service() -> None:
     """La liste suit les paquets présents : un nouveau paquet oublié fait échouer ce test."""
     against = [c for c in contracts() if c["forbidden_modules"] == [ME]]
     assert len(against) == 1 and against[0]["type"] == "forbidden"
-    assert set(against[0]["source_modules"]) == PACKAGES - {ME}
+    assert set(against[0]["source_modules"]) == PACKAGES - {ME, COMPOSITION_ROOT}
 
 
 def test_the_service_is_the_only_package_importing_both_sides() -> None:
