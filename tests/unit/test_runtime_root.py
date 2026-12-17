@@ -40,16 +40,61 @@ def test_the_root_package_exists() -> None:
     assert ME in PACKAGES
 
 
-def test_the_root_holds_only_a_docstring() -> None:
-    """Garde levée seulement par la première PR d'adaptateurs, avec l'accord de la coordination."""
+def _numeric(node: ast.AST) -> bool:
+    """Littéral numérique, signé ou non, ou ``Decimal("…")`` d'un littéral : la forme d'un seuil."""
+    if isinstance(node, ast.UnaryOp):
+        return _numeric(node.operand)
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, int | float) and not isinstance(node.value, bool)
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in {"Decimal", "D"}
+        and len(node.args) == 1
+        and isinstance(node.args[0], ast.Constant)
+    )
+
+
+def _thresholds(tree: ast.Module) -> list[int]:
+    """Lignes d'un nom de module lié à un nombre, ou d'une comparaison à un nombre."""
+    found = [
+        s.lineno
+        for s in tree.body
+        if isinstance(s, ast.Assign | ast.AnnAssign) and s.value is not None and _numeric(s.value)
+    ]
+    found += [
+        n.lineno
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Compare) and any(_numeric(side) for side in (n.left, *n.comparators))
+    ]
+    return found
+
+
+def test_the_root_defines_no_threshold_and_no_rule() -> None:
+    """ADR 0044, § 4 : adaptateurs seulement. Un seuil, un âge ou un refus vit dans ``control`` ou
+    ``control_service``. Garde levée à la première PR d'adaptateurs (4.17a), avec l'accord de la coordination ; elle
+    remplace celle du paquet vide."""
     package = SRC / "runtime"
-    files = sorted(p.relative_to(package).as_posix() for p in package.rglob("*") if "__pycache__" not in p.parts)
-    assert files == ["__init__.py"]
-    body = ast.parse((package / "__init__.py").read_text(encoding="utf-8")).body
-    assert len(body) == 1
-    (only,) = body
-    assert isinstance(only, ast.Expr)
-    assert isinstance(only.value, ast.Constant) and isinstance(only.value.value, str)
+    sources = sorted(p for p in package.rglob("*.py") if "__pycache__" not in p.parts)
+    assert len(sources) > 1
+    for path in sources:
+        assert _thresholds(ast.parse(path.read_text(encoding="utf-8"))) == [], path.name
+
+
+@pytest.mark.parametrize(
+    ("source", "caught"),
+    [
+        ("LIMIT = 60\n", True),
+        ("LIMIT: Final = -1.5\n", True),
+        ('LIMIT = Decimal("0.5")\n', True),
+        ("def f(x):\n    return x > 3\n", True),
+        ('NAME = "texte"\n', False),
+        ("FLAG = True\n", False),
+        ("def f(x):\n    return x is None\n", False),
+    ],
+)
+def test_the_threshold_guard_sees_what_it_must(source: str, caught: bool) -> None:
+    assert bool(_thresholds(ast.parse(source))) is caught
 
 
 def test_no_entry_point_launches_the_root_yet() -> None:

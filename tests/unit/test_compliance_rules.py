@@ -366,7 +366,9 @@ def test_same_account_opposite_positions_are_always_refused() -> None:
     i = intent()
 
     def check(positions: tuple[PositionState, ...] | None, settings: ComplianceSettings = SETTINGS) -> CheckResult:
-        return rules.check_same_account_hedging(intent=i, positions=positions, settings=settings)
+        return rules.check_same_account_hedging(
+            intent=i, positions=positions, resting_orders=(), unsettled_entries=(), settings=settings
+        )
 
     _passed(check(()), rules.RULE_SAME_ACCOUNT_HEDGING)
     _passed(check((position(),)), rules.RULE_SAME_ACCOUNT_HEDGING)  # même côté : autre règle

@@ -16,7 +16,7 @@ from itertools import pairwise
 import pytest
 
 from tests.fake_broker_support import FX, START, make_broker
-from traderia.core.contracts import Bar, DataOrigin, Side, TradeIntent, TradingMode
+from traderia.core.contracts import Bar, DataOrigin, Side, Tick, TradeIntent, TradingMode
 from traderia.core.contracts.market import Timeframe
 from traderia.core.ports import FixedClock
 from traderia.mt5 import translate
@@ -52,6 +52,10 @@ class View:
     def bars(self, symbol: str, timeframe: Timeframe, count: int | None = None) -> tuple[Bar, ...]:
         closed = tuple(b for b in self.series if b.open_time_utc + M15 <= self.now)
         return closed if count is None else closed[-count:]
+
+    def quote(self, symbol: str) -> Tick | None:
+        """Les ordres de recette ne lisent aucune cotation : leurs niveaux sont fixés par le plan."""
+        return None
 
 
 def feed(broker: FakeBroker) -> None:
