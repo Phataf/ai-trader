@@ -24,3 +24,44 @@ versions:
       train_trading_days: 250
       test_trading_days: 60
       embargo_trading_days: 5
+  "2":
+    # N13-bis, décision du propriétaire du 2026-12-16 : option A, témoin sur sa distribution de 199 graines, segment
+    # scellé de 30 trades au moins lu en une seule séance avec Holm, critères de rejet R1 à R8. Les seuils gelés par
+    # N13 (alpha 5 %, 200 trades, 120 jours de trading scellés) ont des bornes dans le type : ils ne baissent pas.
+    adopted_at: "2026-12-17T00:00:00Z"
+    sequential:
+      look_fractions: [1.0]              # option A : un seul regard d'efficacité, à l'échantillon préenregistré
+    bootstrap:
+      block_length: 5
+      resamples: 9999
+    overfitting:
+      pbo_max: 0.10
+      cscv_blocks: 8
+      dsr_min: 0.95
+    random_baseline:
+      seeds: 199                         # témoins dérivés de la graine de l'expérience, mêmes barres et mêmes coûts
+      p_max: 0.05                        # (1 + #{témoins >= stratégie}) / (seeds + 1), au plus ce seuil
+    walk_forward:
+      mode: ANCHORED
+      train_trading_days: 250
+      test_trading_days: 60
+      embargo_trading_days: 5
+    frozen:
+      alpha_max: 0.05
+      min_trades: 200                    # région de développement, trades hors échantillon
+      sealed_trading_days: 120
+    primary:
+      statistic: block-bootstrap-mean
+    sealed_segment:
+      min_trades: 30                     # INCONCLUSIVE en dessous ; le segment ne se rouvre jamais
+      correction: HOLM
+      single_session: true               # les finalistes de toutes les familles, gelées avant, dans une séance
+    rejection:
+      r1_top_trades: 5                   # R1 (trend-breakout) : part du gain net venant des 5 meilleurs trades
+      r1_top_share_max: 0.5
+      r2_negative_share_max: 0.5         # R2 : part des sous-périodes déclarées à R moyen négatif
+      r3_loss_to_win_max: 2              # R3 (mean-reversion) : perte moyenne stoppée / gain moyen gagnant
+      r3_win_rate_below: 0.6             #   ... quand le taux de réussite est sous ce seuil
+      r4_side_loss_max_r: 0.1            # R4 : perte moyenne par trade tolérée sur le sens qui ne porte pas le gain
+      r5_block_length: 10                # R5 : test principal refait avec des blocs de 10 trades
+      r6_window_share_max: 0.5           # R6 : part des trades venant d'une seule fenêtre de test
