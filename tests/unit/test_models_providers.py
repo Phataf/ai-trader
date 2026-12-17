@@ -14,6 +14,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
+from tests.unit.test_models_gateway import OPEN_TEST_GATE
 from traderia.core.contracts import DataOrigin
 from traderia.core.contracts.models import (
     ChatMessage,
@@ -33,8 +34,10 @@ from traderia.models_gateway.pricing import price_unknown
 from traderia.models_gateway.providers.anthropic import AnthropicAdapter
 from traderia.models_gateway.providers.base import (
     UNTRUSTED_PREAMBLE,
+    ProviderBadRequestError,
     ProviderError,
     ProviderFailureError,
+    ProviderOverloadedError,
     ProviderRefusalError,
     ProviderRejectedError,
     ProviderTimeoutError,
@@ -326,10 +329,12 @@ def _raise(exc: Exception) -> Callable[[httpx.Request], httpx.Response]:
 @pytest.mark.parametrize(
     ("reply", "error", "billing", "retryable"),
     [
-        (json_reply({"error": KEY}, 429), ProviderUnavailableError, "NOT_BILLED", True),
-        (json_reply({"error": "x"}, 529), ProviderUnavailableError, "NOT_BILLED", True),
-        (json_reply({"error": "x"}, 503), ProviderUnavailableError, "NOT_BILLED", True),
-        (json_reply({"error": "x"}, 400), ProviderRejectedError, "NOT_BILLED", False),
+        # H-MODELS-01 non documentée (décision V20-r1, option prudente) : 429, 503 et 529 restent relançables mais
+        # leur facturation est incertaine ; la réservation entière reste imputée jusqu'à réconciliation
+        (json_reply({"error": KEY}, 429), ProviderOverloadedError, "UNCERTAIN", True),
+        (json_reply({"error": "x"}, 529), ProviderOverloadedError, "UNCERTAIN", True),
+        (json_reply({"error": "x"}, 503), ProviderOverloadedError, "UNCERTAIN", True),
+        (json_reply({"error": "x"}, 400), ProviderBadRequestError, "NOT_BILLED", False),  # arrête la requête
         (json_reply({"error": "x"}, 401), ProviderRejectedError, "NOT_BILLED", False),
         (json_reply({"error": "x"}, 307), ProviderRejectedError, "NOT_BILLED", False),
         (json_reply({"error": "x"}, 500), ProviderFailureError, "UNCERTAIN", True),
@@ -435,6 +440,7 @@ def test_gateway_with_anthropic_adapter_end_to_end() -> None:
         cost_sink=InMemoryCostSink(),
         archive=InMemoryResponseArchive(),
         per_request_max_usd=Decimal("1"),
+        spend_gate=OPEN_TEST_GATE,
         tariffs=SHEET,
     )
     news = ChatMessage(role="user", content="Dépêche : la Fed relève ses taux.", untrusted=True, source_ref="rss:1")
@@ -483,6 +489,7 @@ def test_a_remote_model_without_declared_price_is_never_treated_as_free(missing:
             cost_sink=InMemoryCostSink(),
             archive=InMemoryResponseArchive(),
             per_request_max_usd=Decimal("1"),
+            spend_gate=OPEN_TEST_GATE,
         )
     assert rec.requests == []
 

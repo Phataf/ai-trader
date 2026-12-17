@@ -7,7 +7,9 @@ un refus du fournisseur ; ils ne prouvent pas qu'un plafond fournisseur existe n
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import socket
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -20,6 +22,7 @@ import pytest
 from pydantic import ValidationError
 from structlog.testing import capture_logs
 
+from tests.unit.test_models_gateway import OPEN_TEST_GATE
 from traderia.core.contracts import DataOrigin
 from traderia.core.contracts.models import (
     ChatMessage,
@@ -36,8 +39,15 @@ from traderia.models_gateway.config import check_tariffs, load_registry
 from traderia.models_gateway.gateway import GatewaySettings, ModelGateway
 from traderia.models_gateway.pricing import OVERHEAD_TOKENS_TOOL_USE, input_token_bound, reservation_for
 from traderia.models_gateway.providers.anthropic import AnthropicAdapter
-from traderia.models_gateway.providers.base import ProviderRejectedError, prepare_call
+from traderia.models_gateway.providers.base import (
+    ProviderAccountError,
+    ProviderRejectedError,
+    ProviderUnavailableError,
+    classify_http_status,
+    prepare_call,
+)
 from traderia.models_gateway.providers.google import GoogleAdapter
+from traderia.models_gateway.providers.http import default_client, post_json
 from traderia.models_gateway.providers.openai_compatible import OpenAICompatibleAdapter
 from traderia.models_gateway.schemas import OutputSchemaRegistry
 from traderia.models_gateway.sinks import InMemoryCallSink, InMemoryCostSink, InMemoryResponseArchive, LoggingCallSink
@@ -136,6 +146,7 @@ class Bench:
             cost_sink=self.costs,
             archive=InMemoryResponseArchive(),
             per_request_max_usd=USD,
+            spend_gate=OPEN_TEST_GATE,
             settings=GatewaySettings(**settings),
             sleep=lambda _: None,
             tariffs=tariffs,
@@ -191,7 +202,7 @@ def test_a_disabled_provider_is_never_a_fallback_even_if_the_pair_is_qualified()
     first = SONNET.model_copy(update={"fallback_model_ref": OPENAI.model_ref})
     spare = OPENAI.model_copy(update={"status": "CANDIDATE"})
     pair = frozenset({(first.model_ref, spare.model_ref)})
-    b = Bench(error(529, "overloaded_error"), first, spare, qualified_fallbacks=pair)
+    b = Bench(error(404, "not_found_error"), first, spare, qualified_fallbacks=pair)  # refus non facturé : repli tenté
     assert b.gateway.complete(ask()).status == "PROVIDER_ERROR"
     assert {r.url.host for r in b.sent} == {"api.anthropic.com"} and "models.openai" not in b.secrets.asked
 
@@ -317,10 +328,123 @@ def test_an_account_refusal_stops_at_once_without_retry_or_fallback(
     assert len(b.sent) == 1 and b.spent == 0 and b.ledger.pending_reservations() == 0
 
 
-def test_an_ordinary_rate_limit_is_still_transient_and_free() -> None:
-    b = Bench(error(429, "rate_limit_error", "slow down"))
-    assert b.gateway.complete(ask()).error == "http_429"
-    assert len(b.sent) == 2 and b.spent == 0
+@pytest.mark.parametrize(
+    "message",
+    [
+        "You have reached your API usage limits.",  # libellé modifié par le fournisseur
+        "Spend limit reached for this workspace.",
+        "",
+    ],
+)
+def test_a_cap_whose_wording_changed_still_never_falls_back_to_another_model(message: str) -> None:
+    """Un 400 dont le libellé n'est plus reconnu ne doit pas laisser partir un repli vers un autre modèle du même
+    compte : un plafond l'arrêterait aussi, et un refus 400 vient de la requête ou du compte, jamais du modèle (les
+    capacités sont vérifiées avant l'envoi)."""
+    first = SONNET.model_copy(update={"fallback_model_ref": HAIKU.model_ref})
+    spare = HAIKU.model_copy(update={"status": "CANDIDATE", "allowed_roles": ("TRADE_DECISION",)})
+    b = Bench(
+        error(400, "invalid_request_error", message),
+        first,
+        spare,
+        qualified_fallbacks=frozenset({(first.model_ref, spare.model_ref)}),
+    )
+    response = b.gateway.complete(ask())
+    assert response.status == "PROVIDER_ERROR" and response.error == "http_400"
+    assert len(b.sent) == 1 and b.spent == 0 and b.ledger.pending_reservations() == 0
+    assert {r.model_ref for r in b.calls.records} == {first.model_ref}
+
+
+# E5b (V21-r1) : 402 et absence de relance cachée. Chaque tentative déclarée fait partir une seule requête HTTP : la
+# passerelle n'utilise aucun SDK de fournisseur et son client httpx n'a aucune reprise ; seule la boucle de la
+# passerelle, bornée par ``max_attempts_per_model``, peut renvoyer, et elle ne renvoie jamais une facturation
+# incertaine vers un fournisseur externe ni un refus du compte.
+ONE_SEND = [
+    (error(429, "rate_limit_error", "slow down"), "UNCERTAIN"),
+    (error(503, "overloaded_error"), "UNCERTAIN"),
+    (error(529, "overloaded_error"), "UNCERTAIN"),
+    (error(400, "invalid_request_error", "You have reached your API usage limits."), "NOT_BILLED"),
+    (error(402, "billing_error"), "NOT_BILLED"),
+    (error(429, "rate_limit_error", code="enforced_spend_limit_reached"), "NOT_BILLED"),
+]
+
+
+@pytest.mark.parametrize(
+    ("reply", "billing"), ONE_SEND, ids=["429", "503", "529", "400-cap-reworded", "402", "429-cap"]
+)
+def test_one_request_leaves_even_with_many_declared_attempts_and_a_qualified_fallback(
+    reply: Callable[[httpx.Request], httpx.Response], billing: str
+) -> None:
+    first = SONNET.model_copy(update={"fallback_model_ref": HAIKU.model_ref})
+    spare = HAIKU.model_copy(update={"status": "CANDIDATE", "allowed_roles": ("TRADE_DECISION",)})
+    b = Bench(
+        reply,
+        first,
+        spare,
+        qualified_fallbacks=frozenset({(first.model_ref, spare.model_ref)}),
+        max_attempts_per_model=5,
+    )
+    question = ask()
+    assert not b.gateway.complete(question).ok
+    assert len(b.sent) == 1 and b.ledger.pending_reservations() == 0
+    (record,) = b.calls.records
+    assert record.billing == billing and record.model_ref == first.model_ref
+    assert b.spent == (reservation_for(SONNET, question) if billing == "UNCERTAIN" else 0)
+
+
+def test_402_is_an_account_refusal_that_stops_the_request() -> None:
+    assert classify_http_status(402) is ProviderAccountError and ProviderAccountError.stops_request
+    assert ProviderAccountError.billing == "NOT_BILLED" and not ProviderAccountError.retryable
+
+
+def test_the_production_client_has_no_hidden_retry_and_no_provider_sdk(monkeypatch: pytest.MonkeyPatch) -> None:
+    # preuve par le comportement, sans attribut privé de ``httpx`` : chaque ouverture de connexion du client de
+    # production est comptée et refusée, sans aucun socket ouvert ; une relance du transport en ferait plusieurs
+    attempts: list[object] = []
+
+    def refuse(address: object, *args: object, **kwargs: object) -> socket.socket:
+        attempts.append(address)
+        raise ConnectionRefusedError("refused")
+
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    with default_client() as client, pytest.raises(ProviderUnavailableError):
+        post_json(client, "http://127.0.0.1:9/v1/messages", headers={}, body={}, timeout_seconds=1.0)
+    assert attempts == [("127.0.0.1", 9)]
+    assert client.follow_redirects is False and client.trust_env is False
+    assert [n for n in ("anthropic", "openai", "google.genai") if _spec(n) is not None] == []
+
+
+def _spec(name: str) -> object:
+    try:
+        return importlib.util.find_spec(name)
+    except ModuleNotFoundError:  # paquet parent absent (``google``)
+        return None
+
+
+# H-MODELS-01 : la documentation d'Anthropic (« Claude API errors », lue le 2026-12-15) ne dit rien de la facturation
+# d'un 429, d'un 503 ou d'un 529. Option prudente (décision V20-r1) : facturation incertaine, réservation entière
+# imputée et gardée jusqu'à réconciliation ; un fournisseur externe ne reçoit jamais la même requête une seconde fois,
+# ni en relance ni en repli.
+OVERLOADS = [
+    error(429, "rate_limit_error", "slow down"),
+    error(503, "overloaded_error"),
+    error(529, "overloaded_error"),
+]
+
+
+@pytest.mark.parametrize("reply", OVERLOADS, ids=["429", "503", "529"])
+def test_an_overload_or_rate_limit_is_charged_in_full_and_never_sent_again(
+    reply: Callable[[httpx.Request], httpx.Response],
+) -> None:
+    first = SONNET.model_copy(update={"fallback_model_ref": HAIKU.model_ref})
+    spare = HAIKU.model_copy(update={"status": "CANDIDATE", "allowed_roles": ("TRADE_DECISION",)})
+    b = Bench(reply, first, spare, qualified_fallbacks=frozenset({(first.model_ref, spare.model_ref)}))
+    question = ask()
+    response = b.gateway.complete(question)
+    assert not response.ok and response.error.startswith("http_")
+    assert len(b.sent) == 1 and b.spent == reservation_for(SONNET, question)
+    assert b.ledger.pending_reservations() == 0  # imputée, jamais libérée
+    (record,) = b.calls.records
+    assert record.billing == "UNCERTAIN" and record.cost_usd == record.reserved_usd
 
 
 # --- facturation incertaine et remplacement de modèle -----------------------------------------------------------------
@@ -345,7 +469,7 @@ def test_a_paid_model_is_replaced_only_by_a_prequalified_one(qualified: bool, mo
     first = SONNET.model_copy(update={"fallback_model_ref": HAIKU.model_ref})
     spare = HAIKU.model_copy(update={"status": "CANDIDATE", "allowed_roles": ("TRADE_DECISION",)})
     pairs = frozenset({(first.model_ref, spare.model_ref)}) if qualified else frozenset()
-    b = Bench(error(529, "overloaded_error"), first, spare, qualified_fallbacks=pairs)
+    b = Bench(error(404, "not_found_error"), first, spare, qualified_fallbacks=pairs)  # refus non facturé
     b.gateway.complete(ask())
     assert {r.model_ref for r in b.calls.records} == {f"anthropic/{m}" for m in models}
 

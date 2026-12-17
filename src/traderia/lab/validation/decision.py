@@ -21,6 +21,9 @@ l'enregistrement. Règles :
   satisfait jamais la porte statistique du mandat, qui exige des mesures prospectives XM. Aucune décision du
   laboratoire n'autorise un trading ni ne rend une stratégie opérationnelle : la porte appartient au contrôle et au
   propriétaire.
+- **Version 2 des seuils** (N13-bis) : une spécification hors du protocole (``protocol_refusals``) n'est pas jugée ;
+  le témoin se juge sur sa distribution de graines (``witness_test``), et l'écart ponctuel au témoin de la seule
+  graine de l'expérience ne décide plus. La version 1 garde ses règles.
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ from traderia.lab.registry.conclusions import has_evidence_prudence
 
 from .config import BoundThresholds
 from .errors import ValidationRuleError
+from .protocol import protocol_refusals, witness_test
 from .sequential import SequentialOutcome
 from .statistics import correct
 
@@ -155,6 +159,7 @@ class MarketEvidence:
     pbo: float | None
     deflated_sharpe: float | None
     previously_exposed_windows: int = 0
+    witness_means: tuple[float, ...] | None = None  # version 2 : un R moyen par graine de témoin, mêmes fenêtres
 
 
 def _cost_refusals(spec: ExperimentSpec, evidence: MarketEvidence) -> list[str]:
@@ -173,15 +178,27 @@ def _cost_refusals(spec: ExperimentSpec, evidence: MarketEvidence) -> list[str]:
     return reasons
 
 
+def _witness_refusals(evidence: MarketEvidence, bound: BoundThresholds) -> list[str]:
+    """Version 2 : distribution des témoins ; version 1 : écart ponctuel au témoin de la graine de l'expérience."""
+    baseline = bound.thresholds.random_baseline
+    if baseline.distribution:
+        if evidence.witness_means is None:
+            return ["témoin aléatoire absent"]
+        outcome = witness_test(evidence.strategy_mean, evidence.witness_means, bound=bound)
+        if outcome.beaten:
+            return []
+        return [f"témoin aléatoire non dépassé : p_témoin {outcome.p_value:.3f} au-dessus de {outcome.p_max}"]
+    if evidence.random_baseline_mean is None:
+        return ["témoin aléatoire absent"]
+    lead = evidence.strategy_mean - evidence.random_baseline_mean
+    if lead <= 0.0 or lead < float(baseline.min_margin or 0):
+        return ["témoin aléatoire non battu de l'écart préenregistré"]
+    return []
+
+
 def _selection_refusals(evidence: MarketEvidence, bound: BoundThresholds) -> list[str]:
     thresholds = bound.thresholds
-    reasons: list[str] = []
-    if evidence.random_baseline_mean is None:
-        reasons.append("témoin aléatoire absent")
-    else:
-        lead = evidence.strategy_mean - evidence.random_baseline_mean
-        if lead <= 0.0 or lead < float(thresholds.random_baseline.min_margin):
-            reasons.append("témoin aléatoire non battu de l'écart préenregistré")
+    reasons = _witness_refusals(evidence, bound)
     if evidence.configurations_tested < 1:
         raise ValidationRuleError("au moins une configuration essayée")
     pbo_max = float(thresholds.overfitting.pbo_max)
@@ -245,6 +262,10 @@ def decide(
     test = spec.primary_test
     if test is None:
         return _decision("COMPLETED", "INCONCLUSIVE", basis, ("étude descriptive : aucun test principal",), metrics)
+    refusals = protocol_refusals(spec, bound)
+    if refusals:
+        joined = " ; ".join(refusals)
+        raise ValidationRuleError(f"spécification hors du protocole de la version {bound.version} : {joined}")
     if sequential is not None and sequential.reason == "FUTILITY":
         return _decision("FUTILE", "NOT_SUPPORTED", basis, ("règle de futilité franchie",), metrics)
     short = n_observations is not None and n_observations < spec.min_sample
@@ -274,6 +295,11 @@ def decide(
     reasons: tuple[str, ...] = ()
     if spec.claim == "MARKET":
         reasons = ("preuves de marché absentes",) if market is None else market_refusals(spec, market, bound)
+        if market is not None and market.witness_means is not None and bound.thresholds.random_baseline.distribution:
+            witness = witness_test(market.strategy_mean, market.witness_means, bound=bound)
+            metrics["witness_p_value"] = witness.p_value
+            metrics["witness_seeds"] = witness.count
+            metrics["witness_at_least"] = witness.at_least
     return tested("INCONCLUSIVE", reasons) if reasons else tested("SUPPORTED", ())
 
 

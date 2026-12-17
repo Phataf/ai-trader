@@ -1,5 +1,16 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-15, prompt V21-r1
+
+- PR n°67 (complément D12) et n°68 (continuité) fusionnées par le propriétaire ; `main` = `60182bd`, tête `0012`.
+- Confirmation du propriétaire de 22:56 UTC consignée : E1, E2, E3 (voie A), E4, E5a à E5d et la conservation de
+  `9af7a71` accordées ; D11 accordée, exécution suspendue jusqu'à la qualification des protections.
+- Feuille de route vers le premier ordre technique en démo, dans `docs/NEXT_STEPS.md`.
+- `trend-breakout` 1.1.0 : stop et objectif comptés depuis la cotation exécutable lue à la décision (demande pour un
+  achat, offre pour une vente), et non plus depuis la clôture ; aucune entrée sans cotation à jour. Composants
+  `range-stop` et `range-target` en `1.1.0` ; cotation du backtest = dernière clôture + spread du scénario ;
+  `mean-reversion` inchangée (identifiants et empreinte de code modifiés seulement). Aucun contrôle modifié.
+
 ## [Non publié] — 2026-12-15, prompt V20-r1
 
 - PR n°58, n°59, n°66 et n°64 fusionnées par le propriétaire ; `main` = `449887a`, tête Alembic `0012`.

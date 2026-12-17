@@ -127,6 +127,16 @@ Limites connues :
   manquante dont les seules barres sont dans la première ou la dernière heure de l'intervalle (séance d'une heure le
   dimanche soir) n'est pas vue. Le maximum de 4 journées est une règle de recherche,
   fixée avant tout résultat ; la changer donne une nouvelle version du composant. Composant `daily-trend` en `1.1.0`.
+- **Stop et objectif ancrés sur l'exécution (2026-12-17, choix de la coordination, option 1)** : `trend-breakout`
+  comptait ses distances depuis la clôture de la barre (l'offre), alors que l'ordre au marché s'exécute à la demande
+  pour un achat. Le spread et l'écart depuis la clôture allongeaient le stop réel et raccourcissaient l'objectif réel :
+  dans la séance simulée, 0,48 à 1,15 R à l'objectif au lieu de 1,5 R. La stratégie lit désormais la cotation
+  exécutable à la décision (`MarketReader.quote`) : demande pour un achat, offre pour une vente ; sans cotation, ou avec
+  une cotation antérieure à la décision, aucune entrée ; une cotation d'une autre provenance qu'une intention non
+  simulée est refusée. Les niveaux restent posés une seule fois, avant l'ordre, et ne bougent plus : aucun
+  réancrage après l'exécution, qui pourrait élargir un stop. Le Risk Engine dimensionne toujours sur son propre tick.
+  Composants `range-stop` et `range-target` en `1.1.0` ; `mean-reversion` garde la clôture (son objectif est la
+  moyenne, un niveau absolu ; son stop a le même biais, à traiter à part). Tests : `test_strategies_execution_anchor.py`.
 - **Changements d'heure du serveur, limites connues et non corrigées.** La stratégie compte des journées de 24 heures et
   ne connaît pas le jour du serveur. Heures données pour un serveur fictif dont la journée commence à 22 h UTC l'hiver et
   à 21 h l'été :

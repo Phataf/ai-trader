@@ -18,11 +18,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Final, Literal
+from typing import Final, Literal, Protocol
 
 from traderia.core.contracts.models import ALL_ROLES
 
-from .budget import BudgetScope
+from .budget import BudgetScope, SpendBound
 from .caps import CapKey
 
 Envelope = Literal["TRADERS", "LAB", "COMMON"]
@@ -99,3 +99,17 @@ def check_scope(scope: BudgetScope) -> Envelope:
     if scope.experiment_id is not None and envelope != "TRADERS":
         raise EnvelopeError("une expérience de trading consomme le budget des traders")
     return envelope
+
+
+class EnvelopeAmounts(Protocol):
+    """Montants par enveloppe : ``BudgetEnvelopes`` ou les enveloppes d'une autorisation signée."""
+
+    def amount(self, envelope: Envelope) -> Decimal: ...
+
+
+def signed_bound(envelopes: EnvelopeAmounts, *, daily_usd: Decimal, envelope: Envelope) -> SpendBound:
+    """Montants signés d'un appel : le quotidien, puis l'enveloppe et les rôles qui la partagent (ordre de la table)."""
+    roles = tuple(role for role, owner in ENVELOPE_OF_ROLE.items() if owner == envelope)
+    return SpendBound(
+        daily_usd=daily_usd, envelope=envelope, envelope_usd=envelopes.amount(envelope), envelope_roles=roles
+    )
