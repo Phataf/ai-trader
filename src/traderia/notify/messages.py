@@ -80,6 +80,7 @@ class Notification:
     origin: KillSwitchOrigin | None = None
     clock_unqualified: bool = False
     origin_unread: bool = False
+    at_start: bool = False  # pause ou arrêt déjà actif au démarrage du chien de garde (correction de la PR n° 94)
 
     def __post_init__(self) -> None:
         offset = self.occurred_at.utcoffset()
@@ -97,6 +98,7 @@ class Notification:
             or self.level is not None
             or self.origin is not None
             or self.origin_unread
+            or self.at_start
         ):
             raise ValueError("notification STATE : service et état seulement")
         if not SERVICE_NAME_PATTERN.fullmatch(self.service):
@@ -117,10 +119,14 @@ class Notification:
 
     @property
     def dedup_key(self) -> str:
+        """Clé de déduplication. Celle d'un état ignore l'instant (un état qui oscille n'inonde pas le canal) ; celle
+        d'une pause ou d'un arrêt porte l'instant du niveau : le même événement n'est jamais renvoyé, et un nouvel
+        événement n'est jamais avalé par la fenêtre de déduplication. La marque « au démarrage » ne change pas la
+        clé."""
         if self.kind is NotificationKind.STATE:
             return f"state:{_present(self.service)}:{_present(self.state).value}"
         origin = "ORIGIN_UNREAD" if self.origin_unread else _present(self.origin).value
-        return f"{self.kind.value.lower()}:{origin}"
+        return f"{self.kind.value.lower()}:{origin}:{self.occurred_at.isoformat()}"
 
 
 def _present[T](value: T | None) -> T:
@@ -136,25 +142,43 @@ def state_changed(service: str, state: ServiceState, at: datetime, *, clock_unqu
     )
 
 
-def entries_paused(origin: KillSwitchOrigin, at: datetime) -> Notification:
-    return Notification(kind=NotificationKind.PAUSE, occurred_at=at, level=KillSwitchLevel.PAUSE_ENTRIES, origin=origin)
-
-
-def trading_stopped(origin: KillSwitchOrigin, at: datetime) -> Notification:
+def entries_paused(origin: KillSwitchOrigin, at: datetime, *, at_start: bool = False) -> Notification:
     return Notification(
-        kind=NotificationKind.STOP, occurred_at=at, level=KillSwitchLevel.CLOSE_ALL_AND_LOCK, origin=origin
+        kind=NotificationKind.PAUSE,
+        occurred_at=at,
+        level=KillSwitchLevel.PAUSE_ENTRIES,
+        origin=origin,
+        at_start=at_start,
     )
 
 
-def entries_paused_origin_unread(at: datetime) -> Notification:
+def trading_stopped(origin: KillSwitchOrigin, at: datetime, *, at_start: bool = False) -> Notification:
     return Notification(
-        kind=NotificationKind.PAUSE, occurred_at=at, level=KillSwitchLevel.PAUSE_ENTRIES, origin_unread=True
+        kind=NotificationKind.STOP,
+        occurred_at=at,
+        level=KillSwitchLevel.CLOSE_ALL_AND_LOCK,
+        origin=origin,
+        at_start=at_start,
     )
 
 
-def trading_stopped_origin_unread(at: datetime) -> Notification:
+def entries_paused_origin_unread(at: datetime, *, at_start: bool = False) -> Notification:
     return Notification(
-        kind=NotificationKind.STOP, occurred_at=at, level=KillSwitchLevel.CLOSE_ALL_AND_LOCK, origin_unread=True
+        kind=NotificationKind.PAUSE,
+        occurred_at=at,
+        level=KillSwitchLevel.PAUSE_ENTRIES,
+        origin_unread=True,
+        at_start=at_start,
+    )
+
+
+def trading_stopped_origin_unread(at: datetime, *, at_start: bool = False) -> Notification:
+    return Notification(
+        kind=NotificationKind.STOP,
+        occurred_at=at,
+        level=KillSwitchLevel.CLOSE_ALL_AND_LOCK,
+        origin_unread=True,
+        at_start=at_start,
     )
 
 
@@ -174,6 +198,8 @@ def render(notification: Notification) -> str:
         by, unread = "", f" ; {ORIGIN_UNREAD_LABEL}"
     else:
         by, unread = f" par {ORIGIN_LABELS[_present(n.origin)]}", ""
+    if n.at_start:
+        return _render_at_start(n, by, when)
     if n.kind is NotificationKind.PAUSE:
         return (
             f"Trader IA – Pause des entrées enclenchée{by} ({when}){unread}. "
@@ -183,6 +209,22 @@ def render(notification: Notification) -> str:
     return (
         f"Trader IA – Arrêt d'urgence enclenché{by} ({when}){unread} : fermeture des positions "
         "demandée, non confirmée par ce message ; verrou posé. Réarmement par document signé seulement."
+    )
+
+
+def _render_at_start(n: Notification, by: str, when: str) -> str:
+    """Pause ou arrêt déjà actif au démarrage du chien de garde. L'arrêt est une alerte critique : son texte commence
+    par « ALERTE – » ; la pause, qui ne ferme rien, ne porte pas ce mot."""
+    unread = f" ; {ORIGIN_UNREAD_LABEL}" if n.origin_unread else ""
+    if n.kind is NotificationKind.PAUSE:
+        return (
+            f"Trader IA – Pause des entrées active au démarrage du chien de garde{by} (depuis {when}{unread}). "
+            "Aucune nouvelle position ne sera ouverte. Les positions existantes ne sont pas fermées par cette pause."
+        )
+    return (
+        f"ALERTE – Trader IA – Arrêt d'urgence actif au démarrage du chien de garde{by} (depuis {when}{unread}) : "
+        "fermeture des positions demandée, non confirmée par ce message ; verrou posé. "
+        "Réarmement par document signé seulement."
     )
 
 

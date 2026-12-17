@@ -109,7 +109,7 @@ def test_duplicate_within_window_is_not_sent_again() -> None:
     n = entries_paused(KillSwitchOrigin.OWNER_CLI, START)
     assert notifier.send(n).status is DeliveryStatus.SENT
     clock.advance(60)
-    assert notifier.send(entries_paused(KillSwitchOrigin.OWNER_CLI, clock.now())).status is DeliveryStatus.DUPLICATE
+    assert notifier.send(entries_paused(KillSwitchOrigin.OWNER_CLI, START)).status is DeliveryStatus.DUPLICATE
     assert len(rec.requests) == 2  # deux salons, un seul envoi
     clock.advance(900)
     assert notifier.send(entries_paused(KillSwitchOrigin.OWNER_CLI, clock.now())).status is DeliveryStatus.SENT
