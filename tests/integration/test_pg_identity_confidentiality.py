@@ -59,12 +59,20 @@ def columns_of(engine: Engine, table: str) -> list[str]:
         )
 
 
+def writer_exists(engine: Engine) -> bool:
+    with engine.connect() as connection:
+        return bool(connection.execute(text("SELECT to_regrole(:r) IS NOT NULL"), {"r": r.SPEND_WRITER}).scalar_one())
+
+
 def identity_rights(engine: Engine) -> set[tuple[str, str, str]]:
-    """Lectures effectives des cinq tables : (rôle, table, ``*`` ou colonne), pour tous les rôles et ``PUBLIC``."""
+    """Lectures effectives des cinq tables : (rôle, table, ``*`` ou colonne), pour tous les rôles et ``PUBLIC``. Le rôle
+    d'écriture du registre des dépenses (0016, hors des services) est relu lui aussi dès qu'il existe : il est global à
+    la grappe, et un rôle absent ne lit rien."""
     rights: set[tuple[str, str, str]] = set()
     with engine.connect() as connection:
+        writer = (r.SPEND_WRITER,) if writer_exists(engine) else ()
         for table in TABLES:
-            for role in (*READERS, *REVOKED, *NEVER):
+            for role in (*READERS, *REVOKED, *NEVER, *writer):
                 if connection.execute(
                     text("SELECT has_table_privilege(:r, :t, 'SELECT')"), {"r": role, "t": f"tia.{table}"}
                 ).scalar_one():
@@ -94,6 +102,7 @@ def test_the_constants_follow_the_conception() -> None:
 
 def test_only_control_and_exec_read_the_five_tables(pg_db: PgTestDatabase) -> None:
     assert migrate.current_revision(pg_db.engine) == "0016"  # tête : le registre des dépenses d'IA suit la 0015
+    assert writer_exists(pg_db.engine)  # à la tête, le rôle d'écriture est relu : la preuve ne tient pas au vide
     assert identity_rights(pg_db.engine) == {(role, table, "*") for role in READERS for table in TABLES}
 
 
@@ -319,7 +328,7 @@ def test_an_insert_in_flight_makes_the_downgrade_wait_then_refuse(pg_db: PgTestD
 # exhaustive. La preuve tient ici au catalogue : toute fonction ``SECURITY DEFINER`` de la base, quel que soit son
 # schéma, figure dans cette liste fermée, relue une à une ; chacune ne s'exécute que pour les rôles qu'elle nomme
 # (``has_function_privilege`` : droits effectifs, ``PUBLIC`` et appartenances comprises) ; aucun rôle applicatif
-# n'hérite d'un autre. Aucune des vingt et une ne lit l'une des cinq tables d'identité. Une fonction nouvelle, même
+# n'hérite d'un autre. Aucune des vingt-quatre ne lit l'une des cinq tables d'identité. Une fonction nouvelle, même
 # légitime, fait échouer le test jusqu'à sa relecture et son ajout ici, par un commit à part.
 CLOSED_LIST: dict[str, tuple[str, ...]] = {
     # 0006 et 0011 : marques de visibilité, déclencheurs seulement, exécutables par aucun rôle
@@ -349,8 +358,16 @@ CLOSED_LIST: dict[str, tuple[str, ...]] = {
     "tia.claim_durable_controller(text, uuid)": ("tia_control",),
     "tia.commit_durable_reading(text, uuid, bigint, jsonb, jsonb, bigint[])": ("tia_control",),
     "tia.purge_durable_readings(text)": ("tia_ops",),
+    # 0016 : registre des dépenses d'IA (roles.SPEND_FUNCTION_GRANTS et roles.SPEND_BOUND_FUNCTION_GRANTS). Le rôle
+    # d'écriture dédié n'est pas un service : il n'entre pas dans ``ALL_SERVICE_ROLES``, mais il est relu ici.
+    "tia.ai_spend_create_identity(uuid)": ("tia_spend_admin",),
+    "tia.ai_spend_inscribe(text, text, uuid, bytea, timestamptz, uuid, integer, timestamptz, timestamptz, uuid, "
+    "text)": ("tia_spend_admin",),
+    "tia.reserve_model_budget_signed(text, uuid, bigint, uuid, uuid, uuid, text[], numeric, timestamptz, numeric, "
+    "numeric, text[])": ("tia_models",),
 }
-APPLICATION_ROLES = (*r.ALL_SERVICE_ROLES, "public")
+APPLICATION_ROLES = (*r.ALL_SERVICE_ROLES, r.SPEND_WRITER, "public")
+WATCHED_ROLES = {*r.ALL_SERVICE_ROLES, r.SPEND_WRITER}
 
 
 def definer_functions(engine: Engine) -> dict[str, set[str]]:
@@ -395,9 +412,11 @@ def test_the_closed_list_agrees_with_the_roles_module() -> None:
     models = {s.removeprefix("tia."): roles for s, roles in CLOSED_LIST.items() if "model" in s}
     assert models == {
         signature: tuple(role for role in roles if role != r.UI_ROLE)
-        for signature, roles in r.MODEL_FUNCTION_GRANTS.items()
+        for signature, roles in {**r.MODEL_FUNCTION_GRANTS, **r.SPEND_BOUND_FUNCTION_GRANTS}.items()
     }
-    assert not {role for roles in CLOSED_LIST.values() for role in roles} - set(r.ALL_SERVICE_ROLES)
+    spend = {s.removeprefix("tia."): roles for s, roles in CLOSED_LIST.items() if "ai_spend" in s}
+    assert spend == dict(r.SPEND_FUNCTION_GRANTS)
+    assert not {role for roles in CLOSED_LIST.values() for role in roles} - WATCHED_ROLES
 
 
 def test_every_security_definer_function_is_in_the_closed_list(pg_db: PgTestDatabase) -> None:
@@ -416,9 +435,9 @@ def test_no_application_role_inherits_another_role(pg_db: PgTestDatabase) -> Non
                 "SELECT pg_get_userbyid(m.roleid), pg_get_userbyid(m.member) FROM pg_auth_members m "
                 "WHERE pg_get_userbyid(m.member) = ANY(:roles) OR pg_get_userbyid(m.roleid) = ANY(:roles) ORDER BY 1, 2"
             ),
-            {"roles": [*r.ALL_SERVICE_ROLES, r.OWNER_ROLE]},
+            {"roles": [*WATCHED_ROLES, r.OWNER_ROLE]},
         ).all()
-    assert [(granted, member) for granted, member in memberships if member in r.ALL_SERVICE_ROLES] == []
+    assert [(granted, member) for granted, member in memberships if member in WATCHED_ROLES] == []
 
 
 def test_a_definer_function_that_builds_the_table_name_is_caught_by_the_closed_list(pg_db: PgTestDatabase) -> None:
