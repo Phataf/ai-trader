@@ -29,6 +29,7 @@ redémarrage).
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from decimal import Decimal
 from types import MappingProxyType
 from typing import Final, Protocol
@@ -146,7 +147,9 @@ class Dispatcher:
     """``verify`` et ``entry_doubts`` rendent des motifs de refus, vides si tout est conforme. ``prepare`` ne transmet
     rien et rend un appel qui va droit à ``order_send``. ``stop_move_unknown`` dit si un déplacement de stop précédent
     de la position est à l'issue inconnue. ``stop_state`` rend l'arrêt d'urgence connu du compte, ou ``None`` en cas de
-    doute (``KillSwitch.state``). Toute exception de ces lectures vaut un refus."""
+    doute (``KillSwitch.state``). Toute exception de ces lectures vaut un refus. ``exit_reads`` ouvre, autour de toute
+    l'expédition d'une commande, le bloc où ses lectures prennent la réserve des sorties si elle en est une
+    (``Mt5Broker.exit_reads``, D4) ; par défaut, un bloc sans effet."""
 
     def __init__(
         self,
@@ -158,6 +161,7 @@ class Dispatcher:
         stop_move_unknown: Callable[[int], bool],
         stop_state: Callable[[str], KillSwitchState | None],
         clock: Clock,
+        exit_reads: Callable[[Command], AbstractContextManager[None]] = lambda command: nullcontext(),
     ) -> None:
         self._journal = journal
         self._verify = verify
@@ -166,9 +170,14 @@ class Dispatcher:
         self._stop_move_unknown = stop_move_unknown
         self._stop_state = stop_state
         self._clock = clock
+        self._exit_reads = exit_reads
 
     def dispatch(self, command: Command) -> CommandStatus:
         """Envoie une commande ``PENDING``, au plus une fois, et rend son nouvel état."""
+        with self._exit_reads(command):
+            return self._dispatch(command)
+
+    def _dispatch(self, command: Command) -> CommandStatus:
         status = self._journal.status(command.command_id)
         if status is not CommandStatus.PENDING:
             raise TransitionError(f"seule une commande PENDING s'envoie (état : {status})")
