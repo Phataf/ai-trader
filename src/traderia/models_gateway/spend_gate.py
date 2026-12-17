@@ -14,8 +14,9 @@ Dans l'ordre, chaque point refusant seul :
 
 ``authorize`` rend alors les montants signés (quotidien et enveloppe de l'appel), que le grand livre applique dans la
 même opération atomique que la réservation (décision V17-k) : le plafond effectif est le plus petit de la base et de la
-signature. ``admit`` refait le même contrôle juste avant l'envoi effectif : un document retiré, révoqué ou échu entre la
-réservation et l'envoi arrête l'appel, rien ne part.
+signature. La passerelle rappelle ``authorize`` juste avant l'envoi effectif : un document retiré, révoqué ou échu entre
+la réservation et l'envoi arrête l'appel, et des montants qui ne couvrent plus ceux de la réservation aussi ; rien ne
+part. ``admit`` en est la forme booléenne, sans appelant en production.
 """
 
 from __future__ import annotations

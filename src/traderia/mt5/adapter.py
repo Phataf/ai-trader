@@ -29,14 +29,17 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Final, Protocol
 
+from traderia.control.keys import HmacKeyRing
 from traderia.core.contracts.account import TRADE_MODE_BY_RAW
 from traderia.core.contracts.enums import DataOrigin, ReportedTradeMode, RequestCategory, Side
 from traderia.core.contracts.market import Timeframe
+from traderia.core.contracts.orders import ManagementCommand, OrderCommand
 from traderia.core.ports import (
     BarColumns,
     BrokerAccountInfo,
@@ -60,6 +63,7 @@ from traderia.core.ports import (
     TickColumns,
     TimePolicy,
 )
+from traderia.core.signing import SignatureError
 from traderia.observability.logging import get_logger
 
 from .accounts import DemoAccountConfig, check_account
@@ -74,7 +78,7 @@ from .errors import (
     WrongThreadError,
 )
 from .official import is_official_module
-from .rate_limit import RateLimiter, is_exit_request
+from .rate_limit import RateLimiter, declares_exit, is_exit_request
 
 _log = get_logger(__name__)
 
@@ -120,6 +124,10 @@ class Mt5OutcomeUnknownError(BrokerOutcomeUnknownError):
     def __init__(self, message: str, code: int | None = None) -> None:
         super().__init__(message if code is None else f"{message} (code {code})")
         self.code = code
+
+
+class ExitReadsError(RuntimeError):
+    """Bloc des lectures d'une sortie ouvert dans un autre : une erreur de code, jamais une condition du marché."""
 
 
 class UnsupportedBrokerValueError(BrokerError):
@@ -366,6 +374,7 @@ class Mt5Broker:
         self._epoch = 0
         self._build = 0
         self._thread: int | None = None
+        self._exit_reads: bool | None = None  # None : hors bloc ; sinon, les lectures du bloc prennent-elles la réserve
 
     # ------------------------------------------------------------------------------------------------ état
 
@@ -483,7 +492,7 @@ class Mt5Broker:
         self._check_thread()
         if not (self._session_open and self._verified) or epoch != self._epoch or epoch == 0:
             raise AttestationError("lecture non attestable : session perdue ou renouvelée pendant la lecture")
-        self._limiter.acquire(RequestCategory.INFO, None)
+        self._take_read(RequestCategory.INFO)
         raw = self._mt5.account_info()
         if raw is None:
             raise self._failure("account_info")
@@ -543,10 +552,34 @@ class Mt5Broker:
         _log.warning("mt5_call_failed", operation=operation, code=error.code, kind=str(error.kind))
         return error
 
+    @contextmanager
+    def exit_reads(self, command: OrderCommand | ManagementCommand, keyring: HmacKeyRing) -> Iterator[None]:
+        """Les lectures faites dans ce bloc sont celles qu'exige la sortie ``command`` (D4) : elles prennent la réserve
+        des sorties si, et seulement si, la commande porte une signature valide (vérifiée ici, localement, sans aucune
+        requête au courtier) et déclare une sortie (``declares_exit``). Sinon le bloc ne change rien. Aucune
+        imbrication ; la demande de trading reste jugée par ``is_exit_request``, jamais par le bloc."""
+        self._check_thread()
+        if self._exit_reads is not None:
+            raise ExitReadsError("bloc des lectures d'une sortie déjà ouvert")
+        try:
+            keyring.verify(command)
+            signed = True
+        except SignatureError:
+            signed = False
+        self._exit_reads = signed and declares_exit(command)
+        try:
+            yield
+        finally:
+            self._exit_reads = None
+
+    def _take_read(self, category: RequestCategory, symbol: str | None = None) -> None:
+        """Quota d'une lecture : réserve des sorties dans le bloc d'une sortie signée, part ordinaire sinon."""
+        self._limiter.acquire(category, symbol, for_exit=bool(self._exit_reads))
+
     def _call(self, category: RequestCategory, operation: str, fn: Callable[[], Any], symbol: str | None = None) -> Any:
         self._check_thread()
         self._require_verified()
-        self._limiter.acquire(category, symbol)
+        self._take_read(category, symbol)
         result = fn()
         if result is None:
             raise self._failure(operation)
@@ -575,7 +608,7 @@ class Mt5Broker:
     def symbol_info(self, symbol: str) -> BrokerSymbolInfo:
         self._check_thread()
         self._require_verified()
-        self._limiter.acquire(RequestCategory.INFO, None)
+        self._take_read(RequestCategory.INFO)
         raw = self._mt5.symbol_info(symbol)
         if raw is None:
             error = self._failure("symbol_info")
@@ -588,7 +621,7 @@ class Mt5Broker:
         """Ajoute le symbole à l'observation du marché (nécessaire aux ticks) ; ne touche pas au compte."""
         self._check_thread()
         self._require_verified()
-        self._limiter.acquire(RequestCategory.INFO, None)
+        self._take_read(RequestCategory.INFO)
         if not self._mt5.symbol_select(symbol, True):
             raise self._failure("symbol_select")
 

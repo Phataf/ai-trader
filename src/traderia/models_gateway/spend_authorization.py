@@ -178,7 +178,8 @@ class SpendGate(Protocol):
         ...
 
     def admit(self, scope: BudgetScope) -> str | None:
-        """Le même contrôle, revu juste avant l'envoi effectif : motif du refus, ou ``None``."""
+        """Forme booléenne d'``authorize``, sans appelant en production : motif du refus, ou ``None``. La passerelle
+        rappelle ``authorize`` à l'envoi, pour comparer les montants signés à ceux de la réservation."""
         ...
 
 
