@@ -51,6 +51,7 @@ from .documents import (
     MAX_REARM_VALIDITY,
     MAX_STATUS_DECISION_WINDOW,
     REAL_UNLOCK_ACKNOWLEDGEMENT,
+    CalendarVerification,
     RealUnlockDocument,
     RearmDocument,
     SignedEnvelope,
@@ -131,7 +132,17 @@ from .ledger import (
     cumulative_net_loss,
     loss_budget_consumed,
 )
-from .market import Bar, CalendarEvent, ServerClockSample, SpreadSample, SymbolSpec, Tick, TradingSession
+from .market import (
+    Bar,
+    CalendarEvent,
+    ScheduledRelease,
+    ScheduledReleaseList,
+    ServerClockSample,
+    SpreadSample,
+    SymbolSpec,
+    Tick,
+    TradingSession,
+)
 from .models import (
     BUDGET_ALERT_FRACTION,
     ChatMessage,
@@ -200,6 +211,8 @@ FROZEN_V1: tuple[type[ContractModel], ...] = (
     Bar,
     SpreadSample,
     CalendarEvent,
+    ScheduledRelease,  # ADR 0046, figé à sa fusion
+    ScheduledReleaseList,  # ADR 0046, figé à sa fusion
     ServerClockSample,
     RiskLimits,
     FinancialCycle,
@@ -219,6 +232,7 @@ FROZEN_V1: tuple[type[ContractModel], ...] = (
     RearmDocument,
     RealUnlockDocument,
     StrategyStatusDecision,  # ADR 0036, figé à sa fusion
+    CalendarVerification,  # ADR 0046, figé à sa fusion
     KillSwitchCommand,
     KillSwitchState,
     ShadowMandateResult,
@@ -317,6 +331,7 @@ __all__ = [
     "Bar",
     "CalcMode",
     "CalendarEvent",
+    "CalendarVerification",
     "CampaignParticipant",
     "ChatMessage",
     "CheckResult",
@@ -416,6 +431,8 @@ __all__ = [
     "RiskDecision",
     "RiskDecisionStatus",
     "RiskLimits",
+    "ScheduledRelease",
+    "ScheduledReleaseList",
     "SentimentReading",
     "ServerClockSample",
     "ServiceHealth",
