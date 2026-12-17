@@ -31,8 +31,8 @@ wrapper ni ``GRANT`` sur ``pg_control_system``, arrêt et variante soumise à la
 
 Descente refusée si une ligne existe, sans valeur ni nombre dans le message.
 
-Revision ID: 0012
-Revises: 0011
+Revision ID: 0016
+Revises: 0015
 """
 
 from __future__ import annotations
@@ -43,8 +43,8 @@ from alembic import op
 
 from traderia.storage.db import roles as r
 
-revision = "0013"
-down_revision = "0012"
+revision = "0016"
+down_revision = "0015"
 branch_labels = None
 depends_on = None
 

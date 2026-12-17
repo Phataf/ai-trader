@@ -93,7 +93,7 @@ def test_the_constants_follow_the_conception() -> None:
 
 
 def test_only_control_and_exec_read_the_five_tables(pg_db: PgTestDatabase) -> None:
-    assert migrate.current_revision(pg_db.engine) == "0015"  # tête : le journal durable des lectures suit la 0014
+    assert migrate.current_revision(pg_db.engine) == "0016"  # tête : le registre des dépenses d'IA suit la 0015
     assert identity_rights(pg_db.engine) == {(role, table, "*") for role in READERS for table in TABLES}
 
 
