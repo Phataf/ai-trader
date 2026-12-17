@@ -10,11 +10,22 @@ est ``SIMULATED``.
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime
 from uuid import UUID
 
 import pytest
 
-from tests.dispatch_support import Answer, Command, World, closing, entry, moving_stop, partial_closing, pending_entry
+from tests.dispatch_support import (
+    Answer,
+    Command,
+    CrashError,
+    World,
+    closing,
+    entry,
+    moving_stop,
+    partial_closing,
+    pending_entry,
+)
 from tests.mt5_support import AuditTrail
 from tests.unit.test_mt5_reconcile import VOLUME, History, deal, order, query
 from traderia.core.contracts import ManagementCommand
@@ -22,7 +33,14 @@ from traderia.core.contracts.enums import CommandStatus
 from traderia.core.ids import uuid7
 from traderia.core.ports import OrderState
 from traderia.mt5.dispatch import Dispatcher, TransitionError, check_transition, settled_status
-from traderia.mt5.reconcile import OutstandingBook, ReconcileResult, ReconcileStatus, reconcile
+from traderia.mt5.reconcile import (
+    OutstandingBook,
+    OutstandingError,
+    ReconcileQuery,
+    ReconcileResult,
+    ReconcileStatus,
+    reconcile,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -215,3 +233,86 @@ def test_a_second_stop_move_waits_for_the_first_while_a_remainder_is_awaited() -
     assert dispatcher(second, book).dispatch(second.command) is S.CANCELLED
     assert second.sends == 0
     assert second.reasons[-1] == "déplacement de stop précédent à l'issue inconnue"
+
+
+# ------------------------------------------------------------------------ d) reprise : le registre se déduit du journal
+
+
+class JournalKeeps:
+    """Double du journal durable (1.7.3) : pour chaque commande ``UNKNOWN``, ce qu'il en garde."""
+
+    def __init__(self) -> None:
+        self.kept: dict[UUID, tuple[ReconcileQuery, datetime, int | None]] = {}
+
+    def unknown(self) -> tuple[tuple[UUID, ReconcileQuery, datetime, int | None], ...]:
+        return tuple((command_id, *kept) for command_id, kept in self.kept.items())
+
+
+def restart(journal: JournalKeeps) -> tuple[OutstandingBook, AuditTrail]:
+    """Après un arrêt, le registre en mémoire est perdu : il se rouvre depuis le journal."""
+    audit = AuditTrail()
+    book = OutstandingBook(audit)
+    for command_id, kept_query, sending_at, stop_move_of in journal.unknown():
+        book.reopen(command_id, kept_query, opened_at=sending_at, stop_move_of=stop_move_of)
+    return book, audit
+
+
+def test_after_a_restart_the_register_holds_what_it_held_before() -> None:
+    world, _, book, _, command_id = unknown(entry)
+    book.record(command_id, reconcile(open_remainder(), query()))
+    mover = World(moving_stop(), Answer.LOST_EXECUTED)
+    assert dispatcher(mover).dispatch(mover.command) is S.UNKNOWN
+    assert isinstance(mover.command, ManagementCommand) and mover.command.position_ticket is not None
+    ticket = mover.command.position_ticket
+    stop_query = query(comment=mover.command.comment)
+    book.open(mover.command.command_id, stop_query, opened_at=mover.now(), stop_move_of=ticket)
+    journal = JournalKeeps()
+    journal.kept[command_id] = (query(), world.moved_at, None)
+    journal.kept[mover.command.command_id] = (stop_query, mover.moved_at, ticket)
+
+    rebuilt, audit = restart(journal)
+    assert rebuilt.blocking is book.blocking is True
+    assert {e.command_id for e in rebuilt.entries()} == {e.command_id for e in book.entries()}
+    assert rebuilt.stop_move_unknown(ticket) and not rebuilt.stop_move_unknown(ticket + 1)
+    assert all(e.last is None for e in rebuilt.entries())  # le dernier résultat lu ne survit pas : relire
+    assert [e[1] for e in audit.events] == ["order.outcome.unknown_restored"] * 2
+    later = World(entry())
+    assert dispatcher(later, rebuilt).dispatch(later.command) is S.CANCELLED
+
+
+def test_after_a_restart_the_open_remainder_still_settles_only_when_closed() -> None:
+    world, gateway, book, _, command_id = unknown(entry)
+    book.record(command_id, reconcile(open_remainder(), query()))
+    journal = JournalKeeps()
+    journal.kept[command_id] = (query(), world.moved_at, None)
+    rebuilt, _ = restart(journal)
+    found = reconcile(open_remainder(), query())
+    assert gateway.settle(world.command, found) is S.UNKNOWN
+    assert not rebuilt.record(command_id, found)
+    found = reconcile(closed_remainder(), query())
+    assert gateway.settle(world.command, found) is S.PARTIALLY_FILLED
+    assert rebuilt.record(command_id, found) and not rebuilt.blocking
+    assert world.sends == 1
+
+
+def test_a_command_caught_while_sending_reopens_as_unknown_after_the_restart() -> None:
+    world = World(entry(), Answer.LOST_EXECUTED)
+    world.restart(crash_at=7)  # mort pendant l'appel, après l'exécution
+    with pytest.raises(CrashError):
+        dispatcher(world).dispatch(world.command)
+    assert world.current is S.SENDING
+    world.restart()
+    assert dispatcher(world).recover(world.command.command_id) is S.UNKNOWN
+    journal = JournalKeeps()
+    journal.kept[world.command.command_id] = (query(), world.moved_at, None)
+    rebuilt, _ = restart(journal)
+    assert rebuilt.blocking
+    assert world.sends == 1
+
+
+def test_a_reopened_command_is_never_reopened_twice() -> None:
+    book = OutstandingBook(AuditTrail())
+    command_id = uuid7()
+    book.reopen(command_id, query(), opened_at=World(entry()).now(), stop_move_of=None)
+    with pytest.raises(OutstandingError, match="déjà"):
+        book.reopen(command_id, query(), opened_at=World(entry()).now(), stop_move_of=None)
