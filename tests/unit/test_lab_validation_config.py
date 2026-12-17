@@ -86,7 +86,7 @@ def test_an_adopted_version_cannot_be_edited_in_place(tmp_path: Path) -> None:
 
 def test_an_unpinned_or_removed_version_is_refused(tmp_path: Path) -> None:
     data = raw()
-    data["versions"]["2"] = {**data["versions"]["1"], "adopted_at": "2027-01-01T00:00:00Z"}
+    data["versions"]["9"] = {**data["versions"]["1"], "adopted_at": "2027-01-01T00:00:00Z"}
     with pytest.raises(ValidationRuleError, match="non épinglée"):
         load_validation_config(write(tmp_path, data))
     with pytest.raises(ValidationRuleError, match="retirée"):
@@ -97,13 +97,13 @@ def test_a_new_version_never_changes_an_experiment_already_registered(tmp_path: 
     data = raw()
     second = {**data["versions"]["1"], "adopted_at": "2027-01-01T00:00:00Z"}
     second["overfitting"] = {**second["overfitting"], "pbo_max": 0.05}
-    data["versions"]["2"] = second
-    digest = version_sha256(ValidationConfigFile.model_validate(data).versions["2"])
-    config = load_validation_config(write(tmp_path, data), pinned={**PINNED_SHA256, "2": digest})
-    registered_before = config.for_registration(datetime(2026, 12, 20, tzinfo=UTC))
+    data["versions"]["9"] = second
+    digest = version_sha256(ValidationConfigFile.model_validate(data).versions["9"])
+    config = load_validation_config(write(tmp_path, data), pinned={**PINNED_SHA256, "9": digest})
+    registered_before = config.for_registration(datetime(2026, 12, 10, tzinfo=UTC))
     assert (registered_before.version, registered_before.sha256) == ("1", PINNED_SHA256["1"])
     assert registered_before.thresholds.overfitting.pbo_max == Decimal("0.1")
-    assert config.for_registration(datetime(2027, 2, 1, tzinfo=UTC)).version == "2"
+    assert config.for_registration(datetime(2027, 2, 1, tzinfo=UTC)).version == "9"
 
 
 def test_an_experiment_registered_before_any_threshold_is_not_judged() -> None:
