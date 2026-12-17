@@ -27,11 +27,11 @@ from uuid import uuid4
 
 import pytest
 
-from tests.lab_backtest_support import backtest_spec, spec_digest
+from tests.lab_backtest_support import backtest_spec
 from tests.unit.test_lab_backtest_walkforward import BREAKOUT
 from tests.unit.test_lab_backtest_walkforward_witnesses import V2_AT, V2_TEST, V2Lab
 from tests.unit.test_lab_validation_rejection import HEALTHY, SEED, SUBPERIODS, noisy, trades
-from tests.unit.test_lab_validation_v2 import GOOD, V1, V2, spec
+from tests.unit.test_lab_validation_v2 import GOOD, V1, V2, confirmation, spec
 from traderia.core.contracts import Side
 from traderia.core.contracts.lab import ExperimentSpec
 from traderia.lab.backtest import (
@@ -41,6 +41,7 @@ from traderia.lab.backtest import (
     random_witness_factory,
     rejection_report,
 )
+from traderia.lab.registry import spec_digest
 from traderia.lab.validation import (
     ClosedTrade,
     DeclaredWitness,
@@ -188,9 +189,9 @@ def test_v2_supports_only_with_a_report_without_rejection() -> None:
     assert (decision.decision, decision.reasons) == ("SUPPORTED", ())
     recorded = decision.metrics["rejection_criteria"]
     assert isinstance(recorded, list)
-    assert [item["code"] for item in recorded] == ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"]  # type: ignore[index]
-    (r8,) = [item for item in recorded if item["code"] == "R8"]  # type: ignore[index]
-    assert (r8["applies"], r8["rejected"]) == (False, False)  # type: ignore[index]
+    assert [item["code"] for item in recorded] == ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"]
+    (r8,) = [item for item in recorded if item["code"] == "R8"]
+    assert (r8["applies"], r8["rejected"]) == (False, False)
 
 
 def _concentrated() -> tuple[ClosedTrade, ...]:
@@ -267,10 +268,9 @@ def test_v2_a_technical_claim_is_outside_the_rejection_criteria() -> None:
 
 
 def test_v2_a_confirmation_waits_for_the_sealed_session() -> None:
-    test = V2_TEST.model_copy(update={"correction": "HOLM"})
-    confirmation = experiment(purpose="CONFIRMATORY", primary_test=test, min_sample=30)
-    family = correct_family([FamilyMember(confirmation.experiment_id, 0.001)], correction="HOLM", alpha=0.05)
-    decision = decide(confirmation, family=family, sequential=None, market=GOOD, bound=V2, rejection=HEALTHY_REPORT)
+    confirmation_ = confirmation(strategy_id="trend-breakout")
+    family = correct_family([FamilyMember(confirmation_.experiment_id, 0.001)], correction="HOLM", alpha=0.05)
+    decision = decide(confirmation_, family=family, sequential=None, market=GOOD, bound=V2, rejection=HEALTHY_REPORT)
     assert decision.decision == "INCONCLUSIVE"
     assert "R8 : verdict de la séance scellée absent" in decision.reasons
 
