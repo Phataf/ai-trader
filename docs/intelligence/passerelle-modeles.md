@@ -88,9 +88,24 @@ Le plafond effectif est donc le plus petit de la base et de la signature. Un pla
 relève jamais la dépense. Refus : `BUDGET_REFUSED`, classe `budget:signed`.
 
 **Porte revue à l'envoi.** Juste avant l'envoi effectif, après la lecture de la clé, la passerelle revoit le relevé de
-tarifs puis l'autorisation signée (`SignedSpendGate.admit`). Une autorisation retirée, révoquée ou échue depuis la
-réservation arrête l'appel : rien ne part, et la réservation est libérée sans facturation (classe
-`budget:send-authorization`).
+tarifs, puis rappelle l'autorisation signée (`authorize`, le contrôle complet). Dans chaque cas, rien ne part et la
+réservation est libérée sans facturation :
+
+- une autorisation retirée, révoquée ou échue depuis la réservation arrête l'appel (classe
+  `budget:send-authorization`) ;
+- une autorisation changée depuis la réservation ne laisse partir l'appel que si ses montants couvrent encore ceux de
+  la réservation (`SpendBound.covers`) : même enveloppe, mêmes rôles, et un montant quotidien et un montant
+  d'enveloppe au moins égaux. Sinon, l'appel est refusé (classe `budget:send-caps-lowered`) et la requête suivante
+  réserve sous les nouveaux montants. Des montants égaux ou plus hauts, un renouvellement par exemple, ne bloquent
+  rien : l'engagé vérifié sous les anciens montants tient sous les nouveaux.
+
+`admit` reste dans le port comme forme booléenne d'`authorize`, sans appelant en production. Un test vérifie qu'aucun
+module de `src` ne l'appelle sur une porte.
+
+**Appel distant jamais gratuit.** La porte est consultée, à la réservation comme à l'envoi, dès que le modèle fait
+sortir des données du poste, quel que soit le coût estimé. Une réservation distante nulle est refusée avant tout
+(classe `budget:remote-zero-estimate`), comme un prix distant non déclaré. Seul un modèle du poste à coût nul ne
+demande rien à la porte.
 
 **Rôle d'écriture du registre.** Le registre des autorisations s'écrit par ses deux fonctions seulement, sous un rôle
 dédié, `tia_spend_admin` (option B avec l'interface C, décision V17-k). Ce rôle :

@@ -134,7 +134,8 @@ class BoundGate:
 
     def authorize(self, scope: BudgetScope) -> SpendBound | str:
         self.asked.append("authorize")
-        return self.signed
+        at_send = len(self.asked) % 2 == 0  # chaque appel payant demande deux fois : à la réservation, puis à l'envoi
+        return "autorisation révoquée" if self.refuse_at_send and at_send else self.signed
 
     def admit(self, scope: BudgetScope) -> str | None:
         self.asked.append("admit")
@@ -158,7 +159,7 @@ def test_the_gate_is_asked_again_just_before_the_send() -> None:
     gate = BoundGate(bound())
     h.gateway = h.build(spend_gate=gate)
     assert h.gateway.complete(request()).status == "OK"
-    assert gate.asked == ["authorize", "admit"]
+    assert gate.asked == ["authorize", "authorize"]
 
 
 def test_a_gate_that_refuses_at_send_time_sends_nothing_and_releases_the_reservation() -> None:
