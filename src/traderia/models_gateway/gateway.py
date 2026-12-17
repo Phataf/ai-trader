@@ -53,7 +53,7 @@ from traderia.core.contracts.portfolio import CostCategory, CostEntry, CostScope
 from traderia.core.ids import uuid7
 from traderia.core.ports import Clock, SecretStore, SecretValue
 
-from .budget import BudgetLedger, BudgetScope
+from .budget import BudgetLedger, BudgetScope, SpendBound
 from .envelopes import EnvelopeError, check_scope
 from .guard import SecretGuard, parameters_sha256, request_sha256, text_sha256
 from .pricing import actual_cost, input_token_bound, price_unknown, reservation_for
@@ -68,6 +68,7 @@ from .providers.base import (
 )
 from .schemas import OutputSchemaRegistry, OutputValidationError
 from .sinks import CallSink, CostSink, ProviderRefSink, ResponseArchive
+from .spend_authorization import SpendGate
 from .tariffs import TariffSheet
 
 ZERO = Decimal("0")
@@ -137,6 +138,15 @@ class _Context:
 
 
 @dataclass(frozen=True, slots=True)
+class _Reserved:
+    """Réservation acceptée : son identifiant (celui de la tentative), son montant et ce qu'elle vise."""
+
+    call_id: UUID
+    amount: Decimal
+    scope: BudgetScope
+
+
+@dataclass(frozen=True, slots=True)
 class _Attempt:
     record: ModelCallRecord
     result: ProviderResult | None = None
@@ -157,6 +167,7 @@ class ModelGateway:
         cost_sink: CostSink,
         archive: ResponseArchive,
         per_request_max_usd: Decimal,
+        spend_gate: SpendGate,
         settings: GatewaySettings | None = None,
         tariffs: TariffSheet | None = None,
         sleep: Callable[[float], None] = time.sleep,
@@ -186,6 +197,7 @@ class ModelGateway:
         self._archive = archive
         self._provider_refs = provider_ref_sink
         self._per_request_max = per_request_max_usd
+        self._spend_gate = spend_gate  # ADR 0041 : relu avant chaque réservation payante, sans mémoire
         self._sleep = sleep
         # le coffre n'est pas lu ici : un budget à zéro ou un refus de politique ne lit jamais une clé
         self._keys: dict[str, SecretValue] = {}  # clés lues, une par fournisseur réellement appelé
@@ -213,12 +225,24 @@ class ModelGateway:
                 self._entry_guard = self._held_guard  # les valeurs lues sont aussi refusées dès l'entrée
             return key
 
-    def _lapsed_at_send(self, entry: ModelRegistryEntry) -> str | None:
+    def _lapsed_at_send(
+        self, entry: ModelRegistryEntry, scope: BudgetScope, reservation: Decimal
+    ) -> tuple[str, str] | None:
         """Ce qui a été admis à la réservation, revu à l'instant de l'envoi : un tarif qui a cessé de valoir entre-temps
-        (changement de jour UTC) arrête l'envoi. Motif court, ou ``None``."""
-        if not entry.sends_data_off_host:
-            return None
-        return "absent" if self._tariffs is None else self._tariffs.refusal(entry, self._clock.now())
+        (changement de jour UTC), puis l'autorisation de dépense signée (ADR 0041, décision V17-k : retirée, révoquée
+        ou échue depuis la réservation). Rend la classe d'erreur et le motif, ou ``None``."""
+        if entry.sends_data_off_host:
+            stale = "absent" if self._tariffs is None else self._tariffs.refusal(entry, self._clock.now())
+            if stale is not None:
+                return f"budget:send-{stale}", f"relevé de tarifs non valable à l'envoi ({stale}) : rien n'est parti"
+        if reservation > 0:
+            refusal = self._spend_gate.admit(scope)
+            if refusal is not None:
+                return (
+                    "budget:send-authorization",
+                    f"autorisation signée non valable à l'envoi : {refusal} ; rien n'est parti",
+                )
+        return None
 
     def _disabled(self, entry: ModelRegistryEntry) -> bool:
         """Fournisseur distant non éligible, ou adresse qui n'est pas celle du fournisseur."""
@@ -389,15 +413,21 @@ class ModelGateway:
                 try:
                     api_key = self._key_for(entry)
                 except BaseException:  # coffre illisible : rien n'est parti, la réservation ne reste pas pendante
-                    self._ledger.settle(reserved[0], ZERO, "NOT_BILLED")
+                    self._ledger.settle(reserved.call_id, ZERO, "NOT_BILLED")
                     self._record_refusal(
-                        ctx, entry=entry, call_id=reserved[0], error_class="secret_unreadable", status="PROVIDER_ERROR"
+                        ctx,
+                        entry=entry,
+                        call_id=reserved.call_id,
+                        error_class="secret_unreadable",
+                        status="PROVIDER_ERROR",
                     )
                     raise
-                refused = self._refused_before_send(ctx, entry=entry, call_id=reserved[0])
+                refused = self._refused_before_send(ctx, entry=entry, reserved=reserved)
                 if refused is not None:
                     return refused
-                attempt = self._attempt(ctx, entry=entry, call_id=reserved[0], reservation=reserved[1], api_key=api_key)
+                attempt = self._attempt(
+                    ctx, entry=entry, call_id=reserved.call_id, reservation=reserved.amount, api_key=api_key
+                )
                 ctx.spent += attempt.record.cost_usd
                 if attempt.result is not None:
                     return self._success(ctx, entry=entry, attempt=attempt, result=attempt.result)
@@ -413,24 +443,28 @@ class ModelGateway:
                     self._sleep(self._settings.backoff_seconds * (2**n))
         return self._final(ctx, entry=last_entry, status=last_status, reason=last_reason)
 
-    def _refused_before_send(self, ctx: _Context, *, entry: ModelRegistryEntry, call_id: UUID) -> ModelResponse | None:
-        """Derniers contrôles, réservation faite et clé lue : valeur détenue dans la requête, puis tarif qui a cessé de
-        valoir depuis la réservation. Un refus libère la réservation, sans facturation, et rien ne part."""
+    def _refused_before_send(
+        self, ctx: _Context, *, entry: ModelRegistryEntry, reserved: _Reserved
+    ) -> ModelResponse | None:
+        """Derniers contrôles, réservation faite et clé lue : valeur détenue dans la requête, puis tarif et autorisation
+        signée revus à l'instant de l'envoi. Un refus libère la réservation, sans facturation, et rien ne part."""
+        call_id = reserved.call_id
         violation = self._held_guard.violation(ctx.request)
-        lapsed = None if violation is not None else self._lapsed_at_send(entry)
-        if violation is None and lapsed is None:
-            return None
-        self._ledger.settle(call_id, ZERO, "NOT_BILLED")
         if violation is not None:
+            self._ledger.settle(call_id, ZERO, "NOT_BILLED")
             self._record_refusal(
                 ctx, entry=entry, call_id=call_id, error_class="secret:held-value", status="SECRET_REFUSED"
             )
             return self._final(ctx, entry=entry, status="SECRET_REFUSED", reason=violation)
-        self._record_refusal(ctx, entry=entry, call_id=call_id, error_class=f"budget:send-{lapsed}")
-        reason = f"relevé de tarifs non valable à l'envoi ({lapsed}) : rien n'est parti"
+        lapsed = self._lapsed_at_send(entry, reserved.scope, reserved.amount)
+        if lapsed is None:
+            return None
+        self._ledger.settle(call_id, ZERO, "NOT_BILLED")
+        error_class, reason = lapsed
+        self._record_refusal(ctx, entry=entry, call_id=call_id, error_class=error_class)
         return self._final(ctx, entry=entry, status="BUDGET_REFUSED", reason=reason)
 
-    def _reserve(self, ctx: _Context, *, entry: ModelRegistryEntry) -> tuple[UUID, Decimal] | str:
+    def _reserve(self, ctx: _Context, *, entry: ModelRegistryEntry) -> _Reserved | str:
         """Réserve le coût maximal de la tentative ; rend le motif d'un refus, journalisé sans facturation."""
         request = ctx.request
         call_id = uuid7()
@@ -455,16 +489,31 @@ class ModelGateway:
             shadow=request.shadow,
             request_id=request.request_id,
         )
+        bound = self._spend_bound(ctx, entry=entry, call_id=call_id, scope=scope, reservation=reservation)
+        if isinstance(bound, str):
+            return bound
+        refused = self._ledger.reserve(call_id, scope, reservation, bound)
+        if refused is not None:
+            self._record_refusal(ctx, entry=entry, call_id=call_id, error_class=f"budget:{refused.key[0]}")
+            return refused.reason
+        return _Reserved(call_id=call_id, amount=reservation, scope=scope)
+
+    def _spend_bound(
+        self, ctx: _Context, *, entry: ModelRegistryEntry, call_id: UUID, scope: BudgetScope, reservation: Decimal
+    ) -> SpendBound | str | None:
+        """Enveloppe de l'appel, puis autorisation signée relue avant toute réservation payante (ADR 0041) : ses
+        montants bornent la réservation dans le grand livre. Un appel à coût nul ne demande rien (``None``)."""
         try:
             check_scope(scope)
         except EnvelopeError as exc:
             self._record_refusal(ctx, entry=entry, call_id=call_id, error_class="budget:envelope")
             return str(exc)
-        refused = self._ledger.reserve(call_id, scope, reservation)
-        if refused is not None:
-            self._record_refusal(ctx, entry=entry, call_id=call_id, error_class=f"budget:{refused.key[0]}")
-            return refused.reason
-        return call_id, reservation
+        if reservation <= 0:
+            return None
+        granted = self._spend_gate.authorize(scope)
+        if isinstance(granted, str):
+            self._record_refusal(ctx, entry=entry, call_id=call_id, error_class="budget:authorization")
+        return granted
 
     def _attempt(
         self,

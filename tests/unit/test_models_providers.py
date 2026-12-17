@@ -14,6 +14,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
+from tests.unit.test_models_gateway import OPEN_TEST_GATE
 from traderia.core.contracts import DataOrigin
 from traderia.core.contracts.models import (
     ChatMessage,
@@ -439,6 +440,7 @@ def test_gateway_with_anthropic_adapter_end_to_end() -> None:
         cost_sink=InMemoryCostSink(),
         archive=InMemoryResponseArchive(),
         per_request_max_usd=Decimal("1"),
+        spend_gate=OPEN_TEST_GATE,
         tariffs=SHEET,
     )
     news = ChatMessage(role="user", content="Dépêche : la Fed relève ses taux.", untrusted=True, source_ref="rss:1")
@@ -487,6 +489,7 @@ def test_a_remote_model_without_declared_price_is_never_treated_as_free(missing:
             cost_sink=InMemoryCostSink(),
             archive=InMemoryResponseArchive(),
             per_request_max_usd=Decimal("1"),
+            spend_gate=OPEN_TEST_GATE,
         )
     assert rec.requests == []
 
