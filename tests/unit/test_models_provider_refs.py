@@ -40,6 +40,7 @@ from traderia.models_gateway.sinks import (
     RefOutcome,
 )
 
+from .test_models_gateway import OPEN_TEST_GATE
 from .test_models_provider_request_id import RID, client, err, reply
 from .test_models_safeguards import KEY, NOW, SHEET, SONNET, USD, SpySecrets, ask
 
@@ -117,6 +118,7 @@ class RefRig:
             cost_sink=self.costs,
             archive=InMemoryResponseArchive(),
             per_request_max_usd=USD,
+            spend_gate=OPEN_TEST_GATE,
             settings=GatewaySettings(max_attempts_per_model=3),
             sleep=lambda _: None,
             tariffs=SHEET,
