@@ -22,6 +22,8 @@ from .config import (
 from .confirmation import SealedReading, SealedVerdict, confirm_sealed_session
 from .decision import (
     QUALIFICATION_NOTE,
+    REJECTION_ABSENT,
+    SEALED_VERDICT_ABSENT,
     STRESS_SCENARIOS,
     Decision,
     EvidenceBasis,
@@ -36,6 +38,13 @@ from .decision import (
     is_qualification_evidence,
     market_refusals,
     standing_result,
+)
+from .declaration import (
+    WITNESS_DECLARATION_PREFIX,
+    DeclaredWitness,
+    WitnessDeclarationMissingError,
+    parse_witness_declaration,
+    witness_config_strings,
 )
 from .errors import SealedSegmentOverlapError, ValidationRuleError
 from .overfitting import (
@@ -146,11 +155,14 @@ __all__ = [
     "MAX_EMBARGO_TRADING_DAYS",
     "PINNED_SHA256",
     "QUALIFICATION_NOTE",
+    "REJECTION_ABSENT",
     "REJECTION_FAMILIES",
+    "SEALED_VERDICT_ABSENT",
     "STATISTICS",
     "STRESS_SCENARIOS",
     "TRADING_DAY_HYPOTHESIS",
     "TRIAL_COUNT_METHOD",
+    "WITNESS_DECLARATION_PREFIX",
     "WITNESS_SEED_DOMAIN",
     "Adjusted",
     "Alternative",
@@ -160,6 +172,7 @@ __all__ = [
     "Criterion",
     "CscvMatrix",
     "Decision",
+    "DeclaredWitness",
     "DeflatedSharpe",
     "EvidenceBasis",
     "FamilyCorrection",
@@ -198,6 +211,7 @@ __all__ = [
     "WalkForwardScheme",
     "WalkForwardWindow",
     "WindowOutcome",
+    "WitnessDeclarationMissingError",
     "WitnessOutcome",
     "annual_sharpe",
     "benjamini_hochberg",
@@ -232,6 +246,7 @@ __all__ = [
     "normal_sf",
     "obrien_fleming",
     "paired_diff_t_test",
+    "parse_witness_declaration",
     "period_sharpe",
     "period_variance",
     "primary_test_outcome",
@@ -254,6 +269,7 @@ __all__ = [
     "version_sha256",
     "walk_forward",
     "walk_forward_for_split",
+    "witness_config_strings",
     "witness_seeds",
     "witness_test",
     "yearly_subperiods",

@@ -52,9 +52,10 @@ from .walkforward import (
     market_evidence,
     oos_values,
     position_observations,
+    rejection_report,
     run_walk_forward_experiment,
 )
-from .witnesses import BreakoutParameters, BreakoutWitness, RandomWitness
+from .witnesses import BreakoutParameters, BreakoutWitness, RandomWitness, random_witness_factory
 
 __all__ = [
     "BACKTEST_ACCOUNT",
@@ -116,7 +117,9 @@ __all__ = [
     "primary_test_metrics",
     "prudence_issues",
     "r_values",
+    "random_witness_factory",
     "read_window",
+    "rejection_report",
     "run_backtest_experiment",
     "run_walk_forward_experiment",
     "scenarios",

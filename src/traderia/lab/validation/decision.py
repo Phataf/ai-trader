@@ -24,10 +24,16 @@ l'enregistrement. Règles :
 - **Version 2 des seuils** (N13-bis) : une spécification hors du protocole (``protocol_refusals``) n'est pas jugée ;
   le témoin se juge sur sa distribution de graines (``witness_test``), et l'écart ponctuel au témoin de la seule
   graine de l'expérience ne décide plus. La version 1 garde ses règles.
+- **Critères de rejet R1 à R7 en version 2** (``rejection.py``), pour une affirmation ``MARKET`` d'exploration, après
+  le test principal corrigé : un critère qui rejette donne ``NOT_SUPPORTED`` ; un rapport absent, ``INCONCLUSIVE`` ;
+  une stratégie hors des familles du protocole (``trend-breakout``, ``mean-reversion``), ``INCONCLUSIVE`` (aucun
+  critère préenregistré). Une confirmation reste ``INCONCLUSIVE`` tant que le verdict de la séance scellée (R8) ne
+  lui est pas donné. Les huit critères sont consignés dans les métriques (``rejection_criteria``).
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -43,6 +49,7 @@ from traderia.lab.registry.conclusions import has_evidence_prudence
 from .config import BoundThresholds
 from .errors import ValidationRuleError
 from .protocol import protocol_refusals, witness_test
+from .rejection import REJECTION_FAMILIES, RejectionReport
 from .sequential import SequentialOutcome
 from .statistics import correct
 
@@ -53,6 +60,9 @@ QUALIFICATION_NOTE: Final = (
     "(ADR 0034 § 4, ADR 0009)."
 )
 STRESS_SCENARIOS: Final = ("SPREAD_STRESS", "COST_MARKUP", "COMBINED_STRESS")
+REJECTION_ABSENT: Final = "critères de rejet R1 à R7 absents"
+SEALED_VERDICT_ABSENT: Final = "R8 : verdict de la séance scellée absent"
+_REJECTION_PURPOSES: Final = ("EXPLORATORY", "CONFIRMATORY")
 _UNRUN_P: Final = 1.0
 
 
@@ -215,6 +225,40 @@ def _selection_refusals(evidence: MarketEvidence, bound: BoundThresholds) -> lis
     return reasons
 
 
+def _criteria_metrics(report: RejectionReport) -> list[JsonValue]:
+    return [
+        {
+            "code": c.code,
+            "applies": c.applies,
+            "rejected": c.rejected,
+            "value": c.value if c.value is not None and math.isfinite(c.value) else None,
+            "threshold": c.threshold,
+            "reason": c.reason,
+        }
+        for c in report.criteria
+    ]
+
+
+def _criteria_refusals(
+    spec: ExperimentSpec, rejection: RejectionReport | None, bound: BoundThresholds, metrics: dict[str, JsonValue]
+) -> tuple[bool, tuple[str, ...]]:
+    """Critères de rejet de la version 2 : (rejet, raisons). Hors de leur portée, rien."""
+    if bound.thresholds.rejection is None or spec.claim != "MARKET" or spec.purpose not in _REJECTION_PURPOSES:
+        return False, ()
+    if spec.purpose == "CONFIRMATORY":
+        return False, (SEALED_VERDICT_ABSENT,)
+    if spec.strategy_id not in REJECTION_FAMILIES:
+        return False, (f"aucun critère de rejet préenregistré pour la stratégie {spec.strategy_id}",)
+    if rejection is None:
+        return False, (REJECTION_ABSENT,)
+    if rejection.family != spec.strategy_id:
+        raise ValidationRuleError(
+            f"critères R1 à R8 de la famille {rejection.family}, pour la stratégie {spec.strategy_id}"
+        )
+    metrics["rejection_criteria"] = _criteria_metrics(rejection)
+    return (True, rejection.reasons) if rejection.rejected else (False, ())
+
+
 def market_refusals(spec: ExperimentSpec, evidence: MarketEvidence, bound: BoundThresholds) -> tuple[str, ...]:
     """Raisons qui interdisent une conclusion ``MARKET`` soutenue ; vide si toutes les conditions tiennent."""
     return (*_cost_refusals(spec, evidence), *_selection_refusals(evidence, bound))
@@ -241,9 +285,13 @@ def decide(
     market: MarketEvidence | None,
     bound: BoundThresholds,
     n_observations: int | None = None,
+    rejection: RejectionReport | None = None,
 ) -> Decision:
     """Décision du test principal. ``family`` porte la valeur p brute de l'expérience (séquentielle si regards) et sa
-    valeur ajustée sur toute la famille ; ``n_observations`` : taille de l'échantillon testé (sans regards)."""
+    valeur ajustée sur toute la famille ; ``n_observations`` : taille de l'échantillon testé (sans regards) ;
+    ``rejection`` : critères R1 à R7 de la version 2, calculés sur les mêmes trades que le test principal."""
+    if rejection is not None and bound.thresholds.rejection is None:
+        raise ValidationRuleError(f"critères R1 à R8 : version 2 des seuils (version {bound.version})")
     basis = evidence_basis(spec)
     metrics: dict[str, JsonValue] = {
         "evidence_basis": basis,
@@ -292,9 +340,11 @@ def decide(
 
     if adjusted > test.alpha:
         return tested("NOT_SUPPORTED", ("test principal non significatif après correction",))
-    reasons: tuple[str, ...] = ()
+    rejected, reasons = _criteria_refusals(spec, rejection, bound, metrics)
+    if rejected:
+        return tested("NOT_SUPPORTED", reasons)
     if spec.claim == "MARKET":
-        reasons = ("preuves de marché absentes",) if market is None else market_refusals(spec, market, bound)
+        reasons += ("preuves de marché absentes",) if market is None else market_refusals(spec, market, bound)
         if market is not None and market.witness_means is not None and bound.thresholds.random_baseline.distribution:
             witness = witness_test(market.strategy_mean, market.witness_means, bound=bound)
             metrics["witness_p_value"] = witness.p_value
