@@ -357,6 +357,7 @@ class Path:
         now = self.clock.now()
         base: dict[str, Any] = {
             "reason": ManagementReason.RISK_ENGINE,
+            "account_ref": self.account_ref,
             "management_intent_id": None,
             "risk_decision_id": None,
             "compliance_decision_id": None,
