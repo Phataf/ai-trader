@@ -22,6 +22,7 @@ from .config import (
 from .confirmation import SealedReading, SealedVerdict, confirm_sealed_session
 from .decision import (
     QUALIFICATION_NOTE,
+    R7_UNSTRUCTURED,
     REJECTION_ABSENT,
     SEALED_VERDICT_ABSENT,
     STRESS_SCENARIOS,
@@ -155,6 +156,7 @@ __all__ = [
     "MAX_EMBARGO_TRADING_DAYS",
     "PINNED_SHA256",
     "QUALIFICATION_NOTE",
+    "R7_UNSTRUCTURED",
     "REJECTION_ABSENT",
     "REJECTION_FAMILIES",
     "SEALED_VERDICT_ABSENT",
