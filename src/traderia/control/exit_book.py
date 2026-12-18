@@ -154,9 +154,7 @@ class ExitBook:
 
     def open_duties(self, account_ref: str | None = None) -> tuple[ExitDuty, ...]:
         return tuple(
-            e.duty()
-            for e in self._exits
-            if e.done_at is None and (account_ref is None or e.account_ref == account_ref)
+            e.duty() for e in self._exits if e.done_at is None and (account_ref is None or e.account_ref == account_ref)
         )
 
     def held(self) -> tuple[HeldExit, ...]:
