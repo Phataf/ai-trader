@@ -29,6 +29,12 @@ l'enregistrement. Règles :
   une stratégie hors des familles du protocole (``trend-breakout``, ``mean-reversion``), ``INCONCLUSIVE`` (aucun
   critère préenregistré). Une confirmation reste ``INCONCLUSIVE`` tant que le verdict de la séance scellée (R8) ne
   lui est pas donné. Les huit critères sont consignés dans les métriques (``rejection_criteria``).
+- **Confirmation en version 2** (``sealed``) : le verdict de la séance du segment scellé (``confirm_sealed_session``)
+  remplace la correction de la famille d'exploration : sa valeur p, sa valeur p de Holm, la taille de la séance et R8.
+  Tant que la déclaration du témoin (R7) n'a pas de forme structurée adoptée (texte du propriétaire du 2026-12-17 à
+  23:51 ; ADR 0047 proposée), la confirmation reste ``INCONCLUSIVE`` (``R7_UNSTRUCTURED``) : le verdict est consigné
+  (``sealed_verdict``), jamais présenté comme une décision. Les refus de marché s'appliqueront à la levée de cette
+  attente.
 """
 
 from __future__ import annotations
@@ -47,6 +53,7 @@ from traderia.core.contracts.lab import ExperimentResult, ExperimentSpec
 from traderia.lab.registry.conclusions import has_evidence_prudence
 
 from .config import BoundThresholds
+from .confirmation import SealedVerdict
 from .errors import ValidationRuleError
 from .protocol import protocol_refusals, witness_test
 from .rejection import REJECTION_FAMILIES, RejectionReport
@@ -62,6 +69,7 @@ QUALIFICATION_NOTE: Final = (
 STRESS_SCENARIOS: Final = ("SPREAD_STRESS", "COST_MARKUP", "COMBINED_STRESS")
 REJECTION_ABSENT: Final = "critères de rejet R1 à R7 absents"
 SEALED_VERDICT_ABSENT: Final = "R8 : verdict de la séance scellée absent"
+R7_UNSTRUCTURED: Final = "R7 : déclaration du témoin non structurée"
 _REJECTION_PURPOSES: Final = ("EXPLORATORY", "CONFIRMATORY")
 _UNRUN_P: Final = 1.0
 
@@ -286,27 +294,15 @@ def decide(
     bound: BoundThresholds,
     n_observations: int | None = None,
     rejection: RejectionReport | None = None,
+    sealed: SealedVerdict | None = None,
 ) -> Decision:
     """Décision du test principal. ``family`` porte la valeur p brute de l'expérience (séquentielle si regards) et sa
     valeur ajustée sur toute la famille ; ``n_observations`` : taille de l'échantillon testé (sans regards) ;
-    ``rejection`` : critères R1 à R7 de la version 2, calculés sur les mêmes trades que le test principal."""
-    if rejection is not None and bound.thresholds.rejection is None:
-        raise ValidationRuleError(f"critères R1 à R8 : version 2 des seuils (version {bound.version})")
+    ``rejection`` : critères R1 à R7 de la version 2, calculés sur les mêmes trades que le test principal ;
+    ``sealed`` : verdict de la séance du segment scellé, pour une confirmation ``MARKET`` en version 2."""
+    _check_arguments(spec, rejection, sealed, bound)
     basis = evidence_basis(spec)
-    metrics: dict[str, JsonValue] = {
-        "evidence_basis": basis,
-        "research_conclusion_only": basis != "PROSPECTIVE_XM",
-        "qualification_note": QUALIFICATION_NOTE,
-        "validation_config_version": bound.version,
-        "validation_config_sha256": bound.sha256,
-    }
-    if sequential is not None:
-        metrics["futility_grammar_version"] = sequential.futility_grammar_version
-        metrics["sequential_looks"] = [
-            {"n": look.n, "z": look.z, "z_boundary": look.z_boundary, "conditional_power": look.conditional_power}
-            for look in sequential.looks
-        ]
-        metrics["obrien_fleming_boundary"] = sequential.plan.boundary
+    metrics = _base_metrics(basis, sequential, bound)
     test = spec.primary_test
     if test is None:
         return _decision("COMPLETED", "INCONCLUSIVE", basis, ("étude descriptive : aucun test principal",), metrics)
@@ -314,11 +310,17 @@ def decide(
     if refusals:
         joined = " ; ".join(refusals)
         raise ValidationRuleError(f"spécification hors du protocole de la version {bound.version} : {joined}")
-    if sequential is not None and sequential.reason == "FUTILITY":
-        return _decision("FUTILE", "NOT_SUPPORTED", basis, ("règle de futilité franchie",), metrics)
-    short = n_observations is not None and n_observations < spec.min_sample
-    if (sequential is not None and not sequential.complete) or short:
-        return _decision("COMPLETED", "INCONCLUSIVE", basis, ("échantillon préenregistré non atteint",), metrics)
+    early = _before_the_test(
+        spec,
+        sequential=sequential,
+        sealed=sealed,
+        n_observations=n_observations,
+        bound=bound,
+        basis=basis,
+        metrics=metrics,
+    )
+    if early is not None:
+        return early
     if family is None or spec.experiment_id not in family.adjusted:
         raise ValidationRuleError("l'expérience n'appartient pas à la famille corrigée")
     if family.correction != test.correction or family.alpha != test.alpha:
@@ -351,6 +353,98 @@ def decide(
             metrics["witness_seeds"] = witness.count
             metrics["witness_at_least"] = witness.at_least
     return tested("INCONCLUSIVE", reasons) if reasons else tested("SUPPORTED", ())
+
+
+def _check_arguments(
+    spec: ExperimentSpec, rejection: RejectionReport | None, sealed: SealedVerdict | None, bound: BoundThresholds
+) -> None:
+    if rejection is not None and bound.thresholds.rejection is None:
+        raise ValidationRuleError(f"critères R1 à R8 : version 2 des seuils (version {bound.version})")
+    if sealed is not None:
+        _check_sealed(spec, sealed, bound)
+
+
+def _base_metrics(
+    basis: EvidenceBasis, sequential: SequentialOutcome | None, bound: BoundThresholds
+) -> dict[str, JsonValue]:
+    metrics: dict[str, JsonValue] = {
+        "evidence_basis": basis,
+        "research_conclusion_only": basis != "PROSPECTIVE_XM",
+        "qualification_note": QUALIFICATION_NOTE,
+        "validation_config_version": bound.version,
+        "validation_config_sha256": bound.sha256,
+    }
+    if sequential is not None:
+        metrics["futility_grammar_version"] = sequential.futility_grammar_version
+        metrics["sequential_looks"] = [
+            {"n": look.n, "z": look.z, "z_boundary": look.z_boundary, "conditional_power": look.conditional_power}
+            for look in sequential.looks
+        ]
+        metrics["obrien_fleming_boundary"] = sequential.plan.boundary
+    return metrics
+
+
+def _before_the_test(
+    spec: ExperimentSpec,
+    *,
+    sequential: SequentialOutcome | None,
+    sealed: SealedVerdict | None,
+    n_observations: int | None,
+    bound: BoundThresholds,
+    basis: EvidenceBasis,
+    metrics: dict[str, JsonValue],
+) -> Decision | None:
+    """Futilité, verdict de la séance scellée, échantillon trop court : décidés sans la correction de famille."""
+    if sequential is not None and sequential.reason == "FUTILITY":
+        return _decision("FUTILE", "NOT_SUPPORTED", basis, ("règle de futilité franchie",), metrics)
+    if sealed is not None:
+        return _sealed_decision(sealed, bound, basis, metrics)
+    short = n_observations is not None and n_observations < spec.min_sample
+    if (sequential is not None and not sequential.complete) or short:
+        return _decision("COMPLETED", "INCONCLUSIVE", basis, ("échantillon préenregistré non atteint",), metrics)
+    return None
+
+
+def _check_sealed(spec: ExperimentSpec, sealed: SealedVerdict, bound: BoundThresholds) -> None:
+    if bound.thresholds.sealed_segment is None:
+        raise ValidationRuleError(f"verdict de la séance scellée : version 2 des seuils (version {bound.version})")
+    if spec.purpose != "CONFIRMATORY":
+        raise ValidationRuleError("verdict de la séance scellée : une confirmation seulement")
+    if spec.claim != "MARKET":
+        raise ValidationRuleError("verdict de la séance scellée : affirmation MARKET seulement")
+    if sealed.experiment_id != spec.experiment_id:
+        raise ValidationRuleError("verdict de la séance scellée d'une autre expérience")
+
+
+def _sealed_decision(
+    sealed: SealedVerdict, bound: BoundThresholds, basis: EvidenceBasis, metrics: dict[str, JsonValue]
+) -> Decision:
+    """Le verdict est consigné ; la décision attend la forme structurée de R7 (ADR 0047 proposée)."""
+    segment = bound.thresholds.sealed_segment
+    min_trades = 0 if segment is None else segment.min_trades
+    metrics["sealed_verdict"] = {
+        "decision": sealed.decision,
+        "reasons": list(sealed.reasons),
+        "n": sealed.n,
+        "mean": sealed.mean,
+        "p_value": sealed.p_value,
+        "adjusted_p_value": sealed.adjusted_p_value,
+        "correction": sealed.correction,
+        "family_size": sealed.family_size,
+        "r8_rejected": sealed.n >= min_trades and sealed.mean is not None and sealed.mean <= 0.0,
+        "withheld": R7_UNSTRUCTURED,
+    }
+    return _decision(
+        "COMPLETED",
+        "INCONCLUSIVE",
+        basis,
+        (*sealed.reasons, R7_UNSTRUCTURED),
+        metrics,
+        p_value=sealed.p_value,
+        adjusted_p_value=sealed.adjusted_p_value,
+        correction=sealed.correction,
+        family_size=sealed.family_size,
+    )
 
 
 def _decision(

@@ -43,6 +43,7 @@ from .runner import (
     read_window,
     run_backtest_experiment,
 )
+from .sealed import Finalist, SealedSession, run_sealed_session
 from .strategy import BACKTEST_ACCOUNT, BacktestStrategy, BookView, PendingView, PositionView, StrategyFactory
 from .walkforward import (
     WALK_FORWARD_VERSION,
@@ -76,6 +77,7 @@ __all__ = [
     "BreakoutWitness",
     "DataGap",
     "ExperimentRecorder",
+    "Finalist",
     "InstrumentParameters",
     "InstrumentParametersError",
     "LookAheadError",
@@ -91,6 +93,7 @@ __all__ = [
     "RunOutcome",
     "RunScenario",
     "ScenarioCosts",
+    "SealedSession",
     "SizingPolicy",
     "Sourced",
     "StrategyFactory",
@@ -121,6 +124,7 @@ __all__ = [
     "read_window",
     "rejection_report",
     "run_backtest_experiment",
+    "run_sealed_session",
     "run_walk_forward_experiment",
     "scenarios",
     "summarize",
