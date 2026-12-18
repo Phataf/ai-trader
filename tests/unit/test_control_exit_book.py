@@ -1,0 +1,279 @@
+"""Carnet des sorties décidées (1.7.3, partie sorties, lot S1 ; option U).
+
+Une seule sortie due par compte et position. Une seconde raison s'ajoute à la sortie ouverte, sans nouvelle sortie ni
+nouvelle commande. Chaque changement s'écrit au journal (port ``ExitDutyStore``, ajout seul) avant de changer l'état en
+mémoire. Un carnet relu depuis le journal est donc identique à celui qui l'a écrit. Seule une lecture où la position
+n'est plus là termine une sortie.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from uuid import uuid4
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from tests.factories import NOW
+from traderia.control.exit_book import (
+    CommandIssued,
+    ExitBook,
+    ExitBookError,
+    ExitDone,
+    ExitEvent,
+    ExitOpened,
+    MemoryExitDutyStore,
+    ReasonAdded,
+)
+from traderia.control.exits import IssuedExit, PositionsReading, exits_due
+from traderia.core.contracts.enums import ManagementReason
+
+pytestmark = pytest.mark.unit
+
+A, B = "xm-demo-a", "xm-demo-b"
+R = ManagementReason
+
+
+def command(seconds: int = 30) -> IssuedExit:
+    return IssuedExit(command_id=uuid4(), expires_at=NOW + timedelta(seconds=seconds))
+
+
+def gone(*present: int, at: timedelta = timedelta(seconds=2)) -> PositionsReading:
+    return PositionsReading(at=NOW + at, tickets=frozenset(present))
+
+
+def book() -> tuple[ExitBook, MemoryExitDutyStore]:
+    store = MemoryExitDutyStore()
+    return ExitBook(store), store
+
+
+# --- une sortie par position ----------------------------------------------------------------------------------------
+
+
+def test_a_decided_exit_is_open_and_written_before_anything_else() -> None:
+    exits, store = book()
+    duty = exits.decide(A, 7, R.MISSING_STOP, now=NOW)
+    assert (duty.account_ref, duty.position_ticket, duty.reason, duty.commands) == (A, 7, R.MISSING_STOP, ())
+    assert exits.open_duties(A) == (duty,)
+    assert store.events() == (ExitOpened(account_ref=A, position_ticket=7, reason=R.MISSING_STOP, at=NOW),)
+
+
+def test_a_second_reason_joins_the_open_exit_and_issues_nothing() -> None:
+    """Option U : une raison de plus ne fait ni une seconde sortie ni une seconde commande."""
+    exits, store = book()
+    exits.decide(A, 7, R.MISSING_STOP, now=NOW)
+    exits.issued(A, 7, command(), now=NOW)
+    duty = exits.decide(A, 7, R.HOLDING_RULE, now=NOW + timedelta(seconds=1))
+    assert len(exits.open_duties(A)) == 1 and len(duty.commands) == 1
+    assert duty.reason is R.MISSING_STOP  # la première raison reste celle de la sortie
+    assert exits.reasons(A, 7) == (R.MISSING_STOP, R.HOLDING_RULE)
+    assert isinstance(store.events()[-1], ReasonAdded)
+
+
+def test_the_same_reason_twice_writes_nothing() -> None:
+    exits, store = book()
+    exits.decide(A, 7, R.MISSING_STOP, now=NOW)
+    before = store.events()
+    exits.decide(A, 7, R.MISSING_STOP, now=NOW + timedelta(seconds=1))
+    assert store.events() == before
+
+
+def test_the_same_ticket_on_two_accounts_makes_two_exits() -> None:
+    exits, _ = book()
+    exits.decide(A, 7, R.KILL_SWITCH, now=NOW)
+    exits.decide(B, 7, R.KILL_SWITCH, now=NOW)
+    assert [d.account_ref for d in exits.open_duties(A)] == [A]
+    assert [d.account_ref for d in exits.open_duties(B)] == [B]
+    assert {d.account_ref for d in exits.open_duties()} == {A, B}
+
+
+def test_an_exit_decided_by_an_intent_is_refused_and_writes_nothing() -> None:
+    """Comme ``ExitDuty`` : pas de suivi d'une sortie d'intention avant l'ADR 0039."""
+    exits, store = book()
+    with pytest.raises(ValueError, match="ADR 0039"):
+        exits.decide(A, 7, R.INTENT, now=NOW)
+    exits.decide(A, 8, R.MISSING_STOP, now=NOW)
+    with pytest.raises(ValueError, match="ADR 0039"):
+        exits.decide(A, 8, R.INTENT, now=NOW)
+    assert len(store.events()) == 1 and exits.reasons(A, 8) == (R.MISSING_STOP,)
+
+
+# --- commandes et fin -----------------------------------------------------------------------------------------------
+
+
+def test_issued_commands_are_kept_in_order() -> None:
+    exits, _ = book()
+    exits.decide(A, 7, R.RISK_ENGINE, now=NOW)
+    first, second = command(30), command(60)
+    exits.issued(A, 7, first, now=NOW)
+    duty = exits.issued(A, 7, second, now=NOW + timedelta(seconds=40))
+    assert duty.commands == (first, second)
+
+
+def test_a_command_for_an_exit_never_decided_is_refused() -> None:
+    exits, store = book()
+    with pytest.raises(ExitBookError):
+        exits.issued(A, 7, command(), now=NOW)
+    assert store.events() == ()
+
+
+def test_only_a_reading_without_the_position_ends_the_exit() -> None:
+    exits, store = book()
+    exits.decide(A, 7, R.MISSING_STOP, now=NOW)
+    with pytest.raises(ExitBookError):
+        exits.done(A, 7, positions=gone(7), now=NOW + timedelta(seconds=3))
+    assert len(exits.open_duties(A)) == 1
+    exits.done(A, 7, positions=gone(8), now=NOW + timedelta(seconds=3))
+    assert exits.open_duties(A) == ()
+    assert store.events()[-1] == ExitDone(
+        account_ref=A, position_ticket=7, positions_read_at=NOW + timedelta(seconds=2), at=NOW + timedelta(seconds=3)
+    )
+
+
+def test_an_exit_ends_at_the_instant_of_the_reading_not_of_the_writing() -> None:
+    """La fin d'une sortie se date à l'horloge de la lecture, celle que ``exits_due`` compare au début d'une passe."""
+    exits, _ = book()
+    exits.decide(A, 7, R.MISSING_STOP, now=NOW)
+    exits.done(A, 7, positions=gone(at=timedelta(seconds=2)), now=NOW + timedelta(seconds=9))
+    [held] = exits.held()
+    assert held.done_at == NOW + timedelta(seconds=2)
+    assert exits_due(exits.held(), A, as_of=NOW + timedelta(seconds=2), read_at=NOW).position_tickets == (7,)
+    assert exits_due(exits.held(), A, as_of=NOW + timedelta(seconds=3), read_at=NOW).position_tickets == ()
+
+
+def test_ending_an_exit_never_decided_or_already_ended_is_refused() -> None:
+    exits, _ = book()
+    with pytest.raises(ExitBookError):
+        exits.done(A, 7, positions=gone(), now=NOW)
+    exits.decide(A, 7, R.MISSING_STOP, now=NOW)
+    exits.done(A, 7, positions=gone(), now=NOW)
+    with pytest.raises(ExitBookError):
+        exits.done(A, 7, positions=gone(), now=NOW)
+
+
+def test_a_new_decision_after_the_end_opens_a_new_exit() -> None:
+    """Une sortie protectrice n'est jamais refusée : la lecture suivante la terminera si la position est partie."""
+    exits, _ = book()
+    exits.decide(A, 7, R.MISSING_STOP, now=NOW)
+    exits.done(A, 7, positions=gone(), now=NOW)
+    duty = exits.decide(A, 7, R.HOLDING_RULE, now=NOW + timedelta(seconds=5))
+    assert duty.reason is R.HOLDING_RULE and duty.commands == ()
+    assert [h.done_at is None for h in exits.held()] == [False, True]
+
+
+def test_held_exits_name_the_open_and_the_ended_ones() -> None:
+    exits, _ = book()
+    exits.decide(A, 7, R.MISSING_STOP, now=NOW)
+    exits.decide(A, 8, R.MISSING_STOP, now=NOW)
+    exits.done(A, 7, positions=gone(8), now=NOW)
+    assert {(h.duty.position_ticket, h.done_at) for h in exits.held()} == {(7, NOW + timedelta(seconds=2)), (8, None)}
+
+
+# --- le journal d'abord ---------------------------------------------------------------------------------------------
+
+
+class Broken(MemoryExitDutyStore):
+    def append(self, event: ExitEvent) -> None:
+        raise OSError("journal indisponible")
+
+
+def test_a_change_that_cannot_be_written_does_not_happen() -> None:
+    exits = ExitBook(Broken())
+    with pytest.raises(OSError):
+        exits.decide(A, 7, R.MISSING_STOP, now=NOW)
+    assert exits.open_duties() == () and exits.held() == ()
+
+
+def test_a_command_that_cannot_be_written_is_not_counted() -> None:
+    store = MemoryExitDutyStore()
+    exits = ExitBook(store)
+    exits.decide(A, 7, R.MISSING_STOP, now=NOW)
+    exits._store = Broken()  # panne du journal après l'ouverture
+    with pytest.raises(OSError):
+        exits.issued(A, 7, command(), now=NOW)
+    with pytest.raises(OSError):
+        exits.done(A, 7, positions=gone(), now=NOW)
+    [duty] = exits.open_duties(A)
+    assert duty.commands == ()
+
+
+# --- relecture du journal -------------------------------------------------------------------------------------------
+
+
+def test_a_book_read_back_from_its_journal_is_the_same() -> None:
+    exits, store = book()
+    exits.decide(A, 7, R.MISSING_STOP, now=NOW)
+    exits.decide(A, 7, R.HOLDING_RULE, now=NOW)
+    exits.issued(A, 7, command(), now=NOW)
+    exits.decide(B, 9, R.KILL_SWITCH, now=NOW)
+    exits.done(B, 9, positions=gone(), now=NOW)
+    again = ExitBook.load(store)
+    assert again.open_duties() == exits.open_duties()
+    assert again.held() == exits.held()
+    assert again.reasons(A, 7) == exits.reasons(A, 7)
+
+
+@pytest.mark.parametrize(
+    "events",
+    [
+        pytest.param(
+            (ReasonAdded(account_ref=A, position_ticket=7, reason=R.HOLDING_RULE, at=NOW),), id="raison-sans-sortie"
+        ),
+        pytest.param(
+            (CommandIssued(account_ref=A, position_ticket=7, command_id=uuid4(), expires_at=NOW, at=NOW),),
+            id="commande-sans-sortie",
+        ),
+        pytest.param(
+            (ExitDone(account_ref=A, position_ticket=7, positions_read_at=NOW, at=NOW),), id="fin-sans-sortie"
+        ),
+        pytest.param(
+            (
+                ExitOpened(account_ref=A, position_ticket=7, reason=R.MISSING_STOP, at=NOW),
+                ExitOpened(account_ref=A, position_ticket=7, reason=R.HOLDING_RULE, at=NOW),
+            ),
+            id="deux-sorties-ouvertes",
+        ),
+    ],
+)
+def test_a_journal_that_breaks_the_rules_is_not_read(events: tuple[ExitEvent, ...]) -> None:
+    """Un journal incohérent ne se devine pas : le carnet n'est pas construit, et ``exits_due`` restera absent."""
+    store = MemoryExitDutyStore()
+    for event in events:
+        store.append(event)
+    with pytest.raises(ExitBookError):
+        ExitBook.load(store)
+
+
+_STEPS = st.lists(
+    st.tuples(
+        st.sampled_from(["decide", "issued", "done"]),
+        st.sampled_from([A, B]),
+        st.integers(min_value=1, max_value=3),
+        st.sampled_from([R.MISSING_STOP, R.HOLDING_RULE, R.KILL_SWITCH, R.RISK_ENGINE]),
+    ),
+    max_size=30,
+)
+
+
+@settings(max_examples=150, deadline=None)
+@given(steps=_STEPS)
+def test_any_history_reads_back_identical_and_keeps_one_open_exit_per_position(
+    steps: list[tuple[str, str, int, ManagementReason]],
+) -> None:
+    exits, store = book()
+    for i, (kind, account, ticket, reason) in enumerate(steps):
+        now = NOW + timedelta(seconds=i)
+        try:
+            if kind == "decide":
+                exits.decide(account, ticket, reason, now=now)
+            elif kind == "issued":
+                exits.issued(account, ticket, command(), now=now)
+            else:
+                exits.done(account, ticket, positions=gone(at=timedelta(seconds=i)), now=now)
+        except ExitBookError:
+            pass  # commande ou fin d'une sortie absente : refusée sans rien écrire
+    keys = [(d.account_ref, d.position_ticket) for d in exits.open_duties()]
+    assert len(keys) == len(set(keys))
+    again = ExitBook.load(store)
+    assert (again.open_duties(), again.held()) == (exits.open_duties(), exits.held())
