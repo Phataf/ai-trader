@@ -316,7 +316,9 @@ def reconcile(port: TradeHistoryReader, query: ReconcileQuery) -> ReconcileResul
 # la réduction du risque reste permise. Rien n'est jamais renvoyé : une nouvelle tentative est une nouvelle décision,
 # sous un nouvel identifiant, après clôture.
 #
-# - FILLED, PARTIALLY_FILLED, PENDING, NOT_EXECUTED (candidat CONFIRMÉ, sans conflit) : clôture automatique ;
+# - FILLED, PENDING, NOT_EXECUTED (candidat CONFIRMÉ, sans conflit) : clôture automatique ;
+# - PARTIALLY_FILLED : clôture seulement si le résultat est ``final`` (reliquat clos chez le courtier). Un reliquat
+#   encore ouvert garde l'entrée ouverte et bloquante ; on relit plus tard, rien n'est renvoyé (ADR 0045) ;
 # - INCOMPLETE, NO_TRACE : reste ouverte, relire plus tard ; une absence de trace ne prouve jamais une absence
 #   d'exécution, aucun délai ne la transforme en « non transmis » ;
 # - PROBABLE, AMBIGUOUS : reste ouverte et attend une décision humaine explicite (``OwnerResolution``), auditée, qui
@@ -332,6 +334,14 @@ SETTLING_STATUSES: Final = frozenset(
     }
 )
 OWNER_STATUSES: Final = frozenset({ReconcileStatus.PROBABLE, ReconcileStatus.AMBIGUOUS})
+
+
+def settles(result: ReconcileResult) -> bool:
+    """La réconciliation établit-elle un état sûr qui sort la commande du registre ? Une exécution partielle seulement
+    si elle est définitive (ADR 0045) ; la passerelle suit la même règle (``dispatch.settled_status``)."""
+    if result.status is ReconcileStatus.PARTIALLY_FILLED:
+        return result.final
+    return result.status in SETTLING_STATUSES
 
 
 class OutstandingError(RuntimeError):
@@ -377,6 +387,7 @@ class Outstanding:
     opened_at: datetime
     last: ReconcileResult | Settlement | None = None
     stop_move_of: int | None = None  # position dont la commande déplaçait le stop
+    decision: OwnerResolution | None = None  # décision du propriétaire (C11) : jamais un fait du courtier
 
     @property
     def needs_owner(self) -> bool:
@@ -393,14 +404,18 @@ class OutstandingBook:
 
     @property
     def blocking(self) -> bool:
-        return bool(self._open)
+        """Une entrée décidée par le propriétaire ne bloque plus le registre ; elle y reste jusqu'à une preuve du
+        courtier (C11). Le calcul des risques ne la perd pas pour autant : sans issue certaine au journal, elle reste
+        une entrée sans issue (``ENTRY_UNSETTLED``)."""
+        return any(entry.decision is None for entry in self._open.values())
 
     def entries(self) -> tuple[Outstanding, ...]:
         return tuple(self._open.values())
 
     def stop_move_unknown(self, position_ticket: int) -> bool:
         """Un déplacement de stop de cette position est-il à l'issue inconnue ? Un second attendrait sa résolution : la
-        première demande, en retard, pourrait sinon élargir le stop posé par la seconde."""
+        première demande, en retard, pourrait sinon élargir le stop posé par la seconde. Une décision du propriétaire
+        n'y change rien : seule une preuve du courtier le libère (C11)."""
         return any(entry.stop_move_of == position_ticket for entry in self._open.values())
 
     def open(self, command_id: UUID, query: ReconcileQuery, *, opened_at: datetime, stop_move_of: int | None) -> None:
@@ -409,13 +424,25 @@ class OutstandingBook:
         self._open[command_id] = Outstanding(command_id, query, opened_at, stop_move_of=stop_move_of)
         self._audit.record("ORDER", "order.outcome.unknown", subject_id=str(command_id), payload={})
 
+    def reopen(self, command_id: UUID, query: ReconcileQuery, *, opened_at: datetime, stop_move_of: int | None) -> None:
+        """Après un redémarrage, rouvre une commande que le journal garde ``UNKNOWN`` (ADR 0045, règle 8). Le registre
+        se déduit du journal : ``query`` et ``opened_at`` (instant de ``SENDING``) viennent de ce qu'il en garde. Le
+        dernier résultat lu ne survit pas : il faut relire avant toute décision humaine."""
+        if command_id in self._open:
+            raise OutstandingError("commande déjà au registre des issues inconnues")
+        self._open[command_id] = Outstanding(command_id, query, opened_at, stop_move_of=stop_move_of)
+        self._audit.record("ORDER", "order.outcome.unknown_restored", subject_id=str(command_id), payload={})
+
     def record(self, command_id: UUID, result: ReconcileResult) -> bool:
         """Consigne une réconciliation ; rend ``True`` si la commande sort du registre (état sûr et confirmé)."""
         entry = self._require(command_id)
         if result.query != entry.query:
             raise OutstandingError("réconciliation d'une autre requête que celle de la commande")
-        settled = result.status in SETTLING_STATUSES
-        payload = {"status": result.status.value, "reasons": list(result.reasons)}
+        settled = settles(result)
+        payload: dict[str, Any] = {"status": result.status.value, "reasons": list(result.reasons)}
+        if entry.decision is not None and settled:  # la preuve du courtier l'emporte ; l'écart est consigné
+            payload["after_owner_decision"] = entry.decision.status.value
+            payload["agrees_with_decision"] = entry.decision.status is result.status
         if settled:
             del self._open[command_id]
             self._audit.record("ORDER", "order.reconciled", subject_id=str(command_id), payload=payload)
@@ -441,21 +468,27 @@ class OutstandingBook:
         return settlement.closes
 
     def resolve(self, resolution: OwnerResolution) -> None:
-        """Clôture par décision humaine. Le ticket retenu doit figurer parmi les candidats que la réconciliation a
-        observés : une décision ne crée pas de preuve qui n'a pas été lue."""
+        """Décision humaine (C11) : elle lève le blocage du registre, mais n'est jamais un fait du courtier. L'entrée
+        reste au registre avec sa décision, jusqu'à ce qu'une preuve du courtier la règle (``record`` ou ``apply``),
+        conforme ou contraire. Le journal garde l'issue inconnue : rien ici ne l'appelle. Le ticket retenu doit
+        figurer parmi les candidats que la réconciliation a observés : une décision ne crée pas de preuve non lue."""
         entry = self._require(resolution.command_id)
+        if entry.decision is not None:
+            raise OutstandingError("commande déjà décidée : seule une preuve du courtier la règle désormais")
         if entry.last is None:
             raise OutstandingError("aucune réconciliation consignée : réconcilier avant de décider")
         candidates = entry.last.candidates if isinstance(entry.last, ReconcileResult) else ()
         observed = {c.order_ticket for c in candidates}
         if resolution.order_ticket is not None and resolution.order_ticket not in observed:
             raise OutstandingError("ticket retenu absent des candidats observés : relire l'historique d'abord")
-        del self._open[resolution.command_id]
+        self._open[resolution.command_id] = replace(entry, decision=resolution)
         self._audit.record(
             "ORDER",
             "order.reconciliation.resolved_by_owner",
             subject_id=str(resolution.command_id),
             payload={
+                "decision_only": True,
+                "broker_outcome": CommandStatus.UNKNOWN.value,
                 "from_status": entry.last.status.value,
                 "status": resolution.status.value,
                 "order_ticket": resolution.order_ticket,

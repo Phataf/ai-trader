@@ -1,11 +1,12 @@
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
-import { Ellipsis, FlaskConical, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
+import { Clock, Ellipsis, FlaskConical, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useApiEnvironment } from "@/api/hooks";
 import { useDataSource } from "@/data/hooks";
 import type { Environment } from "@/domain/types";
 import { useI18n } from "@/i18n";
+import { useClockQualified } from "@/lib/clock";
 import { formatUtc } from "@/lib/time";
 import s from "./AppShell.module.css";
 import { GROUP_ORDER, NAV, type NavItem, type NavKey } from "./nav";
@@ -119,6 +120,23 @@ function MockBanner() {
   );
 }
 
+/**
+ * Bandeau permanent tant que D3 n'a pas qualifié les horloges : sur tout affichage en lecture seule, aucune donnée
+ * n'est présentée comme fraîche, et aucune action financière n'est possible (décision du propriétaire, 2026-12-17).
+ */
+function ClockBanner() {
+  const { m } = useI18n();
+  if (useClockQualified()) return null;
+  return (
+    <section className={s.clockBanner} aria-label={m.clock.banner}>
+      <Clock size={15} strokeWidth={2} aria-hidden="true" />
+      <strong>{m.clock.banner}</strong>
+      <span className={s.mockDetail}>{m.clock.detail}</span>
+      <span className={s.mockDetail}>{m.clock.readOnly}</span>
+    </section>
+  );
+}
+
 export function AppShell() {
   const { m } = useI18n();
   const environment = useEnvironment();
@@ -222,6 +240,7 @@ export function AppShell() {
           </div>
         </header>
         <MockBanner />
+        <ClockBanner />
         <main id="content" className={s.content}>
           <Outlet />
         </main>

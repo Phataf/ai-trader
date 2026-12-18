@@ -86,6 +86,16 @@ class SpendBound:
         if not self.envelope_roles:
             raise ValueError("une enveloppe signée regroupe au moins un rôle")
 
+    def covers(self, reserved: SpendBound) -> bool:
+        """Vrai si ces montants, relus à l'envoi, couvrent ceux de la réservation : même enveloppe, mêmes rôles, et
+        chaque montant au moins égal. L'engagé vérifié sous les montants de la réservation tient alors sous ceux-ci."""
+        return (
+            self.envelope == reserved.envelope
+            and self.envelope_roles == reserved.envelope_roles
+            and self.daily_usd >= reserved.daily_usd
+            and self.envelope_usd >= reserved.envelope_usd
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class BudgetAlert:

@@ -215,6 +215,232 @@ class AccountsResponse(ApiModel):
     accounts: tuple[AccountView, ...]
 
 
+# --- mandats et risques (consultation, arbitrage de la coordination du 2026-12-18) ----------------------------------
+
+SlugText = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_.\-]+$", min_length=2, max_length=64)]
+UpperText = Annotated[str, Field(pattern=r"^[A-Z][A-Z0-9_]{1,40}$")]
+SymbolText = Annotated[str, Field(pattern=r"^[A-Za-z0-9._#\-]+$", min_length=1, max_length=32)]
+
+
+class DocumentStatus(StrEnum):
+    """État d'un document signé à l'instant de la lecture, sur l'horloge de l'API."""
+
+    IN_FORCE = "IN_FORCE"  # mandat de démo en vigueur, sur un registre vérifié
+    PENDING = "PENDING"  # version enregistrée dont la prise d'effet n'est pas arrivée
+    NOT_STARTED = "NOT_STARTED"  # en effet, mais avant ``valid_from``
+    EXPIRED = "EXPIRED"  # ``valid_until`` passé : jamais en vigueur
+    UNPROVEN = "UNPROVEN"  # registre non vérifié, corps retenu ou illisible : rien n'est démontré
+    REAL_LOCKED = "REAL_LOCKED"  # mandat réel : jamais affiché en vigueur, le réel est verrouillé (ADR 0006)
+
+
+class RiskLimitsView(ApiModel):
+    """Limites signées d'un mandat (``RiskLimits``), montants et fractions en chaînes décimales exactes."""
+
+    risk_per_trade: DecimalText
+    max_open_risk_multiple: DecimalText
+    max_positions: Annotated[int, Field(ge=1)]
+    max_trades_per_day: Annotated[int, Field(ge=1)]
+    pause_after_consecutive_losses: Annotated[int, Field(ge=1)]
+    pause_minutes: Annotated[int, Field(ge=0)]
+    capital_floor: DecimalText
+    max_margin_fraction: DecimalText
+    max_spread_multiple: DecimalText
+
+
+class MandateView(ApiModel):
+    """Une version d'un mandat signé, lue dans le registre expurgé. Un compte autre qu'un compte de démo n'est pas
+    exposé (``account_refs`` vide pour un mandat réel)."""
+
+    mandate_id: SlugText
+    version: Annotated[int, Field(ge=1)]
+    mode: Literal["DEMO", "REAL"]
+    status: DocumentStatus
+    account_refs: tuple[AccountRefText, ...]
+    valid_from: datetime
+    valid_until: datetime
+    issued_at: datetime
+    signed_at: datetime
+    received_at: datetime
+    effective_at: datetime
+    key_id: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9\-]{2,40}$")]
+    envelope_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    limits: RiskLimitsView
+    capital_reference: DecimalText
+    loss_budget_total_usd: DecimalText | None = None
+    loss_budget_per_cycle_usd: DecimalText | None = None
+    allowed_asset_classes: tuple[UpperText, ...]
+    allowed_approaches: tuple[UpperText, ...]
+    allowed_horizons: tuple[UpperText, ...]
+    allowed_strategies: tuple[SlugText, ...]
+    allowed_symbols: tuple[SymbolText, ...] | None = None  # None : univers dynamique filtré chaque jour
+
+
+class MandatesResponse(ApiModel):
+    """Mandats signés (flux ``control.mandates``). ``availability`` n'est ``AVAILABLE`` que si le flux est vérifié et
+    chaque corps lisible ; sinon aucun mandat n'est « en vigueur ». Les brouillons n'ont aucune source
+    opérationnelle."""
+
+    meta: ResponseMeta
+    availability: Availability
+    chain_state: ChainState | None = None
+    records: Annotated[int, Field(ge=0)] | None = None
+    withheld_records: Annotated[int, Field(ge=0)] = 0
+    unreadable_records: Annotated[int, Field(ge=0)] = 0
+    mandates: tuple[MandateView, ...]
+    drafts_availability: Availability
+    source: Source
+
+
+class LimitUsageView(ApiModel):
+    """Une limite d'un mandat en vigueur et sa consommation. ``used`` vaut ``None`` quand rien ne l'a lue (positions et
+    trades ne sont pas accordés à l'interface) : jamais zéro."""
+
+    limit: Literal[
+        "risk_per_trade",
+        "max_open_risk_multiple",
+        "max_positions",
+        "max_trades_per_day",
+        "max_margin_fraction",
+        "capital_floor",
+        "loss_budget_total_usd",
+    ]
+    max: DecimalText
+    unit: Literal["FRACTION", "MULTIPLE", "COUNT", "USD"]
+    used: DecimalText | None = None
+    used_availability: Availability
+
+
+class MandateRiskView(ApiModel):
+    mandate_id: SlugText
+    version: Annotated[int, Field(ge=1)]
+    account_refs: tuple[AccountRefText, ...]
+    limits: tuple[LimitUsageView, ...]
+
+
+class GlobalBudgetView(ApiModel):
+    """Budget global de perte du réel (flux ``control.global-budgets``) et sa consommation (journal
+    ``control.loss-budget``). La consommation n'est lue que sur un journal vérifié ; sinon ``None``, jamais zéro."""
+
+    availability: Availability
+    budget_id: SlugText | None = None
+    version: Annotated[int, Field(ge=1)] | None = None
+    status: DocumentStatus | None = None
+    total_usd: DecimalText | None = None
+    valid_from: datetime | None = None
+    effective_at: datetime | None = None
+    consumed_usd: DecimalText | None = None
+    open_risk_usd: DecimalText | None = None
+    consumed_availability: Availability
+    exhausted_at: datetime | None = None
+    source: Source
+    consumption_source: Source
+
+
+class RiskResponse(ApiModel):
+    """Risques en consultation : limites des mandats de démo en vigueur, état de l'arrêt d'urgence (sans commande),
+    budget global du réel. Les incidents n'ont aucune source accordée : ``NOT_DEPLOYED``."""
+
+    meta: ResponseMeta
+    mandates_availability: Availability
+    mandates: tuple[MandateRiskView, ...]
+    kill_switch: KillSwitchView
+    global_budget: GlobalBudgetView
+    incidents_availability: Availability
+
+
+# --- séances simulées (consultation d'un répertoire fixé par la configuration) ------------------------------------
+
+SessionFileText = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,122}\.json$", max_length=128)]
+RText = Annotated[str, Field(pattern=r"^-?\d{1,6}\.\d{2}$", max_length=12)]
+StrategyText = Annotated[str, Field(min_length=2, max_length=64, pattern=r"^[a-z0-9][a-z0-9_.\-]+$")]
+VersionText = Annotated[str, Field(pattern=r"^[0-9A-Za-z][0-9A-Za-z.+-]{0,31}$")]
+InstrumentText = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._#-]{0,31}$")]
+
+
+class SimulationRefusal(StrEnum):
+    """Raison codée du refus d'un fichier : jamais son contenu ni un chiffre."""
+
+    BAD_NAME = "BAD_NAME"  # nom hors du motif : ni lu ni montré
+    NOT_REGULAR = "NOT_REGULAR"  # dossier ou lien portant un nom de séance
+    TOO_LARGE = "TOO_LARGE"  # au-delà de la taille maximale : non lu
+    UNREADABLE = "UNREADABLE"
+    NOT_UTF8 = "NOT_UTF8"
+    NOT_JSON = "NOT_JSON"
+    NOT_SIMULATED_HEADER = "NOT_SIMULATED_HEADER"  # en-tête différent de « session simulée … »
+    NOT_SIMULATED_ORIGIN = "NOT_SIMULATED_ORIGIN"  # provenance autre que SIMULATED
+    INVALID = "INVALID"  # champ manquant, inconnu ou incohérent
+    INCONSISTENT = "INCONSISTENT"  # le compte rendu réécrit diffère du fichier : un chiffre a été changé
+
+
+class StrategyRefView(ApiModel):
+    strategy_id: StrategyText
+    version: VersionText
+
+
+class RuleCountView(ApiModel):
+    rule: StrategyText
+    count: Annotated[int, Field(gt=0)]
+
+
+class SimulatedTradeView(ApiModel):
+    """Un trade fermé d'une séance simulée, en R : aucun prix, aucun volume, aucun montant."""
+
+    strategy_id: StrategyText
+    side: Literal["BUY", "SELL"]
+    opened_at: datetime
+    closed_at: datetime
+    exit_reason: Literal["STOP", "TARGET"]
+    r_multiple: RText
+
+
+class SimulatedSessionView(ApiModel):
+    """Une séance simulée revalidée : en-tête « session simulée », provenance ``SIMULATED``, en R seulement."""
+
+    file: SessionFileText
+    header: Annotated[str, Field(max_length=200)]
+    data_origin: Literal["SIMULATED"]
+    seed: Annotated[int, Field(ge=0)]
+    symbol: InstrumentText
+    timeframe: Literal["M1", "M5", "M15", "H1", "D1"]
+    bar_count: Annotated[int, Field(gt=0)]
+    strategies: tuple[StrategyRefView, ...]
+    intents: Annotated[int, Field(ge=0)]
+    signed: Annotated[int, Field(ge=0)]
+    sent: Annotated[int, Field(ge=0)]
+    refusals: tuple[RuleCountView, ...]
+    trades: tuple[SimulatedTradeView, ...]
+    trade_count: Annotated[int, Field(ge=0)]
+    total_r: RText
+    max_drawdown_r: RText
+    open_positions: Annotated[int, Field(ge=0)]
+    limits: tuple[Annotated[str, Field(max_length=200)], ...]
+
+
+class RefusedFileView(ApiModel):
+    """Un fichier refusé : son nom (absent s'il est hors du motif) et un code, jamais un chiffre."""
+
+    file: SessionFileText | None
+    reason: SimulationRefusal
+
+
+class SimulationsResponse(ApiModel):
+    """Séances simulées lues dans le répertoire fixé par ``config/ui/simulations.yaml``, jamais une mesure XM.
+
+    ``NOT_DEPLOYED`` : aucun répertoire configuré ou répertoire absent, donc aucune séance. ``unread_files`` : fichiers
+    au-delà du nombre maximal, dits et jamais tronqués en silence ; ``ignored_entries`` : autres entrées, non lues.
+    """
+
+    meta: ResponseMeta
+    availability: Availability
+    source: Source
+    max_files: Annotated[int, Field(ge=0)]
+    max_file_bytes: Annotated[int, Field(ge=0)]
+    sessions: tuple[SimulatedSessionView, ...]
+    refused: tuple[RefusedFileView, ...]
+    unread_files: Annotated[int, Field(ge=0)]
+    ignored_entries: Annotated[int, Field(ge=0)]
+
+
 class ErrorResponse(ApiModel):
     """Réponse d'erreur : un code fixe, jamais le texte d'une exception."""
 
@@ -226,6 +452,9 @@ RESPONSE_MODELS: tuple[type[ApiModel], ...] = (
     ServicesResponse,
     IntegrityResponse,
     AccountsResponse,
+    MandatesResponse,
+    RiskResponse,
+    SimulationsResponse,
     ErrorResponse,
 )
 
@@ -238,17 +467,32 @@ __all__ = [
     "ChainState",
     "ChainView",
     "DeclaredAccount",
+    "DocumentStatus",
     "EnvironmentResponse",
     "EnvironmentView",
     "ErrorResponse",
+    "GlobalBudgetView",
     "IntegrityResponse",
     "KillSwitchView",
+    "LimitUsageView",
+    "MandateRiskView",
+    "MandateView",
+    "MandatesResponse",
     "QueueView",
     "QueuesView",
+    "RefusedFileView",
     "ReportedStatus",
     "ResponseMeta",
+    "RiskLimitsView",
+    "RiskResponse",
+    "RuleCountView",
     "ServerClockView",
     "ServiceView",
     "ServicesResponse",
+    "SimulatedSessionView",
+    "SimulatedTradeView",
+    "SimulationRefusal",
+    "SimulationsResponse",
     "Source",
+    "StrategyRefView",
 ]

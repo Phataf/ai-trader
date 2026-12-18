@@ -8,13 +8,19 @@ ou pause. Il prime sur la mémoire de la conversation. La coordination le report
 | --- | --- |
 | Prompt | `prompts/CHANTIER-2-research-lab.md` |
 | Worktree | `C:\Users\Administrateur\Downloads\tia-lab` |
-| Branche en cours | `lot2/jalon-2.4-step7` (migration `0010`, PR n°46) ; `lot2/jalon-2.5` (incréments 1 à 3 et 5, côté laboratoire de l'incrément 4 ; **locale**, publication non autorisée) |
-| PR en cours | PR n°46 (`0010`), publiée à `97b6f0b` avec l'accord du propriétaire ; un test dépendant de l'horloge y échoue en CI, corrigé ensuite sur la branche. Fusion par le propriétaire seulement |
+| Branche en cours | `lot2/jalon-2.5` à `f3ecf22` (**locale**, publication non autorisée) ; `lot2/garde-0014-v2`, empilée dessus : garde atomique du budget de variantes (**locale**) |
+| PR en cours | Aucune. PR n°46 (`0010`) fusionnée par le propriétaire le 2026-12-13 |
 | Jalon en cours | 2.4 — validation statistique (`traderia.lab.validation`), plan validé par le propriétaire le 2026-12-07 (`docs/lab/jalon-2.4-plan.md`) |
-| Prochain point d'arrêt | Suite complète sur le SHA corrigé dans un créneau strict, revue de la coordination, puis mise à jour de la PR n°46. Après sa fusion : rebaser `lot2/jalon-2.5`, créneau pour ses tests PostgreSQL, accord du propriétaire avant publication |
+| Prochain point d'arrêt | Accord du propriétaire avant toute publication de la 2.5 et, séparément, de la garde |
 
 ## Fait
 
+- 2026-12-13 : `0010` fusionnée (PR n°46, `main` à `449c079`). `lot2/jalon-2.5` rebasée sur `1117159` (9 commits
+  inchangés) : 2487 réussis, 1 ignoré hors PostgreSQL ; ses trois tests PostgreSQL, jamais exécutés jusque-là, réussissent
+  à `f3ecf22` (journal dans `Documents/tia-journaux/pg-2.5-f3ecf22`). Suite PostgreSQL complète au
+  même SHA : **2900 réussis, 1 ignoré, 0 échec**. Garde atomique du budget (`0014` provisoire) : 43 échecs attendus sur
+  55 sans la migration, 55 réussites avec elle (journaux dans `Documents/tia-journaux/pg-0014`) ; une première passe,
+  arrêtée, avait révélé un test fautif (version parente absente), corrigé sans toucher à la migration.
 - 2026-12-13 : PR n°46 ouverte (`0010`, `97b6f0b`, rebasée sur `31fe692`). Suite complète en créneau exclusif le
   2026-12-12 de 21:52 à 22:04 UTC : **2800 réussis, 1 ignoré, 0 échec** (journal dans
   `Documents/tia-journaux/pg-0010-97b6f0b`). En CI, **1 échec** :

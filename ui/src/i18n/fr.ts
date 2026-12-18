@@ -21,6 +21,13 @@ export const fr = {
     detail: "Provenance SIMULATED : aucune mesure XM. Les actions sont inactives jusqu'aux jalons indiqués.",
     frozenClock: "Horloge figée",
   },
+  clock: {
+    banner: "Horloge non qualifiée",
+    detail:
+      "Les horloges de l'hôte, de la base et du courtier ne sont pas qualifiées (D3) : âges et instants ne sont jamais présentés comme frais.",
+    readOnly: "Lecture seule : aucune action financière n'est possible depuis l'interface.",
+    availableUnqualified: "Lue, horloge non qualifiée",
+  },
   origin: {
     SIMULATED: { short: "SIM", long: "Simulé — données fictives, jamais une preuve" },
     EXTERNAL_HISTORICAL: { short: "EXT", long: "Historique externe — jamais une mesure XM" },
@@ -219,6 +226,8 @@ export const fr = {
         `${ready} prêt${ready > 1 ? "s" : ""} · ${dead} en lettres mortes`,
       accounts: (fresh: number, total: number) =>
         `${fresh} photographie${fresh > 1 ? "s" : ""} à jour sur ${total}`,
+      accountsUnqualified: (read: number, total: number) =>
+        `${read} photographie${read > 1 ? "s" : ""} lue${read > 1 ? "s" : ""} sur ${total}, horloge non qualifiée`,
     },
     issue: {
       api: (what: string) => `Lecture impossible : ${what}`,
@@ -304,6 +313,7 @@ export const fr = {
     declared: "Déclaré",
     declaredByOwner: "déclaré par le propriétaire, non vérifié",
     notDeclared: "Non déclaré dans config/demo/accounts.yaml",
+    noSnapshot: "Aucune donnée : aucun relevé du compte n'a encore été enregistré.",
     declaredUnavailable: (state: string) => `Déclarations des comptes : ${state}`,
     approach: "Approche",
     accountType: "Type de compte",
@@ -460,6 +470,40 @@ export const fr = {
     noContext: "Les décisions, positions et sources citées dans le fil s'affichent ici.",
     suggestions: "Questions fréquentes",
   },
+  simulations: {
+    title: "Séances simulées",
+    mention: "Séance simulée — aucune mesure XM : résultats en R, jamais un montant ni une qualification.",
+    note: "Source opérationnelle : API locale en lecture seule (127.0.0.1), route /simulations, répertoire fixé par la configuration. Chaque fichier est revalidé : en-tête « session simulée » et provenance SIMULATED, sinon refusé.",
+    none: "Aucune séance simulée.",
+    sessions: "Séances simulées",
+    refused: "Fichiers refusés",
+    file: "Fichier",
+    market: "Marché",
+    strategies: "Stratégies",
+    orders: "Intentions · signées · envoyées",
+    trades: "Trades fermés",
+    totalR: "Total",
+    drawdownR: "Repli maximal",
+    reason: "Raison",
+    nameHidden: "nom non affiché",
+    unread: (n: number, max: number) =>
+      `${n} fichier${n > 1 ? "s" : ""} non lu${n > 1 ? "s" : ""} : au-delà de la limite de ${max} fichiers.`,
+    ignored: (n: number) =>
+      `${n} autre${n > 1 ? "s" : ""} entrée${n > 1 ? "s" : ""} ignorée${n > 1 ? "s" : ""} (ni *.json à plat, ni lue).`,
+    reasons: {
+      BAD_NAME: "nom hors du motif autorisé",
+      NOT_REGULAR: "dossier ou lien, pas un fichier",
+      TOO_LARGE: "fichier trop volumineux, non lu",
+      UNREADABLE: "fichier illisible",
+      NOT_UTF8: "encodage autre que UTF-8",
+      NOT_JSON: "contenu autre que JSON",
+      NOT_SIMULATED_HEADER: "en-tête « session simulée » absent ou différent",
+      NOT_SIMULATED_ORIGIN: "provenance autre que SIMULATED",
+      INVALID: "champ manquant, inconnu ou incohérent",
+      INCONSISTENT: "chiffres modifiés : le compte rendu réécrit diffère",
+    } as Record<string, string>,
+    rest: "Expériences, stratégies et connaissances",
+  },
   lab: {
     title: "AI Research Lab",
     experiments: "Expériences",
@@ -575,6 +619,63 @@ export const fr = {
     lossBudgets: "Budgets de perte",
     noIncident: "Aucun incident ouvert.",
   },
+  governance: {
+    mandatesNote:
+      "Source opérationnelle : API locale en lecture seule (127.0.0.1), route /mandates, registre des documents signés. Un corps retenu par la base n'est jamais reconstitué ; un mandat réel n'est jamais en vigueur.",
+    riskNote:
+      "Source opérationnelle : API locale en lecture seule (127.0.0.1), route /risk. Une consommation que l'interface ne lit pas est « non lue », jamais zéro.",
+    status: {
+      IN_FORCE: "En vigueur",
+      PENDING: "En attente de prise d'effet",
+      NOT_STARTED: "Pas encore valide",
+      EXPIRED: "Expiré",
+      UNPROVEN: "Non démontré",
+      REAL_LOCKED: "Réel verrouillé",
+    },
+    statusClock: "Statuts calculés sur l'horloge de l'API, non qualifiée (D3).",
+    mode: "Mode",
+    modeDemo: "Démo",
+    modeReal: "Réel (verrouillé)",
+    accounts: "Comptes",
+    effectiveAt: "Prise d'effet",
+    approaches: "Approches",
+    strategies: "Stratégies",
+    lossBudget: "Budget de perte",
+    keyId: "Clé de signature",
+    signedAt: "Signé le",
+    envelope: "Empreinte de l'enveloppe",
+    noMandate: "Aucun mandat enregistré dans le registre.",
+    notDemonstrated: (withheld: number, unreadable: number) =>
+      `Registre non démontré : ${withheld} enregistrement${withheld > 1 ? "s" : ""} retenu${withheld > 1 ? "s" : ""} par la base, ${unreadable} illisible${unreadable > 1 ? "s" : ""}. Aucun mandat n'est affiché en vigueur.`,
+    chainState: (state: string) => `État de la chaîne : ${state}`,
+    draftsNoSource:
+      "Brouillons : aucune source opérationnelle. Rien n'est affiché tant qu'aucune source n'existe ; un brouillon se signe hors de l'interface.",
+    limitsNone: "Aucun mandat de démo en vigueur : aucune limite applicable à afficher.",
+    limitsNotDemonstrated:
+      "Registre des mandats non démontré : aucune limite n'est affichée comme applicable.",
+    notRead: "Non lue",
+    usedNote:
+      "Positions et trades ne sont pas lus par l'interface : l'utilisation reste « non lue » tant qu'une source n'est pas accordée.",
+    limitNames: {
+      risk_per_trade: "Risque par trade",
+      max_open_risk_multiple: "Risque ouvert maximal (multiple)",
+      max_positions: "Positions simultanées",
+      max_trades_per_day: "Trades par jour",
+      max_margin_fraction: "Marge maximale",
+      capital_floor: "Plancher de capital",
+      loss_budget_total_usd: "Budget de perte du mandat",
+    } as Record<string, string>,
+    max: "Maximum signé",
+    globalBudget: "Budget global de perte (réel)",
+    globalNone: "Aucun budget global enregistré : le réel reste verrouillé.",
+    budgetId: "Budget",
+    total: "Plafond",
+    consumed: "Consommé",
+    openRisk: "Risque ouvert",
+    exhaustedAt: "Plafond atteint le",
+    incidentsNoSource:
+      "Incidents : aucune source opérationnelle (aucune table d'incidents n'est accordée à l'interface).",
+  },
   mandates: {
     title: "Mandats et autorisations",
     active: "Mandats signés",
@@ -605,6 +706,8 @@ export const fr = {
   },
   system: {
     title: "Services et intégrité",
+    sourceNote:
+      "Source opérationnelle : API locale en lecture seule (127.0.0.1), routes /services et /integrity. Chaque bloc indique sa provenance et l'instant de sa lecture ; une donnée absente reste absente.",
     heartbeat: "Dernier signal",
     version: "Version",
     checkpoints: "Points de contrôle",

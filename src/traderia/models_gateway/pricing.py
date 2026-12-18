@@ -34,6 +34,12 @@ def price_unknown(entry: ModelRegistryEntry) -> bool:
     return entry.capabilities.prompt_caching and entry.price_cached_input_per_mtok_usd == 0
 
 
+def zero_remote_estimate(entry: ModelRegistryEntry, reservation: Decimal) -> bool:
+    """Vrai pour un modèle distant dont la réservation estimée n'est pas positive : un appel qui fait sortir des données
+    n'est jamais gratuit, et ne passe jamais à côté de la porte signée au motif d'un coût estimé nul."""
+    return entry.sends_data_off_host and reservation <= 0
+
+
 def input_token_bound(request: ModelRequest, schema_json: str | None = None) -> int:
     total = OVERHEAD_TOKENS_TOOL_USE if request.tools else 0
     for message in request.messages:

@@ -5,11 +5,14 @@ Déroulement d'une commande ``PENDING`` :
 
 1. échéance (``EXPIRED``), puis signature, compte, serveur et mode (``verify``, ``REJECTED``) ;
 2. ce qui retient la commande (``CANCELLED``) : pour une entrée, les doutes sur le gardien et les issues inconnues
-   (``entry_doubts``), puis l'arrêt d'urgence ; pour un stop déplacé, un déplacement précédent à l'issue inconnue ;
+   (``entry_doubts``), puis l'arrêt d'urgence ; pour un stop déplacé, un déplacement précédent à l'issue inconnue,
+   puis l'intervalle minimal entre deux modifications de la position (AC1-18, ``modifications.py``) ;
 3. ``prepare`` : tout ce qui prend du temps (``order_check``, attente du quota, liaison), sans rien transmettre ; rend
    l'appel prêt à partir. Un échec est un refus certain (``REJECTED``) ;
 4. ``verify`` de nouveau, car le compte peut changer dans le terminal pendant l'attente, puis échéance ;
-5. ``SENDING`` écrit durablement, par comparaison avec l'état attendu : un seul processus peut l'obtenir ;
+5. ``SENDING`` écrit durablement, par comparaison avec l'état attendu : un seul processus peut l'obtenir. Pour un stop
+   déplacé, l'intervalle est relu juste avant, sous le verrou de (compte, position) : de deux modifications
+   simultanées, une seule passe (``CANCELLED`` pour l'autre) ;
 6. échéance, puis point 2 relu, l'arrêt d'urgence en dernier. Rien ne s'intercale avant l'appel ; un refus reste certain
    (``REJECTED``) ;
 7. l'appel. Seuls un refus listé du courtier et ``BrokerDisconnectedError`` sont certains ; tout le reste est
@@ -17,7 +20,7 @@ Déroulement d'une commande ``PENDING`` :
 
 Une commande trouvée en ``SENDING`` au redémarrage devient ``UNKNOWN`` (``recover``). Une fermeture, une réduction
 ou une annulation ne lit jamais ni l'arrêt d'urgence, ni le gardien, ni les issues inconnues : elle ne doit pas en
-dépendre.
+dépendre ; elle ne lit pas non plus l'intervalle des modifications et n'en prend jamais le verrou.
 
 Chaque changement d'état porte son motif. Une fermeture refusée ici n'est pas renvoyée : le service de contrôle lit ce
 motif et décide une nouvelle commande (``traderia.control.exits``).
@@ -29,6 +32,7 @@ redémarrage).
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from decimal import Decimal
 from types import MappingProxyType
 from typing import Final, Protocol
@@ -47,7 +51,8 @@ from traderia.core.ports import (
     TradeRetcode,
 )
 
-from .reconcile import ReconcileStatus
+from .modifications import Modifications
+from .reconcile import ReconcileResult, ReconcileStatus
 from .settlement import Settlement
 
 _log = structlog.get_logger(__name__)
@@ -72,10 +77,13 @@ TRANSITIONS: Final[Mapping[CommandStatus, frozenset[CommandStatus]]] = MappingPr
                 CommandStatus.UNKNOWN,
             }
         ),
-        CommandStatus.UNKNOWN: frozenset({CommandStatus.FILLED, CommandStatus.SENT, CommandStatus.FAILED}),
+        CommandStatus.UNKNOWN: frozenset(
+            {CommandStatus.FILLED, CommandStatus.SENT, CommandStatus.FAILED, CommandStatus.PARTIALLY_FILLED}
+        ),
     }
 )
-"""Transitions du schéma figé ; tout état absent de la table est définitif."""
+"""Transitions du schéma figé ; tout état absent de la table est définitif. ``UNKNOWN -> PARTIALLY_FILLED`` : par la
+réconciliation seulement, sur un résultat ``final`` (ADR 0045)."""
 
 _SETTLED: Final[Mapping[ReconcileStatus, CommandStatus]] = MappingProxyType(
     {
@@ -136,9 +144,17 @@ def sent_status(command: Command, result: BrokerTradeResult) -> CommandStatus:
     return CommandStatus.UNKNOWN
 
 
-def settled_status(found: ReconcileStatus) -> CommandStatus:
-    """État d'une commande ``UNKNOWN`` après réconciliation ; ``UNKNOWN`` si rien n'est sûr. ``PARTIALLY_FILLED``
-    y reste aussi : le schéma figé n'a pas cette transition, la décision appartient au propriétaire."""
+def settled_status(found: ReconcileStatus | ReconcileResult) -> CommandStatus:
+    """État d'une commande ``UNKNOWN`` après réconciliation ; ``UNKNOWN`` si rien n'est sûr (ADR 0045).
+
+    Une exécution partielle n'est réglée que sur un résultat ``final`` : reliquat clos chez le courtier. Un reliquat
+    encore ouvert laisse la commande ``UNKNOWN``, donc bloquante, jusqu'à sa clôture ; rien n'est renvoyé. Un statut
+    seul ne dit pas si le reliquat est clos : il n'est jamais pris pour final. Le registre des issues inconnues suit
+    la même règle (``reconcile.settles``)."""
+    if isinstance(found, ReconcileResult):
+        if found.status is ReconcileStatus.PARTIALLY_FILLED:
+            return CommandStatus.PARTIALLY_FILLED if found.final else CommandStatus.UNKNOWN
+        found = found.status
     return _SETTLED.get(found, CommandStatus.UNKNOWN)
 
 
@@ -146,7 +162,9 @@ class Dispatcher:
     """``verify`` et ``entry_doubts`` rendent des motifs de refus, vides si tout est conforme. ``prepare`` ne transmet
     rien et rend un appel qui va droit à ``order_send``. ``stop_move_unknown`` dit si un déplacement de stop précédent
     de la position est à l'issue inconnue. ``stop_state`` rend l'arrêt d'urgence connu du compte, ou ``None`` en cas de
-    doute (``KillSwitch.state``). Toute exception de ces lectures vaut un refus."""
+    doute (``KillSwitch.state``). Toute exception de ces lectures vaut un refus. ``exit_reads`` ouvre, autour de toute
+    l'expédition d'une commande, le bloc où ses lectures prennent la réserve des sorties si elle en est une
+    (``Mt5Broker.exit_reads``, D4) ; par défaut, un bloc sans effet."""
 
     def __init__(
         self,
@@ -158,6 +176,8 @@ class Dispatcher:
         stop_move_unknown: Callable[[int], bool],
         stop_state: Callable[[str], KillSwitchState | None],
         clock: Clock,
+        modifications: Modifications,
+        exit_reads: Callable[[Command], AbstractContextManager[None]] = lambda command: nullcontext(),
     ) -> None:
         self._journal = journal
         self._verify = verify
@@ -166,9 +186,15 @@ class Dispatcher:
         self._stop_move_unknown = stop_move_unknown
         self._stop_state = stop_state
         self._clock = clock
+        self._modifications = modifications
+        self._exit_reads = exit_reads
 
     def dispatch(self, command: Command) -> CommandStatus:
         """Envoie une commande ``PENDING``, au plus une fois, et rend son nouvel état."""
+        with self._exit_reads(command):
+            return self._dispatch(command)
+
+    def _dispatch(self, command: Command) -> CommandStatus:
         status = self._journal.status(command.command_id)
         if status is not CommandStatus.PENDING:
             raise TransitionError(f"seule une commande PENDING s'envoie (état : {status})")
@@ -183,7 +209,11 @@ class Dispatcher:
         refused, reason = self._after_preparing(command)
         if refused is not None:
             return self._move(command, status, refused, reason)
-        status = self._move(command, status, CommandStatus.SENDING, "appel au terminal")
+        with self._position_lock(command):  # aucun verrou pour une sortie
+            too_soon = self._too_soon(command)
+            if too_soon:
+                return self._move(command, status, CommandStatus.CANCELLED, too_soon)
+            status = self._move(command, status, CommandStatus.SENDING, "appel au terminal")
         # Rien ne doit s'intercaler entre cette relecture et l'appel.
         hindrance = _LATE if self._expired(command) else self._hindrance(command)
         if hindrance:
@@ -199,13 +229,15 @@ class Dispatcher:
         self._journal.move(command_id, status, CommandStatus.UNKNOWN, "processus interrompu pendant l'envoi")
         return CommandStatus.UNKNOWN
 
-    def settle(self, command: Command, found: ReconcileStatus) -> CommandStatus:
+    def settle(self, command: Command, found: ReconcileStatus | ReconcileResult) -> CommandStatus:
         """Applique une réconciliation à une commande ``UNKNOWN``. Elle cherche des exécutions : elle ne prouve rien
-        d'un stop déplacé ni d'une annulation, qui restent ``UNKNOWN`` (voir ``apply``)."""
+        d'un stop déplacé ni d'une annulation, qui restent ``UNKNOWN`` (voir ``apply``). Le résultat complet dit si une
+        exécution partielle est définitive (``settled_status``)."""
         status = self._unknown(command)
         executes_nothing = isinstance(command, ManagementCommand) and _volume_to_execute(command) is None
         after = status if executes_nothing else settled_status(found)
-        return status if after is status else self._move(command, status, after, f"réconciliation : {found.value}")
+        seen = found.status if isinstance(found, ReconcileResult) else found
+        return status if after is status else self._move(command, status, after, f"réconciliation : {seen.value}")
 
     def apply(self, command: Command, settlement: Settlement) -> CommandStatus:
         """Applique à une commande ``UNKNOWN`` la lecture qui suit un stop déplacé ou une annulation."""
@@ -259,7 +291,7 @@ class Dispatcher:
         try:
             if adds_risk(command):
                 return ", ".join(self._entry_doubts(command.account_ref)) or self._stop(command)
-            return self._previous_stop_move(command)
+            return self._previous_stop_move(command) or self._too_soon(command)
         except Exception as exc:  # lecture impossible : doute, donc refus, jamais silencieux
             self._warn("dispatch.doubt_unreadable", command, exc)
             return f"contrôle illisible : {_describe(exc)}"
@@ -276,6 +308,21 @@ class Dispatcher:
         if command.position_ticket is not None and not self._stop_move_unknown(command.position_ticket):
             return ""
         return "déplacement de stop précédent à l'issue inconnue"
+
+    def _too_soon(self, command: Command) -> str:
+        """AC1-18 : vide pour toute commande qui n'est pas un déplacement de stop, sans aucune lecture."""
+        if not isinstance(command, ManagementCommand) or command.action is not ManagementAction.MOVE_STOP:
+            return ""
+        return self._modifications.too_soon(command, self._clock.now())
+
+    def _position_lock(self, command: Command) -> AbstractContextManager[object]:
+        if (
+            isinstance(command, ManagementCommand)
+            and command.action is ManagementAction.MOVE_STOP
+            and command.position_ticket is not None
+        ):
+            return self._modifications.lock(command.account_ref, command.position_ticket)
+        return nullcontext()
 
     # --- appel
 

@@ -1,10 +1,146 @@
 # Prochaines étapes
 
-**Mis à jour le 2026-12-15 vers 21:25 UTC** (prompt V20-r1). À lire après `docs/PROGRESS.md`. La version du 2026-12-08
-(procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la procédure
-du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
+**Mis à jour le 2026-12-18 vers 12:30 UTC** (`main` = `5e61c54`). À lire après `docs/PROGRESS.md`. La version du
+2026-12-08 (procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la
+procédure du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
 
-## Mise à jour V20-r1 (2026-12-15, vers 21:25 UTC) — prime sur les sections suivantes
+## Mise à jour du 2026-12-18 à 12:30 UTC (`main` = `5e61c54`) — prime sur les sections suivantes
+
+Les n°114 à n°118 sont fusionnées ; aucune PR n'est ouverte au relevé de 12:07 UTC. Décisions du propriétaire du 18/12 à
+11:40 UTC : 173-Q3 et 173-Q2/Q4 OUI, 173-COUPURE reportée (voir `docs/PROGRESS.md`). Priorité : N2, puis D11 et sa
+lecture en quatre niveaux. Avancement en Conçu / Développé / Intégré / Qualifié / Opérationnel.
+
+| Priorité | Action | Qui | État |
+| --- | --- | --- | --- |
+| P0 | N2 : V3 sur l'instance vierge | le propriétaire seul | Page v2 telle quelle, plus le contrôle C0 « Ouvrir le dossier des données » : le dossier montré doit être celui de l'instance vierge, sinon arrêt |
+| P0 | Fiche D11 v3.2-r1 | la coordination | Après N2, seulement si une clé unique est identifiée : résultat N2 ; V2 sur A fermé (sauvegarde, essai de restauration, une seule ligne changée en UTF-16 LE, commande éprouvée sur une copie du fichier de l'instance vierge) ; constat A connecté ; ordre des relevés -10005 ; `accounts.yaml` créé par le propriétaire ; lecture en quatre niveaux |
+| P0 | D11 | le propriétaire seul, une fois | Après sa confirmation écrite du SHA `d3e053c` et de la v3.2-r1. Aucune relance. Le lanceur ne lit ni le coffre ni aucun mot de passe |
+| P0 | C11, puis AC1-18 | chantier 1 | Publication dans la limite de deux PR ouvertes, suite sous jeton au SHA final |
+| P1 | Règle 173-Q3 | chantier 1 | Dans `control/`, tests d'abord, suite sous jeton ; ne retarde ni ne bloque jamais une sortie protectrice |
+| P1 | ADR du document signé (173-Q2/Q4) | chantier 1 | Groupée avec l'ADR 0043 ; texte avant le code ; avant le premier ordre de démo |
+| P1 | Deux risques | chantier 1 | D'abord les tests FakeBroker de la fermeture répétée ; l'échéance du bail avec le branchement de `ConnectorLease` |
+| P1 | Journal durable 1.7.3 | chantier 1 | Étape 1 dès que C11 est sur `main` |
+| P1 | Code de l'ADR 0047 et inventaire des écrivains | chantier 2 | Publication ; la levée du verrou R7 est une étape distincte |
+| P1 | Interface | chantier 4 | PR B ; puis « aucune donnée XM », fraîcheur par séance, procédure de démarrage (le démarrage de l'API lit le coffre : geste du propriétaire), scénario de démonstration. Objectif indicatif : 19/12 |
+| P1 | Gardien S | chantier 6 relit | Aucune compilation, aucun auto-test, aucun chargement |
+| P1 | Calendrier | chantier 5 | Publication du producteur ; amendement de l'ADR 0046 |
+| P2 | Sauvegarde D2 | le propriétaire | Commandes contrôlées prêtes ; geste sur support chiffré ; le moratoire ne se lève que sur son accord écrit |
+| P2 | Après D11 | chantier 1, coordination | Publication du lanceur ; renforcement en base de la garde du lot (migration, demande distincte) ; terminal R |
+
+### Points d'arrêt (18/12, 12:30)
+
+- N2 et D11 sont exécutées par le propriétaire seul. Une seule exécution, sans relance automatique.
+- Après `ATTACH_FAILED` : aucune relance, aucune proposition avant examen.
+- Tout changement de version, tout chargement MQL5, toute migration persistante, tout nouvel accès au coffre, toute
+  transaction XM.
+- Toute divergence d'une valeur attendue : elle se signale et ne se corrige jamais pour passer un refus.
+
+## Mise à jour du 2026-12-18 (`main` = `e83a6ae`) — prime sur les sections suivantes
+
+Les n°104 à n°111 sont fusionnées et aucune PR n'est ouverte. Décisions du propriétaire du 17/12 à 23:51 UTC : BALANCE-READ
+et AC1-18 OUI, SIM-BASE reportée (voir `docs/PROGRESS.md`). Priorité : le résultat N2, puis le premier JSON valide D11.
+Avancement en Conçu / Développé / Intégré / Qualifié / Opérationnel.
+
+| Priorité | Action | Qui | État |
+| --- | --- | --- | --- |
+| P0 | N2, V3 : instance vierge | le propriétaire seul, sur une page relue par le superviseur | Page préparée par la coordination : copie du seul `terminal64.exe` (empreinte, version 6410, signature MetaQuotes), réseau coupé (aucune carte physique active, aucune route par défaut), cycles de relevé avant et après le geste, arrêt sur toute preuve manquante ou tentative de mise à jour |
+| P0 | N2, V2 : clé sur A fermé | le propriétaire seul | Seulement si V3 identifie la clé. Sauvegarde des fichiers concernés, restauration écrite et essayée, une seule clé modifiée, diff consigné. Jamais Algo Trading réactivé sur A authentifié |
+| P0 | `balance_read` dans le lanceur | chantier 1, `lot1/lanceur-paliers`, tests d'abord, suite sur jeton | Vrai seulement si le solde déjà lu au palier compte passe sa validation ; aucun nouvel appel MT5 ; le montant n'apparaît dans aucune sortie. Le nouveau SHA remplace `07b7573` |
+| P0 | D11 : fiche v3.2, puis exécution unique | la coordination, relecture du superviseur, puis le propriétaire | Au SHA final, avec ses preuves ciblées. Trois résultats : rattachement, compte lu et identité contrôlée, solde lu et validé. Double protection, exécution unique, attente de 60 s, `last_error`. Après `ATTACH_FAILED` : un rapport, aucune relance |
+| P0 | C9 puis C11 | chantier 1, suite sur jeton à chaque SHA présenté | ADR 0045 publiée d'abord, puis C9 (fusion de `main`, assertion C9 de la recette mise à jour sur diff approuvé). C11 ensuite ; ADR si un contrat figé change |
+| P1 | Démonstrations avant tout branchement transactionnel | chantier 1 | Journal durable 1.7.3, reconstruction après redémarrage, cohérence du registre et du journal, audit des émissions réussies, recette par `HmacKeyRing.from_store` avec un port de test |
+| P1 | AC1-18 | chantier 1, après C9 | Note v2 alignée sur la décision, puis le code, tests d'abord |
+| P1 | Calendrier | chantier 5 | Publication du producteur après la fusion de `main` et une suite sur jeton ; amendement court de l'ADR 0046 (catégories, horizon), puis le code |
+| P1 | Gardien S, compilation | chantier 1 code, chantier 6 relit et prépare la page de compilation | Aucun chargement MQL5 ; la compilation est un geste du propriétaire |
+| P1 | Interface | chantier 4 | Note courte : routes de consultation et écrans mandats, risques, résultats simulés ; lecture seule, sources existantes, aucune migration |
+| P1 | Laboratoire | chantier 2 | Note sur la représentation structurée de R7 ; incrément B en local, sans décision fondée sur R7 avant son adoption |
+| P2 | Publications prêtes | chantier 1 | Symbole de référence (`279c85c`), mandat en vigueur, 4.19, 4.17c, dès qu'une place se libère. La 4.3 porte une migration : accord distinct |
+| P2 | Persistance des références (chantier 3) | le propriétaire | Migration `0017` : accord distinct de catégorie 1 |
+| P2 | Après D11 | coordination | Fiche d'installation du terminal R ; projet ADR-R-amend |
+| P2 | Sauvegarde (D2) et horloge (D3) | le propriétaire | Ouvertes |
+
+### Points d'arrêt (18/12)
+
+- N2 et D11 sont exécutées par le propriétaire seul. Une seule exécution, sans relance automatique.
+- Tout changement de version : terminal, paquet MetaTrader5, Python, Windows, Docker.
+- Tout chargement d'un programme MQL5, y compris GuardianSelfTest.
+- Toute migration appliquée à une base persistante. Tout nouvel accès au coffre. Toute transaction XM.
+- ADR-R-amend.
+- Toute divergence d'une valeur attendue : elle se signale et ne se corrige jamais pour passer un refus.
+
+## Mise à jour du 2026-12-17 (`main` = `ec447b1`)
+
+Les n°69 à n°103 sont fusionnées et aucune PR n'est ouverte. Décisions du propriétaire du 17/12 à 21:42 UTC : D11-GO sous
+conditions, D2-CODE, PUB2-ÉTENDU, C9 et CAL-ADR (voir `docs/PROGRESS.md`). Avancement en Conçu / Développé / Intégré /
+Qualifié / Opérationnel.
+
+| Priorité | Action | Qui | État |
+| --- | --- | --- | --- |
+| P0 | D11 : constat préalable de la case Python | le propriétaire, A ouvert réseau coupé ; la coordination relit `[Experts]` | La lecture de la coordination est faite (`Api=0`). Le relevé du propriétaire est attendu |
+| P0 | D11 : N2 si la case est grisée et décochée | le propriétaire seul | V3 sur une instance vierge, jamais authentifiée, réseau coupé, au build 6410, sans mise à jour ; puis V2 sur A seulement si V3 identifie une clé. Arrêt si aucune clé n'est trouvée, si une ligne change hors de `[Experts]`, si un changement irait vers `tradeapi_disabled = false`, ou si une instance vierge au build 6410 est impossible sans télécharger une autre version |
+| P0 | D11 : fiche v3.2, puis exécution unique | la coordination, relecture du superviseur, puis le propriétaire | v3.1 plus trois changements : contrôle de `config/demo/accounts.yaml` (créé par le propriétaire, lu par aucune session), constat en tête, trois résultats distincts (rattachement, lecture du compte, solde lu). Confirmation du SHA `07b7573` et de la v3.2, puis une seule exécution, sans relance |
+| P0 | C9 : ADR 0045, puis le code | chantier 1, arbre neuf depuis `main`, tests d'abord | Conçu. Six tests exigés : partiel direct ou découvert par réconciliation, PENDING, suivi du reliquat, cohérence et reprise, aucun renvoi, sorties protectrices. Si la reprise exige le 1.7.3 ou une migration : accord distinct |
+| P0 | Calendrier : ADR 0046, puis le producteur | chantier 5, arbre neuf, tests d'abord | Conçu. Nouveau contrat (aucune fausse provenance), tableau de couverture, `tzdata` épinglée, liste saisie à la main, aucune récupération par le réseau, aucune lecture effective d'EURUSD |
+| P1 | Publications, chantier 1 | chantier 1, sur signal de la coordination | D'abord la recette FakeBroker (`d1ab059`) et le gardien PR1 (`6f805af`, quota de 9 déjà en place). Ensuite le symbole de référence (`279c85c`), le mandat en vigueur (`e72af76`), la 4.19 (`4f0e731`), la 4.17c (`0a2ba03`), puis C9. La 4.3 (`8cff657`) porte une migration : accord distinct |
+| P1 | Publications, autres chantiers | chantiers 2 et 3 | Chantier 2 : `lot2/mean-reversion-stop` (`9e115ee`), puis le branchement de la validation v2 (R1 à R8), sur note de conception. Chantier 3 : les suites de la n°75, en priorité basse |
+| P1 | Gardien S | chantier 1 code, chantier 6 relit | Après la publication du gardien PR1, dans un arbre neuf. Aucun chargement MQL5 sans accord distinct ; jamais sur A |
+| P1 | Interface | chantier 4 | a) /system sur `/services` et `/integrity` ; b) bandeau « horloge non qualifiée ». Plus tard : c) compte A, après D11, l'écrivain de photographie et l'autorisation de persistance ; d) résultats de simulation, après une note des chantiers 2 et 4. L'objectif du 19/12 est indicatif |
+| P1 | Base SIMULATION isolée et jetable | coordination et chantier 4 | Une note seulement (où la placer, comment la remplir, comment la détruire, gestes du propriétaire), présentée avant toute création. Jamais `traderia_dev`, aucune intervention Docker |
+| P2 | Classement AC1 v2 (34 critères) | coordination, préparé par le chantier 6 | À l'état de `ec447b1` |
+| P2 | Obstacles au premier ordre sur R, v2 | coordination | Après D11. Ajouts : C9, borne d'âge de l'heure du serveur, terminal R, `accounts.yaml`, couverture du calendrier, journal durable 1.7.3 |
+| P2 | Journal durable 1.7.3 | chantier 1 | Recréation depuis `main` à planifier. Une éventuelle migration demande un accord distinct |
+| P2 | Après D11 | coordination | Fiche d'installation du terminal R ; projet ADR-R-amend (fabrique MT5 dédiée, la racine ne reçoit aucun secret en clair) |
+| P2 | Sauvegarde (D2) et horloge (D3) | le propriétaire | Ouvertes |
+
+### Points d'arrêt (17/12)
+
+- D11 et N2 sont exécutées par le propriétaire seul. Une seule exécution, sans relance automatique.
+- Tout changement de version : terminal, paquet MetaTrader5, Python, Windows, Docker.
+- Tout chargement d'un programme MQL5.
+- Toute migration appliquée à une base persistante. Tout nouvel accès au coffre.
+- ADR-R-amend.
+- Toute divergence d'une valeur attendue (compte, levier, serveur, chemin) : elle se signale et ne se corrige jamais pour passer un refus.
+
+## Mise à jour V21-r1 (2026-12-15, vers 23:25 UTC) — prime sur les sections suivantes
+
+`main` = `60182bd3fa990063cb9b69b47f632fdba9c729aa` : n°67 (complément D12) fusionnée à 22:23 UTC, n°68 (continuité)
+à 22:41 UTC, contenus identiques aux PR ; CI 5/5 ; tête Alembic `0012`, chaîne unique ; aucune dépendance nouvelle.
+Confirmation du propriétaire de 22:56 UTC (`docs/reports/2026-12-15-decisions-du-proprietaire.md`) : E1, E2, E3 (voie
+A), E4 (P1 et P2 hors ligne), E5a à E5d et la conservation de `9af7a71` accordées ; **D11 accordée, exécution
+suspendue** jusqu'à la qualification des protections ; D2 et D3 ouvertes.
+
+| Priorité | Action | Qui | État |
+| --- | --- | --- | --- |
+| P0 | Protection contre les ordres Python (`tradeapi_disabled`) | coordination, puis le propriétaire | Build 6410 ; la case est grisée et décochée quand le trading algorithmique est coupé (`[Experts] Api=0`) ; le lanceur refuserait ; voies V1 à V3 présentées, aucune exécutée ; diagnostic `terminal_info()` borné : demande distincte, accord du propriétaire requis |
+| P0 | Publications, une à la fois | chantiers, coordination | Ordre : `lot1/pr-preparation-envoi` ; H-MODELS (prioritaire) ; garde du Lab (`0013`) ; `lot1/pr-contextes`, puis `lot1/pr-service-parcours` ; journal 1.7.3 et D6 (`0014`) ; audit, indépendance, reprise n°4 et n°10 (D4) ; confidentialité (`0015`) ; import `snapshot_xm_demo` ; registre des dépenses (rang 5). La première PR verte et à jour passe |
+| P0 | Créneaux PostgreSQL D14 | coordination | Garde du Lab (fait, 259 tests), confidentialité, registre des dépenses, journal (avec sauvegarde et restauration, E2) |
+| P1 | D9 en code | chantier 1 | Hors ligne, tests d'abord |
+| P1 | Authentification de test temporaire au lieu de `trust` | chantier 1 | Fichier de mot de passe par créneau, chemin passé par variable d'environnement ; `trust` jusqu'à la fusion |
+| P1 | Droits XM restants (E6) | chantier 2 | Sept points ; réponse du support consignée hors dépôt ; aucun message à XM à la place du propriétaire |
+| P2 | Sauvegarde | coordination | Plan v3.3 : chiffrement en flux éprouvé sur un dépôt synthétique, gel des écritures, worktrees et travaux non commités restaurés ; attend D2 |
+| P2 | Horloge | coordination | Attend D3 |
+
+### Feuille de route vers le premier ordre technique en démo (V21-r1, P1-6)
+
+Un premier ordre technique ne qualifie aucune stratégie. Il prouve seulement que la chaîne d'exécution fonctionne de
+bout en bout, sous contrôle, sur le compte R. Avancement en Conçu / Développé / Intégré / Qualifié / Opérationnel.
+
+| Étape | Contenu | Où | Avancement |
+| --- | --- | --- | --- |
+| 1. D9 (n°6 v5.1, addendum 1, erratum 1) | Reprise signée et suspension des entrées ; cas d'acceptation « même exposition comptée deux fois » ; seuil d'alerte de deux lectures en échec | chantier 1, hors ligne | Conçu (texte accordé, E1) ; développement en cours |
+| 2. Journal durable (1.7.3, D6) | Lectures durables, garde de provenance de `durable_readings` | `f50fe01`, rang 3 (`0014` réservé) | Développé ; tests PostgreSQL structurels verts ; preuves E2 (vrais rôles, sauvegarde et restauration) à ajouter |
+| 3. Témoin relié et éprouvé (D7) | Témoin hors PostgreSQL relié au journal | `lot1/temoin-v3` `e633a2d`, local | Développé hors ligne ; non relié |
+| 4. Gardien MQL5 | Corrections P1 et P2 (E4), partition 9 + 9, exclusivité par identité de compte | chantier 1, hors ligne ; protocole `14eead0` en revue | Conçu ; corrections en développement ; aucun chargement |
+| 5. Horloge (D3) | Mesure de la dérive de Windows | plan v2 hors dépôt | Conçu ; attend D3 |
+| 6. Mécanismes de reprise | Reprise n°4 et n°10 (D4), blocage durable | `lot1/reprise-n4-n10` `b8d4d33` | Développé ; publication à son rang |
+| 7. Qualification du terminal | D11 (observation de A), protection Python (H-MT5-TRADEAPI-GREYED), identité, isolation | coordination et propriétaire | Conçu ; contrôles locaux faits ; **bloqué** par l'option Python grisée |
+| 8. Compte R | Compte de recette dédié, distinct de A | propriétaire | Conçu |
+| 9. Recette signée (protocole 1.11 v3, D8) | Un ordre technique minimal, sous mandat signé, rejoué depuis le journal | coordination et chantier 1 | Conçu ; aucun ordre autorisé |
+
+Trace d'horodatage : les mentions « vers 21:25 UTC » de la mise à jour V20-r1 (ici et dans `docs/PROGRESS.md`) se
+lisent « vers 21:21 UTC », heure du commit `7e0ca43`.
+
+## Mise à jour V20-r1 (2026-12-15, vers 21:25 UTC)
 
 `main` = `449887ab5ff1b6c7ee4b26c56cb8110f38ed0628`, tête Alembic `0012`, aucune PR ouverte au relevé de 21:14 UTC.
 

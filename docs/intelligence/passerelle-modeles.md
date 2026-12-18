@@ -67,8 +67,9 @@ Plafonds (`config/models/budget.yaml`), tous en USD :
 | Issue | Facturation | Imputé |
 | --- | --- | --- |
 | Réponse reçue | `BILLED` | Coût constaté (jetons × prix, arrondi au millionième supérieur) |
-| Refus avant traitement : connexion, 400, 401, 402, 403, 404, 413, 422, 429, 503, 529, redirection | `NOT_BILLED` | 0 |
+| Refus avant traitement : connexion, 400, 401, 402, 403, 404, 413, 422, redirection | `NOT_BILLED` | 0 |
 | Délai dépassé, coupure, 500, 502, 504, réponse illisible, refus de sécurité du modèle | `UNCERTAIN` | Réservation entière |
+| Surcharge ou limite de débit : 429, 503, 529 (H-MODELS-01, non documentée) | `UNCERTAIN` | Réservation entière, gardée jusqu'à réconciliation ; aucun second envoi externe |
 | Interruption du service pendant l'appel | `UNCERTAIN` | Réservation entière, puis l'interruption est propagée |
 | Refus de politique ou de budget (rien n'est envoyé) | `NOT_BILLED` | 0, appel journalisé quand même |
 
@@ -87,9 +88,24 @@ Le plafond effectif est donc le plus petit de la base et de la signature. Un pla
 relève jamais la dépense. Refus : `BUDGET_REFUSED`, classe `budget:signed`.
 
 **Porte revue à l'envoi.** Juste avant l'envoi effectif, après la lecture de la clé, la passerelle revoit le relevé de
-tarifs puis l'autorisation signée (`SignedSpendGate.admit`). Une autorisation retirée, révoquée ou échue depuis la
-réservation arrête l'appel : rien ne part, et la réservation est libérée sans facturation (classe
-`budget:send-authorization`).
+tarifs, puis rappelle l'autorisation signée (`authorize`, le contrôle complet). Dans chaque cas, rien ne part et la
+réservation est libérée sans facturation :
+
+- une autorisation retirée, révoquée ou échue depuis la réservation arrête l'appel (classe
+  `budget:send-authorization`) ;
+- une autorisation changée depuis la réservation ne laisse partir l'appel que si ses montants couvrent encore ceux de
+  la réservation (`SpendBound.covers`) : même enveloppe, mêmes rôles, et un montant quotidien et un montant
+  d'enveloppe au moins égaux. Sinon, l'appel est refusé (classe `budget:send-caps-lowered`) et la requête suivante
+  réserve sous les nouveaux montants. Des montants égaux ou plus hauts, un renouvellement par exemple, ne bloquent
+  rien : l'engagé vérifié sous les anciens montants tient sous les nouveaux.
+
+`admit` reste dans le port comme forme booléenne d'`authorize`, sans appelant en production. Un test vérifie qu'aucun
+module de `src` ne l'appelle sur une porte.
+
+**Appel distant jamais gratuit.** La porte est consultée, à la réservation comme à l'envoi, dès que le modèle fait
+sortir des données du poste, quel que soit le coût estimé. Une réservation distante nulle est refusée avant tout
+(classe `budget:remote-zero-estimate`), comme un prix distant non déclaré. Seul un modèle du poste à coût nul ne
+demande rien à la porte.
 
 **Rôle d'écriture du registre.** Le registre des autorisations s'écrit par ses deux fonctions seulement, sous un rôle
 dédié, `tia_spend_admin` (option B avec l'interface C, décision V17-k). Ce rôle :
@@ -112,10 +128,19 @@ refusent (`insufficient_privilege`).
   plus rien inscrire.
 - La fermeture (`writer_close_statements` de la migration) retire la connexion, le mot de passe et l'échéance, puis
   met fin à toutes les sessions du rôle.
+- L'ouverture (`writer_open_statements` de la migration, V25) commence par cette fermeture complète, puis ouvre la
+  connexion jusqu'à une échéance finie et future ; elle refuse une échéance absente, infinie, sans fuseau ou passée,
+  et ne fixe jamais de mot de passe. Une session d'une ouverture précédente, restée connectée après un arrêt brutal,
+  est donc terminée avant la nouvelle ouverture et ne reprend jamais ses écritures.
+- **Risque résiduel nommé** : un `ALTER ROLE … LOGIN` manuel contourne cette fonction. Toute ouverture passe par elle
+  (runbook PostgreSQL, section 3). Un marqueur d'ouverture en base, comparé à la naissance de la session, ne
+  supprimerait pas ce risque : il dépendrait lui aussi de la procédure. Il n'est pas codé.
 
 Tests PostgreSQL : `test_a_session_still_connected_after_the_deadline_can_no_longer_inscribe`,
 `test_an_opening_without_a_finite_deadline_writes_nothing`, `test_a_role_closed_while_a_session_is_open_writes_nothing`
-et `test_closing_ends_every_session_of_the_writer_and_its_login`.
+`test_closing_ends_every_session_of_the_writer_and_its_login`, `test_a_transaction_open_at_closing_is_ended_and_inscribes_nothing`,
+`test_an_old_session_cannot_write_again_after_a_new_opening` et `test_an_opening_cycle_leaves_role_separation_and_signed_bounds_intact` ; hors base :
+`tests/unit/test_spend_writer_opening.py`.
 
 **Persistance.** Le grand livre en mémoire n'est pas durable. Il se reconstruit depuis le journal des appels
 (`InMemoryBudgetLedger.restore`) avant tout nouvel appel. Avec `GatewaySettings(require_durable_ledger=True)`, la
@@ -165,12 +190,35 @@ distant reproduise une génération : seule la relecture est exacte.
   `finishReason` de sécurité) est un échec facturé de façon incertaine. Il n'est pas retenté, mais le repli déclaré
   peut prendre le relais. La passerelle n'utilise pas le repli côté serveur des fournisseurs : chaque changement de
   modèle reste visible dans son journal.
+- **Identifiant de requête du fournisseur.** Quand Anthropic répond, même par une erreur, l'en-tête `request-id`
+  identifie la requête. L'adaptateur le lit et le porte dans son résultat ou dans son erreur. Un délai dépassé ou une
+  coupure avant réponse n'en a pas.
+  - La valeur est une donnée externe. Elle n'est gardée que sous une forme courte et fermée : 1 à 128 caractères parmi
+    lettres, chiffres, `_` et `-`. Une valeur en forme de clé, ou qui contient une clé détenue, est écartée.
+  - La passerelle la range par tentative (`call_id`) dans un `ProviderRefSink`, à part du journal des appels, dont le
+    contrat est figé. Elle n'est jamais journalisée ni recopiée dans un message d'erreur.
+  - Elle sert au rattachement exact de la réconciliation des facturations incertaines. Seule une destination en
+    mémoire existe ; une table persistante demandera une migration, à son rang.
+  - **Registre des références (V25).** Il n'écrase jamais : un second identifiant pour la même tentative est gardé à
+    part et signalé (`CONFLICT`, journal `provider_ref_conflict`). Une réponse dont l'identifiant n'a pas pu être
+    gardé (écriture en échec, valeur écartée par le garde) marque la référence **inconnue** ; « inconnue » n'efface
+    jamais une référence connue, et un identifiant arrivé plus tard la résout.
+  - **Indépendance du coût.** La passerelle écrit le journal, le grand livre et le coût **avant** la référence. Un
+    registre en échec ne fait perdre aucune comptabilisation et ne déclenche aucun nouvel envoi ; l'échec est
+    journalisé avec l'appel et le type d'erreur seulement (`provider_ref_unrecorded`).
+  - **Aucune divulgation.** Ni `repr`, ni `str`, ni les journaux ne montrent un identifiant ; le registre et ses
+    entrées refusent `pickle`, et JSON les refuse aussi. La persistance passe par `snapshot` et `from_entries`.
+  - **Redémarrage et réconciliation tardive.** Le registre relu rend les mêmes états. `reconcilable(journal,
+    registre)` rend les tentatives `UNCERTAIN` à rapprocher de la facture : par l'identifiant s'il est connu, sinon
+    par leur fenêtre (modèle, début, fin). Elle ne règle rien : le règlement passe par une décision signée.
+  - Tests : `tests/unit/test_models_provider_refs.py`.
+  - Les adaptateurs OpenAI et Google ne la lisent pas : Anthropic est le seul fournisseur externe prévu.
 
 ## 5. Hypothèses à confirmer
 
 | Code | Hypothèse | Vérification |
 | --- | --- | --- |
-| H-MODELS-01 | Les refus 4xx (hors 408) et 429, 503, 529 ne sont pas facturés | Rapprochement des factures après les premiers appels réels |
+| H-MODELS-01 | Les refus 4xx (hors 408) ne sont pas facturés. Pour 429, 503 et 529, la facturation **n'est pas documentée** (voir ci-dessous) : ils sont traités en `UNCERTAIN` | Rapprochement des factures après les premiers appels réels |
 | H-MODELS-02 | Un délai dépassé ou une erreur 5xx peut être facturé jusqu'au maximum demandé | Idem |
 | H-MODELS-03 | Les jetons rapportés par le fournisseur sont ceux facturés | Idem |
 | H-MODELS-04 | L'écriture en cache (Anthropic) est comptée au prix d'entrée, légèrement sous le prix réel ; le cache n'est pas activé au 3.1 | À revoir avec l'activation du cache |
@@ -178,6 +226,35 @@ distant reproduise une génération : seule la relecture est exacte.
 | H-MODELS-06 | Prix relevés le 2026-12-14 sur la page officielle publique (`config/models/tariffs.anthropic.yaml`), valables 30 jours | Confirmation du propriétaire avant activation, puis facture |
 | H-MODELS-07 | L'espace de travail traite les requêtes au tarif mondial ; le traitement aux États-Unis coûte 1,1 fois plus et n'est pas réservé | Réglage de l'espace de travail, à constater par le propriétaire |
 | H-MODELS-08 | Le plafond de dépense du fournisseur bloque réellement, par un refus 400 ou 429 | À constater sur le compte ; nos tests ne montrent que la lecture de ce refus |
+
+**H-MODELS-01, état de la source (relevé du superviseur, 2026-12-15 vers 20:45 UTC, page « Claude API errors »
+de la documentation d'Anthropic).** La page dit :
+
+- un plafond fixé par le titulaire renvoie un 400 ;
+- le plafond mensuel du palier renvoie un 429 `rate_limit_error`, avec `error.details.error_code` =
+  `enforced_spend_limit_reached` et sans délai de reprise ;
+- un 529 signale une surcharge, et un 503 `overloaded_error` compte comme un 5xx.
+
+Elle ne dit **rien** de la facturation de ces refus. La gratuité d'un 429, d'un 503 ou d'un 529 est donc une
+hypothèse non documentée, et non un fait. Option prudente, retenue avant toute activation réelle sauf preuve
+contraire (décision V20-r1) :
+
+- ces trois codes sont réglés `UNCERTAIN` ;
+- la réservation entière reste imputée jusqu'à réconciliation avec la facture ;
+- la passerelle n'envoie jamais une seconde fois la même requête à un fournisseur externe, ni en relance ni en repli.
+
+Le coût de cette prudence : une surcharge passagère d'Anthropic termine la requête au lieu de la relancer.
+
+Les deux plafonds de dépense restent des refus du compte : la requête s'arrête, sans relance ni repli, et rien n'est
+imputé. Tests : `test_an_account_refusal_stops_at_once_without_retry_or_fallback`.
+
+**Libellé de plafond modifié.** Le plafond fixé par le titulaire n'est reconnu que par le début de son texte. Si le
+fournisseur change ce texte, le 400 est lu comme un refus ordinaire. Avant le durcissement, un refus ordinaire
+laissait partir le repli déclaré vers un autre modèle du même compte : il y avait deux envois, sans facturation.
+
+Durcissement, proposé sur une branche locale : tout 400 arrête la requête, sans relance ni repli. Un 400 vient de la
+requête ou du compte, jamais du modèle, puisque les capacités sont vérifiées avant l'envoi. Les 404, 413 et 422
+gardent leur repli. Test : `test_a_cap_whose_wording_changed_still_never_falls_back_to_another_model`.
 
 ## 6. Utilisation par le laboratoire (chantier 2)
 

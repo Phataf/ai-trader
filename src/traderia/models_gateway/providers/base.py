@@ -8,12 +8,15 @@ tentatives et les replis sont l'affaire de la passerelle : les clients des SDK s
 Classification des échecs, qui décide de l'imputation au budget (hypothèses ``H-MODELS-01`` à ``03`` de
 ``docs/intelligence/passerelle-modeles.md``, à confirmer sur les factures) :
 
-- ``NOT_BILLED`` : refus constaté avant tout traitement (connexion impossible, 400, 401, 402, 403, 404, 413, 422, 429,
-  503, 529) ;
+- ``NOT_BILLED`` : refus constaté avant tout traitement (connexion impossible, 400, 401, 402, 403, 404, 413, 422) ;
 - refus du **compte** (401, 402, 403, plafond de dépense atteint) : non facturé, et il arrête toute la requête, sans
   nouvelle tentative ni repli ;
 - ``UNCERTAIN`` : délai dépassé, coupure après l'envoi, 500, 502, 504 : le fournisseur a pu facturer, la réservation
-  entière est imputée.
+  entière est imputée ;
+- ``UNCERTAIN`` aussi pour 429, 503 et 529 (surcharge, limite de débit) : la documentation d'Anthropic ne dit rien de
+  leur facturation (H-MODELS-01, non documentée) ; option prudente (décision V20-r1) : la réservation entière reste
+  imputée jusqu'à réconciliation, et la passerelle n'envoie jamais une seconde fois la même requête à un fournisseur
+  externe.
 """
 
 from __future__ import annotations
@@ -44,6 +47,8 @@ class ProviderResult:
     finish_reason: str = ""
     provider_model_id: str | None = None
     tool_calls: tuple[ToolCall, ...] = ()
+    # identifiant rendu par le fournisseur, pour la réconciliation ; jamais montré par repr
+    provider_request_id: str | None = field(default=None, repr=False)
 
 
 class ProviderError(Exception):
@@ -58,6 +63,8 @@ class ProviderError(Exception):
     def __init__(self, error_class: str) -> None:
         super().__init__(error_class)
         self.error_class = error_class
+        # identifiant de requête du fournisseur quand une réponse est arrivée ; jamais recopié dans le message
+        self.provider_request_id: str | None = None
 
 
 class ProviderTimeoutError(ProviderError):
@@ -67,9 +74,17 @@ class ProviderTimeoutError(ProviderError):
 
 
 class ProviderUnavailableError(ProviderError):
-    """Refus transitoire constaté avant traitement (connexion, 429, 503, 529)."""
+    """Connexion impossible : rien n'a pu partir."""
 
     billing = "NOT_BILLED"
+    retryable = True
+
+
+class ProviderOverloadedError(ProviderError):
+    """Surcharge ou limite de débit (429, 503, 529) : transitoire, mais la facturation n'est pas documentée
+    (H-MODELS-01). Imputée en entier par prudence : la passerelle ne la relance pas vers un fournisseur externe."""
+
+    billing = "UNCERTAIN"
     retryable = True
 
 
@@ -78,6 +93,14 @@ class ProviderRejectedError(ProviderError):
 
     billing = "NOT_BILLED"
     retryable = False
+
+
+class ProviderBadRequestError(ProviderRejectedError):
+    """400 : la requête ou le compte, jamais le modèle (capacités vérifiées avant l'envoi). Non facturé, et ni relance
+    ni repli : un plafond de dépense dont le libellé aurait changé arrive aussi en 400, et un autre modèle du même
+    compte serait refusé de même (durcissement proposé au titre de la V20-r1)."""
+
+    stops_request = True
 
 
 class ProviderAccountError(ProviderRejectedError):
@@ -97,7 +120,9 @@ class ProviderFailureError(ProviderError):
 class ProviderRefusalError(ProviderError):
     """Refus de sécurité du modèle rendu comme réponse aboutie (Anthropic ``stop_reason = refusal``, OpenAI
     ``message.refusal``, Google ``finishReason`` de sécurité) : la requête a été traitée, la facturation est
-    incertaine ; une nouvelle tentative identique n'a pas de sens, le repli déclaré peut prendre le relais."""
+    incertaine ; une nouvelle tentative identique n'a pas de sens. Pour un modèle distant, la passerelle arrête alors
+    la requête, sans repli : un fournisseur externe ne reçoit jamais deux envois payants pour une même requête. Seul
+    un modèle qui ne fait pas sortir les données du poste laisse le repli déclaré prendre le relais."""
 
     billing = "UNCERTAIN"
     retryable = False
@@ -107,7 +132,9 @@ def classify_http_status(status_code: int) -> type[ProviderError]:
     if status_code in {401, 402, 403}:
         return ProviderAccountError
     if status_code in {429, 503, 529}:
-        return ProviderUnavailableError
+        return ProviderOverloadedError
+    if status_code == 400:
+        return ProviderBadRequestError
     if 400 <= status_code < 500:
         return ProviderRejectedError
     return ProviderFailureError

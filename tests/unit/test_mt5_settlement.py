@@ -15,6 +15,7 @@ import pytest
 
 from tests.dispatch_support import Command, World, cancelling, closing, entry, moving_stop
 from tests.factories import NOW
+from tests.modification_support import no_previous_modification
 from tests.mt5_support import AuditTrail
 from traderia.core.contracts import ManagementCommand
 from traderia.core.contracts.enums import CommandStatus, ManagementAction, Side
@@ -268,6 +269,7 @@ def dispatcher(world: World, doubts: Callable[[str], tuple[str, ...]] | None = N
         stop_move_unknown=world.stop_move_unknown,
         stop_state=world.stop_state,
         clock=world.clock,
+        modifications=no_previous_modification(),
     )
 
 

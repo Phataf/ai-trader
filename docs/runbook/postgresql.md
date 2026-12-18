@@ -116,6 +116,22 @@ l'autorisation ; une clé sans plafond est refusée. Les tables en ajout seul re
 et déclencheurs) ; les files et l'état des services sont limités colonne par colonne et ligne par ligne. Second
 verrou du réel : les tables d'ordres et de comptes n'acceptent que `mode = 'DEMO'` et aucune provenance `XM_REAL`.
 
+### Ouverture du rôle d'écriture du registre des dépenses d'IA (`tia_spend_admin`, E5d)
+
+Ce rôle reste sans connexion. Le propriétaire l'ouvre le temps d'une inscription, et seulement ainsi :
+
+1. ouverture par les instructions de `writer_open_statements(échéance, now=…)` de la migration du registre, exécutées
+   par l'administrateur de la base. Elles ferment d'abord tout (connexion, mot de passe, échéance, et fin de toute
+   session du rôle), puis ouvrent la connexion jusqu'à une échéance finie et future ;
+2. le mot de passe est posé par le propriétaire lui-même, jamais par un script ni dans un fichier ;
+3. inscription par les fonctions du registre, sous ce rôle (commande d'inscription quand elle sera livrée) ;
+4. fermeture par les instructions de `writer_close_statements()`, à la fin de chaque ouverture et au redémarrage après
+   un arrêt brutal.
+
+N'ouvrez jamais ce rôle par un `ALTER ROLE … LOGIN` manuel : une session d'une ouverture précédente, restée connectée,
+pourrait alors écrire de nouveau. C'est un risque résiduel nommé (`docs/intelligence/passerelle-modeles.md`, E5d).
+Aucune ouverture sur une base persistante sans autorisation du propriétaire.
+
 ## 4. Sauvegarde
 
 Le dossier de sauvegarde doit être **hors de tout dépôt git** (refus sinon) et, de préférence, sur un autre support.

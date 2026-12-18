@@ -1,5 +1,56 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-18, validation v2 du laboratoire
+
+- Validation v2, incrément A (PR n°111) : en version 2, une exploration `MARKET` de `trend-breakout` ou
+  `mean-reversion` n'est plus `SUPPORTED` sans les critères de rejet R1 à R7 ; un critère qui rejette donne
+  `NOT_SUPPORTED`, un rapport absent ou une autre stratégie `INCONCLUSIVE`. Le walk-forward produit le rapport des
+  critères. Le témoin aléatoire de R7 se déclare, en solution intérimaire, dans une ligne de `failure_criteria` au
+  format fermé. Les décisions ne deviennent que plus strictes ; aucun contrat figé, aucune migration.
+- Validation v2, incrément B : séance du segment final scellé (`run_sealed_session`) : admission avant toute lecture
+  (exploration `SUPPORTED` de la même stratégie, une finaliste par famille, une graine de séance), lectures exposées
+  sous un même lot (`batch_id`), jugement de Holm et R8. Toute confirmation v2 reste `INCONCLUSIVE` (« R7 :
+  déclaration du témoin non structurée ») tant que l'ADR 0047 n'est pas adoptée. Limite nommée : le registre ne
+  refuse pas la réutilisation d'un lot existant. Aucun contrat figé, aucune migration.
+- Garde applicative contre la réutilisation d'un lot d'exposition (texte du propriétaire du 2026-12-18 à 07:10),
+  dans le code des registres du laboratoire, et non une contrainte d'intégrité de la base : un lot est « déjà
+  employé » dès qu'une exposition le porte, et toute exposition ultérieure sous ce lot est refusée ; une séance
+  consigne toutes ses expositions en un seul appel (`record_session_exposures`), avant toute lecture ; une exposition
+  isolée n'ouvre jamais de lot. Avec `PgLabRegistry`, la vérification et les insertions se font dans une seule
+  transaction, sous le verrou consultatif existant. Limite nommée : une écriture SQL directe n'est pas arrêtée ; le
+  renfort en base demande une migration, après D11, sur demande distincte. Aucune migration ; le verrou R7 ne change
+  pas.
+- Inventaire des écrivains de `lab.data_exposures` (texte du propriétaire du 2026-12-18) : un test fige les modules
+  qui nomment la table, le seul écrivain (`lab/registry/store.py`) et ses deux méthodes d'écriture, chacune derrière
+  la garde applicative ; un nouvel écrivain échoue jusqu'à sa relecture.
+- ADR 0047, code : contrat figé `RandomWitnessDeclaration` (version 1) et champ facultatif
+  `ExperimentSpec.random_witness` ; `ExperimentSpec` passe en version 2. Absent, le champ est omis de toute forme
+  sérialisée : `spec_sha256` et `payload_sha256` d'une spécification existante sont inchangés (valeurs épinglées).
+  Schémas `ExperimentSpec` et `RandomWitnessDeclaration` exportés. R7 se lit sur le champ, sur la ligne de
+  `failure_criteria` ou sur les deux concordantes ; la décision d'exploration consigne la forme lue. Le verrou des
+  décisions scellées (`R7_UNSTRUCTURED`) reste en place. Aucune migration.
+
+## [Non publié] — 2026-12-15, prompt V21-r1
+
+- PR n°67 (complément D12) et n°68 (continuité) fusionnées par le propriétaire ; `main` = `60182bd`, tête `0012`.
+- Confirmation du propriétaire de 22:56 UTC consignée : E1, E2, E3 (voie A), E4, E5a à E5d et la conservation de
+  `9af7a71` accordées ; D11 accordée, exécution suspendue jusqu'à la qualification des protections.
+- Feuille de route vers le premier ordre technique en démo, dans `docs/NEXT_STEPS.md`.
+- `trend-breakout` 1.1.0 : stop et objectif comptés depuis la cotation exécutable lue à la décision (demande pour un
+  achat, offre pour une vente), et non plus depuis la clôture ; aucune entrée sans cotation à jour. Composants
+  `range-stop` et `range-target` en `1.1.0` ; cotation du backtest = dernière clôture + spread du scénario ;
+  `mean-reversion` inchangée (identifiants et empreinte de code modifiés seulement). Aucun contrôle modifié.
+- Backtest : une cotation datée après l'instant de la décision lève `LookAheadError` (`MarketView.quote`). La
+  stratégie ancrée sur l'exécution reste inchangée : elle refuse toujours une cotation antérieure à la clôture. Une
+  limite est écrite pour l'appelant en direct : décider au premier tick reçu à la clôture ou après, en attendant au plus
+  `quote_max_age_seconds`. Empreinte de code des stratégies modifiée (docstring de `MarketReader.quote`).
+- `mean-reversion` : stop compté depuis la cotation exécutable lue à la décision (demande pour un achat, offre pour une
+  vente), et non plus depuis la clôture ; objectif inchangé, à la moyenne lue à la décision, porté comme niveau absolu
+  (`Proposal.target_price`). Aucune entrée sans cotation à jour, ni si la cotation a déjà atteint la moyenne.
+  Composant `deviation-stop` en `1.1.0`, `mean-target` inchangé. Les sorties à −1,32 R attribuées dans la PR n°95 au
+  biais d'ancrage viennent en fait du glissement au stop de la séance simulée (ticks espacés de 5 minutes). Aucun
+  contrôle modifié.
+
 ## [Non publié] — 2026-12-15, prompt V20-r1
 
 - PR n°58, n°59, n°66 et n°64 fusionnées par le propriétaire ; `main` = `449887a`, tête Alembic `0012`.
