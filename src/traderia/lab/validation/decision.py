@@ -31,11 +31,13 @@ l'enregistrement. Règles :
   lui est pas donné. Les huit critères sont consignés dans les métriques (``rejection_criteria``).
 - **Confirmation en version 2** (``sealed``) : le verdict de la séance du segment scellé (``confirm_sealed_session``)
   remplace la correction de la famille d'exploration : sa valeur p, sa valeur p de Holm, la taille de la séance et R8.
-  Verrou (texte du propriétaire du 2026-12-17 à 23:51 ; ADR 0047) : la forme structurée du témoin existe
-  (``ExperimentSpec.random_witness``), mais le verrou ne se lève qu'avec l'adoption de l'ADR 0047 et la garde
-  applicative contre la réutilisation d'un lot d'exposition ; d'ici là, la confirmation reste ``INCONCLUSIVE``
-  (``R7_UNSTRUCTURED``) : le verdict est consigné (``sealed_verdict``), jamais présenté comme une décision. Les refus
-  de marché s'appliqueront à la levée de cette attente.
+  Verrou de R7 (texte du propriétaire du 2026-12-17 à 23:51 ; ADR 0047 § 5) : sans la forme admise du témoin
+  (``witness_form``), la confirmation reste ``INCONCLUSIVE`` (``R7_UNSTRUCTURED``) : le verdict est consigné
+  (``sealed_verdict``), jamais présenté comme une décision. La forme admise (``random_witness``) est celle d'une
+  finaliste dont R7 a été jugé, en exploration, sur le champ structuré (``run_sealed_session`` la vérifie avant toute
+  lecture). Avec elle, la décision suit le verdict : ``NOT_SUPPORTED`` (R8 ou Holm) et ``INCONCLUSIVE`` (segment trop
+  court) tels quels ; un verdict ``SUPPORTED`` passe encore par les refus de marché, et sans preuves de marché la
+  décision reste ``INCONCLUSIVE`` (« preuves de marché absentes »).
 """
 
 from __future__ import annotations
@@ -55,7 +57,7 @@ from traderia.lab.registry.conclusions import has_evidence_prudence
 
 from .config import BoundThresholds
 from .confirmation import SealedVerdict
-from .declaration import read_witness_declaration
+from .declaration import WitnessForm, read_witness_declaration
 from .errors import ValidationRuleError
 from .protocol import protocol_refusals, witness_test
 from .rejection import REJECTION_FAMILIES, RejectionReport
@@ -71,6 +73,7 @@ QUALIFICATION_NOTE: Final = (
 STRESS_SCENARIOS: Final = ("SPREAD_STRESS", "COST_MARKUP", "COMBINED_STRESS")
 REJECTION_ABSENT: Final = "critères de rejet R1 à R7 absents"
 SEALED_VERDICT_ABSENT: Final = "R8 : verdict de la séance scellée absent"
+MARKET_EVIDENCE_ABSENT: Final = "preuves de marché absentes"
 R7_UNSTRUCTURED: Final = "R7 : déclaration du témoin non structurée"
 _REJECTION_PURPOSES: Final = ("EXPLORATORY", "CONFIRMATORY")
 _UNRUN_P: Final = 1.0
@@ -298,12 +301,15 @@ def decide(
     n_observations: int | None = None,
     rejection: RejectionReport | None = None,
     sealed: SealedVerdict | None = None,
+    witness_form: WitnessForm | None = None,
 ) -> Decision:
     """Décision du test principal. ``family`` porte la valeur p brute de l'expérience (séquentielle si regards) et sa
     valeur ajustée sur toute la famille ; ``n_observations`` : taille de l'échantillon testé (sans regards) ;
     ``rejection`` : critères R1 à R7 de la version 2, calculés sur les mêmes trades que le test principal ;
-    ``sealed`` : verdict de la séance du segment scellé, pour une confirmation ``MARKET`` en version 2."""
-    _check_arguments(spec, rejection, sealed, bound)
+    ``sealed`` : verdict de la séance du segment scellé, pour une confirmation ``MARKET`` en version 2 ;
+    ``witness_form`` : avec ``sealed`` seulement, la forme sur laquelle R7 a été jugé à l'exploration de la finaliste
+    (ADR 0047 § 5) ; sans ``random_witness``, la confirmation reste ``INCONCLUSIVE`` (``R7_UNSTRUCTURED``)."""
+    _check_arguments(spec, rejection, sealed, bound, witness_form)
     basis = evidence_basis(spec)
     metrics = _base_metrics(basis, sequential, bound)
     test = spec.primary_test
@@ -317,6 +323,8 @@ def decide(
         spec,
         sequential=sequential,
         sealed=sealed,
+        market=market,
+        witness_form=witness_form,
         n_observations=n_observations,
         bound=bound,
         basis=basis,
@@ -349,7 +357,7 @@ def decide(
     if rejected:
         return tested("NOT_SUPPORTED", reasons)
     if spec.claim == "MARKET":
-        reasons += ("preuves de marché absentes",) if market is None else market_refusals(spec, market, bound)
+        reasons += (MARKET_EVIDENCE_ABSENT,) if market is None else market_refusals(spec, market, bound)
         if market is not None and market.witness_means is not None and bound.thresholds.random_baseline.distribution:
             witness = witness_test(market.strategy_mean, market.witness_means, bound=bound)
             metrics["witness_p_value"] = witness.p_value
@@ -359,10 +367,16 @@ def decide(
 
 
 def _check_arguments(
-    spec: ExperimentSpec, rejection: RejectionReport | None, sealed: SealedVerdict | None, bound: BoundThresholds
+    spec: ExperimentSpec,
+    rejection: RejectionReport | None,
+    sealed: SealedVerdict | None,
+    bound: BoundThresholds,
+    witness_form: WitnessForm | None,
 ) -> None:
     if rejection is not None and bound.thresholds.rejection is None:
         raise ValidationRuleError(f"critères R1 à R8 : version 2 des seuils (version {bound.version})")
+    if witness_form is not None and sealed is None:
+        raise ValidationRuleError("forme du témoin admise : avec un verdict de la séance scellée seulement")
     if sealed is not None:
         _check_sealed(spec, sealed, bound)
 
@@ -392,6 +406,8 @@ def _before_the_test(
     *,
     sequential: SequentialOutcome | None,
     sealed: SealedVerdict | None,
+    market: MarketEvidence | None,
+    witness_form: WitnessForm | None,
     n_observations: int | None,
     bound: BoundThresholds,
     basis: EvidenceBasis,
@@ -401,7 +417,7 @@ def _before_the_test(
     if sequential is not None and sequential.reason == "FUTILITY":
         return _decision("FUTILE", "NOT_SUPPORTED", basis, ("règle de futilité franchie",), metrics)
     if sealed is not None:
-        return _sealed_decision(sealed, bound, basis, metrics)
+        return _sealed_decision(spec, sealed, bound, basis, metrics, market=market, witness_form=witness_form)
     short = n_observations is not None and n_observations < spec.min_sample
     if (sequential is not None and not sequential.complete) or short:
         return _decision("COMPLETED", "INCONCLUSIVE", basis, ("échantillon préenregistré non atteint",), metrics)
@@ -420,12 +436,21 @@ def _check_sealed(spec: ExperimentSpec, sealed: SealedVerdict, bound: BoundThres
 
 
 def _sealed_decision(
-    sealed: SealedVerdict, bound: BoundThresholds, basis: EvidenceBasis, metrics: dict[str, JsonValue]
+    spec: ExperimentSpec,
+    sealed: SealedVerdict,
+    bound: BoundThresholds,
+    basis: EvidenceBasis,
+    metrics: dict[str, JsonValue],
+    *,
+    market: MarketEvidence | None,
+    witness_form: WitnessForm | None,
 ) -> Decision:
-    """Le verdict est consigné ; la décision attend la levée du verrou de R7 (ADR 0047)."""
+    """Le verdict est consigné. Sans la forme admise, la décision attend (``R7_UNSTRUCTURED``) ; avec elle, elle suit
+    le verdict, et un verdict ``SUPPORTED`` passe encore par les refus de marché (ADR 0047 § 5)."""
     segment = bound.thresholds.sealed_segment
     min_trades = 0 if segment is None else segment.min_trades
-    metrics["sealed_verdict"] = {
+    lifted = witness_form == "random_witness"
+    recorded: dict[str, JsonValue] = {
         "decision": sealed.decision,
         "reasons": list(sealed.reasons),
         "n": sealed.n,
@@ -435,19 +460,32 @@ def _sealed_decision(
         "correction": sealed.correction,
         "family_size": sealed.family_size,
         "r8_rejected": sealed.n >= min_trades and sealed.mean is not None and sealed.mean <= 0.0,
-        "withheld": R7_UNSTRUCTURED,
     }
-    return _decision(
-        "COMPLETED",
-        "INCONCLUSIVE",
-        basis,
-        (*sealed.reasons, R7_UNSTRUCTURED),
-        metrics,
-        p_value=sealed.p_value,
-        adjusted_p_value=sealed.adjusted_p_value,
-        correction=sealed.correction,
-        family_size=sealed.family_size,
-    )
+    if not lifted:
+        recorded["withheld"] = R7_UNSTRUCTURED
+    metrics["sealed_verdict"] = recorded
+    if lifted:
+        metrics["witness_declaration"] = witness_form
+
+    def judged(decision: Literal["SUPPORTED", "NOT_SUPPORTED", "INCONCLUSIVE"], reasons: tuple[str, ...]) -> Decision:
+        return _decision(
+            "COMPLETED",
+            decision,
+            basis,
+            reasons,
+            metrics,
+            p_value=sealed.p_value,
+            adjusted_p_value=sealed.adjusted_p_value,
+            correction=sealed.correction,
+            family_size=sealed.family_size,
+        )
+
+    if not lifted:
+        return judged("INCONCLUSIVE", (*sealed.reasons, R7_UNSTRUCTURED))
+    if sealed.decision != "SUPPORTED":
+        return judged(sealed.decision, sealed.reasons)
+    refusals = (MARKET_EVIDENCE_ABSENT,) if market is None else market_refusals(spec, market, bound)
+    return judged("INCONCLUSIVE", refusals) if refusals else judged("SUPPORTED", ())
 
 
 def _decision(

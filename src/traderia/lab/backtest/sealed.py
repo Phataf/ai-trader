@@ -4,18 +4,20 @@ Ordre imposé :
 
 1. **Admission, avant toute lecture** : chaque finaliste cite sa spécification d'exploration et le résultat de
    décision de cette exploration, qui doit être ``SUPPORTED`` (Q3), pour une affirmation ``MARKET`` et la même
-   stratégie (identifiant et version) ; une seule finaliste par famille (``strategy_id``) ; toutes les demandes passent
+   stratégie (identifiant et version), avec R7 jugé sur la forme structurée du témoin (ADR 0047 § 5 : la forme
+   consignée ``witness_declaration`` et la relecture de la spécification d'exploration donnent toutes deux
+   ``random_witness``) ; une seule finaliste par famille (``strategy_id``) ; toutes les demandes passent
    ``check_request`` ; la séance a une seule graine, préenregistrée par chaque finaliste (``ExperimentSpec.seed``),
    pour que la valeur p de la décision soit celle du résultat d'exécution qu'elle cite.
 2. **Une lecture ``CONFIRMATION`` par finaliste**, sous un même lot d'exposition (``DataExposure.batch_id``) attribué
    ici seulement : les finalistes d'une séance s'ouvrent ensemble ; une seconde séance sur le même segment est refusée
    par le registre (``check_exposure``).
 3. **Jugement de la séance** (``confirm_sealed_session`` : Holm sur les finalistes, 30 trades au moins, R8), puis une
-   décision par finaliste (``decide(..., sealed=verdict)``).
+   décision par finaliste (``decide(..., sealed=verdict, witness_form=...)``), qui suit le verdict.
 
-Jusqu'à la levée du verrou de R7 (adoption de l'ADR 0047 et garde applicative contre la réutilisation d'un lot),
-chaque décision reste ``INCONCLUSIVE`` (``R7_UNSTRUCTURED``). Consigner ces décisions (``decision_result``, avec leur
-propre exécution) appartient à l'appelant.
+Aucune preuve de marché n'est encore définie pour le segment scellé : un verdict ``SUPPORTED`` donne donc
+``INCONCLUSIVE`` (« preuves de marché absentes »), jamais ``SUPPORTED``. Consigner ces décisions
+(``decision_result``, avec leur propre exécution) appartient à l'appelant.
 """
 
 from __future__ import annotations
@@ -36,8 +38,10 @@ from traderia.lab.validation import (
     SealedReading,
     SealedVerdict,
     ValidationRuleError,
+    WitnessForm,
     confirm_sealed_session,
     decide,
+    read_witness_declaration,
 )
 
 from .metrics import r_values
@@ -70,7 +74,7 @@ class SealedSession:
     decisions: tuple[Decision, ...]
 
 
-def _admit(finalist: Finalist) -> None:
+def _admit(finalist: Finalist) -> WitnessForm:
     request, explored, result = finalist.request, finalist.exploration_spec, finalist.exploration
     spec = request.spec
     name = f"finaliste {spec.strategy_id}"
@@ -90,7 +94,14 @@ def _admit(finalist: Finalist) -> None:
         raise ValidationRuleError(f"{name} : affirmation MARKET seulement")
     if (explored.strategy_id, explored.strategy_version) != (spec.strategy_id, spec.strategy_version):
         raise ValidationRuleError(f"{name} : la confirmation ne porte pas sur la même stratégie que l'exploration")
+    recorded, read = result.metrics.get("witness_declaration"), read_witness_declaration(explored).form
+    if recorded != "random_witness" or read != "random_witness":
+        raise ValidationRuleError(
+            f"{name} : R7 doit avoir été jugé sur la forme structurée du témoin (ADR 0047 § 5) ; "
+            f"forme consignée {recorded!r}, forme lue {read!r}"
+        )
     check_request(request)
+    return read
 
 
 def _session_seed(finalists: Sequence[Finalist]) -> int:
@@ -136,8 +147,7 @@ def run_sealed_session(
     if bound.thresholds.sealed_segment is None:
         raise ValidationRuleError(f"séance du segment scellé : version 2 des seuils (version {bound.version})")
     seed = _session_seed(finalists)
-    for finalist in finalists:
-        _admit(finalist)
+    forms = [_admit(finalist) for finalist in finalists]
     batch_id = uuid7()
     prepared = _open_session(finalists, batch_id, recorder=recorder, clock=clock, repository=repository)
     try:
@@ -169,8 +179,9 @@ def run_sealed_session(
             bound=bound,
             n_observations=verdict.n,
             sealed=verdict,
+            witness_form=form,
         )
-        for finalist, verdict in zip(finalists, verdicts, strict=True)
+        for finalist, verdict, form in zip(finalists, verdicts, forms, strict=True)
     )
     return SealedSession(batch_id=batch_id, reports=reports, verdicts=verdicts, decisions=decisions)
 
