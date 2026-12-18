@@ -7,28 +7,34 @@ import { DataProvider } from "@/data/hooks";
 import { mockDataSource } from "@/data/mockSource";
 import type { DataSource } from "@/data/source";
 import { I18nProvider } from "@/i18n";
+import { type ClockQualification, ClockQualificationProvider } from "@/lib/clock";
 
 export function Providers({
   children,
   source = mockDataSource,
+  clock = "UNQUALIFIED",
 }: {
   children: ReactNode;
   source?: DataSource;
+  /** Qualification des horloges (D3) ; « non qualifiée » comme dans l'application. */
+  clock?: ClockQualification;
 }) {
   return (
     <I18nProvider locale="fr-FR">
       <PreferencesProvider>
-        <DataProvider source={source}>{children}</DataProvider>
+        <ClockQualificationProvider value={clock}>
+          <DataProvider source={source}>{children}</DataProvider>
+        </ClockQualificationProvider>
       </PreferencesProvider>
     </I18nProvider>
   );
 }
 
 /** Mounts the whole application (shell, router, data source: mock by default) at the given URL. */
-export function renderApp(url: string, source: DataSource = mockDataSource) {
+export function renderApp(url: string, source: DataSource = mockDataSource, clock?: ClockQualification) {
   const router = makeRouter(createMemoryHistory({ initialEntries: [url] }));
   const utils = render(
-    <Providers source={source}>
+    <Providers source={source} clock={clock}>
       <RouterProvider router={router} />
     </Providers>,
   );

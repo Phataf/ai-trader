@@ -128,7 +128,13 @@ COMPONENTS: Final[Mapping[str, StrategyComponent]] = MappingProxyType(
                 "objectif serveur en amplitudes moyennes, depuis la cotation exécutable à la décision",
                 version="1.1.0",  # 1.0.0 : depuis la clôture de la barre
             ),
-            _component("EXIT", "deviation-stop", ("stop_deviations",), "stop serveur en écarts types"),
+            _component(
+                "EXIT",
+                "deviation-stop",
+                ("stop_deviations",),
+                "stop serveur en écarts types, depuis la cotation exécutable à la décision",
+                version="1.1.0",  # 1.0.0 : depuis la clôture de la barre
+            ),
             _component("EXIT", "mean-target", (), "objectif serveur à la moyenne"),
         )
     }

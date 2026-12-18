@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   CircleDashed,
   CircleHelp,
+  Clock,
   Info,
   MinusCircle,
 } from "lucide-react";
@@ -12,6 +13,7 @@ import { Button, OverlayArrow, Tooltip, TooltipTrigger } from "react-aria-compon
 import type { Availability } from "@/api/generated";
 import type { DataOrigin, ServiceState, Severity, TraderId } from "@/domain/types";
 import { useI18n } from "@/i18n";
+import { useClockQualified } from "@/lib/clock";
 import s from "./Badges.module.css";
 
 /** Provenance tag carried by every figure block: short code, full meaning on hover or focus. */
@@ -121,11 +123,16 @@ const AVAILABILITY = {
  */
 export function AvailabilityTag({ availability }: { availability: Availability }) {
   const { m } = useI18n();
-  const { icon: Icon, tone } = AVAILABILITY[availability];
+  const qualified = useClockQualified();
+  // Tant que l'horloge n'est pas qualifiée (D3), une lecture réussie n'est jamais présentée comme fraîche.
+  const unqualified = availability === "AVAILABLE" && !qualified;
+  const { icon: Icon, tone } = unqualified
+    ? { icon: Clock, tone: "pending" as const }
+    : AVAILABILITY[availability];
   return (
     <span className={s.status} data-tone={tone}>
       <Icon size={14} strokeWidth={2} aria-hidden="true" />
-      {m.health.availability[availability]}
+      {unqualified ? m.clock.availableUnqualified : m.health.availability[availability]}
     </span>
   );
 }

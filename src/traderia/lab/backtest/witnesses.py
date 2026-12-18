@@ -33,9 +33,10 @@ from traderia.core.contracts import (
 )
 from traderia.core.contracts.market import Timeframe
 from traderia.lab.registry.canonical import unsigned_sha256
+from traderia.lab.validation.declaration import DeclaredWitness
 
 from .feed import MarketView, step_of
-from .strategy import BACKTEST_ACCOUNT, Action, BookView
+from .strategy import BACKTEST_ACCOUNT, Action, BookView, StrategyFactory
 
 WITNESS_VERSION: Final = "1.0.0"
 
@@ -85,6 +86,7 @@ class _Witness:
         self._random = random.Random(seed)  # noqa: S311 - simulation reproductible, aucun usage cryptographique
         self._ids = random.Random(seed + 1)  # noqa: S311 - identifiants à part : les tirages ne dépendent pas du livre
         self._timeframe = timeframe
+        self._config = dict(config)
         self._ref = StrategyRef(
             approach=Approach.DETERMINISTIC,
             strategy_id=self.name,
@@ -98,6 +100,11 @@ class _Witness:
     @property
     def ref(self) -> StrategyRef:
         return self._ref
+
+    @property
+    def config(self) -> dict[str, str | int | None]:
+        """Paramètres du témoin, sans la graine : ceux dont ``config_sha256`` est l'empreinte (critère R7)."""
+        return dict(self._config)
 
     def _intent_id(self) -> uuid.UUID:
         return uuid.UUID(int=self._ids.getrandbits(128), version=4)
@@ -257,3 +264,19 @@ class RandomWitness(_Witness):
             if intent is not None:
                 actions.append(intent)
         return actions
+
+
+def random_witness_factory(declared: DeclaredWitness) -> StrategyFactory:
+    """Le témoin aléatoire construit depuis sa déclaration préenregistrée (critère R7), pour chaque graine."""
+
+    def build(seed: int) -> RandomWitness:
+        return RandomWitness(
+            seed,
+            timeframe=declared.timeframe,
+            probability=float(declared.probability),
+            lookback=declared.lookback,
+            stop_ranges=declared.stop_ranges,
+            target_ranges=declared.target_ranges,
+        )
+
+    return build
