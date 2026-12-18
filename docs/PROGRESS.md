@@ -1,11 +1,39 @@
 # Avancement du projet
 
 À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-18 vers
-12:30 UTC** (`main` = `5e61c54`, décisions du propriétaire du 18/12 à 07:10 et 11:40 UTC ; la section « Mise à jour du
-2026-12-18 à 12:30 » prime sur les suivantes). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est ici. L'état de
+21:10 UTC** (`main` = `1ad1c4b`, décisions du propriétaire du 18/12 à 07:10, 11:40 et 16:52 UTC ; la section « Mise à
+jour du 2026-12-18 à 21:10 » prime sur les suivantes). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est ici. L'état de
 chaque chantier est dans `docs/chantiers/etat-chantier-N.md`.
 
-## Mise à jour du 2026-12-18 à 12:30 UTC (`main` = `5e61c54`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-18 à 21:10 UTC (`main` = `1ad1c4b`) — prime sur les sections suivantes
+
+| Élément | État |
+| --- | --- |
+| `main` | `1ad1c4b96bd66ddae8df44306f9bb9de39e50e32`. Le propriétaire a fusionné le 18/12 la n°119 (continuité), la n°120 (C11), la n°122 (AC1-18), la n°121 (code de l'ADR 0047) et la n°123 (séances simulées dans /lab, 16:24 UTC). CI de `main` verte. Aucune PR ouverte au relevé de 20:55 UTC. Tête Alembic : 0016 |
+| Décisions du 18/12 à 16:52 | **0048-FIN** OUI : les entrées restent bloquées tant que l'issue reste inconnue ; la mise en quarantaine d'un compte définitivement ambigu viendra par un texte distinct. **0048-T** OUI : tolérance d'avance du poste de 5 minutes pour un constat signé. **Q3-LECTURE** : pris acte ; avant le journal complet 1.7.3, l'absence de `exits_due` donne `READ_FAILED`. **MANDAT-EXPIRÉ** OUI : les positions existantes sont comptées sur le dernier mandat signé, même expiré, sans nouvelle entrée. **UI-SECRET** : décidé au besoin, selon la procédure de démarrage de l'interface ; rien n'est recréé sans nécessité. Le terminal A et les comptes existants sont employés tels quels. Toutes les protections restent : budget API 0 USD, réel verrouillé, aucune transaction XM, aucune migration persistante, aucun nouvel accès au coffre, aucune compilation ni aucun chargement MQL5 |
+| N2, instance vierge | Séances a à d perdues, aucune authentifiée. **Séance e (18/12, 20:26 à 20:42 UTC) : conforme.** La case « Disable automatic trading via external Python API » est la clé `Api` de la section `[Experts]` de `Config\common.ini` (0 décochée, 1 cochée). L'état `Api=1` avec `Enabled=0` s'obtient en changeant une seule ligne et tient à la relance (case cochée et grisée). Instance isolée du réseau, exécutable inchangé. Faits consignés dans `docs/runbook/xm-facts.md` |
+| Terminal A | Relu le 18/12 à 21:00 UTC, fermé, en lecture seule : aucune écriture depuis le 17/12 à 11:32 UTC ; `[Experts]` porte une seule ligne `Api=0` (protection Python inactive). Étape 0 nécessaire : modification hors ligne de cette seule ligne, A fermé, par le propriétaire, avec sauvegarde hors dépôt et essai de restauration. La commande a été essayée sur fichiers fictifs (20 cas) et sur une copie du fichier de l'instance vierge, qui porte déjà `Api=1` : elle s'arrête sans rien écrire |
+| D11, observation du compte A | **Aucune lecture XM réussie à ce jour.** Fiche v3.2-r1 au SHA `d3e053c` du lanceur rédigée ; elle attend une décision du propriétaire sur le dossier AppData qu'une instance portable crée. Ordre : étape 0, constat du propriétaire A connecté (case Python cochée même grisée, Algo Trading désactivé, barre d'état connectée, compte de démo), puis D11, une seule fois, par le propriétaire. Lecture en quatre niveaux distincts : JSON valide, `attached`, `account_checked`, `balance_read` (montant jamais lu ni persisté). Seul « observé » avec les trois booléens vrais est une lecture complète ; sinon « lecture partielle, niveau atteint : … » |
+| Protections transactionnelles | Sur `main` : C9, **C11**, **AC1-18**. En local, à publier dans l'ordre : règle 173-Q3 ; fermeture répétée et sa démonstration (FakeBroker : comptes en couverture, en compensation, en mode inattendu, fermeture précédente d'issue inconnue) ; levée du verrou R7 ; journal durable 1.7.3 S1–S3, S2 corrigée (deux lectures distinctes à au moins 10 s d'intervalle avant de conclure qu'une position a disparu) ; échéance du bail, plan v2 (reprise contrôlée : aucune reprise à chaud automatique, aucun envoi avant l'exclusion prouvée de l'ancien processus et une réconciliation complète ; un échec efface la preuve du bail) ; ADR 0048 v1.2, texte puis code ; MANDAT-EXPIRÉ. Tous sur `main` avant la qualification transactionnelle, avec S4 et S5 après D11 |
+| Laboratoire | Code de l'ADR 0047 sur `main` (n°121). Levée du verrou R7 : PR distincte, tests d'abord (ADR 0047 § 5). La garde du lot reste une garde applicative, jamais une contrainte d'intégrité de la base |
+| Interface | Séances simulées dans /lab sur `main` (n°123). Seconde PR : « aucune donnée XM », fraîcheur par séance (l'heure de clôture d'un trade simulé s'affiche comme « heure simulée » ; l'écran dit « fraîcheur du rapport inconnue »), procédure de démarrage (base, API, interface ; l'API lit le coffre : geste du propriétaire), scénario de démonstration écran par écran. Objectif indicatif : samedi 19 décembre |
+| Gardien MQL5, calendrier | Inchangés : revue de la variante S et page de compilation écrite seulement ; producteur du calendrier et amendement de l'ADR 0046 à publier. Aucune compilation, aucun auto-test, aucun chargement |
+| Sauvegarde D2 | Inchangée : chaque chantier commite avant le geste du propriétaire ; moratoire sur les worktrees jusqu'à son accord écrit |
+| Budget d'exécution API | 0 USD. Réel verrouillé (ADR 0006). Aucun ordre, aucun `order_check` |
+
+### Anomalies ouvertes (18/12, 21:10)
+
+- **Protection Python de A** : `Api=0` ; étape 0 de la fiche v3.2-r1.
+- **H-XM-PYTHON-API-KEY** : que `Api=1` tienne sur A connecté et que le terminal le rende à Python : constat du
+  propriétaire, puis D11.
+- **-10005** au rattachement : ouvert ; D11 sera le premier essai avec un terminal connecté.
+- **Dossier AppData créé en mode portable** : décision du propriétaire attendue.
+- Protections transactionnelles ci-dessus pas encore toutes sur `main` : tout ordre XM reste bloqué.
+- **Audit des émissions réussies** et **chaîne de signature de production** dans la recette : à faire.
+- **Calendrier** : aucune liste réelle. **Terminal R** non installé ; `config/demo/accounts.yaml` à créer par le
+  propriétaire avant D11.
+
+## Mise à jour du 2026-12-18 à 12:30 UTC (`main` = `5e61c54`)
 
 | Élément | État |
 | --- | --- |

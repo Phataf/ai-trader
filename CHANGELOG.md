@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-18, continuité
+
+- Documentation : état au 18/12 à 21:10 UTC (`main` = `1ad1c4b`), décisions du propriétaire du 18/12 à 16:52 UTC,
+  résultat de la séance N2-e. Faits établis sur une instance MT5 portable vierge dans `docs/runbook/xm-facts.md` (clé
+  `Api` de `[Experts]`, dossier AppData en mode portable, isolation réseau, arrêt des blocs PowerShell) et hypothèse
+  nommée H-XM-PYTHON-API-KEY. Aucun code, aucun contrat, aucune migration.
+
 ## [Non publié] — 2026-12-18, validation v2 du laboratoire
 
 - Validation v2, incrément A (PR n°111) : en version 2, une exploration `MARKET` de `trend-breakout` ou
