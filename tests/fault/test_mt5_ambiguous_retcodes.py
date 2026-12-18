@@ -32,6 +32,7 @@ from tests.fake_broker_support import (
     market,
     quote,
 )
+from tests.modification_support import no_previous_modification
 from tests.mt5_support import make_adapter
 from traderia.core.contracts.enums import CommandStatus, Side
 from traderia.core.ports import (
@@ -94,6 +95,7 @@ def dispatcher(world: World, doubts: Callable[[str], tuple[str, ...]] | None = N
         stop_move_unknown=world.stop_move_unknown,
         stop_state=world.stop_state,
         clock=world.clock,
+        modifications=no_previous_modification(),
     )
 
 

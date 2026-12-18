@@ -16,6 +16,7 @@ import pytest
 
 from tests.dispatch_support import Answer, CrashError, World
 from tests.factories import HMAC_KEY, HMAC_KEY_ID, NOW, management
+from tests.modification_support import no_previous_modification
 from traderia.control.exits import CommandReading, ExitDuty, ExitStep, IssuedExit, PositionsReading, next_step
 from traderia.control.keys import HmacKeyRing
 from traderia.core.contracts.enums import CommandStatus, ManagementAction, ManagementReason
@@ -109,6 +110,7 @@ class Desk:
             stop_move_unknown=world.stop_move_unknown,
             stop_state=world.stop_state,
             clock=self.clock,
+            modifications=no_previous_modification(),
         )
         try:
             worker.dispatch(world.command)

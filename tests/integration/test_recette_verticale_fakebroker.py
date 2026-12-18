@@ -54,6 +54,7 @@ from fastapi.testclient import TestClient
 from tests.control_path_support import COMMISSION, OPENED, PREPARATION, PathSettings, path_mandate
 from tests.factories import HMAC_KEY_ID, management
 from tests.fake_broker_support import LOGIN, PASSWORD, SERVER, START, account, fx_symbol
+from tests.modification_support import no_previous_modification
 from tests.pg_support import PgTestDatabase
 from tests.unit.test_risk_rules import event
 from tests.unit.test_strategies_acceptance_path import EURUSD, SIM, R, RecettePath, View, book_of
@@ -251,6 +252,7 @@ class Recette(RecettePath):
             stop_move_unknown=self.outstanding.stop_move_unknown,
             stop_state=lambda ref: KillSwitchState(level=KillSwitchLevel.NONE, since=OPENED),
             clock=self.clock,
+            modifications=no_previous_modification(),
         )
 
     def _managing(self, held: Any, **over: Any) -> ManagementCommand:
