@@ -1,10 +1,44 @@
 # Prochaines étapes
 
-**Mis à jour le 2026-12-18 vers 12:30 UTC** (`main` = `5e61c54`). À lire après `docs/PROGRESS.md`. La version du
+**Mis à jour le 2026-12-18 vers 21:10 UTC** (`main` = `1ad1c4b`). À lire après `docs/PROGRESS.md`. La version du
 2026-12-08 (procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la
 procédure du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
 
-## Mise à jour du 2026-12-18 à 12:30 UTC (`main` = `5e61c54`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-18 à 21:10 UTC (`main` = `1ad1c4b`) — prime sur les sections suivantes
+
+Les n°119 à n°123 sont fusionnées ; aucune PR n'est ouverte au relevé de 20:55 UTC. Décisions du propriétaire du 18/12 à
+16:52 UTC et résultat de N2-e : voir `docs/PROGRESS.md`. Priorité : étape 0 sur A, constat, puis D11 et sa lecture en
+quatre niveaux. Chaque publication part sur signal de la coordination, au plus deux PR ouvertes par chantier ; le
+propriétaire seul fusionne. Avancement en Conçu / Développé / Intégré / Qualifié / Opérationnel.
+
+| Priorité | Action | Qui | État |
+| --- | --- | --- | --- |
+| P0 | Décision sur le dossier AppData créé en mode portable | le propriétaire | Attendue avant la remise de la fiche v3.2-r1 |
+| P0 | Fiche D11 v3.2-r1 | la coordination | Rédigée. Remise après cette décision ; le propriétaire confirme ensuite par écrit le SHA `d3e053c` et la v3.2-r1 |
+| P0 | Étape 0, constat, D11 | le propriétaire seul ; les trois peuvent se suivre dans une même séance | Étape 0 seulement si une relecture de A fermé montre une seule ligne `Api=0` (cas du 18/12 à 21:00). `config/demo/accounts.yaml` créé par le propriétaire (entrée unique `xm-demo-a`, sans mot de passe), jamais lu par une session. D4-bis 60 s, délai 120 s, aucune relance, aucun changement de version ni de levier, aucun ordre, aucun `order_check`, aucun accès au coffre. Après D11, A fermé : relecture de `[Experts]` en lecture seule |
+| P1 | Continuité | la coordination | PR de documentation seule |
+| P1 | Règle 173-Q3 | chantier 1 | Fusion de `main`, suite sous jeton au SHA final |
+| P1 | Fermeture répétée et sa démonstration | chantier 1 | Exposition jamais accrue, jamais de position opposée, aucune seconde fermeture aveugle tant que la première est `UNKNOWN`, entrées refusées et alerte en mode de compte inattendu ; puis qualification de H-XM-CLOSE-BY-TICKET en démo |
+| P1 | Levée du verrou R7 | chantier 2 | PR distincte, tests d'abord (ADR 0047 § 5) |
+| P1 | Seconde PR de l'interface | chantier 4 | « heure simulée » et « fraîcheur du rapport inconnue » dans /lab ; procédure de démarrage essayée dans l'ordre ; scénario écran par écran. Objectif indicatif : 19/12 |
+| P1 | Journal 1.7.3 S1–S3, S2 corrigée | chantier 1 | Après la fusion de 173-Q3. S4 et S5 après D11 et un accord distinct ; aucun fichier ni numéro de migration avant |
+| P1 | Échéance du bail, plan v2 | chantier 1 | Reprise contrôlée ; un échec efface la preuve du bail ; test d'un ancien processus suspendu puis réveillé ; délai des sorties et alertes écrits dans le plan |
+| P1 | ADR 0048 v1.2, puis son code ; MANDAT-EXPIRÉ | chantier 1 | Texte d'abord (fusion = adoption), puis code, tests d'abord |
+| P2 | File locale du laboratoire | chantier 2 | La branche qui porte une migration attend D11 |
+| P2 | Calendrier ; gardien S | chantiers 5 et 6 | À leur retour : producteur et amendement de l'ADR 0046 ; revue du gardien S et page de compilation écrite seulement |
+| P2 | Après D11 | chantier 1 | Publication du lanceur à paliers |
+| P2 | Sauvegarde D2 | le propriétaire | Inchangé ; le moratoire ne se lève que sur son accord écrit |
+
+### Points d'arrêt (18/12, 21:10)
+
+- Étape 0, constat et D11 : le propriétaire seul. Une seule exécution de D11, aucune relance.
+- Constat incomplet, A connecté : A quitté, sauvegarde remise et vérifiée par son empreinte, rapport. Jamais d'Algo
+  Trading activé sur A.
+- Après `ATTACH_FAILED` : grille v3, aucune relance, aucune proposition avant examen.
+- Toute migration, tout changement de version, tout chargement MQL5, tout nouvel accès au coffre, toute transaction XM.
+- Toute divergence d'une valeur attendue se signale ; elle ne se corrige jamais pour passer un refus.
+
+## Mise à jour du 2026-12-18 à 12:30 UTC (`main` = `5e61c54`)
 
 Les n°114 à n°118 sont fusionnées ; aucune PR n'est ouverte au relevé de 12:07 UTC. Décisions du propriétaire du 18/12 à
 11:40 UTC : 173-Q3 et 173-Q2/Q4 OUI, 173-COUPURE reportée (voir `docs/PROGRESS.md`). Priorité : N2, puis D11 et sa
