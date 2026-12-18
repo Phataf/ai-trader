@@ -11,8 +11,8 @@ soutient rien, et un nombre de trades insuffisant reste ``INCONCLUSIVE`` (règle
 - **R5** (les deux) : test principal refait avec des blocs de ``r5_block_length`` trades ; rejet si sa valeur p
   dépasse l'alpha gelé.
 - **R6** (les deux) : part des trades venant d'une seule fenêtre de test ; rejet au-dessus de ``r6_window_share_max``.
-- **R7** (les deux) : paramètres du témoin écrits dans la spécification avant l'essai ; rejet s'ils manquent ou
-  diffèrent de ceux employés.
+- **R7** (les deux) : paramètres du témoin écrits dans la spécification avant l'essai (``declaration.py``) ; rejet
+  s'ils manquent, sont illisibles ou diffèrent de ceux employés.
 - **R8** (les deux) : R net moyen de la finaliste sur le segment scellé ; rejet s'il est au plus nul.
 
 Les trades sont dans l'ordre de clôture ; les blocs se comptent en trades, jamais en jours calendaires.
@@ -171,7 +171,9 @@ def _r6(trades: Sequence[ClosedTrade], limits: RejectionThresholds) -> Criterion
     return Criterion("R6", True, share > threshold, share, threshold, f"fenêtre {window} : {share:.1%} des trades")
 
 
-def _r7(declared: Mapping[str, str] | None, used: Mapping[str, str]) -> Criterion:
+def _r7(declared: Mapping[str, str] | None, used: Mapping[str, str], problem: str | None) -> Criterion:
+    if problem is not None:
+        return Criterion("R7", True, True, None, None, f"déclaration du témoin illisible : {problem}")
     if declared is None:
         return Criterion("R7", True, True, None, None, "paramètres du témoin absents de la spécification")
     if dict(declared) != dict(used):
@@ -199,8 +201,10 @@ def rejection_criteria(
     sealed_mean: float | None,
     bound: BoundThresholds,
     seed: int,
+    witness_problem: str | None = None,
 ) -> RejectionReport:
-    """Les huit critères, dans l'ordre ; un critère hors de sa famille est consigné comme non applicable."""
+    """Les huit critères, dans l'ordre ; un critère hors de sa famille est consigné comme non applicable.
+    ``witness_problem`` : raison pour laquelle la déclaration du témoin n'a pas pu être lue (R7 rejette alors)."""
     limits, frozen = bound.thresholds.rejection, bound.thresholds.frozen
     if limits is None or frozen is None:
         raise ValidationRuleError(f"critères R1 à R8 : version 2 des seuils (version {bound.version})")
@@ -221,7 +225,7 @@ def rejection_criteria(
         _r4(trades, limits),
         _r5(trades, bound, frozen, seed),
         _r6(trades, limits),
-        _r7(witness_declared, witness_used),
+        _r7(witness_declared, witness_used, witness_problem),
         _r8(sealed_mean),
     )
     return RejectionReport(family=chosen, criteria=criteria)

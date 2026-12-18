@@ -153,6 +153,60 @@ seuils gelés ont des bornes dans le type (une version qui les baisse est illisi
   familles, gelées avant, avec Holm ; 30 trades au moins par finaliste, `INCONCLUSIVE` en dessous (valeur p comptée à
   1, jamais retirée) ; R net moyen au plus nul : rejet R8 (`confirm_sealed_session`).
 - **Critères R1 à R8**, qui ne peuvent que rejeter (`rejection_criteria`, `rejection.py`).
+- **Branchement de R1 à R7 dans la décision** (`decide(..., rejection=...)`) : pour une affirmation `MARKET`
+  d'exploration jugée en version 2, après le test principal corrigé (s'il échoue, `NOT_SUPPORTED` comme avant) :
+  - un critère qui rejette donne `NOT_SUPPORTED`, avec ses raisons `R… : …`, avant les refus de marché ;
+  - un rapport absent donne `INCONCLUSIVE` (« critères de rejet R1 à R7 absents ») ;
+  - une stratégie hors de `trend-breakout` et `mean-reversion` donne `INCONCLUSIVE` (« aucun critère de rejet
+    préenregistré ») : le protocole ne définit ses critères que pour ces deux familles ;
+  - une confirmation sans verdict de la séance scellée reste `INCONCLUSIVE` (« R8 : verdict de la séance scellée
+    absent ») ;
+  - les huit critères (code, applicable, rejet, valeur, seuil, raison) sont consignés dans les métriques
+    (`rejection_criteria`). Un rapport donné sous la version 1 est refusé ; la version 1 ne change pas.
+  - Portée : les affirmations `MARKET` seulement, comme les refus de marché. Une affirmation `TECHNICAL` ou
+    `SYNTHETIC` se juge comme avant : elle ne sert jamais de preuve à une affirmation `MARKET`, à un changement de
+    statut de stratégie ni à un certificat (`core/contracts/lab.py`, règle du registre).
+- **Séance du segment scellé** (`run_sealed_session`, `backtest/sealed.py`) :
+  - admission de chaque finaliste **avant toute lecture** : la décision d'exploration qu'elle cite est un résultat de
+    décision `SUPPORTED` (Q3), d'une affirmation `MARKET`, pour la même stratégie (identifiant et version) ; une seule
+    finaliste par famille (`strategy_id`) ; une seule graine de séance, préenregistrée par chaque finaliste
+    (`ExperimentSpec.seed`), pour que la valeur p de la décision soit celle du résultat d'exécution qu'elle cite ;
+  - une lecture `CONFIRMATION` par finaliste, toutes exposées sous un même lot (`DataExposure.batch_id`, attribué par
+    la séance seule ; jamais hors d'une confirmation) : une seconde séance sur le même segment est refusée par le
+    registre ;
+  - puis `confirm_sealed_session` (Holm sur la séance, 30 trades au moins, R8) et une décision par finaliste ;
+    consigner ces décisions (`decision_result`) appartient à l'appelant ;
+  - **limite connue** : le registre (mémoire et PostgreSQL, migration 0002) dispense de conflit les expositions d'un
+    même lot, mais ne refuse pas une exposition ultérieure qui réutiliserait un lot existant. `run_sealed_session`
+    attribue toujours un lot neuf (`uuid7`) ; un appelant qui construirait ses demandes à la main pourrait rouvrir le
+    segment sous un ancien lot. Durcir cette règle dans PostgreSQL demanderait une migration, donc un accord distinct
+    du propriétaire.
+- **Décision de confirmation** (`decide(..., sealed=verdict)`), affirmation `MARKET` en version 2 seulement : le
+  verdict de la séance remplace la correction de la famille d'exploration (valeur p, valeur p de Holm, taille de la
+  séance, R8), consigné dans les métriques (`sealed_verdict`). **Tant que la déclaration du témoin (R7) n'a pas de
+  forme structurée adoptée** (texte du propriétaire du 2026-12-17 à 23:51, ADR 0047 proposée), la confirmation reste
+  `INCONCLUSIVE` (« R7 : déclaration du témoin non structurée »), quel que soit le verdict : aucune décision scellée ne
+  repose sur la ligne de texte. Un verdict donné hors d'une confirmation `MARKET` en version 2, ou d'une autre
+  expérience, est refusé.
+- **Rapport du walk-forward** (`rejection_report`, `backtest/walkforward.py`) : les trades du test principal
+  (`WalkForwardReport.closed_trades`, avec le sens et la sortie au stop), les années civiles UTC de la région de
+  développement comme sous-périodes (R2), la graine de la spécification (R5) et le témoin (R7).
+- **Déclaration du témoin (R7), solution intérimaire** (`validation/declaration.py`) : `ExperimentSpec` est un
+  contrat figé (ADR 0035) sans champ pour le témoin. Sa déclaration est une ligne unique de `failure_criteria`, champ
+  scellé par `spec_sha256` à l'enregistrement :
+
+  ```text
+  R7 témoin : {"lookback": 20, "probability": "0.05", "stop_ranges": "2", "target_ranges": "2", "timeframe": "M15"}
+  ```
+
+  Format fermé : une seule ligne contient « R7 témoin », et elle commence exactement par `R7 témoin : ` ; le reste est
+  un objet JSON strict, sans clé en double, inconnue ou manquante ; `lookback` entier d'au moins 1 ; `probability`
+  (au plus 1), `stop_ranges` et `target_ranges` en texte décimal simple strictement positif (`target_ranges` peut
+  valoir `null`) ; `timeframe` une unité connue. Ligne absente : R7 rejette (« paramètres du témoin absents ») ;
+  illisible : R7 rejette avec sa raison. Le témoin employé se construit depuis la déclaration
+  (`random_witness_factory`) ; R7 compare sa configuration à celle qui est déclarée. La forme structurée (champ
+  typé `ExperimentSpec.random_witness`) est proposée par l'ADR 0047 ; elle demande une montée de version du contrat,
+  l'export des schémas et la décision du propriétaire.
 - Bootstrap, surapprentissage et walk-forward identiques à la version 1. L'empreinte d'une version ignore les champs
   absents : celle de la version 1 est inchangée.
 

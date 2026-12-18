@@ -106,6 +106,9 @@ class BacktestRequest:
     xm_measurement_absences: Mapping[str, NoXmMeasurement] = field(default_factory=dict)
     """Déclaration explicite et vérifiable qu'aucune mesure n'existe ; sur historique XM avec une valeur d'exécution
     déclarée, l'une des deux est exigée (le silence est refusé) et le résultat est alors ``UNVERIFIED``."""
+    session_id: UUID | None = None
+    """Séance du segment scellé (``run_sealed_session``) : les confirmations d'une même séance sont exposées ensemble
+    (``DataExposure.batch_id``). Attribuée par la séance seule ; jamais hors d'une confirmation."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +127,13 @@ def read_window(spec: ExperimentSpec, phase: Phase) -> tuple[datetime, datetime]
     return spec.split.start, spec.split.validation_end
 
 
+def _check_phase(request: BacktestRequest) -> None:
+    if request.session_id is not None and request.phase != "CONFIRMATION":
+        raise BacktestError("une séance du segment scellé ne réunit que des confirmations")
+    if (request.spec.purpose == "CONFIRMATORY") != (request.phase == "CONFIRMATION"):
+        raise BacktestError("une confirmation lit son seul segment scellé ; une exploration ne le lit jamais")
+
+
 def check_request(request: BacktestRequest) -> None:
     """Refuse toute demande qui contournerait le préenregistrement, les provenances ou les phases."""
     spec = request.spec
@@ -135,9 +145,7 @@ def check_request(request: BacktestRequest) -> None:
         raise BacktestError("scénarios de coûts majorés absents de la spécification")
     if spec.cost_assumptions != cost_assumptions_text(request.instruments.values()):
         raise BacktestError("paramètres d'instrument différents de ceux de la spécification (cost_assumptions)")
-    expected = "CONFIRMATORY" if request.phase == "CONFIRMATION" else None
-    if (spec.purpose == "CONFIRMATORY") != (expected is not None):
-        raise BacktestError("une confirmation lit son seul segment scellé ; une exploration ne le lit jamais")
+    _check_phase(request)
     ref = request.strategy_factory(spec.seed).ref
     if (ref.strategy_id, ref.strategy_version) != (spec.strategy_id, spec.strategy_version):
         raise BacktestError("la stratégie exécutée n'est pas celle de la spécification")
@@ -330,6 +338,7 @@ def run_backtest_experiment(
         claim=spec.claim,
         experiment_id=spec.experiment_id,
         run_id=run.run_id,
+        batch_id=request.session_id,
         datasets=opened.datasets,
         instruments=opened.instruments,
         start=start,
