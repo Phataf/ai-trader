@@ -7,7 +7,14 @@
  * not declare itself read-only, has an unknown version, or carries a real-account provenance (`XM_REAL`): the real
  * mode stays locked (ADR 0006) and the interface does not display it.
  */
-import type { AccountsResponse, EnvironmentResponse, IntegrityResponse, ServicesResponse } from "./generated";
+import type {
+  AccountsResponse,
+  EnvironmentResponse,
+  IntegrityResponse,
+  MandatesResponse,
+  RiskResponse,
+  ServicesResponse,
+} from "./generated";
 
 export const API_PREFIX = "/api/v1";
 const TIMEOUT_MS = 8_000;
@@ -97,4 +104,6 @@ export const api = {
   services: (f?: typeof fetch) => getJson<ServicesResponse>("services", f),
   integrity: (f?: typeof fetch) => getJson<IntegrityResponse>("integrity", f),
   accounts: (f?: typeof fetch) => getJson<AccountsResponse>("accounts", f),
+  mandates: (f?: typeof fetch) => getJson<MandatesResponse>("mandates", f),
+  risk: (f?: typeof fetch) => getJson<RiskResponse>("risk", f),
 };
