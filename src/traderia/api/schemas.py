@@ -215,6 +215,99 @@ class AccountsResponse(ApiModel):
     accounts: tuple[AccountView, ...]
 
 
+# --- séances simulées (consultation d'un répertoire fixé par la configuration) ------------------------------------
+
+SessionFileText = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,122}\.json$", max_length=128)]
+RText = Annotated[str, Field(pattern=r"^-?\d{1,6}\.\d{2}$", max_length=12)]
+StrategyText = Annotated[str, Field(min_length=2, max_length=64, pattern=r"^[a-z0-9][a-z0-9_.\-]+$")]
+VersionText = Annotated[str, Field(pattern=r"^[0-9A-Za-z][0-9A-Za-z.+-]{0,31}$")]
+InstrumentText = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._#-]{0,31}$")]
+
+
+class SimulationRefusal(StrEnum):
+    """Raison codée du refus d'un fichier : jamais son contenu ni un chiffre."""
+
+    BAD_NAME = "BAD_NAME"  # nom hors du motif : ni lu ni montré
+    NOT_REGULAR = "NOT_REGULAR"  # dossier ou lien portant un nom de séance
+    TOO_LARGE = "TOO_LARGE"  # au-delà de la taille maximale : non lu
+    UNREADABLE = "UNREADABLE"
+    NOT_UTF8 = "NOT_UTF8"
+    NOT_JSON = "NOT_JSON"
+    NOT_SIMULATED_HEADER = "NOT_SIMULATED_HEADER"  # en-tête différent de « session simulée … »
+    NOT_SIMULATED_ORIGIN = "NOT_SIMULATED_ORIGIN"  # provenance autre que SIMULATED
+    INVALID = "INVALID"  # champ manquant, inconnu ou incohérent
+    INCONSISTENT = "INCONSISTENT"  # le compte rendu réécrit diffère du fichier : un chiffre a été changé
+
+
+class StrategyRefView(ApiModel):
+    strategy_id: StrategyText
+    version: VersionText
+
+
+class RuleCountView(ApiModel):
+    rule: StrategyText
+    count: Annotated[int, Field(gt=0)]
+
+
+class SimulatedTradeView(ApiModel):
+    """Un trade fermé d'une séance simulée, en R : aucun prix, aucun volume, aucun montant."""
+
+    strategy_id: StrategyText
+    side: Literal["BUY", "SELL"]
+    opened_at: datetime
+    closed_at: datetime
+    exit_reason: Literal["STOP", "TARGET"]
+    r_multiple: RText
+
+
+class SimulatedSessionView(ApiModel):
+    """Une séance simulée revalidée : en-tête « session simulée », provenance ``SIMULATED``, en R seulement."""
+
+    file: SessionFileText
+    header: Annotated[str, Field(max_length=200)]
+    data_origin: Literal["SIMULATED"]
+    seed: Annotated[int, Field(ge=0)]
+    symbol: InstrumentText
+    timeframe: Literal["M1", "M5", "M15", "H1", "D1"]
+    bar_count: Annotated[int, Field(gt=0)]
+    strategies: tuple[StrategyRefView, ...]
+    intents: Annotated[int, Field(ge=0)]
+    signed: Annotated[int, Field(ge=0)]
+    sent: Annotated[int, Field(ge=0)]
+    refusals: tuple[RuleCountView, ...]
+    trades: tuple[SimulatedTradeView, ...]
+    trade_count: Annotated[int, Field(ge=0)]
+    total_r: RText
+    max_drawdown_r: RText
+    open_positions: Annotated[int, Field(ge=0)]
+    limits: tuple[Annotated[str, Field(max_length=200)], ...]
+
+
+class RefusedFileView(ApiModel):
+    """Un fichier refusé : son nom (absent s'il est hors du motif) et un code, jamais un chiffre."""
+
+    file: SessionFileText | None
+    reason: SimulationRefusal
+
+
+class SimulationsResponse(ApiModel):
+    """Séances simulées lues dans le répertoire fixé par ``config/ui/simulations.yaml``, jamais une mesure XM.
+
+    ``NOT_DEPLOYED`` : aucun répertoire configuré ou répertoire absent, donc aucune séance. ``unread_files`` : fichiers
+    au-delà du nombre maximal, dits et jamais tronqués en silence ; ``ignored_entries`` : autres entrées, non lues.
+    """
+
+    meta: ResponseMeta
+    availability: Availability
+    source: Source
+    max_files: Annotated[int, Field(ge=0)]
+    max_file_bytes: Annotated[int, Field(ge=0)]
+    sessions: tuple[SimulatedSessionView, ...]
+    refused: tuple[RefusedFileView, ...]
+    unread_files: Annotated[int, Field(ge=0)]
+    ignored_entries: Annotated[int, Field(ge=0)]
+
+
 class ErrorResponse(ApiModel):
     """Réponse d'erreur : un code fixe, jamais le texte d'une exception."""
 
@@ -226,6 +319,7 @@ RESPONSE_MODELS: tuple[type[ApiModel], ...] = (
     ServicesResponse,
     IntegrityResponse,
     AccountsResponse,
+    SimulationsResponse,
     ErrorResponse,
 )
 
@@ -245,10 +339,17 @@ __all__ = [
     "KillSwitchView",
     "QueueView",
     "QueuesView",
+    "RefusedFileView",
     "ReportedStatus",
     "ResponseMeta",
+    "RuleCountView",
     "ServerClockView",
     "ServiceView",
     "ServicesResponse",
+    "SimulatedSessionView",
+    "SimulatedTradeView",
+    "SimulationRefusal",
+    "SimulationsResponse",
     "Source",
+    "StrategyRefView",
 ]

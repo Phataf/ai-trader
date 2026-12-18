@@ -204,7 +204,7 @@ export function collectIssues(
   return out.sort((x, y) => TONE_RANK[x.tone] - TONE_RANK[y.tone]);
 }
 
-function SourceLine({ source, readAt }: { source: Source; readAt?: string | null }) {
+export function SourceLine({ source, readAt }: { source: Source; readAt?: string | null }) {
   const { m } = useI18n();
   return (
     <p className={s.note}>
@@ -230,7 +230,7 @@ interface Fold<T> {
  * A block fed by one API read: failure replaces the whole content, never with an earlier value. `quiet` drops the
  * repeated explanation when the page-level banner already gives it; the section keeps its own unavailable state.
  */
-function ApiPanel<T extends { meta: { generated_at: string } }>({
+export function ApiPanel<T extends { meta: { generated_at: string } }>({
   title,
   query,
   origin,
@@ -569,6 +569,7 @@ function AccountCard({ account }: { account: AccountView }) {
         {snap.source.data_origin ? <OriginBadge origin={snap.source.data_origin} /> : null}
         <AvailabilityTag availability={snap.availability} />
       </header>
+      {snap.availability === "NOT_DEPLOYED" ? <p className={s.note}>{m.health.noSnapshot}</p> : null}
       <KeyValues
         items={[
           {

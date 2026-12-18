@@ -17,3 +17,5 @@ export const useApiIntegrity = () =>
   useQuery({ queryKey: ["api", "integrity"], queryFn: () => api.integrity(), ...options });
 export const useApiAccounts = () =>
   useQuery({ queryKey: ["api", "accounts"], queryFn: () => api.accounts(), ...options });
+export const useApiSimulations = () =>
+  useQuery({ queryKey: ["api", "simulations"], queryFn: () => api.simulations(), ...options });
