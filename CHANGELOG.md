@@ -14,6 +14,12 @@
   stratégie ancrée sur l'exécution reste inchangée : elle refuse toujours une cotation antérieure à la clôture. Une
   limite est écrite pour l'appelant en direct : décider au premier tick reçu à la clôture ou après, en attendant au plus
   `quote_max_age_seconds`. Empreinte de code des stratégies modifiée (docstring de `MarketReader.quote`).
+- `mean-reversion` : stop compté depuis la cotation exécutable lue à la décision (demande pour un achat, offre pour une
+  vente), et non plus depuis la clôture ; objectif inchangé, à la moyenne lue à la décision, porté comme niveau absolu
+  (`Proposal.target_price`). Aucune entrée sans cotation à jour, ni si la cotation a déjà atteint la moyenne.
+  Composant `deviation-stop` en `1.1.0`, `mean-target` inchangé. Les sorties à −1,32 R attribuées dans la PR n°95 au
+  biais d'ancrage viennent en fait du glissement au stop de la séance simulée (ticks espacés de 5 minutes). Aucun
+  contrôle modifié.
 
 ## [Non publié] — 2026-12-15, prompt V20-r1
 
