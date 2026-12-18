@@ -761,7 +761,12 @@ async function operationalLab(page, where, live) {
     if (!sessions.innerText.includes("seance-exemple.json")) return "séance validée absente";
     if (!/[+]1,00[ ]R/.test(sessions.innerText.replace(/[\u00a0\u202f]/g, " "))) return "total en R absent";
     if (!sessions.innerText.includes("Dernière clôture")) return "colonne « Dernière clôture » absente";
-    if (!sessions.querySelector('time[datetime="2026-12-08T07:30:00Z"]')) return "heure de la dernière clôture absente";
+    // The stub shifts every instant by the same amount: in the sample, the latest close is 30 min after generated_at.
+    const row = [...sessions.querySelectorAll("tr")].find((r) => r.innerText.includes("seance-exemple.json"));
+    const close = row?.querySelector("td:last-child time");
+    if (!close || !close.parentElement.innerText.includes("UTC")) return "heure de la dernière clôture absente";
+    const reads = [...sessions.querySelectorAll("time")].filter((x) => !row.contains(x)).map((x) => Date.parse(x.dateTime));
+    if (!reads.some((at) => Date.parse(close.dateTime) - at === 30 * 60 * 1000)) return "dernière clôture : pas la plus tardive";
     const refused = [...sessions.querySelectorAll("table")].find((x) => x.innerText.includes("copie-modifiee.json"));
     if (!refused) return "fichier refusé absent";
     if (/[0-9]/.test(refused.innerText.replace("copie-modifiee.json", ""))) return "chiffre dans un refus";
