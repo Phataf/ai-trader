@@ -47,7 +47,8 @@ class ProviderResult:
     finish_reason: str = ""
     provider_model_id: str | None = None
     tool_calls: tuple[ToolCall, ...] = ()
-    provider_request_id: str | None = None  # identifiant rendu par le fournisseur, pour la réconciliation
+    # identifiant rendu par le fournisseur, pour la réconciliation ; jamais montré par repr
+    provider_request_id: str | None = field(default=None, repr=False)
 
 
 class ProviderError(Exception):
@@ -119,7 +120,9 @@ class ProviderFailureError(ProviderError):
 class ProviderRefusalError(ProviderError):
     """Refus de sécurité du modèle rendu comme réponse aboutie (Anthropic ``stop_reason = refusal``, OpenAI
     ``message.refusal``, Google ``finishReason`` de sécurité) : la requête a été traitée, la facturation est
-    incertaine ; une nouvelle tentative identique n'a pas de sens, le repli déclaré peut prendre le relais."""
+    incertaine ; une nouvelle tentative identique n'a pas de sens. Pour un modèle distant, la passerelle arrête alors
+    la requête, sans repli : un fournisseur externe ne reçoit jamais deux envois payants pour une même requête. Seul
+    un modèle qui ne fait pas sortir les données du poste laisse le repli déclaré prendre le relais."""
 
     billing = "UNCERTAIN"
     retryable = False
