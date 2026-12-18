@@ -22,8 +22,8 @@ function R({ value, signed = false }: { value: string; signed?: boolean }) {
 }
 
 /**
- * The only date a simulated session carries: its latest close, in UTC. Without a closed trade, says so; never a date
- * taken from the file or the reading.
+ * The only date a simulated session carries: its latest close, in UTC, a simulated time and never the report's
+ * freshness. Without a closed trade, says so; never a date taken from the file or the reading.
  */
 function LastClose({ session }: { session: SimulatedSessionView }) {
   const { m } = useI18n();
@@ -139,7 +139,12 @@ export function LabOperational() {
                   ) : empty ? (
                     <EmptyState title={t.none} />
                   ) : null}
-                  {data.sessions.length > 0 ? <SessionsTable data={data} /> : null}
+                  {data.sessions.length > 0 ? (
+                    <>
+                      <SessionsTable data={data} />
+                      <p className={s.note}>{t.freshnessUnknown}</p>
+                    </>
+                  ) : null}
                   {data.refused.length > 0 ? (
                     <>
                       <h3 className={s.sectionTitle}>{t.refused}</h3>

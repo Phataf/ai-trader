@@ -486,7 +486,9 @@ export const fr = {
     trades: "Trades fermés",
     totalR: "Total",
     drawdownR: "Repli maximal",
-    lastClose: "Dernière clôture",
+    lastClose: "Dernière clôture (heure simulée)",
+    freshnessUnknown:
+      "Fraîcheur du rapport inconnue : un fichier de séance ne porte pas l'heure de sa production ; l'heure de clôture est une heure simulée, jamais une fraîcheur.",
     noClose: "aucun trade fermé",
     reason: "Raison",
     nameHidden: "nom non affiché",
