@@ -760,12 +760,35 @@ async function operationalLab(page, where, live) {
     if (!${live}) return /injoignable/.test(sessions.innerText) && !sessions.querySelector("table") ? "ok" : "séance affichée sans lecture";
     if (!sessions.innerText.includes("seance-exemple.json")) return "séance validée absente";
     if (!/[+]1,00[ ]R/.test(sessions.innerText.replace(/[\u00a0\u202f]/g, " "))) return "total en R absent";
+    if (!sessions.innerText.includes("Dernière clôture")) return "colonne « Dernière clôture » absente";
+    if (!sessions.querySelector('time[datetime="2026-12-08T07:30:00Z"]')) return "heure de la dernière clôture absente";
     const refused = [...sessions.querySelectorAll("table")].find((x) => x.innerText.includes("copie-modifiee.json"));
     if (!refused) return "fichier refusé absent";
     if (/[0-9]/.test(refused.innerText.replace("copie-modifiee.json", ""))) return "chiffre dans un refus";
     return "ok";
   })()`);
   if (state !== "ok") fail(where, state);
+}
+
+const SIMULATED_STAMP = "Capture de référence — API factice SIMULATED — aucune mesure XM";
+
+/**
+ * Reference captures of the operational screens on the stub API (`--captures`), outside the repository. Each image
+ * carries a stamp, so that it can never be read as an XM measure, and its file name starts with `simulated-`.
+ */
+async function referenceShot(page, name) {
+  if (!capturesDir) return;
+  mkdirSync(capturesDir, { recursive: true });
+  await page.eval(`(() => {
+    const stamp = document.createElement("div");
+    stamp.id = "simulated-stamp";
+    stamp.textContent = ${JSON.stringify(SIMULATED_STAMP)};
+    stamp.setAttribute("style", "position:fixed;left:0;right:0;bottom:0;z-index:2147483647;padding:6px 12px;"
+      + "background:#7a1f1f;color:#fff;font:600 13px/1.4 system-ui,sans-serif;text-align:center;");
+    document.body.appendChild(stamp);
+  })()`);
+  await page.screenshot(join(capturesDir, `simulated-${name}.png`), "png");
+  await page.eval(`document.querySelector("#simulated-stamp")?.remove()`);
 }
 
 /** Targeted captures of the operational overview (`--captures`), outside the repository. */
@@ -848,14 +871,21 @@ async function runOperational(page) {
         const where = `opérationnel API factice ${theme} ${vp.width} /`;
         await waitForText(page, /En marche/, where);
         await operationalOverview(page, where);
+        if (
+          vp === DESKTOP &&
+          !(await page.eval(`document.body.innerText.includes("Aucune donnée XM n'est lue pour ce compte.")`))
+        )
+          fail(where, "compte sans relevé sans « aucune donnée XM »");
         await axe(page, `axe ${where}`);
         await shot(page, `op-api-factice-${theme}-${vp.width}`, vp.mobile);
+        await referenceShot(page, `vue-ensemble-${theme}-${vp.width}`);
         await page.goto("/system");
         const system = `opérationnel API factice ${theme} ${vp.width} /system`;
         await waitForText(page, /En marche/, system);
         await operationalSystem(page, system, true);
         await axe(page, `axe ${system}`);
         await overflow(page, system);
+        await referenceShot(page, `system-${theme}-${vp.width}`);
         for (const path of Object.keys(GOVERNANCE)) {
           await page.goto(path);
           const governance = `opérationnel API factice ${theme} ${vp.width} ${path}`;
@@ -863,6 +893,7 @@ async function runOperational(page) {
           await operationalGovernance(page, path, governance, true);
           await axe(page, `axe ${governance}`);
           await overflow(page, governance);
+          await referenceShot(page, `${path.slice(1)}-${theme}-${vp.width}`);
         }
         await page.goto("/lab");
         const lab = `opérationnel API factice ${theme} ${vp.width} /lab`;
@@ -870,6 +901,7 @@ async function runOperational(page) {
         await operationalLab(page, lab, true);
         await axe(page, `axe ${lab}`);
         await overflow(page, lab);
+        await referenceShot(page, `lab-${theme}-${vp.width}`);
       }
     }
     await page.media("dark");
@@ -915,11 +947,14 @@ async function runOperational(page) {
       await waitForText(page, /Non disponible : aucune source opérationnelle/, where);
       if (await page.eval(`/Maquette — données fictives|d-1042/.test(document.body.innerText)`))
         fail(where, "contenu de maquette en mode opérationnel");
+      if (!(await page.eval(`document.body.innerText.includes("Aucune donnée XM n'est lue par cette vue.")`)))
+        fail(where, "« aucune donnée XM » absent");
       await axe(page, `axe ${where}`);
+      if (path === NO_SOURCE_ROUTES[0]) await referenceShot(page, `sans-source-${path.slice(1)}`);
     }
     for (const line of page.console) fail("console opérationnel", line.slice(0, 200));
     notes.push(
-      `opérationnel API factice (SIMULATED) : priorités en tête, aucune commande, axe 2 thèmes × 1440/375, débordement ${WIDTHS.join("/")} px, clavier, /system lu sur /services et /integrity, /mandates et /risk lus sur leurs routes, /lab lu sur /simulations, ${NO_SOURCE_ROUTES.length} vues « non disponible »`,
+      `opérationnel API factice (SIMULATED) : priorités en tête, aucune commande, axe 2 thèmes × 1440/375, débordement ${WIDTHS.join("/")} px, clavier, /system lu sur /services et /integrity, /mandates et /risk lus sur leurs routes, /lab lu sur /simulations, « aucune donnée XM » sur le compte sans relevé et sur ${NO_SOURCE_ROUTES.length} vues « non disponible »${capturesDir ? `, captures de référence SIMULATED dans ${capturesDir}` : ""}`,
     );
   } finally {
     await new Promise((ok) => stub.close(ok));
