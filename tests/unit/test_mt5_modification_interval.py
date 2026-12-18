@@ -24,7 +24,6 @@ from uuid import UUID
 
 import pytest
 import yaml
-from traderia.mt5.modifications import Modifications, modification_interval
 
 from tests.dispatch_support import Answer, World, cancelling, closing, partial_closing
 from tests.factories import NOW, management
@@ -33,6 +32,7 @@ from traderia.core.contracts import KillSwitchState, ManagementCommand, RateLimi
 from traderia.core.contracts.enums import CommandStatus, KillSwitchLevel, ManagementAction
 from traderia.core.ports import BrokerOutcomeUnknownError, BrokerTradeResult, FixedClock, TradeRetcode
 from traderia.mt5.dispatch import Command, Dispatcher
+from traderia.mt5.modifications import Modifications, modification_interval
 
 pytestmark = pytest.mark.unit
 
