@@ -21,11 +21,12 @@ compte : une déclaration ne retire jamais une correspondance. Les données ``SI
 
 La base (déclencheur de la migration 0002) applique les mêmes règles ; des tests de parité le vérifient.
 
-**Lot d'une séance** (``batch_id``, texte du propriétaire du 2026-12-18 à 07:10) : les confirmations d'une séance du
-segment scellé s'exposent ensemble, en un seul appel (``check_session_exposures``) ; un lot est « déjà employé » dès
-qu'une exposition le porte, et toute exposition ultérieure sous ce lot est refusée. Une exposition isolée n'ouvre
-jamais de lot (``check_exposure``). Cette garde vit dans le code des registres ; la base ne l'applique pas encore
-(une écriture SQL directe n'est pas arrêtée) : sa garde viendra avec les migrations, après D11.
+**Lot d'une séance** (``batch_id``, texte du propriétaire du 2026-12-18 à 07:10), **garde applicative** : les
+confirmations d'une séance du segment scellé s'exposent ensemble, en un seul appel (``check_session_exposures``) ; un
+lot est « déjà employé » dès qu'une exposition le porte, et toute exposition ultérieure sous ce lot est refusée. Une
+exposition isolée n'ouvre jamais de lot (``check_exposure``). Cette garde vit dans le code des registres, pas dans la
+base : ni le déclencheur de la migration 0002 ni aucune contrainte ne l'appliquent, et une écriture SQL directe n'est
+pas arrêtée. Son renfort en base demande une migration, après D11, sur demande distincte.
 """
 
 from __future__ import annotations

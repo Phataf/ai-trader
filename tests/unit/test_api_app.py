@@ -30,13 +30,14 @@ from traderia.api.schemas import (
     MandatesResponse,
     RiskResponse,
     ServicesResponse,
+    SimulationsResponse,
 )
 from traderia.observability.logging import configure_logging
 
 pytestmark = pytest.mark.unit
 
 BASE = "http://127.0.0.1:8765"
-ROUTES = ("environment", "services", "integrity", "accounts", "mandates", "risk")
+ROUTES = ("environment", "services", "integrity", "accounts", "mandates", "risk", "simulations")
 FORBIDDEN_TEXT = ("87654321", "Broker-Demo", "hunter2-secret", '"login"', '"server"', '"password"', '"leverage"')
 
 
@@ -214,6 +215,7 @@ def test_no_stale_api_schema_survives() -> None:
         ("accounts", "AccountsResponse"),
         ("mandates", "MandatesResponse"),
         ("risk", "RiskResponse"),
+        ("simulations", "SimulationsResponse"),
     ],
 )
 def test_responses_carry_exactly_the_published_fields(name: str, model: str) -> None:
@@ -235,6 +237,7 @@ def test_ui_stub_sample_matches_the_real_response_models() -> None:
         "accounts": AccountsResponse,
         "mandates": MandatesResponse,
         "risk": RiskResponse,
+        "simulations": SimulationsResponse,
     }
     assert set(sample) - {"_comment"} == set(models)
     for name, model in models.items():

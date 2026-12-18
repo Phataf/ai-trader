@@ -40,8 +40,10 @@ from traderia.api.schemas import (
     ServerClockView,
     ServicesResponse,
     ServiceView,
+    SimulationsResponse,
     Source,
 )
+from traderia.api.simulations import NO_DIRECTORY, SimulationsReader
 from traderia.core.contracts.enums import DataOrigin
 from traderia.core.ports import Clock
 from traderia.core.provenance import EnvironmentKind
@@ -111,11 +113,13 @@ class Assembler:
         clock: Clock,
         declared: Callable[[], DeclaredAccounts],
         freshness: Freshness | None = None,
+        simulations: SimulationsReader | None = None,
     ) -> None:
         self._repo = repository
         self._clock = clock
         self._declared = declared
         self._freshness = freshness or Freshness()
+        self._simulations = simulations
 
     # --- commun -------------------------------------------------------------------------------------------------
 
@@ -265,6 +269,36 @@ class Assembler:
         meta, _ = self._environment()
         chains = attempt("chains", self._repo.chains)
         return risk_response(meta, chains.value or (), chains.availability, self._kill_switch(), meta.generated_at)
+
+    # --- séances simulées ---------------------------------------------------------------------------------------
+
+    def simulations(self) -> SimulationsResponse:
+        meta, _ = self._environment()
+        reader = self._simulations
+        if reader is None:
+            return SimulationsResponse(
+                meta=meta,
+                availability=Availability.NOT_DEPLOYED,
+                source=Source(name=NO_DIRECTORY, data_origin=DataOrigin.SIMULATED),
+                max_files=0,
+                max_file_bytes=0,
+                sessions=(),
+                refused=(),
+                unread_files=0,
+                ignored_entries=0,
+            )
+        read = reader.read()
+        return SimulationsResponse(
+            meta=meta,
+            availability=read.availability,
+            source=Source(name=reader.shown_as, data_origin=DataOrigin.SIMULATED),
+            max_files=reader.policy.max_files,
+            max_file_bytes=reader.policy.max_file_bytes,
+            sessions=read.sessions,
+            refused=read.refused,
+            unread_files=read.unread_files,
+            ignored_entries=read.ignored_entries,
+        )
 
     # --- comptes ------------------------------------------------------------------------------------------------
 
