@@ -14,6 +14,10 @@ fichier ; un rapport JSON sur la sortie standard, sans numéro de compte, serveu
 d'origine. Un échec de ``initialize`` (``ATTACH_FAILED``, ou ``UNEXPECTED_FAILURE`` s'il a levé) porte en plus
 ``attach_error_code`` : le code entier de ``last_error``, lu juste après, ou ``null`` s'il n'a pas pu être lu (D11-e) ;
 ce lanceur ne l'interprète pas.
+
+Chaque rapport, réussite ou refus, porte trois résultats distincts (D11, ``balance_read``) : ``attached``
+(``initialize`` a rendu ``True``), ``account_checked`` (palier compte passé) et ``balance_read`` (solde de ce même
+résultat lu et validé). Des booléens seulement, jamais le montant.
 """
 
 from __future__ import annotations
@@ -36,7 +40,7 @@ from traderia.observability.logging import configure_logging
 
 from .accounts import DemoAccountConfig, load_demo_accounts
 from .host import HostUnreadableError, LocalMachine
-from .observation import OBSERVED_ACCOUNT, Observation, ObservationFacts, ObservationStoppedError
+from .observation import OBSERVED_ACCOUNT, Observation, ObservationFacts, ObservationStoppedError, Progress
 from .official import OfficialModuleUnavailableError, is_official_module, load_official_module
 from .rate_limit import RateLimiter
 
@@ -80,6 +84,14 @@ def _plain(value: object) -> bool | int | str | None:
     return value if isinstance(value, bool | int | str) else None
 
 
+def _progress(progress: Progress) -> Report:
+    return {
+        "attached": progress.attached,
+        "account_checked": progress.account_checked,
+        "balance_read": progress.balance_read,
+    }
+
+
 def _facts(facts: ObservationFacts) -> Report:
     return {
         "result": "observé",
@@ -97,6 +109,7 @@ def _facts(facts: ObservationFacts) -> Report:
 
 def _observe(accounts: Path, compliance: Path) -> tuple[int, Report]:
     origin: str | None = None
+    observation: Observation | None = None
     try:
         config, policy = _configuration(accounts, compliance)
         try:
@@ -117,8 +130,8 @@ def _observe(accounts: Path, compliance: Path) -> tuple[int, Report]:
             report["palier"] = stopped.tier
             if stopped.initialize_failed:  # entier brut ou null ; seule la grille v3 l'interprète (D11-e)
                 report["attach_error_code"] = stopped.attach_error_code
-        return 1, report
-    return 0, _facts(facts)
+        return 1, report | _progress(Progress() if observation is None else observation.progress)
+    return 0, _facts(facts) | _progress(observation.progress)
 
 
 def _clock() -> SystemClock:

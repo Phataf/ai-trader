@@ -35,13 +35,19 @@ message d'origine.
 entier accompagne l'arrêt (``attach_error_code``), ou ``None`` s'il n'a pas pu être lu. Aucune nouvelle tentative. Ce
 module ne l'interprète pas : seule la grille v3 le fait.
 
+Lecture du solde (``balance_read``, D11, arbitrages du 17/12 à 23:51 et du 18/12 à 07:10) : au rattachement, le
+palier compte dit si le solde du résultat d'``account_info`` qu'il vient de valider est un nombre fini, positif ou nul.
+Aucun appel de plus ; ni le montant ni rien qui en dérive ne sort de ce module, qui ne garde que trois booléens
+(``Progress``). Un solde invalide n'arrête rien : ``balance_read`` est faux, et les motifs d'arrêt ne changent pas.
+
 Aucun de ces contrôles ne dit quel mot de passe a servi. Les droits du compte sont rapportés tels quels.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from pathlib import PureWindowsPath
 from types import MappingProxyType
@@ -137,6 +143,24 @@ class ObservationFacts:
     build: object
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Progress:
+    """Ce que le rattachement a obtenu, en trois résultats distincts ; aucun montant."""
+
+    attached: bool = False  # ``initialize`` a rendu ``True``
+    account_checked: bool = False  # palier compte passé : identité, mode, devise, levier, marges
+    balance_read: bool = False  # et le solde de ce même résultat est un nombre fini, positif ou nul
+
+
+def balance_is_valid(raw_account: object) -> bool:
+    """Le solde du résultat d'``account_info`` est-il un nombre (entier ou flottant, jamais un booléen ni un texte),
+    fini, positif ou nul ? Rend un booléen, jamais la valeur."""
+    value = getattr(raw_account, "balance", None)
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    return math.isfinite(value) and value >= 0
+
+
 @dataclass(frozen=True, slots=True)
 class _State:
     history: frozenset[tuple[str, int]] | None  # None : historique non lu (aucune référence demandée)
@@ -228,6 +252,12 @@ class Observation:
         self._attached = False
         self._stopped = False
         self._terminal: ProcessIdentity | None = None  # instance contrôlée avant ``initialize`` (P0-3, V14)
+        self._progress = Progress()  # résultats du rattachement ; ceux des lots ne les changent pas
+
+    @property
+    def progress(self) -> Progress:
+        """Rattachement, compte contrôlé, solde lu et validé : trois booléens, tels qu'obtenus au rattachement."""
+        return self._progress
 
     def open(self) -> ObservationFacts:
         self._require_not_stopped()
@@ -313,6 +343,7 @@ class Observation:
                 stopped = ObservationStoppedError("ATTACH_FAILED", initialize_failed=True, attach_error_code=code)
         if stopped is not None:
             raise stopped  # hors du ``except`` : l'erreur d'origine ne suit pas
+        self._progress = Progress(attached=True)
         state = self._look(history=self._history_baseline)
         self._known = state.history
         self._open = True
@@ -420,6 +451,8 @@ class Observation:
             reasons.append("STOPOUT_MODE_NOT_PERCENT")
         if reasons:
             raise ObservationStoppedError(*reasons)
+        if not self._open:  # au rattachement seulement ; le résultat déjà obtenu, aucun appel de plus
+            self._progress = replace(self._progress, account_checked=True, balance_read=balance_is_valid(raw_account))
         return account
 
     def _commitments_tier(self) -> None:
