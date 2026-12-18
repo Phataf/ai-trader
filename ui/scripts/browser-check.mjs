@@ -760,7 +760,8 @@ async function operationalLab(page, where, live) {
     if (!${live}) return /injoignable/.test(sessions.innerText) && !sessions.querySelector("table") ? "ok" : "séance affichée sans lecture";
     if (!sessions.innerText.includes("seance-exemple.json")) return "séance validée absente";
     if (!/[+]1,00[ ]R/.test(sessions.innerText.replace(/[\u00a0\u202f]/g, " "))) return "total en R absent";
-    if (!sessions.innerText.includes("Dernière clôture")) return "colonne « Dernière clôture » absente";
+    if (!sessions.innerText.includes("Dernière clôture (heure simulée)")) return "colonne « Dernière clôture (heure simulée) » absente";
+    if (!sessions.innerText.includes("Fraîcheur du rapport inconnue")) return "« Fraîcheur du rapport inconnue » absente";
     // The stub shifts every instant by the same amount: in the sample, the latest close is 30 min after generated_at.
     const row = [...sessions.querySelectorAll("tr")].find((r) => r.innerText.includes("seance-exemple.json"));
     const close = row?.querySelector("td:last-child time");

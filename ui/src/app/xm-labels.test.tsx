@@ -201,11 +201,24 @@ describe("/lab: time of each session's last close", () => {
     serve({ simulations: simulations([session()]) });
     renderApp("/lab", operationalDataSource);
     const table = await sessionsTable();
-    expect(within(table).getByRole("columnheader", { name: "Dernière clôture" })).toBeTruthy();
+    expect(
+      within(table).getByRole("columnheader", { name: "Dernière clôture (heure simulée)" }),
+    ).toBeTruthy();
     const row = within(table).getByRole("row", { name: /s-001\.json/ });
     expect(row.querySelector('time[datetime="2026-12-08T11:30:00Z"]')).not.toBeNull();
     expect(row.querySelector('time[datetime="2026-12-08T10:30:00Z"]')).toBeNull();
     expect(within(row).getByText(/UTC/)).toBeTruthy();
+  });
+
+  it("says the report's freshness is unknown: a simulated close time is never a freshness", async () => {
+    serve({ simulations: simulations([session()]) });
+    renderApp("/lab", operationalDataSource);
+    const table = await sessionsTable();
+    const panel = screen.getByRole("region", { name: "Séances simulées" });
+    expect(within(panel).getByText(/Fraîcheur du rapport inconnue/)).toBeTruthy();
+    expect(within(panel).getByText(/heure simulée, jamais une fraîcheur/)).toBeTruthy();
+    const row = within(table).getByRole("row", { name: /s-001\.json/ });
+    expect(within(row).queryByText(/Lu à|fraîcheur/i)).toBeNull();
   });
 
   it("says « aucun trade fermé » for a session without any closed trade, never a date", async () => {
