@@ -18,13 +18,14 @@ devrait attendre l'ouverture sans envoyer (1.7.3, après confirmation des séanc
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Final
 from uuid import UUID
 
+from traderia.control.risk.assemble import ExitsDue
 from traderia.core.contracts.enums import CommandStatus, ManagementReason
 
 RETRY_CEILING: Final = timedelta(seconds=60)
@@ -61,6 +62,28 @@ class ExitDuty:
     def __post_init__(self) -> None:
         if self.reason is ManagementReason.INTENT:
             raise ValueError("sortie décidée par une intention : suivi impossible avant l'ADR 0039")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class HeldExit:
+    """Une sortie suivie et l'instant où sa position a été constatée absente, à l'horloge du connecteur ; ``None`` :
+    pas encore finie."""
+
+    duty: ExitDuty
+    done_at: datetime | None
+
+
+def exits_due(held: Iterable[HeldExit], account_ref: str, *, as_of: datetime, read_at: datetime) -> ExitsDue:
+    """Positions du compte dont la sortie n'était pas finie à ``as_of``, le début de la lecture du courtier (173-Q3,
+    « aucune nouvelle entrée sur un compte lorsqu'une sortie reste due »). Une sortie finie exactement à ``as_of``
+    compte encore : rien ne dit laquelle des deux a précédé l'autre, et sa position peut être dans les positions lues.
+    Chaque position n'est nommée qu'une fois, dans l'ordre des tickets."""
+    tickets = {
+        h.duty.position_ticket
+        for h in held
+        if h.duty.account_ref == account_ref and (h.done_at is None or h.done_at >= as_of)
+    }
+    return ExitsDue(position_tickets=tuple(sorted(tickets)), as_of=as_of, read_at=read_at)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

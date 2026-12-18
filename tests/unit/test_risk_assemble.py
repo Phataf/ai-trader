@@ -22,6 +22,7 @@ from tests.unit.test_risk_rules import event, ledger, status, tick
 from traderia.control.risk import rules
 from traderia.control.risk.assemble import (
     CalendarReading,
+    ExitsDue,
     ExposureReading,
     IntegrityReading,
     KillSwitchReading,
@@ -70,10 +71,19 @@ def unsettled(*commands: UUID, **over: Any) -> UnsettledEntries:
     return dataclasses.replace(base, **over)
 
 
+def due(*tickets: int, **over: Any) -> ExitsDue:
+    base = ExitsDue(position_tickets=tickets, as_of=NOW - timedelta(seconds=1), read_at=NOW)
+    return dataclasses.replace(base, **over)
+
+
 def exposure(**over: Any) -> ExposureReading:
-    """Passe commencée une seconde plus tôt ; entrées sans issue lues ensuite, à la date de ce début."""
+    """Passe commencée une seconde plus tôt ; entrées sans issue et sorties dues lues ensuite, à la date de ce début."""
     base = ExposureReading(
-        account=snapshot(), pending_orders=(), listed_at=NOW - timedelta(seconds=1), unsettled=unsettled()
+        account=snapshot(),
+        pending_orders=(),
+        listed_at=NOW - timedelta(seconds=1),
+        unsettled=unsettled(),
+        exits_due=due(),
     )
     return dataclasses.replace(base, **over)
 
@@ -269,7 +279,9 @@ def test_an_old_ledger_counts_as_absent() -> None:
     late = NOW + timedelta(seconds=11)
     i = intent(created_at=late, expires_at=late + timedelta(seconds=60))
     read = unsettled(as_of=late, read_at=late)
-    fresh = exposure(account=snapshot(captured_at=late), listed_at=late, unsettled=read)
+    fresh = exposure(
+        account=snapshot(captured_at=late), listed_at=late, unsettled=read, exits_due=due(as_of=late, read_at=late)
+    )
     assert build(i, now=late, exposure=fresh).ledger is None
 
 
@@ -347,6 +359,44 @@ def test_an_old_or_future_list_of_unsettled_entries_builds_nothing() -> None:
     old = unsettled(as_of=NOW - timedelta(seconds=9), read_at=NOW - timedelta(seconds=6))
     unbuildable("UNSETTLED_STALE", exposure=exposure(unsettled=old))
     unbuildable("UNSETTLED_STALE", exposure=exposure(unsettled=unsettled(read_at=NOW + timedelta(seconds=3))))
+
+
+# --- sorties dues (173-Q3, décision du propriétaire du 2026-12-18 à 11:40) ----------------------------------------
+
+
+def test_an_exit_still_due_blocks_every_new_entry_on_the_account() -> None:
+    """« Aucune nouvelle entrée sur un compte lorsqu'une sortie reste due. » Une seule suffit, quel que soit son
+    symbole ; la position peut encore être visible ou déjà partie entre deux lectures."""
+    unbuildable("EXIT_DUE", exposure=exposure(exits_due=due(7)))
+    held = snapshot(positions=(position(position_ticket=7),))
+    unbuildable("EXIT_DUE", exposure=exposure(account=held, exits_due=due(7)))
+    unbuildable("EXIT_DUE", exposure=exposure(exits_due=due(7, 8)))
+    assert build(exposure=exposure(account=held)).open_positions == 1
+
+
+def test_exits_due_describe_the_start_of_the_pass_or_earlier() -> None:
+    """Décrites plus tard, elles tairaient une sortie finie pendant la lecture, dont la position serait encore là."""
+    start = NOW - timedelta(seconds=1)
+    unbuildable("EXITS_DUE_AFTER_START", exposure=exposure(exits_due=due(as_of=start + timedelta(milliseconds=1))))
+    assert build(exposure=exposure(exits_due=due(as_of=start))).open_positions == 0
+    assert build(exposure=exposure(exits_due=due(as_of=start - timedelta(minutes=5)))).open_positions == 0
+
+
+def test_exits_due_are_read_after_the_moment_they_describe() -> None:
+    start = NOW - timedelta(seconds=1)
+    unbuildable("EXITS_DUE_READ_EARLY", exposure=exposure(exits_due=due(read_at=start - timedelta(milliseconds=1))))
+    assert build(exposure=exposure(exits_due=due(read_at=start))).open_positions == 0
+
+
+def test_an_old_or_future_list_of_exits_due_builds_nothing() -> None:
+    old = due(as_of=NOW - timedelta(seconds=9), read_at=NOW - timedelta(seconds=6))
+    unbuildable("EXITS_DUE_STALE", exposure=exposure(exits_due=old))
+    unbuildable("EXITS_DUE_STALE", exposure=exposure(exits_due=due(read_at=NOW + timedelta(seconds=3))))
+
+
+def test_an_unsettled_entry_is_named_before_an_exit_due() -> None:
+    """Deux refus : le premier nommé reste celui qui existait déjà."""
+    unbuildable("ENTRY_UNSETTLED", exposure=exposure(unsettled=unsettled(uuid7()), exits_due=due(7)))
 
 
 def test_the_engine_names_why_it_cannot_decide() -> None:
