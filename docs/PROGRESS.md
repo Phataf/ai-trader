@@ -1,11 +1,42 @@
 # Avancement du projet
 
-À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-17 vers
-22:05 UTC** (`main` = `ec447b1`, décisions du propriétaire du 17/12 à 21:42 UTC ; la section « Mise à jour du 2026-12-17 »
+À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-18 vers
+06:00 UTC** (`main` = `e83a6ae`, décisions du propriétaire du 17/12 à 23:51 UTC ; la section « Mise à jour du 2026-12-18 »
 prime sur les suivantes). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est ici. L'état de
 chaque chantier est dans `docs/chantiers/etat-chantier-N.md`.
 
-## Mise à jour du 2026-12-17 (`main` = `ec447b1`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-18 (`main` = `e83a6ae`) — prime sur les sections suivantes
+
+| Élément | État |
+| --- | --- |
+| `main` | `e83a6aee835f1ae8cd50654a867845f40acc56b1`. Le propriétaire a fusionné les n°104 à n°111 entre le 17/12 à 23:34 et le 18/12 à 05:31 UTC. Aucune PR n'est ouverte au relevé du 18/12 à 05:32 UTC. Tête Alembic `0016`, inchangée, une seule tête |
+| Décisions du 17/12 à 23:51 | **BALANCE-READ** : OUI. **AC1-18** : OUI, avec ses précisions. **SIM-BASE** : reportée. Les décisions antérieures restent applicables. Priorité : le résultat N2, puis le premier JSON valide D11. Réel verrouillé, budget API 0 USD, aucune transaction XM, aucun nouvel accès au coffre, aucune migration persistante, aucun chargement MQL5 |
+| Fusionné le 17-18/12 | Recette verticale FakeBroker (n°104) ; continuité à `ec447b1` (n°105) ; suites de la n°75, passerelle de modèles (n°106) ; **ADR 0046** calendrier officiel EURUSD, adoptée par la fusion (n°107) ; stop de mean-reversion compté depuis la cotation exécutable (n°108) ; **gardien 0.2.0**, corrections P1 et P2 et quota de 9 par minute (n°109) ; écran /system sur `/services` et `/integrity`, bandeau « horloge non qualifiée » (n°110) ; validation v2, critères de rejet R1 à R7 dans la décision d'exploration (n°111) |
+| D11, observation du compte A | **Aucune lecture XM réussie à ce jour.** `common.ini` de A porte toujours `[Experts] Api=0`, sans écriture depuis le 17/12 à 11:32 UTC. Avant D11 : N2 (V3 sur une instance vierge, copie du seul `terminal64.exe` au build 6410, réseau coupé, jamais authentifiée ; puis V2 sur A fermé, seulement si V3 identifie une clé, avec sauvegarde et restauration essayée). N2 ne résout pas -10005 et ne prouve pas que D11 réussira. Ensuite : `balance_read` dans le lanceur (vrai seulement si le solde déjà lu au palier compte passe sa validation ; aucun nouvel appel MT5 ; jamais le montant), fiche v3.2 au nouveau SHA, une seule exécution par le propriétaire |
+| Protections transactionnelles | **C9** (ADR 0045 et code, chantier 1) : vert en local, à publier. **C11** : une décision du propriétaire sur une issue ambiguë n'est jamais un fait du courtier ; le journal garde l'issue inconnue ; une preuve ultérieure du courtier l'emporte. Avant tout branchement transactionnel, des tests doivent démontrer : le journal durable 1.7.3, la reconstruction après redémarrage, la cohérence du registre et du journal, l'audit des émissions réussies (aujourd'hui seuls les refus sont audités). La recette devra passer par la chaîne de signature de production (`HmacKeyRing.from_store`, port `SecretStore` de test), sans accès au vrai coffre |
+| AC1-18 | Une modification par position toutes les 10 s : aucun code ne l'applique aujourd'hui. Décision OUI : dans la passerelle, valeur signée de `config/compliance.yaml`, par compte et par position, accès concurrents sérialisés ; source durable, et une lecture incohérente ou indisponible refuse la modification ; fermetures, réductions et annulations protectrices jamais retardées. Après C9, tests d'abord |
+| Calendrier économique | ADR 0046 adoptée. Le producteur (chantier 5, local, suite verte) se publie après la fusion de `main`. Amendement court à venir : `RESIDUAL_RISK` réservé aux catégories prévues par l'ADR (toute autre doit être `COVERED`), et entrée refusée si la liste ne couvre pas l'horizon de détention exigé par les règles. Aucune liste réelle n'est saisie : sans elle, toute entrée reste refusée |
+| Laboratoire | Validation v2 : R1 à R7 dans la décision d'exploration (MARKET seulement). R7 reste une ligne déclarée dans `failure_criteria` pendant le développement ; une représentation structurée est exigée avant que l'incrément B (R8, séance scellée) l'utilise dans une décision |
+| Gardien MQL5 | 0.2.0 sur `main`. Variante S en cours (chantier 1, relue par le chantier 6). Une page de compilation et de tests est préparée ; la compilation est un geste du propriétaire. **Aucun chargement** dans un terminal sans accord distinct, jamais sur A |
+| Interface | /system et le bandeau d'horloge sont sur `main`. Suite : routes de consultation en lecture seule et raccordement des écrans existants (mandats, risques, résultats simulés), sur note courte d'abord. Aucune base SIMULATION. L'objectif du 19/12 est indicatif |
+| Preuve par SHA | La CI fait foi, sauf pour une migration, un contrat figé ou les schémas, une protection financière (control/risk, control/compliance, mt5/dispatch, reconcile, settlement, entry_gate, service, mql5/, models_gateway) ou le coffre : suite complète locale sur jeton |
+| PostgreSQL, sauvegarde | Horloge WSL2 non qualifiée (D3) : la preuve PostgreSQL est la CI. D2 (sauvegarde) n'est pas faite. Moratoire sur les worktrees en vigueur |
+| Budget d'exécution API | 0 USD. Réel verrouillé (ADR 0006). Aucun ordre, aucun `order_check` |
+
+### Anomalies ouvertes (18/12)
+
+- **Protection Python de A** : `Api=0`, à traiter par N2.
+- **-10005** au rattachement : ouvert, indépendant de N2.
+- **C9** (local, à publier) et **C11** (à coder) : tout ordre XM reste bloqué.
+- **AC1-18** : la limite de 10 s n'est appliquée par aucun code.
+- **Audit des émissions réussies** et **chaîne de signature de production** dans la recette : à faire.
+- **Calendrier** : aucune liste réelle ; couverture des catégories et horizon de détention à amender.
+- **Âge de l'heure du serveur** : non borné ; une hypothèse nommée est à poser.
+- **Codes d'erreur MT5** -10003 et -10004 : écart signalé, non corrigé.
+- **Journal durable 1.7.3** : à recréer depuis `main`.
+- **Terminal R** non installé ; `config/demo/accounts.yaml` à créer par le propriétaire.
+
+## Mise à jour du 2026-12-17 (`main` = `ec447b1`)
 
 | Élément | État |
 | --- | --- |
