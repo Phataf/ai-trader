@@ -218,6 +218,7 @@ def test_only_two_streams_write_the_registry(tmp_path: Path) -> None:
     # Tout nouveau module qui nomme la table doit être relu : écrit-il un document que ``tia_ui`` ne doit pas lire ?
     naming = {p.relative_to(SRC).as_posix() for p in SRC.rglob("*.py") if "document_registry" in p.read_text("utf-8")}
     assert {name for name in naming if "/migrations/" not in name} == {
+        "api/governance.py",
         "api/read.py",
         "api/schemas.py",
         "cli/db.py",
