@@ -21,6 +21,9 @@ embargo de fin de région compris, jamais sur la période du segment scellé ; c
   spécification hors du protocole est refusée avant toute consignation.
 - **Test principal** : sur toutes les positions hors échantillon du scénario ``REALISTIC``, dans l'ordre de leur
   fermeture ; un test refusé (échantillon trop petit, variance nulle) donne ``p_value = None`` et sa raison.
+- **Critères de rejet R1 à R7** (version 2) : ``WalkForwardReport.closed_trades`` rend les trades du test principal
+  (sens, sortie au stop, fenêtre) ; ``rejection_report`` les juge, avec les années civiles UTC de la région comme
+  sous-périodes (R2) et le témoin déclaré dans ``failure_criteria`` (R7, ``validation.declaration``).
 - **Fenêtres déjà exposées** : une fenêtre de test qui chevauche l'exposition antérieure d'une autre expérience de
   la famille, ou un usage déclaré, est comptée à part (``previously_exposed_windows``) ; une conclusion ``MARKET`` est
   alors refusée.
@@ -43,16 +46,29 @@ from uuid import UUID
 
 from pydantic import JsonValue
 
-from traderia.core.contracts import Bar
-from traderia.core.contracts.lab import CostScenarioResult, ExperimentResult, ReproducibilityRecord
+from traderia.core.contracts import Bar, Side
+from traderia.core.contracts.lab import CostScenarioResult, ExperimentResult, ExperimentSpec, ReproducibilityRecord
 from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
 from traderia.lab.data import DatasetCatalog
 from traderia.lab.registry import DataExposure
 from traderia.lab.validation.config import BoundThresholds
 from traderia.lab.validation.decision import MarketEvidence
+from traderia.lab.validation.declaration import (
+    WitnessDeclarationMissingError,
+    parse_witness_declaration,
+    witness_config_strings,
+)
+from traderia.lab.validation.errors import ValidationRuleError
 from traderia.lab.validation.protocol import protocol_refusals, witness_seeds
-from traderia.lab.validation.splits import TradingCalendar, WalkForwardScheme, WalkForwardWindow, walk_forward_for_split
+from traderia.lab.validation.rejection import REJECTION_FAMILIES, ClosedTrade, RejectionReport, rejection_criteria
+from traderia.lab.validation.splits import (
+    TradingCalendar,
+    WalkForwardScheme,
+    WalkForwardWindow,
+    walk_forward_for_split,
+    yearly_subperiods,
+)
 from traderia.lab.validation.walkforward import WalkForwardResult, family_exposure_check, run_walk_forward
 
 from .costs import RunScenario, ScenarioCosts, scenarios
@@ -76,6 +92,7 @@ from .runner import (
     run_config,
 )
 from .strategy import StrategyFactory
+from .witnesses import RandomWitness
 
 Arm = Literal["STRATEGY", "BASELINE", "WITNESS"]
 CALENDAR_ASSUMPTION: Final = "H-VAL-01"
@@ -95,6 +112,8 @@ class PositionObservation:
     closed_at: datetime
     value: float
     truncated: bool  # fermée par la fin des barres de la fenêtre : détention prolongée jusqu'à la fin du test
+    side: Side
+    stopped: bool  # dernière sortie au stop serveur (critère R3)
     witness: int | None = None  # rang de la graine du témoin (bras WITNESS, version 2), sinon aucun
 
 
@@ -116,6 +135,7 @@ def position_observations(
             raise BacktestError(f"position {ticket} sans risque initial : R indéfini")
         net = sum((t.net_pnl for t in items), start=items[0].net_pnl * 0)
         truncated = any(t.exit_reason == "END_OF_DATA" for t in items)
+        last = max(items, key=lambda t: t.closed_at)
         observations.append(
             PositionObservation(
                 arm=arm,
@@ -126,6 +146,8 @@ def position_observations(
                 closed_at=window.test.end if truncated else max(t.closed_at for t in items),
                 value=float(net / risk),
                 truncated=truncated,
+                side=items[0].side,
+                stopped=last.exit_reason == "STOP",
                 witness=witness,
             )
         )
@@ -149,6 +171,16 @@ class WalkForwardReport:
     execution_prudence: ExecutionPrudence
     evaluated: Mapping[tuple[Arm, RunScenario], int] = field(default_factory=dict)
     witness_seeds: tuple[int, ...] = ()  # version 2 : graines des témoins, dans leur ordre ; vide sinon
+    calendar: TradingCalendar | None = None  # jours de trading de la région, lus dans les barres (H-VAL-01)
+    witness_config: Mapping[str, str] | None = None  # paramètres du témoin aléatoire employé (critère R7)
+
+    def closed_trades(self) -> tuple[ClosedTrade, ...]:
+        """Les trades du test principal (stratégie, ``REALISTIC``, hors échantillon), dans l'ordre de fermeture."""
+        return tuple(
+            ClosedTrade(closed_at=o.closed_at, side=o.side, r=o.value, stopped=o.stopped, window=o.window)
+            for o in self.walk_forward.out_of_sample
+            if (o.arm, o.scenario) == ("STRATEGY", "REALISTIC")
+        )
 
     def values(self, arm: Arm = "STRATEGY", scenario: RunScenario = "REALISTIC") -> list[float]:
         """R hors échantillon, dans l'ordre de fermeture (fenêtres successives)."""
@@ -349,6 +381,47 @@ def run_walk_forward_experiment(
         execution_prudence=execution_prudence(backtest),
         evaluated=dict(evaluator.evaluated),
         witness_seeds=seeds,
+        calendar=calendar,
+        witness_config=_witness_config(request.baseline_factory, spec.seed),
+    )
+
+
+def _witness_config(factory: StrategyFactory | None, seed: int) -> dict[str, str] | None:
+    if factory is None:
+        return None
+    witness = factory(seed)
+    return witness_config_strings(witness.config) if isinstance(witness, RandomWitness) else None
+
+
+def rejection_report(report: WalkForwardReport, spec: ExperimentSpec, bound: BoundThresholds) -> RejectionReport:
+    """Critères R1 à R7 de la version 2 sur les trades du test principal ; R8 reste « segment scellé pas encore lu ».
+
+    Sous-périodes : années civiles UTC de la région de développement (règle approuvée). Témoin : la déclaration de
+    ``failure_criteria`` ; absente ou illisible, R7 rejette avec sa raison. Un témoin employé qui n'est pas un
+    ``RandomWitness`` n'a aucune configuration comparable : R7 rejette aussi."""
+    family = spec.strategy_id
+    if family is None or family not in REJECTION_FAMILIES:
+        raise ValidationRuleError(f"famille {family} hors des critères R1 à R8")
+    if spec.split is None or report.calendar is None:
+        raise ValidationRuleError("critères R1 à R8 : séparation chronologique et calendrier du walk-forward requis")
+    declared: dict[str, str] | None = None
+    problem: str | None = None
+    try:
+        declared = parse_witness_declaration(spec.failure_criteria).config()
+    except WitnessDeclarationMissingError:
+        declared = None  # R7 : paramètres absents de la spécification
+    except ValidationRuleError as error:
+        problem = str(error)
+    return rejection_criteria(
+        report.closed_trades(),
+        family=family,
+        subperiods=yearly_subperiods(report.calendar, spec.split.start, spec.split.validation_end),
+        witness_declared=declared,
+        witness_used=dict(report.witness_config or {}),
+        sealed_mean=None,
+        bound=bound,
+        seed=spec.seed,
+        witness_problem=problem,
     )
 
 

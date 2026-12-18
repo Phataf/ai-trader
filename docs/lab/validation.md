@@ -153,6 +153,38 @@ seuils gelés ont des bornes dans le type (une version qui les baisse est illisi
   familles, gelées avant, avec Holm ; 30 trades au moins par finaliste, `INCONCLUSIVE` en dessous (valeur p comptée à
   1, jamais retirée) ; R net moyen au plus nul : rejet R8 (`confirm_sealed_session`).
 - **Critères R1 à R8**, qui ne peuvent que rejeter (`rejection_criteria`, `rejection.py`).
+- **Branchement de R1 à R7 dans la décision** (`decide(..., rejection=...)`) : pour une affirmation `MARKET`
+  d'exploration jugée en version 2, après le test principal corrigé (s'il échoue, `NOT_SUPPORTED` comme avant) :
+  - un critère qui rejette donne `NOT_SUPPORTED`, avec ses raisons `R… : …`, avant les refus de marché ;
+  - un rapport absent donne `INCONCLUSIVE` (« critères de rejet R1 à R7 absents ») ;
+  - une stratégie hors de `trend-breakout` et `mean-reversion` donne `INCONCLUSIVE` (« aucun critère de rejet
+    préenregistré ») : le protocole ne définit ses critères que pour ces deux familles ;
+  - une confirmation reste `INCONCLUSIVE` (« R8 : verdict de la séance scellée absent ») tant que la séance scellée
+    n'est pas branchée sur la décision (incrément suivant) ;
+  - les huit critères (code, applicable, rejet, valeur, seuil, raison) sont consignés dans les métriques
+    (`rejection_criteria`). Un rapport donné sous la version 1 est refusé ; la version 1 ne change pas.
+  - Portée : les affirmations `MARKET` seulement, comme les refus de marché. Une affirmation `TECHNICAL` ou
+    `SYNTHETIC` se juge comme avant : elle ne sert jamais de preuve à une affirmation `MARKET`, à un changement de
+    statut de stratégie ni à un certificat (`core/contracts/lab.py`, règle du registre).
+- **Rapport du walk-forward** (`rejection_report`, `backtest/walkforward.py`) : les trades du test principal
+  (`WalkForwardReport.closed_trades`, avec le sens et la sortie au stop), les années civiles UTC de la région de
+  développement comme sous-périodes (R2), la graine de la spécification (R5) et le témoin (R7).
+- **Déclaration du témoin (R7), solution intérimaire** (`validation/declaration.py`) : `ExperimentSpec` est un
+  contrat figé (ADR 0035) sans champ pour le témoin. Sa déclaration est une ligne unique de `failure_criteria`, champ
+  scellé par `spec_sha256` à l'enregistrement :
+
+  ```text
+  R7 témoin : {"lookback": 20, "probability": "0.05", "stop_ranges": "2", "target_ranges": "2", "timeframe": "M15"}
+  ```
+
+  Format fermé : une seule ligne contient « R7 témoin », et elle commence exactement par `R7 témoin : ` ; le reste est
+  un objet JSON strict, sans clé en double, inconnue ou manquante ; `lookback` entier d'au moins 1 ; `probability`
+  (au plus 1), `stop_ranges` et `target_ranges` en texte décimal simple strictement positif (`target_ranges` peut
+  valoir `null`) ; `timeframe` une unité connue. Ligne absente : R7 rejette (« paramètres du témoin absents ») ;
+  illisible : R7 rejette avec sa raison. Le témoin employé se construit depuis la déclaration
+  (`random_witness_factory`) ; R7 compare sa configuration à celle qui est déclarée. Un champ typé dans
+  `ExperimentSpec` serait plus propre, mais il demanderait un ADR, une montée de version du contrat, l'export des
+  schémas et la décision du propriétaire.
 - Bootstrap, surapprentissage et walk-forward identiques à la version 1. L'empreinte d'une version ignore les champs
   absents : celle de la version 1 est inchangée.
 
