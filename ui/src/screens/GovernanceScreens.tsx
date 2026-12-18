@@ -11,6 +11,7 @@ import { EmptyState, KeyValues, Loaded, Meter, PageHeader, Panel, PendingAction 
 import {
   useAudit,
   useCosts,
+  useDataSource,
   useMandates,
   useModels,
   useOverview,
@@ -22,6 +23,7 @@ import type { AuditEvent, CostLine, IncidentView, ModelView, SubscriptionView } 
 import { useI18n } from "@/i18n";
 import { formatAmount, signOf, toNumberForGeometry } from "@/lib/decimal";
 import g from "./governance.module.css";
+import { SystemHealth } from "./HealthOverview";
 import s from "./screens.module.css";
 
 /* ---------------------------------------------------------------- Models */
@@ -677,7 +679,13 @@ export function AuditScreen() {
 
 /* ---------------------------------------------------------------- System */
 
+/** Mode opérationnel : les routes /services et /integrity de l'API locale ; maquette : les données fictives. */
 export function SystemScreen() {
+  const { info } = useDataSource();
+  return info.mock ? <MockSystemScreen /> : <SystemHealth />;
+}
+
+function MockSystemScreen() {
   const { m } = useI18n();
   const services = useServices();
   const overview = useOverview();
