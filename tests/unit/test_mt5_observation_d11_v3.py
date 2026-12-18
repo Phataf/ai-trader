@@ -251,6 +251,9 @@ def test_the_launcher_reports_attach_error_code(
         "palier": None,
         "reasons": ["ATTACH_FAILED"],
         "attach_error_code": expected,
+        "attached": False,
+        "account_checked": False,
+        "balance_read": False,
     }
     assert "IPC timeout" not in output and "text" not in json.dumps(report)
     assert calls[calls.index("initialize") + 1] == "last_error"

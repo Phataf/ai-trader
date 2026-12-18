@@ -22,7 +22,13 @@ from tests.unit.test_mt5_observation import EXE, Bench, config_a
 from traderia.core.contracts.enums import DataOrigin
 from traderia.mt5 import observation_launch as observe
 from traderia.mt5.host import LocalMachine
-from traderia.mt5.observation import AUTHENTICATION, MARKET_FUNCTIONS, ObservationFacts, ObservationStoppedError
+from traderia.mt5.observation import (
+    AUTHENTICATION,
+    MARKET_FUNCTIONS,
+    ObservationFacts,
+    ObservationStoppedError,
+    Progress,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -87,6 +93,9 @@ def test_the_launcher_reports_the_attachment_facts_only(launch: Launch) -> None:
         "dlls_allowed": False,
         "terminal_build": report["terminal_build"],
         "symbols": "non lus : leur relevé demande un second feu vert",
+        "attached": True,
+        "account_checked": True,
+        "balance_read": True,
     }
 
 
@@ -157,6 +166,8 @@ def test_the_origin_reported_is_that_of_the_facts(launch: Launch, monkeypatch: p
     )
 
     class Opened:
+        progress = Progress(attached=True, account_checked=True, balance_read=True)
+
         def __init__(self, *_: object, **__: object) -> None:
             pass
 
