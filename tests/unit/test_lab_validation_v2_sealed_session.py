@@ -10,7 +10,9 @@
   ``CONFIRMATION`` par finaliste, ouvertes ensemble sous un même lot (``batch_id``), puis le jugement de la séance et
   une décision par finaliste. Une seconde séance sur le même segment est refusée par l'exposition.
 
-Données SIMULATED : ces tests prouvent le circuit, jamais un avantage de marché.
+Une confirmation ``MARKET`` ne repose jamais sur des données SIMULATED (contrat). La séance lit donc des barres
+fictives, générées par le test, importées par le chemin de l'historique externe (``import_mt5_csv``, étiquettes
+``ext-…``, licence de test), comme ``test_lab_data.py`` : ces tests prouvent le circuit, jamais un avantage de marché.
 """
 
 from __future__ import annotations
@@ -18,18 +20,28 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Callable, Sequence
 from datetime import timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import pytest
 
-from tests.lab_backtest_support import backtest_spec, repository_root
+from tests.lab_backtest_support import (
+    MONDAY,
+    SIM_SYMBOL,
+    MemoryRecorder,
+    backtest_spec,
+    fx_parameters,
+    repository_root,
+)
 from tests.unit.test_lab_backtest_runner import BREAKOUT, Lab
 from tests.unit.test_lab_backtest_walkforward_witnesses import V2_AT, V2_TEST
+from tests.unit.test_lab_exposures import equivalence
 from tests.unit.test_lab_validation_decision import executed
 from tests.unit.test_lab_validation_v2 import GOOD, V1, V2, confirmation, spec
-from traderia.core.contracts.lab import ExperimentResult, ExperimentSpec
+from traderia.core.contracts import DataOrigin
+from traderia.core.contracts.lab import DatasetDescriptor, DatasetLicence, ExperimentResult, ExperimentSpec
 from traderia.core.ports import FixedClock
 from traderia.lab.backtest import (
     BacktestError,
@@ -40,6 +52,8 @@ from traderia.lab.backtest import (
     r_values,
     run_sealed_session,
 )
+from traderia.lab.data import CsvSource, DatasetCatalog, TimeBasis, generate_bars, import_mt5_csv
+from traderia.lab.data.simulated import SimulationParameters, VolatilityRegime
 from traderia.lab.registry import ExposureRefusedError
 from traderia.lab.validation import (
     R7_UNSTRUCTURED,
@@ -178,10 +192,71 @@ class MeanLike(BreakoutWitness):
 FACTORIES: dict[str, type[BreakoutWitness]] = {TrendLike.name: TrendLike, MeanLike.name: MeanLike}
 
 
+EXTERNAL_FEED = "ext-sealed-feed"
+
+
+def external_dataset(catalog: DatasetCatalog, root: Path) -> DatasetDescriptor:
+    """Barres fictives déterministes, écrites en CSV et importées comme historique externe de test."""
+    params = SimulationParameters(
+        symbol=SIM_SYMBOL,
+        timeframe="M15",
+        start=MONDAY,
+        bars=3000,
+        initial_price=Decimal("1.10000"),
+        digits=5,
+        spread_points=12,
+        regimes=(
+            VolatilityRegime(label="calm", annual_volatility=0.06, mean_duration_bars=400),
+            VolatilityRegime(label="trend", annual_volatility=0.12, annual_drift=0.8, mean_duration_bars=300),
+        ),
+    )
+    lines = [
+        f"{b.open_time_utc:%Y-%m-%d %H:%M:%S},{b.open},{b.high},{b.low},{b.close},{b.tick_volume},{b.spread_points}"
+        for b in generate_bars(params, seed=7)
+    ]
+    raw = root / "raw"
+    raw.mkdir()
+    path = raw / f"{SIM_SYMBOL}_m15.csv"
+    path.write_text("\n".join(["datetime,open,high,low,close,volume,spread", *lines]) + "\n", encoding="utf-8")
+    licence = DatasetLicence(
+        licence="données fictives de test",
+        evidence="tests/unit/test_lab_validation_v2_sealed_session.py",
+        checked_at=V2_AT,
+        checked_by="OWNER",
+        research_use=True,
+        storage=True,
+    )
+    descriptor, _ = import_mt5_csv(
+        catalog,
+        [CsvSource(path, SIM_SYMBOL)],
+        dataset_id="ext-sealed-m15",
+        version="1.0.0",
+        title="Barres M15 fictives",
+        timeframe="M15",
+        account_ref="ext-sealed",
+        price_source=EXTERNAL_FEED,
+        time_basis=TimeBasis("UTC"),
+        licence=licence,
+        source_ref="fichier fictif généré par le test",
+        clock=FixedClock(V2_AT),
+    )
+    assert descriptor.data_origin is DataOrigin.EXTERNAL_HISTORICAL
+    return descriptor
+
+
 class SealedLab(Lab):
     def __init__(self, root: Path) -> None:
         super().__init__(root)
         self.clock = FixedClock(V2_AT + timedelta(hours=1))
+        self.descriptor = external_dataset(self.catalog, root)
+        self.instrument = fx_parameters(EXTERNAL_FEED)
+        declared = equivalence(
+            EXTERNAL_FEED,
+            SIM_SYMBOL,
+            "fx:EUR/USD",
+            evidence_fields={"currency_base": "EUR", "currency_profit": "USD"},
+        )
+        self.recorder = MemoryRecorder(self.catalog, [declared])
 
     def confirmation(self, strategy_id: str, **changes: Any) -> ExperimentSpec:
         values: dict[str, Any] = {
@@ -191,6 +266,7 @@ class SealedLab(Lab):
             "primary_test": HOLM_TEST,
             "min_sample": 30,
             "seed": SESSION_SEED,
+            "data_origins": (DataOrigin.EXTERNAL_HISTORICAL,),
         }
         return backtest_spec(self.descriptor, [self.instrument], strategy_id=strategy_id, **{**values, **changes})
 
@@ -207,7 +283,7 @@ class SealedLab(Lab):
         exploration_changes: dict[str, Any] | None = None,
         **changes: Any,
     ) -> Finalist:
-        exploration = spec(strategy_id=strategy_id, strategy_version="1.0.0", **(exploration_changes or {}))
+        exploration = spec(**{"strategy_id": strategy_id, "strategy_version": "1.0.0", **(exploration_changes or {})})
         result = (explored or supported)(exploration)
         request = self.confirmation_request(self.confirmation(strategy_id, **changes))
         return Finalist(request=request, exploration_spec=exploration, exploration=result)
@@ -315,7 +391,8 @@ def test_a_session_id_is_given_by_the_session_only(lab: SealedLab) -> None:
     preset = dataclasses.replace(finalist, request=dataclasses.replace(finalist.request, session_id=uuid4()))
     with pytest.raises(ValidationRuleError, match="séance"):
         lab.session([preset])
-    exploring = dataclasses.replace(lab.request(), session_id=uuid4())
+    exploring_spec = lab.spec(data_origins=(DataOrigin.EXTERNAL_HISTORICAL,))
+    exploring = dataclasses.replace(lab.request(spec=exploring_spec), session_id=uuid4())
     with pytest.raises(BacktestError, match="séance"):
         lab.run(exploring)
     assert lab.recorder.exposures == []
@@ -342,6 +419,8 @@ def test_a_session_reads_each_finalist_once_under_one_batch_and_judges_them_toge
         assert decision.decision == "INCONCLUSIVE"
         assert decision.reasons[-1] == R7_UNSTRUCTURED
         assert (decision.p_value, decision.family_size, decision.correction) == (verdict.p_value, 2, "HOLM")
+        assert verdict.n >= 30  # valeur p calculée, pas comptée à 1
+        assert decision.p_value == report.result.p_value
         # même graine, mêmes R : la valeur p de la décision est celle du résultat d'exécution qu'elle cite
         recorded = decision_result(
             finalist.request.spec, decision, base=report.result, result_id=uuid4(), completed_at=lab.clock.now()
