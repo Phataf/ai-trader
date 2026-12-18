@@ -619,6 +619,63 @@ export const fr = {
     lossBudgets: "Budgets de perte",
     noIncident: "Aucun incident ouvert.",
   },
+  governance: {
+    mandatesNote:
+      "Source opérationnelle : API locale en lecture seule (127.0.0.1), route /mandates, registre des documents signés. Un corps retenu par la base n'est jamais reconstitué ; un mandat réel n'est jamais en vigueur.",
+    riskNote:
+      "Source opérationnelle : API locale en lecture seule (127.0.0.1), route /risk. Une consommation que l'interface ne lit pas est « non lue », jamais zéro.",
+    status: {
+      IN_FORCE: "En vigueur",
+      PENDING: "En attente de prise d'effet",
+      NOT_STARTED: "Pas encore valide",
+      EXPIRED: "Expiré",
+      UNPROVEN: "Non démontré",
+      REAL_LOCKED: "Réel verrouillé",
+    },
+    statusClock: "Statuts calculés sur l'horloge de l'API, non qualifiée (D3).",
+    mode: "Mode",
+    modeDemo: "Démo",
+    modeReal: "Réel (verrouillé)",
+    accounts: "Comptes",
+    effectiveAt: "Prise d'effet",
+    approaches: "Approches",
+    strategies: "Stratégies",
+    lossBudget: "Budget de perte",
+    keyId: "Clé de signature",
+    signedAt: "Signé le",
+    envelope: "Empreinte de l'enveloppe",
+    noMandate: "Aucun mandat enregistré dans le registre.",
+    notDemonstrated: (withheld: number, unreadable: number) =>
+      `Registre non démontré : ${withheld} enregistrement${withheld > 1 ? "s" : ""} retenu${withheld > 1 ? "s" : ""} par la base, ${unreadable} illisible${unreadable > 1 ? "s" : ""}. Aucun mandat n'est affiché en vigueur.`,
+    chainState: (state: string) => `État de la chaîne : ${state}`,
+    draftsNoSource:
+      "Brouillons : aucune source opérationnelle. Rien n'est affiché tant qu'aucune source n'existe ; un brouillon se signe hors de l'interface.",
+    limitsNone: "Aucun mandat de démo en vigueur : aucune limite applicable à afficher.",
+    limitsNotDemonstrated:
+      "Registre des mandats non démontré : aucune limite n'est affichée comme applicable.",
+    notRead: "Non lue",
+    usedNote:
+      "Positions et trades ne sont pas lus par l'interface : l'utilisation reste « non lue » tant qu'une source n'est pas accordée.",
+    limitNames: {
+      risk_per_trade: "Risque par trade",
+      max_open_risk_multiple: "Risque ouvert maximal (multiple)",
+      max_positions: "Positions simultanées",
+      max_trades_per_day: "Trades par jour",
+      max_margin_fraction: "Marge maximale",
+      capital_floor: "Plancher de capital",
+      loss_budget_total_usd: "Budget de perte du mandat",
+    } as Record<string, string>,
+    max: "Maximum signé",
+    globalBudget: "Budget global de perte (réel)",
+    globalNone: "Aucun budget global enregistré : le réel reste verrouillé.",
+    budgetId: "Budget",
+    total: "Plafond",
+    consumed: "Consommé",
+    openRisk: "Risque ouvert",
+    exhaustedAt: "Plafond atteint le",
+    incidentsNoSource:
+      "Incidents : aucune source opérationnelle (aucune table d'incidents n'est accordée à l'interface).",
+  },
   mandates: {
     title: "Mandats et autorisations",
     active: "Mandats signés",

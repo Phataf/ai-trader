@@ -55,6 +55,7 @@ from traderia.lab.registry import (
     LabRegistryError,
     ResearchRun,
     check_exposure,
+    check_session_exposures,
     conclusion_refusals,
     spec_digest,
 )
@@ -415,6 +416,11 @@ class MemoryRecorder:
             raise RuntimeError("exposition refusée (test)")
         check_exposure(exposure, self.exposures, self.index)
         self.exposures.append(exposure)
+
+    def record_session_exposures(self, exposures: Sequence[DataExposure]) -> None:
+        self.calls.append("record_session_exposures")
+        check_session_exposures(exposures, self.exposures, self.index)  # tout ou rien
+        self.exposures.extend(exposures)
 
     def record_result(self, result: ExperimentResult, run_id: UUID | None) -> None:
         self.calls.append("record_result")

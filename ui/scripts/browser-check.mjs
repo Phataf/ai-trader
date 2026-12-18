@@ -592,7 +592,7 @@ async function captures(page, dir) {
 
 const API_PORT = 8765;
 const SAMPLE = JSON.parse(readFileSync(join(UI, "scripts", "api-sample.json"), "utf8"));
-const NO_SOURCE_ROUTES = ["/traders", "/trading", "/decisions", "/lab", "/risk", "/audit"];
+const NO_SOURCE_ROUTES = ["/traders", "/trading", "/decisions", "/lab", "/audit"];
 
 async function portIsFree(port) {
   return new Promise((ok) => {
@@ -692,6 +692,58 @@ async function operationalSystem(page, where, live) {
 }
 
 /**
+ * Operational /mandates and /risk (coordination ruling of 2026-12-18): they read /mandates and /risk only. With the
+ * stub API each section shows its reading; without an API each section says « injoignable ». Never « non disponible »,
+ * never mock content, no live action; drafts and incidents say they have no operational source; a usage not read is
+ * « Non lue », never zero.
+ */
+const GOVERNANCE = {
+  "/mandates": {
+    title: "Mandats et autorisations",
+    live: { "gov-mandates": "/m1-demo/", "gov-drafts": "/aucune source opérationnelle/" },
+    down: ["gov-mandates"],
+  },
+  "/risk": {
+    title: "Risques et incidents",
+    live: {
+      "gov-protections": "/Inactif/",
+      "gov-limits": "/Non lue/",
+      "gov-budget": "/Aucun budget global enregistré/",
+      "gov-incidents": "/aucune source opérationnelle/",
+    },
+    down: ["gov-protections", "gov-limits", "gov-budget"],
+  },
+};
+
+async function operationalGovernance(page, path, where, live) {
+  const spec = GOVERNANCE[path];
+  const expected = live ? Object.entries(spec.live) : spec.down.map((id) => [id, "/injoignable/"]);
+  const state = await page.eval(`(() => {
+    const t = document.body.innerText;
+    if (!${JSON.stringify(spec.title)}.length || !(document.querySelector("h1")?.innerText ?? "").includes(${JSON.stringify(spec.title)}))
+      return "titre absent";
+    if (/Non disponible : aucune source opérationnelle/.test(t)) return "« non disponible » alors que l'écran a une source";
+    if (/Maquette — données fictives|dr-12|INC-007/.test(t)) return "contenu de maquette en mode opérationnel";
+    if (!document.querySelector("section[aria-label='Horloge non qualifiée']")) return "bandeau d'horloge absent";
+    const live = [...document.querySelectorAll("button")].filter((b) =>
+      /signer|envoyer|déclencher|acheter|vendre|clôturer|fermer|retirer|déposer|transférer|réarmer/i.test(b.textContent)
+      && !b.disabled && b.getAttribute("aria-disabled") !== "true");
+    if (live.length) return "action active : " + live[0].textContent;
+    for (const [id, source] of ${JSON.stringify(expected)}) {
+      const block = document.querySelector("#" + id);
+      if (!block) return id + " absent";
+      const pattern = new RegExp(source.slice(1, -1));
+      if (!pattern.test(block.innerText)) return id + " : attendu " + source;
+    }
+    if (!${live} && /En vigueur|m1-demo/.test(t)) return "valeur affichée sans lecture";
+    if (${live} && [...document.querySelectorAll("#gov-limits td")].some((c) => /^0([,.]0+)?\b/.test(c.innerText.trim())))
+      return "utilisation affichée à zéro";
+    return "ok";
+  })()`);
+  if (state !== "ok") fail(where, state);
+}
+
+/**
  * Operational /lab: the simulated sessions read from /simulations, in R only, with the « aucune mesure XM » mention.
  * With the stub API: the validated session and the refused file (name and reason, no figure); the rest of the lab
  * stays « non disponible ». Without an API: the sessions block says « injoignable ». Never mock content.
@@ -764,6 +816,14 @@ async function runOperational(page) {
       await operationalSystem(page, system, false);
       await axe(page, `axe ${system}`);
       await overflow(page, system);
+      for (const path of Object.keys(GOVERNANCE)) {
+        await page.goto(path);
+        const governance = `opérationnel sans API ${theme} ${vp.width} ${path}`;
+        await waitForText(page, /API locale injoignable/, governance);
+        await operationalGovernance(page, path, governance, false);
+        await axe(page, `axe ${governance}`);
+        await overflow(page, governance);
+      }
       await page.goto("/lab");
       const lab = `opérationnel sans API ${theme} ${vp.width} /lab`;
       await waitForText(page, /API locale injoignable/, lab);
@@ -774,7 +834,7 @@ async function runOperational(page) {
   }
   page.console.length = 0; // failed /api/ requests log network errors: expected without an API
   notes.push(
-    "opérationnel sans API : « injoignable » partout, environnement inconnu, aucun zéro ni maquette, axe 2 thèmes × 1440/375 ; /system et /lab « injoignable » section par section",
+    "opérationnel sans API : « injoignable » partout, environnement inconnu, aucun zéro ni maquette, axe 2 thèmes × 1440/375 ; /system, /mandates, /risk et /lab « injoignable » section par section",
   );
 
   // B. Stub API with SIMULATED responses.
@@ -796,6 +856,14 @@ async function runOperational(page) {
         await operationalSystem(page, system, true);
         await axe(page, `axe ${system}`);
         await overflow(page, system);
+        for (const path of Object.keys(GOVERNANCE)) {
+          await page.goto(path);
+          const governance = `opérationnel API factice ${theme} ${vp.width} ${path}`;
+          await waitForText(page, path === "/mandates" ? /m1-demo/ : /Non lue/, governance);
+          await operationalGovernance(page, path, governance, true);
+          await axe(page, `axe ${governance}`);
+          await overflow(page, governance);
+        }
         await page.goto("/lab");
         const lab = `opérationnel API factice ${theme} ${vp.width} /lab`;
         await waitForText(page, /seance-exemple\.json/, lab);
@@ -851,7 +919,7 @@ async function runOperational(page) {
     }
     for (const line of page.console) fail("console opérationnel", line.slice(0, 200));
     notes.push(
-      `opérationnel API factice (SIMULATED) : priorités en tête, aucune commande, axe 2 thèmes × 1440/375, débordement ${WIDTHS.join("/")} px, clavier, /system lu sur /services et /integrity, /lab lu sur /simulations, ${NO_SOURCE_ROUTES.length} vues « non disponible »`,
+      `opérationnel API factice (SIMULATED) : priorités en tête, aucune commande, axe 2 thèmes × 1440/375, débordement ${WIDTHS.join("/")} px, clavier, /system lu sur /services et /integrity, /mandates et /risk lus sur leurs routes, /lab lu sur /simulations, ${NO_SOURCE_ROUTES.length} vues « non disponible »`,
     );
   } finally {
     await new Promise((ok) => stub.close(ok));

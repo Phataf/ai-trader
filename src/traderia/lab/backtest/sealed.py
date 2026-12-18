@@ -41,7 +41,16 @@ from traderia.lab.validation import (
 )
 
 from .metrics import r_values
-from .runner import BacktestReport, BacktestRequest, ExperimentRecorder, check_request, run_backtest_experiment
+from .runner import (
+    BacktestReport,
+    BacktestRequest,
+    ExperimentRecorder,
+    PreparedRun,
+    abort_prepared,
+    check_request,
+    prepare_backtest,
+    run_prepared,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +106,22 @@ def _session_seed(finalists: Sequence[Finalist]) -> int:
     return seed
 
 
+def _open_session(
+    finalists: Sequence[Finalist], batch_id: UUID, *, recorder: ExperimentRecorder, clock: Clock, repository: Path
+) -> list[PreparedRun]:
+    """Ouvre l'exécution de chaque finaliste sous le lot de la séance ; un échec clôt celles déjà ouvertes."""
+    prepared: list[PreparedRun] = []
+    for finalist in finalists:
+        request = dataclasses.replace(finalist.request, session_id=batch_id)
+        try:
+            prepared.append(prepare_backtest(request, recorder=recorder, clock=clock, repository=repository))
+        except Exception as error:
+            for item in prepared:
+                abort_prepared(item, recorder=recorder, clock=clock, error=error)
+            raise
+    return prepared
+
+
 def run_sealed_session(
     finalists: Sequence[Finalist],
     *,
@@ -114,17 +139,16 @@ def run_sealed_session(
     for finalist in finalists:
         _admit(finalist)
     batch_id = uuid7()
+    prepared = _open_session(finalists, batch_id, recorder=recorder, clock=clock, repository=repository)
+    try:
+        recorder.record_session_exposures([item.exposure for item in prepared])  # tout ou rien, avant toute lecture
+    except Exception as error:
+        for item in prepared:
+            abort_prepared(item, recorder=recorder, clock=clock, error=error)
+        raise
     reports = tuple(
-        run_backtest_experiment(
-            dataclasses.replace(finalist.request, session_id=batch_id),
-            recorder=recorder,
-            catalog=catalog,
-            clock=clock,
-            repository=repository,
-            journal_root=journal_root,
-            bound=bound,
-        )
-        for finalist in finalists
+        run_prepared(item, recorder=recorder, catalog=catalog, clock=clock, journal_root=journal_root, bound=bound)
+        for item in prepared
     )
     readings = [
         SealedReading(
