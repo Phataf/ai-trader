@@ -71,8 +71,11 @@ n'écrit ni ne modifie rien. Aucune session de développement ne joue cette part
   qualification. »
 - Répertoire des séances (`config/ui/simulations.yaml`, par défaut `var/simulated-sessions`) absent ou vide :
   « Aucune séance simulée. ». `research/sim_v3` n'est jamais lu.
-- Séances présentes : origine `SIMULATED` par séance, marché, stratégies, trades et R, et « Dernière clôture » en UTC
-  (seule date que porte une séance), ou « aucun trade fermé ».
+- Séances présentes : origine `SIMULATED` par séance, marché, stratégies, trades et R, et « Dernière clôture (heure
+  simulée) » en UTC, ou « aucun trade fermé ». Cette heure appartient à la simulation : ce n'est jamais la fraîcheur
+  du rapport.
+- Fraîcheur : « Lu à … UTC » est l'heure de lecture de l'API ; l'écran dit « Fraîcheur du rapport inconnue », car un
+  fichier de séance ne porte pas l'heure de sa production.
 - Fichiers refusés : nom et raison seulement, sans chiffre. Au-delà du maximum : « N fichiers non lus : au-delà de la
   limite de 50 fichiers. ».
 - Expériences, stratégies et connaissances : « Non disponible : aucune source opérationnelle … » et « Aucune donnée XM

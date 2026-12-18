@@ -10,8 +10,10 @@ Aucune de ces commandes ne se connecte à XM, n'envoie d'ordre, ni n'écrit dans
 | API de lecture (`traderia api serve`) | `http://127.0.0.1:8765/api/v1` | le propriétaire |
 | Interface (serveur Vite, mode opérationnel) | `http://127.0.0.1:5173` | le propriétaire |
 
-Le démarrage réel de l'API est un geste du propriétaire : elle lit le mot de passe de `tia_ui` dans le coffre. Aucune
-session de développement ne lit le coffre ni ne lance `api serve`.
+Procédure de démarrage essayée dans l'ordre : base, API, interface. `traderia api serve` lit le mot de passe tia_ui
+dans le coffre : c'est le propriétaire qui la lance, aucune session ne lit le coffre. Si elle s'arrête sur un secret
+manquant, la procédure s'arrête et la décision revient au propriétaire (UI-SECRET : décidé au besoin, rien n'est
+recréé sans nécessité).
 
 ## Prérequis
 
@@ -46,7 +48,8 @@ Aucune migration n'est à appliquer pour l'interface ; `db migrate` n'est pas la
 `traderia api serve` se connecte sous `tia_ui`, avec le mot de passe lu dans le coffre (secret `db.tia-ui`). Il n'est
 jamais passé en argument, jamais affiché, et il est retiré des journaux.
 
-**Si ce secret n'existe pas encore, la procédure s'arrête ici.** Sa création (`traderia db role-secret tia_ui`) et
+**Si ce secret n'existe pas encore, la procédure s'arrête ici, et la décision revient au propriétaire** (UI-SECRET :
+décidé au besoin, rien n'est recréé sans nécessité). Sa création (`traderia db role-secret tia_ui`) et
 l'ouverture du rôle (`traderia db role-open tia_ui`) demandent un accord distinct du propriétaire, donné pour ce rôle
 (`docs/runbook/postgresql.md`, « Connexion d'un rôle de service »). L'API le signale elle-même au démarrage :
 `Refus : secret « db.tia-ui » absent du coffre : connexion refusée`.
