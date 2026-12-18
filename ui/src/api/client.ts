@@ -14,6 +14,7 @@ import type {
   MandatesResponse,
   RiskResponse,
   ServicesResponse,
+  SimulationsResponse,
 } from "./generated";
 
 export const API_PREFIX = "/api/v1";
@@ -106,4 +107,5 @@ export const api = {
   accounts: (f?: typeof fetch) => getJson<AccountsResponse>("accounts", f),
   mandates: (f?: typeof fetch) => getJson<MandatesResponse>("mandates", f),
   risk: (f?: typeof fetch) => getJson<RiskResponse>("risk", f),
+  simulations: (f?: typeof fetch) => getJson<SimulationsResponse>("simulations", f),
 };

@@ -42,9 +42,14 @@ from .decision import (
 )
 from .declaration import (
     WITNESS_DECLARATION_PREFIX,
+    WITNESS_DECLARED_TWICE,
     DeclaredWitness,
     WitnessDeclarationMissingError,
+    WitnessForm,
+    WitnessReading,
+    declared_witness,
     parse_witness_declaration,
+    read_witness_declaration,
     witness_config_strings,
 )
 from .errors import SealedSegmentOverlapError, ValidationRuleError
@@ -165,6 +170,7 @@ __all__ = [
     "TRADING_DAY_HYPOTHESIS",
     "TRIAL_COUNT_METHOD",
     "WITNESS_DECLARATION_PREFIX",
+    "WITNESS_DECLARED_TWICE",
     "WITNESS_SEED_DOMAIN",
     "Adjusted",
     "Alternative",
@@ -214,7 +220,9 @@ __all__ = [
     "WalkForwardWindow",
     "WindowOutcome",
     "WitnessDeclarationMissingError",
+    "WitnessForm",
     "WitnessOutcome",
+    "WitnessReading",
     "annual_sharpe",
     "benjamini_hochberg",
     "block_bootstrap_mean",
@@ -229,6 +237,7 @@ __all__ = [
     "decide",
     "decision_result",
     "declared_subperiods",
+    "declared_witness",
     "deflated_sharpe",
     "evidence_basis",
     "expected_max_sharpe",
@@ -256,6 +265,7 @@ __all__ = [
     "probability_of_backtest_overfitting",
     "protocol_refusals",
     "purge",
+    "read_witness_declaration",
     "regularized_beta",
     "rejection_criteria",
     "run_sequential",
