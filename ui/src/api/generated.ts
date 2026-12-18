@@ -146,6 +146,58 @@ export type Service = string;
 export type Version3 = number | null;
 export type Services = ServiceView[];
 export type StaleAfterSeconds1 = number;
+export type IgnoredEntries = number;
+export type MaxFileBytes = number;
+export type MaxFiles = number;
+export type File = string | null;
+/**
+ * Raison codée du refus d'un fichier : jamais son contenu ni un chiffre.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "SimulationRefusal".
+ */
+export type SimulationRefusal =
+  | "BAD_NAME"
+  | "NOT_REGULAR"
+  | "TOO_LARGE"
+  | "UNREADABLE"
+  | "NOT_UTF8"
+  | "NOT_JSON"
+  | "NOT_SIMULATED_HEADER"
+  | "NOT_SIMULATED_ORIGIN"
+  | "INVALID"
+  | "INCONSISTENT";
+export type Refused = RefusedFileView[];
+export type BarCount = number;
+export type DataOrigin1 = "SIMULATED";
+export type File1 = string;
+export type Header = string;
+export type Intents = number;
+export type Limits1 = string[];
+export type MaxDrawdownR = string;
+export type OpenPositions1 = number;
+export type Count = number;
+export type Rule = string;
+export type Refusals = RuleCountView[];
+export type Seed = number;
+export type Sent = number;
+export type Signed = number;
+export type StrategyId = string;
+export type Version4 = string;
+export type Strategies = StrategyRefView[];
+export type Symbol = string;
+export type Timeframe = "M1" | "M5" | "M15" | "H1" | "D1";
+export type TotalR = string;
+export type TradeCount = number;
+export type ClosedAt = string;
+export type ExitReason = "STOP" | "TARGET";
+export type OpenedAt = string;
+export type RMultiple = string;
+export type Side = "BUY" | "SELL";
+export type StrategyId1 = string;
+export type Trades = SimulatedTradeView[];
+export type Sessions = SimulatedSessionView[];
+export type UnreadFiles = number;
 
 export interface ApiIndex {
   AccountsResponse?: AccountsResponse;
@@ -155,6 +207,7 @@ export interface ApiIndex {
   MandatesResponse?: MandatesResponse;
   RiskResponse?: RiskResponse;
   ServicesResponse?: ServicesResponse;
+  SimulationsResponse?: SimulationsResponse;
 }
 /**
  * This interface was referenced by `ApiIndex`'s JSON-Schema
@@ -484,4 +537,90 @@ export interface ServiceView {
   service: Service;
   source: Source;
   version: Version3;
+}
+/**
+ * Séances simulées lues dans le répertoire fixé par ``config/ui/simulations.yaml``, jamais une mesure XM.
+ *
+ * ``NOT_DEPLOYED`` : aucun répertoire configuré ou répertoire absent, donc aucune séance. ``unread_files`` : fichiers
+ * au-delà du nombre maximal, dits et jamais tronqués en silence ; ``ignored_entries`` : autres entrées, non lues.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "SimulationsResponse".
+ */
+export interface SimulationsResponse {
+  availability: Availability;
+  ignored_entries: IgnoredEntries;
+  max_file_bytes: MaxFileBytes;
+  max_files: MaxFiles;
+  meta: ResponseMeta;
+  refused: Refused;
+  sessions: Sessions;
+  source: Source;
+  unread_files: UnreadFiles;
+}
+/**
+ * Un fichier refusé : son nom (absent s'il est hors du motif) et un code, jamais un chiffre.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "RefusedFileView".
+ */
+export interface RefusedFileView {
+  file: File;
+  reason: SimulationRefusal;
+}
+/**
+ * Une séance simulée revalidée : en-tête « session simulée », provenance ``SIMULATED``, en R seulement.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "SimulatedSessionView".
+ */
+export interface SimulatedSessionView {
+  bar_count: BarCount;
+  data_origin: DataOrigin1;
+  file: File1;
+  header: Header;
+  intents: Intents;
+  limits: Limits1;
+  max_drawdown_r: MaxDrawdownR;
+  open_positions: OpenPositions1;
+  refusals: Refusals;
+  seed: Seed;
+  sent: Sent;
+  signed: Signed;
+  strategies: Strategies;
+  symbol: Symbol;
+  timeframe: Timeframe;
+  total_r: TotalR;
+  trade_count: TradeCount;
+  trades: Trades;
+}
+/**
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "RuleCountView".
+ */
+export interface RuleCountView {
+  count: Count;
+  rule: Rule;
+}
+/**
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "StrategyRefView".
+ */
+export interface StrategyRefView {
+  strategy_id: StrategyId;
+  version: Version4;
+}
+/**
+ * Un trade fermé d'une séance simulée, en R : aucun prix, aucun volume, aucun montant.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "SimulatedTradeView".
+ */
+export interface SimulatedTradeView {
+  closed_at: ClosedAt;
+  exit_reason: ExitReason;
+  opened_at: OpenedAt;
+  r_multiple: RMultiple;
+  side: Side;
+  strategy_id: StrategyId1;
 }
