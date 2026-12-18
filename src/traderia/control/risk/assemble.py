@@ -144,6 +144,7 @@ class ExposureReading:
     pending_orders: tuple[PendingOrder, ...]  # tous ceux du compte
     listed_at: datetime  # début de la passe : ordres en attente, puis positions
     unsettled: UnsettledEntries
+    exits_due: ExitsDue
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -275,11 +276,26 @@ def _open_positions(
         _refuse(intent, RiskInputCode.UNSETTLED_STALE, "entrées sans issue lues il y a trop longtemps")
     if unsettled.command_ids:
         _refuse(intent, RiskInputCode.ENTRY_UNSETTLED, "entrée signée sans issue connue")
+    _exits_due(intent, exposure, now, limits)
     positions = exposure.account.positions
     tickets = {p.position_ticket for p in positions}
     tags = {p.comment for p in positions if p.comment.startswith(COMMENT_PREFIX)}
     pending = [o for o in exposure.pending_orders if o.ticket not in tickets and o.comment not in tags]
     return len(positions) + len(pending)
+
+
+def _exits_due(intent: TradeIntent, exposure: ExposureReading, now: datetime, limits: RiskAssemblyLimits) -> None:
+    """173-Q3, décision du propriétaire du 2026-12-18 à 11:40 : « Aucune nouvelle entrée sur un compte lorsqu'une
+    sortie reste due. » Même règle d'horloges que les entrées sans issue ; une seule sortie due suffit."""
+    due = exposure.exits_due
+    if due.as_of > exposure.listed_at:
+        _refuse(intent, RiskInputCode.EXITS_DUE_AFTER_START, "sorties dues décrites après le début de la passe")
+    if due.read_at < due.as_of:
+        _refuse(intent, RiskInputCode.EXITS_DUE_READ_EARLY, "sorties dues lues avant l'instant décrit")
+    if not limits.recent(due.read_at, now, limits.account_max_age_seconds):
+        _refuse(intent, RiskInputCode.EXITS_DUE_STALE, "sorties dues lues il y a trop longtemps")
+    if due.position_tickets:
+        _refuse(intent, RiskInputCode.EXIT_DUE, "une sortie reste due sur le compte")
 
 
 def _measures(
