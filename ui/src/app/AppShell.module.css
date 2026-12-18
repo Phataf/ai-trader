@@ -244,6 +244,20 @@
 .mockBanner svg {
   color: var(--env-sim);
 }
+.clockBanner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 7px var(--space-6);
+  font-size: var(--fs-xs);
+  color: var(--text);
+  background: color-mix(in srgb, var(--warning) 9%, var(--bg));
+  border-bottom: 1px solid color-mix(in srgb, var(--warning) 30%, transparent);
+}
+.clockBanner svg {
+  color: var(--warning);
+}
 .mockDetail {
   color: var(--text-2);
 }
