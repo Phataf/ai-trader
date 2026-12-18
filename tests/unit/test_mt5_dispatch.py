@@ -28,6 +28,7 @@ from tests.dispatch_support import (
     partial_closing,
     pending_entry,
 )
+from tests.modification_support import no_previous_modification
 from traderia.core.contracts.enums import CommandStatus, KillSwitchLevel
 from traderia.core.ports import BrokerDisconnectedError, BrokerTradeResult, TradeRetcode
 from traderia.mt5.dispatch import Dispatcher, TransitionError, adds_risk, check_transition, sent_status, settled_status
@@ -54,6 +55,7 @@ def dispatcher(world: World) -> Dispatcher:
         stop_move_unknown=world.stop_move_unknown,
         stop_state=world.stop_state,
         clock=world.clock,
+        modifications=no_previous_modification(),
     )
 
 

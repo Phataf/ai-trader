@@ -26,6 +26,7 @@ from tests.dispatch_support import (
     partial_closing,
     pending_entry,
 )
+from tests.modification_support import no_previous_modification
 from tests.mt5_support import AuditTrail
 from tests.unit.test_mt5_reconcile import VOLUME, History, deal, order, query
 from traderia.core.contracts import ManagementCommand
@@ -59,6 +60,7 @@ def dispatcher(world: World, book: OutstandingBook | None = None) -> Dispatcher:
         stop_move_unknown=world.stop_move_unknown if book is None else book.stop_move_unknown,
         stop_state=world.stop_state,
         clock=world.clock,
+        modifications=no_previous_modification(),
     )
 
 

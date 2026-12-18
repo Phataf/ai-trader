@@ -1,8 +1,39 @@
 # Prochaines étapes
 
-**Mis à jour le 2026-12-18 vers 06:00 UTC** (`main` = `e83a6ae`). À lire après `docs/PROGRESS.md`. La version du
+**Mis à jour le 2026-12-18 vers 12:30 UTC** (`main` = `5e61c54`). À lire après `docs/PROGRESS.md`. La version du
 2026-12-08 (procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la
 procédure du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
+
+## Mise à jour du 2026-12-18 à 12:30 UTC (`main` = `5e61c54`) — prime sur les sections suivantes
+
+Les n°114 à n°118 sont fusionnées ; aucune PR n'est ouverte au relevé de 12:07 UTC. Décisions du propriétaire du 18/12 à
+11:40 UTC : 173-Q3 et 173-Q2/Q4 OUI, 173-COUPURE reportée (voir `docs/PROGRESS.md`). Priorité : N2, puis D11 et sa
+lecture en quatre niveaux. Avancement en Conçu / Développé / Intégré / Qualifié / Opérationnel.
+
+| Priorité | Action | Qui | État |
+| --- | --- | --- | --- |
+| P0 | N2 : V3 sur l'instance vierge | le propriétaire seul | Page v2 telle quelle, plus le contrôle C0 « Ouvrir le dossier des données » : le dossier montré doit être celui de l'instance vierge, sinon arrêt |
+| P0 | Fiche D11 v3.2-r1 | la coordination | Après N2, seulement si une clé unique est identifiée : résultat N2 ; V2 sur A fermé (sauvegarde, essai de restauration, une seule ligne changée en UTF-16 LE, commande éprouvée sur une copie du fichier de l'instance vierge) ; constat A connecté ; ordre des relevés -10005 ; `accounts.yaml` créé par le propriétaire ; lecture en quatre niveaux |
+| P0 | D11 | le propriétaire seul, une fois | Après sa confirmation écrite du SHA `d3e053c` et de la v3.2-r1. Aucune relance. Le lanceur ne lit ni le coffre ni aucun mot de passe |
+| P0 | C11, puis AC1-18 | chantier 1 | Publication dans la limite de deux PR ouvertes, suite sous jeton au SHA final |
+| P1 | Règle 173-Q3 | chantier 1 | Dans `control/`, tests d'abord, suite sous jeton ; ne retarde ni ne bloque jamais une sortie protectrice |
+| P1 | ADR du document signé (173-Q2/Q4) | chantier 1 | Groupée avec l'ADR 0043 ; texte avant le code ; avant le premier ordre de démo |
+| P1 | Deux risques | chantier 1 | D'abord les tests FakeBroker de la fermeture répétée ; l'échéance du bail avec le branchement de `ConnectorLease` |
+| P1 | Journal durable 1.7.3 | chantier 1 | Étape 1 dès que C11 est sur `main` |
+| P1 | Code de l'ADR 0047 et inventaire des écrivains | chantier 2 | Publication ; la levée du verrou R7 est une étape distincte |
+| P1 | Interface | chantier 4 | PR B ; puis « aucune donnée XM », fraîcheur par séance, procédure de démarrage (le démarrage de l'API lit le coffre : geste du propriétaire), scénario de démonstration. Objectif indicatif : 19/12 |
+| P1 | Gardien S | chantier 6 relit | Aucune compilation, aucun auto-test, aucun chargement |
+| P1 | Calendrier | chantier 5 | Publication du producteur ; amendement de l'ADR 0046 |
+| P2 | Sauvegarde D2 | le propriétaire | Commandes contrôlées prêtes ; geste sur support chiffré ; le moratoire ne se lève que sur son accord écrit |
+| P2 | Après D11 | chantier 1, coordination | Publication du lanceur ; renforcement en base de la garde du lot (migration, demande distincte) ; terminal R |
+
+### Points d'arrêt (18/12, 12:30)
+
+- N2 et D11 sont exécutées par le propriétaire seul. Une seule exécution, sans relance automatique.
+- Après `ATTACH_FAILED` : aucune relance, aucune proposition avant examen.
+- Tout changement de version, tout chargement MQL5, toute migration persistante, tout nouvel accès au coffre, toute
+  transaction XM.
+- Toute divergence d'une valeur attendue : elle se signale et ne se corrige jamais pour passer un refus.
 
 ## Mise à jour du 2026-12-18 (`main` = `e83a6ae`) — prime sur les sections suivantes
 

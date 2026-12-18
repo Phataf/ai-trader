@@ -1,9 +1,36 @@
 # Avancement du projet
 
 À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-18 vers
-06:00 UTC** (`main` = `e83a6ae`, décisions du propriétaire du 17/12 à 23:51 UTC ; la section « Mise à jour du 2026-12-18 »
-prime sur les suivantes). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est ici. L'état de
+12:30 UTC** (`main` = `5e61c54`, décisions du propriétaire du 18/12 à 07:10 et 11:40 UTC ; la section « Mise à jour du
+2026-12-18 à 12:30 » prime sur les suivantes). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est ici. L'état de
 chaque chantier est dans `docs/chantiers/etat-chantier-N.md`.
+
+## Mise à jour du 2026-12-18 à 12:30 UTC (`main` = `5e61c54`) — prime sur les sections suivantes
+
+| Élément | État |
+| --- | --- |
+| `main` | `5e61c542bcf8bd3b7b66e88b62d99b3a705affb6`. Le propriétaire a fusionné le 18/12 la n°115 (ADR 0045, 10:05 UTC), la n°117 (C9, 10:30), la n°118 (consultation des mandats et des risques, 10:54), la n°114 (ADR 0047, 11:16) et la n°116 (garde du lot d'exposition, 11:39). CI de `main` verte. Aucune PR ouverte au relevé de 12:07 UTC. Tête Alembic : 0016 |
+| Décisions du 18/12 | 07:10 : N2-Q2 sur l'instance vierge seulement, ADR 0047, migrations reportées après D11, C11, garde du lot avant toute levée du verrou R7. 11:40 : **173-Q3** OUI (aucune nouvelle entrée sur un compte lorsqu'une sortie reste due ; les sorties protectrices restent prioritaires) ; **173-Q2/Q4** OUI (constat par document signé, qui ne remplace jamais une preuve du courtier et ne rouvre pas les entrées) ; **173-COUPURE** reportée après la qualification du gardien, option A applicable |
+| D11, observation du compte A | **Aucune lecture XM réussie à ce jour.** Les essais -1 à -4 (16-17/12) étaient des diagnostics hors ligne : réseau coupé, aucun compte connecté. Tous ont fini en `ATTACH_FAILED` au rattachement (-10005 au 4e), avant toute question de compte. Chemin : N2 sur une instance vierge (contrôle C0 complété par « Ouvrir le dossier des données »), puis la fiche v3.2-r1 au SHA `d3e053c` du lanceur (local, preuve sous jeton), V2 sur A fermé, constat du propriétaire A connecté, D11 une seule fois. Lecture en quatre niveaux distincts : JSON valide, rattachement, compte vérifié, solde validé (montant jamais lu ni persisté) |
+| Terminaux | A : portable, build 6410, signature valide, un compte enregistré dans le terminal. B et C : aucun terminal portable dédié ; une installation standard au build 6410 existe. B et C ne sont pas lancés |
+| Protections transactionnelles | **C9** sur `main` (n°117). **C11** : vert sous jeton, publication en cours. **AC1-18** : fusion de `main` faite en local, suite sous jeton à venir. Règle 173-Q3 : dans `control/`, tests d'abord. Document signé 173-Q2/Q4 : ADR groupée avec l'ADR 0043, texte avant le code, avant le premier ordre de démo. Deux risques examinés avant la qualification transactionnelle : ancien détenteur du bail réveillé avant `order_send`, fermeture répétée sur une fermeture d'issue inconnue |
+| Journal durable 1.7.3 | Proposition v3 alignée sur C11 : un constat signé consigne l'issue déclarée par le propriétaire, ne rouvre pas les entrées ; seule une preuve du courtier lève `ENTRY_UNSETTLED`. Étape 1 dès que C11 est sur `main` |
+| Laboratoire | ADR 0047 adoptée (n°114). Garde applicative contre la réutilisation d'un lot (n°116) : elle vit dans le code des registres et n'est pas une contrainte d'intégrité de la base ; son renforcement en base demande une migration, après D11, sur demande distincte. Code de l'ADR 0047 et inventaire des écrivains de `lab.data_exposures` : publication en cours. Le verrou R7 reste en place jusqu'à une étape distincte. Simulations en `SIMULATED` |
+| Interface | Sur `main` : /, /system, /mandates et /risk lisent l'API. PR B (séances simulées dans /lab, compte A sans relevé) : fusion de `main` faite en local. Ensuite : mention « aucune donnée XM », fraîcheur par séance, procédure de démarrage et scénario de démonstration. Objectif indicatif : samedi 19 décembre |
+| Gardien MQL5 | Variante S complète en local, en attente de revue. Aucune compilation, aucun auto-test, aucun chargement |
+| Calendrier économique | Producteur local, en attente ; amendement de l'ADR 0046 à venir |
+| Sauvegarde D2 | Travail non commité conservé sur une branche locale. Commandes contrôlées préparées et essayées à blanc : 460 références, liste identique avant le paquet, dans le paquet et dans le clone ; fsck sans erreur. Le geste sur support chiffré reste au propriétaire. Moratoire sur les worktrees en vigueur |
+| Budget d'exécution API | 0 USD. Réel verrouillé (ADR 0006). Aucun ordre, aucun `order_check` |
+
+### Anomalies ouvertes (18/12, 12:30)
+
+- **Protection Python de A** : `Api=0`, à traiter par N2 puis V2.
+- **-10005** au rattachement : ouvert ; D11 sera le premier essai avec un terminal connecté.
+- **C11** et **AC1-18** pas encore sur `main` : tout ordre XM reste bloqué.
+- **Audit des émissions réussies** et **chaîne de signature de production** dans la recette : à faire.
+- **Calendrier** : aucune liste réelle.
+- **Journal durable 1.7.3** : étape 1 à venir.
+- **Terminal R** non installé ; `config/demo/accounts.yaml` à créer par le propriétaire.
 
 ## Mise à jour du 2026-12-18 (`main` = `e83a6ae`) — prime sur les sections suivantes
 

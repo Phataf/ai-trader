@@ -26,7 +26,7 @@ import re
 from collections.abc import Iterable
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Final, Literal
+from typing import Annotated, ClassVar, Final, Literal
 from uuid import UUID
 
 from pydantic import Field, JsonValue, model_validator
@@ -441,10 +441,26 @@ class CostStress(ContractModel):
         return self
 
 
+class RandomWitnessDeclaration(ContractModel):
+    """Paramètres du témoin aléatoire fixés avant l'essai (critère R7 de la validation v2 ; ADR 0047). Le laboratoire
+    en tire la configuration du ``RandomWitness`` correspondant, comparée à celle du témoin employé."""
+
+    timeframe: Timeframe
+    lookback: Annotated[int, Field(ge=1, strict=True)]  # strict : un booléen ou un texte est refusé
+    probability: Annotated[Decimal, Field(gt=0, le=1, allow_inf_nan=False)]
+    stop_ranges: Annotated[Decimal, Field(gt=0, allow_inf_nan=False)]
+    target_ranges: Annotated[Decimal, Field(gt=0, allow_inf_nan=False)] | None  # None : pas d'objectif
+
+
 class ExperimentSpec(ContractModel):
     """Préenregistrement : tout est fixé avant le premier résultat, graine comprise. ``spec_sha256`` est
     l'empreinte de la forme canonique (``traderia.core.signing.canonical_json``) de la spécification sans ce champ,
-    calculée par le registre ; elle lie chaque résultat à la spécification exacte."""
+    calculée par le registre ; elle lie chaque résultat à la spécification exacte.
+
+    Version 2 (ADR 0047) : ``random_witness``, facultatif, **omis de toute forme sérialisée quand il vaut ``None``** ;
+    une spécification sans témoin garde ainsi ses empreintes d'avant (``spec_sha256``, ``payload_sha256``)."""
+
+    CONTRACT_VERSION: ClassVar[int] = 2  # ADR 0047 : champ facultatif random_witness ; contrat non signé
 
     experiment_id: UUID
     registered_at: UtcDatetime
@@ -477,7 +493,14 @@ class ExperimentSpec(ContractModel):
     seed: Annotated[int, Field(ge=0, lt=2**63)]
     compute_budget_seconds: Annotated[int, Field(gt=0)] | None = None
     model_budget_usd: Annotated[Decimal, Field(ge=0, allow_inf_nan=False)] = Decimal(0)
+    random_witness: RandomWitnessDeclaration | None = Field(default=None, exclude_if=lambda v: v is None)
     spec_sha256: Sha256Hex | None = None
+
+    @model_validator(mode="after")
+    def _witness_coherence(self) -> ExperimentSpec:
+        if self.random_witness is not None and self.kind != "STRATEGY_BACKTEST":
+            raise ValueError("le témoin aléatoire (R7) ne se déclare que pour un STRATEGY_BACKTEST")
+        return self
 
     @model_validator(mode="after")
     def _test_coherence(self) -> ExperimentSpec:

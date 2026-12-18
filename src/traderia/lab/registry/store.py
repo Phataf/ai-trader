@@ -401,7 +401,8 @@ class PgLabRegistry:
         """Consigne ensemble les expositions d'une séance du segment scellé, **avant** toute lecture : tout ou rien,
         dans une seule transaction, sous le verrou consultatif ``lab.data_exposures`` que prend aussi le déclencheur
         de la base ; les expositions antérieures sont relues sous ce verrou. Deux séances concurrentes sous un même
-        lot sont donc sérialisées, et la seconde est refusée (lot déjà employé)."""
+        lot sont donc sérialisées, et la seconde est refusée (lot déjà employé). Garde applicative : la base, elle,
+        ne refuse pas un lot réutilisé par une écriture directe."""
         index = self.equivalences()
 
         def write(connection: Connection) -> None:

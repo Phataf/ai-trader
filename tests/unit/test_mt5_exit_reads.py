@@ -21,6 +21,7 @@ import pytest
 from tests.control_path_support import CONFIG, OPENED, PREPARATION, RING, Path
 from tests.factories import HMAC_KEY_ID, command, management
 from tests.fake_broker_support import GOLD, LOGIN, PASSWORD, SERVER
+from tests.modification_support import no_previous_modification
 from tests.mt5_support import FakeTime, build_service, make_adapter, policy
 from traderia.control.keys import HmacKeyRing
 from traderia.control_service.outcomes import Judged
@@ -101,6 +102,7 @@ def dispatcher(path: Path, adapter: Mt5Broker, *, scoped: bool = True) -> Dispat
         stop_move_unknown=lambda ticket: False,
         stop_state=lambda ref: KillSwitchState(level=KillSwitchLevel.NONE, since=OPENED),
         clock=path.clock,
+        modifications=no_previous_modification(),
         **scope,
     )
 
