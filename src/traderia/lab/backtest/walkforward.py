@@ -54,11 +54,7 @@ from traderia.lab.data import DatasetCatalog
 from traderia.lab.registry import DataExposure
 from traderia.lab.validation.config import BoundThresholds
 from traderia.lab.validation.decision import MarketEvidence
-from traderia.lab.validation.declaration import (
-    WitnessDeclarationMissingError,
-    parse_witness_declaration,
-    witness_config_strings,
-)
+from traderia.lab.validation.declaration import read_witness_declaration, witness_config_strings
 from traderia.lab.validation.errors import ValidationRuleError
 from traderia.lab.validation.protocol import protocol_refusals, witness_seeds
 from traderia.lab.validation.rejection import REJECTION_FAMILIES, ClosedTrade, RejectionReport, rejection_criteria
@@ -396,32 +392,26 @@ def _witness_config(factory: StrategyFactory | None, seed: int) -> dict[str, str
 def rejection_report(report: WalkForwardReport, spec: ExperimentSpec, bound: BoundThresholds) -> RejectionReport:
     """Critères R1 à R7 de la version 2 sur les trades du test principal ; R8 reste « segment scellé pas encore lu ».
 
-    Sous-périodes : années civiles UTC de la région de développement (règle approuvée). Témoin : la déclaration de
-    ``failure_criteria`` ; absente ou illisible, R7 rejette avec sa raison. Un témoin employé qui n'est pas un
+    Sous-périodes : années civiles UTC de la région de développement (règle approuvée). Témoin : la déclaration lue
+    selon l'ADR 0047 (``read_witness_declaration``) ; absente, illisible ou déclarée deux fois différemment, R7 rejette
+    avec sa raison. Un témoin employé qui n'est pas un
     ``RandomWitness`` n'a aucune configuration comparable : R7 rejette aussi."""
     family = spec.strategy_id
     if family is None or family not in REJECTION_FAMILIES:
         raise ValidationRuleError(f"famille {family} hors des critères R1 à R8")
     if spec.split is None or report.calendar is None:
         raise ValidationRuleError("critères R1 à R8 : séparation chronologique et calendrier du walk-forward requis")
-    declared: dict[str, str] | None = None
-    problem: str | None = None
-    try:
-        declared = parse_witness_declaration(spec.failure_criteria).config()
-    except WitnessDeclarationMissingError:
-        declared = None  # R7 : paramètres absents de la spécification
-    except ValidationRuleError as error:
-        problem = str(error)
+    reading = read_witness_declaration(spec)  # ADR 0047 : forme structurée, ligne, ou les deux concordantes
     return rejection_criteria(
         report.closed_trades(),
         family=family,
         subperiods=yearly_subperiods(report.calendar, spec.split.start, spec.split.validation_end),
-        witness_declared=declared,
+        witness_declared=reading.config,
         witness_used=dict(report.witness_config or {}),
         sealed_mean=None,
         bound=bound,
         seed=spec.seed,
-        witness_problem=problem,
+        witness_problem=reading.problem,
     )
 
 

@@ -12,12 +12,23 @@
   sous un même lot (`batch_id`), jugement de Holm et R8. Toute confirmation v2 reste `INCONCLUSIVE` (« R7 :
   déclaration du témoin non structurée ») tant que l'ADR 0047 n'est pas adoptée. Limite nommée : le registre ne
   refuse pas la réutilisation d'un lot existant. Aucun contrat figé, aucune migration.
-- Garde contre la réutilisation d'un lot d'exposition (texte du propriétaire du 2026-12-18 à 07:10) : un lot est
-  « déjà employé » dès qu'une exposition le porte, et toute exposition ultérieure sous ce lot est refusée ; une séance
+- Garde applicative contre la réutilisation d'un lot d'exposition (texte du propriétaire du 2026-12-18 à 07:10),
+  dans le code des registres du laboratoire, et non une contrainte d'intégrité de la base : un lot est « déjà
+  employé » dès qu'une exposition le porte, et toute exposition ultérieure sous ce lot est refusée ; une séance
   consigne toutes ses expositions en un seul appel (`record_session_exposures`), avant toute lecture ; une exposition
-  isolée n'ouvre jamais de lot. En PostgreSQL : une seule transaction, sous le verrou consultatif existant. Limite
-  nommée : une écriture SQL directe n'est pas arrêtée (garde en base après D11). Aucune migration ; le verrou R7 ne
-  change pas.
+  isolée n'ouvre jamais de lot. Avec `PgLabRegistry`, la vérification et les insertions se font dans une seule
+  transaction, sous le verrou consultatif existant. Limite nommée : une écriture SQL directe n'est pas arrêtée ; le
+  renfort en base demande une migration, après D11, sur demande distincte. Aucune migration ; le verrou R7 ne change
+  pas.
+- Inventaire des écrivains de `lab.data_exposures` (texte du propriétaire du 2026-12-18) : un test fige les modules
+  qui nomment la table, le seul écrivain (`lab/registry/store.py`) et ses deux méthodes d'écriture, chacune derrière
+  la garde applicative ; un nouvel écrivain échoue jusqu'à sa relecture.
+- ADR 0047, code : contrat figé `RandomWitnessDeclaration` (version 1) et champ facultatif
+  `ExperimentSpec.random_witness` ; `ExperimentSpec` passe en version 2. Absent, le champ est omis de toute forme
+  sérialisée : `spec_sha256` et `payload_sha256` d'une spécification existante sont inchangés (valeurs épinglées).
+  Schémas `ExperimentSpec` et `RandomWitnessDeclaration` exportés. R7 se lit sur le champ, sur la ligne de
+  `failure_criteria` ou sur les deux concordantes ; la décision d'exploration consigne la forme lue. Le verrou des
+  décisions scellées (`R7_UNSTRUCTURED`) reste en place. Aucune migration.
 
 ## [Non publié] — 2026-12-15, prompt V21-r1
 
