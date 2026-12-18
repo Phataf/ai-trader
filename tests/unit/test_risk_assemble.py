@@ -279,7 +279,9 @@ def test_an_old_ledger_counts_as_absent() -> None:
     late = NOW + timedelta(seconds=11)
     i = intent(created_at=late, expires_at=late + timedelta(seconds=60))
     read = unsettled(as_of=late, read_at=late)
-    fresh = exposure(account=snapshot(captured_at=late), listed_at=late, unsettled=read)
+    fresh = exposure(
+        account=snapshot(captured_at=late), listed_at=late, unsettled=read, exits_due=due(as_of=late, read_at=late)
+    )
     assert build(i, now=late, exposure=fresh).ledger is None
 
 

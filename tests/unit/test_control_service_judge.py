@@ -101,6 +101,7 @@ def test_complete_readings_give_both_decisions_and_only_the_register_is_written(
     assert names(world) == [
         "broker_facts",
         "unsettled_entries",
+        "exits_due",
         "control_facts",
         "verified_status",
         "registered_horizon",
