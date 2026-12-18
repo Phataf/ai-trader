@@ -32,10 +32,10 @@ l'enregistrement. Règles :
 - **Confirmation en version 2** (``sealed``) : le verdict de la séance du segment scellé (``confirm_sealed_session``)
   remplace la correction de la famille d'exploration : sa valeur p, sa valeur p de Holm, la taille de la séance et R8.
   Verrou (texte du propriétaire du 2026-12-17 à 23:51 ; ADR 0047) : la forme structurée du témoin existe
-  (``ExperimentSpec.random_witness``), mais le verrou ne se lève qu'avec l'adoption de l'ADR 0047 et la garde contre la
-  réutilisation d'un lot d'exposition ; d'ici là, la confirmation reste ``INCONCLUSIVE`` (``R7_UNSTRUCTURED``) : le
-  verdict est consigné (``sealed_verdict``), jamais présenté comme une décision. Les refus de marché s'appliqueront à
-  la levée de cette attente.
+  (``ExperimentSpec.random_witness``), mais le verrou ne se lève qu'avec l'adoption de l'ADR 0047 et la garde
+  applicative contre la réutilisation d'un lot d'exposition ; d'ici là, la confirmation reste ``INCONCLUSIVE``
+  (``R7_UNSTRUCTURED``) : le verdict est consigné (``sealed_verdict``), jamais présenté comme une décision. Les refus
+  de marché s'appliqueront à la levée de cette attente.
 """
 
 from __future__ import annotations

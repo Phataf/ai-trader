@@ -179,15 +179,21 @@ seuils gelés ont des bornes dans le type (une version qui les baisse est illisi
     résultat interrompu, et rien n'est lu ;
   - puis `confirm_sealed_session` (Holm sur la séance, 30 trades au moins, R8) et une décision par finaliste ;
     consigner ces décisions (`decision_result`) appartient à l'appelant ;
-  - **garde contre la réutilisation d'un lot** (texte du propriétaire du 2026-12-18 à 07:10,
-    `check_session_exposures`, `registry/exposure.py`) : un lot est « déjà employé » dès qu'une exposition le porte,
-    et toute exposition ultérieure sous ce lot est refusée. Une exposition isolée (`record_exposure`, déclaration par
-    le CLI comprise) n'ouvre jamais de lot. En PostgreSQL, la vérification et les insertions de la séance se font
-    dans une seule transaction, sous le verrou consultatif `lab.data_exposures` que prend déjà le déclencheur de la
-    migration 0002 : deux séances concurrentes sous un même lot sont sérialisées, et la seconde est refusée ;
-  - **limite connue** : la base n'applique pas encore cette garde. Une écriture SQL directe, hors des registres
-    Python, pourrait rouvrir un segment sous un ancien lot ; sa garde en base viendra avec les migrations, après D11.
-    Le verrou des décisions scellées (R7) ne se lève qu'avec le code de l'ADR 0047 et cette garde.
+  - **garde applicative contre la réutilisation d'un lot** (texte du propriétaire du 2026-12-18 à 07:10,
+    `check_session_exposures`, `registry/exposure.py`) : elle vit dans le code des registres du laboratoire (en
+    mémoire et `PgLabRegistry`) ; ce n'est pas une contrainte d'intégrité de la base. Un lot est « déjà employé » dès
+    qu'une exposition le porte, et toute exposition ultérieure sous ce lot est refusée. Une exposition isolée
+    (`record_exposure`, déclaration par le CLI comprise) n'ouvre jamais de lot. Avec `PgLabRegistry`, la vérification
+    et les insertions de la séance se font dans une seule transaction, sous le verrou consultatif
+    `lab.data_exposures` que prend déjà le déclencheur de la migration 0002 : deux séances concurrentes sous un même
+    lot sont sérialisées, et la seconde est refusée ;
+  - **inventaire des écrivains** (`tests/unit/test_lab_exposure_writers.py`) : seul `lab/registry/store.py` écrit
+    `lab.data_exposures`, par deux méthodes, chacune derrière la garde applicative ; un nouvel écrivain fait échouer
+    le test jusqu'à sa relecture ;
+  - **limite connue** : la base n'applique pas cette garde. Une écriture SQL directe, hors des registres Python,
+    pourrait rouvrir un segment sous un ancien lot ; son renfort en base demande une migration, après D11, sur
+    demande distincte. Le verrou des décisions scellées (R7) ne se lève qu'avec le code de l'ADR 0047 et cette
+    garde.
 - **Décision de confirmation** (`decide(..., sealed=verdict)`), affirmation `MARKET` en version 2 seulement : le
   verdict de la séance remplace la correction de la famille d'exploration (valeur p, valeur p de Holm, taille de la
   séance, R8), consigné dans les métriques (`sealed_verdict`). **Tant que la déclaration du témoin (R7) n'a pas de
@@ -212,7 +218,7 @@ seuils gelés ont des bornes dans le type (une version qui les baisse est illisi
 
   La décision d'exploration consigne la forme lue (`witness_declaration` : `random_witness`, `failure_criteria` ou
   vide). **Le verrou des décisions scellées reste en place** : il ne se lève qu'avec l'adoption de l'ADR 0047 et la
-  garde du registre contre la réutilisation d'un lot d'exposition, toutes deux sur `main`, puis pour une finaliste
+  garde applicative contre la réutilisation d'un lot d'exposition, toutes deux sur `main`, puis pour une finaliste
   dont R7 a été jugé sur la forme structurée.
 - **Déclaration du témoin (R7), ligne de `failure_criteria`** (`validation/declaration.py`), forme admise pendant le
   développement. Sa déclaration est une ligne unique de `failure_criteria`, champ scellé par `spec_sha256` à
