@@ -363,5 +363,194 @@
         }
       }
     ]
+  },
+  "mandates": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "availability": "AVAILABLE",
+    "chain_state": "VERIFIED",
+    "records": 2,
+    "withheld_records": 0,
+    "unreadable_records": 0,
+    "mandates": [
+      {
+        "mandate_id": "m1-demo",
+        "version": 1,
+        "mode": "DEMO",
+        "status": "IN_FORCE",
+        "account_refs": ["xm-demo-a"],
+        "valid_from": "2026-12-02T00:00:00Z",
+        "valid_until": "2027-03-02T00:00:00Z",
+        "issued_at": "2026-12-01T00:00:00Z",
+        "signed_at": "2026-12-01T10:00:00Z",
+        "received_at": "2026-12-02T00:00:00Z",
+        "effective_at": "2026-12-02T00:00:00Z",
+        "key_id": "owner-2026",
+        "envelope_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+        "limits": {
+          "risk_per_trade": "0.02",
+          "max_open_risk_multiple": "1.5",
+          "max_positions": 2,
+          "max_trades_per_day": 10,
+          "pause_after_consecutive_losses": 3,
+          "pause_minutes": 30,
+          "capital_floor": "10",
+          "max_margin_fraction": "0.5",
+          "max_spread_multiple": "2"
+        },
+        "capital_reference": "100",
+        "loss_budget_total_usd": "100",
+        "loss_budget_per_cycle_usd": null,
+        "allowed_asset_classes": ["FX_MAJOR", "METAL"],
+        "allowed_approaches": ["DETERMINISTIC"],
+        "allowed_horizons": ["SCALP", "INTRADAY", "SWING"],
+        "allowed_strategies": ["xau-orb"],
+        "allowed_symbols": null
+      },
+      {
+        "mandate_id": "m0-recette",
+        "version": 1,
+        "mode": "DEMO",
+        "status": "EXPIRED",
+        "account_refs": ["xm-demo-a"],
+        "valid_from": "2026-11-01T00:00:00Z",
+        "valid_until": "2026-12-01T00:00:00Z",
+        "issued_at": "2026-12-01T00:00:00Z",
+        "signed_at": "2026-12-01T10:00:00Z",
+        "received_at": "2026-12-02T00:00:00Z",
+        "effective_at": "2026-12-02T00:00:00Z",
+        "key_id": "owner-2026",
+        "envelope_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+        "limits": {
+          "risk_per_trade": "0.02",
+          "max_open_risk_multiple": "1.5",
+          "max_positions": 2,
+          "max_trades_per_day": 10,
+          "pause_after_consecutive_losses": 3,
+          "pause_minutes": 30,
+          "capital_floor": "10",
+          "max_margin_fraction": "0.5",
+          "max_spread_multiple": "2"
+        },
+        "capital_reference": "100",
+        "loss_budget_total_usd": "100",
+        "loss_budget_per_cycle_usd": null,
+        "allowed_asset_classes": ["FX_MAJOR", "METAL"],
+        "allowed_approaches": ["ACCEPTANCE_TEST"],
+        "allowed_horizons": ["SCALP", "INTRADAY", "SWING"],
+        "allowed_strategies": [],
+        "allowed_symbols": null
+      }
+    ],
+    "drafts_availability": "NOT_DEPLOYED",
+    "source": {
+      "name": "tia.document_registry_redacted",
+      "data_origin": null
+    }
+  },
+  "risk": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "mandates_availability": "AVAILABLE",
+    "mandates": [
+      {
+        "mandate_id": "m1-demo",
+        "version": 1,
+        "account_refs": ["xm-demo-a"],
+        "limits": [
+          {
+            "limit": "risk_per_trade",
+            "max": "0.02",
+            "unit": "FRACTION",
+            "used": null,
+            "used_availability": "NOT_DEPLOYED"
+          },
+          {
+            "limit": "max_open_risk_multiple",
+            "max": "1.5",
+            "unit": "MULTIPLE",
+            "used": null,
+            "used_availability": "NOT_DEPLOYED"
+          },
+          {
+            "limit": "max_positions",
+            "max": "2",
+            "unit": "COUNT",
+            "used": null,
+            "used_availability": "NOT_DEPLOYED"
+          },
+          {
+            "limit": "max_trades_per_day",
+            "max": "10",
+            "unit": "COUNT",
+            "used": null,
+            "used_availability": "NOT_DEPLOYED"
+          },
+          {
+            "limit": "max_margin_fraction",
+            "max": "0.5",
+            "unit": "FRACTION",
+            "used": null,
+            "used_availability": "NOT_DEPLOYED"
+          },
+          {
+            "limit": "capital_floor",
+            "max": "10",
+            "unit": "USD",
+            "used": null,
+            "used_availability": "NOT_DEPLOYED"
+          },
+          {
+            "limit": "loss_budget_total_usd",
+            "max": "100",
+            "unit": "USD",
+            "used": null,
+            "used_availability": "NOT_DEPLOYED"
+          }
+        ]
+      }
+    ],
+    "kill_switch": {
+      "availability": "AVAILABLE",
+      "level": "NONE",
+      "since": "2026-12-07T09:00:00Z",
+      "recorded_at": "2026-12-07T09:00:00Z",
+      "source": {
+        "name": "tia.kill_switch_states",
+        "data_origin": null
+      }
+    },
+    "global_budget": {
+      "availability": "NOT_DEPLOYED",
+      "budget_id": null,
+      "version": null,
+      "status": null,
+      "total_usd": null,
+      "valid_from": null,
+      "effective_at": null,
+      "consumed_usd": null,
+      "open_risk_usd": null,
+      "consumed_availability": "NOT_DEPLOYED",
+      "exhausted_at": null,
+      "source": {
+        "name": "tia.document_registry_redacted",
+        "data_origin": null
+      },
+      "consumption_source": {
+        "name": "tia.loss_budget_journal",
+        "data_origin": null
+      }
+    },
+    "incidents_availability": "NOT_DEPLOYED"
   }
 }
