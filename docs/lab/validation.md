@@ -174,13 +174,20 @@ seuils gelés ont des bornes dans le type (une version qui les baisse est illisi
   - une lecture `CONFIRMATION` par finaliste, toutes exposées sous un même lot (`DataExposure.batch_id`, attribué par
     la séance seule ; jamais hors d'une confirmation) : une seconde séance sur le même segment est refusée par le
     registre ;
+  - les expositions de la séance sont consignées **ensemble**, en un seul appel (`record_session_exposures`), après
+    l'ouverture de toutes les exécutions et **avant toute lecture** ; un refus clôt chaque exécution ouverte par un
+    résultat interrompu, et rien n'est lu ;
   - puis `confirm_sealed_session` (Holm sur la séance, 30 trades au moins, R8) et une décision par finaliste ;
     consigner ces décisions (`decision_result`) appartient à l'appelant ;
-  - **limite connue** : le registre (mémoire et PostgreSQL, migration 0002) dispense de conflit les expositions d'un
-    même lot, mais ne refuse pas une exposition ultérieure qui réutiliserait un lot existant. `run_sealed_session`
-    attribue toujours un lot neuf (`uuid7`) ; un appelant qui construirait ses demandes à la main pourrait rouvrir le
-    segment sous un ancien lot. Durcir cette règle dans PostgreSQL demanderait une migration, donc un accord distinct
-    du propriétaire.
+  - **garde contre la réutilisation d'un lot** (texte du propriétaire du 2026-12-18 à 07:10,
+    `check_session_exposures`, `registry/exposure.py`) : un lot est « déjà employé » dès qu'une exposition le porte,
+    et toute exposition ultérieure sous ce lot est refusée. Une exposition isolée (`record_exposure`, déclaration par
+    le CLI comprise) n'ouvre jamais de lot. En PostgreSQL, la vérification et les insertions de la séance se font
+    dans une seule transaction, sous le verrou consultatif `lab.data_exposures` que prend déjà le déclencheur de la
+    migration 0002 : deux séances concurrentes sous un même lot sont sérialisées, et la seconde est refusée ;
+  - **limite connue** : la base n'applique pas encore cette garde. Une écriture SQL directe, hors des registres
+    Python, pourrait rouvrir un segment sous un ancien lot ; sa garde en base viendra avec les migrations, après D11.
+    Le verrou des décisions scellées (R7) ne se lève qu'avec le code de l'ADR 0047 et cette garde.
 - **Décision de confirmation** (`decide(..., sealed=verdict)`), affirmation `MARKET` en version 2 seulement : le
   verdict de la séance remplace la correction de la famille d'exploration (valeur p, valeur p de Holm, taille de la
   séance, R8), consigné dans les métriques (`sealed_verdict`). **Tant que la déclaration du témoin (R7) n'a pas de
