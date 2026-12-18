@@ -130,6 +130,24 @@ uv run traderia models authorization --authorization config\modelsuthorization.
 - Limite : ce contrôle ne protège pas d'un administrateur du poste qui modifierait le code ou écrirait en base avec les
   droits de `tia_ops`. L'historique des plafonds en garde la trace, sans l'empêcher.
 
+### Inscription au registre des dépenses d'IA (ADR 0041, n°7)
+
+```powershell
+uv run traderia models inscribe --document <document signé> [--kind authorization|revocation] [--deployment-id <id>]
+uv run traderia models create-identity --deployment-id <id>
+```
+
+- **Sans `--write`, rien n'est écrit.** La commande vérifie la signature et le contenu, puis contrôle le document
+  contre le registre : clé de la bonne famille, document non déjà inscrit, horloge sans recul, clé et document non
+  révoqués, séquence croissante, première autorisation de 7 jours au plus, échéance à 30 jours au plus de la
+  réception. Elle affiche le genre, l'identifiant, la clé et l'empreinte, jamais le contenu signé ni la signature.
+- **Avec `--write`**, elle appelle une seule fois `tia.ai_spend_inscribe` ou `tia.ai_spend_create_identity` sous
+  `tia_spend_admin`, que le propriétaire ouvre pour un temps court selon sa procédure. La base refait les mêmes
+  contrôles sous verrou. Il n'y a jamais de nouvel essai. Un refus donne le code de sortie 1, avec la règle en cause.
+- **État actuel : fermée.** Le vérificateur de l'enveloppe signée (N7-3) et l'écrivain PostgreSQL ne sont pas
+  branchés : la commande refuse avec le code 1 et n'écrit rien. L'écrivain attend l'authentification de test par fichier et un
+  créneau PostgreSQL. Aucune inscription persistante sans accord du propriétaire.
+
 ## Observation du compte de démo A (texte n° 2, hors de `traderia`)
 
 ```powershell
