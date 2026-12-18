@@ -10,19 +10,29 @@ lecture complète des positions de chaque compte termine les sorties dont la pos
 
 ``None`` n'est jamais « aucune sortie due » : le juge des entrées refuse alors de juger (173-Q3).
 
-**Limites.** Ce lot ne dit pas que faire d'une sortie décidée pendant ``REBUILDING`` : le carnet n'existe pas encore, et
-rien ne l'écrit. Rien ne branche ce module sur un adaptateur réel avant le journal PostgreSQL (lot S4, après D11 et un
-accord distinct du propriétaire).
+**Sortie décidée à tout moment** (``exit_decided``). Aucune sortie n'est retenue par l'état du carnet, ni par son
+absence : la sortie part toujours, et son émission ne lit jamais le carnet. Avant la bascule, le devoir s'écrit en ajout
+seul, sans lire, et se garde avec son numéro ; la relecture se fait par rattrapage (tout, puis les queues écrites
+entre-temps), sans verrou pendant les entrées-sorties ; la bascule, sous un verrou court et sans entrée-sortie, fusionne
+les ajouts gardés dont le numéro dépasse le dernier relu et ignore les autres, déjà relus. ``exit_decided`` n'attend
+donc jamais une relecture. Une écriture qui échoue ne retient pas la sortie : journal critique.
+
+**Limites.** L'alerte au propriétaire n'est ici qu'un journal critique : ``control_service`` n'importe pas
+``traderia.notify``, et le relais se branche avec l'émission des sorties. Après la bascule, le carnet s'utilise depuis
+le fil du service ; seule la fusion d'un ajout précoce tardif se fait sous le verrou. Rien ne branche ce module sur un
+adaptateur réel avant le journal PostgreSQL (lot S4, après D11 et un accord distinct du propriétaire).
 """
 
 from __future__ import annotations
 
+import threading
 from datetime import datetime
 from enum import StrEnum
 
-from traderia.control.exit_book import ExitBook, ExitBookError, ExitDutyStore
+from traderia.control.exit_book import ExitBook, ExitBookError, ExitDutyStore, ExitEvent, ExitOpened, ExitStoreError
 from traderia.control.exits import PositionsReading, exits_due
 from traderia.control.risk.assemble import ExitsDue
+from traderia.core.contracts.enums import ManagementReason
 from traderia.core.ports import Clock
 from traderia.observability.logging import get_logger
 
@@ -42,6 +52,9 @@ class ExitRecovery:
         self._accounts = accounts
         self._book: ExitBook | None = None
         self._open: set[str] = set()
+        self._lock = threading.Lock()  # bascule et ajouts précoces seulement, jamais pendant une entrée-sortie
+        self._early: list[tuple[int, ExitEvent]] = []
+        self._switched_after = 0  # dernier numéro relu au moment de la bascule
 
     @property
     def book(self) -> ExitBook | None:
@@ -54,18 +67,58 @@ class ExitRecovery:
         return RecoveryPhase.OPEN if account_ref in self._open else RecoveryPhase.EXITS_ONLY
 
     def rebuild(self) -> bool:
-        """Relit le journal. ``False`` s'il est incohérent : tout reste en ``REBUILDING``. Une lecture qui lève
-        propage son erreur, sans rien changer."""
+        """Relit le journal par rattrapage, puis bascule. ``False``, avec un journal critique, s'il est incohérent ou
+        illisible : tout reste en ``REBUILDING``, et les sorties décidées entre-temps continuent de s'écrire."""
         if self._book is not None:
             return True
+        book = ExitBook(self._store)
         try:
-            book = ExitBook.load(self._store)
+            book.read_journal()
         except ExitBookError as error:
             _log.critical("exit_journal_unreadable", why=str(error))
             return False
-        self._book = book
+        except ExitStoreError as error:
+            _log.critical("exit_journal_unreadable", error_type=type(error).__name__)
+            return False
+        with self._lock:
+            last = book.last_read
+            for number, event in self._early:
+                if number > last:
+                    book.merge(event)
+            self._early.clear()
+            self._switched_after = last
+            self._book = book
         _log.info("exit_journal_rebuilt", open_exits=len(book.open_duties()))
         return True
+
+    def exit_decided(self, account_ref: str, position_ticket: int, reason: ManagementReason) -> None:
+        """Inscrit le devoir de sortie ; ne lève jamais et n'attend jamais une relecture. La sortie part quoi qu'il
+        arrive ici."""
+        if reason is ManagementReason.INTENT:
+            _log.critical("exit_duty_not_tracked", account_ref=account_ref, position_ticket=position_ticket)
+            return
+        now = self._clock.now()
+        with self._lock:
+            book = self._book
+        try:
+            if book is not None:
+                book.decide(account_ref, position_ticket, reason, now=now)
+                return
+            event = ExitOpened(account_ref=account_ref, position_ticket=position_ticket, reason=reason, at=now)
+            number = self._store.append(event)
+        except ExitStoreError as error:
+            _log.critical(
+                "exit_duty_not_written",
+                account_ref=account_ref,
+                position_ticket=position_ticket,
+                error_type=type(error).__name__,
+            )
+            return
+        with self._lock:
+            if self._book is None:
+                self._early.append((number, event))
+            elif number > self._switched_after:
+                self._book.merge(event)
 
     def positions_read(self, account_ref: str, positions: PositionsReading) -> bool:
         """Lecture complète des positions du compte : termine les sorties dont la position est partie, puis ouvre le

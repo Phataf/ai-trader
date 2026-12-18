@@ -9,12 +9,18 @@ Chaque changement s'écrit au journal (port ``ExitDutyStore``) avant de changer 
 pas n'a pas lieu. Un carnet relu depuis son journal est donc celui qui l'a écrit. Un journal qui enfreint ces règles
 n'est pas relu : sans carnet, ``exits_due`` reste absent et aucune entrée n'est jugée.
 
+Une sortie peut s'écrire avant la relecture du journal (S2 : aucune sortie n'est retenue par l'état du carnet). La
+relecture fusionne donc une ouverture sur une sortie déjà ouverte : sa raison rejoint la sortie ; une raison déjà portée
+ne change rien. L'ordre des raisons d'une sortie peut alors différer entre le carnet en mémoire et la relecture suivante
+(un ajout précoce fusionné à la bascule) ; l'ensemble des raisons et des sorties reste le même.
+
 **Limites.** Le journal en mémoire ne survit pas au processus. Le journal PostgreSQL (lot S4) attend D11 et un accord
 distinct du propriétaire ; la reconstruction au démarrage est le lot S2.
 """
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
@@ -26,6 +32,11 @@ from traderia.core.contracts.enums import ManagementReason
 
 class ExitBookError(ValueError):
     """Changement impossible sur le carnet, ou journal incohérent."""
+
+
+class ExitStoreError(RuntimeError):
+    """Écriture ou lecture du journal impossible. Toute implémentation du port la lève pour tout échec, et seulement
+    elle : l'appelant n'a pas à attraper d'autre erreur."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -65,24 +76,40 @@ type ExitEvent = ExitOpened | ReasonAdded | CommandIssued | ExitDone
 
 
 class ExitDutyStore(Protocol):
-    """Journal des sorties, en ajout seul : relu dans l'ordre d'écriture, à l'identique."""
+    """Journal des sorties, en ajout seul : relu dans l'ordre d'écriture, à l'identique.
 
-    def append(self, event: ExitEvent) -> None: ...
+    Chaque ajout reçoit un numéro, à partir de 1, strictement croissant dans l'ordre où les ajouts deviennent lisibles :
+    ``read_after(n)`` rend exactement ce qui suit ``n``. **Contrainte pour une base (lot S4)** : un compteur
+    auto-incrémenté ne suffit pas, car deux transactions peuvent valider hors de l'ordre de leurs numéros, et une
+    relecture « après n » manquerait un numéro validé plus tard ; les ajouts se sérialisent (verrou court sur
+    l'insertion)."""
+
+    def append(self, event: ExitEvent) -> int: ...
+
+    def read_after(self, after: int) -> tuple[tuple[int, ExitEvent], ...]: ...
 
     def events(self) -> tuple[ExitEvent, ...]: ...
 
 
 class MemoryExitDutyStore:
-    """Double en mémoire du journal ; ne survit pas au processus."""
+    """Double en mémoire du journal ; ne survit pas au processus. Numérote sous son propre verrou."""
 
     def __init__(self) -> None:
         self._events: list[ExitEvent] = []
+        self._lock = threading.Lock()
 
-    def append(self, event: ExitEvent) -> None:
-        self._events.append(event)
+    def append(self, event: ExitEvent) -> int:
+        with self._lock:
+            self._events.append(event)
+            return len(self._events)
+
+    def read_after(self, after: int) -> tuple[tuple[int, ExitEvent], ...]:
+        with self._lock:
+            return tuple(enumerate(self._events[after:], start=after + 1))
 
     def events(self) -> tuple[ExitEvent, ...]:
-        return tuple(self._events)
+        with self._lock:
+            return tuple(self._events)
 
 
 @dataclass(slots=True)
@@ -113,14 +140,30 @@ class ExitBook:
         self._store = store
         self._exits: list[_Exit] = []  # dans l'ordre d'ouverture
         self._open: dict[_Key, _Exit] = {}
+        self._last_read = 0
 
     @classmethod
     def load(cls, store: ExitDutyStore) -> ExitBook:
         """Carnet relu depuis le journal ; ``ExitBookError`` si le journal enfreint les règles."""
         book = cls(store)
-        for event in store.events():
-            book._apply(event)
+        book.read_journal()
         return book
+
+    @property
+    def last_read(self) -> int:
+        """Numéro du dernier ajout relu ; 0 avant toute relecture."""
+        return self._last_read
+
+    def read_journal(self) -> None:
+        """Rattrapage : relit tout, puis les queues écrites entre-temps, jusqu'à une queue vide."""
+        while tail := self._store.read_after(self._last_read):
+            for number, event in tail:
+                self._apply(event, replay=True)
+                self._last_read = number
+
+    def merge(self, event: ExitEvent) -> None:
+        """Applique, sans l'écrire, un ajout déjà écrit au journal mais pas relu (bascule de S2)."""
+        self._apply(event, replay=True)
 
     def decide(self, account_ref: str, position_ticket: int, reason: ManagementReason, *, now: datetime) -> ExitDuty:
         """Ouvre la sortie de la position, ou y ajoute la raison ; la même raison deux fois n'écrit rien."""
@@ -169,35 +212,40 @@ class ExitBook:
 
     def _record(self, event: ExitEvent) -> _Exit:
         """Vérifie, écrit au journal, puis change le carnet : une écriture qui échoue ne change rien."""
-        self._check(event)
+        self._check(event, replay=False)
         self._store.append(event)
-        return self._apply(event)
+        return self._apply(event, replay=False)
 
-    def _check(self, event: ExitEvent) -> None:
+    def _check(self, event: ExitEvent, *, replay: bool) -> None:
+        """À la relecture, une ouverture sur une sortie ouverte et une raison en double se fusionnent ; en écriture,
+        elles ne se produisent pas."""
         key = (event.account_ref, event.position_ticket)
         current = self._open.get(key)
         if isinstance(event, ExitOpened | ReasonAdded) and event.reason is ManagementReason.INTENT:
             raise ExitBookError("sortie décidée par une intention : suivi impossible avant l'ADR 0039")
         if isinstance(event, ExitOpened):
-            if current is not None:
+            if current is not None and not replay:
                 raise ExitBookError("une sortie est déjà ouverte sur cette position")
             return
         if current is None:
             raise ExitBookError("aucune sortie ouverte sur cette position")
-        if isinstance(event, ReasonAdded) and event.reason in current.reasons:
+        if isinstance(event, ReasonAdded) and event.reason in current.reasons and not replay:
             raise ExitBookError("raison déjà portée par la sortie")
 
-    def _apply(self, event: ExitEvent) -> _Exit:
-        self._check(event)
+    def _apply(self, event: ExitEvent, *, replay: bool) -> _Exit:
+        self._check(event, replay=replay)
         key = (event.account_ref, event.position_ticket)
-        if isinstance(event, ExitOpened):
+        current = self._open.get(key)
+        if isinstance(event, ExitOpened) and current is None:
             opened = _Exit(account_ref=event.account_ref, position_ticket=event.position_ticket, reasons=[event.reason])
             self._exits.append(opened)
             self._open[key] = opened
             return opened
-        current = self._open[key]
-        if isinstance(event, ReasonAdded):
-            current.reasons.append(event.reason)
+        if current is None:  # exclu par _check
+            raise ExitBookError("aucune sortie ouverte sur cette position")
+        if isinstance(event, ExitOpened | ReasonAdded):
+            if event.reason not in current.reasons:
+                current.reasons.append(event.reason)
         elif isinstance(event, CommandIssued):
             current.commands.append(IssuedExit(command_id=event.command_id, expires_at=event.expires_at))
         else:
