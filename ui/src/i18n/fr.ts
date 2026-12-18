@@ -21,6 +21,13 @@ export const fr = {
     detail: "Provenance SIMULATED : aucune mesure XM. Les actions sont inactives jusqu'aux jalons indiqués.",
     frozenClock: "Horloge figée",
   },
+  clock: {
+    banner: "Horloge non qualifiée",
+    detail:
+      "Les horloges de l'hôte, de la base et du courtier ne sont pas qualifiées (D3) : âges et instants ne sont jamais présentés comme frais.",
+    readOnly: "Lecture seule : aucune action financière n'est possible depuis l'interface.",
+    availableUnqualified: "Lue, horloge non qualifiée",
+  },
   origin: {
     SIMULATED: { short: "SIM", long: "Simulé — données fictives, jamais une preuve" },
     EXTERNAL_HISTORICAL: { short: "EXT", long: "Historique externe — jamais une mesure XM" },
@@ -219,6 +226,8 @@ export const fr = {
         `${ready} prêt${ready > 1 ? "s" : ""} · ${dead} en lettres mortes`,
       accounts: (fresh: number, total: number) =>
         `${fresh} photographie${fresh > 1 ? "s" : ""} à jour sur ${total}`,
+      accountsUnqualified: (read: number, total: number) =>
+        `${read} photographie${read > 1 ? "s" : ""} lue${read > 1 ? "s" : ""} sur ${total}, horloge non qualifiée`,
     },
     issue: {
       api: (what: string) => `Lecture impossible : ${what}`,
@@ -605,6 +614,8 @@ export const fr = {
   },
   system: {
     title: "Services et intégrité",
+    sourceNote:
+      "Source opérationnelle : API locale en lecture seule (127.0.0.1), routes /services et /integrity. Chaque bloc indique sa provenance et l'instant de sa lecture ; une donnée absente reste absente.",
     heartbeat: "Dernier signal",
     version: "Version",
     checkpoints: "Points de contrôle",
