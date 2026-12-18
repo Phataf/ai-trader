@@ -15,9 +15,11 @@ Assemble l'adaptateur, la supervision de session, l'ordonnanceur à priorités e
 - les commandes passent par ``command`` : une commande qui augmente le risque est refusée tant qu'une réconciliation
   est due ou qu'une issue inconnue reste ouverte (``OutstandingBook``) ; rien n'est transmis. Une commande qui réduit
   le risque reste permise. L'ordonnanceur distingue les deux (``scheduler.py``) ;
-- une issue inconnue se réconcilie (``reconcile_outstanding``) et ne sort du registre que sur un état sûr confirmé ou
-  une décision humaine consignée (``resolve_outstanding``) ; jamais de renvoi. La levée de l'exigence de
-  réconciliation (``acknowledge_reconciliation``) est refusée tant que le registre n'est pas vide.
+- une issue inconnue se réconcilie (``reconcile_outstanding``) et ne sort du registre que sur un état sûr confirmé ;
+  une décision humaine consignée (``resolve_outstanding``) lève son blocage sans l'en sortir, et le journal garde
+  l'issue inconnue (C11) ; jamais de renvoi. La levée de l'exigence de réconciliation (``acknowledge_reconciliation``)
+  est refusée tant qu'une entrée du registre bloque. Les entrées restent refusées par le Risk Engine tant qu'aucune
+  preuve du courtier ne donne d'issue certaine (``ENTRY_UNSETTLED``).
 
 Aucun service opérationnel de collecte ou de qualification n'est activé avant que la migration 0003, la lecture du
 type de base et la vérification des reçus à l'écriture ne soient en place (décision du propriétaire, 2026-12-07).
