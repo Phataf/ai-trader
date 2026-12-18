@@ -50,6 +50,7 @@ Format : contexte, décision, conséquences, alternatives écartées. Une ADR ac
 | 0044 | [Racine de composition `traderia.runtime`](0044-racine-de-composition-runtime.md) | Acceptée (2026-12-17), décision du propriétaire « ADR-R OUI » ; texte approuvé SHA-256 `60afad1d…ea16b` |
 | 0045 | Exécutions partielles et reliquats (C9), chantier 1 | Numéro attribué le 2026-12-17 ; principe approuvé par le propriétaire le 2026-12-17 (C9 OUI) ; texte à publier en PR, adopté à sa fusion |
 | 0046 | Calendrier officiel intérimaire EURUSD, chantier 5 | Numéro attribué le 2026-12-17 ; principe approuvé par le propriétaire le 2026-12-17 (CAL-ADR OUI) ; texte à publier en PR, adopté à sa fusion |
+| 0047 | [Déclaration structurée du témoin aléatoire dans `ExperimentSpec` (critère R7)](0047-declaration-structuree-du-temoin.md) | **Proposée** le 2026-12-18 (chantier 2), à la demande du propriétaire (texte du 2026-12-17 à 23:51, R7) ; modifie le contrat figé `ExperimentSpec` ; adoptée à la fusion de sa PR par le propriétaire |
 
 Les décisions du 2026-12-14 et du 2026-12-15, avec les empreintes complètes et les critères de réalisation, sont dans
 `docs/reports/2026-12-15-decisions-du-proprietaire.md`. Les projets de texte sur les clés retirées et révoquées
