@@ -22,6 +22,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from tests.control_service_support import CALENDAR, LIMITS, PLENTY, A, MemoryRegister, measures
 from tests.factories import HMAC_KEY, HMAC_KEY_ID, intent, management, mandate
 from tests.fake_broker_support import GOLD, LOGIN, PASSWORD, SERVER, START, account, fx_symbol, gold_symbol
+from tests.modification_support import no_previous_modification
 from tests.mt5_support import demo_config
 from tests.unit.test_compliance_rules import POLICY, FakeBudget
 from tests.unit.test_risk_engine import FINGERPRINT
@@ -290,6 +291,7 @@ class Path:
             stop_move_unknown=lambda ticket: False,
             stop_state=lambda ref: KillSwitchState(level=KillSwitchLevel.NONE, since=OPENED),
             clock=self.clock,
+            modifications=no_previous_modification(),
         )
 
     def readings(self, command: Command, port: BrokerPort) -> Readings:
