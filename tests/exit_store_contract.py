@@ -67,3 +67,17 @@ class ExitStoreContract:
         with pytest.raises((AttributeError, TypeError)):
             read[0].position_ticket = 9  # type: ignore[misc]
         assert store.events()[0].position_ticket == 7
+
+    # --- numéros de séquence (rattrapage de la relecture, S2) ---
+
+    def test_each_append_gets_the_next_number_from_one(self) -> None:
+        store = self.make_store()
+        assert [store.append(event) for event in journal()] == [1, 2, 3, 4]
+
+    def test_reading_after_a_number_gives_exactly_what_follows_in_order(self) -> None:
+        store, written = self.make_store(), journal()
+        numbers = [store.append(event) for event in written]
+        assert store.read_after(0) == tuple(zip(numbers, written, strict=True))
+        assert store.read_after(2) == tuple(zip(numbers[2:], written[2:], strict=True))
+        assert store.read_after(numbers[-1]) == ()
+        assert store.read_after(0) == store.read_after(0)

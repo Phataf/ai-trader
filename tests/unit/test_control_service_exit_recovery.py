@@ -28,6 +28,7 @@ from traderia.control.exit_book import (
     ExitDone,
     ExitEvent,
     ExitOpened,
+    ExitStoreError,
     MemoryExitDutyStore,
     ReasonAdded,
 )
@@ -159,10 +160,10 @@ class FailingOnDone(MemoryExitDutyStore):
         super().__init__()
         self.fail = False
 
-    def append(self, event: ExitEvent) -> None:
+    def append(self, event: ExitEvent) -> int:
         if self.fail and isinstance(event, ExitDone):
-            raise OSError("journal indisponible")
-        super().append(event)
+            raise ExitStoreError("journal indisponible")
+        return super().append(event)
 
 
 def test_a_reading_whose_endings_cannot_be_written_does_not_open_the_account() -> None:
@@ -172,7 +173,7 @@ def test_a_reading_whose_endings_cannot_be_written_does_not_open_the_account() -
     rec, _ = recovery(store)
     rec.rebuild()
     store.fail = True
-    with pytest.raises(OSError):
+    with pytest.raises(ExitStoreError):
         rec.positions_read(A, reading())
     assert rec.phase(A) is P.EXITS_ONLY and rec.exits_due(A, as_of=NOW) is None
     store.fail = False

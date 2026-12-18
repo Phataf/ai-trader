@@ -23,6 +23,7 @@ from traderia.control.exit_book import (
     ExitDone,
     ExitEvent,
     ExitOpened,
+    ExitStoreError,
     MemoryExitDutyStore,
     ReasonAdded,
 )
@@ -174,13 +175,13 @@ def test_held_exits_name_the_open_and_the_ended_ones() -> None:
 
 
 class Broken(MemoryExitDutyStore):
-    def append(self, event: ExitEvent) -> None:
-        raise OSError("journal indisponible")
+    def append(self, event: ExitEvent) -> int:
+        raise ExitStoreError("journal indisponible")
 
 
 def test_a_change_that_cannot_be_written_does_not_happen() -> None:
     exits = ExitBook(Broken())
-    with pytest.raises(OSError):
+    with pytest.raises(ExitStoreError):
         exits.decide(A, 7, R.MISSING_STOP, now=NOW)
     assert exits.open_duties() == () and exits.held() == ()
 
@@ -190,9 +191,9 @@ def test_a_command_that_cannot_be_written_is_not_counted() -> None:
     exits = ExitBook(store)
     exits.decide(A, 7, R.MISSING_STOP, now=NOW)
     exits._store = Broken()  # panne du journal après l'ouverture
-    with pytest.raises(OSError):
+    with pytest.raises(ExitStoreError):
         exits.issued(A, 7, command(), now=NOW)
-    with pytest.raises(OSError):
+    with pytest.raises(ExitStoreError):
         exits.done(A, 7, positions=gone(), now=NOW)
     [duty] = exits.open_duties(A)
     assert duty.commands == ()
@@ -227,13 +228,6 @@ def test_a_book_read_back_from_its_journal_is_the_same() -> None:
         pytest.param(
             (ExitDone(account_ref=A, position_ticket=7, positions_read_at=NOW, at=NOW),), id="fin-sans-sortie"
         ),
-        pytest.param(
-            (
-                ExitOpened(account_ref=A, position_ticket=7, reason=R.MISSING_STOP, at=NOW),
-                ExitOpened(account_ref=A, position_ticket=7, reason=R.HOLDING_RULE, at=NOW),
-            ),
-            id="deux-sorties-ouvertes",
-        ),
     ],
 )
 def test_a_journal_that_breaks_the_rules_is_not_read(events: tuple[ExitEvent, ...]) -> None:
@@ -243,6 +237,20 @@ def test_a_journal_that_breaks_the_rules_is_not_read(events: tuple[ExitEvent, ..
         store.append(event)
     with pytest.raises(ExitBookError):
         ExitBook.load(store)
+
+
+def test_an_exit_written_twice_for_an_open_position_merges_on_reading() -> None:
+    """Une sortie écrite avant la relecture du journal (S2) rejoint la sortie ouverte de la même position : une seule
+    sortie, raisons réunies ; une raison en double ne change rien."""
+    store = MemoryExitDutyStore()
+    store.append(ExitOpened(account_ref=A, position_ticket=7, reason=R.MISSING_STOP, at=NOW))
+    store.append(ExitOpened(account_ref=A, position_ticket=7, reason=R.HOLDING_RULE, at=NOW))
+    store.append(ExitOpened(account_ref=A, position_ticket=7, reason=R.MISSING_STOP, at=NOW))
+    store.append(ReasonAdded(account_ref=A, position_ticket=7, reason=R.HOLDING_RULE, at=NOW))
+    exits = ExitBook.load(store)
+    [duty] = exits.open_duties(A)
+    assert duty.reason is R.MISSING_STOP
+    assert exits.reasons(A, 7) == (R.MISSING_STOP, R.HOLDING_RULE)
 
 
 _STEPS = st.lists(
