@@ -35,6 +35,7 @@ from traderia.api.serve import (
     check_secret_strength,
     plan_serve,
 )
+from traderia.api.simulations import DEFAULT_SIMULATIONS_PATH, SimulationsReader, load_simulations_policy
 from traderia.api.views import Assembler, Freshness
 from traderia.config.loading import ConfigError
 from traderia.core.ports import CheckedClock, SystemClock
@@ -107,6 +108,9 @@ def serve(  # noqa: PLR0917 - options de la ligne de commande
     freshness: Annotated[
         Path, typer.Option("--freshness", help="Seuil de fraîcheur de la photographie du compte (H-UI-SNAPSHOT-STALE).")
     ] = DEFAULT_FRESHNESS_PATH,
+    simulations: Annotated[
+        Path, typer.Option("--simulations", help="Répertoire et limites des séances simulées affichées (sans secret).")
+    ] = DEFAULT_SIMULATIONS_PATH,
     store: Annotated[Literal["auto", "keyring", "dpapi-file"], typer.Option("--store")] = "auto",
     directory: Annotated[Path, typer.Option("--dir", help="Répertoire du repli DPAPI.")] = Path("vault"),
 ) -> None:
@@ -117,6 +121,7 @@ def serve(  # noqa: PLR0917 - options de la ligne de commande
         raise _fail(str(exc)) from None
     try:
         snapshot_stale = load_snapshot_stale_seconds(freshness)  # avant toute connexion
+        sessions = load_simulations_policy(simulations)
     except ConfigError as exc:
         raise _fail(str(exc)) from None
     try:
@@ -136,6 +141,7 @@ def serve(  # noqa: PLR0917 - options de la ligne de commande
             clock,
             lambda: load_declared_accounts(accounts),
             freshness=Freshness(snapshot_stale_after_seconds=snapshot_stale),
+            simulations=SimulationsReader(sessions) if sessions is not None else None,
         ),
         allowed_hosts=plan.allowed_hosts,
         ops=OpsHealth(repo, clock, heartbeat),

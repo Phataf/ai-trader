@@ -1,0 +1,145 @@
+/**
+ * /lab en mode opérationnel : séances simulées lues par /api/v1/simulations, en R seulement, jamais une mesure XM.
+ * - La mention « séance simulée — aucune mesure XM » reste visible ; chaque séance porte sa provenance SIMULATED.
+ * - Un fichier refusé : son nom (ou « nom non affiché ») et une raison en clair, jamais un chiffre.
+ * - Au-delà de la limite : « N fichiers non lus », jamais une troncature silencieuse.
+ * - Expériences, stratégies et connaissances : aucune source opérationnelle, dit explicitement.
+ */
+import { FlaskConical } from "lucide-react";
+import type { SimulationsResponse } from "@/api/generated";
+import { useApiSimulations } from "@/api/hooks";
+import { AvailabilityTag } from "@/components/Badges";
+import { EmptyState, PageHeader, Panel } from "@/components/Panel";
+import { useI18n } from "@/i18n";
+import { formatAmount } from "@/lib/decimal";
+import { ApiPanel, SourceLine } from "./HealthOverview";
+import s from "./screens.module.css";
+
+function R({ value, signed = false }: { value: string; signed?: boolean }) {
+  const { locale } = useI18n();
+  return <span className="num">{formatAmount(value, { digits: 2, signed, locale })} R</span>;
+}
+
+function SessionsTable({ data }: { data: SimulationsResponse }) {
+  const { m } = useI18n();
+  const t = m.simulations;
+  return (
+    <table className={s.metricTable}>
+      <caption className="visually-hidden">{t.sessions}</caption>
+      <thead>
+        <tr>
+          <th scope="col">{t.file}</th>
+          <th scope="col">{t.market}</th>
+          <th scope="col">{t.strategies}</th>
+          <th scope="col">{t.orders}</th>
+          <th scope="col">{t.trades}</th>
+          <th scope="col">{t.totalR}</th>
+          <th scope="col">{t.drawdownR}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {data.sessions.map((session) => (
+          <tr key={session.file}>
+            <th scope="row">
+              <span className="mono">{session.file}</span>
+            </th>
+            <td>{`${session.symbol} · ${session.timeframe}`}</td>
+            <td>{session.strategies.map((st) => `${st.strategy_id} ${st.version}`).join(", ")}</td>
+            <td className="num">{`${session.intents} · ${session.signed} · ${session.sent}`}</td>
+            <td className="num">{session.trade_count}</td>
+            <td>
+              <R value={session.total_r} signed />
+            </td>
+            <td>
+              <R value={session.max_drawdown_r} />
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function RefusedTable({ data }: { data: SimulationsResponse }) {
+  const { m } = useI18n();
+  const t = m.simulations;
+  return (
+    <table className={s.metricTable}>
+      <caption className="visually-hidden">{t.refused}</caption>
+      <thead>
+        <tr>
+          <th scope="col">{t.file}</th>
+          <th scope="col">{t.reason}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {data.refused.map((file, index) => (
+          <tr key={file.file ?? `hidden-${index}`}>
+            <th scope="row">
+              {file.file ? (
+                <span className="mono">{file.file}</span>
+              ) : (
+                <span className="faint">{t.nameHidden}</span>
+              )}
+            </th>
+            <td>{t.reasons[file.reason] ?? file.reason}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function LabOperational() {
+  const { m } = useI18n();
+  const t = m.simulations;
+  const query = useApiSimulations();
+  return (
+    <>
+      <PageHeader title={m.lab.title} />
+      <p className={s.note} role="note">
+        <FlaskConical size={15} aria-hidden="true" /> {t.mention}
+      </p>
+      <p className={s.note}>{t.note}</p>
+      <div className={s.grid}>
+        <div className={s.span12}>
+          <ApiPanel title={t.title} query={query} id="lab-sessions" origin="SIMULATED">
+            {(data) => {
+              const empty = data.sessions.length === 0 && data.refused.length === 0;
+              return (
+                <div className={s.stack}>
+                  {data.availability === "UNAVAILABLE" ? (
+                    <p className={s.listText}>
+                      <AvailabilityTag availability={data.availability} />
+                    </p>
+                  ) : empty ? (
+                    <EmptyState title={t.none} />
+                  ) : null}
+                  {data.sessions.length > 0 ? <SessionsTable data={data} /> : null}
+                  {data.refused.length > 0 ? (
+                    <>
+                      <h3 className={s.sectionTitle}>{t.refused}</h3>
+                      <RefusedTable data={data} />
+                    </>
+                  ) : null}
+                  {data.unread_files > 0 ? (
+                    <p className={s.note}>{t.unread(data.unread_files, data.max_files)}</p>
+                  ) : null}
+                  {data.ignored_entries > 0 ? (
+                    <p className={s.note}>{t.ignored(data.ignored_entries)}</p>
+                  ) : null}
+                  <SourceLine source={data.source} readAt={data.meta.generated_at} />
+                </div>
+              );
+            }}
+          </ApiPanel>
+        </div>
+        <div className={s.span12}>
+          <Panel title={t.rest} id="lab-rest">
+            <p className={s.note}>{m.common.noOperationalSource}</p>
+          </Panel>
+        </div>
+      </div>
+    </>
+  );
+}

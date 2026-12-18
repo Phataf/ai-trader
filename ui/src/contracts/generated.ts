@@ -803,6 +803,11 @@ export type Metric = string;
 export type NullValue = number;
 export type Statistic = string;
 export type Purpose = "EXPLORATORY" | "CONFIRMATORY" | "PROSPECTIVE" | "DESCRIPTIVE";
+export type Lookback = number;
+export type Probability = number | string;
+export type StopRanges = number | string;
+export type TargetRanges = number | string | null;
+export type Timeframe2 = "M1" | "M5" | "M15" | "H1" | "D1";
 export type RegisteredAt = string;
 export type RegisteredBy = "LAB_AGENT" | "OWNER" | "SYSTEM";
 export type SampleDescription = string;
@@ -1803,7 +1808,7 @@ export type Scope2 = "SYMBOL" | "ASSET_CLASS" | "UNIVERSE" | "MARKET";
 export type StateId = string;
 export type Status6 = "ESTIMATED" | "INSUFFICIENT_DATA";
 export type Symbol10 = string | null;
-export type Timeframe2 = "M1" | "M5" | "M15" | "H1" | "D1";
+export type Timeframe3 = "M1" | "M5" | "M15" | "H1" | "D1";
 export type Universe1 = string | null;
 export type ValidUntil4 = string;
 export type Validation = "EXPERIMENTAL" | "VALIDATED";
@@ -3205,6 +3210,7 @@ export interface ContractIndex {
   PositioningReport?: PositioningReport;
   ProfitTargets?: ProfitTargets1;
   QualificationCertificate?: QualificationCertificate;
+  RandomWitnessDeclaration?: RandomWitnessDeclaration;
   RateLimitPolicy?: RateLimitPolicy;
   RealUnlockDocument?: RealUnlockDocument;
   RearmDocument?: RearmDocument;
@@ -3951,6 +3957,9 @@ export interface ReproducibilityRecord {
  * l'empreinte de la forme canonique (``traderia.core.signing.canonical_json``) de la spécification sans ce champ,
  * calculée par le registre ; elle lie chaque résultat à la spécification exacte.
  *
+ * Version 2 (ADR 0047) : ``random_witness``, facultatif, **omis de toute forme sérialisée quand il vaut ``None``** ;
+ * une spécification sans témoin garde ainsi ses empreintes d'avant (``spec_sha256``, ``payload_sha256``).
+ *
  * This interface was referenced by `ContractIndex`'s JSON-Schema
  * via the `definition` "ExperimentSpec".
  */
@@ -3977,6 +3986,7 @@ export interface ExperimentSpec {
   parent_experiment_id?: ParentExperimentId;
   primary_test?: PrimaryTest | null;
   purpose: Purpose;
+  random_witness?: RandomWitnessDeclaration | null;
   registered_at: RegisteredAt;
   registered_by: RegisteredBy;
   sample_description: SampleDescription;
@@ -4027,6 +4037,20 @@ export interface PrimaryTest {
   metric: Metric;
   null_value?: NullValue;
   statistic: Statistic;
+}
+/**
+ * Paramètres du témoin aléatoire fixés avant l'essai (critère R7 de la validation v2 ; ADR 0047). Le laboratoire
+ * en tire la configuration du ``RandomWitness`` correspondant, comparée à celle du témoin employé.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "RandomWitnessDeclaration".
+ */
+export interface RandomWitnessDeclaration {
+  lookback: Lookback;
+  probability: Probability;
+  stop_ranges: StopRanges;
+  target_ranges: TargetRanges;
+  timeframe: Timeframe2;
 }
 /**
  * Séparation chronologique préenregistrée : entraînement ``[start, train_end)``, validation
@@ -5202,7 +5226,7 @@ export interface RegimeState {
   state_id: StateId;
   status: Status6;
   symbol?: Symbol10;
-  timeframe: Timeframe2;
+  timeframe: Timeframe3;
   universe?: Universe1;
   valid_until: ValidUntil4;
   validation: Validation;

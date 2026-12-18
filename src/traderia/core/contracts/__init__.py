@@ -118,6 +118,7 @@ from .lab import (
     ExperimentResult,
     ExperimentSpec,
     KnowledgeEntry,
+    RandomWitnessDeclaration,
     RegimeState,
     StrategySpec,
     StrategyStatusChange,
@@ -237,6 +238,7 @@ FROZEN_V1: tuple[type[ContractModel], ...] = (
     DataQualityReport,
     ExperimentSpec,
     ExperimentResult,
+    RandomWitnessDeclaration,  # ADR 0047
     StrategySpec,
     StrategyStatusChange,
     KnowledgeEntry,
@@ -404,6 +406,7 @@ __all__ = [
     "ProfitOption",
     "ProfitTargets",
     "QualificationCertificate",
+    "RandomWitnessDeclaration",
     "RateLimitPolicy",
     "RealUnlockDocument",
     "RearmDocument",
