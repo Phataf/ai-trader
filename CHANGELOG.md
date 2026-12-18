@@ -12,6 +12,12 @@
   sous un même lot (`batch_id`), jugement de Holm et R8. Toute confirmation v2 reste `INCONCLUSIVE` (« R7 :
   déclaration du témoin non structurée ») tant que l'ADR 0047 n'est pas adoptée. Limite nommée : le registre ne
   refuse pas la réutilisation d'un lot existant. Aucun contrat figé, aucune migration.
+- Garde contre la réutilisation d'un lot d'exposition (texte du propriétaire du 2026-12-18 à 07:10) : un lot est
+  « déjà employé » dès qu'une exposition le porte, et toute exposition ultérieure sous ce lot est refusée ; une séance
+  consigne toutes ses expositions en un seul appel (`record_session_exposures`), avant toute lecture ; une exposition
+  isolée n'ouvre jamais de lot. En PostgreSQL : une seule transaction, sous le verrou consultatif existant. Limite
+  nommée : une écriture SQL directe n'est pas arrêtée (garde en base après D11). Aucune migration ; le verrou R7 ne
+  change pas.
 
 ## [Non publié] — 2026-12-15, prompt V21-r1
 
