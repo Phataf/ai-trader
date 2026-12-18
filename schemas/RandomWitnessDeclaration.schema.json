@@ -1,0 +1,71 @@
+{
+  "additionalProperties": false,
+  "description": "Paramètres du témoin aléatoire fixés avant l'essai (critère R7 de la validation v2 ; ADR 0047). Le laboratoire\nen tire la configuration du ``RandomWitness`` correspondant, comparée à celle du témoin employé.",
+  "properties": {
+    "lookback": {
+      "minimum": 1,
+      "title": "Lookback",
+      "type": "integer"
+    },
+    "probability": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "maximum": 1.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Probability"
+    },
+    "stop_ranges": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Stop Ranges"
+    },
+    "target_ranges": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Target Ranges"
+    },
+    "timeframe": {
+      "enum": [
+        "M1",
+        "M5",
+        "M15",
+        "H1",
+        "D1"
+      ],
+      "title": "Timeframe",
+      "type": "string"
+    }
+  },
+  "required": [
+    "timeframe",
+    "lookback",
+    "probability",
+    "stop_ranges",
+    "target_ranges"
+  ],
+  "title": "RandomWitnessDeclaration",
+  "type": "object"
+}

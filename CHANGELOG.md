@@ -12,6 +12,12 @@
   sous un même lot (`batch_id`), jugement de Holm et R8. Toute confirmation v2 reste `INCONCLUSIVE` (« R7 :
   déclaration du témoin non structurée ») tant que l'ADR 0047 n'est pas adoptée. Limite nommée : le registre ne
   refuse pas la réutilisation d'un lot existant. Aucun contrat figé, aucune migration.
+- ADR 0047, code : contrat figé `RandomWitnessDeclaration` (version 1) et champ facultatif
+  `ExperimentSpec.random_witness` ; `ExperimentSpec` passe en version 2. Absent, le champ est omis de toute forme
+  sérialisée : `spec_sha256` et `payload_sha256` d'une spécification existante sont inchangés (valeurs épinglées).
+  Schémas `ExperimentSpec` et `RandomWitnessDeclaration` exportés. R7 se lit sur le champ, sur la ligne de
+  `failure_criteria` ou sur les deux concordantes ; la décision d'exploration consigne la forme lue. Le verrou des
+  décisions scellées (`R7_UNSTRUCTURED`) reste en place. Aucune migration.
 
 ## [Non publié] — 2026-12-15, prompt V21-r1
 

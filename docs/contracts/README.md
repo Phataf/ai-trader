@@ -225,7 +225,10 @@ Figés au jalon 2.1 (ADR 0035, huit contrats) : `DatasetDescriptor`, `DataQualit
 négatif, provenance la plus faible), `StrategySpec` (version figée), `StrategyStatusChange` (journal des statuts en
 ajout seul ; un changement décidé par le propriétaire est accompagné d'une `StrategyStatusDecision` signée, ADR 0036),
 `KnowledgeEntry` (connaissance avec preuves, `knowledge_as_of`, revendication `MARKET`, `TECHNICAL` ou `SYNTHETIC`) et
-`RegimeState` (`usable_at`, `INSUFFICIENT_DATA` motivé). Détail des invariants : ADR 0035 et `docs/lab/`. Rôles de
+`RegimeState` (`usable_at`, `INSUFFICIENT_DATA` motivé). ADR 0047 : `ExperimentSpec` passe en version 2 avec le
+champ facultatif `random_witness` (contrat figé `RandomWitnessDeclaration`, témoin aléatoire du critère R7), omis de
+toute forme sérialisée quand il est absent : aucune empreinte existante ne change. Détail des invariants : ADR 0035 et
+`docs/lab/`. Rôles de
 base : le laboratoire écrit dans le schéma `lab` ; il lit les données de marché et le journal des trades par des vues
 en lecture seule ; l'AI Trader lit les connaissances et les états de régime en lecture seule (rôle `tia_agent`).
 

@@ -31,10 +31,11 @@ l'enregistrement. Règles :
   lui est pas donné. Les huit critères sont consignés dans les métriques (``rejection_criteria``).
 - **Confirmation en version 2** (``sealed``) : le verdict de la séance du segment scellé (``confirm_sealed_session``)
   remplace la correction de la famille d'exploration : sa valeur p, sa valeur p de Holm, la taille de la séance et R8.
-  Tant que la déclaration du témoin (R7) n'a pas de forme structurée adoptée (texte du propriétaire du 2026-12-17 à
-  23:51 ; ADR 0047 proposée), la confirmation reste ``INCONCLUSIVE`` (``R7_UNSTRUCTURED``) : le verdict est consigné
-  (``sealed_verdict``), jamais présenté comme une décision. Les refus de marché s'appliqueront à la levée de cette
-  attente.
+  Verrou (texte du propriétaire du 2026-12-17 à 23:51 ; ADR 0047) : la forme structurée du témoin existe
+  (``ExperimentSpec.random_witness``), mais le verrou ne se lève qu'avec l'adoption de l'ADR 0047 et la garde contre la
+  réutilisation d'un lot d'exposition ; d'ici là, la confirmation reste ``INCONCLUSIVE`` (``R7_UNSTRUCTURED``) : le
+  verdict est consigné (``sealed_verdict``), jamais présenté comme une décision. Les refus de marché s'appliqueront à
+  la levée de cette attente.
 """
 
 from __future__ import annotations
@@ -54,6 +55,7 @@ from traderia.lab.registry.conclusions import has_evidence_prudence
 
 from .config import BoundThresholds
 from .confirmation import SealedVerdict
+from .declaration import read_witness_declaration
 from .errors import ValidationRuleError
 from .protocol import protocol_refusals, witness_test
 from .rejection import REJECTION_FAMILIES, RejectionReport
@@ -264,6 +266,7 @@ def _criteria_refusals(
             f"critères R1 à R8 de la famille {rejection.family}, pour la stratégie {spec.strategy_id}"
         )
     metrics["rejection_criteria"] = _criteria_metrics(rejection)
+    metrics["witness_declaration"] = read_witness_declaration(spec).form  # ADR 0047 : forme sur laquelle R7 est jugé
     return (True, rejection.reasons) if rejection.rejected else (False, ())
 
 
@@ -419,7 +422,7 @@ def _check_sealed(spec: ExperimentSpec, sealed: SealedVerdict, bound: BoundThres
 def _sealed_decision(
     sealed: SealedVerdict, bound: BoundThresholds, basis: EvidenceBasis, metrics: dict[str, JsonValue]
 ) -> Decision:
-    """Le verdict est consigné ; la décision attend la forme structurée de R7 (ADR 0047 proposée)."""
+    """Le verdict est consigné ; la décision attend la levée du verrou de R7 (ADR 0047)."""
     segment = bound.thresholds.sealed_segment
     min_trades = 0 if segment is None else segment.min_trades
     metrics["sealed_verdict"] = {
