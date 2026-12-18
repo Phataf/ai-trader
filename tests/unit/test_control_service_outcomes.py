@@ -115,7 +115,15 @@ def test_the_service_has_no_port_able_to_send_or_to_issue() -> None:
         for name in vars(port)
         if not name.startswith("_")
     }
-    assert methods == {"broker_facts", "control_facts", "unsettled_entries", "register", "record", "registered_horizon"}
+    assert methods == {
+        "broker_facts",
+        "control_facts",
+        "unsettled_entries",
+        "exits_due",
+        "register",
+        "record",
+        "registered_horizon",
+    }
 
 
 def test_unsettled_entries_are_asked_as_of_the_start_of_the_broker_reading() -> None:
