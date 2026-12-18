@@ -11,6 +11,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from datetime import timedelta
+from uuid import uuid4
 
 import pytest
 from structlog.testing import capture_logs
@@ -193,7 +194,16 @@ def test_an_early_exit_already_read_by_the_catch_up_is_not_applied_twice() -> No
     store = MemoryExitDutyStore()
     rec = recovery(store)
     rec.exit_decided(A, 7, R.KILL_SWITCH)  # gardé pour la bascule, et lu aussi par le rattrapage
-    store.append(ExitDone(account_ref=A, position_ticket=7, positions_read_at=NOW + timedelta(seconds=3), at=NOW))
+    store.append(
+        ExitDone(
+            account_ref=A,
+            position_ticket=7,
+            positions_read_at=NOW + timedelta(seconds=3),
+            first_reading_id=uuid4(),
+            second_reading_id=uuid4(),
+            at=NOW,
+        )
+    )
     assert rec.rebuild() is True
     assert open_tickets(rec) == []
     assert rec.book is not None and [h.done_at for h in rec.book.held()] == [NOW + timedelta(seconds=3)]

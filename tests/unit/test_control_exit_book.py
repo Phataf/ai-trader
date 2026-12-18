@@ -16,6 +16,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from tests.factories import NOW
+from traderia.control.absence import GoneProof, PositionsSnapshot
 from traderia.control.exit_book import (
     CommandIssued,
     ExitBook,
@@ -27,7 +28,7 @@ from traderia.control.exit_book import (
     MemoryExitDutyStore,
     ReasonAdded,
 )
-from traderia.control.exits import IssuedExit, PositionsReading, exits_due
+from traderia.control.exits import IssuedExit, exits_due
 from traderia.core.contracts.enums import ManagementReason
 
 pytestmark = pytest.mark.unit
@@ -40,8 +41,16 @@ def command(seconds: int = 30) -> IssuedExit:
     return IssuedExit(command_id=uuid4(), expires_at=NOW + timedelta(seconds=seconds))
 
 
-def gone(*present: int, at: timedelta = timedelta(seconds=2)) -> PositionsReading:
-    return PositionsReading(at=NOW + at, tickets=frozenset(present))
+def gone(ticket: int = 7, *, at: timedelta = timedelta(seconds=2)) -> GoneProof:
+    """Preuve d'absence en deux lectures, la seconde à ``NOW + at``, la première 10 s plus tôt."""
+    second = NOW + at
+    return GoneProof(
+        position_ticket=ticket,
+        first=PositionsSnapshot(
+            reading_id=uuid4(), at=second - timedelta(seconds=10), monotonic=0.0, tickets=frozenset()
+        ),
+        second=PositionsSnapshot(reading_id=uuid4(), at=second, monotonic=10.0, tickets=frozenset()),
+    )
 
 
 def book() -> tuple[ExitBook, MemoryExitDutyStore]:
@@ -119,16 +128,22 @@ def test_a_command_for_an_exit_never_decided_is_refused() -> None:
     assert store.events() == ()
 
 
-def test_only_a_reading_without_the_position_ends_the_exit() -> None:
+def test_only_a_proof_of_the_absence_of_this_position_ends_the_exit() -> None:
     exits, store = book()
     exits.decide(A, 7, R.MISSING_STOP, now=NOW)
     with pytest.raises(ExitBookError):
-        exits.done(A, 7, positions=gone(7), now=NOW + timedelta(seconds=3))
+        exits.done(A, 7, gone=gone(8), now=NOW + timedelta(seconds=3))
     assert len(exits.open_duties(A)) == 1
-    exits.done(A, 7, positions=gone(8), now=NOW + timedelta(seconds=3))
+    proof = gone(7)
+    exits.done(A, 7, gone=proof, now=NOW + timedelta(seconds=3))
     assert exits.open_duties(A) == ()
     assert store.events()[-1] == ExitDone(
-        account_ref=A, position_ticket=7, positions_read_at=NOW + timedelta(seconds=2), at=NOW + timedelta(seconds=3)
+        account_ref=A,
+        position_ticket=7,
+        positions_read_at=NOW + timedelta(seconds=2),
+        first_reading_id=proof.first_reading_id,
+        second_reading_id=proof.second_reading_id,
+        at=NOW + timedelta(seconds=3),
     )
 
 
@@ -136,7 +151,7 @@ def test_an_exit_ends_at_the_instant_of_the_reading_not_of_the_writing() -> None
     """La fin d'une sortie se date à l'horloge de la lecture, celle que ``exits_due`` compare au début d'une passe."""
     exits, _ = book()
     exits.decide(A, 7, R.MISSING_STOP, now=NOW)
-    exits.done(A, 7, positions=gone(at=timedelta(seconds=2)), now=NOW + timedelta(seconds=9))
+    exits.done(A, 7, gone=gone(at=timedelta(seconds=2)), now=NOW + timedelta(seconds=9))
     [held] = exits.held()
     assert held.done_at == NOW + timedelta(seconds=2)
     assert exits_due(exits.held(), A, as_of=NOW + timedelta(seconds=2), read_at=NOW).position_tickets == (7,)
@@ -146,18 +161,18 @@ def test_an_exit_ends_at_the_instant_of_the_reading_not_of_the_writing() -> None
 def test_ending_an_exit_never_decided_or_already_ended_is_refused() -> None:
     exits, _ = book()
     with pytest.raises(ExitBookError):
-        exits.done(A, 7, positions=gone(), now=NOW)
+        exits.done(A, 7, gone=gone(), now=NOW)
     exits.decide(A, 7, R.MISSING_STOP, now=NOW)
-    exits.done(A, 7, positions=gone(), now=NOW)
+    exits.done(A, 7, gone=gone(), now=NOW)
     with pytest.raises(ExitBookError):
-        exits.done(A, 7, positions=gone(), now=NOW)
+        exits.done(A, 7, gone=gone(), now=NOW)
 
 
 def test_a_new_decision_after_the_end_opens_a_new_exit() -> None:
     """Une sortie protectrice n'est jamais refusée : la lecture suivante la terminera si la position est partie."""
     exits, _ = book()
     exits.decide(A, 7, R.MISSING_STOP, now=NOW)
-    exits.done(A, 7, positions=gone(), now=NOW)
+    exits.done(A, 7, gone=gone(), now=NOW)
     duty = exits.decide(A, 7, R.HOLDING_RULE, now=NOW + timedelta(seconds=5))
     assert duty.reason is R.HOLDING_RULE and duty.commands == ()
     assert [h.done_at is None for h in exits.held()] == [False, True]
@@ -167,7 +182,7 @@ def test_held_exits_name_the_open_and_the_ended_ones() -> None:
     exits, _ = book()
     exits.decide(A, 7, R.MISSING_STOP, now=NOW)
     exits.decide(A, 8, R.MISSING_STOP, now=NOW)
-    exits.done(A, 7, positions=gone(8), now=NOW)
+    exits.done(A, 7, gone=gone(7), now=NOW)
     assert {(h.duty.position_ticket, h.done_at) for h in exits.held()} == {(7, NOW + timedelta(seconds=2)), (8, None)}
 
 
@@ -194,7 +209,7 @@ def test_a_command_that_cannot_be_written_is_not_counted() -> None:
     with pytest.raises(ExitStoreError):
         exits.issued(A, 7, command(), now=NOW)
     with pytest.raises(ExitStoreError):
-        exits.done(A, 7, positions=gone(), now=NOW)
+        exits.done(A, 7, gone=gone(), now=NOW)
     [duty] = exits.open_duties(A)
     assert duty.commands == ()
 
@@ -208,7 +223,7 @@ def test_a_book_read_back_from_its_journal_is_the_same() -> None:
     exits.decide(A, 7, R.HOLDING_RULE, now=NOW)
     exits.issued(A, 7, command(), now=NOW)
     exits.decide(B, 9, R.KILL_SWITCH, now=NOW)
-    exits.done(B, 9, positions=gone(), now=NOW)
+    exits.done(B, 9, gone=gone(9), now=NOW)
     again = ExitBook.load(store)
     assert again.open_duties() == exits.open_duties()
     assert again.held() == exits.held()
@@ -226,7 +241,17 @@ def test_a_book_read_back_from_its_journal_is_the_same() -> None:
             id="commande-sans-sortie",
         ),
         pytest.param(
-            (ExitDone(account_ref=A, position_ticket=7, positions_read_at=NOW, at=NOW),), id="fin-sans-sortie"
+            (
+                ExitDone(
+                    account_ref=A,
+                    position_ticket=7,
+                    positions_read_at=NOW,
+                    first_reading_id=uuid4(),
+                    second_reading_id=uuid4(),
+                    at=NOW,
+                ),
+            ),
+            id="fin-sans-sortie",
         ),
     ],
 )
@@ -278,7 +303,7 @@ def test_any_history_reads_back_identical_and_keeps_one_open_exit_per_position(
             elif kind == "issued":
                 exits.issued(account, ticket, command(), now=now)
             else:
-                exits.done(account, ticket, positions=gone(at=timedelta(seconds=i)), now=now)
+                exits.done(account, ticket, gone=gone(ticket, at=timedelta(seconds=i)), now=now)
         except ExitBookError:
             pass  # commande ou fin d'une sortie absente : refusée sans rien écrire
     keys = [(d.account_ref, d.position_ticket) for d in exits.open_duties()]

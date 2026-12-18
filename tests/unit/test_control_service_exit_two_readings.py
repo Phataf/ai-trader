@@ -15,7 +15,7 @@ import pytest
 from tests.factories import NOW
 from traderia.control.absence import PositionsSnapshot
 from traderia.control.exit_book import ExitDone, ExitOpened, MemoryExitDutyStore
-from traderia.control.exits import ExitStep, PositionsReading, next_step
+from traderia.control.exits import CommandReading, ExitStep, PositionsReading, next_step
 from traderia.control_service.exit_recovery import ExitRecovery, RecoveryPhase
 from traderia.core.contracts.enums import ManagementReason
 from traderia.core.ports import FixedClock
@@ -116,9 +116,9 @@ def test_a_single_empty_reading_advised_done_never_ends_the_exit() -> None:
     assert rec.book is not None
     (duty,) = rec.book.open_duties(A)
     empty = snap()
-    advice = next_step(
-        duty, positions=PositionsReading(at=empty.at, tickets=empty.tickets), read=dict().get, now=clock.now()
-    )
+    journal: dict[UUID, CommandReading] = {}  # aucune commande émise
+    reading = PositionsReading(at=empty.at, tickets=empty.tickets)
+    advice = next_step(duty, positions=reading, read=journal.get, now=clock.now())
     assert advice.step is ExitStep.DONE
     rec.positions_read(A, empty)
     assert open_tickets(rec) == [7]

@@ -6,7 +6,8 @@ Trois phases par compte :
   « vide » ; aucune entrée n'est jugée ;
 - ``EXITS_ONLY`` : le carnet est relu, les sorties se suivent ; la première lecture complète des positions du compte
   n'est pas encore faite. ``exits_due`` rend encore ``None`` ;
-- ``OPEN`` : cette lecture a terminé les sorties dont la position était partie. ``exits_due`` lit le carnet.
+- ``OPEN`` : cette lecture a ouvert le compte. ``exits_due`` lit le carnet. Une sortie dont la position est partie ne
+  se termine que sur deux lectures distinctes à 10 s au moins (``traderia.control.absence``).
 
 Un arrêt peut survenir entre deux écritures du journal : tout préfixe d'un journal se relit, et aucune sortie dont la
 position est encore là n'est perdue.
@@ -14,7 +15,7 @@ position est encore là n'est perdue.
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -23,6 +24,7 @@ from hypothesis import strategies as st
 from structlog.testing import capture_logs
 
 from tests.factories import NOW
+from traderia.control.absence import GoneProof, PositionsSnapshot
 from traderia.control.exit_book import (
     ExitBook,
     ExitDone,
@@ -32,7 +34,7 @@ from traderia.control.exit_book import (
     MemoryExitDutyStore,
     ReasonAdded,
 )
-from traderia.control.exits import IssuedExit, PositionsReading
+from traderia.control.exits import IssuedExit
 from traderia.control_service.exit_recovery import ExitRecovery, RecoveryPhase
 from traderia.core.contracts.enums import ManagementReason
 from traderia.core.ports import FixedClock
@@ -44,8 +46,20 @@ P = RecoveryPhase
 R = ManagementReason
 
 
-def reading(*present: int, seconds: float = 1) -> PositionsReading:
-    return PositionsReading(at=NOW + timedelta(seconds=seconds), tickets=frozenset(present))
+def reading(*present: int, seconds: float = 1) -> PositionsSnapshot:
+    """Une lecture distincte à chaque appel ; ses deux horloges avancent ensemble."""
+    return PositionsSnapshot(
+        reading_id=uuid4(), at=NOW + timedelta(seconds=seconds), monotonic=seconds, tickets=frozenset(present)
+    )
+
+
+def proof(ticket: int, at: datetime) -> GoneProof:
+    """Preuve d'absence dont la seconde lecture est à ``at``."""
+    return GoneProof(
+        position_ticket=ticket,
+        first=PositionsSnapshot(reading_id=uuid4(), at=at - timedelta(seconds=10), monotonic=0.0, tickets=frozenset()),
+        second=PositionsSnapshot(reading_id=uuid4(), at=at, monotonic=10.0, tickets=frozenset()),
+    )
 
 
 def journal(*events: ExitEvent) -> MemoryExitDutyStore:
@@ -109,16 +123,24 @@ def test_positions_read_before_the_journal_change_nothing() -> None:
 # --- sorties reprises -----------------------------------------------------------------------------------------------
 
 
-def test_an_exit_whose_position_is_gone_ends_with_the_first_reading() -> None:
+def test_an_exit_whose_position_is_gone_ends_with_two_readings_ten_seconds_apart() -> None:
     store = journal(opened(7), opened(8), opened(9, B))
     rec, _ = recovery(store)
     rec.rebuild()
-    rec.positions_read(A, reading(8, seconds=1.5))
+    first, second = reading(8, seconds=1.5), reading(8, seconds=11.5)
+    rec.positions_read(A, first)
     assert rec.book is not None
+    assert [d.position_ticket for d in rec.book.open_duties(A)] == [7, 8]  # une lecture ne prouve rien
+    rec.positions_read(A, second)
     assert [d.position_ticket for d in rec.book.open_duties(A)] == [8]
     assert [d.position_ticket for d in rec.book.open_duties(B)] == [9]  # B pas encore lu
     assert store.events()[-1] == ExitDone(
-        account_ref=A, position_ticket=7, positions_read_at=NOW + timedelta(seconds=1.5), at=NOW + timedelta(seconds=2)
+        account_ref=A,
+        position_ticket=7,
+        positions_read_at=NOW + timedelta(seconds=11.5),
+        first_reading_id=first.reading_id,
+        second_reading_id=second.reading_id,
+        at=NOW + timedelta(seconds=2),
     )
 
 
@@ -166,18 +188,22 @@ class FailingOnDone(MemoryExitDutyStore):
         return super().append(event)
 
 
-def test_a_reading_whose_endings_cannot_be_written_does_not_open_the_account() -> None:
+def test_a_reading_whose_endings_cannot_be_written_keeps_the_exits_due() -> None:
+    """La première lecture ouvre le compte sans rien terminer ; la fin qui ne s'écrit pas laisse les sorties dues, et
+    la lecture suivante les termine sans recommencer l'attente."""
     store = FailingOnDone()
     store.append(opened(7))
     store.append(opened(8))
     rec, _ = recovery(store)
     rec.rebuild()
+    assert rec.positions_read(A, reading()) is True
     store.fail = True
     with pytest.raises(ExitStoreError):
-        rec.positions_read(A, reading())
-    assert rec.phase(A) is P.EXITS_ONLY and rec.exits_due(A, as_of=NOW) is None
+        rec.positions_read(A, reading(seconds=11))
+    due = rec.exits_due(A, as_of=NOW)
+    assert due is not None and due.position_tickets == (7, 8)
     store.fail = False
-    assert rec.positions_read(A, reading(seconds=1.5)) is True
+    assert rec.positions_read(A, reading(seconds=11.5)) is True
     assert rec.phase(A) is P.OPEN and rec.book is not None and rec.book.open_duties(A) == ()
 
 
@@ -193,8 +219,8 @@ _HISTORY = st.lists(
 def test_any_prefix_of_a_journal_rebuilds_and_keeps_every_exit_whose_position_is_there(
     history: list[tuple[str, int]], cut: int, present: frozenset[int]
 ) -> None:
-    """Arrêt après n'importe quelle écriture : le journal coupé se relit, et chaque sortie ouverte dans ce journal dont
-    la position est encore là reste due après la première lecture."""
+    """Arrêt après n'importe quelle écriture : le journal coupé se relit. Chaque sortie ouverte dans ce journal reste
+    due après la première lecture ; après une seconde, à 10 s, seules restent celles dont la position est là."""
     store = MemoryExitDutyStore()
     book = ExitBook(store)
     for i, (kind, ticket) in enumerate(history):
@@ -205,14 +231,17 @@ def test_any_prefix_of_a_journal_rebuilds_and_keeps_every_exit_whose_position_is
             elif kind == "issued":
                 book.issued(A, ticket, IssuedExit(command_id=uuid4(), expires_at=now), now=now)
             else:
-                book.done(A, ticket, positions=PositionsReading(at=now, tickets=frozenset()), now=now)
+                book.done(A, ticket, gone=proof(ticket, now), now=now)
         except ValueError:
             pass
     cut_store = journal(*store.events()[:cut])
-    expected = {d.position_ticket for d in ExitBook.load(cut_store).open_duties(A)} & present
+    still_open = {d.position_ticket for d in ExitBook.load(cut_store).open_duties(A)}
     rec, _ = recovery(cut_store)
     assert rec.rebuild() is True
     assert rec.positions_read(A, reading(*present, seconds=1)) is True
-    # après la lecture : les sorties qu'elle a finies ne sont plus dues
     due = rec.exits_due(A, as_of=NOW + timedelta(seconds=2))
-    assert due is not None and set(due.position_tickets) == expected
+    assert due is not None and set(due.position_tickets) == still_open  # une lecture ne termine rien
+    assert rec.positions_read(A, reading(*present, seconds=11)) is True
+    # après la seconde lecture : les sorties dont l'absence est prouvée ne sont plus dues
+    due = rec.exits_due(A, as_of=NOW + timedelta(seconds=12))
+    assert due is not None and set(due.position_tickets) == still_open & present

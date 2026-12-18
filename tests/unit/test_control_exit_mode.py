@@ -1,8 +1,9 @@
 """Alerte sur le mode du compte à l'émission d'une sortie (1.7.3, partie sorties, lot S3 ; option U).
 
 Le suivi d'une sortie par ticket suppose la couverture (``RETAIL_HEDGING``), seul mode admis. Si le mode lu est autre,
-ou s'il n'a pas pu être lu, une sortie protectrice part quand même : la fonction rend une alerte, jamais un refus. Son
-appel, une fois par compte et par changement de mode, se branchera avec l'émission des sorties.
+ou s'il n'a pas pu être lu, la passerelle refuse la session entière : aucune sortie n'est émise par le système, et les
+positions restent sous leur stop serveur et le gardien. La fonction rend l'alerte, sans rien changer à ce qui part.
+Son appel, une fois par compte et par changement de mode, se branchera avec l'émission des sorties.
 """
 
 from __future__ import annotations

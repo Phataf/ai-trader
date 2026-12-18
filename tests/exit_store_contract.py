@@ -32,7 +32,14 @@ def journal() -> tuple[ExitEvent, ...]:
         CommandIssued(
             account_ref=A, position_ticket=7, command_id=uuid4(), expires_at=NOW + timedelta(seconds=30), at=NOW
         ),
-        ExitDone(account_ref=A, position_ticket=7, positions_read_at=NOW + timedelta(seconds=2), at=NOW),
+        ExitDone(
+            account_ref=A,
+            position_ticket=7,
+            positions_read_at=NOW + timedelta(seconds=2),
+            first_reading_id=uuid4(),
+            second_reading_id=uuid4(),
+            at=NOW,
+        ),
     )
 
 
