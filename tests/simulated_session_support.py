@@ -55,7 +55,7 @@ TIMEFRAME: Final[Timeframe] = "M15"
 STEP: Final = timedelta(seconds=TIMEFRAME_SECONDS[TIMEFRAME])
 VERSIONS: Final[Mapping[str, str]] = {
     TREND_BREAKOUT.strategy_id: "1.1.0",  # 1.0.0 : stop et objectif depuis la clôture
-    MEAN_REVERSION.strategy_id: "1.0.0",
+    MEAN_REVERSION.strategy_id: "1.1.0",  # 1.0.0 : stop depuis la clôture
 }
 SEED: Final = 20261216
 HISTORY_DAYS: Final = 5  # avant l'ouverture de la séance, pour la tendance journalière
