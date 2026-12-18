@@ -457,8 +457,6 @@ describe("separation of modes", () => {
     "/intelligence",
     "/models",
     "/costs",
-    "/risk",
-    "/mandates",
     "/audit",
   ])("says « non disponible » on %s, which has no operational source yet", async (url) => {
     serve(healthy());

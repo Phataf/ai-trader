@@ -127,7 +127,9 @@ Toute lecture de données de marché par le laboratoire est une **exposition**, 
   - la règle (a) compare les symboles exacts et les sous-jacents déclarés ; la règle (b), les sous-jacents déclarés
     seulement ;
   - **exception** : les confirmations d'une même famille, préenregistrées ensemble et ouvertes ensemble (même
-    `batch_id`, correction de Holm), partagent légitimement leur segment ;
+    `batch_id`, correction de Holm), partagent légitimement leur segment. Les registres Python n'acceptent un lot
+    qu'en un seul appel pour toute la séance, et jamais un lot déjà employé (`check_session_exposures`, garde du
+    2026-12-18) ; le déclencheur ne l'applique pas encore (garde en base après D11) ;
   - les rôles autres que `CONFIRMATION` sont toujours admis et consignés.
 - **Ordre, interruptions et concurrence** :
   - le moteur insère l'exposition, valide la transaction, puis lit les données. Une exposition reste acquise même si

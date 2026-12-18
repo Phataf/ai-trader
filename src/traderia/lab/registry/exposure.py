@@ -20,6 +20,12 @@ un : elle déclenche seulement une revue à la déclaration (``review_equivalenc
 compte : une déclaration ne retire jamais une correspondance. Les données ``SIMULATED`` n'exposent pas le marché réel.
 
 La base (déclencheur de la migration 0002) applique les mêmes règles ; des tests de parité le vérifient.
+
+**Lot d'une séance** (``batch_id``, texte du propriétaire du 2026-12-18 à 07:10) : les confirmations d'une séance du
+segment scellé s'exposent ensemble, en un seul appel (``check_session_exposures``) ; un lot est « déjà employé » dès
+qu'une exposition le porte, et toute exposition ultérieure sous ce lot est refusée. Une exposition isolée n'ouvre
+jamais de lot (``check_exposure``). Cette garde vit dans le code des registres ; la base ne l'applique pas encore
+(une écriture SQL directe n'est pas arrêtée) : sa garde viendra avec les migrations, après D11.
 """
 
 from __future__ import annotations
@@ -351,7 +357,36 @@ def find_conflicts(new: DataExposure, prior: Iterable[DataExposure], index: Equi
 
 
 def check_exposure(new: DataExposure, prior: Iterable[DataExposure], index: EquivalenceIndex) -> None:
-    """Refuse une exposition non déclarée, ou une confirmation en conflit ; sinon l'exposition peut être consignée."""
+    """Refuse une exposition non déclarée, ou une confirmation en conflit ; sinon l'exposition peut être consignée.
+    Une exposition isolée n'ouvre jamais de lot : une séance passe par ``check_session_exposures``."""
+    if new.batch_id is not None:
+        raise ExposureRefusedError(
+            f"lot {new.batch_id} : une exposition de séance s'enregistre avec toute sa séance, en un seul appel"
+        )
+    _check_rules(new, prior, index)
+
+
+def check_session_exposures(
+    news: Sequence[DataExposure], prior: Iterable[DataExposure], index: EquivalenceIndex
+) -> None:
+    """Expositions d'une séance du segment scellé, consignées ensemble : un seul lot, neuf (aucune exposition
+    antérieure ne le porte), des confirmations seulement, chacune sans conflit avec les expositions antérieures."""
+    if not news:
+        raise ExposureRefusedError("séance sans exposition")
+    batches = {item.batch_id for item in news}
+    batch = next(iter(batches)) if len(batches) == 1 else None
+    if batch is None or any(item.role != "CONFIRMATION" for item in news):
+        raise ExposureRefusedError("une séance expose des confirmations sous un seul lot")
+    if len({item.exposure_id for item in news}) != len(news):
+        raise ExposureRefusedError("exposition en double dans la séance")
+    earlier = list(prior)
+    if any(item.batch_id == batch for item in earlier):
+        raise ExposureRefusedError(f"lot {batch} déjà employé : une séance ne se rouvre pas")
+    for item in news:
+        _check_rules(item, earlier, index)
+
+
+def _check_rules(new: DataExposure, prior: Iterable[DataExposure], index: EquivalenceIndex) -> None:
     if missing := undeclared_instruments(new, index):
         names = ", ".join(item.key for item in missing)
         raise ExposureRefusedError(f"équivalence non déclarée : {names}", undeclared=missing)
