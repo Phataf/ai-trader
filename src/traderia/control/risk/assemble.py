@@ -129,6 +129,16 @@ class UnsettledEntries:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ExitsDue:
+    """Positions du compte dont une sortie décidée n'était pas finie à ``as_of``, ou s'est finie depuis (173-Q3).
+    Vide seulement si le suivi des sorties a été lu ; une lecture impossible est ``None`` chez l'appelant."""
+
+    position_tickets: tuple[int, ...]
+    as_of: datetime
+    read_at: datetime
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ExposureReading:
     account: AccountSnapshot
     pending_orders: tuple[PendingOrder, ...]  # tous ceux du compte
