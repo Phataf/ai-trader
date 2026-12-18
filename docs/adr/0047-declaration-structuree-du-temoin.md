@@ -1,6 +1,8 @@
 # ADR 0047 — Déclaration structurée du témoin aléatoire dans `ExperimentSpec` (critère R7)
 
-Statut : **proposée** le 2026-12-18. Sa fusion par le propriétaire vaut adoption.
+Statut : **proposée** le 2026-12-18. Le propriétaire a donné son accord le 2026-12-18 à 07:10 (« ADR 0047 : OUI pour
+l'adoption de la solution structurée, après les vérifications prévues », texte SHA-256
+`d9cf251f46edd2979035f504d3cc356f352a8f70800952022d3c29f0055a899e`). Sa fusion par le propriétaire vaut adoption.
 
 - **Origine :** texte du propriétaire du 2026-12-17 à 23:51 : « Pour R7, conserver la solution actuelle pendant le
   développement, mais prévoir une représentation structurée avant son utilisation dans une décision statistique
@@ -93,14 +95,22 @@ Il vit dans `core/contracts/lab.py`. C'est un `ContractModel` : immuable, champs
   `failure_criteria`).
 - **Avant l'adoption,** aucune spécification ne peut porter le champ. Toute confirmation v2 reste donc `INCONCLUSIVE`
   avec cette raison ; c'est ce que fait l'incrément B de la validation v2.
+- **Levée de ce verrou : deux conditions.** Le code de cette ADR ne suffit pas. Le propriétaire exige aussi qu'aucune
+  lecture du segment scellé ne puisse réutiliser un ancien lot d'exposition (`batch_id`), y compris après cette ADR
+  (texte du 2026-12-18 à 07:10). Le verrou ne se lève qu'avec les deux : le code de cette ADR, et une garde du
+  registre qui refuse une exposition sous un lot déjà employé.
 - **Le retrait de la ligne** (refus de la ligne seule, même en exploration) n'est pas décidé ici. Ce serait une
   décision distincte du propriétaire.
 
 ### 6. Tests exigés
 
-- **Empreinte épinglée, avant et après.** Une spécification de référence sans témoin a un `spec_sha256` et une forme
-  canonique (`unsigned_canonical_json`) épinglés en dur dans le test. Les deux valeurs sont calculées sur `main` avant
-  le changement, puis vérifiées identiques après.
+- **Empreinte épinglée, avant et après.** Une spécification de référence sans témoin a plusieurs valeurs épinglées
+  en dur dans le test, toutes calculées sur `main` avant le changement puis vérifiées identiques après :
+  - son `spec_sha256` ;
+  - sa forme canonique (`unsigned_canonical_json`), qui est le texte exact écrit dans `lab.experiments.payload`, et
+    son empreinte (`payload_sha256`) ;
+  - ses formes `model_dump(mode="python")`, dont la forme canonique est tirée, et `model_dump(mode="json")` /
+    `model_dump_json()`, la forme JSON du modèle : aucune ne contient la clé `random_witness`.
 - **Champ présent :** il change l'empreinte, entre dans la forme canonique et survit à un aller-retour JSON.
 - **Ancien `payload` sans la clé :** il se relit, avec `random_witness` à `None`.
 - **Contrat :**
@@ -120,8 +130,10 @@ Il vit dans `core/contracts/lab.py`. C'est un `ContractModel` : immuable, champs
 ### 7. Ordre
 
 1. Cette ADR, dans une PR de documentation seule. Sa fusion par le propriétaire vaut adoption.
-2. Après l'adoption, le code dans une PR distincte : contrat, schémas, lecture de R7, levée de l'attente de
-   l'incrément B. Tests d'abord, suite complète sur jeton.
+2. Après l'adoption, le code dans une PR distincte : contrat, schémas, lecture de R7. Tests d'abord, suite complète
+   sur jeton.
+3. La levée du verrou des décisions scellées attend aussi la garde du registre contre la réutilisation d'un lot
+   (§ 5).
 
 ## Conséquences
 
