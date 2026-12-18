@@ -27,9 +27,8 @@ Constats (manques notés, non corrigés ici ; aucune ligne de ``src`` n'est touc
 - C5 : une émission réussie n'est pas auditée, seuls les refus le sont ;
 - C6 : l'API ne lit ni commandes, ni ordres, ni positions : seule l'intégrité de l'audit se lit ;
 - C7 : aucun producteur du calendrier : il est donné par le test ;
-- C9 : une réponse perdue sur une exécution partielle se réconcilie en PARTIALLY_FILLED, mais la commande reste
-  UNKNOWN : le schéma figé n'a pas la transition (``settled_status``) ; la décision ISSUES du propriétaire reste à
-  coder ;
+- C9, corrigé (ADR 0045) : une réponse perdue sur une exécution partielle se réconcilie en PARTIALLY_FILLED ; le
+  reliquat étant clos chez le courtier (IOC), le résultat est final et la commande passe à PARTIALLY_FILLED ;
 - C10 : un ordre de recette a le volume minimal du symbole (règle T1) ; un partiel n'existe donc que si le pas du
   symbole est plus fin que ce minimum, et il laisse une position sous le minimum, que la sortie ferme entière. Le banc
   prend un pas de 0,001 lot pour l'obtenir ; sur un symbole au pas égal au minimum, aucun partiel d'un ordre de
@@ -55,6 +54,7 @@ from fastapi.testclient import TestClient
 from tests.control_path_support import COMMISSION, OPENED, PREPARATION, PathSettings, path_mandate
 from tests.factories import HMAC_KEY_ID, management
 from tests.fake_broker_support import LOGIN, PASSWORD, SERVER, START, account, fx_symbol
+from tests.modification_support import no_previous_modification
 from tests.pg_support import PgTestDatabase
 from tests.unit.test_risk_rules import event
 from tests.unit.test_strategies_acceptance_path import EURUSD, SIM, R, RecettePath, View, book_of
@@ -252,6 +252,7 @@ class Recette(RecettePath):
             stop_move_unknown=self.outstanding.stop_move_unknown,
             stop_state=lambda ref: KillSwitchState(level=KillSwitchLevel.NONE, since=OPENED),
             clock=self.clock,
+            modifications=no_previous_modification(),
         )
 
     def _managing(self, held: Any, **over: Any) -> ManagementCommand:
@@ -490,7 +491,7 @@ def run_recette(make_backends: Callable[[FixedClock], Backends]) -> tuple[Recett
     exit_without_calendar = close_position(path)
     path.calendar = "ok"
 
-    # Constat C9, en dernier : la commande y reste UNKNOWN et retiendrait toute entrée suivante.
+    # C9 (ADR 0045), en dernier : le partiel final retrouvé règle la commande, sur le résultat complet.
     before, since = tickets(path), path.broker.server_time() - 1
     lost_partial = seance.until_intent(lambda c: (*_half(c), LoseResponse()))
     assert lost_partial.command is not None
@@ -498,7 +499,7 @@ def run_recette(make_backends: Callable[[FixedClock], Backends]) -> tuple[Recett
     path.outstanding.open(lost_partial.command.command_id, query, opened_at=path.clock.now(), stop_move_of=None)
     found_partial = reconcile(path.broker, query)
     path.outstanding.record(lost_partial.command.command_id, found_partial)
-    lost_partial_settled = path.dispatcher().settle(lost_partial.command, found_partial.status)
+    lost_partial_settled = path.dispatcher().settle(lost_partial.command, found_partial)
     close_position(path)
 
     return path, Outcome(
@@ -561,13 +562,15 @@ def check_recette(path: Recette, outcome: Outcome) -> int:
     assert outcome.lost_settled is CommandStatus.FILLED
     assert not path.outstanding.blocking
 
-    # Constat C9 : le partiel est retrouvé, avec son volume exécuté, mais la commande reste UNKNOWN.
+    # C9 (ADR 0045) : le partiel est retrouvé, avec son volume exécuté, reliquat clos ; la commande passe de UNKNOWN
+    # à PARTIALLY_FILLED et ne retient plus aucune entrée.
     lost_partial = outcome.lost_partial.command
     assert lost_partial is not None
     assert outcome.lost_partial.sent is CommandStatus.UNKNOWN
     assert outcome.lost_partial_found is ReconcileStatus.PARTIALLY_FILLED
     assert D(0) < outcome.lost_partial_filled < lost_partial.volume_lots
-    assert outcome.lost_partial_settled is CommandStatus.UNKNOWN
+    assert outcome.lost_partial_settled is CommandStatus.PARTIALLY_FILLED
+    assert not path.outstanding.blocking
 
     # AC1-23 : entrées refusées sans calendrier valide, jamais signées ; la sortie passe.
     for entry in (outcome.calendar_absent, outcome.calendar_stale):

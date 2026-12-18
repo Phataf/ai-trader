@@ -22,6 +22,7 @@ import {
 import type { AuditEvent, CostLine, IncidentView, ModelView, SubscriptionView } from "@/domain/types";
 import { useI18n } from "@/i18n";
 import { formatAmount, signOf, toNumberForGeometry } from "@/lib/decimal";
+import { MandatesHealth, RiskHealth } from "./GovernanceOperational";
 import g from "./governance.module.css";
 import { SystemHealth } from "./HealthOverview";
 import s from "./screens.module.css";
@@ -247,7 +248,13 @@ export function CostsScreen() {
 
 /* ---------------------------------------------------------------- Risk */
 
+/** Mode opérationnel : la route /risk de l'API locale ; maquette : les données fictives. */
 export function RiskScreen() {
+  const { info } = useDataSource();
+  return info.mock ? <MockRiskScreen /> : <RiskHealth />;
+}
+
+function MockRiskScreen() {
   const { m } = useI18n();
   const risk = useRisk();
   const traders = useTraders();
@@ -380,7 +387,13 @@ export function RiskScreen() {
 
 /* ---------------------------------------------------------------- Mandates */
 
+/** Mode opérationnel : la route /mandates de l'API locale ; maquette : les données fictives. */
 export function MandatesScreen() {
+  const { info } = useDataSource();
+  return info.mock ? <MockMandatesScreen /> : <MandatesHealth />;
+}
+
+function MockMandatesScreen() {
   const { m, locale } = useI18n();
   const query = useMandates();
   return (
