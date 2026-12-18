@@ -1,7 +1,9 @@
 """Reconstruction du carnet des sorties au démarrage (jalon 1.7.3, partie sorties, lot S2).
 
-Un processus neuf ne sait pas, seul, quelles sorties restaient dues : il relit le journal des sorties, puis la première
-lecture complète des positions de chaque compte termine les sorties dont la position est partie. Trois phases :
+Un processus neuf ne sait pas, seul, quelles sorties restaient dues : il relit le journal des sorties, puis les
+lectures complètes des positions de chaque compte terminent les sorties dont la position est partie, sur une preuve en
+deux lectures distinctes à 10 s au moins (``traderia.control.absence``) : une seule lecture vide ne termine rien. La
+première lecture complète ouvre le compte, car l'ouvrir ne conclut aucune absence. Trois phases :
 
 - ``REBUILDING`` : journal pas encore relu, ou illisible. ``exits_due`` rend ``None`` ;
 - ``EXITS_ONLY`` : carnet relu ; les sorties se décident et s'écrivent ; pas encore de lecture complète des positions
@@ -29,8 +31,9 @@ import threading
 from datetime import datetime
 from enum import StrEnum
 
+from traderia.control.absence import AbsenceWatch, PositionsSnapshot
 from traderia.control.exit_book import ExitBook, ExitBookError, ExitDutyStore, ExitEvent, ExitOpened, ExitStoreError
-from traderia.control.exits import PositionsReading, exits_due
+from traderia.control.exits import exits_due
 from traderia.control.risk.assemble import ExitsDue
 from traderia.core.contracts.enums import ManagementReason
 from traderia.core.ports import Clock
@@ -55,6 +58,7 @@ class ExitRecovery:
         self._lock = threading.Lock()  # bascule et ajouts précoces seulement, jamais pendant une entrée-sortie
         self._early: list[tuple[int, ExitEvent]] = []
         self._switched_after = 0  # dernier numéro relu au moment de la bascule
+        self._absence = AbsenceWatch()  # première lecture sans la position, en attente de la seconde
 
     @property
     def book(self) -> ExitBook | None:
@@ -120,16 +124,19 @@ class ExitRecovery:
             elif number > self._switched_after:
                 self._book.merge(event)
 
-    def positions_read(self, account_ref: str, positions: PositionsReading) -> bool:
-        """Lecture complète des positions du compte : termine les sorties dont la position est partie, puis ouvre le
-        compte. ``False`` avant la relecture du journal ou pour un compte non attendu. Une écriture qui lève laisse
-        le compte en ``EXITS_ONLY``."""
+    def positions_read(self, account_ref: str, snapshot: PositionsSnapshot) -> bool:
+        """Lecture complète des positions du compte : termine les sorties dont l'absence est prouvée par cette lecture
+        et une précédente (deux lectures distinctes à 10 s au moins), puis ouvre le compte. ``False`` avant la
+        relecture du journal ou pour un compte non attendu. Une écriture qui lève remonte : la sortie reste due, et la
+        lecture suivante la termine si l'absence est toujours prouvée."""
         book = self._book
         if book is None or account_ref not in self._accounts:
             return False
         for duty in book.open_duties(account_ref):
-            if duty.position_ticket not in positions.tickets:
-                book.done(account_ref, duty.position_ticket, positions=positions, now=self._clock.now())
+            gone = self._absence.observe(account_ref, duty.position_ticket, snapshot)
+            if gone is not None:
+                book.done(account_ref, duty.position_ticket, gone=gone, now=self._clock.now())
+                self._absence.forget(account_ref, duty.position_ticket)
         if account_ref not in self._open:
             self._open.add(account_ref)
             _log.info("exit_account_open", account_ref=account_ref)
