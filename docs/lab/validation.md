@@ -179,28 +179,50 @@ seuils gelés ont des bornes dans le type (une version qui les baisse est illisi
     résultat interrompu, et rien n'est lu ;
   - puis `confirm_sealed_session` (Holm sur la séance, 30 trades au moins, R8) et une décision par finaliste ;
     consigner ces décisions (`decision_result`) appartient à l'appelant ;
-  - **garde contre la réutilisation d'un lot** (texte du propriétaire du 2026-12-18 à 07:10,
-    `check_session_exposures`, `registry/exposure.py`) : un lot est « déjà employé » dès qu'une exposition le porte,
-    et toute exposition ultérieure sous ce lot est refusée. Une exposition isolée (`record_exposure`, déclaration par
-    le CLI comprise) n'ouvre jamais de lot. En PostgreSQL, la vérification et les insertions de la séance se font
-    dans une seule transaction, sous le verrou consultatif `lab.data_exposures` que prend déjà le déclencheur de la
-    migration 0002 : deux séances concurrentes sous un même lot sont sérialisées, et la seconde est refusée ;
-  - **limite connue** : la base n'applique pas encore cette garde. Une écriture SQL directe, hors des registres
-    Python, pourrait rouvrir un segment sous un ancien lot ; sa garde en base viendra avec les migrations, après D11.
-    Le verrou des décisions scellées (R7) ne se lève qu'avec le code de l'ADR 0047 et cette garde.
+  - **garde applicative contre la réutilisation d'un lot** (texte du propriétaire du 2026-12-18 à 07:10,
+    `check_session_exposures`, `registry/exposure.py`) : elle vit dans le code des registres du laboratoire (en
+    mémoire et `PgLabRegistry`) ; ce n'est pas une contrainte d'intégrité de la base. Un lot est « déjà employé » dès
+    qu'une exposition le porte, et toute exposition ultérieure sous ce lot est refusée. Une exposition isolée
+    (`record_exposure`, déclaration par le CLI comprise) n'ouvre jamais de lot. Avec `PgLabRegistry`, la vérification
+    et les insertions de la séance se font dans une seule transaction, sous le verrou consultatif
+    `lab.data_exposures` que prend déjà le déclencheur de la migration 0002 : deux séances concurrentes sous un même
+    lot sont sérialisées, et la seconde est refusée ;
+  - **inventaire des écrivains** (`tests/unit/test_lab_exposure_writers.py`) : seul `lab/registry/store.py` écrit
+    `lab.data_exposures`, par deux méthodes, chacune derrière la garde applicative ; un nouvel écrivain fait échouer
+    le test jusqu'à sa relecture ;
+  - **limite connue** : la base n'applique pas cette garde. Une écriture SQL directe, hors des registres Python,
+    pourrait rouvrir un segment sous un ancien lot ; son renfort en base demande une migration, après D11, sur
+    demande distincte. Le verrou des décisions scellées (R7) ne se lève qu'avec le code de l'ADR 0047 et cette
+    garde.
 - **Décision de confirmation** (`decide(..., sealed=verdict)`), affirmation `MARKET` en version 2 seulement : le
   verdict de la séance remplace la correction de la famille d'exploration (valeur p, valeur p de Holm, taille de la
   séance, R8), consigné dans les métriques (`sealed_verdict`). **Tant que la déclaration du témoin (R7) n'a pas de
-  forme structurée adoptée** (texte du propriétaire du 2026-12-17 à 23:51, ADR 0047 proposée), la confirmation reste
+  forme structurée en vigueur** (texte du propriétaire du 2026-12-17 à 23:51, ADR 0047), la confirmation reste
   `INCONCLUSIVE` (« R7 : déclaration du témoin non structurée »), quel que soit le verdict : aucune décision scellée ne
   repose sur la ligne de texte. Un verdict donné hors d'une confirmation `MARKET` en version 2, ou d'une autre
   expérience, est refusé.
 - **Rapport du walk-forward** (`rejection_report`, `backtest/walkforward.py`) : les trades du test principal
   (`WalkForwardReport.closed_trades`, avec le sens et la sortie au stop), les années civiles UTC de la région de
   développement comme sous-périodes (R2), la graine de la spécification (R5) et le témoin (R7).
-- **Déclaration du témoin (R7), solution intérimaire** (`validation/declaration.py`) : `ExperimentSpec` est un
-  contrat figé (ADR 0035) sans champ pour le témoin. Sa déclaration est une ligne unique de `failure_criteria`, champ
-  scellé par `spec_sha256` à l'enregistrement :
+- **Déclaration du témoin (R7), forme structurée** (ADR 0047, `ExperimentSpec` en version 2) : le champ facultatif
+  `ExperimentSpec.random_witness` (`RandomWitnessDeclaration` : `timeframe`, `lookback` entier d'au moins 1,
+  `probability` dans ]0, 1], `stop_ranges` et `target_ranges` strictement positifs, `target_ranges` facultatif),
+  réservé au `STRATEGY_BACKTEST`, scellé par `spec_sha256` comme tout autre champ. Absent, il est omis de toute forme
+  sérialisée : une spécification sans témoin garde ses empreintes (`spec_sha256`, `payload_sha256`), et aucune
+  migration n'est nécessaire. Lecture de R7 (`read_witness_declaration`) :
+  - champ seul : R7 se juge sur le champ ;
+  - ligne de `failure_criteria` seule : R7 se juge sur la ligne, pendant le développement ;
+  - les deux : elles doivent donner la même configuration du témoin, sinon R7 rejette (« témoin déclaré deux fois
+    différemment ») ;
+  - aucune : R7 rejette (« paramètres du témoin absents »).
+
+  La décision d'exploration consigne la forme lue (`witness_declaration` : `random_witness`, `failure_criteria` ou
+  vide). **Le verrou des décisions scellées reste en place** : il ne se lève qu'avec l'adoption de l'ADR 0047 et la
+  garde applicative contre la réutilisation d'un lot d'exposition, toutes deux sur `main`, puis pour une finaliste
+  dont R7 a été jugé sur la forme structurée.
+- **Déclaration du témoin (R7), ligne de `failure_criteria`** (`validation/declaration.py`), forme admise pendant le
+  développement. Sa déclaration est une ligne unique de `failure_criteria`, champ scellé par `spec_sha256` à
+  l'enregistrement :
 
   ```text
   R7 témoin : {"lookback": 20, "probability": "0.05", "stop_ranges": "2", "target_ranges": "2", "timeframe": "M15"}
@@ -211,9 +233,7 @@ seuils gelés ont des bornes dans le type (une version qui les baisse est illisi
   (au plus 1), `stop_ranges` et `target_ranges` en texte décimal simple strictement positif (`target_ranges` peut
   valoir `null`) ; `timeframe` une unité connue. Ligne absente : R7 rejette (« paramètres du témoin absents ») ;
   illisible : R7 rejette avec sa raison. Le témoin employé se construit depuis la déclaration
-  (`random_witness_factory`) ; R7 compare sa configuration à celle qui est déclarée. La forme structurée (champ
-  typé `ExperimentSpec.random_witness`) est proposée par l'ADR 0047 ; elle demande une montée de version du contrat,
-  l'export des schémas et la décision du propriétaire.
+  (`random_witness_factory`) ; R7 compare sa configuration à celle qui est déclarée.
 - Bootstrap, surapprentissage et walk-forward identiques à la version 1. L'empreinte d'une version ignore les champs
   absents : celle de la version 1 est inchangée.
 

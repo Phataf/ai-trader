@@ -13,9 +13,9 @@ Ordre imposé :
 3. **Jugement de la séance** (``confirm_sealed_session`` : Holm sur les finalistes, 30 trades au moins, R8), puis une
    décision par finaliste (``decide(..., sealed=verdict)``).
 
-Tant que la déclaration du témoin (R7) n'a pas de forme structurée adoptée (ADR 0047 proposée), chaque décision reste
-``INCONCLUSIVE`` (``R7_UNSTRUCTURED``). Consigner ces décisions (``decision_result``, avec leur propre exécution)
-appartient à l'appelant.
+Jusqu'à la levée du verrou de R7 (adoption de l'ADR 0047 et garde applicative contre la réutilisation d'un lot),
+chaque décision reste ``INCONCLUSIVE`` (``R7_UNSTRUCTURED``). Consigner ces décisions (``decision_result``, avec leur
+propre exécution) appartient à l'appelant.
 """
 
 from __future__ import annotations
