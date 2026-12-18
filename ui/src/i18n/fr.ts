@@ -112,6 +112,7 @@ export const fr = {
     close: "Fermer",
     unavailableUntil: (milestone: string) => `Disponible au jalon ${milestone}`,
     noOperationalSource: "Non disponible : aucune source opérationnelle pour cette vue au jalon 4.2.",
+    noXmData: "Aucune donnée XM n'est lue par cette vue.",
     noOperationalSourceDetail:
       "Les maquettes ne remplacent jamais une donnée réelle. Cette vue sera alimentée par une prochaine tranche de l'API.",
     filters: "Filtres",
@@ -314,6 +315,7 @@ export const fr = {
     declaredByOwner: "déclaré par le propriétaire, non vérifié",
     notDeclared: "Non déclaré dans config/demo/accounts.yaml",
     noSnapshot: "Aucune donnée : aucun relevé du compte n'a encore été enregistré.",
+    noXmSnapshot: "Aucune donnée XM n'est lue pour ce compte.",
     declaredUnavailable: (state: string) => `Déclarations des comptes : ${state}`,
     approach: "Approche",
     accountType: "Type de compte",
@@ -484,6 +486,8 @@ export const fr = {
     trades: "Trades fermés",
     totalR: "Total",
     drawdownR: "Repli maximal",
+    lastClose: "Dernière clôture",
+    noClose: "aucun trade fermé",
     reason: "Raison",
     nameHidden: "nom non affiché",
     unread: (n: number, max: number) =>
