@@ -224,11 +224,12 @@ def test_no_interleaving_of_closes_opens_an_opposite_position_or_closes_more_tha
     side: Side, steps: list[tuple[str, int]]
 ) -> None:
     """Closes are prepared on the position read at that moment and sent in any order, some with a lost answer. The
-    position never changes side, never grows, and no request ever names another ticket, the same side, or more than
-    the volume read when it was prepared."""
+    position never changes side, never grows from one step to the next, and no request ever names another ticket,
+    the same side, or more than the volume read when it was prepared."""
     bench = Bench(side)
     prepared: list[BrokerRequest] = []
     for kind, value in steps:
+        before = bench.held()
         if kind.startswith("prepare"):
             read = bench.held()
             if read == 0:
@@ -257,7 +258,7 @@ def test_no_interleaving_of_closes_opens_an_opposite_position_or_closes_more_tha
             except BrokerOutcomeUnknownError:
                 assert kind == "lose"
         assert bench.opposite() == ()
-        assert 0 <= bench.held() <= HELD
+        assert 0 <= bench.held() <= before  # the exposure after a close is never greater than before
         assert all(p.ticket == bench.ticket for p in bench.broker.positions())
 
 
