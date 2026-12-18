@@ -363,5 +363,82 @@
         }
       }
     ]
+  },
+  "simulations": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "availability": "AVAILABLE",
+    "source": {
+      "name": "var/simulated-sessions",
+      "data_origin": "SIMULATED"
+    },
+    "max_files": 50,
+    "max_file_bytes": 262144,
+    "sessions": [
+      {
+        "file": "seance-exemple.json",
+        "header": "session simulée — aucune stratégie qualifiée, aucune mesure XM",
+        "data_origin": "SIMULATED",
+        "seed": 20261216,
+        "symbol": "EURUSD",
+        "timeframe": "M5",
+        "bar_count": 288,
+        "strategies": [
+          {
+            "strategy_id": "trend-breakout",
+            "version": "1.0.0"
+          }
+        ],
+        "intents": 4,
+        "signed": 3,
+        "sent": 2,
+        "refusals": [
+          {
+            "rule": "max-positions",
+            "count": 1
+          }
+        ],
+        "trades": [
+          {
+            "strategy_id": "trend-breakout",
+            "side": "BUY",
+            "opened_at": "2026-12-08T06:00:00Z",
+            "closed_at": "2026-12-08T06:30:00Z",
+            "exit_reason": "TARGET",
+            "r_multiple": "2.00"
+          },
+          {
+            "strategy_id": "trend-breakout",
+            "side": "BUY",
+            "opened_at": "2026-12-08T07:00:00Z",
+            "closed_at": "2026-12-08T07:30:00Z",
+            "exit_reason": "STOP",
+            "r_multiple": "-1.00"
+          }
+        ],
+        "trade_count": 2,
+        "total_r": "1.00",
+        "max_drawdown_r": "1.00",
+        "open_positions": 0,
+        "limits": [
+          "statut et horizon des stratégies répondus par le banc de test, pas par le journal de la bibliothèque",
+          "courtier factice : exécution au prix du tick, sans glissement ni requote",
+          "R calculé sur les prix d'entrée, de stop et de sortie, hors commissions"
+        ]
+      }
+    ],
+    "refused": [
+      {
+        "file": "copie-modifiee.json",
+        "reason": "INCONSISTENT"
+      }
+    ],
+    "unread_files": 0,
+    "ignored_entries": 0
   }
 }

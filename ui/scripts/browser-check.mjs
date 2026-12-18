@@ -691,6 +691,31 @@ async function operationalSystem(page, where, live) {
   if (state !== "ok") fail(where, state);
 }
 
+/**
+ * Operational /lab: the simulated sessions read from /simulations, in R only, with the « aucune mesure XM » mention.
+ * With the stub API: the validated session and the refused file (name and reason, no figure); the rest of the lab
+ * stays « non disponible ». Without an API: the sessions block says « injoignable ». Never mock content.
+ */
+async function operationalLab(page, where, live) {
+  const state = await page.eval(`(() => {
+    const t = document.body.innerText;
+    if (!/aucune mesure XM/.test(t)) return "mention « aucune mesure XM » absente";
+    if (/Maquette — données fictives|exp-0/.test(t)) return "contenu de maquette en mode opérationnel";
+    const sessions = document.querySelector("#lab-sessions");
+    const rest = document.querySelector("#lab-rest");
+    if (!sessions || !rest) return "bloc des séances ou du reste du laboratoire absent";
+    if (!/Non disponible : aucune source opérationnelle/.test(rest.innerText)) return "reste du laboratoire sans « non disponible »";
+    if (!${live}) return /injoignable/.test(sessions.innerText) && !sessions.querySelector("table") ? "ok" : "séance affichée sans lecture";
+    if (!sessions.innerText.includes("seance-exemple.json")) return "séance validée absente";
+    if (!/[+]1,00[ ]R/.test(sessions.innerText.replace(/[\u00a0\u202f]/g, " "))) return "total en R absent";
+    const refused = [...sessions.querySelectorAll("table")].find((x) => x.innerText.includes("copie-modifiee.json"));
+    if (!refused) return "fichier refusé absent";
+    if (/[0-9]/.test(refused.innerText.replace("copie-modifiee.json", ""))) return "chiffre dans un refus";
+    return "ok";
+  })()`);
+  if (state !== "ok") fail(where, state);
+}
+
 /** Targeted captures of the operational overview (`--captures`), outside the repository. */
 async function shot(page, name, full = false) {
   if (!capturesDir) return;
@@ -739,11 +764,17 @@ async function runOperational(page) {
       await operationalSystem(page, system, false);
       await axe(page, `axe ${system}`);
       await overflow(page, system);
+      await page.goto("/lab");
+      const lab = `opérationnel sans API ${theme} ${vp.width} /lab`;
+      await waitForText(page, /API locale injoignable/, lab);
+      await operationalLab(page, lab, false);
+      await axe(page, `axe ${lab}`);
+      await overflow(page, lab);
     }
   }
   page.console.length = 0; // failed /api/ requests log network errors: expected without an API
   notes.push(
-    "opérationnel sans API : « injoignable » partout, environnement inconnu, aucun zéro ni maquette, axe 2 thèmes × 1440/375 ; /system « injoignable » section par section",
+    "opérationnel sans API : « injoignable » partout, environnement inconnu, aucun zéro ni maquette, axe 2 thèmes × 1440/375 ; /system et /lab « injoignable » section par section",
   );
 
   // B. Stub API with SIMULATED responses.
@@ -765,6 +796,12 @@ async function runOperational(page) {
         await operationalSystem(page, system, true);
         await axe(page, `axe ${system}`);
         await overflow(page, system);
+        await page.goto("/lab");
+        const lab = `opérationnel API factice ${theme} ${vp.width} /lab`;
+        await waitForText(page, /seance-exemple\.json/, lab);
+        await operationalLab(page, lab, true);
+        await axe(page, `axe ${lab}`);
+        await overflow(page, lab);
       }
     }
     await page.media("dark");
@@ -814,7 +851,7 @@ async function runOperational(page) {
     }
     for (const line of page.console) fail("console opérationnel", line.slice(0, 200));
     notes.push(
-      `opérationnel API factice (SIMULATED) : priorités en tête, aucune commande, axe 2 thèmes × 1440/375, débordement ${WIDTHS.join("/")} px, clavier, /system lu sur /services et /integrity, ${NO_SOURCE_ROUTES.length} vues « non disponible »`,
+      `opérationnel API factice (SIMULATED) : priorités en tête, aucune commande, axe 2 thèmes × 1440/375, débordement ${WIDTHS.join("/")} px, clavier, /system lu sur /services et /integrity, /lab lu sur /simulations, ${NO_SOURCE_ROUTES.length} vues « non disponible »`,
     );
   } finally {
     await new Promise((ok) => stub.close(ok));
