@@ -15,6 +15,7 @@ import pytest
 import yaml
 
 from tests.contract.test_lab_contracts import TEST, merged, spec_data
+from tests.unit.test_lab_validation_rejection import HEALTHY, judge, trades
 from traderia.core.contracts.lab import ExperimentSpec
 from traderia.lab.validation import (
     FamilyMember,
@@ -278,14 +279,18 @@ def _with(**changes: Any) -> MarketEvidence:
     return MarketEvidence(**{**values, **changes})
 
 
+# Une affirmation MARKET d'exploration n'est soutenue en version 2 qu'avec les critères R1 à R7 sans rejet.
+CRITERIA = judge(trades(HEALTHY))
+
+
 def _decide(evidence: MarketEvidence, experiment: ExperimentSpec | None = None) -> Any:
-    experiment = experiment or spec()
+    experiment = experiment or spec(strategy_id="trend-breakout")
     family = correct_family(
         [FamilyMember(experiment.experiment_id, 0.001), FamilyMember(uuid4(), None)],
         correction="BENJAMINI_HOCHBERG",
         alpha=0.05,
     )
-    return decide(experiment, family=family, sequential=None, market=evidence, bound=V2)
+    return decide(experiment, family=family, sequential=None, market=evidence, bound=V2, rejection=CRITERIA)
 
 
 def test_v2_supports_when_the_strategy_beats_the_witness_distribution() -> None:

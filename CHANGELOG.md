@@ -1,5 +1,18 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-18, validation v2 du laboratoire
+
+- Validation v2, incrément A (PR n°111) : en version 2, une exploration `MARKET` de `trend-breakout` ou
+  `mean-reversion` n'est plus `SUPPORTED` sans les critères de rejet R1 à R7 ; un critère qui rejette donne
+  `NOT_SUPPORTED`, un rapport absent ou une autre stratégie `INCONCLUSIVE`. Le walk-forward produit le rapport des
+  critères. Le témoin aléatoire de R7 se déclare, en solution intérimaire, dans une ligne de `failure_criteria` au
+  format fermé. Les décisions ne deviennent que plus strictes ; aucun contrat figé, aucune migration.
+- Validation v2, incrément B : séance du segment final scellé (`run_sealed_session`) : admission avant toute lecture
+  (exploration `SUPPORTED` de la même stratégie, une finaliste par famille, une graine de séance), lectures exposées
+  sous un même lot (`batch_id`), jugement de Holm et R8. Toute confirmation v2 reste `INCONCLUSIVE` (« R7 :
+  déclaration du témoin non structurée ») tant que l'ADR 0047 n'est pas adoptée. Limite nommée : le registre ne
+  refuse pas la réutilisation d'un lot existant. Aucun contrat figé, aucune migration.
+
 ## [Non publié] — 2026-12-15, prompt V21-r1
 
 - PR n°67 (complément D12) et n°68 (continuité) fusionnées par le propriétaire ; `main` = `60182bd`, tête `0012`.
@@ -14,6 +27,12 @@
   stratégie ancrée sur l'exécution reste inchangée : elle refuse toujours une cotation antérieure à la clôture. Une
   limite est écrite pour l'appelant en direct : décider au premier tick reçu à la clôture ou après, en attendant au plus
   `quote_max_age_seconds`. Empreinte de code des stratégies modifiée (docstring de `MarketReader.quote`).
+- `mean-reversion` : stop compté depuis la cotation exécutable lue à la décision (demande pour un achat, offre pour une
+  vente), et non plus depuis la clôture ; objectif inchangé, à la moyenne lue à la décision, porté comme niveau absolu
+  (`Proposal.target_price`). Aucune entrée sans cotation à jour, ni si la cotation a déjà atteint la moyenne.
+  Composant `deviation-stop` en `1.1.0`, `mean-target` inchangé. Les sorties à −1,32 R attribuées dans la PR n°95 au
+  biais d'ancrage viennent en fait du glissement au stop de la séance simulée (ticks espacés de 5 minutes). Aucun
+  contrôle modifié.
 
 ## [Non publié] — 2026-12-15, prompt V20-r1
 

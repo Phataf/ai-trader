@@ -592,7 +592,7 @@ async function captures(page, dir) {
 
 const API_PORT = 8765;
 const SAMPLE = JSON.parse(readFileSync(join(UI, "scripts", "api-sample.json"), "utf8"));
-const NO_SOURCE_ROUTES = ["/traders", "/trading", "/decisions", "/lab", "/risk", "/audit", "/system"];
+const NO_SOURCE_ROUTES = ["/traders", "/trading", "/decisions", "/lab", "/risk", "/audit"];
 
 async function portIsFree(port) {
   return new Promise((ok) => {
@@ -656,6 +656,41 @@ async function operationalOverview(page, where) {
   if (state !== "ok") fail(where, state);
 }
 
+/**
+ * Operational /system (owner decision of 2026-12-17, 21:42): it reads /services and /integrity only. With the stub
+ * API each section shows its reading; without an API each section says « injoignable ». Never « non disponible », never
+ * mock content, never the accounts, never a read presented as fresh while the clock is not qualified (D3).
+ */
+async function operationalSystem(page, where, live) {
+  await operationalOverview(page, where);
+  const state = await page.eval(`(() => {
+    const t = document.body.innerText;
+    if (!/Services et intégrité/.test(document.querySelector("h1")?.innerText ?? "")) return "titre absent";
+    if (/Non disponible : aucune source opérationnelle/.test(t)) return "« non disponible » alors que l'écran a une source";
+    if (/Maquette — données fictives|Points de contrôle|Connecteur MT5/.test(t))
+      return "contenu de maquette en mode opérationnel";
+    if (!document.querySelector("section[aria-label='Horloge non qualifiée']")) return "bandeau d'horloge absent";
+    if (/À jour/.test(t)) return "lecture présentée comme fraîche, horloge non qualifiée";
+    if (document.querySelector("#health-accounts")) return "comptes affichés sur /system";
+    const expected = ${live}
+      ? { "health-services": /En marche/, "health-integrity": /Vérifiée/, "health-queues": /control\\.intents/ }
+      : {
+          "health-protections": /injoignable/,
+          "health-services": /injoignable/,
+          "health-integrity": /injoignable/,
+          "health-queues": /injoignable/,
+        };
+    for (const [id, pattern] of Object.entries(expected)) {
+      const block = document.querySelector("#" + id);
+      if (!block) return id + " absent";
+      if (!pattern.test(block.innerText)) return id + " : attendu " + pattern;
+    }
+    if (!${live} && /En marche/.test(t)) return "valeur affichée sans lecture : En marche";
+    return "ok";
+  })()`);
+  if (state !== "ok") fail(where, state);
+}
+
 /** Targeted captures of the operational overview (`--captures`), outside the repository. */
 async function shot(page, name, full = false) {
   if (!capturesDir) return;
@@ -698,11 +733,17 @@ async function runOperational(page) {
       await axe(page, `axe ${where}`);
       await overflow(page, where);
       await shot(page, `op-sans-api-${theme}-${vp.width}`);
+      await page.goto("/system");
+      const system = `opérationnel sans API ${theme} ${vp.width} /system`;
+      await waitForText(page, /API locale injoignable/, system);
+      await operationalSystem(page, system, false);
+      await axe(page, `axe ${system}`);
+      await overflow(page, system);
     }
   }
   page.console.length = 0; // failed /api/ requests log network errors: expected without an API
   notes.push(
-    "opérationnel sans API : « injoignable » partout, environnement inconnu, aucun zéro ni maquette, axe 2 thèmes × 1440/375",
+    "opérationnel sans API : « injoignable » partout, environnement inconnu, aucun zéro ni maquette, axe 2 thèmes × 1440/375 ; /system « injoignable » section par section",
   );
 
   // B. Stub API with SIMULATED responses.
@@ -718,6 +759,12 @@ async function runOperational(page) {
         await operationalOverview(page, where);
         await axe(page, `axe ${where}`);
         await shot(page, `op-api-factice-${theme}-${vp.width}`, vp.mobile);
+        await page.goto("/system");
+        const system = `opérationnel API factice ${theme} ${vp.width} /system`;
+        await waitForText(page, /En marche/, system);
+        await operationalSystem(page, system, true);
+        await axe(page, `axe ${system}`);
+        await overflow(page, system);
       }
     }
     await page.media("dark");
@@ -767,7 +814,7 @@ async function runOperational(page) {
     }
     for (const line of page.console) fail("console opérationnel", line.slice(0, 200));
     notes.push(
-      `opérationnel API factice (SIMULATED) : priorités en tête, aucune commande, axe 2 thèmes × 1440/375, débordement ${WIDTHS.join("/")} px, clavier, ${NO_SOURCE_ROUTES.length} vues « non disponible »`,
+      `opérationnel API factice (SIMULATED) : priorités en tête, aucune commande, axe 2 thèmes × 1440/375, débordement ${WIDTHS.join("/")} px, clavier, /system lu sur /services et /integrity, ${NO_SOURCE_ROUTES.length} vues « non disponible »`,
     );
   } finally {
     await new Promise((ok) => stub.close(ok));
