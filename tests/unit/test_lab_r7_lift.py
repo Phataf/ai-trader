@@ -72,10 +72,10 @@ def lab(tmp_path: Path) -> SealedLab:
 @pytest.mark.parametrize(
     ("form", "exploration_changes"),
     [
-        ("failure_criteria", {"failure_criteria": criteria_text(line())}),
+        ("failure_criteria", {"random_witness": None, "failure_criteria": criteria_text(line())}),
         (None, {"random_witness": STRUCTURED}),
-        ("random_witness", {}),
-        ("random_witness", {"failure_criteria": criteria_text(line())}),
+        ("random_witness", {"random_witness": None}),
+        ("random_witness", {"random_witness": None, "failure_criteria": criteria_text(line())}),
         ("failure_criteria", {"random_witness": STRUCTURED}),
         ("random_witness", {"random_witness": OTHER, "failure_criteria": criteria_text(line())}),
     ],
