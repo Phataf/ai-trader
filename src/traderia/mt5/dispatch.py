@@ -48,7 +48,7 @@ from traderia.core.ports import (
     TradeRetcode,
 )
 
-from .reconcile import ReconcileStatus
+from .reconcile import ReconcileResult, ReconcileStatus
 from .settlement import Settlement
 
 _log = structlog.get_logger(__name__)
@@ -73,10 +73,13 @@ TRANSITIONS: Final[Mapping[CommandStatus, frozenset[CommandStatus]]] = MappingPr
                 CommandStatus.UNKNOWN,
             }
         ),
-        CommandStatus.UNKNOWN: frozenset({CommandStatus.FILLED, CommandStatus.SENT, CommandStatus.FAILED}),
+        CommandStatus.UNKNOWN: frozenset(
+            {CommandStatus.FILLED, CommandStatus.SENT, CommandStatus.FAILED, CommandStatus.PARTIALLY_FILLED}
+        ),
     }
 )
-"""Transitions du schéma figé ; tout état absent de la table est définitif."""
+"""Transitions du schéma figé ; tout état absent de la table est définitif. ``UNKNOWN -> PARTIALLY_FILLED`` : par la
+réconciliation seulement, sur un résultat ``final`` (ADR 0045)."""
 
 _SETTLED: Final[Mapping[ReconcileStatus, CommandStatus]] = MappingProxyType(
     {
@@ -137,9 +140,17 @@ def sent_status(command: Command, result: BrokerTradeResult) -> CommandStatus:
     return CommandStatus.UNKNOWN
 
 
-def settled_status(found: ReconcileStatus) -> CommandStatus:
-    """État d'une commande ``UNKNOWN`` après réconciliation ; ``UNKNOWN`` si rien n'est sûr. ``PARTIALLY_FILLED``
-    y reste aussi : le schéma figé n'a pas cette transition, la décision appartient au propriétaire."""
+def settled_status(found: ReconcileStatus | ReconcileResult) -> CommandStatus:
+    """État d'une commande ``UNKNOWN`` après réconciliation ; ``UNKNOWN`` si rien n'est sûr (ADR 0045).
+
+    Une exécution partielle n'est réglée que sur un résultat ``final`` : reliquat clos chez le courtier. Un reliquat
+    encore ouvert laisse la commande ``UNKNOWN``, donc bloquante, jusqu'à sa clôture ; rien n'est renvoyé. Un statut
+    seul ne dit pas si le reliquat est clos : il n'est jamais pris pour final. Le registre des issues inconnues suit
+    la même règle (``reconcile.settles``)."""
+    if isinstance(found, ReconcileResult):
+        if found.status is ReconcileStatus.PARTIALLY_FILLED:
+            return CommandStatus.PARTIALLY_FILLED if found.final else CommandStatus.UNKNOWN
+        found = found.status
     return _SETTLED.get(found, CommandStatus.UNKNOWN)
 
 
@@ -208,13 +219,15 @@ class Dispatcher:
         self._journal.move(command_id, status, CommandStatus.UNKNOWN, "processus interrompu pendant l'envoi")
         return CommandStatus.UNKNOWN
 
-    def settle(self, command: Command, found: ReconcileStatus) -> CommandStatus:
+    def settle(self, command: Command, found: ReconcileStatus | ReconcileResult) -> CommandStatus:
         """Applique une réconciliation à une commande ``UNKNOWN``. Elle cherche des exécutions : elle ne prouve rien
-        d'un stop déplacé ni d'une annulation, qui restent ``UNKNOWN`` (voir ``apply``)."""
+        d'un stop déplacé ni d'une annulation, qui restent ``UNKNOWN`` (voir ``apply``). Le résultat complet dit si une
+        exécution partielle est définitive (``settled_status``)."""
         status = self._unknown(command)
         executes_nothing = isinstance(command, ManagementCommand) and _volume_to_execute(command) is None
         after = status if executes_nothing else settled_status(found)
-        return status if after is status else self._move(command, status, after, f"réconciliation : {found.value}")
+        seen = found.status if isinstance(found, ReconcileResult) else found
+        return status if after is status else self._move(command, status, after, f"réconciliation : {seen.value}")
 
     def apply(self, command: Command, settlement: Settlement) -> CommandStatus:
         """Applique à une commande ``UNKNOWN`` la lecture qui suit un stop déplacé ou une annulation."""
