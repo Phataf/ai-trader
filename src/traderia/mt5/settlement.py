@@ -13,8 +13,9 @@ position ou l'ordre visé. L'état rendu ne dit que ce qui est prouvé :
 | ordre exécuté ou expiré (historique) | ``FAILED`` : l'annulation n'a pas eu lieu | se ferme |
 | ordre encore ouvert, introuvable ou lectures contradictoires | ``UNKNOWN`` | bloque |
 
-Une entrée qui bloque en sort par une nouvelle lecture ou par la décision du propriétaire (``OwnerResolution``), jamais
-par un délai. L'appelant ne transmet que des lectures réussies : une lecture impossible n'est pas une absence.
+Une entrée qui bloque cesse de bloquer par une nouvelle lecture ou par la décision du propriétaire
+(``OwnerResolution``), jamais par un délai ; décidée, elle reste au registre jusqu'à une preuve du courtier (C11).
+L'appelant ne transmet que des lectures réussies : une lecture impossible n'est pas une absence.
 """
 
 from __future__ import annotations
