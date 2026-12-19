@@ -1,10 +1,31 @@
 # Prochaines étapes
 
-**Mis à jour le 2026-12-19 vers 04:30 UTC** (`main` = `2a4bd0e`). À lire après `docs/PROGRESS.md`. La version du
+**Mis à jour le 2026-12-19 vers 08:20 UTC** (`main` = `89a0d04`). À lire après `docs/PROGRESS.md`. La version du
 2026-12-08 (procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la
 procédure du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
 
-## Mise à jour du 2026-12-19 à 04:30 UTC (`main` = `2a4bd0e`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-19 à 08:20 UTC (`main` = `89a0d04`) — prime sur les sections suivantes
+
+Les n°130 à n°133 sont fusionnées. Le tableau de la section du 04:30 reste valable ; les lignes ci-dessous le
+complètent ou le remplacent.
+
+| Priorité | Action | Qui | État |
+| --- | --- | --- | --- |
+| P0 | Interface en lecture seule | le propriétaire, accompagné par le chantier 4 | Démarrage de la base, de l'API et de l'interface depuis une copie de `main` à jour, **distincte de l'arbre de D11** (`%USERPROFILE%\Downloads\tia-c1-paliers`). Cet arbre ne reçoit ni `git pull`, ni `uv sync`, ni `npm ci`, ni aucune commande du runbook. `accounts.yaml` est facultatif dans cette copie. Avant l'exécution de D11, l'API est arrêtée. Refus possibles au démarrage : « secret db.tia-ui absent » appelle l'autorisation ciblée A ; « base injoignable » alors que le conteneur est sain appelle l'autorisation ciblée B ; « droits de tia_ui différents de la liste exacte » se rapporte tel quel |
+| P0 | Correction de `docs/runbook/demarrage-interface.md` | chantier 4 | Documentation seule : copie de `main` distincte de l'arbre de D11, `accounts.yaml` facultatif, API arrêtée avant D11, coffre choisi par défaut par `traderia api serve` et ce qu'il implique pour une copie neuve |
+| P1 | Reprise du chantier 1 | le propriétaire (relance de la session), puis le chantier 1 | Une PR à la fois : ADR 0048 v1.3 (documentation seule, la fusion vaut adoption), journal 1.7.3 S1–S3, MANDAT-EXPIRÉ, plan v2 de l'échéance du bail avant tout code, alerte hors couverture |
+| P2 | File locale du laboratoire | chantier 2 | Une branche à la fois : jour du serveur, garde des swaps, défauts de données, objectifs, puis les suivantes. Pour la branche du jour du serveur, avant sa publication et tests d'abord : la clé `server_day_measured` est toujours écrite, et une clé absente ou mal formée vaut « non mesurée ». Pour les branches déjà écrites, l'historique est gardé tel quel et décrit dans la PR ; tout travail nouveau commence par ses tests. La branche qui porte une migration attend D11 et un accord distinct |
+| P2 | Jeux de données à contrôler de nouveau | chantier 2 | Avant tout essai sur un jeu contrôlé par une version antérieure du contrôle de qualité (`recheck_dataset`) |
+| P2 | Mesure de H-XM-LIMIT-TICK | plus tard | Elle demande de vrais ordres limite sur le compte de démo : une campagne d'ordres soumise à une autorisation distincte du propriétaire, qui n'est pas accordée |
+
+### Points d'arrêt (19/12, 08:20)
+
+- Ceux de la section du 04:30, inchangés.
+- L'arbre de D11 ne reçoit aucune commande du runbook de l'interface, ni `git pull`, ni `uv sync`, ni `npm ci`.
+- Aucun accès nouveau au coffre hors des autorisations ciblées A ou B ; un refus de droits de `tia_ui` n'en est pas
+  une.
+
+## Mise à jour du 2026-12-19 à 04:30 UTC (`main` = `2a4bd0e`)
 
 Les n°124 à n°129 sont fusionnées ; aucune PR n'est ouverte. Décisions du propriétaire du 19/12 à 04:07 UTC : voir
 `docs/PROGRESS.md`. Priorité aux preuves opérationnelles : un premier JSON XM, une lecture effective du compte A, une

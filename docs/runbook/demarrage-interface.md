@@ -15,17 +15,41 @@ dans le coffre : c'est le propriétaire qui la lance, aucune session ne lit le c
 manquant, la procédure s'arrête et la décision revient au propriétaire (UI-SECRET : décidé au besoin, rien n'est
 recréé sans nécessité).
 
+## Copie de travail
+
+- **Toutes les commandes de ce runbook se lancent depuis la racine d'une copie de `main` à jour, distincte de l'arbre
+  de D11** (`%USERPROFILE%\Downloads\tia-c1-paliers`). Cet arbre ne reçoit ni `git pull`, ni `uv sync`, ni `npm ci`, ni
+  aucune commande de ce runbook : il garde l'environnement de D11, et l'API ne tourne que sur le code de `main`.
+- Les chemins par défaut de `traderia api serve` sont relatifs à cette copie : `config\storage\…`, `config\ui\…`,
+  `config\demo\accounts.yaml` et le répertoire du coffre `vault`.
+- `config/demo/accounts.yaml` est **facultatif** dans cette copie. S'il est absent, l'écran des comptes affiche « non
+  déployé », sans rien inventer. Le propriétaire peut l'y créer lui-même ; aucune session ne le lit ni ne le copie.
+- **Avant l'exécution de D11**, l'API est arrêtée (Ctrl+C dans sa fenêtre) et aucun autre programme Python du projet
+  ne tourne. L'interface (Vite) et la base peuvent rester ouvertes.
+
+### Coffre choisi par défaut
+
+`traderia api serve` prend `--store auto` par défaut (`traderia.vault.stores.open_secret_store`) :
+
+- **keyring**, s'il est utilisable sous ce compte Windows : le gestionnaire d'identification de Windows, service
+  `traderia`. `keyring` ne vient que de l'extra `mt5`, installé par `uv sync --locked --all-extras` (prérequis).
+  Un secret rangé là est commun à toutes les copies du dépôt ouvertes sous ce compte ;
+- **sinon, des fichiers DPAPI** dans le répertoire `vault` **relatif à la copie** (`--dir`, par défaut `vault`), un
+  fichier `<nom>.dpapi` par secret. Un secret rangé ainsi n'existe que dans la copie qui l'a créé.
+
+Pour une copie neuve : si `keyring` y est installé et utilisable, elle lit le secret `db.tia-ui` déjà rangé dans le
+gestionnaire d'identification. Sinon, elle cherche `vault\db.tia-ui.dpapi` dans son propre répertoire, qui est vide.
+**Si une copie neuve refuse avec `secret « db.tia-ui » absent` alors que le secret a été créé depuis une autre copie,
+ce refus est signalé au propriétaire avant toute autorisation A** : le secret n'est pas recréé pour autant.
+
 ## Prérequis
 
-- **Toutes les commandes se lancent depuis la racine de la copie du dépôt du propriétaire**, celle qui porte le fichier
-  local `config/demo/accounts.yaml`. Les chemins par défaut de `traderia api serve` sont relatifs : `config\storage\…`,
-  `config\ui\…`, `config\demo\accounts.yaml` et le repli du coffre `vault`.
 - Dépendances installées : `uv sync --locked --all-extras --group dev`, puis `npm ci` dans `ui/` (une fois).
 - Docker Desktop démarré, avec WSL2.
 - Fichiers de configuration sans secret, présents dans le dépôt : `config/storage/database.yaml` (base),
   `config/ui/freshness.yaml` (seuil de fraîcheur du relevé), `config/ui/simulations.yaml` (séances simulées).
-- Fichier local `config/demo/accounts.yaml` (non versionné) : l'API n'en lit que la référence et le type de chaque
-  compte. S'il est absent, l'écran des comptes dit « non déployé », sans rien inventer.
+- Fichier local `config/demo/accounts.yaml` (non versionné, facultatif, voir plus haut) : l'API n'en lit que la
+  référence et le type de chaque compte.
 - Secret `db.tia-ui` dans le coffre, et rôle `tia_ui` ouvert. Voir l'étape 2.
 
 ## 1. Base
@@ -94,7 +118,7 @@ Refus possibles au démarrage, dans l'ordre où l'API les contrôle, sans qu'ell
 | --- | --- | --- |
 | `Refus : port hors de la plage …` ou `Refus : adresse '…' refusée : boucle locale seulement …` | option `--port` ou `--host` | corriger l'option |
 | `Refus :` suivi d'un message de configuration | fichier de `config/ui/` invalide | corriger le fichier |
-| `Refus : secret « db.tia-ui » absent du coffre : connexion refusée` | secret jamais créé | arrêt ; autorisation ciblée **A** |
+| `Refus : secret « db.tia-ui » absent du coffre : connexion refusée` | secret jamais créé, ou créé depuis une autre copie dans son répertoire `vault` | arrêt ; si le secret a été créé depuis une autre copie, signaler d'abord au propriétaire ; sinon autorisation ciblée **A** |
 | `Refus : secret de tia_ui trop faible …` | secret saisi à la main | arrêt ; décision du propriétaire |
 | `Refus : base injoignable (…Error)`, alors que `docker ps` montre `traderia-pg16` `healthy` | le plus probable : rôle `tia_ui` fermé, ou secret du coffre différent de celui de la base | arrêt ; autorisation ciblée **B**, qui lit aussi le secret d'administration `db.traderia` |
 | `Refus : base injoignable (…Error)`, conteneur absent ou arrêté | base arrêtée | revenir à l'étape 1 |

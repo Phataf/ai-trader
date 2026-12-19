@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-19, continuité à `89a0d04`
+
+- Documentation : état au 19/12 à 08:20 UTC (`main` = `89a0d04`, n°130 à n°133 fusionnées). Le contrôle des droits
+  de `tia_ui` au démarrage n'a été prouvé que par la CI. D'ici la correction du runbook, l'interface démarre depuis une
+  copie de `main` distincte de l'arbre de D11. Effets des n°132 et n°133 sur le laboratoire ; chantier 1 injoignable.
+  `docs/runbook/xm-facts.md` reçoit l'hypothèse H-XM-LIMIT-TICK, non vérifiée. Aucun code, aucun contrat, aucune
+  migration.
+
 ## [Non publié] — 2026-12-19, continuité
 
 - Documentation : état au 19/12 à 04:30 UTC (`main` = `2a4bd0e`, n°124 à n°129 fusionnées), décisions du propriétaire

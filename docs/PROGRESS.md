@@ -1,11 +1,39 @@
 # Avancement du projet
 
 À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-19 vers
-04:30 UTC** (`main` = `2a4bd0e`, décisions du propriétaire du 18/12 à 07:10, 11:40 et 16:52 UTC et du 19/12 à 04:07
-UTC ; la section « Mise à jour du 2026-12-19 à 04:30 » prime sur les suivantes). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est ici. L'état de
-chaque chantier est dans `docs/chantiers/etat-chantier-N.md`.
+08:20 UTC** (`main` = `89a0d04`, décisions du propriétaire du 18/12 à 07:10, 11:40 et 16:52 UTC et du 19/12 à 04:07
+UTC ; la section « Mise à jour du 2026-12-19 à 08:20 » prime sur les suivantes, celle de 04:30 la complète). Les
+sections « Jalons » et suivantes gardent l'historique ; l'état courant est ici. L'état de chaque chantier est dans
+`docs/chantiers/etat-chantier-N.md`.
 
-## Mise à jour du 2026-12-19 à 04:30 UTC (`main` = `2a4bd0e`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-19 à 08:20 UTC (`main` = `89a0d04`) — prime sur les sections suivantes
+
+| Élément | État |
+| --- | --- |
+| `main` | `89a0d04`. Le propriétaire a fusionné la n°131 (contrôle des droits de `tia_ui` au démarrage de l'API, 06:15), la n°130 (continuité à `2a4bd0e`, 06:50), la n°132 (laboratoire : ordres limite et familles d'essais, 07:22) et la n°133 (laboratoire : preuve de qualité des jeux de données, 07:59). Chaque PR a été mise à jour depuis `main` avant sa fusion. Depuis `2a4bd0e`, rien n'a changé dans `schemas/`, `core/`, `control/`, `mt5/`, `vault/`, `storage/`, `mql5/`, `config/` ni `docs/adr/`. Tête Alembic : 0016 |
+| Décisions | Aucune décision nouvelle : celles du 19/12 à 04:07 restent en vigueur (section suivante) |
+| Terminal A et D11 | Inchangé : **aucune lecture XM réussie à ce jour**. La séance A n'a pas commencé. Le propriétaire confirmera par écrit la fiche v3.2-r1 et le SHA `d3e053c` du lanceur avant l'exécution unique |
+| Interface | Sur `main` (n°131) : au démarrage, `traderia api serve` compare les droits effectifs de `tia_ui` à la liste exacte des objets que l'API lit, et refuse au moindre écart en le nommant, sans aucune valeur. **Ce contrôle n'a jamais été exécuté sur la base du propriétaire** : seule la CI le prouve, sur des bases jetables. L'interface n'a pas encore été démarrée sur le poste. **Correction du runbook en attente** : `docs/runbook/demarrage-interface.md` dit de lancer les commandes depuis la copie qui porte `config/demo/accounts.yaml`, ce qui peut conduire dans l'arbre de D11. D'ici sa correction, les commandes se lancent depuis une copie de `main` à jour, distincte de l'arbre de D11. `accounts.yaml` y est facultatif : sans lui, l'écran des comptes affiche « non déployé ». Avant l'exécution de D11, l'API est arrêtée |
+| Laboratoire | **n°132** : en backtest, un ordre limite n'est exécuté que si le cours dépasse la limite d'un pas de cotation (H-XM-LIMIT-TICK, dans `docs/runbook/xm-facts.md`). Une stratégie reste dans une seule famille d'essais par signal. Une composition est refusée, sans qu'aucune famille soit choisie, quand un signal appartient déjà à plusieurs familles. C'est une garde applicative : la base ne la connaît pas. **n°133** : `open_run` refuse un jeu sans preuve de qualité valide (rapport absent, `FAIL`, écrit par une autre version du contrôle ou établi avec d'autres seuils), séance scellée comprise. Un jeu contrôlé avec une version antérieure du contrôle reste refusé tant qu'il n'a pas été contrôlé de nouveau par `recheck_dataset`, une fonction qui n'a pas de commande. Aucun résultat déjà consigné n'est réécrit |
+| Sessions | Le chantier 1 est injoignable depuis le 19/12 à 04:27 UTC. L'attendent : l'ADR 0048 v1.3, le journal 1.7.3 S1–S3, MANDAT-EXPIRÉ, le plan v2 de l'échéance du bail et l'alerte hors couverture. Les chantiers 5 et 6 sont injoignables. Les chantiers 2 et 4 sont actifs, le chantier 3 au repos |
+| Sauvegarde D2 | Non faite. Moratoire sur les worktrees maintenu jusqu'à l'accord écrit du propriétaire |
+| Budget d'exécution API | 0 USD. Réel verrouillé (ADR 0006). Aucun ordre, aucun `order_check` |
+
+### Anomalies ouvertes (19/12, 08:20)
+
+- **Runbook de démarrage de l'interface** : la phrase sur la copie à utiliser est à corriger (documentation seule, en
+  attente) ; d'ici là, voir la ligne « Interface » ci-dessus.
+- **Contrôle des droits de `tia_ui`** : jamais exécuté sur la base du propriétaire. Un refus « droits de tia_ui
+  différents de la liste exacte » se rapporte tel quel ; ce n'est pas un cas d'autorisation ciblée.
+- **Jeux de données contrôlés par une version antérieure du contrôle de qualité** : à contrôler de nouveau avant tout
+  essai ; `recheck_dataset` n'a pas de commande.
+- **Jour du serveur** (prochaine branche du laboratoire, pas sur `main`) : une clé `server_day_measured` absente y
+  comptait comme « mesurée ». Avant la publication de la branche, le moteur écrira toujours la clé, et une clé absente
+  ou mal formée vaudra « non mesurée ». `main` ne reçoit jamais la version précédente.
+- **Chantiers 1, 5 et 6 injoignables.**
+- Les anomalies de la section du 04:30 restent ouvertes.
+
+## Mise à jour du 2026-12-19 à 04:30 UTC (`main` = `2a4bd0e`)
 
 | Élément | État |
 | --- | --- |
