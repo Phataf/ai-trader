@@ -36,7 +36,7 @@ def result(
     **changes: Any,
 ) -> ExperimentResult:
     """Par défaut, un résultat soutenu de prudence justifiée (historique XM, valeurs déclarées jugées)."""
-    metrics: dict[str, Any] = {"mean-r": 0.1}
+    metrics: dict[str, Any] = {"mean-r": 0.1, "server_day_measured": True}
     if prudence != MISSING:
         metrics["execution_prudence"] = prudence
     if costs != MISSING:

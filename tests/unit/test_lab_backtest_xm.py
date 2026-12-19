@@ -462,7 +462,7 @@ def test_daily_bars_on_an_unmeasured_server_day_never_conclude_on_markets(
         concluding = result.model_copy(update={"decision": decision})
         assert any("jour du serveur" in reason for reason in conclusion_refusals(concluding))
         assert not has_evidence_prudence(concluding)
-        for value in (None, "false", 0, 1):  # seule la valeur « vrai », ou l'absence de la clé, vaut une mesure
+        for value in (None, "false", 0, 1):  # seule la valeur « vrai » vaut une mesure
             metrics = {**concluding.metrics, "server_day_measured": value}
             assert conclusion_refusals(concluding.model_copy(update={"metrics": metrics}))
     assert conclusion_refusals(result) == []  # exploratoire : il s'enregistre
@@ -472,7 +472,7 @@ def test_a_measured_day_or_a_strategy_without_daily_bars_is_not_marked(tmp_path:
     descriptor, _, run = xm_lab(tmp_path)
     for request in (daily_request(descriptor, fictitious_day()), xm_request(descriptor, xm_parameters())):
         result = run(request).result
-        assert "server_day_measured" not in result.metrics
+        assert result.metrics["server_day_measured"] is True
         assert has_evidence_prudence(result)
         assert conclusion_refusals(result.model_copy(update={"decision": "NOT_SUPPORTED", "claim": "MARKET"})) == []
 
@@ -535,7 +535,7 @@ def test_a_walk_forward_carries_the_unmeasured_day_to_its_market_evidence(
         bound=load_validation_config().for_registration(registered),
     )
     unmeasured = "D1" in (trend, baseline)
-    assert report.result.metrics.get("server_day_measured") is (False if unmeasured else None)
+    assert report.result.metrics["server_day_measured"] is (not unmeasured)
     evidence = market_evidence(report, configurations_tested=1, pbo=None, deflated_sharpe=None)
     assert evidence.server_day_measured is not unmeasured
     assert has_evidence_prudence(report.result) is not unmeasured
