@@ -12,6 +12,7 @@ import yaml
 from typer.testing import CliRunner
 
 from tests.factories import NOW
+from tests.unit.test_models_gateway import OPEN_TEST_GATE
 from traderia.cli import app as cli
 from traderia.core.contracts.models import SECRET_PATTERNS
 from traderia.core.ports import FixedClock, InMemorySecretStore
@@ -69,6 +70,7 @@ def test_gateway_starts_on_the_example_registry() -> None:
         cost_sink=InMemoryCostSink(),
         archive=InMemoryResponseArchive(),
         per_request_max_usd=Decimal("0.5"),
+        spend_gate=OPEN_TEST_GATE,
     )
     assert gateway is not None
 
@@ -78,7 +80,7 @@ def test_cli_check_and_list_examples() -> None:
     assert result.exit_code == 0, result.output
     assert "cohérents" in result.output
     listed = runner.invoke(cli.app, ["models", "list", "--registry", str(REGISTRY)])
-    assert listed.exit_code == 0 and "anthropic/claude-opus-5-5 [ACTIVE, distant]" in listed.output
+    assert listed.exit_code == 0 and "anthropic/claude-sonnet-5-5 [ACTIVE, distant]" in listed.output
 
 
 def test_cli_check_refuses_an_unpriced_remote_model(tmp_path: Path) -> None:

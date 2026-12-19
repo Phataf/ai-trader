@@ -1,14 +1,26 @@
 """Début de journée des backtests. Test 1 : la journée par défaut, de 0 h à 24 h UTC, redonne exactement les résultats
 d'avant (``docs/lab/debut-de-journee-conception.md``, § 8).
 
-Les empreintes ci-dessous ont été mesurées sur ``main`` (1117159), avant tout changement du moteur. La stratégie témoin
-lit des barres ``D1`` : sans cela, le découpage des journées pourrait changer sans qu'aucun résultat ne bouge. Les
-nombres à virgule sont arrondis à dix chiffres, pour que Windows et Linux donnent la même empreinte."""
+Les empreintes ci-dessous ont été mesurées avant tout changement du moteur, sur l'arbre e4bc17d (``main`` 1117159 et la
+pile de qualité des jeux, fusionnée depuis). La stratégie témoin lit des barres ``D1`` : sans cela, le découpage des
+journées pourrait changer sans qu'aucun résultat ne bouge. Les nombres à virgule sont arrondis à dix chiffres, pour que
+Windows et Linux donnent la même empreinte.
+
+Les trades se hachent sous une forme sans fuseau (``canonical_trade``) : leurs heures arrivent dans le fuseau de session
+DuckDB, qui est celui de la machine, et une représentation brute en porterait le nom. Chaque champ de chaque trade
+compte ; une heure garde son décalage, donc une machine décalée de l'UTC échoue toujours. Les empreintes
+``trades-*`` ont été remesurées sous cette forme sur ``main`` (df2922c, base de la PR) et sur e4bc17d, avec
+l'environnement verrouillé et toutes les options, sous trois fuseaux de session (celui de la machine, ``UTC`` et
+``Etc/UTC``) : identiques."""
 
 from __future__ import annotations
 
+import dataclasses
+import enum
 import hashlib
 import json
+from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Final
 from uuid import UUID
@@ -22,6 +34,7 @@ from traderia.core.contracts import ExperimentResult
 from traderia.core.ports import FixedClock
 from traderia.lab.backtest import BreakoutParameters, BreakoutWitness, aggregate
 from traderia.lab.backtest.feed import BarSeries, load_dataset_bars
+from traderia.lab.backtest.records import TradeRecord
 from traderia.lab.data import DatasetCatalog
 from traderia.lab.registry.reproducibility import RESULT_IDENTITY_FIELDS
 
@@ -31,17 +44,17 @@ DAILY: Final = BreakoutParameters(
 )
 GOLDEN: Final[dict[str, str]] = {
     "days-7": "26ecc3d8e7841e27",
-    "trades-7": "4af274cc2491efe5",
+    "trades-7": "fa4c38e7f35a7188",
     "result-7": "a33456129bbe417a",
     "config-7": "427c7e56a9b0e83a",
     "cost_assumptions-7": "376b7930afd4d7a1",
     "days-8": "263f83c2863f316f",
-    "trades-8": "098e33c9ffdcdd6d",
+    "trades-8": "d97ecc5c45851e92",
     "result-8": "88150ecf0d450c28",
     "config-8": "7e2357f98ffe072b",
     "cost_assumptions-8": "4a23f3d931283c39",
     "days-9": "9b555d891f3e85ec",
-    "trades-9": "dd35c48648718023",
+    "trades-9": "9958b37ba35aef3a",
     "result-9": "70732fa92cd25b29",
     "config-9": "88a1005589e89515",
     "cost_assumptions-9": "ce7f59f1ee495c86",
@@ -64,9 +77,39 @@ def digest(value: object) -> str:
     return hashlib.sha256(json.dumps(rounded(value), sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
+def canonical_value(value: object) -> object:
+    """Forme sans fuseau d'un champ de trade ; tout type non prévu lève ``TypeError``, rien n'est accepté en silence."""
+    if isinstance(value, enum.Enum):
+        return canonical_value(value.value)
+    if isinstance(value, datetime):
+        offset = value.utcoffset()
+        if offset is None:
+            raise TypeError("heure sans fuseau dans un trade")
+        return [value.astimezone(UTC).isoformat(), offset.total_seconds()]
+    if isinstance(value, Decimal | UUID):
+        return str(value)  # un ``Decimal`` garde son exposant
+    if value is None or isinstance(value, bool | int | str):
+        return value
+    raise TypeError(f"type non prévu dans un trade : {type(value).__name__}")
+
+
+def canonical_trade(trade: TradeRecord) -> dict[str, object]:
+    """Tous les champs de ``TradeRecord``, y compris ceux qui s'y ajouteront."""
+    return {field.name: canonical_value(getattr(trade, field.name)) for field in dataclasses.fields(TradeRecord)}
+
+
+def trades_digest(trades: dict[str, list[dict[str, object]]]) -> str:
+    """Sans ``default=str`` : une valeur que JSON ne sait pas écrire fait échouer le test."""
+    return hashlib.sha256(json.dumps(trades, sort_keys=True).encode()).hexdigest()[:16]
+
+
 def numbers(result: ExperimentResult) -> str:
-    """Tout le résultat, sauf ce qui change à chaque exécution."""
+    """Tout le résultat, sauf ce qui change à chaque exécution et ``server_day_measured`` : la clé, écrite explicitement
+    depuis qu'elle est obligatoire, est vérifiée à part (vraie : jour par défaut hors historique XM) ; tout le reste
+    doit égaler ``main``."""
+    assert result.metrics["server_day_measured"] is True
     document: dict[str, Any] = result.model_dump(mode="json")
+    document["metrics"] = {key: value for key, value in document["metrics"].items() if key != "server_day_measured"}
     return digest({key: value for key, value in document.items() if key not in RESULT_IDENTITY_FIELDS})
 
 
@@ -101,7 +144,9 @@ def exploration(root: Path, seed: int) -> dict[str, str]:
     days = aggregate(BarSeries(bars), "D1")
     return {
         "days": digest([b.model_dump(mode="json") for b in days.bars]),
-        "trades": digest({name: [str(t) for t in outcome.trades] for name, outcome in report.outcomes.items()}),
+        "trades": trades_digest(
+            {name: [canonical_trade(t) for t in outcome.trades] for name, outcome in report.outcomes.items()}
+        ),
         "result": numbers(report.result),
         "config": configuration(report.result),
         "cost_assumptions": digest(request.spec.cost_assumptions),

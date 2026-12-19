@@ -24,10 +24,12 @@ pas ces clés). L'enregistrement d'un résultat (``conclusion_refusals``, contra
 explicite ``UNVERIFIED`` : un résultat sans prudence justifiée s'enregistre, mais ne sert jamais de preuve. Une
 exécution prospective XM, dont les coûts sont observés et rien n'est déclaré, relève du second couple.
 
-**Jour du serveur** : tout backtest sur un historique XM sans mesure du jour du serveur (H-CLK-03) porte
-``metrics["server_day_measured"] = false``, quelles que soient les barres lues ou les positions gardées : l'heure des
-swaps en dépend aussi. Mêmes refus que ``UNVERIFIED``, et il ne sert jamais de preuve. Limite : seul ce module
-l'impose ; la base (migrations 0006 et 0010) ne connaît pas cette clé.
+**Jour du serveur** : le moteur écrit ``metrics["server_day_measured"]``, vrai ou faux, sur tout résultat complet
+(jamais vrai sur une exécution interrompue) ; faux pour tout backtest sur un historique XM sans mesure du jour du
+serveur (H-CLK-03), quelles que soient les barres lues ou les positions gardées : l'heure des swaps en dépend aussi.
+Seule la valeur ``true`` vaut une mesure : une clé absente, nulle ou d'un autre type n'en est jamais une (une valeur
+inconnue n'est jamais favorable). Mêmes refus que ``UNVERIFIED``, et un tel résultat ne sert jamais de preuve.
+Limite : seul ce module l'impose ; la base (migrations 0006 et 0010) ne connaît pas cette clé.
 
 **Défaut de données** : un backtest sur un historique réel dont le rapport de qualité garde un constat que rien
 n'explique (``open_defects`` : panne, jour férié, horaire changé, valeur aberrante) porte
@@ -61,8 +63,9 @@ def has_evidence_prudence(result: ExperimentResult) -> bool:
 
 
 def has_unmeasured_server_day(result: ExperimentResult) -> bool:
-    """Vrai si le moteur a marqué le résultat ; toute valeur autre que « vrai » compte comme non mesurée."""
-    return result.metrics.get("server_day_measured", True) is not True
+    """Vrai sauf si le résultat porte explicitement ``server_day_measured = true`` : absente, nulle ou d'un autre type,
+    la clé compte comme non mesurée."""
+    return result.metrics.get("server_day_measured") is not True
 
 
 def has_open_data_defect(result: ExperimentResult) -> bool:

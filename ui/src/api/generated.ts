@@ -55,7 +55,7 @@ export type Records = number | null;
  * This interface was referenced by `ApiIndex`'s JSON-Schema
  * via the `definition` "ChainState".
  */
-export type ChainState = "VERIFIED" | "BROKEN" | "TOO_LONG";
+export type ChainState = "VERIFIED" | "BROKEN" | "TOO_LONG" | "WITHHELD";
 export type Stream = string;
 export type Table = "audit_events" | "document_registry" | "loss_budget_journal" | "checkpoint_log";
 export type Chains = ChainView[];
@@ -71,6 +71,70 @@ export type Queue = string;
 export type Ready = number;
 export type Queues = QueueView[];
 export type ReadAt = string | null;
+export type AccountRefs = string[];
+export type AllowedApproaches = string[];
+export type AllowedAssetClasses = string[];
+export type AllowedHorizons = string[];
+export type AllowedStrategies = string[];
+export type AllowedSymbols = string[] | null;
+export type CapitalReference = string;
+export type EffectiveAt = string;
+export type EnvelopeSha256 = string;
+export type IssuedAt = string;
+export type KeyId = string;
+export type CapitalFloor = string;
+export type MaxMarginFraction = string;
+export type MaxOpenRiskMultiple = string;
+export type MaxPositions = number;
+export type MaxSpreadMultiple = string;
+export type MaxTradesPerDay = number;
+export type PauseAfterConsecutiveLosses = number;
+export type PauseMinutes = number;
+export type RiskPerTrade = string;
+export type LossBudgetPerCycleUsd = string | null;
+export type LossBudgetTotalUsd = string | null;
+export type MandateId = string;
+export type Mode = "DEMO" | "REAL";
+export type ReceivedAt = string;
+export type SignedAt = string;
+/**
+ * État d'un document signé à l'instant de la lecture, sur l'horloge de l'API.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "DocumentStatus".
+ */
+export type DocumentStatus = "IN_FORCE" | "PENDING" | "NOT_STARTED" | "EXPIRED" | "UNPROVEN" | "REAL_LOCKED";
+export type ValidFrom = string;
+export type ValidUntil = string;
+export type Version = number;
+export type Mandates = MandateView[];
+export type Records1 = number | null;
+export type UnreadableRecords = number;
+export type WithheldRecords = number;
+export type BudgetId = string | null;
+export type ConsumedUsd = string | null;
+export type EffectiveAt1 = string | null;
+export type ExhaustedAt = string | null;
+export type OpenRiskUsd = string | null;
+export type TotalUsd = string | null;
+export type ValidFrom1 = string | null;
+export type Version1 = number | null;
+export type AccountRefs1 = string[];
+export type Limit =
+  | "risk_per_trade"
+  | "max_open_risk_multiple"
+  | "max_positions"
+  | "max_trades_per_day"
+  | "max_margin_fraction"
+  | "capital_floor"
+  | "loss_budget_total_usd";
+export type Max = string;
+export type Unit = "FRACTION" | "MULTIPLE" | "COUNT" | "USD";
+export type Used = string | null;
+export type Limits = LimitUsageView[];
+export type MandateId1 = string;
+export type Version2 = number;
+export type Mandates1 = MandateRiskView[];
 export type HeartbeatAgeSeconds = number | null;
 export type HeartbeatAt = string | null;
 /**
@@ -79,16 +143,71 @@ export type HeartbeatAt = string | null;
  */
 export type ReportedStatus = "RUNNING" | "DEGRADED" | "STOPPED" | "UNRECOGNIZED";
 export type Service = string;
-export type Version = number | null;
+export type Version3 = number | null;
 export type Services = ServiceView[];
 export type StaleAfterSeconds1 = number;
+export type IgnoredEntries = number;
+export type MaxFileBytes = number;
+export type MaxFiles = number;
+export type File = string | null;
+/**
+ * Raison codée du refus d'un fichier : jamais son contenu ni un chiffre.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "SimulationRefusal".
+ */
+export type SimulationRefusal =
+  | "BAD_NAME"
+  | "NOT_REGULAR"
+  | "TOO_LARGE"
+  | "UNREADABLE"
+  | "NOT_UTF8"
+  | "NOT_JSON"
+  | "NOT_SIMULATED_HEADER"
+  | "NOT_SIMULATED_ORIGIN"
+  | "INVALID"
+  | "INCONSISTENT";
+export type Refused = RefusedFileView[];
+export type BarCount = number;
+export type DataOrigin1 = "SIMULATED";
+export type File1 = string;
+export type Header = string;
+export type Intents = number;
+export type Limits1 = string[];
+export type MaxDrawdownR = string;
+export type OpenPositions1 = number;
+export type Count = number;
+export type Rule = string;
+export type Refusals = RuleCountView[];
+export type Seed = number;
+export type Sent = number;
+export type Signed = number;
+export type StrategyId = string;
+export type Version4 = string;
+export type Strategies = StrategyRefView[];
+export type Symbol = string;
+export type Timeframe = "M1" | "M5" | "M15" | "H1" | "D1";
+export type TotalR = string;
+export type TradeCount = number;
+export type ClosedAt = string;
+export type ExitReason = "STOP" | "TARGET";
+export type OpenedAt = string;
+export type RMultiple = string;
+export type Side = "BUY" | "SELL";
+export type StrategyId1 = string;
+export type Trades = SimulatedTradeView[];
+export type Sessions = SimulatedSessionView[];
+export type UnreadFiles = number;
 
 export interface ApiIndex {
   AccountsResponse?: AccountsResponse;
   EnvironmentResponse?: EnvironmentResponse;
   ErrorResponse?: ErrorResponse;
   IntegrityResponse?: IntegrityResponse;
+  MandatesResponse?: MandatesResponse;
+  RiskResponse?: RiskResponse;
   ServicesResponse?: ServicesResponse;
+  SimulationsResponse?: SimulationsResponse;
 }
 /**
  * This interface was referenced by `ApiIndex`'s JSON-Schema
@@ -144,7 +263,8 @@ export interface Source {
   name: Name;
 }
 /**
- * Dernière photographie écrite par la collecte (``tia.account_snapshots``), réduite aux champs affichables.
+ * Dernière photographie écrite par la collecte, réduite en base aux champs affichables
+ * (``tia.account_snapshot_latest``).
  *
  * This interface was referenced by `ApiIndex`'s JSON-Schema
  * via the `definition` "AccountSnapshotView".
@@ -267,6 +387,134 @@ export interface QueueView {
   ready: Ready;
 }
 /**
+ * Mandats signés (flux ``control.mandates``). ``availability`` n'est ``AVAILABLE`` que si le flux est vérifié et
+ * chaque corps lisible ; sinon aucun mandat n'est « en vigueur ». Les brouillons n'ont aucune source
+ * opérationnelle.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "MandatesResponse".
+ */
+export interface MandatesResponse {
+  availability: Availability;
+  chain_state: ChainState | null;
+  drafts_availability: Availability;
+  mandates: Mandates;
+  meta: ResponseMeta;
+  records: Records1;
+  source: Source;
+  unreadable_records: UnreadableRecords;
+  withheld_records: WithheldRecords;
+}
+/**
+ * Une version d'un mandat signé, lue dans le registre expurgé. Un compte autre qu'un compte de démo n'est pas
+ * exposé (``account_refs`` vide pour un mandat réel).
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "MandateView".
+ */
+export interface MandateView {
+  account_refs: AccountRefs;
+  allowed_approaches: AllowedApproaches;
+  allowed_asset_classes: AllowedAssetClasses;
+  allowed_horizons: AllowedHorizons;
+  allowed_strategies: AllowedStrategies;
+  allowed_symbols: AllowedSymbols;
+  capital_reference: CapitalReference;
+  effective_at: EffectiveAt;
+  envelope_sha256: EnvelopeSha256;
+  issued_at: IssuedAt;
+  key_id: KeyId;
+  limits: RiskLimitsView;
+  loss_budget_per_cycle_usd: LossBudgetPerCycleUsd;
+  loss_budget_total_usd: LossBudgetTotalUsd;
+  mandate_id: MandateId;
+  mode: Mode;
+  received_at: ReceivedAt;
+  signed_at: SignedAt;
+  status: DocumentStatus;
+  valid_from: ValidFrom;
+  valid_until: ValidUntil;
+  version: Version;
+}
+/**
+ * Limites signées d'un mandat (``RiskLimits``), montants et fractions en chaînes décimales exactes.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "RiskLimitsView".
+ */
+export interface RiskLimitsView {
+  capital_floor: CapitalFloor;
+  max_margin_fraction: MaxMarginFraction;
+  max_open_risk_multiple: MaxOpenRiskMultiple;
+  max_positions: MaxPositions;
+  max_spread_multiple: MaxSpreadMultiple;
+  max_trades_per_day: MaxTradesPerDay;
+  pause_after_consecutive_losses: PauseAfterConsecutiveLosses;
+  pause_minutes: PauseMinutes;
+  risk_per_trade: RiskPerTrade;
+}
+/**
+ * Risques en consultation : limites des mandats de démo en vigueur, état de l'arrêt d'urgence (sans commande),
+ * budget global du réel. Les incidents n'ont aucune source accordée : ``NOT_DEPLOYED``.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "RiskResponse".
+ */
+export interface RiskResponse {
+  global_budget: GlobalBudgetView;
+  incidents_availability: Availability;
+  kill_switch: KillSwitchView;
+  mandates: Mandates1;
+  mandates_availability: Availability;
+  meta: ResponseMeta;
+}
+/**
+ * Budget global de perte du réel (flux ``control.global-budgets``) et sa consommation (journal
+ * ``control.loss-budget``). La consommation n'est lue que sur un journal vérifié ; sinon ``None``, jamais zéro.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "GlobalBudgetView".
+ */
+export interface GlobalBudgetView {
+  availability: Availability;
+  budget_id: BudgetId;
+  consumed_availability: Availability;
+  consumed_usd: ConsumedUsd;
+  consumption_source: Source;
+  effective_at: EffectiveAt1;
+  exhausted_at: ExhaustedAt;
+  open_risk_usd: OpenRiskUsd;
+  source: Source;
+  status: DocumentStatus | null;
+  total_usd: TotalUsd;
+  valid_from: ValidFrom1;
+  version: Version1;
+}
+/**
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "MandateRiskView".
+ */
+export interface MandateRiskView {
+  account_refs: AccountRefs1;
+  limits: Limits;
+  mandate_id: MandateId1;
+  version: Version2;
+}
+/**
+ * Une limite d'un mandat en vigueur et sa consommation. ``used`` vaut ``None`` quand rien ne l'a lue (positions et
+ * trades ne sont pas accordés à l'interface) : jamais zéro.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "LimitUsageView".
+ */
+export interface LimitUsageView {
+  limit: Limit;
+  max: Max;
+  unit: Unit;
+  used: Used;
+  used_availability: Availability;
+}
+/**
  * This interface was referenced by `ApiIndex`'s JSON-Schema
  * via the `definition` "ServicesResponse".
  */
@@ -288,5 +536,91 @@ export interface ServiceView {
   reported_status: ReportedStatus | null;
   service: Service;
   source: Source;
-  version: Version;
+  version: Version3;
+}
+/**
+ * Séances simulées lues dans le répertoire fixé par ``config/ui/simulations.yaml``, jamais une mesure XM.
+ *
+ * ``NOT_DEPLOYED`` : aucun répertoire configuré ou répertoire absent, donc aucune séance. ``unread_files`` : fichiers
+ * au-delà du nombre maximal, dits et jamais tronqués en silence ; ``ignored_entries`` : autres entrées, non lues.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "SimulationsResponse".
+ */
+export interface SimulationsResponse {
+  availability: Availability;
+  ignored_entries: IgnoredEntries;
+  max_file_bytes: MaxFileBytes;
+  max_files: MaxFiles;
+  meta: ResponseMeta;
+  refused: Refused;
+  sessions: Sessions;
+  source: Source;
+  unread_files: UnreadFiles;
+}
+/**
+ * Un fichier refusé : son nom (absent s'il est hors du motif) et un code, jamais un chiffre.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "RefusedFileView".
+ */
+export interface RefusedFileView {
+  file: File;
+  reason: SimulationRefusal;
+}
+/**
+ * Une séance simulée revalidée : en-tête « session simulée », provenance ``SIMULATED``, en R seulement.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "SimulatedSessionView".
+ */
+export interface SimulatedSessionView {
+  bar_count: BarCount;
+  data_origin: DataOrigin1;
+  file: File1;
+  header: Header;
+  intents: Intents;
+  limits: Limits1;
+  max_drawdown_r: MaxDrawdownR;
+  open_positions: OpenPositions1;
+  refusals: Refusals;
+  seed: Seed;
+  sent: Sent;
+  signed: Signed;
+  strategies: Strategies;
+  symbol: Symbol;
+  timeframe: Timeframe;
+  total_r: TotalR;
+  trade_count: TradeCount;
+  trades: Trades;
+}
+/**
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "RuleCountView".
+ */
+export interface RuleCountView {
+  count: Count;
+  rule: Rule;
+}
+/**
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "StrategyRefView".
+ */
+export interface StrategyRefView {
+  strategy_id: StrategyId;
+  version: Version4;
+}
+/**
+ * Un trade fermé d'une séance simulée, en R : aucun prix, aucun volume, aucun montant.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "SimulatedTradeView".
+ */
+export interface SimulatedTradeView {
+  closed_at: ClosedAt;
+  exit_reason: ExitReason;
+  opened_at: OpenedAt;
+  r_multiple: RMultiple;
+  side: Side;
+  strategy_id: StrategyId1;
 }

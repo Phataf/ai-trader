@@ -23,3 +23,10 @@ Déjà disponibles :
   restauration, import des chaînes du 1.1, tests), jalon 1.2.
 - `points-de-controle.md` : points de contrôle signés (dépôts local et indépendant, clé, fréquence, fraîcheur,
   vérification au démarrage et à la restauration, rotation, reprise après incident), jalon 1.2.
+- `arret-urgence.md` : arrêt d'urgence (arrêter, lire l'état, réarmer, fichiers perdus), jalon 1.8 ; outillage hors
+  ligne, fermeture réelle non prouvée tant que le gardien MQL5 n'est pas recetté en démo.
+- `demarrage-interface.md` : démarrage de l'interface en lecture seule (base, API de lecture, interface), ports,
+  prérequis, refus au démarrage et affichage quand un élément manque ; le démarrage réel de l'API reste un geste du
+  propriétaire, jalon 4.2.
+- `demonstration-lecture-seule.md` : démonstration réelle jouée par le propriétaire (origine, fraîcheur et limites
+  de chaque écran) et captures de référence `SIMULATED` de l'API factice, aux heures fictives, jalon 4.2.

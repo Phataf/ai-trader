@@ -96,6 +96,8 @@ class ExperimentRecorder(Protocol):
 
     def record_exposure(self, exposure: DataExposure) -> None: ...
 
+    def record_session_exposures(self, exposures: Sequence[DataExposure]) -> None: ...
+
     def record_result(self, result: ExperimentResult, run_id: UUID | None) -> None: ...
 
 
@@ -118,6 +120,9 @@ class BacktestRequest:
     déclarée, l'une des deux est exigée (le silence est refusé) et le résultat est alors ``UNVERIFIED``."""
     server_day: ServerDay = UTC_MIDNIGHT
     """Début des journées ``D1`` agrégées, préenregistré ; jamais un paramètre de stratégie ni de variante."""
+    session_id: UUID | None = None
+    """Séance du segment scellé (``run_sealed_session``) : les confirmations d'une même séance sont exposées ensemble
+    (``DataExposure.batch_id``). Attribuée par la séance seule ; jamais hors d'une confirmation."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,6 +141,13 @@ def read_window(spec: ExperimentSpec, phase: Phase) -> tuple[datetime, datetime]
     return spec.split.start, spec.split.validation_end
 
 
+def _check_phase(request: BacktestRequest) -> None:
+    if request.session_id is not None and request.phase != "CONFIRMATION":
+        raise BacktestError("une séance du segment scellé ne réunit que des confirmations")
+    if (request.spec.purpose == "CONFIRMATORY") != (request.phase == "CONFIRMATION"):
+        raise BacktestError("une confirmation lit son seul segment scellé ; une exploration ne le lit jamais")
+
+
 def check_request(request: BacktestRequest) -> None:
     """Refuse toute demande qui contournerait le préenregistrement, les provenances ou les phases."""
     spec = request.spec
@@ -149,9 +161,7 @@ def check_request(request: BacktestRequest) -> None:
     if spec.cost_assumptions != cost_assumptions_text(request.instruments.values(), request.server_day):
         raise BacktestError("paramètres d'instrument différents de ceux de la spécification (cost_assumptions)")
     check_rollover_minutes(request.instruments.values(), request.server_day, spec.registered_at)
-    expected = "CONFIRMATORY" if request.phase == "CONFIRMATION" else None
-    if (spec.purpose == "CONFIRMATORY") != (expected is not None):
-        raise BacktestError("une confirmation lit son seul segment scellé ; une exploration ne le lit jamais")
+    _check_phase(request)
     ref = request.strategy_factory(spec.seed).ref
     if (ref.strategy_id, ref.strategy_version) != (spec.strategy_id, spec.strategy_version):
         raise BacktestError("la stratégie exécutée n'est pas celle de la spécification")
@@ -213,9 +223,10 @@ def server_day_measured(request: BacktestRequest) -> bool:
 
 
 def server_day_record(request: BacktestRequest) -> dict[str, JsonValue]:
-    """Clés que le jour du serveur ajoute aux indicateurs ; aucune dans le cas par défaut hors historique XM."""
+    """Clés que le jour du serveur ajoute aux indicateurs ; ``server_day_measured`` est toujours écrite, vraie ou
+    fausse, pour qu'aucun résultat ne laisse le jour inconnu."""
     record = server_day_metrics(request.server_day, rollover_disagreements(request))
-    return record if server_day_measured(request) else {**record, "server_day_measured": False}
+    return {**record, "server_day_measured": server_day_measured(request)}
 
 
 def data_quality_record(spec: ExperimentSpec, quality: Sequence[DataQualityReport]) -> dict[str, JsonValue]:
@@ -396,18 +407,21 @@ def open_run(
     return OpenedRun(reproducibility=reproducibility, run=run, datasets=datasets, instruments=refs, quality=quality)
 
 
-def run_backtest_experiment(
-    request: BacktestRequest,
-    *,
-    recorder: ExperimentRecorder,
-    catalog: DatasetCatalog,
-    clock: Clock,
-    repository: Path,
-    journal_root: Path,
-    bound: BoundThresholds | None = None,
-) -> BacktestReport:
-    """``bound`` : seuils de validation en vigueur à l'enregistrement (``ValidationConfig.for_registration``), pour
-    le test principal ; absents, un test qui en dépend (bootstrap) est refusé et ``p_value`` reste vide."""
+@dataclass(frozen=True, slots=True)
+class PreparedRun:
+    """Exécution ouverte et exposition prête, non consignée : rien n'est encore lu."""
+
+    request: BacktestRequest
+    opened: OpenedRun
+    exposure: DataExposure
+    start: datetime
+    end: datetime
+
+
+def prepare_backtest(
+    request: BacktestRequest, *, recorder: ExperimentRecorder, catalog: DatasetCatalog, clock: Clock, repository: Path
+) -> PreparedRun:
+    """Vérifie la demande, ouvre l'exécution et prépare son exposition, sans la consigner ni rien lire."""
     check_request(request)
     spec = request.spec
     start, end = read_window(spec, request.phase)
@@ -419,7 +433,6 @@ def run_backtest_experiment(
         repository=repository,
         config=run_config(request, start, end),
     )
-    run = opened.run
     exposure = DataExposure(
         exposure_id=uuid7(),
         exposed_at=clock.now(),
@@ -427,19 +440,36 @@ def run_backtest_experiment(
         scope="PRICES",
         claim=spec.claim,
         experiment_id=spec.experiment_id,
-        run_id=run.run_id,
+        run_id=opened.run.run_id,
+        batch_id=request.session_id,
         datasets=opened.datasets,
         instruments=opened.instruments,
         start=start,
         end=end,
         data_origins=spec.data_origins,
     )
-    try:
-        recorder.record_exposure(exposure)  # avant toute lecture
-    except Exception as error:  # exposition refusée : rien n'est lu, l'exécution est close
-        recorder.record_result(aborted_result(request, opened, None, clock, error), run.run_id)
-        raise
-    holdout = spec.sealed_segment() if request.phase == "CONFIRMATION" else None  # ouvert dès l'exposition
+    return PreparedRun(request=request, opened=opened, exposure=exposure, start=start, end=end)
+
+
+def abort_prepared(prepared: PreparedRun, *, recorder: ExperimentRecorder, clock: Clock, error: Exception) -> None:
+    """Exposition refusée : rien n'est lu, l'exécution est close par un résultat interrompu."""
+    result = aborted_result(prepared.request, prepared.opened, None, clock, error)
+    recorder.record_result(result, prepared.opened.run.run_id)
+
+
+def run_prepared(
+    prepared: PreparedRun,
+    *,
+    recorder: ExperimentRecorder,
+    catalog: DatasetCatalog,
+    clock: Clock,
+    journal_root: Path,
+    bound: BoundThresholds | None = None,
+) -> BacktestReport:
+    """Lit et simule une exécution préparée dont l'exposition est **déjà consignée**, puis consigne son résultat."""
+    request, start, end = prepared.request, prepared.start, prepared.end
+    opened, run = prepared.opened, prepared.opened.run
+    holdout = request.spec.sealed_segment() if request.phase == "CONFIRMATION" else None  # ouvert dès l'exposition
     try:
         outcomes, artifacts = _simulate(
             request, catalog=catalog, clock=clock, start=start, end=end, journal_root=journal_root, run_id=run.run_id
@@ -459,7 +489,32 @@ def run_backtest_experiment(
         bound=bound,
     )
     recorder.record_result(result, run.run_id)
-    return BacktestReport(result=result, run=run, exposure=exposure, outcomes=outcomes)
+    return BacktestReport(result=result, run=run, exposure=prepared.exposure, outcomes=outcomes)
+
+
+def run_backtest_experiment(
+    request: BacktestRequest,
+    *,
+    recorder: ExperimentRecorder,
+    catalog: DatasetCatalog,
+    clock: Clock,
+    repository: Path,
+    journal_root: Path,
+    bound: BoundThresholds | None = None,
+) -> BacktestReport:
+    """``bound`` : seuils de validation en vigueur à l'enregistrement (``ValidationConfig.for_registration``), pour
+    le test principal ; absents, un test qui en dépend (bootstrap) est refusé et ``p_value`` reste vide. Une demande
+    d'une séance du segment scellé (``session_id``) passe par ``run_sealed_session`` : seule, son exposition est
+    refusée."""
+    prepared = prepare_backtest(request, recorder=recorder, catalog=catalog, clock=clock, repository=repository)
+    try:
+        recorder.record_exposure(prepared.exposure)  # avant toute lecture
+    except Exception as error:
+        abort_prepared(prepared, recorder=recorder, clock=clock, error=error)
+        raise
+    return run_prepared(
+        prepared, recorder=recorder, catalog=catalog, clock=clock, journal_root=journal_root, bound=bound
+    )
 
 
 def aborted_result(
@@ -483,7 +538,9 @@ def aborted_result(
         metrics={
             "execution_kind": EXECUTION_KIND,
             "error": type(error).__name__,
-            **server_day_record(request),
+            **server_day_metrics(request.server_day, rollover_disagreements(request)),
+            # Jamais vraie : fausse sur un historique XM au jour non mesuré, sinon absente (non mesuré).
+            **({} if server_day_measured(request) else {"server_day_measured": False}),
             **data_quality_record(spec, opened.quality),
         },
         opened_holdout=holdout,

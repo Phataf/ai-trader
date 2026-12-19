@@ -7,10 +7,11 @@ interrogé (``requested_at``) et ne lit jamais l'horloge lui-même.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Protocol
+from typing import Final, Protocol
 
 from traderia.core.contracts.sources import Acquisition, AvailabilityBasis, SourceDescriptor, SourceKind
 
@@ -29,6 +30,18 @@ class SourceRejectedError(SourceError):
 
 class SourceMalformedError(SourceError):
     """Réponse illisible ou hors schéma : rien n'est stocké."""
+
+
+EXTERNAL_REF_MAX_CHARS: Final = 300  # égal à core.contracts.sources.SourceItem.external_ref (test)
+
+
+def safe_external_ref(ref: str) -> str:
+    """Référence stable et citable : la base la cite dans une violation d'unicité. Une adresse avec paramètres,
+    fragment ou identifiants peut porter un jeton, et une référence trop longue, une fois tronquée, confondrait deux
+    contenus : elles deviennent leur empreinte. Un adaptateur ne met jamais un jeton dans une référence."""
+    if len(ref) > EXTERNAL_REF_MAX_CHARS or any(mark in ref for mark in "?#@"):
+        return "sha256:" + hashlib.sha256(ref.encode()).hexdigest()
+    return ref
 
 
 @dataclass(frozen=True, slots=True)

@@ -113,7 +113,7 @@ application »)** :
 3. La PR montre une seule tête Alembic et un passage vert de `integration-pg` sur l'état rebasé.
 4. Un numéro n'est figé qu'une fois appliqué à une base persistante ; rien n'est appliqué à `traderia_dev` avant
    fusion.
-5. Créneaux PostgreSQL stricts (décision du propriétaire du 2026-12-08) : le chantier envoie la commande exacte et sa durée ; la coordination accorde le créneau pour cette seule commande avec une heure d'expiration (UTC) ; le chantier annonce la libération dès la fin de la commande, réussie ou non ; une seconde commande demande un nouveau créneau ; jamais deux exécutions en même temps ; seules les bases `traderia_test_*` et les bases jetables des fixtures sont utilisées ; aucun chantier ne se connecte à `traderia_dev` ni à une base `traderia_restore_*` existante ; seule la coordination applique les migrations aux bases persistantes ; à l'expiration, arrêt et demande. Les tests hors PostgreSQL ne demandent aucun créneau. Verrou technique proposé (verrou consultatif de session pris par les fixtures, échec immédiat s'il est tenu) : en attente de l'accord du propriétaire.
+5. Créneaux PostgreSQL stricts (décision du propriétaire du 2026-12-08) : le chantier envoie la commande exacte et sa durée ; la coordination accorde le créneau pour cette seule commande avec une heure d'expiration (UTC) ; le chantier annonce la libération dès la fin de la commande, réussie ou non ; une seconde commande demande un nouveau créneau ; jamais deux exécutions en même temps ; seules les bases `traderia_test_*` et les bases jetables des fixtures sont utilisées ; aucun chantier ne se connecte à `traderia_dev` ni à une base `traderia_restore_*` existante ; seule la coordination applique les migrations aux bases persistantes ; à l'expiration, arrêt et demande. Les tests hors PostgreSQL ne demandent aucun créneau. Protections techniques (principe validé par le propriétaire le 2026-12-12) : la base du poste ne s'emploie que sur demande explicite, `TRADERIA_TEST_PG_LOCAL=1` (sinon le coffre reste fermé et les tests d'intégration sont ignorés avec leur motif) ; une session de tests prend un verrou consultatif sur le serveur, commun à tous les worktrees, et la seconde s'arrête avant son premier test. Une branche antérieure à ces protections ne les a pas : elle est rebasée avant tout créneau.
 6. Un test de migration fixe sa cible explicitement (`migrate.upgrade(engine, "00NN")`) dès qu'il affirme une révision précise ; seuls les tests qui vérifient la tête elle-même (`test_pg_schema`, `test_pg_backup`) suivent la tête et sont mis à jour par la PR qui l'avance. Une PR qui avance la tête passe toute la suite d'intégration (créneau ou CI) avant d'être annoncée (constat du 2026-12-08 : trois tests de 0008 cassés par 0009 dans la PR #38).
 
 | Numéro | Objet | Chantier | État |
@@ -126,13 +126,68 @@ application »)** :
 | 0006 | Marques de visibilité après validation de transaction pour `knowledge_revisions` et `regime_states` (deux tables typées en ajout seul, `lab.knowledge_visibility` et `lab.regime_visibility`). **Preuve de visibilité effective** demandée par le propriétaire le 2026-12-07 : barrière de validation par verrou consultatif (espace à deux entiers) ; l'écriture prend le verrou partagé dans le déclencheur différé avant de dater `visible_from`, le lecteur prend le verrou exclusif dans une transaction courte et lit la borne `L`, puis lit dans une transaction ultérieure ; un verrou de transaction n'est libéré qu'après que la validation est visible. La marge de 5 s reste une garde complémentaire contre un recul d'horloge (H-LAB-VIS-01), pas la preuve. `lock_timeout` des deux côtés (refus sûr). Tests : transactions concurrentes, longues, annulées, instantané `REPEATABLE READ` antérieur, écrivain en file derrière la barrière, détenteur bloqué | Chantier 2 | **Fusionnée (PR n°23) et appliquée à `traderia_dev` le 2026-12-07** (`down_revision = "0003"`) ; hypothèses H-LAB-VIS-01 (pas de recul d'horloge supérieur à la marge) et H-LAB-VIS-02 (`synchronous_commit = on`, vérifié sur la base) |
 | 0007 | Budgets de requêtes du courtier partagés et bail du connecteur (ancienne « 0004 », `BudgetJournal`) | Chantier 1 | **Fusionnée (PR n°27) et appliquée à `traderia_dev` le 2026-12-08** (sauvegarde `traderia_dev-20261208T030615Z` restaurée et comparée dans `traderia_restore_pre0007`) ; revue de sécurité des fonctions `SECURITY DEFINER` du 2026-12-07 satisfaite ; verrous `broker:` ; plafonds non encore synchronisés depuis `config/compliance.yaml` |
 | 0008 | Grand livre des budgets d'IA et journal des appels de modèles (ADR 0037, ancienne « 0005 ») | Chantier 3 | **Fusionnée (PR n°33) et appliquée à `traderia_dev` le 2026-12-08** (sauvegarde `traderia_dev-20261208T123740Z` restaurée et comparée dans `traderia_restore_pre0008`) ; plafonds en ajout seul vides : tout appel refusé ; verrous `model:` |
-| 0011 (provisoire) | Stockage des sources en quarantaine (jalon 3.2, ADR 0038) | Chantier 3 | Schéma à soumettre avant écriture ; refus sans droit de conservation, chaîne des révisions, barrière de validation de la `0006`, exemption explicite de la garde d'environnement ; rôle dédié `tia_sources` autorisé en principe par le propriétaire (2026-12-08 soir), privilèges minimaux, DDL et matrice des droits à revoir |
+| 0011 | Stockage des sources en quarantaine (jalon 3.2, ADR 0038), rôle `tia_sources` | Chantier 3 | **Fusionnée (PR n°48)** ; `down_revision = "0010"` ; **pas appliquée** à `traderia_dev` (resté en `0009`) |
 | 0009 | Vue d'agrégats des files `tia.queue_summary` (jalon 4.2) | Chantier 4 | **Fusionnée (PR n°38) et appliquée à `traderia_dev` le 2026-12-08 vers 18:45 UTC** ; numéro figé |
-| 0010 (provisoire) | Règles de preuve du laboratoire en base (jalon 2.4) : preuves citées, fermeture des familles, fenêtre d'enregistrement | Chantier 2 | DDL revue et acceptée le 2026-12-08 (prudence d'exécution non renseignée = non vérifiée, des deux côtés ; verrous `lab.family:` et `lab.experiment:` ; fonction réservée à `tia_lab`) ; PR après la fusion de la PR n°34, `down_revision` = tête de `main` à l'arrivée ; delta du 2026-12-08 soir approuvé : `down_revision = "0009"`, couples de prudence justifiés de la 2.4, révocation de `EXECUTE` pour `PUBLIC` sur les fonctions d'aide `lab.*` |
-| 0012 (provisoire) | Décisions de gestion `tia.management_risk_decisions` et `ManagementCommand` v2 (ADR 0039) | Chantier 1 | ADR validée en principe le 2026-12-08 ; DDL à soumettre ; refus si une commande de gestion existe (0 au 2026-12-08) |
+| 0010 | Règles de preuve du laboratoire en base (jalon 2.4) : preuves citées, fermeture des familles, fenêtre d'enregistrement ; révocation de `EXECUTE` pour `PUBLIC` sur les fonctions d'aide `lab.*` | Chantier 2 | **Fusionnée** ; `down_revision = "0009"` ; **pas appliquée** à `traderia_dev` (resté en `0009`) ; plan d'application `docs/runbook/plan-application-0010-0011.md`, non autorisé |
+| à l'atterrissage | Décisions de gestion `tia.management_risk_decisions` et `ManagementCommand` v2 (ADR 0039 approuvée) | Chantier 1 | Écrite sous le numéro provisoire « 0012 » sur `lot1/gestion-0039` ; refus si une commande de gestion existe ; 17 tests d'intégration jamais exécutés |
+| à l'atterrissage | Garde du laboratoire (`fa11ae6`) | Chantier 2 | Publication en brouillon autorisée ; **rang réservé `0013`** (après `tia_ui`) |
+| à l'atterrissage | Règle des familles en base (`8055fb8`, provisoire « 9999 ») | Chantier 2 | Non présentée ; 14 tests de base jamais exécutés |
+| 0012 | Droits minimaux de `tia_ui` (`0012_ui_least_privilege`) | Chantier 4 | **Fusionnée (PR n°59, 2026-12-15 19:16 UTC)** ; `down_revision = "0011"` ; **pas appliquée** à `traderia_dev` ; complément de preuve D12 en PR distincte (tests seuls) |
+| à l'atterrissage | Registre des autorisations et révocations de dépense d'IA `tia.ai_spend_register`, fonction `tia.ai_spend_inscribe`, identité de l'installation `tia.deployment_identity` (n°7, N7-2) | Chantier 3 | DDL annoncée et acceptée par la coordination le 2026-12-15, sous conditions (droits `PUBLIC` retirés, exécution réservée à l'administration du propriétaire, hypothèse `pg_control_system()` prouvée sous le rôle réel, H-SPEND-1) ; écrite le 2026-12-15 (`0f369ca`, provisoire « 0012 », `down_revision` `0011`), 36 tests PostgreSQL jamais exécutés ; rôle d'écriture `tia_ops` provisoire, à confirmer par le propriétaire ; à présenter avant la PR |
+| à l'atterrissage | Confidentialité des données des comptes (cinq tables existantes ; `broker_identities` protégée dès sa création) | Chantier 4 | Conception texte ; code soumis à V14-a, non remplie |
 
-Toute autre migration (vue d'agrégats des files pour `tia_ui`, tables du chantier 1 aux jalons 1.5 à 1.10) prend le
-numéro libre suivant au moment de sa réservation ; la chaîne Alembic reste linéaire.
+**État au 2026-12-15 (V14) : tête `0011`, une seule tête, sur `main` `8c1ae7bddb38cf793f52b3d9f90cc99a766694c7`.**
+`traderia_dev` est en `0009` (déclaré) ; ni `0010` ni `0011` n'y sont appliquées. Une migration prend le numéro tête + 1
+**au moment de son atterrissage** ; les numéros provisoires ne fixent aucune priorité. La coordination tient une seule
+chaîne Alembic, linéaire.
+
+### Réservations (prompt V16, P1-5)
+
+Le registre fixe un **rang d'atterrissage, pas un numéro**. Un fichier ne prend son numéro (tête + 1) qu'au moment où
+sa PR est la prochaine à atterrir. Les comptes rendus citent le rang et le numéro réservé, jamais un numéro de fichier
+provisoire. **Une seule PR qui avance la tête Alembic à la fois**, dans l'ordre des rangs. Si un rang n'est pas prêt
+(5/5, à jour, dépendances vérifiées), le suivant prêt passe. **Mise à jour V20-r1 (2026-12-15) : tête sur `main`
+(`449887a`) : `0012`.** Les tests PostgreSQL d'une migration passent d'abord sur le conteneur jetable
+`tia-pg-structure` (D14, port 5445, créneaux attribués par la coordination), puis en CI ; ce n'est pas une
+qualification temporelle.
+
+**Mise à jour V21-r1 (2026-12-15) : tête sur `main` (`60182bd`) : `0012`.** Les n°67 et n°68 n'apportent ni
+migration ni dépendance ; aucune renumérotation n'est due à elles. Rangs inchangés ; numéros réservés : garde du Lab
+`0013`, journal `0014`, confidentialité `0015`, puis registre des dépenses. L'ordre des PR (sans migration comprises)
+est dans `docs/NEXT_STEPS.md` ; H-MODELS, sans migration, y est prioritaire.
+
+| Rang | Prétendant | Branche, SHA | Numéro réservé | État |
+| --- | --- | --- | --- | --- |
+| 1 | Droits minimaux de `tia_ui` | PR n°59, fusionnée (`be0fa38`) | `0012` | **Fait** |
+| 2 | Garde du budget de variantes | `lot2/garde-0014-v2` `45d21814300ea6609d178c1ffb023c72d0e12528` (fusion de `main` `60182bd`) | `0013` | `tia-pg-structure` : 259 réussis (V21-r1) ; publication en brouillon, puis CI |
+| 3 | Journal des lectures du blocage durable (D6) | chantier 1, `f50fe018972a212a21bfb922a35ecafab08eae65` (E2) | `0014` | Placé avant la confidentialité et le registre des dépenses (chemin du premier ordre prioritaire ; budget d'IA à 0 USD) |
+| 4 | Confidentialité des cinq tables existantes (V17-g) | chantier 4 | à l'atterrissage | Code hors ligne accordé |
+| 5 | Registre des dépenses d'IA (n°7, N7-2, V17-k) | `lot3/registre-depense-b-c` `2354d3b34209ee38a35e3176ac54c979ba865a3a` | à l'atterrissage | Preuve PostgreSQL effective exigée avant intégration (`tia-pg-structure`, puis CI) |
+| 6 | Décisions de gestion (ADR 0039) | `lot1/gestion-0039` `b17f42d9eb821f05ab2d5a7516ec54abaa3e38bd` | à l'atterrissage | À présenter |
+| 7 | Familles du laboratoire | `lot2/famille-signal-base` `8055fb83185fff2b7842b4528961f4424215cd73` | à l'atterrissage | Après les rangs 2 et 4 |
+
+Versions de `SignedEnvelope` (`CONTRACT_VERSION` = 2 sur `main` ; `envelope_version` reste 1) :
+
+| Ordre | Prétendant | Réservation |
+| --- | --- | --- |
+| version suivante | Autorisation et révocation de dépense d'IA (N7-3, `lot3/contrat-aispend` `81db5900ff642ac28efe6d6da98b4c97fa49a618`) | **Réservée** (V16) |
+| la d'après | Blocage durable des pertes (n°6) | **Réservée** (V16) ; v5 en rédaction |
+| ensuite | Droits des sources (n°9, sous réserve du n°8) | Aucune |
+
+Les anciennes enveloppes signées restent vérifiables avec leurs règles.
+
+Versions des modèles de contrats figés (`CONTRACT_VERSION` de chaque modèle), réservées le 2026-12-15 :
+
+| Modèle | Version | Réservée à | Branche d'origine |
+| --- | --- | --- | --- |
+| `RateLimitPolicy` | 2 | n°4 (ADR 0040, option A) **et** n°10 (amendement de l'ADR 0024), une seule montée, une seule PR | `lot1/politique-debits-v2`, contenue dans `lot1/gestion-0039` |
+| `RiskDecision`, `OrderCommand` | 2 | n°1 (limites d'entrée signées) | `lot1/prix-limite` (`f551a02`) |
+| `EntryBounds` | 1 (nouveau) | n°1 | `lot1/prix-limite` |
+| `ManagementRiskDecision` | 1 (nouveau) | n°3 (ADR 0039) | `lot1/gestion-0039` |
+| `ManagementCommand` | 2 | n°3 (ADR 0039) | `lot1/gestion-0039` (`1e2e77d`) |
+| `CycleClosure` | 2 | n°5 (ADR 0042 § 1) ; partie SQL et déclencheur hors de portée, sans migration. Condition de la future migration : `contract_version` déduit du contenu, ou `records.py` refuse la v2 jusque-là | `lot1/cloture-cycle-vide-n5` |
+
+Un code repris depuis `main` (cherry-pick -x) garde la réservation de sa branche d'origine.
 
 Règles de gestion (confirmées par le propriétaire le 2026-12-06) :
 

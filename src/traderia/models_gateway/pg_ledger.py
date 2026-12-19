@@ -10,7 +10,11 @@ Même port que ``InMemoryBudgetLedger`` et même suite de conformité ; différe
   à la réservation (clé ``("lease", "fenced")``) et sa régularisation devient une observation tardive, qui ne fait
   jamais baisser l'engagé ;
 - **plafonds** : le jeu effectif est écrit en base au déploiement (``record_caps``) ; le budget d'une expérience du
-  laboratoire est lu dans ``lab.experiments``, jamais écrit par la passerelle.
+  laboratoire est lu dans ``lab.experiments``, jamais écrit par la passerelle ;
+- **montant signé** (décision V17-k) : avec un ``SpendBound``, la réservation passe par
+  ``tia.reserve_model_budget_signed``, qui borne l'engagé du jour par les montants signés dans la même transaction et
+  sous les mêmes verrous, puis délègue à ``tia.reserve_model_budget``. Clé du refus : ``("signed", "global", jour)``
+  ou ``("signed", enveloppe, jour)``, au jour UTC de la base.
 
 Les montants passent en ``Decimal`` exact (colonnes ``numeric`` non bornées en échelle) ; aucun contenu n'est écrit.
 """
@@ -29,8 +33,9 @@ from sqlalchemy import Engine, text
 from traderia.core.contracts.models import Billing
 from traderia.core.ports import Clock
 
-from .budget import BudgetAlert, BudgetKey, BudgetRegistrationError, BudgetScope, ReservationRefused
+from .budget import BudgetAlert, BudgetKey, BudgetRegistrationError, BudgetScope, ReservationRefused, SpendBound
 from .caps import AuthorizationReport, CapKey, cap_key, effective_caps, read_policy, verify_authorization
+from .envelopes import ZERO_ENVELOPES, check_envelopes
 
 FENCED_KEY: BudgetKey = ("lease", "fenced")
 SettleOutcome = Literal["SETTLED", "FENCED"]
@@ -86,32 +91,45 @@ class PostgresBudgetLedger:
         if Decimal(stored) != cap:
             raise BudgetRegistrationError("le budget d'une expérience du laboratoire est fixé à son préenregistrement")
 
-    def reserve(self, reservation_id: UUID, scope: BudgetScope, amount: Decimal) -> ReservationRefused | None:
+    def reserve(
+        self, reservation_id: UUID, scope: BudgetScope, amount: Decimal, bound: SpendBound | None = None
+    ) -> ReservationRefused | None:
         if amount < 0:
             raise ValueError("réservation négative")
         if scope.request_id is None:
             raise ValueError("réservation persistante : request_id requis")
         by_name: dict[CapKey, BudgetKey] = {cap_key(key): key for key in scope.budget_keys()}
+        params: dict[str, object] = {
+            "ref": self.gateway_ref,
+            "pid": self.process_id,
+            "gen": self._require_generation(),
+            "rid": reservation_id,
+            "cid": reservation_id,  # la passerelle réserve sous l'identifiant de la tentative
+            "req": scope.request_id,
+            "keys": sorted(by_name),
+            "amount": amount,
+            "wall": self.clock.now(),
+        }
+        statement = "SELECT * FROM tia.reserve_model_budget(:ref, :pid, :gen, :rid, :cid, :req, :keys, :amount, :wall)"
+        if bound is not None:
+            statement = (
+                "SELECT * FROM tia.reserve_model_budget_signed(:ref, :pid, :gen, :rid, :cid, :req, :keys, :amount, "
+                ":wall, :daily, :envelope, :roles)"
+            )
+            params |= {"daily": bound.daily_usd, "envelope": bound.envelope_usd, "roles": list(bound.envelope_roles)}
         with self.engine.begin() as connection:
-            row = connection.execute(
-                text(
-                    "SELECT * FROM tia.reserve_model_budget(:ref, :pid, :gen, :rid, :cid, :req, :keys, :amount, :wall)"
-                ),
-                {
-                    "ref": self.gateway_ref,
-                    "pid": self.process_id,
-                    "gen": self._require_generation(),
-                    "rid": reservation_id,
-                    "cid": reservation_id,  # la passerelle réserve sous l'identifiant de la tentative
-                    "req": scope.request_id,
-                    "keys": sorted(by_name),
-                    "amount": amount,
-                    "wall": self.clock.now(),
-                },
-            ).one()
+            row = connection.execute(text(statement), params).one()
         reason, key, cap, committed, alert_keys, alert_caps, alert_committed = row
         if reason == "FENCED":
             return ReservationRefused(key=FENCED_KEY, cap=None, committed=Decimal(0), requested=amount)
+        if reason == "SIGNED_EXCEEDED" and bound is not None:
+            day = scope.day.isoformat()
+            signed_key: BudgetKey = (
+                ("signed", "global", day) if key == "signed:global" else ("signed", bound.envelope, day)
+            )
+            return ReservationRefused(
+                key=signed_key, cap=Decimal(cap), committed=Decimal(committed or 0), requested=amount
+            )
         if reason is not None:
             refused_key = by_name.get(str(key), (str(key),))
             return ReservationRefused(
@@ -204,9 +222,11 @@ def deploy_caps(engine: Engine, *, policy_path: Path, authorization_path: Path, 
     """
     report = verify_authorization(authorization_path, clock=clock, previous_sha256=last_authorization_sha256(engine))
     policy, policy_sha256 = read_policy(policy_path)
+    caps = effective_caps(policy, report.authorization)
+    check_envelopes(caps, ZERO_ENVELOPES)  # avant toute écriture : aucune enveloppe n'est ouverte aujourd'hui
     record_caps(
         engine,
-        effective_caps(policy, report.authorization),
+        caps,
         policy_version=policy.policy_version,
         policy_sha256=policy_sha256,
         authorization_sha256=report.sha256,

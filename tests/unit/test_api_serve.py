@@ -19,6 +19,7 @@ from typer.testing import CliRunner
 
 from traderia.api import serve as serve_rules
 from traderia.api.serve import ApiServeRefusedError, plan_serve
+from traderia.api.views import Assembler
 from traderia.cli import api as api_cli
 from traderia.cli import app as cli
 from traderia.core.contracts.enums import XM_ORIGINS, DataOrigin, TradingMode
@@ -198,7 +199,7 @@ def test_serve_refuses_another_role(monkeypatch: pytest.MonkeyPatch, recorder: R
 def test_connect_reads_the_password_from_the_vault_and_masks_it_in_logs(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    password = secrets.token_urlsafe(32)  # comme « traderia db secrets-init »
+    password = secrets.token_urlsafe(32)  # comme « traderia db role-secret »
     store = InMemorySecretStore({"db.tia-ui": password})
     captured: dict[str, Any] = {}
     stream = io.StringIO()
@@ -255,7 +256,8 @@ def test_connect_refuses_a_secret_that_was_not_generated(
         api_cli.connect(plan, tmp_path / "database.yaml", "auto", tmp_path)
     assert seen == {}  # aucun moteur, aucune connexion
     message = str(refused.value)
-    assert "secrets-init" in message
+    assert "role-secret tia_ui" in message
+    assert "secrets-init" not in message  # commande supprimée par #53 ; elle activait tous les rôles
     if password:
         assert password not in message
 
@@ -300,3 +302,53 @@ def test_a_database_error_quoting_the_secret_never_reaches_output_or_logs(
     for text in (output, stream.getvalue()):
         assert password not in text
         assert "traderia_dev" not in text
+
+
+# --- seuil de fraîcheur (H-UI-SNAPSHOT-STALE) ---------------------------------------------------------------------
+
+
+def test_serve_applies_the_configured_snapshot_threshold(
+    monkeypatch: pytest.MonkeyPatch, recorder: Recorder, tmp_path: Path
+) -> None:
+    seen: list[Any] = []
+    real = Assembler
+
+    def recording(*args: Any, **kwargs: Any) -> Any:
+        seen.append(kwargs.get("freshness"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(api_cli, "Assembler", recording)
+    path = tmp_path / "freshness.yaml"
+    path.write_text("snapshot_stale_after_seconds: 600\n", encoding="utf-8")
+    code, output = run("--simulation", "--freshness", str(path))
+    assert code == 0, output
+    assert [item.snapshot_stale_after_seconds for item in seen] == [600]
+    assert recorder.served
+
+
+def test_serve_uses_the_shipped_threshold_by_default(monkeypatch: pytest.MonkeyPatch, recorder: Recorder) -> None:
+    seen: list[Any] = []
+    real = Assembler
+
+    def recording(*args: Any, **kwargs: Any) -> Any:
+        seen.append(kwargs.get("freshness"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(api_cli, "Assembler", recording)
+    code, output = run("--simulation")
+    assert code == 0, output
+    assert [item.snapshot_stale_after_seconds for item in seen] == [300]
+
+
+def test_serve_refuses_an_invalid_threshold_before_connecting(
+    monkeypatch: pytest.MonkeyPatch, recorder: Recorder, tmp_path: Path
+) -> None:
+    connected: list[bool] = []
+    monkeypatch.setattr(api_cli, "connect", lambda *_args: connected.append(True))
+    path = tmp_path / "freshness.yaml"
+    path.write_text("snapshot_stale_after_seconds: 0\n", encoding="utf-8")
+    code, output = run("--simulation", "--freshness", str(path))
+    assert code != 0
+    assert "snapshot_stale_after_seconds" in output
+    assert connected == []
+    assert not recorder.served
