@@ -1,11 +1,38 @@
 # Avancement du projet
 
-À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-18 vers
-21:10 UTC** (`main` = `1ad1c4b`, décisions du propriétaire du 18/12 à 07:10, 11:40 et 16:52 UTC ; la section « Mise à
-jour du 2026-12-18 à 21:10 » prime sur les suivantes). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est ici. L'état de
+À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-19 vers
+04:40 UTC** (`main` = `2a4bd0e`, décisions du propriétaire du 18/12 à 07:10, 11:40 et 16:52 UTC et du 19/12 à 04:07
+UTC ; la section « Mise à jour du 2026-12-19 à 04:40 » prime sur les suivantes). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est ici. L'état de
 chaque chantier est dans `docs/chantiers/etat-chantier-N.md`.
 
-## Mise à jour du 2026-12-18 à 21:10 UTC (`main` = `1ad1c4b`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-19 à 04:40 UTC (`main` = `2a4bd0e`) — prime sur les sections suivantes
+
+| Élément | État |
+| --- | --- |
+| `main` | `2a4bd0e`. Le propriétaire a fusionné la n°124 (continuité, 18/12 à 21:35), la n°125 (commande d'inscription au registre des dépenses d'IA, livrée fermée, 22:45), la n°126 (173-Q3, 23:11), la n°129 (fermeture répétée, 23:40), la n°128 (levée du verrou R7, 19/12 à 00:13) et la n°127 (démarrage et démonstration de l'interface, 00:49). Chaque PR a été mise à jour depuis `main` avant sa fusion. CI de `main` verte. Aucune PR ouverte. Tête Alembic : 0016 |
+| Décisions du 19/12 à 04:07 | **AppData-PORTABLE** OUI : le résultat de N2-e est accepté ; le dossier AppData créé par l'instance N2-e est propre à cette instance et ne s'applique pas au terminal A. **D11-FICHE** : accord de principe ; le propriétaire confirmera lui-même, après lecture, la fiche v3.2-r1 et le SHA `d3e053c` du lanceur. **MODE-HORS-COUVERTURE** OUI provisoirement à l'option (a) : hors couverture, la session entière est refusée, rien n'est envoyé ; le mode de B et de C se vérifie à leur première lecture ; une notification effective au propriétaire est prévue avant toute qualification transactionnelle. N2-e est terminée : aucune nouvelle séance N2 sans anomalie nouvelle démontrée. Décisions antérieures maintenues. Protections inchangées |
+| Terminal A et D11 | **Aucune lecture XM réussie à ce jour.** Fiche v3.2-r1 et commande de l'étape 0 remises au propriétaire le 19/12. Ordre : relecture de `[Experts]` de A fermé (une seule ligne `Api=0` au relevé du 18/12 à 21:00 : étape 0 nécessaire), étape 0, constat du propriétaire A connecté, confirmation écrite de la fiche et du SHA, puis D11 une seule fois. Pendant l'exécution, aucun autre programme Python du projet ne tourne. Lecture en niveaux distincts : JSON valide, rattachement, compte vérifié, solde validé (montant jamais lu ni persisté), lecture complète |
+| Protections transactionnelles | Sur `main` : C9, C11, AC1-18, **173-Q3** (aucune nouvelle entrée sur un compte tant qu'une sortie reste due ; une lecture absente refuse), **fermeture répétée** (démonstration FakeBroker ; hors couverture, la session entière est refusée et rien n'est envoyé). Restent avant la qualification transactionnelle : ADR 0048 v1.3 puis son code, journal 1.7.3 S1 à S3 (S2 : deux lectures complètes et distinctes à au moins 10 s avant de tenir une position pour partie), S4 et S5 après D11 (une lecture manquante ou partielle du journal n'autorise jamais une entrée), MANDAT-EXPIRÉ, échéance du bail (reprise contrôlée), calendrier, gardien qualifié, alerte hors couverture qui parvient au propriétaire |
+| Laboratoire | Levée du verrou R7 sur `main` (n°128) : une finaliste n'entre dans la séance scellée que si R7 a été jugé sur la forme structurée du témoin. Aucune décision scellée n'est `SUPPORTED` tant que les preuves de marché du segment scellé ne sont pas définies (demande distincte, plus tard). La garde du lot reste une garde applicative |
+| Interface | Sur `main` (n°127) : « aucune donnée XM » sur les vues sans source, heure simulée et « fraîcheur du rapport inconnue » sur /lab, `docs/runbook/demarrage-interface.md` et `docs/runbook/demonstration-lecture-seule.md`. Démarrage effectif par le propriétaire (base, API, interface), sans attendre D11 et jamais pendant l'exécution de D11 ; l'API vérifie au démarrage le rôle `tia_ui` et la base ; aucune migration. Objectif indicatif : samedi 19 décembre |
+| Registre des dépenses d'IA | Commande d'inscription sur `main` (n°125), fermée : elle refuse sans rien écrire tant que le vérificateur de production et l'écrivain dédié n'existent pas |
+| Gardien MQL5, calendrier | Inchangés. Le gardien n'est chargé sur aucun terminal : aujourd'hui, seul le stop serveur protège une position, et il réduit la perte sans la garantir |
+| Sauvegarde D2 | Prioritaire, en parallèle de D11 et de l'interface : chaque chantier commite avant le geste du propriétaire ; moratoire sur les worktrees jusqu'à son accord écrit |
+| Budget d'exécution API | 0 USD. Réel verrouillé (ADR 0006). Aucun ordre, aucun `order_check` |
+
+### Anomalies ouvertes (19/12, 04:40)
+
+- **Protection Python de A** : `Api=0` ; étape 0 de la fiche v3.2-r1.
+- **H-XM-PYTHON-API-KEY** : que `Api=1` tienne sur A connecté : constat du propriétaire, puis relecture après D11.
+- **-10005** au rattachement : ouvert ; D11 sera le premier essai avec un terminal connecté.
+- Protections transactionnelles ci-dessus pas encore toutes sur `main` : tout ordre XM reste bloqué.
+- **Hors couverture** : l'alerte n'est qu'un journal d'erreur ; une notification effective est à prévoir avant la
+  qualification transactionnelle. `H-XM-CLOSE-BY-TICKET` n'est pas vérifiée en démo.
+- **Audit des émissions réussies** et **chaîne de signature de production** dans la recette : à faire.
+- **Calendrier** : aucune liste réelle. **Terminal R** non installé ; `config/demo/accounts.yaml` à créer par le
+  propriétaire avant D11.
+
+## Mise à jour du 2026-12-18 à 21:10 UTC (`main` = `1ad1c4b`)
 
 | Élément | État |
 | --- | --- |
