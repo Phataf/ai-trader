@@ -945,7 +945,8 @@ def concluded(world: Lab, decision: str, **metrics: Any) -> ExperimentSpec:
     spec = world.experiment()
     run = world.run(spec)
     world.registry.record_exposure(world.exposure(spec, run, role="EXPLORATION"))
-    world.result(spec, run, decision=decision, metrics={"mean-r": 0.1, **(metrics or JUSTIFIED)})
+    measured = {"mean-r": 0.1, "server_day_measured": True}  # jour du serveur écrit explicitement
+    world.result(spec, run, decision=decision, metrics={**measured, **(metrics or JUSTIFIED)})
     return spec
 
 

@@ -41,10 +41,11 @@ def test_exits_due_are_read_at_the_start_of_the_pass_right_after_the_unsettled_e
     assert ("exits_due", NOW) in world.calls  # le début de la passe, pas sa fin
 
 
-def test_an_exit_due_on_the_account_stops_the_judgement_and_writes_nothing() -> None:
+def test_an_exit_due_on_the_account_stops_the_judgement() -> None:
+    """Comme une entrée sans issue : aucune décision, et le registre suit seulement les faits lus."""
     world = World(exits=[held(7)])
     refused(world, N.RISK_INPUT_UNKNOWN, RiskInputCode.EXIT_DUE)
-    assert untouched(world)
+    assert names(world)[-1] == "record"
 
 
 def test_an_exit_due_on_another_account_does_not_stop_this_one() -> None:

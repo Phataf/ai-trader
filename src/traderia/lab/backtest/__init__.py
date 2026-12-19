@@ -9,6 +9,8 @@ registre du jalon 2.2. Sans MT5, sans modèle d'IA ; référence : ``docs/lab/ba
 
 from __future__ import annotations
 
+from traderia.lab.registry.server_day import SERVER_DAY_ENGINE_VERSION
+
 from .costs import GROSS, REALISTIC, RunScenario, ScenarioCosts, scenarios
 from .engine import BacktestEngine, SizingPolicy
 from .errors import BacktestError, InstrumentParametersError, LookAheadError
@@ -65,6 +67,7 @@ __all__ = [
     "EXECUTION_ONLY_FIELDS",
     "GROSS",
     "REALISTIC",
+    "SERVER_DAY_ENGINE_VERSION",
     "WALK_FORWARD_VERSION",
     "BacktestEngine",
     "BacktestError",

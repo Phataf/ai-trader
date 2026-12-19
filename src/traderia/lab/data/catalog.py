@@ -2,7 +2,8 @@
 
 Organisation d'une version : ``<racine>/<dataset_id>/<version>/dataset.json`` (``DatasetDescriptor``),
 ``quality.json`` (``DataQualityReport``) et ``data/`` (Parquet au format de ``traderia.storage.market``). Une version
-enregistrée ne se réécrit jamais : une correction fait une nouvelle version qui cite celle qu'elle remplace.
+enregistrée ne se réécrit jamais : une correction fait une nouvelle version qui cite celle qu'elle remplace. Un contrôle
+refait (``recheck_dataset``) ajoute ``quality-<version du contrôle>.json``, qui fait alors foi pour cette version.
 """
 
 from __future__ import annotations
@@ -22,9 +23,12 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from traderia.core.contracts import Bar
-from traderia.core.contracts.lab import DataQualityReport, DatasetDescriptor, DatasetFile
+from traderia.core.contracts.lab import DataQualityReport, DatasetDescriptor, DatasetFile, DatasetRef
+from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
 from traderia.storage.market import SPECS, MarketStore
+
+from .quality import CHECKER_VERSION, changed_thresholds
 
 DESCRIPTOR: Final = "dataset.json"
 QUALITY: Final = "quality.json"
@@ -41,6 +45,11 @@ class LabDataError(RuntimeError):
 
 class IntegrityError(LabDataError):
     """Un fichier ne correspond pas à l'empreinte attendue : les résultats ne seraient plus comparables."""
+
+
+class DatasetQualityError(LabDataError):
+    """Jeu de données sans preuve de qualité valable : rapport absent, illisible, d'un autre contenu, d'une autre
+    version du contrôle, établi avec d'autres seuils, ou ``FAIL``."""
 
 
 def file_sha256(path: Path) -> str:
@@ -160,9 +169,49 @@ class DatasetCatalog:
             raise LabDataError(f"jeu de données inconnu : {dataset_id} {version}")
         return DatasetDescriptor.model_validate_json(path.read_bytes())
 
+    def _quality_path(self, dataset_id: str, version: str) -> Path:
+        """Rapport refait par le contrôle actuel s'il existe, même mauvais ; sinon celui de l'enregistrement."""
+        directory = self.version_dir(dataset_id, version)
+        current = directory / f"quality-{CHECKER_VERSION}.json"
+        return current if os.path.lexists(current) else directory / QUALITY
+
     def quality(self, dataset_id: str, version: str) -> DataQualityReport:
-        path = self.version_dir(dataset_id, version) / QUALITY
-        return DataQualityReport.model_validate_json(path.read_bytes())
+        return DataQualityReport.model_validate_json(self._quality_path(dataset_id, version).read_bytes())
+
+    def quality_reports(self, descriptor: DatasetDescriptor) -> list[DataQualityReport]:
+        """Tous les rapports d'un jeu, celui de l'enregistrement en premier ; refus si un seul n'est pas sûr."""
+        directory = self.version_dir(descriptor.dataset_id, descriptor.version)
+        paths = [directory / QUALITY, *sorted(directory.glob("quality-*.json"))]
+        return [_read_report(path, descriptor) for path in paths]
+
+    def add_quality_report(self, report: DataQualityReport) -> None:
+        """Ajoute le rapport d'un contrôle refait. Un rapport existant n'est jamais remplacé."""
+        directory = self.version_dir(report.dataset_id, report.dataset_version)
+        target = directory / f"quality-{report.checker_version}.json"
+        temporary = directory / f".{target.name}.{uuid7()}.tmp"
+        temporary.write_bytes(_json(report))
+        try:
+            os.link(temporary, target)  # échoue si la cible existe, sous Windows comme sous Linux
+        except FileExistsError:
+            raise DatasetQualityError(f"rapport déjà écrit : {target.name}") from None
+        finally:
+            temporary.unlink()
+
+    def require_quality(self, ref: DatasetRef) -> DataQualityReport:
+        """Rapport de qualité du contenu exact que cite une expérience ; refus s'il manque, ne se lit pas, porte sur
+        autre chose, vient d'une autre version du contrôle (``CHECKER_VERSION``), applique d'autres seuils que ceux par
+        défaut ou conclut ``FAIL``. Un verdict ``WARN`` passe : ses constats restent dans le rapport."""
+        where = f"{ref.dataset_id} {ref.version}"
+        report = _read_report(self._quality_path(ref.dataset_id, ref.version), ref)
+        if report.checker_version != CHECKER_VERSION:
+            raise DatasetQualityError(
+                f"{where} : contrôle ancien, à refaire (rapport {report.checker_version}, contrôle {CHECKER_VERSION})"
+            )
+        if changed := changed_thresholds(report.thresholds):
+            raise DatasetQualityError(f"{where} : seuils modifiés ({', '.join(changed)})")
+        if report.verdict == "FAIL":
+            raise DatasetQualityError(f"{where} : verdict de qualité FAIL")
+        return report
 
     def entries(self) -> list[DatasetDescriptor]:
         if not self.root.exists():
@@ -195,6 +244,21 @@ class DatasetCatalog:
             if (file_sha256(target), target.stat().st_size) != (expected[path].sha256, expected[path].size_bytes):
                 problems.append(f"empreinte différente : {path}")
         return problems
+
+
+def _read_report(path: Path, dataset: DatasetRef | DatasetDescriptor) -> DataQualityReport:
+    """Rapport de qualité qui se lit et porte sur ce contenu exact ; refus sinon."""
+    where = f"{dataset.dataset_id} {dataset.version}, {path.name}"
+    try:
+        report = DataQualityReport.model_validate_json(path.read_bytes())
+    except FileNotFoundError:
+        raise DatasetQualityError(f"{where} : rapport de qualité absent") from None
+    except ValueError as error:  # JSON ou contrat invalide, verdict incohérent compris
+        raise DatasetQualityError(f"{where} : rapport de qualité illisible") from error
+    found = (report.dataset_id, report.dataset_version, report.content_sha256, report.data_origin)
+    if found != (dataset.dataset_id, dataset.version, dataset.content_sha256, dataset.data_origin):
+        raise DatasetQualityError(f"{where} : le rapport de qualité porte sur un autre contenu")
+    return report
 
 
 def snapshot_files(data_root: Path, written: Iterable[Path]) -> tuple[DatasetFile, ...]:

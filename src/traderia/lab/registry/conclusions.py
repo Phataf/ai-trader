@@ -23,6 +23,12 @@ prouve rien ; une clé absente, nulle, inconnue ou un couple incohérent non plu
 pas ces clés). L'enregistrement d'un résultat (``conclusion_refusals``, contrainte de la 0006) ne refuse que la valeur
 explicite ``UNVERIFIED`` : un résultat sans prudence justifiée s'enregistre, mais ne sert jamais de preuve. Une
 exécution prospective XM, dont les coûts sont observés et rien n'est déclaré, relève du second couple.
+
+**Jour du serveur** : le moteur écrit toujours ``metrics["server_day_measured"]``, vrai ou faux ; faux pour un
+backtest qui lit des barres journalières agrégées d'un historique XM sans mesure du jour du serveur (H-CLK-03). Seule la
+valeur ``true`` vaut une mesure : une clé absente, nulle ou d'un autre type n'en est jamais une (une valeur inconnue
+n'est jamais favorable). Mêmes refus que ``UNVERIFIED``, et un tel résultat ne sert jamais de preuve. Limite : seul ce
+module l'impose ; la base (migrations 0006 et 0010) ne connaît pas cette clé.
 """
 
 from __future__ import annotations
@@ -45,19 +51,34 @@ def is_unverified(result: ExperimentResult) -> bool:
 
 
 def has_evidence_prudence(result: ExperimentResult) -> bool:
-    """Vrai seulement si la prudence d'exécution et l'origine des coûts écrites forment un couple justifié."""
+    """Vrai seulement si la prudence d'exécution et l'origine des coûts écrites forment un couple justifié, et si les
+    barres journalières lues ne reposent pas sur un jour du serveur XM non mesuré."""
     pair = (result.metrics.get("execution_prudence"), result.metrics.get("execution_costs"))
-    return pair in EVIDENCE_PRUDENCE
+    return pair in EVIDENCE_PRUDENCE and not has_unmeasured_server_day(result)
+
+
+def has_unmeasured_server_day(result: ExperimentResult) -> bool:
+    """Vrai sauf si le résultat porte explicitement ``server_day_measured = true`` : absente, nulle ou d'un autre type,
+    la clé compte comme non mesurée."""
+    return result.metrics.get("server_day_measured") is not True
 
 
 def conclusion_refusals(result: ExperimentResult) -> list[str]:
     """Raisons de refuser l'enregistrement de ``result`` ; vide s'il est recevable."""
-    if result.claim == "MARKET" and result.decision in CONCLUDING_DECISIONS and is_unverified(result):
-        return [
+    if result.claim != "MARKET" or result.decision not in CONCLUDING_DECISIONS:
+        return []
+    refusals = []
+    if is_unverified(result):
+        refusals.append(
             "prudence des coûts d'exécution non vérifiée (aucune mesure XM) : résultat exploratoire, aucune "
             "conclusion MARKET avant un recalcul avec une mesure"
-        ]
-    return []
+        )
+    if has_unmeasured_server_day(result):
+        refusals.append(
+            "barres journalières sur un jour du serveur XM non mesuré (H-CLK-03) : résultat exploratoire, aucune "
+            "conclusion MARKET avant un recalcul avec une mesure"
+        )
+    return refusals
 
 
 def evidence_refusals(cited: Iterable[UUID], results: Iterable[ExperimentResult]) -> list[str]:

@@ -51,7 +51,7 @@ MISSING = "<absente>"
 
 
 def verified(prudence: Any, costs: Any = "PARTIALLY_DECLARED") -> dict[str, Any]:
-    metrics: dict[str, Any] = {"mean-r": 0.1}
+    metrics: dict[str, Any] = {"mean-r": 0.1, "server_day_measured": True}
     if prudence != MISSING:
         metrics["execution_prudence"] = prudence
     if costs != MISSING:

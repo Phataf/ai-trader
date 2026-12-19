@@ -31,7 +31,7 @@ from traderia.core.ports import Clock
 from traderia.storage.market import TIMEFRAMES
 
 from .catalog import DatasetCatalog, LabDataError, snapshot_files, write_bar_snapshot
-from .quality import DEFAULT_THRESHOLDS, check_bars
+from .quality import CHECKER_VERSION, DEFAULT_THRESHOLDS, check_bars
 
 GENERATOR_NAME: Final = "regime-gbm-bars"
 GENERATOR_VERSION: Final = "1.0.0"
@@ -202,7 +202,7 @@ def generate_simulated(
             content_sha256=descriptor.content_sha256,
             data_origin=DataOrigin.SIMULATED,
             checked_at=acquired_at,
-            checker_version=GENERATOR_VERSION,
+            checker_version=CHECKER_VERSION,
             rows_checked=len(bars),
             thresholds=DEFAULT_THRESHOLDS.as_dict(),
             findings=tuple(findings),
