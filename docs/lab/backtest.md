@@ -219,12 +219,54 @@ caractéristique d'un type de compte n'est supposée.
 | H-BT-03 | Marge d'un lot = prix × `margin_rate` × `tick_value` / `tick_size` | contrôle de marge |
 | H-BT-04 | Swap au passage de jour `rollover_utc_minute` (UTC), lundi à vendredi, triple le jour déclaré | swaps |
 | H-BT-05 | Ordre des prix dans une barre inconnu : règles prudentes du § 4 | stops, objectifs, ordres en attente |
-| H-BT-06 | Unités agrégées alignées sur l'époque UTC, journée de 0 h à 24 h UTC (le jour du serveur XM peut différer) | barres des unités plus longues |
+| H-BT-06 | Unités agrégées alignées sur l'époque UTC ; journée de 0 h à 24 h UTC par défaut, ou jour du serveur préenregistré (ci-dessous) ; celui de XM n'est pas mesuré | barres des unités plus longues |
 | H-BT-07 | La dernière mesure XM_DEMO des coûts, ou la déclaration vérifiable de son absence, est fournie par l'appelant (`xm_measurements`, `xm_measurement_absences`) ; le silence est refusé. Le laboratoire n'a pas encore de lecteur des mesures du chantier 1 (port `MeasuredCostsReadPort` prévu). Leurs empreintes entrent dans la configuration de reproductibilité | prudence des hypothèses d'exécution ; résultat `UNVERIFIED` exploratoire |
 | H-XM-LIMIT-TICK | Un ordre limite dépassé d'un pas de cotation est exécuté en entier | part exécutée des ordres limite ; à mesurer en démo |
 
 Elles valent pour les tests techniques. Les réponses XM (spread par barre, jour du serveur, passage de jour) iront
 dans `docs/runbook/xm-facts.md` quand le chantier 1 les mesurera.
+
+### Jour du serveur (`ServerDay`, `registry/server_day.py`)
+
+`BacktestRequest.server_day` fixe le début des barres `D1` agrégées. `M15` et `H1` n'en dépendent pas.
+
+- **Défaut `utc-midnight`** : le comportement d'origine. Seule la clé `server_day_measured` s'ajoute à ses indicateurs
+  (règle ci-dessous) ; la version du moteur reste `1.0.0` et tout le reste se rejoue à l'identique
+  (`tests/unit/test_lab_server_day.py`).
+- **Autre jour** : identifiant, version, source de prix, débuts de journée avec leurs changements d'heure, nature
+  (`DECLARED_ASSUMPTION` ou `XM_MEASURED`) et référence. `cost_assumptions_text(paramètres, jour)` l'ajoute au texte
+  préenregistré, que le moteur relit strictement. Chaque résultat, interrompu ou walk-forward compris, porte la version
+  `1.1.0` et `metrics["server_day"]`.
+- **Disponibilité** : une barre `D1` est connue au plus tard de sa fin réelle et de son ouverture plus 24 heures. La
+  journée de 25 heures n'est jamais lue avant sa fin ; celle de 23 heures l'est une heure en retard.
+- **Refusés avant tout effet** : minute non multiple d'une heure, journée hors de 23 à 25 heures au changement d'heure,
+  jour différent du préenregistrement, autre source de prix, fenêtre antérieure au premier début connu, exécution en `D1`.
+- **Swaps** : leur heure (`rollover_utc_minute`, H-BT-04) est fixe. Un jour mesuré qui la contredit dans la fenêtre lue
+  est refusé, donc toute fenêtre mesurée qui contient un changement d'heure l'est aussi. Pour un jour déclaré, le
+  désaccord est écrit dans `rollover_disagreements`.
+- **Historique XM** : si une stratégie ou le témoin aléatoire lit des `D1` agrégées sans jour mesuré, le résultat porte
+  `metrics["server_day_measured"] = false`, jour par défaut compris. Le registre refuse alors toute conclusion `MARKET`.
+- **Clé toujours écrite** : le moteur écrit `server_day_measured` dans chaque résultat, vraie ou fausse. Seule la valeur
+  `true` vaut une mesure ; une clé absente, nulle ou d'un autre type vaut « non mesuré » et interdit toute conclusion
+  `MARKET` (une valeur inconnue n'est jamais favorable).
+- **Témoins aléatoires** (version 2) : ils découpent leurs `D1` sur le même jour que la stratégie et le témoin de base.
+- **Famille** : changer de jour change la spécification, donc ajoute un essai, et cet essai **compte** dans la
+  correction. Les résultats d'un même essai portent tous le même jour ; sinon, refus.
+
+Ce n'est pas un réglage : aucune stratégie, aucun domaine de paramètres ni aucune variante ne nomme le jour du serveur
+(test de liste fermée).
+
+Limites :
+
+- la base n'impose pas `server_day_measured` : seul le code du registre le fait. Une migration du laboratoire devra
+  l'imposer **avant la première conclusion `MARKET` persistante** ;
+- rien ne vérifie encore qu'un jour `XM_MEASURED` vient d'une vraie mesure. **Règle : il devra citer un enregistrement
+  vérifiable (identifiant et empreinte), comme les mesures de coûts.** D'ici là, aucune conclusion `MARKET` ne peut
+  s'appuyer sur un tel jour ; le code attend la forme de la mesure ;
+- la probabilité de surajustement et le Sharpe dégonflé reçoivent des nombres : un mélange de jours n'y est pas détecté.
+  Le contrôle appartient à la fonction, encore à écrire, qui lira le registre pour construire `FamilyTrials` et
+  `cscv_matrix` : elle refusera des membres (`family_members`) de jours différents, sans en retirer aucun ;
+- `cost_assumptions` porte le jour à titre provisoire : la prochaine version d'`ExperimentSpec` devra avoir un champ dédié.
 
 ## 8. Expérience de bout en bout (`run_backtest_experiment`)
 
@@ -234,7 +276,7 @@ Ordre imposé :
    - spécification `STRATEGY_BACKTEST` préenregistrée, `spec_sha256` recalculé ;
    - jamais de qualification prospective ;
    - scénarios majorés présents ;
-   - paramètres d'instrument identiques à ceux de la spécification ;
+   - paramètres d'instrument et jour du serveur identiques à ceux de la spécification ;
    - stratégie exécutée identique à celle de la spécification ;
    - phase cohérente avec le but : une confirmation lit son seul segment scellé, une exploration ne le lit jamais ;
    - sources de prix et provenances des paramètres.

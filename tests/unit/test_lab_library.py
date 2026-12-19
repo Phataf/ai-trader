@@ -29,7 +29,7 @@ from traderia.lab.library import (
 
 NOW = T0 + timedelta(days=3)
 """Après l'adoption du budget de variantes (2026-12-08)."""
-JUSTIFIED = {"execution_prudence": "VERIFIED", "execution_costs": "PARTIALLY_DECLARED"}
+JUSTIFIED = {"execution_prudence": "VERIFIED", "execution_costs": "PARTIALLY_DECLARED", "server_day_measured": True}
 
 
 class MemoryRegistry:

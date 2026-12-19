@@ -7,11 +7,12 @@ ici pour éprouver ces règles (liste fermée de ``test_xm_label_guard.py``)."""
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 import pytest
 from pydantic import ValidationError
@@ -49,16 +50,31 @@ from traderia.lab.backtest import (
     NoXmMeasurement,
     SizingPolicy,
     Sourced,
+    WalkForwardRequest,
     check_parameters_for_origin,
+    cost_assumptions_text,
     declared,
     execution_costs_status,
     from_symbol_spec,
+    market_evidence,
     run_backtest_experiment,
+    run_walk_forward_experiment,
 )
 from traderia.lab.data import CHECKER_VERSION, DEFAULT_THRESHOLDS, DatasetCatalog, check_bars, generate_bars
 from traderia.lab.data.catalog import snapshot_files, write_bar_snapshot
 from traderia.lab.data.simulated import SimulationParameters, VolatilityRegime
-from traderia.lab.registry import InstrumentEquivalence, LabRegistryError, PgLabRegistry, conclusion_refusals
+from traderia.lab.registry import (
+    UTC_MIDNIGHT,
+    DayStart,
+    InstrumentEquivalence,
+    LabRegistryError,
+    PgLabRegistry,
+    ServerDay,
+    conclusion_refusals,
+    has_evidence_prudence,
+    spec_digest,
+)
+from traderia.lab.validation import WalkForwardScheme, load_validation_config
 
 D = Decimal
 XM = DataOrigin.XM_DEMO
@@ -393,3 +409,133 @@ def test_an_unverified_result_stays_exploratory_until_recomputed_with_a_measurem
     assert verified.metrics["execution_prudence"] == "VERIFIED"
     assert verified.metrics["xm_measurement_references"] == {"XAUUSD": ["mesure fictive de test"]}
     assert conclusion_refusals(verified.model_copy(update={"decision": "SUPPORTED"})) == []
+
+
+# --- jour du serveur (H-CLK-03 : non mesuré) --------------------------------------------------------------------------
+
+DAILY = BreakoutParameters(timeframe="H1", lookback=12, trend_timeframe="D1", trend_lookback=3, target_ranges=D(2))
+
+
+def fictitious_day(minute: int = 1320, basis: str = "XM_MEASURED", **changes: object) -> ServerDay:
+    """Jour fictif : il éprouve les règles, il n'est pas une mesure de XM."""
+    values: dict[str, object] = {
+        "server_day_id": "fictitious-day",
+        "version": "1.0.0",
+        "price_source": SOURCE,
+        "starts": (DayStart(since=MONDAY - timedelta(days=30), utc_minute=minute),),
+        "basis": basis,
+        "reference": "valeur fictive de test",
+    }
+    return ServerDay.model_validate({**values, **changes})
+
+
+def daily_request(descriptor: DatasetDescriptor, day: ServerDay | None, claim: Claim = "MARKET") -> BacktestRequest:
+    parameters = xm_parameters()
+    chosen = UTC_MIDNIGHT if day is None else day
+    return BacktestRequest(
+        spec=backtest_spec(
+            descriptor,
+            [parameters],
+            strategy_id=BreakoutWitness.name,
+            data_origins=(XM,),
+            claim=claim,
+            cost_assumptions=cost_assumptions_text([parameters], chosen),
+        ),
+        strategy_factory=lambda seed: BreakoutWitness(seed, DAILY),
+        strategy_config=DAILY.as_config(),
+        instruments={"XAUUSD": parameters},
+        execution_timeframe="H1",
+        sizing=SizingPolicy(initial_capital=D(1000)),
+        server_day=chosen,
+    )
+
+
+@pytest.mark.parametrize("day", [None, fictitious_day(basis="DECLARED_ASSUMPTION")])
+def test_daily_bars_on_an_unmeasured_server_day_never_conclude_on_markets(
+    tmp_path: Path, day: ServerDay | None
+) -> None:
+    descriptor, _, run = xm_lab(tmp_path)
+    result = run(daily_request(descriptor, day)).result
+    assert result.metrics["server_day_measured"] is False
+    assert "jour du serveur" in result.analysis
+    for decision in ("SUPPORTED", "NOT_SUPPORTED"):
+        concluding = result.model_copy(update={"decision": decision})
+        assert any("jour du serveur" in reason for reason in conclusion_refusals(concluding))
+        assert not has_evidence_prudence(concluding)
+        for value in (None, "false", 0, 1):  # seule la valeur « vrai » vaut une mesure
+            metrics = {**concluding.metrics, "server_day_measured": value}
+            assert conclusion_refusals(concluding.model_copy(update={"metrics": metrics}))
+    assert conclusion_refusals(result) == []  # exploratoire : il s'enregistre
+
+
+def test_a_measured_day_or_a_strategy_without_daily_bars_is_not_marked(tmp_path: Path) -> None:
+    descriptor, _, run = xm_lab(tmp_path)
+    for request in (daily_request(descriptor, fictitious_day()), xm_request(descriptor, xm_parameters())):
+        result = run(request).result
+        assert result.metrics["server_day_measured"] is True
+        assert has_evidence_prudence(result)
+        assert conclusion_refusals(result.model_copy(update={"decision": "NOT_SUPPORTED", "claim": "MARKET"})) == []
+
+
+def test_a_measured_day_refuses_a_swap_at_another_hour(tmp_path: Path) -> None:
+    """Les swaps passent à 1320 (22 h UTC) dans ces paramètres. Leur heure est fixe : une fenêtre qui contient un
+    changement d'heure du serveur est donc refusée aussi."""
+    descriptor, recorder, run = xm_lab(tmp_path)
+    changing = (
+        DayStart(since=MONDAY - timedelta(days=30), utc_minute=1320),
+        DayStart(since=MONDAY + timedelta(days=6, hours=1), utc_minute=1260),
+    )
+    for day in (fictitious_day(1260), fictitious_day(starts=changing)):
+        with pytest.raises(BacktestError, match="swap à 1320, journée à 1260"):
+            run(daily_request(descriptor, day))
+    assert recorder.runs == []
+    later = (changing[0], DayStart(since=descriptor.period_end + timedelta(days=7, hours=1), utc_minute=1260))
+    earlier = (
+        DayStart(since=MONDAY - timedelta(days=30), utc_minute=1260),
+        DayStart(since=MONDAY - timedelta(hours=23), utc_minute=1320),
+    )
+    for starts in (later, earlier):  # changement hors de la fenêtre lue, après puis avant elle
+        run(daily_request(descriptor, fictitious_day(starts=starts)))
+    declared_day = fictitious_day(1260, "DECLARED_ASSUMPTION")
+    written = run(daily_request(descriptor, declared_day)).result.metrics["server_day"]
+    assert isinstance(written, dict)
+    assert written["rollover_disagreements"] == ["XAUUSD : swap à 1320, journée à 1260 (minutes UTC)"]
+
+
+@pytest.mark.parametrize(("trend", "baseline"), [("D1", None), ("H1", None), ("H1", "H1"), ("H1", "D1")])
+def test_a_walk_forward_carries_the_unmeasured_day_to_its_market_evidence(
+    tmp_path: Path, trend: Literal["D1", "H1"], baseline: Literal["D1", "H1"] | None
+) -> None:
+    """Le témoin compte aussi : la stratégie est jugée contre lui."""
+    registered = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+    descriptor, recorder, _ = xm_lab(tmp_path)
+    request = daily_request(descriptor, None)
+    witness = dataclasses.replace(DAILY, trend_timeframe=trend)
+    spec = request.spec.model_copy(update={"registered_at": registered, "spec_sha256": None})
+    request = dataclasses.replace(
+        request,
+        spec=spec.model_copy(update={"spec_sha256": spec_digest(spec)}),
+        strategy_factory=lambda seed: BreakoutWitness(seed, witness),
+        strategy_config=witness.as_config(),
+    )
+    report = run_walk_forward_experiment(
+        WalkForwardRequest(
+            backtest=request,
+            scheme=WalkForwardScheme(
+                mode="ANCHORED", train_trading_days=8, test_trading_days=5, embargo_trading_days=1
+            ),
+            baseline_factory=None
+            if baseline is None
+            else lambda seed: BreakoutWitness(seed, dataclasses.replace(DAILY, trend_timeframe=baseline)),
+        ),
+        recorder=recorder,
+        catalog=recorder.catalog,
+        clock=FixedClock(registered + timedelta(hours=1)),
+        repository=repository_root(),
+        bound=load_validation_config().for_registration(registered),
+    )
+    unmeasured = "D1" in (trend, baseline)
+    assert report.result.metrics["server_day_measured"] is (not unmeasured)
+    evidence = market_evidence(report, configurations_tested=1, pbo=None, deflated_sharpe=None)
+    assert evidence.server_day_measured is not unmeasured
+    assert has_evidence_prudence(report.result) is not unmeasured
