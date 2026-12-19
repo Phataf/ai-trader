@@ -153,7 +153,7 @@ def test_grants_follow_the_roles_matrix(pg_db: PgTestDatabase, table: str) -> No
     with pg_db.engine.connect() as connection:
         for role in r.SERVICE_ROLES:
             for privilege, expected in (
-                ("SELECT", role in r.lab_select_roles(table)),
+                ("SELECT", role in r.lab_select_roles(table) and role != r.UI_ROLE),  # tia_ui : test_pg_ui_grants
                 ("INSERT", role in r.lab_insert_roles(table)),
                 ("UPDATE", False),
                 ("DELETE", False),

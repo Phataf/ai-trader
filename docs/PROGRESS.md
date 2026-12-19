@@ -1,26 +1,192 @@
 # Avancement du projet
 
-À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). Mis à jour le 2026-12-08 vers
-19:00 UTC (PR n°34 et n°36 à n°41 fusionnées ; `0009` appliquée à `traderia_dev` ; aucune connexion Python au
-compte A encore faite). L'état de chaque chantier est tenu dans
-`docs/chantiers/etat-chantier-N.md` ; la coordination le reporte ici.
+À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-18 vers
+21:10 UTC** (`main` = `1ad1c4b`, décisions du propriétaire du 18/12 à 07:10, 11:40 et 16:52 UTC ; la section « Mise à
+jour du 2026-12-18 à 21:10 » prime sur les suivantes). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est ici. L'état de
+chaque chantier est dans `docs/chantiers/etat-chantier-N.md`.
 
-## Où en est-on
+## Mise à jour du 2026-12-18 à 21:10 UTC (`main` = `1ad1c4b`) — prime sur les sections suivantes
 
 | Élément | État |
 | --- | --- |
-| Version | 0.3.0 ; jalons 1.0 à 1.5, **1.6 parties 1 et 2 (PR n°35, n°40 : Risk Engine, Compliance Engine, commandes signées et anti-rejeu, hors ligne)**, 2.1 à **2.4 (PR n°34)**, 3.1, **3.2 (PR n°37)**, budgets d'IA (`0008`), 4.1 et **4.2 (PR n°38 : API de lecture locale, `0009`)** fusionnés ; proposition de calendrier (PR n°39, non fixée) ; arrêt sur `trade_allowed` vrai (PR n°41, formulation à corriger) ; `main` = `67cfbe8` |
-| CI de `main` | Verte sur chaque fusion du 2026-12-08 soir (`9200de3` #38, `4881350` #37, `a5074b6` #34, `dfd4392` #36, `4a5de34` #40, `073b252` #39, `67cfbe8` #41 ; cinq contrôles requis). |
-| Protection de `main` | Ensemble `main-protegee` (id 28869258), modifié le 2026-12-08 sur accord du propriétaire : **cinq contrôles requis** (`quality` Linux et Windows, `secrets-scan`, `integration-pg`, **`ui`**), PR obligatoire, branche à jour (strict), fils de revue résolus, ni force-push ni suppression, aucun contournement |
-| Session de coordination | Dépôt principal ; branche **`coord/suivi-2026-12-08-c`** (depuis `67cfbe8` : `0009` appliquée, décisions du propriétaire du 2026-12-08 soir) ; ne fusionne jamais |
-| Chantiers | **Chantier 1** : 1.6 parties 1 et 2 fusionnées ; en local (non publiées) : cycles v1 (calendrier, vue du registre, fin de cycle, objectifs, suspensions, étape pure), plan 1.7/1.8, correction de la formulation de la PR n°41 ; ensuite arrêt d'urgence et gardien hors ligne. **Chantier 2** : 2.4 fusionnée ; `0010` (delta approuvé) et 2.5 incréments 1 à 3 en local. **Chantier 3** : 3.2 fusionnée ; `0011` (`tia_sources`) à écrire, intégrité de l'autorisation IA et lecture des sources en local. **Chantier 4** : 4.2 fusionnée ; santé mobile en local ; inventaire des droits de `tia_ui` demandé. Aucune stratégie qualifiée |
-| Visibilité | Dépôt **public**. Cible : GitHub Pro, puis dépôt privé ; aucun changement sans confirmation du propriétaire |
-| PostgreSQL 16 | Conteneur `traderia-pg16` (127.0.0.1:5434) ; **`traderia_dev` en révision `0009`, type `OPERATIONAL`, depuis le 2026-12-08 vers 18:45 UTC** (sauvegarde `D:\TraderIA-Sauvegardes\pg\traderia_dev-20261208T184322Z`, SHA-256 `d6f29a43…ffaa`, restaurée dans `traderia_restore_pre0009` : empreintes du schéma et des données identiques ; avant et après : 0 commande, 0 message de file ; après : vue `tia.queue_summary` en `security_barrier`, `SELECT` pour `tia_ui` seul (et le propriétaire), aucun droit `PUBLIC`, aucune fonction `SECURITY DEFINER` sans `search_path`). Constats antérieurs à `0009`, inchangés : `PUBLIC` garde `EXECUTE` sur 10 fonctions d'aide `lab.*` (`SECURITY INVOKER`, révocation demandée dans `0010`) ; `tia_ui` lit les 49 tables de `tia` par conception de `0001` (inventaire des droits minimaux demandé au chantier 4). Chaîne `0001 → 0002 → 0003 → 0006 → 0007 → 0008 → 0009`, une seule tête. Bases de restauration `traderia_restore_20261207`, `_pre0003`, `_pre0006`, `_pre0007`, `_pre0008`, `_pre0009` conservées jusqu'à votre décision |
-| Prochain point d'arrêt | Compte A **bloqué** (constat du 2026-12-08, 18:50 UTC) : terminal (PID 25216, lancé le 2026-12-07) à l'écoute sur `127.0.0.1:22346`, `assistant.ini` avec `Enable=1` pour le terminal et MetaEditor (inchangé depuis le 2026-12-07 12:37 UTC) ; `config/demo/accounts.yaml` absent (chemin ignoré par git) ; entrées du coffre `xm-demo-a.password` et `db.tia-ui` présentes ; `config check` valide. Procédure du propriétaire : `docs/NEXT_STEPS.md` |
-| WSL2 | **Réglages validés appliqués le 2026-12-06** (6 Go, 4 processeurs, 2 Go d'échange, récupération graduelle) ; données PostgreSQL vérifiées identiques ; retour arrière : `install-poste-dev.md` §4 |
-| ADR récentes | 0031 à 0035 acceptées ; 0035 amendée le 2026-12-07 (§ 2.7) ; **0034 précisée le 2026-12-07** (§ 4 : exécution simulée d'un backtest) ; **0036** acceptée, points 6 à 8 et **point 9** (intégrité dégradée) ; **0037** (gel de `models`) dans la PR n°19 |
+| `main` | `1ad1c4b96bd66ddae8df44306f9bb9de39e50e32`. Le propriétaire a fusionné le 18/12 la n°119 (continuité), la n°120 (C11), la n°122 (AC1-18), la n°121 (code de l'ADR 0047) et la n°123 (séances simulées dans /lab, 16:24 UTC). CI de `main` verte. Aucune PR ouverte au relevé de 20:55 UTC. Tête Alembic : 0016 |
+| Décisions du 18/12 à 16:52 | **0048-FIN** OUI : les entrées restent bloquées tant que l'issue reste inconnue ; la mise en quarantaine d'un compte définitivement ambigu viendra par un texte distinct. **0048-T** OUI : tolérance d'avance du poste de 5 minutes pour un constat signé. **Q3-LECTURE** : pris acte ; avant le journal complet 1.7.3, l'absence de `exits_due` donne `READ_FAILED`. **MANDAT-EXPIRÉ** OUI : les positions existantes sont comptées sur le dernier mandat signé, même expiré, sans nouvelle entrée. **UI-SECRET** : décidé au besoin, selon la procédure de démarrage de l'interface ; rien n'est recréé sans nécessité. Le terminal A et les comptes existants sont employés tels quels. Toutes les protections restent : budget API 0 USD, réel verrouillé, aucune transaction XM, aucune migration persistante, aucun nouvel accès au coffre, aucune compilation ni aucun chargement MQL5 |
+| N2, instance vierge | Séances a à d perdues, aucune authentifiée. **Séance e (18/12, 20:26 à 20:42 UTC) : conforme.** La case « Disable automatic trading via external Python API » est la clé `Api` de la section `[Experts]` de `Config\common.ini` (0 décochée, 1 cochée). L'état `Api=1` avec `Enabled=0` s'obtient en changeant une seule ligne et tient à la relance (case cochée et grisée). Instance isolée du réseau, exécutable inchangé. Faits consignés dans `docs/runbook/xm-facts.md` |
+| Terminal A | Relu le 18/12 à 21:00 UTC, fermé, en lecture seule : aucune écriture depuis le 17/12 à 11:32 UTC ; `[Experts]` porte une seule ligne `Api=0` (protection Python inactive). Étape 0 nécessaire : modification hors ligne de cette seule ligne, A fermé, par le propriétaire, avec sauvegarde hors dépôt et essai de restauration. La commande a été essayée sur fichiers fictifs (20 cas) et sur une copie du fichier de l'instance vierge, qui porte déjà `Api=1` : elle s'arrête sans rien écrire |
+| D11, observation du compte A | **Aucune lecture XM réussie à ce jour.** Fiche v3.2-r1 au SHA `d3e053c` du lanceur rédigée ; elle attend une décision du propriétaire sur le dossier AppData qu'une instance portable crée. Ordre : étape 0, constat du propriétaire A connecté (case Python cochée même grisée, Algo Trading désactivé, barre d'état connectée, compte de démo), puis D11, une seule fois, par le propriétaire. Lecture en quatre niveaux distincts : JSON valide, `attached`, `account_checked`, `balance_read` (montant jamais lu ni persisté). Seul « observé » avec les trois booléens vrais est une lecture complète ; sinon « lecture partielle, niveau atteint : … » |
+| Protections transactionnelles | Sur `main` : C9, **C11**, **AC1-18**. En local, à publier dans l'ordre : règle 173-Q3 ; fermeture répétée et sa démonstration (FakeBroker : comptes en couverture, en compensation, en mode inattendu, fermeture précédente d'issue inconnue) ; levée du verrou R7 ; journal durable 1.7.3 S1–S3, S2 corrigée (deux lectures distinctes à au moins 10 s d'intervalle avant de conclure qu'une position a disparu) ; échéance du bail, plan v2 (reprise contrôlée : aucune reprise à chaud automatique, aucun envoi avant l'exclusion prouvée de l'ancien processus et une réconciliation complète ; un échec efface la preuve du bail) ; ADR 0048 v1.2, texte puis code ; MANDAT-EXPIRÉ. Tous sur `main` avant la qualification transactionnelle, avec S4 et S5 après D11 |
+| Laboratoire | Code de l'ADR 0047 sur `main` (n°121). Levée du verrou R7 : PR distincte, tests d'abord (ADR 0047 § 5). La garde du lot reste une garde applicative, jamais une contrainte d'intégrité de la base |
+| Interface | Séances simulées dans /lab sur `main` (n°123). Seconde PR : « aucune donnée XM », fraîcheur par séance (l'heure de clôture d'un trade simulé s'affiche comme « heure simulée » ; l'écran dit « fraîcheur du rapport inconnue »), procédure de démarrage (base, API, interface ; l'API lit le coffre : geste du propriétaire), scénario de démonstration écran par écran. Objectif indicatif : samedi 19 décembre |
+| Gardien MQL5, calendrier | Inchangés : revue de la variante S et page de compilation écrite seulement ; producteur du calendrier et amendement de l'ADR 0046 à publier. Aucune compilation, aucun auto-test, aucun chargement |
+| Sauvegarde D2 | Inchangée : chaque chantier commite avant le geste du propriétaire ; moratoire sur les worktrees jusqu'à son accord écrit |
+| Budget d'exécution API | 0 USD. Réel verrouillé (ADR 0006). Aucun ordre, aucun `order_check` |
 
-## Jalons
+### Anomalies ouvertes (18/12, 21:10)
+
+- **Protection Python de A** : `Api=0` ; étape 0 de la fiche v3.2-r1.
+- **H-XM-PYTHON-API-KEY** : que `Api=1` tienne sur A connecté et que le terminal le rende à Python : constat du
+  propriétaire, puis D11.
+- **-10005** au rattachement : ouvert ; D11 sera le premier essai avec un terminal connecté.
+- **Dossier AppData créé en mode portable** : décision du propriétaire attendue.
+- Protections transactionnelles ci-dessus pas encore toutes sur `main` : tout ordre XM reste bloqué.
+- **Audit des émissions réussies** et **chaîne de signature de production** dans la recette : à faire.
+- **Calendrier** : aucune liste réelle. **Terminal R** non installé ; `config/demo/accounts.yaml` à créer par le
+  propriétaire avant D11.
+
+## Mise à jour du 2026-12-18 à 12:30 UTC (`main` = `5e61c54`)
+
+| Élément | État |
+| --- | --- |
+| `main` | `5e61c542bcf8bd3b7b66e88b62d99b3a705affb6`. Le propriétaire a fusionné le 18/12 la n°115 (ADR 0045, 10:05 UTC), la n°117 (C9, 10:30), la n°118 (consultation des mandats et des risques, 10:54), la n°114 (ADR 0047, 11:16) et la n°116 (garde du lot d'exposition, 11:39). CI de `main` verte. Aucune PR ouverte au relevé de 12:07 UTC. Tête Alembic : 0016 |
+| Décisions du 18/12 | 07:10 : N2-Q2 sur l'instance vierge seulement, ADR 0047, migrations reportées après D11, C11, garde du lot avant toute levée du verrou R7. 11:40 : **173-Q3** OUI (aucune nouvelle entrée sur un compte lorsqu'une sortie reste due ; les sorties protectrices restent prioritaires) ; **173-Q2/Q4** OUI (constat par document signé, qui ne remplace jamais une preuve du courtier et ne rouvre pas les entrées) ; **173-COUPURE** reportée après la qualification du gardien, option A applicable |
+| D11, observation du compte A | **Aucune lecture XM réussie à ce jour.** Les essais -1 à -4 (16-17/12) étaient des diagnostics hors ligne : réseau coupé, aucun compte connecté. Tous ont fini en `ATTACH_FAILED` au rattachement (-10005 au 4e), avant toute question de compte. Chemin : N2 sur une instance vierge (contrôle C0 complété par « Ouvrir le dossier des données »), puis la fiche v3.2-r1 au SHA `d3e053c` du lanceur (local, preuve sous jeton), V2 sur A fermé, constat du propriétaire A connecté, D11 une seule fois. Lecture en quatre niveaux distincts : JSON valide, rattachement, compte vérifié, solde validé (montant jamais lu ni persisté) |
+| Terminaux | A : portable, build 6410, signature valide, un compte enregistré dans le terminal. B et C : aucun terminal portable dédié ; une installation standard au build 6410 existe. B et C ne sont pas lancés |
+| Protections transactionnelles | **C9** sur `main` (n°117). **C11** : vert sous jeton, publication en cours. **AC1-18** : fusion de `main` faite en local, suite sous jeton à venir. Règle 173-Q3 : dans `control/`, tests d'abord. Document signé 173-Q2/Q4 : ADR groupée avec l'ADR 0043, texte avant le code, avant le premier ordre de démo. Deux risques examinés avant la qualification transactionnelle : ancien détenteur du bail réveillé avant `order_send`, fermeture répétée sur une fermeture d'issue inconnue |
+| Journal durable 1.7.3 | Proposition v3 alignée sur C11 : un constat signé consigne l'issue déclarée par le propriétaire, ne rouvre pas les entrées ; seule une preuve du courtier lève `ENTRY_UNSETTLED`. Étape 1 dès que C11 est sur `main` |
+| Laboratoire | ADR 0047 adoptée (n°114). Garde applicative contre la réutilisation d'un lot (n°116) : elle vit dans le code des registres et n'est pas une contrainte d'intégrité de la base ; son renforcement en base demande une migration, après D11, sur demande distincte. Code de l'ADR 0047 et inventaire des écrivains de `lab.data_exposures` : publication en cours. Le verrou R7 reste en place jusqu'à une étape distincte. Simulations en `SIMULATED` |
+| Interface | Sur `main` : /, /system, /mandates et /risk lisent l'API. PR B (séances simulées dans /lab, compte A sans relevé) : fusion de `main` faite en local. Ensuite : mention « aucune donnée XM », fraîcheur par séance, procédure de démarrage et scénario de démonstration. Objectif indicatif : samedi 19 décembre |
+| Gardien MQL5 | Variante S complète en local, en attente de revue. Aucune compilation, aucun auto-test, aucun chargement |
+| Calendrier économique | Producteur local, en attente ; amendement de l'ADR 0046 à venir |
+| Sauvegarde D2 | Travail non commité conservé sur une branche locale. Commandes contrôlées préparées et essayées à blanc : 460 références, liste identique avant le paquet, dans le paquet et dans le clone ; fsck sans erreur. Le geste sur support chiffré reste au propriétaire. Moratoire sur les worktrees en vigueur |
+| Budget d'exécution API | 0 USD. Réel verrouillé (ADR 0006). Aucun ordre, aucun `order_check` |
+
+### Anomalies ouvertes (18/12, 12:30)
+
+- **Protection Python de A** : `Api=0`, à traiter par N2 puis V2.
+- **-10005** au rattachement : ouvert ; D11 sera le premier essai avec un terminal connecté.
+- **C11** et **AC1-18** pas encore sur `main` : tout ordre XM reste bloqué.
+- **Audit des émissions réussies** et **chaîne de signature de production** dans la recette : à faire.
+- **Calendrier** : aucune liste réelle.
+- **Journal durable 1.7.3** : étape 1 à venir.
+- **Terminal R** non installé ; `config/demo/accounts.yaml` à créer par le propriétaire.
+
+## Mise à jour du 2026-12-18 (`main` = `e83a6ae`) — prime sur les sections suivantes
+
+| Élément | État |
+| --- | --- |
+| `main` | `e83a6aee835f1ae8cd50654a867845f40acc56b1`. Le propriétaire a fusionné les n°104 à n°111 entre le 17/12 à 23:34 et le 18/12 à 05:31 UTC. Aucune PR n'est ouverte au relevé du 18/12 à 05:32 UTC. Tête Alembic `0016`, inchangée, une seule tête |
+| Décisions du 17/12 à 23:51 | **BALANCE-READ** : OUI. **AC1-18** : OUI, avec ses précisions. **SIM-BASE** : reportée. Les décisions antérieures restent applicables. Priorité : le résultat N2, puis le premier JSON valide D11. Réel verrouillé, budget API 0 USD, aucune transaction XM, aucun nouvel accès au coffre, aucune migration persistante, aucun chargement MQL5 |
+| Fusionné le 17-18/12 | Recette verticale FakeBroker (n°104) ; continuité à `ec447b1` (n°105) ; suites de la n°75, passerelle de modèles (n°106) ; **ADR 0046** calendrier officiel EURUSD, adoptée par la fusion (n°107) ; stop de mean-reversion compté depuis la cotation exécutable (n°108) ; **gardien 0.2.0**, corrections P1 et P2 et quota de 9 par minute (n°109) ; écran /system sur `/services` et `/integrity`, bandeau « horloge non qualifiée » (n°110) ; validation v2, critères de rejet R1 à R7 dans la décision d'exploration (n°111) |
+| D11, observation du compte A | **Aucune lecture XM réussie à ce jour.** `common.ini` de A porte toujours `[Experts] Api=0`, sans écriture depuis le 17/12 à 11:32 UTC. Avant D11 : N2 (V3 sur une instance vierge, copie du seul `terminal64.exe` au build 6410, réseau coupé, jamais authentifiée ; puis V2 sur A fermé, seulement si V3 identifie une clé, avec sauvegarde et restauration essayée). N2 ne résout pas -10005 et ne prouve pas que D11 réussira. Ensuite : `balance_read` dans le lanceur (vrai seulement si le solde déjà lu au palier compte passe sa validation ; aucun nouvel appel MT5 ; jamais le montant), fiche v3.2 au nouveau SHA, une seule exécution par le propriétaire |
+| Protections transactionnelles | **C9** (ADR 0045 et code, chantier 1) : vert en local, à publier. **C11** : une décision du propriétaire sur une issue ambiguë n'est jamais un fait du courtier ; le journal garde l'issue inconnue ; une preuve ultérieure du courtier l'emporte. Avant tout branchement transactionnel, des tests doivent démontrer : le journal durable 1.7.3, la reconstruction après redémarrage, la cohérence du registre et du journal, l'audit des émissions réussies (aujourd'hui seuls les refus sont audités). La recette devra passer par la chaîne de signature de production (`HmacKeyRing.from_store`, port `SecretStore` de test), sans accès au vrai coffre |
+| AC1-18 | Une modification par position toutes les 10 s : aucun code ne l'applique aujourd'hui. Décision OUI : dans la passerelle, valeur signée de `config/compliance.yaml`, par compte et par position, accès concurrents sérialisés ; source durable, et une lecture incohérente ou indisponible refuse la modification ; fermetures, réductions et annulations protectrices jamais retardées. Après C9, tests d'abord |
+| Calendrier économique | ADR 0046 adoptée. Le producteur (chantier 5, local, suite verte) se publie après la fusion de `main`. Amendement court à venir : `RESIDUAL_RISK` réservé aux catégories prévues par l'ADR (toute autre doit être `COVERED`), et entrée refusée si la liste ne couvre pas l'horizon de détention exigé par les règles. Aucune liste réelle n'est saisie : sans elle, toute entrée reste refusée |
+| Laboratoire | Validation v2 : R1 à R7 dans la décision d'exploration (MARKET seulement). R7 reste une ligne déclarée dans `failure_criteria` pendant le développement ; une représentation structurée est exigée avant que l'incrément B (R8, séance scellée) l'utilise dans une décision |
+| Gardien MQL5 | 0.2.0 sur `main`. Variante S en cours (chantier 1, relue par le chantier 6). Une page de compilation et de tests est préparée ; la compilation est un geste du propriétaire. **Aucun chargement** dans un terminal sans accord distinct, jamais sur A |
+| Interface | /system et le bandeau d'horloge sont sur `main`. Suite : routes de consultation en lecture seule et raccordement des écrans existants (mandats, risques, résultats simulés), sur note courte d'abord. Aucune base SIMULATION. L'objectif du 19/12 est indicatif |
+| Preuve par SHA | La CI fait foi, sauf pour une migration, un contrat figé ou les schémas, une protection financière (control/risk, control/compliance, mt5/dispatch, reconcile, settlement, entry_gate, service, mql5/, models_gateway) ou le coffre : suite complète locale sur jeton |
+| PostgreSQL, sauvegarde | Horloge WSL2 non qualifiée (D3) : la preuve PostgreSQL est la CI. D2 (sauvegarde) n'est pas faite. Moratoire sur les worktrees en vigueur |
+| Budget d'exécution API | 0 USD. Réel verrouillé (ADR 0006). Aucun ordre, aucun `order_check` |
+
+### Anomalies ouvertes (18/12)
+
+- **Protection Python de A** : `Api=0`, à traiter par N2.
+- **-10005** au rattachement : ouvert, indépendant de N2.
+- **C9** (local, à publier) et **C11** (à coder) : tout ordre XM reste bloqué.
+- **AC1-18** : la limite de 10 s n'est appliquée par aucun code.
+- **Audit des émissions réussies** et **chaîne de signature de production** dans la recette : à faire.
+- **Calendrier** : aucune liste réelle ; couverture des catégories et horizon de détention à amender.
+- **Âge de l'heure du serveur** : non borné ; une hypothèse nommée est à poser.
+- **Codes d'erreur MT5** -10003 et -10004 : écart signalé, non corrigé.
+- **Journal durable 1.7.3** : à recréer depuis `main`.
+- **Terminal R** non installé ; `config/demo/accounts.yaml` à créer par le propriétaire.
+
+## Mise à jour du 2026-12-17 (`main` = `ec447b1`)
+
+| Élément | État |
+| --- | --- |
+| `main` | `ec447b15b1e0b67c07746b98387b56e2c5a262c6`. Depuis le 15/12, le propriétaire a fusionné 35 PR (n°69 à n°103). Aucune PR n'est ouverte au relevé du 17/12 à 21:53 UTC. CI verte. Tête Alembic `0016` (registre des dépenses d'IA, n°96), une seule tête |
+| Décisions du 17/12 | Textes du propriétaire de 09:55, 15:42 et 21:42 UTC, consignés par la coordination. À 21:42 : **D11-GO** OUI sous conditions, **D2-CODE** OUI, **PUB2-ÉTENDU** OUI, **C9** OUI, **CAL-ADR** OUI. Pas de nouvelle contre-expertise générale, pas de refonte de l'interface. Réel verrouillé, budget API 0 USD, aucune transaction XM, aucune migration persistante, aucun nouvel accès au coffre |
+| Observation du compte A (D11) | **Aucune lecture XM réussie à ce jour.** Le N1-ter (-4, 17/12 vers 11:31 UTC) a fini en `ATTACH_FAILED`, code -10005 (RES_E_INTERNAL_FAIL_TIMEOUT), sans nouvelle tentative. Le lanceur à paliers `07b7573` (local, `lot1/lanceur-paliers`) lit `terminal_info` avant `account_info`, lit `last_error` une fois juste après un échec de `initialize`, et garde l'attente de 60 s. D11-GO impose un constat préalable de la case Python : `common.ini` de A, relu le 17/12 à 21:54 UTC, porte toujours `[Experts] Api=0`, comme le 15/12 (H-MT5-TRADEAPI-GREYED). Si la case est décochée, N2 passe avant la fiche v3.2 ; l'exécution unique est faite par le propriétaire |
+| Versions relevées | Terminal A : build 6410 (fichier 5.0.0.6410). Paquet MetaTrader5 : 5.0.6231. Python 3.13.18, 64 bits. L'écart de versions est une piste, pas une cause établie. Aucun changement de version sans accord |
+| Publications | **PUB2-ÉTENDU** : une branche verte se publie sur signal de la coordination. Au plus deux PR ouvertes par chantier, aucun fichier commun avec une PR ouverte. Le corps de PR porte les quatre éléments et la liste V22. Restent soumis à un accord distinct : migration, contrat figé hors des ADR 0045 et 0046, coffre |
+| Preuve par SHA | Pour une branche publiée, la CI GitHub fait foi pour la suite complète (quality Ubuntu et Windows, integration-pg, ui, secrets-scan). La suite complète locale sur jeton n'est gardée que pour une migration (avec un créneau PostgreSQL D14), un contrat figé ou les schémas, une protection financière (control/risk, control/compliance, mt5/dispatch, reconcile, settlement, entry_gate, service, mql5/) ou le coffre |
+| Sûreté : C9 | Défaut constaté sur `main` par la recette verticale FakeBroker. Le registre des issues inconnues se referme sur un partiel non final alors que le journal reste `UNKNOWN` : le reliquat ouvert n'est plus suivi. Principe de correction approuvé (ADR **0045**, chantier 1) : un reliquat ouvert laisse la commande `UNKNOWN` et bloque les entrées, et rien n'est jamais renvoyé. **C9 bloque tout ordre XM**, mais ni l'observation, ni l'interface, ni la simulation |
+| Calendrier économique | Le Risk Engine refuse toute entrée sans calendrier frais (24 h). Aucun producteur n'existe sur `main`. Une solution intérimaire officielle pour EURUSD est approuvée dans son principe (ADR **0046**, chantier 5) : provenance `EXTERNAL_HISTORICAL` marquée `OFFICIAL_SCHEDULE`, vérification quotidienne signée, liste trimestrielle, nouveau contrat. AC1-23 restera « intérimaire, piste 2 », jamais « qualifié » |
+| ADR | **0040** (couverture dans un même compte, option A) : **approuvée** le 2026-12-14 (texte n°4, SHA-256 `8b61f0b7…`). Texte sur `main` depuis `0b17765`, mis en œuvre par la n°93 (tâche 4.1). **0044** acceptée le 17/12 (n°92). Numéros attribués : **0045** (C9) et **0046** (calendrier). 0042 et 0043 restent réservés par des branches locales du chantier 1 |
+| Gardien MQL5 | Corrections P1 et P2 et quota de 9 par minute prêts sur `lot1/gardien-p1-p2-v25` (`6f805af`, local, suite complète verte), en attente de publication. Variante S : conception close et relue (note v2 et addendum 1). R1 durcit T4 v2 : la décision de quota se prend à chaque prise de bail. Le code S s'écrit dans un arbre neuf (D2-CODE). **Aucun chargement d'un programme MQL5** sans accord distinct, et jamais sur A |
+| Recette verticale FakeBroker | `lot1/recette-verticale-fakebroker` (`d1ab059`, local) : un seul test d'intégration, vert en suite complète et sur PostgreSQL (créneau D14, 898 réussis). Elle documente les constats C1 à C10, dont C9. Elle ne prouve rien sur XM |
+| Interface | Pas de refonte. Raccordement progressif aux API réelles (chantier 4) : d'abord l'écran /system sur `/services` et `/integrity`, puis un bandeau « horloge non qualifiée » sur tout affichage en lecture seule. Le compte A viendra après D11 et l'autorisation de persistance. Une base SIMULATION isolée et jetable est seulement étudiée : une note est présentée avant toute création |
+| PostgreSQL du poste | L'horloge de WSL2 n'est pas qualifiée (D3 ouverte) : aucune suite PostgreSQL locale, la preuve PostgreSQL est la CI. Les créneaux D14 du 17/12 sur le conteneur jetable sont verts : 4.17b 909, mandat en vigueur 845, recette 898 |
+| Sauvegarde | Le moratoire sur les worktrees reste en vigueur. D2 (sauvegarde) n'est pas faite. Elle reste exigée pour les branches locales et avant le H24. D2-CODE ne l'exige plus pour le code neuf, publié par PR, du calendrier et du gardien S |
+| Budget d'exécution API | 0 USD. Réel verrouillé (ADR 0006). Aucun ordre, aucun `order_check` |
+
+### Anomalies ouvertes (17/12)
+
+- **C9** : reliquat de partiel non suivi (voir plus haut). Bloque tout ordre XM.
+- **Calendrier** : aucun producteur sur `main`, donc toute entrée est refusée. L'ADR 0046 et le producteur sont à faire.
+- **Âge de l'heure du serveur** : il n'est borné nulle part. Une proposition viendra en hypothèse nommée, sans code.
+- **Codes d'erreur MT5** : `mt5/errors.py` nomme -10003 `RES_E_INTERNAL_FAIL_INIT` et -10004 `RES_E_INTERNAL_FAIL_CONNECT`. La grille v3 de la coordination ne trouve pas de source pour -10004 et donne deux sens à -10003. L'écart est signalé, pas encore corrigé.
+- **Journal durable 1.7.3** : sur `main`, seule l'interface `CommandJournal` existe, et `dispatch.py` interdit tout branchement réel avant ce jalon. La branche locale `lot1/journal-durable-1.7.3` (`3f8fb8c`, base du 15/12) n'est pas publiable en l'état ; elle sera recréée depuis `main`.
+- **Terminal R** : non installé. `config/demo/accounts.yaml` : absent ; le propriétaire le crée lui-même pour D11.
+
+## Mise à jour V21-r1 (2026-12-15, vers 23:25 UTC)
+
+| Élément | État |
+| --- | --- |
+| `main` | `60182bd3fa990063cb9b69b47f632fdba9c729aa`. Fusionnées par le propriétaire : n°67 (complément D12, 22:23 UTC, `e59b63a`), n°68 (continuité V20, 22:41 UTC). CI 5/5 après chaque fusion ; `integration-pg` sur `main` : 666 réussis, 0 échec. Tête Alembic `0012`, une seule tête. Aucune dépendance nouvelle |
+| Décisions | Confirmation du propriétaire de 22:56 UTC : **E1** (D9 : ADR 0043 v5.1, addendum 1, erratum 1 `30dc779a…` ; implémentation hors ligne), **E2** (journal 1.7.3 et D6 `f50fe01`, à son rang, garde de provenance de `durable_readings`), **E3 voie A** (amendement n°2, bougies et ticks, EURUSD seul, hors ligne), **E4** (corrections P1 et P2 du gardien hors ligne ; protocole `14eead0` déposé pour revue), **E5a** (confidentialité `57754cb`), **E5b** (H-MODELS `fac4389`, `0ab2ee0`, prioritaire), **E5c** (import `633adfd`), **E5d** (registre des dépenses), conservation locale de `9af7a71` (faite, 115 références). **D11 : accordée (option A), exécution suspendue.** D2 et D3 ouvertes. Réponse du support XM consignée comme preuve écrite du propriétaire (hors dépôt) : autorisation de principe des EA, sans dérogation aux conditions générales, ni approbation des quotas, ni droit sur les données |
+| Observation du compte A | **Suspendue.** Terminal portable préparé par le propriétaire ; build 6410 ; un seul processus `/portable` ; ports 22345 et 22346 fermés ; aucun EA attaché. Blocage : la case « Désactiver le trading algorithmique via l'API Python externe » est grisée et décochée quand le trading algorithmique est coupé ; hypothèse H-MT5-TRADEAPI-GREYED (non versée à `xm-facts.md` avant le diagnostic). Le lanceur `ec998c4` lit compte, positions, ordres et historique avant de vérifier ses motifs d'arrêt : une version qui s'arrête avant demanderait une nouvelle décision sur D11 |
+| PostgreSQL structurel (D14) | Créneau 8 : garde du Lab au SHA actualisé, 259 réussis. Authentification de test temporaire en préparation |
+| Prochaines PR | Voir `docs/NEXT_STEPS.md`, mise à jour V21-r1 |
+
+## Mise à jour V20-r1 (2026-12-15, vers 21:25 UTC ; lire 21:21)
+
+| Élément | État |
+| --- | --- |
+| `main` | `449887ab5ff1b6c7ee4b26c56cb8110f38ed0628`. Fusionnées par le propriétaire : n°58 (passerelle Anthropic, 18:59), n°59 (droits de `tia_ui`, `0012`, 19:16), n°66 (registre du chantier 1, 20:06), n°64 (continuité, 20:25), après n°63 et n°65. CI du push 5/5 après chaque fusion. Contenu fusionné identique au contenu vérifié (patch-id). Tête Alembic `0012`, une seule tête. Aucune PR ouverte au relevé de 21:14 UTC |
+| Décisions | Confirmation du propriétaire du 2026-12-15 à 20:40 UTC (`docs/reports/2026-12-15-decisions-du-proprietaire.md`) : **D11 accordée, option A** (première observation du compte A, une exécution supervisée lancée par le propriétaire, mot de passe principal, droits rapportés, aucune autorisation de trading) ; **D12** (complément de preuve des droits de `tia_ui`, PR ciblée), **D13 et D13-b** (quatre références de conservation locales, 114 au total, posées à 21:15 UTC), **D14** (conteneur PostgreSQL jetable `tia-pg-structure`, port 5445) accordées ; **D9** : avis favorable à la v5.1 et à son addendum 1, erratum ciblé à présenter, aucun code normatif avant. Ouvertes : D2 (support de sauvegarde), D3 (créneau de l'horloge), erratum D9 |
+| Observation du compte A | Accordée (D11, option A) ; **non exécutée**. Procédure de préparation de MT5 remise au propriétaire (hors dépôt). Portée corrigée : le lanceur appelle `open()` puis `close()`, jamais `batch()` : aucune comparaison de l'historique avant et après ; réglages lus une fois, au rattachement ; les journaux propres de MetaTrader ne sont pas des écritures de Trader IA ; le mot de passe principal n'est pas une restriction côté courtier. Lecture intégrale de l'historique tolérée cette fois seulement ; fenêtres bornées ensuite |
+| PostgreSQL structurel | Conteneur jetable `tia-pg-structure` (postgres 16.15 épinglé, PGDATA en tmpfs, 1 Go, 2 processeurs, `trust`) créé à 21:16 UTC ; créneaux : D12, registre des dépenses, garde du Lab, journal des lectures (D6). Ne qualifie ni l'horloge ni le poste |
+| Ordre des prochaines PR | Complément D12 ; `lot1/pr-preparation-envoi` ; garde du Lab (`0013`) ; `lot1/pr-contextes`, puis `lot1/pr-service-parcours` ; audit, indépendance, puis `lot1/reprise-n4-n10` (D4) ; confidentialité (V17-g) dès qu'elle est prête. Documentation seule à tout moment. Une PR à la fois |
+| Rangs Alembic | 1 `tia_ui` (`0012`, fait) ; 2 garde du Lab (`0013`) ; 3 journal des lectures (D6) ; 4 confidentialité ; 5 registre des dépenses d'IA ; 6 gestion 0039 ; 7 familles du Lab (`docs/chantiers/COORDINATION.md` § 4) |
+
+## Où en est-on (2026-12-15, V19-r1)
+
+| Élément | État |
+| --- | --- |
+| `main` | `b5e3ca27d5c67cfdb151c994fe062bcf88722c9a` ; PR n°63 (identité du processus du terminal, 17:31:04 UTC) puis n°65 (codes de retour du n°11, 18:01:30 UTC, actualisée par « Update branch », même patch-id) fusionnées par le propriétaire, après n°62, n°60 et n°61. CI du push sur `ec998c4` : 5/5 ; sur `b5e3ca2` : en cours au relevé de 18:09 UTC. Tête Alembic `0011`, une seule tête |
+| PR ouvertes (brouillons, base `main`) | **n°58** passerelle Anthropic, `2d817e5279ac6e22988cd4ca8e573bf00dcb6623` (V17-c), 6/6 à l'ancienne base, en retard sur `main`. **n°59** droits de `tia_ui`, `67dfbe2c570d9822452b9dc586c702c5159c94c0` (correctif du SQLSTATE 55000, D1, poussé à 18:03 UTC), CI en cours (`integration-pg` verte). **n°64** continuité (cette branche). Toutes en retard sur `main` : chacune s'actualise quand elle devient la prochaine à fusionner (quatre éléments) |
+| Décisions | Confirmations V11, V13, V17 (15:12 et 15:46 UTC) et **V19 (17:32 UTC)** consignées mot pour mot (`docs/reports/2026-12-15-decisions-du-proprietaire.md`). V19 : **D1, D4, D5, D6, D7 et D8 accordées** (push de `67dfbe2` ; débits `b8d4d33` ; complément n°11 v2, blocage durable v2.1 sans levée d'EVIDENCE_MISSING, témoin v3 : code hors ligne ; protocole 1.11 v3, aucun ordre) ; D9 (n°6 v5.1) attend un addendum ciblé ; D10 fermée ; D11 (feu vert de l'observation A) présentée ; D2 (support) et D3 (créneau de l'horloge) à préciser par le propriétaire ; D12 et D13 nouvelles. Les lignes V14, V15 et V16 n'ont aucune valeur |
+| Changement de SHA (V13-b, précisé en V16) | Une actualisation technique se prouve par quatre éléments ensemble : même patch-id, relecture du diff final contre `main`, dépendances vérifiées, cinq contrôles verts sur le nouveau SHA. Revue par Principal avant la sortie du brouillon |
+| Moratoire sur les worktrees | Depuis le 2026-12-15 vers 13:15 UTC, après l'incident de 11:38 UTC (suppression de trois worktrees par un nettoyage trop large ; aucun commit perdu ; rapport dans l'espace de supervision). Aucune suppression, déplacement ni nettoyage de worktree ; ni `gc`, ni `prune`, ni suppression de branche ou de référence. Levée après l'essai de restauration réussi et sur accord écrit. **Protection faite (V17-d)** : `gc.auto 0` posé dans le dépôt local du poste le 2026-12-15 à 16:07 UTC (lu `0` depuis les 32 worktrees) ; 110 références locales `refs/conservation/2026-12-15/<sha>` créées à 16:08 UTC, une par sommet de l'annexe de l'incident, jamais poussées. Restent non joignables 3 commits plus récents, encore cités par un reflog. `maintenance.auto false` non décidé, non posé. Relevé : `git.autofetch` actif dans VS Code et Cursor (signalé, non modifié) |
+| Univers | EURUSD d'abord ; US500 sous conditions ; or exclu pour A, B et C. A déterministe ; B et C en développement et simulation seulement |
+| PostgreSQL du poste | `traderia_dev` en `0009` (déclaré) ; `0010` et `0011` non appliquées. Horloge de WSL2 non qualifiée : aucune suite PostgreSQL locale ; la CI est la preuve PostgreSQL. Mesure de l'horloge de Windows préparée (V17-h accordée en principe ; heure à donner par le propriétaire), veille exclue du calcul de dérive |
+| Sauvegarde du code | **P0.** Relevé du 2026-12-15 13:18 UTC : 139 branches locales, 78 sans équivalent distant, 78 porteuses de commits absents de `origin` ; 110 sommets de commits non référencés. Gitleaks sur toutes les branches locales : 2 signalements dans des tests, faux positifs probables, absents de `origin`. Relevé de 14:46 UTC : 145 branches locales, 84 sans équivalent distant, 84 porteuses de commits absents de `origin` (ensembles différents). Plan prêt ; restauration à vérifier sur toutes les références, `refs/conservation/*` et `refs/remotes/*` comprises ; **support, jour et heure à préciser par le propriétaire** (V17-e) ; aucune archive à ce jour |
+| Observation du compte A | Code sur `main` (n°57 et n°63) ; **non exécutée**. Demande de feu vert D11 (catégorie 3) déposée par la coordination : SHA `ec998c4ef9e6361658de233df245fa9fccdd8a54`, arbre détaché dédié, commande, critères d'arrêt, limites du contrôle par PID. Préalables du propriétaire non remplis : terminal portable non installé, `config/demo/accounts.yaml` absent |
+| Budget d'exécution API | 0 USD. Réel verrouillé (ADR 0006). Aucun ordre, aucune connexion XM |
+
+## Avancement par fonctionnalité
+
+Échelle : **Conçue** (texte), **Développée** (code et tests hors ligne, sur une branche), **Intégrée** (sur `main`, 5/5),
+**Qualifiée** (preuve XM démo), **Opérationnelle**. Aucune fonctionnalité n'est qualifiée ni opérationnelle.
+
+| Fonctionnalité | Niveau | Où |
+| --- | --- | --- |
+| Contrats, configuration, coffre, journaux, audit, CLI (1.0 à 1.2) | Intégrée | `main` |
+| Collecte et séparation des données (1.5) | Intégrée | `main` |
+| Risk Engine, Compliance Engine, commandes signées (1.6 parties 1 et 2) | Intégrée | `main` |
+| Arrêt d'urgence | Intégrée | `main` (PR n°54) |
+| Gardien MQL5, passerelle à envoi unique, sorties dues (1.7.1, 1.7.2, 1.8) | Intégrée | `main` (PR n°56) ; gardien non chargeable avant le n°10 et AC1-25 ; passerelle non branchable avant 1.7.3 |
+| Mode observation du compte A | Intégrée | `main` (PR n°57, identité du processus PR n°63) ; première lecture sur feu vert distinct (D11, catégorie 3), non exécutée |
+| Journal durable des commandes (1.7.3) | Développée (parties 1 et 3, premier changement) | `lot1/journal-durable-1.7.3` `3f8fb8c`, locale ; partie 2 (SQL) au rang 7 ; prérequis de tout branchement |
+| Limites d'entrée signées (n°1), gestion 0039 (n°3), politique de débits v2 (n°4 et n°10) | Développée | `lot1/prix-limite`, `lot1/gestion-0039`, `lot1/politique-debits-v2`, locales |
+| Registre, préparation d'envoi, contextes, service de contrôle | Développée | quatre branches empilées du chantier 1, locales |
+| Codes de retour qui ne prouvent pas l'absence d'exécution (n°11) | Intégrée | `main` (PR n°65) ; complément v2 en code hors ligne (D5) ; qualification de tous les codes restants avant le premier ordre XM |
+| Laboratoire : registre, preuves, backtest (2.1 à 2.5) | Intégrée | `main` ; corrections 2.5 sur `main` (PR n°60) ; garde du budget de variantes (`fa11ae6`) : migration au rang 2, numéro tête + 1 à l'atterrissage |
+| Laboratoire : familles, qualité des données, version du moteur, expositions | Développée | branches `lot2/*`, locales |
+| Passerelle de modèles, budgets d'IA (`0008`) | Intégrée | `main` |
+| Passerelle Anthropic | Intégrée | `main` (PR n°58) ; sans connexion fournisseur, sans clé réelle, sans dépense ; hypothèse « 429, 503 et 529 non facturés » à corriger ou qualifier avant toute activation réelle |
+| Autorisation de dépense d'IA, premier mode (n°7) | Développée | pile locale du chantier 3 (`3af69bd`, `81db590`) ; migration et version de `SignedEnvelope` non réservées ; dépend de la n°58 |
+| Sources en quarantaine (`0011`) | Intégrée | `main` ; non appliquée |
+| Interface : lecture locale (4.1, 4.2) | Intégrée | `main` |
+| Droits minimaux de `tia_ui` | Intégrée | `main` (PR n°59, migration `0012`, non appliquée à `traderia_dev`) ; complément de preuve D12 en PR distincte |
+| Confidentialité des cinq tables de comptes | Conçue | textes v2 du chantier 4 ; code hors ligne accordé (V17-g, rang 3), local, à partir de la tête de la n°59 |
+| Blocage durable des pertes (n°6) | Conçue | v3 refusée ; v5 déposée (SHA-256 `7648d023…`), fiche de décision déposée ; non approuvée |
+| Sauvegarde chiffrée hors du poste | Conçue | inventaire fait ; archives et restauration à faire (V13-f) |
+| Trader A, B, C | Conçue | aucune stratégie qualifiée |
+
+## Jalons (historique, état au 2026-12-08 sauf mention)
 
 | Jalon | État |
 | --- | --- |
@@ -375,6 +541,23 @@ lint-imports (7) propres ; 70 schémas inchangés ; Gitleaks sans fuite.
 ## Anomalies ouvertes
 
 Voir `docs/NEXT_STEPS.md` pour l'ordre de traitement.
+
+Nouvelles au 2026-12-15 :
+
+- **Codes de retour qui peuvent masquer une exécution** (constat du chantier 1, `lot1/constat-codes-retour` `0923f25`) :
+  `REFUSED_RETCODES` (`core/ports.py`) contient CANCEL et ORDER_CHANGED ; POSITION_CLOSED, CLOSE_ORDER_EXIST et LOCKED sont
+  aussi à reclasser. Une entrée au marché qui reçoit CANCEL ou LOCKED devient REJECTED sans réconciliation, et la suivante
+  peut partir : double ordre possible. **Bloquant avant tout premier ordre**, même en démo. Texte à soumettre ; aucune
+  liste changée.
+- Réponse illisible **après** `order_send` : l'issue devient bien `UNKNOWN`, mais l'exception n'est pas typée et la
+  session n'est pas marquée perdue (P2).
+- Fusion empilée : la PR n°55 a été fusionnée dans `lot1/pr-arret-urgence` au lieu de `main`. Réparation : PR n°56.
+  Règle : une PR dont la base n'est pas `main` reste en brouillon.
+- Branches locales non sauvegardées hors du poste.
+- Horloge de WSL2 (reculs toutes les 30 à 40 s) et de Windows (avance de 1,08 s le 14/12, sauts à la sortie de veille) :
+  non qualifiées.
+- Coûts non réestimés par la gestion 0039 : limite connue, épinglée par un test (`b17f42d`) ; à corriger avant le premier
+  ordre.
 
 - **Comptes Windows** (relevé en lecture seule du 2026-12-08) : `Administrateur` (Administrateurs, docker-users),
   `traderia-s2` (activé, groupe Utilisateurs seulement, description « S2 TraderIA - supprimer apres validation »,

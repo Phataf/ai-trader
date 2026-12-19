@@ -102,7 +102,7 @@ class LocalTools:
     host: str
     port: int
     user: str
-    password: str | None = None
+    password: str | None = field(default=None, repr=False)
     bindir: Path | None = None
 
     def _tool(self, name: str) -> str:

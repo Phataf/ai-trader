@@ -1,0 +1,33 @@
+# Relevé des tarifs publics d'Anthropic, en USD par million de jetons. Aucun secret ; n'autorise aucune dépense.
+#
+# Lu sur les pages officielles ci-dessous, sans compte ni appel à l'API. Passé read_on + valid_calendar_days, la
+# passerelle refuse tout appel distant : relire les pages, puis corriger ce fichier dans une PR. À confirmer par le
+# propriétaire avant toute activation.
+#
+# Haiku 5.5 : le palier se décide par requête ; tous les jetons d'entrée comptent, cache compris.
+
+provider: anthropic
+read_on: 2026-12-14
+valid_calendar_days: 30
+source_urls:
+  - https://platform.claude.com/docs/en/about-claude/pricing
+  - https://platform.claude.com/docs/en/about-claude/models/overview
+  - https://platform.claude.com/docs/en/about-claude/model-deprecations
+models:
+  - provider_model_id: claude-haiku-5-5
+    tiers:
+      - {max_prompt_tokens: 100000, input: "0.10", output: "0.50", cache_write_5m: "0.125", cache_write_1h: "0.20", cache_read: "0.01"}
+      - {max_prompt_tokens: null, input: "0.50", output: "2.50", cache_write_5m: "0.625", cache_write_1h: "1", cache_read: "0.05"}
+    training_data_cutoff: 2026-06-30
+    not_retired_before: 2027-10-07
+  - provider_model_id: claude-sonnet-5-5
+    tiers:
+      - {max_prompt_tokens: null, input: "2", output: "10", cache_write_5m: "2.50", cache_write_1h: "4", cache_read: "0.10"}
+    training_data_cutoff: 2026-06-30
+    not_retired_before: 2027-09-28
+  - provider_model_id: claude-opus-5-5
+    tiers:
+      - {max_prompt_tokens: null, input: "4", output: "20", cache_write_5m: "5", cache_write_1h: "8", cache_read: "0.20"}
+    training_data_cutoff: 2026-06-30
+    not_retired_before: 2027-09-22
+note: "Prix mondiaux (inference_geo global) ; le traitement réservé aux États-Unis coûte 1,1 fois plus."

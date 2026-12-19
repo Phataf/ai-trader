@@ -74,6 +74,11 @@ Erreurs typées du noyau :
 `tests/integration/test_lab_visibility.py` rejoue les mêmes cas sur PostgreSQL, puis les transactions longues,
 annulées et concurrentes, les instantanés antérieurs et les verrous bloqués.
 
+**Jeu d'essai pour le jalon 3.3** : `tests/lab_memory_support.py` (`simulated_memory().reader(now)`) fournit une mémoire
+fictive, `SIMULATED` seulement : révisions successives, connaissance réfutée, révision enregistrée en retard, transaction
+lente, régimes calculés sur barres closes, états indéterminés et périmés. Aucune affirmation `MARKET`, aucun régime
+`VALIDATED` : filtrer sur `MARKET` y rend une mémoire vide, et l'agent ne doit alors rien en déduire.
+
 Question encore ouverte pour le chantier 3 : un plafond du nombre de révisions rendues par appel, côté passerelle de
 modèles. Les interfaces internes de l'agent de recherche (générateur d'hypothèses, vue des connaissances pour le
 laboratoire) arrivent avec les jalons 2.4 à 2.6, dans `traderia.lab`, et non dans `core`.

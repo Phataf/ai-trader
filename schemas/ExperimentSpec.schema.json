@@ -213,10 +213,81 @@
       ],
       "title": "PrimaryTest",
       "type": "object"
+    },
+    "RandomWitnessDeclaration": {
+      "additionalProperties": false,
+      "description": "Paramètres du témoin aléatoire fixés avant l'essai (critère R7 de la validation v2 ; ADR 0047). Le laboratoire\nen tire la configuration du ``RandomWitness`` correspondant, comparée à celle du témoin employé.",
+      "properties": {
+        "lookback": {
+          "minimum": 1,
+          "title": "Lookback",
+          "type": "integer"
+        },
+        "probability": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "maximum": 1.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Probability"
+        },
+        "stop_ranges": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Stop Ranges"
+        },
+        "target_ranges": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Target Ranges"
+        },
+        "timeframe": {
+          "enum": [
+            "M1",
+            "M5",
+            "M15",
+            "H1",
+            "D1"
+          ],
+          "title": "Timeframe",
+          "type": "string"
+        }
+      },
+      "required": [
+        "timeframe",
+        "lookback",
+        "probability",
+        "stop_ranges",
+        "target_ranges"
+      ],
+      "title": "RandomWitnessDeclaration",
+      "type": "object"
     }
   },
   "additionalProperties": false,
-  "description": "Préenregistrement : tout est fixé avant le premier résultat, graine comprise. ``spec_sha256`` est\nl'empreinte de la forme canonique (``traderia.core.signing.canonical_json``) de la spécification sans ce champ,\ncalculée par le registre ; elle lie chaque résultat à la spécification exacte.",
+  "description": "Préenregistrement : tout est fixé avant le premier résultat, graine comprise. ``spec_sha256`` est\nl'empreinte de la forme canonique (``traderia.core.signing.canonical_json``) de la spécification sans ce champ,\ncalculée par le registre ; elle lie chaque résultat à la spécification exacte.\n\nVersion 2 (ADR 0047) : ``random_witness``, facultatif, **omis de toute forme sérialisée quand il vaut ``None``** ;\nune spécification sans témoin garde ainsi ses empreintes d'avant (``spec_sha256``, ``payload_sha256``).",
   "properties": {
     "claim": {
       "default": "MARKET",
@@ -427,6 +498,17 @@
       ],
       "title": "Purpose",
       "type": "string"
+    },
+    "random_witness": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RandomWitnessDeclaration"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "registered_at": {
       "format": "date-time",

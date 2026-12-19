@@ -46,6 +46,7 @@ from .exposure import (
     InstrumentEquivalence,
     InstrumentRef,
     check_exposure,
+    check_session_exposures,
     lineage_closure,
     review_equivalence,
 )
@@ -396,6 +397,28 @@ class PgLabRegistry:
         }
         self._write(lambda c: insert_row(c, "data_exposures", exposure, values))
 
+    def record_session_exposures(self, exposures: Sequence[DataExposure]) -> None:
+        """Consigne ensemble les expositions d'une séance du segment scellé, **avant** toute lecture : tout ou rien,
+        dans une seule transaction, sous le verrou consultatif ``lab.data_exposures`` que prend aussi le déclencheur
+        de la base ; les expositions antérieures sont relues sous ce verrou. Deux séances concurrentes sous un même
+        lot sont donc sérialisées, et la seconde est refusée (lot déjà employé). Garde applicative : la base, elle,
+        ne refuse pas un lot réutilisé par une écriture directe."""
+        index = self.equivalences()
+
+        def write(connection: Connection) -> None:
+            connection.execute(text("SELECT pg_advisory_xact_lock(hashtext('lab.data_exposures'))"))
+            rows = connection.execute(text("SELECT payload FROM lab.data_exposures ORDER BY recorded_at, exposure_id"))
+            prior = [DataExposure.model_validate_json(row.payload) for row in rows]
+            check_session_exposures(exposures, prior, index)
+            for exposure in exposures:
+                values = {
+                    "instruments": [item.key for item in exposure.instruments],
+                    "data_origin": exposure.data_origin.value,
+                }
+                insert_row(connection, "data_exposures", exposure, values)
+
+        self._write(write)
+
     def record_result(self, result: ExperimentResult, run_id: UUID | None) -> None:
         """Consigne un résultat ; une conclusion refusée (``conclusion_refusals``) ne s'écrit pas."""
         refusals = conclusion_refusals(result)
@@ -417,6 +440,43 @@ class PgLabRegistry:
 
     def add_strategy(self, spec: StrategySpec) -> None:
         self._write(lambda c: insert_row(c, "strategies", spec))
+
+    def register_strategy(self, spec: StrategySpec, birth: StrategyStatusChange) -> None:
+        """Enregistre une version et sa naissance ``DRAFT`` dans **une** transaction (bibliothèque, jalon 2.5) : jamais
+        une version sans statut. La clé primaire refuse une version déjà enregistrée, même en concurrence."""
+        if (birth.strategy_id, birth.version) != (spec.strategy_id, spec.version) or birth.from_status is not None:
+            raise LabRegistryError("la naissance porte sur cette version, sans statut précédent")
+        if birth.decided_by != "LAB_AGENT":
+            raise LabRegistryError("le laboratoire enregistre ses versions sous LAB_AGENT")
+
+        def action(connection: Connection) -> None:
+            insert_row(connection, "strategies", spec)
+            insert_row(connection, "strategy_status_changes", birth, {"previous_change_id": None})
+
+        self._write(action)
+
+    def strategy_versions(self, strategy_id: str) -> list[StrategySpec]:
+        rows = self._rows(
+            "SELECT payload FROM lab.strategies WHERE strategy_id = :s ORDER BY created_at", {"s": strategy_id}
+        )
+        return [StrategySpec.model_validate_json(row.payload) for row in rows]
+
+    def family_strategies(self, family: str) -> list[StrategySpec]:
+        """Toutes les versions de la famille d'essais, retirées comprises, dans l'ordre d'enregistrement."""
+        rows = self._rows(
+            "SELECT payload FROM lab.strategies WHERE family = :f ORDER BY recorded_at, strategy_id, version",
+            {"f": family},
+        )
+        return [StrategySpec.model_validate_json(row.payload) for row in rows]
+
+    def experiment_specs(self, experiment_ids: Iterable[UUID]) -> dict[UUID, ExperimentSpec]:
+        """Spécifications enregistrées des expériences demandées (les inconnues sont absentes du résultat)."""
+        ids = list(dict.fromkeys(experiment_ids))
+        if not ids:
+            return {}
+        rows = self._rows("SELECT payload FROM lab.experiments WHERE experiment_id = ANY(:ids)", {"ids": ids})
+        specs = (ExperimentSpec.model_validate_json(row.payload) for row in rows)
+        return {spec.experiment_id: spec for spec in specs}
 
     def status_head(self, strategy_id: str, version: str) -> UUID | None:
         rows = self._rows(
