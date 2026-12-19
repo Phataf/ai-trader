@@ -38,10 +38,17 @@ TREND_BREAKOUT: Final = StrategyDefinition(
         "À la clôture d'une barre : achat au marché si la clôture dépasse le plus haut des lookback barres précédentes "
         "et si la clôture journalière a monté sur trend_lookback jours ; vente symétrique. Aucune entrée avec une "
         "exposition ouverte sur le symbole, ni sans historique complet, ni si une barre journalière manque : "
-        "journée close où l'unité de décision a des barres, ou plus de 4 journées de suite sans barre journalière."
+        "journée close où l'unité de décision a des barres, ou plus de 4 journées de suite sans barre journalière. "
+        "Aucune entrée sans cotation exécutable à l'instant de la décision."
     ),
-    exit_rules="Objectif serveur à target_ranges amplitudes moyennes de la clôture, ou stop serveur.",
-    stop_rule="stop serveur à stop_ranges amplitudes moyennes des lookback barres précédentes, jamais déplacé",
+    exit_rules=(
+        "Objectif serveur à target_ranges amplitudes moyennes de la cotation exécutable à la décision (demande pour un "
+        "achat, offre pour une vente), ou stop serveur."
+    ),
+    stop_rule=(
+        "stop serveur à stop_ranges amplitudes moyennes des lookback barres précédentes, compté depuis la cotation "
+        "exécutable à la décision, jamais déplacé"
+    ),
     horizon=StrategyHorizon.INTRADAY,
     typical_holding="de quelques heures à quelques jours",
 )
@@ -78,6 +85,7 @@ class TrendBreakout(DeterministicStrategy):
             stop_distance=width * self.number("stop_ranges"),
             target_distance=width * self.number("target_ranges"),
             rationale=f"clôture {close} hors du canal ({level}) de {len(previous)} barres, dans le sens journalier",
+            anchor="EXECUTION",
         )
 
     def _current(self, view: MarketReader, symbol: str, days: Sequence[Bar]) -> bool:

@@ -413,7 +413,7 @@ describe("operational overview on a phone", () => {
     ).toBeTruthy();
     expect(
       within(screen.getByRole("region", { name: "Comptes de démo" })).getByText(
-        "1 photographie à jour sur 1",
+        "1 photographie lue sur 1, horloge non qualifiée",
       ),
     ).toBeTruthy();
     const protections = screen.getByRole("region", { name: "Protections" });
@@ -457,10 +457,7 @@ describe("separation of modes", () => {
     "/intelligence",
     "/models",
     "/costs",
-    "/risk",
-    "/mandates",
     "/audit",
-    "/system",
   ])("says « non disponible » on %s, which has no operational source yet", async (url) => {
     serve(healthy());
     renderApp(url, operationalDataSource);

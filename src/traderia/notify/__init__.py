@@ -9,6 +9,12 @@ entrées, arrêt d'urgence ; AC1-19), dédupliquées et limitées en débit (``m
 commande entrante n'est lue : la pause ou l'arrêt par Telegram toucherait l'arrêt d'urgence et viendra par une décision
 et une PR distinctes. Le courriel, le résumé quotidien et les rapports périodiques restent hors de ce jalon.
 
+Tâche 4.11 (E1 à E5) : les transitions de commande (transmise, exécutée en tout ou en partie, non exécutée, issue
+incertaine avec rappel et issue fixée, stop serveur vérifié ou non) arrivent par le port du noyau
+``traderia.core.order_notices.OrderNotifier``, appelé par la passerelle d'exécution. ``order_messages`` les rend par des
+gabarits fixes ; pour le premier ordre, ``LogOrderNotifier`` les écrit au journal seulement, Telegram demandant une
+autorisation distincte du propriétaire.
+
 Paramètres de conception (choisis par le projet, ce ne sont pas des faits XM ni des faits Telegram) :
 
 - déduplication : un même message (même ``dedup_key``) n'est pas renvoyé pendant 900 s (``Deduplicator``) ;

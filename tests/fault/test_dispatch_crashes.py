@@ -28,6 +28,7 @@ from tests.dispatch_support import (
 )
 from tests.fault.test_kill_switch_without_agent_or_database import A, Desk, command
 from tests.guardian_support import write_as_guardian
+from tests.modification_support import no_previous_modification
 from traderia.core.contracts import LockFile
 from traderia.core.contracts.enums import CommandStatus, KillSwitchLevel
 from traderia.mt5.dispatch import Dispatcher, adds_risk, check_transition
@@ -50,6 +51,7 @@ def run_once(world: World, crash_at: int | None) -> bool:
         stop_move_unknown=world.stop_move_unknown,
         stop_state=world.stop_state,
         clock=world.clock,
+        modifications=no_previous_modification(),
     )
     try:
         if worker.recover(world.command.command_id) is S.PENDING:
@@ -173,6 +175,7 @@ def test_the_real_stop_is_seen_even_between_sending_and_the_call(
         stop_move_unknown=world.stop_move_unknown,
         stop_state=desk.switch.state,
         clock=desk.clock,
+        modifications=no_previous_modification(),
     )
     final = worker.dispatch(world.command)
     if adds_risk(world.command):

@@ -22,6 +22,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from tests.control_service_support import CALENDAR, LIMITS, PLENTY, A, MemoryRegister, measures
 from tests.factories import HMAC_KEY, HMAC_KEY_ID, intent, management, mandate
 from tests.fake_broker_support import GOLD, LOGIN, PASSWORD, SERVER, START, account, fx_symbol, gold_symbol
+from tests.modification_support import no_previous_modification
 from tests.mt5_support import demo_config
 from tests.unit.test_compliance_rules import POLICY, FakeBudget
 from tests.unit.test_risk_engine import FINGERPRINT
@@ -34,13 +35,16 @@ from traderia.control.exits import (
     ExitAdvice,
     ExitDuty,
     ExitStep,
+    HeldExit,
     IssuedExit,
     PositionsReading,
+    exits_due,
     next_step,
 )
 from traderia.control.keys import HmacKeyRing
 from traderia.control.risk.assemble import (
     CalendarReading,
+    ExitsDue,
     IntegrityReading,
     KillSwitchReading,
     MandateReading,
@@ -177,6 +181,7 @@ class Path:
         self.broker.connect(LOGIN, SERVER, PASSWORD)
         self.ask: Ask = lambda fn: fn(self.broker)
         self.hook: Callable[[str], None] = lambda step: None
+        self.held_exits: list[HeldExit] = []  # sorties décidées que le juge doit voir (173-Q3) ; aucune par défaut
         self.normalizer = TimestampNormalizer(self.account_ref)
         self.journal = Journal(self.clock)
         self.entries: dict[UUID, OrderCommand] = {}
@@ -290,6 +295,7 @@ class Path:
             stop_move_unknown=lambda ticket: False,
             stop_state=lambda ref: KillSwitchState(level=KillSwitchLevel.NONE, since=OPENED),
             clock=self.clock,
+            modifications=no_previous_modification(),
         )
 
     def readings(self, command: Command, port: BrokerPort) -> Readings:
@@ -357,6 +363,7 @@ class Path:
         now = self.clock.now()
         base: dict[str, Any] = {
             "reason": ManagementReason.RISK_ENGINE,
+            "account_ref": self.account_ref,
             "management_intent_id": None,
             "risk_decision_id": None,
             "compliance_decision_id": None,
@@ -489,6 +496,10 @@ class Path:
         ]
         return unsettled_entries(known, as_of=as_of, read_at=self.clock.now())
 
+    def exits_due(self, account_ref: str, *, as_of: datetime) -> ExitsDue:
+        self.hook("exits_due")
+        return exits_due(self.held_exits, account_ref, as_of=as_of, read_at=self.clock.now())
+
     def verified_status(
         self, strategy_id: str, version: str, public_keys: Mapping[str, Ed25519PublicKey]
     ) -> VerifiedStatus:
@@ -515,6 +526,7 @@ class Path:
 STEPS = (
     "broker_facts",
     "unsettled_entries",
+    "exits_due",
     "control_facts",
     "verified_status",
     "registered_horizon",

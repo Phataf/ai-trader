@@ -18,6 +18,7 @@ from uuid import UUID
 from traderia.control.compliance.assemble import IntentHistory
 from traderia.control.risk.assemble import (
     CalendarReading,
+    ExitsDue,
     IntegrityReading,
     KillSwitchReading,
     MandateReading,
@@ -113,6 +114,15 @@ class ControlFactsPort(Protocol):
         signées depuis. Une entrée aboutie juste après ce début n'est plus « sans issue », et sa position n'est pas
         encore visible : sans cette date, elle échapperait au compte des risques. Règle et horloges :
         ``traderia.control_service.unsettled``."""
+        ...
+
+    def exits_due(self, account_ref: str, *, as_of: datetime) -> ExitsDue | None:
+        """Positions du compte dont une sortie décidée n'était pas finie à ``as_of``, le début de la lecture du
+        courtier, **ou** s'est finie depuis (173-Q3 : aucune nouvelle entrée tant qu'une sortie reste due). Une sortie
+        finie juste après ce début pouvait laisser sa position dans les positions lues. ``None`` si le suivi des
+        sorties n'a pas pu être lu : jamais « aucune sortie due ». Tant que le journal des sorties du 1.7.3 n'existe
+        pas, aucun adaptateur ne la fournit, et l'absence refuse toute entrée (``READ_FAILED``). Règle :
+        ``traderia.control.exits.exits_due``."""
         ...
 
 

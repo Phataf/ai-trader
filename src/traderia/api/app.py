@@ -30,7 +30,15 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from traderia.api.ops import OpsHealth
-from traderia.api.schemas import AccountsResponse, EnvironmentResponse, IntegrityResponse, ServicesResponse
+from traderia.api.schemas import (
+    AccountsResponse,
+    EnvironmentResponse,
+    IntegrityResponse,
+    MandatesResponse,
+    RiskResponse,
+    ServicesResponse,
+    SimulationsResponse,
+)
 from traderia.api.views import Assembler
 from traderia.core.contracts import OpsHealthReport
 from traderia.observability.logging import get_logger
@@ -138,6 +146,18 @@ def create_app(
     @app.get(f"{API_PREFIX}/accounts", response_model=AccountsResponse)
     def accounts() -> AccountsResponse:
         return assembler.accounts()
+
+    @app.get(f"{API_PREFIX}/mandates", response_model=MandatesResponse)
+    def mandates() -> MandatesResponse:
+        return assembler.mandates()
+
+    @app.get(f"{API_PREFIX}/risk", response_model=RiskResponse)
+    def risk() -> RiskResponse:
+        return assembler.risk()
+
+    @app.get(f"{API_PREFIX}/simulations", response_model=SimulationsResponse)
+    def simulations() -> SimulationsResponse:
+        return assembler.simulations()
 
     if ops is not None:
         health = ops

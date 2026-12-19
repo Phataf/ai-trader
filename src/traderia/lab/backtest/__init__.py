@@ -12,7 +12,7 @@ from __future__ import annotations
 from .costs import GROSS, REALISTIC, RunScenario, ScenarioCosts, scenarios
 from .engine import BacktestEngine, SizingPolicy
 from .errors import BacktestError, InstrumentParametersError, LookAheadError
-from .feed import BarSeries, DataGap, MarketView, aggregate, build_series, load_dataset_bars
+from .feed import BarSeries, DataGap, MarketView, QuoteSource, aggregate, build_series, load_dataset_bars
 from .instruments import (
     EXECUTION_ONLY_FIELDS,
     InstrumentParameters,
@@ -43,6 +43,7 @@ from .runner import (
     read_window,
     run_backtest_experiment,
 )
+from .sealed import Finalist, SealedSession, run_sealed_session
 from .strategy import BACKTEST_ACCOUNT, BacktestStrategy, BookView, PendingView, PositionView, StrategyFactory
 from .walkforward import (
     WALK_FORWARD_VERSION,
@@ -52,9 +53,10 @@ from .walkforward import (
     market_evidence,
     oos_values,
     position_observations,
+    rejection_report,
     run_walk_forward_experiment,
 )
-from .witnesses import BreakoutParameters, BreakoutWitness, RandomWitness
+from .witnesses import BreakoutParameters, BreakoutWitness, RandomWitness, random_witness_factory
 
 __all__ = [
     "BACKTEST_ACCOUNT",
@@ -75,6 +77,7 @@ __all__ = [
     "BreakoutWitness",
     "DataGap",
     "ExperimentRecorder",
+    "Finalist",
     "InstrumentParameters",
     "InstrumentParametersError",
     "LookAheadError",
@@ -85,10 +88,12 @@ __all__ = [
     "PendingView",
     "PositionObservation",
     "PositionView",
+    "QuoteSource",
     "RandomWitness",
     "RunOutcome",
     "RunScenario",
     "ScenarioCosts",
+    "SealedSession",
     "SizingPolicy",
     "Sourced",
     "StrategyFactory",
@@ -115,8 +120,11 @@ __all__ = [
     "primary_test_metrics",
     "prudence_issues",
     "r_values",
+    "random_witness_factory",
     "read_window",
+    "rejection_report",
     "run_backtest_experiment",
+    "run_sealed_session",
     "run_walk_forward_experiment",
     "scenarios",
     "summarize",

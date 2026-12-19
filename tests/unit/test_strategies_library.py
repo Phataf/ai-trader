@@ -19,10 +19,11 @@ import pytest
 import traderia.strategies as strategies_package
 from tests.lab_backtest_support import MONDAY, SIM_SYMBOL, bar, fx_parameters
 from tests.unit.test_lab_backtest_lookahead import comparable, decisions, simulated
-from traderia.core.contracts import Bar, DataOrigin, Side, TradeIntent, TradingMode
+from traderia.core.contracts import Bar, DataOrigin, Side, Tick, TradeIntent, TradingMode
 from traderia.core.contracts.lab import StrategyComponent, StrategySpec
 from traderia.core.contracts.market import Timeframe
 from traderia.lab.backtest import REALISTIC, BacktestEngine, MarketView, SizingPolicy, build_series
+from traderia.lab.backtest.feed import step_of
 from traderia.lab.library import BACKTEST_CONTEXT, library_factory
 from traderia.strategies import (
     MEAN_REVERSION,
@@ -70,6 +71,23 @@ class View:
     def bars(self, symbol: str, timeframe: Timeframe, count: int | None = None) -> tuple[Bar, ...]:
         items = tuple(self.series[symbol, timeframe])
         return items if count is None else items[-count:]
+
+    def quote(self, symbol: str) -> Tick | None:
+        """Cotation sans spread à la clôture de la dernière barre de l'unité la plus fine : l'ancre sur l'exécution
+        égale alors la clôture, et les niveaux calculés à la main depuis la clôture restent ceux attendus (le décalage
+        est testé à part, dans ``test_strategies_execution_anchor``)."""
+        finest = min((tf for name, tf in self.series if name == symbol), key=step_of)
+        latest = self.series[symbol, finest][-1]
+        return Tick(
+            account_ref=latest.account_ref,
+            symbol=symbol,
+            time_msc=int(self.now.timestamp() * 1000),
+            time_utc=self.now,
+            bid=latest.close,
+            ask=latest.close,
+            flags=0,
+            data_origin=latest.data_origin,
+        )
 
 
 def hours(*last: tuple[str, str, str, str], flat: int = 10) -> list[Bar]:
@@ -429,13 +447,16 @@ def test_the_same_bars_give_the_same_intents_outside_the_engine(definition: Stra
     bars = simulated(5, 600)
     strategy = build_strategy(spec, BACKTEST_CONTEXT)
     series = build_series(bars, strategy.timeframes)
+    quotes = BacktestEngine(series, {SIM_SYMBOL: fx_parameters("sim-test")}, execution_timeframe="M15").quotes(
+        REALISTIC
+    )
     runs = []
     for precision in (34, 6):
         with localcontext(Context(prec=precision)):
             found: list[TradeIntent] = []
             for b in bars:
                 now = b.open_time_utc + timedelta(minutes=15)
-                found += strategy.on_bar(MarketView(series, now), Book())
+                found += strategy.on_bar(MarketView(series, now, quotes), Book())
             runs.append(found)
     assert runs[0] and runs[0] == runs[1]
     assert len({i.intent_id for i in runs[0]}) == len(runs[0])

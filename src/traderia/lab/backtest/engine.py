@@ -47,6 +47,7 @@ from traderia.core.contracts import (
     ManagementIntent,
     OrderType,
     Side,
+    Tick,
     TradeIntent,
     TradingMode,
 )
@@ -54,7 +55,7 @@ from traderia.core.contracts.market import Timeframe
 
 from .costs import ScenarioCosts
 from .errors import BacktestError, LookAheadError
-from .feed import BarSeries, MarketView, close_time
+from .feed import BarSeries, MarketView, QuoteSource, close_time
 from .instruments import InstrumentParameters
 from .records import EventKind, ExitReason, OrderEvent, RunOutcome, TradeRecord
 from .strategy import BACKTEST_ACCOUNT, BacktestStrategy, BookView, PendingView, PositionView
@@ -172,6 +173,34 @@ class BacktestEngine:
         self.instruments = {symbol: instruments[symbol] for symbol in self.base}
         self.data_origins = tuple(sorted({s.data_origin for s in self.base.values()}, key=lambda o: o.value))
 
+    def quotes(self, scenario: ScenarioCosts) -> QuoteSource:
+        """Cotation exécutable à ``now`` : offre = clôture de la dernière barre close de l'unité d'exécution, demande =
+        offre + spread du scénario. Jamais l'ouverture suivante : l'exécution au marché s'y fait ensuite, et l'écart
+        entre clôture et ouverture compte comme glissement. Aucune barre close : aucune cotation."""
+
+        def quote(symbol: str, now: datetime) -> Tick | None:
+            series = self.base.get(symbol)
+            if series is None:
+                return None
+            visible = series.visible_count(now)
+            if visible == 0:
+                return None
+            last = series.bars[visible - 1]
+            parameters = self.instruments[symbol]
+            known = close_time(last)
+            return Tick(
+                account_ref=last.account_ref,
+                symbol=symbol,
+                time_msc=int(known.timestamp() * 1000),
+                time_utc=known,
+                bid=last.close,
+                ask=last.close + scenario.spread_points(parameters, last.spread_points) * parameters.point.value,
+                flags=0,
+                data_origin=last.data_origin,
+            )
+
+        return quote
+
     def run(
         self,
         strategy: BacktestStrategy,
@@ -213,6 +242,7 @@ class _Simulation:
         self.strategy = strategy
         self.ref = strategy.ref
         self.scenario = scenario
+        self.quotes = engine.quotes(scenario)
         self.sizing = sizing
         self.trading_start = trading_start
         self.trading_end = trading_end
@@ -276,7 +306,7 @@ class _Simulation:
         )
 
     def _decide(self, now: datetime) -> None:
-        view = MarketView(self.engine.series, now)
+        view = MarketView(self.engine.series, now, self.quotes)
         actions = self.strategy.on_bar(view, self._book())
         self.decisions += 1
         self.first_decision = self.first_decision or now

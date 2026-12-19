@@ -31,6 +31,7 @@ import { Exact, Time } from "@/components/Figures";
 import { EmptyState, KeyValues, PageHeader, Panel, Skeleton } from "@/components/Panel";
 import { useI18n } from "@/i18n";
 import type { Messages } from "@/i18n/fr";
+import { useClockQualified } from "@/lib/clock";
 import { formatUtc } from "@/lib/time";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import s from "./screens.module.css";
@@ -64,10 +65,10 @@ const tableName = (table: string) => `tia.${table}`;
 export function collectIssues(
   m: Messages,
   q: {
-    environment: UseQueryResult<EnvironmentResponse>;
+    environment?: UseQueryResult<EnvironmentResponse>;
     services: UseQueryResult<ServicesResponse>;
     integrity: UseQueryResult<IntegrityResponse>;
-    accounts: UseQueryResult<AccountsResponse>;
+    accounts?: UseQueryResult<AccountsResponse>;
   },
 ): Issue[] {
   const out: Issue[] = [];
@@ -79,30 +80,30 @@ export function collectIssues(
       ["integrity", m.health.integrity],
       ["accounts", m.health.accounts],
     ] as const
-  ).filter(([k]) => q[k].isError);
+  ).filter(([k]) => q[k]?.isError);
   if (failed.length === 4) {
     // One banner instead of four identical lines; each section still shows its own unavailable state.
     return [
-      { key: "api-all", tone: "critical", text: m.health.allFailed(failureText(q.environment.error, m)) },
+      { key: "api-all", tone: "critical", text: m.health.allFailed(failureText(q.environment?.error, m)) },
     ];
   }
   for (const [k, label] of failed) {
     out.push({
       key: `api-${k}`,
       tone: "critical",
-      text: `${m.health.issue.api(label)} — ${failureText(q[k].error, m)}`,
+      text: `${m.health.issue.api(label)} — ${failureText(q[k]?.error, m)}`,
     });
   }
   const metas = [
-    q.environment.data?.meta,
+    q.environment?.data?.meta,
     q.services.data?.meta,
     q.integrity.data?.meta,
-    q.accounts.data?.meta,
+    q.accounts?.data?.meta,
   ];
   if (metas.some((meta) => meta && meta.database !== "AVAILABLE")) {
     out.push({ key: "database", tone: "critical", text: m.health.issue.database });
   }
-  const env = q.environment.data?.environment;
+  const env = q.environment?.data?.environment;
   if (env && env.availability !== "AVAILABLE") {
     out.push({ key: "env", tone: "warning", text: `${m.health.issue.environment} (${a[env.availability]})` });
   }
@@ -177,7 +178,7 @@ export function collectIssues(
       text: m.health.issue.service(serviceName(svc.service, m), state),
     });
   }
-  const accounts = q.accounts.isError ? undefined : q.accounts.data;
+  const accounts = q.accounts?.isError ? undefined : q.accounts?.data;
   if (accounts && accounts.declared_availability !== "AVAILABLE") {
     out.push({
       key: "declared",
@@ -203,7 +204,7 @@ export function collectIssues(
   return out.sort((x, y) => TONE_RANK[x.tone] - TONE_RANK[y.tone]);
 }
 
-function SourceLine({ source, readAt }: { source: Source; readAt?: string | null }) {
+export function SourceLine({ source, readAt }: { source: Source; readAt?: string | null }) {
   const { m } = useI18n();
   return (
     <p className={s.note}>
@@ -229,7 +230,7 @@ interface Fold<T> {
  * A block fed by one API read: failure replaces the whole content, never with an earlier value. `quiet` drops the
  * repeated explanation when the page-level banner already gives it; the section keeps its own unavailable state.
  */
-function ApiPanel<T extends { meta: { generated_at: string } }>({
+export function ApiPanel<T extends { meta: { generated_at: string } }>({
   title,
   query,
   origin,
@@ -327,11 +328,11 @@ const QUEUES_FOLD: (m: Messages) => Fold<IntegrityResponse> = (m) => ({
     queues.availability !== "AVAILABLE" || queues.queues.some((q) => q.dead > 0 || q.lease_expired),
 });
 
-const ACCOUNTS_FOLD: (m: Messages) => Fold<AccountsResponse> = (m) => ({
+const ACCOUNTS_FOLD: (m: Messages, qualified: boolean) => Fold<AccountsResponse> = (m, qualified) => ({
   summary: ({ accounts }) =>
     accounts.length === 0
       ? m.health.noAccount
-      : m.health.summary.accounts(
+      : (qualified ? m.health.summary.accounts : m.health.summary.accountsUnqualified)(
           accounts.filter((a) => a.snapshot.availability === "AVAILABLE").length,
           accounts.length,
         ),
@@ -344,11 +345,19 @@ const ACCOUNTS_FOLD: (m: Messages) => Fold<AccountsResponse> = (m) => ({
 
 function ServiceState({ svc }: { svc: ServiceView }) {
   const { m } = useI18n();
+  const qualified = useClockQualified();
   if (svc.availability !== "AVAILABLE" || svc.reported_status === null)
     return <AvailabilityTag availability={svc.availability} />;
   const running = svc.reported_status === "RUNNING";
   const Icon = running ? CheckCircle2 : svc.reported_status === "STOPPED" ? AlertOctagon : AlertTriangle;
-  const tone = running ? "ok" : svc.reported_status === "STOPPED" ? "critical" : "warning";
+  // Un battement « frais » se juge sur l'horloge : sans qualification (D3), un service en marche n'est pas vert.
+  const tone = running
+    ? qualified
+      ? "ok"
+      : "info"
+    : svc.reported_status === "STOPPED"
+      ? "critical"
+      : "warning";
   return (
     <span className={s.healthStatus} data-tone={tone}>
       <Icon size={14} strokeWidth={2} aria-hidden="true" />
@@ -560,6 +569,12 @@ function AccountCard({ account }: { account: AccountView }) {
         {snap.source.data_origin ? <OriginBadge origin={snap.source.data_origin} /> : null}
         <AvailabilityTag availability={snap.availability} />
       </header>
+      {snap.availability === "NOT_DEPLOYED" ? (
+        <>
+          <p className={s.note}>{m.health.noSnapshot}</p>
+          <p className={s.note}>{m.health.noXmSnapshot}</p>
+        </>
+      ) : null}
       <KeyValues
         items={[
           {
@@ -628,15 +643,149 @@ function latestRead(queries: UseQueryResult<{ meta: { generated_at: string } }>[
   return instants.at(-1) ?? null;
 }
 
+type Shared = { compact: boolean; quiet: boolean };
+
+function ProtectionsPanel({ query, quiet }: { query: UseQueryResult<IntegrityResponse>; quiet: boolean }) {
+  const { m } = useI18n();
+  return (
+    <ApiPanel title={m.health.protections} query={query} id="health-protections" quiet={quiet}>
+      {(data) => {
+        const ks = data.kill_switch;
+        const level =
+          ks.level === null
+            ? null
+            : ((m.overview.killSwitchLevel as Record<string, string>)[ks.level] ?? ks.level);
+        return (
+          <>
+            <KeyValues
+              items={[
+                {
+                  label: m.health.killSwitch,
+                  value:
+                    ks.availability === "AVAILABLE" && level ? (
+                      <strong>{level}</strong>
+                    ) : (
+                      <AvailabilityTag availability={ks.availability} />
+                    ),
+                },
+                { label: m.health.since, value: ks.since ? <Time at={ks.since} seconds /> : "—" },
+                {
+                  label: m.health.recordedAt,
+                  value: ks.recorded_at ? <Time at={ks.recorded_at} seconds /> : "—",
+                },
+              ]}
+            />
+            <p className={s.note}>{m.health.noCommand}</p>
+            <SourceLine source={ks.source} readAt={data.meta.generated_at} />
+          </>
+        );
+      }}
+    </ApiPanel>
+  );
+}
+
+function ServicesPanel({ query, shared }: { query: UseQueryResult<ServicesResponse>; shared: Shared }) {
+  const { m } = useI18n();
+  const columns = useServiceColumns(m);
+  return (
+    <ApiPanel
+      title={m.health.services}
+      query={query}
+      id="health-services"
+      fold={SERVICES_FOLD(m)}
+      {...shared}
+    >
+      {(data) => (
+        <>
+          <DataTable
+            rows={[...data.services]}
+            columns={columns}
+            rowKey={(r) => r.service}
+            caption={m.health.servicesList}
+          />
+          <p className={s.note}>
+            {m.health.staleAfter(data.stale_after_seconds)} {m.health.source} :{" "}
+            <span className="mono">tia.service_states</span>
+            {" · "}
+            {m.health.originNone}
+          </p>
+        </>
+      )}
+    </ApiPanel>
+  );
+}
+
+function IntegrityPanel({ query, shared }: { query: UseQueryResult<IntegrityResponse>; shared: Shared }) {
+  const { m } = useI18n();
+  const columns = useChainColumns(m);
+  return (
+    <ApiPanel
+      title={m.health.integrity}
+      query={query}
+      id="health-integrity"
+      fold={CHAINS_FOLD(m)}
+      {...shared}
+    >
+      {(data) => (
+        <>
+          {data.chains_availability !== "AVAILABLE" ? (
+            <p className={s.listText}>
+              <AvailabilityTag availability={data.chains_availability} />
+            </p>
+          ) : (
+            <DataTable
+              rows={[...data.chains]}
+              columns={columns}
+              rowKey={(r) => `${r.table}/${r.stream}`}
+              caption={m.health.chainsList}
+              empty={<EmptyState title={m.health.noChain} />}
+            />
+          )}
+        </>
+      )}
+    </ApiPanel>
+  );
+}
+
+function QueuesPanel({ query, shared }: { query: UseQueryResult<IntegrityResponse>; shared: Shared }) {
+  const { m } = useI18n();
+  const columns = useQueueColumns(m);
+  return (
+    <ApiPanel title={m.health.queues} query={query} id="health-queues" fold={QUEUES_FOLD(m)} {...shared}>
+      {(data) => {
+        const queues = data.queues;
+        return (
+          <>
+            {queues.availability !== "AVAILABLE" ? (
+              <p className={s.listText}>
+                <AvailabilityTag availability={queues.availability} />
+              </p>
+            ) : (
+              <DataTable
+                rows={[...queues.queues]}
+                columns={columns}
+                rowKey={(r) => r.queue}
+                caption={m.health.queuesList}
+              />
+            )}
+            <p className={s.note}>
+              {m.health.queuesNote} {queues.availability === "AVAILABLE" ? m.health.queuesZeroNote : null}
+            </p>
+            <SourceLine source={queues.source} readAt={queues.read_at} />
+          </>
+        );
+      }}
+    </ApiPanel>
+  );
+}
+
 export function HealthOverview() {
   const { m } = useI18n();
+  const qualified = useClockQualified();
   const environment = useApiEnvironment();
   const services = useApiServices();
   const integrity = useApiIntegrity();
   const accounts = useApiAccounts();
-  const serviceColumns = useServiceColumns(m);
-  const chainColumns = useChainColumns(m);
-  const queueColumns = useQueueColumns(m);
   const pending = [environment, services, integrity, accounts].every((q) => q.isPending);
   const issues = collectIssues(m, { environment, services, integrity, accounts });
   const readAt = latestRead([environment, services, integrity, accounts]);
@@ -655,39 +804,7 @@ export function HealthOverview() {
           <Priorities issues={issues} readAt={readAt} down={down} />
 
           <div className={`${s.span4} ${s.stack}`}>
-            <ApiPanel title={m.health.protections} query={integrity} id="health-protections" quiet={down}>
-              {(data) => {
-                const ks = data.kill_switch;
-                const level =
-                  ks.level === null
-                    ? null
-                    : ((m.overview.killSwitchLevel as Record<string, string>)[ks.level] ?? ks.level);
-                return (
-                  <>
-                    <KeyValues
-                      items={[
-                        {
-                          label: m.health.killSwitch,
-                          value:
-                            ks.availability === "AVAILABLE" && level ? (
-                              <strong>{level}</strong>
-                            ) : (
-                              <AvailabilityTag availability={ks.availability} />
-                            ),
-                        },
-                        { label: m.health.since, value: ks.since ? <Time at={ks.since} seconds /> : "—" },
-                        {
-                          label: m.health.recordedAt,
-                          value: ks.recorded_at ? <Time at={ks.recorded_at} seconds /> : "—",
-                        },
-                      ]}
-                    />
-                    <p className={s.note}>{m.health.noCommand}</p>
-                    <SourceLine source={ks.source} readAt={data.meta.generated_at} />
-                  </>
-                );
-              }}
-            </ApiPanel>
+            <ProtectionsPanel query={integrity} quiet={down} />
             <ApiPanel title={m.health.environment} query={environment} id="health-environment" quiet={down}>
               {(data) => {
                 const env = data.environment;
@@ -725,87 +842,9 @@ export function HealthOverview() {
           </div>
 
           <div className={`${s.span8} ${s.stack}`}>
-            <ApiPanel
-              title={m.health.services}
-              query={services}
-              id="health-services"
-              fold={SERVICES_FOLD(m)}
-              {...shared}
-            >
-              {(data) => (
-                <>
-                  <DataTable
-                    rows={[...data.services]}
-                    columns={serviceColumns}
-                    rowKey={(r) => r.service}
-                    caption={m.health.servicesList}
-                  />
-                  <p className={s.note}>
-                    {m.health.staleAfter(data.stale_after_seconds)} {m.health.source} :{" "}
-                    <span className="mono">tia.service_states</span>
-                    {" · "}
-                    {m.health.originNone}
-                  </p>
-                </>
-              )}
-            </ApiPanel>
-            <ApiPanel
-              title={m.health.integrity}
-              query={integrity}
-              id="health-integrity"
-              fold={CHAINS_FOLD(m)}
-              {...shared}
-            >
-              {(data) => (
-                <>
-                  {data.chains_availability !== "AVAILABLE" ? (
-                    <p className={s.listText}>
-                      <AvailabilityTag availability={data.chains_availability} />
-                    </p>
-                  ) : (
-                    <DataTable
-                      rows={[...data.chains]}
-                      columns={chainColumns}
-                      rowKey={(r) => `${r.table}/${r.stream}`}
-                      caption={m.health.chainsList}
-                      empty={<EmptyState title={m.health.noChain} />}
-                    />
-                  )}
-                </>
-              )}
-            </ApiPanel>
-            <ApiPanel
-              title={m.health.queues}
-              query={integrity}
-              id="health-queues"
-              fold={QUEUES_FOLD(m)}
-              {...shared}
-            >
-              {(data) => {
-                const queues = data.queues;
-                return (
-                  <>
-                    {queues.availability !== "AVAILABLE" ? (
-                      <p className={s.listText}>
-                        <AvailabilityTag availability={queues.availability} />
-                      </p>
-                    ) : (
-                      <DataTable
-                        rows={[...queues.queues]}
-                        columns={queueColumns}
-                        rowKey={(r) => r.queue}
-                        caption={m.health.queuesList}
-                      />
-                    )}
-                    <p className={s.note}>
-                      {m.health.queuesNote}{" "}
-                      {queues.availability === "AVAILABLE" ? m.health.queuesZeroNote : null}
-                    </p>
-                    <SourceLine source={queues.source} readAt={queues.read_at} />
-                  </>
-                );
-              }}
-            </ApiPanel>
+            <ServicesPanel query={services} shared={shared} />
+            <IntegrityPanel query={integrity} shared={shared} />
+            <QueuesPanel query={integrity} shared={shared} />
           </div>
 
           <div className={s.span12}>
@@ -813,7 +852,7 @@ export function HealthOverview() {
               title={m.health.accounts}
               query={accounts}
               id="health-accounts"
-              fold={ACCOUNTS_FOLD(m)}
+              fold={ACCOUNTS_FOLD(m, qualified)}
               {...shared}
             >
               {(data) =>
@@ -835,6 +874,47 @@ export function HealthOverview() {
                 )
               }
             </ApiPanel>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * Écran « Services et intégrité » en mode opérationnel : les routes existantes /services et /integrity de l'API
+ * locale, rien d'autre (décision du propriétaire du 2026-12-17, 21:42 : raccordement progressif, pas de refonte).
+ * Mêmes règles que la vue d'ensemble : une lecture manquée reste indisponible, jamais zéro ni maquette, et l'arrêt
+ * d'urgence est un état, sans commande.
+ */
+export function SystemHealth() {
+  const { m } = useI18n();
+  const services = useApiServices();
+  const integrity = useApiIntegrity();
+  const reads = [services, integrity];
+  const pending = reads.every((q) => q.isPending);
+  const issues = collectIssues(m, { services, integrity });
+  const readAt = latestRead(reads);
+  const down = reads.every((q) => q.isError);
+  const compact = useMediaQuery("(max-width: 767px)");
+  const shared = { compact, quiet: down };
+
+  return (
+    <>
+      <PageHeader title={m.system.title} />
+      <p className={s.note}>{m.system.sourceNote}</p>
+      {pending ? (
+        <Skeleton rows={8} />
+      ) : (
+        <div className={s.grid}>
+          <Priorities issues={issues} readAt={readAt} down={down} />
+          <div className={`${s.span4} ${s.stack}`}>
+            <ProtectionsPanel query={integrity} quiet={down} />
+          </div>
+          <div className={`${s.span8} ${s.stack}`}>
+            <ServicesPanel query={services} shared={shared} />
+            <IntegrityPanel query={integrity} shared={shared} />
+            <QueuesPanel query={integrity} shared={shared} />
           </div>
         </div>
       )}

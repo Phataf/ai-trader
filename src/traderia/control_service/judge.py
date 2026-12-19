@@ -22,9 +22,10 @@ from typing import Final
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from traderia.control.compliance.assemble import ComplianceReadings, compliance_context
+from traderia.control.compliance.assemble import ComplianceReadings, RestingReading, compliance_context
 from traderia.control.compliance.engine import ComplianceEngine
 from traderia.control.compliance.ports import BudgetAvailabilityPort
+from traderia.control.compliance.rules import RestingOpening
 from traderia.control.readings import account_refusal
 from traderia.control.risk.assemble import (
     ExposureReading,
@@ -130,6 +131,10 @@ class EntryJudge:
             read(ReadPiece.UNSETTLED_ENTRIES, lambda: self._control.unsettled_entries(ref, as_of=resting.started_at)),
             ReadPiece.UNSETTLED_ENTRIES,
         )
+        exits = need(
+            read(ReadPiece.EXITS_DUE, lambda: self._control.exits_due(ref, as_of=resting.started_at)),
+            ReadPiece.EXITS_DUE,
+        )
         wanted = frozenset({intent.symbol, *(p.symbol for p in account.positions), *(o.symbol for o in resting.orders)})
         control = need(read(ReadPiece.CONTROL, lambda: self._control.control_facts(intent, wanted)), ReadPiece.CONTROL)
         owners = need(control.command_owners, ReadPiece.COMMAND_OWNERS)
@@ -172,6 +177,7 @@ class EntryJudge:
                         pending_orders=tuple(PendingOrder(ticket=o.ticket, comment=o.comment) for o in resting.orders),
                         listed_at=resting.started_at,
                         unsettled=unsettled,
+                        exits_due=exits,
                     ),
                     measures=measures.get(intent.symbol),
                     margin=(judged.margins or {}).get(intent.side),
@@ -195,6 +201,11 @@ class EntryJudge:
                     account=account,
                     other_accounts=broker.other_accounts,
                     history=control.history,
+                    resting=RestingReading(
+                        orders=tuple(RestingOpening(symbol=o.symbol, side=o.side) for o in resting.orders),
+                        listed_at=resting.started_at,
+                    ),
+                    unsettled=unsettled,
                 ),
                 now=now,
                 policy=self._settings.policy,

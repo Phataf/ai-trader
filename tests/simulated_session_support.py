@@ -34,6 +34,7 @@ from traderia.core.contracts import (
     OrderCommand,
     Side,
     StrategyHorizon,
+    Tick,
     TradeIntent,
     TradingMode,
     ValidationStatus,
@@ -52,7 +53,10 @@ R: Final = "xm-demo-r"  # terminal des essais techniques ; A observe et ne trade
 EURUSD: Final = "EURUSD"
 TIMEFRAME: Final[Timeframe] = "M15"
 STEP: Final = timedelta(seconds=TIMEFRAME_SECONDS[TIMEFRAME])
-VERSION: Final = "1.0.0"
+VERSIONS: Final[Mapping[str, str]] = {
+    TREND_BREAKOUT.strategy_id: "1.1.0",  # 1.0.0 : stop et objectif depuis la clôture
+    MEAN_REVERSION.strategy_id: "1.1.0",  # 1.0.0 : stop depuis la clôture
+}
 SEED: Final = 20261216
 HISTORY_DAYS: Final = 5  # avant l'ouverture de la séance, pour la tendance journalière
 SESSION_BARS: Final = 3 * 24 * 4  # trois jours de barres M15, dans une seule fenêtre hebdomadaire du mandat
@@ -87,7 +91,10 @@ def specs() -> tuple[StrategySpec, ...]:
     created = START - timedelta(days=30)
     return tuple(
         definition.specification(
-            version=VERSION, created_at=created, created_by="DEVELOPER", parameters=PARAMETERS[definition.strategy_id]
+            version=VERSIONS[definition.strategy_id],
+            created_at=created,
+            created_by="DEVELOPER",
+            parameters=PARAMETERS[definition.strategy_id],
         )
         for definition in (MEAN_REVERSION, TREND_BREAKOUT)
     )
@@ -182,6 +189,18 @@ class View:
         )
         closed = tuple(b for b in series if b.open_time_utc + step <= self.now)
         return closed if count is None else closed[-count:]
+
+    def quote(self, symbol: str) -> Tick | None:
+        """Le dernier tick du courtier factice, celui auquel un ordre au marché s'exécute à cet instant."""
+        broker = self.path.broker
+        return translate.tick(
+            broker.last_tick(symbol),
+            symbol=symbol,
+            source=broker,
+            mode=TradingMode.DEMO,
+            account_ref=self.path.account_ref,
+            normalizer=self.path.normalizer,
+        )
 
 
 @dataclass

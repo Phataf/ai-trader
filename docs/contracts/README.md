@@ -73,11 +73,16 @@ retirer.
 ```
 PENDING --(vérifications passerelle)--> SENDING --(order_send)--> SENT | FILLED | PARTIALLY_FILLED | REJECTED
 PENDING --(échéance, arrêt d'urgence, signature invalide)--> EXPIRED | CANCELLED | REJECTED
-SENDING --(coupure, délai, redémarrage)--> UNKNOWN --(réconciliation)--> FILLED | SENT | FAILED
+SENDING --(coupure, délai, redémarrage)--> UNKNOWN --(réconciliation)--> FILLED | SENT | FAILED | PARTIALLY_FILLED
 ```
 
 `SENDING` est validé en base avant l'appel au terminal. `UNKNOWN` n'est jamais renvoyé automatiquement. Un
 `command_id` ne produit jamais plus d'un ordre au courtier.
+
+`PARTIALLY_FILLED` est définitif : exécution partielle, reliquat clos chez le courtier. Depuis `UNKNOWN`, il ne
+s'atteint que par la réconciliation, sur un résultat définitif. Un reliquat encore ouvert laisse la commande `UNKNOWN`
+et son entrée au registre des issues inconnues, qui bloque les entrées jusqu'à sa clôture ; rien n'est renvoyé
+(ADR 0045).
 
 ### Journal des transactions (C2)
 
@@ -225,7 +230,10 @@ Figés au jalon 2.1 (ADR 0035, huit contrats) : `DatasetDescriptor`, `DataQualit
 négatif, provenance la plus faible), `StrategySpec` (version figée), `StrategyStatusChange` (journal des statuts en
 ajout seul ; un changement décidé par le propriétaire est accompagné d'une `StrategyStatusDecision` signée, ADR 0036),
 `KnowledgeEntry` (connaissance avec preuves, `knowledge_as_of`, revendication `MARKET`, `TECHNICAL` ou `SYNTHETIC`) et
-`RegimeState` (`usable_at`, `INSUFFICIENT_DATA` motivé). Détail des invariants : ADR 0035 et `docs/lab/`. Rôles de
+`RegimeState` (`usable_at`, `INSUFFICIENT_DATA` motivé). ADR 0047 : `ExperimentSpec` passe en version 2 avec le
+champ facultatif `random_witness` (contrat figé `RandomWitnessDeclaration`, témoin aléatoire du critère R7), omis de
+toute forme sérialisée quand il est absent : aucune empreinte existante ne change. Détail des invariants : ADR 0035 et
+`docs/lab/`. Rôles de
 base : le laboratoire écrit dans le schéma `lab` ; il lit les données de marché et le journal des trades par des vues
 en lecture seule ; l'AI Trader lit les connaissances et les états de régime en lecture seule (rôle `tia_agent`).
 

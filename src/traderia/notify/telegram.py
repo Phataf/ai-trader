@@ -30,6 +30,8 @@ BOT_TOKEN_SECRET: Final = "notify.telegram.bot-token"  # noqa: S105 - nom d'entr
 CHAT_IDS_SECRET: Final = "notify.telegram.chat-ids"  # noqa: S105 - nom d'entrée du coffre, pas une valeur
 MAX_CHATS: Final = 10
 REQUEST_TIMEOUT_SECONDS: Final = 10.0
+SERVED_KEYS_MAX: Final = 256
+"""Messages partiellement livrés dont on garde les salons servis (paramètre de conception) : borne la mémoire."""
 
 _TOKEN_FORMAT: Final = re.compile(r"^[0-9]{5,12}:[A-Za-z0-9_-]{30,50}$")
 _CHAT_ID_FORMAT: Final = re.compile(r"^-?[0-9]{1,20}$")
@@ -110,6 +112,7 @@ class TelegramNotifier:
         self._client = client
         self._dedup = dedup if dedup is not None else Deduplicator(clock)
         self._limiter = limiter if limiter is not None else RateLimiter(clock)
+        self._served: dict[str, frozenset[int]] = {}
         self._base_url = base_url.rstrip("/")
 
     def __repr__(self) -> str:
@@ -124,7 +127,7 @@ class TelegramNotifier:
         elif not self._limiter.admit():
             outcome = DeliveryOutcome(DeliveryStatus.RATE_LIMITED, 0, None)
         else:
-            outcome = self._deliver(render(notification))
+            outcome = self._deliver(key, render(notification))
             if outcome.status is DeliveryStatus.SENT:
                 self._dedup.record(key)
         get_logger(__name__).info(
@@ -137,14 +140,27 @@ class TelegramNotifier:
         )
         return outcome
 
-    def _deliver(self, text: str) -> DeliveryOutcome:
-        delivered = 0
+    def _deliver(self, key: str, text: str) -> DeliveryOutcome:
+        """Envoie à chaque salon qui n'a pas encore reçu ce message (clé ``key``) : après un échec partiel, une
+        nouvelle tentative ne renvoie rien aux salons déjà servis. ``delivered_chats`` compte tous les salons servis."""
+        served = set(self._served.pop(key, frozenset()))
         for chat in self._chats:
+            if chat in served:
+                continue
             reason = self._post(chat, text)
             if reason is not None:
-                return DeliveryOutcome(DeliveryStatus.FAILED, delivered, reason)
-            delivered += 1
-        return DeliveryOutcome(DeliveryStatus.SENT, delivered, None)
+                self._remember(key, served)
+                return DeliveryOutcome(DeliveryStatus.FAILED, len(served), reason)
+            served.add(chat)
+        return DeliveryOutcome(DeliveryStatus.SENT, len(served), None)
+
+    def _remember(self, key: str, served: set[int]) -> None:
+        """Garde les salons servis d'un message partiellement livré ; mémoire bornée, la plus ancienne clé sort."""
+        if not served:
+            return
+        self._served[key] = frozenset(served)
+        while len(self._served) > SERVED_KEYS_MAX:
+            del self._served[next(iter(self._served))]
 
     def _post(self, chat: int, text: str) -> FailureReason | None:
         url = f"{self._base_url}/bot{self._token.reveal()!s}/sendMessage"

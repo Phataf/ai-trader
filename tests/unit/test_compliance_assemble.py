@@ -20,10 +20,12 @@ from traderia.control.compliance.assemble import (
     AssemblyLimits,
     ComplianceReadings,
     IntentHistory,
+    RestingReading,
     compliance_context,
 )
 from traderia.control.compliance.engine import ComplianceContext, ComplianceEngine
 from traderia.control.compliance.ports import BudgetAvailability
+from traderia.control.risk.assemble import UnsettledEntries
 from traderia.core.contracts import ComplianceStatus, DataOrigin, Side, TradeIntent, TradingMode
 
 pytestmark = pytest.mark.unit
@@ -47,6 +49,8 @@ def readings(i: TradeIntent, **over: Any) -> ComplianceReadings:
         other_accounts=(),
         history=history(i),
         risk_decision=risk(i.intent_id),
+        resting=RestingReading(orders=(), listed_at=NOW),
+        unsettled=UnsettledEntries(command_ids=(), as_of=NOW, read_at=NOW),
     )
     return ComplianceReadings(**{**base, **over})
 

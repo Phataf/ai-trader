@@ -8,8 +8,7 @@ l'horloge injectée, jamais sur ``now()`` de la base.
 
 from __future__ import annotations
 
-import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -17,7 +16,9 @@ from typing import Final
 
 from traderia.api import read as r
 from traderia.api.accounts import DeclaredAccounts
+from traderia.api.chains import verify_chain
 from traderia.api.freshness import DEFAULT_SNAPSHOT_STALE_SECONDS
+from traderia.api.governance import mandates_response, risk_response
 from traderia.api.schemas import (
     AccountSnapshotView,
     AccountsResponse,
@@ -30,21 +31,23 @@ from traderia.api.schemas import (
     EnvironmentView,
     IntegrityResponse,
     KillSwitchView,
+    MandatesResponse,
     QueuesView,
     QueueView,
     ReportedStatus,
     ResponseMeta,
+    RiskResponse,
     ServerClockView,
     ServicesResponse,
     ServiceView,
+    SimulationsResponse,
     Source,
 )
+from traderia.api.simulations import NO_DIRECTORY, SimulationsReader
 from traderia.core.contracts.enums import DataOrigin
 from traderia.core.ports import Clock
 from traderia.core.provenance import EnvironmentKind
-from traderia.core.signing import CanonicalizationError
 from traderia.observability.logging import get_logger
-from traderia.storage.chained_log import GENESIS, record_hash
 from traderia.storage.db.roles import ALL_SERVICE_ROLES, QUEUES, UI_SNAPSHOT_VIEW
 
 log = get_logger("traderia.api")
@@ -110,11 +113,13 @@ class Assembler:
         clock: Clock,
         declared: Callable[[], DeclaredAccounts],
         freshness: Freshness | None = None,
+        simulations: SimulationsReader | None = None,
     ) -> None:
         self._repo = repository
         self._clock = clock
         self._declared = declared
         self._freshness = freshness or Freshness()
+        self._simulations = simulations
 
     # --- commun -------------------------------------------------------------------------------------------------
 
@@ -253,6 +258,48 @@ class Assembler:
             )
         return QueuesView(availability=Availability.AVAILABLE, queues=tuple(views), read_at=now, source=source)
 
+    # --- mandats et risques (consultation) ----------------------------------------------------------------------
+
+    def mandates(self) -> MandatesResponse:
+        meta, _ = self._environment()
+        chains = attempt("chains", self._repo.chains)
+        return mandates_response(meta, chains.value or (), chains.availability, meta.generated_at)
+
+    def risk(self) -> RiskResponse:
+        meta, _ = self._environment()
+        chains = attempt("chains", self._repo.chains)
+        return risk_response(meta, chains.value or (), chains.availability, self._kill_switch(), meta.generated_at)
+
+    # --- séances simulées ---------------------------------------------------------------------------------------
+
+    def simulations(self) -> SimulationsResponse:
+        meta, _ = self._environment()
+        reader = self._simulations
+        if reader is None:
+            return SimulationsResponse(
+                meta=meta,
+                availability=Availability.NOT_DEPLOYED,
+                source=Source(name=NO_DIRECTORY, data_origin=DataOrigin.SIMULATED),
+                max_files=0,
+                max_file_bytes=0,
+                sessions=(),
+                refused=(),
+                unread_files=0,
+                ignored_entries=0,
+            )
+        read = reader.read()
+        return SimulationsResponse(
+            meta=meta,
+            availability=read.availability,
+            source=Source(name=reader.shown_as, data_origin=DataOrigin.SIMULATED),
+            max_files=reader.policy.max_files,
+            max_file_bytes=reader.policy.max_file_bytes,
+            sessions=read.sessions,
+            refused=read.refused,
+            unread_files=read.unread_files,
+            ignored_entries=read.ignored_entries,
+        )
+
     # --- comptes ------------------------------------------------------------------------------------------------
 
     def accounts(self) -> AccountsResponse:
@@ -294,33 +341,6 @@ def _reported(status: str) -> ReportedStatus:
     if lowered in _STOPPED:
         return ReportedStatus.STOPPED
     return ReportedStatus.UNRECOGNIZED
-
-
-def verify_chain(rows: Sequence[r.ChainRow], count: int) -> ChainState:  # noqa: PLR0911 - un refus par écart
-    """Recalcule les empreintes et le chaînage d'un flux complet, comme ``traderia.storage.db.streams``. Un corps retenu
-    par la base garde son chaînage vérifié, mais son empreinte ne se recalcule pas : flux jamais « vérifié »."""
-    if len(rows) != count:
-        return ChainState.BROKEN
-    prev, withheld = GENESIS, False
-    for position, row in enumerate(rows):
-        if row.seq != position or row.prev_hash != prev:
-            return ChainState.BROKEN
-        prev = row.hash
-        if row.body_json is None:
-            withheld = True
-            continue
-        try:
-            body = json.loads(row.body_json)
-        except ValueError:
-            return ChainState.BROKEN
-        if not isinstance(body, dict):
-            return ChainState.BROKEN
-        try:
-            if record_hash(row.seq, row.prev_hash, body) != row.hash:
-                return ChainState.BROKEN
-        except CanonicalizationError:
-            return ChainState.BROKEN
-    return ChainState.WITHHELD if withheld else ChainState.VERIFIED
 
 
 def _chain_view(stream: r.ChainStream) -> ChainView:

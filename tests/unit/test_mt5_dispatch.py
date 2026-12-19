@@ -28,6 +28,7 @@ from tests.dispatch_support import (
     partial_closing,
     pending_entry,
 )
+from tests.modification_support import no_previous_modification
 from traderia.core.contracts.enums import CommandStatus, KillSwitchLevel
 from traderia.core.ports import BrokerDisconnectedError, BrokerTradeResult, TradeRetcode
 from traderia.mt5.dispatch import Dispatcher, TransitionError, adds_risk, check_transition, sent_status, settled_status
@@ -40,7 +41,7 @@ NONE, PAUSE, CLOSE = KillSwitchLevel.NONE, KillSwitchLevel.PAUSE_ENTRIES, KillSw
 DIAGRAM = {
     S.PENDING: {S.SENDING, S.EXPIRED, S.CANCELLED, S.REJECTED},
     S.SENDING: {S.SENT, S.FILLED, S.PARTIALLY_FILLED, S.REJECTED, S.UNKNOWN},
-    S.UNKNOWN: {S.FILLED, S.SENT, S.FAILED},
+    S.UNKNOWN: {S.FILLED, S.SENT, S.FAILED, S.PARTIALLY_FILLED},  # ADR 0045 : partiel définitif relu
 }
 REFUSING: tuple[StopReading, ...] = (PAUSE, CLOSE, None, OSError)
 
@@ -54,6 +55,7 @@ def dispatcher(world: World) -> Dispatcher:
         stop_move_unknown=world.stop_move_unknown,
         stop_state=world.stop_state,
         clock=world.clock,
+        modifications=no_previous_modification(),
     )
 
 
@@ -140,8 +142,8 @@ def test_status_after_an_answer(
         (ReconcileStatus.PROBABLE, S.UNKNOWN),
         (ReconcileStatus.NO_TRACE, S.UNKNOWN),  # jamais une preuve de non-transmission
         (ReconcileStatus.AMBIGUOUS, S.UNKNOWN),
-        # Le schéma n'a pas de transition UNKNOWN -> PARTIALLY_FILLED : la commande reste UNKNOWN, donc bloquante,
-        # tant que cette transition n'est pas décidée (question posée à la coordination).
+        # Un statut seul ne dit pas si le reliquat est clos : la commande reste UNKNOWN, donc bloquante (ADR 0045).
+        # Le résultat complet décide (tests/unit/test_mt5_partial_remainder.py).
         (ReconcileStatus.PARTIALLY_FILLED, S.UNKNOWN),
     ],
 )
