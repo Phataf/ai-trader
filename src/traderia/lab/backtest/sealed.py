@@ -118,14 +118,22 @@ def _session_seed(finalists: Sequence[Finalist]) -> int:
 
 
 def _open_session(
-    finalists: Sequence[Finalist], batch_id: UUID, *, recorder: ExperimentRecorder, clock: Clock, repository: Path
+    finalists: Sequence[Finalist],
+    batch_id: UUID,
+    *,
+    recorder: ExperimentRecorder,
+    catalog: DatasetCatalog,
+    clock: Clock,
+    repository: Path,
 ) -> list[PreparedRun]:
     """Ouvre l'exécution de chaque finaliste sous le lot de la séance ; un échec clôt celles déjà ouvertes."""
     prepared: list[PreparedRun] = []
     for finalist in finalists:
         request = dataclasses.replace(finalist.request, session_id=batch_id)
         try:
-            prepared.append(prepare_backtest(request, recorder=recorder, clock=clock, repository=repository))
+            prepared.append(
+                prepare_backtest(request, recorder=recorder, catalog=catalog, clock=clock, repository=repository)
+            )
         except Exception as error:
             for item in prepared:
                 abort_prepared(item, recorder=recorder, clock=clock, error=error)
@@ -149,7 +157,9 @@ def run_sealed_session(
     seed = _session_seed(finalists)
     forms = [_admit(finalist) for finalist in finalists]
     batch_id = uuid7()
-    prepared = _open_session(finalists, batch_id, recorder=recorder, clock=clock, repository=repository)
+    prepared = _open_session(
+        finalists, batch_id, recorder=recorder, catalog=catalog, clock=clock, repository=repository
+    )
     try:
         recorder.record_session_exposures([item.exposure for item in prepared])  # tout ou rien, avant toute lecture
     except Exception as error:

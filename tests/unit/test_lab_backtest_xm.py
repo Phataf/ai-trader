@@ -55,7 +55,7 @@ from traderia.lab.backtest import (
     from_symbol_spec,
     run_backtest_experiment,
 )
-from traderia.lab.data import DEFAULT_THRESHOLDS, DatasetCatalog, check_bars, generate_bars
+from traderia.lab.data import CHECKER_VERSION, DEFAULT_THRESHOLDS, DatasetCatalog, check_bars, generate_bars
 from traderia.lab.data.catalog import snapshot_files, write_bar_snapshot
 from traderia.lab.data.simulated import SimulationParameters, VolatilityRegime
 from traderia.lab.registry import InstrumentEquivalence, LabRegistryError, PgLabRegistry, conclusion_refusals
@@ -241,7 +241,7 @@ def xm_dataset(catalog: DatasetCatalog) -> DatasetDescriptor:
         content_sha256=descriptor.content_sha256,
         data_origin=XM,
         checked_at=CLOCK_START,
-        checker_version="1.0.0",
+        checker_version=CHECKER_VERSION,
         rows_checked=len(bars),
         thresholds=DEFAULT_THRESHOLDS.as_dict(),
         findings=tuple(findings),

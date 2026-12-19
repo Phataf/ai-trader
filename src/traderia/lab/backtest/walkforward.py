@@ -324,7 +324,7 @@ def run_walk_forward_experiment(
     }
     if seeds:
         config["witnesses"] = len(seeds)
-    opened = open_run(backtest, recorder=recorder, clock=clock, repository=repository, config=config)
+    opened = open_run(backtest, recorder=recorder, catalog=catalog, clock=clock, repository=repository, config=config)
     run = opened.run
     exposure = DataExposure(
         exposure_id=uuid7(),

@@ -286,15 +286,19 @@ def open_run(
     request: BacktestRequest,
     *,
     recorder: ExperimentRecorder,
+    catalog: DatasetCatalog,
     clock: Clock,
     repository: Path,
     config: Mapping[str, JsonValue],
 ) -> OpenedRun:
-    """Vérifie la demande, consigne l'exécution et résout la fermeture des jeux et des instruments ; rien n'est lu."""
+    """Vérifie la demande et la preuve de qualité de chaque jeu cité, consigne l'exécution et résout la fermeture des
+    jeux et des instruments ; aucune barre n'est lue."""
     check_request(request)
     if any(a.consulted_at > clock.now() for a in request.xm_measurement_absences.values()):
         raise BacktestError("absence de mesure déclarée après l'instant de l'exécution")
     spec = request.spec
+    for ref in spec.datasets:
+        catalog.require_quality(ref)
     reproducibility = reproducibility_record(
         spec, repository=repository, config=dict(config), dataset_sha256s=[ref.content_sha256 for ref in spec.datasets]
     )
@@ -325,14 +329,19 @@ class PreparedRun:
 
 
 def prepare_backtest(
-    request: BacktestRequest, *, recorder: ExperimentRecorder, clock: Clock, repository: Path
+    request: BacktestRequest, *, recorder: ExperimentRecorder, catalog: DatasetCatalog, clock: Clock, repository: Path
 ) -> PreparedRun:
     """Vérifie la demande, ouvre l'exécution et prépare son exposition, sans la consigner ni rien lire."""
     check_request(request)
     spec = request.spec
     start, end = read_window(spec, request.phase)
     opened = open_run(
-        request, recorder=recorder, clock=clock, repository=repository, config=run_config(request, start, end)
+        request,
+        recorder=recorder,
+        catalog=catalog,
+        clock=clock,
+        repository=repository,
+        config=run_config(request, start, end),
     )
     exposure = DataExposure(
         exposure_id=uuid7(),
@@ -407,7 +416,7 @@ def run_backtest_experiment(
     le test principal ; absents, un test qui en dépend (bootstrap) est refusé et ``p_value`` reste vide. Une demande
     d'une séance du segment scellé (``session_id``) passe par ``run_sealed_session`` : seule, son exposition est
     refusée."""
-    prepared = prepare_backtest(request, recorder=recorder, clock=clock, repository=repository)
+    prepared = prepare_backtest(request, recorder=recorder, catalog=catalog, clock=clock, repository=repository)
     try:
         recorder.record_exposure(prepared.exposure)  # avant toute lecture
     except Exception as error:
