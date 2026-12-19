@@ -278,9 +278,7 @@ def test_episode_start_rules() -> None:
 
 def test_off_coverage_fields_are_refused_on_other_kinds() -> None:
     with pytest.raises(ValueError):
-        Notification(
-            kind=NotificationKind.STATE, occurred_at=T0, service="api", state=ServiceState.OK, account_ref=REF
-        )
+        Notification(kind=NotificationKind.STATE, occurred_at=T0, service="api", state=ServiceState.OK, account_ref=REF)
     with pytest.raises(ValueError):
         Notification(
             kind=NotificationKind.STATE,
@@ -430,11 +428,12 @@ def test_reminder_replaces_an_undelivered_start_of_the_same_episode_and_is_logge
 
 
 def test_new_episode_never_replaces_the_previous_episode_end() -> None:
+    # L'heure des messages n'est pas liée à l'horloge du relais : seul l'ordre de la file est vérifié ici.
     down = {"on": True}
     r, channel, clock = relay(fails=lambda _n: down["on"])
     r.publish(ended())
-    later = T_END + timedelta(hours=2)
-    clock.advance(7200)
+    clock.advance(600)  # sous la borne d'âge : la fin attend, elle n'est pas abandonnée
+    later = clock.now()
     r.publish(started(at=later))
     assert r.pending(REF) == (ended(), started(at=later))
     down["on"] = False
