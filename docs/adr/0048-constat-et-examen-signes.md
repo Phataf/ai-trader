@@ -1,6 +1,6 @@
 # ADR 0048 — Constat et examen signés par le propriétaire : une déclaration, jamais une preuve du courtier
 
-Statut : **proposée**, version 1.2, 2026-12-18 (chantier 1). Documentation seule : la fusion par le propriétaire vaut
+Statut : **proposée**, version 1.3, 2026-12-18 (chantier 1). Documentation seule : la fusion par le propriétaire vaut
 adoption. Numéro attribué par la coordination le 2026-12-18 à 13:17Z. La v1.1 a changé la règle de délai (§ 1,
 « Délai ») et ajouté ses tests. La v1.2 porte les décisions du propriétaire du 2026-12-18 à 16:52 : 0048-T (la
 tolérance `SIGNED_ISSUE_TOLERANCE` vaut 5 minutes, § 1) et 0048-FIN (les entrées restent bloquées tant que l'issue
@@ -161,9 +161,11 @@ Un constat, un examen, une signature, une absence de réponse ou un délai écou
 
 - **Une issue que le courtier ne fixe jamais bloque les entrées du compte sans fin** (décision 0048-FIN du
   propriétaire, 2026-12-18 à 16:52 : les entrées restent bloquées tant que l'issue reste inconnue). C'est le cas d'une
-  entrée dont l'historique reste ambigu. Les sorties restent libres, le stop serveur et le gardien protègent les
-  positions. La mise en quarantaine d'un compte définitivement ambigu viendra par un texte distinct, soumis au
-  propriétaire. **Cette ADR ne contient aucune règle de quarantaine**, ni aucune autre règle qui rouvrirait les entrées
+  entrée dont l'historique reste ambigu. Les sorties restent libres : un document signé ne bloque jamais à lui seul
+  une sortie. Le stop serveur réduit la perte sans la garantir : un écart de cours, une interruption du serveur ou la
+  fermeture du marché peuvent le faire exécuter au-delà de son prix. Le gardien n'est ni chargé ni qualifié à la date
+  de cette ADR : il ne protège encore rien. La mise en quarantaine d'un compte définitivement ambigu viendra par un
+  texte distinct, soumis au propriétaire. **Cette ADR ne contient aucune règle de quarantaine**, ni aucune autre règle qui rouvrirait les entrées
   sans preuve du courtier.
 - Le constat garde un rôle : il trace ce que le propriétaire a vu et dit, il arrête la répétition des alertes pour la
   même commande, et il sert de référence quand le courtier fixe plus tard l'issue (accord ou écart consigné).
