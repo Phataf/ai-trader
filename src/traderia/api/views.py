@@ -8,14 +8,17 @@ l'horloge injectée, jamais sur ``now()`` de la base.
 
 from __future__ import annotations
 
-import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Final
+from decimal import Decimal
+from typing import Final
 
 from traderia.api import read as r
 from traderia.api.accounts import DeclaredAccounts
+from traderia.api.chains import verify_chain
+from traderia.api.freshness import DEFAULT_SNAPSHOT_STALE_SECONDS
+from traderia.api.governance import mandates_response, risk_response
 from traderia.api.schemas import (
     AccountSnapshotView,
     AccountsResponse,
@@ -28,22 +31,24 @@ from traderia.api.schemas import (
     EnvironmentView,
     IntegrityResponse,
     KillSwitchView,
+    MandatesResponse,
     QueuesView,
     QueueView,
     ReportedStatus,
     ResponseMeta,
+    RiskResponse,
     ServerClockView,
     ServicesResponse,
     ServiceView,
+    SimulationsResponse,
     Source,
 )
+from traderia.api.simulations import NO_DIRECTORY, SimulationsReader
 from traderia.core.contracts.enums import DataOrigin
 from traderia.core.ports import Clock
 from traderia.core.provenance import EnvironmentKind
-from traderia.core.signing import CanonicalizationError
 from traderia.observability.logging import get_logger
-from traderia.storage.chained_log import GENESIS, record_hash
-from traderia.storage.db.roles import ALL_SERVICE_ROLES, QUEUES
+from traderia.storage.db.roles import ALL_SERVICE_ROLES, QUEUES, UI_SNAPSHOT_VIEW
 
 log = get_logger("traderia.api")
 
@@ -54,13 +59,13 @@ _RUNNING: Final = frozenset({"running", "ok", "up", "ready"})
 _DEGRADED: Final = frozenset({"degraded", "warning"})
 _STOPPED: Final = frozenset({"stopped", "stopping", "down", "failed"})
 FUTURE_TOLERANCE: Final = timedelta(seconds=60)
-_DECIMAL_CHARS: Final = frozenset("-0123456789.")
+_SNAPSHOT_SOURCE: Final = f"tia.{UI_SNAPSHOT_VIEW}"
 
 
 @dataclass(frozen=True, slots=True)
 class Freshness:
     service_stale_after_seconds: int = 120
-    snapshot_stale_after_seconds: int = 300
+    snapshot_stale_after_seconds: int = DEFAULT_SNAPSHOT_STALE_SECONDS  # H-UI-SNAPSHOT-STALE, réglable
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,11 +113,13 @@ class Assembler:
         clock: Clock,
         declared: Callable[[], DeclaredAccounts],
         freshness: Freshness | None = None,
+        simulations: SimulationsReader | None = None,
     ) -> None:
         self._repo = repository
         self._clock = clock
         self._declared = declared
         self._freshness = freshness or Freshness()
+        self._simulations = simulations
 
     # --- commun -------------------------------------------------------------------------------------------------
 
@@ -251,6 +258,48 @@ class Assembler:
             )
         return QueuesView(availability=Availability.AVAILABLE, queues=tuple(views), read_at=now, source=source)
 
+    # --- mandats et risques (consultation) ----------------------------------------------------------------------
+
+    def mandates(self) -> MandatesResponse:
+        meta, _ = self._environment()
+        chains = attempt("chains", self._repo.chains)
+        return mandates_response(meta, chains.value or (), chains.availability, meta.generated_at)
+
+    def risk(self) -> RiskResponse:
+        meta, _ = self._environment()
+        chains = attempt("chains", self._repo.chains)
+        return risk_response(meta, chains.value or (), chains.availability, self._kill_switch(), meta.generated_at)
+
+    # --- séances simulées ---------------------------------------------------------------------------------------
+
+    def simulations(self) -> SimulationsResponse:
+        meta, _ = self._environment()
+        reader = self._simulations
+        if reader is None:
+            return SimulationsResponse(
+                meta=meta,
+                availability=Availability.NOT_DEPLOYED,
+                source=Source(name=NO_DIRECTORY, data_origin=DataOrigin.SIMULATED),
+                max_files=0,
+                max_file_bytes=0,
+                sessions=(),
+                refused=(),
+                unread_files=0,
+                ignored_entries=0,
+            )
+        read = reader.read()
+        return SimulationsResponse(
+            meta=meta,
+            availability=read.availability,
+            source=Source(name=reader.shown_as, data_origin=DataOrigin.SIMULATED),
+            max_files=reader.policy.max_files,
+            max_file_bytes=reader.policy.max_file_bytes,
+            sessions=read.sessions,
+            refused=read.refused,
+            unread_files=read.unread_files,
+            ignored_entries=read.ignored_entries,
+        )
+
     # --- comptes ------------------------------------------------------------------------------------------------
 
     def accounts(self) -> AccountsResponse:
@@ -294,29 +343,6 @@ def _reported(status: str) -> ReportedStatus:
     return ReportedStatus.UNRECOGNIZED
 
 
-def verify_chain(rows: Sequence[r.ChainRow], count: int) -> ChainState:  # noqa: PLR0911 - un refus par écart
-    """Recalcule les empreintes et le chaînage d'un flux complet, comme ``traderia.storage.db.streams``."""
-    if len(rows) != count:
-        return ChainState.BROKEN
-    prev = GENESIS
-    for position, row in enumerate(rows):
-        if row.seq != position or row.prev_hash != prev:
-            return ChainState.BROKEN
-        try:
-            body = json.loads(row.body_json)
-        except ValueError:
-            return ChainState.BROKEN
-        if not isinstance(body, dict):
-            return ChainState.BROKEN
-        try:
-            if record_hash(row.seq, row.prev_hash, body) != row.hash:
-                return ChainState.BROKEN
-        except CanonicalizationError:
-            return ChainState.BROKEN
-        prev = row.hash
-    return ChainState.VERIFIED
-
-
 def _chain_view(stream: r.ChainStream) -> ChainView:
     state = ChainState.TOO_LONG if stream.rows is None else verify_chain(stream.rows, stream.count)
     return ChainView(
@@ -326,7 +352,7 @@ def _chain_view(stream: r.ChainStream) -> ChainView:
         state=state,
         records=stream.count,
         head_recorded_at=stream.head_recorded_at,
-        source=Source(name=f"tia.{stream.table}"),
+        source=Source(name=f"tia.{r.CHAIN_RELATIONS[stream.table]}"),
     )
 
 
@@ -337,79 +363,38 @@ def _origin(value: str) -> DataOrigin | None:
         return None
 
 
-def _decimal(value: Any) -> str | None:
-    if isinstance(value, bool) or not isinstance(value, str | int):
-        return None  # un flottant n'est jamais un montant exact
-    text = str(value)
-    if not text or not set(text) <= _DECIMAL_CHARS or text.count(".") > 1 or "-" in text[1:]:
-        return None
-    return text
-
-
-def _upper_token(value: Any) -> str | None:
-    if isinstance(value, str) and 2 <= len(value) <= 40 and value.replace("_", "").isalpha() and value.isupper():
-        return value
-    return None
-
-
-def _currency(value: Any) -> str | None:
-    if isinstance(value, str) and len(value) == 3 and value.isalpha() and value.isupper():
-        return value
-    return None
-
-
-def _instant(value: Any) -> datetime | None:
-    if not isinstance(value, str) or len(value) > 40:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo is not None else None
-
-
-def _flag(value: Any) -> bool | None:
-    return value if isinstance(value, bool) else None
+def _amount(value: Decimal | None) -> str | None:
+    """Écriture positionnelle exacte, jamais d'exposant."""
+    return None if value is None else format(value, "f")
 
 
 def _snapshot_view(
     row: r.SnapshotRow | None, availability: Availability, now: datetime, stale: int
 ) -> AccountSnapshotView:
-    """Champs affichables d'une photographie, lus un à un dans son contenu : tout autre champ (numéro de compte,
-    serveur, levier…) est ignoré sans jamais être copié."""
+    """Dernière photographie, déjà réduite en base aux champs affichables. Un montant absent ou illisible rend le bloc
+    « Inconnu », jamais nul."""
     if availability is not Availability.AVAILABLE:
-        return AccountSnapshotView(availability=availability, source=Source(name="tia.account_snapshots"))
+        return AccountSnapshotView(availability=availability, source=Source(name=_SNAPSHOT_SOURCE))
     if row is None:
-        return AccountSnapshotView(availability=Availability.NOT_DEPLOYED, source=Source(name="tia.account_snapshots"))
-    source = Source(name="tia.account_snapshots", data_origin=_origin(row.data_origin))
-    try:
-        payload: Mapping[str, Any] = json.loads(row.payload)
-        if not isinstance(payload, dict):
-            raise ValueError
-    except ValueError:
-        return AccountSnapshotView(availability=Availability.UNKNOWN, captured_at=row.captured_at, source=source)
-    fields = {
-        "balance": _decimal(payload.get("balance")),
-        "equity": _decimal(payload.get("equity")),
-        "margin": _decimal(payload.get("margin")),
-        "free_margin": _decimal(payload.get("free_margin")),
-    }
-    complete = all(v is not None for v in fields.values()) and source.data_origin is not None
-    fresh = _fresh(now, row.captured_at, stale)
-    positions = payload.get("positions")
-    server_time = _instant(payload.get("server_time"))
+        return AccountSnapshotView(availability=Availability.NOT_DEPLOYED, source=Source(name=_SNAPSHOT_SOURCE))
+    source = Source(name=_SNAPSHOT_SOURCE, data_origin=_origin(row.data_origin))
+    amounts = (row.balance, row.equity, row.margin, row.free_margin)
+    complete = all(v is not None for v in amounts) and source.data_origin is not None
     return AccountSnapshotView(
-        availability=fresh if complete else Availability.UNKNOWN,
+        availability=_fresh(now, row.captured_at, stale) if complete else Availability.UNKNOWN,
         captured_at=row.captured_at,
-        server_time=server_time,
+        server_time=row.server_time,
         age_seconds=_age(now, row.captured_at),
-        currency=_currency(payload.get("currency")),
-        margin_mode=_upper_token(payload.get("margin_mode")),
-        terminal_connected=_flag(payload.get("terminal_connected")),
-        trade_allowed=_flag(payload.get("trade_allowed")),
-        open_positions=len(positions) if isinstance(positions, list) else None,
+        balance=_amount(row.balance),
+        equity=_amount(row.equity),
+        margin=_amount(row.margin),
+        free_margin=_amount(row.free_margin),
+        currency=row.currency,
+        margin_mode=row.margin_mode,
+        terminal_connected=row.terminal_connected,
+        trade_allowed=row.trade_allowed,
+        open_positions=row.open_positions,
         source=source,
-        **fields,
     )
 
 

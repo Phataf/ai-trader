@@ -14,8 +14,16 @@ embargo de fin de région compris, jamais sur la période du segment scellé ; c
 - **Témoin aléatoire** : ``baseline_factory`` (``RandomWitness`` à la graine de l'expérience) est exécuté sur les
   mêmes fenêtres, les mêmes barres et les mêmes scénarios de coûts ; sa moyenne hors échantillon est la référence de
   ``decision.MarketEvidence``.
+- **Distribution du témoin** (version 2 des seuils, N13-bis) : ``seeds`` témoins (199), aux graines dérivées de celle
+  de l'expérience (``validation.witness_seeds``), tournent sur les mêmes fenêtres et les mêmes barres, au seul scénario
+  ``REALISTIC``, sous la même purge ; leurs moyennes hors échantillon (``WalkForwardReport.witness_means``) forment la
+  distribution du témoin de ``MarketEvidence.witness_means``. En version 1, rien ne change. En version 2, une
+  spécification hors du protocole est refusée avant toute consignation.
 - **Test principal** : sur toutes les positions hors échantillon du scénario ``REALISTIC``, dans l'ordre de leur
   fermeture ; un test refusé (échantillon trop petit, variance nulle) donne ``p_value = None`` et sa raison.
+- **Critères de rejet R1 à R7** (version 2) : ``WalkForwardReport.closed_trades`` rend les trades du test principal
+  (sens, sortie au stop, fenêtre) ; ``rejection_report`` les juge, avec les années civiles UTC de la région comme
+  sous-périodes (R2) et le témoin déclaré dans ``failure_criteria`` (R7, ``validation.declaration``).
 - **Fenêtres déjà exposées** : une fenêtre de test qui chevauche l'exposition antérieure d'une autre expérience de
   la famille, ou un usage déclaré, est comptée à part (``previously_exposed_windows``) ; une conclusion ``MARKET`` est
   alors refusée.
@@ -26,6 +34,7 @@ n'autorise un trading ni ne qualifie une stratégie.
 
 from __future__ import annotations
 
+import hashlib
 import math
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
@@ -37,15 +46,25 @@ from uuid import UUID
 
 from pydantic import JsonValue
 
-from traderia.core.contracts import Bar
-from traderia.core.contracts.lab import CostScenarioResult, ExperimentResult, ReproducibilityRecord
+from traderia.core.contracts import Bar, Side
+from traderia.core.contracts.lab import CostScenarioResult, ExperimentResult, ExperimentSpec, ReproducibilityRecord
 from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
 from traderia.lab.data import DatasetCatalog
 from traderia.lab.registry import DataExposure
 from traderia.lab.validation.config import BoundThresholds
 from traderia.lab.validation.decision import MarketEvidence
-from traderia.lab.validation.splits import TradingCalendar, WalkForwardScheme, WalkForwardWindow, walk_forward_for_split
+from traderia.lab.validation.declaration import read_witness_declaration, witness_config_strings
+from traderia.lab.validation.errors import ValidationRuleError
+from traderia.lab.validation.protocol import protocol_refusals, witness_seeds
+from traderia.lab.validation.rejection import REJECTION_FAMILIES, ClosedTrade, RejectionReport, rejection_criteria
+from traderia.lab.validation.splits import (
+    TradingCalendar,
+    WalkForwardScheme,
+    WalkForwardWindow,
+    walk_forward_for_split,
+    yearly_subperiods,
+)
 from traderia.lab.validation.walkforward import WalkForwardResult, family_exposure_check, run_walk_forward
 
 from .costs import RunScenario, ScenarioCosts, scenarios
@@ -71,8 +90,9 @@ from .runner import (
     server_day_record,
 )
 from .strategy import StrategyFactory
+from .witnesses import RandomWitness
 
-Arm = Literal["STRATEGY", "BASELINE"]
+Arm = Literal["STRATEGY", "BASELINE", "WITNESS"]
 CALENDAR_ASSUMPTION: Final = "H-VAL-01"
 WALK_FORWARD_VERSION: Final = "1.0.0"
 _STRESS: Final = ("SPREAD_STRESS", "COST_MARKUP", "COMBINED_STRESS")
@@ -90,10 +110,18 @@ class PositionObservation:
     closed_at: datetime
     value: float
     truncated: bool  # fermée par la fin des barres de la fenêtre : détention prolongée jusqu'à la fin du test
+    side: Side
+    stopped: bool  # dernière sortie au stop serveur (critère R3)
+    witness: int | None = None  # rang de la graine du témoin (bras WITNESS, version 2), sinon aucun
 
 
 def position_observations(
-    trades: Sequence[TradeRecord], *, arm: Arm, scenario: RunScenario, window: WalkForwardWindow
+    trades: Sequence[TradeRecord],
+    *,
+    arm: Arm,
+    scenario: RunScenario,
+    window: WalkForwardWindow,
+    witness: int | None = None,
 ) -> list[PositionObservation]:
     grouped: dict[int, list[TradeRecord]] = defaultdict(list)
     for trade in trades:
@@ -105,6 +133,7 @@ def position_observations(
             raise BacktestError(f"position {ticket} sans risque initial : R indéfini")
         net = sum((t.net_pnl for t in items), start=items[0].net_pnl * 0)
         truncated = any(t.exit_reason == "END_OF_DATA" for t in items)
+        last = max(items, key=lambda t: t.closed_at)
         observations.append(
             PositionObservation(
                 arm=arm,
@@ -115,6 +144,9 @@ def position_observations(
                 closed_at=window.test.end if truncated else max(t.closed_at for t in items),
                 value=float(net / risk),
                 truncated=truncated,
+                side=items[0].side,
+                stopped=last.exit_reason == "STOP",
+                witness=witness,
             )
         )
     return sorted(observations, key=lambda o: (o.closed_at, o.ticket))
@@ -137,10 +169,26 @@ class WalkForwardReport:
     execution_prudence: ExecutionPrudence
     server_day_measured: bool
     evaluated: Mapping[tuple[Arm, RunScenario], int] = field(default_factory=dict)
+    witness_seeds: tuple[int, ...] = ()  # version 2 : graines des témoins, dans leur ordre ; vide sinon
+    calendar: TradingCalendar | None = None  # jours de trading de la région, lus dans les barres (H-VAL-01)
+    witness_config: Mapping[str, str] | None = None  # paramètres du témoin aléatoire employé (critère R7)
+
+    def closed_trades(self) -> tuple[ClosedTrade, ...]:
+        """Les trades du test principal (stratégie, ``REALISTIC``, hors échantillon), dans l'ordre de fermeture."""
+        return tuple(
+            ClosedTrade(closed_at=o.closed_at, side=o.side, r=o.value, stopped=o.stopped, window=o.window)
+            for o in self.walk_forward.out_of_sample
+            if (o.arm, o.scenario) == ("STRATEGY", "REALISTIC")
+        )
 
     def values(self, arm: Arm = "STRATEGY", scenario: RunScenario = "REALISTIC") -> list[float]:
         """R hors échantillon, dans l'ordre de fermeture (fenêtres successives)."""
         return oos_values(self.walk_forward, arm, scenario)
+
+    def witness_means(self) -> tuple[float, ...] | None:
+        """R moyen hors échantillon de chaque témoin, dans l'ordre des graines ; aucun si la distribution n'a pas été
+        produite ou si un témoin n'a gardé aucune position (distribution incomplète, jamais complétée)."""
+        return witness_means(self.walk_forward, len(self.witness_seeds))
 
 
 def oos_values(
@@ -149,12 +197,24 @@ def oos_values(
     return [o.value for o in outcome.out_of_sample if (o.arm, o.scenario) == (arm, scenario)]
 
 
+def witness_means(outcome: WalkForwardResult[PositionObservation], count: int) -> tuple[float, ...] | None:
+    if count < 1:
+        return None
+    by_witness: dict[int, list[float]] = defaultdict(list)
+    for o in outcome.out_of_sample:
+        if (o.arm, o.scenario) == ("WITNESS", "REALISTIC") and o.witness is not None:
+            by_witness[o.witness].append(o.value)
+    if set(by_witness) != set(range(count)):
+        return None
+    return tuple(math.fsum(by_witness[index]) / len(by_witness[index]) for index in range(count))
+
+
 def _mean(values: Sequence[float]) -> float | None:
     return math.fsum(values) / len(values) if values else None
 
 
 class _WindowEvaluator:
-    def __init__(self, request: WalkForwardRequest, bars: Sequence[Bar]) -> None:
+    def __init__(self, request: WalkForwardRequest, bars: Sequence[Bar], witness_seeds: Sequence[int] = ()) -> None:
         backtest = request.backtest
         if backtest.spec.cost_stress is None:
             raise BacktestError("scénarios de coûts majorés absents de la spécification")
@@ -163,6 +223,7 @@ class _WindowEvaluator:
         self.scenarios: tuple[ScenarioCosts, ...] = tuple(scenarios(backtest.spec.cost_stress))
         self.evaluated: dict[tuple[Arm, RunScenario], int] = defaultdict(int)
         self.digests: dict[str, JsonValue] = {}
+        self.witness_seeds = tuple(witness_seeds)
 
     def arms(self) -> list[tuple[Arm, StrategyFactory]]:
         arms: list[tuple[Arm, StrategyFactory]] = [("STRATEGY", self.request.backtest.strategy_factory)]
@@ -193,6 +254,37 @@ class _WindowEvaluator:
                 self.evaluated[arm, scenario.name] += len(found)
                 self.digests[f"{window.index}:{arm}:{scenario.name}"] = trades_digest(outcome.trades)
                 observations.extend(found)
+        observations.extend(self._witnesses(window, bars))
+        return observations
+
+    def _witnesses(self, window: WalkForwardWindow, bars: Sequence[Bar]) -> list[PositionObservation]:
+        """Version 2 : chaque graine de témoin sur la fenêtre, au scénario ``REALISTIC`` ; une empreinte par fenêtre
+        couvre tous les témoins, dans l'ordre des graines."""
+        factory = self.request.baseline_factory
+        if not self.witness_seeds or factory is None:
+            return []
+        backtest = self.request.backtest
+        realistic = next(item for item in self.scenarios if item.name == "REALISTIC")
+        series = build_series(bars, factory(self.witness_seeds[0]).timeframes, backtest.server_day)
+        engine = BacktestEngine(series, backtest.instruments, execution_timeframe=backtest.execution_timeframe)
+        observations: list[PositionObservation] = []
+        digests: list[str] = []
+        for index, seed in enumerate(self.witness_seeds):
+            outcome = engine.run(
+                factory(seed),
+                scenario=realistic,
+                sizing=backtest.sizing,
+                trading_start=window.test.start,
+                trading_end=window.test.end,
+            )
+            found = position_observations(
+                outcome.trades, arm="WITNESS", scenario=realistic.name, window=window, witness=index
+            )
+            self.evaluated["WITNESS", realistic.name] += len(found)
+            digests.append(trades_digest(outcome.trades))
+            observations.extend(found)
+        joined = hashlib.sha256("".join(digests).encode()).hexdigest()
+        self.digests[f"{window.index}:WITNESS:{realistic.name}"] = joined
         return observations
 
 
@@ -218,6 +310,13 @@ def run_walk_forward_experiment(
     sealed = spec.sealed_segment()
     if sealed is None:  # pragma: no cover (séparation présente)
         raise BacktestError("segment scellé introuvable")
+    refusals = protocol_refusals(spec, bound)
+    if refusals:
+        raise BacktestError(f"spécification hors du protocole de la version {bound.version} : {' ; '.join(refusals)}")
+    baseline = bound.thresholds.random_baseline
+    seeds: tuple[int, ...] = ()
+    if baseline.seeds is not None and request.baseline_factory is not None:
+        seeds = witness_seeds(spec.seed, baseline.seeds)
     start, end = spec.split.start, spec.split.validation_end
     config: dict[str, JsonValue] = {
         **run_config(backtest, start, end),
@@ -226,6 +325,8 @@ def run_walk_forward_experiment(
         "baseline": None if request.baseline_factory is None else request.baseline_factory(spec.seed).ref.strategy_id,
         "validation_config": f"{bound.version} sha256:{bound.sha256}",
     }
+    if seeds:
+        config["witnesses"] = len(seeds)
     opened = open_run(backtest, recorder=recorder, catalog=catalog, clock=clock, repository=repository, config=config)
     run = opened.run
     exposure = DataExposure(
@@ -251,7 +352,7 @@ def run_walk_forward_experiment(
         bars = load_request_bars(backtest, catalog=catalog, clock=clock, start=start, end=end)
         calendar = TradingCalendar.from_timestamps(b.open_time_utc for b in bars)
         windows = walk_forward_for_split(spec.split, calendar, request.scheme, sealed)
-        evaluator = _WindowEvaluator(request, bars)
+        evaluator = _WindowEvaluator(request, bars, seeds)
         check = family_exposure_check(
             prior_exposures,
             experiment_id=spec.experiment_id,
@@ -279,6 +380,42 @@ def run_walk_forward_experiment(
         execution_prudence=execution_prudence(backtest),
         server_day_measured=server_day_measured(backtest),
         evaluated=dict(evaluator.evaluated),
+        witness_seeds=seeds,
+        calendar=calendar,
+        witness_config=_witness_config(request.baseline_factory, spec.seed),
+    )
+
+
+def _witness_config(factory: StrategyFactory | None, seed: int) -> dict[str, str] | None:
+    if factory is None:
+        return None
+    witness = factory(seed)
+    return witness_config_strings(witness.config) if isinstance(witness, RandomWitness) else None
+
+
+def rejection_report(report: WalkForwardReport, spec: ExperimentSpec, bound: BoundThresholds) -> RejectionReport:
+    """Critères R1 à R7 de la version 2 sur les trades du test principal ; R8 reste « segment scellé pas encore lu ».
+
+    Sous-périodes : années civiles UTC de la région de développement (règle approuvée). Témoin : la déclaration lue
+    selon l'ADR 0047 (``read_witness_declaration``) ; absente, illisible ou déclarée deux fois différemment, R7 rejette
+    avec sa raison. Un témoin employé qui n'est pas un
+    ``RandomWitness`` n'a aucune configuration comparable : R7 rejette aussi."""
+    family = spec.strategy_id
+    if family is None or family not in REJECTION_FAMILIES:
+        raise ValidationRuleError(f"famille {family} hors des critères R1 à R8")
+    if spec.split is None or report.calendar is None:
+        raise ValidationRuleError("critères R1 à R8 : séparation chronologique et calendrier du walk-forward requis")
+    reading = read_witness_declaration(spec)  # ADR 0047 : forme structurée, ligne, ou les deux concordantes
+    return rejection_criteria(
+        report.closed_trades(),
+        family=family,
+        subperiods=yearly_subperiods(report.calendar, spec.split.start, spec.split.validation_end),
+        witness_declared=reading.config,
+        witness_used=dict(report.witness_config or {}),
+        sealed_mean=None,
+        bound=bound,
+        seed=spec.seed,
+        witness_problem=reading.problem,
     )
 
 
@@ -374,6 +511,10 @@ def _result(
         "research_conclusion_only": True,
         **server_day_record(request.backtest),
     }
+    if evaluator.witness_seeds:
+        means = witness_means(outcome, len(evaluator.witness_seeds))
+        metrics["witness_seeds"] = len(evaluator.witness_seeds)
+        metrics["witness_means_r"] = None if means is None else list(means)
     p_value = primary.get("p_value")
     return ExperimentResult(
         result_id=uuid7(),
@@ -422,4 +563,5 @@ def market_evidence(
         pbo=pbo,
         deflated_sharpe=deflated_sharpe,
         previously_exposed_windows=report.walk_forward.previously_exposed_windows,
+        witness_means=report.witness_means(),
     )

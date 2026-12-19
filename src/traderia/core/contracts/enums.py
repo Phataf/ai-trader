@@ -288,6 +288,24 @@ class KillSwitchOrigin(StrEnum):
     WATCHDOG = "WATCHDOG"
 
 
+class ServiceState(StrEnum):
+    """État d'un service vu par l'exploitation (jalon 1.9). Un service dont rien n'est démontré est ``UNKNOWN``."""
+
+    STARTING = "STARTING"
+    OK = "OK"
+    DEGRADED = "DEGRADED"
+    STOPPED = "STOPPED"
+    UNKNOWN = "UNKNOWN"
+
+
+class ClockCheck(StrEnum):
+    """Qualification des horloges qui fondent un âge (D3). ``UNQUALIFIED`` tant qu'un réglage explicite, après D3, ne
+    dit pas ``ACTIVE`` : un état dérivé d'un âge n'est alors pas fiable."""
+
+    UNQUALIFIED = "UNQUALIFIED"
+    ACTIVE = "ACTIVE"
+
+
 class CycleKind(StrEnum):
     """Durée du cycle financier. Aucune n'implique de clôture de position, de dépôt ou de retrait."""
 

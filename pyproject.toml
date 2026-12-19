@@ -111,6 +111,7 @@ forbidden_modules = [
     "traderia.config", "traderia.vault", "traderia.storage", "traderia.observability", "traderia.mt5",
     "traderia.control", "traderia.strategies", "traderia.cycles", "traderia.notify", "traderia.api", "traderia.cli",
     "traderia.models_gateway", "traderia.sources", "traderia.agent", "traderia.lab", "traderia.collect",
+    "traderia.control_service",
 ]
 
 [[tool.importlinter.contracts]]
@@ -120,6 +121,7 @@ source_modules = [
     "traderia.core", "traderia.config", "traderia.vault", "traderia.storage", "traderia.observability",
     "traderia.control", "traderia.strategies", "traderia.cycles", "traderia.notify", "traderia.api", "traderia.cli",
     "traderia.models_gateway", "traderia.sources", "traderia.agent", "traderia.lab", "traderia.collect",
+    "traderia.control_service", "traderia.runtime",
 ]
 forbidden_modules = ["MetaTrader5"]
 
@@ -153,6 +155,7 @@ type = "forbidden"
 source_modules = ["traderia.control"]
 forbidden_modules = [
     "traderia.agent", "traderia.lab", "traderia.models_gateway", "traderia.sources", "traderia.mt5", "traderia.collect",
+    "traderia.cycles",
 ]
 
 [[tool.importlinter.contracts]]
@@ -161,7 +164,7 @@ type = "forbidden"
 source_modules = [
     "traderia.core", "traderia.config", "traderia.storage", "traderia.observability", "traderia.strategies",
     "traderia.cycles", "traderia.api", "traderia.agent", "traderia.lab", "traderia.collect",
-    "traderia.models_gateway", "traderia.sources",
+    "traderia.models_gateway", "traderia.sources", "traderia.runtime",
 ]
 forbidden_modules = ["traderia.vault"]
 
@@ -172,6 +175,17 @@ source_modules = ["traderia.vault"]
 forbidden_modules = [
     "traderia.config", "traderia.storage", "traderia.observability", "traderia.mt5", "traderia.control",
     "traderia.strategies", "traderia.cycles", "traderia.notify", "traderia.api", "traderia.cli",
+    "traderia.models_gateway", "traderia.sources", "traderia.agent", "traderia.lab", "traderia.collect",
+    "traderia.control_service",
+]
+
+[[tool.importlinter.contracts]]
+name = "Les stratégies ne dépendent que du noyau"
+type = "forbidden"
+source_modules = ["traderia.strategies"]
+forbidden_modules = [
+    "traderia.config", "traderia.vault", "traderia.storage", "traderia.observability", "traderia.mt5",
+    "traderia.control", "traderia.cycles", "traderia.notify", "traderia.api", "traderia.cli",
     "traderia.models_gateway", "traderia.sources", "traderia.agent", "traderia.lab", "traderia.collect",
 ]
 
@@ -195,3 +209,51 @@ name = "L'IA, les sources et l'interface ne pilotent pas la collecte"
 type = "forbidden"
 source_modules = ["traderia.agent", "traderia.models_gateway", "traderia.sources", "traderia.api"]
 forbidden_modules = ["traderia.collect"]
+
+[[tool.importlinter.contracts]]
+name = "Le gestionnaire de cycles date et compte : ni connecteur, ni contrôle (commandes, clés), ni IA (règles 1 et 12)"
+type = "forbidden"
+source_modules = ["traderia.cycles"]
+forbidden_modules = [
+    "traderia.mt5", "traderia.collect", "traderia.vault", "traderia.agent", "traderia.lab", "traderia.models_gateway",
+    "traderia.sources", "traderia.control",
+]
+
+[[tool.importlinter.contracts]]
+name = "Le service de contrôle réunit contrôle et cycles : ni connecteur, ni coffre-fort, ni base, ni IA"
+type = "forbidden"
+source_modules = ["traderia.control_service"]
+forbidden_modules = [
+    "traderia.mt5", "traderia.vault", "traderia.storage", "traderia.collect", "traderia.strategies", "traderia.notify",
+    "traderia.api", "traderia.cli", "traderia.agent", "traderia.lab", "traderia.models_gateway", "traderia.sources",
+]
+
+[[tool.importlinter.contracts]]
+name = "Aucun paquet n'importe le service de contrôle"
+type = "forbidden"
+source_modules = [
+    "traderia.core", "traderia.config", "traderia.vault", "traderia.storage", "traderia.observability", "traderia.mt5",
+    "traderia.control", "traderia.strategies", "traderia.cycles", "traderia.notify", "traderia.api", "traderia.cli",
+    "traderia.models_gateway", "traderia.sources", "traderia.agent", "traderia.lab", "traderia.collect",
+]
+forbidden_modules = ["traderia.control_service"]
+
+[[tool.importlinter.contracts]]
+name = "Aucun paquet n'importe la racine de composition (ADR 0044)"
+type = "forbidden"
+source_modules = [
+    "traderia.core", "traderia.config", "traderia.vault", "traderia.storage", "traderia.observability", "traderia.mt5",
+    "traderia.control", "traderia.control_service", "traderia.strategies", "traderia.cycles", "traderia.notify",
+    "traderia.api", "traderia.cli", "traderia.models_gateway", "traderia.sources", "traderia.agent", "traderia.lab",
+    "traderia.collect",
+]
+forbidden_modules = ["traderia.runtime"]
+
+[[tool.importlinter.contracts]]
+name = "La racine de composition ne touche ni à l'IA, ni aux stratégies, ni à l'interface (ADR 0044)"
+type = "forbidden"
+source_modules = ["traderia.runtime"]
+forbidden_modules = [
+    "traderia.agent", "traderia.lab", "traderia.models_gateway", "traderia.sources", "traderia.strategies",
+    "traderia.api",
+]

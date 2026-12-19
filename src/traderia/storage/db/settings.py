@@ -10,11 +10,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import URL, Engine, create_engine
 
 from traderia.config.loading import load_yaml_model
 from traderia.core.ports import SecretStore
+from traderia.storage.db.roles import ALL_SERVICE_ROLES
 
 ADMIN_ROLE: Final = "traderia"  # super-utilisateur du conteneur de développement, migrations seulement
 DEFAULT_SETTINGS_PATH: Final = Path("config/storage/database.yaml")
@@ -34,6 +35,15 @@ class DatabaseSettings(BaseModel):
     sslmode: Literal["disable", "prefer", "require", "verify-full"] = "prefer"
     connect_timeout_seconds: Annotated[int, Field(ge=1, le=60)] = 5
     container_name: str = "traderia-pg16"
+    login_roles: tuple[str, ...] = ()
+    """Seuls rôles de service dont la connexion peut être ouverte (``traderia db role-open``). Vide = aucun."""
+
+    @field_validator("login_roles")
+    @classmethod
+    def _known_roles(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if unknown := sorted(set(value) - set(ALL_SERVICE_ROLES)):
+            raise ValueError(f"rôles de service inconnus : {', '.join(unknown)}")
+        return value
 
 
 def load_database_settings(path: Path = DEFAULT_SETTINGS_PATH) -> DatabaseSettings:

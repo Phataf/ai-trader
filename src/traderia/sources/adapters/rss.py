@@ -106,7 +106,7 @@ class OfficialRssAdapter:
                 RawItem(
                     body=body or (title or ""),
                     title=title,
-                    external_ref=guid[:300],
+                    external_ref=guid,  # jamais tronqué : voir adapter.safe_external_ref
                     url=link[:2000] if link.startswith(("https://", "http://")) else None,
                     published_at=published,
                     language=self._language,

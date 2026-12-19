@@ -83,7 +83,11 @@ def family_of(spec_: ExperimentSpec, p_value: float, others: list[float | None])
 # le suivi prospectif ne cite aucun jeu de données (contrat), et le jeu « historique XM » est un nom de fixture.
 
 XM = DataOrigin.XM_DEMO
-OBSERVED: dict[str, Any] = {"execution_prudence": "NOT_APPLICABLE", "execution_costs": "MEASURED"}
+OBSERVED: dict[str, Any] = {
+    "execution_prudence": "NOT_APPLICABLE",
+    "execution_costs": "MEASURED",
+    "server_day_measured": True,
+}
 """Exécution prospective : coûts observés, aucune valeur déclarée (couple justifié ``has_evidence_prudence``)."""
 LABEL: dict[str, Any] = {"evidence_basis": "PROSPECTIVE_XM", "research_conclusion_only": False}
 

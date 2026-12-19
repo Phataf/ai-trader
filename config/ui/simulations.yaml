@@ -1,0 +1,8 @@
+# Séances simulées affichées par l'interface (route GET /api/v1/simulations), en lecture seule.
+# Le répertoire est fixé ici, jamais par la requête ; relatif à la racine du dépôt, sans secret. var/ est ignoré par git.
+# Seuls les *.json à plat sont lus, au plus max_files dans l'ordre des noms (les suivants sont dits « non lus »), chacun
+# d'au plus max_file_bytes octets. Chaque fichier est revalidé : en-tête « session simulée », provenance SIMULATED.
+# Fichier absent : aucune séance ; fichier invalide : l'API de lecture refuse de démarrer.
+sessions_dir: var/simulated-sessions
+max_file_bytes: 262144
+max_files: 50

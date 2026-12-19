@@ -2,7 +2,7 @@
   "$defs": {
     "AccountSnapshotView": {
       "additionalProperties": false,
-      "description": "Dernière photographie écrite par la collecte (``tia.account_snapshots``), réduite aux champs affichables.",
+      "description": "Dernière photographie écrite par la collecte, réduite en base aux champs affichables\n(``tia.account_snapshot_latest``).",
       "properties": {
         "age_seconds": {
           "anyOf": [

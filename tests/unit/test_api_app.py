@@ -27,14 +27,17 @@ from traderia.api.schemas import (
     AccountsResponse,
     EnvironmentResponse,
     IntegrityResponse,
+    MandatesResponse,
+    RiskResponse,
     ServicesResponse,
+    SimulationsResponse,
 )
 from traderia.observability.logging import configure_logging
 
 pytestmark = pytest.mark.unit
 
 BASE = "http://127.0.0.1:8765"
-ROUTES = ("environment", "services", "integrity", "accounts")
+ROUTES = ("environment", "services", "integrity", "accounts", "mandates", "risk", "simulations")
 FORBIDDEN_TEXT = ("87654321", "Broker-Demo", "hunter2-secret", '"login"', '"server"', '"password"', '"leverage"')
 
 
@@ -149,7 +152,7 @@ def test_database_error_text_never_reaches_response_or_log(logs: io.StringIO) ->
 def test_responses_never_contain_account_number_server_or_secret() -> None:
     repo = FakeRepository(
         service_rows=[r.ServiceRow("tia_exec", "running", NOW, 1)],
-        snapshots=[_snapshot("xm-demo-a"), _snapshot("xm-demo-b", balance=1.5)],
+        snapshots=[_snapshot("xm-demo-a"), _snapshot("xm-demo-b", balance=None)],
         clocks=[r.ClockRow("xm-demo-a", NOW, 7200)],
     )
     c = client(repo)
@@ -210,6 +213,9 @@ def test_no_stale_api_schema_survives() -> None:
         ("services", "ServicesResponse"),
         ("integrity", "IntegrityResponse"),
         ("accounts", "AccountsResponse"),
+        ("mandates", "MandatesResponse"),
+        ("risk", "RiskResponse"),
+        ("simulations", "SimulationsResponse"),
     ],
 )
 def test_responses_carry_exactly_the_published_fields(name: str, model: str) -> None:
@@ -229,6 +235,9 @@ def test_ui_stub_sample_matches_the_real_response_models() -> None:
         "services": ServicesResponse,
         "integrity": IntegrityResponse,
         "accounts": AccountsResponse,
+        "mandates": MandatesResponse,
+        "risk": RiskResponse,
+        "simulations": SimulationsResponse,
     }
     assert set(sample) - {"_comment"} == set(models)
     for name, model in models.items():

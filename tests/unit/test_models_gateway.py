@@ -31,8 +31,9 @@ from traderia.core.contracts.models import (
 )
 from traderia.core.contracts.portfolio import CostScope
 from traderia.core.ports import FixedClock, InMemorySecretStore
-from traderia.models_gateway.budget import BudgetAlert, InMemoryBudgetLedger
+from traderia.models_gateway.budget import BudgetAlert, BudgetScope, InMemoryBudgetLedger, SpendBound
 from traderia.models_gateway.caps import ModelSpendAuthorization
+from traderia.models_gateway.envelopes import BudgetEnvelopes, check_scope, signed_bound
 from traderia.models_gateway.gateway import GatewayConfigurationError, GatewaySettings, ModelGateway
 from traderia.models_gateway.pricing import actual_cost, reservation_for
 from traderia.models_gateway.providers.base import (
@@ -51,6 +52,7 @@ from traderia.models_gateway.sinks import (
     InMemoryResponseArchive,
     LoggingCallSink,
 )
+from traderia.models_gateway.tariffs import TariffSheet
 
 pytestmark = pytest.mark.unit
 
@@ -110,7 +112,49 @@ def request(**over: Any) -> ModelRequest:
 
 RESERVATION = reservation_for(entry(), request())
 OK_COST = actual_cost(entry(), OK.input_tokens, OK.output_tokens, 0)
+REMOTE_TARIFFS = TariffSheet.model_validate(
+    {
+        "provider": "anthropic",
+        "read_on": NOW.date(),
+        "valid_calendar_days": 1,
+        "source_urls": ["https://example.test/tarifs-fictifs"],
+        "models": [
+            {
+                "provider_model_id": "claude-test",
+                "tiers": [
+                    {
+                        "max_prompt_tokens": None,
+                        "input": "1",
+                        "output": "10",
+                        "cache_write_5m": "1",
+                        "cache_write_1h": "1",
+                        "cache_read": "1",
+                    }
+                ],
+                "training_data_cutoff": "2026-01-31",
+                "not_retired_before": "2099-01-01",
+            }
+        ],
+    }
+)
 ONE_ATTEMPT = GatewaySettings(max_attempts_per_model=1)
+
+
+class _OpenTestGate:
+    """Tests seulement : admet tout appel payant fictif, avec des montants signés fictifs très au-dessus des plafonds en
+    mémoire, qui bornent seuls la dépense fictive de ces tests (la borne signée a ses propres tests)."""
+
+    def authorize(self, scope: BudgetScope) -> SpendBound | str:
+        return signed_bound(_WIDE, daily_usd=_WIDE.total, envelope=check_scope(scope))
+
+    def admit(self, scope: BudgetScope) -> str | None:
+        return None
+
+
+_WIDE = BudgetEnvelopes(traders_daily_usd=Decimal(10**6), lab_daily_usd=Decimal(10**6), common_daily_usd=Decimal(10**6))
+
+
+OPEN_TEST_GATE = _OpenTestGate()
 
 
 @dataclass
@@ -161,8 +205,10 @@ class Harness:
             cost_sink=self.costs,
             archive=self.archive,
             per_request_max_usd=Decimal("1"),
+            spend_gate=OPEN_TEST_GATE,
             settings=self.settings,
             sleep=self.sleeps.append,
+            tariffs=REMOTE_TARIFFS,
         )
         kwargs.update(over)
         return ModelGateway(**kwargs)

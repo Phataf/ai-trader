@@ -1,6 +1,150 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-19, continuité à `89a0d04`
+
+- Documentation : état au 19/12 à 08:20 UTC (`main` = `89a0d04`, n°130 à n°133 fusionnées). Le contrôle des droits
+  de `tia_ui` au démarrage n'a été prouvé que par la CI. D'ici la correction du runbook, l'interface démarre depuis une
+  copie de `main` distincte de l'arbre de D11. Effets des n°132 et n°133 sur le laboratoire ; chantier 1 injoignable.
+  `docs/runbook/xm-facts.md` reçoit l'hypothèse H-XM-LIMIT-TICK, non vérifiée. Aucun code, aucun contrat, aucune
+  migration.
+
+## [Non publié] — 2026-12-19, continuité
+
+- Documentation : état au 19/12 à 04:30 UTC (`main` = `2a4bd0e`, n°124 à n°129 fusionnées), décisions du propriétaire
+  du 19/12 à 04:07 UTC (dossier AppData de N2-e propre à cette instance, accord de principe sur la fiche D11, option (a)
+  hors couverture à titre provisoire), priorités opérationnelles (première lecture du compte A, interface locale,
+  sauvegarde). `docs/runbook/xm-facts.md` précise que le nom du dossier AppData est propre à chaque installation.
+  Aucun code, aucun contrat, aucune migration.
+
+## [Non publié] — 2026-12-18, continuité
+
+- Documentation : état au 18/12 à 21:10 UTC (`main` = `1ad1c4b`), décisions du propriétaire du 18/12 à 16:52 UTC,
+  résultat de la séance N2-e. Faits établis sur une instance MT5 portable vierge dans `docs/runbook/xm-facts.md` (clé
+  `Api` de `[Experts]`, dossier AppData en mode portable, isolation réseau, arrêt des blocs PowerShell) et hypothèse
+  nommée H-XM-PYTHON-API-KEY. Aucun code, aucun contrat, aucune migration.
+
+## [Non publié] — 2026-12-18, validation v2 du laboratoire
+
+- Validation v2, incrément A (PR n°111) : en version 2, une exploration `MARKET` de `trend-breakout` ou
+  `mean-reversion` n'est plus `SUPPORTED` sans les critères de rejet R1 à R7 ; un critère qui rejette donne
+  `NOT_SUPPORTED`, un rapport absent ou une autre stratégie `INCONCLUSIVE`. Le walk-forward produit le rapport des
+  critères. Le témoin aléatoire de R7 se déclare, en solution intérimaire, dans une ligne de `failure_criteria` au
+  format fermé. Les décisions ne deviennent que plus strictes ; aucun contrat figé, aucune migration.
+- Validation v2, incrément B : séance du segment final scellé (`run_sealed_session`) : admission avant toute lecture
+  (exploration `SUPPORTED` de la même stratégie, une finaliste par famille, une graine de séance), lectures exposées
+  sous un même lot (`batch_id`), jugement de Holm et R8. Toute confirmation v2 reste `INCONCLUSIVE` (« R7 :
+  déclaration du témoin non structurée ») tant que l'ADR 0047 n'est pas adoptée. Limite nommée : le registre ne
+  refuse pas la réutilisation d'un lot existant. Aucun contrat figé, aucune migration.
+- Garde applicative contre la réutilisation d'un lot d'exposition (texte du propriétaire du 2026-12-18 à 07:10),
+  dans le code des registres du laboratoire, et non une contrainte d'intégrité de la base : un lot est « déjà
+  employé » dès qu'une exposition le porte, et toute exposition ultérieure sous ce lot est refusée ; une séance
+  consigne toutes ses expositions en un seul appel (`record_session_exposures`), avant toute lecture ; une exposition
+  isolée n'ouvre jamais de lot. Avec `PgLabRegistry`, la vérification et les insertions se font dans une seule
+  transaction, sous le verrou consultatif existant. Limite nommée : une écriture SQL directe n'est pas arrêtée ; le
+  renfort en base demande une migration, après D11, sur demande distincte. Aucune migration ; le verrou R7 ne change
+  pas.
+- Inventaire des écrivains de `lab.data_exposures` (texte du propriétaire du 2026-12-18) : un test fige les modules
+  qui nomment la table, le seul écrivain (`lab/registry/store.py`) et ses deux méthodes d'écriture, chacune derrière
+  la garde applicative ; un nouvel écrivain échoue jusqu'à sa relecture.
+- ADR 0047, code : contrat figé `RandomWitnessDeclaration` (version 1) et champ facultatif
+  `ExperimentSpec.random_witness` ; `ExperimentSpec` passe en version 2. Absent, le champ est omis de toute forme
+  sérialisée : `spec_sha256` et `payload_sha256` d'une spécification existante sont inchangés (valeurs épinglées).
+  Schémas `ExperimentSpec` et `RandomWitnessDeclaration` exportés. R7 se lit sur le champ, sur la ligne de
+  `failure_criteria` ou sur les deux concordantes ; la décision d'exploration consigne la forme lue. Le verrou des
+  décisions scellées (`R7_UNSTRUCTURED`) reste en place. Aucune migration.
+- Levée du verrou R7 des décisions scellées (ADR 0047 § 5) : une finaliste n'entre dans la séance du segment scellé
+  que si sa décision d'exploration a jugé R7 sur la forme structurée du témoin (forme consignée
+  `witness_declaration` et relecture de la spécification d'exploration, toutes deux `random_witness`) ; sinon la
+  séance est refusée avant toute exposition, et le segment n'est pas consommé. Pour une finaliste admise, la décision
+  suit le verdict de la séance (`NOT_SUPPORTED` par R8 ou Holm, `INCONCLUSIVE` sous 30 trades) ; un verdict
+  `SUPPORTED` passe par les refus de marché. Limite nommée : aucune preuve de marché n'est encore définie pour le
+  segment scellé, donc aucune décision scellée n'est `SUPPORTED` (« preuves de marché absentes ») ; ces preuves
+  feront l'objet d'une demande distincte. Sans la forme admise, `decide(..., sealed=...)` garde le verrou
+  (`R7_UNSTRUCTURED`). Aucune décision consignée n'est réécrite ; aucun contrat, schéma ni migration.
+
+## [Non publié] — 2026-12-15, prompt V21-r1
+
+- PR n°67 (complément D12) et n°68 (continuité) fusionnées par le propriétaire ; `main` = `60182bd`, tête `0012`.
+- Confirmation du propriétaire de 22:56 UTC consignée : E1, E2, E3 (voie A), E4, E5a à E5d et la conservation de
+  `9af7a71` accordées ; D11 accordée, exécution suspendue jusqu'à la qualification des protections.
+- Feuille de route vers le premier ordre technique en démo, dans `docs/NEXT_STEPS.md`.
+- `trend-breakout` 1.1.0 : stop et objectif comptés depuis la cotation exécutable lue à la décision (demande pour un
+  achat, offre pour une vente), et non plus depuis la clôture ; aucune entrée sans cotation à jour. Composants
+  `range-stop` et `range-target` en `1.1.0` ; cotation du backtest = dernière clôture + spread du scénario ;
+  `mean-reversion` inchangée (identifiants et empreinte de code modifiés seulement). Aucun contrôle modifié.
+- Backtest : une cotation datée après l'instant de la décision lève `LookAheadError` (`MarketView.quote`). La
+  stratégie ancrée sur l'exécution reste inchangée : elle refuse toujours une cotation antérieure à la clôture. Une
+  limite est écrite pour l'appelant en direct : décider au premier tick reçu à la clôture ou après, en attendant au plus
+  `quote_max_age_seconds`. Empreinte de code des stratégies modifiée (docstring de `MarketReader.quote`).
+- `mean-reversion` : stop compté depuis la cotation exécutable lue à la décision (demande pour un achat, offre pour une
+  vente), et non plus depuis la clôture ; objectif inchangé, à la moyenne lue à la décision, porté comme niveau absolu
+  (`Proposal.target_price`). Aucune entrée sans cotation à jour, ni si la cotation a déjà atteint la moyenne.
+  Composant `deviation-stop` en `1.1.0`, `mean-target` inchangé. Les sorties à −1,32 R attribuées dans la PR n°95 au
+  biais d'ancrage viennent en fait du glissement au stop de la séance simulée (ticks espacés de 5 minutes). Aucun
+  contrôle modifié.
+
+## [Non publié] — 2026-12-15, prompt V20-r1
+
+- PR n°58, n°59, n°66 et n°64 fusionnées par le propriétaire ; `main` = `449887a`, tête Alembic `0012`.
+- Confirmation du propriétaire du 2026-12-15 à 20:40 UTC consignée : D11 (option A), D12, D13 et D13-b, D14 accordées ;
+  D9 favorable, erratum ciblé à présenter.
+- Registre des migrations : rang 2 garde du Lab (`0013`), rang 3 journal des lectures (D6), puis confidentialité,
+  registre des dépenses d'IA, gestion 0039, familles du laboratoire.
+
+## [Non publié] — 2026-12-15, prompt V19-r1
+
+- PR n°63 (identité du processus du terminal) et n°65 (codes de retour du n°11) fusionnées par le propriétaire ;
+  `main` = `b5e3ca2`, tête Alembic `0011`.
+- Confirmation V19 du propriétaire (17:32 UTC) consignée mot pour mot : D1, D4, D5, D6, D7 et D8 accordées ; D9 en
+  attente d'un addendum ; D10 fermée ; D2, D3, D11, D12 et D13 ouvertes.
+- Demande de feu vert de la première observation du compte A préparée par la coordination (hors dépôt).
+
+## [Non publié] — 2026-12-15, prompt V18-r2
+
+- Confirmation V17 du propriétaire consignée mot pour mot (« Oui » de 15:12 UTC, lecture confirmée à 15:46 UTC) :
+  V17-a, b, c, d, f, g, i, j, k et l accordées ; V17-e et V17-h à préciser ; partie B non décidée.
+- Historique Git local protégé (V17-d) : `gc.auto 0` et 110 références locales de conservation.
+
+## [Non publié] — 2026-12-15, prompt V17
+
+- Lignes V17 non remplies au relevé de 14:46 UTC : rien n'est autorisé de nouveau ; état et prochaines étapes mis à
+  jour pour la V17.
+- `gc.auto` non désactivé dans le dépôt local, faute de V17-d : risque signalé.
+
+## [Non publié] — 2026-12-15, prompt V16
+
+- PR n°62, n°60 et n°61 fusionnées par le propriétaire ; `main` = `b00757f`, tête Alembic `0011`.
+- Moratoire sur les worktrees et l'historique local après l'incident de 11:38 UTC (trois worktrees supprimés par un
+  nettoyage trop large, aucun commit perdu).
+- Registre des migrations : rangs d'atterrissage, pas de numéros ; versions suivantes de `SignedEnvelope` réservées
+  au N7-3 puis au n°6.
+- État et prochaines étapes mis à jour ; lignes V16 non remplies, donc non autorisées.
+
+## [Non publié] — 2026-12-15, décisions V13 et V14
+
+- PR n°56 (réparation de la n°55) et n°57 (mode observation du compte A) fusionnées par le propriétaire ; `main` =
+  `8c1ae7b`, tête Alembic `0011`.
+- Confirmation V13 consignée mot pour mot ; n°6 v3 refusé (v4 demandée) ; n°11 approuvé hors ligne ; sauvegarde
+  chiffrée en P0 ; contrôle `base-is-main` autorisé en brouillon.
+- Registre des réservations de migrations et de versions de `SignedEnvelope` (`COORDINATION.md` § 4) : `0012` réservé
+  aux droits de `tia_ui`.
+- Proposition de sauvegarde corrigée : deux archives chiffrées et essai de restauration.
+
+## [Non publié] — 2026-12-15, décisions V11 et V12
+
+- PR n°51 à n°54 fusionnées par le propriétaire (`main` = `2fd5edc`, tête Alembic `0011`).
+- PR n°56 (brouillon) : réparation de la n°55, fusionnée par erreur dans `lot1/pr-arret-urgence` ; PR n°57 (brouillon) :
+  mode observation du compte de démo A.
+- Décisions du propriétaire sur les textes n°1 à 10, avec leurs empreintes : `docs/reports/2026-12-15-decisions-du-proprietaire.md` ;
+  index des ADR et registre des migrations (`COORDINATION.md` § 4) mis à jour ; numéro de migration fixé à l'atterrissage.
+- Études et propositions, sans opération : horloge et PostgreSQL, protocole de recette 1.11, sauvegarde du code,
+  contrôle `base-is-main`, passage en privé.
+
 ## [Non publié] — contrats v2 et décisions de statut signées
+
+- `traderia db secrets-init` supprimée et `traderia db migrate` n'ouvre plus aucune connexion : `role-secret`,
+  `role-open` et `role-close` agissent sur un seul rôle, limité à `login_roles` ; le serveur ne reçoit plus de mot de
+  passe en clair (vérificateur SCRAM-SHA-256).
 
 - PR n°38 (jalon 4.2 : API de lecture locale, migration `0009`), n°37 (jalon 3.2-b), n°34 (jalon 2.4), n°36
   (coordination), n°40 (jalon 1.6 partie 2 : commandes signées, anti-rejeu), n°39 (proposition de calendrier, non

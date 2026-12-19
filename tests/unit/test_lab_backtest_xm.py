@@ -505,7 +505,7 @@ def test_xm_history_on_an_unmeasured_server_day_never_concludes_on_markets(
         concluding = result.model_copy(update={"decision": decision})
         assert any("jour du serveur" in reason for reason in conclusion_refusals(concluding))
         assert not has_evidence_prudence(concluding)
-        for value in (None, "false", 0, 1):  # seule la valeur « vrai », ou l'absence de la clé, vaut une mesure
+        for value in (None, "false", 0, 1):  # seule la valeur « vrai » vaut une mesure
             metrics = {**concluding.metrics, "server_day_measured": value}
             assert conclusion_refusals(concluding.model_copy(update={"metrics": metrics}))
     assert conclusion_refusals(result) == []  # exploratoire : il s'enregistre
@@ -552,16 +552,26 @@ def test_no_other_history_is_marked(tmp_path: Path) -> None:
     )
     for strategy in (DAILY, HOURLY):
         result = run(with_strategy(request, strategy)).result
-        assert "server_day_measured" not in result.metrics and "jour du serveur" not in result.analysis
+        assert result.metrics["server_day_measured"] is True and "jour du serveur" not in result.analysis
 
 
 @pytest.mark.parametrize("strategy", [DAILY, HOURLY])
-def test_a_measured_day_is_not_marked(tmp_path: Path, strategy: BreakoutParameters) -> None:
+def test_a_measured_day_is_written_as_measured(tmp_path: Path, strategy: BreakoutParameters) -> None:
     descriptor, _, run = xm_lab(tmp_path)
     result = run(with_strategy(daily_request(descriptor, fictitious_day()), strategy)).result
-    assert "server_day_measured" not in result.metrics
+    assert result.metrics["server_day_measured"] is True
     assert has_evidence_prudence(result)
     assert conclusion_refusals(result.model_copy(update={"decision": "NOT_SUPPORTED"})) == []
+
+
+def test_xm_history_at_the_default_day_is_written_as_unmeasured(tmp_path: Path) -> None:
+    """Exécution en H1, sans barres ``D1`` : naguère marqué mesuré, ce cas ne l'est plus, car l'heure des swaps dépend
+    aussi du jour du serveur."""
+    descriptor, _, run = xm_lab(tmp_path)
+    result = run(xm_request(descriptor, xm_parameters())).result
+    assert result.metrics["server_day_measured"] is False
+    assert not has_evidence_prudence(result)
+    assert conclusion_refusals(result.model_copy(update={"decision": "NOT_SUPPORTED", "claim": "MARKET"}))
 
 
 def test_a_measured_day_refuses_a_swap_at_another_hour(tmp_path: Path) -> None:
@@ -589,11 +599,13 @@ def test_a_measured_day_refuses_a_swap_at_another_hour(tmp_path: Path) -> None:
     assert written["rollover_disagreements"] == ["XAUUSD : swap à 1320, journée à 1260 (minutes UTC)"]
 
 
-@pytest.mark.parametrize("strategy", [DAILY, HOURLY])
+@pytest.mark.parametrize(("strategy", "baseline"), [(DAILY, None), (HOURLY, None), (HOURLY, HOURLY), (HOURLY, DAILY)])
 @pytest.mark.parametrize("day", [None, fictitious_day(basis="DECLARED_ASSUMPTION"), fictitious_day()])
 def test_a_walk_forward_carries_the_unmeasured_day_to_its_market_evidence(
-    tmp_path: Path, day: ServerDay | None, strategy: BreakoutParameters
+    tmp_path: Path, day: ServerDay | None, strategy: BreakoutParameters, baseline: BreakoutParameters | None
 ) -> None:
+    """Le témoin compte aussi : la stratégie est jugée contre lui. Quelles que soient les barres lues par l'une ou
+    l'autre, seul un jour mesuré vaut une mesure."""
     registered = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
     descriptor, recorder, _ = xm_lab(tmp_path)
     request = with_strategy(daily_request(descriptor, day), strategy)
@@ -605,6 +617,7 @@ def test_a_walk_forward_carries_the_unmeasured_day_to_its_market_evidence(
             scheme=WalkForwardScheme(
                 mode="ANCHORED", train_trading_days=8, test_trading_days=5, embargo_trading_days=1
             ),
+            baseline_factory=None if baseline is None else lambda seed: BreakoutWitness(seed, baseline),
         ),
         recorder=recorder,
         catalog=recorder.catalog,
@@ -613,7 +626,7 @@ def test_a_walk_forward_carries_the_unmeasured_day_to_its_market_evidence(
         bound=load_validation_config().for_registration(registered),
     )
     unmeasured = day is None or day.basis != "XM_MEASURED"
-    assert report.result.metrics.get("server_day_measured") is (False if unmeasured else None)
+    assert report.result.metrics["server_day_measured"] is (not unmeasured)
     evidence = market_evidence(report, configurations_tested=1, pbo=None, deflated_sharpe=None)
     assert evidence.server_day_measured is not unmeasured
     assert has_evidence_prudence(report.result) is not unmeasured
