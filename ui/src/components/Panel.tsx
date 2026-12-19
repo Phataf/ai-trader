@@ -122,7 +122,8 @@ export function NoOperationalSource() {
   const { m } = useI18n();
   return (
     <EmptyState title={m.common.noOperationalSource} icon="lock">
-      {m.common.noOperationalSourceDetail}
+      <p>{m.common.noXmData}</p>
+      <p>{m.common.noOperationalSourceDetail}</p>
     </EmptyState>
   );
 }

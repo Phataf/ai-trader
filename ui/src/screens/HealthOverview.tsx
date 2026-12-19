@@ -569,7 +569,12 @@ function AccountCard({ account }: { account: AccountView }) {
         {snap.source.data_origin ? <OriginBadge origin={snap.source.data_origin} /> : null}
         <AvailabilityTag availability={snap.availability} />
       </header>
-      {snap.availability === "NOT_DEPLOYED" ? <p className={s.note}>{m.health.noSnapshot}</p> : null}
+      {snap.availability === "NOT_DEPLOYED" ? (
+        <>
+          <p className={s.note}>{m.health.noSnapshot}</p>
+          <p className={s.note}>{m.health.noXmSnapshot}</p>
+        </>
+      ) : null}
       <KeyValues
         items={[
           {
