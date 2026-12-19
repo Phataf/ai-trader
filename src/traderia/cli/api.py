@@ -5,6 +5,8 @@ couvert par un test de refus :
 
 - écoute sur la boucle locale seulement (``127.0.0.1`` par défaut, ou ``::1``) ; aucune option n'ouvre le réseau ;
 - connexion sous ``tia_ui`` seulement, vérifiée par ``current_user`` avant d'écouter ;
+- droits effectifs de ``tia_ui`` égaux à la liste exacte des objets lus, vérifiés par une seule lecture du catalogue
+  (``traderia.api.startup_rights``) : le moindre écart, ou un schéma antérieur à la 0012, refuse le démarrage ;
 - aucun chemin vers le mode réel : provenance ``XM_DEMO`` (base ``OPERATIONAL``) ou ``SIMULATED`` (``--simulation``),
   contrôlée par ``check_startup`` ; aucune route d'écriture (``traderia.api.app``) ;
 - aucun secret en argument : le mot de passe de ``tia_ui`` est lu dans le coffre (``db.tia-ui``), enregistré dans le
@@ -36,6 +38,7 @@ from traderia.api.serve import (
     plan_serve,
 )
 from traderia.api.simulations import DEFAULT_SIMULATIONS_PATH, SimulationsReader, load_simulations_policy
+from traderia.api.startup_rights import rights_deviations, rights_refusal
 from traderia.api.views import Assembler, Freshness
 from traderia.config.loading import ConfigError
 from traderia.core.ports import CheckedClock, SystemClock
@@ -86,10 +89,14 @@ def connect(plan: ServePlan, settings: Path, store: str, directory: Path) -> Eng
 
 
 def check_role(engine: Engine, expected: str) -> None:
+    """Rôle de la connexion, puis ses droits effectifs : la liste exacte des objets lus, rien de plus, rien de moins."""
     with engine.connect() as connection:
         user = connection.execute(text("SELECT current_user")).scalar_one()
-    if user != expected:
-        raise ApiServeRefusedError(f"connexion sous {user!r} au lieu de {expected!r}")
+        if user != expected:
+            raise ApiServeRefusedError(f"connexion sous {user!r} au lieu de {expected!r}")
+        deviations = rights_deviations(connection, expected)
+    if deviations:
+        raise ApiServeRefusedError(rights_refusal(deviations, expected))
 
 
 @api_app.command("serve")
