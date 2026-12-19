@@ -1,14 +1,15 @@
 """Validation v2, incrément B : la séance du segment final scellé et R8 dans la décision de confirmation.
 
 - ``decide(..., sealed=verdict)`` : le verdict de la séance (valeur p, valeur p de Holm, taille de la séance, R8)
-  remplace la correction de la famille d'exploration. Tant que la déclaration du témoin (R7) n'a pas de forme
-  structurée adoptée (texte du propriétaire du 2026-12-17 à 23:51, ADR 0047 proposée), toute confirmation v2 reste
-  ``INCONCLUSIVE`` : « R7 : déclaration du témoin non structurée ». Le verdict est consigné, jamais présenté comme
-  une décision.
+  remplace la correction de la famille d'exploration. Sans la forme admise du témoin (``witness_form``), la
+  confirmation v2 reste ``INCONCLUSIVE`` : « R7 : déclaration du témoin non structurée » (texte du propriétaire du
+  2026-12-17 à 23:51, ADR 0047). Le verdict est consigné, jamais présenté comme une décision. La levée du verrou, avec
+  la forme admise, est prouvée par ``test_lab_r7_lift.py``.
 - ``run_sealed_session`` : admission des finalistes avant toute lecture (Q3 : décision d'exploration ``SUPPORTED`` de
-  la même stratégie ; une finaliste par famille ; une graine de séance préenregistrée), puis une lecture
-  ``CONFIRMATION`` par finaliste, ouvertes ensemble sous un même lot (``batch_id``), puis le jugement de la séance et
-  une décision par finaliste. Une seconde séance sur le même segment est refusée par l'exposition.
+  la même stratégie, R7 jugé sur la forme structurée ; une finaliste par famille ; une graine de séance
+  préenregistrée), puis une lecture ``CONFIRMATION`` par finaliste, ouvertes ensemble sous un même lot
+  (``batch_id``), puis le jugement de la séance et une décision par finaliste. Une seconde séance sur le même segment
+  est refusée par l'exposition.
 
 Une confirmation ``MARKET`` ne repose jamais sur des données SIMULATED (contrat). La séance lit donc des barres
 fictives, générées par le test, importées par le chemin de l'historique externe (``import_mt5_csv``, étiquettes
@@ -70,6 +71,13 @@ from traderia.lab.validation import (
 )
 
 SESSION_SEED = 11
+WITNESS: dict[str, Any] = {  # témoin déclaré dans le champ structuré (ADR 0047)
+    "timeframe": "M15",
+    "lookback": 20,
+    "probability": "0.1",
+    "stop_ranges": "2",
+    "target_ranges": "2",
+}
 BOUND = load_validation_config().for_registration(V2_AT)
 HOLM_TEST = V2_TEST.model_copy(update={"correction": "HOLM"})
 
@@ -283,8 +291,9 @@ class SealedLab(Lab):
         exploration_changes: dict[str, Any] | None = None,
         **changes: Any,
     ) -> Finalist:
-        exploration = spec(**{"strategy_id": strategy_id, "strategy_version": "1.0.0", **(exploration_changes or {})})
-        result = (explored or supported)(exploration)
+        values: dict[str, Any] = {"strategy_id": strategy_id, "strategy_version": "1.0.0", "random_witness": WITNESS}
+        exploration = spec(**{**values, **(exploration_changes or {})})
+        result = (explored or structured_supported)(exploration)
         request = self.confirmation_request(self.confirmation(strategy_id, **changes))
         return Finalist(request=request, exploration_spec=exploration, exploration=result)
 
@@ -311,6 +320,13 @@ def supported(exploration: ExperimentSpec, **changes: Any) -> ExperimentResult:
         **changes,
     }
     return executed(exploration.experiment_id, 0.001, **values)
+
+
+def structured_supported(exploration: ExperimentSpec) -> ExperimentResult:
+    """Décision d'exploration ``SUPPORTED`` dont R7 a été jugé sur la forme structurée (ADR 0047 § 5)."""
+    metrics: dict[str, Any] = {"mean-r": 0.1, "decides_result_id": str(uuid4())}
+    metrics["witness_declaration"] = "random_witness"
+    return supported(exploration, metrics=metrics)
 
 
 @pytest.fixture
@@ -416,8 +432,10 @@ def test_a_session_reads_each_finalist_once_under_one_batch_and_judges_them_toge
     assert [v.family for v in session.verdicts] == [TrendLike.name, MeanLike.name]
     judged = zip(finalists, session.reports, session.verdicts, session.decisions, strict=True)
     for finalist, report, verdict, decision in judged:
-        assert decision.decision == "INCONCLUSIVE"
-        assert decision.reasons[-1] == R7_UNSTRUCTURED
+        # R7 jugé sur la forme structurée : la décision suit le verdict ; sans preuves de marché, jamais SUPPORTED
+        expected = "INCONCLUSIVE" if verdict.decision == "SUPPORTED" else verdict.decision
+        assert decision.decision == expected
+        assert R7_UNSTRUCTURED not in decision.reasons
         assert (decision.p_value, decision.family_size, decision.correction) == (verdict.p_value, 2, "HOLM")
         assert verdict.n >= 30  # valeur p calculée, pas comptée à 1
         assert decision.p_value == report.result.p_value
@@ -425,7 +443,7 @@ def test_a_session_reads_each_finalist_once_under_one_batch_and_judges_them_toge
         recorded = decision_result(
             finalist.request.spec, decision, base=report.result, result_id=uuid4(), completed_at=lab.clock.now()
         )
-        assert recorded.decision == "INCONCLUSIVE"
+        assert recorded.decision == decision.decision
 
 
 def test_a_second_session_on_the_same_sealed_segment_is_refused(lab: SealedLab) -> None:

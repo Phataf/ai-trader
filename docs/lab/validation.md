@@ -168,9 +168,12 @@ seuils gelés ont des bornes dans le type (une version qui les baisse est illisi
     statut de stratégie ni à un certificat (`core/contracts/lab.py`, règle du registre).
 - **Séance du segment scellé** (`run_sealed_session`, `backtest/sealed.py`) :
   - admission de chaque finaliste **avant toute lecture** : la décision d'exploration qu'elle cite est un résultat de
-    décision `SUPPORTED` (Q3), d'une affirmation `MARKET`, pour la même stratégie (identifiant et version) ; une seule
-    finaliste par famille (`strategy_id`) ; une seule graine de séance, préenregistrée par chaque finaliste
-    (`ExperimentSpec.seed`), pour que la valeur p de la décision soit celle du résultat d'exécution qu'elle cite ;
+    décision `SUPPORTED` (Q3), d'une affirmation `MARKET`, pour la même stratégie (identifiant et version) ; R7 y a été
+    jugé sur la forme structurée du témoin (ADR 0047 § 5 : la forme consignée `witness_declaration` et la relecture
+    de la spécification d'exploration valent toutes deux `random_witness`), sinon la séance est refusée avant toute
+    exposition et le segment n'est pas consommé ; une seule finaliste par famille (`strategy_id`) ; une seule graine
+    de séance, préenregistrée par chaque finaliste (`ExperimentSpec.seed`), pour que la valeur p de la décision soit
+    celle du résultat d'exécution qu'elle cite ;
   - une lecture `CONFIRMATION` par finaliste, toutes exposées sous un même lot (`DataExposure.batch_id`, attribué par
     la séance seule ; jamais hors d'une confirmation) : une seconde séance sur le même segment est refusée par le
     registre ;
@@ -192,15 +195,20 @@ seuils gelés ont des bornes dans le type (une version qui les baisse est illisi
     le test jusqu'à sa relecture ;
   - **limite connue** : la base n'applique pas cette garde. Une écriture SQL directe, hors des registres Python,
     pourrait rouvrir un segment sous un ancien lot ; son renfort en base demande une migration, après D11, sur
-    demande distincte. Le verrou des décisions scellées (R7) ne se lève qu'avec le code de l'ADR 0047 et cette
-    garde.
+    demande distincte. Le verrou des décisions scellées (R7) se lève avec le code de l'ADR 0047 et cette garde,
+    pour une finaliste admise seulement.
 - **Décision de confirmation** (`decide(..., sealed=verdict)`), affirmation `MARKET` en version 2 seulement : le
   verdict de la séance remplace la correction de la famille d'exploration (valeur p, valeur p de Holm, taille de la
-  séance, R8), consigné dans les métriques (`sealed_verdict`). **Tant que la déclaration du témoin (R7) n'a pas de
-  forme structurée en vigueur** (texte du propriétaire du 2026-12-17 à 23:51, ADR 0047), la confirmation reste
-  `INCONCLUSIVE` (« R7 : déclaration du témoin non structurée »), quel que soit le verdict : aucune décision scellée ne
-  repose sur la ligne de texte. Un verdict donné hors d'une confirmation `MARKET` en version 2, ou d'une autre
-  expérience, est refusé.
+  séance, R8), consigné dans les métriques (`sealed_verdict`). **Sans la forme admise du témoin** (`witness_form`,
+  texte du propriétaire du 2026-12-17 à 23:51, ADR 0047 § 5), la confirmation reste `INCONCLUSIVE` (« R7 :
+  déclaration du témoin non structurée »), quel que soit le verdict : aucune décision scellée ne repose sur la ligne
+  de texte. **Avec la forme admise** (`random_witness`, donnée par la séance à une finaliste admise), la décision
+  suit le verdict : `NOT_SUPPORTED` (R8 ou Holm) et `INCONCLUSIVE` (moins de 30 trades) tels quels ; un verdict
+  `SUPPORTED` passe par les refus de marché, et sans preuves de marché la décision reste `INCONCLUSIVE` (« preuves de
+  marché absentes »). La décision consigne la forme admise (`witness_declaration`). **Limite** : aucune preuve de
+  marché n'est encore définie pour le segment scellé ; `run_sealed_session` n'en passe pas, donc aucune décision
+  scellée n'est `SUPPORTED`. Ces preuves feront l'objet d'une demande distincte. Une forme admise sans verdict, un
+  verdict donné hors d'une confirmation `MARKET` en version 2, ou d'une autre expérience, sont refusés.
 - **Rapport du walk-forward** (`rejection_report`, `backtest/walkforward.py`) : les trades du test principal
   (`WalkForwardReport.closed_trades`, avec le sens et la sortie au stop), les années civiles UTC de la région de
   développement comme sous-périodes (R2), la graine de la spécification (R5) et le témoin (R7).
@@ -217,9 +225,8 @@ seuils gelés ont des bornes dans le type (une version qui les baisse est illisi
   - aucune : R7 rejette (« paramètres du témoin absents »).
 
   La décision d'exploration consigne la forme lue (`witness_declaration` : `random_witness`, `failure_criteria` ou
-  vide). **Le verrou des décisions scellées reste en place** : il ne se lève qu'avec l'adoption de l'ADR 0047 et la
-  garde applicative contre la réutilisation d'un lot d'exposition, toutes deux sur `main`, puis pour une finaliste
-  dont R7 a été jugé sur la forme structurée.
+  vide). Le verrou des décisions scellées ne se lève que pour une finaliste dont R7 a été jugé sur la forme
+  structurée (voir la séance du segment scellé ci-dessus).
 - **Déclaration du témoin (R7), ligne de `failure_criteria`** (`validation/declaration.py`), forme admise pendant le
   développement. Sa déclaration est une ligne unique de `failure_criteria`, champ scellé par `spec_sha256` à
   l'enregistrement :

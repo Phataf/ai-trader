@@ -35,13 +35,16 @@ from traderia.control.exits import (
     ExitAdvice,
     ExitDuty,
     ExitStep,
+    HeldExit,
     IssuedExit,
     PositionsReading,
+    exits_due,
     next_step,
 )
 from traderia.control.keys import HmacKeyRing
 from traderia.control.risk.assemble import (
     CalendarReading,
+    ExitsDue,
     IntegrityReading,
     KillSwitchReading,
     MandateReading,
@@ -178,6 +181,7 @@ class Path:
         self.broker.connect(LOGIN, SERVER, PASSWORD)
         self.ask: Ask = lambda fn: fn(self.broker)
         self.hook: Callable[[str], None] = lambda step: None
+        self.held_exits: list[HeldExit] = []  # sorties décidées que le juge doit voir (173-Q3) ; aucune par défaut
         self.normalizer = TimestampNormalizer(self.account_ref)
         self.journal = Journal(self.clock)
         self.entries: dict[UUID, OrderCommand] = {}
@@ -492,6 +496,10 @@ class Path:
         ]
         return unsettled_entries(known, as_of=as_of, read_at=self.clock.now())
 
+    def exits_due(self, account_ref: str, *, as_of: datetime) -> ExitsDue:
+        self.hook("exits_due")
+        return exits_due(self.held_exits, account_ref, as_of=as_of, read_at=self.clock.now())
+
     def verified_status(
         self, strategy_id: str, version: str, public_keys: Mapping[str, Ed25519PublicKey]
     ) -> VerifiedStatus:
@@ -518,6 +526,7 @@ class Path:
 STEPS = (
     "broker_facts",
     "unsettled_entries",
+    "exits_due",
     "control_facts",
     "verified_status",
     "registered_horizon",
