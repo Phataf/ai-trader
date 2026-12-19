@@ -1,10 +1,10 @@
 # Prochaines étapes
 
-**Mis à jour le 2026-12-19 vers 04:40 UTC** (`main` = `2a4bd0e`). À lire après `docs/PROGRESS.md`. La version du
+**Mis à jour le 2026-12-19 vers 04:30 UTC** (`main` = `2a4bd0e`). À lire après `docs/PROGRESS.md`. La version du
 2026-12-08 (procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la
 procédure du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
 
-## Mise à jour du 2026-12-19 à 04:40 UTC (`main` = `2a4bd0e`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-19 à 04:30 UTC (`main` = `2a4bd0e`) — prime sur les sections suivantes
 
 Les n°124 à n°129 sont fusionnées ; aucune PR n'est ouverte. Décisions du propriétaire du 19/12 à 04:07 UTC : voir
 `docs/PROGRESS.md`. Priorité aux preuves opérationnelles : un premier JSON XM, une lecture effective du compte A, une
@@ -26,7 +26,7 @@ propriétaire seul fusionne. Avancement en Conçu / Développé / Intégré / Qu
 | P2 | Calendrier ; gardien S | chantiers 5 et 6 | À leur réouverture : producteur et amendement de l'ADR 0046 ; revue du gardien S et page de compilation écrite seulement |
 | P2 | Après D11 | chantier 1 | Publication du lanceur à paliers |
 
-### Points d'arrêt (19/12, 04:40)
+### Points d'arrêt (19/12, 04:30)
 
 - Étape 0, constat et D11 : le propriétaire seul. Une seule exécution de D11, aucune relance.
 - Constat incomplet, A connecté : A quitté, sauvegarde remise et vérifiée par son empreinte, rapport. Jamais d'Algo

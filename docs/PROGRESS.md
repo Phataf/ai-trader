@@ -1,11 +1,11 @@
 # Avancement du projet
 
 À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-19 vers
-04:40 UTC** (`main` = `2a4bd0e`, décisions du propriétaire du 18/12 à 07:10, 11:40 et 16:52 UTC et du 19/12 à 04:07
-UTC ; la section « Mise à jour du 2026-12-19 à 04:40 » prime sur les suivantes). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est ici. L'état de
+04:30 UTC** (`main` = `2a4bd0e`, décisions du propriétaire du 18/12 à 07:10, 11:40 et 16:52 UTC et du 19/12 à 04:07
+UTC ; la section « Mise à jour du 2026-12-19 à 04:30 » prime sur les suivantes). Les sections « Jalons » et suivantes gardent l'historique ; l'état courant est ici. L'état de
 chaque chantier est dans `docs/chantiers/etat-chantier-N.md`.
 
-## Mise à jour du 2026-12-19 à 04:40 UTC (`main` = `2a4bd0e`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-19 à 04:30 UTC (`main` = `2a4bd0e`) — prime sur les sections suivantes
 
 | Élément | État |
 | --- | --- |
@@ -20,7 +20,7 @@ chaque chantier est dans `docs/chantiers/etat-chantier-N.md`.
 | Sauvegarde D2 | Prioritaire, en parallèle de D11 et de l'interface : chaque chantier commite avant le geste du propriétaire ; moratoire sur les worktrees jusqu'à son accord écrit |
 | Budget d'exécution API | 0 USD. Réel verrouillé (ADR 0006). Aucun ordre, aucun `order_check` |
 
-### Anomalies ouvertes (19/12, 04:40)
+### Anomalies ouvertes (19/12, 04:30)
 
 - **Protection Python de A** : `Api=0` ; étape 0 de la fiche v3.2-r1.
 - **H-XM-PYTHON-API-KEY** : que `Api=1` tienne sur A connecté : constat du propriétaire, puis relecture après D11.
