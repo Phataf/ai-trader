@@ -71,7 +71,7 @@ def test_while_in_force_the_last_signed_mandate_is_the_active_one_and_not_expire
     reg = mandate_registry(streams("registry-m"))
     register(reg, v(1, valid_until=NOW + timedelta(days=3)))
     at = NOW + timedelta(days=2)
-    assert reg.last_signed(ID, at) == LastSigned(document=reg.active(ID, at), expired=False)  # type: ignore[arg-type]
+    assert reg.last_signed(ID, at) == LastSigned(document=reg.active(ID, at), expired=False)
 
 
 def test_an_expired_mandate_never_passes_the_entry_check(streams: Streams) -> None:
