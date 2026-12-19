@@ -9,6 +9,11 @@ entrées, arrêt d'urgence ; AC1-19), dédupliquées et limitées en débit (``m
 commande entrante n'est lue : la pause ou l'arrêt par Telegram toucherait l'arrêt d'urgence et viendra par une décision
 et une PR distinctes. Le courriel, le résumé quotidien et les rapports périodiques restent hors de ce jalon.
 
+Alerte d'un compte hors couverture (option (a) du propriétaire, accord provisoire) : quatrième sorte de la liste
+fermée (``NotificationKind.OFF_COVERAGE`` : début, rappel, fin d'épisode), critique tant que l'épisode dure, portée par
+``off_coverage.OffCoverageRelay`` sur le port ``Notifier``. La session du compte est refusée par le contrôle avant toute
+notification et ne dépend jamais de la livraison. Aucun envoi réel sans un accord distinct du propriétaire.
+
 Tâche 4.11 (E1 à E5) : les transitions de commande (transmise, exécutée en tout ou en partie, non exécutée, issue
 incertaine avec rappel et issue fixée, stop serveur vérifié ou non) arrivent par le port du noyau
 ``traderia.core.order_notices.OrderNotifier``, appelé par la passerelle d'exécution. ``order_messages`` les rend par des
