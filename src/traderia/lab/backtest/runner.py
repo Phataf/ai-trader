@@ -221,9 +221,10 @@ def server_day_measured(request: BacktestRequest, *factories: StrategyFactory) -
 
 
 def server_day_record(request: BacktestRequest, *, measured: bool) -> dict[str, JsonValue]:
-    """Clés que le jour du serveur ajoute aux indicateurs ; aucune dans le cas par défaut hors historique XM."""
+    """Clés que le jour du serveur ajoute aux indicateurs ; ``server_day_measured`` est toujours écrite, vraie ou
+    fausse, pour qu'aucun résultat ne laisse le jour inconnu."""
     record = server_day_metrics(request.server_day, rollover_disagreements(request))
-    return record if measured else {**record, "server_day_measured": False}
+    return {**record, "server_day_measured": measured}
 
 
 def _declares_on_xm(request: BacktestRequest, symbol: str) -> bool:
@@ -515,7 +516,7 @@ def aborted_result(
         metrics={
             "execution_kind": EXECUTION_KIND,
             "error": type(error).__name__,
-            **server_day_record(request, measured=True),
+            **server_day_metrics(request.server_day, rollover_disagreements(request)),  # clé absente : non mesuré
         },
         opened_holdout=holdout,
         data_origins=spec.data_origins,

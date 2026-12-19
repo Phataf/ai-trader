@@ -265,7 +265,7 @@ class _WindowEvaluator:
             return []
         backtest = self.request.backtest
         realistic = next(item for item in self.scenarios if item.name == "REALISTIC")
-        series = build_series(bars, factory(self.witness_seeds[0]).timeframes)
+        series = build_series(bars, factory(self.witness_seeds[0]).timeframes, backtest.server_day)
         engine = BacktestEngine(series, backtest.instruments, execution_timeframe=backtest.execution_timeframe)
         observations: list[PositionObservation] = []
         digests: list[str] = []

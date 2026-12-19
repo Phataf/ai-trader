@@ -245,6 +245,10 @@ dans `docs/runbook/xm-facts.md` quand le chantier 1 les mesurera.
   désaccord est écrit dans `rollover_disagreements`.
 - **Historique XM** : si une stratégie ou le témoin aléatoire lit des `D1` agrégées sans jour mesuré, le résultat porte
   `metrics["server_day_measured"] = false`, jour par défaut compris. Le registre refuse alors toute conclusion `MARKET`.
+- **Clé toujours écrite** : le moteur écrit `server_day_measured` dans chaque résultat, vraie ou fausse. Seule la valeur
+  `true` vaut une mesure ; une clé absente, nulle ou d'un autre type vaut « non mesuré » et interdit toute conclusion
+  `MARKET` (une valeur inconnue n'est jamais favorable).
+- **Témoins aléatoires** (version 2) : ils découpent leurs `D1` sur le même jour que la stratégie et le témoin de base.
 - **Famille** : changer de jour change la spécification, donc ajoute un essai, et cet essai **compte** dans la
   correction. Les résultats d'un même essai portent tous le même jour ; sinon, refus.
 
