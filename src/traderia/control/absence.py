@@ -10,28 +10,57 @@ Ne prouvent rien : la même photographie relue ; un écart sous 10 s sur l'une o
 alors la référence) ; une photographie où la position est là (l'attente s'efface). Une horloge qui recule fait de la
 photographie la nouvelle première. La preuve garde les deux identifiants.
 
+Une photographie ne vient que de ``read_snapshot`` : une lecture complète, réussie et non filtrée du port courtier,
+sous un nouvel identifiant. Une lecture qui échoue ou s'interrompt lève et ne construit rien ; un ticket rendu deux
+fois rend la lecture incomplète. Rien n'est alors observé, et l'attente de la seconde lecture n'avance pas.
+
 Fonction pure et état en mémoire : un redémarrage recommence l'attente, ce qui ne peut que retarder la fin d'une
 sortie, jamais l'avancer.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Final
+from typing import Final, Protocol
 from uuid import UUID
+
+from traderia.core.ids import uuid7
+from traderia.core.ports import BrokerPosition, Clock
 
 GONE_MIN_SECONDS: Final = 10.0
 
 
+class PartialPositionsReadError(ValueError):
+    """Lecture des positions incomplète : aucune photographie n'en sort."""
+
+
+class PositionsReader(Protocol):
+    def positions(
+        self, *, symbol: str | None = None, magic: int | None = None, comment: str | None = None
+    ) -> tuple[BrokerPosition, ...]: ...
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PositionsSnapshot:
-    """Lecture réussie et complète des positions d'un compte, avec son identifiant et ses deux horloges."""
+    """Lecture réussie et complète des positions d'un compte, avec son identifiant et ses deux horloges. Ne se
+    construit, hors des tests, que par ``read_snapshot``."""
 
     reading_id: UUID
     at: datetime  # horloge murale de la lecture
     monotonic: float  # horloge monotone du processus qui a lu
     tickets: frozenset[int]
+
+
+def read_snapshot(reader: PositionsReader, *, clock: Clock, monotonic: Callable[[], float]) -> PositionsSnapshot:
+    """Lit toutes les positions du compte, sans aucun filtre, puis prend les deux horloges une fois la lecture rendue.
+    Une erreur de lecture remonte telle quelle ; un ticket en double lève ``PartialPositionsReadError``."""
+    positions = reader.positions()
+    tickets = [p.ticket for p in positions]
+    if len(set(tickets)) != len(tickets):
+        raise PartialPositionsReadError("ticket rendu deux fois : lecture des positions incomplète")
+    return PositionsSnapshot(reading_id=uuid7(), at=clock.now(), monotonic=monotonic(), tickets=frozenset(tickets))
 
 
 def _proves(position_ticket: int, first: PositionsSnapshot, second: PositionsSnapshot) -> bool:
