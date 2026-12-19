@@ -229,10 +229,10 @@ def server_day_record(request: BacktestRequest) -> dict[str, JsonValue]:
     return {**record, "server_day_measured": server_day_measured(request)}
 
 
-def data_quality_record(spec: ExperimentSpec, quality: Sequence[DataQualityReport]) -> dict[str, JsonValue]:
-    """Clés qu'un défaut de données ouvert (``open_defects``) ajoute aux indicateurs : ``data_quality_resolved`` faux
-    et, par jeu, le rapport et le nombre de constats. Aucune clé pour un jeu ``SIMULATED``, qui ne conclut jamais sur un
-    marché, ni sans défaut. ``quality`` : un rapport par jeu cité, dans l'ordre."""
+def data_defects(spec: ExperimentSpec, quality: Sequence[DataQualityReport]) -> dict[str, JsonValue]:
+    """Défauts de données ouverts (``open_defects``), par jeu : le rapport et le nombre de constats. Un jeu
+    ``SIMULATED``, qui ne conclut jamais sur un marché, n'en compte aucun. ``quality`` : un rapport par jeu cité, dans
+    l'ordre."""
     defects: dict[str, JsonValue] = {}
     for ref, report in zip(spec.datasets, quality, strict=True):
         found = Counter(finding.check for finding in open_defects(report))
@@ -241,6 +241,20 @@ def data_quality_record(spec: ExperimentSpec, quality: Sequence[DataQualityRepor
                 "report_id": str(report.report_id),
                 "checks": dict(sorted(found.items())),
             }
+    return defects
+
+
+def data_quality_record(spec: ExperimentSpec, quality: Sequence[DataQualityReport]) -> dict[str, JsonValue]:
+    """Clés de la qualité des données d'un résultat complet : ``data_quality_resolved`` est toujours écrite, vraie ou
+    fausse, pour qu'aucun résultat ne laisse la qualité inconnue ; ``data_defects`` s'y ajoute sur un défaut ouvert."""
+    defects = data_defects(spec, quality)
+    return {"data_quality_resolved": not defects, **({"data_defects": defects} if defects else {})}
+
+
+def aborted_quality_record(spec: ExperimentSpec, quality: Sequence[DataQualityReport]) -> dict[str, JsonValue]:
+    """Clés d'une exécution interrompue : jamais ``data_quality_resolved`` vraie, faute d'être allée au bout ; fausse,
+    avec ``data_defects``, sur un défaut ouvert, sinon absente."""
+    defects = data_defects(spec, quality)
     return {"data_quality_resolved": False, "data_defects": defects} if defects else {}
 
 
@@ -333,7 +347,7 @@ def _analysis(spec: ExperimentSpec, request: BacktestRequest, opened: OpenedRun,
             "Historique XM dont le jour du serveur n'est pas mesuré (barres journalières, heure des swaps) : résultat "
             "exploratoire, aucune conclusion MARKET. "
         )
-    if data_quality_record(spec, opened.quality):
+    if data_defects(spec, opened.quality):
         text += (
             "Un défaut de données que rien n'explique reste ouvert dans le rapport de qualité : résultat exploratoire, "
             "aucune conclusion MARKET. "
@@ -541,7 +555,7 @@ def aborted_result(
             **server_day_metrics(request.server_day, rollover_disagreements(request)),
             # Jamais vraie : fausse sur un historique XM au jour non mesuré, sinon absente (non mesuré).
             **({} if server_day_measured(request) else {"server_day_measured": False}),
-            **data_quality_record(spec, opened.quality),
+            **aborted_quality_record(spec, opened.quality),
         },
         opened_holdout=holdout,
         data_origins=spec.data_origins,

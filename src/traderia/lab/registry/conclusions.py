@@ -31,9 +31,11 @@ Seule la valeur ``true`` vaut une mesure : une clé absente, nulle ou d'un autre
 inconnue n'est jamais favorable). Mêmes refus que ``UNVERIFIED``, et un tel résultat ne sert jamais de preuve.
 Limite : seul ce module l'impose ; la base (migrations 0006 et 0010) ne connaît pas cette clé.
 
-**Défaut de données** : un backtest sur un historique réel dont le rapport de qualité garde un constat que rien
-n'explique (``open_defects`` : panne, jour férié, horaire changé, valeur aberrante) porte
-``metrics["data_quality_resolved"] = false``. Mêmes refus, même limite.
+**Défaut de données** : le moteur écrit ``metrics["data_quality_resolved"]``, vrai ou faux, sur tout résultat complet
+(jamais vrai sur une exécution interrompue) ; faux pour un backtest sur un historique réel dont le rapport de qualité
+garde un constat que rien n'explique (``open_defects`` : panne, jour férié, horaire changé, valeur aberrante). Seule la
+valeur ``true`` vaut une résolution : une clé absente, nulle ou d'un autre type n'en est jamais une. Un résultat
+enregistré avant cette règle, sans la clé, ne conclut donc rien avant un recalcul. Mêmes refus, même limite.
 """
 
 from __future__ import annotations
@@ -69,8 +71,9 @@ def has_unmeasured_server_day(result: ExperimentResult) -> bool:
 
 
 def has_open_data_defect(result: ExperimentResult) -> bool:
-    """Vrai si le moteur a marqué le résultat ; toute valeur autre que « vrai » compte comme non résolue."""
-    return result.metrics.get("data_quality_resolved", True) is not True
+    """Vrai sauf si le résultat porte explicitement ``data_quality_resolved = true`` : absente, nulle ou d'un autre
+    type, la clé compte comme non résolue."""
+    return result.metrics.get("data_quality_resolved") is not True
 
 
 def conclusion_refusals(result: ExperimentResult) -> list[str]:

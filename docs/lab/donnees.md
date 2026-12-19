@@ -79,8 +79,12 @@ Un constat n'est jamais une explication. Tant que rien ne l'explique, il reste *
 - le backtest sur un historique réel (XM ou externe) tourne, mais son résultat porte
   `metrics["data_quality_resolved"] = false` et `metrics["data_defects"]` (rapport et nombre de constats par jeu).
   Le registre refuse alors toute conclusion `MARKET`, favorable ou non, et ce résultat ne sert jamais de preuve ;
-- un jeu `FAIL` reste refusé avant l'exécution. Un jeu `SIMULATED` ne porte aucune marque : il ne conclut jamais sur un
-  marché.
+- la clé est toujours écrite sur un résultat complet, vraie sans défaut ouvert ; une exécution interrompue ne l'écrit
+  jamais vraie (fausse sur un défaut ouvert, sinon absente). Seule la valeur `true` vaut une résolution : une clé
+  absente, nulle ou d'un autre type interdit toute conclusion `MARKET` (une valeur inconnue n'est jamais favorable).
+  Un résultat enregistré avant cette règle, sans la clé, ne conclut donc rien avant un recalcul ;
+- un jeu `FAIL` reste refusé avant l'exécution. Le défaut d'un jeu `SIMULATED` ne compte pas : il ne conclut jamais sur
+  un marché, et sa clé reste vraie.
 
 **Rien ne sait encore fermer un défaut.** Un jour férié compte donc comme une panne. Il faudra un calendrier de séances
 par source de prix et par symbole, versionné, préenregistré et appuyé sur une source (proposition `premiere-experience-prealables.md`,

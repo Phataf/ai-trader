@@ -261,7 +261,9 @@ dans `docs/runbook/xm-facts.md` quand le chantier 1 les mesurera.
   valeur `true` vaut une mesure ; une clé absente, nulle ou d'un autre type vaut « non mesuré » et interdit toute
   conclusion `MARKET` (une valeur inconnue n'est jamais favorable).
 - **Témoins aléatoires** (version 2) : ils découpent leurs `D1` sur le même jour que la stratégie et le témoin de base.
-- **Défaut de données ouvert** : même effet, avec `metrics["data_quality_resolved"] = false` (`donnees.md`, § 3).
+- **Défaut de données ouvert** : même effet, avec `metrics["data_quality_resolved"] = false`. La clé suit la même règle
+  que `server_day_measured` : toujours écrite sur un résultat complet, jamais vraie sur une exécution interrompue ; seule
+  la valeur `true` vaut une résolution (`donnees.md`, § 3).
 - **Famille** : changer de jour change la spécification, donc ajoute un essai, et cet essai **compte** dans la
   correction. Les résultats d'un même essai portent tous le même jour ; sinon, refus.
 
