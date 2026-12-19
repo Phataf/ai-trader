@@ -4,8 +4,9 @@ Statut : **proposée**, version 1.3, 2026-12-18 (chantier 1). Documentation seul
 adoption. Numéro attribué par la coordination le 2026-12-18 à 13:17Z. La v1.1 a changé la règle de délai (§ 1,
 « Délai ») et ajouté ses tests. La v1.2 porte les décisions du propriétaire du 2026-12-18 à 16:52 : 0048-T (la
 tolérance `SIGNED_ISSUE_TOLERANCE` vaut 5 minutes, § 1) et 0048-FIN (les entrées restent bloquées tant que l'issue
-reste inconnue, « Conséquences »). **Aucun contrat, aucune migration, aucun test exécutable et aucun code avant la
-fusion de cette ADR** ; ensuite le code, tests d'abord.
+reste inconnue, « Conséquences »). La v1.3, du 2026-12-19, précise à la demande du propriétaire que le stop serveur
+réduit la perte sans la garantir et que le gardien ne protège encore rien (« Conséquences »). **Aucun contrat, aucune
+migration, aucun test exécutable et aucun code avant la fusion de cette ADR** ; ensuite le code, tests d'abord.
 
 Applique la décision du propriétaire du 2026-12-18 à 11:40 : « 173-Q2/Q4 : OUI pour les documents signés, sans qu'un
 constat humain puisse remplacer une preuve du courtier ou rouvrir prématurément les entrées ». Applique C11 (texte du
