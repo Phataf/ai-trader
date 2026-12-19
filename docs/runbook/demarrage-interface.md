@@ -17,6 +17,9 @@ recréé sans nécessité).
 
 ## Prérequis
 
+- **Toutes les commandes se lancent depuis la racine de la copie du dépôt du propriétaire**, celle qui porte le fichier
+  local `config/demo/accounts.yaml`. Les chemins par défaut de `traderia api serve` sont relatifs : `config\storage\…`,
+  `config\ui\…`, `config\demo\accounts.yaml` et le repli du coffre `vault`.
 - Dépendances installées : `uv sync --locked --all-extras --group dev`, puis `npm ci` dans `ui/` (une fois).
 - Docker Desktop démarré, avec WSL2.
 - Fichiers de configuration sans secret, présents dans le dépôt : `config/storage/database.yaml` (base),
@@ -43,16 +46,35 @@ uv run traderia db up
 
 Aucune migration n'est à appliquer pour l'interface ; `db migrate` n'est pas lancé ici.
 
+**Révision du schéma (facultatif)**, geste du propriétaire, qui n'est pas nécessaire au démarrage :
+
+```powershell
+uv run traderia db status
+```
+
+Elle lit le secret d'administration (`db.traderia`) dans le coffre, se connecte sous le rôle d'administration et
+n'écrit rien. Attendu : `Révision du schéma : 0016`. Le rôle `tia_ui` ne peut pas lire cette révision ; l'API vérifie
+en revanche elle-même, au démarrage, les droits dont elle a besoin (étape 3).
+
 ## 2. Secret et rôle `tia_ui`
 
 `traderia api serve` se connecte sous `tia_ui`, avec le mot de passe lu dans le coffre (secret `db.tia-ui`). Il n'est
 jamais passé en argument, jamais affiché, et il est retiré des journaux.
 
 **Si ce secret n'existe pas encore, la procédure s'arrête ici, et la décision revient au propriétaire** (UI-SECRET :
-décidé au besoin, rien n'est recréé sans nécessité). Sa création (`traderia db role-secret tia_ui`) et
-l'ouverture du rôle (`traderia db role-open tia_ui`) demandent un accord distinct du propriétaire, donné pour ce rôle
-(`docs/runbook/postgresql.md`, « Connexion d'un rôle de service »). L'API le signale elle-même au démarrage :
+décidé au besoin, rien n'est recréé sans nécessité). L'API le signale elle-même au démarrage :
 `Refus : secret « db.tia-ui » absent du coffre : connexion refusée`.
+
+Deux autorisations ciblées, chacune un accord distinct du propriétaire, demandé seulement si un refus de l'étape 3
+l'exige (`docs/runbook/postgresql.md`, « Connexion d'un rôle de service ») :
+
+| | Commande | Ce qu'elle lit | Ce qu'elle écrit |
+| --- | --- | --- | --- |
+| **A** | `uv run traderia db role-secret tia_ui` | rien dans la base | un seul secret, `db.tia-ui`, dans le coffre du compte Windows courant : 43 caractères tirés au hasard, jamais affichés. S'il existe déjà : « déjà présent, conservé », rien n'est écrit. Aucune connexion à la base. |
+| **B** | `uv run traderia db role-open tia_ui` | le secret `db.tia-ui` **et le secret d'administration `db.traderia`** | une seule commande, sous le rôle d'administration : `ALTER ROLE tia_ui LOGIN PASSWORD '<empreinte SCRAM-SHA-256>'`, calculée sur le poste (le mot de passe ne part pas en clair). Aucun autre rôle, aucun droit, aucune migration. Retour en arrière : `uv run traderia db role-close tia_ui`. |
+
+`tia_ui` ne peut que lire : la migration 0012 lui retire tout, puis n'accorde que la lecture des dix objets de l'API ;
+ses transactions sont en lecture seule par défaut dans cette base. L'API vérifie ces droits à chaque démarrage.
 
 ## 3. API de lecture
 
@@ -66,14 +88,22 @@ uv run traderia api serve
 - Ligne attendue : `API de lecture sur http://127.0.0.1:8765/api/v1 (base …, rôle tia_ui, provenance …). Arrêt : Ctrl+C.`
 - Arrêt : Ctrl+C dans la même fenêtre.
 
-Refus possibles au démarrage, sans que l'API écoute :
+Refus possibles au démarrage, dans l'ordre où l'API les contrôle, sans qu'elle écoute :
 
-| Message | Cause |
-| --- | --- |
-| `Refus : base injoignable (…Error)` | conteneur arrêté ou port 5434 indisponible : revenir à l'étape 1 |
-| `Refus : secret « db.tia-ui » absent du coffre …` | étape 2 non faite : arrêt, accord du propriétaire |
-| `Refus : connexion sous … au lieu de 'tia_ui'` | rôle inattendu : arrêt |
-| `Refus :` suivi d'un message de configuration | fichier de `config/ui/` invalide : corriger le fichier |
+| Message | Cause | Suite |
+| --- | --- | --- |
+| `Refus : port hors de la plage …` ou `Refus : adresse '…' refusée : boucle locale seulement …` | option `--port` ou `--host` | corriger l'option |
+| `Refus :` suivi d'un message de configuration | fichier de `config/ui/` invalide | corriger le fichier |
+| `Refus : secret « db.tia-ui » absent du coffre : connexion refusée` | secret jamais créé | arrêt ; autorisation ciblée **A** |
+| `Refus : secret de tia_ui trop faible …` | secret saisi à la main | arrêt ; décision du propriétaire |
+| `Refus : base injoignable (…Error)`, alors que `docker ps` montre `traderia-pg16` `healthy` | le plus probable : rôle `tia_ui` fermé, ou secret du coffre différent de celui de la base | arrêt ; autorisation ciblée **B**, qui lit aussi le secret d'administration `db.traderia` |
+| `Refus : base injoignable (…Error)`, conteneur absent ou arrêté | base arrêtée | revenir à l'étape 1 |
+| `Refus : base sans type d'environnement (migration 0003 absente) …` ou `Refus : démarrage refusé : source … incompatible avec une base …` | base d'un autre type, ou trop ancienne | arrêt et rapport ; aucune migration |
+| `Refus : connexion sous '…' au lieu de 'tia_ui'` | rôle inattendu | arrêt et rapport |
+| `Refus : droits de tia_ui différents de la liste exacte (N écarts : …) …` | schéma antérieur à la 0012, ou droits modifiés ; le message nomme les objets et les colonnes, jamais une valeur | arrêt et rapport ; aucune migration, aucun droit accordé |
+
+Le message `base injoignable` ne distingue pas aujourd'hui un rôle fermé d'une base arrêtée : `docker ps` fait la
+différence.
 
 ## 4. Interface
 
@@ -107,12 +137,15 @@ Il ne modifie rien : l'interface n'a aucune action active.
 - **Toujours** : le bandeau « Horloge non qualifiée » reste affiché tant que les horloges ne sont pas qualifiées, et
   aucune action financière n'est possible depuis l'interface.
 
-## Ce qui a été essayé, et ce qui ne l'a pas été (2026-12-18)
+## Ce qui a été essayé, et ce qui ne l'a pas été (2026-12-18, puis 2026-12-19)
 
 Essayé sur le poste de développement :
 
 - `uv run --no-sync traderia api serve --help` : options et valeurs par défaut ci-dessus.
 - `docker ps`, en lecture seule : `traderia-pg16` en marche, `healthy`, `127.0.0.1:5434->5432/tcp`.
+- Le contrôle des droits de `tia_ui` au démarrage : prouvé par des tests sur un moteur factice et, en intégration
+  continue, sur des bases jetables (à la tête, droit retiré, droit en trop, écriture accordée, base antérieure à la
+  0012) ; jamais sur la base du poste.
 - L'interface seule, sans API (`npx vite --mode operational`) : `/`, `/lab` et `/risk` affichent « API locale
   injoignable » section par section, l'environnement « Inconnu » et le bandeau d'horloge ; aucune valeur.
 - Contrôle automatique `npm run check:browser:operational` : les mêmes écrans sans API, puis avec une API factice
