@@ -173,6 +173,7 @@ class StrategyDefinition:
     """Ce que le code présent sait exécuter : règles, composants et domaine des paramètres."""
 
     strategy_id: str
+    family: str  # famille d'essais, partagée par toute stratégie de même signal : jamais déduite du nom
     description: str
     component_ids: tuple[str, ...]
     parameter_space: tuple[ParameterBound, ...]
@@ -205,12 +206,12 @@ class StrategyDefinition:
         parent_version: str | None = None,
         code_ref: str | None = None,
     ) -> StrategySpec:
-        """Version de bibliothèque de cette définition. La famille d'essais est celle de la stratégie : toutes ses
+        """Version de bibliothèque de cette définition. La famille d'essais est celle de la définition : toutes ses
         variantes s'y comptent."""
         return StrategySpec(
             strategy_id=self.strategy_id,
             version=version,
-            family=self.strategy_id,
+            family=self.family,
             approach=Approach.DETERMINISTIC,
             description=self.description,
             components=self.components,
