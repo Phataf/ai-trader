@@ -165,8 +165,8 @@ Un constat, un examen, une signature, une absence de réponse ou un délai écou
   une sortie. Le stop serveur réduit la perte sans la garantir : un écart de cours, une interruption du serveur ou la
   fermeture du marché peuvent le faire exécuter au-delà de son prix. Le gardien n'est ni chargé ni qualifié à la date
   de cette ADR : il ne protège encore rien. La mise en quarantaine d'un compte définitivement ambigu viendra par un
-  texte distinct, soumis au propriétaire. **Cette ADR ne contient aucune règle de quarantaine**, ni aucune autre règle qui rouvrirait les entrées
-  sans preuve du courtier.
+  texte distinct, soumis au propriétaire. **Cette ADR ne contient aucune règle de quarantaine**, ni aucune autre
+  règle qui rouvrirait les entrées sans preuve du courtier.
 - Le constat garde un rôle : il trace ce que le propriétaire a vu et dit, il arrête la répétition des alertes pour la
   même commande, et il sert de référence quand le courtier fixe plus tard l'issue (accord ou écart consigné).
 - C11 reste juste. Seul change le support du constat hors données simulées : un document signé au lieu d'une commande
