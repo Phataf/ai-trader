@@ -1,0 +1,8 @@
+# Seuils de l'état des services (jalon 1.9), lus par l'API d'exploitation et, plus tard, par le chien de garde.
+# Paramètres de conception, sans secret. Âge du battement ≥ degraded_after_seconds : DEGRADED ;
+# ≥ stopped_after_seconds : STOPPED. Bornes : 10 s ≤ dégradé < arrêté ≤ 3600 s.
+degraded_after_seconds: 30
+stopped_after_seconds: 60
+# Horloge non qualifiée tant que D3 n'a pas qualifié les horloges de l'hôte et de la base : un état dérivé d'un âge
+# n'est pas fiable, et l'interface affiche « horloge non qualifiée ». Ne passer à ACTIVE qu'après D3, sur décision.
+clock_check: UNQUALIFIED

@@ -6,46 +6,105 @@ Le propriétaire l'exécute sur son poste, dans une console **non élevée**, de
 Les captures déjà produites utilisaient une API factice ou absente : elles ne prouvent rien sur la vraie base.
 Seule cette recette le fait.
 
-## 0. Prérequis : deux points d'arrêt
+> **Recette préparée, à ne pas lancer.** Elle ne s'exécute que sur une base qualifiée, après les points d'arrêt du § 0.
+> `traderia db secrets-init` n'existe plus (#53). Ne lancez jamais `traderia db migrate` depuis un ancien code : avant
+> #53, cette commande ouvrait la connexion de chaque rôle dont le secret existe.
 
-Ne commencez pas avant que les deux soient remplis.
+## 0. Prérequis : cinq points d'arrêt
 
-1. **La migration 0009 est appliquée à `traderia_dev` par la coordination.** Elle le fait après la fusion de la
-   PR n°38, avec sauvegarde, restauration de contrôle et vérifications. Aucun chantier ni aucune session ne migre la
-   base persistante. Attendez le message de la coordination qui annonce `traderia_dev` en révision `0009`.
-2. **Le secret `db.tia-ui` est dans le coffre, généré par le propriétaire avec `traderia db secrets-init`** (§ 1). Il
-   ne figure dans aucun fichier, aucune commande, aucun journal ni aucune conversation.
+1. **Les droits de `tia_ui` sont réduits** aux dix objets lus (`proposition-droits-tia-ui.md`) : PR fusionnée par le
+   propriétaire, migration appliquée à `traderia_dev` par la coordination seule, sur accord, avec sauvegarde et relevé
+   des droits effectifs.
+2. **La base est qualifiée** : horloge contrôlée par la coordination. Une horloge qui recule fausse les âges et la
+   fraîcheur ; tant qu'elle n'est pas qualifiée, la recette n'a pas lieu.
+3. **Le secret `db.tia-ui` est vérifié** (§ 1). Le secret existant est **conservé par défaut** ; un remplacement ne se
+   fait que sur accord du propriétaire.
+4. **`tia_ui` seul est aligné sur le coffre**, après la migration et sur feu vert (`procedure-secret-tia-ui.md`). La
+   coordination confirme qu'aucun autre rôle n'a changé, que `tia_models` reste fermé, et joint le relevé.
+5. **Le propriétaire autorise** explicitement la recette.
 
 Personne n'accède à la base persistante en dehors de cette procédure : pas de `psql`, pas de requête manuelle, pas
-de test d'intégration (les tests utilisent des bases jetables, sous créneau de la coordination).
+de test d'intégration (les tests utilisent des bases jetables).
 
 `traderia_dev` est de type `OPERATIONAL` (provenance attendue `XM_DEMO`) : l'API se lance donc **sans**
 `--simulation`. Le mode réel reste inaccessible.
 
-## 1. Le secret du rôle `tia_ui`
+### Ce que la recette montrera
 
-Vérifiez sa présence ; la commande dit seulement s'il existe, jamais sa valeur.
+Aucun programme n'écrit encore dans PostgreSQL. L'interface sera **réellement branchée, mais presque vide**. Relevé de
+la coordination, en lecture seule, le 2026-12-14 : 0 ligne dans les services, les comptes, l'heure du serveur et l'arrêt
+d'urgence.
+
+| Bloc | Source | Attendu sur une base vide |
+| --- | --- | --- |
+| Environnement | `tia.environment` | « Démo », base `OPERATIONAL` : **vraie donnée** |
+| Files | `tia.queue_summary` | zéros **lus**, si les files sont vides |
+| Services | `tia.service_states` | tous « Non déployés » |
+| Arrêt d'urgence | `tia.kill_switch_states` | « Non déployé », aucun niveau |
+| Comptes | `tia.account_snapshot_latest` | aucun solde, aucun zéro |
+| Chaînes d'audit | quatre tables chaînées | « Non déployée » tant qu'aucun journal n'est écrit |
+
+Ce résultat prouve la connexion, les droits, la provenance et les pannes. Il ne montre ni solde ni trading. Aucune
+donnée fictive ne remplit l'écran.
+
+## 1. Préparer le poste
+
+Dans le **dossier principal** du dépôt, sur `main` à jour (droits fusionnés). Le coffre de secours et les comptes
+déclarés sont cherchés depuis le dossier courant : un worktree ou un autre dossier ne convient pas. Prévoyez trois
+consoles : l'API, les contrôles, l'interface.
+
+1. Installation Python, avec l'extra qui porte `keyring`, avant **toute** commande `vault`, `db` ou `api` :
+
+```powershell
+uv sync --locked --all-extras
+```
+
+2. PostgreSQL. Le conteneur ne redémarre pas seul après un redémarrage du poste : lancez Docker Desktop, puis :
+
+```powershell
+uv run traderia db up
+```
+
+```powershell
+uv run traderia db status
+```
+
+3. Le coffre. La commande dit seulement si le secret existe, jamais sa valeur, et nomme le coffre consulté :
 
 ```powershell
 uv run traderia vault check db.tia-ui
 ```
 
-S'il est absent, **générez-le** : jamais de saisie à la main (décision du propriétaire, 2026-12-08). La commande tire
-32 octets aléatoires (43 caractères), ne les affiche jamais et conserve tous les secrets déjà présents :
+| Réponse | Sens | Que faire |
+| --- | --- | --- |
+| `présent (keyring)` | secret trouvé dans le Gestionnaire d'identification Windows | continuer ; **le conserver** |
+| `absent (keyring)` | aucun secret pour ce rôle | s'arrêter ; création sur accord (`procedure-secret-tia-ui.md`) |
+| `… (dpapi-file)` | `keyring` manque : le coffre de secours du dossier `vault/` est consulté | s'arrêter ; reprendre l'étape 1. Ne créez **aucun** second secret |
+
+Le secret présent a été contrôlé par son nom seulement : on ignore s'il a été généré. Il reste en place. Si l'API le
+refuse (`trop faible`), le remplacement se propose au propriétaire, avec cette raison ; il n'est jamais automatique :
 
 ```powershell
-uv run traderia db secrets-init
+uv run traderia db role-secret tia_ui --replace
 ```
 
-N'utilisez pas `traderia vault set db.tia-ui` pour ce secret. L'API refuse de démarrer avec un secret de moins de
-32 caractères ou trop peu varié (moins de 16 caractères distincts) : ce serait le signe d'une saisie à la main.
+Après un remplacement, la base garde l'ancien mot de passe jusqu'à `traderia db role-open tia_ui` (coordination, sur
+accord). Jamais de saisie à la main, jamais `traderia vault set db.tia-ui`.
 
-Le secret présent aujourd'hui a été contrôlé par son nom seulement : on ignore s'il a été généré. Si l'API le refuse
-(`trop faible`), le propriétaire le régénère selon sa procédure du coffre (`secrets-init` ne remplace jamais un
-secret existant), puis la coordination lance `traderia db migrate` sur `traderia_dev`.
+4. L'interface, dans `ui/` : le dossier principal n'a pas de `node_modules`.
 
-Un secret nouveau ne prend effet dans PostgreSQL qu'au prochain `traderia db migrate`, qui ouvre la connexion des
-rôles de service. Cette commande sur `traderia_dev` relève de la coordination : signalez-lui la création.
+```powershell
+Set-Location ui
+```
+
+```powershell
+npm ci
+```
+
+5. Le navigateur. La maquette et le mode opérationnel partagent l'adresse `127.0.0.1:4173` : une ancienne page de
+   maquette peut rester en cache. Ouvrez la recette dans une **fenêtre de navigation privée**. Dans les outils de
+   développement, onglet Application : aucun service worker d'une session précédente, et aucun stockage de cache qui
+   contienne `/api/`.
 
 **Non-divulgation.** Elle ne dépend ni de la longueur du secret ni du filtre des journaux :
 
@@ -58,6 +117,8 @@ Des tests le vérifient : une erreur de pilote qui cite l'URL complète, secret 
 quand le filtre ignore la valeur (`tests/unit/test_api_serve.py`, `test_api_read.py`).
 
 ## 2. Lancer l'API
+
+Console 1, depuis la racine du dossier principal :
 
 ```powershell
 uv run traderia api serve
@@ -74,11 +135,11 @@ Chaque refus affiche un message, sort en code 1 et n'ouvre aucun port :
 
 | Message | Cause | Que faire |
 | --- | --- | --- |
-| `secret « db.tia-ui » absent du coffre` | § 1 non fait | Faire le § 1 |
-| `secret de tia_ui trop faible` | secret de moins de 32 caractères ou peu varié : saisi à la main | S'arrêter ; le propriétaire le régénère, puis la coordination lance `db migrate` |
+| `secret « db.tia-ui » absent du coffre` | secret absent, ou coffre de secours consulté | S'arrêter ; reprendre au § 1 |
+| `secret de tia_ui trop faible` | secret de moins de 32 caractères ou peu varié : saisi à la main | S'arrêter ; remplacement proposé au propriétaire (§ 1) |
 | refus du type de la base | `traderia_dev` n'est pas `OPERATIONAL`, ou l'API a été lancée avec `--simulation` | Relancer sans l'option ; ne pas forcer |
 | rôle inattendu | la connexion ne s'est pas faite sous `tia_ui` | Arrêter et prévenir la coordination |
-| erreur de connexion (SQLSTATE seul) | conteneur arrêté, ou connexion non ouverte pour `tia_ui` | `uv run traderia db status`, puis la coordination |
+| `base injoignable (OperationalError)` | conteneur arrêté, mot de passe de la base différent du coffre, ou `tia_ui` fermé | `uv run traderia db status`, puis la coordination |
 
 Vérifiez que l'API n'écoute **que** sur la boucle locale. Le résultat attendu est une seule ligne, `127.0.0.1` :
 
@@ -88,7 +149,7 @@ Get-NetTCPConnection -LocalPort 8765 -State Listen | Select-Object LocalAddress,
 
 ## 3. Les quatre lectures
 
-Dans une seconde console, lisez chaque route :
+Console 2, lisez chaque route :
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8765/api/v1/environment | ConvertTo-Json -Depth 8
@@ -118,7 +179,7 @@ Dans chaque réponse, `meta` doit porter :
 | --- | --- |
 | `environment` | `kind` vaut `OPERATIONAL` et `expected_data_origin` vaut `XM_DEMO`. `source.name` vaut `tia.environment`. |
 | `services` | Un service sans état en base apparaît en `NOT_DEPLOYED`, `tia_models` compris, et l'interface le nomme « non déployé ». Pour un service qui a déjà déclaré un état, le battement et l'âge sont exacts. Il est `STALE` au-delà de 120 s. |
-| `integrity` | Chaînes recalculées, chacune avec un état : `VERIFIED`, `BROKEN`, ou `TOO_LONG`, affiché « non démontrée », jamais vert. Arrêt d'urgence : niveau et instants. Files : `availability` vaut `AVAILABLE` grâce à la vue 0009. Les nombres sont des agrégats, sans aucun contenu de message. |
+| `integrity` | Sur une base vide : chaque chaîne « Non déployée », arrêt d'urgence sans niveau, files à zéro lu. Une chaîne écrite est recalculée, avec un état : `VERIFIED`, `BROKEN`, ou bien `TOO_LONG` ou `WITHHELD`, affichés « non démontrée », jamais verts. `WITHHELD` sur le registre signale un document inattendu, retenu par la base : arrêtez-vous et prévenez la coordination. Arrêt d'urgence : niveau et instants s'il existe. Files : `availability` vaut `AVAILABLE` grâce à la vue 0009. Les nombres sont des agrégats, sans aucun contenu de message. |
 | `accounts` | `declared_availability` vaut `NOT_DEPLOYED` si `config/demo/accounts.yaml` (local, hors Git) n'existe pas. Il ne contient que la référence, l'approche et le type. Tant que MT5 ne collecte rien, aucune photographie n'existe : `snapshot.availability` n'est jamais `AVAILABLE`, et aucun solde n'est affiché. |
 
 **Non-divulgation.** Aucune réponse ne doit contenir de numéro de compte, de nom de serveur, d'identifiant de
@@ -159,7 +220,11 @@ curl.exe -s -o NUL -w "%{http_code}`n" -X POST http://127.0.0.1:8765/api/v1/envi
 
 Le corps d'erreur ne contient qu'un code fixe : aucun SQLSTATE, aucun nom de table, aucun chemin.
 
-Le refus d'écriture **dans la base** n'est pas éprouvé ici, car la recette n'envoie aucune requête SQL. Le test
+**Refus d'accès dans la base.** La recette n'envoie aucune requête SQL. La lecture des tables interdites à `tia_ui`
+(commandes, files brutes, baux, certificats, photographies brutes) est refusée par les tests d'intégration prévus avec la
+réduction des droits ; la coordination joint à la recette le relevé des droits effectifs de `tia_ui` sur `traderia_dev`.
+
+Le refus d'écriture n'est pas éprouvé ici non plus. Le test
 d'intégration `test_pg_queue_summary.py` le prouve : une écriture dans la transaction de lecture est refusée avec le
 SQLSTATE `25006`, sous `tia_ui` et sous un rôle qui aurait le droit d'écrire.
 
@@ -167,11 +232,7 @@ Les erreurs de lecture sont contrôlées à l'étape suivante, dans l'interface,
 
 ## 5. L'interface sur la vraie base
 
-Avec l'API lancée :
-
-```powershell
-Set-Location ui
-```
+Console 3, dans `ui/` (`npm ci` fait au § 1), avec l'API lancée :
 
 ```powershell
 npm run build:operational
@@ -181,18 +242,19 @@ npm run build:operational
 npx vite preview --outDir dist-operational
 ```
 
-Ouvrez `http://127.0.0.1:4173`. Le build opérationnel ne contient aucune fixture et n'appelle que `/api/`, relayé vers
+Ouvrez `http://127.0.0.1:4173` dans la fenêtre de navigation privée. Le build opérationnel ne contient aucune fixture et n'appelle que `/api/`, relayé vers
 `127.0.0.1:8765`.
 
 | Contrôle | Attendu |
 | --- | --- |
+| Outils de développement, onglet réseau | seulement `127.0.0.1` ; aucune fixture ni ressource tierce |
 | Pastille d'environnement | « Démo », déduite de `expected_data_origin`, jamais d'une fixture |
 | Bandeau de maquette | absent |
 | Chaque bloc | source (`tia.…`), instant de lecture, provenance |
 | Services non déployés | nommés dans « À surveiller en premier », jamais « En marche » ni « Arrêté » |
 | Couleur verte | seulement pour un service en marche au battement frais, ou une chaîne vérifiée |
 | Arrêt d'urgence | état affiché, aucun bouton |
-| Comptes | si `config/demo/accounts.yaml` existe, type « déclaré par le propriétaire, non vérifié » ; sinon « Aucun compte déclaré ni photographié ». Aucune photographie, donc aucun solde ni zéro |
+| Comptes | si `config/demo/accounts.yaml` existe, type « déclaré par le propriétaire, non vérifié » ; sinon « Aucun compte déclaré ni photographié ». Aucune photographie, donc aucun solde ni zéro, et jamais de numéro de compte ni de serveur |
 | Autres vues (Traders, Décisions, Lab…) | « Non disponible : aucune source opérationnelle », sans contenu de maquette |
 
 **Téléphone** : outils de développement, appareil de 375 px de large.
@@ -249,4 +311,5 @@ sensible :
 - comportement de l'interface en panne de l'API ;
 - emplacement des captures, hors dépôt.
 
-Arrêt : Ctrl+C dans la console de l'API, puis dans celle de la prévisualisation.
+Arrêt : Ctrl+C dans la console de l'API, puis dans celle de la prévisualisation. Si l'API ne sert plus ensuite, la
+coordination peut refermer le rôle avec `traderia db role-close tia_ui`.

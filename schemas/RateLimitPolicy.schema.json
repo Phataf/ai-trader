@@ -9,6 +9,28 @@
       },
       "type": "object"
     },
+    "ExitReserveShare": {
+      "additionalProperties": false,
+      "description": "Ce que les demandes ordinaires du connecteur laissent toujours aux sorties.",
+      "properties": {
+        "burst": {
+          "minimum": 0,
+          "title": "Burst",
+          "type": "integer"
+        },
+        "per_minute": {
+          "minimum": 1,
+          "title": "Per Minute",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "burst",
+        "per_minute"
+      ],
+      "title": "ExitReserveShare",
+      "type": "object"
+    },
     "ReconnectPolicy": {
       "additionalProperties": false,
       "properties": {
@@ -61,6 +83,28 @@
       ],
       "title": "RequestCategory",
       "type": "string"
+    },
+    "SenderShares": {
+      "additionalProperties": false,
+      "description": "Part fixe de chaque expéditeur, par minute et par compte. Chacun la tient seul, sans voir l'autre.",
+      "properties": {
+        "connector": {
+          "minimum": 1,
+          "title": "Connector",
+          "type": "integer"
+        },
+        "guardian": {
+          "minimum": 0,
+          "title": "Guardian",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "guardian",
+        "connector"
+      ],
+      "title": "SenderShares",
+      "type": "object"
     },
     "TokenBucket": {
       "additionalProperties": false,
@@ -127,6 +171,16 @@
       "title": "Duplicate Intent Window Seconds",
       "type": "integer"
     },
+    "exit_reserves": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ExitReserveShare"
+      },
+      "propertyNames": {
+        "$ref": "#/$defs/RequestCategory"
+      },
+      "title": "Exit Reserves",
+      "type": "object"
+    },
     "forbidden_practices": {
       "items": {
         "type": "string"
@@ -179,6 +233,11 @@
     "per_vps": {
       "$ref": "#/$defs/CategoryLimits"
     },
+    "policy_version": {
+      "const": 2,
+      "title": "Policy Version",
+      "type": "integer"
+    },
     "price_polling_min_interval_seconds": {
       "default": 1,
       "minimum": 1,
@@ -194,6 +253,16 @@
         "max_seconds": 300
       }
     },
+    "sender_shares": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SenderShares"
+      },
+      "propertyNames": {
+        "$ref": "#/$defs/RequestCategory"
+      },
+      "title": "Sender Shares",
+      "type": "object"
+    },
     "system": {
       "$ref": "#/$defs/CategoryLimits"
     }
@@ -205,7 +274,10 @@
     "per_terminal",
     "per_account",
     "inter_account_opposite_positions",
-    "forbidden_practices"
+    "forbidden_practices",
+    "policy_version",
+    "sender_shares",
+    "exit_reserves"
   ],
   "title": "RateLimitPolicy",
   "type": "object"

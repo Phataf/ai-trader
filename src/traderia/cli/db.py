@@ -1,13 +1,15 @@
 """CLI ``traderia db`` : PostgreSQL 16 de développement dans Docker (ADR 0029, jalon 1.2).
 
-- ``secrets-init`` crée, pour chaque rôle sans secret, un mot de passe aléatoire **dans le coffre** du compte courant ;
-  il n'est jamais affiché, saisi, passé en argument ni écrit dans un fichier du dépôt.
+- ``role-secret`` crée le mot de passe aléatoire **d'un seul rôle** dans le coffre du compte courant ; il n'est jamais
+  affiché, saisi, passé en argument ni écrit dans un fichier du dépôt. Elle n'ouvre aucune connexion.
+- ``role-open`` et ``role-close`` ouvrent ou ferment la connexion **d'un seul rôle** ; ``role-open`` n'accepte que les
+  rôles de ``login_roles`` (``config/storage/database.yaml``).
 - ``up`` vérifie que le port est libre (ou déjà tenu par le conteneur du projet), puis démarre le conteneur ; le mot
   de passe d'administration passe seulement par l'environnement du processus ``docker compose``. Limite connue :
   Docker le garde dans la configuration du conteneur (``docker inspect``), accessible aux seuls administrateurs de
   Docker du poste ; le conteneur n'écoute que sur 127.0.0.1.
 - ``stop`` arrête le conteneur sans toucher au volume ; aucune commande n'efface le volume.
-- ``migrate`` applique les migrations, puis ouvre la connexion des rôles de service dont le secret existe.
+- ``migrate`` applique les migrations et n'ouvre aucune connexion.
 - ``backup``, ``restore``, ``verify`` : sauvegarde jamais écrasée, restauration dans une base neuve, vérification
   complète ; ``ckpt-keygen`` et ``checkpoint`` : points de contrôle signés déposés hors du poste (ADR 0033).
 """
@@ -48,6 +50,7 @@ from traderia.storage.checkpoints import (
     private_key_to_secret,
     public_key_text,
 )
+from traderia.storage.db import logins
 from traderia.storage.db import migrate as migrations
 from traderia.storage.db.backup import (
     BackupError,
@@ -58,7 +61,6 @@ from traderia.storage.db.backup import (
     restore,
     verify_database,
 )
-from traderia.storage.db.roles import ALL_SERVICE_ROLES
 from traderia.storage.db.settings import (
     DatabaseSecretMissingError,
     DatabaseSettings,
@@ -114,22 +116,97 @@ def port_in_use(port: int, host: str = "127.0.0.1") -> bool:
         return probe.connect_ex((host, port)) == 0
 
 
-@db_app.command("secrets-init")
-def secrets_init(
+RoleArgument = Annotated[str, typer.Argument(help="Un seul rôle, par exemple tia_ui.")]
+
+
+@db_app.command("role-secret")
+def role_secret(
+    role: RoleArgument,
+    *,
+    replace: Annotated[bool, typer.Option("--replace", help="Remplace un secret existant (confirmation).")] = False,
     store: StoreOption = "auto",
     directory: DirOption = Path("vault"),
     settings_path: SettingsOption = Path("config/storage/database.yaml"),
 ) -> None:
-    """Crée dans le coffre un mot de passe aléatoire pour chaque rôle qui n'en a pas (jamais affiché)."""
+    """Crée dans le coffre le mot de passe aléatoire d'un seul rôle (jamais affiché). N'ouvre aucune connexion."""
     settings = load_database_settings(settings_path)
+    is_admin = role == settings.admin_role
+    if not is_admin and role not in settings.login_roles:
+        raise _fail(f"« {role} » n'est pas un rôle autorisé à se connecter (login_roles) : aucun secret créé")
     target = _store(store, directory)
-    for role in (settings.admin_role, *ALL_SERVICE_ROLES):
-        name = secret_name(role)
-        if target.exists(name):
+    name = secret_name(role)
+    if target.exists(name):
+        if not replace:
             typer.echo(f"{name} : déjà présent, conservé")
-            continue
-        target.set(name, SecretValue(random.token_urlsafe(32)))
-        typer.echo(f"{name} : créé")
+            return
+        if is_admin:
+            raise _fail("le secret d'administration ne se remplace pas ici : la base garderait l'ancien")
+        typer.confirm(f"Remplacer {name} ? La base garde l'ancien jusqu'à « role-open {role} »", abort=True)
+    target.set(name, SecretValue(random.token_urlsafe(32)))
+    typer.echo(f"{name} : créé ; aucune connexion ouverte")
+
+
+@db_app.command("role-open")
+def role_open(
+    role: RoleArgument,
+    store: StoreOption = "auto",
+    directory: DirOption = Path("vault"),
+    settings_path: SettingsOption = Path("config/storage/database.yaml"),
+) -> None:
+    """Ouvre la connexion d'un seul rôle autorisé, avec le secret du coffre. Aucun autre rôle n'est touché."""
+    settings = load_database_settings(settings_path)
+    if role not in settings.login_roles:
+        raise _fail(f"« {role} » n'est pas un rôle autorisé à se connecter (login_roles) : connexion non ouverte")
+    secrets = _store(store, directory)
+    try:
+        password = role_password(secrets, role)
+        engine = make_engine(settings, settings.admin_role, secrets)
+    except DatabaseSecretMissingError as exc:
+        raise _fail(str(exc)) from exc
+    if password is None:
+        raise _fail(f"{role} : aucun mot de passe dans le coffre")
+    try:
+        with engine.begin() as connection:
+            logins.open_login(connection, role, password)
+            states = logins.login_states(connection)
+    except logins.RoleLoginError as exc:
+        raise _fail(str(exc)) from exc
+    finally:
+        engine.dispose()
+    _echo_states(states)
+
+
+@db_app.command("role-close")
+def role_close(
+    role: RoleArgument,
+    store: StoreOption = "auto",
+    directory: DirOption = Path("vault"),
+    settings_path: SettingsOption = Path("config/storage/database.yaml"),
+) -> None:
+    """Ferme la connexion d'un seul rôle et termine ses sessions ; permis pour tout rôle de service."""
+    settings = load_database_settings(settings_path)
+    try:
+        engine = make_engine(settings, settings.admin_role, _store(store, directory))
+    except DatabaseSecretMissingError as exc:
+        raise _fail(str(exc)) from exc
+    try:
+        with engine.begin() as connection:
+            logins.close_login(connection, role)
+            states = logins.login_states(connection)
+        with engine.begin() as connection:  # fermeture validée : aucune session nouvelle ne peut s'ouvrir
+            ended = logins.end_sessions(connection, role)
+    except logins.RoleLoginError as exc:
+        raise _fail(str(exc)) from exc
+    finally:
+        engine.dispose()
+    typer.echo(f"{role} : connexion fermée, {ended} session(s) terminée(s)")
+    _echo_states(states)
+
+
+def _echo_states(states: Mapping[str, bool]) -> None:
+    opened = sorted(role for role, can_login in states.items() if can_login)
+    closed = sorted(role for role, can_login in states.items() if not can_login)
+    typer.echo(f"Connexions ouvertes : {', '.join(opened) or 'aucune'} ; fermées : {', '.join(closed) or 'aucune'}")
 
 
 @db_app.command("up")
@@ -149,7 +226,7 @@ def up(
     try:
         password = role_password(_store(store, directory), settings.admin_role)
     except DatabaseSecretMissingError as exc:
-        raise _fail(f"{exc} (lancez « traderia db secrets-init »)") from exc
+        raise _fail(f"{exc} (lancez « traderia db role-secret {settings.admin_role} »)") from exc
     env = {**os.environ, "TRADERIA_PG_PASSWORD": password or "", "TRADERIA_PG_PORT": str(settings.port)}
     result = subprocess.run(  # noqa: S603 - commande fixe
         [_docker(), "compose", "-f", str(COMPOSE_FILE), "up", "-d"],
@@ -200,7 +277,7 @@ def migrate(
     directory: DirOption = Path("vault"),
     settings_path: SettingsOption = Path("config/storage/database.yaml"),
 ) -> None:
-    """Applique les migrations puis ouvre la connexion des rôles de service dont le secret existe."""
+    """Applique les migrations. N'ouvre aucune connexion : « role-open », un rôle à la fois."""
     settings = load_database_settings(settings_path)
     secrets = _store(store, directory)
     try:
@@ -210,13 +287,7 @@ def migrate(
     try:
         kind = None if environment_kind is None else EnvironmentKind(environment_kind)
         migrations.upgrade(engine, revision, environment_kind=kind)
-        passwords = {
-            role: value
-            for role in ALL_SERVICE_ROLES
-            if secrets.exists(secret_name(role)) and (value := role_password(secrets, role))
-        }
-        opened = migrations.set_login_passwords(engine, passwords)
-        typer.echo(f"Révision : {migrations.current_revision(engine)} ; rôles ouverts : {', '.join(opened) or 'aucun'}")
+        typer.echo(f"Révision : {migrations.current_revision(engine)} ; aucune connexion de rôle modifiée")
     finally:
         engine.dispose()
 

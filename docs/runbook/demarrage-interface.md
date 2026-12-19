@@ -1,0 +1,159 @@
+# Démarrage de l'interface en lecture seule
+
+Trois éléments, dans cet ordre : la base, l'API de lecture, l'interface. Chacun écoute seulement sur la boucle locale.
+Aucune de ces commandes ne se connecte à XM, n'envoie d'ordre, ni n'écrit dans la base : l'API lit sous le rôle
+`tia_ui`, qui n'a aucun droit d'écriture.
+
+| Élément | Adresse | Lancé par |
+| --- | --- | --- |
+| Base PostgreSQL 16 (conteneur `traderia-pg16`) | `127.0.0.1:5434` | le propriétaire |
+| API de lecture (`traderia api serve`) | `http://127.0.0.1:8765/api/v1` | le propriétaire |
+| Interface (serveur Vite, mode opérationnel) | `http://127.0.0.1:5173` | le propriétaire |
+
+Procédure de démarrage essayée dans l'ordre : base, API, interface. `traderia api serve` lit le mot de passe tia_ui
+dans le coffre : c'est le propriétaire qui la lance, aucune session ne lit le coffre. Si elle s'arrête sur un secret
+manquant, la procédure s'arrête et la décision revient au propriétaire (UI-SECRET : décidé au besoin, rien n'est
+recréé sans nécessité).
+
+## Prérequis
+
+- **Toutes les commandes se lancent depuis la racine de la copie du dépôt du propriétaire**, celle qui porte le fichier
+  local `config/demo/accounts.yaml`. Les chemins par défaut de `traderia api serve` sont relatifs : `config\storage\…`,
+  `config\ui\…`, `config\demo\accounts.yaml` et le repli du coffre `vault`.
+- Dépendances installées : `uv sync --locked --all-extras --group dev`, puis `npm ci` dans `ui/` (une fois).
+- Docker Desktop démarré, avec WSL2.
+- Fichiers de configuration sans secret, présents dans le dépôt : `config/storage/database.yaml` (base),
+  `config/ui/freshness.yaml` (seuil de fraîcheur du relevé), `config/ui/simulations.yaml` (séances simulées).
+- Fichier local `config/demo/accounts.yaml` (non versionné) : l'API n'en lit que la référence et le type de chaque
+  compte. S'il est absent, l'écran des comptes dit « non déployé », sans rien inventer.
+- Secret `db.tia-ui` dans le coffre, et rôle `tia_ui` ouvert. Voir l'étape 2.
+
+## 1. Base
+
+Vérifier, sans rien démarrer :
+
+```powershell
+docker ps --format "{{.Names}}`t{{.Status}}`t{{.Ports}}"
+```
+
+Attendu : `traderia-pg16  Up … (healthy)  127.0.0.1:5434->5432/tcp`.
+
+Si le conteneur n'apparaît pas, le propriétaire le démarre (`docs/runbook/postgresql.md`, section 1) :
+
+```powershell
+uv run traderia db up
+```
+
+Aucune migration n'est à appliquer pour l'interface ; `db migrate` n'est pas lancé ici.
+
+**Révision du schéma (facultatif)**, geste du propriétaire, qui n'est pas nécessaire au démarrage :
+
+```powershell
+uv run traderia db status
+```
+
+Elle lit le secret d'administration (`db.traderia`) dans le coffre, se connecte sous le rôle d'administration et
+n'écrit rien. Attendu : `Révision du schéma : 0016`. Le rôle `tia_ui` ne peut pas lire cette révision ; l'API vérifie
+en revanche elle-même, au démarrage, les droits dont elle a besoin (étape 3).
+
+## 2. Secret et rôle `tia_ui`
+
+`traderia api serve` se connecte sous `tia_ui`, avec le mot de passe lu dans le coffre (secret `db.tia-ui`). Il n'est
+jamais passé en argument, jamais affiché, et il est retiré des journaux.
+
+**Si ce secret n'existe pas encore, la procédure s'arrête ici, et la décision revient au propriétaire** (UI-SECRET :
+décidé au besoin, rien n'est recréé sans nécessité). L'API le signale elle-même au démarrage :
+`Refus : secret « db.tia-ui » absent du coffre : connexion refusée`.
+
+Deux autorisations ciblées, chacune un accord distinct du propriétaire, demandé seulement si un refus de l'étape 3
+l'exige (`docs/runbook/postgresql.md`, « Connexion d'un rôle de service ») :
+
+| | Commande | Ce qu'elle lit | Ce qu'elle écrit |
+| --- | --- | --- | --- |
+| **A** | `uv run traderia db role-secret tia_ui` | rien dans la base | un seul secret, `db.tia-ui`, dans le coffre du compte Windows courant : 43 caractères tirés au hasard, jamais affichés. S'il existe déjà : « déjà présent, conservé », rien n'est écrit. Aucune connexion à la base. |
+| **B** | `uv run traderia db role-open tia_ui` | le secret `db.tia-ui` **et le secret d'administration `db.traderia`** | une seule commande, sous le rôle d'administration : `ALTER ROLE tia_ui LOGIN PASSWORD '<empreinte SCRAM-SHA-256>'`, calculée sur le poste (le mot de passe ne part pas en clair). Aucun autre rôle, aucun droit, aucune migration. Retour en arrière : `uv run traderia db role-close tia_ui`. |
+
+`tia_ui` ne peut que lire : la migration 0012 lui retire tout, puis n'accorde que la lecture des dix objets de l'API ;
+ses transactions sont en lecture seule par défaut dans cette base. L'API vérifie ces droits à chaque démarrage.
+
+## 3. API de lecture
+
+```powershell
+uv run traderia api serve
+```
+
+- Écoute sur `127.0.0.1:8765` ; `--host` n'accepte que `127.0.0.1` ou `::1`.
+- Base `OPERATIONAL` attendue (provenance `XM_DEMO`). Pour lire une base de simulation : `--simulation`
+  (provenance `SIMULATED`). Toute autre combinaison est refusée au démarrage.
+- Ligne attendue : `API de lecture sur http://127.0.0.1:8765/api/v1 (base …, rôle tia_ui, provenance …). Arrêt : Ctrl+C.`
+- Arrêt : Ctrl+C dans la même fenêtre.
+
+Refus possibles au démarrage, dans l'ordre où l'API les contrôle, sans qu'elle écoute :
+
+| Message | Cause | Suite |
+| --- | --- | --- |
+| `Refus : port hors de la plage …` ou `Refus : adresse '…' refusée : boucle locale seulement …` | option `--port` ou `--host` | corriger l'option |
+| `Refus :` suivi d'un message de configuration | fichier de `config/ui/` invalide | corriger le fichier |
+| `Refus : secret « db.tia-ui » absent du coffre : connexion refusée` | secret jamais créé | arrêt ; autorisation ciblée **A** |
+| `Refus : secret de tia_ui trop faible …` | secret saisi à la main | arrêt ; décision du propriétaire |
+| `Refus : base injoignable (…Error)`, alors que `docker ps` montre `traderia-pg16` `healthy` | le plus probable : rôle `tia_ui` fermé, ou secret du coffre différent de celui de la base | arrêt ; autorisation ciblée **B**, qui lit aussi le secret d'administration `db.traderia` |
+| `Refus : base injoignable (…Error)`, conteneur absent ou arrêté | base arrêtée | revenir à l'étape 1 |
+| `Refus : base sans type d'environnement (migration 0003 absente) …` ou `Refus : démarrage refusé : source … incompatible avec une base …` | base d'un autre type, ou trop ancienne | arrêt et rapport ; aucune migration |
+| `Refus : connexion sous '…' au lieu de 'tia_ui'` | rôle inattendu | arrêt et rapport |
+| `Refus : droits de tia_ui différents de la liste exacte (N écarts : …) …` | schéma antérieur à la 0012, ou droits modifiés ; le message nomme les objets et les colonnes, jamais une valeur | arrêt et rapport ; aucune migration, aucun droit accordé |
+
+Le message `base injoignable` ne distingue pas aujourd'hui un rôle fermé d'une base arrêtée : `docker ps` fait la
+différence.
+
+## 4. Interface
+
+```powershell
+cd ui
+```
+
+```powershell
+npx vite --mode operational
+```
+
+Ouvrir `http://127.0.0.1:5173`. Le serveur Vite transmet `/api` à `127.0.0.1:8765`. Sans `--mode operational`,
+l'interface montre les maquettes, sous le bandeau « Maquette — données fictives ».
+
+## 5. Parcours de démonstration
+
+Une fois l'interface ouverte, le propriétaire parcourt `/`, `/system`, `/mandates`, `/risk` et `/lab` en suivant
+`demonstration-lecture-seule.md` (partie 1) : pour chaque écran, l'origine de la donnée, sa fraîcheur et ses limites.
+Il ne modifie rien : l'interface n'a aucune action active.
+
+## Ce qui s'affiche quand un élément manque
+
+- **API arrêtée** : chaque section dit « API locale injoignable », avec « Aucune valeur n'est affichée à la place :
+  ni maquette, ni zéro ». L'environnement est « Inconnu ». La vue d'ensemble résume en tête : « Aucune des quatre
+  lectures de l'API locale n'a abouti ».
+- **Base perdue après le démarrage de l'API** (lu dans le code, non essayé) : l'API continue de répondre, mais chaque
+  lecture échouée est marquée indisponible et `meta.database` n'est plus `AVAILABLE`. La vue d'ensemble met en tête,
+  en critique, « Base de données indisponible pour l'API » ; les sections concernées n'affichent aucune valeur.
+- **Base absente au démarrage** : l'API ne démarre pas (`Refus : base injoignable`) ; l'interface se comporte comme
+  pour une API arrêtée.
+- **Toujours** : le bandeau « Horloge non qualifiée » reste affiché tant que les horloges ne sont pas qualifiées, et
+  aucune action financière n'est possible depuis l'interface.
+
+## Ce qui a été essayé, et ce qui ne l'a pas été (2026-12-18, puis 2026-12-19)
+
+Essayé sur le poste de développement :
+
+- `uv run --no-sync traderia api serve --help` : options et valeurs par défaut ci-dessus.
+- `docker ps`, en lecture seule : `traderia-pg16` en marche, `healthy`, `127.0.0.1:5434->5432/tcp`.
+- Le contrôle des droits de `tia_ui` au démarrage : prouvé par des tests sur un moteur factice et, en intégration
+  continue, sur des bases jetables (à la tête, droit retiré, droit en trop, écriture accordée, base antérieure à la
+  0012) ; jamais sur la base du poste.
+- L'interface seule, sans API (`npx vite --mode operational`) : `/`, `/lab` et `/risk` affichent « API locale
+  injoignable » section par section, l'environnement « Inconnu » et le bandeau d'horloge ; aucune valeur.
+- Contrôle automatique `npm run check:browser:operational` : les mêmes écrans sans API, puis avec une API factice
+  (réponses `SIMULATED` de `ui/scripts/api-sample.json`, servies par le contrôle lui-même et jamais par l'interface),
+  avec les captures de référence de `demonstration-lecture-seule.md` (partie 2).
+
+Non essayé, car c'est un geste du propriétaire :
+
+- `traderia api serve` réel : il lit le coffre ;
+- l'étape 2 (secret et rôle `tia_ui`) ;
+- tout démarrage ou redémarrage de la base ou de Docker.

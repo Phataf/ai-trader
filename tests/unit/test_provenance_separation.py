@@ -1,17 +1,19 @@
 """Une donnée simulée ne peut pas contaminer les données opérationnelles XM (règle absolue 8).
 
-Quatre barrières :
+Cinq barrières :
 
 1. la source déclare sa provenance et le faux terminal ne peut pas se dire XM ;
 2. le connecteur refuse de tirer une donnée opérationnelle XM d'une source non XM (``operational_origin``) ;
 3. les contrats v2 (ADR 0034) étiquettent honnêtement le simulé (``SIMULATED``, démo seulement) et refusent
    l'historique externe ; la qualification refuse toute preuve ``SIMULATED`` ;
-4. le magasin de marché range le simulé à part et n'en rend jamais sans qu'on le nomme.
+4. le magasin de marché range le simulé à part et n'en rend jamais sans qu'on le nomme ;
+5. la préparation d'un envoi (jalon 1.7) refuse tout ce qui n'est pas ``SIMULATED``.
 """
 
 from __future__ import annotations
 
 import inspect
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -21,11 +23,12 @@ from pydantic import ValidationError
 
 from tests import factories
 from tests.fake_broker_support import FX, START, make_broker, quote
-from traderia.core.contracts import DataOrigin, TradingMode
+from traderia.core.contracts import DataOrigin, ManagementCommand, OrderCommand, TradingMode
 from traderia.core.contracts.market import Tick
 from traderia.core.ports import FixedClock
 from traderia.core.provenance import EnvironmentKind, ProvenanceError, environment_refusal, operational_origin
 from traderia.mt5.fake_broker import FakeBroker
+from traderia.mt5.prepare import PreparationLimits, PreparationRefusedError, Readings, prepare_request
 from traderia.storage.market import MarketStore, initialize_root
 
 pytestmark = pytest.mark.unit
@@ -156,3 +159,61 @@ def test_a_service_starts_only_on_a_matching_database(origin: DataOrigin, kind: 
 
 def test_the_fake_broker_never_starts_on_an_operational_database() -> None:
     assert environment_refusal(make_broker().data_origin, EnvironmentKind.OPERATIONAL) is not None
+
+
+def test_a_ledger_mixing_simulated_and_xm_entries_gives_no_state() -> None:
+    """Registre virtuel (jalon 1.6, cycles) : une écriture SIMULATED et une écriture XM dans le même registre ne
+    produisent aucun état ; une donnée simulée n'entre jamais dans un registre XM, ni l'inverse."""
+    from uuid import uuid4  # noqa: PLC0415
+
+    from tests.unit.test_cycles_ledger_view import Chain, state  # noqa: PLC0415
+    from traderia.core.contracts import LedgerEntryKind  # noqa: PLC0415
+    from traderia.cycles.ledger_view import LedgerViewError  # noqa: PLC0415
+
+    chain = Chain()  # capital d'ouverture SIMULATED
+    chain.origin = DataOrigin.XM_DEMO
+    chain.add(LedgerEntryKind.REALIZED_PNL, "1", trade=uuid4())
+    with pytest.raises(LedgerViewError, match="provenance"):
+        state(chain)
+
+
+@pytest.mark.parametrize("origin", [DataOrigin.XM_DEMO, DataOrigin.XM_REAL])
+def test_only_simulated_deals_feed_the_ledger(origin: DataOrigin) -> None:
+    """La lecture d'un compte XM n'est pas autorisée : ses transactions ne produisent aucune écriture."""
+    from tests.unit.test_cycles_deals import book, deal  # noqa: PLC0415
+    from traderia.core.contracts.enums import TradingMode  # noqa: PLC0415
+    from traderia.cycles.deals import DealCode, DealLedgerError  # noqa: PLC0415
+
+    mode = TradingMode.REAL if origin is DataOrigin.XM_REAL else TradingMode.DEMO
+    with pytest.raises(DealLedgerError) as caught:
+        book(deal(data_origin=origin, mode=mode))
+    assert caught.value.code is DealCode.ORIGIN
+
+
+# --- 5. rien n'est préparé pour un envoi hors simulation -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("origin", [DataOrigin.XM_DEMO, DataOrigin.XM_REAL, DataOrigin.EXTERNAL_HISTORICAL])
+@pytest.mark.parametrize("build", [factories.command, factories.management])
+def test_no_request_is_prepared_from_other_than_simulated_readings(
+    build: Callable[[], OrderCommand | ManagementCommand], origin: DataOrigin
+) -> None:
+    command = build()
+    readings = Readings(
+        now=START,
+        read_at=START,
+        account_ref=command.account_ref,
+        login=command.expected_login,
+        server=command.expected_server,
+        data_origin=origin,
+        spec=None,
+        tick=None,
+        positions=(),
+        orders=(),
+    )
+    limits = PreparationLimits(
+        read_max_age_seconds=3, quote_max_age_seconds=5, spec_max_age_seconds=60, clock_skew_seconds=2
+    )
+    with pytest.raises(PreparationRefusedError) as refused:
+        prepare_request(command, readings, limits)
+    assert refused.value.code == "NOT_SIMULATED"

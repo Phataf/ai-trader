@@ -18,6 +18,11 @@ Garanties de l'interface ``BudgetLedger`` (toute implémentation, en mémoire ou
 8. ``durable`` dit si l'implémentation survit à un redémarrage. L'implémentation en mémoire ne survit pas ; elle se
    reconstruit depuis le journal des appels (``restore``). La version PostgreSQL viendra avec une migration réservée
    auprès de la coordination ; d'ici là, un service qui exige un grand livre durable refuse de démarrer.
+9. Montant signé (ADR 0041 révisée, décision V17-k) : avec un ``SpendBound``, ``reserve`` refuse aussi, dans la même
+   opération atomique, toute réservation qui porterait l'engagé du jour au-delà du montant quotidien signé ou du
+   montant signé de l'enveloppe de l'appel. Le plafond effectif est le plus petit des deux, base et signature : un
+   plafond relevé en base (rôle ``tia_ops``) ne relève jamais la dépense. Clé du refus : ``("signed", "global", jour)``
+   ou ``("signed", enveloppe, jour)``.
 """
 
 from __future__ import annotations
@@ -64,6 +69,35 @@ class BudgetScope:
 
 
 @dataclass(frozen=True, slots=True)
+class SpendBound:
+    """Montants signés qui bornent l'engagé du jour UTC de la réservation (ADR 0041 révisée) : le montant quotidien de
+    l'autorisation, et celui de l'enveloppe de l'appel, partagé par les rôles qu'elle regroupe. Rendu par la porte
+    signée à chaque appel payant, jamais conservé."""
+
+    daily_usd: Decimal
+    envelope: str
+    envelope_usd: Decimal
+    envelope_roles: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        for amount in (self.daily_usd, self.envelope_usd):
+            if not amount.is_finite() or amount < 0:
+                raise ValueError("un montant signé est un montant positif ou nul")
+        if not self.envelope_roles:
+            raise ValueError("une enveloppe signée regroupe au moins un rôle")
+
+    def covers(self, reserved: SpendBound) -> bool:
+        """Vrai si ces montants, relus à l'envoi, couvrent ceux de la réservation : même enveloppe, mêmes rôles, et
+        chaque montant au moins égal. L'engagé vérifié sous les montants de la réservation tient alors sous ceux-ci."""
+        return (
+            self.envelope == reserved.envelope
+            and self.envelope_roles == reserved.envelope_roles
+            and self.daily_usd >= reserved.daily_usd
+            and self.envelope_usd >= reserved.envelope_usd
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class BudgetAlert:
     key: BudgetKey
     cap: Decimal
@@ -94,7 +128,9 @@ class BudgetLedger(Protocol):
 
     def register_lab_experiment(self, lab_experiment_id: UUID, cap: Decimal) -> None: ...
 
-    def reserve(self, reservation_id: UUID, scope: BudgetScope, amount: Decimal) -> ReservationRefused | None: ...
+    def reserve(
+        self, reservation_id: UUID, scope: BudgetScope, amount: Decimal, bound: SpendBound | None = None
+    ) -> ReservationRefused | None: ...
 
     def settle(self, reservation_id: UUID, actual: Decimal, billing: Billing = "BILLED") -> None: ...
 
@@ -161,7 +197,9 @@ class InMemoryBudgetLedger:
             return self._lab_caps.get(key[1])  # non enregistrée : refus
         return self._caps.get(cap_key(key))
 
-    def reserve(self, reservation_id: UUID, scope: BudgetScope, amount: Decimal) -> ReservationRefused | None:
+    def reserve(
+        self, reservation_id: UUID, scope: BudgetScope, amount: Decimal, bound: SpendBound | None = None
+    ) -> ReservationRefused | None:
         if amount < 0:
             raise ValueError("réservation négative")
         keys = scope.budget_keys()
@@ -169,6 +207,10 @@ class InMemoryBudgetLedger:
         with self._lock:
             if reservation_id in self._reservations or reservation_id in self._settled:
                 raise ValueError("identifiant de réservation déjà utilisé")
+            if bound is not None:  # sous le même verrou que l'écriture : aucun intervalle
+                beyond = self._beyond_signed(scope, amount, bound)
+                if beyond is not None:
+                    return beyond
             for key in keys:
                 cap = self.cap_for(key)
                 account = self._accounts.get(key, _Account())
@@ -183,6 +225,26 @@ class InMemoryBudgetLedger:
             self._reservations[reservation_id] = _Reservation(keys=keys, amount=amount)
         self._emit(alerts)
         return None
+
+    def _beyond_signed(self, scope: BudgetScope, amount: Decimal, bound: SpendBound) -> ReservationRefused | None:
+        """Refus si l'engagé du jour, plus la réservation, dépasse un montant signé. Appelé sous le verrou."""
+        day = scope.day.isoformat()
+        total = self._committed_unlocked(("global", day))
+        if total + amount > bound.daily_usd:
+            return ReservationRefused(
+                key=("signed", "global", day), cap=bound.daily_usd, committed=total, requested=amount
+            )
+        envelope_key: BudgetKey = ("signed", bound.envelope, day)
+        if scope.role not in bound.envelope_roles:  # appel hors de l'enveloppe signée : refus, rien n'est réservé
+            return ReservationRefused(key=envelope_key, cap=bound.envelope_usd, committed=ZERO, requested=amount)
+        used = sum((self._committed_unlocked(("role", role, day)) for role in bound.envelope_roles), ZERO)
+        if used + amount > bound.envelope_usd:
+            return ReservationRefused(key=envelope_key, cap=bound.envelope_usd, committed=used, requested=amount)
+        return None
+
+    def _committed_unlocked(self, key: BudgetKey) -> Decimal:
+        account = self._accounts.get(key)
+        return account.committed if account else ZERO
 
     def settle(self, reservation_id: UUID, actual: Decimal, billing: Billing = "BILLED") -> None:
         if actual < 0:

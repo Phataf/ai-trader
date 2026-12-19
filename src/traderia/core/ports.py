@@ -233,7 +233,6 @@ REFUSED_RETCODES: Final = frozenset(
     {
         TradeRetcode.REQUOTE,
         TradeRetcode.REJECT,
-        TradeRetcode.CANCEL,
         TradeRetcode.INVALID,
         TradeRetcode.INVALID_VOLUME,
         TradeRetcode.INVALID_PRICE,
@@ -244,21 +243,17 @@ REFUSED_RETCODES: Final = frozenset(
         TradeRetcode.PRICE_CHANGED,
         TradeRetcode.PRICE_OFF,
         TradeRetcode.INVALID_EXPIRATION,
-        TradeRetcode.ORDER_CHANGED,
         TradeRetcode.TOO_MANY_REQUESTS,
         TradeRetcode.NO_CHANGES,
         TradeRetcode.SERVER_DISABLES_AT,
         TradeRetcode.CLIENT_DISABLES_AT,
-        TradeRetcode.LOCKED,
         TradeRetcode.FROZEN,
         TradeRetcode.INVALID_FILL,
         TradeRetcode.ONLY_REAL,
         TradeRetcode.LIMIT_ORDERS,
         TradeRetcode.LIMIT_VOLUME,
         TradeRetcode.INVALID_ORDER,
-        TradeRetcode.POSITION_CLOSED,
         TradeRetcode.INVALID_CLOSE_VOLUME,
-        TradeRetcode.CLOSE_ORDER_EXIST,
         TradeRetcode.LIMIT_POSITIONS,
         TradeRetcode.REJECT_CANCEL,
         TradeRetcode.LONG_ONLY,
@@ -269,7 +264,12 @@ REFUSED_RETCODES: Final = frozenset(
 )
 """Codes d'un refus certain : le serveur a reçu la demande et n'a rien exécuté. Liste fermée : tout code hors de
 ``EXECUTED_RETCODES`` et de cette liste (``TIMEOUT``, ``ERROR``, ``CONNECTION``, code inconnu) donne une issue
-INCONNUE (hypothèse H-MT5-03, ``docs/runbook/xm-facts.md``)."""
+INCONNUE (hypothèse H-MT5-03, ``docs/runbook/xm-facts.md``). Un code n'y entre qu'avec un texte qui montre qu'il prouve
+l'absence d'exécution.
+
+Texte n° 11 (approuvé) : ``CANCEL``, ``ORDER_CHANGED``, ``POSITION_CLOSED``, ``CLOSE_ORDER_EXIST`` et ``LOCKED`` n'y
+sont plus ; une exécution a pu avoir lieu. ``REJECT_CANCEL`` y reste tant que les entrées limite et stop sont refusées
+(texte n° 1, 1-a)."""
 
 
 class SendOutcome(StrEnum):
@@ -1026,6 +1026,11 @@ class SourceRead:
     withheld: tuple[UUID, ...]
 
 
+class SourceReadUnavailableError(RuntimeError):
+    """Lecture des sources impossible à prouver complète, ou base injoignable. Échec fermé : rien n'est rendu, et le
+    message ne cite aucun contenu. L'absence de lecture ne veut jamais dire « aucun événement »."""
+
+
 class SourceReadPort(Protocol):
     """Port du noyau prévu par l'ADR 0038 § 6 (« Qui vérifie quels droits ») : usage algorithmique et décision de
     trading pour le moteur d'intelligence (3.3) et l'agent (3.6), affichage pour l'API (lot 4). Lecture seule, une
@@ -1043,5 +1048,6 @@ class SourceReadPort(Protocol):
         les droits à la collecte **et** les droits actuels couvrent **tous** les ``uses``. Pour un usage de décision
         (``DECISION_USES``), la source doit en plus être ``ACTIVE`` : une source suspendue, retirée, candidate ou
         inconnue ne contribue à aucune décision. ``LiveReadTooRecentError`` si ``instant`` tombe dans la marge de
-        visibilité ; ``ValueError`` sans usage."""
+        visibilité ; ``SourceReadUnavailableError`` si la visibilité ne peut être prouvée ; ``ValueError`` sans
+        usage."""
         ...
