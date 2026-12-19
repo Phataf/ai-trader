@@ -65,8 +65,12 @@ def digest(value: object) -> str:
 
 
 def numbers(result: ExperimentResult) -> str:
-    """Tout le résultat, sauf ce qui change à chaque exécution."""
+    """Tout le résultat, sauf ce qui change à chaque exécution et ``server_day_measured`` : la clé, écrite explicitement
+    depuis qu'elle est obligatoire, est vérifiée à part (vraie : jour par défaut hors historique XM) ; tout le reste
+    doit égaler ``main``."""
+    assert result.metrics["server_day_measured"] is True
     document: dict[str, Any] = result.model_dump(mode="json")
+    document["metrics"] = {key: value for key, value in document["metrics"].items() if key != "server_day_measured"}
     return digest({key: value for key, value in document.items() if key not in RESULT_IDENTITY_FIELDS})
 
 
