@@ -1,10 +1,42 @@
 # Prochaines étapes
 
-**Mis à jour le 2026-12-18 vers 21:10 UTC** (`main` = `1ad1c4b`). À lire après `docs/PROGRESS.md`. La version du
+**Mis à jour le 2026-12-19 vers 04:30 UTC** (`main` = `2a4bd0e`). À lire après `docs/PROGRESS.md`. La version du
 2026-12-08 (procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la
 procédure du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
 
-## Mise à jour du 2026-12-18 à 21:10 UTC (`main` = `1ad1c4b`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-19 à 04:30 UTC (`main` = `2a4bd0e`) — prime sur les sections suivantes
+
+Les n°124 à n°129 sont fusionnées ; aucune PR n'est ouverte. Décisions du propriétaire du 19/12 à 04:07 UTC : voir
+`docs/PROGRESS.md`. Priorité aux preuves opérationnelles : un premier JSON XM, une lecture effective du compte A, une
+interface locale réellement utilisable. Chaque publication part sur signal de la coordination, au plus deux PR ouvertes
+par chantier ; avant chaque fusion, la PR est mise à jour depuis `main` et ses contrôles repassent au vert ; le
+propriétaire seul fusionne. Avancement en Conçu / Développé / Intégré / Qualifié / Opérationnel.
+
+| Priorité | Action | Qui | État |
+| --- | --- | --- | --- |
+| P0 | Étape 0, constat, D11 | le propriétaire seul | Fiche v3.2-r1 et commande de l'étape 0 remises. Relecture de `[Experts]` de A fermé : une seule ligne `Api=0` donne l'étape 0, une seule ligne `Api=1` la rend sans objet, tout autre cas est un arrêt. Confirmation écrite du SHA `d3e053c` et de la fiche avant l'exécution. D4-bis 60 s, délai 120 s, aucune relance, aucun ordre, aucun `order_check`, aucun accès au coffre. Pendant l'exécution, aucun autre programme Python du projet (API, tests) ne tourne, et l'arbre de D11 n'est pas touché. Après D11, A fermé : relecture de `[Experts]` |
+| P0 | Interface en lecture seule | le propriétaire, accompagné par le chantier 4 | Démarrage de la base, de l'API et de l'interface selon `docs/runbook/demarrage-interface.md`, dans une copie de `main` distincte de l'arbre de D11, avant ou après D11. Aucune migration. Un secret ou un droit réellement manquant donne une autorisation ciblée. Le chantier 4 corrige ce qui bloque le démarrage |
+| P0 | Sauvegarde D2 | le propriétaire, la coordination | Chaque chantier commite avant le geste ; fenêtre sans commit annoncée ; essai de restauration ; le moratoire ne se lève que sur l'accord écrit du propriétaire |
+| P1 | Après une lecture complète de A | la coordination | Liste des développements strictement nécessaires à un flux local d'observation affiché par l'interface, en séparant la validation d'un solde et l'affichage de son montant, avec les autorisations qu'ils demandent |
+| P1 | ADR 0048 v1.3 | chantier 1 | Documentation seule : un document signé ne bloque jamais à lui seul une sortie ; le stop serveur réduit la perte sans la garantir ; le gardien n'est ni chargé ni qualifié. Fusion = adoption ; puis son code, tests d'abord |
+| P1 | Journal 1.7.3 S1–S3 | chantier 1 | Fusion de `main`, mypy à 0, suite sous jeton. S2 : deux lectures complètes et distinctes à au moins 10 s, jamais un même résultat relu. S4 et S5 après D11 et un accord distinct : une lecture manquante ou partielle du journal n'autorise jamais une entrée, concurrence couverte avant l'envoi ; aucun fichier ni numéro de migration avant |
+| P1 | MANDAT-EXPIRÉ ; échéance du bail, plan v2 | chantier 1 | Tests d'abord ; plan du bail soumis avant tout code (reprise contrôlée, exclusion effective de l'ancien processus) |
+| P1 | Alerte hors couverture | chantiers 1 et 4 | Notification effective au propriétaire avant toute qualification transactionnelle ; mode de B et C vérifié à leur première lecture |
+| P2 | File locale du laboratoire | chantier 2 | Une branche à la fois, tests d'abord ; la branche qui porte une migration attend D11. Preuves de marché du segment scellé : demande distincte, plus tard |
+| P2 | Calendrier ; gardien S | chantiers 5 et 6 | À leur réouverture : producteur et amendement de l'ADR 0046 ; revue du gardien S et page de compilation écrite seulement |
+| P2 | Après D11 | chantier 1 | Publication du lanceur à paliers |
+
+### Points d'arrêt (19/12, 04:30)
+
+- Étape 0, constat et D11 : le propriétaire seul. Une seule exécution de D11, aucune relance.
+- Constat incomplet, A connecté : A quitté, sauvegarde remise et vérifiée par son empreinte, rapport. Jamais d'Algo
+  Trading activé sur A.
+- Après `ATTACH_FAILED` : aucune relance, aucune proposition avant examen.
+- Aucune nouvelle séance N2 sans anomalie nouvelle démontrée.
+- Toute migration, tout changement de version, tout chargement MQL5, tout nouvel accès au coffre, toute transaction XM.
+- Toute divergence d'une valeur attendue se signale ; elle ne se corrige jamais pour passer un refus.
+
+## Mise à jour du 2026-12-18 à 21:10 UTC (`main` = `1ad1c4b`)
 
 Les n°119 à n°123 sont fusionnées ; aucune PR n'est ouverte au relevé de 20:55 UTC. Décisions du propriétaire du 18/12 à
 16:52 UTC et résultat de N2-e : voir `docs/PROGRESS.md`. Priorité : étape 0 sur A, constat, puis D11 et sa lecture en
