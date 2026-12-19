@@ -24,8 +24,10 @@ from tests.unit.test_risk_rules import event, status, tick
 from traderia.config.accounts import ExpectedAccounts
 from traderia.control.compliance.assemble import IntentHistory
 from traderia.control.compliance.ports import BudgetAvailability
+from traderia.control.exits import HeldExit, exits_due
 from traderia.control.risk.assemble import (
     CalendarReading,
+    ExitsDue,
     IntegrityReading,
     KillSwitchReading,
     MandateReading,
@@ -214,6 +216,7 @@ class World:
     account: dict[str, Any] = field(default_factory=dict)  # champs de l'instantané, positions comprises
     orders: tuple[RestingOrder, ...] = ()
     entries: list[SignedEntry] = field(default_factory=list)
+    exits: list[HeldExit] = field(default_factory=list)  # sorties décidées, finies ou non (173-Q3)
     over: dict[str, Any] = field(default_factory=dict)
     broken: set[str] = field(default_factory=set)
     slow: dict[str, float] = field(default_factory=dict)
@@ -300,6 +303,12 @@ class World:
         if "unsettled" in self.over:
             return None
         return unsettled_entries(self.entries, as_of=as_of, read_at=self.clock.now())
+
+    def exits_due(self, account_ref: str, *, as_of: datetime) -> ExitsDue | None:
+        self._called("exits_due", as_of)
+        if "exits_due" in self.over:
+            return None
+        return exits_due(self.exits, account_ref, as_of=as_of, read_at=self.clock.now())
 
     def verified_status(
         self, strategy_id: str, version: str, public_keys: Mapping[str, Ed25519PublicKey]

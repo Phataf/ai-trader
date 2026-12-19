@@ -86,6 +86,8 @@ from .runner import (
     open_run,
     primary_test_metrics,
     run_config,
+    server_day_measured,
+    server_day_record,
 )
 from .strategy import StrategyFactory
 from .witnesses import RandomWitness
@@ -165,6 +167,7 @@ class WalkForwardReport:
     windows: tuple[WalkForwardWindow, ...]
     walk_forward: WalkForwardResult[PositionObservation]
     execution_prudence: ExecutionPrudence
+    server_day_measured: bool
     evaluated: Mapping[tuple[Arm, RunScenario], int] = field(default_factory=dict)
     witness_seeds: tuple[int, ...] = ()  # version 2 : graines des témoins, dans leur ordre ; vide sinon
     calendar: TradingCalendar | None = None  # jours de trading de la région, lus dans les barres (H-VAL-01)
@@ -237,7 +240,7 @@ class _WindowEvaluator:
             raise BacktestError(f"fenêtre {window.index} sans barre")
         observations: list[PositionObservation] = []
         for arm, factory in self.arms():
-            series = build_series(bars, factory(seed).timeframes)
+            series = build_series(bars, factory(seed).timeframes, backtest.server_day)
             engine = BacktestEngine(series, backtest.instruments, execution_timeframe=backtest.execution_timeframe)
             for scenario in self.scenarios:
                 outcome = engine.run(
@@ -262,7 +265,7 @@ class _WindowEvaluator:
             return []
         backtest = self.request.backtest
         realistic = next(item for item in self.scenarios if item.name == "REALISTIC")
-        series = build_series(bars, factory(self.witness_seeds[0]).timeframes)
+        series = build_series(bars, factory(self.witness_seeds[0]).timeframes, backtest.server_day)
         engine = BacktestEngine(series, backtest.instruments, execution_timeframe=backtest.execution_timeframe)
         observations: list[PositionObservation] = []
         digests: list[str] = []
@@ -324,7 +327,7 @@ def run_walk_forward_experiment(
     }
     if seeds:
         config["witnesses"] = len(seeds)
-    opened = open_run(backtest, recorder=recorder, clock=clock, repository=repository, config=config)
+    opened = open_run(backtest, recorder=recorder, catalog=catalog, clock=clock, repository=repository, config=config)
     run = opened.run
     exposure = DataExposure(
         exposure_id=uuid7(),
@@ -375,6 +378,7 @@ def run_walk_forward_experiment(
         windows=windows,
         walk_forward=outcome,
         execution_prudence=execution_prudence(backtest),
+        server_day_measured=_measured_day(request),
         evaluated=dict(evaluator.evaluated),
         witness_seeds=seeds,
         calendar=calendar,
@@ -413,6 +417,10 @@ def rejection_report(report: WalkForwardReport, spec: ExperimentSpec, bound: Bou
         seed=spec.seed,
         witness_problem=reading.problem,
     )
+
+
+def _measured_day(request: WalkForwardRequest) -> bool:
+    return server_day_measured(request.backtest, *([request.baseline_factory] if request.baseline_factory else []))
 
 
 def _scheme_config(scheme: WalkForwardScheme) -> dict[str, JsonValue]:
@@ -505,6 +513,7 @@ def _result(
         "validation_config_version": bound.version,
         "validation_config_sha256": bound.sha256,
         "research_conclusion_only": True,
+        **server_day_record(request.backtest, measured=_measured_day(request)),
     }
     if evaluator.witness_seeds:
         means = witness_means(outcome, len(evaluator.witness_seeds))
@@ -550,6 +559,7 @@ def market_evidence(
     baseline = _mean(report.values("BASELINE", "REALISTIC"))
     return MarketEvidence(
         execution_prudence=report.execution_prudence,
+        server_day_measured=report.server_day_measured,
         stressed_means=stressed,
         strategy_mean=strategy,
         random_baseline_mean=baseline,

@@ -6,6 +6,9 @@
   toute la descendance, jamais une famille neuve par version.
 - **Date de création** : proche de l'heure d'enregistrement, comme le préenregistrement d'une expérience (migration
   0010). Une date antidatée choisirait, pour la famille, un budget de variantes plus ancien.
+- **Un signal, une famille** : une stratégie qui emploie le signal d'une stratégie enregistrée porte sa famille. Un
+  nouveau nom (version limite d'une stratégie au marché, par exemple) n'ouvre donc pas 24 essais de plus. La règle lit
+  les composants, sans rien demander à l'auteur ; la version du composant ne compte pas.
 - **Candidature** (``LAB_CANDIDATE``, statut du laboratoire, jamais une qualification) : chaque expérience citée
   porte sur cette stratégie et cette version, affirme sur les marchés (``MARKET``), n'utilise aucune donnée
   ``SIMULATED``, et a un résultat non invalidé ``SUPPORTED`` de prudence justifiée (``evidence_refusals``, règle de la
@@ -37,9 +40,26 @@ def date_refusals(spec: StrategySpec, now: datetime) -> list[str]:
     return [f"created_at {spec.created_at.isoformat()} éloigné de l'heure d'enregistrement {now.isoformat()}"]
 
 
+def signal_ids(spec: StrategySpec) -> frozenset[str]:
+    return frozenset(c.component_id for c in spec.components if c.role == "SIGNAL")
+
+
+def signal_refusals(spec: StrategySpec, existing: Iterable[StrategySpec]) -> list[str]:
+    known = {(signal, s.family) for s in existing for signal in signal_ids(spec) & signal_ids(s)}
+    shown = ", ".join(f"{signal} : {family}" for signal, family in sorted(known))
+    if len({family for _, family in known}) > 1:
+        return [f"signaux de plusieurs familles ({shown}) : composition refusée, aucune famille n'est choisie"]
+    return [
+        f"signal {signal} déjà employé dans la famille {family} : la stratégie la rejoint, {spec.family} refusée"
+        for signal, family in sorted(known)
+        if family != spec.family
+    ]
+
+
 def version_refusals(spec: StrategySpec, existing: Iterable[StrategySpec]) -> list[str]:
     """Raisons de refuser l'enregistrement de ``spec`` ; ``existing`` : versions déjà enregistrées (toutes stratégies
-    confondues ou celles de ``spec.strategy_id``)."""
+    confondues, ou celles de ``spec.strategy_id`` et celles qui partagent un de ses signaux)."""
+    existing = list(existing)
     same = [s for s in existing if s.strategy_id == spec.strategy_id]
     versions = {s.version for s in same}
     refusals: list[str] = []
@@ -55,7 +75,7 @@ def version_refusals(spec: StrategySpec, existing: Iterable[StrategySpec]) -> li
             f"famille {spec.family} différente de celle des versions enregistrées ({', '.join(sorted(families))}) : "
             "toute la descendance compte dans une seule famille d'essais"
         )
-    return refusals
+    return refusals + signal_refusals(spec, existing)
 
 
 def candidate_refusals(

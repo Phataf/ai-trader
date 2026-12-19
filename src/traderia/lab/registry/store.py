@@ -461,6 +461,20 @@ class PgLabRegistry:
         )
         return [StrategySpec.model_validate_json(row.payload) for row in rows]
 
+    def signal_strategies(self, signals: Iterable[str]) -> list[StrategySpec]:
+        """Versions de toute stratégie qui emploie un de ces signaux, quelle que soit la version du composant."""
+        wanted = sorted(signals)
+        if not wanted:
+            return []
+        rows = self._rows(
+            "SELECT s.payload FROM lab.strategies AS s WHERE EXISTS (SELECT 1 FROM "
+            "jsonb_array_elements(CAST(s.payload AS jsonb) -> 'components') AS c (item) "
+            "WHERE c.item ->> 'role' = 'SIGNAL' "
+            "AND c.item ->> 'component_id' = ANY(:signals)) ORDER BY s.recorded_at, s.strategy_id, s.version",
+            {"signals": wanted},
+        )
+        return [StrategySpec.model_validate_json(row.payload) for row in rows]
+
     def family_strategies(self, family: str) -> list[StrategySpec]:
         """Toutes les versions de la famille d'essais, retirées comprises, dans l'ordre d'enregistrement."""
         rows = self._rows(

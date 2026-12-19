@@ -1,5 +1,21 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-19, continuité à `89a0d04`
+
+- Documentation : état au 19/12 à 08:20 UTC (`main` = `89a0d04`, n°130 à n°133 fusionnées). Le contrôle des droits
+  de `tia_ui` au démarrage n'a été prouvé que par la CI. D'ici la correction du runbook, l'interface démarre depuis une
+  copie de `main` distincte de l'arbre de D11. Effets des n°132 et n°133 sur le laboratoire ; chantier 1 injoignable.
+  `docs/runbook/xm-facts.md` reçoit l'hypothèse H-XM-LIMIT-TICK, non vérifiée. Aucun code, aucun contrat, aucune
+  migration.
+
+## [Non publié] — 2026-12-19, continuité
+
+- Documentation : état au 19/12 à 04:30 UTC (`main` = `2a4bd0e`, n°124 à n°129 fusionnées), décisions du propriétaire
+  du 19/12 à 04:07 UTC (dossier AppData de N2-e propre à cette instance, accord de principe sur la fiche D11, option (a)
+  hors couverture à titre provisoire), priorités opérationnelles (première lecture du compte A, interface locale,
+  sauvegarde). `docs/runbook/xm-facts.md` précise que le nom du dossier AppData est propre à chaque installation.
+  Aucun code, aucun contrat, aucune migration.
+
 ## [Non publié] — 2026-12-18, continuité
 
 - Documentation : état au 18/12 à 21:10 UTC (`main` = `1ad1c4b`), décisions du propriétaire du 18/12 à 16:52 UTC,
@@ -36,6 +52,15 @@
   Schémas `ExperimentSpec` et `RandomWitnessDeclaration` exportés. R7 se lit sur le champ, sur la ligne de
   `failure_criteria` ou sur les deux concordantes ; la décision d'exploration consigne la forme lue. Le verrou des
   décisions scellées (`R7_UNSTRUCTURED`) reste en place. Aucune migration.
+- Levée du verrou R7 des décisions scellées (ADR 0047 § 5) : une finaliste n'entre dans la séance du segment scellé
+  que si sa décision d'exploration a jugé R7 sur la forme structurée du témoin (forme consignée
+  `witness_declaration` et relecture de la spécification d'exploration, toutes deux `random_witness`) ; sinon la
+  séance est refusée avant toute exposition, et le segment n'est pas consommé. Pour une finaliste admise, la décision
+  suit le verdict de la séance (`NOT_SUPPORTED` par R8 ou Holm, `INCONCLUSIVE` sous 30 trades) ; un verdict
+  `SUPPORTED` passe par les refus de marché. Limite nommée : aucune preuve de marché n'est encore définie pour le
+  segment scellé, donc aucune décision scellée n'est `SUPPORTED` (« preuves de marché absentes ») ; ces preuves
+  feront l'objet d'une demande distincte. Sans la forme admise, `decide(..., sealed=...)` garde le verrou
+  (`R7_UNSTRUCTURED`). Aucune décision consignée n'est réécrite ; aucun contrat, schéma ni migration.
 
 ## [Non publié] — 2026-12-15, prompt V21-r1
 

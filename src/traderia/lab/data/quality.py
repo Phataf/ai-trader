@@ -7,7 +7,7 @@ Les seuils sont des paramètres (``QualityThresholds``), enregistrés dans le ra
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Final
@@ -23,22 +23,32 @@ from traderia.storage.market import TIMEFRAMES
 
 from .mt5_csv import RowIssue
 
+CHECKER_VERSION: Final = "1.1.0"
+"""Version des règles et des seuils par défaut, écrite dans chaque rapport. 1.1.0 : fermetures hebdomadaires."""
 SATURDAY: Final = 5
 SUNDAY: Final = 6
 
 
 @dataclass(frozen=True, slots=True)
 class QualityThresholds:
+    """Changer un défaut demande une nouvelle ``CHECKER_VERSION`` : les jeux enregistrés sont alors à contrôler de
+    nouveau (``recheck_dataset``). **Changer ``max_invalid_rate`` ou ``coverage_tolerance_days`` coûte plus** : leurs
+    constats ne se recalculent pas sur les barres enregistrées, donc ``recheck_dataset`` refuse et tous les jeux
+    existants sont à importer de nouveau, depuis leur source."""
+
     max_invalid_rate: float = 0.001  # au-delà : erreur
     max_intraday_gap_minutes: int = 120  # trou hors fin de semaine : avertissement au-delà
     stale_run_bars: int = 30  # suite de barres figées (OHLC identiques au close précédent)
     outlier_robust_z: float = 15.0  # écart robuste (médiane, MAD) d'un rendement ou d'une amplitude
     spread_max_median_multiple: float = 10.0
     volume_max_median_multiple: float = 50.0
-    expect_weekend_closure: bool = True  # devises, métaux, indices ; faux pour les cryptomonnaies
+    expect_weekend_closure: bool = True  # devises, métaux, indices ; un rapport à faux ne sert aucune expérience
     weekly_open_hours_utc: tuple[int, int] = (20, 23)  # ouverture du dimanche attendue (17 h à New York)
     min_weekly_open_share: float = 0.8
     coverage_tolerance_days: int = 7
+    weekly_closure_tolerance_minutes: int = 60  # changement d'heure du serveur ou de la place de cotation
+    min_weekly_closures: int = 4  # en dessous, aucune fermeture habituelle n'est établie
+    min_usual_closure_share: float = 0.5  # la fermeture habituelle est celle de plus de cette part des semaines
 
     def as_dict(self) -> dict[str, JsonValue]:
         data: dict[str, JsonValue] = asdict(self)
@@ -47,6 +57,13 @@ class QualityThresholds:
 
 
 DEFAULT_THRESHOLDS: Final = QualityThresholds()
+
+
+def changed_thresholds(recorded: Mapping[str, JsonValue]) -> list[str]:
+    """Seuils d'un rapport qui diffèrent des seuils par défaut, manquants et inconnus compris."""
+    current = DEFAULT_THRESHOLDS.as_dict()
+    names = sorted(current.keys() | recorded.keys())
+    return [n for n in names if n not in recorded or n not in current or recorded[n] != current[n]]
 
 
 def _utc(seconds: int) -> datetime:
@@ -284,6 +301,7 @@ def _gaps_and_sessions(cols: _Columns, step: int, symbol: str, th: QualityThresh
                 times=start[long_gap],
             )
         )
+    findings += _weekly_closures(start[weekend & gap] + step, end[weekend & gap], step, symbol, th)
     if th.expect_weekend_closure and weekend.any():
         opens = end[weekend & gap]
         hours = (opens % 86400) // 3600
@@ -303,6 +321,58 @@ def _gaps_and_sessions(cols: _Columns, step: int, symbol: str, th: QualityThresh
                     times=opens[~expected],
                 )
             )
+    return findings
+
+
+def _hours(seconds: int) -> str:
+    hours, minutes = divmod(seconds // 60, 60)
+    return f"{hours} h {minutes:02d}" if minutes else f"{hours} h"
+
+
+def _weekly_closures(
+    closed: npt.NDArray[np.int64], opened: npt.NDArray[np.int64], step: int, symbol: str, th: QualityThresholds
+) -> list[QualityFinding]:
+    """Fermetures hebdomadaires (clôture de la dernière barre, ouverture de la suivante) qui s'écartent de la fermeture
+    habituelle **du jeu lui-même** : une panne collée au week-end l'allonge. Un jour férié aussi : le constat donne les
+    dates, il n'explique rien. Sans fermeture habituelle établie, le rapport le dit."""
+    if not closed.size:
+        return []
+    lengths = opened - closed
+    tolerance = th.weekly_closure_tolerance_minutes * 60
+    near = {int(v): int((np.abs(lengths - v) <= tolerance).sum()) for v in np.unique(lengths)}
+    usual = max(near, key=lambda v: (near[v], int((lengths == v).sum()), -v))
+    few = closed.size < th.min_weekly_closures
+    if few or near[usual] <= closed.size * th.min_usual_closure_share:
+        reason = (
+            f"moins de {th.min_weekly_closures} fermetures"
+            if few
+            else f"au plus {near[usual]} fermetures sur {closed.size} de même durée"
+        )
+        return [
+            _finding(
+                "GAP",
+                "INFO" if few else "WARNING",
+                int(closed.size),
+                f"fermeture hebdomadaire habituelle non établie ({reason}) : une panne collée à un week-end ne se voit "
+                f"pas ; durées de {_hours(int(lengths.min()))} à {_hours(int(lengths.max()))}",
+                symbol=symbol,
+                times=np.concatenate([closed, opened]),
+            )
+        ]
+    findings = []
+    for index in np.flatnonzero(np.abs(lengths - usual) > tolerance):
+        length = int(lengths[index])
+        findings.append(
+            _finding(
+                "GAP",
+                "WARNING",
+                max(1, abs(length - usual) // step),
+                f"fermeture hebdomadaire de {_hours(length)}, plus {'longue' if length > usual else 'courte'} que "
+                f"l'habituelle ({_hours(usual)}) : panne, jour férié ou horaire changé",
+                symbol=symbol,
+                times=np.array([closed[index], opened[index]], dtype=np.int64),
+            )
+        )
     return findings
 
 

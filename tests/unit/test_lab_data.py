@@ -16,6 +16,8 @@ from traderia.core.contracts import Bar, DataOrigin
 from traderia.core.contracts.lab import DatasetLicence, QualityFinding
 from traderia.core.ports import FixedClock
 from traderia.lab.data import (
+    CHECKER_VERSION,
+    DEFAULT_THRESHOLDS,
     CsvFormatError,
     CsvSource,
     DatasetCatalog,
@@ -300,7 +302,8 @@ def test_intraday_gaps_are_reported_and_weekend_closure_is_not() -> None:
     assert {("GAP", "INFO"), ("GAP", "WARNING")} <= run(bars)
     friday = datetime(2025, 1, 10, 20, 0, tzinfo=UTC)
     sunday = datetime(2025, 1, 12, 22, 0, tzinfo=UTC)
-    assert run(series(friday, 60) + series(sunday, 60)) == set()
+    (note,) = check_bars(series(friday, 60) + series(sunday, 60), symbol="EURUSD", timeframe="M1")
+    assert (note.check, note.severity) == ("GAP", "INFO") and "non établie" in note.detail  # un seul week-end
 
 
 def test_weekend_bars_misalignment_and_disorder() -> None:
@@ -314,6 +317,94 @@ def test_weekend_bars_misalignment_and_disorder() -> None:
     disordered = series(MONDAY, 10)
     disordered[3], disordered[4] = disordered[4], disordered[3]
     assert ("NON_MONOTONIC", "WARNING") in run(disordered)
+
+
+# --- fermetures hebdomadaires -----------------------------------------------------------------------------------------
+
+HOUR = timedelta(hours=1)
+WEEK = timedelta(weeks=1)
+OPEN = datetime(2025, 1, 5, 22, 0, tzinfo=UTC)  # dimanche ; la semaine de marché dure 120 heures, la fermeture 48
+
+
+def weeks(lost: dict[int, tuple[int, int]], count: int = 8) -> list[Bar]:
+    """``count`` semaines de barres horaires ; ``lost[i] = (début, fin)`` : heures perdues à ces deux bords."""
+    found = []
+    for week in range(count):
+        first, last = lost.get(week, (0, 0))
+        for hour in range(first, 120 - last):
+            moment = OPEN + WEEK * week + HOUR * hour
+            found.append(bar(moment, f"{100 + (hour % 7) * 0.01:.2f}", timeframe="H1"))
+    return found
+
+
+def closures(bars: list[Bar], **options: Any) -> list[QualityFinding]:
+    """Constats de fermeture hebdomadaire, reconnus à leur texte."""
+    found = check_bars(bars, symbol="EURUSD", timeframe="H1", **options)
+    return [f for f in found if f.check == "GAP" and "hebdomadaire" in f.detail]
+
+
+def test_identical_weekly_closures_leave_no_finding() -> None:
+    assert check_bars(weeks({}), symbol="EURUSD", timeframe="H1") == []
+
+
+@pytest.mark.parametrize(
+    ("lost", "missing", "closed_at", "reopened_at"),
+    [
+        ({3: (0, 24)}, 24, OPEN + WEEK * 3 + HOUR * 96, OPEN + WEEK * 4),  # vendredi
+        ({3: (0, 48)}, 48, OPEN + WEEK * 3 + HOUR * 72, OPEN + WEEK * 4),  # jeudi et vendredi
+        ({3: (26, 0)}, 26, OPEN + WEEK * 2 + HOUR * 120, OPEN + WEEK * 3 + HOUR * 26),  # dimanche soir et lundi
+        ({3: (120, 0)}, 168, OPEN + WEEK * 2 + HOUR * 120, OPEN + WEEK * 4),  # semaine entière, fermeture comprise
+    ],
+)
+def test_an_outage_beside_a_weekend_is_reported_with_its_dates(
+    lost: dict[int, tuple[int, int]], missing: int, closed_at: datetime, reopened_at: datetime
+) -> None:
+    (finding,) = closures(weeks(lost))
+    assert (finding.severity, finding.count) == ("WARNING", missing)
+    assert (finding.first_at, finding.last_at) == (closed_at, reopened_at)
+    assert "48 h" in finding.detail
+
+
+@pytest.mark.parametrize(("hours", "reported"), [(1, False), (2, True)])
+def test_a_clock_change_hour_is_admitted(hours: int, reported: bool) -> None:
+    for lost in ({3: (hours, 0)}, {3: (0, hours)}):
+        assert bool(closures(weeks(lost))) is reported
+
+
+def test_a_shorter_closure_is_reported_too() -> None:
+    """Si la plupart des vendredis manquent, l'habitude est fausse : les bonnes semaines le montrent."""
+    bars = weeks(dict.fromkeys((0, 1, 2, 4, 5, 6), (0, 24)))
+    (finding,) = closures(bars)
+    assert finding.severity == "WARNING" and "plus courte" in finding.detail
+    assert (finding.first_at, finding.last_at) == (OPEN + WEEK * 3 + HOUR * 120, OPEN + WEEK * 4)
+
+
+@pytest.mark.parametrize("count", [2, 3, 4])
+def test_too_few_weekends_cannot_set_the_usual_closure(count: int) -> None:
+    (finding,) = closures(weeks({0: (0, 24)}, count))
+    assert (finding.severity, finding.count) == ("INFO", count - 1)
+    assert "non établie" in finding.detail
+    assert (finding.first_at, finding.last_at) == (OPEN + HOUR * 96, OPEN + WEEK * (count - 1))
+
+
+def test_without_a_majority_the_usual_closure_is_not_established() -> None:
+    """Sept fermetures, trois normales et quatre pannes différentes : rien n'est « habituel », et le rapport le dit."""
+    (finding,) = closures(weeks({0: (0, 10), 1: (0, 20), 2: (0, 30), 3: (0, 40)}))
+    assert (finding.severity, finding.count) == ("WARNING", 7)
+    assert "non établie" in finding.detail
+
+
+def test_closures_are_not_judged_without_an_expected_weekend() -> None:
+    assert closures(weeks({3: (0, 24)}), thresholds=QualityThresholds(expect_weekend_closure=False)) == []
+
+
+def test_a_single_session_has_no_closure_to_judge() -> None:
+    assert closures(weeks({}, 1)) == []
+
+
+def test_the_report_names_the_version_of_the_checker() -> None:
+    assert CHECKER_VERSION == "1.1.0"
+    assert DEFAULT_THRESHOLDS.as_dict()["weekly_closure_tolerance_minutes"] == 60
 
 
 def test_price_anomalies() -> None:

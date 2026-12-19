@@ -41,7 +41,9 @@ Convention horaire déclarée (`TimeBasis`) : `UTC`, ou heure d'un serveur calé
 | `NON_MONOTONIC` | Avertissement | Horodatages qui reculent dans le fichier |
 | `MISALIGNED` | Erreur | Ouverture non alignée sur l'unité de temps |
 | `GAP` | Information (barres manquantes) ; avertissement au-delà de 120 min | Hors fermeture de fin de semaine |
-| `OUT_OF_SESSION` | Avertissement | Barres un samedi UTC (désactivable pour les cryptomonnaies) |
+| `GAP`, fermeture hebdomadaire | Avertissement, un constat daté par fermeture | Écart de plus d'une heure avec la fermeture habituelle du jeu (contrôle `1.1.0`) |
+| `GAP`, habitude non établie | Information sous 4 fermetures ; avertissement sans majorité | Une panne collée à un week-end ne se voit alors pas, et le rapport le dit |
+| `OUT_OF_SESSION` | Avertissement | Barres un samedi UTC |
 | `TIMEZONE` | Avertissement | Moins de 80 % des ouvertures hebdomadaires le dimanche entre 20 h et 23 h UTC |
 | `OUTLIER` | Avertissement | Variation ou amplitude au-delà de 15 écarts robustes |
 | `STALE` | Avertissement | Au moins 30 barres figées consécutives |
@@ -49,8 +51,41 @@ Convention horaire déclarée (`TimeBasis`) : `UTC`, ou heure d'un serveur calé
 | `VOLUME_ANOMALY` | Information | Volume nul, absent ou au-delà de 50 fois la médiane |
 | `COVERAGE` | Avertissement ; erreur sans aucune barre | Période attendue non couverte à 7 jours près |
 
+La fermeture habituelle est la durée, à une heure près, de plus de la moitié des fermetures hebdomadaires du jeu. Le
+constat donne les dates ; il ne distingue pas une panne d'un jour férié. Limites :
+
+- une panne identique **toutes** les semaines passe pour l'habitude : le jeu seul ne peut pas la montrer. Si quelques
+  semaines sont bonnes, elles apparaissent « plus courtes » ;
+- une panne d'une heure au plus, collée au week-end, se confond avec un changement d'heure ;
+- un jeu contrôlé avant la version `1.1.0` garde son ancien rapport : il est refusé tant qu'il n'est
+  pas contrôlé de nouveau (`recheck_dataset`).
+
 Verdict : `FAIL` dès une erreur, `WARN` dès un avertissement. Un jeu `FAIL` est enregistré (le constat est une
-connaissance) mais ne pourra pas servir une expérience (règle du registre, jalon 2.2).
+connaissance) mais ne sert aucune expérience : `open_run`, passage commun du backtest et du walk-forward (témoin
+aléatoire compris), refuse avant tout effet (`DatasetQualityError`) un rapport absent, illisible, d'un autre contenu,
+d'une autre version du contrôle, établi avec d'autres seuils que ceux par défaut ou `FAIL`. `WARN` passe. Limite : le
+rapport est un fichier du catalogue, sans sceau ; une modification à la main qui reste cohérente n'est pas détectée.
+
+Aucune exception pour un marché coté en continu (`expect_weekend_closure` à faux) : rien de ce qui est préenregistré
+avec une expérience ne déclare un tel instrument, et le projet n'en utilise aucun. L'admettre demandera cette
+déclaration d'abord.
+
+### Refaire un contrôle (`recheck_dataset`)
+
+Quand la version ou les seuils du contrôle changent, `recheck_dataset(catalog, dataset_id, version, clock=...)` contrôle
+de nouveau les barres enregistrées, toujours avec les seuils par défaut actuels. Il écrit, une seule fois,
+`quality-<version du contrôle>.json`. Le jeu, son empreinte et les anciens rapports ne changent pas.
+
+- **Constats repris** : l'import a retiré les lignes refusées et les doublons, et trié les barres. `INVALID_ROW`,
+  `DUPLICATE`, `NON_MONOTONIC`, `COVERAGE` et l'absence d'une colonne sont donc repris de tous les anciens rapports,
+  gravité comprise, avec l'identifiant du rapport d'origine. Tout constat qui n'est pas recalculé est repris.
+- **Refus, sans rien écrire** : contrôle déjà à jour ; empreinte différente ; ancien rapport absent, illisible ou d'un
+  autre contenu ; nom de constat absent du contrat ; ancien rapport établi avec un autre `max_invalid_rate` ou
+  `coverage_tolerance_days`, car la gravité des constats repris en dépend. Il faut alors une nouvelle version du jeu,
+  depuis sa source.
+- Le rapport refait fait foi : s'il est illisible, d'un autre contenu ou `FAIL`, l'expérience est refusée, sans retour
+  à `quality.json`.
+- Fichiers seulement : rien n'est écrit dans une base.
 
 ## 4. Générateur simulé (`generate_simulated`)
 

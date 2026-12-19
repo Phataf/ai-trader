@@ -6,9 +6,10 @@
  * - Expériences, stratégies et connaissances : aucune source opérationnelle, dit explicitement.
  */
 import { FlaskConical } from "lucide-react";
-import type { SimulationsResponse } from "@/api/generated";
+import type { SimulatedSessionView, SimulationsResponse } from "@/api/generated";
 import { useApiSimulations } from "@/api/hooks";
 import { AvailabilityTag } from "@/components/Badges";
+import { Time } from "@/components/Figures";
 import { EmptyState, PageHeader, Panel } from "@/components/Panel";
 import { useI18n } from "@/i18n";
 import { formatAmount } from "@/lib/decimal";
@@ -18,6 +19,25 @@ import s from "./screens.module.css";
 function R({ value, signed = false }: { value: string; signed?: boolean }) {
   const { locale } = useI18n();
   return <span className="num">{formatAmount(value, { digits: 2, signed, locale })} R</span>;
+}
+
+/**
+ * The only date a simulated session carries: its latest close, in UTC, a simulated time and never the report's
+ * freshness. Without a closed trade, says so; never a date taken from the file or the reading.
+ */
+function LastClose({ session }: { session: SimulatedSessionView }) {
+  const { m } = useI18n();
+  const last = session.trades.reduce<string | null>(
+    (latest, trade) =>
+      latest === null || Date.parse(trade.closed_at) > Date.parse(latest) ? trade.closed_at : latest,
+    null,
+  );
+  if (last === null) return <span className="faint">{m.simulations.noClose}</span>;
+  return (
+    <>
+      <Time at={last} /> {m.common.utc}
+    </>
+  );
 }
 
 function SessionsTable({ data }: { data: SimulationsResponse }) {
@@ -35,6 +55,7 @@ function SessionsTable({ data }: { data: SimulationsResponse }) {
           <th scope="col">{t.trades}</th>
           <th scope="col">{t.totalR}</th>
           <th scope="col">{t.drawdownR}</th>
+          <th scope="col">{t.lastClose}</th>
         </tr>
       </thead>
       <tbody>
@@ -52,6 +73,9 @@ function SessionsTable({ data }: { data: SimulationsResponse }) {
             </td>
             <td>
               <R value={session.max_drawdown_r} />
+            </td>
+            <td>
+              <LastClose session={session} />
             </td>
           </tr>
         ))}
@@ -115,7 +139,12 @@ export function LabOperational() {
                   ) : empty ? (
                     <EmptyState title={t.none} />
                   ) : null}
-                  {data.sessions.length > 0 ? <SessionsTable data={data} /> : null}
+                  {data.sessions.length > 0 ? (
+                    <>
+                      <SessionsTable data={data} />
+                      <p className={s.note}>{t.freshnessUnknown}</p>
+                    </>
+                  ) : null}
                   {data.refused.length > 0 ? (
                     <>
                       <h3 className={s.sectionTitle}>{t.refused}</h3>
@@ -137,6 +166,7 @@ export function LabOperational() {
         <div className={s.span12}>
           <Panel title={t.rest} id="lab-rest">
             <p className={s.note}>{m.common.noOperationalSource}</p>
+            <p className={s.note}>{m.common.noXmData}</p>
           </Panel>
         </div>
       </div>

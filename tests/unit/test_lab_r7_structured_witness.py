@@ -7,9 +7,10 @@ Règles du § 5 de l'ADR :
 - les deux : elles doivent donner la même configuration du témoin, sinon R7 rejette ;
 - aucune : R7 rejette (« paramètres du témoin absents »).
 
-La décision d'exploration consigne la forme lue (``witness_declaration``). Le verrou des décisions scellées
-(``R7_UNSTRUCTURED``) reste en place : il ne se lève qu'avec l'adoption de l'ADR 0047 et la garde contre la
-réutilisation d'un lot d'exposition, toutes deux sur ``main``.
+La décision d'exploration consigne la forme lue (``witness_declaration``). Sans la forme admise
+(``witness_form``), le verrou des décisions scellées (``R7_UNSTRUCTURED``) reste en place, même pour une
+confirmation qui porte le champ structuré ; la levée, pour une finaliste admise, est prouvée par
+``test_lab_r7_lift.py``.
 """
 
 from __future__ import annotations
