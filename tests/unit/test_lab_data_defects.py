@@ -1,18 +1,32 @@
 """Défauts de données ouverts (``open_defects``) : constats d'un rapport de qualité que rien n'explique encore. Barres
-fictives ; aucun calendrier ni horaire n'est celui de XM."""
+fictives ; aucun calendrier ni horaire n'est celui de XM.
+
+Lecture de ``data_quality_resolved`` : seule la valeur ``true`` vaut une résolution ; une clé absente, nulle ou d'un
+autre type interdit toute conclusion ``MARKET`` (une valeur inconnue n'est jamais favorable)."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from typing import Any
 
 import pytest
 
+from tests.contract.test_lab_contracts import result_data
 from tests.lab_backtest_support import CLOCK_START, MONDAY, bar
 from traderia.core.contracts import DataOrigin
-from traderia.core.contracts.lab import DataQualityReport, QualityFinding, quality_verdict
+from traderia.core.contracts.lab import DataQualityReport, ExperimentResult, QualityFinding, quality_verdict
 from traderia.core.ids import uuid7
 from traderia.lab.data import CHECKER_VERSION, DEFAULT_THRESHOLDS, check_bars, open_defects
+from traderia.lab.registry.conclusions import (
+    conclusion_refusals,
+    evidence_refusals,
+    has_evidence_prudence,
+    has_open_data_defect,
+)
+
+ABSENT = "<absente>"
+"""Sentinelle : la clé n'est pas écrite."""
 
 H1 = timedelta(hours=1)
 OPENING = MONDAY - 3 * H1  # dimanche 21 h UTC
@@ -94,3 +108,36 @@ def test_a_short_interruption_is_an_information_and_stays_closed() -> None:
 def test_any_warning_or_error_is_open(check: str, severity: str, is_defect: bool) -> None:
     finding = QualityFinding.model_validate({"check": check, "severity": severity, "count": 1, "detail": "fictif"})
     assert open_defects(report_of([finding])) == ((finding,) if is_defect else ())
+
+
+def concluding(resolved: Any, decision: str = "SUPPORTED") -> ExperimentResult:
+    """Résultat ``MARKET`` qui conclut, de prudence justifiée et au jour du serveur mesuré ; seule la clé varie."""
+    metrics: dict[str, Any] = {
+        "mean-r": 0.1,
+        "execution_prudence": "VERIFIED",
+        "execution_costs": "PARTIALLY_DECLARED",
+        "server_day_measured": True,
+    }
+    if resolved != ABSENT:
+        metrics["data_quality_resolved"] = resolved
+    return ExperimentResult.model_validate(result_data(decision=decision, metrics=metrics))
+
+
+@pytest.mark.parametrize("resolved", [ABSENT, None, False, "true", 1])
+def test_an_unknown_data_quality_is_never_a_resolution(resolved: Any) -> None:
+    for decision in ("SUPPORTED", "NOT_SUPPORTED"):
+        unknown = concluding(resolved, decision)
+        assert unknown.claim == "MARKET"
+        assert has_open_data_defect(unknown)
+        assert not has_evidence_prudence(unknown)
+        assert any("défaut de données" in reason for reason in conclusion_refusals(unknown))
+    supported = concluding(resolved)
+    assert evidence_refusals([supported.experiment_id], [supported])
+
+
+def test_only_an_explicit_true_is_a_resolved_data_quality() -> None:
+    resolved = concluding(True)
+    assert not has_open_data_defect(resolved)
+    assert has_evidence_prudence(resolved)
+    assert conclusion_refusals(resolved) == []
+    assert evidence_refusals([resolved.experiment_id], [resolved]) == []

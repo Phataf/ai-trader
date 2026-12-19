@@ -88,6 +88,7 @@ OBSERVED: dict[str, Any] = {
     "execution_prudence": "NOT_APPLICABLE",
     "execution_costs": "MEASURED",
     "server_day_measured": True,
+    "data_quality_resolved": True,
 }
 """Exécution prospective : coûts observés, aucune valeur déclarée (couple justifié ``has_evidence_prudence``)."""
 LABEL: dict[str, Any] = {"evidence_basis": "PROSPECTIVE_XM", "research_conclusion_only": False}
