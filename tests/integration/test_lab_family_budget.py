@@ -23,7 +23,7 @@ import pytest
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import DBAPIError
 
-from tests.contract.test_lab_contracts import spec_data, strategy_data
+from tests.contract.test_lab_contracts import COMPONENTS, spec_data, strategy_data
 from tests.integration.test_lab_registry_rules import Lab
 from tests.integration.test_lab_validation_rules import grantees, in_thread
 from tests.pg_support import PgTestDatabase
@@ -387,6 +387,9 @@ def test_python_and_the_database_count_the_same_variants(db: PgTestDatabase, lab
     clock = SystemClock()
     library = StrategyLibrary(world.registry, clock, {}, load_variant_budgets())
     family, strategy_id = new_name(), new_name("strat")
+    # Son propre signal : les lignes brutes du module portent « opening-range » dans bien des familles, et la
+    # bibliothèque refuse toute composition sur un signal déjà réparti entre plusieurs familles.
+    signal = {**COMPONENTS[0], "component_id": f"signal-{family}"}
 
     def spec(version: str) -> StrategySpec:
         return StrategySpec.model_validate(
@@ -394,6 +397,7 @@ def test_python_and_the_database_count_the_same_variants(db: PgTestDatabase, lab
                 strategy_id=strategy_id,
                 version=version,
                 family=family,
+                components=(signal, *COMPONENTS[1:]),
                 parent_version=None if version == "1.0.0" else "1.0.0",  # règle de la bibliothèque
                 created_at=clock.now(),
             )

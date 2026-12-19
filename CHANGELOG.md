@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-19, continuité
+
+- Documentation : état au 19/12 à 04:30 UTC (`main` = `2a4bd0e`, n°124 à n°129 fusionnées), décisions du propriétaire
+  du 19/12 à 04:07 UTC (dossier AppData de N2-e propre à cette instance, accord de principe sur la fiche D11, option (a)
+  hors couverture à titre provisoire), priorités opérationnelles (première lecture du compte A, interface locale,
+  sauvegarde). `docs/runbook/xm-facts.md` précise que le nom du dossier AppData est propre à chaque installation.
+  Aucun code, aucun contrat, aucune migration.
+
 ## [Non publié] — 2026-12-18, continuité
 
 - Documentation : état au 18/12 à 21:10 UTC (`main` = `1ad1c4b`), décisions du propriétaire du 18/12 à 16:52 UTC,

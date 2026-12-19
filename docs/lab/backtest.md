@@ -71,7 +71,13 @@ L'ordre des prix dans une barre est inconnu (H-BT-05). Les règles choisissent t
 - Un ordre en attente exécuté dans une barre peut y être stoppé, jamais y atteindre son objectif. Un ordre au marché,
   exécuté à l'ouverture, peut atteindre les deux (le stop d'abord).
 - Écart d'ouverture au-delà du stop : exécution à l'ouverture, moins le glissement.
-- Ordres limite et objectifs au prix demandé, sans amélioration.
+- Ordre limite : exécuté seulement si le cours le **dépasse** d'au moins un pas de cotation, spread compris
+  (H-XM-LIMIT-TICK). Un ordre seulement touché reste en attente : d'autres étaient peut-être servis avant lui. Un pas
+  est un minimum prudent, pas une mesure. Avant le 2026-12-14, un simple contact suffisait : aucun résultat persistant
+  n'en dépend. La règle est écrite dans chaque résultat concerné (`limit_orders`). Le numéro du moteur ne change pas
+  ici, car `1.1.0` et `1.2.0` sont déjà attribués au jour du serveur et les stratégies au marché se rejouent à
+  l'identique.
+- Ordres limite et objectifs au prix demandé, sans amélioration. Un objectif s'exécute dès qu'il est touché.
 - Ordres au marché, ordres stop et stops serveur avec glissement défavorable.
 - Prix d'exécution non arrondis au tick.
 - Ordres en attente : refusés s'ils sont du mauvais côté du marché ou plus proches que la distance minimale. Placés à
@@ -187,6 +193,11 @@ SIMULATED_BACKTEST`). Le résultat sépare ce qui vient du moteur, ce qui est d�
     période où la liquidité réelle est la plus incertaine ;
   - `liquidity_capped_fills` : exécution partielle due à la liquidité déclarée ou mesurée.
 
+- `metrics["limit_orders"]` (dans chaque scénario, **seulement** si la stratégie a placé un ordre limite) : règle
+  d'exécution, part exécutée (`fill_rate`), ordres placés, exécutés, refusés à l'exécution, manqués, et parmi ces
+  derniers ceux que le cours a touchés sans les dépasser. Un résultat ne se lit jamais sans cette part : les seuls
+  ordres exécutés ne représentent pas tous les signaux.
+
 Ces compteurs disent **où** le résultat dépend des hypothèses : un résultat dont les gains viennent des exécutions
 après un trou ou des exécutions partielles est fragile tant que ces conditions ne sont pas mesurées chez XM. Aucune
 période de « liquidité faible » n'est inventée : le moteur ne la connaît que par les trous des données et par la
@@ -210,6 +221,7 @@ caractéristique d'un type de compte n'est supposée.
 | H-BT-05 | Ordre des prix dans une barre inconnu : règles prudentes du § 4 | stops, objectifs, ordres en attente |
 | H-BT-06 | Unités agrégées alignées sur l'époque UTC, journée de 0 h à 24 h UTC (le jour du serveur XM peut différer) | barres des unités plus longues |
 | H-BT-07 | La dernière mesure XM_DEMO des coûts, ou la déclaration vérifiable de son absence, est fournie par l'appelant (`xm_measurements`, `xm_measurement_absences`) ; le silence est refusé. Le laboratoire n'a pas encore de lecteur des mesures du chantier 1 (port `MeasuredCostsReadPort` prévu). Leurs empreintes entrent dans la configuration de reproductibilité | prudence des hypothèses d'exécution ; résultat `UNVERIFIED` exploratoire |
+| H-XM-LIMIT-TICK | Un ordre limite dépassé d'un pas de cotation est exécuté en entier | part exécutée des ordres limite ; à mesurer en démo |
 
 Elles valent pour les tests techniques. Les réponses XM (spread par barre, jour du serveur, passage de jour) iront
 dans `docs/runbook/xm-facts.md` quand le chantier 1 les mesurera.

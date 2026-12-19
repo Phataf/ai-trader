@@ -19,6 +19,7 @@ from .composition import DeterministicStrategy, MarketReader, Proposal, Strategy
 
 MEAN_REVERSION: Final = StrategyDefinition(
     strategy_id="mean-reversion",
+    family="mean-reversion",
     description="Entrée contre un écart extrême à la moyenne des barres précédentes, objectif à cette moyenne.",
     component_ids=("deviation-extension", "single-market-entry", "deviation-stop", "mean-target"),
     parameter_space=(

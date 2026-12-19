@@ -91,3 +91,4 @@ class RunOutcome:
     last_decision_at: datetime | None = None
     counts: dict[str, int] = field(default_factory=dict)
     execution_counts: dict[str, int] = field(default_factory=dict)  # hypothèses du moteur, jamais XM
+    limit_counts: dict[str, int] = field(default_factory=dict)  # sort des ordres limite ; vide s'il n'y en a pas
