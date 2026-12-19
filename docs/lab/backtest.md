@@ -230,8 +230,9 @@ dans `docs/runbook/xm-facts.md` quand le chantier 1 les mesurera.
 
 `BacktestRequest.server_day` fixe le début des barres `D1` agrégées. `M15` et `H1` n'en dépendent pas.
 
-- **Défaut `utc-midnight`** : le comportement d'origine. Rien de nouveau n'est écrit dans ses résultats, version du
-  moteur `1.0.0` comprise : les anciens résultats se rejouent à l'identique (`tests/unit/test_lab_server_day.py`).
+- **Défaut `utc-midnight`** : le comportement d'origine. Seule la clé `server_day_measured` s'ajoute à ses indicateurs
+  (règle ci-dessous) ; la version du moteur reste `1.0.0` et tout le reste se rejoue à l'identique
+  (`tests/unit/test_lab_server_day.py`).
 - **Autre jour** : identifiant, version, source de prix, débuts de journée avec leurs changements d'heure, nature
   (`DECLARED_ASSUMPTION` ou `XM_MEASURED`) et référence. `cost_assumptions_text(paramètres, jour)` l'ajoute au texte
   préenregistré, que le moteur relit strictement. Chaque résultat, interrompu ou walk-forward compris, porte la version
