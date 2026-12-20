@@ -7,7 +7,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +18,8 @@ from traderia.core.contracts import DataOrigin
 from traderia.core.contracts.lab import DatasetLicence
 from traderia.core.ports import FixedClock
 from traderia.lab.data import DatasetCatalog, IntegrityError, LabDataError, TimeBasis
-from traderia.lab.data.external import MANIFEST_NAME, import_histo_xm
+from traderia.lab.data.external import MANIFEST_NAME, histo_xm, import_histo_xm
+from traderia.lab.data.external.h1 import GapWeek, H1Result
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 SERVER = TimeBasis("SERVER_NY_OFFSET", 7)
@@ -401,3 +402,26 @@ def test_the_market_store_only_returns_bars_beside_the_server_times(tmp_path: Pa
     bars = store.as_of("bars", NOW, origins=[DataOrigin.SIMULATED], symbol="EURUSD")
     assert bars.num_rows == 40
     assert "server_time_raw" not in bars.column_names
+
+
+NOTES_LIMIT = 4000  # LongText du contrat DatasetDescriptor
+
+
+def test_the_notes_of_a_proved_import_stay_under_the_limit(tmp_path: Path) -> None:
+    """Cas le plus long des fixtures : XM_DEMO prouvé, toutes ses notes (base, D12, preuve H1, heures brutes)."""
+    directory = write_histo(tmp_path / "histo", week_lines(*YEAR_2024), **XM_DEMO_LABELS)
+    descriptor, _ = import_sample(DatasetCatalog(tmp_path / "catalog"), directory, title="Barres M15 fictives")
+    assert H1_PREFIX in descriptor.notes and SERVER_TIMES in descriptor.notes
+    assert len(descriptor.notes) <= NOTES_LIMIT - 2500  # marge : environ 110 caractères par année prouvée
+
+
+def test_notes_over_the_limit_give_a_typed_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Un historique assez long pour dépasser la limite est refusé par une erreur typée qui le dit, jamais par une
+    ``ValidationError`` ; rien n'est enregistré."""
+    weeks = tuple(GapWeek(date(1900 + year, 3, 10), "SPRING") for year in range(200))
+    long_proof = H1Result(faults=(), concordant=weeks, open_checked_weeks=9999)
+    monkeypatch.setattr(histo_xm, "prove", lambda times: long_proof)
+    directory = write_histo(tmp_path / "histo", week_lines(*YEAR_2024), **XM_DEMO_LABELS)
+    with pytest.raises(LabDataError, match=r"notes du descripteur trop longues : \d+ caractères, 4000 au plus"):
+        import_sample(DatasetCatalog(tmp_path / "catalog"), directory, title="Barres M15 fictives")
+    assert not (tmp_path / "catalog" / "histo-test-m15").exists()
