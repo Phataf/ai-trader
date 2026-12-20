@@ -3,7 +3,7 @@
 # RIEN NE LANCE CE SCRIPT SANS LA DÉCISION ÉCRITE DU PROPRIÉTAIRE. Mode d'emploi : docs/runbook/observation-periodique.md.
 # Il ne lit ni mot de passe, ni coffre, ni fichier de comptes : il passe les chemins au lanceur relu, qui seul les lit.
 #
-# Commande unique et conforme (console PowerShell élevée, depuis la racine du dépôt) :
+# Commande unique et conforme (console Windows PowerShell 5.1 ordinaire, non élevée, depuis la racine du dépôt) :
 #   powershell.exe -NoProfile -File .\ops\windows\observation-loop.ps1 -Dossier 'D:\Observation' `
 #       -Accounts 'config\demo\accounts.yaml' -Compliance 'config\compliance.yaml' [-PeriodeMinutes 30]
 #
