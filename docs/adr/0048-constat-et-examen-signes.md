@@ -1,7 +1,8 @@
 # ADR 0048 — Constat et examen signés par le propriétaire : une déclaration, jamais une preuve du courtier
 
-Statut : **proposée**, version 1.3, 2026-12-18 (chantier 1). Documentation seule : la fusion par le propriétaire vaut
-adoption. Numéro attribué par la coordination le 2026-12-18 à 13:17Z. La v1.1 a changé la règle de délai (§ 1,
+Statut : **acceptée** le 2026-12-19, à la fusion de la n°137 par le propriétaire ; version 1.3, proposée le 2026-12-18
+(chantier 1), documentation seule : la fusion valait adoption. Numéro attribué par la coordination le 2026-12-18 à
+13:17Z. La v1.1 a changé la règle de délai (§ 1,
 « Délai ») et ajouté ses tests. La v1.2 porte les décisions du propriétaire du 2026-12-18 à 16:52 : 0048-T (la
 tolérance `SIGNED_ISSUE_TOLERANCE` vaut 5 minutes, § 1) et 0048-FIN (les entrées restent bloquées tant que l'issue
 reste inconnue, « Conséquences »). La v1.3, du 2026-12-19, précise à la demande du propriétaire que le stop serveur
