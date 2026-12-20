@@ -237,6 +237,20 @@ def test_the_loop_reads_neither_the_vault_nor_the_database() -> None:
     assert all("$Accounts" not in line and "$Compliance" not in line for line in reads)
 
 
+def test_the_only_stream_read_is_the_launcher_fingerprint() -> None:
+    module = _code(LOOP_MODULE)
+    lowered = module.lower()  # PowerShell ignore la casse des noms de types et de méthodes
+    assert lowered.count("::openread(") == 1
+    start = module.index("function Get-LauncherFingerprint(")
+    end = module.index("\nfunction ", start)
+    assert "[IO.File]::OpenRead(" in module[start:end]
+    calls = re.findall(r"Get-LauncherFingerprint\s+(\$\w+)", module)
+    assert calls and all(argument == "$Lanceur" for argument in calls)
+    assert module.count("Get-LauncherFingerprint") == 1 + len(calls)  # la définition, puis ces appels seulement
+    for word in ("ReadAllText", "ReadAllLines", "OpenText", "StreamReader", "FileStream"):
+        assert word.lower() not in lowered
+
+
 # --- C34 : aucune ligne de commande écrite ---------------------------------------------------------------------------
 
 
