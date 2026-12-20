@@ -121,8 +121,8 @@ class ServerDay(ContractModel):
 
     def known_at(self, start: datetime) -> datetime:
         """Instant où la barre de la journée ouverte à ``start`` est connue : le plus tard de sa fin réelle et de
-        l'ouverture plus 24 heures. Une journée de 25 heures n'est donc jamais lue avant sa fin. Calculé en UTC : une durée
-        ajoutée à un instant d'un autre fuseau se compterait en heure locale."""
+        l'ouverture plus 24 heures. Une journée de 25 heures n'est donc jamais lue avant sa fin. Calculé en UTC : une
+        durée ajoutée à un instant d'un autre fuseau se compterait en heure locale."""
         start = _utc(start)
         for length in _LENGTHS:
             if self.start_of(start + length) == start + length:
