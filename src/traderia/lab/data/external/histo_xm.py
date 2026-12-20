@@ -17,6 +17,7 @@ bloquante, sur le modèle de ``import_mt5_csv`` :
 
 from __future__ import annotations
 
+import csv
 import json
 from collections.abc import Mapping
 from datetime import datetime
@@ -44,6 +45,7 @@ from ..xm_snapshot import FIRST_SYMBOLS, LABEL_PREFIX, SOURCE_PREFIX, XM_MENTION
 from .importer import check_rights
 
 MANIFEST_NAME: Final = "manifest.json"
+MANIFEST_VERSION: Final = "1"
 ADAPTER_NAME: Final = "histo-xm-csv"
 ADAPTER_VERSION: Final = "1.0.0"
 TIMEFRAMES_ALLOWED: Final = ("M15", "M1")
@@ -106,6 +108,10 @@ def _read_manifest(directory: Path) -> tuple[dict[str, Any], str]:
     if not isinstance(manifest, dict):
         raise LabDataError(f"{MANIFEST_NAME} : objet attendu")
     _keys(manifest, MANIFEST_KEYS, MANIFEST_NAME)
+    if manifest["manifest_version"] != MANIFEST_VERSION:
+        raise LabDataError(
+            f"manifest_version {manifest['manifest_version']!r} inconnue : lecteur de la version {MANIFEST_VERSION!r}"
+        )
     return manifest, describe_file(path, directory).sha256
 
 
@@ -140,6 +146,31 @@ def _check_manifest(manifest: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]
     return entries
 
 
+def _count(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _data_lines(path: Path) -> int:
+    """Lignes de données comptées comme ``read_mt5_bars_csv`` les lit (en-tête exclu, avant tout retrait)."""
+    with path.open(newline="", encoding="utf-8-sig") as handle:
+        return sum(1 for _ in csv.DictReader(handle))
+
+
+def _check_counts(directory: Path, entry: Mapping[str, Any]) -> None:
+    """``returned`` égale les lignes de données du fichier et ``requested`` lui est au moins égal : un fichier tronqué
+    ou complété après la lecture est refusé."""
+    returned, requested = _count(entry["returned"]), _count(entry["requested"])
+    if returned is None or returned < 0:
+        raise LabDataError(f"{entry['path']} : returned {entry['returned']!r}, entier positif ou nul attendu")
+    if requested is None or requested < returned:
+        raise LabDataError(
+            f"{entry['path']} : requested {entry['requested']!r}, entier au moins égal à returned attendu"
+        )
+    lines = _data_lines(directory / str(entry["path"]))
+    if lines != returned:
+        raise LabDataError(f"{entry['path']} : {lines} lignes de données, différent de returned {returned}")
+
+
 def _check_files(directory: Path, entries: Mapping[str, Mapping[str, Any]]) -> None:
     present = {path.name for path in directory.iterdir() if path.is_file()}
     expected = {MANIFEST_NAME, *(str(entry["path"]) for entry in entries.values())}
@@ -150,6 +181,7 @@ def _check_files(directory: Path, entries: Mapping[str, Mapping[str, Any]]) -> N
         actual = describe_file(directory / str(entry["path"]), directory).sha256
         if actual != entry["sha256"]:
             raise IntegrityError(f"{entry['path']} : empreinte {actual} différente du manifeste {entry['sha256']}")
+        _check_counts(directory, entry)
 
 
 def _generator(origin: DataOrigin, manifest: Mapping[str, Any], manifest_sha256: str) -> GeneratorSpec | None:
