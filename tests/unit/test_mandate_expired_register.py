@@ -24,7 +24,8 @@ from tests.pg_support import Streams
 from traderia.control.registry import mandate_registry
 from traderia.control.risk.rules import RULE_MANDATE_IN_FORCE
 from traderia.control_service.mandate_facts import RegisterMandate, register_mandate
-from traderia.control_service.outcomes import Judged, NotJudgedCode, NotRefreshed, Refreshed
+from traderia.control_service.outcomes import Judged, NotJudgedCode, NotRefreshed, Refreshed, RefreshResult
+from traderia.control_service.refresh import RegisterRefresher
 from traderia.core.contracts import Mandate, RiskDecisionStatus
 from traderia.core.signing import seal
 from traderia.storage.chained_log import ChainIntegrityError
@@ -58,7 +59,9 @@ def test_while_in_force_the_register_mandate_is_the_active_one_not_expired(strea
     reg = mandate_registry(streams("registry-m"))
     register(reg, mandate(valid_until=NOW + timedelta(days=3)))
     at = NOW + timedelta(days=1)
-    assert register_mandate(reg, ID, at) == RegisterMandate(mandate=reg.active(ID, at), expired=False)
+    active = reg.active(ID, at)
+    assert active is not None
+    assert register_mandate(reg, ID, at) == RegisterMandate(mandate=active, expired=False)
 
 
 def test_nothing_before_the_first_mandate_takes_effect(streams: Streams) -> None:
@@ -83,29 +86,37 @@ def test_a_tampered_registry_fails_closed_never_none(tmp_path: Path) -> None:
 def expired_world() -> World:
     world = World(mandate=signed(valid_until=NOW - timedelta(minutes=1)))
     world.over["mandate_expired"] = True
-    world.open()
     return world
+
+
+def held_after_a_position(world: World, refresher: RegisterRefresher) -> RefreshResult:
+    """A first state written, then a position of the mandate opens and the next state is published 5 s later."""
+    assert isinstance(refresher.refresh(A), Refreshed)
+    world.open()
+    world.clock.advance(5)
+    return refresher.refresh(A)
 
 
 def test_an_expired_mandate_keeps_the_register_and_says_so() -> None:
     world = expired_world()
+    refresher = refresher_of(world, keeper_of(world))
     with capture_logs() as logs:
-        result = refresher_of(world, keeper_of(world)).refresh(A)
+        result = held_after_a_position(world, refresher)
     assert isinstance(result, Refreshed), result
-    assert result.written is True
     assert result.mandate_expired is True
-    assert world.store.states, "the register state of the open position is written"
-    (entry,) = [e for e in logs if e["event"] == "register_refresh_expired_mandate"]
-    assert entry["log_level"] == "warning"
-    assert set(entry) == {"event", "log_level", "mandate_id"}
-    assert entry["mandate_id"] == world.mandate.mandate_id
+    assert len(world.store.states) == 2, "the register state is written before and after the position opens"
+    entries = [e for e in logs if e["event"] == "register_refresh_expired_mandate"]
+    assert len(entries) == 2
+    for entry in entries:
+        assert entry["log_level"] == "warning"
+        assert set(entry) == {"event", "log_level", "mandate_id"}
+        assert entry["mandate_id"] == world.mandate.mandate_id
 
 
 def test_a_mandate_in_force_is_not_reported_expired() -> None:
     world = World()
-    world.open()
     with capture_logs() as logs:
-        result = refresher_of(world, keeper_of(world)).refresh(A)
+        result = held_after_a_position(world, refresher_of(world, keeper_of(world)))
     assert isinstance(result, Refreshed) and result.mandate_expired is False
     assert not [e for e in logs if e["event"] == "register_refresh_expired_mandate"]
 
@@ -113,7 +124,7 @@ def test_a_mandate_in_force_is_not_reported_expired() -> None:
 def test_with_the_register_kept_every_entry_is_still_refused() -> None:
     world = expired_world()
     keeper = keeper_of(world)
-    assert isinstance(refresher_of(world, keeper).refresh(A), Refreshed)
+    assert isinstance(held_after_a_position(world, refresher_of(world, keeper)), Refreshed)
     judged = judge_of(world, keeper).judge(entry_intent(world))
     assert isinstance(judged, Judged), judged
     assert judged.risk.status is RiskDecisionStatus.REJECTED
