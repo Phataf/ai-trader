@@ -9,10 +9,18 @@ from __future__ import annotations
 import hashlib
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
-from traderia.lab.data.simulated import SimulationParameters, VolatilityRegime, generate_bars
+from traderia.core.ports import FixedClock
+from traderia.lab.data import DatasetCatalog
+from traderia.lab.data.simulated import (
+    SimulationParameters,
+    VolatilityRegime,
+    generate_bars,
+    generate_simulated,
+)
 
 CALM_TREND = (
     VolatilityRegime(label="calm", annual_volatility=0.06, mean_duration_bars=400),
@@ -94,3 +102,20 @@ def test_existing_seeds_are_unchanged(case: str) -> None:
     bars = generate_bars(params, seed=seed)
     assert len(bars) == count
     assert hashlib.sha256("\n".join(bar.model_dump_json() for bar in bars).encode()).hexdigest() == expected
+
+
+def test_the_generator_version_is_1_1_0(tmp_path: Path) -> None:
+    """C5 : les paramètres du jeu du MVP (spread, session, trous) font la version 1.1.0 du générateur, portée par le
+    descripteur d'un jeu généré ; les barres des graines existantes ne changent pas (C1)."""
+    params, seed, _, _ = REFERENCE_CASES["h1-one-regime-from-sunday-reopening"]
+    descriptor, _ = generate_simulated(
+        DatasetCatalog(tmp_path / "catalog"),
+        params,
+        seed=seed,
+        dataset_id="sim-generator-version",
+        version="1.0.0",
+        title="Barres H1 simulées",
+        clock=FixedClock(datetime(2026, 12, 20, 12, tzinfo=UTC)),
+    )
+    assert descriptor.generator is not None and descriptor.generator.generator_version == "1.1.0"
+    assert descriptor.adapter_version == "1.1.0"
