@@ -4,7 +4,8 @@
 (``check_mandate_in_force``). ``last_signed`` returns the highest version that has taken effect, even expired, marked
 as such, so that the positions opened under it are still counted against it. It reads the registry exactly as
 ``active`` does (same chained read, same failure on a tampered log), it never falls back to an older version, and no
-module of the entry path calls it.
+module of the entry path calls it: neither the judge nor the emission path. Its one reader outside the registry is
+``control_service.mandate_facts``, which builds the register's facts (the decision applies there).
 """
 
 from __future__ import annotations
@@ -35,7 +36,10 @@ ENTRY_PATH = (
     "lab",
     "runtime",
     "mt5",
-    "control_service",
+    "control_service/judge.py",
+    "control_service/gathering.py",
+    "control_service/unsettled.py",
+    "control_service/startup.py",
     "control/risk",
     "control/compliance",
     "control/issuance.py",
@@ -141,5 +145,5 @@ def test_no_module_of_the_entry_path_calls_last_signed() -> None:
     assert [c for c in _callers() if c.startswith(ENTRY_PATH)] == []
 
 
-def test_today_only_the_registry_names_last_signed() -> None:
-    assert _callers() == ["control/registry.py"]
+def test_today_only_the_registry_and_the_register_facts_name_last_signed() -> None:
+    assert _callers() == ["control/registry.py", "control_service/mandate_facts.py"]

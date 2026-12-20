@@ -7,6 +7,10 @@ par le connecteur ; ce qui la déclenche viendra avec le planificateur.
   calcul, lui, a lieu à chaque fois.
 - **Compte qui n'a pas le droit de négocier** (bouton coupé, accès en lecture) : il est suivi quand même. Une position
   ouverte peut toujours perdre. Les entrées, elles, restent refusées par le jugement.
+- **Mandat expiré** (décision MANDAT-EXPIRÉ) : le registre est tenu sur le dernier mandat signé, que les faits du
+  registre portent même expiré (``RegisterFacts``). Le compte rendu le dit, avec un avertissement qui ne porte que
+  l'identifiant du mandat. Les entrées restent refusées par le jugement, qui ne lit que le mandat en vigueur. Sans
+  aucun mandat ayant pris effet : ``MANDATE_MISSING``.
 
 Le verrou de perte n'est **pas continu** : un creux entre deux publications n'est pas vu. Autres limites :
 ``traderia.control_service.register``.
@@ -90,6 +94,8 @@ class RegisterRefresher:
         mandate = control.mandate
         if mandate is None:
             raise JudgementStoppedError(N.MANDATE_MISSING)
+        if control.mandate_expired:
+            _log.warning("register_refresh_expired_mandate", mandate_id=mandate.mandate_id)
 
         def refusal(now: datetime) -> str | None:
             if environment_refusal(account.data_origin, self._environment) is not None:
@@ -124,4 +130,5 @@ class RegisterRefresher:
             as_of=state.as_of,
             written=update.written,
             locked=state.entries_locked_by_loss_budget,
+            mandate_expired=control.mandate_expired,
         )

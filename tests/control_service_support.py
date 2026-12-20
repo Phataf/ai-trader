@@ -294,6 +294,7 @@ class World:
             mandate=self.mandate,
             command_owners={self.command: self.mandate.mandate_id},
             measures={name: measures(name) for name in (GOLD, SILVER)},
+            mandate_expired=self.clock.now() >= self.mandate.valid_until,  # dernier signé, même expiré
         )
         self._called("register_facts", symbols)
         return self._changed(base)

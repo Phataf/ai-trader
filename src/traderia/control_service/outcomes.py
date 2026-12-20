@@ -144,6 +144,7 @@ class Refreshed:
     as_of: datetime
     written: bool
     locked: bool  # budget de perte atteint : les entrées sont refusées
+    mandate_expired: bool = False  # registre tenu sur le dernier mandat signé, expiré ; les entrées restent refusées
 
 
 @dataclass(frozen=True, slots=True)

@@ -485,6 +485,7 @@ class Path:
                 s: measures(s, account_ref=self.account_ref, measured_at=self.clock.now(), cost_per_lot=2 * COMMISSION)
                 for s in symbols
             },
+            mandate_expired=self.clock.now() >= self.settings.mandate.valid_until,  # dernier signé, même expiré
         )
 
     def unsettled_entries(self, account_ref: str, *, as_of: datetime) -> UnsettledEntries:
