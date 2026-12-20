@@ -519,6 +519,49 @@ def test_interrupted_pass_files_are_checked_against_the_checksums(folder: Folder
     assert reason in latest.refusals
 
 
+@pytest.mark.parametrize(
+    ("report", "reason"),
+    [
+        (_bytes(observed(attached=False)), ObservationRefusal.REPORT_LEVELS_INCONSISTENT),
+        (b" " * (MAX_FILE_BYTES + 1), ObservationRefusal.REPORT_TOO_LARGE),
+    ],
+    ids=["niveaux-incoherents", "trop-gros"],
+)
+def test_interrupted_pass_with_a_readable_but_wrong_report_is_refused(
+    folder: Folder, report: bytes, reason: ObservationRefusal
+) -> None:
+    """Seul un rapport partiel (JSON tronqué) est attendu après une interruption ; un rapport lisible mais incohérent,
+    ou trop gros pour être partiel, ne l'est pas."""
+    folder.put(T0, report, interrupted(T0))
+    latest = series(folder.reader(), T0 + timedelta(minutes=5)).latest_attempt
+    assert latest is not None
+    assert latest.status is ObservationPassStatus.REFUSED
+    assert reason in latest.refusals
+
+
+@pytest.mark.parametrize("deviation", ["absent", "different"])
+def test_launcher_refusal_issue_is_checked_against_the_checksums(folder: Folder, deviation: str) -> None:
+    """Avec des empreintes attendues, l'issue « refusé » du lanceur y est comparée comme tout fichier présent."""
+    folder.put(T0, None, launcher_refusal())
+    name = f"{stem(T0)}.issue.json"
+    folder.expect([name])
+    matched = series(folder.reader(sums=True), T0 + timedelta(minutes=2)).latest_attempt
+    assert matched is not None
+    assert matched.status is ObservationPassStatus.NOT_LAUNCHED
+    assert matched.checksums is ChecksumCheck.MATCHED
+    if deviation == "absent":
+        folder.expect([])
+        reason = ObservationRefusal.CHECKSUM_MISSING
+    else:
+        (folder.root / name).write_bytes(_bytes(launcher_refusal()) + b" ")
+        reason = ObservationRefusal.CHECKSUM_MISMATCH
+    latest = series(folder.reader(sums=True), T0 + timedelta(minutes=2)).latest_attempt
+    assert latest is not None
+    assert latest.status is ObservationPassStatus.REFUSED
+    assert latest.checksums is ChecksumCheck.REFUSED
+    assert reason in latest.refusals
+
+
 def test_finished_issue_without_report_is_an_anomaly_never_observed(folder: Folder) -> None:
     """C31."""
     folder.put(T0, None, finished(T0))
