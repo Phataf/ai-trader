@@ -981,6 +981,7 @@ def test_only_exit_codes_ages_counters_and_period_are_numbers(folder: Folder) ->
         "passes_found",
         "passes_not_read",
         "files_out_of_pattern",
+        "final_dir_entries",
         "silence_seconds",
         "late_after_seconds",
     }
