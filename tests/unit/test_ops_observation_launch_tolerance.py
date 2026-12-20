@@ -79,6 +79,11 @@ C34_TABLES = {
 }
 
 
+# Remarque A1 du chantier 5 : « agree » sur l'union des tables distinctes de C33 et de C34 (table vide, processus
+# illisible, pythonw hors racine qui nomme traderia : les cas où les deux côtés suivent des chemins différents).
+AGREE_TABLES = C34_TABLES | {f"c33_{k}": v for k, v in C33_TABLES.items() if v not in C34_TABLES.values()}
+
+
 def _functions(path: Path, *names: str) -> str:
     """Extrait par l'AST les fonctions nommées du script ; rien d'autre du script ne s'exécute."""
     finds = "; ".join(
@@ -181,9 +186,9 @@ def test_with_the_option_only_the_exact_api_serve_line_is_tolerated(tmp_path: Pa
 
 @WINDOWS
 @pytest.mark.parametrize("lifted", [True, False], ids=["leve", "non_leve"])
-@pytest.mark.parametrize("name", list(C34_TABLES))
+@pytest.mark.parametrize("name", list(AGREE_TABLES))
 def test_the_launcher_filter_and_the_loop_precheck_agree(tmp_path: Path, name: str, lifted: bool) -> None:
-    table = C34_TABLES[name]
+    table = AGREE_TABLES[name]
     launcher_refuses = bool(_launcher_decision(LAUNCHER, table, tolerate=lifted, tmp_path=tmp_path))
     loop_refuses = _loop_motive(table, lifted, tmp_path) is not None
     assert launcher_refuses == loop_refuses
