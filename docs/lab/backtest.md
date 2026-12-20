@@ -266,6 +266,14 @@ dans `docs/runbook/xm-facts.md` quand le chantier 1 les mesurera.
   la valeur `true` vaut une résolution (`donnees.md`, § 3).
 - **Famille** : changer de jour change la spécification, donc ajoute un essai, et cet essai **compte** dans la
   correction. Les résultats d'un même essai portent tous le même jour ; sinon, refus.
+- **Instants en UTC** : le début d'une journée (`start_of`, `known_at`) et les passages des swaps (`rollover_moments`,
+  minuit et jour de la semaine) se calculent sur l'instant converti en UTC ; un instant sans fuseau est refusé, jamais
+  interprété. Le contrat `Bar` refuse tout décalage non nul, mais pas un fuseau autre qu'UTC dont le décalage est nul à
+  cet instant : sans la conversion, une durée ajoutée à un tel instant se compterait en heure locale, et une barre `D1`
+  du jour du changement d'heure serait connue une heure avant la fin de sa journée.
+- **Fuseau de stockage ≠ jour du serveur** : le magasin et le moteur travaillent en UTC, quel que soit le fuseau de la
+  machine ; c'est une convention de stockage. Le jour du serveur de XM (début de journée et changements d'heure) est
+  une autre information, déclarée ou mesurée ci-dessus ; l'UTC du stockage n'en dit rien.
 
 Ce n'est pas un réglage : aucune stratégie, aucun domaine de paramètres ni aucune variante ne nomme le jour du serveur
 (test de liste fermée).
@@ -283,6 +291,21 @@ Limites :
   Le contrôle appartient à la fonction, encore à écrire, qui lira le registre pour construire `FamilyTrials` et
   `cscv_matrix` : elle refusera des membres (`family_members`) de jours différents, sans en retirer aucun ;
 - `cost_assumptions` porte le jour à titre provisoire : la prochaine version d'`ExperimentSpec` devra avoir un champ dédié.
+
+### Mesure réalisée, mesure non nécessaire
+
+Un indicateur de qualification vrai (`server_day_measured`, `data_quality_resolved`) dit qu'il ne reste rien d'inconnu
+**pour cette expérience**. Il le dit pour l'une de deux raisons, qu'il ne faut pas confondre :
+
+- **mesure effectivement réalisée** : un jour du serveur `XM_MEASURED` sur un historique XM ; un rapport de qualité sans
+  défaut ouvert sur un historique réel ;
+- **mesure non nécessaire** : un historique autre que XM, que le jour du serveur de XM ne concerne pas ; un jeu
+  `SIMULATED`, dont le défaut ne compte pas, car il ne conclut jamais sur un marché.
+
+Dans le second cas, rien n'a été mesuré : la valeur vraie ne prouve rien sur XM et ne se reporte jamais sur une autre
+expérience. Le détail du résultat le dit (`metrics["server_day"]`, `data_origins`, `data_defects`). La règle ne change
+pas : **un indicateur absent vaut « non qualifié »**, seule la valeur `true` qualifie, et une valeur vraie n'est jamais
+une hypothèse.
 
 ## 8. Expérience de bout en bout (`run_backtest_experiment`)
 
