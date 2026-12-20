@@ -53,7 +53,7 @@ class OffCoverageAlert:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class OffCoverageEpisode:
+class CoverageEpisodeState:
     account_ref: str
     started_at: datetime
     last_alert_at: datetime
@@ -63,7 +63,7 @@ class OffCoverageEpisode:
 class CoverageStep:
     session_allowed: bool
     alert: OffCoverageAlert | None
-    episode: OffCoverageEpisode | None
+    episode: CoverageEpisodeState | None
 
 
 def coverage_step(
@@ -71,7 +71,7 @@ def coverage_step(
     margin_mode: MarginMode | None,
     *,
     at: datetime,
-    episode: OffCoverageEpisode | None,
+    episode: CoverageEpisodeState | None,
     open_positions: int,
     exits_due: int,
 ) -> CoverageStep:
@@ -101,9 +101,9 @@ def coverage_step(
     read = None if margin_mode in (None, MarginMode.UNKNOWN) else margin_mode
     text = f"mode de marge {'illisible' if read is None else read.value} : {OFF_COVERAGE_TEXT}"
     if episode is None:
-        started = OffCoverageEpisode(account_ref=account_ref, started_at=at, last_alert_at=at)
+        started = CoverageEpisodeState(account_ref=account_ref, started_at=at, last_alert_at=at)
         return CoverageStep(session_allowed=False, alert=alert(OffCoverageKind.STARTED, read, text), episode=started)
     if at - episode.last_alert_at < timedelta(minutes=REPEAT_MINUTES):
         return CoverageStep(session_allowed=False, alert=None, episode=episode)
-    renewed = OffCoverageEpisode(account_ref=account_ref, started_at=episode.started_at, last_alert_at=at)
+    renewed = CoverageEpisodeState(account_ref=account_ref, started_at=episode.started_at, last_alert_at=at)
     return CoverageStep(session_allowed=False, alert=alert(OffCoverageKind.REPEATED, read, text), episode=renewed)

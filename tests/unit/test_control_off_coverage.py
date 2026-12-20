@@ -18,9 +18,9 @@ from tests.factories import NOW
 from traderia.control.off_coverage import (
     OFF_COVERAGE_TEXT,
     REPEAT_MINUTES,
+    CoverageEpisodeState,
     CoverageStep,
     OffCoverageAlert,
-    OffCoverageEpisode,
     OffCoverageKind,
     coverage_step,
 )
@@ -32,7 +32,9 @@ A, B = "xm-demo-a", "xm-demo-b"
 OFF = [MarginMode.RETAIL_NETTING, MarginMode.EXCHANGE, MarginMode.UNKNOWN, None]
 
 
-def step(mode: MarginMode | None, *, at_minutes: float = 0, episode: OffCoverageEpisode | None = None) -> CoverageStep:
+def step(
+    mode: MarginMode | None, *, at_minutes: float = 0, episode: CoverageEpisodeState | None = None
+) -> CoverageStep:
     return coverage_step(
         A, mode, at=NOW + timedelta(minutes=at_minutes), episode=episode, open_positions=2, exits_due=1
     )
@@ -52,7 +54,7 @@ def test_any_other_mode_refuses_the_session_and_opens_an_episode(mode: MarginMod
     result = step(mode)
     assert not result.session_allowed
     assert result.alert is not None and result.alert.kind is OffCoverageKind.STARTED
-    assert result.episode == OffCoverageEpisode(account_ref=A, started_at=NOW, last_alert_at=NOW)
+    assert result.episode == CoverageEpisodeState(account_ref=A, started_at=NOW, last_alert_at=NOW)
 
 
 def test_unknown_and_unread_are_both_reported_as_unreadable() -> None:
@@ -88,7 +90,7 @@ def test_no_repeat_before_thirty_minutes_then_one_repeat() -> None:
     repeat = step(MarginMode.EXCHANGE, at_minutes=30, episode=episode)
     assert not repeat.session_allowed
     assert repeat.alert is not None and repeat.alert.kind is OffCoverageKind.REPEATED
-    assert repeat.episode == OffCoverageEpisode(
+    assert repeat.episode == CoverageEpisodeState(
         account_ref=A, started_at=NOW, last_alert_at=NOW + timedelta(minutes=30)
     )
 
