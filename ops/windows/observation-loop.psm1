@@ -577,11 +577,16 @@ function Start-LauncherProcess([string]$lanceur, [string[]]$arguments) {
 function Get-LauncherFingerprint([string]$chemin) {
     # SHA-256 par .NET, sans Get-FileHash : sous 5.1, cette fonction de script vient du module Utility chargé à la
     # demande, introuvable quand un dossier de modules de PowerShell 7 précède celui de Windows dans PSModulePath.
+    # Lecture en flux, hachée sans être conservée : la seule lecture complète d'un fichier reste celle des JSON bornés.
     if (-not [IO.File]::Exists($chemin)) { return $null }
-    $octets = [IO.File]::ReadAllBytes($chemin)
     $algorithme = [Security.Cryptography.SHA256]::Create()
     try {
-        return [BitConverter]::ToString($algorithme.ComputeHash($octets)).Replace('-', '').ToLowerInvariant()
+        $flux = [IO.File]::OpenRead($chemin)
+        try {
+            return [BitConverter]::ToString($algorithme.ComputeHash($flux)).Replace('-', '').ToLowerInvariant()
+        } finally {
+            $flux.Dispose()
+        }
     } finally {
         $algorithme.Dispose()
     }
