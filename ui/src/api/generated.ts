@@ -169,6 +169,8 @@ export type ObservationRefusal =
   | "ISSUE_NOT_FINISHED"
   | "ISSUE_TIMES_INCONSISTENT"
   | "ISSUE_IN_FUTURE"
+  | "ISSUE_MISSING"
+  | "ISSUE_INVALID"
   | "EXIT_CODE_MISMATCH"
   | "CHECKSUMS_UNREADABLE"
   | "CHECKSUMS_DUPLICATE_NAME"
@@ -181,7 +183,9 @@ export type ObservationRefusal =
 export type Refusals = ObservationRefusal[];
 export type ReportFile = string | null;
 export type ReportSha256 = string | null;
+export type ArchiveDue = boolean;
 export type FilesOutOfPattern = number;
+export type FinalDirEntries = number;
 /**
  * This interface was referenced by `ApiIndex`'s JSON-Schema
  * via the `definition` "ObservationFreshness".
@@ -609,7 +613,9 @@ export interface ObservationReadView {
  * via the `definition` "ObservationSeriesView".
  */
 export interface ObservationSeriesView {
+  archive_due: ArchiveDue;
   files_out_of_pattern: FilesOutOfPattern;
+  final_dir_entries: FinalDirEntries;
   freshness: ObservationFreshness;
   history: History;
   interrupted: Interrupted;
@@ -640,7 +646,14 @@ export interface ObservationPassView {
   report_file: ReportFile1;
   report_sha256: ReportSha2561;
   started_at: StartedAt1;
-  status: "OBSERVED" | "PROVEN_REFUSAL" | "NOT_LAUNCHED" | "INTERRUPTED" | "PROOF_ABSENT" | "REFUSED";
+  status:
+    | "OBSERVED"
+    | "PROVEN_REFUSAL"
+    | "NOT_LAUNCHED"
+    | "INTERRUPTED"
+    | "PUBLISHING"
+    | "PROOF_ABSENT"
+    | "REFUSED";
 }
 /**
  * Risques en consultation : limites des mandats de démo en vigueur, état de l'arrêt d'urgence (sans commande),
