@@ -240,7 +240,8 @@ class Bench:
         self.config = self.tmp_path / "config-ops"
         self.config.mkdir()
         self.launcher = self.tmp_path / "observation-launch.ps1"
-        self.launcher.write_text(self.launcher_text, encoding="utf-8")
+        # avec BOM, comme le vrai lanceur : sans BOM, PowerShell 5.1 lit le script en ANSI (« terminé » abîmé)
+        self.launcher.write_text(self.launcher_text, encoding="utf-8-sig")
 
     @property
     def setting_path(self) -> Path:
@@ -253,7 +254,7 @@ class Bench:
     def _write_inputs(self) -> None:
         if self.setting is not None and not self.setting_path.exists():
             self.setting_path.write_text(self.setting, encoding="utf-8")
-        if self.record == "valid":
+        if self.record == "valid" and not self.record_path.exists():  # écrit une fois : une seconde exécution le relit
             self.record_path.write_text(record(), encoding="utf-8")
         elif self.record is not None and not self.record_path.exists():
             self.record_path.write_text(self.record, encoding="utf-8")

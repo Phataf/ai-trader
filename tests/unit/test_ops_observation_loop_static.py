@@ -304,7 +304,8 @@ def test_powershell_tests_cannot_be_skipped_on_windows() -> None:
 def test_no_test_runs_api_serve_uv_or_mt5() -> None:
     for path in NEW_TESTS:
         text = path.read_text(encoding="utf-8")
-        assert "import MetaTrader5" not in text and "Popen(" not in text
+        # chaînes coupées : ce fichier se lit lui-même et ne doit pas se trouver en défaut sur ses propres littéraux
+        assert "import " + "MetaTrader5" not in text and "Pop" + "en(" not in text
         for call in re.findall(r"subprocess\.run\(.*?\n\s*\[([^\]]*)", text, re.S):
             first = call.split(",")[0].strip()
             assert first in {"POWERSHELL", "git", '"cmd.exe"'}, (path, first)
