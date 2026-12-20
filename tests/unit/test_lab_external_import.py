@@ -501,3 +501,28 @@ def test_import_is_deterministic(tmp_path: Path) -> None:
     first, _ = import_sample(tmp_path, DatasetCatalog(tmp_path / "a"), source)
     second, _ = import_sample(tmp_path, DatasetCatalog(tmp_path / "b"), source)
     assert first.content_sha256 == second.content_sha256
+
+
+@pytest.mark.parametrize(
+    ("convention", "accepted"),
+    [
+        (TimeConvention("SERVER_NY_OFFSET", 7), False),
+        (TimeConvention("UTC"), True),
+        (TimeConvention("FIXED_OFFSET", -5), True),
+    ],
+)
+def test_a_server_time_convention_is_refused_on_the_external_path(
+    tmp_path: Path, convention: TimeConvention, accepted: bool
+) -> None:
+    """Une heure de serveur MT5 ne se convertit qu'avec une convention prouvée (garde H1), qui ne tourne que sur la voie
+    HISTO-XM : refusée ici. UTC et un décalage fixe restent admis, déclarés d'après la documentation du fournisseur."""
+    bid = weekday_week()[:8]
+    source = bid_ask_files(tmp_path, bid, [ask_of(c) for c in bid])
+    catalog = DatasetCatalog(tmp_path / "catalog")
+    if accepted:
+        descriptor, _ = import_sample(tmp_path, catalog, source, time_convention=convention)
+        assert descriptor.row_count == len(bid)
+        return
+    with pytest.raises(LabDataError, match=r"convention prouvée \(H1\)"):
+        import_sample(tmp_path, catalog, source, time_convention=convention)
+    assert not (tmp_path / "catalog" / "ext-test-m15").exists()

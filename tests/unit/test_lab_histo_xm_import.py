@@ -328,3 +328,13 @@ def test_a_summer_measurement_of_the_same_basis_is_accepted(tmp_path: Path) -> N
     directory = write_histo(tmp_path / "histo", server_lines(MONDAY, 40), **summer)
     descriptor, _ = import_sample(DatasetCatalog(tmp_path / "catalog"), directory)
     assert "10800" in descriptor.notes and "2026-07-15" in descriptor.notes
+
+
+def test_a_hand_exported_xm_csv_without_manifest_is_refused(tmp_path: Path) -> None:
+    """Décision IMPORT-Q1 du propriétaire : aucun CSV exporté à la main sans manifeste n'est importé."""
+    directory = tmp_path / "export"
+    directory.mkdir()
+    (directory / "EURUSD_M15.csv").write_text("\n".join([HEADER, *server_lines(MONDAY, 40)]) + "\n", encoding="utf-8")
+    with pytest.raises(LabDataError, match=f"{MANIFEST_NAME} absent"):
+        import_sample(DatasetCatalog(tmp_path / "catalog"), directory)
+    assert not (tmp_path / "catalog" / "histo-test-m15").exists()
