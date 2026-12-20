@@ -81,9 +81,15 @@ def process(
     line: str | None,
     exe: str | None = None,
     parent: int = PARENT_CONSOLE_PID,
+    *,
+    created: str | None = None,
 ) -> dict[str, Any]:
-    """Une ligne synthétique de la table des processus (forme de Win32_Process)."""
-    return {"ProcessId": pid, "ParentProcessId": parent, "Name": name, "CommandLine": line, "ExecutablePath": exe}
+    """Une ligne synthétique de la table des processus (forme de Win32_Process) ; ``created`` : date de création ISO."""
+    row: dict[str, Any] = {"ProcessId": pid, "ParentProcessId": parent, "Name": name, "CommandLine": line}
+    row["ExecutablePath"] = exe
+    if created is not None:
+        row["CreationDate"] = created
+    return row
 
 
 def api_serve_processes(
@@ -230,6 +236,7 @@ class Bench:
     launcher_text: str = "# faux lanceur du banc\r\n"
     expected_launcher_sha: str | None = None
     expected_origin: str | None = "SIMULATED"  # provenance attendue des rapports ; None : paramètre omis
+    refuse_stop: list[int] = field(default_factory=list)  # PID dont l'arrêt échoue
 
     def __post_init__(self) -> None:
         self.folder = self.tmp_path / "Observation"
@@ -277,6 +284,7 @@ class Bench:
             "fail_move_at": self.fail_move_at,
             "clock_back": self.clock_back,
             "own": self.own,
+            "refuse_stop": self.refuse_stop,
         }
         data_file = self.tmp_path / "bench-data.json"
         data_file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -434,6 +442,11 @@ $lancerFaux = {{
     $p | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value $attendreSortie
     return $p
 }}
+$arreter = {{
+    param([int]$id)
+    $global:Journal.Add('arreter ' + $id)
+    if (@($donnees.refuse_stop) -contains $id) {{ throw 'arrêt refusé par le banc' }}
+}}
 $lancerReel = & (Get-Module observation-loop) {{ ${{function:Start-LauncherProcess}} }}
 
 $resultat = Invoke-ObservationLoop -Dossier {folder} -Accounts 'config\demo\accounts.yaml' `
@@ -441,7 +454,7 @@ $resultat = Invoke-ObservationLoop -Dossier {folder} -Accounts 'config\demo\acco
     -InvocationName {invocation} -Racine {root} -Lanceur {launcher} -EmpreinteLanceur {launcher_sha} `
     -Reglage {setting} -Constat {record} -ProcessusPropre {self_pid} {origin}`
     -LireLigneDeCommande $ligne -LireProcessus $table -Horloge $horloge -Attendre $attendre `
-    -Lancer {lancer} -Deplacer $deplacer -Ecrire $ecrire
+    -Lancer {lancer} -Deplacer $deplacer -Ecrire $ecrire -Arreter $arreter
 $sortie = [ordered]@{{
     code = $resultat.Code
     motif = $resultat.Motif
