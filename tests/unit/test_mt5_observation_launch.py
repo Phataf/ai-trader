@@ -22,7 +22,13 @@ from tests.unit.test_mt5_observation import EXE, Bench, config_a
 from traderia.core.contracts.enums import DataOrigin
 from traderia.mt5 import observation_launch as observe
 from traderia.mt5.host import LocalMachine
-from traderia.mt5.observation import AUTHENTICATION, MARKET_FUNCTIONS, ObservationFacts, ObservationStoppedError
+from traderia.mt5.observation import (
+    AUTHENTICATION,
+    MARKET_FUNCTIONS,
+    ObservationFacts,
+    ObservationStoppedError,
+    Progress,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -87,6 +93,9 @@ def test_the_launcher_reports_the_attachment_facts_only(launch: Launch) -> None:
         "dlls_allowed": False,
         "terminal_build": report["terminal_build"],
         "symbols": "non lus : leur relevé demande un second feu vert",
+        "attached": True,
+        "account_checked": True,
+        "balance_read": True,
     }
 
 
@@ -157,6 +166,8 @@ def test_the_origin_reported_is_that_of_the_facts(launch: Launch, monkeypatch: p
     )
 
     class Opened:
+        progress = Progress(attached=True, account_checked=True, balance_read=True)
+
         def __init__(self, *_: object, **__: object) -> None:
             pass
 
@@ -283,12 +294,20 @@ def test_the_reading_writes_no_file(launch: Launch, tmp_path: Path, monkeypatch:
     assert sorted(tmp_path.rglob("*")) == before
 
 
+MANUAL_LAUNCHERS = frozenset({"ops/windows/observation-launch.ps1"})  # D11 : lancé à la main par le propriétaire
+SCHEDULERS = ("Register-ScheduledTask", "schtasks", "New-Service", "sc.exe", "nssm", "Start-Job")
+
+
 def test_the_command_is_scheduled_nowhere() -> None:
     for folder in ("ops", "scripts", "mql5", ".github"):
         for path in (ROOT / folder).rglob("*"):
             if path.is_file() and path.suffix not in {".png", ".ex5"}:
                 text = path.read_text("utf-8", errors="ignore")
+                if path.relative_to(ROOT).as_posix() in MANUAL_LAUNCHERS:
+                    assert not any(word in text for word in SCHEDULERS), path  # lanceur manuel, jamais planifié
+                    continue
                 assert "observation_launch" not in text and "mt5.observation" not in text, path
+                assert "observation-launch" not in text, path  # aucun autre fichier n'appelle le lanceur manuel
 
 
 def test_the_launcher_is_a_module_of_the_connector_run_by_hand() -> None:
