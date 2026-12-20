@@ -19,6 +19,9 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn>=0.30",
     "typer>=0.12",
+    # ADR 0046 : base des fuseaux IANA du calendrier officiel, épinglée pour une conversion UTC identique sous Windows
+    # et sous Linux (zoneinfo n'a pas de base système sous Windows) ; une mise à jour passe par une PR.
+    "tzdata==2026.6",
 ]
 
 [project.optional-dependencies]

@@ -27,9 +27,9 @@ que le code impose ou que les composants doivent vérifier.
   (`MarketDataPort.data_origin`), jamais d'un paramètre ; une donnée simulée porte `SIMULATED`, jamais `XM_DEMO`
   (ADR 0034, test de garde `tests/unit/test_xm_label_guard.py`).
 
-## Versions et compatibilité (ADR 0034 et 0036)
+## Versions et compatibilité (ADR 0034, 0036 et 0046)
 
-Huit contrats sont en version 2. Leur forme ne change pas (mêmes champs, mêmes types, même sérialisation canonique ;
+Sept contrats sont en version 2 et `SignedEnvelope` en version 3. Leur forme ne change pas (mêmes champs, mêmes types, même sérialisation canonique ;
 schémas JSON identiques pour les sept contrats de l'ADR 0034) :
 
 | Contrat | v1 | v2 |
@@ -37,7 +37,7 @@ schémas JSON identiques pour les sept contrats de l'ADR 0034) :
 | `TradeIntent`, `ExecutionReport`, `AccountSnapshot`, `DealRecord`, `TradeRecord` | Démo : `XM_DEMO` ; réel : `XM_REAL` | Démo : `XM_DEMO` ou `SIMULATED` ; réel : `XM_REAL` ; `EXTERNAL_HISTORICAL` jamais (`execution_origin_allowed`) |
 | `LedgerEntry` | `XM_DEMO`, `XM_REAL` | `XM_DEMO`, `XM_REAL`, `SIMULATED` ; remise à niveau virtuelle jamais en `XM_REAL` |
 | `SymbolSpec` | `XM_DEMO`, `XM_REAL` | `XM_DEMO`, `XM_REAL`, `SIMULATED` |
-| `SignedEnvelope` | Cinq types de documents | Six : `StrategyStatusDecision` en plus ; `envelope_version` reste 1, format signé inchangé |
+| `SignedEnvelope` | Cinq types de documents | v2 (ADR 0036) : six, `StrategyStatusDecision` en plus ; v3 (ADR 0046) : sept, `CalendarVerification` en plus ; `envelope_version` reste 1, format signé inchangé, aucun document déjà signé n'est à resigner |
 
 Inchangés : `QualificationCertificate` (preuves XM seulement), `ExperimentCampaign` (`XM_DEMO`), tous les documents
 signés existants (version 1).
@@ -110,6 +110,8 @@ et son entrée au registre des issues inconnues, qui bloque les entrées jusqu'�
 | `Tick`, `Bar`, `SpreadSample` | Connecteur (collecte) | Stratégies, agent, laboratoire | Parquet `{origine}/{compte}/{nature}/{symbole}/{AAAA}/{MM}/{JJ}` | ask >= bid ; barres cohérentes ; heure serveur brute conservée |
 | `ServerClockSample` | Connecteur | Tous | Table `server_clock` | Décalage surveillé aux changements d'heure |
 | `CalendarEvent` | Gardien (export) puis connecteur | Risk Engine (fenêtres d'annonces), agent, laboratoire | Fichier puis table `calendar_events` | Source `MQL5_CALENDAR` |
+| `ScheduledReleaseList` (avec `ScheduledRelease`) | Propriétaire (saisie à la main depuis les calendriers des producteurs) | Producteur `traderia.collect.calendar`, puis lecture par `control.risk` (ADR 0046) | Fichier `config/calendar/eurusd-official.yaml`, non livré | `EXTERNAL_HISTORICAL`, `untrusted` ; `source_kind` par source (`OFFICIAL_SCHEDULE`, `PUBLISHER_SCHEDULE` pour un indice privé) ; validité de 93 jours au plus ; couverture déclarée pour chaque catégorie de la liste fermée ; fenêtres `EXACT`, `RANGE`, `DAY` dans le fuseau IANA de l'éditeur ; liste vide mais couverte valable |
+| `CalendarVerification` | Propriétaire (`SignedEnvelope`, clé `owner-*`) | Producteur du calendrier officiel | Enveloppe signée, une par jour de trading | Engage les versions et empreintes SHA-256 de la liste et de la table d'importance et les risques résiduels déclarés ; déclaration fixe ; `verified_at` jamais dans l'avenir, 24 h au plus ; la plus récente gouverne (ADR 0046) |
 | Marge par lot | Connecteur (`order_calc_margin`, toutes les 60 s) | Risk Engine | Table `margin_cache` | Prix et instant de calcul joints ; marge de sécurité de 10 % appliquée par le Risk Engine |
 
 ## Contrôle

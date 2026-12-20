@@ -1235,6 +1235,7 @@ dependencies = [
     { name = "sqlalchemy" },
     { name = "structlog" },
     { name = "typer" },
+    { name = "tzdata" },
     { name = "uvicorn" },
 ]
 
@@ -1288,6 +1289,7 @@ requires-dist = [
     { name = "statsmodels", marker = "extra == 'lab'", specifier = ">=0.14" },
     { name = "structlog", specifier = ">=24" },
     { name = "typer", specifier = ">=0.12" },
+    { name = "tzdata", specifier = "==2026.6" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
 provides-extras = ["mt5", "lab"]

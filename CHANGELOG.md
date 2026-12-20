@@ -8,6 +8,18 @@
   acceptée et ajoutée à l'index ; décision MANDAT-EXPIRÉ pas encore appliquée à son point d'usage ; droits de
   `tia_ui` au niveau du schéma `public` et de la base à vérifier ; décisions du propriétaire du 19/12 (18:22,
   reposté à 20:08) consignées dans `docs/PROGRESS.md`. Aucun code, aucun test, aucune migration.
+- Documentation : décisions du propriétaire du 20/12 consignées ; démarrage réel de l'interface sur le poste, après
+  sauvegarde et migration de la base locale jusqu'à 0016 sur autorisation écrite du propriétaire.
+
+## [Non publié] — 2026-12-20, calendrier officiel intérimaire EURUSD (ADR 0046, piste 2)
+
+- Contrats `ScheduledRelease`, `ScheduledReleaseList` et `CalendarVerification` en version 1 ; `SignedEnvelope` passe
+  en version 3 pour admettre le type `CalendarVerification`, format signé inchangé : rien n'est à resigner. Producteur
+  `collect/calendar` : il lit la liste saisie par le propriétaire, la table d'importance v1 et la vérification
+  quotidienne signée ; dans chaque cas de refus (14 motifs typés), aucune capture n'est produite, donc toute entrée est
+  refusée. Aucun accès réseau. Dépendance `tzdata==2026.6` épinglée (conversion identique sous Windows et Linux).
+  Aucune liste réelle n'est livrée. Runbook `docs/runbook/calendrier.md` ; hypothèses H-C5-CAL-SCOPE, -RIGHTS et -TZ.
+  AC1-23 reste « intérimaire, piste 2 », jamais « qualifié ». Aucune migration.
 
 ## [Non publié] — 2026-12-19, continuité à `89a0d04`
 
