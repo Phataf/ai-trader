@@ -653,3 +653,43 @@ def test_the_next_pass_starts_after_the_previous_process_exits(tmp_path: Path) -
     kinds = [line.split(" ")[1] for line in log]
     assert kinds == ["debut", "fin", "debut", "fin"]  # aucun chevauchement : N+1 commence après la fin de N
     assert log[1].split(" ")[0] < log[2].split(" ")[0]
+
+
+# --- aucun nom d'utilisateur ni chemin de profil dans le constat (condition de Principal, 20/12) --------------------
+
+FICTITIOUS_USER = "Utilisateur-Fictif"
+PROFILE_PYTHON = f"C:\\Users\\{FICTITIOUS_USER}\\AppData\\Roaming\\uv\\python\\cpython-3.13\\python.exe"
+
+
+def test_a_profile_path_never_enters_the_record() -> None:
+    table = api_serve_processes(base=PROFILE_PYTHON)
+    assert FICTITIOUS_USER in table[1]["CommandLine"]  # la ligne observée porte bien le profil
+    form = h_obs_1_form()
+    hashed = "\n".join("\t".join(e[k] for k in ("role", "image", "executable", "parent", "ligne")) for e in form)
+    assert hashlib.sha256(hashed.encode("utf-8")).hexdigest() == h_obs_1_sha256()
+    for text in (json.dumps(form, ensure_ascii=False), hashed, record()):
+        assert FICTITIOUS_USER not in text and "\\Users\\" not in text
+
+
+def test_the_profile_python_is_tolerated_through_the_hors_racine_template(tmp_path: Path) -> None:
+    result = Bench(tmp_path, setting=VALID_SETTING, tables=[api_serve_processes(base=PROFILE_PYTHON)]).run()
+    assert (result["code"], result["invocations"]) == (0, 2)
+    assert FICTITIOUS_USER not in "\n".join(result["console"])
+
+
+def test_a_record_copied_from_a_real_line_is_refused(tmp_path: Path) -> None:
+    form = h_obs_1_form()
+    form[1] = form[1] | {"executable": PROFILE_PYTHON}  # un chemin de profil recopié au lieu du gabarit
+    content = record(forme=form, forme_sha256=h_obs_1_sha256(form))
+    result = Bench(tmp_path, record=content, setting=VALID_SETTING).run()
+    assert (result["code"], result["motif"], result["invocations"]) == (2, "H_OBS_1_FORME", 0)
+    assert FICTITIOUS_USER not in result["stdout"]
+
+
+# --- traçabilité de la levée (remarque R-a du chantier 5) -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(("setting", "word"), [(None, "non"), (VALID_SETTING, "oui")])
+def test_the_console_says_whether_the_lift_is_active(tmp_path: Path, setting: str | None, word: str) -> None:
+    result = Bench(tmp_path, setting=setting).run()
+    assert f"levée de la règle D11 pour l'API : {word}" in "\n".join(result["console"])
