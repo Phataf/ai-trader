@@ -51,6 +51,9 @@ Les mêmes points que pour la première lecture du compte A (`observation-compte
 - [ ] La boucle d'observation périodique ne tourne pas, et le lanceur d'observation non plus. **Jamais D12 et la
       boucle dans la même session de poste.**
 - [ ] La console PowerShell est ouverte **sans élévation**, sous le même compte Windows que la boucle et le terminal.
+- À savoir : le contrôle des processus tourne aussi **juste après `initialize`**. Un PowerShell d'un autre compte qui
+  apparaît à ce moment (tâche système, antivirus) n'est pas lisible : il compte comme conflit et **consomme
+  l'exécution sans mesure**. L'enveloppe couvre ce cas avant le lancement ; seules quelques secondes restent exposées.
 
 ## E. Lancement, une seule fois
 
