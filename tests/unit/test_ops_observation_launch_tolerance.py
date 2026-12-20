@@ -100,7 +100,9 @@ def _shared_block(path: Path) -> str:
 
 def _table_function(table: list[dict[str, Any]]) -> str:
     rows = json.dumps(table)
-    return f"function Get-CimInstance {{ param([string]$ClassName) return @({ps_quote(rows)} | ConvertFrom-Json) }}\n"
+    # PowerShell 5.1 : ConvertFrom-Json passe un tableau JSON comme un seul objet ; ForEach-Object le déroule
+    unrolled = f"@({ps_quote(rows)} | ConvertFrom-Json | ForEach-Object {{ $_ }})"
+    return f"function Get-CimInstance {{ param([string]$ClassName) return {unrolled} }}\n"
 
 
 def _launcher_decision(path: Path, table: list[dict[str, Any]], tolerate: bool, tmp_path: Path) -> list[int]:
@@ -128,7 +130,7 @@ def _loop_motive(table: list[dict[str, Any]], lifted: bool, tmp_path: Path) -> s
     script = (
         "$ErrorActionPreference = 'Stop'\nSet-StrictMode -Version Latest\n"
         f"Import-Module {ps_quote(str(LOOP_MODULE))} -Force\n"
-        f"$table = @({ps_quote(json.dumps(table))} | ConvertFrom-Json)\n"
+        f"$table = @({ps_quote(json.dumps(table))} | ConvertFrom-Json | ForEach-Object {{ $_ }})\n"
         "$motif = & (Get-Module observation-loop) { param($t, $r, $s, $l) "
         "Get-ProcessTableMotive -Table $t -Racine $r -Soi $s -Leve $l } "
         f"$table {ps_quote(FAKE_ROOT)} {SELF_PID} ${str(lifted).lower()}\n"
@@ -198,7 +200,7 @@ def test_the_launcher_diff_is_limited_to_the_option() -> None:
     added = [line[2:] for line in difflib.ndiff(old, new) if line.startswith("+ ")]
     assert removed == ["-     [string]$Rapport"]  # la virgule de la déclaration suivante
     block = set(_shared_block(LAUNCHER).splitlines())
-    calls = [line for line in added if FILTER in line]
+    calls = [line for line in added if FILTER in line and line not in block]  # la définition est dans le bloc
     assert calls == [f"if ($TolererApiServe) {{ $autres = @({FILTER} -processus $autres -racine $Racine) }}"] * 2
     others = [line for line in added if line not in block and line not in calls and line.strip()]
     assert others == ["    [string]$Rapport,", "    [switch]$TolererApiServe"]
@@ -215,3 +217,15 @@ def test_the_filter_runs_only_under_the_option_and_before_each_refusal() -> None
     assert len(filters) == 2 and len(refusals) == 2
     assert first < filters[0] < refusals[0] < filters[1] < refusals[1] < code.index("Start-Process")
     assert code.count("Start-Process") == 1  # arguments du lancement inchangés (test de diff ci-dessus)
+
+
+def test_the_shared_block_is_byte_identical_in_the_launcher_and_the_loop() -> None:
+    """Les lignes du bloc H-OBS-1 ne sont vues ni par ``calls`` ni par ``others`` : elles sont épinglées ici, octets."""
+    start, end = SHARED_START.encode("utf-8"), SHARED_END.encode("utf-8")
+    blocks = []
+    for path in (LAUNCHER, LOOP_MODULE):
+        raw = path.read_bytes()
+        assert raw.count(start) == 1 and raw.count(end) == 1, path
+        blocks.append(raw[raw.index(start) : raw.index(end) + len(end)])
+    assert blocks[0] == blocks[1]
+    assert b"\r\n" in blocks[0] and b"\n" not in blocks[0].replace(b"\r\n", b"")  # CRLF des deux côtés
