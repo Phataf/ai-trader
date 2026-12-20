@@ -68,7 +68,10 @@ Si le conteneur n'apparaît pas, le propriétaire le démarre (`docs/runbook/pos
 uv run traderia db up
 ```
 
-Aucune migration n'est à appliquer pour l'interface ; `db migrate` n'est pas lancé ici.
+L'API exige le schéma de `main` (révision `0016`) : elle compare les droits de `tia_ui` à la liste exacte posée par la
+0012 et complétée jusqu'à la 0016. Sur une base à jour, aucune migration n'est à appliquer et `db migrate` n'est pas
+lancé ici. Sur une base plus ancienne, l'API refuse de démarrer (étape 3) : voir « Base antérieure à la 0012 » à la fin
+de l'étape 2. Aucune migration ne se lance sans l'autorisation écrite et spécifique du propriétaire.
 
 **Révision du schéma (facultatif)**, geste du propriétaire, qui n'est pas nécessaire au démarrage :
 
@@ -100,6 +103,62 @@ l'exige (`docs/runbook/postgresql.md`, « Connexion d'un rôle de service ») :
 `tia_ui` ne peut que lire : la migration 0012 lui retire tout, puis n'accorde que la lecture des dix objets de l'API ;
 ses transactions sont en lecture seule par défaut dans cette base. L'API vérifie ces droits à chaque démarrage.
 
+### Base antérieure à la 0012
+
+Signe : au démarrage, `Refus : droits de tia_ui différents de la liste exacte (N écarts : …) : schéma antérieur à la
+0012 ou droits modifiés ; l'API n'applique aucune migration`. Le secret, la connexion et le type de base sont alors déjà
+vérifiés : seul le schéma est en cause.
+
+Chaque commande est un geste du propriétaire, depuis la copie de `main`. La migration n'a lieu qu'après son
+autorisation écrite et spécifique, qui vaut pour cette seule séquence et cette seule base.
+
+1. Lire la révision (lecture seule, secret d'administration `db.traderia`) :
+
+   ```powershell
+   uv run --no-sync traderia db status
+   ```
+
+2. Sauvegarder d'abord, dans un dossier hors de tout dépôt git (la commande refuse sinon) et hors de tout espace
+   partagé, puisque la copie contient les tables d'identité du compte :
+
+   ```powershell
+   uv run --no-sync traderia db backup --out <dossier de sauvegarde>
+   ```
+
+   Elle écrit `traderia_dev-<horodatage>.dump` (`pg_dump -Fc`) et son manifeste (révision, taille, SHA-256, têtes des
+   journaux chaînés). Elle n'écrase jamais rien. Noter le SHA-256 affiché.
+
+3. Migrer jusqu'à la tête, **sans** `--environment-kind` : cette option n'est lue que par la 0003, à la création de la
+   base.
+
+   ```powershell
+   uv run --no-sync traderia db migrate
+   ```
+
+   Attendu : `Révision : 0016 ; aucune connexion de rôle modifiée`.
+
+4. Relire la révision (`db status`), puis relancer l'API (étape 3).
+
+Ce qu'il faut savoir avant d'autoriser :
+
+- **Tout ou rien.** Toutes les migrations s'exécutent dans une seule transaction. Un refus, ou une garde de droits qui
+  trouve un écart, annule la chaîne entière : la base reste à sa révision. Après un refus : arrêt et rapport du message
+  exact, aucune nouvelle tentative.
+- **Refus possibles.**
+  - La 0010 refuse si une expérience du laboratoire a un `registered_at` éloigné de son `recorded_at` (horloge de la
+    base) de plus de 5 minutes avant ou d'une minute après. Un recul de l'horloge de la base suffit à le provoquer.
+  - La 0013 refuse si des stratégies ou des expériences existantes dépassent le budget de variantes par famille.
+  - Les gardes de la 0012, de la 0014 et de la 0016 refusent tout droit inattendu.
+  - Le message donne un nombre ou un nom d'objet, jamais un contenu.
+- **Aucune donnée écrite.** Les migrations n'insèrent ni ne modifient aucune ligne. Elles créent des tables, des
+  droits, des déclencheurs et trois rôles sans connexion (`tia_models`, `tia_sources`, le rôle d'écriture de la
+  dépense). Ces rôles sont créés au niveau du serveur PostgreSQL, donc visibles de toutes ses bases.
+- **Irréversible par descente.** Les descentes de la 0012 et de la 0014 refusent dès qu'une des cinq tables qui portent
+  l'identité du compte a une ligne. Le retour en arrière passe par la restauration de la sauvegarde dans une base neuve
+  (`db restore <manifeste> --into <base neuve>`) ; la bascule reste un geste du propriétaire.
+- **Rien d'autre ne doit être connecté** à la base pendant la migration, à cause des verrous sur les tables d'identité
+  et du laboratoire. L'interface (Vite) peut rester ouverte : elle ne touche pas la base.
+
 ## 3. API de lecture
 
 ```powershell
@@ -124,7 +183,7 @@ Refus possibles au démarrage, dans l'ordre où l'API les contrôle, sans qu'ell
 | `Refus : base injoignable (…Error)`, conteneur absent ou arrêté | base arrêtée | revenir à l'étape 1 |
 | `Refus : base sans type d'environnement (migration 0003 absente) …` ou `Refus : démarrage refusé : source … incompatible avec une base …` | base d'un autre type, ou trop ancienne | arrêt et rapport ; aucune migration |
 | `Refus : connexion sous '…' au lieu de 'tia_ui'` | rôle inattendu | arrêt et rapport |
-| `Refus : droits de tia_ui différents de la liste exacte (N écarts : …) …` | schéma antérieur à la 0012, ou droits modifiés ; le message nomme les objets et les colonnes, jamais une valeur | arrêt et rapport ; aucune migration, aucun droit accordé |
+| `Refus : droits de tia_ui différents de la liste exacte (N écarts : …) …` | schéma antérieur à la 0012, ou droits modifiés ; le message nomme les objets et les colonnes, jamais une valeur | arrêt et rapport ; aucun droit accordé. Lire la révision (`db status`) : antérieure à `0016`, voir « Base antérieure à la 0012 » (étape 2) ; sinon, droits modifiés à la main : arrêt, rien n'est corrigé en silence |
 
 Le message `base injoignable` ne distingue pas aujourd'hui un rôle fermé d'une base arrêtée : `docker ps` fait la
 différence.
@@ -253,7 +312,18 @@ Non essayé : aucune boucle n'a été lancée. Ce mode n'a été vérifié que s
 - **Toujours** : le bandeau « Horloge non qualifiée » reste affiché tant que les horloges ne sont pas qualifiées, et
   aucune action financière n'est possible depuis l'interface.
 
-## Ce qui a été essayé, et ce qui ne l'a pas été (2026-12-18, puis 2026-12-19)
+## Ce qui a été essayé, et ce qui ne l'a pas été (2026-12-18, 2026-12-19, puis 2026-12-20)
+
+Démarrage réel, par le propriétaire, le 2026-12-20, depuis une copie de `main` :
+
+- base en marche ; premier lancement de `api serve` refusé sur les droits de `tia_ui`, avec une base en révision
+  `0009` ;
+- sur autorisation écrite du propriétaire : sauvegarde, puis `db migrate` jusqu'à `0016`, sans refus de la 0010 ni de
+  la 0013 ;
+- `api serve` démarré (`base OPERATIONAL, rôle tia_ui, provenance XM_DEMO`) ; la vue d'ensemble lit l'API locale,
+  sous le bandeau « Horloge non qualifiée » ;
+- après la fusion de l'affichage D11, le bloc de `/system` lit le rapport d'observation existant : preuve d'exécution
+  établie, empreintes concordantes, montant non disponible.
 
 Essayé sur le poste de développement :
 
@@ -270,6 +340,6 @@ Essayé sur le poste de développement :
 
 Non essayé, car c'est un geste du propriétaire :
 
-- `traderia api serve` réel : il lit le coffre ;
-- l'étape 2 (secret et rôle `tia_ui`) ;
+- l'étape 2, secret et rôle `tia_ui` : elle n'a pas été nécessaire le 2026-12-20, le secret existait et le rôle était
+  ouvert ;
 - tout démarrage ou redémarrage de la base ou de Docker.
