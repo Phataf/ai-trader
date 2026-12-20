@@ -13,7 +13,7 @@ signal de la coordination, en brouillon ; le propriétaire seul fusionne.
 
 | Priorité | Action | Qui | État |
 | --- | --- | --- | --- |
-| P0 | Démarrage réel de l'interface | le propriétaire, accompagné par le chantier 4 | Base, API et interface selon `docs/runbook/demarrage-interface.md`, depuis une copie de `main` à jour distincte de l'arbre de D11 ; chaque commande lancée par le propriétaire ; tout refus réel rapporté tel quel (message, ligne du runbook). Aucune migration |
+| Fait | Démarrage réel de l'interface | le propriétaire, accompagné par le chantier 4 | Réussi le 2026-12-20 vers 06:02 UTC, après sauvegarde et migration de la base locale jusqu'à 0016 sur autorisation écrite du propriétaire. Toute migration ultérieure de cette base (une 0017, par exemple) demande une nouvelle autorisation. Suite : correction du runbook pour une base antérieure à la 0012, après la fusion de la n°145 |
 | P0 | Affichage du rapport D11 | chantier 4 | Lecteur du rapport et de son fichier d'issue, chemin fourni par un réglage local non versionné ; panneau sur l'écran Système. Lecture seule, aucun champ de montant, clé inconnue refusée, « preuve absente » sans issue lisible, libellé permanent « observation historique, pas une connexion active ». Tests d'abord |
 | P0 | Relecture de `[Experts]` de A fermé | la coordination, après la fermeture du terminal par le propriétaire | Lecture du fichier seule, sans aucun appel à MT5. D11 n'est jamais rejouée |
 | P1 | Fiche D12 | chantier 1, relecture de la coordination | Texte d'abord ; aucune exécution le 20/12. Le marché des changes est fermé le week-end : la fiche dit ce qu'une lecture faite marché fermé peut mesurer ou non. Le propriétaire confirme la fiche et le SHA avant toute exécution |
