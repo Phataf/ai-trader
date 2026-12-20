@@ -418,6 +418,8 @@ def test_the_closed_list_agrees_with_the_roles_module() -> None:
     }
     spend = {s.removeprefix("tia."): roles for s, roles in CLOSED_LIST.items() if "ai_spend" in s}
     assert spend == dict(r.SPEND_FUNCTION_GRANTS)
+    exits = {s.removeprefix("tia."): roles for s, roles in CLOSED_LIST.items() if "exit_journal" in s}
+    assert exits == dict(r.EXIT_JOURNAL_FUNCTION_GRANTS)
     assert not {role for roles in CLOSED_LIST.values() for role in roles} - WATCHED_ROLES
 
 
