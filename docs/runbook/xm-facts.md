@@ -104,6 +104,12 @@ tant que le test de démo ne les a pas confirmées.
 | H-OBS-1 | `uv run --no-sync traderia api serve`, lancé depuis la racine, se voit dans la table des processus comme deux `python.exe` exactement : celui du venv (`{racine}\.venv\Scripts\python.exe`), puis son enfant, l'interpréteur de base hors de la racine (`{hors-racine}`), tous deux avec la ligne `"{executable}" "{racine}\.venv\Scripts\traderia.exe" api serve` | Bloc H-OBS-1 partagé de `ops/windows/observation-launch.ps1` et `ops/windows/observation-loop.psm1` (`$FormeApiServe`, `Select-ApiServeNonToleres`) | Forme fausse : l'API n'est jamais tolérée et la boucle refuse de démarrer (constat absent ou `H_OBS_1_FORME`) ; corriger la forme donne une nouvelle version du lanceur, une nouvelle empreinte et une nouvelle relecture | Relevé des processus pendant `traderia api serve`, hors MT5, par le propriétaire, puis constat `config/ops/h-obs-1.local.json` (`docs/runbook/observation-periodique.md`) | non vérifiée |
 | H-IMPORT-04 | La clôture du vendredi du serveur XM est la barre M15 de 23:45, heure du serveur (base New York + 7 h) | `lab/data/external/h1.py` (`FRIDAY_CLOSE`) ; garde H1 de `import_histo_xm` | La semaine de la dernière barre d'un jeu qui finit un vendredi est tenue pour partielle : elle sort de la preuve H1, qui peut alors manquer d'une semaine. Une erreur retire une semaine de la preuve, elle n'en forge jamais une | Heure de la dernière barre de chaque vendredi dans la première lecture HISTO-XM sur A (autorisation distincte du propriétaire) ; `tests/unit/test_lab_histo_h1.py` (`test_the_friday_close_hypothesis`) | non vérifiée |
 
+Risque résiduel de l'import HISTO-XM, lié à la garde H1 : les heures brutes du serveur sont gardées à côté de l'heure
+UTC dans le fichier compagnon `server_times/<symbole>_<unité>.parquet` de la version, hors de `data/`. Ce fichier
+n'entre pas dans `content_sha256`, et `catalog.verify` ne le contrôle pas : seule son empreinte, écrite dans les notes
+du descripteur, le relie au jeu. Cette limite dure jusqu'à l'ADR des fichiers compagnons (champ `companion_files` du
+descripteur, compris dans l'empreinte du contenu, hors de `row_count`).
+
 ## Questions du prompt du lot 1 (section 5)
 
 | Question | Réponse | Date | Compte | Preuve |

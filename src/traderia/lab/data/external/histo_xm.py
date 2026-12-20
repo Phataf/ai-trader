@@ -17,17 +17,25 @@ bloquante, sur le modèle de ``import_mt5_csv`` :
    preuve 1 et ses notes le disent ;
 5. **lecture et contrôle qualité** : ``read_mt5_bars_csv`` (horodatages du serveur convertis par la convention
    déclarée), puis ``check_bars`` ; aucune barre n'est retirée, une barre de fermeture est signalée ;
-6. **instantané** et 7. **enregistrement**, comme ``import_mt5_csv``.
+6. **heures brutes** : chaque barre gardée garde l'heure du serveur, texte lu tel quel, à côté de son heure UTC, dans
+   le fichier compagnon ``server_times/<symbole>_<unité>.parquet`` de la version, hors de ``data/`` : il n'entre pas
+   dans ``row_count`` (contrat), ni donc dans ``content_sha256`` ; son empreinte et sa taille sont écrites dans les
+   notes, jusqu'à l'ADR des fichiers compagnons ;
+7. **instantané** et 8. **enregistrement**, comme ``import_mt5_csv``.
 """
 
 from __future__ import annotations
 
 import csv
 import json
+import os
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Final
+
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 from traderia.core.contracts import Bar, DataOrigin
 from traderia.core.contracts.lab import (
@@ -74,6 +82,10 @@ MANIFEST_KEYS: Final = frozenset(
 )
 FILE_KEYS: Final = frozenset(
     {"timeframe", "path", "sha256", "requested", "returned", "first_bar", "last_bar", "window_ms"}
+)
+SERVER_TIMES_DIR: Final = "server_times"
+SERVER_TIMES_SCHEMA: Final = pa.schema(
+    [pa.field("open_time_utc", pa.timestamp("us", tz="UTC"), nullable=False), pa.field("server_time_raw", pa.string())]
 )
 SIMULATED_BASIS_NOTE: Final = "Base horaire non prouvée (jeu simulé, jamais une mesure)."
 NOTES: Final = {
@@ -242,6 +254,36 @@ def _check_time_basis(origin: DataOrigin, manifest: Mapping[str, Any], time_basi
     return result.sentence(offset_seconds=offset, measured_at=measured_text)
 
 
+def _raw_server_times(path: Path, time_basis: TimeBasis) -> dict[datetime, str]:
+    """Heure brute de chaque instant UTC, texte de la colonne ``datetime`` lu tel quel ; première occurrence gardée,
+    comme ``_deduplicate``."""
+    with path.open(newline="", encoding="utf-8-sig") as handle:
+        texts = [(row.get("datetime") or "").strip() for row in csv.DictReader(handle)]
+    raw: dict[datetime, str] = {}
+    for text, naive in zip(texts, read_server_times(path), strict=True):
+        moment = time_basis.to_utc(naive) if naive is not None else None
+        if moment is not None:
+            raw.setdefault(moment, text)
+    return raw
+
+
+def _write_server_times(target: Path, kept: list[Bar], raw: Mapping[datetime, str]) -> str:
+    """Écrit le fichier compagnon et rend la phrase des notes (chemin, empreinte, taille)."""
+    missing = [bar.open_time_utc for bar in kept if bar.open_time_utc not in raw]
+    if missing:
+        raise LabDataError(f"heure brute du serveur introuvable pour {missing[0].isoformat()}")
+    rows = [{"open_time_utc": bar.open_time_utc, "server_time_raw": raw[bar.open_time_utc]} for bar in kept]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name("." + target.name + ".tmp")
+    pq.write_table(pa.Table.from_pylist(rows, schema=SERVER_TIMES_SCHEMA), temporary, compression="zstd")
+    os.replace(temporary, target)
+    described = describe_file(target, target.parent.parent)
+    return (
+        f"Heures brutes du serveur gardées à côté de l'heure UTC, hors de l'empreinte du contenu : {described.path} : "
+        f"sha256 {described.sha256}, {described.size_bytes} octets."
+    )
+
+
 def _deduplicate(bars: list[Bar]) -> list[Bar]:
     kept: dict[datetime, Bar] = {}
     for bar in bars:
@@ -319,6 +361,11 @@ def import_histo_xm(
         )
     )
     try:
+        raw_note = _write_server_times(
+            catalog.version_dir(dataset_id, version) / SERVER_TIMES_DIR / f"{symbol}_{timeframe}.parquet",
+            kept,
+            _raw_server_times(data_path, time_basis),
+        )
         data_root = catalog.data_dir(dataset_id, version)
         files = snapshot_files(data_root, write_bar_snapshot(data_root, kept, ingested_at=acquired_at))
         descriptor = DatasetDescriptor(
@@ -344,7 +391,7 @@ def import_histo_xm(
             source_files=raw_files,
             row_count=sum(f.rows for f in files),
             content_sha256=dataset_content_digest(files),
-            notes=notes,
+            notes=f"{notes} {raw_note}",
         )
         report = DataQualityReport(
             report_id=uuid7(),

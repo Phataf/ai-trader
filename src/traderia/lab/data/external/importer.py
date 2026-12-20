@@ -138,6 +138,10 @@ def import_external_bars(
 ) -> tuple[DatasetDescriptor, DataQualityReport]:
     check_rights(licence)
     _check_provenance(account_ref, price_source)
+    if time_convention.kind == "SERVER_NY_OFFSET":
+        raise LabDataError(
+            "heure de serveur MT5 : conversion seulement avec une convention prouvée (H1), voie HISTO-XM ; refusée ici"
+        )
     _check_shape(sources, bid_layout, ask_layout, point)
     catalog.prepare(dataset_id, version)  # refuse une version enregistrée, retire les restes
     acquired_at = clock.now()
