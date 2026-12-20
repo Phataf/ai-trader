@@ -120,19 +120,6 @@
       "title": "ObservationLevel",
       "type": "string"
     },
-    "ObservationPassStatus": {
-      "description": "Statut d'un passage de l'observation périodique, jugé seul.",
-      "enum": [
-        "OBSERVED",
-        "PROVEN_REFUSAL",
-        "NOT_LAUNCHED",
-        "INTERRUPTED",
-        "PROOF_ABSENT",
-        "REFUSED"
-      ],
-      "title": "ObservationPassStatus",
-      "type": "string"
-    },
     "ObservationPassView": {
       "additionalProperties": false,
       "description": "Un passage : son horodatage de nom (début UTC), son statut et, s'il est prouvé, ce qu'il établit.",
@@ -243,7 +230,15 @@
           "type": "string"
         },
         "status": {
-          "$ref": "#/$defs/ObservationPassStatus"
+          "enum": [
+            "OBSERVED",
+            "PROVEN_REFUSAL",
+            "NOT_LAUNCHED",
+            "INTERRUPTED",
+            "PROOF_ABSENT",
+            "REFUSED"
+          ],
+          "type": "string"
         }
       },
       "required": [

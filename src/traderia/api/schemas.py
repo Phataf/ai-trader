@@ -21,7 +21,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 
 from traderia.core.contracts.enums import DataOrigin
 from traderia.core.provenance import EnvironmentKind
@@ -541,6 +541,14 @@ class ObservationPassStatus(StrEnum):
     REFUSED = "REFUSED"  # refus du lecteur (format, nom, ordre, empreintes, montant…)
 
 
+# Énumération écrite en ligne dans le schéma : l'union TypeScript générée tient alors sur la ligne du champ, dans la
+# largeur commune du générateur (120) et du formateur de l'interface (110).
+ObservationPassStatusField = Annotated[
+    ObservationPassStatus,
+    WithJsonSchema({"type": "string", "enum": [status.value for status in ObservationPassStatus]}),
+]
+
+
 class ObservationFreshness(StrEnum):
     NONE = "NONE"  # aucun passage : « aucune observation », jamais un zéro
     NO_PROVEN = "NO_PROVEN"  # des tentatives, aucune observation prouvée parmi les passages lus
@@ -552,7 +560,7 @@ class ObservationPassView(ApiModel):
     """Un passage : son horodatage de nom (début UTC), son statut et, s'il est prouvé, ce qu'il établit."""
 
     started_at: datetime
-    status: ObservationPassStatus
+    status: ObservationPassStatusField
     data_origin: DataOrigin | None
     report_file: ObservationFileText | None
     issue_file: ObservationFileText | None

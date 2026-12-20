@@ -193,14 +193,6 @@ export type Refusals1 = ObservationRefusal[];
 export type ReportFile1 = string | null;
 export type ReportSha2561 = string | null;
 export type StartedAt1 = string;
-/**
- * Statut d'un passage de l'observation périodique, jugé seul.
- *
- * This interface was referenced by `ApiIndex`'s JSON-Schema
- * via the `definition` "ObservationPassStatus".
- */
-export type ObservationPassStatus =
-  "OBSERVED" | "PROVEN_REFUSAL" | "NOT_LAUNCHED" | "INTERRUPTED" | "PROOF_ABSENT" | "REFUSED";
 export type History = ObservationPassView[];
 export type Interrupted = boolean;
 export type LateAfterSeconds = number;
@@ -648,7 +640,7 @@ export interface ObservationPassView {
   report_file: ReportFile1;
   report_sha256: ReportSha2561;
   started_at: StartedAt1;
-  status: ObservationPassStatus;
+  status: "OBSERVED" | "PROVEN_REFUSAL" | "NOT_LAUNCHED" | "INTERRUPTED" | "PROOF_ABSENT" | "REFUSED";
 }
 /**
  * Risques en consultation : limites des mandats de démo en vigueur, état de l'arrêt d'urgence (sans commande),
