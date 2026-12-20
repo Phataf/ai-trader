@@ -16,6 +16,9 @@ propriétaire, qui cite ses expériences. Le rapport porte sa provenance en têt
 
 Limite : le rapport ne voit pas les barres. Le moteur prend le spread de chaque barre, jamais sous le plancher de
 l'instrument ; un jeu sans spread mesuré ne prouve donc pas G2, et le texte le rappelle toujours.
+
+Précondition de profondeur (``gate2_region``), plus stricte que les critères et sans rien en relâcher : la région lue
+est le bloc contigu d'avant la période déjà vue par le cadrage, d'au moins 520 jours de trading.
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from itertools import pairwise
 from typing import Final, Literal
@@ -31,7 +34,7 @@ from uuid import UUID
 
 from traderia.core.contracts import DataOrigin
 from traderia.core.contracts.lab import MIN_STRESS_SPREAD_MULTIPLIER, weakest_origin
-from traderia.lab.validation import Segment, Subperiod, TradingCalendar, day_start
+from traderia.lab.validation import Segment, Subperiod, TradingCalendar, day_end, day_start
 
 from .errors import BacktestError
 from .metrics import r_values
@@ -43,6 +46,12 @@ GATE2_SUBPERIODS: Final = 3
 GATE2_MIN_POSITIVE_SUBPERIODS: Final = 2
 GATE2_SOURCES: Final = frozenset({DataOrigin.EXTERNAL_HISTORICAL, DataOrigin.XM_DEMO, DataOrigin.XM_REAL})
 """Données admises par la porte 2 : historique externe ou XM."""
+GATE2_EXPOSED_FROM: Final = datetime(2025, 1, 1, tzinfo=UTC)
+"""Début de la période déjà vue par le cadrage, sous embargo : expositions déclarées pour EURUSD dans
+``research/declarations/cadrage-ftmo.yaml`` (prix du 2025-01-01 au 2026-05-17, coûts jusqu'au 2026-05-25). Ne change que
+par décision du propriétaire, jamais par un paramètre ; un test la relie à cette déclaration."""
+GATE2_MIN_DEPTH_TRADING_DAYS: Final = 520
+"""Profondeur minimale du bloc d'avant ``GATE2_EXPOSED_FROM`` : deux ans, comptés en jours de trading."""
 
 Gate2Code = Literal["G1_NET_AFTER_COSTS", "G2_SPREAD_STRESS", "G3_SUBPERIODS", "G4_MIN_TRADES", "G5_DATA_SOURCE"]
 
@@ -103,6 +112,21 @@ class Gate2Report:
             "Aucune admission : l'entrée en démo est une décision du propriétaire, jamais de ce rapport.",
         ]
         return "\n".join(lines)
+
+
+def gate2_region(calendar: TradingCalendar) -> tuple[datetime, datetime]:
+    """Région lue par la porte 2 : du premier jour de trading du jeu jusqu'à ``GATE2_EXPOSED_FROM`` (ou jusqu'au minuit
+    qui suit son dernier jour, s'il finit avant). Le bloc d'après la période déjà vue n'est jamais ajouté : la région
+    est contiguë. Moins de ``GATE2_MIN_DEPTH_TRADING_DAYS`` jours de trading entiers : refus."""
+    start = day_start(calendar.days[0])
+    end = min(GATE2_EXPOSED_FROM, day_end(calendar.days[-1]))
+    count = len(calendar.within(start, end)) if start < end else 0
+    if count < GATE2_MIN_DEPTH_TRADING_DAYS:
+        raise Gate2Error(
+            f"profondeur insuffisante pour la porte 2 : {count} jours de trading avant "
+            f"{GATE2_EXPOSED_FROM:%Y-%m-%d}, {GATE2_MIN_DEPTH_TRADING_DAYS} au moins"
+        )
+    return start, end
 
 
 def gate2_subperiods(calendar: TradingCalendar, start: datetime, end: datetime) -> tuple[Subperiod, ...]:

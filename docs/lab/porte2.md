@@ -9,7 +9,7 @@ reste une décision du propriétaire, qui cite ses expériences.
 | Code | Critère | Lecture |
 | --- | --- | --- |
 | `G1_NET_AFTER_COSTS` | gain net positif après coûts | scénario `REALISTIC`, somme des `net_pnl`, devise du compte |
-| `G2_SPREAD_STRESS` | encore positif avec des spreads multipliés par 1,5 | scénario `SPREAD_STRESS`, jugé sur ses propres trades |
+| `G2_SPREAD_STRESS` | encore positif, spreads × 1,5 | scénario `SPREAD_STRESS`, jugé sur ses propres trades |
 | `G3_SUBPERIODS` | positif sur au moins deux sous-périodes sur trois | gain net de chaque tiers de la région lue |
 | `G4_MIN_TRADES` | au moins 150 trades | positions fermées (fermée en plusieurs fois : une seule) |
 | `G5_DATA_SOURCE` | historique externe ou XM | provenance la plus faible du résultat |
@@ -30,17 +30,36 @@ Un gain net exactement nul n'est pas positif. Le R moyen est affiché, jamais ju
   mesure XM.
 - **Aucune admission** : `Gate2Report` constate ; aucune méthode ne change un statut.
 
-## 3. Limites
+## 3. Précondition de profondeur des données
+
+Une précondition nouvelle et plus stricte, posée avant les critères : ce n'est pas un changement des critères
+préenregistrés de REFERENCE § 16, et rien n'est relâché.
+
+- **Région lue** : `gate2_region` prend le calendrier de trading du jeu importé (le même que celui des sous-périodes)
+  et rend le bloc contigu qui va de son premier jour de trading jusqu'au 2025-01-01 (`GATE2_EXPOSED_FROM`), ou jusqu'à
+  son dernier jour s'il finit avant. Les jours de la période déjà vue et ceux d'après ne s'y ajoutent jamais.
+- **Profondeur** : au moins 520 jours de trading (`GATE2_MIN_DEPTH_TRADING_DAYS`, deux ans). En dessous, refus :
+  « profondeur insuffisante pour la porte 2 : N jours de trading avant 2025-01-01, 520 au moins ». Un jeu trop court
+  n'est jamais présenté comme complet.
+- **Source de la date** : la période déjà vue est déclarée pour EURUSD dans `research/declarations/cadrage-ftmo.yaml`
+  (prix du 2025-01-01 au 2026-05-17, coûts jusqu'au 2026-05-25) ; un test relie la constante à cette déclaration.
+  Elle ne change que par décision du propriétaire ; aucun paramètre ne la déplace.
+- L'importeur ne juge pas cette profondeur : il ne connaît ni la période déjà vue ni l'embargo.
+
+## 4. Limites
 
 - Le rapport ne voit pas les barres. Le moteur prend le spread de chaque barre, jamais sous le plancher de
   l'instrument : un jeu sans spread mesuré (source au cours acheteur seul) ne prouve pas G2. Le texte le rappelle
   toujours.
 - Tant que le jour du serveur XM n'est pas mesuré et que les défauts de données ne sont pas levés, aucune conclusion
   de marché ne se tire d'un rapport.
+- Aucun chemin sur données réelles n'appelle encore `gate2_region` : le parcours de bout en bout ne tourne que sur
+  un jeu `SIMULATED` et un jeu fictif. Règle : tout verdict de la porte 2 sur des données `EXTERNAL_HISTORICAL` ou
+  `XM_DEMO` passe par `gate2_region` ; le premier chemin sur données réelles portera un test qui l'impose.
 - La profondeur nécessaire pour 150 trades n'est pas connue avant le premier jeu réel ; les fenêtres d'évaluation
   validées sont maintenues, sans accélération artificielle du nombre de trades.
 
-## 4. Parcours de bout en bout (tests)
+## 5. Parcours de bout en bout (tests)
 
 `tests/unit/test_lab_gate2_path.py`, sans base :
 
