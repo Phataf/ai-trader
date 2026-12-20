@@ -1,0 +1,100 @@
+{
+  "envelope_version": 1,
+  "doc_type": "Mandate",
+  "doc_version": 1,
+  "algorithm": "ed25519",
+  "key_id": "owner-fixture",
+  "signed_at": "2026-12-07T14:35:00Z",
+  "payload": {
+    "mandate_id": "m1-demo",
+    "version": 1,
+    "supersedes_version": null,
+    "issued_at": "2026-12-06T14:35:00.000000Z",
+    "mode": "DEMO",
+    "account_refs": [
+      "xm-demo-a"
+    ],
+    "valid_from": "2026-12-07T14:35:00.000000Z",
+    "valid_until": "2027-03-07T14:35:00.000000Z",
+    "limits": {
+      "risk_per_trade": "0.02",
+      "max_open_risk_multiple": "1.5",
+      "max_positions": 2,
+      "max_trades_per_day": 10,
+      "pause_after_consecutive_losses": 3,
+      "pause_minutes": 30,
+      "capital_floor": "10",
+      "max_margin_fraction": "0.5",
+      "max_spread_multiple": "2"
+    },
+    "cycle": {
+      "kind": "CONTINUOUS",
+      "length_days": null,
+      "starts_at": null,
+      "end_on_gain_pct": null,
+      "end_on_loss_pct": null,
+      "capital_reference": "100",
+      "capital_policy": "FIXED",
+      "secure_fraction": null,
+      "virtual_reset_in_demo": false,
+      "resume_after_loss_limit": "OWNER"
+    },
+    "targets": {
+      "thresholds_pct": [
+        "25",
+        "50",
+        "100",
+        "200"
+      ],
+      "measured_from": "CYCLE_START",
+      "on_target": "CONTINUE",
+      "reduce_factor": "0.5",
+      "secure_fraction": "0.5",
+      "pause_hours": null
+    },
+    "sizing": {
+      "base": "CAPPED_CAPITAL",
+      "cap_multiple": "1"
+    },
+    "holding": {
+      "allowed_horizons": [
+        "SCALP",
+        "INTRADAY",
+        "SWING",
+        "POSITION"
+      ],
+      "weekend_positions_allowed": false,
+      "max_holding_days": null,
+      "min_holding_seconds": 120,
+      "news_blackout_minutes": 15
+    },
+    "reporting": {
+      "daily_summary": true,
+      "reports": [
+        "WEEKLY",
+        "MONTHLY"
+      ],
+      "timezone": "UTC"
+    },
+    "loss_budget": {
+      "total_usd": null,
+      "per_cycle_usd": null
+    },
+    "guardian": {
+      "heartbeat_stale_seconds": 60,
+      "on_heartbeat_stale": "ALERT_ONLY",
+      "close_unprotected_after_seconds": 5,
+      "margin_level_emergency_pct": null
+    },
+    "allowed_asset_classes": [
+      "METAL"
+    ],
+    "allowed_symbols": null,
+    "allowed_approaches": [
+      "DETERMINISTIC"
+    ],
+    "allowed_strategies": [],
+    "qualification_certificate_ids": []
+  },
+  "signature": "E2voly2+hX55zbb2/PI3VJyhq7hzQbuG3bPjBUhTh175wteG1kyernMInSZNusTfAenAPqR63DxSy96CfOdMCg=="
+}
