@@ -18,8 +18,8 @@ sans MetaTrader5**, avec les règles du lecteur D11 (``observation_report``), pa
 - **Chaque passage jugé seul**. Une heure de fin antérieure à une fin déjà vue parmi les passages lus est refusée
   (``OUT_OF_ORDER``) : l'ordre se juge dans cette fenêtre. Un rapport refusé ne masque pas les autres passages.
 - **Dernière observation prouvée** et **dernière tentative** séparées ; une dernière tentative non prouvée signale une
-  boucle arrêtée, sans reprise déduite ; au-delà de deux périodes plus ``MAX_PASS_SECONDS``, « en retard », sans cause
-  devinée. L'âge se compte depuis ``fin_utc``.
+  boucle arrêtée, sans reprise déduite ; au-delà de deux périodes plus ``OBSERVATION_PASS_BOUND_SECONDS``, « en
+  retard », sans cause devinée. L'âge se compte depuis ``fin_utc``.
 - **Journaux** : codes et compteurs seulement, jamais un chemin, un nom de fichier ni un contenu.
 """
 
@@ -77,7 +77,10 @@ log = get_logger("traderia.api")
 DEFAULT_PERIOD_MINUTES: Final = 30
 MIN_PERIOD_MINUTES: Final = 15
 MAX_PERIOD_MINUTES: Final = 240
-MAX_PASS_SECONDS: Final = 180
+# Borne d'un passage, même nom et même valeur que dans ``ops/windows/observation-loop.psm1`` (contrat v1.3).
+OBSERVATION_PASS_BOUND_SECONDS: Final = 240
+# Délai de publication d'un passage, compté depuis l'horodatage de son nom : la borne d'un passage.
+PUBLICATION_GRACE_SECONDS: Final = OBSERVATION_PASS_BOUND_SECONDS
 MAX_PASSES: Final = 20
 MAX_DIR_ENTRIES = 5_000  # module-level, not Final: lowered by a test
 IN_PROGRESS_DIR: Final = "en-cours"
@@ -110,7 +113,8 @@ __all__ = [
     "IN_PROGRESS_DIR",
     "MAX_DIR_ENTRIES",
     "MAX_PASSES",
-    "MAX_PASS_SECONDS",
+    "OBSERVATION_PASS_BOUND_SECONDS",
+    "PUBLICATION_GRACE_SECONDS",
     "ObservationSeriesReader",
     "ObservationSeriesSettings",
     "load_observation_config",
@@ -409,7 +413,7 @@ class ObservationSeriesReader:
 
     @property
     def late_after_seconds(self) -> int:
-        return 2 * self.settings.period_minutes * 60 + MAX_PASS_SECONDS
+        return 2 * self.settings.period_minutes * 60 + OBSERVATION_PASS_BOUND_SECONDS
 
     def respond(self, meta: ResponseMeta) -> ObservationResponse:
         now = meta.generated_at
