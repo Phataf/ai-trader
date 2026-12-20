@@ -575,8 +575,16 @@ function Start-LauncherProcess([string]$lanceur, [string[]]$arguments) {
 }
 
 function Get-LauncherFingerprint([string]$chemin) {
+    # SHA-256 par .NET, sans Get-FileHash : sous 5.1, cette fonction de script vient du module Utility chargé à la
+    # demande, introuvable quand un dossier de modules de PowerShell 7 précède celui de Windows dans PSModulePath.
     if (-not [IO.File]::Exists($chemin)) { return $null }
-    return (Get-FileHash -LiteralPath $chemin -Algorithm SHA256).Hash.ToLowerInvariant()
+    $octets = [IO.File]::ReadAllBytes($chemin)
+    $algorithme = [Security.Cryptography.SHA256]::Create()
+    try {
+        return [BitConverter]::ToString($algorithme.ComputeHash($octets)).Replace('-', '').ToLowerInvariant()
+    } finally {
+        $algorithme.Dispose()
+    }
 }
 
 function Get-LoopTime([scriptblock]$Horloge, [ref]$Derniere) {
