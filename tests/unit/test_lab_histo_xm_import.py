@@ -211,3 +211,120 @@ def test_an_xm_demo_manifest_with_simulated_labels_is_refused(
     with pytest.raises(LabDataError, match="xm-demo"):
         import_sample(DatasetCatalog(tmp_path / "catalog"), directory)
     assert not (tmp_path / "catalog" / "histo-test-m15").exists()
+
+
+# Garde H1 (fiche HISTO-XM v2.1, § 5) : un manifeste XM_DEMO n'est importé que si ses barres M15 prouvent la base
+# « New York + 7 h » ; l'écart mesuré par D12 doit égaler celui de la base déclarée à la date de la mesure.
+
+XM_DEMO_LABELS: dict[str, Any] = {"data_origin": "XM_DEMO", "account_ref": "xm-demo-a", "price_source": "xm-demo-bid"}
+H1_PREFIX = "Base horaire prouvée (H1, preuve 1, règle 1.0.0) : "
+
+
+def week_lines(
+    first_monday: datetime, last_friday: datetime, *, earlier: frozenset[datetime] = frozenset()
+) -> list[str]:
+    """Barres M15 fictives, du lundi 00:00 au vendredi 23:45, heure d'un serveur New York + 7 h. Pour les semaines dont
+    le dimanche est dans ``earlier``, la session est avancée d'une heure (du dimanche 23:00 au vendredi 22:45) : c'est
+    ce que montrerait un serveur à l'heure d'Europe de l'Est pendant une semaine d'écart."""
+    lines: list[str] = []
+    day, index = first_monday, 0
+    while day <= last_friday:
+        if day.weekday() < 5:
+            sunday = day - timedelta(days=day.weekday() + 1)
+            shift = timedelta(hours=1) if sunday in earlier else timedelta(0)
+            for slot in range(96):
+                moment = day + timedelta(minutes=15 * slot) - shift
+                o = 1.03 + 0.0001 * (index % 7)
+                c = o + 0.00005
+                lines.append(f"{moment:%Y-%m-%d %H:%M:%S},{o:.5f},{c + 0.00003:.5f},{o - 0.00003:.5f},{c:.5f},12,12,0")
+                index += 1
+        day += timedelta(days=1)
+    return lines
+
+
+# Du lundi 26/02/2024 au vendredi 08/11/2024 : semaines d'écart des 10, 17 et 24/03 et du 27/10/2024.
+YEAR_2024 = (datetime(2024, 2, 26), datetime(2024, 11, 8))  # noqa: DTZ001 - heure du serveur, sans fuseau
+GAP_WEEKS_2024 = frozenset(
+    datetime(2024, month, day)  # noqa: DTZ001 - heure du serveur, sans fuseau
+    for month, day in ((3, 10), (3, 17), (3, 24), (10, 27))
+)
+
+
+def test_an_xm_demo_import_is_proved_by_its_own_bars(tmp_path: Path) -> None:
+    directory = write_histo(tmp_path / "histo", week_lines(*YEAR_2024), **XM_DEMO_LABELS)
+    descriptor, report = import_sample(DatasetCatalog(tmp_path / "catalog"), directory, title="Barres M15 fictives")
+    assert descriptor.data_origin is DataOrigin.XM_DEMO and report.data_origin is DataOrigin.XM_DEMO
+    assert (descriptor.account_ref, descriptor.price_source) == ("xm-demo-a", "xm-demo-bid")
+    assert H1_PREFIX in descriptor.notes
+    for week in ("2024-03-10", "2024-03-17", "2024-03-24", "2024-10-27"):
+        assert week in descriptor.notes
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        pytest.param(week_lines(*YEAR_2024, earlier=GAP_WEEKS_2024), id="eastern-europe-server"),
+        pytest.param(server_lines(MONDAY, 40), id="too-short-to-prove"),
+    ],
+)
+def test_an_xm_demo_manifest_can_never_skip_the_h1_proof(tmp_path: Path, lines: list[str]) -> None:
+    directory = write_histo(tmp_path / "histo", lines, **XM_DEMO_LABELS)
+    with pytest.raises(LabDataError, match=r"base horaire non prouvée \(H1\)"):
+        import_sample(DatasetCatalog(tmp_path / "catalog"), directory, title="Barres M15 fictives")
+    assert not (tmp_path / "catalog" / "histo-test-m15").exists()
+
+
+def test_the_refusal_names_the_first_faulty_week(tmp_path: Path) -> None:
+    directory = write_histo(tmp_path / "histo", week_lines(*YEAR_2024, earlier=GAP_WEEKS_2024), **XM_DEMO_LABELS)
+    with pytest.raises(LabDataError, match=r"semaine du 2024-03-10.*fautes au total"):
+        import_sample(DatasetCatalog(tmp_path / "catalog"), directory, title="Barres M15 fictives")
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"server_utc_offset_seconds": 10800}, "convention horaire"),  # décembre : New York + 7 attend 7200 s
+        ({"server_offset_measured_at": "2026-10-30T10:00:00Z", "server_utc_offset_seconds": 10800}, "fenêtre"),
+        ({"server_offset_measured_at": "hier"}, "D12"),
+    ],
+)
+def test_the_declared_basis_must_match_the_measured_offset(
+    tmp_path: Path, changes: dict[str, Any], message: str
+) -> None:
+    directory = write_histo(tmp_path / "histo", server_lines(MONDAY, 8), **changes)
+    with pytest.raises(LabDataError, match=message):
+        import_sample(DatasetCatalog(tmp_path / "catalog"), directory)
+    assert not (tmp_path / "catalog" / "histo-test-m15").exists()
+
+
+def test_an_xm_demo_import_needs_the_new_york_plus_seven_basis(tmp_path: Path) -> None:
+    labels = {**XM_DEMO_LABELS, "server_utc_offset_seconds": 3600}  # cohérent avec New York + 6 en décembre
+    directory = write_histo(tmp_path / "histo", week_lines(*YEAR_2024), **labels)
+    with pytest.raises(LabDataError, match=r"New York \+ 7"):
+        import_sample(DatasetCatalog(tmp_path / "catalog"), directory, time_basis=TimeBasis("SERVER_NY_OFFSET", 6))
+    assert not (tmp_path / "catalog" / "histo-test-m15").exists()
+
+
+def test_a_manifest_without_m15_is_refused(tmp_path: Path) -> None:
+    directory = write_histo(
+        tmp_path / "histo", server_lines(MONDAY, 8), entry={"timeframe": "M1", "path": "EURUSD_M1.csv"}
+    )
+    (directory / "EURUSD_M15.csv").rename(directory / "EURUSD_M1.csv")
+    with pytest.raises(LabDataError, match="preuve H1 définie sur M15"):
+        import_sample(DatasetCatalog(tmp_path / "catalog"), directory, timeframe="M1")
+    assert not (tmp_path / "catalog" / "histo-test-m15").exists()
+
+
+def test_a_simulated_import_says_its_basis_is_not_proved(tmp_path: Path) -> None:
+    directory = write_histo(tmp_path / "histo", server_lines(MONDAY, 40))
+    descriptor, _ = import_sample(DatasetCatalog(tmp_path / "catalog"), directory)
+    assert "Base horaire non prouvée (jeu simulé, jamais une mesure)" in descriptor.notes
+    assert H1_PREFIX not in descriptor.notes
+
+
+def test_a_summer_measurement_of_the_same_basis_is_accepted(tmp_path: Path) -> None:
+    """New York + 7 en juillet attend 10800 s : un écart juste d'une autre saison n'est jamais refusé à tort."""
+    summer = {"server_offset_measured_at": "2026-07-15T10:00:00Z", "server_utc_offset_seconds": 10800}
+    directory = write_histo(tmp_path / "histo", server_lines(MONDAY, 40), **summer)
+    descriptor, _ = import_sample(DatasetCatalog(tmp_path / "catalog"), directory)
+    assert "10800" in descriptor.notes and "2026-07-15" in descriptor.notes
