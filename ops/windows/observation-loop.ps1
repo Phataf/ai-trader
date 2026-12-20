@@ -36,5 +36,5 @@ $resultat = Invoke-ObservationLoop -Dossier $Dossier -Accounts $Accounts -Compli
     -Racine $Racine -Lanceur (Join-Path $PSScriptRoot 'observation-launch.ps1') -EmpreinteLanceur $EmpreinteLanceur `
     -Reglage (Join-Path $Racine 'config\ops\observation-loop.local.json') `
     -Constat (Join-Path $Racine 'config\ops\h-obs-1.local.json') `
-    -ProcessusPropre $PID
+    -ProcessusPropre $PID -ProvenanceAttendue 'XM_DEMO'
 exit $resultat.Code

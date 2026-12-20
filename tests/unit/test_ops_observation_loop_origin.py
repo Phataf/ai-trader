@@ -92,8 +92,8 @@ def test_a_report_without_the_expected_origin_account_or_controls_is_not_proven(
 @WINDOWS
 def test_the_console_names_the_expected_origin_at_start_and_at_the_end(tmp_path: Path) -> None:
     console = Bench(tmp_path).run()["console"]
-    assert "provenance attendue : SIMULATED" in console[0]
-    assert "provenance attendue : SIMULATED" in console[-1]
+    assert "provenance attendue : simulée" in console[0]
+    assert "provenance attendue : simulée" in console[-1]
 
 
 def test_the_entry_point_passes_only_the_xm_origin_and_does_not_expose_it() -> None:
@@ -114,7 +114,7 @@ def _loop_constant(name: str) -> str:
 def test_the_loop_the_producer_and_the_interface_share_the_account_and_controls_phrases() -> None:
     # Une phrase changée d'un seul côté ferait refuser tous les passages réels sans qu'aucun test du banc n'échoue.
     assert _loop_constant("OBSERVATION_ACCOUNT_LABEL") == ACCOUNT_A_LABEL
-    assert _loop_constant("OBSERVATION_CONTROLS") == OBSERVED_CONTROLS
+    assert _loop_constant("OBSERVED_CONTROLS") == OBSERVED_CONTROLS
     producer = PRODUCER.read_text("utf-8")
     assert f'"account": "{ACCOUNT_A_LABEL}",' in producer
     assert f'"controls": "{OBSERVED_CONTROLS}",' in producer

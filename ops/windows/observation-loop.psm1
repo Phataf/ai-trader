@@ -27,6 +27,10 @@ Set-Variable -Name OBSERVATION_IN_PROGRESS_DIR -Value 'en-cours' -Option Constan
 Set-Variable -Name OBSERVATION_MAX_JSON_BYTES -Value 65536 -Option Constant
 Set-Variable -Name OBSERVATION_SESSION_MINUTES -Value 480 -Option Constant
 Set-Variable -Name OBSERVATION_AMOUNT_KEYS -Value @('balance', 'equity', 'margin', 'profit') -Option Constant
+Set-Variable -Name OBSERVATION_ACCOUNT_LABEL -Value 'compte de démo A' -Option Constant
+Set-Variable -Name OBSERVED_CONTROLS -Value 'contrôles 1 à 6 du texte n° 2 satisfaits au rattachement' -Option Constant
+Set-Variable -Name OBSERVATION_ORIGINS -Value @('XM_DEMO', 'SIMULATED') -Option Constant
+# OBSERVATION_ACCOUNT_LABEL et OBSERVED_CONTROLS : phrases du producteur et de l'interface, à l'identique.
 # OBSERVATION_ARCHIVE_DIR : dossier d'archivage de l'outil du chantier 5 ; la boucle n'y déplace jamais rien.
 
 # --- H-OBS-1 : début du bloc partagé (identique dans observation-launch.ps1 et observation-loop.psm1) ---
@@ -550,11 +554,25 @@ function Test-ReportAmount($lu) {
     return ($lu.Texte -match ('"(' + $cles + ')"\s*:'))
 }
 
-function Test-ReportObserved($lu) {
+function Test-ReportObserved($lu, [string]$provenance) {
+    # Prouvé : résultat observé, provenance attendue, compte de démo A et contrôles du rattachement, à l'octet près.
     if (-not $lu.Present -or -not $lu.Ok) { return $false }
     $rapport = $lu.Valeur
     if (-not ($rapport -is [System.Collections.Generic.Dictionary[string, object]])) { return $false }
-    return ($rapport.ContainsKey('result') -and (Test-OrdinalEqual $rapport['result'] 'observé'))
+    $attendu = @{ result = 'observé'; data_origin = $provenance; account = $OBSERVATION_ACCOUNT_LABEL
+        controls = $OBSERVED_CONTROLS }
+    foreach ($cle in $attendu.Keys) {
+        if (-not $rapport.ContainsKey($cle)) { return $false }
+        if (-not (Test-OrdinalEqual $rapport[$cle] $attendu[$cle])) { return $false }
+    }
+    return $true
+}
+
+function Format-ExpectedOrigin([string]$provenance) {
+    # En mots pour la console, jamais l'étiquette du rapport : un passage simulé ne se lit pas comme une mesure XM.
+    if ([string]::Equals($provenance, 'XM_DEMO', [StringComparison]::Ordinal)) { return 'démo XM' }
+    if ([string]::Equals($provenance, 'SIMULATED', [StringComparison]::Ordinal)) { return 'simulée' }
+    return 'refusée'
 }
 
 # --- lancement d'un passage -----------------------------------------------------------------------------------------
@@ -624,15 +642,18 @@ function New-LoopResult([int]$code, [string]$motif, [int]$passages, [int]$prouve
     return [pscustomobject]@{ Code = $code; Motif = $motif; Passages = $passages; Prouves = $prouves }
 }
 
-function Format-LoopEnd($resultat) {
+function Format-LoopEnd($resultat, [string]$mots) {
     if ($resultat.Code -eq 0) {
-        return ('Boucle d''observation : fin normale après ' + $resultat.Prouves + ' passage(s) prouvé(s).')
+        return ('Boucle d''observation : fin normale après ' + $resultat.Prouves + ' passage(s) prouvé(s) ; ' +
+            'provenance attendue : ' + $mots + '.')
     }
     if ($resultat.Code -eq 2) {
-        return ('Boucle d''observation : refus de démarrer, motif ' + $resultat.Motif + ' ; rien n''est lancé.')
+        return ('Boucle d''observation : refus de démarrer, motif ' + $resultat.Motif + ' ; rien n''est lancé ; ' +
+            'provenance attendue : ' + $mots + '.')
     }
     return ('Boucle d''observation : arrêt définitif, motif ' + $resultat.Motif + ', après ' + $resultat.Passages +
-        ' passage(s), dont ' + $resultat.Prouves + ' prouvé(s) ; rien n''est relancé.')
+        ' passage(s), dont ' + $resultat.Prouves + ' prouvé(s) ; rien n''est relancé ; provenance attendue : ' +
+        $mots + '.')
 }
 
 # --- la boucle ------------------------------------------------------------------------------------------------------
@@ -652,6 +673,7 @@ function Invoke-ObservationLoop {
         [string]$Reglage,
         [string]$Constat,
         [int]$ProcessusPropre,
+        [string]$ProvenanceAttendue,
         [scriptblock]$LireLigneDeCommande = {
             (Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId = ' + $ProcessusPropre)).CommandLine
         },
@@ -666,9 +688,15 @@ function Invoke-ObservationLoop {
     $prouves = 0
     $resultat = $null
     $leve = $false
+    $mots = Format-ExpectedOrigin $ProvenanceAttendue
     $derniere = $null
     try {
         # Démarrage, dans l'ordre du plan : C40, empreinte, constat, réglage, période, dossiers, table.
+        # Provenance attendue des rapports : obligatoire, XM_DEMO ou SIMULATED à l'octet près, avant toute lecture.
+        if (-not ($OBSERVATION_ORIGINS -ccontains $ProvenanceAttendue)) {
+            $resultat = New-LoopResult 2 'PARAMETRE_INVALIDE' 0 0
+            return $resultat
+        }
         $ligne = & $LireLigneDeCommande
         if ($InvocationName -eq '.' -or -not (Test-ConformingLaunch $ligne $ScriptPath)) {
             $resultat = New-LoopResult 2 'LANCEMENT_NON_CONFORME' 0 0
@@ -725,7 +753,7 @@ function Invoke-ObservationLoop {
         $levee = 'non'
         if ($leve) { $levee = 'oui' }
         & $Ecrire ('Boucle d''observation : ' + $passagesMax + ' passage(s) au plus, période ' + $periode +
-            ' min ; levée de la règle D11 pour l''API : ' + $levee + '.')
+            ' min ; levée de la règle D11 pour l''API : ' + $levee + ' ; provenance attendue : ' + $mots + '.')
 
         $debutSession = $null
         $finPrecedente = $null
@@ -815,7 +843,7 @@ function Invoke-ObservationLoop {
                 $nomFinal = Format-PassName $verdict.Debut
                 if ($verdict.Code -eq 1) {
                     $motif = 'PASSAGE_INTERROMPU'
-                } elseif ($verdict.CodeSortie -ne 0 -or -not (Test-ReportObserved $luRapport)) {
+                } elseif ($verdict.CodeSortie -ne 0 -or -not (Test-ReportObserved $luRapport $ProvenanceAttendue)) {
                     $motif = 'PASSAGE_NON_PROUVE'
                 }
             }
@@ -851,7 +879,7 @@ function Invoke-ObservationLoop {
         $resultat = New-LoopResult $code 'EXCEPTION_BOUCLE' $passages $prouves
         return $resultat
     } finally {
-        if ($null -ne $resultat) { & $Ecrire (Format-LoopEnd $resultat) }
+        if ($null -ne $resultat) { & $Ecrire (Format-LoopEnd $resultat $mots) }
     }
 }
 
