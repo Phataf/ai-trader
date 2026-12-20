@@ -17,6 +17,10 @@ sans MetaTrader5**, avec les règles du lecteur D11 (``observation_report``), pa
   ``MAX_DIR_ENTRIES`` entrées est refusé en entier.
 - **Chaque passage jugé seul**. Une heure de fin antérieure à une fin déjà vue parmi les passages lus est refusée
   (``OUT_OF_ORDER``) : l'ordre se juge dans cette fenêtre. Un rapport refusé ne masque pas les autres passages.
+- **Paire rapport et issue** (contrat d'écriture v1.3) : l'issue est le marqueur de fin, publiée en dernier. Un rapport
+  seul est « publication en cours » tant que son passage, compté depuis l'horodatage de son nom, a au plus
+  ``PUBLICATION_GRACE_SECONDS`` ; ses empreintes ne sont alors confrontées que si une ligne l'attend déjà. Au-delà, ou
+  nommé dans le futur, c'est une anomalie : « preuve absente », motif ``ISSUE_MISSING``. Jamais « observé ».
 - **Dernière observation prouvée** et **dernière tentative** séparées ; une dernière tentative non prouvée signale une
   boucle arrêtée, sans reprise déduite ; au-delà de deux périodes plus ``OBSERVATION_PASS_BOUND_SECONDS``, « en
   retard », sans cause devinée. L'âge se compte depuis ``fin_utc``.
@@ -29,7 +33,7 @@ import hashlib
 import os
 import re
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
 
@@ -356,6 +360,14 @@ def _interrupted(read: _Pass, issue: _Interrupted, expected: _Expected, now: dat
     return ObservationPassStatus.INTERRUPTED  # un rapport partiel y est attendu : son motif reste secondaire
 
 
+def _launcher_refused(read: _Pass, expected: _Expected) -> ObservationPassStatus:
+    if read.has_report:
+        read.findings.add(ObservationRefusal.ISSUE_NOT_FINISHED)  # le lanceur n'écrit aucun rapport quand il refuse
+        return ObservationPassStatus.REFUSED
+    read.checksums = _checksums(read.findings, expected, _present_files(read))
+    return ObservationPassStatus.REFUSED if read.findings.refusals else ObservationPassStatus.NOT_LAUNCHED
+
+
 def _status(read: _Pass, expected: _Expected, now: datetime) -> ObservationPassStatus:
     issue = read.issue
     if isinstance(issue, _Finished):
@@ -363,17 +375,31 @@ def _status(read: _Pass, expected: _Expected, now: datetime) -> ObservationPassS
     if isinstance(issue, _Interrupted):
         return _interrupted(read, issue, expected, now)
     if isinstance(issue, _LauncherRefused):
-        if not read.has_report:
-            read.checksums = _checksums(read.findings, expected, _present_files(read))
-            return ObservationPassStatus.REFUSED if read.findings.refusals else ObservationPassStatus.NOT_LAUNCHED
-        read.findings.add(ObservationRefusal.ISSUE_NOT_FINISHED)  # le lanceur n'écrit aucun rapport quand il refuse
-        return ObservationPassStatus.REFUSED
+        return _launcher_refused(read, expected)
     if not read.has_report:  # issue illisible, seule
         read.findings.add(ObservationRefusal.REPORT_MISSING)
         return ObservationPassStatus.REFUSED
-    if read.report_sha is not None:  # rapport sans issue lisible
+    if not read.has_issue and not read.findings.refusals:
+        return _report_alone(read, expected, now)
+    if read.report_sha is not None:  # rapport avec une issue illisible ou hors format
         read.checksums = _checksums(read.findings, expected, [(read.report_path.name, read.report_sha)])
     return ObservationPassStatus.REFUSED if read.findings.refusals else ObservationPassStatus.PROOF_ABSENT
+
+
+def _report_alone(read: _Pass, expected: _Expected, now: datetime) -> ObservationPassStatus:
+    """Rapport lisible et conforme, sans issue : « publication en cours » dans le délai, anomalie au-delà."""
+    age = now - read.started
+    publishing = -FUTURE_TOLERANCE <= age <= timedelta(seconds=PUBLICATION_GRACE_SECONDS)
+    checks = [] if read.report_sha is None else [(read.report_path.name, read.report_sha)]
+    if publishing and isinstance(expected, dict) and read.report_path.name not in expected:
+        return ObservationPassStatus.PUBLISHING  # aucune ligne ne l'attend encore : rien à confronter
+    read.checksums = _checksums(read.findings, expected, checks)
+    if read.findings.refusals:
+        return ObservationPassStatus.REFUSED
+    if publishing:
+        return ObservationPassStatus.PUBLISHING
+    read.findings.add(ObservationRefusal.ISSUE_MISSING)
+    return ObservationPassStatus.PROOF_ABSENT
 
 
 _PROOF: Final = {
@@ -458,7 +484,8 @@ class ObservationSeriesReader:
             files_out_of_pattern=listing.out_of_pattern,
             freshness=freshness,
             silence_seconds=silence,
-            interrupted=latest_attempt is not None and latest_attempt.status is not ObservationPassStatus.OBSERVED,
+            interrupted=latest_attempt is not None
+            and latest_attempt.status not in {ObservationPassStatus.OBSERVED, ObservationPassStatus.PUBLISHING},
             latest_proven=latest_proven,
             latest_attempt=latest_attempt,
             history=history,

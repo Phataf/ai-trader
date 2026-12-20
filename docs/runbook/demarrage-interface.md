@@ -269,11 +269,12 @@ Ce que le bloc affiche alors :
 - **« Observation interrompue : seul le propriétaire relance »** quand la dernière tentative n'est pas une observation
   prouvée, quelle qu'en soit la raison. L'écran ne relance rien et ne déduit aucune reprise d'un passage plus ancien ;
   la dernière observation prouvée reste affichée avec son âge.
-- **En retard** quand aucune observation prouvée n'est venue depuis deux périodes plus 180 s. La cause n'est pas
-  devinée : boucle arrêtée, poste en veille ou simple retard. Sans aucun passage : « Aucune observation », jamais zéro.
+- **En retard** quand aucune observation prouvée n'est venue depuis deux périodes plus 240 s, la borne d'un passage,
+  la même que celle de la boucle. La cause n'est pas devinée : boucle arrêtée, poste en veille ou simple retard. Sans
+  aucun passage : « Aucune observation », jamais zéro.
 - **Historique** des 20 passages les plus récents, chacun avec son statut : observé, refus prouvé du module, non lancé
-  (refus du lanceur), interrompu, preuve absente, refusé par le lecteur. **Compteurs** : passages trouvés, non lus
-  au-delà des 20, fichiers hors motif.
+  (refus du lanceur), interrompu, publication en cours, preuve absente, refusé par le lecteur. **Compteurs** :
+  passages trouvés, non lus au-delà des 20, fichiers hors motif.
 
 Règles de lecture et limites connues :
 
@@ -287,8 +288,11 @@ Règles de lecture et limites connues :
   écart font refuser le passage.
 - Les noms hors du motif exact, les liens symboliques, les sous-dossiers et les horodatages invalides sont comptés,
   jamais ouverts. La sortie d'erreur du lanceur (`.stderr.txt`) reste dans `en-cours` : ni lue, ni comptée.
-- **Fenêtre de rangement** : la boucle renomme le rapport, puis l'issue. Lu entre les deux, le passage le plus récent
-  apparaît « preuve absente » jusqu'à la lecture suivante, jamais « observé » à tort.
+- **Fenêtre de rangement** : la boucle renomme le rapport, puis l'issue ; l'issue est le marqueur de fin. Lu entre les
+  deux, un rapport seul apparaît « publication en cours » tant que son passage (l'heure de son nom) a au plus 240 s,
+  sans alerte d'interruption ; au-delà, c'est une anomalie, « preuve absente » avec le motif « issue absente » et
+  l'alerte. Jamais « observé » à tort. Une issue « terminé » sans rapport est refusée ; une issue lisible mais
+  hors format a son propre motif, « issue non conforme ».
 - Une exception du lanceur à son tout début n'écrit ni rapport ni issue : rien n'apparaît, et le bloc passe « en
   retard » au terme du délai.
 - **Risques résiduels** : un fichier peut être remplacé entre le listage du dossier et sa lecture, et un lien dur n'est

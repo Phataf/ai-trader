@@ -473,6 +473,7 @@ class ObservationRefusal(StrEnum):
     ISSUE_NOT_FINISHED = "ISSUE_NOT_FINISHED"  # « interrompu » ou « refusé »
     ISSUE_TIMES_INCONSISTENT = "ISSUE_TIMES_INCONSISTENT"
     ISSUE_IN_FUTURE = "ISSUE_IN_FUTURE"
+    ISSUE_MISSING = "ISSUE_MISSING"  # rapport seul au-delà du délai de publication : anomalie, « issue absente »
     ISSUE_INVALID = "ISSUE_INVALID"  # issue au JSON lisible mais hors format : jamais « preuve absente »
     EXIT_CODE_MISMATCH = "EXIT_CODE_MISMATCH"
     CHECKSUMS_UNREADABLE = "CHECKSUMS_UNREADABLE"
@@ -538,7 +539,8 @@ class ObservationPassStatus(StrEnum):
     PROVEN_REFUSAL = "PROVEN_REFUSAL"  # rapport « refus » prouvé par une issue « terminé », code 1
     NOT_LAUNCHED = "NOT_LAUNCHED"  # issue « refusé » du lanceur, seule : rien n'a été lancé
     INTERRUPTED = "INTERRUPTED"  # issue « interrompu »
-    PROOF_ABSENT = "PROOF_ABSENT"  # rapport sans issue lisible
+    PUBLISHING = "PUBLISHING"  # rapport seul dans le délai de publication : « publication en cours », jamais prouvé
+    PROOF_ABSENT = "PROOF_ABSENT"  # rapport sans issue lisible, ou seul au-delà du délai de publication
     REFUSED = "REFUSED"  # refus du lecteur (format, nom, ordre, empreintes, montant…)
 
 
