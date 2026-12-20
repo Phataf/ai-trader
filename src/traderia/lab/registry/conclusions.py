@@ -24,11 +24,12 @@ pas ces clés). L'enregistrement d'un résultat (``conclusion_refusals``, contra
 explicite ``UNVERIFIED`` : un résultat sans prudence justifiée s'enregistre, mais ne sert jamais de preuve. Une
 exécution prospective XM, dont les coûts sont observés et rien n'est déclaré, relève du second couple.
 
-**Jour du serveur** : le moteur écrit toujours ``metrics["server_day_measured"]``, vrai ou faux ; faux pour un
-backtest qui lit des barres journalières agrégées d'un historique XM sans mesure du jour du serveur (H-CLK-03). Seule la
-valeur ``true`` vaut une mesure : une clé absente, nulle ou d'un autre type n'en est jamais une (une valeur inconnue
-n'est jamais favorable). Mêmes refus que ``UNVERIFIED``, et un tel résultat ne sert jamais de preuve. Limite : seul ce
-module l'impose ; la base (migrations 0006 et 0010) ne connaît pas cette clé.
+**Jour du serveur** : le moteur écrit ``metrics["server_day_measured"]``, vrai ou faux, sur tout résultat complet
+(jamais vrai sur une exécution interrompue) ; faux pour tout backtest sur un historique XM sans mesure du jour du
+serveur (H-CLK-03), quelles que soient les barres lues ou les positions gardées : l'heure des swaps en dépend aussi.
+Seule la valeur ``true`` vaut une mesure : une clé absente, nulle ou d'un autre type n'en est jamais une (une valeur
+inconnue n'est jamais favorable). Mêmes refus que ``UNVERIFIED``, et un tel résultat ne sert jamais de preuve.
+Limite : seul ce module l'impose ; la base (migrations 0006 et 0010) ne connaît pas cette clé.
 """
 
 from __future__ import annotations
@@ -51,8 +52,8 @@ def is_unverified(result: ExperimentResult) -> bool:
 
 
 def has_evidence_prudence(result: ExperimentResult) -> bool:
-    """Vrai seulement si la prudence d'exécution et l'origine des coûts écrites forment un couple justifié, et si les
-    barres journalières lues ne reposent pas sur un jour du serveur XM non mesuré."""
+    """Vrai seulement si la prudence d'exécution et l'origine des coûts écrites forment un couple justifié, et si
+    le résultat ne repose pas sur un jour du serveur XM non mesuré."""
     pair = (result.metrics.get("execution_prudence"), result.metrics.get("execution_costs"))
     return pair in EVIDENCE_PRUDENCE and not has_unmeasured_server_day(result)
 
@@ -75,7 +76,7 @@ def conclusion_refusals(result: ExperimentResult) -> list[str]:
         )
     if has_unmeasured_server_day(result):
         refusals.append(
-            "barres journalières sur un jour du serveur XM non mesuré (H-CLK-03) : résultat exploratoire, aucune "
+            "historique XM dont le jour du serveur n'est pas mesuré (H-CLK-03) : résultat exploratoire, aucune "
             "conclusion MARKET avant un recalcul avec une mesure"
         )
     return refusals
