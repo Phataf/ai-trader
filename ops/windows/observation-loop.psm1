@@ -30,6 +30,9 @@ Set-Variable -Name OBSERVATION_AMOUNT_KEYS -Value @('balance', 'equity', 'margin
 Set-Variable -Name OBSERVATION_ACCOUNT_LABEL -Value 'compte de démo A' -Option Constant
 Set-Variable -Name OBSERVED_CONTROLS -Value 'contrôles 1 à 6 du texte n° 2 satisfaits au rattachement' -Option Constant
 Set-Variable -Name OBSERVATION_ORIGINS -Value @('XM_DEMO', 'SIMULATED') -Option Constant
+Set-Variable -Name OBSERVATION_TERMINAL_IMAGE -Value 'terminal64.exe' -Option Constant
+Set-Variable -Name OBSERVATION_UV_IMAGE -Value 'uv.exe' -Option Constant
+Set-Variable -Name OBSERVATION_STOP_WAIT_SECONDS -Value 10 -Option Constant
 # OBSERVATION_ACCOUNT_LABEL et OBSERVED_CONTROLS : phrases du producteur et de l'interface, à l'identique.
 # OBSERVATION_ARCHIVE_DIR : dossier d'archivage de l'outil du chantier 5 ; la boucle n'y déplace jamais rien.
 
@@ -575,6 +578,75 @@ function Format-ExpectedOrigin([string]$provenance) {
     return 'refusée'
 }
 
+# --- lanceur expiré (point d) ----------------------------------------------------------------------------------------
+
+function Get-ProcessCreationUtc($p) {
+    # Date de création en UTC : DateTime de Win32_Process (heure locale) ou texte ISO à fuseau explicite ; $null sinon.
+    if (-not ($p.PSObject.Properties.Name -contains 'CreationDate')) { return $null }
+    $valeur = $p.CreationDate
+    if ($valeur -is [DateTime]) { return $valeur.ToUniversalTime() }
+    return (ConvertTo-UtcInstant $valeur)
+}
+
+function Get-ExpiredLauncherTree([object[]]$Table, [int]$Lanceur, [int]$Parent, [DateTime]$Depuis) {
+    # Le lanceur du passage, enfant de cette console et né après le départ (aucun PID réutilisé), puis ses
+    # descendants nés après ce départ, avec leur profondeur. terminal64.exe et ce qui en descend ne sont jamais retenus.
+    $liste = @($Table)
+    $retenus = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($p in $liste) {
+        $ne = Get-ProcessCreationUtc $p
+        $sien = [int]$p.ProcessId -eq $Lanceur -and [int]$p.ParentProcessId -eq $Parent
+        if ($sien -and $null -ne $ne -and $ne -ge $Depuis) {
+            $retenus.Add([pscustomobject]@{ Id = $Lanceur; Nom = [string]$p.Name; Ne = $ne; Profondeur = 0 })
+            break
+        }
+    }
+    for ($i = 0; $i -lt $retenus.Count; $i++) {
+        $ancetre = $retenus[$i]
+        foreach ($p in $liste) {
+            if ([int]$p.ParentProcessId -ne $ancetre.Id -or [int]$p.ProcessId -eq $Lanceur) { continue }
+            $nom = [string]$p.Name
+            if ([string]::Equals($nom, $OBSERVATION_TERMINAL_IMAGE, [StringComparison]::OrdinalIgnoreCase)) { continue }
+            $ne = Get-ProcessCreationUtc $p
+            if ($null -eq $ne -or $ne -lt $Depuis) { continue }
+            $deja = $false
+            foreach ($r in $retenus) { if ($r.Id -eq [int]$p.ProcessId) { $deja = $true } }
+            if ($deja) { continue }
+            $retenus.Add([pscustomobject]@{
+                    Id = [int]$p.ProcessId; Nom = [string]$p.Name; Ne = $ne; Profondeur = $ancetre.Profondeur + 1 })
+        }
+    }
+    return $retenus
+}
+
+function Stop-ExpiredLauncher([object[]]$Table, [int]$Lanceur, [int]$Parent, [DateTime]$Depuis,
+    [scriptblock]$Arreter, [scriptblock]$Attendre, [scriptblock]$LireProcessus) {
+    # Les plus profonds d'abord, le lanceur en dernier ; jamais uv lui-même (il sort quand son enfant est arrêté, et
+    # l'arrêter laisserait cet enfant orphelin). Puis 10 s d'attente et une table relue : motif nommé, aucune relance.
+    $retenus = @(Get-ExpiredLauncherTree -Table $Table -Lanceur $Lanceur -Parent $Parent -Depuis $Depuis)
+    $ordre = New-Object 'System.Collections.Generic.List[object]'
+    $profondeurMax = 0
+    foreach ($r in $retenus) { if ($r.Profondeur -gt $profondeurMax) { $profondeurMax = $r.Profondeur } }
+    for ($niveau = $profondeurMax; $niveau -ge 0; $niveau--) {
+        foreach ($r in $retenus) { if ($r.Profondeur -eq $niveau) { $ordre.Add($r) } }
+    }
+    $refus = $false
+    foreach ($r in $ordre) {
+        if ([string]::Equals($r.Nom, $OBSERVATION_UV_IMAGE, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        try { & $Arreter $r.Id } catch { $refus = $true }
+    }
+    if ($retenus.Count -eq 0) { return 'LANCEUR_VIVANT' }
+    & $Attendre $OBSERVATION_STOP_WAIT_SECONDS
+    $relue = @(& $LireProcessus)
+    foreach ($r in $retenus) {
+        foreach ($p in $relue) {
+            if ([int]$p.ProcessId -eq $r.Id -and (Get-ProcessCreationUtc $p) -eq $r.Ne) { return 'LANCEUR_NON_ARRETE' }
+        }
+    }
+    if ($refus) { return 'LANCEUR_NON_ARRETE' }
+    return 'LANCEUR_VIVANT'
+}
+
 # --- lancement d'un passage -----------------------------------------------------------------------------------------
 
 function ConvertTo-QuotedArgument([string]$valeur) {
@@ -687,7 +759,8 @@ function Invoke-ObservationLoop {
         [scriptblock]$Attendre = { param([double]$secondes) Start-Sleep -Seconds ([int]$secondes) },
         [scriptblock]$Lancer = ${function:Start-LauncherProcess},
         [scriptblock]$Deplacer = { param([string]$source, [string]$cible) [IO.File]::Move($source, $cible) },
-        [scriptblock]$Ecrire = { param([string]$texte) Write-Host $texte }
+        [scriptblock]$Ecrire = { param([string]$texte) Write-Host $texte },
+        [scriptblock]$Arreter = { param([int]$id) Stop-Process -Id ([int]$id) -Force -ErrorAction Stop }
     )
     $passages = 0
     $prouves = 0
@@ -814,7 +887,11 @@ function Invoke-ObservationLoop {
             $passages++
             $processus = & $Lancer $Lanceur $arguments
             if (-not $processus.WaitForExit($OBSERVATION_PASS_BOUND_SECONDS * 1000)) {
-                $resultat = New-LoopResult 3 'LANCEUR_VIVANT' $passages $prouves
+                # Au-delà de 240 s : le lanceur et ses descendants nés après le départ du passage, arrêt définitif.
+                $table = @(& $LireProcessus)
+                $motif = Stop-ExpiredLauncher -Table $table -Lanceur ([int]$processus.Id) -Parent $ProcessusPropre `
+                    -Depuis $debutPassage -Arreter $Arreter -Attendre $Attendre -LireProcessus $LireProcessus
+                $resultat = New-LoopResult 3 $motif $passages $prouves
                 return $resultat
             }
             $codeLanceur = [int]$processus.ExitCode

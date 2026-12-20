@@ -154,7 +154,11 @@ def test_the_loop_names_neither_metatrader5_nor_python_nor_uv() -> None:
             assert forbidden not in code, (path, forbidden)
     script = _without_shared_block(LOOP_MODULE)
     code = "\n".join(line for line in script.splitlines() if not line.lstrip().startswith("#"))
-    assert not re.search(r"\buv\b", code)
+    # « uv » n'apparaît que comme image de processus à ne jamais arrêter (point d), jamais comme commande lancée : seul
+    # ce littéral exact, présent une fois, est retiré avant le décompte
+    uv_image = "Set-Variable -Name OBSERVATION_UV_IMAGE -Value 'uv.exe' -Option Constant"
+    assert code.count(uv_image) == 1
+    assert not re.search(r"\buv\b", code.replace(uv_image, ""))
     # « python » n'apparaît que comme image de processus à reconnaître, jamais comme commande lancée ; seul le motif
     # nommé de D11 et de C34, littéral exact entre apostrophes, est retiré avant le décompte (jamais la ligne entière)
     motive = "'AUTRE_PROCESSUS_PYTHON'"
@@ -203,8 +207,12 @@ FORBIDDEN_ACTIONS = (
 
 
 def test_the_loop_deletes_nothing_and_writes_no_state() -> None:
+    # Seul arrêt admis : le défaut du paramètre injecté du point d, littéral exact présent une fois, retiré avant le
+    # décompte ; aucun autre Stop-Process, aucune autre action interdite
+    stop = "[scriptblock]$Arreter = { param([int]$id) Stop-Process -Id ([int]$id) -Force -ErrorAction Stop }"
+    assert _code(LOOP_MODULE).count(stop) == 1
     for path in (LOOP_SCRIPT, LOOP_MODULE):
-        code = _code(path)
+        code = _code(path).replace(stop, "")
         for word in FORBIDDEN_ACTIONS:
             assert word not in code, (path, word)
     module = _code(LOOP_MODULE)
