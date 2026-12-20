@@ -487,6 +487,32 @@ def test_report_with_utf8_bom_is_read(files: Files) -> None:
     assert respond(files.reader()).proof is ObservationProof.PROVEN
 
 
+def test_fictitious_xm_demo_report_is_read_and_keeps_its_origin(files: Files) -> None:
+    """Le vrai rapport D11 porte XM_DEMO (paquet officiel) : il est admis. Rapport, issue et empreintes sont fictifs
+    ici, jamais présentés comme une mesure."""
+    raw_report, raw_issue = files.write(observed(data_origin=DataOrigin.XM_DEMO.value), finished(0))
+    assert raw_report is not None and raw_issue is not None
+    files.expect([f"{_sha(raw_report)} *{REPORT_NAME}", f"{_sha(raw_issue)} *{ISSUE_NAME}"])
+    response = respond(files.reader(sums=True))
+    assert response.proof is ObservationProof.PROVEN
+    assert response.checksums is ChecksumCheck.MATCHED
+    assert response.source.data_origin is DataOrigin.XM_DEMO
+    assert response.read is not None
+    assert response.read.complete is True
+    assert response.read.balance_amount == AMOUNT_NOT_AVAILABLE
+
+
+@pytest.mark.parametrize("origin", [DataOrigin.XM_REAL, DataOrigin.EXTERNAL_HISTORICAL])
+def test_real_or_external_report_is_refused_and_its_origin_never_shown(files: Files, origin: DataOrigin) -> None:
+    files.write(observed(data_origin=origin.value), finished(0))
+    response = respond(files.reader())
+    assert response.proof is ObservationProof.REFUSED
+    assert response.refusals == (ObservationRefusal.REPORT_WRONG_ORIGIN,)
+    assert response.read is None
+    assert response.source.data_origin is None
+    assert origin.value not in response.model_dump_json()
+
+
 def test_allowed_origins_are_the_two_demo_execution_origins_only() -> None:
     assert DataOrigin.SIMULATED in ALLOWED_REPORT_ORIGINS
     assert DataOrigin.XM_REAL not in ALLOWED_REPORT_ORIGINS
