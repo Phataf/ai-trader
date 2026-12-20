@@ -35,6 +35,7 @@ config/**/*.secret.*
 config/real/*.yaml
 config/real/*.json
 config/demo/accounts.yaml
+config/ui/d11.local.yaml
 !config/keys/*.pub
 
 # MetaTrader

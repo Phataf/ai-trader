@@ -56,6 +56,10 @@ ALLOWED: dict[str, str] = {
         "(StrategyDataError), provenance elle-même ; objets en mémoire, jamais écrits (revue de coordination du "
         "2026-12-17)"
     ),
+    "unit/test_api_observation_report.py": (
+        "lecteur du rapport D11 : la provenance XM_DEMO d'un rapport réel est admise ; le rapport du test est fictif "
+        "et n'est jamais présenté comme une mesure (RACCORD-A, revue de coordination du 2026-12-20)"
+    ),
 }
 
 
