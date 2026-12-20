@@ -28,7 +28,9 @@ from .errors import LabRegistryError
 
 DEFAULT_ID: Final = "utc-midnight"
 SERVER_DAY_ENGINE_VERSION: Final = "1.1.0"
-"""Version écrite dans tout résultat d'un autre jour que le défaut, et seulement là."""
+"""Version écrite dans tout résultat d'un autre jour que le défaut, et seulement là, avant ``1.3.0``."""
+TICK_RULES_ENGINE_VERSION: Final = "1.3.0"
+"""Ordres limite et objectifs exécutés un pas de cotation au-delà de leur prix, quel que soit le jour du serveur."""
 _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 _DAY: Final = timedelta(days=1)
 _TICK: Final = timedelta(microseconds=1)
@@ -108,7 +110,8 @@ class ServerDay(ContractModel):
         return DEFAULT_ID if self.is_default else f"{self.server_day_id}@{self.version}:{self.sha256()}"
 
     def start_of(self, moment: datetime) -> datetime:
-        """Début de la journée qui contient ``moment``."""
+        """Début de la journée qui contient ``moment``, en UTC, quel que soit le fuseau que l'instant porte."""
+        moment = _utc(moment)
         for item in reversed(self.starts):
             if moment < item.since:
                 continue
@@ -120,7 +123,9 @@ class ServerDay(ContractModel):
 
     def known_at(self, start: datetime) -> datetime:
         """Instant où la barre de la journée ouverte à ``start`` est connue : le plus tard de sa fin réelle et de
-        l'ouverture plus 24 heures. Une journée de 25 heures n'est donc jamais lue avant sa fin."""
+        l'ouverture plus 24 heures. Une journée de 25 heures n'est donc jamais lue avant sa fin. Calculé en UTC : une
+        durée ajoutée à un instant d'un autre fuseau se compterait en heure locale."""
+        start = _utc(start)
         for length in _LENGTHS:
             if self.start_of(start + length) == start + length:
                 return start + max(length, _DAY)
@@ -128,6 +133,7 @@ class ServerDay(ContractModel):
 
     def minutes_between(self, start: datetime, end: datetime) -> tuple[int, ...]:
         """Minutes UTC où commencent les journées entre ``start`` et ``end``, dans l'ordre."""
+        start, end = _utc(start), _utc(end)
         ends = [*(item.since for item in self.starts[1:]), None]
         return tuple(
             item.utc_minute
@@ -136,9 +142,18 @@ class ServerDay(ContractModel):
         )
 
 
+def _utc(moment: datetime) -> datetime:
+    """``moment`` converti en UTC. Le contrat ``Bar`` refuse tout décalage non nul, mais pas un fuseau autre qu'UTC dont
+    le décalage est nul à cet instant : la journée se compte donc toujours sur l'instant converti. Un instant sans
+    fuseau est refusé, jamais interprété."""
+    if moment.tzinfo is None or moment.utcoffset() is None:
+        raise ServerDayError("instant sans fuseau horaire : UTC explicite exigé")
+    return moment.astimezone(UTC)
+
+
 def _floor(moment: datetime, utc_minute: int) -> datetime:
     offset = timedelta(minutes=utc_minute)
-    return (moment - offset).replace(hour=0, minute=0, second=0, microsecond=0) + offset
+    return (_utc(moment) - offset).replace(hour=0, minute=0, second=0, microsecond=0) + offset
 
 
 UTC_MIDNIGHT: Final = ServerDay(
@@ -163,12 +178,14 @@ def registered_server_day(cost_assumptions: str) -> str:
 
 def result_server_day(result: ExperimentResult) -> str:
     """Jour écrit dans un résultat (``ServerDay.label``). Un résultat sans jour est au défaut, sauf s'il porte la
-    version du moteur réservée aux autres jours ; toute incohérence est refusée."""
-    reserved = result.metrics.get("engine_version") == SERVER_DAY_ENGINE_VERSION
+    version du moteur réservée aux autres jours ; toute incohérence est refusée. ``1.3.0`` vaut pour tous les jours :
+    là, seul ``server_day`` en nomme un autre que le défaut."""
+    version = result.metrics.get("engine_version")
+    reserved = version == SERVER_DAY_ENGINE_VERSION
     if "server_day" not in result.metrics and not reserved:
         return DEFAULT_ID
     written = result.metrics.get("server_day")
-    if reserved and isinstance(written, Mapping):
+    if (reserved or version == TICK_RULES_ENGINE_VERSION) and isinstance(written, Mapping):
         label = f"{written.get('server_day_id')}@{written.get('version')}:{written.get('sha256')}"
         if re.fullmatch(_LABEL, label) and not label.startswith(f"{DEFAULT_ID}@"):
             return label

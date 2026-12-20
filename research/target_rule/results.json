@@ -1,0 +1,3810 @@
+{
+ "data_origin": "SIMULATED",
+ "grid_sha256": "9110f2b579cca2dd6b73426920c09bc8a56e2affb599b81ca0d180172b2e044d",
+ "python": "3.13.18",
+ "numpy": "2.5.5",
+ "cells": [
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 5,
+   "series": 20,
+   "identical_series": 4,
+   "TOUCH": {
+    "n_trades": 5135,
+    "targets": 1948,
+    "stops": 3182,
+    "mean_r": -0.10977
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 5123,
+    "targets": 1938,
+    "stops": 3180,
+    "mean_r": -0.11243
+   },
+   "mean_r": {
+    "mean": -0.00282,
+    "t_95": [
+     -0.00625,
+     0.00062
+    ],
+    "lower": 9
+   },
+   "total_r": {
+    "mean": -0.61662,
+    "t_95": [
+     -1.51905,
+     0.28582
+    ],
+    "lower": 9
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 4,
+   "series": 20,
+   "identical_series": 0,
+   "TOUCH": {
+    "n_trades": 5098,
+    "targets": 1901,
+    "stops": 3192,
+    "mean_r": -0.12603
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 4975,
+    "targets": 1802,
+    "stops": 3168,
+    "mean_r": -0.15269
+   },
+   "mean_r": {
+    "mean": -0.02649,
+    "t_95": [
+     -0.03439,
+     -0.0186
+    ],
+    "lower": 19
+   },
+   "total_r": {
+    "mean": -5.85599,
+    "t_95": [
+     -7.91473,
+     -3.79725
+    ],
+    "lower": 19
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 5,
+   "series": 20,
+   "identical_series": 13,
+   "TOUCH": {
+    "n_trades": 1154,
+    "targets": 450,
+    "stops": 694,
+    "mean_r": -0.04451
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 1154,
+    "targets": 449,
+    "stops": 695,
+    "mean_r": -0.04669
+   },
+   "mean_r": {
+    "mean": -0.0018,
+    "t_95": [
+     -0.00557,
+     0.00197
+    ],
+    "lower": 3
+   },
+   "total_r": {
+    "mean": -0.12604,
+    "t_95": [
+     -0.38967,
+     0.13759
+    ],
+    "lower": 3
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 4,
+   "series": 20,
+   "identical_series": 0,
+   "TOUCH": {
+    "n_trades": 1154,
+    "targets": 445,
+    "stops": 700,
+    "mean_r": -0.05614
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 1139,
+    "targets": 434,
+    "stops": 696,
+    "mean_r": -0.06777
+   },
+   "mean_r": {
+    "mean": -0.01179,
+    "t_95": [
+     -0.02729,
+     0.00371
+    ],
+    "lower": 13
+   },
+   "total_r": {
+    "mean": -0.62033,
+    "t_95": [
+     -1.48146,
+     0.2408
+    ],
+    "lower": 13
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 5,
+   "series": 20,
+   "identical_series": 1,
+   "TOUCH": {
+    "n_trades": 8600,
+    "targets": 3579,
+    "stops": 5007,
+    "mean_r": -0.09668
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 8584,
+    "targets": 3562,
+    "stops": 5008,
+    "mean_r": -0.0992
+   },
+   "mean_r": {
+    "mean": -0.00242,
+    "t_95": [
+     -0.00561,
+     0.00077
+    ],
+    "lower": 12
+   },
+   "total_r": {
+    "mean": -1.00428,
+    "t_95": [
+     -2.29327,
+     0.2847
+    ],
+    "lower": 12
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 4,
+   "series": 20,
+   "identical_series": 0,
+   "TOUCH": {
+    "n_trades": 8913,
+    "targets": 3702,
+    "stops": 5199,
+    "mean_r": -0.09927
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 8649,
+    "targets": 3470,
+    "stops": 5167,
+    "mean_r": -0.13079
+   },
+   "mean_r": {
+    "mean": -0.03145,
+    "t_95": [
+     -0.0406,
+     -0.02231
+    ],
+    "lower": 19
+   },
+   "total_r": {
+    "mean": -12.32274,
+    "t_95": [
+     -16.19859,
+     -8.4469
+    ],
+    "lower": 19
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 5,
+   "series": 20,
+   "identical_series": 5,
+   "TOUCH": {
+    "n_trades": 2270,
+    "targets": 940,
+    "stops": 1316,
+    "mean_r": -0.07228
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 2269,
+    "targets": 940,
+    "stops": 1315,
+    "mean_r": -0.07188
+   },
+   "mean_r": {
+    "mean": 0.00044,
+    "t_95": [
+     -0.00051,
+     0.00138
+    ],
+    "lower": 2
+   },
+   "total_r": {
+    "mean": 0.04978,
+    "t_95": [
+     -0.0587,
+     0.15827
+    ],
+    "lower": 2
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 4,
+   "series": 20,
+   "identical_series": 0,
+   "TOUCH": {
+    "n_trades": 2282,
+    "targets": 945,
+    "stops": 1322,
+    "mean_r": -0.07502
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 2250,
+    "targets": 916,
+    "stops": 1317,
+    "mean_r": -0.08772
+   },
+   "mean_r": {
+    "mean": -0.01191,
+    "t_95": [
+     -0.02062,
+     -0.0032
+    ],
+    "lower": 14
+   },
+   "total_r": {
+    "mean": -1.30842,
+    "t_95": [
+     -2.25317,
+     -0.36368
+    ],
+    "lower": 14
+   }
+  }
+ ],
+ "trials": [
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2000,
+   "TOUCH": {
+    "n_trades": 270,
+    "mean_r": -0.06940193339202051,
+    "total_r": -18.73852201584554,
+    "targets": 107,
+    "stops": 163,
+    "trades_sha256": "552aaf68a39e7aef4993281adec08a6952897030cc406c165d0d212abbd5400e"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 270,
+    "mean_r": -0.06940193339202051,
+    "total_r": -18.73852201584554,
+    "targets": 107,
+    "stops": 163,
+    "trades_sha256": "552aaf68a39e7aef4993281adec08a6952897030cc406c165d0d212abbd5400e"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2001,
+   "TOUCH": {
+    "n_trades": 265,
+    "mean_r": -0.11310275512980908,
+    "total_r": -29.972230109399405,
+    "targets": 100,
+    "stops": 164,
+    "trades_sha256": "78159cecddea0c027817c7d470cbce272fdd9e8b6d999dd612e53a84914e27eb"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 265,
+    "mean_r": -0.11310275512980908,
+    "total_r": -29.972230109399405,
+    "targets": 100,
+    "stops": 164,
+    "trades_sha256": "78159cecddea0c027817c7d470cbce272fdd9e8b6d999dd612e53a84914e27eb"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2002,
+   "TOUCH": {
+    "n_trades": 265,
+    "mean_r": -0.032492819677221174,
+    "total_r": -8.610597214463612,
+    "targets": 109,
+    "stops": 156,
+    "trades_sha256": "d8902e9810b0466331e5c62328156ae40f49e46e7dcc8c4b540282917d48fb6e"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 265,
+    "mean_r": -0.041892723349236195,
+    "total_r": -11.101571687547592,
+    "targets": 108,
+    "stops": 157,
+    "trades_sha256": "0917ca6858c22bb49993d4fdbad0a9fc54388b374131d2b515f45afd680eec6c"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2003,
+   "TOUCH": {
+    "n_trades": 261,
+    "mean_r": -0.006077801044819109,
+    "total_r": -1.5863060726977876,
+    "targets": 110,
+    "stops": 151,
+    "trades_sha256": "60e165fe393e1143ad07deb091242ce941c92af3347ec52c72ad4852404f8764"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 259,
+    "mean_r": -0.007690673989281392,
+    "total_r": -1.9918845632238806,
+    "targets": 109,
+    "stops": 150,
+    "trades_sha256": "5c3356ec80e4c98e7523e21885b3f0133684709d4bddf63a9104eedf5d4ce110"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2004,
+   "TOUCH": {
+    "n_trades": 260,
+    "mean_r": -0.16744563016687003,
+    "total_r": -43.53586384338621,
+    "targets": 92,
+    "stops": 167,
+    "trades_sha256": "4bb5cf1e273d1669ca80efd81b4a6e53a33bece8cd1c5914df7b65566fced647"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 259,
+    "mean_r": -0.17365212250221201,
+    "total_r": -44.97589972807291,
+    "targets": 91,
+    "stops": 167,
+    "trades_sha256": "02305018975dd67f9afa212a8cbca3918aa1402b23c0fa27263a68cdfbc68830"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2005,
+   "TOUCH": {
+    "n_trades": 253,
+    "mean_r": -0.18051313966875926,
+    "total_r": -45.66982433619609,
+    "targets": 89,
+    "stops": 164,
+    "trades_sha256": "b4f5f41b1c99865d786f9b59d3b317c2dee0bb8a03e1bcd5ec3c5245ed8a0340"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 252,
+    "mean_r": -0.19690055021475628,
+    "total_r": -49.61893865411858,
+    "targets": 87,
+    "stops": 165,
+    "trades_sha256": "e1c13f3f4c2641c8d944e656bb251b97b5a7dc9debdbeba87f8f38957a0ea0d9"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2006,
+   "TOUCH": {
+    "n_trades": 234,
+    "mean_r": -0.20753400874369177,
+    "total_r": -48.56295804602387,
+    "targets": 80,
+    "stops": 154,
+    "trades_sha256": "46ef98fd6c41bbd894798ff8c5c4730e2edfb0b7b80d412ff1b63f8f82adf254"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 234,
+    "mean_r": -0.20733908309952068,
+    "total_r": -48.51734544528784,
+    "targets": 80,
+    "stops": 154,
+    "trades_sha256": "434cdb33b030d2c4e7c4e9bef206e7cd73b5c04f54948a3b1d4f900987ef3632"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2007,
+   "TOUCH": {
+    "n_trades": 257,
+    "mean_r": -0.045619331608404305,
+    "total_r": -11.724168223359907,
+    "targets": 104,
+    "stops": 152,
+    "trades_sha256": "2eb0f9cce31dcc8b900b8510edf0cfa93f3cae97b5cf1e68591e30c90d9b22d5"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 257,
+    "mean_r": -0.04568109431608141,
+    "total_r": -11.740041239232923,
+    "targets": 104,
+    "stops": 152,
+    "trades_sha256": "9a3fc056c6a244466ce8f86e025936f9105794d8c0fa0d57a990595bddba2ccb"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2008,
+   "TOUCH": {
+    "n_trades": 230,
+    "mean_r": -0.14480689897811447,
+    "total_r": -33.30558676496633,
+    "targets": 84,
+    "stops": 146,
+    "trades_sha256": "796f0b4668deb24ce5ef42bfc7ba5d77e3975b6f4e9cc9d508961e00f30f75ab"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 230,
+    "mean_r": -0.15570992159335026,
+    "total_r": -35.81328196647056,
+    "targets": 83,
+    "stops": 147,
+    "trades_sha256": "ef99aa04ac2b2b09c3d68c67f57403ba7e382db3c7aa16eeaa7ed8db91dcd0aa"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2009,
+   "TOUCH": {
+    "n_trades": 293,
+    "mean_r": -0.020036348731465564,
+    "total_r": -5.87065017831941,
+    "targets": 122,
+    "stops": 171,
+    "trades_sha256": "983735b007300338905343c2e669206597aaa7fb580bdac452fefa93a569ff8a"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 292,
+    "mean_r": -0.016419737060950932,
+    "total_r": -4.794563221797672,
+    "targets": 122,
+    "stops": 170,
+    "trades_sha256": "5dfc96cd01bf8544be30a7eafcbddbd8422ac78f0cb38c3dccc11276baa57e64"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2010,
+   "TOUCH": {
+    "n_trades": 242,
+    "mean_r": -0.10705335401695884,
+    "total_r": -25.90691167210404,
+    "targets": 92,
+    "stops": 150,
+    "trades_sha256": "95a33036d15d959e5a7aba2208d9ea1dbf113a8a47e5fca0ebf367891ee63821"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 242,
+    "mean_r": -0.10705335401695884,
+    "total_r": -25.90691167210404,
+    "targets": 92,
+    "stops": 150,
+    "trades_sha256": "95a33036d15d959e5a7aba2208d9ea1dbf113a8a47e5fca0ebf367891ee63821"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2011,
+   "TOUCH": {
+    "n_trades": 229,
+    "mean_r": -0.0761625162521537,
+    "total_r": -17.441216221743197,
+    "targets": 90,
+    "stops": 139,
+    "trades_sha256": "071e71d332db3092ad9b3b9e727beaeaa2f6c99190ea562bbabc96e6543fe2b6"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 229,
+    "mean_r": -0.0761625162521537,
+    "total_r": -17.441216221743197,
+    "targets": 90,
+    "stops": 139,
+    "trades_sha256": "36341c70a1647c86554783df4c2618209563c59611dda90ad9c547f3c6ad8cea"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2012,
+   "TOUCH": {
+    "n_trades": 251,
+    "mean_r": -0.11379087078956346,
+    "total_r": -28.56150856818043,
+    "targets": 95,
+    "stops": 156,
+    "trades_sha256": "be28fa24291acec56a5998fa017f167651d4ff252d144a81daff192c9d7fc11f"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 251,
+    "mean_r": -0.13357619504025414,
+    "total_r": -33.52762495510379,
+    "targets": 93,
+    "stops": 158,
+    "trades_sha256": "01dcc9acb76259cfb4e61a0e622714d1fee7314eee20048db4cbfd7380f328c1"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2013,
+   "TOUCH": {
+    "n_trades": 266,
+    "mean_r": -0.08069265772630001,
+    "total_r": -21.4642469551958,
+    "targets": 104,
+    "stops": 162,
+    "trades_sha256": "c5fccd91d254dbbac8e637bb90037590a67a0fad66251cf5935468a8216976af"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 265,
+    "mean_r": -0.08645352278966748,
+    "total_r": -22.91018353926188,
+    "targets": 103,
+    "stops": 162,
+    "trades_sha256": "895e365bd9699abe911703f286c02a2b810129ca6388c71edcb992f7d6d6c68f"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2014,
+   "TOUCH": {
+    "n_trades": 259,
+    "mean_r": -0.19744649204975354,
+    "total_r": -51.13864144088617,
+    "targets": 89,
+    "stops": 170,
+    "trades_sha256": "8e3d9d4221ac65066abb528d18c10a9f7772a79f52dae02f38d2d56f019c4a1c"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 255,
+    "mean_r": -0.18441389795235133,
+    "total_r": -47.02554397784959,
+    "targets": 89,
+    "stops": 166,
+    "trades_sha256": "c7ee004590a94350f1707a02b0d3013db05b0033a5565e6db8d712fadab6bd5e"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2015,
+   "TOUCH": {
+    "n_trades": 269,
+    "mean_r": -0.08924251525572899,
+    "total_r": -24.0062366037911,
+    "targets": 104,
+    "stops": 164,
+    "trades_sha256": "92281d9890f4d229cfd0361e07cb6b47883e236307396c52857cdfe8641677e5"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 268,
+    "mean_r": -0.08563082276688994,
+    "total_r": -22.949060501526503,
+    "targets": 104,
+    "stops": 163,
+    "trades_sha256": "8815bb12b471d18deaf986e5a5cd957bf2223579071b70f38195707ae51c3a18"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2016,
+   "TOUCH": {
+    "n_trades": 245,
+    "mean_r": -0.1290295563617282,
+    "total_r": -31.612241308623407,
+    "targets": 91,
+    "stops": 154,
+    "trades_sha256": "815839b22b200b9f8b734b6525b4d5dcdb61f9daab077c64dbdbe802151e2ec1"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 245,
+    "mean_r": -0.1290251512694415,
+    "total_r": -31.611162061013168,
+    "targets": 91,
+    "stops": 154,
+    "trades_sha256": "2e5605ca764308f4d2600e7ef85130ee2b4db88e79453b4f4b3d01d2357ee60f"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2017,
+   "TOUCH": {
+    "n_trades": 245,
+    "mean_r": -0.22897864939991905,
+    "total_r": -56.09976910298017,
+    "targets": 81,
+    "stops": 163,
+    "trades_sha256": "6655b94869947549acde40e66bc65dd645a55ef857eae07846975146d4fc3ddd"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 244,
+    "mean_r": -0.2356715861583436,
+    "total_r": -57.50386702263584,
+    "targets": 80,
+    "stops": 163,
+    "trades_sha256": "e5411519325668c12b8771164e8746fb42ff771420b5164b619185b8a5934d9b"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2018,
+   "TOUCH": {
+    "n_trades": 266,
+    "mean_r": -0.15511959711353274,
+    "total_r": -41.26181283219971,
+    "targets": 96,
+    "stops": 170,
+    "trades_sha256": "f862a07b3367f7e120e72e6c65b398a1ae1caec6172a9d3399815a390dad5d8e"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 266,
+    "mean_r": -0.15511959711353274,
+    "total_r": -41.26181283219971,
+    "targets": 96,
+    "stops": 170,
+    "trades_sha256": "f862a07b3367f7e120e72e6c65b398a1ae1caec6172a9d3399815a390dad5d8e"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2019,
+   "TOUCH": {
+    "n_trades": 275,
+    "mean_r": -0.06761944150952202,
+    "total_r": -18.595346415118556,
+    "targets": 109,
+    "stops": 166,
+    "trades_sha256": "24554b2ae257e8d578c4b614e8d05b4a35e5e59c3c4b9db3a02b8044f95f9f12"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 275,
+    "mean_r": -0.06761944150952202,
+    "total_r": -18.595346415118556,
+    "targets": 109,
+    "stops": 166,
+    "trades_sha256": "425b0587d77ba90b6e46cf56e0ba747d72670d2fee83091ca0a5b4c322f55b20"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2000,
+   "TOUCH": {
+    "n_trades": 272,
+    "mean_r": -0.1048544011135923,
+    "total_r": -28.520397102897107,
+    "targets": 104,
+    "stops": 168,
+    "trades_sha256": "1522947f9d2bb2bd96da4e503a6e271f06734068201085419b6715e39a91deb6"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 265,
+    "mean_r": -0.12606541781070082,
+    "total_r": -33.40733571983572,
+    "targets": 99,
+    "stops": 166,
+    "trades_sha256": "998e15b60836c0209f4067b5c70ffd56a41c5a8eeddd2a2bca77d897a060076b"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2001,
+   "TOUCH": {
+    "n_trades": 264,
+    "mean_r": -0.13696183841905768,
+    "total_r": -36.15792534263123,
+    "targets": 97,
+    "stops": 166,
+    "trades_sha256": "740c64e161a96c7867f36309e997a0bcdf72ce508b9dcfbef30dbee87beace46"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 259,
+    "mean_r": -0.14839268117629464,
+    "total_r": -38.43370442466031,
+    "targets": 94,
+    "stops": 164,
+    "trades_sha256": "4df3628ca925de89bc8493a909056f27c9dc31f051f633ebbbb8d69735e0a056"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2002,
+   "TOUCH": {
+    "n_trades": 262,
+    "mean_r": -0.032793182220663145,
+    "total_r": -8.591813741813743,
+    "targets": 108,
+    "stops": 154,
+    "trades_sha256": "886dd9d7f3b7f96b9abb536eff055101cec785bf965e7de46747a666d89fe956"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 261,
+    "mean_r": -0.08493904775513972,
+    "total_r": -22.169091464091466,
+    "targets": 102,
+    "stops": 159,
+    "trades_sha256": "8908ea07536dfb42ccda9ccceaef7e140d3aaa5879f3077ec59598c887bc7199"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2003,
+   "TOUCH": {
+    "n_trades": 255,
+    "mean_r": -0.00997062174657332,
+    "total_r": -2.5425085453761964,
+    "targets": 107,
+    "stops": 148,
+    "trades_sha256": "19d0af58ed578fbd6eb97cfe272909058610dc0a1a41d5e4233d3ab069e377be"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 251,
+    "mean_r": -0.0528975382675289,
+    "total_r": -13.277282105149755,
+    "targets": 101,
+    "stops": 150,
+    "trades_sha256": "3485900be8211cc1a8422f1f4058f316f5ad18ca2644f89d5b40d0eb84122981"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2004,
+   "TOUCH": {
+    "n_trades": 262,
+    "mean_r": -0.17336258210556596,
+    "total_r": -45.42099651165828,
+    "targets": 92,
+    "stops": 169,
+    "trades_sha256": "24ccf0b52c73437ad6eb09698df9087b5bb666bf6661863799afa871c10bd319"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 253,
+    "mean_r": -0.2316475520849504,
+    "total_r": -58.60683067749245,
+    "targets": 83,
+    "stops": 169,
+    "trades_sha256": "5c0c63474b38d92a8370c0a9a9411401ad75c77af3d85b8e88c0a6589c80c2bb"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2005,
+   "TOUCH": {
+    "n_trades": 257,
+    "mean_r": -0.23452802979553955,
+    "total_r": -60.273703657453666,
+    "targets": 85,
+    "stops": 172,
+    "trades_sha256": "7e5d79f884af875c005718598ca6151759738c341004e67569bc723cf98568c0"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 249,
+    "mean_r": -0.24694122087194378,
+    "total_r": -61.488363997114,
+    "targets": 81,
+    "stops": 168,
+    "trades_sha256": "1dbe6251ba7ff1cd3304069afcaa2a1df7294d5e9cb53c5f2fd7e81642da44c3"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2006,
+   "TOUCH": {
+    "n_trades": 236,
+    "mean_r": -0.24534069155891192,
+    "total_r": -57.90040320790321,
+    "targets": 77,
+    "stops": 159,
+    "trades_sha256": "81b1cba2a49bbdd7eb4195a67a12119a1ee188a86d1b3ec5f755bc953c09b090"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 233,
+    "mean_r": -0.2452451423159578,
+    "total_r": -57.142118159618164,
+    "targets": 76,
+    "stops": 157,
+    "trades_sha256": "1949226c3f4432673166ec8e00de34f194e3920a8c0c6709fbbaab40fa6ac4af"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2007,
+   "TOUCH": {
+    "n_trades": 259,
+    "mean_r": -0.03523247669256074,
+    "total_r": -9.125211463373232,
+    "targets": 106,
+    "stops": 152,
+    "trades_sha256": "41d27b7cd50cf005b76d124d7a6187aadbd9ff198c3e9685064fdf8f13f9bb08"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 250,
+    "mean_r": -0.057547580785227856,
+    "total_r": -14.386895196306964,
+    "targets": 100,
+    "stops": 149,
+    "trades_sha256": "43da47baf50997a779623ea1a616a2e92905cfedacbbf25b630dd5c1da36b41a"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2008,
+   "TOUCH": {
+    "n_trades": 233,
+    "mean_r": -0.17720926847283827,
+    "total_r": -41.28975955417132,
+    "targets": 82,
+    "stops": 151,
+    "trades_sha256": "240fc948a51bd5b15c8c0aa6bdb98f2905ea145ee6342e2b13fbc17b8b2f1dff"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 231,
+    "mean_r": -0.2028673713604959,
+    "total_r": -46.86236278427455,
+    "targets": 79,
+    "stops": 152,
+    "trades_sha256": "4f0a18533f4ff3e81a8d6d8c86c169656b63193b99216852a959eb3ab095d120"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2009,
+   "TOUCH": {
+    "n_trades": 285,
+    "mean_r": -0.019187080978876662,
+    "total_r": -5.4683180789798485,
+    "targets": 119,
+    "stops": 166,
+    "trades_sha256": "cbeec0e9e25a56fbd6c96f9aa7767fd13d342947be68909c65f87fc1960b7d14"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 274,
+    "mean_r": -0.03149480591327953,
+    "total_r": -8.62957682023859,
+    "targets": 113,
+    "stops": 161,
+    "trades_sha256": "1d05668e86ffec47fd39af1a263e7d90b395ea2fd9f0c59d2f031a0b3bea217b"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2010,
+   "TOUCH": {
+    "n_trades": 233,
+    "mean_r": -0.04930022202964643,
+    "total_r": -11.486951732907619,
+    "targets": 94,
+    "stops": 139,
+    "trades_sha256": "acbc2013c2593f93addc6ec945ccf303190979bd5f329c0022f7104777c91528"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 224,
+    "mean_r": -0.07636163286701628,
+    "total_r": -17.105005762211647,
+    "targets": 88,
+    "stops": 136,
+    "trades_sha256": "6fe8391c86387e760454fb484d554c71a58380d8d2b5e2538242ddfe4be46727"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2011,
+   "TOUCH": {
+    "n_trades": 231,
+    "mean_r": -0.1169093935165364,
+    "total_r": -27.006069902319908,
+    "targets": 87,
+    "stops": 144,
+    "trades_sha256": "1b85d3a7dac37b12a75aac3048ce061734853374c2f42f0bce6833ba1717ccee"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 225,
+    "mean_r": -0.13610085716752385,
+    "total_r": -30.622692862692865,
+    "targets": 83,
+    "stops": 142,
+    "trades_sha256": "403775ae6349b1db21710792320e35cf4907c4386776395d052a6177312d50e4"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2012,
+   "TOUCH": {
+    "n_trades": 244,
+    "mean_r": -0.15721274827711668,
+    "total_r": -38.35991057961647,
+    "targets": 88,
+    "stops": 156,
+    "trades_sha256": "b31cb30971ab1915eec7c65f4c46cd9e3c9a0f4e1f7f9a749769d19789ac5de3"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 238,
+    "mean_r": -0.17703161890013103,
+    "total_r": -42.133525298231184,
+    "targets": 84,
+    "stops": 154,
+    "trades_sha256": "f63ed85f0a4e62269d0bdf7fabe7004001e64df73f49ef43ea66d30160d13ad3"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2013,
+   "TOUCH": {
+    "n_trades": 262,
+    "mean_r": -0.08513833532131693,
+    "total_r": -22.306243854185034,
+    "targets": 102,
+    "stops": 160,
+    "trades_sha256": "d31ec02bba86cb6a7273fed1429be2d090ad9683b10e345e2b86a70a3964d8a6"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 254,
+    "mean_r": -0.12385359699741359,
+    "total_r": -31.458813637343052,
+    "targets": 95,
+    "stops": 159,
+    "trades_sha256": "c8e67e8a94360210cda95c5fb31d9dcb76075d3525ac1bc3a884abdd89deb440"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2014,
+   "TOUCH": {
+    "n_trades": 254,
+    "mean_r": -0.1897777548926808,
+    "total_r": -48.203549742740925,
+    "targets": 88,
+    "stops": 166,
+    "trades_sha256": "2274d7c20b61a09cc604011a15aec65f916b77c9192a19ab971fd516a72ecddd"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 247,
+    "mean_r": -0.19621236005136936,
+    "total_r": -48.46445293268823,
+    "targets": 85,
+    "stops": 162,
+    "trades_sha256": "84f3495b3cbeae3b2d6b79582a9416951e9a299af881c628a931568a8f53cf27"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2015,
+   "TOUCH": {
+    "n_trades": 264,
+    "mean_r": -0.1152564040114174,
+    "total_r": -30.427690659014193,
+    "targets": 99,
+    "stops": 164,
+    "trades_sha256": "a71b2a41fbfd067391167e9988b3037f64a8bee37606e7dc87c8b04a99e387a1"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 260,
+    "mean_r": -0.13968552607523196,
+    "total_r": -36.31823677956031,
+    "targets": 95,
+    "stops": 164,
+    "trades_sha256": "ed5d5654d24177418252f067d98f49838a11fb0122cf98b66772a671dcd4153c"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2016,
+   "TOUCH": {
+    "n_trades": 245,
+    "mean_r": -0.15321513730367273,
+    "total_r": -37.53770863939982,
+    "targets": 89,
+    "stops": 156,
+    "trades_sha256": "c485eb5393f1e35ed41334a2aef81056616ab665afb365316dabe3c72c892762"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 239,
+    "mean_r": -0.21408853217092205,
+    "total_r": -51.16715918885037,
+    "targets": 81,
+    "stops": 158,
+    "trades_sha256": "14912af6edcb2bfb093d8ce45a3e4291c42ac392e80de159c1c1c9d0a2ff9d28"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2017,
+   "TOUCH": {
+    "n_trades": 239,
+    "mean_r": -0.23176926780114082,
+    "total_r": -55.39285500447266,
+    "targets": 79,
+    "stops": 159,
+    "trades_sha256": "9d5385f290f8746e370a9f0fe14b479d0a4a13aeca5e435bbfae3d063860dabb"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 231,
+    "mean_r": -0.24709979569987212,
+    "total_r": -57.08005280667046,
+    "targets": 75,
+    "stops": 155,
+    "trades_sha256": "ab4d58dff738958c15e66f4f8d62e4e7772fab1a64aa09062e78e5696e37b16a"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2018,
+   "TOUCH": {
+    "n_trades": 269,
+    "mean_r": -0.21069522384824158,
+    "total_r": -56.677015215176986,
+    "targets": 91,
+    "stops": 178,
+    "trades_sha256": "d682ac969c5a61a5c435d61c885c42101224dda23518d4b725c0122c28a9c20f"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 264,
+    "mean_r": -0.2331064437456483,
+    "total_r": -61.54010114885115,
+    "targets": 87,
+    "stops": 177,
+    "trades_sha256": "12ea6b9888d530c7082c661bd4ec5c17409a6a1a26bc0958d66f0294d7403201"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2019,
+   "TOUCH": {
+    "n_trades": 272,
+    "mean_r": -0.07279893819415881,
+    "total_r": -19.801311188811194,
+    "targets": 107,
+    "stops": 165,
+    "trades_sha256": "190f5a8b0edafbe9f9e4e04be90f32e3daa4032c95f312f5ed303d83007c8bd8"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 267,
+    "mean_r": -0.10979970871824805,
+    "total_r": -29.316522227772232,
+    "targets": 101,
+    "stops": 166,
+    "trades_sha256": "3adfcb799ff12f71c308f1dcdba2351ea68dc84e04be5d30bb6e9adbf2f06888"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2000,
+   "TOUCH": {
+    "n_trades": 60,
+    "mean_r": 0.13605157088270511,
+    "total_r": 8.163094252962306,
+    "targets": 28,
+    "stops": 32,
+    "trades_sha256": "527356fee7c254c496b2efc37ae1ceefa47110248eb8c7ab1378e782f5df4858"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 60,
+    "mean_r": 0.13604181112294533,
+    "total_r": 8.16250866737672,
+    "targets": 28,
+    "stops": 32,
+    "trades_sha256": "964603ba23f9d905fe0be8c3a8901ec6a347b2addd47d1231c68d14bb461f155"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2001,
+   "TOUCH": {
+    "n_trades": 63,
+    "mean_r": -0.10350399203297439,
+    "total_r": -6.520751498077386,
+    "targets": 23,
+    "stops": 39,
+    "trades_sha256": "0e783043deccb5174ab3cdea734403373f14c7d0e9e258a34c618d175986848b"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 63,
+    "mean_r": -0.10350399203297439,
+    "total_r": -6.520751498077386,
+    "targets": 23,
+    "stops": 39,
+    "trades_sha256": "0e783043deccb5174ab3cdea734403373f14c7d0e9e258a34c618d175986848b"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2002,
+   "TOUCH": {
+    "n_trades": 66,
+    "mean_r": 0.19958367472347233,
+    "total_r": 13.172522531749173,
+    "targets": 32,
+    "stops": 33,
+    "trades_sha256": "08bce2362058af651a7ebdb8c32a4985735d5c1671b450f09d3bcc4cac5bb798"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 66,
+    "mean_r": 0.19958479639323481,
+    "total_r": 13.172596561953497,
+    "targets": 32,
+    "stops": 33,
+    "trades_sha256": "1752a3e68c7ba421e6614f41b163125e4e501301027a6218b4f84e2c2827ab4d"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2003,
+   "TOUCH": {
+    "n_trades": 60,
+    "mean_r": 0.09510460655043022,
+    "total_r": 5.706276393025814,
+    "targets": 27,
+    "stops": 33,
+    "trades_sha256": "03727c7554dbf0b7310c48511394f52d94fa83aabe15edd408f179d6893340c6"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 60,
+    "mean_r": 0.09510460655043022,
+    "total_r": 5.706276393025814,
+    "targets": 27,
+    "stops": 33,
+    "trades_sha256": "03727c7554dbf0b7310c48511394f52d94fa83aabe15edd408f179d6893340c6"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2004,
+   "TOUCH": {
+    "n_trades": 58,
+    "mean_r": -0.09153855680154448,
+    "total_r": -5.30923629448958,
+    "targets": 21,
+    "stops": 36,
+    "trades_sha256": "42bc86a4f4fbbba8993a59fd9bf8e08607a892bbb60dc27dc1305dae9a0682f3"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 58,
+    "mean_r": -0.09153855680154448,
+    "total_r": -5.30923629448958,
+    "targets": 21,
+    "stops": 36,
+    "trades_sha256": "42bc86a4f4fbbba8993a59fd9bf8e08607a892bbb60dc27dc1305dae9a0682f3"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2005,
+   "TOUCH": {
+    "n_trades": 59,
+    "mean_r": -0.22353113444355685,
+    "total_r": -13.188336932169854,
+    "targets": 19,
+    "stops": 40,
+    "trades_sha256": "9f00d53f1afb4d4a8c6999d5fa4582dfe34f34bdd45e1c746ce403a8abdf9b31"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 59,
+    "mean_r": -0.22353113444355685,
+    "total_r": -13.188336932169854,
+    "targets": 19,
+    "stops": 40,
+    "trades_sha256": "8f8114dac5e4ba2fb93540a2b310b26dacfada5a207d0bf778467751f7839488"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2006,
+   "TOUCH": {
+    "n_trades": 48,
+    "mean_r": -0.3516899524983384,
+    "total_r": -16.881117719920244,
+    "targets": 13,
+    "stops": 35,
+    "trades_sha256": "b7f4a5c98221c614073663c10e1d87a63a311530f04d180dedfc75738a5f0e7d"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 48,
+    "mean_r": -0.3516899524983384,
+    "total_r": -16.881117719920244,
+    "targets": 13,
+    "stops": 35,
+    "trades_sha256": "b7f4a5c98221c614073663c10e1d87a63a311530f04d180dedfc75738a5f0e7d"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2007,
+   "TOUCH": {
+    "n_trades": 56,
+    "mean_r": -0.2548070183951428,
+    "total_r": -14.269193030127997,
+    "targets": 17,
+    "stops": 38,
+    "trades_sha256": "7594f3257e5dc14bd3c6e5810b662053a11a27991c72a677f1e6805b35c1dc9d"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 56,
+    "mean_r": -0.2548070183951428,
+    "total_r": -14.269193030127997,
+    "targets": 17,
+    "stops": 38,
+    "trades_sha256": "7594f3257e5dc14bd3c6e5810b662053a11a27991c72a677f1e6805b35c1dc9d"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2008,
+   "TOUCH": {
+    "n_trades": 43,
+    "mean_r": -0.25168367717327844,
+    "total_r": -10.822398118450973,
+    "targets": 13,
+    "stops": 29,
+    "trades_sha256": "ccca93e105455920affe56faff18ab0312b470b31e315aa124fec4d4de04a571"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 43,
+    "mean_r": -0.25168367717327844,
+    "total_r": -10.822398118450973,
+    "targets": 13,
+    "stops": 29,
+    "trades_sha256": "ccca93e105455920affe56faff18ab0312b470b31e315aa124fec4d4de04a571"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2009,
+   "TOUCH": {
+    "n_trades": 70,
+    "mean_r": 0.2656428183317595,
+    "total_r": 18.594997283223165,
+    "targets": 36,
+    "stops": 33,
+    "trades_sha256": "b3b518e82b072406174b6b2769664eed56e4011577e231e2c3ffceb73594f7d3"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 70,
+    "mean_r": 0.22965421577823533,
+    "total_r": 16.075795104476473,
+    "targets": 35,
+    "stops": 34,
+    "trades_sha256": "b37c143b52ac84c10bd7beca9ccfeb8c5acc7542646f720a3d763aac0f25da8d"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2010,
+   "TOUCH": {
+    "n_trades": 60,
+    "mean_r": -0.06650121783005102,
+    "total_r": -3.9900730698030613,
+    "targets": 23,
+    "stops": 36,
+    "trades_sha256": "dc85066dc06f973c5a40128d42d950a1bd32d4a80a63cd993f6ad4c0f82d82c9"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 60,
+    "mean_r": -0.06650121783005102,
+    "total_r": -3.9900730698030613,
+    "targets": 23,
+    "stops": 36,
+    "trades_sha256": "dc85066dc06f973c5a40128d42d950a1bd32d4a80a63cd993f6ad4c0f82d82c9"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2011,
+   "TOUCH": {
+    "n_trades": 51,
+    "mean_r": 0.24445524225478396,
+    "total_r": 12.467217354993982,
+    "targets": 26,
+    "stops": 25,
+    "trades_sha256": "60a5d061d4f0819e53bbbbce3d5c1eccae66c9cdf913d92814abdab9b7b9d754"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 51,
+    "mean_r": 0.24445524225478396,
+    "total_r": 12.467217354993982,
+    "targets": 26,
+    "stops": 25,
+    "trades_sha256": "60a5d061d4f0819e53bbbbce3d5c1eccae66c9cdf913d92814abdab9b7b9d754"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2012,
+   "TOUCH": {
+    "n_trades": 60,
+    "mean_r": -0.2143627152732027,
+    "total_r": -12.861762916392161,
+    "targets": 19,
+    "stops": 40,
+    "trades_sha256": "cbbbb9b6dcef9519fd128da12922e62f15dd65266cceaba33ee7e9a5769f4cc2"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 60,
+    "mean_r": -0.2143627152732027,
+    "total_r": -12.861762916392161,
+    "targets": 19,
+    "stops": 40,
+    "trades_sha256": "cbbbb9b6dcef9519fd128da12922e62f15dd65266cceaba33ee7e9a5769f4cc2"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2013,
+   "TOUCH": {
+    "n_trades": 62,
+    "mean_r": 0.12539887469689273,
+    "total_r": 7.77473023120735,
+    "targets": 28,
+    "stops": 33,
+    "trades_sha256": "16d7cd2b77aa841c8e7623fde85cae06e6e41e19d3178d4f12d3c7332677509d"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 62,
+    "mean_r": 0.12539887469689273,
+    "total_r": 7.77473023120735,
+    "targets": 28,
+    "stops": 33,
+    "trades_sha256": "16d7cd2b77aa841c8e7623fde85cae06e6e41e19d3178d4f12d3c7332677509d"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2014,
+   "TOUCH": {
+    "n_trades": 56,
+    "mean_r": -0.1816544676013049,
+    "total_r": -10.172650185673074,
+    "targets": 19,
+    "stops": 37,
+    "trades_sha256": "14c9b58aaa0f9ff42b514e0d8038839ea87f1c03649cca659d4cf8105d777a24"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 56,
+    "mean_r": -0.1816544676013049,
+    "total_r": -10.172650185673074,
+    "targets": 19,
+    "stops": 37,
+    "trades_sha256": "14c9b58aaa0f9ff42b514e0d8038839ea87f1c03649cca659d4cf8105d777a24"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2015,
+   "TOUCH": {
+    "n_trades": 61,
+    "mean_r": 0.034842531168134586,
+    "total_r": 2.1253944012562096,
+    "targets": 26,
+    "stops": 35,
+    "trades_sha256": "bf10ef2e093d8da01fcf6eed5665209e26e541327ab3054a6fc1deba6c3d5427"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 61,
+    "mean_r": 0.03482419710900532,
+    "total_r": 2.1242760236493243,
+    "targets": 26,
+    "stops": 35,
+    "trades_sha256": "655263cb16f81194384039a09af901bda8a86d967c16b4215aa4e99d59131e9e"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2016,
+   "TOUCH": {
+    "n_trades": 57,
+    "mean_r": -0.23866579270434884,
+    "total_r": -13.603950184147884,
+    "targets": 18,
+    "stops": 39,
+    "trades_sha256": "0a934b32202b1273cc0d1c0fb7e5834a08c7f447004f5e497bef65ba8bda088f"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 57,
+    "mean_r": -0.23866579270434884,
+    "total_r": -13.603950184147884,
+    "targets": 18,
+    "stops": 39,
+    "trades_sha256": "a99299dcd980dff9a8fe41fae02f6215b41007c250e1ef1dfefc220a1ae7fc4a"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2017,
+   "TOUCH": {
+    "n_trades": 45,
+    "mean_r": -0.19684431972929256,
+    "total_r": -8.857994387818165,
+    "targets": 15,
+    "stops": 30,
+    "trades_sha256": "87f3f7732461df12d1c8083b354ab12325edaa59d83d093c6ca2ef16949b7b8f"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 45,
+    "mean_r": -0.19684431972929256,
+    "total_r": -8.857994387818165,
+    "targets": 15,
+    "stops": 30,
+    "trades_sha256": "87f3f7732461df12d1c8083b354ab12325edaa59d83d093c6ca2ef16949b7b8f"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2018,
+   "TOUCH": {
+    "n_trades": 59,
+    "mean_r": -0.06266570172218901,
+    "total_r": -3.6972764016091517,
+    "targets": 22,
+    "stops": 36,
+    "trades_sha256": "644fcdfc844e52dc6e933aae8794c0b5cd6184f97e621fa8e8b0dc7d4550936b"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 59,
+    "mean_r": -0.06266570172218901,
+    "total_r": -3.6972764016091517,
+    "targets": 22,
+    "stops": 36,
+    "trades_sha256": "644fcdfc844e52dc6e933aae8794c0b5cd6184f97e621fa8e8b0dc7d4550936b"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2019,
+   "TOUCH": {
+    "n_trades": 60,
+    "mean_r": 0.013493734961569996,
+    "total_r": 0.8096240976941997,
+    "targets": 25,
+    "stops": 35,
+    "trades_sha256": "3d77d8b819ffb8a0e7a3f9f722a4ee7544dcb9bccc31d5ced0039d16ce26b21d"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 60,
+    "mean_r": 0.013493734961569996,
+    "total_r": 0.8096240976941997,
+    "targets": 25,
+    "stops": 35,
+    "trades_sha256": "944ecf60ddc59b774166c01119e2d79da35c7bf73674f91bb538bdb6ef9fc058"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2000,
+   "TOUCH": {
+    "n_trades": 59,
+    "mean_r": 0.07071686323248642,
+    "total_r": 4.172294930716699,
+    "targets": 26,
+    "stops": 33,
+    "trades_sha256": "40d661afc4a83bb93e05cfecf093a466b748f8b2c5b1c47281188c3afe24cba6"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 59,
+    "mean_r": 0.07009911557741567,
+    "total_r": 4.135847819067525,
+    "targets": 26,
+    "stops": 33,
+    "trades_sha256": "7f17407834d0f3efd593719b10cef72938412a47fef1957495be3ecfc9bbb8b0"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2001,
+   "TOUCH": {
+    "n_trades": 60,
+    "mean_r": -0.05672706327064954,
+    "total_r": -3.403623796238972,
+    "targets": 23,
+    "stops": 36,
+    "trades_sha256": "ed1900977533bcf0c72000632163aa5fe4c2bc0647c7096cdef2794b74c34192"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 61,
+    "mean_r": -0.11263042155410738,
+    "total_r": -6.87045571480055,
+    "targets": 22,
+    "stops": 38,
+    "trades_sha256": "415e5366cb0563eb584dfb2ea3140f483cb5aa7876322e04bb6abc9a567d69a5"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2002,
+   "TOUCH": {
+    "n_trades": 66,
+    "mean_r": 0.08588737582060983,
+    "total_r": 5.668566804160249,
+    "targets": 29,
+    "stops": 36,
+    "trades_sha256": "d234084e304fe5f3b0efec67c240741bc91dee2e208d700683a8127b04a613d0"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 66,
+    "mean_r": 0.04789730809263887,
+    "total_r": 3.161222334114165,
+    "targets": 28,
+    "stops": 37,
+    "trades_sha256": "0d02cf947e58414cd81bacdd4282a981bca92840db2e138840afc6460c4bd2b5"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2003,
+   "TOUCH": {
+    "n_trades": 63,
+    "mean_r": 0.08286266260798925,
+    "total_r": 5.220347744303322,
+    "targets": 28,
+    "stops": 35,
+    "trades_sha256": "08fb9ae5d1eb45ecdd16ddcab42dd60d2b56f15c8512ff7ad46fdcdc98c0e4c4"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 61,
+    "mean_r": 0.07783309835900949,
+    "total_r": 4.747818999899579,
+    "targets": 27,
+    "stops": 34,
+    "trades_sha256": "28fcc17695f38b2004b3f49cd28d1063a03e031c3b8279cd0f42f6ee42f30c3f"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2004,
+   "TOUCH": {
+    "n_trades": 59,
+    "mean_r": -0.10358509573622715,
+    "total_r": -6.111520648437402,
+    "targets": 21,
+    "stops": 37,
+    "trades_sha256": "c6e56b3b0f22050d87d54c77aec49cf6430386248649369d8ce816f31e56e5f9"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 58,
+    "mean_r": -0.08828654377571842,
+    "total_r": -5.120619538991668,
+    "targets": 21,
+    "stops": 36,
+    "trades_sha256": "8dfcaec1702c83aa8cf191bb1b64ff61aa7155a2aff981a63bcb11f0073c6437"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2005,
+   "TOUCH": {
+    "n_trades": 60,
+    "mean_r": -0.23774293124476417,
+    "total_r": -14.26457587468585,
+    "targets": 19,
+    "stops": 41,
+    "trades_sha256": "71e2edd0a9ed28bf0669e79fb003be3314c713f1fda0e9c4c655c28f14da9109"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 58,
+    "mean_r": -0.21095207478878739,
+    "total_r": -12.235220337749668,
+    "targets": 19,
+    "stops": 39,
+    "trades_sha256": "24ab6db6e570287bb5118711be882d0a15ebf565a77cd13e2c8b62bdab8a620b"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2006,
+   "TOUCH": {
+    "n_trades": 50,
+    "mean_r": -0.2793338557750905,
+    "total_r": -13.966692788754525,
+    "targets": 15,
+    "stops": 35,
+    "trades_sha256": "532e325ebc86eb3252ee767c3c8a6255523666c16ca6485f8c93889d957a682b"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 49,
+    "mean_r": -0.3676038891056512,
+    "total_r": -18.01259056617691,
+    "targets": 13,
+    "stops": 36,
+    "trades_sha256": "3c387b1936f8b70fdac21edfd0a27b264288a5b09ed34c21f9697b87559d9a3d"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2007,
+   "TOUCH": {
+    "n_trades": 58,
+    "mean_r": -0.32082410789488075,
+    "total_r": -18.607798257903085,
+    "targets": 16,
+    "stops": 41,
+    "trades_sha256": "fee3f2dedc72603d6d505e95260fe8f30c83498497a744873f821a6f3ab008db"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 58,
+    "mean_r": -0.32082410789488075,
+    "total_r": -18.607798257903085,
+    "targets": 16,
+    "stops": 41,
+    "trades_sha256": "b7b54a6d20907a87026ee4845ac52b61dc98ca450045af4518592eb0dd2ea22a"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2008,
+   "TOUCH": {
+    "n_trades": 42,
+    "mean_r": -0.25557869688727525,
+    "total_r": -10.73430526926556,
+    "targets": 13,
+    "stops": 29,
+    "trades_sha256": "02d665af15cd86804387fd8d141257ece542f7b325dabedc499f5e242ce49787"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 42,
+    "mean_r": -0.2556233397444181,
+    "total_r": -10.73618026926556,
+    "targets": 13,
+    "stops": 29,
+    "trades_sha256": "f69de53e570b2c2003eb3b2685b0ed407a82fc071403707f428c65ca5dddf2ad"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2009,
+   "TOUCH": {
+    "n_trades": 70,
+    "mean_r": 0.15906628727279581,
+    "total_r": 11.134640109095708,
+    "targets": 33,
+    "stops": 36,
+    "trades_sha256": "a2cccbb812688346d27b9423d688b1060c4667b73cd4b8eacc8cd51d97ae0d25"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 70,
+    "mean_r": 0.15855753676404533,
+    "total_r": 11.099027573483173,
+    "targets": 33,
+    "stops": 36,
+    "trades_sha256": "6d5209a23b4beb281ecbba9ae148bd0090841782391e0ba969c67200aa9bb399"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2010,
+   "TOUCH": {
+    "n_trades": 57,
+    "mean_r": 0.026999667060525437,
+    "total_r": 1.5389810224499498,
+    "targets": 24,
+    "stops": 32,
+    "trades_sha256": "63801bce517b4efcb30a6314009e8b456b054b73e263c00de0f134e3ca3c8adb"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 56,
+    "mean_r": 0.0010736573803504115,
+    "total_r": 0.06012481329962305,
+    "targets": 23,
+    "stops": 32,
+    "trades_sha256": "c911d210ef2d354ba0bf5415ca1c6dd0024d21d93d0218a239cb1c54170f23eb"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2011,
+   "TOUCH": {
+    "n_trades": 49,
+    "mean_r": 0.29594087230087346,
+    "total_r": 14.501102742742798,
+    "targets": 26,
+    "stops": 23,
+    "trades_sha256": "55821d4761118b8e649224ca6b958c99631d78004ed0c3fa61e94d497dbc6a01"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 48,
+    "mean_r": 0.2710110806823453,
+    "total_r": 13.008531872752574,
+    "targets": 25,
+    "stops": 23,
+    "trades_sha256": "2d8b1356766632a1e83ddd5adfc6c8a343d2955c7d4800c616b9ffd2e3383fcf"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2012,
+   "TOUCH": {
+    "n_trades": 60,
+    "mean_r": -0.2265609425477592,
+    "total_r": -13.593656552865552,
+    "targets": 19,
+    "stops": 40,
+    "trades_sha256": "83e5514bae7d30fc88b3b690727105b2f40e23d3dc9817c3accd24bd33a9137d"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 60,
+    "mean_r": -0.22667205365887033,
+    "total_r": -13.60032321953222,
+    "targets": 19,
+    "stops": 40,
+    "trades_sha256": "46b882080592364eab171d867440d3ab1547a2d9add9c73ad6a595ef6e01ab29"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2013,
+   "TOUCH": {
+    "n_trades": 63,
+    "mean_r": 0.10711041586385624,
+    "total_r": 6.747956199422943,
+    "targets": 28,
+    "stops": 34,
+    "trades_sha256": "3cae3264150fd450a2955683e5e12c50a3b71f9ad3a44c786d4a0c5ec6b7f24b"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 61,
+    "mean_r": 0.14395983238719207,
+    "total_r": 8.781549775618716,
+    "targets": 28,
+    "stops": 32,
+    "trades_sha256": "beff8c464f49f29e920db1730bdcc75aeca4096e69c7200f6d2120a05ed57d3f"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2014,
+   "TOUCH": {
+    "n_trades": 56,
+    "mean_r": -0.1357147930907005,
+    "total_r": -7.600028413079229,
+    "targets": 20,
+    "stops": 36,
+    "trades_sha256": "afb6e24b9deb1a9f5244b60db64791a345fbaa0703c5f9ad769266f00c00f74c"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 55,
+    "mean_r": -0.21090365512957907,
+    "total_r": -11.599701032126848,
+    "targets": 18,
+    "stops": 37,
+    "trades_sha256": "9b6336fe55e4168a5b7e25bf354a50e96f5060429169f172a907cd96264d9c7e"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2015,
+   "TOUCH": {
+    "n_trades": 60,
+    "mean_r": 0.013594450762177154,
+    "total_r": 0.8156670457306292,
+    "targets": 25,
+    "stops": 35,
+    "trades_sha256": "5c0ab516ce6d42a8ef251906269dee4c34399307561982b7eff5ab8459d83a72"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 59,
+    "mean_r": -0.011228100919819843,
+    "total_r": -0.6624579542693707,
+    "targets": 24,
+    "stops": 35,
+    "trades_sha256": "5205b8892308b53522f2b8ffcf7efef72ab881f183dfe917d2135196531effbc"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2016,
+   "TOUCH": {
+    "n_trades": 55,
+    "mean_r": -0.25601038695743794,
+    "total_r": -14.080571282659086,
+    "targets": 17,
+    "stops": 38,
+    "trades_sha256": "3f04e6a809c94ae9dec0d8d08e09bf5f439cd7ddb9851d962f1357dad23c8332"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 54,
+    "mean_r": -0.24181464143514436,
+    "total_r": -13.057990637497795,
+    "targets": 17,
+    "stops": 37,
+    "trades_sha256": "2d580745fd6311e14ce7e0b2d461b70525b4f4bad06b6b785334886351c23013"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2017,
+   "TOUCH": {
+    "n_trades": 45,
+    "mean_r": -0.1972248149585721,
+    "total_r": -8.875116673135745,
+    "targets": 15,
+    "stops": 30,
+    "trades_sha256": "7451bec5f7c51b0b9e2a91163d7dd4a29e7daa47b7fe4adba67692270bbbd871"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 44,
+    "mean_r": -0.17847737736750516,
+    "total_r": -7.853004604170227,
+    "targets": 15,
+    "stops": 29,
+    "trades_sha256": "fe93c7a2e918db7415d94c036600f6235be1c75d965a580a8148f902cfc83f20"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2018,
+   "TOUCH": {
+    "n_trades": 60,
+    "mean_r": -0.0785570429942548,
+    "total_r": -4.713422579655288,
+    "targets": 22,
+    "stops": 37,
+    "trades_sha256": "fe574bdbaac5e6ecb77a2de45b023eebde6373e2eb58e2f987fbcf6c0d99df5b"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 59,
+    "mean_r": -0.06294563421632103,
+    "total_r": -3.7137924187629405,
+    "targets": 22,
+    "stops": 36,
+    "trades_sha256": "4c3b8c8fca15d037b920b00716eeab4e862db6280a1ca2747f6f2a92666a1c7c"
+   }
+  },
+  {
+   "strategy": "trend-breakout",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2019,
+   "TOUCH": {
+    "n_trades": 62,
+    "mean_r": 0.021979604908461143,
+    "total_r": 1.3627355043245908,
+    "targets": 26,
+    "stops": 36,
+    "trades_sha256": "b0824572fca7dd416dd819a3906cc8bf89fbcf3ba59c2e764cb5ebfd35608b30"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 61,
+    "mean_r": -0.001960187821541713,
+    "total_r": -0.11957145711404449,
+    "targets": 25,
+    "stops": 36,
+    "trades_sha256": "d9ea254c95665fe51aa4af373d2f787fc709e8510637adb7a40c1eb10264d819"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2000,
+   "TOUCH": {
+    "n_trades": 433,
+    "mean_r": -0.1257841067374299,
+    "total_r": -54.464518217307145,
+    "targets": 176,
+    "stops": 256,
+    "trades_sha256": "1ee2ac13993a0eb64446bb457cd98e057d9afe054ac75c052da8fb1266731f22"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 430,
+    "mean_r": -0.13135262692357436,
+    "total_r": -56.48162957713697,
+    "targets": 174,
+    "stops": 255,
+    "trades_sha256": "f150297e883acd61aaf839c4d7e92f3ed39f8e6eab759431949e6523ebc462c0"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2001,
+   "TOUCH": {
+    "n_trades": 443,
+    "mean_r": -0.1335648932904492,
+    "total_r": -59.169247727669,
+    "targets": 179,
+    "stops": 264,
+    "trades_sha256": "528072ca47392e16c3d8552b840161f311fafc691fbd448279a0c869548d7874"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 441,
+    "mean_r": -0.13489373382439432,
+    "total_r": -59.488136616557895,
+    "targets": 178,
+    "stops": 263,
+    "trades_sha256": "0294ef2f8d3d322f94cf30553b50f60c2b431b0385a514a5e735065578061625"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2002,
+   "TOUCH": {
+    "n_trades": 441,
+    "mean_r": -0.13423207211233384,
+    "total_r": -59.19634380153922,
+    "targets": 176,
+    "stops": 265,
+    "trades_sha256": "d9ccf47c0913dd186e0938291f7fc19670c2470812ae10ea2ba07d4e79bbcf8f"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 441,
+    "mean_r": -0.12953637887396993,
+    "total_r": -57.12554308342074,
+    "targets": 177,
+    "stops": 264,
+    "trades_sha256": "e977934a8140341dd6bcd4b393d9ae986c978818b79cd851be13880e8c6a190a"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2003,
+   "TOUCH": {
+    "n_trades": 416,
+    "mean_r": -0.041142488299984445,
+    "total_r": -17.115275132793528,
+    "targets": 185,
+    "stops": 231,
+    "trades_sha256": "07cc7119de9f338f1795b834244645e02b83d8760f363c3edd0da93eefb3e883"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 415,
+    "mean_r": -0.04356717825445091,
+    "total_r": -18.080378975597128,
+    "targets": 184,
+    "stops": 231,
+    "trades_sha256": "e680a4053d5e22639d6f8ec7abeda8513ba38f321dcae94ace3b0efc54cdd031"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2004,
+   "TOUCH": {
+    "n_trades": 428,
+    "mean_r": -0.0493511535264092,
+    "total_r": -21.12229370930314,
+    "targets": 188,
+    "stops": 239,
+    "trades_sha256": "236aa933b1049ab5b4bc15f9ed898200ed1591cef20b692730293428fa26e9db"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 422,
+    "mean_r": -0.07289308385551015,
+    "total_r": -30.76088138702528,
+    "targets": 181,
+    "stops": 240,
+    "trades_sha256": "8eb5e7563c0a1975b5220533ba1a1a1bee13b5abec197191c06ef6f0a4e48c91"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2005,
+   "TOUCH": {
+    "n_trades": 436,
+    "mean_r": -0.0010888975519662595,
+    "total_r": -0.47475933265728915,
+    "targets": 200,
+    "stops": 235,
+    "trades_sha256": "8191857fe57891303702496a8926df958b23a26a5d004c20803061bf0c503d37"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 430,
+    "mean_r": -0.010088945692916322,
+    "total_r": -4.338246647954018,
+    "targets": 196,
+    "stops": 233,
+    "trades_sha256": "bc8855a37d0f8d91f44c191ecec469dde22b9c5d6330a31fc7f8f644d7184481"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2006,
+   "TOUCH": {
+    "n_trades": 399,
+    "mean_r": -0.1392124378333751,
+    "total_r": -55.54576269551667,
+    "targets": 157,
+    "stops": 241,
+    "trades_sha256": "ffc210b97c3448fab67240af3bc8c6cae237383f40edc31d549d6cbe271dadae"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 397,
+    "mean_r": -0.1411758702307584,
+    "total_r": -56.046820481611086,
+    "targets": 156,
+    "stops": 240,
+    "trades_sha256": "9891730ea8952c73474d643b7924663096e767536c9fdd4717e0fa670971a470"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2007,
+   "TOUCH": {
+    "n_trades": 395,
+    "mean_r": -0.18214074103036726,
+    "total_r": -71.94559270699507,
+    "targets": 148,
+    "stops": 246,
+    "trades_sha256": "c7c515d52592711b7402ecbc9d2df3f4dcdf1830614444a346bbbded71743600"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 395,
+    "mean_r": -0.18214074103036726,
+    "total_r": -71.94559270699507,
+    "targets": 148,
+    "stops": 246,
+    "trades_sha256": "d1b211a084053626881a2c225c58b7faf304fe45d6dcd23ca3179ff245093955"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2008,
+   "TOUCH": {
+    "n_trades": 417,
+    "mean_r": -0.05779928887239049,
+    "total_r": -24.102303459786835,
+    "targets": 180,
+    "stops": 236,
+    "trades_sha256": "599a423fd4cac6d18c27520749d11eb85b6db239bda11b9facab9fddfdfae8ee"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 417,
+    "mean_r": -0.05789784016834004,
+    "total_r": -24.143399350197797,
+    "targets": 180,
+    "stops": 236,
+    "trades_sha256": "f6d852d0d2e1d9c374de4ef5ee260449bdc58753c2eec97c582fdb77398f7e26"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2009,
+   "TOUCH": {
+    "n_trades": 443,
+    "mean_r": -0.11588391818561206,
+    "total_r": -51.33657575622614,
+    "targets": 182,
+    "stops": 260,
+    "trades_sha256": "26575cc3bfc33c0f61aeacb2f854f78e3190893cb8e554e940a5fad45c7ff445"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 442,
+    "mean_r": -0.1290390137023347,
+    "total_r": -57.035244056431935,
+    "targets": 179,
+    "stops": 262,
+    "trades_sha256": "12e18735b5eb4f057c2fc1f9bc455dd4cc0e039bbd5bacabc6b7882364579218"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2010,
+   "TOUCH": {
+    "n_trades": 418,
+    "mean_r": -0.09495656874867005,
+    "total_r": -39.69184573694408,
+    "targets": 174,
+    "stops": 244,
+    "trades_sha256": "a1877cafd54c796f70d48c577f8867769eb7ee2051d60fbccf0d9c204dbf0e21"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 418,
+    "mean_r": -0.0958233602333105,
+    "total_r": -40.05416457752379,
+    "targets": 174,
+    "stops": 244,
+    "trades_sha256": "08aad12e4c4790eca8c0941e28d86ac54bea581c9b8bb28187150c66db09f79d"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2011,
+   "TOUCH": {
+    "n_trades": 426,
+    "mean_r": -0.144721798861216,
+    "total_r": -61.651486314878014,
+    "targets": 170,
+    "stops": 256,
+    "trades_sha256": "e7784a46037a873f918fcac89a0cfc099d2fd0c3cdb5867b992c4308f1bb3158"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 426,
+    "mean_r": -0.14370982783690286,
+    "total_r": -61.220386658520624,
+    "targets": 170,
+    "stops": 256,
+    "trades_sha256": "d2544425927cc00076b7c61e8b9e0411e29fd7583c57babdc570cf832f1f1230"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2012,
+   "TOUCH": {
+    "n_trades": 436,
+    "mean_r": -0.08851893674375658,
+    "total_r": -38.594256420277866,
+    "targets": 180,
+    "stops": 255,
+    "trades_sha256": "de6a2e2ba4dba407d0908ff883a761c1caaae242fc9e0334cf7d3b105fc05acc"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 436,
+    "mean_r": -0.08851893674375658,
+    "total_r": -38.594256420277866,
+    "targets": 180,
+    "stops": 255,
+    "trades_sha256": "8487f25458538b0ae440e5f26a9e253818f637dde873f5758b5cc51a5185cd1a"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2013,
+   "TOUCH": {
+    "n_trades": 447,
+    "mean_r": -0.10110998091789733,
+    "total_r": -45.196161470300105,
+    "targets": 183,
+    "stops": 263,
+    "trades_sha256": "b278f3091f3cf5e23618f3646a705fbf7122caeebcd48ef425bdfb382242f882"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 446,
+    "mean_r": -0.10363330844479009,
+    "total_r": -46.22045556637638,
+    "targets": 182,
+    "stops": 263,
+    "trades_sha256": "9764d9f2b9972391e5337006b3c60e83efde92d2525edb35b3c81b63ba4d05ca"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2014,
+   "TOUCH": {
+    "n_trades": 436,
+    "mean_r": -0.06762577771943905,
+    "total_r": -29.484839085675425,
+    "targets": 187,
+    "stops": 248,
+    "trades_sha256": "f766dfa8a708fe5e191b302861b0c9568bc180a932541b4542b3b53ecc0c7ec4"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 436,
+    "mean_r": -0.06762577771943905,
+    "total_r": -29.484839085675425,
+    "targets": 187,
+    "stops": 248,
+    "trades_sha256": "f766dfa8a708fe5e191b302861b0c9568bc180a932541b4542b3b53ecc0c7ec4"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2015,
+   "TOUCH": {
+    "n_trades": 441,
+    "mean_r": -0.040220239986292344,
+    "total_r": -17.737125833954924,
+    "targets": 196,
+    "stops": 244,
+    "trades_sha256": "6d6c4b56ecdeb9641b6c24a01b862ed9f476ec8dfce4bd8a73879b95cbbea9ec"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 439,
+    "mean_r": -0.04479188760666091,
+    "total_r": -19.66363865932414,
+    "targets": 194,
+    "stops": 244,
+    "trades_sha256": "c280075d9b0b6458bd96142b441cc09560dc97f9499f87ad4724e4fe9b3584fc"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2016,
+   "TOUCH": {
+    "n_trades": 433,
+    "mean_r": -0.13232465110575645,
+    "total_r": -57.29657392879255,
+    "targets": 173,
+    "stops": 260,
+    "trades_sha256": "f3bb25a5f21f66fc4c4e8577ac9194eb972a665a9f179c68f328d44dca7f8e9f"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 432,
+    "mean_r": -0.13013610220142308,
+    "total_r": -56.21879615101477,
+    "targets": 173,
+    "stops": 259,
+    "trades_sha256": "942094777fe915672e227149d8fa9ce3b5d4c4cba71df2341378152b664074ce"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2017,
+   "TOUCH": {
+    "n_trades": 436,
+    "mean_r": -0.1158953475779485,
+    "total_r": -50.530371543985545,
+    "targets": 177,
+    "stops": 258,
+    "trades_sha256": "b6d42aa10414ee2ab322ff60f856bec3914fed1f68169bde9359e73cc8bc7ad3"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 434,
+    "mean_r": -0.11562368325230572,
+    "total_r": -50.18067853150068,
+    "targets": 176,
+    "stops": 257,
+    "trades_sha256": "db7b0de67d07c4bbe1bef8e5fb7f6df36fed7c2c720d7747099e2959bae48582"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2018,
+   "TOUCH": {
+    "n_trades": 432,
+    "mean_r": -0.04196595640302919,
+    "total_r": -18.12929316610861,
+    "targets": 191,
+    "stops": 240,
+    "trades_sha256": "3c58789a5606fb43c8b3df6f78f131d02443c1e10125fb0c97d52ea2390a5ca2"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 431,
+    "mean_r": -0.04310270825906036,
+    "total_r": -18.577267259655017,
+    "targets": 190,
+    "stops": 240,
+    "trades_sha256": "b2cf5bf55529d42c5284aab201c0cd74761aa315cd2e6032ed84f689b3888084"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 5,
+   "seed": 2019,
+   "TOUCH": {
+    "n_trades": 444,
+    "mean_r": -0.13208723202830835,
+    "total_r": -58.646731020568915,
+    "targets": 177,
+    "stops": 266,
+    "trades_sha256": "5ca8688a68a250ac2deb578a701b26c90e0e6ae80046322329f51896d1099443"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 456,
+    "mean_r": -0.12249275834960022,
+    "total_r": -55.856697807417696,
+    "targets": 183,
+    "stops": 272,
+    "trades_sha256": "83ca7ea0792fdc397066848c4f1ced9ff2cfd02794369c6598a2d73ad3b24595"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2000,
+   "TOUCH": {
+    "n_trades": 457,
+    "mean_r": -0.16022386359903837,
+    "total_r": -73.22230566476054,
+    "targets": 179,
+    "stops": 277,
+    "trades_sha256": "46e90dffb137be1632a4b379e029a21cd9bdb93f30861e013e36a12a6943460b"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 440,
+    "mean_r": -0.2014286527242622,
+    "total_r": -88.62860719867537,
+    "targets": 165,
+    "stops": 274,
+    "trades_sha256": "615cb9926ea5ef46de78552c3cb33ec371fa05a69d6ad0d000f334b561959b6a"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2001,
+   "TOUCH": {
+    "n_trades": 463,
+    "mean_r": -0.14215901053235755,
+    "total_r": -65.81962187648155,
+    "targets": 186,
+    "stops": 277,
+    "trades_sha256": "1b1f36686430e1fa9d3fd135087eaf31d946544ec5c5b2465454e40e358a072a"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 456,
+    "mean_r": -0.18620484253631867,
+    "total_r": -84.90940819656132,
+    "targets": 174,
+    "stops": 282,
+    "trades_sha256": "61882f55c6d242ab0ef924e8cba426a35bddacf9254377a27dae892ac1ea6908"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2002,
+   "TOUCH": {
+    "n_trades": 443,
+    "mean_r": -0.11689840269099755,
+    "total_r": -51.785992392111915,
+    "targets": 180,
+    "stops": 263,
+    "trades_sha256": "cadef2ec273e915116d5b805efb3f0753252204c12f2e4d5ee635a17e2d83648"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 441,
+    "mean_r": -0.12245855635345436,
+    "total_r": -54.00422335187337,
+    "targets": 178,
+    "stops": 263,
+    "trades_sha256": "787c6ad0db6ba91b5083be18181170f97018d6c3573dee920aced2a7d102df28"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2003,
+   "TOUCH": {
+    "n_trades": 434,
+    "mean_r": -0.03772386301855914,
+    "total_r": -16.372156550054665,
+    "targets": 192,
+    "stops": 242,
+    "trades_sha256": "2901eeacbffa297ae653db8d309e8585df546fda166b3c1cad0e9405aee265e8"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 419,
+    "mean_r": -0.07823198132763842,
+    "total_r": -32.7792001762805,
+    "targets": 179,
+    "stops": 240,
+    "trades_sha256": "64db06c969822b348ca3f3eceb1fafba1ec497793b40d4e4637a7dcad56c9974"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2004,
+   "TOUCH": {
+    "n_trades": 436,
+    "mean_r": -0.06390105630854262,
+    "total_r": -27.860860550524585,
+    "targets": 188,
+    "stops": 247,
+    "trades_sha256": "03f190ca7ef8aa5f749062bc600779b225bbd52b142bbf0f94b4bd72bef7d6eb"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 421,
+    "mean_r": -0.098349871681194,
+    "total_r": -41.40529597778267,
+    "targets": 176,
+    "stops": 244,
+    "trades_sha256": "0ff05223016cd214d188bdfefbfe925f17dcdb98aa70d3e1a3c86f303d5adda9"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2005,
+   "TOUCH": {
+    "n_trades": 444,
+    "mean_r": 0.01356609078777613,
+    "total_r": 6.023344309772602,
+    "targets": 205,
+    "stops": 238,
+    "trades_sha256": "5515baecec56f47a0e2a35c35c7abacdebc9b1c308e285356af61b6b140e26ed"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 425,
+    "mean_r": -0.040934560301525605,
+    "total_r": -17.397188128148382,
+    "targets": 186,
+    "stops": 238,
+    "trades_sha256": "63efc560ca0a1d8f5fcc9b5bd7f8127a242e43afe031d0b61ff4eb90c078a3bc"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2006,
+   "TOUCH": {
+    "n_trades": 417,
+    "mean_r": -0.11402399861805403,
+    "total_r": -47.54800742372853,
+    "targets": 171,
+    "stops": 245,
+    "trades_sha256": "7ee2ef670ecf17fec684d4671a2117396e0495aac0feb0ff2b7923774a221cc3"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 399,
+    "mean_r": -0.15893410473450292,
+    "total_r": -63.41470778906667,
+    "targets": 155,
+    "stops": 243,
+    "trades_sha256": "e6cef81ab1d2930425a6df8234f6976bfc5634a6ba18a5c7ada70a89f1998920"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2007,
+   "TOUCH": {
+    "n_trades": 419,
+    "mean_r": -0.17252605554004485,
+    "total_r": -72.28841727127879,
+    "targets": 159,
+    "stops": 259,
+    "trades_sha256": "5b1ea5bd87fccab639410cc63781a4dfb3c566f40cd3da88bf27540ed6124f79"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 404,
+    "mean_r": -0.20369429572711198,
+    "total_r": -82.29249547375323,
+    "targets": 147,
+    "stops": 256,
+    "trades_sha256": "fed7bb764ead30c9fa3b7b6f9022feb9fc45ae92f8b053630d3659303751e9d2"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2008,
+   "TOUCH": {
+    "n_trades": 455,
+    "mean_r": -0.06546552811512704,
+    "total_r": -29.786815292382805,
+    "targets": 196,
+    "stops": 259,
+    "trades_sha256": "4a3732e0c2fc11b93c001d1076867c8e031a6c9ee36584fe097d620587d24052"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 442,
+    "mean_r": -0.08450917105249112,
+    "total_r": -37.353053605201076,
+    "targets": 187,
+    "stops": 255,
+    "trades_sha256": "e23b4062818cd92090d0814997002cdf469afda376c063d283d372df65d09ba7"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2009,
+   "TOUCH": {
+    "n_trades": 465,
+    "mean_r": -0.07777392899794146,
+    "total_r": -36.16487698404278,
+    "targets": 201,
+    "stops": 264,
+    "trades_sha256": "ef526c4d5f9c8d8929207e4cd14fed0e6ad868f8a178fd0853f6826e4c68bb1c"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 442,
+    "mean_r": -0.14800045002859902,
+    "total_r": -65.41619891264077,
+    "targets": 177,
+    "stops": 265,
+    "trades_sha256": "898606f8b2a98658ca3a30188070e43cb87ba0595b7b6a944911d9c77b03eba0"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2010,
+   "TOUCH": {
+    "n_trades": 428,
+    "mean_r": -0.11771793719123487,
+    "total_r": -50.38327711784852,
+    "targets": 175,
+    "stops": 253,
+    "trades_sha256": "20c48af05a9ae6e3edc956902dd379a1d5dc23ed7dc20518d32c26f73bf8dfa4"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 418,
+    "mean_r": -0.11195298062886286,
+    "total_r": -46.79634590286467,
+    "targets": 172,
+    "stops": 246,
+    "trades_sha256": "a6c3b9390e742acd66d1c2ace59d2a90d59f963018df5402920e190f5f5bd9fa"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2011,
+   "TOUCH": {
+    "n_trades": 456,
+    "mean_r": -0.15687327669053605,
+    "total_r": -71.53421417088444,
+    "targets": 179,
+    "stops": 277,
+    "trades_sha256": "ff0991f2987fcb1970416bb057967d3ad481a937121534751181b69ff62cd7bb"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 440,
+    "mean_r": -0.1879024010315943,
+    "total_r": -82.6770564539015,
+    "targets": 168,
+    "stops": 272,
+    "trades_sha256": "f760fb5e11fa71b66b4e01267ab87ab0b6fe219d7a27e3ac739784b862d054c1"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2012,
+   "TOUCH": {
+    "n_trades": 450,
+    "mean_r": -0.0759146877555655,
+    "total_r": -34.16160949000447,
+    "targets": 189,
+    "stops": 260,
+    "trades_sha256": "6e1189eec2dedc06948380d63df5136fcfaacd76ea65ac83c3167336d3af01c9"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 434,
+    "mean_r": -0.13073900561884652,
+    "total_r": -56.740728438579396,
+    "targets": 171,
+    "stops": 262,
+    "trades_sha256": "31a873d12a1b15a1c13fe2d498a1c4497fa13797c18352c5dc7f9934ee9e7a70"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2013,
+   "TOUCH": {
+    "n_trades": 445,
+    "mean_r": -0.1192943325828206,
+    "total_r": -53.085977999355165,
+    "targets": 179,
+    "stops": 265,
+    "trades_sha256": "076cc0791b3d5dc45eaf3628727301f0d34387b17b29f1782ef66f050e88f808"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 433,
+    "mean_r": -0.13325945630456718,
+    "total_r": -57.701344579877585,
+    "targets": 171,
+    "stops": 261,
+    "trades_sha256": "0d1174bfc1208ed55553f43c78914538d5f82d6abab2a9b5274dd566b4d44a43"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2014,
+   "TOUCH": {
+    "n_trades": 449,
+    "mean_r": -0.07611376278615055,
+    "total_r": -34.175079490981595,
+    "targets": 190,
+    "stops": 258,
+    "trades_sha256": "c85dde22183ac4e55abd0e6bde7a609b8cb64bc81272e289ec502ed57f73010b"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 435,
+    "mean_r": -0.09669812556119352,
+    "total_r": -42.06368461911918,
+    "targets": 180,
+    "stops": 254,
+    "trades_sha256": "750d855cc13113017d3e06d09e2975e9ddb9cc77827b204ac922b645d6b93fa7"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2015,
+   "TOUCH": {
+    "n_trades": 442,
+    "mean_r": -0.05898985906415513,
+    "total_r": -26.07351770635657,
+    "targets": 192,
+    "stops": 249,
+    "trades_sha256": "cb10307c04f8806a52e0fd85a6d4bf9ff4526e357e183c5b88fd653b6f6c2a6e"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 430,
+    "mean_r": -0.08510516617333667,
+    "total_r": -36.59522145453477,
+    "targets": 182,
+    "stops": 247,
+    "trades_sha256": "38c8add153f0539ce9760e1db3fe746bcffd02f00bef92f4e85b916547f403f6"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2016,
+   "TOUCH": {
+    "n_trades": 449,
+    "mean_r": -0.11624553467624156,
+    "total_r": -52.19424506963246,
+    "targets": 183,
+    "stops": 266,
+    "trades_sha256": "d0e55a26c87d5485e85657bd03e0c0822cbdd96bef4881cd00ce467ce7cecd38"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 434,
+    "mean_r": -0.1661873762637278,
+    "total_r": -72.12532129845786,
+    "targets": 167,
+    "stops": 267,
+    "trades_sha256": "92bebe00a24428ede01a5efd46c6b4a3d0ad78d5e0bca156308d3467cca6d790"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2017,
+   "TOUCH": {
+    "n_trades": 454,
+    "mean_r": -0.11884357129897333,
+    "total_r": -53.95498136973389,
+    "targets": 184,
+    "stops": 269,
+    "trades_sha256": "4eae5e4afc6df2841d3491126ec2d9ec2cdc530845cd2e85ac551914d24b47d8"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 439,
+    "mean_r": -0.15347521187521374,
+    "total_r": -67.37561801321883,
+    "targets": 170,
+    "stops": 268,
+    "trades_sha256": "fb88b4f1c14a5045868fa91af4f51e0beb28a24e50dd1b2c6491025fe7827156"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2018,
+   "TOUCH": {
+    "n_trades": 449,
+    "mean_r": -0.05685685454681783,
+    "total_r": -25.52872769152121,
+    "targets": 195,
+    "stops": 253,
+    "trades_sha256": "56447152b9455f5518cd38a3a6d047a86f98b4a1e57ab58ab68563b50e4155eb"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 444,
+    "mean_r": -0.05787212571158871,
+    "total_r": -25.695223815945386,
+    "targets": 192,
+    "stops": 251,
+    "trades_sha256": "5d1b0f130f9f400046e0889daf2ce15ca59920742df6c485643d2ea49ef9a70f"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "M15",
+   "digits": 4,
+   "seed": 2019,
+   "TOUCH": {
+    "n_trades": 458,
+    "mean_r": -0.15035780530608586,
+    "total_r": -68.86387483018733,
+    "targets": 179,
+    "stops": 278,
+    "trades_sha256": "45a625009b543dafd07f1ab13387fd5dc1a0fd2202c6f4464d05f733f70e63c5"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 453,
+    "mean_r": -0.16747276828838475,
+    "total_r": -75.8651640346383,
+    "targets": 173,
+    "stops": 279,
+    "trades_sha256": "7f7a1f42d3d61518db8502c58c7116a0d96c894a65ca2c87c41c54afbeb8d539"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2000,
+   "TOUCH": {
+    "n_trades": 119,
+    "mean_r": -0.09808340688678115,
+    "total_r": -11.671925419526957,
+    "targets": 48,
+    "stops": 71,
+    "trades_sha256": "37c587aa1ec532d5ea1da426c80015dc269cac3bd689300045ea372d1bca2893"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 119,
+    "mean_r": -0.09808340688678115,
+    "total_r": -11.671925419526957,
+    "targets": 48,
+    "stops": 71,
+    "trades_sha256": "4ced3c116333fff2c3294a8b7b57fd24223b28e84e26ef3ff28bb442aaa31e1d"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2001,
+   "TOUCH": {
+    "n_trades": 105,
+    "mean_r": 0.10163829754437786,
+    "total_r": 10.672021242159676,
+    "targets": 52,
+    "stops": 52,
+    "trades_sha256": "52f45d9ffbbb6755872956ec7e32a04d36c865e6f8bdafd3bc1e43e5919df343"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 105,
+    "mean_r": 0.10163829754437786,
+    "total_r": 10.672021242159676,
+    "targets": 52,
+    "stops": 52,
+    "trades_sha256": "52f45d9ffbbb6755872956ec7e32a04d36c865e6f8bdafd3bc1e43e5919df343"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2002,
+   "TOUCH": {
+    "n_trades": 113,
+    "mean_r": -0.10467814341053361,
+    "total_r": -11.828630205390297,
+    "targets": 45,
+    "stops": 68,
+    "trades_sha256": "c85c48f13b87ff3470e8df23b050d5470c5ade0ad7330f38f2ea4630a5725915"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 113,
+    "mean_r": -0.10467814341053361,
+    "total_r": -11.828630205390297,
+    "targets": 45,
+    "stops": 68,
+    "trades_sha256": "815c1485899caf8e683a3d6784bff436193dcdc429ac5d673f5b974fb832da8a"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2003,
+   "TOUCH": {
+    "n_trades": 96,
+    "mean_r": -0.3855814518880935,
+    "total_r": -37.015819381256975,
+    "targets": 27,
+    "stops": 68,
+    "trades_sha256": "b657698807fd820770cfa4dbb6412e298fce05433ea0f114908ebcf6a38ebf6c"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 96,
+    "mean_r": -0.3855814518880935,
+    "total_r": -37.015819381256975,
+    "targets": 27,
+    "stops": 68,
+    "trades_sha256": "b657698807fd820770cfa4dbb6412e298fce05433ea0f114908ebcf6a38ebf6c"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2004,
+   "TOUCH": {
+    "n_trades": 110,
+    "mean_r": -0.12130803946654203,
+    "total_r": -13.343884341319624,
+    "targets": 43,
+    "stops": 66,
+    "trades_sha256": "fe285ea9db1c7c123a75ccc7995ead1a0c16c49a9b4320f7d561e6f8f888e807"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 110,
+    "mean_r": -0.12130803946654203,
+    "total_r": -13.343884341319624,
+    "targets": 43,
+    "stops": 66,
+    "trades_sha256": "45d69c64d165505d0adec84e15f81f96b2cbe943fe8052b341cc3b1b0ddceb6e"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2005,
+   "TOUCH": {
+    "n_trades": 118,
+    "mean_r": 0.12316059450532642,
+    "total_r": 14.532950151628517,
+    "targets": 57,
+    "stops": 60,
+    "trades_sha256": "79e72359647c8898a93eb4ccbaf775273d7f1db002512f5e2e686dba9534304c"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 118,
+    "mean_r": 0.12316059450532642,
+    "total_r": 14.532950151628517,
+    "targets": 57,
+    "stops": 60,
+    "trades_sha256": "fba4aab5d457f6dde26d92c696cbeeda9d79f42892839c74ccc7723d8d0b16ef"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2006,
+   "TOUCH": {
+    "n_trades": 111,
+    "mean_r": -0.15984963815019804,
+    "total_r": -17.743309834671983,
+    "targets": 42,
+    "stops": 68,
+    "trades_sha256": "a9c449220940d2720f8d8c166872bc85ee78a5f77e7a5993a6451ba8b16d6039"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 111,
+    "mean_r": -0.15984963815019804,
+    "total_r": -17.743309834671983,
+    "targets": 42,
+    "stops": 68,
+    "trades_sha256": "60c602be35f45c3ef45fa530344c8eadca333531ec14e0aa655e88d4d4c90054"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2007,
+   "TOUCH": {
+    "n_trades": 112,
+    "mean_r": -0.03831404461593814,
+    "total_r": -4.291172996985072,
+    "targets": 48,
+    "stops": 63,
+    "trades_sha256": "36ffa6d366c7fab55f305f819fa7ba465432a6428d92312fa66037152656dde4"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 112,
+    "mean_r": -0.03831404461593814,
+    "total_r": -4.291172996985072,
+    "targets": 48,
+    "stops": 63,
+    "trades_sha256": "3718bada5daa235a83d6143f9566b0a4ff819f17eec6986bf45336bdd0ce5801"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2008,
+   "TOUCH": {
+    "n_trades": 117,
+    "mean_r": -0.022630763941823638,
+    "total_r": -2.6477993811933658,
+    "targets": 51,
+    "stops": 66,
+    "trades_sha256": "736c74dc47cc7f85bd1a05be374fb300ca2f338a8ef57ba9b7ea04e1ed75514e"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 117,
+    "mean_r": -0.022630763941823638,
+    "total_r": -2.6477993811933658,
+    "targets": 51,
+    "stops": 66,
+    "trades_sha256": "736c74dc47cc7f85bd1a05be374fb300ca2f338a8ef57ba9b7ea04e1ed75514e"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2009,
+   "TOUCH": {
+    "n_trades": 115,
+    "mean_r": -0.02540025197201105,
+    "total_r": -2.9210289767812707,
+    "targets": 51,
+    "stops": 63,
+    "trades_sha256": "6f94f156dabc980925cdab27601c3eff32714c075bcce324e77f90af431225bc"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 115,
+    "mean_r": -0.02540025197201105,
+    "total_r": -2.9210289767812707,
+    "targets": 51,
+    "stops": 63,
+    "trades_sha256": "02154891c960addabc1f1a5ee5e9d924edfff9f136decbddb0617e6a8aaa72f8"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2010,
+   "TOUCH": {
+    "n_trades": 126,
+    "mean_r": -0.017490661211717818,
+    "total_r": -2.203823312676445,
+    "targets": 55,
+    "stops": 70,
+    "trades_sha256": "82510d6760c1d68d6f6722db0103a5ec6067637b68220b177c47a76fb07df890"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 126,
+    "mean_r": -0.01765600512706173,
+    "total_r": -2.224656646009778,
+    "targets": 55,
+    "stops": 70,
+    "trades_sha256": "587c06b93b2dec38659581fd0fc66a4a98c363c5e2a09bd8cdac39477dc8adde"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2011,
+   "TOUCH": {
+    "n_trades": 128,
+    "mean_r": -0.2830967146658732,
+    "total_r": -36.23637947723177,
+    "targets": 41,
+    "stops": 86,
+    "trades_sha256": "91a61b5b97e2b516b41cba302acd8e8d90fa305d8e306a464b4d51f7da6bb7e5"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 128,
+    "mean_r": -0.2832353980978259,
+    "total_r": -36.25413095652171,
+    "targets": 41,
+    "stops": 86,
+    "trades_sha256": "d500f5bf02c6b955317ff67881bfd639a16ef5dfb7f4c3bfc33b0253f3677d83"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2012,
+   "TOUCH": {
+    "n_trades": 117,
+    "mean_r": -0.015565475052124538,
+    "total_r": -1.821160581098571,
+    "targets": 50,
+    "stops": 67,
+    "trades_sha256": "c3b76abfe48dd37ac5cc5111da0aeb0df07130c12414541cb0e17dd6126244a2"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 117,
+    "mean_r": -0.015565475052124538,
+    "total_r": -1.821160581098571,
+    "targets": 50,
+    "stops": 67,
+    "trades_sha256": "cdcfcee2e6dfa5740042d1dbb034ad8b6623209e6b0c3b386fac68cb6c188595"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2013,
+   "TOUCH": {
+    "n_trades": 104,
+    "mean_r": -0.23598798428000178,
+    "total_r": -24.542750365120185,
+    "targets": 35,
+    "stops": 68,
+    "trades_sha256": "25d10a57146e281eef63db934b604aba387d79f8aa27f033a8d0aa866bcbcf99"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 104,
+    "mean_r": -0.23598798428000178,
+    "total_r": -24.542750365120185,
+    "targets": 35,
+    "stops": 68,
+    "trades_sha256": "56e1a66888def4d564dea40b81206f257cff64ca9febbbdfb225cd0917105758"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2014,
+   "TOUCH": {
+    "n_trades": 112,
+    "mean_r": -0.026056514436479945,
+    "total_r": -2.918329616885754,
+    "targets": 50,
+    "stops": 61,
+    "trades_sha256": "b10929a210be0fd1d87a3fb815d5ffdec49d068b9452127eda5894404bf04c59"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 112,
+    "mean_r": -0.026056514436479945,
+    "total_r": -2.918329616885754,
+    "targets": 50,
+    "stops": 61,
+    "trades_sha256": "5fe40692741536c579c25794845d869f633f574bee882f05a90f18d8a8db5469"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2015,
+   "TOUCH": {
+    "n_trades": 112,
+    "mean_r": -0.10565809261232209,
+    "total_r": -11.833706372580075,
+    "targets": 45,
+    "stops": 66,
+    "trades_sha256": "c2ab4806e4b2500c2dfb5d5c292a6c7cf81d3d9a4a48c97e0cb932b7c8cd1c27"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 112,
+    "mean_r": -0.10565809261232209,
+    "total_r": -11.833706372580075,
+    "targets": 45,
+    "stops": 66,
+    "trades_sha256": "6f980fa421e4b8384b588bbc9ef4bc7a4152d7c5e505214969ee2b23089c894d"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2016,
+   "TOUCH": {
+    "n_trades": 113,
+    "mean_r": -0.1242423387746169,
+    "total_r": -14.03938428153171,
+    "targets": 45,
+    "stops": 67,
+    "trades_sha256": "fc94d8131da4ca8434ff515284048620f8414e19096ac10bd09acf61d71074ef"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 113,
+    "mean_r": -0.1242423387746169,
+    "total_r": -14.03938428153171,
+    "targets": 45,
+    "stops": 67,
+    "trades_sha256": "fc94d8131da4ca8434ff515284048620f8414e19096ac10bd09acf61d71074ef"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2017,
+   "TOUCH": {
+    "n_trades": 118,
+    "mean_r": 0.0063095503746041,
+    "total_r": 0.7445269442032838,
+    "targets": 53,
+    "stops": 65,
+    "trades_sha256": "707d883509ff72fe36c6b6582d2b639ff50897ea6dd998186c23ae880bc85b88"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 118,
+    "mean_r": 0.0063095503746041,
+    "total_r": 0.7445269442032838,
+    "targets": 53,
+    "stops": 65,
+    "trades_sha256": "707d883509ff72fe36c6b6582d2b639ff50897ea6dd998186c23ae880bc85b88"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2018,
+   "TOUCH": {
+    "n_trades": 113,
+    "mean_r": -0.021744678161642272,
+    "total_r": -2.457148632265577,
+    "targets": 49,
+    "stops": 63,
+    "trades_sha256": "ddc06710ffa0830f705470749de0b984097da4301d84b8a385165e237e5a0948"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 112,
+    "mean_r": -0.012704221473899083,
+    "total_r": -1.4228728050766972,
+    "targets": 49,
+    "stops": 62,
+    "trades_sha256": "fcad99b95aa9c03b79c82a752b31424e4dcc24a25556e97cfeb6fd0046ffa929"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 5,
+   "seed": 2019,
+   "TOUCH": {
+    "n_trades": 111,
+    "mean_r": 0.06739906142703914,
+    "total_r": 7.481295818401343,
+    "targets": 53,
+    "stops": 58,
+    "trades_sha256": "b8c66eeb041d9f5586ac298431d760168b279543c18ff8d3eb1277cfaab4c68e"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 111,
+    "mean_r": 0.06739906142703914,
+    "total_r": 7.481295818401343,
+    "targets": 53,
+    "stops": 58,
+    "trades_sha256": "f5527910e2ea3f4fe061884bf91ff78421258c906f6270326def2121a2a5e65d"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2000,
+   "TOUCH": {
+    "n_trades": 121,
+    "mean_r": -0.13455045367583643,
+    "total_r": -16.280604894776207,
+    "targets": 47,
+    "stops": 74,
+    "trades_sha256": "25b719a15c271804f0f3804a7368bfb5f7087719e186efc4a7e2525da53874dd"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 121,
+    "mean_r": -0.1338999709127444,
+    "total_r": -16.20189648044207,
+    "targets": 47,
+    "stops": 74,
+    "trades_sha256": "6684f74674578458384a053a6b789456c301ac1aaa0f3ed9c6b05ea604fed6d0"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2001,
+   "TOUCH": {
+    "n_trades": 108,
+    "mean_r": 0.0799901776169875,
+    "total_r": 8.63893918263465,
+    "targets": 53,
+    "stops": 54,
+    "trades_sha256": "681b14fc43871243927882002f240749ec4e4c4561057f548f3d8082a303c5d3"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 106,
+    "mean_r": 0.08337423930101101,
+    "total_r": 8.837669365907168,
+    "targets": 52,
+    "stops": 53,
+    "trades_sha256": "098baa27d6020a4287180376c021bbeb289fc3f5afdb23b4619577bb5304da1e"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2002,
+   "TOUCH": {
+    "n_trades": 119,
+    "mean_r": -0.07871305946817059,
+    "total_r": -9.3668540767123,
+    "targets": 49,
+    "stops": 70,
+    "trades_sha256": "a9bd9af5bff070745a4c8992bea80e5bd7baf0a5dbc0c75b62743f95948e03e0"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 114,
+    "mean_r": -0.13788011620722856,
+    "total_r": -15.718333247624056,
+    "targets": 44,
+    "stops": 70,
+    "trades_sha256": "4d322688c8a289c0d31f7df498fe8b6fd579393a3ae81ecbed7aafb69fbdf52f"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2003,
+   "TOUCH": {
+    "n_trades": 98,
+    "mean_r": -0.3952118848457969,
+    "total_r": -38.730764714888096,
+    "targets": 27,
+    "stops": 70,
+    "trades_sha256": "772baa406250d4ca10702e7766e62681309936afeae3edcf420d85b56a9fcf7b"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 98,
+    "mean_r": -0.3952118848457969,
+    "total_r": -38.730764714888096,
+    "targets": 27,
+    "stops": 70,
+    "trades_sha256": "f030c09c8748b04a4a5d1acdad116b41f99dea261488c1ec529006fd43935eb6"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2004,
+   "TOUCH": {
+    "n_trades": 105,
+    "mean_r": -0.18394532973125619,
+    "total_r": -19.3142596217819,
+    "targets": 38,
+    "stops": 66,
+    "trades_sha256": "c51364d04cfad8977415e3b976ec1edc115a981f0b6b37bc44364be730dc701e"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 105,
+    "mean_r": -0.18394532973125619,
+    "total_r": -19.3142596217819,
+    "targets": 38,
+    "stops": 66,
+    "trades_sha256": "8dca1f822c22468fc69ada61487e3d2612fb32832302b6240d0e917513fa6aab"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2005,
+   "TOUCH": {
+    "n_trades": 121,
+    "mean_r": 0.134371519828873,
+    "total_r": 16.258953899293633,
+    "targets": 59,
+    "stops": 61,
+    "trades_sha256": "f0eed973da84b43080b09188efde92751196a8d651e0fd0458a7105a8dbc201e"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 121,
+    "mean_r": 0.13401370975319457,
+    "total_r": 16.215658880136544,
+    "targets": 59,
+    "stops": 61,
+    "trades_sha256": "283bda05753714c664e1b9f26cf87622bae8ad4236ce360d58de485129a4a9c6"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2006,
+   "TOUCH": {
+    "n_trades": 113,
+    "mean_r": -0.14238428122939306,
+    "total_r": -16.089423778921415,
+    "targets": 44,
+    "stops": 68,
+    "trades_sha256": "9a52136bee308830c8844a99162382ac6ff909af68bf81863de1cb5345018f2a"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 111,
+    "mean_r": -0.1859903767835341,
+    "total_r": -20.644931822972286,
+    "targets": 41,
+    "stops": 69,
+    "trades_sha256": "957674a3e6975d60a1df5c73c9571943c4deebc59f65846f33c8719e01e93dfd"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2007,
+   "TOUCH": {
+    "n_trades": 111,
+    "mean_r": -0.10271948944935554,
+    "total_r": -11.401863328878465,
+    "targets": 45,
+    "stops": 65,
+    "trades_sha256": "b88601b1561127d7e7b2116060b261dd6beac95ae903f7004630c2676ff8a3a3"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 109,
+    "mean_r": -0.1267762667335503,
+    "total_r": -13.818613073956982,
+    "targets": 43,
+    "stops": 65,
+    "trades_sha256": "2a832b6e76c844d6eb14aed50c6df1b59c308a9534109e4f200408a15da8bd1d"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2008,
+   "TOUCH": {
+    "n_trades": 116,
+    "mean_r": -0.004240988564054959,
+    "total_r": -0.49195467343037524,
+    "targets": 51,
+    "stops": 64,
+    "trades_sha256": "e6a0fe7b0998bb2ad64ecb3c8d33ac1f5ac6d91d37761dd65a6d78bc8d204bec"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 113,
+    "mean_r": -0.013542225841749618,
+    "total_r": -1.5302715201177068,
+    "targets": 49,
+    "stops": 63,
+    "trades_sha256": "33a9738ae08c437f8d56f9654f95b528f81e5668a7ae15324349fa7bcb27f3a4"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2009,
+   "TOUCH": {
+    "n_trades": 119,
+    "mean_r": -0.010861371045550646,
+    "total_r": -1.292503154420527,
+    "targets": 54,
+    "stops": 64,
+    "trades_sha256": "105cfeaf6a39492ce2a9f785c4b25ddcb3e3660662da84caf68d97d9214745dc"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 116,
+    "mean_r": -0.04115806212655601,
+    "total_r": -4.774335206680497,
+    "targets": 51,
+    "stops": 64,
+    "trades_sha256": "585e4f6acc5e7ba4fd8106b02ac10ce277f1c6ec122c4a6a3127d6087d9380fd"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2010,
+   "TOUCH": {
+    "n_trades": 127,
+    "mean_r": -0.02095352861334878,
+    "total_r": -2.6610981338952953,
+    "targets": 56,
+    "stops": 70,
+    "trades_sha256": "4ad0231444ff337fa1a43145874bc7a3a86e366c9579e14b591bb03776630075"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 120,
+    "mean_r": -0.057203200864102924,
+    "total_r": -6.864384103692351,
+    "targets": 51,
+    "stops": 68,
+    "trades_sha256": "574a21f93e6a69888273e6cc7e7ed75764e414c34592b3169fa2da926bd42626"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2011,
+   "TOUCH": {
+    "n_trades": 128,
+    "mean_r": -0.2534640825512783,
+    "total_r": -32.44340256656362,
+    "targets": 43,
+    "stops": 84,
+    "trades_sha256": "070c29919ccbf02559fda0038702ae91646abac4570d48466555ab3d467894ce"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 128,
+    "mean_r": -0.249975853468473,
+    "total_r": -31.996909243964545,
+    "targets": 43,
+    "stops": 84,
+    "trades_sha256": "1baa87a560798756a8de6ea8087c5cc9718be0065b9f488d19e718b3e2bad464"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2012,
+   "TOUCH": {
+    "n_trades": 115,
+    "mean_r": -0.036538793303820816,
+    "total_r": -4.201961229939394,
+    "targets": 48,
+    "stops": 67,
+    "trades_sha256": "63c814cce840db4ee41ba4f8fa4e4c5c642a4283e970c046003183c297559383"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 115,
+    "mean_r": -0.04018406505800261,
+    "total_r": -4.6211674816703,
+    "targets": 47,
+    "stops": 67,
+    "trades_sha256": "7977fd20a47cb7c6d1793758785d9bf3fa34c19920441876ae125bd07ac7dcf3"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2013,
+   "TOUCH": {
+    "n_trades": 106,
+    "mean_r": -0.28640907076005434,
+    "total_r": -30.359361500565758,
+    "targets": 33,
+    "stops": 72,
+    "trades_sha256": "2adc5f66126134bf4704c7ac20b817fc5c0b6c697eea87ce3a19e62f5f336df8"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 106,
+    "mean_r": -0.266904433189379,
+    "total_r": -28.291869918074173,
+    "targets": 34,
+    "stops": 71,
+    "trades_sha256": "68b8e328765a3cd42714bac03915827a67e21d6817cdc2763def507ad4813dd4"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2014,
+   "TOUCH": {
+    "n_trades": 107,
+    "mean_r": -0.0599494901335895,
+    "total_r": -6.4145954442940765,
+    "targets": 46,
+    "stops": 60,
+    "trades_sha256": "af039834e6d7579ac8b94d895d032ba7e8a5bde33274b9d27de618dc5df042a2"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 105,
+    "mean_r": -0.06133624033226198,
+    "total_r": -6.440305234887508,
+    "targets": 45,
+    "stops": 59,
+    "trades_sha256": "4cf58e193799513c13d0de9a098d71d9769b24b4d15f58cd01fc17b5545b932e"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2015,
+   "TOUCH": {
+    "n_trades": 106,
+    "mean_r": -0.08351932122283269,
+    "total_r": -8.853048049620265,
+    "targets": 44,
+    "stops": 61,
+    "trades_sha256": "a4509e433cfcc0cbdea562656ee47e00950a535b5a094de64db722544cb9b05c"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 103,
+    "mean_r": -0.094989691198564,
+    "total_r": -9.783938193452093,
+    "targets": 42,
+    "stops": 60,
+    "trades_sha256": "28b118e497080cbe2b80cd85d39685e39011c0cdb912c7111578f6b0bea83a6b"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2016,
+   "TOUCH": {
+    "n_trades": 112,
+    "mean_r": -0.07410154652266347,
+    "total_r": -8.29937321053831,
+    "targets": 47,
+    "stops": 64,
+    "trades_sha256": "22b87ae5b7a3092d782c3448a5bbe784516c3eca8dea76b2b2a200732352159d"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 113,
+    "mean_r": -0.08240187321376052,
+    "total_r": -9.31141167315494,
+    "targets": 47,
+    "stops": 65,
+    "trades_sha256": "69d04d2d11da9c12d7e9f33a53c7461dd9159e281c1a6fab950867ccc3ec190b"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2017,
+   "TOUCH": {
+    "n_trades": 121,
+    "mean_r": -0.002882817371230812,
+    "total_r": -0.34882090191892823,
+    "targets": 54,
+    "stops": 67,
+    "trades_sha256": "a692c5826f06b39bf8e1c0e9a77d3ffbabe3068e5dc7fe77920cc35b9f0e10cc"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 120,
+    "mean_r": -0.012523431465915018,
+    "total_r": -1.502811775909802,
+    "targets": 53,
+    "stops": 67,
+    "trades_sha256": "737473d5a6e9acb10413a7688cd839b5aa3a2dfa60b2950854bcbcf886dc16b7"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2018,
+   "TOUCH": {
+    "n_trades": 114,
+    "mean_r": -0.01396111342628445,
+    "total_r": -1.5915669305964273,
+    "targets": 50,
+    "stops": 63,
+    "trades_sha256": "8fce53327cd68502ea3dac647393d76be9ec4d63ed364a116ff7ef1bdaf76b9c"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 113,
+    "mean_r": -0.024844178172848338,
+    "total_r": -2.807392133531862,
+    "targets": 49,
+    "stops": 63,
+    "trades_sha256": "c16841736a323b8f786a0cd0d01cf6b73625b3cc24e6d0394ab9c16fe985d30f"
+   }
+  },
+  {
+   "strategy": "mean-reversion",
+   "timeframe": "H1",
+   "digits": 4,
+   "seed": 2019,
+   "TOUCH": {
+    "n_trades": 115,
+    "mean_r": 0.10472548482034646,
+    "total_r": 12.043430754339843,
+    "targets": 57,
+    "stops": 58,
+    "trades_sha256": "a33de7ac0928191abff1e694a48e28619eb71e1eacb788200141a75f048d385d"
+   },
+   "ONE_TICK_THROUGH": {
+    "n_trades": 113,
+    "mean_r": 0.0878910368548341,
+    "total_r": 9.931687164596253,
+    "targets": 54,
+    "stops": 58,
+    "trades_sha256": "1421381471bb61bf84fe1c155a91b695e3967d9a6142c7d55393e3a399573120"
+   }
+  }
+ ]
+}

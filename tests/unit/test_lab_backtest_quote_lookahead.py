@@ -79,7 +79,12 @@ def engine(
     bars_count: int = 300, kind: type[BacktestEngine] = BacktestEngine, timeframes: tuple[Timeframe, ...] = ("H1",)
 ) -> BacktestEngine:
     bars = simulated(5, bars_count)
-    return kind(build_series(bars, timeframes), {SIM_SYMBOL: fx_parameters("sim-test")}, execution_timeframe="M15")
+    return kind(
+        build_series(bars, timeframes),
+        {SIM_SYMBOL: fx_parameters("sim-test")},
+        execution_timeframe="M15",
+        target_rule="TOUCH",
+    )
 
 
 def test_a_quote_dated_one_millisecond_after_now_is_refused_by_the_view() -> None:

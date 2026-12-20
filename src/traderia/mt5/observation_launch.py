@@ -5,10 +5,19 @@ Il vit dans le connecteur, parce que seul le connecteur importe MetaTrader5 ; au
 l'appelle. Le propriétaire le lance lui-même, jamais un service ni une tâche planifiée, et **la première exécution
 demande son feu vert distinct** (docs/runbook/cli-administration.md).
 
-Il s'en tient aux faits du rattachement : les contrôles 1 à 6 du texte, puis ``ObservationFacts`` et les deux phrases du
-rapport. Aucune liste de symboles, aucune fiche, aucun prix : leur relevé demande un second feu vert. Aucune lecture du
-coffre, aucune écriture en base ni dans un fichier ; un rapport JSON sur la sortie standard, sans numéro de compte,
-serveur, nom, solde ni équité. Code de sortie 1 à chaque refus, avec les codes des motifs et jamais l'erreur d'origine.
+Il s'en tient aux faits du rattachement : les contrôles 1 à 6 du texte, lus par paliers (poste, terminal, compte,
+engagements ; ``traderia.mt5.observation``), puis ``ObservationFacts`` et les deux phrases du rapport. Sans lot, il ne
+lit pas l'historique : la référence d'historique ne sert qu'aux lots d'une collecte. Aucune liste de symboles, aucune
+fiche, aucun prix : leur relevé demande un second feu vert. Aucune lecture du coffre, aucune écriture en base ni dans un
+fichier ; un rapport JSON sur la sortie standard, sans numéro de compte, serveur, nom, solde ni équité. Code de sortie 1
+à chaque refus, avec le palier en échec (ou ``null`` hors des paliers), les codes des motifs et jamais l'erreur
+d'origine. Un échec de ``initialize`` (``ATTACH_FAILED``, ou ``UNEXPECTED_FAILURE`` s'il a levé) porte en plus
+``attach_error_code`` : le code entier de ``last_error``, lu juste après, ou ``null`` s'il n'a pas pu être lu (D11-e) ;
+ce lanceur ne l'interprète pas.
+
+Chaque rapport, réussite ou refus, porte trois résultats distincts (D11, ``balance_read``) : ``attached``
+(``initialize`` a rendu ``True``), ``account_checked`` (palier compte passé) et ``balance_read`` (solde de ce même
+résultat lu et validé). Des booléens seulement, jamais le montant.
 """
 
 from __future__ import annotations
@@ -31,7 +40,7 @@ from traderia.observability.logging import configure_logging
 
 from .accounts import DemoAccountConfig, load_demo_accounts
 from .host import HostUnreadableError, LocalMachine
-from .observation import OBSERVED_ACCOUNT, Observation, ObservationFacts, ObservationStoppedError
+from .observation import OBSERVED_ACCOUNT, Observation, ObservationFacts, ObservationStoppedError, Progress
 from .official import OfficialModuleUnavailableError, is_official_module, load_official_module
 from .rate_limit import RateLimiter
 
@@ -75,6 +84,14 @@ def _plain(value: object) -> bool | int | str | None:
     return value if isinstance(value, bool | int | str) else None
 
 
+def _progress(progress: Progress) -> Report:
+    return {
+        "attached": progress.attached,
+        "account_checked": progress.account_checked,
+        "balance_read": progress.balance_read,
+    }
+
+
 def _facts(facts: ObservationFacts) -> Report:
     return {
         "result": "observé",
@@ -92,6 +109,7 @@ def _facts(facts: ObservationFacts) -> Report:
 
 def _observe(accounts: Path, compliance: Path) -> tuple[int, Report]:
     origin: str | None = None
+    observation: Observation | None = None
     try:
         config, policy = _configuration(accounts, compliance)
         try:
@@ -99,14 +117,21 @@ def _observe(accounts: Path, compliance: Path) -> tuple[int, Report]:
         except OfficialModuleUnavailableError:
             raise _RefusedError("OFFICIAL_PACKAGE_UNAVAILABLE") from None
         origin = (DataOrigin.XM_DEMO if is_official_module(module) else DataOrigin.SIMULATED).value
-        observation = Observation(module, config, build_limiter(policy), machine=local_machine(), clock=_clock())
+        observation = Observation(
+            module, config, build_limiter(policy), machine=local_machine(), clock=_clock(), history_baseline=False
+        )
         try:
             facts = observation.open()
         finally:
             observation.close()
     except (_RefusedError, ObservationStoppedError) as stopped:
-        return 1, {"result": "refus", "data_origin": origin, "reasons": list(stopped.reasons)}
-    return 0, _facts(facts)
+        report: Report = {"result": "refus", "data_origin": origin, "palier": None, "reasons": list(stopped.reasons)}
+        if isinstance(stopped, ObservationStoppedError):
+            report["palier"] = stopped.tier
+            if stopped.initialize_failed:  # entier brut ou null ; seule la grille v3 l'interprète (D11-e)
+                report["attach_error_code"] = stopped.attach_error_code
+        return 1, report | _progress(Progress() if observation is None else observation.progress)
+    return 0, _facts(facts) | _progress(observation.progress)
 
 
 def _clock() -> SystemClock:

@@ -74,10 +74,18 @@ L'ordre des prix dans une barre est inconnu (H-BT-05). Les règles choisissent t
 - Ordre limite : exécuté seulement si le cours le **dépasse** d'au moins un pas de cotation, spread compris
   (H-XM-LIMIT-TICK). Un ordre seulement touché reste en attente : d'autres étaient peut-être servis avant lui. Un pas
   est un minimum prudent, pas une mesure. Avant le 2026-12-14, un simple contact suffisait : aucun résultat persistant
-  n'en dépend. La règle est écrite dans chaque résultat concerné (`limit_orders`). Le numéro du moteur ne change pas
-  ici, car `1.1.0` et `1.2.0` sont déjà attribués au jour du serveur et les stratégies au marché se rejouent à
-  l'identique.
-- Ordres limite et objectifs au prix demandé, sans amélioration. Un objectif s'exécute dès qu'il est touché.
+  n'en dépend. La règle est écrite dans chaque résultat concerné (`limit_orders`).
+- Objectif : même règle depuis le moteur `1.3.0` (H-XM-TARGET-TICK), pour toute expérience **enregistrée** à partir du
+  2026-12-15 à 0 h UTC, instant compris. Un objectif seulement touché laisse la position ouverte, donc exposée à son
+  stop. Avant cette date, un simple contact suffit : l'expérience garde son numéro (`1.0.0` ou `1.1.0`) et se rejoue à
+  l'identique. Ni l'appelant ni l'horloge de l'exécution ne choisissent la règle (`target_rule_for`). Cette date
+  précède l'arrivée de la règle sur `main` : aucun résultat persistant n'est connu entre les deux, et toute expérience
+  enregistrée dans cet intervalle se rejouerait avec la nouvelle règle.
+- Le numéro `1.3.0` couvre les deux règles, ordres limite et objectifs, quel que soit le jour du serveur
+  (`metrics["server_day"]` dit lequel). Il est écrit dans tout résultat qu'il produit, interrompu ou walk-forward
+  compris, avec les hypothèses H-XM-LIMIT-TICK et H-XM-TARGET-TICK.
+- Ordres limite et objectifs au prix demandé, sans amélioration. Ancienne et nouvelle règle côte à côte :
+  `docs/lab/objectifs-un-pas.md`.
 - Ordres au marché, ordres stop et stops serveur avec glissement défavorable.
 - Prix d'exécution non arrondis au tick.
 - Ordres en attente : refusés s'ils sont du mauvais côté du marché ou plus proches que la distance minimale. Placés à
@@ -222,6 +230,7 @@ caractéristique d'un type de compte n'est supposée.
 | H-BT-06 | Unités agrégées alignées sur l'époque UTC ; journée de 0 h à 24 h UTC par défaut, ou jour du serveur préenregistré (ci-dessous) ; celui de XM n'est pas mesuré | barres des unités plus longues |
 | H-BT-07 | La dernière mesure XM_DEMO des coûts, ou la déclaration vérifiable de son absence, est fournie par l'appelant (`xm_measurements`, `xm_measurement_absences`) ; le silence est refusé. Le laboratoire n'a pas encore de lecteur des mesures du chantier 1 (port `MeasuredCostsReadPort` prévu). Leurs empreintes entrent dans la configuration de reproductibilité | prudence des hypothèses d'exécution ; résultat `UNVERIFIED` exploratoire |
 | H-XM-LIMIT-TICK | Un ordre limite dépassé d'un pas de cotation est exécuté en entier | part exécutée des ordres limite ; à mesurer en démo |
+| H-XM-TARGET-TICK | Un objectif dépassé d'un pas de cotation est exécuté en entier, à son prix | sorties sur objectif ; à mesurer en démo |
 
 Elles valent pour les tests techniques. Les réponses XM (spread par barre, jour du serveur, passage de jour) iront
 dans `docs/runbook/xm-facts.md` quand le chantier 1 les mesurera.
@@ -231,12 +240,12 @@ dans `docs/runbook/xm-facts.md` quand le chantier 1 les mesurera.
 `BacktestRequest.server_day` fixe le début des barres `D1` agrégées. `M15` et `H1` n'en dépendent pas.
 
 - **Défaut `utc-midnight`** : le comportement d'origine. Seule la clé `server_day_measured` s'ajoute à ses indicateurs
-  (règle ci-dessous) ; la version du moteur reste `1.0.0` et tout le reste se rejoue à l'identique
+  (règle ci-dessous) ; avant `1.3.0`, la version du moteur reste `1.0.0` et tout le reste se rejoue à l'identique
   (`tests/unit/test_lab_server_day.py`).
 - **Autre jour** : identifiant, version, source de prix, débuts de journée avec leurs changements d'heure, nature
   (`DECLARED_ASSUMPTION` ou `XM_MEASURED`) et référence. `cost_assumptions_text(paramètres, jour)` l'ajoute au texte
   préenregistré, que le moteur relit strictement. Chaque résultat, interrompu ou walk-forward compris, porte la version
-  `1.1.0` et `metrics["server_day"]`.
+  `1.1.0` (`1.3.0` depuis la règle des objectifs, § 4) et `metrics["server_day"]`.
 - **Disponibilité** : une barre `D1` est connue au plus tard de sa fin réelle et de son ouverture plus 24 heures. La
   journée de 25 heures n'est jamais lue avant sa fin ; celle de 23 heures l'est une heure en retard.
 - **Refusés avant tout effet** : minute non multiple d'une heure, journée hors de 23 à 25 heures au changement d'heure,
@@ -266,6 +275,14 @@ dans `docs/runbook/xm-facts.md` quand le chantier 1 les mesurera.
   la valeur `true` vaut une résolution (`donnees.md`, § 3).
 - **Famille** : changer de jour change la spécification, donc ajoute un essai, et cet essai **compte** dans la
   correction. Les résultats d'un même essai portent tous le même jour ; sinon, refus.
+- **Instants en UTC** : le début d'une journée (`start_of`, `known_at`) et les passages des swaps (`rollover_moments`,
+  minuit et jour de la semaine) se calculent sur l'instant converti en UTC ; un instant sans fuseau est refusé, jamais
+  interprété. Le contrat `Bar` refuse tout décalage non nul, mais pas un fuseau autre qu'UTC dont le décalage est nul à
+  cet instant : sans la conversion, une durée ajoutée à un tel instant se compterait en heure locale, et une barre `D1`
+  du jour du changement d'heure serait connue une heure avant la fin de sa journée.
+- **Fuseau de stockage ≠ jour du serveur** : le magasin et le moteur travaillent en UTC, quel que soit le fuseau de la
+  machine ; c'est une convention de stockage. Le jour du serveur de XM (début de journée et changements d'heure) est
+  une autre information, déclarée ou mesurée ci-dessus ; l'UTC du stockage n'en dit rien.
 
 Ce n'est pas un réglage : aucune stratégie, aucun domaine de paramètres ni aucune variante ne nomme le jour du serveur
 (test de liste fermée).
@@ -283,6 +300,21 @@ Limites :
   Le contrôle appartient à la fonction, encore à écrire, qui lira le registre pour construire `FamilyTrials` et
   `cscv_matrix` : elle refusera des membres (`family_members`) de jours différents, sans en retirer aucun ;
 - `cost_assumptions` porte le jour à titre provisoire : la prochaine version d'`ExperimentSpec` devra avoir un champ dédié.
+
+### Mesure réalisée, mesure non nécessaire
+
+Un indicateur de qualification vrai (`server_day_measured`, `data_quality_resolved`) dit qu'il ne reste rien d'inconnu
+**pour cette expérience**. Il le dit pour l'une de deux raisons, qu'il ne faut pas confondre :
+
+- **mesure effectivement réalisée** : un jour du serveur `XM_MEASURED` sur un historique XM ; un rapport de qualité sans
+  défaut ouvert sur un historique réel ;
+- **mesure non nécessaire** : un historique autre que XM, que le jour du serveur de XM ne concerne pas ; un jeu
+  `SIMULATED`, dont le défaut ne compte pas, car il ne conclut jamais sur un marché.
+
+Dans le second cas, rien n'a été mesuré : la valeur vraie ne prouve rien sur XM et ne se reporte jamais sur une autre
+expérience. Le détail du résultat le dit (`metrics["server_day"]`, `data_origins`, `data_defects`). La règle ne change
+pas : **un indicateur absent vaut « non qualifié »**, seule la valeur `true` qualifie, et une valeur vraie n'est jamais
+une hypothèse.
 
 ## 8. Expérience de bout en bout (`run_backtest_experiment`)
 

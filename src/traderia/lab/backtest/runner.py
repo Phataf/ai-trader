@@ -25,7 +25,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final, Literal, Protocol
 from uuid import UUID
@@ -49,6 +49,7 @@ from traderia.lab.registry.canonical import unsigned_sha256
 from traderia.lab.registry.reproducibility import reproducibility_record
 from traderia.lab.registry.server_day import (
     SERVER_DAY_ENGINE_VERSION,
+    TICK_RULES_ENGINE_VERSION,
     UTC_MIDNIGHT,
     ServerDay,
     registered_server_day,
@@ -59,7 +60,7 @@ from traderia.lab.validation.errors import ValidationRuleError
 from traderia.lab.validation.primary import primary_test_outcome
 
 from .costs import RunScenario, scenarios
-from .engine import BacktestEngine, SizingPolicy
+from .engine import BacktestEngine, SizingPolicy, TargetRule
 from .errors import BacktestError
 from .feed import build_series, load_dataset_bars
 from .instruments import (
@@ -83,6 +84,10 @@ ENGINE_VERSION: Final = "1.0.0"
 EXECUTION_KIND: Final = "SIMULATED_BACKTEST"
 HYPOTHESES: Final = ("H-BT-01", "H-BT-02", "H-BT-03", "H-BT-04", "H-BT-05", "H-BT-06", "H-BT-07")
 """Hypothèses nommées du moteur (``docs/lab/backtest.md``), rappelées dans chaque résultat."""
+TICK_RULES_HYPOTHESES: Final = ("H-XM-LIMIT-TICK", "H-XM-TARGET-TICK")
+TARGET_RULE_ADOPTED_AT: Final = datetime(2026, 12, 15, tzinfo=UTC)
+"""Adoption de la version ``1.3.0`` (coordination, 2026-12-14 ; date maintenue le 2026-12-20, antérieure à l'arrivée
+sur ``main``) : jamais avancée ni retirée une fois sur ``main``."""
 Phase = Literal["EXPLORATION", "CONFIRMATION"]
 ExecutionPrudence = Literal["VERIFIED", "UNVERIFIED", "NOT_APPLICABLE"]
 
@@ -139,6 +144,19 @@ def read_window(spec: ExperimentSpec, phase: Phase) -> tuple[datetime, datetime]
     if phase == "CONFIRMATION":
         return spec.split.validation_end, spec.split.end
     return spec.split.start, spec.split.validation_end
+
+
+def target_rule_for(registered_at: datetime) -> TargetRule:
+    """Règle des objectifs en vigueur au préenregistrement. Ni l'appelant ni l'horloge de l'exécution ne la
+    choisissent : la règle la plus favorable n'est jamais une option, et une expérience plus ancienne se rejoue sans
+    changement."""
+    return "TOUCH" if registered_at < TARGET_RULE_ADOPTED_AT else "ONE_TICK_THROUGH"
+
+
+def engine_version(request: BacktestRequest) -> str:
+    if target_rule_for(request.spec.registered_at) == "ONE_TICK_THROUGH":
+        return TICK_RULES_ENGINE_VERSION
+    return ENGINE_VERSION if request.server_day.is_default else SERVER_DAY_ENGINE_VERSION
 
 
 def _check_phase(request: BacktestRequest) -> None:
@@ -224,9 +242,17 @@ def server_day_measured(request: BacktestRequest) -> bool:
 
 def server_day_record(request: BacktestRequest) -> dict[str, JsonValue]:
     """Clés que le jour du serveur ajoute aux indicateurs ; ``server_day_measured`` est toujours écrite, vraie ou
-    fausse, pour qu'aucun résultat ne laisse le jour inconnu."""
+    fausse, pour qu'aucun résultat ne laisse le jour inconnu. Depuis ``1.3.0``, la version du moteur est aussi toujours
+    écrite, pour un walk-forward ou une exécution interrompue."""
     record = server_day_metrics(request.server_day, rollover_disagreements(request))
-    return {**record, "server_day_measured": server_day_measured(request)}
+    return {**record, **tick_rules_record(request), "server_day_measured": server_day_measured(request)}
+
+
+def tick_rules_record(request: BacktestRequest) -> dict[str, JsonValue]:
+    """Version ``1.3.0`` écrite dans tout résultat qu'elle produit, terminé, interrompu ou de walk-forward ; rien avant
+    elle, pour que les anciens résultats restent identiques."""
+    version = engine_version(request)
+    return {"engine_version": version} if version == TICK_RULES_ENGINE_VERSION else {}
 
 
 def data_defects(spec: ExperimentSpec, quality: Sequence[DataQualityReport]) -> dict[str, JsonValue]:
@@ -364,7 +390,7 @@ def run_config(request: BacktestRequest, start: datetime, end: datetime) -> dict
     extra: dict[str, JsonValue] = {} if day.is_default else {"server_day": day.label}
     return {
         **extra,
-        "engine_version": ENGINE_VERSION if day.is_default else SERVER_DAY_ENGINE_VERSION,
+        "engine_version": engine_version(request),
         "phase": request.phase,
         "window": [start.isoformat(), end.isoformat()],
         "execution_timeframe": request.execution_timeframe,
@@ -553,6 +579,7 @@ def aborted_result(
             "execution_kind": EXECUTION_KIND,
             "error": type(error).__name__,
             **server_day_metrics(request.server_day, rollover_disagreements(request)),
+            **tick_rules_record(request),
             # Jamais vraie : fausse sur un historique XM au jour non mesuré, sinon absente (non mesuré).
             **({} if server_day_measured(request) else {"server_day_measured": False}),
             **aborted_quality_record(spec, opened.quality),
@@ -593,7 +620,12 @@ def _simulate(
     bars = load_request_bars(request, catalog=catalog, clock=clock, start=start, end=end)
     timeframes = request.strategy_factory(spec.seed).timeframes
     series = build_series(bars, timeframes, request.server_day)
-    engine = BacktestEngine(series, request.instruments, execution_timeframe=request.execution_timeframe)
+    engine = BacktestEngine(
+        series,
+        request.instruments,
+        execution_timeframe=request.execution_timeframe,
+        target_rule=target_rule_for(spec.registered_at),
+    )
     outcomes: dict[RunScenario, RunOutcome] = {}
     artifacts = []
     directory = journal_root / str(spec.experiment_id) / str(run_id)
@@ -660,6 +692,7 @@ def _result(
     bound: BoundThresholds | None,
 ) -> ExperimentResult:
     spec = request.spec
+    version = engine_version(request)
     primary = primary_test_metrics(spec, r_values(outcomes["REALISTIC"].trades), bound)
     summaries = {name: summarize(outcome) for name, outcome in outcomes.items()}
     cost_scenarios = tuple(
@@ -674,8 +707,8 @@ def _result(
         "market_data_origins": [origin.value for origin in spec.data_origins],
         "phase": request.phase,
         "window": [start.isoformat(), end.isoformat()],
-        "engine_version": ENGINE_VERSION,
-        "hypotheses": list(HYPOTHESES),
+        "engine_version": version,
+        "hypotheses": [*HYPOTHESES, *(TICK_RULES_HYPOTHESES if version == TICK_RULES_ENGINE_VERSION else ())],
         "gross": summaries["GROSS"],
         "performance_overview": overview,
         "instruments": {

@@ -1,0 +1,18 @@
+{
+  "data_origin": "SIMULATED",
+  "seeds": {"first": 2000, "count": 20},
+  "bars": 8000,
+  "bar_timeframe": "M15",
+  "annual_volatility": 0.1,
+  "initial_price": "1.10000",
+  "scenario": "REALISTIC",
+  "strategies": ["trend-breakout", "mean-reversion"],
+  "decision_timeframes": ["M15", "H1"],
+  "digits": [5, 4],
+  "measures": {
+    "mean_r": "R moyen par trade, nouvelle règle moins ancienne, apparié par graine",
+    "total_r": "somme des R, nouvelle règle moins ancienne, apparié par graine",
+    "targets": "sorties sur objectif sous chaque règle"
+  },
+  "note": "paramètres par défaut des stratégies ; un pas vaut 0,00001 à 5 décimales et 0,0001 à 4"
+}

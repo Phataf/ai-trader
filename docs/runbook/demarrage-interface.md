@@ -68,7 +68,10 @@ Si le conteneur n'apparaît pas, le propriétaire le démarre (`docs/runbook/pos
 uv run traderia db up
 ```
 
-Aucune migration n'est à appliquer pour l'interface ; `db migrate` n'est pas lancé ici.
+L'API exige le schéma de `main` (révision `0016`) : elle compare les droits de `tia_ui` à la liste exacte posée par la
+0012 et complétée jusqu'à la 0016. Sur une base à jour, aucune migration n'est à appliquer et `db migrate` n'est pas
+lancé ici. Sur une base plus ancienne, l'API refuse de démarrer (étape 3) : voir « Base antérieure à la 0012 » à la fin
+de l'étape 2. Aucune migration ne se lance sans l'autorisation écrite et spécifique du propriétaire.
 
 **Révision du schéma (facultatif)**, geste du propriétaire, qui n'est pas nécessaire au démarrage :
 
@@ -100,6 +103,62 @@ l'exige (`docs/runbook/postgresql.md`, « Connexion d'un rôle de service ») :
 `tia_ui` ne peut que lire : la migration 0012 lui retire tout, puis n'accorde que la lecture des dix objets de l'API ;
 ses transactions sont en lecture seule par défaut dans cette base. L'API vérifie ces droits à chaque démarrage.
 
+### Base antérieure à la 0012
+
+Signe : au démarrage, `Refus : droits de tia_ui différents de la liste exacte (N écarts : …) : schéma antérieur à la
+0012 ou droits modifiés ; l'API n'applique aucune migration`. Le secret, la connexion et le type de base sont alors déjà
+vérifiés : seul le schéma est en cause.
+
+Chaque commande est un geste du propriétaire, depuis la copie de `main`. La migration n'a lieu qu'après son
+autorisation écrite et spécifique, qui vaut pour cette seule séquence et cette seule base.
+
+1. Lire la révision (lecture seule, secret d'administration `db.traderia`) :
+
+   ```powershell
+   uv run --no-sync traderia db status
+   ```
+
+2. Sauvegarder d'abord, dans un dossier hors de tout dépôt git (la commande refuse sinon) et hors de tout espace
+   partagé, puisque la copie contient les tables d'identité du compte :
+
+   ```powershell
+   uv run --no-sync traderia db backup --out <dossier de sauvegarde>
+   ```
+
+   Elle écrit `traderia_dev-<horodatage>.dump` (`pg_dump -Fc`) et son manifeste (révision, taille, SHA-256, têtes des
+   journaux chaînés). Elle n'écrase jamais rien. Noter le SHA-256 affiché.
+
+3. Migrer jusqu'à la tête, **sans** `--environment-kind` : cette option n'est lue que par la 0003, à la création de la
+   base.
+
+   ```powershell
+   uv run --no-sync traderia db migrate
+   ```
+
+   Attendu : `Révision : 0016 ; aucune connexion de rôle modifiée`.
+
+4. Relire la révision (`db status`), puis relancer l'API (étape 3).
+
+Ce qu'il faut savoir avant d'autoriser :
+
+- **Tout ou rien.** Toutes les migrations s'exécutent dans une seule transaction. Un refus, ou une garde de droits qui
+  trouve un écart, annule la chaîne entière : la base reste à sa révision. Après un refus : arrêt et rapport du message
+  exact, aucune nouvelle tentative.
+- **Refus possibles.**
+  - La 0010 refuse si une expérience du laboratoire a un `registered_at` éloigné de son `recorded_at` (horloge de la
+    base) de plus de 5 minutes avant ou d'une minute après. Un recul de l'horloge de la base suffit à le provoquer.
+  - La 0013 refuse si des stratégies ou des expériences existantes dépassent le budget de variantes par famille.
+  - Les gardes de la 0012, de la 0014 et de la 0016 refusent tout droit inattendu.
+  - Le message donne un nombre ou un nom d'objet, jamais un contenu.
+- **Aucune donnée écrite.** Les migrations n'insèrent ni ne modifient aucune ligne. Elles créent des tables, des
+  droits, des déclencheurs et trois rôles sans connexion (`tia_models`, `tia_sources`, le rôle d'écriture de la
+  dépense). Ces rôles sont créés au niveau du serveur PostgreSQL, donc visibles de toutes ses bases.
+- **Irréversible par descente.** Les descentes de la 0012 et de la 0014 refusent dès qu'une des cinq tables qui portent
+  l'identité du compte a une ligne. Le retour en arrière passe par la restauration de la sauvegarde dans une base neuve
+  (`db restore <manifeste> --into <base neuve>`) ; la bascule reste un geste du propriétaire.
+- **Rien d'autre ne doit être connecté** à la base pendant la migration, à cause des verrous sur les tables d'identité
+  et du laboratoire. L'interface (Vite) peut rester ouverte : elle ne touche pas la base.
+
 ## 3. API de lecture
 
 ```powershell
@@ -124,7 +183,7 @@ Refus possibles au démarrage, dans l'ordre où l'API les contrôle, sans qu'ell
 | `Refus : base injoignable (…Error)`, conteneur absent ou arrêté | base arrêtée | revenir à l'étape 1 |
 | `Refus : base sans type d'environnement (migration 0003 absente) …` ou `Refus : démarrage refusé : source … incompatible avec une base …` | base d'un autre type, ou trop ancienne | arrêt et rapport ; aucune migration |
 | `Refus : connexion sous '…' au lieu de 'tia_ui'` | rôle inattendu | arrêt et rapport |
-| `Refus : droits de tia_ui différents de la liste exacte (N écarts : …) …` | schéma antérieur à la 0012, ou droits modifiés ; le message nomme les objets et les colonnes, jamais une valeur | arrêt et rapport ; aucune migration, aucun droit accordé |
+| `Refus : droits de tia_ui différents de la liste exacte (N écarts : …) …` | schéma antérieur à la 0012, ou droits modifiés ; le message nomme les objets et les colonnes, jamais une valeur | arrêt et rapport ; aucun droit accordé. Lire la révision (`db status`) : antérieure à `0016`, voir « Base antérieure à la 0012 » (étape 2) ; sinon, droits modifiés à la main : arrêt, rien n'est corrigé en silence |
 
 Le message `base injoignable` ne distingue pas aujourd'hui un rôle fermé d'une base arrêtée : `docker ps` fait la
 différence.
@@ -148,6 +207,119 @@ Une fois l'interface ouverte, le propriétaire parcourt `/`, `/system`, `/mandat
 `demonstration-lecture-seule.md` (partie 1) : pour chaque écran, l'origine de la donnée, sa fraîcheur et ses limites.
 Il ne modifie rien : l'interface n'a aucune action active.
 
+## 6. Rapport d'observation D11 sur `/system` (facultatif)
+
+L'écran « Services et intégrité » affiche, dans le bloc « Observation du compte de démo A (D11) », le rapport d'une
+observation déjà faite, avec sa preuve d'exécution. C'est une **observation historique, pas une connexion active** :
+ce libellé reste affiché en permanence. L'API ne se connecte pas à MT5, n'écrit rien et n'utilise aucune base pour ce
+bloc ; elle relit deux fichiers à chaque lecture.
+
+Le réglage est local et non versionné, comme le fichier des comptes : `config/ui/d11.local.yaml`, ignoré par git, écrit
+par le propriétaire dans sa copie (modèle : `config/ui/d11.example.yaml`, chemins fictifs).
+
+| Clé | Contenu |
+| --- | --- |
+| `report_path` | le rapport JSON écrit par le lanceur d'observation ; son issue est cherchée à côté, `<rapport>.issue.json` |
+| `checksums_path` (facultatif) | un fichier d'empreintes attendues au format `sha256sum` (`<hex> *<nom>`), rapprochées par nom de fichier exact |
+
+Option de `traderia api serve` : `--observation` (par défaut `config\ui\d11.local.yaml`). Réglage absent : « Aucun
+rapport d'observation configuré », rien d'autre. Réglage invalide : l'API refuse de démarrer (`Refus :` suivi d'un
+message de configuration, sans le chemin lu).
+
+Ce que le bloc affiche :
+
+- **Preuve d'exécution** : le rapport n'est montré que si son issue dit « terminé » avec le code de sortie attendu (0
+  pour « observé », 1 pour un refus du lanceur), et l'empreinte SHA-256 de chacun des deux fichiers. Issue absente ou
+  illisible : « Preuve absente », aucun niveau. Code incohérent, observation interrompue, heures incohérentes, ou
+  empreinte attendue absente, en double ou différente : « Rapport refusé », avec ses motifs, jamais « Observé ».
+- **Horodatage réel** : l'heure de fin de l'issue, jamais l'heure du fichier ni celle de l'affichage ; l'âge se compte
+  depuis elle.
+- **Provenance** : celle du rapport (`XM_DEMO` pour le paquet officiel), « compte de démo A », sans numéro ni serveur.
+- **Niveau atteint** parmi quatre, jamais confondus : JSON valide, attaché, compte contrôlé, solde validé. « Lecture
+  complète » seulement pour un rapport « observé » dont les trois résultats sont vrais ; sinon « Lecture partielle,
+  niveau atteint : … ».
+- **Solde** : « Lecture du solde validée : oui / non » est distinct de « Montant : non disponible ». Le montant n'a
+  jamais été lu par le lanceur ; il n'est ni affiché ni conservé. Une clé inconnue dans le rapport (`balance`,
+  `equity`…) le fait refuser entièrement.
+
+### Observation périodique : plusieurs passages
+
+Quand la boucle d'observation du propriétaire tourne, le même réglage désigne son dossier final au lieu d'un rapport.
+Les deux formes ne se combinent pas : `report_path` ou `reports_dir`, jamais les deux.
+
+| Clé | Contenu |
+| --- | --- |
+| `reports_dir` | dossier final des passages (`obs-a-AAAAMMJJTHHMMSSZ.json`, `.issue.json`) ; `en-cours` non lu |
+| `period_minutes` (facultatif) | la période attendue, de 15 à 240 minutes, 30 par défaut |
+| `checksums_path` (facultatif) | comme ci-dessus ; chaque fichier présent d'un passage y est rapproché |
+
+La période affichée et le retard se calculent sur `period_minutes` de ce réglage, pas sur celle de la boucle : les deux
+se changent ensemble, sinon « en retard » est faux. Aucune clé ne lève la règle D11 ni n'autorise une relance.
+
+**Cadence initiale : 30 minutes des deux côtés.** La boucle démarre chaque passage à heure fixe, de début à
+début : un passage sain suit le précédent d'une période, et finit au plus 240 s après son début. Avec 30 minutes,
+le seuil « en retard » (2 × 30 min + 240 s = 3 840 s) laisse donc une période entière de marge. La boucle a encore
+60 minutes par défaut : tant que ce défaut n'est pas passé à 30, la lancer avec `-PeriodeMinutes 30`. Avec la
+boucle à 60 et ce réglage à 30, un silence sain atteint exactement le seuil, et l'écran afficherait « en retard »
+à tort.
+
+Sans la levée réglée côté boucle (option du lanceur décidée par le propriétaire, K1), le lanceur refuse un passage
+tant que l'API tourne, et la boucle s'arrête au premier refus : arrêter l'API avant la session et la relancer après.
+Aucune clé de ce réglage ne remplace cette levée.
+
+Ce que le bloc affiche alors :
+
+- **Note permanente** : « Un passage prouve le rattachement et la lisibilité du compte, pas une cotation vivante. »
+- **Dernière observation prouvée** (issue « terminé », code 0, rapport « observé » conforme) : provenance, niveau,
+  lecture du solde validée, montant non disponible, heure réelle de fin et âge. **Dernière tentative**, à part, quand
+  c'est un autre passage.
+- **« Observation interrompue : seul le propriétaire relance »** quand la dernière tentative n'est pas une observation
+  prouvée, quelle qu'en soit la raison. L'écran ne relance rien et ne déduit aucune reprise d'un passage plus ancien ;
+  la dernière observation prouvée reste affichée avec son âge.
+- **En retard** quand aucune observation prouvée n'est venue depuis deux périodes plus 240 s, la borne d'un passage,
+  la même que celle de la boucle. La cause n'est pas devinée : boucle arrêtée, poste en veille ou simple retard. Sans
+  aucun passage : « Aucune observation », jamais zéro.
+- **Historique** des 20 passages les plus récents, chacun avec son statut : observé, refus prouvé du module, non lancé
+  (refus du lanceur), interrompu, publication en cours, preuve absente, refusé par le lecteur. **Compteurs** :
+  passages trouvés, non lus au-delà des 20, fichiers hors motif.
+
+Règles de lecture et limites connues :
+
+- Chaque passage est jugé seul : un fichier trop gros, illisible ou incohérent ne refuse que son passage. Un dossier de
+  plus de 5 000 entrées est refusé sans lecture.
+- Le nom d'un passage est son début réel (`debut_utc` de l'issue) tronqué à la seconde ; un écart le fait refuser
+  (« nom différent du début réel du passage »). Une heure de fin en recul sur un passage plus ancien le fait refuser
+  aussi ; ce contrôle ne porte que sur les 20 passages lus.
+- Après une interruption, un rapport partiel (JSON tronqué) est attendu et reste un motif secondaire. Un autre compte,
+  une autre provenance, des niveaux incohérents, un rapport trop gros, des heures incohérentes ou une empreinte en
+  écart font refuser le passage.
+- Les noms hors du motif exact, les liens symboliques, les sous-dossiers et les horodatages invalides sont comptés,
+  jamais ouverts. La sortie d'erreur du lanceur (`.stderr.txt`) reste dans `en-cours` : ni lue, ni comptée.
+- **Fenêtre de rangement** : la boucle renomme le rapport, puis l'issue ; l'issue est le marqueur de fin. Lu entre les
+  deux, un rapport seul apparaît « publication en cours » tant que son passage (l'heure de son nom) a au plus 240 s,
+  sans alerte d'interruption ; au-delà, c'est une anomalie, « preuve absente » avec le motif « issue absente » et
+  l'alerte. Jamais « observé » à tort. Une issue « terminé » sans rapport est refusée ; une issue lisible mais
+  hors format a son propre motif, « issue non conforme ». Pendant la publication, une ligne d'empreinte pas encore
+  écrite ne refuse rien, mais une empreinte différente refuse le passage ; un fichier d'empreintes configuré mais
+  absent ou illisible refuse tous les passages, celui en publication compris.
+- **Fichier d'empreintes fautif** : une faute de frappe dans ce fichier (ligne mal formée, nom en double, fichier
+  déplacé) refuse tous les passages. La dernière observation prouvée disparaît alors de l'écran et l'alerte
+  d'interruption s'allume. Marche à suivre : corriger le fichier d'empreintes, sans toucher au dossier des passages.
+  Rien n'est perdu, puisque l'API ne lit que les fichiers et n'écrit rien. L'écran revient à la lecture suivante, au
+  plus tard au prochain rafraîchissement de la page.
+- Une exception du lanceur à son tout début n'écrit ni rapport ni issue : rien n'apparaît, et le bloc passe « en
+  retard » au terme du délai.
+- **Risques résiduels** : un fichier peut être remplacé entre le listage du dossier et sa lecture, et un lien dur n'est
+  pas distingué d'un fichier ordinaire. Les deux supposent un accès en écriture au dossier du propriétaire ; la liste
+  fermée des clés du rapport refuse toujours un montant.
+- **Rotation** : ni l'API ni l'écran ne nettoient le dossier. Le propriétaire range les anciens passages dans le
+  sous-dossier `archives` avec l'outil d'archivage ; ce sous-dossier est ignoré comme `en-cours`, ni lu ni compté.
+  Dès 3 000 entrées dans le dossier final (environ 31 jours à 30 minutes), hors ces deux sous-dossiers, l'écran
+  affiche « Archivage à prévoir » avec le nombre d'entrées, bien avant le refus à 5 000 (environ 52 jours). Au-delà des
+  20 plus récents, les passages sont seulement comptés « non lus ».
+
+Non essayé : aucune boucle n'a été lancée. Ce mode n'a été vérifié que sur des dossiers synthétiques (`SIMULATED`).
+
 ## Ce qui s'affiche quand un élément manque
 
 - **API arrêtée** : chaque section dit « API locale injoignable », avec « Aucune valeur n'est affichée à la place :
@@ -161,7 +333,18 @@ Il ne modifie rien : l'interface n'a aucune action active.
 - **Toujours** : le bandeau « Horloge non qualifiée » reste affiché tant que les horloges ne sont pas qualifiées, et
   aucune action financière n'est possible depuis l'interface.
 
-## Ce qui a été essayé, et ce qui ne l'a pas été (2026-12-18, puis 2026-12-19)
+## Ce qui a été essayé, et ce qui ne l'a pas été (2026-12-18, 2026-12-19, puis 2026-12-20)
+
+Démarrage réel, par le propriétaire, le 2026-12-20, depuis une copie de `main` :
+
+- base en marche ; premier lancement de `api serve` refusé sur les droits de `tia_ui`, avec une base en révision
+  `0009` ;
+- sur autorisation écrite du propriétaire : sauvegarde, puis `db migrate` jusqu'à `0016`, sans refus de la 0010 ni de
+  la 0013 ;
+- `api serve` démarré (`base OPERATIONAL, rôle tia_ui, provenance XM_DEMO`) ; la vue d'ensemble lit l'API locale,
+  sous le bandeau « Horloge non qualifiée » ;
+- après la fusion de l'affichage D11, le bloc de `/system` lit le rapport d'observation existant : preuve d'exécution
+  établie, empreintes concordantes, montant non disponible.
 
 Essayé sur le poste de développement :
 
@@ -178,6 +361,6 @@ Essayé sur le poste de développement :
 
 Non essayé, car c'est un geste du propriétaire :
 
-- `traderia api serve` réel : il lit le coffre ;
-- l'étape 2 (secret et rôle `tia_ui`) ;
+- l'étape 2, secret et rôle `tia_ui` : elle n'a pas été nécessaire le 2026-12-20, le secret existait et le rôle était
+  ouvert ;
 - tout démarrage ou redémarrage de la base ou de Docker.

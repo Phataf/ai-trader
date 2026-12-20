@@ -18,12 +18,21 @@ import type {
   ChainView,
   EnvironmentResponse,
   IntegrityResponse,
+  ObservationPassView,
+  ObservationResponse,
+  ObservationSeriesView,
   QueueView,
   ServicesResponse,
   ServiceView,
   Source,
 } from "@/api/generated";
-import { useApiAccounts, useApiEnvironment, useApiIntegrity, useApiServices } from "@/api/hooks";
+import {
+  useApiAccounts,
+  useApiEnvironment,
+  useApiIntegrity,
+  useApiObservation,
+  useApiServices,
+} from "@/api/hooks";
 import { AvailabilityTag, OriginBadge, Tag } from "@/components/Badges";
 import type { Column } from "@/components/DataTable";
 import { DataTable } from "@/components/DataTable";
@@ -882,6 +891,326 @@ export function HealthOverview() {
 }
 
 /**
+ * Rapport d'observation du compte de démo A (D11, RACCORD-A du propriétaire, 2026-12-20) : une observation
+ * historique, jamais une connexion active. Les niveaux ne s'affichent que si le rapport est prouvé par son issue
+ * (« terminé », code de sortie cohérent, empreintes attendues conformes ou non fournies) ; sinon « preuve absente » ou
+ * « rapport refusé », sans niveau. La lecture du solde validée est distincte du montant, jamais lu ni affiché.
+ */
+function ObservationPanel({ query, shared }: { query: UseQueryResult<ObservationResponse>; shared: Shared }) {
+  const { m } = useI18n();
+  const o = m.observation;
+  const yesNo = (value: boolean) => (value ? o.yes : o.no);
+  return (
+    <ApiPanel
+      title={o.title}
+      query={query}
+      id="health-observation"
+      origin={
+        query.data?.read || query.data?.series?.latest_proven ? query.data.source.data_origin : undefined
+      }
+      quiet={shared.quiet}
+    >
+      {(data) => {
+        const files = (
+          <KeyValues
+            items={[
+              {
+                label: `${o.reportFile} · ${o.sha256}`,
+                value: (
+                  <span className={s.stackedMono}>
+                    <span>{data.report_file ?? o.unnamed}</span>
+                    <span className="mono">{data.report_sha256 ?? "—"}</span>
+                  </span>
+                ),
+              },
+              {
+                label: `${o.issueFile} · ${o.sha256}`,
+                value: (
+                  <span className={s.stackedMono}>
+                    <span>{data.issue_file ?? o.unnamed}</span>
+                    <span className="mono">{data.issue_sha256 ?? "—"}</span>
+                  </span>
+                ),
+              },
+              { label: o.checksums, value: o.checksumState[data.checksums] },
+            ]}
+          />
+        );
+        const reasons =
+          data.refusals.length > 0 ? (
+            <p className={s.listText}>
+              {o.reasons} : {data.refusals.map((r) => o.refusals[r]).join(" ; ")}
+            </p>
+          ) : null;
+        let body: ReactNode;
+        if (data.availability === "AVAILABLE" && data.series) {
+          body = <ObservationSeriesBody series={data.series} />;
+        } else if (data.availability === "NOT_DEPLOYED") {
+          body = <EmptyState title={o.notDeployed}>{o.notDeployedDetail}</EmptyState>;
+        } else if (data.availability !== "AVAILABLE" || data.proof === null) {
+          body = (
+            <>
+              <div className={s.unavailable}>
+                <AlertOctagon size={16} aria-hidden="true" />
+                <span>
+                  <strong>{o.unavailable}.</strong>
+                </span>
+              </div>
+              {reasons}
+            </>
+          );
+        } else if (data.proof === "ABSENT") {
+          body = (
+            <>
+              <div className={s.unavailable}>
+                <AlertTriangle size={16} aria-hidden="true" />
+                <span>
+                  <strong>{o.proofAbsent}.</strong> {o.proofAbsentDetail}
+                </span>
+              </div>
+              {files}
+            </>
+          );
+        } else if (data.proof === "REFUSED" || data.read === null) {
+          body = (
+            <>
+              <div className={s.unavailable} role="alert">
+                <AlertOctagon size={16} aria-hidden="true" />
+                <span>
+                  <strong>{o.refused}.</strong> {o.refusedDetail}
+                </span>
+              </div>
+              {reasons}
+              {files}
+            </>
+          );
+        } else {
+          const read = data.read;
+          const issue = data.issue;
+          const result =
+            read.result === "OBSERVED"
+              ? o.observed
+              : `${o.launcherRefusal}${read.launcher_tier ? ` (${o.tier} ${read.launcher_tier})` : ""}${
+                  read.launcher_reasons.length > 0 ? ` : ${read.launcher_reasons.join(", ")}` : ""
+                }`;
+          body = (
+            <>
+              <KeyValues
+                items={[
+                  {
+                    label: o.provenance,
+                    value: (
+                      <span className={s.inline}>
+                        {data.source.data_origin ? <OriginBadge origin={data.source.data_origin} /> : "—"}
+                        {read.account ? <span>{read.account}</span> : null}
+                      </span>
+                    ),
+                  },
+                  { label: o.result, value: result },
+                  {
+                    label: o.level,
+                    value: <strong>{read.complete ? o.complete : o.partial(o.levels[read.level])}</strong>,
+                  },
+                  { label: o.attached, value: yesNo(read.attached) },
+                  { label: o.accountChecked, value: yesNo(read.account_checked) },
+                  { label: o.balanceRead, value: yesNo(read.balance_read) },
+                  { label: o.amount, value: o.amountNotAvailable },
+                  {
+                    label: o.proof,
+                    value: issue ? o.outcome(issue.outcome, issue.exit_code) : "—",
+                  },
+                  {
+                    label: o.startedAt,
+                    value: issue?.started_at ? (
+                      <>
+                        <Time at={issue.started_at} seconds /> {m.common.utc}
+                      </>
+                    ) : (
+                      "—"
+                    ),
+                  },
+                  {
+                    label: o.endedAt,
+                    value: (
+                      <>
+                        <Time at={read.observed_at} seconds /> {m.common.utc}
+                      </>
+                    ),
+                  },
+                  { label: o.age, value: formatAge(read.age_seconds, m) },
+                ]}
+              />
+              {files}
+            </>
+          );
+        }
+        return (
+          <>
+            <p className={s.historical}>
+              <Tag tone="warning">{o.historical}</Tag>
+            </p>
+            {body}
+            <SourceLine source={data.source} readAt={data.meta.generated_at} />
+          </>
+        );
+      }}
+    </ApiPanel>
+  );
+}
+
+/**
+ * Observation périodique (OBS-CODE du propriétaire, codage seul) : plusieurs passages, toujours historiques. La
+ * dernière observation prouvée et la dernière tentative restent distinctes ; une dernière tentative non prouvée dit que
+ * seul le propriétaire relance, sans reprise déduite ; le retard n'en devine pas la cause et n'efface jamais la
+ * dernière observation prouvée. Aucun montant, aucun chemin ; seuls les codes de sortie, âges et compteurs sont des
+ * nombres.
+ */
+function ObservationSeriesBody({ series }: { series: ObservationSeriesView }) {
+  const { m } = useI18n();
+  const o = m.observation;
+  const t = o.series;
+  const yesNo = (value: boolean) => (value ? o.yes : o.no);
+  const reasons = (pass: ObservationPassView) => pass.refusals.map((r) => o.refusals[r]).join(" ; ");
+  const proven = series.latest_proven;
+  const attempt = series.latest_attempt;
+  const separate = attempt !== null && (proven === null || attempt.started_at !== proven.started_at);
+  const at = (value: string | null | undefined) =>
+    value ? (
+      <>
+        <Time at={value} seconds /> {m.common.utc}
+      </>
+    ) : (
+      "—"
+    );
+  const columns: Column<ObservationPassView>[] = [
+    { id: "started", header: t.startedAt, cell: (p) => at(p.started_at) },
+    { id: "ended", header: t.endedAt, cell: (p) => at(p.issue?.ended_at) },
+    { id: "status", header: t.status, cell: (p) => t.statuses[p.status] },
+    {
+      id: "level",
+      header: o.level,
+      cell: (p) => (p.read ? o.levels[p.read.level] : "—"),
+      priority: "low",
+    },
+    {
+      id: "reasons",
+      header: o.reasons,
+      cell: (p) => (p.refusals.length > 0 ? reasons(p) : "—"),
+      priority: "low",
+    },
+  ];
+  const counters = (
+    <KeyValues
+      items={[
+        { label: t.passesFound, value: String(series.passes_found) },
+        { label: t.notRead(series.max_passes), value: String(series.passes_not_read) },
+        { label: t.outOfPattern, value: String(series.files_out_of_pattern) },
+        { label: t.finalDirEntries, value: String(series.final_dir_entries) },
+        { label: t.period, value: t.periodValue(series.period_minutes) },
+      ]}
+    />
+  );
+  if (attempt === null) {
+    return (
+      <>
+        <EmptyState title={t.none}>{t.noneDetail}</EmptyState>
+        {counters}
+      </>
+    );
+  }
+  return (
+    <>
+      <p className={s.note}>{t.note}</p>
+      {series.interrupted ? (
+        <div className={s.unavailable} role="alert">
+          <AlertOctagon size={16} aria-hidden="true" />
+          <span>
+            <strong>{t.interrupted}</strong>. {t.interruptedDetail}
+          </span>
+        </div>
+      ) : null}
+      {attempt.status === "PUBLISHING" ? (
+        <div className={s.callout} role="status">
+          <Info size={16} aria-hidden="true" />
+          <span>
+            <strong>{t.publishing}</strong>. {t.publishingDetail}
+          </span>
+        </div>
+      ) : null}
+      {series.archive_due ? (
+        <div className={s.callout} data-tone="warning" role="status">
+          <AlertTriangle size={16} aria-hidden="true" />
+          <span>
+            <strong>{t.archiveDue}</strong>. {t.archiveDueDetail(series.final_dir_entries)}
+          </span>
+        </div>
+      ) : null}
+      {series.freshness === "LATE" && series.silence_seconds !== null ? (
+        <div className={s.unavailable}>
+          <AlertTriangle size={16} aria-hidden="true" />
+          <span>
+            <strong>{t.late(formatAge(series.silence_seconds, m), series.period_minutes)}</strong>{" "}
+            {t.lateDetail}
+          </span>
+        </div>
+      ) : null}
+      <h3 className={s.seriesHeading}>{t.latestProven}</h3>
+      {proven?.read ? (
+        <KeyValues
+          items={[
+            {
+              label: o.provenance,
+              value: (
+                <span className={s.inline}>
+                  {proven.data_origin ? <OriginBadge origin={proven.data_origin} /> : "—"}
+                  {proven.read.account ? <span>{proven.read.account}</span> : null}
+                </span>
+              ),
+            },
+            {
+              label: o.level,
+              value: (
+                <strong>{proven.read.complete ? o.complete : o.partial(o.levels[proven.read.level])}</strong>
+              ),
+            },
+            { label: o.balanceRead, value: yesNo(proven.read.balance_read) },
+            { label: o.amount, value: o.amountNotAvailable },
+            { label: o.endedAt, value: at(proven.read.observed_at) },
+            { label: o.age, value: t.ago(formatAge(proven.read.age_seconds, m)) },
+          ]}
+        />
+      ) : (
+        <p className={s.listText}>{t.noProven}</p>
+      )}
+      {separate ? (
+        <>
+          <h3 className={s.seriesHeading}>{t.latestAttempt}</h3>
+          <KeyValues
+            items={[
+              { label: t.status, value: t.statuses[attempt.status] },
+              {
+                label: o.proof,
+                value: attempt.issue ? o.outcome(attempt.issue.outcome, attempt.issue.exit_code) : "—",
+              },
+              { label: t.startedAt, value: at(attempt.started_at) },
+              { label: t.endedAt, value: at(attempt.issue?.ended_at) },
+              ...(attempt.refusals.length > 0 ? [{ label: o.reasons, value: reasons(attempt) }] : []),
+            ]}
+          />
+        </>
+      ) : null}
+      <DataTable
+        rows={[...series.history]}
+        columns={columns}
+        rowKey={(p) => p.started_at}
+        caption={t.history(series.max_passes)}
+      />
+      {counters}
+    </>
+  );
+}
+
+/**
  * Écran « Services et intégrité » en mode opérationnel : les routes existantes /services et /integrity de l'API
  * locale, rien d'autre (décision du propriétaire du 2026-12-17, 21:42 : raccordement progressif, pas de refonte).
  * Mêmes règles que la vue d'ensemble : une lecture manquée reste indisponible, jamais zéro ni maquette, et l'arrêt
@@ -891,6 +1220,7 @@ export function SystemHealth() {
   const { m } = useI18n();
   const services = useApiServices();
   const integrity = useApiIntegrity();
+  const observation = useApiObservation();
   const reads = [services, integrity];
   const pending = reads.every((q) => q.isPending);
   const issues = collectIssues(m, { services, integrity });
@@ -915,6 +1245,9 @@ export function SystemHealth() {
             <ServicesPanel query={services} shared={shared} />
             <IntegrityPanel query={integrity} shared={shared} />
             <QueuesPanel query={integrity} shared={shared} />
+          </div>
+          <div className={s.span12}>
+            <ObservationPanel query={observation} shared={shared} />
           </div>
         </div>
       )}

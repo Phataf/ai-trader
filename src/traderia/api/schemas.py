@@ -19,9 +19,9 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 
 from traderia.core.contracts.enums import DataOrigin
 from traderia.core.provenance import EnvironmentKind
@@ -441,6 +441,184 @@ class SimulationsResponse(ApiModel):
     ignored_entries: Annotated[int, Field(ge=0)]
 
 
+# --- observation historique du compte de démo A (D11) ---------------------------------------------------------------
+
+HISTORICAL_LABEL: Final = "observation historique, pas une connexion active"
+AMOUNT_NOT_AVAILABLE: Final = "non disponible"
+ACCOUNT_A_LABEL: Final = "compte de démo A"
+
+ObservationFileText = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$", max_length=151)]
+Sha256Text = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+LauncherReasonText = Annotated[str, Field(pattern=r"^[A-Z][A-Z0-9_]{2,47}$")]
+
+
+class ObservationProof(StrEnum):
+    """Preuve d'exécution du rapport : seul ``PROVEN`` laisse afficher ses niveaux."""
+
+    PROVEN = "PROVEN"  # issue « terminé », code de sortie cohérent, empreintes attendues conformes ou non fournies
+    ABSENT = "ABSENT"  # issue absente ou illisible : « preuve absente », aucun niveau
+    REFUSED = "REFUSED"  # rapport hors format, issue incohérente ou empreinte différente : jamais « observé »
+
+
+class ObservationRefusal(StrEnum):
+    REPORT_MISSING = "REPORT_MISSING"
+    REPORT_UNREADABLE = "REPORT_UNREADABLE"
+    REPORT_TOO_LARGE = "REPORT_TOO_LARGE"
+    REPORT_NOT_JSON = "REPORT_NOT_JSON"
+    REPORT_UNKNOWN_KEY = "REPORT_UNKNOWN_KEY"  # clé hors de la liste fermée : un montant ne peut pas entrer
+    REPORT_INVALID = "REPORT_INVALID"
+    REPORT_WRONG_ACCOUNT = "REPORT_WRONG_ACCOUNT"
+    REPORT_WRONG_ORIGIN = "REPORT_WRONG_ORIGIN"
+    REPORT_LEVELS_INCONSISTENT = "REPORT_LEVELS_INCONSISTENT"
+    ISSUE_NOT_FINISHED = "ISSUE_NOT_FINISHED"  # « interrompu » ou « refusé »
+    ISSUE_TIMES_INCONSISTENT = "ISSUE_TIMES_INCONSISTENT"
+    ISSUE_IN_FUTURE = "ISSUE_IN_FUTURE"
+    ISSUE_MISSING = "ISSUE_MISSING"  # rapport seul au-delà du délai de publication : anomalie, « issue absente »
+    ISSUE_INVALID = "ISSUE_INVALID"  # issue au JSON lisible mais hors format : jamais « preuve absente »
+    EXIT_CODE_MISMATCH = "EXIT_CODE_MISMATCH"
+    CHECKSUMS_UNREADABLE = "CHECKSUMS_UNREADABLE"
+    CHECKSUMS_DUPLICATE_NAME = "CHECKSUMS_DUPLICATE_NAME"
+    CHECKSUM_MISSING = "CHECKSUM_MISSING"
+    CHECKSUM_MISMATCH = "CHECKSUM_MISMATCH"
+    NAME_START_MISMATCH = "NAME_START_MISMATCH"  # nom du passage différent de debut_utc tronqué à la seconde
+    OUT_OF_ORDER = "OUT_OF_ORDER"  # heure de fin antérieure à une fin déjà vue parmi les passages lus
+    REPORTS_DIR_UNREADABLE = "REPORTS_DIR_UNREADABLE"
+    REPORTS_DIR_TOO_LARGE = "REPORTS_DIR_TOO_LARGE"
+
+
+class ChecksumCheck(StrEnum):
+    NOT_PROVIDED = "NOT_PROVIDED"  # aucune empreinte attendue fournie : les empreintes lues restent affichées
+    MATCHED = "MATCHED"
+    REFUSED = "REFUSED"
+
+
+class ObservationLevel(StrEnum):
+    """Niveau atteint, parmi quatre, jamais confondus."""
+
+    VALID_JSON = "VALID_JSON"
+    ATTACHED = "ATTACHED"
+    ACCOUNT_CHECKED = "ACCOUNT_CHECKED"
+    BALANCE_READ = "BALANCE_READ"
+
+
+class ObservationResult(StrEnum):
+    OBSERVED = "OBSERVED"  # « observé » : contrôles du rattachement satisfaits
+    LAUNCHER_REFUSAL = "LAUNCHER_REFUSAL"  # « refus » du lanceur, avec son palier et ses codes
+
+
+class ObservationIssueView(ApiModel):
+    """Issue écrite par le lanceur à côté du rapport ; ``ended_at`` est l'heure réelle de l'observation."""
+
+    outcome: Literal["terminé", "interrompu", "refusé"]
+    exit_code: int | None
+    started_at: datetime | None
+    ended_at: datetime | None
+
+
+class ObservationReadView(ApiModel):
+    """Ce que le rapport prouvé établit ; aucun montant, aucun numéro, aucun build, aucun code du terminal."""
+
+    result: ObservationResult
+    level: ObservationLevel
+    complete: bool  # « observé » et les trois résultats vrais
+    attached: bool
+    account_checked: bool
+    balance_read: bool  # « lecture du solde validée »
+    balance_amount: Literal["non disponible"] = AMOUNT_NOT_AVAILABLE  # le montant n'a jamais été lu
+    account: Literal["compte de démo A"] | None
+    launcher_tier: Literal["poste", "terminal", "compte", "engagements", "historique"] | None
+    launcher_reasons: tuple[LauncherReasonText, ...]
+    observed_at: datetime  # heure de fin de l'issue
+    age_seconds: Annotated[int, Field(ge=0)]
+
+
+class ObservationPassStatus(StrEnum):
+    """Statut d'un passage de l'observation périodique, jugé seul."""
+
+    OBSERVED = "OBSERVED"  # rapport « observé » prouvé par une issue « terminé », code 0
+    PROVEN_REFUSAL = "PROVEN_REFUSAL"  # rapport « refus » prouvé par une issue « terminé », code 1
+    NOT_LAUNCHED = "NOT_LAUNCHED"  # issue « refusé » du lanceur, seule : rien n'a été lancé
+    INTERRUPTED = "INTERRUPTED"  # issue « interrompu »
+    PUBLISHING = "PUBLISHING"  # rapport seul dans le délai de publication : « publication en cours », jamais prouvé
+    PROOF_ABSENT = "PROOF_ABSENT"  # rapport sans issue lisible, ou seul au-delà du délai de publication
+    REFUSED = "REFUSED"  # refus du lecteur (format, nom, ordre, empreintes, montant…)
+
+
+# Énumération écrite en ligne dans le schéma : l'union TypeScript générée tient alors sur la ligne du champ, dans la
+# largeur commune du générateur (120) et du formateur de l'interface (110).
+ObservationPassStatusField = Annotated[
+    ObservationPassStatus,
+    WithJsonSchema({"type": "string", "enum": [status.value for status in ObservationPassStatus]}),
+]
+
+
+class ObservationFreshness(StrEnum):
+    NONE = "NONE"  # aucun passage : « aucune observation », jamais un zéro
+    NO_PROVEN = "NO_PROVEN"  # des tentatives, aucune observation prouvée parmi les passages lus
+    FRESH = "FRESH"
+    LATE = "LATE"  # au-delà de deux périodes plus la durée maximale d'un passage, sans cause devinée
+
+
+class ObservationPassView(ApiModel):
+    """Un passage : son horodatage de nom (début UTC), son statut et, s'il est prouvé, ce qu'il établit."""
+
+    started_at: datetime
+    status: ObservationPassStatusField
+    data_origin: DataOrigin | None
+    report_file: ObservationFileText | None
+    issue_file: ObservationFileText | None
+    report_sha256: Sha256Text | None
+    issue_sha256: Sha256Text | None
+    checksums: ChecksumCheck
+    proof: ObservationProof | None
+    refusals: tuple[ObservationRefusal, ...]
+    issue: ObservationIssueView | None
+    read: ObservationReadView | None
+
+
+class ObservationSeriesView(ApiModel):
+    """Plusieurs passages lus dans un dossier final : dernière observation prouvée et dernière tentative séparées."""
+
+    period_minutes: Annotated[int, Field(ge=15, le=240)]
+    late_after_seconds: Annotated[int, Field(ge=0)]
+    max_passes: Annotated[int, Field(ge=1)]
+    passes_found: Annotated[int, Field(ge=0)]
+    passes_not_read: Annotated[int, Field(ge=0)]
+    files_out_of_pattern: Annotated[int, Field(ge=0)]
+    final_dir_entries: Annotated[int, Field(ge=0)]  # hors ``en-cours`` et ``archives``
+    archive_due: bool  # « archivage à prévoir » : entrées au moins égales au seuil d'alerte, bien avant la limite
+    freshness: ObservationFreshness
+    silence_seconds: Annotated[int, Field(ge=0)] | None  # âge de la dernière observation prouvée
+    interrupted: bool  # dernière tentative non prouvée : la boucle s'est arrêtée, seul le propriétaire relance
+    latest_proven: ObservationPassView | None
+    latest_attempt: ObservationPassView | None
+    history: tuple[ObservationPassView, ...]  # du plus récent au plus ancien
+
+
+class ObservationResponse(ApiModel):
+    """Rapport d'observation D11 lu hors du dépôt, avec sa preuve d'exécution : une observation historique.
+
+    ``NOT_DEPLOYED`` : aucun réglage local ; ``UNAVAILABLE`` : rapport absent, illisible ou trop gros. ``read`` n'est
+    renseigné que si ``proof`` vaut ``PROVEN``. En observation périodique, ``series`` porte les passages et les champs
+    d'un rapport unique restent vides.
+    """
+
+    meta: ResponseMeta
+    availability: Availability
+    label: Literal["observation historique, pas une connexion active"] = HISTORICAL_LABEL
+    source: Source
+    report_file: ObservationFileText | None
+    issue_file: ObservationFileText | None
+    report_sha256: Sha256Text | None
+    issue_sha256: Sha256Text | None
+    checksums: ChecksumCheck
+    proof: ObservationProof | None
+    refusals: tuple[ObservationRefusal, ...]
+    issue: ObservationIssueView | None
+    read: ObservationReadView | None
+    series: ObservationSeriesView | None = None
+
+
 class ErrorResponse(ApiModel):
     """Réponse d'erreur : un code fixe, jamais le texte d'une exception."""
 
@@ -455,10 +633,14 @@ RESPONSE_MODELS: tuple[type[ApiModel], ...] = (
     MandatesResponse,
     RiskResponse,
     SimulationsResponse,
+    ObservationResponse,
     ErrorResponse,
 )
 
 __all__ = [
+    "ACCOUNT_A_LABEL",
+    "AMOUNT_NOT_AVAILABLE",
+    "HISTORICAL_LABEL",
     "RESPONSE_MODELS",
     "AccountSnapshotView",
     "AccountView",
@@ -466,6 +648,7 @@ __all__ = [
     "Availability",
     "ChainState",
     "ChainView",
+    "ChecksumCheck",
     "DeclaredAccount",
     "DocumentStatus",
     "EnvironmentResponse",
@@ -478,6 +661,17 @@ __all__ = [
     "MandateRiskView",
     "MandateView",
     "MandatesResponse",
+    "ObservationFreshness",
+    "ObservationIssueView",
+    "ObservationLevel",
+    "ObservationPassStatus",
+    "ObservationPassView",
+    "ObservationProof",
+    "ObservationReadView",
+    "ObservationRefusal",
+    "ObservationResponse",
+    "ObservationResult",
+    "ObservationSeriesView",
     "QueueView",
     "QueuesView",
     "RefusedFileView",
