@@ -141,6 +141,65 @@ def test_the_launcher_fingerprint_is_checked_before_each_pass(tmp_path: Path) ->
     assert (result["code"], result["motif"], result["invocations"]) == (3, "EMPREINTE_LANCEUR", 1)
 
 
+# --- PowerShell 7 en tête de PSModulePath (job windows-latest de la CI, console pwsh) -------------------------------
+
+# Manifeste à la manière de PowerShell 7 : édition Core, cmdlets exportées par une DLL absente. PowerShell 5.1 qui
+# hérite de ce chemin ne peut plus charger automatiquement le module Utility ; ses fonctions de script (Get-FileHash)
+# deviennent introuvables, ses cmdlets binaires déjà présentes (ConvertFrom-Json, Write-Host) restent disponibles.
+PS7_UTILITY_MANIFEST = """@{
+GUID = '1DA87E53-152B-403E-98DC-74D7B4D63D59'
+ModuleVersion = '7.0.0.0'
+CompatiblePSEditions = @('Core')
+PowerShellVersion = '3.0'
+CmdletsToExport = @('ConvertFrom-Json', 'Get-FileHash', 'New-Object', 'Set-Variable', 'Start-Sleep', 'Write-Host')
+FunctionsToExport = @()
+NestedModules = 'Microsoft.PowerShell.Commands.Utility.dll'
+}
+"""
+
+
+@pytest.fixture
+def ps7_module_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Un dossier de modules à la manière de PowerShell 7 placé en tête de PSModulePath, hérité par powershell.exe."""
+    modules = tmp_path / "ps7-modules"
+    utility = modules / "Microsoft.PowerShell.Utility"
+    utility.mkdir(parents=True)
+    (utility / "Microsoft.PowerShell.Utility.psd1").write_text(PS7_UTILITY_MANIFEST, encoding="utf-8-sig")
+    # os.environ de Windows ignore la casse : PSMODULEPATH est la variable PSModulePath héritée par powershell.exe
+    monkeypatch.setenv("PSMODULEPATH", str(modules) + os.pathsep + os.environ.get("PSMODULEPATH", ""))
+
+
+@pytest.mark.usefixtures("ps7_module_path")
+def test_a_conforming_launch_runs_with_powershell_7_modules_first(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+    result = bench.run()
+    assert (result["code"], result["motif"], result["invocations"], result["prouves"]) == (0, "BORNE_DE_DUREE", 2, 2)
+    assert bench.final_names() == [f"{FIRST}.issue.json", f"{FIRST}.json", f"{SECOND}.issue.json", f"{SECOND}.json"]
+
+
+@pytest.mark.usefixtures("ps7_module_path")
+@pytest.mark.parametrize("expected", [D11_LAUNCHER_SHA256, "0" * 64, ""])
+def test_another_launcher_fingerprint_refuses_with_powershell_7_modules_first(tmp_path: Path, expected: str) -> None:
+    result = Bench(tmp_path, expected_launcher_sha=expected or "absente").run()
+    assert (result["code"], result["motif"], result["invocations"]) == (2, "EMPREINTE_LANCEUR", 0)
+
+
+@pytest.mark.usefixtures("ps7_module_path")
+def test_the_launcher_fingerprint_is_checked_before_each_pass_with_powershell_7_modules_first(tmp_path: Path) -> None:
+    result = Bench(tmp_path, outcomes=[Outcome(tamper=True)]).run()
+    assert (result["code"], result["motif"], result["invocations"]) == (3, "EMPREINTE_LANCEUR", 1)
+
+
+@pytest.mark.parametrize("ps7_first", [False, True])
+def test_a_missing_launcher_refuses_to_start(tmp_path: Path, request: pytest.FixtureRequest, ps7_first: bool) -> None:
+    if ps7_first:
+        request.getfixturevalue("ps7_module_path")
+    bench = Bench(tmp_path, expected_launcher_sha="0" * 64)
+    bench.launcher.unlink()  # empreinte absente : refus, jamais une exception
+    result = bench.run()
+    assert (result["code"], result["motif"], result["invocations"]) == (2, "EMPREINTE_LANCEUR", 0)
+
+
 # --- constat H-OBS-1 (C37) ------------------------------------------------------------------------------------------
 
 
