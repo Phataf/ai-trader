@@ -1,12 +1,38 @@
 # Avancement du projet
 
-À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-19 vers
-08:20 UTC** (`main` = `89a0d04`, décisions du propriétaire du 18/12 à 07:10, 11:40 et 16:52 UTC et du 19/12 à 04:07
-UTC ; la section « Mise à jour du 2026-12-19 à 08:20 » prime sur les suivantes, celle de 04:30 la complète). Les
-sections « Jalons » et suivantes gardent l'historique ; l'état courant est ici. L'état de chaque chantier est dans
-`docs/chantiers/etat-chantier-N.md`.
+À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-20 vers
+05:05 UTC** (`main` = `bc43a23`, décisions du propriétaire du 19/12 et du 20/12 ; la section « Mise à jour du
+2026-12-20 à 05:05 » prime sur les suivantes). Les sections « Jalons » et suivantes gardent l'historique ; l'état
+courant est ici. L'état de chaque chantier est dans `docs/chantiers/etat-chantier-N.md`.
 
-## Mise à jour du 2026-12-19 à 08:20 UTC (`main` = `89a0d04`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-20 à 05:05 UTC (`main` = `bc43a23`) — prime sur les sections suivantes
+
+| Élément | État |
+| --- | --- |
+| `main` | `bc43a23`. Le propriétaire a fusionné la n°137 (ADR 0048 v1.3, 19/12 à 22:07), la n°138 (laboratoire : jour du serveur non mesuré sur tout historique XM, minute des swaps datée, 23:32), la n°140 (base de marché : chaque session DuckDB en UTC, 20/12 à 00:21), la n°141 (mandat expiré, 02:33), la n°139 (jalon 1.7.3, sorties, 03:16), la n°142 (alerte d'un compte hors couverture et son relais, 03:45) et la n°143 (laboratoire : défauts de données, 04:19). Chaque PR a été mise à jour depuis `main` avant sa fusion. Aucune PR ouverte. Tête Alembic : 0016. **CI de `main`** : à `bc43a23`, la tâche `integration-pg` a échoué au tirage de l'image PostgreSQL (refus du registre d'images, limite de données) ; aucun test PostgreSQL n'y a tourné ; les autres tâches sont vertes. L'arbre de `bc43a23` est identique à celui de la tête de la n°143, `63ab4e0`, dont la CI était entièrement verte. La relance est un geste du propriétaire ; le workflow n'est pas modifié |
+| Décisions du 19/12 | Le propriétaire a confirmé par écrit la fiche D11 v3.2-r1 et le SHA `d3e053c` du lanceur, puis a mené lui-même la séance A : étape 0, constat, D11 |
+| Décisions du 20/12 | D11 ne doit pas être rejouée ; la vérification restante des protections se fait après la fermeture du terminal, sans nouvel appel MT5. Priorités, dans l'ordre : démarrage réel de l'interface ; affichage du premier rapport XM du compte A ; préparation de D12 ; poursuite en parallèle des développements du trading démo. Les deux premières ne sont subordonnées ni au bail, ni à S4/S5, ni au laboratoire. **BAIL-PUB** OUI à une publication en brouillon, après une correction ciblée du plan : les 80 s ne prouvent pas l'exclusion effective de l'ancien processus ; les 140 s sont un seuil d'alerte, pas une durée maximale garantie ; le blocage est préservé en présence d'une commande non réconciliée ; le branchement opérationnel demeure interdit. **S4S5** OUI au développement et à la migration, testée exclusivement sur les bases jetables de la CI : continuité des numéros du journal, intégralité, écritures concurrentes, identité du compte, idempotence des écritures à issue incertaine ; les délais SQL ne garantissent pas la durée totale de détention d'un verrou. Protections maintenues : budget API de 0 USD, réel verrouillé, aucune transaction XM ni `order_check`, aucune migration persistante, aucun nouvel accès au coffre, aucun programme MQL5 |
+| Terminal A et D11 | **Première lecture XM réussie.** D11 : exécution unique le 19/12, de 21:00:26 à 21:00:41 UTC, rapport « observé », `XM_DEMO`, quatre niveaux atteints (rattachement, compte contrôlé, lecture du solde validée sans que le montant soit écrit ni conservé, lecture complète). H-XM-PYTHON-API-KEY vérifiée sur A connecté. Détails et avertissement « outdated server build » (sans conclusion) : `docs/runbook/xm-facts.md`, « Constats du 2026-12-19 ». Reste la relecture de `[Experts]` de A après sa fermeture par le propriétaire : lecture de fichier seule, sans appel à MT5. Le 20/12 à 04:53 UTC, A était encore ouvert |
+| Interface | **Pas encore démarrée sur le poste.** Le contrôle des droits de `tia_ui` au démarrage de l'API n'a jamais été exécuté sur la base du propriétaire. Le chantier 4 accompagne le démarrage réel, depuis une copie de `main` à jour distincte de l'arbre de D11, et prépare l'affichage du rapport D11 sur l'écran Système : lecture seule, aucun montant, libellé permanent « observation historique, pas une connexion active », « preuve absente » sans fichier d'issue lisible |
+| Protections transactionnelles | Sur `main` : ADR 0048 v1.3 **acceptée** (n°137 ; son code suit, tests d'abord) ; jalon 1.7.3 S1 à S3 (n°139 : carnet des sorties, journal numéroté, deux lectures complètes et distinctes à au moins 10 s avant de tenir une position pour disparue ; rien n'est branché avant S4 et S5) ; lecture du dernier mandat signé (n°141) ; alerte hors couverture et son relais (n°142). **La décision MANDAT-EXPIRÉ n'est pas encore appliquée à son point d'usage** : `refresh` et `judge` (`control_service`) s'arrêtent sur `MANDATE_MISSING` sans mandat en vigueur, et `last_signed` n'a aucun appelant ; sans effet aujourd'hui, rien n'étant branché. Restent avant la qualification transactionnelle : cette application, S4 et S5, l'échéance du bail (en brouillon, branchement interdit), le calendrier, un gardien qualifié et une alerte qui parvient effectivement au propriétaire |
+| Laboratoire | n°138 : le jour du serveur est « non mesuré » sur tout historique XM ; la clé `server_day_measured` est toujours écrite. n°140 : chaque session DuckDB tourne en UTC. n°143 : une conclusion de marché est refusée tant qu'un défaut de données reste inexpliqué ; la clé `data_quality_resolved` est toujours écrite sur un résultat complet, et une clé absente vaut « non résolu ». Un résultat ancien sans ces clés ne conclut rien avant d'être recalculé |
+| Sauvegarde D2 | Non faite. La coordination la prépare ; le propriétaire précisera le support et le créneau. Moratoire sur les worktrees maintenu jusqu'à son accord écrit |
+| Budget d'exécution API | 0 USD. Réel verrouillé (ADR 0006). Aucun ordre, aucun `order_check` |
+
+### Anomalies ouvertes (20/12, 05:05)
+
+- **CI de `main`** : `integration-pg` en échec d'infrastructure à `bc43a23` ; relance par le propriétaire.
+- **MANDAT-EXPIRÉ** : décision pas encore appliquée à son point d'usage (ligne ci-dessus) ; correction tests d'abord.
+- **Droits de `tia_ui`** : le contrôle au démarrage de l'API exclut le schéma `public` et ne lit pas les privilèges
+  au niveau de la base ; à vérifier sur la base du propriétaire (`docs/NEXT_STEPS.md`, « Vérifications ultérieures »).
+- **`[Experts]` de A fermé** : relecture à faire.
+- **Avertissement « outdated server build »** sur A : constaté, sans conclusion.
+- **-10005** des essais hors ligne : cause non établie ; le rattachement a réussi sur A connecté.
+- **Résultats anciens du laboratoire** sans `server_day_measured` ou `data_quality_resolved` : ils ne concluent rien
+  avant d'être recalculés.
+- **H-XM-POSITIONS-SYNC** et les autres hypothèses de `docs/runbook/xm-facts.md` : non vérifiées.
+
+## Mise à jour du 2026-12-19 à 08:20 UTC (`main` = `89a0d04`)
 
 | Élément | État |
 | --- | --- |

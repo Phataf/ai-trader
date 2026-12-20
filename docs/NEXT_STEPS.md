@@ -1,10 +1,46 @@
 # Prochaines étapes
 
-**Mis à jour le 2026-12-19 vers 08:20 UTC** (`main` = `89a0d04`). À lire après `docs/PROGRESS.md`. La version du
+**Mis à jour le 2026-12-20 vers 05:05 UTC** (`main` = `bc43a23`). À lire après `docs/PROGRESS.md`. La version du
 2026-12-08 (procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la
 procédure du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
 
-## Mise à jour du 2026-12-19 à 08:20 UTC (`main` = `89a0d04`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-20 à 05:05 UTC (`main` = `bc43a23`) — prime sur les sections suivantes
+
+Les n°137 à n°143 sont fusionnées ; aucune PR n'est ouverte. D11 a donné la première lecture XM réussie (voir
+`docs/PROGRESS.md`). Les deux premières priorités du propriétaire passent avant tout le reste et ne dépendent ni du
+bail, ni de S4/S5, ni du laboratoire : le chantier 4 a la priorité pour la suite complète. Chaque publication part sur
+signal de la coordination, en brouillon ; le propriétaire seul fusionne.
+
+| Priorité | Action | Qui | État |
+| --- | --- | --- | --- |
+| P0 | Démarrage réel de l'interface | le propriétaire, accompagné par le chantier 4 | Base, API et interface selon `docs/runbook/demarrage-interface.md`, depuis une copie de `main` à jour distincte de l'arbre de D11 ; chaque commande lancée par le propriétaire ; tout refus réel rapporté tel quel (message, ligne du runbook). Aucune migration |
+| P0 | Affichage du rapport D11 | chantier 4 | Lecteur du rapport et de son fichier d'issue, chemin fourni par un réglage local non versionné ; panneau sur l'écran Système. Lecture seule, aucun champ de montant, clé inconnue refusée, « preuve absente » sans issue lisible, libellé permanent « observation historique, pas une connexion active ». Tests d'abord |
+| P0 | Relecture de `[Experts]` de A fermé | la coordination, après la fermeture du terminal par le propriétaire | Lecture du fichier seule, sans aucun appel à MT5. D11 n'est jamais rejouée |
+| P1 | Fiche D12 | chantier 1, relecture de la coordination | Texte d'abord ; aucune exécution le 20/12. Le marché des changes est fermé le week-end : la fiche dit ce qu'une lecture faite marché fermé peut mesurer ou non. Le propriétaire confirme la fiche et le SHA avant toute exécution |
+| P1 | Application de MANDAT-EXPIRÉ | chantier 1 | `refresh` tient le registre sur le dernier mandat signé ; `judge` refuse toute entrée sans mandat en vigueur ; un test garde le registre tenu sur un mandat expiré tout en refusant les entrées. Tests d'abord |
+| P0 | Sauvegarde D2 | la coordination, puis le propriétaire | Préparée par la coordination ; le propriétaire précise le support et le créneau ; essai de restauration ; le moratoire ne se lève que sur son accord écrit |
+| P2 | Échéance du bail (BAIL-PUB) | chantier 1 | Plan v2.3, puis brouillon sur signal. Le branchement opérationnel reste interdit |
+| P2 | Journal 1.7.3 S4 et S5 (S4S5) | chantier 1 | Tests d'abord ; migration au numéro de tête plus un au moment de la PR, testée seulement sur les bases jetables de la CI, jamais appliquée à une base persistante |
+| P2 | Calendrier, producteur | chantier 5 | Mise à jour depuis `main` faite en local ; suite complète, puis brouillon sur signal |
+| P2 | Laboratoire | chantier 2 | Instants normalisés en UTC (jour du serveur, swaps), tests d'abord |
+
+### Vérifications ultérieures
+
+- **Droits de `tia_ui` au niveau du schéma et de la base** : le contrôle au démarrage de l'API
+  (`api/startup_rights.py`) exclut le schéma `public` et ne lit pas les privilèges de la base. À vérifier sur la
+  base du propriétaire : aucun droit de création de `tia_ui` dans le schéma `public` ; ses autres privilèges au
+  niveau de la base (`CONNECT`, `CREATE`, `TEMPORARY`) limités à ce que l'API utilise. Lecture du catalogue seulement,
+  aucune modification sans accord.
+- **Relance de la CI de `main`** : geste du propriétaire ; aucune modification du workflow sans son accord.
+
+### Points d'arrêt (20/12, 05:05)
+
+- D11 n'est jamais rejouée. Aucune exécution contre MT5 sans autorisation ciblée ; aucun ordre, aucun `order_check`.
+- Aucun accès au coffre ; aucune migration appliquée à une base persistante ; aucun programme MQL5 compilé ni chargé.
+- Aucune fusion par une session. L'essai externe de l'alerte hors couverture est différé jusqu'à la qualification
+  transactionnelle.
+
+## Mise à jour du 2026-12-19 à 08:20 UTC (`main` = `89a0d04`)
 
 Les n°130 à n°133 sont fusionnées. Le tableau de la section du 04:30 reste valable ; les lignes ci-dessous le
 complètent ou le remplacent.
