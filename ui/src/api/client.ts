@@ -12,6 +12,7 @@ import type {
   EnvironmentResponse,
   IntegrityResponse,
   MandatesResponse,
+  ObservationResponse,
   RiskResponse,
   ServicesResponse,
   SimulationsResponse,
@@ -108,4 +109,5 @@ export const api = {
   mandates: (f?: typeof fetch) => getJson<MandatesResponse>("mandates", f),
   risk: (f?: typeof fetch) => getJson<RiskResponse>("risk", f),
   simulations: (f?: typeof fetch) => getJson<SimulationsResponse>("simulations", f),
+  observation: (f?: typeof fetch) => getJson<ObservationResponse>("observation", f),
 };

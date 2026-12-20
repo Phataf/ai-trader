@@ -148,6 +148,41 @@ Une fois l'interface ouverte, le propriétaire parcourt `/`, `/system`, `/mandat
 `demonstration-lecture-seule.md` (partie 1) : pour chaque écran, l'origine de la donnée, sa fraîcheur et ses limites.
 Il ne modifie rien : l'interface n'a aucune action active.
 
+## 6. Rapport d'observation D11 sur `/system` (facultatif)
+
+L'écran « Services et intégrité » affiche, dans le bloc « Observation du compte de démo A (D11) », le rapport d'une
+observation déjà faite, avec sa preuve d'exécution. C'est une **observation historique, pas une connexion active** :
+ce libellé reste affiché en permanence. L'API ne se connecte pas à MT5, n'écrit rien et n'utilise aucune base pour ce
+bloc ; elle relit deux fichiers à chaque lecture.
+
+Le réglage est local et non versionné, comme le fichier des comptes : `config/ui/d11.local.yaml`, ignoré par git, écrit
+par le propriétaire dans sa copie (modèle : `config/ui/d11.example.yaml`, chemins fictifs).
+
+| Clé | Contenu |
+| --- | --- |
+| `report_path` | le rapport JSON écrit par le lanceur d'observation ; son issue est cherchée à côté, `<rapport>.issue.json` |
+| `checksums_path` (facultatif) | un fichier d'empreintes attendues au format `sha256sum` (`<hex> *<nom>`), rapprochées par nom de fichier exact |
+
+Option de `traderia api serve` : `--observation` (par défaut `config\ui\d11.local.yaml`). Réglage absent : « Aucun
+rapport d'observation configuré », rien d'autre. Réglage invalide : l'API refuse de démarrer (`Refus :` suivi d'un
+message de configuration, sans le chemin lu).
+
+Ce que le bloc affiche :
+
+- **Preuve d'exécution** : le rapport n'est montré que si son issue dit « terminé » avec le code de sortie attendu (0
+  pour « observé », 1 pour un refus du lanceur), et l'empreinte SHA-256 de chacun des deux fichiers. Issue absente ou
+  illisible : « Preuve absente », aucun niveau. Code incohérent, observation interrompue, heures incohérentes, ou
+  empreinte attendue absente, en double ou différente : « Rapport refusé », avec ses motifs, jamais « Observé ».
+- **Horodatage réel** : l'heure de fin de l'issue, jamais l'heure du fichier ni celle de l'affichage ; l'âge se compte
+  depuis elle.
+- **Provenance** : celle du rapport (`XM_DEMO` pour le paquet officiel), « compte de démo A », sans numéro ni serveur.
+- **Niveau atteint** parmi quatre, jamais confondus : JSON valide, attaché, compte contrôlé, solde validé. « Lecture
+  complète » seulement pour un rapport « observé » dont les trois résultats sont vrais ; sinon « Lecture partielle,
+  niveau atteint : … ».
+- **Solde** : « Lecture du solde validée : oui / non » est distinct de « Montant : non disponible ». Le montant n'a
+  jamais été lu par le lanceur ; il n'est ni affiché ni conservé. Une clé inconnue dans le rapport (`balance`,
+  `equity`…) le fait refuser entièrement.
+
 ## Ce qui s'affiche quand un élément manque
 
 - **API arrêtée** : chaque section dit « API locale injoignable », avec « Aucune valeur n'est affichée à la place :
