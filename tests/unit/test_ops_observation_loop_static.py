@@ -290,7 +290,13 @@ def test_the_runbook_gives_the_h_obs_1_fingerprint_and_the_launch_rules() -> Non
     runbook = RUNBOOK.read_text(encoding="utf-8")
     assert f"forme_sha256 attendue : `{h_obs_1_sha256()}`" in runbook
     assert "powershell.exe -NoProfile -File" in runbook
-    for phrase in ("console PowerShell élevée", "D12", "Ctrl+C", "publication en cours", "anomalie : issue absente"):
+    for phrase in (
+        "console Windows PowerShell 5.1 ordinaire",
+        "D12",
+        "Ctrl+C",
+        "publication en cours",
+        "anomalie : issue absente",
+    ):
         assert phrase in runbook, phrase
     facts = XM_FACTS.read_text(encoding="utf-8")
     assert "H-OBS-1" in facts and "non vérifiée" in facts
