@@ -274,6 +274,118 @@ La piste 1 (export du calendrier MQL5 par un programme tenu par le chantier 1, i
 par le décalage mesuré du serveur après D3) remplace la piste 2 sur décision du propriétaire. La piste 2 devient alors
 un recoupement. Le traitement d'un désaccord entre les deux pistes fera l'objet d'une ADR ultérieure.
 
+### Amendement 1 (2026-12-20) : catégories à couvrir et horizon de détention
+
+Statut : **accepté par le propriétaire** le 2026-12-20 à 14:04 UTC (« CAL-AM : OUI aux deux règles proposées »), sur
+le projet v1.2 du chantier 5 (SHA-256 `7553e4e7f39a99610660442f1a019bb237bfb2bde96ea95c9be85ee8fab68535`). Sa fusion
+vaut adoption. Il ne change aucun comportement de sortie (§ 10 inchangé) et ne lève aucune protection. Le code vient
+ensuite, tests d'abord.
+
+#### A1. Catégories qui doivent être couvertes (complète les § 4, 5 et 6)
+
+1. `RESIDUAL_RISK` n'est admis que pour les catégories suivantes, qui sont celles que le § 5 prévoit ainsi :
+   - `DE_CPI_PRELIMINARY` et `DE_GDP_FLASH` (Destatis), tant que le propriétaire n'a pas confirmé les droits ;
+   - `US_ISM_MANUFACTURING`, `US_ISM_SERVICES` (ISM), `PMI_FLASH_US`, `PMI_FLASH_EA` (S&P Global), `DE_IFO` (Ifo) et
+     `DE_ZEW` (ZEW), tant que les droits ne sont pas confirmés (§ 6) ;
+   - `UNSCHEDULED_STATEMENTS`, toujours.
+2. Toute autre catégorie de la liste fermée doit être déclarée `COVERED`. Cela vaut notamment pour `US_EMPLOYMENT`,
+   `US_CPI`, `US_PPI`, `FOMC_DECISION`, `FOMC_MINUTES`, `FED_CHAIR_TESTIMONY`, `ECB_DECISION`, `ECB_ACCOUNT`,
+   `EA_HICP_FLASH`, `EA_GDP_FLASH`, `EA_UNEMPLOYMENT`, `US_PCE`, `US_GDP`, `US_RETAIL_SALES` et `US_JOBLESS_CLAIMS`.
+   Sinon, la liste est refusée : **aucune capture**, et les entrées sont refusées (§ 4). Le nouveau motif typé est
+   `COVERAGE_INSUFFICIENT`.
+3. Le contrôle est fait par le producteur (`collect/calendar`), pas par le contrat. Le contrat `ScheduledReleaseList`
+   v1 reste inchangé : resserrer son validateur après son gel demanderait une montée de version (ADR 0022).
+4. Conséquence sur la vraisemblance du § 8 : les trois catégories qu'elle vérifie (`US_EMPLOYMENT`, `US_CPI`,
+   `EA_HICP_FLASH`) sont désormais toujours couvertes. Elle s'applique donc à toute liste acceptée.
+5. La liste des catégories admises en `RESIDUAL_RISK` ne change que par un nouvel amendement de cette ADR. Une
+   confirmation de droits par le propriétaire fait passer une catégorie à `COVERED`, par une nouvelle version de la
+   liste, sans amendement.
+
+#### A2. La liste doit couvrir la détention possible (complète les § 7 et 9)
+
+**Ce que les règles approuvées imposent**, d'après `control/risk/rules.py` et `HoldingRules` sur `main` :
+
+- **`max_holding_days` renseigné.** L'échéance est `opened_at + max_holding_days` jours **calendaires**
+  (`holding_deadline`, `timedelta(days=…)`, `rules.py` l. 551), week-ends et jours fériés compris. À cette
+  échéance, la gestion émet une fermeture `HOLDING_RULE`. Les mandats de démo d'exemple fixent 10 jours. Le modèle
+  admet 0 (`ge=0`) : la position est alors fermée dès le passage suivant de la gestion.
+- **Sans détention le week-end** (`weekend_positions_allowed = false`). `weekend_close_reason` force la fermeture
+  de toute position à l'heure limite du vendredi (`friday_cutoff_utc_minute`, en UTC, H-XM-SESSION-FRI-CUTOFF). Si
+  cette heure ou le décalage du serveur est inconnu, la fermeture intervient dès le vendredi 00:00 UTC.
+  `check_weekend` refuse en plus `SWING` et `POSITION`, et toute entrée après l'heure limite du vendredi.
+- **Aucune autre borne.** Rien ne ferme une position `SCALP` ou `INTRADAY` au bout de 24 heures. Aucune stratégie
+  ne déclare de durée chiffrée : `mean_reversion` et `trend_breakout` déclarent seulement l'horizon `INTRADAY`.
+  Une position ouverte le lundi peut donc vivre jusqu'à la fermeture du vendredi.
+
+**Règle.** Soit `required_coverage_hours` la durée, en heures, pendant laquelle une position ouverte maintenant peut
+rester ouverte au plus selon les règles ci-dessus :
+
+- sans détention le week-end : les heures entre `now` et la prochaine fermeture forcée du week-end. Elles se
+  calculent avec les mêmes réglages et le même décalage du serveur que `weekend_close_reason` (heure limite du
+  vendredi si elle et le décalage sont connus, sinon vendredi 00:00 UTC) ;
+- avec `max_holding_days` : 24 × `max_holding_days` heures. Si les deux bornes existent, on prend la plus petite ;
+- avec `max_holding_days` = 0 : `required_coverage_hours` = 0, et la fenêtre se réduit à ± `news_blackout_minutes`
+  autour de `now`. C'est cohérent avec la fermeture immédiate par la gestion ;
+- détention le week-end permise et aucun `max_holding_days` : `required_coverage_hours` est **inconnu**.
+
+Une entrée est refusée si l'intervalle [`now - news_blackout_minutes` minutes,
+`now + required_coverage_hours` heures `+ news_blackout_minutes` minutes] n'est pas compris dans la couverture de la
+liste, qui va de `valid_from` à `covered_until`. Elle est aussi refusée si `required_coverage_hours` est inconnu.
+
+**Fraîcheur et couverture : deux contrôles distincts.**
+
+- **Fraîcheur.** `calendar_max_age_hours` continue de s'appliquer à `CalendarReading.captured_at`. Pour la
+  piste 2, `captured_at` = `verified_at`, l'instant de la dernière vérification quotidienne signée par le
+  propriétaire (§ 3 et 9). Ce n'est ni la date d'import ni l'âge de la liste. Une liste valable trois mois reste donc
+  fraîche tant qu'une vérification de moins de 24 heures la vise. Sans vérification récente, l'entrée est refusée
+  comme périmée.
+- **Couverture.** `covered_until` = `valid_until` de la liste validée. Ce contrôle est indépendant de la fraîcheur.
+
+**Où se fait le contrôle.** Par `control.risk` (chantier 1), dans la fonction pure du § 9 et dans `check_calendar`,
+avec les tests d'abord.
+
+- `CalendarReading` et `RiskContext` sont des structures internes de `control.risk`, pas des contrats figés. Elles
+  reçoivent `covered_until` :
+  - c'est un champ **obligatoire**, un instant UTC à fuseau explicite, ou `None` pour un `CalendarEvent` MQL5 de la
+    piste 1 ;
+  - il est obligatoire pour la même raison que `RegisterFacts.mandate_expired` : un oubli d'assemblage échoue à la
+    construction au lieu de laisser passer une entrée ;
+  - il est comparé à `ctx.now`, l'horloge injectée, avec le blackout aux deux bouts.
+- `required_coverage_hours` se calcule depuis `Mandate.holding` et `TradeIntent.horizon`, qui existent déjà, ainsi
+  que depuis les réglages et le décalage du serveur déjà lus pour le week-end.
+- Le refus reste sous la règle `risk.market.calendar` (`RULE_CALENDAR`), avec un détail distinct : « liste du
+  calendrier hors de la détention possible » ou « détention possible inconnue ». Aucune règle nouvelle n'est créée,
+  ce qui évite toute propagation aux registres de décision et à l'interface.
+- Pour un `CalendarEvent` existant (piste 1), le comportement est identique.
+- Les tests existants que ce code touchera sont soumis, diff à l'appui, à une relecture avant le commit. Le chantier 1
+  les a repérés : `test_risk_engine`, `test_risk_assemble`, les supports `control_service_support` et
+  `control_path_support`, et le test d'intégration de la recette verticale.
+- C'est un changement de règle de contrôle. Cet amendement le couvre une fois adopté.
+
+**Ce que le calendrier ne fait jamais.** Les sorties ne sont jamais bloquées, et le calendrier ne **ferme** jamais une
+position. Aucune sortie, aucune gestion, aucun arrêt d'urgence ne le lit (§ 10 inchangé, vérifié sur `main`). Il n'a
+aucun lien avec le `CycleCalendar` des registres.
+
+**Conséquences pour le propriétaire.**
+
+- **Sans détention le week-end**, la liste doit couvrir au moins jusqu'à la fermeture du vendredi suivant. Une
+  liste qui expire un mercredi refuse donc les entrées dès le lundi qui précède.
+- **Avec `max_holding_days` = 10**, la borne retenue est la plus petite des deux : avec la fermeture du week-end
+  active, c'est au plus le vendredi suivant. Si la détention le week-end est permise, les entrées sont refusées
+  pendant les 240 dernières heures de la liste. Le propriétaire signe alors la version suivante au moins
+  `max_holding_days` jours calendaires avant `valid_until`. Le runbook `docs/runbook/calendrier.md` le dira.
+- **Détention le week-end permise sans `max_holding_days`** : `required_coverage_hours` est inconnu, et **toute
+  entrée est refusée**, quel que soit l'horizon. La seule façon d'en sortir est de fixer `max_holding_days` dans le
+  mandat signé.
+
+**Questions tranchées par l'adoption.** Sans détention le week-end et sans `max_holding_days`, la couverture exigée
+va jusqu'à la prochaine fermeture forcée du week-end, la détention réellement possible ; l'hypothèse d'une borne de
+24 heures est écartée. Détention le week-end permise et sans `max_holding_days`, toute entrée est refusée.
+
+**Ordre de travail.** Chantier 5 : `COVERAGE_INSUFFICIENT` dans le producteur, tests d'abord, puis le runbook.
+Chantier 1 : lecture par `control.risk`, horizon compris, tests d'abord (protection financière). Aucune migration,
+aucune dépendance nouvelle, aucun contrat figé changé, aucun type ajouté dans `core/contracts`.
+
 ## Critères de réalisation, preuves attendues
 
 1. **Contrats.** Tests de contrat de `ScheduledRelease`, `ScheduledReleaseList` et `CalendarVerification`. Montée de
