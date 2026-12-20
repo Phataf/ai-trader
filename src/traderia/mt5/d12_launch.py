@@ -127,6 +127,16 @@ SCOPE: Final = (
 )
 """Ce que le rapport apporte, et ce qu'il n'apporte pas (relecture du chantier 6, D12-2 et D12-3)."""
 
+NOTES: Final = (
+    "état du terminal et du compte vérifié à l'ouverture seulement : ils ne sont pas relus pendant les lectures de "
+    "marché",
+    "lire result avant data_origin : un refus survenu après le chargement du paquet porte une provenance sans "
+    "aucune donnée lue",
+    "écart d'horloge toujours présenté avec sa fenêtre (window_ms) : l'heure UTC retenue est celle d'après l'appel",
+)
+"""Trois phrases fixes, de même nature que ``SCOPE``, dans tout rapport (relecture du code par le chantier 6, R2, R4
+et R6) : rien ne vient de MT5, rien n'est calculé."""
+
 type Report = dict[str, object]
 _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 _MILLISECOND: Final = timedelta(milliseconds=1)
@@ -463,7 +473,7 @@ def _package_version(module: object) -> str | None:
 
 
 def _read(accounts: Path, compliance: Path) -> tuple[int, Report]:
-    base: Report = {"data_origin": None, "account": "compte de démo A", "scope": SCOPE}
+    base: Report = {"data_origin": None, "account": "compte de démo A", "scope": SCOPE, "notes": list(NOTES)}
     gate: Gate | None = None
     observation: D12Observation | None = None
     try:
