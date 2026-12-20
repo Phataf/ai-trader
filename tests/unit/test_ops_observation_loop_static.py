@@ -155,7 +155,11 @@ def test_the_loop_names_neither_metatrader5_nor_python_nor_uv() -> None:
     script = _without_shared_block(LOOP_MODULE)
     code = "\n".join(line for line in script.splitlines() if not line.lstrip().startswith("#"))
     assert not re.search(r"\buv\b", code)
-    # « python » n'apparaît que comme image de processus à reconnaître, jamais comme commande lancée
+    # « python » n'apparaît que comme image de processus à reconnaître, jamais comme commande lancée ; seul le motif
+    # nommé de D11 et de C34, littéral exact entre apostrophes, est retiré avant le décompte (jamais la ligne entière)
+    motive = "'AUTRE_PROCESSUS_PYTHON'"
+    assert motive in code  # le retrait ne couvre jamais rien en silence
+    code = code.replace(motive, "")
     python_lines = [line.strip() for line in code.splitlines() if "python" in line.lower()]
     assert python_lines == ["if (-not ($nom -like 'python*.exe' -or $nom -like 'pythonw*.exe')) { continue }"]
 
