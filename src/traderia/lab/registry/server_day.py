@@ -28,7 +28,9 @@ from .errors import LabRegistryError
 
 DEFAULT_ID: Final = "utc-midnight"
 SERVER_DAY_ENGINE_VERSION: Final = "1.1.0"
-"""Version écrite dans tout résultat d'un autre jour que le défaut, et seulement là."""
+"""Version écrite dans tout résultat d'un autre jour que le défaut, et seulement là, avant ``1.3.0``."""
+TICK_RULES_ENGINE_VERSION: Final = "1.3.0"
+"""Ordres limite et objectifs exécutés un pas de cotation au-delà de leur prix, quel que soit le jour du serveur."""
 _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 _DAY: Final = timedelta(days=1)
 _TICK: Final = timedelta(microseconds=1)
@@ -176,12 +178,14 @@ def registered_server_day(cost_assumptions: str) -> str:
 
 def result_server_day(result: ExperimentResult) -> str:
     """Jour écrit dans un résultat (``ServerDay.label``). Un résultat sans jour est au défaut, sauf s'il porte la
-    version du moteur réservée aux autres jours ; toute incohérence est refusée."""
-    reserved = result.metrics.get("engine_version") == SERVER_DAY_ENGINE_VERSION
+    version du moteur réservée aux autres jours ; toute incohérence est refusée. ``1.3.0`` vaut pour tous les jours :
+    là, seul ``server_day`` en nomme un autre que le défaut."""
+    version = result.metrics.get("engine_version")
+    reserved = version == SERVER_DAY_ENGINE_VERSION
     if "server_day" not in result.metrics and not reserved:
         return DEFAULT_ID
     written = result.metrics.get("server_day")
-    if reserved and isinstance(written, Mapping):
+    if (reserved or version == TICK_RULES_ENGINE_VERSION) and isinstance(written, Mapping):
         label = f"{written.get('server_day_id')}@{written.get('version')}:{written.get('sha256')}"
         if re.fullmatch(_LABEL, label) and not label.startswith(f"{DEFAULT_ID}@"):
             return label

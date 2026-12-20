@@ -153,7 +153,9 @@ def test_t5_a_spec_built_with_the_close_anchored_components_is_refused(component
 def test_t6_the_backtest_quote_is_the_last_closed_bar_plus_the_scenario_spread() -> None:
     bars = simulated(5, 300)
     params = fx_parameters("sim-test")
-    engine = BacktestEngine(build_series(bars, ("H1",)), {SIM_SYMBOL: params}, execution_timeframe="M15")
+    engine = BacktestEngine(
+        build_series(bars, ("H1",)), {SIM_SYMBOL: params}, execution_timeframe="M15", target_rule="ONE_TICK_THROUGH"
+    )
     quotes = engine.quotes(REALISTIC)
     point = params.point.value
     for index in (40, 41, 150):
@@ -175,7 +177,9 @@ def test_t6_backtest_intents_are_anchored_on_the_quote_of_their_decision() -> No
     spec = specification(TREND_BREAKOUT, timeframe="M15", lookback=10, trend_lookback=3)
     strategy = build_strategy(spec, BACKTEST_CONTEXT)
     series = build_series(bars, strategy.timeframes)
-    quotes = BacktestEngine(series, {SIM_SYMBOL: params}, execution_timeframe="M15").quotes(REALISTIC)
+    quotes = BacktestEngine(
+        series, {SIM_SYMBOL: params}, execution_timeframe="M15", target_rule="ONE_TICK_THROUGH"
+    ).quotes(REALISTIC)
     found = 0
     for b in bars:
         now = close_time(b)

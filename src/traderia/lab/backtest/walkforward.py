@@ -91,6 +91,7 @@ from .runner import (
     run_config,
     server_day_measured,
     server_day_record,
+    target_rule_for,
 )
 from .strategy import StrategyFactory
 from .witnesses import RandomWitness
@@ -245,7 +246,12 @@ class _WindowEvaluator:
         observations: list[PositionObservation] = []
         for arm, factory in self.arms():
             series = build_series(bars, factory(seed).timeframes, backtest.server_day)
-            engine = BacktestEngine(series, backtest.instruments, execution_timeframe=backtest.execution_timeframe)
+            engine = BacktestEngine(
+                series,
+                backtest.instruments,
+                execution_timeframe=backtest.execution_timeframe,
+                target_rule=target_rule_for(backtest.spec.registered_at),
+            )
             for scenario in self.scenarios:
                 outcome = engine.run(
                     factory(seed),
@@ -270,7 +276,12 @@ class _WindowEvaluator:
         backtest = self.request.backtest
         realistic = next(item for item in self.scenarios if item.name == "REALISTIC")
         series = build_series(bars, factory(self.witness_seeds[0]).timeframes, backtest.server_day)
-        engine = BacktestEngine(series, backtest.instruments, execution_timeframe=backtest.execution_timeframe)
+        engine = BacktestEngine(
+            series,
+            backtest.instruments,
+            execution_timeframe=backtest.execution_timeframe,
+            target_rule=target_rule_for(backtest.spec.registered_at),
+        )
         observations: list[PositionObservation] = []
         digests: list[str] = []
         for index, seed in enumerate(self.witness_seeds):
