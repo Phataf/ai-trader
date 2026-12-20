@@ -162,5 +162,6 @@ pourquoi toute modification du lanceur change son empreinte et refuse le démarr
 ## Ce qui reste ouvert
 
 - H-OBS-1 n'est pas vérifiée (`xm-facts.md`) : sans constat, la boucle refuse de démarrer.
-- D12 refusera une lecture HISTO-XM en cours après la fusion de sa propre PR (corrections avant lancement, suite).
+- Deux démarrages à la même seconde ne sont pas exclus par la table des processus : un verrou exclusif nommé viendra
+  dans une PR séparée. D'ici là, une seule lecture MT5 par session de poste.
 - Extension aux comptes B et C : chantier 5, après la fusion de la boucle.
