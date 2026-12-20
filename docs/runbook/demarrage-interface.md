@@ -295,6 +295,11 @@ Règles de lecture et limites connues :
   hors format a son propre motif, « issue non conforme ». Pendant la publication, une ligne d'empreinte pas encore
   écrite ne refuse rien, mais une empreinte différente refuse le passage ; un fichier d'empreintes configuré mais
   absent ou illisible refuse tous les passages, celui en publication compris.
+- **Fichier d'empreintes fautif** : une faute de frappe dans ce fichier (ligne mal formée, nom en double, fichier
+  déplacé) refuse tous les passages. La dernière observation prouvée disparaît alors de l'écran et l'alerte
+  d'interruption s'allume. Marche à suivre : corriger le fichier d'empreintes, sans toucher au dossier des passages.
+  Rien n'est perdu, puisque l'API ne lit que les fichiers et n'écrit rien. L'écran revient à la lecture suivante, au
+  plus tard au prochain rafraîchissement de la page.
 - Une exception du lanceur à son tout début n'écrit ni rapport ni issue : rien n'apparaît, et le bloc passe « en
   retard » au terme du délai.
 - **Risques résiduels** : un fichier peut être remplacé entre le listage du dossier et sa lecture, et un lien dur n'est
