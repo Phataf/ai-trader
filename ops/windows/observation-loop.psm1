@@ -596,10 +596,15 @@ function Get-LauncherFingerprint([string]$chemin) {
     # SHA-256 par .NET, sans Get-FileHash : sous 5.1, cette fonction de script vient du module Utility chargé à la
     # demande, introuvable quand un dossier de modules de PowerShell 7 précède celui de Windows dans PSModulePath.
     # Lecture en flux, hachée sans être conservée : la seule lecture complète d'un fichier reste celle des JSON bornés.
+    # Absent, verrouillé ou retiré entre-temps : aucune empreinte, donc le refus nommé EMPREINTE_LANCEUR.
     if (-not [IO.File]::Exists($chemin)) { return $null }
     $algorithme = [Security.Cryptography.SHA256]::Create()
     try {
-        $flux = [IO.File]::OpenRead($chemin)
+        try {
+            $flux = [IO.File]::OpenRead($chemin)
+        } catch [IO.IOException], [UnauthorizedAccessException] {
+            return $null
+        }
         try {
             return [BitConverter]::ToString($algorithme.ComputeHash($flux)).Replace('-', '').ToLowerInvariant()
         } finally {
