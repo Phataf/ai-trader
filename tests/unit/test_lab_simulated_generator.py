@@ -12,11 +12,14 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
+from traderia.core.contracts.lab import GeneratorSpec
 from traderia.core.ports import FixedClock
 from traderia.lab.data import DatasetCatalog
 from traderia.lab.data.simulated import (
     SimulationParameters,
+    SpreadModel,
     VolatilityRegime,
     generate_bars,
     generate_simulated,
@@ -119,3 +122,123 @@ def test_the_generator_version_is_1_1_0(tmp_path: Path) -> None:
     )
     assert descriptor.generator is not None and descriptor.generator.generator_version == "1.1.0"
     assert descriptor.adapter_version == "1.1.0"
+
+
+# --- C2 : modèle de spread -----------------------------------------------------------------------------------------
+
+# ``GeneratorSpec.parameters`` du cas « m15-calm-and-trend », pris sur ``main`` 730dad9 avant tout changement.
+MAIN_PARAMETERS = {
+    "bars": 3000,
+    "digits": 5,
+    "initial_price": "1.10000",
+    "regimes": [
+        {"annual_drift": 0.0, "annual_volatility": 0.06, "label": "calm", "mean_duration_bars": 400},
+        {"annual_drift": 0.8, "annual_volatility": 0.12, "label": "trend", "mean_duration_bars": 300},
+    ],
+    "spread_points": 12,
+    "start": "2025-01-06T00:00:00Z",
+    "symbol": "SIMFX",
+    "tick_volume": 60,
+    "timeframe": "M15",
+    "weekend_closure": True,
+}
+SPREAD = SpreadModel(
+    base_points=8, jitter_points=6, spike_low_points=25, spike_high_points=60, spike_probability=0.01, min_points=1
+)
+
+
+def with_spread_model(params: SimulationParameters, model: SpreadModel = SPREAD) -> SimulationParameters:
+    return params.model_copy(update={"spread_points": None, "spread_model": model})
+
+
+def spec_of(tmp_path: Path, params: SimulationParameters, seed: int) -> GeneratorSpec:
+    descriptor, _ = generate_simulated(
+        DatasetCatalog(tmp_path / "catalog"),
+        SimulationParameters.model_validate(params.model_dump()),
+        seed=seed,
+        dataset_id="sim-generator-spec",
+        version="1.0.0",
+        title="Barres simulées",
+        clock=FixedClock(datetime(2026, 12, 20, 12, tzinfo=UTC)),
+    )
+    assert descriptor.generator is not None
+    return descriptor.generator
+
+
+def test_the_spec_of_existing_parameters_is_unchanged(tmp_path: Path) -> None:
+    """Sans les nouveaux champs, ``GeneratorSpec.parameters`` est celui de ``main``, clé pour clé."""
+    params, seed, _, _ = REFERENCE_CASES["m15-calm-and-trend"]
+    assert spec_of(tmp_path, params, seed).parameters == MAIN_PARAMETERS
+
+
+@pytest.mark.parametrize("spread", [False, True], ids=["existing", "spread-model"])
+def test_the_spec_round_trips_to_the_same_parameters(tmp_path: Path, spread: bool) -> None:
+    """La régénération à l'import repose sur cette égalité : une clé absente redonne le défaut, donc les mêmes
+    barres."""
+    params, seed, _, _ = REFERENCE_CASES["m15-calm-and-trend"]
+    params = with_spread_model(params) if spread else params
+    back = SimulationParameters.model_validate(spec_of(tmp_path, params, seed).parameters)
+    assert back == params
+    assert generate_bars(back, seed=seed) == generate_bars(params, seed=seed)
+
+
+def test_a_new_field_appears_in_the_spec_only_when_it_departs_from_its_default(tmp_path: Path) -> None:
+    params, seed, _, _ = REFERENCE_CASES["m15-calm-and-trend"]
+    assert "spread_model" in spec_of(tmp_path / "set", with_spread_model(params), seed).parameters
+    explicit = SimulationParameters.model_validate({**params.model_dump(), "spread_model": None})
+    assert "spread_model" not in spec_of(tmp_path / "default", explicit, seed).parameters
+
+
+def test_the_spread_model_draws_in_its_own_stream() -> None:
+    """Le spread tire dans un flux dérivé de la graine, jamais dans celui des prix et des régimes : mêmes prix,
+    même graine, avec ou sans modèle de spread ; et le tirage est déterministe."""
+    params, seed, _, _ = REFERENCE_CASES["m15-calm-and-trend"]
+    flat = generate_bars(params, seed=seed)
+    modelled = generate_bars(with_spread_model(params), seed=seed)
+    assert [(b.open, b.high, b.low, b.close) for b in modelled] == [(b.open, b.high, b.low, b.close) for b in flat]
+    assert modelled == generate_bars(with_spread_model(params), seed=seed)
+    assert [b.spread_points for b in modelled] != [
+        b.spread_points for b in generate_bars(with_spread_model(params), seed=seed + 1)
+    ]
+
+
+def test_the_spread_model_is_never_zero_and_spikes_at_its_rate() -> None:
+    """Hors pointe, base + 0..jitter ; en pointe, spike_low..spike_high ; jamais sous min_points."""
+    params, seed, _, _ = REFERENCE_CASES["m15-calm-and-trend"]
+    long = with_spread_model(params.model_copy(update={"bars": 20_000}))
+    spreads = [b.spread_points for b in generate_bars(long, seed=seed)]
+    assert min(spreads) >= 1
+    spikes = [s for s in spreads if s >= 25]
+    assert all(8 <= s <= 14 for s in spreads if s < 25)
+    assert all(25 <= s <= 60 for s in spikes)
+    assert 120 <= len(spikes) <= 280  # 20 000 barres à 1 % : environ 200
+    floor = SpreadModel(
+        base_points=0, jitter_points=0, spike_low_points=1, spike_high_points=1, spike_probability=0.0, min_points=1
+    )
+    assert {b.spread_points for b in generate_bars(with_spread_model(params, floor), seed=seed)} == {1}
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"spread_model": SPREAD}, id="both-spread-sources"),
+        pytest.param({"spread_points": None}, id="no-spread-source"),
+    ],
+)
+def test_spread_points_and_the_spread_model_are_exclusive(changes: dict[str, object]) -> None:
+    params, _, _, _ = REFERENCE_CASES["m15-calm-and-trend"]
+    with pytest.raises(ValidationError, match="spread"):
+        SimulationParameters.model_validate({**params.model_dump(), **changes})
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"min_points": 0}, id="zero-floor"),
+        pytest.param({"spike_low_points": 61}, id="spike-bounds-reversed"),
+        pytest.param({"spike_probability": 1.5}, id="probability-above-one"),
+    ],
+)
+def test_a_spread_model_is_validated(changes: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        SpreadModel.model_validate({**SPREAD.model_dump(), **changes})
