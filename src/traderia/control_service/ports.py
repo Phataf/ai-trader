@@ -92,11 +92,18 @@ class ControlFacts:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class RegisterFacts:
-    """Ce que demande la mise à jour du registre, sans aucune intention."""
+    """Ce que demande la mise à jour du registre, sans aucune intention.
 
-    mandate: Mandate | None  # en vigueur sur le compte
+    ``mandate`` est le **dernier mandat signé** du compte ayant pris effet, **même expiré**
+    (``traderia.control_service.mandate_facts.register_mandate``) : les positions ouvertes restent comptées contre lui
+    après son échéance (décision MANDAT-EXPIRÉ). ``mandate_expired`` le signale. Ce n'est jamais le mandat du
+    jugement : ``ControlFacts.mandate`` ne porte que le mandat en vigueur, et une entrée sous un mandat expiré reste
+    refusée. ``None`` : aucun mandat n'a encore pris effet, ou la lecture a échoué."""
+
+    mandate: Mandate | None  # dernier signé, même expiré
     command_owners: Mapping[UUID, str] | None
     measures: Mapping[str, SymbolMeasures] | None
+    mandate_expired: bool  # obligatoire : un adaptateur qui l'oublie échoue, jamais « non expiré »
 
 
 class BrokerFactsPort(Protocol):
