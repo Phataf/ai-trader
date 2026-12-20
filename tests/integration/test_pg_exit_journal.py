@@ -30,11 +30,11 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
-from traderia.control.exit_store_pg import PgExitDutyStore
 
 from tests.exit_store_contract import ExitStoreContract, journal, opened
 from tests.pg_support import PgTestDatabase
 from traderia.control.exit_book import ExitBook, ExitDutyStore, ExitStoreError, ReasonAdded
+from traderia.control.exit_store_pg import PgExitDutyStore
 from traderia.core.contracts.enums import ManagementReason
 from traderia.core.provenance import EnvironmentKind
 from traderia.storage.db import migrate
