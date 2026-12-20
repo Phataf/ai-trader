@@ -6,7 +6,8 @@
   quatre niveaux) et H-XM-PYTHON-API-KEY vérifiée sur A connecté, dans une nouvelle section de constats de
   `docs/runbook/xm-facts.md`, avec l'avertissement « outdated server build » consigné sans conclusion ; ADR 0048
   acceptée et ajoutée à l'index ; décision MANDAT-EXPIRÉ pas encore appliquée à son point d'usage ; droits de
-  `tia_ui` au niveau du schéma `public` et de la base à vérifier. Aucun code, aucun test, aucune migration.
+  `tia_ui` au niveau du schéma `public` et de la base à vérifier ; décisions du propriétaire du 19/12 (18:22,
+  reposté à 20:08) consignées dans `docs/PROGRESS.md`. Aucun code, aucun test, aucune migration.
 
 ## [Non publié] — 2026-12-19, continuité à `89a0d04`
 
