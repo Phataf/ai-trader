@@ -92,6 +92,8 @@ _INTERRUPTED_REFUSALS: Final = frozenset(
         ObservationRefusal.REPORT_UNKNOWN_KEY,
         ObservationRefusal.REPORT_WRONG_ACCOUNT,
         ObservationRefusal.REPORT_WRONG_ORIGIN,
+        ObservationRefusal.REPORT_LEVELS_INCONSISTENT,
+        ObservationRefusal.REPORT_TOO_LARGE,
         ObservationRefusal.CHECKSUMS_UNREADABLE,
         ObservationRefusal.CHECKSUMS_DUPLICATE_NAME,
         ObservationRefusal.CHECKSUM_MISSING,
@@ -353,7 +355,8 @@ def _status(read: _Pass, expected: _Expected, now: datetime) -> ObservationPassS
         return _interrupted(read, issue, expected, now)
     if isinstance(issue, _LauncherRefused):
         if not read.has_report:
-            return ObservationPassStatus.NOT_LAUNCHED
+            read.checksums = _checksums(read.findings, expected, _present_files(read))
+            return ObservationPassStatus.REFUSED if read.findings.refusals else ObservationPassStatus.NOT_LAUNCHED
         read.findings.add(ObservationRefusal.ISSUE_NOT_FINISHED)  # le lanceur n'écrit aucun rapport quand il refuse
         return ObservationPassStatus.REFUSED
     if not read.has_report:  # issue illisible, seule
