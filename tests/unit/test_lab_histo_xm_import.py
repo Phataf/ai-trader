@@ -188,3 +188,26 @@ def test_closure_bars_are_reported_never_removed(tmp_path: Path) -> None:
     descriptor, report = import_sample(DatasetCatalog(tmp_path / "catalog"), directory)
     assert descriptor.row_count == len(lines)
     assert "OUT_OF_SESSION" in {f.check for f in report.findings}
+
+
+@pytest.mark.parametrize(
+    ("account_ref", "price_source"),
+    [
+        ("sim-histo", "sim-histo"),
+        ("sim-histo", "xm-demo-bid"),  # étiquettes du compte de démo A
+        ("xm-demo-a", "sim-histo"),
+    ],
+)
+def test_an_xm_demo_manifest_with_simulated_labels_is_refused(
+    tmp_path: Path, account_ref: str, price_source: str
+) -> None:
+    directory = write_histo(
+        tmp_path / "histo",
+        server_lines(MONDAY, 8),
+        data_origin="XM_DEMO",
+        account_ref=account_ref,
+        price_source=price_source,
+    )
+    with pytest.raises(LabDataError, match="xm-demo"):
+        import_sample(DatasetCatalog(tmp_path / "catalog"), directory)
+    assert not (tmp_path / "catalog" / "histo-test-m15").exists()
