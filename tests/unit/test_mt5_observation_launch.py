@@ -294,7 +294,12 @@ def test_the_reading_writes_no_file(launch: Launch, tmp_path: Path, monkeypatch:
     assert sorted(tmp_path.rglob("*")) == before
 
 
-MANUAL_LAUNCHERS = frozenset({"ops/windows/observation-launch.ps1"})  # D11 : lancé à la main par le propriétaire
+MANUAL_LAUNCHERS = frozenset(
+    {
+        "ops/windows/observation-launch.ps1",  # D11 : lancé à la main par le propriétaire
+        "ops/windows/d12-launch.ps1",  # D12 : lecture unique, lancée à la main par le propriétaire
+    }
+)
 SCHEDULERS = ("Register-ScheduledTask", "schtasks", "New-Service", "sc.exe", "nssm", "Start-Job")
 
 
