@@ -755,6 +755,35 @@ def test_names_out_of_the_exact_pattern_are_counted_never_opened(folder: Folder,
     assert not {p.name for p in opened} & set(strays)
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "obs-a-12345678T000000Z.json",
+        "obs-a-20261320T000000Z.json",
+        "obs-a-20261220T250000Z.issue.json",
+        "obs-a-20261232T000000Z.json",
+    ],
+)
+def test_name_with_an_invalid_timestamp_is_counted_never_opened_nor_shown(
+    folder: Folder, opened: list[Path], name: str
+) -> None:
+    """Le motif laisse passer quatorze chiffres quelconques : seul un horodatage valide fait un passage, et seul un
+    passage montre son nom, sans masque."""
+    folder.proven(T0)
+    stray = folder.root / name
+    stray.write_bytes(_bytes(observed()))
+    opened.clear()  # seules comptent les ouvertures du lecteur
+    response = respond(folder.reader(), _ended(T0))
+    assert response.series is not None
+    assert [p.started_at for p in response.series.history] == [T0]
+    assert response.series.files_out_of_pattern == 1
+    assert _admitted(folder, T0) <= set(opened)
+    assert stray not in opened
+    text = response.model_dump_json()
+    assert name not in text
+    assert "12345678" not in text
+
+
 def test_launcher_error_output_is_ignored_unread_and_uncounted(folder: Folder, opened: list[Path]) -> None:
     """Sortie d'erreur du lanceur (``<passage>.stderr.txt``) : ni lue, ni comptée hors motif."""
     folder.proven(T0)
