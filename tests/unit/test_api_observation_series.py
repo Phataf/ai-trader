@@ -8,10 +8,11 @@ sans base, sans MetaTrader5. Ce que les tests prouvent (liste attendue du chanti
   la seconde, pour une issue qui le porte, est refusé (C11) ; une heure de fin qui recule n'est jamais « observé »
   (C13) ;
 - **issue seule** : « refusé » ou « interrompu » est une tentative non prouvée, sans refus de nommage ; « terminé »
-  sans rapport est une anomalie (C31) ; un rapport sans issue reste « preuve absente » (C9) ;
+  sans rapport est une anomalie (C31) ; un rapport sans issue reste « preuve absente » (C9) au-delà du délai de
+  publication ;
 - **dernière observation prouvée** et **dernière tentative** séparées ; une tentative non prouvée en dernier dit
   « interrompue », sans déduire de reprise, et l'observation prouvée antérieure reste affichée avec son âge (C30) ;
-- **fraîcheur** contre la période du réglage : au-delà de deux périodes plus 180 s, « en retard », sans cause devinée ;
+- **fraîcheur** contre la période du réglage : au-delà de deux périodes plus 240 s, « en retard », sans cause devinée ;
 - **lecture bornée** : ``en-cours`` jamais lu (C10), tout autre nom compté et jamais ouvert (C12), au plus 20 passages ;
 - **réglage local** : liste fermée ; aucune clé ne lève la règle D11 pour l'API, et l'API n'ouvre aucun autre fichier
   que ceux du motif et les empreintes (C28) ;
@@ -50,8 +51,9 @@ from traderia.api.observation_report import (
 from traderia.api.observation_series import (
     DEFAULT_PERIOD_MINUTES,
     IN_PROGRESS_DIR,
-    MAX_PASS_SECONDS,
     MAX_PASSES,
+    OBSERVATION_PASS_BOUND_SECONDS,
+    PUBLICATION_GRACE_SECONDS,
     ObservationSeriesReader,
     ObservationSeriesSettings,
     load_observation_config,
@@ -290,7 +292,7 @@ def test_absent_config_is_not_deployed(tmp_path: Path) -> None:
 
 
 def test_reading_bounds_are_pinned() -> None:
-    assert (MAX_PASSES, MAX_PASS_SECONDS, observation_series.MAX_DIR_ENTRIES) == (20, 180, 5000)
+    assert (MAX_PASSES, OBSERVATION_PASS_BOUND_SECONDS, observation_series.MAX_DIR_ENTRIES) == (20, 240, 5000)
 
 
 def test_series_config_has_a_thirty_minute_default_period(tmp_path: Path) -> None:
@@ -416,9 +418,9 @@ def test_single_proven_pass_is_both_latest_proven_and_latest_attempt(folder: Fol
 
 
 def test_report_without_issue_is_absent_proof_never_observed(folder: Folder) -> None:
-    """C9."""
+    """C9, au-delà du délai de publication compté depuis le début du passage (son nom)."""
     folder.put(T0, observed(), None)
-    view = series(folder.reader(), _ended(T0))
+    view = series(folder.reader(), T0 + timedelta(seconds=PUBLICATION_GRACE_SECONDS + 1))
     latest = view.latest_attempt
     assert latest is not None
     assert latest.status is ObservationPassStatus.PROOF_ABSENT
@@ -472,8 +474,9 @@ def test_partial_report_after_an_interruption_stays_interrupted(
     [
         (observed(account="compte de démo B"), ObservationRefusal.REPORT_WRONG_ACCOUNT),
         (observed(data_origin="EXTERNAL_HISTORICAL"), ObservationRefusal.REPORT_WRONG_ORIGIN),
+        (observed(data_origin="XM_REAL"), ObservationRefusal.REPORT_WRONG_ORIGIN),
     ],
-    ids=["autre-compte", "provenance-non-admise"],
+    ids=["autre-compte", "provenance-non-admise", "provenance-reelle"],
 )
 def test_interrupted_pass_with_a_wrong_account_or_origin_is_refused(
     folder: Folder, report: dict[str, Any], reason: ObservationRefusal
@@ -632,8 +635,8 @@ def test_end_time_in_the_future_is_refused_per_pass(folder: Folder) -> None:
 
 @pytest.mark.parametrize(
     "issue",
-    [b'{"issue": "termin', b'{"issue": "inconnu", "code_sortie": 0}\n', b""],
-    ids=["tronquee", "valeur-inconnue", "vide"],
+    [b'{"issue": "termin', b"\xff\xfe", b""],
+    ids=["tronquee", "octets", "vide"],
 )
 def test_unreadable_issue_with_a_report_is_absent_proof_never_observed(folder: Folder, issue: bytes) -> None:
     """Règle 7, avec rapport : « preuve absente », comme le lecteur D11."""
@@ -648,8 +651,8 @@ def test_unreadable_issue_with_a_report_is_absent_proof_never_observed(folder: F
 
 @pytest.mark.parametrize(
     "issue",
-    [b'{"issue": "termin', b'{"issue": "inconnu", "code_sortie": 0}\n', b""],
-    ids=["tronquee", "valeur-inconnue", "vide"],
+    [b'{"issue": "termin', b"\xff\xfe", b""],
+    ids=["tronquee", "octets", "vide"],
 )
 def test_unreadable_issue_alone_is_refused(folder: Folder, issue: bytes) -> None:
     """Règle 7, sans rapport : refus, jamais une tentative du lanceur ni une observation."""
@@ -782,7 +785,7 @@ def test_attempts_without_any_proven_observation(folder: Folder) -> None:
 @pytest.mark.parametrize("period_minutes", [15, 30, 240])
 def test_late_after_two_periods_and_one_pass_duration(folder: Folder, period_minutes: int) -> None:
     folder.proven(T0)
-    limit = 2 * period_minutes * 60 + MAX_PASS_SECONDS
+    limit = 2 * period_minutes * 60 + OBSERVATION_PASS_BOUND_SECONDS
     reader = folder.reader(period_minutes=period_minutes)
     on_time = series(reader, _ended(T0) + timedelta(seconds=limit))
     assert on_time.freshness is ObservationFreshness.FRESH
