@@ -413,7 +413,10 @@ def test_every_intent_has_its_stop_and_target_and_positions_never_stack(definiti
         assert (intent.mode, intent.data_origin) == (TradingMode.DEMO, DataOrigin.SIMULATED)
     strategy = library_factory(spec)(0)
     outcome = BacktestEngine(
-        build_series(bars, strategy.timeframes), {SIM_SYMBOL: fx_parameters("sim-test")}, execution_timeframe="M15"
+        build_series(bars, strategy.timeframes),
+        {SIM_SYMBOL: fx_parameters("sim-test")},
+        execution_timeframe="M15",
+        target_rule="ONE_TICK_THROUGH",
     ).run(strategy, scenario=REALISTIC, sizing=SizingPolicy(initial_capital=D(1000)))
     trades = sorted(outcome.trades, key=lambda t: t.opened_at)
     assert trades and all(a.closed_at <= b.opened_at for a, b in pairwise(trades))
@@ -447,9 +450,9 @@ def test_the_same_bars_give_the_same_intents_outside_the_engine(definition: Stra
     bars = simulated(5, 600)
     strategy = build_strategy(spec, BACKTEST_CONTEXT)
     series = build_series(bars, strategy.timeframes)
-    quotes = BacktestEngine(series, {SIM_SYMBOL: fx_parameters("sim-test")}, execution_timeframe="M15").quotes(
-        REALISTIC
-    )
+    quotes = BacktestEngine(
+        series, {SIM_SYMBOL: fx_parameters("sim-test")}, execution_timeframe="M15", target_rule="ONE_TICK_THROUGH"
+    ).quotes(REALISTIC)
     runs = []
     for precision in (34, 6):
         with localcontext(Context(prec=precision)):

@@ -176,6 +176,7 @@ def test_a_trapped_future_changes_no_earlier_decision() -> None:
             build_series(bars, ("D1",), CHANGING),
             {"TEST": parameters()},
             execution_timeframe="H1",
+            target_rule="TOUCH",
         )
         outcome = engine.run(Spy(1, trend), scenario=REALISTIC, sizing=SizingPolicy())
         limit = rising[cut].open_time_utc
@@ -213,7 +214,7 @@ def test_a_25_hour_day_is_not_reported_as_a_data_gap() -> None:
     (false_gap,) = series["TEST", "D1"].gaps()
     assert (false_gap.resumes - false_gap.after, false_gap.missing_bars) == (H1, 0)
     trend = BreakoutParameters(timeframe="H1", lookback=3, trend_timeframe="D1", trend_lookback=2)
-    engine = BacktestEngine(series, {"TEST": parameters()}, execution_timeframe="H1")
+    engine = BacktestEngine(series, {"TEST": parameters()}, execution_timeframe="H1", target_rule="TOUCH")
     assert engine.run(BreakoutWitness(1, trend), scenario=REALISTIC, sizing=SizingPolicy()).gaps == ()
 
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -37,6 +37,7 @@ from traderia.lab.backtest import (
     RunOutcome,
     ScenarioCosts,
     SizingPolicy,
+    TargetRule,
     summarize,
     trade_count,
 )
@@ -63,10 +64,14 @@ def run(
     scenario: ScenarioCosts = REALISTIC,
     instrument: InstrumentParameters | None = None,
     sizing: SizingPolicy | None = None,
+    target_rule: TargetRule = "TOUCH",  # moteur 1.0.0 : ses tests restent ceux d'avant
     **options: Any,
 ) -> RunOutcome:
     engine = BacktestEngine(
-        series_of(bars), {"TEST": instrument or parameters()}, execution_timeframe=bars[0].timeframe
+        series_of(bars),
+        {"TEST": instrument or parameters()},
+        execution_timeframe=bars[0].timeframe,
+        target_rule=target_rule,
     )
     return engine.run(Scripted(script), scenario=scenario, sizing=sizing or SizingPolicy(), **options)
 
@@ -258,6 +263,65 @@ def test_a_pending_fill_can_be_stopped_in_its_bar_but_never_reach_its_target_the
     assert [(t.exit_reason, t.closed_at) for t in held.trades] == [("TARGET", at(4))]
     stopped = run(rows(FLAT, FLAT, stop_bar, after), {at(2): once(limit)})
     assert [(t.exit_reason, t.closed_at) for t in stopped.trades] == [("STOP", at(3))]
+
+
+def reached(side: Side, level: str, spread: int = 0) -> tuple[str, str, str, str, int]:
+    """Barre dont l'extrême favorable au gain est ``level``, en cours acheteur."""
+    high, low = (level, "99.90") if side is Side.BUY else ("100.10", level)
+    return ("100.00", high, low, "100.00", spread)
+
+
+@pytest.mark.parametrize(
+    ("side", "target", "touched", "through", "spread"),
+    [
+        (Side.BUY, "101.00", "101.00", "101.01", 0),
+        (Side.BUY, "101.00", "101.00", "101.01", 5),  # un achat se ferme au cours acheteur : le spread n'y compte pas
+        (Side.SELL, "99.00", "99.00", "98.99", 0),
+        (Side.SELL, "99.00", "98.95", "98.94", 5),  # une vente se ferme au cours vendeur
+    ],
+)
+def test_a_touched_target_is_not_filled_one_tick_through_is(
+    side: Side, target: str, touched: str, through: str, spread: int
+) -> None:
+    intent = entry(at(2), side, "98.00" if side is Side.BUY else "102.00", target=target)
+
+    def exits(level: str, rule: TargetRule) -> list[tuple[str, Decimal]]:
+        bars = rows(FLAT, FLAT, FLAT, reached(side, level, spread), FLAT)
+        return [(t.exit_reason, t.exit_price) for t in run(bars, {at(2): once(intent)}, target_rule=rule).trades]
+
+    won = [("TARGET", D(target))]  # au prix demandé, sans amélioration
+    assert exits(touched, "TOUCH") == won
+    assert [reason for reason, _ in exits(touched, "ONE_TICK_THROUGH")] == ["END_OF_DATA"]
+    assert exits(through, "ONE_TICK_THROUGH") == exits(through, "TOUCH") == won
+
+
+def test_the_target_tick_is_the_instrument_tick_not_its_point() -> None:
+    intent = entry(at(2), Side.BUY, "98.00", target="101.00")
+    coarse = parameters(tick_size="0.05", tick_value="0.05")
+    for level, reason in (("101.04", "END_OF_DATA"), ("101.05", "TARGET")):
+        bars = rows(FLAT, FLAT, FLAT, reached(Side.BUY, level), FLAT)
+        (trade,) = run(bars, {at(2): once(intent)}, instrument=coarse, target_rule="ONE_TICK_THROUGH").trades
+        assert trade.exit_reason == reason
+
+
+def test_a_missed_target_leaves_the_position_to_its_stop() -> None:
+    """Ce que la règle change vraiment : le gain compté au simple contact peut devenir une perte."""
+    intent = entry(at(2), Side.BUY, "99.00", target="101.00")
+    bars = rows(FLAT, FLAT, FLAT, reached(Side.BUY, "101.00"), ("100.00", "100.10", "98.90", "99.00", 0), FLAT)
+    found = [run(bars, {at(2): once(intent)}, target_rule=r).trades[0] for r in ("TOUCH", "ONE_TICK_THROUGH")]
+    assert [(t.exit_reason, t.net_pnl > 0) for t in found] == [("TARGET", True), ("STOP", False)]
+
+
+def test_a_stop_in_the_bar_that_passes_the_target_still_comes_first() -> None:
+    intent = entry(at(2), Side.BUY, "99.00", target="101.00")
+    bars = rows(FLAT, FLAT, FLAT, ("100.00", "101.50", "98.90", "100.00", 0), FLAT)
+    (trade,) = run(bars, {at(2): once(intent)}, target_rule="ONE_TICK_THROUGH").trades
+    assert trade.exit_reason == "STOP"
+
+
+def test_an_unknown_target_rule_is_refused() -> None:
+    with pytest.raises(BacktestError, match="objectif"):
+        run(flat_bars(3), {}, target_rule=cast(TargetRule, "CLOSE"))
 
 
 def test_buy_stop_gap_fills_at_the_open_plus_spread_and_slippage() -> None:
@@ -481,10 +545,12 @@ def test_misdated_duplicated_or_foreign_intents_stop_the_run() -> None:
 
 def test_engine_refuses_missing_parameters_or_timeframes() -> None:
     with pytest.raises(BacktestError, match="paramètres"):
-        BacktestEngine(series_of(flat_bars(3)), {}, execution_timeframe="H1")
+        BacktestEngine(series_of(flat_bars(3)), {}, execution_timeframe="H1", target_rule="TOUCH")
     with pytest.raises(BacktestError, match="unité d'exécution"):
-        BacktestEngine(series_of(flat_bars(3)), {"TEST": parameters()}, execution_timeframe="M15")
-    engine = BacktestEngine(series_of(flat_bars(3)), {"TEST": parameters()}, execution_timeframe="H1")
+        BacktestEngine(series_of(flat_bars(3)), {"TEST": parameters()}, execution_timeframe="M15", target_rule="TOUCH")
+    engine = BacktestEngine(
+        series_of(flat_bars(3)), {"TEST": parameters()}, execution_timeframe="H1", target_rule="TOUCH"
+    )
     with pytest.raises(BacktestError, match="D1"):
         engine.run(Scripted({}, extra=("D1",)), scenario=REALISTIC, sizing=SizingPolicy())
 

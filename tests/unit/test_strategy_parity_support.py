@@ -24,7 +24,15 @@ from tests.strategy_parity_support import (
 )
 from traderia.core.contracts import Bar, DataOrigin, Side, StrategyRef, TradeIntent
 from traderia.core.contracts.market import Timeframe
-from traderia.lab.backtest import REALISTIC, BacktestEngine, BookView, MarketView, SizingPolicy, build_series
+from traderia.lab.backtest import (
+    REALISTIC,
+    BacktestEngine,
+    BookView,
+    MarketView,
+    SizingPolicy,
+    TargetRule,
+    build_series,
+)
 from traderia.lab.backtest.strategy import Action, BacktestStrategy
 from traderia.lab.library import BACKTEST_CONTEXT, library_factory
 from traderia.strategies import build_strategy
@@ -89,7 +97,9 @@ def replay(case: ParityCase, book: Book) -> list[TradeIntent]:
     strategy = build_strategy(case.spec, BACKTEST_CONTEXT)
     series = build_series(BARS, strategy.timeframes)
     instrument = fx_parameters("sim-test").model_copy(update={"symbol": PARITY_SYMBOL})
-    quotes = BacktestEngine(series, {PARITY_SYMBOL: instrument}, execution_timeframe="H1").quotes(REALISTIC)
+    quotes = BacktestEngine(
+        series, {PARITY_SYMBOL: instrument}, execution_timeframe="H1", target_rule="ONE_TICK_THROUGH"
+    ).quotes(REALISTIC)
     return [i for b in BARS for i in strategy.on_bar(MarketView(series, b.open_time_utc + H1, quotes), book)]
 
 
@@ -134,13 +144,18 @@ class Recording:
         return actions
 
 
+@pytest.mark.parametrize("rule", ["TOUCH", "ONE_TICK_THROUGH"])
 @pytest.mark.parametrize("case", PARITY_CASES, ids=lambda c: c.name)
-def test_the_backtest_engine_side_of_the_parity(case: ParityCase) -> None:
-    """Dans le moteur, une exposition ouverte masque des intentions : celles qui restent sont celles attendues."""
+def test_the_backtest_engine_side_of_the_parity(case: ParityCase, rule: TargetRule) -> None:
+    """Dans le moteur, une exposition ouverte masque des intentions : celles qui restent sont celles attendues, quelle
+    que soit la règle des objectifs."""
     recording = Recording(library_factory(case.spec)(0))
     instrument = fx_parameters("sim-test").model_copy(update={"symbol": PARITY_SYMBOL})
     engine = BacktestEngine(
-        build_series(BARS, recording.timeframes), {PARITY_SYMBOL: instrument}, execution_timeframe="H1"
+        build_series(BARS, recording.timeframes),
+        {PARITY_SYMBOL: instrument},
+        execution_timeframe="H1",
+        target_rule=rule,
     )
     engine.run(recording, scenario=REALISTIC, sizing=SizingPolicy(initial_capital=Decimal(1_000_000)))
     assert observed(recording.intents) == case.expected_when_free(recording.free)
