@@ -153,6 +153,94 @@ seuils gelés ont des bornes dans le type (une version qui les baisse est illisi
   familles, gelées avant, avec Holm ; 30 trades au moins par finaliste, `INCONCLUSIVE` en dessous (valeur p comptée à
   1, jamais retirée) ; R net moyen au plus nul : rejet R8 (`confirm_sealed_session`).
 - **Critères R1 à R8**, qui ne peuvent que rejeter (`rejection_criteria`, `rejection.py`).
+- **Branchement de R1 à R7 dans la décision** (`decide(..., rejection=...)`) : pour une affirmation `MARKET`
+  d'exploration jugée en version 2, après le test principal corrigé (s'il échoue, `NOT_SUPPORTED` comme avant) :
+  - un critère qui rejette donne `NOT_SUPPORTED`, avec ses raisons `R… : …`, avant les refus de marché ;
+  - un rapport absent donne `INCONCLUSIVE` (« critères de rejet R1 à R7 absents ») ;
+  - une stratégie hors de `trend-breakout` et `mean-reversion` donne `INCONCLUSIVE` (« aucun critère de rejet
+    préenregistré ») : le protocole ne définit ses critères que pour ces deux familles ;
+  - une confirmation sans verdict de la séance scellée reste `INCONCLUSIVE` (« R8 : verdict de la séance scellée
+    absent ») ;
+  - les huit critères (code, applicable, rejet, valeur, seuil, raison) sont consignés dans les métriques
+    (`rejection_criteria`). Un rapport donné sous la version 1 est refusé ; la version 1 ne change pas.
+  - Portée : les affirmations `MARKET` seulement, comme les refus de marché. Une affirmation `TECHNICAL` ou
+    `SYNTHETIC` se juge comme avant : elle ne sert jamais de preuve à une affirmation `MARKET`, à un changement de
+    statut de stratégie ni à un certificat (`core/contracts/lab.py`, règle du registre).
+- **Séance du segment scellé** (`run_sealed_session`, `backtest/sealed.py`) :
+  - admission de chaque finaliste **avant toute lecture** : la décision d'exploration qu'elle cite est un résultat de
+    décision `SUPPORTED` (Q3), d'une affirmation `MARKET`, pour la même stratégie (identifiant et version) ; R7 y a été
+    jugé sur la forme structurée du témoin (ADR 0047 § 5 : la forme consignée `witness_declaration` et la relecture
+    de la spécification d'exploration valent toutes deux `random_witness`), sinon la séance est refusée avant toute
+    exposition et le segment n'est pas consommé ; une seule finaliste par famille (`strategy_id`) ; une seule graine
+    de séance, préenregistrée par chaque finaliste (`ExperimentSpec.seed`), pour que la valeur p de la décision soit
+    celle du résultat d'exécution qu'elle cite ;
+  - une lecture `CONFIRMATION` par finaliste, toutes exposées sous un même lot (`DataExposure.batch_id`, attribué par
+    la séance seule ; jamais hors d'une confirmation) : une seconde séance sur le même segment est refusée par le
+    registre ;
+  - les expositions de la séance sont consignées **ensemble**, en un seul appel (`record_session_exposures`), après
+    l'ouverture de toutes les exécutions et **avant toute lecture** ; un refus clôt chaque exécution ouverte par un
+    résultat interrompu, et rien n'est lu ;
+  - puis `confirm_sealed_session` (Holm sur la séance, 30 trades au moins, R8) et une décision par finaliste ;
+    consigner ces décisions (`decision_result`) appartient à l'appelant ;
+  - **garde applicative contre la réutilisation d'un lot** (texte du propriétaire du 2026-12-18 à 07:10,
+    `check_session_exposures`, `registry/exposure.py`) : elle vit dans le code des registres du laboratoire (en
+    mémoire et `PgLabRegistry`) ; ce n'est pas une contrainte d'intégrité de la base. Un lot est « déjà employé » dès
+    qu'une exposition le porte, et toute exposition ultérieure sous ce lot est refusée. Une exposition isolée
+    (`record_exposure`, déclaration par le CLI comprise) n'ouvre jamais de lot. Avec `PgLabRegistry`, la vérification
+    et les insertions de la séance se font dans une seule transaction, sous le verrou consultatif
+    `lab.data_exposures` que prend déjà le déclencheur de la migration 0002 : deux séances concurrentes sous un même
+    lot sont sérialisées, et la seconde est refusée ;
+  - **inventaire des écrivains** (`tests/unit/test_lab_exposure_writers.py`) : seul `lab/registry/store.py` écrit
+    `lab.data_exposures`, par deux méthodes, chacune derrière la garde applicative ; un nouvel écrivain fait échouer
+    le test jusqu'à sa relecture ;
+  - **limite connue** : la base n'applique pas cette garde. Une écriture SQL directe, hors des registres Python,
+    pourrait rouvrir un segment sous un ancien lot ; son renfort en base demande une migration, après D11, sur
+    demande distincte. Le verrou des décisions scellées (R7) se lève avec le code de l'ADR 0047 et cette garde,
+    pour une finaliste admise seulement.
+- **Décision de confirmation** (`decide(..., sealed=verdict)`), affirmation `MARKET` en version 2 seulement : le
+  verdict de la séance remplace la correction de la famille d'exploration (valeur p, valeur p de Holm, taille de la
+  séance, R8), consigné dans les métriques (`sealed_verdict`). **Sans la forme admise du témoin** (`witness_form`,
+  texte du propriétaire du 2026-12-17 à 23:51, ADR 0047 § 5), la confirmation reste `INCONCLUSIVE` (« R7 :
+  déclaration du témoin non structurée »), quel que soit le verdict : aucune décision scellée ne repose sur la ligne
+  de texte. **Avec la forme admise** (`random_witness`, donnée par la séance à une finaliste admise), la décision
+  suit le verdict : `NOT_SUPPORTED` (R8 ou Holm) et `INCONCLUSIVE` (moins de 30 trades) tels quels ; un verdict
+  `SUPPORTED` passe par les refus de marché, et sans preuves de marché la décision reste `INCONCLUSIVE` (« preuves de
+  marché absentes »). La décision consigne la forme admise (`witness_declaration`). **Limite** : aucune preuve de
+  marché n'est encore définie pour le segment scellé ; `run_sealed_session` n'en passe pas, donc aucune décision
+  scellée n'est `SUPPORTED`. Ces preuves feront l'objet d'une demande distincte. Une forme admise sans verdict, un
+  verdict donné hors d'une confirmation `MARKET` en version 2, ou d'une autre expérience, sont refusés.
+- **Rapport du walk-forward** (`rejection_report`, `backtest/walkforward.py`) : les trades du test principal
+  (`WalkForwardReport.closed_trades`, avec le sens et la sortie au stop), les années civiles UTC de la région de
+  développement comme sous-périodes (R2), la graine de la spécification (R5) et le témoin (R7).
+- **Déclaration du témoin (R7), forme structurée** (ADR 0047, `ExperimentSpec` en version 2) : le champ facultatif
+  `ExperimentSpec.random_witness` (`RandomWitnessDeclaration` : `timeframe`, `lookback` entier d'au moins 1,
+  `probability` dans ]0, 1], `stop_ranges` et `target_ranges` strictement positifs, `target_ranges` facultatif),
+  réservé au `STRATEGY_BACKTEST`, scellé par `spec_sha256` comme tout autre champ. Absent, il est omis de toute forme
+  sérialisée : une spécification sans témoin garde ses empreintes (`spec_sha256`, `payload_sha256`), et aucune
+  migration n'est nécessaire. Lecture de R7 (`read_witness_declaration`) :
+  - champ seul : R7 se juge sur le champ ;
+  - ligne de `failure_criteria` seule : R7 se juge sur la ligne, pendant le développement ;
+  - les deux : elles doivent donner la même configuration du témoin, sinon R7 rejette (« témoin déclaré deux fois
+    différemment ») ;
+  - aucune : R7 rejette (« paramètres du témoin absents »).
+
+  La décision d'exploration consigne la forme lue (`witness_declaration` : `random_witness`, `failure_criteria` ou
+  vide). Le verrou des décisions scellées ne se lève que pour une finaliste dont R7 a été jugé sur la forme
+  structurée (voir la séance du segment scellé ci-dessus).
+- **Déclaration du témoin (R7), ligne de `failure_criteria`** (`validation/declaration.py`), forme admise pendant le
+  développement. Sa déclaration est une ligne unique de `failure_criteria`, champ scellé par `spec_sha256` à
+  l'enregistrement :
+
+  ```text
+  R7 témoin : {"lookback": 20, "probability": "0.05", "stop_ranges": "2", "target_ranges": "2", "timeframe": "M15"}
+  ```
+
+  Format fermé : une seule ligne contient « R7 témoin », et elle commence exactement par `R7 témoin : ` ; le reste est
+  un objet JSON strict, sans clé en double, inconnue ou manquante ; `lookback` entier d'au moins 1 ; `probability`
+  (au plus 1), `stop_ranges` et `target_ranges` en texte décimal simple strictement positif (`target_ranges` peut
+  valoir `null`) ; `timeframe` une unité connue. Ligne absente : R7 rejette (« paramètres du témoin absents ») ;
+  illisible : R7 rejette avec sa raison. Le témoin employé se construit depuis la déclaration
+  (`random_witness_factory`) ; R7 compare sa configuration à celle qui est déclarée.
 - Bootstrap, surapprentissage et walk-forward identiques à la version 1. L'empreinte d'une version ignore les champs
   absents : celle de la version 1 est inchangée.
 
@@ -201,6 +289,7 @@ privée de ses données, est refusée, jamais remplacée ; une valeur manquante 
 
 ### Décision sur la famille (`family_members`, `correct_family`, `decide`, `decision_result`)
 
+- Les résultats d'un même essai portent le même jour du serveur ; des essais de jours différents comptent tous.
 - Un membre par essai **enregistré** de la famille (`PgLabRegistry.family_experiments`) ; un essai sans résultat,
   abandonné, interrompu ou futile compte avec `p = 1`.
 - **Aucune sélection a posteriori** : seul le premier résultat non invalidé d'un essai compte ; un nouveau passage

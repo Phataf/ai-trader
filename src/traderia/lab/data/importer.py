@@ -40,7 +40,7 @@ from traderia.storage.market import TIMEFRAMES
 
 from .catalog import DatasetCatalog, IntegrityError, LabDataError, describe_file, snapshot_files, write_bar_snapshot
 from .mt5_csv import TimeBasis, read_mt5_bars_csv
-from .quality import DEFAULT_THRESHOLDS, QualityThresholds, check_bars
+from .quality import CHECKER_VERSION, DEFAULT_THRESHOLDS, QualityThresholds, check_bars
 
 ADAPTER_NAME: Final = "mt5-csv-bars"
 ADAPTER_VERSION: Final = "1.0.0"
@@ -166,7 +166,7 @@ def import_mt5_csv(
             content_sha256=descriptor.content_sha256,
             data_origin=DataOrigin.EXTERNAL_HISTORICAL,
             checked_at=acquired_at,
-            checker_version=ADAPTER_VERSION,
+            checker_version=CHECKER_VERSION,
             rows_checked=rows_checked,
             thresholds=thresholds.as_dict(),
             findings=tuple(findings),

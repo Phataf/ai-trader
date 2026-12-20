@@ -16,6 +16,8 @@ Règles d'exécution (prudentes, H-BT-05 : l'ordre des prix dans une barre est i
 - barres en cours acheteur, cours vendeur = bid + spread (H-BT-01) ; achat au vendeur, vente à l'acheteur ;
 - stop et objectif touchés dans la même barre : le stop d'abord ; un ordre en attente exécuté dans la barre peut y
   être stoppé, jamais y atteindre son objectif ; un écart d'ouverture au-delà du stop s'exécute à l'ouverture ;
+- ordre limite exécuté seulement si le cours le dépasse d'au moins un pas de cotation, spread compris : le toucher ne
+  prouve pas une exécution (H-XM-LIMIT-TICK) ;
 - ordres limite et objectifs au prix demandé, sans amélioration ; ordres au marché, ordres stop et stops serveur avec
   glissement défavorable ;
 - volume calculé à l'exécution sur le capital de dimensionnement (risque fixe, plafonné), arrondi vers le bas au pas,
@@ -61,6 +63,8 @@ from .strategy import BACKTEST_ACCOUNT, BacktestStrategy, BookView, PendingView,
 ZERO: Final = Decimal(0)
 # Compteurs d'exécutions qui reposent sur une hypothèse du moteur (``RunOutcome.execution_counts``).
 EXECUTION_COUNTS: Final = ("gap_fills", "fills_after_data_gap", "liquidity_capped_fills")
+# Sort des ordres limite (``RunOutcome.limit_counts``) : placés = exécutés + refusés à l'exécution + manqués.
+LIMIT_COUNTS: Final = ("placed", "filled", "refused", "missed", "missed_touched")
 MAX_MARGIN_FRACTION: Final = Decimal("0.5")
 """Marge totale au plus 50 % du capital (convention du projet) : plafond du paramètre, jamais dépassé."""
 _DAY: Final = timedelta(days=1)
@@ -122,6 +126,7 @@ class _Pending:
     ticket: int
     intent: TradeIntent
     placed: bool = False
+    touched: bool = False  # ordre limite : niveau touché au moins une fois
 
 
 @dataclass(slots=True)
@@ -259,6 +264,7 @@ class _Simulation:
         self.bars_processed = 0
         # exécutions qui dépendent d'une hypothèse du moteur, jamais d'une observation XM (docs/lab/backtest.md § 6)
         self.execution_counts: Counter[str] = Counter()
+        self.limit_counts: Counter[str] = Counter()
         self.after_data_gap = False
 
     # --- boucle ---------------------------------------------------------------------------------------------------
@@ -296,6 +302,7 @@ class _Simulation:
             last_decision_at=self.last_decision,
             counts=dict(sorted(counts.items())),
             execution_counts={key: self.execution_counts[key] for key in EXECUTION_COUNTS},
+            limit_counts={key: self.limit_counts[key] for key in LIMIT_COUNTS} if self.limit_counts["placed"] else {},
         )
 
     def _decide(self, now: datetime) -> None:
@@ -420,7 +427,7 @@ class _Simulation:
             if order is None or order.intent.symbol != symbol:
                 self._event(now, intent.intent_id, "REFUSED_INVALID", symbol, "ordre en attente inconnu")
                 return
-            del self.pending[order.ticket]
+            self._drop_pending(order)
             self._event(now, order.intent.intent_id, "CANCELLED", symbol, "annulé par la stratégie")
             return
         position = self.positions.get(intent.position_ticket or 0)
@@ -540,12 +547,17 @@ class _Simulation:
                     self._event(opening, intent.intent_id, "EXPIRED", symbol, "commande échue avant placement")
                     continue
                 order.placed = True
+                if intent.order_type is OrderType.LIMIT:
+                    self.limit_counts["placed"] += 1
                 self._event(opening, intent.intent_id, "PLACED", symbol)
             if opening >= intent.pending_expires_at:
-                del self.pending[order.ticket]
+                self._drop_pending(order)
                 self._event(opening, intent.intent_id, "EXPIRED", symbol, "ordre en attente échu")
                 continue
-            price = self._pending_fill_price(intent, bar, spread, slip)
+            if intent.order_type is OrderType.LIMIT:
+                price = self._limit_fill_price(order, bar, spread)
+            else:
+                price = self._stop_fill_price(intent, bar, spread, slip)
             if price is None:
                 continue
             if intent.order_type is OrderType.STOP and (
@@ -553,17 +565,32 @@ class _Simulation:
             ):
                 self.execution_counts["gap_fills"] += 1  # ouverture au-delà du niveau (H-BT-05)
             del self.pending[order.ticket]
+            held = len(self.positions)
             self._open(intent, bar, price, opening, spread=spread, slip=slip, from_pending=True)
+            if intent.order_type is OrderType.LIMIT:
+                self.limit_counts["filled" if len(self.positions) > held else "refused"] += 1
+
+    def _drop_pending(self, order: _Pending) -> None:
+        """Retire un ordre jamais exécuté."""
+        del self.pending[order.ticket]
+        if order.placed and order.intent.order_type is OrderType.LIMIT:
+            self.limit_counts["missed"] += 1
+            self.limit_counts["missed_touched"] += order.touched
+
+    def _limit_fill_price(self, order: _Pending, bar: Bar, spread: Decimal) -> Decimal | None:
+        """Prix demandé, sans amélioration, si le cours dépasse l'ordre d'un pas de cotation au moins. Un ordre
+        seulement touché attend : d'autres étaient peut-être servis avant lui."""
+        entry = order.intent.entry_price
+        assert entry is not None  # noqa: S101 (contrat)
+        beyond = entry - (bar.low + spread) if order.intent.side is Side.BUY else bar.high - entry
+        order.touched = order.touched or beyond >= 0
+        return entry if beyond >= self.engine.instruments[order.intent.symbol].tick_size.value else None
 
     @staticmethod
-    def _pending_fill_price(intent: TradeIntent, bar: Bar, spread: Decimal, slip: Decimal) -> Decimal | None:
+    def _stop_fill_price(intent: TradeIntent, bar: Bar, spread: Decimal, slip: Decimal) -> Decimal | None:
         entry = intent.entry_price
         assert entry is not None  # noqa: S101 (contrat)
-        buy = intent.side is Side.BUY
-        if intent.order_type is OrderType.LIMIT:
-            touched = bar.low + spread <= entry if buy else bar.high >= entry
-            return entry if touched else None  # au prix demandé, sans amélioration
-        if buy:
+        if intent.side is Side.BUY:
             return max(entry, bar.open + spread) + slip if bar.high + spread >= entry else None
         return min(entry, bar.open) - slip if bar.low <= entry else None
 
@@ -838,7 +865,7 @@ class _Simulation:
         for order in sorted(self.pending.values(), key=lambda o: o.ticket):
             end = close_time(self.last_bar[order.intent.symbol])
             self._event(end, order.intent.intent_id, "CANCELLED", order.intent.symbol, "fin des données")
-        self.pending.clear()
+            self._drop_pending(order)
         for symbol, items in sorted(self.queued.items()):
             end = close_time(self.last_bar[symbol])
             for item in items:

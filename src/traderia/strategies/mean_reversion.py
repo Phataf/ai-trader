@@ -19,6 +19,7 @@ from .composition import DeterministicStrategy, MarketReader, Proposal, Strategy
 
 MEAN_REVERSION: Final = StrategyDefinition(
     strategy_id="mean-reversion",
+    family="mean-reversion",
     description="Entrée contre un écart extrême à la moyenne des barres précédentes, objectif à cette moyenne.",
     component_ids=("deviation-extension", "single-market-entry", "deviation-stop", "mean-target"),
     parameter_space=(
@@ -37,7 +38,11 @@ MEAN_REVERSION: Final = StrategyDefinition(
         "symbole, ni sans historique complet."
     ),
     exit_rules="Objectif serveur à la moyenne lue à l'entrée, ou stop serveur.",
-    stop_rule="stop serveur à stop_deviations écarts types au-delà de la clôture, jamais déplacé",
+    stop_rule=(
+        "stop serveur à stop_deviations écarts types au-delà de la cotation exécutable lue à la décision (demande pour "
+        "un achat, offre pour une vente), jamais déplacé ; sans cotation à jour, ou si elle a déjà atteint la moyenne, "
+        "aucune entrée"
+    ),
     horizon=StrategyHorizon.INTRADAY,
     typical_holding="de quelques heures à un jour",
 )
@@ -64,6 +69,8 @@ class MeanReversion(DeterministicStrategy):
         return Proposal(
             side=Side.BUY if close < mean else Side.SELL,
             stop_distance=self.number("stop_deviations") * spread,
-            target_distance=gap,
+            target_distance=None,
+            target_price=mean,  # niveau absolu : la moyenne lue à la décision, quelle que soit la cotation
             rationale=f"clôture {close} à {gap / spread:.2f} écarts types de la moyenne de {len(previous)} barres",
+            anchor="EXECUTION",
         )

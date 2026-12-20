@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_EVEN, Context, Decimal, localcontext
 from pathlib import Path
-from typing import ClassVar, Final, Literal, Protocol
+from typing import ClassVar, Final, Literal, Protocol, cast
 
 from pydantic import JsonValue
 
@@ -94,9 +94,9 @@ class MarketReader(Protocol):
 
 Anchor = Literal["CLOSE", "EXECUTION"]
 """Point de départ des distances d'une proposition. ``EXECUTION`` : la cotation exécutable lue à la décision, à
-laquelle l'ordre au marché s'exécute ; le rapport objectif/stop conçu est alors celui de l'entrée. ``CLOSE`` : la
-clôture de la barre (l'offre) ; un niveau absolu, comme la moyenne de mean-reversion, ne dépend ainsi d'aucune
-cotation."""
+laquelle l'ordre au marché s'exécute ; le stop conçu est alors celui de l'entrée. ``CLOSE`` : la clôture de la barre
+(l'offre), sans cotation. Un objectif absolu, comme la moyenne de mean-reversion, se donne par
+``Proposal.target_price`` et ne suit pas l'ancre."""
 
 
 class ExposureReader(Protocol):
@@ -122,13 +122,22 @@ class IntentContext:
 
 @dataclass(frozen=True, slots=True)
 class Proposal:
-    """Entrée au marché : le stop et l'objectif n'ont pas de valeur par défaut, ils ne s'oublient pas."""
+    """Entrée au marché : le stop et l'objectif n'ont pas de valeur par défaut, ils ne s'oublient pas. L'objectif est
+    une distance depuis l'ancre (``target_distance``) ou un niveau absolu (``target_price``) : exactement l'un des
+    deux."""
 
     side: Side
     stop_distance: Decimal
-    target_distance: Decimal
+    target_distance: Decimal | None
     rationale: str
     anchor: Anchor = "CLOSE"
+    target_price: Decimal | None = None
+
+    def __post_init__(self) -> None:
+        if (self.target_distance is None) == (self.target_price is None):
+            raise CompositionError(
+                ["objectif : une distance depuis l'ancre ou un niveau absolu, exactement l'un des deux"]
+            )
 
 
 def check_origin(origin: DataOrigin, bars: Iterable[Bar]) -> None:
@@ -164,6 +173,7 @@ class StrategyDefinition:
     """Ce que le code présent sait exécuter : règles, composants et domaine des paramètres."""
 
     strategy_id: str
+    family: str  # famille d'essais, partagée par toute stratégie de même signal : jamais déduite du nom
     description: str
     component_ids: tuple[str, ...]
     parameter_space: tuple[ParameterBound, ...]
@@ -196,12 +206,12 @@ class StrategyDefinition:
         parent_version: str | None = None,
         code_ref: str | None = None,
     ) -> StrategySpec:
-        """Version de bibliothèque de cette définition. La famille d'essais est celle de la stratégie : toutes ses
+        """Version de bibliothèque de cette définition. La famille d'essais est celle de la définition : toutes ses
         variantes s'y comptent."""
         return StrategySpec(
             strategy_id=self.strategy_id,
             version=version,
-            family=self.strategy_id,
+            family=self.family,
             approach=Approach.DETERMINISTIC,
             description=self.description,
             components=self.components,
@@ -348,7 +358,11 @@ class DeterministicStrategy(ABC):
         quantum = price_quantum(bars)
         sign = 1 if proposal.side is Side.BUY else -1
         stop = (anchor - sign * proposal.stop_distance).quantize(quantum)
-        target = (anchor + sign * proposal.target_distance).quantize(quantum)
+        # Proposal garantit exactement l'un des deux : niveau absolu, ou distance depuis l'ancre.
+        level = proposal.target_price
+        target = (level if level is not None else anchor + sign * cast(Decimal, proposal.target_distance)).quantize(
+            quantum
+        )
         # Distance nulle ou négative, aussi après arrondi : pas d'entrée plutôt qu'un niveau dégénéré.
         if min(stop, target) <= 0 or sign * (anchor - stop) <= 0 or sign * (target - anchor) <= 0:
             return None

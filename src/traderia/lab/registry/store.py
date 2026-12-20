@@ -46,6 +46,7 @@ from .exposure import (
     InstrumentEquivalence,
     InstrumentRef,
     check_exposure,
+    check_session_exposures,
     lineage_closure,
     review_equivalence,
 )
@@ -396,6 +397,28 @@ class PgLabRegistry:
         }
         self._write(lambda c: insert_row(c, "data_exposures", exposure, values))
 
+    def record_session_exposures(self, exposures: Sequence[DataExposure]) -> None:
+        """Consigne ensemble les expositions d'une séance du segment scellé, **avant** toute lecture : tout ou rien,
+        dans une seule transaction, sous le verrou consultatif ``lab.data_exposures`` que prend aussi le déclencheur
+        de la base ; les expositions antérieures sont relues sous ce verrou. Deux séances concurrentes sous un même
+        lot sont donc sérialisées, et la seconde est refusée (lot déjà employé). Garde applicative : la base, elle,
+        ne refuse pas un lot réutilisé par une écriture directe."""
+        index = self.equivalences()
+
+        def write(connection: Connection) -> None:
+            connection.execute(text("SELECT pg_advisory_xact_lock(hashtext('lab.data_exposures'))"))
+            rows = connection.execute(text("SELECT payload FROM lab.data_exposures ORDER BY recorded_at, exposure_id"))
+            prior = [DataExposure.model_validate_json(row.payload) for row in rows]
+            check_session_exposures(exposures, prior, index)
+            for exposure in exposures:
+                values = {
+                    "instruments": [item.key for item in exposure.instruments],
+                    "data_origin": exposure.data_origin.value,
+                }
+                insert_row(connection, "data_exposures", exposure, values)
+
+        self._write(write)
+
     def record_result(self, result: ExperimentResult, run_id: UUID | None) -> None:
         """Consigne un résultat ; une conclusion refusée (``conclusion_refusals``) ne s'écrit pas."""
         refusals = conclusion_refusals(result)
@@ -435,6 +458,20 @@ class PgLabRegistry:
     def strategy_versions(self, strategy_id: str) -> list[StrategySpec]:
         rows = self._rows(
             "SELECT payload FROM lab.strategies WHERE strategy_id = :s ORDER BY created_at", {"s": strategy_id}
+        )
+        return [StrategySpec.model_validate_json(row.payload) for row in rows]
+
+    def signal_strategies(self, signals: Iterable[str]) -> list[StrategySpec]:
+        """Versions de toute stratégie qui emploie un de ces signaux, quelle que soit la version du composant."""
+        wanted = sorted(signals)
+        if not wanted:
+            return []
+        rows = self._rows(
+            "SELECT s.payload FROM lab.strategies AS s WHERE EXISTS (SELECT 1 FROM "
+            "jsonb_array_elements(CAST(s.payload AS jsonb) -> 'components') AS c (item) "
+            "WHERE c.item ->> 'role' = 'SIGNAL' "
+            "AND c.item ->> 'component_id' = ANY(:signals)) ORDER BY s.recorded_at, s.strategy_id, s.version",
+            {"signals": wanted},
         )
         return [StrategySpec.model_validate_json(row.payload) for row in rows]
 

@@ -81,6 +81,19 @@ def test_library_round_trip_on_the_database(world: Lab) -> None:
     assert status.status is ValidationStatus.RETIRED and not status.critical
 
 
+def test_strategies_are_found_by_signal_on_the_database(world: Lab) -> None:
+    library = library_of(world)
+    spec = strategy()  # signal ``opening-range``
+    library.register(spec, "première version")
+    assert world.registry.signal_strategies(["opening-range", "unknown"]) == [spec]
+    assert world.registry.signal_strategies(["unknown"]) == []
+    assert world.registry.signal_strategies([]) == []
+    assert world.registry.signal_strategies(["breakout-stop-order"]) == []  # une entrée n'est pas un signal
+    with pytest.raises(LibraryRefusedError, match="signal opening-range"):
+        library.register(strategy(strategy_id="trend-limit", family="trend-limit"), "autre famille")
+    assert world.registry.strategy_versions("trend-limit") == []
+
+
 def test_a_birth_must_match_its_version(world: Lab) -> None:
     spec = strategy()
     with pytest.raises(LabRegistryError, match="cette version"):

@@ -25,8 +25,8 @@ pytestmark = pytest.mark.unit
 AT = datetime(2026, 12, 16, 13, 5, 42, tzinfo=UTC)
 
 
-def test_only_three_kinds_exist() -> None:
-    assert {k.value for k in NotificationKind} == {"STATE", "PAUSE", "STOP"}
+def test_only_four_kinds_exist() -> None:
+    assert {k.value for k in NotificationKind} == {"STATE", "PAUSE", "STOP", "OFF_COVERAGE"}
 
 
 def test_service_states_are_a_closed_list() -> None:
