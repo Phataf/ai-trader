@@ -13,9 +13,9 @@ from __future__ import annotations
 import dataclasses
 import inspect
 from collections.abc import Sequence
-from itertools import pairwise
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from itertools import pairwise
 from pathlib import Path
 from uuid import uuid4
 
@@ -27,6 +27,7 @@ from traderia.core.contracts import DataOrigin, OrderType, Side
 from traderia.lab.backtest import BacktestReport
 from traderia.lab.backtest.gate2 import (
     GATE2_MIN_TRADES,
+    GATE2_SOURCES,
     Gate2Error,
     Gate2Report,
     assess_gate2,
@@ -247,6 +248,7 @@ def test_subperiods_must_be_the_three_thirds_of_the_read_region(base: BacktestRe
         ((DataOrigin.EXTERNAL_HISTORICAL,), DataOrigin.EXTERNAL_HISTORICAL, True),
         ((DataOrigin.XM_DEMO,), DataOrigin.XM_DEMO, True),
         ((DataOrigin.XM_DEMO, DataOrigin.SIMULATED), DataOrigin.SIMULATED, False),
+        ((DataOrigin.EXTERNAL_HISTORICAL, DataOrigin.SIMULATED), DataOrigin.SIMULATED, False),
     ],
 )
 def test_the_source_is_read_from_the_result_and_shown(
@@ -256,6 +258,11 @@ def test_the_source_is_read_from_the_result_and_shown(
     assert report.data_origin is weakest
     assert met(report)["G5_DATA_SOURCE"] is expected
     assert weakest.value in report.text().splitlines()[0]  # bandeau : la provenance en tête du rapport
+
+
+def test_external_and_xm_history_are_the_admitted_sources() -> None:
+    """G5 : historique externe ou XM, rien d'autre."""
+    assert frozenset(o for o in DataOrigin if o is not DataOrigin.SIMULATED) == GATE2_SOURCES
 
 
 def test_a_simulated_report_is_headed_as_a_technical_proof(base: BacktestReport) -> None:
