@@ -501,6 +501,7 @@ def test_the_report_carries_its_origin_and_its_scope(launch: Launch) -> None:
         "data_origin",
         "account",
         "scope",
+        "notes",
         "package_version",
         "terminal_build",
         "symbols",
