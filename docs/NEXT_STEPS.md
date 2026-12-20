@@ -1,10 +1,10 @@
 # Prochaines étapes
 
-**Mis à jour le 2026-12-20 vers 05:05 UTC** (`main` = `bc43a23`). À lire après `docs/PROGRESS.md`. La version du
+**Mis à jour le 2026-12-20 vers 09:41 UTC** (`main` = `f111a19`). À lire après `docs/PROGRESS.md`. La version du
 2026-12-08 (procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la
 procédure du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
 
-## Mise à jour du 2026-12-20 à 05:05 UTC (`main` = `bc43a23`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-20 à 09:41 UTC (`main` = `f111a19`) — prime sur les sections suivantes
 
 Les n°137 à n°143 sont fusionnées ; aucune PR n'est ouverte. D11 a donné la première lecture XM réussie (voir
 `docs/PROGRESS.md`). Les deux premières priorités du propriétaire passent avant tout le reste et ne dépendent ni du
@@ -13,8 +13,9 @@ signal de la coordination, en brouillon ; le propriétaire seul fusionne.
 
 | Priorité | Action | Qui | État |
 | --- | --- | --- | --- |
-| Fait | Démarrage réel de l'interface | le propriétaire, accompagné par le chantier 4 | Réussi le 2026-12-20 vers 06:02 UTC, après sauvegarde et migration de la base locale jusqu'à 0016 sur autorisation écrite du propriétaire. Toute migration ultérieure de cette base (une 0017, par exemple) demande une nouvelle autorisation. Suite : correction du runbook pour une base antérieure à la 0012, après la fusion de la n°145 |
-| P0 | Affichage du rapport D11 | chantier 4 | Lecteur du rapport et de son fichier d'issue, chemin fourni par un réglage local non versionné ; panneau sur l'écran Système. Lecture seule, aucun champ de montant, clé inconnue refusée, « preuve absente » sans issue lisible, libellé permanent « observation historique, pas une connexion active ». Tests d'abord |
+| Fait | Démarrage réel de l'interface | le propriétaire, accompagné par le chantier 4 | Réussi le 2026-12-20 vers 06:02 UTC, après sauvegarde et migration de la base locale jusqu'à 0016 sur autorisation écrite du propriétaire. Toute migration ultérieure de cette base (une 0017, par exemple) demande une nouvelle autorisation. Rapport D11 affiché le même jour vers 08:32 UTC (n°145). Correction du runbook pour une base antérieure à la 0012 : n°150 |
+| P1 | Observation périodique du compte de démo A, codage seul | chantiers 1 (boucle et lanceur), 4 (lecture et écran), 5 (spécification, tests attendus, relecture) | Lanceur D11 publié tel qu'exécuté ; boucle PowerShell au premier plan ; écran « dernière observation prouvée » et « dernière tentative ». Tests d'abord, données `SIMULATED`. Aucun lancement : la liste de lancement et la dérogation pour les passages prouvés relèvent d'une décision ultérieure du propriétaire |
+| Fait | Affichage du rapport D11 | chantier 4, gestes du propriétaire | n°145 fusionnée ; rapport affiché le 2026-12-20 vers 08:32 UTC sur l'écran Système : preuve d'exécution établie, empreintes concordantes, aucun refus, libellé permanent « observation historique, pas une connexion active », montant « non disponible » |
 | P0 | Relecture de `[Experts]` de A fermé | la coordination, après la fermeture du terminal par le propriétaire | Lecture du fichier seule, sans aucun appel à MT5. D11 n'est jamais rejouée |
 | P1 | Fiche D12 | chantier 1, relecture de la coordination | Texte d'abord ; aucune exécution le 20/12. Le marché des changes est fermé le week-end : la fiche dit ce qu'une lecture faite marché fermé peut mesurer ou non. Le propriétaire confirme la fiche et le SHA avant toute exécution |
 | P1 | Application de MANDAT-EXPIRÉ | chantier 1 | `refresh` tient le registre sur le dernier mandat signé ; `judge` refuse toute entrée sans mandat en vigueur ; un test garde le registre tenu sur un mandat expiré tout en refusant les entrées. Tests d'abord |
