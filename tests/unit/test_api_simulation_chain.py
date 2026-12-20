@@ -76,7 +76,7 @@ POSITION_FIELDS = {
     "net_profit",
     "provenance",
 }
-RULE_FIELDS = {"rule_id", "detail"}
+RULE_FIELDS = {"rule_id"}
 VIEW_ORIGINS = {"SIMULATED", "EXTERNAL_HISTORICAL", "XM_DEMO", "UNKNOWN"}
 BASES = {"OWN", "INTENT", "UNKNOWN"}
 # Une clé de ticket finit par « ticket » : seul le booléen ``broker_ticket_present`` passe, jamais la valeur.
@@ -144,7 +144,7 @@ def sample_refused_chain() -> dict[str, Any]:
         "decided_at": "2026-12-08T07:00:01Z",
         "status": "REJECTED",
         "volume_lots": None,
-        "failed_rules": [{"rule_id": "max-open-risk", "detail": None}],
+        "failed_rules": [{"rule_id": "max-open-risk"}],
         "risk_amount": None,
         "margin_required": None,
         "ledger_equity_before": None,
@@ -243,11 +243,20 @@ def test_a_full_chain_validates_with_exactly_the_fixed_fields() -> None:
 def test_a_refused_chain_keeps_its_motive_and_stops_there() -> None:
     chain = _model("SimulationChainView").model_validate(sample_refused_chain()).model_dump(mode="json")
     assert chain["risk"]["status"] == "REJECTED"
-    assert chain["risk"]["failed_rules"] == [{"rule_id": "max-open-risk", "detail": None}]
+    assert chain["risk"]["failed_rules"] == [{"rule_id": "max-open-risk"}]
     assert set(chain["risk"]["failed_rules"][0]) == RULE_FIELDS
     assert chain["compliance"] is None
     assert chain["command"] is None
     assert chain["execution"] is None
+
+
+def test_a_motive_is_its_rule_and_never_the_free_text_detail() -> None:
+    """Le motif d'un refus est la règle citée ; le texte libre ``detail`` du contrat n'est jamais servi (il pourrait
+    citer un montant), comme le veut la garde des schémas de ``test_api_app.py``."""
+    chain = sample_refused_chain()
+    chain["risk"]["failed_rules"] = [{"rule_id": "max-open-risk", "detail": "risque 1.23 > 1.00"}]
+    with pytest.raises(ValidationError):
+        _model("SimulationChainView").model_validate(chain)
 
 
 def test_a_position_validates_with_exactly_the_fixed_fields() -> None:

@@ -5,8 +5,8 @@ chaque section avec sa propre disponibilité. L'arrêt d'urgence et les arrêts 
 lit ``/risk`` et ``/observation``, qui les servent déjà.
 
 Jamais servis : la charge (``payload``) d'un événement d'audit et ses empreintes de chaîne ; le texte libre du motif
-d'un blocage durable (il pourrait citer un montant). En phase 1, aucun lecteur n'est branché : ``NOT_DEPLOYED`` et des
-listes vides. ``XM_REAL`` ne passe pas.
+d'un blocage durable et le ``detail`` libre d'une règle refusée (ils pourraient citer un montant). En phase 1, aucun
+lecteur n'est branché : ``NOT_DEPLOYED`` et des listes vides. ``XM_REAL`` ne passe pas.
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ def sample_refusal() -> dict[str, Any]:
         "decided_at": "2026-12-08T07:00:01Z",
         "engine": "COMPLIANCE",
         "intent_id": "01890a5d-ac96-774b-bcce-b302099a8057",
-        "failed_rules": [{"rule_id": "news-blackout", "detail": None}],
+        "failed_rules": [{"rule_id": "news-blackout"}],
         "provenance": {"origin": "SIMULATED", "basis": "INTENT"},
     }
 
@@ -154,6 +154,13 @@ def test_a_refusal_names_its_engine(engine: str) -> None:
     refusal = sample_refusal()
     refusal["engine"] = engine
     assert _model("RefusalView").model_validate(refusal).model_dump(mode="json")["engine"] == engine
+
+
+def test_a_refusal_never_carries_the_free_text_detail() -> None:
+    refusal = sample_refusal()
+    refusal["failed_rules"] = [{"rule_id": "news-blackout", "detail": "perte 12.00"}]
+    with pytest.raises(ValidationError):
+        _model("RefusalView").model_validate(refusal)
 
 
 def test_a_refusal_cites_at_least_one_rule() -> None:
