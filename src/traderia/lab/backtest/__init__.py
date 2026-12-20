@@ -9,10 +9,10 @@ registre du jalon 2.2. Sans MT5, sans modèle d'IA ; référence : ``docs/lab/ba
 
 from __future__ import annotations
 
-from traderia.lab.registry.server_day import SERVER_DAY_ENGINE_VERSION
+from traderia.lab.registry.server_day import SERVER_DAY_ENGINE_VERSION, TICK_RULES_ENGINE_VERSION
 
 from .costs import GROSS, REALISTIC, RunScenario, ScenarioCosts, scenarios
-from .engine import BacktestEngine, SizingPolicy
+from .engine import BacktestEngine, SizingPolicy, TargetRule
 from .errors import BacktestError, InstrumentParametersError, LookAheadError
 from .feed import BarSeries, DataGap, MarketView, QuoteSource, aggregate, build_series, load_dataset_bars
 from .instruments import (
@@ -38,6 +38,7 @@ from .records import OrderEvent, RunOutcome, TradeRecord
 from .runner import (
     ENGINE_VERSION,
     EXECUTION_KIND,
+    TARGET_RULE_ADOPTED_AT,
     BacktestReport,
     BacktestRequest,
     ExperimentRecorder,
@@ -47,6 +48,7 @@ from .runner import (
     primary_test_metrics,
     read_window,
     run_backtest_experiment,
+    target_rule_for,
 )
 from .sealed import Finalist, SealedSession, run_sealed_session
 from .strategy import BACKTEST_ACCOUNT, BacktestStrategy, BookView, PendingView, PositionView, StrategyFactory
@@ -73,6 +75,8 @@ __all__ = [
     "REALISTIC",
     "ROLLOVER_RULE_ADOPTED_AT",
     "SERVER_DAY_ENGINE_VERSION",
+    "TARGET_RULE_ADOPTED_AT",
+    "TICK_RULES_ENGINE_VERSION",
     "WALK_FORWARD_VERSION",
     "BacktestEngine",
     "BacktestError",
@@ -105,6 +109,7 @@ __all__ = [
     "SizingPolicy",
     "Sourced",
     "StrategyFactory",
+    "TargetRule",
     "TradeRecord",
     "WalkForwardReport",
     "WalkForwardRequest",
@@ -137,6 +142,7 @@ __all__ = [
     "run_walk_forward_experiment",
     "scenarios",
     "summarize",
+    "target_rule_for",
     "trade_count",
     "trades_digest",
     "write_journal",

@@ -18,6 +18,8 @@ Règles d'exécution (prudentes, H-BT-05 : l'ordre des prix dans une barre est i
   être stoppé, jamais y atteindre son objectif ; un écart d'ouverture au-delà du stop s'exécute à l'ouverture ;
 - ordre limite exécuté seulement si le cours le dépasse d'au moins un pas de cotation, spread compris : le toucher ne
   prouve pas une exécution (H-XM-LIMIT-TICK) ;
+- objectif : même règle depuis la version 1.3.0 (``ONE_TICK_THROUGH``, H-XM-TARGET-TICK) ; un simple contact suffisait
+  avant (``TOUCH``, gardé pour rejouer les anciennes expériences) ;
 - ordres limite et objectifs au prix demandé, sans amélioration ; ordres au marché, ordres stop et stops serveur avec
   glissement défavorable ;
 - volume calculé à l'exécution sur le capital de dimensionnement (risque fixe, plafonné), arrondi vers le bas au pas,
@@ -37,7 +39,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_FLOOR, Decimal
-from typing import Final
+from typing import Final, Literal, get_args
 from uuid import UUID
 
 from traderia.core.contracts import (
@@ -61,6 +63,8 @@ from .records import EventKind, ExitReason, OrderEvent, RunOutcome, TradeRecord
 from .strategy import BACKTEST_ACCOUNT, BacktestStrategy, BookView, PendingView, PositionView
 
 ZERO: Final = Decimal(0)
+TargetRule = Literal["TOUCH", "ONE_TICK_THROUGH"]
+"""Quand un objectif s'exécute ; ``runner.target_rule_for`` choisit, d'après la date d'enregistrement."""
 # Compteurs d'exécutions qui reposent sur une hypothèse du moteur (``RunOutcome.execution_counts``).
 EXECUTION_COUNTS: Final = ("gap_fills", "fills_after_data_gap", "liquidity_capped_fills")
 # Sort des ordres limite (``RunOutcome.limit_counts``) : placés = exécutés + refusés à l'exécution + manqués.
@@ -158,7 +162,11 @@ class BacktestEngine:
         instruments: Mapping[str, InstrumentParameters],
         *,
         execution_timeframe: Timeframe,
+        target_rule: TargetRule,
     ) -> None:
+        if target_rule not in get_args(TargetRule):
+            raise BacktestError(f"règle d'exécution des objectifs inconnue : {target_rule}")
+        self.target_rule = target_rule
         self.series = dict(series)
         self.execution_timeframe = execution_timeframe
         self.base = {symbol: s for (symbol, tf), s in self.series.items() if tf == execution_timeframe}
@@ -622,10 +630,12 @@ class _Simulation:
         buy = position.intent.side is Side.BUY
         stop, target = position.stop_loss, position.take_profit
         stop_hit = bar.low <= stop if buy else bar.high + spread >= stop
+        tick = self.engine.instruments[position.intent.symbol].tick_size.value
+        needed = tick if self.engine.target_rule == "ONE_TICK_THROUGH" else ZERO
         target_hit = (
             target is not None
             and bar.open_time_utc >= position.target_allowed_from
-            and (bar.high >= target if buy else bar.low + spread <= target)
+            and (bar.high - target if buy else target - (bar.low + spread)) >= needed
         )
         end = close_time(bar)
         if stop_hit:
