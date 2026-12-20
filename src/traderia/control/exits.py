@@ -3,7 +3,10 @@
 La passerelle n'envoie une commande qu'une fois. Une fermeture peut donc finir refusée, expirée ou jamais prise en
 charge sans que la position soit fermée. La sortie reste alors due, et ``next_step`` dit quoi faire :
 
-- seule une lecture où la position n'est plus là termine la sortie (``DONE``) ;
+- une lecture où la position n'est plus là donne ``DONE`` : c'est un **avis**, pas une preuve d'absence. Rien ne part,
+  et rien ne termine la sortie sur ce seul avis : seul ``ExitBook.done(gone=…)`` la termine, sur une preuve en deux
+  lectures distinctes à 10 s au moins (``traderia.control.absence``, 1.7.3). Une liste vide trompeuse ne fait donc que
+  retarder la sortie d'une passe ;
 - rien n'est parti (refus, échéance, passerelle arrêtée) : nouvelle commande, sous un nouvel identifiant, construite
   sur la position relue (``ISSUE``). Les essais s'espacent jusqu'à ``RETRY_CEILING``, sans jamais s'arrêter ;
 - l'issue est inconnue : réconcilier d'abord (``RECONCILE``), jamais une seconde fermeture à l'aveugle.

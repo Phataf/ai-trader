@@ -8,11 +8,11 @@ ici pour éprouver ces règles (liste fermée de ``test_xm_label_guard.py``)."""
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Literal, cast
+from typing import cast
 
 import pytest
 from pydantic import ValidationError
@@ -32,6 +32,8 @@ from traderia.core.contracts.lab import (
     Claim,
     DataQualityReport,
     DatasetDescriptor,
+    DatasetLicence,
+    GeneratorSpec,
     dataset_content_digest,
     quality_verdict,
 )
@@ -39,6 +41,7 @@ from traderia.core.ids import uuid7
 from traderia.core.ports import FixedClock
 from traderia.lab.backtest import (
     EXECUTION_KIND,
+    ROLLOVER_RULE_ADOPTED_AT,
     BacktestError,
     BacktestReport,
     BacktestRequest,
@@ -60,7 +63,17 @@ from traderia.lab.backtest import (
     run_backtest_experiment,
     run_walk_forward_experiment,
 )
-from traderia.lab.data import CHECKER_VERSION, DEFAULT_THRESHOLDS, DatasetCatalog, check_bars, generate_bars
+from traderia.lab.backtest.feed import MarketView
+from traderia.lab.backtest.runner import server_day_measured
+from traderia.lab.backtest.strategy import Action, BookView
+from traderia.lab.data import (
+    CHECKER_VERSION,
+    DEFAULT_THRESHOLDS,
+    DatasetCatalog,
+    check_bars,
+    generate_bars,
+    open_defects,
+)
 from traderia.lab.data.catalog import snapshot_files, write_bar_snapshot
 from traderia.lab.data.simulated import SimulationParameters, VolatilityRegime
 from traderia.lab.registry import (
@@ -208,7 +221,22 @@ def test_from_symbol_spec_refuses_other_origins_swap_modes_and_sources() -> None
         measured(slippage_points=declared(1, "supposé"))
 
 
-def xm_dataset(catalog: DatasetCatalog) -> DatasetDescriptor:
+FICTITIOUS_LICENCE = DatasetLicence(
+    licence="licence fictive de test",
+    evidence="aucun fichier réel : barres générées par le test",
+    checked_at=CLOCK_START,
+    checked_by="OWNER",
+    research_use=True,
+    storage=True,
+)
+
+
+def xm_dataset(
+    catalog: DatasetCatalog,
+    origin: DataOrigin = XM,
+    source: str = SOURCE,
+    keep: Callable[[datetime], bool] = lambda _: True,
+) -> DatasetDescriptor:
     """Jeu de barres fictives étiquetées XM_DEMO, rangé comme le serait une collecte du chantier 1."""
     params = SimulationParameters(
         symbol="XAUUSD",
@@ -221,8 +249,9 @@ def xm_dataset(catalog: DatasetCatalog) -> DatasetDescriptor:
         regimes=(VolatilityRegime(label="gold", annual_volatility=0.15, annual_drift=0.4, mean_duration_bars=100),),
     )
     bars = [
-        Bar.model_validate({**b.model_dump(), "account_ref": SOURCE, "data_origin": XM})
+        Bar.model_validate({**b.model_dump(), "account_ref": source, "data_origin": origin})
         for b in generate_bars(params, seed=4)
+        if keep(b.open_time_utc)
     ]
     data_root = catalog.prepare("xm-demo-xau-h1", "1.0.0")
     files = snapshot_files(data_root, write_bar_snapshot(data_root, bars, ingested_at=CLOCK_START))
@@ -230,7 +259,7 @@ def xm_dataset(catalog: DatasetCatalog) -> DatasetDescriptor:
         dataset_id="xm-demo-xau-h1",
         version="1.0.0",
         title="barres fictives étiquetées XM_DEMO (test)",
-        data_origin=XM,
+        data_origin=origin,
         kind="BARS",
         symbols=("XAUUSD",),
         timeframe="H1",
@@ -240,10 +269,14 @@ def xm_dataset(catalog: DatasetCatalog) -> DatasetDescriptor:
         adapter="test-fixture",
         adapter_version="1.0.0",
         source_ref="données fictives",
-        account_ref=SOURCE,
-        price_source=SOURCE,
+        account_ref=source,
+        price_source=source,
         time_basis="UTC",
         files=files,
+        licence=FICTITIOUS_LICENCE if origin is DataOrigin.EXTERNAL_HISTORICAL else None,
+        generator=GeneratorSpec(generator="test-fixture", generator_version="1.0.0", seed=4, parameters={})
+        if origin is DataOrigin.SIMULATED
+        else None,
         row_count=len(bars),
         content_sha256=dataset_content_digest(files),
     )
@@ -255,7 +288,7 @@ def xm_dataset(catalog: DatasetCatalog) -> DatasetDescriptor:
         dataset_id=descriptor.dataset_id,
         dataset_version=descriptor.version,
         content_sha256=descriptor.content_sha256,
-        data_origin=XM,
+        data_origin=origin,
         checked_at=CLOCK_START,
         checker_version=CHECKER_VERSION,
         rows_checked=len(bars),
@@ -272,11 +305,20 @@ def xm_request(
     parameters: InstrumentParameters,
     measurements: dict[str, MeasuredXmCosts] | None = None,
     absences: dict[str, NoXmMeasurement] | None = None,
+    *,
     claim: Claim = "TECHNICAL",
+    day: ServerDay = UTC_MIDNIGHT,
 ) -> BacktestRequest:
     breakout = BreakoutParameters(timeframe="H1", lookback=12, target_ranges=D(2))
     return BacktestRequest(
-        spec=backtest_spec(descriptor, [parameters], strategy_id=BreakoutWitness.name, data_origins=(XM,), claim=claim),
+        spec=backtest_spec(
+            descriptor,
+            [parameters],
+            strategy_id=BreakoutWitness.name,
+            data_origins=(XM,),
+            claim=claim,
+            cost_assumptions=cost_assumptions_text([parameters], day),
+        ),
         strategy_factory=lambda seed: BreakoutWitness(seed, breakout),
         strategy_config=breakout.as_config(),
         instruments={"XAUUSD": parameters},
@@ -284,6 +326,7 @@ def xm_request(
         sizing=SizingPolicy(initial_capital=D(1000)),
         xm_measurements=measurements or {},
         xm_measurement_absences=absences or {},
+        server_day=day,
     )
 
 
@@ -298,11 +341,16 @@ def no_measurement(symbol: str = "XAUUSD", consulted_at_hours: int = -1) -> NoXm
 Runner = Callable[[BacktestRequest], BacktestReport]
 
 
-def xm_lab(tmp_path: Path) -> tuple[DatasetDescriptor, MemoryRecorder, Runner]:
+def xm_lab(
+    tmp_path: Path,
+    origin: DataOrigin = XM,
+    source: str = SOURCE,
+    keep: Callable[[datetime], bool] = lambda _: True,
+) -> tuple[DatasetDescriptor, MemoryRecorder, Runner]:
     catalog = DatasetCatalog(tmp_path / "catalog")
-    descriptor = xm_dataset(catalog)
+    descriptor = xm_dataset(catalog, origin, source, keep)
     gold = InstrumentEquivalence(
-        price_source=SOURCE,
+        price_source=source,
         symbol="XAUUSD",
         revision=1,
         underlying="metal:XAU/USD",
@@ -405,7 +453,9 @@ def test_an_unverified_result_stays_exploratory_until_recomputed_with_a_measurem
     assert conclusion_refusals(concluded.model_copy(update={"claim": "TECHNICAL"})) == []
     assert conclusion_refusals(unverified.model_copy(update={"decision": "NOT_SUPPORTED"}))
 
-    verified = run(xm_request(descriptor, declared_slippage(), {"XAUUSD": measured()}, claim="MARKET")).result
+    day = fictitious_day()  # un jour non mesuré suffirait à interdire toute conclusion
+    request = xm_request(descriptor, declared_slippage(), {"XAUUSD": measured()}, claim="MARKET", day=day)
+    verified = run(request).result
     assert verified.metrics["execution_prudence"] == "VERIFIED"
     assert verified.metrics["xm_measurement_references"] == {"XAUUSD": ["mesure fictive de test"]}
     assert conclusion_refusals(verified.model_copy(update={"decision": "SUPPORTED"})) == []
@@ -450,12 +500,25 @@ def daily_request(descriptor: DatasetDescriptor, day: ServerDay | None, claim: C
     )
 
 
+HOURLY = dataclasses.replace(DAILY, trend_timeframe="H1")
+
+
+def with_strategy(request: BacktestRequest, strategy: BreakoutParameters) -> BacktestRequest:
+    return dataclasses.replace(
+        request,
+        strategy_factory=lambda seed: BreakoutWitness(seed, strategy),
+        strategy_config=strategy.as_config(),
+    )
+
+
+@pytest.mark.parametrize("strategy", [DAILY, HOURLY])
 @pytest.mark.parametrize("day", [None, fictitious_day(basis="DECLARED_ASSUMPTION")])
-def test_daily_bars_on_an_unmeasured_server_day_never_conclude_on_markets(
-    tmp_path: Path, day: ServerDay | None
+def test_xm_history_on_an_unmeasured_server_day_never_concludes_on_markets(
+    tmp_path: Path, day: ServerDay | None, strategy: BreakoutParameters
 ) -> None:
+    """Quelles que soient les barres lues : sans ``D1``, l'heure des swaps reste inconnue."""
     descriptor, _, run = xm_lab(tmp_path)
-    result = run(daily_request(descriptor, day)).result
+    result = run(with_strategy(daily_request(descriptor, day), strategy)).result
     assert result.metrics["server_day_measured"] is False
     assert "jour du serveur" in result.analysis
     for decision in ("SUPPORTED", "NOT_SUPPORTED"):
@@ -468,13 +531,67 @@ def test_daily_bars_on_an_unmeasured_server_day_never_conclude_on_markets(
     assert conclusion_refusals(result) == []  # exploratoire : il s'enregistre
 
 
-def test_a_measured_day_or_a_strategy_without_daily_bars_is_not_marked(tmp_path: Path) -> None:
+def test_an_unmeasured_day_is_marked_without_looking_at_the_outcome(tmp_path: Path) -> None:
+    """La règle ne dépend ni des trades ni de l'unité d'exécution, et une exécution interrompue porte la même marque."""
+    descriptor, recorder, run = xm_lab(tmp_path)
+
+    class Idle(BreakoutWitness):
+        def on_bar(self, view: MarketView, book: BookView) -> Sequence[Action]:
+            return []
+
+    class Broken(BreakoutWitness):
+        def on_bar(self, view: MarketView, book: BookView) -> Sequence[Action]:
+            raise RuntimeError("panne fictive")
+
+    request = daily_request(descriptor, None)
+    idle = run(dataclasses.replace(request, strategy_factory=lambda seed: Idle(seed, HOURLY)))
+    assert idle.outcomes["REALISTIC"].trades == ()
+    assert idle.result.metrics["server_day_measured"] is False
+    with pytest.raises(RuntimeError, match="panne fictive"):
+        run(dataclasses.replace(request, strategy_factory=lambda seed: Broken(seed, HOURLY)))
+    aborted, _ = recorder.results[-1]
+    assert (aborted.status, aborted.metrics["server_day_measured"]) == ("ABORTED", False)
+    assert not server_day_measured(dataclasses.replace(request, execution_timeframe="D1"))
+
+
+def test_no_other_history_is_marked(tmp_path: Path) -> None:
+    descriptor, _, run = xm_lab(tmp_path, DataOrigin.EXTERNAL_HISTORICAL, "ext-test")
+    parameters = fx_parameters("ext-test", symbol="XAUUSD")
+    request = BacktestRequest(
+        spec=backtest_spec(
+            descriptor,
+            [parameters],
+            strategy_id=BreakoutWitness.name,
+            data_origins=(DataOrigin.EXTERNAL_HISTORICAL,),
+        ),
+        strategy_factory=lambda seed: BreakoutWitness(seed, DAILY),
+        strategy_config=DAILY.as_config(),
+        instruments={"XAUUSD": parameters},
+        execution_timeframe="H1",
+        sizing=SizingPolicy(initial_capital=D(1000)),
+    )
+    for strategy in (DAILY, HOURLY):
+        result = run(with_strategy(request, strategy)).result
+        assert result.metrics["server_day_measured"] is True and "jour du serveur" not in result.analysis
+
+
+@pytest.mark.parametrize("strategy", [DAILY, HOURLY])
+def test_a_measured_day_is_written_as_measured(tmp_path: Path, strategy: BreakoutParameters) -> None:
     descriptor, _, run = xm_lab(tmp_path)
-    for request in (daily_request(descriptor, fictitious_day()), xm_request(descriptor, xm_parameters())):
-        result = run(request).result
-        assert result.metrics["server_day_measured"] is True
-        assert has_evidence_prudence(result)
-        assert conclusion_refusals(result.model_copy(update={"decision": "NOT_SUPPORTED", "claim": "MARKET"})) == []
+    result = run(with_strategy(daily_request(descriptor, fictitious_day()), strategy)).result
+    assert result.metrics["server_day_measured"] is True
+    assert has_evidence_prudence(result)
+    assert conclusion_refusals(result.model_copy(update={"decision": "NOT_SUPPORTED"})) == []
+
+
+def test_xm_history_at_the_default_day_is_written_as_unmeasured(tmp_path: Path) -> None:
+    """Exécution en H1, sans barres ``D1`` : naguère marqué mesuré, ce cas ne l'est plus, car l'heure des swaps dépend
+    aussi du jour du serveur."""
+    descriptor, _, run = xm_lab(tmp_path)
+    result = run(xm_request(descriptor, xm_parameters())).result
+    assert result.metrics["server_day_measured"] is False
+    assert not has_evidence_prudence(result)
+    assert conclusion_refusals(result.model_copy(update={"decision": "NOT_SUPPORTED", "claim": "MARKET"}))
 
 
 def test_a_measured_day_refuses_a_swap_at_another_hour(tmp_path: Path) -> None:
@@ -502,31 +619,25 @@ def test_a_measured_day_refuses_a_swap_at_another_hour(tmp_path: Path) -> None:
     assert written["rollover_disagreements"] == ["XAUUSD : swap à 1320, journée à 1260 (minutes UTC)"]
 
 
-@pytest.mark.parametrize(("trend", "baseline"), [("D1", None), ("H1", None), ("H1", "H1"), ("H1", "D1")])
+@pytest.mark.parametrize(("strategy", "baseline"), [(DAILY, None), (HOURLY, None), (HOURLY, HOURLY), (HOURLY, DAILY)])
+@pytest.mark.parametrize("day", [None, fictitious_day(basis="DECLARED_ASSUMPTION"), fictitious_day()])
 def test_a_walk_forward_carries_the_unmeasured_day_to_its_market_evidence(
-    tmp_path: Path, trend: Literal["D1", "H1"], baseline: Literal["D1", "H1"] | None
+    tmp_path: Path, day: ServerDay | None, strategy: BreakoutParameters, baseline: BreakoutParameters | None
 ) -> None:
-    """Le témoin compte aussi : la stratégie est jugée contre lui."""
+    """Le témoin compte aussi : la stratégie est jugée contre lui. Quelles que soient les barres lues par l'une ou
+    l'autre, seul un jour mesuré vaut une mesure."""
     registered = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
     descriptor, recorder, _ = xm_lab(tmp_path)
-    request = daily_request(descriptor, None)
-    witness = dataclasses.replace(DAILY, trend_timeframe=trend)
+    request = with_strategy(daily_request(descriptor, day), strategy)
     spec = request.spec.model_copy(update={"registered_at": registered, "spec_sha256": None})
-    request = dataclasses.replace(
-        request,
-        spec=spec.model_copy(update={"spec_sha256": spec_digest(spec)}),
-        strategy_factory=lambda seed: BreakoutWitness(seed, witness),
-        strategy_config=witness.as_config(),
-    )
+    request = dataclasses.replace(request, spec=spec.model_copy(update={"spec_sha256": spec_digest(spec)}))
     report = run_walk_forward_experiment(
         WalkForwardRequest(
             backtest=request,
             scheme=WalkForwardScheme(
                 mode="ANCHORED", train_trading_days=8, test_trading_days=5, embargo_trading_days=1
             ),
-            baseline_factory=None
-            if baseline is None
-            else lambda seed: BreakoutWitness(seed, dataclasses.replace(DAILY, trend_timeframe=baseline)),
+            baseline_factory=None if baseline is None else lambda seed: BreakoutWitness(seed, baseline),
         ),
         recorder=recorder,
         catalog=recorder.catalog,
@@ -534,8 +645,139 @@ def test_a_walk_forward_carries_the_unmeasured_day_to_its_market_evidence(
         repository=repository_root(),
         bound=load_validation_config().for_registration(registered),
     )
-    unmeasured = "D1" in (trend, baseline)
+    unmeasured = day is None or day.basis != "XM_MEASURED"
     assert report.result.metrics["server_day_measured"] is (not unmeasured)
     evidence = market_evidence(report, configurations_tested=1, pbo=None, deflated_sharpe=None)
     assert evidence.server_day_measured is not unmeasured
     assert has_evidence_prudence(report.result) is not unmeasured
+
+
+def test_an_early_swap_minute_is_refused_on_xm_history_too(tmp_path: Path) -> None:
+    """Règle datée de ``test_lab_rollover_rule.py`` : une minute mesurée n'y échappe pas."""
+    descriptor, recorder, run = xm_lab(tmp_path)
+    early = Sourced(value=D(0), basis="XM_MEASURED_COSTS", reference="mesure fictive de test")
+    request = xm_request(descriptor, xm_parameters(costs=measured(rollover_utc_minute=early)))
+    for registered, refused in ((ROLLOVER_RULE_ADOPTED_AT, True), (CLOCK_START, False)):
+        spec = request.spec.model_copy(update={"registered_at": registered, "spec_sha256": None})
+        dated = dataclasses.replace(request, spec=spec.model_copy(update={"spec_sha256": spec_digest(spec)}))
+        if not refused:
+            assert run(dated).result.status == "COMPLETED"
+            continue
+        with pytest.raises(InstrumentParametersError, match="14 h UTC"):
+            run(dated)
+        assert recorder.calls == []
+
+
+# --- défauts de données ouverts ---------------------------------------------------------------------------------------
+
+
+def without_friday(moment: datetime) -> bool:
+    """Panne collée au week-end : le vendredi de la quatrième semaine manque, du jeudi 21 h au vendredi 21 h UTC."""
+    start = MONDAY + timedelta(days=24, hours=-3)
+    return not start <= moment < start + timedelta(days=1)
+
+
+def other_request(descriptor: DatasetDescriptor, origin: DataOrigin, claim: Claim = "MARKET") -> BacktestRequest:
+    """Demande sur un historique qui ne vient pas d'XM."""
+    parameters = fx_parameters(descriptor.price_source, symbol="XAUUSD")
+    return BacktestRequest(
+        spec=backtest_spec(
+            descriptor,
+            [parameters],
+            strategy_id=BreakoutWitness.name,
+            data_origins=(origin,),
+            claim=claim,
+        ),
+        strategy_factory=lambda seed: BreakoutWitness(seed, HOURLY),
+        strategy_config=HOURLY.as_config(),
+        instruments={"XAUUSD": parameters},
+        execution_timeframe="H1",
+        sizing=SizingPolicy(initial_capital=D(1000)),
+    )
+
+
+def test_an_outage_beside_a_weekend_never_concludes_on_markets(tmp_path: Path) -> None:
+    descriptor, recorder, run = xm_lab(tmp_path, keep=without_friday)
+    request = with_strategy(daily_request(descriptor, fictitious_day()), HOURLY)  # jour mesuré : seul le défaut compte
+    result = run(request).result
+    assert result.metrics["data_quality_resolved"] is False
+    defects = result.metrics["data_defects"]
+    assert isinstance(defects, dict)
+    (found,) = defects.values()
+    assert isinstance(found, dict) and found["checks"] == {"GAP": 1}
+    report = recorder.catalog.quality_reports(descriptor)[-1]
+    assert found["report_id"] == str(report.report_id)
+    assert "défaut de données" in result.analysis
+    assert conclusion_refusals(result) == []  # exploratoire : il s'enregistre
+    for decision in ("SUPPORTED", "NOT_SUPPORTED"):
+        concluding = result.model_copy(update={"decision": decision})
+        (reason,) = conclusion_refusals(concluding)
+        assert "défaut de données" in reason and not has_evidence_prudence(concluding)
+        with pytest.raises(LabRegistryError, match="défaut de données"):
+            recorder.record_result(concluding, None)
+        for value in (None, "true", 0, 1):  # seule la valeur « vrai » vaut une résolution
+            metrics = {**concluding.metrics, "data_quality_resolved": value}
+            assert conclusion_refusals(concluding.model_copy(update={"metrics": metrics}))
+        absent = {key: value for key, value in concluding.metrics.items() if key != "data_quality_resolved"}
+        assert conclusion_refusals(concluding.model_copy(update={"metrics": absent}))  # une clé absente non plus
+
+
+@pytest.mark.parametrize("broken", [True, False])
+def test_an_interrupted_run_carries_the_defect_too(tmp_path: Path, broken: bool) -> None:
+    """Jamais vraie : fausse sur un défaut ouvert, sinon absente (rien n'a été vérifié jusqu'au bout)."""
+    descriptor, recorder, run = xm_lab(tmp_path, keep=without_friday if broken else lambda _: True)
+
+    class Broken(BreakoutWitness):
+        def on_bar(self, view: MarketView, book: BookView) -> Sequence[Action]:
+            raise RuntimeError("panne fictive")
+
+    with pytest.raises(RuntimeError, match="panne fictive"):
+        run(dataclasses.replace(daily_request(descriptor, None), strategy_factory=lambda seed: Broken(seed, HOURLY)))
+    aborted, _ = recorder.results[-1]
+    assert (aborted.status, aborted.metrics.get("data_quality_resolved")) == ("ABORTED", False if broken else None)
+
+
+@pytest.mark.parametrize("broken", [True, False])
+def test_an_external_history_follows_the_same_rule(tmp_path: Path, broken: bool) -> None:
+    keep = without_friday if broken else lambda _: True
+    descriptor, _, run = xm_lab(tmp_path, DataOrigin.EXTERNAL_HISTORICAL, "ext-test", keep)
+    result = run(other_request(descriptor, DataOrigin.EXTERNAL_HISTORICAL)).result
+    assert result.metrics["data_quality_resolved"] is not broken  # toujours écrite sur un résultat complet
+    assert ("data_defects" in result.metrics) is broken
+    assert ("défaut de données" in result.analysis) is broken
+
+
+def test_a_simulated_dataset_is_never_marked(tmp_path: Path) -> None:
+    """Il ne conclut jamais sur un marché : son défaut ne compte pas ; la clé reste vraie, aucun constat écrit."""
+    descriptor, recorder, run = xm_lab(tmp_path, DataOrigin.SIMULATED, "sim-test", without_friday)
+    assert open_defects(recorder.catalog.quality_reports(descriptor)[-1])  # le défaut existe bien
+    result = run(other_request(descriptor, DataOrigin.SIMULATED, "SYNTHETIC")).result
+    assert result.metrics["data_quality_resolved"] is True and "data_defects" not in result.metrics
+    assert "défaut de données" not in result.analysis
+
+
+@pytest.mark.parametrize("broken", [True, False])
+def test_a_walk_forward_carries_the_defect_to_its_market_evidence(tmp_path: Path, broken: bool) -> None:
+    keep = without_friday if broken else lambda _: True
+    registered = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+    descriptor, recorder, _ = xm_lab(tmp_path, keep=keep)
+    request = with_strategy(daily_request(descriptor, fictitious_day()), HOURLY)
+    spec = request.spec.model_copy(update={"registered_at": registered, "spec_sha256": None})
+    request = dataclasses.replace(request, spec=spec.model_copy(update={"spec_sha256": spec_digest(spec)}))
+    report = run_walk_forward_experiment(
+        WalkForwardRequest(
+            backtest=request,
+            scheme=WalkForwardScheme(
+                mode="ANCHORED", train_trading_days=8, test_trading_days=5, embargo_trading_days=1
+            ),
+        ),
+        recorder=recorder,
+        catalog=recorder.catalog,
+        clock=FixedClock(registered + timedelta(hours=1)),
+        repository=repository_root(),
+        bound=load_validation_config().for_registration(registered),
+    )
+    assert report.result.metrics["data_quality_resolved"] is not broken
+    evidence = market_evidence(report, configurations_tested=1, pbo=None, deflated_sharpe=None)
+    assert evidence.data_quality_resolved is not broken
+    assert has_evidence_prudence(report.result) is not broken

@@ -189,7 +189,8 @@ class MarketEvidence:
     """Ce qu'une conclusion ``MARKET`` exige en plus du test principal."""
 
     execution_prudence: ExecutionPrudence
-    server_day_measured: bool  # faux : barres journalières d'un historique XM dont le jour du serveur est inconnu
+    server_day_measured: bool  # faux : historique XM dont le jour du serveur n'est pas mesuré
+    data_quality_resolved: bool  # faux : un défaut de données que rien n'explique (``open_defects``)
     stressed_means: Mapping[str, float]  # scénario de coûts majorés -> moyenne de l'indicateur principal
     strategy_mean: float
     random_baseline_mean: float | None  # même fenêtre, mêmes coûts, graine de l'expérience
@@ -205,7 +206,9 @@ def _cost_refusals(spec: ExperimentSpec, evidence: MarketEvidence) -> list[str]:
     if evidence.execution_prudence == "UNVERIFIED":
         reasons.append("prudence des coûts d'exécution non vérifiée par une mesure XM")
     if not evidence.server_day_measured:
-        reasons.append("barres journalières sur un jour du serveur XM non mesuré")
+        reasons.append("historique XM dont le jour du serveur n'est pas mesuré")
+    if not evidence.data_quality_resolved:
+        reasons.append("défaut de données ouvert dans le rapport de qualité")
     if DataOrigin.SIMULATED in spec.data_origins:
         reasons.append("données SIMULATED")
     if not any(name in evidence.stressed_means for name in STRESS_SCENARIOS):

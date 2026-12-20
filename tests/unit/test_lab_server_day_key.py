@@ -40,7 +40,12 @@ ABSENT = "<absente>"
 
 def concluding(day: Any, decision: str = "SUPPORTED") -> ExperimentResult:
     """Résultat ``MARKET`` qui conclut, de prudence justifiée ; seul le jour du serveur varie."""
-    metrics: dict[str, Any] = {"mean-r": 0.1, "execution_prudence": "VERIFIED", "execution_costs": "PARTIALLY_DECLARED"}
+    metrics: dict[str, Any] = {
+        "mean-r": 0.1,
+        "execution_prudence": "VERIFIED",
+        "execution_costs": "PARTIALLY_DECLARED",
+        "data_quality_resolved": True,
+    }
     if day != ABSENT:
         metrics["server_day_measured"] = day
     return ExperimentResult.model_validate(result_data(decision=decision, metrics=metrics))
