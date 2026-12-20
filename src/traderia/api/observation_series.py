@@ -43,6 +43,7 @@ from traderia.api.observation_report import (
     _Findings,
     _Finished,
     _Interrupted,
+    _InvalidIssue,
     _issue_view,
     _LauncherRefused,
     _Observed,
@@ -303,7 +304,11 @@ def _read_pass(folder: Path, stamp: str, started: datetime, listing: _Listing) -
         )
         if raw_issue.data is not None:
             read.issue_sha = hashlib.sha256(raw_issue.data).hexdigest()
-            read.issue = _parse_issue(raw_issue.data)
+            parsed = _parse_issue(raw_issue.data)
+            if isinstance(parsed, _InvalidIssue):
+                read.findings.add(ObservationRefusal.ISSUE_INVALID)  # lisible mais hors format : jamais « absente »
+            else:
+                read.issue = parsed
     return read
 
 
