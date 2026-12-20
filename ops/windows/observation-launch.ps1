@@ -33,7 +33,8 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$Compliance,
     [Parameter(Mandatory = $true)]
-    [string]$Rapport
+    [string]$Rapport,
+    [switch]$TolererApiServe
 )
 
 Set-StrictMode -Version Latest
@@ -80,6 +81,74 @@ function Get-ProjectPythonProcesses {
     return $trouves
 }
 
+# --- H-OBS-1 : début du bloc partagé (identique dans observation-launch.ps1 et observation-loop.psm1) ---
+# Option -TolererApiServe du lanceur (décision K1, voie 1). Sans l'option, la détection reste exactement celle de D11.
+# Avec l'option, la liste des processus Python du projet trouvés est retirée en entier si, et seulement si, elle suit
+# exactement la forme ci-dessous : les processus de « uv run --no-sync traderia api serve » lancé depuis la racine.
+# Un processus illisible, une ligne différente, un parent différent, un processus en plus ou en moins : rien n'est
+# retiré. La ligne lue n'est écrite nulle part. Ce bloc n'exécute rien : une liste fermée et une fonction de filtre.
+#
+# HYPOTHÈSE H-OBS-1, NON VÉRIFIÉE (docs/runbook/xm-facts.md) : un python.exe du venv, enfant de uv, puis l'interpréteur
+# de base qu'il lance, avec les mêmes arguments. Gabarits : {racine} (racine du dépôt, sans barre finale),
+# {executable} (chemin de l'exécutable lu), {hors-racine} (exécutable lisible hors de la racine). Une forme différente
+# donne une nouvelle version de ce bloc, donc une nouvelle empreinte du lanceur, relue avant tout usage.
+$FormeApiServe = @(
+    [ordered]@{
+        role       = 'venv'
+        image      = 'python.exe'
+        executable = '{racine}\.venv\Scripts\python.exe'
+        parent     = ''
+        ligne      = '"{executable}" "{racine}\.venv\Scripts\traderia.exe" api serve'
+    },
+    [ordered]@{
+        role       = 'base'
+        image      = 'python.exe'
+        executable = '{hors-racine}'
+        parent     = 'venv'
+        ligne      = '"{executable}" "{racine}\.venv\Scripts\traderia.exe" api serve'
+    }
+)
+
+function Select-ApiServeNonToleres([object[]]$processus, [string]$racine) {
+    # Rend la liste entière, sauf si elle suit exactement la forme (un processus par entrée, comparaisons ordinales) :
+    # elle rend alors une liste vide. Tout ou rien.
+    $liste = @($processus)
+    if ($liste.Count -ne $FormeApiServe.Count) { return $liste }
+    $racineNette = $racine.TrimEnd('\')
+    $prefixe = $racineNette + '\'
+    $retenus = @{}
+    $pris = @{}
+    foreach ($entree in $FormeApiServe) {
+        $trouve = $null
+        foreach ($p in $liste) {
+            if ($pris.ContainsKey([int]$p.ProcessId)) { continue }
+            if (-not [string]::Equals([string]$p.Name, $entree.image, [StringComparison]::Ordinal)) { continue }
+            $exe = $p.ExecutablePath
+            $cmd = $p.CommandLine
+            if ($null -eq $exe -or $null -eq $cmd) { continue }
+            if ($entree.executable -eq '{hors-racine}') {
+                if ($exe.StartsWith($prefixe, [StringComparison]::OrdinalIgnoreCase)) { continue }
+            } else {
+                $exeAttendu = $entree.executable.Replace('{racine}', $racineNette)
+                if (-not [string]::Equals([string]$exe, $exeAttendu, [StringComparison]::Ordinal)) { continue }
+            }
+            $attendue = $entree.ligne.Replace('{racine}', $racineNette).Replace('{executable}', [string]$exe)
+            if (-not [string]::Equals([string]$cmd, $attendue, [StringComparison]::Ordinal)) { continue }
+            if ($entree.parent -ne '') {
+                if (-not $retenus.Contains($entree.parent)) { continue }
+                if ([int]$p.ParentProcessId -ne [int]$retenus[$entree.parent].ProcessId) { continue }
+            }
+            $trouve = $p
+            break
+        }
+        if ($null -eq $trouve) { return $liste }
+        $retenus[$entree.role] = $trouve
+        $pris[[int]$trouve.ProcessId] = $true
+    }
+    return @()
+}
+# --- H-OBS-1 : fin du bloc partagé ---
+
 function Format-Utc($instant) {
     if ($null -eq $instant) { return $null }
     return $instant.ToString('o')
@@ -125,11 +194,13 @@ function Get-ObservationProcesses([int]$lanceur, [datetime]$depuis) {
 $debutAttente = $null
 $finAttente = $null
 $autres = @(Get-ProjectPythonProcesses)
+if ($TolererApiServe) { $autres = @(Select-ApiServeNonToleres -processus $autres -racine $Racine) }
 if ($autres.Count -gt 0) { Write-Refusal -verification 'avant_attente' -processus $autres }
 $debutAttente = [DateTime]::UtcNow
 Start-Sleep -Seconds $AttentePrudentielleSecondes
 $finAttente = [DateTime]::UtcNow
 $autres = @(Get-ProjectPythonProcesses)
+if ($TolererApiServe) { $autres = @(Select-ApiServeNonToleres -processus $autres -racine $Racine) }
 if ($autres.Count -gt 0) { Write-Refusal -verification 'apres_attente' -processus $autres }
 
 $debut = [DateTime]::UtcNow
