@@ -329,3 +329,21 @@ def test_the_proof_only_ever_sees_times(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     assert read_server_times(path) == [at(2024, 3, 18), at(2024, 3, 18) + STEP, None]
+
+
+@pytest.mark.parametrize("text", ["2024-02-30 00:00:00", "2024-03-18 24:00:00", "2024-03-18 23:60"])
+def test_a_well_shaped_but_impossible_time_is_unreadable(tmp_path: Path, text: str) -> None:
+    """Une heure au bon motif mais impossible (30 février, 24:00, minute 60) est illisible : le lecteur rend ``None``,
+    jamais une exception non typée, et la preuve compte la faute."""
+    path = tmp_path / "EURUSD_M15.csv"
+    path.write_text(
+        "datetime,open,high,low,close,tick_volume,spread,real_volume\n"
+        "2024-03-18 00:00:00,1,2,0.5,1.5,3,12,0\n"
+        f"{text},1,2,0.5,1.5,3,12,0\n",
+        encoding="utf-8",
+    )
+    times = read_server_times(path)
+    assert times == [at(2024, 3, 18), None]
+    result = prove([*server_times("new_york_plus_7", *YEAR_2024), *times])
+    assert not result.proved
+    assert any("illisible" in fault.reason for fault in result.faults)
