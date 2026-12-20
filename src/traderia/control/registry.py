@@ -17,6 +17,10 @@ Règles d'enregistrement, après vérification par ``traderia.config`` (signatur
 
 Document en vigueur à l'instant t : la plus haute version dont la prise d'effet est passée, si elle est valide à t.
 Sinon aucun document : on ne retombe jamais sur une version antérieure.
+
+Dernier document signé à l'instant t (``last_signed``) : la même version la plus haute dont la prise d'effet est
+passée, **même expirée**, marquée comme telle. Il sert à compter les positions existantes sur le dernier mandat signé
+(décision du propriétaire), jamais à ouvrir une entrée : le chemin d'une entrée ne lit que ``active``.
 """
 
 from __future__ import annotations
@@ -63,6 +67,15 @@ class RegistryEntry[D]:
     received_at: datetime
     effective_at: datetime
     immediate: bool
+
+
+@dataclass(frozen=True, slots=True)
+class LastSigned[D]:
+    """Dernière version signée ayant pris effet, même expirée : elle sert à compter les positions existantes, jamais
+    à ouvrir une entrée."""
+
+    document: D
+    expired: bool
 
 
 def activation[D: Mandate | GlobalLossBudget](
@@ -152,6 +165,20 @@ class DocumentRegistry[D: Mandate | GlobalLossBudget]:
 
     def active(self, doc_id: str, now: datetime) -> D | None:
         return self._in_force(self.entries(), doc_id, now)
+
+    def last_signed(self, doc_id: str, now: datetime) -> LastSigned[D] | None:
+        """Plus haute version ayant pris effet à ``now``, même expirée (décision du propriétaire : les positions
+        existantes sont comptées sur le dernier mandat signé, sans nouvelle entrée). Même lecture que ``active`` : un
+        registre altéré lève ``ChainIntegrityError``. Aucun repli sur une version antérieure ; ``None`` avant la prise
+        d'effet ou avant ``valid_from``. Jamais sur le chemin d'une entrée, qui ne lit que ``active``."""
+        effective = [e for e in self.entries() if e.doc_id == doc_id and e.effective_at <= now]
+        if not effective:
+            return None
+        document = max(effective, key=lambda e: e.version).document
+        if now < document.valid_from:
+            return None
+        end = _valid_until(document)
+        return LastSigned(document=document, expired=end is not None and now >= end)
 
     def in_force(self, now: datetime) -> list[D]:
         """Documents en vigueur à ``now``, un par identifiant, dans l'ordre des identifiants."""

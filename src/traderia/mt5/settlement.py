@@ -6,7 +6,8 @@ position ou l'ordre visé. L'état rendu ne dit que ce qui est prouvé :
 | Lecture | État | L'entrée au registre |
 | --- | --- | --- |
 | stop égal au stop demandé | ``SENT`` | se ferme |
-| position disparue | ``UNKNOWN`` : le stop a pu être déplacé puis touché | se ferme, rien ne peut plus arriver |
+| position absente d'une seule lecture | ``UNKNOWN`` : liste peut-être vide avant synchronisation | bloque |
+| position absente de deux lectures (``…_gone``) | ``UNKNOWN`` : stop peut-être déplacé puis touché | se ferme |
 | stop plus serré que demandé | ``UNKNOWN`` : une demande en retard pourrait encore l'élargir | bloque |
 | stop plus large, inchangé ou absent | ``UNKNOWN`` | bloque |
 | ordre annulé (historique) | ``SENT`` | se ferme |
@@ -23,7 +24,9 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Final
+from uuid import UUID
 
+from traderia.control.absence import GoneProof
 from traderia.core.contracts import ManagementCommand
 from traderia.core.contracts.enums import CommandStatus, ManagementAction, Side
 from traderia.core.ports import BrokerOrder, BrokerPosition, OrderState
@@ -36,6 +39,7 @@ class Settlement:
     status: CommandStatus  # SENT, FAILED ou UNKNOWN
     closes: bool  # l'entrée au registre des issues inconnues cesse de bloquer
     reason: str
+    gone_readings: tuple[UUID, UUID] | None = None  # les deux lectures sans la position, si c'est la cause
 
     def __post_init__(self) -> None:
         if self.status not in _PROVEN | {CommandStatus.UNKNOWN}:
@@ -61,10 +65,8 @@ def settle_stop_move(command: ManagementCommand, positions: Iterable[BrokerPosit
     if command.action is not ManagementAction.MOVE_STOP or command.new_stop_loss is None:
         raise ValueError("cette lecture n'établit que l'issue d'un MOVE_STOP")
     position = _find_position(command, positions)
-    if position is None:
-        return Settlement(
-            status=CommandStatus.UNKNOWN, closes=True, reason="position disparue : le stop ne peut plus changer"
-        )
+    if position is None:  # une seule lecture : la liste peut être vide avant la synchronisation (H-XM-POSITIONS-SYNC)
+        return _open("position absente d'une seule lecture : une seconde, à 10 s au moins, est nécessaire")
     if position.symbol != command.symbol or position.side is not command.position_side:
         return _open("la position lue contredit la commande (symbole ou côté)")
     if position.stop_loss is None:
@@ -74,6 +76,22 @@ def settle_stop_move(command: ManagementCommand, positions: Iterable[BrokerPosit
     if (position.stop_loss > command.new_stop_loss) is (position.side is Side.BUY):
         return _open("stop déjà plus serré que demandé : une demande en retard pourrait encore l'élargir")
     return _open("stop plus large que demandé : déplacement non constaté")
+
+
+def settle_stop_move_gone(command: ManagementCommand, gone: GoneProof) -> Settlement:
+    """``close_gone_position`` : la position visée est absente de deux lectures distinctes à 10 s au moins
+    (``traderia.control.absence``). Le stop a pu être déplacé puis touché : l'issue reste ``UNKNOWN``, mais rien ne peut
+    plus arriver, et l'entrée se ferme avec les deux identifiants de lecture."""
+    if command.action is not ManagementAction.MOVE_STOP or command.new_stop_loss is None:
+        raise ValueError("cette lecture n'établit que l'issue d'un MOVE_STOP")
+    if gone.position_ticket != command.position_ticket:
+        raise ValueError("preuve d'absence d'une autre position")
+    return Settlement(
+        status=CommandStatus.UNKNOWN,
+        closes=True,
+        reason="position absente de deux lectures : le stop ne peut plus changer",
+        gone_readings=(gone.first_reading_id, gone.second_reading_id),
+    )
 
 
 def settle_cancellation(
