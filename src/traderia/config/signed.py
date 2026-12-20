@@ -16,6 +16,7 @@ from pydantic import ValidationError
 
 from traderia.config.loading import ConfigError
 from traderia.core.contracts import (
+    CalendarVerification,
     ContractModel,
     Mandate,
     QualificationCertificate,
@@ -24,6 +25,7 @@ from traderia.core.contracts import (
     SignedEnvelope,
     TradingMode,
 )
+from traderia.core.contracts.documents import MAX_CALENDAR_VERIFICATION_AGE
 from traderia.core.safety import ensure_real_trading_unlocked
 from traderia.core.signing import Verified, open_envelope
 
@@ -68,6 +70,11 @@ def check_applicable(document: ContractModel, now: datetime) -> None:
         case QualificationCertificate():
             if now >= document.expires_at:
                 raise DocumentRefusedError("certificat de qualification expiré")
+        case CalendarVerification():
+            if document.verified_at > now:
+                raise DocumentRefusedError("vérification du calendrier datée de l'avenir")
+            if now - document.verified_at > MAX_CALENDAR_VERIFICATION_AGE:
+                raise DocumentRefusedError("vérification du calendrier de plus de 24 heures (ADR 0046)")
         case _:
             pass
 

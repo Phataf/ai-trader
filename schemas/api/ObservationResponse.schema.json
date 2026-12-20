@@ -1,0 +1,451 @@
+{
+  "$defs": {
+    "Availability": {
+      "description": "État d'une donnée, distinct de l'état de l'objet qu'elle décrit.",
+      "enum": [
+        "AVAILABLE",
+        "STALE",
+        "UNKNOWN",
+        "UNAVAILABLE",
+        "NOT_DEPLOYED"
+      ],
+      "title": "Availability",
+      "type": "string"
+    },
+    "ChecksumCheck": {
+      "enum": [
+        "NOT_PROVIDED",
+        "MATCHED",
+        "REFUSED"
+      ],
+      "title": "ChecksumCheck",
+      "type": "string"
+    },
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "EnvironmentKind": {
+      "description": "Type d'environnement d'une base (ADR 0034 §3), inscrit par la migration ``0003`` et jamais modifiable.",
+      "enum": [
+        "OPERATIONAL",
+        "SIMULATION"
+      ],
+      "title": "EnvironmentKind",
+      "type": "string"
+    },
+    "ObservationIssueView": {
+      "additionalProperties": false,
+      "description": "Issue écrite par le lanceur à côté du rapport ; ``ended_at`` est l'heure réelle de l'observation.",
+      "properties": {
+        "ended_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ended At"
+        },
+        "exit_code": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Exit Code"
+        },
+        "outcome": {
+          "enum": [
+            "terminé",
+            "interrompu",
+            "refusé"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Started At"
+        }
+      },
+      "required": [
+        "outcome",
+        "exit_code",
+        "started_at",
+        "ended_at"
+      ],
+      "title": "ObservationIssueView",
+      "type": "object"
+    },
+    "ObservationLevel": {
+      "description": "Niveau atteint, parmi quatre, jamais confondus.",
+      "enum": [
+        "VALID_JSON",
+        "ATTACHED",
+        "ACCOUNT_CHECKED",
+        "BALANCE_READ"
+      ],
+      "title": "ObservationLevel",
+      "type": "string"
+    },
+    "ObservationProof": {
+      "description": "Preuve d'exécution du rapport : seul ``PROVEN`` laisse afficher ses niveaux.",
+      "enum": [
+        "PROVEN",
+        "ABSENT",
+        "REFUSED"
+      ],
+      "title": "ObservationProof",
+      "type": "string"
+    },
+    "ObservationReadView": {
+      "additionalProperties": false,
+      "description": "Ce que le rapport prouvé établit ; aucun montant, aucun numéro, aucun build, aucun code du terminal.",
+      "properties": {
+        "account": {
+          "anyOf": [
+            {
+              "const": "compte de démo A",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Account"
+        },
+        "account_checked": {
+          "title": "Account Checked",
+          "type": "boolean"
+        },
+        "age_seconds": {
+          "minimum": 0,
+          "title": "Age Seconds",
+          "type": "integer"
+        },
+        "attached": {
+          "title": "Attached",
+          "type": "boolean"
+        },
+        "balance_amount": {
+          "const": "non disponible",
+          "default": "non disponible",
+          "title": "Balance Amount",
+          "type": "string"
+        },
+        "balance_read": {
+          "title": "Balance Read",
+          "type": "boolean"
+        },
+        "complete": {
+          "title": "Complete",
+          "type": "boolean"
+        },
+        "launcher_reasons": {
+          "items": {
+            "pattern": "^[A-Z][A-Z0-9_]{2,47}$",
+            "type": "string"
+          },
+          "title": "Launcher Reasons",
+          "type": "array"
+        },
+        "launcher_tier": {
+          "anyOf": [
+            {
+              "enum": [
+                "poste",
+                "terminal",
+                "compte",
+                "engagements",
+                "historique"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Launcher Tier"
+        },
+        "level": {
+          "$ref": "#/$defs/ObservationLevel"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "result": {
+          "$ref": "#/$defs/ObservationResult"
+        }
+      },
+      "required": [
+        "result",
+        "level",
+        "complete",
+        "attached",
+        "account_checked",
+        "balance_read",
+        "balance_amount",
+        "account",
+        "launcher_tier",
+        "launcher_reasons",
+        "observed_at",
+        "age_seconds"
+      ],
+      "title": "ObservationReadView",
+      "type": "object"
+    },
+    "ObservationRefusal": {
+      "enum": [
+        "REPORT_MISSING",
+        "REPORT_UNREADABLE",
+        "REPORT_TOO_LARGE",
+        "REPORT_NOT_JSON",
+        "REPORT_UNKNOWN_KEY",
+        "REPORT_INVALID",
+        "REPORT_WRONG_ACCOUNT",
+        "REPORT_WRONG_ORIGIN",
+        "REPORT_LEVELS_INCONSISTENT",
+        "ISSUE_NOT_FINISHED",
+        "ISSUE_TIMES_INCONSISTENT",
+        "ISSUE_IN_FUTURE",
+        "EXIT_CODE_MISMATCH",
+        "CHECKSUMS_UNREADABLE",
+        "CHECKSUMS_DUPLICATE_NAME",
+        "CHECKSUM_MISSING",
+        "CHECKSUM_MISMATCH"
+      ],
+      "title": "ObservationRefusal",
+      "type": "string"
+    },
+    "ObservationResult": {
+      "enum": [
+        "OBSERVED",
+        "LAUNCHER_REFUSAL"
+      ],
+      "title": "ObservationResult",
+      "type": "string"
+    },
+    "ResponseMeta": {
+      "additionalProperties": false,
+      "properties": {
+        "api_version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Api Version",
+          "type": "string"
+        },
+        "database": {
+          "$ref": "#/$defs/Availability"
+        },
+        "environment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnvironmentKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "read_only": {
+          "const": true,
+          "default": true,
+          "title": "Read Only",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "api_version",
+        "generated_at",
+        "database",
+        "environment",
+        "read_only"
+      ],
+      "title": "ResponseMeta",
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "description": "Provenance d'une donnée : la table ou le fichier lu, et la provenance déclarée des lignes s'il y en a une.",
+      "properties": {
+        "data_origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DataOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name": {
+          "maxLength": 80,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "data_origin"
+      ],
+      "title": "Source",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Rapport d'observation D11 lu hors du dépôt, avec sa preuve d'exécution : une observation historique.\n\n``NOT_DEPLOYED`` : aucun réglage local ; ``UNAVAILABLE`` : rapport absent, illisible ou trop gros. ``read`` n'est\nrenseigné que si ``proof`` vaut ``PROVEN``.",
+  "properties": {
+    "availability": {
+      "$ref": "#/$defs/Availability"
+    },
+    "checksums": {
+      "$ref": "#/$defs/ChecksumCheck"
+    },
+    "issue": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ObservationIssueView"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "issue_file": {
+      "anyOf": [
+        {
+          "maxLength": 151,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Issue File"
+    },
+    "issue_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Issue Sha256"
+    },
+    "label": {
+      "const": "observation historique, pas une connexion active",
+      "default": "observation historique, pas une connexion active",
+      "title": "Label",
+      "type": "string"
+    },
+    "meta": {
+      "$ref": "#/$defs/ResponseMeta"
+    },
+    "proof": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ObservationProof"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "read": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ObservationReadView"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "refusals": {
+      "items": {
+        "$ref": "#/$defs/ObservationRefusal"
+      },
+      "title": "Refusals",
+      "type": "array"
+    },
+    "report_file": {
+      "anyOf": [
+        {
+          "maxLength": 151,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Report File"
+    },
+    "report_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Report Sha256"
+    },
+    "source": {
+      "$ref": "#/$defs/Source"
+    }
+  },
+  "required": [
+    "meta",
+    "availability",
+    "label",
+    "source",
+    "report_file",
+    "issue_file",
+    "report_sha256",
+    "issue_sha256",
+    "checksums",
+    "proof",
+    "refusals",
+    "issue",
+    "read"
+  ],
+  "title": "ObservationResponse",
+  "type": "object"
+}

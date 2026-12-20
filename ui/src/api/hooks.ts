@@ -23,3 +23,5 @@ export const useApiRisk = () =>
   useQuery({ queryKey: ["api", "risk"], queryFn: () => api.risk(), ...options });
 export const useApiSimulations = () =>
   useQuery({ queryKey: ["api", "simulations"], queryFn: () => api.simulations(), ...options });
+export const useApiObservation = () =>
+  useQuery({ queryKey: ["api", "observation"], queryFn: () => api.observation(), ...options });

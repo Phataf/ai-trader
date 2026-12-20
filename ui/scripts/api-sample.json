@@ -629,5 +629,47 @@
     ],
     "unread_files": 0,
     "ignored_entries": 0
+  },
+  "observation": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "availability": "AVAILABLE",
+    "label": "observation historique, pas une connexion active",
+    "source": {
+      "name": "rapport d'observation local (D11)",
+      "data_origin": "SIMULATED"
+    },
+    "report_file": "essai-observation-a.json",
+    "issue_file": "essai-observation-a.issue.json",
+    "report_sha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+    "issue_sha256": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+    "checksums": "NOT_PROVIDED",
+    "proof": "PROVEN",
+    "refusals": [],
+    "issue": {
+      "outcome": "terminé",
+      "exit_code": 0,
+      "started_at": "2026-12-07T21:00:12Z",
+      "ended_at": "2026-12-07T21:00:41Z"
+    },
+    "read": {
+      "result": "OBSERVED",
+      "level": "BALANCE_READ",
+      "complete": true,
+      "attached": true,
+      "account_checked": true,
+      "balance_read": true,
+      "balance_amount": "non disponible",
+      "account": "compte de démo A",
+      "launcher_tier": null,
+      "launcher_reasons": [],
+      "observed_at": "2026-12-07T21:00:41Z",
+      "age_seconds": 35959
+    }
   }
 }
