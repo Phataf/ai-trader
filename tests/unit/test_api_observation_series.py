@@ -467,6 +467,58 @@ def test_partial_report_after_an_interruption_stays_interrupted(
     assert latest.read is None
 
 
+@pytest.mark.parametrize(
+    ("report", "reason"),
+    [
+        (observed(account="compte de démo B"), ObservationRefusal.REPORT_WRONG_ACCOUNT),
+        (observed(data_origin="EXTERNAL_HISTORICAL"), ObservationRefusal.REPORT_WRONG_ORIGIN),
+    ],
+    ids=["autre-compte", "provenance-non-admise"],
+)
+def test_interrupted_pass_with_a_wrong_account_or_origin_is_refused(
+    folder: Folder, report: dict[str, Any], reason: ObservationRefusal
+) -> None:
+    """Un rapport partiel est attendu après une interruption ; un autre compte ou une autre provenance, non."""
+    folder.put(T0, report, interrupted(T0))
+    latest = series(folder.reader(), T0 + timedelta(minutes=5)).latest_attempt
+    assert latest is not None
+    assert latest.status is ObservationPassStatus.REFUSED
+    assert reason in latest.refusals
+
+
+def test_interrupted_issue_ending_before_its_start_is_refused(folder: Folder) -> None:
+    issue = interrupted(T0)
+    issue["fin_utc"] = _iso7(T0 - timedelta(seconds=5))
+    folder.put(T0, None, issue)
+    latest = series(folder.reader(), T0 + timedelta(minutes=5)).latest_attempt
+    assert latest is not None
+    assert latest.status is ObservationPassStatus.REFUSED
+    assert ObservationRefusal.ISSUE_TIMES_INCONSISTENT in latest.refusals
+
+
+@pytest.mark.parametrize("deviation", ["absent", "different"])
+def test_interrupted_pass_files_are_checked_against_the_checksums(folder: Folder, deviation: str) -> None:
+    """Avec des empreintes attendues, ce qui est présent d'un passage interrompu y est comparé."""
+    folder.put(T0, b'{"result": "obs', interrupted(T0))
+    names = [f"{stem(T0)}.json", f"{stem(T0)}.issue.json"]
+    folder.expect(names)
+    matched = series(folder.reader(sums=True), T0 + timedelta(minutes=5)).latest_attempt
+    assert matched is not None
+    assert matched.status is ObservationPassStatus.INTERRUPTED
+    assert matched.checksums is ChecksumCheck.MATCHED
+    if deviation == "absent":
+        folder.expect(names[:1])
+        reason = ObservationRefusal.CHECKSUM_MISSING
+    else:
+        (folder.root / names[1]).write_bytes(_bytes(interrupted(T0)) + b" ")
+        reason = ObservationRefusal.CHECKSUM_MISMATCH
+    latest = series(folder.reader(sums=True), T0 + timedelta(minutes=5)).latest_attempt
+    assert latest is not None
+    assert latest.status is ObservationPassStatus.REFUSED
+    assert latest.checksums is ChecksumCheck.REFUSED
+    assert reason in latest.refusals
+
+
 def test_finished_issue_without_report_is_an_anomaly_never_observed(folder: Folder) -> None:
     """C31."""
     folder.put(T0, None, finished(T0))
