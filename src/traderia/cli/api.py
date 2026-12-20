@@ -5,6 +5,8 @@ couvert par un test de refus :
 
 - écoute sur la boucle locale seulement (``127.0.0.1`` par défaut, ou ``::1``) ; aucune option n'ouvre le réseau ;
 - connexion sous ``tia_ui`` seulement, vérifiée par ``current_user`` avant d'écouter ;
+- droits effectifs de ``tia_ui`` égaux à la liste exacte des objets lus, vérifiés par une seule lecture du catalogue
+  (``traderia.api.startup_rights``) : le moindre écart, ou un schéma antérieur à la 0012, refuse le démarrage ;
 - aucun chemin vers le mode réel : provenance ``XM_DEMO`` (base ``OPERATIONAL``) ou ``SIMULATED`` (``--simulation``),
   contrôlée par ``check_startup`` ; aucune route d'écriture (``traderia.api.app``) ;
 - aucun secret en argument : le mot de passe de ``tia_ui`` est lu dans le coffre (``db.tia-ui``), enregistré dans le
@@ -24,6 +26,13 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from traderia.api.accounts import DEFAULT_ACCOUNTS_PATH, load_declared_accounts
 from traderia.api.app import create_app
+from traderia.api.freshness import DEFAULT_FRESHNESS_PATH, load_snapshot_stale_seconds
+from traderia.api.observation_report import (
+    DEFAULT_OBSERVATION_SETTINGS_PATH,
+    ObservationReportReader,
+    load_observation_settings,
+)
+from traderia.api.ops import DEFAULT_HEARTBEAT_PATH, OpsHealth, load_heartbeat_settings
 from traderia.api.read import PgReadRepository
 from traderia.api.serve import (
     DEFAULT_HOST,
@@ -33,7 +42,9 @@ from traderia.api.serve import (
     check_secret_strength,
     plan_serve,
 )
-from traderia.api.views import Assembler
+from traderia.api.simulations import DEFAULT_SIMULATIONS_PATH, SimulationsReader, load_simulations_policy
+from traderia.api.startup_rights import rights_deviations, rights_refusal
+from traderia.api.views import Assembler, Freshness
 from traderia.config.loading import ConfigError
 from traderia.core.ports import CheckedClock, SystemClock
 from traderia.observability.logging import configure_logging
@@ -83,10 +94,14 @@ def connect(plan: ServePlan, settings: Path, store: str, directory: Path) -> Eng
 
 
 def check_role(engine: Engine, expected: str) -> None:
+    """Rôle de la connexion, puis ses droits effectifs : la liste exacte des objets lus, rien de plus, rien de moins."""
     with engine.connect() as connection:
         user = connection.execute(text("SELECT current_user")).scalar_one()
-    if user != expected:
-        raise ApiServeRefusedError(f"connexion sous {user!r} au lieu de {expected!r}")
+        if user != expected:
+            raise ApiServeRefusedError(f"connexion sous {user!r} au lieu de {expected!r}")
+        deviations = rights_deviations(connection, expected)
+    if deviations:
+        raise ApiServeRefusedError(rights_refusal(deviations, expected))
 
 
 @api_app.command("serve")
@@ -102,6 +117,16 @@ def serve(  # noqa: PLR0917 - options de la ligne de commande
     accounts: Annotated[
         Path, typer.Option("--accounts", help="Comptes de démo déclarés (local) ; seuls référence et type sont lus.")
     ] = DEFAULT_ACCOUNTS_PATH,
+    freshness: Annotated[
+        Path, typer.Option("--freshness", help="Seuil de fraîcheur de la photographie du compte (H-UI-SNAPSHOT-STALE).")
+    ] = DEFAULT_FRESHNESS_PATH,
+    simulations: Annotated[
+        Path, typer.Option("--simulations", help="Répertoire et limites des séances simulées affichées (sans secret).")
+    ] = DEFAULT_SIMULATIONS_PATH,
+    observation: Annotated[
+        Path,
+        typer.Option("--observation", help="Réglage local du rapport D11 et de son issue (non versionné, facultatif)."),
+    ] = DEFAULT_OBSERVATION_SETTINGS_PATH,
     store: Annotated[Literal["auto", "keyring", "dpapi-file"], typer.Option("--store")] = "auto",
     directory: Annotated[Path, typer.Option("--dir", help="Répertoire du repli DPAPI.")] = Path("vault"),
 ) -> None:
@@ -111,6 +136,13 @@ def serve(  # noqa: PLR0917 - options de la ligne de commande
     except ApiServeRefusedError as exc:
         raise _fail(str(exc)) from None
     try:
+        snapshot_stale = load_snapshot_stale_seconds(freshness)  # avant toute connexion
+        sessions = load_simulations_policy(simulations)
+        observed = load_observation_settings(observation)
+    except ConfigError as exc:
+        raise _fail(str(exc)) from None
+    try:
+        heartbeat = load_heartbeat_settings(DEFAULT_HEARTBEAT_PATH)
         engine = connect(plan, settings, store, directory)
         kind = check_startup(engine, plan.origin)
         check_role(engine, plan.role)
@@ -118,9 +150,19 @@ def serve(  # noqa: PLR0917 - options de la ligne de commande
         raise _fail(str(exc)) from None
     except SQLAlchemyError as exc:
         raise _fail(f"base injoignable ({type(exc).__name__})") from None  # jamais le texte : il peut citer l'URL
+    repo = PgReadRepository(engine)
+    clock = CheckedClock(SystemClock())
     app = create_app(
-        Assembler(PgReadRepository(engine), CheckedClock(SystemClock()), lambda: load_declared_accounts(accounts)),
+        Assembler(
+            repo,
+            clock,
+            lambda: load_declared_accounts(accounts),
+            freshness=Freshness(snapshot_stale_after_seconds=snapshot_stale),
+            simulations=SimulationsReader(sessions) if sessions is not None else None,
+            observation=ObservationReportReader(observed) if observed is not None else None,
+        ),
         allowed_hosts=plan.allowed_hosts,
+        ops=OpsHealth(repo, clock, heartbeat),
     )
     typer.echo(
         f"API de lecture sur http://{plan.host}:{plan.port}/api/v1 (base {kind.value}, rôle {plan.role}, "

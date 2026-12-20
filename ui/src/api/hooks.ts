@@ -17,3 +17,11 @@ export const useApiIntegrity = () =>
   useQuery({ queryKey: ["api", "integrity"], queryFn: () => api.integrity(), ...options });
 export const useApiAccounts = () =>
   useQuery({ queryKey: ["api", "accounts"], queryFn: () => api.accounts(), ...options });
+export const useApiMandates = () =>
+  useQuery({ queryKey: ["api", "mandates"], queryFn: () => api.mandates(), ...options });
+export const useApiRisk = () =>
+  useQuery({ queryKey: ["api", "risk"], queryFn: () => api.risk(), ...options });
+export const useApiSimulations = () =>
+  useQuery({ queryKey: ["api", "simulations"], queryFn: () => api.simulations(), ...options });
+export const useApiObservation = () =>
+  useQuery({ queryKey: ["api", "observation"], queryFn: () => api.observation(), ...options });

@@ -1,0 +1,474 @@
+{
+  "$defs": {
+    "Availability": {
+      "description": "État d'une donnée, distinct de l'état de l'objet qu'elle décrit.",
+      "enum": [
+        "AVAILABLE",
+        "STALE",
+        "UNKNOWN",
+        "UNAVAILABLE",
+        "NOT_DEPLOYED"
+      ],
+      "title": "Availability",
+      "type": "string"
+    },
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "DocumentStatus": {
+      "description": "État d'un document signé à l'instant de la lecture, sur l'horloge de l'API.",
+      "enum": [
+        "IN_FORCE",
+        "PENDING",
+        "NOT_STARTED",
+        "EXPIRED",
+        "UNPROVEN",
+        "REAL_LOCKED"
+      ],
+      "title": "DocumentStatus",
+      "type": "string"
+    },
+    "EnvironmentKind": {
+      "description": "Type d'environnement d'une base (ADR 0034 §3), inscrit par la migration ``0003`` et jamais modifiable.",
+      "enum": [
+        "OPERATIONAL",
+        "SIMULATION"
+      ],
+      "title": "EnvironmentKind",
+      "type": "string"
+    },
+    "GlobalBudgetView": {
+      "additionalProperties": false,
+      "description": "Budget global de perte du réel (flux ``control.global-budgets``) et sa consommation (journal\n``control.loss-budget``). La consommation n'est lue que sur un journal vérifié ; sinon ``None``, jamais zéro.",
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/Availability"
+        },
+        "budget_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 2,
+              "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Budget Id"
+        },
+        "consumed_availability": {
+          "$ref": "#/$defs/Availability"
+        },
+        "consumed_usd": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Consumed Usd"
+        },
+        "consumption_source": {
+          "$ref": "#/$defs/Source"
+        },
+        "effective_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Effective At"
+        },
+        "exhausted_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exhausted At"
+        },
+        "open_risk_usd": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Open Risk Usd"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocumentStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "total_usd": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Total Usd"
+        },
+        "valid_from": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Valid From"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Version"
+        }
+      },
+      "required": [
+        "availability",
+        "budget_id",
+        "version",
+        "status",
+        "total_usd",
+        "valid_from",
+        "effective_at",
+        "consumed_usd",
+        "open_risk_usd",
+        "consumed_availability",
+        "exhausted_at",
+        "source",
+        "consumption_source"
+      ],
+      "title": "GlobalBudgetView",
+      "type": "object"
+    },
+    "KillSwitchView": {
+      "additionalProperties": false,
+      "description": "État seulement : l'API n'a aucune commande d'arrêt d'urgence.",
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/Availability"
+        },
+        "level": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z_]{2,40}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Level"
+        },
+        "recorded_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recorded At"
+        },
+        "since": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Since"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        }
+      },
+      "required": [
+        "availability",
+        "level",
+        "since",
+        "recorded_at",
+        "source"
+      ],
+      "title": "KillSwitchView",
+      "type": "object"
+    },
+    "LimitUsageView": {
+      "additionalProperties": false,
+      "description": "Une limite d'un mandat en vigueur et sa consommation. ``used`` vaut ``None`` quand rien ne l'a lue (positions et\ntrades ne sont pas accordés à l'interface) : jamais zéro.",
+      "properties": {
+        "limit": {
+          "enum": [
+            "risk_per_trade",
+            "max_open_risk_multiple",
+            "max_positions",
+            "max_trades_per_day",
+            "max_margin_fraction",
+            "capital_floor",
+            "loss_budget_total_usd"
+          ],
+          "title": "Limit",
+          "type": "string"
+        },
+        "max": {
+          "maxLength": 40,
+          "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+          "title": "Max",
+          "type": "string"
+        },
+        "unit": {
+          "enum": [
+            "FRACTION",
+            "MULTIPLE",
+            "COUNT",
+            "USD"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "used": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Used"
+        },
+        "used_availability": {
+          "$ref": "#/$defs/Availability"
+        }
+      },
+      "required": [
+        "limit",
+        "max",
+        "unit",
+        "used",
+        "used_availability"
+      ],
+      "title": "LimitUsageView",
+      "type": "object"
+    },
+    "MandateRiskView": {
+      "additionalProperties": false,
+      "properties": {
+        "account_refs": {
+          "items": {
+            "maxLength": 40,
+            "pattern": "^xm-demo-[a-z0-9][a-z0-9-]*$",
+            "type": "string"
+          },
+          "title": "Account Refs",
+          "type": "array"
+        },
+        "limits": {
+          "items": {
+            "$ref": "#/$defs/LimitUsageView"
+          },
+          "title": "Limits",
+          "type": "array"
+        },
+        "mandate_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Mandate Id",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mandate_id",
+        "version",
+        "account_refs",
+        "limits"
+      ],
+      "title": "MandateRiskView",
+      "type": "object"
+    },
+    "ResponseMeta": {
+      "additionalProperties": false,
+      "properties": {
+        "api_version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Api Version",
+          "type": "string"
+        },
+        "database": {
+          "$ref": "#/$defs/Availability"
+        },
+        "environment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnvironmentKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "read_only": {
+          "const": true,
+          "default": true,
+          "title": "Read Only",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "api_version",
+        "generated_at",
+        "database",
+        "environment",
+        "read_only"
+      ],
+      "title": "ResponseMeta",
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "description": "Provenance d'une donnée : la table ou le fichier lu, et la provenance déclarée des lignes s'il y en a une.",
+      "properties": {
+        "data_origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DataOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name": {
+          "maxLength": 80,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "data_origin"
+      ],
+      "title": "Source",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Risques en consultation : limites des mandats de démo en vigueur, état de l'arrêt d'urgence (sans commande),\nbudget global du réel. Les incidents n'ont aucune source accordée : ``NOT_DEPLOYED``.",
+  "properties": {
+    "global_budget": {
+      "$ref": "#/$defs/GlobalBudgetView"
+    },
+    "incidents_availability": {
+      "$ref": "#/$defs/Availability"
+    },
+    "kill_switch": {
+      "$ref": "#/$defs/KillSwitchView"
+    },
+    "mandates": {
+      "items": {
+        "$ref": "#/$defs/MandateRiskView"
+      },
+      "title": "Mandates",
+      "type": "array"
+    },
+    "mandates_availability": {
+      "$ref": "#/$defs/Availability"
+    },
+    "meta": {
+      "$ref": "#/$defs/ResponseMeta"
+    }
+  },
+  "required": [
+    "meta",
+    "mandates_availability",
+    "mandates",
+    "kill_switch",
+    "global_budget",
+    "incidents_availability"
+  ],
+  "title": "RiskResponse",
+  "type": "object"
+}

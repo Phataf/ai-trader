@@ -335,10 +335,12 @@ def test_a_late_equivalence_hardens_the_control_and_undeclared_pairs_are_refused
 def test_a_family_opened_together_shares_its_segment_and_no_one_else_does(world: Lab) -> None:
     batch = uuid4()
     members = [world.experiment(family="orb-2026-batch") for _ in range(2)]  # tous enregistrés avant la confirmation
-    world.confirm(members[0], batch_id=batch)
-    world.confirm(members[1], batch_id=batch)
-    with pytest.raises(ExposureRefusedError):
-        world.confirm(batch_id=uuid4())
+    world.registry.record_session_exposures([world.exposure(spec, world.run(spec), batch_id=batch) for spec in members])
+    with pytest.raises(ExposureRefusedError, match="SAME_DATA"):
+        world.confirm()
+    other = world.experiment()
+    with pytest.raises(ExposureRefusedError, match="SAME_DATA"):
+        world.registry.record_session_exposures([world.exposure(other, world.run(other), batch_id=uuid4())])
 
 
 def test_a_derived_dataset_carries_its_ancestors_and_cannot_hide_them(world: Lab, db: Any) -> None:
@@ -943,7 +945,9 @@ def concluded(world: Lab, decision: str, **metrics: Any) -> ExperimentSpec:
     spec = world.experiment()
     run = world.run(spec)
     world.registry.record_exposure(world.exposure(spec, run, role="EXPLORATION"))
-    world.result(spec, run, decision=decision, metrics={"mean-r": 0.1, **(metrics or JUSTIFIED)})
+    # jour du serveur et qualité des données écrits explicitement
+    measured = {"mean-r": 0.1, "server_day_measured": True, "data_quality_resolved": True}
+    world.result(spec, run, decision=decision, metrics={**measured, **(metrics or JUSTIFIED)})
     return spec
 
 

@@ -6,7 +6,7 @@ Elles s'appliquent après le Risk Engine, sur l'intention et sa décision de ris
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -41,7 +41,7 @@ RULE_STOPS_LEVEL: Final = "compliance.symbol.stops_level"
 RULE_FILLING: Final = "compliance.symbol.filling"
 RULE_VOLUME: Final = "compliance.symbol.volume"
 RULE_RATE: Final = "compliance.rate"
-RULE_SAME_ACCOUNT_HEDGING: Final = "compliance.same_account_hedging"  # PROVISOIRE : décision du propriétaire attendue
+RULE_SAME_ACCOUNT_HEDGING: Final = "compliance.same_account_hedging"  # ADR 0040, option A
 
 ENTRY_RULE_IDS: Final = (
     RULE_RISK_DECISION,
@@ -69,6 +69,7 @@ PRACTICE_GUARDS: Final = {
     "martingale": "structurel : le dimensionnement ne relève jamais le risque après une perte (AC1-33) ; "
     "risk.ledger.loss_pause",
     "averaging_down": RULE_AVERAGING_DOWN,
+    "same_account_hedging": RULE_SAME_ACCOUNT_HEDGING,
 }
 
 # Hypothèse nommée (docs/runbook/xm-facts.md) : un niveau de stop nul signifie un niveau flottant ; la distance
@@ -80,13 +81,10 @@ MARKET_FILLINGS: Final = frozenset({FillingMode.FOK, FillingMode.IOC})
 
 @dataclass(frozen=True, slots=True)
 class ComplianceSettings:
-    """Réglages bornés du Compliance Engine.
-
-    ``same_account_hedging_refused`` est PROVISOIRE : la couverture dans un même compte n'est pas encore une pratique
-    interdite de ``config/compliance.yaml`` ; le refus est le défaut prudent jusqu'à la décision du propriétaire."""
+    """Réglages bornés du Compliance Engine. Aucun ne désactive une règle (ADR 0040 : la couverture dans un même compte
+    est une pratique interdite obligatoire)."""
 
     unknown_budget_retry_seconds: int = 5
-    same_account_hedging_refused: bool = True
 
     def __post_init__(self) -> None:
         if not 1 <= self.unknown_budget_retry_seconds <= 60:
@@ -294,18 +292,60 @@ def check_rate(
     return _ok(RULE_RATE), None
 
 
-# --- couverture dans un même compte (PROVISOIRE) --------------------------------------------------------------------
+# --- couverture dans un même compte (ADR 0040, option A) ------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RestingOpening:
+    """Ordre en attente du compte : il peut ouvrir une position à tout moment (ADR 0040, invariant 1)."""
+
+    symbol: str
+    side: Side
 
 
 def check_same_account_hedging(
-    *, intent: TradeIntent, positions: Iterable[PositionState] | None, settings: ComplianceSettings
+    *,
+    intent: TradeIntent,
+    positions: Iterable[PositionState] | None,
+    resting_orders: Iterable[RestingOpening] | None,
+    unsettled_entries: Sequence[UUID] | None,
+    settings: ComplianceSettings,
 ) -> CheckResult:
-    """Position opposée sur le même symbole dans le même compte : refusée par défaut (PROVISOIRE)."""
-    if not settings.same_account_hedging_refused:
-        return _ok(RULE_SAME_ACCOUNT_HEDGING, "règle désactivée par réglage (décision du propriétaire)")
-    if positions is None:
-        return _no(RULE_SAME_ACCOUNT_HEDGING, "positions du compte indisponibles")
-    for held in positions:
-        if held.symbol == intent.symbol and held.side is not intent.side:
-            return _no(RULE_SAME_ACCOUNT_HEDGING, "position opposée dans le même compte (règle provisoire)")
-    return _ok(RULE_SAME_ACCOUNT_HEDGING)
+    """Ouverture opposée sur le même symbole dans le même compte : refusée, toujours (ADR 0040, invariants 1 et 3).
+
+    Trois lectures du compte : positions, ordres en attente, entrées signées sans issue réconciliée (``UNKNOWN``
+    compris). Une entrée sans issue refuse quel que soit son sens : elle a pu ouvrir une position encore invisible, et
+    cette règle ne connaît ni son symbole ni son sens. C'est plus strict que l'invariant 1, qui ne vise que le même
+    symbole en sens opposé, et cohérent avec ``ENTRY_UNSETTLED`` du Risk Engine. Une lecture absente refuse."""
+    del settings  # aucun réglage ne désactive cette règle
+    refusal = _hedging_refusal(intent, positions, resting_orders, unsettled_entries)
+    return _ok(RULE_SAME_ACCOUNT_HEDGING) if refusal is None else _no(RULE_SAME_ACCOUNT_HEDGING, refusal)
+
+
+def _hedging_refusal(
+    intent: TradeIntent,
+    positions: Iterable[PositionState] | None,
+    resting_orders: Iterable[RestingOpening] | None,
+    unsettled_entries: Sequence[UUID] | None,
+) -> str | None:
+    """Le premier motif de refus, dans l'ordre des lectures ; ``None`` : aucune ouverture opposée connue."""
+    if positions is None or resting_orders is None or unsettled_entries is None:
+        missing = [
+            what
+            for what, reading in (
+                ("positions", positions),
+                ("ordres en attente", resting_orders),
+                ("entrées signées sans issue", unsettled_entries),
+            )
+            if reading is None
+        ]
+        return f"{missing[0]} du compte indisponibles"
+    found = (
+        (any(p.symbol == intent.symbol and p.side is not intent.side for p in positions), "position opposée"),
+        (
+            any(o.symbol == intent.symbol and o.side is not intent.side for o in resting_orders),
+            "ordre en attente opposé",
+        ),
+        (bool(unsettled_entries), "entrée signée sans issue, de sens inconnu,"),
+    )
+    return next((f"{what} dans le même compte" for hit, what in found if hit), None)

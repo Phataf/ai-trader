@@ -51,6 +51,7 @@ from .documents import (
     MAX_REARM_VALIDITY,
     MAX_STATUS_DECISION_WINDOW,
     REAL_UNLOCK_ACKNOWLEDGEMENT,
+    CalendarVerification,
     RealUnlockDocument,
     RearmDocument,
     SignedEnvelope,
@@ -63,6 +64,7 @@ from .enums import (
     Approach,
     AssetClass,
     CalcMode,
+    ClockCheck,
     CommandStatus,
     ComplianceStatus,
     CycleEndReason,
@@ -88,6 +90,7 @@ from .enums import (
     ReportingFrequency,
     RequestCategory,
     RiskDecisionStatus,
+    ServiceState,
     Severity,
     Side,
     SizingBase,
@@ -116,6 +119,7 @@ from .lab import (
     ExperimentResult,
     ExperimentSpec,
     KnowledgeEntry,
+    RandomWitnessDeclaration,
     RegimeState,
     StrategySpec,
     StrategyStatusChange,
@@ -129,7 +133,17 @@ from .ledger import (
     cumulative_net_loss,
     loss_budget_consumed,
 )
-from .market import Bar, CalendarEvent, ServerClockSample, SpreadSample, SymbolSpec, Tick, TradingSession
+from .market import (
+    Bar,
+    CalendarEvent,
+    ScheduledRelease,
+    ScheduledReleaseList,
+    ServerClockSample,
+    SpreadSample,
+    SymbolSpec,
+    Tick,
+    TradingSession,
+)
 from .models import (
     BUDGET_ALERT_FRACTION,
     ChatMessage,
@@ -144,6 +158,7 @@ from .models import (
     ToolSpec,
     cutoff_precedes,
 )
+from .ops import OpsHealthReport, ServiceHealth
 from .orders import (
     MAX_COMMAND_TTL,
     MAX_PENDING_LIFETIME,
@@ -197,6 +212,8 @@ FROZEN_V1: tuple[type[ContractModel], ...] = (
     Bar,
     SpreadSample,
     CalendarEvent,
+    ScheduledRelease,  # ADR 0046, figé à sa fusion
+    ScheduledReleaseList,  # ADR 0046, figé à sa fusion
     ServerClockSample,
     RiskLimits,
     FinancialCycle,
@@ -216,6 +233,7 @@ FROZEN_V1: tuple[type[ContractModel], ...] = (
     RearmDocument,
     RealUnlockDocument,
     StrategyStatusDecision,  # ADR 0036, figé à sa fusion
+    CalendarVerification,  # ADR 0046, figé à sa fusion
     KillSwitchCommand,
     KillSwitchState,
     ShadowMandateResult,
@@ -234,6 +252,7 @@ FROZEN_V1: tuple[type[ContractModel], ...] = (
     DataQualityReport,
     ExperimentSpec,
     ExperimentResult,
+    RandomWitnessDeclaration,  # ADR 0047
     StrategySpec,
     StrategyStatusChange,
     KnowledgeEntry,
@@ -277,6 +296,9 @@ DRAFT_V0: tuple[type[ContractModel], ...] = (
     FundamentalFact,
     PositioningReport,
     SentimentReading,
+    # Jalon 1.9 : exploitation (état des services), brouillons jusqu'à la migration de tia.service_states
+    ServiceHealth,
+    OpsHealthReport,
 )
 
 __all__ = [
@@ -311,9 +333,11 @@ __all__ = [
     "Bar",
     "CalcMode",
     "CalendarEvent",
+    "CalendarVerification",
     "CampaignParticipant",
     "ChatMessage",
     "CheckResult",
+    "ClockCheck",
     "CommandStatus",
     "ComplianceDecision",
     "ComplianceStatus",
@@ -387,6 +411,7 @@ __all__ = [
     "ModelResponse",
     "ModelUse",
     "NormalizedProvenance",
+    "OpsHealthReport",
     "OrderCommand",
     "OrderType",
     "PortfolioReport",
@@ -396,6 +421,7 @@ __all__ = [
     "ProfitOption",
     "ProfitTargets",
     "QualificationCertificate",
+    "RandomWitnessDeclaration",
     "RateLimitPolicy",
     "RealUnlockDocument",
     "RearmDocument",
@@ -408,8 +434,12 @@ __all__ = [
     "RiskDecision",
     "RiskDecisionStatus",
     "RiskLimits",
+    "ScheduledRelease",
+    "ScheduledReleaseList",
     "SentimentReading",
     "ServerClockSample",
+    "ServiceHealth",
+    "ServiceState",
     "Severity",
     "ShadowMandateResult",
     "Side",

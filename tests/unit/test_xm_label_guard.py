@@ -47,6 +47,19 @@ ALLOWED: dict[str, str] = {
         "exécution prospective, EXTERNAL_HISTORICAL, SIMULATED, prudence absente ou inconnue) ; objets en mémoire, "
         "jamais écrits (décision du propriétaire du 2026-12-08, revue de coordination)"
     ),
+    "unit/test_strategies_acceptance.py": (
+        "recette technique : un contexte XM_DEMO sur des barres SIMULATED est refusé (StrategyDataError), provenance "
+        "elle-même"
+    ),
+    "unit/test_strategies_execution_anchor.py": (
+        "trend-breakout 1.1.0 : une cotation d'une autre provenance qu'une intention XM_DEMO est refusée "
+        "(StrategyDataError), provenance elle-même ; objets en mémoire, jamais écrits (revue de coordination du "
+        "2026-12-17)"
+    ),
+    "unit/test_api_observation_report.py": (
+        "lecteur du rapport D11 : la provenance XM_DEMO d'un rapport réel est admise ; le rapport du test est fictif "
+        "et n'est jamais présenté comme une mesure (RACCORD-A, revue de coordination du 2026-12-20)"
+    ),
 }
 
 

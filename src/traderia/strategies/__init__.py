@@ -6,6 +6,9 @@ définitive.
 Jalon 2.5, incrément 2 : composants purs (``components``), composition gardée (``composition``), deux familles de
 recherche (``trend_breakout``, ``mean_reversion``). Ce paquet ne dépend que de ``traderia.core``. Exécuter une
 stratégie d'ici n'est jamais une admission ni une qualification : son statut vit dans le journal de la bibliothèque.
+
+Parcours C : les ordres de recette technique (``acceptance``), un plan fixé d'avance qui n'est ni une stratégie de la
+bibliothèque ni une candidate ; ils sont absents de ``STRATEGIES``.
 """
 
 from __future__ import annotations
@@ -16,6 +19,15 @@ from typing import Final
 
 from traderia.core.contracts.lab import StrategySpec
 
+from .acceptance import (
+    ACCEPTANCE_STRATEGY_ID,
+    AcceptanceBook,
+    AcceptanceBookError,
+    AcceptanceOrders,
+    AcceptancePlan,
+    AcceptancePlanError,
+    BookItem,
+)
 from .composition import (
     CompositionError,
     DeterministicStrategy,
@@ -44,9 +56,16 @@ def build_strategy(spec: StrategySpec, context: IntentContext) -> DeterministicS
 
 
 __all__ = [
+    "ACCEPTANCE_STRATEGY_ID",
     "MEAN_REVERSION",
     "STRATEGIES",
     "TREND_BREAKOUT",
+    "AcceptanceBook",
+    "AcceptanceBookError",
+    "AcceptanceOrders",
+    "AcceptancePlan",
+    "AcceptancePlanError",
+    "BookItem",
     "CompositionError",
     "DeterministicStrategy",
     "ExposureReader",

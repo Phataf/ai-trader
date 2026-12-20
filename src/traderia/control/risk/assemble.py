@@ -13,8 +13,10 @@ existe déjà compte une fois, reconnu par son ticket ou par le commentaire du s
 Une entrée signée sans issue bloque toute autre entrée du compte : son risque et sa marge ne se lisent nulle part. Elle
 bloque encore quand sa position apparaît, jusqu'à ce que son issue soit enregistrée. Les sorties ne passent pas ici.
 
-La liste des entrées et celle des ordres se lisent **avant** les positions : dans l'autre sens, un ordre exécuté entre
-les deux lectures manquerait partout.
+**Deux listes, deux dates.** Les ordres en attente se lisent **avant** les positions, dans la même passe : dans
+l'autre sens, un ordre exécuté entre les deux lectures manquerait partout. ``listed_at`` est le début de cette passe.
+Les entrées sans issue se lisent **après**, mais décrivent ce début (``as_of``) ou un instant plus ancien : une entrée
+aboutie pendant la passe reste comptée sans issue, puisque sa position a pu ne pas être vue.
 
 Le certificat reste non vérifié : rien ne le vérifie encore, donc le risque offensif est refusé (ADR 0009).
 """
@@ -28,7 +30,7 @@ from typing import NoReturn
 from uuid import UUID
 
 from traderia.control.readings import AssemblyLimits, account_refusal, check_bounds, spec_refusal, tick_refusal
-from traderia.control.risk.engine import DEFAULT_SETTINGS, RiskContext, RiskInputUnavailableError
+from traderia.control.risk.engine import DEFAULT_SETTINGS, RiskContext, RiskInputCode, RiskInputUnavailableError
 from traderia.control.risk.rules import RiskSettings
 from traderia.core.contracts import (
     AccountSnapshot,
@@ -118,11 +120,31 @@ class PendingOrder:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class UnsettledEntries:
+    """Commandes d'entrée signées sans issue à ``as_of``, ou signées depuis."""
+
+    command_ids: tuple[UUID, ...]
+    as_of: datetime
+    read_at: datetime
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ExitsDue:
+    """Positions du compte dont une sortie décidée n'était pas finie à ``as_of``, ou s'est finie depuis (173-Q3).
+    Vide seulement si le suivi des sorties a été lu ; une lecture impossible est ``None`` chez l'appelant."""
+
+    position_tickets: tuple[int, ...]
+    as_of: datetime
+    read_at: datetime
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ExposureReading:
     account: AccountSnapshot
     pending_orders: tuple[PendingOrder, ...]  # tous ceux du compte
-    unsettled_entries: tuple[UUID, ...]  # commandes d'entrée signées, sans issue connue
-    listed_at: datetime  # lecture de ces deux listes, avant les positions
+    listed_at: datetime  # début de la passe : ordres en attente, puis positions
+    unsettled: UnsettledEntries
+    exits_due: ExitsDue
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -228,9 +250,11 @@ def risk_context(
     )
 
 
-def _refuse(intent: TradeIntent, code: str, message: str) -> NoReturn:
-    _log.warning("risk_context_refused", code=code, intent_id=str(intent.intent_id), account_ref=intent.account_ref)
-    raise RiskInputUnavailableError(f"{message} : aucune décision possible")
+def _refuse(intent: TradeIntent, code: RiskInputCode, message: str) -> NoReturn:
+    _log.warning(
+        "risk_context_refused", code=code.value, intent_id=str(intent.intent_id), account_ref=intent.account_ref
+    )
+    raise RiskInputUnavailableError(code, message)
 
 
 def _open_positions(
@@ -238,13 +262,21 @@ def _open_positions(
 ) -> int:
     refusal = account_refusal(intent, intent.account_ref, exposure.account if exposure else None, now, limits)
     if exposure is None or refusal is not None:
-        _refuse(intent, f"POSITIONS_{refusal}", "positions ouvertes inconnues")
+        _refuse(intent, RiskInputCode(f"POSITIONS_{refusal}"), "positions ouvertes inconnues")
     if exposure.listed_at > exposure.account.captured_at:
-        _refuse(intent, "LISTS_AFTER_POSITIONS", "ordres lus après les positions")
+        _refuse(intent, RiskInputCode.LISTS_AFTER_POSITIONS, "ordres lus après les positions")
     if not limits.recent(exposure.listed_at, now, limits.account_max_age_seconds):
-        _refuse(intent, "LISTS_STALE", "liste des ordres périmée")
-    if exposure.unsettled_entries:
-        _refuse(intent, "ENTRY_UNSETTLED", "entrée signée sans issue connue")
+        _refuse(intent, RiskInputCode.LISTS_STALE, "liste des ordres périmée")
+    unsettled = exposure.unsettled
+    if unsettled.as_of > exposure.listed_at:
+        _refuse(intent, RiskInputCode.UNSETTLED_AFTER_START, "entrées sans issue décrites après le début de la passe")
+    if unsettled.read_at < unsettled.as_of:
+        _refuse(intent, RiskInputCode.UNSETTLED_READ_EARLY, "entrées sans issue lues avant l'instant décrit")
+    if not limits.recent(unsettled.read_at, now, limits.account_max_age_seconds):
+        _refuse(intent, RiskInputCode.UNSETTLED_STALE, "entrées sans issue lues il y a trop longtemps")
+    if unsettled.command_ids:
+        _refuse(intent, RiskInputCode.ENTRY_UNSETTLED, "entrée signée sans issue connue")
+    _exits_due(intent, exposure, now, limits)
     positions = exposure.account.positions
     tickets = {p.position_ticket for p in positions}
     tags = {p.comment for p in positions if p.comment.startswith(COMMENT_PREFIX)}
@@ -252,16 +284,30 @@ def _open_positions(
     return len(positions) + len(pending)
 
 
+def _exits_due(intent: TradeIntent, exposure: ExposureReading, now: datetime, limits: RiskAssemblyLimits) -> None:
+    """173-Q3, décision du propriétaire du 2026-12-18 à 11:40 : « Aucune nouvelle entrée sur un compte lorsqu'une
+    sortie reste due. » Même règle d'horloges que les entrées sans issue ; une seule sortie due suffit."""
+    due = exposure.exits_due
+    if due.as_of > exposure.listed_at:
+        _refuse(intent, RiskInputCode.EXITS_DUE_AFTER_START, "sorties dues décrites après le début de la passe")
+    if due.read_at < due.as_of:
+        _refuse(intent, RiskInputCode.EXITS_DUE_READ_EARLY, "sorties dues lues avant l'instant décrit")
+    if not limits.recent(due.read_at, now, limits.account_max_age_seconds):
+        _refuse(intent, RiskInputCode.EXITS_DUE_STALE, "sorties dues lues il y a trop longtemps")
+    if due.position_tickets:
+        _refuse(intent, RiskInputCode.EXIT_DUE, "une sortie reste due sur le compte")
+
+
 def _measures(
     intent: TradeIntent, measures: SymbolMeasures | None, now: datetime, limits: RiskAssemblyLimits
 ) -> tuple[Decimal, Decimal | None]:
     wanted = (intent.account_ref, intent.symbol, intent.data_origin)
     if measures is None or (measures.account_ref, measures.symbol, measures.data_origin) != wanted:
-        _refuse(intent, "COST_UNKNOWN", "coût par lot absent ou d'un autre symbole")
+        _refuse(intent, RiskInputCode.COST_UNKNOWN, "coût par lot absent ou d'un autre symbole")
     if not limits.recent(measures.measured_at, now, limits.measures_max_age_seconds):
-        _refuse(intent, "MEASURES_STALE", "coût et spread de référence périmés")
+        _refuse(intent, RiskInputCode.MEASURES_STALE, "coût et spread de référence périmés")
     if measures.cost_per_lot is None or measures.cost_per_lot < 0:
-        _refuse(intent, "COST_UNKNOWN", "coût par lot inconnu")
+        _refuse(intent, RiskInputCode.COST_UNKNOWN, "coût par lot inconnu")
     return measures.cost_per_lot, measures.spread_reference_points
 
 

@@ -46,7 +46,8 @@ def test_trade_rate_never_exceeds_the_terminal_share() -> None:
 
 
 def test_burst_is_available_after_idle_time() -> None:
-    rl, time = limiter()
+    time = FakeTime()
+    rl = RateLimiter(policy(), monotonic=time.monotonic, sleep=time.sleep, exit_reserves={})  # sans réserve (D4)
     time.now += 100  # inactivité : la rafale se reconstitue (3 pour INFO)
     for _ in range(3):
         assert rl.acquire(RequestCategory.INFO) == 0
@@ -138,7 +139,7 @@ def test_requests_are_journaled_before_being_counted() -> None:
         rl.acquire(RequestCategory.INFO)
     journal.broken = False
     assert rl.acquire(RequestCategory.INFO) == 0  # la requête refusée n'a rien consommé (rafale intacte)
-    assert rl.acquire(RequestCategory.INFO) == 0
+    assert rl.acquire(RequestCategory.INFO, for_exit=True) == 0  # D4 : les deux derniers jetons, aux sorties
 
 
 def test_symbol_buckets_are_restored_lazily() -> None:
@@ -237,7 +238,20 @@ def test_a_terminal_too_many_cannot_exceed_the_vps_ceiling() -> None:
     ceiling = policy().per_vps[RequestCategory.TRADE].per_minute
     assert max_per_minute(shared.reserved["vps:vps-1:TRADE"]) <= ceiling
     assert max_per_minute(shared.reserved["system:TRADE"]) <= policy().system[RequestCategory.TRADE].per_minute
-    assert shared.refusals > 0  # les compteurs locaux seuls auraient laissé passer
+    # D4 : la part du connecteur tient TRADE (9 par compte) ; 4 x 9 = 36 < 60, TRADE n'atteint plus le plafond du VPS.
+    for scope in scopes:
+        connector = shared.reserved[f"account:{scope.account_ref}:TRADE:connector"]
+        assert max_per_minute(connector) <= policy().connector_per_minute(RequestCategory.TRADE)
+    refused_before = shared.refusals
+    for _ in range(60):  # ORDER_CHECK, hors des parts du gardien : 4 parts de 39 > 120
+        for rl in limiters:
+            rl.acquire(RequestCategory.ORDER_CHECK)
+    ceiling = policy().per_vps[RequestCategory.ORDER_CHECK].per_minute
+    assert max_per_minute(shared.reserved["vps:vps-1:ORDER_CHECK"]) <= ceiling
+    assert (
+        max_per_minute(shared.reserved["system:ORDER_CHECK"]) <= policy().system[RequestCategory.ORDER_CHECK].per_minute
+    )
+    assert shared.refusals > refused_before  # les compteurs locaux seuls auraient laissé passer
 
 
 def test_a_duplicate_process_shares_the_terminal_and_account_budget() -> None:

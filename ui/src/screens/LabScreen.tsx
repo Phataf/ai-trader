@@ -7,10 +7,12 @@ import { BarChart } from "@/components/charts/SvgCharts";
 import { type Column, DataTable } from "@/components/DataTable";
 import { Amount, Percent, Time } from "@/components/Figures";
 import { EmptyState, KeyValues, Loaded, PageHeader, Panel } from "@/components/Panel";
-import { useExperiments, useExposures, useKnowledge, useStrategies } from "@/data/hooks";
+import { useDataSource, useExperiments, useExposures, useKnowledge, useStrategies } from "@/data/hooks";
 import type { ExperimentView, ExposureView, KnowledgeView, StrategyView } from "@/domain/types";
 import { useI18n } from "@/i18n";
 import { formatAmount, toNumberForGeometry } from "@/lib/decimal";
+import { LabOperational } from "./LabOperational";
+
 import l from "./lab.module.css";
 import s from "./screens.module.css";
 
@@ -455,7 +457,13 @@ function Exposures() {
   );
 }
 
+/** Mode opérationnel : les séances simulées lues par /simulations ; le reste du laboratoire reste sans source. */
 export function LabScreen() {
+  const { info } = useDataSource();
+  return info.mock ? <MockLabScreen /> : <LabOperational />;
+}
+
+function MockLabScreen() {
   const { m } = useI18n();
   const search = routeApi.useSearch();
   const navigate = routeApi.useNavigate();

@@ -34,6 +34,7 @@ Conventions de calcul (hypothèses nommées, ``docs/lab/backtest.md``) :
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated, Final, Literal
 
@@ -52,6 +53,7 @@ from traderia.core.contracts.base import (
 )
 from traderia.core.contracts.enums import Weekday
 from traderia.lab.registry.canonical import unsigned_sha256
+from traderia.lab.registry.server_day import UTC_MIDNIGHT, ServerDay
 
 from .errors import InstrumentParametersError
 
@@ -383,14 +385,42 @@ def from_symbol_spec(
     return parameters
 
 
-def cost_assumptions_text(parameters: Iterable[InstrumentParameters]) -> str:
+EARLIEST_DEFAULT_ROLLOVER_MINUTE: Final = 14 * 60
+ROLLOVER_RULE_ADOPTED_AT: Final = datetime(2026, 12, 14, tzinfo=UTC)
+"""Adoption de ``check_rollover_minutes`` (coordination, 2026-12-13) : jamais avancée ni retirée."""
+
+
+def check_rollover_minutes(
+    parameters: Iterable[InstrumentParameters], server_day: ServerDay, registered_at: datetime
+) -> None:
+    """Refuse, pour une expérience préenregistrée depuis ``ROLLOVER_RULE_ADOPTED_AT``, un passage des swaps avant
+    14 h UTC avec le jour par défaut : le moteur ``1.0.0`` y lit le mauvais jour de la semaine (nuit triple trop tôt).
+
+    **Tout code qui construit une spécification doit l'appeler avant ``register_experiment``** : le registre ne voit
+    que l'empreinte des paramètres. ``check_request`` la rappelle en dernier recours, avant tout effet ; l'expérience
+    refusée là est déjà enregistrée, et elle compte comme un essai de sa famille. ``registered_at`` décide, jamais
+    l'horloge de l'exécution : une expérience plus ancienne tourne et se rejoue sans changement."""
+    if not server_day.is_default or registered_at < ROLLOVER_RULE_ADOPTED_AT:
+        return
+    early = [p for p in parameters if p.rollover_utc_minute.value < EARLIEST_DEFAULT_ROLLOVER_MINUTE]
+    if early:
+        found = ", ".join(f"{p.symbol} à {p.rollover_utc_minute.value}" for p in early)
+        raise InstrumentParametersError(
+            f"passage des swaps avant 14 h UTC avec le jour par défaut ({found} minutes) : jour de la semaine faux"
+        )
+
+
+def cost_assumptions_text(parameters: Iterable[InstrumentParameters], server_day: ServerDay = UTC_MIDNIGHT) -> str:
     """Texte de ``ExperimentSpec.cost_assumptions`` : identifiants, versions et empreintes des paramètres utilisés,
-    donc compris dans ``spec_sha256``. Le moteur refuse de tourner avec d'autres paramètres."""
+    donc compris dans ``spec_sha256``. Le moteur refuse de tourner avec d'autres paramètres. Un jour du serveur autre
+    que le défaut s'y ajoute (``registered_server_day`` le relit) ; le défaut n'y laisse aucune trace."""
     items = sorted(parameters, key=lambda p: p.symbol)
     if not items:
         raise InstrumentParametersError("au moins un jeu de paramètres d'instrument")
     parts = [f"{p.symbol}={p.parameters_id}@{p.version}:{p.sha256()}" for p in items]
     text = "lab-instruments " + " ".join(parts)
+    if not server_day.is_default:
+        text += f" server-day {server_day.label}"
     if len(text) > 500:
         raise InstrumentParametersError("trop d'instruments pour cost_assumptions (500 caractères)")
     return text

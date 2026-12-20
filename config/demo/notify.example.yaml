@@ -1,8 +1,8 @@
 notify:
   telegram:
     enabled: true
-    bot_token_ref: notify.telegram.bot_token
-    allowed_chat_ids_ref: notify.telegram.chat_ids
+    bot_token_ref: notify.telegram.bot-token     # nom d'entrée du coffre-fort (pas de souligné : SECRET_NAME_PATTERN)
+    allowed_chat_ids_ref: notify.telegram.chat-ids   # liste blanche : 1 à 10 identifiants entiers, séparés par des virgules
     commands: [status, pause, stop]   # uniquement des commandes qui réduisent le risque
   email:
     enabled: true
@@ -12,4 +12,6 @@ notify:
     to_address: ""
     password_ref: notify.smtp.password
   daily_summary_at_utc: "21:15"
-  dedup_window_minutes: 15
+  dedup_window_minutes: 15            # paramètre de conception : 900 s (traderia.notify, Deduplicator)
+  rate_limit_max_messages: 10         # paramètre de conception : au plus 10 messages…
+  rate_limit_per_seconds: 60          # … par fenêtre glissante de 60 s (RateLimiter) ; voir H-NOTIFY-TELEGRAM-LIMIT

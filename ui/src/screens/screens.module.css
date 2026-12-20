@@ -707,3 +707,23 @@
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
+
+/* --- D11 observation report (historical, never a live connection) ----------------------------------------- */
+.historical {
+  margin: 0 0 8px;
+}
+.inline {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.stackedMono {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.stackedMono > span {
+  overflow-wrap: anywhere;
+}

@@ -45,6 +45,15 @@ Pour chaque instant de clôture `c` de l'unité d'exécution, tous symboles conf
   d'exécution, n'est connue qu'à la fin de sa période, même s'il y manque des barres.
 - Une intention datée d'un autre instant que la décision arrête l'exécution (`LookAheadError`) ; une intention rendue
   deux fois, ou sous une autre référence de stratégie, aussi.
+- La vue rend aussi une cotation exécutable (`MarketView.quote`, source `BacktestEngine.quotes`) : offre = clôture de la
+  dernière barre close de l'unité d'exécution, demande = offre + spread du scénario × point, datée de cette clôture.
+  Jamais l'ouverture suivante : l'ordre au marché s'y exécute ensuite, et l'écart entre clôture et ouverture compte
+  comme glissement. Sans barre close, aucune cotation. Une stratégie ancrée sur l'exécution (`trend-breakout` 1.1.0)
+  y compte ses distances de stop et d'objectif.
+- Une cotation datée après l'instant de la décision arrête l'exécution (`LookAheadError`, levée par
+  `MarketView.quote`). La stratégie ancrée accepte une cotation datée de l'instant ou après, car en direct le tick
+  qui suit la clôture est le bon prix. La vue du backtest est donc la seule frontière contre un prix futur servi par
+  une source (`tests/unit/test_lab_backtest_quote_lookahead.py`).
 - Tests dédiés (`tests/unit/test_lab_backtest_lookahead.py`) :
   - données piégées : prix multipliés après une coupure ;
   - futur remplacé par une autre trajectoire ;
@@ -62,7 +71,13 @@ L'ordre des prix dans une barre est inconnu (H-BT-05). Les règles choisissent t
 - Un ordre en attente exécuté dans une barre peut y être stoppé, jamais y atteindre son objectif. Un ordre au marché,
   exécuté à l'ouverture, peut atteindre les deux (le stop d'abord).
 - Écart d'ouverture au-delà du stop : exécution à l'ouverture, moins le glissement.
-- Ordres limite et objectifs au prix demandé, sans amélioration.
+- Ordre limite : exécuté seulement si le cours le **dépasse** d'au moins un pas de cotation, spread compris
+  (H-XM-LIMIT-TICK). Un ordre seulement touché reste en attente : d'autres étaient peut-être servis avant lui. Un pas
+  est un minimum prudent, pas une mesure. Avant le 2026-12-14, un simple contact suffisait : aucun résultat persistant
+  n'en dépend. La règle est écrite dans chaque résultat concerné (`limit_orders`). Le numéro du moteur ne change pas
+  ici, car `1.1.0` et `1.2.0` sont déjà attribués au jour du serveur et les stratégies au marché se rejouent à
+  l'identique.
+- Ordres limite et objectifs au prix demandé, sans amélioration. Un objectif s'exécute dès qu'il est touché.
 - Ordres au marché, ordres stop et stops serveur avec glissement défavorable.
 - Prix d'exécution non arrondis au tick.
 - Ordres en attente : refusés s'ils sont du mauvais côté du marché ou plus proches que la distance minimale. Placés à
@@ -178,6 +193,11 @@ SIMULATED_BACKTEST`). Le résultat sépare ce qui vient du moteur, ce qui est d�
     période où la liquidité réelle est la plus incertaine ;
   - `liquidity_capped_fills` : exécution partielle due à la liquidité déclarée ou mesurée.
 
+- `metrics["limit_orders"]` (dans chaque scénario, **seulement** si la stratégie a placé un ordre limite) : règle
+  d'exécution, part exécutée (`fill_rate`), ordres placés, exécutés, refusés à l'exécution, manqués, et parmi ces
+  derniers ceux que le cours a touchés sans les dépasser. Un résultat ne se lit jamais sans cette part : les seuls
+  ordres exécutés ne représentent pas tous les signaux.
+
 Ces compteurs disent **où** le résultat dépend des hypothèses : un résultat dont les gains viennent des exécutions
 après un trou ou des exécutions partielles est fragile tant que ces conditions ne sont pas mesurées chez XM. Aucune
 période de « liquidité faible » n'est inventée : le moteur ne la connaît que par les trous des données et par la
@@ -199,11 +219,70 @@ caractéristique d'un type de compte n'est supposée.
 | H-BT-03 | Marge d'un lot = prix × `margin_rate` × `tick_value` / `tick_size` | contrôle de marge |
 | H-BT-04 | Swap au passage de jour `rollover_utc_minute` (UTC), lundi à vendredi, triple le jour déclaré | swaps |
 | H-BT-05 | Ordre des prix dans une barre inconnu : règles prudentes du § 4 | stops, objectifs, ordres en attente |
-| H-BT-06 | Unités agrégées alignées sur l'époque UTC, journée de 0 h à 24 h UTC (le jour du serveur XM peut différer) | barres des unités plus longues |
+| H-BT-06 | Unités agrégées alignées sur l'époque UTC ; journée de 0 h à 24 h UTC par défaut, ou jour du serveur préenregistré (ci-dessous) ; celui de XM n'est pas mesuré | barres des unités plus longues |
 | H-BT-07 | La dernière mesure XM_DEMO des coûts, ou la déclaration vérifiable de son absence, est fournie par l'appelant (`xm_measurements`, `xm_measurement_absences`) ; le silence est refusé. Le laboratoire n'a pas encore de lecteur des mesures du chantier 1 (port `MeasuredCostsReadPort` prévu). Leurs empreintes entrent dans la configuration de reproductibilité | prudence des hypothèses d'exécution ; résultat `UNVERIFIED` exploratoire |
+| H-XM-LIMIT-TICK | Un ordre limite dépassé d'un pas de cotation est exécuté en entier | part exécutée des ordres limite ; à mesurer en démo |
 
 Elles valent pour les tests techniques. Les réponses XM (spread par barre, jour du serveur, passage de jour) iront
 dans `docs/runbook/xm-facts.md` quand le chantier 1 les mesurera.
+
+### Jour du serveur (`ServerDay`, `registry/server_day.py`)
+
+`BacktestRequest.server_day` fixe le début des barres `D1` agrégées. `M15` et `H1` n'en dépendent pas.
+
+- **Défaut `utc-midnight`** : le comportement d'origine. Seule la clé `server_day_measured` s'ajoute à ses indicateurs
+  (règle ci-dessous) ; la version du moteur reste `1.0.0` et tout le reste se rejoue à l'identique
+  (`tests/unit/test_lab_server_day.py`).
+- **Autre jour** : identifiant, version, source de prix, débuts de journée avec leurs changements d'heure, nature
+  (`DECLARED_ASSUMPTION` ou `XM_MEASURED`) et référence. `cost_assumptions_text(paramètres, jour)` l'ajoute au texte
+  préenregistré, que le moteur relit strictement. Chaque résultat, interrompu ou walk-forward compris, porte la version
+  `1.1.0` et `metrics["server_day"]`.
+- **Disponibilité** : une barre `D1` est connue au plus tard de sa fin réelle et de son ouverture plus 24 heures. La
+  journée de 25 heures n'est jamais lue avant sa fin ; celle de 23 heures l'est une heure en retard.
+- **Refusés avant tout effet** : minute non multiple d'une heure, journée hors de 23 à 25 heures au changement d'heure,
+  jour différent du préenregistrement, autre source de prix, fenêtre antérieure au premier début connu, exécution en `D1`.
+- **Swaps** : leur heure (`rollover_utc_minute`, H-BT-04) est fixe. Un jour mesuré qui la contredit dans la fenêtre lue
+  est refusé, donc toute fenêtre mesurée qui contient un changement d'heure l'est aussi. Pour un jour déclaré, le
+  désaccord est écrit dans `rollover_disagreements`.
+- **Minute des swaps avec le jour par défaut** : à une minute de passage tombant avant 14 h UTC, le moteur `1.0.0` lit le
+  mauvais jour de la semaine ; à 0 h, la nuit triple tombe un jour trop tôt. Ce défaut reste dans `1.0.0`, car le corriger
+  changerait d'anciens résultats. `check_rollover_minutes` refuse donc une telle minute pour toute expérience
+  préenregistrée depuis le 2026-12-14 à 0 h UTC, instant compris ; une expérience plus ancienne tourne et se rejoue.
+  Bornes : de 0 h 00 à 13 h 59 UTC (minutes 0 à 839), refus ; à 14 h 00 exactement (minute 840) et jusqu'à 23 h 59,
+  accepté. Un autre jour du serveur n'est pas concerné.
+  **Tout code qui construit une spécification doit appeler cette fonction avant `register_experiment`** : le registre ne
+  voit que l'empreinte des paramètres. Sinon, `check_request` refuse l'expérience avant tout effet, mais elle est déjà
+  enregistrée et compte comme un essai de sa famille ; elle n'en est jamais retirée.
+- **Historique XM** : sans jour mesuré, tout résultat porte `metrics["server_day_measured"] = false`, jour par défaut,
+  exécution en `D1` et exécution interrompue compris. La règle ne regarde ni les barres lues ni les positions gardées :
+  l'heure des swaps dépend aussi de ce jour. Le registre refuse alors toute conclusion `MARKET`.
+- **Clé toujours écrite** : le moteur écrit `server_day_measured` dans chaque résultat complet, vraie ou fausse ; une
+  exécution interrompue ne l'écrit jamais vraie (fausse sur un historique XM sans jour mesuré, sinon absente). Seule la
+  valeur `true` vaut une mesure ; une clé absente, nulle ou d'un autre type vaut « non mesuré » et interdit toute
+  conclusion `MARKET` (une valeur inconnue n'est jamais favorable).
+- **Témoins aléatoires** (version 2) : ils découpent leurs `D1` sur le même jour que la stratégie et le témoin de base.
+- **Défaut de données ouvert** : même effet, avec `metrics["data_quality_resolved"] = false`. La clé suit la même règle
+  que `server_day_measured` : toujours écrite sur un résultat complet, jamais vraie sur une exécution interrompue ; seule
+  la valeur `true` vaut une résolution (`donnees.md`, § 3).
+- **Famille** : changer de jour change la spécification, donc ajoute un essai, et cet essai **compte** dans la
+  correction. Les résultats d'un même essai portent tous le même jour ; sinon, refus.
+
+Ce n'est pas un réglage : aucune stratégie, aucun domaine de paramètres ni aucune variante ne nomme le jour du serveur
+(test de liste fermée).
+
+Limites :
+
+- une exécution en `D1` refuse tout jour autre que celui par défaut : sur un historique XM, elle reste donc toujours
+  exploratoire ;
+- la base n'impose pas `server_day_measured` : seul le code du registre le fait. Une migration du laboratoire devra
+  l'imposer **avant la première conclusion `MARKET` persistante** ;
+- rien ne vérifie encore qu'un jour `XM_MEASURED` vient d'une vraie mesure. **Règle : il devra citer un enregistrement
+  vérifiable (identifiant et empreinte), comme les mesures de coûts.** D'ici là, aucune conclusion `MARKET` ne peut
+  s'appuyer sur un tel jour ; le code attend la forme de la mesure ;
+- la probabilité de surajustement et le Sharpe dégonflé reçoivent des nombres : un mélange de jours n'y est pas détecté.
+  Le contrôle appartient à la fonction, encore à écrire, qui lira le registre pour construire `FamilyTrials` et
+  `cscv_matrix` : elle refusera des membres (`family_members`) de jours différents, sans en retirer aucun ;
+- `cost_assumptions` porte le jour à titre provisoire : la prochaine version d'`ExperimentSpec` devra avoir un champ dédié.
 
 ## 8. Expérience de bout en bout (`run_backtest_experiment`)
 
@@ -213,7 +292,7 @@ Ordre imposé :
    - spécification `STRATEGY_BACKTEST` préenregistrée, `spec_sha256` recalculé ;
    - jamais de qualification prospective ;
    - scénarios majorés présents ;
-   - paramètres d'instrument identiques à ceux de la spécification ;
+   - paramètres d'instrument et jour du serveur identiques à ceux de la spécification ;
    - stratégie exécutée identique à celle de la spécification ;
    - phase cohérente avec le but : une confirmation lit son seul segment scellé, une exploration ne le lit jamais ;
    - sources de prix et provenances des paramètres.

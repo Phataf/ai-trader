@@ -26,6 +26,7 @@ from .exposure import (
     InstrumentEquivalence,
     InstrumentRef,
     check_exposure,
+    check_session_exposures,
     find_conflicts,
     lineage_closure,
     normalize_symbol_name,
@@ -42,6 +43,14 @@ from .futility import (
     parse_futility_rule,
 )
 from .records import ReplayCheck, ResearchRun
+from .server_day import (
+    UTC_MIDNIGHT,
+    DayStart,
+    ServerDay,
+    ServerDayError,
+    registered_server_day,
+    result_server_day,
+)
 from .status import OwnerDecisionRefusedError, StatusAnomaly, VerifiedStatus, verify_status_journal
 from .store import FamilyClosedError, PgLabRegistry, RegistryRefusedError
 
@@ -50,8 +59,10 @@ __all__ = [
     "EVIDENCE_PRUDENCE",
     "FUTILITY_GRAMMAR_VERSIONS",
     "UNVERIFIED_PRUDENCE",
+    "UTC_MIDNIGHT",
     "DataExposure",
     "DatasetLineage",
+    "DayStart",
     "EquivalenceIndex",
     "EquivalenceRefusedError",
     "ExposureConflict",
@@ -67,10 +78,13 @@ __all__ = [
     "RegistryRefusedError",
     "ReplayCheck",
     "ResearchRun",
+    "ServerDay",
+    "ServerDayError",
     "StatusAnomaly",
     "VerifiedStatus",
     "check_exposure",
     "check_futility_rule",
+    "check_session_exposures",
     "conclusion_refusals",
     "evidence_refusals",
     "find_conflicts",
@@ -81,6 +95,8 @@ __all__ = [
     "normalize_symbol_name",
     "parse_futility_rule",
     "regime_refusals",
+    "registered_server_day",
+    "result_server_day",
     "review_equivalence",
     "spec_digest",
     "undeclared_instruments",

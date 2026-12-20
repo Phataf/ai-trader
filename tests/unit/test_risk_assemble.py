@@ -9,6 +9,7 @@ import dataclasses
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 import pytest
 from structlog.testing import capture_logs
@@ -21,6 +22,7 @@ from tests.unit.test_risk_rules import event, ledger, status, tick
 from traderia.control.risk import rules
 from traderia.control.risk.assemble import (
     CalendarReading,
+    ExitsDue,
     ExposureReading,
     IntegrityReading,
     KillSwitchReading,
@@ -32,9 +34,10 @@ from traderia.control.risk.assemble import (
     RiskReadings,
     StrategyReading,
     SymbolMeasures,
+    UnsettledEntries,
     risk_context,
 )
-from traderia.control.risk.engine import RiskContext, RiskEngine, RiskInputUnavailableError
+from traderia.control.risk.engine import RiskContext, RiskEngine, RiskInputCode, RiskInputUnavailableError
 from traderia.core.contracts import (
     DataOrigin,
     KillSwitchLevel,
@@ -63,9 +66,24 @@ LIMITS = RiskAssemblyLimits(
 )
 
 
+def unsettled(*commands: UUID, **over: Any) -> UnsettledEntries:
+    base = UnsettledEntries(command_ids=commands, as_of=NOW - timedelta(seconds=1), read_at=NOW)
+    return dataclasses.replace(base, **over)
+
+
+def due(*tickets: int, **over: Any) -> ExitsDue:
+    base = ExitsDue(position_tickets=tickets, as_of=NOW - timedelta(seconds=1), read_at=NOW)
+    return dataclasses.replace(base, **over)
+
+
 def exposure(**over: Any) -> ExposureReading:
+    """Passe commencée une seconde plus tôt ; entrées sans issue et sorties dues lues ensuite, à la date de ce début."""
     base = ExposureReading(
-        account=snapshot(), pending_orders=(), unsettled_entries=(), listed_at=NOW - timedelta(seconds=1)
+        account=snapshot(),
+        pending_orders=(),
+        listed_at=NOW - timedelta(seconds=1),
+        unsettled=unsettled(),
+        exits_due=due(),
     )
     return dataclasses.replace(base, **over)
 
@@ -260,7 +278,10 @@ def test_a_foreign_or_old_server_clock_counts_as_absent(change: dict[str, Any]) 
 def test_an_old_ledger_counts_as_absent() -> None:
     late = NOW + timedelta(seconds=11)
     i = intent(created_at=late, expires_at=late + timedelta(seconds=60))
-    fresh = exposure(account=snapshot(captured_at=late), listed_at=late)
+    read = unsettled(as_of=late, read_at=late)
+    fresh = exposure(
+        account=snapshot(captured_at=late), listed_at=late, unsettled=read, exits_due=due(as_of=late, read_at=late)
+    )
     assert build(i, now=late, exposure=fresh).ledger is None
 
 
@@ -281,8 +302,9 @@ def test_every_dropped_piece_is_logged_without_its_content() -> None:
 
 
 def unbuildable(code: str, **over: Any) -> None:
-    with capture_logs() as logs, pytest.raises(RiskInputUnavailableError):
+    with capture_logs() as logs, pytest.raises(RiskInputUnavailableError) as caught:
         build(**over)
+    assert caught.value.code is RiskInputCode(code)
     assert [e["code"] for e in logs if e["event"] == "risk_context_refused"] == [code]
 
 
@@ -312,9 +334,81 @@ def test_positions_and_pending_orders_count_together() -> None:
 def test_a_signed_entry_without_an_outcome_blocks_every_other_entry() -> None:
     """Ni son risque ni sa marge ne sont visibles au courtier : on attend son issue, même si sa position est déjà là."""
     command = uuid7()
-    unbuildable("ENTRY_UNSETTLED", exposure=exposure(unsettled_entries=(command,)))
+    unbuildable("ENTRY_UNSETTLED", exposure=exposure(unsettled=unsettled(command)))
     opened = snapshot(positions=(position(comment=order_comment(command)),))
-    unbuildable("ENTRY_UNSETTLED", exposure=exposure(account=opened, unsettled_entries=(command,)))
+    unbuildable("ENTRY_UNSETTLED", exposure=exposure(account=opened, unsettled=unsettled(command)))
+
+
+def test_unsettled_entries_describe_the_start_of_the_pass_or_earlier() -> None:
+    """Décrites à une date plus tardive, elles tairaient une entrée aboutie pendant la lecture du courtier."""
+    start = NOW - timedelta(seconds=1)
+    late = unsettled(as_of=start + timedelta(milliseconds=1))
+    unbuildable("UNSETTLED_AFTER_START", exposure=exposure(unsettled=late))
+    assert build(exposure=exposure(unsettled=unsettled(as_of=start))).open_positions == 0
+    assert build(exposure=exposure(unsettled=unsettled(as_of=start - timedelta(minutes=5)))).open_positions == 0
+
+
+def test_unsettled_entries_are_read_after_the_moment_they_describe() -> None:
+    start = NOW - timedelta(seconds=1)
+    early = unsettled(read_at=start - timedelta(milliseconds=1))
+    unbuildable("UNSETTLED_READ_EARLY", exposure=exposure(unsettled=early))
+    assert build(exposure=exposure(unsettled=unsettled(read_at=start))).open_positions == 0
+
+
+def test_an_old_or_future_list_of_unsettled_entries_builds_nothing() -> None:
+    old = unsettled(as_of=NOW - timedelta(seconds=9), read_at=NOW - timedelta(seconds=6))
+    unbuildable("UNSETTLED_STALE", exposure=exposure(unsettled=old))
+    unbuildable("UNSETTLED_STALE", exposure=exposure(unsettled=unsettled(read_at=NOW + timedelta(seconds=3))))
+
+
+# --- sorties dues (173-Q3, décision du propriétaire du 2026-12-18 à 11:40) ----------------------------------------
+
+
+def test_an_exit_still_due_blocks_every_new_entry_on_the_account() -> None:
+    """« Aucune nouvelle entrée sur un compte lorsqu'une sortie reste due. » Une seule suffit, quel que soit son
+    symbole ; la position peut encore être visible ou déjà partie entre deux lectures."""
+    unbuildable("EXIT_DUE", exposure=exposure(exits_due=due(7)))
+    held = snapshot(positions=(position(position_ticket=7),))
+    unbuildable("EXIT_DUE", exposure=exposure(account=held, exits_due=due(7)))
+    unbuildable("EXIT_DUE", exposure=exposure(exits_due=due(7, 8)))
+    assert build(exposure=exposure(account=held)).open_positions == 1
+
+
+def test_exits_due_describe_the_start_of_the_pass_or_earlier() -> None:
+    """Décrites plus tard, elles tairaient une sortie finie pendant la lecture, dont la position serait encore là."""
+    start = NOW - timedelta(seconds=1)
+    unbuildable("EXITS_DUE_AFTER_START", exposure=exposure(exits_due=due(as_of=start + timedelta(milliseconds=1))))
+    assert build(exposure=exposure(exits_due=due(as_of=start))).open_positions == 0
+    assert build(exposure=exposure(exits_due=due(as_of=start - timedelta(minutes=5)))).open_positions == 0
+
+
+def test_exits_due_are_read_after_the_moment_they_describe() -> None:
+    start = NOW - timedelta(seconds=1)
+    unbuildable("EXITS_DUE_READ_EARLY", exposure=exposure(exits_due=due(read_at=start - timedelta(milliseconds=1))))
+    assert build(exposure=exposure(exits_due=due(read_at=start))).open_positions == 0
+
+
+def test_an_old_or_future_list_of_exits_due_builds_nothing() -> None:
+    old = due(as_of=NOW - timedelta(seconds=9), read_at=NOW - timedelta(seconds=6))
+    unbuildable("EXITS_DUE_STALE", exposure=exposure(exits_due=old))
+    unbuildable("EXITS_DUE_STALE", exposure=exposure(exits_due=due(read_at=NOW + timedelta(seconds=3))))
+
+
+def test_an_unsettled_entry_is_named_before_an_exit_due() -> None:
+    """Deux refus : le premier nommé reste celui qui existait déjà."""
+    unbuildable("ENTRY_UNSETTLED", exposure=exposure(unsettled=unsettled(uuid7()), exits_due=due(7)))
+
+
+def test_the_engine_names_why_it_cannot_decide() -> None:
+    broke = ledger().model_copy(update={"capital_start": D(0)})
+    for over, code in (
+        ({"ledger": None}, RiskInputCode.LEDGER_MISSING),
+        ({"ledger": LedgerReading(state=broke, last_loss_at=None)}, RiskInputCode.EQUITY_NOT_POSITIVE),
+    ):
+        changed: dict[str, Any] = over
+        with pytest.raises(RiskInputUnavailableError) as caught:
+            RiskEngine().evaluate(intent(), build(**changed))
+        assert caught.value.code is code
 
 
 def test_an_order_whose_position_exists_counts_once() -> None:

@@ -587,8 +587,8 @@ class MarketStore:
 
     def connect(self) -> duckdb.DuckDBPyConnection:
         """Connexion DuckDB en mémoire avec une vue dédoublonnée par nature (``ticks``, ``bars``, ``spreads``). Les
-        fichiers ne sont jamais modifiés par DuckDB."""
-        connection = duckdb.connect(":memory:")
+        fichiers ne sont jamais modifiés par DuckDB. La session est en UTC, quel que soit le fuseau de la machine."""
+        connection = _utc_connection()
         for kind, spec in SPECS.items():
             files = sorted(str(p) for p in (self.root / kind).rglob("*.parquet") if not p.name.startswith("."))
             if not files:
@@ -648,8 +648,16 @@ def _duck_type(arrow_type: pa.DataType) -> str:
     return "VARCHAR"
 
 
+def _utc_connection() -> duckdb.DuckDBPyConnection:
+    """Seule ouverture d'une connexion DuckDB par le magasin. Sa session est en UTC : sinon, les ``TIMESTAMPTZ``
+    reviennent dans le fuseau de la machine, et le contrat ``Bar`` refuse tout décalage non nul."""
+    connection = duckdb.connect(":memory:")
+    connection.execute("SET TimeZone = 'UTC'")
+    return connection
+
+
 def _deduplicate(table: pa.Table, spec: KindSpec) -> pa.Table:
-    with duckdb.connect(":memory:") as connection:
+    with _utc_connection() as connection:
         connection.register("merged", table)
         key = ", ".join(spec.key)
         unique = connection.sql(

@@ -1,0 +1,31 @@
+# Table d'importance du calendrier officiel intérimaire EURUSD, version 1 (ADR 0046, § 5).
+# Les onze premières lignes sont celles de la fiche CAL v1, § 1 ; les suivantes répondent à la demande de couverture
+# du propriétaire du 2026-12-17 (21:42), toutes au niveau MODERATE, donc bloquantes pour les entrées.
+# Toute modification crée une nouvelle version, qui ne prend effet que par la vérification quotidienne signée qui la
+# vise (CalendarVerification). Les déclarations non programmées n'ont pas d'importance : elles restent un risque
+# résiduel signé.
+version: "1.0.0"
+rows:
+  US_EMPLOYMENT: HIGH
+  US_CPI: HIGH
+  US_PPI: MODERATE
+  FOMC_DECISION: HIGH
+  FOMC_MINUTES: MODERATE
+  FED_CHAIR_TESTIMONY: MODERATE
+  ECB_DECISION: HIGH
+  ECB_ACCOUNT: MODERATE
+  EA_HICP_FLASH: HIGH
+  EA_GDP_FLASH: MODERATE
+  EA_UNEMPLOYMENT: MODERATE
+  US_PCE: MODERATE
+  US_GDP: MODERATE
+  US_RETAIL_SALES: MODERATE
+  US_JOBLESS_CLAIMS: MODERATE
+  DE_CPI_PRELIMINARY: MODERATE
+  DE_GDP_FLASH: MODERATE
+  US_ISM_MANUFACTURING: MODERATE
+  US_ISM_SERVICES: MODERATE
+  PMI_FLASH_US: MODERATE
+  PMI_FLASH_EA: MODERATE
+  DE_IFO: MODERATE
+  DE_ZEW: MODERATE

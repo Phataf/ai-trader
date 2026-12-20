@@ -17,7 +17,7 @@ from uuid import UUID
 
 from traderia.control.compliance import rules
 from traderia.control.compliance.ports import BudgetAvailability, BudgetAvailabilityPort
-from traderia.control.compliance.rules import ComplianceSettings, IntentFootprint
+from traderia.control.compliance.rules import ComplianceSettings, IntentFootprint, RestingOpening
 from traderia.core.contracts import (
     CheckResult,
     ComplianceDecision,
@@ -50,6 +50,8 @@ class ComplianceContext:
     tick: Tick | None
     recent_intents: tuple[IntentFootprint, ...] | None
     positions: tuple[PositionState, ...] | None  # positions du compte de l'intention
+    resting_orders: tuple[RestingOpening, ...] | None  # ordres en attente du même compte, lus avant ses positions
+    unsettled_entries: tuple[UUID, ...] | None  # entrées signées du même compte sans issue réconciliée
     other_accounts: Mapping[str, tuple[PositionState, ...]] | None
     settings: ComplianceSettings = DEFAULT_SETTINGS
 
@@ -128,7 +130,13 @@ class ComplianceEngine:
             ),
             _run(
                 rules.RULE_SAME_ACCOUNT_HEDGING,
-                lambda: rules.check_same_account_hedging(intent=intent, positions=ctx.positions, settings=ctx.settings),
+                lambda: rules.check_same_account_hedging(
+                    intent=intent,
+                    positions=ctx.positions,
+                    resting_orders=ctx.resting_orders,
+                    unsettled_entries=ctx.unsettled_entries,
+                    settings=ctx.settings,
+                ),
             ),
             _run(
                 rules.RULE_INTER_ACCOUNT,
