@@ -292,14 +292,19 @@ Règles de lecture et limites connues :
   deux, un rapport seul apparaît « publication en cours » tant que son passage (l'heure de son nom) a au plus 240 s,
   sans alerte d'interruption ; au-delà, c'est une anomalie, « preuve absente » avec le motif « issue absente » et
   l'alerte. Jamais « observé » à tort. Une issue « terminé » sans rapport est refusée ; une issue lisible mais
-  hors format a son propre motif, « issue non conforme ».
+  hors format a son propre motif, « issue non conforme ». Pendant la publication, une ligne d'empreinte pas encore
+  écrite ne refuse rien, mais une empreinte différente refuse le passage ; un fichier d'empreintes configuré mais
+  absent ou illisible refuse tous les passages, celui en publication compris.
 - Une exception du lanceur à son tout début n'écrit ni rapport ni issue : rien n'apparaît, et le bloc passe « en
   retard » au terme du délai.
 - **Risques résiduels** : un fichier peut être remplacé entre le listage du dossier et sa lecture, et un lien dur n'est
   pas distingué d'un fichier ordinaire. Les deux supposent un accès en écriture au dossier du propriétaire ; la liste
   fermée des clés du rapport refuse toujours un montant.
-- **Rotation** : ni l'API ni l'écran ne nettoient le dossier. Le propriétaire archive lui-même les anciens passages ;
-  au-delà des 20 plus récents, ils sont seulement comptés « non lus ».
+- **Rotation** : ni l'API ni l'écran ne nettoient le dossier. Le propriétaire range les anciens passages dans le
+  sous-dossier `archives` avec l'outil d'archivage ; ce sous-dossier est ignoré comme `en-cours`, ni lu ni compté.
+  Dès 3 000 entrées dans le dossier final (environ 31 jours à 30 minutes), hors ces deux sous-dossiers, l'écran
+  affiche « Archivage à prévoir » avec le nombre d'entrées, bien avant le refus à 5 000 (environ 52 jours). Au-delà des
+  20 plus récents, les passages sont seulement comptés « non lus ».
 
 Non essayé : aucune boucle n'a été lancée. Ce mode n'a été vérifié que sur des dossiers synthétiques (`SIMULATED`).
 

@@ -191,7 +191,7 @@ def files(tmp_path: Path) -> d11.Files:
 
 
 def _grace() -> int:
-    grace: int = observation_series.PUBLICATION_GRACE_SECONDS  # type: ignore[attr-defined]
+    grace: int = observation_series.PUBLICATION_GRACE_SECONDS
     return grace
 
 
@@ -207,7 +207,7 @@ def _refusal(name: str) -> ObservationRefusal:
 
 
 def test_publication_grace_equals_the_pass_bound_of_240_seconds() -> None:
-    bound = observation_series.OBSERVATION_PASS_BOUND_SECONDS  # type: ignore[attr-defined]
+    bound = observation_series.OBSERVATION_PASS_BOUND_SECONDS
     assert (_grace(), bound) == (240, 240)
     assert not hasattr(observation_series, "MAX_PASS_SECONDS")
 
@@ -510,12 +510,62 @@ def test_report_with_the_expected_types_stays_observed(folder: Folder, build: in
     assert latest.status is ObservationPassStatus.OBSERVED
 
 
+# --- relecture du chantier 6 : un test par type faux, et l'empreinte pendant la publication --------------------------
+
+
+def test_issue_with_a_bool_waiting_time_is_issue_invalid(folder: Folder, files: d11.Files) -> None:
+    folder.put(T0, observed(), {**finished(T0), "attente_prudentielle_s": True})
+    latest = series(folder.reader(), T0 + timedelta(minutes=5)).latest_attempt
+    assert latest is not None
+    assert latest.status is ObservationPassStatus.REFUSED
+    assert _refusal("ISSUE_INVALID") in latest.refusals
+    assert latest.read is None
+    files.write(d11.observed(), {**d11.finished(0), "attente_prudentielle_s": True})
+    response = d11.respond(files.reader())
+    assert response.proof is ObservationProof.REFUSED
+    assert _refusal("ISSUE_INVALID") in response.refusals
+    assert response.read is None
+
+
+def test_report_with_minus_infinity_is_refused(folder: Folder, files: d11.Files) -> None:
+    report = json.dumps(observed(terminal_build=float("-inf"))).encode("ascii")
+    folder.put(T0, report, finished(T0))
+    latest = series(folder.reader(), T0 + timedelta(minutes=5)).latest_attempt
+    assert latest is not None
+    assert latest.status is ObservationPassStatus.REFUSED
+    assert ObservationRefusal.REPORT_INVALID in latest.refusals
+    assert latest.read is None
+    files.write(json.dumps(d11.observed(terminal_build=float("-inf"))).encode("ascii"), d11.finished(0))
+    response = d11.respond(files.reader())
+    assert response.proof is ObservationProof.REFUSED
+    assert ObservationRefusal.REPORT_INVALID in response.refusals
+    assert response.read is None
+
+
+@pytest.mark.parametrize("sums", [None, b"pas une ligne d'empreinte\n"], ids=["fichier-absent", "fichier-illisible"])
+def test_publishing_report_with_a_configured_but_unreadable_checksums_file_is_refused(
+    folder: Folder, sums: bytes | None
+) -> None:
+    """Voulu : un fichier d'empreintes configuré mais absent ou illisible refuse tous les passages, celui en
+    publication compris ; « publication en cours » n'en exempte aucun."""
+    folder.proven(T0)
+    if sums is not None:
+        folder.sums.write_bytes(sums)
+    folder.put(T0 + PERIOD, observed(), None)
+    view = series(folder.reader(sums=True), T0 + PERIOD + timedelta(seconds=30))
+    assert view.latest_attempt is not None
+    assert view.latest_attempt.status is ObservationPassStatus.REFUSED
+    assert ObservationRefusal.CHECKSUMS_UNREADABLE in view.latest_attempt.refusals
+    assert view.latest_proven is None
+    assert view.interrupted is True
+
+
 # --- E4 : archivage ------------------------------------------------------------------------------------------------
 
 
 def test_archive_constants_are_pinned() -> None:
-    assert observation_series.OBSERVATION_ARCHIVE_DIR == "archives"  # type: ignore[attr-defined]
-    alert: int = observation_series.ARCHIVE_ALERT_ENTRIES  # type: ignore[attr-defined]
+    assert observation_series.OBSERVATION_ARCHIVE_DIR == "archives"
+    alert: int = observation_series.ARCHIVE_ALERT_ENTRIES
     assert alert == 3000
     assert alert < observation_series.MAX_DIR_ENTRIES == 5000
 
@@ -544,12 +594,12 @@ def test_archive_alert_comes_before_the_limit(folder: Folder, monkeypatch: pytes
     monkeypatch.setattr(observation_series, "MAX_DIR_ENTRIES", 8)
     folder.proven(T0)
     below = series(folder.reader(), T0 + timedelta(minutes=5))
-    assert below.archive_due is False  # type: ignore[attr-defined]
-    assert below.final_dir_entries == 2  # type: ignore[attr-defined]
+    assert below.archive_due is False
+    assert below.final_dir_entries == 2
     folder.proven(T0 + PERIOD)
     due = series(folder.reader(), T0 + PERIOD + timedelta(minutes=5))
-    assert due.archive_due is True  # type: ignore[attr-defined]
-    assert due.final_dir_entries == 4  # type: ignore[attr-defined]
+    assert due.archive_due is True
+    assert due.final_dir_entries == 4
 
 
 def test_entries_of_the_two_ignored_subfolders_are_not_counted_for_the_alert(
@@ -562,5 +612,5 @@ def test_entries_of_the_two_ignored_subfolders_are_not_counted_for_the_alert(
         for index in range(5):
             (folder.root / sub / f"f{index}.txt").write_text("x", encoding="ascii")
     view = series(folder.reader(), T0 + timedelta(minutes=5))
-    assert view.final_dir_entries == 2  # type: ignore[attr-defined]
-    assert view.archive_due is False  # type: ignore[attr-defined]
+    assert view.final_dir_entries == 2
+    assert view.archive_due is False
