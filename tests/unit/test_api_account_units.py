@@ -296,11 +296,15 @@ def test_the_route_refuses_every_other_method(method: str) -> None:
 
 
 def test_head_reveals_nothing_more_than_get() -> None:
+    """HEAD n'est servi par aucune route de l'application : 405, corps vide, comme sur une route existante."""
     get = client().get(ROUTE)
     head = client().head(ROUTE)
-    assert head.status_code == get.status_code == 200
+    existing = client().head(f"{API_PREFIX}/services")
+    assert get.status_code == 200
+    assert head.status_code == 405
     assert head.content == b""
     assert set(head.headers) <= set(get.headers)
+    assert (head.status_code, head.content) == (existing.status_code, existing.content)
 
 
 _PROCESS_PROBE = r"""
