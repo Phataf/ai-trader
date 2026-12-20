@@ -13,7 +13,7 @@ import pytest
 
 from tests.contract.test_lab_contracts import spec_data
 from traderia.core.contracts.lab import ExperimentSpec
-from traderia.lab.registry import DataExposure, InstrumentRef
+from traderia.lab.registry import DataExposure, EquivalenceIndex, InstrumentEquivalence, InstrumentRef
 from traderia.lab.validation import (
     Segment,
     TradingCalendar,
@@ -139,6 +139,25 @@ def exposure(
     return DataExposure.model_validate(values)
 
 
+def underlying(ref: InstrumentRef, name: str) -> InstrumentEquivalence:
+    """Sous-jacent déclaré d'un instrument fictif (``fx:EUR/USD`` : devises lues dans le nom déclaré)."""
+    return InstrumentEquivalence(
+        price_source=ref.price_source,
+        symbol=ref.symbol,
+        revision=1,
+        underlying=name,
+        declared_by="LAB_AGENT",
+        declared_at=START,
+        evidence_kind="SYMBOL_SPEC",
+        evidence_ref=ref.key,
+        evidence_fields={"currency_base": name[3:6], "currency_profit": name[7:]},
+        justification="sous-jacent déclaré pour le test",
+    )
+
+
+DECLARED = EquivalenceIndex([underlying(EUR, "fx:EUR/USD"), underlying(GBP, "fx:GBP/USD")])
+
+
 def test_the_family_rule_counts_siblings_and_declared_use_on_a_common_instrument() -> None:
     me, sibling, stranger = uuid4(), uuid4(), uuid4()
     segment = windows()[0].test
@@ -147,7 +166,11 @@ def test_the_family_rule_counts_siblings_and_declared_use_on_a_common_instrument
 
     def check(*exposures: DataExposure) -> bool:
         rule = family_exposure_check(
-            exposures, experiment_id=me, family_experiment_ids=[me, sibling], instruments=[EUR.key]
+            exposures,
+            experiment_id=me,
+            family_experiment_ids=[me, sibling],
+            instruments=[EUR],
+            equivalences=DECLARED,
         )
         return rule(segment)
 
@@ -158,6 +181,59 @@ def test_the_family_rule_counts_siblings_and_declared_use_on_a_common_instrument
     assert not check(exposure(*adjacent, experiment_id=sibling))  # fin exclue
     declared = exposure(*during, experiment_id=None, role="DECLARED", evidence="étude publiée 2019")
     assert check(declared)
+
+
+def test_the_same_market_from_another_source_is_not_virgin() -> None:
+    """ADR 0035, § 7 : ni un autre courtier ni un autre nom de symbole ne rendent une période vierge."""
+    me, sibling, stranger = uuid4(), uuid4(), uuid4()
+    segment = windows()[0].test
+    during = (segment.start + timedelta(hours=2), segment.start + timedelta(hours=8))
+    other_broker = InstrumentRef(price_source="other-broker", symbol="EURUSD.x")
+    index = EquivalenceIndex(
+        [underlying(EUR, "fx:EUR/USD"), underlying(other_broker, "fx:EUR/USD"), underlying(GBP, "fx:GBP/USD")]
+    )
+
+    def check(*exposures: DataExposure, read: InstrumentRef = EUR) -> bool:
+        rule = family_exposure_check(
+            exposures, experiment_id=me, family_experiment_ids=[me, sibling], instruments=[read], equivalences=index
+        )
+        return rule(segment)
+
+    declared = exposure(*during, experiment_id=None, role="DECLARED", evidence="cadrage", instruments=(other_broker,))
+    assert check(declared)
+    assert check(exposure(*during, experiment_id=sibling, instruments=(other_broker,)))
+    assert not check(exposure(*during, experiment_id=stranger, instruments=(other_broker,)))  # autre famille
+    assert not check(declared, read=GBP)  # autre sous-jacent
+    unrelated = InstrumentRef(price_source="other-broker", symbol="EURUSD")  # même nom, rien de déclaré
+    assert not check(exposure(*during, experiment_id=sibling, instruments=(unrelated,), data_origins=("SIMULATED",)))
+
+
+@pytest.mark.parametrize("role", ["DECLARED", "SIBLING"])
+def test_an_undeclared_prior_instrument_is_refused_never_read_as_unexposed(role: str) -> None:
+    """Une déclaration manquante ne veut jamais dire « pas exposé », et rien ne se déduit des noms : la règle refuse
+    dès sa construction, avant toute lecture, et nomme l'instrument."""
+    me, sibling, stranger = uuid4(), uuid4(), uuid4()
+    segment = windows()[0].test
+    during = (segment.start + timedelta(hours=2), segment.start + timedelta(hours=8))
+    elsewhere = InstrumentRef(price_source="ext-other", symbol="EURUSD")
+    index = EquivalenceIndex([underlying(EUR, "fx:EUR/USD")])
+
+    def prior(**changes: Any) -> DataExposure:
+        if role == "DECLARED":
+            return exposure(
+                *during, experiment_id=None, role="DECLARED", evidence="cadrage", instruments=(elsewhere,), **changes
+            )
+        return exposure(*during, experiment_id=sibling, instruments=(elsewhere,), **changes)
+
+    def rule(*exposures: DataExposure) -> object:
+        return family_exposure_check(
+            exposures, experiment_id=me, family_experiment_ids=[me, sibling], instruments=[EUR], equivalences=index
+        )
+
+    with pytest.raises(ValidationRuleError, match=r"sous-jacent non déclaré.*ext-other:EURUSD"):
+        rule(prior())
+    rule(exposure(*during, experiment_id=stranger, instruments=(elsewhere,)))  # autre famille : hors de la règle
+    rule(prior(data_origins=("SIMULATED",)))  # données simulées : n'exposent aucun marché
 
 
 # --- test principal ---------------------------------------------------------------------------------------------
