@@ -10,8 +10,8 @@ What the database must prove, and the memory double could not:
 - **idempotence**: a write is keyed by its ``event_id``; writing it again gives the same number and no second row,
   and the same ``event_id`` with another content is refused;
 - **rights**: ``tia_control`` writes through the journal's function only, ``tia_exec`` reads and cannot write;
-- **bounded wait, not bounded holding**: ``lock_timeout`` makes a write that waits for a lock held by someone else
-  fail in bounded time. Nothing here bounds how long that someone else holds it.
+- **bounded wait, not a bounded lock duration**: ``lock_timeout`` makes a write that waits for a lock taken elsewhere
+  fail in bounded time. Nothing here bounds how long that someone else keeps it.
 
 Rows are damaged by the administrator with triggers bypassed (``session_replication_role``), as a tampering would be.
 Synthetic data only, on throwaway databases (CI). A result proves the SQL against PostgreSQL 16, nothing more.
@@ -206,12 +206,13 @@ def test_the_controller_writes_only_through_the_function(db: PgTestDatabase, sql
     assert len(store_of(db).read_after(0)) == 1
 
 
-# --- P8: a bounded wait, not a bounded holding ------------------------------------------------------------------------
+# --- P8: a bounded wait, not a bounded lock duration ---------------------------------------------------------------
 
 
-def test_a_write_that_waits_for_a_lock_held_elsewhere_fails_in_bounded_time(db: PgTestDatabase) -> None:
+def test_a_write_waiting_for_a_lock_taken_elsewhere_gives_up_after_a_bounded_wait(db: PgTestDatabase) -> None:
     """Proves only that the **wait** is bounded: the third party keeps its lock as long as it likes, and the write
-    fails with ``ExitStoreError`` (the exit stays due, entries stay refused). Nothing bounds the third party's hold."""
+    fails with ``ExitStoreError`` (the exit stays due, entries stay refused). Nothing here bounds how long the third
+    party keeps its lock."""
     store = store_of(db, lock_timeout=timedelta(milliseconds=200), statement_timeout=timedelta(seconds=2))
     assert store.append(opened(7)) == 1
     with db.engine.connect() as holder:
@@ -221,10 +222,10 @@ def test_a_write_that_waits_for_a_lock_held_elsewhere_fails_in_bounded_time(db: 
         with pytest.raises(ExitStoreError):
             store.append(opened(8))
         waited = time.monotonic() - started
-        still_held = holder.execute(text("SELECT count(*) FROM pg_locks WHERE pid = pg_backend_pid()")).scalar_one()
+        still_taken = holder.execute(text("SELECT count(*) FROM pg_locks WHERE pid = pg_backend_pid()")).scalar_one()
         transaction.rollback()
     assert waited < 5, waited
-    assert still_held > 0, "the third party still held its lock when the write gave up"
+    assert still_taken > 0, "the third party's lock was still taken when the write gave up"
     assert [n for n, _ in store.read_after(0)] == [1]
     assert store.append(opened(8)) == 2
 
