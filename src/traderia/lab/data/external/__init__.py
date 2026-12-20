@@ -9,6 +9,7 @@ SOURCE-HISTO du propriétaire.
 
 from __future__ import annotations
 
+from .h1 import H1_RULE_VERSION, H1Result, prove
 from .histo_xm import MANIFEST_NAME, import_histo_xm
 from .importer import ExternalSource, check_rights, import_external_bars
 from .layouts import (
@@ -23,10 +24,12 @@ from .normalize import FlatRemoval, Normalized, bid_only, drop_flat_closed_bars,
 from .time_convention import TimeConvention
 
 __all__ = [
+    "H1_RULE_VERSION",
     "MANIFEST_NAME",
     "CsvLayout",
     "ExternalSource",
     "FlatRemoval",
+    "H1Result",
     "Normalized",
     "SideRow",
     "SideSeries",
@@ -39,6 +42,7 @@ __all__ = [
     "import_external_bars",
     "import_histo_xm",
     "merge_bid_ask",
+    "prove",
     "read_layout_csv",
     "removable_flat_runs",
 ]

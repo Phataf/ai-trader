@@ -8,11 +8,16 @@ bloquante, sur le modèle de ``import_mt5_csv`` :
 1. **droits et convention** : licence déclarée par le propriétaire (recherche et conservation) et convention horaire
    passée explicitement (résultat de D12) ;
 2. **manifeste** : lu par liste blanche de clés ; ``result`` vaut ``OK`` ; barre en formation exclue ; écart du serveur
-   mesuré par D12 présent ; unités ``M15`` et ``M1`` seulement ; aucun fichier en trop ni en moins ;
+   mesuré par D12 présent ; unités ``M15`` et ``M1`` seulement, ``M15`` exigée ; aucun fichier en trop ni en
+   moins ;
 3. **intégrité** : empreinte SHA-256 de chaque fichier égale à celle du manifeste ;
-4. **lecture et contrôle qualité** : ``read_mt5_bars_csv`` (horodatages du serveur convertis par la convention
+4. **base horaire (règle H1, ``h1.py``)** : écart de la base déclarée, à la date de la mesure D12, égal à l'écart
+   mesuré ; mesure hors des fenêtres d'exclusion ; pour un jeu ``XM_DEMO``, base « New York + 7 h » seulement et
+   preuve 1 acquise sur les heures M15 du serveur, sinon refus nommé. Un jeu ``SIMULATED`` n'est pas soumis à la
+   preuve 1 et ses notes le disent ;
+5. **lecture et contrôle qualité** : ``read_mt5_bars_csv`` (horodatages du serveur convertis par la convention
    déclarée), puis ``check_bars`` ; aucune barre n'est retirée, une barre de fermeture est signalée ;
-5. **instantané** et 6. **enregistrement**, comme ``import_mt5_csv``.
+6. **instantané** et 7. **enregistrement**, comme ``import_mt5_csv``.
 """
 
 from __future__ import annotations
@@ -42,6 +47,7 @@ from ..catalog import DatasetCatalog, IntegrityError, LabDataError, describe_fil
 from ..mt5_csv import TimeBasis, read_mt5_bars_csv
 from ..quality import CHECKER_VERSION, DEFAULT_THRESHOLDS, QualityThresholds, check_bars
 from ..xm_snapshot import FIRST_SYMBOLS, LABEL_PREFIX, SOURCE_PREFIX, XM_MENTION
+from .h1 import expected_offset_seconds, measurement_excluded, prove, read_server_times
 from .importer import check_rights
 
 MANIFEST_NAME: Final = "manifest.json"
@@ -69,6 +75,7 @@ MANIFEST_KEYS: Final = frozenset(
 FILE_KEYS: Final = frozenset(
     {"timeframe", "path", "sha256", "requested", "returned", "first_bar", "last_bar", "window_ms"}
 )
+SIMULATED_BASIS_NOTE: Final = "Base horaire non prouvée (jeu simulé, jamais une mesure)."
 NOTES: Final = {
     DataOrigin.XM_DEMO: "Lecture unique de l'historique du terminal : mesure d'un compte de démo XM, jamais du réel.",
     DataOrigin.SIMULATED: "Fichiers d'un collecteur simulé : jamais une preuve ni une mesure du courtier.",
@@ -201,6 +208,40 @@ def _generator(origin: DataOrigin, manifest: Mapping[str, Any], manifest_sha256:
     )
 
 
+def _measured_at(text: object) -> datetime:
+    try:
+        moment = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError as error:
+        raise LabDataError(f"écart du serveur mesuré par D12 : date {text!r} illisible") from error
+    if moment.tzinfo is None:
+        raise LabDataError(f"écart du serveur mesuré par D12 : date {text!r} sans fuseau")
+    return moment
+
+
+def _check_time_basis(origin: DataOrigin, manifest: Mapping[str, Any], time_basis: TimeBasis, m15_path: Path) -> str:
+    """Règle H1 (fiche HISTO-XM v2.1, § 5) : rend la phrase des notes, ou refuse l'import."""
+    measured_text = str(manifest["server_offset_measured_at"])
+    measured, offset = _measured_at(measured_text), int(manifest["server_utc_offset_seconds"])
+    if origin is DataOrigin.XM_DEMO and (time_basis.kind != "SERVER_NY_OFFSET" or time_basis.offset_hours != 7):
+        raise LabDataError("jeu XM_DEMO : seule la base New York + 7 h se prouve par la règle H1")
+    if measurement_excluded(measured):
+        raise LabDataError(
+            f"mesure D12 du {measured_text} dans une fenêtre d'exclusion autour d'un changement d'heure (K1)"
+        )
+    expected = expected_offset_seconds(time_basis, measured)
+    if expected != offset:
+        raise LabDataError(
+            f"convention horaire déclarée contredite par D12 : {expected} s attendus le {measured_text}, "
+            f"{offset} s mesurés"
+        )
+    if origin is DataOrigin.SIMULATED:
+        return SIMULATED_BASIS_NOTE
+    result = prove(read_server_times(m15_path))
+    if not result.proved:
+        raise LabDataError(result.refusal())
+    return result.sentence(offset_seconds=offset, measured_at=measured_text)
+
+
 def _deduplicate(bars: list[Bar]) -> list[Bar]:
     kept: dict[datetime, Bar] = {}
     for bar in bars:
@@ -229,15 +270,19 @@ def import_histo_xm(
     origin = _origin(manifest["data_origin"])
     account_ref, price_source = _labels(origin, manifest["account_ref"], manifest["price_source"])
     entries = _check_manifest(manifest)
+    if "M15" not in entries:
+        raise LabDataError("preuve H1 définie sur M15 : manifeste sans fichier M15")
     if timeframe not in entries:
         raise LabDataError(f"unité {timeframe} absente du manifeste")
     _check_files(directory, entries)
+    basis_note = _check_time_basis(origin, manifest, time_basis, directory / str(entries["M15"]["path"]))
     symbol = str(manifest["symbol"])
     source_ref = f"{manifest['module']} {manifest['module_version']}, manifeste sha256 {manifest_sha256}"
     notes = (
         f"{NOTES[origin]} Écart du serveur mesuré par D12 : {manifest['server_utc_offset_seconds']} s, le "
         f"{manifest['server_offset_measured_at']} (mesure ponctuelle). Barre en formation exclue par le collecteur. "
-        "Aucune barre retirée : les barres de fermeture sont signalées par le contrôle qualité."
+        "Aucune barre retirée : les barres de fermeture sont signalées par le contrôle qualité. "
+        f"{basis_note}"
     )
     if origin is DataOrigin.SIMULATED and any(XM_MENTION.search(text) for text in (title, notes, source_ref)):
         raise LabDataError("jeu SIMULATED présenté comme venant de XM : refusé")
