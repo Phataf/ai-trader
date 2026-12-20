@@ -5,7 +5,7 @@
 #
 # Commande unique et conforme (console PowerShell élevée, depuis la racine du dépôt) :
 #   powershell.exe -NoProfile -File .\ops\windows\observation-loop.ps1 -Dossier 'D:\Observation' `
-#       -Accounts 'config\demo\accounts.yaml' -Compliance 'config\compliance.yaml' [-PeriodeMinutes 60]
+#       -Accounts 'config\demo\accounts.yaml' -Compliance 'config\compliance.yaml' [-PeriodeMinutes 30]
 #
 # Fichiers locaux, ignorés par git, jamais écrits par la boucle :
 # - config\ops\h-obs-1.local.json : constat H-OBS-1 du propriétaire, exigé dans tous les modes ;
@@ -20,7 +20,7 @@ param(
     [string]$Accounts,
     [Parameter(Mandatory)]
     [string]$Compliance,
-    [string]$PeriodeMinutes = '60'
+    [string]$PeriodeMinutes = '30'
 )
 
 Set-StrictMode -Version Latest
