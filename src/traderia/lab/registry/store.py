@@ -52,6 +52,7 @@ from .exposure import (
 )
 from .futility import check_futility_rule
 from .records import ReplayCheck, ResearchRun
+from .server_day import engine_version_refusals
 from .status import (
     JournalRow,
     OwnerDecisionRefusedError,
@@ -420,9 +421,14 @@ class PgLabRegistry:
         self._write(write)
 
     def record_result(self, result: ExperimentResult, run_id: UUID | None) -> None:
-        """Consigne un résultat ; une conclusion refusée (``conclusion_refusals``) ne s'écrit pas."""
-        refusals = conclusion_refusals(result)
-        if refusals:
+        """Consigne un résultat ; une conclusion refusée (``conclusion_refusals``) ou un backtest écrit par une autre
+        version du moteur que celle de sa date d'enregistrement (``engine_version_refusals``, spécification lue telle
+        qu'enregistrée) ne s'écrit pas. Une conclusion refusée l'est avant toute lecture de la base ; une expérience
+        inconnue est refusée par la base (clé étrangère)."""
+        if refusals := conclusion_refusals(result):
+            raise LabRegistryError(" ; ".join(refusals))
+        spec = self.experiment_specs([result.experiment_id]).get(result.experiment_id)
+        if spec is not None and (refusals := engine_version_refusals(spec, result)):
             raise LabRegistryError(" ; ".join(refusals))
         extra = {"run_id": run_id, "data_origin": _weakest(result.data_origins)}
         self._write(lambda c: insert_row(c, "results", result, extra))

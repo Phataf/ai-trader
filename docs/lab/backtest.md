@@ -88,7 +88,9 @@ L'ordre des prix dans une barre est inconnu (H-BT-05). Les règles choisissent t
   (`registry.required_engine_version`), que le moteur emploie. `registry.engine_version_refusals` refuse un résultat
   de backtest écrit par une autre version, par exemple une ancienne copie du code après une fusion. Une clé absente
   est refusée, sauf pour `1.0.0`, qui ne l'écrivait pas dans un résultat interrompu. Un essai abandonné, une
-  invalidation et les autres types d'expérience ne sont pas concernés.
+  invalidation et les autres types d'expérience ne sont pas concernés. `PgLabRegistry.record_result` applique cette
+  règle à l'écriture, avec la spécification telle qu'enregistrée ; les résultats déjà consignés ne sont ni relus ni
+  modifiés.
 - Ordres limite et objectifs au prix demandé, sans amélioration. Ancienne et nouvelle règle côte à côte :
   `docs/lab/objectifs-un-pas.md`.
 - Ordres au marché, ordres stop et stops serveur avec glissement défavorable.
