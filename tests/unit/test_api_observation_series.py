@@ -23,9 +23,11 @@ Toutes les fixtures sont synthétiques et portent la provenance ``SIMULATED``.
 
 from __future__ import annotations
 
+import builtins
 import hashlib
 import io
 import json
+import os
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -40,6 +42,7 @@ from traderia.api.accounts import DeclaredAccounts
 from traderia.api.app import API_PREFIX, create_app
 from traderia.api.observation_report import (
     HISTORICAL_LABEL,
+    MAX_FILE_BYTES,
     ObservationReportReader,
     ObservationSettings,
     observation_response,
@@ -233,22 +236,44 @@ def _ended(at: datetime) -> datetime:
 
 @pytest.fixture
 def opened(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
-    """Chemins ouverts en lecture par le lecteur (``Path.open`` et ``Path.read_bytes``)."""
+    """Chemins ouverts par le lecteur, par toutes les voies : ``Path.open``, ``Path.read_bytes``, ``builtins.open``,
+    ``io.open`` et ``os.open``. Chaque test « jamais ouvert » vérifie aussi que le témoin voit les fichiers admis."""
     paths: list[Path] = []
-    original_open = Path.open
+    original_path_open = Path.open
     original_read = Path.read_bytes
+    original_open = builtins.open
+    original_os_open = os.open
 
-    def recording_open(self: Path, *args: Any, **kwargs: Any) -> Any:
-        paths.append(self)
-        return original_open(self, *args, **kwargs)
+    def note(file: Any) -> None:
+        if isinstance(file, str | bytes | os.PathLike):
+            paths.append(Path(os.fsdecode(file)))
+
+    def recording_path_open(self: Path, *args: Any, **kwargs: Any) -> Any:
+        note(self)
+        return original_path_open(self, *args, **kwargs)
 
     def recording_read(self: Path) -> bytes:
-        paths.append(self)
+        note(self)
         return original_read(self)
 
-    monkeypatch.setattr(Path, "open", recording_open)
+    def recording_open(file: Any, *args: Any, **kwargs: Any) -> Any:
+        note(file)
+        return original_open(file, *args, **kwargs)
+
+    def recording_os_open(file: Any, *args: Any, **kwargs: Any) -> int:
+        note(file)
+        return original_os_open(file, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", recording_path_open)
     monkeypatch.setattr(Path, "read_bytes", recording_read)
+    monkeypatch.setattr(builtins, "open", recording_open)
+    monkeypatch.setattr(io, "open", recording_open)
+    monkeypatch.setattr(os, "open", recording_os_open)
     return paths
+
+
+def _admitted(folder: Folder, at: datetime) -> set[Path]:
+    return {folder.root / f"{stem(at)}.json", folder.root / f"{stem(at)}.issue.json"}
 
 
 # --- réglage local ------------------------------------------------------------------------------------------------
@@ -262,6 +287,10 @@ def _config(tmp_path: Path, text: str) -> Path:
 
 def test_absent_config_is_not_deployed(tmp_path: Path) -> None:
     assert load_observation_config(tmp_path / "absent.yaml") is None
+
+
+def test_reading_bounds_are_pinned() -> None:
+    assert (MAX_PASSES, MAX_PASS_SECONDS, observation_series.MAX_DIR_ENTRIES) == (20, 180, 5000)
 
 
 def test_series_config_has_a_thirty_minute_default_period(tmp_path: Path) -> None:
@@ -349,6 +378,7 @@ def test_folder_with_too_many_entries_is_refused_unread(
     monkeypatch.setattr(observation_series, "MAX_DIR_ENTRIES", 4)
     for hour in range(3):
         folder.proven(T0 + timedelta(hours=hour))
+    opened.clear()  # seules comptent les ouvertures du lecteur
     response = respond(folder.reader(), T0 + timedelta(hours=3))
     assert response.availability is Availability.UNAVAILABLE
     assert response.refusals == (ObservationRefusal.REPORTS_DIR_TOO_LARGE,)
@@ -505,6 +535,111 @@ def test_end_time_in_the_future_is_refused_per_pass(folder: Folder) -> None:
     assert ObservationRefusal.ISSUE_IN_FUTURE in latest.refusals
 
 
+@pytest.mark.parametrize(
+    "issue",
+    [b'{"issue": "termin', b'{"issue": "inconnu", "code_sortie": 0}\n', b""],
+    ids=["tronquee", "valeur-inconnue", "vide"],
+)
+def test_unreadable_issue_with_a_report_is_absent_proof_never_observed(folder: Folder, issue: bytes) -> None:
+    """Règle 7, avec rapport : « preuve absente », comme le lecteur D11."""
+    folder.put(T0, observed(), issue)
+    view = series(folder.reader(), _ended(T0))
+    latest = view.latest_attempt
+    assert latest is not None
+    assert latest.status is ObservationPassStatus.PROOF_ABSENT
+    assert latest.read is None
+    assert view.latest_proven is None
+
+
+@pytest.mark.parametrize(
+    "issue",
+    [b'{"issue": "termin', b'{"issue": "inconnu", "code_sortie": 0}\n', b""],
+    ids=["tronquee", "valeur-inconnue", "vide"],
+)
+def test_unreadable_issue_alone_is_refused(folder: Folder, issue: bytes) -> None:
+    """Règle 7, sans rapport : refus, jamais une tentative du lanceur ni une observation."""
+    folder.put(T0, None, issue)
+    latest = series(folder.reader(), _ended(T0)).latest_attempt
+    assert latest is not None
+    assert latest.status is ObservationPassStatus.REFUSED
+    assert latest.refusals == (ObservationRefusal.REPORT_MISSING,)
+
+
+def test_interrupted_pass_ending_before_a_previous_end_is_refused(folder: Folder) -> None:
+    folder.proven(T0)
+    folder.put(T0 + PERIOD, None, interrupted(T0 + PERIOD, end=_ended(T0) - timedelta(seconds=1)))
+    latest = series(folder.reader(), T0 + PERIOD + timedelta(minutes=5)).latest_attempt
+    assert latest is not None
+    assert latest.status is ObservationPassStatus.REFUSED
+    assert ObservationRefusal.OUT_OF_ORDER in latest.refusals
+
+
+def test_a_refused_end_in_the_future_still_counts_for_the_order(folder: Folder) -> None:
+    """Un doute gêne la suite : la fin d'un passage refusé compte parmi les fins déjà vues."""
+    now = T0 + 3 * PERIOD
+    folder.proven(T0)
+    folder.put(T0 + PERIOD, observed(), finished(T0 + PERIOD, end=now + timedelta(hours=1)))
+    folder.proven(T0 + 2 * PERIOD)
+    newest, middle, oldest = series(folder.reader(), now).history
+    assert oldest.status is ObservationPassStatus.OBSERVED
+    assert ObservationRefusal.ISSUE_IN_FUTURE in middle.refusals
+    assert newest.status is ObservationPassStatus.REFUSED
+    assert newest.refusals == (ObservationRefusal.OUT_OF_ORDER,)
+
+
+def test_oversized_file_refuses_only_its_own_pass(folder: Folder) -> None:
+    folder.proven(T0)
+    folder.put(T0 + PERIOD, b" " * (MAX_FILE_BYTES + 1), finished(T0 + PERIOD))
+    folder.proven(T0 + 2 * PERIOD)
+    newest, middle, oldest = series(folder.reader(), _ended(T0 + 2 * PERIOD)).history
+    assert middle.status is ObservationPassStatus.REFUSED
+    assert middle.refusals == (ObservationRefusal.REPORT_TOO_LARGE,)
+    assert (newest.status, oldest.status) == (ObservationPassStatus.OBSERVED, ObservationPassStatus.OBSERVED)
+
+
+def test_symbolic_links_imitating_a_pass_are_counted_never_followed(
+    folder: Folder, opened: list[Path], tmp_path: Path
+) -> None:
+    """Une sortie du dossier est un enjeu de sécurité : un lien au nom d'un passage n'est jamais suivi."""
+    outside = tmp_path / "ailleurs"
+    outside.mkdir()
+    (outside / "rapport.json").write_bytes(_bytes(observed(balance=SENTINEL)))
+    (outside / "issue.json").write_bytes(_bytes(finished(T0 + PERIOD)))
+    folder.proven(T0)
+    links = {
+        folder.root / f"{stem(T0 + PERIOD)}.json": outside / "rapport.json",
+        folder.root / f"{stem(T0 + PERIOD)}.issue.json": outside / "issue.json",
+    }
+    try:
+        for link, target in links.items():
+            link.symlink_to(target)
+    except OSError as error:  # Windows sans mode développeur : le job Linux de la CI couvre ce cas
+        pytest.skip(f"lien symbolique impossible sur ce poste ({type(error).__name__})")
+    opened.clear()  # seules comptent les ouvertures du lecteur
+    response = respond(folder.reader(), _ended(T0 + PERIOD))
+    assert response.series is not None
+    assert [p.started_at for p in response.series.history] == [T0]
+    assert response.series.files_out_of_pattern == 2
+    assert _admitted(folder, T0) <= set(opened)
+    assert not set(opened) & (set(links) | set(links.values()))
+    assert "98765" not in response.model_dump_json()
+
+
+def test_folder_imitating_a_pass_name_is_counted_never_read(folder: Folder, opened: list[Path]) -> None:
+    folder.proven(T0)
+    imitation = folder.root / f"{stem(T0 + PERIOD)}.json"
+    imitation.mkdir()
+    (imitation / "rapport.json").write_bytes(_bytes(observed(balance=SENTINEL)))
+    opened.clear()  # seules comptent les ouvertures du lecteur
+    response = respond(folder.reader(), _ended(T0 + PERIOD))
+    assert response.series is not None
+    assert [p.started_at for p in response.series.history] == [T0]
+    assert response.series.files_out_of_pattern == 1
+    assert _admitted(folder, T0) <= set(opened)
+    assert not [p for p in opened if imitation in (p, *p.parents)]
+    assert "98765" not in response.model_dump_json()
+
+
 # --- plusieurs passages -------------------------------------------------------------------------------------------
 
 
@@ -569,11 +704,13 @@ def test_only_the_newest_passes_are_read(folder: Folder, opened: list[Path]) -> 
     for index in range(count):
         folder.proven(T0 + index * PERIOD)
     last = T0 + (count - 1) * PERIOD
+    opened.clear()  # seules comptent les ouvertures du lecteur
     view = series(folder.reader(), _ended(last))
     assert len(view.history) == MAX_PASSES == view.max_passes
     assert view.passes_found == count
     assert view.passes_not_read == 3
     assert view.history[-1].started_at == T0 + 3 * PERIOD
+    assert _admitted(folder, last) <= set(opened)  # le témoin voit les fichiers admis
     oldest = {f"{stem(T0 + i * PERIOD)}.json" for i in range(3)} | {
         f"{stem(T0 + i * PERIOD)}.issue.json" for i in range(3)
     }
@@ -589,9 +726,11 @@ def test_in_progress_folder_is_never_read_nor_counted(folder: Folder, opened: li
     later = T0 + PERIOD
     (pending / f"{stem(later)}.json").write_bytes(_bytes(observed()))
     (pending / f"{stem(later)}.issue.json").write_bytes(_bytes(finished(later)))
+    opened.clear()  # seules comptent les ouvertures du lecteur
     view = series(folder.reader(), _ended(later))
     assert [p.started_at for p in view.history] == [T0]
     assert view.files_out_of_pattern == 0
+    assert _admitted(folder, T0) <= set(opened)
     assert not [p for p in opened if pending in p.parents]
 
 
@@ -608,9 +747,11 @@ def test_names_out_of_the_exact_pattern_are_counted_never_opened(folder: Folder,
     for name in strays:
         (folder.root / name).write_bytes(_bytes(observed()))
     (folder.root / "autre").mkdir()
+    opened.clear()  # seules comptent les ouvertures du lecteur
     view = series(folder.reader(), _ended(T0))
     assert view.files_out_of_pattern == len(strays) + 1
     assert [p.started_at for p in view.history] == [T0]
+    assert _admitted(folder, T0) <= set(opened)
     assert not {p.name for p in opened} & set(strays)
 
 
@@ -619,8 +760,10 @@ def test_launcher_error_output_is_ignored_unread_and_uncounted(folder: Folder, o
     folder.proven(T0)
     error_output = folder.root / f"{stem(T0)}.stderr.txt"
     error_output.write_text("journal filtré fictif\n", encoding="utf-8")
+    opened.clear()  # seules comptent les ouvertures du lecteur
     view = series(folder.reader(), _ended(T0))
     assert view.files_out_of_pattern == 0
+    assert _admitted(folder, T0) <= set(opened)
     assert error_output not in opened
 
 
@@ -632,6 +775,7 @@ def test_reader_opens_only_matching_passes_and_the_checksums(
     folder.expect([f"{stem(T0)}.json", f"{stem(T0)}.issue.json"])
     for place in (folder.root, tmp_path):
         (place / "observation-boucle.local.yaml").write_text("levee_regle_d11: true\n", encoding="utf-8")
+    opened.clear()  # seules comptent les ouvertures du lecteur
     respond(folder.reader(sums=True), _ended(T0))
     allowed = {folder.root / f"{stem(T0)}.json", folder.root / f"{stem(T0)}.issue.json", folder.sums}
     assert opened
