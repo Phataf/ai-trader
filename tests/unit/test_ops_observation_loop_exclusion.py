@@ -37,6 +37,8 @@ LAUNCHER_ALONE = process(
     5600, "powershell.exe", 'powershell.exe -NoProfile -File "C:\\Depot\\ops\\windows\\observation-launch.ps1" -R x'
 )
 SECOND_LOOP = process(5601, "pwsh.exe", "pwsh.exe -File C:\\Depot\\ops\\windows\\Observation-Loop.ps1 -Dossier d")
+HISTO_WRAPPER_ISE = process(5504, "powershell_ise.exe", "powershell_ise.exe -File C:\\Depot\\histo-launch.ps1")
+UNREADABLE_ISE = process(5602, "powershell_ise.exe", None)
 
 
 def _both(tmp_path: Path, table: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -49,8 +51,8 @@ def _both(tmp_path: Path, table: list[dict[str, Any]]) -> tuple[dict[str, Any], 
 @WINDOWS
 @pytest.mark.parametrize(
     "table",
-    [[HISTO_PYTHON], [HISTO_UV], [HISTO_WRAPPER], [HISTO_WRAPPER_CORE]],
-    ids=["module_python", "module_autre_image", "enveloppe", "enveloppe_pwsh"],
+    [[HISTO_PYTHON], [HISTO_UV], [HISTO_WRAPPER], [HISTO_WRAPPER_CORE], [HISTO_WRAPPER_ISE]],
+    ids=["module_python", "module_autre_image", "enveloppe", "enveloppe_pwsh", "enveloppe_ise"],
 )
 def test_a_histo_read_refuses_start_or_stops(tmp_path: Path, table: list[dict[str, Any]]) -> None:
     at_start, later = _both(tmp_path, table)
@@ -72,6 +74,12 @@ def test_its_own_line_its_console_and_its_launcher_are_never_another_observation
     console = process(PARENT_CONSOLE_PID, "powershell.exe", "powershell.exe")
     child = process(7100, "powershell.exe", "powershell.exe -File observation-launch.ps1", parent=SELF_PID)
     assert Bench(tmp_path, tables=[[own, console, child]]).run()["code"] == 0
+
+
+@WINDOWS
+def test_an_unreadable_ise_is_an_unreadable_powershell(tmp_path: Path) -> None:
+    result = Bench(tmp_path, tables=[[UNREADABLE_ISE]]).run()
+    assert (result["code"], result["motif"], result["invocations"]) == (2, "POWERSHELL_ILLISIBLE", 0)
 
 
 @WINDOWS
