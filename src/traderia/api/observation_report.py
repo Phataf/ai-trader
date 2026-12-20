@@ -29,7 +29,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Final, Literal
+from typing import Final, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -76,6 +76,7 @@ __all__ = [
     "DEFAULT_OBSERVATION_SETTINGS_PATH",
     "HISTORICAL_LABEL",
     "MAX_FILE_BYTES",
+    "ObservationReader",
     "ObservationReportReader",
     "ObservationSettings",
     "issue_path_for",
@@ -504,7 +505,13 @@ class ObservationReportReader:
         return ended
 
 
-def observation_response(meta: ResponseMeta, reader: ObservationReportReader | None) -> ObservationResponse:
+class ObservationReader(Protocol):
+    """Lecteur d'observation : un rapport unique (ce module) ou plusieurs passages (``observation_series``)."""
+
+    def respond(self, meta: ResponseMeta) -> ObservationResponse: ...
+
+
+def observation_response(meta: ResponseMeta, reader: ObservationReader | None) -> ObservationResponse:
     """Réponse de ``GET /api/v1/observation`` ; sans réglage local : « non déployé », rien n'est lu."""
     if reader is None:
         return ObservationResponse(

@@ -478,6 +478,10 @@ class ObservationRefusal(StrEnum):
     CHECKSUMS_DUPLICATE_NAME = "CHECKSUMS_DUPLICATE_NAME"
     CHECKSUM_MISSING = "CHECKSUM_MISSING"
     CHECKSUM_MISMATCH = "CHECKSUM_MISMATCH"
+    NAME_START_MISMATCH = "NAME_START_MISMATCH"  # nom du passage différent de debut_utc tronqué à la seconde
+    OUT_OF_ORDER = "OUT_OF_ORDER"  # heure de fin antérieure à une fin déjà vue parmi les passages lus
+    REPORTS_DIR_UNREADABLE = "REPORTS_DIR_UNREADABLE"
+    REPORTS_DIR_TOO_LARGE = "REPORTS_DIR_TOO_LARGE"
 
 
 class ChecksumCheck(StrEnum):
@@ -526,11 +530,64 @@ class ObservationReadView(ApiModel):
     age_seconds: Annotated[int, Field(ge=0)]
 
 
+class ObservationPassStatus(StrEnum):
+    """Statut d'un passage de l'observation périodique, jugé seul."""
+
+    OBSERVED = "OBSERVED"  # rapport « observé » prouvé par une issue « terminé », code 0
+    PROVEN_REFUSAL = "PROVEN_REFUSAL"  # rapport « refus » prouvé par une issue « terminé », code 1
+    NOT_LAUNCHED = "NOT_LAUNCHED"  # issue « refusé » du lanceur, seule : rien n'a été lancé
+    INTERRUPTED = "INTERRUPTED"  # issue « interrompu »
+    PROOF_ABSENT = "PROOF_ABSENT"  # rapport sans issue lisible
+    REFUSED = "REFUSED"  # refus du lecteur (format, nom, ordre, empreintes, montant…)
+
+
+class ObservationFreshness(StrEnum):
+    NONE = "NONE"  # aucun passage : « aucune observation », jamais un zéro
+    NO_PROVEN = "NO_PROVEN"  # des tentatives, aucune observation prouvée parmi les passages lus
+    FRESH = "FRESH"
+    LATE = "LATE"  # au-delà de deux périodes plus la durée maximale d'un passage, sans cause devinée
+
+
+class ObservationPassView(ApiModel):
+    """Un passage : son horodatage de nom (début UTC), son statut et, s'il est prouvé, ce qu'il établit."""
+
+    started_at: datetime
+    status: ObservationPassStatus
+    data_origin: DataOrigin | None
+    report_file: ObservationFileText | None
+    issue_file: ObservationFileText | None
+    report_sha256: Sha256Text | None
+    issue_sha256: Sha256Text | None
+    checksums: ChecksumCheck
+    proof: ObservationProof | None
+    refusals: tuple[ObservationRefusal, ...]
+    issue: ObservationIssueView | None
+    read: ObservationReadView | None
+
+
+class ObservationSeriesView(ApiModel):
+    """Plusieurs passages lus dans un dossier final : dernière observation prouvée et dernière tentative séparées."""
+
+    period_minutes: Annotated[int, Field(ge=15, le=240)]
+    late_after_seconds: Annotated[int, Field(ge=0)]
+    max_passes: Annotated[int, Field(ge=1)]
+    passes_found: Annotated[int, Field(ge=0)]
+    passes_not_read: Annotated[int, Field(ge=0)]
+    files_out_of_pattern: Annotated[int, Field(ge=0)]
+    freshness: ObservationFreshness
+    silence_seconds: Annotated[int, Field(ge=0)] | None  # âge de la dernière observation prouvée
+    interrupted: bool  # dernière tentative non prouvée : la boucle s'est arrêtée, seul le propriétaire relance
+    latest_proven: ObservationPassView | None
+    latest_attempt: ObservationPassView | None
+    history: tuple[ObservationPassView, ...]  # du plus récent au plus ancien
+
+
 class ObservationResponse(ApiModel):
     """Rapport d'observation D11 lu hors du dépôt, avec sa preuve d'exécution : une observation historique.
 
     ``NOT_DEPLOYED`` : aucun réglage local ; ``UNAVAILABLE`` : rapport absent, illisible ou trop gros. ``read`` n'est
-    renseigné que si ``proof`` vaut ``PROVEN``.
+    renseigné que si ``proof`` vaut ``PROVEN``. En observation périodique, ``series`` porte les passages et les champs
+    d'un rapport unique restent vides.
     """
 
     meta: ResponseMeta
@@ -546,6 +603,7 @@ class ObservationResponse(ApiModel):
     refusals: tuple[ObservationRefusal, ...]
     issue: ObservationIssueView | None
     read: ObservationReadView | None
+    series: ObservationSeriesView | None = None
 
 
 class ErrorResponse(ApiModel):
@@ -590,13 +648,17 @@ __all__ = [
     "MandateRiskView",
     "MandateView",
     "MandatesResponse",
+    "ObservationFreshness",
     "ObservationIssueView",
     "ObservationLevel",
+    "ObservationPassStatus",
+    "ObservationPassView",
     "ObservationProof",
     "ObservationReadView",
     "ObservationRefusal",
     "ObservationResponse",
     "ObservationResult",
+    "ObservationSeriesView",
     "QueueView",
     "QueuesView",
     "RefusedFileView",

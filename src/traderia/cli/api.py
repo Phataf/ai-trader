@@ -27,11 +27,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from traderia.api.accounts import DEFAULT_ACCOUNTS_PATH, load_declared_accounts
 from traderia.api.app import create_app
 from traderia.api.freshness import DEFAULT_FRESHNESS_PATH, load_snapshot_stale_seconds
-from traderia.api.observation_report import (
-    DEFAULT_OBSERVATION_SETTINGS_PATH,
-    ObservationReportReader,
-    load_observation_settings,
-)
+from traderia.api.observation_report import DEFAULT_OBSERVATION_SETTINGS_PATH
+from traderia.api.observation_series import load_observation_config, observation_reader
 from traderia.api.ops import DEFAULT_HEARTBEAT_PATH, OpsHealth, load_heartbeat_settings
 from traderia.api.read import PgReadRepository
 from traderia.api.serve import (
@@ -125,7 +122,10 @@ def serve(  # noqa: PLR0917 - options de la ligne de commande
     ] = DEFAULT_SIMULATIONS_PATH,
     observation: Annotated[
         Path,
-        typer.Option("--observation", help="Réglage local du rapport D11 et de son issue (non versionné, facultatif)."),
+        typer.Option(
+            "--observation",
+            help="Réglage local de l'observation D11 : un rapport ou un dossier de passages (non versionné).",
+        ),
     ] = DEFAULT_OBSERVATION_SETTINGS_PATH,
     store: Annotated[Literal["auto", "keyring", "dpapi-file"], typer.Option("--store")] = "auto",
     directory: Annotated[Path, typer.Option("--dir", help="Répertoire du repli DPAPI.")] = Path("vault"),
@@ -138,7 +138,7 @@ def serve(  # noqa: PLR0917 - options de la ligne de commande
     try:
         snapshot_stale = load_snapshot_stale_seconds(freshness)  # avant toute connexion
         sessions = load_simulations_policy(simulations)
-        observed = load_observation_settings(observation)
+        observed = load_observation_config(observation)
     except ConfigError as exc:
         raise _fail(str(exc)) from None
     try:
@@ -159,7 +159,7 @@ def serve(  # noqa: PLR0917 - options de la ligne de commande
             lambda: load_declared_accounts(accounts),
             freshness=Freshness(snapshot_stale_after_seconds=snapshot_stale),
             simulations=SimulationsReader(sessions) if sessions is not None else None,
-            observation=ObservationReportReader(observed) if observed is not None else None,
+            observation=observation_reader(observed),
         ),
         allowed_hosts=plan.allowed_hosts,
         ops=OpsHealth(repo, clock, heartbeat),

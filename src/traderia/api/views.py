@@ -19,7 +19,7 @@ from traderia.api.accounts import DeclaredAccounts
 from traderia.api.chains import verify_chain
 from traderia.api.freshness import DEFAULT_SNAPSHOT_STALE_SECONDS
 from traderia.api.governance import mandates_response, risk_response
-from traderia.api.observation_report import ObservationReportReader, observation_response
+from traderia.api.observation_report import ObservationReader, observation_response
 from traderia.api.schemas import (
     AccountSnapshotView,
     AccountsResponse,
@@ -117,7 +117,7 @@ class Assembler:
         freshness: Freshness | None = None,
         simulations: SimulationsReader | None = None,
         *,
-        observation: ObservationReportReader | None = None,
+        observation: ObservationReader | None = None,
     ) -> None:
         self._repo = repository
         self._clock = clock
