@@ -357,9 +357,9 @@ avec les tests d'abord.
   calendrier hors de la détention possible » ou « détention possible inconnue ». Aucune règle nouvelle n'est créée,
   ce qui évite toute propagation aux registres de décision et à l'interface.
 - Pour un `CalendarEvent` existant (piste 1), le comportement est identique.
-- Les tests existants que ce code touchera passent par le V22 avant le commit. Le chantier 1 les a repérés :
-  `test_risk_engine`, `test_risk_assemble`, les supports `control_service_support` et `control_path_support`, et le
-  test d'intégration de la recette verticale.
+- Les tests existants que ce code touchera sont soumis, diff à l'appui, à une relecture avant le commit. Le chantier 1
+  les a repérés : `test_risk_engine`, `test_risk_assemble`, les supports `control_service_support` et
+  `control_path_support`, et le test d'intégration de la recette verticale.
 - C'est un changement de règle de contrôle. Cet amendement le couvre une fois adopté.
 
 **Ce que le calendrier ne fait jamais.** Les sorties ne sont jamais bloquées, et le calendrier ne **ferme** jamais une
