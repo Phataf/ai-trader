@@ -69,9 +69,9 @@ def _bench(*, history_baseline: bool, last_error: Callable[[], Any] | None = Non
     bench.machine = LoggedMachine(log=calls)
     acquire = bench.limiter.acquire
 
-    def budget(category: RequestCategory, symbol: str | None = None) -> float:
+    def budget(category: RequestCategory, symbol: str | None = None, *, for_exit: bool = False) -> float:
         calls.append("budget")
-        return acquire(category, symbol)
+        return acquire(category, symbol, for_exit=for_exit)
 
     bench.limiter.acquire = budget  # type: ignore[method-assign]
     if last_error is not None:
