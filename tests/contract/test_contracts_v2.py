@@ -85,8 +85,9 @@ HEAD = UUID("01900000-0000-7000-8000-000000000001")
 
 def test_exactly_the_seven_contracts_and_the_envelope_move_to_version_2() -> None:
     at_two = {model for model in FROZEN_V1 + DRAFT_V0 if model.CONTRACT_VERSION == 2}
-    assert at_two == {*V2_CONTRACTS, SignedEnvelope, *OTHER_V2}
-    assert all(model.CONTRACT_VERSION in (1, 2) for model in FROZEN_V1 + DRAFT_V0)
+    assert at_two == {*V2_CONTRACTS, *OTHER_V2}
+    assert SignedEnvelope.CONTRACT_VERSION == 3  # ADR 0046 : type CalendarVerification admis, format signé inchangé
+    assert all(model.CONTRACT_VERSION in (1, 2) for model in FROZEN_V1 + DRAFT_V0 if model is not SignedEnvelope)
 
 
 def test_known_signed_versions_cover_every_signed_type_and_its_current_version() -> None:

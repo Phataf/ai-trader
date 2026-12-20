@@ -374,6 +374,21 @@ export type Source = "MQL5_CALENDAR";
 export type TimeUtc = string;
 export type Unit = string;
 export type ValueId = number;
+export type ImportanceTableSha256 = string;
+export type ImportanceTableVersion = string;
+export type ListId = string;
+export type ListSha256 = string;
+export type ListVersion = string;
+/**
+ * @minItems 1
+ */
+export type ProducersChecked = [
+  "BLS" | "FED" | "ECB" | "EUROSTAT" | "BEA" | "CENSUS" | "DOL" | "DESTATIS" | "ISM" | "SPGLOBAL" | "IFO" | "ZEW",
+  ...("BLS" | "FED" | "ECB" | "EUROSTAT" | "BEA" | "CENSUS" | "DOL" | "DESTATIS" | "ISM" | "SPGLOBAL" | "IFO" | "ZEW")[]
+];
+export type Statement = string;
+export type VerificationId = string;
+export type VerifiedAt = string;
 export type AccountRef4 = string;
 export type ConfigSha2561 = string | null;
 export type MandateId = string;
@@ -1143,7 +1158,7 @@ export type HypothesisOrigin1 =
 export type KnowledgeId1 = string;
 export type Revision2 = number;
 export type Scope1 = string;
-export type Statement = string;
+export type Statement1 = string;
 export type Status2 = "HYPOTHESIS" | "SUPPORTED" | "REFUTED" | "DECAYED";
 export type Supersedes1 = string[];
 export type Tags = string[];
@@ -1831,6 +1846,100 @@ export type RiskFraction = number | string | null;
  */
 export type RiskDecisionStatus = "APPROVED" | "REDUCED" | "REJECTED";
 export type VolumeLots4 = number | string | null;
+export type Category1 =
+  | "US_EMPLOYMENT"
+  | "US_CPI"
+  | "US_PPI"
+  | "FOMC_DECISION"
+  | "FOMC_MINUTES"
+  | "FED_CHAIR_TESTIMONY"
+  | "ECB_DECISION"
+  | "ECB_ACCOUNT"
+  | "EA_HICP_FLASH"
+  | "EA_GDP_FLASH"
+  | "EA_UNEMPLOYMENT"
+  | "US_PCE"
+  | "US_GDP"
+  | "US_RETAIL_SALES"
+  | "US_JOBLESS_CLAIMS"
+  | "DE_CPI_PRELIMINARY"
+  | "DE_GDP_FLASH"
+  | "US_ISM_MANUFACTURING"
+  | "US_ISM_SERVICES"
+  | "PMI_FLASH_US"
+  | "PMI_FLASH_EA"
+  | "DE_IFO"
+  | "DE_ZEW"
+  | "UNSCHEDULED_STATEMENTS";
+export type Currency5 = string;
+export type Importance2 = "LOW" | "MODERATE" | "HIGH";
+export type LocalDate = string;
+export type LocalEnd = string | null;
+export type LocalStart = string | null;
+export type Name5 = string;
+export type Producer =
+  "BLS" | "FED" | "ECB" | "EUROSTAT" | "BEA" | "CENSUS" | "DOL" | "DESTATIS" | "ISM" | "SPGLOBAL" | "IFO" | "ZEW";
+export type Region1 = "US" | "EA" | "DE";
+export type ReleaseKey = string;
+export type TimePrecision = "EXACT" | "RANGE" | "DAY";
+export type TimeZone = string;
+export type WindowEndUtc = string;
+export type WindowStartUtc = string;
+export type Category2 =
+  | "US_EMPLOYMENT"
+  | "US_CPI"
+  | "US_PPI"
+  | "FOMC_DECISION"
+  | "FOMC_MINUTES"
+  | "FED_CHAIR_TESTIMONY"
+  | "ECB_DECISION"
+  | "ECB_ACCOUNT"
+  | "EA_HICP_FLASH"
+  | "EA_GDP_FLASH"
+  | "EA_UNEMPLOYMENT"
+  | "US_PCE"
+  | "US_GDP"
+  | "US_RETAIL_SALES"
+  | "US_JOBLESS_CLAIMS"
+  | "DE_CPI_PRELIMINARY"
+  | "DE_GDP_FLASH"
+  | "US_ISM_MANUFACTURING"
+  | "US_ISM_SERVICES"
+  | "PMI_FLASH_US"
+  | "PMI_FLASH_EA"
+  | "DE_IFO"
+  | "DE_ZEW"
+  | "UNSCHEDULED_STATEMENTS";
+export type Status7 = "COVERED" | "RESIDUAL_RISK";
+export type Coverage = CategoryCoverage[];
+/**
+ * @minItems 1
+ */
+export type Currencies = [string, ...string[]];
+/**
+ * Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.
+ */
+export type DataOrigin2 = "EXTERNAL_HISTORICAL" | "XM_DEMO" | "XM_REAL" | "SIMULATED";
+export type ImportanceTableSha2561 = string;
+export type ImportanceTableVersion1 = string;
+export type ListId1 = string;
+export type Releases = ScheduledRelease[];
+/**
+ * @minItems 1
+ */
+export type Sources = [ScheduleSource, ...ScheduleSource[]];
+export type DocumentPublishedOn = string;
+export type DocumentTitle = string;
+export type Producer1 =
+  "BLS" | "FED" | "ECB" | "EUROSTAT" | "BEA" | "CENSUS" | "DOL" | "DESTATIS" | "ISM" | "SPGLOBAL" | "IFO" | "ZEW";
+export type ReadByOwnerOn = string;
+export type RightsNote = string;
+export type SourceKind = "OFFICIAL_SCHEDULE" | "PUBLISHER_SCHEDULE";
+export type TimeZone1 = string;
+export type Untrusted3 = true;
+export type ValidFrom3 = string;
+export type ValidUntil5 = string;
+export type Version5 = string;
 export type LongFraction = number | string;
 export type MeasuredAt = string;
 export type Method = string;
@@ -1859,7 +1968,8 @@ export type DocType =
   | "QualificationCertificate"
   | "RearmDocument"
   | "RealUnlockDocument"
-  | "StrategyStatusDecision";
+  | "StrategyStatusDecision"
+  | "CalendarVerification";
 export type DocVersion = number;
 export type EnvelopeVersion = 1;
 export type KeyId2 = string;
@@ -2834,13 +2944,13 @@ export type Kinds =
     ];
 export type LicenceKind = "PUBLIC" | "PERSONAL" | "INTERNAL_COMMERCIAL" | "ENTERPRISE";
 export type MinIntervalSeconds = number;
-export type Name5 = string;
+export type Name6 = string;
 export type QuotaPerDay = number | null;
 export type QuotaPerMonth = number | null;
 export type ReliabilityPrior = number | string | null;
 export type SecretRef1 = string | null;
 export type SourceId3 = string;
-export type Status7 = "CANDIDATE" | "ACTIVE" | "SUSPENDED" | "RETIRED";
+export type Status8 = "CANDIDATE" | "ACTIVE" | "SUSPENDED" | "RETIRED";
 export type Acquisition1 = "LIVE" | "HISTORICAL_DOWNLOAD" | "SIMULATED";
 export type AvailabilityBasis1 = "OBSERVED_FETCH" | "OFFICIAL_VINTAGE" | "PROVIDER_CLAIM";
 export type AvailableAt3 = string;
@@ -2872,7 +2982,7 @@ export type Supersedes2 = string | null;
  */
 export type Symbols4 = string[];
 export type Title3 = string | null;
-export type Untrusted3 = true;
+export type Untrusted4 = true;
 export type Url = string | null;
 export type Vintage1 = string | null;
 export type AccountRef19 = string;
@@ -2903,7 +3013,7 @@ export type Description3 = string;
 export type High1 = number | null;
 export type Kind7 = "INT" | "FLOAT" | "CHOICE" | "BOOL";
 export type Low1 = number | null;
-export type Name6 = string;
+export type Name7 = string;
 export type Step = number | null;
 export type ParameterSpace = ParameterBound[];
 export type ParentVersion = string | null;
@@ -2911,7 +3021,7 @@ export type StopRule = string;
 export type StrategyId4 = string;
 export type TypicalHolding = string;
 export type UniverseRule = string;
-export type Version5 = string;
+export type Version6 = string;
 export type WeekendHolding = boolean;
 export type CertificateRef = string | null;
 export type ChangeId = string;
@@ -2920,7 +3030,7 @@ export type DecidedBy = "LAB_AGENT" | "OWNER";
 export type EvidenceExperimentIds2 = string[];
 export type Reason6 = string;
 export type StrategyId5 = string;
-export type Version6 = string;
+export type Version7 = string;
 export type CertificateRef1 = string | null;
 export type DecisionId6 = string;
 export type EvidenceExperimentIds3 = string[];
@@ -2930,9 +3040,9 @@ export type Reason7 = string;
 export type Scope3 = "DEMO";
 export type StrategyId6 = string;
 export type StrategySpecSha256 = string;
-export type ValidFrom3 = string;
-export type ValidUntil5 = string;
-export type Version7 = string;
+export type ValidFrom4 = string;
+export type ValidUntil6 = string;
+export type Version8 = string;
 export type AccountRef20 = string;
 export type AssetClass1 =
   "FX_MAJOR" | "FX_MINOR" | "FX_EXOTIC" | "METAL" | "INDEX" | "ENERGY" | "CRYPTO" | "STOCK" | "OTHER";
@@ -3149,6 +3259,7 @@ export interface ContractIndex {
   AuditEvent?: AuditEvent;
   Bar?: Bar;
   CalendarEvent?: CalendarEvent;
+  CalendarVerification?: CalendarVerification;
   CampaignParticipant?: CampaignParticipant;
   ChatMessage?: ChatMessage;
   CheckResult?: CheckResult;
@@ -3219,6 +3330,8 @@ export interface ContractIndex {
   ReportingSchedule?: ReportingSchedule1;
   RiskDecision?: RiskDecision;
   RiskLimits?: RiskLimits;
+  ScheduledRelease?: ScheduledRelease;
+  ScheduledReleaseList?: ScheduledReleaseList;
   SentimentReading?: SentimentReading;
   ServerClockSample?: ServerClockSample;
   ServiceHealth?: ServiceHealth;
@@ -3440,6 +3553,28 @@ export interface CalendarEvent {
   time_utc: TimeUtc;
   unit?: Unit;
   value_id: ValueId;
+}
+/**
+ * Vérification quotidienne du calendrier officiel intérimaire, signée par une clé ``owner-*`` (ADR 0046, § 2
+ * et 3). Elle engage, pour un jour, une version exacte de la liste et de la table d'importance (versions et
+ * empreintes SHA-256 des fichiers) et les risques résiduels que la liste déclare.
+ *
+ * ``verified_at`` est déclarée par le propriétaire : elle n'ouvre qu'une fenêtre d'au plus 24 heures, jamais
+ * davantage ; l'horloge du service reste seule juge de « maintenant », et une date dans l'avenir est refusée.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "CalendarVerification".
+ */
+export interface CalendarVerification {
+  importance_table_sha256: ImportanceTableSha256;
+  importance_table_version: ImportanceTableVersion;
+  list_id: ListId;
+  list_sha256: ListSha256;
+  list_version: ListVersion;
+  producers_checked: ProducersChecked;
+  statement: Statement;
+  verification_id: VerificationId;
+  verified_at: VerifiedAt;
 }
 /**
  * Un trader d'une campagne : approche, compte, mandat exact et empreinte de sa configuration (traçabilité).
@@ -4342,7 +4477,7 @@ export interface KnowledgeEntry {
   knowledge_id: KnowledgeId1;
   revision: Revision2;
   scope: Scope1;
-  statement: Statement;
+  statement: Statement1;
   status: Status2;
   supersedes?: Supersedes1;
   tags?: Tags;
@@ -5265,6 +5400,74 @@ export interface RiskDecision {
   volume_lots?: VolumeLots4;
 }
 /**
+ * Publication programmée d'un producteur (ADR 0046, § 2 et 7). Les heures locales sont celles publiées, dans le
+ * fuseau IANA de l'éditeur ; la concordance avec la fenêtre UTC est vérifiée par le producteur avec ``tzdata``.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "ScheduledRelease".
+ */
+export interface ScheduledRelease {
+  category: Category1;
+  currency: Currency5;
+  importance: Importance2;
+  local_date: LocalDate;
+  local_end?: LocalEnd;
+  local_start?: LocalStart;
+  name: Name5;
+  producer: Producer;
+  region: Region1;
+  release_key: ReleaseKey;
+  time_precision: TimePrecision;
+  time_zone: TimeZone;
+  window_end_utc: WindowEndUtc;
+  window_start_utc: WindowStartUtc;
+}
+/**
+ * Version de la liste des publications programmées (ADR 0046, § 2). Une liste vide de publications sur une
+ * période couverte est valable : c'est la couverture déclarée qui fait la validité. La liste n'est jamais une
+ * mesure XM et ne sert qu'à refuser des entrées.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "ScheduledReleaseList".
+ */
+export interface ScheduledReleaseList {
+  coverage: Coverage;
+  currencies: Currencies;
+  data_origin?: DataOrigin2;
+  importance_table_sha256: ImportanceTableSha2561;
+  importance_table_version: ImportanceTableVersion1;
+  list_id: ListId1;
+  releases?: Releases;
+  sources: Sources;
+  untrusted?: Untrusted3;
+  valid_from: ValidFrom3;
+  valid_until: ValidUntil5;
+  version: Version5;
+}
+/**
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "CategoryCoverage".
+ */
+export interface CategoryCoverage {
+  category: Category2;
+  status: Status7;
+}
+/**
+ * Calendrier d'un producteur, lu par le propriétaire (ADR 0046, § 1 et 2).
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "ScheduleSource".
+ */
+export interface ScheduleSource {
+  document_published_on: DocumentPublishedOn;
+  document_title: DocumentTitle;
+  producer: Producer1;
+  read_by_owner_on: ReadByOwnerOn;
+  rights_note: RightsNote;
+  source_kind: SourceKind;
+  time_zone: TimeZone1;
+}
+/**
  * Part des positions acheteuses d'un échantillon de particuliers ou d'un indicateur, à un instant.
  *
  * This interface was referenced by `ContractIndex`'s JSON-Schema
@@ -5313,8 +5516,9 @@ export interface ShadowMandateResult {
 /**
  * Enveloppe d'un document signé. ``payload`` est la forme canonique du document (``canonical_value``).
  *
- * Version 2 (ADR 0036) : la liste fermée des types admet ``StrategyStatusDecision``. Le format signé ne change pas
- * (``envelope_version`` reste 1) : toute enveloppe v1 reste valide et vérifiable telle quelle.
+ * Version 2 (ADR 0036) : la liste fermée des types admet ``StrategyStatusDecision``. Version 3 (ADR 0046) : elle
+ * admet ``CalendarVerification``. Le format signé ne change pas (``envelope_version`` reste 1) : toute enveloppe
+ * déjà signée reste valide et vérifiable telle quelle, sans nouvelle signature.
  *
  * This interface was referenced by `ContractIndex`'s JSON-Schema
  * via the `definition` "SignedEnvelope".
@@ -5377,14 +5581,14 @@ export interface SourceDescriptor {
   kinds: Kinds;
   licence_kind: LicenceKind;
   min_interval_seconds?: MinIntervalSeconds;
-  name: Name5;
+  name: Name6;
   quota_per_day?: QuotaPerDay;
   quota_per_month?: QuotaPerMonth;
   reliability_prior?: ReliabilityPrior;
   rights: LicenceRights;
   secret_ref?: SecretRef1;
   source_id: SourceId3;
-  status?: Status7;
+  status?: Status8;
 }
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
@@ -5424,7 +5628,7 @@ export interface SourceItem {
   supersedes?: Supersedes2;
   symbols?: Symbols4;
   title?: Title3;
-  untrusted?: Untrusted3;
+  untrusted?: Untrusted4;
   url?: Url;
   vintage?: Vintage1;
 }
@@ -5468,7 +5672,7 @@ export interface StrategySpec {
   strategy_id: StrategyId4;
   typical_holding: TypicalHolding;
   universe_rule: UniverseRule;
-  version: Version5;
+  version: Version6;
   weekend_holding?: WeekendHolding;
 }
 /**
@@ -5497,7 +5701,7 @@ export interface ParameterBound {
   high?: High1;
   kind: Kind7;
   low?: Low1;
-  name: Name6;
+  name: Name7;
   step?: Step;
 }
 export interface Parameters1 {
@@ -5521,7 +5725,7 @@ export interface StrategyStatusChange {
   reason: Reason6;
   strategy_id: StrategyId5;
   to_status: ValidationStatus;
-  version: Version6;
+  version: Version7;
 }
 /**
  * Décision du propriétaire sur le statut d'une version exacte de stratégie, signée par sa clé (ADR 0036).
@@ -5552,9 +5756,9 @@ export interface StrategyStatusDecision {
   strategy_id: StrategyId6;
   strategy_spec_sha256: StrategySpecSha256;
   to_status: ValidationStatus;
-  valid_from: ValidFrom3;
-  valid_until: ValidUntil5;
-  version: Version7;
+  valid_from: ValidFrom4;
+  valid_until: ValidUntil6;
+  version: Version8;
 }
 /**
  * Caractéristiques d'un symbole lues dans MT5 (``symbol_info`` ; séances exportées par le gardien), relevées chaque

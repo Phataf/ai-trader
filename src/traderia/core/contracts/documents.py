@@ -1,5 +1,6 @@
-"""Documents signés en Ed25519 (C6, ADR 0008, 0023 et 0036) : enveloppe, réarmement après arrêt d'urgence,
-déverrouillage du réel, décision du propriétaire sur le statut d'une stratégie.
+"""Documents signés en Ed25519 (C6, ADR 0008, 0023, 0036 et 0046) : enveloppe, réarmement après arrêt d'urgence,
+déverrouillage du réel, décision du propriétaire sur le statut d'une stratégie, vérification quotidienne du
+calendrier officiel intérimaire.
 
 Un document circule toujours dans une ``SignedEnvelope`` : la signature couvre le type, la version, la clé, la date
 déclarée de signature et la charge canonique. Le service qui la reçoit vérifie la signature **avant** d'interpréter la
@@ -35,6 +36,7 @@ from .base import (
 )
 from .enums import KillSwitchLevel, ValidationStatus
 from .lab import StrategyStatusChange
+from .market import CalendarProducer
 
 SignedDocumentType = Literal[
     "Mandate",
@@ -43,6 +45,7 @@ SignedDocumentType = Literal[
     "RearmDocument",
     "RealUnlockDocument",
     "StrategyStatusDecision",
+    "CalendarVerification",
 ]
 
 SIGNER_ROLE_BY_DOC_TYPE: Final[dict[str, str]] = {
@@ -52,6 +55,7 @@ SIGNER_ROLE_BY_DOC_TYPE: Final[dict[str, str]] = {
     "RealUnlockDocument": "owner",
     "QualificationCertificate": "gate",
     "StrategyStatusDecision": "owner",
+    "CalendarVerification": "owner",
 }
 """Rôle de la clé autorisée à signer chaque type de document (ADR 0023). L'identifiant de clé commence par ce rôle
 (``owner-2026``, ``gate-2026``) : même si un trousseau mélangeait les clés publiques, la clé de la porte ne peut pas
@@ -64,6 +68,7 @@ KNOWN_SIGNED_VERSIONS: Final[Mapping[str, frozenset[int]]] = {
     "RearmDocument": frozenset({1}),
     "RealUnlockDocument": frozenset({1}),
     "StrategyStatusDecision": frozenset({1}),
+    "CalendarVerification": frozenset({1}),
 }
 """Liste fermée des versions sous lesquelles chaque type de document a pu être signé (ADR 0034 §7). Elle sert à
 vérifier un document archivé contre la version de sa signature (``signing.verify_archived_envelope``), en lecture
@@ -73,6 +78,12 @@ version d'un document signé ajoute sa nouvelle version ici, sans jamais retirer
 MAX_REARM_VALIDITY: Final = timedelta(hours=24)
 MAX_STATUS_DECISION_WINDOW: Final = timedelta(days=7)
 MAX_REAL_UNLOCK_WINDOW: Final = timedelta(days=30)
+MAX_CALENDAR_VERIFICATION_AGE: Final = timedelta(hours=24)
+"""Fraîcheur maximale d'une vérification du calendrier officiel (ADR 0046, § 3), comptée depuis ``verified_at``."""
+CALENDAR_VERIFICATION_STATEMENT: Final = (
+    "J'ai vérifié ce jour cette version de la liste contre les pages des producteurs, et j'accepte les risques "
+    "résiduels qu'elle déclare."
+)
 REAL_UNLOCK_ACKNOWLEDGEMENT: Final = (
     "Je déverrouille moi-même le trading réel sur ce compte, à mes risques, dans la fenêtre indiquée."
 )
@@ -81,10 +92,11 @@ REAL_UNLOCK_ACKNOWLEDGEMENT: Final = (
 class SignedEnvelope(ContractModel):
     """Enveloppe d'un document signé. ``payload`` est la forme canonique du document (``canonical_value``).
 
-    Version 2 (ADR 0036) : la liste fermée des types admet ``StrategyStatusDecision``. Le format signé ne change pas
-    (``envelope_version`` reste 1) : toute enveloppe v1 reste valide et vérifiable telle quelle."""
+    Version 2 (ADR 0036) : la liste fermée des types admet ``StrategyStatusDecision``. Version 3 (ADR 0046) : elle
+    admet ``CalendarVerification``. Le format signé ne change pas (``envelope_version`` reste 1) : toute enveloppe
+    déjà signée reste valide et vérifiable telle quelle, sans nouvelle signature."""
 
-    CONTRACT_VERSION: ClassVar[int] = 2
+    CONTRACT_VERSION: ClassVar[int] = 3
 
     envelope_version: Literal[1] = 1
     doc_type: SignedDocumentType
@@ -251,3 +263,30 @@ def status_change_refusals(
         if not (decision.valid_from <= instant < decision.valid_until):
             refusals.append(f"{label} hors de la fenêtre de validité de la décision")
     return tuple(refusals)
+
+
+class CalendarVerification(ContractModel):
+    """Vérification quotidienne du calendrier officiel intérimaire, signée par une clé ``owner-*`` (ADR 0046, § 2
+    et 3). Elle engage, pour un jour, une version exacte de la liste et de la table d'importance (versions et
+    empreintes SHA-256 des fichiers) et les risques résiduels que la liste déclare.
+
+    ``verified_at`` est déclarée par le propriétaire : elle n'ouvre qu'une fenêtre d'au plus 24 heures, jamais
+    davantage ; l'horloge du service reste seule juge de « maintenant », et une date dans l'avenir est refusée."""
+
+    verification_id: UUID
+    verified_at: UtcDatetime
+    list_id: UUID
+    list_version: Version
+    list_sha256: Sha256Hex
+    importance_table_version: Version
+    importance_table_sha256: Sha256Hex
+    producers_checked: Annotated[tuple[CalendarProducer, ...], Field(min_length=1)]
+    statement: str
+
+    @model_validator(mode="after")
+    def _coherence(self) -> CalendarVerification:
+        if self.statement != CALENDAR_VERIFICATION_STATEMENT:
+            raise ValueError("la déclaration de vérification est le texte fixe de l'ADR 0046")
+        if list(self.producers_checked) != sorted(set(self.producers_checked)):
+            raise ValueError("producteurs vérifiés : triés et sans doublon (forme canonique)")
+        return self

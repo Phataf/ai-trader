@@ -1,0 +1,165 @@
+{
+  "additionalProperties": false,
+  "description": "Publication programmée d'un producteur (ADR 0046, § 2 et 7). Les heures locales sont celles publiées, dans le\nfuseau IANA de l'éditeur ; la concordance avec la fenêtre UTC est vérifiée par le producteur avec ``tzdata``.",
+  "properties": {
+    "category": {
+      "enum": [
+        "US_EMPLOYMENT",
+        "US_CPI",
+        "US_PPI",
+        "FOMC_DECISION",
+        "FOMC_MINUTES",
+        "FED_CHAIR_TESTIMONY",
+        "ECB_DECISION",
+        "ECB_ACCOUNT",
+        "EA_HICP_FLASH",
+        "EA_GDP_FLASH",
+        "EA_UNEMPLOYMENT",
+        "US_PCE",
+        "US_GDP",
+        "US_RETAIL_SALES",
+        "US_JOBLESS_CLAIMS",
+        "DE_CPI_PRELIMINARY",
+        "DE_GDP_FLASH",
+        "US_ISM_MANUFACTURING",
+        "US_ISM_SERVICES",
+        "PMI_FLASH_US",
+        "PMI_FLASH_EA",
+        "DE_IFO",
+        "DE_ZEW",
+        "UNSCHEDULED_STATEMENTS"
+      ],
+      "title": "Category",
+      "type": "string"
+    },
+    "currency": {
+      "maxLength": 3,
+      "minLength": 3,
+      "pattern": "^[A-Z]{3}$",
+      "title": "Currency",
+      "type": "string"
+    },
+    "importance": {
+      "enum": [
+        "LOW",
+        "MODERATE",
+        "HIGH"
+      ],
+      "title": "Importance",
+      "type": "string"
+    },
+    "local_date": {
+      "format": "date",
+      "title": "Local Date",
+      "type": "string"
+    },
+    "local_end": {
+      "anyOf": [
+        {
+          "format": "time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Local End"
+    },
+    "local_start": {
+      "anyOf": [
+        {
+          "format": "time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Local Start"
+    },
+    "name": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "producer": {
+      "enum": [
+        "BLS",
+        "FED",
+        "ECB",
+        "EUROSTAT",
+        "BEA",
+        "CENSUS",
+        "DOL",
+        "DESTATIS",
+        "ISM",
+        "SPGLOBAL",
+        "IFO",
+        "ZEW"
+      ],
+      "title": "Producer",
+      "type": "string"
+    },
+    "region": {
+      "enum": [
+        "US",
+        "EA",
+        "DE"
+      ],
+      "title": "Region",
+      "type": "string"
+    },
+    "release_key": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Release Key",
+      "type": "string"
+    },
+    "time_precision": {
+      "enum": [
+        "EXACT",
+        "RANGE",
+        "DAY"
+      ],
+      "title": "Time Precision",
+      "type": "string"
+    },
+    "time_zone": {
+      "maxLength": 64,
+      "minLength": 3,
+      "pattern": "^[A-Za-z][A-Za-z0-9_+\\-]*(/[A-Za-z0-9_+\\-]+)*$",
+      "title": "Time Zone",
+      "type": "string"
+    },
+    "window_end_utc": {
+      "format": "date-time",
+      "title": "Window End Utc",
+      "type": "string"
+    },
+    "window_start_utc": {
+      "format": "date-time",
+      "title": "Window Start Utc",
+      "type": "string"
+    }
+  },
+  "required": [
+    "release_key",
+    "category",
+    "producer",
+    "region",
+    "currency",
+    "name",
+    "importance",
+    "time_precision",
+    "local_date",
+    "time_zone",
+    "window_start_utc",
+    "window_end_utc"
+  ],
+  "title": "ScheduledRelease",
+  "type": "object"
+}
