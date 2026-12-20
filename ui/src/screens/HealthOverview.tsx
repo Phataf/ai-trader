@@ -1105,6 +1105,7 @@ function ObservationSeriesBody({ series }: { series: ObservationSeriesView }) {
         { label: t.passesFound, value: String(series.passes_found) },
         { label: t.notRead(series.max_passes), value: String(series.passes_not_read) },
         { label: t.outOfPattern, value: String(series.files_out_of_pattern) },
+        { label: t.finalDirEntries, value: String(series.final_dir_entries) },
         { label: t.period, value: t.periodValue(series.period_minutes) },
       ]}
     />
@@ -1125,6 +1126,22 @@ function ObservationSeriesBody({ series }: { series: ObservationSeriesView }) {
           <AlertOctagon size={16} aria-hidden="true" />
           <span>
             <strong>{t.interrupted}</strong>. {t.interruptedDetail}
+          </span>
+        </div>
+      ) : null}
+      {attempt.status === "PUBLISHING" ? (
+        <div className={s.callout} role="status">
+          <Info size={16} aria-hidden="true" />
+          <span>
+            <strong>{t.publishing}</strong>. {t.publishingDetail}
+          </span>
+        </div>
+      ) : null}
+      {series.archive_due ? (
+        <div className={s.callout} data-tone="warning" role="status">
+          <AlertTriangle size={16} aria-hidden="true" />
+          <span>
+            <strong>{t.archiveDue}</strong>. {t.archiveDueDetail(series.final_dir_entries)}
           </span>
         </div>
       ) : null}

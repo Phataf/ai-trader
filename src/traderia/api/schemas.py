@@ -473,6 +473,8 @@ class ObservationRefusal(StrEnum):
     ISSUE_NOT_FINISHED = "ISSUE_NOT_FINISHED"  # « interrompu » ou « refusé »
     ISSUE_TIMES_INCONSISTENT = "ISSUE_TIMES_INCONSISTENT"
     ISSUE_IN_FUTURE = "ISSUE_IN_FUTURE"
+    ISSUE_MISSING = "ISSUE_MISSING"  # rapport seul au-delà du délai de publication : anomalie, « issue absente »
+    ISSUE_INVALID = "ISSUE_INVALID"  # issue au JSON lisible mais hors format : jamais « preuve absente »
     EXIT_CODE_MISMATCH = "EXIT_CODE_MISMATCH"
     CHECKSUMS_UNREADABLE = "CHECKSUMS_UNREADABLE"
     CHECKSUMS_DUPLICATE_NAME = "CHECKSUMS_DUPLICATE_NAME"
@@ -537,7 +539,8 @@ class ObservationPassStatus(StrEnum):
     PROVEN_REFUSAL = "PROVEN_REFUSAL"  # rapport « refus » prouvé par une issue « terminé », code 1
     NOT_LAUNCHED = "NOT_LAUNCHED"  # issue « refusé » du lanceur, seule : rien n'a été lancé
     INTERRUPTED = "INTERRUPTED"  # issue « interrompu »
-    PROOF_ABSENT = "PROOF_ABSENT"  # rapport sans issue lisible
+    PUBLISHING = "PUBLISHING"  # rapport seul dans le délai de publication : « publication en cours », jamais prouvé
+    PROOF_ABSENT = "PROOF_ABSENT"  # rapport sans issue lisible, ou seul au-delà du délai de publication
     REFUSED = "REFUSED"  # refus du lecteur (format, nom, ordre, empreintes, montant…)
 
 
@@ -582,6 +585,8 @@ class ObservationSeriesView(ApiModel):
     passes_found: Annotated[int, Field(ge=0)]
     passes_not_read: Annotated[int, Field(ge=0)]
     files_out_of_pattern: Annotated[int, Field(ge=0)]
+    final_dir_entries: Annotated[int, Field(ge=0)]  # hors ``en-cours`` et ``archives``
+    archive_due: bool  # « archivage à prévoir » : entrées au moins égales au seuil d'alerte, bien avant la limite
     freshness: ObservationFreshness
     silence_seconds: Annotated[int, Field(ge=0)] | None  # âge de la dernière observation prouvée
     interrupted: bool  # dernière tentative non prouvée : la boucle s'est arrêtée, seul le propriétaire relance

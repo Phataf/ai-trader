@@ -12,8 +12,11 @@ pas ``traderia.mt5`` (contrat ``import-linter``), elle revalide le format elle-m
 - **Lecture** : chaque fichier est lu une seule fois, en octets, avec une taille bornée ; l'empreinte SHA-256 se
   calcule sur ces octets, qui sont ensuite analysés (aucun écart possible entre ce qui est haché et ce qui est lu).
 - **Preuve d'exécution** : seule une issue « terminé » dont le code de sortie correspond au résultat (0 pour
-  « observé », 1 pour « refus ») prouve le rapport. Issue absente ou illisible : « preuve absente », aucun niveau.
+  « observé », 1 pour « refus ») prouve le rapport. Issue absente ou illisible : « preuve absente », aucun niveau ;
+  issue au JSON valide mais hors format : refus ``ISSUE_INVALID``.
   Incohérence, ou empreinte attendue absente, en double ou différente : refus, jamais « observé ».
+- **JSON strict** : une clé en double et les constantes ``NaN``, ``Infinity`` et ``-Infinity`` sont refusées ; les
+  types sont exacts (aucun booléen à la place d'un entier) ; ``data_origin`` ne prend qu'une valeur connue.
 - **Horodatage** : l'heure de fin de l'issue ; l'âge se compte depuis elle sur l'horloge injectée.
 - **Montant** : aucun. Le rapport ne porte que des booléens (``attached``, ``account_checked``, ``balance_read``) ; une
   clé hors de la liste fermée (``balance``, ``equity``…) refuse le rapport entier. Le build et le code d'erreur du
@@ -31,7 +34,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Final, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from traderia.api.schemas import (
     ACCOUNT_A_LABEL,
@@ -128,8 +131,17 @@ def issue_path_for(report: Path) -> Path:
 # --- formats fermés -----------------------------------------------------------------------------------------------
 
 
+_KNOWN_ORIGINS: Final = frozenset(origin.value for origin in DataOrigin)
+
+
 class _Strict(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+
+
+def _known_origin(value: str | None) -> str | None:
+    if value is not None and value not in _KNOWN_ORIGINS:
+        raise ValueError("unknown data_origin")  # jamais la valeur : elle ne sort pas du lecteur
+    return value
 
 
 class _Observed(_Strict):
@@ -140,12 +152,14 @@ class _Observed(_Strict):
     trading_rights: str = Field(max_length=80)
     authentication: str = Field(max_length=80)
     account_trade_allowed: bool
-    dlls_allowed: bool | int | str | None
-    terminal_build: bool | int | str | None
+    dlls_allowed: bool | None
+    terminal_build: int | None = Field(ge=0)
     symbols: Literal["non lus : leur relevé demande un second feu vert"]
     attached: bool
     account_checked: bool
     balance_read: bool
+
+    _origin = field_validator("data_origin")(_known_origin)
 
 
 class _Refused(_Strict):
@@ -157,6 +171,8 @@ class _Refused(_Strict):
     attached: bool
     account_checked: bool
     balance_read: bool
+
+    _origin = field_validator("data_origin")(_known_origin)
 
 
 _OBSERVED_KEYS: Final = frozenset(_Observed.model_fields)
@@ -210,9 +226,31 @@ class _RefusedError(Exception):
         self.reason = reason
 
 
+class _NonConformingJsonError(ValueError):
+    """JSON lisible mais hors du format strict : clé en double, ``NaN``, ``Infinity`` ou ``-Infinity``."""
+
+
+def _no_duplicate(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        raise _NonConformingJsonError("duplicate key")
+    return data
+
+
+def _no_constant(name: str) -> object:
+    raise _NonConformingJsonError(name)
+
+
+def _strict_json(raw: bytes) -> object:
+    """``UnicodeDecodeError`` ou ``JSONDecodeError`` si illisible ; ``_NonConformingJsonError`` si hors format."""
+    return json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_no_duplicate, parse_constant=_no_constant)
+
+
 def _json(raw: bytes) -> object:
     try:
-        return json.loads(raw.decode("utf-8-sig"))
+        return _strict_json(raw)
+    except _NonConformingJsonError:
+        raise _RefusedError(ObservationRefusal.REPORT_INVALID) from None
     except (UnicodeDecodeError, json.JSONDecodeError):
         raise _RefusedError(ObservationRefusal.REPORT_NOT_JSON) from None
 
@@ -250,28 +288,38 @@ def _parse_report(raw: bytes) -> _Observed | _Refused:
 type _Issue = _Finished | _Interrupted | _LauncherRefused
 
 
-def _parse_issue(raw: bytes) -> _Issue | None:
-    """Issue lue, ou ``None`` si elle est illisible (« preuve absente »)."""
+@dataclass(frozen=True, slots=True)
+class _InvalidIssue:
+    """Issue au JSON lisible mais hors format : refus ``ISSUE_INVALID``, jamais « preuve absente »."""
+
+
+INVALID_ISSUE: Final = _InvalidIssue()
+
+
+def _parse_issue(raw: bytes) -> _Issue | _InvalidIssue | None:
+    """Issue lue ; ``None`` si elle est illisible (« preuve absente ») ; ``INVALID_ISSUE`` si elle est hors format."""
     try:
-        data = json.loads(raw.decode("utf-8-sig"))
+        data = _strict_json(raw)
+    except _NonConformingJsonError:
+        return INVALID_ISSUE
     except (UnicodeDecodeError, json.JSONDecodeError):
         return None
     if not isinstance(data, dict):
-        return None
+        return INVALID_ISSUE
     models: dict[str, type[_Finished] | type[_Interrupted] | type[_LauncherRefused]] = {
         "terminé": _Finished,
         "interrompu": _Interrupted,
         "refusé": _LauncherRefused,
     }
     model = models.get(str(data.get("issue")))
-    if model is None:
-        return None
     try:
-        issue = model.model_validate(data)
+        issue = None if model is None else model.model_validate(data)
     except ValidationError:
-        return None
-    if isinstance(issue, _Finished | _Interrupted) and (_utc(issue.debut_utc) is None or _utc(issue.fin_utc) is None):
-        return None
+        return INVALID_ISSUE
+    if issue is None or (
+        isinstance(issue, _Finished | _Interrupted) and (_utc(issue.debut_utc) is None or _utc(issue.fin_utc) is None)
+    ):
+        return INVALID_ISSUE
     return issue
 
 
@@ -426,7 +474,10 @@ class ObservationReportReader:
         raw_issue = _read_bytes(
             issue_path, MAX_FILE_BYTES, ObservationRefusal.REPORT_MISSING, ObservationRefusal.REPORT_TOO_LARGE
         )
-        issue = None if raw_issue.data is None else _parse_issue(raw_issue.data)
+        parsed = None if raw_issue.data is None else _parse_issue(raw_issue.data)
+        if isinstance(parsed, _InvalidIssue):
+            findings.add(ObservationRefusal.ISSUE_INVALID)
+        issue = None if isinstance(parsed, _InvalidIssue) else parsed
         report_sha = hashlib.sha256(raw_report.data).hexdigest()
         issue_sha = None if raw_issue.data is None else hashlib.sha256(raw_issue.data).hexdigest()
         checksums = self._checksums(findings, report_path, report_sha, issue_path, issue_sha)
