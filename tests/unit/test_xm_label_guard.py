@@ -60,6 +60,10 @@ ALLOWED: dict[str, str] = {
         "lecteur du rapport D11 : la provenance XM_DEMO d'un rapport réel est admise ; le rapport du test est fictif "
         "et n'est jamais présenté comme une mesure (RACCORD-A, revue de coordination du 2026-12-20)"
     ),
+    "unit/test_ops_observation_loop_origin.py": (
+        "point d'entrée de la boucle d'observation : seul littéral de provenance passé, comparé à la valeur du "
+        "contrat ; le banc attend SIMULATED (corrections avant lancement, point e)"
+    ),
 }
 
 

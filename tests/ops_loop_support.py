@@ -161,7 +161,14 @@ def issue_refused() -> str:
 
 
 REPORT_OBSERVED = json.dumps(
-    {"result": "observé", "data_origin": "SIMULATED", "palier": "rattachement", "terminal_build": 4000},
+    {
+        "result": "observé",
+        "data_origin": "SIMULATED",
+        "account": "compte de démo A",
+        "controls": "contrôles 1 à 6 du texte n° 2 satisfaits au rattachement",
+        "palier": "rattachement",
+        "terminal_build": 4000,
+    },
     ensure_ascii=True,
     indent=2,
 )
@@ -222,6 +229,7 @@ class Bench:
     junction: str = ""  # "folder" ou "in_progress" : ce dossier est une jonction (point d'analyse)
     launcher_text: str = "# faux lanceur du banc\r\n"
     expected_launcher_sha: str | None = None
+    expected_origin: str | None = "SIMULATED"  # provenance attendue des rapports ; None : paramètre omis
 
     def __post_init__(self) -> None:
         self.folder = self.tmp_path / "Observation"
@@ -284,6 +292,7 @@ class Bench:
             root=ps_quote(FAKE_ROOT),
             launcher=ps_quote(str(self.launcher)),
             launcher_sha=ps_quote(expected),
+            origin=self._origin_argument(),
             setting=ps_quote(str(self.setting_path)),
             record=ps_quote(str(self.record_path)),
             self_pid=SELF_PID,
@@ -296,6 +305,11 @@ class Bench:
         result: dict[str, Any] = json.loads(lines[0][len("BENCH ") :])
         result["stdout"] = done.stdout
         return result
+
+    def _origin_argument(self) -> str:
+        if self.expected_origin is None:
+            return ""
+        return "-ProvenanceAttendue " + ps_quote(self.expected_origin) + " "
 
     def final_names(self) -> list[str]:
         return sorted(p.name for p in self.folder.iterdir() if p.is_file())
@@ -425,7 +439,7 @@ $lancerReel = & (Get-Module observation-loop) {{ ${{function:Start-LauncherProce
 $resultat = Invoke-ObservationLoop -Dossier {folder} -Accounts 'config\demo\accounts.yaml' `
     -Compliance 'config\compliance.yaml' -PeriodeMinutes {period} -ScriptPath {script_path} `
     -InvocationName {invocation} -Racine {root} -Lanceur {launcher} -EmpreinteLanceur {launcher_sha} `
-    -Reglage {setting} -Constat {record} -ProcessusPropre {self_pid} `
+    -Reglage {setting} -Constat {record} -ProcessusPropre {self_pid} {origin}`
     -LireLigneDeCommande $ligne -LireProcessus $table -Horloge $horloge -Attendre $attendre `
     -Lancer {lancer} -Deplacer $deplacer -Ecrire $ecrire
 $sortie = [ordered]@{{
