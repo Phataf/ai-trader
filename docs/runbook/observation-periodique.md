@@ -68,6 +68,10 @@ console élevée permet de lire la ligne de commande de chaque processus : une l
 forme (script lancé depuis une console ouverte, `-Command`, `-EncodedCommand`, autre paramètre, paramètre en double,
 dot-source) est refusée avant toute autre lecture (`LANCEMENT_NON_CONFORME`).
 
+Lancer seulement depuis une console Windows PowerShell 5.1 (`powershell.exe`), jamais depuis PowerShell 7 (`pwsh`)
+ni depuis un outil démarré sous lui : sinon les lecteurs de processus ne se chargent pas et la boucle refuse de
+démarrer (`EXCEPTION_BOUCLE`) ; aucun passage, rien n'est écrit.
+
 La première ligne de la console dit le nombre de passages, la période, et si la levée de la règle D11 pour l'API est
 active (« oui » ou « non »). La console ne montre que des codes, des motifs et des nombres : ni chemin, ni ligne de
 commande, ni contenu.
