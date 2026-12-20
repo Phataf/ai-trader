@@ -1,0 +1,7 @@
+# Exemple du réglage local du rapport D11 (route GET /api/v1/observation), en lecture seule. Chemins fictifs.
+# Le vrai réglage s'appelle config/ui/d11.local.yaml : il est ignoré par git, et le propriétaire l'écrit lui-même.
+# report_path : le rapport JSON du lanceur d'observation ; son issue est cherchée à côté (<rapport>.issue.json).
+# checksums_path (facultatif) : empreintes attendues au format sha256sum (« <hex> *<nom> »), rapprochées par nom exact.
+# Réglage absent : « non déployé » ; réglage invalide : l'API de lecture refuse de démarrer. Rien n'est jamais écrit.
+report_path: C:/chemin/fictif/observation-a.json
+checksums_path: C:/chemin/fictif/SHA256SUMS.txt
