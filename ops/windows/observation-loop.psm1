@@ -23,6 +23,7 @@ Set-Variable -Name D12_WRAPPER_SCRIPT -Value 'd12-launch.ps1' -Option Constant
 Set-Variable -Name HISTO_MODULE -Value 'traderia.mt5.histo_launch' -Option Constant
 Set-Variable -Name HISTO_WRAPPER_SCRIPT -Value 'histo-launch.ps1' -Option Constant
 Set-Variable -Name OBSERVATION_LAUNCH_SCRIPT -Value 'observation-launch.ps1' -Option Constant
+Set-Variable -Name SHELL_IMAGES -Value @('powershell.exe', 'pwsh.exe', 'powershell_ise.exe') -Option Constant
 Set-Variable -Name OBSERVATION_NAME_PREFIX -Value 'obs-a-' -Option Constant
 Set-Variable -Name OBSERVATION_ARCHIVE_DIR -Value 'archives' -Option Constant
 Set-Variable -Name OBSERVATION_DIR_MAX_ENTRIES -Value 5000 -Option Constant
@@ -445,8 +446,10 @@ function Get-ProcessTableMotive([object[]]$Table, [string]$Racine, [int]$Soi, [b
     }
     foreach ($p in $liste) {
         $nom = [string]$p.Name
-        $coquille = ([string]::Equals($nom, 'powershell.exe', $ignorer) -or
-            [string]::Equals($nom, 'pwsh.exe', $ignorer))
+        $coquille = $false
+        foreach ($image in $SHELL_IMAGES) {
+            if ([string]::Equals($nom, $image, $ignorer)) { $coquille = $true }
+        }
         if (-not $coquille) { continue }
         if ([int]$p.ProcessId -eq $Soi) { continue }
         $enfant = ([int]$p.ParentProcessId -eq $Soi)
