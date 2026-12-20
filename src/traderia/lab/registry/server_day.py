@@ -108,7 +108,8 @@ class ServerDay(ContractModel):
         return DEFAULT_ID if self.is_default else f"{self.server_day_id}@{self.version}:{self.sha256()}"
 
     def start_of(self, moment: datetime) -> datetime:
-        """Début de la journée qui contient ``moment``."""
+        """Début de la journée qui contient ``moment``, en UTC, quel que soit le fuseau que l'instant porte."""
+        moment = _utc(moment)
         for item in reversed(self.starts):
             if moment < item.since:
                 continue
@@ -120,7 +121,9 @@ class ServerDay(ContractModel):
 
     def known_at(self, start: datetime) -> datetime:
         """Instant où la barre de la journée ouverte à ``start`` est connue : le plus tard de sa fin réelle et de
-        l'ouverture plus 24 heures. Une journée de 25 heures n'est donc jamais lue avant sa fin."""
+        l'ouverture plus 24 heures. Une journée de 25 heures n'est donc jamais lue avant sa fin. Calculé en UTC : une
+        durée ajoutée à un instant d'un autre fuseau se compterait en heure locale."""
+        start = _utc(start)
         for length in _LENGTHS:
             if self.start_of(start + length) == start + length:
                 return start + max(length, _DAY)
@@ -128,6 +131,7 @@ class ServerDay(ContractModel):
 
     def minutes_between(self, start: datetime, end: datetime) -> tuple[int, ...]:
         """Minutes UTC où commencent les journées entre ``start`` et ``end``, dans l'ordre."""
+        start, end = _utc(start), _utc(end)
         ends = [*(item.since for item in self.starts[1:]), None]
         return tuple(
             item.utc_minute
@@ -136,9 +140,18 @@ class ServerDay(ContractModel):
         )
 
 
+def _utc(moment: datetime) -> datetime:
+    """``moment`` converti en UTC. Le contrat ``Bar`` refuse tout décalage non nul, mais pas un fuseau autre qu'UTC dont
+    le décalage est nul à cet instant : la journée se compte donc toujours sur l'instant converti. Un instant sans
+    fuseau est refusé, jamais interprété."""
+    if moment.tzinfo is None or moment.utcoffset() is None:
+        raise ServerDayError("instant sans fuseau horaire : UTC explicite exigé")
+    return moment.astimezone(UTC)
+
+
 def _floor(moment: datetime, utc_minute: int) -> datetime:
     offset = timedelta(minutes=utc_minute)
-    return (moment - offset).replace(hour=0, minute=0, second=0, microsecond=0) + offset
+    return (_utc(moment) - offset).replace(hour=0, minute=0, second=0, microsecond=0) + offset
 
 
 UTC_MIDNIGHT: Final = ServerDay(

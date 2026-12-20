@@ -111,6 +111,72 @@ export type Mandates = MandateView[];
 export type Records1 = number | null;
 export type UnreadableRecords = number;
 export type WithheldRecords = number;
+/**
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "ChecksumCheck".
+ */
+export type ChecksumCheck = "NOT_PROVIDED" | "MATCHED" | "REFUSED";
+export type EndedAt = string | null;
+export type ExitCode = number | null;
+export type Outcome = "terminé" | "interrompu" | "refusé";
+export type StartedAt = string | null;
+export type IssueFile = string | null;
+export type IssueSha256 = string | null;
+export type Label = "observation historique, pas une connexion active";
+/**
+ * Preuve d'exécution du rapport : seul ``PROVEN`` laisse afficher ses niveaux.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "ObservationProof".
+ */
+export type ObservationProof = "PROVEN" | "ABSENT" | "REFUSED";
+export type Account = "compte de démo A" | null;
+export type AccountChecked = boolean;
+export type AgeSeconds1 = number;
+export type Attached = boolean;
+export type BalanceAmount = "non disponible";
+export type BalanceRead = boolean;
+export type Complete = boolean;
+export type LauncherReasons = string[];
+export type LauncherTier = ("poste" | "terminal" | "compte" | "engagements" | "historique") | null;
+/**
+ * Niveau atteint, parmi quatre, jamais confondus.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "ObservationLevel".
+ */
+export type ObservationLevel = "VALID_JSON" | "ATTACHED" | "ACCOUNT_CHECKED" | "BALANCE_READ";
+export type ObservedAt = string;
+/**
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "ObservationResult".
+ */
+export type ObservationResult = "OBSERVED" | "LAUNCHER_REFUSAL";
+/**
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "ObservationRefusal".
+ */
+export type ObservationRefusal =
+  | "REPORT_MISSING"
+  | "REPORT_UNREADABLE"
+  | "REPORT_TOO_LARGE"
+  | "REPORT_NOT_JSON"
+  | "REPORT_UNKNOWN_KEY"
+  | "REPORT_INVALID"
+  | "REPORT_WRONG_ACCOUNT"
+  | "REPORT_WRONG_ORIGIN"
+  | "REPORT_LEVELS_INCONSISTENT"
+  | "ISSUE_NOT_FINISHED"
+  | "ISSUE_TIMES_INCONSISTENT"
+  | "ISSUE_IN_FUTURE"
+  | "EXIT_CODE_MISMATCH"
+  | "CHECKSUMS_UNREADABLE"
+  | "CHECKSUMS_DUPLICATE_NAME"
+  | "CHECKSUM_MISSING"
+  | "CHECKSUM_MISMATCH";
+export type Refusals = ObservationRefusal[];
+export type ReportFile = string | null;
+export type ReportSha256 = string | null;
 export type BudgetId = string | null;
 export type ConsumedUsd = string | null;
 export type EffectiveAt1 = string | null;
@@ -178,7 +244,7 @@ export type MaxDrawdownR = string;
 export type OpenPositions1 = number;
 export type Count = number;
 export type Rule = string;
-export type Refusals = RuleCountView[];
+export type Refusals1 = RuleCountView[];
 export type Seed = number;
 export type Sent = number;
 export type Signed = number;
@@ -205,6 +271,7 @@ export interface ApiIndex {
   ErrorResponse?: ErrorResponse;
   IntegrityResponse?: IntegrityResponse;
   MandatesResponse?: MandatesResponse;
+  ObservationResponse?: ObservationResponse;
   RiskResponse?: RiskResponse;
   ServicesResponse?: ServicesResponse;
   SimulationsResponse?: SimulationsResponse;
@@ -454,6 +521,62 @@ export interface RiskLimitsView {
   risk_per_trade: RiskPerTrade;
 }
 /**
+ * Rapport d'observation D11 lu hors du dépôt, avec sa preuve d'exécution : une observation historique.
+ *
+ * ``NOT_DEPLOYED`` : aucun réglage local ; ``UNAVAILABLE`` : rapport absent, illisible ou trop gros. ``read`` n'est
+ * renseigné que si ``proof`` vaut ``PROVEN``.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "ObservationResponse".
+ */
+export interface ObservationResponse {
+  availability: Availability;
+  checksums: ChecksumCheck;
+  issue: ObservationIssueView | null;
+  issue_file: IssueFile;
+  issue_sha256: IssueSha256;
+  label: Label;
+  meta: ResponseMeta;
+  proof: ObservationProof | null;
+  read: ObservationReadView | null;
+  refusals: Refusals;
+  report_file: ReportFile;
+  report_sha256: ReportSha256;
+  source: Source;
+}
+/**
+ * Issue écrite par le lanceur à côté du rapport ; ``ended_at`` est l'heure réelle de l'observation.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "ObservationIssueView".
+ */
+export interface ObservationIssueView {
+  ended_at: EndedAt;
+  exit_code: ExitCode;
+  outcome: Outcome;
+  started_at: StartedAt;
+}
+/**
+ * Ce que le rapport prouvé établit ; aucun montant, aucun numéro, aucun build, aucun code du terminal.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "ObservationReadView".
+ */
+export interface ObservationReadView {
+  account: Account;
+  account_checked: AccountChecked;
+  age_seconds: AgeSeconds1;
+  attached: Attached;
+  balance_amount: BalanceAmount;
+  balance_read: BalanceRead;
+  complete: Complete;
+  launcher_reasons: LauncherReasons;
+  launcher_tier: LauncherTier;
+  level: ObservationLevel;
+  observed_at: ObservedAt;
+  result: ObservationResult;
+}
+/**
  * Risques en consultation : limites des mandats de démo en vigueur, état de l'arrêt d'urgence (sans commande),
  * budget global du réel. Les incidents n'ont aucune source accordée : ``NOT_DEPLOYED``.
  *
@@ -583,7 +706,7 @@ export interface SimulatedSessionView {
   limits: Limits1;
   max_drawdown_r: MaxDrawdownR;
   open_positions: OpenPositions1;
-  refusals: Refusals;
+  refusals: Refusals1;
   seed: Seed;
   sent: Sent;
   signed: Signed;

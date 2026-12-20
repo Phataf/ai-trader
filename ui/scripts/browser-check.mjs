@@ -657,9 +657,11 @@ async function operationalOverview(page, where) {
 }
 
 /**
- * Operational /system (owner decision of 2026-12-17, 21:42): it reads /services and /integrity only. With the stub
- * API each section shows its reading; without an API each section says « injoignable ». Never « non disponible », never
- * mock content, never the accounts, never a read presented as fresh while the clock is not qualified (D3).
+ * Operational /system (owner decision of 2026-12-17, 21:42): it reads /services and /integrity, and the D11 observation
+ * report from /observation (owner, RACCORD-A, 2026-12-20), always labelled historical, never a live connection. With
+ * the stub API each section shows its reading; without an API each section says « injoignable ». Never « non
+ * disponible », never mock content, never the accounts, never a read presented as fresh while the clock is not
+ * qualified (D3).
  */
 async function operationalSystem(page, where, live) {
   await operationalOverview(page, where);
@@ -673,12 +675,18 @@ async function operationalSystem(page, where, live) {
     if (/À jour/.test(t)) return "lecture présentée comme fraîche, horloge non qualifiée";
     if (document.querySelector("#health-accounts")) return "comptes affichés sur /system";
     const expected = ${live}
-      ? { "health-services": /En marche/, "health-integrity": /Vérifiée/, "health-queues": /control\\.intents/ }
+      ? {
+          "health-services": /En marche/,
+          "health-integrity": /Vérifiée/,
+          "health-queues": /control\\.intents/,
+          "health-observation": /Observation historique, pas une connexion active[\\s\\S]*Lecture complète[\\s\\S]*non disponible/,
+        }
       : {
           "health-protections": /injoignable/,
           "health-services": /injoignable/,
           "health-integrity": /injoignable/,
           "health-queues": /injoignable/,
+          "health-observation": /injoignable/,
         };
     for (const [id, pattern] of Object.entries(expected)) {
       const block = document.querySelector("#" + id);
@@ -960,7 +968,7 @@ async function runOperational(page) {
     }
     for (const line of page.console) fail("console opérationnel", line.slice(0, 200));
     notes.push(
-      `opérationnel API factice (SIMULATED) : priorités en tête, aucune commande, axe 2 thèmes × 1440/375, débordement ${WIDTHS.join("/")} px, clavier, /system lu sur /services et /integrity, /mandates et /risk lus sur leurs routes, /lab lu sur /simulations, « aucune donnée XM » sur le compte sans relevé et sur ${NO_SOURCE_ROUTES.length} vues « non disponible »${capturesDir ? `, captures de référence SIMULATED dans ${capturesDir}` : ""}`,
+      `opérationnel API factice (SIMULATED) : priorités en tête, aucune commande, axe 2 thèmes × 1440/375, débordement ${WIDTHS.join("/")} px, clavier, /system lu sur /services, /integrity et /observation (D11 historique), /mandates et /risk lus sur leurs routes, /lab lu sur /simulations, « aucune donnée XM » sur le compte sans relevé et sur ${NO_SOURCE_ROUTES.length} vues « non disponible »${capturesDir ? `, captures de référence SIMULATED dans ${capturesDir}` : ""}`,
     );
   } finally {
     await new Promise((ok) => stub.close(ok));
