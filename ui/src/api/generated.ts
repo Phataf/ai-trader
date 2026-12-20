@@ -173,10 +173,42 @@ export type ObservationRefusal =
   | "CHECKSUMS_UNREADABLE"
   | "CHECKSUMS_DUPLICATE_NAME"
   | "CHECKSUM_MISSING"
-  | "CHECKSUM_MISMATCH";
+  | "CHECKSUM_MISMATCH"
+  | "NAME_START_MISMATCH"
+  | "OUT_OF_ORDER"
+  | "REPORTS_DIR_UNREADABLE"
+  | "REPORTS_DIR_TOO_LARGE";
 export type Refusals = ObservationRefusal[];
 export type ReportFile = string | null;
 export type ReportSha256 = string | null;
+export type FilesOutOfPattern = number;
+/**
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "ObservationFreshness".
+ */
+export type ObservationFreshness = "NONE" | "NO_PROVEN" | "FRESH" | "LATE";
+export type IssueFile1 = string | null;
+export type IssueSha2561 = string | null;
+export type Refusals1 = ObservationRefusal[];
+export type ReportFile1 = string | null;
+export type ReportSha2561 = string | null;
+export type StartedAt1 = string;
+/**
+ * Statut d'un passage de l'observation périodique, jugé seul.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "ObservationPassStatus".
+ */
+export type ObservationPassStatus =
+  "OBSERVED" | "PROVEN_REFUSAL" | "NOT_LAUNCHED" | "INTERRUPTED" | "PROOF_ABSENT" | "REFUSED";
+export type History = ObservationPassView[];
+export type Interrupted = boolean;
+export type LateAfterSeconds = number;
+export type MaxPasses = number;
+export type PassesFound = number;
+export type PassesNotRead = number;
+export type PeriodMinutes = number;
+export type SilenceSeconds = number | null;
 export type BudgetId = string | null;
 export type ConsumedUsd = string | null;
 export type EffectiveAt1 = string | null;
@@ -244,7 +276,7 @@ export type MaxDrawdownR = string;
 export type OpenPositions1 = number;
 export type Count = number;
 export type Rule = string;
-export type Refusals1 = RuleCountView[];
+export type Refusals2 = RuleCountView[];
 export type Seed = number;
 export type Sent = number;
 export type Signed = number;
@@ -524,7 +556,8 @@ export interface RiskLimitsView {
  * Rapport d'observation D11 lu hors du dépôt, avec sa preuve d'exécution : une observation historique.
  *
  * ``NOT_DEPLOYED`` : aucun réglage local ; ``UNAVAILABLE`` : rapport absent, illisible ou trop gros. ``read`` n'est
- * renseigné que si ``proof`` vaut ``PROVEN``.
+ * renseigné que si ``proof`` vaut ``PROVEN``. En observation périodique, ``series`` porte les passages et les champs
+ * d'un rapport unique restent vides.
  *
  * This interface was referenced by `ApiIndex`'s JSON-Schema
  * via the `definition` "ObservationResponse".
@@ -542,6 +575,7 @@ export interface ObservationResponse {
   refusals: Refusals;
   report_file: ReportFile;
   report_sha256: ReportSha256;
+  series: ObservationSeriesView | null;
   source: Source;
 }
 /**
@@ -575,6 +609,46 @@ export interface ObservationReadView {
   level: ObservationLevel;
   observed_at: ObservedAt;
   result: ObservationResult;
+}
+/**
+ * Plusieurs passages lus dans un dossier final : dernière observation prouvée et dernière tentative séparées.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "ObservationSeriesView".
+ */
+export interface ObservationSeriesView {
+  files_out_of_pattern: FilesOutOfPattern;
+  freshness: ObservationFreshness;
+  history: History;
+  interrupted: Interrupted;
+  late_after_seconds: LateAfterSeconds;
+  latest_attempt: ObservationPassView | null;
+  latest_proven: ObservationPassView | null;
+  max_passes: MaxPasses;
+  passes_found: PassesFound;
+  passes_not_read: PassesNotRead;
+  period_minutes: PeriodMinutes;
+  silence_seconds: SilenceSeconds;
+}
+/**
+ * Un passage : son horodatage de nom (début UTC), son statut et, s'il est prouvé, ce qu'il établit.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "ObservationPassView".
+ */
+export interface ObservationPassView {
+  checksums: ChecksumCheck;
+  data_origin: DataOrigin | null;
+  issue: ObservationIssueView | null;
+  issue_file: IssueFile1;
+  issue_sha256: IssueSha2561;
+  proof: ObservationProof | null;
+  read: ObservationReadView | null;
+  refusals: Refusals1;
+  report_file: ReportFile1;
+  report_sha256: ReportSha2561;
+  started_at: StartedAt1;
+  status: ObservationPassStatus;
 }
 /**
  * Risques en consultation : limites des mandats de démo en vigueur, état de l'arrêt d'urgence (sans commande),
@@ -706,7 +780,7 @@ export interface SimulatedSessionView {
   limits: Limits1;
   max_drawdown_r: MaxDrawdownR;
   open_positions: OpenPositions1;
-  refusals: Refusals1;
+  refusals: Refusals2;
   seed: Seed;
   sent: Sent;
   signed: Signed;
