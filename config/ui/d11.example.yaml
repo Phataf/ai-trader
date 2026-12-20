@@ -3,5 +3,7 @@
 # report_path : le rapport JSON du lanceur d'observation ; son issue est cherchée à côté (<rapport>.issue.json).
 # checksums_path (facultatif) : empreintes attendues au format sha256sum (« <hex> *<nom> »), rapprochées par nom exact.
 # Réglage absent : « non déployé » ; réglage invalide : l'API de lecture refuse de démarrer. Rien n'est jamais écrit.
+# Observation périodique : reports_dir (dossier final de la boucle) au lieu de report_path, avec period_minutes
+# (15 à 240, 30 par défaut, la même que la boucle) et checksums_path en option. Les deux formes ne se combinent pas.
 report_path: C:/chemin/fictif/observation-a.json
 checksums_path: C:/chemin/fictif/SHA256SUMS.txt

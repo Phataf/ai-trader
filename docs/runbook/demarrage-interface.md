@@ -183,6 +183,59 @@ Ce que le bloc affiche :
   jamais été lu par le lanceur ; il n'est ni affiché ni conservé. Une clé inconnue dans le rapport (`balance`,
   `equity`…) le fait refuser entièrement.
 
+### Observation périodique : plusieurs passages
+
+Quand la boucle d'observation du propriétaire tourne, le même réglage désigne son dossier final au lieu d'un rapport.
+Les deux formes ne se combinent pas : `report_path` ou `reports_dir`, jamais les deux.
+
+| Clé | Contenu |
+| --- | --- |
+| `reports_dir` | dossier final des passages (`obs-a-AAAAMMJJTHHMMSSZ.json`, `.issue.json`) ; `en-cours` non lu |
+| `period_minutes` (facultatif) | la période attendue, de 15 à 240 minutes, 30 par défaut |
+| `checksums_path` (facultatif) | comme ci-dessus ; chaque fichier présent d'un passage y est rapproché |
+
+La période affichée et le retard se calculent sur `period_minutes` de ce réglage, pas sur celle de la boucle : les deux
+se changent ensemble, sinon « en retard » est faux. Aucune clé ne lève la règle D11 ni n'autorise une relance.
+
+Ce que le bloc affiche alors :
+
+- **Note permanente** : « Un passage prouve le rattachement et la lisibilité du compte, pas une cotation vivante. »
+- **Dernière observation prouvée** (issue « terminé », code 0, rapport « observé » conforme) : provenance, niveau,
+  lecture du solde validée, montant non disponible, heure réelle de fin et âge. **Dernière tentative**, à part, quand
+  c'est un autre passage.
+- **« Observation interrompue : seul le propriétaire relance »** quand la dernière tentative n'est pas une observation
+  prouvée, quelle qu'en soit la raison. L'écran ne relance rien et ne déduit aucune reprise d'un passage plus ancien ;
+  la dernière observation prouvée reste affichée avec son âge.
+- **En retard** quand aucune observation prouvée n'est venue depuis deux périodes plus 180 s. La cause n'est pas
+  devinée : boucle arrêtée, poste en veille ou simple retard. Sans aucun passage : « Aucune observation », jamais zéro.
+- **Historique** des 20 passages les plus récents, chacun avec son statut : observé, refus prouvé du module, non lancé
+  (refus du lanceur), interrompu, preuve absente, refusé par le lecteur. **Compteurs** : passages trouvés, non lus
+  au-delà des 20, fichiers hors motif.
+
+Règles de lecture et limites connues :
+
+- Chaque passage est jugé seul : un fichier trop gros, illisible ou incohérent ne refuse que son passage. Un dossier de
+  plus de 5 000 entrées est refusé sans lecture.
+- Le nom d'un passage est son début réel (`debut_utc` de l'issue) tronqué à la seconde ; un écart le fait refuser
+  (« nom différent du début réel du passage »). Une heure de fin en recul sur un passage plus ancien le fait refuser
+  aussi ; ce contrôle ne porte que sur les 20 passages lus.
+- Après une interruption, un rapport partiel (JSON tronqué) est attendu et reste un motif secondaire. Un autre compte,
+  une autre provenance, des niveaux incohérents, un rapport trop gros, des heures incohérentes ou une empreinte en
+  écart font refuser le passage.
+- Les noms hors du motif exact, les liens symboliques, les sous-dossiers et les horodatages invalides sont comptés,
+  jamais ouverts. La sortie d'erreur du lanceur (`.stderr.txt`) reste dans `en-cours` : ni lue, ni comptée.
+- **Fenêtre de rangement** : la boucle renomme le rapport, puis l'issue. Lu entre les deux, le passage le plus récent
+  apparaît « preuve absente » jusqu'à la lecture suivante, jamais « observé » à tort.
+- Une exception du lanceur à son tout début n'écrit ni rapport ni issue : rien n'apparaît, et le bloc passe « en
+  retard » au terme du délai.
+- **Risques résiduels** : un fichier peut être remplacé entre le listage du dossier et sa lecture, et un lien dur n'est
+  pas distingué d'un fichier ordinaire. Les deux supposent un accès en écriture au dossier du propriétaire ; la liste
+  fermée des clés du rapport refuse toujours un montant.
+- **Rotation** : ni l'API ni l'écran ne nettoient le dossier. Le propriétaire archive lui-même les anciens passages ;
+  au-delà des 20 plus récents, ils sont seulement comptés « non lus ».
+
+Non essayé : aucune boucle n'a été lancée. Ce mode n'a été vérifié que sur des dossiers synthétiques (`SIMULATED`).
+
 ## Ce qui s'affiche quand un élément manque
 
 - **API arrêtée** : chaque section dit « API locale injoignable », avec « Aucune valeur n'est affichée à la place :
