@@ -35,7 +35,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import ROUND_FLOOR, Decimal
 from typing import Final
 from uuid import UUID
@@ -223,8 +223,32 @@ def _floor_to_step(value: Decimal, step: Decimal) -> Decimal:
     return (value / step).to_integral_value(rounding=ROUND_FLOOR) * step
 
 
+def _utc(moment: datetime) -> datetime:
+    """``moment`` converti en UTC. Le contrat ``Bar`` refuse tout décalage non nul, mais pas un fuseau autre qu'UTC dont
+    le décalage est nul à cet instant : minuit et jour de la semaine se lisent donc sur l'instant converti. Un instant
+    sans fuseau est refusé, jamais interprété."""
+    if moment.tzinfo is None or moment.utcoffset() is None:
+        raise BacktestError("instant sans fuseau horaire : UTC explicite exigé")
+    return moment.astimezone(UTC)
+
+
 def _mt5_weekday(moment: datetime) -> int:
-    return (moment.weekday() + 1) % 7  # MT5 : 0 = dimanche ; Python : 0 = lundi
+    return (_utc(moment).weekday() + 1) % 7  # MT5 : 0 = dimanche ; Python : 0 = lundi
+
+
+def rollover_moments(start: datetime, through: datetime, utc_minute: int) -> tuple[datetime, ...]:
+    """Passages des swaps strictement après ``start`` et jusqu'à ``through`` : chaque jour UTC, à ``utc_minute``
+    (H-BT-04), en UTC. Les deux bornes sont converties en UTC avant le calcul du minuit ; une durée ajoutée à un instant
+    d'un autre fuseau se compterait en heure locale."""
+    start, through = _utc(start), _utc(through)
+    moment = start.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(minutes=utc_minute)
+    if moment <= start:
+        moment += _DAY
+    moments = []
+    while moment <= through:
+        moments.append(moment)
+        moment += _DAY
+    return tuple(moments)
 
 
 class _Simulation:
@@ -799,17 +823,12 @@ class _Simulation:
         if debit_only and night >= 0:
             position.swap_until = through  # crédit non compté, jamais reporté
             return
-        minute = timedelta(minutes=int(parameters.rollover_utc_minute.value))
-        moment = start.replace(hour=0, minute=0, second=0, microsecond=0) + minute
-        if moment <= start:
-            moment += _DAY
         triple = int(parameters.swap_triple_weekday.value)
         total = ZERO
-        while moment <= through:
+        for moment in rollover_moments(start, through, int(parameters.rollover_utc_minute.value)):
             weekday = _mt5_weekday(moment)
             if 1 <= weekday <= 5:  # lundi à vendredi (H-BT-04)
                 total += self.scenario.swap(night * (3 if weekday == triple else 1))
-            moment += _DAY
         position.swap += total
         position.swap_until = through
 
