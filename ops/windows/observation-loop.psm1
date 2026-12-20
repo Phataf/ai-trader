@@ -788,6 +788,12 @@ function Invoke-ObservationLoop {
                 return $resultat
             }
             if ($rang -eq 0) { $debutSession = $debutPassage }
+            # Borne de la session : aucun passage ne commence s'il ne peut pas finir dans les 480 minutes (fin normale).
+            $finAuPlusTard = $debutPassage.AddSeconds($OBSERVATION_PASS_BOUND_SECONDS)
+            if ($finAuPlusTard -gt $debutSession.AddMinutes($OBSERVATION_SESSION_MINUTES)) {
+                $resultat = New-LoopResult 0 'BORNE_DE_DUREE' $passages $prouves
+                return $resultat
+            }
             $nom = Format-PassName $debutPassage
             $rapport = [IO.Path]::Combine($enCours, $nom + '.json')
             $issue = [IO.Path]::Combine($enCours, $nom + '.issue.json')
