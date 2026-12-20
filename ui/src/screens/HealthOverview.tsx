@@ -18,7 +18,9 @@ import type {
   ChainView,
   EnvironmentResponse,
   IntegrityResponse,
+  ObservationPassView,
   ObservationResponse,
+  ObservationSeriesView,
   QueueView,
   ServicesResponse,
   ServiceView,
@@ -903,7 +905,9 @@ function ObservationPanel({ query, shared }: { query: UseQueryResult<Observation
       title={o.title}
       query={query}
       id="health-observation"
-      origin={query.data?.read ? query.data.source.data_origin : undefined}
+      origin={
+        query.data?.read || query.data?.series?.latest_proven ? query.data.source.data_origin : undefined
+      }
       quiet={shared.quiet}
     >
       {(data) => {
@@ -939,7 +943,9 @@ function ObservationPanel({ query, shared }: { query: UseQueryResult<Observation
             </p>
           ) : null;
         let body: ReactNode;
-        if (data.availability === "NOT_DEPLOYED") {
+        if (data.availability === "AVAILABLE" && data.series) {
+          body = <ObservationSeriesBody series={data.series} />;
+        } else if (data.availability === "NOT_DEPLOYED") {
           body = <EmptyState title={o.notDeployed}>{o.notDeployedDetail}</EmptyState>;
         } else if (data.availability !== "AVAILABLE" || data.proof === null) {
           body = (
@@ -1049,6 +1055,141 @@ function ObservationPanel({ query, shared }: { query: UseQueryResult<Observation
         );
       }}
     </ApiPanel>
+  );
+}
+
+/**
+ * Observation périodique (OBS-CODE du propriétaire, codage seul) : plusieurs passages, toujours historiques. La
+ * dernière observation prouvée et la dernière tentative restent distinctes ; une dernière tentative non prouvée dit que
+ * seul le propriétaire relance, sans reprise déduite ; le retard n'en devine pas la cause et n'efface jamais la
+ * dernière observation prouvée. Aucun montant, aucun chemin ; seuls les codes de sortie, âges et compteurs sont des
+ * nombres.
+ */
+function ObservationSeriesBody({ series }: { series: ObservationSeriesView }) {
+  const { m } = useI18n();
+  const o = m.observation;
+  const t = o.series;
+  const yesNo = (value: boolean) => (value ? o.yes : o.no);
+  const reasons = (pass: ObservationPassView) => pass.refusals.map((r) => o.refusals[r]).join(" ; ");
+  const proven = series.latest_proven;
+  const attempt = series.latest_attempt;
+  const separate = attempt !== null && (proven === null || attempt.started_at !== proven.started_at);
+  const at = (value: string | null | undefined) =>
+    value ? (
+      <>
+        <Time at={value} seconds /> {m.common.utc}
+      </>
+    ) : (
+      "—"
+    );
+  const columns: Column<ObservationPassView>[] = [
+    { id: "started", header: t.startedAt, cell: (p) => at(p.started_at) },
+    { id: "ended", header: t.endedAt, cell: (p) => at(p.issue?.ended_at) },
+    { id: "status", header: t.status, cell: (p) => t.statuses[p.status] },
+    {
+      id: "level",
+      header: o.level,
+      cell: (p) => (p.read ? o.levels[p.read.level] : "—"),
+      priority: "low",
+    },
+    {
+      id: "reasons",
+      header: o.reasons,
+      cell: (p) => (p.refusals.length > 0 ? reasons(p) : "—"),
+      priority: "low",
+    },
+  ];
+  const counters = (
+    <KeyValues
+      items={[
+        { label: t.passesFound, value: String(series.passes_found) },
+        { label: t.notRead(series.max_passes), value: String(series.passes_not_read) },
+        { label: t.outOfPattern, value: String(series.files_out_of_pattern) },
+        { label: t.period, value: t.periodValue(series.period_minutes) },
+      ]}
+    />
+  );
+  if (attempt === null) {
+    return (
+      <>
+        <EmptyState title={t.none}>{t.noneDetail}</EmptyState>
+        {counters}
+      </>
+    );
+  }
+  return (
+    <>
+      <p className={s.note}>{t.note}</p>
+      {series.interrupted ? (
+        <div className={s.unavailable} role="alert">
+          <AlertOctagon size={16} aria-hidden="true" />
+          <span>
+            <strong>{t.interrupted}</strong>. {t.interruptedDetail}
+          </span>
+        </div>
+      ) : null}
+      {series.freshness === "LATE" && series.silence_seconds !== null ? (
+        <div className={s.unavailable}>
+          <AlertTriangle size={16} aria-hidden="true" />
+          <span>
+            <strong>{t.late(formatAge(series.silence_seconds, m), series.period_minutes)}</strong>{" "}
+            {t.lateDetail}
+          </span>
+        </div>
+      ) : null}
+      <h3 className={s.seriesHeading}>{t.latestProven}</h3>
+      {proven?.read ? (
+        <KeyValues
+          items={[
+            {
+              label: o.provenance,
+              value: (
+                <span className={s.inline}>
+                  {proven.data_origin ? <OriginBadge origin={proven.data_origin} /> : "—"}
+                  {proven.read.account ? <span>{proven.read.account}</span> : null}
+                </span>
+              ),
+            },
+            {
+              label: o.level,
+              value: (
+                <strong>{proven.read.complete ? o.complete : o.partial(o.levels[proven.read.level])}</strong>
+              ),
+            },
+            { label: o.balanceRead, value: yesNo(proven.read.balance_read) },
+            { label: o.amount, value: o.amountNotAvailable },
+            { label: o.endedAt, value: at(proven.read.observed_at) },
+            { label: o.age, value: t.ago(formatAge(proven.read.age_seconds, m)) },
+          ]}
+        />
+      ) : (
+        <p className={s.listText}>{t.noProven}</p>
+      )}
+      {separate ? (
+        <>
+          <h3 className={s.seriesHeading}>{t.latestAttempt}</h3>
+          <KeyValues
+            items={[
+              { label: t.status, value: t.statuses[attempt.status] },
+              {
+                label: o.proof,
+                value: attempt.issue ? o.outcome(attempt.issue.outcome, attempt.issue.exit_code) : "—",
+              },
+              { label: t.startedAt, value: at(attempt.started_at) },
+              { label: t.endedAt, value: at(attempt.issue?.ended_at) },
+              ...(attempt.refusals.length > 0 ? [{ label: o.reasons, value: reasons(attempt) }] : []),
+            ]}
+          />
+        </>
+      ) : null}
+      <DataTable
+        rows={[...series.history]}
+        columns={columns}
+        rowKey={(p) => p.started_at}
+        caption={t.history(series.max_passes)}
+      />
+      {counters}
+    </>
   );
 }
 

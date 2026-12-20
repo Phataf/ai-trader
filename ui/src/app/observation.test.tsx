@@ -58,6 +58,7 @@ function proven(over: Partial<ObservationResponse["read"] & object> = {}): Obser
       age_seconds: 28_759,
       ...over,
     },
+    series: null,
   };
 }
 
