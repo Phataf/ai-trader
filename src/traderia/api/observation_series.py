@@ -90,6 +90,12 @@ _SERIES_KEYS: Final = frozenset({"reports_dir", "period_minutes", "checksums_pat
 _INTERRUPTED_REFUSALS: Final = frozenset(
     {
         ObservationRefusal.REPORT_UNKNOWN_KEY,
+        ObservationRefusal.REPORT_WRONG_ACCOUNT,
+        ObservationRefusal.REPORT_WRONG_ORIGIN,
+        ObservationRefusal.CHECKSUMS_UNREADABLE,
+        ObservationRefusal.CHECKSUMS_DUPLICATE_NAME,
+        ObservationRefusal.CHECKSUM_MISSING,
+        ObservationRefusal.CHECKSUM_MISMATCH,
         ObservationRefusal.NAME_START_MISMATCH,
         ObservationRefusal.OUT_OF_ORDER,
         ObservationRefusal.ISSUE_IN_FUTURE,
@@ -309,10 +315,7 @@ def _finished(read: _Pass, issue: _Finished, expected: _Expected, now: datetime)
     if not read.has_report:
         read.findings.add(ObservationRefusal.REPORT_MISSING)  # « terminé » sans rapport : anomalie
     elif read.report_sha is not None:
-        checks = [(read.report_path.name, read.report_sha)]
-        if read.issue_sha is not None:
-            checks.append((read.issue_path.name, read.issue_sha))
-        read.checksums = _checksums(read.findings, expected, checks)
+        read.checksums = _checksums(read.findings, expected, _present_files(read))
     if read.report is not None:
         read.ended = ObservationReportReader._coherence(read.findings, read.report, issue, now)
     if read.findings.refusals or read.report is None or read.ended is None:
@@ -321,10 +324,22 @@ def _finished(read: _Pass, issue: _Finished, expected: _Expected, now: datetime)
     return ObservationPassStatus.OBSERVED if observed else ObservationPassStatus.PROVEN_REFUSAL
 
 
-def _interrupted(read: _Pass, issue: _Interrupted, now: datetime) -> ObservationPassStatus:
-    ended = _utc(issue.fin_utc)
+def _present_files(read: _Pass) -> list[tuple[str, str]]:
+    checks: list[tuple[str, str]] = []
+    if read.report_sha is not None:
+        checks.append((read.report_path.name, read.report_sha))
+    if read.issue_sha is not None:
+        checks.append((read.issue_path.name, read.issue_sha))
+    return checks
+
+
+def _interrupted(read: _Pass, issue: _Interrupted, expected: _Expected, now: datetime) -> ObservationPassStatus:
+    begun, ended = _utc(issue.debut_utc), _utc(issue.fin_utc)
+    if begun is not None and ended is not None and begun > ended:
+        read.findings.add(ObservationRefusal.ISSUE_TIMES_INCONSISTENT)
     if ended is not None and ended - now > FUTURE_TOLERANCE:
         read.findings.add(ObservationRefusal.ISSUE_IN_FUTURE)
+    read.checksums = _checksums(read.findings, expected, _present_files(read))
     if set(read.findings.refusals) & _INTERRUPTED_REFUSALS:
         return ObservationPassStatus.REFUSED
     return ObservationPassStatus.INTERRUPTED  # un rapport partiel y est attendu : son motif reste secondaire
@@ -335,7 +350,7 @@ def _status(read: _Pass, expected: _Expected, now: datetime) -> ObservationPassS
     if isinstance(issue, _Finished):
         return _finished(read, issue, expected, now)
     if isinstance(issue, _Interrupted):
-        return _interrupted(read, issue, now)
+        return _interrupted(read, issue, expected, now)
     if isinstance(issue, _LauncherRefused):
         if not read.has_report:
             return ObservationPassStatus.NOT_LAUNCHED
