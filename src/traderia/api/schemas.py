@@ -585,6 +585,8 @@ class ObservationSeriesView(ApiModel):
     passes_found: Annotated[int, Field(ge=0)]
     passes_not_read: Annotated[int, Field(ge=0)]
     files_out_of_pattern: Annotated[int, Field(ge=0)]
+    final_dir_entries: Annotated[int, Field(ge=0)]  # hors ``en-cours`` et ``archives``
+    archive_due: bool  # « archivage à prévoir » : entrées au moins égales au seuil d'alerte, bien avant la limite
     freshness: ObservationFreshness
     silence_seconds: Annotated[int, Field(ge=0)] | None  # âge de la dernière observation prouvée
     interrupted: bool  # dernière tentative non prouvée : la boucle s'est arrêtée, seul le propriétaire relance

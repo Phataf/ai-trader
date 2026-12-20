@@ -14,7 +14,10 @@ sans MetaTrader5**, avec les règles du lecteur D11 (``observation_report``), pa
   (``…stderr.txt``) est ignorée sans être ouverte ni comptée ; ``en-cours`` n'est jamais lu ; tout autre nom est compté,
   jamais ouvert.
 - **Lecture bornée** : au plus ``MAX_PASSES`` passages, les plus récents par nom ; un dossier de plus de
-  ``MAX_DIR_ENTRIES`` entrées est refusé en entier.
+  ``MAX_DIR_ENTRIES`` entrées est refusé en entier (environ 52 jours à 30 minutes).
+- **Archivage** : le sous-dossier ``archives`` (``OBSERVATION_ARCHIVE_DIR``, rempli par l'outil d'archivage du
+  propriétaire) est ignoré comme ``en-cours`` : ni lu, ni compté. À partir de ``ARCHIVE_ALERT_ENTRIES`` entrées dans le
+  dossier final, hors ces deux sous-dossiers, l'écran annonce « archivage à prévoir », bien avant la limite.
 - **Chaque passage jugé seul**. Une heure de fin antérieure à une fin déjà vue parmi les passages lus est refusée
   (``OUT_OF_ORDER``) : l'ordre se juge dans cette fenêtre. Un rapport refusé ne masque pas les autres passages.
 - **Paire rapport et issue** (contrat d'écriture v1.3) : l'issue est le marqueur de fin, publiée en dernier. Un rapport
@@ -89,6 +92,9 @@ PUBLICATION_GRACE_SECONDS: Final = OBSERVATION_PASS_BOUND_SECONDS
 MAX_PASSES: Final = 20
 MAX_DIR_ENTRIES = 5_000  # module-level, not Final: lowered by a test
 IN_PROGRESS_DIR: Final = "en-cours"
+OBSERVATION_ARCHIVE_DIR: Final = "archives"  # même nom pour la boucle et l'outil d'archivage (contrat v1.3)
+ARCHIVE_ALERT_ENTRIES = 3_000  # environ 31 jours à 30 minutes ; module-level, not Final: lowered by a test
+_IGNORED_DIRS: Final = frozenset({IN_PROGRESS_DIR, OBSERVATION_ARCHIVE_DIR})
 _STAMP: Final = r"obs-a-(\d{8}T\d{6}Z)"
 _REPORT_NAME: Final = re.compile(rf"^{_STAMP}\.json$")
 _ISSUE_NAME: Final = re.compile(rf"^{_STAMP}\.issue\.json$")
@@ -114,10 +120,12 @@ _INTERRUPTED_REFUSALS: Final = frozenset(
 )
 
 __all__ = [
+    "ARCHIVE_ALERT_ENTRIES",
     "DEFAULT_PERIOD_MINUTES",
     "IN_PROGRESS_DIR",
     "MAX_DIR_ENTRIES",
     "MAX_PASSES",
+    "OBSERVATION_ARCHIVE_DIR",
     "OBSERVATION_PASS_BOUND_SECONDS",
     "PUBLICATION_GRACE_SECONDS",
     "ObservationSeriesReader",
@@ -188,6 +196,7 @@ class _Listing:
     reports: set[str] = field(default_factory=set)
     issues: set[str] = field(default_factory=set)
     out_of_pattern: int = 0
+    entries: int = 0  # entrées du dossier final, hors ``en-cours`` et ``archives``
 
 
 def _stamp_time(stamp: str) -> datetime | None:
@@ -198,7 +207,8 @@ def _stamp_time(stamp: str) -> datetime | None:
 
 
 def _list(folder: Path) -> _Listing:
-    """Liste le dossier sans ouvrir aucun fichier ; ``en-cours`` est ignoré, tout autre nom hors motif compté."""
+    """Liste le dossier sans ouvrir aucun fichier ; ``en-cours`` et ``archives`` ignorés, tout autre nom hors motif
+    compté."""
     listing = _Listing()
     entries = 0
     try:
@@ -211,8 +221,9 @@ def _list(folder: Path) -> _Listing:
                 if entry.is_symlink():
                     listing.out_of_pattern += 1
                     continue
-                if name == IN_PROGRESS_DIR and entry.is_dir(follow_symlinks=False):
+                if name in _IGNORED_DIRS and entry.is_dir(follow_symlinks=False):
                     continue
+                listing.entries += 1
                 if not entry.is_file(follow_symlinks=False):
                     listing.out_of_pattern += 1
                     continue
@@ -482,6 +493,8 @@ class ObservationSeriesReader:
             passes_found=len(stamps),
             passes_not_read=len(stamps) - len(shown),
             files_out_of_pattern=listing.out_of_pattern,
+            final_dir_entries=listing.entries,
+            archive_due=listing.entries >= ARCHIVE_ALERT_ENTRIES,
             freshness=freshness,
             silence_seconds=silence,
             interrupted=latest_attempt is not None
@@ -495,6 +508,8 @@ class ObservationSeriesReader:
             passes_found=view.passes_found,
             passes_read=len(history),
             files_out_of_pattern=view.files_out_of_pattern,
+            final_dir_entries=view.final_dir_entries,
+            archive_due=view.archive_due,
             freshness=freshness.value,
             interrupted=view.interrupted,
             statuses=sorted({p.status.value for p in history}),
