@@ -71,7 +71,7 @@ def fictive_dataset(catalog: DatasetCatalog, root: Path) -> DatasetDescriptor:
         for b in generate_bars(params, seed=7)
     ]
     raw = root / "raw-fictive"
-    raw.mkdir()
+    raw.mkdir(parents=True)
     path = raw / f"{SIM_SYMBOL}_m15_fictive.csv"
     path.write_text("\n".join(["datetime,open,high,low,close,volume,spread", *lines]) + "\n", encoding="utf-8")
     licence = DatasetLicence(
@@ -105,6 +105,7 @@ class Path2:
     descriptor: DatasetDescriptor
     recorder: MemoryRecorder
     root: Path
+    executed: BacktestRequest | None = None  # dernière demande exécutée (le moteur refuse une autre stratégie)
 
     @classmethod
     def simulated(cls, root: Path) -> Path2:
@@ -142,7 +143,7 @@ class Path2:
         )
 
     def run(self) -> tuple[BacktestReport, Gate2Report]:
-        request = self.request()
+        request = self.executed = self.request()
         clock = FixedClock(CLOCK_START)
         report = run_backtest_experiment(
             request,
@@ -176,7 +177,7 @@ def test_the_main_path_on_a_simulated_dataset_never_passes_the_source_criterion(
     report, gate = path.run()
     assert path.descriptor.data_origin is DataOrigin.SIMULATED
     assert report.result.data_origins == (DataOrigin.SIMULATED,)
-    assert report.result.strategy_id == TREND_BREAKOUT.strategy_id
+    assert path.executed is not None and path.executed.spec.strategy_id == TREND_BREAKOUT.strategy_id
     consistent(report, gate)
     assert gate.data_origin is DataOrigin.SIMULATED
     assert {c.code: c.met for c in gate.criteria}["G5_DATA_SOURCE"] is False
