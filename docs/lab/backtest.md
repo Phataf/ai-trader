@@ -84,6 +84,11 @@ L'ordre des prix dans une barre est inconnu (H-BT-05). Les règles choisissent t
 - Le numéro `1.3.0` couvre les deux règles, ordres limite et objectifs, quel que soit le jour du serveur
   (`metrics["server_day"]` dit lequel). Il est écrit dans tout résultat qu'il produit, interrompu ou walk-forward
   compris, avec les hypothèses H-XM-LIMIT-TICK et H-XM-TARGET-TICK.
+- La version admise se déduit de la date d'enregistrement et du jour du serveur, en un seul endroit
+  (`registry.required_engine_version`), que le moteur emploie. `registry.engine_version_refusals` refuse un résultat
+  de backtest écrit par une autre version, par exemple une ancienne copie du code après une fusion. Une clé absente
+  est refusée, sauf pour `1.0.0`, qui ne l'écrivait pas dans un résultat interrompu. Un essai abandonné, une
+  invalidation et les autres types d'expérience ne sont pas concernés.
 - Ordres limite et objectifs au prix demandé, sans amélioration. Ancienne et nouvelle règle côte à côte :
   `docs/lab/objectifs-un-pas.md`.
 - Ordres au marché, ordres stop et stops serveur avec glissement défavorable.
