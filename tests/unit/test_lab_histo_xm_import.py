@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pyarrow.parquet as pq
 import pytest
 
 from traderia.core.contracts import DataOrigin
@@ -338,3 +339,65 @@ def test_a_hand_exported_xm_csv_without_manifest_is_refused(tmp_path: Path) -> N
     with pytest.raises(LabDataError, match=f"{MANIFEST_NAME} absent"):
         import_sample(DatasetCatalog(tmp_path / "catalog"), directory)
     assert not (tmp_path / "catalog" / "histo-test-m15").exists()
+
+
+SERVER_TIMES = "server_times/EURUSD_M15.parquet"
+
+
+def server_times(catalog: DatasetCatalog) -> Path:
+    """Fichier compagnon des heures brutes, hors de ``data/`` jusqu'à l'ADR de ``companion_files``."""
+    return catalog.version_dir("histo-test-m15", "1.0.0") / SERVER_TIMES
+
+
+@pytest.mark.parametrize(
+    ("lines", "labels"),
+    [
+        pytest.param(week_lines(*YEAR_2024), XM_DEMO_LABELS, id="xm-demo-proved"),
+        pytest.param(server_lines(MONDAY, 40), {}, id="simulated"),
+    ],
+)
+def test_raw_server_times_are_kept_beside_utc(tmp_path: Path, lines: list[str], labels: dict[str, str]) -> None:
+    """Chaque barre gardée retrouve l'heure brute du serveur, texte lu tel quel, à côté de son heure UTC."""
+    catalog = DatasetCatalog(tmp_path / "catalog")
+    import_sample(catalog, write_histo(tmp_path / "histo", lines, **labels), title="Barres M15 fictives")
+    table = pq.read_table(server_times(catalog))
+    assert table.column_names == ["open_time_utc", "server_time_raw"]
+    kept = dict(
+        zip(table.column("server_time_raw").to_pylist(), table.column("open_time_utc").to_pylist(), strict=True)
+    )
+    expected = {line.split(",")[0]: SERVER.to_utc(datetime.fromisoformat(line.split(",")[0])) for line in lines}
+    assert kept == expected
+
+
+def test_the_notes_carry_the_server_times_fingerprint(tmp_path: Path) -> None:
+    """Le compagnon n'entre pas dans ``content_sha256`` : son empreinte et sa taille sont dans les notes, et
+    ``catalog.verify`` ne refuse pas ce fichier non listé hors de ``data/``."""
+    catalog = DatasetCatalog(tmp_path / "catalog")
+    descriptor, _ = import_sample(catalog, write_histo(tmp_path / "histo", server_lines(MONDAY, 40)))
+    path = server_times(catalog)
+    assert SERVER_TIMES not in {item.path for item in descriptor.files}
+    sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+    assert f"{SERVER_TIMES} : sha256 {sha256}, {path.stat().st_size} octets" in descriptor.notes
+    assert catalog.verify("histo-test-m15", "1.0.0") == []
+
+
+def test_server_times_follow_the_kept_bars_after_deduplication(tmp_path: Path) -> None:
+    lines = server_lines(MONDAY, 40)
+    directory = write_histo(tmp_path / "histo", [*lines[:10], lines[5], lines[7], *lines[10:]])
+    catalog = DatasetCatalog(tmp_path / "catalog")
+    descriptor, _ = import_sample(catalog, directory)
+    table = pq.read_table(server_times(catalog))
+    assert table.num_rows == descriptor.row_count == 40
+    store = catalog.market_store("histo-test-m15", "1.0.0", FixedClock(NOW))
+    bars = store.as_of("bars", NOW, origins=[DataOrigin.SIMULATED], symbol="EURUSD")
+    assert sorted(table.column("open_time_utc").to_pylist()) == sorted(bars.column("open_time_utc").to_pylist())
+
+
+def test_the_market_store_only_returns_bars_beside_the_server_times(tmp_path: Path) -> None:
+    catalog = DatasetCatalog(tmp_path / "catalog")
+    import_sample(catalog, write_histo(tmp_path / "histo", server_lines(MONDAY, 40)))
+    assert server_times(catalog).is_file()
+    store = catalog.market_store("histo-test-m15", "1.0.0", FixedClock(NOW))
+    bars = store.as_of("bars", NOW, origins=[DataOrigin.SIMULATED], symbol="EURUSD")
+    assert bars.num_rows == 40
+    assert "server_time_raw" not in bars.column_names
