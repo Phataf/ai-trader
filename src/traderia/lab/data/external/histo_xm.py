@@ -1,0 +1,289 @@
+"""Import des fichiers d'une lecture unique de l'historique du terminal (collecteur HISTO-XM) dans le catalogue.
+
+L'origine (``data_origin``) et les étiquettes (compte et source de prix) viennent du **manifeste du collecteur**,
+jamais d'un paramètre : le laboratoire ne les choisit pas. Elles suivent la règle de ``xm_snapshot`` (compte et source
+``xm-demo…`` pour une lecture du compte de démo, ``sim-…`` pour un collecteur simulé). Ordre des étapes, chacune
+bloquante, sur le modèle de ``import_mt5_csv`` :
+
+1. **droits et convention** : licence déclarée par le propriétaire (recherche et conservation) et convention horaire
+   passée explicitement (résultat de D12) ;
+2. **manifeste** : lu par liste blanche de clés ; ``result`` vaut ``OK`` ; barre en formation exclue ; écart du serveur
+   mesuré par D12 présent ; unités ``M15`` et ``M1`` seulement ; aucun fichier en trop ni en moins ;
+3. **intégrité** : empreinte SHA-256 de chaque fichier égale à celle du manifeste ;
+4. **lecture et contrôle qualité** : ``read_mt5_bars_csv`` (horodatages du serveur convertis par la convention
+   déclarée), puis ``check_bars`` ; aucune barre n'est retirée, une barre de fermeture est signalée ;
+5. **instantané** et 6. **enregistrement**, comme ``import_mt5_csv``.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Final
+
+from traderia.core.contracts import Bar, DataOrigin
+from traderia.core.contracts.lab import (
+    DataQualityReport,
+    DatasetDescriptor,
+    DatasetLicence,
+    GeneratorSpec,
+    dataset_content_digest,
+    quality_verdict,
+)
+from traderia.core.contracts.market import Timeframe
+from traderia.core.ids import uuid7
+from traderia.core.ports import Clock
+from traderia.storage.market import TIMEFRAMES
+
+from ..catalog import DatasetCatalog, IntegrityError, LabDataError, describe_file, snapshot_files, write_bar_snapshot
+from ..mt5_csv import TimeBasis, read_mt5_bars_csv
+from ..quality import CHECKER_VERSION, DEFAULT_THRESHOLDS, QualityThresholds, check_bars
+from ..xm_snapshot import FIRST_SYMBOLS, LABEL_PREFIX, SOURCE_PREFIX, XM_MENTION
+from .importer import check_rights
+
+MANIFEST_NAME: Final = "manifest.json"
+ADAPTER_NAME: Final = "histo-xm-csv"
+ADAPTER_VERSION: Final = "1.0.0"
+TIMEFRAMES_ALLOWED: Final = ("M15", "M1")
+MANIFEST_KEYS: Final = frozenset(
+    {
+        "manifest_version",
+        "module",
+        "module_version",
+        "data_origin",
+        "symbol",
+        "digits",
+        "result",
+        "account_ref",
+        "price_source",
+        "forming_bar_excluded",
+        "server_utc_offset_seconds",
+        "server_offset_measured_at",
+        "files",
+    }
+)
+FILE_KEYS: Final = frozenset(
+    {"timeframe", "path", "sha256", "requested", "returned", "first_bar", "last_bar", "window_ms"}
+)
+NOTES: Final = {
+    DataOrigin.XM_DEMO: "Lecture unique de l'historique du terminal : mesure d'un compte de démo XM, jamais du réel.",
+    DataOrigin.SIMULATED: "Fichiers d'un collecteur simulé : jamais une preuve ni une mesure du courtier.",
+}
+
+
+def _keys(mapping: Mapping[str, Any], expected: frozenset[str], where: str) -> None:
+    unknown, missing = sorted(set(mapping) - expected), sorted(expected - set(mapping))
+    if unknown or missing:
+        raise LabDataError(f"{where} : clé inconnue {unknown} ou manquante {missing}")
+
+
+def _origin(value: object) -> DataOrigin:
+    origins = {origin.value: origin for origin in LABEL_PREFIX}
+    if not isinstance(value, str) or value not in origins:
+        raise LabDataError(f"origine {value!r} refusée : le collecteur déclare {sorted(origins)}")
+    return origins[value]
+
+
+def _labels(origin: DataOrigin, account_ref: object, price_source: object) -> tuple[str, str]:
+    label, source = LABEL_PREFIX[origin], SOURCE_PREFIX[origin]
+    if not isinstance(account_ref, str) or not account_ref.startswith(label):
+        raise LabDataError(f"jeu {origin.value} : compte rangé sous une étiquette {label}…")
+    if not isinstance(price_source, str) or not price_source.startswith(source):
+        raise LabDataError(f"jeu {origin.value} : source de prix {source}…")
+    return account_ref, price_source
+
+
+def _read_manifest(directory: Path) -> tuple[dict[str, Any], str]:
+    path = directory / MANIFEST_NAME
+    if not path.is_file():
+        raise LabDataError(f"{MANIFEST_NAME} absent : import refusé")
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise LabDataError(f"{MANIFEST_NAME} illisible : {error}") from error
+    if not isinstance(manifest, dict):
+        raise LabDataError(f"{MANIFEST_NAME} : objet attendu")
+    _keys(manifest, MANIFEST_KEYS, MANIFEST_NAME)
+    return manifest, describe_file(path, directory).sha256
+
+
+def _check_manifest(manifest: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    """Contrôles du manifeste ; rend les entrées de fichiers par unité de temps."""
+    if manifest["result"] != "OK":
+        raise LabDataError(f"result {manifest['result']!r} : seule une lecture « OK » s'importe")
+    if manifest["symbol"] not in FIRST_SYMBOLS:
+        raise LabDataError(f"symbole {manifest['symbol']!r} hors du périmètre initial")
+    if manifest["forming_bar_excluded"] is not True:
+        raise LabDataError("la barre en formation doit être exclue par le collecteur")
+    offset, measured = manifest["server_utc_offset_seconds"], manifest["server_offset_measured_at"]
+    if isinstance(offset, bool) or not isinstance(offset, int) or not isinstance(measured, str) or not measured:
+        raise LabDataError("écart du serveur mesuré par D12 (valeur et date) exigé")
+    digits = manifest["digits"]
+    if isinstance(digits, bool) or not isinstance(digits, int) or not 0 <= digits <= 10:
+        raise LabDataError(f"digits {digits!r} invalide")
+    files = manifest["files"]
+    if not isinstance(files, list) or not files:
+        raise LabDataError("files : liste non vide attendue")
+    entries: dict[str, Mapping[str, Any]] = {}
+    for entry in files:
+        if not isinstance(entry, dict):
+            raise LabDataError("files : objets attendus")
+        _keys(entry, FILE_KEYS, "entrée de files")
+        timeframe = entry["timeframe"]
+        if timeframe not in TIMEFRAMES_ALLOWED or timeframe in entries:
+            raise LabDataError(f"unité {timeframe!r} refusée : unités admises M15 et M1, une fois chacune")
+        if entry["path"] != f"{manifest['symbol']}_{timeframe}.csv":
+            raise LabDataError(f"fichier {entry['path']!r} : nom attendu {manifest['symbol']}_{timeframe}.csv")
+        entries[timeframe] = entry
+    return entries
+
+
+def _check_files(directory: Path, entries: Mapping[str, Mapping[str, Any]]) -> None:
+    present = {path.name for path in directory.iterdir() if path.is_file()}
+    expected = {MANIFEST_NAME, *(str(entry["path"]) for entry in entries.values())}
+    extra, missing = sorted(present - expected), sorted(expected - present)
+    if extra or missing:
+        raise LabDataError(f"fichiers en trop {extra} ou manquants {missing} par rapport au manifeste")
+    for entry in entries.values():
+        actual = describe_file(directory / str(entry["path"]), directory).sha256
+        if actual != entry["sha256"]:
+            raise IntegrityError(f"{entry['path']} : empreinte {actual} différente du manifeste {entry['sha256']}")
+
+
+def _generator(origin: DataOrigin, manifest: Mapping[str, Any], manifest_sha256: str) -> GeneratorSpec | None:
+    """Un jeu SIMULATED nomme ce qui l'a produit (contrat ``DatasetDescriptor``) : ici le collecteur lancé avec un faux
+    paquet. Il n'a pas de graine (0) ; le manifeste, par son empreinte, le décrit."""
+    if origin is not DataOrigin.SIMULATED:
+        return None
+    return GeneratorSpec(
+        generator=str(manifest["module"]),
+        generator_version=str(manifest["module_version"]),
+        seed=0,
+        parameters={
+            "collector": "simulated package",
+            "seed": "aucune, le manifeste décrit le jeu",
+            "manifest_sha256": manifest_sha256,
+        },
+    )
+
+
+def _deduplicate(bars: list[Bar]) -> list[Bar]:
+    kept: dict[datetime, Bar] = {}
+    for bar in bars:
+        kept.setdefault(bar.open_time_utc, bar)
+    return [kept[moment] for moment in sorted(kept)]
+
+
+def import_histo_xm(
+    catalog: DatasetCatalog,
+    directory: Path,
+    *,
+    dataset_id: str,
+    version: str,
+    title: str,
+    timeframe: Timeframe,
+    time_basis: TimeBasis | None,
+    licence: DatasetLicence,
+    clock: Clock,
+    expected_period: tuple[datetime, datetime] | None = None,
+    thresholds: QualityThresholds = DEFAULT_THRESHOLDS,
+) -> tuple[DatasetDescriptor, DataQualityReport]:
+    check_rights(licence)
+    if time_basis is None:
+        raise LabDataError("convention horaire déclarée exigée (résultat de D12) : aucune conversion supposée")
+    manifest, manifest_sha256 = _read_manifest(directory)
+    origin = _origin(manifest["data_origin"])
+    account_ref, price_source = _labels(origin, manifest["account_ref"], manifest["price_source"])
+    entries = _check_manifest(manifest)
+    if timeframe not in entries:
+        raise LabDataError(f"unité {timeframe} absente du manifeste")
+    _check_files(directory, entries)
+    symbol = str(manifest["symbol"])
+    source_ref = f"{manifest['module']} {manifest['module_version']}, manifeste sha256 {manifest_sha256}"
+    notes = (
+        f"{NOTES[origin]} Écart du serveur mesuré par D12 : {manifest['server_utc_offset_seconds']} s, le "
+        f"{manifest['server_offset_measured_at']} (mesure ponctuelle). Barre en formation exclue par le collecteur. "
+        "Aucune barre retirée : les barres de fermeture sont signalées par le contrôle qualité."
+    )
+    if origin is DataOrigin.SIMULATED and any(XM_MENTION.search(text) for text in (title, notes, source_ref)):
+        raise LabDataError("jeu SIMULATED présenté comme venant de XM : refusé")
+    catalog.prepare(dataset_id, version)
+    acquired_at = clock.now()
+
+    data_path = directory / str(entries[timeframe]["path"])
+    parsed = read_mt5_bars_csv(
+        data_path,
+        symbol=symbol,
+        timeframe=timeframe,
+        account_ref=account_ref,
+        time_basis=time_basis,
+        data_origin=origin,
+    )
+    findings = check_bars(
+        parsed.bars,
+        symbol=symbol,
+        timeframe=timeframe,
+        issues=parsed.issues,
+        rows_read=parsed.rows_read,
+        has_spread=parsed.has_spread,
+        has_volume=parsed.has_volume,
+        expected_period=expected_period,
+        thresholds=thresholds,
+    )
+    kept = _deduplicate(parsed.bars)
+    if not kept:
+        raise LabDataError("aucune barre valide : rien à enregistrer")
+    raw_files = tuple(
+        sorted(
+            (describe_file(directory / name, directory) for name in (MANIFEST_NAME, data_path.name)),
+            key=lambda f: f.path,
+        )
+    )
+    try:
+        data_root = catalog.data_dir(dataset_id, version)
+        files = snapshot_files(data_root, write_bar_snapshot(data_root, kept, ingested_at=acquired_at))
+        descriptor = DatasetDescriptor(
+            dataset_id=dataset_id,
+            version=version,
+            title=title,
+            data_origin=origin,
+            kind="BARS",
+            symbols=(symbol,),
+            timeframe=timeframe,
+            period_start=kept[0].open_time_utc,
+            period_end=kept[-1].open_time_utc + TIMEFRAMES[timeframe],
+            acquired_at=acquired_at,
+            adapter=ADAPTER_NAME,
+            adapter_version=ADAPTER_VERSION,
+            source_ref=source_ref,
+            account_ref=account_ref,
+            price_source=price_source,
+            time_basis=time_basis.describe(),
+            licence=licence,
+            generator=_generator(origin, manifest, manifest_sha256),
+            files=files,
+            source_files=raw_files,
+            row_count=sum(f.rows for f in files),
+            content_sha256=dataset_content_digest(files),
+            notes=notes,
+        )
+        report = DataQualityReport(
+            report_id=uuid7(),
+            dataset_id=dataset_id,
+            dataset_version=version,
+            content_sha256=descriptor.content_sha256,
+            data_origin=origin,
+            checked_at=acquired_at,
+            checker_version=CHECKER_VERSION,
+            rows_checked=parsed.rows_read,
+            thresholds=thresholds.as_dict(),
+            findings=tuple(findings),
+            verdict=quality_verdict(findings),
+        )
+        catalog.register(descriptor, report)
+    except BaseException:
+        catalog.discard_unregistered(dataset_id, version)  # aucune version à moitié écrite
+        raise
+    return descriptor, report
