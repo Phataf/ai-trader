@@ -265,6 +265,7 @@ def test_the_distribution_test_needs_version_2() -> None:
 GOOD = MarketEvidence(
     execution_prudence="VERIFIED",
     server_day_measured=True,
+    data_quality_resolved=True,
     stressed_means={"SPREAD_STRESS": 0.05, "COST_MARKUP": 0.04, "COMBINED_STRESS": 0.02},
     strategy_mean=0.10,
     random_baseline_mean=-0.05,

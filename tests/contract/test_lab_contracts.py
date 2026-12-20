@@ -357,7 +357,8 @@ def result_data(**changes: Any) -> dict[str, Any]:
         "decision": "NOT_SUPPORTED",
         "n_observations": 180,
         "n_unit": "TRADES",
-        "metrics": {"mean-r": -0.04, "server_day_measured": True},  # jour du serveur écrit explicitement
+        # jour du serveur et qualité des données écrits explicitement
+        "metrics": {"mean-r": -0.04, "server_day_measured": True, "data_quality_resolved": True},
         "estimate": {"value": -0.04, "ci_low": -0.12, "ci_high": 0.04, "ci_level": 0.9},
         "p_value": 0.71,
         "adjusted_p_value": 0.93,

@@ -47,7 +47,7 @@ from uuid import UUID
 from pydantic import JsonValue
 
 from traderia.core.contracts import Bar, Side
-from traderia.core.contracts.lab import CostScenarioResult, ExperimentResult, ExperimentSpec, ReproducibilityRecord
+from traderia.core.contracts.lab import CostScenarioResult, ExperimentResult, ExperimentSpec
 from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
 from traderia.lab.data import DatasetCatalog
@@ -80,7 +80,10 @@ from .runner import (
     BacktestRequest,
     ExecutionPrudence,
     ExperimentRecorder,
+    OpenedRun,
     aborted_result,
+    data_defects,
+    data_quality_record,
     execution_prudence,
     load_request_bars,
     open_run,
@@ -168,6 +171,7 @@ class WalkForwardReport:
     walk_forward: WalkForwardResult[PositionObservation]
     execution_prudence: ExecutionPrudence
     server_day_measured: bool
+    data_quality_resolved: bool
     evaluated: Mapping[tuple[Arm, RunScenario], int] = field(default_factory=dict)
     witness_seeds: tuple[int, ...] = ()  # version 2 : graines des témoins, dans leur ordre ; vide sinon
     calendar: TradingCalendar | None = None  # jours de trading de la région, lus dans les barres (H-VAL-01)
@@ -346,7 +350,7 @@ def run_walk_forward_experiment(
     try:
         recorder.record_exposure(exposure)  # avant toute lecture, calendrier compris
     except Exception as error:
-        recorder.record_result(aborted_result(backtest, opened.reproducibility, None, clock, error), run.run_id)
+        recorder.record_result(aborted_result(backtest, opened, None, clock, error), run.run_id)
         raise
     try:
         bars = load_request_bars(backtest, catalog=catalog, clock=clock, start=start, end=end)
@@ -366,11 +370,9 @@ def run_walk_forward_experiment(
 
         outcome = run_walk_forward(windows, before_read=before_read, evaluate=evaluator, previously_exposed=check)
     except Exception as error:
-        recorder.record_result(aborted_result(backtest, opened.reproducibility, None, clock, error), run.run_id)
+        recorder.record_result(aborted_result(backtest, opened, None, clock, error), run.run_id)
         raise
-    result = _result(
-        request, outcome, evaluator=evaluator, reproducibility=opened.reproducibility, clock=clock, bound=bound
-    )
+    result = _result(request, outcome, evaluator=evaluator, opened=opened, clock=clock, bound=bound)
     recorder.record_result(result, run.run_id)
     return WalkForwardReport(
         result=result,
@@ -379,6 +381,7 @@ def run_walk_forward_experiment(
         walk_forward=outcome,
         execution_prudence=execution_prudence(backtest),
         server_day_measured=server_day_measured(backtest),
+        data_quality_resolved=not data_defects(spec, opened.quality),
         evaluated=dict(evaluator.evaluated),
         witness_seeds=seeds,
         calendar=calendar,
@@ -473,7 +476,7 @@ def _result(
     outcome: WalkForwardResult[PositionObservation],
     *,
     evaluator: _WindowEvaluator,
-    reproducibility: ReproducibilityRecord,
+    opened: OpenedRun,
     clock: Clock,
     bound: BoundThresholds,
 ) -> ExperimentResult:
@@ -510,6 +513,7 @@ def _result(
         "validation_config_sha256": bound.sha256,
         "research_conclusion_only": True,
         **server_day_record(request.backtest),
+        **data_quality_record(spec, opened.quality),
     }
     if evaluator.witness_seeds:
         means = witness_means(outcome, len(evaluator.witness_seeds))
@@ -529,7 +533,7 @@ def _result(
         cost_scenarios=_scenario_results(outcome, evaluator),
         p_value=p_value if isinstance(p_value, float) else None,
         data_origins=spec.data_origins,
-        reproducibility=reproducibility,
+        reproducibility=opened.reproducibility,
         analysis=(
             f"Walk-forward à exécution simulée ({EXECUTION_KIND}) sur la région de développement, "
             f"{len(outcome.windows)} fenêtres ; positions hors échantillon seulement, purgées et sous embargo. "
@@ -556,6 +560,7 @@ def market_evidence(
     return MarketEvidence(
         execution_prudence=report.execution_prudence,
         server_day_measured=report.server_day_measured,
+        data_quality_resolved=report.data_quality_resolved,
         stressed_means=stressed,
         strategy_mean=strategy,
         random_baseline_mean=baseline,

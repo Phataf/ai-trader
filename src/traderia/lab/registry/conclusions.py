@@ -30,6 +30,12 @@ serveur (H-CLK-03), quelles que soient les barres lues ou les positions gardées
 Seule la valeur ``true`` vaut une mesure : une clé absente, nulle ou d'un autre type n'en est jamais une (une valeur
 inconnue n'est jamais favorable). Mêmes refus que ``UNVERIFIED``, et un tel résultat ne sert jamais de preuve.
 Limite : seul ce module l'impose ; la base (migrations 0006 et 0010) ne connaît pas cette clé.
+
+**Défaut de données** : le moteur écrit ``metrics["data_quality_resolved"]``, vrai ou faux, sur tout résultat complet
+(jamais vrai sur une exécution interrompue) ; faux pour un backtest sur un historique réel dont le rapport de qualité
+garde un constat que rien n'explique (``open_defects`` : panne, jour férié, horaire changé, valeur aberrante). Seule la
+valeur ``true`` vaut une résolution : une clé absente, nulle ou d'un autre type n'en est jamais une. Un résultat
+enregistré avant cette règle, sans la clé, ne conclut donc rien avant un recalcul. Mêmes refus, même limite.
 """
 
 from __future__ import annotations
@@ -53,15 +59,21 @@ def is_unverified(result: ExperimentResult) -> bool:
 
 def has_evidence_prudence(result: ExperimentResult) -> bool:
     """Vrai seulement si la prudence d'exécution et l'origine des coûts écrites forment un couple justifié, et si
-    le résultat ne repose pas sur un jour du serveur XM non mesuré."""
+    le résultat ne repose ni sur un jour du serveur XM non mesuré, ni sur un défaut de données ouvert."""
     pair = (result.metrics.get("execution_prudence"), result.metrics.get("execution_costs"))
-    return pair in EVIDENCE_PRUDENCE and not has_unmeasured_server_day(result)
+    return pair in EVIDENCE_PRUDENCE and not (has_unmeasured_server_day(result) or has_open_data_defect(result))
 
 
 def has_unmeasured_server_day(result: ExperimentResult) -> bool:
     """Vrai sauf si le résultat porte explicitement ``server_day_measured = true`` : absente, nulle ou d'un autre type,
     la clé compte comme non mesurée."""
     return result.metrics.get("server_day_measured") is not True
+
+
+def has_open_data_defect(result: ExperimentResult) -> bool:
+    """Vrai sauf si le résultat porte explicitement ``data_quality_resolved = true`` : absente, nulle ou d'un autre
+    type, la clé compte comme non résolue."""
+    return result.metrics.get("data_quality_resolved") is not True
 
 
 def conclusion_refusals(result: ExperimentResult) -> list[str]:
@@ -78,6 +90,11 @@ def conclusion_refusals(result: ExperimentResult) -> list[str]:
         refusals.append(
             "historique XM dont le jour du serveur n'est pas mesuré (H-CLK-03) : résultat exploratoire, aucune "
             "conclusion MARKET avant un recalcul avec une mesure"
+        )
+    if has_open_data_defect(result):
+        refusals.append(
+            "défaut de données ouvert dans le rapport de qualité : résultat exploratoire, aucune conclusion MARKET "
+            "tant que rien ne l'explique"
         )
     return refusals
 

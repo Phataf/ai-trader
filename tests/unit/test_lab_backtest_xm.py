@@ -33,6 +33,7 @@ from traderia.core.contracts.lab import (
     DataQualityReport,
     DatasetDescriptor,
     DatasetLicence,
+    GeneratorSpec,
     dataset_content_digest,
     quality_verdict,
 )
@@ -65,7 +66,14 @@ from traderia.lab.backtest import (
 from traderia.lab.backtest.feed import MarketView
 from traderia.lab.backtest.runner import server_day_measured
 from traderia.lab.backtest.strategy import Action, BookView
-from traderia.lab.data import CHECKER_VERSION, DEFAULT_THRESHOLDS, DatasetCatalog, check_bars, generate_bars
+from traderia.lab.data import (
+    CHECKER_VERSION,
+    DEFAULT_THRESHOLDS,
+    DatasetCatalog,
+    check_bars,
+    generate_bars,
+    open_defects,
+)
 from traderia.lab.data.catalog import snapshot_files, write_bar_snapshot
 from traderia.lab.data.simulated import SimulationParameters, VolatilityRegime
 from traderia.lab.registry import (
@@ -223,7 +231,12 @@ FICTITIOUS_LICENCE = DatasetLicence(
 )
 
 
-def xm_dataset(catalog: DatasetCatalog, origin: DataOrigin = XM, source: str = SOURCE) -> DatasetDescriptor:
+def xm_dataset(
+    catalog: DatasetCatalog,
+    origin: DataOrigin = XM,
+    source: str = SOURCE,
+    keep: Callable[[datetime], bool] = lambda _: True,
+) -> DatasetDescriptor:
     """Jeu de barres fictives étiquetées XM_DEMO, rangé comme le serait une collecte du chantier 1."""
     params = SimulationParameters(
         symbol="XAUUSD",
@@ -238,6 +251,7 @@ def xm_dataset(catalog: DatasetCatalog, origin: DataOrigin = XM, source: str = S
     bars = [
         Bar.model_validate({**b.model_dump(), "account_ref": source, "data_origin": origin})
         for b in generate_bars(params, seed=4)
+        if keep(b.open_time_utc)
     ]
     data_root = catalog.prepare("xm-demo-xau-h1", "1.0.0")
     files = snapshot_files(data_root, write_bar_snapshot(data_root, bars, ingested_at=CLOCK_START))
@@ -260,6 +274,9 @@ def xm_dataset(catalog: DatasetCatalog, origin: DataOrigin = XM, source: str = S
         time_basis="UTC",
         files=files,
         licence=FICTITIOUS_LICENCE if origin is DataOrigin.EXTERNAL_HISTORICAL else None,
+        generator=GeneratorSpec(generator="test-fixture", generator_version="1.0.0", seed=4, parameters={})
+        if origin is DataOrigin.SIMULATED
+        else None,
         row_count=len(bars),
         content_sha256=dataset_content_digest(files),
     )
@@ -325,10 +342,13 @@ Runner = Callable[[BacktestRequest], BacktestReport]
 
 
 def xm_lab(
-    tmp_path: Path, origin: DataOrigin = XM, source: str = SOURCE
+    tmp_path: Path,
+    origin: DataOrigin = XM,
+    source: str = SOURCE,
+    keep: Callable[[datetime], bool] = lambda _: True,
 ) -> tuple[DatasetDescriptor, MemoryRecorder, Runner]:
     catalog = DatasetCatalog(tmp_path / "catalog")
-    descriptor = xm_dataset(catalog, origin, source)
+    descriptor = xm_dataset(catalog, origin, source, keep)
     gold = InstrumentEquivalence(
         price_source=source,
         symbol="XAUUSD",
@@ -646,3 +666,118 @@ def test_an_early_swap_minute_is_refused_on_xm_history_too(tmp_path: Path) -> No
         with pytest.raises(InstrumentParametersError, match="14 h UTC"):
             run(dated)
         assert recorder.calls == []
+
+
+# --- défauts de données ouverts ---------------------------------------------------------------------------------------
+
+
+def without_friday(moment: datetime) -> bool:
+    """Panne collée au week-end : le vendredi de la quatrième semaine manque, du jeudi 21 h au vendredi 21 h UTC."""
+    start = MONDAY + timedelta(days=24, hours=-3)
+    return not start <= moment < start + timedelta(days=1)
+
+
+def other_request(descriptor: DatasetDescriptor, origin: DataOrigin, claim: Claim = "MARKET") -> BacktestRequest:
+    """Demande sur un historique qui ne vient pas d'XM."""
+    parameters = fx_parameters(descriptor.price_source, symbol="XAUUSD")
+    return BacktestRequest(
+        spec=backtest_spec(
+            descriptor,
+            [parameters],
+            strategy_id=BreakoutWitness.name,
+            data_origins=(origin,),
+            claim=claim,
+        ),
+        strategy_factory=lambda seed: BreakoutWitness(seed, HOURLY),
+        strategy_config=HOURLY.as_config(),
+        instruments={"XAUUSD": parameters},
+        execution_timeframe="H1",
+        sizing=SizingPolicy(initial_capital=D(1000)),
+    )
+
+
+def test_an_outage_beside_a_weekend_never_concludes_on_markets(tmp_path: Path) -> None:
+    descriptor, recorder, run = xm_lab(tmp_path, keep=without_friday)
+    request = with_strategy(daily_request(descriptor, fictitious_day()), HOURLY)  # jour mesuré : seul le défaut compte
+    result = run(request).result
+    assert result.metrics["data_quality_resolved"] is False
+    defects = result.metrics["data_defects"]
+    assert isinstance(defects, dict)
+    (found,) = defects.values()
+    assert isinstance(found, dict) and found["checks"] == {"GAP": 1}
+    report = recorder.catalog.quality_reports(descriptor)[-1]
+    assert found["report_id"] == str(report.report_id)
+    assert "défaut de données" in result.analysis
+    assert conclusion_refusals(result) == []  # exploratoire : il s'enregistre
+    for decision in ("SUPPORTED", "NOT_SUPPORTED"):
+        concluding = result.model_copy(update={"decision": decision})
+        (reason,) = conclusion_refusals(concluding)
+        assert "défaut de données" in reason and not has_evidence_prudence(concluding)
+        with pytest.raises(LabRegistryError, match="défaut de données"):
+            recorder.record_result(concluding, None)
+        for value in (None, "true", 0, 1):  # seule la valeur « vrai » vaut une résolution
+            metrics = {**concluding.metrics, "data_quality_resolved": value}
+            assert conclusion_refusals(concluding.model_copy(update={"metrics": metrics}))
+        absent = {key: value for key, value in concluding.metrics.items() if key != "data_quality_resolved"}
+        assert conclusion_refusals(concluding.model_copy(update={"metrics": absent}))  # une clé absente non plus
+
+
+@pytest.mark.parametrize("broken", [True, False])
+def test_an_interrupted_run_carries_the_defect_too(tmp_path: Path, broken: bool) -> None:
+    """Jamais vraie : fausse sur un défaut ouvert, sinon absente (rien n'a été vérifié jusqu'au bout)."""
+    descriptor, recorder, run = xm_lab(tmp_path, keep=without_friday if broken else lambda _: True)
+
+    class Broken(BreakoutWitness):
+        def on_bar(self, view: MarketView, book: BookView) -> Sequence[Action]:
+            raise RuntimeError("panne fictive")
+
+    with pytest.raises(RuntimeError, match="panne fictive"):
+        run(dataclasses.replace(daily_request(descriptor, None), strategy_factory=lambda seed: Broken(seed, HOURLY)))
+    aborted, _ = recorder.results[-1]
+    assert (aborted.status, aborted.metrics.get("data_quality_resolved")) == ("ABORTED", False if broken else None)
+
+
+@pytest.mark.parametrize("broken", [True, False])
+def test_an_external_history_follows_the_same_rule(tmp_path: Path, broken: bool) -> None:
+    keep = without_friday if broken else lambda _: True
+    descriptor, _, run = xm_lab(tmp_path, DataOrigin.EXTERNAL_HISTORICAL, "ext-test", keep)
+    result = run(other_request(descriptor, DataOrigin.EXTERNAL_HISTORICAL)).result
+    assert result.metrics["data_quality_resolved"] is not broken  # toujours écrite sur un résultat complet
+    assert ("data_defects" in result.metrics) is broken
+    assert ("défaut de données" in result.analysis) is broken
+
+
+def test_a_simulated_dataset_is_never_marked(tmp_path: Path) -> None:
+    """Il ne conclut jamais sur un marché : son défaut ne compte pas ; la clé reste vraie, aucun constat écrit."""
+    descriptor, recorder, run = xm_lab(tmp_path, DataOrigin.SIMULATED, "sim-test", without_friday)
+    assert open_defects(recorder.catalog.quality_reports(descriptor)[-1])  # le défaut existe bien
+    result = run(other_request(descriptor, DataOrigin.SIMULATED, "SYNTHETIC")).result
+    assert result.metrics["data_quality_resolved"] is True and "data_defects" not in result.metrics
+    assert "défaut de données" not in result.analysis
+
+
+@pytest.mark.parametrize("broken", [True, False])
+def test_a_walk_forward_carries_the_defect_to_its_market_evidence(tmp_path: Path, broken: bool) -> None:
+    keep = without_friday if broken else lambda _: True
+    registered = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+    descriptor, recorder, _ = xm_lab(tmp_path, keep=keep)
+    request = with_strategy(daily_request(descriptor, fictitious_day()), HOURLY)
+    spec = request.spec.model_copy(update={"registered_at": registered, "spec_sha256": None})
+    request = dataclasses.replace(request, spec=spec.model_copy(update={"spec_sha256": spec_digest(spec)}))
+    report = run_walk_forward_experiment(
+        WalkForwardRequest(
+            backtest=request,
+            scheme=WalkForwardScheme(
+                mode="ANCHORED", train_trading_days=8, test_trading_days=5, embargo_trading_days=1
+            ),
+        ),
+        recorder=recorder,
+        catalog=recorder.catalog,
+        clock=FixedClock(registered + timedelta(hours=1)),
+        repository=repository_root(),
+        bound=load_validation_config().for_registration(registered),
+    )
+    assert report.result.metrics["data_quality_resolved"] is not broken
+    evidence = market_evidence(report, configurations_tested=1, pbo=None, deflated_sharpe=None)
+    assert evidence.data_quality_resolved is not broken
+    assert has_evidence_prudence(report.result) is not broken

@@ -104,12 +104,14 @@ def trades_digest(trades: dict[str, list[dict[str, object]]]) -> str:
 
 
 def numbers(result: ExperimentResult) -> str:
-    """Tout le résultat, sauf ce qui change à chaque exécution et ``server_day_measured`` : la clé, écrite explicitement
-    depuis qu'elle est obligatoire, est vérifiée à part (vraie : jour par défaut hors historique XM) ; tout le reste
-    doit égaler ``main``."""
+    """Tout le résultat, sauf ce qui change à chaque exécution, ``server_day_measured`` et ``data_quality_resolved`` :
+    ces clés, écrites explicitement depuis qu'elles sont obligatoires, sont vérifiées à part (vraies : jour par défaut
+    hors historique XM, aucun défaut de données ouvert) ; tout le reste doit égaler ``main``."""
     assert result.metrics["server_day_measured"] is True
+    assert result.metrics["data_quality_resolved"] is True
+    written = {"server_day_measured", "data_quality_resolved"}
     document: dict[str, Any] = result.model_dump(mode="json")
-    document["metrics"] = {key: value for key, value in document["metrics"].items() if key != "server_day_measured"}
+    document["metrics"] = {key: value for key, value in document["metrics"].items() if key not in written}
     return digest({key: value for key, value in document.items() if key not in RESULT_IDENTITY_FIELDS})
 
 
