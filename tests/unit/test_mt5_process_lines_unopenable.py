@@ -85,11 +85,16 @@ def test_an_unreadable_snapshot_refuses(monkeypatch: pytest.MonkeyPatch) -> None
 
 def _api_double(*, snapshot: Any, first: bool) -> Any:
     closed: list[object] = []
+
+    def close(handle: object) -> bool:
+        closed.append(handle)
+        return True
+
     kernel32 = SimpleNamespace(
         CreateToolhelp32Snapshot=lambda flags, pid: snapshot,
         Process32FirstW=lambda handle, entry: first,
         Process32NextW=lambda handle, entry: False,
-        CloseHandle=lambda handle: closed.append(handle) or True,
+        CloseHandle=close,
     )
     return SimpleNamespace(kernel32=kernel32, closed=closed)
 
