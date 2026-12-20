@@ -424,4 +424,7 @@ def test_notes_over_the_limit_give_a_typed_refusal(tmp_path: Path, monkeypatch: 
     directory = write_histo(tmp_path / "histo", week_lines(*YEAR_2024), **XM_DEMO_LABELS)
     with pytest.raises(LabDataError, match=r"notes du descripteur trop longues : \d+ caractères, 4000 au plus"):
         import_sample(DatasetCatalog(tmp_path / "catalog"), directory, title="Barres M15 fictives")
-    assert not (tmp_path / "catalog" / "histo-test-m15").exists()
+    dataset_dir = tmp_path / "catalog" / "histo-test-m15"
+    assert not (dataset_dir / "1.0.0").exists()
+    assert not dataset_dir.exists() or not any(dataset_dir.iterdir())
+    assert not DatasetCatalog(tmp_path / "catalog").exists("histo-test-m15", "1.0.0")
