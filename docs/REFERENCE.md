@@ -164,7 +164,8 @@ flowchart LR
 
 - **État et files internes** : PostgreSQL (tables d'intentions, de décisions, de commandes, de comptes rendus ;
   `SELECT ... FOR UPDATE SKIP LOCKED` et `LISTEN/NOTIFY`), chaque ligne portant le contrat JSON validé (ADR 0004).
-- **Données de marché** : Parquet partitionné par provenance, compte, nature, symbole et jour ; vues DuckDB.
+- **Données de marché** : Parquet partitionné par provenance, compte, nature, symbole et jour ; vues DuckDB. Les
+  sessions DuckDB tournent en UTC, quel que soit le fuseau de la machine.
 - **Gardien** : fichiers JSON atomiques dans le dossier commun du terminal (ADR 0011).
 - **Passerelle de modèles** : HTTP local, contrat `ModelRequest` / `ModelResponse` (lot 3).
 - **Interface** : API FastAPI, accessible seulement par le VPN, passkeys (ADR 0015).
