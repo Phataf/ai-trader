@@ -235,6 +235,7 @@
             "PROVEN_REFUSAL",
             "NOT_LAUNCHED",
             "INTERRUPTED",
+            "PUBLISHING",
             "PROOF_ABSENT",
             "REFUSED"
           ],
@@ -380,6 +381,8 @@
         "ISSUE_NOT_FINISHED",
         "ISSUE_TIMES_INCONSISTENT",
         "ISSUE_IN_FUTURE",
+        "ISSUE_MISSING",
+        "ISSUE_INVALID",
         "EXIT_CODE_MISMATCH",
         "CHECKSUMS_UNREADABLE",
         "CHECKSUMS_DUPLICATE_NAME",
@@ -405,9 +408,18 @@
       "additionalProperties": false,
       "description": "Plusieurs passages lus dans un dossier final : dernière observation prouvée et dernière tentative séparées.",
       "properties": {
+        "archive_due": {
+          "title": "Archive Due",
+          "type": "boolean"
+        },
         "files_out_of_pattern": {
           "minimum": 0,
           "title": "Files Out Of Pattern",
+          "type": "integer"
+        },
+        "final_dir_entries": {
+          "minimum": 0,
+          "title": "Final Dir Entries",
           "type": "integer"
         },
         "freshness": {
@@ -490,6 +502,8 @@
         "passes_found",
         "passes_not_read",
         "files_out_of_pattern",
+        "final_dir_entries",
+        "archive_due",
         "freshness",
         "silence_seconds",
         "interrupted",
