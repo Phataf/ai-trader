@@ -35,6 +35,7 @@ from traderia.api.schemas import (
     EnvironmentResponse,
     IntegrityResponse,
     MandatesResponse,
+    ObservationResponse,
     RiskResponse,
     ServicesResponse,
     SimulationsResponse,
@@ -158,6 +159,10 @@ def create_app(
     @app.get(f"{API_PREFIX}/simulations", response_model=SimulationsResponse)
     def simulations() -> SimulationsResponse:
         return assembler.simulations()
+
+    @app.get(f"{API_PREFIX}/observation", response_model=ObservationResponse)
+    def observation() -> ObservationResponse:
+        return assembler.observation()
 
     if ops is not None:
         health = ops

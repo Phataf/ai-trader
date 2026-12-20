@@ -1,0 +1,27 @@
+{
+  "envelope_version": 1,
+  "doc_type": "StrategyStatusDecision",
+  "doc_version": 1,
+  "algorithm": "ed25519",
+  "key_id": "owner-fixture",
+  "signed_at": "2026-12-07T14:35:00Z",
+  "payload": {
+    "decision_id": "02f2d5a0-6386-4aa6-a2a2-bc2f66693c61",
+    "issued_at": "2026-12-07T14:35:00.000000Z",
+    "valid_from": "2026-12-07T14:35:00.000000Z",
+    "valid_until": "2026-12-09T14:35:00.000000Z",
+    "scope": "DEMO",
+    "strategy_id": "xau-orb",
+    "version": "1.0.0",
+    "strategy_spec_sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+    "previous_change_id": "01900000-0000-7000-8000-000000000001",
+    "from_status": "LAB_CANDIDATE",
+    "to_status": "DEMO_ADMITTED",
+    "reason": "critères d'entrée en démo remplis (expériences citées)",
+    "evidence_experiment_ids": [
+      "01900000-0000-7000-8000-0000000000e1"
+    ],
+    "certificate_ref": null
+  },
+  "signature": "UwYbBDqnUhxLT6nkieYsqbp4REU/1aD2qxibZqLlCKzeVxp4+D3t2a2+cSdz8qcOGwA2Kxp1VRy75BqNVd4+CQ=="
+}

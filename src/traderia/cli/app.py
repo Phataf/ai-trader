@@ -39,6 +39,7 @@ from traderia.config import (
 from traderia.config.loading import KEY_ID_PATTERN, SIGNER_ROLES
 from traderia.control.registry import RegistryRefusedError, global_budget_registry, mandate_registry
 from traderia.core.contracts import (
+    CalendarVerification,
     ContractModel,
     GlobalLossBudget,
     Mandate,
@@ -59,6 +60,7 @@ SIGNABLE: Final[dict[str, type[ContractModel]]] = {
     "Mandate": Mandate,
     "GlobalLossBudget": GlobalLossBudget,
     "RearmDocument": RearmDocument,
+    "CalendarVerification": CalendarVerification,  # ADR 0046 : vérification quotidienne du calendrier
 }  # jamais RealUnlockDocument : aucun outil de déverrouillage du réel
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="Administration de traderia (démo).")
@@ -175,7 +177,9 @@ def _model(doc_type: str) -> type[ContractModel]:
 
 @doc_app.command("sign")
 def doc_sign(
-    doc_type: Annotated[str, typer.Option("--type", help="Mandate, GlobalLossBudget ou RearmDocument.")],
+    doc_type: Annotated[
+        str, typer.Option("--type", help="Mandate, GlobalLossBudget, RearmDocument ou CalendarVerification.")
+    ],
     source: Annotated[Path, typer.Option("--in", help="Document YAML sans signature.")],
     out: Annotated[Path, typer.Option(help="Enveloppe signée (JSON).")],
     key: Annotated[Path, typer.Option(help="Clé privée chiffrée <key_id>.key.pem.")],
