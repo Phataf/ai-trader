@@ -284,6 +284,22 @@ def _write_server_times(target: Path, kept: list[Bar], raw: Mapping[datetime, st
     )
 
 
+def _notes_limit() -> int:
+    """Longueur maximale des notes, lue dans le contrat ``DatasetDescriptor`` (jamais écrite en dur)."""
+    for constraint in DatasetDescriptor.model_fields["notes"].metadata:
+        limit = getattr(constraint, "max_length", None)
+        if isinstance(limit, int):
+            return limit
+    raise LabDataError("longueur maximale des notes introuvable dans le contrat")
+
+
+def _bounded_notes(notes: str) -> str:
+    limit = _notes_limit()
+    if len(notes) > limit:
+        raise LabDataError(f"notes du descripteur trop longues : {len(notes)} caractères, {limit} au plus")
+    return notes
+
+
 def _deduplicate(bars: list[Bar]) -> list[Bar]:
     kept: dict[datetime, Bar] = {}
     for bar in bars:
@@ -366,6 +382,7 @@ def import_histo_xm(
             kept,
             _raw_server_times(data_path, time_basis),
         )
+        full_notes = _bounded_notes(f"{notes} {raw_note}")
         data_root = catalog.data_dir(dataset_id, version)
         files = snapshot_files(data_root, write_bar_snapshot(data_root, kept, ingested_at=acquired_at))
         descriptor = DatasetDescriptor(
@@ -391,7 +408,7 @@ def import_histo_xm(
             source_files=raw_files,
             row_count=sum(f.rows for f in files),
             content_sha256=dataset_content_digest(files),
-            notes=f"{notes} {raw_note}",
+            notes=full_notes,
         )
         report = DataQualityReport(
             report_id=uuid7(),
