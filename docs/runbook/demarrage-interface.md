@@ -256,6 +256,13 @@ Les deux formes ne se combinent pas : `report_path` ou `reports_dir`, jamais les
 La période affichée et le retard se calculent sur `period_minutes` de ce réglage, pas sur celle de la boucle : les deux
 se changent ensemble, sinon « en retard » est faux. Aucune clé ne lève la règle D11 ni n'autorise une relance.
 
+**Cadence initiale : 30 minutes des deux côtés.** La boucle démarre chaque passage à heure fixe, de début à
+début : un passage sain suit le précédent d'une période, et finit au plus 240 s après son début. Avec 30 minutes,
+le seuil « en retard » (2 × 30 min + 240 s = 3 840 s) laisse donc une période entière de marge. La boucle a encore
+60 minutes par défaut : tant que ce défaut n'est pas passé à 30, la lancer avec `-PeriodeMinutes 30`. Avec la
+boucle à 60 et ce réglage à 30, un silence sain atteint exactement le seuil, et l'écran afficherait « en retard »
+à tort.
+
 Sans la levée réglée côté boucle (option du lanceur décidée par le propriétaire, K1), le lanceur refuse un passage
 tant que l'API tourne, et la boucle s'arrête au premier refus : arrêter l'API avant la session et la relancer après.
 Aucune clé de ce réglage ne remplace cette levée.
