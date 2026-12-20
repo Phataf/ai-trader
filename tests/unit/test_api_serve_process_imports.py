@@ -31,6 +31,8 @@ from typing import Any
 
 import pytest
 
+from traderia.api.serve import DEFAULT_HOST, DEFAULT_PORT, plan_serve
+
 ROOT = Path(__file__).resolve().parents[2]
 
 _PROBE = r"""
@@ -59,7 +61,7 @@ if preloaded:
     sys.exit(0)
 sys.meta_path.insert(0, _Block())
 
-mode, observation = sys.argv[1], sys.argv[2]
+mode, observation, kind = sys.argv[1], sys.argv[2], sys.argv[3]
 
 from typer.testing import CliRunner
 
@@ -80,11 +82,25 @@ class _NoBase:  # aucune base : toute lecture échoue comme une base injoignable
 
 built = []
 api_cli.connect = lambda *_args: _NoBase()
-api_cli.check_startup = lambda _engine, _origin: EnvironmentKind.SIMULATION
+origins = []
+
+
+def _check_startup(_engine, origin):
+    origins.append(origin.value)
+    return EnvironmentKind.SIMULATION if kind == "simulation" else EnvironmentKind.OPERATIONAL
+
+
+def _no_vault(*_args):
+    raise RuntimeError("coffre ouvert dans la sonde")
+
+
+api_cli.check_startup = _check_startup
+api_cli.open_secret_store = _no_vault
 api_cli.check_role = lambda *_args: None
 api_cli.run_server = lambda app, _plan: built.append(app)
 
-result = CliRunner().invoke(cli.app, ["api", "serve", "--simulation", "--observation", observation])
+flags = ["--simulation"] if kind == "simulation" else []  # sans option : la commande réelle du propriétaire
+result = CliRunner().invoke(cli.app, ["api", "serve", *flags, "--observation", observation])
 served = {}
 if built:
     from fastapi.testclient import TestClient
@@ -108,6 +124,7 @@ print(
             "preloaded": [],
             "exit_code": result.exit_code,
             "built": [type(app).__name__ for app in built],
+            "origins": origins,
             "served": served,
             "attempts": ATTEMPTS,
             "loaded": sorted(name for name in sys.modules if _official(name)),
@@ -118,14 +135,14 @@ print(
 """
 
 
-def _probe(tmp_path: Path, mode: str) -> dict[str, Any]:
+def _probe(tmp_path: Path, mode: str, kind: str = "simulation") -> dict[str, Any]:
     passes = tmp_path / "demo-a"
     passes.mkdir()
     config = tmp_path / "d11.local.yaml"
     config.write_text(f"reports_dir: {passes.as_posix()}\nperiod_minutes: 30\n", encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("TRADERIA_TEST_PG", "PG_LOCAL"))}
     done = subprocess.run(  # noqa: S603 - interpréteur courant, sonde écrite ci-dessus, aucune entrée extérieure
-        [sys.executable, "-c", _PROBE, mode, str(config)],
+        [sys.executable, "-c", _PROBE, mode, str(config), kind],
         cwd=ROOT,
         env=env,
         capture_output=True,
@@ -141,9 +158,13 @@ def _probe(tmp_path: Path, mode: str) -> dict[str, Any]:
     return report
 
 
-def test_api_serve_process_never_imports_metatrader5(tmp_path: Path) -> None:
-    report = _probe(tmp_path, "serve")
+@pytest.mark.parametrize("kind", ["simulation", "proprietaire"])
+def test_api_serve_process_never_imports_metatrader5(tmp_path: Path, kind: str) -> None:
+    """Sans ``--simulation`` (``proprietaire``), c'est la commande réelle du propriétaire : coffre jamais ouvert."""
+    report = _probe(tmp_path, "serve", kind)
     assert report["exit_code"] == 0
+    expected = plan_serve(host=DEFAULT_HOST, port=DEFAULT_PORT, simulation=kind == "simulation").origin.value
+    assert report["origins"] == [expected]
     assert report["built"] == ["FastAPI"]  # l'application a bien été construite par le chemin de la CLI
     assert report["served"] == {"status": 200, "freshness": "NONE"}  # lecteur en série, dossier vide
     assert report["attempts"] == []

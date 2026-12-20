@@ -197,6 +197,10 @@ Les deux formes ne se combinent pas : `report_path` ou `reports_dir`, jamais les
 La période affichée et le retard se calculent sur `period_minutes` de ce réglage, pas sur celle de la boucle : les deux
 se changent ensemble, sinon « en retard » est faux. Aucune clé ne lève la règle D11 ni n'autorise une relance.
 
+Sans la levée réglée côté boucle (option du lanceur décidée par le propriétaire, K1), le lanceur refuse un passage
+tant que l'API tourne, et la boucle s'arrête au premier refus : arrêter l'API avant la session et la relancer après.
+Aucune clé de ce réglage ne remplace cette levée.
+
 Ce que le bloc affiche alors :
 
 - **Note permanente** : « Un passage prouve le rattachement et la lisibilité du compte, pas une cotation vivante. »
