@@ -283,8 +283,18 @@ def read_server_times(path: Path) -> list[datetime | None]:
     with path.open(newline="", encoding="utf-8-sig") as handle:
         for row in csv.DictReader(handle):
             text = (row.get("datetime") or "").strip()
-            times.append(datetime.fromisoformat(text) if _SERVER_TIME.fullmatch(text) else None)
+            times.append(_server_time(text))
     return times
+
+
+def _server_time(text: str) -> datetime | None:
+    """Heure au motif attendu et valide, sinon ``None`` : un 30 février, 24:00 ou une minute 60 sont illisibles."""
+    if not _SERVER_TIME.fullmatch(text):
+        return None
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        return None
 
 
 def _opening(first: datetime | None) -> str:
