@@ -17,13 +17,14 @@ from tests.dispatch_support import Command, World, cancelling, closing, entry, m
 from tests.factories import NOW
 from tests.modification_support import no_previous_modification
 from tests.mt5_support import AuditTrail
+from traderia.control.absence import GoneProof, PositionsSnapshot
 from traderia.core.contracts import ManagementCommand
 from traderia.core.contracts.enums import CommandStatus, ManagementAction, Side
 from traderia.core.ids import order_comment, uuid7
 from traderia.core.ports import BrokerOrder, BrokerOrderType, BrokerPosition, FillingPolicy, OrderState, TimePolicy
 from traderia.mt5.dispatch import Dispatcher, TransitionError
 from traderia.mt5.reconcile import OutstandingBook, OutstandingError, OwnerResolution, ReconcileQuery, ReconcileStatus
-from traderia.mt5.settlement import Settlement, settle_cancellation, settle_stop_move
+from traderia.mt5.settlement import Settlement, settle_cancellation, settle_stop_move, settle_stop_move_gone
 
 pytestmark = pytest.mark.unit
 
@@ -48,6 +49,13 @@ def position(stop: str | None, *, side: Side = Side.BUY, ticket: int = 555, symb
         swap=Decimal(0),
         reason_raw=3,
     )
+
+
+def gone(command: ManagementCommand) -> GoneProof:
+    """La position de la commande absente de deux lectures distinctes, à 10 s d'intervalle sur les deux horloges."""
+    first = PositionsSnapshot(reading_id=uuid7(), at=NOW, monotonic=0.0, tickets=frozenset())
+    second = PositionsSnapshot(reading_id=uuid7(), at=NOW + timedelta(seconds=10), monotonic=10.0, tickets=frozenset())
+    return GoneProof(position_ticket=command.position_ticket or 0, first=first, second=second)
 
 
 def selling() -> ManagementCommand:
@@ -89,9 +97,12 @@ def test_a_stop_move_is_settled_by_reading_the_position(
     assert settlement.reason
 
 
-def test_a_position_that_is_gone_stops_blocking_but_proves_nothing() -> None:
-    # le stop a pu être déplacé puis touché : ni SENT ni FAILED n'est établi
-    settlement = settle_stop_move(moving_stop(), (position("4540.00", ticket=2),))
+def test_a_position_that_is_gone_stops_blocking_on_two_readings_but_proves_nothing() -> None:
+    # une seule lecture sans la position : elle peut être vide avant la synchronisation, l'entrée bloque encore
+    single = settle_stop_move(moving_stop(), (position("4540.00", ticket=2),))
+    assert (single.status, single.closes) == (S.UNKNOWN, False)
+    # deux lectures : le stop a pu être déplacé puis touché ; ni SENT ni FAILED n'est établi
+    settlement = settle_stop_move_gone(moving_stop(), gone(moving_stop()))
     assert (settlement.status, settlement.closes) == (S.UNKNOWN, True)
 
 
@@ -191,7 +202,7 @@ def opened(command: ManagementCommand) -> tuple[OutstandingBook, AuditTrail]:
 def test_a_closure_without_proof_is_audited_as_such() -> None:
     command = moving_stop()
     book, audit = opened(command)
-    settlement = settle_stop_move(command, ())
+    settlement = settle_stop_move_gone(command, gone(command))
     assert book.apply(command.command_id, settlement)
     assert not book.blocking
     category, action, subject, payload = audit.events[-1]
@@ -212,7 +223,8 @@ def test_a_tighter_stop_blocks_then_the_position_disappears() -> None:
     book, audit = opened(command)
     assert not book.apply(command.command_id, settle_stop_move(command, (position("4541.00"),)))
     assert book.blocking and audit.events[-1][1] == "order.reconciliation.open"
-    assert book.apply(command.command_id, settle_stop_move(command, ()))
+    assert not book.apply(command.command_id, settle_stop_move(command, ()))  # une lecture sans la position
+    assert book.apply(command.command_id, settle_stop_move_gone(command, gone(command)))
     assert not book.blocking and audit.events[-1][1] == "order.outcome.no_longer_blocking"
 
 
