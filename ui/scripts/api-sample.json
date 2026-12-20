@@ -671,5 +671,184 @@
       "observed_at": "2026-12-07T21:00:41Z",
       "age_seconds": 35959
     }
+  },
+  "simulation-chain": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "availability": "AVAILABLE",
+    "chains": [
+      {
+        "intent": {
+          "intent_id": "01890a5d-ac96-774b-bcce-b302099a8057",
+          "created_at": "2026-12-08T06:40:00Z",
+          "symbol": "EURUSD",
+          "side": "BUY",
+          "order_type": "MARKET",
+          "strategy_id": "breakout-h1",
+          "provenance": { "origin": "SIMULATED", "basis": "OWN" }
+        },
+        "risk": {
+          "decided_at": "2026-12-08T06:40:01Z",
+          "status": "APPROVED",
+          "volume_lots": "0.01",
+          "failed_rules": [],
+          "risk_amount": "1.00",
+          "margin_required": "3.31",
+          "ledger_equity_before": "100.00",
+          "provenance": { "origin": "SIMULATED", "basis": "INTENT" }
+        },
+        "compliance": {
+          "decided_at": "2026-12-08T06:40:02Z",
+          "status": "ALLOWED",
+          "not_before": null,
+          "failed_rules": [],
+          "provenance": { "origin": "SIMULATED", "basis": "INTENT" }
+        },
+        "command": {
+          "created_at": "2026-12-08T06:40:03Z",
+          "expires_at": "2026-12-08T06:45:03Z",
+          "signed": true,
+          "provenance": { "origin": "SIMULATED", "basis": "INTENT" }
+        },
+        "execution": {
+          "reported_at": "2026-12-08T06:40:04Z",
+          "status": "FILLED",
+          "broker_retcode": 10009,
+          "fill_price": "1.08412",
+          "filled_volume_lots": "0.01",
+          "slippage_points": 2,
+          "broker_ticket_present": true,
+          "provenance": { "origin": "SIMULATED", "basis": "OWN" }
+        }
+      },
+      {
+        "intent": {
+          "intent_id": "01890a5d-ac96-774b-bcce-b302099a8059",
+          "created_at": "2026-12-08T06:50:00Z",
+          "symbol": "EURUSD",
+          "side": "SELL",
+          "order_type": "MARKET",
+          "strategy_id": "breakout-h1",
+          "provenance": { "origin": "SIMULATED", "basis": "OWN" }
+        },
+        "risk": {
+          "decided_at": "2026-12-08T06:50:01Z",
+          "status": "REJECTED",
+          "volume_lots": null,
+          "failed_rules": [{ "rule_id": "max-open-risk" }],
+          "risk_amount": null,
+          "margin_required": null,
+          "ledger_equity_before": null,
+          "provenance": { "origin": "SIMULATED", "basis": "INTENT" }
+        },
+        "compliance": null,
+        "command": null,
+        "execution": null
+      }
+    ],
+    "positions": [
+      {
+        "trade_id": "01890a5d-ac96-774b-bcce-b302099a8058",
+        "symbol": "EURUSD",
+        "side": "BUY",
+        "status": "OPEN",
+        "opened_at": "2026-12-08T06:40:04Z",
+        "closed_at": null,
+        "volume_lots": "0.01",
+        "entry_price": "1.08412",
+        "exit_price": null,
+        "r_multiple": null,
+        "net_profit": null,
+        "provenance": { "origin": "SIMULATED", "basis": "OWN" }
+      }
+    ]
+  },
+  "exploratory-results": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "availability": "AVAILABLE",
+    "results": [
+      {
+        "result_id": "01890a5d-ac96-774b-bcce-b302099a8060",
+        "experiment_id": "01890a5d-ac96-774b-bcce-b302099a8061",
+        "completed_at": "2026-12-07T18:00:00Z",
+        "status": "COMPLETED",
+        "decision": "INCONCLUSIVE",
+        "n_observations": 42,
+        "n_unit": "TRADES",
+        "trade_count": 42,
+        "depth_trading_days": 120,
+        "data_origins": ["SIMULATED"],
+        "provenance": { "origin": "SIMULATED", "basis": "OWN" },
+        "admissibility": "NOT_ADMISSIBLE"
+      },
+      {
+        "result_id": "01890a5d-ac96-774b-bcce-b302099a8062",
+        "experiment_id": "01890a5d-ac96-774b-bcce-b302099a8063",
+        "completed_at": "2026-12-07T19:00:00Z",
+        "status": "ABORTED",
+        "decision": "INCONCLUSIVE",
+        "n_observations": 0,
+        "n_unit": "OBSERVATIONS",
+        "trade_count": null,
+        "depth_trading_days": null,
+        "data_origins": ["SIMULATED"],
+        "provenance": { "origin": "SIMULATED", "basis": "OWN" },
+        "admissibility": "NOT_ADMISSIBLE"
+      }
+    ],
+    "note": "Résultat exploratoire : ni mesure XM, ni preuve pour la porte statistique (ADR 0009)."
+  },
+  "incidents": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "blocks_availability": "AVAILABLE",
+    "blocks": [
+      {
+        "account_ref": "xm-demo-a",
+        "kind": "EVIDENCE_MISSING",
+        "posed_at": "2026-12-08T06:30:00Z",
+        "first_seq": 12,
+        "last_seq": 14,
+        "provenance": { "origin": "SIMULATED", "basis": "OWN" }
+      }
+    ],
+    "refusals_availability": "AVAILABLE",
+    "refusals": [
+      {
+        "decided_at": "2026-12-08T06:50:01Z",
+        "engine": "RISK",
+        "intent_id": "01890a5d-ac96-774b-bcce-b302099a8059",
+        "failed_rules": [{ "rule_id": "max-open-risk" }],
+        "provenance": { "origin": "SIMULATED", "basis": "INTENT" }
+      }
+    ],
+    "audit_availability": "AVAILABLE",
+    "audit": [
+      {
+        "seq": 7,
+        "occurred_at": "2026-12-08T06:55:00Z",
+        "actor": "control",
+        "category": "KILL_SWITCH",
+        "action": "kill_switch.checked",
+        "subject_id": null,
+        "provenance": { "origin": "UNKNOWN", "basis": "UNKNOWN" }
+      }
+    ]
   }
 }
