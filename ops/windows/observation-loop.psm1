@@ -20,6 +20,9 @@ Set-Variable -Name OBSERVATION_PASS_BOUND_SECONDS -Value 240 -Option Constant
 Set-Variable -Name OBSERVATION_LOOP_SCRIPT -Value 'observation-loop.ps1' -Option Constant
 Set-Variable -Name D12_MODULE -Value 'traderia.mt5.d12_launch' -Option Constant
 Set-Variable -Name D12_WRAPPER_SCRIPT -Value 'd12-launch.ps1' -Option Constant
+Set-Variable -Name HISTO_MODULE -Value 'traderia.mt5.histo_launch' -Option Constant
+Set-Variable -Name HISTO_WRAPPER_SCRIPT -Value 'histo-launch.ps1' -Option Constant
+Set-Variable -Name OBSERVATION_LAUNCH_SCRIPT -Value 'observation-launch.ps1' -Option Constant
 Set-Variable -Name OBSERVATION_NAME_PREFIX -Value 'obs-a-' -Option Constant
 Set-Variable -Name OBSERVATION_ARCHIVE_DIR -Value 'archives' -Option Constant
 Set-Variable -Name OBSERVATION_DIR_MAX_ENTRIES -Value 5000 -Option Constant
@@ -436,6 +439,9 @@ function Get-ProcessTableMotive([object[]]$Table, [string]$Racine, [int]$Soi, [b
         if ($null -ne $p.CommandLine -and ([string]$p.CommandLine).IndexOf($D12_MODULE, $ignorer) -ge 0) {
             return 'D12_EN_COURS'
         }
+        if ($null -ne $p.CommandLine -and ([string]$p.CommandLine).IndexOf($HISTO_MODULE, $ignorer) -ge 0) {
+            return 'HISTO_EN_COURS'
+        }
     }
     foreach ($p in $liste) {
         $nom = [string]$p.Name
@@ -451,6 +457,14 @@ function Get-ProcessTableMotive([object[]]$Table, [string]$Racine, [int]$Soi, [b
         if (-not $enfant -and ([string]$p.CommandLine).IndexOf($D12_WRAPPER_SCRIPT, $ignorer) -ge 0) {
             return 'D12_EN_COURS'
         }
+        if (-not $enfant -and ([string]$p.CommandLine).IndexOf($HISTO_WRAPPER_SCRIPT, $ignorer) -ge 0) {
+            return 'HISTO_EN_COURS'
+        }
+        # Une autre observation : lanceur seul (attente prudentielle, avant tout Python) ou seconde boucle.
+        $ligne = [string]$p.CommandLine
+        $observe = ($ligne.IndexOf($OBSERVATION_LAUNCH_SCRIPT, $ignorer) -ge 0 -or
+            $ligne.IndexOf($OBSERVATION_LOOP_SCRIPT, $ignorer) -ge 0)
+        if (-not $enfant -and $observe) { return 'OBSERVATION_EN_COURS' }
     }
     # Même règle que Get-ProjectPythonProcesses du lanceur (D4-bis).
     $prefixe = $Racine.TrimEnd('\') + '\'
