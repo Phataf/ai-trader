@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { compile } from "json-schema-to-typescript";
 
-export async function generate({ schemaDir, outFile, title, banner, regenerate, check }) {
+export async function generate({ schemaDir, outFile, title, banner, regenerate, check, printWidth = 120 }) {
   const defs = {};
   const roots = {};
   for (const file of readdirSync(schemaDir)
@@ -42,7 +42,7 @@ export async function generate({ schemaDir, outFile, title, banner, regenerate, 
     unreachableDefinitions: true,
     declareExternallyReferenced: true,
     format: true,
-    style: { semi: true, singleQuote: false, printWidth: 120 },
+    style: { semi: true, singleQuote: false, printWidth },
   });
 
   if (check) {
