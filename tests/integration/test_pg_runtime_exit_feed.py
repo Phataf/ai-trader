@@ -1,4 +1,4 @@
-"""Lectures des positions transmises au carnet des sorties, sur le journal PostgreSQL (PR-A2, ADR 0044).
+"""Lectures des positions transmises au carnet des sorties, sur le journal PostgreSQL (ADR 0044).
 
 Ce que la base doit prouver, et que le double en mémoire ne peut pas : une sortie décidée avant un redémarrage du
 processus reste due après la relecture du journal et la première lecture complète des positions, et ne se termine que

@@ -1,4 +1,4 @@
-"""Lectures des positions transmises au carnet des sorties (PR-A2, ADR 0044) : ``traderia.runtime.exits``.
+"""Lectures des positions transmises au carnet des sorties (ADR 0044) : ``traderia.runtime.exits``.
 
 ``ExitRecovery`` (jalon 1.7.3, S4/S5) sert déjà ``exits_due``, en échec fermé : ``None`` tant que le journal n'est pas
 relu ou que le compte n'a eu aucune lecture complète de ses positions. Il lui faut, de l'extérieur, chaque lecture
@@ -15,7 +15,7 @@ complète des positions du compte : c'est ``ExitPositionsFeed``. Règles :
   reste dans ``control.absence`` ; la racine n'en porte aucune.
 
 Le lecteur est supposé lié au compte qu'il annonce : l'identité (identifiant et serveur) est vérifiée par la liaison du
-connecteur, pas ici. La composition de PR-C devra prouver un lecteur par compte.
+connecteur, pas ici. La composition du point d'entrée devra prouver un lecteur par compte.
 """
 
 from __future__ import annotations
