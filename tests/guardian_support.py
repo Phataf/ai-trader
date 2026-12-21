@@ -6,11 +6,12 @@ reproduire, et ne connaît comme lui que les fichiers du protocole et le courtie
 
 from __future__ import annotations
 
+import hashlib
 import os
 from datetime import datetime, timedelta
 
 from tests.fake_broker_support import close
-from traderia.core.contracts import Heartbeat, LockFile
+from traderia.core.contracts import GuardianStatus, Heartbeat, LockFile
 from traderia.core.contracts.enums import KillSwitchLevel, Side
 from traderia.core.ports import BrokerOrderType, Clock
 from traderia.mt5.fake_broker import FakeBroker
@@ -98,6 +99,39 @@ class FileGuardian:
             self._hold(found)
         elif now - self._weaker_since >= REWRITE_AFTER:
             self._rewrite(held)
+
+    def publish_status(self) -> GuardianStatus:
+        """L'état que le gardien écrit chaque seconde (``mql5/README.md``, ligne « État ») : l'empreinte des octets de
+        la configuration qu'il lit (``None`` sans fichier lisible ; la règle « garder la dernière valide » n'est pas
+        jouée ici), le verrou qu'il tient, le compte et les positions vus du courtier. Écrit comme le gardien
+        (temporaire puis renommage), daté de son horloge. ``tick`` ne l'appelle pas : le banc qui s'en sert décide
+        quand il écrit."""
+        now = self._clock.now()
+        try:
+            applied: str | None = hashlib.sha256(self._files.config_path.read_bytes()).hexdigest()
+        except OSError:
+            applied = None
+        beat = self._read_beat()
+        account = self._broker.account_info()
+        positions = self._broker.positions()
+        status = GuardianStatus(
+            login=self._files.login,
+            written_at_server=now.strftime("%Y.%m.%d %H:%M:%S"),
+            ea_version="simulateur",
+            balance=account.balance,
+            equity=account.equity,
+            lock_state=self.held.level if self.held is not None else KillSwitchLevel.NONE,
+            heartbeat_age_seconds=0 if beat is None else max(0, int((now - beat.written_at_utc).total_seconds())),
+            positions_open=len(positions),
+            positions_without_stop=sum(1 for p in positions if p.stop_loss is None),
+            config_sha256=applied,
+        )
+        temporary = self._files.directory / "guardian-status.tmp"
+        temporary.write_bytes(status.model_dump_json().encode("utf-8"))
+        os.replace(temporary, self._files.status_path)
+        at = now.timestamp()
+        os.utime(self._files.status_path, (at, at))
+        return status
 
     def _rewrite(self, held: LockFile) -> None:
         """À l'identique : un verrou déjà levé reste reconnaissable, il est publié puis levé de nouveau."""

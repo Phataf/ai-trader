@@ -97,6 +97,12 @@ const modelsRoute = createRoute({
   component: lazyRouteComponent(() => import("@/screens/GovernanceScreens"), "ModelsScreen"),
 });
 
+const accountUnitsRoute = createRoute({
+  getParentRoute: parent,
+  path: "/accounts",
+  component: lazyRouteComponent(() => import("@/screens/AccountUnits"), "AccountUnitsScreen"),
+});
+
 const costsRoute = createRoute({
   getParentRoute: parent,
   path: "/costs",
@@ -151,6 +157,7 @@ const routeTree = rootRoute.addChildren([
   costsRoute,
   riskRoute,
   mandatesRoute,
+  accountUnitsRoute,
   auditRoute,
   systemRoute,
   settingsRoute,

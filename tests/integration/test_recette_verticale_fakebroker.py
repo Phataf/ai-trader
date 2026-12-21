@@ -27,6 +27,8 @@ Constats (manques notés, non corrigés ici ; aucune ligne de ``src`` n'est touc
 - C5 : une émission réussie n'est pas auditée, seuls les refus le sont ;
 - C6 : l'API ne lit ni commandes, ni ordres, ni positions : seule l'intégrité de l'audit se lit ;
 - C7 : aucun producteur du calendrier : il est donné par le test ;
+- gardien : aucun gardien réel. Chaque entrée passe par le vrai ``EntryGate``, sur les fichiers du gardien simulé du
+  banc, qui publie son état juste avant chaque lecture (limite écrite dans ``tests/control_path_support``) ;
 - C9, corrigé (ADR 0045) : une réponse perdue sur une exécution partielle se réconcilie en PARTIALLY_FILLED ; le
   reliquat étant clos chez le courtier (IOC), le résultat est final et la commande passe à PARTIALLY_FILLED ;
 - C10 : un ordre de recette a le volume minimal du symbole (règle T1) ; un partiel n'existe donc que si le pas du
@@ -248,7 +250,7 @@ class Recette(RecettePath):
             journal=self.journal,
             verify=verifier,
             prepare=prepare,
-            entry_doubts=lambda ref: (),
+            entry_doubts=self.entry_doubts,
             stop_move_unknown=self.outstanding.stop_move_unknown,
             stop_state=lambda ref: KillSwitchState(level=KillSwitchLevel.NONE, since=OPENED),
             clock=self.clock,

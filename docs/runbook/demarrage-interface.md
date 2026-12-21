@@ -256,6 +256,13 @@ Les deux formes ne se combinent pas : `report_path` ou `reports_dir`, jamais les
 La période affichée et le retard se calculent sur `period_minutes` de ce réglage, pas sur celle de la boucle : les deux
 se changent ensemble, sinon « en retard » est faux. Aucune clé ne lève la règle D11 ni n'autorise une relance.
 
+**Cadence initiale : 30 minutes des deux côtés.** La boucle démarre chaque passage à heure fixe, de début à
+début : un passage sain suit le précédent d'une période, et finit au plus 240 s après son début. Avec 30 minutes,
+le seuil « en retard » (2 × 30 min + 240 s = 3 840 s) laisse donc une période entière de marge. La boucle a encore
+60 minutes par défaut : tant que ce défaut n'est pas passé à 30, la lancer avec `-PeriodeMinutes 30`. Avec la
+boucle à 60 et ce réglage à 30, un silence sain atteint exactement le seuil, et l'écran afficherait « en retard »
+à tort.
+
 Sans la levée réglée côté boucle (option du lanceur décidée par le propriétaire, K1), le lanceur refuse un passage
 tant que l'API tourne, et la boucle s'arrête au premier refus : arrêter l'API avant la session et la relancer après.
 Aucune clé de ce réglage ne remplace cette levée.
@@ -269,11 +276,12 @@ Ce que le bloc affiche alors :
 - **« Observation interrompue : seul le propriétaire relance »** quand la dernière tentative n'est pas une observation
   prouvée, quelle qu'en soit la raison. L'écran ne relance rien et ne déduit aucune reprise d'un passage plus ancien ;
   la dernière observation prouvée reste affichée avec son âge.
-- **En retard** quand aucune observation prouvée n'est venue depuis deux périodes plus 180 s. La cause n'est pas
-  devinée : boucle arrêtée, poste en veille ou simple retard. Sans aucun passage : « Aucune observation », jamais zéro.
+- **En retard** quand aucune observation prouvée n'est venue depuis deux périodes plus 240 s, la borne d'un passage,
+  la même que celle de la boucle. La cause n'est pas devinée : boucle arrêtée, poste en veille ou simple retard. Sans
+  aucun passage : « Aucune observation », jamais zéro.
 - **Historique** des 20 passages les plus récents, chacun avec son statut : observé, refus prouvé du module, non lancé
-  (refus du lanceur), interrompu, preuve absente, refusé par le lecteur. **Compteurs** : passages trouvés, non lus
-  au-delà des 20, fichiers hors motif.
+  (refus du lanceur), interrompu, publication en cours, preuve absente, refusé par le lecteur. **Compteurs** :
+  passages trouvés, non lus au-delà des 20, fichiers hors motif.
 
 Règles de lecture et limites connues :
 
@@ -287,17 +295,56 @@ Règles de lecture et limites connues :
   écart font refuser le passage.
 - Les noms hors du motif exact, les liens symboliques, les sous-dossiers et les horodatages invalides sont comptés,
   jamais ouverts. La sortie d'erreur du lanceur (`.stderr.txt`) reste dans `en-cours` : ni lue, ni comptée.
-- **Fenêtre de rangement** : la boucle renomme le rapport, puis l'issue. Lu entre les deux, le passage le plus récent
-  apparaît « preuve absente » jusqu'à la lecture suivante, jamais « observé » à tort.
+- **Fenêtre de rangement** : la boucle renomme le rapport, puis l'issue ; l'issue est le marqueur de fin. Lu entre les
+  deux, un rapport seul apparaît « publication en cours » tant que son passage (l'heure de son nom) a au plus 240 s,
+  sans alerte d'interruption ; au-delà, c'est une anomalie, « preuve absente » avec le motif « issue absente » et
+  l'alerte. Jamais « observé » à tort. Une issue « terminé » sans rapport est refusée ; une issue lisible mais
+  hors format a son propre motif, « issue non conforme ». Pendant la publication, une ligne d'empreinte pas encore
+  écrite ne refuse rien, mais une empreinte différente refuse le passage ; un fichier d'empreintes configuré mais
+  absent ou illisible refuse tous les passages, celui en publication compris.
+- **Fichier d'empreintes fautif** : une faute de frappe dans ce fichier (ligne mal formée, nom en double, fichier
+  déplacé) refuse tous les passages. La dernière observation prouvée disparaît alors de l'écran et l'alerte
+  d'interruption s'allume. Marche à suivre : corriger le fichier d'empreintes, sans toucher au dossier des passages.
+  Ne jamais recalculer une empreinte à partir d'un fichier de passage pour faire disparaître un refus : une empreinte
+  différente se signale, elle ne se corrige pas. Seules la forme d'une ligne, un nom en double ou le chemin du fichier
+  se corrigent. Rien n'est perdu, puisque l'API ne lit que les fichiers et n'écrit rien. L'écran revient à la
+  lecture suivante, au plus tard au prochain rafraîchissement de la page.
 - Une exception du lanceur à son tout début n'écrit ni rapport ni issue : rien n'apparaît, et le bloc passe « en
   retard » au terme du délai.
 - **Risques résiduels** : un fichier peut être remplacé entre le listage du dossier et sa lecture, et un lien dur n'est
   pas distingué d'un fichier ordinaire. Les deux supposent un accès en écriture au dossier du propriétaire ; la liste
   fermée des clés du rapport refuse toujours un montant.
-- **Rotation** : ni l'API ni l'écran ne nettoient le dossier. Le propriétaire archive lui-même les anciens passages ;
-  au-delà des 20 plus récents, ils sont seulement comptés « non lus ».
+- **Rotation** : ni l'API ni l'écran ne nettoient le dossier. Le propriétaire range les anciens passages dans le
+  sous-dossier `archives` avec l'outil d'archivage ; ce sous-dossier est ignoré comme `en-cours`, ni lu ni compté.
+  Dès 3 000 entrées dans le dossier final (environ 31 jours à 30 minutes), hors ces deux sous-dossiers, l'écran
+  affiche « Archivage à prévoir » avec le nombre d'entrées, bien avant le refus à 5 000 (environ 52 jours). Au-delà des
+  20 plus récents, les passages sont seulement comptés « non lus ».
 
 Non essayé : aucune boucle n'a été lancée. Ce mode n'a été vérifié que sur des dossiers synthétiques (`SIMULATED`).
+
+## 7. Comptes et verrous (`/accounts`)
+
+L'écran « Comptes et verrous » (groupe Gouvernance) montre, en lecture seule, les unités de compte A, B, C, R, Labo
+et une ligne pour le compte réel. Il lit la route `GET /api/v1/account-units`, et `GET /api/v1/accounts` pour la
+déclaration. Rien n'est à régler : la liste vient du code, et elle ne change que par une modification relue.
+
+- **Ce que montre chaque unité** : son rôle, son entrée ou non dans la vue des performances (A, B et C seulement ; R
+  et Labo jamais), sa déclaration, son observation, son mandat, son budget consommé et les critères de qualification
+  Q1 à Q7.
+- **Déclaration** : « déclaré » si le compte figure, avec le même nom logique, dans la déclaration lue par `/accounts` ;
+  « non déclaré » s'il n'y figure pas, et aussi quand aucune déclaration n'est déployée ; « inconnue » si `/accounts`
+  ne répond pas ou si la déclaration n'a pas pu être lue. Jamais « non déclaré » sans lecture.
+- **Observation** : reprise de l'observation de A (section 6). Les autres unités sont « non déployée », faute de
+  boucle pour elles.
+- **Valeurs sans source** : le mandat est « inconnu », le budget consommé « non disponible », et chaque critère de
+  qualification « non évalué ». La qualification est affichée, pas appliquée par le contrôle.
+- **Compte réel** : toujours « Verrouillé ». Le verrou de code « s'applique » tant que le mode réel est fermé dans le
+  code ; les sept autres motifs sont « non évalué », jamais présentés comme levés. L'écran ne propose aucun moyen d'y
+  toucher.
+- **Ce que l'écran ne fait pas** : aucun champ, aucun formulaire, aucun bouton ; aucun numéro de compte, aucun
+  serveur, aucun montant ; aucun appel au terminal, aucune lecture du coffre ni du fichier de comptes par cette route.
+- **API arrêtée** : « API locale injoignable », et aucune unité affichée. En maquette, l'écran dit qu'il n'existe qu'en
+  mode opérationnel, sans aucune unité fictive.
 
 ## Ce qui s'affiche quand un élément manque
 

@@ -56,6 +56,10 @@ ALLOWED: dict[str, str] = {
         "(StrategyDataError), provenance elle-même ; objets en mémoire, jamais écrits (revue de coordination du "
         "2026-12-17)"
     ),
+    "unit/test_lab_histo_xm_import.py": (
+        "import HISTO-XM : un manifeste XM_DEMO aux étiquettes sim-… (compte ou source de prix) est refusé, "
+        "provenance elle-même ; fichiers fictifs, rien n'est enregistré (revue de coordination du 2026-12-20)"
+    ),
     "unit/test_api_observation_report.py": (
         "lecteur du rapport D11 : la provenance XM_DEMO d'un rapport réel est admise ; le rapport du test est fictif "
         "et n'est jamais présenté comme une mesure (RACCORD-A, revue de coordination du 2026-12-20)"
@@ -63,6 +67,14 @@ ALLOWED: dict[str, str] = {
     "unit/test_lab_gate2.py": (
         "porte 2 : le critère de source admet un résultat XM_DEMO et le rapport le dit en tête ; provenance elle-même, "
         "objets en mémoire, jamais écrits (revue de coordination du 2026-12-20)"
+    ),
+    "unit/test_mt5_d12_origin.py": (
+        "rapport D12 : XM_DEMO pour le seul paquet officiel, SIMULATED sinon (D12-1) ; le rapport du test est "
+        "fictif et n'est jamais présenté comme une mesure"
+    ),
+    "unit/test_ops_observation_loop_origin.py": (
+        "point d'entrée de la boucle d'observation : seul littéral de provenance passé, comparé à la valeur du "
+        "contrat ; le banc attend SIMULATED (corrections avant lancement, point e)"
     ),
 }
 
