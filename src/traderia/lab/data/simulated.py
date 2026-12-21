@@ -12,7 +12,8 @@ import math
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Final
+from typing import Final, Literal
+from zoneinfo import ZoneInfo
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
@@ -40,9 +41,11 @@ _YEAR_SECONDS: Final = 365.25 * 86400
 _WEEK_SECONDS: Final = 7 * 86400
 _FRIDAY_CLOSE: Final = 4 * 86400 + 21 * 3600  # vendredi 21 h UTC, en secondes depuis lundi 0 h
 _SUNDAY_OPEN: Final = 6 * 86400 + 21 * 3600  # dimanche 21 h UTC
+_NEW_YORK: Final = ZoneInfo("America/New_York")
+_NEW_YORK_CLOSE_HOUR: Final = 17  # bascule de 17 h à New York : minuit du serveur, à New York + 7
 # Champs ajoutés en 1.1.0 : laissés à leur défaut, ils n'entrent pas dans ``GeneratorSpec.parameters``, qui reste
 # alors celui de 1.0.0, clé pour clé. La liste s'agrandit avec chaque champ ajouté, jamais avant lui.
-_ADDED_IN_1_1_0: Final = ("spread_model",)
+_ADDED_IN_1_1_0: Final = ("spread_model", "session")
 
 
 def simulated_price_source(seed: int) -> str:
@@ -102,6 +105,7 @@ class SimulationParameters(BaseModel):
     regimes: tuple[VolatilityRegime, ...] = Field(min_length=1)
     weekend_closure: bool = True
     spread_model: SpreadModel | None = None
+    session: Literal["utc_21", "new_york_17"] = "utc_21"
 
     @field_validator("start")
     @classmethod
@@ -138,6 +142,17 @@ def _spreads(params: SimulationParameters, *, seed: int, count: int) -> list[int
     return spreads
 
 
+def _new_york_closed(moment: int) -> bool:
+    """Semaine fermée du vendredi 17 h au dimanche 17 h, heure de New York (été et hiver par zoneinfo)."""
+    local = datetime.fromtimestamp(moment, tz=_NEW_YORK)
+    weekday = local.weekday()
+    return (
+        weekday == 5  # samedi
+        or (weekday == 4 and local.hour >= _NEW_YORK_CLOSE_HOUR)
+        or (weekday == 6 and local.hour < _NEW_YORK_CLOSE_HOUR)
+    )
+
+
 def _open_times(params: SimulationParameters) -> list[datetime]:
     step = int(TIMEFRAMES[params.timeframe].total_seconds())
     moment = int(params.start.timestamp())
@@ -145,8 +160,13 @@ def _open_times(params: SimulationParameters) -> list[datetime]:
         raise LabDataError("début non aligné sur l'unité de temps")
     times: list[datetime] = []
     while len(times) < params.bars:
-        in_week = (moment - 4 * 86400) % _WEEK_SECONDS  # 1970-01-05 était un lundi
-        closed = params.weekend_closure and _FRIDAY_CLOSE <= in_week < _SUNDAY_OPEN
+        if not params.weekend_closure:
+            closed = False
+        elif params.session == "new_york_17":
+            closed = _new_york_closed(moment)
+        else:  # utc_21, la fermeture de 1.0.0
+            in_week = (moment - 4 * 86400) % _WEEK_SECONDS  # 1970-01-05 était un lundi
+            closed = _FRIDAY_CLOSE <= in_week < _SUNDAY_OPEN
         if not closed:
             times.append(datetime.fromtimestamp(moment, tz=UTC))
         moment += step
