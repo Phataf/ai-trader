@@ -62,6 +62,9 @@ const ROUTES = [
   { path: "/system", name: "13-systeme", title: "Services et intégrité" },
   { path: "/settings", name: "14-preferences", title: "Préférences" },
   { path: "/design-system", name: "15-design-system", title: "Système de composants" },
+  { path: "/simulation", name: "16-simulation", title: "Simulation" },
+  { path: "/lab/results", name: "17-resultats-exploratoires", title: "Résultats exploratoires" },
+  { path: "/incidents", name: "18-incidents", title: "Incidents" },
 ];
 const DESKTOP = { width: 1440, height: 1000, mobile: false, scale: 1 };
 const PHONE = { width: 375, height: 812, mobile: true, scale: 2 };
