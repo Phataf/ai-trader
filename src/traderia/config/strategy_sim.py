@@ -11,39 +11,39 @@ from typing import Annotated, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from traderia.core.contracts.market import Timeframe
 from traderia.storage.db.settings import DatabaseSettings
 
 from .loading import load_yaml_model
+from .simulation_market import SIMULATION_MARKET_FILE, SimulationMarket, load_simulation_market
 
 DEFAULT_STRATEGY_SIM_PATH: Final = Path("config/ops/strategy-sim.yaml")
 
 
-class SimulatedInstrument(BaseModel):
-    """Instrument du jeu simulé ; ``point`` convertit en prix le spread des barres."""
+class _StrategyFile(BaseModel):
+    """Ce que dit ``strategy-sim.yaml`` ; le marché vient de son propre fichier, jamais d'ici."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    symbol: Annotated[str, Field(pattern=r"^[A-Za-z0-9._#\-]+$", max_length=32)]
-    point: Annotated[str, Field(pattern=r"^0\.\d{0,8}[1-9]$|^1$")]
-
-
-class StrategySimConfig(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     database: DatabaseSettings
-    account_ref: Annotated[str, Field(pattern=r"^sim-[a-z0-9][a-z0-9\-]{1,40}$")]
     strategy_id: Literal["trend-breakout", "mean-reversion"]
     strategy_version: Annotated[str, Field(pattern=r"^\d+\.\d+\.\d+$")]
     strategy_parameters: dict[str, JsonValue]
-    instruments: Annotated[tuple[SimulatedInstrument, ...], Field(min_length=1)]
-    datasets: Annotated[dict[Timeframe, Path], Field(min_length=1)]
-    """Dossier du jeu ``SIMULATED`` de chaque unité de temps."""
     poll_seconds: Annotated[int, Field(ge=1, le=60)]
 
 
+class StrategySimConfig(_StrategyFile):
+    market: SimulationMarket
+
+    @property
+    def account_ref(self) -> str:
+        return self.market.account_ref
+
+
 def load_strategy_sim_config(path: Path = DEFAULT_STRATEGY_SIM_PATH) -> StrategySimConfig:
-    return load_yaml_model(path, StrategySimConfig)
+    """Lit aussi ``simulation-market.yaml``, dans le même dossier."""
+    strategy = load_yaml_model(path, _StrategyFile)
+    market = load_simulation_market(path.with_name(SIMULATION_MARKET_FILE))
+    return StrategySimConfig(**{name: getattr(strategy, name) for name in _StrategyFile.model_fields}, market=market)
 
 
-__all__ = ["DEFAULT_STRATEGY_SIM_PATH", "SimulatedInstrument", "StrategySimConfig", "load_strategy_sim_config"]
+__all__ = ["DEFAULT_STRATEGY_SIM_PATH", "StrategySimConfig", "load_strategy_sim_config"]

@@ -4,8 +4,9 @@ L'horloge reste réelle partout ; seules les dates du jeu sont décalées, d'un 
 tous les processus. Le jour de la semaine et l'heure UTC sont donc gardés. L'heure du serveur ne l'est pas les semaines
 où New York n'a pas changé d'heure aux mêmes dates les deux années : une heure d'écart, limite écrite et non corrigée.
 
-Le jeu et son descripteur ne changent pas, la provenance non plus. Une barre n'est rendue qu'une fois close à l'heure
-réelle.
+Le jeu et son descripteur ne changent pas, la provenance non plus. Une barre n'est rendue qu'une fois close à
+``until``. Ni ce module ni ``DatasetBars`` ne comparent ``until`` à l'horloge : l'appelant passe l'heure réelle, jamais
+un instant futur.
 """
 
 from __future__ import annotations

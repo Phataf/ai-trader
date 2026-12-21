@@ -4,16 +4,15 @@ from __future__ import annotations
 
 import sys
 import time
-from collections.abc import Callable, Mapping
-from decimal import Decimal
+from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
 from sqlalchemy import Engine
 
+from traderia.config.simulation_market import SimulationMarket
 from traderia.config.strategy_sim import DEFAULT_STRATEGY_SIM_PATH, StrategySimConfig, load_strategy_sim_config
 from traderia.core.contracts import DataOrigin, TradingMode
-from traderia.core.contracts.market import Timeframe
 from traderia.core.ports import BarSource, Clock, SystemClock
 from traderia.observability.logging import configure_logging, get_logger
 from traderia.storage.dataset_bars import DatasetBars
@@ -21,6 +20,7 @@ from traderia.storage.db.intents import PgIntentPublisher
 from traderia.storage.db.records import ContractStore
 from traderia.storage.db.settings import DatabaseSettings
 from traderia.storage.db.simulation import open_simulation_engine
+from traderia.storage.shifted_bars import ShiftedBars
 from traderia.strategies import STRATEGIES, IntentContext, build_strategy
 from traderia.strategies.producer import IntentProducer
 
@@ -32,8 +32,9 @@ def _engine(settings: DatabaseSettings, role: str) -> Engine:
     return open_simulation_engine(settings, role)
 
 
-def _bars(directories: Mapping[Timeframe, Path], clock: Clock) -> BarSource:
-    return DatasetBars(directories, clock)
+def open_market_bars(market: SimulationMarket, clock: Clock) -> BarSource:
+    """Barres du jeu commun, à l'empreinte exigée, rejouées à l'heure réelle."""
+    return ShiftedBars(DatasetBars(market.directories, clock, content=market.content), market.shift_weeks)
 
 
 def open_producer(
@@ -41,11 +42,11 @@ def open_producer(
     clock: Clock,
     *,
     open_engine: Callable[[DatabaseSettings, str], Engine] = _engine,
-    open_bars: Callable[[Mapping[Timeframe, Path], Clock], BarSource] = _bars,
+    open_bars: Callable[[SimulationMarket, Clock], BarSource] = open_market_bars,
 ) -> IntentProducer:
     """Le livre prudent reprend les intentions encore valables déjà publiées, relues dans la base."""
     engine = open_engine(config.database, ROLE)
-    source = open_bars(config.datasets, clock)
+    source = open_bars(config.market, clock)
     now = clock.now()
     spec = STRATEGIES[config.strategy_id].definition.specification(
         version=config.strategy_version, created_at=now, created_by="DEVELOPER", parameters=config.strategy_parameters
@@ -56,8 +57,8 @@ def open_producer(
         source,
         PgIntentPublisher(engine, clock),
         clock,
-        symbols=[item.symbol for item in config.instruments],
-        points={item.symbol: Decimal(item.point) for item in config.instruments},
+        symbols=list(config.market.points),
+        points=config.market.points,
         published=ContractStore(engine).intent_history(config.account_ref, since=now, now=now).intents,
     )
 
@@ -87,4 +88,4 @@ def main() -> None:
     run(producer, config.poll_seconds)
 
 
-__all__ = ["main", "open_producer", "run"]
+__all__ = ["main", "open_market_bars", "open_producer", "run"]
