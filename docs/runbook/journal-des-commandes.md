@@ -118,6 +118,19 @@ seules protections du compte. Le service devra recommencer avec un délai et une
 - Chaque lecture d'un compte relit toute l'histoire de ses commandes et la vérifie. Le coût croît avec leur nombre et
   n'est pas mesuré.
 - La descente de la migration est refusée dès qu'une ligne existe.
+- **Une issue impossible à prouver bloque les entrées du compte sans fin.** La commande reste `UNKNOWN` au journal, et
+  la base refuse alors toute entrée du compte (`JOURNAL_UNCERTAIN`). Deux cas :
+  - un déplacement de stop ou une fermeture, totale ou partielle, dont la position a disparu avant que l'issue soit
+    prouvée. Cela peut arriver en usage normal, par exemple si le stop est touché pendant l'envoi d'une fermeture, et
+    pas seulement après une coupure ;
+  - un ordre d'entrée dont le courtier ne montre aucune trace sûre : cette absence ne prouve pas qu'il n'est pas
+    parti.
+
+  Une décision du propriétaire lève le blocage du registre des issues inconnues, pas celui de la base. Les sorties ne
+  sont pas retenues. Pour une entrée, c'est la règle de l'ADR 0048. Pour un déplacement de stop, c'est plus strict que
+  le tableau de cette ADR (§ 2) ; assouplir ce premier cas demanderait une décision du propriétaire et une migration à
+  part.
+  Ne jamais écrire `FAILED` pour lever ce blocage : ce serait faux.
 - Une sortie qui part au même instant qu'une entrée, pas encore validée, n'est pas vue par elle : les deux peuvent
   partir.
 - **Horloge reculée** : si l'horloge du poste repasse sous l'échéance d'une entrée avant que `EXPIRED` soit écrit, cette
