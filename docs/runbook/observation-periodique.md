@@ -158,12 +158,16 @@ lecture.
 Verrou des lectures MT5 : le processus Python du lanceur (`traderia.mt5.observation_launch`) prend le verrou exclusif
 nommé `Local\TraderIA-MT5-Read` juste après l'analyse de ses arguments, avant la configuration, la table des processus
 et le paquet ; il le rend en dernier, après `shutdown`, dans tous les cas. La lecture D12 prend le même verrou, et
-HISTO-XM le prendra. Deux démarrages à la même seconde ne lisent donc jamais ensemble. Le second rend un rapport
-« refus », palier `null`, avec le motif `READ_LOCK_HELD` (verrou tenu) ou `READ_LOCK_UNAVAILABLE` (verrou inutilisable :
-session 0, nom pris par un autre objet, hors Windows) ; il sort en code 1 sans rien lire, et la boucle classe ce
-passage `PASSAGE_NON_PROUVE` et s'arrête. Un détenteur mort laisse le verrou libre ; repris abandonné, il donne une
-ligne WARNING `read_lock_abandoned`, qui ne constate rien sur le détenteur. Le rattachement de la passerelle d'ordres à
-un terminal est une autre question, traitée avec PR-C ; ce verrou ne la règle pas.
+HISTO-XM le prendra. Dans une même session Windows, deux démarrages à la même seconde ne lisent donc jamais ensemble.
+Portée : le verrou est limité à une session Windows (espace `Local\`). Deux sessions distinctes (autre utilisateur,
+bureau à distance) ne sont pas exclues, et rien ne le détecte : ne lancez les lectures MT5 que depuis une seule session.
+
+Un démarrage refusé par le verrou rend un rapport « refus », palier `null`, avec le motif `READ_LOCK_HELD` (verrou tenu)
+ou `READ_LOCK_UNAVAILABLE` (verrou inutilisable : session 0, nom pris par un autre objet, hors Windows) ; il sort en
+code 1 sans rien lire, et la boucle classe ce passage `PASSAGE_NON_PROUVE` et s'arrête. Un détenteur mort laisse le
+verrou libre ; repris abandonné, il donne une ligne WARNING `read_lock_abandoned`, qui ne constate rien sur le
+détenteur. Le rattachement de la passerelle d'ordres à un terminal est une autre question, traitée avec la composition
+du service de contrôle ; ce verrou ne la règle pas.
 
 Encodage : le lanceur et la boucle sont enregistrés en UTF-8 avec BOM et CRLF. Un lanceur sans BOM serait lu en ANSI
 par PowerShell 5.1 et écrirait une issue abîmée (« terminÃ© ») : la boucle la refuse (`ISSUE_ILLISIBLE`). C'est aussi

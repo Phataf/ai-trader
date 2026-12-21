@@ -1,11 +1,13 @@
-"""Verrou exclusif nommé des lectures MT5 (conception v1.1) : une seule lecture du terminal à la fois sur le poste.
+"""Verrou exclusif nommé des lectures MT5 (conception v1.1) : une seule lecture à la fois par session Windows.
 
 Le processus Python qui parle au terminal le prend, et lui seul : le lanceur d'observation, la lecture D12, puis
 HISTO-XM. La boucle d'observation est couverte par son lanceur. Il est pris avant tout geste sur le terminal ou le
 disque (seule l'analyse des arguments le précède) et rendu en dernier, après la fermeture, dans tous les cas.
 
-- Nom : ``READ_LOCK_NAME``, un seul pour le poste, dans l'espace de la session (``Local\\``). Aucun paramètre ni
-  variable d'environnement ne le change ; seuls les tests le remplacent, par un nom propre.
+- Nom : ``READ_LOCK_NAME``, un seul par session Windows, dans l'espace de la session (``Local\\``). Aucun paramètre
+  ni variable d'environnement ne le change ; seuls les tests le remplacent, par un nom propre.
+- Portée : une session Windows. Deux sessions distinctes (autre utilisateur, bureau à distance) ont chacune leur espace
+  ``Local\\`` : le verrou n'exclut pas une lecture dans l'une pendant une lecture dans l'autre, et rien ne le détecte.
 - Primitive : ``CreateMutexW`` sans attributs de sécurité (poignée non héritée) ni propriétaire initial, puis
   ``WaitForSingleObject(h, 0)``. Libre : pris. Abandonné : pris, avec une ligne WARNING ``read_lock_abandoned``,
   qui ne constate rien sur le détenteur (un détenteur mort dont l'objet survit par une autre poignée ; si l'objet a
@@ -17,8 +19,8 @@ disque (seule l'analyse des arguments le précède) et rendu en dernier, après 
 - H-LOCK-SESSION (``docs/runbook/xm-facts.md``) : les lectures tournent dans une session interactive ; un service
   (session 0) ne partagerait pas le nom ``Local\\`` avec la session du propriétaire, d'où le refus.
 
-Le rattachement de la passerelle d'ordres à un terminal est une autre question, traitée avec PR-C ; ce verrou ne la
-règle pas.
+Le rattachement de la passerelle d'ordres à un terminal est une autre question, traitée avec la composition du service
+de contrôle ; ce verrou ne la règle pas.
 """
 
 from __future__ import annotations
