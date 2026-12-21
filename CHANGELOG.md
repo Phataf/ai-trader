@@ -1,5 +1,14 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-21, fichiers compagnons d'un jeu de données (ADR 0053, option B)
+
+- Contrat `DatasetDescriptor` en version 2 : champ `companion_files`, facultatif, écrit même vide, sous la seule racine
+  `server_times/`. Il entre dans `content_sha256` (`dataset_content_digest(files, companions=())`, lignes préfixées
+  `companion:`) et reste hors de `row_count` ; sans compagnon, l'empreinte est celle d'avant. `catalog.verify` contrôle
+  `server_times/`. L'importateur HISTO-XM y inscrit le fichier des heures brutes et n'en copie plus l'empreinte dans
+  les notes. Un jeu importé avant ce changement n'est plus ouvert et se réimporte. Schéma exporté, contrats de
+  l'interface régénérés. Aucune migration.
+
 ## [Non publié] — 2026-12-20, continuité à `bc43a23`
 
 - Documentation : état au 20/12 (`main` = `bc43a23`, n°137 à n°143 fusionnées) ; première lecture XM réussie (D11,

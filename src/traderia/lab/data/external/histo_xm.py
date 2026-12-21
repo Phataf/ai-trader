@@ -18,9 +18,9 @@ bloquante, sur le modèle de ``import_mt5_csv`` :
 5. **lecture et contrôle qualité** : ``read_mt5_bars_csv`` (horodatages du serveur convertis par la convention
    déclarée), puis ``check_bars`` ; aucune barre n'est retirée, une barre de fermeture est signalée ;
 6. **heures brutes** : chaque barre gardée garde l'heure du serveur, texte lu tel quel, à côté de son heure UTC, dans
-   le fichier compagnon ``server_times/<symbole>_<unité>.parquet`` de la version, hors de ``data/`` : il n'entre pas
-   dans ``row_count`` (contrat), ni donc dans ``content_sha256`` ; son empreinte et sa taille sont écrites dans les
-   notes, jusqu'à l'ADR des fichiers compagnons ;
+   le fichier compagnon ``server_times/<symbole>_<unité>.parquet`` de la version, hors de ``data/`` : il est inscrit
+   dans ``companion_files`` (ADR 0053), entre dans ``content_sha256`` et est contrôlé par ``catalog.verify``, mais
+   jamais dans ``row_count`` ; les notes ne gardent que le chemin, sans empreinte ;
 7. **instantané** et 8. **enregistrement**, comme ``import_mt5_csv``.
 """
 
@@ -41,6 +41,7 @@ from traderia.core.contracts import Bar, DataOrigin
 from traderia.core.contracts.lab import (
     DataQualityReport,
     DatasetDescriptor,
+    DatasetFile,
     DatasetLicence,
     GeneratorSpec,
     dataset_content_digest,
@@ -267,8 +268,9 @@ def _raw_server_times(path: Path, time_basis: TimeBasis) -> dict[datetime, str]:
     return raw
 
 
-def _write_server_times(target: Path, kept: list[Bar], raw: Mapping[datetime, str]) -> str:
-    """Écrit le fichier compagnon et rend la phrase des notes (chemin, empreinte, taille)."""
+def _write_server_times(target: Path, kept: list[Bar], raw: Mapping[datetime, str]) -> tuple[DatasetFile, str]:
+    """Écrit le fichier compagnon ; rend sa description (chemin relatif à la version, empreinte, lignes, taille) et la
+    phrase des notes, qui nomme le chemin sans l'empreinte : celle-ci vit dans ``companion_files`` (ADR 0053)."""
     missing = [bar.open_time_utc for bar in kept if bar.open_time_utc not in raw]
     if missing:
         raise LabDataError(f"heure brute du serveur introuvable pour {missing[0].isoformat()}")
@@ -278,9 +280,9 @@ def _write_server_times(target: Path, kept: list[Bar], raw: Mapping[datetime, st
     pq.write_table(pa.Table.from_pylist(rows, schema=SERVER_TIMES_SCHEMA), temporary, compression="zstd")
     os.replace(temporary, target)
     described = describe_file(target, target.parent.parent)
-    return (
-        f"Heures brutes du serveur gardées à côté de l'heure UTC, hors de l'empreinte du contenu : {described.path} : "
-        f"sha256 {described.sha256}, {described.size_bytes} octets."
+    return described, (
+        f"Heures brutes du serveur gardées à côté de l'heure UTC, dans le fichier compagnon {described.path}, couvert "
+        "par l'empreinte du contenu."
     )
 
 
@@ -377,7 +379,7 @@ def import_histo_xm(
         )
     )
     try:
-        raw_note = _write_server_times(
+        companion, raw_note = _write_server_times(
             catalog.version_dir(dataset_id, version) / SERVER_TIMES_DIR / f"{symbol}_{timeframe}.parquet",
             kept,
             _raw_server_times(data_path, time_basis),
@@ -406,8 +408,9 @@ def import_histo_xm(
             generator=_generator(origin, manifest, manifest_sha256),
             files=files,
             source_files=raw_files,
+            companion_files=(companion,),
             row_count=sum(f.rows for f in files),
-            content_sha256=dataset_content_digest(files),
+            content_sha256=dataset_content_digest(files, (companion,)),
             notes=full_notes,
         )
         report = DataQualityReport(
