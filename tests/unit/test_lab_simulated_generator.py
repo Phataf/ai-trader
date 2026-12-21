@@ -18,6 +18,7 @@ from pydantic import ValidationError
 from traderia.core.contracts.lab import GeneratorSpec
 from traderia.core.ports import FixedClock
 from traderia.lab.data import DatasetCatalog
+from traderia.lab.data.catalog import LabDataError
 from traderia.lab.data.simulated import (
     _ADDED_IN_1_1_0,
     SimulationParameters,
@@ -453,3 +454,45 @@ def test_the_new_york_session_is_refused_above_h1() -> None:
         SimulationParameters.model_validate({**params.model_dump(), "timeframe": "D1", "session": "new_york_17"})
     daily = SimulationParameters.model_validate({**params.model_dump(), "timeframe": "D1"})
     assert daily.session == "utc_21"
+
+
+# --- C4 : un trou doit couvrir des barres générées -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "gap",
+    [
+        pytest.param(
+            {"start": datetime(2025, 6, 2, 10, tzinfo=UTC), "end": datetime(2025, 6, 2, 12, tzinfo=UTC)},
+            id="after-the-last-bar",
+        ),
+        pytest.param(
+            {"start": datetime(2024, 12, 20, 10, tzinfo=UTC), "end": datetime(2024, 12, 20, 12, tzinfo=UTC)},
+            id="before-the-first-bar",
+        ),
+        pytest.param(
+            {"start": datetime(2025, 1, 11, 10, tzinfo=UTC), "end": datetime(2025, 1, 11, 12, tzinfo=UTC)},
+            id="inside-the-weekend-closure",
+        ),
+    ],
+)
+def test_a_gap_covering_no_generated_bar_is_refused(gap: dict[str, datetime]) -> None:
+    """Sinon la fiche décrirait un trou qui n'existe pas dans les données : refus typé, avant le retrait."""
+    params, seed, _, _ = REFERENCE_CASES["m15-calm-and-trend"]
+    with pytest.raises(LabDataError, match="trou sans barre"):
+        generate_bars(with_gaps(params, gap), seed=seed)
+
+
+def test_a_gap_across_the_weekend_closure_counts_only_its_generated_bars() -> None:
+    """Du vendredi 20 h au dimanche 22 h UTC : quatre barres avant la fermeture, quatre après la réouverture."""
+    params, seed, count, _ = REFERENCE_CASES["m15-calm-and-trend"]
+    across = {"start": datetime(2025, 1, 10, 20, tzinfo=UTC), "end": datetime(2025, 1, 12, 22, tzinfo=UTC)}
+    assert len(generate_bars(with_gaps(params, across), seed=seed)) == count - 8
+
+
+def test_gaps_removing_every_bar_are_refused() -> None:
+    """Sinon l'écriture du jeu échouerait plus loin sur une ``IndexError`` non typée."""
+    params, seed, _, _ = REFERENCE_CASES["m15-calm-and-trend"]
+    everything = {"start": datetime(2025, 1, 1, tzinfo=UTC), "end": datetime(2026, 1, 1, tzinfo=UTC)}
+    with pytest.raises(LabDataError, match="aucune barre ne reste"):
+        generate_bars(with_gaps(params, everything), seed=seed)
