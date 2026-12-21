@@ -10,7 +10,7 @@ est celui de ``main`` : une catégorie sans réserve reste bloquée, sorties com
 from __future__ import annotations
 
 import inspect
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -81,7 +81,20 @@ def connected(path: Path) -> tuple[Mt5Broker, FakeTime]:
     return adapter, time
 
 
-def dispatcher(path: Path, adapter: Mt5Broker, *, scoped: bool = True) -> Dispatcher:
+def entry_doubts_never_read(account_ref: str) -> tuple[str, ...]:
+    """Une sortie ne lit jamais le contrôle d'entrée (``Dispatcher._hindrance``). ``pytest.fail`` ne dérive pas
+    d'``Exception`` : il traverse le ``except Exception`` du répartiteur et fait échouer le test. Une entrée envoyée
+    par ce répartiteur passe le contrôle d'entrée du banc (``entries=path.entry_doubts``)."""
+    pytest.fail(f"contrôle d'entrée lu pour une sortie ({account_ref})")
+
+
+def dispatcher(
+    path: Path,
+    adapter: Mt5Broker,
+    *,
+    scoped: bool = True,
+    entries: Callable[[str], tuple[str, ...]] = entry_doubts_never_read,
+) -> Dispatcher:
     """Comme celui de ``tests/control_path_support.py``, avec la position relue passée à l'envoi, et ``exit_reads``."""
     verifier = CommandVerifier(
         keyring=RING, expected=path.config, account_info=adapter.account_info, terminal_info=adapter.terminal_info
@@ -98,7 +111,7 @@ def dispatcher(path: Path, adapter: Mt5Broker, *, scoped: bool = True) -> Dispat
         journal=path.journal,
         verify=verifier,
         prepare=prepare,
-        entry_doubts=lambda ref: (),
+        entry_doubts=entries,
         stop_move_unknown=lambda ticket: False,
         stop_state=lambda ref: KillSwitchState(level=KillSwitchLevel.NONE, since=OPENED),
         clock=path.clock,
@@ -303,7 +316,7 @@ def test_a_dispatched_entry_takes_nothing_from_the_reserve() -> None:
     entry = path.sign(wanted, judged)
     adapter, _ = connected(path)
     spy = Spy(adapter._limiter)
-    assert dispatcher(path, adapter).dispatch(entry) is CommandStatus.FILLED
+    assert dispatcher(path, adapter, entries=path.entry_doubts).dispatch(entry) is CommandStatus.FILLED
     assert spy.taken and {exit_ for _, exit_ in spy.taken} == {False}
 
 

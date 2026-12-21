@@ -6,6 +6,7 @@ import {
   FlaskConical,
   GitCompareArrows,
   LayoutDashboard,
+  LockKeyhole,
   type LucideIcon,
   MessagesSquare,
   Newspaper,
@@ -106,6 +107,13 @@ export const NAV: NavItem[] = [
     icon: FileSignature,
     group: "governance",
     keywords: "mandats autorisations brouillons signature",
+  },
+  {
+    key: "accountUnits",
+    path: "/accounts",
+    icon: LockKeyhole,
+    group: "governance",
+    keywords: "comptes démo réel verrou motifs qualification a b c r labo",
   },
   {
     key: "costs",
