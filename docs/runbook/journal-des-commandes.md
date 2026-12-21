@@ -1,0 +1,86 @@
+# Journal durable des commandes (jalon 1.7.3)
+
+Ce que le journal des commandes garde, qui l'écrit, ce qu'il refuse et ce que disent ses alertes. Code :
+`traderia.storage.db.command_journal` (journal du connecteur et lecture des états),
+`traderia.runtime.command_journal` (faits rendus au contrôle), migration `0018_command_journal.py`, réglages
+`config/storage/command_journal.yaml`.
+
+**État.** La migration 0018 n'est appliquée à **aucune** base persistante. Elle n'est exécutée que sur les bases
+jetables de la CI (`tests/integration/test_pg_command_journal.py` et `test_pg_command_journal_reads.py`). Rien ne
+branche encore ce journal sur la passerelle, ni ses lectures sur le service de contrôle.
+
+## Ce que le journal garde
+
+Chaque changement d'état d'une commande (`PENDING`, `SENDING`, `FILLED`, `UNKNOWN`…) s'écrit **avant** l'action qu'il
+annonce. Une commande passe `SENDING` avant tout envoi : si cette écriture n'est pas confirmée, rien ne part.
+
+- `tia.command_transitions` : une ligne par changement d'état, numérotée depuis 1 pour chaque commande, en ajout seul.
+- `tia.command_journal_heads` : le dernier numéro de chaque commande. Sans lui, une suite dont la fin a disparu
+  paraîtrait entière, et une commande partie pourrait se lire `PENDING`.
+- `tia.command_states` : vue du dernier état de chaque commande. L'état est absent si la tête et les lignes se
+  contredisent.
+
+## Qui écrit, qui lit
+
+- **Écriture** : uniquement par `tia.move_command`, ouverte à `tia_exec` seul, sous le bail du compte. Aucun rôle n'a de
+  droit direct sur les tables.
+- **Lecture** : les deux tables pour `tia_exec`, `tia_control` et `tia_ops` ; la vue pour `tia_exec` et `tia_control`
+  seulement, car elle lit les commandes signées.
+- La fonction vérifie que l'appelant connaît le détenteur courant du bail, pas qu'il l'est : la protection vient de ce
+  que seul le connecteur détient `tia_exec`.
+
+## Écriture retentée
+
+Une liaison perdue ne dit pas si l'écriture a tenu. La même écriture est alors rappelée, avec le même identifiant, au
+plus `move_attempts` fois en tout (3). La base n'écrit qu'une ligne.
+
+**Une nouvelle tentative d'écriture n'envoie jamais rien au courtier.** Après la dernière tentative sans réponse,
+l'appel lève et la commande ne part pas. Au redémarrage, une commande restée `SENDING` passe `UNKNOWN`, puis se
+réconcilie ; elle n'est jamais renvoyée.
+
+## Ce que la base refuse
+
+| Motif | Sens |
+| --- | --- |
+| `UNKNOWN_COMMAND` | la commande n'est pas dans la base |
+| `STATE_CHANGED` | l'état a changé depuis la lecture, ou la suite de la commande est abîmée |
+| `TRANSITION_REUSED` | le même identifiant a déjà servi pour un autre contenu |
+| `LEASE_NOT_HELD` | un autre processus tient le bail du compte, ou personne |
+| `LEASE_STALE` | vers `SENDING` seulement : le battement du bail a 30 s ou plus |
+| `JOURNAL_UNCERTAIN` | entrée seulement : une autre commande du compte est en cours d'envoi, d'issue inconnue ou abîmée |
+| `EXPIRED` | l'échéance est atteinte : rien ne part |
+| `NOT_YET_EXPIRED` | l'échéance n'est pas atteinte : rien n'expire |
+| `CLOCK_BEFORE_COMMAND` | entrée seulement : l'horloge du poste est antérieure à la création de la commande |
+
+Un refus est certain : rien n'est écrit, rien ne se retente. **Une sortie n'est jamais retenue par `JOURNAL_UNCERTAIN`
+ni par `CLOCK_BEFORE_COMMAND`.** Une horloge reculée se note sur la ligne (`clock_stepped_back`).
+
+## Commandes échues
+
+`expire_overdue` écrit `EXPIRED` sur chaque commande échue et jamais remise, les sorties d'abord. Une commande qui
+résiste n'arrête pas les autres. Une entrée échue bloque les nouvelles entrées du compte tant que cette ligne n'est pas
+écrite ; une fermeture n'est remplacée qu'après elle. Un service doit donc appeler ce passage régulièrement
+(`expiry_sweep_period_seconds`). Aucun ne le fait encore.
+
+## Alertes
+
+| Journal | Niveau | Que faire |
+| --- | --- | --- |
+| `command_journal.integrity_broken` | critique | suite abîmée : les entrées du compte sont refusées ; ne rien corriger à la main, prévenir |
+| `command_journal.write_unconfirmed` | critique | la base ne répond plus : vérifier PostgreSQL ; la commande n'est pas partie |
+| `command_journal.sending_written_not_sent` | critique | bail perdu pendant une écriture : la commande a pu rester `SENDING` sans partir ; la réconciliation conclut |
+| `command_journal.exit_expiry_late` | critique | une sortie attendait depuis plus d'une période après son échéance |
+| `command_journal.expiry_refused` | critique (sortie), avertissement (entrée) | la base refuse d'écrire l'échéance |
+| `command_journal.clock_gap` | avertissement | écart entre l'horloge du poste et celle de la base ; ne refuse rien |
+| `runtime.entries_unsettled` | avertissement | commandes qui retiennent les entrées du compte, avec leur état et leur âge |
+| `runtime.journal_read_failed` | avertissement | lecture impossible : aucune entrée n'est jugée |
+| `runtime.exit_expiry_unwritten` | critique | plus rien ne balaie les commandes échues du compte |
+
+## Délais et limites
+
+- `lock_timeout` (2 s) et `statement_timeout` (5 s) bornent l'attente de l'appelant. Ils ne bornent pas la durée pendant
+  laquelle une autre transaction détient un verrou.
+- Le seuil d'écart d'horloge (2 s) et la période du balayage (10 s) sont provisoires.
+- Chaque lecture d'un compte relit toute l'histoire de ses commandes et la vérifie. Le coût croît avec leur nombre et
+  n'est pas mesuré.
+- La descente de la migration est refusée dès qu'une ligne existe.
