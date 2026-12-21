@@ -57,7 +57,7 @@ export const fr = {
     accountUnits: "Comptes et verrous",
     costs: "Coûts et abonnements",
     audit: "Journal d'audit",
-    simulation: "Simulation",
+    simulation: "Chaîne simulée",
     labResults: "Résultats exploratoires",
     incidents: "Incidents",
     system: "Services et intégrité",
