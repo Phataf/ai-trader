@@ -101,7 +101,7 @@ def test_the_constants_follow_the_conception() -> None:
 
 
 def test_only_control_and_exec_read_the_five_tables(pg_db: PgTestDatabase) -> None:
-    assert migrate.current_revision(pg_db.engine) == "0017"  # tête : le journal des sorties suit la 0016
+    assert migrate.current_revision(pg_db.engine) == "0018"  # tête : le journal des commandes suit la 0017
     assert writer_exists(pg_db.engine)  # à la tête, le rôle d'écriture est relu : la preuve ne tient pas au vide
     assert identity_rights(pg_db.engine) == {(role, table, "*") for role in READERS for table in TABLES}
 
@@ -367,6 +367,8 @@ CLOSED_LIST: dict[str, tuple[str, ...]] = {
     "numeric, text[])": ("tia_models",),
     # 0017 : journal des sorties (roles.EXIT_JOURNAL_FUNCTION_GRANTS)
     "tia.exit_journal_append(uuid, text, text, jsonb)": ("tia_control",),
+    # 0018 : journal des commandes (roles.COMMAND_JOURNAL_FUNCTION_GRANTS)
+    "tia.move_command(uuid, uuid, text, text, text, timestamptz, bigint, bigint[], uuid, bigint)": ("tia_exec",),
 }
 APPLICATION_ROLES = (*r.ALL_SERVICE_ROLES, r.SPEND_WRITER, "public")
 WATCHED_ROLES = {*r.ALL_SERVICE_ROLES, r.SPEND_WRITER}
