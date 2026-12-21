@@ -200,4 +200,8 @@ propriétaire le tape dans une console PowerShell ordinaire, non élevée, depui
   (`TERMINAL_SHARED`) font refuser la lecture.
 - **Hors de portée.** R et le laboratoire sont refusés. La boucle et D12 restent limitées à A. L'interface n'affiche pas
   encore un rapport de B ou de C.
+- **B ou C dans `config\demo\accounts.yaml` fait refuser D12**, qui exige un fichier ne décrivant que A
+  (`ACCOUNTS_NOT_ONLY_A`, [`d12-lecture-unique.md`](d12-lecture-unique.md)). Le lanceur de A et la boucle l'acceptent.
+  Un second fichier pour B seul ne serait pas une solution : le contrôle « un compte, un terminal » n'y verrait plus A.
+  Faire d'abord une lecture qui exige A seul, puis déclarer B.
 - **Ne pas renommer ce script** : le lanceur de A, la boucle et D12 le reconnaissent à son nom.
