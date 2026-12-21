@@ -31,6 +31,7 @@ from traderia.core.contracts import (
     CommandStatus,
     ContractModel,
     DataOrigin,
+    DatasetDescriptor,
     DealRecord,
     ExecutionReport,
     ExperimentSpec,
@@ -70,8 +71,9 @@ V2_CONTRACTS: tuple[type[ContractModel], ...] = (
 )
 
 # Version 2 pour une autre raison que l'ADR 0034 : ADR 0040 et amendement de l'ADR 0024, approuvés le 2026-12-14 ;
-# ADR 0047 (accord du propriétaire du 2026-12-18) : ExperimentSpec, champ facultatif random_witness.
-OTHER_V2: tuple[type[ContractModel], ...] = (RateLimitPolicy, ExperimentSpec)
+# ADR 0047 (accord du propriétaire du 2026-12-18) : ExperimentSpec, champ facultatif random_witness ;
+# ADR 0053 (option B) : DatasetDescriptor, champ companion_files.
+OTHER_V2: tuple[type[ContractModel], ...] = (RateLimitPolicy, ExperimentSpec, DatasetDescriptor)
 
 OWNER = Ed25519PrivateKey.generate()
 GATE = Ed25519PrivateKey.generate()

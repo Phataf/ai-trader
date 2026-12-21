@@ -521,16 +521,17 @@ export type AccountRef6 = string;
 export type AcquiredAt = string;
 export type Adapter = string;
 export type AdapterVersion = string;
+export type Path = string;
+export type Rows = number;
+export type Sha256 = string;
+export type SizeBytes = number;
+export type CompanionFiles = DatasetFile[];
 export type ContentSha2561 = string;
 export type DatasetId1 = string;
 /**
  * @minItems 1
  */
 export type Files = [DatasetFile, ...DatasetFile[]];
-export type Path = string;
-export type Rows = number;
-export type Sha256 = string;
-export type SizeBytes = number;
 export type Generator = string;
 export type GeneratorVersion = string;
 export type Seed = number;
@@ -3752,6 +3753,9 @@ export interface Thresholds {
 /**
  * Version figée d'un jeu de données du laboratoire (instantané) : une nouvelle donnée fait une nouvelle version.
  *
+ * Version 2 (ADR 0053) : ``companion_files``, facultatif, **écrit même vide** (``[]``) ; ses fichiers entrent dans
+ * ``content_sha256`` mais jamais dans ``row_count``.
+ *
  * ``acquired_at`` est l'instant où le laboratoire a disposé de l'instantané : il borne la date de connaissance des
  * modèles d'IA évalués dessus (REFERENCE §11.3). La disponibilité ligne à ligne (clôture d'une barre) reste portée
  * par chaque ligne du magasin (``available_at``).
@@ -3764,6 +3768,7 @@ export interface DatasetDescriptor {
   acquired_at: AcquiredAt;
   adapter: Adapter;
   adapter_version: AdapterVersion;
+  companion_files?: CompanionFiles;
   content_sha256: ContentSha2561;
   data_origin: DataOrigin;
   dataset_id: DatasetId1;
