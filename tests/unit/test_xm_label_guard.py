@@ -64,10 +64,6 @@ ALLOWED: dict[str, str] = {
         "lecteur du rapport D11 : la provenance XM_DEMO d'un rapport réel est admise ; le rapport du test est fictif "
         "et n'est jamais présenté comme une mesure (RACCORD-A, revue de coordination du 2026-12-20)"
     ),
-    "unit/test_api_simulation_chain.py": (
-        "vocabulaire de provenance de l'API de lecture des écrans du MVP : XM_DEMO admis comme étiquette, XM_REAL "
-        "refusé ; aucune donnée construite n'est présentée comme une mesure"
-    ),
     "unit/test_mt5_d12_origin.py": (
         "rapport D12 : XM_DEMO pour le seul paquet officiel, SIMULATED sinon (D12-1) ; le rapport du test est "
         "fictif et n'est jamais présenté comme une mesure"
@@ -75,6 +71,10 @@ ALLOWED: dict[str, str] = {
     "unit/test_ops_observation_loop_origin.py": (
         "point d'entrée de la boucle d'observation : seul littéral de provenance passé, comparé à la valeur du "
         "contrat ; le banc attend SIMULATED (corrections avant lancement, point e)"
+    ),
+    "unit/test_api_simulation_chain.py": (
+        "vocabulaire de provenance de l'API de lecture des écrans du MVP : XM_DEMO admis comme étiquette, XM_REAL "
+        "refusé ; aucune donnée construite n'est présentée comme une mesure"
     ),
 }
 
