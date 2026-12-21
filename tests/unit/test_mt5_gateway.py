@@ -118,6 +118,41 @@ def test_a_command_that_surely_refuses_its_unknown_state_is_set_aside() -> None:
     assert not the_desk.gateway.open_entries()
 
 
+@pytest.mark.parametrize("late", [S.FILLED, S.UNKNOWN])
+def test_a_refusal_explained_by_a_late_write_raises_no_alert(late: CommandStatus) -> None:
+    """Une écriture dont la réponse s'est perdue peut aboutir juste après la lecture. La commande n'est alors plus
+    ``SENDING`` : la dernière lecture décide seule, et rien n'annonce un blocage qui n'existe pas."""
+    left, exit_ = closing(), closing()
+    the_desk, memory = desk(left, exit_, rebuilt=False)
+    memory.states[left.command_id] = S.SENDING
+    memory.plan["move:UNKNOWN"] = (RefusedError(), False)
+    the_desk.on_reread = lambda: memory.states.update({left.command_id: late})
+    with capture_logs() as logs:
+        assert the_desk.gateway.rebuild()
+    assert "gateway.command_set_aside" not in [log["event"] for log in logs]
+    assert the_desk.gateway.exits_open and the_desk.gateway.entries_open is (late is S.FILLED)
+
+
+def test_a_command_set_aside_is_not_announced_when_the_last_reading_fails() -> None:
+    left = closing()
+    the_desk, memory = desk(left, rebuilt=False)
+    memory.states[left.command_id] = S.SENDING
+    memory.plan["move:UNKNOWN"] = (RefusedError(), False)
+    the_desk.on_reread = lambda: memory.plan.update({"unsettled": (LostError(), False)})
+    with capture_logs() as logs:
+        assert not the_desk.gateway.rebuild()
+    assert [log["event"] for log in logs] == ["gateway.rebuild_failed"]
+
+
+def test_a_command_set_aside_is_tried_again_by_the_next_rebuild() -> None:
+    left = closing()
+    the_desk, memory = desk(left, rebuilt=False)
+    memory.states[left.command_id] = S.SENDING
+    memory.plan["move:UNKNOWN"] = (RefusedError(), False)
+    assert the_desk.gateway.rebuild() and memory.states[left.command_id] is S.SENDING
+    assert the_desk.gateway.rebuild() and memory.states[left.command_id] is S.UNKNOWN
+
+
 def test_an_error_that_cannot_be_judged_stops_the_rebuild() -> None:
     left, exit_ = closing(), closing()
     memory = MemoryJournal(left, exit_)
