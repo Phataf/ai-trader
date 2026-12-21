@@ -54,6 +54,23 @@ Code : `traderia.control_service.mandate_exits`. Aucune règle nouvelle : le man
 - L'heure de 18:00 UTC est une hypothèse (`H-XM-SESSION-FRI-CUTOFF`).
 - Une position sans stop, un budget de perte épuisé ou un ordre en attente échu ne sont pas traités ici.
 
+## Sortie due : signée, puis envoyée
+
+Code : `traderia.runtime.exit_sending`. Pour chaque sortie due que la boucle laisse partir : une lecture des positions
+et des ordres, l'avis du suivi des sorties (`next_step`), puis, sur l'avis « nouvelle commande » seulement, une
+fermeture signée par l'émetteur des sorties et envoyée par le répartiteur. Aucun seuil ni refus n'est écrit ici.
+
+| Événement | Sens | Que faire |
+| --- | --- | --- |
+| `runtime.exit_target_unread` | la lecture du courtier a échoué : rien n'est signé | rien ; la sortie reste due au passage suivant |
+| `runtime.exit_advice_alert` | le suivi demande une alerte, par exemple une issue inconnue à réconcilier | lire la commande au journal ; ne jamais renvoyer à la main |
+| `runtime.exit_not_signed` | l'émetteur a refusé, avec son `code` | lire `management_command.refused` ; la sortie reste due |
+| `runtime.exit_signing_failed` | signature, contrat ou base en échec : rien n'est envoyé | vérifier la clé et la base ; la sortie reste due |
+
+- **Une issue inconnue n'est jamais signée deux fois.** Une fermeture sans réponse reste `UNKNOWN` jusqu'à sa
+  réconciliation, même si la position est toujours là.
+- Le motif est celui que porte le carnet : `HOLDING_RULE` pour une fermeture du mandat.
+
 ## Ouverture du registre d'un compte neuf
 
 Code : `traderia.control_service.register_opening`. Elle se fait au démarrage, avant le premier passage, et n'écrit

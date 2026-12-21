@@ -22,7 +22,8 @@ import pytest
 from sqlalchemy import Engine
 from structlog.testing import capture_logs
 
-from tests.control_path_support import MAGIC, RING, A, Path
+from tests.control_path_support import MAGIC, RING, Path
+from tests.control_service_support import A
 from tests.fake_broker_support import GOLD, LOGIN, OFFSET_SECONDS, SERVER
 from tests.unit.test_control_exit_issuance import MemoryEngine, MemoryStore
 from traderia.control import exit_issuance
