@@ -47,9 +47,9 @@ def gone(ticket: int = 7, *, at: timedelta = timedelta(seconds=2)) -> GoneProof:
     return GoneProof(
         position_ticket=ticket,
         first=PositionsSnapshot(
-            reading_id=uuid4(), at=second - timedelta(seconds=10), monotonic=0.0, tickets=frozenset()
+            account_ref=A, reading_id=uuid4(), at=second - timedelta(seconds=10), monotonic=0.0, tickets=frozenset()
         ),
-        second=PositionsSnapshot(reading_id=uuid4(), at=second, monotonic=10.0, tickets=frozenset()),
+        second=PositionsSnapshot(account_ref=A, reading_id=uuid4(), at=second, monotonic=10.0, tickets=frozenset()),
     )
 
 

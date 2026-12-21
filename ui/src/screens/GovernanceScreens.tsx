@@ -25,6 +25,7 @@ import { formatAmount, signOf, toNumberForGeometry } from "@/lib/decimal";
 import { MandatesHealth, RiskHealth } from "./GovernanceOperational";
 import g from "./governance.module.css";
 import { SystemHealth } from "./HealthOverview";
+import { killSwitchText } from "./killSwitchText";
 import s from "./screens.module.css";
 
 /* ---------------------------------------------------------------- Models */
@@ -775,7 +776,7 @@ function MockSystemScreen() {
                         </span>
                       ),
                     },
-                    { label: "Arrêt d'urgence", value: m.overview.killSwitchLevel[data.kill_switch] },
+                    { label: "Arrêt d'urgence", value: killSwitchText(data.kill_switch, m) },
                   ]}
                 />
                 <p className={s.note}>

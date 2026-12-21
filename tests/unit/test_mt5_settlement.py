@@ -53,8 +53,16 @@ def position(stop: str | None, *, side: Side = Side.BUY, ticket: int = 555, symb
 
 def gone(command: ManagementCommand) -> GoneProof:
     """La position de la commande absente de deux lectures distinctes, à 10 s d'intervalle sur les deux horloges."""
-    first = PositionsSnapshot(reading_id=uuid7(), at=NOW, monotonic=0.0, tickets=frozenset())
-    second = PositionsSnapshot(reading_id=uuid7(), at=NOW + timedelta(seconds=10), monotonic=10.0, tickets=frozenset())
+    first = PositionsSnapshot(
+        account_ref=command.account_ref, reading_id=uuid7(), at=NOW, monotonic=0.0, tickets=frozenset()
+    )
+    second = PositionsSnapshot(
+        account_ref=command.account_ref,
+        reading_id=uuid7(),
+        at=NOW + timedelta(seconds=10),
+        monotonic=10.0,
+        tickets=frozenset(),
+    )
     return GoneProof(position_ticket=command.position_ticket or 0, first=first, second=second)
 
 

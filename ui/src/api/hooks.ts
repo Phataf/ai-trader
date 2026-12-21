@@ -25,3 +25,5 @@ export const useApiSimulations = () =>
   useQuery({ queryKey: ["api", "simulations"], queryFn: () => api.simulations(), ...options });
 export const useApiObservation = () =>
   useQuery({ queryKey: ["api", "observation"], queryFn: () => api.observation(), ...options });
+export const useApiAccountUnits = () =>
+  useQuery({ queryKey: ["api", "account-units"], queryFn: () => api.accountUnits(), ...options });

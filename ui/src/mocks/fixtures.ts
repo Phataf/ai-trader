@@ -860,7 +860,7 @@ export const overview: Overview = {
     checkpoint_at: isoMinus(MOCK_NOW, 290),
     checkpoint_ok: true,
   },
-  kill_switch: "NONE",
+  kill_switch: { availability: "AVAILABLE", level: "NONE" },
   traders,
   alerts,
   recent_decisions: decisions.slice(0, 6),

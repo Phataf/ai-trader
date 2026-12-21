@@ -10,6 +10,11 @@ Ne prouvent rien : la même photographie relue ; un écart sous 10 s sur l'une o
 alors la référence) ; une photographie où la position est là (l'attente s'efface). Une horloge qui recule fait de la
 photographie la nouvelle première. La preuve garde les deux identifiants.
 
+Chaque photographie porte le compte lu (``account_ref``, l'étiquette configurée, jamais un numéro de compte) :
+``read_snapshot`` le reçoit de l'appelant, qui a ouvert la session de ce compte. Une photographie d'un autre compte ne
+compte pour rien : elle n'efface pas l'attente, ne devient pas la première, et une preuve n'est jamais faite de deux
+comptes.
+
 Une photographie ne vient que de ``read_snapshot`` : une lecture complète, réussie et non filtrée du port courtier,
 sous un nouvel identifiant. Une lecture qui échoue ou s'interrompt lève et ne construit rien ; un ticket rendu deux
 fois rend la lecture incomplète. Rien n'est alors observé, et l'attente de la seconde lecture n'avance pas.
@@ -47,25 +52,36 @@ class PositionsSnapshot:
     """Lecture réussie et complète des positions d'un compte, avec son identifiant et ses deux horloges. Ne se
     construit, hors des tests, que par ``read_snapshot``."""
 
+    account_ref: str  # compte lu : l'étiquette configurée
     reading_id: UUID
     at: datetime  # horloge murale de la lecture
     monotonic: float  # horloge monotone du processus qui a lu
     tickets: frozenset[int]
 
 
-def read_snapshot(reader: PositionsReader, *, clock: Clock, monotonic: Callable[[], float]) -> PositionsSnapshot:
-    """Lit toutes les positions du compte, sans aucun filtre, puis prend les deux horloges une fois la lecture rendue.
-    Une erreur de lecture remonte telle quelle ; un ticket en double lève ``PartialPositionsReadError``."""
+def read_snapshot(
+    reader: PositionsReader, *, account_ref: str, clock: Clock, monotonic: Callable[[], float]
+) -> PositionsSnapshot:
+    """Lit toutes les positions du compte ``account_ref``, sans aucun filtre, puis prend les deux horloges une fois la
+    lecture rendue. Une erreur de lecture remonte telle quelle ; un ticket en double lève
+    ``PartialPositionsReadError``."""
     positions = reader.positions()
     tickets = [p.ticket for p in positions]
     if len(set(tickets)) != len(tickets):
         raise PartialPositionsReadError("ticket rendu deux fois : lecture des positions incomplète")
-    return PositionsSnapshot(reading_id=uuid7(), at=clock.now(), monotonic=monotonic(), tickets=frozenset(tickets))
+    return PositionsSnapshot(
+        account_ref=account_ref,
+        reading_id=uuid7(),
+        at=clock.now(),
+        monotonic=monotonic(),
+        tickets=frozenset(tickets),
+    )
 
 
 def _proves(position_ticket: int, first: PositionsSnapshot, second: PositionsSnapshot) -> bool:
     return (
-        position_ticket not in first.tickets
+        first.account_ref == second.account_ref
+        and position_ticket not in first.tickets
         and position_ticket not in second.tickets
         and first.reading_id != second.reading_id
         and (second.at - first.at).total_seconds() >= GONE_MIN_SECONDS
@@ -83,6 +99,8 @@ class GoneProof:
     second: PositionsSnapshot
 
     def __post_init__(self) -> None:
+        if self.first.account_ref != self.second.account_ref:
+            raise ValueError("deux lectures de comptes différents : absence non prouvée")
         if not _proves(self.position_ticket, self.first, self.second):
             raise ValueError("deux lectures distinctes sans la position, à 10 s au moins : absence non prouvée")
 
@@ -108,6 +126,8 @@ class AbsenceWatch:
 
     def observe(self, account_ref: str, position_ticket: int, snapshot: PositionsSnapshot) -> GoneProof | None:
         key = (account_ref, position_ticket)
+        if snapshot.account_ref != account_ref:
+            return None  # une lecture d'un autre compte ne compte pour rien
         if position_ticket in snapshot.tickets:
             self._first.pop(key, None)
             return None
