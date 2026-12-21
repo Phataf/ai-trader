@@ -153,18 +153,28 @@ class DocumentRegistry[D: Mandate | GlobalLossBudget]:
         return found[-1] if found else None
 
     @staticmethod
-    def _in_force(entries: list[RegistryEntry[D]], doc_id: str, now: datetime) -> D | None:
+    def _in_force_entry(entries: list[RegistryEntry[D]], doc_id: str, now: datetime) -> RegistryEntry[D] | None:
         effective = [e for e in entries if e.doc_id == doc_id and e.effective_at <= now]
         if not effective:
             return None
-        document = max(effective, key=lambda e: e.version).document
-        end = _valid_until(document)
-        if now < document.valid_from or (end is not None and now >= end):
+        entry = max(effective, key=lambda e: e.version)
+        end = _valid_until(entry.document)
+        if now < entry.document.valid_from or (end is not None and now >= end):
             return None
-        return document
+        return entry
+
+    @classmethod
+    def _in_force(cls, entries: list[RegistryEntry[D]], doc_id: str, now: datetime) -> D | None:
+        entry = cls._in_force_entry(entries, doc_id, now)
+        return entry.document if entry is not None else None
 
     def active(self, doc_id: str, now: datetime) -> D | None:
         return self._in_force(self.entries(), doc_id, now)
+
+    def active_entry(self, doc_id: str, now: datetime) -> RegistryEntry[D] | None:
+        """L'entrée du document que rend ``active``, avec l'empreinte de son enveloppe, lus dans une seule lecture du
+        registre. Même règle, même échec fermé : un registre altéré lève ``ChainIntegrityError``."""
+        return self._in_force_entry(self.entries(), doc_id, now)
 
     def last_signed(self, doc_id: str, now: datetime) -> LastSigned[D] | None:
         """Plus haute version ayant pris effet à ``now``, même expirée (décision du propriétaire : les positions
@@ -182,9 +192,13 @@ class DocumentRegistry[D: Mandate | GlobalLossBudget]:
 
     def in_force(self, now: datetime) -> list[D]:
         """Documents en vigueur à ``now``, un par identifiant, dans l'ordre des identifiants."""
+        return [entry.document for entry in self.in_force_entries(now)]
+
+    def in_force_entries(self, now: datetime) -> list[RegistryEntry[D]]:
+        """Entrées des documents que rend ``in_force``, dans le même ordre, avec l'empreinte de chaque enveloppe."""
         entries = self.entries()
-        found = (self._in_force(entries, doc_id, now) for doc_id in sorted({e.doc_id for e in entries}))
-        return [document for document in found if document is not None]
+        found = (self._in_force_entry(entries, doc_id, now) for doc_id in sorted({e.doc_id for e in entries}))
+        return [entry for entry in found if entry is not None]
 
     # --- enregistrement ---------------------------------------------------------------------------------------------
 
