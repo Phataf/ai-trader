@@ -1,5 +1,19 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-21, continuité à `b1b27ac`
+
+- Documentation : état au 21/12 (n°147 et n°149 à n°165), décisions du propriétaire du 21/12, cible du 26 décembre et
+  ses six résultats. Aucun code, aucun test, aucune migration.
+- Contrôle : journal durable des sorties sur PostgreSQL (migration 0017, n°158) ; le registre compte encore sous un
+  mandat expiré, sans rouvrir les entrées (n°149) ; lecteurs de faits pour la racine de composition (n°161) ; contrôle
+  d'entrée du gardien sur les bancs FakeBroker (n°164).
+- Observation de A : lanceur D11 tel qu'exécuté (n°151), boucle périodique et ses corrections (n°155, n°156, n°159),
+  lecture unique D12 (n°157). Code seul : ni la boucle ni D12 n'ont été lancées.
+- Interface : observation périodique dans `/system` (n°153), écran « Comptes et verrous » (n°160), arrêt d'urgence
+  « Non déployée » quand aucun état n'existe (n°165), démarrage sur une base antérieure à la 0012 (n°150).
+- Laboratoire : un objectif n'est exécuté qu'un pas au-delà du cours visé (moteur 1.3.0, n°152) ; importateur commun et
+  voie HISTO-XM avec garde H1 (n°162) ; générateur simulé 1.1.0 (n°163). ADR 0046, amendement 1 (n°154).
+
 ## [Non publié] — 2026-12-20, continuité à `bc43a23`
 
 - Documentation : état au 20/12 (`main` = `bc43a23`, n°137 à n°143 fusionnées) ; première lecture XM réussie (D11,
