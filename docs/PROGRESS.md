@@ -1,11 +1,69 @@
 # Avancement du projet
 
-À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-20 vers
-09:41 UTC** (`main` = `f111a19`, décisions du propriétaire du 19/12 et du 20/12 ; la section « Mise à jour du
-2026-12-20 à 09:41 » prime sur les suivantes). Les sections « Jalons » et suivantes gardent l'historique ; l'état
+À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-21 vers
+12:35 UTC** (`main` = `b1b27ac`, décisions du propriétaire du 20/12 et du 21/12 ; la section « Mise à jour du
+2026-12-21 à 12:35 » prime sur les suivantes). Les sections « Jalons » et suivantes gardent l'historique ; l'état
 courant est ici. L'état de chaque chantier est dans `docs/chantiers/etat-chantier-N.md`.
 
-## Mise à jour du 2026-12-20 à 09:41 UTC (`main` = `f111a19`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-21 à 12:35 UTC (`main` = `b1b27ac`) — prime sur les sections suivantes
+
+| Élément | État |
+| --- | --- |
+| Cible | Première plateforme en observation et en simulation, avec une interface exploitable, le 26 décembre au plus tard dans la mesure du réalisable. Point de contrôle le 23 décembre vers 18:00 UTC. Repli si le service complet manque : une première exécution de bout en bout dans les bancs de simulation existants, sans chemin concurrent de production |
+| `main` | `b1b27ac`, CI verte. Fusionnées par le propriétaire depuis `f111a19` : n°147 et n°149 à n°165 (liste ci-dessous). Tête Alembic : **0017** (journal des sorties, n°158), testée en CI seulement |
+| Terminal A | D11 reste la seule lecture XM réussie. **D12** (lecture unique des caractéristiques d'EURUSD et des heures du serveur) : code sur `main` (n°157), fiche v1.5 et SHA `730dad9` approuvés ; créneau à confirmer par le propriétaire. Aucune exécution à ce jour |
+| Observation périodique de A | Boucle, lanceur et écran sur `main` (n°153, n°155, n°156, n°159). Principe du lancement approuvé. Il attend D12, le constat H-OBS-1, la fusion du verrou exclusif des lectures MT5 et la confirmation du propriétaire. Jamais lancée |
+| Base de simulation (DEV-SIM) | **Créée le 21/12** : PostgreSQL 16 dans un conteneur distinct, `127.0.0.1:5436`, base `traderia_sim`, type `SIMULATION`, révision 0017, aucun mot de passe ni accès au coffre, connexions ouvertes à `tia_control`, `tia_exec`, `tia_strategy` et `tia_ui` seulement. Elle est vide : aucun service n'y a tourné. La base du propriétaire (révision 0016) n'est ni migrée ni utilisée |
+| Service de contrôle | Racine `traderia.runtime` : lecteurs des faits de contrôle et du registre sur `main` (n°161) ; contrôle d'entrée du gardien éprouvé sur les bancs FakeBroker (n°164). En local : lectures de positions vers le carnet des sorties, signataire des sorties, audit des émissions. En développement : journal durable des commandes (migration 0018) |
+| Laboratoire | Importateur commun et voie HISTO-XM avec garde H1 (n°162), générateur simulé 1.1.0 (n°163) sur `main`. Aucun historique XM importé. Aucun résultat sur données représentatives |
+| Interface | Écran « Comptes et verrous » (n°160) et arrêt d'urgence affiché « Non déployée » sans état (n°165) sur `main`. Écrans Simulation, Résultats exploratoires et Incidents : en local |
+| Gardien MQL5 | Chargé sur aucun terminal, jamais compilé. Protocole 2 approuvé ; version 0.3.0 en développement |
+| Sauvegarde D2 | Non faite. Principe approuvé ; le propriétaire précisera le support et le créneau. Moratoire sur les worktrees maintenu |
+| Budget d'exécution API | 0 USD. Réel verrouillé (ADR 0006). Aucun ordre, aucun `order_check` |
+
+### PR fusionnées depuis `f111a19`
+
+- **20/12** : n°147 (continuité), n°150 (démarrer l'interface sur une base antérieure à la 0012), n°149 (le registre
+  compte encore sous un mandat expiré, les entrées restent refusées), n°151 (lanceur D11 tel qu'exécuté), n°152 (un
+  objectif n'est exécuté qu'un pas au-delà), n°153 (observation périodique dans `/system`), n°154 (ADR 0046,
+  amendement 1), n°155 (boucle d'observation du compte A, code seul), n°156 (corrections de la série d'observation),
+  n°157 (D12, code seul).
+- **21/12** : n°158 (journal durable des sorties, migration 0017), n°159 (corrections avant tout lancement de la
+  boucle), n°162, n°160, n°161, n°164, n°163 et n°165 (voir le tableau).
+
+### Décisions du propriétaire du 21/12 (11:35)
+
+- **D12** : OUI à la fiche v1.5 et au SHA `730dad9b9c3fa92bfe2f64513f46f2ab783ce66e` ; créneau le 21/12 au soir ou le
+  22/12. **Boucle A** : OUI au principe.
+- **Journal des commandes et migration 0018** : OUI. Trois tentatives d'écriture idempotentes, 60 secondes entre deux
+  alertes d'horloge, entrées bloquées tant qu'une commande échue n'est pas soldée. Le seuil de 2 secondes se confirme
+  après D3. Une nouvelle tentative d'écriture ne renvoie jamais un ordre au courtier.
+- **ADR approuvées** : plan de phase (0049), pire prix (0050), protocole 2 du gardien (0051), fermetures Python sous
+  l'arrêt d'urgence (0052), fichiers compagnons avec l'option B (0053), amendement 1 de l'ADR 0044. Leur dépôt est la
+  PR n°166 ; le code vient ensuite. 20 points et 0,1 % sont provisoires, à mesurer en démo.
+- **CI** : pour une PR ordinaire, la suite complète locale n'est plus obligatoire avant un brouillon. Les tests ciblés,
+  les tests de panne concernés et les autres contrôles le restent. Une migration ou un changement sous `mt5/` garde la
+  suite complète locale. Les PR indépendantes se publient en parallèle, deux au plus par chantier.
+- **Audit** : l'ouverture dont l'audit échoue reste bloquée, y compris après un redémarrage. **Sorties** : aucun renvoi
+  aveugle d'une fermeture, aucune position inverse.
+- **B et C** : fiches d'installation et procédures de première lecture à préparer ; aucune connexion nouvelle sans
+  confirmation.
+- Aucune de ces décisions n'autorise un ordre, une dépense, une migration de la base du propriétaire ni une connexion
+  extérieure nouvelle.
+
+### Anomalies ouvertes (21/12, 12:35)
+
+- **Arrêt d'urgence en base** : `tia.kill_switch_states` et `tia.kill_switch_commands` n'ont aucun écrivain dans
+  `src`. L'interface l'affiche « Non déployée ». Le chien de garde ne notifie pas encore un état illisible.
+- **Lectures MT5 simultanées** : deux démarrages à la même seconde ne sont pas exclus sur `main`. Le verrou exclusif est
+  en local ; sa portée sera une seule session Windows.
+- **Règle horaire du serveur XM** : non établie. D12 donnera un écart mesuré, pas la règle entre fuseaux.
+- **Droits de `tia_ui`** au niveau du schéma `public` et de la base : toujours à vérifier sur la base du propriétaire.
+- **Docstrings de la n°161** : elles portent des noms de plans internes ; correction de documentation à faire.
+- **Avertissement « outdated server build »** sur A et **-10005** hors ligne : constatés, sans conclusion.
+- Les hypothèses non vérifiées restent dans `docs/runbook/xm-facts.md`.
+
+## Mise à jour du 2026-12-20 à 09:41 UTC (`main` = `f111a19`)
 
 | Élément | État |
 | --- | --- |

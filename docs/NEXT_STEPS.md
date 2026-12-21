@@ -1,10 +1,45 @@
 # Prochaines étapes
 
-**Mis à jour le 2026-12-20 vers 09:41 UTC** (`main` = `f111a19`). À lire après `docs/PROGRESS.md`. La version du
+**Mis à jour le 2026-12-21 vers 12:35 UTC** (`main` = `b1b27ac`). À lire après `docs/PROGRESS.md`. La version du
 2026-12-08 (procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la
 procédure du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
 
-## Mise à jour du 2026-12-20 à 09:41 UTC (`main` = `f111a19`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-21 à 12:35 UTC (`main` = `b1b27ac`) — prime sur les sections suivantes
+
+Cible : le 26 décembre au plus tard, dans la mesure du réalisable. Six résultats, et ce qui manque à chacun :
+
+| Résultat | Reste à faire | Qui |
+| --- | --- | --- |
+| R1. Interface démarrable, reliée aux données disponibles | Publier les écrans Simulation, Résultats exploratoires et Incidents ; API de simulation sur un port distinct de 8765 | chantier 4 |
+| R2. Observation périodique de A | Verrou exclusif des lectures ; D12 ; constat H-OBS-1 ; confirmation du lancement | chantier 5, la coordination, le propriétaire |
+| R3. Préparation de B et de C | Page d'installation, procédure de première lecture, lanceur par compte | la coordination, chantiers 5 et 6 |
+| R4. Moteur de stratégie et de contrôle sur FakeBroker | Journal des commandes (0018) ; lectures de positions ; signataire des sorties ; producteur `strategy_runtime` ; puis la composition en simulation sur la base DEV-SIM | chantiers 1 et 2 |
+| R5. Décisions, intentions, positions simulées et incidents visibles | Dépend de R4 et de l'API de simulation | chantiers 4 et 1 |
+| R6. Démarrage, arrêt et reprise simples | Runbook du MVP | la coordination, chantier 4 |
+
+### Dépendances réelles
+
+- La PR n°166 (ADR) avant le code du producteur, des fichiers compagnons et du protocole 2.
+- Le journal des commandes avant la composition ; la composition demande aussi les lectures de positions et le
+  producteur.
+- Le verrou avant toute boucle, toute importation HISTO-XM et toute première lecture de B ou de C.
+- Les fichiers compagnons avant toute importation HISTO-XM.
+
+### Gestes du propriétaire
+
+1. D12 : confirmer le créneau, faire les contrôles de la fiche v1.5, puis lancer une seule fois.
+2. Fusionner les PR prêtes, une à la fois, avec six contrôles verts sur le SHA final.
+3. Constat H-OBS-1 et lancement de la boucle sur A, après D12 et la fusion du verrou.
+4. D2 : préciser le support et le créneau.
+
+### Points d'arrêt (21/12)
+
+- D12 : une seule exécution, aucune relance après un appel effectif. D11 n'est jamais rejouée.
+- Aucun ordre, aucun `order_check`, aucun accès au coffre, aucun lancement de MT5 par une session.
+- Aucune migration de la base du propriétaire. Aucun service lancé contre DEV-SIM avant l'accord de la coordination.
+- Aucun gardien chargé. Aucune fusion par une session.
+
+## Mise à jour du 2026-12-20 à 09:41 UTC (`main` = `f111a19`)
 
 Les n°137 à n°143 sont fusionnées ; aucune PR n'est ouverte. D11 a donné la première lecture XM réussie (voir
 `docs/PROGRESS.md`). Les deux premières priorités du propriétaire passent avant tout le reste et ne dépendent ni du
