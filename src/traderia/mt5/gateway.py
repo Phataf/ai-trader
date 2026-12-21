@@ -17,7 +17,9 @@ relecture du journal (``open_entries``) : une entrée refusée ne doit pas reten
 échec d'écriture ferme la passerelle, même un refus certain : la base garde ``SENDING``.
 
 Pendant une reconstruction, une commande qui refuse de façon certaine de passer ``UNKNOWN`` est **mise de côté** : elle
-reste ``SENDING``, ne repart jamais et retient les entrées, sans retenir les sorties des autres positions.
+reste ``SENDING``, ne repart jamais et retient les entrées, sans retenir aucune sortie. La reconstruction suivante la
+réessaie. Si la dernière lecture la montre dans un autre état, une écriture tardive avait abouti : il n'y a rien à
+signaler.
 
 **Un seul fil** expédie, reconstruit et réconcilie pour un compte : une reconstruction pendant un envoi déclarerait son
 issue inconnue avant qu'il parte. La passerelle retient le fil de sa première reconstruction et refuse les autres
@@ -145,32 +147,41 @@ class AccountGateway:
             self._thread = threading.get_ident()
         self._check_thread()
         self._close()
+        refused: dict[UUID, str] = {}
         try:
             for command_id, state in self._journal.unsettled(self._account_ref).items():
                 if state is CommandStatus.SENDING:
-                    self._declare_unknown(command_id)
+                    refused.update(self._declare_unknown(command_id))
             self._journal.expire_overdue(self._account_ref, self._clock.now())
             self._reread()
-            settled = not self._journal.unsettled(self._account_ref)
+            unsettled = self._journal.unsettled(self._account_ref)
         except Exception as error:  # jamais silencieux ; le texte de l'erreur peut nommer un serveur
             _log.critical("gateway.rebuild_failed", account_ref=self._account_ref, error=type(error).__name__)
             return False
-        self._exits_open, self._entries_open = True, settled
-        _log.info("gateway.rebuilt", account_ref=self._account_ref, entries_open=settled)
+        self._exits_open, self._entries_open = True, not unsettled
+        self._tell_set_aside(refused, unsettled)
+        _log.info("gateway.rebuilt", account_ref=self._account_ref, entries_open=self._entries_open)
         return True
 
-    def _declare_unknown(self, command_id: UUID) -> None:
+    def _declare_unknown(self, command_id: UUID) -> Mapping[UUID, str]:
+        """Rend la commande et l'erreur si le journal refuse de façon certaine ; rien si l'écriture a tenu."""
         try:
             self._journal.move(command_id, CommandStatus.SENDING, CommandStatus.UNKNOWN, _NO_OUTCOME)
         except Exception as error:
             if not self._certain(error):  # bail perdu, base injoignable : tout le compte est concerné
                 raise
-            _log.critical(
-                "gateway.command_set_aside",
-                account_ref=self._account_ref,
-                command_id=str(command_id),
-                error=type(error).__name__,
-            )
+            return {command_id: type(error).__name__}
+        return {}
+
+    def _tell_set_aside(self, refused: Mapping[UUID, str], unsettled: Mapping[UUID, CommandStatus | None]) -> None:
+        for command_id, error in refused.items():
+            if unsettled.get(command_id) is CommandStatus.SENDING:
+                _log.critical(
+                    "gateway.command_set_aside",
+                    account_ref=self._account_ref,
+                    command_id=str(command_id),
+                    error=error,
+                )
 
     def open_entries(self) -> bool:
         """Relit le journal et ouvre aux entrées si toutes les commandes du compte ont une issue certaine. Sans effet

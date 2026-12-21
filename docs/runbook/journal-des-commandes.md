@@ -77,8 +77,8 @@ la compose encore.
   positions et les ordres sont relus. Un échec laisse tout fermé ; l'essai suivant reprend du début. Une commande reçue
   pendant ce temps reste `PENDING`, puis part ou expire.
 - **Commande mise de côté** : si la base refuse, de façon certaine, qu'une commande passe `UNKNOWN`, la reconstruction
-  continue sans elle. Cette commande reste `SENDING`, ne repart jamais et retient les entrées ; les sorties partent. Un
-  bail perdu ou une erreur incertaine laisse tout fermé.
+  continue sans elle. Cette commande reste `SENDING`, ne repart jamais et retient les entrées ; les sorties partent. La
+  reconstruction suivante la réessaie. Un bail perdu ou une erreur incertaine laisse tout fermé.
 - **Un seul fil** par compte : la passerelle retient celui de sa première reconstruction et refuse les autres sans rien
   écrire.
 - **Refus certain avant l'envoi** : rien n'est écrit, rien n'est parti. Les sorties continuent ; les entrées attendent
@@ -101,7 +101,7 @@ seules protections du compte. Le service devra recommencer avec un délai et une
 | `command_journal.clock_gap` | avertissement | écart entre l'horloge du poste et celle de la base ; ne refuse rien |
 | `gateway.closed` | critique | écriture en échec ou incertaine : plus rien ne part du compte avant une reconstruction |
 | `gateway.rebuild_failed` | critique | la reconstruction a échoué, tout reste fermé : vérifier PostgreSQL, puis le terminal |
-| `gateway.command_set_aside` | critique | une commande reste `SENDING` : les entrées du compte sont retenues sans fin ; ne rien corriger à la main, prévenir |
+| `gateway.command_set_aside` | critique | une commande reste `SENDING` : les entrées du compte sont retenues au moins jusqu'à la prochaine reconstruction ; ne rien corriger à la main, prévenir |
 | `gateway.entries_held` | avertissement | les entrées attendent une issue certaine ; les sorties partent |
 | `gateway.entries_unreadable` | avertissement | relecture du journal impossible : les entrées restent retenues |
 | `gateway.book_unreadable` | avertissement | carnet des sorties illisible : l'entrée est refusée |
