@@ -103,8 +103,9 @@ _NOTHING_WRITTEN: Final = frozenset(
 **Cette liste dépend de l'ordre des vérifications de ``tia.move_command`` (migration 0018)** : la fonction juge le bail,
 puis cherche le passage déjà écrit, puis fait les autres vérifications. Un refus du bail peut donc suivre une première
 tentative qui a tenu : il ne prouve rien. Les refus listés viennent après cette recherche, sauf ``UNKNOWN_COMMAND``, qui
-ne dépend pas de la tentative. ``TRANSITION_REUSED`` est un défaut : il ne prouve rien. Si l'ordre change, cette liste
-devient fausse. Un refus nouveau n'y entre pas de lui-même."""
+ne dépend pas de la tentative. ``JOURNAL_UNCERTAIN`` dépend de plus du **verrou des entrées du compte, pris avant toute
+lecture** : le rappel attend la fin de la première tentative, puis la voit. ``TRANSITION_REUSED`` est un défaut : il ne
+prouve rien. Si l'ordre ou ce verrou change, cette liste devient fausse. Un refus nouveau n'y entre pas de lui-même."""
 
 
 class CommandMoveRefusedError(CommandJournalError):

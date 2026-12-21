@@ -16,14 +16,20 @@ Avant un envoi, un refus certain du journal (rien n'est écrit, rien n'est parti
 relecture du journal (``open_entries``) : une entrée refusée ne doit pas retenir une fermeture. Après un envoi, tout
 échec d'écriture ferme la passerelle, même un refus certain : la base garde ``SENDING``.
 
+Pendant une reconstruction, une commande qui refuse de façon certaine de passer ``UNKNOWN`` est **mise de côté** : elle
+reste ``SENDING``, ne repart jamais et retient les entrées, sans retenir les sorties des autres positions.
+
 **Un seul fil** expédie, reconstruit et réconcilie pour un compte : une reconstruction pendant un envoi déclarerait son
-issue inconnue avant qu'il parte. Rien ici ne le vérifie ; la composition du service en répond. Elle rappelle aussi
-``rebuild``, avec un délai et une alerte, y compris quand son balayage périodique des échéances échoue : ce balayage
-écrit au journal sans passer par ici.
+issue inconnue avant qu'il parte. La passerelle retient le fil de sa première reconstruction et refuse les autres
+(``GatewayThreadError``).
+
+**Ce que la composition du service doit faire** : rappeler ``rebuild`` avec un délai et une alerte, y compris quand son
+balayage périodique des échéances échoue, car ce balayage écrit au journal sans passer par ici.
 """
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Final, Protocol
@@ -43,6 +49,10 @@ _NO_OUTCOME: Final = "envoi sans issue écrite, constaté à la reconstruction"
 
 class GatewayClosedError(RuntimeError):
     """La passerelle est fermée : rien n'est lu, écrit ni envoyé. La commande reste telle quelle au journal."""
+
+
+class GatewayThreadError(RuntimeError):
+    """Appel d'un autre fil que celui de la première reconstruction : défaut de composition, rien n'est écrit."""
 
 
 class AccountJournal(CommandJournal, Protocol):
@@ -83,6 +93,7 @@ class AccountGateway:
         self._clock = clock
         self._exits_open = False
         self._entries_open = False
+        self._thread: int | None = None  # fil de la première reconstruction
 
     @property
     def exits_open(self) -> bool:
@@ -102,6 +113,7 @@ class AccountGateway:
         return self._journal.status(command_id)
 
     def move(self, command_id: UUID, before: CommandStatus, after: CommandStatus, reason: str) -> None:
+        self._check_thread()
         self._check_open()
         try:
             self._journal.move(command_id, before, after, reason)
@@ -127,12 +139,16 @@ class AccountGateway:
     def rebuild(self) -> bool:
         """Refait tout depuis le journal et le courtier, dans cet ordre : une commande restée ``SENDING`` devient
         ``UNKNOWN``, les commandes échues expirent, puis les positions et les ordres sont relus, après la dernière
-        écriture. Un seul échec laisse la passerelle fermée et rend ``False`` ; l'essai suivant reprend du début."""
+        écriture. Un échec laisse la passerelle fermée et rend ``False`` ; l'essai suivant reprend du début. Seule
+        exception : une commande mise de côté."""
+        if self._thread is None:
+            self._thread = threading.get_ident()
+        self._check_thread()
         self._close()
         try:
             for command_id, state in self._journal.unsettled(self._account_ref).items():
                 if state is CommandStatus.SENDING:
-                    self._journal.move(command_id, state, CommandStatus.UNKNOWN, _NO_OUTCOME)
+                    self._declare_unknown(command_id)
             self._journal.expire_overdue(self._account_ref, self._clock.now())
             self._reread()
             settled = not self._journal.unsettled(self._account_ref)
@@ -143,9 +159,23 @@ class AccountGateway:
         _log.info("gateway.rebuilt", account_ref=self._account_ref, entries_open=settled)
         return True
 
+    def _declare_unknown(self, command_id: UUID) -> None:
+        try:
+            self._journal.move(command_id, CommandStatus.SENDING, CommandStatus.UNKNOWN, _NO_OUTCOME)
+        except Exception as error:
+            if not self._certain(error):  # bail perdu, base injoignable : tout le compte est concerné
+                raise
+            _log.critical(
+                "gateway.command_set_aside",
+                account_ref=self._account_ref,
+                command_id=str(command_id),
+                error=type(error).__name__,
+            )
+
     def open_entries(self) -> bool:
         """Relit le journal et ouvre aux entrées si toutes les commandes du compte ont une issue certaine. Sans effet
         sur une passerelle fermée : seule une reconstruction la rouvre."""
+        self._check_thread()
         if not self._exits_open:
             return False
         try:
@@ -177,6 +207,10 @@ class AccountGateway:
 
     # --- fermeture ---
 
+    def _check_thread(self) -> None:
+        if self._thread is not None and self._thread != threading.get_ident():
+            raise GatewayThreadError("passerelle appelée d'un autre fil que le sien")
+
     def _check_open(self) -> None:
         if not self._exits_open:
             raise GatewayClosedError("passerelle fermée : journal à reconstruire")
@@ -196,4 +230,4 @@ class AccountGateway:
             return False
 
 
-__all__ = ["AccountGateway", "AccountJournal", "GatewayClosedError"]
+__all__ = ["AccountGateway", "AccountJournal", "GatewayClosedError", "GatewayThreadError"]
