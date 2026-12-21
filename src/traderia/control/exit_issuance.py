@@ -10,6 +10,12 @@ ne passe pas par une intention : le contrat interdit toute décision de risque o
   jamais du carnet ni de la demande. La passerelle relit de toute façon avant l'envoi et refuse un écart ;
 - une réduction est bornée au volume relu, arrondie vers le bas au pas de la fiche du symbole lue, et doit laisser un
   volume nul ou au moins égal au minimum ;
+- une fermeture n'est jamais signée de nouveau à l'aveugle : dans la transaction qui l'écrirait, l'émetteur relit en
+  base les dernières fermetures signées pour ce ticket, quel qu'en soit le motif, et leur état. Il ne signe que si la
+  règle ``next_step`` demande une nouvelle commande, pour la suite entière comme pour chacune : une horloge qui recule
+  change leur ordre, pas leur issue. Un état absent ou illisible refuse, sans jamais se résoudre avec le temps, et la
+  lecture des positions doit avoir commencé après la dernière issue. La base fait foi, jamais la mémoire ni le
+  carnet : un redémarrage n'oublie rien, et un verrou par ticket empêche deux émetteurs de signer à la fois ;
 - tout autre cas est refusé **avant la signature**, sous un code fermé (``ExitRefusal``), et la sortie reste due.
 
 La commande est signée par la clé active du même trousseau que les entrées (ADR 0023 : aucune clé nouvelle), vit
@@ -18,9 +24,10 @@ La commande est signée par la clé active du même trousseau que les entrées (
 identifiants et codes fermés. Un échec du carnet ou de l'audit est journalisé et ne retient jamais la sortie ; un
 échec de la signature ou de la base n'émet rien, et la sortie reste due chez l'appelant, qui suit ``next_step``.
 
-**Limites.** Chaque essai est une commande nouvelle, sous un nouvel identifiant ; une issue inconnue se réconcilie
-d'abord (``next_step``), jamais par une seconde fermeture à l'aveugle. Le carnet des sorties ne suit que des
-positions : une annulation d'ordre refusée se redemande au passage suivant du décideur. Une commande que le contrat
+**Limites.** Chaque essai est une commande nouvelle, sous un nouvel identifiant. Une base indisponible
+lève : rien n'est signé, et la sortie reste due. L'état des commandes vient d'un port (``ReadCommand``), que
+seul le journal durable de la passerelle remplira. Le garde ne porte que sur les fermetures : une annulation d'ordre
+refusée se redemande au passage suivant du décideur, et ne peut rien ouvrir. Une commande que le contrat
 refuse à sa construction lève ``ValidationError`` comme une signature en échec : rien n'est signé, écrit, noté ni
 audité, et la sortie reste due chez l'appelant. Aucun décideur n'appelle encore cet émetteur.
 """
@@ -36,11 +43,19 @@ from types import MappingProxyType
 from typing import Final, Protocol
 from uuid import UUID
 
-from sqlalchemy import Engine
+from sqlalchemy import Connection, Engine
 
 from traderia.control.commands import AccountBinding, CommandSettings
 from traderia.control.exit_book import ExitBookError, ExitStoreError
-from traderia.control.exits import IssuedExit
+from traderia.control.exits import (
+    CommandReading,
+    ExitDuty,
+    ExitStep,
+    IssuedExit,
+    PositionsReading,
+    ReadCommand,
+    next_step,
+)
 from traderia.control.keys import HmacKeyRing
 from traderia.control.risk.sizing import floor_to_step
 from traderia.core.contracts import ManagementCommand, SymbolSpec, TradingMode
@@ -69,6 +84,11 @@ ADMITTED_ACTIONS: Final[Mapping[ManagementReason, frozenset[ManagementAction]]] 
 décision ne touche un stop."""
 
 
+_CLOSES: Final = frozenset({_A.CLOSE, _A.PARTIAL_CLOSE})
+_PRIOR_CLOSES: Final = 7
+"""Dernières fermetures relues : au-delà, l'attente entre deux essais est déjà à son plafond (``next_step``)."""
+
+
 class ExitRefusal(StrEnum):
     """Codes fermés d'un refus de l'émetteur, audités tels quels."""
 
@@ -78,6 +98,7 @@ class ExitRefusal(StrEnum):
     ACTION_NOT_ADMITTED = "action_not_admitted"
     PARAMETERS_INVALID = "parameters_invalid"
     TARGET_GONE = "target_gone"
+    PREVIOUS_UNSETTLED = "previous_unsettled"
     SPEC_MISSING = "spec_missing"
     VOLUME_BELOW_MINIMUM = "volume_below_minimum"
     VOLUME_NOT_BELOW_HELD = "volume_not_below_held"
@@ -231,6 +252,7 @@ class ExitIssuer:
         *,
         audit: AuditLog,
         book: ExitNoter,
+        read: ReadCommand,
         keyring: HmacKeyRing,
         binding: AccountBinding,
         settings: CommandSettings,
@@ -240,6 +262,7 @@ class ExitIssuer:
         self._store = ContractStore(engine)
         self._audit = audit
         self._book = book
+        self._read = read
         self._keyring = keyring
         self._binding = binding
         self._settings = settings
@@ -252,20 +275,27 @@ class ExitIssuer:
         positions: Sequence[BrokerPosition],
         orders: Sequence[BrokerOrder],
         spec: SymbolSpec | None,
+        positions_as_of: datetime,
         now: datetime,
     ) -> ManagementCommand:
+        """``positions_as_of`` : début de la lecture des positions, comparé à l'issue des fermetures précédentes."""
         try:
-            command = assemble_exit_command(
-                request,
-                positions=positions,
-                orders=orders,
-                spec=spec,
-                binding=self._binding,
-                keyring=self._keyring,
-                now=now,
-                settings=self._settings,
-                command_id_factory=self._command_id_factory,
-            )
+            _check_admitted(request, self._binding)  # avant d'ouvrir une transaction
+            with self._engine.begin() as tx:  # écrite avant tout envoi : la passerelle exige PENDING au journal
+                reading = PositionsReading(at=positions_as_of, tickets=frozenset(p.ticket for p in positions))
+                self._check_previous(request, reading, now=now, connection=tx)
+                command = assemble_exit_command(
+                    request,
+                    positions=positions,
+                    orders=orders,
+                    spec=spec,
+                    binding=self._binding,
+                    keyring=self._keyring,
+                    now=now,
+                    settings=self._settings,
+                    command_id_factory=self._command_id_factory,
+                )
+                self._store.put(command, connection=tx)
         except ExitRefusedError as refused:
             self._refused(request, refused.code)
             raise
@@ -278,8 +308,6 @@ class ExitIssuer:
                 error_type=type(error).__name__,
             )
             raise
-        with self._engine.begin() as tx:  # avant tout envoi : la passerelle exige PENDING au journal
-            self._store.put(command, connection=tx)
         _log.info(
             "management_command_issued",
             command_id=str(command.command_id),
@@ -291,6 +319,46 @@ class ExitIssuer:
             self._noted(command, command.position_ticket, now)
         self._issued(command, request)
         return command
+
+    def _check_previous(
+        self, request: ExitRequest, positions: PositionsReading, *, now: datetime, connection: Connection
+    ) -> None:
+        """Refuse une fermeture tant qu'une de celles déjà signées pour ce ticket peut encore agir, ou que son issue est
+        inconnue. Une seule règle, celle du suivi des sorties (``next_step``) : aucune copie ici. La suite entière règle
+        l'attente entre deux essais ; chaque fermeture est aussi jugée seule, car leur ordre vient d'une date signée."""
+        ticket = request.position_ticket
+        if request.action not in _CLOSES or ticket is None:
+            return
+        if ticket not in positions.tickets:
+            raise ExitRefusedError(ExitRefusal.TARGET_GONE)
+        signed = self._store.position_closes(request.account_ref, ticket, limit=_PRIOR_CLOSES, connection=connection)
+        seen = {command.command_id: self._outcome(command) for command in signed}
+        if any(positions.at <= outcome.at <= now for outcome in seen.values()):  # un instant futur : ``next_step``
+            raise ExitRefusedError(ExitRefusal.PREVIOUS_UNSETTLED)
+        issued = tuple(IssuedExit(command_id=c.command_id, expires_at=c.expires_at) for c in signed)
+        for commands in (issued, *((one,) for one in issued[:-1])):
+            duty = ExitDuty(
+                account_ref=request.account_ref, position_ticket=ticket, reason=request.reason, commands=commands
+            )
+            if next_step(duty, positions=positions, read=seen.get, now=now).step is not ExitStep.ISSUE:
+                raise ExitRefusedError(ExitRefusal.PREVIOUS_UNSETTLED)
+
+    def _outcome(self, command: ManagementCommand) -> CommandReading:
+        """État d'une fermeture déjà écrite en base. Elle en a toujours un : absent ou illisible, il refuse."""
+        try:
+            outcome = self._read(command.command_id)
+        except Exception as error:  # signalé ci-dessous, jamais silencieux ; sans état lisible, rien ne se signe
+            _log.critical(
+                "management_command_previous_unreadable",
+                command_id=str(command.command_id),
+                account_ref=command.account_ref,
+                position_ticket=command.position_ticket,
+                error_type=type(error).__name__,
+            )
+            raise ExitRefusedError(ExitRefusal.PREVIOUS_UNSETTLED) from error
+        if outcome is None:
+            raise ExitRefusedError(ExitRefusal.PREVIOUS_UNSETTLED)
+        return outcome
 
     def _noted(self, command: ManagementCommand, position_ticket: int, now: datetime) -> None:
         """Une note en échec ne retient pas la sortie : la commande est en base, la passerelle peut l'envoyer."""
