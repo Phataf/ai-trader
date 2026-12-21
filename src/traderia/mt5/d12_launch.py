@@ -8,9 +8,9 @@ sur la fiche finale et le SHA.**
 
 Paliers repris du lanceur D11 sans le modifier (``traderia.mt5.observation``) : poste, terminal (les cinq refus de D11),
 compte. Le palier « engagements » ne lit rien : D12 n'appelle ni ``positions_get`` ni ``orders_get``. Le palier poste
-ajoute l'exclusion mutuelle avec l'observation périodique (§ 7 bis), relue juste avant ``initialize``. Puis le palier
-marché, pour chaque symbole de la liste : ``symbol_info`` une fois, ``symbol_info_tick`` cinq fois à 1 s d'intervalle,
-``copy_rates_from_pos`` en D1 puis en H1, trois barres chacun ; enfin ``shutdown``.
+ajoute l'exclusion mutuelle avec l'observation périodique et HISTO-XM (§ 7 bis), relue juste avant ``initialize``. Puis
+le palier marché, pour chaque symbole de la liste : ``symbol_info`` une fois, ``symbol_info_tick`` cinq fois à 1 s
+d'intervalle, ``copy_rates_from_pos`` en D1 puis en H1, trois barres chacun ; enfin ``shutdown``.
 
 Le module officiel n'est vu qu'à travers une liste blanche (``MT5_FUNCTIONS``) : toute autre fonction lève sans jamais
 atteindre le module. Le rapport, un JSON sur la sortie standard, est construit par liste blanche : aucun prix, aucun
@@ -65,7 +65,10 @@ D12_WRAPPER_SCRIPT: Final = "d12-launch.ps1"
 OBSERVATION_LOOP_SCRIPT: Final = "observation-loop.ps1"
 OBSERVATION_LAUNCH_SCRIPT: Final = "observation-launch"  # lanceur D11, seul ou enfant de la boucle
 OBSERVATION_LAUNCH_MODULE: Final = "traderia.mt5.observation_launch"
-POWERSHELL_IMAGES: Final = frozenset({"powershell.exe", "pwsh.exe"})
+HISTO_MODULE: Final = "traderia.mt5.histo_launch"  # lecture HISTO-XM : mêmes noms que la boucle (test)
+HISTO_WRAPPER_SCRIPT: Final = "histo-launch.ps1"
+# Une seule liste de vérité, tenue d'accord avec la boucle, le lanceur d'observation et l'enveloppe de D12 (test).
+POWERSHELL_IMAGES: Final = frozenset({"powershell.exe", "pwsh.exe", "powershell_ise.exe"})
 
 # --- liste fermée et liste blanche (fiche, § 3, § 4 et § 8 ; choix du propriétaire du 2026-12-20) -----------------
 SYMBOLS: Final = ("EURUSD",)
@@ -185,7 +188,9 @@ def exclusion_reasons(lines: Sequence[ProcessLine], own_pid: int) -> tuple[str, 
 
     - ``OBSERVATION_RUNNING`` : un PowerShell nomme le script de la boucle ou le lanceur d'observation ;
     - ``OBSERVATION_LAUNCHER_RUNNING`` : un processus nomme le module du lanceur D11 ;
-    - ``POWERSHELL_UNREADABLE`` : la ligne d'un PowerShell ne se lit pas (prudence, comme D4-bis).
+    - ``HISTO_RUNNING`` : un processus nomme le module de HISTO-XM, ou un PowerShell nomme son enveloppe ;
+    - ``POWERSHELL_UNREADABLE`` : la ligne d'un PowerShell (``powershell.exe``, ``pwsh.exe`` ou
+      ``powershell_ise.exe``) ne se lit pas (prudence, comme D4-bis).
 
     Son propre processus n'est jamais compté. Le nom du script se compare sans tenir compte de la casse, comme Windows.
     """
@@ -204,6 +209,8 @@ def exclusion_reasons(lines: Sequence[ProcessLine], own_pid: int) -> tuple[str, 
             reasons.add("OBSERVATION_RUNNING")
         if OBSERVATION_LAUNCH_MODULE in lowered:
             reasons.add("OBSERVATION_LAUNCHER_RUNNING")
+        if HISTO_MODULE in lowered or (powershell and HISTO_WRAPPER_SCRIPT in lowered):
+            reasons.add("HISTO_RUNNING")
     return tuple(sorted(reasons))
 
 

@@ -12,6 +12,10 @@
 #    démarrer ; sinon il attend 60 s, pour que la minute de requêtes d'un éventuel processus précédent soit
 #    écoulée, vérifie de nouveau, et refuse de même ; un refus écrit l'issue « refusé » (PID et image seulement)
 #    et sort avec le code 2 ;
+# 1 ter. exclusion mutuelle des lectures, aux deux vérifications : un PowerShell (powershell, pwsh, ISE) autre
+#    que lui-même qui nomme d12-launch.ps1, histo-launch.ps1, observation-loop.ps1 ou observation-launch.ps1, ou
+#    dont la ligne ne se lit pas, fait refuser de même, motif « LECTURE_EN_COURS » (PID et image seulement), code
+#    2 ; le parent n'est toléré que s'il est la boucle ou une console qui ne nomme aucune lecture ;
 # 2. il lance l'observation par « uv run --no-sync », depuis la racine du dépôt, avec les fichiers de comptes et de
 #    débits en arguments, la sortie standard (le rapport JSON) dans -Rapport et la sortie d'erreur (journaux filtrés)
 #    à côté ;
@@ -190,18 +194,76 @@ function Get-ObservationProcesses([int]$lanceur, [datetime]$depuis) {
     return $trouves
 }
 
+function Get-OtherReaders([object[]]$tous, [int]$soi, [int]$parent) {
+    # Exclusion mutuelle des lectures : PowerShell, autre que soi, qui nomme une autre lecture (D12, HISTO-XM, boucle,
+    # autre lanceur), ou dont la ligne de commande ne se lit pas (prudence, comme la boucle). Le parent n'est toléré
+    # que s'il est la boucle ou une console manuelle : illisible, ou nommant une autre lecture, il est retenu.
+    $coquilles = @('powershell.exe', 'pwsh.exe', 'powershell_ise.exe')
+    $lectures = @('d12-launch.ps1', 'histo-launch.ps1', 'observation-loop.ps1', 'observation-launch.ps1')
+    $lecturesParent = @('d12-launch.ps1', 'histo-launch.ps1', 'observation-launch.ps1')
+    $trouves = New-Object System.Collections.Generic.List[object]
+    foreach ($processus in @($tous)) {
+        $coquille = $false
+        foreach ($image in $coquilles) {
+            if ([string]::Equals([string]$processus.Name, $image, [StringComparison]::OrdinalIgnoreCase)) {
+                $coquille = $true
+            }
+        }
+        if (-not $coquille) { continue }
+        $id = [int]$processus.ProcessId
+        if ($id -eq $soi) { continue }
+        if ($null -eq $processus.CommandLine) {
+            $trouves.Add($processus)
+            continue
+        }
+        $noms = $lectures
+        if ($id -eq $parent) { $noms = $lecturesParent }
+        foreach ($nom in $noms) {
+            if (([string]$processus.CommandLine).IndexOf($nom, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                $trouves.Add($processus)
+                break
+            }
+        }
+    }
+    return $trouves
+}
+
+function Write-ReadRefusal([string]$verification, [object[]]$processus) {
+    # Refus sans rien démarrer : une autre lecture tourne ; seuls le PID et l'image de chaque processus sont écrits.
+    $liste = @(foreach ($p in $processus) { [ordered]@{ pid = [int]$p.ProcessId; image = [string]$p.Name } })
+    Write-Issue ([ordered]@{
+        issue                  = 'refusé'
+        motif                  = 'LECTURE_EN_COURS'
+        verification           = $verification
+        processus              = $liste
+        attente_prudentielle_s = $AttentePrudentielleSecondes
+        debut_attente_utc      = (Format-Utc $debutAttente)
+        fin_attente_utc        = (Format-Utc $finAttente)
+    })
+    Write-Host ('Observation refusée (' + $verification + ') : ' + $liste.Count + `
+        ' autre(s) lecture(s) en cours ou PowerShell illisible(s) ; rien n''est lancé.')
+    exit 2
+}
+
 # Période prudentielle (D4-bis) : vérification, attente, nouvelle vérification ; aucun lancement avant.
 $debutAttente = $null
 $finAttente = $null
+$parent = [int](Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId = ' + $PID)).ParentProcessId
 $autres = @(Get-ProjectPythonProcesses)
 if ($TolererApiServe) { $autres = @(Select-ApiServeNonToleres -processus $autres -racine $Racine) }
 if ($autres.Count -gt 0) { Write-Refusal -verification 'avant_attente' -processus $autres }
+$tableLecteurs = @(Get-CimInstance -ClassName Win32_Process)
+$lecteurs = @(Get-OtherReaders -tous $tableLecteurs -soi $PID -parent $parent)
+if ($lecteurs.Count -gt 0) { Write-ReadRefusal -verification 'avant_attente' -processus $lecteurs }
 $debutAttente = [DateTime]::UtcNow
 Start-Sleep -Seconds $AttentePrudentielleSecondes
 $finAttente = [DateTime]::UtcNow
 $autres = @(Get-ProjectPythonProcesses)
 if ($TolererApiServe) { $autres = @(Select-ApiServeNonToleres -processus $autres -racine $Racine) }
 if ($autres.Count -gt 0) { Write-Refusal -verification 'apres_attente' -processus $autres }
+$tableLecteurs = @(Get-CimInstance -ClassName Win32_Process)
+$lecteurs = @(Get-OtherReaders -tous $tableLecteurs -soi $PID -parent $parent)
+if ($lecteurs.Count -gt 0) { Write-ReadRefusal -verification 'apres_attente' -processus $lecteurs }
 
 $debut = [DateTime]::UtcNow
 $depuis = (Get-Date).AddSeconds(-1)
