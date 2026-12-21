@@ -2,27 +2,34 @@
 borner ce qu'une sortie peut faire. Il ne signe que les couples d'une table fermée, toujours sur la position ou
 l'ordre **relu**, jamais un déplacement de stop. Tout le reste est refusé avant la signature, sous un code fermé.
 
+Une fermeture n'est jamais signée de nouveau à l'aveugle : l'émetteur relit en base les fermetures déjà signées pour ce
+ticket, et ne signe que si la dernière ne peut plus agir (règle ``next_step``).
+
 La commande s'écrit en base avant tout envoi, puis se note au carnet des sorties, puis s'audite par identifiants
 seulement. Un échec du carnet ou de l'audit n'empêche jamais une sortie de partir. La base est remplacée par un
 magasin en mémoire ; la partie PostgreSQL est dans ``tests/integration/test_pg_exit_issuance.py``."""
 
 from __future__ import annotations
 
+import ast
 import dataclasses
 import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, NoReturn, cast
+from uuid import UUID
 
 import pytest
 from sqlalchemy import Engine
 from structlog.testing import capture_logs
 
 from tests.factories import NOW, symbol_spec
+from tests.fake_broker_support import quote
 from tests.unit.test_control_commands import BINDING, RING, SETTINGS
+from tests.unit.test_mt5_repeated_close import Bench
 from traderia.control import exit_issuance
 from traderia.control.exit_book import ExitBookError, ExitStoreError
 from traderia.control.exit_issuance import (
@@ -33,15 +40,16 @@ from traderia.control.exit_issuance import (
     ExitRequest,
     assemble_exit_command,
 )
-from traderia.control.exits import IssuedExit
+from traderia.control.exits import CommandReading, IssuedExit, ReadCommand
 from traderia.control.keys import HmacKeyRing
 from traderia.core.contracts import ManagementCommand, SymbolSpec, TradingMode
 from traderia.core.contracts.base import ContractModel
-from traderia.core.contracts.enums import ManagementAction, ManagementReason, Side
+from traderia.core.contracts.enums import CommandStatus, ManagementAction, ManagementReason, Side
 from traderia.core.ids import order_comment
 from traderia.core.ports import (
     BrokerOrder,
     BrokerOrderType,
+    BrokerOutcomeUnknownError,
     BrokerPosition,
     FillingPolicy,
     FixedClock,
@@ -49,6 +57,7 @@ from traderia.core.ports import (
     TimePolicy,
 )
 from traderia.core.signing import SignatureError
+from traderia.mt5.fake_broker import LoseResponse
 from traderia.storage.audit import AuditLog, verify_audit
 
 R = ManagementReason
@@ -67,10 +76,12 @@ REFUSED = [(reason, action) for reason in R for action in A if (reason, action) 
 REFUSAL_CODES = {refusal.value for refusal in ExitRefusal}
 
 
-def held(*, volume: str = "0.05", stop: str | None = "1990.00", symbol: str = "XAUUSD") -> BrokerPosition:
+def held(
+    *, volume: str = "0.05", stop: str | None = "1990.00", symbol: str = "XAUUSD", ticket: int = POSITION
+) -> BrokerPosition:
     return BrokerPosition(
-        ticket=POSITION,
-        identifier=POSITION,
+        ticket=ticket,
+        identifier=ticket,
         symbol=symbol,
         side=Side.BUY,
         volume=D(volume),
@@ -243,6 +254,16 @@ def test_a_cancel_targets_the_reread_order_and_describes_no_position() -> None:
 
 
 @pytest.mark.parametrize("action", [A.CLOSE, A.PARTIAL_CLOSE])
+def test_a_close_names_the_ticket_asked_among_positions_of_the_same_symbol(action: ManagementAction) -> None:
+    """Fermeture par ticket : une autre position du même symbole ne prête ni son ticket ni son volume."""
+    others = (held(ticket=500, volume="0.09"), held(volume="0.05"), held(ticket=502, volume="0.01"))
+    command = assemble(request(R.RISK_ENGINE, action), positions=others)
+    assert command.position_ticket == POSITION
+    assert command.position_volume_lots == D("0.05")
+    assert (command.close_volume_lots or command.position_volume_lots) <= D("0.05")
+
+
+@pytest.mark.parametrize("action", [A.CLOSE, A.PARTIAL_CLOSE])
 def test_a_position_gone_from_the_reread_is_refused(action: ManagementAction) -> None:
     assert refusal(request(R.RISK_ENGINE, action), positions=()) is ExitRefusal.TARGET_GONE
 
@@ -392,6 +413,20 @@ class MemoryStore:
         self._steps.append(f"put:{type(item).__name__}")
         self.stored.append(item)
 
+    def position_closes(
+        self, account_ref: str, position_ticket: int, *, limit: int, connection: Any
+    ) -> tuple[ManagementCommand, ...]:
+        """Comme la base : fermetures déjà écrites pour ce ticket, dans l'ordre de leur date signée."""
+        if self._fails:
+            raise RuntimeError("base indisponible")
+        found = [
+            c
+            for c in self.stored
+            if (c.account_ref, c.position_ticket) == (account_ref, position_ticket)
+            and c.action in (A.CLOSE, A.PARTIAL_CLOSE)
+        ]
+        return tuple(sorted(found, key=lambda c: c.created_at)[-limit:])
+
 
 class MemoryEngine:
     def __init__(self, steps: list[str]) -> None:
@@ -450,15 +485,19 @@ def issuer(
     fails: bool = False,
     book: NotedBook | None = None,
     keyring: HmacKeyRing = RING,
+    read: ReadCommand = lambda _: None,
+    store: MemoryStore | None = None,
+    binding: Any = BINDING,
 ) -> ExitIssuer:
-    store = MemoryStore(steps, fails=fails)
+    store = MemoryStore(steps, fails=fails) if store is None else store
     monkeypatch.setattr(exit_issuance, "ContractStore", lambda engine: store)
     return ExitIssuer(
         cast(Engine, MemoryEngine(steps)),
         audit=audit,
         book=NotedBook(steps) if book is None else book,
+        read=read,
         keyring=keyring,
-        binding=BINDING,
+        binding=binding,
         settings=SETTINGS,
     )
 
@@ -469,7 +508,8 @@ def issue(the_issuer: ExitIssuer, the_request: ExitRequest, **readings: Any) -> 
         positions=readings.get("positions", (held(),)),
         orders=readings.get("orders", (resting(),)),
         spec=readings.get("spec", spec()),
-        now=AT,
+        positions_as_of=readings.get("positions_as_of", readings.get("now", AT)),
+        now=readings.get("now", AT),
     )
 
 
@@ -602,11 +642,281 @@ def test_a_store_failure_leaves_nothing_issued(monkeypatch: pytest.MonkeyPatch, 
     assert [e.action for e in log.events()] == []  # aucune commande écrite, donc rien à envoyer ni à auditer
 
 
-def test_each_attempt_gets_a_new_command_id(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+# --- jamais une seconde fermeture à l'aveugle -------------------------------------------------------------------------
+
+
+class Statuses:
+    """Journal de la passerelle réduit à l'état des commandes ; ``None`` : aucun état lisible."""
+
+    def __init__(self) -> None:
+        self.seen: dict[UUID, CommandReading] = {}
+
+    def __call__(self, command_id: UUID) -> CommandReading | None:
+        return self.seen.get(command_id)
+
+    def set(self, command: ManagementCommand, status: CommandStatus, *, at: datetime = AT) -> None:
+        self.seen[command.command_id] = CommandReading(status=status, at=at, reason="constat")
+
+
+MAY_STILL_ACT = [None, CommandStatus.PENDING, CommandStatus.SENDING, CommandStatus.SENT, CommandStatus.UNKNOWN]
+NEVER_SETTLED_BY_TIME = [None, CommandStatus.SENDING, CommandStatus.SENT, CommandStatus.UNKNOWN]
+NOTHING_DONE = [CommandStatus.REJECTED, CommandStatus.EXPIRED, CommandStatus.CANCELLED, CommandStatus.FAILED]
+LATER = AT + timedelta(minutes=2)  # après l'échéance et l'attente la plus longue
+
+
+def refused_code(the_issuer: ExitIssuer, the_request: ExitRequest, **readings: Any) -> ExitRefusal:
+    with pytest.raises(ExitRefusedError) as refused:
+        issue(the_issuer, the_request, **readings)
+    return refused.value.code
+
+
+@pytest.mark.parametrize("status", MAY_STILL_ACT)
+@pytest.mark.parametrize("first", [A.CLOSE, A.PARTIAL_CLOSE])
+@pytest.mark.parametrize("second", [A.CLOSE, A.PARTIAL_CLOSE])
+def test_a_close_is_never_signed_again_while_the_last_one_may_still_act(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    first: ManagementAction,
+    second: ManagementAction,
+    status: CommandStatus | None,
+) -> None:
     steps: list[str] = []
+    ring, read = CountingRing(), Statuses()
     log = AuditLog(tmp_path / "audit.jsonl", FixedClock(NOW), actor="control")
-    the_issuer = issuer(monkeypatch, steps, NotedAudit(steps, log))
+    the_issuer = issuer(monkeypatch, steps, NotedAudit(steps, log), keyring=ring, read=read)
+    command = issue(the_issuer, request(R.RISK_ENGINE, first))
+    if status is not None:
+        read.set(command, status)
+    steps.clear()
+    assert refused_code(the_issuer, request(R.RISK_ENGINE, second)) is ExitRefusal.PREVIOUS_UNSETTLED
+    assert ring.signed == 1  # refusée avant la signature
+    assert steps == ["audit:management_command.refused"]  # ni écrite, ni notée au carnet
+    assert log.events()[-1].payload["code"] == "previous_unsettled"
+
+
+@pytest.mark.parametrize("status", NEVER_SETTLED_BY_TIME)
+def test_time_alone_never_settles_a_close_that_may_have_left(
+    monkeypatch: pytest.MonkeyPatch, status: CommandStatus | None
+) -> None:
+    """Une issue inconnue se réconcilie, et une commande écrite en base a toujours un état : l'échéance n'y change
+    rien."""
+    read = Statuses()
+    the_issuer = issuer(monkeypatch, [], BrokenAudit(), read=read)
     first = issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE))
-    second = issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE))
+    if status is not None:
+        read.set(first, status)
+    much_later = AT + timedelta(days=1)
+    code = refused_code(the_issuer, request(R.HOLDING_RULE, A.CLOSE), now=much_later)
+    assert code is ExitRefusal.PREVIOUS_UNSETTLED
+
+
+def test_a_clock_that_stepped_back_hides_no_unknown_close(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Horloge du poste reculée entre deux essais : la fermeture sans issue porte une date plus ancienne que celle déjà
+    refusée. Toutes les fermetures relues comptent, pas seulement la dernière par date."""
+    read = Statuses()
+    the_issuer = issuer(monkeypatch, [], BrokenAudit(), read=read)
+    read.set(issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE), now=LATER), CommandStatus.REJECTED, at=LATER)
+    stepped_back = issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE), now=AT)
+    read.set(stepped_back, CommandStatus.UNKNOWN)
+    after = LATER + timedelta(minutes=2)
+    assert refused_code(the_issuer, request(R.HOLDING_RULE, A.CLOSE), now=after) is ExitRefusal.PREVIOUS_UNSETTLED
+
+
+def test_another_reason_does_not_open_a_second_way(monkeypatch: pytest.MonkeyPatch) -> None:
+    the_issuer = issuer(monkeypatch, [], BrokenAudit())
+    issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE))
+    assert refused_code(the_issuer, request(R.MISSING_STOP, A.CLOSE)) is ExitRefusal.PREVIOUS_UNSETTLED
+
+
+def test_a_restart_forgets_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """La base fait foi, jamais la mémoire : un émetteur neuf, sans carnet, voit la fermeture déjà signée."""
+    steps: list[str] = []
+    store, read = MemoryStore(steps), Statuses()
+    before = issuer(monkeypatch, steps, BrokenAudit(), store=store, read=read)
+    read.set(issue(before, request(R.HOLDING_RULE, A.CLOSE)), CommandStatus.UNKNOWN)
+    after = issuer(monkeypatch, steps, BrokenAudit(), store=store, read=read)
+    assert refused_code(after, request(R.HOLDING_RULE, A.CLOSE), now=LATER) is ExitRefusal.PREVIOUS_UNSETTLED
+    assert len(store.stored) == 1
+
+
+def test_a_close_the_book_could_not_note_still_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    book = NotedBook([], error=ExitStoreError("journal des sorties indisponible"))
+    the_issuer = issuer(monkeypatch, [], BrokenAudit(), book=book)
+    issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE))
+    assert refused_code(the_issuer, request(R.HOLDING_RULE, A.CLOSE)) is ExitRefusal.PREVIOUS_UNSETTLED
+
+
+@pytest.mark.parametrize("status", NOTHING_DONE)
+def test_a_close_that_did_nothing_is_replaced_under_a_new_identifier(
+    monkeypatch: pytest.MonkeyPatch, status: CommandStatus
+) -> None:
+    """Une sortie n'est jamais abandonnée : rien n'a été exécuté, donc une commande neuve part de la relecture."""
+    read = Statuses()
+    the_issuer = issuer(monkeypatch, [], BrokenAudit(), read=read)
+    first = issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE))
+    read.set(first, status)
+    second = issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE), positions=(held(volume="0.04"),), now=LATER)
     assert first.command_id != second.command_id
     assert first.comment != second.comment
+    assert second.position_volume_lots == D("0.04")
+
+
+def test_a_close_never_picked_up_is_replaced_once_expired(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``PENDING`` lu au journal : la passerelle ne l'a jamais prise, et refuse de l'envoyer à l'échéance."""
+    read = Statuses()
+    the_issuer = issuer(monkeypatch, [], BrokenAudit(), read=read)
+    first = issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE))
+    read.set(first, CommandStatus.PENDING)
+    just_before = first.expires_at - timedelta(microseconds=1)
+    code = refused_code(the_issuer, request(R.HOLDING_RULE, A.CLOSE), now=just_before)
+    assert code is ExitRefusal.PREVIOUS_UNSETTLED
+    second = issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE), now=first.expires_at)
+    assert first.command_id != second.command_id
+
+
+@pytest.mark.parametrize("status", [CommandStatus.FILLED, CommandStatus.PARTIALLY_FILLED, *NOTHING_DONE])
+@pytest.mark.parametrize("before", [timedelta(seconds=1), timedelta(0)])
+def test_positions_read_no_later_than_the_last_outcome_sign_nothing(
+    monkeypatch: pytest.MonkeyPatch, status: CommandStatus, before: timedelta
+) -> None:
+    """La liste montre encore la position, mais sa lecture n'a pas commencé après l'issue : rien ne se signe sur elle.
+    Au même instant, rien ne dit laquelle a précédé l'autre."""
+    read = Statuses()
+    the_issuer = issuer(monkeypatch, [], BrokenAudit(), read=read)
+    settled_at = AT + timedelta(seconds=5)
+    read.set(issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE)), status, at=settled_at)
+    older = {"positions_as_of": settled_at - before, "now": LATER}
+    assert refused_code(the_issuer, request(R.HOLDING_RULE, A.CLOSE), **older) is ExitRefusal.PREVIOUS_UNSETTLED
+    fresh = {"positions_as_of": settled_at + timedelta(microseconds=1), "now": LATER}
+    issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE), **fresh)
+
+
+def test_an_outcome_dated_in_the_future_does_not_hold_an_exit_that_did_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Horloge douteuse : une fermeture refusée, donc sans effet, ne retient pas la suivante (règle ``next_step``)."""
+    read = Statuses()
+    the_issuer = issuer(monkeypatch, [], BrokenAudit(), read=read)
+    first = issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE))
+    read.set(first, CommandStatus.REJECTED, at=LATER + timedelta(hours=1))
+    assert issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE), now=LATER).command_id != first.command_id
+
+
+def test_what_remains_after_a_reduction_is_closed_at_the_reread_volume(monkeypatch: pytest.MonkeyPatch) -> None:
+    read = Statuses()
+    the_issuer = issuer(monkeypatch, [], BrokenAudit(), read=read)
+    read.set(issue(the_issuer, request(R.RISK_ENGINE, A.PARTIAL_CLOSE)), CommandStatus.FILLED)
+    rest = issue(the_issuer, request(R.RISK_ENGINE, A.CLOSE), positions=(held(volume="0.03"),), now=LATER)
+    assert rest.position_volume_lots == D("0.03")
+
+
+def test_the_close_of_another_position_holds_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    both = (held(), held(ticket=502, volume="0.02"))
+    the_issuer = issuer(monkeypatch, [], BrokenAudit())
+    issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE), positions=both)
+    second = issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE, position_ticket=502), positions=both)
+    assert (second.position_ticket, second.position_volume_lots) == (502, D("0.02"))
+
+
+def test_a_cancel_is_not_a_close_and_may_be_asked_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Annuler deux fois un ordre en attente ne peut rien ouvrir ; le second essai porte un nouvel identifiant."""
+    the_issuer = issuer(monkeypatch, [], BrokenAudit())
+    first = issue(the_issuer, request(R.PENDING_EXPIRY, A.CANCEL_PENDING))
+    second = issue(the_issuer, request(R.PENDING_EXPIRY, A.CANCEL_PENDING))
+    assert first.command_id != second.command_id
+
+
+def test_an_unreadable_outcome_refuses_and_says_so(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def unreadable(_: UUID) -> NoReturn:
+        raise OSError("journal des commandes illisible")
+
+    steps: list[str] = []
+    ring = CountingRing()
+    log = AuditLog(tmp_path / "audit.jsonl", FixedClock(NOW), actor="control")
+    the_issuer = issuer(monkeypatch, steps, NotedAudit(steps, log), keyring=ring, read=unreadable)
+    command = issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE))  # aucune fermeture avant elle : rien à relire
+    steps.clear()
+    with capture_logs() as logs:
+        code = refused_code(the_issuer, request(R.HOLDING_RULE, A.CLOSE), now=LATER)
+    assert code is ExitRefusal.PREVIOUS_UNSETTLED
+    assert ring.signed == 1
+    assert steps == ["audit:management_command.refused"]
+    [unread] = [entry for entry in logs if entry["event"] == "management_command_previous_unreadable"]
+    assert unread["log_level"] == "critical"
+    assert set(unread) == {"event", "log_level", "command_id", "account_ref", "position_ticket", "error_type"}
+    assert (unread["command_id"], unread["error_type"]) == (str(command.command_id), "OSError")
+    assert all("illisible" not in str(value) for value in unread.values())
+
+
+def test_a_held_exit_is_visible_by_its_code_and_its_audit(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Une sortie retenue par une issue inconnue se voit : code fermé levé, journal, audit avec le ticket."""
+    steps: list[str] = []
+    log = AuditLog(tmp_path / "audit.jsonl", FixedClock(NOW), actor="control")
+    read = Statuses()
+    the_issuer = issuer(monkeypatch, steps, NotedAudit(steps, log), read=read)
+    read.set(issue(the_issuer, request(R.MISSING_STOP, A.CLOSE)), CommandStatus.UNKNOWN)
+    with capture_logs() as logs:
+        code = refused_code(the_issuer, request(R.MISSING_STOP, A.CLOSE), now=LATER)
+    assert code is ExitRefusal.PREVIOUS_UNSETTLED
+    assert [(e["event"], e["code"]) for e in logs] == [("management_command_refused", "previous_unsettled")]
+    assert log.events()[-1].payload == {
+        "code": "previous_unsettled",
+        "account_ref": BINDING.account_ref,
+        "mode": BINDING.mode.value,
+        "reason": "MISSING_STOP",
+        "action": "CLOSE",
+        "position_ticket": POSITION,
+    }
+
+
+def test_a_held_exit_leaves_the_server_stop_in_place_and_effective(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Retenir une seconde fermeture ne touche ni la position ni son stop : le serveur ferme quand le prix l'atteint."""
+    bench = Bench(Side.BUY)
+    real, now = bench.readings(), bench.clock.now()
+    the_binding = dataclasses.replace(BINDING, expected_login=real.login, expected_server=real.server)
+    read = Statuses()
+    the_issuer = issuer(monkeypatch, [], BrokenAudit(), read=read, binding=the_binding)
+    the_request = request(R.HOLDING_RULE, A.CLOSE, position_ticket=bench.ticket)
+    before = bench.broker.positions()
+    read.set(issue(the_issuer, the_request, positions=before, now=now), CommandStatus.UNKNOWN, at=now)
+    late = now + timedelta(minutes=2)
+    assert refused_code(the_issuer, the_request, positions=before, now=late) is ExitRefusal.PREVIOUS_UNSETTLED
+    [position] = bench.broker.positions()
+    assert position.stop_loss == before[0].stop_loss is not None
+    assert bench.broker.send_count == 0
+    quote(bench.broker, "1.07400", "1.07410")
+    assert bench.broker.positions() == ()
+
+
+def test_the_signer_reaches_neither_the_guardian_nor_the_emergency_lock() -> None:
+    source = Path(exit_issuance.__file__).read_text(encoding="utf-8")
+    imported = {node.module or "" for node in ast.walk(ast.parse(source)) if isinstance(node, ast.ImportFrom)}
+    assert not {name for name in imported if "guardian" in name or "kill_switch" in name or "mt5" in name}
+
+
+@pytest.mark.parametrize("side", [Side.BUY, Side.SELL])
+def test_a_lost_answer_never_opens_an_opposite_position(monkeypatch: pytest.MonkeyPatch, side: Side) -> None:
+    """De la signature au courtier simulé : la réponse se perd, la fermeture a pourtant eu lieu. L'émetteur refuse de
+    signer tant que l'issue est inconnue, puis refuse parce que la position n'est plus là. Un seul envoi, aucune
+    position inverse."""
+    bench = Bench(side)
+    seen = bench.broker.positions()
+    now = bench.clock.now()
+    real = bench.readings()
+    the_binding = dataclasses.replace(BINDING, expected_login=real.login, expected_server=real.server)
+    read = Statuses()
+    the_issuer = issuer(monkeypatch, [], BrokenAudit(), read=read, binding=the_binding)
+    the_request = request(R.HOLDING_RULE, A.CLOSE, position_ticket=bench.ticket)
+    command = issue(the_issuer, the_request, positions=seen, now=now)
+    order = bench.prepare(command)
+    assert order.position_ticket == bench.ticket
+    assert order.volume == seen[0].volume
+    bench.broker.script_send(LoseResponse())
+    with pytest.raises(BrokerOutcomeUnknownError):
+        bench.broker.send(order)
+    read.set(command, CommandStatus.UNKNOWN, at=now)
+    late = now + timedelta(minutes=2)
+    assert refused_code(the_issuer, the_request, positions=seen, now=late) is ExitRefusal.PREVIOUS_UNSETTLED
+    read.set(command, CommandStatus.FILLED, at=now)  # réconciliée
+    reread = bench.broker.positions()
+    assert refused_code(the_issuer, the_request, positions=reread, now=late) is ExitRefusal.TARGET_GONE
+    assert bench.broker.send_count == 1
+    assert bench.broker.positions() == ()
