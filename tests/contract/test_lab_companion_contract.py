@@ -1,4 +1,4 @@
-"""Fichiers compagnons d'un jeu de données (option B de l'ADR « fichiers compagnons ») : champ ``companion_files`` du
+"""Fichiers compagnons d'un jeu de données (ADR 0053, option B) : champ ``companion_files`` du
 ``DatasetDescriptor`` (contrat 1 -> 2), compris dans l'empreinte du contenu, sous la seule racine ``server_times/``.
 
 Ces tests figent trois garanties : sans compagnon, l'empreinte et la relecture d'un ancien descripteur ne changent pas
@@ -34,6 +34,14 @@ def test_the_descriptor_moves_to_version_2_with_the_new_field() -> None:
     assert DatasetDescriptor.CONTRACT_VERSION == 2
     assert "companion_files" in DatasetDescriptor.model_json_schema()["properties"]
     assert dataset().companion_files == ()  # facultatif, vide par défaut
+
+
+def test_an_empty_companion_list_is_written_in_the_serialised_form() -> None:
+    """Forme approuvée de l'ADR 0053 : ``companion_files`` est écrit même vide (``[]``), pas omis comme le champ de
+    l'ADR 0047. Le lecteur de version 1 refuse donc tout ``dataset.json`` écrit après le changement."""
+    current = dataset()
+    assert current.model_dump(mode="json")["companion_files"] == []
+    assert '"companion_files":[]' in current.model_dump_json()
 
 
 def test_without_companions_the_digest_is_the_one_computed_before_the_change() -> None:
@@ -86,6 +94,7 @@ def test_a_companion_listed_twice_is_refused() -> None:
         "quality.json",
         "other/x.parquet",
         "server_times",
+        "server_times/",
         "server_timesx/x.parquet",
     ],
 )

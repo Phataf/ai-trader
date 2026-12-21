@@ -1,10 +1,11 @@
-"""Fichiers compagnons dans le catalogue (option B de l'ADR « fichiers compagnons ») : l'importateur HISTO-XM inscrit le
+"""Fichiers compagnons dans le catalogue (ADR 0053, option B) : l'importateur HISTO-XM inscrit le
 fichier des heures brutes dans ``companion_files``, ``catalog.verify`` le contrôle comme un fichier de données, et un
 jeu écrit avant le changement (compagnon présent mais non listé) est refusé, jamais toléré. Données fictives."""
 
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -80,6 +81,22 @@ def test_a_dataset_imported_before_the_change_is_refused_never_tolerated(tmp_pat
     assert catalog.verify(DATASET, "1.0.0") == [f"fichier inattendu : {SERVER_TIMES}"]
     with pytest.raises(IntegrityError, match="inattendu"):
         catalog.market_store(DATASET, "1.0.0", FixedClock(NOW))
+
+
+def test_register_refuses_a_listed_companion_missing_on_the_disk(tmp_path: Path) -> None:
+    """``register`` passe par la même vérification que ``verify`` : le compagnon doit être sur le disque avant
+    l'enregistrement. Seule une copie de la version sans son compagnon est enregistrée (autre version, même contenu)."""
+    catalog, descriptor = imported(tmp_path)
+    report = catalog.quality(DATASET, "1.0.0")
+    copy = catalog.version_dir(DATASET, "1.0.1")
+    shutil.copytree(catalog.version_dir(DATASET, "1.0.0"), copy)
+    for name in ("dataset.json", "quality.json", SERVER_TIMES):
+        (copy / name).unlink()
+    with pytest.raises(IntegrityError, match=f"fichier absent : {SERVER_TIMES}"):
+        catalog.register(
+            descriptor.model_copy(update={"version": "1.0.1"}),
+            report.model_copy(update={"dataset_version": "1.0.1"}),
+        )
 
 
 def test_a_dataset_without_a_companion_is_unchanged(tmp_path: Path) -> None:
