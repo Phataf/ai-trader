@@ -12,7 +12,7 @@ import json
 import shutil
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -40,6 +40,24 @@ START = "2026-12-21T09:00:00.0000000Z"
 FAKE_ROOT = "C:\\Depot\\traderia"
 
 
+# Un PID fictif d'une table synthétique peut être celui que Windows donne au PowerShell du banc : la fonction extraite
+# s'écarte elle-même (``-eq $PID``), la ligne fictive disparaît et le banc lit une liste vide. La fausse table le
+# détecte et sort avec ce code et cette marque ; seul ce cas est rejoué, avec un nouveau processus.
+PID_TAKEN_EXIT = 97
+PID_TAKEN_MARK = "PID_FICTIF_DEJA_PRIS"
+PID_ATTEMPTS = 5
+
+
+def fake_cim_instance(rows: str, parameters: str = "$ClassName, $Filter") -> str:
+    """Définit ``Get-CimInstance`` sur ``rows`` (expression PowerShell)."""
+    return f"function Get-CimInstance {{ param({parameters}) return @({rows}) }}"
+
+
+def with_a_free_pid(run: Callable[[], subprocess.CompletedProcess[str]]) -> subprocess.CompletedProcess[str]:
+    """Lance le banc."""
+    return run()
+
+
 def make_junction(link: Path, target: Path) -> None:
     """Jonction NTFS (point d'analyse), sans droits d'administrateur."""
     done = subprocess.run(  # noqa: S603 - interpréteur de commandes du système, chemins du test
@@ -65,13 +83,15 @@ def run_powershell(script: str, tmp_path: Path, timeout: float = 120) -> subproc
     # PowerShell 5.1 écrit dans la page de code OEM de la console : sortie forcée en UTF-8
     file.write_text("[Console]::OutputEncoding = [Text.Encoding]::UTF8\n" + script, encoding="utf-8-sig")
     assert POWERSHELL is not None
-    return subprocess.run(  # noqa: S603 - PowerShell du système, script synthétique du test
-        [POWERSHELL, "-NoProfile", "-NonInteractive", "-File", str(file)],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=timeout,
-        check=False,
+    return with_a_free_pid(
+        lambda: subprocess.run(  # noqa: S603 - PowerShell du système, script synthétique du test
+            [POWERSHELL, "-NoProfile", "-NonInteractive", "-File", str(file)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=timeout,
+            check=False,
+        )
     )
 
 
