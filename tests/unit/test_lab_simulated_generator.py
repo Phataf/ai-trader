@@ -7,7 +7,7 @@ reprennent ceux des tests existants."""
 from __future__ import annotations
 
 import hashlib
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -328,3 +328,128 @@ def test_fields_added_since_1_0_0_are_exactly_the_listed_ones() -> None:
     assert set(_ADDED_IN_1_1_0) <= set(SimulationParameters.model_fields)
     assert set(SimulationParameters.model_fields) - set(MAIN_PARAMETERS) == set(_ADDED_IN_1_1_0)
     assert "session" in _ADDED_IN_1_1_0
+
+
+# --- C4 : trous de données ------------------------------------------------------------------------------------------
+
+GAP_ONE = {"start": datetime(2025, 1, 7, 10, tzinfo=UTC), "end": datetime(2025, 1, 7, 12, tzinfo=UTC)}  # 8 barres M15
+GAP_TWO = {"start": datetime(2025, 1, 8, 13, tzinfo=UTC), "end": datetime(2025, 1, 8, 13, 45, tzinfo=UTC)}  # 3 barres
+
+
+def with_gaps(params: SimulationParameters, *gaps: dict[str, datetime]) -> SimulationParameters:
+    return SimulationParameters.model_validate({**params.model_dump(), "gaps": list(gaps)})
+
+
+def in_gaps(moment: datetime) -> bool:
+    return any(gap["start"] <= moment < gap["end"] for gap in (GAP_ONE, GAP_TWO))
+
+
+@pytest.mark.parametrize("spread", [False, True], ids=["fixed-spread", "spread-model"])
+def test_gap_bars_are_removed_after_generation(spread: bool) -> None:
+    """Les barres des trous sont retirées **après** la génération : les autres sont celles de la même graine sans trou,
+    barre pour barre, spread compris (il ne dépend que du rang). Le chemin de prix reste continu."""
+    params, seed, count, _ = REFERENCE_CASES["m15-calm-and-trend"]
+    params = with_spread_model(params) if spread else params
+    full = generate_bars(params, seed=seed)
+    gapped = generate_bars(with_gaps(params, GAP_ONE, GAP_TWO), seed=seed)
+    removed = [bar for bar in full if in_gaps(bar.open_time_utc)]
+    assert len(removed) == 11
+    assert len(gapped) == count - 11
+    assert gapped == [bar for bar in full if not in_gaps(bar.open_time_utc)]
+
+
+def test_a_gap_leaves_a_jump_at_the_resumption() -> None:
+    """Le prix continue pendant le trou : la première barre après lui n'ouvre pas à la clôture de la dernière avant."""
+    params, seed, _, _ = REFERENCE_CASES["m15-calm-and-trend"]
+    gapped = generate_bars(with_gaps(params, GAP_ONE), seed=seed)
+    after = next(i for i, bar in enumerate(gapped) if bar.open_time_utc >= GAP_ONE["end"])
+    assert gapped[after - 1].open_time_utc < GAP_ONE["start"]
+    assert gapped[after].open != gapped[after - 1].close
+
+
+def test_adjacent_gaps_are_allowed() -> None:
+    params, seed, count, _ = REFERENCE_CASES["m15-calm-and-trend"]
+    first = {"start": GAP_ONE["start"], "end": GAP_ONE["end"]}
+    second = {"start": GAP_ONE["end"], "end": datetime(2025, 1, 7, 13, tzinfo=UTC)}
+    assert len(generate_bars(with_gaps(params, first, second), seed=seed)) == count - 12
+
+
+@pytest.mark.parametrize(
+    "gaps",
+    [
+        pytest.param(
+            [{"start": datetime(2025, 1, 7, 12, tzinfo=UTC), "end": datetime(2025, 1, 7, 10, tzinfo=UTC)}],
+            id="end-before-start",
+        ),
+        pytest.param(
+            [{"start": datetime(2025, 1, 7, 10, tzinfo=UTC), "end": datetime(2025, 1, 7, 10, tzinfo=UTC)}], id="empty"
+        ),
+        pytest.param(
+            [{"start": datetime(2025, 1, 7, 10, 5, tzinfo=UTC), "end": datetime(2025, 1, 7, 12, tzinfo=UTC)}],
+            id="start-not-aligned-on-the-unit",
+        ),
+        pytest.param(
+            [{"start": datetime(2025, 1, 7, 10, tzinfo=UTC), "end": datetime(2025, 1, 7, 12, 5, tzinfo=UTC)}],
+            id="end-not-aligned-on-the-unit",
+        ),
+        pytest.param(
+            [
+                {
+                    "start": datetime.fromisoformat("2025-01-07T10:00:00"),
+                    "end": datetime.fromisoformat("2025-01-07T12:00:00"),
+                }
+            ],
+            id="no-time-zone",
+        ),
+        pytest.param(
+            [
+                {"start": datetime(2025, 1, 7, 10, tzinfo=timezone(timedelta(hours=2))), "end": GAP_ONE["end"]},
+            ],
+            id="not-utc",
+        ),
+        pytest.param([GAP_TWO, GAP_ONE], id="unsorted"),
+        pytest.param(
+            [GAP_ONE, {"start": datetime(2025, 1, 7, 11, tzinfo=UTC), "end": datetime(2025, 1, 7, 13, tzinfo=UTC)}],
+            id="overlapping",
+        ),
+    ],
+)
+def test_malformed_gaps_are_refused(gaps: list[dict[str, datetime]]) -> None:
+    params, _, _, _ = REFERENCE_CASES["m15-calm-and-trend"]
+    with pytest.raises(ValidationError, match="trou"):
+        with_gaps(params, *gaps)
+
+
+def test_the_gaps_enter_the_spec_only_when_set(tmp_path: Path) -> None:
+    params, seed, _, _ = REFERENCE_CASES["m15-calm-and-trend"]
+    gapped = with_gaps(params, GAP_ONE, GAP_TWO)
+    spec = spec_of(tmp_path / "set", gapped, seed)
+    assert spec.parameters["gaps"] == [
+        {"start": "2025-01-07T10:00:00Z", "end": "2025-01-07T12:00:00Z"},
+        {"start": "2025-01-08T13:00:00Z", "end": "2025-01-08T13:45:00Z"},
+    ]
+    assert SimulationParameters.model_validate(spec.parameters) == gapped
+    assert spec_of(tmp_path / "none", with_gaps(params), seed).parameters == MAIN_PARAMETERS
+
+
+def test_the_gaps_field_is_listed_as_added_in_1_1_0() -> None:
+    assert "gaps" in _ADDED_IN_1_1_0
+
+
+@pytest.mark.parametrize("timeframe", ["M1", "M5", "M15", "H1"])
+def test_the_new_york_session_is_allowed_up_to_h1(timeframe: str) -> None:
+    params, _, _, _ = REFERENCE_CASES["m15-calm-and-trend"]
+    allowed = SimulationParameters.model_validate(
+        {**params.model_dump(), "timeframe": timeframe, "session": "new_york_17"}
+    )
+    assert allowed.session == "new_york_17"
+
+
+def test_the_new_york_session_is_refused_above_h1() -> None:
+    """Au-dessus de H1, les barres resteraient alignées sur l'époque UTC et non sur le minuit du serveur : refus typé
+    (validateur), jamais un assert. Le D1 de la session ``utc_21`` reste permis."""
+    params, _, _, _ = REFERENCE_CASES["m15-calm-and-trend"]
+    with pytest.raises(ValidationError, match="new_york_17"):
+        SimulationParameters.model_validate({**params.model_dump(), "timeframe": "D1", "session": "new_york_17"})
+    daily = SimulationParameters.model_validate({**params.model_dump(), "timeframe": "D1"})
+    assert daily.session == "utc_21"
