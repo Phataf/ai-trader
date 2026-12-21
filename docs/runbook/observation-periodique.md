@@ -176,4 +176,7 @@ pourquoi toute modification du lanceur change son empreinte et refuse le démarr
 ## Ce qui reste ouvert
 
 - H-OBS-1 n'est pas vérifiée (`xm-facts.md`) : sans constat, la boucle refuse de démarrer.
-- Extension aux comptes B et C : chantier 5, après la fusion de la boucle.
+- La boucle ne lit que le compte A. Pour B et C, seul existe le script d'une première lecture unique,
+  `ops/windows/account-observation-launch.ps1` ([`cli-administration.md`](cli-administration.md)). La boucle, D12 et le
+  lanceur de A le tiennent pour une autre lecture, dès son attente de 60 secondes. Deux terminaux en marche ensemble
+  n'ont jamais été essayés.

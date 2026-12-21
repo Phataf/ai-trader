@@ -52,7 +52,10 @@ pas sans un nouvel accord.
 uv run python -m traderia.mt5.observation_launch
 ```
 
-- Compte `xm-demo-a` seulement ; B, C et le laboratoire sont refusés même configurés.
+- Sans option, compte `xm-demo-a` seulement. B et C ont leur propre script
+  ([`cli-administration.md`](cli-administration.md)) ; R et le laboratoire sont refusés même configurés.
+- Deux entrées du fichier des comptes qui désignent le même compte, ou le même terminal, font refuser la lecture
+  (`ACCOUNT_DECLARED_TWICE`, `TERMINAL_SHARED`).
 - Il ne lit **jamais** le coffre, n'appelle ni `login`, ni `order_check`, ni `order_send`, ni `symbol_select`.
 - Il ne connaît que **douze fonctions** du paquet :
   - session : `initialize` (chemin du terminal et mode portable, sans identifiant), `shutdown`, `last_error` ;

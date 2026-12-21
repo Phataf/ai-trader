@@ -40,6 +40,12 @@ palier compte dit si le solde du résultat d'``account_info`` qu'il vient de val
 Aucun appel de plus ; ni le montant ni rien qui en dérive ne sort de ce module, qui ne garde que trois booléens
 (``Progress``). Un solde invalide n'arrête rien : ``balance_read`` est faux, et les motifs d'arrêt ne changent pas.
 
+Comptes B et C (première lecture de chacun, sur confirmation distincte du propriétaire) : mêmes contrôles, même ordre.
+Le compte demandé doit être celui de la configuration et le dossier du terminal doit porter son nom. En plus, aucun
+autre terminal ne doit tourner (``TERMINAL_NOT_ALONE``) ; A garde sa règle. La liste est fermée
+(``OBSERVABLE_ACCOUNTS``) : R et le laboratoire n'en font pas partie. Un terminal que le compte Windows courant ne peut
+pas interroger n'est pas vu.
+
 Aucun de ces contrôles ne dit quel mot de passe a servi. Les droits du compte sont rapportés tels quels.
 """
 
@@ -73,6 +79,9 @@ from .rate_limit import RateLimiter
 _log = structlog.get_logger(__name__)
 
 OBSERVED_ACCOUNT: Final = "xm-demo-a"
+"""Compte observé par défaut, seul compte de la boucle et de D12."""
+OBSERVABLE_ACCOUNTS: Final = (OBSERVED_ACCOUNT, "xm-demo-b", "xm-demo-c")
+"""Liste fermée des comptes que ce mode peut observer."""
 
 SESSION_FUNCTIONS: Final = ("initialize", "shutdown", "last_error")
 STATE_FUNCTIONS: Final = (
@@ -232,12 +241,13 @@ class Observation:
         machine: Machine,
         clock: Clock,
         history_baseline: bool = True,
+        account: str = OBSERVED_ACCOUNT,
     ) -> None:
-        if config.account_ref != OBSERVED_ACCOUNT:
+        if account not in OBSERVABLE_ACCOUNTS or config.account_ref != account:
             raise ObservationStoppedError("ACCOUNT_NOT_OBSERVABLE")
         self._expected = config.require_filled()
         self._path = PureWindowsPath(config.terminal_path)
-        if not config.portable or self._path.parent.name.lower() != OBSERVED_ACCOUNT:
+        if not config.portable or self._path.parent.name.lower() != account:
             raise ObservationStoppedError("TERMINAL_NOT_DEDICATED")
         self._session = _wrapped(module, SESSION_FUNCTIONS)
         self._state = _wrapped(module, STATE_FUNCTIONS)
@@ -247,6 +257,7 @@ class Observation:
         self._machine = machine
         self._clock = clock
         self._history_baseline = history_baseline
+        self._alone = account != OBSERVED_ACCOUNT  # B et C : aucun autre terminal en marche
         self._known: frozenset[tuple[str, int]] | None = None  # historique au rattachement ; None : aucun
         self._open = False
         self._attached = False
@@ -369,8 +380,11 @@ class Observation:
         reasons = []
         if self._machine.open_ports():
             reasons.append("INTERNAL_SERVER_LISTENING")
-        if self._path not in {PureWindowsPath(path) for path in self._machine.running_terminals()}:
+        running = {PureWindowsPath(path) for path in self._machine.running_terminals()}
+        if self._path not in running:
             reasons.append("TERMINAL_NOT_RUNNING")
+        if self._alone and running - {self._path}:
+            reasons.append("TERMINAL_NOT_ALONE")
         if reasons:
             raise ObservationStoppedError(*reasons)
         self._same_terminal()

@@ -178,3 +178,26 @@ vert : ce lanceur n'en lit aucun. La checklist de l'opérateur est dans
   `TERMINAL_NOT_RUNNING`, `TERMINAL_NOT_UNIQUE`, `UNEXPECTED_LAUNCH`, `TERMINAL_API_TRADING_NOT_OFF`, `ACCOUNT_LEVERAGE_MISMATCH`, `POSITION_OPEN`…). Un poste
   illisible, un délai dépassé sur un port ou une panne imprévue valent un refus, jamais « rien d'ouvert ». Après un
   refus, aucune nouvelle lecture sans l'accord du propriétaire (critères d'arrêt du texte).
+
+## Première lecture du compte de démo B ou C (hors de `traderia`)
+
+```powershell
+.\ops\windows\account-observation-launch.ps1 -Compte 'xm-demo-b' -Accounts 'config\demo\accounts.yaml' -Compliance 'config\compliance.yaml' -Rapport 'C:\TraderIA-Observation\observation-b.json'
+```
+
+**Une confirmation écrite du propriétaire par compte, une seule lecture, B avant C.** Rien ne lance ce script : le
+propriétaire le tape dans une console PowerShell ordinaire, non élevée, depuis la racine du dépôt.
+
+- **Ce qui ne change pas.** Mêmes contrôles et même rapport que pour A ; seul `account` diffère. Le script attend
+  60 secondes, lit une fois, n'écrase aucun fichier et n'arrête jamais un terminal. Il prend le verrou des lectures.
+- **Ce qui change pour B et C** :
+  - le terminal du compte lu doit être le seul en marche (`TERMINAL_NOT_ALONE`) : fermer d'abord celui de A ;
+  - le fichier des comptes est examiné avant le verrou : un compte absent (`ACCOUNT_B_NOT_CONFIGURED`,
+    `ACCOUNT_C_NOT_CONFIGURED`) ou non rempli (`CONFIGURATION_REFUSED`) est refusé sans rien demander d'autre ;
+  - l'API locale doit être arrêtée : ce script ne la tolère pas.
+- **Isolation, pour tous les comptes, A compris.** Le dossier du terminal porte le nom du compte
+  (`TERMINAL_NOT_DEDICATED`). Deux entrées qui désignent le même compte (`ACCOUNT_DECLARED_TWICE`) ou le même terminal
+  (`TERMINAL_SHARED`) font refuser la lecture.
+- **Hors de portée.** R et le laboratoire sont refusés. La boucle et D12 restent limitées à A. L'interface n'affiche pas
+  encore un rapport de B ou de C.
+- **Ne pas renommer ce script** : le lanceur de A, la boucle et D12 le reconnaissent à son nom.

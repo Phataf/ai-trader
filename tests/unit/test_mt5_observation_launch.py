@@ -305,6 +305,7 @@ MANUAL_LAUNCHERS = frozenset(
         "ops/windows/observation-loop.ps1",  # boucle OBS-CODE : lancée à la main, au second temps
         "ops/windows/observation-loop.psm1",
         "ops/windows/d12-launch.ps1",  # D12 : lecture unique, lancée à la main par le propriétaire
+        "ops/windows/account-observation-launch.ps1",  # B, C : première lecture unique, lancée à la main
     }
 )
 SCHEDULERS = (
