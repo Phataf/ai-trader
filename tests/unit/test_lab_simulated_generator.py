@@ -7,9 +7,10 @@ reprennent ceux des tests existants."""
 from __future__ import annotations
 
 import hashlib
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic import ValidationError
@@ -18,6 +19,7 @@ from traderia.core.contracts.lab import GeneratorSpec
 from traderia.core.ports import FixedClock
 from traderia.lab.data import DatasetCatalog
 from traderia.lab.data.simulated import (
+    _ADDED_IN_1_1_0,
     SimulationParameters,
     SpreadModel,
     VolatilityRegime,
@@ -242,3 +244,87 @@ def test_spread_points_and_the_spread_model_are_exclusive(changes: dict[str, obj
 def test_a_spread_model_is_validated(changes: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         SpreadModel.model_validate({**SPREAD.model_dump(), **changes})
+
+
+# --- C3 : session de New York ----------------------------------------------------------------------------------------
+
+NEW_YORK = ZoneInfo("America/New_York")
+SERVER_OFFSET_FROM_NEW_YORK = timedelta(hours=7)  # heure du serveur = heure de New York + 7 (H1)
+# Semaines des changements d'heure de 2024 : États-Unis le 10 mars et le 3 novembre, Europe le 31 mars et le 27 octobre
+# (les semaines d'écart entre les deux sont comprises).
+SESSION_WINDOWS = (datetime(2024, 3, 4, tzinfo=UTC), datetime(2024, 10, 14, tzinfo=UTC))
+
+
+def session_bars(start: datetime, *, session: str = "new_york_17") -> list[datetime]:
+    params, _, _, _ = REFERENCE_CASES["m15-calm-and-trend"]
+    shifted = SimulationParameters.model_validate(
+        {**params.model_dump(), "start": start, "bars": 6 * 480, "session": session}
+    )
+    return [bar.open_time_utc for bar in generate_bars(shifted, seed=7)]
+
+
+def server_wall_clock(moment: datetime) -> datetime:
+    return moment.astimezone(NEW_YORK) + SERVER_OFFSET_FROM_NEW_YORK
+
+
+@pytest.mark.parametrize("start", SESSION_WINDOWS, ids=["spring-2024", "autumn-2024"])
+def test_the_new_york_session_closes_and_opens_at_the_server_midnight(start: datetime) -> None:
+    """En heure du serveur (New York + 7), été, hiver et semaines d'écart compris : aucune barre le samedi ni le
+    dimanche, dernière barre du vendredi à 23:45 (H-IMPORT-04), ouverture du lundi à 00:00 (K2)."""
+    server = [server_wall_clock(moment) for moment in session_bars(start)]
+    assert {moment.weekday() for moment in server} <= {0, 1, 2, 3, 4}
+    fridays = {moment.date() for moment in server if moment.weekday() == 4}
+    mondays = {moment.date() for moment in server if moment.weekday() == 0} - {server[0].date()}
+    assert len(fridays) >= 5 and len(mondays) >= 5
+    for day in fridays:
+        assert max(m for m in server if m.date() == day).time() == time(23, 45)
+    for day in mondays:
+        assert min(m for m in server if m.date() == day).time() == time(0, 0)
+
+
+def test_the_new_york_session_follows_new_york_summer_time_in_utc() -> None:
+    """La dernière barre du vendredi est à 20:45 UTC en heure d'été de New York, à 21:45 UTC en heure d'hiver."""
+    last: dict[date, datetime] = {}
+    for start in SESSION_WINDOWS:
+        for moment in session_bars(start):
+            if moment.astimezone(NEW_YORK).weekday() == 4:
+                last[moment.date()] = max(last.get(moment.date(), moment), moment)
+    assert last[date(2024, 3, 8)].time() == time(21, 45)  # New York en heure d'hiver
+    assert last[date(2024, 3, 15)].time() == time(20, 45)  # New York en heure d'été, Europe encore en hiver
+    assert last[date(2024, 11, 1)].time() == time(20, 45)  # Europe en hiver, New York encore en été
+    assert last[date(2024, 11, 8)].time() == time(21, 45)
+
+
+def test_the_default_session_keeps_the_utc_closure() -> None:
+    """Sans ``session``, la fermeture reste celle de 1.0.0 : vendredi 21 h UTC, dimanche 21 h UTC (épinglage C1)."""
+    params, _, _, _ = REFERENCE_CASES["m15-calm-and-trend"]
+    assert params.session == "utc_21"
+    assert session_bars(SESSION_WINDOWS[0], session="utc_21") == session_bars(SESSION_WINDOWS[0], session="utc_21")
+    assert all(
+        not (moment.weekday() == 4 and moment.hour >= 21)
+        for moment in session_bars(SESSION_WINDOWS[0], session="utc_21")
+    )
+
+
+def test_an_unknown_session_is_refused() -> None:
+    params, _, _, _ = REFERENCE_CASES["m15-calm-and-trend"]
+    with pytest.raises(ValidationError):
+        SimulationParameters.model_validate({**params.model_dump(), "session": "london_16"})
+
+
+def test_the_session_enters_the_spec_only_when_it_departs_from_its_default(tmp_path: Path) -> None:
+    params, seed, _, _ = REFERENCE_CASES["m15-calm-and-trend"]
+    new_york = SimulationParameters.model_validate({**params.model_dump(), "session": "new_york_17"})
+    spec = spec_of(tmp_path / "set", new_york, seed)
+    assert spec.parameters["session"] == "new_york_17"
+    assert SimulationParameters.model_validate(spec.parameters) == new_york
+    explicit = SimulationParameters.model_validate({**params.model_dump(), "session": "utc_21"})
+    assert spec_of(tmp_path / "default", explicit, seed).parameters == MAIN_PARAMETERS
+
+
+def test_fields_added_since_1_0_0_are_exactly_the_listed_ones() -> None:
+    """Cohérence de ``_ADDED_IN_1_1_0`` : chaque nom est un champ réel, et chaque champ ajouté depuis 1.0.0 (main
+    730dad9, les clés de ``MAIN_PARAMETERS``) y figure ; sinon la spec d'un jeu ancien changerait sans qu'on le voie."""
+    assert set(_ADDED_IN_1_1_0) <= set(SimulationParameters.model_fields)
+    assert set(SimulationParameters.model_fields) - set(MAIN_PARAMETERS) == set(_ADDED_IN_1_1_0)
+    assert "session" in _ADDED_IN_1_1_0
