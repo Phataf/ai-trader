@@ -11,6 +11,7 @@ Règles tenues ici, avec des doubles pour chaque étape :
 - une sortie retenue garde l'instant où elle est devenue due : le compte rendu dit depuis combien de temps elle attend ;
 - un balayage en échec rend le journal incertain : reconstruction au même passage, avant toute sortie ;
 - une sortie en échec n'arrête pas les autres ;
+- **une sortie déjà due n'attend jamais le mandat** : elle part avant que les nouvelles décisions ne le lisent ;
 - une étape rend ``False`` pour un échec connu ; une **exception** est un défaut : le compte s'arrête visiblement, sans
   battement, et l'alerte nomme les tickets et les commandes, jamais un montant ;
 - un passage dont les entrées sont fermées, ou dont une étape a échoué, ne se dit jamais sain.
@@ -83,6 +84,7 @@ class Steps:
         self.entries_are_open = False
         self.opens_entries = True  # une reconstruction réussie ouvre aussi aux entrées
         self.due: tuple[DueExit, ...] | None = ()
+        self.decided: tuple[DueExit, ...] = ()  # sorties que le mandat rend dues à ce passage
         self.waiting = 0  # intentions dans la file
         self.beats: list[bool] = []
         self.during: dict[str, Callable[[], None]] = {}
@@ -111,6 +113,13 @@ class Steps:
 
     def due_exits(self) -> tuple[DueExit, ...] | None:
         return self.due if self._done("due") else None
+
+    def decide_exits(self) -> bool:
+        done = self._done("decide")
+        if done and self.decided:
+            self.due = (*(self.due or ()), *self.decided)
+            self.decided = ()
+        return done
 
     def act_on_exit(self, due: DueExit) -> bool:
         return self._done(f"exit:{due.position_ticket or due.order_ticket}")
@@ -201,6 +210,8 @@ def test_a_first_pass_runs_every_step_in_order(bench: Bench) -> None:
         "due",
         "exit:7",
         "exit:9",
+        "decide",
+        "due",
         "settle",
         "integrity",
         "register",
@@ -384,6 +395,77 @@ def test_a_gateway_closed_by_one_exit_holds_the_next(bench: Bench) -> None:
     assert held(report) == {OTHER_CLOSE: HoldReason.GATEWAY_CLOSED}
 
 
+def test_an_exit_already_due_leaves_before_the_mandate_is_read_and_the_new_one_after(bench: Bench) -> None:
+    bench.steps.due, bench.steps.decided = (CLOSE,), (OTHER_CLOSE,)
+    report = bench.loop.run_once()
+    assert bench.order("exit:7", "decide", "exit:8") == sorted(bench.order("exit:7", "decide", "exit:8"))
+    assert bench.steps.calls.count("exit:7") == 1  # encore due, elle ne repart pas au même passage
+    assert (report.health, report.held_exits) == (PassHealth.HEALTHY, ())
+
+
+def test_a_mandate_that_cannot_be_read_holds_only_the_new_decisions(bench: Bench) -> None:
+    bench.steps.due, bench.steps.decided, bench.steps.waiting = (CLOSE,), (OTHER_CLOSE,), 1
+    bench.steps.fail = {"decide"}
+    report = bench.loop.run_once()
+    assert "exit:7" in bench.steps.calls and "exit:8" not in bench.steps.calls
+    assert (report.health, report.failed, report.intents) == (PassHealth.DEGRADED, (Step.DECISIONS,), 0)
+    bench.again()
+    bench.steps.fail = set()
+    assert bench.loop.run_once().health is PassHealth.HEALTHY
+    assert "exit:8" in bench.steps.calls
+
+
+def test_an_exception_while_deciding_stops_the_account_after_the_exits_already_due(bench: Bench) -> None:
+    bench.steps.due, bench.steps.crash = (CLOSE, CANCEL), {"decide"}
+    assert bench.loop.run_once().health is PassHealth.STOPPED
+    assert {"exit:7", "exit:9"} <= set(bench.steps.calls)
+
+
+def test_a_slow_mandate_reading_holds_only_the_new_close_until_the_next_pass(bench: Bench) -> None:
+    bench.steps.due, bench.steps.decided = (CLOSE,), (OTHER_CLOSE,)
+    slow(bench, "decide")
+    with capture_logs() as logs:
+        report = bench.loop.run_once()
+    assert "exit:7" in bench.steps.calls and "exit:8" not in bench.steps.calls
+    assert held(report) == {OTHER_CLOSE: HoldReason.NO_CURRENT_PRICE}
+    assert [e["position_tickets"] for e in logs if e["event"] == "loop.exits_held"] == [[8]]
+    bench.again()
+    slow(bench)
+    assert bench.loop.run_once().held_exits == ()
+    assert "exit:8" in bench.steps.calls
+
+
+def test_a_held_exit_is_told_once_per_pass(bench: Bench) -> None:
+    bench.steps.due, bench.steps.decided, bench.steps.quotes = (CLOSE,), (OTHER_CLOSE,), Quotes.FAILED
+    with capture_logs() as logs:
+        report = bench.loop.run_once()
+    assert held(report) == dict.fromkeys((CLOSE, OTHER_CLOSE), HoldReason.NO_CURRENT_PRICE)
+    assert [e["position_tickets"] for e in logs if e["event"] == "loop.exits_held"] == [[7, 8]]
+
+
+def test_duties_that_become_unreadable_after_the_decisions_degrade_the_pass(bench: Bench) -> None:
+    def hide() -> None:
+        bench.steps.due = None
+
+    bench.steps.due, bench.steps.waiting, bench.steps.during = (CLOSE,), 1, {"decide": hide}
+    report = bench.loop.run_once()
+    assert "exit:7" in bench.steps.calls
+    assert (report.failed, report.intents) == ((Step.EXITS,), 0)
+
+
+def test_nothing_is_decided_on_positions_that_were_not_read(bench: Bench) -> None:
+    bench.steps.fail = {"positions"}
+    bench.loop.run_once()
+    assert "decide" not in bench.steps.calls
+
+
+def test_a_decision_is_written_even_while_the_gateway_is_closed(bench: Bench) -> None:
+    bench.steps.decided, bench.steps.fail = (CLOSE,), {"rebuild"}
+    report = bench.loop.run_once()
+    assert "decide" in bench.steps.calls and "exit:7" not in bench.steps.calls
+    assert held(report) == {CLOSE: HoldReason.GATEWAY_CLOSED}
+
+
 @pytest.mark.parametrize("quotes", [Quotes.FAILED, Quotes.CLOSED])
 def test_without_a_current_price_a_close_stays_due_and_leaves_at_the_next_pass(bench: Bench, quotes: Quotes) -> None:
     bench.steps.due, bench.steps.waiting, bench.steps.quotes = (CLOSE, CANCEL), 1, quotes
@@ -549,7 +631,19 @@ def test_a_requested_stop_finishes_the_pass_and_claims_no_new_intent(bench: Benc
 
 # --- défauts ----------------------------------------------------------------------------------------------------------
 
-EVERY_STEP = ("quotes", "rebuild", "positions", "due", "settle", "integrity", "register", "intent", "snapshot", "beat")
+EVERY_STEP = (
+    "quotes",
+    "rebuild",
+    "positions",
+    "due",
+    "decide",
+    "settle",
+    "integrity",
+    "register",
+    "intent",
+    "snapshot",
+    "beat",
+)
 
 
 @pytest.mark.parametrize("name", EVERY_STEP)
