@@ -184,7 +184,7 @@ def test_the_path_stays_in_the_bar_and_touches_its_four_prices(dataset: Path) ->
 def test_the_ask_carries_the_spread_of_the_bar(dataset: Path) -> None:
     spread = real_bar(dataset, WEDNESDAY).spread_points * POINT
     assert spread > 0
-    assert all(0 < bid and ask == bid + spread for _, bid, ask in one_bar(dataset, WEDNESDAY))
+    assert all(bid > 0 and ask == bid + spread for _, bid, ask in one_bar(dataset, WEDNESDAY))
 
 
 def test_a_closed_market_has_no_quote_and_never_an_old_one(dataset: Path) -> None:
