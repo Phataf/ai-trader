@@ -181,7 +181,18 @@ class DocumentRegistry[D: Mandate | GlobalLossBudget]:
         existantes sont comptées sur le dernier mandat signé, sans nouvelle entrée). Même lecture que ``active`` : un
         registre altéré lève ``ChainIntegrityError``. Aucun repli sur une version antérieure ; ``None`` avant la prise
         d'effet ou avant ``valid_from``. Jamais sur le chemin d'une entrée, qui ne lit que ``active``."""
-        effective = [e for e in self.entries() if e.doc_id == doc_id and e.effective_at <= now]
+        return self._last_signed(self.entries(), doc_id, now)
+
+    def last_signed_entries(self, now: datetime) -> list[LastSigned[D]]:
+        """Ce que rend ``last_signed`` pour chaque identifiant, dans une seule lecture du registre et dans l'ordre des
+        identifiants. Même règle, même échec fermé. Pour le registre d'un compte, jamais pour le chemin d'une entrée."""
+        entries = self.entries()
+        found = (self._last_signed(entries, doc_id, now) for doc_id in sorted({e.doc_id for e in entries}))
+        return [last for last in found if last is not None]
+
+    @staticmethod
+    def _last_signed(entries: list[RegistryEntry[D]], doc_id: str, now: datetime) -> LastSigned[D] | None:
+        effective = [e for e in entries if e.doc_id == doc_id and e.effective_at <= now]
         if not effective:
             return None
         document = max(effective, key=lambda e: e.version).document

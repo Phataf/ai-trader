@@ -21,6 +21,12 @@ Il ne décide rien :
 - toute autre exception remonte : le service la tient pour une lecture en échec du tout (``READ_FAILED``), jamais
   pour un refus de risque.
 
+Faits du registre d'un compte (``RegisterFactsReader``, sans intention) : le dernier mandat signé qui cite le compte,
+même expiré (``DocumentRegistry.last_signed_entries``, puis la règle
+``traderia.control_service.mandate_facts.register_mandate_for_account`` : un seul, sinon ``None``), et les
+propriétaires des commandes. ``mandate_expired`` vient de la règle ; sans mandat, il vaut ``False`` et la mise à jour
+s'arrête avant de le lire (``MANDATE_MISSING``).
+
 Faits sans producteur sur ``main`` : l'intégrité, le calendrier et les mesures valent ``None``. Les entrées sans
 issue attendent le journal durable des commandes (PR-B), les sorties dues le journal des sorties (PR-A2) : elles
 valent ``None`` jusque-là. Chacun de ces ``None`` refuse toute entrée dans ``control`` ; les sorties ne lisent pas
@@ -36,10 +42,11 @@ from uuid import UUID
 
 from traderia.control.boundaries import mandate_for_account
 from traderia.control.compliance.assemble import IntentHistory
-from traderia.control.registry import RegistryEntry
+from traderia.control.registry import LastSigned, RegistryEntry
 from traderia.control.risk.assemble import ExitsDue, KillSwitchReading, MandateReading, UnsettledEntries
 from traderia.control_service.judge import JudgeSettings
-from traderia.control_service.ports import ControlFacts
+from traderia.control_service.mandate_facts import register_mandate_for_account
+from traderia.control_service.ports import ControlFacts, RegisterFacts
 from traderia.core.contracts import KillSwitchState, Mandate, TradeIntent
 from traderia.core.ports import Clock
 from traderia.observability.logging import get_logger
@@ -53,6 +60,10 @@ _READ_ERRORS: tuple[type[Exception], ...] = (ChainIntegrityError, OSError)
 
 class MandateEntries(Protocol):
     def in_force_entries(self, now: datetime) -> list[RegistryEntry[Mandate]]: ...
+
+
+class LastSignedMandates(Protocol):
+    def last_signed_entries(self, now: datetime) -> list[LastSigned[Mandate]]: ...
 
 
 class CommandOwners(Protocol):
@@ -144,3 +155,23 @@ class ControlFactsReader:
         """Aucun adaptateur avant le journal des sorties (PR-A2) : ``None``, qui refuse toute entrée (``READ_FAILED``),
         jamais « aucune sortie »."""
         return None
+
+
+class RegisterFactsReader:
+    """Implémente ``RegisterFactsPort`` (typage structurel). Aucun état entre deux lectures."""
+
+    def __init__(self, *, mandates: LastSignedMandates, owners: CommandOwners, clock: Clock) -> None:
+        self._mandates = mandates
+        self._owners = owners
+        self._clock = clock
+
+    def register_facts(self, account_ref: str, symbols: frozenset[str]) -> RegisterFacts:
+        signed = _read("mandates", lambda: self._mandates.last_signed_entries(self._clock.now()))
+        chosen = register_mandate_for_account(signed, account_ref) if signed is not None else None
+        owners = _read("owners", lambda: self._owners.command_owners(account_ref))
+        return RegisterFacts(
+            mandate=chosen.mandate if chosen is not None else None,
+            command_owners=dict(owners) if owners is not None else None,
+            measures=None,
+            mandate_expired=chosen.expired if chosen is not None else False,
+        )
