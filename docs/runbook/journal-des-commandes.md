@@ -84,12 +84,17 @@ résiste n'arrête pas les autres. Une entrée échue bloque les nouvelles entr�
 - Chaque lecture d'un compte relit toute l'histoire de ses commandes et la vérifie. Le coût croît avec leur nombre et
   n'est pas mesuré.
 - La descente de la migration est refusée dès qu'une ligne existe.
-- **Une issue impossible à prouver bloque les entrées du compte sans fin.** Exemple : un déplacement de stop sans
-  réponse, dont la position a ensuite disparu. Le registre des issues inconnues cesse de bloquer, mais la commande reste
-  `UNKNOWN` au journal, et la base refuse alors toute entrée du compte (`JOURNAL_UNCERTAIN`). Une décision du
-  propriétaire lève le blocage du registre, pas celui de la base. Les sorties ne sont pas retenues. C'est sûr, mais
-  bloquant : le remède sera une migration à part, avant tout ordre. Ne jamais écrire `FAILED` pour lever ce
-  blocage : ce serait faux.
+- **Une issue impossible à prouver bloque les entrées du compte sans fin.** La commande reste `UNKNOWN` au journal, et
+  la base refuse alors toute entrée du compte (`JOURNAL_UNCERTAIN`). Deux cas :
+  - un déplacement de stop ou une fermeture, totale ou partielle, dont la position a disparu avant que l'issue soit
+    prouvée. Cela peut arriver en usage normal, par exemple si le stop est touché pendant l'envoi d'une fermeture, et
+    pas seulement après une coupure ;
+  - un ordre d'entrée dont le courtier ne montre aucune trace sûre : cette absence ne prouve pas qu'il n'est pas
+    parti.
+
+  Une décision du propriétaire lève le blocage du registre des issues inconnues, pas celui de la base. Les sorties ne
+  sont pas retenues. C'est sûr, mais bloquant : le remède du premier cas sera une migration à part, avant tout ordre.
+  Ne jamais écrire `FAILED` pour lever ce blocage : ce serait faux.
 - Une sortie qui part au même instant qu'une entrée, pas encore validée, n'est pas vue par elle : les deux peuvent
   partir.
 - **Horloge reculée** : si l'horloge du poste repasse sous l'échéance d'une entrée avant que `EXPIRED` soit écrit, cette
