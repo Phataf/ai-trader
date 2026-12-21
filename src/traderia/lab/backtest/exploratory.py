@@ -38,6 +38,7 @@ from .gate2 import (
 from .runner import BacktestReport
 
 EXPLORATORY_TITLE: Final = "Rapport exploratoire, non admissible"
+NO_PROFITABILITY_PROOF: Final = "Ce rapport ne prouve aucune rentabilité réelle."
 SEEN_UNTIL: Final = datetime(2026, 5, 25, tzinfo=UTC)
 """Fin exclue de la période déjà vue par le cadrage : expositions déclarées pour EURUSD dans
 ``research/declarations/cadrage-ftmo.yaml`` (coûts jusqu'au 2026-05-25). Ne change que par décision du propriétaire ;
@@ -68,7 +69,7 @@ class ExploratoryReport:
     mean_r: float | None
 
     def text(self) -> str:
-        """Rapport en français : la provenance, puis le titre fixe."""
+        """Rapport en français : la provenance, le titre fixe, puis la mention sur la rentabilité."""
         mean_r = "—" if self.mean_r is None else f"{self.mean_r:.3f}"
         depth = (
             "profondeur insuffisante pour la porte 2"
@@ -79,6 +80,7 @@ class ExploratoryReport:
             [
                 self.origin_line,
                 EXPLORATORY_TITLE,
+                NO_PROFITABILITY_PROOF,
                 f"Expérience {self.experiment_id}, résultat {self.result_id} ; région du "
                 f"{self.start.isoformat()} au {self.end.isoformat()}.",
                 f"Profondeur : {self.trading_days} jours de trading lus, dont {self.trading_days_before_seen} avant le "
