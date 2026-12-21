@@ -2,7 +2,12 @@
 
 Le jugement, les deux moteurs, le registre, la signature, la vérification, la préparation (``prepare_request``) et
 l'envoi (``Dispatcher``) sont les vrais. Ne sont fictifs que le courtier et les faits sans source encore (arrêt
-d'urgence, calendrier, mesures, statut, doutes du gardien).
+d'urgence, calendrier, mesures, statut).
+
+Chaque entrée passe par le vrai contrôle d'entrée (``EntryGate``), sur les fichiers d'un gardien simulé
+(``tests.guardian_support.FileGuardian``). **Limite** : tant qu'il est « vivant », ce gardien publie son état juste
+avant chaque lecture du contrôle, ce qui tient lieu de « le gardien a écrit dans la dernière seconde ». Aucun test ne
+doit y voir une preuve du comportement du vrai gardien MQL5.
 
 Ce banc relie des morceaux que rien ne relie en production : aucun point d'entrée n'émet de commande.
 """
@@ -10,10 +15,15 @@ Ce banc relie des morceaux que rien ne relie en production : aucun point d'entr�
 from __future__ import annotations
 
 import dataclasses
+import functools
+import shutil
+import tempfile
+import weakref
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
+from pathlib import Path as Folder
 from typing import Any
 from uuid import UUID
 
@@ -22,8 +32,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from tests.control_service_support import CALENDAR, LIMITS, PLENTY, A, MemoryRegister, measures
 from tests.factories import HMAC_KEY, HMAC_KEY_ID, intent, management, mandate
 from tests.fake_broker_support import GOLD, LOGIN, PASSWORD, SERVER, START, account, fx_symbol, gold_symbol
+from tests.guardian_support import FileGuardian
 from tests.modification_support import no_previous_modification
-from tests.mt5_support import demo_config
+from tests.mt5_support import AuditTrail, demo_config
 from tests.unit.test_compliance_rules import POLICY, FakeBudget
 from tests.unit.test_risk_engine import FINGERPRINT
 from tests.unit.test_risk_rules import event, status
@@ -101,12 +112,16 @@ from traderia.mt5 import translate
 from traderia.mt5.adapter import Mt5Broker
 from traderia.mt5.command_checks import CommandVerifier
 from traderia.mt5.dispatch import Command, Dispatcher
+from traderia.mt5.entry_gate import EntryGate
 from traderia.mt5.fake_broker import FakeBroker, FakeSymbol
+from traderia.mt5.guardian_bridge import GuardianFiles, guardian_config, write_config
 from traderia.mt5.prepare import PreparationLimits, Readings, prepare_request
+from traderia.mt5.reconcile import OutstandingBook
 from traderia.mt5.timestamps import TimestampNormalizer
 
 D = Decimal
 MAGIC = 101
+GUARDIAN_MAGIC = 999  # distinct des numéros des stratégies et de 0, celui des ordres passés à la main
 RING = HmacKeyRing(HMAC_KEY_ID, {HMAC_KEY_ID: HMAC_KEY})
 OPENED = START - timedelta(hours=1)
 CONFIG = demo_config(account_ref=A, secret_ref=f"{A}.password")
@@ -179,6 +194,24 @@ class Path:
             symbols=(_gold(self.settings.gold), fx_symbol()),
         )
         self.broker.connect(LOGIN, SERVER, PASSWORD)
+        # Le gardien du compte et le contrôle d'entrée du connecteur (jalon 1.7.2, ADR 0027) : voir la limite du module.
+        folder = tempfile.mkdtemp(prefix="traderia-guardian-")
+        weakref.finalize(self, shutil.rmtree, folder, ignore_errors=True)
+        self.guardian_files = GuardianFiles(Folder(folder), LOGIN)
+        self.guardian_alive = True
+        self.guardian_magic: int | None = GUARDIAN_MAGIC
+        self.kill_level = KillSwitchLevel.NONE
+        self.outstanding = OutstandingBook(AuditTrail())
+        config = guardian_config(
+            self.settings.mandate,
+            login=LOGIN,
+            envelope_sha256=FINGERPRINT,
+            managed_magics=(MAGIC,),
+            now=self.clock.now(),
+        )
+        self.expected_guardian_config: str | None = write_config(
+            self.guardian_files, config
+        )  # écrite par le connecteur
         self.ask: Ask = lambda fn: fn(self.broker)
         self.hook: Callable[[str], None] = lambda step: None
         self.held_exits: list[HeldExit] = []  # sorties décidées que le juge doit voir (173-Q3) ; aucune par défaut
@@ -291,12 +324,35 @@ class Path:
             journal=self.journal,
             verify=verifier,
             prepare=prepare,
-            entry_doubts=lambda ref: (),
+            entry_doubts=self.entry_doubts,
             stop_move_unknown=lambda ticket: False,
-            stop_state=lambda ref: KillSwitchState(level=KillSwitchLevel.NONE, since=OPENED),
+            stop_state=lambda ref: KillSwitchState(level=self.kill_level, since=OPENED),
             clock=self.clock,
             modifications=no_previous_modification(),
         )
+
+    @functools.cached_property
+    def guardian(self) -> FileGuardian:
+        """Créé à la première lecture, sur le courtier du banc à ce moment : un banc dérivé peut l'avoir remplacé."""
+        return FileGuardian(self.guardian_files, self.broker, self.clock)
+
+    def entry_gate(self) -> EntryGate:
+        return EntryGate(
+            account_ref=self.account_ref,
+            files=self.guardian_files,
+            expected_config_sha256=lambda: self.expected_guardian_config,
+            guardian_magic=self.guardian_magic,
+            managed_magics=frozenset({MAGIC}),
+            outstanding=self.outstanding,
+            clock=self.clock,
+        )
+
+    def entry_doubts(self, account_ref: str) -> tuple[str, ...]:
+        """Le contrôle d'entrée du connecteur. Gardien « vivant » : il publie son état juste avant la lecture, à la
+        place de « il a écrit dans la dernière seconde » ; jamais une preuve du vrai gardien."""
+        if self.guardian_alive:
+            self.guardian.publish_status()
+        return self.entry_gate()(account_ref)
 
     def readings(self, command: Command, port: BrokerPort) -> Readings:
         """Ce que la passerelle lit juste avant d'envoyer, par le même port que l'envoi."""
