@@ -1,0 +1,12 @@
+# Journal durable des commandes (jalon 1.7.3), lu par ``traderia.storage.db.command_journal``. Sans secret.
+# Tentatives d'écriture d'un même changement d'état après une liaison perdue, première comprise (1 à 5). Chacune porte le
+# même identifiant : une seule ligne peut s'écrire, et une nouvelle tentative n'envoie jamais rien au courtier.
+move_attempts: 3
+# Constat d'écart entre l'horloge du poste et celle de la base, au-delà de ce nombre de secondes (1 à 60). Provisoire :
+# la valeur se décide après la qualification des horloges (D3). Un constat ne refuse rien.
+clock_gap_finding_seconds: 2
+# Un avertissement d'écart au plus par compte et par période tant que l'horloge n'est pas qualifiée (10 à 3600).
+clock_gap_warning_period_seconds: 60
+# Période du passage qui écrit EXPIRED sur les commandes échues, jamais remises (1 à 60). Provisoire, jusqu'au service qui
+# l'appellera. Une sortie restée en attente plus d'une période après son échéance est un journal critique.
+expiry_sweep_period_seconds: 10

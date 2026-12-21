@@ -21,10 +21,12 @@ import yaml
 
 from tests.fake_broker_support import LOGIN, SERVER, account, make_broker, quote
 from tests.mt5_support import FakeTime, policy
+from tests.read_lock_support import ScriptedKernel, fresh_name
 from tests.unit.test_mt5_observation import FOLDER, Machine, Module, config_a
 from traderia.core.contracts.enums import DataOrigin, RequestCategory
 from traderia.core.ports import FixedClock
 from traderia.mt5 import d12_launch as d12
+from traderia.mt5 import read_lock
 from traderia.mt5.host import HostUnreadableError
 from traderia.mt5.observation import SESSION_FUNCTIONS, STATE_FUNCTIONS
 from traderia.mt5.official import OfficialModuleUnavailableError
@@ -201,6 +203,9 @@ class Launch:
         monkeypatch.setattr(d12, "build_limiter", lambda _: self.limiter)
         monkeypatch.setattr(d12, "_clock", lambda: self.clock)
         monkeypatch.setattr(d12, "_sleep", sleep)
+        self.lock = ScriptedKernel()  # verrou des lectures : nom de test et faux noyau, jamais le vrai nom
+        monkeypatch.setattr(read_lock, "READ_LOCK_NAME", fresh_name())
+        monkeypatch.setattr(read_lock, "_kernel", lambda: self.lock)
 
     def write(self, *configs: Any) -> None:
         entries = [c.model_dump(mode="json") for c in configs]

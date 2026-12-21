@@ -33,3 +33,6 @@ Déjà disponibles :
 - `journal-des-sorties.md` : journal des sorties (tables, écriture par une fonction réservée à `tia_control`, écriture
   idempotente, refus à la relecture, verrou par compte, délais qui bornent une attente), jalon 1.7.3, lots S4 et S5 ;
   migration 0017 testée sur les bases jetables de la CI seulement.
+- `journal-des-commandes.md` : journal durable des commandes (états, écriture sous le bail et retentée sans jamais
+  renvoyer d'ordre, refus de la base, balayage des échéances, alertes), jalon 1.7.3 ; migration 0018 testée sur les
+  bases jetables de la CI seulement.
