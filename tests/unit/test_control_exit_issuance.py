@@ -710,15 +710,18 @@ def test_time_alone_never_settles_a_close_that_may_have_left(
     assert code is ExitRefusal.PREVIOUS_UNSETTLED
 
 
-def test_a_clock_that_stepped_back_hides_no_unknown_close(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Horloge du poste reculée entre deux essais : la fermeture sans issue porte une date plus ancienne que celle déjà
-    refusée. Toutes les fermetures relues comptent, pas seulement la dernière par date."""
+@pytest.mark.parametrize("without_effect", [1, 7, 8, 40])
+def test_a_clock_that_stepped_back_hides_no_unknown_close(monkeypatch: pytest.MonkeyPatch, without_effect: int) -> None:
+    """Horloge du poste reculée après des essais sans effet : la fermeture sans issue porte une date plus ancienne que
+    les leurs. Toutes les fermetures du ticket comptent, quel que soit leur nombre : aucune date signée ne les trie."""
     read = Statuses()
     the_issuer = issuer(monkeypatch, [], BrokenAudit(), read=read)
-    read.set(issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE), now=LATER), CommandStatus.REJECTED, at=LATER)
+    for attempt in range(without_effect):
+        at = LATER + attempt * timedelta(minutes=2)
+        read.set(issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE), now=at), CommandStatus.REJECTED, at=at)
     stepped_back = issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE), now=AT)
     read.set(stepped_back, CommandStatus.UNKNOWN)
-    after = LATER + timedelta(minutes=2)
+    after = LATER + without_effect * timedelta(minutes=2)
     assert refused_code(the_issuer, request(R.HOLDING_RULE, A.CLOSE), now=after) is ExitRefusal.PREVIOUS_UNSETTLED
 
 

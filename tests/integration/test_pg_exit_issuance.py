@@ -150,6 +150,25 @@ def test_every_close_read_back_must_be_settled(pg_db: PgTestDatabase, ticket: in
     assert refused.value.code is ExitRefusal.PREVIOUS_UNSETTLED
 
 
+def test_every_close_of_the_ticket_is_read_back_whatever_their_number(pg_db: PgTestDatabase, ticket: int) -> None:
+    """Huit essais sans effet, puis l'horloge recule : la fermeture sans issue porte la date la plus ancienne. Elle est
+    relue quand même, et aucune seconde ne s'écrit."""
+    unknown: list[UUID] = []
+
+    def read(command_id: UUID) -> CommandReading:
+        status = CommandStatus.UNKNOWN if command_id in unknown else CommandStatus.REJECTED
+        return CommandReading(status=status, at=AT, reason="constat")
+
+    for attempt in range(8):
+        issue(pg_db, close(ticket), read=read, now=LATER + attempt * timedelta(minutes=2))
+    unknown.append(issue(pg_db, close(ticket), read=read, now=AT + timedelta(seconds=90)).command_id)
+    before = command_rows(pg_db)
+    with pytest.raises(ExitRefusedError) as refused:
+        issue(pg_db, close(ticket), read=read, now=LATER + timedelta(hours=1))
+    assert refused.value.code is ExitRefusal.PREVIOUS_UNSETTLED
+    assert command_rows(pg_db) == before
+
+
 def test_the_close_of_another_ticket_or_a_cancel_holds_nothing(pg_db: PgTestDatabase, ticket: int) -> None:
     before = command_rows(pg_db)
     issue(pg_db, close(ticket))
