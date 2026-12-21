@@ -5,7 +5,7 @@ ne passe pas par une intention : le contrat interdit toute décision de risque o
 ``INTENT``. L'émetteur est donc seul à borner ce qu'une telle sortie peut faire :
 
 - il ne signe que les couples (motif, action) de ``ADMITTED_ACTIONS``, table fermée, jamais un déplacement de stop.
-  ``INTENT`` (ADR 0039) et ``KILL_SWITCH`` (projet d'ADR au propriétaire) n'y sont pas ;
+  ``INTENT`` (ADR 0039) et ``KILL_SWITCH`` (décision d'architecture à venir) n'y sont pas ;
 - la commande est bâtie sur la position ou l'ordre **relu** : côté, volume et stop courant viennent de la lecture,
   jamais du carnet ni de la demande. La passerelle relit de toute façon avant l'envoi et refuse un écart ;
 - une réduction est bornée au volume relu, arrondie vers le bas au pas de la fiche du symbole lue, et doit laisser un
