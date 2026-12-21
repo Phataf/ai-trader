@@ -36,3 +36,5 @@ Déjà disponibles :
 - `journal-des-commandes.md` : journal durable des commandes (états, écriture sous le bail et retentée sans jamais
   renvoyer d'ordre, refus de la base, balayage des échéances, ce que la passerelle laisse partir, alertes), jalon 1.7.3 ;
   migration 0018 testée sur les bases jetables de la CI seulement.
+- `faits-simules.md` : intégrité, calendrier et coûts du service de contrôle en simulation (ce qui est vérifié et ce qui
+  ne l'est pas, déclaration du calendrier d'une session, commission commune au courtier factice et au contrôle).

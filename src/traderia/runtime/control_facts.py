@@ -27,7 +27,8 @@ même expiré (``DocumentRegistry.last_signed_entries``, puis la règle
 propriétaires des commandes. ``mandate_expired`` vient de la règle ; sans mandat, il vaut ``False`` et la mise à jour
 s'arrête avant de le lire (``MANDATE_MISSING``).
 
-Faits sans producteur sur ``main`` : l'intégrité, le calendrier et les mesures valent ``None``. Les entrées sans
+L'intégrité, le calendrier et les mesures viennent de producteurs facultatifs, remis par la racine. Aujourd'hui, seuls
+ceux d'une base ``SIMULATION`` existent (``simulated_facts``) ; sans producteur, le fait vaut ``None``. Les entrées sans
 issue attendent le journal durable des commandes (PR-B), les sorties dues le journal des sorties (PR-A2) : elles
 valent ``None`` jusque-là. Chacun de ces ``None`` refuse toute entrée dans ``control`` ; les sorties ne lisent pas
 ce port.
@@ -43,7 +44,15 @@ from uuid import UUID
 from traderia.control.boundaries import mandate_for_account
 from traderia.control.compliance.assemble import IntentHistory
 from traderia.control.registry import LastSigned, RegistryEntry
-from traderia.control.risk.assemble import ExitsDue, KillSwitchReading, MandateReading, UnsettledEntries
+from traderia.control.risk.assemble import (
+    CalendarReading,
+    ExitsDue,
+    IntegrityReading,
+    KillSwitchReading,
+    MandateReading,
+    SymbolMeasures,
+    UnsettledEntries,
+)
 from traderia.control_service.judge import JudgeSettings
 from traderia.control_service.mandate_facts import register_mandate_for_account
 from traderia.control_service.ports import ControlFacts, RegisterFacts
@@ -78,12 +87,30 @@ class IntentRecordsSource(Protocol):
     def intent_history(self, account_ref: str, *, since: datetime, now: datetime) -> IntentRecords: ...
 
 
+class IntegritySource(Protocol):
+    def reading(self) -> IntegrityReading | None: ...
+
+
+class CalendarSource(Protocol):
+    def reading(self) -> CalendarReading | None: ...
+
+
+class MeasuresSource(Protocol):
+    def measures(self, account_ref: str, symbols: frozenset[str]) -> Mapping[str, SymbolMeasures] | None: ...
+
+
 def _read[T](fact: str, reading: Callable[[], T]) -> T | None:
     try:
         return reading()
     except _READ_ERRORS as error:
         _log.warning("runtime.control_read_failed", fact=fact, error_type=type(error).__name__)
         return None
+
+
+def _measures(
+    source: MeasuresSource | None, account_ref: str, symbols: frozenset[str]
+) -> Mapping[str, SymbolMeasures] | None:
+    return _read("measures", lambda: source.measures(account_ref, symbols)) if source is not None else None
 
 
 class ControlFactsReader:
@@ -98,6 +125,9 @@ class ControlFactsReader:
         history: IntentRecordsSource,
         settings: JudgeSettings,
         clock: Clock,
+        integrity: IntegritySource | None = None,
+        calendar: CalendarSource | None = None,
+        measures: MeasuresSource | None = None,
     ) -> None:
         self._mandates = mandates
         self._owners = owners
@@ -105,6 +135,9 @@ class ControlFactsReader:
         self._history = history
         self._settings = settings
         self._clock = clock
+        self._integrity = integrity
+        self._calendar = calendar
+        self._measures = measures
 
     def _mandate(self, account_ref: str) -> MandateReading | None:
         entries = _read("mandates", lambda: self._mandates.in_force_entries(self._clock.now()))
@@ -140,9 +173,9 @@ class ControlFactsReader:
             mandate=mandate,
             command_owners=dict(owners) if owners is not None else None,
             kill_switch=kill_switch,
-            integrity=None,
-            calendar=None,
-            measures=None,
+            integrity=self._integrity.reading() if self._integrity is not None else None,
+            calendar=self._calendar.reading() if self._calendar is not None else None,
+            measures=_measures(self._measures, account_ref, symbols),
             history=history,
         )
 
@@ -160,10 +193,18 @@ class ControlFactsReader:
 class RegisterFactsReader:
     """Implémente ``RegisterFactsPort`` (typage structurel). Aucun état entre deux lectures."""
 
-    def __init__(self, *, mandates: LastSignedMandates, owners: CommandOwners, clock: Clock) -> None:
+    def __init__(
+        self,
+        *,
+        mandates: LastSignedMandates,
+        owners: CommandOwners,
+        clock: Clock,
+        measures: MeasuresSource | None = None,
+    ) -> None:
         self._mandates = mandates
         self._owners = owners
         self._clock = clock
+        self._measures = measures
 
     def register_facts(self, account_ref: str, symbols: frozenset[str]) -> RegisterFacts:
         signed = _read("mandates", lambda: self._mandates.last_signed_entries(self._clock.now()))
@@ -172,6 +213,6 @@ class RegisterFactsReader:
         return RegisterFacts(
             mandate=chosen.mandate if chosen is not None else None,
             command_owners=dict(owners) if owners is not None else None,
-            measures=None,
+            measures=_measures(self._measures, account_ref, symbols),
             mandate_expired=chosen.expired if chosen is not None else False,
         )
