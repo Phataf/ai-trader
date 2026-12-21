@@ -197,10 +197,36 @@ def test_the_launcher_filter_and_the_loop_precheck_agree(tmp_path: Path, name: s
 # --- C36 : diff du lanceur limité à quatre éléments ------------------------------------------------------------------
 
 
+# Exclusion mutuelle des lectures (corrections avant lancement, point b) : deux fonctions neuves, retirées entières
+# avant le diff, puis la lecture du parent, trois lignes par vérification et quatre d'en-tête, épinglés ci-dessous
+READ_FUNCTIONS = ("Get-OtherReaders", "Write-ReadRefusal")
+READ_LINES = [
+    "# 1 ter. exclusion mutuelle des lectures, aux deux vérifications : un PowerShell (powershell, pwsh, ISE) autre",
+    "#    que lui-même qui nomme d12-launch.ps1, histo-launch.ps1, observation-loop.ps1 ou observation-launch.ps1, ou",
+    "#    dont la ligne ne se lit pas, fait refuser de même, motif « LECTURE_EN_COURS » (PID et image seulement), code",
+    "#    2 ; le parent n'est toléré que s'il est la boucle ou une console qui ne nomme aucune lecture ;",
+    "$parent = [int](Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId = ' + $PID)).ParentProcessId",
+]
+READ_CALLS = [
+    "$tableLecteurs = @(Get-CimInstance -ClassName Win32_Process)",
+    "$lecteurs = @(Get-OtherReaders -tous $tableLecteurs -soi $PID -parent $parent)",
+]
+
+
+def _without_read_functions(text: str) -> str:
+    for name in READ_FUNCTIONS:
+        start = text.index(f"\nfunction {name}(")
+        end = text.index("\n}\n", start) + len("\n}\n")
+        assert text[end] == "\n"  # une ligne vide suit la fonction : retirée avec elle
+        text = text[:start] + text[end:]
+        assert f"function {name}(" not in text
+    return text
+
+
 def test_the_launcher_diff_is_limited_to_the_option() -> None:
     old = D11_LAUNCHER.read_text(encoding="utf-8-sig").splitlines()
     new_text = LAUNCHER.read_text(encoding="utf-8-sig")
-    new = new_text.splitlines()
+    new = _without_read_functions(new_text.replace("\r\n", "\n")).splitlines()
     removed = [line for line in difflib.ndiff(old, new) if line.startswith("- ")]
     added = [line[2:] for line in difflib.ndiff(old, new) if line.startswith("+ ")]
     assert removed == ["-     [string]$Rapport"]  # la virgule de la déclaration suivante
@@ -208,7 +234,20 @@ def test_the_launcher_diff_is_limited_to_the_option() -> None:
     calls = [line for line in added if FILTER in line and line not in block]  # la définition est dans le bloc
     assert calls == [f"if ($TolererApiServe) {{ $autres = @({FILTER} -processus $autres -racine $Racine) }}"] * 2
     others = [line for line in added if line not in block and line not in calls and line.strip()]
-    assert others == ["    [string]$Rapport,", "    [switch]$TolererApiServe"]
+    refusals = [
+        f"if ($lecteurs.Count -gt 0) {{ Write-ReadRefusal -verification '{moment}' -processus $lecteurs }}"
+        for moment in ("avant_attente", "apres_attente")
+    ]
+    assert others == [
+        *READ_LINES[:4],
+        "    [string]$Rapport,",
+        "    [switch]$TolererApiServe",
+        READ_LINES[4],
+        *READ_CALLS,
+        refusals[0],
+        *READ_CALLS,
+        refusals[1],
+    ]
     assert new_text.count(f"{FILTER} -processus") == 2
 
 

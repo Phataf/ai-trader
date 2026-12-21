@@ -64,6 +64,10 @@ ALLOWED: dict[str, str] = {
         "rapport D12 : XM_DEMO pour le seul paquet officiel, SIMULATED sinon (D12-1) ; le rapport du test est "
         "fictif et n'est jamais présenté comme une mesure"
     ),
+    "unit/test_ops_observation_loop_origin.py": (
+        "point d'entrée de la boucle d'observation : seul littéral de provenance passé, comparé à la valeur du "
+        "contrat ; le banc attend SIMULATED (corrections avant lancement, point e)"
+    ),
 }
 
 
