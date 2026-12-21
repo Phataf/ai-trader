@@ -346,7 +346,7 @@ SERVER_TIMES = "server_times/EURUSD_M15.parquet"
 
 
 def server_times(catalog: DatasetCatalog) -> Path:
-    """Fichier compagnon des heures brutes, hors de ``data/`` jusqu'à l'ADR de ``companion_files``."""
+    """Fichier compagnon des heures brutes, hors de ``data/``, listé dans ``companion_files`` (ADR 0053)."""
     return catalog.version_dir("histo-test-m15", "1.0.0") / SERVER_TIMES
 
 
@@ -370,15 +370,16 @@ def test_raw_server_times_are_kept_beside_utc(tmp_path: Path, lines: list[str], 
     assert kept == expected
 
 
-def test_the_notes_carry_the_server_times_fingerprint(tmp_path: Path) -> None:
-    """Le compagnon n'entre pas dans ``content_sha256`` : son empreinte et sa taille sont dans les notes, et
-    ``catalog.verify`` ne refuse pas ce fichier non listé hors de ``data/``."""
+def test_the_descriptor_carries_the_server_times_fingerprint(tmp_path: Path) -> None:
+    """ADR 0053 : le compagnon est listé dans ``companion_files`` (chemin, empreinte et taille), hors de ``files``, et
+    ``catalog.verify`` le contrôle ; ses notes ne gardent plus l'empreinte."""
     catalog = DatasetCatalog(tmp_path / "catalog")
     descriptor, _ = import_sample(catalog, write_histo(tmp_path / "histo", server_lines(MONDAY, 40)))
     path = server_times(catalog)
     assert SERVER_TIMES not in {item.path for item in descriptor.files}
     sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
-    assert f"{SERVER_TIMES} : sha256 {sha256}, {path.stat().st_size} octets" in descriptor.notes
+    (companion,) = descriptor.companion_files
+    assert (companion.path, companion.sha256, companion.size_bytes) == (SERVER_TIMES, sha256, path.stat().st_size)
     assert catalog.verify("histo-test-m15", "1.0.0") == []
 
 
