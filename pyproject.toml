@@ -230,6 +230,7 @@ source_modules = ["traderia.control_service"]
 forbidden_modules = [
     "traderia.mt5", "traderia.vault", "traderia.storage", "traderia.collect", "traderia.strategies", "traderia.notify",
     "traderia.api", "traderia.cli", "traderia.agent", "traderia.lab", "traderia.models_gateway", "traderia.sources",
+    "traderia.strategy_runtime",
 ]
 
 [[tool.importlinter.contracts]]
@@ -239,6 +240,7 @@ source_modules = [
     "traderia.core", "traderia.config", "traderia.vault", "traderia.storage", "traderia.observability", "traderia.mt5",
     "traderia.control", "traderia.strategies", "traderia.cycles", "traderia.notify", "traderia.api", "traderia.cli",
     "traderia.models_gateway", "traderia.sources", "traderia.agent", "traderia.lab", "traderia.collect",
+    "traderia.strategy_runtime",
 ]
 forbidden_modules = ["traderia.control_service"]
 
