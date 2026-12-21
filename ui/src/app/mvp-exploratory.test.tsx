@@ -153,7 +153,7 @@ describe("/lab/results: read-only exploratory results", () => {
   it("says the local API is unreachable, with no result", async () => {
     serve(undefined);
     const main = await page();
-    await within(main).findByText("API locale injoignable", {}, { timeout: 5000 });
+    await within(main).findByText("API locale injoignable.", {}, { timeout: 5000 });
     expect(main.querySelectorAll("[data-result]")).toHaveLength(0);
   });
 

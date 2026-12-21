@@ -192,7 +192,7 @@ describe("/incidents: read-only incidents", () => {
   it("says the local API is unreachable when /incidents fails, with no row", async () => {
     serve({ risk: RISK, observation: OBSERVATION });
     const main = await page();
-    await within(main).findByText("API locale injoignable", {}, { timeout: 5000 });
+    await within(main).findByText("API locale injoignable.", {}, { timeout: 5000 });
     expect(main.querySelectorAll("[data-block], [data-refusal], [data-audit]")).toHaveLength(0);
   });
 
