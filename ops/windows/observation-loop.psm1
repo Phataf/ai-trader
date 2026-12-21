@@ -20,6 +20,10 @@ Set-Variable -Name OBSERVATION_PASS_BOUND_SECONDS -Value 240 -Option Constant
 Set-Variable -Name OBSERVATION_LOOP_SCRIPT -Value 'observation-loop.ps1' -Option Constant
 Set-Variable -Name D12_MODULE -Value 'traderia.mt5.d12_launch' -Option Constant
 Set-Variable -Name D12_WRAPPER_SCRIPT -Value 'd12-launch.ps1' -Option Constant
+Set-Variable -Name HISTO_MODULE -Value 'traderia.mt5.histo_launch' -Option Constant
+Set-Variable -Name HISTO_WRAPPER_SCRIPT -Value 'histo-launch.ps1' -Option Constant
+Set-Variable -Name OBSERVATION_LAUNCH_SCRIPT -Value 'observation-launch.ps1' -Option Constant
+Set-Variable -Name SHELL_IMAGES -Value @('powershell.exe', 'pwsh.exe', 'powershell_ise.exe') -Option Constant
 Set-Variable -Name OBSERVATION_NAME_PREFIX -Value 'obs-a-' -Option Constant
 Set-Variable -Name OBSERVATION_ARCHIVE_DIR -Value 'archives' -Option Constant
 Set-Variable -Name OBSERVATION_DIR_MAX_ENTRIES -Value 5000 -Option Constant
@@ -27,6 +31,13 @@ Set-Variable -Name OBSERVATION_IN_PROGRESS_DIR -Value 'en-cours' -Option Constan
 Set-Variable -Name OBSERVATION_MAX_JSON_BYTES -Value 65536 -Option Constant
 Set-Variable -Name OBSERVATION_SESSION_MINUTES -Value 480 -Option Constant
 Set-Variable -Name OBSERVATION_AMOUNT_KEYS -Value @('balance', 'equity', 'margin', 'profit') -Option Constant
+Set-Variable -Name OBSERVATION_ACCOUNT_LABEL -Value 'compte de démo A' -Option Constant
+Set-Variable -Name OBSERVED_CONTROLS -Value 'contrôles 1 à 6 du texte n° 2 satisfaits au rattachement' -Option Constant
+Set-Variable -Name OBSERVATION_ORIGINS -Value @('XM_DEMO', 'SIMULATED') -Option Constant
+Set-Variable -Name OBSERVATION_TERMINAL_IMAGE -Value 'terminal64.exe' -Option Constant
+Set-Variable -Name OBSERVATION_UV_IMAGE -Value 'uv.exe' -Option Constant
+Set-Variable -Name OBSERVATION_STOP_WAIT_SECONDS -Value 10 -Option Constant
+# OBSERVATION_ACCOUNT_LABEL et OBSERVED_CONTROLS : phrases du producteur et de l'interface, à l'identique.
 # OBSERVATION_ARCHIVE_DIR : dossier d'archivage de l'outil du chantier 5 ; la boucle n'y déplace jamais rien.
 
 # --- H-OBS-1 : début du bloc partagé (identique dans observation-launch.ps1 et observation-loop.psm1) ---
@@ -429,11 +440,16 @@ function Get-ProcessTableMotive([object[]]$Table, [string]$Racine, [int]$Soi, [b
         if ($null -ne $p.CommandLine -and ([string]$p.CommandLine).IndexOf($D12_MODULE, $ignorer) -ge 0) {
             return 'D12_EN_COURS'
         }
+        if ($null -ne $p.CommandLine -and ([string]$p.CommandLine).IndexOf($HISTO_MODULE, $ignorer) -ge 0) {
+            return 'HISTO_EN_COURS'
+        }
     }
     foreach ($p in $liste) {
         $nom = [string]$p.Name
-        $coquille = ([string]::Equals($nom, 'powershell.exe', $ignorer) -or
-            [string]::Equals($nom, 'pwsh.exe', $ignorer))
+        $coquille = $false
+        foreach ($image in $SHELL_IMAGES) {
+            if ([string]::Equals($nom, $image, $ignorer)) { $coquille = $true }
+        }
         if (-not $coquille) { continue }
         if ([int]$p.ProcessId -eq $Soi) { continue }
         $enfant = ([int]$p.ParentProcessId -eq $Soi)
@@ -444,6 +460,14 @@ function Get-ProcessTableMotive([object[]]$Table, [string]$Racine, [int]$Soi, [b
         if (-not $enfant -and ([string]$p.CommandLine).IndexOf($D12_WRAPPER_SCRIPT, $ignorer) -ge 0) {
             return 'D12_EN_COURS'
         }
+        if (-not $enfant -and ([string]$p.CommandLine).IndexOf($HISTO_WRAPPER_SCRIPT, $ignorer) -ge 0) {
+            return 'HISTO_EN_COURS'
+        }
+        # Une autre observation : lanceur seul (attente prudentielle, avant tout Python) ou seconde boucle.
+        $ligne = [string]$p.CommandLine
+        $observe = ($ligne.IndexOf($OBSERVATION_LAUNCH_SCRIPT, $ignorer) -ge 0 -or
+            $ligne.IndexOf($OBSERVATION_LOOP_SCRIPT, $ignorer) -ge 0)
+        if (-not $enfant -and $observe) { return 'OBSERVATION_EN_COURS' }
     }
     # Même règle que Get-ProjectPythonProcesses du lanceur (D4-bis).
     $prefixe = $Racine.TrimEnd('\') + '\'
@@ -550,11 +574,94 @@ function Test-ReportAmount($lu) {
     return ($lu.Texte -match ('"(' + $cles + ')"\s*:'))
 }
 
-function Test-ReportObserved($lu) {
+function Test-ReportObserved($lu, [string]$provenance) {
+    # Prouvé : résultat observé, provenance attendue, compte de démo A et contrôles du rattachement, à l'octet près.
     if (-not $lu.Present -or -not $lu.Ok) { return $false }
     $rapport = $lu.Valeur
     if (-not ($rapport -is [System.Collections.Generic.Dictionary[string, object]])) { return $false }
-    return ($rapport.ContainsKey('result') -and (Test-OrdinalEqual $rapport['result'] 'observé'))
+    $attendu = @{ result = 'observé'; data_origin = $provenance; account = $OBSERVATION_ACCOUNT_LABEL
+        controls = $OBSERVED_CONTROLS }
+    foreach ($cle in $attendu.Keys) {
+        if (-not $rapport.ContainsKey($cle)) { return $false }
+        if (-not (Test-OrdinalEqual $rapport[$cle] $attendu[$cle])) { return $false }
+    }
+    return $true
+}
+
+function Format-ExpectedOrigin([string]$provenance) {
+    # En mots pour la console, jamais l'étiquette du rapport : un passage simulé ne se lit pas comme une mesure XM.
+    if ([string]::Equals($provenance, 'XM_DEMO', [StringComparison]::Ordinal)) { return 'démo XM' }
+    if ([string]::Equals($provenance, 'SIMULATED', [StringComparison]::Ordinal)) { return 'simulée' }
+    return 'refusée'
+}
+
+# --- lanceur expiré (point d) ----------------------------------------------------------------------------------------
+
+function Get-ProcessCreationUtc($p) {
+    # Date de création en UTC : DateTime de Win32_Process (heure locale) ou texte ISO à fuseau explicite ; $null sinon.
+    if (-not ($p.PSObject.Properties.Name -contains 'CreationDate')) { return $null }
+    $valeur = $p.CreationDate
+    if ($valeur -is [DateTime]) { return $valeur.ToUniversalTime() }
+    return (ConvertTo-UtcInstant $valeur)
+}
+
+function Get-ExpiredLauncherTree([object[]]$Table, [int]$Lanceur, [int]$Parent, [DateTime]$Depuis) {
+    # Le lanceur du passage, enfant de cette console et né après le départ (aucun PID réutilisé), puis ses
+    # descendants nés après ce départ, avec leur profondeur. terminal64.exe et ce qui en descend ne sont jamais retenus.
+    $liste = @($Table)
+    $retenus = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($p in $liste) {
+        $ne = Get-ProcessCreationUtc $p
+        $sien = [int]$p.ProcessId -eq $Lanceur -and [int]$p.ParentProcessId -eq $Parent
+        if ($sien -and $null -ne $ne -and $ne -ge $Depuis) {
+            $retenus.Add([pscustomobject]@{ Id = $Lanceur; Nom = [string]$p.Name; Ne = $ne; Profondeur = 0 })
+            break
+        }
+    }
+    for ($i = 0; $i -lt $retenus.Count; $i++) {
+        $ancetre = $retenus[$i]
+        foreach ($p in $liste) {
+            if ([int]$p.ParentProcessId -ne $ancetre.Id -or [int]$p.ProcessId -eq $Lanceur) { continue }
+            $nom = [string]$p.Name
+            if ([string]::Equals($nom, $OBSERVATION_TERMINAL_IMAGE, [StringComparison]::OrdinalIgnoreCase)) { continue }
+            $ne = Get-ProcessCreationUtc $p
+            if ($null -eq $ne -or $ne -lt $Depuis) { continue }
+            $deja = $false
+            foreach ($r in $retenus) { if ($r.Id -eq [int]$p.ProcessId) { $deja = $true } }
+            if ($deja) { continue }
+            $retenus.Add([pscustomobject]@{
+                    Id = [int]$p.ProcessId; Nom = [string]$p.Name; Ne = $ne; Profondeur = $ancetre.Profondeur + 1 })
+        }
+    }
+    return $retenus
+}
+
+function Stop-ExpiredLauncher([object[]]$Table, [int]$Lanceur, [int]$Parent, [DateTime]$Depuis,
+    [scriptblock]$Arreter, [scriptblock]$Attendre, [scriptblock]$LireProcessus) {
+    # Les plus profonds d'abord, le lanceur en dernier ; jamais uv lui-même (il sort quand son enfant est arrêté, et
+    # l'arrêter laisserait cet enfant orphelin). Puis 10 s d'attente et une table relue : motif nommé, aucune relance.
+    $retenus = @(Get-ExpiredLauncherTree -Table $Table -Lanceur $Lanceur -Parent $Parent -Depuis $Depuis)
+    $ordre = New-Object 'System.Collections.Generic.List[object]'
+    $profondeurMax = 0
+    foreach ($r in $retenus) { if ($r.Profondeur -gt $profondeurMax) { $profondeurMax = $r.Profondeur } }
+    for ($niveau = $profondeurMax; $niveau -ge 0; $niveau--) {
+        foreach ($r in $retenus) { if ($r.Profondeur -eq $niveau) { $ordre.Add($r) } }
+    }
+    $refus = $false
+    foreach ($r in $ordre) {
+        if ([string]::Equals($r.Nom, $OBSERVATION_UV_IMAGE, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        try { & $Arreter $r.Id } catch { $refus = $true }
+    }
+    if ($retenus.Count -eq 0) { return 'LANCEUR_VIVANT' }
+    & $Attendre $OBSERVATION_STOP_WAIT_SECONDS
+    $relue = @(& $LireProcessus)
+    foreach ($r in $retenus) {
+        foreach ($p in $relue) {
+            if ([int]$p.ProcessId -eq $r.Id -and (Get-ProcessCreationUtc $p) -eq $r.Ne) { return 'LANCEUR_NON_ARRETE' }
+        }
+    }
+    if ($refus) { return 'LANCEUR_NON_ARRETE' }
+    return 'LANCEUR_VIVANT'
 }
 
 # --- lancement d'un passage -----------------------------------------------------------------------------------------
@@ -578,10 +685,15 @@ function Get-LauncherFingerprint([string]$chemin) {
     # SHA-256 par .NET, sans Get-FileHash : sous 5.1, cette fonction de script vient du module Utility chargé à la
     # demande, introuvable quand un dossier de modules de PowerShell 7 précède celui de Windows dans PSModulePath.
     # Lecture en flux, hachée sans être conservée : la seule lecture complète d'un fichier reste celle des JSON bornés.
+    # Absent, verrouillé ou retiré entre-temps : aucune empreinte, donc le refus nommé EMPREINTE_LANCEUR.
     if (-not [IO.File]::Exists($chemin)) { return $null }
     $algorithme = [Security.Cryptography.SHA256]::Create()
     try {
-        $flux = [IO.File]::OpenRead($chemin)
+        try {
+            $flux = [IO.File]::OpenRead($chemin)
+        } catch [IO.IOException], [UnauthorizedAccessException] {
+            return $null
+        }
         try {
             return [BitConverter]::ToString($algorithme.ComputeHash($flux)).Replace('-', '').ToLowerInvariant()
         } finally {
@@ -624,15 +736,18 @@ function New-LoopResult([int]$code, [string]$motif, [int]$passages, [int]$prouve
     return [pscustomobject]@{ Code = $code; Motif = $motif; Passages = $passages; Prouves = $prouves }
 }
 
-function Format-LoopEnd($resultat) {
+function Format-LoopEnd($resultat, [string]$mots) {
     if ($resultat.Code -eq 0) {
-        return ('Boucle d''observation : fin normale après ' + $resultat.Prouves + ' passage(s) prouvé(s).')
+        return ('Boucle d''observation : fin normale après ' + $resultat.Prouves + ' passage(s) prouvé(s) ; ' +
+            'provenance attendue : ' + $mots + '.')
     }
     if ($resultat.Code -eq 2) {
-        return ('Boucle d''observation : refus de démarrer, motif ' + $resultat.Motif + ' ; rien n''est lancé.')
+        return ('Boucle d''observation : refus de démarrer, motif ' + $resultat.Motif + ' ; rien n''est lancé ; ' +
+            'provenance attendue : ' + $mots + '.')
     }
     return ('Boucle d''observation : arrêt définitif, motif ' + $resultat.Motif + ', après ' + $resultat.Passages +
-        ' passage(s), dont ' + $resultat.Prouves + ' prouvé(s) ; rien n''est relancé.')
+        ' passage(s), dont ' + $resultat.Prouves + ' prouvé(s) ; rien n''est relancé ; provenance attendue : ' +
+        $mots + '.')
 }
 
 # --- la boucle ------------------------------------------------------------------------------------------------------
@@ -652,6 +767,7 @@ function Invoke-ObservationLoop {
         [string]$Reglage,
         [string]$Constat,
         [int]$ProcessusPropre,
+        [string]$ProvenanceAttendue,
         [scriptblock]$LireLigneDeCommande = {
             (Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId = ' + $ProcessusPropre)).CommandLine
         },
@@ -660,15 +776,22 @@ function Invoke-ObservationLoop {
         [scriptblock]$Attendre = { param([double]$secondes) Start-Sleep -Seconds ([int]$secondes) },
         [scriptblock]$Lancer = ${function:Start-LauncherProcess},
         [scriptblock]$Deplacer = { param([string]$source, [string]$cible) [IO.File]::Move($source, $cible) },
-        [scriptblock]$Ecrire = { param([string]$texte) Write-Host $texte }
+        [scriptblock]$Ecrire = { param([string]$texte) Write-Host $texte },
+        [scriptblock]$Arreter = { param([int]$id) Stop-Process -Id ([int]$id) -Force -ErrorAction Stop }
     )
     $passages = 0
     $prouves = 0
     $resultat = $null
     $leve = $false
+    $mots = Format-ExpectedOrigin $ProvenanceAttendue
     $derniere = $null
     try {
         # Démarrage, dans l'ordre du plan : C40, empreinte, constat, réglage, période, dossiers, table.
+        # Provenance attendue des rapports : obligatoire, XM_DEMO ou SIMULATED à l'octet près, avant toute lecture.
+        if (-not ($OBSERVATION_ORIGINS -ccontains $ProvenanceAttendue)) {
+            $resultat = New-LoopResult 2 'PARAMETRE_INVALIDE' 0 0
+            return $resultat
+        }
         $ligne = & $LireLigneDeCommande
         if ($InvocationName -eq '.' -or -not (Test-ConformingLaunch $ligne $ScriptPath)) {
             $resultat = New-LoopResult 2 'LANCEMENT_NON_CONFORME' 0 0
@@ -725,7 +848,7 @@ function Invoke-ObservationLoop {
         $levee = 'non'
         if ($leve) { $levee = 'oui' }
         & $Ecrire ('Boucle d''observation : ' + $passagesMax + ' passage(s) au plus, période ' + $periode +
-            ' min ; levée de la règle D11 pour l''API : ' + $levee + '.')
+            ' min ; levée de la règle D11 pour l''API : ' + $levee + ' ; provenance attendue : ' + $mots + '.')
 
         $debutSession = $null
         $finPrecedente = $null
@@ -760,6 +883,12 @@ function Invoke-ObservationLoop {
                 return $resultat
             }
             if ($rang -eq 0) { $debutSession = $debutPassage }
+            # Borne de la session : aucun passage ne commence s'il ne peut pas finir dans les 480 minutes (fin normale).
+            $finAuPlusTard = $debutPassage.AddSeconds($OBSERVATION_PASS_BOUND_SECONDS)
+            if ($finAuPlusTard -gt $debutSession.AddMinutes($OBSERVATION_SESSION_MINUTES)) {
+                $resultat = New-LoopResult 0 'BORNE_DE_DUREE' $passages $prouves
+                return $resultat
+            }
             $nom = Format-PassName $debutPassage
             $rapport = [IO.Path]::Combine($enCours, $nom + '.json')
             $issue = [IO.Path]::Combine($enCours, $nom + '.issue.json')
@@ -775,7 +904,11 @@ function Invoke-ObservationLoop {
             $passages++
             $processus = & $Lancer $Lanceur $arguments
             if (-not $processus.WaitForExit($OBSERVATION_PASS_BOUND_SECONDS * 1000)) {
-                $resultat = New-LoopResult 3 'LANCEUR_VIVANT' $passages $prouves
+                # Au-delà de 240 s : le lanceur et ses descendants nés après le départ du passage, arrêt définitif.
+                $table = @(& $LireProcessus)
+                $motif = Stop-ExpiredLauncher -Table $table -Lanceur ([int]$processus.Id) -Parent $ProcessusPropre `
+                    -Depuis $debutPassage -Arreter $Arreter -Attendre $Attendre -LireProcessus $LireProcessus
+                $resultat = New-LoopResult 3 $motif $passages $prouves
                 return $resultat
             }
             $codeLanceur = [int]$processus.ExitCode
@@ -815,7 +948,7 @@ function Invoke-ObservationLoop {
                 $nomFinal = Format-PassName $verdict.Debut
                 if ($verdict.Code -eq 1) {
                     $motif = 'PASSAGE_INTERROMPU'
-                } elseif ($verdict.CodeSortie -ne 0 -or -not (Test-ReportObserved $luRapport)) {
+                } elseif ($verdict.CodeSortie -ne 0 -or -not (Test-ReportObserved $luRapport $ProvenanceAttendue)) {
                     $motif = 'PASSAGE_NON_PROUVE'
                 }
             }
@@ -851,7 +984,7 @@ function Invoke-ObservationLoop {
         $resultat = New-LoopResult $code 'EXCEPTION_BOUCLE' $passages $prouves
         return $resultat
     } finally {
-        if ($null -ne $resultat) { & $Ecrire (Format-LoopEnd $resultat) }
+        if ($null -ne $resultat) { & $Ecrire (Format-LoopEnd $resultat $mots) }
     }
 }
 
