@@ -11,8 +11,8 @@ Le choix du mandat d'un compte reste la règle du contrôle (``traderia.control.
 aucun mandat, ou plusieurs en vigueur pour le même compte, donnent ``None``.
 
 Les faits sans producteur sur ``main`` (intégrité, calendrier, mesures) valent ``None`` tant qu'aucun producteur
-n'est remis à l'adaptateur. Les intentions passées, les entrées sans issue et les sorties dues viennent dans des
-incréments séparés.
+n'est remis à l'adaptateur. Les intentions passées ont leurs tests dans ``test_runtime_control_facts_history.py`` ;
+les entrées sans issue et les sorties dues viennent dans des incréments séparés.
 """
 
 from __future__ import annotations
@@ -26,18 +26,23 @@ from uuid import UUID, uuid4
 import pytest
 
 from tests.factories import NOW, intent, mandate
+from tests.unit.test_compliance_rules import POLICY
 from traderia.control.registry import RegistryEntry
 from traderia.control.risk.assemble import KillSwitchReading, MandateReading
+from traderia.control_service.judge import JudgeSettings
 from traderia.control_service.ports import ControlFactsPort
 from traderia.core.contracts import KillSwitchLevel, KillSwitchState, Mandate
 from traderia.core.ports import FixedClock
+from traderia.core.provenance import EnvironmentKind
 from traderia.runtime.control_facts import ControlFactsReader
 from traderia.storage.chained_log import ChainIntegrityError
+from traderia.storage.db.records import IntentRecords
 
 pytestmark = pytest.mark.unit
 
 SHA_A = "a" * 64
 SHA_B = "b" * 64
+SETTINGS = JudgeSettings(environment=EnvironmentKind.SIMULATION, policy=POLICY)
 
 
 def entry(document: Mandate, sha: str) -> RegistryEntry[Mandate]:
@@ -62,6 +67,7 @@ class Sources:
     entries: list[RegistryEntry[Mandate]] = field(default_factory=list)
     owners: dict[UUID, str] = field(default_factory=dict)
     kill: KillSwitchState | None = None
+    records: IntentRecords = field(default_factory=lambda: IntentRecords(intents=(), commanded=frozenset()))
     failing: dict[str, Exception] = field(default_factory=dict)
     asked: list[tuple[str, Any]] = field(default_factory=list)
     step: float = 0.0  # secondes ajoutées à l'horloge par chaque lecture
@@ -82,9 +88,19 @@ class Sources:
     def state(self, account_ref: str) -> KillSwitchState | None:
         return self._read("kill_switch", account_ref, lambda: self.kill)
 
+    def intent_history(self, account_ref: str, *, since: datetime, now: datetime) -> IntentRecords:
+        return self._read("history", (account_ref, since, now), lambda: self.records)
 
-def reader(sources: Sources) -> ControlFactsReader:
-    return ControlFactsReader(mandates=sources, owners=sources, kill_switch=sources, clock=sources.clock)
+
+def reader(sources: Sources, settings: JudgeSettings = SETTINGS) -> ControlFactsReader:
+    return ControlFactsReader(
+        mandates=sources,
+        owners=sources,
+        kill_switch=sources,
+        history=sources,
+        settings=settings,
+        clock=sources.clock,
+    )
 
 
 def test_the_reader_is_a_control_facts_port() -> None:
