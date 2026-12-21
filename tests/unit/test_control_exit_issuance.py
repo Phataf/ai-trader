@@ -414,7 +414,7 @@ class MemoryStore:
         self.stored.append(item)
 
     def position_closes(
-        self, account_ref: str, position_ticket: int, *, limit: int, connection: Any
+        self, account_ref: str, position_ticket: int, *, connection: Any
     ) -> tuple[ManagementCommand, ...]:
         """Comme la base : fermetures déjà écrites pour ce ticket, dans l'ordre de leur date signée."""
         if self._fails:
@@ -425,7 +425,7 @@ class MemoryStore:
             if (c.account_ref, c.position_ticket) == (account_ref, position_ticket)
             and c.action in (A.CLOSE, A.PARTIAL_CLOSE)
         ]
-        return tuple(sorted(found, key=lambda c: c.created_at)[-limit:])
+        return tuple(sorted(found, key=lambda c: c.created_at))
 
 
 class MemoryEngine:

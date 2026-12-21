@@ -86,8 +86,6 @@ décision ne touche un stop."""
 
 
 _CLOSES: Final = frozenset({_A.CLOSE, _A.PARTIAL_CLOSE})
-_PRIOR_CLOSES: Final = 7
-"""Dernières fermetures relues : au-delà, l'attente entre deux essais est déjà à son plafond (``next_step``)."""
 
 
 class ExitRefusal(StrEnum):
@@ -332,7 +330,7 @@ class ExitIssuer:
             return
         if ticket not in positions.tickets:
             raise ExitRefusedError(ExitRefusal.TARGET_GONE)
-        signed = self._store.position_closes(request.account_ref, ticket, limit=_PRIOR_CLOSES, connection=connection)
+        signed = self._store.position_closes(request.account_ref, ticket, connection=connection)
         seen = {command.command_id: self._outcome(command) for command in signed}
         if any(positions.at <= outcome.at <= now for outcome in seen.values()):  # un instant futur : ``next_step``
             raise ExitRefusedError(ExitRefusal.PREVIOUS_UNSETTLED)
