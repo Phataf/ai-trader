@@ -93,7 +93,9 @@ résiste n'arrête pas les autres. Une entrée échue bloque les nouvelles entr�
     parti.
 
   Une décision du propriétaire lève le blocage du registre des issues inconnues, pas celui de la base. Les sorties ne
-  sont pas retenues. C'est sûr, mais bloquant : le remède du premier cas sera une migration à part, avant tout ordre.
+  sont pas retenues. Pour une entrée, c'est la règle de l'ADR 0048. Pour un déplacement de stop, c'est plus strict que
+  le tableau de cette ADR (§ 2) ; assouplir ce premier cas demanderait une décision du propriétaire et une migration à
+  part.
   Ne jamais écrire `FAILED` pour lever ce blocage : ce serait faux.
 - Une sortie qui part au même instant qu'une entrée, pas encore validée, n'est pas vue par elle : les deux peuvent
   partir.
