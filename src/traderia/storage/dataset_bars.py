@@ -7,13 +7,16 @@ n'agrègent, et ce module n'importe pas le laboratoire.
 À l'ouverture : le descripteur se lit par son contrat, le jeu est ``SIMULATED`` et de l'unité demandée, et ses fichiers
 sont exactement ceux du descripteur, empreintes comprises. Sinon, refus. Une barre n'est rendue qu'une fois disponible
 (``available_at``).
+
+Un jeu est figé : chaque série se lit une seule fois, à sa première demande, puis se sert en mémoire.
 """
 
 from __future__ import annotations
 
 import hashlib
+from bisect import bisect_right
 from collections.abc import Mapping
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
 
@@ -27,6 +30,7 @@ from .market import MarketStore
 DESCRIPTOR: Final = "dataset.json"
 DATA: Final = "data"
 _CHUNK: Final = 1 << 20
+_END: Final = datetime(9999, 1, 1, tzinfo=UTC)  # après toute barre : la série entière
 
 
 class DatasetBarsError(RuntimeError):
@@ -66,6 +70,7 @@ class DatasetBars:
         for timeframe, directory in directories.items():
             _checked(directory, timeframe)
         self._stores = {timeframe: MarketStore(path / DATA, clock) for timeframe, path in directories.items()}
+        self._series: dict[tuple[str, Timeframe], tuple[list[datetime], tuple[Bar, ...]]] = {}
 
     @property
     def data_origin(self) -> DataOrigin:
@@ -74,12 +79,23 @@ class DatasetBars:
     def closed_bars(self, symbol: str, timeframe: Timeframe, *, until: datetime, count: int) -> tuple[Bar, ...]:
         if until.utcoffset() != timedelta(0):
             raise DatasetBarsError("instant de lecture en UTC")
+        known, bars = self._load(symbol, timeframe)
+        end = bisect_right(known, until)
+        return bars[max(0, end - count) : end]
+
+    def _load(self, symbol: str, timeframe: Timeframe) -> tuple[list[datetime], tuple[Bar, ...]]:
+        """Série entière, dans l'ordre des ouvertures, et l'instant où chaque barre est connue."""
         store = self._stores.get(timeframe)
         if store is None:
             raise DatasetBarsError(f"aucun jeu pour l'unité {timeframe}")
-        table = store.as_of("bars", until, origins=(DataOrigin.SIMULATED,), symbol=symbol)
-        rows = table.select(list(Bar.model_fields)).to_pylist()
-        return tuple(Bar.model_validate(row) for row in rows[max(0, len(rows) - count) :])
+        if (symbol, timeframe) not in self._series:
+            table = store.as_of("bars", _END, origins=(DataOrigin.SIMULATED,), symbol=symbol)
+            known = table.column("available_at").to_pylist()
+            if known != sorted(known):
+                raise DatasetBarsError(f"série {symbol} {timeframe} : disponibilités dans le désordre")
+            rows = table.select(list(Bar.model_fields)).to_pylist()
+            self._series[symbol, timeframe] = known, tuple(Bar.model_validate(row) for row in rows)
+        return self._series[symbol, timeframe]
 
 
 __all__ = ["DatasetBars", "DatasetBarsError"]
