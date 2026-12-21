@@ -8,10 +8,12 @@ aura sa propre boucle, sans cette règle.
 Elle reçoit ses étapes par un port (``LoopSteps``), que la racine de composition remplit (ADR 0044). Ordre :
 
 1. cotations ; 2. reconstruction de la passerelle si elle est fermée et que son délai est passé ; 3. balayage des
-commandes échues ; 4. positions ; 5. sorties dues ; 6. issues inconnues ; 7. intégrité ; 8. registre ; 9. intentions ;
-10. photographie du compte ; 11. battement.
+commandes échues ; 4. positions ; 5. sorties dues, puis celles que le mandat vient d'exiger ; 6. issues inconnues ;
+7. intégrité ; 8. registre ; 9. intentions ; 10. photographie du compte ; 11. battement.
 
 - **Les sorties d'abord** : rien de ce qui ne sert qu'aux entrées ne passe avant elles.
+- **Une sortie déjà due n'attend jamais le mandat** : les sorties du carnet partent d'abord, puis l'étape lit le mandat
+  et inscrit celles qu'il exige, qui partent au même passage. Un mandat illisible ou lent ne retient que ces dernières.
 - **Balayage en échec** : le journal n'est plus sûr, donc reconstruction au même passage, avant toute sortie.
 - **Entrées encore fermées après les sorties** (issue inconnue, commande mise de côté) : reconstruction de nouveau, à
   son propre délai. Elle vient après les sorties, car une reconstruction en échec ferme la passerelle.
@@ -41,6 +43,7 @@ from enum import StrEnum
 from typing import Final, Protocol
 from uuid import UUID
 
+from traderia.control_service.exit_recovery import ExitRecovery
 from traderia.core.ports import Clock
 from traderia.core.provenance import EnvironmentKind
 from traderia.observability.logging import get_logger
@@ -79,6 +82,7 @@ class Step(StrEnum):
     REBUILD = "REBUILD"
     POSITIONS = "POSITIONS"
     EXITS = "EXITS"
+    DECISIONS = "DECISIONS"  # sorties exigées par le mandat
     SETTLEMENT = "SETTLEMENT"
     INTEGRITY = "INTEGRITY"
     REGISTER = "REGISTER"
@@ -161,6 +165,10 @@ class LoopSteps(Protocol):
 
     def due_exits(self) -> tuple[DueExit, ...] | None:
         """``None`` : illisibles."""
+        ...
+
+    def decide_exits(self) -> bool:
+        """Inscrit au carnet les sorties que le mandat exige sur les positions lues à ce passage."""
         ...
 
     def act_on_exit(self, due: DueExit) -> bool:
@@ -270,7 +278,7 @@ class SimulatedAccountLoop:
         if self._due(self._checked_at, settings.integrity_period):
             self._integrity(current)
         self._step(current, Step.REGISTER, steps.refresh_register)
-        if quotes.state is Quotes.CURRENT and positions and Step.EXITS not in current.failed:
+        if quotes.state is Quotes.CURRENT and positions and not {Step.EXITS, Step.DECISIONS} & set(current.failed):
             self._intents(current, quotes)
         self._step(current, Step.SNAPSHOT, steps.write_snapshot)
         healthy = not current.failed and not current.held and steps.entries_open()
@@ -307,9 +315,19 @@ class SimulatedAccountLoop:
         current.integrity_seconds = self._monotonic() - begun
 
     def _exits(self, current: _Pass, quotes: QuoteReading, *, positions: bool) -> None:
-        due = self._steps.due_exits()
-        done, defect = due is not None, None
-        for item in due or ():
+        first = self._steps.due_exits()
+        done = first is not None and self._leave(current, first, quotes, positions=positions)
+        if positions:
+            self._step(current, Step.DECISIONS, self._steps.decide_exits)
+            due = self._steps.due_exits()
+            new = tuple(item for item in due or () if item not in (first or ()))
+            done = self._leave(current, new, quotes, positions=positions) and due is not None and done
+        self._tell_held(current.held)
+        self._step(current, Step.EXITS, lambda: done)
+
+    def _leave(self, current: _Pass, due: tuple[DueExit, ...], quotes: QuoteReading, *, positions: bool) -> bool:
+        done, defect = True, None
+        for item in due:
             why = self._hold(item, quotes, positions=positions)
             if why is not None:
                 current.held.append(WaitingExit(due=item, why=why, waited=self._clock.now() - item.due_since))
@@ -318,10 +336,9 @@ class SimulatedAccountLoop:
                 done = self._steps.act_on_exit(item) and done
             except Exception as error:  # les autres sorties partent d'abord ; le défaut est levé ensuite
                 defect = defect or error
-        self._tell_held(current.held)
         if defect is not None:
             raise defect
-        self._step(current, Step.EXITS, lambda: done)
+        return done
 
     def _hold(self, due: DueExit, quotes: QuoteReading, *, positions: bool) -> HoldReason | None:
         if not self._steps.exits_open():  # une sortie précédente a pu fermer la passerelle
@@ -388,6 +405,23 @@ class SimulatedAccountLoop:
             return None
 
 
+def due_closes(recovery: ExitRecovery, account_ref: str) -> tuple[DueExit, ...] | None:
+    """Fermetures dues du compte, telles que le carnet les porte ; ``None`` tant que le journal n'est pas relu. Une
+    annulation d'ordre n'a pas de place au carnet : elle ne vient pas d'ici."""
+    book = recovery.book
+    if book is None:
+        return None
+    dated = (
+        (duty.position_ticket, book.due_since(account_ref, duty.position_ticket))
+        for duty in book.open_duties(account_ref)
+    )
+    return tuple(
+        DueExit(position_ticket=ticket, order_ticket=None, due_since=since)
+        for ticket, since in dated
+        if since is not None
+    )
+
+
 def _tickets(due: tuple[DueExit, ...]) -> tuple[list[int], list[int]]:
     return (
         [item.position_ticket for item in due if item.position_ticket is not None],
@@ -410,4 +444,5 @@ __all__ = [
     "SimulatedAccountLoop",
     "Step",
     "WaitingExit",
+    "due_closes",
 ]
