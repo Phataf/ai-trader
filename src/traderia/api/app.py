@@ -32,6 +32,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from traderia.api.ops import OpsHealth
 from traderia.api.schemas import (
     AccountsResponse,
+    AccountUnitsResponse,
     EnvironmentResponse,
     IntegrityResponse,
     MandatesResponse,
@@ -147,6 +148,10 @@ def create_app(
     @app.get(f"{API_PREFIX}/accounts", response_model=AccountsResponse)
     def accounts() -> AccountsResponse:
         return assembler.accounts()
+
+    @app.get(f"{API_PREFIX}/account-units", response_model=AccountUnitsResponse)
+    def account_units() -> AccountUnitsResponse:
+        return assembler.account_units()
 
     @app.get(f"{API_PREFIX}/mandates", response_model=MandatesResponse)
     def mandates() -> MandatesResponse:
