@@ -26,25 +26,28 @@ _NO_SHARING = 0
 
 @contextmanager
 def _locked(path: Path) -> Iterator[None]:
-    assert sys.platform == "win32"
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.CreateFileW.restype = ctypes.c_void_p
-    kernel32.CreateFileW.argtypes = [
-        ctypes.c_wchar_p,
-        ctypes.c_uint32,
-        ctypes.c_uint32,
-        ctypes.c_void_p,
-        ctypes.c_uint32,
-        ctypes.c_uint32,
-        ctypes.c_void_p,
-    ]
-    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
-    handle = kernel32.CreateFileW(str(path), _GENERIC_READ, _NO_SHARING, None, _OPEN_EXISTING, 0, None)
-    assert handle not in (None, ctypes.c_void_p(-1).value), ctypes.get_last_error()
-    try:
-        yield
-    finally:
-        kernel32.CloseHandle(handle)
+    # Test littéral de plateforme : mypy élague cette branche sous --platform linux (n°159).
+    if sys.platform == "win32":
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateFileW.restype = ctypes.c_void_p
+        kernel32.CreateFileW.argtypes = [
+            ctypes.c_wchar_p,
+            ctypes.c_uint32,
+            ctypes.c_uint32,
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.c_uint32,
+            ctypes.c_void_p,
+        ]
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        handle = kernel32.CreateFileW(str(path), _GENERIC_READ, _NO_SHARING, None, _OPEN_EXISTING, 0, None)
+        assert handle not in (None, ctypes.c_void_p(-1).value), ctypes.get_last_error()
+        try:
+            yield
+        finally:
+            kernel32.CloseHandle(handle)
+    else:
+        pytest.fail("Windows uniquement")
 
 
 def test_a_locked_launcher_refuses_to_start_without_an_exception(tmp_path: Path) -> None:
