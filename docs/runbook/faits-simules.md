@@ -3,8 +3,8 @@
 Pour le service de contrôle en **simulation** seulement : base de type `SIMULATION` et courtier factice. Rien ici n'est
 mesuré chez XM. Code : `traderia.runtime.simulated_facts` et `traderia.config.simulation_control`.
 
-Trois faits sont nécessaires avant toute entrée : l'intégrité de la base, le calendrier, les coûts. Quand l'un manque, il
-vaut `None` et le contrôle refuse l'entrée. Les sorties ne lisent aucun des trois.
+Trois faits sont nécessaires avant toute entrée : l'intégrité de la base, le calendrier, les coûts. Quand l'un manque,
+il vaut `None` et le contrôle refuse l'entrée. Les sorties ne lisent aucun des trois.
 
 ## Intégrité
 
@@ -38,6 +38,8 @@ Vérifié :
 ## Calendrier
 
 La déclaration est un fichier court, écrit pour une session. Modèle : `config/ops/simulation-calendar.example.yaml`.
+La personne qui lance le service l'écrit, comme une étape du démarrage : jamais le service, ni un script qui prendrait
+l'heure du moment.
 
 1. Copier le modèle hors du dépôt.
 2. Écrire la date de la déclaration (`declared_at`), puis la période couverte : sept jours au plus. Elle doit dépasser
