@@ -38,3 +38,4 @@ Déjà disponibles :
   migration 0018 testée sur les bases jetables de la CI seulement.
 - `faits-simules.md` : intégrité, calendrier et coûts du service de contrôle en simulation (ce qui est vérifié et ce qui
   ne l'est pas, déclaration du calendrier d'une session, commission commune au courtier factice et au contrôle).
+- `boucle-simulee.md` : ordre d'un passage de la boucle du service de contrôle en simulation, alertes et limites.
