@@ -122,6 +122,28 @@ describe("/incidents: read-only incidents", () => {
     expect(await within(stop).findByText("Tout fermé et verrouillé", {}, { timeout: 5000 })).toBeTruthy();
   });
 
+  it("says the emergency stop is not deployed, with no level, when /risk has no state", async () => {
+    serve({
+      ...ALL,
+      risk: {
+        ...RISK,
+        kill_switch: {
+          availability: "NOT_DEPLOYED",
+          level: null,
+          since: null,
+          recorded_at: null,
+          source: RISK.kill_switch.source,
+        },
+      },
+    });
+    const stop = await section("Arrêt d'urgence");
+    expect(await within(stop).findByText("Non déployée", {}, { timeout: 5000 })).toBeTruthy();
+    for (const level of ["Inactif", "Entrées suspendues", "Tout fermé et verrouillé"]) {
+      expect(stop.textContent).not.toContain(level);
+    }
+    expect(stop.querySelector("[data-provenance]")?.textContent).toBe("provenance inconnue");
+  });
+
   it("shows the loop outcome read from /observation, with its provenance", async () => {
     serve(ALL);
     const loop = await section("Boucle d'observation");
