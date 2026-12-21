@@ -121,6 +121,15 @@ def test_nothing_leaves_while_the_rebuild_goes_on() -> None:
     assert tried == [True]
 
 
+def test_a_closed_gateway_writes_nothing_even_after_a_reading() -> None:
+    """Fermée entre la lecture d'une commande et son départ, elle n'écrit rien non plus."""
+    exit_ = closing()
+    the_desk, memory = desk(exit_, rebuilt=False)
+    with pytest.raises(GatewayClosedError):
+        the_desk.gateway.move(exit_.command_id, S.PENDING, S.SENDING, "appel au terminal")
+    assert (memory.events, memory.states[exit_.command_id]) == ([], S.PENDING)
+
+
 def test_a_rebuild_of_an_open_gateway_closes_it_first() -> None:
     exit_ = closing()
     the_desk, memory = desk(exit_)

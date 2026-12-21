@@ -1,0 +1,199 @@
+"""Ce que la passerelle d'un compte laisse partir, selon ce qu'elle sait de son journal durable (jalon 1.7.3).
+
+``AccountGateway`` se place entre le répartiteur (``dispatch.Dispatcher``) et le journal des commandes : le répartiteur
+la reçoit comme journal, et ``entry_doubts`` comme contrôle d'entrée.
+
+- **Fermée** : au démarrage, et après une écriture du journal en échec ou incertaine. Rien ne part et rien ne s'écrit,
+  sorties comprises : aucun envoi sans journal. Seule une reconstruction complète (``rebuild``) la rouvre. Tant qu'elle
+  échoue, le stop serveur et le gardien sont les seules protections du compte.
+- **Sorties seules** (``exits_open``) : une commande du compte est sans issue certaine, ou sa suite est abîmée. Une
+  fermeture, une réduction, une annulation ou un stop resserré part ; une entrée est annulée, car gardée elle partirait
+  plus tard à un ancien prix.
+- **Ouverte aux entrées** (``entries_open``) : la passerelle n'a plus de doute **pour ce qui la concerne**. Une entrée
+  ne part que si le carnet des sorties se dit ouvert lui aussi, et si le contrôle d'entrée n'a aucun doute.
+
+Avant un envoi, un refus certain du journal (rien n'est écrit, rien n'est parti) ne retient que les entrées, jusqu'à la
+relecture du journal (``open_entries``) : une entrée refusée ne doit pas retenir une fermeture. Après un envoi, tout
+échec d'écriture ferme la passerelle, même un refus certain : la base garde ``SENDING``.
+
+**Un seul fil** expédie, reconstruit et réconcilie pour un compte : une reconstruction pendant un envoi déclarerait son
+issue inconnue avant qu'il parte. Rien ici ne le vérifie ; la composition du service en répond. Elle rappelle aussi
+``rebuild``, avec un délai et une alerte, y compris quand son balayage périodique des échéances échoue : ce balayage
+écrit au journal sans passer par ici.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from datetime import datetime
+from typing import Final, Protocol
+from uuid import UUID
+
+import structlog
+
+from traderia.core.contracts.enums import CommandStatus
+from traderia.core.ports import Clock
+
+from .dispatch import CommandJournal
+
+_log = structlog.get_logger(__name__)
+
+_NO_OUTCOME: Final = "envoi sans issue écrite, constaté à la reconstruction"
+
+
+class GatewayClosedError(RuntimeError):
+    """La passerelle est fermée : rien n'est lu, écrit ni envoyé. La commande reste telle quelle au journal."""
+
+
+class AccountJournal(CommandJournal, Protocol):
+    """Journal durable, avec ce qu'une reconstruction lit et écrit."""
+
+    def unsettled(self, account_ref: str) -> Mapping[UUID, CommandStatus | None]:
+        """Commandes du compte sans issue certaine (``SENDING``, ``UNKNOWN``) ; ``None`` : suite abîmée."""
+        ...
+
+    def expire_overdue(self, account_ref: str, now: datetime) -> tuple[UUID, ...]:
+        """Écrit ``EXPIRED`` sur chaque commande échue et jamais remise."""
+        ...
+
+
+class AccountGateway:
+    """``reread`` relit les positions et les ordres du compte ; il lève s'il ne le peut pas. ``book_open`` dit si le
+    carnet des sorties est ouvert pour ce compte ; une lecture qui lève vaut « non ». ``entry_gate`` rend les doutes du
+    contrôle d'entrée (``entry_gate.EntryGate``). ``nothing_written`` dit si une erreur du journal prouve que rien n'est
+    écrit ; dans le doute, non."""
+
+    def __init__(
+        self,
+        journal: AccountJournal,
+        *,
+        account_ref: str,
+        reread: Callable[[], None],
+        book_open: Callable[[str], bool],
+        entry_gate: Callable[[str], tuple[str, ...]],
+        nothing_written: Callable[[Exception], bool],
+        clock: Clock,
+    ) -> None:
+        self._journal = journal
+        self._account_ref = account_ref
+        self._reread = reread
+        self._book_open = book_open
+        self._entry_gate = entry_gate
+        self._nothing_written = nothing_written
+        self._clock = clock
+        self._exits_open = False
+        self._entries_open = False
+
+    @property
+    def exits_open(self) -> bool:
+        """Le journal est sûr : une sortie peut partir."""
+        return self._exits_open
+
+    @property
+    def entries_open(self) -> bool:
+        """La passerelle seule ne retient plus les entrées. Ne dit rien du carnet des sorties ni du gardien, que
+        ``entry_doubts`` lit pour chaque entrée."""
+        return self._entries_open
+
+    # --- port ``CommandJournal`` du répartiteur ---
+
+    def status(self, command_id: UUID) -> CommandStatus | None:
+        self._check_open()
+        return self._journal.status(command_id)
+
+    def move(self, command_id: UUID, before: CommandStatus, after: CommandStatus, reason: str) -> None:
+        self._check_open()
+        try:
+            self._journal.move(command_id, before, after, reason)
+        except BaseException as error:  # un arrêt brutal laisse lui aussi l'écriture incertaine
+            if before is CommandStatus.PENDING and isinstance(error, Exception) and self._certain(error):
+                self._hold_entries(command_id, "refus du journal avant l'envoi")
+            else:
+                self._close()
+                _log.critical(
+                    "gateway.closed",
+                    account_ref=self._account_ref,
+                    command_id=str(command_id),
+                    before=before.value,
+                    after=after.value,
+                    error=type(error).__name__,
+                )
+            raise
+        if after is CommandStatus.UNKNOWN:
+            self._hold_entries(command_id, "issue inconnue")
+
+    # --- ouverture ---
+
+    def rebuild(self) -> bool:
+        """Refait tout depuis le journal et le courtier, dans cet ordre : une commande restée ``SENDING`` devient
+        ``UNKNOWN``, les commandes échues expirent, puis les positions et les ordres sont relus, après la dernière
+        écriture. Un seul échec laisse la passerelle fermée et rend ``False`` ; l'essai suivant reprend du début."""
+        self._close()
+        try:
+            for command_id, state in self._journal.unsettled(self._account_ref).items():
+                if state is CommandStatus.SENDING:
+                    self._journal.move(command_id, state, CommandStatus.UNKNOWN, _NO_OUTCOME)
+            self._journal.expire_overdue(self._account_ref, self._clock.now())
+            self._reread()
+            settled = not self._journal.unsettled(self._account_ref)
+        except Exception as error:  # jamais silencieux ; le texte de l'erreur peut nommer un serveur
+            _log.critical("gateway.rebuild_failed", account_ref=self._account_ref, error=type(error).__name__)
+            return False
+        self._exits_open, self._entries_open = True, settled
+        _log.info("gateway.rebuilt", account_ref=self._account_ref, entries_open=settled)
+        return True
+
+    def open_entries(self) -> bool:
+        """Relit le journal et ouvre aux entrées si toutes les commandes du compte ont une issue certaine. Sans effet
+        sur une passerelle fermée : seule une reconstruction la rouvre."""
+        if not self._exits_open:
+            return False
+        try:
+            self._entries_open = not self._journal.unsettled(self._account_ref)
+        except Exception as error:
+            self._entries_open = False
+            _log.warning("gateway.entries_unreadable", account_ref=self._account_ref, error=type(error).__name__)
+        return self._entries_open
+
+    # --- contrôle d'entrée du répartiteur ---
+
+    def entry_doubts(self, account_ref: str) -> tuple[str, ...]:
+        """Raisons de refuser une entrée ; vide si la passerelle, le carnet et le contrôle d'entrée sont d'accord. Une
+        sortie ne passe jamais par ici."""
+        if account_ref != self._account_ref:
+            return ("compte que cette passerelle ne tient pas",)
+        if not self._entries_open:
+            return ("passerelle non ouverte aux entrées",)
+        if not self._book():
+            return ("carnet des sorties non ouvert",)
+        return self._entry_gate(account_ref)
+
+    def _book(self) -> bool:
+        try:
+            return self._book_open(self._account_ref)
+        except Exception as error:
+            _log.warning("gateway.book_unreadable", account_ref=self._account_ref, error=type(error).__name__)
+            return False
+
+    # --- fermeture ---
+
+    def _check_open(self) -> None:
+        if not self._exits_open:
+            raise GatewayClosedError("passerelle fermée : journal à reconstruire")
+
+    def _close(self) -> None:
+        self._exits_open = self._entries_open = False
+
+    def _hold_entries(self, command_id: UUID, reason: str) -> None:
+        self._entries_open = False
+        _log.warning("gateway.entries_held", account_ref=self._account_ref, command_id=str(command_id), reason=reason)
+
+    def _certain(self, error: Exception) -> bool:
+        try:
+            return self._nothing_written(error)
+        except Exception as unable:  # dans le doute, l'écriture est incertaine
+            _log.warning("gateway.error_unjudged", account_ref=self._account_ref, error=type(unable).__name__)
+            return False
+
+
+__all__ = ["AccountGateway", "AccountJournal", "GatewayClosedError"]

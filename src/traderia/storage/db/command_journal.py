@@ -60,6 +60,7 @@ _BOUNDS: Final[Mapping[str, tuple[int, int]]] = {
     "clock_gap_warning_period_seconds": (10, 3600),
     "expiry_sweep_period_seconds": (1, 60),
 }
+_NO_OUTCOME: Final = frozenset({CommandStatus.SENDING, CommandStatus.UNKNOWN})
 _LOST_STATES: Final = frozenset({"57P01", "57P02", "57P03"})  # serveur arrêté, tombé ou en cours de démarrage
 
 
@@ -88,6 +89,23 @@ class MoveRefusal(StrEnum):
 _REFUSALS: Final = {sqlstate: MoveRefusal(name) for name, sqlstate in r.COMMAND_JOURNAL_REFUSALS.items()}
 _LEASE_REFUSALS: Final = frozenset({MoveRefusal.LEASE_NOT_HELD, MoveRefusal.LEASE_STALE})
 
+_NOTHING_WRITTEN: Final = frozenset(
+    {
+        MoveRefusal.UNKNOWN_COMMAND,
+        MoveRefusal.STATE_CHANGED,
+        MoveRefusal.JOURNAL_UNCERTAIN,
+        MoveRefusal.EXPIRED,
+        MoveRefusal.NOT_YET_EXPIRED,
+        MoveRefusal.CLOCK_BEFORE_COMMAND,
+    }
+)
+"""Refus qui prouvent que le passage voulu n'est pas écrit, même après une première tentative à la réponse perdue.
+**Cette liste dépend de l'ordre des vérifications de ``tia.move_command`` (migration 0018)** : la fonction juge le bail,
+puis cherche le passage déjà écrit, puis fait les autres vérifications. Un refus du bail peut donc suivre une première
+tentative qui a tenu : il ne prouve rien. Les refus listés viennent après cette recherche, sauf ``UNKNOWN_COMMAND``, qui
+ne dépend pas de la tentative. ``TRANSITION_REUSED`` est un défaut : il ne prouve rien. Si l'ordre change, cette liste
+devient fausse. Un refus nouveau n'y entre pas de lui-même."""
+
 
 class CommandMoveRefusedError(CommandJournalError):
     """Refus de la base : rien n'est écrit par cet appel, et c'est certain."""
@@ -95,6 +113,11 @@ class CommandMoveRefusedError(CommandJournalError):
     def __init__(self, refusal: MoveRefusal) -> None:
         super().__init__(f"changement d'état refusé : {refusal.value}")
         self.refusal = refusal
+
+
+def nothing_was_written(error: Exception) -> bool:
+    """Vrai si cette erreur d'une écriture prouve que rien n'est écrit ; toute autre erreur laisse un doute."""
+    return isinstance(error, CommandMoveRefusedError) and error.refusal in _NOTHING_WRITTEN
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -316,6 +339,18 @@ class PgCommandJournal:
 
     # --- balayage ---
 
+    def unsettled(self, account_ref: str) -> Mapping[UUID, CommandStatus | None]:
+        """Commandes du compte, entrées et sorties, sans issue certaine : ``SENDING`` ou ``UNKNOWN``. Une suite abîmée
+        est rendue sans état (``None``), avec un journal critique : elle retient les entrées, sans empêcher de
+        reconstruire ce qui concerne les autres commandes."""
+        if account_ref != self._lease.account_ref:
+            raise ValueError("lecture d'un autre compte que celui du bail")
+        reading = self._states._own(_BY_ACCOUNT, {"account_ref": account_ref})
+        _tell_damaged(reading.damaged)
+        found: dict[UUID, CommandStatus | None] = {command_id: None for command_id, _ in reading.damaged}
+        found.update({state.command_id: state.status for state in reading.states if state.status in _NO_OUTCOME})
+        return found
+
     def expire_overdue(self, account_ref: str, now: datetime) -> tuple[UUID, ...]:
         """Écrit ``EXPIRED`` sur chaque commande du compte échue à ``now`` et jamais remise ; rend leurs identifiants.
         Les sorties d'abord. Une commande prise entre-temps, refusée ou abîmée n'arrête pas les suivantes ; un bail
@@ -501,4 +536,5 @@ __all__ = [
     "PgCommandJournal",
     "PgCommandStates",
     "load_command_journal_settings",
+    "nothing_was_written",
 ]
