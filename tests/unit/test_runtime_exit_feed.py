@@ -20,6 +20,7 @@ connecteur, pas ici. La composition de PR-C devra prouver un lecteur par compte.
 
 from __future__ import annotations
 
+from collections.abc import MutableMapping
 from datetime import timedelta
 from typing import Any
 
@@ -100,7 +101,7 @@ class Bench:
         self.reader.answer = ()
 
 
-def events(logs: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:
+def events(logs: list[MutableMapping[str, Any]], name: str) -> list[MutableMapping[str, Any]]:
     return [entry for entry in logs if entry["event"] == name]
 
 
@@ -150,6 +151,8 @@ def test_two_reads_ten_seconds_apart_without_the_position_end_the_exit() -> None
     assert bench.due() == (HELD,)  # une seule lecture sans la position : rien ne se termine
     bench.later(10)
     assert bench.feed.read() is True
+    assert bench.due() == (HELD,)  # finie à l'instant même de la lecture : elle compte encore (173-Q3)
+    bench.later(1)
     assert bench.due() == ()
     assert sum(isinstance(e, ExitDone) for e in bench.store.events()) == 1
 
@@ -206,6 +209,7 @@ def test_a_failed_read_after_opening_leaves_the_due_exits_as_they_were() -> None
     bench.reader.error = None
     bench.later(1)
     assert bench.feed.read() is True  # la lecture manquée ne compte pas : celle-ci, à 11 s de la première, suffit
+    bench.later(1)
     assert bench.due() == ()
 
 
