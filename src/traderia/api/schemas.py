@@ -844,6 +844,105 @@ class IncidentsResponse(ApiModel):
     audit: tuple[AuditEntryView, ...]
 
 
+# --- unités de compte (option O1 de l'étude multicomptes v2) : vue en lecture seule -----------------------------
+
+ACCOUNT_UNITS_NOTE: Final = (
+    "La qualification n'est pas exigée par le contrôle aujourd'hui ; elle est affichée, pas appliquée."
+)
+
+
+class UnitRole(StrEnum):
+    COMPARISON_A = "COMPARISON_A"  # approche A, déterministe (ADR 0030)
+    COMPARISON_B = "COMPARISON_B"  # approche B, hybride
+    COMPARISON_C = "COMPARISON_C"  # approche C, agent décisionnaire
+    ACCEPTANCE = "ACCEPTANCE"  # recette : ordres de recette seulement, jamais une statistique (ADR 0009)
+    RESEARCH = "RESEARCH"  # recherche libre (ADR 0031) : jamais dans une comparaison contrôlée
+    REAL = "REAL"  # ligne réelle générique : verrouillée, jamais additionnée à la démo
+
+
+class UnitObservation(StrEnum):
+    """État d'observation d'une unité, repris de ``/observation`` pour A ; non déployé pour les autres."""
+
+    OBSERVED = "OBSERVED"  # dernière observation prouvée, dans son délai
+    INTERRUPTED = "INTERRUPTED"  # dernière tentative non prouvée : seul le propriétaire relance
+    LATE = "LATE"  # aucune observation prouvée depuis deux périodes plus la borne d'un passage
+    NONE = "NONE"  # aucune observation prouvée : jamais un zéro
+    NOT_DEPLOYED = "NOT_DEPLOYED"  # aucun réglage d'observation pour cette unité
+    UNKNOWN = "UNKNOWN"  # lecture impossible ou état non reconnu : rien n'est démontré
+
+
+class QualificationCriterion(StrEnum):
+    Q1 = "Q1"  # identité et mode DÉMO vérifiés sur ce compte
+    Q2 = "Q2"  # au moins une observation prouvée
+    Q3 = "Q3"  # mode de marge lu : couverture
+    Q4 = "Q4"  # caractéristiques des symboles du mandat lues
+    Q5 = "Q5"  # décalage de l'horloge du serveur mesuré
+    Q6 = "Q6"  # gardien chargé et conforme
+    Q7 = "Q7"  # porte du lot 1 franchie
+
+
+class EvaluationState(StrEnum):
+    APPLIES = "APPLIES"  # le motif de verrouillage s'applique
+    NOT_EVALUATED = "NOT_EVALUATED"  # aucune source lisible : jamais « satisfait »
+
+
+class AccountUnitMandateState(StrEnum):
+    UNKNOWN = "UNKNOWN"  # aucune source lisible par l'API : jamais « actif »
+
+
+class RealLockMotive(StrEnum):
+    """Motifs de verrouillage d'un compte réel, dans l'ordre de la chaîne (ADR 0006 et 0026)."""
+
+    CODE_LOCK = "CODE_LOCK"  # verrou de code (constante du noyau)
+    REAL_CONFIG = "REAL_CONFIG"  # configuration réelle distincte
+    REAL_DOCUMENT = "REAL_DOCUMENT"  # document signé pour ce compte
+    ACCOUNT_PASSWORD = "ACCOUNT_PASSWORD"  # noqa: S105 - nom d'un motif, pas une valeur ; jamais lu ici
+    INSTANCE_MODE = "INSTANCE_MODE"  # mode de l'instance
+    REAL_MANDATE = "REAL_MANDATE"  # mandat réel et son délai
+    GLOBAL_LOSS_BUDGET = "GLOBAL_LOSS_BUDGET"  # budget global de perte
+    STATISTICAL_GATE = "STATISTICAL_GATE"  # certificat de la porte statistique (mandat offensif)
+
+
+class QualificationItemView(ApiModel):
+    criterion: QualificationCriterion
+    state: EvaluationState
+
+
+class LockMotiveView(ApiModel):
+    motive: RealLockMotive
+    state: EvaluationState
+
+
+class RealLockView(ApiModel):
+    """Verrou du compte réel : aucun motif n'est jamais évalué « satisfait », la ligne reste verrouillée."""
+
+    locked: Literal[True] = True
+    motives: tuple[LockMotiveView, ...]
+
+
+class AccountUnitView(ApiModel):
+    """Une unité : nom logique seulement, jamais un numéro, un serveur, un montant ni un chemin."""
+
+    account_ref: AccountRefText | None  # ``None`` pour la ligne réelle générique
+    role: UnitRole
+    in_performance_view: bool
+    observation: UnitObservation
+    qualification: tuple[QualificationItemView, ...]
+    mandate_state: AccountUnitMandateState
+    real_lock: RealLockView | None
+    budget_consumed: None = None  # aucune source : « non disponible » à l'écran, jamais zéro
+
+
+class AccountUnitsResponse(ApiModel):
+    """Unités de compte A, B, C, R, Labo et la ligne réelle : liste du code, changée seulement par une PR relue."""
+
+    meta: ResponseMeta
+    units: tuple[AccountUnitView, ...]
+    note: Literal[
+        "La qualification n'est pas exigée par le contrôle aujourd'hui ; elle est affichée, pas appliquée."
+    ] = ACCOUNT_UNITS_NOTE
+
+
 class ErrorResponse(ApiModel):
     """Réponse d'erreur : un code fixe, jamais le texte d'une exception."""
 
@@ -862,16 +961,21 @@ RESPONSE_MODELS: tuple[type[ApiModel], ...] = (
     SimulationChainResponse,
     ExploratoryResultsResponse,
     IncidentsResponse,
+    AccountUnitsResponse,
     ErrorResponse,
 )
 
 __all__ = [
     "ACCOUNT_A_LABEL",
+    "ACCOUNT_UNITS_NOTE",
     "AMOUNT_NOT_AVAILABLE",
     "EXPLORATORY_NOTE",
     "HISTORICAL_LABEL",
     "RESPONSE_MODELS",
     "AccountSnapshotView",
+    "AccountUnitMandateState",
+    "AccountUnitView",
+    "AccountUnitsResponse",
     "AccountView",
     "AccountsResponse",
     "AuditEntryView",
@@ -888,6 +992,7 @@ __all__ = [
     "EnvironmentResponse",
     "EnvironmentView",
     "ErrorResponse",
+    "EvaluationState",
     "ExecutionStatus",
     "ExecutionStepView",
     "ExploratoryResultView",
@@ -899,6 +1004,7 @@ __all__ = [
     "IntentStepView",
     "KillSwitchView",
     "LimitUsageView",
+    "LockMotiveView",
     "MandateRiskView",
     "MandateView",
     "MandatesResponse",
@@ -915,8 +1021,12 @@ __all__ = [
     "ObservationSeriesView",
     "ProvenanceBasis",
     "ProvenanceView",
+    "QualificationCriterion",
+    "QualificationItemView",
     "QueueView",
     "QueuesView",
+    "RealLockMotive",
+    "RealLockView",
     "RefusalEngine",
     "RefusalView",
     "RefusedFileView",
@@ -938,5 +1048,7 @@ __all__ = [
     "SimulationsResponse",
     "Source",
     "StrategyRefView",
+    "UnitObservation",
+    "UnitRole",
     "ViewOrigin",
 ]

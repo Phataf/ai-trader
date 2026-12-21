@@ -57,6 +57,7 @@ const ROUTES = [
   { path: "/models", name: "09-modeles", title: "Modèles et fournisseurs" },
   { path: "/costs", name: "10-couts", title: "Coûts et abonnements" },
   { path: "/mandates", name: "11-mandats", title: "Mandats et autorisations" },
+  { path: "/accounts", name: "11b-comptes", title: "Comptes et verrous" },
   { path: "/audit", name: "12-audit", title: "Journal d'audit" },
   { path: "/system", name: "13-systeme", title: "Services et intégrité" },
   { path: "/settings", name: "14-preferences", title: "Préférences" },
@@ -755,6 +756,34 @@ async function operationalGovernance(page, path, where, live) {
 }
 
 /**
+ * Operational /accounts (option O1): read-only units A, B, C, R, lab and the real line. With the stub API: six unit
+ * cards, a single « Verrouillé » (the real line), no unlock wording. Without an API: « injoignable » and no unit.
+ * Always: no input, form, select, text area or button in the content, never mock content.
+ */
+async function operationalAccountUnits(page, where, live) {
+  const state = await page.eval(`(() => {
+    const main = document.querySelector("main");
+    if (!main) return "contenu absent";
+    if (!(document.querySelector("h1")?.innerText ?? "").includes("Comptes et verrous")) return "titre absent";
+    if (main.querySelector("input, form, select, textarea, button, [role='button']")) return "contrôle interactif présent";
+    const t = main.innerText;
+    if (/Maquette — données fictives/.test(t)) return "contenu de maquette en mode opérationnel";
+    if (/satisfait|déverrouill|procédure|unlock/i.test(t)) return "formulation de déverrouillage";
+    const units = main.querySelectorAll("article[data-unit]").length;
+    const locks = (t.match(/Verrouillé/g) ?? []).length;
+    if (${live}) {
+      if (units !== 6) return units + " unités au lieu de 6";
+      if (locks !== 1) return locks + " verrous au lieu de 1";
+    } else {
+      if (units !== 0 || locks !== 0) return "unité affichée sans lecture";
+      if (!/injoignable/.test(t)) return "échec de lecture non signalé";
+    }
+    return "ok";
+  })()`);
+  if (state !== "ok") fail(where, state);
+}
+
+/**
  * Operational /lab: the simulated sessions read from /simulations, in R only, with the « aucune mesure XM » mention.
  * With the stub API: the validated session and the refused file (name and reason, no figure); the rest of the lab
  * stays « non disponible ». Without an API: the sessions block says « injoignable ». Never mock content.
@@ -870,6 +899,12 @@ async function runOperational(page) {
       await operationalLab(page, lab, false);
       await axe(page, `axe ${lab}`);
       await overflow(page, lab);
+      await page.goto("/accounts");
+      const units = `opérationnel sans API ${theme} ${vp.width} /accounts`;
+      await waitForText(page, /API locale injoignable/, units);
+      await operationalAccountUnits(page, units, false);
+      await axe(page, `axe ${units}`);
+      await overflow(page, units);
     }
   }
   page.console.length = 0; // failed /api/ requests log network errors: expected without an API
@@ -919,6 +954,12 @@ async function runOperational(page) {
         await axe(page, `axe ${lab}`);
         await overflow(page, lab);
         await referenceShot(page, `lab-${theme}-${vp.width}`);
+        await page.goto("/accounts");
+        const units = `opérationnel API factice ${theme} ${vp.width} /accounts`;
+        await waitForText(page, /Verrouillé/, units);
+        await operationalAccountUnits(page, units, true);
+        await axe(page, `axe ${units}`);
+        await overflow(page, units);
       }
     }
     await page.media("dark");

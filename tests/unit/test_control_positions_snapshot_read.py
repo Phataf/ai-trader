@@ -74,7 +74,7 @@ class Mono:
 
 def test_a_complete_read_gives_every_ticket_and_both_clocks() -> None:
     clock, mono = FixedClock(NOW), Mono(1234.5)
-    snapshot = read_snapshot(Reader(position(1), position(2)), clock=clock, monotonic=mono)
+    snapshot = read_snapshot(Reader(position(1), position(2)), account_ref=A, clock=clock, monotonic=mono)
     assert snapshot.tickets == frozenset({1, 2})
     assert snapshot.at == NOW
     assert snapshot.monotonic == 1234.5
@@ -82,7 +82,7 @@ def test_a_complete_read_gives_every_ticket_and_both_clocks() -> None:
 
 def test_the_read_is_never_filtered() -> None:
     reader = Reader(position(1))
-    read_snapshot(reader, clock=FixedClock(NOW), monotonic=Mono())
+    read_snapshot(reader, account_ref=A, clock=FixedClock(NOW), monotonic=Mono())
     assert reader.calls == [{"symbol": None, "magic": None, "comment": None}]
 
 
@@ -93,18 +93,18 @@ class ReadFailedError(Exception):
 @pytest.mark.parametrize("error", [ReadFailedError("positions_get vide"), TimeoutError(), AttributeError("ligne")])
 def test_a_failed_or_cut_read_builds_no_snapshot_and_the_error_goes_up(error: Exception) -> None:
     with pytest.raises(type(error)):
-        read_snapshot(Reader(error=error), clock=FixedClock(NOW), monotonic=Mono())
+        read_snapshot(Reader(error=error), account_ref=A, clock=FixedClock(NOW), monotonic=Mono())
 
 
 def test_a_ticket_read_twice_is_not_a_complete_read() -> None:
     with pytest.raises(PartialPositionsReadError):
-        read_snapshot(Reader(position(1), position(1)), clock=FixedClock(NOW), monotonic=Mono())
+        read_snapshot(Reader(position(1), position(1)), account_ref=A, clock=FixedClock(NOW), monotonic=Mono())
 
 
 def test_each_read_has_its_own_identifier() -> None:
     reader, clock, mono = Reader(), FixedClock(NOW), Mono()
-    first = read_snapshot(reader, clock=clock, monotonic=mono)
-    second = read_snapshot(reader, clock=clock, monotonic=mono)
+    first = read_snapshot(reader, account_ref=A, clock=clock, monotonic=mono)
+    second = read_snapshot(reader, account_ref=A, clock=clock, monotonic=mono)
     assert first.reading_id != second.reading_id
 
 
@@ -112,13 +112,13 @@ def test_a_failed_second_read_neither_proves_nor_moves_the_first() -> None:
     """Une première lecture sans la position, puis une seconde qui échoue : aucune preuve, la première reste la
     référence, et seule une seconde lecture complète, distincte, 10 s plus tard, prouve l'absence."""
     watch, clock, mono = AbsenceWatch(), FixedClock(NOW), Mono()
-    first = read_snapshot(Reader(), clock=clock, monotonic=mono)
+    first = read_snapshot(Reader(), account_ref=A, clock=clock, monotonic=mono)
     assert watch.observe(A, 7, first) is None
     clock.advance(10)
     mono.value += 10
     with pytest.raises(ReadFailedError):
-        watch.observe(A, 7, read_snapshot(Reader(error=ReadFailedError()), clock=clock, monotonic=mono))
-    proof = watch.observe(A, 7, read_snapshot(Reader(), clock=clock, monotonic=mono))
+        watch.observe(A, 7, read_snapshot(Reader(error=ReadFailedError()), account_ref=A, clock=clock, monotonic=mono))
+    proof = watch.observe(A, 7, read_snapshot(Reader(), account_ref=A, clock=clock, monotonic=mono))
     assert proof is not None
     assert proof.first_reading_id == first.reading_id
     assert proof.read_at == NOW + timedelta(seconds=10)

@@ -25,6 +25,7 @@ from traderia.api.app import API_PREFIX, SECURITY_HEADERS, create_app
 from traderia.api.schemas import (
     RESPONSE_MODELS,
     AccountsResponse,
+    AccountUnitsResponse,
     EnvironmentResponse,
     ExploratoryResultsResponse,
     IncidentsResponse,
@@ -53,6 +54,7 @@ ROUTES = (
     "simulation-chain",
     "exploratory-results",
     "incidents",
+    "account-units",
 )
 FORBIDDEN_TEXT = ("87654321", "Broker-Demo", "hunter2-secret", '"login"', '"server"', '"password"', '"leverage"')
 
@@ -236,6 +238,7 @@ def test_no_stale_api_schema_survives() -> None:
         ("simulation-chain", "SimulationChainResponse"),
         ("exploratory-results", "ExploratoryResultsResponse"),
         ("incidents", "IncidentsResponse"),
+        ("account-units", "AccountUnitsResponse"),
     ],
 )
 def test_responses_carry_exactly_the_published_fields(name: str, model: str) -> None:
@@ -262,6 +265,7 @@ def test_ui_stub_sample_matches_the_real_response_models() -> None:
         "simulation-chain": SimulationChainResponse,
         "exploratory-results": ExploratoryResultsResponse,
         "incidents": IncidentsResponse,
+        "account-units": AccountUnitsResponse,
     }
     assert set(sample) - {"_comment"} == set(models)
     for name, model in models.items():

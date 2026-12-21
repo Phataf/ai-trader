@@ -329,8 +329,10 @@ Règles de lecture et limites connues :
 - **Fichier d'empreintes fautif** : une faute de frappe dans ce fichier (ligne mal formée, nom en double, fichier
   déplacé) refuse tous les passages. La dernière observation prouvée disparaît alors de l'écran et l'alerte
   d'interruption s'allume. Marche à suivre : corriger le fichier d'empreintes, sans toucher au dossier des passages.
-  Rien n'est perdu, puisque l'API ne lit que les fichiers et n'écrit rien. L'écran revient à la lecture suivante, au
-  plus tard au prochain rafraîchissement de la page.
+  Ne jamais recalculer une empreinte à partir d'un fichier de passage pour faire disparaître un refus : une empreinte
+  différente se signale, elle ne se corrige pas. Seules la forme d'une ligne, un nom en double ou le chemin du fichier
+  se corrigent. Rien n'est perdu, puisque l'API ne lit que les fichiers et n'écrit rien. L'écran revient à la
+  lecture suivante, au plus tard au prochain rafraîchissement de la page.
 - Une exception du lanceur à son tout début n'écrit ni rapport ni issue : rien n'apparaît, et le bloc passe « en
   retard » au terme du délai.
 - **Risques résiduels** : un fichier peut être remplacé entre le listage du dossier et sa lecture, et un lien dur n'est
@@ -343,6 +345,30 @@ Règles de lecture et limites connues :
   20 plus récents, les passages sont seulement comptés « non lus ».
 
 Non essayé : aucune boucle n'a été lancée. Ce mode n'a été vérifié que sur des dossiers synthétiques (`SIMULATED`).
+
+## 7. Comptes et verrous (`/accounts`)
+
+L'écran « Comptes et verrous » (groupe Gouvernance) montre, en lecture seule, les unités de compte A, B, C, R, Labo
+et une ligne pour le compte réel. Il lit la route `GET /api/v1/account-units`, et `GET /api/v1/accounts` pour la
+déclaration. Rien n'est à régler : la liste vient du code, et elle ne change que par une modification relue.
+
+- **Ce que montre chaque unité** : son rôle, son entrée ou non dans la vue des performances (A, B et C seulement ; R
+  et Labo jamais), sa déclaration, son observation, son mandat, son budget consommé et les critères de qualification
+  Q1 à Q7.
+- **Déclaration** : « déclaré » si le compte figure, avec le même nom logique, dans la déclaration lue par `/accounts` ;
+  « non déclaré » s'il n'y figure pas, et aussi quand aucune déclaration n'est déployée ; « inconnue » si `/accounts`
+  ne répond pas ou si la déclaration n'a pas pu être lue. Jamais « non déclaré » sans lecture.
+- **Observation** : reprise de l'observation de A (section 6). Les autres unités sont « non déployée », faute de
+  boucle pour elles.
+- **Valeurs sans source** : le mandat est « inconnu », le budget consommé « non disponible », et chaque critère de
+  qualification « non évalué ». La qualification est affichée, pas appliquée par le contrôle.
+- **Compte réel** : toujours « Verrouillé ». Le verrou de code « s'applique » tant que le mode réel est fermé dans le
+  code ; les sept autres motifs sont « non évalué », jamais présentés comme levés. L'écran ne propose aucun moyen d'y
+  toucher.
+- **Ce que l'écran ne fait pas** : aucun champ, aucun formulaire, aucun bouton ; aucun numéro de compte, aucun
+  serveur, aucun montant ; aucun appel au terminal, aucune lecture du coffre ni du fichier de comptes par cette route.
+- **API arrêtée** : « API locale injoignable », et aucune unité affichée. En maquette, l'écran dit qu'il n'existe qu'en
+  mode opérationnel, sans aucune unité fictive.
 
 ## Ce qui s'affiche quand un élément manque
 

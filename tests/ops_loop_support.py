@@ -81,9 +81,15 @@ def process(
     line: str | None,
     exe: str | None = None,
     parent: int = PARENT_CONSOLE_PID,
+    *,
+    created: str | None = None,
 ) -> dict[str, Any]:
-    """Une ligne synthétique de la table des processus (forme de Win32_Process)."""
-    return {"ProcessId": pid, "ParentProcessId": parent, "Name": name, "CommandLine": line, "ExecutablePath": exe}
+    """Une ligne synthétique de la table des processus (forme de Win32_Process) ; ``created`` : date de création ISO."""
+    row: dict[str, Any] = {"ProcessId": pid, "ParentProcessId": parent, "Name": name, "CommandLine": line}
+    row["ExecutablePath"] = exe
+    if created is not None:
+        row["CreationDate"] = created
+    return row
 
 
 def api_serve_processes(
@@ -161,7 +167,14 @@ def issue_refused() -> str:
 
 
 REPORT_OBSERVED = json.dumps(
-    {"result": "observé", "data_origin": "SIMULATED", "palier": "rattachement", "terminal_build": 4000},
+    {
+        "result": "observé",
+        "data_origin": "SIMULATED",
+        "account": "compte de démo A",
+        "controls": "contrôles 1 à 6 du texte n° 2 satisfaits au rattachement",
+        "palier": "rattachement",
+        "terminal_build": 4000,
+    },
     ensure_ascii=True,
     indent=2,
 )
@@ -222,6 +235,8 @@ class Bench:
     junction: str = ""  # "folder" ou "in_progress" : ce dossier est une jonction (point d'analyse)
     launcher_text: str = "# faux lanceur du banc\r\n"
     expected_launcher_sha: str | None = None
+    expected_origin: str | None = "SIMULATED"  # provenance attendue des rapports ; None : paramètre omis
+    refuse_stop: list[int] = field(default_factory=list)  # PID dont l'arrêt échoue
 
     def __post_init__(self) -> None:
         self.folder = self.tmp_path / "Observation"
@@ -269,6 +284,7 @@ class Bench:
             "fail_move_at": self.fail_move_at,
             "clock_back": self.clock_back,
             "own": self.own,
+            "refuse_stop": self.refuse_stop,
         }
         data_file = self.tmp_path / "bench-data.json"
         data_file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -284,6 +300,7 @@ class Bench:
             root=ps_quote(FAKE_ROOT),
             launcher=ps_quote(str(self.launcher)),
             launcher_sha=ps_quote(expected),
+            origin=self._origin_argument(),
             setting=ps_quote(str(self.setting_path)),
             record=ps_quote(str(self.record_path)),
             self_pid=SELF_PID,
@@ -296,6 +313,11 @@ class Bench:
         result: dict[str, Any] = json.loads(lines[0][len("BENCH ") :])
         result["stdout"] = done.stdout
         return result
+
+    def _origin_argument(self) -> str:
+        if self.expected_origin is None:
+            return ""
+        return "-ProvenanceAttendue " + ps_quote(self.expected_origin) + " "
 
     def final_names(self) -> list[str]:
         return sorted(p.name for p in self.folder.iterdir() if p.is_file())
@@ -420,14 +442,19 @@ $lancerFaux = {{
     $p | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value $attendreSortie
     return $p
 }}
+$arreter = {{
+    param([int]$id)
+    $global:Journal.Add('arreter ' + $id)
+    if (@($donnees.refuse_stop) -contains $id) {{ throw 'arrêt refusé par le banc' }}
+}}
 $lancerReel = & (Get-Module observation-loop) {{ ${{function:Start-LauncherProcess}} }}
 
 $resultat = Invoke-ObservationLoop -Dossier {folder} -Accounts 'config\demo\accounts.yaml' `
     -Compliance 'config\compliance.yaml' -PeriodeMinutes {period} -ScriptPath {script_path} `
     -InvocationName {invocation} -Racine {root} -Lanceur {launcher} -EmpreinteLanceur {launcher_sha} `
-    -Reglage {setting} -Constat {record} -ProcessusPropre {self_pid} `
+    -Reglage {setting} -Constat {record} -ProcessusPropre {self_pid} {origin}`
     -LireLigneDeCommande $ligne -LireProcessus $table -Horloge $horloge -Attendre $attendre `
-    -Lancer {lancer} -Deplacer $deplacer -Ecrire $ecrire
+    -Lancer {lancer} -Deplacer $deplacer -Ecrire $ecrire -Arreter $arreter
 $sortie = [ordered]@{{
     code = $resultat.Code
     motif = $resultat.Motif

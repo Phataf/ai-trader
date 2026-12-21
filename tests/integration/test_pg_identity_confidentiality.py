@@ -101,7 +101,7 @@ def test_the_constants_follow_the_conception() -> None:
 
 
 def test_only_control_and_exec_read_the_five_tables(pg_db: PgTestDatabase) -> None:
-    assert migrate.current_revision(pg_db.engine) == "0016"  # tête : le registre des dépenses d'IA suit la 0015
+    assert migrate.current_revision(pg_db.engine) == "0017"  # tête : le journal des sorties suit la 0016
     assert writer_exists(pg_db.engine)  # à la tête, le rôle d'écriture est relu : la preuve ne tient pas au vide
     assert identity_rights(pg_db.engine) == {(role, table, "*") for role in READERS for table in TABLES}
 
@@ -365,6 +365,8 @@ CLOSED_LIST: dict[str, tuple[str, ...]] = {
     "text)": ("tia_spend_admin",),
     "tia.reserve_model_budget_signed(text, uuid, bigint, uuid, uuid, uuid, text[], numeric, timestamptz, numeric, "
     "numeric, text[])": ("tia_models",),
+    # 0017 : journal des sorties (roles.EXIT_JOURNAL_FUNCTION_GRANTS)
+    "tia.exit_journal_append(uuid, text, text, jsonb)": ("tia_control",),
 }
 APPLICATION_ROLES = (*r.ALL_SERVICE_ROLES, r.SPEND_WRITER, "public")
 WATCHED_ROLES = {*r.ALL_SERVICE_ROLES, r.SPEND_WRITER}
@@ -416,6 +418,8 @@ def test_the_closed_list_agrees_with_the_roles_module() -> None:
     }
     spend = {s.removeprefix("tia."): roles for s, roles in CLOSED_LIST.items() if "ai_spend" in s}
     assert spend == dict(r.SPEND_FUNCTION_GRANTS)
+    exits = {s.removeprefix("tia."): roles for s, roles in CLOSED_LIST.items() if "exit_journal" in s}
+    assert exits == dict(r.EXIT_JOURNAL_FUNCTION_GRANTS)
     assert not {role for roles in CLOSED_LIST.values() for role in roles} - WATCHED_ROLES
 
 

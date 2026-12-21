@@ -850,5 +850,287 @@
         "provenance": { "origin": "UNKNOWN", "basis": "UNKNOWN" }
       }
     ]
+  },
+  "account-units": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "units": [
+      {
+        "account_ref": "xm-demo-a",
+        "role": "COMPARISON_A",
+        "in_performance_view": true,
+        "observation": "OBSERVED",
+        "qualification": [
+          {
+            "criterion": "Q1",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q2",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q3",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q4",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q5",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q6",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q7",
+            "state": "NOT_EVALUATED"
+          }
+        ],
+        "mandate_state": "UNKNOWN",
+        "real_lock": null,
+        "budget_consumed": null
+      },
+      {
+        "account_ref": "xm-demo-b",
+        "role": "COMPARISON_B",
+        "in_performance_view": true,
+        "observation": "NOT_DEPLOYED",
+        "qualification": [
+          {
+            "criterion": "Q1",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q2",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q3",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q4",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q5",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q6",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q7",
+            "state": "NOT_EVALUATED"
+          }
+        ],
+        "mandate_state": "UNKNOWN",
+        "real_lock": null,
+        "budget_consumed": null
+      },
+      {
+        "account_ref": "xm-demo-c",
+        "role": "COMPARISON_C",
+        "in_performance_view": true,
+        "observation": "NOT_DEPLOYED",
+        "qualification": [
+          {
+            "criterion": "Q1",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q2",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q3",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q4",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q5",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q6",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q7",
+            "state": "NOT_EVALUATED"
+          }
+        ],
+        "mandate_state": "UNKNOWN",
+        "real_lock": null,
+        "budget_consumed": null
+      },
+      {
+        "account_ref": "xm-demo-r",
+        "role": "ACCEPTANCE",
+        "in_performance_view": false,
+        "observation": "NOT_DEPLOYED",
+        "qualification": [
+          {
+            "criterion": "Q1",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q2",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q3",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q4",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q5",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q6",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q7",
+            "state": "NOT_EVALUATED"
+          }
+        ],
+        "mandate_state": "UNKNOWN",
+        "real_lock": null,
+        "budget_consumed": null
+      },
+      {
+        "account_ref": "xm-demo-lab",
+        "role": "RESEARCH",
+        "in_performance_view": false,
+        "observation": "NOT_DEPLOYED",
+        "qualification": [
+          {
+            "criterion": "Q1",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q2",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q3",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q4",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q5",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q6",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q7",
+            "state": "NOT_EVALUATED"
+          }
+        ],
+        "mandate_state": "UNKNOWN",
+        "real_lock": null,
+        "budget_consumed": null
+      },
+      {
+        "account_ref": null,
+        "role": "REAL",
+        "in_performance_view": false,
+        "observation": "NOT_DEPLOYED",
+        "qualification": [
+          {
+            "criterion": "Q1",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q2",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q3",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q4",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q5",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q6",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q7",
+            "state": "NOT_EVALUATED"
+          }
+        ],
+        "mandate_state": "UNKNOWN",
+        "real_lock": {
+          "locked": true,
+          "motives": [
+            {
+              "motive": "CODE_LOCK",
+              "state": "APPLIES"
+            },
+            {
+              "motive": "REAL_CONFIG",
+              "state": "NOT_EVALUATED"
+            },
+            {
+              "motive": "REAL_DOCUMENT",
+              "state": "NOT_EVALUATED"
+            },
+            {
+              "motive": "ACCOUNT_PASSWORD",
+              "state": "NOT_EVALUATED"
+            },
+            {
+              "motive": "INSTANCE_MODE",
+              "state": "NOT_EVALUATED"
+            },
+            {
+              "motive": "REAL_MANDATE",
+              "state": "NOT_EVALUATED"
+            },
+            {
+              "motive": "GLOBAL_LOSS_BUDGET",
+              "state": "NOT_EVALUATED"
+            },
+            {
+              "motive": "STATISTICAL_GATE",
+              "state": "NOT_EVALUATED"
+            }
+          ]
+        },
+        "budget_consumed": null
+      }
+    ],
+    "note": "La qualification n'est pas exigée par le contrôle aujourd'hui ; elle est affichée, pas appliquée."
   }
 }
