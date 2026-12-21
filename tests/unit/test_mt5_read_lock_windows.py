@@ -21,9 +21,13 @@ from tests.read_lock_support import (
     finish,
     first_line,
     fresh_name,
+    holder_pid,
+    open_process,
     real_kernel,
     set_event,
     start_child,
+    terminate_process,
+    wait_process,
 )
 from traderia.mt5 import read_lock
 
@@ -106,12 +110,16 @@ def test_through_the_real_entries_the_loser_reads_neither_table_nor_configuratio
 
 
 def test_a_killed_holder_alone_on_the_name_leaves_it_free_without_a_mark() -> None:
-    """Chemin « objet détruit » : le test n'ouvre jamais le nom avant la mort de l'enfant."""
+    """Chemin « objet détruit » : le test n'ouvre jamais le nom avant la mort du détenteur, attendue jusqu'au bout."""
     name = fresh_name()
     child = start_child("read_lock_child", "hold", name)
-    assert first_line(child) == "held"
-    child.kill()
-    child.wait(timeout=30)
+    holder = open_process(holder_pid(child))
+    try:
+        terminate_process(holder)
+        wait_process(holder)
+    finally:
+        close_handle(holder)
+    finish(child)
     with capture_logs() as logs:
         read_lock.release(read_lock.acquire(name, real_kernel()))
     assert _events(logs) == []
@@ -124,11 +132,19 @@ def test_a_dead_holder_on_a_surviving_name_leaves_it_free_with_one_mark(death: s
     handle = kernel.create(name)
     assert handle is not None
     try:
-        child = start_child("read_lock_child", "hold" if death == "kill" else "exit", name)
-        assert first_line(child) == "held"
-        if death == "kill":
-            child.kill()
-        child.wait(timeout=30)
+        child = start_child("read_lock_child", "hold" if death == "kill" else "exit", name, feed=True)
+        holder = open_process(holder_pid(child))
+        try:
+            if death == "kill":
+                terminate_process(holder)
+            else:
+                assert child.stdin is not None
+                child.stdin.write("exit\n")
+                child.stdin.flush()
+            wait_process(holder)
+        finally:
+            close_handle(holder)
+        finish(child)
         with capture_logs() as logs:
             read_lock.release(read_lock.acquire(name, kernel))
         with capture_logs() as later:

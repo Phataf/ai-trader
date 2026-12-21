@@ -2,8 +2,12 @@
 
 - ``race`` : écrit « ready », attend l'événement nommé, essaie le verrou, écrit « acquired » ou le motif du refus,
   garde le verrou 1 s, le rend.
-- ``hold`` : prend le verrou, écrit « held », puis attend d'être tué par le test.
-- ``exit`` : prend le verrou, écrit « held », puis sort par ``os._exit`` sans le rendre.
+- ``hold`` : prend le verrou, écrit « held <pid> », puis attend d'être tué par le test.
+- ``exit`` : prend le verrou, écrit « held <pid> », attend une ligne sur l'entrée standard, puis sort par ``os._exit``
+  sans le rendre.
+
+Le pid écrit est celui de l'interpréteur qui tient le verrou : sous Windows, le ``python.exe`` d'un venv n'est qu'un
+relais qui lance l'interpréteur dans un processus enfant.
 """
 
 from __future__ import annotations
@@ -44,8 +48,9 @@ def main(argv: list[str]) -> int:
         read_lock.release(taken)
         return 0
     read_lock.acquire(name, kernel)
-    _say("held")
+    _say(f"held {os.getpid()}")
     if mode == "exit":
+        sys.stdin.readline()
         os._exit(0)
     time.sleep(KILL_WAIT_SECONDS)
     return 1
