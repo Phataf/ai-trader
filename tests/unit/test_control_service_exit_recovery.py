@@ -49,7 +49,11 @@ R = ManagementReason
 def reading(*present: int, seconds: float = 1) -> PositionsSnapshot:
     """Une lecture distincte à chaque appel ; ses deux horloges avancent ensemble."""
     return PositionsSnapshot(
-        reading_id=uuid4(), at=NOW + timedelta(seconds=seconds), monotonic=seconds, tickets=frozenset(present)
+        account_ref=A,
+        reading_id=uuid4(),
+        at=NOW + timedelta(seconds=seconds),
+        monotonic=seconds,
+        tickets=frozenset(present),
     )
 
 
@@ -57,8 +61,10 @@ def proof(ticket: int, at: datetime) -> GoneProof:
     """Preuve d'absence dont la seconde lecture est à ``at``."""
     return GoneProof(
         position_ticket=ticket,
-        first=PositionsSnapshot(reading_id=uuid4(), at=at - timedelta(seconds=10), monotonic=0.0, tickets=frozenset()),
-        second=PositionsSnapshot(reading_id=uuid4(), at=at, monotonic=10.0, tickets=frozenset()),
+        first=PositionsSnapshot(
+            account_ref=A, reading_id=uuid4(), at=at - timedelta(seconds=10), monotonic=0.0, tickets=frozenset()
+        ),
+        second=PositionsSnapshot(account_ref=A, reading_id=uuid4(), at=at, monotonic=10.0, tickets=frozenset()),
     )
 
 
