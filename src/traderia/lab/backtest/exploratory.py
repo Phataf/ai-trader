@@ -33,6 +33,7 @@ from .gate2 import (
     GATE2_MIN_TRADES,
     SPREAD_NOTE,
     assess_gate2,
+    gate2_depth,
     gate2_subperiods,
 )
 from .runner import BacktestReport
@@ -111,7 +112,7 @@ def explore(report: BacktestReport, calendar: TradingCalendar) -> ExploratoryRep
     start, end = report.exposure.start, report.exposure.end
     _check_embargo(start, end)
     gate = assess_gate2(report, gate2_subperiods(calendar, start, end))
-    before = len(calendar.within(start, min(end, GATE2_EXPOSED_FROM))) if start < GATE2_EXPOSED_FROM else 0
+    before = gate2_depth(calendar, start, min(end, GATE2_EXPOSED_FROM)) if start < GATE2_EXPOSED_FROM else 0
     return ExploratoryReport(
         experiment_id=gate.experiment_id,
         result_id=gate.result_id,
@@ -119,7 +120,7 @@ def explore(report: BacktestReport, calendar: TradingCalendar) -> ExploratoryRep
         origin_line=gate.text().splitlines()[0],
         start=start,
         end=end,
-        trading_days=len(calendar.within(start, end)),
+        trading_days=gate2_depth(calendar, start, end),
         trading_days_before_seen=before,
         n_trades=gate.n_trades,
         net_realistic=gate.net_realistic,
