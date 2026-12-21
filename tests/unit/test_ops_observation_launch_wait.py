@@ -78,9 +78,10 @@ def test_a_project_python_process_refuses_without_starting_anything() -> None:
 
 def test_the_wait_is_written_in_every_outcome() -> None:
     code = _code()
-    assert code.count("attente_prudentielle_s = $AttentePrudentielleSecondes") == 3  # refusé, terminé, interrompu
-    assert code.count("debut_attente_utc") == 3
-    assert code.count("fin_attente_utc") == 3
+    # refusé (Python), refusé (autre lecture, point b), terminé, interrompu
+    assert code.count("attente_prudentielle_s = $AttentePrudentielleSecondes") == 4
+    assert code.count("debut_attente_utc") == 4
+    assert code.count("fin_attente_utc") == 4
 
 
 def test_the_launch_stays_bounded_at_120_seconds() -> None:

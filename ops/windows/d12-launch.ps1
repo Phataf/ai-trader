@@ -12,9 +12,11 @@
 #    toute autre lecture et toute écriture ;
 # 1. il refuse d'écraser quoi que ce soit : le rapport JSON, son issue et sa sortie d'erreur doivent être absents ;
 # 1 bis. période prudentielle (D4-bis) et exclusion mutuelle (§ 7 bis) : refus sans rien démarrer si un autre processus
-#    Python du projet tourne (règle de D11, inchangée), si un PowerShell nomme la boucle d'observation ou le lanceur
-#    d'observation, ou si la ligne d'un autre PowerShell est illisible ; sinon il attend 60 s, vérifie de nouveau, et
-#    refuse de même ; un refus écrit l'issue « refusé » (PID et image seulement) et sort avec le code 2 ;
+#    Python du projet tourne (règle de D11, inchangée), si un processus nomme le module de HISTO-XM ou un PowerShell
+#    son enveloppe (HISTO_EN_COURS), si un PowerShell nomme la boucle d'observation ou le lanceur d'observation, ou si
+#    la ligne d'un autre PowerShell est illisible (OBSERVATION_EN_COURS) ; PowerShell s'entend de powershell.exe,
+#    pwsh.exe et powershell_ise.exe ; sinon il attend 60 s, vérifie de nouveau, et refuse de même ; un refus écrit
+#    l'issue « refusé » (PID et image seulement) et sort avec le code 2 ;
 # 2. il lance le module par « uv run --no-sync », depuis la racine du dépôt, la sortie standard (le rapport JSON) dans
 #    -Rapport et la sortie d'erreur (journaux filtrés) à côté ;
 # 3. il attend 120 s au plus ;
@@ -45,6 +47,8 @@ $D12WrapperScript = 'd12-launch.ps1'
 $D12Module = 'traderia.mt5.d12_launch'
 $ObservationLoopScript = 'observation-loop.ps1'
 $ObservationLaunchScript = 'observation-launch'
+$HistoModule = 'traderia.mt5.histo_launch'
+$HistoWrapperScript = 'histo-launch.ps1'
 $DelaiSecondes = 120
 $AttentePrudentielleSecondes = 60
 $ImageTerminal = 'terminal64.exe'
@@ -111,15 +115,36 @@ function Get-ProjectPythonProcesses {
 function Get-ObservationConflicts {
     # Exclusion mutuelle (fiche, § 7 bis) : un PowerShell qui nomme la boucle d'observation ou le lanceur
     # d'observation, ou un autre PowerShell dont la ligne est illisible (prudence). Jamais soi-même.
+    # Images PowerShell : la même liste que la boucle, le lanceur et le module de D12 (test d'accord).
+    $images = @('powershell.exe', 'pwsh.exe', 'powershell_ise.exe')
     $trouves = New-Object System.Collections.Generic.List[object]
     foreach ($processus in @(Get-CimInstance -ClassName Win32_Process)) {
-        if (-not ($processus.Name -ieq 'powershell.exe' -or $processus.Name -ieq 'pwsh.exe')) { continue }
+        if ($images -notcontains ([string]$processus.Name).ToLowerInvariant()) { continue }
         if ([int]$processus.ProcessId -eq $PID) { continue }
         $ligne = $processus.CommandLine
         if ($null -eq $ligne) { $trouves.Add($processus); continue }
         $boucle = $ligne.IndexOf($ObservationLoopScript, [StringComparison]::OrdinalIgnoreCase) -ge 0
         $lanceur = $ligne.IndexOf($ObservationLaunchScript, [StringComparison]::OrdinalIgnoreCase) -ge 0
         if ($boucle -or $lanceur) { $trouves.Add($processus) }
+    }
+    return $trouves
+}
+
+function Get-HistoConflicts {
+    # Exclusion mutuelle avec HISTO-XM : un processus qui nomme son module (python, uv), ou un PowerShell qui nomme son
+    # enveloppe. Une ligne illisible relève de Get-ObservationConflicts (PowerShell) ou de D4-bis (Python). Jamais
+    # soi-même.
+    # Images PowerShell : la même liste que la boucle, le lanceur et le module de D12 (test d'accord).
+    $images = @('powershell.exe', 'pwsh.exe', 'powershell_ise.exe')
+    $trouves = New-Object System.Collections.Generic.List[object]
+    foreach ($processus in @(Get-CimInstance -ClassName Win32_Process)) {
+        if ([int]$processus.ProcessId -eq $PID) { continue }
+        $ligne = $processus.CommandLine
+        if ($null -eq $ligne) { continue }
+        $module = $ligne.IndexOf($HistoModule, [StringComparison]::OrdinalIgnoreCase) -ge 0
+        $coquille = $images -contains ([string]$processus.Name).ToLowerInvariant()
+        $enveloppe = $coquille -and $ligne.IndexOf($HistoWrapperScript, [StringComparison]::OrdinalIgnoreCase) -ge 0
+        if ($module -or $enveloppe) { $trouves.Add($processus) }
     }
     return $trouves
 }
@@ -150,6 +175,10 @@ function Assert-NothingRunning([string]$verification) {
     $autres = @(Get-ProjectPythonProcesses)
     if ($autres.Count -gt 0) {
         Write-Refusal -motif 'AUTRE_PROCESSUS_PYTHON' -verification $verification -processus $autres
+    }
+    $histo = @(Get-HistoConflicts)
+    if ($histo.Count -gt 0) {
+        Write-Refusal -motif 'HISTO_EN_COURS' -verification $verification -processus $histo
     }
     $observation = @(Get-ObservationConflicts)
     if ($observation.Count -gt 0) {
