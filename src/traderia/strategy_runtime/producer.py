@@ -60,7 +60,7 @@ def open_producer(
         clock,
         symbols=list(config.market.points),
         points=config.market.points,
-        published=ContractStore(engine).intent_history(config.account_ref, since=now, now=now).intents,
+        published=ContractStore(engine).live_intents(config.account_ref, now=now),
     )
     producer.check_series()
     return producer
