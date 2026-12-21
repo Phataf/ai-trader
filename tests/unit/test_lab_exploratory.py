@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import inspect
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -163,6 +163,18 @@ def test_a_region_after_the_seen_period_has_no_depth_before_it(base: BacktestRep
     found = explore(report, calendar)
     assert found.trading_days_before_seen == 0
     assert found.trading_days == len(calendar.within(*AFTER))
+
+
+def test_sundays_are_never_counted_in_the_depth_shown(base: BacktestReport) -> None:
+    """Même décompte que la porte 2 (``gate2_depth``) : le dimanche soir appartient à la séance du lundi."""
+    start, end = BEFORE
+    dates = [start.date() + timedelta(days=i) for i in range((end - start).days)]
+    calendar = TradingCalendar(tuple(day for day in dates if day.weekday() != 5))
+    thirds = gate2_subperiods(calendar, start, end)
+    report = with_trades(moved(base, start, end), spread_over(thirds, even(30)))
+    found = explore(report, calendar)
+    weekdays_only = sum(day.weekday() < 5 for day in dates)
+    assert found.trading_days == found.trading_days_before_seen == weekdays_only < len(calendar.within(start, end))
 
 
 def test_fewer_than_three_trading_days_is_the_only_refusal(base: BacktestReport) -> None:
