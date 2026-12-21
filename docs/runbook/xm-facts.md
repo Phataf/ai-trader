@@ -105,11 +105,12 @@ tant que le test de démo ne les a pas confirmées.
 | H-IMPORT-04 | La clôture du vendredi du serveur XM est la barre M15 de 23:45, heure du serveur (base New York + 7 h) | `lab/data/external/h1.py` (`FRIDAY_CLOSE`) ; garde H1 de `import_histo_xm` | La semaine de la dernière barre d'un jeu qui finit un vendredi est tenue pour partielle : elle sort de la preuve H1, qui peut alors manquer d'une semaine. Une erreur retire une semaine de la preuve, elle n'en forge jamais une | Heure de la dernière barre de chaque vendredi dans la première lecture HISTO-XM sur A (autorisation distincte du propriétaire) ; `tests/unit/test_lab_histo_h1.py` (`test_the_friday_close_hypothesis`) | non vérifiée |
 | H-LOCK-SESSION | Les lectures MT5 (lanceur d'observation, D12, puis HISTO-XM) tournent dans la session interactive du propriétaire : le verrou des lectures `Local\TraderIA-MT5-Read` vaut pour cette session, et un processus de la session 0 (service) est refusé (`READ_LOCK_UNAVAILABLE`) | `traderia.mt5.read_lock` (`acquire`) | Un service qui lirait MT5 en session 0 ne verrait pas le verrou d'une session interactive, et deux lectures pourraient se chevaucher ; le refus de la session 0 l'empêche. Deux sessions Windows interactives distinctes (autre utilisateur, bureau à distance) ne sont pas exclues : limite connue, écrite dans `docs/runbook/observation-periodique.md`. La garde tombe le jour où une lecture MT5 doit tourner comme service : l'espace `Global\` et ses droits seront alors à décider | Aucune en démo : garde de code, prouvée par les tests du verrou (session 0 simulée) ; à rouvrir avant tout service qui lirait MT5 | Garde de code |
 
-Risque résiduel de l'import HISTO-XM, lié à la garde H1 : les heures brutes du serveur sont gardées à côté de l'heure
-UTC dans le fichier compagnon `server_times/<symbole>_<unité>.parquet` de la version, hors de `data/`. Ce fichier
-n'entre pas dans `content_sha256`, et `catalog.verify` ne le contrôle pas : seule son empreinte, écrite dans les notes
-du descripteur, le relie au jeu. Cette limite dure jusqu'à l'ADR des fichiers compagnons (champ `companion_files` du
-descripteur, compris dans l'empreinte du contenu, hors de `row_count`).
+Heures brutes de l'import HISTO-XM, liées à la garde H1 : les heures brutes du serveur sont gardées à côté de l'heure
+UTC dans le fichier compagnon `server_times/<symbole>_<unité>.parquet` de la version, hors de `data/`. Depuis l'ADR
+0053, il est listé dans le champ `companion_files` du descripteur, entre dans `content_sha256` (lignes préfixées
+`companion:`), reste hors de `row_count`, et `catalog.verify` le contrôle (absent, inattendu, altéré). Un jeu importé
+avant l'ADR 0053 n'est plus ouvert (« fichier inattendu ») et se réimporte sous une nouvelle version : la vérification
+ne s'assouplit jamais pour un ancien jeu. Aucun jeu XM réel n'est importé à ce jour.
 
 ## Questions du prompt du lot 1 (section 5)
 

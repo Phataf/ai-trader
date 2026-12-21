@@ -27,11 +27,14 @@ from traderia.api.schemas import (
     AccountsResponse,
     AccountUnitsResponse,
     EnvironmentResponse,
+    ExploratoryResultsResponse,
+    IncidentsResponse,
     IntegrityResponse,
     MandatesResponse,
     ObservationResponse,
     RiskResponse,
     ServicesResponse,
+    SimulationChainResponse,
     SimulationsResponse,
 )
 from traderia.observability.logging import configure_logging
@@ -48,6 +51,9 @@ ROUTES = (
     "risk",
     "simulations",
     "observation",
+    "simulation-chain",
+    "exploratory-results",
+    "incidents",
     "account-units",
 )
 FORBIDDEN_TEXT = ("87654321", "Broker-Demo", "hunter2-secret", '"login"', '"server"', '"password"', '"leverage"')
@@ -229,6 +235,9 @@ def test_no_stale_api_schema_survives() -> None:
         ("risk", "RiskResponse"),
         ("simulations", "SimulationsResponse"),
         ("observation", "ObservationResponse"),
+        ("simulation-chain", "SimulationChainResponse"),
+        ("exploratory-results", "ExploratoryResultsResponse"),
+        ("incidents", "IncidentsResponse"),
         ("account-units", "AccountUnitsResponse"),
     ],
 )
@@ -253,6 +262,9 @@ def test_ui_stub_sample_matches_the_real_response_models() -> None:
         "risk": RiskResponse,
         "simulations": SimulationsResponse,
         "observation": ObservationResponse,
+        "simulation-chain": SimulationChainResponse,
+        "exploratory-results": ExploratoryResultsResponse,
+        "incidents": IncidentsResponse,
         "account-units": AccountUnitsResponse,
     }
     assert set(sample) - {"_comment"} == set(models)

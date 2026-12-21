@@ -237,7 +237,7 @@ def test_the_exit_journal_migration_goes_down_and_up_again(pg_db: PgTestDatabase
     config = Config()
     config.set_main_option("script_location", str(migrate.MIGRATIONS_DIR))
     (head,) = ScriptDirectory.from_config(config).get_heads()
-    parent = ScriptDirectory.from_config(config).get_revision(head).down_revision
+    parent = ScriptDirectory.from_config(config).get_revision("0017").down_revision  # la sienne, pas la tête du moment
     assert isinstance(parent, str)
 
     def journal_tables(engine: Engine) -> int:

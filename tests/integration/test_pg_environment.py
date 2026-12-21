@@ -167,15 +167,22 @@ def test_every_guarded_table_has_the_guard_and_every_origin_column_is_guarded(pg
             )
         ).all()
     with_origin_column = {name for name, kind in origin_columns if kind == "BASE TABLE"}
-    # Une vue ne porte pas de déclencheur : la seule qui expose une provenance lit une table gardée (migration 0012).
+    # Une vue ne porte pas de déclencheur : celles qui exposent une provenance lisent une table gardée (migrations 0012
+    # et 0018 ; ``command_transitions`` a sa propre garde).
     views_with_origin = {name for name, kind in origin_columns if kind == "VIEW"}
     assert {kind for _, kind in origin_columns} <= {"BASE TABLE", "VIEW"}
-    assert views_with_origin == {r.UI_SNAPSHOT_VIEW}
+    assert views_with_origin == {r.UI_SNAPSHOT_VIEW, r.COMMAND_STATES_VIEW}
     assert "account_snapshots" in guarded
     assert guarded == set(r.ENVIRONMENT_GUARDED)
     assert with_origin_column <= guarded | set(r.ENVIRONMENT_EXEMPT)
     # hors garde, justifiées dans roles
-    assert set(r.ENVIRONMENT_EXEMPT) == {"costs", "model_calls", "source_items", "durable_readings"}
+    assert set(r.ENVIRONMENT_EXEMPT) == {
+        "costs",
+        "model_calls",
+        "source_items",
+        "durable_readings",
+        "command_transitions",
+    }
     assert "costs" not in guarded  # un appel de modèle sur entrées simulées coûte de l'argent réel
 
 
@@ -394,3 +401,27 @@ def test_e2_no_role_changes_the_origin_of_a_reading_not_even_the_owner_or_the_ad
         with pytest.raises(DBAPIError, match="ajout seul"), base.engine.begin() as connection:
             connection.execute(change, {"origin": wrong})
         assert _readings(base) == [(1, right)]
+
+
+# --- journal des commandes (0018) : garde propre à la table, sous la fonction qui l'écrit -----------------------------
+
+
+@pytest.mark.parametrize(("kind", "refused"), [(kind, refused) for kind, refused, _ in INCOMPATIBLE])
+def test_a_command_transition_of_another_provenance_is_refused(
+    pg_db: PgTestDatabase, kind: EnvironmentKind, refused: str
+) -> None:
+    """La fonction choisit l'étiquette d'après le type de la base ; la table refuse toute autre valeur, même écrite en
+    direct par l'administrateur."""
+    insert = text(
+        "INSERT INTO tia.command_transitions (transition_id, command_id, seq, account_ref, before_status, "
+        "after_status, reason, noted_at, process_id, generation, data_origin) VALUES (gen_random_uuid(), "
+        "gen_random_uuid(), 1, 'sim-x', 'PENDING', 'CANCELLED', 'x', :at, gen_random_uuid(), 1, :origin)"
+    )
+    with pg_db.child(kind=kind) as database:
+        for origin in (refused, "XM_REAL", "EXTERNAL_HISTORICAL"):
+            with (
+                pytest.raises(DBAPIError, match=rf"provenance {origin} .* \(base {kind.value}\)") as raised,
+                database.engine.begin() as connection,
+            ):
+                connection.execute(insert, {"at": NOW, "origin": origin})
+            assert _sqlstate(raised.value) == CHECK_VIOLATION

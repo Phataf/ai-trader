@@ -77,6 +77,7 @@ src/traderia/sources/     gestionnaire de sources (lot 3)
 src/traderia/agent/       AI Trader (lot 3)
 src/traderia/lab/         AI Research Lab (lot 2)
 src/traderia/runtime/     racine de composition : adaptateurs des ports, aucune décision (ADR 0044)
+src/traderia/strategy_runtime/ racine du producteur de stratégie, simulation seulement (ADR 0044, amendement 1)
 mql5/                     gardien MQL5
 ui/                       interface web (lot 4)
 config/                   configurations sans secret ; clés publiques

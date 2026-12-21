@@ -150,19 +150,30 @@ class DatasetFile(ContractModel):
         return self
 
 
-def dataset_content_digest(files: Iterable[DatasetFile]) -> str:
-    """Empreinte d'un jeu de données : SHA-256 des lignes ``chemin<TAB>empreinte<LF>`` triées par chemin. Elle ne
-    dépend ni de l'ordre d'écriture ni de l'horodatage des fichiers."""
-    lines = sorted(f"{item.path}\t{item.sha256}\n" for item in files)
-    return hashlib.sha256("".join(lines).encode("utf-8")).hexdigest()
+COMPANION_ROOT: Final = "server_times"  # racine unique et fermée des fichiers compagnons (ADR 0053)
+_COMPANION_PREFIX: Final = "companion:"  # « : » est refusé dans ``DatasetFile.path`` : aucune collision possible
+
+
+def dataset_content_digest(files: Iterable[DatasetFile], companions: Iterable[DatasetFile] = ()) -> str:
+    """Empreinte d'un jeu de données : SHA-256 des lignes ``chemin<TAB>empreinte<LF>`` triées. Elle ne dépend ni de
+    l'ordre d'écriture ni de l'horodatage des fichiers. Les compagnons (ADR 0053) rejoignent la même liste triée, leurs
+    lignes portant le préfixe ``companion:`` ; sans compagnon, rien ne s'ajoute et les octets sont ceux d'avant."""
+    lines = [f"{item.path}\t{item.sha256}\n" for item in files]
+    lines += [f"{_COMPANION_PREFIX}{item.path}\t{item.sha256}\n" for item in companions]
+    return hashlib.sha256("".join(sorted(lines)).encode("utf-8")).hexdigest()
 
 
 class DatasetDescriptor(ContractModel):
     """Version figée d'un jeu de données du laboratoire (instantané) : une nouvelle donnée fait une nouvelle version.
 
+    Version 2 (ADR 0053) : ``companion_files``, facultatif, **écrit même vide** (``[]``) ; ses fichiers entrent dans
+    ``content_sha256`` mais jamais dans ``row_count``.
+
     ``acquired_at`` est l'instant où le laboratoire a disposé de l'instantané : il borne la date de connaissance des
     modèles d'IA évalués dessus (REFERENCE §11.3). La disponibilité ligne à ligne (clôture d'une barre) reste portée
     par chaque ligne du magasin (``available_at``)."""
+
+    CONTRACT_VERSION: ClassVar[int] = 2  # ADR 0053 : champ companion_files ; contrat non signé
 
     dataset_id: Slug
     version: Version
@@ -184,6 +195,7 @@ class DatasetDescriptor(ContractModel):
     generator: GeneratorSpec | None = None
     files: Annotated[tuple[DatasetFile, ...], Field(min_length=1)]
     source_files: tuple[DatasetFile, ...] = ()  # fichiers bruts reçus (chemin relatif à la source), avant import
+    companion_files: tuple[DatasetFile, ...] = ()  # ADR 0053 : sous ``server_times/``, relatifs à la version
     row_count: Annotated[int, Field(ge=0)]
     content_sha256: Sha256Hex
     supersedes_version: Version | None = None
@@ -219,13 +231,16 @@ class DatasetDescriptor(ContractModel):
 
     @model_validator(mode="after")
     def _files_coherence(self) -> DatasetDescriptor:
-        for listing in (self.files, self.source_files):
+        for listing in (self.files, self.source_files, self.companion_files):
             paths = [item.path for item in listing]
             if len(set(paths)) != len(paths):
                 raise ValueError("fichier en double")
+        for companion in self.companion_files:
+            if not companion.path.startswith(f"{COMPANION_ROOT}/") or companion.path == f"{COMPANION_ROOT}/":
+                raise ValueError(f"fichier compagnon sous {COMPANION_ROOT}/ seulement (ADR 0053)")
         if sum(item.rows for item in self.files) != self.row_count:
             raise ValueError("row_count différent de la somme des fichiers")
-        if dataset_content_digest(self.files) != self.content_sha256:
+        if dataset_content_digest(self.files, self.companion_files) != self.content_sha256:
             raise ValueError("content_sha256 ne correspond pas aux fichiers (dataset_content_digest)")
         if self.supersedes_version is not None and _version_key(self.supersedes_version) >= _version_key(self.version):
             raise ValueError("une version remplace une version antérieure")
