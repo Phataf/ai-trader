@@ -680,7 +680,9 @@ $entree += ' | ' + [IO.Path]::GetFileName($Rapport) + ' | ' + $TolererApiServe
 [IO.File]::AppendAllText($journal, $entree + "`r`n")
 Start-Sleep -Milliseconds 1500
 $debut = [DateTime]::UtcNow
-[IO.File]::WriteAllText($Rapport, '{"result": "observé", "data_origin": "SIMULATED"}')
+$corps = '{"result": "observé", "data_origin": "SIMULATED", "account": "compte de démo A", '
+$corps += '"controls": "contrôles 1 à 6 du texte n° 2 satisfaits au rattachement"}'
+[IO.File]::WriteAllText($Rapport, $corps)
 $issue = [IO.Path]::ChangeExtension($Rapport, '.issue.json')
 $d = $debut.ToString('o')
 $texte = '{"issue": "terminé", "code_sortie": 0, "debut_utc": "' + $d + '", "fin_utc": "'
