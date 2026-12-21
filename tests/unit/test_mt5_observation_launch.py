@@ -18,9 +18,11 @@ import yaml
 
 from tests.fake_broker_support import LOGIN, SERVER
 from tests.mt5_support import policy
+from tests.read_lock_support import ScriptedKernel, fresh_name
 from tests.unit.test_mt5_observation import EXE, Bench, config_a
 from traderia.core.contracts.enums import DataOrigin
 from traderia.mt5 import observation_launch as observe
+from traderia.mt5 import read_lock
 from traderia.mt5.host import LocalMachine
 from traderia.mt5.observation import (
     AUTHENTICATION,
@@ -53,6 +55,9 @@ class Launch:
         monkeypatch.setattr(observe, "load_official_module", module)
         monkeypatch.setattr(observe, "local_machine", lambda: self.bench.machine)
         monkeypatch.setattr(observe, "build_limiter", lambda _: self.bench.limiter)
+        self.lock = ScriptedKernel()  # verrou des lectures : nom de test et faux noyau, jamais le vrai nom
+        monkeypatch.setattr(read_lock, "READ_LOCK_NAME", fresh_name())
+        monkeypatch.setattr(read_lock, "_kernel", lambda: self.lock)
 
     def write(self, *configs: Any) -> None:
         entries = [c.model_dump(mode="json") for c in configs]
