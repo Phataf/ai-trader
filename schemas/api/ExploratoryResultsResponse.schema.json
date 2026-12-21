@@ -1,0 +1,249 @@
+{
+  "$defs": {
+    "Availability": {
+      "description": "État d'une donnée, distinct de l'état de l'objet qu'elle décrit.",
+      "enum": [
+        "AVAILABLE",
+        "STALE",
+        "UNKNOWN",
+        "UNAVAILABLE",
+        "NOT_DEPLOYED"
+      ],
+      "title": "Availability",
+      "type": "string"
+    },
+    "EnvironmentKind": {
+      "description": "Type d'environnement d'une base (ADR 0034 §3), inscrit par la migration ``0003`` et jamais modifiable.",
+      "enum": [
+        "OPERATIONAL",
+        "SIMULATION"
+      ],
+      "title": "EnvironmentKind",
+      "type": "string"
+    },
+    "ExploratoryResultView": {
+      "additionalProperties": false,
+      "description": "Un résultat du laboratoire : toujours « non admissible » ; aucun calcul d'admissibilité.",
+      "properties": {
+        "admissibility": {
+          "const": "NOT_ADMISSIBLE",
+          "title": "Admissibility",
+          "type": "string"
+        },
+        "completed_at": {
+          "format": "date-time",
+          "title": "Completed At",
+          "type": "string"
+        },
+        "data_origins": {
+          "items": {
+            "$ref": "#/$defs/ViewOrigin"
+          },
+          "minItems": 1,
+          "title": "Data Origins",
+          "type": "array"
+        },
+        "decision": {
+          "enum": [
+            "SUPPORTED",
+            "NOT_SUPPORTED",
+            "INCONCLUSIVE"
+          ],
+          "title": "Decision",
+          "type": "string"
+        },
+        "depth_trading_days": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Depth Trading Days"
+        },
+        "experiment_id": {
+          "format": "uuid",
+          "title": "Experiment Id",
+          "type": "string"
+        },
+        "n_observations": {
+          "minimum": 0,
+          "title": "N Observations",
+          "type": "integer"
+        },
+        "n_unit": {
+          "enum": [
+            "TRADES",
+            "OBSERVATIONS",
+            "TRADING_DAYS",
+            "EVENTS"
+          ],
+          "title": "N Unit",
+          "type": "string"
+        },
+        "provenance": {
+          "$ref": "#/$defs/ProvenanceView"
+        },
+        "result_id": {
+          "format": "uuid",
+          "title": "Result Id",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "COMPLETED",
+            "FUTILE",
+            "ABORTED",
+            "ABANDONED",
+            "INVALIDATED"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "trade_count": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Trade Count"
+        }
+      },
+      "required": [
+        "result_id",
+        "experiment_id",
+        "completed_at",
+        "status",
+        "decision",
+        "n_observations",
+        "n_unit",
+        "trade_count",
+        "depth_trading_days",
+        "data_origins",
+        "provenance",
+        "admissibility"
+      ],
+      "title": "ExploratoryResultView",
+      "type": "object"
+    },
+    "ProvenanceBasis": {
+      "enum": [
+        "OWN",
+        "INTENT",
+        "UNKNOWN"
+      ],
+      "title": "ProvenanceBasis",
+      "type": "string"
+    },
+    "ProvenanceView": {
+      "additionalProperties": false,
+      "description": "Provenance d'un bloc : une origine inconnue va avec une base inconnue, et seulement alors.",
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/ProvenanceBasis"
+        },
+        "origin": {
+          "$ref": "#/$defs/ViewOrigin"
+        }
+      },
+      "required": [
+        "origin",
+        "basis"
+      ],
+      "title": "ProvenanceView",
+      "type": "object"
+    },
+    "ResponseMeta": {
+      "additionalProperties": false,
+      "properties": {
+        "api_version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Api Version",
+          "type": "string"
+        },
+        "database": {
+          "$ref": "#/$defs/Availability"
+        },
+        "environment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnvironmentKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "read_only": {
+          "const": true,
+          "default": true,
+          "title": "Read Only",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "api_version",
+        "generated_at",
+        "database",
+        "environment",
+        "read_only"
+      ],
+      "title": "ResponseMeta",
+      "type": "object"
+    },
+    "ViewOrigin": {
+      "description": "Provenance affichée d'une valeur. ``XM_REAL`` n'en fait pas partie : le réel reste verrouillé (règle 7).",
+      "enum": [
+        "SIMULATED",
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "UNKNOWN"
+      ],
+      "title": "ViewOrigin",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "availability": {
+      "$ref": "#/$defs/Availability"
+    },
+    "meta": {
+      "$ref": "#/$defs/ResponseMeta"
+    },
+    "note": {
+      "const": "Résultat exploratoire : ni mesure XM, ni preuve pour la porte statistique (ADR 0009).",
+      "default": "Résultat exploratoire : ni mesure XM, ni preuve pour la porte statistique (ADR 0009).",
+      "title": "Note",
+      "type": "string"
+    },
+    "results": {
+      "items": {
+        "$ref": "#/$defs/ExploratoryResultView"
+      },
+      "title": "Results",
+      "type": "array"
+    }
+  },
+  "required": [
+    "meta",
+    "availability",
+    "results",
+    "note"
+  ],
+  "title": "ExploratoryResultsResponse",
+  "type": "object"
+}

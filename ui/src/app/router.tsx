@@ -127,6 +127,24 @@ const auditRoute = createRoute({
   component: lazyRouteComponent(() => import("@/screens/GovernanceScreens"), "AuditScreen"),
 });
 
+const simulationRoute = createRoute({
+  getParentRoute: parent,
+  path: "/simulation",
+  component: lazyRouteComponent(() => import("@/screens/MvpScreens"), "SimulationScreen"),
+});
+
+const labResultsRoute = createRoute({
+  getParentRoute: parent,
+  path: "/lab/results",
+  component: lazyRouteComponent(() => import("@/screens/MvpScreens"), "ExploratoryResultsScreen"),
+});
+
+const incidentsRoute = createRoute({
+  getParentRoute: parent,
+  path: "/incidents",
+  component: lazyRouteComponent(() => import("@/screens/MvpScreens"), "IncidentsScreen"),
+});
+
 const systemRoute = createRoute({
   getParentRoute: parent,
   path: "/system",
@@ -159,6 +177,9 @@ const routeTree = rootRoute.addChildren([
   mandatesRoute,
   accountUnitsRoute,
   auditRoute,
+  simulationRoute,
+  labResultsRoute,
+  incidentsRoute,
   systemRoute,
   settingsRoute,
   designSystemRoute,
