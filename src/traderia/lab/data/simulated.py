@@ -45,7 +45,7 @@ _NEW_YORK: Final = ZoneInfo("America/New_York")
 _NEW_YORK_CLOSE_HOUR: Final = 17  # bascule de 17 h à New York : minuit du serveur, à New York + 7
 # Champs ajoutés en 1.1.0 : laissés à leur défaut, ils n'entrent pas dans ``GeneratorSpec.parameters``, qui reste
 # alors celui de 1.0.0, clé pour clé. La liste s'agrandit avec chaque champ ajouté, jamais avant lui.
-_ADDED_IN_1_1_0: Final = ("spread_model", "session")
+_ADDED_IN_1_1_0: Final = ("spread_model", "session", "gaps")
 
 
 def simulated_price_source(seed: int) -> str:
@@ -88,6 +88,32 @@ class SpreadModel(BaseModel):
         return self
 
 
+class GapWindow(BaseModel):
+    """Trou de données : intervalle [``start``, ``end``) en UTC. Les barres qu'il couvre sont retirées après la
+    génération : le chemin de prix reste continu, et la reprise montre un saut."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    start: datetime
+    end: datetime
+
+    @field_validator("start", "end")
+    @classmethod
+    def _utc(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() != timedelta(0):
+            raise ValueError("trou : bornes en UTC")
+        return value
+
+    @model_validator(mode="after")
+    def _not_empty(self) -> GapWindow:
+        if self.end <= self.start:
+            raise ValueError("trou : la fin doit suivre le début")
+        return self
+
+    def covers(self, moment: datetime) -> bool:
+        return self.start <= moment < self.end
+
+
 class SimulationParameters(BaseModel):
     """Paramètres du générateur ; ils entrent dans ``GeneratorSpec.parameters``, sauf les champs ajoutés en 1.1.0
     laissés à leur défaut. Le spread est fixe (``spread_points``) ou tiré (``spread_model``), jamais les deux."""
@@ -106,6 +132,7 @@ class SimulationParameters(BaseModel):
     weekend_closure: bool = True
     spread_model: SpreadModel | None = None
     session: Literal["utc_21", "new_york_17"] = "utc_21"
+    gaps: tuple[GapWindow, ...] = ()
 
     @field_validator("start")
     @classmethod
@@ -118,6 +145,26 @@ class SimulationParameters(BaseModel):
     def _one_spread_source(self) -> SimulationParameters:
         if (self.spread_points is None) == (self.spread_model is None):
             raise ValueError("spread : spread_points ou spread_model, exactement l'un des deux")
+        return self
+
+    @model_validator(mode="after")
+    def _gaps_fit_the_unit(self) -> SimulationParameters:
+        step = int(TIMEFRAMES[self.timeframe].total_seconds())
+        for gap in self.gaps:
+            if int(gap.start.timestamp()) % step or int(gap.end.timestamp()) % step:
+                raise ValueError("trou : bornes alignées sur l'unité de temps")
+        for before, after in zip(self.gaps, self.gaps[1:], strict=False):
+            if after.start < before.end:
+                raise ValueError("trou : intervalles triés et disjoints")
+        return self
+
+    @model_validator(mode="after")
+    def _new_york_session_needs_an_intraday_unit(self) -> SimulationParameters:
+        if self.session == "new_york_17" and self.timeframe == "D1":
+            # D1 est la seule unité au-dessus de H1 dans ``Timeframe`` (M1, M5, M15, H1, D1) : une unité future, H4
+            # par exemple, devra y être ajoutée. Au-dessus de H1, les barres restent alignées sur l'époque UTC et non
+            # sur le minuit du serveur.
+            raise ValueError("session new_york_17 : unité au plus H1")
         return self
 
 
@@ -216,6 +263,14 @@ def generate_bars(params: SimulationParameters, *, seed: int, account_ref: str =
         if len(regimes) > 1 and rng.random() < 1.0 / regime.mean_duration_bars:
             drawn = int(rng.integers(0, len(regimes) - 1))
             state = drawn + 1 if drawn >= state else drawn  # passe toujours à un autre régime
+    if params.gaps:
+        for gap in params.gaps:
+            if not any(gap.covers(bar.open_time_utc) for bar in bars):
+                # hors de la plage, ou dans une fermeture de fin de semaine : le trou n'existerait pas dans les données
+                raise LabDataError(f"trou sans barre : {gap.start.isoformat()} → {gap.end.isoformat()}")
+        bars = [bar for bar in bars if not any(gap.covers(bar.open_time_utc) for gap in params.gaps)]
+        if not bars:
+            raise LabDataError("trou : aucune barre ne reste")
     return bars
 
 
