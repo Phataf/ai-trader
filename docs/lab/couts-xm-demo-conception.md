@@ -105,8 +105,8 @@ spread de la barre, et ne fonde ni un plancher ni une statistique de coût ».
 | C. Base horaire prouvée sur les barres importées (New York + 7 h) | L'heure portée par les barres, sur toute la période | L'instant du débit | **Non, une déduction** |
 
 **Aucune voie ne suffit seule** : le moteur prend une minute fixe. Avec un jour du serveur mesuré, il refuse toute
-fenêtre qui contient un changement d'heure, donc toute fenêtre de deux ans. La version `1.4.0` du moteur, conçue mais pas
-codée, lève ce refus.
+fenêtre qui contient un changement d'heure, donc toute fenêtre de deux ans. La version `1.4.0` du moteur, conçue mais
+pas codée, lève ce refus.
 
 ## 5. Question à poser au propriétaire
 
