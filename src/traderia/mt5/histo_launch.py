@@ -93,9 +93,13 @@ ROOT: Final = Path("C:/TraderIA/histo")
 REPOSITORY: Final = Path(__file__).resolve().parents[3]
 
 SYMBOL: Final = "EURUSD"
-UNITS: Final = (("M15", 100_000), ("M1", 100_000))
-REQUIRED_UNIT: Final = "M15"
 FIRST_POSITION: Final = 1  # la position 0 est la barre en formation
+DEFAULT_MAX_BARS_IN_CHART: Final = 100_000
+"""Valeur par défaut de « Max bars in chart », jamais modifiée (H-HISTO-01) : le terminal rend au plus ce nombre de
+barres par unité, barre en formation comprise. Au-delà, il peut en rendre moins ou rien."""
+BARS_PER_UNIT: Final = DEFAULT_MAX_BARS_IN_CHART - FIRST_POSITION  # positions 1 à 99 999
+UNITS: Final = (("M15", BARS_PER_UNIT), ("M1", BARS_PER_UNIT))
+REQUIRED_UNIT: Final = "M15"
 MAX_PACING_SECONDS: Final = 1.0
 MAX_DIGITS: Final = 10
 

@@ -8,7 +8,7 @@ effective (dès l'appel à `initialize`) la consomme, même en échec : on ne re
 Le propriétaire fait chaque étape lui-même, devant le poste. **Une case non cochée arrête tout.**
 
 HISTO-XM lit une fois l'historique de barres d'EURUSD que le terminal sait rendre : M15 (requise) puis M1 (facultative),
-100 000 barres au plus par unité, et l'écrit hors du dépôt. Elle ne lit ni positions, ni ordres, ni historique de
+99 999 barres au plus par unité, et l'écrit hors du dépôt. Elle ne lit ni positions, ni ordres, ni historique de
 transactions, et ne rapporte aucun montant du compte. Aucun ordre, aucun `order_check`, aucun accès au coffre, aucun mot
 de passe.
 
