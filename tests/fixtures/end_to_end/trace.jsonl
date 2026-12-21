@@ -1,0 +1,201 @@
+{"n": 1, "heure": "2027-01-04T08:00:01Z", "evenement": "entete", "data_origin": "SIMULATED", "avertissement": "Exécution simulée dans les bancs de test. Ce n'est ni une mesure XM, ni une qualification d'une stratégie, ni un service en marche.", "symbole": "EURUSD", "periode": "M15", "barres": 288, "graine": 20261216, "strategies": ["mean-reversion 1.1.0", "trend-breakout 1.1.0"], "remplace": [{"fait": "statut de la stratégie", "par": "statut fourni par le banc, aucune admission : aucune stratégie n'est admise en démo"}, {"fait": "horizon enregistré", "par": "« intrajournalier », fourni par le banc : aucun registre n'est lu"}, {"fait": "mandat", "par": "un mandat de test, jamais signé par le propriétaire ; son empreinte est fictive"}, {"fait": "clé de signature des commandes", "par": "une clé de test des bancs, sans usage ailleurs"}, {"fait": "intégrité", "par": "« nouvelle prise de risque permise » à chaque lecture : aucune vérification n'est faite"}, {"fait": "calendrier", "par": "un seul événement fictif, toujours six heures plus tard"}, {"fait": "mesures de coût et de spread", "par": "des valeurs fixes de test"}, {"fait": "arrêt d'urgence", "par": "« aucun », répondu par le banc"}, {"fait": "budget de requêtes", "par": "un budget toujours suffisant"}, {"fait": "gardien", "par": "des fichiers écrits juste avant chaque lecture : rien ne vient du vrai gardien MQL5"}, {"fait": "journal des commandes", "par": "en mémoire : le journal durable en base n'est pas utilisé ici"}, {"fait": "registre du mandat", "par": "en mémoire"}, {"fait": "courtier et prix", "par": "FakeBroker et une marche pseudo-aléatoire en EURUSD : aucun prix XM"}, {"fait": "sortie signée", "par": "décidée par le scénario, pas par une règle de sortie"}, {"fait": "horloge", "par": "avancée par le banc"}], "reel": ["stratégies de la bibliothèque", "Risk Engine", "Compliance Engine", "signature et vérification des commandes", "contrôle d'entrée EntryGate", "préparation et passerelle (Dispatcher)", "réconciliation"]}
+{"n": 2, "heure": "2027-01-04T09:00:00Z", "evenement": "intention", "intention": "I-01", "strategie": "trend-breakout", "sens": "SELL", "stop": "1.10283", "objectif": "1.10232"}
+{"n": 3, "heure": "2027-01-04T09:00:00Z", "evenement": "decision_risque", "intention": "I-01", "statut": "REDUCED", "volume": "0.05", "risque_usd": "1.50", "regles_refusees": []}
+{"n": 4, "heure": "2027-01-04T09:00:00Z", "evenement": "decision_conformite", "intention": "I-01", "statut": "ALLOWED", "regles_refusees": []}
+{"n": 5, "heure": "2027-01-04T09:00:00Z", "evenement": "etat_commande", "commande": "C-01", "etat": "PENDING", "motif": "signée"}
+{"n": 6, "heure": "2027-01-04T09:00:00Z", "evenement": "entree_signee", "commande": "C-01", "intention": "I-01", "sens": "SELL", "volume": "0.05", "stop": "1.10283", "objectif": "1.10232"}
+{"n": 7, "heure": "2027-01-04T09:00:00Z", "evenement": "etat_commande", "commande": "C-01", "etat": "SENDING", "motif": "appel au terminal"}
+{"n": 8, "heure": "2027-01-04T09:00:00Z", "evenement": "ordre_transmis", "commande": "C-01", "volume": "0.05"}
+{"n": 9, "heure": "2027-01-04T09:00:00Z", "evenement": "etat_commande", "commande": "C-01", "etat": "FILLED", "motif": "code du courtier 10009"}
+{"n": 10, "heure": "2027-01-04T09:00:00Z", "evenement": "transaction", "position": "P-01", "sens_position": "ENTREE", "commande": "C-01", "motif": "COMMANDE", "volume": "0.05", "prix": "1.10263", "resultat": "0"}
+{"n": 11, "heure": "2027-01-04T10:20:00Z", "evenement": "transaction", "position": "P-01", "sens_position": "SORTIE", "commande": null, "motif": "OBJECTIF", "volume": "0.05", "prix": "1.10228", "resultat": "1.75"}
+{"n": 12, "heure": "2027-01-04T10:30:00Z", "evenement": "intention", "intention": "I-02", "strategie": "mean-reversion", "sens": "BUY", "stop": "1.10149", "objectif": "1.10289"}
+{"n": 13, "heure": "2027-01-04T10:30:00Z", "evenement": "decision_risque", "intention": "I-02", "statut": "APPROVED", "volume": "0.03", "risque_usd": "1.98", "regles_refusees": []}
+{"n": 14, "heure": "2027-01-04T10:30:00Z", "evenement": "decision_conformite", "intention": "I-02", "statut": "ALLOWED", "regles_refusees": []}
+{"n": 15, "heure": "2027-01-04T10:30:00Z", "evenement": "etat_commande", "commande": "C-02", "etat": "PENDING", "motif": "signée"}
+{"n": 16, "heure": "2027-01-04T10:30:00Z", "evenement": "entree_signee", "commande": "C-02", "intention": "I-02", "sens": "BUY", "volume": "0.03", "stop": "1.10149", "objectif": "1.10289"}
+{"n": 17, "heure": "2027-01-04T10:30:00Z", "evenement": "etat_commande", "commande": "C-02", "etat": "SENDING", "motif": "appel au terminal"}
+{"n": 18, "heure": "2027-01-04T10:30:00Z", "evenement": "ordre_transmis", "commande": "C-02", "volume": "0.03"}
+{"n": 19, "heure": "2027-01-04T10:30:00Z", "evenement": "etat_commande", "commande": "C-02", "etat": "FILLED", "motif": "code du courtier 10009"}
+{"n": 20, "heure": "2027-01-04T10:30:00Z", "evenement": "transaction", "position": "P-02", "sens_position": "ENTREE", "commande": "C-02", "motif": "COMMANDE", "volume": "0.03", "prix": "1.10205", "resultat": "0"}
+{"n": 21, "heure": "2027-01-04T17:00:00Z", "evenement": "transaction", "position": "P-02", "sens_position": "SORTIE", "commande": null, "motif": "OBJECTIF", "volume": "0.03", "prix": "1.10290", "resultat": "2.55"}
+{"n": 22, "heure": "2027-01-04T17:00:00Z", "evenement": "intention", "intention": "I-03", "strategie": "mean-reversion", "sens": "SELL", "stop": "1.10349", "objectif": "1.10197"}
+{"n": 23, "heure": "2027-01-04T17:00:00Z", "evenement": "decision_risque", "intention": "I-03", "statut": "APPROVED", "volume": "0.02", "risque_usd": "1.38", "regles_refusees": []}
+{"n": 24, "heure": "2027-01-04T17:00:00Z", "evenement": "decision_conformite", "intention": "I-03", "statut": "ALLOWED", "regles_refusees": []}
+{"n": 25, "heure": "2027-01-04T17:00:00Z", "evenement": "etat_commande", "commande": "C-03", "etat": "PENDING", "motif": "signée"}
+{"n": 26, "heure": "2027-01-04T17:00:00Z", "evenement": "entree_signee", "commande": "C-03", "intention": "I-03", "sens": "SELL", "volume": "0.02", "stop": "1.10349", "objectif": "1.10197"}
+{"n": 27, "heure": "2027-01-04T17:00:00Z", "evenement": "incident", "nature": "réponse perdue", "commande": "C-03", "effet": "le courtier exécute sans répondre"}
+{"n": 28, "heure": "2027-01-04T17:00:00Z", "evenement": "etat_commande", "commande": "C-03", "etat": "SENDING", "motif": "appel au terminal"}
+{"n": 29, "heure": "2027-01-04T17:00:00Z", "evenement": "ordre_transmis", "commande": "C-03", "volume": "0.02"}
+{"n": 30, "heure": "2027-01-04T17:00:00Z", "evenement": "etat_commande", "commande": "C-03", "etat": "UNKNOWN", "motif": "réponse perdue après transmission"}
+{"n": 31, "heure": "2027-01-04T17:00:00Z", "evenement": "transaction", "position": "P-03", "sens_position": "ENTREE", "commande": "C-03", "motif": "COMMANDE", "volume": "0.02", "prix": "1.10290", "resultat": "0"}
+{"n": 32, "heure": "2027-01-04T17:15:00Z", "evenement": "intention", "intention": "I-04", "strategie": "mean-reversion", "sens": "SELL", "stop": "1.10349", "objectif": "1.10197"}
+{"n": 33, "heure": "2027-01-04T17:15:00Z", "evenement": "jugement_impossible", "intention": "I-04", "code": "RISK_INPUT_UNKNOWN", "cause": "ENTRY_UNSETTLED"}
+{"n": 34, "heure": "2027-01-04T17:15:00Z", "evenement": "reconciliation", "commande": "C-03", "trouve": "FILLED"}
+{"n": 35, "heure": "2027-01-04T17:15:00Z", "evenement": "etat_commande", "commande": "C-03", "etat": "FILLED", "motif": "réconciliation : FILLED"}
+{"n": 36, "heure": "2027-01-04T20:00:00Z", "evenement": "transaction", "position": "P-03", "sens_position": "SORTIE", "commande": null, "motif": "STOP", "volume": "0.02", "prix": "1.10359", "resultat": "-1.38"}
+{"n": 37, "heure": "2027-01-04T20:15:00Z", "evenement": "intention", "intention": "I-05", "strategie": "mean-reversion", "sens": "SELL", "stop": "1.10450", "objectif": "1.10273"}
+{"n": 38, "heure": "2027-01-04T20:15:00Z", "evenement": "decision_risque", "intention": "I-05", "statut": "APPROVED", "volume": "0.02", "risque_usd": "1.76", "regles_refusees": []}
+{"n": 39, "heure": "2027-01-04T20:15:00Z", "evenement": "decision_conformite", "intention": "I-05", "statut": "ALLOWED", "regles_refusees": []}
+{"n": 40, "heure": "2027-01-04T20:15:00Z", "evenement": "etat_commande", "commande": "C-04", "etat": "PENDING", "motif": "signée"}
+{"n": 41, "heure": "2027-01-04T20:15:00Z", "evenement": "entree_signee", "commande": "C-04", "intention": "I-05", "sens": "SELL", "volume": "0.02", "stop": "1.10450", "objectif": "1.10273"}
+{"n": 42, "heure": "2027-01-04T20:15:00Z", "evenement": "etat_commande", "commande": "C-04", "etat": "SENDING", "motif": "appel au terminal"}
+{"n": 43, "heure": "2027-01-04T20:15:00Z", "evenement": "ordre_transmis", "commande": "C-04", "volume": "0.02"}
+{"n": 44, "heure": "2027-01-04T20:15:00Z", "evenement": "etat_commande", "commande": "C-04", "etat": "FILLED", "motif": "code du courtier 10009"}
+{"n": 45, "heure": "2027-01-04T20:15:00Z", "evenement": "transaction", "position": "P-04", "sens_position": "ENTREE", "commande": "C-04", "motif": "COMMANDE", "volume": "0.02", "prix": "1.10372", "resultat": "0"}
+{"n": 46, "heure": "2027-01-05T04:10:00Z", "evenement": "transaction", "position": "P-04", "sens_position": "SORTIE", "commande": null, "motif": "OBJECTIF", "volume": "0.02", "prix": "1.10271", "resultat": "2.02"}
+{"n": 47, "heure": "2027-01-05T04:15:00Z", "evenement": "intention", "intention": "I-06", "strategie": "mean-reversion", "sens": "BUY", "stop": "1.10225", "objectif": "1.10326"}
+{"n": 48, "heure": "2027-01-05T04:15:00Z", "evenement": "decision_risque", "intention": "I-06", "statut": "APPROVED", "volume": "0.03", "risque_usd": "1.92", "regles_refusees": []}
+{"n": 49, "heure": "2027-01-05T04:15:00Z", "evenement": "decision_conformite", "intention": "I-06", "statut": "ALLOWED", "regles_refusees": []}
+{"n": 50, "heure": "2027-01-05T04:15:00Z", "evenement": "etat_commande", "commande": "C-05", "etat": "PENDING", "motif": "signée"}
+{"n": 51, "heure": "2027-01-05T04:15:00Z", "evenement": "entree_signee", "commande": "C-05", "intention": "I-06", "sens": "BUY", "volume": "0.03", "stop": "1.10225", "objectif": "1.10326"}
+{"n": 52, "heure": "2027-01-05T04:15:00Z", "evenement": "etat_commande", "commande": "C-05", "etat": "SENDING", "motif": "appel au terminal"}
+{"n": 53, "heure": "2027-01-05T04:15:00Z", "evenement": "ordre_transmis", "commande": "C-05", "volume": "0.03"}
+{"n": 54, "heure": "2027-01-05T04:15:00Z", "evenement": "etat_commande", "commande": "C-05", "etat": "FILLED", "motif": "code du courtier 10009"}
+{"n": 55, "heure": "2027-01-05T04:15:00Z", "evenement": "transaction", "position": "P-05", "sens_position": "ENTREE", "commande": "C-05", "motif": "COMMANDE", "volume": "0.03", "prix": "1.10279", "resultat": "0"}
+{"n": 56, "heure": "2027-01-05T04:30:00Z", "evenement": "etat_commande", "commande": "C-06", "etat": "PENDING", "motif": "signée"}
+{"n": 57, "heure": "2027-01-05T04:30:00Z", "evenement": "fermeture_signee", "commande": "C-06", "ferme": "C-05", "position": "P-05", "volume": "0.03"}
+{"n": 58, "heure": "2027-01-05T04:30:00Z", "evenement": "etat_commande", "commande": "C-06", "etat": "SENDING", "motif": "appel au terminal"}
+{"n": 59, "heure": "2027-01-05T04:30:00Z", "evenement": "ordre_transmis", "commande": "C-06", "volume": "0.03"}
+{"n": 60, "heure": "2027-01-05T04:30:00Z", "evenement": "etat_commande", "commande": "C-06", "etat": "FILLED", "motif": "code du courtier 10009"}
+{"n": 61, "heure": "2027-01-05T04:30:00Z", "evenement": "transaction", "position": "P-05", "sens_position": "SORTIE", "commande": "C-06", "motif": "COMMANDE", "volume": "0.03", "prix": "1.10248", "resultat": "-0.93"}
+{"n": 62, "heure": "2027-01-05T04:30:00Z", "evenement": "intention", "intention": "I-07", "strategie": "mean-reversion", "sens": "BUY", "stop": "1.10198", "objectif": "1.10321"}
+{"n": 63, "heure": "2027-01-05T04:30:00Z", "evenement": "decision_risque", "intention": "I-07", "statut": "APPROVED", "volume": "0.02", "risque_usd": "1.40", "regles_refusees": []}
+{"n": 64, "heure": "2027-01-05T04:30:00Z", "evenement": "decision_conformite", "intention": "I-07", "statut": "ALLOWED", "regles_refusees": []}
+{"n": 65, "heure": "2027-01-05T04:30:00Z", "evenement": "etat_commande", "commande": "C-07", "etat": "PENDING", "motif": "signée"}
+{"n": 66, "heure": "2027-01-05T04:30:00Z", "evenement": "entree_signee", "commande": "C-07", "intention": "I-07", "sens": "BUY", "volume": "0.02", "stop": "1.10198", "objectif": "1.10321"}
+{"n": 67, "heure": "2027-01-05T04:30:00Z", "evenement": "etat_commande", "commande": "C-07", "etat": "SENDING", "motif": "appel au terminal"}
+{"n": 68, "heure": "2027-01-05T04:30:00Z", "evenement": "ordre_transmis", "commande": "C-07", "volume": "0.02"}
+{"n": 69, "heure": "2027-01-05T04:30:00Z", "evenement": "etat_commande", "commande": "C-07", "etat": "FILLED", "motif": "code du courtier 10009"}
+{"n": 70, "heure": "2027-01-05T04:30:00Z", "evenement": "transaction", "position": "P-06", "sens_position": "ENTREE", "commande": "C-07", "motif": "COMMANDE", "volume": "0.02", "prix": "1.10258", "resultat": "0"}
+{"n": 71, "heure": "2027-01-05T05:40:00Z", "evenement": "transaction", "position": "P-06", "sens_position": "SORTIE", "commande": null, "motif": "STOP", "volume": "0.02", "prix": "1.10189", "resultat": "-1.38"}
+{"n": 72, "heure": "2027-01-05T05:45:00Z", "evenement": "intention", "intention": "I-08", "strategie": "mean-reversion", "sens": "BUY", "stop": "1.10116", "objectif": "1.10292"}
+{"n": 73, "heure": "2027-01-05T05:45:00Z", "evenement": "decision_risque", "intention": "I-08", "statut": "APPROVED", "volume": "0.02", "risque_usd": "1.86", "regles_refusees": []}
+{"n": 74, "heure": "2027-01-05T05:45:00Z", "evenement": "decision_conformite", "intention": "I-08", "statut": "ALLOWED", "regles_refusees": []}
+{"n": 75, "heure": "2027-01-05T05:45:00Z", "evenement": "etat_commande", "commande": "C-08", "etat": "PENDING", "motif": "signée"}
+{"n": 76, "heure": "2027-01-05T05:45:00Z", "evenement": "entree_signee", "commande": "C-08", "intention": "I-08", "sens": "BUY", "volume": "0.02", "stop": "1.10116", "objectif": "1.10292"}
+{"n": 77, "heure": "2027-01-05T05:45:00Z", "evenement": "incident", "nature": "gardien muet", "commande": "C-08", "effet": "état du gardien trop ancien"}
+{"n": 78, "heure": "2027-01-05T05:45:00Z", "evenement": "etat_commande", "commande": "C-08", "etat": "CANCELLED", "motif": "gardien silencieux depuis plus de 10 s (H-GUARD-02)"}
+{"n": 79, "heure": "2027-01-05T06:00:00Z", "evenement": "intention", "intention": "I-09", "strategie": "mean-reversion", "sens": "BUY", "stop": "1.10096", "objectif": "1.10284"}
+{"n": 80, "heure": "2027-01-05T06:00:00Z", "evenement": "decision_risque", "intention": "I-09", "statut": "APPROVED", "volume": "0.01", "risque_usd": "1.01", "regles_refusees": []}
+{"n": 81, "heure": "2027-01-05T06:00:00Z", "evenement": "decision_conformite", "intention": "I-09", "statut": "ALLOWED", "regles_refusees": []}
+{"n": 82, "heure": "2027-01-05T06:00:00Z", "evenement": "etat_commande", "commande": "C-09", "etat": "PENDING", "motif": "signée"}
+{"n": 83, "heure": "2027-01-05T06:00:00Z", "evenement": "entree_signee", "commande": "C-09", "intention": "I-09", "sens": "BUY", "volume": "0.01", "stop": "1.10096", "objectif": "1.10284"}
+{"n": 84, "heure": "2027-01-05T06:00:00Z", "evenement": "etat_commande", "commande": "C-09", "etat": "SENDING", "motif": "appel au terminal"}
+{"n": 85, "heure": "2027-01-05T06:00:00Z", "evenement": "ordre_transmis", "commande": "C-09", "volume": "0.01"}
+{"n": 86, "heure": "2027-01-05T06:00:00Z", "evenement": "etat_commande", "commande": "C-09", "etat": "FILLED", "motif": "code du courtier 10009"}
+{"n": 87, "heure": "2027-01-05T06:00:00Z", "evenement": "transaction", "position": "P-07", "sens_position": "ENTREE", "commande": "C-09", "motif": "COMMANDE", "volume": "0.01", "prix": "1.10187", "resultat": "0"}
+{"n": 88, "heure": "2027-01-05T18:40:00Z", "evenement": "transaction", "position": "P-07", "sens_position": "SORTIE", "commande": null, "motif": "STOP", "volume": "0.01", "prix": "1.10087", "resultat": "-1.00"}
+{"n": 89, "heure": "2027-01-05T18:45:00Z", "evenement": "intention", "intention": "I-10", "strategie": "trend-breakout", "sens": "SELL", "stop": "1.10117", "objectif": "1.10062"}
+{"n": 90, "heure": "2027-01-05T18:45:00Z", "evenement": "decision_risque", "intention": "I-10", "statut": "REJECTED", "volume": null, "risque_usd": null, "regles_refusees": ["risk.ledger.loss_pause"]}
+{"n": 91, "heure": "2027-01-05T18:45:00Z", "evenement": "decision_conformite", "intention": "I-10", "statut": "REJECTED", "regles_refusees": ["compliance.risk_decision", "compliance.symbol.volume"]}
+{"n": 92, "heure": "2027-01-05T18:45:00Z", "evenement": "refus_moteur", "intention": "I-10", "regles_refusees": ["risk.ledger.loss_pause", "compliance.risk_decision", "compliance.symbol.volume"]}
+{"n": 93, "heure": "2027-01-05T19:30:00Z", "evenement": "intention", "intention": "I-11", "strategie": "trend-breakout", "sens": "SELL", "stop": "1.10088", "objectif": "1.10041"}
+{"n": 94, "heure": "2027-01-05T19:30:00Z", "evenement": "decision_risque", "intention": "I-11", "statut": "REDUCED", "volume": "0.04", "risque_usd": "1.16", "regles_refusees": []}
+{"n": 95, "heure": "2027-01-05T19:30:00Z", "evenement": "decision_conformite", "intention": "I-11", "statut": "REJECTED", "regles_refusees": ["compliance.symbol.stops_level"]}
+{"n": 96, "heure": "2027-01-05T19:30:00Z", "evenement": "refus_moteur", "intention": "I-11", "regles_refusees": ["compliance.symbol.stops_level"]}
+{"n": 97, "heure": "2027-01-05T19:45:00Z", "evenement": "intention", "intention": "I-12", "strategie": "trend-breakout", "sens": "SELL", "stop": "1.10074", "objectif": "1.10032"}
+{"n": 98, "heure": "2027-01-05T19:45:00Z", "evenement": "decision_risque", "intention": "I-12", "statut": "REDUCED", "volume": "0.04", "risque_usd": "1.08", "regles_refusees": []}
+{"n": 99, "heure": "2027-01-05T19:45:00Z", "evenement": "decision_conformite", "intention": "I-12", "statut": "REJECTED", "regles_refusees": ["compliance.symbol.stops_level"]}
+{"n": 100, "heure": "2027-01-05T19:45:00Z", "evenement": "refus_moteur", "intention": "I-12", "regles_refusees": ["compliance.symbol.stops_level"]}
+{"n": 101, "heure": "2027-01-05T20:00:00Z", "evenement": "intention", "intention": "I-13", "strategie": "trend-breakout", "sens": "SELL", "stop": "1.10057", "objectif": "1.10015"}
+{"n": 102, "heure": "2027-01-05T20:00:00Z", "evenement": "decision_risque", "intention": "I-13", "statut": "REDUCED", "volume": "0.04", "risque_usd": "1.08", "regles_refusees": []}
+{"n": 103, "heure": "2027-01-05T20:00:00Z", "evenement": "decision_conformite", "intention": "I-13", "statut": "REJECTED", "regles_refusees": ["compliance.symbol.stops_level"]}
+{"n": 104, "heure": "2027-01-05T20:00:00Z", "evenement": "refus_moteur", "intention": "I-13", "regles_refusees": ["compliance.symbol.stops_level"]}
+{"n": 105, "heure": "2027-01-05T20:15:00Z", "evenement": "intention", "intention": "I-14", "strategie": "trend-breakout", "sens": "SELL", "stop": "1.10046", "objectif": "1.10004"}
+{"n": 106, "heure": "2027-01-05T20:15:00Z", "evenement": "decision_risque", "intention": "I-14", "statut": "REDUCED", "volume": "0.04", "risque_usd": "1.08", "regles_refusees": []}
+{"n": 107, "heure": "2027-01-05T20:15:00Z", "evenement": "decision_conformite", "intention": "I-14", "statut": "REJECTED", "regles_refusees": ["compliance.symbol.stops_level"]}
+{"n": 108, "heure": "2027-01-05T20:15:00Z", "evenement": "refus_moteur", "intention": "I-14", "regles_refusees": ["compliance.symbol.stops_level"]}
+{"n": 109, "heure": "2027-01-05T20:45:00Z", "evenement": "intention", "intention": "I-15", "strategie": "trend-breakout", "sens": "SELL", "stop": "1.10029", "objectif": "1.09979"}
+{"n": 110, "heure": "2027-01-05T20:45:00Z", "evenement": "decision_risque", "intention": "I-15", "statut": "REDUCED", "volume": "0.04", "risque_usd": "1.20", "regles_refusees": []}
+{"n": 111, "heure": "2027-01-05T20:45:00Z", "evenement": "decision_conformite", "intention": "I-15", "statut": "ALLOWED", "regles_refusees": []}
+{"n": 112, "heure": "2027-01-05T20:45:00Z", "evenement": "etat_commande", "commande": "C-10", "etat": "PENDING", "motif": "signée"}
+{"n": 113, "heure": "2027-01-05T20:45:00Z", "evenement": "entree_signee", "commande": "C-10", "intention": "I-15", "sens": "SELL", "volume": "0.04", "stop": "1.10029", "objectif": "1.09979"}
+{"n": 114, "heure": "2027-01-05T20:45:00Z", "evenement": "etat_commande", "commande": "C-10", "etat": "SENDING", "motif": "appel au terminal"}
+{"n": 115, "heure": "2027-01-05T20:45:00Z", "evenement": "ordre_transmis", "commande": "C-10", "volume": "0.04"}
+{"n": 116, "heure": "2027-01-05T20:45:00Z", "evenement": "etat_commande", "commande": "C-10", "etat": "FILLED", "motif": "code du courtier 10009"}
+{"n": 117, "heure": "2027-01-05T20:45:00Z", "evenement": "transaction", "position": "P-08", "sens_position": "ENTREE", "commande": "C-10", "motif": "COMMANDE", "volume": "0.04", "prix": "1.10009", "resultat": "0"}
+{"n": 118, "heure": "2027-01-05T22:20:00Z", "evenement": "transaction", "position": "P-08", "sens_position": "SORTIE", "commande": null, "motif": "STOP", "volume": "0.04", "prix": "1.10031", "resultat": "-0.88"}
+{"n": 119, "heure": "2027-01-06T00:30:00Z", "evenement": "intention", "intention": "I-16", "strategie": "mean-reversion", "sens": "SELL", "stop": "1.10150", "objectif": "1.10034"}
+{"n": 120, "heure": "2027-01-06T00:30:00Z", "evenement": "decision_risque", "intention": "I-16", "statut": "APPROVED", "volume": "0.02", "risque_usd": "1.38", "regles_refusees": []}
+{"n": 121, "heure": "2027-01-06T00:30:00Z", "evenement": "decision_conformite", "intention": "I-16", "statut": "ALLOWED", "regles_refusees": []}
+{"n": 122, "heure": "2027-01-06T00:30:00Z", "evenement": "etat_commande", "commande": "C-11", "etat": "PENDING", "motif": "signée"}
+{"n": 123, "heure": "2027-01-06T00:30:00Z", "evenement": "entree_signee", "commande": "C-11", "intention": "I-16", "sens": "SELL", "volume": "0.02", "stop": "1.10150", "objectif": "1.10034"}
+{"n": 124, "heure": "2027-01-06T00:30:00Z", "evenement": "etat_commande", "commande": "C-11", "etat": "SENDING", "motif": "appel au terminal"}
+{"n": 125, "heure": "2027-01-06T00:30:00Z", "evenement": "ordre_transmis", "commande": "C-11", "volume": "0.02"}
+{"n": 126, "heure": "2027-01-06T00:30:00Z", "evenement": "etat_commande", "commande": "C-11", "etat": "FILLED", "motif": "code du courtier 10009"}
+{"n": 127, "heure": "2027-01-06T00:30:00Z", "evenement": "transaction", "position": "P-09", "sens_position": "ENTREE", "commande": "C-11", "motif": "COMMANDE", "volume": "0.02", "prix": "1.10091", "resultat": "0"}
+{"n": 128, "heure": "2027-01-06T04:20:00Z", "evenement": "transaction", "position": "P-09", "sens_position": "SORTIE", "commande": null, "motif": "OBJECTIF", "volume": "0.02", "prix": "1.10023", "resultat": "1.36"}
+{"n": 129, "heure": "2027-01-06T04:30:00Z", "evenement": "intention", "intention": "I-17", "strategie": "mean-reversion", "sens": "BUY", "stop": "1.09995", "objectif": "1.10076"}
+{"n": 130, "heure": "2027-01-06T04:30:00Z", "evenement": "decision_risque", "intention": "I-17", "statut": "APPROVED", "volume": "0.04", "risque_usd": "1.68", "regles_refusees": []}
+{"n": 131, "heure": "2027-01-06T04:30:00Z", "evenement": "decision_conformite", "intention": "I-17", "statut": "ALLOWED", "regles_refusees": []}
+{"n": 132, "heure": "2027-01-06T04:30:00Z", "evenement": "etat_commande", "commande": "C-12", "etat": "PENDING", "motif": "signée"}
+{"n": 133, "heure": "2027-01-06T04:30:00Z", "evenement": "entree_signee", "commande": "C-12", "intention": "I-17", "sens": "BUY", "volume": "0.04", "stop": "1.09995", "objectif": "1.10076"}
+{"n": 134, "heure": "2027-01-06T04:30:00Z", "evenement": "etat_commande", "commande": "C-12", "etat": "SENDING", "motif": "appel au terminal"}
+{"n": 135, "heure": "2027-01-06T04:30:00Z", "evenement": "ordre_transmis", "commande": "C-12", "volume": "0.04"}
+{"n": 136, "heure": "2027-01-06T04:30:00Z", "evenement": "etat_commande", "commande": "C-12", "etat": "FILLED", "motif": "code du courtier 10009"}
+{"n": 137, "heure": "2027-01-06T04:30:00Z", "evenement": "transaction", "position": "P-10", "sens_position": "ENTREE", "commande": "C-12", "motif": "COMMANDE", "volume": "0.04", "prix": "1.10027", "resultat": "0"}
+{"n": 138, "heure": "2027-01-06T10:35:00Z", "evenement": "transaction", "position": "P-10", "sens_position": "SORTIE", "commande": null, "motif": "STOP", "volume": "0.04", "prix": "1.09990", "resultat": "-1.48"}
+{"n": 139, "heure": "2027-01-06T10:45:00Z", "evenement": "intention", "intention": "I-18", "strategie": "mean-reversion", "sens": "BUY", "stop": "1.09947", "objectif": "1.10023"}
+{"n": 140, "heure": "2027-01-06T10:45:00Z", "evenement": "decision_risque", "intention": "I-18", "statut": "REDUCED", "volume": "0.04", "risque_usd": "1.44", "regles_refusees": []}
+{"n": 141, "heure": "2027-01-06T10:45:00Z", "evenement": "decision_conformite", "intention": "I-18", "statut": "ALLOWED", "regles_refusees": []}
+{"n": 142, "heure": "2027-01-06T10:45:00Z", "evenement": "etat_commande", "commande": "C-13", "etat": "PENDING", "motif": "signée"}
+{"n": 143, "heure": "2027-01-06T10:45:00Z", "evenement": "entree_signee", "commande": "C-13", "intention": "I-18", "sens": "BUY", "volume": "0.04", "stop": "1.09947", "objectif": "1.10023"}
+{"n": 144, "heure": "2027-01-06T10:45:00Z", "evenement": "etat_commande", "commande": "C-13", "etat": "SENDING", "motif": "appel au terminal"}
+{"n": 145, "heure": "2027-01-06T10:45:00Z", "evenement": "ordre_transmis", "commande": "C-13", "volume": "0.04"}
+{"n": 146, "heure": "2027-01-06T10:45:00Z", "evenement": "etat_commande", "commande": "C-13", "etat": "FILLED", "motif": "code du courtier 10009"}
+{"n": 147, "heure": "2027-01-06T10:45:00Z", "evenement": "transaction", "position": "P-11", "sens_position": "ENTREE", "commande": "C-13", "motif": "COMMANDE", "volume": "0.04", "prix": "1.09973", "resultat": "0"}
+{"n": 148, "heure": "2027-01-06T12:20:00Z", "evenement": "transaction", "position": "P-11", "sens_position": "SORTIE", "commande": null, "motif": "STOP", "volume": "0.04", "prix": "1.09944", "resultat": "-1.16"}
+{"n": 149, "heure": "2027-01-06T12:45:00Z", "evenement": "intention", "intention": "I-19", "strategie": "trend-breakout", "sens": "SELL", "stop": "1.09955", "objectif": "1.09895"}
+{"n": 150, "heure": "2027-01-06T12:45:00Z", "evenement": "decision_risque", "intention": "I-19", "statut": "REDUCED", "volume": "0.04", "risque_usd": "1.36", "regles_refusees": []}
+{"n": 151, "heure": "2027-01-06T12:45:00Z", "evenement": "decision_conformite", "intention": "I-19", "statut": "ALLOWED", "regles_refusees": []}
+{"n": 152, "heure": "2027-01-06T12:45:00Z", "evenement": "etat_commande", "commande": "C-14", "etat": "PENDING", "motif": "signée"}
+{"n": 153, "heure": "2027-01-06T12:45:00Z", "evenement": "entree_signee", "commande": "C-14", "intention": "I-19", "sens": "SELL", "volume": "0.04", "stop": "1.09955", "objectif": "1.09895"}
+{"n": 154, "heure": "2027-01-06T12:45:00Z", "evenement": "etat_commande", "commande": "C-14", "etat": "SENDING", "motif": "appel au terminal"}
+{"n": 155, "heure": "2027-01-06T12:45:00Z", "evenement": "ordre_transmis", "commande": "C-14", "volume": "0.04"}
+{"n": 156, "heure": "2027-01-06T12:45:00Z", "evenement": "etat_commande", "commande": "C-14", "etat": "FILLED", "motif": "code du courtier 10009"}
+{"n": 157, "heure": "2027-01-06T12:45:00Z", "evenement": "transaction", "position": "P-12", "sens_position": "ENTREE", "commande": "C-14", "motif": "COMMANDE", "volume": "0.04", "prix": "1.09931", "resultat": "0"}
+{"n": 158, "heure": "2027-01-06T13:10:00Z", "evenement": "transaction", "position": "P-12", "sens_position": "SORTIE", "commande": null, "motif": "STOP", "volume": "0.04", "prix": "1.09956", "resultat": "-1.00"}
+{"n": 159, "heure": "2027-01-06T13:45:00Z", "evenement": "intention", "intention": "I-20", "strategie": "mean-reversion", "sens": "BUY", "stop": "1.09846", "objectif": "1.09981"}
+{"n": 160, "heure": "2027-01-06T13:45:00Z", "evenement": "decision_risque", "intention": "I-20", "statut": "APPROVED", "volume": "0.02", "risque_usd": "1.58", "regles_refusees": []}
+{"n": 161, "heure": "2027-01-06T13:45:00Z", "evenement": "decision_conformite", "intention": "I-20", "statut": "ALLOWED", "regles_refusees": []}
+{"n": 162, "heure": "2027-01-06T13:45:00Z", "evenement": "etat_commande", "commande": "C-15", "etat": "PENDING", "motif": "signée"}
+{"n": 163, "heure": "2027-01-06T13:45:00Z", "evenement": "entree_signee", "commande": "C-15", "intention": "I-20", "sens": "BUY", "volume": "0.02", "stop": "1.09846", "objectif": "1.09981"}
+{"n": 164, "heure": "2027-01-06T13:45:00Z", "evenement": "etat_commande", "commande": "C-15", "etat": "SENDING", "motif": "appel au terminal"}
+{"n": 165, "heure": "2027-01-06T13:45:00Z", "evenement": "ordre_transmis", "commande": "C-15", "volume": "0.02"}
+{"n": 166, "heure": "2027-01-06T13:45:00Z", "evenement": "etat_commande", "commande": "C-15", "etat": "FILLED", "motif": "code du courtier 10009"}
+{"n": 167, "heure": "2027-01-06T13:45:00Z", "evenement": "transaction", "position": "P-13", "sens_position": "ENTREE", "commande": "C-15", "motif": "COMMANDE", "volume": "0.02", "prix": "1.09915", "resultat": "0"}
+{"n": 168, "heure": "2027-01-06T18:00:00Z", "evenement": "transaction", "position": "P-13", "sens_position": "SORTIE", "commande": null, "motif": "OBJECTIF", "volume": "0.02", "prix": "1.09985", "resultat": "1.40"}
+{"n": 169, "heure": "2027-01-06T18:15:00Z", "evenement": "intention", "intention": "I-21", "strategie": "mean-reversion", "sens": "SELL", "stop": "1.10049", "objectif": "1.09918"}
+{"n": 170, "heure": "2027-01-06T18:15:00Z", "evenement": "decision_risque", "intention": "I-21", "statut": "APPROVED", "volume": "0.02", "risque_usd": "1.42", "regles_refusees": []}
+{"n": 171, "heure": "2027-01-06T18:15:00Z", "evenement": "decision_conformite", "intention": "I-21", "statut": "ALLOWED", "regles_refusees": []}
+{"n": 172, "heure": "2027-01-06T18:15:00Z", "evenement": "etat_commande", "commande": "C-16", "etat": "PENDING", "motif": "signée"}
+{"n": 173, "heure": "2027-01-06T18:15:00Z", "evenement": "entree_signee", "commande": "C-16", "intention": "I-21", "sens": "SELL", "volume": "0.02", "stop": "1.10049", "objectif": "1.09918"}
+{"n": 174, "heure": "2027-01-06T18:15:00Z", "evenement": "etat_commande", "commande": "C-16", "etat": "SENDING", "motif": "appel au terminal"}
+{"n": 175, "heure": "2027-01-06T18:15:00Z", "evenement": "ordre_transmis", "commande": "C-16", "volume": "0.02"}
+{"n": 176, "heure": "2027-01-06T18:15:00Z", "evenement": "etat_commande", "commande": "C-16", "etat": "FILLED", "motif": "code du courtier 10009"}
+{"n": 177, "heure": "2027-01-06T18:15:00Z", "evenement": "transaction", "position": "P-14", "sens_position": "ENTREE", "commande": "C-16", "motif": "COMMANDE", "volume": "0.02", "prix": "1.09988", "resultat": "0"}
+{"n": 178, "heure": "2027-01-06T18:35:00Z", "evenement": "transaction", "position": "P-14", "sens_position": "SORTIE", "commande": null, "motif": "STOP", "volume": "0.02", "prix": "1.10050", "resultat": "-1.24"}
+{"n": 179, "heure": "2027-01-06T18:45:00Z", "evenement": "intention", "intention": "I-22", "strategie": "mean-reversion", "sens": "SELL", "stop": "1.10113", "objectif": "1.09924"}
+{"n": 180, "heure": "2027-01-06T18:45:00Z", "evenement": "decision_risque", "intention": "I-22", "statut": "APPROVED", "volume": "0.02", "risque_usd": "1.80", "regles_refusees": []}
+{"n": 181, "heure": "2027-01-06T18:45:00Z", "evenement": "decision_conformite", "intention": "I-22", "statut": "ALLOWED", "regles_refusees": []}
+{"n": 182, "heure": "2027-01-06T18:45:00Z", "evenement": "etat_commande", "commande": "C-17", "etat": "PENDING", "motif": "signée"}
+{"n": 183, "heure": "2027-01-06T18:45:00Z", "evenement": "entree_signee", "commande": "C-17", "intention": "I-22", "sens": "SELL", "volume": "0.02", "stop": "1.10113", "objectif": "1.09924"}
+{"n": 184, "heure": "2027-01-06T18:45:00Z", "evenement": "etat_commande", "commande": "C-17", "etat": "SENDING", "motif": "appel au terminal"}
+{"n": 185, "heure": "2027-01-06T18:45:00Z", "evenement": "ordre_transmis", "commande": "C-17", "volume": "0.02"}
+{"n": 186, "heure": "2027-01-06T18:45:00Z", "evenement": "etat_commande", "commande": "C-17", "etat": "FILLED", "motif": "code du courtier 10009"}
+{"n": 187, "heure": "2027-01-06T18:45:00Z", "evenement": "transaction", "position": "P-15", "sens_position": "ENTREE", "commande": "C-17", "motif": "COMMANDE", "volume": "0.02", "prix": "1.10033", "resultat": "0"}
+{"n": 188, "heure": "2027-01-07T07:30:00Z", "evenement": "transaction", "position": "P-15", "sens_position": "SORTIE", "commande": null, "motif": "OBJECTIF", "volume": "0.02", "prix": "1.09919", "resultat": "2.28"}
+{"n": 189, "heure": "2027-01-07T07:30:00Z", "evenement": "intention", "intention": "I-23", "strategie": "trend-breakout", "sens": "SELL", "stop": "1.09927", "objectif": "1.09882"}
+{"n": 190, "heure": "2027-01-07T07:30:00Z", "evenement": "decision_risque", "intention": "I-23", "statut": "REDUCED", "volume": "0.04", "risque_usd": "1.12", "regles_refusees": []}
+{"n": 191, "heure": "2027-01-07T07:30:00Z", "evenement": "decision_conformite", "intention": "I-23", "statut": "REJECTED", "regles_refusees": ["compliance.symbol.stops_level"]}
+{"n": 192, "heure": "2027-01-07T07:30:00Z", "evenement": "refus_moteur", "intention": "I-23", "regles_refusees": ["compliance.symbol.stops_level"]}
+{"n": 193, "heure": "2027-01-07T07:45:00Z", "evenement": "intention", "intention": "I-24", "strategie": "trend-breakout", "sens": "SELL", "stop": "1.09920", "objectif": "1.09878"}
+{"n": 194, "heure": "2027-01-07T07:45:00Z", "evenement": "decision_risque", "intention": "I-24", "statut": "REDUCED", "volume": "0.04", "risque_usd": "1.08", "regles_refusees": []}
+{"n": 195, "heure": "2027-01-07T07:45:00Z", "evenement": "decision_conformite", "intention": "I-24", "statut": "REJECTED", "regles_refusees": ["compliance.symbol.stops_level"]}
+{"n": 196, "heure": "2027-01-07T07:45:00Z", "evenement": "refus_moteur", "intention": "I-24", "regles_refusees": ["compliance.symbol.stops_level"]}
+{"n": 197, "heure": "2027-01-07T08:00:00Z", "evenement": "intention", "intention": "I-25", "strategie": "trend-breakout", "sens": "SELL", "stop": "1.09930", "objectif": "1.09892"}
+{"n": 198, "heure": "2027-01-07T08:00:00Z", "evenement": "decision_risque", "intention": "I-25", "statut": "REDUCED", "volume": "0.04", "risque_usd": "1.00", "regles_refusees": []}
+{"n": 199, "heure": "2027-01-07T08:00:00Z", "evenement": "decision_conformite", "intention": "I-25", "statut": "REJECTED", "regles_refusees": ["compliance.symbol.stops_level"]}
+{"n": 200, "heure": "2027-01-07T08:00:00Z", "evenement": "refus_moteur", "intention": "I-25", "regles_refusees": ["compliance.symbol.stops_level"]}
+{"n": 201, "heure": "2027-01-07T08:10:00Z", "evenement": "fin", "intentions": 25, "entrees_signees": 16, "ordres_transmis": 16, "positions_ouvertes": 0}
