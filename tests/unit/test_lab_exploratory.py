@@ -23,6 +23,7 @@ from traderia.core.contracts import DataOrigin
 from traderia.lab.backtest import BacktestReport
 from traderia.lab.backtest.exploratory import (
     EXPLORATORY_TITLE,
+    NO_PROFITABILITY_PROOF,
     SEEN_UNTIL,
     ExploratoryError,
     ExploratoryReport,
@@ -112,6 +113,15 @@ def test_the_first_two_lines_are_fixed(base: BacktestReport) -> None:
     lines = explore(*sample(base)).text().splitlines()
     assert "SIMULATED" in lines[0] and "jamais une mesure XM" in lines[0]
     assert lines[1] == EXPLORATORY_TITLE == "Rapport exploratoire, non admissible"
+
+
+@pytest.mark.parametrize("origins", [(DataOrigin.SIMULATED,), (DataOrigin.EXTERNAL_HISTORICAL,)])
+def test_the_third_line_says_nothing_here_proves_a_real_profit(
+    base: BacktestReport, origins: tuple[DataOrigin, ...]
+) -> None:
+    """Quelle que soit la provenance, la mention est en tête, avant toute mesure."""
+    lines = explore(*sample(base, origins=origins)).text().splitlines()
+    assert lines[2] == NO_PROFITABILITY_PROOF == "Ce rapport ne prouve aucune rentabilité réelle."
 
 
 def test_the_weakest_origin_heads_the_text(base: BacktestReport) -> None:
