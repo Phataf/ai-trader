@@ -13,9 +13,10 @@ ne passe pas par une intention : le contrat interdit toute décision de risque o
 - une fermeture n'est jamais signée de nouveau à l'aveugle : dans la transaction qui l'écrirait, l'émetteur relit en
   base les dernières fermetures signées pour ce ticket, quel qu'en soit le motif, et leur état. Il ne signe que si la
   règle ``next_step`` demande une nouvelle commande, pour la suite entière comme pour chacune : une horloge qui recule
-  change leur ordre, pas leur issue. Un état absent ou illisible refuse, sans jamais se résoudre avec le temps, et la
-  lecture des positions doit avoir commencé après la dernière issue. La base fait foi, jamais la mémoire ni le
-  carnet : un redémarrage n'oublie rien, et un verrou par ticket empêche deux émetteurs de signer à la fois ;
+  change leur ordre, pas leur issue. Un état absent ou illisible refuse, sans jamais se résoudre avec le temps ; une
+  fermeture jamais remise n'est remplacée qu'une fois ``EXPIRED`` écrit au journal. La lecture des positions doit
+  avoir commencé après la dernière issue. La base fait foi, jamais la mémoire ni le carnet : un redémarrage
+  n'oublie rien, et un verrou par ticket empêche deux émetteurs de signer à la fois ;
 - tout autre cas est refusé **avant la signature**, sous un code fermé (``ExitRefusal``), et la sortie reste due.
 
 La commande est signée par la clé active du même trousseau que les entrées (ADR 0023 : aucune clé nouvelle), vit
@@ -59,7 +60,7 @@ from traderia.control.exits import (
 from traderia.control.keys import HmacKeyRing
 from traderia.control.risk.sizing import floor_to_step
 from traderia.core.contracts import ManagementCommand, SymbolSpec, TradingMode
-from traderia.core.contracts.enums import ManagementAction, ManagementReason
+from traderia.core.contracts.enums import CommandStatus, ManagementAction, ManagementReason
 from traderia.core.ids import order_comment, uuid7
 from traderia.core.ports import BrokerOrder, BrokerPosition
 from traderia.core.signing import SignatureError
@@ -344,7 +345,9 @@ class ExitIssuer:
                 raise ExitRefusedError(ExitRefusal.PREVIOUS_UNSETTLED)
 
     def _outcome(self, command: ManagementCommand) -> CommandReading:
-        """État d'une fermeture déjà écrite en base. Elle en a toujours un : absent ou illisible, il refuse."""
+        """État d'une fermeture déjà écrite en base. Elle en a toujours un : absent ou illisible, il refuse. Jamais
+        remise, elle refuse aussi, même échue : une horloge reculée la laisserait partir. Seul ``EXPIRED``, écrit au
+        journal et définitif, prouve le contraire."""
         try:
             outcome = self._read(command.command_id)
         except Exception as error:  # signalé ci-dessous, jamais silencieux ; sans état lisible, rien ne se signe
@@ -356,7 +359,7 @@ class ExitIssuer:
                 error_type=type(error).__name__,
             )
             raise ExitRefusedError(ExitRefusal.PREVIOUS_UNSETTLED) from error
-        if outcome is None:
+        if outcome is None or outcome.status is CommandStatus.PENDING:
             raise ExitRefusedError(ExitRefusal.PREVIOUS_UNSETTLED)
         return outcome
 
