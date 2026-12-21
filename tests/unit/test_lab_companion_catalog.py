@@ -106,3 +106,13 @@ def test_a_dataset_without_a_companion_is_unchanged(tmp_path: Path) -> None:
     assert descriptor.companion_files == ()
     assert descriptor.content_sha256 == dataset_content_digest(descriptor.files)
     assert catalog.verify(descriptor.dataset_id, descriptor.version) == []
+
+
+def test_the_histo_xm_adapter_version_tells_a_dataset_with_a_companion_from_an_older_one(tmp_path: Path) -> None:
+    """Le descripteur de ``import_histo_xm`` change avec l'ADR 0053 : l'adaptateur passe en 1.1.0, ce qui sépare un
+    import d'avant et d'après ; les autres importateurs gardent leur version 1.0.0."""
+    _, descriptor = imported(tmp_path)
+    assert descriptor.adapter_version == "1.1.0"
+    catalog = DatasetCatalog(tmp_path / "other")
+    other, _ = import_csv_sample(tmp_path, catalog, sources=sample_sources(tmp_path))
+    assert other.adapter_version == "1.0.0"
