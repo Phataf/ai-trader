@@ -272,6 +272,7 @@ ADVISORY_NAMESPACES: Final[Mapping[str, str]] = {
     "lab.knowledge:": "révisions des connaissances du laboratoire, clé int4 hashtext (migration 0002, chantier 2)",
     "lab.strategy:": "statuts des stratégies du laboratoire, clé int4 hashtext (migration 0002, chantier 2)",
     "lab.family:": "familles d'expériences du laboratoire, fermeture après confirmation (migration 0010, chantier 2)",
+    "command:": "ordres d'entrée d'un compte, un départ à la fois (migration 0018, chantier 1)",
     "lab.lineage:": "famille unique des versions d'une stratégie, budget de variantes (jalon 2.5, chantier 2)",
 }
 BUDGET_FUNCTION_ROLES: Final[Mapping[str, tuple[str, ...]]] = {
@@ -314,6 +315,11 @@ ENVIRONMENT_EXEMPT: Final[Mapping[str, str]] = {
         "journal durable des lectures (D6, migration à numéro provisoire) : la garde de la 0003 lit ``payload``, "
         "colonne que la table n'a pas ; garde propre à la table, déclencheur ``durable_readings_environment`` : une "
         "base OPERATIONAL n'accepte que XM_DEMO, une base SIMULATION que SIMULATED, XM_REAL refusé par contrainte"
+    ),
+    "command_transitions": (
+        "journal des commandes (0018) : la garde de la 0003 lit ``payload``, colonne que la table n'a pas ; garde "
+        "propre à la table, déclencheur ``command_transitions_environment`` : une base OPERATIONAL n'accepte que "
+        "XM_DEMO, une base SIMULATION que SIMULATED, XM_REAL refusé par contrainte"
     ),
 }
 
@@ -675,4 +681,58 @@ EXIT_JOURNAL_READERS: Final[tuple[str, ...]] = ("tia_control", "tia_exec")
 EXIT_JOURNAL_FUNCTION_SEARCH_PATH: Final = "pg_catalog, tia, pg_temp"
 EXIT_JOURNAL_FUNCTION_GRANTS: Final[Mapping[str, tuple[str, ...]]] = {
     "exit_journal_append(uuid, text, text, jsonb)": ("tia_control",),
+}
+# Journal durable des commandes (jalon 1.7.3, migration 0018) : le connecteur écrit par la fonction seule, sous son
+# bail ; personne ne modifie ni n'efface une ligne. La vue lit ``order_commands`` et ``management_commands`` : elle
+# s'ouvre aux seuls lecteurs de l'identité des comptes (0014), donc pas à ``tia_ops``.
+COMMAND_STATES_VIEW: Final = "command_states"
+COMMAND_JOURNAL_READERS: Final[Mapping[str, tuple[str, ...]]] = {
+    "command_transitions": ("tia_exec", "tia_control", "tia_ops"),
+    "command_journal_heads": ("tia_exec", "tia_control", "tia_ops"),
+    COMMAND_STATES_VIEW: ("tia_exec", "tia_control"),
+}
+COMMAND_JOURNAL_FUNCTION_SEARCH_PATH: Final = "pg_catalog, tia, pg_temp"
+COMMAND_JOURNAL_FUNCTION_GRANTS: Final[Mapping[str, tuple[str, ...]]] = {
+    "move_command(uuid, uuid, text, text, text, timestamptz, bigint, bigint[], uuid, bigint)": ("tia_exec",),
+}
+COMMAND_JOURNAL_INTERNAL_FUNCTIONS: Final[tuple[str, ...]] = (  # appelées par la fonction ou un déclencheur seulement
+    "command_transition_repeats(tia.command_transitions, uuid, text, text, text, timestamptz)",
+    "command_transitions_environment()",
+    "command_journal_heads_follow()",
+)
+COMMAND_JOURNAL_FUNCTIONS: Final[tuple[str, ...]] = (
+    "move_command",
+    "command_transition_repeats",
+    "command_transitions_environment",
+    "command_journal_heads_follow",
+)
+COMMAND_JOURNAL_LEASE_STALE_SECONDS: Final = 30  # délai de reprise du bail de la 0007 (test)
+# Couples admis, égaux à ``traderia.mt5.dispatch.TRANSITIONS`` (test) : ``storage`` n'importe pas ``mt5``.
+COMMAND_TRANSITIONS: Final[tuple[tuple[str, str], ...]] = (
+    ("PENDING", "SENDING"),
+    ("PENDING", "REJECTED"),
+    ("PENDING", "CANCELLED"),
+    ("PENDING", "EXPIRED"),
+    ("SENDING", "SENT"),
+    ("SENDING", "FILLED"),
+    ("SENDING", "PARTIALLY_FILLED"),
+    ("SENDING", "REJECTED"),
+    ("SENDING", "UNKNOWN"),
+    ("UNKNOWN", "SENT"),
+    ("UNKNOWN", "FILLED"),
+    ("UNKNOWN", "PARTIALLY_FILLED"),
+    ("UNKNOWN", "FAILED"),
+)
+# Refus de ``tia.move_command`` : un ``SQLSTATE`` par motif, classe ``TJ`` inconnue de PostgreSQL. Un refus est certain
+# et définitif pour l'appel : rien n'est écrit, rien ne se retente.
+COMMAND_JOURNAL_REFUSALS: Final[Mapping[str, str]] = {
+    "UNKNOWN_COMMAND": "TJ001",
+    "STATE_CHANGED": "TJ002",
+    "TRANSITION_REUSED": "TJ003",
+    "LEASE_NOT_HELD": "TJ004",
+    "LEASE_STALE": "TJ005",
+    "JOURNAL_UNCERTAIN": "TJ006",
+    "EXPIRED": "TJ007",
+    "NOT_YET_EXPIRED": "TJ008",
+    "CLOCK_BEFORE_COMMAND": "TJ009",
 }
