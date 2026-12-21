@@ -83,10 +83,8 @@ def test_the_root_checks_the_series_before_it_gives_the_producer(monkeypatch: py
     class NoHistory:
         def __init__(self, *_: object) -> None: ...
 
-        def intent_history(self, *_: object, **__: object) -> NoHistory:
-            return self
-
-        intents: tuple[()] = ()
+        def live_intents(self, *_: object, **__: object) -> tuple[()]:
+            return ()
 
     monkeypatch.setattr(root, "ContractStore", NoHistory)
     monkeypatch.setattr(root, "PgIntentPublisher", lambda *_: Publisher())
@@ -94,3 +92,10 @@ def test_the_root_checks_the_series_before_it_gives_the_producer(monkeypatch: py
     with pytest.raises(LookupError, match="D1"):
         root.open_producer(config, FixedClock(NOW), open_engine=no_engine, open_bars=lambda *_: Only15Minutes())
     assert "D1" in asked
+
+
+def test_the_root_reads_its_own_intents_only() -> None:
+    """Le rôle de la stratégie ne lit pas les commandes (migration 0014) : la racine relit ses intentions encore
+    valables, jamais la lecture du contrôle, qui interroge aussi les commandes."""
+    source = Path(root.__file__).read_text(encoding="utf-8")
+    assert "live_intents" in source and "intent_history" not in source
