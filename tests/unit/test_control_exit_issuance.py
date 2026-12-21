@@ -761,16 +761,21 @@ def test_a_close_that_did_nothing_is_replaced_under_a_new_identifier(
     assert second.position_volume_lots == D("0.04")
 
 
-def test_a_close_never_picked_up_is_replaced_once_expired(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``PENDING`` lu au journal : la passerelle ne l'a jamais prise, et refuse de l'envoyer à l'échéance."""
+@pytest.mark.parametrize("action", [A.CLOSE, A.PARTIAL_CLOSE])
+def test_a_close_never_picked_up_is_replaced_only_once_written_as_expired(
+    monkeypatch: pytest.MonkeyPatch, action: ManagementAction
+) -> None:
+    """``PENDING`` au journal, échéance passée : si l'horloge du poste reculait sous l'échéance, la passerelle pourrait
+    encore l'envoyer. Seul ``EXPIRED``, état définitif écrit au journal, prouve qu'elle ne partira plus."""
     read = Statuses()
     the_issuer = issuer(monkeypatch, [], BrokenAudit(), read=read)
-    first = issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE))
+    first = issue(the_issuer, request(R.RISK_ENGINE, action))
     read.set(first, CommandStatus.PENDING)
-    just_before = first.expires_at - timedelta(microseconds=1)
-    code = refused_code(the_issuer, request(R.HOLDING_RULE, A.CLOSE), now=just_before)
-    assert code is ExitRefusal.PREVIOUS_UNSETTLED
-    second = issue(the_issuer, request(R.HOLDING_RULE, A.CLOSE), now=first.expires_at)
+    for now in (first.expires_at - timedelta(microseconds=1), first.expires_at, LATER, AT + timedelta(days=1)):
+        code = refused_code(the_issuer, request(R.RISK_ENGINE, action), now=now)
+        assert code is ExitRefusal.PREVIOUS_UNSETTLED
+    read.set(first, CommandStatus.EXPIRED, at=first.expires_at)
+    second = issue(the_issuer, request(R.RISK_ENGINE, action), now=LATER)
     assert first.command_id != second.command_id
 
 
