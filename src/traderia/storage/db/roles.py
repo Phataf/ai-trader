@@ -668,3 +668,11 @@ SPEND_RAW_MAX_BYTES: Final = 16_384  # document signé, sans secret
 SPEND_FIRST_VALIDITY_DAYS: Final = 7  # égal à models_gateway.spend_register.FIRST_VALIDITY (test)
 SPEND_MAX_VALIDITY_DAYS: Final = 30  # égal à models_gateway.spend_authorization.MAX_VALIDITY (test)
 SPEND_KEY_RE: Final = r"^(aispend|owner)-[a-z0-9-]{2,36}$"
+# Journal des sorties (jalon 1.7.3, lot S4, migration 0017) : ``tia_control`` écrit par la fonction seule, sous le
+# verrou de la tête ; le contrôle et le connecteur lisent ; personne ne modifie ni n'efface une ligne.
+EXIT_JOURNAL_TABLES: Final[tuple[str, ...]] = ("exit_journal_head", "exit_journal")
+EXIT_JOURNAL_READERS: Final[tuple[str, ...]] = ("tia_control", "tia_exec")
+EXIT_JOURNAL_FUNCTION_SEARCH_PATH: Final = "pg_catalog, tia, pg_temp"
+EXIT_JOURNAL_FUNCTION_GRANTS: Final[Mapping[str, tuple[str, ...]]] = {
+    "exit_journal_append(uuid, text, text, jsonb)": ("tia_control",),
+}
