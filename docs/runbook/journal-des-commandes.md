@@ -47,7 +47,7 @@ réconcilie ; elle n'est jamais renvoyée.
 | `TRANSITION_REUSED` | le même identifiant a déjà servi pour un autre contenu |
 | `LEASE_NOT_HELD` | un autre processus tient le bail du compte, ou personne |
 | `LEASE_STALE` | vers `SENDING` seulement : le battement du bail a 30 s ou plus |
-| `JOURNAL_UNCERTAIN` | entrée seulement : une autre commande du compte est en cours d'envoi, d'issue inconnue ou abîmée |
+| `JOURNAL_UNCERTAIN` | entrée seulement : une autre commande du compte est en cours d'envoi, d'issue inconnue ou abîmée, ou une autre entrée est échue sans fin écrite |
 | `EXPIRED` | l'échéance est atteinte : rien ne part |
 | `NOT_YET_EXPIRED` | l'échéance n'est pas atteinte : rien n'expire |
 | `CLOCK_BEFORE_COMMAND` | entrée seulement : l'horloge du poste est antérieure à la création de la commande |

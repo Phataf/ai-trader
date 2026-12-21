@@ -14,8 +14,9 @@ Testée **seulement** sur les bases jetables autorisées ; jamais appliquée à 
   - **Bail** : seul le détenteur courant écrit. Vers ``SENDING``, son battement doit aussi être frais.
   - **Échéance** : rien ne part à ``expires_at`` ; rien n'expire avant.
   - **Journal incertain** : un ordre d'entrée ne part pas tant qu'une autre commande du compte est en cours d'envoi,
-    d'issue inconnue ou abîmée. Un verrou par compte range les entrées simultanées. Une sortie ne lit pas cette règle
-    et ne prend pas ce verrou.
+    d'issue inconnue ou abîmée, ni tant qu'une autre entrée du compte est échue sans que sa fin soit écrite. Le
+    contrôle refuse déjà de signer dans ce cas ; l'envoi ne relit pas le contrôle, il relit cette règle. Un verrou par
+    compte range les entrées simultanées. Une sortie ne lit pas cette règle et ne prend pas ce verrou.
   - **Heures** : celles du connecteur. Une heure reculée refuse une entrée ; elle ne retient jamais une sortie, ni une
     issue : l'heure est remontée et la ligne le dit (``clock_stepped_back``). Aucune règle ne lit ``recorded_at``.
 - ``tia.command_states`` : le dernier état de chaque commande, sans contenu signé. L'état est absent (``NULL``) si la
@@ -189,7 +190,7 @@ MOVE = f"""CREATE FUNCTION tia.move_command(p_transition_id uuid, p_command_id u
             ORDER BY t.seq DESC LIMIT 1;
         SELECT h.last_seq INTO head FROM tia.command_journal_heads AS h WHERE h.command_id = p_command_id;
         IF previous.seq IS DISTINCT FROM head THEN
-            {_refuse("STATE_CHANGED", "suite de la commande abîmée : dernière ligne et tête différentes")};
+            {_refuse("STATE_CHANGED", "état de la commande changé depuis sa lecture, ou suite abîmée")};
         END IF;
         IF coalesce(previous.after_status, 'PENDING') IS DISTINCT FROM p_before THEN
             {_refuse("STATE_CHANGED", "état de la commande changé")};
@@ -205,8 +206,13 @@ MOVE = f"""CREATE FUNCTION tia.move_command(p_transition_id uuid, p_command_id u
                 SELECT 1 FROM tia.command_transitions AS t
                 WHERE t.account_ref = wanted.account_ref AND t.seq = 1 AND t.command_id <> p_command_id
                     AND NOT EXISTS (SELECT 1 FROM tia.command_journal_heads AS h WHERE h.command_id = t.command_id))
+            OR EXISTS (
+                SELECT 1 FROM tia.order_commands AS o
+                WHERE o.account_ref = wanted.account_ref AND o.command_id <> p_command_id
+                    AND o.expires_at <= p_noted_at
+                    AND NOT EXISTS (SELECT 1 FROM tia.command_journal_heads AS h WHERE h.command_id = o.command_id))
         ) THEN
-            {_refuse("JOURNAL_UNCERTAIN", "une autre commande du compte est sans issue certaine")};
+            {_refuse("JOURNAL_UNCERTAIN", "une autre commande du compte est sans issue certaine ou échue")};
         END IF;
 
         IF p_before = 'PENDING' AND p_after = 'SENDING' AND p_noted_at >= wanted.expires_at THEN

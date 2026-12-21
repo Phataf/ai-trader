@@ -2,7 +2,8 @@
 
 - ``JournalEntriesReader`` : les ordres d'entrée d'un compte sans issue certaine. « Définitif » a une seule définition,
   ``TRANSITIONS`` de la passerelle : un état sans suite possible. Une lecture impossible ou un journal abîmé rend
-  ``None``, qui refuse toute entrée nouvelle ; jamais « aucune entrée en cours ».
+  ``None``, qui refuse toute entrée nouvelle ; jamais « aucune entrée en cours ». Ce fait sert au jugement, **avant** la
+  signature. L'envoi ne le relit pas : ``tia.move_command`` refait sa propre vérification quand une entrée part.
 - ``CommandOutcomeReader`` : l'état d'une commande de sortie, pour le suivi des sorties et leur signataire. Une
   fermeture ne se remplace que sur ``EXPIRED`` écrit : une sortie échue que plus rien ne balaie est donc un journal
   critique.

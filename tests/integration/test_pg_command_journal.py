@@ -439,6 +439,27 @@ def test_entries_checked_at_the_same_time_do_not_all_leave(db: PgTestDatabase, a
     assert sorted(outcomes) == sorted(["partie", *[MoveRefusal.JOURNAL_UNCERTAIN.value] * 3])
 
 
+def test_an_overdue_entry_holds_the_others_at_the_send_point_until_its_end_is_written(
+    db: PgTestDatabase, account: str
+) -> None:
+    """Le contrôle refuse de signer dans ce cas ; la base le refuse aussi, pour une entrée déjà signée."""
+    held, later = lease(db, account), EXPIRY + timedelta(seconds=10)
+    overdue, order = ordered(db, account), ordered(db, account, expires_at=later)
+    close = closed(db, account, expires_at=later)
+    at_expiry = journal(db, account, held=held, now=EXPIRY)
+    assert refused_send(at_expiry, order) is MoveRefusal.JOURNAL_UNCERTAIN
+    at_expiry.through(close, S.SENDING, S.REJECTED)  # une sortie n'attend pas
+    assert refused_send(at_expiry, order) is MoveRefusal.JOURNAL_UNCERTAIN
+    assert at_expiry.expire_overdue(account, EXPIRY) == (overdue.command_id,)
+    at_expiry.through(order, S.SENDING)
+
+
+def test_an_entry_still_waiting_before_its_expiry_holds_nothing(db: PgTestDatabase, account: str) -> None:
+    ordered(db, account)
+    order = ordered(db, account, expires_at=EXPIRY + timedelta(seconds=10))
+    journal(db, account, now=EXPIRY - timedelta(microseconds=1)).through(order, S.SENDING)
+
+
 def test_an_entry_waiting_for_its_turn_holds_no_exit(db: PgTestDatabase, account: str) -> None:
     """Le verrou des entrées du compte est tenu par une transaction ouverte : une sortie n'y touche pas."""
     held, order, close = lease(db, account), ordered(db, account), closed(db, account)

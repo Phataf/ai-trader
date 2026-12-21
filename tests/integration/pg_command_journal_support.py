@@ -58,20 +58,21 @@ def journal(db: PgTestDatabase, account: str, *, now: datetime = AT, held: Conne
     )
 
 
-def ordered(db: PgTestDatabase, account: str) -> OrderCommand:
+def ordered(db: PgTestDatabase, account: str, **over: Any) -> OrderCommand:
     """Ordre d'entrée signé, écrit avec son intention et ses décisions."""
     the_intent = intent(account_ref=account)
     ContractStore(db.as_role("tia_strategy")).put(the_intent)
     risk, compliance = decisions(the_intent.intent_id)
     cid = uuid7()
-    order = command(
-        command_id=cid,
-        comment=order_comment(cid),
-        account_ref=account,
-        intent_id=the_intent.intent_id,
-        risk_decision_id=risk.decision_id,
-        compliance_decision_id=compliance.decision_id,
-    )
+    base: dict[str, Any] = {
+        "command_id": cid,
+        "comment": order_comment(cid),
+        "account_ref": account,
+        "intent_id": the_intent.intent_id,
+        "risk_decision_id": risk.decision_id,
+        "compliance_decision_id": compliance.decision_id,
+    }
+    order = command(**{**base, **over})
     control = ContractStore(db.as_role("tia_control"))
     for item in (risk, compliance, order):
         control.put(item)
