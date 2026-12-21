@@ -91,6 +91,20 @@ def test_a_long_cut_keeps_everything_closed_until_the_base_answers(make: Callabl
 
 
 @pytest.mark.parametrize("make", COMMANDS)
+def test_a_rebuild_without_the_lease_keeps_everything_closed(make: Callable[[], Command]) -> None:
+    """Un bail perdu touche tout le compte : aucune commande n'est mise de côté pour cela."""
+    command, exit_ = make(), closing()
+    base = base_of(command, exit_)
+    base.states[command.command_id] = S.SENDING
+    desk = life(base, command, exit_)
+    base.faults = [Fault.LEASE_NOT_HELD]
+    assert not desk.gateway.rebuild()
+    with pytest.raises(GatewayClosedError):
+        desk.dispatcher.dispatch(exit_)
+    assert (desk.sends(command), desk.sends(exit_)) == (0, 0)
+
+
+@pytest.mark.parametrize("make", COMMANDS)
 def test_a_restarted_process_starts_closed_and_finds_the_unknown_outcome(make: Callable[[], Command]) -> None:
     command, exit_, order = make(), closing(), entry()
     base = base_of(command, exit_, order)

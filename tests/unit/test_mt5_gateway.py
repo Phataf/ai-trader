@@ -10,6 +10,7 @@ Une écriture du journal en échec ou incertaine ramène à la reconstruction. U
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 import pytest
@@ -20,7 +21,7 @@ from tests.factories import NOW, management
 from tests.gateway_support import Desk, LostError, MemoryJournal, RefusedError, desk
 from traderia.core.contracts.enums import CommandStatus
 from traderia.mt5.dispatch import TransitionError
-from traderia.mt5.gateway import GatewayClosedError
+from traderia.mt5.gateway import GatewayClosedError, GatewayThreadError
 from traderia.mt5.reconcile import ReconcileStatus
 
 pytestmark = pytest.mark.unit
@@ -96,15 +97,60 @@ def test_a_rebuild_that_fails_keeps_everything_closed(step: str) -> None:
     assert the_desk.sends(exit_) == 1
 
 
-def test_a_certain_refusal_during_the_rebuild_keeps_everything_closed() -> None:
-    """Avant un envoi, un refus certain ne retient que les entrées. Ici, il laisse une commande partie à ``SENDING``."""
+def test_a_command_that_surely_refuses_its_unknown_state_is_set_aside() -> None:
+    """Une seule commande ne retient pas les sorties de tout le compte. Elle reste ``SENDING``, ne repart jamais et
+    retient les entrées, comme une suite abîmée ; la reconstruction continue avec les suivantes."""
+    left, other, exit_, order = closing(), closing(), closing(), entry()
+    the_desk, memory = desk(left, other, exit_, order, rebuilt=False)
+    memory.states[left.command_id] = memory.states[other.command_id] = S.SENDING
+    memory.plan["move:UNKNOWN"] = (RefusedError(), False)
+    with capture_logs() as logs:
+        assert the_desk.gateway.rebuild()
+    (log,) = [log for log in logs if log["event"] == "gateway.command_set_aside"]
+    assert (log["log_level"], log["account_ref"]) == ("critical", "xm-demo-a")
+    assert (log["command_id"], log["error"]) == (str(left.command_id), "RefusedError")
+    assert [memory.states[c.command_id] for c in (left, other)] == [S.SENDING, S.UNKNOWN]
+    assert the_desk.dispatcher.dispatch(order) is S.CANCELLED
+    with pytest.raises(TransitionError):
+        the_desk.dispatcher.dispatch(left)
+    the_desk.dispatcher.dispatch(exit_)
+    assert (the_desk.sends(left), the_desk.sends(exit_), the_desk.sends(order)) == (0, 1, 0)
+    assert not the_desk.gateway.open_entries()
+
+
+def test_an_error_that_cannot_be_judged_stops_the_rebuild() -> None:
     left, exit_ = closing(), closing()
-    the_desk, memory = desk(left, exit_, rebuilt=False)
+    memory = MemoryJournal(left, exit_)
     memory.states[left.command_id] = S.SENDING
+
+    def unable(error: Exception) -> bool:
+        raise ValueError("erreur illisible")
+
+    the_desk = Desk(memory, memory.states, [left, exit_], events=memory.events, nothing_written=unable)
     memory.plan["move:UNKNOWN"] = (RefusedError(), False)
     assert not the_desk.gateway.rebuild()
-    assert memory.events == ["unsettled", "move:UNKNOWN"]
     nothing_leaves(the_desk, memory, exit_)
+
+
+@pytest.mark.parametrize("call", ["move", "rebuild", "open_entries"])
+def test_another_thread_changes_nothing(call: str) -> None:
+    """Une reconstruction pendant un envoi déclarerait inconnue l'issue d'un ordre en train de partir. Le fil de la
+    première reconstruction est le seul admis ; l'appel d'un autre est un défaut, et la passerelle reste comme elle
+    est."""
+    exit_ = closing()
+    the_desk, memory = desk(exit_)
+    gateway = the_desk.gateway
+    calls: dict[str, Callable[[], object]] = {
+        "move": lambda: gateway.move(exit_.command_id, S.PENDING, S.SENDING, "autre fil"),
+        "rebuild": gateway.rebuild,
+        "open_entries": gateway.open_entries,
+    }
+    with ThreadPoolExecutor(max_workers=1) as other, pytest.raises(GatewayThreadError):
+        other.submit(calls[call]).result(timeout=30)
+    assert (memory.events, memory.states[exit_.command_id]) == ([], S.PENDING)
+    assert gateway.exits_open and gateway.entries_open
+    the_desk.dispatcher.dispatch(exit_)
+    assert the_desk.sends(exit_) == 1
 
 
 def test_nothing_leaves_while_the_rebuild_goes_on() -> None:
