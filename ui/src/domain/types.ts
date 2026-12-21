@@ -99,6 +99,14 @@ export interface MarketSession {
   open: boolean;
 }
 
+/**
+ * The emergency stop as read: its level is known only when the state is `AVAILABLE`. An empty or unread state
+ * (`NOT_DEPLOYED`, `UNKNOWN`, `UNAVAILABLE`, `STALE`) is named as such and is never shown as « inactive ».
+ */
+export type KillSwitchState =
+  | { availability: "AVAILABLE"; level: KillSwitchLevel }
+  | { availability: "NOT_DEPLOYED" | "UNKNOWN" | "UNAVAILABLE" | "STALE"; level: KillSwitchLevel | null };
+
 export interface Overview {
   services: ServiceStatus[];
   integrity: {
@@ -107,7 +115,7 @@ export interface Overview {
     checkpoint_at: IsoInstant;
     checkpoint_ok: boolean;
   };
-  kill_switch: KillSwitchLevel;
+  kill_switch: KillSwitchState;
   traders: TraderSummary[];
   alerts: AlertItem[];
   recent_decisions: DecisionSummary[];
