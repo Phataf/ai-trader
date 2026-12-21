@@ -15,7 +15,15 @@ from uuid import uuid4
 import pytest
 
 from tests.factories import NOW
-from traderia.control.exit_book import CommandIssued, ExitDone, ExitDutyStore, ExitEvent, ExitOpened, ReasonAdded
+from traderia.control.exit_book import (
+    CommandIssued,
+    ExitDone,
+    ExitDutyStore,
+    ExitEvent,
+    ExitOpened,
+    ExitStoreError,
+    ReasonAdded,
+)
 from traderia.core.contracts.enums import ManagementReason
 
 A = "xm-demo-a"
@@ -88,3 +96,32 @@ class ExitStoreContract:
         assert store.read_after(2) == tuple(zip(numbers[2:], written[2:], strict=True))
         assert store.read_after(numbers[-1]) == ()
         assert store.read_after(0) == store.read_after(0)
+
+    # --- identifiant d'événement : écriture idempotente (S4/S5, plan v1.2 C2-C4) ---
+
+    def test_writing_the_same_event_again_gives_its_number_and_no_second_event(self) -> None:
+        store, written = self.make_store(), journal()
+        numbers = [store.append(event) for event in written]
+        assert store.append(written[1]) == numbers[1]
+        assert store.append(written[-1]) == numbers[-1]
+        assert store.events() == written
+        assert store.read_after(0) == tuple(zip(numbers, written, strict=True))
+
+    def test_the_same_event_id_with_another_content_is_refused(self) -> None:
+        store, first = self.make_store(), opened()
+        store.append(first)
+        other = ReasonAdded(
+            account_ref=A, position_ticket=7, reason=ManagementReason.HOLDING_RULE, at=NOW, event_id=first.event_id
+        )
+        with pytest.raises(ExitStoreError):
+            store.append(other)
+        assert store.events() == (first,)
+
+    def test_an_event_reads_back_with_its_id_and_its_account(self) -> None:
+        store, written = self.make_store(), journal()
+        for event in written:
+            store.append(event)
+        read = store.events()
+        assert [e.event_id for e in read] == [e.event_id for e in written]
+        assert len({e.event_id for e in read}) == len(written)
+        assert [e.account_ref for e in read] == [A] * len(written)
