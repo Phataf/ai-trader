@@ -64,6 +64,10 @@ ALLOWED: dict[str, str] = {
         "lecteur du rapport D11 : la provenance XM_DEMO d'un rapport réel est admise ; le rapport du test est fictif "
         "et n'est jamais présenté comme une mesure (RACCORD-A, revue de coordination du 2026-12-20)"
     ),
+    "unit/test_lab_gate2.py": (
+        "porte 2 : le critère de source admet un résultat XM_DEMO et le rapport le dit en tête ; provenance elle-même, "
+        "objets en mémoire, jamais écrits (revue de coordination du 2026-12-20)"
+    ),
     "unit/test_mt5_d12_origin.py": (
         "rapport D12 : XM_DEMO pour le seul paquet officiel, SIMULATED sinon (D12-1) ; le rapport du test est "
         "fictif et n'est jamais présenté comme une mesure"
