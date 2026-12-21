@@ -141,3 +141,25 @@ def test_a_tampered_intent_raises_and_is_never_returned(pg_db: PgTestDatabase) -
             connection.execute(text("ALTER TABLE tia.trade_intents DISABLE TRIGGER USER"))
             connection.execute(update, {"p": original, "i": the_intent.intent_id})
             connection.execute(text("ALTER TABLE tia.trade_intents ENABLE TRIGGER USER"))
+
+
+def test_a_row_filed_under_another_account_raises(pg_db: PgTestDatabase) -> None:
+    """La colonne ``account_ref`` dit un compte, le contenu signé un autre : la lecture de ce compte lève
+    ``RecordIntegrityError`` et ne rend jamais l'intention d'un autre compte."""
+    strategy = ContractStore(pg_db.as_role("tia_strategy"))
+    ref, other = account(), account()
+    the_intent = put(strategy, ref)
+    move = text("UPDATE tia.trade_intents SET account_ref = :a WHERE intent_id = :i")
+    with pg_db.engine.begin() as connection:
+        connection.execute(text("ALTER TABLE tia.trade_intents DISABLE TRIGGER USER"))
+        connection.execute(move, {"a": other, "i": the_intent.intent_id})
+        connection.execute(text("ALTER TABLE tia.trade_intents ENABLE TRIGGER USER"))
+    try:
+        with pytest.raises(RecordIntegrityError):
+            read(pg_db, other)
+    finally:  # base partagée par la session : la ligne retrouve son compte d'origine
+        with pg_db.engine.begin() as connection:
+            connection.execute(text("ALTER TABLE tia.trade_intents DISABLE TRIGGER USER"))
+            connection.execute(move, {"a": ref, "i": the_intent.intent_id})
+            connection.execute(text("ALTER TABLE tia.trade_intents ENABLE TRIGGER USER"))
+    assert read(pg_db, ref).intents == (the_intent,)
