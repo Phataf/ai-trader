@@ -20,7 +20,12 @@ from sqlalchemy import Engine
 
 from tests.contract.test_ledger import state
 from tests.factories import NOW
-from traderia.control_service.ports import RegisterConflictError, RegisterPort, RegisterReading
+from traderia.control_service.ports import (
+    OpeningRegisterPort,
+    RegisterConflictError,
+    RegisterPort,
+    RegisterReading,
+)
 from traderia.core.contracts import DataOrigin, LedgerEntry, LedgerEntryKind, MandateLedgerState
 from traderia.core.signing import chain_hash
 from traderia.runtime.register import Register
@@ -38,6 +43,9 @@ class FakeStore:
         self.last: MandateLedgerState | None = None
         self.error: Exception | None = None
 
+    def mandates(self, account_ref: str) -> frozenset[str]:
+        return frozenset({f"{account_ref}/m1-demo"})
+
     def read(self, account_ref: str, mandate_id: str) -> tuple[list[LedgerEntry], MandateLedgerState | None]:
         self.reads.append((account_ref, mandate_id))
         return list(self.entries), self.last
@@ -51,6 +59,11 @@ class FakeStore:
 def test_the_register_is_a_register_port() -> None:
     port: RegisterPort = Register(FakeStore())
     assert isinstance(port, Register)
+
+
+def test_the_mandates_of_an_account_are_those_of_the_store() -> None:
+    port: OpeningRegisterPort = Register(FakeStore())
+    assert port.mandates("xm-demo-a") == {"xm-demo-a/m1-demo"}
 
 
 def test_reading_wraps_the_stored_entries_and_last_state() -> None:
@@ -115,6 +128,15 @@ class _Recorder:
 
     def first(self) -> None:
         return None
+
+
+def test_the_mandates_of_an_account_are_only_read() -> None:
+    """Une écriture ou un état suffit : un registre abîmé compte aussi."""
+    engine = _Recorder()
+    assert PgRegisterStore(cast(Engine, engine)).mandates("xm-demo-a") == frozenset()
+    [statement] = engine.statements
+    assert statement.startswith("SELECT")
+    assert "tia.ledger_entries" in statement and "tia.ledger_states" in statement
 
 
 def test_command_owners_read_the_opening_commands_only() -> None:
