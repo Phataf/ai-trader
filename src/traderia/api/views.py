@@ -15,6 +15,7 @@ from decimal import Decimal
 from typing import Final
 
 from traderia.api import read as r
+from traderia.api.account_units import account_units_response
 from traderia.api.accounts import DeclaredAccounts
 from traderia.api.chains import verify_chain
 from traderia.api.freshness import DEFAULT_SNAPSHOT_STALE_SECONDS
@@ -23,6 +24,7 @@ from traderia.api.observation_report import ObservationReader, observation_respo
 from traderia.api.schemas import (
     AccountSnapshotView,
     AccountsResponse,
+    AccountUnitsResponse,
     AccountView,
     Availability,
     ChainState,
@@ -310,6 +312,12 @@ class Assembler:
     def observation(self) -> ObservationResponse:
         meta, _ = self._environment()
         return observation_response(meta, self._observation)
+
+    # --- unités de compte (option O1) : liste du code, observation de A reprise de /observation ---------------
+
+    def account_units(self) -> AccountUnitsResponse:
+        meta, _ = self._environment()
+        return account_units_response(meta, observation_response(meta, self._observation))
 
     # --- comptes ------------------------------------------------------------------------------------------------
 
