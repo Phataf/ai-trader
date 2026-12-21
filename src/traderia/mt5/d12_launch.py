@@ -17,6 +17,10 @@ atteindre le module. Le rapport, un JSON sur la sortie standard, est construit p
 spread, aucun montant, aucun numéro de compte ni serveur ; seulement les caractéristiques nommées, les heures brutes
 (entiers, jamais convertis) et les heures UTC du poste à fuseau explicite. Code de sortie 0 si la lecture est faite,
 1 à chaque refus. Un refus avant ``initialize`` porte ``mt5_called: false`` : rien n'a été tenté.
+
+Verrou des lectures MT5 (``traderia.mt5.read_lock``) : pris juste après l'analyse des arguments, avant la configuration,
+le paquet et la table des processus ; rendu en dernier, après ``shutdown``, dans tous les cas. Refusé : code 1, résultat
+« refus », palier ``null``, motif ``READ_LOCK_HELD`` ou ``READ_LOCK_UNAVAILABLE``, rien n'est lu.
 """
 
 from __future__ import annotations
@@ -51,6 +55,7 @@ from .observation import OBSERVED_ACCOUNT, Machine, Observation, ObservationStop
 from .official import OfficialModuleUnavailableError, is_official_module, load_official_module
 from .process_lines import ProcessLine, process_lines
 from .rate_limit import RateLimiter
+from .read_lock import ReadLockRefusedError, held
 
 __all__ = ["main"]
 
@@ -479,8 +484,12 @@ def _package_version(module: object) -> str | None:
     return version if isinstance(version, str) else None
 
 
+def _base() -> Report:
+    return {"data_origin": None, "account": "compte de démo A", "scope": SCOPE, "notes": list(NOTES)}
+
+
 def _read(accounts: Path, compliance: Path) -> tuple[int, Report]:
-    base: Report = {"data_origin": None, "account": "compte de démo A", "scope": SCOPE, "notes": list(NOTES)}
+    base = _base()
     gate: Gate | None = None
     observation: D12Observation | None = None
     try:
@@ -546,6 +555,16 @@ def _progress(gate: Gate | None, observation: D12Observation | None) -> Report:
     }
 
 
+def _locked(accounts: Path, compliance: Path) -> tuple[int, Report]:
+    """La lecture sous le verrou des lectures ; un refus du verrou ne lit rien."""
+    try:
+        with held():
+            code, report = _read(accounts, compliance)
+    except ReadLockRefusedError as refused:
+        return 1, _base() | {"result": "refus", "palier": None, "reasons": [refused.reason]} | _progress(None, None)
+    return code, report
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m traderia.mt5.d12_launch",
@@ -554,7 +573,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--accounts", type=Path, default=ACCOUNTS, help="comptes de démo (sans secret)")
     parser.add_argument("--compliance", type=Path, default=COMPLIANCE, help="débits du Compliance Engine")
     arguments = parser.parse_args(argv)
-    code, report = _read(arguments.accounts, arguments.compliance)
+    code, report = _locked(arguments.accounts, arguments.compliance)
     sys.stdout.write(json.dumps(report, ensure_ascii=True, indent=2, allow_nan=False) + "\n")
     return code
 
