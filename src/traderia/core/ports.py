@@ -16,8 +16,9 @@ from uuid import UUID
 
 from .contracts.enums import AssetClass, DataOrigin, Side, StrategyHorizon
 from .contracts.lab import Claim, KnowledgeEntry, RegimeScope, RegimeState, knowledge_as_of
-from .contracts.market import Timeframe
+from .contracts.market import Bar, Timeframe
 from .contracts.models import ModelRequest, ModelResponse
+from .contracts.orders import TradeIntent
 from .contracts.sources import SourceItem, SourceKind
 
 if TYPE_CHECKING:
@@ -1050,4 +1051,30 @@ class SourceReadPort(Protocol):
         inconnue ne contribue à aucune décision. ``LiveReadTooRecentError`` si ``instant`` tombe dans la marge de
         visibilité ; ``SourceReadUnavailableError`` si la visibilité ne peut être prouvée ; ``ValueError`` sans
         usage."""
+        ...
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Producteur de stratégie en simulation (ADR 0044, amendement 1)
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+class BarSource(Protocol):
+    """Barres closes d'une seule provenance, déclarée par la source et jamais par l'appelant."""
+
+    @property
+    def data_origin(self) -> DataOrigin: ...
+
+    def closed_bars(self, symbol: str, timeframe: Timeframe, *, until: datetime, count: int) -> tuple[Bar, ...]:
+        """Les ``count`` dernières barres closes à ``until`` (UTC), de la plus ancienne à la plus récente ; moins s'il
+        en manque. Jamais une barre connue après ``until``."""
+        ...
+
+
+class IntentPublisher(Protocol):
+    """Dépôt d'une intention pour le service de contrôle. Une intention ne vaut jamais ordre."""
+
+    def publish(self, intent: TradeIntent) -> None:
+        """Enregistre et publie l'intention ensemble, ou pas du tout. Republier la même est sans effet ; un autre
+        contenu sous le même ``intent_id`` est refusé."""
         ...
