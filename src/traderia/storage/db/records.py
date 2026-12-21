@@ -73,6 +73,14 @@ class Stored:
     payload_sha256: str
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class IntentRecords:
+    """Intentions d'un compte et celles qu'une commande signée a déjà consommées, lues dans une seule requête."""
+
+    intents: tuple[TradeIntent, ...]
+    commanded: frozenset[UUID]
+
+
 @dataclass(frozen=True, slots=True)
 class Spec:
     table: str
@@ -544,6 +552,27 @@ class ContractStore:
             {"i": intent_id, "r": risk_decision_id, "c": compliance_decision_id},
         ).first()
         return None if row is None else UUID(str(row.command_id))
+
+    def intent_history(self, account_ref: str, *, since: datetime, now: datetime) -> IntentRecords:
+        """Intentions du compte créées depuis ``since`` **ou** encore valables à ``now``, dans l'ordre de création, et
+        celles qu'une commande d'ouverture a consommées. Une seule requête : les deux viennent du même instantané.
+        ``EXISTS`` ne dédouble jamais une intention. Chaque contenu est revérifié contre son empreinte, et une
+        intention qui ne nomme pas le compte lu est une incohérence (``RecordIntegrityError``)."""
+        with self._engine.connect() as connection:
+            rows = connection.execute(
+                text(
+                    "SELECT t.payload, t.payload_sha256, "
+                    "EXISTS (SELECT 1 FROM tia.order_commands o WHERE o.intent_id = t.intent_id) AS commanded "
+                    "FROM tia.trade_intents t WHERE t.account_ref = :a AND (t.created_at >= :s OR t.expires_at > :n) "
+                    "ORDER BY t.created_at, t.intent_id"
+                ),
+                {"a": account_ref, "s": since, "n": now},
+            ).all()
+        intents = tuple(_load(TradeIntent, row.payload, row.payload_sha256, "trade_intents") for row in rows)
+        if any(intent.account_ref != account_ref for intent in intents):
+            raise RecordIntegrityError(f"trade_intents : intention d'un autre compte lue pour {account_ref}")
+        commanded = frozenset(intent.intent_id for intent, row in zip(intents, rows, strict=True) if row.commanded)
+        return IntentRecords(intents=intents, commanded=commanded)
 
     def symbol_spec_as_of(self, account_ref: str, symbol: str, at: datetime) -> SymbolSpec | None:
         """Dernière spécification relevée au plus tard à ``at`` : jamais une valeur relevée après (anticipation)."""

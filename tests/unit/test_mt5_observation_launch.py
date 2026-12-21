@@ -294,8 +294,24 @@ def test_the_reading_writes_no_file(launch: Launch, tmp_path: Path, monkeypatch:
     assert sorted(tmp_path.rglob("*")) == before
 
 
-MANUAL_LAUNCHERS = frozenset({"ops/windows/observation-launch.ps1"})  # D11 : lancé à la main par le propriétaire
-SCHEDULERS = ("Register-ScheduledTask", "schtasks", "New-Service", "sc.exe", "nssm", "Start-Job")
+MANUAL_LAUNCHERS = frozenset(
+    {
+        "ops/windows/observation-launch.ps1",  # D11 : lancé à la main par le propriétaire
+        "ops/windows/observation-loop.ps1",  # boucle OBS-CODE : lancée à la main, au second temps
+        "ops/windows/observation-loop.psm1",
+        "ops/windows/d12-launch.ps1",  # D12 : lecture unique, lancée à la main par le propriétaire
+    }
+)
+SCHEDULERS = (
+    "Register-ScheduledTask",
+    "schtasks",
+    "New-Service",
+    "sc.exe",
+    "nssm",
+    "Start-Job",
+    "Register-ObjectEvent",
+    "System.Timers.Timer",
+)
 
 
 def test_the_command_is_scheduled_nowhere() -> None:

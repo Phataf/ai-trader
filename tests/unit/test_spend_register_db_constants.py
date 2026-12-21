@@ -33,11 +33,11 @@ def _load(path: Path) -> ModuleType:
 MIGRATION = _load(MIGRATION_PATH)
 
 
-def test_the_migration_is_the_single_head_of_the_chain() -> None:
+def test_the_migration_sits_in_a_single_linear_chain() -> None:
     others = [_load(p) for p in VERSIONS.glob("0*.py") if p != MIGRATION_PATH]
     revisions = {m.revision for m in others}
     assert MIGRATION.down_revision in revisions
-    assert not [m for m in others if m.down_revision == MIGRATION.revision]
+    assert len([m for m in others if m.down_revision == MIGRATION.revision]) <= 1  # une suite au plus
     assert [m for m in others if m.down_revision == MIGRATION.down_revision] == []  # aucune branche
     assert MIGRATION_PATH.name.startswith(f"{MIGRATION.revision}_")
 

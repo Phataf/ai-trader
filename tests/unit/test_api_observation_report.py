@@ -370,8 +370,8 @@ def test_launcher_refusal_before_attaching_stays_at_valid_json(files: Files) -> 
 
 @pytest.mark.parametrize(
     "issue",
-    [None, "pas du json", b"\xff\xfe", [1, 2], {"issue": "terminé"}, {**finished(0), "inconnu": 1}],
-    ids=["absente", "texte", "octets", "liste", "incomplete", "cle-inconnue"],
+    [None, "pas du json", b"\xff\xfe"],
+    ids=["absente", "texte", "octets"],
 )
 def test_missing_or_unreadable_issue_is_absent_proof_with_no_level(files: Files, issue: Any) -> None:
     raw_issue = issue if isinstance(issue, dict | str | bytes) or issue is None else json.dumps(issue)

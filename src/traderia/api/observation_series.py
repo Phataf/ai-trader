@@ -14,12 +14,19 @@ sans MetaTrader5**, avec les règles du lecteur D11 (``observation_report``), pa
   (``…stderr.txt``) est ignorée sans être ouverte ni comptée ; ``en-cours`` n'est jamais lu ; tout autre nom est compté,
   jamais ouvert.
 - **Lecture bornée** : au plus ``MAX_PASSES`` passages, les plus récents par nom ; un dossier de plus de
-  ``MAX_DIR_ENTRIES`` entrées est refusé en entier.
+  ``MAX_DIR_ENTRIES`` entrées est refusé en entier (environ 52 jours à 30 minutes).
+- **Archivage** : le sous-dossier ``archives`` (``OBSERVATION_ARCHIVE_DIR``, rempli par l'outil d'archivage du
+  propriétaire) est ignoré comme ``en-cours`` : ni lu, ni compté. À partir de ``ARCHIVE_ALERT_ENTRIES`` entrées dans le
+  dossier final, hors ces deux sous-dossiers, l'écran annonce « archivage à prévoir », bien avant la limite.
 - **Chaque passage jugé seul**. Une heure de fin antérieure à une fin déjà vue parmi les passages lus est refusée
   (``OUT_OF_ORDER``) : l'ordre se juge dans cette fenêtre. Un rapport refusé ne masque pas les autres passages.
+- **Paire rapport et issue** (contrat d'écriture v1.3) : l'issue est le marqueur de fin, publiée en dernier. Un rapport
+  seul est « publication en cours » tant que son passage, compté depuis l'horodatage de son nom, a au plus
+  ``PUBLICATION_GRACE_SECONDS`` ; ses empreintes ne sont alors confrontées que si une ligne l'attend déjà. Au-delà, ou
+  nommé dans le futur, c'est une anomalie : « preuve absente », motif ``ISSUE_MISSING``. Jamais « observé ».
 - **Dernière observation prouvée** et **dernière tentative** séparées ; une dernière tentative non prouvée signale une
-  boucle arrêtée, sans reprise déduite ; au-delà de deux périodes plus ``MAX_PASS_SECONDS``, « en retard », sans cause
-  devinée. L'âge se compte depuis ``fin_utc``.
+  boucle arrêtée, sans reprise déduite ; au-delà de deux périodes plus ``OBSERVATION_PASS_BOUND_SECONDS``, « en
+  retard », sans cause devinée. L'âge se compte depuis ``fin_utc``.
 - **Journaux** : codes et compteurs seulement, jamais un chemin, un nom de fichier ni un contenu.
 """
 
@@ -29,7 +36,7 @@ import hashlib
 import os
 import re
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
 
@@ -43,6 +50,7 @@ from traderia.api.observation_report import (
     _Findings,
     _Finished,
     _Interrupted,
+    _InvalidIssue,
     _issue_view,
     _LauncherRefused,
     _Observed,
@@ -77,10 +85,16 @@ log = get_logger("traderia.api")
 DEFAULT_PERIOD_MINUTES: Final = 30
 MIN_PERIOD_MINUTES: Final = 15
 MAX_PERIOD_MINUTES: Final = 240
-MAX_PASS_SECONDS: Final = 180
+# Borne d'un passage, même nom et même valeur que dans ``ops/windows/observation-loop.psm1`` (contrat v1.3).
+OBSERVATION_PASS_BOUND_SECONDS: Final = 240
+# Délai de publication d'un passage, compté depuis l'horodatage de son nom : la borne d'un passage.
+PUBLICATION_GRACE_SECONDS: Final = OBSERVATION_PASS_BOUND_SECONDS
 MAX_PASSES: Final = 20
 MAX_DIR_ENTRIES = 5_000  # module-level, not Final: lowered by a test
 IN_PROGRESS_DIR: Final = "en-cours"
+OBSERVATION_ARCHIVE_DIR: Final = "archives"  # même nom pour la boucle et l'outil d'archivage (contrat v1.3)
+ARCHIVE_ALERT_ENTRIES = 3_000  # environ 31 jours à 30 minutes ; module-level, not Final: lowered by a test
+_IGNORED_DIRS: Final = frozenset({IN_PROGRESS_DIR, OBSERVATION_ARCHIVE_DIR})
 _STAMP: Final = r"obs-a-(\d{8}T\d{6}Z)"
 _REPORT_NAME: Final = re.compile(rf"^{_STAMP}\.json$")
 _ISSUE_NAME: Final = re.compile(rf"^{_STAMP}\.issue\.json$")
@@ -106,11 +120,14 @@ _INTERRUPTED_REFUSALS: Final = frozenset(
 )
 
 __all__ = [
+    "ARCHIVE_ALERT_ENTRIES",
     "DEFAULT_PERIOD_MINUTES",
     "IN_PROGRESS_DIR",
     "MAX_DIR_ENTRIES",
     "MAX_PASSES",
-    "MAX_PASS_SECONDS",
+    "OBSERVATION_ARCHIVE_DIR",
+    "OBSERVATION_PASS_BOUND_SECONDS",
+    "PUBLICATION_GRACE_SECONDS",
     "ObservationSeriesReader",
     "ObservationSeriesSettings",
     "load_observation_config",
@@ -179,6 +196,7 @@ class _Listing:
     reports: set[str] = field(default_factory=set)
     issues: set[str] = field(default_factory=set)
     out_of_pattern: int = 0
+    entries: int = 0  # entrées du dossier final, hors ``en-cours`` et ``archives``
 
 
 def _stamp_time(stamp: str) -> datetime | None:
@@ -189,7 +207,8 @@ def _stamp_time(stamp: str) -> datetime | None:
 
 
 def _list(folder: Path) -> _Listing:
-    """Liste le dossier sans ouvrir aucun fichier ; ``en-cours`` est ignoré, tout autre nom hors motif compté."""
+    """Liste le dossier sans ouvrir aucun fichier ; ``en-cours`` et ``archives`` ignorés, tout autre nom hors motif
+    compté."""
     listing = _Listing()
     entries = 0
     try:
@@ -202,8 +221,9 @@ def _list(folder: Path) -> _Listing:
                 if entry.is_symlink():
                     listing.out_of_pattern += 1
                     continue
-                if name == IN_PROGRESS_DIR and entry.is_dir(follow_symlinks=False):
+                if name in _IGNORED_DIRS and entry.is_dir(follow_symlinks=False):
                     continue
+                listing.entries += 1
                 if not entry.is_file(follow_symlinks=False):
                     listing.out_of_pattern += 1
                     continue
@@ -299,7 +319,11 @@ def _read_pass(folder: Path, stamp: str, started: datetime, listing: _Listing) -
         )
         if raw_issue.data is not None:
             read.issue_sha = hashlib.sha256(raw_issue.data).hexdigest()
-            read.issue = _parse_issue(raw_issue.data)
+            parsed = _parse_issue(raw_issue.data)
+            if isinstance(parsed, _InvalidIssue):
+                read.findings.add(ObservationRefusal.ISSUE_INVALID)  # lisible mais hors format : jamais « absente »
+            else:
+                read.issue = parsed
     return read
 
 
@@ -347,6 +371,14 @@ def _interrupted(read: _Pass, issue: _Interrupted, expected: _Expected, now: dat
     return ObservationPassStatus.INTERRUPTED  # un rapport partiel y est attendu : son motif reste secondaire
 
 
+def _launcher_refused(read: _Pass, expected: _Expected) -> ObservationPassStatus:
+    if read.has_report:
+        read.findings.add(ObservationRefusal.ISSUE_NOT_FINISHED)  # le lanceur n'écrit aucun rapport quand il refuse
+        return ObservationPassStatus.REFUSED
+    read.checksums = _checksums(read.findings, expected, _present_files(read))
+    return ObservationPassStatus.REFUSED if read.findings.refusals else ObservationPassStatus.NOT_LAUNCHED
+
+
 def _status(read: _Pass, expected: _Expected, now: datetime) -> ObservationPassStatus:
     issue = read.issue
     if isinstance(issue, _Finished):
@@ -354,17 +386,31 @@ def _status(read: _Pass, expected: _Expected, now: datetime) -> ObservationPassS
     if isinstance(issue, _Interrupted):
         return _interrupted(read, issue, expected, now)
     if isinstance(issue, _LauncherRefused):
-        if not read.has_report:
-            read.checksums = _checksums(read.findings, expected, _present_files(read))
-            return ObservationPassStatus.REFUSED if read.findings.refusals else ObservationPassStatus.NOT_LAUNCHED
-        read.findings.add(ObservationRefusal.ISSUE_NOT_FINISHED)  # le lanceur n'écrit aucun rapport quand il refuse
-        return ObservationPassStatus.REFUSED
+        return _launcher_refused(read, expected)
     if not read.has_report:  # issue illisible, seule
         read.findings.add(ObservationRefusal.REPORT_MISSING)
         return ObservationPassStatus.REFUSED
-    if read.report_sha is not None:  # rapport sans issue lisible
+    if not read.has_issue and not read.findings.refusals:
+        return _report_alone(read, expected, now)
+    if read.report_sha is not None:  # rapport avec une issue illisible ou hors format
         read.checksums = _checksums(read.findings, expected, [(read.report_path.name, read.report_sha)])
     return ObservationPassStatus.REFUSED if read.findings.refusals else ObservationPassStatus.PROOF_ABSENT
+
+
+def _report_alone(read: _Pass, expected: _Expected, now: datetime) -> ObservationPassStatus:
+    """Rapport lisible et conforme, sans issue : « publication en cours » dans le délai, anomalie au-delà."""
+    age = now - read.started
+    publishing = -FUTURE_TOLERANCE <= age <= timedelta(seconds=PUBLICATION_GRACE_SECONDS)
+    checks = [] if read.report_sha is None else [(read.report_path.name, read.report_sha)]
+    if publishing and isinstance(expected, dict) and read.report_path.name not in expected:
+        return ObservationPassStatus.PUBLISHING  # aucune ligne ne l'attend encore : rien à confronter
+    read.checksums = _checksums(read.findings, expected, checks)
+    if read.findings.refusals:
+        return ObservationPassStatus.REFUSED
+    if publishing:
+        return ObservationPassStatus.PUBLISHING
+    read.findings.add(ObservationRefusal.ISSUE_MISSING)
+    return ObservationPassStatus.PROOF_ABSENT
 
 
 _PROOF: Final = {
@@ -409,7 +455,7 @@ class ObservationSeriesReader:
 
     @property
     def late_after_seconds(self) -> int:
-        return 2 * self.settings.period_minutes * 60 + MAX_PASS_SECONDS
+        return 2 * self.settings.period_minutes * 60 + OBSERVATION_PASS_BOUND_SECONDS
 
     def respond(self, meta: ResponseMeta) -> ObservationResponse:
         now = meta.generated_at
@@ -447,9 +493,12 @@ class ObservationSeriesReader:
             passes_found=len(stamps),
             passes_not_read=len(stamps) - len(shown),
             files_out_of_pattern=listing.out_of_pattern,
+            final_dir_entries=listing.entries,
+            archive_due=listing.entries >= ARCHIVE_ALERT_ENTRIES,
             freshness=freshness,
             silence_seconds=silence,
-            interrupted=latest_attempt is not None and latest_attempt.status is not ObservationPassStatus.OBSERVED,
+            interrupted=latest_attempt is not None
+            and latest_attempt.status not in {ObservationPassStatus.OBSERVED, ObservationPassStatus.PUBLISHING},
             latest_proven=latest_proven,
             latest_attempt=latest_attempt,
             history=history,
@@ -459,6 +508,8 @@ class ObservationSeriesReader:
             passes_found=view.passes_found,
             passes_read=len(history),
             files_out_of_pattern=view.files_out_of_pattern,
+            final_dir_entries=view.final_dir_entries,
+            archive_due=view.archive_due,
             freshness=freshness.value,
             interrupted=view.interrupted,
             statuses=sorted({p.status.value for p in history}),

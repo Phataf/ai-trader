@@ -473,6 +473,8 @@ class ObservationRefusal(StrEnum):
     ISSUE_NOT_FINISHED = "ISSUE_NOT_FINISHED"  # « interrompu » ou « refusé »
     ISSUE_TIMES_INCONSISTENT = "ISSUE_TIMES_INCONSISTENT"
     ISSUE_IN_FUTURE = "ISSUE_IN_FUTURE"
+    ISSUE_MISSING = "ISSUE_MISSING"  # rapport seul au-delà du délai de publication : anomalie, « issue absente »
+    ISSUE_INVALID = "ISSUE_INVALID"  # issue au JSON lisible mais hors format : jamais « preuve absente »
     EXIT_CODE_MISMATCH = "EXIT_CODE_MISMATCH"
     CHECKSUMS_UNREADABLE = "CHECKSUMS_UNREADABLE"
     CHECKSUMS_DUPLICATE_NAME = "CHECKSUMS_DUPLICATE_NAME"
@@ -537,7 +539,8 @@ class ObservationPassStatus(StrEnum):
     PROVEN_REFUSAL = "PROVEN_REFUSAL"  # rapport « refus » prouvé par une issue « terminé », code 1
     NOT_LAUNCHED = "NOT_LAUNCHED"  # issue « refusé » du lanceur, seule : rien n'a été lancé
     INTERRUPTED = "INTERRUPTED"  # issue « interrompu »
-    PROOF_ABSENT = "PROOF_ABSENT"  # rapport sans issue lisible
+    PUBLISHING = "PUBLISHING"  # rapport seul dans le délai de publication : « publication en cours », jamais prouvé
+    PROOF_ABSENT = "PROOF_ABSENT"  # rapport sans issue lisible, ou seul au-delà du délai de publication
     REFUSED = "REFUSED"  # refus du lecteur (format, nom, ordre, empreintes, montant…)
 
 
@@ -582,6 +585,8 @@ class ObservationSeriesView(ApiModel):
     passes_found: Annotated[int, Field(ge=0)]
     passes_not_read: Annotated[int, Field(ge=0)]
     files_out_of_pattern: Annotated[int, Field(ge=0)]
+    final_dir_entries: Annotated[int, Field(ge=0)]  # hors ``en-cours`` et ``archives``
+    archive_due: bool  # « archivage à prévoir » : entrées au moins égales au seuil d'alerte, bien avant la limite
     freshness: ObservationFreshness
     silence_seconds: Annotated[int, Field(ge=0)] | None  # âge de la dernière observation prouvée
     interrupted: bool  # dernière tentative non prouvée : la boucle s'est arrêtée, seul le propriétaire relance
@@ -614,6 +619,105 @@ class ObservationResponse(ApiModel):
     series: ObservationSeriesView | None = None
 
 
+# --- unités de compte (option O1 de l'étude multicomptes v2) : vue en lecture seule -----------------------------
+
+ACCOUNT_UNITS_NOTE: Final = (
+    "La qualification n'est pas exigée par le contrôle aujourd'hui ; elle est affichée, pas appliquée."
+)
+
+
+class UnitRole(StrEnum):
+    COMPARISON_A = "COMPARISON_A"  # approche A, déterministe (ADR 0030)
+    COMPARISON_B = "COMPARISON_B"  # approche B, hybride
+    COMPARISON_C = "COMPARISON_C"  # approche C, agent décisionnaire
+    ACCEPTANCE = "ACCEPTANCE"  # recette : ordres de recette seulement, jamais une statistique (ADR 0009)
+    RESEARCH = "RESEARCH"  # recherche libre (ADR 0031) : jamais dans une comparaison contrôlée
+    REAL = "REAL"  # ligne réelle générique : verrouillée, jamais additionnée à la démo
+
+
+class UnitObservation(StrEnum):
+    """État d'observation d'une unité, repris de ``/observation`` pour A ; non déployé pour les autres."""
+
+    OBSERVED = "OBSERVED"  # dernière observation prouvée, dans son délai
+    INTERRUPTED = "INTERRUPTED"  # dernière tentative non prouvée : seul le propriétaire relance
+    LATE = "LATE"  # aucune observation prouvée depuis deux périodes plus la borne d'un passage
+    NONE = "NONE"  # aucune observation prouvée : jamais un zéro
+    NOT_DEPLOYED = "NOT_DEPLOYED"  # aucun réglage d'observation pour cette unité
+    UNKNOWN = "UNKNOWN"  # lecture impossible ou état non reconnu : rien n'est démontré
+
+
+class QualificationCriterion(StrEnum):
+    Q1 = "Q1"  # identité et mode DÉMO vérifiés sur ce compte
+    Q2 = "Q2"  # au moins une observation prouvée
+    Q3 = "Q3"  # mode de marge lu : couverture
+    Q4 = "Q4"  # caractéristiques des symboles du mandat lues
+    Q5 = "Q5"  # décalage de l'horloge du serveur mesuré
+    Q6 = "Q6"  # gardien chargé et conforme
+    Q7 = "Q7"  # porte du lot 1 franchie
+
+
+class EvaluationState(StrEnum):
+    APPLIES = "APPLIES"  # le motif de verrouillage s'applique
+    NOT_EVALUATED = "NOT_EVALUATED"  # aucune source lisible : jamais « satisfait »
+
+
+class AccountUnitMandateState(StrEnum):
+    UNKNOWN = "UNKNOWN"  # aucune source lisible par l'API : jamais « actif »
+
+
+class RealLockMotive(StrEnum):
+    """Motifs de verrouillage d'un compte réel, dans l'ordre de la chaîne (ADR 0006 et 0026)."""
+
+    CODE_LOCK = "CODE_LOCK"  # verrou de code (constante du noyau)
+    REAL_CONFIG = "REAL_CONFIG"  # configuration réelle distincte
+    REAL_DOCUMENT = "REAL_DOCUMENT"  # document signé pour ce compte
+    ACCOUNT_PASSWORD = "ACCOUNT_PASSWORD"  # noqa: S105 - nom d'un motif, pas une valeur ; jamais lu ici
+    INSTANCE_MODE = "INSTANCE_MODE"  # mode de l'instance
+    REAL_MANDATE = "REAL_MANDATE"  # mandat réel et son délai
+    GLOBAL_LOSS_BUDGET = "GLOBAL_LOSS_BUDGET"  # budget global de perte
+    STATISTICAL_GATE = "STATISTICAL_GATE"  # certificat de la porte statistique (mandat offensif)
+
+
+class QualificationItemView(ApiModel):
+    criterion: QualificationCriterion
+    state: EvaluationState
+
+
+class LockMotiveView(ApiModel):
+    motive: RealLockMotive
+    state: EvaluationState
+
+
+class RealLockView(ApiModel):
+    """Verrou du compte réel : aucun motif n'est jamais évalué « satisfait », la ligne reste verrouillée."""
+
+    locked: Literal[True] = True
+    motives: tuple[LockMotiveView, ...]
+
+
+class AccountUnitView(ApiModel):
+    """Une unité : nom logique seulement, jamais un numéro, un serveur, un montant ni un chemin."""
+
+    account_ref: AccountRefText | None  # ``None`` pour la ligne réelle générique
+    role: UnitRole
+    in_performance_view: bool
+    observation: UnitObservation
+    qualification: tuple[QualificationItemView, ...]
+    mandate_state: AccountUnitMandateState
+    real_lock: RealLockView | None
+    budget_consumed: None = None  # aucune source : « non disponible » à l'écran, jamais zéro
+
+
+class AccountUnitsResponse(ApiModel):
+    """Unités de compte A, B, C, R, Labo et la ligne réelle : liste du code, changée seulement par une PR relue."""
+
+    meta: ResponseMeta
+    units: tuple[AccountUnitView, ...]
+    note: Literal[
+        "La qualification n'est pas exigée par le contrôle aujourd'hui ; elle est affichée, pas appliquée."
+    ] = ACCOUNT_UNITS_NOTE
+
+
 class ErrorResponse(ApiModel):
     """Réponse d'erreur : un code fixe, jamais le texte d'une exception."""
 
@@ -629,15 +733,20 @@ RESPONSE_MODELS: tuple[type[ApiModel], ...] = (
     RiskResponse,
     SimulationsResponse,
     ObservationResponse,
+    AccountUnitsResponse,
     ErrorResponse,
 )
 
 __all__ = [
     "ACCOUNT_A_LABEL",
+    "ACCOUNT_UNITS_NOTE",
     "AMOUNT_NOT_AVAILABLE",
     "HISTORICAL_LABEL",
     "RESPONSE_MODELS",
     "AccountSnapshotView",
+    "AccountUnitMandateState",
+    "AccountUnitView",
+    "AccountUnitsResponse",
     "AccountView",
     "AccountsResponse",
     "Availability",
@@ -649,10 +758,12 @@ __all__ = [
     "EnvironmentResponse",
     "EnvironmentView",
     "ErrorResponse",
+    "EvaluationState",
     "GlobalBudgetView",
     "IntegrityResponse",
     "KillSwitchView",
     "LimitUsageView",
+    "LockMotiveView",
     "MandateRiskView",
     "MandateView",
     "MandatesResponse",
@@ -667,8 +778,12 @@ __all__ = [
     "ObservationResponse",
     "ObservationResult",
     "ObservationSeriesView",
+    "QualificationCriterion",
+    "QualificationItemView",
     "QueueView",
     "QueuesView",
+    "RealLockMotive",
+    "RealLockView",
     "RefusedFileView",
     "ReportedStatus",
     "ResponseMeta",
@@ -684,4 +799,6 @@ __all__ = [
     "SimulationsResponse",
     "Source",
     "StrategyRefView",
+    "UnitObservation",
+    "UnitRole",
 ]
