@@ -94,4 +94,5 @@ résiste n'arrête pas les autres. Une entrée échue bloque les nouvelles entr�
 
 La migration 0018 ne s'applique à une base persistante qu'avec l'accord du propriétaire, et seulement si
 `tia.order_commands` et `tia.management_commands` sont vides. Des commandes plus anciennes n'ont aucune ligne au journal :
-elles se liraient toutes « jamais remises », même celles qui sont parties. S'il en existe, elles se réconcilient d'abord.
+elles se liraient toutes « jamais remises », même celles qui sont parties. S'il en existe, la migration ne s'applique
+pas : une reprise de leur historique doit d'abord être écrite et approuvée.
