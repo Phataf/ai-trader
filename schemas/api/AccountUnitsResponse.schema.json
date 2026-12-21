@@ -1,0 +1,289 @@
+{
+  "$defs": {
+    "AccountUnitMandateState": {
+      "enum": [
+        "UNKNOWN"
+      ],
+      "title": "AccountUnitMandateState",
+      "type": "string"
+    },
+    "AccountUnitView": {
+      "additionalProperties": false,
+      "description": "Une unité : nom logique seulement, jamais un numéro, un serveur, un montant ni un chemin.",
+      "properties": {
+        "account_ref": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^xm-demo-[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Account Ref"
+        },
+        "budget_consumed": {
+          "default": null,
+          "title": "Budget Consumed",
+          "type": "null"
+        },
+        "in_performance_view": {
+          "title": "In Performance View",
+          "type": "boolean"
+        },
+        "mandate_state": {
+          "$ref": "#/$defs/AccountUnitMandateState"
+        },
+        "observation": {
+          "$ref": "#/$defs/UnitObservation"
+        },
+        "qualification": {
+          "items": {
+            "$ref": "#/$defs/QualificationItemView"
+          },
+          "title": "Qualification",
+          "type": "array"
+        },
+        "real_lock": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RealLockView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "role": {
+          "$ref": "#/$defs/UnitRole"
+        }
+      },
+      "required": [
+        "account_ref",
+        "role",
+        "in_performance_view",
+        "observation",
+        "qualification",
+        "mandate_state",
+        "real_lock",
+        "budget_consumed"
+      ],
+      "title": "AccountUnitView",
+      "type": "object"
+    },
+    "Availability": {
+      "description": "État d'une donnée, distinct de l'état de l'objet qu'elle décrit.",
+      "enum": [
+        "AVAILABLE",
+        "STALE",
+        "UNKNOWN",
+        "UNAVAILABLE",
+        "NOT_DEPLOYED"
+      ],
+      "title": "Availability",
+      "type": "string"
+    },
+    "EnvironmentKind": {
+      "description": "Type d'environnement d'une base (ADR 0034 §3), inscrit par la migration ``0003`` et jamais modifiable.",
+      "enum": [
+        "OPERATIONAL",
+        "SIMULATION"
+      ],
+      "title": "EnvironmentKind",
+      "type": "string"
+    },
+    "EvaluationState": {
+      "enum": [
+        "APPLIES",
+        "NOT_EVALUATED"
+      ],
+      "title": "EvaluationState",
+      "type": "string"
+    },
+    "LockMotiveView": {
+      "additionalProperties": false,
+      "properties": {
+        "motive": {
+          "$ref": "#/$defs/RealLockMotive"
+        },
+        "state": {
+          "$ref": "#/$defs/EvaluationState"
+        }
+      },
+      "required": [
+        "motive",
+        "state"
+      ],
+      "title": "LockMotiveView",
+      "type": "object"
+    },
+    "QualificationCriterion": {
+      "enum": [
+        "Q1",
+        "Q2",
+        "Q3",
+        "Q4",
+        "Q5",
+        "Q6",
+        "Q7"
+      ],
+      "title": "QualificationCriterion",
+      "type": "string"
+    },
+    "QualificationItemView": {
+      "additionalProperties": false,
+      "properties": {
+        "criterion": {
+          "$ref": "#/$defs/QualificationCriterion"
+        },
+        "state": {
+          "$ref": "#/$defs/EvaluationState"
+        }
+      },
+      "required": [
+        "criterion",
+        "state"
+      ],
+      "title": "QualificationItemView",
+      "type": "object"
+    },
+    "RealLockMotive": {
+      "description": "Motifs de verrouillage d'un compte réel, dans l'ordre de la chaîne (ADR 0006 et 0026).",
+      "enum": [
+        "CODE_LOCK",
+        "REAL_CONFIG",
+        "REAL_DOCUMENT",
+        "ACCOUNT_PASSWORD",
+        "INSTANCE_MODE",
+        "REAL_MANDATE",
+        "GLOBAL_LOSS_BUDGET",
+        "STATISTICAL_GATE"
+      ],
+      "title": "RealLockMotive",
+      "type": "string"
+    },
+    "RealLockView": {
+      "additionalProperties": false,
+      "description": "Verrou du compte réel : aucun motif n'est jamais évalué « satisfait », la ligne reste verrouillée.",
+      "properties": {
+        "locked": {
+          "const": true,
+          "default": true,
+          "title": "Locked",
+          "type": "boolean"
+        },
+        "motives": {
+          "items": {
+            "$ref": "#/$defs/LockMotiveView"
+          },
+          "title": "Motives",
+          "type": "array"
+        }
+      },
+      "required": [
+        "locked",
+        "motives"
+      ],
+      "title": "RealLockView",
+      "type": "object"
+    },
+    "ResponseMeta": {
+      "additionalProperties": false,
+      "properties": {
+        "api_version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Api Version",
+          "type": "string"
+        },
+        "database": {
+          "$ref": "#/$defs/Availability"
+        },
+        "environment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnvironmentKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "read_only": {
+          "const": true,
+          "default": true,
+          "title": "Read Only",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "api_version",
+        "generated_at",
+        "database",
+        "environment",
+        "read_only"
+      ],
+      "title": "ResponseMeta",
+      "type": "object"
+    },
+    "UnitObservation": {
+      "description": "État d'observation d'une unité, repris de ``/observation`` pour A ; non déployé pour les autres.",
+      "enum": [
+        "OBSERVED",
+        "INTERRUPTED",
+        "LATE",
+        "NONE",
+        "NOT_DEPLOYED",
+        "UNKNOWN"
+      ],
+      "title": "UnitObservation",
+      "type": "string"
+    },
+    "UnitRole": {
+      "enum": [
+        "COMPARISON_A",
+        "COMPARISON_B",
+        "COMPARISON_C",
+        "ACCEPTANCE",
+        "RESEARCH",
+        "REAL"
+      ],
+      "title": "UnitRole",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Unités de compte A, B, C, R, Labo et la ligne réelle : liste du code, changée seulement par une PR relue.",
+  "properties": {
+    "meta": {
+      "$ref": "#/$defs/ResponseMeta"
+    },
+    "note": {
+      "const": "La qualification n'est pas exigée par le contrôle aujourd'hui ; elle est affichée, pas appliquée.",
+      "default": "La qualification n'est pas exigée par le contrôle aujourd'hui ; elle est affichée, pas appliquée.",
+      "title": "Note",
+      "type": "string"
+    },
+    "units": {
+      "items": {
+        "$ref": "#/$defs/AccountUnitView"
+      },
+      "title": "Units",
+      "type": "array"
+    }
+  },
+  "required": [
+    "meta",
+    "units",
+    "note"
+  ],
+  "title": "AccountUnitsResponse",
+  "type": "object"
+}

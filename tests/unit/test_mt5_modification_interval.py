@@ -101,12 +101,18 @@ class Ledger:
         return BrokerTradeResult(retcode=int(TradeRetcode.DONE), order_ticket=1)
 
 
+def entry_doubts_never_read(account_ref: str) -> tuple[str, ...]:
+    """Un déplacement de stop ne lit jamais le contrôle d'entrée (``Dispatcher._hindrance``). ``pytest.fail`` ne
+    dérive pas d'``Exception`` : il traverse le ``except Exception`` du répartiteur et fait échouer le test."""
+    pytest.fail(f"contrôle d'entrée lu pour un déplacement de stop ({account_ref})")
+
+
 def gateway(ledger: Ledger, modifications: Modifications | None = None) -> Dispatcher:
     return Dispatcher(
         journal=ledger,
         verify=lambda command: (),
         prepare=ledger.prepare,
-        entry_doubts=lambda account_ref: (),
+        entry_doubts=entry_doubts_never_read,
         stop_move_unknown=lambda position_ticket: False,
         stop_state=lambda account_ref: KillSwitchState(level=KillSwitchLevel.NONE, since=NOW),
         clock=ledger.clock,
