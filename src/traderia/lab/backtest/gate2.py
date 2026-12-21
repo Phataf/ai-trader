@@ -18,7 +18,8 @@ Limite : le rapport ne voit pas les barres. Le moteur prend le spread de chaque 
 l'instrument ; un jeu sans spread mesuré ne prouve donc pas G2, et le texte le rappelle toujours.
 
 Précondition de profondeur (``gate2_region``), plus stricte que les critères et sans rien en relâcher : la région lue
-est le bloc contigu d'avant la période déjà vue par le cadrage, d'au moins 520 jours de trading.
+est le bloc contigu d'avant la période déjà vue par le cadrage, d'au moins 520 jours de trading, comptés du lundi au
+vendredi (``gate2_depth``).
 """
 
 from __future__ import annotations
@@ -51,7 +52,8 @@ GATE2_EXPOSED_FROM: Final = datetime(2025, 1, 1, tzinfo=UTC)
 ``research/declarations/cadrage-ftmo.yaml`` (prix du 2025-01-01 au 2026-05-17, coûts jusqu'au 2026-05-25). Ne change que
 par décision du propriétaire, jamais par un paramètre ; un test la relie à cette déclaration."""
 GATE2_MIN_DEPTH_TRADING_DAYS: Final = 520
-"""Profondeur minimale du bloc d'avant ``GATE2_EXPOSED_FROM`` : deux ans, comptés en jours de trading."""
+"""Profondeur minimale du bloc d'avant ``GATE2_EXPOSED_FROM`` : deux ans, comptés par ``gate2_depth``."""
+_SATURDAY: Final = 5  # ``date.weekday()``
 
 Gate2Code = Literal["G1_NET_AFTER_COSTS", "G2_SPREAD_STRESS", "G3_SUBPERIODS", "G4_MIN_TRADES", "G5_DATA_SOURCE"]
 
@@ -114,13 +116,20 @@ class Gate2Report:
         return "\n".join(lines)
 
 
+def gate2_depth(calendar: TradingCalendar, start: datetime, end: datetime) -> int:
+    """Profondeur de ``[start, end)`` : jours entiers du calendrier, du lundi au vendredi en UTC. Le marché ouvre le
+    dimanche soir en UTC, et ces quelques heures appartiennent à la séance du lundi : compter le dimanche ferait de 520
+    jours environ vingt mois, pas deux ans. Seul ce décompte écarte le dimanche ; les tiers gardent le calendrier."""
+    return sum(day.weekday() < _SATURDAY for day in calendar.within(start, end))
+
+
 def gate2_region(calendar: TradingCalendar) -> tuple[datetime, datetime]:
     """Région lue par la porte 2 : du premier jour de trading du jeu jusqu'à ``GATE2_EXPOSED_FROM`` (ou jusqu'au minuit
     qui suit son dernier jour, s'il finit avant). Le bloc d'après la période déjà vue n'est jamais ajouté : la région
-    est contiguë. Moins de ``GATE2_MIN_DEPTH_TRADING_DAYS`` jours de trading entiers : refus."""
+    est contiguë. Moins de ``GATE2_MIN_DEPTH_TRADING_DAYS`` jours de trading (``gate2_depth``) : refus."""
     start = day_start(calendar.days[0])
     end = min(GATE2_EXPOSED_FROM, day_end(calendar.days[-1]))
-    count = len(calendar.within(start, end)) if start < end else 0
+    count = gate2_depth(calendar, start, end) if start < end else 0
     if count < GATE2_MIN_DEPTH_TRADING_DAYS:
         raise Gate2Error(
             f"profondeur insuffisante pour la porte 2 : {count} jours de trading avant "

@@ -41,6 +41,10 @@ préenregistrés de REFERENCE § 16, et rien n'est relâché.
 - **Profondeur** : au moins 520 jours de trading (`GATE2_MIN_DEPTH_TRADING_DAYS`, deux ans). En dessous, refus :
   « profondeur insuffisante pour la porte 2 : N jours de trading avant 2025-01-01, 520 au moins ». Un jeu trop court
   n'est jamais présenté comme complet.
+- **Décompte** : `gate2_depth` compte les jours entiers du calendrier qui tombent du lundi au vendredi en UTC. Le
+  marché ouvre le dimanche soir en UTC et ces heures appartiennent à la séance du lundi : les compter pour un jour
+  donnerait 520 « jours » en vingt mois environ, pas deux ans. Mesure sur un jeu `SIMULATED` : 866 dates, dont 144
+  dimanches de trois heures, donc 722 jours. Le seuil de 520, les bornes de la région et les tiers ne changent pas.
 - **Source de la date** : la période déjà vue est déclarée pour EURUSD dans `research/declarations/cadrage-ftmo.yaml`
   (prix du 2025-01-01 au 2026-05-17, coûts jusqu'au 2026-05-25) ; un test relie la constante à cette déclaration.
   Elle ne change que par décision du propriétaire ; aucun paramètre ne la déplace.
