@@ -30,6 +30,7 @@ from uuid import UUID
 from traderia.control.absence import GoneProof
 from traderia.control.exits import ExitDuty, HeldExit, IssuedExit
 from traderia.core.contracts.enums import ManagementReason
+from traderia.core.ids import uuid7
 
 
 class ExitBookError(ValueError):
@@ -47,6 +48,8 @@ class ExitOpened:
     position_ticket: int
     reason: ManagementReason
     at: datetime
+    # Fixé à la création : une reprise réécrit le même événement. Hors de l'égalité, qui compare le contenu.
+    event_id: UUID = field(default_factory=uuid7, compare=False)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -55,6 +58,7 @@ class ReasonAdded:
     position_ticket: int
     reason: ManagementReason
     at: datetime
+    event_id: UUID = field(default_factory=uuid7, compare=False)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -64,6 +68,7 @@ class CommandIssued:
     command_id: UUID
     expires_at: datetime
     at: datetime
+    event_id: UUID = field(default_factory=uuid7, compare=False)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -74,6 +79,7 @@ class ExitDone:
     first_reading_id: UUID
     second_reading_id: UUID
     at: datetime
+    event_id: UUID = field(default_factory=uuid7, compare=False)
 
 
 type ExitEvent = ExitOpened | ReasonAdded | CommandIssued | ExitDone
@@ -85,8 +91,13 @@ class ExitDutyStore(Protocol):
     Chaque ajout reçoit un numéro, à partir de 1, strictement croissant dans l'ordre où les ajouts deviennent lisibles :
     ``read_after(n)`` rend exactement ce qui suit ``n``. **Contrainte pour une base (lot S4)** : un compteur
     auto-incrémenté ne suffit pas, car deux transactions peuvent valider hors de l'ordre de leurs numéros, et une
-    relecture « après n » manquerait un numéro validé plus tard ; les ajouts se sérialisent (verrou court sur
-    l'insertion)."""
+    relecture « après n » manquerait un numéro validé plus tard ; les ajouts se sérialisent sous le verrou de la tête.
+
+    **Écriture idempotente** : un ajout se reconnaît à son ``event_id``. Réécrire le même événement rend son numéro sans
+    rien ajouter : une écriture à issue inconnue se reprend telle quelle, sans jamais créer un second événement. Le même
+    ``event_id`` avec un autre contenu est refusé (``ExitStoreError``). **Intégralité** : une relecture qui trouve le
+    journal entamé (queue tronquée, trou, compte d'une ligne différent de son événement, événement illisible) lève
+    ``ExitStoreError`` ; elle ne rend jamais une partie du journal pour le tout."""
 
     def append(self, event: ExitEvent) -> int: ...
 
@@ -104,6 +115,11 @@ class MemoryExitDutyStore:
 
     def append(self, event: ExitEvent) -> int:
         with self._lock:
+            for number, written in enumerate(self._events, start=1):
+                if written.event_id == event.event_id:
+                    if written != event:
+                        raise ExitStoreError("identifiant d'événement déjà écrit avec un autre contenu")
+                    return number
             self._events.append(event)
             return len(self._events)
 
@@ -145,6 +161,8 @@ class ExitBook:
         self._exits: list[_Exit] = []  # dans l'ordre d'ouverture
         self._open: dict[_Key, _Exit] = {}
         self._last_read = 0
+        self._unconfirmed: list[ExitEvent] = []  # écrits peut-être : repris tels quels, jamais refaits
+        self._state = threading.Lock()  # état en mémoire seulement, jamais pendant une entrée-sortie
 
     @classmethod
     def load(cls, store: ExitDutyStore) -> ExitBook:
@@ -159,15 +177,44 @@ class ExitBook:
         return self._last_read
 
     def read_journal(self) -> None:
-        """Rattrapage : relit tout, puis les queues écrites entre-temps, jusqu'à une queue vide."""
+        """Rattrapage : relit tout, puis les queues écrites entre-temps, jusqu'à une queue vide. Les numéros se suivent
+        sans trou ni doublon depuis 1 : sinon ``ExitBookError``, et rien n'est relu pour le tout."""
         while tail := self._store.read_after(self._last_read):
             for number, event in tail:
+                if number != self._last_read + 1:
+                    raise ExitBookError("numéros du journal discontinus : trou ou doublon")
                 self._apply(event, replay=True)
                 self._last_read = number
 
+    def unconfirmed(self, account_ref: str) -> tuple[ExitEvent, ...]:
+        """Événements du compte dont l'écriture a levé : peut-être écrits, pas encore appliqués au carnet."""
+        with self._state:
+            return tuple(e for e in self._unconfirmed if e.account_ref == account_ref)
+
+    def adopt(self, event: ExitEvent) -> None:
+        """Reprend un événement écrit avant la relecture dont l'issue est inconnue."""
+        with self._state:
+            self._unconfirmed.append(event)
+
+    def confirm_next(self, account_ref: str) -> ExitEvent | None:
+        """Réécrit **tel quel** le plus ancien événement non confirmé du compte (même ``event_id`` : le journal rend son
+        numéro s'il était déjà écrit), puis l'applique s'il n'a pas déjà été relu. ``None`` s'il n'en reste aucun ;
+        ``ExitStoreError`` remonte, et l'événement reste à reprendre."""
+        pending = self.unconfirmed(account_ref)
+        if not pending:
+            return None
+        event = pending[0]
+        number = self._store.append(event)
+        with self._state:
+            self._unconfirmed.remove(event)
+            if number > self._last_read:
+                self._apply(event, replay=True)
+        return event
+
     def merge(self, event: ExitEvent) -> None:
         """Applique, sans l'écrire, un ajout déjà écrit au journal mais pas relu (bascule de S2)."""
-        self._apply(event, replay=True)
+        with self._state:
+            self._apply(event, replay=True)
 
     def decide(self, account_ref: str, position_ticket: int, reason: ManagementReason, *, now: datetime) -> ExitDuty:
         """Ouvre la sortie de la position, ou y ajoute la raison ; la même raison deux fois n'écrit rien."""
@@ -207,13 +254,17 @@ class ExitBook:
         )
 
     def open_duties(self, account_ref: str | None = None) -> tuple[ExitDuty, ...]:
-        return tuple(
-            e.duty() for e in self._exits if e.done_at is None and (account_ref is None or e.account_ref == account_ref)
-        )
+        with self._state:
+            return tuple(
+                e.duty()
+                for e in self._exits
+                if e.done_at is None and (account_ref is None or e.account_ref == account_ref)
+            )
 
     def held(self) -> tuple[HeldExit, ...]:
         """Sorties ouvertes et terminées, pour ``exits_due``."""
-        return tuple(e.held() for e in self._exits)
+        with self._state:
+            return tuple(e.held() for e in self._exits)
 
     def reasons(self, account_ref: str, position_ticket: int) -> tuple[ManagementReason, ...]:
         current = self._open.get((account_ref, position_ticket))
@@ -222,10 +273,19 @@ class ExitBook:
         return tuple(current.reasons)
 
     def _record(self, event: ExitEvent) -> _Exit:
-        """Vérifie, écrit au journal, puis change le carnet : une écriture qui échoue ne change rien."""
-        self._check(event, replay=False)
-        self._store.append(event)
-        return self._apply(event, replay=False)
+        """Vérifie, écrit au journal, puis change le carnet : une écriture qui échoue ne change rien. Son issue est
+        pourtant inconnue (l'écriture a pu aboutir) : l'événement est gardé pour être repris tel quel
+        (``confirm_next``), jamais refait sous un autre identifiant."""
+        with self._state:
+            self._check(event, replay=False)
+        try:
+            self._store.append(event)
+        except ExitStoreError:
+            with self._state:
+                self._unconfirmed.append(event)
+            raise
+        with self._state:
+            return self._apply(event, replay=False)
 
     def _check(self, event: ExitEvent, *, replay: bool) -> None:
         """À la relecture, une ouverture sur une sortie ouverte et une raison en double se fusionnent ; en écriture,
