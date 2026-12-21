@@ -4,18 +4,18 @@ Version 1, 2026-12-21. **Texte à approuver, aucun code écrit.** Code lu : `mai
 
 ## 1. En bref
 
-- Le rapport de la lecture unique d'`EURUSD#` donnera les **caractéristiques du symbole**. Un convertisseur du laboratoire
-  les lira sans fabriquer de `SymbolSpec`.
+- Le rapport de la lecture unique d'`EURUSD#` donnera les **caractéristiques du symbole**. Un convertisseur du
+  laboratoire les lira sans fabriquer de `SymbolSpec`.
 - Il manquera encore **quatre valeurs** : taux de marge, commission, plancher de spread, minute du passage des swaps.
-- Tant qu'une seule manque, **aucun backtest `XM_DEMO` ne tourne** : `check_parameters_for_origin` le refuse. Ce texte ne
-  relâche pas cette règle.
+- Tant qu'une seule manque, **aucun backtest `XM_DEMO` ne tourne** : `check_parameters_for_origin` le refuse. Ce texte
+  ne relâche pas cette règle.
 - Un calcul ou un relevé à l'œil **n'est pas une mesure du code**. Aucune voie du § 4 n'est admise par défaut : le
   propriétaire choisit.
 
 ## 2. Le convertisseur
 
-Entrée : le rapport de lecture, son empreinte SHA-256, les quatre valeurs du § 4 et les hypothèses d'exécution déclarées.
-Sortie : des `InstrumentParameters`, comme avec `from_symbol_spec`.
+Entrée : le rapport de lecture, son empreinte SHA-256, les quatre valeurs du § 4 et les hypothèses d'exécution
+déclarées. Sortie : des `InstrumentParameters`, comme avec `from_symbol_spec`.
 
 | Cas | Règle |
 | --- | --- |
@@ -39,8 +39,8 @@ La référence de chaque valeur cite le symbole, le compte (`xm-demo-a`), l'heur
 - **Proposée** : « caractéristique du symbole rendue par `symbol_info` sur un compte de démo XM, lue par le code, et
   conservée soit dans une `SymbolSpec` `XM_DEMO`, soit dans un rapport de lecture `XM_DEMO` cité par son empreinte ».
 
-Ce qui n'entre **pas** dans cette définition : une valeur calculée, relevée à l'œil, recopiée d'une page web, ou lue sur un
-autre symbole ou un autre compte.
+Ce qui n'entre **pas** dans cette définition : une valeur calculée, relevée à l'œil, recopiée d'une page web, ou lue sur
+un autre symbole ou un autre compte.
 
 `XM_MEASURED_COSTS` garde son sens : un coût mesuré sur le compte de démo.
 
@@ -104,9 +104,9 @@ spread de la barre, et ne fonde ni un plancher ni une statistique de coût ».
 | B. Horloge du serveur lue par le gardien (`TimeTradeServer()` et `TimeGMT()`) | Le début de la journée du serveur | Que le swap est bien débité à cet instant | **Oui pour l'horloge**, hypothèse pour le swap |
 | C. Base horaire prouvée sur les barres importées (New York + 7 h) | L'heure portée par les barres, sur toute la période | L'instant du débit | **Non, une déduction** |
 
-**Aucune voie ne suffit seule** : le moteur prend une minute fixe. Avec un jour du serveur mesuré, il refuse toute fenêtre
-qui contient un changement d'heure, donc toute fenêtre de deux ans. La version `1.4.0` du moteur, conçue mais pas codée,
-lève ce refus (`swaps-jour-serveur-conception.md`).
+**Aucune voie ne suffit seule** : le moteur prend une minute fixe. Avec un jour du serveur mesuré, il refuse toute
+fenêtre qui contient un changement d'heure, donc toute fenêtre de deux ans. La version `1.4.0` du moteur, conçue mais pas
+codée, lève ce refus.
 
 ## 5. Question à poser au propriétaire
 
@@ -123,8 +123,8 @@ Je recommande la première réponse : elle ne change aucune règle, et la collec
 
 ## 6. Limites, quelle que soit la réponse
 
-- Swaps, valeur du tick, marge et commission relevés fin 2026 seraient appliqués à des barres de 2022 à 2024. Le résultat
-  devra le dire.
+- Swaps, valeur du tick, marge et commission relevés fin 2026 seraient appliqués à des barres de 2022 à 2024. Le
+  résultat devra le dire.
 - Glissement et liquidité restent des hypothèses déclarées tant qu'aucune campagne d'ordres ne les mesure : le résultat
   reste exploratoire (`UNVERIFIED`).
 - Les coûts mesurés ne portent aujourd'hui ni compte ni symbole (`MeasuredXmCosts`). Ils devront porter les deux, et le
@@ -132,8 +132,8 @@ Je recommande la première réponse : elle ne change aucune règle, et la collec
 
 ## 7. Contenu prévu de la PR
 
-1. Tests en échec d'abord : chaque refus du § 2, coûts d'un autre compte ou d'un autre symbole, nom du serveur absent des
-   références, concordance des deux déclarations.
+1. Tests en échec d'abord : chaque refus du § 2, coûts d'un autre compte ou d'un autre symbole, nom du serveur absent
+   des références, concordance des deux déclarations.
 2. Le convertisseur, le compte et le symbole dans les coûts mesurés, la référence corrigée de `from_symbol_spec`.
 3. `docs/lab/backtest.md` : nouvelle définition de `XM_SYMBOL_SPEC` et règle sur la colonne `spread`.
 4. `research/declarations/xm-demo-eurusd.yaml`, après la lecture.
