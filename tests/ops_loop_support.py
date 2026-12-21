@@ -49,13 +49,21 @@ PID_ATTEMPTS = 5
 
 
 def fake_cim_instance(rows: str, parameters: str = "$ClassName, $Filter") -> str:
-    """Définit ``Get-CimInstance`` sur ``rows`` (expression PowerShell)."""
-    return f"function Get-CimInstance {{ param({parameters}) return @({rows}) }}"
+    """Définit ``Get-CimInstance`` sur ``rows`` (expression PowerShell), avec la garde contre le PID du banc."""
+    return (
+        f"function Get-CimInstance {{ param({parameters}) $lignes = @({rows}); "
+        "if (@($lignes | ForEach-Object { [int]$_.ProcessId }) -contains $PID) "
+        f"{{ [Console]::Out.WriteLine('{PID_TAKEN_MARK}'); exit {PID_TAKEN_EXIT} }}; return $lignes }}"
+    )
 
 
 def with_a_free_pid(run: Callable[[], subprocess.CompletedProcess[str]]) -> subprocess.CompletedProcess[str]:
-    """Lance le banc."""
-    return run()
+    """Lance le banc ; le relance, nouveau processus, seulement si son PowerShell a reçu un PID de la table."""
+    for _ in range(PID_ATTEMPTS):
+        done = run()
+        if done.returncode != PID_TAKEN_EXIT or PID_TAKEN_MARK not in done.stdout:
+            return done
+    pytest.fail(f"{PID_TAKEN_MARK} : {PID_ATTEMPTS} processus PowerShell de suite ont reçu un PID de la table fictive")
 
 
 def make_junction(link: Path, target: Path) -> None:
