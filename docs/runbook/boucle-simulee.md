@@ -54,6 +54,29 @@ Code : `traderia.control_service.mandate_exits`. Aucune règle nouvelle : le man
 - L'heure de 18:00 UTC est une hypothèse (`H-XM-SESSION-FRI-CUTOFF`).
 - Une position sans stop, un budget de perte épuisé ou un ordre en attente échu ne sont pas traités ici.
 
+## Ouverture du registre d'un compte neuf
+
+Code : `traderia.control_service.register_opening`. Elle se fait au démarrage, avant le premier passage, et n'écrit
+qu'une fois : le capital d'ouverture, pris dans le mandat signé, et le premier état. Au démarrage suivant, elle retrouve
+le registre et ne change rien, même si le mandat a expiré. Un refus empêche le démarrage : `register_opening.refused`
+porte un code.
+
+| `code` | Sens | Que faire |
+| --- | --- | --- |
+| `MANDATE_MISSING` | aucun mandat signé ne cite ce compte, ou plusieurs | vérifier le compte déclaré ; sinon, faire signer un mandat |
+| `MANDATE_EXPIRED` | compte neuf, mandat déjà expiré | faire signer un mandat pour cette session |
+| `OTHER_MANDATE` | ce compte a déjà un registre sous un autre mandat | nouvelle session, avec un nouveau compte simulé et son mandat |
+| `CAPITAL_DIFFERS` | registre ouvert avec un autre capital que celui du mandat | nouvelle session ; ne pas modifier le registre |
+| `ACCOUNT_NOT_NEW` | le compte a déjà vécu et n'a pas de registre | nouvelle session, avec un nouveau compte simulé ; ne jamais réparer le registre à la main |
+| `REGISTER_DAMAGED` | le registre ne commence pas par son ouverture | garder la base et le journal, prévenir la coordination |
+| `READ_FAILED` | une lecture manque, ou celle du compte est trop vieille ou étrangère | lire l'événement précédent, corriger, relancer |
+| `CYCLE_REFUSED` | le premier cycle du mandat n'a pas commencé, est fini, ou a une clause que rien n'applique | lire `cause` ; attendre le début du cycle, ou faire signer un autre mandat |
+| `CONFLICT` | un autre écrivain est passé deux fois devant | vérifier qu'un seul service tourne, puis relancer |
+| `WRITE_FAILED` | écrit ou non, on ne le sait pas | relancer : l'ouverture relit avant d'écrire |
+
+Deux démarrages au même instant sur le même compte, sous deux mandats différents, ne sont pas exclus par la base :
+une session, un compte.
+
 ## Limites
 
 - **Sans prix à jour, une fermeture due ne part pas.** Le courtier factice l'exécuterait au dernier prix connu, donc à
