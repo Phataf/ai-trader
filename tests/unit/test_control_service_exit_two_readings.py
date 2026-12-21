@@ -29,6 +29,7 @@ def snap(
     *present: int, wall: float = 1, mono: float | None = None, reading_id: UUID | None = None
 ) -> PositionsSnapshot:
     return PositionsSnapshot(
+        account_ref=A,
         reading_id=reading_id or uuid4(),
         at=NOW + timedelta(seconds=wall),
         monotonic=500 + (wall if mono is None else mono),

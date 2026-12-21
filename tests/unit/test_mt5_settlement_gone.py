@@ -14,6 +14,7 @@ import pytest
 
 from tests.dispatch_support import moving_stop
 from tests.factories import NOW
+from tests.mt5_support import ACCOUNT_REF
 from tests.unit.test_mt5_settlement import opened, position
 from traderia.control.absence import GoneProof, PositionsSnapshot
 from traderia.core.contracts.enums import CommandStatus
@@ -23,9 +24,13 @@ pytestmark = pytest.mark.unit
 
 
 def proof(ticket: int, *, wall: float = 10) -> GoneProof:
-    first = PositionsSnapshot(reading_id=uuid4(), at=NOW, monotonic=100.0, tickets=frozenset())
+    first = PositionsSnapshot(account_ref=ACCOUNT_REF, reading_id=uuid4(), at=NOW, monotonic=100.0, tickets=frozenset())
     second = PositionsSnapshot(
-        reading_id=uuid4(), at=NOW + timedelta(seconds=wall), monotonic=100.0 + wall, tickets=frozenset()
+        account_ref=ACCOUNT_REF,
+        reading_id=uuid4(),
+        at=NOW + timedelta(seconds=wall),
+        monotonic=100.0 + wall,
+        tickets=frozenset(),
     )
     return GoneProof(position_ticket=ticket, first=first, second=second)
 

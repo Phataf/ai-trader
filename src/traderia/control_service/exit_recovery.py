@@ -19,10 +19,23 @@ entre-temps), sans verrou pendant les entrées-sorties ; la bascule, sous un ver
 les ajouts gardés dont le numéro dépasse le dernier relu et ignore les autres, déjà relus. ``exit_decided`` n'attend
 donc jamais une relecture. Une écriture qui échoue ne retient pas la sortie : journal critique.
 
+**Verrou par compte** (S5). Les lectures des positions, les décisions de sortie et ``exits_due`` d'un même compte se
+font sous le verrou de ce compte : une passe d'entrée ne lit jamais le carnet pendant qu'une fin de sortie du compte
+s'écrit, et deux lectures du même compte n'écrivent qu'une fin. Un compte n'attend jamais un autre. Ce verrou ordonne le
+travail d'un compte ; il ne borne aucune durée : si le fil qui le tient est suspendu, ce compte attend.
+
+**Identité du compte.** Une photographie d'un autre compte que celui annoncé est refusée (journal critique, rien ne
+change, elle ne compte pas pour une preuve d'absence) ; une sortie décidée pour un compte non attendu n'est pas écrite
+(journal critique ; la sortie part quand même).
+
+**Écriture à issue inconnue.** Une écriture qui lève a pu aboutir. L'événement est gardé et repris **tel quel**, avec
+son ``event_id``, au prochain passage du compte : le journal rend alors son numéro sans rien ajouter, et aucun second
+événement n'est créé. Tant qu'une ouverture n'est pas confirmée, ``exits_due`` rend ``None`` pour ce compte (aucune
+entrée jugée) ; tant qu'une fin ne l'est pas, la sortie reste due.
+
 **Limites.** L'alerte au propriétaire n'est ici qu'un journal critique : ``control_service`` n'importe pas
-``traderia.notify``, et le relais se branche avec l'émission des sorties. Après la bascule, le carnet s'utilise depuis
-le fil du service ; seule la fusion d'un ajout précoce tardif se fait sous le verrou. Rien ne branche ce module sur un
-adaptateur réel avant le journal PostgreSQL (lot S4, après D11 et un accord distinct du propriétaire).
+``traderia.notify``, et le relais se branche avec l'émission des sorties. Rien ne branche ce module sur un adaptateur
+réel avant l'accord sur la passerelle.
 """
 
 from __future__ import annotations
@@ -32,7 +45,15 @@ from datetime import datetime
 from enum import StrEnum
 
 from traderia.control.absence import AbsenceWatch, PositionsSnapshot
-from traderia.control.exit_book import ExitBook, ExitBookError, ExitDutyStore, ExitEvent, ExitOpened, ExitStoreError
+from traderia.control.exit_book import (
+    ExitBook,
+    ExitBookError,
+    ExitDone,
+    ExitDutyStore,
+    ExitEvent,
+    ExitOpened,
+    ExitStoreError,
+)
 from traderia.control.exits import exits_due
 from traderia.control.risk.assemble import ExitsDue
 from traderia.core.contracts.enums import ManagementReason
@@ -56,7 +77,9 @@ class ExitRecovery:
         self._book: ExitBook | None = None
         self._open: set[str] = set()
         self._lock = threading.Lock()  # bascule et ajouts précoces seulement, jamais pendant une entrée-sortie
+        self._accounts_locks = {account: threading.RLock() for account in accounts}  # un verrou par compte
         self._early: list[tuple[int, ExitEvent]] = []
+        self._early_unconfirmed: list[ExitEvent] = []  # ajouts précoces à issue inconnue, repris tels quels
         self._switched_after = 0  # dernier numéro relu au moment de la bascule
         self._absence = AbsenceWatch()  # première lecture sans la position, en attente de la seconde
 
@@ -90,6 +113,9 @@ class ExitRecovery:
                 if number > last:
                     book.merge(event)
             self._early.clear()
+            for event in self._early_unconfirmed:
+                book.adopt(event)
+            self._early_unconfirmed.clear()
             self._switched_after = last
             self._book = book
         _log.info("exit_journal_rebuilt", open_exits=len(book.open_duties()))
@@ -101,28 +127,66 @@ class ExitRecovery:
         if reason is ManagementReason.INTENT:
             _log.critical("exit_duty_not_tracked", account_ref=account_ref, position_ticket=position_ticket)
             return
+        if account_ref not in self._accounts:
+            _log.critical("exit_duty_foreign_account", account_ref=account_ref, position_ticket=position_ticket)
+            return
+        with self._accounts_locks[account_ref]:
+            try:
+                self._decide(account_ref, position_ticket, reason)
+            except ExitStoreError as error:
+                _log.critical(
+                    "exit_duty_not_written",
+                    account_ref=account_ref,
+                    position_ticket=position_ticket,
+                    error_type=type(error).__name__,
+                )
+
+    def _decide(self, account_ref: str, position_ticket: int, reason: ManagementReason) -> None:
         now = self._clock.now()
         with self._lock:
             book = self._book
-        try:
-            if book is not None:
-                book.decide(account_ref, position_ticket, reason, now=now)
-                return
-            event = ExitOpened(account_ref=account_ref, position_ticket=position_ticket, reason=reason, at=now)
-            number = self._store.append(event)
-        except ExitStoreError as error:
-            _log.critical(
-                "exit_duty_not_written",
-                account_ref=account_ref,
-                position_ticket=position_ticket,
-                error_type=type(error).__name__,
-            )
+        if book is not None:
+            self._confirm(book, account_ref)
+            book.decide(account_ref, position_ticket, reason, now=now)
             return
         with self._lock:
+            pending = [e for e in self._early_unconfirmed if e.account_ref == account_ref]
+        for event in pending:
+            self._keep_early(self._store.append(event), event)
+        with self._lock:
+            if self._book is None and any(
+                (e.account_ref, e.position_ticket) == (account_ref, position_ticket)
+                and isinstance(e, ExitOpened)
+                and e.reason is reason
+                for _, e in self._early
+            ):
+                return  # déjà écrit : la reprise l'a confirmé
+        event = ExitOpened(account_ref=account_ref, position_ticket=position_ticket, reason=reason, at=now)
+        try:
+            number = self._store.append(event)
+        except ExitStoreError:
+            with self._lock:
+                if self._book is None:
+                    self._early_unconfirmed.append(event)
+                else:
+                    self._book.adopt(event)
+            raise
+        self._keep_early(number, event)
+
+    def _keep_early(self, number: int, event: ExitEvent) -> None:
+        with self._lock:
+            if event in self._early_unconfirmed:
+                self._early_unconfirmed.remove(event)
             if self._book is None:
                 self._early.append((number, event))
             elif number > self._switched_after:
                 self._book.merge(event)
+
+    def _confirm(self, book: ExitBook, account_ref: str) -> None:
+        """Reprend tels quels les événements du compte à issue inconnue ; ``ExitStoreError`` remonte."""
+        while (event := book.confirm_next(account_ref)) is not None:
+            if isinstance(event, ExitDone):
+                self._absence.forget(account_ref, event.position_ticket)
 
     def positions_read(self, account_ref: str, snapshot: PositionsSnapshot) -> bool:
         """Lecture complète des positions du compte : termine les sorties dont l'absence est prouvée par cette lecture
@@ -132,14 +196,21 @@ class ExitRecovery:
         book = self._book
         if book is None or account_ref not in self._accounts:
             return False
-        for duty in book.open_duties(account_ref):
-            gone = self._absence.observe(account_ref, duty.position_ticket, snapshot)
-            if gone is not None:
-                book.done(account_ref, duty.position_ticket, gone=gone, now=self._clock.now())
-                self._absence.forget(account_ref, duty.position_ticket)
-        if account_ref not in self._open:
-            self._open.add(account_ref)
-            _log.info("exit_account_open", account_ref=account_ref)
+        if snapshot.account_ref != account_ref:
+            _log.critical(
+                "exit_positions_account_mismatch", account_ref=account_ref, snapshot_account_ref=snapshot.account_ref
+            )
+            return False
+        with self._accounts_locks[account_ref]:
+            self._confirm(book, account_ref)
+            for duty in book.open_duties(account_ref):
+                gone = self._absence.observe(account_ref, duty.position_ticket, snapshot)
+                if gone is not None:
+                    book.done(account_ref, duty.position_ticket, gone=gone, now=self._clock.now())
+                    self._absence.forget(account_ref, duty.position_ticket)
+            if account_ref not in self._open:
+                self._open.add(account_ref)
+                _log.info("exit_account_open", account_ref=account_ref)
         return True
 
     def exits_due(self, account_ref: str, *, as_of: datetime) -> ExitsDue | None:
@@ -147,4 +218,7 @@ class ExitRecovery:
         book = self._book
         if book is None or account_ref not in self._open:
             return None
-        return exits_due(book.held(), account_ref, as_of=as_of, read_at=self._clock.now())
+        with self._accounts_locks[account_ref]:
+            if any(isinstance(e, ExitOpened) for e in book.unconfirmed(account_ref)):
+                return None  # une ouverture peut-être écrite manque au carnet : aucune réponse
+            return exits_due(book.held(), account_ref, as_of=as_of, read_at=self._clock.now())
