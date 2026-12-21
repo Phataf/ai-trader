@@ -44,7 +44,8 @@ def open_producer(
     open_engine: Callable[[DatabaseSettings, str], Engine] = _engine,
     open_bars: Callable[[SimulationMarket, Clock], BarSource] = open_market_bars,
 ) -> IntentProducer:
-    """Le livre prudent reprend les intentions encore valables déjà publiées, relues dans la base."""
+    """Le livre prudent reprend les intentions encore valables déjà publiées, relues dans la base. Une série que lit
+    la stratégie et qui manque refuse le démarrage."""
     engine = open_engine(config.database, ROLE)
     source = open_bars(config.market, clock)
     now = clock.now()
@@ -52,7 +53,7 @@ def open_producer(
         version=config.strategy_version, created_at=now, created_by="DEVELOPER", parameters=config.strategy_parameters
     )
     context = IntentContext(config.account_ref, TradingMode.DEMO, DataOrigin.SIMULATED)
-    return IntentProducer(
+    producer = IntentProducer(
         build_strategy(spec, context),
         source,
         PgIntentPublisher(engine, clock),
@@ -61,6 +62,8 @@ def open_producer(
         points=config.market.points,
         published=ContractStore(engine).intent_history(config.account_ref, since=now, now=now).intents,
     )
+    producer.check_series()
+    return producer
 
 
 def run(producer: IntentProducer, poll_seconds: int, *, sleep: Callable[[float], None] = time.sleep) -> None:
