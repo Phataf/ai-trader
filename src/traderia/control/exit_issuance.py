@@ -1,0 +1,355 @@
+"""Signature des sorties protectrices : fermer, réduire ou annuler sans décision de risque (ADR 0022, ADR 0023).
+
+Une sortie protectrice (stop absent, règle de détention, échéance d'un ordre en attente, protection du Risk Engine)
+ne passe pas par une intention : le contrat interdit toute décision de risque ou de conformité hors du motif
+``INTENT``. L'émetteur est donc seul à borner ce qu'une telle sortie peut faire :
+
+- il ne signe que les couples (motif, action) de ``ADMITTED_ACTIONS``, table fermée, jamais un déplacement de stop.
+  ``INTENT`` (ADR 0039) et ``KILL_SWITCH`` (projet d'ADR au propriétaire) n'y sont pas ;
+- la commande est bâtie sur la position ou l'ordre **relu** : côté, volume et stop courant viennent de la lecture,
+  jamais du carnet ni de la demande. La passerelle relit de toute façon avant l'envoi et refuse un écart ;
+- une réduction est bornée au volume relu, arrondie vers le bas au pas de la fiche du symbole lue, et doit laisser un
+  volume nul ou au moins égal au minimum ;
+- tout autre cas est refusé **avant la signature**, sous un code fermé (``ExitRefusal``), et la sortie reste due.
+
+La commande est signée par la clé active du même trousseau que les entrées (ADR 0023 : aucune clé nouvelle), vit
+``command_ttl_seconds``, et s'écrit en base dans une seule transaction avant tout envoi (la passerelle exige
+``PENDING`` au journal). Elle se note ensuite au carnet des sorties (positions seulement), puis s'audite par
+identifiants et codes fermés. Un échec du carnet ou de l'audit est journalisé et ne retient jamais la sortie ; un
+échec de la signature ou de la base n'émet rien, et la sortie reste due chez l'appelant, qui suit ``next_step``.
+
+**Limites.** Chaque essai est une commande nouvelle, sous un nouvel identifiant ; une issue inconnue se réconcilie
+d'abord (``next_step``), jamais par une seconde fermeture à l'aveugle. Le carnet des sorties ne suit que des
+positions : une annulation d'ordre refusée se redemande au passage suivant du décideur. Une commande que le contrat
+refuse à sa construction lève ``ValidationError`` comme une signature en échec : rien n'est signé, écrit, noté ni
+audité, et la sortie reste due chez l'appelant. Aucun décideur n'appelle encore cet émetteur.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from decimal import Decimal
+from enum import StrEnum
+from types import MappingProxyType
+from typing import Final, Protocol
+from uuid import UUID
+
+from sqlalchemy import Engine
+
+from traderia.control.commands import AccountBinding, CommandSettings
+from traderia.control.exit_book import ExitBookError, ExitStoreError
+from traderia.control.exits import IssuedExit
+from traderia.control.keys import HmacKeyRing
+from traderia.control.risk.sizing import floor_to_step
+from traderia.core.contracts import ManagementCommand, SymbolSpec, TradingMode
+from traderia.core.contracts.enums import ManagementAction, ManagementReason
+from traderia.core.ids import order_comment, uuid7
+from traderia.core.ports import BrokerOrder, BrokerPosition
+from traderia.core.signing import SignatureError
+from traderia.observability.logging import get_logger
+from traderia.storage.audit import AuditLog
+from traderia.storage.db.records import ContractStore
+
+_log = get_logger(__name__)
+
+_R = ManagementReason
+_A = ManagementAction
+
+ADMITTED_ACTIONS: Final[Mapping[ManagementReason, frozenset[ManagementAction]]] = MappingProxyType(
+    {
+        _R.MISSING_STOP: frozenset({_A.CLOSE}),
+        _R.HOLDING_RULE: frozenset({_A.CLOSE}),
+        _R.PENDING_EXPIRY: frozenset({_A.CANCEL_PENDING}),
+        _R.RISK_ENGINE: frozenset({_A.CLOSE, _A.PARTIAL_CLOSE}),
+    }
+)
+"""Seuls couples (motif, action) qu'une sortie protectrice peut signer. Jamais ``MOVE_STOP`` : aucune voie sans
+décision ne touche un stop."""
+
+
+class ExitRefusal(StrEnum):
+    """Codes fermés d'un refus de l'émetteur, audités tels quels."""
+
+    ACCOUNT_NOT_BOUND = "account_not_bound"
+    MODE_NOT_ALLOWED = "mode_not_allowed"
+    REASON_NOT_ADMITTED = "reason_not_admitted"
+    ACTION_NOT_ADMITTED = "action_not_admitted"
+    PARAMETERS_INVALID = "parameters_invalid"
+    TARGET_GONE = "target_gone"
+    SPEC_MISSING = "spec_missing"
+    VOLUME_BELOW_MINIMUM = "volume_below_minimum"
+    VOLUME_NOT_BELOW_HELD = "volume_not_below_held"
+    REMAINDER_BELOW_MINIMUM = "remainder_below_minimum"
+
+
+class ExitRefusedError(Exception):
+    """Aucune commande n'est signée pour cette sortie ; elle reste due."""
+
+    def __init__(self, code: ExitRefusal) -> None:
+        super().__init__(code.value)
+        self.code = code
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ExitRequest:
+    """Ce que le décideur demande. Ni côté, ni volume détenu, ni stop : ils viennent de la relecture."""
+
+    account_ref: str
+    reason: ManagementReason
+    action: ManagementAction
+    position_ticket: int | None = None
+    order_ticket: int | None = None
+    close_volume_lots: Decimal | None = None  # réduction seulement (PARTIAL_CLOSE)
+
+
+class ExitNoter(Protocol):
+    """Le carnet des sorties, réduit à la note d'une commande émise (``ExitBook.issued``)."""
+
+    def issued(self, account_ref: str, position_ticket: int, command: IssuedExit, *, now: datetime) -> object: ...
+
+
+def _check_parameters(request: ExitRequest) -> None:
+    on_order = request.action is _A.CANCEL_PENDING
+    if on_order and (request.order_ticket is None or request.position_ticket is not None):
+        raise ExitRefusedError(ExitRefusal.PARAMETERS_INVALID)
+    if not on_order and (request.position_ticket is None or request.order_ticket is not None):
+        raise ExitRefusedError(ExitRefusal.PARAMETERS_INVALID)
+    if request.action is _A.PARTIAL_CLOSE:
+        if request.close_volume_lots is None or request.close_volume_lots <= 0:
+            raise ExitRefusedError(ExitRefusal.PARAMETERS_INVALID)
+    elif request.close_volume_lots is not None:
+        raise ExitRefusedError(ExitRefusal.PARAMETERS_INVALID)
+
+
+def _check_admitted(request: ExitRequest, binding: AccountBinding) -> None:
+    if request.account_ref != binding.account_ref:
+        raise ExitRefusedError(ExitRefusal.ACCOUNT_NOT_BOUND)
+    if binding.mode is not TradingMode.DEMO:
+        raise ExitRefusedError(ExitRefusal.MODE_NOT_ALLOWED)
+    actions = ADMITTED_ACTIONS.get(request.reason)
+    if actions is None:
+        raise ExitRefusedError(ExitRefusal.REASON_NOT_ADMITTED)
+    if request.action not in actions:
+        raise ExitRefusedError(ExitRefusal.ACTION_NOT_ADMITTED)
+    _check_parameters(request)
+
+
+def _reduction(requested: Decimal, held: BrokerPosition, spec: SymbolSpec | None, account_ref: str) -> Decimal:
+    """Volume à fermer : borné au volume relu, arrondi vers le bas au pas lu ; le reste est nul ou au moins le
+    minimum. Sans la fiche de ce symbole sur ce compte, aucun pas ni minimum : refus."""
+    if spec is None or spec.symbol != held.symbol or spec.account_ref != account_ref:
+        raise ExitRefusedError(ExitRefusal.SPEC_MISSING)
+    volume = floor_to_step(min(requested, held.volume), spec.volume_step)
+    if volume < spec.volume_min:
+        raise ExitRefusedError(ExitRefusal.VOLUME_BELOW_MINIMUM)
+    if volume >= held.volume:
+        raise ExitRefusedError(ExitRefusal.VOLUME_NOT_BELOW_HELD)
+    if held.volume - volume < spec.volume_min:
+        raise ExitRefusedError(ExitRefusal.REMAINDER_BELOW_MINIMUM)
+    return volume
+
+
+def _target(
+    request: ExitRequest,
+    positions: Sequence[BrokerPosition],
+    orders: Sequence[BrokerOrder],
+    spec: SymbolSpec | None,
+) -> dict[str, object]:
+    """Champs de la cible, tels que relus."""
+    if request.action is _A.CANCEL_PENDING:
+        order = next((o for o in orders if o.ticket == request.order_ticket), None)
+        if order is None:
+            raise ExitRefusedError(ExitRefusal.TARGET_GONE)
+        return {"symbol": order.symbol, "order_ticket": order.ticket}
+    held = next((p for p in positions if p.ticket == request.position_ticket), None)
+    if held is None:
+        raise ExitRefusedError(ExitRefusal.TARGET_GONE)
+    fields: dict[str, object] = {
+        "symbol": held.symbol,
+        "position_ticket": held.ticket,
+        "position_side": held.side,
+        "position_volume_lots": held.volume,
+        "current_stop_loss": held.stop_loss,
+    }
+    if request.action is _A.PARTIAL_CLOSE:
+        if request.close_volume_lots is None:  # déjà refusé par _check_parameters ; dit ici pour le typage
+            raise ExitRefusedError(ExitRefusal.PARAMETERS_INVALID)
+        fields["close_volume_lots"] = _reduction(request.close_volume_lots, held, spec, request.account_ref)
+    return fields
+
+
+def assemble_exit_command(
+    request: ExitRequest,
+    *,
+    positions: Sequence[BrokerPosition],
+    orders: Sequence[BrokerOrder],
+    spec: SymbolSpec | None,
+    binding: AccountBinding,
+    keyring: HmacKeyRing,
+    now: datetime,
+    settings: CommandSettings,
+    command_id_factory: Callable[[], UUID] = uuid7,
+) -> ManagementCommand:
+    """Commande de gestion signée pour une sortie protectrice, ou ``ExitRefusedError`` avant toute signature."""
+    _check_admitted(request, binding)
+    target = _target(request, positions, orders, spec)
+    command_id = command_id_factory()
+    command = ManagementCommand.model_validate(
+        {
+            "command_id": command_id,
+            "reason": request.reason,
+            "created_at": now,
+            "expires_at": now + timedelta(seconds=settings.command_ttl_seconds),
+            "account_ref": binding.account_ref,
+            "mode": binding.mode,
+            "expected_login": binding.expected_login,
+            "expected_server": binding.expected_server,
+            "action": request.action,
+            "max_deviation_points": settings.max_deviation_points,
+            "magic": binding.magic,
+            "comment": order_comment(command_id),
+            "key_id": keyring.active_key_id,
+            **target,
+        }
+    )
+    return keyring.sign(command)
+
+
+def _target_ids(request: ExitRequest) -> dict[str, int]:
+    tickets = {"position_ticket": request.position_ticket, "order_ticket": request.order_ticket}
+    return {name: ticket for name, ticket in tickets.items() if ticket is not None}
+
+
+class ExitIssuer:
+    """Émet les sorties protectrices : refus audité, ou commande signée, écrite, notée au carnet, auditée."""
+
+    def __init__(
+        self,
+        engine: Engine,
+        *,
+        audit: AuditLog,
+        book: ExitNoter,
+        keyring: HmacKeyRing,
+        binding: AccountBinding,
+        settings: CommandSettings,
+        command_id_factory: Callable[[], UUID] = uuid7,
+    ) -> None:
+        self._engine = engine
+        self._store = ContractStore(engine)
+        self._audit = audit
+        self._book = book
+        self._keyring = keyring
+        self._binding = binding
+        self._settings = settings
+        self._command_id_factory = command_id_factory
+
+    def issue(
+        self,
+        request: ExitRequest,
+        *,
+        positions: Sequence[BrokerPosition],
+        orders: Sequence[BrokerOrder],
+        spec: SymbolSpec | None,
+        now: datetime,
+    ) -> ManagementCommand:
+        try:
+            command = assemble_exit_command(
+                request,
+                positions=positions,
+                orders=orders,
+                spec=spec,
+                binding=self._binding,
+                keyring=self._keyring,
+                now=now,
+                settings=self._settings,
+                command_id_factory=self._command_id_factory,
+            )
+        except ExitRefusedError as refused:
+            self._refused(request, refused.code)
+            raise
+        except SignatureError as error:
+            _log.critical(
+                "management_command_signing_failed",
+                account_ref=request.account_ref,
+                reason=request.reason.value,
+                action=request.action.value,
+                error_type=type(error).__name__,
+            )
+            raise
+        with self._engine.begin() as tx:  # avant tout envoi : la passerelle exige PENDING au journal
+            self._store.put(command, connection=tx)
+        _log.info(
+            "management_command_issued",
+            command_id=str(command.command_id),
+            account_ref=command.account_ref,
+            reason=command.reason.value,
+            action=command.action.value,
+        )
+        if command.position_ticket is not None:
+            self._noted(command, command.position_ticket, now)
+        self._issued(command, request)
+        return command
+
+    def _noted(self, command: ManagementCommand, position_ticket: int, now: datetime) -> None:
+        """Une note en échec ne retient pas la sortie : la commande est en base, la passerelle peut l'envoyer."""
+        noted = IssuedExit(command_id=command.command_id, expires_at=command.expires_at)
+        try:
+            self._book.issued(command.account_ref, position_ticket, noted, now=now)
+        except (ExitStoreError, ExitBookError) as error:
+            _log.critical(
+                "management_command_book_failed",
+                command_id=str(command.command_id),
+                account_ref=command.account_ref,
+                position_ticket=position_ticket,
+                error_type=type(error).__name__,
+            )
+
+    def _issued(self, command: ManagementCommand, request: ExitRequest) -> None:
+        payload: dict[str, object] = {
+            "command_id": str(command.command_id),
+            "account_ref": command.account_ref,
+            "mode": command.mode.value,
+            "reason": command.reason.value,
+            "action": command.action.value,
+            **_target_ids(request),
+            "key_id": command.key_id,
+        }
+        try:
+            self._audit.record(
+                "ORDER", "management_command.issued", subject_id=str(command.command_id), payload=payload
+            )
+        except Exception as error:  # signalé ci-dessous, jamais silencieux ; une sortie n'attend jamais son audit
+            _log.error(
+                "management_command_issue_audit_failed",
+                command_id=str(command.command_id),
+                account_ref=command.account_ref,
+                error_type=type(error).__name__,
+            )
+
+    def _refused(self, request: ExitRequest, code: ExitRefusal) -> None:
+        _log.warning(
+            "management_command_refused",
+            code=code.value,
+            account_ref=request.account_ref,
+            reason=request.reason.value,
+            action=request.action.value,
+        )
+        payload: dict[str, object] = {
+            "code": code.value,
+            "account_ref": request.account_ref,
+            "mode": self._binding.mode.value,
+            "reason": request.reason.value,
+            "action": request.action.value,
+            **_target_ids(request),
+        }
+        try:
+            self._audit.record("ORDER", "management_command.refused", payload=payload)
+        except Exception as error:  # signalé ci-dessous, jamais silencieux ; le refus tient
+            _log.error(
+                "management_command_refusal_audit_failed",
+                code=code.value,
+                account_ref=request.account_ref,
+                error_type=type(error).__name__,
+            )
