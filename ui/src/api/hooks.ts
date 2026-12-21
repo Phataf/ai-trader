@@ -25,3 +25,9 @@ export const useApiSimulations = () =>
   useQuery({ queryKey: ["api", "simulations"], queryFn: () => api.simulations(), ...options });
 export const useApiObservation = () =>
   useQuery({ queryKey: ["api", "observation"], queryFn: () => api.observation(), ...options });
+export const useApiSimulationChain = () =>
+  useQuery({ queryKey: ["api", "simulation-chain"], queryFn: () => api.simulationChain(), ...options });
+export const useApiExploratoryResults = () =>
+  useQuery({ queryKey: ["api", "exploratory-results"], queryFn: () => api.exploratoryResults(), ...options });
+export const useApiIncidents = () =>
+  useQuery({ queryKey: ["api", "incidents"], queryFn: () => api.incidents(), ...options });

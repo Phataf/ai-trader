@@ -207,6 +207,30 @@ Une fois l'interface ouverte, le propriétaire parcourt `/`, `/system`, `/mandat
 `demonstration-lecture-seule.md` (partie 1) : pour chaque écran, l'origine de la donnée, sa fraîcheur et ses limites.
 Il ne modifie rien : l'interface n'a aucune action active.
 
+### Écrans du MVP : Simulation, Résultats exploratoires, Incidents (phase 1)
+
+Trois écrans en lecture seule s'ajoutent à la navigation : `/simulation` (groupe Trading), `/lab/results` (Recherche)
+et `/incidents` (Gouvernance). Leurs routes d'API (`/api/v1/simulation-chain`, `/api/v1/exploratory-results`,
+`/api/v1/incidents`) existent, mais ne lisent encore aucune base : elles répondent « non déployée », et l'écran le dit
+(« Lecture non déployée »), sans aucune ligne ni zéro. Le raccordement à la base de simulation viendra en phase 2, sur
+un autre port que 8765 et jamais sur la base actuelle du propriétaire ; il attend une autorisation distincte.
+
+- **Maquette** (sans `--mode operational`) : chaque écran montre des exemples fixes, marqués « maquette », tous
+  « simulé ». Aucune requête n'est envoyée.
+- **Provenance** : chaque bloc porte la sienne : « simulé », « historique externe », « mesure XM démo » ou
+  « provenance inconnue ». Une décision ou une commande hérite de celle de son intention, et l'écran le dit
+  (« héritée de l'intention »). « Transaction exécutée sur XM (démo) » n'apparaît que pour une exécution remplie,
+  d'origine XM démo, dont le courtier a rendu un ticket ; la valeur du ticket n'est jamais affichée.
+- **Simulation** : intention, Risk Engine et Compliance Engine avec leurs règles non respectées (l'identifiant de la
+  règle seulement), commande « signée » (ni signature ni clé), exécution FakeBroker, positions simulées. Une étape non
+  atteinte est dite « non atteint » ; un montant non lu est « non lu », jamais zéro.
+- **Résultats exploratoires** : profondeur en jours de bourse, nombre de trades, données utilisées ; chaque résultat
+  est « non admissible », sous la note fixe de l'API : aucun ne vaut mesure XM ni preuve pour la porte statistique.
+- **Incidents** : état de l'arrêt d'urgence lu sur `/risk` (niveau et depuis quand ; l'origine, le motif et le
+  réarmement ne sont pas servis par l'API de lecture et ne sont donc pas affichés), dernière issue de la boucle
+  d'observation lue sur `/observation`, blocages durables (genre seulement, sans motif libre), refus (moteur et règle)
+  et journal d'audit (sans contenu ni empreinte, provenance inconnue).
+
 ## 6. Rapport d'observation D11 sur `/system` (facultatif)
 
 L'écran « Services et intégrité » affiche, dans le bloc « Observation du compte de démo A (D11) », le rapport d'une
