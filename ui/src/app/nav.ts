@@ -1,4 +1,5 @@
 import {
+  Activity,
   ChartCandlestick,
   Component,
   Cpu,
@@ -14,7 +15,9 @@ import {
   ScrollText,
   Server,
   ShieldAlert,
+  Siren,
   SlidersHorizontal,
+  TestTubes,
   Workflow,
 } from "lucide-react";
 import type { Messages } from "@/i18n/fr";
@@ -58,6 +61,13 @@ export const NAV: NavItem[] = [
     keywords: "positions ordres transactions performances registre graphique",
   },
   {
+    key: "simulation",
+    path: "/simulation",
+    icon: Activity,
+    group: "trading",
+    keywords: "simulation chaîne intention risk compliance commande signée exécution fakebroker provenance",
+  },
+  {
     key: "decisions",
     path: "/decisions",
     icon: Workflow,
@@ -95,6 +105,13 @@ export const NAV: NavItem[] = [
     keywords: "laboratoire expériences stratégies connaissances",
   },
   {
+    key: "labResults",
+    path: "/lab/results",
+    icon: TestTubes,
+    group: "research",
+    keywords: "résultats exploratoires profondeur trades non admissible",
+  },
+  {
     key: "risk",
     path: "/risk",
     icon: ShieldAlert,
@@ -128,6 +145,13 @@ export const NAV: NavItem[] = [
     icon: ScrollText,
     group: "governance",
     keywords: "journal audit empreintes",
+  },
+  {
+    key: "incidents",
+    path: "/incidents",
+    icon: Siren,
+    group: "governance",
+    keywords: "incidents arrêt d'urgence boucle refus blocages durables audit",
   },
   {
     key: "system",
