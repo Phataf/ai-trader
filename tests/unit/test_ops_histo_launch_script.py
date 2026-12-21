@@ -1,4 +1,4 @@
-"""Enveloppe PowerShell de HISTO-XM (``ops/windows/histo-launch.ps1`` ; fiche v2.4, § 6) : preuves statiques, comparées
+"""Enveloppe PowerShell de HISTO-XM (``ops/windows/histo-launch.ps1`` ; fiche v2.6, § 6) : preuves statiques, comparées
 à l'enveloppe de D12, son modèle, plus, sous Windows, ses fonctions extraites et appelées seules contre des tables de
 processus synthétiques.
 

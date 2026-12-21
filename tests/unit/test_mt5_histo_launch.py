@@ -1,4 +1,4 @@
-"""Lecture unique HISTO-XM de l'historique de barres EURUSD (fiche v2.4), sur le module simulé : preuves hors ligne.
+"""Lecture unique HISTO-XM de l'historique de barres EURUSD (fiche v2.6), sur le module simulé : preuves hors ligne.
 
 Aucun terminal, aucune connexion, aucun processus réel ; les barres sont inventées et la racine de sortie est un dossier
 temporaire. Ce que ces tests ne prouvent pas : le nombre de barres que le vrai terminal rend, ni l'échelle réelle des

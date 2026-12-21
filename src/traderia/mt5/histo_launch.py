@@ -1,4 +1,4 @@
-"""Lecture unique et bornée de l'historique de barres EURUSD du compte de démo A (HISTO-XM, fiche v2.4) :
+"""Lecture unique et bornée de l'historique de barres EURUSD du compte de démo A (HISTO-XM, fiche v2.6) :
 ``uv run --no-sync python -m traderia.mt5.histo_launch``.
 
 Il vit dans le connecteur, parce que seul le connecteur importe MetaTrader5 ; aucune commande ``traderia`` ne l'appelle.
