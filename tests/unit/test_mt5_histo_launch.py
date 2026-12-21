@@ -253,8 +253,17 @@ def test_a_forbidden_function_never_reaches_the_module(name: str) -> None:
 
 
 def test_one_call_per_unit_from_position_one_and_never_a_second_try(launch: Launch) -> None:
-    launch.run()  # le terminal rend 3 et 4 barres sur 100 000 : aucune relance
-    assert launch.module.asked_bars == [("EURUSD", M15, 1, 100_000), ("EURUSD", M1, 1, 100_000)]
+    launch.run()  # le terminal rend 3 et 4 barres sur 99 999 : aucune relance
+    assert launch.module.asked_bars == [("EURUSD", M15, 1, 99_999), ("EURUSD", M1, 1, 99_999)]
+
+
+def test_each_unit_stays_within_the_default_chart_limit() -> None:
+    """Depuis la position 1, 99 999 barres vont jusqu'à la position 99 999 : 100 000 barres de l'historique au plus,
+    barre en formation comprise, soit la valeur par défaut de « Max bars in chart », qui n'est pas modifiée
+    (H-HISTO-01). Une barre de plus la dépasserait."""
+    assert histo.UNITS == (("M15", 99_999), ("M1", 99_999))
+    assert histo.FIRST_POSITION + max(count for _, count in histo.UNITS) == histo.DEFAULT_MAX_BARS_IN_CHART
+    assert histo.DEFAULT_MAX_BARS_IN_CHART == 100_000
 
 
 def test_each_bar_call_goes_through_the_history_category(launch: Launch) -> None:
@@ -357,7 +366,7 @@ def test_each_file_entry_has_exactly_its_keys_and_the_right_digest(launch: Launc
         "timeframe": "M15",
         "path": "EURUSD_M15.csv",
         "sha256": hashlib.sha256(CSV_M15).hexdigest(),
-        "requested": 100_000,
+        "requested": 99_999,
         "returned": 3,
         "first_bar": "2026-12-21 00:00:00",
         "last_bar": "2026-12-21 00:30:00",
@@ -511,7 +520,7 @@ def test_a_missing_field_refuses_everything(launch: Launch) -> None:
 
 
 def test_more_bars_than_requested_refuse(launch: Launch, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(histo, "UNITS", (("M15", 2), ("M1", 100_000)))
+    monkeypatch.setattr(histo, "UNITS", (("M15", 2), ("M1", 99_999)))
     assert launch.refused()["reasons"] == ["BARS_MORE_THAN_REQUESTED"]
 
 
@@ -527,7 +536,7 @@ def test_an_unavailable_m15_refuses_with_the_raw_error_code(launch: Launch, foun
     report = launch.refused()
     assert (report["palier"], report["reasons"]) == ("barres", ["HISTORY_UNAVAILABLE"])
     assert [entry["timeframe"] for entry in report["not_read"]] == ["M15"]
-    assert launch.module.asked_bars == [("EURUSD", M15, 1, 100_000)]  # ni relance, ni M1
+    assert launch.module.asked_bars == [("EURUSD", M15, 1, 99_999)]  # ni relance, ni M1
     assert launch.module.calls.count("last_error") == 1
 
 
@@ -537,7 +546,7 @@ def test_an_unavailable_m1_is_left_out_and_reported(launch: Launch) -> None:
     assert (code, report["result"]) == (0, "publié")
     assert [entry["timeframe"] for entry in launch.manifest()["files"]] == ["M15"]
     assert {path.name for path in launch.folder.iterdir()} == {"manifest.json", "EURUSD_M15.csv"}
-    assert report["not_read"] == [{"timeframe": "M1", "requested": 100_000, "returned": 0, "last_error_code": -2}]
+    assert report["not_read"] == [{"timeframe": "M1", "requested": 99_999, "returned": 0, "last_error_code": -2}]
 
 
 @pytest.mark.parametrize(
