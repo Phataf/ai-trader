@@ -16,7 +16,8 @@ Testée **seulement** sur les bases jetables autorisées ; jamais appliquée à 
   - **Journal incertain** : un ordre d'entrée ne part pas tant qu'une autre commande du compte est en cours d'envoi,
     d'issue inconnue ou abîmée, ni tant qu'une autre entrée du compte est échue sans que sa fin soit écrite. Le
     contrôle refuse déjà de signer dans ce cas ; l'envoi ne relit pas le contrôle, il relit cette règle. Un verrou par
-    compte range les entrées simultanées. Une sortie ne lit pas cette règle et ne prend pas ce verrou.
+    compte range les entrées simultanées. Une sortie ne lit pas cette règle et ne prend pas ce verrou : une sortie qui
+    part au même instant, pas encore validée, n'est donc pas vue par l'entrée.
   - **Heures** : celles du connecteur. Une heure reculée refuse une entrée ; elle ne retient jamais une sortie, ni une
     issue : l'heure est remontée et la ligne le dit (``clock_stepped_back``). Aucune règle ne lit ``recorded_at``.
 - ``tia.command_states`` : le dernier état de chaque commande, sans contenu signé. L'état est absent (``NULL``) si la
@@ -138,9 +139,8 @@ MOVE = f"""CREATE FUNCTION tia.move_command(p_transition_id uuid, p_command_id u
     DECLARE
         wanted record;
         lease tia.connector_leases%ROWTYPE;
+        seen record;
         known tia.command_transitions%ROWTYPE;
-        previous tia.command_transitions%ROWTYPE;
-        head integer;
         entry_leaves boolean;
         why text := left(coalesce(nullif(btrim(p_reason), ''), 'motif absent'), 500);
         noted timestamptz := p_noted_at;
@@ -177,8 +177,16 @@ MOVE = f"""CREATE FUNCTION tia.move_command(p_transition_id uuid, p_command_id u
             {_refuse("LEASE_STALE", "battement du bail périmé")};
         END IF;
 
-        SELECT * INTO known FROM tia.command_transitions AS t WHERE t.transition_id = p_transition_id;
-        IF FOUND THEN
+        -- Une seule instruction, donc un seul instantané : si l'appel d'origine vient de valider, le passage et l'état
+        -- se voient ensemble ; s'il n'a pas fini, l'insertion l'attend et le retrouve.
+        SELECT k AS known_move, p.seq AS last_seq, p.after_status, p.noted_at, h.last_seq AS head_seq INTO seen
+            FROM (SELECT 1) AS one
+            LEFT JOIN tia.command_transitions AS k ON k.transition_id = p_transition_id
+            LEFT JOIN tia.command_transitions AS p ON p.command_id = p_command_id
+                AND p.seq = (SELECT max(t.seq) FROM tia.command_transitions AS t WHERE t.command_id = p_command_id)
+            LEFT JOIN tia.command_journal_heads AS h ON h.command_id = p_command_id;
+        known := seen.known_move;
+        IF known.transition_id IS NOT NULL THEN
             IF tia.command_transition_repeats(known, p_command_id, p_before, p_after, why, p_noted_at) THEN
                 RETURN QUERY SELECT known.seq, known.recorded_at;
                 RETURN;
@@ -186,13 +194,10 @@ MOVE = f"""CREATE FUNCTION tia.move_command(p_transition_id uuid, p_command_id u
             {_refuse("TRANSITION_REUSED", "identifiant de passage déjà écrit avec un autre contenu")};
         END IF;
 
-        SELECT * INTO previous FROM tia.command_transitions AS t WHERE t.command_id = p_command_id
-            ORDER BY t.seq DESC LIMIT 1;
-        SELECT h.last_seq INTO head FROM tia.command_journal_heads AS h WHERE h.command_id = p_command_id;
-        IF previous.seq IS DISTINCT FROM head THEN
+        IF seen.last_seq IS DISTINCT FROM seen.head_seq THEN
             {_refuse("STATE_CHANGED", "état de la commande changé depuis sa lecture, ou suite abîmée")};
         END IF;
-        IF coalesce(previous.after_status, 'PENDING') IS DISTINCT FROM p_before THEN
+        IF coalesce(seen.after_status, 'PENDING') IS DISTINCT FROM p_before THEN
             {_refuse("STATE_CHANGED", "état de la commande changé")};
         END IF;
 
@@ -221,7 +226,7 @@ MOVE = f"""CREATE FUNCTION tia.move_command(p_transition_id uuid, p_command_id u
         IF p_after = 'EXPIRED' AND p_noted_at < wanted.expires_at THEN
             {_refuse("NOT_YET_EXPIRED", "commande non échue")};
         END IF;
-        earliest := coalesce(previous.noted_at, wanted.created_at);
+        earliest := coalesce(seen.noted_at, wanted.created_at);
         IF p_noted_at < earliest THEN
             IF entry_leaves THEN
                 {_refuse("CLOCK_BEFORE_COMMAND", "heure antérieure à la création de la commande")};
@@ -233,13 +238,13 @@ MOVE = f"""CREATE FUNCTION tia.move_command(p_transition_id uuid, p_command_id u
             INSERT INTO tia.command_transitions AS t (command_id, seq, transition_id, account_ref, before_status,
                     after_status, reason, noted_at, window_start, tickets_before, process_id, generation, data_origin,
                     clock_stepped_back)
-                VALUES (p_command_id, coalesce(previous.seq, 0) + 1, p_transition_id, wanted.account_ref, p_before,
+                VALUES (p_command_id, coalesce(seen.last_seq, 0) + 1, p_transition_id, wanted.account_ref, p_before,
                     p_after, why, noted, p_window_start, p_tickets_before, p_process_id, p_generation,
                     CASE tia.environment_kind() WHEN 'SIMULATION' THEN 'SIMULATED'
                         WHEN 'OPERATIONAL' THEN 'XM_DEMO' END,
                     noted > p_noted_at)
                 RETURNING t.* INTO known;
-            IF head IS NULL THEN
+            IF seen.head_seq IS NULL THEN
                 INSERT INTO tia.command_journal_heads (command_id, account_ref, last_seq)
                     VALUES (p_command_id, wanted.account_ref, known.seq);
             ELSE

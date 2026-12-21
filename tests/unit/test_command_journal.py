@@ -47,6 +47,7 @@ from traderia.storage.db.command_journal import (
 S = CommandStatus
 PENDING_TO_SENDING = (S.PENDING, S.SENDING)
 SENDING_TO_FILLED = (S.SENDING, S.FILLED)
+MIGRATION = Path(__file__).resolve().parents[2] / "src/traderia/storage/db/migrations/versions/0018_command_journal.py"
 CONFIG = Path(__file__).resolve().parents[2] / "config" / "storage" / "command_journal.yaml"
 
 
@@ -188,6 +189,20 @@ def test_a_first_refusal_by_the_lease_leaves_no_doubt(fault: Fault) -> None:
     with capture_logs() as logs, pytest.raises(CommandMoveRefusedError):
         journal(base).move(command, *PENDING_TO_SENDING, "appel")
     assert not [log for log in logs if log["event"] == "command_journal.sending_written_not_sent"]
+
+
+def test_the_function_reads_the_move_the_last_line_and_the_head_in_one_statement() -> None:
+    """Trois lectures voient trois instantanés : l'ancien appel peut valider entre deux, et le rappel recevrait un refus
+    « rien n'est écrit » alors que son écriture a tenu. L'entrelacement ne se rejoue pas à volonté : le texte est lu."""
+    source = MIGRATION.read_text(encoding="utf-8")
+    start = source.index("battement du bail périmé")
+    before_writing = source[start : source.index("INSERT INTO tia.command_transitions AS t", start)]
+    reads = [part for part in before_writing.split(";") if "INTO seen" in part]
+    assert len(reads) == 1
+    for needed in ("transition_id = p_transition_id", "max(t.seq)", "tia.command_journal_heads"):
+        assert needed in reads[0]
+    others = [part for part in before_writing.split(";") if " INTO " in part and "INTO seen" not in part]
+    assert others == []
 
 
 def test_a_journal_without_a_lease_writes_nothing_and_says_why() -> None:

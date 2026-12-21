@@ -84,3 +84,14 @@ résiste n'arrête pas les autres. Une entrée échue bloque les nouvelles entr�
 - Chaque lecture d'un compte relit toute l'histoire de ses commandes et la vérifie. Le coût croît avec leur nombre et
   n'est pas mesuré.
 - La descente de la migration est refusée dès qu'une ligne existe.
+- Une sortie qui part au même instant qu'une entrée, pas encore validée, n'est pas vue par elle : les deux peuvent
+  partir.
+- **Horloge reculée** : si l'horloge du poste repasse sous l'échéance d'une entrée avant que `EXPIRED` soit écrit, cette
+  entrée ne bloque plus les autres et peut partir elle-même. Seul le balayage ferme ce cas : aucun ordre ne se donne
+  sans le service qui l'appelle.
+
+## Avant toute base persistante
+
+La migration 0018 ne s'applique à une base persistante qu'avec l'accord du propriétaire, et seulement si
+`tia.order_commands` et `tia.management_commands` sont vides. Des commandes plus anciennes n'ont aucune ligne au journal :
+elles se liraient toutes « jamais remises », même celles qui sont parties. S'il en existe, elles se réconcilient d'abord.
