@@ -62,7 +62,7 @@ from .importer import check_rights
 MANIFEST_NAME: Final = "manifest.json"
 MANIFEST_VERSION: Final = "1"
 ADAPTER_NAME: Final = "histo-xm-csv"
-ADAPTER_VERSION: Final = "1.0.0"
+ADAPTER_VERSION: Final = "1.1.0"  # ADR 0053: the descriptor lists the companion file
 TIMEFRAMES_ALLOWED: Final = ("M15", "M1")
 MANIFEST_KEYS: Final = frozenset(
     {
