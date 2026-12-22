@@ -33,6 +33,13 @@ def _licence(path: Path) -> DatasetLicence:
     return DatasetLicence.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
+def _time_basis(server_ny_offset: int) -> TimeBasis:
+    try:
+        return TimeBasis("SERVER_NY_OFFSET", server_ny_offset)
+    except ValueError as error:  # le seul refus de cette convention : un décalage hors plage
+        raise LabDataError("--server-ny-offset hors plage : un nombre d'heures de -12 à 14") from error
+
+
 def import_histo_xm_command(
     directory: Annotated[Path, typer.Argument(help="Dossier de la lecture HISTO-XM (manifest.json et CSV).")],
     *,
@@ -62,7 +69,7 @@ def import_histo_xm_command(
                 version=version,
                 title=title,
                 timeframe=timeframe,
-                time_basis=TimeBasis("SERVER_NY_OFFSET", server_ny_offset),
+                time_basis=_time_basis(server_ny_offset),
                 licence=licence,
                 clock=CheckedClock(SystemClock()),
             )
