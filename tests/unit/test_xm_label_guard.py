@@ -60,9 +60,17 @@ ALLOWED: dict[str, str] = {
         "import HISTO-XM : un manifeste XM_DEMO aux étiquettes sim-… (compte ou source de prix) est refusé, "
         "provenance elle-même ; fichiers fictifs, rien n'est enregistré (revue de coordination du 2026-12-20)"
     ),
+    "unit/test_lab_histo_xm_symbol.py": (
+        "import HISTO-XM : le nom exact déclaré pour le compte et le manifeste de version 2 sont exigés d'un jeu "
+        "XM_DEMO comme d'un jeu simulé, provenance elle-même ; fichiers fictifs, catalogue temporaire"
+    ),
     "unit/test_api_observation_report.py": (
         "lecteur du rapport D11 : la provenance XM_DEMO d'un rapport réel est admise ; le rapport du test est fictif "
         "et n'est jamais présenté comme une mesure (RACCORD-A, revue de coordination du 2026-12-20)"
+    ),
+    "unit/test_mt5_histo_origin.py": (
+        "lecture HISTO-XM : XM_DEMO et étiquettes du compte de démo A pour le seul paquet officiel, SIMULATED sinon ; "
+        "barres inventées, seule la provenance est en cause"
     ),
     "unit/test_lab_gate2.py": (
         "porte 2 : le critère de source admet un résultat XM_DEMO et le rapport le dit en tête ; provenance elle-même, "
