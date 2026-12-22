@@ -4,8 +4,11 @@ Ce n'est jamais une ``SymbolSpec`` et jamais une étiquette XM : chaque valeur d
 
 - ``DECLARED_ASSUMPTION`` : hypothèse déclarée pour un test technique, avec sa référence (document, raisonnement) ;
   jamais présentée comme une observation du courtier ;
-- ``XM_SYMBOL_SPEC`` : lue dans une ``SymbolSpec`` ``XM_DEMO`` (référence : symbole et date du relevé) ;
-- ``XM_MEASURED_COSTS`` : coût mesuré sur le compte de démo (référence : mesure).
+- ``XM_SYMBOL_SPEC`` : caractéristique du symbole rendue par ``symbol_info`` sur un compte de démo XM, lue par le code,
+  et conservée soit dans une ``SymbolSpec`` ``XM_DEMO``, soit dans un rapport de lecture ``XM_DEMO`` cité par son
+  empreinte (``histo_report.py``) ; la référence nomme le symbole, le compte et l'heure du relevé, jamais le serveur ;
+- ``XM_MEASURED_COSTS`` : coût mesuré sur le compte de démo (référence : mesure), pour ce compte et ce symbole
+  seulement.
 
 Règles :
 
@@ -34,6 +37,7 @@ Conventions de calcul (hypothèses nommées, ``docs/lab/backtest.md``) :
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated, Final, Literal
@@ -42,6 +46,7 @@ from pydantic import Field, model_validator
 
 from traderia.core.contracts import DataOrigin, SymbolSpec
 from traderia.core.contracts.base import (
+    AccountRef,
     ContractModel,
     CurrencyCode,
     FiniteDecimal,
@@ -206,11 +211,22 @@ def check_parameters_for_origin(
         if parameters.sourced()[name].basis != "XM_SYMBOL_SPEC":
             raise InstrumentParametersError(f"historique XM : {name} vient de la SymbolSpec XM")
     if measured is not None:
+        _check_measured_for(measured, parameters.symbol, parameters.price_source)
         issues = execution_prudence_issues(parameters, measured)
         if issues:
             raise InstrumentParametersError(
                 "hypothèse d'exécution plus favorable que la dernière mesure XM : " + " ; ".join(issues)
             )
+
+
+def _check_measured_for(measured: MeasuredXmCosts, symbol: str, price_source: str) -> None:
+    """Des coûts mesurés ne valent que pour leur compte et leur symbole : jamais étendus à un voisin."""
+    if measured.symbol != symbol:
+        raise InstrumentParametersError(f"coûts mesurés sur {measured.symbol}, donnés pour {symbol}")
+    if price_source not in (measured.account_ref, bid_source(measured.account_ref)):
+        raise InstrumentParametersError(
+            f"coûts mesurés sur {measured.account_ref}, donnés pour la source de prix {price_source}"
+        )
 
 
 def execution_prudence_issues(parameters: InstrumentParameters, measured: MeasuredXmCosts) -> list[str]:
@@ -289,11 +305,19 @@ def prudence_issues(assumed: InstrumentParameters, measured: InstrumentParameter
     return issues
 
 
-class MeasuredXmCosts(ContractModel):
-    """Coûts et paramètres de compte mesurés en démo (jamais déclarés), pour ``from_symbol_spec`` et pour juger la
-    prudence des hypothèses d'exécution. Le glissement et la liquidité n'existent qu'après des campagnes d'ordres :
-    absents, ils restent inconnus (jamais devinés)."""
+def bid_source(account_ref: str) -> str:
+    """Source de prix des barres (cours acheteur) lues sur ce compte."""
+    return f"{account_ref}-bid"
 
+
+class MeasuredXmCosts(ContractModel):
+    """Coûts et paramètres de compte mesurés en démo (jamais déclarés), pour un compte et un symbole : ils construisent
+    les paramètres et jugent la prudence des hypothèses d'exécution. Un coût non mesuré n'a pas de valeur, jamais zéro :
+    les quatre premiers sont exigés. Le glissement et la liquidité n'existent qu'après des campagnes d'ordres : absents,
+    ils restent inconnus (jamais devinés)."""
+
+    account_ref: AccountRef
+    symbol: Symbol
     margin_rate: Sourced
     spread_floor_points: Sourced
     commission_per_lot_per_side: Sourced
@@ -303,6 +327,8 @@ class MeasuredXmCosts(ContractModel):
 
     @model_validator(mode="after")
     def _measured(self) -> MeasuredXmCosts:
+        if not self.account_ref.startswith("xm-demo-"):
+            raise ValueError("coûts mesurés sur un compte de démo XM seulement")
         items = [self.margin_rate, self.spread_floor_points, self.commission_per_lot_per_side, self.rollover_utc_minute]
         items += [item for item in (self.slippage_points, self.liquidity_lots_per_fill) if item is not None]
         if any(item.basis != "XM_MEASURED_COSTS" for item in items):
@@ -320,6 +346,28 @@ class NoXmMeasurement(ContractModel):
     consulted_at: UtcDatetime
 
 
+@dataclass(frozen=True, slots=True)
+class XmCharacteristics:
+    """Caractéristiques d'un symbole rendues par ``symbol_info`` sur un compte de démo XM, et leur référence."""
+
+    account_ref: str
+    symbol: str
+    reference: str
+    digits: int
+    point: Decimal
+    tick_size: Decimal
+    tick_value: Decimal
+    contract_size: Decimal
+    volume_min: Decimal
+    volume_max: Decimal
+    volume_step: Decimal
+    stops_level_points: int
+    swap_mode: int
+    swap_long: Decimal
+    swap_short: Decimal
+    swap_triple_weekday: int  # numérotation MT5 : 0 = dimanche
+
+
 def from_symbol_spec(
     spec: SymbolSpec,
     measured: MeasuredXmCosts,
@@ -333,6 +381,49 @@ def from_symbol_spec(
     """Paramètres d'un historique XM : caractéristiques de la ``SymbolSpec`` ``XM_DEMO``, coûts mesurés ; le glissement
     et la liquidité peuvent venir d'hypothèses déclarées (``execution_assumptions``), jamais plus favorables que la
     mesure quand elle existe."""
+    if spec.data_origin is not DataOrigin.XM_DEMO:
+        raise InstrumentParametersError("caractéristiques XM : SymbolSpec XM_DEMO seulement")
+    read = XmCharacteristics(
+        account_ref=spec.account_ref,
+        symbol=spec.symbol,
+        reference=f"SymbolSpec {spec.symbol} {spec.account_ref} relevée le {spec.captured_at.isoformat()}",
+        digits=spec.digits,
+        point=spec.point,
+        tick_size=spec.tick_size,
+        tick_value=spec.tick_value,
+        contract_size=spec.contract_size,
+        volume_min=spec.volume_min,
+        volume_max=spec.volume_max,
+        volume_step=spec.volume_step,
+        stops_level_points=spec.stops_level_points,
+        swap_mode=spec.swap_mode,
+        swap_long=spec.swap_long,
+        swap_short=spec.swap_short,
+        swap_triple_weekday=list(Weekday).index(spec.swap_triple_day),
+    )
+    return from_characteristics(
+        read,
+        measured,
+        parameters_id=parameters_id,
+        version=version,
+        price_source=price_source,
+        account_currency=account_currency,
+        execution_assumptions=execution_assumptions,
+    )
+
+
+def from_characteristics(
+    read: XmCharacteristics,
+    measured: MeasuredXmCosts,
+    *,
+    parameters_id: str,
+    version: str,
+    price_source: str,
+    account_currency: str,
+    execution_assumptions: Mapping[str, Sourced] | None = None,
+) -> InstrumentParameters:
+    """Règles communes à une ``SymbolSpec`` et à un rapport de lecture : l'appelant a déjà établi que ``read`` vient
+    d'un compte de démo XM."""
     assumptions = dict(execution_assumptions or {})
     unknown = sorted(set(assumptions) - set(EXECUTION_ONLY_FIELDS))
     if unknown:
@@ -342,41 +433,40 @@ def from_symbol_spec(
     slippage = assumptions.get("slippage_points", measured.slippage_points)
     if slippage is None:
         raise InstrumentParametersError("glissement : mesure XM ou hypothèse déclarée, jamais deviné")
-    if spec.data_origin is not DataOrigin.XM_DEMO:
-        raise InstrumentParametersError("caractéristiques XM : SymbolSpec XM_DEMO seulement")
-    if spec.swap_mode != POINTS_SWAP_MODE:
-        raise InstrumentParametersError(f"mode de swap {spec.swap_mode} non pris en charge (points seulement)")
+    if read.swap_mode != POINTS_SWAP_MODE:
+        raise InstrumentParametersError(f"swap_mode {read.swap_mode} non pris en charge (points seulement)")
     if not price_source.startswith("xm-demo"):
-        raise InstrumentParametersError("une SymbolSpec XM_DEMO s'applique à une source de prix xm-demo…")
-    reference = f"SymbolSpec {spec.symbol} {spec.server} relevée le {spec.captured_at.isoformat()}"
+        raise InstrumentParametersError("des caractéristiques XM_DEMO s'appliquent à une source de prix xm-demo…")
+    if price_source not in (read.account_ref, bid_source(read.account_ref)):
+        raise InstrumentParametersError(f"source de prix {price_source} : autre que celle du compte {read.account_ref}")
+    _check_measured_for(measured, read.symbol, price_source)
 
     def spec_value(value: Decimal | int) -> Sourced:
-        return Sourced(value=Decimal(value), basis="XM_SYMBOL_SPEC", reference=reference)
+        return Sourced(value=Decimal(value), basis="XM_SYMBOL_SPEC", reference=read.reference)
 
-    triple = list(Weekday).index(spec.swap_triple_day)
     parameters = InstrumentParameters(
         parameters_id=parameters_id,
         version=version,
-        symbol=spec.symbol,
+        symbol=read.symbol,
         price_source=price_source,
         account_currency=account_currency,
-        digits=spec.digits,
-        point=spec_value(spec.point),
-        tick_size=spec_value(spec.tick_size),
-        tick_value=spec_value(spec.tick_value),
-        contract_size=spec_value(spec.contract_size),
-        volume_min=spec_value(spec.volume_min),
-        volume_max=spec_value(spec.volume_max),
-        volume_step=spec_value(spec.volume_step),
-        stops_level_points=spec_value(spec.stops_level_points),
+        digits=read.digits,
+        point=spec_value(read.point),
+        tick_size=spec_value(read.tick_size),
+        tick_value=spec_value(read.tick_value),
+        contract_size=spec_value(read.contract_size),
+        volume_min=spec_value(read.volume_min),
+        volume_max=spec_value(read.volume_max),
+        volume_step=spec_value(read.volume_step),
+        stops_level_points=spec_value(read.stops_level_points),
         margin_rate=measured.margin_rate,
         spread_floor_points=measured.spread_floor_points,
         commission_per_lot_per_side=measured.commission_per_lot_per_side,
         slippage_points=slippage,
-        swap_long_points=spec_value(spec.swap_long),
-        swap_short_points=spec_value(spec.swap_short),
+        swap_long_points=spec_value(read.swap_long),
+        swap_short_points=spec_value(read.swap_short),
         rollover_utc_minute=measured.rollover_utc_minute,
-        swap_triple_weekday=spec_value(triple),
+        swap_triple_weekday=spec_value(read.swap_triple_weekday),
         liquidity_lots_per_fill=assumptions.get("liquidity_lots_per_fill", measured.liquidity_lots_per_fill),
     )
     issues = execution_prudence_issues(parameters, measured)
