@@ -361,7 +361,10 @@ Ordre imposé :
 5. Simulations brute, réaliste et majorées, chacune avec une stratégie neuve et la graine de l'expérience. Journal
    Parquet par scénario, cité avec son empreinte dans `artifacts`.
 6. Résultat consigné, quel qu'il soit. Une interruption donne un résultat `ABORTED` (segment scellé compté comme
-   ouvert en confirmation), puis l'erreur remonte : aucune exécution ne reste ouverte.
+   ouvert en confirmation), puis l'erreur remonte : aucune exécution ne reste ouverte. Le résultat garde le type de
+   l'erreur et la fonction où elle est survenue (`error_without_text`), jamais son texte : il peut citer un prix. Même
+   règle pour un walk-forward. L'erreur qui remonte garde son texte : la commande qui lance un backtest sur des barres
+   réelles ne doit pas l'afficher.
 
 Le résultat distingue la provenance des données de marché et la nature de l'exécution (ADR 0034 § 4 précisée) :
 

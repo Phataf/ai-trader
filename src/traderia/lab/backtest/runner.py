@@ -22,6 +22,7 @@ des données (``BacktestRequest``), un registre injecté, aucun effet hors du re
 
 from __future__ import annotations
 
+import traceback
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -558,6 +559,18 @@ def run_backtest_experiment(
     )
 
 
+def error_without_text(error: BaseException) -> str:
+    """Type de l'erreur et dernière fonction de ``traderia`` traversée, jamais son texte : il peut citer un prix, et un
+    résultat se garde et s'affiche. Aucun numéro de ligne : un rejeu après une retouche du code donnerait un autre
+    résultat."""
+    place = "hors de traderia"
+    for frame, _ in traceback.walk_tb(error.__traceback__):
+        module = str(frame.f_globals.get("__name__", ""))
+        if module.startswith("traderia."):
+            place = f"{module}, {frame.f_code.co_qualname}"
+    return f"{type(error).__name__} ({place})"
+
+
 def aborted_result(
     request: BacktestRequest,
     opened: OpenedRun,
@@ -565,7 +578,8 @@ def aborted_result(
     clock: Clock,
     error: Exception,
 ) -> ExperimentResult:
-    """Résultat d'une exécution interrompue : conservé, jamais concluant ; l'erreur remonte ensuite."""
+    """Résultat d'une exécution interrompue : conservé, jamais concluant, sans le texte de l'erreur, qui remonte ensuite
+    entière à l'appelant."""
     spec = request.spec
     return ExperimentResult(
         result_id=uuid7(),
@@ -588,7 +602,7 @@ def aborted_result(
         opened_holdout=holdout,
         data_origins=spec.data_origins,
         reproducibility=opened.reproducibility,
-        analysis=_analysis(spec, request, opened, f"Interrompu : {type(error).__name__} : {error}"),
+        analysis=_analysis(spec, request, opened, f"Interrompu : {error_without_text(error)}. Texte non consigné."),
     )
 
 

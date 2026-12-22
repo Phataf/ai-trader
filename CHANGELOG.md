@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-22, aucun prix dans un résultat interrompu
+
+- Laboratoire : le résultat d'un backtest ou d'un walk-forward interrompu ne garde plus le texte de l'erreur, qui
+  pouvait citer un prix. Il garde son type et la fonction où elle est survenue. L'erreur remonte entière à l'appelant,
+  comme avant. Aucun contrat, aucun schéma, aucune migration.
+
 ## [Non publié] — 2026-12-22, vérification d'intégrité du service simulé
 
 - **Défaut corrigé** : la recherche des tables cachées au rôle de contrôle pouvait échouer selon le plan choisi par
