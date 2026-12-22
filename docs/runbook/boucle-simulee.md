@@ -24,7 +24,7 @@ Les sorties passent toujours avant ce qui ne sert qu'aux entrées. Les réglages
 
 | Événement | Sens | Que faire |
 | --- | --- | --- |
-| `loop.step_failed` | une étape a échoué ; le passage a continué et se dit dégradé | lire l'événement précédent, qui dit pourquoi |
+| `loop.step_failed` | une étape a échoué ; le passage a continué et se dit dégradé. `INTENTS` : la file des intentions n'a pas pu être lue ou une intention n'a pas pu être menée au bout ; une file vide n'est pas un échec | lire l'événement précédent, qui dit pourquoi |
 | `loop.exits_held` | des sorties dues n'ont pas pu partir ; elles restent dues et seront retentées | voir `why` |
 | `loop.exits_still_due` | des sorties ont été traitées à ce passage mais restent dues : essai suivant attendu, issue inconnue, envoi refusé ou annulé, ou fermeture faite dont l'absence n'est pas encore prouvée | rien pendant quelques passages après une fermeture ; si elle dure, lire `runtime.exit_advice_alert` et l'état de la dernière commande |
 | `loop.exit_defect` | un défaut pendant les sorties, mis de côté le temps que les autres partent ; `loop.account_stopped` suit | voir la ligne suivante |

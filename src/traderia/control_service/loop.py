@@ -21,7 +21,8 @@ commandes échues ; 4. positions ; 5. sorties dues, puis celles que le mandat vi
   vieux que l'âge réglé, ou daté du futur, est un échec pour tout le passage. L'âge se relit au moment de chaque
   fermeture et avant chaque intention, car les étapes précédentes ont pu durer. Sans prix à jour, une fermeture due ne
   part pas et reste due. Une annulation part, car elle ne lit aucun prix.
-- **Échec connu** : l'étape rend ``False`` après son propre journal ; le passage continue et se dit dégradé.
+- **Échec connu** : l'étape rend ``False`` après son propre journal ; le passage continue et se dit dégradé. L'étape des
+  intentions a trois issues (``Intake``) : une file injoignable ne se confond jamais avec une file vide.
 - **Défaut** : l'étape lève. Le compte s'arrête visiblement, sans battement, et l'alerte nomme les tickets dus et les
   commandes sans issue, jamais un montant. Un défaut pendant l'étape des sorties est mis de côté : les autres sorties
   partent, le mandat est lu, celles qu'il exige sont inscrites et partent aussi, puis l'arrêt a lieu sur le **premier**
@@ -93,8 +94,17 @@ class Step(StrEnum):
     SETTLEMENT = "SETTLEMENT"
     INTEGRITY = "INTEGRITY"
     REGISTER = "REGISTER"
+    INTENTS = "INTENTS"
     SNAPSHOT = "SNAPSHOT"
     HEARTBEAT = "HEARTBEAT"
+
+
+class Intake(StrEnum):
+    """Issue de l'étape « intention ». Une file injoignable n'est pas une file vide."""
+
+    TAKEN = "TAKEN"  # une intention réclamée et traitée jusqu'au bout, refus compris
+    EMPTY = "EMPTY"  # rien à réclamer
+    FAILED = "FAILED"  # échec connu, déjà journalisé
 
 
 class PassHealth(StrEnum):
@@ -159,7 +169,8 @@ class LoopSettings:
 
 
 class LoopSteps(Protocol):
-    """Un booléen dit si l'étape a tout fait ; ``False`` est un échec connu, déjà journalisé. Lever est un défaut."""
+    """Un booléen dit si l'étape a tout fait ; ``False`` est un échec connu, déjà journalisé. Lever est un défaut.
+    ``take_intent`` a trois issues (``Intake``) : une file vide n'est pas un échec."""
 
     def push_quotes(self) -> QuoteReading: ...
 
@@ -197,8 +208,8 @@ class LoopSteps(Protocol):
 
     def refresh_register(self) -> bool: ...
 
-    def take_intent(self) -> bool:
-        """Réclame et traite une intention, accusé de réception compris ; ``False`` : la file est vide."""
+    def take_intent(self) -> Intake:
+        """Réclame et traite une intention, accusé de réception compris."""
         ...
 
     def write_snapshot(self) -> bool: ...
@@ -390,9 +401,14 @@ class SimulatedAccountLoop:
             and current.intents < self._settings.max_intents_per_pass
             and self._steps.entries_open()
         ):
-            if not self._step(current, Step.QUOTES, lambda: self._priced(quotes)) or not self._steps.take_intent():
+            if not self._step(current, Step.QUOTES, lambda: self._priced(quotes)) or not self._take(current):
                 return
             current.intents += 1
+
+    def _take(self, current: _Pass) -> bool:
+        intake = self._steps.take_intent()
+        self._step(current, Step.INTENTS, lambda: intake is not Intake.FAILED)
+        return intake is Intake.TAKEN
 
     # --- outils
 
@@ -467,6 +483,7 @@ def _tickets(due: tuple[DueExit, ...]) -> tuple[list[int], list[int]]:
 __all__ = [
     "DueExit",
     "HoldReason",
+    "Intake",
     "LoopBusyError",
     "LoopEnvironmentError",
     "LoopSettings",
