@@ -1,5 +1,15 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-22, copie en base de l'arrêt d'urgence (pas encore branchée)
+
+- `control/kill_switch_copy_pg.py` recopie l'arrêt local dans `tia.kill_switch_commands` et `tia.kill_switch_states`,
+  tables déjà présentes : aucune migration. L'arrêt local reste la seule source ; la copie ne le pose, ne le lève ni
+  ne le retarde.
+- Une ligne d'état ne s'ajoute que si le niveau change. Au moindre doute, « aucun arrêt » n'est jamais écrit.
+- `confirmed(compte)` rend l'arrêt « tout fermer » dont la copie est relue identique en base : ce sera la seule source
+  d'une fermeture `KILL_SWITCH`.
+- Aucun service ne l'appelle encore : les écrans doivent d'abord savoir dire qu'une ligne est ancienne.
+
 ## [Non publié] — 2026-12-22, écrans de la chaîne simulée (migration 0019)
 
 - Migration `0019` : sept vues de lecture sur les tables de la simulation, sans texte libre ni identité ; `tia_ui` les
