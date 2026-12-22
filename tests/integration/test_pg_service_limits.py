@@ -149,6 +149,22 @@ def test_a_limit_reached_while_issuing_leaves_no_command_then_one_and_only_one_g
     running.close()
 
 
+def test_a_limit_reached_while_signing_a_close_keeps_it_due_then_one_and_only_one_goes(desk: PgDesk) -> None:
+    running = started(desk, holding=HoldingRules(max_holding_days=0))
+    broker = running.account.broker
+    desk.publish(SESSION)
+    desk.run(running, 1)
+    assert statuses(desk) == [FILLED] and broker.send_count == 1
+    with held(desk, "LOCK TABLE tia.management_commands IN SHARE MODE"):
+        (state,) = desk.run(running, 1)
+        assert state.phase is Phase.RUNNING and beats(desk) == {"degraded"}
+        assert statuses(desk) == [FILLED] and broker.send_count == 1 and len(broker.positions()) == 1
+    desk.run(running, 12)
+    assert statuses(desk) == [FILLED, FILLED] and broker.send_count == 2 and broker.positions() == ()
+    assert beats(desk) == {"running"}
+    running.close()
+
+
 def test_after_a_late_beat_and_an_unwritten_move_the_gateway_opens_at_the_next_pass(desk: PgDesk) -> None:
     running = started(desk)
     desk.publish(SESSION)
