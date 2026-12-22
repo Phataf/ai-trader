@@ -261,6 +261,7 @@ class Observation:
         self._known: frozenset[tuple[str, int]] | None = None  # historique au rattachement ; None : aucun
         self._open = False
         self._attached = False
+        self._called = False
         self._stopped = False
         self._terminal: ProcessIdentity | None = None  # instance contrôlée avant ``initialize`` (P0-3, V14)
         self._progress = Progress()  # résultats du rattachement ; ceux des lots ne les changent pas
@@ -269,6 +270,11 @@ class Observation:
     def progress(self) -> Progress:
         """Rattachement, compte contrôlé, solde lu et validé : trois booléens, tels qu'obtenus au rattachement."""
         return self._progress
+
+    @property
+    def called(self) -> bool:
+        """``initialize`` a été appelé, même s'il a levé ou échoué ; ne revient jamais à faux."""
+        return self._called
 
     def open(self) -> ObservationFacts:
         self._require_not_stopped()
@@ -338,7 +344,7 @@ class Observation:
     def _attach(self) -> ObservationFacts:
         self._limiter.acquire(RequestCategory.INFO, None)  # avant le contrôle : aucune attente entre lui et l'appel
         _tier("poste", self._check_machine)  # juste avant : ``initialize`` lancerait un terminal fermé
-        self._attached = True  # avant l'appel : un échec a pu ouvrir la liaison
+        self._attached = self._called = True  # avant l'appel : un échec a pu ouvrir la liaison
         stopped: ObservationStoppedError | None = None
         try:
             done = self._session["initialize"](

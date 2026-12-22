@@ -24,9 +24,12 @@ le paquet et la table des processus ; rendu en dernier, après ``shutdown``, dan
 « refus », palier ``null``, motif ``READ_LOCK_HELD`` ou ``READ_LOCK_UNAVAILABLE``, rien n'est lu.
 
 Comptes B et C (``--account-ref``, liste fermée, A par défaut ; R et le laboratoire refusés) : la première lecture de
-chacun demande une confirmation distincte du propriétaire. Même rapport, seul ``account`` change. **L'ordre diffère de
-celui de A** : le fichier des comptes, qui n'est pas une lecture MT5, est examiné avant le verrou ; un compte absent ou
-non rempli est donc refusé sans demander le verrou. A garde le sien, verrou puis configuration.
+chacun demande une confirmation distincte du propriétaire. Même rapport, à deux différences près : ``account``, et
+``mt5_called`` en plus, vrai dès l'appel à ``initialize``, même s'il lève ou échoue, faux pour tout refus antérieur. Le
+rapport de A ne le porte pas : son lecteur, dans l'interface, refuse tout champ inconnu.
+
+**L'ordre diffère de celui de A** : le fichier des comptes, qui n'est pas une lecture MT5, est examiné avant le verrou ;
+un compte absent ou non rempli est donc refusé sans demander le verrou. A garde le sien, verrou puis configuration.
 
 Un compte, un terminal : deux entrées remplies de même numéro et serveur (``ACCOUNT_DECLARED_TWICE``) ou deux entrées de
 même terminal (``TERMINAL_SHARED``) font refuser toute lecture, celle de A comprise. Aucune option ne s'abrège :
@@ -134,6 +137,11 @@ def _progress(progress: Progress) -> Report:
     }
 
 
+def _called(account: str, called: bool) -> Report:
+    """B et C seulement : le rapport de A reste identique à l'octet (en-tête du module)."""
+    return {} if account == OBSERVED_ACCOUNT else {"mt5_called": called}
+
+
 def _facts(account: str, facts: ObservationFacts) -> Report:
     report: Report = {
         "result": "observé",
@@ -152,10 +160,10 @@ def _facts(account: str, facts: ObservationFacts) -> Report:
     return report
 
 
-def _refusal(*reasons: str) -> Report:
+def _refusal(account: str, *reasons: str) -> Report:
     """Refus avant toute lecture."""
     report: Report = {"result": "refus", "data_origin": None, "palier": None, "reasons": list(reasons)}
-    return report | _progress(Progress())
+    return report | _called(account, False) | _progress(Progress())
 
 
 def _observe(account: str, accounts: Path, compliance: Path, checked: Checked | None) -> tuple[int, Report]:
@@ -188,8 +196,9 @@ def _observe(account: str, accounts: Path, compliance: Path, checked: Checked | 
             report["palier"] = stopped.tier
             if stopped.initialize_failed:  # entier brut ou null ; seule la grille v3 l'interprète (D11-e)
                 report["attach_error_code"] = stopped.attach_error_code
+        report |= _called(account, observation is not None and observation.called)
         return 1, report | _progress(Progress() if observation is None else observation.progress)
-    return 0, _facts(account, facts) | _progress(observation.progress)
+    return 0, _facts(account, facts) | _called(account, True) | _progress(observation.progress)
 
 
 def _locked(account: str, accounts: Path, compliance: Path) -> tuple[int, Report]:
@@ -200,12 +209,12 @@ def _locked(account: str, accounts: Path, compliance: Path) -> tuple[int, Report
         try:
             checked = _configuration(account, accounts, compliance)
         except _RefusedError as refused:
-            return 1, _refusal(*refused.reasons)
+            return 1, _refusal(account, *refused.reasons)
     try:
         with held():
             code, report = _observe(account, accounts, compliance, checked)
     except ReadLockRefusedError as refused:
-        return 1, _refusal(refused.reason)
+        return 1, _refusal(account, refused.reason)
     return code, report
 
 

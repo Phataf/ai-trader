@@ -188,8 +188,12 @@ vert : ce lanceur n'en lit aucun. La checklist de l'opérateur est dans
 **Une confirmation écrite du propriétaire par compte, une seule lecture, B avant C.** Rien ne lance ce script : le
 propriétaire le tape dans une console PowerShell ordinaire, non élevée, depuis la racine du dépôt.
 
-- **Ce qui ne change pas.** Mêmes contrôles et même rapport que pour A ; seul `account` diffère. Le script attend
+- **Ce qui ne change pas.** Mêmes contrôles et même rapport que pour A, sauf `account` et `mt5_called`. Le script attend
   60 secondes, lit une fois, n'écrase aucun fichier et n'arrête jamais un terminal. Il prend le verrou des lectures.
+- **La lecture est-elle consommée ?** `mt5_called: false` : refus avant tout rattachement, elle ne l'est pas ;
+  `mt5_called: true` : tentative effective, même en échec, elle l'est. Rapport absent, vide ou illisible : elle est
+  tenue pour consommée jusqu'à ce que la coordination ait lu les fichiers. Dans tous les cas, un nouvel essai demande
+  un nouvel accord écrit du propriétaire. `attached` et `attach_error_code` servent de confirmation.
 - **Contrôle à l'écran par le propriétaire, avant de lancer** : le terminal affiche le compte de démo attendu, et sa liste
   de comptes ne contient aucun compte hors démo. Sinon, ne rien lancer. C'est la seule protection contre une erreur de
   compte avant le rattachement : le script ne vérifie l'identité qu'une fois rattaché au terminal.
