@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.ops_loop_support import fake_cim_instance, with_a_free_pid
 from traderia.mt5 import d12_launch as d12
 
 pytestmark = pytest.mark.unit
@@ -82,12 +83,14 @@ def _powershell(functions: tuple[str, ...], prelude: str, call: str) -> str:
         "-and $x.Name -eq $n }, $true); . ([scriptblock]::Create($f.Extent.Text)) }; "
         f"{call}"
     )
-    done = subprocess.run(  # noqa: S603 - PowerShell du système, fonctions de lecture extraites, table synthétique
-        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],  # noqa: S607
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
+    done = with_a_free_pid(
+        lambda: subprocess.run(  # noqa: S603 - PowerShell du système, fonctions extraites, table synthétique
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],  # noqa: S607
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
     )
     assert done.returncode == 0, done.stderr
     return done.stdout.strip()
@@ -105,7 +108,7 @@ def _table(rows: list[dict[str, object]]) -> str:
     items = ", ".join(
         "[pscustomobject]@{ " + "; ".join(f"{key} = {_ps(value)}" for key, value in row.items()) + " }" for row in rows
     )
-    return f"function Get-CimInstance {{ param($ClassName, $Filter) return @({items}) }}"
+    return fake_cim_instance(items)
 
 
 def _pids(function: str, rows: list[dict[str, object]], prelude: str) -> list[int]:

@@ -26,6 +26,7 @@ from tests.ops_loop_support import (
     SELF_PID,
     WINDOWS,
     api_serve_processes,
+    fake_cim_instance,
     process,
     ps_quote,
     run_powershell,
@@ -107,7 +108,7 @@ def _table_function(table: list[dict[str, Any]]) -> str:
     rows = json.dumps(table)
     # PowerShell 5.1 : ConvertFrom-Json passe un tableau JSON comme un seul objet ; ForEach-Object le déroule
     unrolled = f"@({ps_quote(rows)} | ConvertFrom-Json | ForEach-Object {{ $_ }})"
-    return f"function Get-CimInstance {{ param([string]$ClassName) return {unrolled} }}\n"
+    return fake_cim_instance(unrolled, "[string]$ClassName") + "\n"
 
 
 def _launcher_decision(path: Path, table: list[dict[str, Any]], tolerate: bool, tmp_path: Path) -> list[int]:
