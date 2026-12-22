@@ -94,7 +94,8 @@ class SimulatedIntegrity:
             hidden = self._hidden_tables() - UNVERIFIED_TABLES
             report = self._verify()
         except (SQLAlchemyError, ChainIntegrityError, OSError) as error:
-            _log.error("runtime.integrity_unknown", error_type=type(error).__name__)
+            code = getattr(getattr(error, "orig", None), "sqlstate", None)  # le code de la base, jamais son texte
+            _log.error("runtime.integrity_unknown", error_type=type(error).__name__, sqlstate=code)
             return
         if hidden:
             _log.error("runtime.integrity_unknown", hidden_tables=sorted(hidden))
