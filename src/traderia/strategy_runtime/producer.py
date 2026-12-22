@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import sys
+import argparse
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -11,6 +11,7 @@ from typing import Final
 from sqlalchemy import Engine
 
 from traderia.config.simulation_market import SimulationMarket
+from traderia.config.simulation_session import SimulationSession, load_simulation_session
 from traderia.config.strategy_sim import DEFAULT_STRATEGY_SIM_PATH, StrategySimConfig, load_strategy_sim_config
 from traderia.core.contracts import DataOrigin, TradingMode
 from traderia.core.ports import BarSource, Clock, SystemClock
@@ -39,20 +40,22 @@ def open_market_bars(market: SimulationMarket, clock: Clock) -> BarSource:
 
 def open_producer(
     config: StrategySimConfig,
+    session: SimulationSession,
     clock: Clock,
     *,
     open_engine: Callable[[DatabaseSettings, str], Engine] = _engine,
     open_bars: Callable[[SimulationMarket, Clock], BarSource] = open_market_bars,
 ) -> IntentProducer:
-    """Le livre prudent reprend les intentions encore valables déjà publiées, relues dans la base. Une série que lit
-    la stratégie et qui manque refuse le démarrage."""
+    """Publie sous le compte de la session ; les barres gardent celui qui les a générées. Le livre prudent reprend les
+    intentions de ce compte encore valables, relues dans la base. Une série que lit la stratégie et qui manque refuse
+    le démarrage."""
     engine = open_engine(config.database, ROLE)
     source = open_bars(config.market, clock)
     now = clock.now()
     spec = STRATEGIES[config.strategy_id].definition.specification(
         version=config.strategy_version, created_at=now, created_by="DEVELOPER", parameters=config.strategy_parameters
     )
-    context = IntentContext(config.account_ref, TradingMode.DEMO, DataOrigin.SIMULATED)
+    context = IntentContext(session.account_ref, TradingMode.DEMO, DataOrigin.SIMULATED)
     producer = IntentProducer(
         build_strategy(spec, context),
         source,
@@ -60,7 +63,7 @@ def open_producer(
         clock,
         symbols=list(config.market.points),
         points=config.market.points,
-        published=ContractStore(engine).live_intents(config.account_ref, now=now),
+        published=ContractStore(engine).live_intents(session.account_ref, now=now),
     )
     producer.check_series()
     return producer
@@ -82,12 +85,19 @@ def run(producer: IntentProducer, poll_seconds: int, *, sleep: Callable[[float],
 
 
 def main() -> None:
-    """``traderia-strategy-sim [configuration]``. Ne vise que la base de simulation ; tout écart refuse le démarrage."""
+    """``traderia-strategy-sim session [configuration]``. Ne vise que la base de simulation ; tout écart refuse le
+    démarrage, comme une session absente."""
+    parser = argparse.ArgumentParser(prog=SERVICE, description="Producteur de stratégie, en simulation seulement.")
+    parser.add_argument(
+        "session", type=Path, help="fichier de la session, par exemple config/ops/sessions/sim-s01.yaml"
+    )
+    parser.add_argument("configuration", type=Path, nargs="?", default=DEFAULT_STRATEGY_SIM_PATH)
+    arguments = parser.parse_args()
     configure_logging(service=SERVICE)
-    path = Path(sys.argv[1]) if sys.argv[1:] else DEFAULT_STRATEGY_SIM_PATH
-    config = load_strategy_sim_config(path)
-    producer = open_producer(config, SystemClock())
-    get_logger(SERVICE).info("producer_started", strategy_id=config.strategy_id, account_ref=config.account_ref)
+    session = load_simulation_session(arguments.session)
+    config = load_strategy_sim_config(arguments.configuration)
+    producer = open_producer(config, session, SystemClock())
+    get_logger(SERVICE).info("producer_started", strategy_id=config.strategy_id, account_ref=session.account_ref)
     run(producer, config.poll_seconds)
 
 

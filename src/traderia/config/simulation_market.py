@@ -44,6 +44,7 @@ class SimulationMarket(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     account_ref: Annotated[str, Field(pattern=r"^sim-[a-z0-9][a-z0-9\-]{1,40}$")]
+    """Compte qui a généré les barres ; jamais celui d'une session (``simulation_session``)."""
     shift_weeks: Annotated[int, Field(ge=1, le=520)]
     """Semaines ajoutées aux dates du jeu ; l'horloge reste réelle."""
     instruments: Annotated[tuple[SimulatedInstrument, ...], Field(min_length=1)]
