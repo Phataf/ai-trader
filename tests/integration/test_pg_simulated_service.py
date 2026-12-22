@@ -47,6 +47,7 @@ from traderia.storage.db.streams import PgChainedStream
 pytestmark = pytest.mark.integration
 
 SECOND = "sim-s02"
+BOUNDS = {"lock_timeout": "10s", "statement_timeout": "60s", "idle_in_transaction_session_timeout": "60s"}
 DATABASE = load_strategy_sim_config(ROOT / "config/ops/strategy-sim.yaml").database
 
 
@@ -90,6 +91,8 @@ def desk(pg_db: PgTestDatabase, tmp_path: Path) -> Iterator[PgDesk]:
     with pg_db.child(EnvironmentKind.SIMULATION) as db:
         with db.engine.begin() as connection:  # droit posé sur DEV-SIM par son administrateur, jamais par une migration
             connection.execute(text("GRANT SELECT ON public.alembic_version TO tia_control"))
+            for name, limit in BOUNDS.items():  # une attente sans fin devient un échec, qui nomme la requête
+                connection.execute(text(f"ALTER DATABASE \"{db.name}\" SET {name} = '{limit}'"))
         yield PgDesk(tmp_path, db)
 
 

@@ -66,11 +66,12 @@ def test_concurrent_issuers_audit_a_single_issue(pg_db: PgTestDatabase) -> None:
         with contextlib.suppress(CommandReplayError):  # trois des quatre perdent ; seul l'audit est compté ici
             issuer(pg_db).issue(intent=the_intent, risk=r, compliance=c, now=AT)
 
-    threads = [threading.Thread(target=contender) for _ in range(4)]
+    threads = [threading.Thread(target=contender, daemon=True) for _ in range(4)]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join(timeout=30)
+    assert not any(thread.is_alive() for thread in threads), "un émetteur attend encore"
     seen = events(pg_db, the_intent)
     assert seen.count(("order_command.issued", None)) == 1
     assert seen.count(("order_command.refused", "replay")) == 3

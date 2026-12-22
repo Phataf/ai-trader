@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import multiprocessing
+import time
 from collections.abc import Iterator
 from multiprocessing.synchronize import Event
 from typing import Any
@@ -23,11 +24,13 @@ def _engine(url: Any) -> Any:
     return create_engine(url, hide_parameters=True, connect_args={"options": f"-c role={ROLE}"})
 
 
-def _hold(url: Any, taken: Event, leave: Event) -> None:
-    """Autre processus : prend le verrou, le dit, puis le garde."""
-    SimulationLock(_engine(url)).take()
+def _hold(url: Any, taken: Event) -> None:
+    """Autre processus : prend le verrou, le dit, puis le garde jusqu'à ce qu'on le tue."""
+    held = SimulationLock(_engine(url))  # nommé : sans référence, sa connexion pourrait se fermer d'elle-même
+    held.take()
     taken.set()
-    leave.wait(PATIENCE)
+    time.sleep(PATIENCE)
+    held.release()
 
 
 def _race(url: Any, ready: Any, results: Any) -> None:
@@ -49,35 +52,39 @@ def mine(pg_db: PgTestDatabase) -> Iterator[SimulationLock]:
 
 
 def test_another_process_holds_the_lock_until_it_dies(pg_db: PgTestDatabase, mine: SimulationLock) -> None:
+    """Aucun événement ne sert à le faire partir : ``Event.set`` attend le réveil de qui dort dessus, donc sans fin
+    s'il a été tué."""
     context = multiprocessing.get_context("spawn")
-    taken, leave = context.Event(), context.Event()
-    other = context.Process(target=_hold, args=(pg_db.url(), taken, leave))
+    taken = context.Event()
+    other = context.Process(target=_hold, args=(pg_db.url(), taken), daemon=True)
     other.start()
     try:
-        assert taken.wait(PATIENCE)
+        assert taken.wait(PATIENCE), "l'autre processus n'a pas pris le verrou"
         with pytest.raises(SimulationLockHeldError):
             mine.take()
         other.kill()  # coupure brutale : aucun geste de fin
         other.join(PATIENCE)
+        assert other.exitcode is not None, "l'autre processus vit encore"
         with pg_db.engine.connect() as connection:  # le serveur rend le verrou avec la connexion morte
             connection.execute(text("SELECT pg_sleep(1)"))
         mine.take()
         assert mine.held()
     finally:
-        leave.set()
+        other.kill()  # sans effet s'il est déjà mort
         other.join(PATIENCE)
 
 
 def test_two_processes_that_start_together_leave_one_winner(pg_db: PgTestDatabase) -> None:
     context = multiprocessing.get_context("spawn")
     ready, results = context.Barrier(2), context.Queue()
-    both = [context.Process(target=_race, args=(pg_db.url(), ready, results)) for _ in range(2)]
+    both = [context.Process(target=_race, args=(pg_db.url(), ready, results), daemon=True) for _ in range(2)]
     for process in both:
         process.start()
     answers = sorted(results.get(timeout=PATIENCE) for _ in both)
     for process in both:
         process.join(PATIENCE)
     assert answers == ["passe", "refusé"]
+    assert [process.exitcode for process in both] == [0, 0]
 
 
 def test_a_connection_cut_by_the_server_loses_the_lock_for_good(pg_db: PgTestDatabase, mine: SimulationLock) -> None:
