@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-22, contrôles d'import HISTO-XM (adaptateur 1.3.0)
+
+- Laboratoire : sept contrôles (C1 à C7) avant l'import d'un jeu du compte de démo lu par HISTO-XM (séance de l'appel,
+  dernière barre fermée et récente, ouverture des semaines, heure de cotation). Un jeu en défaut n'entre pas au
+  catalogue ; aucun paramètre ne les contourne. Un jeu `SIMULATED` n'y est pas soumis et ses notes le disent. Un jeu du
+  compte de démo importé avant la version 1.3.0 ne s'ouvre plus : le réimporter. Aucun contrat ni migration.
+- CLI : `traderia lab import-histo-xm` importe un dossier de lecture au catalogue, avec un essai `--dry-run`.
+
 ## [Non publié] — 2026-12-22, continuité à `336afa2`
 
 - Documentation : état au 22/12 (n°166 à n°182), décisions du propriétaire du 21/12 à 20:08 et du 22/12 à 00:30, cibles

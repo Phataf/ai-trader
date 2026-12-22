@@ -16,6 +16,9 @@ bloquante, sur le modèle de ``import_mt5_csv`` :
    mesuré ; mesure hors des fenêtres d'exclusion ; pour un jeu ``XM_DEMO``, base « New York + 7 h » seulement et
    preuve 1 acquise sur les heures M15 du serveur, sinon refus nommé. Un jeu ``SIMULATED`` n'est pas soumis à la
    preuve 1 et ses notes le disent ;
+4 bis. **contrôles d'import** (C1 à C7, ``histo_xm_checks.py``), jeu ``XM_DEMO`` : appel en séance, dernière barre
+   fermée et récente, ouverture des semaines, heure de cotation. Avant toute écriture ; aucun paramètre ne les
+   contourne. Un jeu ``SIMULATED`` n'y est pas soumis et ses notes le disent ;
 5. **lecture et contrôle qualité** : ``read_mt5_bars_csv`` (horodatages du serveur convertis par la convention
    déclarée), puis ``check_bars`` ; aucune barre n'est retirée, une barre de fermeture est signalée ;
 6. **heures brutes** : chaque barre gardée garde l'heure du serveur, texte lu tel quel, à côté de son heure UTC, dans
@@ -60,12 +63,13 @@ from ..mt5_csv import TimeBasis, read_mt5_bars_csv
 from ..quality import CHECKER_VERSION, DEFAULT_THRESHOLDS, QualityThresholds, check_bars
 from ..xm_snapshot import LABEL_PREFIX, SOURCE_PREFIX, XM_MENTION
 from .h1 import expected_offset_seconds, measurement_excluded, prove, read_server_times
+from .histo_xm_checks import BarsFile, check_import
 from .importer import check_rights
 
 MANIFEST_NAME: Final = "manifest.json"
 MANIFEST_VERSION: Final = "2"
 ADAPTER_NAME: Final = "histo-xm-csv"
-ADAPTER_VERSION: Final = "1.2.0"  # manifest v2: exact symbol name declared per account, quote time
+ADAPTER_VERSION: Final = "1.3.0"  # import checks C1 to C7 before anything is written
 TIMEFRAMES_ALLOWED: Final = ("M15", "M1")
 MANIFEST_KEYS: Final = frozenset(
     {
@@ -296,6 +300,48 @@ def _check_time_basis(origin: DataOrigin, manifest: Mapping[str, Any], time_basi
     return result.sentence(offset_seconds=offset, measured_at=measured_text)
 
 
+def _raw_times(path: Path) -> list[str]:
+    """Colonne ``datetime`` telle qu'écrite, pour la comparer au manifeste."""
+    with path.open(newline="", encoding="utf-8-sig") as handle:
+        return [(row.get("datetime") or "").strip() for row in csv.DictReader(handle)]
+
+
+def _import_checks(
+    directory: Path,
+    manifest: Mapping[str, Any],
+    entries: Mapping[str, Mapping[str, Any]],
+    *,
+    origin: DataOrigin,
+    account_ref: str,
+    price_source: str,
+    time_basis: TimeBasis,
+    timeframe: Timeframe,
+) -> str:
+    """Contrôles C1 à C7 (``histo_xm_checks``) sur le fichier M15 et sur celui de l'unité importée : rend la phrase des
+    notes, ou refuse l'import. Un jeu simulé n'a ni appel ni séance à juger : sa note le dit."""
+    if origin is DataOrigin.SIMULATED:
+        return "Contrôles d'import C1 à C7 non appliqués : jeu simulé."
+    files = [
+        BarsFile(
+            unit,
+            entries[unit]["first_bar"],
+            entries[unit]["last_bar"],
+            entries[unit]["window_ms"],
+            _raw_times(directory / str(entries[unit]["path"])),
+        )
+        for unit in dict.fromkeys(("M15", timeframe))
+    ]
+    notes = check_import(
+        account_ref=account_ref,
+        price_source=price_source,
+        time_basis=time_basis,
+        files=files,
+        quote_time_server=manifest["quote_time_server"],
+        quote_window_ms=manifest["quote_window_ms"],
+    )
+    return " ".join(notes)
+
+
 def _raw_server_times(path: Path, time_basis: TimeBasis) -> dict[datetime, str]:
     """Heure brute de chaque instant UTC, texte de la colonne ``datetime`` lu tel quel ; première occurrence gardée,
     comme ``_deduplicate``."""
@@ -378,6 +424,16 @@ def import_histo_xm(
         raise LabDataError(f"unité {timeframe} absente du manifeste")
     _check_files(directory, entries)
     basis_note = _check_time_basis(origin, manifest, time_basis, directory / str(entries["M15"]["path"]))
+    checks_note = _import_checks(
+        directory,
+        manifest,
+        entries,
+        origin=origin,
+        account_ref=account_ref,
+        price_source=price_source,
+        time_basis=time_basis,
+        timeframe=timeframe,
+    )
     symbol = str(manifest["symbol"])
     source_ref = f"{manifest['module']} {manifest['module_version']}, manifeste sha256 {manifest_sha256}"
     notes = (
@@ -385,7 +441,7 @@ def import_histo_xm(
         f"{manifest['server_offset_measured_at']} (mesure ponctuelle). Symbole déclaré par compte : {SYMBOLS_PATH}, "
         f"sha256 {declared.sha256}. Barre en formation exclue par le collecteur. "
         "Aucune barre retirée : les barres de fermeture sont signalées par le contrôle qualité. "
-        f"{basis_note}"
+        f"{basis_note} {checks_note}"
     )
     if origin is DataOrigin.SIMULATED and any(XM_MENTION.search(text) for text in (title, notes, source_ref)):
         raise LabDataError("jeu SIMULATED présenté comme venant de XM : refusé")

@@ -103,6 +103,12 @@ uv run traderia lab import-histo-xm <dossier de la lecture> --catalog <catalogue
 - `--server-ny-offset` : écart entre l'heure du serveur et l'heure de New York, en heures, tel que D12 l'a établi.
   Sans lui, pas d'import : aucune conversion n'est supposée.
 - `--timeframe M1` pour la seconde unité, sous un autre `--dataset-id`.
+- **Contrôles d'import C1 à C7** (adaptateur 1.3.0) : sur un jeu lu sur le compte de démo, avant toute écriture, l'appel
+  doit tomber en séance, la dernière barre être fermée et récente, les semaines ouvrir le lundi à 00:00 (10 % d'écarts
+  au plus) et l'heure de cotation ne pas venir après l'appel. Un refus nomme le contrôle (`contrôle d'import C<n>`), rien
+  n'entre au catalogue et le dossier de lecture reste tel quel. Aucune option ne les contourne.
+- Un jeu du compte de démo importé par un adaptateur antérieur à 1.3.0 ne s'ouvre ni pour un backtest ni pour une
+  lecture de barres : le réimporter sous une nouvelle version. **La lecture de A ne s'importe qu'avec la version 1.3.0 au moins.**
 - Si l'essai est coupé brutalement, un dossier `traderia-essai-import-…` peut rester dans le dossier temporaire de
   Windows, avec des prix : le propriétaire le retire lui-même.
 - **La licence est écrite par le propriétaire** (champs du contrat `DatasetLicence`, `checked_by: OWNER`). La commande
