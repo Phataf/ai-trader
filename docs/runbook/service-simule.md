@@ -183,6 +183,11 @@ déjà enregistrée reste enregistrée ; le message le dit.
   refus. Au journal : `simulated_steps.sending_interrupted` une fois, puis à chaque passage
   `runtime.exit_advice_alert` avec `RECONCILE`. La position reste ouverte et aucune autre fermeture n'est signée : la
   fin sera non constatée.
+- **Base lente, ou verrou tenu par un autre programme** : le service attend au plus 5 secondes un verrou, et au plus
+  10 secondes une instruction. Au-delà, l'opération compte comme échouée, jamais comme faite : une entrée ne part pas,
+  une sortie reste due, une issue non écrite se relit chez le courtier factice. Le passage suivant réessaie. Une
+  commande déjà signée qui n'a pas pu partir attend son expiration, 30 secondes, avant qu'une autre fermeture soit
+  signée. Si ces échecs se répètent, vérifier la base. Aucun autre programme n'a ces limites.
 - **Verrou perdu** (`Fin à constater`) : un autre processus a pris la base. Le service n'écrit plus rien, pas même son
   état « arrêté ».
 

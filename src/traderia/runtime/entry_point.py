@@ -49,7 +49,11 @@ from traderia.storage.dataset_bars import DatasetBars, DatasetBarsError
 from traderia.storage.db.budget import LeaseError
 from traderia.storage.db.command_journal import CommandJournalError, CommandJournalIntegrityError
 from traderia.storage.db.settings import DatabaseSettings
-from traderia.storage.db.simulation import SimulationDatabaseRefusedError, open_simulation_engine
+from traderia.storage.db.simulation import (
+    SimulationDatabaseRefusedError,
+    connect_with_limits,
+    open_simulation_engine,
+)
 from traderia.storage.shifted_bars import ShiftedBars
 from traderia.storage.simulated_quotes import QuoteSourceError, SimulatedQuotes
 
@@ -118,7 +122,7 @@ def state_folder(settings: SimulatedSettings) -> str:
 
 
 def _engine(settings: DatabaseSettings, role: str) -> Engine:
-    return open_simulation_engine(settings, role)
+    return open_simulation_engine(settings, role, connect=connect_with_limits)
 
 
 def open_world(market: SimulationMarket, clock: Clock) -> SimulatedWorld:
