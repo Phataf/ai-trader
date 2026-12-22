@@ -332,10 +332,11 @@ def test_unfilled_entries_are_not_twins(launch: AccountLaunch) -> None:
     assert launch.ask()[0] == 0
 
 
-def test_one_terminal_for_two_accounts_is_refused(launch: AccountLaunch) -> None:
-    launch.write(config("xm-demo-b"), config("xm-demo-c", login=1, terminal_path=exe("xm-demo-b").upper()))
-    launch.open("xm-demo-b")
-    code, report = launch.read("xm-demo-b")
+@pytest.mark.parametrize("asked", ["xm-demo-a", "xm-demo-b"])
+def test_one_terminal_for_two_accounts_is_refused(launch: AccountLaunch, asked: str) -> None:
+    launch.write(config(asked), config("xm-demo-c", login=1, terminal_path=exe(asked).upper()))
+    launch.open(asked)
+    code, report = launch.read(asked)
     assert (code, report["reasons"], launch.loaded) == (1, ["TERMINAL_SHARED"], 0)
 
 
