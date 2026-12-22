@@ -34,6 +34,8 @@ function mandate(changes: Partial<MandateView> = {}): MandateView {
     mode: "DEMO",
     status: "IN_FORCE",
     account_refs: ["xm-demo-a"],
+    simulated_account_refs: [],
+    withheld_account_refs: 0,
     valid_from: "2026-12-10T00:00:00Z",
     valid_until: "2027-03-10T00:00:00Z",
     issued_at: "2026-12-09T00:00:00Z",
@@ -97,6 +99,8 @@ function risk(changes: Partial<RiskResponse> = {}): RiskResponse {
         mandate_id: "m1-demo",
         version: 1,
         account_refs: ["xm-demo-a"],
+        simulated_account_refs: [],
+        withheld_account_refs: 0,
         limits: [
           {
             limit: "risk_per_trade",
