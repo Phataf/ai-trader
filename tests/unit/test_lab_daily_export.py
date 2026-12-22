@@ -34,7 +34,7 @@ SUMMER = datetime(2024, 7, 1, 21, tzinfo=UTC)  # lundi 17 h à New York, heure d
 WINTER = datetime(2024, 1, 8, 22, tzinfo=UTC)  # lundi 17 h à New York, heure d'hiver
 DAY = timedelta(days=1)
 NOW = datetime(2026, 12, 21, tzinfo=UTC)
-REAL_ORIGINS = (DataOrigin.EXTERNAL_HISTORICAL,)
+REAL_ORIGINS = (DataOrigin.XM_DEMO, DataOrigin.EXTERNAL_HISTORICAL)
 
 
 def new_york() -> ServerDay:
