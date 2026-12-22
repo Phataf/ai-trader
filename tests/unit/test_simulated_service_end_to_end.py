@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from base64 import b64encode
+from collections.abc import Iterable, Mapping
 from datetime import timedelta
 from decimal import Decimal
 from hashlib import sha256
@@ -14,6 +15,7 @@ from uuid import UUID
 import pytest
 import structlog
 from pydantic import ValidationError
+from sqlalchemy import Connection
 
 from tests.factories import management
 from tests.simulated_service_support import PASS, Bench, MemoryJournal
@@ -45,13 +47,14 @@ from traderia.core.contracts.enums import (
     ManagementReason,
 )
 from traderia.core.ids import uuid7
+from traderia.core.ports import TradeRetcode
 from traderia.core.signing import seal
-from traderia.mt5.fake_broker import Timeout
+from traderia.mt5.fake_broker import ForceRetcode, Timeout
 from traderia.mt5.guardian_bridge import GuardianFiles
 from traderia.mt5.simulation_stop import simulation_journal, simulation_kill_switch
 from traderia.observability.logging import configure_logging
 from traderia.runtime.simulated_service import RunningSession
-from traderia.storage.db.command_journal import CommandJournalError
+from traderia.storage.db.command_journal import CommandJournalError, CommandState
 from traderia.storage.db.service_states import BeatStatus
 
 pytestmark = pytest.mark.unit
@@ -479,6 +482,49 @@ def test_an_exit_whose_write_is_uncertain_degrades_holds_the_entries_then_is_due
     bench.publish(SESSION, side=Side.SELL, stop_loss=price + Decimal("0.00100"), take_profit=price - Decimal("0.00300"))
     bench.run(running, 1)
     assert broker.send_count == 3  # les entrées reprennent
+
+
+@pytest.mark.parametrize(
+    ("answer", "closed"),
+    [
+        pytest.param(ForceRetcode(TradeRetcode.REJECT), True, id="refused"),
+        pytest.param(Timeout(executed=False), False, id="unknown"),
+    ],
+)
+def test_one_failed_read_of_an_exit_command_never_ends_the_session(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, answer: ForceRetcode | Timeout, closed: bool
+) -> None:
+    """La première fermeture n'aboutit pas. Au passage suivant, son état ne se lit pas : rien ne se signe, la sortie
+    reste due, la session vit. Relu ensuite, un refus donne une nouvelle fermeture, une seule ; une issue inconnue
+    n'en donne aucune."""
+    bench.sign(SESSION, holding=HoldingRules(max_holding_days=0))
+    running = bench.service().start(SESSION)
+    bench.run(running, 2)
+    bench.publish(SESSION)
+    bench.run(running, 1)
+    broker, states_of = running.account.broker, bench.base.states_of
+    broker.script_send(answer)
+    bench.run(running, 1)
+    commands, sends = len(bench.base.commands_), broker.send_count
+    assert (commands, sends) == (2, 2)
+    failed: list[object] = []
+
+    def once(command_ids: Iterable[UUID], *, connection: Connection | None = None) -> Mapping[UUID, CommandState]:
+        if not failed:
+            failed.append(command_ids)
+            raise CommandJournalError("lecture impossible")
+        return states_of(command_ids, connection=connection)
+
+    monkeypatch.setattr(bench.base, "states_of", once)
+    (state,) = bench.run(running, 1)
+    assert failed and state.phase is Phase.RUNNING
+    assert bench.base.beats[-1] is BeatStatus.DEGRADED
+    assert (len(bench.base.commands_), broker.send_count) == (commands, sends)  # rien de signé, rien d'envoyé
+
+    bench.run(running, 40)
+    assert (broker.positions() == ()) is closed
+    assert broker.send_count == len(bench.base.commands_) == sends + closed
+    assert bench.base.beats[-1] is (BeatStatus.RUNNING if closed else BeatStatus.DEGRADED)
 
 
 # --- refus du démarrage -----------------------------------------------------------------------------------------------

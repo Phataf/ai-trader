@@ -6,6 +6,7 @@ branche où rien ne doit être signé ni envoyé, avec un courtier et un émette
 - une lecture du courtier en échec : ``False``, l'émetteur n'est pas appelé ;
 - un refus de l'émetteur : ``False``, avec son code, rien n'est envoyé ;
 - une signature, un contrat, un carnet ou une base en échec : ``False``, journal critique, rien n'est envoyé ;
+- l'état de la commande précédente illisible : ``False``, journal critique, rien n'est signé ;
 - une alerte de l'avis : journal critique ; une issue inconnue n'est jamais signée de nouveau ;
 - tout autre défaut, et toute erreur de l'envoi, remontent à la boucle.
 
@@ -17,6 +18,7 @@ from __future__ import annotations
 from collections.abc import MutableMapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any
+from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
@@ -35,6 +37,7 @@ from traderia.core.contracts.enums import CommandStatus, ManagementAction, Manag
 from traderia.core.ports import BrokerDisconnectedError, BrokerError, BrokerOrder, BrokerPosition, FixedClock
 from traderia.core.signing import SignatureError
 from traderia.runtime.exit_sending import BookNoter, SignedExitSender
+from traderia.storage.db.command_journal import CommandJournalError, CommandJournalIntegrityError
 
 pytestmark = pytest.mark.unit
 
@@ -130,6 +133,7 @@ class Bench:
         self.sent: list[ManagementCommand] = []
         self.send_error: Exception | None = None
         self.specs: list[str] = []
+        self.read_error: Exception | None = None
         self.sender = SignedExitSender(
             account_ref=A,
             recovery=self.recovery,
@@ -137,9 +141,14 @@ class Bench:
             spec=self.spec,
             issuer=self.issuer,
             send=self.send,
-            read=self.readings.get,
+            read=self.read,
             clock=self.clock,
         )
+
+    def read(self, command_id: UUID) -> CommandReading | None:
+        if self.read_error is not None:
+            raise self.read_error
+        return self.readings.get(command_id)
 
     def spec(self, symbol: str) -> SymbolSpec | None:
         self.specs.append(symbol)
@@ -274,6 +283,24 @@ def test_a_command_still_in_the_hands_of_the_gateway_waits_without_an_alert() ->
         assert bench.act() is True
     assert bench.issuer.calls == [] and bench.sent == []
     assert events(logs, "runtime.exit_advice_alert") == []
+
+
+@pytest.mark.parametrize("error", [CommandJournalError("base"), CommandJournalIntegrityError("suite abîmée")])
+def test_an_unreadable_previous_command_signs_nothing_then_the_exit_is_followed_again(error: Exception) -> None:
+    """« Non lu » n'est ni « aucune commande », qui signerait deux fois, ni un défaut, qui arrêterait la boucle."""
+    bench = Bench(last=CommandStatus.REJECTED)
+    bench.read_error = error
+    with capture_logs() as logs:
+        assert bench.act() is False
+    assert bench.issuer.calls == [] and bench.sent == []
+    [entry] = events(logs, "runtime.exit_command_unread")
+    assert entry["log_level"] == "critical" and entry["error_type"] == type(error).__name__
+    assert entry["position_ticket"] == HELD
+    assert bench.still_due()
+
+    bench.read_error = None
+    assert bench.act() is True
+    assert bench.sent == [bench.issuer.command]
 
 
 # --- rien à lire ------------------------------------------------------------------------------------------------------
