@@ -97,7 +97,7 @@ def test_the_server_applies_both_limits_and_a_shorter_one_wins_only_for_its_tran
     desk: PgDesk, role: str
 ) -> None:
     engine = desk.db.as_role(role)
-    seen: list[tuple[str, str]] = []
+    seen: list[tuple[str, str] | None] = []
 
     @event.listens_for(engine, "before_cursor_execute")
     def _look(connection: Connection, _cursor: Any, statement: str, *_: Any) -> None:
