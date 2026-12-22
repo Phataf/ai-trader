@@ -11,6 +11,10 @@ Règles tenues ici, avec des doubles pour chaque étape :
 - une sortie retenue garde l'instant où elle est devenue due : le compte rendu dit depuis combien de temps elle attend ;
 - un balayage en échec rend le journal incertain : reconstruction au même passage, avant toute sortie ;
 - une sortie en échec n'arrête pas les autres ;
+- **un défaut sur une sortie n'empêche jamais d'inscrire celles que le mandat exige** : il est mis de côté, le mandat
+  est lu, les nouvelles sorties partent, puis le compte s'arrête sur le premier défaut ;
+- **une sortie encore due après l'étape des sorties se dit** : le passage n'est pas sain et le compte rendu la nomme, à
+  part des étapes en échec. Elle ne ferme pas les entrées par cette voie : la règle « sortie due » les refuse déjà ;
 - **une sortie déjà due n'attend jamais le mandat** : elle part avant que les nouvelles décisions ne le lisent ;
 - une étape rend ``False`` pour un échec connu ; une **exception** est un défaut : le compte s'arrête visiblement, sans
   battement, et l'alerte nomme les tickets et les commandes, jamais un montant ;
@@ -85,6 +89,7 @@ class Steps:
         self.opens_entries = True  # une reconstruction réussie ouvre aussi aux entrées
         self.due: tuple[DueExit, ...] | None = ()
         self.decided: tuple[DueExit, ...] = ()  # sorties que le mandat rend dues à ce passage
+        self.stays: set[DueExit] = set()  # réussies, mais encore dues ensuite : attente, réconciliation, refus
         self.waiting = 0  # intentions dans la file
         self.beats: list[bool] = []
         self.during: dict[str, Callable[[], None]] = {}
@@ -122,7 +127,10 @@ class Steps:
         return done
 
     def act_on_exit(self, due: DueExit) -> bool:
-        return self._done(f"exit:{due.position_ticket or due.order_ticket}")
+        done = self._done(f"exit:{due.position_ticket or due.order_ticket}")
+        if done and self.due is not None and due not in self.stays:
+            self.due = tuple(item for item in self.due if item != due)
+        return done
 
     def settle_unknown(self) -> bool:
         return self._done("settle")
@@ -211,6 +219,7 @@ def test_a_first_pass_runs_every_step_in_order(bench: Bench) -> None:
         "exit:7",
         "exit:9",
         "decide",
+        "due",
         "due",
         "settle",
         "integrity",
@@ -350,7 +359,7 @@ def test_a_command_set_aside_is_tried_again_without_a_restart_after_the_exits(be
     assert bench.loop.run_once().health is PassHealth.DEGRADED
     assert "rebuild" not in bench.steps.calls
     bench.clock.advance(1)
-    bench.steps.opens_entries, bench.steps.waiting = True, 1
+    bench.steps.due, bench.steps.opens_entries, bench.steps.waiting = (CLOSE,), True, 1
     bench.again()
     report = bench.loop.run_once()
     assert bench.order("exit:7", "settle", "rebuild", "intent") == sorted(
@@ -396,11 +405,11 @@ def test_a_gateway_closed_by_one_exit_holds_the_next(bench: Bench) -> None:
 
 
 def test_an_exit_already_due_leaves_before_the_mandate_is_read_and_the_new_one_after(bench: Bench) -> None:
-    bench.steps.due, bench.steps.decided = (CLOSE,), (OTHER_CLOSE,)
+    bench.steps.due, bench.steps.decided, bench.steps.stays = (CLOSE,), (OTHER_CLOSE,), {CLOSE}
     report = bench.loop.run_once()
     assert bench.order("exit:7", "decide", "exit:8") == sorted(bench.order("exit:7", "decide", "exit:8"))
     assert bench.steps.calls.count("exit:7") == 1  # encore due, elle ne repart pas au même passage
-    assert (report.health, report.held_exits) == (PassHealth.HEALTHY, ())
+    assert (report.health, report.held_exits, report.still_due) == (PassHealth.DEGRADED, (), (CLOSE,))
 
 
 def test_a_mandate_that_cannot_be_read_holds_only_the_new_decisions(bench: Bench) -> None:
@@ -592,6 +601,58 @@ def test_failed_quotes_are_a_failure(bench: Bench) -> None:
     assert (report.health, report.failed) == (PassHealth.DEGRADED, (Step.QUOTES,))
 
 
+# --- sorties encore dues ----------------------------------------------------------------------------------------------
+
+
+def test_an_exit_still_due_after_its_step_is_named_and_the_pass_is_not_healthy(bench: Bench) -> None:
+    bench.steps.due, bench.steps.stays, bench.steps.waiting = (CLOSE, CANCEL), {CLOSE}, 1
+    with capture_logs() as logs:
+        report = bench.loop.run_once()
+    assert (report.health, report.still_due, report.held_exits) == (PassHealth.DEGRADED, (CLOSE,), ())
+    assert bench.steps.beats == [False]
+    assert (report.failed, report.intents) == ((), 1)  # la règle « sortie due » refuse l'entrée, pas la boucle
+    told = [e for e in logs if e["event"] == "loop.exits_still_due"]
+    assert [(e["position_tickets"], e["order_tickets"], e["log_level"]) for e in told] == [([7], [], "warning")]
+
+
+def test_the_pass_is_healthy_again_once_nothing_is_due(bench: Bench) -> None:
+    bench.steps.due, bench.steps.stays = (CLOSE,), {CLOSE}
+    assert bench.loop.run_once().health is PassHealth.DEGRADED
+    bench.steps.stays = set()
+    bench.again()
+    report = bench.loop.run_once()
+    assert (report.health, report.still_due, bench.steps.beats) == (PassHealth.HEALTHY, (), [True])
+
+
+def test_an_exit_decided_in_this_pass_and_still_due_is_named_too(bench: Bench) -> None:
+    bench.steps.decided, bench.steps.stays = (OTHER_CLOSE,), {OTHER_CLOSE}
+    report = bench.loop.run_once()
+    assert (report.health, report.still_due) == (PassHealth.DEGRADED, (OTHER_CLOSE,))
+
+
+def test_a_held_exit_is_not_named_twice(bench: Bench) -> None:
+    bench.steps.due, bench.steps.stays, bench.steps.quotes = (CLOSE, CANCEL), {CANCEL}, Quotes.CLOSED
+    report = bench.loop.run_once()
+    assert (held(report), report.still_due) == ({CLOSE: HoldReason.NO_CURRENT_PRICE}, (CANCEL,))
+
+
+def test_a_failed_exit_is_a_failed_step_and_still_due(bench: Bench) -> None:
+    bench.steps.due, bench.steps.fail = (CLOSE,), {"exit:7"}
+    report = bench.loop.run_once()
+    assert (report.failed, report.still_due) == ((Step.EXITS,), (CLOSE,))
+
+
+def test_a_book_that_becomes_unreadable_after_the_exits_is_never_nothing_due(bench: Bench) -> None:
+    def hide() -> None:
+        bench.steps.due = None
+
+    bench.steps.due, bench.steps.decided, bench.steps.waiting = (CLOSE,), (OTHER_CLOSE,), 1
+    bench.steps.during = {"exit:8": hide}
+    report = bench.loop.run_once()
+    assert (report.health, report.failed, report.still_due) == (PassHealth.DEGRADED, (Step.EXITS,), ())
+    assert report.intents == 0
+
+
 # --- intentions -------------------------------------------------------------------------------------------------------
 
 
@@ -695,6 +756,63 @@ def test_a_defect_in_one_exit_lets_the_others_leave_then_stops(bench: Bench) -> 
     assert bench.loop.run_once().health is PassHealth.STOPPED
     assert "exit:8" in bench.steps.calls
     assert not {"settle", "integrity", "register", "intent", "snapshot", "beat"} & set(bench.steps.calls)
+
+
+def raising(error: Exception) -> Callable[[], None]:
+    def defect() -> None:
+        raise error
+
+    return defect
+
+
+def stop_error(bench: Bench) -> str:
+    """Arrête le compte et rend le type du défaut que l'alerte nomme."""
+    with capture_logs() as logs:
+        assert bench.loop.run_once().health is PassHealth.STOPPED
+    (told,) = [e for e in logs if e["event"] == "loop.account_stopped"]
+    return str(told["error"])
+
+
+def test_a_defect_in_one_exit_still_lets_the_mandate_be_read_and_its_exits_leave(bench: Bench) -> None:
+    bench.steps.due, bench.steps.decided, bench.steps.crash = (CLOSE,), (OTHER_CLOSE,), {"exit:7"}
+    assert bench.loop.run_once().health is PassHealth.STOPPED
+    assert bench.order("exit:7", "decide", "exit:8") == sorted(bench.order("exit:7", "decide", "exit:8"))
+    assert not {"settle", "integrity", "register", "intent", "snapshot", "beat"} & set(bench.steps.calls)
+
+
+@pytest.mark.parametrize("later", ["decide", "exit:8"])
+def test_the_first_defect_is_the_one_reported(bench: Bench, later: str) -> None:
+    bench.steps.due, bench.steps.decided = (CLOSE,), (OTHER_CLOSE,)
+    bench.steps.during = {"exit:7": raising(LookupError(SENTENCE)), later: raising(ValueError(SENTENCE))}
+    assert stop_error(bench) == "LookupError"
+    assert later in bench.steps.calls
+
+
+def test_a_book_that_raises_after_a_defect_does_not_hide_it(bench: Bench) -> None:
+    def break_the_book() -> None:
+        bench.steps.crash = {"due"}
+
+    bench.steps.due = (CLOSE,)
+    bench.steps.during = {"exit:7": raising(LookupError(SENTENCE)), "decide": break_the_book}
+    assert stop_error(bench) == "LookupError"
+
+
+def test_exits_written_before_the_decision_raised_leave_too(bench: Bench) -> None:
+    """La règle écrit position par position : ce qui est au carnet part, même si la suite a levé."""
+
+    def write_then_raise() -> None:
+        bench.steps.due = (OTHER_CLOSE,)
+        raise ValueError(SENTENCE)
+
+    bench.steps.during = {"decide": write_then_raise}
+    assert stop_error(bench) == "ValueError"
+    assert "exit:8" in bench.steps.calls
+
+
+def test_a_defect_on_unread_positions_decides_nothing(bench: Bench) -> None:
+    bench.steps.due, bench.steps.crash, bench.steps.fail = (CANCEL,), {"exit:9"}, {"positions"}
+    assert bench.loop.run_once().health is PassHealth.STOPPED
+    assert "decide" not in bench.steps.calls
 
 
 def test_a_brutal_stop_is_never_caught(bench: Bench) -> None:
