@@ -735,6 +735,7 @@ function Refusals({ rows, unrecorded }: { rows: RefusalView[]; unrecorded?: numb
       ) : null}
       {unrecorded === null ? <p className={s.note}>{t.unrecordedUnknown}</p> : null}
       {unrecorded ? <p className={s.note}>{t.unrecorded(unrecorded)}</p> : null}
+      {unrecorded !== undefined ? <p className={s.note}>{t.notJudged}</p> : null}
     </>
   );
 }

@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-22, ce que la liste des refus ne contient pas
+
+- Écran « Incidents » en simulation : une phrase dit qu'une intention non jugée par le service n'est ni listée ni
+  comptée parmi les refus, et qu'elle reste sans décision enregistrée sur la chaîne simulée. Le service ne l'écrit
+  nulle part en base : son nombre n'est pas lisible.
+
 ## [Non publié] — 2026-12-22, écrans de la chaîne simulée (migration 0019)
 
 - Migration `0019` : sept vues de lecture sur les tables de la simulation, sans texte libre ni identité ; `tia_ui` les

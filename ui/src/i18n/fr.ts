@@ -1103,6 +1103,8 @@ export const fr = {
           ? "1 ordre refusé à l'émission selon le journal d'audit, sans décision de refus enregistrée."
           : `${count} ordres refusés à l'émission selon le journal d'audit, sans décision de refus enregistrée.`,
       unrecordedUnknown: "Refus à l'émission : journal d'audit non lu, leur nombre est inconnu.",
+      notJudged:
+        "Une intention que le service n'a pas pu juger n'est ni listée ni comptée ici : elle reste sans décision enregistrée sur l'écran « Chaîne simulée ».",
       blockKind: { EVIDENCE_MISSING: "preuve manquante", LOSS_LOCK: "verrou de perte" },
       engine: { RISK: "Risk Engine", COMPLIANCE: "Compliance" },
       account: "Compte",
