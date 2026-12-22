@@ -58,7 +58,7 @@ def server_lines(start: datetime, count: int, *, flat_from: int | None = None) -
 
 def write_histo(directory: Path, lines: list[str], **changes: Any) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
-    data = directory / "EURUSD_M15.csv"
+    data = directory / f"{changes.get('symbol', 'EURUSD')}_M15.csv"
     data.write_text("\n".join([HEADER, *lines]) + "\n", encoding="utf-8")
     entry: dict[str, Any] = {
         "timeframe": "M15",
@@ -72,7 +72,7 @@ def write_histo(directory: Path, lines: list[str], **changes: Any) -> Path:
     }
     entry.update(changes.pop("entry", {}))
     manifest: dict[str, Any] = {
-        "manifest_version": "1",
+        "manifest_version": "2",
         "module": "traderia.mt5.histo_launch",
         "module_version": "1.0.0",
         "data_origin": "SIMULATED",
@@ -84,6 +84,8 @@ def write_histo(directory: Path, lines: list[str], **changes: Any) -> Path:
         "forming_bar_excluded": True,
         "server_utc_offset_seconds": 7200,
         "server_offset_measured_at": "2026-12-21T10:00:00Z",
+        "quote_time_server": 1_797_854_400,  # 2026-12-21 12:00:00, heure du serveur
+        "quote_window_ms": [1_797_847_200_000, 1_797_847_200_250],  # 10:00:00 UTC
         "files": [entry],
     }
     manifest.update(changes)
@@ -196,7 +198,7 @@ def test_closure_bars_are_reported_never_removed(tmp_path: Path) -> None:
     ("account_ref", "price_source"),
     [
         ("sim-histo", "sim-histo"),
-        ("sim-histo", "xm-demo-bid"),  # étiquettes du compte de démo A
+        ("sim-histo", "xm-demo-a-bid"),  # étiquettes du compte de démo A
         ("xm-demo-a", "sim-histo"),
     ],
 )
@@ -207,6 +209,7 @@ def test_an_xm_demo_manifest_with_simulated_labels_is_refused(
         tmp_path / "histo",
         server_lines(MONDAY, 8),
         data_origin="XM_DEMO",
+        symbol="EURUSD#",
         account_ref=account_ref,
         price_source=price_source,
     )
@@ -218,7 +221,12 @@ def test_an_xm_demo_manifest_with_simulated_labels_is_refused(
 # Garde H1 (fiche HISTO-XM v2.1, § 5) : un manifeste XM_DEMO n'est importé que si ses barres M15 prouvent la base
 # « New York + 7 h » ; l'écart mesuré par D12 doit égaler celui de la base déclarée à la date de la mesure.
 
-XM_DEMO_LABELS: dict[str, Any] = {"data_origin": "XM_DEMO", "account_ref": "xm-demo-a", "price_source": "xm-demo-bid"}
+XM_DEMO_LABELS: dict[str, Any] = {
+    "data_origin": "XM_DEMO",
+    "symbol": "EURUSD#",  # nom déclaré pour ce compte dans config/demo/symbols.yaml
+    "account_ref": "xm-demo-a",
+    "price_source": "xm-demo-a-bid",
+}
 H1_PREFIX = "Base horaire prouvée (H1, preuve 1, règle 1.0.0) : "
 
 
@@ -256,7 +264,7 @@ def test_an_xm_demo_import_is_proved_by_its_own_bars(tmp_path: Path) -> None:
     directory = write_histo(tmp_path / "histo", week_lines(*YEAR_2024), **XM_DEMO_LABELS)
     descriptor, report = import_sample(DatasetCatalog(tmp_path / "catalog"), directory, title="Barres M15 fictives")
     assert descriptor.data_origin is DataOrigin.XM_DEMO and report.data_origin is DataOrigin.XM_DEMO
-    assert (descriptor.account_ref, descriptor.price_source) == ("xm-demo-a", "xm-demo-bid")
+    assert (descriptor.account_ref, descriptor.price_source) == ("xm-demo-a", "xm-demo-a-bid")
     assert H1_PREFIX in descriptor.notes
     for week in ("2024-03-10", "2024-03-17", "2024-03-24", "2024-10-27"):
         assert week in descriptor.notes
@@ -343,25 +351,28 @@ def test_a_hand_exported_xm_csv_without_manifest_is_refused(tmp_path: Path) -> N
 
 
 SERVER_TIMES = "server_times/EURUSD_M15.parquet"
+XM_SERVER_TIMES = "server_times/EURUSD#_M15.parquet"
 
 
-def server_times(catalog: DatasetCatalog) -> Path:
-    """Fichier compagnon des heures brutes, hors de ``data/`` jusqu'à l'ADR de ``companion_files``."""
-    return catalog.version_dir("histo-test-m15", "1.0.0") / SERVER_TIMES
+def server_times(catalog: DatasetCatalog, path: str = SERVER_TIMES) -> Path:
+    """Fichier compagnon des heures brutes, hors de ``data/``, listé dans ``companion_files`` (ADR 0053)."""
+    return catalog.version_dir("histo-test-m15", "1.0.0") / path
 
 
 @pytest.mark.parametrize(
-    ("lines", "labels"),
+    ("lines", "labels", "path"),
     [
-        pytest.param(week_lines(*YEAR_2024), XM_DEMO_LABELS, id="xm-demo-proved"),
-        pytest.param(server_lines(MONDAY, 40), {}, id="simulated"),
+        pytest.param(week_lines(*YEAR_2024), XM_DEMO_LABELS, XM_SERVER_TIMES, id="xm-demo-proved"),
+        pytest.param(server_lines(MONDAY, 40), {}, SERVER_TIMES, id="simulated"),
     ],
 )
-def test_raw_server_times_are_kept_beside_utc(tmp_path: Path, lines: list[str], labels: dict[str, str]) -> None:
+def test_raw_server_times_are_kept_beside_utc(
+    tmp_path: Path, lines: list[str], labels: dict[str, str], path: str
+) -> None:
     """Chaque barre gardée retrouve l'heure brute du serveur, texte lu tel quel, à côté de son heure UTC."""
     catalog = DatasetCatalog(tmp_path / "catalog")
     import_sample(catalog, write_histo(tmp_path / "histo", lines, **labels), title="Barres M15 fictives")
-    table = pq.read_table(server_times(catalog))
+    table = pq.read_table(server_times(catalog, path))
     assert table.column_names == ["open_time_utc", "server_time_raw"]
     kept = dict(
         zip(table.column("server_time_raw").to_pylist(), table.column("open_time_utc").to_pylist(), strict=True)
@@ -370,15 +381,16 @@ def test_raw_server_times_are_kept_beside_utc(tmp_path: Path, lines: list[str], 
     assert kept == expected
 
 
-def test_the_notes_carry_the_server_times_fingerprint(tmp_path: Path) -> None:
-    """Le compagnon n'entre pas dans ``content_sha256`` : son empreinte et sa taille sont dans les notes, et
-    ``catalog.verify`` ne refuse pas ce fichier non listé hors de ``data/``."""
+def test_the_descriptor_carries_the_server_times_fingerprint(tmp_path: Path) -> None:
+    """ADR 0053 : le compagnon est listé dans ``companion_files`` (chemin, empreinte et taille), hors de ``files``, et
+    ``catalog.verify`` le contrôle ; ses notes ne gardent plus l'empreinte."""
     catalog = DatasetCatalog(tmp_path / "catalog")
     descriptor, _ = import_sample(catalog, write_histo(tmp_path / "histo", server_lines(MONDAY, 40)))
     path = server_times(catalog)
     assert SERVER_TIMES not in {item.path for item in descriptor.files}
     sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
-    assert f"{SERVER_TIMES} : sha256 {sha256}, {path.stat().st_size} octets" in descriptor.notes
+    (companion,) = descriptor.companion_files
+    assert (companion.path, companion.sha256, companion.size_bytes) == (SERVER_TIMES, sha256, path.stat().st_size)
     assert catalog.verify("histo-test-m15", "1.0.0") == []
 
 
@@ -411,7 +423,7 @@ def test_the_notes_of_a_proved_import_stay_under_the_limit(tmp_path: Path) -> No
     """Cas le plus long des fixtures : XM_DEMO prouvé, toutes ses notes (base, D12, preuve H1, heures brutes)."""
     directory = write_histo(tmp_path / "histo", week_lines(*YEAR_2024), **XM_DEMO_LABELS)
     descriptor, _ = import_sample(DatasetCatalog(tmp_path / "catalog"), directory, title="Barres M15 fictives")
-    assert H1_PREFIX in descriptor.notes and SERVER_TIMES in descriptor.notes
+    assert H1_PREFIX in descriptor.notes and XM_SERVER_TIMES in descriptor.notes
     assert len(descriptor.notes) <= NOTES_LIMIT - 2500  # marge : environ 110 caractères par année prouvée
 
 

@@ -6,6 +6,7 @@ qui les utilise, saisis au clavier avec `traderia vault set <nom>` (lot 1).
 | Fichier | Contenu | Signé |
 | --- | --- | --- |
 | `demo/accounts.example.yaml` | Comptes de démo : numéro, serveur, chemin du terminal, devise et levier attendus | Non (revue de code) |
+| `demo/symbols.yaml` | Nom MT5 exact d'un instrument, déclaré par compte de démo avec la date et la nature du constat ; un compte ou un instrument absent n'a pas de nom, et la lecture est refusée | Non (revue de code) |
 | `demo/collection.example.yaml` | Univers et rythme de collecte | Non |
 | `compliance.yaml` | Limites du Compliance Engine (débits, reconnexions, pratiques interdites) | Non, modifiable seulement par ADR |
 | `demo/notify.example.yaml` | Canaux de notification ; références de secrets seulement | Non |

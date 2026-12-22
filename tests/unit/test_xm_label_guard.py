@@ -60,9 +60,21 @@ ALLOWED: dict[str, str] = {
         "import HISTO-XM : un manifeste XM_DEMO aux étiquettes sim-… (compte ou source de prix) est refusé, "
         "provenance elle-même ; fichiers fictifs, rien n'est enregistré (revue de coordination du 2026-12-20)"
     ),
+    "unit/test_lab_histo_xm_symbol.py": (
+        "import HISTO-XM : le nom exact déclaré pour le compte et le manifeste de version 2 sont exigés d'un jeu "
+        "XM_DEMO comme d'un jeu simulé, provenance elle-même ; fichiers fictifs, catalogue temporaire"
+    ),
     "unit/test_api_observation_report.py": (
         "lecteur du rapport D11 : la provenance XM_DEMO d'un rapport réel est admise ; le rapport du test est fictif "
         "et n'est jamais présenté comme une mesure (RACCORD-A, revue de coordination du 2026-12-20)"
+    ),
+    "unit/test_mt5_histo_origin.py": (
+        "lecture HISTO-XM : XM_DEMO et étiquettes du compte de démo A pour le seul paquet officiel, SIMULATED sinon ; "
+        "barres inventées, seule la provenance est en cause"
+    ),
+    "unit/test_lab_gate2.py": (
+        "porte 2 : le critère de source admet un résultat XM_DEMO et le rapport le dit en tête ; provenance elle-même, "
+        "objets en mémoire, jamais écrits (revue de coordination du 2026-12-20)"
     ),
     "unit/test_mt5_d12_origin.py": (
         "rapport D12 : XM_DEMO pour le seul paquet officiel, SIMULATED sinon (D12-1) ; le rapport du test est "
@@ -75,6 +87,10 @@ ALLOWED: dict[str, str] = {
     "unit/test_ops_observation_loop_origin.py": (
         "point d'entrée de la boucle d'observation : seul littéral de provenance passé, comparé à la valeur du "
         "contrat ; le banc attend SIMULATED (corrections avant lancement, point e)"
+    ),
+    "unit/test_api_simulation_chain.py": (
+        "vocabulaire de provenance de l'API de lecture des écrans du MVP : XM_DEMO admis comme étiquette, XM_REAL "
+        "refusé ; aucune donnée construite n'est présentée comme une mesure"
     ),
 }
 

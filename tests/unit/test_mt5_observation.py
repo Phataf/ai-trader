@@ -249,7 +249,11 @@ def test_the_launcher_is_the_only_code_of_the_project_using_this_mode() -> None:
     """Texte n° 2 approuvé avec 2-a : un point d'entrée, lancé à la main par le propriétaire."""
     root = Path(observation.__file__).resolve().parents[1]
     users = sorted(p.relative_to(root).as_posix() for p in root.rglob("*.py") if _imports_observation(p))
-    assert users == ["mt5/d12_launch.py", "mt5/observation_launch.py"]  # D12 : lecture unique, fiche v1.4
+    assert users == [
+        "mt5/d12_launch.py",  # D12 : lecture unique, fiche v1.4
+        "mt5/histo_launch.py",  # HISTO-XM : lecture unique de l'historique de barres, fiche v2.7.2
+        "mt5/observation_launch.py",
+    ]
     demo = Path(__file__).resolve().parents[1] / "demo"
     assert not [p.name for p in demo.glob("*.py") if "observation" in p.read_text("utf-8").lower().split('"""')[-1]]
 

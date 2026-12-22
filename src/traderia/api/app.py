@@ -34,11 +34,14 @@ from traderia.api.schemas import (
     AccountsResponse,
     AccountUnitsResponse,
     EnvironmentResponse,
+    ExploratoryResultsResponse,
+    IncidentsResponse,
     IntegrityResponse,
     MandatesResponse,
     ObservationResponse,
     RiskResponse,
     ServicesResponse,
+    SimulationChainResponse,
     SimulationsResponse,
 )
 from traderia.api.views import Assembler
@@ -168,6 +171,18 @@ def create_app(
     @app.get(f"{API_PREFIX}/observation", response_model=ObservationResponse)
     def observation() -> ObservationResponse:
         return assembler.observation()
+
+    @app.get(f"{API_PREFIX}/simulation-chain", response_model=SimulationChainResponse)
+    def simulation_chain() -> SimulationChainResponse:
+        return assembler.simulation_chain()
+
+    @app.get(f"{API_PREFIX}/exploratory-results", response_model=ExploratoryResultsResponse)
+    def exploratory_results() -> ExploratoryResultsResponse:
+        return assembler.exploratory_results()
+
+    @app.get(f"{API_PREFIX}/incidents", response_model=IncidentsResponse)
+    def incidents() -> IncidentsResponse:
+        return assembler.incidents()
 
     if ops is not None:
         health = ops

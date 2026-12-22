@@ -1,7 +1,8 @@
 """Catalogue des jeux de données du laboratoire : instantanés immuables, empreintes SHA-256, vérification d'intégrité.
 
 Organisation d'une version : ``<racine>/<dataset_id>/<version>/dataset.json`` (``DatasetDescriptor``),
-``quality.json`` (``DataQualityReport``) et ``data/`` (Parquet au format de ``traderia.storage.market``). Une version
+``quality.json`` (``DataQualityReport``), ``data/`` (Parquet au format de ``traderia.storage.market``) et, pour un
+jeu qui en porte, ``server_times/`` (fichiers compagnons, ADR 0053). Une version
 enregistrée ne se réécrit jamais : une correction fait une nouvelle version qui cite celle qu'elle remplace. Un contrôle
 refait (``recheck_dataset``) ajoute ``quality-<version du contrôle>.json``, qui fait alors foi pour cette version.
 """
@@ -23,7 +24,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from traderia.core.contracts import Bar
-from traderia.core.contracts.lab import DataQualityReport, DatasetDescriptor, DatasetFile, DatasetRef
+from traderia.core.contracts.lab import COMPANION_ROOT, DataQualityReport, DatasetDescriptor, DatasetFile, DatasetRef
 from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
 from traderia.storage.market import SPECS, MarketStore
@@ -233,17 +234,27 @@ class DatasetCatalog:
 
     @staticmethod
     def _check_files(directory: Path, descriptor: DatasetDescriptor) -> list[str]:
-        problems = []
-        data = directory / DATA
-        present = {p.relative_to(data).as_posix() for p in data.rglob("*") if p.is_file()} if data.exists() else set()
-        expected = {item.path: item for item in descriptor.files}
-        problems += [f"fichier absent : {path}" for path in sorted(set(expected) - present)]
-        problems += [f"fichier inattendu : {path}" for path in sorted(present - set(expected))]
-        for path in sorted(set(expected) & present):
-            target = data / path  # l'empreinte d'abord : un fichier altéré n'est jamais lu
-            if (file_sha256(target), target.stat().st_size) != (expected[path].sha256, expected[path].size_bytes):
-                problems.append(f"empreinte différente : {path}")
-        return problems
+        """Fichiers de ``data/`` (chemins relatifs à ``data/``), puis compagnons de ``server_times/`` (chemins
+        relatifs à la version, ADR 0053). Un compagnon présent mais non listé est « inattendu », même pour un jeu
+        d'avant l'ADR : la vérification ne s'assouplit jamais."""
+        return [
+            *_compare(directory / DATA, directory / DATA, descriptor.files),
+            *_compare(directory / COMPANION_ROOT, directory, descriptor.companion_files),
+        ]
+
+
+def _compare(folder: Path, base: Path, listed: Iterable[DatasetFile]) -> list[str]:
+    """Écarts entre le contenu de ``folder`` et la liste ; les chemins de la liste et des messages sont relatifs à
+    ``base`` (``folder`` lui-même pour ``data/``, la version pour les compagnons)."""
+    present = {p.relative_to(base).as_posix() for p in folder.rglob("*") if p.is_file()} if folder.exists() else set()
+    expected = {item.path: item for item in listed}
+    problems = [f"fichier absent : {path}" for path in sorted(set(expected) - present)]
+    problems += [f"fichier inattendu : {path}" for path in sorted(present - set(expected))]
+    for path in sorted(set(expected) & present):
+        target = base / path  # l'empreinte d'abord : un fichier altéré n'est jamais lu
+        if (file_sha256(target), target.stat().st_size) != (expected[path].sha256, expected[path].size_bytes):
+            problems.append(f"empreinte différente : {path}")
+    return problems
 
 
 def _read_report(path: Path, dataset: DatasetRef | DatasetDescriptor) -> DataQualityReport:
