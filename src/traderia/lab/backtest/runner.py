@@ -296,6 +296,9 @@ def _check_measurement_statements(request: BacktestRequest) -> None:
             raise BacktestError(f"déclaration d'absence de mesure de {absence.symbol} donnée pour {symbol}")
         if symbol in request.xm_measurements:
             raise BacktestError(f"{symbol} : mesure XM fournie et absence de mesure déclarée, contradictoires")
+    for symbol, measured in request.xm_measurements.items():
+        if measured.symbol != symbol:
+            raise BacktestError(f"mesure XM de {measured.symbol} donnée pour {symbol}")
     for symbol in request.instruments:
         if not _declares_on_xm(request, symbol):
             continue

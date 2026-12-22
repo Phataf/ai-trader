@@ -1,6 +1,7 @@
 # Caractéristiques et coûts d'un backtest sur historique `XM_DEMO` : conception
 
-Version 1, 2026-12-21. **Texte à approuver, aucun code écrit.** Code lu : `main` 2399486.
+Version 1.1, 2026-12-22. Conception du 2026-12-21, codée pour le § 2 (`from_histo_report`) et pour le compte et le
+symbole des coûts mesurés (§ 6). Les quatre valeurs du § 4 restent à mesurer.
 
 ## 1. En bref
 
@@ -14,8 +15,10 @@ Version 1, 2026-12-21. **Texte à approuver, aucun code écrit.** Code lu : `mai
 
 ## 2. Le convertisseur
 
-Entrée : le rapport de lecture, son empreinte SHA-256, les quatre valeurs du § 4 et les hypothèses d'exécution
-déclarées. Sortie : des `InstrumentParameters`, comme avec `from_symbol_spec`.
+Entrée : le rapport de lecture, son empreinte SHA-256, le manifeste de la même lecture, les quatre valeurs du § 4 et
+les hypothèses d'exécution déclarées. Le manifeste est nécessaire : le rapport ne porte ni l'étiquette du compte ni la
+source de prix, mais il cite le manifeste par son empreinte. Sortie : des `InstrumentParameters`, comme avec
+`from_symbol_spec`.
 
 | Cas | Règle |
 | --- | --- |
@@ -26,9 +29,9 @@ déclarées. Sortie : des `InstrumentParameters`, comme avec `from_symbol_spec`.
 | `swap_mode` autre que 1 (points) | Refus, comme aujourd'hui |
 | Une des quatre valeurs du § 4 manque | Refus |
 
-**Champs obligatoires** : `name`, `digits`, `point`, `trade_tick_size`, `trade_tick_value`, `trade_contract_size`,
-`volume_min`, `volume_max`, `volume_step`, `trade_stops_level`, `swap_mode`, `swap_long`, `swap_short`,
-`swap_rollover3days`, heure UTC du relevé, provenance.
+**Champs obligatoires** : le nom du symbole (clé `symbol` du rapport), `digits`, `point`, `trade_tick_size`,
+`trade_tick_value`, `trade_contract_size`, `volume_min`, `volume_max`, `volume_step`, `trade_stops_level`, `swap_mode`,
+`swap_long`, `swap_short`, `swap_rollover3days`, heure UTC du relevé, provenance.
 
 La référence de chaque valeur cite le symbole, le compte (`xm-demo-a`), l'heure du relevé et l'empreinte du rapport.
 **Le nom du serveur n'y figure plus** : `from_symbol_spec` l'écrit aujourd'hui, il sera corrigé dans la même PR.
