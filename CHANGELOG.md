@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-22, exploration de barres XM à coûts déclarés
+
+- Laboratoire : une exploration sur des barres `XM_DEMO` peut tourner avec des coûts tous « déclarés, non mesurés », si
+  elle le demande explicitement. Aucun coût n'y est nul ; un swap inconnu est un débit. Le résultat est non admissible
+  et ne tient jamais la porte 2. Sans cette demande, le refus d'avant ne change pas. Aucun contrat ni migration.
+
 ## [Non publié] — 2026-12-22, lancement d'un backtest sans prix à l'écran
 
 - Laboratoire : `launch_backtest` lance une exploration et n'affiche que des agrégats, ou le seul nombre de trades s'il

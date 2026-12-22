@@ -8,7 +8,8 @@
   position compte dans le tiers de sa dernière fermeture ;
 - **G4** : au moins 150 trades (positions fermées ; une position fermée en plusieurs fois compte pour une) ;
 - **G5** : historique externe ou XM. La provenance se lit dans le résultat de backtest (la plus faible de ses
-  ``data_origins``), jamais dans un argument : aucun appelant ne peut la déclarer.
+  ``data_origins``), jamais dans un argument : aucun appelant ne peut la déclarer. Un résultat à coûts déclarés, non
+  mesurés (``COSTS_BASIS_KEY``) ne tient jamais ce critère, quels que soient ses gains.
 
 Le rapport n'admet rien. Même les cinq critères tenus, l'entrée en démo (``DEMO_ADMITTED``) reste une décision du
 propriétaire, qui cite ses expériences. Le rapport porte sa provenance en tête (règle 8) : un résultat ``SIMULATED`` ou
@@ -40,7 +41,7 @@ from traderia.lab.validation import Segment, Subperiod, TradingCalendar, day_end
 from .errors import BacktestError
 from .metrics import r_values
 from .records import TradeRecord
-from .runner import BacktestReport
+from .runner import COSTS_BASIS_KEY, BacktestReport
 
 GATE2_MIN_TRADES: Final = 150
 GATE2_SUBPERIODS: Final = 3
@@ -206,6 +207,7 @@ def assess_gate2(report: BacktestReport, subperiods: Sequence[Subperiod]) -> Gat
     net_stress = sum((net for _, net in stressed), Decimal(0))
     positive = sum(net > 0 for net in by_period)
     origin = weakest_origin(report.result.data_origins)
+    declared_costs = COSTS_BASIS_KEY in report.result.metrics
     values = r_values(realistic_trades)
 
     criteria = (
@@ -217,7 +219,11 @@ def assess_gate2(report: BacktestReport, subperiods: Sequence[Subperiod]) -> Gat
             f"{positive} tiers positifs sur 3 : " + " ; ".join(str(net) for net in by_period),
         ),
         Gate2Criterion("G4_MIN_TRADES", len(realistic) >= GATE2_MIN_TRADES, f"{len(realistic)} trades, 150 au moins"),
-        Gate2Criterion("G5_DATA_SOURCE", origin in GATE2_SOURCES, f"provenance {origin.value}"),
+        Gate2Criterion(
+            "G5_DATA_SOURCE",
+            origin in GATE2_SOURCES and not declared_costs,
+            f"provenance {origin.value}" + (", coûts déclarés, non mesurés" if declared_costs else ""),
+        ),
     )
     return Gate2Report(
         experiment_id=report.result.experiment_id,

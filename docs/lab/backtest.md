@@ -186,7 +186,21 @@ Règles :
     nulle, inconnue ou un couple incohérent non plus (échec fermé). Les résultats du walk-forward écrivent les deux
     clés.
   Tant que la commission, la marge, le plancher de spread et le passage de jour XM ne sont pas mesurés, aucun backtest
-  ne tourne sur un historique XM : un coût non mesuré n'a pas de valeur, jamais zéro.
+  ne tourne sur un historique XM : un coût non mesuré n'a pas de valeur, jamais zéro. Seule exception, demandée
+  explicitement : la voie exploratoire ci-dessous.
+- **Voie exploratoire à coûts déclarés** (décision du propriétaire, 2026-12-22 ; `BacktestRequest.declared_xm_costs`).
+  Elle explore des barres lues sur un compte de démo XM avant toute mesure de coût. Elle n'admet aucune stratégie.
+  - Les sept coûts de `DECLARED_XM_COST_FIELDS` (marge, plancher de spread, commission, glissement, swap à l'achat, swap
+    à la vente, minute du passage des swaps) sont **tous** déclarés. La référence de chacun commence par
+    « déclaré, non mesuré : », suivi de sa source. Un coût oublié, mesuré ou sans mention est refusé.
+  - Aucun coût n'est nul. Un swap inconnu est un **débit de prudence**, à l'achat comme à la vente, jamais plus
+    favorable que le swap annoncé par le terminal le jour de la lecture.
+  - Les caractéristiques du symbole restent lues chez XM (`read_characteristics`, `from_declared_costs`).
+  - `XM_DEMO` seulement, exploration seulement ; la voie se ferme pour un symbole dont les coûts sont mesurés.
+  - Le résultat garde la provenance `XM_DEMO`, porte `costs_basis = DECLARED_NOT_MEASURED`,
+    `admissibility = NOT_ADMISSIBLE` et trois mentions : « coûts déclarés, non mesurés », « exécution simulée, pas une
+    mesure XM », « non admissible ». Il est `UNVERIFIED` et ne conclut rien. La porte 2 ne peut pas être tenue (G5).
+  - Limite : des coûts supposés en 2026 s'appliquent à des barres plus anciennes. Un gain ne prouve aucune rentabilité.
 - **Rapport d'une lecture HISTO-XM** (`from_histo_report`). Entrées : le rapport et l'empreinte SHA-256 que l'appelant
   cite, le manifeste de la même lecture, les coûts mesurés, les hypothèses d'exécution déclarées. Le rapport donne les
   caractéristiques ; le manifeste, vérifié par l'empreinte que le rapport en donne, donne le compte et la source de prix

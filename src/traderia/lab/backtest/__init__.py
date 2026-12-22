@@ -19,11 +19,14 @@ from .costs import GROSS, REALISTIC, RunScenario, ScenarioCosts, scenarios
 from .engine import BacktestEngine, SizingPolicy, TargetRule
 from .errors import BacktestError, InstrumentParametersError, LookAheadError
 from .feed import BarSeries, DataGap, MarketView, QuoteSource, aggregate, build_series, load_dataset_bars
-from .histo_report import from_histo_report
+from .histo_report import from_histo_report, read_characteristics
 from .instruments import (
+    DECLARED_COST_MENTION,
+    DECLARED_XM_COST_FIELDS,
     EARLIEST_DEFAULT_ROLLOVER_MINUTE,
     EXECUTION_ONLY_FIELDS,
     ROLLOVER_RULE_ADOPTED_AT,
+    DeclaredXmCosts,
     InstrumentParameters,
     MeasuredXmCosts,
     NoXmMeasurement,
@@ -32,9 +35,11 @@ from .instruments import (
     check_rollover_minutes,
     cost_assumptions_text,
     declared,
+    declared_cost_issues,
     declared_values,
     execution_costs_status,
     execution_prudence_issues,
+    from_declared_costs,
     from_symbol_spec,
     prudence_issues,
 )
@@ -124,11 +129,13 @@ __all__ = [
     "check_rollover_minutes",
     "cost_assumptions_text",
     "declared",
+    "declared_cost_issues",
     "declared_values",
     "execution_basis",
     "execution_costs_status",
     "execution_prudence",
     "execution_prudence_issues",
+    "from_declared_costs",
     "from_histo_report",
     "from_symbol_spec",
     "load_dataset_bars",
@@ -140,6 +147,7 @@ __all__ = [
     "prudence_issues",
     "r_values",
     "random_witness_factory",
+    "read_characteristics",
     "read_window",
     "rejection_report",
     "run_backtest_experiment",
