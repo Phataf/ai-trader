@@ -384,6 +384,8 @@
         "mode": "DEMO",
         "status": "IN_FORCE",
         "account_refs": ["xm-demo-a"],
+        "simulated_account_refs": [],
+        "withheld_account_refs": 0,
         "valid_from": "2026-12-02T00:00:00Z",
         "valid_until": "2027-03-02T00:00:00Z",
         "issued_at": "2026-12-01T00:00:00Z",
@@ -418,6 +420,8 @@
         "mode": "DEMO",
         "status": "EXPIRED",
         "account_refs": ["xm-demo-a"],
+        "simulated_account_refs": [],
+        "withheld_account_refs": 0,
         "valid_from": "2026-11-01T00:00:00Z",
         "valid_until": "2026-12-01T00:00:00Z",
         "issued_at": "2026-12-01T00:00:00Z",
@@ -467,6 +471,8 @@
         "mandate_id": "m1-demo",
         "version": 1,
         "account_refs": ["xm-demo-a"],
+        "simulated_account_refs": [],
+        "withheld_account_refs": 0,
         "limits": [
           {
             "limit": "risk_per_trade",
@@ -1132,5 +1138,39 @@
       }
     ],
     "note": "La qualification n'est pas exigée par le contrôle aujourd'hui ; elle est affichée, pas appliquée."
+  },
+  "service-sessions": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "availability": "AVAILABLE",
+    "source": { "name": "tia.audit_events", "data_origin": "SIMULATED" },
+    "problem": null,
+    "sessions": [
+      {
+        "account_ref": "sim-s01",
+        "data_origin": "SIMULATED",
+        "started_at": "2026-12-08T05:00:00Z",
+        "stop_requested_at": "2026-12-08T06:00:00Z",
+        "ended_at": "2026-12-08T06:01:00Z",
+        "end_kind": "ON_LIMIT",
+        "limits": ["risk.ledger.loss_budget"],
+        "limits_touched": ["risk.ledger.loss_budget", "risk.ledger.loss_pause"]
+      },
+      {
+        "account_ref": "sim-s02",
+        "data_origin": "SIMULATED",
+        "started_at": "2026-12-08T06:30:00Z",
+        "stop_requested_at": null,
+        "ended_at": null,
+        "end_kind": null,
+        "limits": null,
+        "limits_touched": null
+      }
+    ]
   }
 }

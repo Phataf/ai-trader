@@ -20,6 +20,7 @@ Sources, déjà accordées à ``tia_ui`` par la migration 0012 et lues par ``Rea
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -31,6 +32,7 @@ from pydantic import ValidationError
 from traderia.api import read as r
 from traderia.api.chains import verify_chain
 from traderia.api.schemas import (
+    SIMULATED_ACCOUNT_PATTERN,
     Availability,
     ChainState,
     DocumentStatus,
@@ -46,6 +48,7 @@ from traderia.api.schemas import (
     Source,
 )
 from traderia.core.contracts import GlobalLossBudget, Mandate, MandateLossConsumption, SignedEnvelope, TradingMode
+from traderia.core.provenance import EnvironmentKind
 
 MANDATES_STREAM: Final = "control.mandates"
 BUDGETS_STREAM: Final = "control.global-budgets"
@@ -177,14 +180,27 @@ def _text(value: Decimal | int) -> str:
     return format(value, "f") if isinstance(value, Decimal) else str(value)
 
 
-def _demo_accounts(mandate: Mandate) -> tuple[str, ...]:
-    if mandate.mode is not TradingMode.DEMO:
-        return ()
-    return tuple(ref for ref in mandate.account_refs if ref.startswith(DEMO_ACCOUNT_PREFIX))
+@dataclass(frozen=True, slots=True)
+class _Accounts:
+    """Comptes montrés d'un mandat. Aucun compte d'un mandat réel n'est montré."""
+
+    demo: tuple[str, ...]
+    simulated: tuple[str, ...]
+    withheld: int  # compté sur une base de simulation seulement : ailleurs, rien ne change
 
 
-def _mandate_view(entry: Entry[Mandate], status: DocumentStatus) -> MandateView:
+def _accounts(mandate: Mandate, environment: EnvironmentKind | None) -> _Accounts:
+    refs = mandate.account_refs if mandate.mode is TradingMode.DEMO else ()
+    demo = tuple(ref for ref in refs if ref.startswith(DEMO_ACCOUNT_PREFIX))
+    if environment is not EnvironmentKind.SIMULATION:
+        return _Accounts(demo, (), 0)
+    simulated = tuple(ref for ref in refs if re.fullmatch(SIMULATED_ACCOUNT_PATTERN, ref))
+    return _Accounts(demo, simulated, len(mandate.account_refs) - len(demo) - len(simulated))
+
+
+def _mandate_view(entry: Entry[Mandate], status: DocumentStatus, environment: EnvironmentKind | None) -> MandateView:
     m = entry.document
+    accounts = _accounts(m, environment)
     if m.mode is TradingMode.REAL and status is DocumentStatus.IN_FORCE:
         status = DocumentStatus.REAL_LOCKED
     limits = m.limits
@@ -193,7 +209,9 @@ def _mandate_view(entry: Entry[Mandate], status: DocumentStatus) -> MandateView:
         version=m.version,
         mode="REAL" if m.mode is TradingMode.REAL else "DEMO",
         status=status,
-        account_refs=_demo_accounts(m),
+        account_refs=accounts.demo,
+        simulated_account_refs=accounts.simulated,
+        withheld_account_refs=accounts.withheld,
         valid_from=m.valid_from,
         valid_until=m.valid_until,
         issued_at=m.issued_at,
@@ -235,7 +253,7 @@ def mandates_response(
         records=registry.records,
         withheld_records=registry.withheld,
         unreadable_records=registry.unreadable,
-        mandates=tuple(_mandate_view(e, s) for e, s in statuses(registry, now)),
+        mandates=tuple(_mandate_view(e, s, meta.environment) for e, s in statuses(registry, now)),
         drafts_availability=Availability.NOT_DEPLOYED,  # aucune source opérationnelle des brouillons
         source=Source(name=REGISTRY_SOURCE),
     )
@@ -268,18 +286,26 @@ def _usage(mandate: Mandate) -> tuple[LimitUsageView, ...]:
     )
 
 
-def _mandates_risk(registry: Registry[Mandate], now: datetime) -> tuple[MandateRiskView, ...]:
+def _mandates_risk(
+    registry: Registry[Mandate], now: datetime, environment: EnvironmentKind | None
+) -> tuple[MandateRiskView, ...]:
     """Limites applicables : mandats de démo en vigueur sur un registre démontré, rien d'autre."""
-    return tuple(
-        MandateRiskView(
-            mandate_id=e.document.mandate_id,
-            version=e.document.version,
-            account_refs=_demo_accounts(e.document),
-            limits=_usage(e.document),
+    views: list[MandateRiskView] = []
+    for e, s in statuses(registry, now):
+        if s is not DocumentStatus.IN_FORCE or e.document.mode is not TradingMode.DEMO:
+            continue
+        accounts = _accounts(e.document, environment)
+        views.append(
+            MandateRiskView(
+                mandate_id=e.document.mandate_id,
+                version=e.document.version,
+                account_refs=accounts.demo,
+                simulated_account_refs=accounts.simulated,
+                withheld_account_refs=accounts.withheld,
+                limits=_usage(e.document),
+            )
         )
-        for e, s in statuses(registry, now)
-        if s is DocumentStatus.IN_FORCE and e.document.mode is TradingMode.DEMO
-    )
+    return tuple(views)
 
 
 def _journal(stream: r.ChainStream | None, read: Availability) -> tuple[Availability, list[dict[str, object]] | None]:
@@ -388,7 +414,7 @@ def risk_response(
     return RiskResponse(
         meta=meta,
         mandates_availability=registry.availability,
-        mandates=_mandates_risk(registry, now),
+        mandates=_mandates_risk(registry, now, meta.environment),
         kill_switch=kill_switch,
         global_budget=_global_budget(streams, read, now),
         incidents_availability=Availability.NOT_DEPLOYED,  # aucune table d'incidents accordée à l'interface

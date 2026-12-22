@@ -718,7 +718,8 @@ const GOVERNANCE = {
   "/risk": {
     title: "Risques et incidents",
     live: {
-      "gov-protections": "/Inactif/",
+      // The stub declares SIMULATION: its stop lives in a file the screen does not read, and it says where to look.
+      "gov-protections": "/Non lu par cet écran[\\s\\S]*traderia kill-switch status --simulation/",
       "gov-limits": "/Non lue/",
       "gov-budget": "/Aucun budget global enregistré/",
       "gov-incidents": "/aucune source opérationnelle/",

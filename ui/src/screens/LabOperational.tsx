@@ -134,11 +134,13 @@ export function LabOperational() {
                 <div className={s.stack}>
                   {data.availability === "UNAVAILABLE" ? (
                     <p className={s.listText}>
-                      <AvailabilityTag availability={data.availability} />
+                      <AvailabilityTag availability={data.availability} /> {t.unreadableFolder}
                     </p>
-                  ) : empty ? (
-                    <EmptyState title={t.none} />
-                  ) : null}
+                  ) : !empty ? null : data.availability === "NOT_DEPLOYED" ? (
+                    <EmptyState title={t.noFolder} />
+                  ) : (
+                    <EmptyState title={t.none}>{t.folderRead}</EmptyState>
+                  )}
                   {data.sessions.length > 0 ? (
                     <>
                       <SessionsTable data={data} />

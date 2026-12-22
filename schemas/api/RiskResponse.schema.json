@@ -347,9 +347,24 @@
           "title": "Mandate Id",
           "type": "string"
         },
+        "simulated_account_refs": {
+          "default": [],
+          "items": {
+            "pattern": "^sim-s(0[1-9]|[1-9][0-9])$",
+            "type": "string"
+          },
+          "title": "Simulated Account Refs",
+          "type": "array"
+        },
         "version": {
           "minimum": 1,
           "title": "Version",
+          "type": "integer"
+        },
+        "withheld_account_refs": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Withheld Account Refs",
           "type": "integer"
         }
       },
@@ -357,6 +372,8 @@
         "mandate_id",
         "version",
         "account_refs",
+        "simulated_account_refs",
+        "withheld_account_refs",
         "limits"
       ],
       "title": "MandateRiskView",

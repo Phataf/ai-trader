@@ -280,7 +280,9 @@ describe("/simulation: read-only execution chain", () => {
   it("says the local API is unreachable, with no chain", async () => {
     serve(undefined);
     const main = await page();
-    await within(main).findByText("API locale injoignable.", {}, { timeout: 5000 });
+    const panel = within(main).getByRole("heading", { name: "Chaînes d'exécution" }).closest("section");
+    if (!panel) throw new Error("chains panel not shown");
+    await within(panel).findByText("API locale injoignable.", {}, { timeout: 5000 });
     expect(main.querySelectorAll("article[data-chain]")).toHaveLength(0);
   });
 
