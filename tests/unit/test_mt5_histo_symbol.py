@@ -108,7 +108,6 @@ def test_the_declaration_is_read_under_the_lock_and_before_the_package(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: list[tuple[str, list[str]]] = []
-    declared, package = histo.load_declared_symbols, histo.load_official_module
 
     def note(what: str, action: Any) -> Any:
         def noted() -> Any:
@@ -117,8 +116,8 @@ def test_the_declaration_is_read_under_the_lock_and_before_the_package(
 
         return noted
 
-    monkeypatch.setattr(histo, "load_declared_symbols", note("declaration", declared))
-    monkeypatch.setattr(histo, "load_official_module", note("package", package))
+    monkeypatch.setattr(histo, "load_declared_symbols", note("declaration", symbols.load_declared_symbols))
+    monkeypatch.setattr(histo, "load_official_module", note("package", lambda: launch.spy))
     assert launch.run()[0] == 0
     held = ["session", "create", "wait"]
     assert seen == [("declaration", held), ("package", held)]
@@ -189,6 +188,16 @@ def test_a_declared_b_or_c_is_refused_before_the_package(launch: Launch, refs: t
     report = launch.refused()
     assert (report["reasons"], report["data_origin"]) == (["ACCOUNTS_NOT_ONLY_A"], None)
     assert launch.module.calls == [] and launch.process_reads == 0 and not report["mt5_called"]
+
+
+def test_a_refusal_gives_the_lock_back_and_a_session_on_a_can_follow(launch: Launch) -> None:
+    launch.write(config_a(account_ref="xm-demo-b", secret_ref="xm-demo-b.password"))
+    assert launch.refused()["reasons"] == ["ACCOUNTS_NOT_ONLY_A"]
+    cycle = ["session", "create", "wait", "release", "close"]
+    assert launch.lock.calls == cycle
+    launch.write(config_a())
+    assert launch.run()[0] == 0  # même processus : un verrou resté tenu refuserait
+    assert launch.lock.calls == cycle * 2
 
 
 @pytest.mark.parametrize("option", ["--account", "--account-ref", "--symbol"])
