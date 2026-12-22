@@ -87,7 +87,7 @@
     },
     "ServiceSessionView": {
       "additionalProperties": false,
-      "description": "Une session du service de contrôle simulé. Sans événement de fin lu, ``end_kind`` et ``ended_at`` sont nuls :\nen cours ou coupée, l'API ne tranche pas. ``limits`` nul : inconnues ; vide : aucune atteinte.",
+      "description": "Une session du service de contrôle simulé. Sans événement de fin lu, ``end_kind`` et ``ended_at`` sont nuls :\nen cours ou coupée, l'API ne tranche pas. ``limits`` : encore actives à la fin ; ``limits_touched`` : touchées\npendant la session, même levées depuis. Nul : inconnues ; vide : aucune.",
       "properties": {
         "account_ref": {
           "pattern": "^sim-s(0[1-9]|[1-9][0-9])$",
@@ -140,6 +140,22 @@
           "default": null,
           "title": "Limits"
         },
+        "limits_touched": {
+          "anyOf": [
+            {
+              "items": {
+                "pattern": "^[a-z][a-z0-9_.]{2,60}$",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Limits Touched"
+        },
         "started_at": {
           "format": "date-time",
           "title": "Started At",
@@ -166,7 +182,8 @@
         "stop_requested_at",
         "ended_at",
         "end_kind",
-        "limits"
+        "limits",
+        "limits_touched"
       ],
       "title": "ServiceSessionView",
       "type": "object"

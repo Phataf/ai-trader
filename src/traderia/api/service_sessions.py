@@ -78,18 +78,24 @@ def _events(stream: r.ChainStream) -> list[AuditEvent]:
     return events
 
 
+def _rules(value: object) -> bool:
+    return isinstance(value, list) and all(
+        isinstance(rule, str) and _RULE.fullmatch(rule) is not None for rule in value
+    )
+
+
 def _expected(event: AuditEvent) -> bool:
     """Ce que le service écrit toujours avec un événement de session ; autre chose n'est pas lu."""
     account = event.payload.get("account_ref")
-    limits = event.payload.get("limits", [])
+    touched = event.payload.get("limits_touched")
     return (
         event.category == "SYSTEM"
         and event.payload.get("data_origin") == DataOrigin.SIMULATED.value
         and isinstance(account, str)
         and _ACCOUNT.fullmatch(account) is not None
         and event.subject_id == account
-        and isinstance(limits, list)
-        and all(isinstance(rule, str) and _RULE.fullmatch(rule) is not None for rule in limits)
+        and _rules(event.payload.get("limits", []))
+        and (touched is None or _rules(touched))
     )
 
 
@@ -112,6 +118,7 @@ def _view(session: Session) -> ServiceSessionView:
         ended_at=None if end is None else end.at,
         end_kind=None if end is None else end.kind,
         limits=limits,
+        limits_touched=None if end is None else end.limits_touched,
     )
 
 

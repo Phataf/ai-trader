@@ -6,6 +6,9 @@
   `SIMULATION` : nouvelle route `GET /api/v1/service-sessions`. Aucun droit, aucune requête et aucune migration de plus.
 - Une session sans événement de fin est « sans fin écrite » ; un journal rompu, trop long, retenu ou illisible ne donne
   aucune session.
+- La fin d'une session montre les limites touchées pendant la session, même levées depuis, à part de celles encore
+  actives à la fin : champ `limits_touched`, « inconnues » distinct d'« aucune ». Un événement de fin sans ce champ ne
+  se lit pas.
 - La lecture des sessions est copiée dans `traderia.core.simulated_sessions`, que l'API peut importer.
 - Sur une base `SIMULATION`, l'arrêt d'urgence n'est plus dit « non déployé » : « Non lu par cet écran », avec la
   commande qui le donne. Un arrêt enregistré en base reste montré. Hors simulation, rien ne change.

@@ -369,6 +369,7 @@ export type DataOrigin1 = "SIMULATED";
 export type EndKind = "ORDINARY" | "ON_LIMIT" | "NOT_CONSTATED";
 export type EndedAt1 = string | null;
 export type Limits1 = string[] | null;
+export type LimitsTouched = string[] | null;
 export type StartedAt2 = string;
 export type StopRequestedAt = string | null;
 export type Sessions = ServiceSessionView[];
@@ -1095,7 +1096,8 @@ export interface ServiceSessionsResponse {
 }
 /**
  * Une session du service de contrôle simulé. Sans événement de fin lu, ``end_kind`` et ``ended_at`` sont nuls :
- * en cours ou coupée, l'API ne tranche pas. ``limits`` nul : inconnues ; vide : aucune atteinte.
+ * en cours ou coupée, l'API ne tranche pas. ``limits`` : encore actives à la fin ; ``limits_touched`` : touchées
+ * pendant la session, même levées depuis. Nul : inconnues ; vide : aucune.
  *
  * This interface was referenced by `ApiIndex`'s JSON-Schema
  * via the `definition` "ServiceSessionView".
@@ -1106,6 +1108,7 @@ export interface ServiceSessionView {
   end_kind: EndKind | null;
   ended_at: EndedAt1;
   limits: Limits1;
+  limits_touched: LimitsTouched;
   started_at: StartedAt2;
   stop_requested_at: StopRequestedAt;
 }

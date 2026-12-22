@@ -3,6 +3,7 @@
  * Rules:
  * - a session without a written end is « sans fin écrite », never finished: it may be running or cut;
  * - limits that were not read are « inconnues », which is not « aucune »;
+ * - the limits touched during the session, even lifted since, are told apart from those still active at its end;
  * - a journal that cannot be verified or read gives its reason and no session.
  */
 import type { ServiceSessionsResponse, ServiceSessionView } from "@/api/generated";
@@ -14,10 +15,40 @@ import { useI18n } from "@/i18n";
 import { ApiPanel } from "./HealthOverview";
 import s from "./screens.module.css";
 
+/** One line of the limits cell. `rules` is undefined without a written end, null when not known. */
+function LimitLine({
+  field,
+  label,
+  rules,
+}: {
+  field: "touched" | "limits";
+  label: string;
+  rules: readonly string[] | null | undefined;
+}) {
+  const { m } = useI18n();
+  const t = m.mvp.serviceSessions;
+  return (
+    <div data-line={field}>
+      <span className="faint">{label} : </span>
+      <span data-field={field}>
+        {rules === undefined ? (
+          <span className="faint">—</span>
+        ) : rules === null ? (
+          <span className="faint">{t.unknownLimits}</span>
+        ) : rules.length === 0 ? (
+          t.noLimit
+        ) : (
+          <span className="mono">{rules.join(", ")}</span>
+        )}
+      </span>
+    </div>
+  );
+}
+
 function Row({ session }: { session: ServiceSessionView }) {
   const { m } = useI18n();
   const t = m.mvp.serviceSessions;
-  const { end_kind: kind, ended_at: ended, stop_requested_at: stop, limits } = session;
+  const { end_kind: kind, ended_at: ended, stop_requested_at: stop } = session;
   const none = <span className="faint">—</span>;
   return (
     <tr data-session={session.account_ref}>
@@ -37,16 +68,17 @@ function Row({ session }: { session: ServiceSessionView }) {
         {ended === null ? <span className="faint">{t.noEnd}</span> : <Time at={ended} seconds />}
       </td>
       <td data-field="kind">{kind === null ? none : t.endKind[kind]}</td>
-      <td data-field="limits">
-        {kind === null ? (
-          none
-        ) : limits === null ? (
-          <span className="faint">{t.unknownLimits}</span>
-        ) : limits.length === 0 ? (
-          t.noLimit
-        ) : (
-          <span className="mono">{limits.join(", ")}</span>
-        )}
+      <td data-field="limits-lines">
+        <LimitLine
+          field="touched"
+          label={t.touchedLimits}
+          rules={kind === null ? undefined : (session.limits_touched ?? null)}
+        />
+        <LimitLine
+          field="limits"
+          label={t.activeLimits}
+          rules={kind === null ? undefined : (session.limits ?? null)}
+        />
       </td>
     </tr>
   );

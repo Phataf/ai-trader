@@ -35,11 +35,13 @@ class EndKind(StrEnum):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SessionEnd:
-    """``limits`` : règles du registre qui refusent une entrée à la fin. Un compte ``None`` n'a pas pu être lu."""
+    """``limits`` : règles du registre qui refusent une entrée à la fin ; ``limits_touched`` : règles touchées pendant
+    la session, même levées depuis, ``None`` si elles ne sont pas connues. Un compte ``None`` n'a pas pu être lu."""
 
     kind: EndKind
     at: datetime
     limits: tuple[str, ...]
+    limits_touched: tuple[str, ...] | None
     ledger_seq: int | None  # rang du dernier état du registre
     open_positions: int | None
     resting_orders: int | None
@@ -110,11 +112,20 @@ def _end(event: AuditEvent) -> SessionEnd:
         kind=kind,
         at=event.occurred_at,
         limits=tuple(str(limit) for limit in limits),
+        limits_touched=_touched(payload["limits_touched"]),
         ledger_seq=_count(payload["ledger_seq"]),
         open_positions=_count(payload["open_positions"]),
         resting_orders=_count(payload["resting_orders"]),
         unsettled_commands=_count(payload["unsettled_commands"]),
     )
+
+
+def _touched(value: object) -> tuple[str, ...] | None:
+    if value is None:
+        return None
+    if not isinstance(value, list) or any(type(rule) is not str for rule in value):
+        raise ValueError("limites touchées illisibles")
+    return tuple(value)
 
 
 def _count(value: object) -> int | None:

@@ -967,7 +967,8 @@ class SessionJournalProblem(StrEnum):
 
 class ServiceSessionView(ApiModel):
     """Une session du service de contrôle simulé. Sans événement de fin lu, ``end_kind`` et ``ended_at`` sont nuls :
-    en cours ou coupée, l'API ne tranche pas. ``limits`` nul : inconnues ; vide : aucune atteinte."""
+    en cours ou coupée, l'API ne tranche pas. ``limits`` : encore actives à la fin ; ``limits_touched`` : touchées
+    pendant la session, même levées depuis. Nul : inconnues ; vide : aucune."""
 
     account_ref: SimulatedAccountText
     data_origin: Literal["SIMULATED"] = "SIMULATED"
@@ -976,6 +977,7 @@ class ServiceSessionView(ApiModel):
     ended_at: datetime | None = None
     end_kind: EndKind | None = None
     limits: tuple[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.]{2,60}$")], ...] | None = None
+    limits_touched: tuple[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.]{2,60}$")], ...] | None = None
 
 
 class ServiceSessionsResponse(ApiModel):

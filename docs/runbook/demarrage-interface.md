@@ -434,10 +434,12 @@ uv run --no-sync traderia kill-switch status --simulation
 L'option `--simulation` arrive avec le service simulé.
 
 **« Sessions du service simulé »**, sur l'écran « Simulation » : une ligne par session écrite dans le journal d'audit
-(compte `sim-sNN`, début, arrêt demandé, fin, nature de la fin, limites atteintes). « sans fin écrite » : la session est
-en cours ou a été coupée, l'écran ne tranche pas. Des limites « inconnues » n'ont pas été lues ; ce n'est pas
-« aucune ». « Aucune session écrite » : le journal a été lu et n'en contient pas. « Journal illisible » : aucune session
-n'est affichée et la raison est dite ; arrêt, noter le message, ne rien modifier dans la base.
+(compte `sim-sNN`, début, arrêt demandé, fin, nature de la fin, limites). « sans fin écrite » : la session est en cours
+ou a été coupée, l'écran ne tranche pas. « Limites touchées pendant la session » garde aussi une limite levée depuis ;
+« Limites encore actives à la fin » ne dit que celles de la fin, dont dépend sa nature. Des limites « inconnues » n'ont
+pas été lues ; ce n'est pas « aucune ». « Aucune session écrite » : le journal a été lu et n'en contient pas.
+« Journal illisible » : aucune session n'est affichée et la raison est dite ; arrêt, noter le message, ne rien modifier
+dans la base.
 
 Quand le service simulé tourne : après chaque fermeture de position, il peut se dire « Dégradé » pendant une dizaine
 de secondes. Ce n'est pas une panne : la sortie reste due tant que deux lectures des positions, à 10 s au moins
