@@ -37,4 +37,4 @@ Déjà disponibles :
   renvoyer d'ordre, refus de la base, balayage des échéances, alertes), jalon 1.7.3 ; migration 0018 testée sur les
   bases jetables de la CI seulement.
 - `producteur-simulation.md` : producteur de stratégie en simulation (`traderia-strategy-sim`) : prérequis, contrôles
-  avant la première passe, écriture, arrêt et reprise, refus au démarrage ; ne démarre pas tant que la série D1 manque.
+  avant la première passe, écriture, arrêt et reprise, refus au démarrage.
