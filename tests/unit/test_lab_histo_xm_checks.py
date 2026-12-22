@@ -347,6 +347,13 @@ def test_c2_a_csv_time_with_a_time_zone_is_refused(suffix: str) -> None:
     refused("C2", replace(bars(TIMES, CALL), times=times, first_bar=times[0], last_bar=times[-1]))
 
 
+@pytest.mark.parametrize(("row", "value"), [(-1, "9999-12-31 23:50:00"), (0, "0001-01-01 00:00:00")])
+def test_c2_a_csv_date_out_of_range_is_refused(row: int, value: str) -> None:
+    times = [text(moment) for moment in TIMES]
+    times[row] = value
+    refused("C2", replace(bars(TIMES, CALL), times=tuple(times), first_bar=times[0], last_bar=times[-1]))
+
+
 def full_weeks(weeks: int, *, holes: frozenset[int] = frozenset(), first_monday: str = "2026-01-05") -> list[datetime]:
     """Une barre chaque jour ouvré à 00:00 et la clôture du vendredi ; les semaines ``holes`` (rangs) n'ont rien le
     mercredi."""
