@@ -93,7 +93,8 @@ Commandes `traderia db` (`role-secret`, `role-open`, `role-close`, `up`, `stop`,
 
 `traderia lab import-histo-xm` range une unité (M15, puis M1 si présente) d'un dossier de lecture dans un catalogue de
 jeux de données. Elle lit ce dossier et le fichier de licence, jamais le terminal, le coffre-fort ni la base, et
-n'écrit que dans le catalogue, hors de tout dépôt. Toujours `--dry-run` d'abord : le même import se fait dans un
+n'écrit que dans le catalogue, hors de tout dépôt. **Un dossier de lecture n'entre au catalogue que par
+`traderia lab import-histo-xm`** : ni à la main, ni par un autre importeur. Toujours `--dry-run` d'abord : le même import se fait dans un
 dossier temporaire retiré à la fin, et rien n'est importé.
 
 ```powershell
