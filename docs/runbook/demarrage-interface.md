@@ -198,8 +198,8 @@ cd ui
 npx vite --mode operational
 ```
 
-Ouvrir `http://127.0.0.1:5173`. Le serveur Vite transmet `/api` à `127.0.0.1:8765`. Sans `--mode operational`,
-l'interface montre les maquettes, sous le bandeau « Maquette — données fictives ».
+Ouvrir `http://127.0.0.1:5173`. Le serveur Vite transmet `/api` à `127.0.0.1:8765` (par défaut ; section 8).
+Sans `--mode operational`, l'interface montre les maquettes, sous le bandeau « Maquette — données fictives ».
 
 ## 5. Parcours de démonstration
 
@@ -369,6 +369,80 @@ déclaration. Rien n'est à régler : la liste vient du code, et elle ne change 
   serveur, aucun montant ; aucun appel au terminal, aucune lecture du coffre ni du fichier de comptes par cette route.
 - **API arrêtée** : « API locale injoignable », et aucune unité affichée. En maquette, l'écran dit qu'il n'existe qu'en
   mode opérationnel, sans aucune unité fictive.
+
+## 8. Simulation : API de lecture sur 8766
+
+**Un seul mode à la fois.** Observation de A : API du propriétaire, port 8765 (étapes 3 et 4). Simulation : API de
+simulation, port 8766. L'API de simulation ne tourne **jamais** en même temps que la boucle d'observation sur A : la
+boucle s'arrête.
+
+### Démarrer en simulation
+
+La base DEV-SIM est démarrée. Fenêtre 1, à la racine du dépôt :
+
+```powershell
+uv run --no-sync traderia api serve-sim
+```
+
+Ligne attendue : `API de SIMULATION sur http://127.0.0.1:8766/api/v1 (base traderia_sim de type SIMULATION, rôle
+tia_ui, provenance SIMULATED). Arrêt : Ctrl+C.` Aucun mot de passe n'est demandé.
+
+Fenêtre 2, dans `ui/` :
+
+```powershell
+$env:TRADERIA_UI_API_PORT = "8766"; npx vite --mode operational
+```
+
+Ouvrir `http://127.0.0.1:5173`.
+
+### Revenir à l'observation
+
+API du propriétaire comme à l'étape 3, puis, dans `ui/` :
+
+```powershell
+Remove-Item Env:TRADERIA_UI_API_PORT -ErrorAction SilentlyContinue; npx vite --mode operational
+```
+
+**Après un changement d'API, recharger l'onglet** : un onglet resté ouvert garde l'ancien nom et lit la nouvelle API.
+
+### Vérifier à l'écran
+
+Avant de lire quoi que ce soit, et avant toute séance d'observation.
+
+| En-tête | Simulation | Observation |
+| --- | --- | --- |
+| API lue | « API de simulation · port 8766 » | « API du propriétaire · port 8765 » |
+| Environnement | « Simulation » | « Démo » |
+
+Un bandeau qui signale un type de base inattendu pour l'API : tout arrêter, ne rien conclure de l'écran.
+
+À ce stade, la simulation montre le type de la base, les services, les journaux vérifiés, l'arrêt d'urgence et les
+files. « Chaîne simulée », « Résultats exploratoires » et « Incidents » disent « Lecture non déployée ». Les comptes et
+mandats simulés ne sont pas encore affichés. L'observation de A ne se lit que sur 8765. Une valeur absente n'est
+jamais zéro.
+
+### Refus de l'API de simulation
+
+Rien n'écoute. On ne modifie jamais une valeur pour passer un refus.
+
+| Message `Refus : base de simulation refusée : …` | Suite |
+| --- | --- |
+| `hôte`, `port`, `base configurée` ou `sslmode` différent | `config/ops/api-sim.yaml` a été modifié : revenir à la version du dépôt |
+| `lecture impossible (…)` | base arrêtée, ou droit de lire la révision absent : arrêt, noter le message |
+| `base sans type SIMULATION`, `rôle de session différent`, `base connectée différente` | arrêt, noter le message |
+| `révision du schéma différente de la tête du code` | la base n'est pas à la version du code : arrêt, noter le message ; aucune migration |
+| `droits de tia_ui différents de la liste exacte (…)` | arrêt, noter le message ; aucun droit accordé |
+
+L'API du propriétaire refuse le port 8766, réservé à l'API de simulation.
+
+### Arrêter et reprendre
+
+Arrêter l'interface (Ctrl+C) puis l'API (Ctrl+C), avant la base. On n'arrête que les programmes que l'on a lancés.
+Fermer les programmes n'est pas un arrêt d'urgence.
+
+L'API et l'interface sont en lecture seule et sans état ; les relancer ne modifie rien. Tant que l'API est absente,
+l'écran écrit « API locale injoignable » et n'invente aucune valeur. La reprise est réussie quand l'en-tête nomme la
+bonne API, que l'environnement est le bon et qu'une lecture récente s'affiche.
 
 ## Ce qui s'affiche quand un élément manque
 

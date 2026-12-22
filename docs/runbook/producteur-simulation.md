@@ -5,11 +5,10 @@ l'arrêter. Code : `traderia.strategy_runtime` (racine), `traderia.strategies.pr
 `traderia.storage.shifted_bars` (jeu rejoué à l'heure réelle), configuration `config/ops/strategy-sim.yaml` et
 `config/ops/simulation-market.yaml`.
 
-**État.** **Le producteur ne démarre pas encore.** La stratégie livrée, `trend-breakout` 1.1.0, lit aussi des barres
-journalières (D1), et le marché simulé ne nomme qu'un jeu M15. La série D1 attend une décision sur la règle de qualité
-qui juge l'heure d'ouverture d'une journée. Sans elle, le démarrage est **refusé** : `aucun jeu pour l'unité D1`.
-Ce refus est voulu : sans lui, le producteur démarrait, tournait sans rien signaler, puis s'arrêtait à la première
-cassure, le seul moment où la stratégie lit la D1.
+**État.** Le marché simulé nomme les deux séries que lit la stratégie livrée, `trend-breakout` 1.1.0 : M15 et D1. Le
+démarrage sous `tia_strategy` est éprouvé sur une base jetable (`tests/integration/test_pg_strategy_start.py`) ;
+aucune séance continue n'a encore eu lieu. Une série absente **refuse** le démarrage : sinon, le producteur tournerait
+sans rien signaler, puis s'arrêterait à la première cassure, le seul moment où la stratégie lit la D1.
 
 Rien ici n'autorise un lancement. Toute exécution, même courte, se fait sur accord explicite, et la première séance est
 suivie.
@@ -35,8 +34,9 @@ une commande signée. Le producteur ne lit ni le coffre, ni une commande, ni le 
 - **Le jeu M15** dans `data/sim/sim-mvp-eurusd-m15-direct/1.0.0/` (dossier non versionné), copié tel quel depuis la
   copie où il a été généré. Son `dataset.json` porte le générateur, sa version, la graine et tous les paramètres. Son
   empreinte est celle de `simulation-market.yaml` ; une autre est refusée.
-- **La série D1** de ce jeu, agrégée depuis lui et nommée dans `simulation-market.yaml`. Elle manque aujourd'hui (voir
-  l'état).
+- **La série D1** dans `data/sim/sim-mvp-eurusd-d1-direct/1.0.0/`, copiée de même. Elle est agrégée de ce jeu M15
+  (`lab/backtest/daily_export.py`), sur une journée qui commence à 17 h à New York : 652 journées. Une nouvelle
+  agrégation donnerait les mêmes barres, mais une autre empreinte, car les fichiers portent l'instant d'écriture.
 
 ## Lancement
 
@@ -88,16 +88,17 @@ Aucun secret, aucun montant, aucune donnée de XM.
 - `jeu M15 : descripteur absent ou non conforme` : dossier du jeu absent sous `data/sim`. Copier le jeu (prérequis).
 - `empreinte d'un jeu différente de celle de la configuration` : autre version du jeu. Reprendre le jeu nommé, jamais
   changer l'empreinte.
-- `aucun jeu pour l'unité D1` : série D1 absente de la configuration. Attendre la série D1 (voir l'état).
+- `aucun jeu pour l'unité …` : série absente de la configuration. Reprendre `simulation-market.yaml` tel que livré.
 - `aucune barre close … : la stratégie lit cette série` : série vide pour ce symbole, ou instant hors du jeu. Vérifier
   le jeu et le décalage.
 
 ## Limites
 
-
 - **Heures.** Le jeu est rejoué décalé de `shift_weeks` semaines : jour de semaine et heure UTC gardés. L'heure du
   serveur ne l'est pas les semaines où New York n'a pas changé d'heure aux mêmes dates les deux années (une heure
   d'écart, non corrigée).
+- **Journée.** 17 h à New York est une hypothèse, admise pour des jeux `SIMULATED` seulement. La journée du serveur XM
+  n'est pas mesurée.
 - **Résultats.** Prix inventés : un gain ou une perte n'est pas un résultat de marché. `SIMULATED` reste visible sur
   chaque ligne.
 - **Fin de semaine.** Le marché simulé ferme comme le vrai : aucune barre close, donc aucune intention, du vendredi

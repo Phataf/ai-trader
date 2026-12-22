@@ -24,13 +24,14 @@ from fastapi import FastAPI
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from traderia.api.accounts import DEFAULT_ACCOUNTS_PATH, load_declared_accounts
+from traderia.api.accounts import DEFAULT_ACCOUNTS_PATH, DeclaredAccounts, load_declared_accounts
 from traderia.api.app import create_app
 from traderia.api.freshness import DEFAULT_FRESHNESS_PATH, load_snapshot_stale_seconds
 from traderia.api.observation_report import DEFAULT_OBSERVATION_SETTINGS_PATH
 from traderia.api.observation_series import load_observation_config, observation_reader
 from traderia.api.ops import DEFAULT_HEARTBEAT_PATH, OpsHealth, load_heartbeat_settings
 from traderia.api.read import PgReadRepository
+from traderia.api.schemas import Availability
 from traderia.api.serve import (
     DEFAULT_HOST,
     DEFAULT_PORT,
@@ -38,6 +39,12 @@ from traderia.api.serve import (
     ServePlan,
     check_secret_strength,
     plan_serve,
+)
+from traderia.api.simulation_serve import (
+    DEFAULT_SIMULATION_API_PATH,
+    load_simulation_api_settings,
+    open_simulation_api_engine,
+    plan_simulation_serve,
 )
 from traderia.api.simulations import DEFAULT_SIMULATIONS_PATH, SimulationsReader, load_simulations_policy
 from traderia.api.startup_rights import rights_deviations, rights_refusal
@@ -53,6 +60,7 @@ from traderia.storage.db.settings import (
     make_engine,
     role_password,
 )
+from traderia.storage.db.simulation import SimulationDatabaseRefusedError
 from traderia.vault import open_secret_store
 
 api_app = typer.Typer(no_args_is_help=True, help="API de lecture locale de l'interface (jalon 4.2).")
@@ -171,4 +179,39 @@ def serve(  # noqa: PLR0917 - options de la ligne de commande
     run_server(app, plan)
 
 
-__all__ = ["api_app", "check_role", "connect", "run_server", "serve"]
+@api_app.command("serve-sim")
+def serve_sim(
+    host: Annotated[str, typer.Option(help="Adresse d'écoute : 127.0.0.1 ou ::1 seulement.")] = DEFAULT_HOST,
+    settings: Annotated[
+        Path, typer.Option("--settings", help="Cible DEV-SIM sans secret.")
+    ] = DEFAULT_SIMULATION_API_PATH,
+) -> None:
+    """Lance l'API de lecture de SIMULATION sur 8766, en lecture seule, sur DEV-SIM seulement.
+
+    Ni port ni rôle à choisir, aucun coffre, aucun mot de passe, aucun fichier du propriétaire (comptes, observation).
+    """
+    try:
+        plan = plan_simulation_serve(host=host)
+        database = load_simulation_api_settings(settings)
+        heartbeat = load_heartbeat_settings(DEFAULT_HEARTBEAT_PATH)
+        configure_logging(service="tia-ui-api-sim")
+        engine = open_simulation_api_engine(database)
+    except (ApiServeRefusedError, ConfigError, SimulationDatabaseRefusedError) as exc:
+        raise _fail(str(exc)) from None
+    except SQLAlchemyError as exc:
+        raise _fail(f"base injoignable ({type(exc).__name__})") from None  # jamais le texte : il peut citer l'URL
+    repo = PgReadRepository(engine)
+    clock = CheckedClock(SystemClock())
+    app = create_app(
+        Assembler(repo, clock, lambda: DeclaredAccounts(Availability.NOT_DEPLOYED)),
+        allowed_hosts=plan.allowed_hosts,
+        ops=OpsHealth(repo, clock, heartbeat),
+    )
+    typer.echo(
+        f"API de SIMULATION sur http://{plan.host}:{plan.port}/api/v1 (base {database.database} de type SIMULATION, "
+        f"rôle {plan.role}, provenance {plan.origin.value}). Arrêt : Ctrl+C."
+    )
+    run_server(app, plan)
+
+
+__all__ = ["api_app", "check_role", "connect", "run_server", "serve", "serve_sim"]

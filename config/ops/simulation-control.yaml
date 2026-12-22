@@ -1,0 +1,18 @@
+# Faits de contrôle SIMULÉS du service de contrôle : base de type SIMULATION et courtier factice seulement. Sans secret.
+# Lu par traderia.config.simulation_control. Aucun seuil du contrôle n'est ici ; aucune valeur n'est mesurée chez XM.
+# Compte et symboles : les mêmes que ceux du marché simulé, sinon le service refuse de démarrer.
+account_ref: sim-fake
+# Vérification complète de la base : au démarrage, puis à cette période (1 à 86400). Provisoire.
+integrity_check_period_seconds: 600
+# Marge exigée autour de maintenant dans la période déclarée du calendrier (240 à 1440) : au moins la fenêtre d'annonces
+# la plus large qu'un mandat peut demander.
+calendar_coverage_margin_minutes: 240
+costs:
+  - symbol: EURUSD
+    # Commission par lot et par exécution, dans la devise du compte : la même pour le courtier factice et le contrôle.
+    # Nulle, donc écrite : le coût simulé est tout entier dans l'écart entre l'offre et la demande. Provisoire.
+    commission_per_lot: "0"
+    # Spread de référence : médiane des dernières barres closes du jeu simulé (480 barres M15 = cinq jours de marché).
+    spread_timeframe: M15
+    spread_bars: 480
+    spread_min_bars: 96
