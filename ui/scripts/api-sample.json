@@ -1132,5 +1132,37 @@
       }
     ],
     "note": "La qualification n'est pas exigée par le contrôle aujourd'hui ; elle est affichée, pas appliquée."
+  },
+  "service-sessions": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "availability": "AVAILABLE",
+    "source": { "name": "tia.audit_events", "data_origin": "SIMULATED" },
+    "problem": null,
+    "sessions": [
+      {
+        "account_ref": "sim-s01",
+        "data_origin": "SIMULATED",
+        "started_at": "2026-12-08T05:00:00Z",
+        "stop_requested_at": "2026-12-08T06:00:00Z",
+        "ended_at": "2026-12-08T06:01:00Z",
+        "end_kind": "ON_LIMIT",
+        "limits": ["risk.loss_budget"]
+      },
+      {
+        "account_ref": "sim-s02",
+        "data_origin": "SIMULATED",
+        "started_at": "2026-12-08T06:30:00Z",
+        "stop_requested_at": null,
+        "ended_at": null,
+        "end_kind": null,
+        "limits": null
+      }
+    ]
   }
 }
