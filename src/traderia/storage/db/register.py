@@ -10,6 +10,7 @@ la base (moindre privilège), et la transaction entière est annulée.
   terme l'écriture échoue (``lock_not_available``) et rien n'est écrit. Une réécriture identique est sans effet. Un
   dernier état qui n'est plus celui qui a été lu (``after``), une tête de chaîne qui a avancé ou un autre contenu sous
   une clé existante lèvent ``RegisterStoreConflictError`` ; rien n'est écrit.
+- ``mandates`` : mandats qui ont un registre pour ce compte, écriture ou état. Une lecture, sans vérifier les contenus.
 - ``command_owners`` : mandat de chaque commande d'ouverture signée du compte (``order_commands`` et la décision de
   risque qu'elle cite). Les commandes de gestion n'en font pas partie : l'attribution d'une position ne lit que ses
   entrées (``traderia.cycles.deals``), et une position sans mandat connu est refusée, jamais mal attribuée.
@@ -49,6 +50,10 @@ _OWNERS: Final = text(
     "SELECT o.command_id, d.mandate_id FROM tia.order_commands o "
     "JOIN tia.risk_decisions d ON d.decision_id = o.risk_decision_id WHERE o.account_ref = :a"
 )
+_MANDATES: Final = text(
+    "SELECT mandate_id FROM tia.ledger_entries WHERE account_ref = :a "
+    "UNION SELECT mandate_id FROM tia.ledger_states WHERE account_ref = :a"
+)
 _ENTRIES: Final = text(
     "SELECT payload, payload_sha256 FROM tia.ledger_entries WHERE account_ref = :a AND mandate_id = :m ORDER BY seq"
 )
@@ -76,6 +81,11 @@ class PgRegisterStore:
         with self._engine.connect() as connection:
             rows = connection.execute(_OWNERS, {"a": account_ref}).all()
         return {UUID(str(command_id)): str(mandate_id) for command_id, mandate_id in rows}
+
+    def mandates(self, account_ref: str) -> frozenset[str]:
+        with self._engine.connect() as connection:
+            rows = connection.execute(_MANDATES, {"a": account_ref}).all()
+        return frozenset(str(mandate_id) for (mandate_id,) in rows)
 
     def read(self, account_ref: str, mandate_id: str) -> tuple[list[LedgerEntry], MandateLedgerState | None]:
         key = {"a": account_ref, "m": mandate_id}
