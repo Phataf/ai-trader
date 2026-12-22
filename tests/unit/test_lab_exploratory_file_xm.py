@@ -8,6 +8,7 @@ import dataclasses
 import json
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -20,13 +21,13 @@ from tests.unit.test_lab_exploratory_file import CLOCK, FIELDS, clean, with_resu
 from tests.unit.test_lab_gate2 import spread_over, weekdays
 from traderia.core.contracts import DataOrigin
 from traderia.lab.backtest import BacktestReport, BacktestRequest, RunOutcome, RunScenario
-from traderia.lab.backtest.exploratory import ExploratoryError
+from traderia.lab.backtest.exploratory import ExploratoryError, explore
 from traderia.lab.backtest.exploratory_file import (
     ExploratoryFileError,
     exploratory_document,
     write_exploratory_file,
 )
-from traderia.lab.backtest.gate2 import gate2_subperiods
+from traderia.lab.backtest.gate2 import assess_gate2, gate2_subperiods
 from traderia.lab.validation import TradingCalendar
 
 pytestmark = pytest.mark.unit
@@ -46,13 +47,17 @@ def produced(tmp_path_factory: pytest.TempPathFactory) -> Produced:
 
 
 def filled(
-    report: BacktestReport, sizes: list[int], others: Mapping[RunScenario, list[int]] | None = None
+    report: BacktestReport,
+    sizes: list[int],
+    others: Mapping[RunScenario, list[int]] | None = None,
+    *,
+    gain: str = "1",
 ) -> BacktestReport:
     """``sizes`` trades dans chaque tiers, pour tous les scénarios sauf ceux de ``others``."""
     thirds = gate2_subperiods(CALENDAR, *BEFORE)
     outcomes = {
         name: dataclasses.replace(
-            outcome, trades=tuple(spread_over(thirds, [["1"] * size for size in (others or {}).get(name, sizes)]))
+            outcome, trades=tuple(spread_over(thirds, [[gain] * size for size in (others or {}).get(name, sizes)]))
         )
         for name, outcome in report.outcomes.items()
     }
@@ -157,3 +162,74 @@ def test_the_seen_period_stays_under_embargo(produced: Produced) -> None:
     inside = moved(report, BEFORE[0], datetime(2025, 2, 3, tzinfo=UTC))
     with pytest.raises(ExploratoryError, match="embargo"):
         document(request, inside)
+
+
+# --- les deux rapports en texte -----------------------------------------------------------------------------------
+
+GAIN = "7.77"
+MEAN_R = "0.777"
+WITHHELD = "moins de 30 trades dans un scénario ou dans un tiers de la région"
+
+
+def texts(report: BacktestReport) -> dict[str, str]:
+    gate = assess_gate2(report, gate2_subperiods(CALENDAR, *BEFORE))
+    return {"exploratoire": explore(report, CALENDAR).text(), "porte 2": gate.text()}
+
+
+def silent(text: str, report: BacktestReport) -> None:
+    """Ni gain, ni somme de gains, ni R moyen, ni signe d'un gain : seulement le nombre de trades."""
+    assert WITHHELD in text
+    assert str(len(report.outcomes["REALISTIC"].trades)) in text
+    sums = {str(Decimal(GAIN) * count) for count in range(1, 120)}
+    assert not [amount for amount in sums if amount in text]
+    assert MEAN_R not in text and "R moyen" not in text
+    assert "Gain net" not in text and "gain net" not in text
+    assert not [line for line in text.splitlines() if line.startswith(("- G1", "- G2", "- G3"))]
+    assert "Critères tenus" not in text
+
+
+def test_both_texts_say_that_the_costs_are_declared(produced: Produced) -> None:
+    _, report = produced
+    line = "Mentions : coûts déclarés, non mesurés ; exécution simulée, pas une mesure XM ; non admissible."
+    for sizes in ([30, 30, 30], [1, 0, 0]):
+        found = texts(filled(report, sizes))
+        assert found["exploratoire"].splitlines()[3] == line
+        assert found["porte 2"].splitlines()[1] == line
+
+
+@pytest.mark.parametrize("sizes", [[1, 0, 0], [0, 0, 0], [29, 40, 40], [40, 29, 40], [40, 40, 29]])
+def test_a_text_under_thirty_trades_gives_only_their_number(produced: Produced, sizes: list[int]) -> None:
+    report = filled(produced[1], sizes, gain=GAIN)
+    for text in texts(report).values():
+        silent(text, report)
+
+
+@pytest.mark.parametrize("short", SCENARIOS)
+def test_one_short_scenario_silences_both_texts(produced: Produced, short: RunScenario) -> None:
+    report = filled(produced[1], [30, 30, 30], {short: [10, 10, 9]}, gain=GAIN)
+    for text in texts(report).values():
+        silent(text, report)
+
+
+def test_thirty_trades_everywhere_show_the_amounts_in_both_texts(produced: Produced) -> None:
+    for text in texts(filled(produced[1], [30, 30, 30], gain=GAIN)).values():
+        assert WITHHELD not in text
+        assert str(Decimal(GAIN) * 90) in text and str(Decimal(GAIN) * 30) in text and MEAN_R in text
+
+
+@pytest.mark.parametrize("origins", [(XM,), (DataOrigin.XM_REAL,), (XM, DataOrigin.SIMULATED)])
+def test_measured_costs_do_not_lift_the_limit_on_xm_bars(tmp_path: Path, origins: tuple[DataOrigin, ...]) -> None:
+    """La limite protège les barres : elle vaut aussi à coûts mesurés, et dès qu'une provenance est XM."""
+    descriptor, _, run = xm_lab(tmp_path)
+    measured = moved(run(xm_request(descriptor, xm_parameters())), *BEFORE)
+    report = with_result(filled(measured, [1, 0, 0], gain=GAIN), data_origins=origins)
+    for text in texts(report).values():
+        silent(text, report)
+        assert "Mentions" not in text
+
+
+@pytest.mark.parametrize("origin", [DataOrigin.SIMULATED, DataOrigin.EXTERNAL_HISTORICAL])
+def test_other_origins_keep_their_text(produced: Produced, origin: DataOrigin) -> None:
+    report = with_result(filled(produced[1], [1, 0, 0], gain=GAIN), data_origins=(origin,))
+    for text in texts(report).values():
+        assert WITHHELD not in text and GAIN in text
