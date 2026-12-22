@@ -222,9 +222,10 @@ def required_engine_version(registered_at: datetime, *, default_day: bool) -> st
 
 
 def engine_version_refusals(spec: ExperimentSpec, result: ExperimentResult) -> list[str]:
-    """Raisons de refuser un résultat de backtest écrit par une autre version que celle que sa date d'enregistrement
-    impose, par exemple une ancienne copie du code après une fusion. Une clé absente est refusée, sauf pour ``1.0.0``,
-    qui ne l'écrivait pas dans un résultat interrompu. Un essai abandonné ou une invalidation ne sortent d'aucun moteur.
+    """Raisons de refuser un résultat de backtest qui porte une autre version que celle que sa date d'enregistrement
+    impose. Une clé absente est refusée, sauf pour ``1.0.0``, qui ne l'écrivait pas dans un résultat interrompu. Un
+    essai abandonné ou une invalidation ne sortent d'aucun moteur. Une copie du code antérieure à cette règle ne
+    l'applique pas : la base n'a pas de garde.
     """
     if result.experiment_id != spec.experiment_id:
         return [f"résultat {result.result_id} : autre expérience que {spec.experiment_id}"]

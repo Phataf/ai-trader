@@ -1,7 +1,7 @@
-"""Version du moteur imposée par la date d'enregistrement : un résultat de backtest écrit par une autre version, par
-exemple une ancienne copie du code après une fusion, est refusé. Une clé absente l'est aussi, sauf là où le moteur
-``1.0.0`` ne l'a jamais écrite (résultat interrompu au jour par défaut). La version se déduit en un seul endroit
-(``registry.required_engine_version``) ; le moteur l'emploie. Données SIMULATED."""
+"""Version du moteur imposée par la date d'enregistrement : un résultat de backtest qui porte une autre version est
+refusé. Une clé absente l'est aussi, sauf là où le moteur ``1.0.0`` ne l'a jamais écrite (résultat interrompu au jour
+par défaut). La version se déduit en un seul endroit (``registry.required_engine_version``) ; le moteur l'emploie.
+Données SIMULATED."""
 
 from __future__ import annotations
 
