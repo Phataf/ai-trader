@@ -32,11 +32,9 @@ class _StrategyFile(BaseModel):
 
 
 class StrategySimConfig(_StrategyFile):
-    market: SimulationMarket
+    """Ne donne aucun compte : celui des intentions vient de la session (``simulation_session``)."""
 
-    @property
-    def account_ref(self) -> str:
-        return self.market.account_ref
+    market: SimulationMarket
 
 
 def load_strategy_sim_config(path: Path = DEFAULT_STRATEGY_SIM_PATH) -> StrategySimConfig:
