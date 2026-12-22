@@ -1,0 +1,15 @@
+# Réglages de la boucle du service de contrôle SIMULÉ. Sans secret. Lu par traderia.config.simulation_loop.
+# Valeurs de conception, provisoires : aucune n'est mesurée. Aucun seuil du contrôle n'est ici.
+# Attente entre deux passages (1 à 10) : sous les 30 s où le battement se dit dégradé.
+pass_delay_seconds: 2
+# Âge maximal d'une cotation dite à jour (2 à 60). La source simulée en rend une toutes les 2 s.
+quote_max_age_seconds: 10
+# Passerelle fermée : délai entre deux reconstructions (1 à 60). Aucune sortie ne part pendant ce temps.
+rebuild_retry_seconds: 5
+# Seules les entrées sont retenues (issue inconnue, commande mise de côté) : délai entre deux essais (5 à 3600).
+set_aside_retry_seconds: 60
+# Balayage des commandes échues (1 à 60).
+sweep_period_seconds: 10
+# Intentions traitées par passage (1 à 20). Entre deux intentions, aucune sortie n'est relue : plus ce nombre est grand,
+# plus une sortie due peut attendre.
+max_intents_per_pass: 1

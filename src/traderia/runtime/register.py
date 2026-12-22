@@ -17,16 +17,21 @@ from traderia.storage.db.register import RegisterStoreConflictError
 
 
 class RegisterStore(Protocol):
+    def mandates(self, account_ref: str) -> frozenset[str]: ...
+
     def read(self, account_ref: str, mandate_id: str) -> tuple[list[LedgerEntry], MandateLedgerState | None]: ...
 
     def write(self, entries: Sequence[LedgerEntry], state: MandateLedgerState, *, after: datetime | None) -> None: ...
 
 
 class Register:
-    """Implémente ``RegisterPort`` (typage structurel)."""
+    """Implémente ``RegisterPort`` et ``OpeningRegisterPort`` (typage structurel)."""
 
     def __init__(self, store: RegisterStore) -> None:
         self._store = store
+
+    def mandates(self, account_ref: str) -> frozenset[str]:
+        return self._store.mandates(account_ref)
 
     def register(self, account_ref: str, mandate_id: str) -> RegisterReading:
         entries, last = self._store.read(account_ref, mandate_id)

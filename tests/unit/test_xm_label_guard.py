@@ -88,6 +88,10 @@ ALLOWED: dict[str, str] = {
         "point d'entrée de la boucle d'observation : seul littéral de provenance passé, comparé à la valeur du "
         "contrat ; le banc attend SIMULATED (corrections avant lancement, point e)"
     ),
+    "unit/test_lab_daily_export.py": (
+        "journée D1 déclarée : une série ou un jeu XM_DEMO est refusé, provenance elle-même ; objets en mémoire, "
+        "jamais écrits"
+    ),
     "unit/test_api_simulation_chain.py": (
         "vocabulaire de provenance de l'API de lecture des écrans du MVP : XM_DEMO admis comme étiquette, XM_REAL "
         "refusé ; aucune donnée construite n'est présentée comme une mesure"

@@ -88,6 +88,12 @@ class Lab:
         return WalkForwardRequest(backtest=backtest, scheme=SCHEME, baseline_factory=factory)
 
     def run(self, request: WalkForwardRequest, **kwargs: Any) -> WalkForwardReport:
+        kwargs = {
+            "prior_exposures": [],
+            "family_experiment_ids": [],
+            "equivalences": self.recorder.index,
+            **kwargs,
+        }
         return run_walk_forward_experiment(
             request,
             recorder=self.recorder,

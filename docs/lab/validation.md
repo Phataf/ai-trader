@@ -271,8 +271,17 @@ la version 2. L'horodatage par la base à l'enregistrement est proposé avec le 
 5. Le **témoin aléatoire** (`RandomWitness`, graine de l'expérience) tourne sur les mêmes fenêtres, les mêmes barres
    et les mêmes scénarios de coûts.
 6. Une fenêtre de test qui chevauche l'exposition antérieure d'une autre expérience de la famille, ou un usage
-   déclaré (`DECLARED`), sur un instrument commun, est comptée à part (`previously_exposed_windows`, contrôle fait
-   avant la consignation) et sort de l'échantillon vierge ; une conclusion `MARKET` est alors refusée.
+   déclaré (`DECLARED`), sur un instrument commun ou un même sous-jacent déclaré chez un autre courtier (ADR 0035,
+   § 7), est comptée à part (`previously_exposed_windows`) et sort de l'échantillon vierge ; une conclusion `MARKET`
+   est alors refusée. Les expositions antérieures, les essais de la famille et l'index des sous-jacents déclarés sont
+   des arguments obligatoires : un oubli ferait passer une période exposée pour vierge.
+   Ordre des contrôles, avant toute lecture :
+   1. contrôle des expositions de la famille : une exposition antérieure (famille ou `DECLARED`), sur données
+      réelles, dont un instrument n'a pas de sous-jacent déclaré, fait refuser l'exécution, avec le nom de
+      l'instrument ; une déclaration manquante ne vaut jamais « pas exposé », et rien ne se déduit des noms ;
+   2. consignation de l'exposition : un instrument lu sans sous-jacent déclaré est refusé (`check_exposure`) ;
+   3. lecture des barres.
+   Un refus laisse un résultat `ABORTED` et aucune exposition consignée.
 7. Résultat `COMPLETED`, `INCONCLUSIVE`, avec la **valeur p brute** du test principal sur toutes les positions hors
    échantillon du scénario `REALISTIC` (ordre de fermeture), les scénarios majorés, les moyennes du témoin, les
    positions purgées par bras et par scénario, l'empreinte des trades de chaque fenêtre (rejeu) et la version des
