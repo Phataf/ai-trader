@@ -21,6 +21,7 @@ from traderia.core.contracts.lab import DatasetDescriptor
 from traderia.core.ports import FixedClock
 from traderia.lab.backtest import BacktestRequest, BreakoutWitness, cost_assumptions_text
 from traderia.lab.data import CsvSource, DatasetCatalog, LabDataError, TimeBasis, import_mt5_csv
+from traderia.lab.data.recheck import recheck_dataset
 
 pytestmark = pytest.mark.unit
 
@@ -73,6 +74,21 @@ def test_other_datasets_open_as_before(tmp_path: Path, origin: DataOrigin, adapt
     imported_by(catalog, descriptor, adapter, version)
     assert catalog.require_quality(dataset_ref(descriptor)).dataset_id == descriptor.dataset_id
     catalog.market_store(descriptor.dataset_id, descriptor.version, FixedClock(CLOCK_START))
+
+
+def test_a_refused_dataset_cannot_be_rechecked_and_gets_no_new_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Un recontrôle ne répare pas un import sans contrôles : il lit les barres, donc il refuse, sans rien écrire."""
+    catalog = DatasetCatalog(tmp_path / "catalog")
+    descriptor = xm_dataset(catalog)
+    imported_by(catalog, descriptor, HISTO, "1.2.0")
+    version_dir = catalog.version_dir(descriptor.dataset_id, descriptor.version)
+    before = sorted(path.relative_to(version_dir) for path in version_dir.rglob("*"))
+    monkeypatch.setattr("traderia.lab.data.recheck.CHECKER_VERSION", "9.9.9")  # un recontrôle serait dû
+    with pytest.raises(LabDataError, match=REFUSAL):
+        recheck_dataset(catalog, descriptor.dataset_id, descriptor.version, clock=FixedClock(CLOCK_START))
+    assert sorted(path.relative_to(version_dir) for path in version_dir.rglob("*")) == before
 
 
 def test_a_dataset_without_its_descriptor_is_refused_clearly(tmp_path: Path) -> None:

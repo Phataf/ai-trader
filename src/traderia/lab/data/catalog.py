@@ -203,7 +203,8 @@ class DatasetCatalog:
 
     def _require_checked_import(self, dataset_id: str, version: str) -> None:
         """Refuse un jeu ``XM_DEMO`` de l'adaptateur HISTO-XM antérieur aux contrôles d'import. Ni ``get``, ni
-        ``entries``, ni ``verify`` ne passent par ici : un jeu refusé reste listé et vérifiable."""
+        ``entries``, ni ``verify`` ne passent par ici : un jeu refusé reste listé et vérifiable. Ce refus protège d'un
+        oubli, pas d'une falsification : ``adapter`` et ``adapter_version`` n'entrent pas dans ``content_sha256``."""
         descriptor = self.get(dataset_id, version)
         if descriptor.adapter != _HISTO_ADAPTER or descriptor.data_origin is not DataOrigin.XM_DEMO:
             return
