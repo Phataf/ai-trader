@@ -164,15 +164,15 @@ describe("/lab in operational mode", () => {
   });
 
   it.each([
-    ["NOT_DEPLOYED", "aucun répertoire configuré"],
-    ["AVAILABLE", "var/simulated-sessions"],
-  ] as const)("says « aucune séance » when there is none (%s)", async (availability, name) => {
+    ["NOT_DEPLOYED", "aucun répertoire configuré", "Aucun dossier de séances : non configuré ou absent."],
+    ["AVAILABLE", "var/simulated-sessions", "Aucune séance simulée."],
+  ] as const)("says why there is none (%s)", async (availability, name, sentence) => {
     serve({
       simulations: simulations({ availability, sessions: [], source: { name, data_origin: "SIMULATED" } }),
     });
     await openLab();
     const panel = await sessionsPanel();
-    expect(await within(panel).findByText("Aucune séance simulée.", {}, { timeout: 5000 })).toBeTruthy();
+    expect(await within(panel).findByText(sentence, {}, { timeout: 5000 })).toBeTruthy();
     expect(within(panel).queryByRole("table")).toBeNull();
   });
 

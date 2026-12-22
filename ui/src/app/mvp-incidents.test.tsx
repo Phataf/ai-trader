@@ -127,6 +127,7 @@ describe("/incidents: read-only incidents", () => {
       ...ALL,
       risk: {
         ...RISK,
+        meta: { ...RISK.meta, environment: "OPERATIONAL" },
         kill_switch: {
           availability: "NOT_DEPLOYED",
           level: null,

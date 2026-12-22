@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.strategy_start_support import SESSION
 from traderia.config.loading import ConfigError
 from traderia.config.simulation_market import SimulationMarket, load_simulation_market
 from traderia.config.strategy_sim import load_strategy_sim_config
@@ -54,7 +55,7 @@ def test_the_strategy_file_repeats_nothing_of_the_market(tmp_path: Path) -> None
     assert not set(raw(STRATEGY)) & {*SimulationMarket.model_fields, "market"}
     config = load_strategy_sim_config(STRATEGY)
     assert config.market == load_simulation_market(MARKET)
-    assert config.account_ref == config.market.account_ref
+    assert not hasattr(config, "account_ref")  # le compte des intentions vient de la session, jamais du marché
     written(tmp_path, raw())
     for key, value in (("account_ref", "sim-other"), ("market", raw())):
         with pytest.raises(ConfigError):
@@ -134,7 +135,7 @@ def test_the_producer_refuses_another_dataset_than_the_configured_one(market: Si
     changed = market.model_copy(update={"datasets": {"M15": other}})
     config = load_strategy_sim_config(STRATEGY).model_copy(update={"market": changed})
     with pytest.raises(DatasetBarsError, match="empreinte"):
-        open_producer(config, FixedClock(NOW), open_engine=no_engine)
+        open_producer(config, SESSION, FixedClock(NOW), open_engine=no_engine)
 
 
 def test_the_market_file_gives_data_only() -> None:

@@ -38,7 +38,7 @@ function services(): ServicesResponse {
 
 function integrity(level = "NONE"): IntegrityResponse {
   return {
-    meta: META,
+    meta: { ...META, environment: "OPERATIONAL" },
     chains_availability: "AVAILABLE",
     chains: [
       {
