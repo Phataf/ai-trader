@@ -40,4 +40,6 @@ Déjà disponibles :
   ne l'est pas, déclaration du calendrier d'une session, commission commune au courtier factice et au contrôle).
 - `boucle-simulee.md` : ordre d'un passage de la boucle du service de contrôle en simulation, alertes et limites.
 - `producteur-simulation.md` : producteur de stratégie en simulation (`traderia-strategy-sim`) : prérequis, contrôles
-  avant la première passe, écriture, arrêt et reprise, refus au démarrage.
+  avant la première passe, écriture, arrêt et reprise, refus au démarrage ; ne démarre pas tant que la série D1 manque.
+- `demarrage-arret-reprise.md` : ordre de démarrage, d'arrêt et de reprise de la première plateforme (observation de A
+  ou simulation, jamais les deux), garde du compte affiché avant chaque séance ; partie générale, pas encore éprouvée.
