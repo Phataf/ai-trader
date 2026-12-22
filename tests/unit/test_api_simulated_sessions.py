@@ -156,6 +156,29 @@ def test_an_ordinary_end_has_no_limit(journal: Journal) -> None:
     assert (session.end_kind, session.limits) == (EndKind.ORDINARY, ())
 
 
+def test_an_end_not_constated_that_holds_no_limit_leaves_them_unknown(journal: Journal) -> None:
+    """Le service écrit une liste vide quand il n'a pas lu les limites, même avec le numéro du registre."""
+    journal.start()
+    journal.write(NOT_CONSTATED, end_facts(EndKind.NOT_CONSTATED, open_positions=1))
+    [session] = read_journal(journal).sessions
+    assert (session.end_kind, session.limits) == (EndKind.NOT_CONSTATED, None)
+
+
+def test_an_end_not_constated_still_shows_the_limits_it_holds(journal: Journal) -> None:
+    held = ["risk.ledger.loss_budget"]
+    journal.start()
+    journal.write(NOT_CONSTATED, end_facts(EndKind.NOT_CONSTATED, open_positions=1, limits=held))
+    [session] = read_journal(journal).sessions
+    assert (session.end_kind, session.limits) == (EndKind.NOT_CONSTATED, ("risk.ledger.loss_budget",))
+
+
+def test_an_end_without_a_register_number_never_says_it_has_no_limit(journal: Journal) -> None:
+    journal.start()
+    journal.write(ENDED, end_facts(ledger_seq=None))
+    [session] = read_journal(journal).sessions
+    assert session.limits is None
+
+
 def test_a_session_without_an_end_has_no_limits_touched_to_show(journal: Journal) -> None:
     journal.start()
     [session] = read_journal(journal).sessions

@@ -29,6 +29,7 @@ from traderia.core.contracts import AuditEvent, DataOrigin
 from traderia.core.signing import chain_hash
 from traderia.core.simulated_sessions import (
     SESSION_ACTION_PREFIX,
+    EndKind,
     Session,
     SessionJournalError,
     read_sessions,
@@ -110,7 +111,8 @@ def _sessions(events: Sequence[AuditEvent]) -> tuple[Session, ...]:
 
 def _view(session: Session) -> ServiceSessionView:
     end = session.end
-    limits = None if end is None or (end.ledger_seq is None and not end.limits) else end.limits
+    unread = end is not None and not end.limits and (end.kind is EndKind.NOT_CONSTATED or end.ledger_seq is None)
+    limits = None if end is None or unread else end.limits
     return ServiceSessionView(
         account_ref=session.account_ref,
         started_at=session.started_at,
