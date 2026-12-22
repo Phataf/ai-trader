@@ -11,7 +11,7 @@ import pytest
 
 from traderia.lab.data import LabDataError, TimeBasis
 from traderia.lab.data.external import histo_xm_checks as checks
-from traderia.lab.data.external.h1 import prove
+from traderia.lab.data.external.h1 import expected_offset_seconds, prove
 
 pytestmark = pytest.mark.unit
 
@@ -206,7 +206,9 @@ def history(times: list[datetime]) -> str:
     last = times[-1] + timedelta(days=3, hours=10) + timedelta(minutes=15)  # lundi suivant 10:00
     call = last + timedelta(minutes=22)
     full = [*times, last]
-    return " ".join(run(bars(full, call), quote_time_server=server_seconds(call), quote_window_ms=window(call)))
+    hours = expected_offset_seconds(SERVER, call.replace(tzinfo=UTC)) // 3600  # été ou hiver à la date de l'appel
+    read = window(call, offset_hours=hours)
+    return " ".join(run(bars(full, call, window_ms=read), quote_time_server=server_seconds(call), quote_window_ms=read))
 
 
 FIRST_MONDAY = at("2026-01-05 00:00:00")  # dix semaines sans fête, jusqu'au 13/03
