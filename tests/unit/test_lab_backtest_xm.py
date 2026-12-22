@@ -53,6 +53,7 @@ from traderia.lab.backtest import (
     NoXmMeasurement,
     SizingPolicy,
     Sourced,
+    WalkForwardReport,
     WalkForwardRequest,
     check_parameters_for_origin,
     cost_assumptions_text,
@@ -78,8 +79,11 @@ from traderia.lab.data.catalog import snapshot_files, write_bar_snapshot
 from traderia.lab.data.simulated import SimulationParameters, VolatilityRegime
 from traderia.lab.registry import (
     UTC_MIDNIGHT,
+    DataExposure,
     DayStart,
+    EquivalenceIndex,
     InstrumentEquivalence,
+    InstrumentRef,
     LabRegistryError,
     PgLabRegistry,
     ServerDay,
@@ -87,7 +91,7 @@ from traderia.lab.registry import (
     has_evidence_prudence,
     spec_digest,
 )
-from traderia.lab.validation import WalkForwardScheme, load_validation_config
+from traderia.lab.validation import ValidationRuleError, WalkForwardScheme, load_validation_config
 
 D = Decimal
 XM = DataOrigin.XM_DEMO
@@ -644,6 +648,9 @@ def test_a_walk_forward_carries_the_unmeasured_day_to_its_market_evidence(
         clock=FixedClock(registered + timedelta(hours=1)),
         repository=repository_root(),
         bound=load_validation_config().for_registration(registered),
+        prior_exposures=[],
+        family_experiment_ids=[],
+        equivalences=recorder.index,
     )
     unmeasured = day is None or day.basis != "XM_MEASURED"
     assert report.result.metrics["server_day_measured"] is (not unmeasured)
@@ -776,8 +783,72 @@ def test_a_walk_forward_carries_the_defect_to_its_market_evidence(tmp_path: Path
         clock=FixedClock(registered + timedelta(hours=1)),
         repository=repository_root(),
         bound=load_validation_config().for_registration(registered),
+        prior_exposures=[],
+        family_experiment_ids=[],
+        equivalences=recorder.index,
     )
     assert report.result.metrics["data_quality_resolved"] is not broken
     evidence = market_evidence(report, configurations_tested=1, pbo=None, deflated_sharpe=None)
     assert evidence.data_quality_resolved is not broken
     assert has_evidence_prudence(report.result) is not broken
+
+
+@pytest.mark.parametrize("case", ["declared", "prior-undeclared", "own-undeclared"])
+def test_a_declared_use_from_another_broker_counts_on_xm_history(tmp_path: Path, case: str) -> None:
+    """L'usage déclaré du cadrage porte sur un autre courtier : la même période chez XM n'est pas vierge pour autant.
+    Une équivalence absente, de l'usage antérieur ou du jeu lu, fait refuser l'exécution avant toute lecture, jamais
+    lire « rien en commun »."""
+    registered = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+    descriptor, recorder, _ = xm_lab(tmp_path)
+    request = with_strategy(daily_request(descriptor, None), HOURLY)
+    spec = request.spec.model_copy(update={"registered_at": registered, "spec_sha256": None})
+    request = dataclasses.replace(request, spec=spec.model_copy(update={"spec_sha256": spec_digest(spec)}))
+    split = request.spec.split
+    assert split is not None
+    gold = recorder.index.equivalences[0]
+    other = InstrumentRef(price_source="other-broker", symbol="OTHER.x")
+    twin = gold.model_copy(update={"price_source": other.price_source, "symbol": other.symbol})
+    both = EquivalenceIndex([gold, twin])
+    prior = DataExposure(
+        exposure_id=uuid7(),
+        exposed_at=registered,
+        role="DECLARED",
+        instruments=(other,),
+        start=split.start,
+        end=split.end,
+        data_origins=(DataOrigin.EXTERNAL_HISTORICAL,),
+        evidence="usage antérieur déclaré",
+    )
+    if case == "own-undeclared":  # le registre lui-même ne connaît pas le sous-jacent du jeu XM
+        recorder.index = EquivalenceIndex([])
+    equivalences = both if case == "declared" else recorder.index
+
+    def run() -> WalkForwardReport:
+        return run_walk_forward_experiment(
+            WalkForwardRequest(
+                backtest=request,
+                scheme=WalkForwardScheme(
+                    mode="ANCHORED", train_trading_days=8, test_trading_days=5, embargo_trading_days=1
+                ),
+            ),
+            recorder=recorder,
+            catalog=recorder.catalog,
+            clock=FixedClock(registered + timedelta(hours=1)),
+            repository=repository_root(),
+            bound=load_validation_config().for_registration(registered),
+            prior_exposures=[] if case == "own-undeclared" else [prior],
+            family_experiment_ids=[],
+            equivalences=equivalences,
+        )
+
+    if case == "declared":
+        report = run()
+        assert report.walk_forward.previously_exposed_windows == len(report.windows) > 0
+        return
+    if case == "prior-undeclared":
+        with pytest.raises(ValidationRuleError, match=r"sous-jacent non déclaré.*other-broker:OTHER\.x"):
+            run()
+    else:
+        with pytest.raises(LabRegistryError, match=r"équivalence non déclarée.*XAUUSD"):
+            run()
+    assert recorder.results[-1][0].status == "ABORTED" and not recorder.exposures  # rien n'a été consigné ni lu

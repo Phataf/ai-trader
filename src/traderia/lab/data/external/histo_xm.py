@@ -7,9 +7,10 @@ bloquante, sur le modèle de ``import_mt5_csv`` :
 
 1. **droits et convention** : licence déclarée par le propriétaire (recherche et conservation) et convention horaire
    passée explicitement (résultat de D12) ;
-2. **manifeste** : lu par liste blanche de clés ; ``result`` vaut ``OK`` ; barre en formation exclue ; écart du serveur
-   mesuré par D12 présent ; unités ``M15`` et ``M1`` seulement, ``M15`` exigée ; aucun fichier en trop ni en
-   moins ;
+2. **manifeste** (version 2 seulement) : lu par liste blanche de clés ; ``result`` vaut ``OK`` ; symbole égal au nom
+   exact déclaré pour le compte dans ``config/demo/symbols.yaml``, jamais rapproché d'un nom voisin ; barre en formation
+   exclue ; écart du serveur mesuré par D12 présent ; heure et fenêtre de cotation contrôlées par leur type seulement ;
+   unités ``M15`` et ``M1`` seulement, ``M15`` exigée ; aucun fichier en trop ni en moins ;
 3. **intégrité** : empreinte SHA-256 de chaque fichier égale à celle du manifeste ;
 4. **base horaire (règle H1, ``h1.py``)** : écart de la base déclarée, à la date de la mesure D12, égal à l'écart
    mesuré ; mesure hors des fenêtres d'exclusion ; pour un jeu ``XM_DEMO``, base « New York + 7 h » seulement et
@@ -29,7 +30,7 @@ from __future__ import annotations
 import csv
 import json
 import os
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Final
@@ -37,6 +38,8 @@ from typing import Any, Final
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from traderia.config import ConfigError
+from traderia.config.symbols import EUR_USD, DeclaredSymbols, load_declared_symbols
 from traderia.core.contracts import Bar, DataOrigin
 from traderia.core.contracts.lab import (
     DataQualityReport,
@@ -55,14 +58,14 @@ from traderia.storage.market import TIMEFRAMES
 from ..catalog import DatasetCatalog, IntegrityError, LabDataError, describe_file, snapshot_files, write_bar_snapshot
 from ..mt5_csv import TimeBasis, read_mt5_bars_csv
 from ..quality import CHECKER_VERSION, DEFAULT_THRESHOLDS, QualityThresholds, check_bars
-from ..xm_snapshot import FIRST_SYMBOLS, LABEL_PREFIX, SOURCE_PREFIX, XM_MENTION
+from ..xm_snapshot import LABEL_PREFIX, SOURCE_PREFIX, XM_MENTION
 from .h1 import expected_offset_seconds, measurement_excluded, prove, read_server_times
 from .importer import check_rights
 
 MANIFEST_NAME: Final = "manifest.json"
-MANIFEST_VERSION: Final = "1"
+MANIFEST_VERSION: Final = "2"
 ADAPTER_NAME: Final = "histo-xm-csv"
-ADAPTER_VERSION: Final = "1.1.0"  # ADR 0053: the descriptor lists the companion file
+ADAPTER_VERSION: Final = "1.2.0"  # manifest v2: exact symbol name declared per account, quote time
 TIMEFRAMES_ALLOWED: Final = ("M15", "M1")
 MANIFEST_KEYS: Final = frozenset(
     {
@@ -78,12 +81,18 @@ MANIFEST_KEYS: Final = frozenset(
         "forming_bar_excluded",
         "server_utc_offset_seconds",
         "server_offset_measured_at",
+        "quote_time_server",
+        "quote_window_ms",
         "files",
     }
 )
 FILE_KEYS: Final = frozenset(
     {"timeframe", "path", "sha256", "requested", "returned", "first_bar", "last_bar", "window_ms"}
 )
+SIMULATED_SYMBOL: Final = "EURUSD"
+"""Nom admis d'un jeu simulé, en plus de celui que ``SIMULATED_MODEL`` déclare."""
+SIMULATED_MODEL: Final = "xm-demo-a"  # le collecteur simulé joue le compte A
+SYMBOLS_PATH: Final = "config/demo/symbols.yaml"
 SERVER_TIMES_DIR: Final = "server_times"
 SERVER_TIMES_SCHEMA: Final = pa.schema(
     [pa.field("open_time_utc", pa.timestamp("us", tz="UTC"), nullable=False), pa.field("server_time_raw", pa.string())]
@@ -117,6 +126,24 @@ def _labels(origin: DataOrigin, account_ref: object, price_source: object) -> tu
     return account_ref, price_source
 
 
+def _declared() -> DeclaredSymbols:
+    try:
+        return load_declared_symbols()
+    except ConfigError as error:
+        raise LabDataError(f"déclaration des symboles refusée : {error}") from error
+
+
+def _admitted_symbols(origin: DataOrigin, account_ref: str, declared: DeclaredSymbols) -> tuple[str, ...]:
+    """Noms admis, comparés tels quels : pour ``XM_DEMO``, le seul nom déclaré pour le compte du manifeste."""
+    if origin is DataOrigin.SIMULATED:
+        model = declared.name(SIMULATED_MODEL, EUR_USD)
+        return (SIMULATED_SYMBOL,) if model is None else (SIMULATED_SYMBOL, model)
+    symbol = declared.name(account_ref, EUR_USD)
+    if symbol is None:
+        raise LabDataError(f"aucun symbole déclaré pour {account_ref} ({SYMBOLS_PATH})")
+    return (symbol,)
+
+
 def _read_manifest(directory: Path) -> tuple[dict[str, Any], str]:
     path = directory / MANIFEST_NAME
     if not path.is_file():
@@ -135,17 +162,31 @@ def _read_manifest(directory: Path) -> tuple[dict[str, Any], str]:
     return manifest, describe_file(path, directory).sha256
 
 
-def _check_manifest(manifest: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+def _check_quote(manifest: Mapping[str, Any]) -> None:
+    """Type des deux clés de cotation seulement : l'heure n'est pas jugée ici."""
+    quoted, window = manifest["quote_time_server"], manifest["quote_window_ms"]
+    if quoted is not None and _count(quoted) is None:
+        raise LabDataError(f"quote_time_server {quoted!r} : entier ou null attendu")
+    if not isinstance(window, list) or len(window) != 2 or any(_count(bound) is None for bound in window):
+        raise LabDataError(f"quote_window_ms {window!r} : deux entiers attendus")
+
+
+def _check_manifest(
+    manifest: Mapping[str, Any], account_ref: str, admitted: Sequence[str]
+) -> dict[str, Mapping[str, Any]]:
     """Contrôles du manifeste ; rend les entrées de fichiers par unité de temps."""
     if manifest["result"] != "OK":
         raise LabDataError(f"result {manifest['result']!r} : seule une lecture « OK » s'importe")
-    if manifest["symbol"] not in FIRST_SYMBOLS:
-        raise LabDataError(f"symbole {manifest['symbol']!r} hors du périmètre initial")
+    if manifest["symbol"] not in admitted:
+        raise LabDataError(
+            f"symbole {manifest['symbol']!r} refusé pour {account_ref} : attendu {' ou '.join(admitted)}"
+        )
     if manifest["forming_bar_excluded"] is not True:
         raise LabDataError("la barre en formation doit être exclue par le collecteur")
     offset, measured = manifest["server_utc_offset_seconds"], manifest["server_offset_measured_at"]
     if isinstance(offset, bool) or not isinstance(offset, int) or not isinstance(measured, str) or not measured:
         raise LabDataError("écart du serveur mesuré par D12 (valeur et date) exigé")
+    _check_quote(manifest)
     digits = manifest["digits"]
     if isinstance(digits, bool) or not isinstance(digits, int) or not 0 <= digits <= 10:
         raise LabDataError(f"digits {digits!r} invalide")
@@ -329,7 +370,8 @@ def import_histo_xm(
     manifest, manifest_sha256 = _read_manifest(directory)
     origin = _origin(manifest["data_origin"])
     account_ref, price_source = _labels(origin, manifest["account_ref"], manifest["price_source"])
-    entries = _check_manifest(manifest)
+    declared = _declared()
+    entries = _check_manifest(manifest, account_ref, _admitted_symbols(origin, account_ref, declared))
     if "M15" not in entries:
         raise LabDataError("preuve H1 définie sur M15 : manifeste sans fichier M15")
     if timeframe not in entries:
@@ -340,7 +382,8 @@ def import_histo_xm(
     source_ref = f"{manifest['module']} {manifest['module_version']}, manifeste sha256 {manifest_sha256}"
     notes = (
         f"{NOTES[origin]} Écart du serveur mesuré par D12 : {manifest['server_utc_offset_seconds']} s, le "
-        f"{manifest['server_offset_measured_at']} (mesure ponctuelle). Barre en formation exclue par le collecteur. "
+        f"{manifest['server_offset_measured_at']} (mesure ponctuelle). Symbole déclaré par compte : {SYMBOLS_PATH}, "
+        f"sha256 {declared.sha256}. Barre en formation exclue par le collecteur. "
         "Aucune barre retirée : les barres de fermeture sont signalées par le contrôle qualité. "
         f"{basis_note}"
     )

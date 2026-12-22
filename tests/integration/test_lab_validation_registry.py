@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from tests.contract.test_lab_contracts import REPRO, TEST, merged, result_data
-from tests.integration.test_lab_registry_rules import ABANDON, Lab
+from tests.integration.test_lab_registry_rules import ABANDON, Lab, engine_metrics
 from tests.pg_support import PgTestDatabase
 from traderia.core.contracts.lab import ExperimentResult, ExperimentSpec
 from traderia.lab.registry import FamilyClosedError, PgLabRegistry, ResearchRun
@@ -59,7 +59,8 @@ def executed(world: Lab, spec: ExperimentSpec, run: ResearchRun, p_value: float,
         n_observations=spec.min_sample,  # échantillon préenregistré atteint : la décision porte le test principal
         reproducibility={**REPRO, "spec_sha256": spec.spec_sha256},
     )
-    item = ExperimentResult.model_validate(data)
+    metrics = {**data["metrics"], **engine_metrics(spec, "COMPLETED")}
+    item = ExperimentResult.model_validate({**data, "metrics": metrics})
     world.registry.record_result(item, run.run_id)
     return item
 

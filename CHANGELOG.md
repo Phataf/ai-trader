@@ -27,6 +27,22 @@
 - Interface : `TRADERIA_UI_API_PORT` choisit 8765 (défaut) ou 8766 ; l'en-tête nomme l'API lue et un bandeau signale
   une base d'un type inattendu pour elle.
 
+## [Non publié] — 2026-12-22, continuité à `336afa2`
+
+- Documentation : état au 22/12 (n°166 à n°182), décisions du propriétaire du 21/12 à 20:08 et du 22/12 à 00:30, cibles
+  du 26 et du 28 décembre, règle sur le compte réel. Nouveau runbook `docs/runbook/demarrage-arret-reprise.md`, partie
+  générale. Index des ADR : état de l'ADR 0043. Aucun code, aucun test, aucune migration.
+- Contrôle : lectures de positions vers le carnet des sorties (n°169), signataire des sorties (n°171), journal durable
+  des commandes (migration 0018, n°175), passerelle d'un compte fermée quand son journal n'est pas sûr (n°181), trace de
+  bout en bout dans les bancs (n°178). Rien n'est branché.
+- Lectures MT5 : verrou exclusif par session Windows (n°172) ; entrée d'exemple `xm-demo-r` (n°173) ; constats de D12
+  (n°179).
+- Stratégies : producteur en simulation (n°176), marché simulé rejoué à l'heure réelle et refus d'un démarrage
+  incomplet (n°180). Il ne démarre pas encore : la série D1 manque.
+- Laboratoire : évaluation de la porte 2 (n°168), test de fraîcheur de la tendance journalière (n°170).
+- Interface : écrans Simulation, Résultats exploratoires et Incidents, sans source branchée (n°174).
+- Tests : bancs PowerShell insensibles à la réutilisation d'un PID par Windows (n°182).
+
 ## [Non publié] — 2026-12-21, fichiers compagnons d'un jeu de données (ADR 0053, option B)
 
 - Contrat `DatasetDescriptor` en version 2 : champ `companion_files`, facultatif, écrit même vide, sous la seule racine

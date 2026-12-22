@@ -6,10 +6,10 @@ test) et ``before_read`` (consigne l'exposition de la fenêtre au registre ; une
 L'adaptateur du moteur est ``traderia.lab.backtest.walkforward``.
 
 Règle des expositions (plan 2.4, complément 5) : une fenêtre de test qui chevauche une exposition antérieure d'une
-**autre expérience de la même famille**, ou un usage antérieur déclaré (``DECLARED``), sur un instrument commun, n'est
-jamais lue comme hors échantillon vierge : elle est comptée à part (``previously_exposed``) et exclue de
-``virgin_out_of_sample`` ; une conclusion ``MARKET`` est alors refusée (``decision``). Le contrôle se fait **avant**
-la consignation de la fenêtre elle-même.
+**autre expérience de la même famille**, ou un usage antérieur déclaré (``DECLARED``), n'est jamais lue comme hors
+échantillon vierge si elle partage un instrument ou un sous-jacent déclaré, quels que soient le courtier et le nom du
+symbole (ADR 0035, § 7). Elle est comptée à part (``previously_exposed``) et exclue de ``virgin_out_of_sample`` ; une
+conclusion ``MARKET`` est alors refusée (``decision``). Le contrôle se fait **avant** la consignation de la fenêtre.
 """
 
 from __future__ import annotations
@@ -19,8 +19,9 @@ from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
-from traderia.lab.registry import DataExposure
+from traderia.lab.registry import DataExposure, EquivalenceIndex, InstrumentRef, undeclared_instruments
 
+from .errors import ValidationRuleError
 from .splits import HoldingPeriod, Segment, WalkForwardWindow, purge
 
 
@@ -83,18 +84,26 @@ def family_exposure_check(
     *,
     experiment_id: UUID,
     family_experiment_ids: Iterable[UUID],
-    instruments: Iterable[str],
+    instruments: Iterable[InstrumentRef],
+    equivalences: EquivalenceIndex,
 ) -> Callable[[Segment], bool]:
     """Vrai pour un segment déjà exposé à une autre expérience de la famille, ou à un usage déclaré, sur un
-    instrument commun (clés ``source:symbole``)."""
+    instrument commun : même ``source:symbole``, ou même sous-jacent déclaré. Rien n'est déduit des noms.
+
+    Refus (``ValidationRuleError``), dès l'appel, donc avant toute consignation et toute lecture : une exposition
+    antérieure de la famille ou déclarée, sur données réelles, dont un instrument n'a pas de sous-jacent déclaré. On ne
+    saurait pas si elle porte sur le même marché, et l'absence de déclaration ne vaut jamais « pas exposé »."""
     family = set(family_experiment_ids) - {experiment_id}
-    wanted = set(instruments)
-    relevant = [
-        exposure
-        for exposure in exposures
-        if (exposure.role == "DECLARED" or exposure.experiment_id in family)
-        and wanted & {item.key for item in exposure.instruments}
-    ]
+    candidates = [exposure for exposure in exposures if exposure.role == "DECLARED" or exposure.experiment_id in family]
+    unknown = sorted({item.key for exposure in candidates for item in undeclared_instruments(exposure, equivalences)})
+    if unknown:
+        raise ValidationRuleError("exposition antérieure sur un sous-jacent non déclaré : " + ", ".join(unknown))
+
+    def keys(items: Iterable[InstrumentRef]) -> set[str]:
+        return {key for item in items for key in (item.key, *equivalences.keys(item))}
+
+    wanted = keys(instruments)
+    relevant = [exposure for exposure in candidates if wanted & keys(exposure.instruments)]
 
     def check(segment: Segment) -> bool:
         return any(exposure.start < segment.end and segment.start < exposure.end for exposure in relevant)
