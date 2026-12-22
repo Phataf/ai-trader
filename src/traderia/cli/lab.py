@@ -10,7 +10,8 @@
 - seules les expositions ``DECLARED`` passent par ce fichier ; les autres naissent d'une exécution d'expérience ;
 - ``--dry-run`` contrôle le fichier sans base (registre vide supposé).
 
-La CLI ne propose ni n'enregistre aucun statut de stratégie, et ne lit aucune donnée de prix.
+La CLI ne propose ni n'enregistre aucun statut de stratégie ; ``declare`` ne lit aucune donnée de prix.
+``import-histo-xm`` (module ``lab_import``) importe un dossier de lecture au catalogue des jeux de données.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ import typer
 import yaml
 from pydantic import ValidationError
 
+from traderia.cli.lab_import import import_histo_xm_command
 from traderia.core.ports import CheckedClock, SystemClock
 from traderia.lab.registry import (
     DataExposure,
@@ -42,7 +44,8 @@ from traderia.vault import open_secret_store
 LAB_ROLE: Final = "tia_lab"
 FILE_KEYS: Final = frozenset({"declared_by", "documents", "equivalences", "exposures"})
 
-lab_app = typer.Typer(no_args_is_help=True, help="Registre du laboratoire : déclarations (rôle tia_lab).")
+lab_app = typer.Typer(no_args_is_help=True, help="Laboratoire : déclarations au registre et import de jeux de données.")
+lab_app.command("import-histo-xm")(import_histo_xm_command)
 
 
 class DeclarationError(LabRegistryError):

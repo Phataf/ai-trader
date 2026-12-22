@@ -31,11 +31,12 @@ import re
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import MAXYEAR, MINYEAR, UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Final, Literal
 from zoneinfo import ZoneInfo
 
+from ..catalog import LabDataError
 from ..mt5_csv import TimeBasis
 
 H1_RULE_VERSION: Final = "1.0.0"
@@ -289,13 +290,17 @@ def read_server_times(path: Path) -> list[datetime | None]:
 
 
 def _server_time(text: str) -> datetime | None:
-    """Heure au motif attendu et valide, sinon ``None`` : un 30 février, 24:00 ou une minute 60 sont illisibles."""
+    """Heure au motif attendu et valide, sinon ``None`` : un 30 février, 24:00 ou une minute 60 sont illisibles.
+    Une date de la première ou de la dernière année du calendrier est refusée : conversions et durées y débordent."""
     if not _SERVER_TIME.fullmatch(text):
         return None
     try:
-        return datetime.fromisoformat(text)
+        moment = datetime.fromisoformat(text)
     except ValueError:
         return None
+    if moment.year in (MINYEAR, MAXYEAR):
+        raise LabDataError(f"date hors de portée dans le CSV : {text}")
+    return moment
 
 
 def _opening(first: datetime | None) -> str:

@@ -135,8 +135,8 @@ powershell.exe -NoProfile -File .\ops\windows\histo-launch.ps1 -Accounts 'config
 
 - Le dossier ne contient que `manifest.json` et les fichiers listés. Il reste hors du dépôt, tel quel : ni retouche, ni
   copie dans git.
-- **Rien n'est importé avant les contrôles d'import prévus** (fraîcheur de la dernière barre, heure de cotation) : les
-  fichiers attendent sur le disque.
+- **L'import passe les contrôles C1 à C7** (adaptateur 1.3.0 au moins), dont la fraîcheur de la dernière barre et
+  l'heure de cotation : en cas de refus, rien n'entre au catalogue et les fichiers restent sur le disque.
 - L'import (`import_histo_xm`) convertit les heures et refuse si la base horaire n'est pas prouvée, ou si le symbole
   n'est pas exactement celui déclaré pour le compte.
 - La colonne `spread` des barres n'est pas une mesure de spread : aucune statistique de coût ne s'en déduit.
