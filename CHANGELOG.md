@@ -1,5 +1,17 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-22, écrans de la chaîne simulée (migration 0019)
+
+- Migration `0019` : sept vues de lecture sur les tables de la simulation, sans texte libre ni identité ; `tia_ui` les
+  lit sur une base `SIMULATION` seulement. La liste des droits de l'API du propriétaire (port 8765) est inchangée.
+- `traderia api serve-sim` lit la chaîne simulée : « Simulation » (intentions, décisions, commandes, issues,
+  positions), « Incidents » (refus) et « Risques » (positions ouvertes et ouvertures du jour). Une valeur non lue
+  s'affiche « non lu » ou « inconnu », jamais zéro ; les montants portent « SIMULÉ ».
+- Non lus à cette version : signature, prix et volume d'exécution, code du courtier, glissement, ticket, résultat en R
+  et blocages durables du service simulé.
+- `traderia api serve --simulation` refuse une base à la tête `0019` : utiliser `serve-sim`.
+- API : nouveau champ `unrecorded_refusals` ; plusieurs champs de la chaîne simulée deviennent nullables.
+
 ## [Non publié] — 2026-12-22, contrôles d'import HISTO-XM (adaptateur 1.3.0)
 
 - Laboratoire : sept contrôles (C1 à C7) avant l'import d'un jeu du compte de démo lu par HISTO-XM (séance de l'appel,

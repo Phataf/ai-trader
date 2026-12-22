@@ -49,6 +49,7 @@ function incidents(over: Partial<IncidentsResponse> = {}): IncidentsResponse {
         provenance: { origin: "SIMULATED", basis: "INTENT" },
       },
     ],
+    unrecorded_refusals: 0,
     audit_availability: "AVAILABLE",
     audit: [
       {

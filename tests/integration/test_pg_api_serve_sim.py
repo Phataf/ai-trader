@@ -16,7 +16,7 @@ from sqlalchemy.exc import DBAPIError
 from tests.pg_support import PgTestDatabase
 from traderia.api.serve import ApiServeRefusedError
 from traderia.api.simulation_serve import ALEMBIC_READS, open_simulation_api_engine
-from traderia.api.startup_rights import rights_deviations
+from traderia.api.startup_rights import simulation_rights_deviations
 from traderia.cli.api import check_role
 from traderia.core.provenance import EnvironmentKind
 from traderia.storage.db import migrate
@@ -50,7 +50,7 @@ def test_the_only_extra_read_is_the_one_dev_sim_grants(pg_db: PgTestDatabase) ->
         grant_the_revision(base)
         ui = base.as_role(r.UI_ROLE)
         with ui.connect() as connection:
-            assert set(rights_deviations(connection, r.UI_ROLE)) == ALEMBIC_READS
+            assert set(simulation_rights_deviations(connection, r.UI_ROLE)) == ALEMBIC_READS
         opened(base)
 
 
@@ -80,7 +80,7 @@ def test_another_right_refuses_and_is_named(pg_db: PgTestDatabase) -> None:
 
 
 def test_the_owner_api_still_refuses_the_extra_read(pg_db: PgTestDatabase) -> None:
-    with pg_db.child() as base:
+    with pg_db.child(kind=EnvironmentKind.OPERATIONAL) as base:
         grant_the_revision(base)
         with pytest.raises(ApiServeRefusedError, match="alembic_version"):
             check_role(base.as_role(r.UI_ROLE), r.UI_ROLE)

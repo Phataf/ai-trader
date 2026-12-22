@@ -166,8 +166,9 @@ uv run traderia api serve
 ```
 
 - Écoute sur `127.0.0.1:8765` ; `--host` n'accepte que `127.0.0.1` ou `::1`.
-- Base `OPERATIONAL` attendue (provenance `XM_DEMO`). Pour lire une base de simulation : `--simulation`
-  (provenance `SIMULATED`). Toute autre combinaison est refusée au démarrage.
+- Base `OPERATIONAL` attendue (provenance `XM_DEMO`). Toute autre combinaison est refusée au démarrage. Une base de
+  simulation se lit avec `traderia api serve-sim` (étape 8) : à partir de la révision `0019`, ses vues sont ouvertes à
+  `tia_ui` et `traderia api serve --simulation` refuse, ces droits n'étant pas dans la liste de l'API du propriétaire.
 - Ligne attendue : `API de lecture sur http://127.0.0.1:8765/api/v1 (base …, rôle tia_ui, provenance …). Arrêt : Ctrl+C.`
 - Arrêt : Ctrl+C dans la même fenêtre.
 
@@ -394,6 +395,22 @@ $env:TRADERIA_UI_API_PORT = "8766"; npx vite --mode operational
 ```
 
 Ouvrir `http://127.0.0.1:5173`.
+
+### Ce que montrent les écrans de la chaîne simulée (révision `0019`)
+
+La base de simulation doit être à la révision `0019` ; la base du propriétaire n'est pas migrée. « Chaîne simulée »
+montre les intentions, les décisions, les commandes, l'issue écrite au journal des commandes et les positions ;
+« Incidents » montre les refus ; « Risques » montre les positions ouvertes et les trades du jour. Les montants sont
+marqués « SIMULÉ ». Ce qui n'est pas lu reste dit comme tel :
+
+- signature d'une commande, résultat en R : « non lu » ;
+- prix et volume d'exécution, code du courtier, glissement, ticket du courtier : « non lu » (le service simulé
+  n'écrit pas de rapport d'exécution) ;
+- issue « inconnue » : le journal ne concorde pas avec sa tête ; ce n'est jamais « pas encore envoyée » ;
+- position à l'état « inconnu » : une de ses transactions est illisible ; ni ouverte ni fermée, sans résultat. Une
+  transaction illisible rattachée à aucune position rend la section « indisponible » ;
+- règles « non lues » : les contrôles d'une décision sont illisibles ; ce n'est jamais « aucune » ;
+- blocages durables : « non lu pour le service simulé » ; leur absence n'est pas établie.
 
 ### Revenir à l'observation
 

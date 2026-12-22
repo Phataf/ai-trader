@@ -10,9 +10,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Final
+from uuid import UUID
 
 from traderia.api import read as r
 from traderia.api.account_units import account_units_response
@@ -52,7 +53,15 @@ from traderia.api.schemas import (
     SimulationsResponse,
     Source,
 )
-from traderia.api.service_sessions import service_sessions_response, unread_sessions
+from traderia.api.service_sessions import service_sessions_response, unread_sessions, verified_audit_events
+from traderia.api.simulation_chain import (
+    SimulationReads,
+    SimulationRows,
+    audited_refusals,
+    chain_response,
+    with_consumption,
+)
+from traderia.api.simulation_chain import incidents_response as simulation_incidents_response
 from traderia.api.simulations import NO_DIRECTORY, SimulationsReader
 from traderia.core.contracts.enums import DataOrigin
 from traderia.core.ports import Clock
@@ -126,7 +135,9 @@ class Assembler:
         simulations: SimulationsReader | None = None,
         *,
         observation: ObservationReader | None = None,
+        simulation_reads: SimulationReads | None = None,  # ``serve-sim`` seulement : vues de la migration 0019
     ) -> None:
+        self._simulation_reads = simulation_reads
         self._repo = repository
         self._clock = clock
         self._declared = declared
@@ -281,7 +292,11 @@ class Assembler:
     def risk(self) -> RiskResponse:
         meta, _ = self._environment()
         chains = attempt("chains", self._repo.chains)
-        return risk_response(meta, chains.value or (), chains.availability, self._kill_switch(), meta.generated_at)
+        response = risk_response(meta, chains.value or (), chains.availability, self._kill_switch(), meta.generated_at)
+        if self._simulation_reads is None:
+            return response
+        rows = self._simulation_rows(meta)
+        return with_consumption(response, rows.value, rows.availability, meta.generated_at.astimezone(UTC).date())
 
     # --- séances simulées ---------------------------------------------------------------------------------------
 
@@ -319,11 +334,28 @@ class Assembler:
         meta, _ = self._environment()
         return observation_response(meta, self._observation)
 
-    # --- écrans du MVP, phase 1 : aucun lecteur branché (NOT_DEPLOYED) ----------------------------------------
+    # --- chaîne simulée : lue sur une base SIMULATION par ``serve-sim`` -----------------------------------------
+
+    def _simulation_rows(self, meta: ResponseMeta) -> Read[SimulationRows]:
+        reader = self._simulation_reads
+        if reader is None or meta.environment is not EnvironmentKind.SIMULATION:
+            return Read(None, Availability.NOT_DEPLOYED)
+        return attempt("simulation_views", reader.simulation_rows)
+
+    def _audited_refusals(self) -> frozenset[UUID] | None:
+        """``None`` : journal illisible ou non démontré, le nombre de refus est inconnu."""
+        chains = attempt("audit", self._repo.chains)
+        events = None if chains.value is None else verified_audit_events(chains.value)
+        return None if events is None else audited_refusals(events)
 
     def simulation_chain(self) -> SimulationChainResponse:
         meta, _ = self._environment()
-        return simulation_chain_response(meta)
+        if self._simulation_reads is None:
+            return simulation_chain_response(meta)
+        rows = self._simulation_rows(meta)
+        return chain_response(meta, rows.value, rows.availability)
+
+    # --- écrans du MVP, phase 1 : aucun lecteur branché (NOT_DEPLOYED) ----------------------------------------
 
     def exploratory_results(self) -> ExploratoryResultsResponse:
         meta, _ = self._environment()
@@ -331,7 +363,10 @@ class Assembler:
 
     def incidents(self) -> IncidentsResponse:
         meta, _ = self._environment()
-        return incidents_response(meta)
+        if self._simulation_reads is None:
+            return incidents_response(meta)
+        rows = self._simulation_rows(meta)
+        return simulation_incidents_response(meta, rows.value, rows.availability, self._audited_refusals())
 
     def service_sessions(self) -> ServiceSessionsResponse:
         """Lues sur une base ``SIMULATION`` seulement : ailleurs, le journal n'est pas même ouvert."""
