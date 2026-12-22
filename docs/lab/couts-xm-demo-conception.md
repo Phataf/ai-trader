@@ -55,6 +55,13 @@ Fichier `research/declarations/xm-demo-eurusd.yaml`, écrit après la lecture :
 Conséquence voulue : la période déjà vue d'EURUSD (du 2025-01-01 au 2026-05-17) compte aussi comme vue pour `EURUSD#`.
 Appliquer le fichier écrit dans la base : c'est une **autorisation distincte du propriétaire**.
 
+**Condition avant toute exploration.** Aucun walk-forward ni aucune exploration sur les barres XM avant que ces deux
+points soient vrais :
+
+1. la comparaison des périodes vues par sous-jacent déclaré (`lot2/expositions-sous-jacent-v2`) est sur `main`. Sans
+   elle, le walk-forward compare le nom exact et ne reconnaît pas, pour `EURUSD#`, la période déjà vue sur EURUSD ;
+2. l'équivalence ci-dessus est déclarée **et appliquée** dans la base.
+
 ## 4. Les quatre valeurs manquantes
 
 « Mesure » veut dire ici : lue par le code sur le compte de démo, avec l'heure et une trace vérifiable.
