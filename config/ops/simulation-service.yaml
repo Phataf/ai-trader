@@ -1,0 +1,50 @@
+# Service de contrôle SIMULÉ : base de type SIMULATION, courtier factice et compte de session seulement. Sans secret.
+# Lu par traderia.config.simulation_service. Valeurs de conception, provisoires : aucune n'est mesurée, aucune ne vient
+# de XM.
+# Attente après la demande d'arrêt (30 à 3600). Au-delà, s'il reste une position ou une issue inconnue, la fin de la
+# session est « non constatée » et la suivante exige une nouvelle décision du propriétaire.
+stop_wait_seconds: 300
+# Le registre s'écrit au moins une fois par cette période, même sans nouveauté (1 à 60).
+register_rewrite_seconds: 60
+# Âge maximal de chaque lecture, au jugement d'une entrée. Une lecture plus vieille refuse.
+reading:
+  account_max_age_seconds: 15
+  spec_max_age_seconds: 60
+  clock_skew_seconds: 2
+  ledger_max_age_seconds: 15
+  margin_max_age_seconds: 30
+  server_clock_max_age_seconds: 3600
+  measures_max_age_seconds: 86400
+# Âge maximal de chaque lecture, juste avant l'envoi. Une lecture plus vieille refuse.
+sending:
+  read_max_age_seconds: 3
+  quote_max_age_seconds: 5
+  spec_max_age_seconds: 60
+  clock_skew_seconds: 2
+# Stratégie que la session suit : celle du producteur (strategy-sim.yaml), à la version et aux empreintes exactes. Aucune
+# admission n'en découle, et rien ici ne vaut sur XM.
+strategy:
+  strategy_id: trend-breakout
+  version: 1.1.0
+  artifact_sha256: cb96a534087ed39211b2bbb1919cd24b3f9612af84199cce9f08a862315fed0b
+  config_sha256: 2b5692505b494d4eb768108bfbc545ac8355e06de315d0a9c1aef3df7d1ab695
+  horizon: INTRADAY
+broker:
+  currency: USD
+  leverage: 100
+  # Numéro du programme : le service ne ferme que les positions qui le portent.
+  magic: 990001
+  symbols:
+    - symbol: EURUSD
+      currency_base: EUR
+      currency_profit: USD
+      digits: 5
+      contract_size: "100000"
+      tick_value: "1"
+      volume_min: "0.01"
+      volume_max: "50"
+      volume_step: "0.01"
+      stops_level_points: 10
+      freeze_level_points: 0
+      # Marge fixe par lot : 100 000 EUR au levier de 100, arrondie au-dessus. Le vrai calcul suivrait le prix.
+      margin_per_lot: "1200"

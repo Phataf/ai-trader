@@ -50,12 +50,13 @@ from traderia.control_service.ports import (
     BrokerFactsPort,
     ControlFactsPort,
     HorizonPort,
+    StrategyStatusPort,
     SymbolFacts,
 )
 from traderia.control_service.register import RegisterKeeper
 from traderia.control_service.startup import ServiceAccounts, UnexpectedAccountError
 from traderia.core.contracts import RateLimitPolicy, TradeIntent
-from traderia.core.ports import Clock, StatusJournalPort
+from traderia.core.ports import Clock
 from traderia.core.provenance import EnvironmentKind
 from traderia.observability.logging import get_logger
 
@@ -81,7 +82,7 @@ class EntryJudge:
         accounts: ServiceAccounts,
         broker: BrokerFactsPort,
         control: ControlFactsPort,
-        statuses: StatusJournalPort,
+        statuses: StrategyStatusPort,
         horizons: HorizonPort,
         owner_keys: Mapping[str, Ed25519PublicKey],
         register: RegisterKeeper,

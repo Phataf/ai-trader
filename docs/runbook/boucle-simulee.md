@@ -1,7 +1,7 @@
 # Boucle du service de contrôle simulé
 
 Pour la **simulation** seulement : base de type `SIMULATION` et courtier factice. Code :
-`traderia.control_service.loop`. Aucun point d'entrée ne la lance encore.
+`traderia.control_service.loop`. `traderia-runtime` la lance, pour une session (`service-simule.md`).
 
 ## Un passage
 
@@ -114,4 +114,7 @@ une session, un compte.
   mandat est lu, et celles qu'il exige sont inscrites au carnet et envoyées avant l'arrêt.
 - Une vérification d'intégrité lente retarde jusqu'au passage suivant une sortie décidée pendant qu'elle tourne. Sa
   durée est au compte rendu du passage.
-- Un service arrêté n'écrit plus de battement : l'écran le montre dégradé après 30 s, puis arrêté après 60 s.
+- Un compte arrêté sur un défaut n'écrit plus de battement, et deux vues le montrent différemment. L'écran garde le
+  dernier état écrit et le marque « Périmée » au-delà de 120 s ; il ne déduit jamais un arrêt de l'âge.
+  `traderia ops status` dit le service dégradé à partir de 30 s, puis arrêté à partir de 60 s
+  (`config/ops/heartbeat.yaml`).

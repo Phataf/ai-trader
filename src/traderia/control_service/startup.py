@@ -1,4 +1,5 @@
-"""Démarrage : quels comptes le service attend, et lesquels sont « les autres » pour un compte jugé."""
+"""Démarrage : quels comptes le service attend, lesquels sont « les autres » pour un compte jugé, et le calendrier des
+cycles. La racine transmet ce calendrier sans importer ``cycles`` : seul ce service réunit ``control`` et ``cycles``."""
 
 from __future__ import annotations
 
@@ -6,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from traderia.config.accounts import ExpectedAccounts, load_expected_accounts
+from traderia.cycles.schedule import CycleCalendar, load_cycle_calendar
 from traderia.observability.logging import get_logger
 
 _log = get_logger(__name__)
@@ -24,6 +26,10 @@ class ServiceAccounts:
         if account_ref not in self.expected.refs:
             raise UnexpectedAccountError("compte non attendu par la configuration")
         return self.expected.refs - {account_ref}
+
+
+def cycle_calendar(path: Path) -> CycleCalendar:
+    return load_cycle_calendar(path)
 
 
 def expected_accounts(path: Path) -> ServiceAccounts:

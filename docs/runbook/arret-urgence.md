@@ -110,3 +110,29 @@ journal. Telegram reste désactivé ; son activation réelle est soumise à une 
   actif : elle est retentée à chaque relevé et chaque échec est journalisé en erreur.
 - **Limite** : la mémoire des envois vit dans le processus. Après un redémarrage du chien de garde, l'alerte de
   démarrage repart, ce qui est voulu ; une déduplication persistante demanderait une migration (tâche à part).
+
+## Simulation
+
+L'arrêt d'urgence des sessions simulées est **séparé** : son journal et ses verrous sont dans `state/simulation`. Un
+arrêt posé pour les comptes de démo n'arrête pas une session simulée, et l'inverse non plus. Chaque ligne affichée
+commence par le nom de celui qui a agi : `[SIMULATION]` ou `[ce poste, comptes de démo XM]`.
+
+```powershell
+uv run traderia kill-switch init --simulation
+uv run traderia kill-switch engage --level pause --simulation --reason "motif"
+uv run traderia kill-switch status --simulation
+```
+
+- Chaque commande affiche d'abord son dossier, en entier. Il doit être celui que `traderia-runtime start` a affiché :
+  lancée depuis une autre copie du dépôt, la commande agirait sur d'autres fichiers.
+- `--simulation` ne se combine pas avec `--common`, `--accounts` ni `--journal` : la commande refuse.
+- `init` se fait une fois, à la main. Sans ce journal, le service simulé refuse de démarrer.
+- Sans `--account`, l'arrêt vise toutes les sessions déclarées dans `config/ops/sessions`.
+- **`close-all` retient les entrées et ne ferme rien.** Pour fermer les positions, demander l'arrêt de la session
+  (`service-simule.md`, « Arrêter »).
+- Pour lever un arrêt : `draft`, signature, puis `rearm`, comme plus haut, avec `--simulation`. La session suivante
+  exige ensuite un nouveau mandat signé, même si l'arrêt est levé.
+- **Verrou sans son arrêt au journal** (journal perdu puis refait) : `status` montre un niveau et aucun arrêt à lever,
+  et `draft` prépare zéro brouillon. Lancer `sync --simulation` : il reprend le verrou comme un arrêt du journal, daté
+  de cet instant, et ne lève rien. Puis `draft`, signature et `rearm` comme d'habitude. Le mandat de la session suivante
+  se signe après `sync`. Aucune autre voie : un verrou ne s'efface jamais à la main.

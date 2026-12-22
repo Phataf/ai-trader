@@ -33,6 +33,7 @@ from traderia.control.risk.sizing import (
     sizing_capital,
     stop_distance,
 )
+from traderia.control.simulation import SimulationStatus
 from traderia.core.contracts import (
     CalendarEvent,
     CheckResult,
@@ -108,7 +109,7 @@ class RiskContext:
     kill_switch: KillSwitchState | None
     integrity_allows_new_risk: bool | None
     integrity_checked_at: datetime | None
-    strategy_status: VerifiedStatus | None
+    strategy_status: VerifiedStatus | SimulationStatus | None
     registered_horizon: StrategyHorizon | None
     spread_reference_points: Decimal | None
     calendar_captured_at: datetime | None
@@ -221,6 +222,8 @@ class RiskEngine:
                     source=source,
                     mandate=mandate,
                     certificate_verified=ctx.certificate_verified,
+                    intent_origin=intent.data_origin,
+                    account_ref=intent.account_ref,
                 ),
             ),
             _run(
