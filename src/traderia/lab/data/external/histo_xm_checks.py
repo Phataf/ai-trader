@@ -9,10 +9,13 @@ règle H1 (``h1.py``) s'en chargent. Aucun paramètre ne contourne un contrôle.
 | C1 | la source de prix est ``<compte>-bid`` |
 | C2 | ``first_bar`` et ``last_bar`` sont ceux du CSV ; chaque fenêtre d'appel dure de 0 à 120 s |
 | C3 | l'appel tombe en séance normale du serveur |
-| C4 | la dernière barre M15 est fermée à la fin de l'appel |
-| C5 | la dernière barre M15 est récente au début de l'appel |
+| C4 | la barre la plus tardive est fermée à la fin de l'appel |
+| C5 | la barre la plus tardive est récente au début de l'appel |
 | C6 | au plus 10 % des semaines complètes n'ouvrent pas le lundi à 00:00 (H-IMPORT-05) |
 | C7 | l'heure de cotation n'est pas postérieure à l'appel |
+
+C2 à C5 jugent chaque fichier transmis, sur son propre appel. C6 porte sur M15 : il ne juge que l'ouverture des
+semaines, et la note compte celles où un jour ouvré entier est sans barre, sans les refuser.
 """
 
 from __future__ import annotations
@@ -23,6 +26,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Final
 
+from traderia.storage.market import TIMEFRAMES
+
 from ..catalog import LabDataError
 from ..mt5_csv import TimeBasis
 from .h1 import FRIDAY_CLOSE, expected_offset_seconds
@@ -30,14 +35,15 @@ from .h1 import FRIDAY_CLOSE, expected_offset_seconds
 TOLERANCE: Final = timedelta(seconds=60)
 _TOLERANCE_MS: Final = 60_000
 _LONGEST_WINDOW_MS: Final = 120_000
-_BAR: Final = timedelta(minutes=15)  # M15
-_STALEST: Final = 2 * _BAR  # C5 : la dernière barre ouverte au plus 30 min avant l'appel
+_STALEST: Final = timedelta(minutes=30)  # C5 : la dernière barre ouverte au plus 30 min avant l'appel
 _SESSION_START: Final = time(0, 30)
 _SESSION_END: Final = time(23, 45)
 _FRIDAY_END: Final = time(20, 0)
 _CLOSED_DAYS: Final = frozenset({(12, 24), (12, 25), (12, 31), (1, 1)})
 _HOLIDAYS: Final = frozenset({(12, 25), (1, 1)})  # semaines hors C6, comme pour H1
 _MAX_LATE_TENTHS: Final = 1  # C6 : une semaine sur dix au plus
+_LISTED_WEEKS: Final = 10  # note de C6 : dates écrites, au-delà le nombre seul
+_OUT_OF_RANGE: Final = (OverflowError, OSError, ValueError)  # horodatage que la plateforme ne sait pas lire
 _WEEKDAYS: Final = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 
 
@@ -75,15 +81,21 @@ def _window(value: object, where: str) -> tuple[int, int, bool]:
 
 def _server(milliseconds: int, time_basis: TimeBasis) -> datetime:
     """Instant UTC du poste, lu à l'heure du serveur que donne la base déclarée à cette date."""
-    moment = datetime.fromtimestamp(milliseconds / 1000, UTC)
-    return moment.replace(tzinfo=None) + timedelta(seconds=expected_offset_seconds(time_basis, moment))
+    try:
+        moment = datetime.fromtimestamp(milliseconds / 1000, UTC)
+        return moment.replace(tzinfo=None) + timedelta(seconds=expected_offset_seconds(time_basis, moment))
+    except _OUT_OF_RANGE as error:
+        raise _refuse("C2", "instant d'appel hors de portée") from error
 
 
 def _times(file: BarsFile) -> list[datetime]:
     try:
-        return [datetime.fromisoformat(text) for text in file.times]
+        times = [datetime.fromisoformat(text) for text in file.times]
     except ValueError as error:
         raise _refuse("C2", f"{file.timeframe} : heure illisible dans le CSV") from error
+    if any(moment.tzinfo is not None for moment in times):
+        raise _refuse("C2", f"{file.timeframe} : heure du serveur avec un fuseau dans le CSV")
+    return times
 
 
 def _check_bounds(file: BarsFile) -> None:
@@ -99,13 +111,17 @@ def in_normal_session(moment: datetime) -> bool:
     return _SESSION_START <= moment.time() <= end
 
 
-def _check_freshness(last_open: datetime, start: datetime, end: datetime) -> None:
+def _check_freshness(timeframe: str, latest: datetime, start: datetime, end: datetime) -> None:
     if not in_normal_session(start):
-        raise _refuse("C3", f"appel à {start:%Y-%m-%d %H:%M} (serveur) hors séance : fraîcheur non vérifiable")
-    if last_open + _BAR > end + TOLERANCE:
-        raise _refuse("C4", f"dernière barre M15 de {last_open:%H:%M} non fermée à la fin de l'appel")
-    if last_open < start - _STALEST - TOLERANCE:
-        raise _refuse("C5", f"dernière barre M15 du {last_open:%Y-%m-%d %H:%M}, trop ancienne à la date de l'appel")
+        raise _refuse(
+            "C3", f"appel {timeframe} à {start:%Y-%m-%d %H:%M} (serveur) hors séance : fraîcheur non vérifiable"
+        )
+    if latest + TIMEFRAMES[timeframe] > end + TOLERANCE:
+        raise _refuse("C4", f"dernière barre {timeframe} de {latest:%H:%M} non fermée à la fin de l'appel")
+    if latest < start - _STALEST - TOLERANCE:
+        raise _refuse(
+            "C5", f"dernière barre {timeframe} du {latest:%Y-%m-%d %H:%M}, trop ancienne à la date de l'appel"
+        )
 
 
 def _complete_weeks(times: Sequence[datetime]) -> list[tuple[date, datetime | None]]:
@@ -137,6 +153,20 @@ def _opens_at_midnight(sunday: date, first: datetime | None) -> bool:
     return first == datetime.combine(sunday + timedelta(days=1), time(0))
 
 
+def _missing_days(times: Sequence[datetime], weeks: Sequence[tuple[date, datetime | None]]) -> str:
+    """Semaines complètes où un jour ouvré entier est sans barre : leur nombre et les premières dates."""
+    traded = {moment.date() for moment in times}
+    holed = [
+        sunday for sunday, _ in weeks if any(sunday + timedelta(days=offset) not in traded for offset in range(1, 6))
+    ]
+    text = f"Semaines avec un jour ouvré entier sans barre : {len(holed)}"
+    if holed:
+        listed = ", ".join(sunday.isoformat() for sunday in holed[:_LISTED_WEEKS])
+        more = len(holed) - _LISTED_WEEKS
+        text += f" (dimanches {listed}{f' et {more} de plus' if more > 0 else ''})"
+    return f"{text}."
+
+
 def _check_weeks(times: Sequence[datetime]) -> str:
     """C6 : rend la note, ou refuse avec de quoi décider sans ouvrir un prix."""
     weeks = _complete_weeks(times)
@@ -159,7 +189,10 @@ def _check_weeks(times: Sequence[datetime]) -> str:
     for on_time in opened:
         run = 0 if on_time else run + 1
         longest = max(longest, run)
-    return f"C6 : {count} ; plus longue suite : {longest} ; barres M15 le samedi : {saturdays}."
+    return (
+        f"C6, sur M15, ne juge que l'ouverture de la semaine : {count} ; plus longue suite : {longest} ; barres M15 le "
+        f"samedi : {saturdays}. {_missing_days(times, weeks)}"
+    )
 
 
 def _check_quote(value: object, start: datetime, end: datetime) -> str:
@@ -169,7 +202,10 @@ def _check_quote(value: object, start: datetime, end: datetime) -> str:
     seconds = _integer(value)
     if seconds is None:
         raise _refuse("C7", "heure de cotation : secondes entières du serveur ou null attendus")
-    quote = datetime.fromtimestamp(seconds, UTC).replace(tzinfo=None)  # échelle du serveur, jamais une heure UTC
+    try:
+        quote = datetime.fromtimestamp(seconds, UTC).replace(tzinfo=None)  # échelle du serveur, jamais une heure UTC
+    except _OUT_OF_RANGE as error:
+        raise _refuse("C7", "heure de cotation hors de portée") from error
     if quote > end + TOLERANCE:
         raise _refuse("C7", "heure de cotation postérieure à l'appel")
     if quote >= start - TOLERANCE:
@@ -186,30 +222,33 @@ def check_import(
     quote_time_server: object,
     quote_window_ms: object,
 ) -> tuple[str, ...]:
-    """Rend les phrases des notes, ou refuse l'import au premier contrôle en défaut. ``files`` porte l'entrée M15, sur
-    laquelle portent C3 à C6, et celle de toute autre unité."""
+    """Rend les phrases des notes, ou refuse l'import au premier contrôle en défaut. ``files`` porte l'entrée M15 et
+    celle de l'unité importée si elle diffère : C3 à C5 jugent chacune, C6 la M15."""
     if price_source != f"{account_ref}-bid":
         raise _refuse("C1", f"source de prix {price_source!r}, {account_ref}-bid attendue")
     inverted = False
-    windows: dict[str, tuple[int, int]] = {}
+    calls: list[tuple[BarsFile, datetime, datetime]] = []
     for file in files:
         _check_bounds(file)
         start_ms, end_ms, swapped = _window(file.window_ms, file.timeframe)
-        windows[file.timeframe] = start_ms, end_ms
+        calls.append((file, _server(start_ms, time_basis), _server(end_ms, time_basis)))
         inverted = inverted or swapped
     quote_start_ms, quote_end_ms, swapped = _window(quote_window_ms, "cotation")
+    quote_call = (_server(quote_start_ms, time_basis), _server(quote_end_ms, time_basis))
     inverted = inverted or swapped
 
-    m15 = next((file for file in files if file.timeframe == "M15"), None)
-    if m15 is None:
+    m15_times: list[datetime] = []
+    for file, start, end in calls:
+        times = _times(file)
+        _check_freshness(file.timeframe, max(times), start, end)
+        if file.timeframe == "M15":
+            m15_times = times
+    if not m15_times:
         raise _refuse("C2", "aucune entrée M15")
-    times = _times(m15)
-    start, end = (_server(bound, time_basis) for bound in windows["M15"])
-    _check_freshness(times[-1], start, end)
-    notes = ["Contrôles d'import C1 à C7 passés : appel en séance, dernière barre M15 fermée et récente."]
+    units = " et ".join(file.timeframe for file in files)
+    notes = [f"Contrôles d'import C1 à C7 passés : appel en séance, dernière barre fermée et récente, sur {units}."]
     if inverted:
         notes.append("Fenêtre d'appel inversée de 60 s au plus, remise dans l'ordre.")
-    notes.append(_check_weeks(times))
-    quote = (_server(quote_start_ms, time_basis), _server(quote_end_ms, time_basis))
-    notes.append(_check_quote(quote_time_server, *quote))
+    notes.append(_check_weeks(m15_times))
+    notes.append(_check_quote(quote_time_server, *quote_call))
     return tuple(notes)
