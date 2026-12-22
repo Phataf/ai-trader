@@ -1,4 +1,4 @@
-"""Lecture unique et bornée de l'historique de barres EURUSD du compte de démo A (HISTO-XM, fiche v2.6) :
+"""Lecture unique et bornée de l'historique de barres EUR/USD du compte de démo A (HISTO-XM, fiche v2.7.1) :
 ``uv run --no-sync python -m traderia.mt5.histo_launch``.
 
 Il vit dans le connecteur, parce que seul le connecteur importe MetaTrader5 ; aucune commande ``traderia`` ne l'appelle.
@@ -7,25 +7,32 @@ planifiée. **Chaque exécution demande sa confirmation écrite, qui cite la fic
 
 Ordre, sans exception :
 
-1. **arguments** : forme des deux champs de l'écart du serveur, recopiés du constat de D12 ; un défaut est refusé avant
-   le verrou, sans rien toucher ;
+1. **arguments et séance** : forme des deux champs de l'écart du serveur, recopiés du constat de D12, puis heure du
+   serveur dans une séance normale (``in_normal_session``) ; un défaut est refusé avant le verrou, sans rien toucher ;
 2. **verrou des lectures MT5** (``traderia.mt5.read_lock``), avant tout geste sur le terminal ou le disque ; rendu en
    dernier, dans tous les cas ;
 3. **dossier de sortie** : ``C:\\TraderIA\\histo\\<date UTC>``, racine fixe ; refusé s'il existe, s'il sort de la racine
    une fois résolu, ou s'il est dans un dépôt git ;
-4. **paliers de l'observation**, comme D12 : poste (console non élevée, exclusion mutuelle, relue juste avant et juste
+4. **configuration**, avant le chargement du paquet : le compte, puis le nom exact du symbole, tel que
+   ``config/demo/symbols.yaml`` le déclare pour ce compte ; sans déclaration, refus ;
+5. **paliers de l'observation**, comme D12 : poste (console non élevée, exclusion mutuelle, relue juste avant et juste
    après ``initialize``), terminal, compte ; le palier des engagements ne lit rien ;
-5. **symbole** : ``symbol_info`` une fois, pour le nom exact et ``digits`` ;
-6. **barres** : un seul ``copy_rates_from_pos`` par unité, à partir de la position 1 (la barre en formation n'est jamais
+6. **symbole** : ``symbol_info`` une fois, pour le nom exact, ``digits``, l'heure de la dernière cotation et les
+   caractéristiques du symbole ;
+7. **barres** : un seul ``copy_rates_from_pos`` par unité, à partir de la position 1 (la barre en formation n'est jamais
    lue), sans relance ; tout est contrôlé en mémoire avant d'écrire ;
-7. **écriture** : les CSV, puis ``manifest.json`` en dernier ; sans manifeste, rien n'est importable ;
-8. ``shutdown``, puis le verrou.
+8. **écriture** : les CSV, puis ``manifest.json`` en dernier ; sans manifeste, rien n'est importable ;
+9. ``shutdown``, puis le verrou.
 
 M15 est requise : absente, tout est refusé. M1 est facultative : si le terminal ne rend rien, elle manque au manifeste
 et le rapport le dit. Une barre incohérente, dans l'une ou l'autre, refuse tout.
 
 **Valeur brute.** Les heures des barres sont celles du serveur, seulement mises en forme, en arithmétique UTC : le
 fuseau du poste n'est jamais lu, rien n'est converti et aucun écart n'est calculé. La conversion se fait à l'import.
+L'heure de la dernière cotation (``quote_time_server``) est du même ordre : copiée, jamais jugée ici.
+
+**Caractéristiques.** Une liste fermée de champs du symbole (``CHARACTERISTICS``) va dans le rapport seulement, telle
+que le terminal la rend ; un champ illisible vaut ``null`` et n'arrête jamais la lecture des barres.
 
 **Débit.** Chaque appel de barres passe par la catégorie ``HISTORY``. Les seaux du limiteur démarrent vides : un appel
 peut attendre un jeton, moins d'une seconde, avant d'avoir lieu. Au-delà de ``MAX_PACING_SECONDS``, c'est un
@@ -58,6 +65,7 @@ import structlog
 from pydantic import ValidationError
 
 from traderia.config import ConfigError, read_yaml
+from traderia.config.symbols import EUR_USD, load_declared_symbols
 from traderia.core.contracts import RateLimitPolicy
 from traderia.core.contracts.enums import DataOrigin, RequestCategory
 from traderia.core.ports import Clock, SystemClock
@@ -74,6 +82,7 @@ from .d12_launch import (
     OBSERVATION_LAUNCH_SCRIPT,
     OBSERVATION_LOOP_SCRIPT,
     POWERSHELL_IMAGES,
+    SYMBOL_FIELDS,
     ForbiddenCallError,
 )
 from .host import HostUnreadableError, LocalMachine
@@ -92,7 +101,14 @@ COMPLIANCE: Final = Path("config/compliance.yaml")
 ROOT: Final = Path("C:/TraderIA/histo")
 REPOSITORY: Final = Path(__file__).resolve().parents[3]
 
-SYMBOL: Final = "EURUSD"
+CHARACTERISTICS: Final = (
+    *SYMBOL_FIELDS,
+    "trade_tick_value",
+    "margin_initial",
+    "margin_maintenance",
+    "visible",
+)
+"""Champs de ``symbol_info`` recopiés dans le rapport : ceux de D12, plus quatre. Ni prix, ni montant du compte."""
 FIRST_POSITION: Final = 1  # la position 0 est la barre en formation
 DEFAULT_MAX_BARS_IN_CHART: Final = 100_000
 """Valeur par défaut de « Max bars in chart », jamais modifiée (H-HISTO-01) : le terminal rend au plus ce nombre de
@@ -116,16 +132,18 @@ MT5_FUNCTIONS: Final = (
 
 WRITE_TIER: Final = "écriture"
 MANIFEST_NAME: Final = "manifest.json"
-MANIFEST_VERSION: Final = "1"
-MODULE_VERSION: Final = "1.0.0"
+MANIFEST_VERSION: Final = "2"
+MODULE_VERSION: Final = "1.1.0"
 CSV_HEADER: Final = "datetime,open,high,low,close,tick_volume,spread,real_volume"
-LABELS: Final = {
-    DataOrigin.XM_DEMO: (OBSERVED_ACCOUNT, "xm-demo-bid"),
-    DataOrigin.SIMULATED: ("sim-histo-a", "sim-histo-bid"),
-}
-"""Étiquettes du compte et de la source de prix, selon la provenance (règle de l'importeur)."""
+ACCOUNT_LABELS: Final = {DataOrigin.XM_DEMO: OBSERVED_ACCOUNT, DataOrigin.SIMULATED: "sim-histo-a"}
+"""Étiquette du compte selon la provenance (règle de l'importeur) ; la source de prix s'en déduit (``price_source``)."""
 
 QUARTER_HOUR_SECONDS: Final = 900
+SESSION_OPENS: Final = timedelta(minutes=30)
+SESSION_CLOSES: Final = timedelta(hours=23, minutes=40)
+FRIDAY_CLOSES: Final = timedelta(hours=19, minutes=55)
+FRIDAY: Final = 4
+EXCLUDED_DAYS: Final = frozenset({(12, 24), (12, 25), (12, 31), (1, 1)})  # (mois, jour), à l'heure du serveur
 _OFFSET: Final = re.compile(r"[+-]?[0-9]{1,5}")
 _INSTANT: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z")
 _LAST_SECOND: Final = 253_402_300_800  # 10000-01-01 : au-delà, aucune date
@@ -133,13 +151,14 @@ _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 _MILLISECOND: Final = timedelta(milliseconds=1)
 
 SCOPE: Final = (
-    "historique de barres EURUSD du compte de démo A, lecture unique : ne vaut ni pour un autre compte, ni comme "
+    "historique de barres EUR/USD du compte de démo A, lecture unique : ne vaut ni pour un autre compte, ni comme "
     "mesure de spread, ni comme mesure générale de XM"
 )
 NOTES: Final = (
     "heures du serveur, brutes : aucune conversion, aucun écart calculé ; la base horaire se prouve à l'import",
     "écart du serveur et date de sa mesure : recopiés des arguments, jamais lus dans le rapport de D12",
     "returned inférieur à requested : le terminal a rendu moins de barres ; aucune relance",
+    "caractéristiques du symbole : valeurs brutes du terminal à l'instant du relevé ; null : illisible, jamais zéro",
 )
 
 type Report = dict[str, object]
@@ -203,6 +222,17 @@ def parse_offset(seconds: str | None, measured_at: str | None, now: datetime) ->
     if instant >= now:
         raise _RefusedError("OFFSET_MEASURED_AT_NOT_PAST")
     return Offset(int(seconds), measured_at)
+
+
+def in_normal_session(now: datetime, offset_seconds: int) -> bool:
+    """L'heure du serveur (horloge du poste plus l'écart recopié) est-elle dans une séance normale ?
+
+    Du lundi au jeudi de 00:30 à 23:40, le vendredi de 00:30 à 19:55, jamais un jour de ``EXCLUDED_DAYS``."""
+    server = now.astimezone(UTC) + timedelta(seconds=offset_seconds)
+    if server.weekday() > FRIDAY or (server.month, server.day) in EXCLUDED_DAYS:
+        return False
+    elapsed = server - server.replace(hour=0, minute=0, second=0, microsecond=0)
+    return SESSION_OPENS <= elapsed <= (FRIDAY_CLOSES if server.weekday() == FRIDAY else SESSION_CLOSES)
 
 
 # --- exclusion mutuelle ----------------------------------------------------------------------------------------------
@@ -398,27 +428,45 @@ class FileEntry:
     window_ms: tuple[int, int]
 
 
+@dataclass(frozen=True, slots=True)
+class SymbolReading:
+    """Ce que l'unique appel de ``symbol_info`` a donné."""
+
+    digits: int
+    quote_time_server: int | None  # échelle du serveur, brute ; ``None`` : absente ou inutilisable
+    window_ms: tuple[int, int]  # horloge UTC du poste, avant et après l'appel
+
+
 class History:
     """Les lectures de la fiche (§ 3), chacune une seule fois, derrière le limiteur."""
 
-    def __init__(self, gate: Gate, limiter: RateLimiter, clock: Clock) -> None:
+    def __init__(self, gate: Gate, limiter: RateLimiter, clock: Clock, symbol: str) -> None:
         self._gate = gate
         self._limiter = limiter
         self._clock = clock
+        self._symbol = symbol
+        self.characteristics: Report = {}  # clés du rapport ; gardées même si la suite est refusée
         self.files: list[tuple[FileEntry, bytes]] = []
         self.not_read: list[Report] = []
 
-    def digits(self) -> int:
+    def symbol(self) -> SymbolReading:
         self._limiter.acquire(RequestCategory.INFO)
-        info = self._gate.symbol_info(SYMBOL)
+        before = self._clock.now()
+        info = self._gate.symbol_info(self._symbol)
+        window = (_ms(before), _ms(self._clock.now()))
         if info is None:
             raise _RefusedError("SYMBOL_UNKNOWN")
-        if getattr(info, "name", None) != SYMBOL:
+        if _attribute(info, "name") != self._symbol:
             raise _RefusedError("SYMBOL_NAME_MISMATCH")
-        digits = _index(getattr(info, "digits", None))
+        self.characteristics = {
+            "characteristics": {field: _plain(_attribute(info, field)) for field in CHARACTERISTICS},
+            "characteristics_window_ms": list(window),
+        }
+        digits = _index(_attribute(info, "digits"))
         if digits is None or not 0 <= digits <= MAX_DIGITS:
             raise _RefusedError("DIGITS_INVALID")
-        return digits
+        quoted = _index(_attribute(info, "time"))
+        return SymbolReading(digits, quoted if quoted is not None and quoted > 0 else None, window)
 
     def read(self, digits: int) -> None:
         for timeframe, requested in UNITS:
@@ -429,7 +477,7 @@ class History:
             raise _RefusedError("HISTORY_RATE_EXCEEDED")
         self._limiter.acquire(RequestCategory.HISTORY)
         before = self._clock.now()
-        rows = self._gate.copy_rates_from_pos(SYMBOL, TIMEFRAME_CODES[timeframe], FIRST_POSITION, requested)
+        rows = self._gate.copy_rates_from_pos(self._symbol, TIMEFRAME_CODES[timeframe], FIRST_POSITION, requested)
         window = (_ms(before), _ms(self._clock.now()))
         if rows is None or len(rows) == 0:
             code = _error_code(self._gate)  # une fois, tout de suite ; aucun second appel de barres
@@ -444,7 +492,7 @@ class History:
         table = format_bars(rows, digits)
         entry = FileEntry(
             timeframe=timeframe,
-            path=f"{SYMBOL}_{timeframe}.csv",
+            path=f"{self._symbol}_{timeframe}.csv",
             sha256=hashlib.sha256(table.content).hexdigest(),
             requested=requested,
             returned=table.count,
@@ -453,6 +501,31 @@ class History:
             window_ms=window,
         )
         self.files.append((entry, table.content))
+
+
+def _attribute(info: object, name: str) -> object:
+    """Champ d'un objet du terminal ; ``None`` s'il ne se lit pas."""
+    try:
+        return getattr(info, name, None)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _plain(value: object) -> bool | int | str | None:
+    """Caractéristique telle que le rapport la porte : un nombre décimal en texte, sans exposant ; ``None`` pour un
+    nombre non fini ou un autre type."""
+    if isinstance(value, bool | str):
+        return value
+    number = _index(value)
+    if number is not None:
+        return number
+    if not isinstance(value, SupportsFloat):
+        return None
+    try:
+        converted = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return format(Decimal(repr(converted)), "f") if math.isfinite(converted) else None
 
 
 def _ms(instant: datetime) -> int:
@@ -494,22 +567,31 @@ def write_new(path: Path, content: bytes) -> None:
         stream.write(content)
 
 
-def manifest(origin: DataOrigin, digits: int, offset: Offset, files: Sequence[FileEntry]) -> Report:
-    """Les 13 clés du manifeste, et aucune autre."""
-    account_ref, price_source = LABELS[origin]
+def price_source(account_ref: str) -> str:
+    """Source de prix d'un compte : calculée de son étiquette seule, jamais écrite ailleurs."""
+    return f"{account_ref}-bid"
+
+
+def manifest(
+    origin: DataOrigin, symbol: str, reading: SymbolReading, offset: Offset, files: Sequence[FileEntry]
+) -> Report:
+    """Les 15 clés du manifeste, et aucune autre."""
+    account_ref = ACCOUNT_LABELS[origin]
     return {
         "manifest_version": MANIFEST_VERSION,
         "module": HISTO_MODULE,
         "module_version": MODULE_VERSION,
         "data_origin": origin.value,
-        "symbol": SYMBOL,
-        "digits": digits,
+        "symbol": symbol,
+        "digits": reading.digits,
         "result": "OK",
         "account_ref": account_ref,
-        "price_source": price_source,
+        "price_source": price_source(account_ref),
         "forming_bar_excluded": True,
         "server_utc_offset_seconds": offset.seconds,
         "server_offset_measured_at": offset.measured_at,
+        "quote_time_server": reading.quote_time_server,
+        "quote_window_ms": list(reading.window_ms),
         "files": [_entry(entry) for entry in files],
     }
 
@@ -569,6 +651,17 @@ def _configuration(accounts: Path, compliance: Path) -> tuple[DemoAccountConfig,
     return config, policy
 
 
+def _declared_symbol() -> str:
+    """Nom exact déclaré pour le compte A ; aucune déclaration, ou un fichier invalide : refus, jamais de nom voisin."""
+    try:
+        symbol = load_declared_symbols().name(OBSERVED_ACCOUNT, EUR_USD)
+    except ConfigError:
+        raise _RefusedError("SYMBOL_DECLARATION_REFUSED") from None
+    if symbol is None:
+        raise _RefusedError("SYMBOL_NOT_DECLARED")
+    return symbol
+
+
 def _step[R](tier: str, action: Callable[[], R]) -> R:
     """Une étape après le rattachement ; toute erreur devient un refus nommé, sans jamais citer l'erreur d'origine."""
     try:
@@ -609,6 +702,7 @@ def _read(offset: Offset, launched_at: datetime, accounts: Path, compliance: Pat
     try:
         folder = destination(launched_at)
         config, policy = _configuration(accounts, compliance)
+        symbol = _declared_symbol()
         try:
             module = load_official_module()
         except OfficialModuleUnavailableError:
@@ -630,13 +724,13 @@ def _read(offset: Offset, launched_at: datetime, accounts: Path, compliance: Pat
             own_pid=own_pid(),
             official=official,
         )
-        history = read = History(gate, limiter, clock)
+        history = read = History(gate, limiter, clock, symbol)
         try:
             observation.open()
-            digits = _step("symbole", read.digits)
-            _step("barres", lambda: read.read(digits))
+            reading = _step("symbole", read.symbol)
+            _step("barres", lambda: read.read(reading.digits))
             entries = [entry for entry, _ in read.files]
-            document = manifest(origin, digits, offset, entries)
+            document = manifest(origin, symbol, reading, offset, entries)
             digest = _step(WRITE_TIER, lambda: publish(folder, read.files, document))
         finally:
             observation.close()
@@ -646,18 +740,20 @@ def _read(offset: Offset, launched_at: datetime, accounts: Path, compliance: Pat
             report["palier"] = stopped.tier
             if stopped.initialize_failed:  # entier brut ou null, jamais interprété ici
                 report["attach_error_code"] = stopped.attach_error_code
-        if history is not None and history.not_read:
-            report["not_read"] = history.not_read
+        if history is not None:
+            report |= history.characteristics
+            if history.not_read:
+                report["not_read"] = history.not_read
         return 1, report | _progress(gate, observation)
     return 0, base | {
         "result": "publié",
-        "symbol": SYMBOL,
-        "digits": digits,
+        "symbol": symbol,
+        "digits": reading.digits,
         "folder": folder.name,
         "manifest_sha256": digest,
         "files": [_entry(entry) for entry in entries],
         "not_read": read.not_read,
-    } | _progress(gate, observation)
+    } | read.characteristics | _progress(gate, observation)
 
 
 def _locked(offset: Offset, launched_at: datetime, accounts: Path, compliance: Path) -> tuple[int, Report]:
@@ -674,7 +770,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog=f"python -m {HISTO_MODULE}",
         allow_abbrev=False,
-        description="Lecture unique de l'historique EURUSD du compte de démo A : aucun ordre, aucun montant.",
+        description="Lecture unique de l'historique EUR/USD du compte de démo A : aucun ordre, aucun montant.",
     )
     parser.add_argument("--accounts", type=Path, default=ACCOUNTS, help="comptes de démo (sans secret)")
     parser.add_argument("--compliance", type=Path, default=COMPLIANCE, help="débits du Compliance Engine")
@@ -684,6 +780,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     launched_at = _clock().now()
     try:
         offset = parse_offset(arguments.server_utc_offset_seconds, arguments.server_offset_measured_at, launched_at)
+        if not in_normal_session(launched_at, offset.seconds):
+            raise _RefusedError("OUTSIDE_NORMAL_SESSION")
     except _RefusedError as refused:
         code, report = 1, _refusal(*refused.reasons)
     else:
