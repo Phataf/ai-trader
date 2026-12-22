@@ -40,6 +40,7 @@ from traderia.api.serve import (
     check_secret_strength,
     plan_serve,
 )
+from traderia.api.simulation_chain import PgSimulationReads
 from traderia.api.simulation_serve import (
     DEFAULT_SIMULATION_API_PATH,
     load_simulation_api_settings,
@@ -203,7 +204,12 @@ def serve_sim(
     repo = PgReadRepository(engine)
     clock = CheckedClock(SystemClock())
     app = create_app(
-        Assembler(repo, clock, lambda: DeclaredAccounts(Availability.NOT_DEPLOYED)),
+        Assembler(
+            repo,
+            clock,
+            lambda: DeclaredAccounts(Availability.NOT_DEPLOYED),
+            simulation_reads=PgSimulationReads(engine),
+        ),
         allowed_hosts=plan.allowed_hosts,
         ops=OpsHealth(repo, clock, heartbeat),
     )

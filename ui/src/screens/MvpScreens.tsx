@@ -60,7 +60,7 @@ import { SimulationStopNote, stopNotRead } from "./simulationStop";
 function executedOnXm(execution: ExecutionStepView): boolean {
   return (
     execution.provenance.origin === "XM_DEMO" &&
-    execution.broker_ticket_present &&
+    execution.broker_ticket_present === true &&
     (execution.status === "FILLED" || execution.status === "PARTIALLY_FILLED")
   );
 }
@@ -97,6 +97,20 @@ function Value({ value }: { value: string | number | null }) {
   return typeof value === "string" ? <Exact value={value} /> : <span className="num">{value}</span>;
 }
 
+/** An amount of the simulation says so next to its figure; an unread one stays « non lu ». */
+function Amount({ value, provenance }: { value: string | null; provenance: ProvenanceView }) {
+  const { m } = useI18n();
+  if (value === null) return <Unread />;
+  return (
+    <>
+      <Exact value={value} />
+      {provenance.origin === "SIMULATED" ? (
+        <span className="faint"> {m.mvp.simulation.amountMark}</span>
+      ) : null}
+    </>
+  );
+}
+
 function WideTable({ caption, children }: { caption: string; children: ReactNode }) {
   const { m } = useI18n();
   return (
@@ -109,8 +123,9 @@ function WideTable({ caption, children }: { caption: string; children: ReactNode
   );
 }
 
-function Rules({ rules }: { rules: FailedRuleView[] }) {
+function Rules({ rules }: { rules: FailedRuleView[] | null }) {
   const { m } = useI18n();
+  if (rules === null) return <span className="faint">{m.mvp.simulation.rulesUnread}</span>;
   if (rules.length === 0) return <span className="faint">{m.mvp.simulation.noRule}</span>;
   return <span className="mono">{rules.map((r) => r.rule_id).join(", ")}</span>;
 }
@@ -148,16 +163,27 @@ function stationStates(c: SimulationChainView): DomainChain {
         : c.compliance.status === "DELAYED"
           ? "pending"
           : "refused";
-  const command: StationState = c.command === null ? "skipped" : c.command.signed ? "passed" : "pending";
+  // An unread signature (null) is not « unsigned »: the command was issued.
+  const command: StationState =
+    c.command === null ? "skipped" : c.command.signed === false ? "pending" : "passed";
+  const outcome = c.execution?.status ?? null;
   const execution: StationState =
     c.execution === null
       ? "skipped"
-      : c.execution.status === "FILLED" || c.execution.status === "PARTIALLY_FILLED"
+      : outcome === "FILLED" || outcome === "PARTIALLY_FILLED"
         ? "passed"
-        : ["REJECTED", "FAILED", "CANCELLED", "EXPIRED"].includes(c.execution.status)
+        : outcome === "REJECTED" || outcome === "FAILED" || outcome === "CANCELLED" || outcome === "EXPIRED"
           ? "refused"
           : "pending";
   return { intent: "passed", risk, compliance, command, execution };
+}
+
+/** An outcome that is not settled stands out; a null state is unknown, never « not sent ». */
+function Outcome({ status }: { status: ExecutionStepView["status"] }) {
+  const { m } = useI18n();
+  if (status === null) return <Tag tone="warning">{m.mvp.unknownMasc}</Tag>;
+  const label = m.mvp.simulation.execution[status];
+  return status === "SENDING" || status === "UNKNOWN" ? <Tag tone="warning">{label}</Tag> : <>{label}</>;
 }
 
 function Step({
@@ -165,12 +191,14 @@ function Step({
   title,
   reached,
   provenance,
+  missing,
   children,
 }: {
   name: string;
   title: string;
   reached: boolean;
   provenance?: ReactNode;
+  missing?: string; // said instead of « non atteint » when the step is absent for another reason
   children?: ReactNode;
 }) {
   const { m } = useI18n();
@@ -180,7 +208,7 @@ function Step({
         <h4 className={s.listTitle}>{title}</h4>
         {reached ? provenance : null}
       </header>
-      {reached ? children : <p className="faint">{m.mvp.simulation.notReached}</p>}
+      {reached ? children : <p className="faint">{missing ?? m.mvp.simulation.notReached}</p>}
     </div>
   );
 }
@@ -189,6 +217,11 @@ function ChainCard({ chain }: { chain: SimulationChainView }) {
   const { m } = useI18n();
   const t = m.mvp.simulation;
   const { intent, risk, compliance, command, execution } = chain;
+  // « Approved » never reads as « executed »: with both decisions in favour and no command, the card says so.
+  const approvedWithoutCommand =
+    command === null &&
+    (risk?.status === "APPROVED" || risk?.status === "REDUCED") &&
+    compliance?.status === "ALLOWED";
   return (
     <article data-chain={intent.intent_id} aria-label={`${t.step.intent} ${intent.symbol}`}>
       <ControlChain chain={stationStates(chain)} compact />
@@ -212,6 +245,7 @@ function ChainCard({ chain }: { chain: SimulationChainView }) {
           name="risk"
           title={t.step.risk}
           reached={risk !== null}
+          missing={t.noDecision}
           provenance={risk ? <Provenance value={risk.provenance} /> : null}
         >
           {risk ? (
@@ -220,9 +254,18 @@ function ChainCard({ chain }: { chain: SimulationChainView }) {
                 { label: t.decision, value: t.status[risk.status] },
                 { label: t.rules, value: <Rules rules={risk.failed_rules} /> },
                 { label: t.volume, value: <Value value={risk.volume_lots} /> },
-                { label: t.riskAmount, value: <Value value={risk.risk_amount} /> },
-                { label: t.margin, value: <Value value={risk.margin_required} /> },
-                { label: t.equity, value: <Value value={risk.ledger_equity_before} /> },
+                {
+                  label: t.riskAmount,
+                  value: <Amount value={risk.risk_amount} provenance={risk.provenance} />,
+                },
+                {
+                  label: t.margin,
+                  value: <Amount value={risk.margin_required} provenance={risk.provenance} />,
+                },
+                {
+                  label: t.equity,
+                  value: <Amount value={risk.ledger_equity_before} provenance={risk.provenance} />,
+                },
               ]}
             />
           ) : null}
@@ -250,12 +293,16 @@ function ChainCard({ chain }: { chain: SimulationChainView }) {
           name="command"
           title={t.step.command}
           reached={command !== null}
+          missing={approvedWithoutCommand ? t.approvedNoCommand : undefined}
           provenance={command ? <Provenance value={command.provenance} /> : null}
         >
           {command ? (
             <KeyValues
               items={[
-                { label: t.step.command, value: command.signed ? t.signed : t.unsigned },
+                {
+                  label: t.step.command,
+                  value: command.signed === null ? <Unread /> : command.signed ? t.signed : t.unsigned,
+                },
                 { label: t.expires, value: <Time at={command.expires_at} seconds /> },
               ]}
             />
@@ -265,6 +312,7 @@ function ChainCard({ chain }: { chain: SimulationChainView }) {
           name="execution"
           title={t.step.execution}
           reached={execution !== null}
+          missing={command ? t.noOutcome : undefined}
           provenance={
             execution ? <Provenance value={execution.provenance} executed={executedOnXm(execution)} /> : null
           }
@@ -272,11 +320,22 @@ function ChainCard({ chain }: { chain: SimulationChainView }) {
           {execution ? (
             <KeyValues
               items={[
-                { label: t.statusLabel, value: t.execution[execution.status] },
+                { label: t.statusLabel, value: <Outcome status={execution.status} /> },
                 { label: t.fill, value: <Value value={execution.fill_price} /> },
                 { label: t.filled, value: <Value value={execution.filled_volume_lots} /> },
                 { label: t.slippage, value: <Value value={execution.slippage_points} /> },
                 { label: t.retcode, value: <Value value={execution.broker_retcode} /> },
+                {
+                  label: t.brokerTicket,
+                  value:
+                    execution.broker_ticket_present === "UNREAD" ? (
+                      <Unread />
+                    ) : execution.broker_ticket_present ? (
+                      t.ticketPresent
+                    ) : (
+                      t.ticketAbsent
+                    ),
+                },
               ]}
             />
           ) : null}
@@ -302,7 +361,9 @@ function PositionsTable({ positions }: { positions: SimulatedPositionView[] }) {
           <th scope="col">{t.entry}</th>
           <th scope="col">{t.exit}</th>
           <th scope="col">{t.r}</th>
-          <th scope="col">{t.net}</th>
+          <th scope="col">
+            {t.net} <span className="faint">({t.netScope})</span>
+          </th>
           <th scope="col">{m.mvp.provenance}</th>
         </tr>
       </thead>
@@ -310,13 +371,13 @@ function PositionsTable({ positions }: { positions: SimulatedPositionView[] }) {
         {positions.map((p) => (
           <tr key={p.trade_id} data-position={p.trade_id}>
             <th scope="row" className="mono">
-              {p.symbol}
+              {p.symbol ?? <Unread />}
             </th>
-            <td>{t.side[p.side]}</td>
-            <td>{t.positionStatus[p.status]}</td>
+            <td>{p.side === null ? <Unread /> : t.side[p.side]}</td>
             <td>
-              <Time at={p.opened_at} />
+              {p.status === null ? <Tag tone="warning">{m.mvp.unknownMasc}</Tag> : t.positionStatus[p.status]}
             </td>
+            <td>{p.opened_at === null ? <Unread /> : <Time at={p.opened_at} />}</td>
             <td>
               <Value value={p.volume_lots} />
             </td>
@@ -330,7 +391,11 @@ function PositionsTable({ positions }: { positions: SimulatedPositionView[] }) {
               <Value value={p.r_multiple} />
             </td>
             <td>
-              <Value value={p.net_profit} />
+              {p.status === null ? (
+                <span className="faint">{m.mvp.unknownMasc}</span>
+              ) : (
+                <Amount value={p.net_profit} provenance={p.provenance} />
+              )}
             </td>
             <td>
               <Provenance value={p.provenance} />
@@ -601,7 +666,7 @@ function RefusalsTable({ refusals }: { refusals: RefusalView[] }) {
       </thead>
       <tbody>
         {refusals.map((r) => (
-          <tr key={`${r.intent_id}-${r.engine}`} data-refusal="">
+          <tr key={`${r.intent_id}-${r.engine}-${r.decided_at}`} data-refusal="">
             <th scope="row">
               <Time at={r.decided_at} />
             </th>
@@ -659,13 +724,28 @@ function AuditTable({ audit }: { audit: AuditEntryView[] }) {
   );
 }
 
+/** « No row » is never said while the audit counts a refusal, or while nothing tells how many there are. */
+function Refusals({ rows, unrecorded }: { rows: RefusalView[]; unrecorded?: number | null }) {
+  const { m } = useI18n();
+  const t = m.mvp.incidents;
+  return (
+    <>
+      {rows.length > 0 || unrecorded === 0 || unrecorded === undefined ? (
+        <RefusalsTable refusals={rows} />
+      ) : null}
+      {unrecorded === null ? <p className={s.note}>{t.unrecordedUnknown}</p> : null}
+      {unrecorded ? <p className={s.note}>{t.unrecorded(unrecorded)}</p> : null}
+    </>
+  );
+}
+
 function IncidentSections({
   blocks,
   refusals,
   audit,
 }: {
-  blocks: { availability: Availability; rows: DurableBlockView[] };
-  refusals: { availability: Availability; rows: RefusalView[] };
+  blocks: { availability: Availability; rows: DurableBlockView[]; missing?: string };
+  refusals: { availability: Availability; rows: RefusalView[]; unrecorded?: number | null };
   audit: { availability: Availability; rows: AuditEntryView[] };
 }) {
   const { m } = useI18n();
@@ -675,13 +755,15 @@ function IncidentSections({
       <SubSection id="incidents-blocks" title={t.blocks}>
         {blocks.availability === "AVAILABLE" ? (
           <BlocksTable blocks={blocks.rows} />
+        ) : blocks.missing ? (
+          <p className={s.note}>{blocks.missing}</p>
         ) : (
           <NotRead availability={blocks.availability} />
         )}
       </SubSection>
       <SubSection id="incidents-refusals" title={t.refusals}>
         {refusals.availability === "AVAILABLE" ? (
-          <RefusalsTable refusals={refusals.rows} />
+          <Refusals rows={refusals.rows} unrecorded={refusals.unrecorded} />
         ) : (
           <NotRead availability={refusals.availability} />
         )}
@@ -811,8 +893,20 @@ function OperationalIncidents() {
       <ApiPanel title={t.read} query={incidents} id="incidents">
         {(data) => (
           <IncidentSections
-            blocks={{ availability: data.blocks_availability, rows: data.blocks }}
-            refusals={{ availability: data.refusals_availability, rows: data.refusals }}
+            blocks={{
+              availability: data.blocks_availability,
+              rows: data.blocks,
+              // The simulation is read (its refusals are) but the service publishes no durable block.
+              missing:
+                data.blocks_availability === "NOT_DEPLOYED" && data.refusals_availability === "AVAILABLE"
+                  ? t.blocksNotPublished
+                  : undefined,
+            }}
+            refusals={{
+              availability: data.refusals_availability,
+              rows: data.refusals,
+              unrecorded: data.unrecorded_refusals,
+            }}
             audit={{ availability: data.audit_availability, rows: data.audit }}
           />
         )}

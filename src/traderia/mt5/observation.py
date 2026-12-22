@@ -1,7 +1,7 @@
 """Mode observation du compte de démo A (docs/reports/2026-12-13-projet-mode-observation-a.md). **Approuvé avec 2-a** :
 la règle de la PR n° 41 (droits de négociation actifs : arrêt) reste active jusqu'à la fusion et aux tests de ce mode.
-Un seul point d'entrée, ``python -m traderia.mt5.observation_launch``, lancé par le propriétaire après un feu vert
-distinct.
+Point d'entrée de ce mode : ``python -m traderia.mt5.observation_launch``, lancé par le propriétaire après un feu vert
+distinct. D12 (``d12_launch``) et HISTO-XM (``histo_launch``) ont chacun le leur et reprennent ce rattachement.
 
 Le propriétaire ouvre lui-même son compte dans un terminal réservé à ce compte. Ce module s'y rattache sans identifiant
 ni mot de passe, puis lit. Trois barrières, de la plus sûre à la plus faible :
@@ -40,6 +40,12 @@ palier compte dit si le solde du résultat d'``account_info`` qu'il vient de val
 Aucun appel de plus ; ni le montant ni rien qui en dérive ne sort de ce module, qui ne garde que trois booléens
 (``Progress``). Un solde invalide n'arrête rien : ``balance_read`` est faux, et les motifs d'arrêt ne changent pas.
 
+Comptes B et C (première lecture de chacun, sur confirmation distincte du propriétaire) : mêmes contrôles, même ordre.
+Le compte demandé doit être celui de la configuration et le dossier du terminal doit porter son nom. En plus, aucun
+autre terminal ne doit tourner (``TERMINAL_NOT_ALONE``) ; A garde sa règle. La liste est fermée
+(``OBSERVABLE_ACCOUNTS``) : R et le laboratoire n'en font pas partie. Un terminal que le compte Windows courant ne peut
+pas interroger n'est pas vu.
+
 Aucun de ces contrôles ne dit quel mot de passe a servi. Les droits du compte sont rapportés tels quels.
 """
 
@@ -73,6 +79,9 @@ from .rate_limit import RateLimiter
 _log = structlog.get_logger(__name__)
 
 OBSERVED_ACCOUNT: Final = "xm-demo-a"
+"""Compte observé par défaut, seul compte de la boucle et de D12."""
+OBSERVABLE_ACCOUNTS: Final = (OBSERVED_ACCOUNT, "xm-demo-b", "xm-demo-c")
+"""Liste fermée des comptes que ce mode peut observer."""
 
 SESSION_FUNCTIONS: Final = ("initialize", "shutdown", "last_error")
 STATE_FUNCTIONS: Final = (
@@ -232,12 +241,13 @@ class Observation:
         machine: Machine,
         clock: Clock,
         history_baseline: bool = True,
+        account: str = OBSERVED_ACCOUNT,
     ) -> None:
-        if config.account_ref != OBSERVED_ACCOUNT:
+        if account not in OBSERVABLE_ACCOUNTS or config.account_ref != account:
             raise ObservationStoppedError("ACCOUNT_NOT_OBSERVABLE")
         self._expected = config.require_filled()
         self._path = PureWindowsPath(config.terminal_path)
-        if not config.portable or self._path.parent.name.lower() != OBSERVED_ACCOUNT:
+        if not config.portable or self._path.parent.name.lower() != account:
             raise ObservationStoppedError("TERMINAL_NOT_DEDICATED")
         self._session = _wrapped(module, SESSION_FUNCTIONS)
         self._state = _wrapped(module, STATE_FUNCTIONS)
@@ -247,9 +257,11 @@ class Observation:
         self._machine = machine
         self._clock = clock
         self._history_baseline = history_baseline
+        self._alone = account != OBSERVED_ACCOUNT  # B et C : aucun autre terminal en marche
         self._known: frozenset[tuple[str, int]] | None = None  # historique au rattachement ; None : aucun
         self._open = False
         self._attached = False
+        self._called = False
         self._stopped = False
         self._terminal: ProcessIdentity | None = None  # instance contrôlée avant ``initialize`` (P0-3, V14)
         self._progress = Progress()  # résultats du rattachement ; ceux des lots ne les changent pas
@@ -258,6 +270,11 @@ class Observation:
     def progress(self) -> Progress:
         """Rattachement, compte contrôlé, solde lu et validé : trois booléens, tels qu'obtenus au rattachement."""
         return self._progress
+
+    @property
+    def called(self) -> bool:
+        """``initialize`` a été appelé, même s'il a levé ou échoué ; ne revient jamais à faux."""
+        return self._called
 
     def open(self) -> ObservationFacts:
         self._require_not_stopped()
@@ -327,7 +344,7 @@ class Observation:
     def _attach(self) -> ObservationFacts:
         self._limiter.acquire(RequestCategory.INFO, None)  # avant le contrôle : aucune attente entre lui et l'appel
         _tier("poste", self._check_machine)  # juste avant : ``initialize`` lancerait un terminal fermé
-        self._attached = True  # avant l'appel : un échec a pu ouvrir la liaison
+        self._attached = self._called = True  # avant l'appel : un échec a pu ouvrir la liaison
         stopped: ObservationStoppedError | None = None
         try:
             done = self._session["initialize"](
@@ -369,8 +386,11 @@ class Observation:
         reasons = []
         if self._machine.open_ports():
             reasons.append("INTERNAL_SERVER_LISTENING")
-        if self._path not in {PureWindowsPath(path) for path in self._machine.running_terminals()}:
+        running = {PureWindowsPath(path) for path in self._machine.running_terminals()}
+        if self._path not in running:
             reasons.append("TERMINAL_NOT_RUNNING")
+        if self._alone and running - {self._path}:
+            reasons.append("TERMINAL_NOT_ALONE")
         if reasons:
             raise ObservationStoppedError(*reasons)
         self._same_terminal()
