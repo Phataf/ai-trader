@@ -45,7 +45,7 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _checked(directory: Path, timeframe: Timeframe) -> None:
+def _checked(directory: Path, timeframe: Timeframe) -> DatasetDescriptor:
     try:
         descriptor = DatasetDescriptor.model_validate_json((directory / DESCRIPTOR).read_bytes())
     except (OSError, ValueError) as error:
@@ -61,20 +61,36 @@ def _checked(directory: Path, timeframe: Timeframe) -> None:
         raise DatasetBarsError(f"{where} : fichiers différents de ceux du descripteur")
     if any(_sha256(data / item.path) != item.sha256 for item in descriptor.files):
         raise DatasetBarsError(f"{where} : fichier altéré")
+    return descriptor
 
 
 class DatasetBars:
-    def __init__(self, directories: Mapping[Timeframe, Path], clock: Clock) -> None:
+    def __init__(
+        self,
+        directories: Mapping[Timeframe, Path],
+        clock: Clock,
+        *,
+        content: Mapping[Timeframe, str] | None = None,
+    ) -> None:
+        """``content`` : empreinte attendue du contenu de chaque jeu, quand une configuration la nomme."""
         if not directories:
             raise DatasetBarsError("aucun jeu de barres")
-        for timeframe, directory in directories.items():
-            _checked(directory, timeframe)
+        found = {timeframe: _checked(directory, timeframe) for timeframe, directory in directories.items()}
+        if content is not None and dict(content) != {unit: item.content_sha256 for unit, item in found.items()}:
+            raise DatasetBarsError("empreinte d'un jeu différente de celle de la configuration")
+        self._periods = {unit: (item.period_start, item.period_end) for unit, item in found.items()}
         self._stores = {timeframe: MarketStore(path / DATA, clock) for timeframe, path in directories.items()}
         self._series: dict[tuple[str, Timeframe], tuple[list[datetime], tuple[Bar, ...]]] = {}
 
     @property
     def data_origin(self) -> DataOrigin:
         return DataOrigin.SIMULATED  # seule provenance admise, vérifiée à l'ouverture de chaque jeu
+
+    def period(self, timeframe: Timeframe) -> tuple[datetime, datetime]:
+        """Début et fin exclue du jeu de cette unité."""
+        if timeframe not in self._periods:
+            raise DatasetBarsError(f"aucun jeu pour l'unité {timeframe}")
+        return self._periods[timeframe]
 
     def closed_bars(self, symbol: str, timeframe: Timeframe, *, until: datetime, count: int) -> tuple[Bar, ...]:
         if until.utcoffset() != timedelta(0):

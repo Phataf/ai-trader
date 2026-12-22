@@ -598,6 +598,23 @@ class ContractStore:
         commanded = frozenset(intent.intent_id for intent, row in zip(intents, rows, strict=True) if row.commanded)
         return IntentRecords(intents=intents, commanded=commanded)
 
+    def live_intents(self, account_ref: str, *, now: datetime) -> tuple[TradeIntent, ...]:
+        """Intentions du compte encore valables à ``now``, dans l'ordre de création. Ne lit que ``trade_intents`` :
+        c'est la relecture du producteur, sous un rôle qui ne lit pas les commandes (migration 0014). Chaque contenu est
+        revérifié contre son empreinte, et une intention d'un autre compte est une incohérence."""
+        with self._engine.connect() as connection:
+            rows = connection.execute(
+                text(
+                    "SELECT payload, payload_sha256 FROM tia.trade_intents WHERE account_ref = :a AND expires_at > :n "
+                    "ORDER BY created_at, intent_id"
+                ),
+                {"a": account_ref, "n": now},
+            ).all()
+        intents = tuple(_load(TradeIntent, row.payload, row.payload_sha256, "trade_intents") for row in rows)
+        if any(intent.account_ref != account_ref for intent in intents):
+            raise RecordIntegrityError(f"trade_intents : intention d'un autre compte lue pour {account_ref}")
+        return intents
+
     def symbol_spec_as_of(self, account_ref: str, symbol: str, at: datetime) -> SymbolSpec | None:
         """Dernière spécification relevée au plus tard à ``at`` : jamais une valeur relevée après (anticipation)."""
         with self._engine.connect() as connection:

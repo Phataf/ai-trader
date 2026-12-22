@@ -114,6 +114,17 @@ class IntentProducer:
         self._published = list(published)
         self._decided: datetime | None = None
 
+    def check_series(self) -> None:
+        """À appeler avant la première passe : chaque unité que lit la stratégie a au moins une barre close, de
+        provenance admise ; sinon, erreur. Sans cela, une série lue seulement à la première cassure ne manquerait qu'à
+        ce moment."""
+        now = self._clock.now()
+        view = _ClosedView(now, self._symbols, self._source, self._strategy.timeframe, self._points)
+        for symbol in self._symbols:
+            for timeframe in self._strategy.timeframes:
+                if not view.bars(symbol, timeframe, 1):
+                    raise ProducerError(f"aucune barre close {symbol} {timeframe} : la stratégie lit cette série")
+
     def step(self) -> tuple[TradeIntent, ...]:
         """Décide la dernière barre close, une seule fois, et publie ses intentions. Une publication en échec remonte
         telle quelle ; la même barre se décide alors de nouveau, sous les mêmes identifiants, tant qu'elle est la
