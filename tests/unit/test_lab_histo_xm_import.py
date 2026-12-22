@@ -14,12 +14,15 @@ from typing import Any
 import pyarrow.parquet as pq
 import pytest
 
+from tests.lab_backtest_support import dataset_ref
 from traderia.core.contracts import DataOrigin
 from traderia.core.contracts.lab import DatasetLicence
 from traderia.core.ports import FixedClock
 from traderia.lab.data import DatasetCatalog, IntegrityError, LabDataError, TimeBasis
+from traderia.lab.data.catalog import _HISTO_CHECKED_SINCE
 from traderia.lab.data.external import MANIFEST_NAME, histo_xm, import_histo_xm
 from traderia.lab.data.external.h1 import GapWeek, H1Result
+from traderia.lab.data.external.histo_xm import ADAPTER_VERSION
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 SERVER = TimeBasis("SERVER_NY_OFFSET", 7)
@@ -454,3 +457,127 @@ def test_notes_over_the_limit_give_a_typed_refusal(tmp_path: Path, monkeypatch: 
     assert not (dataset_dir / "1.0.0").exists()
     assert not dataset_dir.exists() or not any(dataset_dir.iterdir())
     assert not DatasetCatalog(tmp_path / "catalog").exists("histo-test-m15", "1.0.0")
+
+
+# Contrôles d'import C1 à C7 (conception v1.2) : de bout en bout, avant toute écriture au catalogue.
+
+LAST_OPEN = datetime.fromisoformat("2024-11-11 09:45:00")  # dernière barre de ``week_lines(*YEAR_2024)``
+
+
+def _xm(directory: Path, lines: list[str] | None = None, **changes: Any) -> Path:
+    return write_histo(directory, lines or week_lines(*YEAR_2024), **{**XM_DEMO_LABELS, **changes})
+
+
+def _refused_by(tmp_path: Path, directory: Path, code: str, **options: Any) -> str:
+    catalog = DatasetCatalog(tmp_path / "catalog")
+    with pytest.raises(LabDataError, match=f"contrôle d'import {code} : ") as raised:
+        import_sample(catalog, directory, title="Barres M15 fictives", **options)
+    assert not (tmp_path / "catalog" / "histo-test-m15").exists()  # rien d'écrit
+    return str(raised.value)
+
+
+def _add_minutes(directory: Path, first: datetime) -> None:
+    """Ajoute au dossier un fichier M1 de 30 barres depuis ``first``, lu au même appel que le fichier M15."""
+    manifest = json.loads((directory / MANIFEST_NAME).read_text(encoding="utf-8"))
+    rows = [
+        f"{first + timedelta(minutes=index):%Y-%m-%d %H:%M:%S},1.03000,1.03008,1.02997,1.03005,10,12,0"
+        for index in range(30)
+    ]
+    data = directory / f"{manifest['symbol']}_M1.csv"
+    data.write_text("\n".join([HEADER, *rows]) + "\n", encoding="utf-8")
+    manifest["files"].append(
+        {
+            "timeframe": "M1",
+            "path": data.name,
+            "sha256": hashlib.sha256(data.read_bytes()).hexdigest(),
+            "requested": 100000,
+            "returned": len(rows),
+            "first_bar": rows[0].split(",")[0],
+            "last_bar": rows[-1].split(",")[0],
+            "window_ms": _call_at(LAST_OPEN + timedelta(minutes=22)),
+        }
+    )
+    (directory / MANIFEST_NAME).write_text(json.dumps(manifest), encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("code", "changes"),
+    [
+        pytest.param("C1", {"price_source": "xm-demo-a-ask"}, id="C1-price-source"),
+        pytest.param("C2", {"entry": {"first_bar": "2024-02-26 00:15:00"}}, id="C2-first-bar"),
+        pytest.param(
+            "C3",
+            {"entry": {"window_ms": _call_at(datetime.fromisoformat("2024-11-16 10:00:00"))}},
+            id="C3-saturday-call",
+        ),
+        pytest.param("C4", {"entry": {"window_ms": _call_at(LAST_OPEN + timedelta(minutes=10))}}, id="C4-open-bar"),
+        pytest.param("C5", {"entry": {"window_ms": _call_at(LAST_OPEN + timedelta(minutes=60))}}, id="C5-stale-bar"),
+        pytest.param("C7", {"quote_time_server": 1_797_854_400 + 3600}, id="C7-quote-after-the-call"),
+    ],
+)
+def test_a_faulty_reading_is_refused_and_nothing_is_written(tmp_path: Path, code: str, changes: dict[str, Any]) -> None:
+    _refused_by(tmp_path, _xm(tmp_path / "histo", **changes), code)
+
+
+def test_weeks_that_open_late_are_refused_with_their_count(tmp_path: Path) -> None:
+    """Cinq lundis sans leur barre de 00:00, hors semaines d'écart : la preuve H1 les admet, C6 non."""
+    late = {f"2024-04-{day:02d} 00:00:00" for day in (1, 8, 15, 22, 29)}
+    lines = [line for line in week_lines(*YEAR_2024) if line.split(",")[0] not in late]
+    assert "5 semaine(s) sur" in _refused_by(tmp_path, _xm(tmp_path / "histo", lines), "C6")
+
+
+@pytest.mark.parametrize(
+    ("first_minute", "m15_call", "unit"),
+    [
+        pytest.param("2024-11-08 09:00:00", 22, "M1", id="stale-M1"),
+        pytest.param("2024-11-11 09:31:00", 60, "M15", id="stale-M15"),
+    ],
+)
+def test_an_import_of_the_minutes_judges_both_files(
+    tmp_path: Path, first_minute: str, m15_call: int, unit: str
+) -> None:
+    directory = _xm(tmp_path / "histo", entry={"window_ms": _call_at(LAST_OPEN + timedelta(minutes=m15_call))})
+    _add_minutes(directory, datetime.fromisoformat(first_minute))
+    assert f"dernière barre {unit} " in _refused_by(tmp_path, directory, "C5", timeframe="M1")
+
+
+def test_a_file_that_is_not_imported_is_not_judged(tmp_path: Path) -> None:
+    directory = _xm(tmp_path / "histo")
+    _add_minutes(directory, datetime.fromisoformat("2024-11-08 09:00:00"))  # M1 arrêté trois jours plus tôt
+    descriptor, _ = import_sample(DatasetCatalog(tmp_path / "catalog"), directory, title="Barres M15 fictives")
+    assert "sur M15." in descriptor.notes
+
+
+def test_a_coherent_reading_is_admitted_and_says_what_was_checked(tmp_path: Path) -> None:
+    catalog = DatasetCatalog(tmp_path / "catalog")
+    descriptor, _ = import_sample(catalog, _xm(tmp_path / "histo"), title="Barres M15 fictives")
+    assert descriptor.adapter_version == ADAPTER_VERSION
+    for said in (
+        "Contrôles d'import C1 à C7 passés",
+        "sur M15.",
+        "C6, sur M15",
+        "C7 : heure de cotation dans la fenêtre",
+    ):
+        assert said in descriptor.notes
+    assert catalog.require_quality(dataset_ref(descriptor)).dataset_id == descriptor.dataset_id
+
+
+def test_the_checks_come_before_the_catalogue_prepares_anything(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def never(*_: object) -> None:
+        raise AssertionError("le catalogue ne doit rien préparer")
+
+    monkeypatch.setattr(DatasetCatalog, "prepare", never)
+    _refused_by(tmp_path, _xm(tmp_path / "histo", price_source="xm-demo-a-ask"), "C1")
+
+
+def test_a_simulated_dataset_is_not_checked_and_says_so(tmp_path: Path) -> None:
+    directory = write_histo(tmp_path / "histo", server_lines(MONDAY, 40), entry={"window_ms": [1000, 1250]})
+    descriptor, _ = import_sample(DatasetCatalog(tmp_path / "catalog"), directory)
+    assert "Contrôles d'import C1 à C7 non appliqués : jeu simulé." in descriptor.notes
+
+
+def test_every_dataset_the_adapter_writes_is_open_to_reading() -> None:
+    """La version écrite n'est jamais de celles que le catalogue refuse de relire."""
+    assert tuple(int(part) for part in ADAPTER_VERSION.split(".")) >= _HISTO_CHECKED_SINCE
