@@ -3,8 +3,8 @@
 Deux versions, convenues avec le lecteur, qui refuse un champ inconnu ou un en-tête différent. La provenance décide :
 
 - ``1.0.0`` : données ``SIMULATED`` seulement ;
-- ``2.0.0`` : barres ``XM_DEMO`` de la voie à coûts déclarés seulement. Trois mentions fixes, l'empreinte des coûts et
-  le nombre de trades de chaque scénario s'y ajoutent. Sous 30 trades dans un scénario ou dans un tiers de la région, tous
+- ``2.0.0`` : barres ``XM_DEMO`` de la voie à coûts déclarés seulement. Trois mentions fixes, l'empreinte des
+  coûts et le nombre de trades de chaque scénario s'y ajoutent. Sous 30 trades dans un scénario ou dans un tiers de la région, tous
   les montants sont retenus (``amounts_withheld``) : jamais une partie seulement ;
 - toute autre provenance, ou un mélange, est refusée avant toute écriture.
 
