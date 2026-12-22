@@ -67,7 +67,9 @@ def with_result(report: BacktestReport, **changes: Any) -> BacktestReport:
 
 def clean(report: BacktestReport, dirty: bool = False) -> BacktestReport:
     """Le code du test est souvent modifié : l'état du dépôt est fixé ici, dans un sens ou dans l'autre."""
-    return with_result(report, reproducibility=report.result.reproducibility.model_copy(update={"code_dirty": dirty}))
+    code = report.result.reproducibility
+    assert code is not None
+    return with_result(report, reproducibility=code.model_copy(update={"code_dirty": dirty}))
 
 
 @pytest.fixture(scope="module")
@@ -159,6 +161,7 @@ REFUSED: list[tuple[str, Callable[[BacktestReport], BacktestReport]]] = [
         lambda r: with_result(r, data_origins=(DataOrigin.SIMULATED, DataOrigin.EXTERNAL_HISTORICAL)),
     ),
     ("résultat ABORTED", lambda r: with_result(r, status="ABORTED")),
+    ("résultat ABANDONED", lambda r: with_result(r, status="ABANDONED", reproducibility=None)),
     ("code modifié", lambda r: clean(r, dirty=True)),
     ("n'est pas celle qui a produit", lambda r: with_result(r, experiment_id=r.result.result_id)),
 ]

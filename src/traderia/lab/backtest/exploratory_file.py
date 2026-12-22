@@ -52,14 +52,16 @@ def exploratory_document(
 ) -> dict[str, JsonValue]:
     """Contenu du fichier. ``request`` est la demande qui a produit ``report`` : elle donne la stratégie, l'unité
     d'exécution, la devise et le jeu ; les mesures viennent toutes de ``explore``."""
-    spec, result = request.spec, report.result
-    if result.experiment_id != spec.experiment_id or result.reproducibility.spec_sha256 != spec.spec_sha256:
+    spec, result, code = request.spec, report.result, report.result.reproducibility
+    if code is None:  # essai abandonné avant exécution : le contrat ne l'admet pas ailleurs
+        raise ExploratoryFileError(f"résultat {result.status} : seul un résultat complet s'écrit")
+    if result.experiment_id != spec.experiment_id or code.spec_sha256 != spec.spec_sha256:
         raise ExploratoryFileError("la demande n'est pas celle qui a produit ce résultat")
     if {*result.data_origins, *(ref.data_origin for ref in spec.datasets)} != {DataOrigin.SIMULATED}:
         raise ExploratoryFileError(f"format {EXPLORATORY_FILE_VERSION} : données SIMULATED seulement")
     if result.status != "COMPLETED":
         raise ExploratoryFileError(f"résultat {result.status} : seul un résultat complet s'écrit")
-    if result.reproducibility.code_dirty:
+    if code.code_dirty:
         raise ExploratoryFileError("code modifié depuis son commit : code_ref ne désignerait pas le code exécuté")
     currencies = sorted({parameters.account_currency for parameters in request.instruments.values()})
     if len(spec.datasets) != 1 or len(currencies) != 1:
@@ -99,7 +101,7 @@ def exploratory_document(
             "version": dataset.version,
             "content_sha256": dataset.content_sha256,
         },
-        "code_ref": result.reproducibility.code_ref,
+        "code_ref": code.code_ref,
     }
 
 
