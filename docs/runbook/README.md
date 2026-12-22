@@ -42,6 +42,6 @@ Déjà disponibles :
 - `service-simule.md` : le service de contrôle en simulation (`traderia-runtime`) : mandat d'une session, démarrage,
   arrêt normal, coupure, codes de sortie, limites.
 - `producteur-simulation.md` : producteur de stratégie en simulation (`traderia-strategy-sim`) : prérequis, contrôles
-  avant la première passe, écriture, arrêt et reprise, refus au démarrage ; ne démarre pas tant que la série D1 manque.
+  avant la première passe, écriture, arrêt et reprise, refus au démarrage ; il lui faut les séries M15 et D1.
 - `demarrage-arret-reprise.md` : ordre de démarrage, d'arrêt et de reprise de la première plateforme (observation de A
   ou simulation, jamais les deux), garde du compte affiché avant chaque séance ; partie générale, pas encore éprouvée.
