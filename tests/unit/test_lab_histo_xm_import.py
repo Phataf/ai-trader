@@ -56,6 +56,19 @@ def server_lines(start: datetime, count: int, *, flat_from: int | None = None) -
     return lines
 
 
+def _call_at(server: datetime) -> list[int]:
+    """Fenêtre d'un appel du poste, en millisecondes UTC, à cette heure du serveur."""
+    moment = SERVER.to_utc(server)
+    assert moment is not None  # cette heure du serveur existe
+    call = int(moment.timestamp() * 1000)
+    return [call, call + 250]
+
+
+def _call_window(last_line: str) -> list[int]:
+    """Appel 22 min après l'ouverture de la dernière barre : en séance, barre fermée et récente."""
+    return _call_at(datetime.fromisoformat(last_line.split(",", maxsplit=1)[0]) + timedelta(minutes=22))
+
+
 def write_histo(directory: Path, lines: list[str], **changes: Any) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     data = directory / f"{changes.get('symbol', 'EURUSD')}_M15.csv"
@@ -68,7 +81,7 @@ def write_histo(directory: Path, lines: list[str], **changes: Any) -> Path:
         "returned": len(lines),
         "first_bar": lines[0].split(",")[0],
         "last_bar": lines[-1].split(",")[0],
-        "window_ms": [1000, 1250],
+        "window_ms": _call_window(lines[-1]),
     }
     entry.update(changes.pop("entry", {}))
     manifest: dict[str, Any] = {
@@ -233,16 +246,17 @@ H1_PREFIX = "Base horaire prouvée (H1, preuve 1, règle 1.0.0) : "
 def week_lines(
     first_monday: datetime, last_friday: datetime, *, earlier: frozenset[datetime] = frozenset()
 ) -> list[str]:
-    """Barres M15 fictives, du lundi 00:00 au vendredi 23:45, heure d'un serveur New York + 7 h. Pour les semaines dont
-    le dimanche est dans ``earlier``, la session est avancée d'une heure (du dimanche 23:00 au vendredi 22:45) : c'est
-    ce que montrerait un serveur à l'heure d'Europe de l'Est pendant une semaine d'écart."""
+    """Barres M15 fictives, du lundi 00:00 au vendredi 23:45, heure d'un serveur New York + 7 h, puis le lundi qui suit
+    de 00:00 à 09:45 : sans lui la dernière barre serait un vendredi à 23:45 et aucun appel ne serait en séance. Pour
+    les semaines dont le dimanche est dans ``earlier``, la session est avancée d'une heure (du dimanche 23:00 au
+    vendredi 22:45) : c'est ce que montrerait un serveur à l'heure d'Europe de l'Est pendant une semaine d'écart."""
     lines: list[str] = []
     day, index = first_monday, 0
-    while day <= last_friday:
+    while day <= last_friday + timedelta(days=3):
         if day.weekday() < 5:
             sunday = day - timedelta(days=day.weekday() + 1)
             shift = timedelta(hours=1) if sunday in earlier else timedelta(0)
-            for slot in range(96):
+            for slot in range(96 if day <= last_friday else 40):
                 moment = day + timedelta(minutes=15 * slot) - shift
                 o = 1.03 + 0.0001 * (index % 7)
                 c = o + 0.00005
