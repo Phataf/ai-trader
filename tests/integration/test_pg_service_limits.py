@@ -9,7 +9,7 @@ connexion du point d'entrée ; l'administrateur, qui tient les verrous, ne les a
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -102,7 +102,7 @@ def test_the_server_applies_both_limits_and_a_shorter_one_wins_only_for_its_tran
     @event.listens_for(engine, "before_cursor_execute")
     def _look(connection: Connection, _cursor: Any, statement: str, *_: Any) -> None:
         if "SET LOCAL" not in statement and "current_setting" not in statement:
-            with connection.connection.cursor() as look:
+            with closing(connection.connection.cursor()) as look:
                 look.execute(SHOWN.text)
                 seen.append(look.fetchone())
 
