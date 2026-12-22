@@ -5,7 +5,7 @@
  *    c'est le même passage.
  * 3. Une dernière tentative non prouvée dit « observation interrompue : seul le propriétaire relance », et la dernière
  *    observation prouvée antérieure reste affichée avec son âge.
- * 4. Au-delà de deux périodes plus 180 s : « en retard », sans cause devinée ; sans aucun passage : « aucune
+ * 4. Au-delà de deux périodes plus 240 s : « en retard », sans cause devinée ; sans aucun passage : « aucune
  *    observation », jamais un zéro.
  * 5. Note permanente : un passage prouve le rattachement et la lisibilité du compte, pas une cotation vivante.
  * 6. « Lecture du solde validée » distincte de « Montant : non disponible ».
@@ -84,11 +84,13 @@ const PROVEN = observedPass("2026-12-20T10:30:00Z", "2026-12-20T10:30:29Z", 2_07
 function seriesView(over: Partial<ObservationSeriesView>): ObservationSeriesView {
   return {
     period_minutes: 30,
-    late_after_seconds: 3_780,
+    late_after_seconds: 3_840,
     max_passes: 20,
     passes_found: 1,
     passes_not_read: 0,
     files_out_of_pattern: 0,
+    final_dir_entries: 2,
+    archive_due: false,
     freshness: "FRESH",
     silence_seconds: 2_071,
     interrupted: false,
@@ -201,7 +203,7 @@ describe("/system: periodic observation, several passes", () => {
     expect(view.getByText("il y a 34 min")).toBeTruthy();
   });
 
-  it("says late after two periods plus 180 s, without guessing the cause, and keeps the last proven", async () => {
+  it("says late after two periods plus 240 s, without guessing the cause, and keeps the last proven", async () => {
     serve(response(seriesView({ freshness: "LATE", silence_seconds: 4_000 })));
     const view = within(await panel());
     expect(await view.findByText("Aucune observation prouvée depuis 66 min (période 30 min)")).toBeTruthy();

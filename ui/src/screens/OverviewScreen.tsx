@@ -11,6 +11,7 @@ import { useI18n } from "@/i18n";
 import { formatAmount, toNumberForGeometry } from "@/lib/decimal";
 import { formatElapsed } from "@/lib/time";
 import { HealthOverview } from "./HealthOverview";
+import { killSwitchText } from "./killSwitchText";
 import s from "./screens.module.css";
 
 const SERIES_VAR = {
@@ -131,7 +132,7 @@ function PriorityStrip({ o, meta }: { o: Overview; meta: { data_origin: DataOrig
         <h2 className={s.sectionTitle}>{m.overview.protections}</h2>
         <div className={s.killSwitch}>
           <span className={s.listText}>{m.overview.killSwitch}</span>
-          <span className={s.killState}>{m.overview.killSwitchLevel[o.kill_switch]}</span>
+          <span className={s.killState}>{killSwitchText(o.kill_switch, m)}</span>
         </div>
         <p className={s.note}>{m.overview.killSwitchMobileNote}</p>
         <div className={s.killSwitch}>
@@ -241,8 +242,10 @@ function MockOverview() {
                 <Panel title={m.overview.killSwitch}>
                   <div className={s.killSwitch}>
                     <span className={s.killState}>
-                      <ShieldCheck size={18} className={s.ok} aria-hidden="true" />
-                      {m.overview.killSwitchLevel[o.kill_switch]}
+                      {o.kill_switch.availability === "AVAILABLE" ? (
+                        <ShieldCheck size={18} className={s.ok} aria-hidden="true" />
+                      ) : null}
+                      {killSwitchText(o.kill_switch, m)}
                     </span>
                     <PendingAction
                       label={m.overview.killSwitchAction}

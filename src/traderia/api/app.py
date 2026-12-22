@@ -32,12 +32,16 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from traderia.api.ops import OpsHealth
 from traderia.api.schemas import (
     AccountsResponse,
+    AccountUnitsResponse,
     EnvironmentResponse,
+    ExploratoryResultsResponse,
+    IncidentsResponse,
     IntegrityResponse,
     MandatesResponse,
     ObservationResponse,
     RiskResponse,
     ServicesResponse,
+    SimulationChainResponse,
     SimulationsResponse,
 )
 from traderia.api.views import Assembler
@@ -148,6 +152,10 @@ def create_app(
     def accounts() -> AccountsResponse:
         return assembler.accounts()
 
+    @app.get(f"{API_PREFIX}/account-units", response_model=AccountUnitsResponse)
+    def account_units() -> AccountUnitsResponse:
+        return assembler.account_units()
+
     @app.get(f"{API_PREFIX}/mandates", response_model=MandatesResponse)
     def mandates() -> MandatesResponse:
         return assembler.mandates()
@@ -163,6 +171,18 @@ def create_app(
     @app.get(f"{API_PREFIX}/observation", response_model=ObservationResponse)
     def observation() -> ObservationResponse:
         return assembler.observation()
+
+    @app.get(f"{API_PREFIX}/simulation-chain", response_model=SimulationChainResponse)
+    def simulation_chain() -> SimulationChainResponse:
+        return assembler.simulation_chain()
+
+    @app.get(f"{API_PREFIX}/exploratory-results", response_model=ExploratoryResultsResponse)
+    def exploratory_results() -> ExploratoryResultsResponse:
+        return assembler.exploratory_results()
+
+    @app.get(f"{API_PREFIX}/incidents", response_model=IncidentsResponse)
+    def incidents() -> IncidentsResponse:
+        return assembler.incidents()
 
     if ops is not None:
         health = ops

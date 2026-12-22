@@ -18,9 +18,11 @@ import yaml
 
 from tests.fake_broker_support import LOGIN, SERVER
 from tests.mt5_support import policy
+from tests.read_lock_support import ScriptedKernel, fresh_name
 from tests.unit.test_mt5_observation import EXE, Bench, config_a
 from traderia.core.contracts.enums import DataOrigin
 from traderia.mt5 import observation_launch as observe
+from traderia.mt5 import read_lock
 from traderia.mt5.host import LocalMachine
 from traderia.mt5.observation import (
     AUTHENTICATION,
@@ -53,6 +55,9 @@ class Launch:
         monkeypatch.setattr(observe, "load_official_module", module)
         monkeypatch.setattr(observe, "local_machine", lambda: self.bench.machine)
         monkeypatch.setattr(observe, "build_limiter", lambda _: self.bench.limiter)
+        self.lock = ScriptedKernel()  # verrou des lectures : nom de test et faux noyau, jamais le vrai nom
+        monkeypatch.setattr(read_lock, "READ_LOCK_NAME", fresh_name())
+        monkeypatch.setattr(read_lock, "_kernel", lambda: self.lock)
 
     def write(self, *configs: Any) -> None:
         entries = [c.model_dump(mode="json") for c in configs]
@@ -294,8 +299,24 @@ def test_the_reading_writes_no_file(launch: Launch, tmp_path: Path, monkeypatch:
     assert sorted(tmp_path.rglob("*")) == before
 
 
-MANUAL_LAUNCHERS = frozenset({"ops/windows/observation-launch.ps1"})  # D11 : lancé à la main par le propriétaire
-SCHEDULERS = ("Register-ScheduledTask", "schtasks", "New-Service", "sc.exe", "nssm", "Start-Job")
+MANUAL_LAUNCHERS = frozenset(
+    {
+        "ops/windows/observation-launch.ps1",  # D11 : lancé à la main par le propriétaire
+        "ops/windows/observation-loop.ps1",  # boucle OBS-CODE : lancée à la main, au second temps
+        "ops/windows/observation-loop.psm1",
+        "ops/windows/d12-launch.ps1",  # D12 : lecture unique, lancée à la main par le propriétaire
+    }
+)
+SCHEDULERS = (
+    "Register-ScheduledTask",
+    "schtasks",
+    "New-Service",
+    "sc.exe",
+    "nssm",
+    "Start-Job",
+    "Register-ObjectEvent",
+    "System.Timers.Timer",
+)
 
 
 def test_the_command_is_scheduled_nowhere() -> None:

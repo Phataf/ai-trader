@@ -16,5 +16,7 @@ await generate({
     "/* Amounts arrive as decimal strings; every field is always present (null when unknown, never omitted). */",
   ].join("\n"),
   regenerate: "npm run api:gen",
+  // Same width as biome (biome.json), which checks this file: a longer generated line would fail `npm run lint`.
+  printWidth: 110,
   check: process.argv.includes("--check"),
 });

@@ -18,6 +18,10 @@ ce lanceur ne l'interprète pas.
 Chaque rapport, réussite ou refus, porte trois résultats distincts (D11, ``balance_read``) : ``attached``
 (``initialize`` a rendu ``True``), ``account_checked`` (palier compte passé) et ``balance_read`` (solde de ce même
 résultat lu et validé). Des booléens seulement, jamais le montant.
+
+Verrou des lectures MT5 (``traderia.mt5.read_lock``) : pris juste après l'analyse des arguments, avant la configuration,
+le paquet et la table des processus ; rendu en dernier, après ``shutdown``, dans tous les cas. Refusé : code 1, résultat
+« refus », palier ``null``, motif ``READ_LOCK_HELD`` ou ``READ_LOCK_UNAVAILABLE``, rien n'est lu.
 """
 
 from __future__ import annotations
@@ -43,6 +47,7 @@ from .host import HostUnreadableError, LocalMachine
 from .observation import OBSERVED_ACCOUNT, Observation, ObservationFacts, ObservationStoppedError, Progress
 from .official import OfficialModuleUnavailableError, is_official_module, load_official_module
 from .rate_limit import RateLimiter
+from .read_lock import ReadLockRefusedError, held
 
 __all__ = ["HostUnreadableError", "OfficialModuleUnavailableError", "load_official_module", "main"]
 
@@ -134,6 +139,17 @@ def _observe(accounts: Path, compliance: Path) -> tuple[int, Report]:
     return 0, _facts(facts) | _progress(observation.progress)
 
 
+def _locked(accounts: Path, compliance: Path) -> tuple[int, Report]:
+    """L'observation sous le verrou des lectures ; un refus du verrou ne lit rien."""
+    try:
+        with held():
+            code, report = _observe(accounts, compliance)
+    except ReadLockRefusedError as refused:
+        refusal: Report = {"result": "refus", "data_origin": None, "palier": None, "reasons": [refused.reason]}
+        return 1, refusal | _progress(Progress())
+    return code, report
+
+
 def _clock() -> SystemClock:
     return SystemClock()
 
@@ -146,7 +162,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--accounts", type=Path, default=ACCOUNTS, help="comptes de démo (sans secret)")
     parser.add_argument("--compliance", type=Path, default=COMPLIANCE, help="débits du Compliance Engine")
     arguments = parser.parse_args(argv)
-    code, report = _observe(arguments.accounts, arguments.compliance)
+    code, report = _locked(arguments.accounts, arguments.compliance)
     sys.stdout.write(json.dumps(report, ensure_ascii=True, indent=2) + "\n")
     return code
 

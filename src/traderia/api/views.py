@@ -15,14 +15,17 @@ from decimal import Decimal
 from typing import Final
 
 from traderia.api import read as r
+from traderia.api.account_units import account_units_response
 from traderia.api.accounts import DeclaredAccounts
 from traderia.api.chains import verify_chain
 from traderia.api.freshness import DEFAULT_SNAPSHOT_STALE_SECONDS
 from traderia.api.governance import mandates_response, risk_response
+from traderia.api.mvp_screens import exploratory_results_response, incidents_response, simulation_chain_response
 from traderia.api.observation_report import ObservationReader, observation_response
 from traderia.api.schemas import (
     AccountSnapshotView,
     AccountsResponse,
+    AccountUnitsResponse,
     AccountView,
     Availability,
     ChainState,
@@ -30,6 +33,8 @@ from traderia.api.schemas import (
     DeclaredAccount,
     EnvironmentResponse,
     EnvironmentView,
+    ExploratoryResultsResponse,
+    IncidentsResponse,
     IntegrityResponse,
     KillSwitchView,
     MandatesResponse,
@@ -42,6 +47,7 @@ from traderia.api.schemas import (
     ServerClockView,
     ServicesResponse,
     ServiceView,
+    SimulationChainResponse,
     SimulationsResponse,
     Source,
 )
@@ -310,6 +316,26 @@ class Assembler:
     def observation(self) -> ObservationResponse:
         meta, _ = self._environment()
         return observation_response(meta, self._observation)
+
+    # --- écrans du MVP, phase 1 : aucun lecteur branché (NOT_DEPLOYED) ----------------------------------------
+
+    def simulation_chain(self) -> SimulationChainResponse:
+        meta, _ = self._environment()
+        return simulation_chain_response(meta)
+
+    def exploratory_results(self) -> ExploratoryResultsResponse:
+        meta, _ = self._environment()
+        return exploratory_results_response(meta)
+
+    def incidents(self) -> IncidentsResponse:
+        meta, _ = self._environment()
+        return incidents_response(meta)
+
+    # --- unités de compte (option O1) : liste du code, observation de A reprise de /observation ---------------
+
+    def account_units(self) -> AccountUnitsResponse:
+        meta, _ = self._environment()
+        return account_units_response(meta, observation_response(meta, self._observation))
 
     # --- comptes ------------------------------------------------------------------------------------------------
 

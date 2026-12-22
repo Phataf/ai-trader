@@ -20,10 +20,12 @@ from __future__ import annotations
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Final, Literal
+from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, WithJsonSchema, model_validator
 
 from traderia.core.contracts.enums import DataOrigin
+from traderia.core.contracts.events import AuditCategory
 from traderia.core.provenance import EnvironmentKind
 
 DecimalText = Annotated[str, Field(pattern=r"^-?[0-9]+(\.[0-9]+)?$", max_length=40)]
@@ -473,6 +475,8 @@ class ObservationRefusal(StrEnum):
     ISSUE_NOT_FINISHED = "ISSUE_NOT_FINISHED"  # « interrompu » ou « refusé »
     ISSUE_TIMES_INCONSISTENT = "ISSUE_TIMES_INCONSISTENT"
     ISSUE_IN_FUTURE = "ISSUE_IN_FUTURE"
+    ISSUE_MISSING = "ISSUE_MISSING"  # rapport seul au-delà du délai de publication : anomalie, « issue absente »
+    ISSUE_INVALID = "ISSUE_INVALID"  # issue au JSON lisible mais hors format : jamais « preuve absente »
     EXIT_CODE_MISMATCH = "EXIT_CODE_MISMATCH"
     CHECKSUMS_UNREADABLE = "CHECKSUMS_UNREADABLE"
     CHECKSUMS_DUPLICATE_NAME = "CHECKSUMS_DUPLICATE_NAME"
@@ -537,7 +541,8 @@ class ObservationPassStatus(StrEnum):
     PROVEN_REFUSAL = "PROVEN_REFUSAL"  # rapport « refus » prouvé par une issue « terminé », code 1
     NOT_LAUNCHED = "NOT_LAUNCHED"  # issue « refusé » du lanceur, seule : rien n'a été lancé
     INTERRUPTED = "INTERRUPTED"  # issue « interrompu »
-    PROOF_ABSENT = "PROOF_ABSENT"  # rapport sans issue lisible
+    PUBLISHING = "PUBLISHING"  # rapport seul dans le délai de publication : « publication en cours », jamais prouvé
+    PROOF_ABSENT = "PROOF_ABSENT"  # rapport sans issue lisible, ou seul au-delà du délai de publication
     REFUSED = "REFUSED"  # refus du lecteur (format, nom, ordre, empreintes, montant…)
 
 
@@ -582,6 +587,8 @@ class ObservationSeriesView(ApiModel):
     passes_found: Annotated[int, Field(ge=0)]
     passes_not_read: Annotated[int, Field(ge=0)]
     files_out_of_pattern: Annotated[int, Field(ge=0)]
+    final_dir_entries: Annotated[int, Field(ge=0)]  # hors ``en-cours`` et ``archives``
+    archive_due: bool  # « archivage à prévoir » : entrées au moins égales au seuil d'alerte, bien avant la limite
     freshness: ObservationFreshness
     silence_seconds: Annotated[int, Field(ge=0)] | None  # âge de la dernière observation prouvée
     interrupted: bool  # dernière tentative non prouvée : la boucle s'est arrêtée, seul le propriétaire relance
@@ -614,6 +621,328 @@ class ObservationResponse(ApiModel):
     series: ObservationSeriesView | None = None
 
 
+# --- Écrans du MVP : Simulation, Résultats exploratoires, Incidents (phase 1 : aucun lecteur branché) ---------------
+
+
+class ViewOrigin(StrEnum):
+    """Provenance affichée d'une valeur. ``XM_REAL`` n'en fait pas partie : le réel reste verrouillé (règle 7)."""
+
+    SIMULATED = "SIMULATED"
+    EXTERNAL_HISTORICAL = "EXTERNAL_HISTORICAL"
+    XM_DEMO = "XM_DEMO"
+    UNKNOWN = "UNKNOWN"  # aucune source ne permet de la dire : jamais supposée
+
+
+class ProvenanceBasis(StrEnum):
+    OWN = "OWN"  # le contrat porte lui-même son ``data_origin``
+    INTENT = "INTENT"  # décision ou commande : héritée de l'intention, par ``intent_id``
+    UNKNOWN = "UNKNOWN"
+
+
+class ProvenanceView(ApiModel):
+    """Provenance d'un bloc : une origine inconnue va avec une base inconnue, et seulement alors."""
+
+    origin: ViewOrigin
+    basis: ProvenanceBasis
+
+    @model_validator(mode="after")
+    def _unknown_together(self) -> ProvenanceView:
+        if (self.origin is ViewOrigin.UNKNOWN) != (self.basis is ProvenanceBasis.UNKNOWN):
+            raise ValueError("une origine inconnue va avec une base inconnue, et seulement alors")
+        return self
+
+
+RuleText = Annotated[str, Field(min_length=2, max_length=64, pattern=r"^[a-z0-9][a-z0-9_.\-]+$")]
+
+
+class FailedRuleView(ApiModel):
+    """Le motif d'un refus : la règle citée. Le texte libre ``detail`` du contrat n'est jamais servi."""
+
+    rule_id: RuleText
+
+
+class IntentStepView(ApiModel):
+    intent_id: UUID
+    created_at: datetime
+    symbol: InstrumentText
+    side: Literal["BUY", "SELL"]
+    order_type: Literal["MARKET", "LIMIT", "STOP"]
+    strategy_id: StrategyText
+    provenance: ProvenanceView
+
+
+class RiskStepView(ApiModel):
+    """Décision du Risk Engine. Montants nuls tant que leur lecture n'est pas décidée (« non lus »)."""
+
+    decided_at: datetime
+    status: Literal["APPROVED", "REDUCED", "REJECTED"]
+    volume_lots: DecimalText | None
+    failed_rules: tuple[FailedRuleView, ...]
+    risk_amount: DecimalText | None
+    margin_required: DecimalText | None
+    ledger_equity_before: DecimalText | None
+    provenance: ProvenanceView
+
+
+class ComplianceStepView(ApiModel):
+    decided_at: datetime
+    status: Literal["ALLOWED", "DELAYED", "REJECTED"]
+    not_before: datetime | None
+    failed_rules: tuple[FailedRuleView, ...]
+    provenance: ProvenanceView
+
+
+class CommandStepView(ApiModel):
+    """Commande signée : « signée » et ses heures seulement ; ni signature, ni clé, ni identité, ni commentaire."""
+
+    created_at: datetime
+    expires_at: datetime
+    signed: bool
+    provenance: ProvenanceView
+
+
+class ExecutionStatus(StrEnum):
+    PENDING = "PENDING"
+    SENDING = "SENDING"
+    SENT = "SENT"
+    FILLED = "FILLED"
+    PARTIALLY_FILLED = "PARTIALLY_FILLED"
+    REJECTED = "REJECTED"
+    CANCELLED = "CANCELLED"
+    EXPIRED = "EXPIRED"
+    UNKNOWN = "UNKNOWN"
+    FAILED = "FAILED"
+
+
+class ExecutionStepView(ApiModel):
+    """Exécution : si le courtier a rendu un ticket (booléen), jamais sa valeur."""
+
+    reported_at: datetime
+    status: ExecutionStatus
+    broker_retcode: int | None
+    fill_price: DecimalText | None
+    filled_volume_lots: DecimalText | None
+    slippage_points: int | None
+    broker_ticket_present: StrictBool
+    provenance: ProvenanceView
+
+
+class SimulationChainView(ApiModel):
+    """Une chaîne par intention ; une étape absente (chaîne arrêtée plus tôt) est nulle."""
+
+    intent: IntentStepView
+    risk: RiskStepView | None
+    compliance: ComplianceStepView | None
+    command: CommandStepView | None
+    execution: ExecutionStepView | None
+
+
+class SimulatedPositionView(ApiModel):
+    trade_id: UUID
+    symbol: InstrumentText
+    side: Literal["BUY", "SELL"]
+    status: Literal["OPEN", "CLOSED"]
+    opened_at: datetime
+    closed_at: datetime | None
+    volume_lots: DecimalText
+    entry_price: DecimalText
+    exit_price: DecimalText | None
+    r_multiple: RText | None
+    net_profit: DecimalText | None
+    provenance: ProvenanceView
+
+
+class SimulationChainResponse(ApiModel):
+    """Chaîne d'exécution simulée. Phase 1 : ``NOT_DEPLOYED``, listes vides, aucune base, aucun fichier."""
+
+    meta: ResponseMeta
+    availability: Availability
+    chains: tuple[SimulationChainView, ...]
+    positions: tuple[SimulatedPositionView, ...]
+
+
+EXPLORATORY_NOTE: Final = "Résultat exploratoire : ni mesure XM, ni preuve pour la porte statistique (ADR 0009)."
+
+
+class ExploratoryResultView(ApiModel):
+    """Un résultat du laboratoire : toujours « non admissible » ; aucun calcul d'admissibilité."""
+
+    result_id: UUID
+    experiment_id: UUID
+    completed_at: datetime
+    status: Literal["COMPLETED", "FUTILE", "ABORTED", "ABANDONED", "INVALIDATED"]
+    decision: Literal["SUPPORTED", "NOT_SUPPORTED", "INCONCLUSIVE"]
+    n_observations: Annotated[int, Field(ge=0)]
+    n_unit: Literal["TRADES", "OBSERVATIONS", "TRADING_DAYS", "EVENTS"]
+    trade_count: Annotated[int, Field(ge=0)] | None
+    depth_trading_days: Annotated[int, Field(ge=0)] | None
+    data_origins: Annotated[tuple[ViewOrigin, ...], Field(min_length=1)]
+    provenance: ProvenanceView
+    admissibility: Literal["NOT_ADMISSIBLE"]
+
+
+class ExploratoryResultsResponse(ApiModel):
+    meta: ResponseMeta
+    availability: Availability
+    results: tuple[ExploratoryResultView, ...]
+    note: Literal["Résultat exploratoire : ni mesure XM, ni preuve pour la porte statistique (ADR 0009)."] = (
+        EXPLORATORY_NOTE
+    )
+
+
+class DurableBlockKind(StrEnum):
+    EVIDENCE_MISSING = "EVIDENCE_MISSING"
+    LOSS_LOCK = "LOSS_LOCK"
+
+
+class DurableBlockView(ApiModel):
+    """Blocage durable : son genre seulement, jamais son motif en texte libre."""
+
+    account_ref: AccountRefText
+    kind: DurableBlockKind
+    posed_at: datetime
+    first_seq: Annotated[int, Field(ge=1)]
+    last_seq: Annotated[int, Field(ge=1)]
+    provenance: ProvenanceView
+
+
+class RefusalEngine(StrEnum):
+    RISK = "RISK"
+    COMPLIANCE = "COMPLIANCE"
+
+
+class RefusalView(ApiModel):
+    decided_at: datetime
+    engine: RefusalEngine
+    intent_id: UUID
+    failed_rules: Annotated[tuple[FailedRuleView, ...], Field(min_length=1)]
+    provenance: ProvenanceView
+
+
+class AuditEntryView(ApiModel):
+    """Événement d'audit : jamais sa charge ni ses empreintes de chaîne."""
+
+    seq: Annotated[int, Field(ge=0)]
+    occurred_at: datetime
+    actor: RuleText
+    category: AuditCategory
+    action: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.]{2,60}$")]
+    subject_id: Annotated[str, Field(max_length=80)] | None
+    provenance: ProvenanceView
+
+
+class IncidentsResponse(ApiModel):
+    """Incidents : chaque section a sa disponibilité. L'arrêt d'urgence et la boucle restent dans ``/risk`` et
+    ``/observation``."""
+
+    meta: ResponseMeta
+    blocks_availability: Availability
+    blocks: tuple[DurableBlockView, ...]
+    refusals_availability: Availability
+    refusals: tuple[RefusalView, ...]
+    audit_availability: Availability
+    audit: tuple[AuditEntryView, ...]
+
+
+# --- unités de compte (option O1 de l'étude multicomptes v2) : vue en lecture seule -----------------------------
+
+ACCOUNT_UNITS_NOTE: Final = (
+    "La qualification n'est pas exigée par le contrôle aujourd'hui ; elle est affichée, pas appliquée."
+)
+
+
+class UnitRole(StrEnum):
+    COMPARISON_A = "COMPARISON_A"  # approche A, déterministe (ADR 0030)
+    COMPARISON_B = "COMPARISON_B"  # approche B, hybride
+    COMPARISON_C = "COMPARISON_C"  # approche C, agent décisionnaire
+    ACCEPTANCE = "ACCEPTANCE"  # recette : ordres de recette seulement, jamais une statistique (ADR 0009)
+    RESEARCH = "RESEARCH"  # recherche libre (ADR 0031) : jamais dans une comparaison contrôlée
+    REAL = "REAL"  # ligne réelle générique : verrouillée, jamais additionnée à la démo
+
+
+class UnitObservation(StrEnum):
+    """État d'observation d'une unité, repris de ``/observation`` pour A ; non déployé pour les autres."""
+
+    OBSERVED = "OBSERVED"  # dernière observation prouvée, dans son délai
+    INTERRUPTED = "INTERRUPTED"  # dernière tentative non prouvée : seul le propriétaire relance
+    LATE = "LATE"  # aucune observation prouvée depuis deux périodes plus la borne d'un passage
+    NONE = "NONE"  # aucune observation prouvée : jamais un zéro
+    NOT_DEPLOYED = "NOT_DEPLOYED"  # aucun réglage d'observation pour cette unité
+    UNKNOWN = "UNKNOWN"  # lecture impossible ou état non reconnu : rien n'est démontré
+
+
+class QualificationCriterion(StrEnum):
+    Q1 = "Q1"  # identité et mode DÉMO vérifiés sur ce compte
+    Q2 = "Q2"  # au moins une observation prouvée
+    Q3 = "Q3"  # mode de marge lu : couverture
+    Q4 = "Q4"  # caractéristiques des symboles du mandat lues
+    Q5 = "Q5"  # décalage de l'horloge du serveur mesuré
+    Q6 = "Q6"  # gardien chargé et conforme
+    Q7 = "Q7"  # porte du lot 1 franchie
+
+
+class EvaluationState(StrEnum):
+    APPLIES = "APPLIES"  # le motif de verrouillage s'applique
+    NOT_EVALUATED = "NOT_EVALUATED"  # aucune source lisible : jamais « satisfait »
+
+
+class AccountUnitMandateState(StrEnum):
+    UNKNOWN = "UNKNOWN"  # aucune source lisible par l'API : jamais « actif »
+
+
+class RealLockMotive(StrEnum):
+    """Motifs de verrouillage d'un compte réel, dans l'ordre de la chaîne (ADR 0006 et 0026)."""
+
+    CODE_LOCK = "CODE_LOCK"  # verrou de code (constante du noyau)
+    REAL_CONFIG = "REAL_CONFIG"  # configuration réelle distincte
+    REAL_DOCUMENT = "REAL_DOCUMENT"  # document signé pour ce compte
+    ACCOUNT_PASSWORD = "ACCOUNT_PASSWORD"  # noqa: S105 - nom d'un motif, pas une valeur ; jamais lu ici
+    INSTANCE_MODE = "INSTANCE_MODE"  # mode de l'instance
+    REAL_MANDATE = "REAL_MANDATE"  # mandat réel et son délai
+    GLOBAL_LOSS_BUDGET = "GLOBAL_LOSS_BUDGET"  # budget global de perte
+    STATISTICAL_GATE = "STATISTICAL_GATE"  # certificat de la porte statistique (mandat offensif)
+
+
+class QualificationItemView(ApiModel):
+    criterion: QualificationCriterion
+    state: EvaluationState
+
+
+class LockMotiveView(ApiModel):
+    motive: RealLockMotive
+    state: EvaluationState
+
+
+class RealLockView(ApiModel):
+    """Verrou du compte réel : aucun motif n'est jamais évalué « satisfait », la ligne reste verrouillée."""
+
+    locked: Literal[True] = True
+    motives: tuple[LockMotiveView, ...]
+
+
+class AccountUnitView(ApiModel):
+    """Une unité : nom logique seulement, jamais un numéro, un serveur, un montant ni un chemin."""
+
+    account_ref: AccountRefText | None  # ``None`` pour la ligne réelle générique
+    role: UnitRole
+    in_performance_view: bool
+    observation: UnitObservation
+    qualification: tuple[QualificationItemView, ...]
+    mandate_state: AccountUnitMandateState
+    real_lock: RealLockView | None
+    budget_consumed: None = None  # aucune source : « non disponible » à l'écran, jamais zéro
+
+
+class AccountUnitsResponse(ApiModel):
+    """Unités de compte A, B, C, R, Labo et la ligne réelle : liste du code, changée seulement par une PR relue."""
+
+    meta: ResponseMeta
+    units: tuple[AccountUnitView, ...]
+    note: Literal[
+        "La qualification n'est pas exigée par le contrôle aujourd'hui ; elle est affichée, pas appliquée."
+    ] = ACCOUNT_UNITS_NOTE
+
+
 class ErrorResponse(ApiModel):
     """Réponse d'erreur : un code fixe, jamais le texte d'une exception."""
 
@@ -629,30 +958,53 @@ RESPONSE_MODELS: tuple[type[ApiModel], ...] = (
     RiskResponse,
     SimulationsResponse,
     ObservationResponse,
+    SimulationChainResponse,
+    ExploratoryResultsResponse,
+    IncidentsResponse,
+    AccountUnitsResponse,
     ErrorResponse,
 )
 
 __all__ = [
     "ACCOUNT_A_LABEL",
+    "ACCOUNT_UNITS_NOTE",
     "AMOUNT_NOT_AVAILABLE",
+    "EXPLORATORY_NOTE",
     "HISTORICAL_LABEL",
     "RESPONSE_MODELS",
     "AccountSnapshotView",
+    "AccountUnitMandateState",
+    "AccountUnitView",
+    "AccountUnitsResponse",
     "AccountView",
     "AccountsResponse",
+    "AuditEntryView",
     "Availability",
     "ChainState",
     "ChainView",
     "ChecksumCheck",
+    "CommandStepView",
+    "ComplianceStepView",
     "DeclaredAccount",
     "DocumentStatus",
+    "DurableBlockKind",
+    "DurableBlockView",
     "EnvironmentResponse",
     "EnvironmentView",
     "ErrorResponse",
+    "EvaluationState",
+    "ExecutionStatus",
+    "ExecutionStepView",
+    "ExploratoryResultView",
+    "ExploratoryResultsResponse",
+    "FailedRuleView",
     "GlobalBudgetView",
+    "IncidentsResponse",
     "IntegrityResponse",
+    "IntentStepView",
     "KillSwitchView",
     "LimitUsageView",
+    "LockMotiveView",
     "MandateRiskView",
     "MandateView",
     "MandatesResponse",
@@ -667,21 +1019,36 @@ __all__ = [
     "ObservationResponse",
     "ObservationResult",
     "ObservationSeriesView",
+    "ProvenanceBasis",
+    "ProvenanceView",
+    "QualificationCriterion",
+    "QualificationItemView",
     "QueueView",
     "QueuesView",
+    "RealLockMotive",
+    "RealLockView",
+    "RefusalEngine",
+    "RefusalView",
     "RefusedFileView",
     "ReportedStatus",
     "ResponseMeta",
     "RiskLimitsView",
     "RiskResponse",
+    "RiskStepView",
     "RuleCountView",
     "ServerClockView",
     "ServiceView",
     "ServicesResponse",
+    "SimulatedPositionView",
     "SimulatedSessionView",
     "SimulatedTradeView",
+    "SimulationChainResponse",
+    "SimulationChainView",
     "SimulationRefusal",
     "SimulationsResponse",
     "Source",
     "StrategyRefView",
+    "UnitObservation",
+    "UnitRole",
+    "ViewOrigin",
 ]

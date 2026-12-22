@@ -151,7 +151,7 @@
     "JsonValue": {}
   },
   "additionalProperties": false,
-  "description": "Version figée d'un jeu de données du laboratoire (instantané) : une nouvelle donnée fait une nouvelle version.\n\n``acquired_at`` est l'instant où le laboratoire a disposé de l'instantané : il borne la date de connaissance des\nmodèles d'IA évalués dessus (REFERENCE §11.3). La disponibilité ligne à ligne (clôture d'une barre) reste portée\npar chaque ligne du magasin (``available_at``).",
+  "description": "Version figée d'un jeu de données du laboratoire (instantané) : une nouvelle donnée fait une nouvelle version.\n\nVersion 2 (ADR 0053) : ``companion_files``, facultatif, **écrit même vide** (``[]``) ; ses fichiers entrent dans\n``content_sha256`` mais jamais dans ``row_count``.\n\n``acquired_at`` est l'instant où le laboratoire a disposé de l'instantané : il borne la date de connaissance des\nmodèles d'IA évalués dessus (REFERENCE §11.3). La disponibilité ligne à ligne (clôture d'une barre) reste portée\npar chaque ligne du magasin (``available_at``).",
   "properties": {
     "account_ref": {
       "maxLength": 40,
@@ -176,6 +176,14 @@
       "pattern": "^\\d+\\.\\d+\\.\\d+$",
       "title": "Adapter Version",
       "type": "string"
+    },
+    "companion_files": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/DatasetFile"
+      },
+      "title": "Companion Files",
+      "type": "array"
     },
     "content_sha256": {
       "pattern": "^[0-9a-f]{64}$",
