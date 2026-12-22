@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-22, API de lecture de simulation sur 8766
+
+- Nouvelle commande `traderia api serve-sim` : lecture de DEV-SIM seulement, sous `tia_ui`, sans mot de passe ni
+  coffre ; toute différence d'hôte, de port, de base, de type, de rôle, de révision ou de droits est un refus nommé.
+  L'API du propriétaire refuse désormais le port 8766, et rien d'autre. Aucune migration.
+- Interface : `TRADERIA_UI_API_PORT` choisit 8765 (défaut) ou 8766 ; l'en-tête nomme l'API lue et un bandeau signale
+  une base d'un type inattendu pour elle.
+
 ## [Non publié] — 2026-12-21, fichiers compagnons d'un jeu de données (ADR 0053, option B)
 
 - Contrat `DatasetDescriptor` en version 2 : champ `companion_files`, facultatif, écrit même vide, sous la seule racine
