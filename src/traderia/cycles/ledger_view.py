@@ -119,7 +119,7 @@ def _trades_with_result(entries: Sequence[LedgerEntry]) -> list[tuple[UUID, Deci
     return [(trade, net, at) for trade, (net, at, has_exit) in nets.items() if has_exit]
 
 
-def _consecutive_losses(entries: Sequence[LedgerEntry], open_trades: frozenset[UUID]) -> int:
+def consecutive_losses(entries: Sequence[LedgerEntry], open_trades: frozenset[UUID]) -> int:
     """Trades perdants consécutifs les plus récents (résultat net du trade : réalisé et frais du trade).
 
     Un trade encore ouvert peut ajouter une perte, jamais interrompre la série : une petite sortie partielle gagnante ne
@@ -247,7 +247,7 @@ def ledger_state(
             margin_used=snapshot.margin_used,
             open_risk=snapshot.open_risk,
             trades_today=snapshot.trades_today,
-            consecutive_losses=_consecutive_losses(entries, snapshot.open_trades),
+            consecutive_losses=consecutive_losses(entries, snapshot.open_trades),
             targets_reached_pct=carry.targets_reached_pct,
             stop_out_emulated=stop_out,
             mandate_net_performance=totals.net_performance,

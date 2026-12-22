@@ -22,6 +22,7 @@ from cryptography.hazmat.primitives.serialization import (
     PublicFormat,
     load_pem_private_key,
 )
+from sqlalchemy import Engine
 
 from traderia.cli.models import models_app
 from traderia.cli.sources import sources_app
@@ -37,6 +38,7 @@ from traderia.config import (
     verify_document,
 )
 from traderia.config.loading import KEY_ID_PATTERN, SIGNER_ROLES
+from traderia.config.strategy_sim import load_strategy_sim_config
 from traderia.control.registry import RegistryRefusedError, global_budget_registry, mandate_registry
 from traderia.core.contracts import (
     CalendarVerification,
@@ -47,10 +49,13 @@ from traderia.core.contracts import (
     TradingMode,
 )
 from traderia.core.ports import CheckedClock, ClockRegressionError, SecretValue, SystemClock, check_secret_name
+from traderia.core.provenance import EnvironmentKind
 from traderia.core.safety import RealTradingLockedError
 from traderia.core.signing import SignatureError, seal
 from traderia.storage.audit import verify_audit
 from traderia.storage.chained_log import ChainIntegrityError, Checkpoint
+from traderia.storage.db.simulation import SimulationDatabaseRefusedError, open_simulation_engine
+from traderia.storage.db.streams import PgChainedStream
 from traderia.vault import open_secret_store
 from traderia.vault.acl import AclError, restrict_to_current_user
 from traderia.vault.dpapi import DpapiUnavailableError
@@ -175,6 +180,23 @@ def _model(doc_type: str) -> type[ContractModel]:
     return SIGNABLE[doc_type]
 
 
+SimulationOption = Annotated[
+    bool,
+    typer.Option("--simulation", help="Mandat d'une session simulée (sim-s01 à sim-s99), et lui seul."),
+]
+
+
+def _environment(simulation: bool, doc_type: str) -> EnvironmentKind:
+    if simulation and doc_type != "Mandate":
+        raise _fail("--simulation ne concerne que les mandats")
+    return EnvironmentKind.SIMULATION if simulation else EnvironmentKind.OPERATIONAL
+
+
+def _simulation_engine() -> Engine:
+    """DEV-SIM sous le rôle qui tient le registre des mandats ; toute autre base est refusée."""
+    return open_simulation_engine(load_strategy_sim_config().database, "tia_control")
+
+
 @doc_app.command("sign")
 def doc_sign(
     doc_type: Annotated[
@@ -183,14 +205,15 @@ def doc_sign(
     source: Annotated[Path, typer.Option("--in", help="Document YAML sans signature.")],
     out: Annotated[Path, typer.Option(help="Enveloppe signée (JSON).")],
     key: Annotated[Path, typer.Option(help="Clé privée chiffrée <key_id>.key.pem.")],
+    simulation: SimulationOption = False,
 ) -> None:
     """Signe un document sur le poste du propriétaire (jamais sur le VPS)."""
-    model_type = _model(doc_type)
+    model_type, environment = _model(doc_type), _environment(simulation, doc_type)
     try:
         document = load_yaml_model(source, model_type)
         if isinstance(document, Mandate) and document.mode is TradingMode.REAL:
             raise _fail("mandat réel : le mode réel est verrouillé (ADR 0006 et 0026)")
-        check_applicable(document, _clock().now())
+        check_applicable(document, _clock().now(), environment=environment)
     except (ConfigError, DocumentRefusedError, RealTradingLockedError) as exc:
         raise _fail(str(exc)) from exc
     key_id = key.name.removesuffix(".key.pem")
@@ -212,10 +235,14 @@ def doc_verify(
     doc_type: Annotated[str, typer.Option("--type")],
     source: Annotated[Path, typer.Option("--in", help="Enveloppe signée (JSON).")],
     keys: Annotated[Path, typer.Option(help="Répertoire des clés publiques.")] = Path("config/keys"),
+    simulation: SimulationOption = False,
 ) -> None:
     """Vérifie signature, forme canonique, échéance et mode, à l'heure du poste."""
+    model_type, environment = _model(doc_type), _environment(simulation, doc_type)
     try:
-        verified = verify_document(load_envelope(source), _model(doc_type), load_public_keys(keys), now=_clock().now())
+        verified = verify_document(
+            load_envelope(source), model_type, load_public_keys(keys), now=_clock().now(), environment=environment
+        )
     except (ConfigError, SignatureError, DocumentRefusedError, RealTradingLockedError, ClockRegressionError) as exc:
         raise _fail(str(exc)) from exc
     typer.echo(f"Valide : {doc_type} signé par {verified.key_id}, empreinte {verified.envelope_sha256[:16]}…")
@@ -248,6 +275,33 @@ def doc_register(
     typer.echo(
         f"Enregistré : {entry.doc_id} v{entry.version}, prise d'effet {mode} "
         f"le {entry.effective_at:%Y-%m-%d %H:%M} UTC."
+    )
+
+
+@doc_app.command("register-session")
+def doc_register_session(
+    source: Annotated[Path, typer.Option("--in", help="Mandat signé avec --simulation (JSON).")],
+    keys: Annotated[Path, typer.Option()] = Path("config/keys"),
+) -> None:
+    """Enregistre le mandat d'une session simulée dans la base DEV-SIM, et dans elle seule."""
+    try:
+        stream = PgChainedStream(_simulation_engine(), "document_registry", "control.mandates")
+        registry = mandate_registry(stream, environment=EnvironmentKind.SIMULATION)
+        entry = registry.register(load_envelope(source), load_public_keys(keys), now=_clock().now())
+    except (
+        ConfigError,
+        SignatureError,
+        DocumentRefusedError,
+        RegistryRefusedError,
+        RealTradingLockedError,
+        ClockRegressionError,
+        ChainIntegrityError,
+        SimulationDatabaseRefusedError,
+    ) as exc:
+        raise _fail(str(exc)) from exc
+    typer.echo(
+        f"Enregistré sur DEV-SIM : mandat de la session {entry.doc_id} v{entry.version}, valable du "
+        f"{entry.document.valid_from:%Y-%m-%d %H:%M} au {entry.document.valid_until:%Y-%m-%d %H:%M} UTC."
     )
 
 

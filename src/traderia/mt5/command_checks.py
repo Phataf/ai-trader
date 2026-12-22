@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final
 
+from traderia.config.accounts import SimulatedAccountConfig
 from traderia.control.keys import HmacKeyRing
 from traderia.core.contracts import ManagementCommand, OrderCommand
 from traderia.core.ports import BrokerAccountInfo, BrokerTerminalInfo
@@ -37,7 +38,7 @@ class CommandVerifier:
     """Rend les raisons de refuser ; vide si la commande est conforme. Une lecture impossible lève l'erreur du port."""
 
     keyring: HmacKeyRing
-    expected: DemoAccountConfig
+    expected: DemoAccountConfig | SimulatedAccountConfig
     account_info: Callable[[], BrokerAccountInfo]
     terminal_info: Callable[[], BrokerTerminalInfo]
 

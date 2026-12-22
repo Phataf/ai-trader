@@ -15,6 +15,8 @@ from decimal import Decimal
 from typing import Protocol
 from uuid import UUID
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
 from traderia.control.compliance.assemble import IntentHistory
 from traderia.control.risk.assemble import (
     CalendarReading,
@@ -26,6 +28,7 @@ from traderia.control.risk.assemble import (
     SymbolMeasures,
     UnsettledEntries,
 )
+from traderia.control.simulation import SimulationStatus
 from traderia.core.contracts import (
     AccountSnapshot,
     DealRecord,
@@ -39,6 +42,7 @@ from traderia.core.contracts import (
     Tick,
     TradeIntent,
 )
+from traderia.core.status_journal import VerifiedStatus
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -135,6 +139,15 @@ class ControlFactsPort(Protocol):
 
 class RegisterFactsPort(Protocol):
     def register_facts(self, account_ref: str, symbols: frozenset[str]) -> RegisterFacts: ...
+
+
+class StrategyStatusPort(Protocol):
+    """Le journal vérifié du laboratoire (``StatusJournalPort``) ou, sous la portée de simulation seulement, la
+    déclaration du service simulé."""
+
+    def verified_status(
+        self, strategy_id: str, version: str, public_keys: Mapping[str, Ed25519PublicKey]
+    ) -> VerifiedStatus | SimulationStatus | None: ...
 
 
 class HorizonPort(Protocol):

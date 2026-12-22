@@ -82,7 +82,10 @@ class BrokerFactsReader:
         guardian_magic: int | None,
         server_clock: ServerClockProvider | None,
         other_accounts: OtherAccountsProvider | None,
+        always_read: frozenset[str] = frozenset(),
     ) -> None:
+        """``always_read`` : symboles lus à chaque passe. Sans aucun symbole lu, un compte sans position n'a pas d'heure
+        du serveur, donc pas de photographie."""
         self._ref = account_ref
         self._broker = broker
         self._clock = clock
@@ -92,6 +95,7 @@ class BrokerFactsReader:
         self._guardian_magic = guardian_magic
         self._server_clock = server_clock
         self._other_accounts = other_accounts
+        self._always_read = always_read
 
     def broker_facts(self, account_ref: str, symbol: str | None, others: frozenset[str]) -> BrokerFacts:
         if account_ref != self._ref:
@@ -127,11 +131,12 @@ class BrokerFactsReader:
         info: BrokerAccountInfo | None,
         captured: datetime,
     ) -> tuple[Mapping[str, SymbolFacts] | None, list[BrokerTick]]:
-        """Le symbole jugé, ceux des positions et ceux des ordres en attente. Sans les positions ou sans les ordres,
-        l'ensemble n'est pas connu : ``None``."""
+        """Le symbole jugé, ceux des positions, ceux des ordres en attente et ceux qui sont toujours lus. Sans les
+        positions ou sans les ordres, l'ensemble n'est pas connu : ``None``."""
         if orders is None or positions is None:
             return None, []
         names = {p.symbol for p in positions} | {o.symbol for o in orders} | ({symbol} if symbol else set())
+        names |= self._always_read
         facts: dict[str, SymbolFacts] = {}
         ticks: list[BrokerTick] = []
         for name in sorted(names):

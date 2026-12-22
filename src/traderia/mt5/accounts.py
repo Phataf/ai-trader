@@ -9,7 +9,7 @@ autre requête ; au moindre écart, la session est fermée.
 
 from __future__ import annotations
 
-from traderia.config.accounts import DemoAccountConfig, load_demo_accounts
+from traderia.config.accounts import DemoAccountConfig, SimulatedAccountConfig, load_demo_accounts
 from traderia.core.contracts.account import ALLOWED_MARGIN_MODES, MARGIN_MODE_BY_RAW, TRADE_MODE_BY_RAW
 from traderia.core.contracts.enums import MarginMode, ReportedTradeMode
 from traderia.core.ports import BrokerAccountInfo, BrokerTerminalInfo
@@ -18,7 +18,7 @@ __all__ = ["DemoAccountConfig", "blocking_for_orders", "check_account", "load_de
 
 
 def check_account(
-    account: BrokerAccountInfo, terminal: BrokerTerminalInfo, expected: DemoAccountConfig
+    account: BrokerAccountInfo, terminal: BrokerTerminalInfo, expected: DemoAccountConfig | SimulatedAccountConfig
 ) -> tuple[str, ...]:
     """Raisons de refuser la session (vide : compte conforme). Le compte réel est toujours refusé."""
     reasons: list[str] = []

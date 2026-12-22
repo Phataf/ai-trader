@@ -62,6 +62,7 @@ type Call = Callable[[], BrokerTradeResult]
 type Refusal = tuple[CommandStatus | None, str]  # état de refus et motif ; None : la commande continue
 
 _LATE: Final = "échéance dépassée"
+_CALLING: Final = "appel au terminal"
 
 TRANSITIONS: Final[Mapping[CommandStatus, frozenset[CommandStatus]]] = MappingProxyType(
     {
@@ -164,7 +165,9 @@ class Dispatcher:
     de la position est à l'issue inconnue. ``stop_state`` rend l'arrêt d'urgence connu du compte, ou ``None`` en cas de
     doute (``KillSwitch.state``). Toute exception de ces lectures vaut un refus. ``exit_reads`` ouvre, autour de toute
     l'expédition d'une commande, le bloc où ses lectures prennent la réserve des sorties si elle en est une
-    (``Mt5Broker.exit_reads``, D4) ; par défaut, un bloc sans effet."""
+    (``Mt5Broker.exit_reads``, D4) ; par défaut, un bloc sans effet. ``sending_note`` complète le motif du passage à
+    ``SENDING``, écrit après la dernière vérification : une composition simulée y inscrit la clé qui a vérifié la
+    signature, car elle disparaît avec le processus. Sans elle, le motif ne change pas."""
 
     def __init__(
         self,
@@ -178,6 +181,7 @@ class Dispatcher:
         clock: Clock,
         modifications: Modifications,
         exit_reads: Callable[[Command], AbstractContextManager[None]] = lambda command: nullcontext(),
+        sending_note: Callable[[Command], str] | None = None,
     ) -> None:
         self._journal = journal
         self._verify = verify
@@ -188,6 +192,7 @@ class Dispatcher:
         self._clock = clock
         self._modifications = modifications
         self._exit_reads = exit_reads
+        self._sending_note = sending_note
 
     def dispatch(self, command: Command) -> CommandStatus:
         """Envoie une commande ``PENDING``, au plus une fois, et rend son nouvel état."""
@@ -209,11 +214,13 @@ class Dispatcher:
         refused, reason = self._after_preparing(command)
         if refused is not None:
             return self._move(command, status, refused, reason)
+        note = "" if self._sending_note is None else self._sending_note(command)
+        sending = f"{_CALLING} ; {note}" if note else _CALLING
         with self._position_lock(command):  # aucun verrou pour une sortie
             too_soon = self._too_soon(command)
             if too_soon:
                 return self._move(command, status, CommandStatus.CANCELLED, too_soon)
-            status = self._move(command, status, CommandStatus.SENDING, "appel au terminal")
+            status = self._move(command, status, CommandStatus.SENDING, sending)
         # Rien ne doit s'intercaler entre cette relecture et l'appel.
         hindrance = _LATE if self._expired(command) else self._hindrance(command)
         if hindrance:

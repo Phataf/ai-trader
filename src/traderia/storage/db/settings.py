@@ -80,7 +80,15 @@ def role_password(secrets: SecretStore | None, role: str) -> str | None:
 
 
 def make_engine(
-    settings: DatabaseSettings, role: str, secrets: SecretStore | None, *, database: str | None = None
+    settings: DatabaseSettings,
+    role: str,
+    secrets: SecretStore | None,
+    *,
+    database: str | None = None,
+    options: str | None = None,
 ) -> Engine:
+    """``options`` : réglages de session remis au serveur à la connexion ; aucun par défaut."""
     url = url_for(settings, role, role_password(secrets, role), database=database)
+    if options is not None:
+        url = url.update_query_dict({"options": options})
     return create_engine(url, pool_pre_ping=True, hide_parameters=True, pool_size=5, max_overflow=5)

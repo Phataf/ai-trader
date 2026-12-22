@@ -1,7 +1,7 @@
 # Boucle du service de contrôle simulé
 
 Pour la **simulation** seulement : base de type `SIMULATION` et courtier factice. Code :
-`traderia.control_service.loop`. Aucun point d'entrée ne la lance encore.
+`traderia.control_service.loop`. `traderia-runtime` la lance, pour une session (`service-simule.md`).
 
 ## Un passage
 
@@ -69,6 +69,7 @@ fermeture signée par l'émetteur des sorties et envoyée par le répartiteur. A
 | Événement | Sens | Que faire |
 | --- | --- | --- |
 | `runtime.exit_target_unread` | la lecture du courtier a échoué : rien n'est signé | rien ; la sortie reste due au passage suivant |
+| `runtime.exit_command_unread` | l'état de la commande précédente n'a pas pu être lu : rien n'est signé | vérifier la base ; la sortie reste due, ne jamais fermer en renvoyant à la main |
 | `runtime.exit_advice_alert` | le suivi demande une alerte, par exemple une issue inconnue à réconcilier | lire la commande au journal ; ne jamais renvoyer à la main |
 | `runtime.exit_not_signed` | l'émetteur a refusé, avec son `code` | lire `management_command.refused` ; la sortie reste due |
 | `runtime.exit_signing_failed` | signature, contrat ou base en échec : rien n'est envoyé | vérifier la clé et la base ; la sortie reste due |
@@ -114,4 +115,7 @@ une session, un compte.
   mandat est lu, et celles qu'il exige sont inscrites au carnet et envoyées avant l'arrêt.
 - Une vérification d'intégrité lente retarde jusqu'au passage suivant une sortie décidée pendant qu'elle tourne. Sa
   durée est au compte rendu du passage.
-- Un service arrêté n'écrit plus de battement : l'écran le montre dégradé après 30 s, puis arrêté après 60 s.
+- Un compte arrêté sur un défaut n'écrit plus de battement, et deux vues le montrent différemment. L'écran garde le
+  dernier état écrit et le marque « Périmée » au-delà de 120 s ; il ne déduit jamais un arrêt de l'âge.
+  `traderia ops status` dit le service dégradé à partir de 30 s, puis arrêté à partir de 60 s
+  (`config/ops/heartbeat.yaml`).
