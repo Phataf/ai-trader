@@ -88,6 +88,18 @@ def test_a_simulated_dataset_takes_no_other_name(tmp_path: Path, symbol: object)
     _refused(tmp_path, write_histo(tmp_path / "histo", server_lines(MONDAY, 8), symbol=symbol), "symbole")
 
 
+@pytest.mark.parametrize(("symbol", "admitted"), [("EURUSD", True), ("EURUSDm", True), ("EURUSD#", False)])
+def test_a_simulated_dataset_follows_the_declaration_of_account_a(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, symbol: str, admitted: bool
+) -> None:
+    _declare(tmp_path, monkeypatch, a="EURUSDm", b="EURUSD#")
+    directory = write_histo(tmp_path / "histo", server_lines(MONDAY, 8), symbol=symbol)
+    if admitted:
+        assert import_sample(DatasetCatalog(tmp_path / "catalog"), directory)[0].symbols == (symbol,)
+    else:
+        _refused(tmp_path, directory, "symbole")
+
+
 @BOTH
 def test_without_a_valid_declaration_nothing_is_imported(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, labels: dict[str, Any]

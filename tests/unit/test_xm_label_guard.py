@@ -61,8 +61,8 @@ ALLOWED: dict[str, str] = {
         "provenance elle-même ; fichiers fictifs, rien n'est enregistré (revue de coordination du 2026-12-20)"
     ),
     "unit/test_lab_histo_xm_symbol.py": (
-        "import HISTO-XM : le nom exact déclaré pour le compte et le manifeste de version 2 sont exigés d'un jeu XM_DEMO "
-        "comme d'un jeu simulé, provenance elle-même ; fichiers fictifs, catalogue temporaire"
+        "import HISTO-XM : le nom exact déclaré pour le compte et le manifeste de version 2 sont exigés d'un jeu "
+        "XM_DEMO comme d'un jeu simulé, provenance elle-même ; fichiers fictifs, catalogue temporaire"
     ),
     "unit/test_api_observation_report.py": (
         "lecteur du rapport D11 : la provenance XM_DEMO d'un rapport réel est admise ; le rapport du test est fictif "
