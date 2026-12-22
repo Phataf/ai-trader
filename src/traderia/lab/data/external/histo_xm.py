@@ -423,6 +423,8 @@ def import_histo_xm(
     if timeframe not in entries:
         raise LabDataError(f"unité {timeframe} absente du manifeste")
     _check_files(directory, entries)
+    for unit in dict.fromkeys(("M15", timeframe)):  # une date hors de portée se refuse avant toute conversion
+        read_server_times(directory / str(entries[unit]["path"]))
     basis_note = _check_time_basis(origin, manifest, time_basis, directory / str(entries["M15"]["path"]))
     checks_note = _import_checks(
         directory,
