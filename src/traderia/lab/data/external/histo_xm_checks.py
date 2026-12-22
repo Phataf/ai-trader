@@ -133,18 +133,21 @@ def _opening(first: datetime | None) -> str:
     return "aucune barre" if first is None else f"{_WEEKDAYS[first.weekday()]} {first:%H:%M}"
 
 
+def _opens_at_midnight(sunday: date, first: datetime | None) -> bool:
+    return first == datetime.combine(sunday + timedelta(days=1), time(0))
+
+
 def _check_weeks(times: Sequence[datetime]) -> str:
     """C6 : rend la note, ou refuse avec de quoi décider sans ouvrir un prix."""
     weeks = _complete_weeks(times)
-    opened = [first is not None and first == datetime.combine(sunday + timedelta(days=1), time(0))
-              for sunday, first in weeks]  # fmt: skip
+    opened = [_opens_at_midnight(sunday, first) for sunday, first in weeks]
     late = [sunday for (sunday, _), on_time in zip(weeks, opened, strict=True) if not on_time]
     saturdays = sum(1 for moment in times if moment.weekday() == 5)
     count = f"{len(late)} semaine(s) sur {len(weeks)} n'ouvrent pas le lundi à 00:00"
     if 10 * len(late) > _MAX_LATE_TENTHS * len(weeks):
         totals = Counter(sunday.year for sunday, _ in weeks)
-        by_year = ", ".join(f"{year} : {sum(1 for day in late if day.year == year)} sur {totals[year]}"
-                            for year in sorted(totals))  # fmt: skip
+        late_by_year = Counter(sunday.year for sunday in late)
+        by_year = ", ".join(f"{year} : {late_by_year[year]} sur {totals[year]}" for year in sorted(totals))
         openings = Counter(_opening(first) for _, first in weeks)
         by_opening = ", ".join(f"{opening} : {number}" for opening, number in sorted(openings.items()))
         raise _refuse(
