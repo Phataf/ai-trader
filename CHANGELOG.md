@@ -23,6 +23,12 @@
   pouvait citer un prix. Il garde son type et la fonction où elle est survenue. L'erreur remonte entière à l'appelant,
   comme avant. Aucun contrat, aucun schéma, aucune migration.
 
+## [Non publié] — 2026-12-22, rapport exploratoire en fichier
+
+- Laboratoire : un résultat `SIMULATED` peut s'écrire en rapport exploratoire, en texte ou dans un fichier JSON par
+  résultat (format `1.0.0`). Il ne porte aucun verdict et reste non admissible. Aucune commande ne l'écrit encore. Aucun
+  contrat ni migration.
+
 ## [Non publié] — 2026-12-22, écrans de la chaîne simulée (migration 0019)
 
 - Migration `0019` : sept vues de lecture sur les tables de la simulation, sans texte libre ni identité ; `tia_ui` les
