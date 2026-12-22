@@ -238,17 +238,20 @@ def check_import(
     inverted = inverted or swapped
 
     m15_times: list[datetime] = []
-    for file, start, end in calls:
-        times = _times(file)
-        _check_freshness(file.timeframe, max(times), start, end)
-        if file.timeframe == "M15":
-            m15_times = times
-    if not m15_times:
-        raise _refuse("C2", "aucune entrée M15")
     units = " et ".join(file.timeframe for file in files)
     notes = [f"Contrôles d'import C1 à C7 passés : appel en séance, dernière barre fermée et récente, sur {units}."]
     if inverted:
         notes.append("Fenêtre d'appel inversée de 60 s au plus, remise dans l'ordre.")
-    notes.append(_check_weeks(m15_times))
+    try:  # une date du CSV au bord du calendrier (an 1, an 9999) fait déborder les durées
+        for file, start, end in calls:
+            times = _times(file)
+            _check_freshness(file.timeframe, max(times), start, end)
+            if file.timeframe == "M15":
+                m15_times = times
+        if not m15_times:
+            raise _refuse("C2", "aucune entrée M15")
+        notes.append(_check_weeks(m15_times))
+    except OverflowError as error:
+        raise _refuse("C2", "date du CSV hors de portée") from error
     notes.append(_check_quote(quote_time_server, *quote_call))
     return tuple(notes)
