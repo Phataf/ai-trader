@@ -33,6 +33,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+import re
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -108,16 +109,33 @@ NOTES: Final = {
 }
 
 
+# Aucun refus ne recopie une valeur lue dans le manifeste : elle peut être un prix. Seules les deux formes ci-dessous,
+# qui ne peuvent pas en contenir, sont nommées.
+_COLLECTOR_FILE: Final = re.compile(r"[A-Z]{6}#?_[A-Z]{1,2}[0-9]{1,2}\.csv")
+_DEMO_LABEL: Final = re.compile(r"xm-demo-[a-z]")
+
+
+def _shown_files(names: Sequence[str]) -> str:
+    """Noms à la forme du collecteur ; les autres sont comptés."""
+    known = [name for name in names if _COLLECTOR_FILE.fullmatch(name)]
+    others = len(names) - len(known)
+    return f"{known}" + (f" et {others} au nom non conforme" if others else "")
+
+
+def _shown_account(account_ref: str) -> str:
+    return account_ref if _DEMO_LABEL.fullmatch(account_ref) else "ce compte"
+
+
 def _keys(mapping: Mapping[str, Any], expected: frozenset[str], where: str) -> None:
     unknown, missing = sorted(set(mapping) - expected), sorted(expected - set(mapping))
     if unknown or missing:
-        raise LabDataError(f"{where} : clé inconnue {unknown} ou manquante {missing}")
+        raise LabDataError(f"{where} : clé inconnue ({len(unknown)}) ou manquante {missing}")
 
 
 def _origin(value: object) -> DataOrigin:
     origins = {origin.value: origin for origin in LABEL_PREFIX}
     if not isinstance(value, str) or value not in origins:
-        raise LabDataError(f"origine {value!r} refusée : le collecteur déclare {sorted(origins)}")
+        raise LabDataError(f"origine refusée : le collecteur déclare {sorted(origins)}")
     return origins[value]
 
 
@@ -144,7 +162,7 @@ def _admitted_symbols(origin: DataOrigin, account_ref: str, declared: DeclaredSy
         return (SIMULATED_SYMBOL,) if model is None else (SIMULATED_SYMBOL, model)
     symbol = declared.name(account_ref, EUR_USD)
     if symbol is None:
-        raise LabDataError(f"aucun symbole déclaré pour {account_ref} ({SYMBOLS_PATH})")
+        raise LabDataError(f"aucun symbole déclaré pour {_shown_account(account_ref)} ({SYMBOLS_PATH})")
     return (symbol,)
 
 
@@ -160,9 +178,7 @@ def _read_manifest(directory: Path) -> tuple[dict[str, Any], str]:
         raise LabDataError(f"{MANIFEST_NAME} : objet attendu")
     _keys(manifest, MANIFEST_KEYS, MANIFEST_NAME)
     if manifest["manifest_version"] != MANIFEST_VERSION:
-        raise LabDataError(
-            f"manifest_version {manifest['manifest_version']!r} inconnue : lecteur de la version {MANIFEST_VERSION!r}"
-        )
+        raise LabDataError(f"manifest_version inconnue : lecteur de la version {MANIFEST_VERSION!r}")
     return manifest, describe_file(path, directory).sha256
 
 
@@ -170,9 +186,9 @@ def _check_quote(manifest: Mapping[str, Any]) -> None:
     """Type des deux clés de cotation seulement : l'heure n'est pas jugée ici."""
     quoted, window = manifest["quote_time_server"], manifest["quote_window_ms"]
     if quoted is not None and _count(quoted) is None:
-        raise LabDataError(f"quote_time_server {quoted!r} : entier ou null attendu")
+        raise LabDataError("quote_time_server : entier ou null attendu")
     if not isinstance(window, list) or len(window) != 2 or any(_count(bound) is None for bound in window):
-        raise LabDataError(f"quote_window_ms {window!r} : deux entiers attendus")
+        raise LabDataError("quote_window_ms : deux entiers attendus")
 
 
 def _check_manifest(
@@ -180,11 +196,9 @@ def _check_manifest(
 ) -> dict[str, Mapping[str, Any]]:
     """Contrôles du manifeste ; rend les entrées de fichiers par unité de temps."""
     if manifest["result"] != "OK":
-        raise LabDataError(f"result {manifest['result']!r} : seule une lecture « OK » s'importe")
+        raise LabDataError("result différent de « OK » : seule une lecture « OK » s'importe")
     if manifest["symbol"] not in admitted:
-        raise LabDataError(
-            f"symbole {manifest['symbol']!r} refusé pour {account_ref} : attendu {' ou '.join(admitted)}"
-        )
+        raise LabDataError(f"symbole refusé pour {_shown_account(account_ref)} : attendu {' ou '.join(admitted)}")
     if manifest["forming_bar_excluded"] is not True:
         raise LabDataError("la barre en formation doit être exclue par le collecteur")
     offset, measured = manifest["server_utc_offset_seconds"], manifest["server_offset_measured_at"]
@@ -193,7 +207,7 @@ def _check_manifest(
     _check_quote(manifest)
     digits = manifest["digits"]
     if isinstance(digits, bool) or not isinstance(digits, int) or not 0 <= digits <= 10:
-        raise LabDataError(f"digits {digits!r} invalide")
+        raise LabDataError("digits invalide")
     files = manifest["files"]
     if not isinstance(files, list) or not files:
         raise LabDataError("files : liste non vide attendue")
@@ -204,9 +218,9 @@ def _check_manifest(
         _keys(entry, FILE_KEYS, "entrée de files")
         timeframe = entry["timeframe"]
         if timeframe not in TIMEFRAMES_ALLOWED or timeframe in entries:
-            raise LabDataError(f"unité {timeframe!r} refusée : unités admises M15 et M1, une fois chacune")
+            raise LabDataError("unité refusée : unités admises M15 et M1, une fois chacune")
         if entry["path"] != f"{manifest['symbol']}_{timeframe}.csv":
-            raise LabDataError(f"fichier {entry['path']!r} : nom attendu {manifest['symbol']}_{timeframe}.csv")
+            raise LabDataError(f"fichier de l'unité {timeframe} : nom attendu {manifest['symbol']}_{timeframe}.csv")
         entries[timeframe] = entry
     return entries
 
@@ -226,11 +240,9 @@ def _check_counts(directory: Path, entry: Mapping[str, Any]) -> None:
     ou complété après la lecture est refusé."""
     returned, requested = _count(entry["returned"]), _count(entry["requested"])
     if returned is None or returned < 0:
-        raise LabDataError(f"{entry['path']} : returned {entry['returned']!r}, entier positif ou nul attendu")
+        raise LabDataError(f"{entry['path']} : returned, entier positif ou nul attendu")
     if requested is None or requested < returned:
-        raise LabDataError(
-            f"{entry['path']} : requested {entry['requested']!r}, entier au moins égal à returned attendu"
-        )
+        raise LabDataError(f"{entry['path']} : requested, entier au moins égal à returned attendu")
     lines = _data_lines(directory / str(entry["path"]))
     if lines != returned:
         raise LabDataError(f"{entry['path']} : {lines} lignes de données, différent de returned {returned}")
@@ -241,11 +253,13 @@ def _check_files(directory: Path, entries: Mapping[str, Mapping[str, Any]]) -> N
     expected = {MANIFEST_NAME, *(str(entry["path"]) for entry in entries.values())}
     extra, missing = sorted(present - expected), sorted(expected - present)
     if extra or missing:
-        raise LabDataError(f"fichiers en trop {extra} ou manquants {missing} par rapport au manifeste")
+        raise LabDataError(
+            f"fichiers en trop {_shown_files(extra)} ou manquants {_shown_files(missing)} par rapport au manifeste"
+        )
     for entry in entries.values():
         actual = describe_file(directory / str(entry["path"]), directory).sha256
         if actual != entry["sha256"]:
-            raise IntegrityError(f"{entry['path']} : empreinte {actual} différente du manifeste {entry['sha256']}")
+            raise IntegrityError(f"{entry['path']} : empreinte {actual} différente de celle du manifeste")
         _check_counts(directory, entry)
 
 
@@ -270,9 +284,9 @@ def _measured_at(text: object) -> datetime:
     try:
         moment = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
     except ValueError as error:
-        raise LabDataError(f"écart du serveur mesuré par D12 : date {text!r} illisible") from error
+        raise LabDataError("écart du serveur mesuré par D12 : date illisible") from error
     if moment.tzinfo is None:
-        raise LabDataError(f"écart du serveur mesuré par D12 : date {text!r} sans fuseau")
+        raise LabDataError("écart du serveur mesuré par D12 : date sans fuseau")
     return moment
 
 
