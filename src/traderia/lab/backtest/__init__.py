@@ -19,6 +19,7 @@ from .costs import GROSS, REALISTIC, RunScenario, ScenarioCosts, scenarios
 from .engine import BacktestEngine, SizingPolicy, TargetRule
 from .errors import BacktestError, InstrumentParametersError, LookAheadError
 from .feed import BarSeries, DataGap, MarketView, QuoteSource, aggregate, build_series, load_dataset_bars
+from .histo_report import from_histo_report
 from .instruments import (
     EARLIEST_DEFAULT_ROLLOVER_MINUTE,
     EXECUTION_ONLY_FIELDS,
@@ -128,6 +129,7 @@ __all__ = [
     "execution_costs_status",
     "execution_prudence",
     "execution_prudence_issues",
+    "from_histo_report",
     "from_symbol_spec",
     "load_dataset_bars",
     "market_evidence",

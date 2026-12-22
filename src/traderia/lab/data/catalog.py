@@ -23,7 +23,7 @@ from typing import Final
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from traderia.core.contracts import Bar
+from traderia.core.contracts import Bar, DataOrigin
 from traderia.core.contracts.lab import COMPANION_ROOT, DataQualityReport, DatasetDescriptor, DatasetFile, DatasetRef
 from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
@@ -38,6 +38,9 @@ SNAPSHOT_FILE: Final = "compact-snapshot.parquet"
 _CHUNK: Final = 1 << 20
 _DATASET_ID: Final = re.compile(r"[a-z0-9][a-z0-9_.\-]{1,63}")
 _VERSION: Final = re.compile(r"\d+\.\d+\.\d+")
+# Un jeu HISTO-XM du compte de démo importé avant les contrôles d'import ne se relit plus (conception v1.2, § 3).
+_HISTO_ADAPTER: Final = "histo-xm-csv"
+_HISTO_CHECKED_SINCE: Final = (1, 3, 0)
 
 
 class LabDataError(RuntimeError):
@@ -198,10 +201,26 @@ class DatasetCatalog:
         finally:
             temporary.unlink()
 
+    def _require_checked_import(self, dataset_id: str, version: str) -> None:
+        """Refuse un jeu ``XM_DEMO`` de l'adaptateur HISTO-XM antérieur aux contrôles d'import. Ni ``get``, ni
+        ``entries``, ni ``verify`` ne passent par ici : un jeu refusé reste listé et vérifiable. Ce refus protège d'un
+        oubli, pas d'une falsification : ``adapter`` et ``adapter_version`` n'entrent pas dans ``content_sha256``."""
+        descriptor = self.get(dataset_id, version)
+        if descriptor.adapter != _HISTO_ADAPTER or descriptor.data_origin is not DataOrigin.XM_DEMO:
+            return
+        if tuple(int(part) for part in descriptor.adapter_version.split(".")) >= _HISTO_CHECKED_SINCE:
+            return
+        first = ".".join(str(part) for part in _HISTO_CHECKED_SINCE)
+        raise LabDataError(
+            f"{dataset_id} {version} : importé par {_HISTO_ADAPTER} {descriptor.adapter_version}, sans les contrôles "
+            f"d'import ; à réimporter sous une nouvelle version avec l'adaptateur {first} au moins"
+        )
+
     def require_quality(self, ref: DatasetRef) -> DataQualityReport:
         """Rapport de qualité du contenu exact que cite une expérience ; refus s'il manque, ne se lit pas, porte sur
         autre chose, vient d'une autre version du contrôle (``CHECKER_VERSION``), applique d'autres seuils que ceux par
-        défaut ou conclut ``FAIL``. Un verdict ``WARN`` passe : ses constats restent dans le rapport."""
+        défaut ou conclut ``FAIL``. Un verdict ``WARN`` passe : ses constats restent dans le rapport. Refus aussi d'un
+        jeu importé sans les contrôles d'import."""
         where = f"{ref.dataset_id} {ref.version}"
         report = _read_report(self._quality_path(ref.dataset_id, ref.version), ref)
         if report.checker_version != CHECKER_VERSION:
@@ -212,6 +231,7 @@ class DatasetCatalog:
             raise DatasetQualityError(f"{where} : seuils modifiés ({', '.join(changed)})")
         if report.verdict == "FAIL":
             raise DatasetQualityError(f"{where} : verdict de qualité FAIL")
+        self._require_checked_import(ref.dataset_id, ref.version)
         return report
 
     def entries(self) -> list[DatasetDescriptor]:
@@ -226,7 +246,9 @@ class DatasetCatalog:
         return self._check_files(self.version_dir(dataset_id, version), descriptor)
 
     def market_store(self, dataset_id: str, version: str, clock: Clock) -> MarketStore:
-        """Lecture par ``MarketStore`` (``as_of`` avec provenances nommées) après vérification d'intégrité."""
+        """Lecture par ``MarketStore`` (``as_of`` avec provenances nommées) après vérification d'intégrité ; refus d'un
+        jeu importé sans les contrôles d'import."""
+        self._require_checked_import(dataset_id, version)
         problems = self.verify(dataset_id, version)
         if problems:
             raise IntegrityError("; ".join(problems))

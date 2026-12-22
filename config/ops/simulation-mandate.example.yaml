@@ -1,0 +1,64 @@
+# Mandat d'une session SIMULÉE : modèle à copier hors du dépôt, une fois par session, puis à signer par le propriétaire.
+# Base DEV-SIM, courtier factice, compte sim-* : rien ici ne vaut sur XM, et ce mandat n'admet aucune stratégie.
+# Signature et enregistrement : docs/runbook/service-simule.md, « Préparer une session ».
+#
+# Trois lignes seulement diffèrent du modèle commun de la démo (config/demo/mandates/m1-demo.example.yaml), avec leur
+# raison. Toutes les autres conditions en sont reprises à l'identique. Aucune n'est choisie ici à la place du
+# propriétaire : il les relit et les change s'il le veut, avant de signer.
+mandate_id: sim-s01           # diffère : le mandat porte le nom de sa session
+account_refs: [sim-s01]       # diffère : ce seul compte, et un compte ne sert qu'une fois
+# Seconde décision pour une session qui n'a pas commencé (après une limite, un arrêt d'urgence ou une fin non
+# constatée) : version 2, avec en plus la ligne « supersedes_version: 1 ».
+version: 1
+mode: DEMO
+issued_at: "2026-12-06T00:00:00Z"     # date de rédaction déclarée (informative) : à remplacer
+# À REMPLACER avant de signer. Ce sont les dates du modèle commun : tant que valid_from est dans l'avenir, le service
+# refuse de démarrer (« mandat expiré ou pas encore valide »). Une validité courte est conseillée : la session prévue,
+# plus une marge.
+valid_from: "2027-01-04T00:00:00Z"
+valid_until: "2027-04-05T00:00:00Z"
+# --- Conditions communes, reprises du modèle de la démo --------------------------------------------------------------
+limits:
+  risk_per_trade: "0.02"
+  max_open_risk_multiple: "1.5"       # risque ouvert total <= 1,5 x le risque par trade
+  max_positions: 2
+  max_trades_per_day: 10
+  pause_after_consecutive_losses: 3
+  pause_minutes: 30
+  capital_floor: "10"
+  max_margin_fraction: "0.5"
+  max_spread_multiple: "2"
+cycle:
+  kind: CONTINUOUS
+  capital_reference: "100"            # c'est aussi le solde de départ du courtier factice
+  capital_policy: FIXED
+  end_on_gain_pct: null
+  end_on_loss_pct: null
+  virtual_reset_in_demo: false
+  resume_after_loss_limit: OWNER
+targets:                              # seuils mesurés et signalés, jamais des obligations
+  thresholds_pct: ["25", "50", "100", "200"]
+  measured_from: CYCLE_START
+  on_target: CONTINUE
+sizing:
+  base: CAPPED_CAPITAL
+  cap_multiple: "1"
+holding:
+  allowed_horizons: [SCALP, INTRADAY, SWING]
+  weekend_positions_allowed: false    # fermeture le vendredi : aucune entrée ensuite
+  max_holding_days: 10
+  news_blackout_minutes: 15
+reporting:
+  daily_summary: true
+  reports: [WEEKLY, MONTHLY]
+  timezone: UTC
+loss_budget:
+  total_usd: "100"                    # obligatoire pour une session : budget total de perte
+guardian:                             # sans effet ici : le courtier factice n'a pas de gardien
+  heartbeat_stale_seconds: 60
+  on_heartbeat_stale: ALERT_ONLY
+  close_unprotected_after_seconds: 5
+allowed_asset_classes: [FX_MAJOR, METAL]
+allowed_approaches: [DETERMINISTIC]
+allowed_strategies: [trend-breakout]  # diffère : la stratégie que le service simulé suit (simulation-service.yaml)
+# La signature n'est pas dans ce fichier : la commande produit une enveloppe signée.

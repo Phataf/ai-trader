@@ -143,8 +143,13 @@ est un `Sourced` (valeur, provenance, référence) :
 - `DECLARED_ASSUMPTION` : hypothèse déclarée pour un test technique, avec sa justification ; jamais présentée comme
   une observation du courtier. Les champs déclarés sont rappelés dans chaque résultat (`metrics["instruments"]`) et
   dans son analyse.
-- `XM_SYMBOL_SPEC` : lue dans une `SymbolSpec` `XM_DEMO` (`from_symbol_spec`).
-- `XM_MEASURED_COSTS` : coût mesuré en démo (`MeasuredXmCosts`).
+- `XM_SYMBOL_SPEC` : caractéristique du symbole rendue par `symbol_info` sur un compte de démo XM, lue par le code, et
+  conservée soit dans une `SymbolSpec` `XM_DEMO` (`from_symbol_spec`), soit dans un rapport de lecture `XM_DEMO` cité
+  par son empreinte (`from_histo_report`). La référence nomme le symbole, le compte et l'heure du relevé, jamais le
+  serveur. N'y entre pas : une valeur calculée, relevée à l'œil, recopiée d'une page web, ou lue sur un autre symbole
+  ou un autre compte.
+- `XM_MEASURED_COSTS` : coût mesuré en démo (`MeasuredXmCosts`), pour **un compte et un symbole**. Des coûts mesurés sur
+  un autre compte ou un autre symbole sont refusés, à la construction des paramètres comme au lancement du backtest.
 
 Règles :
 
@@ -180,8 +185,18 @@ Règles :
     `NOT_APPLICABLE` avec `DECLARED` (données simulées : rien à juger) n'est jamais une preuve ; une clé absente,
     nulle, inconnue ou un couple incohérent non plus (échec fermé). Les résultats du walk-forward écrivent les deux
     clés.
-  Tant que la commission, la marge et le passage de jour XM ne sont pas mesurés (chantier 1), aucun backtest ne
-  tourne sur un historique XM.
+  Tant que la commission, la marge, le plancher de spread et le passage de jour XM ne sont pas mesurés, aucun backtest
+  ne tourne sur un historique XM : un coût non mesuré n'a pas de valeur, jamais zéro.
+- **Rapport d'une lecture HISTO-XM** (`from_histo_report`). Entrées : le rapport et l'empreinte SHA-256 que l'appelant
+  cite, le manifeste de la même lecture, les coûts mesurés, les hypothèses d'exécution déclarées. Le rapport donne les
+  caractéristiques ; le manifeste, vérifié par l'empreinte que le rapport en donne, donne le compte et la source de prix
+  (`<compte>-bid`). Refus, sans valeur de remplacement : provenance autre que `XM_DEMO`, lecture non publiée, empreinte
+  différente, champ absent, `null` ou hors bornes (nommé dans le refus), swap autre qu'en points. Le rapport ne donne
+  aucun des quatre coûts : `margin_initial` et `margin_maintenance` ne sont pas un taux de marge.
+  **Limite :** le rapport ne donne pas la devise du compte. `account_currency` reste déclarée par l'appelant et n'est
+  pas vérifiée ; elle sera à établir avant le premier backtest sur un historique XM.
+- **H-SPREAD** : la colonne `spread` d'une barre XM n'est pas une mesure de coût ; elle sert au moteur comme spread de
+  la barre, et ne fonde ni un plancher ni une statistique de coût.
 - Seul le mode de swap en points est converti ; les autres sont refusés, jamais devinés.
 - Une hypothèse déclarée est au moins aussi prudente que la dernière mesure XM quand elle existe (`prudence_issues`).
 - Aucune valeur n'est tirée des données FTMO (source abandonnée).

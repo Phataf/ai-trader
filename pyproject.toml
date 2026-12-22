@@ -33,6 +33,7 @@ lab = ["numpy>=2", "pandas>=2.2", "scipy>=1.14", "statsmodels>=0.14", "scikit-le
 [project.scripts]
 traderia = "traderia.cli:main"
 traderia-strategy-sim = "traderia.strategy_runtime:main"
+traderia-runtime = "traderia.runtime.entry_point:main"
 
 [dependency-groups]
 dev = [

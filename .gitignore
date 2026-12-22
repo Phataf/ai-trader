@@ -18,6 +18,7 @@ data/
 !src/traderia/lab/data/
 var/
 logs/
+/state/
 *.parquet
 *.duckdb
 *.log

@@ -27,9 +27,12 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, WithJsonSchema, m
 from traderia.core.contracts.enums import DataOrigin
 from traderia.core.contracts.events import AuditCategory
 from traderia.core.provenance import EnvironmentKind
+from traderia.core.simulated_sessions import EndKind
 
 DecimalText = Annotated[str, Field(pattern=r"^-?[0-9]+(\.[0-9]+)?$", max_length=40)]
 AccountRefText = Annotated[str, Field(pattern=r"^xm-demo-[a-z0-9][a-z0-9-]*$", max_length=40)]
+SIMULATED_ACCOUNT_PATTERN = r"^sim-s(0[1-9]|[1-9][0-9])$"  # compte d'une session simulée
+SimulatedAccountText = Annotated[str, Field(pattern=SIMULATED_ACCOUNT_PATTERN)]
 
 
 class ApiModel(BaseModel):
@@ -258,6 +261,8 @@ class MandateView(ApiModel):
     mode: Literal["DEMO", "REAL"]
     status: DocumentStatus
     account_refs: tuple[AccountRefText, ...]
+    simulated_account_refs: tuple[SimulatedAccountText, ...] = ()  # base de simulation seulement
+    withheld_account_refs: Annotated[int, Field(ge=0)] = 0  # non affichés, base de simulation
     valid_from: datetime
     valid_until: datetime
     issued_at: datetime
@@ -316,6 +321,8 @@ class MandateRiskView(ApiModel):
     mandate_id: SlugText
     version: Annotated[int, Field(ge=1)]
     account_refs: tuple[AccountRefText, ...]
+    simulated_account_refs: tuple[SimulatedAccountText, ...] = ()
+    withheld_account_refs: Annotated[int, Field(ge=0)] = 0
     limits: tuple[LimitUsageView, ...]
 
 
@@ -949,6 +956,40 @@ class ErrorResponse(ApiModel):
     error: Literal["not_found", "method_not_allowed", "forbidden_origin", "bad_request", "internal"]
 
 
+class SessionJournalProblem(StrEnum):
+    """Raison pour laquelle le journal des sessions du service simulé ne donne aucune session."""
+
+    BROKEN = "BROKEN"  # chaînage ou empreinte en écart
+    TOO_LONG = "TOO_LONG"  # flux trop long pour être vérifié à la demande
+    WITHHELD = "WITHHELD"  # corps retenu par la base
+    UNREADABLE = "UNREADABLE"  # événement non conforme, inconnu, incomplet ou hors d'ordre
+
+
+class ServiceSessionView(ApiModel):
+    """Une session du service de contrôle simulé. Sans événement de fin lu, ``end_kind`` et ``ended_at`` sont nuls :
+    en cours ou coupée, l'API ne tranche pas. ``limits`` : encore actives à la fin ; ``limits_touched`` : touchées
+    pendant la session, même levées depuis. Nul : inconnues ; vide : aucune."""
+
+    account_ref: SimulatedAccountText
+    data_origin: Literal["SIMULATED"] = "SIMULATED"
+    started_at: datetime
+    stop_requested_at: datetime | None = None
+    ended_at: datetime | None = None
+    end_kind: EndKind | None = None
+    limits: tuple[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.]{2,60}$")], ...] | None = None
+    limits_touched: tuple[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.]{2,60}$")], ...] | None = None
+
+
+class ServiceSessionsResponse(ApiModel):
+    """Sessions du service simulé, lues dans le journal ``services.audit`` d'une base ``SIMULATION`` seulement."""
+
+    meta: ResponseMeta
+    availability: Availability
+    source: Source
+    problem: SessionJournalProblem | None = None
+    sessions: tuple[ServiceSessionView, ...]
+
+
 RESPONSE_MODELS: tuple[type[ApiModel], ...] = (
     EnvironmentResponse,
     ServicesResponse,
@@ -962,6 +1003,7 @@ RESPONSE_MODELS: tuple[type[ApiModel], ...] = (
     ExploratoryResultsResponse,
     IncidentsResponse,
     AccountUnitsResponse,
+    ServiceSessionsResponse,
     ErrorResponse,
 )
 
@@ -1037,8 +1079,11 @@ __all__ = [
     "RiskStepView",
     "RuleCountView",
     "ServerClockView",
+    "ServiceSessionView",
+    "ServiceSessionsResponse",
     "ServiceView",
     "ServicesResponse",
+    "SessionJournalProblem",
     "SimulatedPositionView",
     "SimulatedSessionView",
     "SimulatedTradeView",

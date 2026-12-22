@@ -19,6 +19,7 @@ from sqlalchemy.exc import DBAPIError
 from tests.factories import NOW, intent
 from tests.lab_backtest_support import bar
 from tests.pg_support import PgTestDatabase
+from tests.strategy_start_support import SESSION
 from traderia.config.strategy_sim import load_strategy_sim_config
 from traderia.core.contracts import Bar, DataOrigin, TradeIntent
 from traderia.core.contracts.market import Timeframe
@@ -91,12 +92,12 @@ class OneClosedBar:
 def test_the_root_opens_the_producer_under_the_strategy_role(pg_db: PgTestDatabase) -> None:
     config = load_strategy_sim_config(STRATEGY)
     strategy = ContractStore(pg_db.as_role("tia_strategy"))
-    put(strategy, config.account_ref, intent_id=uuid7(), data_origin=DataOrigin.SIMULATED, expires_at=NOW + HOUR)
+    put(strategy, SESSION.account_ref, intent_id=uuid7(), data_origin=DataOrigin.SIMULATED, expires_at=NOW + HOUR)
     opened: list[str] = []
 
     def engine(_: DatabaseSettings, role: str) -> Engine:
         opened.append(role)
         return pg_db.as_role(role)
 
-    root.open_producer(config, FixedClock(NOW), open_engine=engine, open_bars=lambda *_: OneClosedBar())
+    root.open_producer(config, SESSION, FixedClock(NOW), open_engine=engine, open_bars=lambda *_: OneClosedBar())
     assert opened == ["tia_strategy"]

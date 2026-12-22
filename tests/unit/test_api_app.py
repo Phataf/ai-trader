@@ -33,6 +33,7 @@ from traderia.api.schemas import (
     MandatesResponse,
     ObservationResponse,
     RiskResponse,
+    ServiceSessionsResponse,
     ServicesResponse,
     SimulationChainResponse,
     SimulationsResponse,
@@ -55,6 +56,7 @@ ROUTES = (
     "exploratory-results",
     "incidents",
     "account-units",
+    "service-sessions",
 )
 FORBIDDEN_TEXT = ("87654321", "Broker-Demo", "hunter2-secret", '"login"', '"server"', '"password"', '"leverage"')
 
@@ -239,6 +241,7 @@ def test_no_stale_api_schema_survives() -> None:
         ("exploratory-results", "ExploratoryResultsResponse"),
         ("incidents", "IncidentsResponse"),
         ("account-units", "AccountUnitsResponse"),
+        ("service-sessions", "ServiceSessionsResponse"),
     ],
 )
 def test_responses_carry_exactly_the_published_fields(name: str, model: str) -> None:
@@ -266,6 +269,7 @@ def test_ui_stub_sample_matches_the_real_response_models() -> None:
         "exploratory-results": ExploratoryResultsResponse,
         "incidents": IncidentsResponse,
         "account-units": AccountUnitsResponse,
+        "service-sessions": ServiceSessionsResponse,
     }
     assert set(sample) - {"_comment"} == set(models)
     for name, model in models.items():

@@ -44,6 +44,7 @@ from traderia.core.contracts import (
     mandate_change_is_tightening,
 )
 from traderia.core.ports import ClockRegressionError
+from traderia.core.provenance import EnvironmentKind
 from traderia.core.signing import Verified, canonical_json, sha256_hex
 from traderia.storage.chained_log import ChainedLog, ChainedStream, Record
 
@@ -116,7 +117,9 @@ class DocumentRegistry[D: Mandate | GlobalLossBudget]:
         id_of: Callable[[D], str],
         is_tightening: Callable[[D, D], bool],
         increase_delay: timedelta,
+        environment: EnvironmentKind = EnvironmentKind.OPERATIONAL,
     ) -> None:
+        """``environment`` : type lu dans la base qui porte ce registre (comptes qu'un mandat peut viser)."""
         if increase_delay < timedelta(hours=DEFAULT_EVALUATION_WINDOWS.mandate_increase_delay_hours):
             raise ValueError("le délai d'une hausse ne descend pas sous son plancher (24 heures)")
         self._log: ChainedStream = ChainedLog(path) if isinstance(path, Path) else path
@@ -124,6 +127,7 @@ class DocumentRegistry[D: Mandate | GlobalLossBudget]:
         self._id_of: Callable[[D], str] = id_of
         self._is_tightening: Callable[[D, D], bool] = is_tightening
         self._delay = increase_delay
+        self._environment = environment
 
     # --- lecture ----------------------------------------------------------------------------------------------------
 
@@ -217,7 +221,9 @@ class DocumentRegistry[D: Mandate | GlobalLossBudget]:
         self, envelope: SignedEnvelope, public_keys: Mapping[str, Ed25519PublicKey], *, now: datetime
     ) -> RegistryEntry[D]:
         """Vérifie l'enveloppe (signature, forme canonique, mode, échéance) puis l'enregistre selon les règles."""
-        verified: Verified[D] = verify_document(envelope, self._type, public_keys, now=now)
+        verified: Verified[D] = verify_document(
+            envelope, self._type, public_keys, now=now, environment=self._environment
+        )
         document = verified.document
         doc_id = self._id_of(document)
 
@@ -261,13 +267,19 @@ class DocumentRegistry[D: Mandate | GlobalLossBudget]:
         return self._entry(self._log.append(build))
 
 
-def mandate_registry(path: Path | ChainedStream, increase_delay_hours: int = 24) -> DocumentRegistry[Mandate]:
+def mandate_registry(
+    path: Path | ChainedStream,
+    increase_delay_hours: int = 24,
+    *,
+    environment: EnvironmentKind = EnvironmentKind.OPERATIONAL,
+) -> DocumentRegistry[Mandate]:
     return DocumentRegistry(
         path,
         Mandate,
         id_of=lambda m: m.mandate_id,
         is_tightening=mandate_change_is_tightening,
         increase_delay=timedelta(hours=increase_delay_hours),
+        environment=environment,
     )
 
 

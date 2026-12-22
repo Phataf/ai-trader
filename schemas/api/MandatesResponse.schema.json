@@ -202,6 +202,15 @@
           "title": "Signed At",
           "type": "string"
         },
+        "simulated_account_refs": {
+          "default": [],
+          "items": {
+            "pattern": "^sim-s(0[1-9]|[1-9][0-9])$",
+            "type": "string"
+          },
+          "title": "Simulated Account Refs",
+          "type": "array"
+        },
         "status": {
           "$ref": "#/$defs/DocumentStatus"
         },
@@ -219,6 +228,12 @@
           "minimum": 1,
           "title": "Version",
           "type": "integer"
+        },
+        "withheld_account_refs": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Withheld Account Refs",
+          "type": "integer"
         }
       },
       "required": [
@@ -227,6 +242,8 @@
         "mode",
         "status",
         "account_refs",
+        "simulated_account_refs",
+        "withheld_account_refs",
         "valid_from",
         "valid_until",
         "issued_at",

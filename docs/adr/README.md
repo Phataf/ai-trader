@@ -35,7 +35,7 @@ Format : contexte, décision, conséquences, alternatives écartées. Une ADR ac
 | 0029 | [Environnement de développement local](0029-environnement-de-developpement-local.md) | Acceptée |
 | 0030 | [Expériences indépendantes, budget global de perte du réel et vue consolidée](0030-experiences-independantes-budget-global-du-reel-et-vue-consolidee.md) | Acceptée |
 | 0031 | [Comparaison contrôlée A/B/C et recherche libre en démo](0031-comparaison-controlee-et-recherche-libre-en-demo.md) | Acceptée |
-| 0032 | [Activation des mandats : démo immédiate, réel différé](0032-activation-des-mandats-demo-et-reel.md) | Acceptée |
+| 0032 | [Activation des mandats : démo immédiate, réel différé](0032-activation-des-mandats-demo-et-reel.md) | Acceptée, complétée par 0054 (comptes de session simulée) |
 | 0033 | [Journaux chaînés : garanties, limites et source de vérité par catégorie](0033-journaux-chaines-garanties-et-sources-de-verite.md) | Acceptée (2026-12-06) |
 | 0034 | [Provenance stricte : étiquetage honnête et cloisonnement des données simulées](0034-provenance-stricte-et-cloisonnement-des-donnees-simulees.md) | Acceptée (2026-12-06), précisée le 2026-12-07 (§ 4 : exécution simulée d'un backtest) |
 | 0035 | [Gel des contrats du laboratoire (v1)](0035-gel-des-contrats-du-laboratoire.md) | Acceptée (2026-12-06), amendée le 2026-12-07 (protection entre flux de prix) |
@@ -57,6 +57,7 @@ Format : contexte, décision, conséquences, alternatives écartées. Une ADR ac
 | 0051 | [Protocole 2 entre le connecteur et le gardien](0051-protocole-2-connecteur-gardien.md) | **Approuvée** le 2026-12-21 (`texte-proprietaire-1135.txt`), texte approuvé SHA-256 `37ffacbf…3c76` ; T4 en refus d'entrée ; le code suit, tests d'abord |
 | 0052 | [Fermetures signées par Python sous l'arrêt d'urgence, en seconde voie du gardien](0052-fermetures-python-arret-d-urgence.md) | **Approuvée** le 2026-12-21 (`texte-proprietaire-1135.txt`), texte approuvé SHA-256 `f87e0eba…9839` ; complète l'ADR 0027 ; le code suit, tests d'abord |
 | 0053 | [Fichiers compagnons d'un jeu de données (`companion_files`)](0053-fichiers-compagnons-d-un-jeu-de-donnees.md) | **Approuvée** le 2026-12-21 (`texte-proprietaire-1135.txt`), texte approuvé SHA-256 `396b3e0e…688a` ; option B retenue ; amende l'ADR 0035 ; le code suit, tests d'abord |
+| 0054 | [Service de contrôle simulé : compte, statut, mandat et clé réservés à la simulation](0054-service-de-controle-simule.md) | **Approuvée** le 2026-12-22, décisions du propriétaire du 2026-12-22 ; amende l'ADR 0032 et fait exception à l'ADR 0043, pour les comptes `sim-sNN` d'une base `SIMULATION` seulement ; le code est dans la même PR |
 
 Les décisions du 2026-12-14 et du 2026-12-15, avec les empreintes complètes et les critères de réalisation, sont dans
 `docs/reports/2026-12-15-decisions-du-proprietaire.md`. Les projets de texte sur les clés retirées et révoquées

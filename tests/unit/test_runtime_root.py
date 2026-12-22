@@ -97,9 +97,12 @@ def test_the_threshold_guard_sees_what_it_must(source: str, caught: bool) -> Non
     assert bool(_thresholds(ast.parse(source))) is caught
 
 
-def test_no_entry_point_launches_the_root_yet() -> None:
-    scripts: dict[str, str] = pyproject()["project"].get("scripts", {})
-    assert not [target for target in scripts.values() if target.split(":")[0].startswith(ME)]
+def test_one_entry_point_launches_the_root_and_no_other() -> None:
+    """ADR 0044, § 3 : le service simulé seulement ; ``test_runtime_entry_point.py`` prouve qu'il n'ouvre que lui."""
+    scripts: dict[str, str] = pyproject()["project"]["scripts"]
+    assert {name: target for name, target in scripts.items() if target.split(":")[0].startswith(ME)} == {
+        "traderia-runtime": "traderia.runtime.entry_point:main"
+    }
 
 
 def test_no_package_may_import_the_root() -> None:

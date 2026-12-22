@@ -36,6 +36,10 @@ DEV_SIM: Final = SimulationTarget(host="127.0.0.1", port=5436, database="traderi
 SIMULATION_ROLES: Final = frozenset({"tia_strategy", "tia_control", "tia_exec", "tia_ui"})
 """Rôles dont la connexion est ouverte sur DEV-SIM."""
 
+SERVICE_LIMITS: Final = "-c lock_timeout=5s -c statement_timeout=10s"
+"""Attentes du service simulé, bien plus courtes que la péremption du bail et la vie d'une commande (30 s). Une limite
+plus courte posée dans une transaction l'emporte pour cette transaction."""
+
 
 class SimulationDatabaseRefusedError(RuntimeError):
     """Démarrage refusé, avec toutes ses raisons."""
@@ -99,6 +103,11 @@ def _connect(settings: DatabaseSettings, role: str) -> Engine:
     return make_engine(settings, role, None)
 
 
+def connect_with_limits(settings: DatabaseSettings, role: str) -> Engine:
+    """Pour le service simulé seul : producteur, API et arrêt d'urgence gardent la connexion ordinaire."""
+    return make_engine(settings, role, None, options=SERVICE_LIMITS)
+
+
 def open_simulation_engine(
     settings: DatabaseSettings,
     role: str,
@@ -123,10 +132,12 @@ def open_simulation_engine(
 
 __all__ = [
     "DEV_SIM",
+    "SERVICE_LIMITS",
     "SIMULATION_ROLES",
     "DatabaseFacts",
     "SimulationDatabaseRefusedError",
     "SimulationTarget",
+    "connect_with_limits",
     "open_simulation_engine",
     "read_database_facts",
     "simulation_refusals",

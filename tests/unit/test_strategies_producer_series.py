@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from tests.strategy_start_support import SESSION
 from tests.unit.test_strategies_producer import Publisher, Source, closing, producer, source, spread_bars
 from traderia.config.strategy_sim import load_strategy_sim_config
 from traderia.core.contracts import Bar, DataOrigin
@@ -90,7 +91,9 @@ def test_the_root_checks_the_series_before_it_gives_the_producer(monkeypatch: py
     monkeypatch.setattr(root, "PgIntentPublisher", lambda *_: Publisher())
     config = load_strategy_sim_config(STRATEGY)
     with pytest.raises(LookupError, match="D1"):
-        root.open_producer(config, FixedClock(NOW), open_engine=no_engine, open_bars=lambda *_: Only15Minutes())
+        root.open_producer(
+            config, SESSION, FixedClock(NOW), open_engine=no_engine, open_bars=lambda *_: Only15Minutes()
+        )
     assert "D1" in asked
 
 

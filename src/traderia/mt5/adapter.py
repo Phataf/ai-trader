@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Final, Protocol
 
+from traderia.config.loading import ConfigError
 from traderia.control.keys import HmacKeyRing
 from traderia.core.contracts.account import TRADE_MODE_BY_RAW
 from traderia.core.contracts.enums import DataOrigin, ReportedTradeMode, RequestCategory, Side
@@ -361,6 +362,8 @@ class Mt5Broker:
         timeout_ms: int = DEFAULT_TIMEOUT_MS,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
+        if not isinstance(expected, DemoAccountConfig):  # mypy ne protège pas un appelant non typé
+            raise ConfigError("compte simulé, ou type inconnu : le connecteur XM exige un compte de démo XM")
         self._mt5 = module
         self._expected = expected.require_filled()
         self._limiter = limiter

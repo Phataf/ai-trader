@@ -37,6 +37,9 @@ uv run traderia doc register --type Mandate --in mandat.signed.json --registry s
 
 - Types : `Mandate`, `GlobalLossBudget`, `RearmDocument`. Un document expiré n'est pas signé ; un mandat de démo ne
   vise que des comptes `xm-demo-*`.
+- **Mandat d'une session simulée** : `sign` et `verify` avec `--simulation`, puis `register-session --in FICHIER` au
+  lieu de `register`. Il vise un seul compte `sim-sNN`, porte son nom et fixe un budget total de perte. Il ne
+  s'enregistre que dans DEV-SIM (`service-simule.md`).
 - `register` tient le registre anti-rejeu. Il refuse, y compris après un redémarrage :
   - une version déjà vue, plus ancienne ou qui saute une version ;
   - une enveloppe rejouée ;
@@ -88,6 +91,32 @@ uv run traderia config check
 
 Commandes `traderia db` (`role-secret`, `role-open`, `role-close`, `up`, `stop`, `status`, `migrate`, `backup`,
 `restore`, `verify`, `checkpoint`, `ckpt-keygen`, `import-chain`) : voir `postgresql.md`. Aucun mot de passe en argument ni dans git.
+
+## Import d'un dossier de lecture HISTO-XM
+
+`traderia lab import-histo-xm` range une unité (M15, puis M1 si présente) d'un dossier de lecture dans un catalogue de
+jeux de données. Elle lit ce dossier et le fichier de licence, jamais le terminal, le coffre-fort ni la base, et
+n'écrit que dans le catalogue, hors de tout dépôt. **Un dossier de lecture n'entre au catalogue que par
+`traderia lab import-histo-xm`** : ni à la main, ni par un autre importeur. Toujours `--dry-run` d'abord : le même import se fait dans un
+dossier temporaire retiré à la fin, et rien n'est importé.
+
+```powershell
+uv run traderia lab import-histo-xm <dossier de la lecture> --catalog <catalogue hors dépôt> --licence <licence.yaml> --dataset-id <identifiant> --version 1.0.0 --title "<titre>" --server-ny-offset <heures> --dry-run
+```
+
+- `--server-ny-offset` : écart entre l'heure du serveur et l'heure de New York, en heures, tel que D12 l'a établi.
+  Sans lui, pas d'import : aucune conversion n'est supposée.
+- `--timeframe M1` pour la seconde unité, sous un autre `--dataset-id`.
+- **Contrôles d'import C1 à C7** (adaptateur 1.3.0) : sur un jeu lu sur le compte de démo, avant toute écriture, l'appel
+  doit tomber en séance, la dernière barre être fermée et récente, les semaines ouvrir le lundi à 00:00 (10 % d'écarts
+  au plus) et l'heure de cotation ne pas venir après l'appel. Un refus nomme le contrôle (`contrôle d'import C<n>`), rien
+  n'entre au catalogue et le dossier de lecture reste tel quel. Aucune option ne les contourne.
+- Un jeu du compte de démo importé par un adaptateur antérieur à 1.3.0 ne s'ouvre ni pour un backtest ni pour une
+  lecture de barres : le réimporter sous une nouvelle version. **La lecture de A ne s'importe qu'avec la version 1.3.0 au moins.**
+- Si l'essai est coupé brutalement, un dossier `traderia-essai-import-…` peut rester dans le dossier temporaire de
+  Windows, avec des prix : le propriétaire le retire lui-même.
+- **La licence est écrite par le propriétaire** (champs du contrat `DatasetLicence`, `checked_by: OWNER`). La commande
+  n'en compose aucun champ ; un fichier absent, incomplet ou d'un autre déclarant refuse.
 
 ## Modèles d'IA (jalon 3.1, ADR 0037)
 

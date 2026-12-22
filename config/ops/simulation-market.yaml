@@ -1,5 +1,6 @@
 # Marché SIMULÉ commun au producteur de stratégie et au courtier factice. Aucun secret, aucune donnée de XM.
 # Les deux processus lisent ce fichier : même jeu, même empreinte, même décalage. Une empreinte différente refuse.
+# Compte qui a généré les barres. Celui des intentions vient de la session : sessions/sim-sNN.yaml.
 account_ref: sim-fake
 # Dates du jeu + 156 semaines = dates réelles (le 24/12/2026 lit le 28/12/2023). L'horloge reste réelle.
 shift_weeks: 156

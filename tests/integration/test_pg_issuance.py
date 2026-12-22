@@ -50,9 +50,15 @@ def issuer(pg_db: PgTestDatabase) -> CommandIssuer:
 
 
 def refusals(pg_db: PgTestDatabase, the_intent: TradeIntent) -> list[tuple[str, Any]]:
-    """Événements d'audit de cette intention seulement : la base et le flux d'audit sont partagés par le module."""
+    """Événements d'audit de cette intention seulement : la base et le flux d'audit sont partagés par le module. Seule
+    l'émission réussie (``order_command.issued``) est écartée : elle est vérifiée dans
+    ``tests/integration/test_pg_issuance_audit.py``. Tout autre événement reste visible ici."""
     subject = str(the_intent.intent_id)
-    return [(e.action, e.payload.get("reason")) for e in audit_log(pg_db).events() if e.subject_id == subject]
+    return [
+        (e.action, e.payload.get("reason"))
+        for e in audit_log(pg_db).events()
+        if e.subject_id == subject and e.action != "order_command.issued"
+    ]
 
 
 def issuance_rows(pg_db: PgTestDatabase) -> tuple[int, ...]:

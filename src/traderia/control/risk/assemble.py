@@ -32,6 +32,7 @@ from uuid import UUID
 from traderia.control.readings import AssemblyLimits, account_refusal, check_bounds, spec_refusal, tick_refusal
 from traderia.control.risk.engine import DEFAULT_SETTINGS, RiskContext, RiskInputCode, RiskInputUnavailableError
 from traderia.control.risk.rules import RiskSettings
+from traderia.control.simulation import SimulationStatus
 from traderia.core.contracts import (
     AccountSnapshot,
     CalendarEvent,
@@ -103,7 +104,7 @@ class IntegrityReading:
 class StrategyReading:
     strategy_id: str
     version: str
-    status: VerifiedStatus | None
+    status: VerifiedStatus | SimulationStatus | None
     registered_horizon: StrategyHorizon | None
 
 

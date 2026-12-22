@@ -41,7 +41,8 @@ La déclaration est un fichier court, écrit pour une session. Modèle : `config
 La personne qui lance le service l'écrit, comme une étape du démarrage : jamais le service, ni un script qui prendrait
 l'heure du moment.
 
-1. Copier le modèle hors du dépôt.
+1. Copier le modèle dans `state/simulation/calendar.yaml`, à la racine de la copie d'où le service se lance. Git
+   ignore ce dossier.
 2. Écrire la date de la déclaration (`declared_at`), puis la période couverte : sept jours au plus. Elle doit dépasser
    la session de quatre heures de chaque côté (`calendar_coverage_margin_minutes`).
 3. Laisser `events: []`. Un événement est refusé : le contrat des événements n'admet que la source MQL5 (ADR 0046).

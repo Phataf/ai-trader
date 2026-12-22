@@ -8,18 +8,23 @@ Deux lecteurs, une seule définition d'une entrée valide :
 - ``load_demo_accounts`` : le connecteur, qui a besoin du numéro et du serveur ;
 - ``load_expected_accounts`` : le service de contrôle, qui n'en reçoit que les références. Une seule entrée invalide, en
   double ou hors démo arrête son démarrage, et aucun message ne cite le contenu du fichier.
+
+Le compte d'une session simulée (``SimulatedAccountConfig``) a son propre type, sans terminal ni entrée du coffre. Il ne
+se charge d'aucun de ces fichiers, et le connecteur XM le refuse.
 """
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from traderia.config.loading import ConfigError, read_yaml
+from traderia.config.simulation_session import SIMULATION_SESSION_PATTERN
 
 
 class DemoAccountConfig(BaseModel):
@@ -53,6 +58,36 @@ class DemoAccountConfig(BaseModel):
         if not self.is_filled:
             raise ConfigError(f"{self.account_ref} : numéro et serveur du compte de démo à renseigner")
         return self
+
+
+SIMULATED_SERVER: Final = "traderia-simulation"
+
+
+def simulated_login(account_ref: str) -> int:
+    """Numéro fictif d'une session : son rang, lu dans son nom."""
+    if re.fullmatch(SIMULATION_SESSION_PATTERN, account_ref) is None:
+        raise ValueError("nom de session attendu, de sim-s01 à sim-s99")
+    return int(account_ref.removeprefix("sim-s"))
+
+
+class SimulatedAccountConfig(BaseModel):
+    """Compte d'une session simulée. Son numéro est le rang lu dans son nom, son serveur est une constante : rien de
+    cette identité fictive ne se règle."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    account_ref: Annotated[str, Field(pattern=SIMULATION_SESSION_PATTERN)]
+    mode: Literal["DEMO"] = "DEMO"
+    expected_currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
+    expected_leverage: Annotated[int, Field(gt=0)]
+
+    @property
+    def login(self) -> int:
+        return simulated_login(self.account_ref)
+
+    @property
+    def server(self) -> str:
+        return SIMULATED_SERVER
 
 
 def load_demo_accounts(path: Path) -> dict[str, DemoAccountConfig]:

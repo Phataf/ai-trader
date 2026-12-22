@@ -217,6 +217,7 @@ export type MandateId = string;
 export type Mode = "DEMO" | "REAL";
 export type ReceivedAt = string;
 export type SignedAt = string;
+export type SimulatedAccountRefs = string[];
 /**
  * État d'un document signé à l'instant de la lecture, sur l'horloge de l'API.
  *
@@ -227,6 +228,7 @@ export type DocumentStatus = "IN_FORCE" | "PENDING" | "NOT_STARTED" | "EXPIRED" 
 export type ValidFrom = string;
 export type ValidUntil = string;
 export type Version = number;
+export type WithheldAccountRefs = number;
 export type Mandates = MandateView[];
 export type Records1 = number | null;
 export type UnreadableRecords = number;
@@ -347,8 +349,30 @@ export type Unit = "FRACTION" | "MULTIPLE" | "COUNT" | "USD";
 export type Used = string | null;
 export type Limits = LimitUsageView[];
 export type MandateId1 = string;
+export type SimulatedAccountRefs1 = string[];
 export type Version2 = number;
+export type WithheldAccountRefs1 = number;
 export type Mandates1 = MandateRiskView[];
+/**
+ * Raison pour laquelle le journal des sessions du service simulé ne donne aucune session.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "SessionJournalProblem".
+ */
+export type SessionJournalProblem = "BROKEN" | "TOO_LONG" | "WITHHELD" | "UNREADABLE";
+export type AccountRef4 = string;
+export type DataOrigin1 = "SIMULATED";
+/**
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "EndKind".
+ */
+export type EndKind = "ORDINARY" | "ON_LIMIT" | "NOT_CONSTATED";
+export type EndedAt1 = string | null;
+export type Limits1 = string[] | null;
+export type LimitsTouched = string[] | null;
+export type StartedAt2 = string;
+export type StopRequestedAt = string | null;
+export type Sessions = ServiceSessionView[];
 export type HeartbeatAgeSeconds = number | null;
 export type HeartbeatAt = string | null;
 /**
@@ -437,11 +461,11 @@ export type SimulationRefusal =
   | "INCONSISTENT";
 export type Refused = RefusedFileView[];
 export type BarCount = number;
-export type DataOrigin1 = "SIMULATED";
+export type DataOrigin2 = "SIMULATED";
 export type File1 = string;
 export type Header = string;
 export type Intents = number;
-export type Limits1 = string[];
+export type Limits2 = string[];
 export type MaxDrawdownR = string;
 export type OpenPositions1 = number;
 export type Count = number;
@@ -464,7 +488,7 @@ export type RMultiple1 = string;
 export type Side2 = "BUY" | "SELL";
 export type StrategyId2 = string;
 export type Trades = SimulatedTradeView[];
-export type Sessions = SimulatedSessionView[];
+export type Sessions1 = SimulatedSessionView[];
 export type UnreadFiles = number;
 
 export interface ApiIndex {
@@ -478,6 +502,7 @@ export interface ApiIndex {
   MandatesResponse?: MandatesResponse;
   ObservationResponse?: ObservationResponse;
   RiskResponse?: RiskResponse;
+  ServiceSessionsResponse?: ServiceSessionsResponse;
   ServicesResponse?: ServicesResponse;
   SimulationChainResponse?: SimulationChainResponse;
   SimulationsResponse?: SimulationsResponse;
@@ -862,10 +887,12 @@ export interface MandateView {
   mode: Mode;
   received_at: ReceivedAt;
   signed_at: SignedAt;
+  simulated_account_refs: SimulatedAccountRefs;
   status: DocumentStatus;
   valid_from: ValidFrom;
   valid_until: ValidUntil;
   version: Version;
+  withheld_account_refs: WithheldAccountRefs;
 }
 /**
  * Limites signées d'un mandat (``RiskLimits``), montants et fractions en chaînes décimales exactes.
@@ -1036,7 +1063,9 @@ export interface MandateRiskView {
   account_refs: AccountRefs1;
   limits: Limits;
   mandate_id: MandateId1;
+  simulated_account_refs: SimulatedAccountRefs1;
   version: Version2;
+  withheld_account_refs: WithheldAccountRefs1;
 }
 /**
  * Une limite d'un mandat en vigueur et sa consommation. ``used`` vaut ``None`` quand rien ne l'a lue (positions et
@@ -1051,6 +1080,37 @@ export interface LimitUsageView {
   unit: Unit;
   used: Used;
   used_availability: Availability;
+}
+/**
+ * Sessions du service simulé, lues dans le journal ``services.audit`` d'une base ``SIMULATION`` seulement.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "ServiceSessionsResponse".
+ */
+export interface ServiceSessionsResponse {
+  availability: Availability;
+  meta: ResponseMeta;
+  problem: SessionJournalProblem | null;
+  sessions: Sessions;
+  source: Source;
+}
+/**
+ * Une session du service de contrôle simulé. Sans événement de fin lu, ``end_kind`` et ``ended_at`` sont nuls :
+ * en cours ou coupée, l'API ne tranche pas. ``limits`` : encore actives à la fin ; ``limits_touched`` : touchées
+ * pendant la session, même levées depuis. Nul : inconnues ; vide : aucune.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "ServiceSessionView".
+ */
+export interface ServiceSessionView {
+  account_ref: AccountRef4;
+  data_origin: DataOrigin1;
+  end_kind: EndKind | null;
+  ended_at: EndedAt1;
+  limits: Limits1;
+  limits_touched: LimitsTouched;
+  started_at: StartedAt2;
+  stop_requested_at: StopRequestedAt;
 }
 /**
  * This interface was referenced by `ApiIndex`'s JSON-Schema
@@ -1203,7 +1263,7 @@ export interface SimulationsResponse {
   max_files: MaxFiles;
   meta: ResponseMeta;
   refused: Refused;
-  sessions: Sessions;
+  sessions: Sessions1;
   source: Source;
   unread_files: UnreadFiles;
 }
@@ -1225,11 +1285,11 @@ export interface RefusedFileView {
  */
 export interface SimulatedSessionView {
   bar_count: BarCount;
-  data_origin: DataOrigin1;
+  data_origin: DataOrigin2;
   file: File1;
   header: Header;
   intents: Intents;
-  limits: Limits1;
+  limits: Limits2;
   max_drawdown_r: MaxDrawdownR;
   open_positions: OpenPositions1;
   refusals: Refusals3;
