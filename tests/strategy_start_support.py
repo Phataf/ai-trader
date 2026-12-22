@@ -13,6 +13,7 @@ from typing import Any, Final
 import yaml
 
 from traderia.config.simulation_market import SIMULATION_MARKET_FILE
+from traderia.config.simulation_session import SimulationSession
 from traderia.config.strategy_sim import StrategySimConfig, load_strategy_sim_config
 from traderia.core.contracts import TradeIntent
 from traderia.core.contracts.lab import DatasetDescriptor
@@ -24,6 +25,7 @@ from traderia.lab.data.simulated import SimulationParameters, VolatilityRegime
 from traderia.strategies.producer import IntentProducer
 
 OPS: Final = Path(__file__).resolve().parents[1] / "config" / "ops"
+SESSION: Final = SimulationSession(account_ref="sim-s01")
 SHIFT: Final = timedelta(weeks=156)
 OPENING: Final = datetime(2023, 12, 3, 22, tzinfo=UTC)
 START: Final = datetime(2023, 12, 18, 8, tzinfo=UTC) + SHIFT

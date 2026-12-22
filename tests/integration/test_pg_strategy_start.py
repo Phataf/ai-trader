@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import Engine, text
 
 from tests.pg_support import PgTestDatabase
-from tests.strategy_start_support import SteppingClock, run_until, small_configuration
+from tests.strategy_start_support import SESSION, SteppingClock, run_until, small_configuration
 from traderia.core.contracts import DataOrigin, TradeIntent
 from traderia.storage.dataset_bars import DatasetBarsError
 from traderia.storage.db.queues import PgQueue
@@ -72,18 +72,18 @@ def test_the_root_starts_publishes_and_starts_again_under_the_strategy_role(
 ) -> None:
     grant_revision(base)
     config, clock, engine = small_configuration(tmp_path), SteppingClock(), Guarded(base)
-    producer = root.open_producer(config, clock, open_engine=engine)
+    producer = root.open_producer(config, SESSION, clock, open_engine=engine)
     assert stored(base) == 0
     (first,) = run_until(producer, clock, bool)
     assert engine.roles == ["tia_strategy"]
-    assert (first.data_origin, first.account_ref) == (DataOrigin.SIMULATED, config.account_ref)
+    assert (first.data_origin, first.account_ref) == (DataOrigin.SIMULATED, SESSION.account_ref)
 
     control = base.as_role("tia_control")
     assert ContractStore(control).get(TradeIntent, intent_id=first.intent_id) == first
     (message,) = PgQueue(control, "control.intents", clock).claim("test-control")
     assert message.dedup_key == str(first.intent_id)
 
-    again = root.open_producer(config, clock, open_engine=engine)  # l'intention est encore valable
+    again = root.open_producer(config, SESSION, clock, open_engine=engine)  # l'intention est encore valable
     assert first.expires_at > clock.now()
     assert again.step() == ()
     assert stored(base) == 1
@@ -93,11 +93,11 @@ def test_a_missing_daily_series_refuses_the_start_and_writes_nothing(base: PgTes
     grant_revision(base)
     config = small_configuration(tmp_path, daily=False)
     with pytest.raises(DatasetBarsError, match="aucun jeu pour l'unité D1"):
-        root.open_producer(config, SteppingClock(), open_engine=Guarded(base))
+        root.open_producer(config, SESSION, SteppingClock(), open_engine=Guarded(base))
     assert stored(base) == 0
 
 
 def test_an_unreadable_revision_refuses_the_start(base: PgTestDatabase, tmp_path: Path) -> None:
     with pytest.raises(SimulationDatabaseRefusedError, match="lecture impossible"):
-        root.open_producer(small_configuration(tmp_path), SteppingClock(), open_engine=Guarded(base))
+        root.open_producer(small_configuration(tmp_path), SESSION, SteppingClock(), open_engine=Guarded(base))
     assert stored(base) == 0

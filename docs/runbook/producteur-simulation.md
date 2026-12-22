@@ -2,8 +2,8 @@
 
 Le lancement de `traderia-strategy-sim`, ce qu'il vérifie avant sa première passe, ce qu'il écrit et comment
 l'arrêter. Code : `traderia.strategy_runtime` (racine), `traderia.strategies.producer` (pas du producteur),
-`traderia.storage.shifted_bars` (jeu rejoué à l'heure réelle), configuration `config/ops/strategy-sim.yaml` et
-`config/ops/simulation-market.yaml`.
+`traderia.storage.shifted_bars` (jeu rejoué à l'heure réelle), configuration `config/ops/strategy-sim.yaml`,
+`config/ops/simulation-market.yaml` et un fichier par session, `config/ops/sessions/sim-sNN.yaml`.
 
 **État.** Le marché simulé nomme les deux séries que lit la stratégie livrée, `trend-breakout` 1.1.0 : M15 et D1. Le
 démarrage sous `tia_strategy` est éprouvé sur une base jetable (`tests/integration/test_pg_strategy_start.py`) ;
@@ -41,16 +41,20 @@ une commande signée. Le producteur ne lit ni le coffre, ni une commande, ni le 
 ## Lancement
 
 ```powershell
-uv run traderia-strategy-sim
+uv run traderia-strategy-sim config/ops/sessions/sim-s01.yaml
 ```
 
-Sans argument, il lit `config/ops/strategy-sim.yaml`, et `simulation-market.yaml` dans le même dossier. Un autre chemin
-peut être passé en premier argument : le fichier du marché est toujours lu à côté de lui.
+Le premier argument est **obligatoire** : le fichier de la session, qui nomme le compte des intentions, de `sim-s01` à
+`sim-s99`. Le service de contrôle lit le même fichier. Pour une nouvelle session, créer un fichier de plus, dont le nom
+est celui du compte. Le compte `sim-fake` est celui qui a généré les barres ; il ne porte jamais une session.
+
+La configuration est `config/ops/strategy-sim.yaml`, et `simulation-market.yaml` dans le même dossier. Un autre chemin
+peut être passé en second argument : le fichier du marché est toujours lu à côté de lui.
 
 ### Ce qu'il vérifie, dans l'ordre, avant sa première passe
 
-1. **Configuration** : les deux fichiers, champs inconnus refusés. Le fichier de la stratégie ne répète rien du
-   marché.
+1. **Configuration** : le fichier de la session, dont le nom est celui du compte, puis les deux autres, champs inconnus
+   refusés. Le fichier de la stratégie ne répète rien du marché.
 2. **Base** (`storage/db/simulation.py`) : hôte, port, nom et `sslmode` de DEV-SIM ; puis, connecté : nom de la base,
    rôle, type `SIMULATION` et révision du schéma égale à la tête du code. Le refus nomme chaque écart, jamais la
    valeur lue.
@@ -73,14 +77,17 @@ Aucun secret, aucun montant, aucune donnée de XM.
 
 ## Arrêt et reprise
 
-- Arrêt : Ctrl+C dans sa fenêtre. Une publication en cours est atomique : l'intention et son message sont écrits
-  ensemble, ou pas du tout.
-- Reprise : il relit les intentions encore valables et repart de la dernière barre close. Les barres manquées pendant
-  l'arrêt ne sont pas rejouées.
+- Arrêt : Ctrl+C dans sa fenêtre, avant de demander l'arrêt du service de contrôle. Une publication en cours est
+  atomique : l'intention et son message sont écrits ensemble, ou pas du tout.
+- Reprise dans la même session : il relit les intentions encore valables de ce compte et repart de la dernière barre
+  close. Les barres manquées pendant l'arrêt ne sont pas rejouées.
 - Une erreur de publication arrête le processus : aucune reprise silencieuse.
 
 ## Refus au démarrage
 
+- `the following arguments are required: session` : fichier de la session non donné.
+- `… non conforme à SimulationSession` ou `nom du fichier différent de la session` : compte hors de `sim-s01` à
+  `sim-s99`, ou fichier au nom d'une autre session.
 - `base de simulation refusée : …` : la cible n'est pas DEV-SIM, ou sa révision n'est pas la tête du code. Ne rien
   forcer : vérifier la base et la copie de `main`.
 - `lecture impossible (…)` : DEV-SIM arrêtée, ou droit `SELECT` absent sur `public.alembic_version`. Voir
