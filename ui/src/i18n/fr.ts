@@ -16,6 +16,16 @@ export const fr = {
     realWarning: "argent réel",
     label: "Environnement",
   },
+  api: {
+    owner: "API du propriétaire · port 8765",
+    simulation: "API de simulation · port 8766",
+    label: "API lue",
+    warning: "Base inattendue",
+    ownerOnSimulation:
+      "L’API du propriétaire (port 8765) lit une base de simulation : ces écrans ne montrent pas vos comptes XM.",
+    simulationElsewhere:
+      "L’API de simulation (port 8766) ne lit pas une base de simulation : ces écrans ne montrent pas la simulation.",
+  },
   mock: {
     banner: "Maquette — données fictives",
     detail: "Provenance SIMULATED : aucune mesure XM. Les actions sont inactives jusqu'aux jalons indiqués.",
