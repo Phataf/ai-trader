@@ -31,5 +31,7 @@ export const useApiExploratoryResults = () =>
   useQuery({ queryKey: ["api", "exploratory-results"], queryFn: () => api.exploratoryResults(), ...options });
 export const useApiIncidents = () =>
   useQuery({ queryKey: ["api", "incidents"], queryFn: () => api.incidents(), ...options });
+export const useApiServiceSessions = () =>
+  useQuery({ queryKey: ["api", "service-sessions"], queryFn: () => api.serviceSessions(), ...options });
 export const useApiAccountUnits = () =>
   useQuery({ queryKey: ["api", "account-units"], queryFn: () => api.accountUnits(), ...options });
