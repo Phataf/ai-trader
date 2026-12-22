@@ -100,6 +100,10 @@ ALLOWED: dict[str, str] = {
         "refus, à la relecture, d'un jeu HISTO-XM XM_DEMO importé avant les contrôles d'import : provenance "
         "elle-même ; barres fictives, catalogue temporaire"
     ),
+    "unit/test_cli_lab_import_histo_xm_demo.py": (
+        "commande d'import HISTO-XM sur un manifeste XM_DEMO, le chemin de la vraie lecture : admis, puis refusé par "
+        "un contrôle ; provenance elle-même ; barres fictives, catalogue temporaire"
+    ),
 }
 
 
