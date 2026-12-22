@@ -19,7 +19,7 @@ from tests.unit.test_lab_exploratory import BEFORE, moved
 from tests.unit.test_lab_exploratory_file import CLOCK, FIELDS, clean, with_result
 from tests.unit.test_lab_gate2 import spread_over, weekdays
 from traderia.core.contracts import DataOrigin
-from traderia.lab.backtest import BacktestReport, BacktestRequest, RunScenario
+from traderia.lab.backtest import BacktestReport, BacktestRequest, RunOutcome, RunScenario
 from traderia.lab.backtest.exploratory import ExploratoryError
 from traderia.lab.backtest.exploratory_file import (
     ExploratoryFileError,
@@ -145,7 +145,9 @@ def test_a_mixed_or_relabelled_origin_is_refused(produced: Produced, origins: tu
 
 def test_a_missing_scenario_is_refused(produced: Produced) -> None:
     request, report = produced
-    outcomes = {name: outcome for name, outcome in report.outcomes.items() if name != "GROSS"}
+    outcomes: dict[RunScenario, RunOutcome] = {
+        name: outcome for name, outcome in report.outcomes.items() if name != "GROSS"
+    }
     with pytest.raises(ExploratoryFileError, match="cinq scénarios"):
         document(request, filled(dataclasses.replace(report, outcomes=outcomes), [30, 30, 30]))
 

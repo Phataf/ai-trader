@@ -80,7 +80,7 @@ def _xm_fields(
     """Champs propres à la version ``2.0.0`` ; les montants y sont tous présents, ou tous nuls."""
     if set(report.outcomes) != set(_SCENARIOS) or len(request.instruments) != 1:
         raise ExploratoryFileError("barres XM : les cinq scénarios et un seul instrument par fichier")
-    counts = {name: trade_count(outcome) for name, outcome in sorted(report.outcomes.items())}
+    counts: dict[str, int] = {name: trade_count(outcome) for name, outcome in sorted(report.outcomes.items())}
     withheld = min(*counts.values(), *_trades_by_third(report, calendar)) < MIN_TRADES_FOR_AMOUNTS
     if not withheld and common["mean_r"] is None:
         raise ExploratoryFileError("R moyen absent : montants incomplets")

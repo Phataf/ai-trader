@@ -268,7 +268,7 @@ def test_the_route_only_explores(tmp_path: Path, purpose: str) -> None:
         spec=spec.model_copy(update={"spec_sha256": spec_digest(spec)}),
         phase="CONFIRMATION" if purpose == "CONFIRMATORY" else "EXPLORATION",
     )
-    with pytest.raises(BacktestError, match="exploration seulement|jamais une qualification prospective"):
+    with pytest.raises(BacktestError, match=r"exploration seulement|jamais une qualification prospective"):
         run(changed)
     assert recorder.calls == []
 

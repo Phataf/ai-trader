@@ -76,6 +76,8 @@ from .witnesses import BreakoutParameters, BreakoutWitness, RandomWitness, rando
 
 __all__ = [
     "BACKTEST_ACCOUNT",
+    "DECLARED_COST_MENTION",
+    "DECLARED_XM_COST_FIELDS",
     "EARLIEST_DEFAULT_ROLLOVER_MINUTE",
     "ENGINE_VERSION",
     "EXECUTION_KIND",
@@ -97,6 +99,7 @@ __all__ = [
     "BreakoutParameters",
     "BreakoutWitness",
     "DataGap",
+    "DeclaredXmCosts",
     "ExperimentRecorder",
     "Finalist",
     "InstrumentParameters",
