@@ -113,6 +113,9 @@ def test_the_walk_forward_witnesses_cut_daily_bars_on_the_server_day(
         clock=FixedClock(registered + timedelta(hours=1)),
         repository=repository_root(),
         bound=bound,
+        prior_exposures=[],
+        family_experiment_ids=[],
+        equivalences=recorder.index,
     )
     assert seen
     assert all(item == day for item in seen), [item.label for item in seen]

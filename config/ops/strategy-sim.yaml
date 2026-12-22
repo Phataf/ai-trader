@@ -9,7 +9,6 @@ database:
   connect_timeout_seconds: 5
   container_name: traderia-sim-pg16
   login_roles: [tia_strategy, tia_control, tia_exec, tia_ui]
-account_ref: sim-fake
 # Règles et valeurs par défaut de la bibliothèque ; seule l'unité de décision est choisie, parmi celles qu'elle déclare.
 strategy_id: trend-breakout
 strategy_version: 1.1.0
@@ -19,11 +18,5 @@ strategy_parameters:
   trend_lookback: 6
   stop_ranges: 2.0
   target_ranges: 3.0
-instruments:
-  - symbol: SIMFX
-    point: "0.00001"
-# Jeux SIMULATED du catalogue local, un par unité de temps, jamais versionnés.
-datasets:
-  M15: data/sim/producer-m15/1.0.0
-  D1: data/sim/producer-d1/1.0.0
+# Jeu, décalage, instrument et compte : simulation-market.yaml, dans ce dossier, commun au courtier factice.
 poll_seconds: 5

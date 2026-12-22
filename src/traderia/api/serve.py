@@ -10,6 +10,8 @@
 - **Provenance** : une base ``OPERATIONAL`` se lit avec la provenance ``XM_DEMO`` (par défaut), une base
   ``SIMULATION`` avec ``SIMULATED`` (option ``--simulation``). ``XM_REAL`` n'est accessible par aucune option (mode
   réel verrouillé, ADR 0006) ; ``check_startup`` refuse tout couple incompatible.
+- **Port** : ``8766`` est refusé. Il est réservé à l'API de simulation (``traderia api serve-sim``), que l'interface
+  nomme d'après son port : les données du propriétaire ne doivent pas s'y lire.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from traderia.core.contracts.enums import DataOrigin
 API_ROLE: Final = "tia_ui"
 DEFAULT_HOST: Final = "127.0.0.1"
 DEFAULT_PORT: Final = 8765
+SIMULATION_API_PORT: Final = 8766  # ``traderia api serve-sim`` seulement
 
 
 class ApiServeRefusedError(ValueError):
@@ -56,6 +59,10 @@ def plan_serve(*, host: str, port: int, simulation: bool) -> ServePlan:
     """Paramètres validés du lancement ; ``ApiServeRefusedError`` sinon."""
     if not 1024 <= port <= 65535:
         raise ApiServeRefusedError("port hors de la plage 1024-65535")
+    if port == SIMULATION_API_PORT:
+        raise ApiServeRefusedError(
+            f"port {port} réservé à l'API de simulation : lancer « traderia api serve-sim », ou choisir un autre port"
+        )
     if not is_loopback(host):
         raise ApiServeRefusedError(
             f"adresse {host!r} refusée : boucle locale seulement (127.0.0.1 ou ::1), l'API n'a pas "

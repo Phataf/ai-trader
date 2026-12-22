@@ -2,8 +2,8 @@
 
 Ce que le journal des commandes garde, qui l'écrit, ce qu'il refuse et ce que disent ses alertes. Code :
 `traderia.storage.db.command_journal` (journal du connecteur et lecture des états),
-`traderia.runtime.command_journal` (faits rendus au contrôle), migration `0018_command_journal.py`, réglages
-`config/storage/command_journal.yaml`.
+`traderia.runtime.command_journal` (faits rendus au contrôle), `traderia.mt5.gateway` (ce que la passerelle laisse
+partir selon ce journal), migration `0018_command_journal.py`, réglages `config/storage/command_journal.yaml`.
 
 **État.** La migration 0018 n'est appliquée à **aucune** base persistante. Elle n'est exécutée que sur les bases
 jetables de la CI (`tests/integration/test_pg_command_journal.py` et `test_pg_command_journal_reads.py`). Rien ne
@@ -62,6 +62,33 @@ résiste n'arrête pas les autres. Une entrée échue bloque les nouvelles entr�
 écrite ; une fermeture n'est remplacée qu'après elle. Un service doit donc appeler ce passage régulièrement
 (`expiry_sweep_period_seconds`). Aucun ne le fait encore.
 
+## Ce que la passerelle laisse partir
+
+`traderia.mt5.gateway.AccountGateway` se place entre le répartiteur et ce journal, pour un seul compte. Aucun service ne
+la compose encore.
+
+| Passerelle | Quand | Sorties | Entrées |
+| --- | --- | --- | --- |
+| fermée | au démarrage, et après une écriture en échec ou incertaine | rien ne part | rien ne part |
+| sorties seules | une commande du compte est sans issue certaine ou abîmée | partent | annulées |
+| ouverte aux entrées | toutes les commandes du compte ont une issue certaine | partent | partent si le carnet des sorties est ouvert et si le contrôle d'entrée n'a aucun doute |
+
+- **Reconstruction** (`rebuild`), dans cet ordre : `SENDING` devient `UNKNOWN`, les commandes échues expirent, les
+  positions et les ordres sont relus. Un échec laisse tout fermé ; l'essai suivant reprend du début. Une commande reçue
+  pendant ce temps reste `PENDING`, puis part ou expire.
+- **Commande mise de côté** : si la base refuse, de façon certaine, qu'une commande passe `UNKNOWN`, la reconstruction
+  continue sans elle. Cette commande reste `SENDING`, ne repart jamais et retient les entrées ; les sorties partent. La
+  reconstruction suivante la réessaie. Un bail perdu ou une erreur incertaine laisse tout fermé.
+- **Un seul fil** par compte : la passerelle retient celui de sa première reconstruction et refuse les autres sans rien
+  écrire.
+- **Refus certain avant l'envoi** : rien n'est écrit, rien n'est parti. Les sorties continuent ; les entrées attendent
+  une relecture du journal (`open_entries`). Un refus du bail ou un identifiant déjà servi n'est pas un refus certain :
+  une première tentative a pu tenir. Il ferme la passerelle.
+- **Refus après l'envoi** : la base garde `SENDING`. La passerelle se ferme, même si le refus est certain.
+
+**Tant que la reconstruction échoue, aucune sortie ne part de Python.** Le stop serveur et le gardien sont alors les
+seules protections du compte. Le service devra recommencer avec un délai et une alerte ; il n'existe pas encore.
+
 ## Alertes
 
 | Journal | Niveau | Que faire |
@@ -72,6 +99,13 @@ résiste n'arrête pas les autres. Une entrée échue bloque les nouvelles entr�
 | `command_journal.exit_expiry_late` | critique | une sortie attendait depuis plus d'une période après son échéance |
 | `command_journal.expiry_refused` | critique (sortie), avertissement (entrée) | la base refuse d'écrire l'échéance |
 | `command_journal.clock_gap` | avertissement | écart entre l'horloge du poste et celle de la base ; ne refuse rien |
+| `gateway.closed` | critique | écriture en échec ou incertaine : plus rien ne part du compte avant une reconstruction |
+| `gateway.rebuild_failed` | critique | la reconstruction a échoué, tout reste fermé : vérifier PostgreSQL, puis le terminal |
+| `gateway.command_set_aside` | critique | une commande reste `SENDING` : les entrées du compte sont retenues au moins jusqu'à la prochaine reconstruction ; ne rien corriger à la main, prévenir |
+| `gateway.entries_held` | avertissement | les entrées attendent une issue certaine ; les sorties partent |
+| `gateway.entries_unreadable` | avertissement | relecture du journal impossible : les entrées restent retenues |
+| `gateway.book_unreadable` | avertissement | carnet des sorties illisible : l'entrée est refusée |
+| `gateway.error_unjudged` | avertissement | erreur du journal impossible à classer : traitée comme incertaine |
 | `runtime.entries_unsettled` | avertissement | commandes qui retiennent les entrées du compte, avec leur état et leur âge |
 | `runtime.journal_read_failed` | avertissement | lecture impossible : aucune entrée n'est jugée |
 | `runtime.exit_expiry_unwritten` | critique | plus rien ne balaie les commandes échues du compte |

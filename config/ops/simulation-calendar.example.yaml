@@ -1,0 +1,9 @@
+# EXEMPLE de déclaration du calendrier d'une session simulée. À copier hors du dépôt, puis à dater à la main.
+# Elle dit : « sur cette période, le marché simulé n'a aucun événement ». Rien ici ne vient de XM ni d'un éditeur.
+# Le contrôle refuse une déclaration de plus de 24 heures : ne jamais avancer la date sans refaire la déclaration.
+declared_at: 2026-12-21T00:00:00Z
+covered_from: 2026-12-21T00:00:00Z
+# Sept jours au plus.
+covered_until: 2026-12-22T00:00:00Z
+# Obligatoire et vide : un événement simulé porterait une fausse provenance (ADR 0046), le fichier serait refusé.
+events: []
