@@ -63,7 +63,7 @@ def test_the_catalogue_still_answers_about_a_refused_dataset(tmp_path: Path) -> 
         (DataOrigin.XM_DEMO, HISTO, "1.3.0"),
         (DataOrigin.XM_DEMO, HISTO, "1.10.0"),  # versions comparées en nombres
         (DataOrigin.XM_DEMO, HISTO, "2.0.0"),
-        (DataOrigin.XM_DEMO, "xm-snapshot", "1.0.0"),
+        (DataOrigin.XM_DEMO, "market-store-snapshot", "1.0.0"),
         (DataOrigin.SIMULATED, HISTO, "1.2.0"),
     ],
 )
