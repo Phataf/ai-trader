@@ -1,7 +1,7 @@
 """Constats du contrôle qualité sur une série ``M15`` : figés à l'identique.
 
-La journée du serveur ne concerne que la ``D1``. Ces constats ont été relevés avant qu'elle existe ; une différence, même
-d'un mot, ferait relire autrement les jeux ``M15`` déjà contrôlés. Données fictives."""
+La journée du serveur ne concerne que la ``D1``. Ces constats ont été relevés avant qu'elle existe ; une différence,
+même d'un mot, ferait relire autrement les jeux ``M15`` déjà contrôlés. Données fictives."""
 
 from __future__ import annotations
 

@@ -34,6 +34,7 @@ SUMMER = datetime(2024, 7, 1, 21, tzinfo=UTC)  # lundi 17 h à New York, heure d
 WINTER = datetime(2024, 1, 8, 22, tzinfo=UTC)  # lundi 17 h à New York, heure d'hiver
 DAY = timedelta(days=1)
 NOW = datetime(2026, 12, 21, tzinfo=UTC)
+REAL_ORIGINS = (DataOrigin.EXTERNAL_HISTORICAL,)
 
 
 def new_york() -> ServerDay:
@@ -119,6 +120,28 @@ def test_a_free_hour_is_refused() -> None:
     free = new_york().model_copy(update={"starts": (DayStart(since=datetime(2024, 1, 1, tzinfo=UTC), utc_minute=0),)})
     with pytest.raises(ValueError, match="liste"):
         check_bars(daily(WINTER), symbol="TEST", timeframe="D1", server_day=free)
+
+
+@pytest.mark.parametrize("origin", REAL_ORIGINS)
+def test_only_simulated_bars_may_follow_a_declared_day(origin: DataOrigin) -> None:
+    """La journée est une hypothèse : elle ne juge jamais une série venue d'un marché."""
+    bars = [bar.model_copy(update={"data_origin": origin}) for bar in daily(WINTER)]
+    for mixed in (bars, [*daily(WINTER, 3), bars[3]]):
+        with pytest.raises(ValueError, match="SIMULATED"):
+            check_bars(mixed, symbol="TEST", timeframe="D1", server_day=new_york())
+    assert errors(bars) == [("MISALIGNED", 4)]
+
+
+@pytest.mark.parametrize("origin", REAL_ORIGINS)
+def test_only_a_simulated_dataset_may_declare_a_day(
+    exported: tuple[DatasetCatalog, DatasetDescriptor, DatasetDescriptor], origin: DataOrigin
+) -> None:
+    _, _, descriptor = exported
+    assert descriptor.generator is not None and "server_day" in descriptor.generator.parameters
+    with pytest.raises(ValueError, match="un générateur décrit un jeu SIMULATED, et lui seul"):
+        DatasetDescriptor.model_validate({**descriptor.model_dump(), "data_origin": origin})
+    forged = descriptor.model_copy(update={"data_origin": origin})  # contrat contourné
+    assert declared_day(forged) == UTC_MIDNIGHT
 
 
 # --- export -----------------------------------------------------------------------------------------------------------
@@ -298,8 +321,8 @@ def test_only_a_simulated_intraday_dataset_is_exported(
 ) -> None:
     catalog, source, descriptor = exported
     options: dict[str, Any] = {"day_id": NEW_YORK_17, "dataset_id": "sim-x", "version": "1.0.0"}
-    external = source.model_copy(update={"data_origin": DataOrigin.EXTERNAL_HISTORICAL})
-    for refused in (external, descriptor):
+    real = [source.model_copy(update={"data_origin": origin}) for origin in REAL_ORIGINS]
+    for refused in (*real, descriptor):
         with pytest.raises(LabDataError):
             export_daily(catalog, refused, clock=FixedClock(NOW), **options)
     assert not catalog.exists("sim-x", "1.0.0")
