@@ -103,6 +103,8 @@ uv run traderia lab import-histo-xm <dossier de la lecture> --catalog <catalogue
 - `--server-ny-offset` : écart entre l'heure du serveur et l'heure de New York, en heures, tel que D12 l'a établi.
   Sans lui, pas d'import : aucune conversion n'est supposée.
 - `--timeframe M1` pour la seconde unité, sous un autre `--dataset-id`.
+- Si l'essai est coupé brutalement, un dossier `traderia-essai-import-…` peut rester dans le dossier temporaire de
+  Windows, avec des prix : le propriétaire le retire lui-même.
 - **La licence est écrite par le propriétaire** (champs du contrat `DatasetLicence`, `checked_by: OWNER`). La commande
   n'en compose aucun champ ; un fichier absent, incomplet ou d'un autre déclarant refuse.
 
