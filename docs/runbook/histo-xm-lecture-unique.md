@@ -1,4 +1,4 @@
-# Checklist opérateur : lecture unique HISTO-XM sur le compte de démo A (historique de barres EURUSD)
+# Checklist opérateur : lecture unique HISTO-XM sur le compte de démo A (historique de barres EURUSD#)
 
 Statut : **préparation**. Rien ici n'autorise une lecture. L'exécution unique de HISTO-XM demande la confirmation
 écrite du propriétaire, qui cite la fiche finale, le SHA exact du code fusionné et les deux champs de l'écart du serveur
@@ -7,10 +7,18 @@ effective (dès l'appel à `initialize`) la consomme, même en échec : on ne re
 
 Le propriétaire fait chaque étape lui-même, devant le poste. **Une case non cochée arrête tout.**
 
-HISTO-XM lit une fois l'historique de barres d'EURUSD que le terminal sait rendre : M15 (requise) puis M1 (facultative),
-99 999 barres au plus par unité, et l'écrit hors du dépôt. Elle ne lit ni positions, ni ordres, ni historique de
-transactions, et ne rapporte aucun montant du compte. Aucun ordre, aucun `order_check`, aucun accès au coffre, aucun mot
-de passe.
+HISTO-XM lit une fois l'historique de barres d'`EURUSD#` que le terminal sait rendre : M15 (requise) puis M1
+(facultative), 99 999 barres au plus par unité, et l'écrit hors du dépôt. Elle ne lit ni positions, ni ordres, ni
+historique de transactions, et ne rapporte aucun montant du compte. Aucun ordre, aucun `order_check`, aucun accès au
+coffre, aucun mot de passe.
+
+**Jours et heures.** La lecture se fait en séance normale, à l'heure du serveur : du lundi au jeudi de 00:30 à 23:40, le
+vendredi de 00:30 à 19:55, jamais les 24, 25 et 31 décembre ni le 1er janvier. En dehors, HISTO-XM refuse
+(`OUTSIDE_NORMAL_SESSION`) sans rien toucher. Jour visé : le **23/12/2026** ; réserves : les **28, 29 et 30/12**. Après
+le 30/12, l'historique que rend le terminal ne remonte plus assez loin.
+
+**Moment.** Lancer **5 à 10 minutes après un quart d'heure rond**, à une heure active, par exemple de 08:00 à 16:00 UTC.
+La dernière barre lue est alors complète, et sa fraîcheur se vérifie.
 
 ## A. Avant le jour du lancement
 
@@ -18,8 +26,9 @@ de passe.
       secondes entières, et la date de sa mesure.
 - [ ] Confirmation écrite du propriétaire, datée : fiche finale, SHA exact, écart et date de sa mesure recopiés.
 - [ ] Le code de HISTO-XM est fusionné dans `main`, et le SHA du dépôt local est celui de la confirmation.
-- [ ] Le nom du symbole négociable sur A est connu et c'est celui que lit le code (`SYMBOL`). Sinon, la lecture
-      attend une PR testée qui le change.
+- [ ] Le nom négociable sur A est celui que déclare `config/demo/symbols.yaml` pour `xm-demo-a` : `EURUSD#`. Sinon, la
+      lecture attend une PR testée qui change ce fichier. Un terminal qui rend un autre nom donne un refus
+      (`SYMBOL_NAME_MISMATCH`), exécution consommée.
 - [ ] L'importeur est complet dans `main` : garde de la base horaire, et fichiers compagnons des heures brutes du
       serveur selon leur décision d'architecture. Sinon, la lecture attend.
 
@@ -40,13 +49,29 @@ de passe.
 
 ## C. Le terminal A
 
-Les mêmes points que pour D12 (`d12-lecture-unique.md`, partie C). En plus :
+- [ ] **Avant tout le reste** : le terminal affiche le compte de démo A attendu, et la liste des comptes du Navigateur
+      ne contient que lui. Un autre compte y figure, ou un doute : **arrêt**, rien n'est lancé.
 
+Puis les mêmes points que pour D12 (`d12-lecture-unique.md`, partie C). En plus :
+
+- [ ] `EURUSD#` est affiché dans « Observation du marché ».
 - [ ] « Max bars in chart » n'est **pas** modifié. Le terminal peut rendre moins de barres que demandé : c'est noté, et
       jamais relancé.
-- [ ] Un graphique EURUSD M15 a été ouvert et défilé jusqu'à fin 2022, puis un graphique M1 de même : le terminal
-      charge ainsi l'historique avant l'appel. Aucun réglage n'est modifié ; les graphiques sont refermés avant
-      le lancement.
+- [ ] Un graphique `EURUSD#` M15 a été ouvert et défilé jusqu'au bout à gauche, puis un graphique M1 de même : le
+      terminal charge ainsi l'historique avant l'appel. Aucun réglage n'est modifié.
+- [ ] La première bougie M15 est datée du **29/12/2022 ou d'avant**, et aucune semaine ne manque en défilant. Une date
+      plus tardive a trois causes possibles : historique court, historique pas encore chargé, ou réglage inférieur à
+      100 000. Attendre, défiler de nouveau, puis **lire** « Max bars in chart » sans le changer. Si la date reste la
+      même : arrêt, et décision du propriétaire.
+- [ ] Le graphique M15 va jusqu'à la bougie en cours.
+- [ ] Les dernières bougies M1 d'`EURUSD` et d'`EURUSD#`, comparées côte à côte, portent les mêmes heures : l'écart du
+      serveur a été mesuré par D12 sur `EURUSD`. Une différence arrête tout.
+- [ ] Les graphiques sont refermés avant le lancement.
+
+### L'horloge du poste
+
+- [ ] L'heure du poste a été comparée à une autre horloge à l'heure (téléphone, radio) et l'écart est noté, en secondes.
+      **Au-delà de 30 secondes, on ne lance pas.** Personne ne règle l'horloge pendant la séance.
 
 ## D. Rien d'autre ne tourne
 
@@ -85,18 +110,24 @@ powershell.exe -NoProfile -File .\ops\windows\histo-launch.ps1 -Accounts 'config
   importable : le manifeste, écrit en dernier, manque.
 - `mt5_called: false` : refus de préparation, l'exécution n'est pas consommée. `mt5_called: true` : tentative
   effective, consommée.
+- `characteristics` recopie 25 caractéristiques d'`EURUSD#` telles que le terminal les rend (volumes, swaps, modes,
+  valeur du tick, marges par lot), avec l'heure du relevé (`characteristics_window_ms`). `null` veut dire « illisible »,
+  jamais zéro. Un refus survenu après le contrôle du nom les garde aussi.
 - `files` donne, par unité, le nombre demandé (`requested`), le nombre rendu (`returned`), la première et la dernière
   barre. HISTO-XM ne juge pas la profondeur : le parcours du laboratoire le fait.
 - `not_read` nomme M1 si le terminal n'en a rien rendu. M15 absente refuse tout.
 - Les heures sont celles **du serveur**, brutes. Rien n'est converti en UTC avant l'import.
-- Le rapport ne contient aucun prix, aucun montant, aucun numéro de compte ni serveur. S'il en contenait un, arrêter et
-  le signaler : c'est un défaut.
+- Le rapport ne contient aucun prix, aucun montant du compte, aucun numéro de compte ni serveur. S'il en contenait un,
+  arrêter et le signaler : c'est un défaut.
 
 ## G. Après la lecture
 
 - Le dossier ne contient que `manifest.json` et les fichiers listés. Il reste hors du dépôt, tel quel : ni retouche, ni
   copie dans git.
-- L'import (`import_histo_xm`) convertit les heures et refuse si la base horaire n'est pas prouvée.
+- **Rien n'est importé avant les contrôles d'import prévus** (fraîcheur de la dernière barre, heure de cotation) : les
+  fichiers attendent sur le disque.
+- L'import (`import_histo_xm`) convertit les heures et refuse si la base horaire n'est pas prouvée, ou si le symbole
+  n'est pas exactement celui déclaré pour le compte.
 - La colonne `spread` des barres n'est pas une mesure de spread : aucune statistique de coût ne s'en déduit.
 - Un dossier sans manifeste (interruption, disque plein) reste en place et n'est jamais complété à la main.
 - On ne relance jamais HISTO-XM : une nouvelle lecture demande une nouvelle fiche et un nouvel accord.

@@ -9,7 +9,7 @@ accounts:
     "fx:EUR/USD":
       symbol: "EURUSD#"
       observed_on: "2026-12-21"
-      evidence: "constat visuel du propriétaire, fenêtre « Spécification » : Trade « Accès complet » ; confirmation par une lecture à venir"
+      evidence: "constat visuel du propriétaire (« Spécification », Trade « Accès complet ») ; lecture à venir"
   xm-demo-b:
     "fx:EUR/USD":
       symbol: "EURUSD#"
