@@ -1,5 +1,10 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-22, une interruption clôt l'exécution
+
+- Laboratoire : un Ctrl-C ou une sortie du programme pendant un backtest ou un walk-forward laisse un résultat `ABORTED`
+  au registre, avec le type seul. L'exposition reste comptée. Aucun contrat ni migration.
+
 ## [Non publié] — 2026-12-22, aucun prix dans un résultat interrompu
 
 - Laboratoire : le résultat d'un backtest ou d'un walk-forward interrompu ne garde plus le texte de l'erreur, qui
