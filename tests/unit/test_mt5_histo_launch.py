@@ -1,4 +1,4 @@
-"""Lecture unique HISTO-XM de l'historique de barres EURUSD (fiche v2.6), sur le module simulé : preuves hors ligne.
+"""Lecture unique HISTO-XM de l'historique de barres EURUSD#, sur le module simulé : preuves hors ligne.
 
 Aucun terminal, aucune connexion, aucun processus réel ; les barres sont inventées et la racine de sortie est un dossier
 temporaire. Ce que ces tests ne prouvent pas : le nombre de barres que le vrai terminal rend, ni l'échelle réelle des
@@ -43,6 +43,7 @@ ROOT = Path(__file__).resolve().parents[2]
 COMPLIANCE = ROOT / "config" / "compliance.yaml"
 T0 = datetime(2026, 12, 23, 10, 0, tzinfo=UTC)
 START = int(datetime(2026, 12, 21, tzinfo=UTC).timestamp())  # lundi 00:00, lue comme une heure du serveur
+QUOTE_TIME = int(T0.timestamp()) + 7200 - 3  # dernière cotation : trois secondes plus tôt, à l'heure du serveur
 OWN_PID = 7000
 M1, M15 = 1, 15
 OFFSET = ("--server-utc-offset-seconds", "7200", "--server-offset-measured-at", "2026-12-21T20:01:30Z")
@@ -59,6 +60,8 @@ MANIFEST_KEYS = {
     "forming_bar_excluded",
     "server_utc_offset_seconds",
     "server_offset_measured_at",
+    "quote_time_server",
+    "quote_window_ms",
     "files",
 }
 FILE_KEYS = {"timeframe", "path", "sha256", "requested", "returned", "first_bar", "last_bar", "window_ms"}
@@ -141,7 +144,9 @@ class Launch:
         self.module.terminal = {"tradeapi_disabled": True, "dlls_allowed": False, "path": FOLDER, "data_path": FOLDER}
         self.module.gone = frozenset()
         self.module.clock = self.clock
-        self.module.symbol = SimpleNamespace(name="EURUSD", digits=5, bid=1.23457, ask=1.23467, visible=True)
+        self.module.symbol = SimpleNamespace(
+            name="EURUSD#", digits=5, bid=1.23457, ask=1.23467, visible=True, time=QUOTE_TIME
+        )
         self.module.bars = {M15: rows(900), M1: rows(60, 4)}
         self.module.asked_bars = []
         self.module.launched = lambda: self.log.append("initialize")
@@ -254,7 +259,7 @@ def test_a_forbidden_function_never_reaches_the_module(name: str) -> None:
 
 def test_one_call_per_unit_from_position_one_and_never_a_second_try(launch: Launch) -> None:
     launch.run()  # le terminal rend 3 et 4 barres sur 99 999 : aucune relance
-    assert launch.module.asked_bars == [("EURUSD", M15, 1, 99_999), ("EURUSD", M1, 1, 99_999)]
+    assert launch.module.asked_bars == [("EURUSD#", M15, 1, 99_999), ("EURUSD#", M1, 1, 99_999)]
 
 
 def test_each_unit_stays_within_the_default_chart_limit() -> None:
@@ -339,20 +344,23 @@ def test_a_folder_created_during_the_reading_is_never_filled(launch: Launch) -> 
 def test_the_manifest_has_exactly_its_keys_and_values(launch: Launch) -> None:
     launch.run()
     manifest = launch.manifest()
+    begin = (T0 - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(milliseconds=1)
     assert set(manifest) == MANIFEST_KEYS
     assert {key: manifest[key] for key in MANIFEST_KEYS - {"files"}} == {
-        "manifest_version": "1",
+        "manifest_version": "2",
         "module": "traderia.mt5.histo_launch",
         "module_version": histo.MODULE_VERSION,
         "data_origin": "SIMULATED",
-        "symbol": "EURUSD",
+        "symbol": "EURUSD#",
         "digits": 5,
         "result": "OK",
         "account_ref": "sim-histo-a",  # paquet simulé : jamais l'étiquette d'un compte de démo
-        "price_source": "sim-histo-bid",
+        "price_source": "sim-histo-a-bid",
         "forming_bar_excluded": True,
         "server_utc_offset_seconds": 7200,
         "server_offset_measured_at": "2026-12-21T20:01:30Z",
+        "quote_time_server": QUOTE_TIME,  # recopiée, sans conversion
+        "quote_window_ms": [begin, begin],  # l'horloge simulée n'avance que pendant les demandes de barres
     }
     assert type(manifest["digits"]) is int and type(manifest["server_utc_offset_seconds"]) is int
 
@@ -364,7 +372,7 @@ def test_each_file_entry_has_exactly_its_keys_and_the_right_digest(launch: Launc
     begin = (T0 - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(milliseconds=1)
     assert first == {
         "timeframe": "M15",
-        "path": "EURUSD_M15.csv",
+        "path": "EURUSD#_M15.csv",
         "sha256": hashlib.sha256(CSV_M15).hexdigest(),
         "requested": 99_999,
         "returned": 3,
@@ -372,13 +380,13 @@ def test_each_file_entry_has_exactly_its_keys_and_the_right_digest(launch: Launc
         "last_bar": "2026-12-21 00:30:00",
         "window_ms": [begin, begin + 250],
     }
-    assert (second["timeframe"], second["path"], second["returned"]) == ("M1", "EURUSD_M1.csv", 4)
+    assert (second["timeframe"], second["path"], second["returned"]) == ("M1", "EURUSD#_M1.csv", 4)
     assert second["window_ms"] == [begin + 250, begin + 500]
 
 
 def test_the_folder_holds_only_the_manifest_and_the_listed_files(launch: Launch) -> None:
     launch.run()
-    assert {path.name for path in launch.folder.iterdir()} == {"manifest.json", "EURUSD_M15.csv", "EURUSD_M1.csv"}
+    assert {path.name for path in launch.folder.iterdir()} == {"manifest.json", "EURUSD#_M15.csv", "EURUSD#_M1.csv"}
     for entry in launch.manifest()["files"]:
         assert hashlib.sha256((launch.folder / entry["path"]).read_bytes()).hexdigest() == entry["sha256"]
 
@@ -393,7 +401,7 @@ def test_the_manifest_is_written_last(launch: Launch, monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(histo, "write_new", note)
     launch.run()
-    assert written == ["EURUSD_M15.csv", "EURUSD_M1.csv", "manifest.json"]
+    assert written == ["EURUSD#_M15.csv", "EURUSD#_M1.csv", "manifest.json"]
 
 
 def test_an_existing_file_is_never_overwritten(tmp_path: Path) -> None:
@@ -408,7 +416,7 @@ def test_a_failed_write_leaves_no_manifest(launch: Launch, monkeypatch: pytest.M
     real = histo.write_new
 
     def full(path: Path, content: bytes) -> None:
-        if path.name == "EURUSD_M1.csv":
+        if path.name == "EURUSD#_M1.csv":
             raise OSError("disque plein : C:\\Users\\quelqu'un")
         real(path, content)
 
@@ -449,6 +457,8 @@ def test_the_report_is_a_whitelist(launch: Launch) -> None:
         "result",
         "symbol",
         "digits",
+        "characteristics",
+        "characteristics_window_ms",
         "folder",
         "manifest_sha256",
         "files",
@@ -527,7 +537,7 @@ def test_more_bars_than_requested_refuse(launch: Launch, monkeypatch: pytest.Mon
 def test_a_float_noise_below_the_tolerance_is_rounded_to_the_digits(launch: Launch) -> None:
     launch.module.bars[M15][0]["open"] = 1.1 + 4e-9  # moins de 10^-(5+3)
     assert launch.run()[0] == 0
-    assert (launch.folder / "EURUSD_M15.csv").read_bytes() == CSV_M15
+    assert (launch.folder / "EURUSD#_M15.csv").read_bytes() == CSV_M15
 
 
 @pytest.mark.parametrize("found", [None, []], ids=["none", "empty"])
@@ -536,7 +546,7 @@ def test_an_unavailable_m15_refuses_with_the_raw_error_code(launch: Launch, foun
     report = launch.refused()
     assert (report["palier"], report["reasons"]) == ("barres", ["HISTORY_UNAVAILABLE"])
     assert [entry["timeframe"] for entry in report["not_read"]] == ["M15"]
-    assert launch.module.asked_bars == [("EURUSD", M15, 1, 99_999)]  # ni relance, ni M1
+    assert launch.module.asked_bars == [("EURUSD#", M15, 1, 99_999)]  # ni relance, ni M1
     assert launch.module.calls.count("last_error") == 1
 
 
@@ -545,7 +555,7 @@ def test_an_unavailable_m1_is_left_out_and_reported(launch: Launch) -> None:
     code, report = launch.run()
     assert (code, report["result"]) == (0, "publié")
     assert [entry["timeframe"] for entry in launch.manifest()["files"]] == ["M15"]
-    assert {path.name for path in launch.folder.iterdir()} == {"manifest.json", "EURUSD_M15.csv"}
+    assert {path.name for path in launch.folder.iterdir()} == {"manifest.json", "EURUSD#_M15.csv"}
     assert report["not_read"] == [{"timeframe": "M1", "requested": 99_999, "returned": 0, "last_error_code": -2}]
 
 
@@ -554,9 +564,10 @@ def test_an_unavailable_m1_is_left_out_and_reported(launch: Launch) -> None:
     [
         (None, "SYMBOL_UNKNOWN"),
         (SimpleNamespace(name="EURUSDm", digits=5), "SYMBOL_NAME_MISMATCH"),
-        (SimpleNamespace(name="EURUSD", digits=True), "DIGITS_INVALID"),
-        (SimpleNamespace(name="EURUSD", digits=11), "DIGITS_INVALID"),
-        (SimpleNamespace(name="EURUSD", digits=None), "DIGITS_INVALID"),
+        (SimpleNamespace(name="EURUSD", digits=5), "SYMBOL_NAME_MISMATCH"),  # le nom nu n'est pas le symbole déclaré
+        (SimpleNamespace(name="EURUSD#", digits=True), "DIGITS_INVALID"),
+        (SimpleNamespace(name="EURUSD#", digits=11), "DIGITS_INVALID"),
+        (SimpleNamespace(name="EURUSD#", digits=None), "DIGITS_INVALID"),
     ],
 )
 def test_the_symbol_is_never_guessed(launch: Launch, symbol: Any, reason: str) -> None:
@@ -587,7 +598,7 @@ def test_an_unexpected_error_never_leaks_and_detaches(launch: Launch) -> None:
 
 def test_the_csv_bytes_are_exact(launch: Launch) -> None:
     launch.run()
-    assert (launch.folder / "EURUSD_M15.csv").read_bytes() == CSV_M15
+    assert (launch.folder / "EURUSD#_M15.csv").read_bytes() == CSV_M15
 
 
 def test_the_numpy_table_of_the_package_gives_the_same_bytes(launch: Launch) -> None:
@@ -603,7 +614,7 @@ def test_the_numpy_table_of_the_package_gives_the_same_bytes(launch: Launch) -> 
     ]
     launch.module.bars[M15] = np.array([tuple(row.values()) for row in rows(900)], dtype=kinds)
     assert launch.run()[0] == 0
-    assert (launch.folder / "EURUSD_M15.csv").read_bytes() == CSV_M15
+    assert (launch.folder / "EURUSD#_M15.csv").read_bytes() == CSV_M15
 
 
 def _formatted(zone: str) -> dict[str, Any]:

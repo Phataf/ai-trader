@@ -32,7 +32,7 @@ def test_the_importer_reads_the_folder_as_written(
     catalog = DatasetCatalog(tmp_path / "catalog")
     descriptor, _ = import_sample(catalog, launch.folder, clock=FixedClock(T0))
     assert descriptor.data_origin is DataOrigin.SIMULATED
-    assert (descriptor.account_ref, descriptor.price_source) == ("sim-histo-a", "sim-histo-bid")
+    assert (descriptor.account_ref, descriptor.price_source) == ("sim-histo-a", "sim-histo-a-bid")
     assert descriptor.period_start == datetime(
         2026, 12, 20, 22, 0, tzinfo=UTC
     )  # lundi 00:00 du serveur, New York + 7 h

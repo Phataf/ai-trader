@@ -19,8 +19,8 @@ pytestmark = pytest.mark.unit
 @pytest.mark.parametrize(
     ("official", "expected"),
     [
-        (True, (DataOrigin.XM_DEMO, "xm-demo-a", "xm-demo-bid")),
-        (False, (DataOrigin.SIMULATED, "sim-histo-a", "sim-histo-bid")),
+        (True, (DataOrigin.XM_DEMO, "xm-demo-a", "xm-demo-a-bid")),
+        (False, (DataOrigin.SIMULATED, "sim-histo-a", "sim-histo-a-bid")),
     ],
     ids=["official", "simulated"],
 )
