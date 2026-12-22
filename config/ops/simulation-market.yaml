@@ -6,10 +6,14 @@ shift_weeks: 156
 instruments:
   - symbol: EURUSD
     point: "0.00001"
-# Catalogue local, jamais versionné. La D1 manque encore : sans elle, une stratégie qui la lit s'arrête en erreur.
+# Catalogue local, jamais versionné. La D1 est agrégée de la M15, sur une journée de 17 h à New York : une hypothèse.
 root: data/sim
 datasets:
   M15:
     dataset_id: sim-mvp-eurusd-m15-direct
     version: 1.0.0
     content_sha256: 98998941e8d49a62f0cc1ecd33ccea4cc91414bb07325aef03039f55258b156e
+  D1:
+    dataset_id: sim-mvp-eurusd-d1-direct
+    version: 1.0.0
+    content_sha256: 0ddceaba0af6913da2957bb1dfece978d90714e05ff6178231e674a5a5848b12
