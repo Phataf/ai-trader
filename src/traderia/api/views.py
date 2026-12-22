@@ -23,6 +23,8 @@ from traderia.api.freshness import DEFAULT_SNAPSHOT_STALE_SECONDS
 from traderia.api.governance import mandates_response, risk_response
 from traderia.api.mvp_screens import exploratory_results_response, incidents_response, simulation_chain_response
 from traderia.api.observation_report import ObservationReader, observation_response
+from traderia.api.ops.health import HeartbeatSettings, derive_health
+from traderia.api.reading import Read, attempt
 from traderia.api.schemas import (
     AccountSnapshotView,
     AccountsResponse,
@@ -63,13 +65,11 @@ from traderia.api.simulation_chain import (
 )
 from traderia.api.simulation_chain import incidents_response as simulation_incidents_response
 from traderia.api.simulations import NO_DIRECTORY, SimulationsReader
-from traderia.core.contracts.enums import DataOrigin
+from traderia.api.stop_reading import control_beat
+from traderia.core.contracts.enums import DataOrigin, KillSwitchLevel
 from traderia.core.ports import Clock
 from traderia.core.provenance import EnvironmentKind
-from traderia.observability.logging import get_logger
 from traderia.storage.db.roles import ALL_SERVICE_ROLES, QUEUES, UI_SNAPSHOT_VIEW
-
-log = get_logger("traderia.api")
 
 # Services attendus : tous les comptes de service sauf l'interface elle-même.
 # Tous les comptes de service, passerelle de modèles (0008) comprise : un service absent se lit « non déployé ».
@@ -85,26 +85,6 @@ _SNAPSHOT_SOURCE: Final = f"tia.{UI_SNAPSHOT_VIEW}"
 class Freshness:
     service_stale_after_seconds: int = 120
     snapshot_stale_after_seconds: int = DEFAULT_SNAPSHOT_STALE_SECONDS  # H-UI-SNAPSHOT-STALE, réglable
-
-
-@dataclass(frozen=True, slots=True)
-class Read[T]:
-    """Résultat d'une lecture : la valeur, ou l'état qui la remplace."""
-
-    value: T | None
-    availability: Availability
-
-
-def attempt[T](section: str, work: Callable[[], T]) -> Read[T]:
-    """Exécute une lecture ; journalise un échec par sa classe et son code SQLSTATE seulement."""
-    try:
-        return Read(work(), Availability.AVAILABLE)
-    except r.NotDeployedError as exc:
-        log.info("api_read_not_deployed", section=section, sqlstate=exc.sqlstate)
-        return Read(None, Availability.NOT_DEPLOYED)
-    except r.ReadError as exc:
-        log.warning("api_read_unavailable", section=section, error=exc.kind, sqlstate=exc.sqlstate)
-        return Read(None, Availability.UNAVAILABLE)
 
 
 def _age(now: datetime, at: datetime) -> int:
@@ -136,8 +116,10 @@ class Assembler:
         *,
         observation: ObservationReader | None = None,
         simulation_reads: SimulationReads | None = None,  # ``serve-sim`` seulement : vues de la migration 0019
+        heartbeat: HeartbeatSettings | None = None,  # seuils de l'arrêt d'urgence confirmé ; défaut : valeurs livrées
     ) -> None:
         self._simulation_reads = simulation_reads
+        self._heartbeat = heartbeat or HeartbeatSettings()
         self._repo = repository
         self._clock = clock
         self._declared = declared
@@ -231,12 +213,14 @@ class Assembler:
             meta=meta,
             chains=chain_views,
             chains_availability=chains_availability,
-            kill_switch=self._kill_switch(),
+            kill_switch=self._kill_switch(now),
             queues=self._queues(now),
         )
 
-    def _kill_switch(self) -> KillSwitchView:
+    def _kill_switch(self, now: datetime) -> KillSwitchView:
+        """Règle de ``stop_reading``. Le battement se lit avant la ligne : il ne confirme jamais plus qu'elle."""
         source = Source(name="tia.kill_switch_states")
+        services = attempt("services", self._repo.services)
         result = attempt("kill_switch", self._repo.kill_switch)
         if result.availability is not Availability.AVAILABLE:
             return KillSwitchView(availability=result.availability, source=source)
@@ -246,11 +230,19 @@ class Assembler:
         level = (
             row.level if row.level.isupper() and row.level.replace("_", "").isalpha() and len(row.level) <= 40 else None
         )
+        if level is None:
+            return KillSwitchView(
+                availability=Availability.UNKNOWN, since=row.since, recorded_at=row.recorded_at, source=source
+            )
+        beat = control_beat(derive_health(services.value, now, self._heartbeat))
+        if level == KillSwitchLevel.NONE and not beat.healthy:
+            return KillSwitchView(availability=Availability.UNKNOWN, service_beat_at=beat.last_beat, source=source)
         return KillSwitchView(
-            availability=Availability.AVAILABLE if level else Availability.UNKNOWN,
+            availability=Availability.AVAILABLE if beat.healthy else Availability.STALE,
             level=level,
             since=row.since,
             recorded_at=row.recorded_at,
+            service_beat_at=beat.last_beat,
             source=source,
         )
 
@@ -292,7 +284,8 @@ class Assembler:
     def risk(self) -> RiskResponse:
         meta, _ = self._environment()
         chains = attempt("chains", self._repo.chains)
-        response = risk_response(meta, chains.value or (), chains.availability, self._kill_switch(), meta.generated_at)
+        stop = self._kill_switch(meta.generated_at)
+        response = risk_response(meta, chains.value or (), chains.availability, stop, meta.generated_at)
         if self._simulation_reads is None:
             return response
         rows = self._simulation_rows(meta)

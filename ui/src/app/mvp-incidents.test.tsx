@@ -134,6 +134,7 @@ describe("/incidents: read-only incidents", () => {
           level: null,
           since: null,
           recorded_at: null,
+          service_beat_at: null,
           source: RISK.kill_switch.source,
         },
       },

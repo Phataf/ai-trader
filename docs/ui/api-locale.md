@@ -35,6 +35,13 @@ Chaque bloc porte son état, sa source, sa provenance et l'instant de sa lecture
 | `UNAVAILABLE` | lecture impossible (base injoignable, droit refusé, délai dépassé) | « Indisponible » |
 | `NOT_DEPLOYED` | objet absent (vue non migrée, service jamais déclaré, fichier de comptes absent) | « Non déployée » |
 
+**Arrêt d'urgence.** La table ne gagne une ligne qu'à un changement de niveau : « aucun arrêt » y reste la dernière
+ligne même si le service de contrôle est mort depuis. Il n'est donc dit (`AVAILABLE`) que si le service `tia_control`
+bat et se déclare en ordre (seuils de `config/ops/heartbeat.yaml`) ; sinon `UNKNOWN`, sans niveau. Un arrêt actif
+reste montré dans tous les cas, `STALE` quand le service ne le confirme plus. `service_beat_at` porte le dernier
+battement : « Confirmé à » pour un niveau lu, « Dernier signe du service » pour un arrêt ancien. La veille des
+notifications (`traderia ops watch`) suit la même règle.
+
 Une panne ne devient **jamais** `SIMULATED`, ni zéro, ni une valeur de maquette. Une file n'est complétée à zéro que
 si la vue a bien été lue. Si l'API ne répond pas, chaque bloc affiche « API locale injoignable » et
 l'environnement est « Inconnu ». Quand aucune des quatre lectures n'aboutit, les priorités montrent un bandeau unique

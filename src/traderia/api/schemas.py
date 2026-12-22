@@ -140,6 +140,8 @@ class KillSwitchView(ApiModel):
     level: Annotated[str, Field(pattern=r"^[A-Z_]{2,40}$")] | None = None
     since: datetime | None = None
     recorded_at: datetime | None = None
+    # dernier battement du service de contrôle : confirme un niveau ``AVAILABLE``, seulement daté quand ``STALE``
+    service_beat_at: datetime | None = None
     source: Source
 
 

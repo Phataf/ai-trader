@@ -21,6 +21,7 @@ import { ApiPanel, SourceLine } from "./HealthOverview";
 import { MandateAccounts, noAccountToSay } from "./MandateAccounts";
 import s from "./screens.module.css";
 import { SimulationStopNote, stopNotRead } from "./simulationStop";
+import { StopLevel, shownLevel, stopBeatItems } from "./stopReading";
 
 type TagTone = "neutral" | "accent" | "good" | "warning" | "critical" | "muted";
 
@@ -219,8 +220,6 @@ function LimitsTable({ data }: { data: RiskResponse }) {
 export function RiskHealth() {
   const { m } = useI18n();
   const query = useApiRisk();
-  const level = (value: string | null) =>
-    value === null ? null : ((m.overview.killSwitchLevel as Record<string, string>)[value] ?? value);
   return (
     <>
       <PageHeader title={m.risk.title} />
@@ -230,7 +229,7 @@ export function RiskHealth() {
           <ApiPanel title={m.health.protections} query={query} id="gov-protections">
             {(data) => {
               const ks = data.kill_switch;
-              const shown = level(ks.level);
+              const shown = shownLevel(ks);
               const unread = stopNotRead(data.meta, ks);
               return (
                 <>
@@ -240,8 +239,8 @@ export function RiskHealth() {
                         label: m.health.killSwitch,
                         value: unread ? (
                           <strong>{m.health.simulationStop.value}</strong>
-                        ) : ks.availability === "AVAILABLE" && shown ? (
-                          <strong>{shown}</strong>
+                        ) : shown !== null ? (
+                          <StopLevel stop={ks} level={shown} />
                         ) : (
                           <AvailabilityTag availability={ks.availability} />
                         ),
@@ -250,6 +249,7 @@ export function RiskHealth() {
                         label: m.health.since,
                         value: !unread && ks.since ? <Time at={ks.since} seconds /> : "—",
                       },
+                      ...stopBeatItems(ks, m, unread),
                     ]}
                   />
                   <SimulationStopNote meta={data.meta} />

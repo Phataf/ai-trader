@@ -1,5 +1,14 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-22, « aucun arrêt d'urgence » seulement quand le service de contrôle le confirme
+
+- Une ligne « aucun arrêt » en base n'est plus lue comme telle quand le service de contrôle ne bat plus, se déclare
+  dégradé ou ne peut pas être lu : l'état est alors « Inconnue ». Un arrêt actif reste affiché, marqué « Périmée »
+  quand le service ne le confirme plus.
+- Les écrans montrent « Confirmé à » (niveau lu) ou « Dernier signe du service » (arrêt ancien). En simulation,
+  « Inactif » n'apparaît qu'avec cette heure ; sans elle, « Non lu par cet écran ».
+- La veille des notifications suit la même règle : elle n'annonce pas un réarmement qu'aucun service ne confirme.
+
 ## [Non publié] — 2026-12-22, ce que la liste des refus ne contient pas
 
 - Écran « Incidents » en simulation : une phrase dit qu'une intention non jugée par le service n'est ni listée ni

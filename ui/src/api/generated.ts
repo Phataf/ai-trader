@@ -179,6 +179,7 @@ export type Table = "audit_events" | "document_registry" | "loss_budget_journal"
 export type Chains = ChainView[];
 export type Level = string | null;
 export type RecordedAt = string | null;
+export type ServiceBeatAt = string | null;
 export type Since = string | null;
 export type Claimed = number;
 export type Dead = number;
@@ -813,6 +814,7 @@ export interface KillSwitchView {
   availability: Availability;
   level: Level;
   recorded_at: RecordedAt;
+  service_beat_at: ServiceBeatAt;
   since: Since;
   source: Source;
 }

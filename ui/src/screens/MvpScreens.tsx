@@ -54,6 +54,7 @@ import { ApiPanel } from "./HealthOverview";
 import { ServiceSessionsPanel } from "./ServiceSessionsPanel";
 import s from "./screens.module.css";
 import { SimulationStopNote, stopNotRead } from "./simulationStop";
+import { StopLevel, shownLevel, stopBeatItems } from "./stopReading";
 
 // --- provenance -----------------------------------------------------------------------------------------------
 
@@ -793,6 +794,7 @@ function KillSwitchBody({ data }: { data: RiskResponse }) {
   const t = m.mvp.incidents;
   const ks = data.kill_switch;
   const unread = stopNotRead(data.meta, ks);
+  const level = shownLevel(ks);
   return (
     <>
       <KeyValues
@@ -801,8 +803,8 @@ function KillSwitchBody({ data }: { data: RiskResponse }) {
             label: t.level,
             value: unread ? (
               <strong>{m.health.simulationStop.value}</strong>
-            ) : ks.availability === "AVAILABLE" && ks.level !== null ? (
-              ((m.overview.killSwitchLevel as Record<string, string>)[ks.level] ?? ks.level)
+            ) : level !== null ? (
+              <StopLevel stop={ks} level={level} />
             ) : (
               <span className="faint">{m.health.availability[ks.availability]}</span>
             ),
@@ -811,6 +813,7 @@ function KillSwitchBody({ data }: { data: RiskResponse }) {
             label: t.since,
             value: !unread && ks.since ? <Time at={ks.since} /> : <span className="faint">—</span>,
           },
+          ...stopBeatItems(ks, m, unread),
           { label: m.mvp.provenance, value: <Provenance value={ownProvenance(ks.source.data_origin)} /> },
         ]}
       />
