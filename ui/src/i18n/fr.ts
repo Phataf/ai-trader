@@ -1001,6 +1001,9 @@ export const fr = {
       filled: "Volume exécuté",
       slippage: "Glissement (points)",
       retcode: "Code du courtier",
+      brokerTicket: "Ticket du courtier",
+      ticketPresent: "présent",
+      ticketAbsent: "absent",
       symbol: "Symbole",
       strategy: "Stratégie",
       opened: "Ouverte",
@@ -1009,6 +1012,12 @@ export const fr = {
       exit: "Prix de sortie",
       r: "Résultat (R)",
       net: "Résultat net",
+      netScope: "commission, swap et frais compris",
+      amountMark: "SIMULÉ",
+      rulesUnread: "non lues",
+      noDecision: "aucune décision enregistrée",
+      approvedNoCommand: "approuvée, aucune commande émise",
+      noOutcome: "aucune issue écrite au journal des commandes",
       positionStatus: { OPEN: "ouverte", CLOSED: "fermée" },
     },
     exploratory: {
@@ -1087,6 +1096,13 @@ export const fr = {
       no: "non",
       noIssue: "aucune issue lue",
       noRow: "Aucune ligne lue.",
+      blocksNotPublished:
+        "non lu pour le service simulé : il n'enregistre pas les blocages durables, leur absence n'est pas établie.",
+      unrecorded: (count: number) =>
+        count === 1
+          ? "1 ordre refusé à l'émission selon le journal d'audit, sans décision de refus enregistrée."
+          : `${count} ordres refusés à l'émission selon le journal d'audit, sans décision de refus enregistrée.`,
+      unrecordedUnknown: "Refus à l'émission : journal d'audit non lu, leur nombre est inconnu.",
       blockKind: { EVIDENCE_MISSING: "preuve manquante", LOSS_LOCK: "verrou de perte" },
       engine: { RISK: "Risk Engine", COMPLIANCE: "Compliance" },
       account: "Compte",

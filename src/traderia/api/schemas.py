@@ -33,6 +33,10 @@ DecimalText = Annotated[str, Field(pattern=r"^-?[0-9]+(\.[0-9]+)?$", max_length=
 AccountRefText = Annotated[str, Field(pattern=r"^xm-demo-[a-z0-9][a-z0-9-]*$", max_length=40)]
 SIMULATED_ACCOUNT_PATTERN = r"^sim-s(0[1-9]|[1-9][0-9])$"  # compte d'une session simulée
 SimulatedAccountText = Annotated[str, Field(pattern=SIMULATED_ACCOUNT_PATTERN)]
+# Compte d'une ligne de la chaîne simulée : compte d'une session simulée, ou référence de compte de démo.
+ChainAccountText = Annotated[
+    str, Field(pattern=r"^(xm-demo-[a-z0-9][a-z0-9-]*|sim-s(0[1-9]|[1-9][0-9]))$", max_length=40)
+]
 
 
 class ApiModel(BaseModel):
@@ -684,7 +688,7 @@ class RiskStepView(ApiModel):
     decided_at: datetime
     status: Literal["APPROVED", "REDUCED", "REJECTED"]
     volume_lots: DecimalText | None
-    failed_rules: tuple[FailedRuleView, ...]
+    failed_rules: tuple[FailedRuleView, ...] | None  # ``None`` : contrôles non lus, jamais « aucune règle »
     risk_amount: DecimalText | None
     margin_required: DecimalText | None
     ledger_equity_before: DecimalText | None
@@ -695,16 +699,17 @@ class ComplianceStepView(ApiModel):
     decided_at: datetime
     status: Literal["ALLOWED", "DELAYED", "REJECTED"]
     not_before: datetime | None
-    failed_rules: tuple[FailedRuleView, ...]
+    failed_rules: tuple[FailedRuleView, ...] | None
     provenance: ProvenanceView
 
 
 class CommandStepView(ApiModel):
-    """Commande signée : « signée » et ses heures seulement ; ni signature, ni clé, ni identité, ni commentaire."""
+    """Commande émise : ses heures seulement ; ni signature, ni clé, ni identité, ni commentaire. ``signed`` vaut
+    ``None`` quand rien ne l'a lu (la vue des commandes ne lit pas la charge) : jamais supposé."""
 
     created_at: datetime
     expires_at: datetime
-    signed: bool
+    signed: bool | None
     provenance: ProvenanceView
 
 
@@ -722,15 +727,17 @@ class ExecutionStatus(StrEnum):
 
 
 class ExecutionStepView(ApiModel):
-    """Exécution : si le courtier a rendu un ticket (booléen), jamais sa valeur."""
+    """Exécution : l'issue écrite au journal des commandes. Du courtier, seulement si un ticket existe (booléen), jamais
+    sa valeur. ``status`` à ``None`` : état inconnu, et son heure avec lui. ``UNREAD`` : rien n'a lu la présence d'un
+    ticket."""
 
-    reported_at: datetime
-    status: ExecutionStatus
+    reported_at: datetime | None
+    status: ExecutionStatus | None
     broker_retcode: int | None
     fill_price: DecimalText | None
     filled_volume_lots: DecimalText | None
     slippage_points: int | None
-    broker_ticket_present: StrictBool
+    broker_ticket_present: StrictBool | Literal["UNREAD"]
     provenance: ProvenanceView
 
 
@@ -745,22 +752,25 @@ class SimulationChainView(ApiModel):
 
 
 class SimulatedPositionView(ApiModel):
+    """``None`` : non lu. Une position dont une transaction est illisible reste montrée, état et résultat inconnus."""
+
     trade_id: UUID
-    symbol: InstrumentText
-    side: Literal["BUY", "SELL"]
-    status: Literal["OPEN", "CLOSED"]
-    opened_at: datetime
+    symbol: InstrumentText | None
+    side: Literal["BUY", "SELL"] | None
+    status: Literal["OPEN", "CLOSED"] | None
+    opened_at: datetime | None
     closed_at: datetime | None
-    volume_lots: DecimalText
-    entry_price: DecimalText
+    volume_lots: DecimalText | None
+    entry_price: DecimalText | None
     exit_price: DecimalText | None
     r_multiple: RText | None
-    net_profit: DecimalText | None
+    net_profit: DecimalText | None  # commission, swap et frais compris ; position fermée seulement
     provenance: ProvenanceView
 
 
 class SimulationChainResponse(ApiModel):
-    """Chaîne d'exécution simulée. Phase 1 : ``NOT_DEPLOYED``, listes vides, aucune base, aucun fichier."""
+    """Chaîne d'exécution simulée, lue dans les vues de la simulation par ``serve-sim`` ; ailleurs ``NOT_DEPLOYED``,
+    listes vides, aucune lecture."""
 
     meta: ResponseMeta
     availability: Availability
@@ -805,7 +815,7 @@ class DurableBlockKind(StrEnum):
 class DurableBlockView(ApiModel):
     """Blocage durable : son genre seulement, jamais son motif en texte libre."""
 
-    account_ref: AccountRefText
+    account_ref: ChainAccountText
     kind: DurableBlockKind
     posed_at: datetime
     first_seq: Annotated[int, Field(ge=1)]
@@ -822,7 +832,7 @@ class RefusalView(ApiModel):
     decided_at: datetime
     engine: RefusalEngine
     intent_id: UUID
-    failed_rules: Annotated[tuple[FailedRuleView, ...], Field(min_length=1)]
+    failed_rules: Annotated[tuple[FailedRuleView, ...], Field(min_length=1)] | None  # ``None`` : non lus
     provenance: ProvenanceView
 
 
@@ -847,6 +857,8 @@ class IncidentsResponse(ApiModel):
     blocks: tuple[DurableBlockView, ...]
     refusals_availability: Availability
     refusals: tuple[RefusalView, ...]
+    # intentions refusées à l'émission selon l'audit, sans commande et absentes de ``refusals`` ; ``None`` : inconnu
+    unrecorded_refusals: Annotated[int, Field(ge=0)] | None = None
     audit_availability: Availability
     audit: tuple[AuditEntryView, ...]
 
