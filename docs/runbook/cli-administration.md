@@ -190,6 +190,9 @@ propriétaire le tape dans une console PowerShell ordinaire, non élevée, depui
 
 - **Ce qui ne change pas.** Mêmes contrôles et même rapport que pour A ; seul `account` diffère. Le script attend
   60 secondes, lit une fois, n'écrase aucun fichier et n'arrête jamais un terminal. Il prend le verrou des lectures.
+- **Contrôle à l'écran par le propriétaire, avant de lancer** : le terminal affiche le compte de démo attendu, et sa liste
+  de comptes ne contient aucun compte hors démo. Sinon, ne rien lancer. C'est la seule protection contre une erreur de
+  compte avant le rattachement : le script ne vérifie l'identité qu'une fois rattaché au terminal.
 - **Ce qui change pour B et C** :
   - le terminal du compte lu doit être le seul en marche (`TERMINAL_NOT_ALONE`) : fermer d'abord celui de A ;
   - le fichier des comptes est examiné avant le verrou : un compte absent (`ACCOUNT_B_NOT_CONFIGURED`,
