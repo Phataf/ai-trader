@@ -72,3 +72,16 @@ préenregistrés de REFERENCE § 16, et rien n'est relâché.
 - variante d'import : barres **fictives** passées par `import_mt5_csv` ; elle prouve le circuit d'import seulement.
 
 Le branchement sur l'importeur commun des historiques externes viendra quand il sera publié.
+
+## 6. Rapport exploratoire, en texte et en fichier
+
+`exploratory.explore` présente les mêmes mesures sans verdict, y compris sous la profondeur de 520 jours.
+`exploratory_file.write_exploratory_file` les écrit dans un fichier `<result_id>.json`, format `1.0.0`, que l'API de
+simulation lira pour l'écran du laboratoire.
+
+- Données `SIMULATED` seulement. Une autre provenance demandera une nouvelle version du format.
+- `admissibility` vaut toujours `NOT_ADMISSIBLE` ; aucun champ ne porte de décision.
+- Montants en chaînes décimales ; `mean_r` est nul sans aucun trade, jamais zéro.
+- Refusés, sans rien écrire : résultat interrompu, code modifié depuis son commit, période déjà vue, rapport déjà écrit,
+  dossier absent ou situé dans un dépôt.
+- Une coupure peut laisser un fichier `.part` : il n'est jamais lu ni remplacé.
