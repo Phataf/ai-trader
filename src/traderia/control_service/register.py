@@ -26,7 +26,7 @@ from traderia.control_service.gathering import need, read
 from traderia.control_service.ledger import LedgerFacts, LedgerStep, Seen, ledger_step
 from traderia.control_service.outcomes import JudgementStoppedError, NotJudgedCode, ReadPiece
 from traderia.control_service.ports import RegisterConflictError, RegisterPort
-from traderia.core.contracts import MandateLedgerState
+from traderia.core.contracts import Mandate, MandateLedgerState
 from traderia.core.ports import Clock
 from traderia.cycles.schedule import CycleCalendar
 from traderia.observability.logging import get_logger
@@ -38,6 +38,8 @@ ATTEMPTS: Final = 2  # la seconde après une relecture du registre
 type Key = tuple[str, str]  # compte, mandat
 type Refusal = Callable[[datetime], str | None]
 """Pourquoi la lecture du compte n'est pas utilisable à cet instant ; ``None`` si elle l'est."""
+type Marks = Callable[[Mandate, MandateLedgerState], object]
+"""Ce dont tout changement entre deux états s'écrit aussitôt, pour qui relit ensuite les états."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,12 +50,19 @@ class RegisterUpdate:
 
 class RegisterKeeper:
     def __init__(
-        self, *, port: RegisterPort, clock: Clock, calendar: CycleCalendar, limits: RiskAssemblyLimits
+        self,
+        *,
+        port: RegisterPort,
+        clock: Clock,
+        calendar: CycleCalendar,
+        limits: RiskAssemblyLimits,
+        marks: Marks | None = None,
     ) -> None:
         self._port = port
         self._clock = clock
         self._calendar = calendar
         self.limits = limits
+        self._marks = marks
         self._seen: dict[Key, Seen] = {}
         self._carried: set[Key] = set()  # verrous de perte que le registre porte
         self._memory = Lock()
@@ -106,12 +115,17 @@ class RegisterKeeper:
         step = ledger_step(facts, register, seen=self._known(key), now=now, calendar=self._calendar, limits=self.limits)
         state = step.reading.state
         self._remember(key, state)
-        written = _must_write(step, last, rewrite_after)
+        written = _must_write(step, last, rewrite_after) or self._marked(facts.mandate, state, last)
         if written:
             self._record(step, last)
         if state.entries_locked_by_loss_budget:
             self._carry(key)
         return RegisterUpdate(step.reading, written)
+
+    def _marked(self, mandate: Mandate, state: MandateLedgerState, last: MandateLedgerState | None) -> bool:
+        if self._marks is None or last is None:
+            return False
+        return self._marks(mandate, state) != self._marks(mandate, last)
 
     def _record(self, step: LedgerStep, last: MandateLedgerState | None) -> None:
         try:

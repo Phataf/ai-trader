@@ -145,6 +145,14 @@ class _Stop:
         return LEVEL_RANK[self.command.level]
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RecordedStop:
+    """Un arrêt du journal, levé ou non. ``lifted`` : comptes pour lesquels un document signé l'a levé."""
+
+    command: KillSwitchCommand
+    lifted: frozenset[str]
+
+
 @dataclass(frozen=True, slots=True)
 class _History:
     stops: Mapping[UUID, _Stop]
@@ -229,6 +237,13 @@ def initialise_journal(journal: Path, clock: Clock) -> None:
         return {"kind": INITIALISED, "at": clock.now().isoformat()}
 
     ChainedLog(journal, lock_timeout=JOURNAL_TIMEOUT).append(build)
+
+
+def recorded_stops(journal: Path) -> tuple[RecordedStop, ...]:
+    """Tous les arrêts du journal, levés compris, en lecture seule. Lève l'erreur du journal s'il est absent, vide ou
+    illisible. Un arrêt encore en mémoire d'un autre processus n'y est pas ; son verrou, lui, se lit par ``state``."""
+    history = _fold(ChainedLog(journal, lock_timeout=JOURNAL_TIMEOUT).read())
+    return tuple(RecordedStop(command=stop.command, lifted=frozenset(stop.lifted)) for stop in history.stops.values())
 
 
 class KillSwitch:

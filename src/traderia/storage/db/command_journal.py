@@ -281,8 +281,11 @@ class PgCommandStates:
     def entries(self, account_ref: str) -> tuple[CommandState, ...]:
         """Ordres d'entrée du compte. Une seule suite abîmée, même celle d'une sortie, rend tout le journal du compte
         incertain : ``CommandJournalIntegrityError``."""
-        states = _entire(self._own(_BY_ACCOUNT, {"account_ref": account_ref}))
-        return tuple(state for state in states if state.is_entry)
+        return tuple(state for state in self.commands(account_ref) if state.is_entry)
+
+    def commands(self, account_ref: str) -> tuple[CommandState, ...]:
+        """Toutes les commandes du compte, entrées et sorties ; même refus d'un journal abîmé."""
+        return _entire(self._own(_BY_ACCOUNT, {"account_ref": account_ref}))
 
     def states_of(
         self, command_ids: Iterable[UUID], *, connection: Connection | None = None

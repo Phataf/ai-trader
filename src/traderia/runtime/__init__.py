@@ -2,6 +2,8 @@
 
 - ``broker`` : faits du courtier (``BrokerFactsPort``) lus sur le port du connecteur (tâche 4.17a).
 
-Aucun point d'entrée, aucune connexion : la racine reçoit des ports déjà ouverts. Les autres adaptateurs arrivent dans
-des PR séparées.
+- ``simulated_service`` : service de contrôle d'une session **simulée**, assemblé sur ces adaptateurs.
+- ``entry_point`` : commande ``traderia-runtime``, qui n'ouvre que DEV-SIM et un courtier factice.
+
+Aucune connexion à un terminal : hors de la simulation, la racine reçoit des ports déjà ouverts.
 """

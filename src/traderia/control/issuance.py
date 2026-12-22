@@ -14,6 +14,12 @@ reçoit ``CommandReplayError`` et rien de lui ne reste.
 Tout refus est auditable : un événement ``ORDER`` / ``order_command.refused`` est ajouté au journal d'audit chaîné,
 hors de la transaction d'émission, avec le motif, l'intention et les décisions. Il ne crée aucune commande et ne
 touche ni ``commands``, ni ``order_commands``, ni les tables de décisions.
+
+Toute émission réussie l'est aussi : un événement ``ORDER`` / ``order_command.issued`` suit la transaction validée,
+avec les seuls identifiants (commande, décisions, compte, mode, clé), sans contenu signé ni texte libre. Si cet audit
+échoue, la commande est écrite mais n'est **jamais rendue** à l'appelant, donc jamais remise à la passerelle
+(décision du propriétaire) : ``OpeningNotAuditedError``, un journal critique, aucune nouvelle tentative. Son intention
+est consommée ; la commande expire sans partir. Une sortie, elle, n'attend jamais l'audit (``exit_issuance``).
 """
 
 from __future__ import annotations
@@ -43,6 +49,10 @@ _log = get_logger(__name__)
 
 class CommandReplayError(CommandRefusedError):
     """L'intention ou l'une de ses décisions a déjà servi à une commande : aucune seconde commande."""
+
+
+class OpeningNotAuditedError(RuntimeError):
+    """Ouverture écrite, mais dont l'audit a échoué : elle ne part pas. Ce n'est pas un refus, la commande existe."""
 
 
 class CommandIssuer:
@@ -118,7 +128,39 @@ class CommandIssuer:
             account_ref=intent.account_ref,
             key_id=command.key_id,
         )
+        self._issued(command, intent)
         return command
+
+    def _issued(self, command: OrderCommand, intent: TradeIntent) -> None:
+        """Trace l'émission dans l'audit chaîné, une seule fois ; un échec retient la commande."""
+        failure = ""
+        try:
+            self._audit.record(
+                "ORDER",
+                "order_command.issued",
+                subject_id=str(intent.intent_id),
+                payload={
+                    "command_id": str(command.command_id),
+                    "account_ref": command.account_ref,
+                    "mode": command.mode.value,
+                    "risk_decision_id": str(command.risk_decision_id),
+                    "compliance_decision_id": str(command.compliance_decision_id),
+                    "key_id": command.key_id,
+                },
+            )
+        except Exception as error:  # signalé ci-dessous, jamais silencieux
+            failure = type(error).__name__
+        if not failure:
+            return
+        _log.critical(
+            "order_command_issue_audit_failed",
+            command_id=str(command.command_id),
+            intent_id=str(intent.intent_id),
+            account_ref=intent.account_ref,
+            error_type=failure,
+        )
+        # levée hors du bloc ``except`` : la cause, dont le texte peut venir de la base, n'est pas rattachée
+        raise OpeningNotAuditedError(f"ouverture {command.command_id} : audit en échec, commande retenue")
 
     def _refused(
         self,

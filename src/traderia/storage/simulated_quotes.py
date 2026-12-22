@@ -77,6 +77,10 @@ class SimulatedQuotes:
         self._step = timedelta(seconds=TIMEFRAME_SECONDS[timeframe])
         self._start, self._end = source.period(timeframe)
 
+    def closed(self, moment: datetime) -> bool:
+        """Marché du jeu fermé à cet instant réel : fin de semaine seulement, telle que le jeu décalé la voit."""
+        return _closed(moment - self._shift)
+
     def quotes(self, symbol: str, after: datetime, until: datetime) -> tuple[Quote, ...]:
         """Cotations de ``]after, until]``, dans l'ordre, à leurs instants réels."""
         if after.utcoffset() != timedelta(0) or until.utcoffset() != timedelta(0):

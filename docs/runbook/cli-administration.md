@@ -37,6 +37,9 @@ uv run traderia doc register --type Mandate --in mandat.signed.json --registry s
 
 - Types : `Mandate`, `GlobalLossBudget`, `RearmDocument`. Un document expiré n'est pas signé ; un mandat de démo ne
   vise que des comptes `xm-demo-*`.
+- **Mandat d'une session simulée** : `sign` et `verify` avec `--simulation`, puis `register-session --in FICHIER` au
+  lieu de `register`. Il vise un seul compte `sim-sNN`, porte son nom et fixe un budget total de perte. Il ne
+  s'enregistre que dans DEV-SIM (`service-simule.md`).
 - `register` tient le registre anti-rejeu. Il refuse, y compris après un redémarrage :
   - une version déjà vue, plus ancienne ou qui saute une version ;
   - une enveloppe rejouée ;

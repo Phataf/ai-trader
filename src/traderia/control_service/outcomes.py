@@ -41,6 +41,7 @@ class NotJudgedCode(StrEnum):
         "LOSS_LOCK_UNWRITTEN"  # budget de perte atteint, pas encore inscrit ; cause : ce qui l'empêche
     )
     RISK_INPUT_UNKNOWN = "RISK_INPUT_UNKNOWN"  # cause : ``RiskInputCode``
+    ORDER_TYPE_NOT_SIMULATED = "ORDER_TYPE_NOT_SIMULATED"  # service simulé : ouvertures au marché seulement
     SERVICE_ERROR = "SERVICE_ERROR"  # exception imprévue, journalisée
 
 

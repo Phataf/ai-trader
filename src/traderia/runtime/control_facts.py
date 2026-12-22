@@ -28,10 +28,9 @@ propriétaires des commandes. ``mandate_expired`` vient de la règle ; sans mand
 s'arrête avant de le lire (``MANDATE_MISSING``).
 
 L'intégrité, le calendrier et les mesures viennent de producteurs facultatifs, remis par la racine. Aujourd'hui, seuls
-ceux d'une base ``SIMULATION`` existent (``simulated_facts``) ; sans producteur, le fait vaut ``None``. Les entrées sans
-issue attendent le journal durable des commandes (PR-B), les sorties dues le journal des sorties (PR-A2) : elles
-valent ``None`` jusque-là. Chacun de ces ``None`` refuse toute entrée dans ``control`` ; les sorties ne lisent pas
-ce port.
+ceux d'une base ``SIMULATION`` existent (``simulated_facts``) ; sans producteur, le fait vaut ``None``. De même pour les
+entrées sans issue (journal durable des commandes, ``JournalEntriesReader``) et les sorties dues (carnet des sorties,
+``ExitRecovery``). Chacun de ces ``None`` refuse toute entrée dans ``control`` ; les sorties ne lisent pas ce port.
 """
 
 from __future__ import annotations
@@ -99,6 +98,14 @@ class MeasuresSource(Protocol):
     def measures(self, account_ref: str, symbols: frozenset[str]) -> Mapping[str, SymbolMeasures] | None: ...
 
 
+class UnsettledSource(Protocol):
+    def unsettled_entries(self, account_ref: str, *, as_of: datetime) -> UnsettledEntries | None: ...
+
+
+class ExitsDueSource(Protocol):
+    def exits_due(self, account_ref: str, *, as_of: datetime) -> ExitsDue | None: ...
+
+
 def _read[T](fact: str, reading: Callable[[], T]) -> T | None:
     try:
         return reading()
@@ -128,7 +135,11 @@ class ControlFactsReader:
         integrity: IntegritySource | None = None,
         calendar: CalendarSource | None = None,
         measures: MeasuresSource | None = None,
+        unsettled: UnsettledSource | None = None,
+        exits: ExitsDueSource | None = None,
     ) -> None:
+        self._unsettled = unsettled
+        self._exits = exits
         self._mandates = mandates
         self._owners = owners
         self._kill_switch = kill_switch
@@ -180,14 +191,12 @@ class ControlFactsReader:
         )
 
     def unsettled_entries(self, account_ref: str, *, as_of: datetime) -> UnsettledEntries | None:
-        """Aucun adaptateur avant le journal durable des commandes (PR-B) : ``None``, qui refuse toute entrée
-        (``READ_FAILED``), jamais « aucune entrée »."""
-        return None
+        """Sans source : ``None``, qui refuse toute entrée (``READ_FAILED``), jamais « aucune entrée »."""
+        return None if self._unsettled is None else self._unsettled.unsettled_entries(account_ref, as_of=as_of)
 
     def exits_due(self, account_ref: str, *, as_of: datetime) -> ExitsDue | None:
-        """Aucun adaptateur avant le journal des sorties (PR-A2) : ``None``, qui refuse toute entrée (``READ_FAILED``),
-        jamais « aucune sortie »."""
-        return None
+        """Sans source : ``None``, qui refuse toute entrée (``READ_FAILED``), jamais « aucune sortie »."""
+        return None if self._exits is None else self._exits.exits_due(account_ref, as_of=as_of)
 
 
 class RegisterFactsReader:
