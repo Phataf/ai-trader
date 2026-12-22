@@ -1,0 +1,22 @@
+# Nom MT5 exact d'un instrument, compte de démo par compte de démo. Sans secret, versionné.
+#
+# Rien n'est deviné ni rapproché : un compte ou un instrument absent d'ici n'a pas de nom, et la lecture est refusée.
+# Le terminal doit rendre exactement ce nom, sinon la lecture est refusée aussi. Ces noms sont des constats à l'œil du
+# propriétaire ; la première lecture de chaque compte les confirmera, ou les refusera.
+version: 1
+accounts:
+  xm-demo-a:
+    "fx:EUR/USD":
+      symbol: "EURUSD#"
+      observed_on: "2026-12-21"
+      evidence: "constat visuel du propriétaire (« Spécification », Trade « Accès complet ») ; lecture à venir"
+  xm-demo-b:
+    "fx:EUR/USD":
+      symbol: "EURUSD#"
+      observed_on: "2026-12-22"
+      evidence: "constat visuel du propriétaire ; confirmation à la première lecture du compte"
+  xm-demo-c:
+    "fx:EUR/USD":
+      symbol: "EURUSD#"
+      observed_on: "2026-12-22"
+      evidence: "constat visuel du propriétaire ; confirmation à la première lecture du compte"

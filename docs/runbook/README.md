@@ -34,7 +34,12 @@ Déjà disponibles :
   idempotente, refus à la relecture, verrou par compte, délais qui bornent une attente), jalon 1.7.3, lots S4 et S5 ;
   migration 0017 testée sur les bases jetables de la CI seulement.
 - `journal-des-commandes.md` : journal durable des commandes (états, écriture sous le bail et retentée sans jamais
-  renvoyer d'ordre, refus de la base, balayage des échéances, alertes), jalon 1.7.3 ; migration 0018 testée sur les
-  bases jetables de la CI seulement.
+  renvoyer d'ordre, refus de la base, balayage des échéances, ce que la passerelle laisse partir, alertes), jalon 1.7.3 ;
+  migration 0018 testée sur les bases jetables de la CI seulement.
+- `faits-simules.md` : intégrité, calendrier et coûts du service de contrôle en simulation (ce qui est vérifié et ce qui
+  ne l'est pas, déclaration du calendrier d'une session, commission commune au courtier factice et au contrôle).
+- `boucle-simulee.md` : ordre d'un passage de la boucle du service de contrôle en simulation, alertes et limites.
 - `producteur-simulation.md` : producteur de stratégie en simulation (`traderia-strategy-sim`) : prérequis, contrôles
   avant la première passe, écriture, arrêt et reprise, refus au démarrage ; ne démarre pas tant que la série D1 manque.
+- `demarrage-arret-reprise.md` : ordre de démarrage, d'arrêt et de reprise de la première plateforme (observation de A
+  ou simulation, jamais les deux), garde du compte affiché avant chaque séance ; partie générale, pas encore éprouvée.

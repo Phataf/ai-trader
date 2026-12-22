@@ -66,6 +66,7 @@ uv run traderia api serve
   acceptées : `0.0.0.0`, `::`, une adresse du réseau et tout nom d'hôte, `localhost` compris, sont refusés **sans
   exception**. Aucune option n'ouvre l'API au réseau avant l'authentification du jalon 4.7 (décision de la
   coordination du 2026-12-08).
+- Le port `8766` est refusé : il est réservé à l'API de simulation (ci-dessous).
 - Elle vérifie le type de la base (`check_startup`) et refuse de démarrer si la provenance ne correspond pas :
   `XM_DEMO` par défaut ; avec `--simulation`, elle lit une base `SIMULATION`.
 - Elle vérifie aussi `current_user = tia_ui`, et refuse de démarrer sinon.
@@ -99,6 +100,36 @@ npx vite preview --outDir dist-operational
 Vite relaie `/api` vers `127.0.0.1:8765` en gardant l'en-tête `Host`, que l'API contrôle. Le navigateur ne voit
 qu'une seule origine. Le service worker ne met jamais `/api/` en cache, et TanStack Query ne garde les réponses
 qu'en mémoire : fermer l'onglet efface tout.
+
+## API de simulation (port 8766)
+
+Seconde API de lecture, séparée de celle du propriétaire, qui lit **DEV-SIM et rien d'autre**. Elle ne demande aucun
+mot de passe, n'ouvre pas le coffre et ne lit aucun fichier du propriétaire (comptes déclarés, rapports
+d'observation).
+
+```powershell
+uv run --no-sync traderia api serve-sim
+```
+
+- Elle écoute sur `127.0.0.1:8766` (ou `::1`) ; ni le port ni le rôle ne se choisissent.
+- La cible est écrite dans `config/ops/api-sim.yaml` et figée dans le code : `127.0.0.1:5436`, base `traderia_sim`,
+  `sslmode` `disable`, rôle `tia_ui`, type `SIMULATION`, révision du schéma égale à la tête du code. Les droits de
+  `tia_ui` sont ceux de l'API du propriétaire, plus la seule lecture de `public.alembic_version` posée sur DEV-SIM.
+  Le moindre écart, ou une lecture impossible, est un refus nommé : rien n'écoute.
+- **Jamais en même temps que la boucle d'observation sur le compte A.** La boucle s'arrête et son lanceur refuse tant
+  que ce processus tourne, avec ou sans la levée de la règle D11.
+
+L'interface la lit quand `TRADERIA_UI_API_PORT` vaut `8766` (absente ou `8765` : l'API du propriétaire ; toute autre
+valeur empêche le démarrage) :
+
+```powershell
+$env:TRADERIA_UI_API_PORT = "8766"; npx vite --mode operational
+```
+
+La variable reste dans la fenêtre PowerShell : `Remove-Item Env:TRADERIA_UI_API_PORT` avant de relire l'API du
+propriétaire. L'en-tête de l'interface nomme en permanence l'API lue, et un bandeau signale une base d'un type
+inattendu pour elle. Un build opérationnel porte le nom de son API (`api-target.txt`) : la prévisualisation refuse de
+le servir par le relais de l'autre.
 
 ## Contrôles
 

@@ -63,6 +63,7 @@ from traderia.lab.registry import (
     unsigned_sha256,
 )
 from traderia.lab.registry.reproducibility import replay_check
+from traderia.lab.registry.server_day import DEFAULT_ID, registered_server_day, required_engine_version
 from traderia.lab.registry.store import insert_row
 
 pytestmark = pytest.mark.integration
@@ -75,6 +76,15 @@ T0 = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=2)
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 SHA = "e" * 64
 SEGMENT = (datetime(2025, 6, 1, tzinfo=UTC), datetime(2025, 9, 1, tzinfo=UTC))
+
+
+def engine_metrics(spec: ExperimentSpec, status: str) -> dict[str, Any]:
+    """Version du moteur qu'un vrai backtest écrirait (``record_result`` la vérifie) : seulement pour un backtest de
+    stratégie exécuté, jamais pour un essai abandonné ni une invalidation. Un test peut la remplacer par ``metrics``."""
+    if spec.kind != "STRATEGY_BACKTEST" or status in ("ABANDONED", "INVALIDATED"):
+        return {}
+    default_day = registered_server_day(spec.cost_assumptions) == DEFAULT_ID
+    return {"engine_version": required_engine_version(spec.registered_at, default_day=default_day)}
 
 
 @pytest.fixture
@@ -193,7 +203,8 @@ class Lab:
             completed_at=T0 + timedelta(hours=2),
             reproducibility={**REPRO, "spec_sha256": spec.spec_sha256},
         )
-        item = ExperimentResult.model_validate({**data, **over})
+        metrics = {**engine_metrics(spec, over.get("status", data["status"])), **over.pop("metrics", data["metrics"])}
+        item = ExperimentResult.model_validate({**data, **over, "metrics": metrics})
         self.registry.record_result(item, run.run_id if run else None)
         return item
 

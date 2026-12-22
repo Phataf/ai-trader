@@ -21,16 +21,21 @@ from typing import Annotated, Final, Literal
 from pydantic import Field, JsonValue, model_validator
 
 from traderia.core.contracts.base import ContractModel, ShortText, Slug, UtcDatetime, Version
-from traderia.core.contracts.lab import ExperimentResult
+from traderia.core.contracts.lab import ExperimentResult, ExperimentSpec
 
 from .canonical import unsigned_sha256
 from .errors import LabRegistryError
 
 DEFAULT_ID: Final = "utc-midnight"
+DEFAULT_ENGINE_VERSION: Final = "1.0.0"
+"""Journée de 0 h à 24 h UTC, objectif exécuté au contact ; un résultat interrompu n'y écrit pas sa version."""
 SERVER_DAY_ENGINE_VERSION: Final = "1.1.0"
 """Version écrite dans tout résultat d'un autre jour que le défaut, et seulement là, avant ``1.3.0``."""
 TICK_RULES_ENGINE_VERSION: Final = "1.3.0"
 """Ordres limite et objectifs exécutés un pas de cotation au-delà de leur prix, quel que soit le jour du serveur."""
+TARGET_RULE_ADOPTED_AT: Final = datetime(2026, 12, 15, tzinfo=UTC)
+"""Adoption de la version ``1.3.0`` (coordination, 2026-12-14 ; date maintenue le 2026-12-20, antérieure à l'arrivée
+sur ``main``) : jamais avancée ni retirée une fois sur ``main``."""
 _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 _DAY: Final = timedelta(days=1)
 _TICK: Final = timedelta(microseconds=1)
@@ -206,3 +211,37 @@ def server_day_metrics(day: ServerDay, rollover_disagreements: list[str]) -> dic
             "rollover_disagreements": list[JsonValue](rollover_disagreements),
         },
     }
+
+
+def required_engine_version(registered_at: datetime, *, default_day: bool) -> str:
+    """Seule version du moteur admise pour une expérience enregistrée à ``registered_at`` ; ni l'appelant ni l'horloge
+    de l'exécution ne la choisissent."""
+    if registered_at >= TARGET_RULE_ADOPTED_AT:
+        return TICK_RULES_ENGINE_VERSION
+    return DEFAULT_ENGINE_VERSION if default_day else SERVER_DAY_ENGINE_VERSION
+
+
+def engine_version_refusals(spec: ExperimentSpec, result: ExperimentResult) -> list[str]:
+    """Raisons de refuser un résultat de backtest qui porte une autre version que celle que sa date d'enregistrement
+    impose. Une clé absente est refusée, sauf pour ``1.0.0``, qui ne l'écrivait pas dans un résultat interrompu. Un
+    essai abandonné ou une invalidation ne sortent d'aucun moteur. Une copie du code antérieure à cette règle ne
+    l'applique pas : la base n'a pas de garde.
+    """
+    if result.experiment_id != spec.experiment_id:
+        return [f"résultat {result.result_id} : autre expérience que {spec.experiment_id}"]
+    if spec.kind != "STRATEGY_BACKTEST" or result.status in ("ABANDONED", "INVALIDATED"):
+        return []
+    default_day = registered_server_day(spec.cost_assumptions) == DEFAULT_ID
+    required = required_engine_version(spec.registered_at, default_day=default_day)
+    if "engine_version" not in result.metrics:
+        if required == DEFAULT_ENGINE_VERSION:
+            return []
+        shown = "absente"
+    elif (written := result.metrics["engine_version"]) == required:
+        return []
+    else:
+        shown = repr(written)
+    return [
+        f"résultat {result.result_id} : version du moteur {shown}, alors que l'enregistrement du "
+        f"{spec.registered_at.isoformat()} impose {required}"
+    ]

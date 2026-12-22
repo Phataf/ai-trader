@@ -76,6 +76,18 @@ restent à mesurer séparément. Le code n'applique pas encore cette convention 
 | Ligne « Trade » de la spécification d'`EURUSD`, sur `xm-demo-a` | **« Désactivé »** : confirme à l'œil le `trade_mode` 0 lu par D12. Les prix arrivent. Bourse : « XCCY » | Fenêtre « Spécification » relevée par le propriétaire le 2026-12-21 ; aucun montant du compte |
 | Autres caractéristiques d'`EURUSD`, sur `xm-demo-a` | Valeurs brutes : `digits` 5, `point` 0,00001, `trade_contract_size` 100 000, `trade_tick_size` 0,00001 ; `volume_min` 0,01, `volume_max` 50, `volume_step` 0,001 (plus petit que le volume minimal, cité tel quel) ; `trade_stops_level` 0, `trade_freeze_level` 0 ; `trade_exemode` 2 (au marché), `filling_mode` 2 (IOC), `order_mode` 127, `trade_calc_mode` 0 (Forex) ; devises EUR, USD, marge en EUR ; `swap_mode` 1 (points), `swap_long` −7,69, `swap_short` 1,55, `swap_rollover3days` 3 (mercredi) | `characteristics` du rapport |
 
+## Constats du 2026-12-22 (nom négociable d'EUR/USD, à l'œil)
+
+Le propriétaire a relevé ces noms dans ses terminaux de démo, sans aucun Python. **Aucune lecture du terminal par le
+programme ne les confirme encore** : la première lecture de chaque compte le fera, ou sera refusée.
+
+| Constat | Valeur | Preuve |
+| --- | --- | --- |
+| Nom négociable d'EUR/USD, sur `xm-demo-a` | **`EURUSD#`**, ligne « Trade » : « Accès complet ». `EURUSD`, sur le même terminal, est « Désactivé » | Fenêtre « Spécification » relevée par le propriétaire le 2026-12-21 |
+| Nom négociable d'EUR/USD, sur `xm-demo-b` et `xm-demo-c` | **`EURUSD#`** | Constat visuel du propriétaire le 2026-12-22 |
+| Où ce nom est déclaré | `config/demo/symbols.yaml`, compte par compte, avec sa date et sa preuve. Le nom est comparé en entier : aucun suffixe n'est ajouté ni retiré, et un nom rendu différent est un refus | `traderia.config.symbols` |
+| Ce qui n'est pas connu d'`EURUSD#` | Swaps, volumes, distances de stops, modes de remplissage, valeur du tick : non lus. Une valeur inconnue n'est jamais zéro, et les constats de D12 sur `EURUSD` ne valent pas pour `EURUSD#`, sauf l'horloge du serveur, commune au terminal | — |
+
 ## Hypothèses nommées dans le code
 
 | Code | Hypothèse | Où | Conséquence si elle est fausse | Vérification prévue | État |
@@ -143,7 +155,7 @@ ne s'assouplit jamais pour un ancien jeu. Aucun jeu XM réel n'est importé à c
 
 | Question | Réponse | Date | Compte | Preuve |
 | --- | --- | --- | --- | --- |
-| Noms des symboles selon le type de compte (suffixes), symboles visibles et chemins | **Ouverte.** `EURUSD` existe sous ce nom exact, mais avec `trade_mode` 0 (négociation désactivée). Nom négociable, suffixes, visibilité et chemins : non relevés | 2026-12-21 | `xm-demo-a` | D12, constats du 2026-12-21 |
+| Noms des symboles selon le type de compte (suffixes), symboles visibles et chemins | **En partie.** `EURUSD` existe sous ce nom exact, mais avec `trade_mode` 0 (négociation désactivée) ; le nom négociable est `EURUSD#` sur A, B et C, constaté à l'œil et pas encore lu par le programme. Autres symboles, visibilité et chemins : non relevés | 2026-12-21 et 2026-12-22 | `xm-demo-a`, `xm-demo-b`, `xm-demo-c` | D12, constats du 2026-12-21 ; constats visuels du 2026-12-22 |
 | Volume minimal, pas, distance minimale des stops, niveau de gel par symbole | `EURUSD` seulement : minimum 0,01, pas 0,001, distance des stops 0, gel 0 | 2026-12-21 | `xm-demo-a` | D12, constats du 2026-12-21 |
 | Modes de remplissage acceptés par symbole ; code de retour d'un mode refusé | `EURUSD` seulement : `filling_mode` 2 (IOC). Code de retour d'un mode refusé : non relevé | 2026-12-21 | `xm-demo-a` | D12, constats du 2026-12-21 |
 | Longueur maximale du commentaire d'ordre conservée par le serveur | — | | | |
