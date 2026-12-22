@@ -50,8 +50,9 @@ La dernière barre lue est alors complète, et sa fraîcheur se vérifie.
 
 ## C. Le terminal A
 
-- [ ] **Avant tout le reste** : le terminal affiche le compte de démo A attendu, et la liste des comptes du Navigateur
-      ne contient que lui. Un autre compte y figure, ou un doute : **arrêt**, rien n'est lancé.
+- [ ] **Avant tout le reste** : une seule fenêtre MetaTrader est ouverte sur le poste ; « Fichier > Ouvrir le dossier des
+      données » mène à `C:\TraderIA\terminals\xm-demo-a` ; le terminal affiche le compte de démo A attendu, et la liste
+      des comptes du Navigateur ne contient que lui. Un point faux, ou un doute : **arrêt**, rien n'est lancé.
 
 Puis :
 
