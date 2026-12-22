@@ -357,6 +357,10 @@ def test_the_server_day_never_comes_from_a_strategy_or_a_variant() -> None:
         "lab/backtest/instruments.py",
         "lab/backtest/runner.py",
         "lab/backtest/walkforward.py",
+        "lab/backtest/daily_export.py",  # export d'un jeu D1 SIMULATED, journée de la liste fermée de server_days
+        "lab/data/server_days.py",
+        "lab/data/quality.py",
+        "lab/data/recheck.py",
     }
     found = set()
     for path in (p for package in ("lab", "strategies", "agent") for p in (source / package).rglob("*.py")):

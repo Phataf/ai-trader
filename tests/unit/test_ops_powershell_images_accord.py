@@ -1,6 +1,6 @@
 """Une seule liste de vérité des images PowerShell, tenue d'accord partout où une lecture reconnaît une autre lecture
-(corrections avant lancement, point b) : la boucle d'observation, le lanceur d'observation, le module de D12 et son
-enveloppe. Une image ajoutée d'un seul côté laisserait une console invisible de l'autre.
+(corrections avant lancement, point b) : la boucle d'observation, le lanceur d'observation, les modules de D12 et de
+HISTO-XM et leurs enveloppes. Une image ajoutée d'un seul côté laisserait une console invisible de l'autre.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from traderia.mt5 import d12_launch as d12
+from traderia.mt5 import histo_launch as histo
 
 pytestmark = pytest.mark.unit
 
@@ -53,6 +54,22 @@ def test_every_d12_wrapper_list_is_the_same_and_no_image_is_named_elsewhere() ->
     text = _read("d12-launch.ps1")
     lists: list[str] = re.findall(r"^\s*\$images = @\(([^)]*)\)\r?$", text, re.MULTILINE)
     assert len(lists) == 2  # Get-ObservationConflicts et Get-HistoConflicts
+    for listing in lists:
+        images = _items(listing)
+        assert len(images) == len(IMAGES) and frozenset(images) == IMAGES
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    for image in IMAGES:
+        assert code.count(f"'{image}'") == len(lists), image
+
+
+def test_the_histo_module_lists_the_three_images() -> None:
+    assert frozenset(histo.POWERSHELL_IMAGES) == IMAGES
+
+
+def test_every_histo_wrapper_list_is_the_same_and_no_image_is_named_elsewhere() -> None:
+    text = _read("histo-launch.ps1")
+    lists: list[str] = re.findall(r"^\s*\$images = @\(([^)]*)\)\r?$", text, re.MULTILINE)
+    assert len(lists) == 2  # Get-ObservationConflicts et Get-D12Conflicts
     for listing in lists:
         images = _items(listing)
         assert len(images) == len(IMAGES) and frozenset(images) == IMAGES
