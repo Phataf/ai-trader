@@ -576,6 +576,57 @@ UI_VIEW_COLUMNS: Final[Mapping[str, tuple[str, ...]]] = {
     UI_SNAPSHOT_VIEW: UI_SNAPSHOT_COLUMNS,
     UI_REGISTRY_VIEW: _UI_CHAIN_COLUMNS,
 }
+# Vues de lecture de la simulation (migration 0019) : accordées à ``tia_ui`` sur une base ``SIMULATION`` seulement.
+# Elles ne sont pas dans ``UI_VIEW_COLUMNS`` : l'API du propriétaire ne les attend pas et sa liste exacte ne change pas.
+# Seule l'API de simulation les exige. Aucune ne rend un identifiant du courtier, un numéro, un serveur ni un texte
+# libre.
+UI_SIMULATION_VIEW_COLUMNS: Final[Mapping[str, tuple[str, ...]]] = {
+    "ui_sim_intents": (
+        "intent_id",
+        "account_ref",
+        "created_at",
+        "symbol",
+        "side",
+        "order_type",
+        "strategy_id",
+        "data_origin",
+    ),
+    "ui_sim_risk_decisions": (
+        "intent_id",
+        "decided_at",
+        "status",
+        "volume_lots",
+        "failed_rules",
+        "risk_amount",
+        "margin_required",
+        "ledger_equity_before",
+        "data_origin",
+    ),
+    "ui_sim_compliance_decisions": (
+        "intent_id",
+        "decided_at",
+        "status",
+        "not_before",
+        "failed_rules",
+        "data_origin",
+    ),
+    "ui_sim_commands": ("command_id", "intent_id", "created_at", "expires_at", "data_origin"),
+    "ui_sim_executions": ("command_id", "reported_at", "status", "data_origin"),
+    "ui_sim_positions": (
+        "position_id",
+        "account_ref",
+        "symbol",
+        "side",
+        "opened_at",
+        "closed_at",
+        "volume_lots",
+        "entry_price",
+        "exit_price",
+        "net_profit",
+        "data_origin",
+    ),
+    "ui_sim_blocks": ("account_ref", "kind", "posed_at", "first_seq", "last_seq", "data_origin"),
+}
 # Montant de la forme canonique (``core.signing``) : écriture positionnelle, jamais d'exposant ; 18 chiffres au plus de
 # chaque côté. Au-delà, la vue rend NULL, affiché « Inconnue ».
 UI_AMOUNT_RE: Final = r"^-?[0-9]{1,18}(\.[0-9]{1,18})?$"

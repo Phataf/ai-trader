@@ -5,7 +5,9 @@ Lecture seule, par la bibliothèque standard et l'API Windows (``ctypes``), sans
 - les serveurs internes de MetaTrader : une tentative de connexion TCP sur l'adresse locale, ports 22345 et 22346 ;
 - les terminaux en marche : le chemin de l'image de chaque processus, ouvert pour une requête limitée seulement
   (``PROCESS_QUERY_LIMITED_INFORMATION``). Un processus qu'on ne peut pas ouvrir (système, autre compte, terminé entre
-  temps) est omis : il ne peut que faire refuser l'observation, jamais l'autoriser ;
+  temps) est omis. Si c'est le terminal observé, l'observation est refusée. Si c'en est un autre, il n'est pas vu :
+  ni ``TERMINAL_NOT_ALONE`` (B et C), ni ``TERMINAL_NOT_UNIQUE`` ne le signalent. Le propriétaire vérifie donc
+  lui-même les ``terminal64.exe`` en marche dans le Gestionnaire des tâches ;
 - l'identité de chaque terminal : son PID et l'heure de démarrage du processus, par la même requête limitée. Un terminal
   fermé puis relancé au même chemin n'a plus la même identité (P0-3, V14).
 

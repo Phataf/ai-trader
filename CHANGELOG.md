@@ -1,5 +1,35 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-22, écrans de la chaîne simulée (migration 0019)
+
+- Migration `0019` : sept vues de lecture sur les tables de la simulation, sans texte libre ni identité ; `tia_ui` les
+  lit sur une base `SIMULATION` seulement. La liste des droits de l'API du propriétaire (port 8765) est inchangée.
+- `traderia api serve-sim` lit la chaîne simulée : « Simulation » (intentions, décisions, commandes, issues,
+  positions), « Incidents » (refus) et « Risques » (positions ouvertes et ouvertures du jour). Une valeur non lue
+  s'affiche « non lu » ou « inconnu », jamais zéro ; les montants portent « SIMULÉ ».
+- Non lus à cette version : signature, prix et volume d'exécution, code du courtier, glissement, ticket, résultat en R
+  et blocages durables du service simulé.
+- `traderia api serve --simulation` refuse une base à la tête `0019` : utiliser `serve-sim`.
+- API : nouveau champ `unrecorded_refusals` ; plusieurs champs de la chaîne simulée deviennent nullables.
+
+## [Non publié] — 2026-12-22, décisions d'une intention refusée enregistrées
+
+- Quand l'assemblage refuse une intention, l'émetteur enregistre aussi ses deux décisions (risque et conformité),
+  ensemble et sans commande. Jusqu'ici le refus n'était que dans le journal d'audit : la règle qui avait refusé ne se
+  relisait pas en base.
+- C'est au mieux, comme l'audit : un échec est journalisé (`order_command_refused_decisions_not_stored`) et le refus
+  reste un refus. Rien n'est enregistré sous une intention absente, modifiée ou déjà commandée.
+- Une décision sans commande ne consomme rien et ne compte ni au registre ni dans les trades du jour. Aucun contrat,
+  aucune migration, aucune limite ne change. Les refus déjà passés ne sont pas repris.
+
+## [Non publié] — 2026-12-22, vérification d'intégrité du service simulé
+
+- **Défaut corrigé** : la recherche des tables cachées au rôle de contrôle pouvait échouer selon le plan choisi par
+  PostgreSQL. La vérification n'aboutissait pas et toute entrée était refusée (`risk.integrity`). Les droits se
+  demandent maintenant par numéro de colonne ; une réponse inconnue compte comme « cachée ».
+- Le journal `runtime.integrity_unknown` donne le code de la base (`sqlstate`), jamais son texte.
+- Sessions simulées `sim-s03` et `sim-s04` déclarées. Aucune migration, aucun contrat, aucun droit.
+
 ## [Non publié] — 2026-12-22, segment final scellé fermé et durée vérifiée
 
 - Laboratoire : une confirmation sur des données de marché est refusée avant tout enregistrement, en séance comme seule.

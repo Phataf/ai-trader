@@ -18,7 +18,7 @@ et n'accorde rien ; l'API n'applique aucune migration. La révision du schéma, 
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Final
 
 from sqlalchemy import Connection, text
@@ -26,27 +26,30 @@ from sqlalchemy import Connection, text
 from traderia.storage.db import roles as r
 
 
-def expected_reads() -> frozenset[str]:
-    """Colonnes que ``tia_ui`` doit lire, et seulement elles : ``tia.<relation>.<colonne>``."""
+def expected_reads(extra: Mapping[str, tuple[str, ...]] | None = None) -> frozenset[str]:
+    """Colonnes que ``tia_ui`` doit lire, et seulement elles : ``tia.<relation>.<colonne>``. ``extra`` nomme les vues
+    qu'une API attend en plus de la liste de l'API du propriétaire (``serve-sim`` : les vues de la simulation)."""
     return frozenset(
         f"tia.{relation}.{column}"
-        for grants in (r.UI_COLUMN_GRANTS, r.UI_VIEW_COLUMNS)
+        for grants in (r.UI_COLUMN_GRANTS, r.UI_VIEW_COLUMNS, extra or {})
         for relation, columns in grants.items()
         for column in columns
     )
 
 
-def _expected_values() -> str:
-    pairs = sorted(item.rsplit(".", 1) for item in expected_reads())
+def _expected_values(extra: Mapping[str, tuple[str, ...]]) -> str:
+    pairs = sorted(item.rsplit(".", 1) for item in expected_reads(extra))
     return ", ".join(f"('{relation}', '{column}')" for relation, column in pairs)
 
 
-_VIEWS: Final = ", ".join(f"'tia.{view}'" for view in sorted(r.UI_VIEW_COLUMNS))
 # Schémas hors système : ``tia``, ``lab``, ``public`` et tout schéma ajouté plus tard.
 _USER: Final = "left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'"
 
+
 # Une seule requête, catalogue seulement. ``CASE`` n'est pas nécessaire : chaque branche filtre son type de relation.
-RIGHTS_SQL: Final = f"""WITH expected(relation, col) AS (VALUES {_expected_values()}),
+def _rights_sql(extra: Mapping[str, tuple[str, ...]]) -> str:
+    views = ", ".join(f"'tia.{view}'" for view in sorted({**r.UI_VIEW_COLUMNS, **extra}))
+    return f"""WITH expected(relation, col) AS (VALUES {_expected_values(extra)}),
 relations AS (
     SELECT c.oid, c.relkind, n.nspname || '.' || c.relname AS relation
     FROM pg_class AS c JOIN pg_namespace AS n ON n.oid = c.relnamespace
@@ -75,7 +78,7 @@ found(item) AS (
         FROM relations AS t
         CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) AS p(priv)
         WHERE t.relkind <> 'S' AND has_table_privilege(:role, t.oid, p.priv)
-            AND NOT (p.priv = 'SELECT' AND t.relation IN ({_VIEWS}))
+            AND NOT (p.priv = 'SELECT' AND t.relation IN ({views}))
     UNION ALL
     SELECT 'séquence ' || s.relation
         FROM (SELECT oid, relation FROM relations WHERE relkind = 'S' OFFSET 0) AS s
@@ -116,6 +119,13 @@ found(item) AS (
 )
 SELECT item FROM found ORDER BY item"""  # noqa: S608 - constantes du module roles, aucune donnée extérieure
 
+
+RIGHTS_SQL: Final = _rights_sql({})
+SIMULATION_RIGHTS_SQL: Final = _rights_sql(r.UI_SIMULATION_VIEW_COLUMNS)
+SIMULATION_VIEW_MESSAGE: Final = (
+    "les vues de la simulation sont ouvertes à tia_ui sur cette base : la lire par « traderia api serve-sim », "
+    "« api serve » ne les attend pas"
+)
 SHOWN_DEVIATIONS: Final = 5
 
 
@@ -124,16 +134,34 @@ def rights_deviations(connection: Connection, role: str = r.UI_ROLE) -> list[str
     return [str(item) for item in connection.execute(text(RIGHTS_SQL), {"role": role}).scalars()]
 
 
+def simulation_rights_deviations(connection: Connection, role: str = r.UI_ROLE) -> list[str]:
+    """Les mêmes, pour l'API de simulation : la liste exacte plus les vues de la simulation, dans les deux sens."""
+    return [str(item) for item in connection.execute(text(SIMULATION_RIGHTS_SQL), {"role": role}).scalars()]
+
+
 def rights_refusal(deviations: Sequence[str], role: str = r.UI_ROLE) -> str:
     """Message de refus : noms d'objets, de colonnes et de droits seulement, coupé au-delà de ``SHOWN_DEVIATIONS``."""
     shown = ", ".join(deviations[:SHOWN_DEVIATIONS])
     rest = len(deviations) - SHOWN_DEVIATIONS
     more = f", et {rest} autre{'s' if rest > 1 else ''}" if rest > 0 else ""
     count = f"{len(deviations)} écart{'s' if len(deviations) > 1 else ''}"
+    unexpected_views = any(
+        item.startswith(f"lecture en trop tia.{view}.") for item in deviations for view in r.UI_SIMULATION_VIEW_COLUMNS
+    )
+    cause = SIMULATION_VIEW_MESSAGE if unexpected_views else "schéma antérieur à la 0012 ou droits modifiés"
     return (
-        f"droits de {role} différents de la liste exacte ({count} : {shown}{more}) : schéma antérieur à la 0012 ou "
-        "droits modifiés ; l'API n'applique aucune migration"
+        f"droits de {role} différents de la liste exacte ({count} : {shown}{more}) : {cause} ; "
+        "l'API n'applique aucune migration"
     )
 
 
-__all__ = ["RIGHTS_SQL", "SHOWN_DEVIATIONS", "expected_reads", "rights_deviations", "rights_refusal"]
+__all__ = [
+    "RIGHTS_SQL",
+    "SHOWN_DEVIATIONS",
+    "SIMULATION_RIGHTS_SQL",
+    "SIMULATION_VIEW_MESSAGE",
+    "expected_reads",
+    "rights_deviations",
+    "rights_refusal",
+    "simulation_rights_deviations",
+]

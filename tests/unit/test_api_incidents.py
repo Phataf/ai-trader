@@ -30,6 +30,7 @@ BODY_FIELDS = {
     "blocks",
     "refusals_availability",
     "refusals",
+    "unrecorded_refusals",
     "audit_availability",
     "audit",
 }
