@@ -1,12 +1,44 @@
 """Contrôles d'un jeu HISTO-XM avant son import (conception v1.2) : fonctions pures, sur le manifeste du collecteur et
-les heures du serveur telles que le CSV les porte. Elles ne lisent aucun fichier et ne connaissent aucune provenance."""
+les heures du serveur telles que le CSV les porte. Elles ne lisent aucun fichier et ne connaissent aucune provenance.
+
+Ces contrôles disent l'état du jour de la lecture, jamais celui des barres passées : l'ouverture des semaines (C6) et la
+règle H1 (``h1.py``) s'en chargent. Aucun paramètre ne contourne un contrôle.
+
+| N° | Contrôle |
+| --- | --- |
+| C1 | la source de prix est ``<compte>-bid`` |
+| C2 | ``first_bar`` et ``last_bar`` sont ceux du CSV ; chaque fenêtre d'appel dure de 0 à 120 s |
+| C3 | l'appel tombe en séance normale du serveur |
+| C4 | la dernière barre M15 est fermée à la fin de l'appel |
+| C5 | la dernière barre M15 est récente au début de l'appel |
+| C6 | au plus 10 % des semaines complètes n'ouvrent pas le lundi à 00:00 (H-IMPORT-05) |
+| C7 | l'heure de cotation n'est pas postérieure à l'appel |
+"""
 
 from __future__ import annotations
 
+from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Final
 
+from ..catalog import LabDataError
 from ..mt5_csv import TimeBasis
+from .h1 import FRIDAY_CLOSE, expected_offset_seconds
+
+TOLERANCE: Final = timedelta(seconds=60)
+_TOLERANCE_MS: Final = 60_000
+_LONGEST_WINDOW_MS: Final = 120_000
+_BAR: Final = timedelta(minutes=15)  # M15
+_STALEST: Final = 2 * _BAR  # C5 : la dernière barre ouverte au plus 30 min avant l'appel
+_SESSION_START: Final = time(0, 30)
+_SESSION_END: Final = time(23, 45)
+_FRIDAY_END: Final = time(20, 0)
+_CLOSED_DAYS: Final = frozenset({(12, 24), (12, 25), (12, 31), (1, 1)})
+_HOLIDAYS: Final = frozenset({(12, 25), (1, 1)})  # semaines hors C6, comme pour H1
+_MAX_LATE_TENTHS: Final = 1  # C6 : une semaine sur dix au plus
+_WEEKDAYS: Final = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 
 
 @dataclass(frozen=True)
@@ -20,6 +52,128 @@ class BarsFile:
     times: Sequence[str]
 
 
+def _refuse(code: str, reason: str) -> LabDataError:
+    return LabDataError(f"contrôle d'import {code} : {reason}")
+
+
+def _integer(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _window(value: object, where: str) -> tuple[int, int, bool]:
+    """Bornes d'un appel en millisecondes UTC, dans l'ordre ; dit si elles étaient inversées (horloge du poste)."""
+    bounds = [_integer(item) for item in value] if isinstance(value, (list, tuple)) else []
+    if len(bounds) != 2 or bounds[0] is None or bounds[1] is None:
+        raise _refuse("C2", f"{where} : deux instants entiers attendus")
+    start, end = bounds[0], bounds[1]
+    if start - end > _TOLERANCE_MS:
+        raise _refuse("C2", f"{where} : fenêtre inversée de plus de 60 s")
+    if end - start > _LONGEST_WINDOW_MS:
+        raise _refuse("C2", f"{where} : fenêtre de plus de 120 s")
+    return min(start, end), max(start, end), end < start
+
+
+def _server(milliseconds: int, time_basis: TimeBasis) -> datetime:
+    """Instant UTC du poste, lu à l'heure du serveur que donne la base déclarée à cette date."""
+    moment = datetime.fromtimestamp(milliseconds / 1000, UTC)
+    return moment.replace(tzinfo=None) + timedelta(seconds=expected_offset_seconds(time_basis, moment))
+
+
+def _times(file: BarsFile) -> list[datetime]:
+    try:
+        return [datetime.fromisoformat(text) for text in file.times]
+    except ValueError as error:
+        raise _refuse("C2", f"{file.timeframe} : heure illisible dans le CSV") from error
+
+
+def _check_bounds(file: BarsFile) -> None:
+    if not file.times or (file.first_bar, file.last_bar) != (file.times[0], file.times[-1]):
+        raise _refuse("C2", f"{file.timeframe} : first_bar ou last_bar différent du CSV")
+
+
+def in_normal_session(moment: datetime) -> bool:
+    """Lundi à jeudi de 00:30 à 23:45, vendredi de 00:30 à 20:00, heure du serveur, hors 24, 25, 31/12 et 1/1."""
+    if moment.weekday() > 4 or (moment.month, moment.day) in _CLOSED_DAYS:
+        return False
+    end = _FRIDAY_END if moment.weekday() == 4 else _SESSION_END
+    return _SESSION_START <= moment.time() <= end
+
+
+def _check_freshness(last_open: datetime, start: datetime, end: datetime) -> None:
+    if not in_normal_session(start):
+        raise _refuse("C3", f"appel à {start:%Y-%m-%d %H:%M} (serveur) hors séance : fraîcheur non vérifiable")
+    if last_open + _BAR > end + TOLERANCE:
+        raise _refuse("C4", f"dernière barre M15 de {last_open:%H:%M} non fermée à la fin de l'appel")
+    if last_open < start - _STALEST - TOLERANCE:
+        raise _refuse("C5", f"dernière barre M15 du {last_open:%Y-%m-%d %H:%M}, trop ancienne à la date de l'appel")
+
+
+def _complete_weeks(times: Sequence[datetime]) -> list[tuple[date, datetime | None]]:
+    """Semaines complètes du jeu au sens de la preuve 1 (semaines d'écart comprises), hors fêtes : dimanche et première
+    barre."""
+    by_week: dict[date, list[datetime]] = defaultdict(list)
+    for moment in sorted(times):
+        by_week[moment.date() - timedelta(days=(moment.weekday() + 1) % 7)].append(moment)
+    first_bar, last_bar = min(times), max(times)
+    weeks: list[tuple[date, datetime | None]] = []
+    sunday = min(by_week)
+    while sunday <= max(by_week):
+        complete = first_bar <= datetime.combine(sunday + timedelta(days=1), time(0)) and last_bar >= datetime.combine(
+            sunday + timedelta(days=5), FRIDAY_CLOSE
+        )
+        days = (sunday + timedelta(days=offset) for offset in range(7))
+        if complete and not any((day.month, day.day) in _HOLIDAYS for day in days):
+            bars = by_week.get(sunday)
+            weeks.append((sunday, bars[0] if bars else None))
+        sunday += timedelta(days=7)
+    return weeks
+
+
+def _opening(first: datetime | None) -> str:
+    return "aucune barre" if first is None else f"{_WEEKDAYS[first.weekday()]} {first:%H:%M}"
+
+
+def _check_weeks(times: Sequence[datetime]) -> str:
+    """C6 : rend la note, ou refuse avec de quoi décider sans ouvrir un prix."""
+    weeks = _complete_weeks(times)
+    opened = [first is not None and first == datetime.combine(sunday + timedelta(days=1), time(0))
+              for sunday, first in weeks]  # fmt: skip
+    late = [sunday for (sunday, _), on_time in zip(weeks, opened, strict=True) if not on_time]
+    saturdays = sum(1 for moment in times if moment.weekday() == 5)
+    count = f"{len(late)} semaine(s) sur {len(weeks)} n'ouvrent pas le lundi à 00:00"
+    if 10 * len(late) > _MAX_LATE_TENTHS * len(weeks):
+        totals = Counter(sunday.year for sunday, _ in weeks)
+        by_year = ", ".join(f"{year} : {sum(1 for day in late if day.year == year)} sur {totals[year]}"
+                            for year in sorted(totals))  # fmt: skip
+        openings = Counter(_opening(first) for _, first in weeks)
+        by_opening = ", ".join(f"{opening} : {number}" for opening, number in sorted(openings.items()))
+        raise _refuse(
+            "C6",
+            f"{count} (10 % au plus) ; par année : {by_year} ; par ouverture : {by_opening} ; semaines décalées : "
+            f"{', '.join(day.isoformat() for day in late)} ; barres M15 le samedi : {saturdays}",
+        )
+    longest = run = 0
+    for on_time in opened:
+        run = 0 if on_time else run + 1
+        longest = max(longest, run)
+    return f"C6 : {count} ; plus longue suite : {longest} ; barres M15 le samedi : {saturdays}."
+
+
+def _check_quote(value: object, start: datetime, end: datetime) -> str:
+    """C7 : la cotation ne peut pas venir de l'avenir ; son ancienneté n'est jamais un refus (H-HISTO-05)."""
+    if value is None:
+        return "C7 : heure de cotation non mesurée."
+    seconds = _integer(value)
+    if seconds is None:
+        raise _refuse("C7", "heure de cotation : secondes entières du serveur ou null attendus")
+    quote = datetime.fromtimestamp(seconds, UTC).replace(tzinfo=None)  # échelle du serveur, jamais une heure UTC
+    if quote > end + TOLERANCE:
+        raise _refuse("C7", "heure de cotation postérieure à l'appel")
+    if quote >= start - TOLERANCE:
+        return "C7 : heure de cotation dans la fenêtre de l'appel (indice favorable)."
+    return "C7 : heure de cotation antérieure à l'appel (non concluant)."
+
+
 def check_import(
     *,
     account_ref: str,
@@ -29,5 +183,30 @@ def check_import(
     quote_time_server: object,
     quote_window_ms: object,
 ) -> tuple[str, ...]:
-    """Rend les phrases des notes, ou refuse l'import."""
-    return ()
+    """Rend les phrases des notes, ou refuse l'import au premier contrôle en défaut. ``files`` porte l'entrée M15, sur
+    laquelle portent C3 à C6, et celle de toute autre unité."""
+    if price_source != f"{account_ref}-bid":
+        raise _refuse("C1", f"source de prix {price_source!r}, {account_ref}-bid attendue")
+    inverted = False
+    windows: dict[str, tuple[int, int]] = {}
+    for file in files:
+        _check_bounds(file)
+        start_ms, end_ms, swapped = _window(file.window_ms, file.timeframe)
+        windows[file.timeframe] = start_ms, end_ms
+        inverted = inverted or swapped
+    quote_start_ms, quote_end_ms, swapped = _window(quote_window_ms, "cotation")
+    inverted = inverted or swapped
+
+    m15 = next((file for file in files if file.timeframe == "M15"), None)
+    if m15 is None:
+        raise _refuse("C2", "aucune entrée M15")
+    times = _times(m15)
+    start, end = (_server(bound, time_basis) for bound in windows["M15"])
+    _check_freshness(times[-1], start, end)
+    notes = ["Contrôles d'import C1 à C7 passés : appel en séance, dernière barre M15 fermée et récente."]
+    if inverted:
+        notes.append("Fenêtre d'appel inversée de 60 s au plus, remise dans l'ordre.")
+    notes.append(_check_weeks(times))
+    quote = (_server(quote_start_ms, time_basis), _server(quote_end_ms, time_basis))
+    notes.append(_check_quote(quote_time_server, *quote))
+    return tuple(notes)
