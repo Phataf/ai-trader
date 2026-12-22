@@ -20,7 +20,8 @@ les heures du serveur telles que le CSV les porte, avant toute conversion.
 23:45, heure du serveur. La semaine qui contient la dernière barre du jeu n'est complète que si cette barre tombe à
 23:45 ou après. Une erreur sur cette hypothèse retire une semaine de la preuve ; elle n'en forge jamais une.
 
-La preuve 2 (seconde mesure D12 dans une semaine d'écart) n'est pas codée : elle demandera un manifeste en version 2.
+La preuve 2 (seconde mesure D12 dans une semaine d'écart) n'est pas codée : elle demandera une nouvelle version du
+manifeste.
 """
 
 from __future__ import annotations

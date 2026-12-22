@@ -1,10 +1,60 @@
 # Prochaines étapes
 
-**Mis à jour le 2026-12-21 vers 12:35 UTC** (`main` = `b1b27ac`). À lire après `docs/PROGRESS.md`. La version du
+**Mis à jour le 2026-12-22 vers 02:34 UTC** (`main` = `336afa2`). À lire après `docs/PROGRESS.md`. La version du
 2026-12-08 (procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la
 procédure du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
 
-## Mise à jour du 2026-12-21 à 12:35 UTC (`main` = `b1b27ac`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-22 à 02:34 UTC (`main` = `336afa2`) — prime sur les sections suivantes
+
+Cible : le 26 décembre, une plateforme en observation et en simulation avec une interface exploitable ; le 28 décembre,
+une première séance continue. Dates visées, sans engagement.
+
+| Résultat | Reste à faire | Qui |
+| --- | --- | --- |
+| R1. Interface démarrable, reliée aux données disponibles | API de simulation sur le port 8766, qui ne lit que DEV-SIM ; phase 2 des écrans | chantier 4 |
+| R2. Observation périodique de A | Réouverture de A et relecture de ses protections ; H-OBS-1 ; arbre de lancement ; première séance courte, sur confirmation | le propriétaire, chantier 5, la coordination |
+| R3. Préparation de B et de C | Installation, contrôle des réglages de protection identiques à ceux de A, première lecture ; lanceur par compte | le propriétaire, chantiers 5 et 6 |
+| R4. Moteur de stratégie et de contrôle sur FakeBroker | Textes d'ADR des comptes simulés, puis composition et point d'entrée du service ; série D1 | chantiers 1 et 2 |
+| R5. Décisions, intentions, positions simulées et incidents visibles | Dépend de R4 et de l'API de simulation. L'état affiché doit égaler l'exécution effective | chantiers 4 et 1 |
+| R6. Démarrage, arrêt et reprise simples | `docs/runbook/demarrage-arret-reprise.md` : partie générale écrite, à éprouver ; partie interface et API à compléter | la coordination, chantier 4 |
+
+### Ordre des travaux
+
+1. HISTO-XM : code, relectures, suite complète, PR ; fusion au plus tard le 28/12, lecture visée le 23/12.
+2. Contrôles à l'import, obligatoires avant tout import du jeu réel.
+3. Reconnaissance d'un même instrument sous plusieurs noms, avant toute exploration sur des barres XM.
+4. Dès que chacune est prête : journée D1 ; service en simulation et son point d'entrée ; API 8766 et écrans ; lanceur
+   de B et C ; heure du serveur par compte ; protocole 2 du gardien et migration 0019.
+5. Essai intégré du producteur, du contrôle, du FakeBroker et de l'interface sur DEV-SIM, visé le 26/12.
+
+### Dépendances réelles
+
+- La validation des textes d'ADR (compte simulé, statut, mandat par session, clé éphémère) avant la **fusion** du
+  service en simulation, pas avant son développement.
+- H-OBS-1 et la réouverture de A avant la séance courte ; la compilation d'essai ne la retarde pas.
+- Une seule tête Alembic : chaque migration prend le numéro tête + 1 à son atterrissage.
+- La boucle sur A et la simulation ne tournent pas en même temps : la boucle s'arrête si un autre programme Python du
+  projet tourne.
+
+### Gestes du propriétaire
+
+1. Confirmer que tous les terminaux MT5 sont fermés, pour la compilation d'essai.
+2. Relire la première bougie M15 d'`EURUSD#` sur A.
+3. Rouvrir A selon la liste de revérification, puis faire H-OBS-1.
+4. Valider ensemble les textes d'ADR.
+5. Fusionner les PR prêtes, une à la fois, avec six contrôles verts sur le SHA final.
+6. D2 : préciser le support et le créneau.
+7. Confirmer séparément la séance courte sur A et la lecture HISTO-XM.
+
+### Points d'arrêt (22/12)
+
+- D11 et D12 ne se rejouent jamais. La boucle sur A, HISTO-XM et toute première lecture de B, de C ou de R demandent
+  chacune la confirmation du propriétaire.
+- Le compte réel du propriétaire n'est rattaché à rien. S'il apparaît dans un terminal du projet, rien n'est lancé.
+- Aucun ordre, aucun `order_check`, aucun accès au coffre, aucun lancement de MT5 par une session.
+- Aucune migration de la base du propriétaire. Aucun gardien chargé. Aucune fusion par une session.
+
+## Mise à jour du 2026-12-21 à 12:35 UTC (`main` = `b1b27ac`)
 
 Cible : le 26 décembre au plus tard, dans la mesure du réalisable. Six résultats, et ce qui manque à chacun :
 

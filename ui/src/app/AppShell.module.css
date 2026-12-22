@@ -205,6 +205,15 @@
   align-items: center;
   gap: var(--space-3);
 }
+.apiChip {
+  font-size: var(--fs-2xs);
+  color: var(--text-2);
+  text-align: right;
+}
+.apiChip[data-api="simulation"] {
+  font-weight: 600;
+  color: var(--text);
+}
 .envChip {
   display: inline-flex;
   align-items: center;

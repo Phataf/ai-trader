@@ -16,6 +16,7 @@ from traderia.core.ports import Clock
 
 from .catalog import DatasetCatalog, DatasetQualityError, IntegrityError, LabDataError
 from .quality import CHECKER_VERSION, DEFAULT_THRESHOLDS, changed_thresholds, check_bars
+from .server_days import declared_day
 
 RECOMPUTED: Final = frozenset(
     {"GAP", "MISALIGNED", "OUTLIER", "STALE", "OUT_OF_SESSION", "TIMEZONE", "SPREAD_ANOMALY", "VOLUME_ANOMALY"}
@@ -78,6 +79,7 @@ def recheck_dataset(catalog: DatasetCatalog, dataset_id: str, version: str, *, c
             timeframe=descriptor.timeframe,
             has_spread=("SPREAD_ANOMALY", "INFO", symbol) not in undated,
             has_volume=("VOLUME_ANOMALY", "INFO", symbol) not in undated,
+            server_day=declared_day(descriptor),
         )
         # Un constat sans date que le nouveau contrôle redonne est déjà repris : il n'est pas répété.
         findings += [f for f in found if f.first_at is not None or (f.check, f.severity, f.symbol) not in undated]

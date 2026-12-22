@@ -137,6 +137,7 @@ class _Exit:
     account_ref: str
     position_ticket: int
     reasons: list[ManagementReason]
+    opened_at: datetime  # première décision, telle que le journal la porte
     commands: list[IssuedExit] = field(default_factory=list)
     done_at: datetime | None = None
 
@@ -261,6 +262,12 @@ class ExitBook:
                 if e.done_at is None and (account_ref is None or e.account_ref == account_ref)
             )
 
+    def due_since(self, account_ref: str, position_ticket: int) -> datetime | None:
+        """Instant de la première décision de la sortie ouverte, tel que le journal le porte ; ``None`` : rien de dû."""
+        with self._state:
+            current = self._open.get((account_ref, position_ticket))
+        return None if current is None else current.opened_at
+
     def held(self) -> tuple[HeldExit, ...]:
         """Sorties ouvertes et terminées, pour ``exits_due``."""
         with self._state:
@@ -308,7 +315,12 @@ class ExitBook:
         key = (event.account_ref, event.position_ticket)
         current = self._open.get(key)
         if isinstance(event, ExitOpened) and current is None:
-            opened = _Exit(account_ref=event.account_ref, position_ticket=event.position_ticket, reasons=[event.reason])
+            opened = _Exit(
+                account_ref=event.account_ref,
+                position_ticket=event.position_ticket,
+                reasons=[event.reason],
+                opened_at=event.at,
+            )
             self._exits.append(opened)
             self._open[key] = opened
             return opened

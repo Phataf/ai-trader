@@ -167,3 +167,11 @@ class RegisterPort(Protocol):
         connaître le précédent pourrait cacher le verrou de perte qu'il porte. L'attente d'un verrou de la base est
         bornée et courte ; à son terme, l'écriture échoue."""
         ...
+
+
+class OpeningRegisterPort(RegisterPort, Protocol):
+    """À part de ``RegisterPort`` : seule l'ouverture regarde les registres des autres mandats."""
+
+    def mandates(self, account_ref: str) -> frozenset[str]:
+        """Mandats qui ont un registre pour ce compte, écriture ou état."""
+        ...
