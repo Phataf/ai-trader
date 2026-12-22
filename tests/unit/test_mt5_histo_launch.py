@@ -762,6 +762,11 @@ def test_the_module_is_run_by_hand_and_holds_no_secret_or_trading_name() -> None
 # --- 14 : champs de l'écart ------------------------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("seconds", ["50400", "-50400", "+7200", "0"])
+def test_an_offset_of_fourteen_hours_at_most_is_accepted(seconds: str) -> None:
+    assert histo.parse_offset(seconds, OFFSET[3], T0) == histo.Offset(int(seconds), OFFSET[3])
+
+
 @pytest.mark.parametrize(
     ("offset", "reason"),
     [
@@ -772,6 +777,9 @@ def test_the_module_is_run_by_hand_and_holds_no_secret_or_trading_name() -> None
         ((OFFSET[0], "7_200", *OFFSET[2:]), "OFFSET_INVALID"),
         ((OFFSET[0], " 7200", *OFFSET[2:]), "OFFSET_INVALID"),
         ((OFFSET[0], "", *OFFSET[2:]), "OFFSET_INVALID"),
+        ((OFFSET[0], "72000", *OFFSET[2:]), "OFFSET_INVALID"),  # un zéro de trop : la lecture serait perdue à l'import
+        ((OFFSET[0], "51300", *OFFSET[2:]), "OFFSET_INVALID"),
+        ((OFFSET[0], "-51300", *OFFSET[2:]), "OFFSET_INVALID"),
         ((*OFFSET[:3], "2026-12-21T20:01:30"), "OFFSET_MEASURED_AT_INVALID"),
         ((*OFFSET[:3], "2026-12-21T20:01:30+00:00"), "OFFSET_MEASURED_AT_INVALID"),
         ((*OFFSET[:3], "2026-12-21"), "OFFSET_MEASURED_AT_INVALID"),
