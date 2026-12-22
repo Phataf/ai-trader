@@ -89,6 +89,23 @@ uv run traderia config check
 Commandes `traderia db` (`role-secret`, `role-open`, `role-close`, `up`, `stop`, `status`, `migrate`, `backup`,
 `restore`, `verify`, `checkpoint`, `ckpt-keygen`, `import-chain`) : voir `postgresql.md`. Aucun mot de passe en argument ni dans git.
 
+## Import d'un dossier de lecture HISTO-XM
+
+`traderia lab import-histo-xm` range une unité (M15, puis M1 si présente) d'un dossier de lecture dans un catalogue de
+jeux de données. Elle lit ce dossier et le fichier de licence, jamais le terminal, le coffre-fort ni la base, et
+n'écrit que dans le catalogue, hors de tout dépôt. Toujours `--dry-run` d'abord : le même import se fait dans un
+dossier temporaire retiré à la fin, et rien n'est importé.
+
+```powershell
+uv run traderia lab import-histo-xm <dossier de la lecture> --catalog <catalogue hors dépôt> --licence <licence.yaml> --dataset-id <identifiant> --version 1.0.0 --title "<titre>" --server-ny-offset <heures> --dry-run
+```
+
+- `--server-ny-offset` : écart entre l'heure du serveur et l'heure de New York, en heures, tel que D12 l'a établi.
+  Sans lui, pas d'import : aucune conversion n'est supposée.
+- `--timeframe M1` pour la seconde unité, sous un autre `--dataset-id`.
+- **La licence est écrite par le propriétaire** (champs du contrat `DatasetLicence`, `checked_by: OWNER`). La commande
+  n'en compose aucun champ ; un fichier absent, incomplet ou d'un autre déclarant refuse.
+
 ## Modèles d'IA (jalon 3.1, ADR 0037)
 
 ```powershell
