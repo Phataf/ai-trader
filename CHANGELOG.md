@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-22, sessions du service simulé à l'écran
+
+- L'écran « Simulation » liste les sessions du service de contrôle simulé, lues dans le journal d'audit d'une base
+  `SIMULATION` : nouvelle route `GET /api/v1/service-sessions`. Aucun droit, aucune requête et aucune migration de plus.
+- Une session sans événement de fin est « sans fin écrite » ; un journal rompu, trop long, retenu ou illisible ne donne
+  aucune session.
+- La lecture des sessions est copiée dans `traderia.core.simulated_sessions`, que l'API peut importer.
+
 ## [Non publié] — 2026-12-22, écrans en simulation : environnement et séances
 
 - « Préférences » affiche l'environnement que l'API déclare, comme l'en-tête, au lieu de « Inconnu ».

@@ -420,8 +420,15 @@ Un bandeau qui signale un type de base inattendu pour l'API : tout arrêter, ne 
 
 À ce stade, la simulation montre le type de la base et les files. Les services, les journaux vérifiés et l'arrêt
 d'urgence disent « non déployé » tant que rien ne les a écrits sur DEV-SIM (constaté le 22/12). « Chaîne simulée »,
-« Résultats exploratoires » et « Incidents » disent « Lecture non déployée ». Les comptes et mandats simulés ne sont
-pas encore affichés. L'observation de A ne se lit que sur 8765. Une valeur absente n'est jamais zéro.
+« Résultats exploratoires » et « Incidents » disent « Lecture non déployée ». Les mandats simulés ne sont pas encore
+affichés, et les comptes simulés seulement par leurs sessions. L'observation de A ne se lit que sur 8765. Une valeur
+absente n'est jamais zéro.
+
+**« Sessions du service simulé »**, sur l'écran « Simulation » : une ligne par session écrite dans le journal d'audit
+(compte `sim-sNN`, début, arrêt demandé, fin, nature de la fin, limites atteintes). « sans fin écrite » : la session est
+en cours ou a été coupée, l'écran ne tranche pas. Des limites « inconnues » n'ont pas été lues ; ce n'est pas
+« aucune ». « Aucune session écrite » : le journal a été lu et n'en contient pas. « Journal illisible » : aucune session
+n'est affichée et la raison est dite ; arrêt, noter le message, ne rien modifier dans la base.
 
 Quand le service simulé tourne : après chaque fermeture de position, il peut se dire « Dégradé » pendant une dizaine
 de secondes. Ce n'est pas une panne : la sortie reste due tant que deux lectures des positions, à 10 s au moins

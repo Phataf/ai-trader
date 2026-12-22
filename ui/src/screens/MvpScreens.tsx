@@ -51,6 +51,7 @@ import {
   MOCK_RESULTS,
 } from "@/mocks/mvp";
 import { ApiPanel } from "./HealthOverview";
+import { ServiceSessionsPanel } from "./ServiceSessionsPanel";
 import s from "./screens.module.css";
 
 // --- provenance -----------------------------------------------------------------------------------------------
@@ -373,7 +374,14 @@ export function SimulationScreen() {
     <>
       <PageHeader title={t.title} />
       <p className={s.note}>{t.intro}</p>
-      {info.mock ? <MockSimulation /> : <OperationalSimulation />}
+      {info.mock ? (
+        <MockSimulation />
+      ) : (
+        <>
+          <OperationalSimulation />
+          <ServiceSessionsPanel />
+        </>
+      )}
     </>
   );
 }

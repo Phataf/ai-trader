@@ -17,6 +17,7 @@ import type {
   MandatesResponse,
   ObservationResponse,
   RiskResponse,
+  ServiceSessionsResponse,
   ServicesResponse,
   SimulationChainResponse,
   SimulationsResponse,
@@ -117,5 +118,6 @@ export const api = {
   simulationChain: (f?: typeof fetch) => getJson<SimulationChainResponse>("simulation-chain", f),
   exploratoryResults: (f?: typeof fetch) => getJson<ExploratoryResultsResponse>("exploratory-results", f),
   incidents: (f?: typeof fetch) => getJson<IncidentsResponse>("incidents", f),
+  serviceSessions: (f?: typeof fetch) => getJson<ServiceSessionsResponse>("service-sessions", f),
   accountUnits: (f?: typeof fetch) => getJson<AccountUnitsResponse>("account-units", f),
 };

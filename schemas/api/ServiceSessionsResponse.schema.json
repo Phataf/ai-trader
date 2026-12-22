@@ -1,0 +1,254 @@
+{
+  "$defs": {
+    "Availability": {
+      "description": "État d'une donnée, distinct de l'état de l'objet qu'elle décrit.",
+      "enum": [
+        "AVAILABLE",
+        "STALE",
+        "UNKNOWN",
+        "UNAVAILABLE",
+        "NOT_DEPLOYED"
+      ],
+      "title": "Availability",
+      "type": "string"
+    },
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "EndKind": {
+      "enum": [
+        "ORDINARY",
+        "ON_LIMIT",
+        "NOT_CONSTATED"
+      ],
+      "title": "EndKind",
+      "type": "string"
+    },
+    "EnvironmentKind": {
+      "description": "Type d'environnement d'une base (ADR 0034 §3), inscrit par la migration ``0003`` et jamais modifiable.",
+      "enum": [
+        "OPERATIONAL",
+        "SIMULATION"
+      ],
+      "title": "EnvironmentKind",
+      "type": "string"
+    },
+    "ResponseMeta": {
+      "additionalProperties": false,
+      "properties": {
+        "api_version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Api Version",
+          "type": "string"
+        },
+        "database": {
+          "$ref": "#/$defs/Availability"
+        },
+        "environment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnvironmentKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "read_only": {
+          "const": true,
+          "default": true,
+          "title": "Read Only",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "api_version",
+        "generated_at",
+        "database",
+        "environment",
+        "read_only"
+      ],
+      "title": "ResponseMeta",
+      "type": "object"
+    },
+    "ServiceSessionView": {
+      "additionalProperties": false,
+      "description": "Une session du service de contrôle simulé. Sans événement de fin lu, ``end_kind`` et ``ended_at`` sont nuls :\nen cours ou coupée, l'API ne tranche pas. ``limits`` nul : inconnues ; vide : aucune atteinte.",
+      "properties": {
+        "account_ref": {
+          "pattern": "^sim-s(0[1-9]|[1-9][0-9])$",
+          "title": "Account Ref",
+          "type": "string"
+        },
+        "data_origin": {
+          "const": "SIMULATED",
+          "default": "SIMULATED",
+          "title": "Data Origin",
+          "type": "string"
+        },
+        "end_kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EndKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "ended_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ended At"
+        },
+        "limits": {
+          "anyOf": [
+            {
+              "items": {
+                "pattern": "^[a-z][a-z0-9_.]{2,60}$",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Limits"
+        },
+        "started_at": {
+          "format": "date-time",
+          "title": "Started At",
+          "type": "string"
+        },
+        "stop_requested_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stop Requested At"
+        }
+      },
+      "required": [
+        "account_ref",
+        "data_origin",
+        "started_at",
+        "stop_requested_at",
+        "ended_at",
+        "end_kind",
+        "limits"
+      ],
+      "title": "ServiceSessionView",
+      "type": "object"
+    },
+    "SessionJournalProblem": {
+      "description": "Raison pour laquelle le journal des sessions du service simulé ne donne aucune session.",
+      "enum": [
+        "BROKEN",
+        "TOO_LONG",
+        "WITHHELD",
+        "UNREADABLE"
+      ],
+      "title": "SessionJournalProblem",
+      "type": "string"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "description": "Provenance d'une donnée : la table ou le fichier lu, et la provenance déclarée des lignes s'il y en a une.",
+      "properties": {
+        "data_origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DataOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name": {
+          "maxLength": 80,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "data_origin"
+      ],
+      "title": "Source",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Sessions du service simulé, lues dans le journal ``services.audit`` d'une base ``SIMULATION`` seulement.",
+  "properties": {
+    "availability": {
+      "$ref": "#/$defs/Availability"
+    },
+    "meta": {
+      "$ref": "#/$defs/ResponseMeta"
+    },
+    "problem": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SessionJournalProblem"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "sessions": {
+      "items": {
+        "$ref": "#/$defs/ServiceSessionView"
+      },
+      "title": "Sessions",
+      "type": "array"
+    },
+    "source": {
+      "$ref": "#/$defs/Source"
+    }
+  },
+  "required": [
+    "meta",
+    "availability",
+    "source",
+    "problem",
+    "sessions"
+  ],
+  "title": "ServiceSessionsResponse",
+  "type": "object"
+}

@@ -40,6 +40,7 @@ from traderia.api.schemas import (
     MandatesResponse,
     ObservationResponse,
     RiskResponse,
+    ServiceSessionsResponse,
     ServicesResponse,
     SimulationChainResponse,
     SimulationsResponse,
@@ -183,6 +184,10 @@ def create_app(
     @app.get(f"{API_PREFIX}/incidents", response_model=IncidentsResponse)
     def incidents() -> IncidentsResponse:
         return assembler.incidents()
+
+    @app.get(f"{API_PREFIX}/service-sessions", response_model=ServiceSessionsResponse)
+    def service_sessions() -> ServiceSessionsResponse:
+        return assembler.service_sessions()
 
     if ops is not None:
         health = ops
