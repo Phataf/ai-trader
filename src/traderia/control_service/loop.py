@@ -23,13 +23,19 @@ commandes échues ; 4. positions ; 5. sorties dues, puis celles que le mandat vi
   part pas et reste due. Une annulation part, car elle ne lit aucun prix.
 - **Échec connu** : l'étape rend ``False`` après son propre journal ; le passage continue et se dit dégradé.
 - **Défaut** : l'étape lève. Le compte s'arrête visiblement, sans battement, et l'alerte nomme les tickets dus et les
-  commandes sans issue, jamais un montant. Une sortie qui lève laisse partir les autres avant cet arrêt. Un arrêt
-  brutal (``KeyboardInterrupt``) n'est jamais retenu.
+  commandes sans issue, jamais un montant. Un défaut pendant l'étape des sorties est mis de côté : les autres sorties
+  partent, le mandat est lu, celles qu'il exige sont inscrites et partent aussi, puis l'arrêt a lieu sur le **premier**
+  défaut. Un arrêt brutal (``KeyboardInterrupt``) n'est jamais retenu.
 
-**Santé.** Un passage est sain si aucune étape n'a échoué, si aucune sortie n'attend et si les entrées sont ouvertes. Un
-marché fermé n'est pas un échec.
+**Santé.** Un passage est sain si aucune étape n'a échoué, si aucune sortie n'est retenue, si **plus rien n'est dû** une
+fois l'étape des sorties finie, et si les entrées sont ouvertes. Le carnet est relu pour le savoir : une fermeture qui
+attend son prochain essai, dont l'issue est inconnue, ou qui revient refusée ou annulée reste due, et le compte rendu la
+nomme (``still_due``), à part des étapes en échec. Elle ne ferme pas les entrées par cette voie : la règle « sortie
+due » (``EXIT_DUE``) les refuse déjà. Un carnet illisible n'est jamais « rien de dû » : l'étape échoue. Une fermeture
+exécutée reste due jusqu'à la preuve de l'absence de la position (``control.absence``) : les passages entre les deux
+sont dégradés, et c'est la vérité. Un marché fermé n'est pas un échec.
 
-**Limites.** À l'arrêt sur un défaut, les sorties dues ne partent pas : seuls les stops du courtier protègent encore les
+**Limites.** Après l'arrêt sur un défaut, plus aucune sortie ne part : seuls les stops du courtier protègent encore les
 positions. Une étape lente, comme l'intégrité, retarde une sortie décidée pendant qu'elle tourne jusqu'au passage
 suivant ; sa durée est au compte rendu. Entre deux intentions d'un même passage, aucune sortie n'est relue.
 """
@@ -40,6 +46,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
+from functools import partial
 from typing import Final, Protocol
 from uuid import UUID
 
@@ -127,6 +134,7 @@ class PassReport:
     health: PassHealth
     failed: tuple[Step, ...]
     held_exits: tuple[WaitingExit, ...]
+    still_due: tuple[DueExit, ...]  # dues après l'étape des sorties, hors celles retenues
     intents: int
     integrity_seconds: float | None  # ``None`` : pas de vérification à ce passage
 
@@ -204,6 +212,8 @@ class LoopSteps(Protocol):
 class _Pass:
     failed: list[Step] = field(default_factory=list)
     held: list[WaitingExit] = field(default_factory=list)
+    still_due: list[DueExit] = field(default_factory=list)
+    defects: list[Exception] = field(default_factory=list)  # étape des sorties : levés une fois l'étape finie
     intents: int = 0
     integrity_seconds: float | None = None
 
@@ -212,6 +222,7 @@ class _Pass:
             health=health,
             failed=tuple(self.failed),
             held_exits=tuple(self.held),
+            still_due=tuple(self.still_due),
             intents=self.intents,
             integrity_seconds=self.integrity_seconds,
         )
@@ -281,7 +292,7 @@ class SimulatedAccountLoop:
         if quotes.state is Quotes.CURRENT and positions and not {Step.EXITS, Step.DECISIONS} & set(current.failed):
             self._intents(current, quotes)
         self._step(current, Step.SNAPSHOT, steps.write_snapshot)
-        healthy = not current.failed and not current.held and steps.entries_open()
+        healthy = not (current.failed or current.held or current.still_due) and steps.entries_open()
         beaten = self._step(current, Step.HEARTBEAT, lambda: steps.beat(healthy=healthy))
         return PassHealth.HEALTHY if healthy and beaten else PassHealth.DEGRADED
 
@@ -318,27 +329,51 @@ class SimulatedAccountLoop:
         first = self._steps.due_exits()
         done = first is not None and self._leave(current, first, quotes, positions=positions)
         if positions:
-            self._step(current, Step.DECISIONS, self._steps.decide_exits)
-            due = self._steps.due_exits()
-            new = tuple(item for item in due or () if item not in (first or ()))
-            done = self._leave(current, new, quotes, positions=positions) and due is not None and done
+            self._apart(current, partial(self._step, current, Step.DECISIONS, self._steps.decide_exits))
+            done = self._apart(current, partial(self._new_exits, current, first or (), quotes)) and done
+        if current.defects:
+            raise current.defects[0]
         self._tell_held(current.held)
-        self._step(current, Step.EXITS, lambda: done)
+        read = self._read_still_due(current)
+        self._step(current, Step.EXITS, lambda: done and read)
+
+    def _new_exits(self, current: _Pass, known: tuple[DueExit, ...], quotes: QuoteReading) -> bool:
+        due = self._steps.due_exits()
+        new = tuple(item for item in due or () if item not in known)
+        return self._leave(current, new, quotes, positions=True) and due is not None
 
     def _leave(self, current: _Pass, due: tuple[DueExit, ...], quotes: QuoteReading, *, positions: bool) -> bool:
-        done, defect = True, None
+        done = True
         for item in due:
             why = self._hold(item, quotes, positions=positions)
             if why is not None:
                 current.held.append(WaitingExit(due=item, why=why, waited=self._clock.now() - item.due_since))
                 continue
-            try:
-                done = self._steps.act_on_exit(item) and done
-            except Exception as error:  # les autres sorties partent d'abord ; le défaut est levé ensuite
-                defect = defect or error
-        if defect is not None:
-            raise defect
+            done = self._apart(current, partial(self._steps.act_on_exit, item)) and done
         return done
+
+    def _apart(self, current: _Pass, run: Callable[[], bool]) -> bool:
+        """Met un défaut de côté : le reste de l'étape des sorties a lieu, puis le compte s'arrête sur le premier."""
+        try:
+            return run()
+        except Exception as error:  # levé à la fin de ``_exits``, jamais perdu
+            current.defects.append(error)
+            _log.error("loop.exit_defect", account_ref=self._ref, error=type(error).__name__)
+            return False
+
+    def _read_still_due(self, current: _Pass) -> bool:
+        """Ce qui reste dû une fois les sorties passées ; ``False`` si le carnet est illisible."""
+        due = self._steps.due_exits()
+        if due is None:
+            return False
+        held = {waiting.due for waiting in current.held}
+        current.still_due = [item for item in due if item not in held]
+        if current.still_due:
+            positions, orders = _tickets(tuple(current.still_due))
+            _log.warning(
+                "loop.exits_still_due", account_ref=self._ref, position_tickets=positions, order_tickets=orders
+            )
+        return True
 
     def _hold(self, due: DueExit, quotes: QuoteReading, *, positions: bool) -> HoldReason | None:
         if not self._steps.exits_open():  # une sortie précédente a pu fermer la passerelle

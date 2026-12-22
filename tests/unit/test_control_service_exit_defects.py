@@ -92,7 +92,7 @@ def test_a_defect_on_another_exit_never_hides_the_one_the_mandate_requires(
     assert market.left == [REQUIRED]
     assert report.health is PassHealth.STOPPED
     (stopped,) = [e for e in logs if e["event"] == "loop.account_stopped"]
-    assert (stopped["error"], stopped["position_tickets"]) == ("LookupError", [REQUIRED, FAULTY])
+    assert (stopped["error"], stopped["position_tickets"]) == ("LookupError", [FAULTY, REQUIRED])
     market.clock.advance(MARKET_PASS)
     with pytest.raises(LoopStoppedError):
         loop.run_once()
@@ -121,7 +121,7 @@ class OpenWeekend(Weekend):
             return
         super()._send(command)
 
-    def statuses(self) -> list[CommandStatus]:
+    def statuses(self) -> list[CommandStatus | None]:
         return [self.path.journal.status(command.command_id) for command in self.sent]
 
 

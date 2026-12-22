@@ -15,6 +15,8 @@ si l'avis n'est pas ``ISSUE``.
   n'est envoyé, la sortie reste due.
 - **Envoi** : par l'appelant (le répartiteur et sa passerelle). Une erreur de l'envoi remonte à la boucle, qui finit
   les autres sorties avant de la lever.
+- **``True`` ne dit pas que la sortie est faite** : seulement que ce pas a suivi l'avis. Une fermeture qui attend, ou
+  qui revient refusée ou annulée, reste due au carnet ; la boucle le relit et ne se dit pas saine.
 
 ``BookNoter`` donne à l'émetteur le carnet vivant : sans carnet relu, ``ExitBookError``, que l'émetteur journalise
 sans retenir la sortie.

@@ -26,10 +26,16 @@ Les sorties passent toujours avant ce qui ne sert qu'aux entrées. Les réglages
 | --- | --- | --- |
 | `loop.step_failed` | une étape a échoué ; le passage a continué et se dit dégradé | lire l'événement précédent, qui dit pourquoi |
 | `loop.exits_held` | des sorties dues n'ont pas pu partir ; elles restent dues et seront retentées | voir `why` |
+| `loop.exits_still_due` | des sorties ont été traitées à ce passage mais restent dues : essai suivant attendu, issue inconnue, envoi refusé ou annulé, ou fermeture faite dont l'absence n'est pas encore prouvée | rien pendant quelques passages après une fermeture ; si elle dure, lire `runtime.exit_advice_alert` et l'état de la dernière commande |
+| `loop.exit_defect` | un défaut pendant les sorties, mis de côté le temps que les autres partent ; `loop.account_stopped` suit | voir la ligne suivante |
 | `loop.account_stopped` | défaut : le compte est arrêté, sans battement | arrêter le service, garder le journal, prévenir la coordination |
 
 `why` vaut `GATEWAY_CLOSED` (journal des commandes à reconstruire), `NO_CURRENT_PRICE` (marché fermé, source en échec ou
 prix trop vieux) ou `POSITIONS_UNREAD`. `longest_wait_seconds` compte depuis l'instant où la sortie est devenue due.
+
+**Un passage est dégradé tant qu'une sortie reste due**, même si aucune étape n'a échoué. Après une fermeture exécutée,
+l'écran reste donc dégradé une dizaine de secondes : il faut deux lectures des positions, à 10 s au moins, pour prouver
+que la position n'existe plus. Aucune entrée ne part pendant ce temps (règle « sortie due »).
 
 ## Fermetures exigées par le mandat
 
@@ -103,8 +109,9 @@ une session, un compte.
   retient donc les suivantes jusqu'au passage d'après, et se dit dégradé.
 - **Sans prix entre vendredi 18:00 et la fermeture du marché, la position passe le week-end**, avec son seul stop.
   L'alerte la nomme à chaque passage, et elle part au premier prix. Un service arrêté vendredi soir ne ferme rien.
-- **À l'arrêt sur un défaut, les sorties dues ne partent pas.** L'alerte les nomme par ticket. Seuls les stops déjà
-  posés chez le courtier protègent encore les positions.
+- **Après l'arrêt sur un défaut, plus aucune sortie ne part.** L'alerte les nomme par ticket. Seuls les stops déjà
+  posés chez le courtier protègent encore les positions. Si le défaut vient d'une sortie, les autres partent d'abord, le
+  mandat est lu, et celles qu'il exige sont inscrites au carnet et envoyées avant l'arrêt.
 - Une vérification d'intégrité lente retarde jusqu'au passage suivant une sortie décidée pendant qu'elle tourne. Sa
   durée est au compte rendu du passage.
 - Un service arrêté n'écrit plus de battement : l'écran le montre dégradé après 30 s, puis arrêté après 60 s.
