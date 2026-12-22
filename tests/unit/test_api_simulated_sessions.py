@@ -108,8 +108,8 @@ def test_a_finished_session_shows_its_instants_its_end_and_its_limits(journal: J
     asked = journal.clock.now()
     journal.write(STOP_REQUESTED, facts(positions=[7]))
     ended = journal.clock.now()
-    touched = ["risk.loss_budget", "risk.loss_pause"]
-    journal.write(ENDED, end_facts(EndKind.ON_LIMIT, limits=["risk.loss_budget"], limits_touched=touched))
+    touched = ["risk.ledger.loss_budget", "risk.ledger.loss_pause"]
+    journal.write(ENDED, end_facts(EndKind.ON_LIMIT, limits=["risk.ledger.loss_budget"], limits_touched=touched))
     response = read_journal(journal)
     assert (response.availability, response.problem) == (Availability.AVAILABLE, None)
     assert response.source.name == "tia.audit_events"
@@ -122,8 +122,8 @@ def test_a_finished_session_shows_its_instants_its_end_and_its_limits(journal: J
         "stop_requested_at": asked,
         "ended_at": ended,
         "end_kind": EndKind.ON_LIMIT,
-        "limits": ("risk.loss_budget",),
-        "limits_touched": ("risk.loss_budget", "risk.loss_pause"),
+        "limits": ("risk.ledger.loss_budget",),
+        "limits_touched": ("risk.ledger.loss_budget", "risk.ledger.loss_pause"),
     }
 
 
@@ -162,7 +162,9 @@ def test_a_session_without_an_end_has_no_limits_touched_to_show(journal: Journal
     assert session.limits_touched is None
 
 
-@pytest.mark.parametrize(("written", "shown"), [(None, None), ([], ()), (["risk.open_risk"], ("risk.open_risk",))])
+@pytest.mark.parametrize(
+    ("written", "shown"), [(None, None), ([], ()), (["risk.ledger.open_risk"], ("risk.ledger.open_risk",))]
+)
 def test_limits_touched_are_shown_as_written_unknown_apart_from_none(
     journal: Journal, written: list[str] | None, shown: tuple[str, ...] | None
 ) -> None:
@@ -230,7 +232,7 @@ def test_a_body_that_is_not_an_audit_event_gives_no_session() -> None:
         (ENDED, end_facts(), "SYSTEM", "sim-s02"),
         (ENDED, end_facts(limits=["Texte libre : compte 1234"]), "SYSTEM", None),
         (ENDED, end_facts(limits_touched=["Texte libre : compte 1234"]), "SYSTEM", None),
-        (ENDED, end_facts(limits_touched="risk.loss_budget"), "SYSTEM", None),
+        (ENDED, end_facts(limits_touched="risk.ledger.loss_budget"), "SYSTEM", None),
         (ENDED, {key: value for key, value in end_facts().items() if key != "limits_touched"}, "SYSTEM", None),
     ],
     ids=[

@@ -42,8 +42,8 @@ const ON_LIMIT = session("sim-s01", {
   stop_requested_at: "2026-12-24T13:40:00Z",
   ended_at: "2026-12-24T13:41:00Z",
   end_kind: "ON_LIMIT",
-  limits: ["risk.loss_budget", "risk.open_risk"],
-  limits_touched: ["risk.loss_budget", "risk.open_risk", "risk.loss_pause"],
+  limits: ["risk.ledger.loss_budget", "risk.ledger.open_risk"],
+  limits_touched: ["risk.ledger.loss_budget", "risk.ledger.open_risk", "risk.ledger.loss_pause"],
 });
 const ORDINARY = session("sim-s02", {
   ended_at: "2026-12-24T13:50:00Z",
@@ -127,7 +127,7 @@ describe("/simulation: sessions of the simulated control service", () => {
     expect(instant(cell(row, "stop"))).toBe("2026-12-24T13:40:00Z");
     expect(instant(cell(row, "ended"))).toBe("2026-12-24T13:41:00Z");
     expect(cell(row, "kind").textContent).toBe("sur limite");
-    expect(cell(row, "limits").textContent).toBe("risk.loss_budget, risk.open_risk");
+    expect(cell(row, "limits").textContent).toBe("risk.ledger.loss_budget, risk.ledger.open_risk");
   });
 
   it("never shows a session without a written end as finished", async () => {
@@ -153,16 +153,20 @@ describe("/simulation: sessions of the simulated control service", () => {
     const all = rows(await panel());
     const lines = [...cell(all[0], "limits-lines").querySelectorAll("[data-line]")];
     expect(lines.map((line) => line.textContent)).toEqual([
-      "Limites touchées pendant la session : risk.loss_budget, risk.open_risk, risk.loss_pause",
-      "Limites encore actives à la fin : risk.loss_budget, risk.open_risk",
+      "Limites touchées pendant la session : risk.ledger.loss_budget, risk.ledger.open_risk, risk.ledger.loss_pause",
+      "Limites encore actives à la fin : risk.ledger.loss_budget, risk.ledger.open_risk",
     ]);
   });
 
   it("keeps a limit lifted before the end among those touched", async () => {
-    serve(response({ sessions: [session("sim-s05", { ...ORDINARY, limits_touched: ["risk.loss_pause"] })] }));
+    serve(
+      response({
+        sessions: [session("sim-s05", { ...ORDINARY, limits_touched: ["risk.ledger.loss_pause"] })],
+      }),
+    );
     const row = rows(await panel())[0];
     expect(cell(row, "kind").textContent).toBe("ordinaire");
-    expect(cell(row, "touched").textContent).toBe("risk.loss_pause");
+    expect(cell(row, "touched").textContent).toBe("risk.ledger.loss_pause");
     expect(cell(row, "limits").textContent).toBe("aucune");
   });
 
