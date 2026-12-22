@@ -33,7 +33,9 @@ _DEALS: Final = text(
 _LAST_SNAPSHOT: Final = text(
     "SELECT payload, payload_sha256 FROM tia.account_snapshots WHERE account_ref = :a ORDER BY captured_at DESC LIMIT 1"
 )
-_COMMANDED: Final = text("SELECT DISTINCT account_ref FROM tia.commands")
+_COMMANDED: Final = text(
+    "SELECT account_ref FROM tia.order_commands UNION SELECT account_ref FROM tia.management_commands"
+)
 _NUMBERED: Final = text("SELECT DISTINCT account_ref FROM tia.deals WHERE login = :login AND server = :server")
 
 
