@@ -361,10 +361,19 @@ Ordre imposé :
 5. Simulations brute, réaliste et majorées, chacune avec une stratégie neuve et la graine de l'expérience. Journal
    Parquet par scénario, cité avec son empreinte dans `artifacts`.
 6. Résultat consigné, quel qu'il soit. Une interruption donne un résultat `ABORTED` (segment scellé compté comme
-   ouvert en confirmation), puis l'erreur remonte : aucune exécution ne reste ouverte. Le résultat garde le type de
+   ouvert en confirmation), puis l'erreur remonte. Le résultat garde le type de
    l'erreur et la fonction où elle est survenue (`error_without_text`), jamais son texte : il peut citer un prix. Même
    règle pour un walk-forward. L'erreur qui remonte garde son texte : la commande qui lance un backtest sur des barres
    réelles ne doit pas l'afficher.
+
+   Un Ctrl-C ou une sortie du programme clôt aussi l'exécution en `ABORTED`, avec le type seul, puis repart tel quel ;
+   l'exposition consignée reste comptée. L'exécution reste pourtant ouverte dans trois cas :
+   - le processus est tué sans exception Python : coupure du poste, fenêtre fermée, Ctrl+Pause, `taskkill` ;
+   - la clôture échoue elle-même : registre injoignable, second Ctrl-C ;
+   - l'arrêt tombe entre l'ouverture de l'exécution et la consignation de l'exposition.
+
+   Le registre refuse alors tout nouvel essai de la même expérience tant qu'un résultat `ABORTED` ne l'a pas close.
+   `PgLabRegistry.open_runs()` liste ces exécutions ; aucune commande ne les clôt encore.
 
 Le résultat distingue la provenance des données de marché et la nature de l'exécution (ADR 0034 § 4 précisée) :
 

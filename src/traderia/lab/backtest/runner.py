@@ -493,7 +493,7 @@ def prepare_backtest(
     return PreparedRun(request=request, opened=opened, exposure=exposure, start=start, end=end)
 
 
-def abort_prepared(prepared: PreparedRun, *, recorder: ExperimentRecorder, clock: Clock, error: Exception) -> None:
+def abort_prepared(prepared: PreparedRun, *, recorder: ExperimentRecorder, clock: Clock, error: BaseException) -> None:
     """Exposition refusée : rien n'est lu, l'exécution est close par un résultat interrompu."""
     result = aborted_result(prepared.request, prepared.opened, None, clock, error)
     recorder.record_result(result, prepared.opened.run.run_id)
@@ -516,20 +516,21 @@ def run_prepared(
         outcomes, artifacts = _simulate(
             request, catalog=catalog, clock=clock, start=start, end=end, journal_root=journal_root, run_id=run.run_id
         )
-    except Exception as error:
+        result = _result(
+            request,
+            outcomes=outcomes,
+            artifacts=artifacts,
+            opened=opened,
+            holdout=holdout,
+            clock=clock,
+            start=start,
+            end=end,
+            bound=bound,
+        )
+    # Ctrl-C et sortie du programme compris : une exécution restée ouverte bloquerait tout nouvel essai.
+    except (Exception, KeyboardInterrupt, SystemExit) as error:
         recorder.record_result(aborted_result(request, opened, holdout, clock, error), run.run_id)
         raise
-    result = _result(
-        request,
-        outcomes=outcomes,
-        artifacts=artifacts,
-        opened=opened,
-        holdout=holdout,
-        clock=clock,
-        start=start,
-        end=end,
-        bound=bound,
-    )
     recorder.record_result(result, run.run_id)
     return BacktestReport(result=result, run=run, exposure=prepared.exposure, outcomes=outcomes)
 
@@ -551,7 +552,7 @@ def run_backtest_experiment(
     prepared = prepare_backtest(request, recorder=recorder, catalog=catalog, clock=clock, repository=repository)
     try:
         recorder.record_exposure(prepared.exposure)  # avant toute lecture
-    except Exception as error:
+    except (Exception, KeyboardInterrupt, SystemExit) as error:  # même raison que dans ``run_prepared``
         abort_prepared(prepared, recorder=recorder, clock=clock, error=error)
         raise
     return run_prepared(
@@ -576,10 +577,10 @@ def aborted_result(
     opened: OpenedRun,
     holdout: SealedSegment | None,
     clock: Clock,
-    error: Exception,
+    error: BaseException,
 ) -> ExperimentResult:
     """Résultat d'une exécution interrompue : conservé, jamais concluant, sans le texte de l'erreur, qui remonte ensuite
-    entière à l'appelant."""
+    entière à l'appelant. L'exposition consignée reste comptée : les données ont pu être lues."""
     spec = request.spec
     return ExperimentResult(
         result_id=uuid7(),
