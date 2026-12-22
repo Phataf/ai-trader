@@ -190,8 +190,10 @@ déjà enregistrée reste enregistrée ; le message le dit.
   signée. Si ces échecs se répètent, vérifier la base. Aucun autre programme n'a ces limites.
 - **Entrées retenues alors que l'état affiché est `running`** : deux causes que l'état affiché ne montre pas.
   `runtime.integrity_unknown` : la vérification de la base n'a pas abouti, délai compris ; aucune entrée jusqu'à la
-  suivante, 600 secondes plus tard. `order_command_issue_audit_failed` : l'entrée est signée mais n'a pas pu être
-  auditée ; elle ne part pas et expire. Les sorties partent dans les deux cas.
+  suivante, 600 secondes plus tard. Le journal donne le code de la base (`sqlstate`), jamais son texte ; un code qui
+  revient à chaque vérification est un défaut à corriger, pas une panne passagère.
+  `order_command_issue_audit_failed` : l'entrée est signée mais n'a pas pu être auditée ; elle ne part pas et expire.
+  Les sorties partent dans les deux cas.
 - **Verrou perdu** (`Fin à constater`) : un autre processus a pris la base, ou la lecture du verrou a échoué, délai
   compris (`simulation_lock.unreadable`). Dans le doute, le service n'écrit plus rien, pas même son état « arrêté ».
 
