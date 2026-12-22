@@ -60,7 +60,7 @@ def write_histo(
     entry = file_entry(directory, "M15", data, raw)
     entry.update(changes.pop("entry", {}))
     manifest: dict[str, Any] = {
-        "manifest_version": "1",
+        "manifest_version": "2",
         "module": "traderia.mt5.histo_launch",
         "module_version": "1.0.0",
         "data_origin": "SIMULATED",
@@ -72,6 +72,8 @@ def write_histo(
         "forming_bar_excluded": True,
         "server_utc_offset_seconds": 7200,
         "server_offset_measured_at": "2026-12-21T10:00:00Z",
+        "quote_time_server": 1_797_854_400,  # 2026-12-21 12:00:00, heure du serveur
+        "quote_window_ms": [1_797_847_200_000, 1_797_847_200_250],  # 10:00:00 UTC
         "files": [entry, *others],
     }
     manifest.update(changes)
@@ -103,7 +105,7 @@ def run_import(tmp_path: Path, directory: Path) -> Any:
     )
 
 
-@pytest.mark.parametrize("version", ["2", "1.0", 1, None])
+@pytest.mark.parametrize("version", ["1", "3", "1.0", "2.0", 1, 2, None])
 def test_an_unknown_manifest_version_is_refused(tmp_path: Path, version: object) -> None:
     directory = write_histo(tmp_path / "histo", lines(8), manifest_version=version)
     with pytest.raises(LabDataError, match="manifest_version"):
