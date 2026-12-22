@@ -9,10 +9,12 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Final
 
 import pytest
+import structlog
 
 from tests.fake_broker_support import LOGIN, START
 from tests.read_lock_support import (
@@ -48,6 +50,15 @@ REPORT_A: Final = (
     '  "symbols": "non lus : leur relev\\u00e9 demande un second feu vert",\n'
     '  "attached": true,\n  "account_checked": true,\n  "balance_read": true\n}\n'
 )
+
+
+def refusal_of_a(origin: str, reason: str, code: str = "") -> str:
+    """Le rapport de refus de A, à l'octet près, avant tout rattachement."""
+    return (
+        f'{{\n  "result": "refus",\n  "data_origin": {origin},\n  "palier": null,\n'
+        f'  "reasons": [\n    "{reason}"\n  ],\n{code}'
+        '  "attached": false,\n  "account_checked": false,\n  "balance_read": false\n}\n'
+    )
 
 
 def folder(ref: str) -> str:
@@ -121,7 +132,7 @@ def test_b_and_c_are_read_under_their_own_label(launch: AccountLaunch, ref: str,
     launch.open(ref)
     code, report = launch.read(ref)
     assert (code, report["result"], report["account"]) == (0, "observé", label)
-    assert report == json.loads(REPORT_A) | {"account": label}
+    assert report == json.loads(REPORT_A) | {"account": label, "mt5_called": True}
     assert launch.bench.module.initialize_args == [{"path": exe(ref), "timeout": 60_000, "portable": True}]
 
 
@@ -163,6 +174,121 @@ def test_the_observation_refuses_another_account_than_the_one_asked() -> None:
 def test_an_account_missing_from_the_file_is_named(launch: AccountLaunch, ref: str, reason: str) -> None:
     code, report = launch.read(ref)
     assert (code, report["reasons"], report["data_origin"], launch.loaded) == (1, [reason], None, 0)
+
+
+# --- mt5_called : B et C seulement ------------------------------------------------------------------------------------
+
+
+def lock_held(launch: AccountLaunch) -> None:
+    launch.lock.outcome = read_lock.WAIT_TIMEOUT
+
+
+def initialize_fails(launch: AccountLaunch) -> None:
+    launch.bench.module.refuse_initialize(-10005)
+    launch.bench.module._set_error(-10005)
+
+
+def initialize_raises(launch: AccountLaunch) -> None:
+    launch.bench.module.raising = "initialize"
+
+
+def another_account(launch: AccountLaunch) -> None:
+    launch.write(config("xm-demo-b", login=LOGIN + 1), config("xm-demo-c", login=LOGIN + 1, server="Autre"))
+
+
+def algo_trading_on(launch: AccountLaunch) -> None:
+    launch.bench.module.terminal["tradeapi_disabled"] = False
+
+
+def terminal_opened_meanwhile(launch: AccountLaunch) -> None:
+    def opened() -> None:
+        launch.bench.machine.terminals += (GENERIC,)
+
+    launch.bench.module.launched = opened
+
+
+def server_listening(launch: AccountLaunch) -> None:
+    launch.bench.machine.ports = (22345,)
+
+
+def terminal_closed(launch: AccountLaunch) -> None:
+    launch.bench.machine.terminals = ()
+
+
+def not_alone(launch: AccountLaunch) -> None:
+    launch.bench.machine.terminals += (GENERIC,)
+
+
+def wrong_folder(launch: AccountLaunch) -> None:
+    launch.write(
+        *(config(ref, login=login, terminal_path=GENERIC + ref) for ref, login in (("xm-demo-b", 1), ("xm-demo-c", 2)))
+    )
+
+
+def not_declared(launch: AccountLaunch) -> None:
+    launch.write(config_a())
+
+
+@pytest.mark.parametrize("ref", ["xm-demo-b", "xm-demo-c"])
+@pytest.mark.parametrize(
+    ("prepare", "reason", "called"),
+    [
+        (initialize_fails, "ATTACH_FAILED", True),
+        (initialize_raises, "UNEXPECTED_FAILURE", True),
+        (another_account, "ACCOUNT_LOGIN_MISMATCH", True),
+        (algo_trading_on, "TERMINAL_API_TRADING_NOT_OFF", True),
+        (terminal_opened_meanwhile, "TERMINAL_NOT_ALONE", True),
+        (server_listening, "INTERNAL_SERVER_LISTENING", False),
+        (terminal_closed, "TERMINAL_NOT_RUNNING", False),
+        (not_alone, "TERMINAL_NOT_ALONE", False),
+        (wrong_folder, "TERMINAL_NOT_DEDICATED", False),
+        (not_declared, "NOT_CONFIGURED", False),
+        (lock_held, "READ_LOCK_HELD", False),
+    ],
+)
+def test_a_refusal_of_b_or_c_says_whether_mt5_was_called(
+    launch: AccountLaunch, ref: str, prepare: Callable[[AccountLaunch], None], reason: str, called: bool
+) -> None:
+    """Vrai dès l'appel à ``initialize``, même s'il lève ou échoue ; faux pour tout refus antérieur."""
+    launch.write(*(config(name, login=LOGIN if name == ref else 1) for name in ("xm-demo-b", "xm-demo-c")))
+    launch.open(ref)
+    prepare(launch)
+    with structlog.testing.capture_logs():
+        code, report = launch.read(ref)
+    assert code == 1 and any(reason in found for found in report["reasons"])
+    assert report["mt5_called"] is called
+    assert ("initialize" in launch.bench.module.calls) is called
+    assert (report["attached"] or "attach_error_code" in report) is called  # les deux champs qui le confirment
+
+
+def test_a_missing_package_is_a_refusal_without_any_call(
+    launch: AccountLaunch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def missing() -> object:
+        raise observe.OfficialModuleUnavailableError
+
+    monkeypatch.setattr(observe, "load_official_module", missing)
+    launch.write(config("xm-demo-b"))
+    code, report = launch.read("xm-demo-b")
+    assert (code, report["reasons"], report["mt5_called"]) == (1, ["OFFICIAL_PACKAGE_UNAVAILABLE"], False)
+
+
+@pytest.mark.parametrize(
+    ("prepare", "expected"),
+    [
+        (lock_held, refusal_of_a("null", "READ_LOCK_HELD")),
+        (
+            initialize_fails,
+            refusal_of_a('"SIMULATED"', "ATTACH_FAILED", '  "attach_error_code": -10005,\n'),
+        ),
+    ],
+)
+def test_a_refusal_of_a_is_unchanged_to_the_byte(
+    launch: AccountLaunch, prepare: Callable[[AccountLaunch], None], expected: str
+) -> None:
+    """L'interface refuse tout champ inconnu dans le rapport de A : ``mt5_called`` n'y entre pas."""
+    prepare(launch)
+    assert launch.ask() == (1, expected)
 
 
 # --- isolation : un compte, un terminal -------------------------------------------------------------------------------
