@@ -46,7 +46,8 @@ un autre symbole ou un autre compte.
 
 ## 3. L'équivalence
 
-Fichier `research/declarations/xm-demo-eurusd.yaml`, écrit après la lecture :
+Fichier `research/declarations/histo-xm.yaml`, écrit après la lecture, dans une petite PR à part. C'est le seul fichier qui
+déclare cette équivalence ; celle du convertisseur n'en porte pas :
 
 - `xm-demo-a-bid:EURUSD#` a pour sous-jacent `fx:EUR/USD` ;
 - preuve `SYMBOL_SPEC`, avec `currency_base` et `currency_profit` lus dans le rapport, jamais déduits du nom ;
@@ -140,9 +141,8 @@ Je recommande la première réponse : elle ne change aucune règle, et la collec
 ## 7. Contenu prévu de la PR
 
 1. Tests en échec d'abord : chaque refus du § 2, coûts d'un autre compte ou d'un autre symbole, nom du serveur absent
-   des références, concordance des deux déclarations.
+   des références.
 2. Le convertisseur, le compte et le symbole dans les coûts mesurés, la référence corrigée de `from_symbol_spec`.
 3. `docs/lab/backtest.md` : nouvelle définition de `XM_SYMBOL_SPEC` et règle sur la colonne `spread`.
-4. `research/declarations/xm-demo-eurusd.yaml`, après la lecture.
 
 Hors de cette PR : la version `1.4.0` du moteur, la collecte, et tout changement des seuils de la porte 2.
