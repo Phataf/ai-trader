@@ -35,15 +35,12 @@ from traderia.lab.validation import TradingCalendar
 
 from .costs import RunScenario
 from .errors import BacktestError
-from .exploratory import EXPLORATORY_TITLE, NO_PROFITABILITY_PROOF, explore
-from .gate2 import gate2_subperiods
+from .exploratory import EXPLORATORY_TITLE, NO_PROFITABILITY_PROOF, ExploratoryReport, explore
 from .metrics import trade_count
 from .runner import COSTS_BASIS_KEY, DECLARED_COSTS_MENTIONS, BacktestReport, BacktestRequest
 
 EXPLORATORY_FILE_VERSION: Final = "1.0.0"
 XM_EXPLORATORY_FILE_VERSION: Final = "2.0.0"
-MIN_TRADES_FOR_AMOUNTS: Final = 30
-"""Sous ce nombre de trades, un montant lu sur des barres XM laisserait approcher un trade isolé : il est retenu."""
 _SCENARIOS: Final = tuple(sorted(get_args(RunScenario)))
 _AMOUNTS: Final = ("net_realistic", "net_spread_stress", "subperiod_net", "mean_r")
 _MEAN_R_STEP: Final = Decimal("0.000001")
@@ -61,27 +58,14 @@ def _amount(value: Decimal) -> str:
     return format(value, "f")
 
 
-def _trades_by_third(report: BacktestReport, calendar: TradingCalendar) -> list[int]:
-    """Positions du scénario réaliste par tiers de la région, rangées comme la porte 2 : au tiers de leur dernière
-    fermeture."""
-    closed: dict[int, datetime] = {}
-    for trade in report.outcomes["REALISTIC"].trades:
-        closed[trade.ticket] = max(trade.closed_at, closed.get(trade.ticket, trade.closed_at))
-    starts = [p.segment.start for p in gate2_subperiods(calendar, report.exposure.start, report.exposure.end)]
-    counts = [0] * len(starts)
-    for moment in closed.values():
-        counts[max(index for index, start in enumerate(starts) if start <= moment)] += 1
-    return counts
-
-
 def _xm_fields(
-    request: BacktestRequest, report: BacktestReport, calendar: TradingCalendar, common: dict[str, JsonValue]
+    request: BacktestRequest, report: BacktestReport, found: ExploratoryReport, common: dict[str, JsonValue]
 ) -> dict[str, JsonValue]:
     """Champs propres à la version ``2.0.0`` ; les montants y sont tous présents, ou tous nuls."""
     if set(report.outcomes) != set(_SCENARIOS) or len(request.instruments) != 1:
         raise ExploratoryFileError("barres XM : les cinq scénarios et un seul instrument par fichier")
     counts: dict[str, int] = {name: trade_count(outcome) for name, outcome in sorted(report.outcomes.items())}
-    withheld = min(*counts.values(), *_trades_by_third(report, calendar)) < MIN_TRADES_FOR_AMOUNTS
+    withheld = found.amounts_withheld  # la même décision que les deux rapports en texte
     if not withheld and common["mean_r"] is None:
         raise ExploratoryFileError("R moyen absent : montants incomplets")
     (parameters,) = request.instruments.values()
@@ -157,7 +141,7 @@ def exploratory_document(
         },
         "code_ref": code.code_ref,
     }
-    return document if origins == {DataOrigin.SIMULATED} else document | _xm_fields(request, report, calendar, document)
+    return document if origins == {DataOrigin.SIMULATED} else document | _xm_fields(request, report, found, document)
 
 
 def write_exploratory_file(
@@ -183,7 +167,6 @@ def write_exploratory_file(
 
 __all__ = [
     "EXPLORATORY_FILE_VERSION",
-    "MIN_TRADES_FOR_AMOUNTS",
     "XM_EXPLORATORY_FILE_VERSION",
     "ExploratoryFileError",
     "exploratory_document",

@@ -5,6 +5,8 @@
 - Laboratoire : le rapport exploratoire en fichier accepte les barres `XM_DEMO` de la voie à coûts déclarés (format
   `2.0.0`), avec ses trois mentions. Sous 30 trades dans un scénario ou un tiers, tous les montants sont retenus. Le
   format `1.0.0` ne change pas. Aucun contrat ni migration.
+- Laboratoire : les textes du rapport exploratoire et de la porte 2 suivent la même limite de 30 trades sur toute barre
+  XM, et portent les mentions des coûts déclarés.
 
 ## [Non publié] — 2026-12-22, exploration de barres XM à coûts déclarés
 

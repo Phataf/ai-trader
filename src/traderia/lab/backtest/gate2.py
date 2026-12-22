@@ -15,6 +15,10 @@ Le rapport n'admet rien. Même les cinq critères tenus, l'entrée en démo (``D
 propriétaire, qui cite ses expériences. Le rapport porte sa provenance en tête (règle 8) : un résultat ``SIMULATED`` ou
 ``EXTERNAL_HISTORICAL`` n'est jamais une mesure XM.
 
+Sur des barres XM, quels que soient les coûts, le texte ne donne que le nombre de trades s'il y en a moins de 30 dans un
+scénario ou dans un tiers de la région (``amounts_withheld``). Les champs du rapport gardent les valeurs, et
+``all_met`` ne change pas. À coûts déclarés, le texte porte les mentions de la voie.
+
 Limite : le rapport ne voit pas les barres. Le moteur prend le spread de chaque barre, jamais sous le plancher de
 l'instrument ; un jeu sans spread mesuré ne prouve donc pas G2, et le texte le rappelle toujours.
 
@@ -39,9 +43,9 @@ from traderia.core.contracts.lab import MIN_STRESS_SPREAD_MULTIPLIER, weakest_or
 from traderia.lab.validation import Segment, Subperiod, TradingCalendar, day_end, day_start
 
 from .errors import BacktestError
-from .metrics import r_values
+from .metrics import r_values, trade_count
 from .records import TradeRecord
-from .runner import COSTS_BASIS_KEY, BacktestReport
+from .runner import COSTS_BASIS_KEY, DECLARED_COSTS_MENTIONS, BacktestReport
 
 GATE2_MIN_TRADES: Final = 150
 GATE2_SUBPERIODS: Final = 3
@@ -54,9 +58,14 @@ GATE2_EXPOSED_FROM: Final = datetime(2025, 1, 1, tzinfo=UTC)
 par décision du propriétaire, jamais par un paramètre ; un test la relie à cette déclaration."""
 GATE2_MIN_DEPTH_TRADING_DAYS: Final = 520
 """Profondeur minimale du bloc d'avant ``GATE2_EXPOSED_FROM`` : deux ans, comptés par ``gate2_depth``."""
+MIN_TRADES_FOR_AMOUNTS: Final = 30
+"""Sous ce nombre de trades, un montant lu sur des barres XM laisserait approcher un trade isolé : il est retenu."""
+_XM_ORIGINS: Final = frozenset({DataOrigin.XM_DEMO, DataOrigin.XM_REAL})
+AMOUNTS_WITHHELD: Final = "Montants retenus : moins de 30 trades dans un scénario ou dans un tiers de la région."
 _SATURDAY: Final = 5  # ``date.weekday()``
 
 Gate2Code = Literal["G1_NET_AFTER_COSTS", "G2_SPREAD_STRESS", "G3_SUBPERIODS", "G4_MIN_TRADES", "G5_DATA_SOURCE"]
+_WITHOUT_GAIN: Final[frozenset[Gate2Code]] = frozenset({"G4_MIN_TRADES", "G5_DATA_SOURCE"})
 
 _BANNERS: Final = {
     DataOrigin.SIMULATED: "données simulées, preuve technique du circuit, jamais une mesure XM",
@@ -71,6 +80,11 @@ SPREAD_NOTE: Final = (
 
 class Gate2Error(BacktestError):
     """Évaluation impossible : sous-périodes, région ou scénario contraires aux critères préenregistrés."""
+
+
+def mentions_lines(mentions: Sequence[str]) -> list[str]:
+    """Ligne des mentions de la voie à coûts déclarés ; aucune ailleurs."""
+    return [f"Mentions : {' ; '.join(mentions)}."] if mentions else []
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,22 +109,30 @@ class Gate2Report:
     subperiod_net: tuple[Decimal, ...]
     mean_r: float | None
     criteria: tuple[Gate2Criterion, ...]
+    amounts_withheld: bool  # barres XM et trop peu de trades : le texte n'en donne que le nombre
+    mentions: tuple[str, ...]  # celles de la voie à coûts déclarés ; vide ailleurs
 
     @property
     def all_met(self) -> bool:
         return all(criterion.met for criterion in self.criteria)
 
     def text(self) -> str:
-        """Rapport en français ; la première ligne dit la provenance."""
+        """Rapport en français ; la première ligne dit la provenance. Montants retenus : G1 à G3 et le total des
+        critères se taisent aussi, car ils diraient le signe d'un gain."""
         mean_r = "—" if self.mean_r is None else f"{self.mean_r:.3f}"
+        average = "" if self.amounts_withheld else f" ; R moyen (affiché seulement) : {mean_r}"
+        shown = [c for c in self.criteria if not self.amounts_withheld or c.code in _WITHOUT_GAIN]
         lines = [
             f"Provenance des données : {self.data_origin.value} ({_BANNERS[self.data_origin]}).",
+            *mentions_lines(self.mentions),
             f"Porte 2 (REFERENCE § 16) : expérience {self.experiment_id}, résultat {self.result_id}.",
-            f"Trades : {self.n_trades} ; R moyen (affiché seulement) : {mean_r}.",
+            f"Trades : {self.n_trades}{average}.",
         ]
-        lines += [f"- {c.code} : {'tenu' if c.met else 'non tenu'} ({c.detail})." for c in self.criteria]
+        lines += [f"- {c.code} : {'tenu' if c.met else 'non tenu'} ({c.detail})." for c in shown]
         lines += [
-            f"Critères tenus : {sum(c.met for c in self.criteria)} sur {len(self.criteria)}.",
+            AMOUNTS_WITHHELD
+            if self.amounts_withheld
+            else f"Critères tenus : {sum(c.met for c in self.criteria)} sur {len(self.criteria)}.",
             SPREAD_NOTE + ".",
             "Aucune admission : l'entrée en démo est une décision du propriétaire, jamais de ce rapport.",
         ]
@@ -200,15 +222,19 @@ def assess_gate2(report: BacktestReport, subperiods: Sequence[Subperiod]) -> Gat
     stressed = _positions(report.outcomes["SPREAD_STRESS"].trades, start, end)
 
     by_period = [Decimal(0)] * GATE2_SUBPERIODS
+    counts = [0] * GATE2_SUBPERIODS
     for closed_at, net in realistic:
         index = max(i for i, period in enumerate(subperiods) if period.segment.start <= closed_at)
         by_period[index] += net
+        counts[index] += 1
     net_realistic = sum((net for _, net in realistic), Decimal(0))
     net_stress = sum((net for _, net in stressed), Decimal(0))
     positive = sum(net > 0 for net in by_period)
     origin = weakest_origin(report.result.data_origins)
     declared_costs = COSTS_BASIS_KEY in report.result.metrics
     values = r_values(realistic_trades)
+    fewest = min(*counts, *(trade_count(outcome) for outcome in report.outcomes.values()))
+    on_xm_bars = not _XM_ORIGINS.isdisjoint(report.result.data_origins)  # une seule provenance XM suffit
 
     criteria = (
         Gate2Criterion("G1_NET_AFTER_COSTS", net_realistic > 0, f"gain net {net_realistic}"),
@@ -237,4 +263,6 @@ def assess_gate2(report: BacktestReport, subperiods: Sequence[Subperiod]) -> Gat
         subperiod_net=tuple(by_period),
         mean_r=sum(values) / len(values) if values else None,
         criteria=criteria,
+        amounts_withheld=on_xm_bars and fewest < MIN_TRADES_FOR_AMOUNTS,
+        mentions=DECLARED_COSTS_MENTIONS if declared_costs else (),
     )

@@ -83,6 +83,8 @@ lira pour l'écran du laboratoire.
   seulement (`backtest.md`, § 6). Toute autre provenance est refusée.
 - La `2.0.0` ajoute les trois mentions de la voie, le nombre de trades de chaque scénario et l'empreinte des coûts. Sous
   30 trades dans un scénario ou dans un tiers de la région, tous les montants valent `null`, jamais une partie.
+- Les textes de `explore` et de `assess_gate2` suivent la même limite sur toute barre XM, même à coûts mesurés : ni
+  montant, ni R moyen, ni l'état de G1 à G3, qui dirait le signe d'un gain. Les champs du rapport gardent les valeurs.
 - `admissibility` vaut toujours `NOT_ADMISSIBLE` ; aucun champ ne porte de décision.
 - Montants en chaînes décimales ; `mean_r` est nul sans aucun trade, jamais zéro.
 - Refusés, sans rien écrire : résultat interrompu, code modifié depuis son commit, période déjà vue, rapport déjà écrit,
