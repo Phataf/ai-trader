@@ -32,6 +32,7 @@ from traderia.config.simulation_market import SimulationMarket
 from traderia.config.simulation_service import SimulationService
 from traderia.control.boundaries import mandate_for_account
 from traderia.control.commands import AccountBinding, CommandSettings
+from traderia.control.compliance.instruments import DeclaredInstruments
 from traderia.control.exit_issuance import ExitIssuer
 from traderia.control.issuance import CommandIssuer
 from traderia.control.keys import HmacKeyRing
@@ -304,6 +305,7 @@ class _Composition:
             budget=self.pace,
             clock=self.clock,
             settings=settings,
+            instruments=DeclaredInstruments({self.ref: self.settings.market.by_symbol}),
         )
         refresher = RegisterRefresher(
             accounts=accounts,
