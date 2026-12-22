@@ -666,7 +666,7 @@ function RefusalsTable({ refusals }: { refusals: RefusalView[] }) {
       </thead>
       <tbody>
         {refusals.map((r) => (
-          <tr key={`${r.intent_id}-${r.engine}`} data-refusal="">
+          <tr key={`${r.intent_id}-${r.engine}-${r.decided_at}`} data-refusal="">
             <th scope="row">
               <Time at={r.decided_at} />
             </th>

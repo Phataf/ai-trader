@@ -231,4 +231,22 @@ describe("/incidents: an unread list is never « none »", () => {
     expect(refusals.textContent).toContain("inconnu");
     expect(refusals.textContent).not.toContain("Aucune ligne");
   });
+
+  it("keeps two refusals of one intent by one engine apart", async () => {
+    const errors = vi.spyOn(console, "error");
+    const first = {
+      decided_at: "2026-12-08T06:41:00Z",
+      engine: "RISK",
+      intent_id: READ,
+      failed_rules: null,
+      provenance: INTENT,
+    } as const;
+    const refusals = await section(
+      "incidents-refusals",
+      incidents({ refusals: [first, { ...first, decided_at: "2026-12-08T06:42:00Z" }] }),
+    );
+    expect(refusals.querySelectorAll("[data-refusal]")).toHaveLength(2);
+    expect(errors.mock.calls.map(String).join("\n")).not.toContain("same key");
+    errors.mockRestore();
+  });
 });
