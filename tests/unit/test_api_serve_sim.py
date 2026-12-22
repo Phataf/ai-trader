@@ -160,6 +160,22 @@ def test_the_owner_api_port_is_unchanged_and_distinct() -> None:
     assert sim().SIMULATION_API_PORT == 8766
 
 
+@pytest.mark.parametrize("simulation", [False, True], ids=["operationnelle", "simulation"])
+def test_the_owner_api_plan_refuses_the_simulation_port(simulation: bool) -> None:
+    """Sinon l'interface réglée sur 8766 nommerait « API de simulation » au-dessus des données du propriétaire."""
+    with pytest.raises(serve_rules.ApiServeRefusedError, match="serve-sim"):
+        serve_rules.plan_serve(host="127.0.0.1", port=8766, simulation=simulation)
+
+
+@pytest.mark.parametrize("flags", [[], ["--simulation"]], ids=["operationnelle", "simulation"])
+def test_the_owner_api_command_refuses_8766_before_any_connection(flags: list[str], served: Served) -> None:
+    result = runner.invoke(cli.app, ["api", "serve", "--port", "8766", *flags])
+    assert result.exit_code == 1, result.output
+    assert "8766" in result.output
+    assert "serve-sim" in result.output
+    assert not served.plans  # ``served`` : toute lecture du coffre ou d'un fichier du propriétaire échouerait aussi
+
+
 # --- cible exacte ------------------------------------------------------------------------------------------------
 
 
