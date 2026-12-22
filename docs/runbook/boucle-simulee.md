@@ -69,6 +69,7 @@ fermeture signée par l'émetteur des sorties et envoyée par le répartiteur. A
 | Événement | Sens | Que faire |
 | --- | --- | --- |
 | `runtime.exit_target_unread` | la lecture du courtier a échoué : rien n'est signé | rien ; la sortie reste due au passage suivant |
+| `runtime.exit_command_unread` | l'état de la commande précédente n'a pas pu être lu : rien n'est signé | vérifier la base ; la sortie reste due, ne jamais fermer en renvoyant à la main |
 | `runtime.exit_advice_alert` | le suivi demande une alerte, par exemple une issue inconnue à réconcilier | lire la commande au journal ; ne jamais renvoyer à la main |
 | `runtime.exit_not_signed` | l'émetteur a refusé, avec son `code` | lire `management_command.refused` ; la sortie reste due |
 | `runtime.exit_signing_failed` | signature, contrat ou base en échec : rien n'est envoyé | vérifier la clé et la base ; la sortie reste due |

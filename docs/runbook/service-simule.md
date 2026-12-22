@@ -179,6 +179,10 @@ déjà enregistrée reste enregistrée ; le message le dit.
   »).
 - **Issue inconnue** : le service cherche la trace de la commande chez le courtier factice. S'il la trouve, il la
   règle. Sinon elle reste inconnue, retient toute entrée, et la fin sera non constatée. Ne rien renvoyer à la main.
+- **Fermeture refusée dont le refus n'a pas pu s'écrire** : elle devient une issue inconnue, car rien ne prouve le
+  refus. Au journal : `simulated_steps.sending_interrupted` une fois, puis à chaque passage
+  `runtime.exit_advice_alert` avec `RECONCILE`. La position reste ouverte et aucune autre fermeture n'est signée : la
+  fin sera non constatée.
 - **Verrou perdu** (`Fin à constater`) : un autre processus a pris la base. Le service n'écrit plus rien, pas même son
   état « arrêté ».
 

@@ -8,6 +8,8 @@ si l'avis n'est pas ``ISSUE``.
 - **Carnet non relu** : ``False``, rien n'est lu ni signé. **Sortie qui n'est plus due** : ``True``.
 - **Une lecture du courtier** par appel : positions, puis ordres en attente. Son début est ``positions_as_of`` pour
   l'émetteur. Une lecture en échec : ``False``, rien n'est signé, la sortie reste due.
+- **Commande précédente illisible** : ``False``, journal critique, rien n'est signé. « Non lu » ne vaut jamais
+  « aucune commande », qui signerait deux fois ; le passage suivant relit.
 - **Avis** : une alerte de ``next_step`` laisse un journal critique ; un avis autre que ``ISSUE`` ne signe rien et
   rend ``True``. ``RECONCILE`` revient à la réconciliation, jamais à un renvoi.
 - **Signature** : une fermeture entière, sous le motif que porte le carnet ; côté, volume et stop viennent de la
@@ -46,6 +48,7 @@ from traderia.core.ports import BrokerOrder, BrokerPosition, Clock
 from traderia.core.signing import SignatureError
 from traderia.observability.logging import get_logger
 from traderia.runtime.broker import _READ_ERRORS
+from traderia.storage.db.command_journal import CommandJournalError
 
 _log = get_logger(__name__)
 
@@ -125,7 +128,16 @@ class SignedExitSender:
         targets = self._targets()
         if targets is None:
             return False
-        advice = next_step(duty, positions=targets.reading, read=self._read, now=self._clock.now())
+        try:
+            advice = next_step(duty, positions=targets.reading, read=self._read, now=self._clock.now())
+        except CommandJournalError as error:
+            _log.critical(
+                "runtime.exit_command_unread",
+                account_ref=self._ref,
+                position_ticket=ticket,
+                error_type=type(error).__name__,
+            )
+            return False
         if advice.alert:
             _log.critical(
                 "runtime.exit_advice_alert", account_ref=self._ref, position_ticket=ticket, step=advice.step.value
