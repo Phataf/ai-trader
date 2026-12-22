@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib
 import inspect
+import io
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -24,6 +25,7 @@ from traderia.cli import api as api_cli
 from traderia.cli import app as cli
 from traderia.core.contracts.enums import DataOrigin
 from traderia.core.provenance import EnvironmentKind
+from traderia.observability.logging import configure_logging
 from traderia.storage.db import simulation
 from traderia.storage.db.migrate import head_revision
 from traderia.storage.db.settings import DatabaseSettings
@@ -296,6 +298,8 @@ def test_the_served_api_reads_no_owner_file(monkeypatch: pytest.MonkeyPatch, ser
 
     _opened(monkeypatch)
     monkeypatch.setattr(api_cli, "PgReadRepository", Repository)
+    stream = io.StringIO()  # le flux de CliRunner est fermé après la commande : les requêtes journalisent ici
+    monkeypatch.setattr(api_cli, "configure_logging", lambda **kw: configure_logging(stream=stream, **kw))
     assert runner.invoke(cli.app, ["api", "serve-sim"]).exit_code == 0
     (app,) = served.apps
     client = TestClient(app, base_url="http://127.0.0.1:8766")

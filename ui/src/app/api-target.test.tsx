@@ -42,6 +42,7 @@ function serve(kind: "SIMULATION" | "OPERATIONAL" | null) {
 const SIMULATION = "API de simulation · port 8766";
 const OWNER = "API du propriétaire · port 8765";
 const MISMATCH = /ne lit pas une base de simulation/;
+const OWNER_MISMATCH = /API du propriétaire.*lit une base de simulation/;
 
 describe("which API is read", () => {
   afterEach(() => {
@@ -79,6 +80,22 @@ describe("which API is read", () => {
     renderApp("/", operationalDataSource);
     expect(await screen.findByText(MISMATCH, {}, { timeout: 5000 })).toBeTruthy();
     expect(screen.getByText(SIMULATION)).toBeTruthy();
+  });
+
+  it("calls out the owner API when it reads a simulation base", async () => {
+    serve("SIMULATION");
+    renderApp("/", operationalDataSource);
+    expect(await screen.findByText(OWNER_MISMATCH, {}, { timeout: 5000 })).toBeTruthy();
+    expect(screen.getByText(OWNER)).toBeTruthy();
+    expect(screen.queryByText(MISMATCH)).toBeNull();
+  });
+
+  it("calls out nothing when the owner API reads an operational base", async () => {
+    serve("OPERATIONAL");
+    renderApp("/", operationalDataSource);
+    expect(await screen.findByText("Démo", {}, { timeout: 5000 })).toBeTruthy(); // the base has been read
+    expect(screen.queryByText(OWNER_MISMATCH)).toBeNull();
+    expect(screen.queryByText(MISMATCH)).toBeNull();
   });
 
   it("shows no API name in mock mode, which reads none", async () => {
