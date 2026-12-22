@@ -1,7 +1,6 @@
 # ADR NNNN — Expositions comparées par instrument canonique, et non par nom MT5
 
-Statut : **proposée**, version 4, 2026-12-22. Le numéro est donné à l'arrivée sur `main`. Le principe est validé par le
-propriétaire (2.1 à 2.3) ; ce texte attend son accord écrit avant toute fusion.
+Statut : **Approuvé le 2026-12-22**, version 4. Le numéro est donné à l'arrivée sur `main`.
 
 Remplace la version 3. Trois changements : les réponses du propriétaire sont écrites (§ 2), les comptes simulés
 déclarent aussi leur instrument (§ 1), et la livraison se fait en deux parties (§ 6).
