@@ -182,23 +182,33 @@ vert : ce lanceur n'en lit aucun. La checklist de l'opérateur est dans
 ## Première lecture du compte de démo B ou C (hors de `traderia`)
 
 ```powershell
-.\ops\windows\account-observation-launch.ps1 -Compte 'xm-demo-b' -Accounts 'config\demo\accounts.yaml' -Compliance 'config\compliance.yaml' -Rapport 'C:\TraderIA-Observation\observation-b.json'
+powershell.exe -NoProfile -File .\ops\windows\account-observation-launch.ps1 -Compte 'xm-demo-b' -Accounts 'config\demo\accounts.yaml' -Compliance 'config\compliance.yaml' -Rapport 'C:\TraderIA-Observation\observation-b.json'
 ```
 
 **Une confirmation écrite du propriétaire par compte, une seule lecture, B avant C.** Rien ne lance ce script : le
 propriétaire le tape dans une console PowerShell ordinaire, non élevée, depuis la racine du dépôt.
+**Toujours sous cette forme, avec `powershell.exe -NoProfile -File`** : les autres lectures reconnaissent le script
+à la ligne de commande de son PowerShell. Tapé seul dans la console, il n'y figure pas, et elles ne le verraient pas
+pendant son attente de 60 secondes.
 
 - **Ce qui ne change pas.** Mêmes contrôles et même rapport que pour A, sauf `account` et `mt5_called`. Le script attend
   60 secondes, lit une fois, n'écrase aucun fichier et n'arrête jamais un terminal. Il prend le verrou des lectures.
 - **La lecture est-elle consommée ?** `mt5_called: false` : refus avant tout rattachement, elle ne l'est pas ;
-  `mt5_called: true` : tentative effective, même en échec, elle l'est. Rapport absent, vide ou illisible : elle est
-  tenue pour consommée jusqu'à ce que la coordination ait lu les fichiers. Dans tous les cas, un nouvel essai demande
-  un nouvel accord écrit du propriétaire. `attached` et `attach_error_code` servent de confirmation.
-- **Contrôle à l'écran par le propriétaire, avant de lancer** : le terminal affiche le compte de démo attendu, et sa liste
-  de comptes ne contient aucun compte hors démo. Sinon, ne rien lancer. C'est la seule protection contre une erreur de
-  compte avant le rattachement : le script ne vérifie l'identité qu'une fois rattaché au terminal.
+  `mt5_called: true` : tentative effective, même en échec, elle l'est. `attached` et `attach_error_code` servent de
+  confirmation.
+  - Issue « refusé » du script (`<rapport>.issue.json`) : rien n'a été lancé, le rapport est absent, rien n'est
+    consommé.
+  - Sans cette issue, un rapport absent, vide ou illisible : la lecture est tenue pour consommée jusqu'à ce que la
+    coordination ait lu les fichiers.
+  - Dans tous les cas, un nouvel essai demande un nouvel accord écrit du propriétaire et un autre nom de rapport ; on
+    n'efface rien.
+- **Contrôle à l'écran par le propriétaire, avant de lancer** : le terminal affiche le compte de démo attendu, et sa
+  liste de comptes ne contient aucun compte hors démo. Sinon, ne rien lancer. C'est la seule protection contre une
+  erreur de compte avant le rattachement : le script ne vérifie l'identité qu'une fois rattaché au terminal.
 - **Ce qui change pour B et C** :
-  - le terminal du compte lu doit être le seul en marche (`TERMINAL_NOT_ALONE`) : fermer d'abord celui de A ;
+  - le terminal du compte lu doit être le seul en marche (`TERMINAL_NOT_ALONE`) : fermer d'abord celui de A. Le
+    programme ne voit pas un terminal que le compte Windows courant ne peut pas interroger : le propriétaire vérifie
+    lui-même, dans le Gestionnaire des tâches (onglet « Détails »), qu'un seul `terminal64.exe` est en marche ;
   - le fichier des comptes est examiné avant le verrou : un compte absent (`ACCOUNT_B_NOT_CONFIGURED`,
     `ACCOUNT_C_NOT_CONFIGURED`) ou non rempli (`CONFIGURATION_REFUSED`) est refusé sans rien demander d'autre ;
   - l'API locale doit être arrêtée : ce script ne la tolère pas.
@@ -212,4 +222,5 @@ propriétaire le tape dans une console PowerShell ordinaire, non élevée, depui
   [`histo-xm-lecture-unique.md`](histo-xm-lecture-unique.md)). Le lanceur de A et la boucle l'acceptent.
   Un second fichier pour B seul ne serait pas une solution : le contrôle « un compte, un terminal » n'y verrait plus A.
   Faire d'abord une lecture qui exige A seul, puis déclarer B.
-- **Ne pas renommer ce script** : le lanceur de A, la boucle, D12 et HISTO-XM le reconnaissent à son nom.
+- **Ne pas renommer ce script** : le lanceur de A, la boucle, D12 et HISTO-XM le reconnaissent à son nom, dans la
+  ligne de commande.

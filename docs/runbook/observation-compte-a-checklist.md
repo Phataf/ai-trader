@@ -30,6 +30,9 @@ pas sans un nouvel accord.
       portable (programme et données dans ce même dossier).
 - [ ] Le propriétaire ouvre lui-même le compte A dans ce terminal (le mot de passe est tapé dans MetaTrader, jamais dans
       Python ni dans un fichier).
+- [ ] Contrôle à l'écran par le propriétaire : le terminal affiche le compte de démo A, et sa liste de comptes ne
+      contient aucun compte hors démo. Sinon, ne rien lancer. **C'est la seule protection contre une erreur de compte
+      avant le rattachement** : le programme ne vérifie l'identité du compte qu'une fois rattaché.
 - [ ] **Algo Trading coupé** (bouton de la barre d'outils, gris).
 - [ ] Outils > Options > Expert Advisors : **« Désactiver le trading automatique via l'API Python externe » coché**.
 - [ ] Aucun programme (EA, script, indicateur tiers) chargé sur un graphique. L'API ne le voit pas : c'est au

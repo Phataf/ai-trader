@@ -3,7 +3,9 @@
 #
 # NE PAS RENOMMER. Le nom de ce fichier contient « observation-launch.ps1 » : c'est la chaîne que cherchent le lanceur
 # de A, la boucle et D12 dans les lignes de commande des PowerShell. Sous un autre nom, ils ne verraient pas cette
-# lecture pendant son attente de 60 s, avant tout processus Python. Un test le vérifie.
+# lecture pendant son attente de 60 s, avant tout processus Python. Un test le vérifie. Pour la même raison, le lancer
+# toujours par « powershell.exe -NoProfile -File », comme ci-dessous : tapé seul dans une console, il ne figure pas dans
+# la ligne de commande de son PowerShell.
 #
 # RIEN NE LANCE CE SCRIPT SANS L'ACCORD ÉCRIT DU PROPRIÉTAIRE : une confirmation par compte, une seule lecture, par lui,
 # sur le SHA relu. Il ne lit ni mot de passe, ni coffre ; les fichiers de comptes et de débits sont passés au lanceur,
@@ -14,7 +16,8 @@
 # 2. période prudentielle : si un autre processus Python du projet tourne (API comprise : aucune tolérance ici), ou si
 #    un PowerShell autre que lui-même nomme une autre lecture (D12, HISTO-XM, boucle, lanceur de A, autre exemplaire de
 #    ce script) ou ne se lit pas, il refuse sans rien démarrer ; sinon il attend 60 s, vérifie de nouveau, et refuse
-#    de même. Un refus écrit l'issue « refusé » (PID et image seulement) et sort avec le code 2 ;
+#    de même. Un refus écrit l'issue « refusé » (PID et image seulement) et sort avec le code 2 : rien n'est lancé, la
+#    lecture n'est pas consommée, mais un nouvel essai demande un nouvel accord écrit ;
 # 3. il lance l'observation par « uv run --no-sync », depuis la racine du dépôt, la sortie standard (le rapport JSON)
 #    dans -Rapport et la sortie d'erreur (journaux filtrés) à côté ;
 # 4. il attend 120 s au plus ; au-delà, il arrête SEULEMENT le processus Python de l'observation et ses enfants, jamais
@@ -22,12 +25,13 @@
 # 5. il écrit l'issue à côté du JSON (<rapport>.issue.json) : « terminé » avec le code de sortie, ou « interrompu » ;
 # 6. il ne relance rien. Code de sortie du script : 0 terminé, 1 interrompu, 2 refusé.
 #
-# Il se lance d'une console PowerShell ordinaire, non élevée. Un PowerShell qui le lancerait dans un second PowerShell,
-# en le nommant, est retenu comme une autre lecture : refus, code 2, rien de lancé.
+# La commande se tape dans une console PowerShell ordinaire, non élevée, déjà ouverte. Une console dont la propre
+# ligne de commande nomme ce script est retenue comme une autre lecture : refus, code 2, rien de lancé.
 #
 # Commande, depuis la racine du dépôt (B ; pour C, remplacer les deux noms) :
-#   .\ops\windows\account-observation-launch.ps1 -Compte 'xm-demo-b' -Accounts 'config\demo\accounts.yaml' `
-#       -Compliance 'config\compliance.yaml' -Rapport 'C:\TraderIA-Observation\observation-b.json'
+#   powershell.exe -NoProfile -File .\ops\windows\account-observation-launch.ps1 -Compte 'xm-demo-b' `
+#       -Accounts 'config\demo\accounts.yaml' -Compliance 'config\compliance.yaml' `
+#       -Rapport 'C:\TraderIA-Observation\observation-b.json'
 
 [CmdletBinding()]
 param(
