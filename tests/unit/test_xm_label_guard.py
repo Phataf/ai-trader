@@ -33,6 +33,10 @@ ALLOWED: dict[str, str] = {
         "paramètres d'instrument tirés d'une SymbolSpec XM ; hypothèses déclarées refusées sur historique XM "
         "(plan 2.3, condition 2)"
     ),
+    "unit/test_lab_histo_report.py": (
+        "paramètres tirés du rapport HISTO-XM : seul un rapport XM_DEMO donne des caractéristiques XM, provenance "
+        "elle-même ; rapports fictifs, objets en mémoire, jamais présentés comme une mesure"
+    ),
     "unit/test_mt5_adapter.py": "l'adaptateur déclare XM_DEMO pour le seul paquet officiel",
     "demo/test_mt5_readonly.py": "terminal de démo réel (jamais en CI)",
     "unit/test_provenance_receipt.py": "reçu de provenance XM : un reçu fabriqué ou une étiquette ne prouvent rien",

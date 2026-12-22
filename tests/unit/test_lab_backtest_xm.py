@@ -98,11 +98,13 @@ XM = DataOrigin.XM_DEMO
 SOURCE = "xm-demo-a"
 
 
-def measured(**changes: Sourced) -> MeasuredXmCosts:
+def measured(**changes: Sourced | str) -> MeasuredXmCosts:
     def value(amount: str) -> Sourced:
         return Sourced(value=D(amount), basis="XM_MEASURED_COSTS", reference="mesure fictive de test")
 
-    values = {
+    values: dict[str, Sourced | str] = {
+        "account_ref": SOURCE,
+        "symbol": "XAUUSD",
         "margin_rate": value("0.01"),
         "spread_floor_points": value("20"),
         "commission_per_lot_per_side": value("0"),
@@ -223,6 +225,38 @@ def test_from_symbol_spec_refuses_other_origins_swap_modes_and_sources() -> None
         )
     with pytest.raises(ValidationError, match="XM_MEASURED_COSTS"):
         measured(slippage_points=declared(1, "supposé"))
+
+
+def test_the_reference_names_the_account_never_the_server() -> None:
+    server = symbol_spec().server
+    references = {item.reference for item in xm_parameters().sourced().values()}
+    assert not any(server in reference for reference in references)
+    assert all(SOURCE in reference for reference in references if reference.startswith("SymbolSpec"))
+
+
+@pytest.mark.parametrize(("name", "value"), [("account_ref", "xm-demo-b"), ("symbol", "EURUSD")])
+def test_costs_measured_elsewhere_are_refused(name: str, value: str) -> None:
+    elsewhere = measured(**{name: value})
+    with pytest.raises(InstrumentParametersError, match=value):
+        xm_parameters(costs=elsewhere)
+    with pytest.raises(InstrumentParametersError, match=value):
+        check_parameters_for_origin(xm_parameters(), XM, measured=elsewhere)
+
+
+@pytest.mark.parametrize("account", ["sim-fake", "xm-real-a"])
+def test_measured_costs_belong_to_a_demo_account(account: str) -> None:
+    with pytest.raises(ValidationError, match="compte de démo"):
+        measured(account_ref=account)
+
+
+@pytest.mark.parametrize(("source", "admitted"), [("xm-demo-a-bid", True), ("xm-demo-ab", False)])
+def test_the_price_source_is_that_of_the_account(source: str, admitted: bool) -> None:
+    parameters = xm_parameters().model_copy(update={"price_source": source})
+    if admitted:
+        check_parameters_for_origin(parameters, XM, measured=measured())
+        return
+    with pytest.raises(InstrumentParametersError, match=source):
+        check_parameters_for_origin(parameters, XM, measured=measured())
 
 
 FICTITIOUS_LICENCE = DatasetLicence(
@@ -421,6 +455,9 @@ def test_a_backtest_on_xm_history_keeps_xm_market_data_origin_and_declares_simul
         run(xm_request(descriptor, commission))
     with pytest.raises(InstrumentParametersError, match="slippage_points : 1 < mesure XM 3"):
         run(xm_request(descriptor, declared_slippage(1), {"XAUUSD": measured()}))
+    for name, value in (("account_ref", "xm-demo-b"), ("symbol", "EURUSD")):
+        with pytest.raises(BacktestError, match=value):
+            run(xm_request(descriptor, declared_slippage(), {"XAUUSD": measured(**{name: value})}))
     assert recorder.calls == calls  # refusées avant toute exposition ni lecture
 
 
