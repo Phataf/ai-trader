@@ -38,7 +38,8 @@ La dernière barre lue est alors complète, et sa fraîcheur se vérifie.
 - [ ] Empreintes égales à celles de la confirmation. Le code ne les recalcule pas : c'est ce contrôle qui les vérifie.
 
       ```powershell
-      Get-FileHash ops\windows\histo-launch.ps1, src\traderia\mt5\histo_launch.py
+      Get-FileHash ops\windows\histo-launch.ps1, src\traderia\mt5\histo_launch.py, `
+          config\demo\symbols.yaml, src\traderia\config\symbols.py
       ```
 
 - [ ] `config/demo/accounts.yaml` existe, n'est **pas** suivi par git, et ne décrit **que** `xm-demo-a`. Une autre
@@ -52,9 +53,14 @@ La dernière barre lue est alors complète, et sa fraîcheur se vérifie.
 - [ ] **Avant tout le reste** : le terminal affiche le compte de démo A attendu, et la liste des comptes du Navigateur
       ne contient que lui. Un autre compte y figure, ou un doute : **arrêt**, rien n'est lancé.
 
-Puis les mêmes points que pour D12 (`d12-lecture-unique.md`, partie C). En plus :
+Puis :
 
-- [ ] `EURUSD#` est affiché dans « Observation du marché ».
+- [ ] Terminal portable de A ouvert par le propriétaire, compte A connecté, compte de type démo.
+- [ ] **Algo Trading coupé** ; **« Désactiver le trading automatique via l'API Python externe » coché**, même grisé.
+- [ ] Aucun EA, script ni indicateur tiers sur un graphique ; aucune fenêtre modale ; gardien MQL5 chargé nulle part.
+- [ ] Ports 22345 et 22346 fermés.
+- [ ] **Le nom `EURUSD#` est vu à l'écran**, visible dans l'« Observation du marché » de A, **avant la confirmation** du
+      propriétaire. HISTO-XM ne l'y ajoute jamais (`symbol_select` interdit).
 - [ ] « Max bars in chart » n'est **pas** modifié. Le terminal peut rendre moins de barres que demandé : c'est noté, et
       jamais relancé.
 - [ ] Un graphique `EURUSD#` M15 a été ouvert et défilé jusqu'au bout à gauche, puis un graphique M1 de même : le
@@ -82,6 +88,8 @@ Puis les mêmes points que pour D12 (`d12-lecture-unique.md`, partie C). En plus
       d'administrateur est refusée.
 - [ ] Aucune autre fenêtre PowerShell élevée n'est ouverte : sa ligne de commande serait illisible, et HISTO-XM refuse
       dans ce cas (`OBSERVATION_EN_COURS` avant le lancement, `POWERSHELL_UNREADABLE` ensuite).
+- [ ] À partir du lancement, **ne rien toucher au terminal A** jusqu'au retour de la console : ni compte, ni graphique,
+      ni réglage. Le compte est contrôlé juste avant les barres, pas après : un changement ne se verrait pas.
 - À savoir : le contrôle des processus tourne aussi **juste après `initialize`**. Un conflit qui apparaît à ce moment
   **consomme l'exécution sans rien lire**.
 
@@ -97,6 +105,8 @@ powershell.exe -NoProfile -File .\ops\windows\histo-launch.ps1 -Accounts 'config
 
 - C'est la **seule forme admise**. Toute autre est refusée : « lancement non conforme », code 2, aucun fichier écrit.
 - Le rapport, son issue (`.issue.json`) et sa sortie d'erreur (`.stderr.txt`) ne doivent pas exister.
+- L'écart admis est un multiple de 900 secondes, de 50 400 au plus dans un sens ou dans l'autre (`OFFSET_INVALID`
+  sinon).
 - L'enveloppe vérifie, attend 60 s, vérifie de nouveau, puis lance le module ; elle l'interrompt au-delà de 120 s,
   sans jamais arrêter `terminal64.exe`. Elle ne relance rien.
 - Débit : l'attente d'un jeton du limiteur est admise jusqu'à 1,0 s **avant** chaque appel de barres, jamais après ;

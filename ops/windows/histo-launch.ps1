@@ -1,4 +1,4 @@
-﻿# Enveloppe de la lecture unique HISTO-XM de l'historique de barres EURUSD du compte de démo A (module
+﻿# Enveloppe de la lecture unique HISTO-XM de l'historique de barres EUR/USD du compte de démo A (module
 # traderia.mt5.histo_launch), sur le modèle de celle de D12 (d12-launch.ps1), qu'elle ne modifie pas.
 #
 # RIEN NE LANCE CE SCRIPT SANS L'ACCORD ÉCRIT DU PROPRIÉTAIRE (une seule exécution, par lui, sur la fiche finale et le

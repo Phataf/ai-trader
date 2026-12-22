@@ -139,6 +139,7 @@ ACCOUNT_LABELS: Final = {DataOrigin.XM_DEMO: OBSERVED_ACCOUNT, DataOrigin.SIMULA
 """Étiquette du compte selon la provenance (règle de l'importeur) ; la source de prix s'en déduit (``price_source``)."""
 
 QUARTER_HOUR_SECONDS: Final = 900
+MAX_OFFSET_SECONDS: Final = 50_400  # 14 heures : aucun fuseau civil n'est au-delà ; arrête un zéro de trop
 SESSION_OPENS: Final = timedelta(minutes=30)
 SESSION_CLOSES: Final = timedelta(hours=23, minutes=40)
 FRIDAY_CLOSES: Final = timedelta(hours=19, minutes=55)
@@ -208,10 +209,13 @@ class Offset:
 
 
 def parse_offset(seconds: str | None, measured_at: str | None, now: datetime) -> Offset:
-    """Forme seulement : entier multiple de 900 ; instant ISO en Z, antérieur au lancement. Rien n'est calculé."""
+    """Forme seulement : entier multiple de 900, de 14 heures au plus dans un sens ou dans l'autre ; instant ISO en Z,
+    antérieur au lancement. Rien n'est calculé."""
     if seconds is None or measured_at is None:
         raise _RefusedError("OFFSET_MISSING")
-    if _OFFSET.fullmatch(seconds) is None or int(seconds) % QUARTER_HOUR_SECONDS:
+    if _OFFSET.fullmatch(seconds) is None:
+        raise _RefusedError("OFFSET_INVALID")
+    if int(seconds) % QUARTER_HOUR_SECONDS or abs(int(seconds)) > MAX_OFFSET_SECONDS:
         raise _RefusedError("OFFSET_INVALID")
     if _INSTANT.fullmatch(measured_at) is None:
         raise _RefusedError("OFFSET_MEASURED_AT_INVALID")
