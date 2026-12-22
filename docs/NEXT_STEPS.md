@@ -1,19 +1,20 @@
 # Prochaines étapes
 
-**Mis à jour le 2026-12-22 vers 16:28 UTC** (`main` = `9ff3d39`). À lire après `docs/PROGRESS.md`. La version du
+**Mis à jour le 2026-12-22 vers 21:17 UTC** (`main` = `212203e`). À lire après `docs/PROGRESS.md`. La version du
 2026-12-08 (procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la
 procédure du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
 
-## Mise à jour du 2026-12-22 à 16:28 UTC (`main` = `9ff3d39`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-22 à 21:17 UTC (`main` = `212203e`) — prime sur les sections suivantes
 
 Cible : **le 24 décembre**, plateforme d'observation et de simulation avec interface. Heures UTC, visées, sans engagement.
 
 | Quand | Quoi | Accord du jour demandé |
 | --- | --- | --- |
-| 22/12, soir | Fichiers de session `sim-s03` et `sim-s04` ; pré-vol de DEV-SIM sans session ; mandats `sim-s01` et `sim-s02` signés ; constat H-OBS-1 ; fichier de licence HISTO-XM | signatures seulement |
+| 22/12, soir | **Fait** : fichiers de session, pré-vol de DEV-SIM sans session, mandats `sim-s01` et `sim-s02` signés, constat H-OBS-1, fichier de licence HISTO-XM | — |
 | 23/12, 08:00 à 09:00 | Lecture HISTO-XM, une seule fois ; puis essai à blanc et import, si la licence est écrite | oui |
 | 23/12, 09:45 à 11:30 | Séance courte sur A, lue à l'écran par l'API 8765 | oui |
 | 23/12, 11:30 | **Gel** : SHA de l'essai lu sur `main`. Aucune fusion jusqu'à la fin de l'essai ou du repli, sauf un correctif de l'essai, sans migration | — |
+| 23/12, 11:30 à 12:45 | Dossier de l'essai au SHA du gel ; DEV-SIM montée de 0018 à 0019, droits relus ; mandat `sim-s01` enregistré ; calendrier du jour | oui, pour la montée |
 | 23/12, 13:00 à 17:00 | Répétition avec `sim-s01` ; premières intentions simulées à 16:00 et 16:45 | oui |
 | 24/12, 13:00 à 16:00 | Essai avec `sim-s02` | oui |
 | 25/12, avant 12:00 | Repli avec `sim-s03`, si l'essai a échoué | oui |
@@ -22,31 +23,32 @@ L'observation de A et la simulation ne tournent jamais en même temps. Un seul t
 
 ### Ordre des fusions
 
-1. **Avant le gel**, une à la fois : sessions `sim-s03` et `sim-s04` ; puis, seulement si elles sont vertes et relues avant
-   le 23/12 à 09:15, enregistrement des décisions refusées, continuité, lanceur de B et C, segment scellé ; la migration
-   des vues (0019) en dernier, dernière mise à jour à 10:15, fusion à 11:30 au plus tard.
-2. **Après l'essai** : ce qui attend encore, vues d'abord ; preuve d'audit ; expositions par instrument ; écrivain de
-   l'état de l'arrêt d'urgence ; annulation des ordres d'ouverture en attente ; protocole 2 du gardien et sa migration ;
-   garde du dernier compte connecté ; heure du serveur par compte.
+1. **Avant le gel** : tout ce qui était nécessaire à la répétition est fusionné. Seule cette mise à jour de continuité
+   peut encore l'être, avant 09:15 ; sinon après l'essai.
+2. **Après l'essai** : segment scellé, erreurs sans prix, fermeture d'un calcul interrompu, commande de backtest ; preuve
+   d'audit ; expositions par instrument ; écrivain de l'état de l'arrêt d'urgence ; annulation des ordres d'ouverture en
+   attente ; protocole 2 du gardien et sa migration ; garde du dernier compte connecté ; heure du serveur par compte.
 
 Une seule tête Alembic : chaque migration prend le numéro tête + 1 à son atterrissage. L'API du propriétaire doit continuer
-de démarrer sur sa base en 0016 : la liste de ses droits ne change pas avec la migration des vues.
+de démarrer sur sa base en 0016 : un test de la CI le prouve, et la liste de ses droits ne change pas.
 
 ### Gestes du propriétaire
 
 1. Confirmer chaque séance le jour même : HISTO-XM, A, répétition, essai, repli, installation de B et de C.
-2. Signer les mandats de session ; déclarer le calendrier simulé chaque jour ; écrire le fichier de licence.
+2. Déclarer le calendrier simulé chaque jour ; signer de nouveau `sim-s02` si la répétition ne finit pas normalement.
 3. Fusionner, une PR à la fois, six contrôles verts sur le SHA final.
-4. D2 : donner la clé, le support et le créneau.
+4. D2, après l'essai : donner la clé et le support.
 5. Au point du 23/12 vers 18:00 : question 4 de l'ADR 0048, exécution au marché et budget de la première phase sur R,
    mesure des coûts XM.
+6. Au point du 24/12 : expositions par instrument et leurs deux changements de tests ; annulation des ordres en attente à
+   l'arrêt demandé.
 
-### Points d'arrêt (22/12, 16:28)
+### Points d'arrêt (22/12, 21:17)
 
 Ceux de la section suivante restent valables. S'y ajoutent :
 
 - Aucune session simulée, ni répétition ni essai, sans l'accord du jour. Une session finie ou coupée ne reprend pas.
-- Aucun import HISTO-XM sans le fichier de licence du propriétaire.
+- Aucun import HISTO-XM sans lecture conforme, contrôle à blanc conforme et confirmation du propriétaire.
 - Aucune compilation nouvelle du gardien.
 
 ## Mise à jour du 2026-12-22 à 02:34 UTC (`main` = `336afa2`)
