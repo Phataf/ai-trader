@@ -10,9 +10,9 @@ import {
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
-import { useApiEnvironment } from "@/api/hooks";
 import type { ApiKind } from "@/data/apiTarget";
 import { useDataSource } from "@/data/hooks";
+import { useEnvironment } from "@/data/useEnvironment";
 import type { Environment } from "@/domain/types";
 import { useI18n } from "@/i18n";
 import { useClockQualified } from "@/lib/clock";
@@ -84,23 +84,6 @@ function NavGroups({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?:
       })}
     </>
   );
-}
-
-/**
- * Environment shown by the band and the chip. Mock mode: the fixtures' declared environment. Operational mode: the
- * type of the database as read by the API (an operational base expects XM demo data), « inconnu » until then or on
- * failure — never guessed from fixtures.
- */
-function useEnvironment(): Environment {
-  const { info } = useDataSource();
-  const query = useApiEnvironment(!info.mock);
-  if (info.mock) return info.environment;
-  if (query.isError || !query.data) return "UNKNOWN";
-  const env = query.data.environment;
-  if (env.availability !== "AVAILABLE") return "UNKNOWN";
-  if (env.expected_data_origin === "XM_DEMO") return "DEMO";
-  if (env.expected_data_origin === "SIMULATED") return "SIMULATION";
-  return "UNKNOWN";
 }
 
 function EnvironmentChip({ environment }: { environment: Environment }) {

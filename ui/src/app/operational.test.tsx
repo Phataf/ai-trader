@@ -57,7 +57,7 @@ function services(overrides: Partial<ServicesResponse["services"][number]>[] = [
 
 function integrity(over: { dead?: number; level?: string } = {}): IntegrityResponse {
   return {
-    meta: META,
+    meta: { ...META, environment: "OPERATIONAL" },
     chains_availability: "AVAILABLE",
     chains: [
       {

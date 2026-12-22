@@ -16,6 +16,7 @@ import pytest
 from traderia.core.contracts import Bar, DataOrigin
 from traderia.core.contracts.lab import DatasetDescriptor, quality_verdict
 from traderia.core.ports import FixedClock
+from traderia.lab.backtest import daily_export
 from traderia.lab.backtest.daily_export import DAILY_GENERATOR, export_daily
 from traderia.lab.backtest.feed import BarSeries, aggregate
 from traderia.lab.data import DatasetCatalog, check_bars, generate_simulated, recheck
@@ -241,6 +242,41 @@ def test_a_daily_bar_ignores_everything_that_follows_its_day(
         for series in (past, [*past, *after]):
             formed = aggregate(BarSeries(series), "D1", new_york()).bars[: index + 1]
             assert [ohlc(b) for b in formed] == [ohlc(b) for b in days[: index + 1]]
+
+
+def test_a_day_longer_than_24_hours_is_refused_and_a_shorter_one_waits(
+    exported: tuple[DatasetCatalog, DatasetDescriptor, DatasetDescriptor],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Le marché simulé est fermé quand l'heure change : ici, des barres sans aucune fermeture couvrent ce jour-là.
+    Celui de 25 heures serait lisible avant sa fin : refus, rien n'est écrit. Celui de 23 heures attend 24 heures."""
+    catalog, source, _ = exported
+    fine = reader(catalog, source).closed_bars("TEST", "M15", until=datetime(2025, 1, 1, tzinfo=UTC), count=10_000)
+    quarter = timedelta(minutes=15)
+    open_market = [
+        b.model_copy(update={"open_time_utc": source.period_start + n * quarter}) for n, b in enumerate(fine)
+    ]
+    monkeypatch.setattr(daily_export, "load_dataset_bars", lambda *_, **__: open_market)
+
+    def export() -> DatasetDescriptor:
+        clock = FixedClock(NOW)
+        return export_daily(catalog, source, day_id=NEW_YORK_17, dataset_id="sim-open", version="1.0.0", clock=clock)[0]
+
+    if source.period_start.month == 10:  # automne
+        with pytest.raises(LabDataError, match=r"2024-11-02T21:00.*plus de 24 heures"):
+            export()
+        assert not Path(catalog.version_dir("sim-open", "1.0.0")).exists()
+        return
+    short = datetime(2024, 3, 9, 22, tzinfo=UTC)
+    days = reader(catalog, export())
+    assert not [
+        b
+        for b in days.closed_bars("TEST", "D1", until=short + timedelta(hours=23), count=1)
+        if b.open_time_utc == short
+    ]
+    (seen,) = days.closed_bars("TEST", "D1", until=short + DAY, count=1)
+    assert seen.open_time_utc == short
+    assert seen.close == [b for b in open_market if b.open_time_utc < short + timedelta(hours=23)][-1].close
 
 
 def ohlc(bar: Bar) -> tuple[datetime, Decimal, Decimal, Decimal, Decimal]:

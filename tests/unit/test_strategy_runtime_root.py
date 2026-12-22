@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from tests.strategy_start_support import SESSION
 from tests.unit.test_runtime_root import PACKAGES, SRC, _thresholds, contracts, pyproject
 from traderia.config.strategy_sim import StrategySimConfig, load_strategy_sim_config
 from traderia.core.ports import SystemClock
@@ -91,7 +92,7 @@ def test_the_shipped_configuration_targets_dev_sim_in_demo_and_simulated_only() 
         "traderia_sim",
         "disable",
     )
-    assert settings.account_ref.startswith("sim-")
+    assert settings.market.account_ref.startswith("sim-")
     assert not {"mode", "data_origin"} & set(StrategySimConfig.model_fields)  # ni l'un ni l'autre n'est réglable
 
 
@@ -107,5 +108,5 @@ def test_a_refused_database_stops_everything_before_the_bars_are_read() -> None:
         raise AssertionError("aucune barre ne doit être lue")
 
     with pytest.raises(SimulationDatabaseRefusedError):
-        open_producer(config(), SystemClock(), open_engine=refused, open_bars=bars)
+        open_producer(config(), SESSION, SystemClock(), open_engine=refused, open_bars=bars)
     assert opened == ["base"]

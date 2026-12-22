@@ -2,6 +2,7 @@ import { type Density, type PnlPalette, type ThemePref, usePreferences } from "@
 import { Amount, Percent } from "@/components/Figures";
 import { KeyValues, PageHeader, Panel, Segmented } from "@/components/Panel";
 import { useDataSource } from "@/data/hooks";
+import { useEnvironment } from "@/data/useEnvironment";
 import { useI18n } from "@/i18n";
 import s from "./screens.module.css";
 import st from "./settings.module.css";
@@ -18,6 +19,7 @@ export function SettingsScreen() {
   const { m } = useI18n();
   const prefs = usePreferences();
   const { info } = useDataSource();
+  const environment = useEnvironment();
   return (
     <>
       <PageHeader title={m.prefs.title} />
@@ -79,7 +81,7 @@ export function SettingsScreen() {
           <Panel title="Source des données">
             <KeyValues
               items={[
-                { label: m.env.label, value: m.env[info.environment] },
+                { label: m.env.label, value: m.env[environment] },
                 {
                   label: "Nature",
                   value: info.mock ? "Maquette, données fictives (SIMULATED)" : "API locale de lecture",

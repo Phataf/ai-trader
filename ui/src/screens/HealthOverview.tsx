@@ -44,6 +44,7 @@ import { useClockQualified } from "@/lib/clock";
 import { formatUtc } from "@/lib/time";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import s from "./screens.module.css";
+import { SimulationStopNote, stopNotRead } from "./simulationStop";
 
 type Tone = "critical" | "warning" | "info";
 interface Issue {
@@ -122,6 +123,8 @@ export function collectIssues(
     if (ks.availability === "AVAILABLE" && ks.level && ks.level !== "NONE") {
       const level = (m.overview.killSwitchLevel as Record<string, string>)[ks.level] ?? ks.level;
       out.push({ key: "ks", tone: "critical", text: m.health.issue.killSwitchActive(level) });
+    } else if (stopNotRead(integrity.meta, ks)) {
+      out.push({ key: "ks", tone: "warning", text: m.health.simulationStop.issue });
     } else if (ks.availability !== "AVAILABLE") {
       out.push({ key: "ks", tone: "warning", text: m.health.issue.killSwitch(a[ks.availability]) });
     }
@@ -669,26 +672,32 @@ function ProtectionsPanel({ query, quiet }: { query: UseQueryResult<IntegrityRes
           ks.level === null
             ? null
             : ((m.overview.killSwitchLevel as Record<string, string>)[ks.level] ?? ks.level);
+        const unread = stopNotRead(data.meta, ks);
         return (
           <>
             <KeyValues
               items={[
                 {
                   label: m.health.killSwitch,
-                  value:
-                    ks.availability === "AVAILABLE" && level ? (
-                      <strong>{level}</strong>
-                    ) : (
-                      <AvailabilityTag availability={ks.availability} />
-                    ),
+                  value: unread ? (
+                    <strong>{m.health.simulationStop.value}</strong>
+                  ) : ks.availability === "AVAILABLE" && level ? (
+                    <strong>{level}</strong>
+                  ) : (
+                    <AvailabilityTag availability={ks.availability} />
+                  ),
                 },
-                { label: m.health.since, value: ks.since ? <Time at={ks.since} seconds /> : "—" },
+                {
+                  label: m.health.since,
+                  value: !unread && ks.since ? <Time at={ks.since} seconds /> : "—",
+                },
                 {
                   label: m.health.recordedAt,
-                  value: ks.recorded_at ? <Time at={ks.recorded_at} seconds /> : "—",
+                  value: !unread && ks.recorded_at ? <Time at={ks.recorded_at} seconds /> : "—",
                 },
               ]}
             />
+            <SimulationStopNote meta={data.meta} />
             <p className={s.note}>{m.health.noCommand}</p>
             <SourceLine source={ks.source} readAt={data.meta.generated_at} />
           </>

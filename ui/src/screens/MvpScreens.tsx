@@ -51,7 +51,9 @@ import {
   MOCK_RESULTS,
 } from "@/mocks/mvp";
 import { ApiPanel } from "./HealthOverview";
+import { ServiceSessionsPanel } from "./ServiceSessionsPanel";
 import s from "./screens.module.css";
+import { SimulationStopNote, stopNotRead } from "./simulationStop";
 
 // --- provenance -----------------------------------------------------------------------------------------------
 
@@ -373,7 +375,14 @@ export function SimulationScreen() {
     <>
       <PageHeader title={t.title} />
       <p className={s.note}>{t.intro}</p>
-      {info.mock ? <MockSimulation /> : <OperationalSimulation />}
+      {info.mock ? (
+        <MockSimulation />
+      ) : (
+        <>
+          <OperationalSimulation />
+          <ServiceSessionsPanel />
+        </>
+      )}
     </>
   );
 }
@@ -700,23 +709,29 @@ function KillSwitchBody({ data }: { data: RiskResponse }) {
   const { m } = useI18n();
   const t = m.mvp.incidents;
   const ks = data.kill_switch;
+  const unread = stopNotRead(data.meta, ks);
   return (
     <>
       <KeyValues
         items={[
           {
             label: t.level,
-            value:
-              ks.availability === "AVAILABLE" && ks.level !== null ? (
-                ((m.overview.killSwitchLevel as Record<string, string>)[ks.level] ?? ks.level)
-              ) : (
-                <span className="faint">{m.health.availability[ks.availability]}</span>
-              ),
+            value: unread ? (
+              <strong>{m.health.simulationStop.value}</strong>
+            ) : ks.availability === "AVAILABLE" && ks.level !== null ? (
+              ((m.overview.killSwitchLevel as Record<string, string>)[ks.level] ?? ks.level)
+            ) : (
+              <span className="faint">{m.health.availability[ks.availability]}</span>
+            ),
           },
-          { label: t.since, value: ks.since ? <Time at={ks.since} /> : <span className="faint">—</span> },
+          {
+            label: t.since,
+            value: !unread && ks.since ? <Time at={ks.since} /> : <span className="faint">—</span>,
+          },
           { label: m.mvp.provenance, value: <Provenance value={ownProvenance(ks.source.data_origin)} /> },
         ]}
       />
+      <SimulationStopNote meta={data.meta} />
       <p className={s.note}>{t.killSwitchNote}</p>
     </>
   );

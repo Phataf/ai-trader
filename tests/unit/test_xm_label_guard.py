@@ -100,6 +100,14 @@ ALLOWED: dict[str, str] = {
         "vocabulaire de provenance de l'API de lecture des écrans du MVP : XM_DEMO admis comme étiquette, XM_REAL "
         "refusé ; aucune donnée construite n'est présentée comme une mesure"
     ),
+    "unit/test_lab_histo_xm_reread.py": (
+        "refus, à la relecture, d'un jeu HISTO-XM XM_DEMO importé avant les contrôles d'import : provenance "
+        "elle-même ; barres fictives, catalogue temporaire"
+    ),
+    "unit/test_cli_lab_import_histo_xm_demo.py": (
+        "commande d'import HISTO-XM sur un manifeste XM_DEMO, le chemin de la vraie lecture : admis, puis refusé par "
+        "un contrôle ; provenance elle-même ; barres fictives, catalogue temporaire"
+    ),
 }
 
 

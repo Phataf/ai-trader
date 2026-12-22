@@ -18,7 +18,9 @@ import { useI18n } from "@/i18n";
 import { useClockQualified } from "@/lib/clock";
 import g from "./governance.module.css";
 import { ApiPanel, SourceLine } from "./HealthOverview";
+import { MandateAccounts, noAccountToSay } from "./MandateAccounts";
 import s from "./screens.module.css";
+import { SimulationStopNote, stopNotRead } from "./simulationStop";
 
 type TagTone = "neutral" | "accent" | "good" | "warning" | "critical" | "muted";
 
@@ -64,12 +66,7 @@ function MandateCard({ mandate }: { mandate: MandateView }) {
           },
           {
             label: m.governance.accounts,
-            value:
-              mandate.account_refs.length > 0 ? (
-                <span className="mono">{mandate.account_refs.join(", ")}</span>
-              ) : (
-                "—"
-              ),
+            value: <MandateAccounts mandate={mandate} empty="—" />,
           },
           {
             label: m.mandates.validity,
@@ -182,9 +179,12 @@ function LimitsTable({ data }: { data: RiskResponse }) {
             <span className="mono">
               {mandate.mandate_id} · v{mandate.version}
             </span>
-            {mandate.account_refs.length > 0 ? (
-              <span className="mono"> · {mandate.account_refs.join(", ")}</span>
-            ) : null}
+            {noAccountToSay(mandate) ? null : (
+              <>
+                <span className="mono"> · </span>
+                <MandateAccounts mandate={mandate} empty={null} />
+              </>
+            )}
           </caption>
           <thead>
             <tr>
@@ -231,22 +231,28 @@ export function RiskHealth() {
             {(data) => {
               const ks = data.kill_switch;
               const shown = level(ks.level);
+              const unread = stopNotRead(data.meta, ks);
               return (
                 <>
                   <KeyValues
                     items={[
                       {
                         label: m.health.killSwitch,
-                        value:
-                          ks.availability === "AVAILABLE" && shown ? (
-                            <strong>{shown}</strong>
-                          ) : (
-                            <AvailabilityTag availability={ks.availability} />
-                          ),
+                        value: unread ? (
+                          <strong>{m.health.simulationStop.value}</strong>
+                        ) : ks.availability === "AVAILABLE" && shown ? (
+                          <strong>{shown}</strong>
+                        ) : (
+                          <AvailabilityTag availability={ks.availability} />
+                        ),
                       },
-                      { label: m.health.since, value: ks.since ? <Time at={ks.since} seconds /> : "—" },
+                      {
+                        label: m.health.since,
+                        value: !unread && ks.since ? <Time at={ks.since} seconds /> : "—",
+                      },
                     ]}
                   />
+                  <SimulationStopNote meta={data.meta} />
                   <p className={s.note}>{m.health.noCommand}</p>
                   <SourceLine source={ks.source} readAt={data.meta.generated_at} />
                 </>

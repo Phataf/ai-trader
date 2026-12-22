@@ -45,12 +45,14 @@ from traderia.api.schemas import (
     ResponseMeta,
     RiskResponse,
     ServerClockView,
+    ServiceSessionsResponse,
     ServicesResponse,
     ServiceView,
     SimulationChainResponse,
     SimulationsResponse,
     Source,
 )
+from traderia.api.service_sessions import service_sessions_response, unread_sessions
 from traderia.api.simulations import NO_DIRECTORY, SimulationsReader
 from traderia.core.contracts.enums import DataOrigin
 from traderia.core.ports import Clock
@@ -330,6 +332,17 @@ class Assembler:
     def incidents(self) -> IncidentsResponse:
         meta, _ = self._environment()
         return incidents_response(meta)
+
+    def service_sessions(self) -> ServiceSessionsResponse:
+        """Lues sur une base ``SIMULATION`` seulement : ailleurs, le journal n'est pas même ouvert."""
+        meta, view = self._environment()
+        if meta.environment is not EnvironmentKind.SIMULATION:
+            availability = view.availability if meta.environment is None else Availability.NOT_DEPLOYED
+            return unread_sessions(meta, availability)
+        result = attempt("service_sessions", self._repo.chains)
+        if result.value is None:
+            return unread_sessions(meta, result.availability)
+        return service_sessions_response(meta, result.value)
 
     # --- unités de compte (option O1) : liste du code, observation de A reprise de /observation ---------------
 

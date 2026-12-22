@@ -16,7 +16,7 @@ const META: ResponseMeta = {
   api_version: "v1",
   generated_at: "2026-12-21T07:00:00Z",
   database: "AVAILABLE",
-  environment: "SIMULATION",
+  environment: "OPERATIONAL",
   read_only: true,
 };
 
