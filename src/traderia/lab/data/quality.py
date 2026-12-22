@@ -19,9 +19,11 @@ from pydantic import JsonValue
 from traderia.core.contracts import Bar
 from traderia.core.contracts.lab import DataQualityReport, QualityFinding, QualitySeverity
 from traderia.core.contracts.market import Timeframe
+from traderia.lab.registry.server_day import UTC_MIDNIGHT, ServerDay
 from traderia.storage.market import TIMEFRAMES
 
 from .mt5_csv import RowIssue
+from .server_days import is_known
 
 CHECKER_VERSION: Final = "1.1.0"
 """Version des règles et des seuils par défaut, écrite dans chaque rapport. 1.1.0 : fermetures hebdomadaires."""
@@ -175,8 +177,15 @@ def check_bars(
     has_volume: bool = True,
     expected_period: tuple[datetime, datetime] | None = None,
     thresholds: QualityThresholds = DEFAULT_THRESHOLDS,
+    server_day: ServerDay = UTC_MIDNIGHT,
 ) -> list[QualityFinding]:
-    """Constats sur les barres d'un symbole et d'une unité de temps, dans l'ordre du fichier."""
+    """Constats sur les barres d'un symbole et d'une unité de temps, dans l'ordre du fichier. ``server_day``, pour la
+    ``D1`` seulement, est la journée sur laquelle l'ouverture se juge ; une autre que le défaut est écrite dans un
+    constat d'information."""
+    if not is_known(server_day):
+        raise ValueError(f"journée hors de la liste du contrôle qualité : {server_day.server_day_id}")
+    if not server_day.is_default and timeframe != "D1":
+        raise ValueError(f"une journée du serveur ne se déclare que pour la D1, pas pour {timeframe}")
     findings: list[QualityFinding] = []
     total = rows_read if rows_read is not None else len(bars) + len(issues)
     if issues:
@@ -194,7 +203,20 @@ def check_bars(
     raw = _Columns.of(bars)
     step = int(TIMEFRAMES[timeframe].total_seconds())
     findings += _order_and_duplicates(raw, bars, symbol)
-    misaligned = raw.t % step != 0
+    if server_day.is_default:
+        misaligned = raw.t % step != 0
+    else:
+        misaligned = np.array([server_day.start_of(b.open_time_utc) != b.open_time_utc for b in bars], dtype=bool)
+        findings.append(
+            _finding(
+                "MISALIGNED",
+                "INFO",
+                len(bars),
+                f"ouvertures jugées sur la journée {server_day.label}",
+                symbol=symbol,
+                times=raw.t,
+            )
+        )
     if misaligned.any():
         findings.append(
             _finding(

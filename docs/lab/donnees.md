@@ -39,7 +39,8 @@ Convention horaire déclarée (`TimeBasis`) : `UTC`, ou heure d'un serveur calé
 | `INVALID_ROW` | Erreur au-delà de 0,1 % des lignes, sinon avertissement | Lignes refusées par la lecture ou le contrat |
 | `DUPLICATE` | Avertissement (identique) ; erreur (valeurs différentes) | Même instant d'ouverture |
 | `NON_MONOTONIC` | Avertissement | Horodatages qui reculent dans le fichier |
-| `MISALIGNED` | Erreur | Ouverture non alignée sur l'unité de temps |
+| `MISALIGNED` | Erreur | Ouverture non alignée sur l'unité de temps ; pour une `D1`, minuit UTC, ou la journée que le jeu déclare |
+| `MISALIGNED`, journée déclarée | Information | Nomme la journée utilisée, prise dans la liste fermée de `server_days.py` |
 | `GAP` | Information (barres manquantes) ; avertissement au-delà de 120 min | Hors fermeture de fin de semaine |
 | `GAP`, fermeture hebdomadaire | Avertissement, un constat daté par fermeture | Écart de plus d'une heure avec la fermeture habituelle du jeu (contrôle `1.1.0`) |
 | `GAP`, habitude non établie | Information sous 4 fermetures ; avertissement sans majorité | Une panne collée à un week-end ne se voit alors pas, et le rapport le dit |
@@ -50,6 +51,9 @@ Convention horaire déclarée (`TimeBasis`) : `UTC`, ou heure d'un serveur calé
 | `SPREAD_ANOMALY` | Avertissement (nul, extrême) ; information (absent) | Au-delà de 10 fois la médiane |
 | `VOLUME_ANOMALY` | Information | Volume nul, absent ou au-delà de 50 fois la médiane |
 | `COVERAGE` | Avertissement ; erreur sans aucune barre | Période attendue non couverte à 7 jours près |
+
+La journée déclarée n'a pas changé la version du contrôle, toujours `1.1.0` : sans elle, les constats sont les mêmes, et
+une nouvelle version rendrait à refaire tous les rapports existants. Un rapport qui l'utilise la nomme.
 
 La fermeture habituelle est la durée, à une heure près, de plus de la moitié des fermetures hebdomadaires du jeu. Le
 constat donne les dates ; il ne distingue pas une panne d'un jour férié. Limites :
