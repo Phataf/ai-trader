@@ -217,6 +217,7 @@ export type MandateId = string;
 export type Mode = "DEMO" | "REAL";
 export type ReceivedAt = string;
 export type SignedAt = string;
+export type SimulatedAccountRefs = string[];
 /**
  * État d'un document signé à l'instant de la lecture, sur l'horloge de l'API.
  *
@@ -227,6 +228,7 @@ export type DocumentStatus = "IN_FORCE" | "PENDING" | "NOT_STARTED" | "EXPIRED" 
 export type ValidFrom = string;
 export type ValidUntil = string;
 export type Version = number;
+export type WithheldAccountRefs = number;
 export type Mandates = MandateView[];
 export type Records1 = number | null;
 export type UnreadableRecords = number;
@@ -347,7 +349,9 @@ export type Unit = "FRACTION" | "MULTIPLE" | "COUNT" | "USD";
 export type Used = string | null;
 export type Limits = LimitUsageView[];
 export type MandateId1 = string;
+export type SimulatedAccountRefs1 = string[];
 export type Version2 = number;
+export type WithheldAccountRefs1 = number;
 export type Mandates1 = MandateRiskView[];
 /**
  * Raison pour laquelle le journal des sessions du service simulé ne donne aucune session.
@@ -882,10 +886,12 @@ export interface MandateView {
   mode: Mode;
   received_at: ReceivedAt;
   signed_at: SignedAt;
+  simulated_account_refs: SimulatedAccountRefs;
   status: DocumentStatus;
   valid_from: ValidFrom;
   valid_until: ValidUntil;
   version: Version;
+  withheld_account_refs: WithheldAccountRefs;
 }
 /**
  * Limites signées d'un mandat (``RiskLimits``), montants et fractions en chaînes décimales exactes.
@@ -1056,7 +1062,9 @@ export interface MandateRiskView {
   account_refs: AccountRefs1;
   limits: Limits;
   mandate_id: MandateId1;
+  simulated_account_refs: SimulatedAccountRefs1;
   version: Version2;
+  withheld_account_refs: WithheldAccountRefs1;
 }
 /**
  * Une limite d'un mandat en vigueur et sa consommation. ``used`` vaut ``None`` quand rien ne l'a lue (positions et

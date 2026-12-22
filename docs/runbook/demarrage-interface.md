@@ -418,11 +418,20 @@ Avant de lire quoi que ce soit, et avant toute séance d'observation.
 
 Un bandeau qui signale un type de base inattendu pour l'API : tout arrêter, ne rien conclure de l'écran.
 
-À ce stade, la simulation montre le type de la base et les files. Les services, les journaux vérifiés et l'arrêt
-d'urgence disent « non déployé » tant que rien ne les a écrits sur DEV-SIM (constaté le 22/12). « Chaîne simulée »,
-« Résultats exploratoires » et « Incidents » disent « Lecture non déployée ». Les mandats simulés ne sont pas encore
-affichés, et les comptes simulés seulement par leurs sessions. L'observation de A ne se lit que sur 8765. Une valeur
-absente n'est jamais zéro.
+À ce stade, la simulation montre le type de la base et les files. Les services et les journaux vérifiés disent « non
+déployé » tant que rien ne les a écrits sur DEV-SIM (constaté le 22/12). « Chaîne simulée », « Résultats
+exploratoires » et les refus d'« Incidents » disent « Lecture non déployée ». Les comptes simulés apparaissent par
+leurs sessions et par leur mandat, marqués « SIMULÉ » à côté du mode signé ; un compte écarté est compté, jamais tu.
+L'observation de A ne se lit que sur 8765. Une valeur absente n'est jamais zéro.
+
+**L'arrêt d'urgence de la simulation n'est pas lu par l'écran** : il vit dans un fichier et peut être armé. L'écran le
+dit (« Non lu par cet écran »). Pour le savoir, à la racine de la copie du dépôt qui a lancé le service :
+
+```powershell
+uv run --no-sync traderia kill-switch status --simulation
+```
+
+L'option `--simulation` arrive avec le service simulé.
 
 **« Sessions du service simulé »**, sur l'écran « Simulation » : une ligne par session écrite dans le journal d'audit
 (compte `sim-sNN`, début, arrêt demandé, fin, nature de la fin, limites atteintes). « sans fin écrite » : la session est

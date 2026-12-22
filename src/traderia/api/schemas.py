@@ -31,6 +31,8 @@ from traderia.core.simulated_sessions import EndKind
 
 DecimalText = Annotated[str, Field(pattern=r"^-?[0-9]+(\.[0-9]+)?$", max_length=40)]
 AccountRefText = Annotated[str, Field(pattern=r"^xm-demo-[a-z0-9][a-z0-9-]*$", max_length=40)]
+SIMULATED_ACCOUNT_PATTERN = r"^sim-s(0[1-9]|[1-9][0-9])$"  # compte d'une session simulée
+SimulatedAccountText = Annotated[str, Field(pattern=SIMULATED_ACCOUNT_PATTERN)]
 
 
 class ApiModel(BaseModel):
@@ -259,6 +261,8 @@ class MandateView(ApiModel):
     mode: Literal["DEMO", "REAL"]
     status: DocumentStatus
     account_refs: tuple[AccountRefText, ...]
+    simulated_account_refs: tuple[SimulatedAccountText, ...] = ()  # base de simulation seulement
+    withheld_account_refs: Annotated[int, Field(ge=0)] = 0  # non affichés, base de simulation
     valid_from: datetime
     valid_until: datetime
     issued_at: datetime
@@ -317,6 +321,8 @@ class MandateRiskView(ApiModel):
     mandate_id: SlugText
     version: Annotated[int, Field(ge=1)]
     account_refs: tuple[AccountRefText, ...]
+    simulated_account_refs: tuple[SimulatedAccountText, ...] = ()
+    withheld_account_refs: Annotated[int, Field(ge=0)] = 0
     limits: tuple[LimitUsageView, ...]
 
 
@@ -963,7 +969,7 @@ class ServiceSessionView(ApiModel):
     """Une session du service de contrôle simulé. Sans événement de fin lu, ``end_kind`` et ``ended_at`` sont nuls :
     en cours ou coupée, l'API ne tranche pas. ``limits`` nul : inconnues ; vide : aucune atteinte."""
 
-    account_ref: Annotated[str, Field(pattern=r"^sim-s(0[1-9]|[1-9][0-9])$")]
+    account_ref: SimulatedAccountText
     data_origin: Literal["SIMULATED"] = "SIMULATED"
     started_at: datetime
     stop_requested_at: datetime | None = None

@@ -384,6 +384,8 @@
         "mode": "DEMO",
         "status": "IN_FORCE",
         "account_refs": ["xm-demo-a"],
+        "simulated_account_refs": [],
+        "withheld_account_refs": 0,
         "valid_from": "2026-12-02T00:00:00Z",
         "valid_until": "2027-03-02T00:00:00Z",
         "issued_at": "2026-12-01T00:00:00Z",
@@ -418,6 +420,8 @@
         "mode": "DEMO",
         "status": "EXPIRED",
         "account_refs": ["xm-demo-a"],
+        "simulated_account_refs": [],
+        "withheld_account_refs": 0,
         "valid_from": "2026-11-01T00:00:00Z",
         "valid_until": "2026-12-01T00:00:00Z",
         "issued_at": "2026-12-01T00:00:00Z",
@@ -467,6 +471,8 @@
         "mandate_id": "m1-demo",
         "version": 1,
         "account_refs": ["xm-demo-a"],
+        "simulated_account_refs": [],
+        "withheld_account_refs": 0,
         "limits": [
           {
             "limit": "risk_per_trade",

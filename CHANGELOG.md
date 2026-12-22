@@ -7,6 +7,10 @@
 - Une session sans événement de fin est « sans fin écrite » ; un journal rompu, trop long, retenu ou illisible ne donne
   aucune session.
 - La lecture des sessions est copiée dans `traderia.core.simulated_sessions`, que l'API peut importer.
+- Sur une base `SIMULATION`, l'arrêt d'urgence n'est plus dit « non déployé » : « Non lu par cet écran », avec la
+  commande qui le donne. Un arrêt enregistré en base reste montré. Hors simulation, rien ne change.
+- Sur une base `SIMULATION`, le compte `sim-sNN` d'un mandat est listé, marqué « SIMULÉ » ; un compte écarté est compté.
+  Deux champs de plus sur `/mandates` et `/risk` : `simulated_account_refs`, `withheld_account_refs`.
 
 ## [Non publié] — 2026-12-22, écrans en simulation : environnement et séances
 

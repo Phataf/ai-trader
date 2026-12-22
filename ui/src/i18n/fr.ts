@@ -351,6 +351,11 @@ export const fr = {
     simulatedNotShown: "Les comptes simulés ne sont pas encore affichés.",
     noCommand:
       "Aucune commande ici : l'arrêt d'urgence se déclenche sur le poste du propriétaire tant que le jalon 1.8 n'est pas livré.",
+    simulationStop: {
+      value: "Non lu par cet écran",
+      note: "En simulation, l'arrêt d'urgence vit dans un fichier que cet écran ne lit pas : il peut être armé. Pour le savoir, depuis la copie du dépôt qui a lancé le service :",
+      issue: "Arrêt d'urgence de la simulation : non lu par cet écran, il peut être armé",
+    },
     seconds: (n: number) => `${n} s`,
     ago: (age: string) => `il y a ${age}`,
   },
@@ -657,6 +662,7 @@ export const fr = {
       REAL_LOCKED: "Réel verrouillé",
     },
     statusClock: "Statuts calculés sur l'horloge de l'API, non qualifiée (D3).",
+    withheldAccounts: (n: number) => `${n} compte${n > 1 ? "s" : ""} non affiché${n > 1 ? "s" : ""}`,
     mode: "Mode",
     modeDemo: "Démo",
     modeReal: "Réel (verrouillé)",
