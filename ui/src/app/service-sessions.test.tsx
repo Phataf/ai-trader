@@ -33,6 +33,7 @@ function session(account_ref: string, over: Partial<ServiceSessionView> = {}): S
     ended_at: null,
     end_kind: null,
     limits: null,
+    limits_touched: null,
     ...over,
   };
 }
@@ -42,11 +43,13 @@ const ON_LIMIT = session("sim-s01", {
   ended_at: "2026-12-24T13:41:00Z",
   end_kind: "ON_LIMIT",
   limits: ["risk.loss_budget", "risk.open_risk"],
+  limits_touched: ["risk.loss_budget", "risk.open_risk", "risk.loss_pause"],
 });
 const ORDINARY = session("sim-s02", {
   ended_at: "2026-12-24T13:50:00Z",
   end_kind: "ORDINARY",
   limits: [],
+  limits_touched: [],
 });
 const UNREAD = session("sim-s03", { ended_at: "2026-12-24T13:55:00Z", end_kind: "NOT_CONSTATED" });
 const OPEN = session("sim-s04");
@@ -143,6 +146,32 @@ describe("/simulation: sessions of the simulated control service", () => {
     expect(cell(all[1], "limits").textContent).toBe("aucune");
     expect(cell(all[2], "kind").textContent).toBe("non constatée");
     expect(cell(all[2], "limits").textContent).toBe("inconnues");
+  });
+
+  it("names the limits touched during the session and those still active at its end, on two lines", async () => {
+    serve(response());
+    const all = rows(await panel());
+    const lines = [...cell(all[0], "limits-lines").querySelectorAll("[data-line]")];
+    expect(lines.map((line) => line.textContent)).toEqual([
+      "Limites touchées pendant la session : risk.loss_budget, risk.open_risk, risk.loss_pause",
+      "Limites encore actives à la fin : risk.loss_budget, risk.open_risk",
+    ]);
+  });
+
+  it("keeps a limit lifted before the end among those touched", async () => {
+    serve(response({ sessions: [session("sim-s05", { ...ORDINARY, limits_touched: ["risk.loss_pause"] })] }));
+    const row = rows(await panel())[0];
+    expect(cell(row, "kind").textContent).toBe("ordinaire");
+    expect(cell(row, "touched").textContent).toBe("risk.loss_pause");
+    expect(cell(row, "limits").textContent).toBe("aucune");
+  });
+
+  it("says unknown or none for the limits touched, never one for the other", async () => {
+    serve(response());
+    const all = rows(await panel());
+    expect(cell(all[1], "touched").textContent).toBe("aucune");
+    expect(cell(all[2], "touched").textContent).toBe("inconnues");
+    expect(cell(all[3], "touched").textContent).toBe("—");
   });
 
   it.each<[SessionJournalProblem, string]>([

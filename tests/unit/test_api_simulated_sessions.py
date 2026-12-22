@@ -39,6 +39,7 @@ def end_facts(ending: EndKind = EndKind.ORDINARY, **over: Any) -> dict[str, Any]
     end: dict[str, Any] = {
         "kind": ending.value,
         "limits": [],
+        "limits_touched": [],
         "ledger_seq": 4,
         "open_positions": 0,
         "resting_orders": 0,
@@ -107,7 +108,8 @@ def test_a_finished_session_shows_its_instants_its_end_and_its_limits(journal: J
     asked = journal.clock.now()
     journal.write(STOP_REQUESTED, facts(positions=[7]))
     ended = journal.clock.now()
-    journal.write(ENDED, end_facts(EndKind.ON_LIMIT, limits=["risk.loss_budget"]))
+    touched = ["risk.loss_budget", "risk.loss_pause"]
+    journal.write(ENDED, end_facts(EndKind.ON_LIMIT, limits=["risk.loss_budget"], limits_touched=touched))
     response = read_journal(journal)
     assert (response.availability, response.problem) == (Availability.AVAILABLE, None)
     assert response.source.name == "tia.audit_events"
@@ -121,6 +123,7 @@ def test_a_finished_session_shows_its_instants_its_end_and_its_limits(journal: J
         "ended_at": ended,
         "end_kind": EndKind.ON_LIMIT,
         "limits": ("risk.loss_budget",),
+        "limits_touched": ("risk.loss_budget", "risk.loss_pause"),
     }
 
 
@@ -151,6 +154,22 @@ def test_an_ordinary_end_has_no_limit(journal: Journal) -> None:
     journal.write(ENDED, end_facts())
     [session] = read_journal(journal).sessions
     assert (session.end_kind, session.limits) == (EndKind.ORDINARY, ())
+
+
+def test_a_session_without_an_end_has_no_limits_touched_to_show(journal: Journal) -> None:
+    journal.start()
+    [session] = read_journal(journal).sessions
+    assert session.limits_touched is None
+
+
+@pytest.mark.parametrize(("written", "shown"), [(None, None), ([], ()), (["risk.open_risk"], ("risk.open_risk",))])
+def test_limits_touched_are_shown_as_written_unknown_apart_from_none(
+    journal: Journal, written: list[str] | None, shown: tuple[str, ...] | None
+) -> None:
+    journal.start()
+    journal.write(NOT_CONSTATED, end_facts(EndKind.NOT_CONSTATED, ledger_seq=None, limits_touched=written))
+    [session] = read_journal(journal).sessions
+    assert (session.limits, session.limits_touched) == (None, shown)
 
 
 def test_a_read_journal_without_any_session_is_available_and_empty(journal: Journal) -> None:
@@ -210,8 +229,22 @@ def test_a_body_that_is_not_an_audit_event_gives_no_session() -> None:
         (ENDED, {key: value for key, value in end_facts().items() if key != "data_origin"}, "SYSTEM", None),
         (ENDED, end_facts(), "SYSTEM", "sim-s02"),
         (ENDED, end_facts(limits=["Texte libre : compte 1234"]), "SYSTEM", None),
+        (ENDED, end_facts(limits_touched=["Texte libre : compte 1234"]), "SYSTEM", None),
+        (ENDED, end_facts(limits_touched="risk.loss_budget"), "SYSTEM", None),
+        (ENDED, {key: value for key, value in end_facts().items() if key != "limits_touched"}, "SYSTEM", None),
     ],
-    ids=["unknown action", "unknown kind", "category", "origin", "no origin", "subject", "limit name"],
+    ids=[
+        "unknown action",
+        "unknown kind",
+        "category",
+        "origin",
+        "no origin",
+        "subject",
+        "limit name",
+        "touched limit name",
+        "touched not a list",
+        "touched missing",
+    ],
 )
 def test_an_unreadable_session_event_gives_no_session(
     journal: Journal, action: str, payload: Mapping[str, Any], category: AuditCategory, subject: str | None

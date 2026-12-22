@@ -37,6 +37,7 @@ def end_facts(ending: EndKind = EndKind.ORDINARY, **over: Any) -> dict[str, Any]
     facts: dict[str, Any] = {
         "kind": ending.value,
         "limits": [],
+        "limits_touched": [],
         "ledger_seq": 3,
         "open_positions": 0,
         "resting_orders": 0,
@@ -83,11 +84,13 @@ def test_a_whole_session_is_read_back(written: Written) -> None:
     asked = written.clock.now()
     written.write(STOP_REQUESTED, positions=[7, 8])
     written.clock.advance(60)
-    written.write(ENDED, **end_facts(EndKind.ON_LIMIT, limits=["risk.loss_budget"]))
+    touched = ["risk.loss_budget", "risk.open_risk"]
+    written.write(ENDED, **end_facts(EndKind.ON_LIMIT, limits=["risk.loss_budget"], limits_touched=touched))
     finished = SessionEnd(
         kind=EndKind.ON_LIMIT,
         at=written.clock.now(),
         limits=("risk.loss_budget",),
+        limits_touched=("risk.loss_budget", "risk.open_risk"),
         ledger_seq=3,
         open_positions=0,
         resting_orders=0,
@@ -127,6 +130,23 @@ def test_an_end_recorded_later_as_not_constated_replaces_the_first_one(written: 
     [read] = written.read()
     assert read.end is not None
     assert (read.end.kind, read.end.at) == (EndKind.NOT_CONSTATED, written.clock.now())
+
+
+def test_a_limit_lifted_before_the_end_stays_among_those_touched(written: Written) -> None:
+    """La nature de la fin ne dépend que des limites encore actives."""
+    written.start()
+    written.write(ENDED, **end_facts(limits_touched=["risk.loss_pause"]))
+    [read] = written.read()
+    assert read.end is not None
+    assert (read.end.kind, read.end.limits, read.end.limits_touched) == (EndKind.ORDINARY, (), ("risk.loss_pause",))
+
+
+def test_limits_touched_that_are_not_known_stay_unknown_not_empty(written: Written) -> None:
+    written.start()
+    written.write(NOT_CONSTATED, **end_facts(EndKind.NOT_CONSTATED, limits_touched=None, ledger_seq=None))
+    [read] = written.read()
+    assert read.end is not None
+    assert read.end.limits_touched is None
 
 
 def test_other_audit_events_are_ignored(written: Written) -> None:
@@ -170,14 +190,23 @@ MALFORMED: list[tuple[str, str, dict[str, Any]]] = [
     ("stop without positions", STOP_REQUESTED, {}),
     ("positions not a list", STOP_REQUESTED, {"positions": "7"}),
     ("position not an integer", STOP_REQUESTED, {"positions": ["7"]}),
-    ("end without kind", ENDED, {"limits": []}),
+    ("end without kind", ENDED, {"limits": [], "limits_touched": []}),
+    ("limits touched missing", ENDED, {k: v for k, v in end_facts().items() if k != "limits_touched"}),
+    ("limits touched not a list", ENDED, end_facts(limits_touched="risk.loss_budget")),
+    ("limits touched as a flag", ENDED, end_facts(limits_touched=False)),
+    ("limits touched with a number", ENDED, end_facts(limits_touched=["risk.open_risk", 1])),
+    (
+        "limits touched missing, not constated",
+        NOT_CONSTATED,
+        {k: v for k, v in end_facts(EndKind.NOT_CONSTATED).items() if k != "limits_touched"},
+    ),
     ("unknown end kind", ENDED, end_facts(kind="FINIE")),
     ("limits not a list", ENDED, end_facts(limits="risk.loss_budget")),
     ("not constated written as ended", ENDED, end_facts(EndKind.NOT_CONSTATED)),
     ("ordinary written as not constated", NOT_CONSTATED, end_facts()),
     ("count not an integer", ENDED, end_facts(open_positions="0")),
     ("count as a boolean", ENDED, end_facts(open_positions=False)),
-    ("count missing", ENDED, {"kind": "ORDINARY", "limits": [], "ledger_seq": 1}),
+    ("count missing", ENDED, {"kind": "ORDINARY", "limits": [], "limits_touched": [], "ledger_seq": 1}),
 ]
 
 
