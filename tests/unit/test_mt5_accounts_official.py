@@ -16,6 +16,7 @@ from tests.fake_broker_support import make_broker
 from tests.mt5_simulator import SimulatedMt5
 from tests.mt5_support import demo_config
 from traderia.config.loading import ConfigError
+from traderia.core.contracts.enums import Approach
 from traderia.mt5.accounts import blocking_for_orders, check_account, load_demo_accounts
 from traderia.mt5.adapter import ACCOUNT_STOPOUT_MODE_PERCENT, COPY_TICKS_ALL, TIMEFRAME_CODES
 from traderia.mt5.errors import ErrorKind, Mt5Error, Mt5LastError, classify_error
@@ -29,11 +30,17 @@ EXAMPLE = ROOT / "config" / "demo" / "accounts.example.yaml"
 
 def test_example_configuration_loads_and_is_not_filled() -> None:
     accounts = load_demo_accounts(EXAMPLE)
-    assert set(accounts) == {"xm-demo-a", "xm-demo-b", "xm-demo-c", "xm-demo-lab"}
+    assert set(accounts) == {"xm-demo-a", "xm-demo-b", "xm-demo-c", "xm-demo-r", "xm-demo-lab"}
     a = accounts["xm-demo-a"]
     assert not a.is_filled and a.secret_ref == "xm-demo-a.password"
     with pytest.raises(ConfigError, match="à renseigner"):
         a.require_filled()
+
+
+def test_the_acceptance_account_has_its_own_unfilled_entry() -> None:
+    r = load_demo_accounts(EXAMPLE)["xm-demo-r"]
+    assert r.approach == Approach.ACCEPTANCE_TEST and not r.is_filled
+    assert r.portable and r.terminal_path == r"C:\TraderIA\terminals\xm-demo-r\terminal64.exe"
 
 
 def write(tmp_path: Path, body: str) -> Path:
