@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-22, vérification d'intégrité du service simulé
+
+- **Défaut corrigé** : la recherche des tables cachées au rôle de contrôle pouvait échouer selon le plan choisi par
+  PostgreSQL. La vérification n'aboutissait pas et toute entrée était refusée (`risk.integrity`). Les droits se
+  demandent maintenant par numéro de colonne ; une réponse inconnue compte comme « cachée ».
+- Le journal `runtime.integrity_unknown` donne le code de la base (`sqlstate`), jamais son texte.
+- Sessions simulées `sim-s03` et `sim-s04` déclarées. Aucune migration, aucun contrat, aucun droit.
+
 ## [Non publié] — 2026-12-22, contrôles d'import HISTO-XM (adaptateur 1.3.0)
 
 - Laboratoire : sept contrôles (C1 à C7) avant l'import d'un jeu du compte de démo lu par HISTO-XM (séance de l'appel,
