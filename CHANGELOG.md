@@ -4,7 +4,7 @@
 
 - Nouvelle commande `traderia api serve-sim` : lecture de DEV-SIM seulement, sous `tia_ui`, sans mot de passe ni
   coffre ; toute différence d'hôte, de port, de base, de type, de rôle, de révision ou de droits est un refus nommé.
-  L'API du propriétaire (8765) ne change pas. Aucune migration.
+  L'API du propriétaire refuse désormais le port 8766, et rien d'autre. Aucune migration.
 - Interface : `TRADERIA_UI_API_PORT` choisit 8765 (défaut) ou 8766 ; l'en-tête nomme l'API lue et un bandeau signale
   une base d'un type inattendu pour elle.
 

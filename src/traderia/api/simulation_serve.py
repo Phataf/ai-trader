@@ -20,14 +20,13 @@ from typing import Final
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Connection, Engine
 
-from traderia.api.serve import API_ROLE, ApiServeRefusedError, ServePlan, is_loopback
+from traderia.api.serve import API_ROLE, SIMULATION_API_PORT, ApiServeRefusedError, ServePlan, is_loopback
 from traderia.api.startup_rights import rights_deviations, rights_refusal
 from traderia.config.loading import load_yaml_model
 from traderia.core.contracts.enums import DataOrigin
 from traderia.storage.db.settings import DatabaseSettings
 from traderia.storage.db.simulation import SimulationDatabaseRefusedError, open_simulation_engine
 
-SIMULATION_API_PORT: Final = 8766
 DEFAULT_SIMULATION_API_PATH: Final = Path("config/ops/api-sim.yaml")
 ALEMBIC_READS: Final = frozenset(
     {"lecture en trop public.alembic_version.version_num", "table public.alembic_version:SELECT"}

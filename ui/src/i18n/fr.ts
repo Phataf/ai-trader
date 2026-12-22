@@ -348,6 +348,7 @@ export const fr = {
     positions: "Positions ouvertes",
     clock: "Écart d'horloge du serveur",
     noAccount: "Aucun compte déclaré ni photographié.",
+    simulatedNotShown: "Les comptes simulés ne sont pas encore affichés.",
     noCommand:
       "Aucune commande ici : l'arrêt d'urgence se déclenche sur le poste du propriétaire tant que le jalon 1.8 n'est pas livré.",
     seconds: (n: number) => `${n} s`,

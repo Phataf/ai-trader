@@ -337,10 +337,15 @@ const QUEUES_FOLD: (m: Messages) => Fold<IntegrityResponse> = (m) => ({
     queues.availability !== "AVAILABLE" || queues.queues.some((q) => q.dead > 0 || q.lease_expired),
 });
 
+/** The list holds the demo accounts only: over a simulation database, empty does not mean that no account exists. */
+function noAccountText(m: Messages, meta: AccountsResponse["meta"]): string {
+  return meta.environment === "SIMULATION" ? m.health.simulatedNotShown : m.health.noAccount;
+}
+
 const ACCOUNTS_FOLD: (m: Messages, qualified: boolean) => Fold<AccountsResponse> = (m, qualified) => ({
-  summary: ({ accounts }) =>
+  summary: ({ accounts, meta }) =>
     accounts.length === 0
-      ? m.health.noAccount
+      ? noAccountText(m, meta)
       : (qualified ? m.health.summary.accounts : m.health.summary.accountsUnqualified)(
           accounts.filter((a) => a.snapshot.availability === "AVAILABLE").length,
           accounts.length,
@@ -866,7 +871,7 @@ export function HealthOverview() {
             >
               {(data) =>
                 data.accounts.length === 0 ? (
-                  <EmptyState title={m.health.noAccount}>
+                  <EmptyState title={noAccountText(m, data.meta)}>
                     {data.declared_availability !== "AVAILABLE"
                       ? m.health.declaredUnavailable(m.health.availability[data.declared_availability])
                       : null}

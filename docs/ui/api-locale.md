@@ -66,6 +66,7 @@ uv run traderia api serve
   acceptées : `0.0.0.0`, `::`, une adresse du réseau et tout nom d'hôte, `localhost` compris, sont refusés **sans
   exception**. Aucune option n'ouvre l'API au réseau avant l'authentification du jalon 4.7 (décision de la
   coordination du 2026-12-08).
+- Le port `8766` est refusé : il est réservé à l'API de simulation (ci-dessous).
 - Elle vérifie le type de la base (`check_startup`) et refuse de démarrer si la provenance ne correspond pas :
   `XM_DEMO` par défaut ; avec `--simulation`, elle lit une base `SIMULATION`.
 - Elle vérifie aussi `current_user = tia_ui`, et refuse de démarrer sinon.
