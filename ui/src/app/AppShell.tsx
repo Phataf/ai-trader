@@ -1,8 +1,17 @@
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
-import { Clock, Ellipsis, FlaskConical, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
+import {
+  Clock,
+  Ellipsis,
+  FlaskConical,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+  TriangleAlert,
+} from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useApiEnvironment } from "@/api/hooks";
+import type { ApiKind } from "@/data/apiTarget";
 import { useDataSource } from "@/data/hooks";
 import type { Environment } from "@/domain/types";
 import { useI18n } from "@/i18n";
@@ -11,6 +20,10 @@ import { formatUtc } from "@/lib/time";
 import s from "./AppShell.module.css";
 import { GROUP_ORDER, NAV, type NavItem, type NavKey } from "./nav";
 import { usePreferences } from "./preferences";
+
+function apiKind(): ApiKind {
+  return import.meta.env.VITE_API_TARGET === "simulation" ? "simulation" : "owner";
+}
 
 /** Loaded on first use (and prefetched when the browser is idle) to keep the initial bundle small. */
 const loadPalette = () => import("./CommandPalette");
@@ -99,6 +112,36 @@ function EnvironmentChip({ environment }: { environment: Environment }) {
       {m.env[environment]}
       {environment === "REAL" ? <strong> — {m.env.realWarning}</strong> : null}
     </span>
+  );
+}
+
+/**
+ * Which local API the screens read, shown at all times in operational mode, and called out when the type of the base it
+ * reads is not the expected one. Nothing is claimed while the base type is unknown.
+ */
+function ApiChip() {
+  const { m } = useI18n();
+  const { info } = useDataSource();
+  if (info.mock) return null;
+  return (
+    <span className={s.apiChip} data-api={apiKind()}>
+      <span className="visually-hidden">{m.api.label} : </span>
+      {m.api[apiKind()]}
+    </span>
+  );
+}
+
+function ApiBanner({ environment }: { environment: Environment }) {
+  const { m } = useI18n();
+  const { info } = useDataSource();
+  if (info.mock || environment === "UNKNOWN") return null;
+  const simulation = apiKind() === "simulation";
+  if (simulation === (environment === "SIMULATION")) return null;
+  return (
+    <section className={s.clockBanner} aria-label={m.api.warning}>
+      <TriangleAlert size={15} strokeWidth={2} aria-hidden="true" />
+      <strong>{simulation ? m.api.simulationElsewhere : m.api.ownerOnSimulation}</strong>
+    </section>
   );
 }
 
@@ -236,10 +279,12 @@ export function AppShell() {
             <kbd className={s.kbd}>{m.palette.shortcut}</kbd>
           </Button>
           <div className={s.headerRight}>
+            <ApiChip />
             <EnvironmentChip environment={environment} />
           </div>
         </header>
         <MockBanner />
+        <ApiBanner environment={environment} />
         <ClockBanner />
         <main id="content" className={s.content}>
           <Outlet />

@@ -25,8 +25,10 @@ embargo de fin de région compris, jamais sur la période du segment scellé ; c
   (sens, sortie au stop, fenêtre) ; ``rejection_report`` les juge, avec les années civiles UTC de la région comme
   sous-périodes (R2) et le témoin déclaré dans ``failure_criteria`` (R7, ``validation.declaration``).
 - **Fenêtres déjà exposées** : une fenêtre de test qui chevauche l'exposition antérieure d'une autre expérience de
-  la famille, ou un usage déclaré, est comptée à part (``previously_exposed_windows``) ; une conclusion ``MARKET`` est
-  alors refusée.
+  la famille, ou un usage déclaré, sur un même instrument ou un même sous-jacent déclaré (ADR 0035, § 7), est comptée
+  à part (``previously_exposed_windows``) ; une conclusion ``MARKET`` est alors refusée. Une telle exposition
+  antérieure, sur données réelles, dont un instrument n'a pas de sous-jacent déclaré, fait refuser l'exécution avant
+  la consignation de l'exposition, donc avant toute lecture.
 
 Le résultat reste ``INCONCLUSIVE`` : la décision demande la famille complète (``validation.decision``). Rien ici
 n'autorise un trading ni ne qualifie une stratégie.
@@ -51,7 +53,7 @@ from traderia.core.contracts.lab import CostScenarioResult, ExperimentResult, Ex
 from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
 from traderia.lab.data import DatasetCatalog
-from traderia.lab.registry import DataExposure
+from traderia.lab.registry import DataExposure, EquivalenceIndex
 from traderia.lab.validation.config import BoundThresholds
 from traderia.lab.validation.decision import MarketEvidence
 from traderia.lab.validation.declaration import read_witness_declaration, witness_config_strings
@@ -311,11 +313,16 @@ def run_walk_forward_experiment(
     clock: Clock,
     repository: Path,
     bound: BoundThresholds,
-    prior_exposures: Sequence[DataExposure] = (),
-    family_experiment_ids: Sequence[UUID] = (),
+    prior_exposures: Sequence[DataExposure],
+    family_experiment_ids: Sequence[UUID],
+    equivalences: EquivalenceIndex,
 ) -> WalkForwardReport:
-    """``prior_exposures`` et ``family_experiment_ids`` : lus au registre avant l'appel (expositions antérieures et
-    essais enregistrés de la famille), pour repérer les fenêtres déjà exposées."""
+    """``prior_exposures``, ``family_experiment_ids`` et ``equivalences`` : lus au registre avant l'appel (expositions
+    antérieures, essais enregistrés de la famille, sous-jacents déclarés), pour repérer les fenêtres déjà exposées.
+    Sans valeur par défaut : un oubli ferait passer une période exposée pour vierge.
+
+    Ordre : contrôle des expositions de la famille (refus d'un usage antérieur sur un sous-jacent non déclaré), puis
+    consignation de l'exposition (refus d'un instrument lu sans sous-jacent déclaré), puis seulement la lecture."""
     backtest = request.backtest
     spec = backtest.spec
     if backtest.phase != "EXPLORATION" or spec.purpose == "CONFIRMATORY":
@@ -359,6 +366,13 @@ def run_walk_forward_experiment(
         data_origins=spec.data_origins,
     )
     try:
+        check = family_exposure_check(  # refuse un usage antérieur sur un sous-jacent non déclaré, avant tout
+            prior_exposures,
+            experiment_id=spec.experiment_id,
+            family_experiment_ids=family_experiment_ids,
+            instruments=opened.instruments,
+            equivalences=equivalences,
+        )
         recorder.record_exposure(exposure)  # avant toute lecture, calendrier compris
     except Exception as error:
         recorder.record_result(aborted_result(backtest, opened, None, clock, error), run.run_id)
@@ -368,12 +382,6 @@ def run_walk_forward_experiment(
         calendar = TradingCalendar.from_timestamps(b.open_time_utc for b in bars)
         windows = walk_forward_for_split(spec.split, calendar, request.scheme, sealed)
         evaluator = _WindowEvaluator(request, bars, seeds)
-        check = family_exposure_check(
-            prior_exposures,
-            experiment_id=spec.experiment_id,
-            family_experiment_ids=family_experiment_ids,
-            instruments=[ref.key for ref in opened.instruments],
-        )
 
         def before_read(window: WalkForwardWindow) -> None:
             if not (start <= window.train.start and window.test.end <= end):
