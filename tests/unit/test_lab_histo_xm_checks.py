@@ -4,6 +4,8 @@ fictives : aucune provenance n'est construite ici."""
 
 from __future__ import annotations
 
+import re
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -272,3 +274,106 @@ def test_c7_a_quote_from_the_future_is_refused() -> None:
 @pytest.mark.parametrize("value", [True, "1767693600", 1.5])
 def test_c7_an_unreadable_quote_time_is_refused(value: object) -> None:
     refused("C7", quote_time_server=value)
+
+
+MINUTE = timedelta(minutes=1)
+LAST_MINUTE = at("2026-01-06 10:06:00")
+MINUTES = [LAST_MINUTE - MINUTE * n for n in range(8, -1, -1)]
+
+
+def minute_bars(call: datetime = CALL, **changes: Any) -> checks.BarsFile:
+    return bars(MINUTES, call, timeframe="M1", **changes)
+
+
+def names_m1(message: str) -> bool:
+    """« M15 » contient « M1 » : l'unité se cherche comme un mot entier."""
+    return re.search(r"\bM1\b", message) is not None
+
+
+def test_the_notes_name_every_unit_that_was_judged() -> None:
+    alone, both = run()[0], run(bars(TIMES, CALL), minute_bars())[0]
+    assert "M15" in alone and not names_m1(alone)
+    assert "M15" in both and names_m1(both)
+
+
+def test_c3_is_judged_on_the_call_of_every_file() -> None:
+    saturday = window(at("2026-01-10 10:00:00"))
+    assert names_m1(refused("C3", bars(TIMES, CALL), minute_bars(window_ms=saturday)))
+
+
+@pytest.mark.parametrize(("seconds", "closed"), [(0, True), (-1, False)])
+def test_c4_uses_the_length_of_the_bar_of_each_file(seconds: int, closed: bool) -> None:
+    """Une M1 dure une minute : avec la tolérance, seule une barre ouverte après la fin de l'appel est refusée."""
+    minute = minute_bars(window_ms=window(LAST_MINUTE + timedelta(seconds=seconds), 0))
+    if closed:
+        run(bars(TIMES, CALL), minute)
+    else:
+        assert names_m1(refused("C4", bars(TIMES, CALL), minute))
+
+
+@pytest.mark.parametrize(("seconds", "fresh"), [(1860, True), (1861, False)])
+def test_c5_has_the_same_threshold_for_every_file(seconds: int, fresh: bool) -> None:
+    minute = minute_bars(window_ms=window(LAST_MINUTE + timedelta(seconds=seconds)))
+    if fresh:
+        run(bars(TIMES, CALL), minute)
+    else:
+        assert names_m1(refused("C5", bars(TIMES, CALL), minute))
+
+
+def test_c5_a_minute_file_stopped_three_days_earlier_is_refused() -> None:
+    old = [moment - timedelta(days=3) for moment in MINUTES]
+    assert names_m1(refused("C5", bars(TIMES, CALL), bars(old, CALL, timeframe="M1")))
+
+
+def test_c4_judges_the_latest_time_of_the_csv_not_its_last_row() -> None:
+    times = [*TIMES[:-1], LAST + QUARTER * 4, LAST]
+    refused("C4", bars(times, CALL))
+
+
+@pytest.mark.parametrize("value", [10**17, 10**20, -(10**17)])
+def test_c2_an_instant_out_of_range_is_refused(value: int) -> None:
+    refused("C2", bars(TIMES, CALL, window_ms=[value, value + 1000]))
+    refused("C2", quote_window_ms=[value, value + 1000])
+
+
+@pytest.mark.parametrize("value", [10**20, -(10**17)])
+def test_c7_a_quote_time_out_of_range_is_refused(value: int) -> None:
+    refused("C7", quote_time_server=value)
+
+
+@pytest.mark.parametrize("suffix", ["+02:00", "Z"])
+def test_c2_a_csv_time_with_a_time_zone_is_refused(suffix: str) -> None:
+    times = tuple(text(moment) + suffix for moment in TIMES)
+    refused("C2", replace(bars(TIMES, CALL), times=times, first_bar=times[0], last_bar=times[-1]))
+
+
+def full_weeks(weeks: int, *, holes: frozenset[int] = frozenset(), first_monday: str = "2026-01-05") -> list[datetime]:
+    """Une barre chaque jour ouvré à 00:00 et la clôture du vendredi ; les semaines ``holes`` (rangs) n'ont rien le
+    mercredi."""
+    times: list[datetime] = []
+    for index in range(weeks):
+        monday = at(f"{first_monday} 00:00:00") + timedelta(weeks=index)
+        times.extend(monday + timedelta(days=day) for day in range(5) if not (day == 2 and index in holes))
+        times.append(monday + timedelta(days=4, hours=23, minutes=45))
+    return times
+
+
+@pytest.mark.parametrize(("holes", "count"), [(frozenset(), 0), (frozenset({1}), 1)])
+def test_c6_says_it_judges_the_opening_only_and_counts_the_weeks_with_a_missing_day(
+    holes: frozenset[int], count: int
+) -> None:
+    notes = history(full_weeks(5, holes=holes))
+    assert "ne juge que l'ouverture" in notes
+    assert f"jour ouvré entier sans barre : {count}" in notes
+    assert ("2026-01-11" in notes) is bool(count)  # la semaine est nommée par son dimanche
+
+
+def test_c6_a_long_list_of_weeks_with_a_missing_day_is_cut_after_the_first_ten() -> None:
+    notes = history(full_weeks(12, holes=frozenset(range(12))))  # du 05/01 au 27/03, sans fête
+    assert "jour ouvré entier sans barre : 12" in notes
+    assert "2026-03-08" in notes and "2026-03-15" not in notes
+
+
+def test_c6_a_holiday_week_with_a_missing_day_is_not_counted() -> None:
+    times = full_weeks(5, holes=frozenset({1, 2}), first_monday="2025-12-15")  # semaines du 25/12 et du 1/1
+    assert "jour ouvré entier sans barre : 0" in history(times)
