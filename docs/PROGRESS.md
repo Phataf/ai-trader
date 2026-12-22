@@ -1,11 +1,91 @@
 # Avancement du projet
 
-À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-21 vers
-12:35 UTC** (`main` = `b1b27ac`, décisions du propriétaire du 20/12 et du 21/12 ; la section « Mise à jour du
-2026-12-21 à 12:35 » prime sur les suivantes). Les sections « Jalons » et suivantes gardent l'historique ; l'état
+À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-22 vers
+02:34 UTC** (`main` = `336afa2`, décisions du propriétaire du 21/12 et du 22/12 ; la section « Mise à jour du
+2026-12-22 à 02:34 » prime sur les suivantes). Les sections « Jalons » et suivantes gardent l'historique ; l'état
 courant est ici. L'état de chaque chantier est dans `docs/chantiers/etat-chantier-N.md`.
 
-## Mise à jour du 2026-12-21 à 12:35 UTC (`main` = `b1b27ac`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-22 à 02:34 UTC (`main` = `336afa2`) — prime sur les sections suivantes
+
+| Élément | État |
+| --- | --- |
+| Cible | **26 décembre** : première plateforme en observation et en simulation, avec une interface exploitable. Le marché est fermé ce samedi : démarrage technique, consultation des observations et démonstration par rejeu dans les bancs existants. **28 décembre** : première séance continue pendant une journée ouvrée. Point de contrôle le 23 décembre vers 18:00 UTC |
+| `main` | `336afa2`. Dix-sept PR fusionnées par le propriétaire depuis `b1b27ac` (liste ci-dessous). Les trois dernières, n°180, n°181 et n°182, avaient six contrôles verts sur leur tête. Aucune PR ouverte. Tête Alembic : **0018** (journal des commandes, n°175), appliquée en CI et sur DEV-SIM seulement |
+| Terminal A | **D12 exécutée une seule fois le 21/12 à 20:01 UTC** par le propriétaire, sans relance (`XM_DEMO`). Serveur à UTC+2 ce jour-là, mesure datée et non constante. `EURUSD` y est désactivé à la négociation ; `EURUSD#` est affiché en « Accès complet » (constat visuel du propriétaire, à confirmer par la première lecture). Détail : `docs/runbook/xm-facts.md` |
+| Observation périodique de A | Code complet sur `main`, verrou exclusif des lectures MT5 compris (n°172). Jamais lancée. Restent : réouverture de A avec ses protections, constat H-OBS-1, arbre de lancement, confirmation du propriétaire |
+| HISTO-XM | Conception arrêtée, code en cours. Lecture visée le 23/12, sur confirmation du propriétaire. Aucun historique XM lu ni importé |
+| Base de simulation (DEV-SIM) | Révision 0018. Vide : aucun service n'y a tourné. La base du propriétaire (révision 0016) n'est ni migrée ni utilisée |
+| Service de contrôle | Sur `main` : lectures de positions vers le carnet des sorties (n°169), signataire des sorties (n°171), journal durable des commandes (n°175), passerelle d'un compte fermée quand son journal n'est pas sûr (n°181). Aucun point d'entrée `traderia-runtime` : la composition du service en simulation est en développement |
+| Producteur de stratégie | `traderia-strategy-sim` sur `main` (n°176, n°180), en simulation seulement. **Il refuse de démarrer** : il lui manque la série journalière (D1) |
+| Exécution de bout en bout | Première trace conservée, dans les bancs FakeBroker (n°178) : `tests/fixtures/end_to_end/resume.md`. `SIMULATED`, sur des prix inventés : elle montre que le circuit fonctionne, pas qu'il rapporte |
+| Laboratoire | Évaluation des critères de la porte 2 (n°168), fichiers compagnons dans l'empreinte d'un jeu (n°177, ADR 0053). Aucun résultat sur données représentatives |
+| Interface | Écrans Simulation, Résultats exploratoires et Incidents (n°174), sans source branchée : ils affichent « non déployée ». API de simulation sur le port 8766 en développement |
+| Comptes B et C | Fiches d'installation, procédure de première lecture et lanceur par compte écrits, non publiés. Aucune lecture |
+| Gardien MQL5 | Chargé sur aucun terminal, jamais compilé. Compilation d'essai isolée autorisée, pas encore faite |
+| Sauvegarde D2 | Non faite. Prioritaire ; le propriétaire donnera le support et le créneau. Moratoire sur les worktrees maintenu |
+| Budget d'exécution API | 0 USD. Réel verrouillé (ADR 0006). Aucun ordre, aucun `order_check` |
+
+**Règle permanente : le compte réel du propriétaire n'est rattaché à rien dans ce projet.** Aucun fichier ne le décrit,
+aucun programme ne s'y connecte. Avant chaque séance sur un terminal du projet, le propriétaire constate que ce terminal
+affiche le compte de démo attendu et que le compte réel ne figure pas dans sa liste de comptes ; sinon, rien n'est
+lancé.
+
+### PR fusionnées depuis `b1b27ac`
+
+- **21/12** : n°166 (ADR 0039, 0049 à 0053 et amendement 1 de l'ADR 0044), n°169 (lectures de positions), n°172
+  (verrou des lectures MT5), n°170 (fraîcheur de la tendance journalière, test), n°167 (continuité), n°171 (signataire
+  des sorties), n°175 (journal des commandes, migration 0018), n°176 (producteur en simulation), n°174 (écrans, phase
+  1), n°168 (porte 2), n°178 (trace de bout en bout), n°177 (fichiers compagnons), n°173 (exemple de l'entrée
+  `xm-demo-r`), n°179 (constats de D12).
+- **22/12** : n°180 (marché simulé rejoué à l'heure réelle, refus d'un démarrage incomplet), n°181 (passerelle d'un
+  compte), n°182 (banc PowerShell : un PID fictif ne se confond plus avec un PID réel ; tests seulement).
+
+### Décision du propriétaire du 21/12 à 20:08
+
+Pour `xm-demo-a`, les heures MT5 sont en heure du serveur XM. L'écart de +2 h est une mesure, jamais une constante du
+code. La valeur brute est gardée ; un changement d'écart n'est accepté qu'après deux mesures concordantes. L'historique
+n'est pas converti avec cette seule mesure. B, C et R restent à mesurer séparément.
+
+### Décisions du propriétaire du 22/12 à 00:30
+
+1. **HISTO-XM** lit aussi 25 caractéristiques d'`EURUSD#` et l'heure de sa cotation, sans nouvelle lecture D12. La
+   lecture elle-même reste soumise à sa confirmation.
+2. **Comptes simulés `sim-*`** : réservés à DEV-SIM, avec une base `SIMULATION` et le FakeBroker. Le mandat signé couvre
+   l'identité de la session et sa nature simulée. Les pertes et résultats des anciennes sessions sont conservés.
+3. **Un mandat signé par session simulée**, plusieurs pouvant l'être à l'avance. Nouvelle décision après une limite
+   atteinte, un arrêt d'urgence ou une fin non constatée.
+4. **Statut réservé à la simulation** : aucune admission d'une stratégie sur XM, exigences statistiques inchangées.
+5. **Clé éphémère** aléatoire, en mémoire, jamais journalisée. Les preuves de vérification et les empreintes des
+   commandes sont conservées. Aucune ancienne commande n'est renvoyée après un redémarrage.
+6. **Journée D1** explicitement déclarée, avec vérification de l'agrégation M15, des changements d'heure et de l'absence
+   de données futures.
+7. **Migration 0019** (vue du registre) en CI et sur DEV-SIM exclusivement. Les autres migrations sont présentées à
+   part.
+8. **Compilation d'essai** du gardien, isolée, tous les terminaux MT5 fermés. Aucun chargement, aucun terminal lancé,
+   aucun ordre.
+9. **Sauvegarde D2** prioritaire ; support et créneau à venir.
+
+Le même texte demande de comparer, avant tout trading simultané sur plusieurs comptes de démo, les expositions par
+instrument canonique (`fx:EUR/USD`) et non par nom MT5. Il admet une voie exploratoire à coûts provisoires, séparée de
+la qualification : un coût déclaré n'est jamais présenté comme mesuré, et un swap inconnu n'est jamais nul. Aucune de
+ces décisions n'autorise un ordre, une dépense, une connexion nouvelle ni une migration de la base du propriétaire.
+
+### Anomalies ouvertes (22/12, 02:34)
+
+- **Heure du serveur** : le code n'applique pas encore la convention décidée pour `xm-demo-a`. À corriger avant tout
+  ordre : fermeture du vendredi et âge des prix en dépendent.
+- **Série D1 absente** : le producteur en simulation ne démarre pas.
+- **Coûts XM non mesurés** : marge, commission, plancher de spread, minute des swaps. Aucun backtest `XM_DEMO` sans eux.
+- **Barres XM** : aucun walk-forward ni exploration avant la reconnaissance d'un même instrument sous plusieurs noms.
+- **Arrêt d'urgence en base** : `tia.kill_switch_states` et `tia.kill_switch_commands` n'ont toujours aucun écrivain
+  dans `src`.
+- **Verrou des lectures MT5** : il vaut pour une seule session Windows.
+- **Droits de `tia_ui`** au niveau du schéma `public` et de la base : toujours à vérifier sur la base du propriétaire.
+- **Docstrings de la n°161** : elles portent des noms de plans internes ; correction de documentation à faire.
+- **Avertissement « outdated server build »** sur A et **-10005** hors ligne : constatés, sans conclusion.
+- Les hypothèses non vérifiées restent dans `docs/runbook/xm-facts.md`.
+
+## Mise à jour du 2026-12-21 à 12:35 UTC (`main` = `b1b27ac`)
 
 | Élément | État |
 | --- | --- |
