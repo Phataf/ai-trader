@@ -1,5 +1,6 @@
 """Émission des commandes signées, partie hors base (jalon 1.6, incrément 3) : une commande que l'assemblage refuse
-n'atteint jamais la base. Les cas d'usage unique et d'anti-rejeu sont dans ``tests/integration/test_pg_issuance.py``."""
+n'existe jamais, et ce refus tient même si la base échoue. L'enregistrement des décisions refusées est dans
+``test_control_refused_decisions.py``, l'usage unique et l'anti-rejeu dans ``tests/integration/test_pg_issuance.py``."""
 
 from __future__ import annotations
 
@@ -20,10 +21,10 @@ from traderia.storage.audit import AuditLog, verify_audit
 
 
 class UntouchableEngine:
-    """Moteur de base qui échoue au moindre usage : prouve qu'un refus d'assemblage ne lit ni n'écrit rien."""
+    """Moteur de base qui échoue au moindre usage : prouve qu'un refus d'assemblage ne dépend pas de la base."""
 
     def __getattr__(self, name: str) -> NoReturn:
-        raise AssertionError(f"la base ne doit pas être touchée ({name})")
+        raise AssertionError(f"base en échec ({name})")
 
 
 def issuer(audit: AuditLog) -> CommandIssuer:
@@ -49,7 +50,7 @@ def test_a_replay_is_a_command_refusal() -> None:
     ],
     ids=["risk-rejected", "account-not-bound", "intent-expired"],
 )
-def test_an_assembly_refusal_never_reaches_the_database_and_is_audited(over: dict[str, Any], tmp_path: Path) -> None:
+def test_an_assembly_refusal_stands_and_is_audited_with_a_broken_base(over: dict[str, Any], tmp_path: Path) -> None:
     audit = AuditLog(tmp_path / "audit.jsonl", FixedClock(NOW), actor="control")
     the_intent = intent(account_ref=over.get("intent_account", "xm-demo-a"))
     decision = risk(the_intent.intent_id)
@@ -93,5 +94,9 @@ def test_an_audit_failure_is_reported_and_the_refusal_stands() -> None:
             compliance=compliance(the_intent.intent_id),
             now=NOW + timedelta(seconds=1),
         )
-    assert [log["event"] for log in logs] == ["order_command_refused", "order_command_refusal_audit_failed"]
+    assert [log["event"] for log in logs] == [
+        "order_command_refused",
+        "order_command_refusal_audit_failed",
+        "order_command_refused_decisions_not_stored",  # la base de cet essai échoue aussi
+    ]
     assert logs[1]["log_level"] == "error"

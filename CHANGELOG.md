@@ -1,5 +1,15 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-22, décisions d'une intention refusée enregistrées
+
+- Quand l'assemblage refuse une intention, l'émetteur enregistre aussi ses deux décisions (risque et conformité),
+  ensemble et sans commande. Jusqu'ici le refus n'était que dans le journal d'audit : la règle qui avait refusé ne se
+  relisait pas en base.
+- C'est au mieux, comme l'audit : un échec est journalisé (`order_command_refused_decisions_not_stored`) et le refus
+  reste un refus. Rien n'est enregistré sous une intention absente, modifiée ou déjà commandée.
+- Une décision sans commande ne consomme rien et ne compte ni au registre ni dans les trades du jour. Aucun contrat,
+  aucune migration, aucune limite ne change. Les refus déjà passés ne sont pas repris.
+
 ## [Non publié] — 2026-12-22, vérification d'intégrité du service simulé
 
 - **Défaut corrigé** : la recherche des tables cachées au rôle de contrôle pouvait échouer selon le plan choisi par
