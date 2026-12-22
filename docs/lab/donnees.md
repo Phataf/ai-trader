@@ -52,6 +52,10 @@ Convention horaire déclarée (`TimeBasis`) : `UTC`, ou heure d'un serveur calé
 | `VOLUME_ANOMALY` | Information | Volume nul, absent ou au-delà de 50 fois la médiane |
 | `COVERAGE` | Avertissement ; erreur sans aucune barre | Période attendue non couverte à 7 jours près |
 
+La seule journée admise commence à 17 h à New York. C'est une hypothèse, réservée aux jeux générés `SIMULATED` : une
+série `XM_DEMO`, `XM_REAL` ou `EXTERNAL_HISTORICAL` jugée sur elle est refusée. La journée du serveur XM n'est pas
+mesurée.
+
 La journée déclarée n'a pas changé la version du contrôle, toujours `1.1.0` : sans elle, les constats sont les mêmes, et
 une nouvelle version rendrait à refaire tous les rapports existants. Un rapport qui l'utilise la nomme.
 

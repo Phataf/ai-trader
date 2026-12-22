@@ -2,7 +2,7 @@
 
 Une barre ``D1`` s'ouvre à minuit UTC par défaut. Un jeu qui suit une autre journée la nomme dans les paramètres de son
 générateur, avec son empreinte ; ``declared_day`` la relit. Absente, inconnue ou altérée : minuit UTC, donc un jeu mal
-aligné reste refusé.
+aligné reste refusé. Un jeu qui n'est pas ``SIMULATED`` n'en déclare aucune.
 
 ``new-york-17`` : la journée commence à 17 h à New York (22 h UTC l'hiver, 21 h l'été). C'est une **hypothèse** pour des
 données simulées ; aucune valeur d'ici n'est celle de XM (H-CLK-03, non mesurée). Elle vaut de 2007 à 2037 : avant, la
@@ -17,6 +17,7 @@ from typing import Final
 
 from pydantic import JsonValue
 
+from traderia.core.contracts import DataOrigin
 from traderia.core.contracts.lab import DatasetDescriptor
 from traderia.lab.registry.server_day import UTC_MIDNIGHT, DayStart, ServerDay, ServerDayError
 
@@ -71,9 +72,11 @@ def day_parameter(day: ServerDay) -> dict[str, JsonValue]:
 
 
 def declared_day(descriptor: DatasetDescriptor) -> ServerDay:
-    """Journée que nomme un jeu ``D1`` ; minuit UTC si elle est absente, inconnue ou altérée."""
+    """Journée que nomme un jeu ``D1`` ``SIMULATED`` ; minuit UTC si elle est absente, inconnue ou altérée."""
     generator = descriptor.generator
-    if descriptor.timeframe != "D1" or generator is None or descriptor.price_source is None:
+    if descriptor.data_origin is not DataOrigin.SIMULATED or descriptor.timeframe != "D1":
+        return UTC_MIDNIGHT
+    if generator is None or descriptor.price_source is None:
         return UTC_MIDNIGHT
     written = generator.parameters.get(SERVER_DAY_KEY)
     if not isinstance(written, dict) or written.get("id") != NEW_YORK_17:

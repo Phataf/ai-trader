@@ -16,7 +16,7 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import JsonValue
 
-from traderia.core.contracts import Bar
+from traderia.core.contracts import Bar, DataOrigin
 from traderia.core.contracts.lab import DataQualityReport, QualityFinding, QualitySeverity
 from traderia.core.contracts.market import Timeframe
 from traderia.lab.registry.server_day import UTC_MIDNIGHT, ServerDay
@@ -180,12 +180,14 @@ def check_bars(
     server_day: ServerDay = UTC_MIDNIGHT,
 ) -> list[QualityFinding]:
     """Constats sur les barres d'un symbole et d'une unité de temps, dans l'ordre du fichier. ``server_day``, pour la
-    ``D1`` seulement, est la journée sur laquelle l'ouverture se juge ; une autre que le défaut est écrite dans un
-    constat d'information."""
+    ``D1`` et des barres ``SIMULATED`` seulement, est la journée sur laquelle l'ouverture se juge ; une autre que le
+    défaut est écrite dans un constat d'information."""
     if not is_known(server_day):
         raise ValueError(f"journée hors de la liste du contrôle qualité : {server_day.server_day_id}")
     if not server_day.is_default and timeframe != "D1":
         raise ValueError(f"une journée du serveur ne se déclare que pour la D1, pas pour {timeframe}")
+    if not server_day.is_default and any(bar.data_origin is not DataOrigin.SIMULATED for bar in bars):
+        raise ValueError("une journée déclarée est une hypothèse : barres SIMULATED seulement")
     findings: list[QualityFinding] = []
     total = rows_read if rows_read is not None else len(bars) + len(issues)
     if issues:
