@@ -53,7 +53,7 @@ def as_ui(engine: Engine) -> Iterator[Engine]:
 
 
 def test_at_head_the_rights_match_and_the_api_may_start(pg_db: PgTestDatabase) -> None:
-    with pg_db.child(kind=EnvironmentKind.SIMULATION) as base:
+    with pg_db.child(kind=EnvironmentKind.OPERATIONAL) as base:
         ui = base.as_role(r.UI_ROLE)
         assert deviations(ui) == []
         check_role(ui, r.UI_ROLE)
@@ -74,7 +74,7 @@ def test_at_head_the_rights_match_and_the_api_may_start(pg_db: PgTestDatabase) -
     ],
 )
 def test_a_changed_right_refuses_the_start_and_names_it(pg_db: PgTestDatabase, change: str, expected: str) -> None:
-    with pg_db.child(kind=EnvironmentKind.SIMULATION) as base:
+    with pg_db.child(kind=EnvironmentKind.OPERATIONAL) as base:
         admin(base, change)
         ui = base.as_role(r.UI_ROLE)
         found = deviations(ui)
@@ -95,7 +95,7 @@ def test_a_base_older_than_0012_is_refused(pg_db: PgTestDatabase) -> None:
 
 
 def test_the_refusal_names_objects_and_never_a_value(pg_db: PgTestDatabase) -> None:
-    with pg_db.child(kind=EnvironmentKind.SIMULATION) as base:
+    with pg_db.child(kind=EnvironmentKind.OPERATIONAL) as base:
         admin(base, f"GRANT SELECT ON tia.deals TO {r.UI_ROLE}")
         with pytest.raises(ApiServeRefusedError) as caught:
             check_role(base.as_role(r.UI_ROLE), r.UI_ROLE)

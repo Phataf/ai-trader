@@ -30,6 +30,9 @@ pas sans un nouvel accord.
       portable (programme et données dans ce même dossier).
 - [ ] Le propriétaire ouvre lui-même le compte A dans ce terminal (le mot de passe est tapé dans MetaTrader, jamais dans
       Python ni dans un fichier).
+- [ ] Contrôle à l'écran par le propriétaire : le terminal affiche le compte de démo A, et sa liste de comptes ne
+      contient aucun compte hors démo. Sinon, ne rien lancer. **C'est la seule protection contre une erreur de compte
+      avant le rattachement** : le programme ne vérifie l'identité du compte qu'une fois rattaché.
 - [ ] **Algo Trading coupé** (bouton de la barre d'outils, gris).
 - [ ] Outils > Options > Expert Advisors : **« Désactiver le trading automatique via l'API Python externe » coché**.
 - [ ] Aucun programme (EA, script, indicateur tiers) chargé sur un graphique. L'API ne le voit pas : c'est au
@@ -52,7 +55,10 @@ pas sans un nouvel accord.
 uv run python -m traderia.mt5.observation_launch
 ```
 
-- Compte `xm-demo-a` seulement ; B, C et le laboratoire sont refusés même configurés.
+- Sans option, compte `xm-demo-a` seulement. B et C ont leur propre script
+  ([`cli-administration.md`](cli-administration.md)) ; R et le laboratoire sont refusés même configurés.
+- Deux entrées du fichier des comptes qui désignent le même compte, ou le même terminal, font refuser la lecture
+  (`ACCOUNT_DECLARED_TWICE`, `TERMINAL_SHARED`).
 - Il ne lit **jamais** le coffre, n'appelle ni `login`, ni `order_check`, ni `order_send`, ni `symbol_select`.
 - Il ne connaît que **douze fonctions** du paquet :
   - session : `initialize` (chemin du terminal et mode portable, sans identifiant), `shutdown`, `last_error` ;

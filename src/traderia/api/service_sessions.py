@@ -79,6 +79,15 @@ def _events(stream: r.ChainStream) -> list[AuditEvent]:
     return events
 
 
+def verified_audit_events(streams: Sequence[r.ChainStream]) -> list[AuditEvent] | None:
+    """Événements de ``services.audit``, chaînage vérifié ; ``None`` au moindre écart : rien n'est démontré."""
+    audit = [item for item in streams if item.table == "audit_events" and item.stream == _STREAM]
+    try:
+        return [event for stream in audit for event in _events(stream)]
+    except _RefusedError:
+        return None
+
+
 def _rules(value: object) -> bool:
     return isinstance(value, list) and all(
         isinstance(rule, str) and _RULE.fullmatch(rule) is not None for rule in value
@@ -138,4 +147,4 @@ def service_sessions_response(meta: ResponseMeta, streams: Sequence[r.ChainStrea
     )
 
 
-__all__ = ["service_sessions_response", "unread_sessions"]
+__all__ = ["service_sessions_response", "unread_sessions", "verified_audit_events"]

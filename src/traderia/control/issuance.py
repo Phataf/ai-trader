@@ -2,7 +2,7 @@
 
 Une commande n'est émise que si :
 
-- l'assemblage pur l'accepte (``assemble_order_command``) : sinon la base n'est ni lue ni écrite ;
+- l'assemblage pur l'accepte (``assemble_order_command``) ;
 - l'intention est celle que son auteur a enregistrée, à l'identique (``trade_intents``) ;
 - ni l'intention ni l'une des deux décisions n'ont déjà servi à une commande (``order_commands``).
 
@@ -13,7 +13,15 @@ reçoit ``CommandReplayError`` et rien de lui ne reste.
 
 Tout refus est auditable : un événement ``ORDER`` / ``order_command.refused`` est ajouté au journal d'audit chaîné,
 hors de la transaction d'émission, avec le motif, l'intention et les décisions. Il ne crée aucune commande et ne
-touche ni ``commands``, ni ``order_commands``, ni les tables de décisions.
+touche ni ``commands``, ni ``order_commands``.
+
+Refus à l'assemblage : les deux décisions s'enregistrent aussi, ensemble, dans une transaction à part, pour que la
+règle qui a refusé se relise. C'est au mieux, comme l'audit : un échec est journalisé et le refus reste un refus. Rien
+ne s'écrit sous une intention absente, modifiée ou déjà commandée, ni pour une autre intention ou un autre compte. Une
+décision enregistrée sans commande ne consomme rien : l'anti-rejeu, le registre et l'historique des intentions partent
+tous de ``order_commands``. Son statut peut être « approuvé » quand le refus vient d'ailleurs (intention échue,
+décision périmée) : le motif est dans l'audit. Les autres refus (intention non enregistrée, rejeu, conflit)
+n'enregistrent aucune décision.
 
 Toute émission réussie l'est aussi : un événement ``ORDER`` / ``order_command.issued`` suit la transaction validée,
 avec les seuls identifiants (commande, décisions, compte, mode, clé), sans contenu signé ni texte libre. Si cet audit
@@ -92,6 +100,7 @@ class CommandIssuer:
             )
         except CommandRefusedError as refusal:
             self._refused("assembly", refusal, intent, risk, compliance)
+            self._keep_refused(intent, risk, compliance)
             raise
         recorded = self._store.get(TradeIntent, intent_id=intent.intent_id)  # ajout seul : jamais modifiée
         if recorded != intent:
@@ -190,3 +199,33 @@ class CommandIssuer:
             )
         except Exception as error:  # signalé ci-dessous, jamais silencieux ; le refus est levé quoi qu'il arrive
             _log.error("order_command_refusal_audit_failed", reason=reason, error_type=type(error).__name__)
+
+    def _keep_refused(self, intent: TradeIntent, risk: RiskDecision, compliance: ComplianceDecision) -> None:
+        """Enregistre les deux décisions d'un refus d'assemblage, ou aucune ; les mêmes, revues, n'ajoutent rien."""
+        if (
+            intent.account_ref != self._binding.account_ref
+            or risk.intent_id != intent.intent_id
+            or compliance.intent_id != intent.intent_id
+        ):
+            return
+        try:
+            if self._store.get(TradeIntent, intent_id=intent.intent_id) != intent:
+                return
+            with self._engine.begin() as tx:
+                used_by = self._store.command_using(
+                    intent_id=intent.intent_id,
+                    risk_decision_id=risk.decision_id,
+                    compliance_decision_id=compliance.decision_id,
+                    connection=tx,
+                )
+                if used_by is not None:
+                    return
+                self._store.put(risk, connection=tx)
+                self._store.put(compliance, connection=tx)
+        except Exception as error:  # signalé ci-dessous, jamais silencieux ; le refus est levé quoi qu'il arrive
+            _log.error(
+                "order_command_refused_decisions_not_stored",
+                intent_id=str(intent.intent_id),
+                account_ref=intent.account_ref,
+                error_type=type(error).__name__,
+            )

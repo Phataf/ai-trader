@@ -5,8 +5,9 @@
 - **Base** : DEV-SIM et aucune autre. La garde commune des processus de simulation
   (``traderia.storage.db.simulation``) exige l'hôte, le port, le nom, ``sslmode``, le rôle de session, le type
   ``SIMULATION`` et la révision du schéma égale à la tête du code. Aucun mot de passe, aucun coffre.
-- **Droits** : ceux de ``tia_ui`` exactement (``traderia.api.startup_rights``), plus la seule lecture de
-  ``public.alembic_version``, posée sur DEV-SIM par son administrateur pour que la garde lise la révision.
+- **Droits** : ceux de ``tia_ui`` exactement (``traderia.api.startup_rights``), les vues de la simulation comprises
+  (migration 0019), plus la seule lecture de ``public.alembic_version``, posée sur DEV-SIM par son administrateur pour
+  que la garde lise la révision.
 
 Le moindre écart, ou une lecture impossible, refuse le démarrage, ferme le moteur et nomme ce qui diffère.
 """
@@ -21,7 +22,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Connection, Engine
 
 from traderia.api.serve import API_ROLE, SIMULATION_API_PORT, ApiServeRefusedError, ServePlan, is_loopback
-from traderia.api.startup_rights import rights_deviations, rights_refusal
+from traderia.api.startup_rights import rights_refusal, simulation_rights_deviations
 from traderia.config.loading import load_yaml_model
 from traderia.core.contracts.enums import DataOrigin
 from traderia.storage.db.settings import DatabaseSettings
@@ -58,7 +59,7 @@ def open_simulation_api_engine(
     settings: DatabaseSettings,
     *,
     open_engine: Callable[[DatabaseSettings, str], Engine] = open_simulation_engine,
-    deviations: Callable[[Connection, str], Sequence[str]] = rights_deviations,
+    deviations: Callable[[Connection, str], Sequence[str]] = simulation_rights_deviations,
 ) -> Engine:
     """Moteur de DEV-SIM sous ``tia_ui``, base puis droits vérifiés avant d'être rendu."""
     engine = open_engine(settings, API_ROLE)

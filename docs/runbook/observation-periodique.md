@@ -57,6 +57,10 @@ borne de 480 minutes, arrêt du lanceur expiré, exclusion mutuelle des lectures
 
 5. Aucune fenêtre PowerShell élevée ni d'un autre compte ouverte sur le poste (§ Lancement).
 
+6. Contrôle à l'écran par le propriétaire : le terminal affiche le compte de démo A, et sa liste de comptes ne contient
+   aucun compte hors démo. Sinon, ne rien lancer. **C'est la seule protection contre une erreur de compte avant le
+   rattachement** : le programme ne vérifie l'identité du compte qu'une fois rattaché.
+
 ## Lancement
 
 Dans une console Windows PowerShell 5.1 ordinaire, non élevée, depuis la racine du dépôt telle que `Resolve-Path` la
@@ -176,4 +180,7 @@ pourquoi toute modification du lanceur change son empreinte et refuse le démarr
 ## Ce qui reste ouvert
 
 - H-OBS-1 n'est pas vérifiée (`xm-facts.md`) : sans constat, la boucle refuse de démarrer.
-- Extension aux comptes B et C : chantier 5, après la fusion de la boucle.
+- La boucle ne lit que le compte A. Pour B et C, seul existe le script d'une première lecture unique,
+  `ops/windows/account-observation-launch.ps1` ([`cli-administration.md`](cli-administration.md)). La boucle, D12,
+  HISTO-XM et le lanceur de A le tiennent pour une autre lecture, dès son attente de 60 secondes, s'il est lancé sous
+  la forme `powershell.exe -NoProfile -File` de sa notice. Deux terminaux en marche ensemble n'ont jamais été essayés.

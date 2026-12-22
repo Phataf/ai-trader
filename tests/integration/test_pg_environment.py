@@ -168,10 +168,10 @@ def test_every_guarded_table_has_the_guard_and_every_origin_column_is_guarded(pg
         ).all()
     with_origin_column = {name for name, kind in origin_columns if kind == "BASE TABLE"}
     # Une vue ne porte pas de déclencheur : celles qui exposent une provenance lisent une table gardée (migrations 0012
-    # et 0018 ; ``command_transitions`` a sa propre garde).
+    # et 0018 ; ``command_transitions`` a sa propre garde). Les vues de la simulation (0019) ne rendent que SIMULATED.
     views_with_origin = {name for name, kind in origin_columns if kind == "VIEW"}
     assert {kind for _, kind in origin_columns} <= {"BASE TABLE", "VIEW"}
-    assert views_with_origin == {r.UI_SNAPSHOT_VIEW, r.COMMAND_STATES_VIEW}
+    assert views_with_origin == {r.UI_SNAPSHOT_VIEW, r.COMMAND_STATES_VIEW, *r.UI_SIMULATION_VIEW_COLUMNS}
     assert "account_snapshots" in guarded
     assert guarded == set(r.ENVIRONMENT_GUARDED)
     assert with_origin_column <= guarded | set(r.ENVIRONMENT_EXEMPT)
