@@ -18,7 +18,8 @@ Règles tenues ici, avec des doubles pour chaque étape :
 - **une sortie déjà due n'attend jamais le mandat** : elle part avant que les nouvelles décisions ne le lisent ;
 - une étape rend ``False`` pour un échec connu ; une **exception** est un défaut : le compte s'arrête visiblement, sans
   battement, et l'alerte nomme les tickets et les commandes, jamais un montant ;
-- un passage dont les entrées sont fermées, ou dont une étape a échoué, ne se dit jamais sain.
+- un passage dont les entrées sont fermées, ou dont une étape a échoué, ne se dit jamais sain ;
+- **une file injoignable n'est pas une file vide** : le passage se dit dégradé.
 
 Rien ici ne prouve la passerelle, PostgreSQL ni un courtier : le branchement réel a ses propres tests.
 """
@@ -41,6 +42,7 @@ from traderia.control_service import loop as loop_module
 from traderia.control_service.loop import (
     DueExit,
     HoldReason,
+    Intake,
     LoopBusyError,
     LoopEnvironmentError,
     LoopSettings,
@@ -147,12 +149,13 @@ class Steps:
     def refresh_register(self) -> bool:
         return self._done("register")
 
-    def take_intent(self) -> bool:
-        self._done("intent")
+    def take_intent(self) -> Intake:
+        if not self._done("intent"):
+            return Intake.FAILED
         if not self.waiting:
-            return False
+            return Intake.EMPTY
         self.waiting -= 1
-        return True
+        return Intake.TAKEN
 
     def write_snapshot(self) -> bool:
         return self._done("snapshot")
@@ -669,6 +672,27 @@ def test_a_pass_takes_at_most_the_configured_number_of_intents(limit: int, waiti
     bench.steps.waiting = waiting
     assert bench.loop.run_once().intents == taken
     assert bench.steps.waiting == waiting - taken
+
+
+def test_an_empty_queue_is_not_a_failure(bench: Bench) -> None:
+    report = bench.loop.run_once()
+    assert "intent" in bench.steps.calls
+    assert (report.health, report.failed, report.intents) == (PassHealth.HEALTHY, (), 0)
+
+
+def test_a_queue_that_cannot_be_read_is_never_an_empty_one() -> None:
+    """Un essai par passage : la file se retente au suivant, et l'écran dit que le service est dégradé."""
+    bench = Bench(replace(SETTINGS, max_intents_per_pass=3))
+    bench.steps.waiting, bench.steps.fail = 3, {"intent"}
+    with capture_logs() as logs:
+        report = bench.loop.run_once()
+    assert (report.health, report.failed, report.intents) == (PassHealth.DEGRADED, (Step.INTENTS,), 0)
+    assert bench.steps.calls.count("intent") == 1 and "snapshot" in bench.steps.calls
+    assert bench.steps.beats == [False]
+    assert [e["step"] for e in logs if e["event"] == "loop.step_failed"] == [Step.INTENTS.value]
+    bench.steps.fail = set()
+    report = bench.loop.run_once()
+    assert (report.health, report.intents) == (PassHealth.HEALTHY, 3)
 
 
 def test_an_intent_that_closes_the_entries_is_the_last_of_the_pass() -> None:

@@ -21,6 +21,7 @@ from traderia.control.risk.rules import RiskSettings
 from traderia.control_service.exit_recovery import ExitRecovery
 from traderia.control_service.loop import (
     DueExit,
+    Intake,
     LoopSettings,
     PassHealth,
     PassReport,
@@ -126,12 +127,12 @@ class Market:
     def refresh_register(self) -> bool:
         return True
 
-    def take_intent(self) -> bool:
+    def take_intent(self) -> Intake:
         """Une intention attend toujours ; seule la règle « aucune entrée tant qu'une sortie reste due » la juge."""
         due = self.recovery.exits_due(A, as_of=self.clock.now())
         if due is not None and not due.position_tickets:
             self.entered.append(self.clock.now())
-        return True
+        return Intake.TAKEN
 
     def write_snapshot(self) -> bool:
         return True

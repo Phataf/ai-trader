@@ -34,6 +34,7 @@ from traderia.control.risk.rules import RiskSettings
 from traderia.control_service.exit_recovery import ExitRecovery
 from traderia.control_service.loop import (
     DueExit,
+    Intake,
     LoopSettings,
     PassReport,
     QuoteReading,
@@ -202,8 +203,8 @@ class Weekend:
     def refresh_register(self) -> bool:
         return True
 
-    def take_intent(self) -> bool:
-        return False
+    def take_intent(self) -> Intake:
+        return Intake.EMPTY
 
     def write_snapshot(self) -> bool:
         return True
