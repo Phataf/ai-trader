@@ -403,7 +403,9 @@ API du propriétaire comme à l'étape 3, puis, dans `ui/` :
 Remove-Item Env:TRADERIA_UI_API_PORT -ErrorAction SilentlyContinue; npx vite --mode operational
 ```
 
-**Après un changement d'API, recharger l'onglet** : un onglet resté ouvert garde l'ancien nom et lit la nouvelle API.
+**Après un changement d'API, vérifier l'en-tête avant de lire.** Avec `npx vite` (essayé le 22/12), l'onglet resté
+ouvert se recharge seul au redémarrage de Vite et prend le nouveau nom. Avec tout autre mode de service de l'interface
+(non essayé), recharger l'onglet : il pourrait garder l'ancien nom tout en lisant la nouvelle API.
 
 ### Vérifier à l'écran
 
@@ -416,10 +418,15 @@ Avant de lire quoi que ce soit, et avant toute séance d'observation.
 
 Un bandeau qui signale un type de base inattendu pour l'API : tout arrêter, ne rien conclure de l'écran.
 
-À ce stade, la simulation montre le type de la base, les services, les journaux vérifiés, l'arrêt d'urgence et les
-files. « Chaîne simulée », « Résultats exploratoires » et « Incidents » disent « Lecture non déployée ». Les comptes et
-mandats simulés ne sont pas encore affichés. L'observation de A ne se lit que sur 8765. Une valeur absente n'est
-jamais zéro.
+À ce stade, la simulation montre le type de la base et les files. Les services, les journaux vérifiés et l'arrêt
+d'urgence disent « non déployé » tant que rien ne les a écrits sur DEV-SIM (constaté le 22/12). « Chaîne simulée »,
+« Résultats exploratoires » et « Incidents » disent « Lecture non déployée ». Les comptes et mandats simulés ne sont
+pas encore affichés. L'observation de A ne se lit que sur 8765. Une valeur absente n'est jamais zéro.
+
+Quand le service simulé tourne : après chaque fermeture de position, il peut se dire « Dégradé » pendant une dizaine
+de secondes. Ce n'est pas une panne : la sortie reste due tant que deux lectures des positions, à 10 s au moins
+d'écart, n'ont pas prouvé que la position n'existe plus, et aucune entrée ne part d'ici là. Si « Dégradé » dure,
+l'écran n'en donne pas la cause : lire le journal du service simulé.
 
 ### Refus de l'API de simulation
 

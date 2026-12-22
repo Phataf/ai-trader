@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-22, écrans en simulation : environnement et séances
+
+- « Préférences » affiche l'environnement que l'API déclare, comme l'en-tête, au lieu de « Inconnu ».
+- « AI Research Lab » distingue un dossier de séances non configuré ou absent, un dossier lu sans séance et un dossier
+  illisible.
+- Runbook de l'interface : l'onglet resté ouvert après un changement d'API, et « Dégradé » après une fermeture.
+
 ## [Non publié] — 2026-12-22, API de lecture de simulation sur 8766
 
 - Nouvelle commande `traderia api serve-sim` : lecture de DEV-SIM seulement, sous `tia_ui`, sans mot de passe ni
