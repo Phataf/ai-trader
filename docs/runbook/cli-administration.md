@@ -201,10 +201,11 @@ propriétaire le tape dans une console PowerShell ordinaire, non élevée, depui
 - **Isolation, pour tous les comptes, A compris.** Le dossier du terminal porte le nom du compte
   (`TERMINAL_NOT_DEDICATED`). Deux entrées qui désignent le même compte (`ACCOUNT_DECLARED_TWICE`) ou le même terminal
   (`TERMINAL_SHARED`) font refuser la lecture.
-- **Hors de portée.** R et le laboratoire sont refusés. La boucle et D12 restent limitées à A. L'interface n'affiche pas
-  encore un rapport de B ou de C.
-- **B ou C dans `config\demo\accounts.yaml` fait refuser D12**, qui exige un fichier ne décrivant que A
-  (`ACCOUNTS_NOT_ONLY_A`, [`d12-lecture-unique.md`](d12-lecture-unique.md)). Le lanceur de A et la boucle l'acceptent.
+- **Hors de portée.** R et le laboratoire sont refusés. La boucle, D12 et HISTO-XM restent limitées à A. L'interface
+  n'affiche pas encore un rapport de B ou de C.
+- **B ou C dans `config\demo\accounts.yaml` fait refuser D12 et HISTO-XM**, qui exigent un fichier ne décrivant que A
+  (`ACCOUNTS_NOT_ONLY_A`, [`d12-lecture-unique.md`](d12-lecture-unique.md),
+  [`histo-xm-lecture-unique.md`](histo-xm-lecture-unique.md)). Le lanceur de A et la boucle l'acceptent.
   Un second fichier pour B seul ne serait pas une solution : le contrôle « un compte, un terminal » n'y verrait plus A.
   Faire d'abord une lecture qui exige A seul, puis déclarer B.
-- **Ne pas renommer ce script** : le lanceur de A, la boucle et D12 le reconnaissent à son nom.
+- **Ne pas renommer ce script** : le lanceur de A, la boucle, D12 et HISTO-XM le reconnaissent à son nom.

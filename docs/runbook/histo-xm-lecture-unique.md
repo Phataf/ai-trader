@@ -3,7 +3,8 @@
 Statut : **préparation**. Rien ici n'autorise une lecture. L'exécution unique de HISTO-XM demande la confirmation
 écrite du propriétaire, qui cite la fiche finale, le SHA exact du code fusionné et les deux champs de l'écart du serveur
 avec la ligne de `xm-facts.md` d'où ils viennent. Un refus de préparation ne consomme pas l'exécution ; une tentative
-effective (dès l'appel à `initialize`) la consomme, même en échec : on ne relance jamais sans un nouvel accord.
+effective (dès l'appel à `initialize`) la consomme, même en échec : on ne relance jamais sans un nouvel accord. Dans
+le doute, elle est tenue pour consommée (§ F).
 
 Le propriétaire fait chaque étape lui-même, devant le poste. **Une case non cochée arrête tout.**
 
@@ -112,8 +113,12 @@ powershell.exe -NoProfile -File .\ops\windows\histo-launch.ps1 -Accounts 'config
   sans jamais arrêter `terminal64.exe`. Elle ne relance rien.
 - Débit : l'attente d'un jeton du limiteur est admise jusqu'à 1,0 s **avant** chaque appel de barres, jamais après ;
   au-delà, refus nommé (`HISTORY_RATE_EXCEEDED`), sans attente ni appel. Aucun appel n'est relancé.
-- Codes de sortie de l'enveloppe : 0 terminé, 1 interrompu, 2 refusé. **Un code 0 dit seulement que le module a rendu
-  la main** : le résultat se lit dans le rapport.
+- **Se fier à la phrase affichée, pas au code de sortie de l'enveloppe** :
+  - 0 : le module a rendu la main, publié ou refusé. La phrase « HISTO-XM terminée, code de sortie … » donne le code
+    du module : 0 publié, 1 refus ou panne. Le résultat se lit dans le rapport ;
+  - 1 : interrompue après 120 s, **ou** erreur avant le lancement, par exemple « Fichier déjà présent, rien n'est
+    écrasé ni lancé » ;
+  - 2 : refusée, rien n'est lancé.
 
 ## F. Lire le rapport
 
@@ -121,9 +126,20 @@ powershell.exe -NoProfile -File .\ops\windows\histo-launch.ps1 -Accounts 'config
   importable : le manifeste, écrit en dernier, manque.
 - `mt5_called: false` : refus de préparation, l'exécution n'est pas consommée. `mt5_called: true` : tentative
   effective, consommée.
+- **En cas de doute.** Le module n'écrit son rapport qu'à la toute fin : une lecture interrompue laisse un rapport
+  vide, où `mt5_called` manque. Rapport absent, vide ou illisible, ou issue « interrompu » : la lecture est tenue
+  pour consommée jusqu'à ce que la coordination ait lu les fichiers, et on ne relance pas. Si les fichiers prouvent
+  que MT5 n'a pas été appelé, une nouvelle tentative demande quand même un nouvel accord écrit du propriétaire. S'ils
+  ne prouvent rien, la lecture est consommée.
+- Issue « refusé » : rien n'a été lancé, rien n'est consommé. Même alors, un nouvel essai demande un nouvel accord et
+  un autre nom de rapport ; on n'efface rien.
 - `characteristics` recopie 25 caractéristiques d'`EURUSD#` telles que le terminal les rend (volumes, swaps, modes,
   valeur du tick, marges par lot), avec l'heure du relevé (`characteristics_window_ms`). `null` veut dire « illisible »,
   jamais zéro. Un refus survenu après le contrôle du nom les garde aussi.
+- L'heure de la dernière cotation d'`EURUSD#` est dans `manifest.json`, pas dans le rapport : `quote_time_server`, en
+  secondes, à l'heure du serveur, et `quote_window_ms`, l'heure UTC du poste avant et après l'appel. `null` veut dire
+  « illisible » : la lecture est publiée quand même. Après un refus, il n'y a pas de manifeste, donc pas d'heure de
+  cotation.
 - `files` donne, par unité, le nombre demandé (`requested`), le nombre rendu (`returned`), la première et la dernière
   barre. HISTO-XM ne juge pas la profondeur : le parcours du laboratoire le fait.
 - `not_read` nomme M1 si le terminal n'en a rien rendu. M15 absente refuse tout.
@@ -135,8 +151,9 @@ powershell.exe -NoProfile -File .\ops\windows\histo-launch.ps1 -Accounts 'config
 
 - Le dossier ne contient que `manifest.json` et les fichiers listés. Il reste hors du dépôt, tel quel : ni retouche, ni
   copie dans git.
-- **Rien n'est importé avant les contrôles d'import prévus** (fraîcheur de la dernière barre, heure de cotation) : les
-  fichiers attendent sur le disque.
+- **Rien n'est importé avant l'adaptateur 1.3.0**, qui apporte les contrôles prévus (fraîcheur de la dernière barre,
+  heure de cotation) : un jeu importé par une version antérieure ne s'ouvrirait plus. Les fichiers attendent sur le
+  disque. Ne pas ouvrir les CSV dans un tableur : un enregistrement change leur empreinte, et l'import les refuse.
 - L'import (`import_histo_xm`) convertit les heures et refuse si la base horaire n'est pas prouvée, ou si le symbole
   n'est pas exactement celui déclaré pour le compte.
 - La colonne `spread` des barres n'est pas une mesure de spread : aucune statistique de coût ne s'en déduit.

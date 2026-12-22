@@ -1,7 +1,7 @@
 """Mode observation du compte de démo A (docs/reports/2026-12-13-projet-mode-observation-a.md). **Approuvé avec 2-a** :
 la règle de la PR n° 41 (droits de négociation actifs : arrêt) reste active jusqu'à la fusion et aux tests de ce mode.
-Un seul point d'entrée, ``python -m traderia.mt5.observation_launch``, lancé par le propriétaire après un feu vert
-distinct.
+Point d'entrée de ce mode : ``python -m traderia.mt5.observation_launch``, lancé par le propriétaire après un feu vert
+distinct. D12 (``d12_launch``) et HISTO-XM (``histo_launch``) ont chacun le leur et reprennent ce rattachement.
 
 Le propriétaire ouvre lui-même son compte dans un terminal réservé à ce compte. Ce module s'y rattache sans identifiant
 ni mot de passe, puis lit. Trois barrières, de la plus sûre à la plus faible :
