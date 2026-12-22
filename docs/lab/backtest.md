@@ -378,6 +378,22 @@ Le résultat distingue la provenance des données de marché et la nature de l'e
 
 Les intentions d'un backtest restent en mémoire : jamais écrites dans une base opérationnelle.
 
+### Lancement avec un écran sans prix (`backtest/launch.py`)
+
+`launch_backtest` lance une exploration et n'affiche que des agrégats. Le résultat complet, les journaux de trades et le
+texte d'une erreur vont dans un dossier de sortie, vide et hors de tout dépôt ; l'écran en donne le nom et l'empreinte.
+
+- Sous 30 trades dans un seul scénario, seuls les nombres de trades s'affichent.
+- Une erreur s'affiche par son type et sa fonction, jamais par son texte. Si le dossier de sortie ne s'écrit
+  plus, ce texte est perdu : l'écran dit « Fichiers de sortie incomplets ».
+- L'intégrité du jeu, sa correspondance avec la référence citée, son unité et la fenêtre sont vérifiées avant
+  l'exposition : un jeu altéré ne consomme pas la période.
+- Données `SIMULATED` seulement. Toute donnée de marché est refusée, sans option pour passer outre, tant que les coûts
+  et la base qui garde la trace ne sont pas décidés.
+- Deux lancements presque identiques permettent, par soustraction, de retrouver le gain d'un trade. La perte maximale
+  cumulée peut être celle d'un seul trade. Aucun contrôle ne l'empêche.
+- Aucune commande de la CLI ne l'appelle encore.
+
 ## 9. Préparation de l'automatisation (jalons 2.4 à 2.6)
 
 Une expérience est entièrement décrite par des données (`BacktestRequest`) :

@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-22, lancement d'un backtest sans prix à l'écran
+
+- Laboratoire : `launch_backtest` lance une exploration et n'affiche que des agrégats, ou le seul nombre de trades s'il
+  y en a moins de 30. Le reste va dans un dossier de sortie hors de tout dépôt. Données `SIMULATED` seulement ; aucune
+  commande de la CLI ne l'appelle encore. Aucun contrat ni migration.
+
 ## [Non publié] — 2026-12-22, aucun prix dans un résultat interrompu
 
 - Laboratoire : le résultat d'un backtest ou d'un walk-forward interrompu ne garde plus le texte de l'erreur, qui
