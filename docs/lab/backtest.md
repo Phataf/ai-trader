@@ -199,15 +199,15 @@ Règles :
   - `XM_DEMO` seulement, exploration seulement.
   - La voie se ferme quand l'appelant fournit la mesure des coûts du symbole. Sinon il déclare par écrit une absence de
     mesure ; rien ne vérifie cette déclaration (H-BT-07).
-  - Une mesure **partielle** ne ferme rien : `MeasuredXmCosts` exige quatre coûts à la fois. Si la marge et le spread sont
-    mesurés seuls, un spread déclaré plus favorable que le spread mesuré passerait. À comparer à la main d'ici là.
+  - Une mesure **partielle** ne ferme rien : `MeasuredXmCosts` exige quatre coûts à la fois. Si la marge et le spread
+    sont mesurés seuls, un spread déclaré plus favorable que le spread mesuré passerait. À comparer à la main d'ici là.
   - Seul `from_declared_costs` compare le swap déclaré à celui du terminal. Des paramètres construits autrement restent
     soumis au débit strictement négatif, sans cette comparaison.
   - Le résultat garde la provenance `XM_DEMO`, porte `costs_basis = DECLARED_NOT_MEASURED`,
     `admissibility = NOT_ADMISSIBLE` et trois mentions : « coûts déclarés, non mesurés », « exécution simulée, pas une
     mesure XM », « non admissible ». Il est `UNVERIFIED` et ne conclut rien. La porte 2 ne peut pas être tenue (G5).
-  - Le rapport exploratoire et celui de la porte 2, en texte, portent ces mentions. Sur toute barre XM, ils ne donnent que
-    le nombre de trades s'il y en a moins de 30 dans un scénario ou dans un tiers (`porte2.md`, § 6).
+  - Le rapport exploratoire et celui de la porte 2, en texte, portent ces mentions. Sur toute barre XM, ils ne donnent
+    que le nombre de trades s'il y en a moins de 30 dans un scénario ou dans un tiers (`porte2.md`, § 6).
   - Limite : des coûts supposés en 2026 s'appliquent à des barres plus anciennes. Un gain ne prouve aucune rentabilité.
 - **Rapport d'une lecture HISTO-XM** (`from_histo_report`). Entrées : le rapport et l'empreinte SHA-256 que l'appelant
   cite, le manifeste de la même lecture, les coûts mesurés, les hypothèses d'exécution déclarées. Le rapport donne les
