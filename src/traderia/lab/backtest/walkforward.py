@@ -86,6 +86,8 @@ from .runner import (
     aborted_result,
     data_defects,
     data_quality_record,
+    declared_costs_record,
+    declared_costs_text,
     execution_prudence,
     load_request_bars,
     open_run,
@@ -533,6 +535,7 @@ def _result(
         "research_conclusion_only": True,
         **server_day_record(request.backtest),
         **data_quality_record(spec, opened.quality),
+        **declared_costs_record(request.backtest),
     }
     if evaluator.witness_seeds:
         means = witness_means(outcome, len(evaluator.witness_seeds))
@@ -553,7 +556,8 @@ def _result(
         p_value=p_value if isinstance(p_value, float) else None,
         data_origins=spec.data_origins,
         reproducibility=opened.reproducibility,
-        analysis=(
+        analysis=declared_costs_text(request.backtest)
+        + (
             f"Walk-forward à exécution simulée ({EXECUTION_KIND}) sur la région de développement, "
             f"{len(outcome.windows)} fenêtres ; positions hors échantillon seulement, purgées et sous embargo. "
             "Mesure du passé : jamais une qualification prospective ni une autorisation de trading. Décision à "
