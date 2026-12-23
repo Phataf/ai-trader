@@ -1,5 +1,10 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-23, des libellés qui ne disent que ce qui est établi
+
+- Interface : un refus se dit « refusé » sans nommer le courtier, le résumé de la chaîne distingue « non exécuté »,
+  « issue incertaine » et « non établi », et la page Risques ne dit plus positions et trades non lus quand ils sont comptés.
+
 ## [Non publié] — 2026-12-23, boucle d'observation : ligne de l'API
 
 - Observation : la ligne de l'interpréteur de base de `traderia api serve` porte deux espaces après son exécutable.
