@@ -47,7 +47,11 @@ stop-out en pourcentage) ; provenance `XM_DEMO` seulement avec le paquet officie
 catalogue des symboles (50 premiers) et d'un dernier prix (dont rien n'est déduit : il peut être ancien) ; attestation
 de la lecture (même session de bout en bout, compte relu et conforme) ; `shutdown`.
 
-## Deuxième étape (même accord, marché ouvert) : convention des horodatages
+## Deuxième étape (accord distinct, marché ouvert) : convention des horodatages
+
+**Jamais lancée sur un vrai terminal sans un accord du propriétaire donné pour cet essai-là.** L'accord de la première
+étape ne suffit pas. Une commande `-m demo` sans nom de fichier lancerait aussi cet essai : toujours nommer le fichier
+accordé.
 
 En semaine, hors fermeture quotidienne, pour que des ticks arrivent pendant la mesure :
 

@@ -97,6 +97,9 @@ compare les empreintes des résultats.
 uv run pytest -m "not demo"                         # tout sauf la démo
 uv run pytest -m "contract or unit or property"     # rapide
 uv run pytest -m fault                              # pannes
-uv run pytest -m demo --demo-account xm-demo-a      # sur le VPS seulement, compte de démo
+uv run pytest -m demo --demo-account xm-demo-a tests/demo/<fichier accordé>.py   # VPS seulement, compte de démo
 uv run lint-imports && uv run mypy && uv run ruff check .
 ```
+
+La commande `demo` nomme toujours le fichier que le propriétaire a accordé : sans nom, elle lance tous les essais sur
+terminal, dont `tests/demo/test_mt5_timestamps.py`, qui demande un accord distinct.
