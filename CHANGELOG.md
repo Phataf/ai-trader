@@ -1,5 +1,41 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-23, boucle d'observation : ligne de l'API
+
+- Observation : la ligne de l'interpréteur de base de `traderia api serve` porte deux espaces après son exécutable.
+  La liste fermée des processus tolérés l'attend désormais ainsi, sans normaliser les espaces. Le constat
+  `h-obs-1.local.json` se refait depuis le runbook. Aucun code Python, aucun contrat, aucune migration.
+
+## [Non publié] — 2026-12-22, rapport exploratoire en fichier
+
+- Laboratoire : un résultat `SIMULATED` peut s'écrire en rapport exploratoire, en texte ou dans un fichier JSON par
+  résultat (format `1.0.0`). Il ne porte aucun verdict et reste non admissible. Aucune commande ne l'écrit encore. Aucun
+  contrat ni migration.
+
+## [Non publié] — 2026-12-22, lancement d'un backtest sans prix à l'écran
+
+- Laboratoire : `launch_backtest` lance une exploration et n'affiche que des agrégats, ou le seul nombre de trades s'il
+  y en a moins de 30. Le reste va dans un dossier de sortie hors de tout dépôt. Données `SIMULATED` seulement ; aucune
+  commande de la CLI ne l'appelle encore. Aucun contrat ni migration.
+
+## [Non publié] — 2026-12-22, une interruption clôt l'exécution
+
+- Laboratoire : un Ctrl-C ou une sortie du programme pendant un backtest ou un walk-forward laisse un résultat `ABORTED`
+  au registre, avec le type seul. L'exposition reste comptée. Aucun contrat ni migration.
+
+## [Non publié] — 2026-12-22, aucun prix dans un résultat interrompu
+
+- Laboratoire : le résultat d'un backtest ou d'un walk-forward interrompu ne garde plus le texte de l'erreur, qui
+  pouvait citer un prix. Il garde son type et la fonction où elle est survenue. L'erreur remonte entière à l'appelant,
+  comme avant. Aucun contrat, aucun schéma, aucune migration.
+
+## [Non publié] — 2026-12-22, import : un refus ne recopie plus ce qu'il a lu
+
+- `traderia lab import-histo-xm` et les lecteurs de CSV nomment un fichier, une ligne ou un champ et un motif,
+  jamais la valeur lue (barre, manifeste, licence). Avant, un CSV sans en-tête, un manifeste ou une licence fautifs
+  pouvaient afficher des prix.
+- Un CSV à l'en-tête non reconnu est un refus traité (ligne 1), plus une trace Python.
+- Le constat `INVALID_ROW` du rapport de qualité ne cite plus les valeurs des lignes écartées.
 ## [Non publié] — 2026-12-22, copie en base de l'arrêt d'urgence (pas encore branchée)
 
 - `control/kill_switch_copy_pg.py` recopie l'arrêt local dans `tia.kill_switch_commands` et `tia.kill_switch_states`,
@@ -39,6 +75,14 @@
   demandent maintenant par numéro de colonne ; une réponse inconnue compte comme « cachée ».
 - Le journal `runtime.integrity_unknown` donne le code de la base (`sqlstate`), jamais son texte.
 - Sessions simulées `sim-s03` et `sim-s04` déclarées. Aucune migration, aucun contrat, aucun droit.
+
+## [Non publié] — 2026-12-22, segment final scellé fermé et durée vérifiée
+
+- Laboratoire : une confirmation sur des données de marché est refusée avant tout enregistrement, en séance comme seule.
+  Aucune preuve de marché n'est définie pour le segment scellé : la lecture n'aurait rien pu confirmer et l'aurait
+  consommé. Aucun paramètre ne lève ce refus.
+- Sa durée minimale, 120 jours de trading, est vérifiée à l'enregistrement, puis dans les données avant l'exposition,
+  sans lire un prix. Aucun contrat, aucun schéma ni aucune migration ne change.
 
 ## [Non publié] — 2026-12-22, contrôles d'import HISTO-XM (adaptateur 1.3.0)
 
