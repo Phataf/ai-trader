@@ -148,18 +148,14 @@ function MockNote() {
 
 // --- Simulation -----------------------------------------------------------------------------------------------
 
-/** A recorded Risk Engine decision that is neither an approval nor a reduction. */
+/** A recorded refusal by the Risk Engine, named: a state added later must not read as a refusal. */
 function refusedByRisk({ risk }: SimulationChainView): boolean {
-  return risk !== null && risk.status !== "APPROVED" && risk.status !== "REDUCED";
+  return risk?.status === "REJECTED";
 }
 
 /** Only a recorded refusal upstream establishes that a later step was not reached; an absent row does not. */
 function stoppedByRefusal(c: SimulationChainView): boolean {
-  const { compliance } = c;
-  return (
-    refusedByRisk(c) ||
-    (compliance !== null && compliance.status !== "ALLOWED" && compliance.status !== "DELAYED")
-  );
+  return refusedByRisk(c) || c.compliance?.status === "REJECTED";
 }
 
 /**
