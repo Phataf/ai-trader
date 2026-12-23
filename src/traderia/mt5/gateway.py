@@ -8,7 +8,7 @@ la reçoit comme journal, et ``entry_doubts`` comme contrôle d'entrée.
   échoue, le stop serveur et le gardien sont les seules protections du compte.
 - **Sorties seules** (``exits_open``) : une commande du compte est sans issue certaine, ou sa suite est abîmée. Une
   fermeture, une réduction, une annulation ou un stop resserré part ; une entrée est annulée, car gardée elle partirait
-  plus tard à un ancien prix.
+  plus tard à un ancien prix. Un déplacement de stop ``UNKNOWN`` levé en base ne compte plus (ADR 0048, amendement 1).
 - **Ouverte aux entrées** (``entries_open``) : la passerelle n'a plus de doute **pour ce qui la concerne**. Une entrée
   ne part que si le carnet des sorties se dit ouvert lui aussi, et si le contrôle d'entrée n'a aucun doute.
 
@@ -32,7 +32,7 @@ balayage périodique des échéances échoue, car ce balayage écrit au journal 
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from datetime import datetime
 from typing import Final, Protocol
 from uuid import UUID
@@ -73,7 +73,8 @@ class AccountGateway:
     """``reread`` relit les positions et les ordres du compte ; il lève s'il ne le peut pas. ``book_open`` dit si le
     carnet des sorties est ouvert pour ce compte ; une lecture qui lève vaut « non ». ``entry_gate`` rend les doutes du
     contrôle d'entrée (``entry_gate.EntryGate``). ``nothing_written`` dit si une erreur du journal prouve que rien n'est
-    écrit ; dans le doute, non."""
+    écrit ; dans le doute, non. ``released`` : déplacements de stop levés (``stop_move_releases``) ; illisible, aucun
+    ne l'est, et les sorties n'en dépendent pas."""
 
     def __init__(
         self,
@@ -85,6 +86,7 @@ class AccountGateway:
         entry_gate: Callable[[str], tuple[str, ...]],
         nothing_written: Callable[[Exception], bool],
         clock: Clock,
+        released: Callable[[], Collection[UUID]] = frozenset,
     ) -> None:
         self._journal = journal
         self._account_ref = account_ref
@@ -93,6 +95,7 @@ class AccountGateway:
         self._entry_gate = entry_gate
         self._nothing_written = nothing_written
         self._clock = clock
+        self._released = released
         self._exits_open = False
         self._entries_open = False
         self._thread: int | None = None  # fil de la première reconstruction
@@ -158,7 +161,7 @@ class AccountGateway:
         except Exception as error:  # jamais silencieux ; le texte de l'erreur peut nommer un serveur
             _log.critical("gateway.rebuild_failed", account_ref=self._account_ref, error=type(error).__name__)
             return False
-        self._exits_open, self._entries_open = True, not unsettled
+        self._exits_open, self._entries_open = True, not self._waited(unsettled)
         self._tell_set_aside(refused, unsettled)
         _log.info("gateway.rebuilt", account_ref=self._account_ref, entries_open=self._entries_open)
         return True
@@ -190,11 +193,23 @@ class AccountGateway:
         if not self._exits_open:
             return False
         try:
-            self._entries_open = not self._journal.unsettled(self._account_ref)
+            self._entries_open = not self._waited(self._journal.unsettled(self._account_ref))
         except Exception as error:
             self._entries_open = False
             _log.warning("gateway.entries_unreadable", account_ref=self._account_ref, error=type(error).__name__)
         return self._entries_open
+
+    def _waited(self, unsettled: Mapping[UUID, CommandStatus | None]) -> frozenset[UUID]:
+        """Commandes que les entrées attendent encore. Seule une commande ``UNKNOWN`` peut être levée."""
+        unknown = frozenset(key for key, state in unsettled.items() if state is CommandStatus.UNKNOWN)
+        if not unknown:
+            return frozenset(unsettled)
+        try:
+            released = frozenset(self._released())
+        except Exception as error:
+            _log.warning("gateway.releases_unreadable", account_ref=self._account_ref, error=type(error).__name__)
+            released = frozenset()
+        return frozenset(unsettled) - (unknown & released)
 
     # --- contrôle d'entrée du répartiteur ---
 

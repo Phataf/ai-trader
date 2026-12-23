@@ -787,3 +787,25 @@ COMMAND_JOURNAL_REFUSALS: Final[Mapping[str, str]] = {
     "NOT_YET_EXPIRED": "TJ008",
     "CLOCK_BEFORE_COMMAND": "TJ009",
 }
+# Levée d'un déplacement de stop sans issue (ADR 0048, amendement 1) : écrite par le connecteur, par la fonction
+# seule, sous son bail. Personne ne modifie ni n'efface une ligne.
+STOP_MOVE_RELEASES_TABLE: Final = "stop_move_releases"
+STOP_MOVE_RELEASE_READERS: Final[tuple[str, ...]] = ("tia_exec", "tia_control")
+STOP_MOVE_RELEASE_FUNCTION: Final = (
+    "release_stop_move(uuid, bigint, uuid, timestamptz, timestamptz, uuid, timestamptz, timestamptz, bigint, uuid, "
+    "bigint)"
+)
+RELEASE_MIN_GAP_SECONDS: Final = 10  # égal à ``control.absence.GONE_MIN_SECONDS`` (test) : ``storage`` ne l'importe pas
+RELEASE_CLOCK_TOLERANCE_SECONDS: Final = 5  # avance admise de l'horloge du connecteur sur celle de la base
+# Refus de ``tia.release_stop_move`` : classe ``TS``, inconnue de PostgreSQL. Rien n'est écrit.
+STOP_MOVE_RELEASE_REFUSALS: Final[Mapping[str, str]] = {
+    "UNKNOWN_COMMAND": "TS001",
+    "NOT_A_STOP_MOVE": "TS002",
+    "OTHER_POSITION": "TS003",
+    "LEASE_NOT_HELD": "TS004",
+    "LEASE_STALE": "TS005",
+    "RELEASE_FIXED": "TS006",
+    "NOT_UNKNOWN": "TS007",
+    "READINGS_REFUSED": "TS008",
+    "READING_IN_THE_FUTURE": "TS009",
+}
