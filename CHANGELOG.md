@@ -36,6 +36,7 @@
   pouvaient afficher des prix.
 - Un CSV à l'en-tête non reconnu est un refus traité (ligne 1), plus une trace Python.
 - Le constat `INVALID_ROW` du rapport de qualité ne cite plus les valeurs des lignes écartées.
+
 ## [Non publié] — 2026-12-22, copie en base de l'arrêt d'urgence (pas encore branchée)
 
 - `control/kill_switch_copy_pg.py` recopie l'arrêt local dans `tia.kill_switch_commands` et `tia.kill_switch_states`,
