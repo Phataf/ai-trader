@@ -1,5 +1,10 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-23, essais de démo sur accord distinct
+
+- Documentation : `CLAUDE.md`, `docs/TESTING.md` et deux pages du runbook ne donnent plus de commande qui lance tous les
+  essais de démo. Chaque essai demande un accord distinct du propriétaire. Avancement et prochaines étapes à jour.
+
 ## [Non publié] — 2026-12-22, lancement d'un backtest sans prix à l'écran
 
 - Laboratoire : `launch_backtest` lance une exploration et n'affiche que des agrégats, ou le seul nombre de trades s'il

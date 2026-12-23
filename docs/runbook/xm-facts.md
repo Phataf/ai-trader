@@ -78,15 +78,17 @@ restent à mesurer séparément. Le code n'applique pas encore cette convention 
 
 ## Constats du 2026-12-22 (nom négociable d'EUR/USD, à l'œil)
 
-Le propriétaire a relevé ces noms dans ses terminaux de démo, sans aucun Python. **Aucune lecture du terminal par le
-programme ne les confirme encore** : la première lecture de chaque compte le fera, ou sera refusée.
+Le propriétaire a relevé ces noms dans ses terminaux de démo, sans aucun Python. **La lecture HISTO-XM du 23/12 confirme
+celui de `xm-demo-a`.** Pour B et C, la première lecture de chaque compte le fera, ou sera refusée.
 
 | Constat | Valeur | Preuve |
 | --- | --- | --- |
 | Nom négociable d'EUR/USD, sur `xm-demo-a` | **`EURUSD#`**, ligne « Trade » : « Accès complet ». `EURUSD`, sur le même terminal, est « Désactivé » | Fenêtre « Spécification » relevée par le propriétaire le 2026-12-21 |
 | Nom négociable d'EUR/USD, sur `xm-demo-b` et `xm-demo-c` | **`EURUSD#`** | Constat visuel du propriétaire le 2026-12-22 |
 | Où ce nom est déclaré | `config/demo/symbols.yaml`, compte par compte, avec sa date et sa preuve. Le nom est comparé en entier : aucun suffixe n'est ajouté ni retiré, et un nom rendu différent est un refus | `traderia.config.symbols` |
-| Ce qui n'est pas connu d'`EURUSD#` | Swaps, volumes, distances de stops, modes de remplissage, valeur du tick : non lus. Une valeur inconnue n'est jamais zéro, et les constats de D12 sur `EURUSD` ne valent pas pour `EURUSD#`, sauf l'horloge du serveur, commune au terminal | — |
+| `EURUSD#` lu par le programme sur `xm-demo-a` | 99 999 barres M15, du 2022-12-13 13:15 au 2026-12-23 13:15, et 99 999 barres M1, du 2026-09-17 01:02 au 2026-12-23 13:41, heures brutes du serveur (`XM_DEMO`) | Lecture HISTO-XM du 2026-12-23, une seule fois |
+| Swaps et pas de volume d'`EURUSD#`, même lecture | `swap_mode` 0 avec des swaps non nuls ; pas de volume 0,001 pour un minimum de 0,01. **À étudier, sans conclusion** : on ne déduit pas que les swaps sont nuls | Lecture HISTO-XM du 2026-12-23 |
+| Ce qui n'est pas connu d'`EURUSD#` | Coûts réels, glissement, calendrier des séances et jours fériés : non mesurés. Une valeur inconnue n'est jamais zéro, et les constats de D12 sur `EURUSD` ne valent pas pour `EURUSD#`, sauf l'horloge du serveur, commune au terminal | — |
 
 ## Hypothèses nommées dans le code
 
