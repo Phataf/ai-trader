@@ -35,8 +35,13 @@ uv run traderia doc verify --type Mandate --in mandat.signed.json
 uv run traderia doc register --type Mandate --in mandat.signed.json --registry state\mandates.jsonl
 ```
 
-- Types : `Mandate`, `GlobalLossBudget`, `RearmDocument`. Un document expiré n'est pas signé ; un mandat de démo ne
-  vise que des comptes `xm-demo-*`.
+- Types : `Mandate`, `GlobalLossBudget`, `RearmDocument`, `CalendarVerification`, `RecettePhasePlan`. Un document
+  expiré n'est pas signé ; un mandat de démo ne vise que des comptes `xm-demo-*`.
+- **Plan de phase de recette** (ADR 0049 et son amendement 1) : `sign --type RecettePhasePlan` affiche, avant la phrase
+  de passe, le mandat cité, les durées maximales, chaque plafond, chaque rang et la somme des pertes maximales. La date
+  de fin de campagne n'est affichée qu'au premier plan : **en le signant, vous signez aussi les plafonds et la durée de
+  toute la campagne**. Aucun plan réel. `--simulation` pour un compte de session `sim-sNN`. Le plan ne s'enregistre pas
+  encore : `register` ne le prend pas, et aucune entrée de recette n'en dépend.
 - **Mandat d'une session simulée** : `sign` et `verify` avec `--simulation`, puis `register-session --in FICHIER` au
   lieu de `register`. Il vise un seul compte `sim-sNN`, porte son nom et fixe un budget total de perte. Il ne
   s'enregistre que dans DEV-SIM (`service-simule.md`).

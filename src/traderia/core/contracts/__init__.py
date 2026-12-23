@@ -172,6 +172,17 @@ from .orders import (
     StrategyRef,
     TradeIntent,
 )
+from .phase import (
+    CapMeasure,
+    CapScope,
+    ExpectedOutcome,
+    RecetteCap,
+    RecettePhasePlan,
+    RecetteRank,
+    campaign_change_is_tightening,
+    campaign_end,
+    phase_plan_change_is_tightening,
+)
 from .portfolio import (
     COMPARED_APPROACHES,
     MANDATE_FIELDS_FREE_IN_COMPARISON,
@@ -234,6 +245,7 @@ FROZEN_V1: tuple[type[ContractModel], ...] = (
     RealUnlockDocument,
     StrategyStatusDecision,  # ADR 0036, figé à sa fusion
     CalendarVerification,  # ADR 0046, figé à sa fusion
+    RecettePhasePlan,  # ADR 0049, figé à sa fusion
     KillSwitchCommand,
     KillSwitchState,
     ShadowMandateResult,
@@ -335,6 +347,8 @@ __all__ = [
     "CalendarEvent",
     "CalendarVerification",
     "CampaignParticipant",
+    "CapMeasure",
+    "CapScope",
     "ChatMessage",
     "CheckResult",
     "ClockCheck",
@@ -363,6 +377,7 @@ __all__ = [
     "ExecutionMode",
     "ExecutionOrigin",
     "ExecutionReport",
+    "ExpectedOutcome",
     "ExperimentCampaign",
     "ExperimentMode",
     "ExperimentResult",
@@ -425,6 +440,9 @@ __all__ = [
     "RateLimitPolicy",
     "RealUnlockDocument",
     "RearmDocument",
+    "RecetteCap",
+    "RecettePhasePlan",
+    "RecetteRank",
     "ReconnectPolicy",
     "RegimeState",
     "ReportedTradeMode",
@@ -471,6 +489,8 @@ __all__ = [
     "UtcDatetime",
     "ValidationStatus",
     "Weekday",
+    "campaign_change_is_tightening",
+    "campaign_end",
     "campaign_refusals",
     "cumulative_net_loss",
     "cutoff_precedes",
@@ -479,6 +499,7 @@ __all__ = [
     "loss_budget_consumed",
     "mandate_change_is_tightening",
     "mandate_comparability_differences",
+    "phase_plan_change_is_tightening",
     "real_loss_budget_refusals",
     "status_change_refusals",
 ]

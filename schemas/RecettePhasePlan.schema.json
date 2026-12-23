@@ -1,0 +1,350 @@
+{
+  "$defs": {
+    "RecetteCap": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "measure": {
+          "enum": [
+            "TRADE_REQUESTS",
+            "OPEN_ATTEMPTS",
+            "OPENS",
+            "ACCEPTANCE_ORDERS"
+          ],
+          "title": "Measure",
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "PHASE",
+            "CAMPAIGN"
+          ],
+          "title": "Scope",
+          "type": "string"
+        }
+      },
+      "required": [
+        "measure",
+        "scope",
+        "limit"
+      ],
+      "title": "RecetteCap",
+      "type": "object"
+    },
+    "RecetteRank": {
+      "additionalProperties": false,
+      "description": "Une ouverture prévue : consommée une fois, jamais libérée (ADR 0049, § 2).",
+      "properties": {
+        "expected_outcome": {
+          "enum": [
+            "EXECUTED",
+            "BROKER_REFUSAL"
+          ],
+          "title": "Expected Outcome",
+          "type": "string"
+        },
+        "max_loss_usd": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Max Loss Usd"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        },
+        "order_type": {
+          "const": "MARKET",
+          "title": "Order Type",
+          "type": "string"
+        },
+        "rank": {
+          "minimum": 1,
+          "title": "Rank",
+          "type": "integer"
+        },
+        "side": {
+          "$ref": "#/$defs/Side"
+        },
+        "stop_loss": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Stop Loss"
+        },
+        "symbol": {
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._#\\-]+$",
+          "title": "Symbol",
+          "type": "string"
+        },
+        "take_profit": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Take Profit"
+        },
+        "volume_lots": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Volume Lots"
+        },
+        "window_end": {
+          "format": "date-time",
+          "title": "Window End",
+          "type": "string"
+        },
+        "window_start": {
+          "format": "date-time",
+          "title": "Window Start",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rank",
+        "symbol",
+        "side",
+        "order_type",
+        "stop_loss",
+        "volume_lots",
+        "window_start",
+        "window_end",
+        "max_loss_usd",
+        "expected_outcome"
+      ],
+      "title": "RecetteRank",
+      "type": "object"
+    },
+    "Side": {
+      "enum": [
+        "BUY",
+        "SELL"
+      ],
+      "title": "Side",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Plan de phase de recette signé par le propriétaire, rattaché à un mandat (ADR 0049). Une version ne fait que\nresserrer la précédente.",
+  "properties": {
+    "account_ref": {
+      "maxLength": 40,
+      "minLength": 3,
+      "pattern": "^[a-z0-9][a-z0-9\\-]+$",
+      "title": "Account Ref",
+      "type": "string"
+    },
+    "campaign_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Campaign Id",
+      "type": "string"
+    },
+    "campaign_loss_budget_usd": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Campaign Loss Budget Usd"
+    },
+    "caps": {
+      "items": {
+        "$ref": "#/$defs/RecetteCap"
+      },
+      "minItems": 4,
+      "title": "Caps",
+      "type": "array"
+    },
+    "closing_reserve_requests": {
+      "minimum": 1,
+      "title": "Closing Reserve Requests",
+      "type": "integer"
+    },
+    "issued_at": {
+      "format": "date-time",
+      "title": "Issued At",
+      "type": "string"
+    },
+    "mandate_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Mandate Id",
+      "type": "string"
+    },
+    "mandate_version": {
+      "minimum": 1,
+      "title": "Mandate Version",
+      "type": "integer"
+    },
+    "max_campaign_calendar_days": {
+      "minimum": 1,
+      "title": "Max Campaign Calendar Days",
+      "type": "integer"
+    },
+    "max_phase_trading_days": {
+      "minimum": 1,
+      "title": "Max Phase Trading Days",
+      "type": "integer"
+    },
+    "max_positions": {
+      "const": 1,
+      "default": 1,
+      "title": "Max Positions",
+      "type": "integer"
+    },
+    "mode": {
+      "const": "DEMO",
+      "title": "Mode",
+      "type": "string"
+    },
+    "phase_id": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+      "title": "Phase Id",
+      "type": "string"
+    },
+    "phase_loss_budget_usd": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Phase Loss Budget Usd"
+    },
+    "plan_id": {
+      "format": "uuid",
+      "title": "Plan Id",
+      "type": "string"
+    },
+    "previous_phase_id": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Previous Phase Id"
+    },
+    "ranks": {
+      "items": {
+        "$ref": "#/$defs/RecetteRank"
+      },
+      "minItems": 1,
+      "title": "Ranks",
+      "type": "array"
+    },
+    "supersedes_version": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Supersedes Version"
+    },
+    "valid_from": {
+      "format": "date-time",
+      "title": "Valid From",
+      "type": "string"
+    },
+    "valid_until": {
+      "format": "date-time",
+      "title": "Valid Until",
+      "type": "string"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "plan_id",
+    "campaign_id",
+    "phase_id",
+    "version",
+    "issued_at",
+    "mandate_id",
+    "mandate_version",
+    "mode",
+    "account_ref",
+    "valid_from",
+    "valid_until",
+    "caps",
+    "closing_reserve_requests",
+    "ranks",
+    "phase_loss_budget_usd",
+    "campaign_loss_budget_usd",
+    "max_phase_trading_days",
+    "max_campaign_calendar_days"
+  ],
+  "title": "RecettePhasePlan",
+  "type": "object"
+}
