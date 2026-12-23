@@ -979,7 +979,8 @@ export const fr = {
         SENT: "envoyé",
         FILLED: "exécuté",
         PARTIALLY_FILLED: "exécuté en partie",
-        REJECTED: "refusé par le courtier",
+        // A rejection may happen before anything is sent: the label names no one until the API says who refused.
+        REJECTED: "refusé",
         CANCELLED: "annulé",
         EXPIRED: "expiré",
         UNKNOWN: "issue incertaine",
