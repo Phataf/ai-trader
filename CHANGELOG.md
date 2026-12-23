@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-23, boucle d'observation : ligne de l'API
+
+- Observation : la ligne de l'interpréteur de base de `traderia api serve` porte deux espaces après son exécutable.
+  La liste fermée des processus tolérés l'attend désormais ainsi, sans normaliser les espaces. Le constat
+  `h-obs-1.local.json` se refait depuis le runbook. Aucun code Python, aucun contrat, aucune migration.
+
 ## [Non publié] — 2026-12-22, rapport exploratoire en fichier
 
 - Laboratoire : un résultat `SIMULATED` peut s'écrire en rapport exploratoire, en texte ou dans un fichier JSON par
