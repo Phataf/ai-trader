@@ -43,6 +43,13 @@ from .futility import (
     parse_futility_rule,
 )
 from .records import ReplayCheck, ResearchRun
+from .sealed_segment import (
+    SEALED_TRADING_DAYS_MIN,
+    SealedSegmentTooShortError,
+    check_sealed_length,
+    confirms_on_market_data,
+    weekdays_within,
+)
 from .server_day import (
     DEFAULT_ENGINE_VERSION,
     SERVER_DAY_ENGINE_VERSION,
@@ -65,6 +72,7 @@ __all__ = [
     "DEFAULT_ENGINE_VERSION",
     "EVIDENCE_PRUDENCE",
     "FUTILITY_GRAMMAR_VERSIONS",
+    "SEALED_TRADING_DAYS_MIN",
     "SERVER_DAY_ENGINE_VERSION",
     "TARGET_RULE_ADOPTED_AT",
     "TICK_RULES_ENGINE_VERSION",
@@ -88,14 +96,17 @@ __all__ = [
     "RegistryRefusedError",
     "ReplayCheck",
     "ResearchRun",
+    "SealedSegmentTooShortError",
     "ServerDay",
     "ServerDayError",
     "StatusAnomaly",
     "VerifiedStatus",
     "check_exposure",
     "check_futility_rule",
+    "check_sealed_length",
     "check_session_exposures",
     "conclusion_refusals",
+    "confirms_on_market_data",
     "engine_version_refusals",
     "evidence_refusals",
     "find_conflicts",
@@ -116,4 +127,5 @@ __all__ = [
     "unsigned_canonical_json",
     "unsigned_sha256",
     "verify_status_journal",
+    "weekdays_within",
 ]
