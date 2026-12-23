@@ -39,7 +39,7 @@ from traderia.mt5.observation import OBSERVED_ACCOUNT, Observation
 pytestmark = pytest.mark.unit
 
 GENERIC: Final = "C:\\Program Files\\MetaTrader 5\\terminal64.exe"
-LAUNCHER_SHA256: Final = "65ab71350a57d9cb9adfdfff825271e0804db267ce008dfde08fd4950850d418"
+LAUNCHER_SHA256: Final = "a2cf5104d956346c8c058ec0aa1a372cccd48b1cf08dd87441c137d29c919291"
 REPORT_A: Final = (
     '{\n  "result": "observ\\u00e9",\n  "data_origin": "SIMULATED",\n  "account": "compte de d\\u00e9mo A",\n'
     '  "controls": "contr\\u00f4les 1 \\u00e0 6 du texte n\\u00b0 2 satisfaits au rattachement",\n'
