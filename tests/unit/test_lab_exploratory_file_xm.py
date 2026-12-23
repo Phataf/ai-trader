@@ -13,14 +13,25 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
+from tests.contract.test_lab_contracts import strategy_data
 from tests.unit.test_lab_backtest_xm import no_measurement, xm_lab, xm_parameters, xm_request
-from tests.unit.test_lab_declared_costs_xm import MENTIONS, build, opened
+from tests.unit.test_lab_declared_costs_xm import MENTIONS, build, opened, purposed
 from tests.unit.test_lab_exploratory import BEFORE, moved
 from tests.unit.test_lab_exploratory_file import CLOCK, FIELDS, clean, with_result
-from tests.unit.test_lab_gate2 import spread_over, weekdays
+from tests.unit.test_lab_gate2 import met, spread_over, weekdays
 from traderia.core.contracts import DataOrigin
-from traderia.lab.backtest import BacktestReport, BacktestRequest, RunOutcome, RunScenario
+from traderia.core.contracts.enums import ValidationStatus
+from traderia.core.contracts.lab import StrategySpec, StrategyStatusChange
+from traderia.lab.backtest import (
+    DECLARED_XM_COST_FIELDS,
+    BacktestError,
+    BacktestReport,
+    BacktestRequest,
+    RunOutcome,
+    RunScenario,
+)
 from traderia.lab.backtest.exploratory import ExploratoryError, explore
 from traderia.lab.backtest.exploratory_file import (
     ExploratoryFileError,
@@ -28,7 +39,9 @@ from traderia.lab.backtest.exploratory_file import (
     write_exploratory_file,
 )
 from traderia.lab.backtest.gate2 import assess_gate2, gate2_subperiods
-from traderia.lab.validation import TradingCalendar
+from traderia.lab.library import candidate_refusals
+from traderia.lab.registry import conclusion_refusals, evidence_refusals
+from traderia.lab.validation import TradingCalendar, is_qualification_evidence
 
 pytestmark = pytest.mark.unit
 
@@ -233,3 +246,92 @@ def test_other_origins_keep_their_text(produced: Produced, origin: DataOrigin) -
     report = with_result(filled(produced[1], [1, 0, 0], gain=GAIN), data_origins=(origin,))
     for text in texts(report).values():
         assert WITHHELD not in text and GAIN in text
+
+
+# --- parcours complet : exploratoire, étiqueté, jamais une admission --------------------------------------------------
+
+
+def test_a_declared_cost_result_stays_exploratory_labelled_and_never_admits(tmp_path: Path) -> None:
+    """Le cas le plus favorable à une admission : 180 trades tous gagnants, jour du serveur et données supposés réglés,
+    décision ``SUPPORTED`` forgée. Seule la nature des coûts reste, et elle suffit à chaque refus.
+
+    Hors de ce test : l'admission en démo est un acte signé du propriétaire, et l'enregistrement de sa décision ne
+    relit pas les expériences qu'elle cite."""
+    descriptor, recorder, run = xm_lab(tmp_path / "xm")
+    request = opened(xm_request(descriptor, build(), absences={"XAUUSD": no_measurement()}, claim="MARKET"))
+
+    # 1. Exploratoire : tout autre but est refusé, sans rien consigner.
+    assert (request.spec.purpose, request.phase) == ("EXPLORATORY", "EXPLORATION")
+    for purpose in ("DESCRIPTIVE", "CONFIRMATORY", "PROSPECTIVE"):
+        with pytest.raises(BacktestError, match=r"exploration seulement|jamais une qualification prospective"):
+            run(purposed(request, purpose))
+    assert recorder.calls == []
+
+    report = filled(clean(moved(run(request), *BEFORE)), [60, 60, 60])
+    result = report.result
+    gate = assess_gate2(report, gate2_subperiods(CALENDAR, *BEFORE))
+    folder = tmp_path / "rapports"
+    folder.mkdir()
+    path = write_exploratory_file(request, report, CALENDAR, clock=CLOCK, folder=folder)
+    written = json.loads(path.read_text(encoding="utf-8"))
+
+    # 2. Étiqueté : chaque coût porte la formule exacte ; le résultat, les deux textes et le fichier la disent aussi.
+    labels = result.metrics["declared_values"]
+    assert isinstance(labels, list) and len(labels) == len(DECLARED_XM_COST_FIELDS)
+    assert all("déclaré, non mesuré" in str(label) for label in labels)
+    assert result.metrics["mentions"] == written["mentions"] == MENTIONS
+    for text in (explore(report, CALENDAR).text(), gate.text(), result.analysis):
+        assert all(mention in text for mention in MENTIONS)
+
+    # 3. Aucune admission. La porte 2 n'échoue que sur la nature des coûts.
+    assert met(gate) == {**dict.fromkeys(met(gate), True), "G5_DATA_SOURCE": False}
+    assert not gate.all_met and "Aucune admission" in gate.text()
+    assert "Aucune admission" in explore(report, CALENDAR).text()
+    assert result.metrics["admissibility"] == written["admissibility"] == "NOT_ADMISSIBLE"
+    assert result.decision == "INCONCLUSIVE" and "decision" not in written
+
+    forged = result.model_copy(
+        update={
+            "decision": "SUPPORTED",
+            "metrics": {
+                **result.metrics,
+                "server_day_measured": True,
+                "data_quality_resolved": True,
+                "evidence_basis": "PROSPECTIVE_XM",
+                "research_conclusion_only": False,
+            },
+        }
+    )
+    (refusal,) = conclusion_refusals(forged)
+    assert "coûts d'exécution non vérifiée" in refusal
+    identifier = result.experiment_id
+    assert len(evidence_refusals([identifier], [forged])) == 1
+    assert not is_qualification_evidence(request.spec, forged)
+
+    strategy = StrategySpec.model_validate(
+        {
+            **strategy_data(),
+            "strategy_id": request.spec.strategy_id,
+            "version": request.spec.strategy_version,
+            "parent_version": None,
+        }
+    )
+    refusals = candidate_refusals(strategy, [identifier], {identifier: request.spec}, [forged])
+    assert len(refusals) == 2
+    assert "aucune confirmation" in refusals[0] and "prudence justifiée" in refusals[1]
+    for source, target in (
+        (ValidationStatus.DRAFT, ValidationStatus.DEMO_ADMITTED),
+        (ValidationStatus.DEMO_ADMITTED, ValidationStatus.OFFENSIVE_QUALIFIED),
+    ):
+        with pytest.raises(ValidationError, match="acte du propriétaire"):
+            StrategyStatusChange(
+                change_id=result.result_id,
+                strategy_id=strategy.strategy_id,
+                version=strategy.version,
+                from_status=source,
+                to_status=target,
+                decided_at=result.completed_at,
+                decided_by="LAB_AGENT",
+                reason="essai fictif",
+                evidence_experiment_ids=(identifier,),
+            )

@@ -116,6 +116,16 @@ def opened(request: BacktestRequest) -> BacktestRequest:
     return dataclasses.replace(request, declared_xm_costs=True)
 
 
+def purposed(request: BacktestRequest, purpose: str) -> BacktestRequest:
+    """La même demande avec un autre but, sa phase et son empreinte recalculées."""
+    spec = request.spec.model_copy(update={"purpose": purpose, "spec_sha256": None})
+    return dataclasses.replace(
+        request,
+        spec=spec.model_copy(update={"spec_sha256": spec_digest(spec)}),
+        phase="CONFIRMATION" if purpose == "CONFIRMATORY" else "EXPLORATION",
+    )
+
+
 # --- les coûts ------------------------------------------------------------------------------------------------------
 
 
@@ -126,6 +136,18 @@ def test_every_cost_is_declared_and_every_characteristic_is_read() -> None:
         assert parameters.sourced()[name].reference.startswith("déclaré, non mesuré : ")
     read = set(parameters.sourced()) - set(DECLARED_XM_COST_FIELDS)
     assert {parameters.sourced()[name].basis for name in read} == {"XM_SYMBOL_SPEC"}
+
+
+def test_the_route_is_off_by_default(tmp_path: Path) -> None:
+    """Valeur par défaut fixée : fausse. Une demande qui ne dit rien n'ouvre pas la voie, et rien n'est consigné."""
+    (found,) = [item for item in dataclasses.fields(BacktestRequest) if item.name == "declared_xm_costs"]
+    assert found.default is False
+    descriptor, recorder, run = xm_lab(tmp_path)
+    silent = xm_request(descriptor, build(), absences={"XAUUSD": no_measurement()})
+    assert silent.declared_xm_costs is False
+    with pytest.raises(InstrumentParametersError, match="jamais déclarés"):
+        run(silent)
+    assert recorder.calls == []
 
 
 def test_declared_costs_stay_refused_unless_the_route_is_asked_for() -> None:
@@ -262,14 +284,8 @@ def test_the_route_is_refused_before_any_reading(tmp_path: Path) -> None:
 def test_the_route_only_explores(tmp_path: Path, purpose: str) -> None:
     descriptor, recorder, run = xm_lab(tmp_path)
     request = opened(xm_request(descriptor, build(), absences={"XAUUSD": no_measurement()}))
-    spec = request.spec.model_copy(update={"purpose": purpose, "spec_sha256": None})
-    changed = dataclasses.replace(
-        request,
-        spec=spec.model_copy(update={"spec_sha256": spec_digest(spec)}),
-        phase="CONFIRMATION" if purpose == "CONFIRMATORY" else "EXPLORATION",
-    )
     with pytest.raises(BacktestError, match=r"exploration seulement|jamais une qualification prospective"):
-        run(changed)
+        run(purposed(request, purpose))
     assert recorder.calls == []
 
 
