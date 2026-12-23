@@ -31,7 +31,9 @@ SHIPPED = OPS / "simulation-service.yaml"
 
 
 def service(folder: Folder, **symbol: Any) -> SimulationService:
+    """La configuration livrée, sans son mode d'exécution s'il y en a un, puis les valeurs données."""
     values = yaml.safe_load(SHIPPED.read_text(encoding="utf-8"))
+    values["broker"]["symbols"][0].pop("execution_mode", None)
     values["broker"]["symbols"][0].update(symbol)
     path = folder / "service.yaml"
     path.write_text(yaml.safe_dump(values), encoding="utf-8")
@@ -48,15 +50,18 @@ def opened(declared: SimulationService) -> FakeSymbol:
 # --- le choix du mode -------------------------------------------------------------------------------------------------
 
 
-def test_the_shipped_service_still_runs_at_market() -> None:
-    declared = load_simulation_service(SHIPPED)
-    assert declared.broker.symbols[0].execution_mode is ExecutionMode.MARKET
-    symbol = opened(declared)
+def test_the_shipped_service_runs_at_market() -> None:
+    """Garde : changer le mode de la simulation est une décision à part, visible ici."""
+    assert load_simulation_service(SHIPPED).broker.symbols[0].execution_mode is ExecutionMode.MARKET
+
+
+def test_a_symbol_without_a_declared_mode_runs_at_market(tmp_path: Folder) -> None:
+    symbol = opened(service(tmp_path))
     assert (symbol.info.execution_mode_raw, symbol.price_required) == (2, False)
 
 
 def test_an_instant_symbol_also_requires_a_price(tmp_path: Folder) -> None:
-    at_market = opened(load_simulation_service(SHIPPED))
+    at_market = opened(service(tmp_path, execution_mode="MARKET"))
     symbol = opened(service(tmp_path, execution_mode="INSTANT"))
     assert (symbol.info.execution_mode_raw, symbol.price_required) == (1, True)
     assert replace(symbol, info=at_market.info, price_required=False) == at_market
