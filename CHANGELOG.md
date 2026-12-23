@@ -17,6 +17,14 @@
   pouvait citer un prix. Il garde son type et la fonction où elle est survenue. L'erreur remonte entière à l'appelant,
   comme avant. Aucun contrat, aucun schéma, aucune migration.
 
+## [Non publié] — 2026-12-22, import : un refus ne recopie plus ce qu'il a lu
+
+- `traderia lab import-histo-xm` et les lecteurs de CSV nomment un fichier, une ligne ou un champ et un motif,
+  jamais la valeur lue (barre, manifeste, licence). Avant, un CSV sans en-tête, un manifeste ou une licence fautifs
+  pouvaient afficher des prix.
+- Un CSV à l'en-tête non reconnu est un refus traité (ligne 1), plus une trace Python.
+- Le constat `INVALID_ROW` du rapport de qualité ne cite plus les valeurs des lignes écartées.
+
 ## [Non publié] — 2026-12-22, écrans de la chaîne simulée (migration 0019)
 
 - Migration `0019` : sept vues de lecture sur les tables de la simulation, sans texte libre ni identité ; `tia_ui` les
