@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-22, rapport exploratoire en fichier
+
+- Laboratoire : un résultat `SIMULATED` peut s'écrire en rapport exploratoire, en texte ou dans un fichier JSON par
+  résultat (format `1.0.0`). Il ne porte aucun verdict et reste non admissible. Aucune commande ne l'écrit encore. Aucun
+  contrat ni migration.
+
 ## [Non publié] — 2026-12-22, lancement d'un backtest sans prix à l'écran
 
 - Laboratoire : `launch_backtest` lance une exploration et n'affiche que des agrégats, ou le seul nombre de trades s'il
