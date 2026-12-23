@@ -148,10 +148,38 @@ function MockNote() {
 
 // --- Simulation -----------------------------------------------------------------------------------------------
 
+/**
+ * What the latest written outcome establishes. Cancelled, expired and failed are states of a command that executed
+ * nothing; a filled volume or price next to one of them contradicts it, so nothing is claimed.
+ */
+function executionState(c: SimulationChainView): StationState {
+  const { command, execution } = c;
+  if (execution === null) return command === null ? "skipped" : "unknown";
+  switch (execution.status) {
+    case null:
+      return "unknown";
+    case "FILLED":
+    case "PARTIALLY_FILLED":
+      return "passed";
+    case "REJECTED":
+      return "refused";
+    case "CANCELLED":
+    case "EXPIRED":
+    case "FAILED":
+      return execution.fill_price === null && execution.filled_volume_lots === null
+        ? "not_executed"
+        : "unknown";
+    case "UNKNOWN":
+      return "uncertain";
+    default:
+      return "pending";
+  }
+}
+
 function stationStates(c: SimulationChainView): DomainChain {
   const risk: StationState =
     c.risk === null
-      ? "skipped"
+      ? "unknown"
       : c.risk.status === "APPROVED"
         ? "passed"
         : c.risk.status === "REDUCED"
@@ -168,16 +196,7 @@ function stationStates(c: SimulationChainView): DomainChain {
   // An unread signature (null) is not « unsigned »: the command was issued.
   const command: StationState =
     c.command === null ? "skipped" : c.command.signed === false ? "pending" : "passed";
-  const outcome = c.execution?.status ?? null;
-  const execution: StationState =
-    c.execution === null
-      ? "skipped"
-      : outcome === "FILLED" || outcome === "PARTIALLY_FILLED"
-        ? "passed"
-        : outcome === "REJECTED" || outcome === "FAILED" || outcome === "CANCELLED" || outcome === "EXPIRED"
-          ? "refused"
-          : "pending";
-  return { intent: "passed", risk, compliance, command, execution };
+  return { intent: "passed", risk, compliance, command, execution: executionState(c) };
 }
 
 /** An outcome that is not settled stands out; a null state is unknown, never « not sent ». */

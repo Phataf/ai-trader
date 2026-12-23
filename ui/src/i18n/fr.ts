@@ -170,6 +170,9 @@ export const fr = {
     reduced: "réduit",
     pending: "en attente",
     skipped: "non atteint",
+    not_executed: "non exécuté",
+    uncertain: "issue incertaine",
+    unknown: "non établi",
   },
   overview: {
     title: "Vue d'ensemble",
