@@ -13,10 +13,12 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from collections.abc import Iterator
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, TextIO
 
 import pytest
 import typer
@@ -124,6 +126,45 @@ def test_a_screen_that_fails_stops_nothing(tmp_path: Path) -> None:
             typer.echo(f"ligne {number}")
         assert active.drained(SOON)
     assert "ligne 4" in journal(tmp_path).read_text(encoding="utf-8").splitlines()
+
+
+class EchoingScreen(io.StringIO):
+    """Un écran dont l'écriture en provoque une autre, comme un objet ramassé à ce moment-là : elle vient de son fil."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.stream: TextIO | None = None
+
+    def write(self, text: str) -> int:
+        if self.stream is not None and "dernière" in text:
+            self.stream.write("différée\n")
+        return super().write(text)
+
+
+def test_a_line_written_by_the_screen_thread_at_the_very_end_is_in_the_file(tmp_path: Path) -> None:
+    screen = EchoingScreen()
+    with shown_on(screen) as active:
+        keep(active, journal(tmp_path))
+        screen.stream = sys.stderr
+        typer.echo("dernière")
+    lines = journal(tmp_path).read_text(encoding="utf-8").splitlines()
+    assert lines.count("dernière") == 1 and lines.count("différée") == 1
+
+
+def test_a_postponed_line_that_another_thread_took_first_is_no_error(
+    screen: io.StringIO, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class JustEmptied(deque[Any]):
+        """Une ligne attendait à la question ; un autre fil l'a prise avant le retrait."""
+
+        def __bool__(self) -> bool:
+            return True
+
+    with shown_on(screen) as active:
+        keep(active, journal(tmp_path))
+        monkeypatch.setattr(active, "_postponed", JustEmptied())
+        typer.echo("suivante")
+    assert "suivante" in journal(tmp_path).read_text(encoding="utf-8").splitlines()
 
 
 UNREAD = """

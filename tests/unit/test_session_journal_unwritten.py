@@ -111,6 +111,27 @@ def test_a_line_cut_by_the_failure_never_joins_the_next_one(
     assert '"event": "journal.lines_missing"' in missing and '"event": "back"' in back
 
 
+def test_a_file_that_also_fails_to_close_still_holds_the_entries(
+    tmp_path: Path, disk: Disk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Unclosable(io.FileIO):
+        def close(self) -> None:
+            super().close()
+            raise OSError(errno.EIO, "close failed")
+
+    monkeypatch.setattr(io, "FileIO", Unclosable)
+    log = get_logger("essai")
+    with session(tmp_path) as (active, _):
+        disk.full = True
+        log.info("lost")
+        assert active.entries_held() == "JOURNAL_UNWRITTEN"
+        disk.full = False
+        log.info("back")
+        assert active.entries_held() is None
+    _, missing, back = written(tmp_path)
+    assert '"count": 1' in missing and '"event": "back"' in back
+
+
 def test_little_space_left_holds_the_entries_while_lines_are_still_written(tmp_path: Path, disk: Disk) -> None:
     with session(tmp_path) as (active, _):
         disk.free = MIN_FREE_BYTES - 1
