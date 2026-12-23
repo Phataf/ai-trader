@@ -6,6 +6,8 @@
   fil à part. Un texte sélectionné dans la fenêtre ne met plus le programme en pause. Les lignes que l'écran n'a pas
   montrées sont comptées. Une erreur imprévue donne son type et l'endroit, sans la trace de Python. Aucun contrat ni
   migration.
+- Passerelle : le motif d'une commande refusée avant l'envoi garde son code fixe, par exemple `QUOTE_STALE`, sans texte ni
+  valeur.
 
 ## [Non publié] — 2026-12-23, boucle d'observation : ligne de l'API
 
