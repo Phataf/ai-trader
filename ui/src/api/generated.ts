@@ -156,6 +156,7 @@ export type DurableBlockKind = "EVIDENCE_MISSING" | "LOSS_LOCK";
 export type LastSeq = number;
 export type PosedAt = string;
 export type Blocks = DurableBlockView[];
+export type LostIntents = number | null;
 export type DecidedAt = string;
 /**
  * This interface was referenced by `ApiIndex`'s JSON-Schema
@@ -726,6 +727,7 @@ export interface IncidentsResponse {
   audit_availability: Availability;
   blocks: Blocks;
   blocks_availability: Availability;
+  lost_intents: LostIntents;
   meta: ResponseMeta;
   refusals: Refusals;
   refusals_availability: Availability;

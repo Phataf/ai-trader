@@ -125,6 +125,9 @@ uv run --no-sync traderia api serve-sim
   Le moindre écart, ou une lecture impossible, est un refus nommé : rien n'écoute.
 - **Jamais en même temps que la boucle d'observation sur le compte A.** La boucle s'arrête et son lanceur refuse tant
   que ce processus tourne, avec ou sans la levée de la règle D11.
+- **Intentions perdues** (échues sans issue prouvée). L'écran « Incidents » les compte avec les refus non enregistrés.
+  Sans la table des issues d'entrée, leur comptage est dit indisponible. Aucune perte affichée veut dire « aucune perte
+  inscrite » : une intention échue pendant que le service est arrêté n'est inscrite qu'à son démarrage suivant.
 
 L'interface la lit quand `TRADERIA_UI_API_PORT` vaut `8766` (absente ou `8765` : l'API du propriétaire ; toute autre
 valeur empêche le démarrage) :

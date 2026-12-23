@@ -859,8 +859,12 @@ class IncidentsResponse(ApiModel):
     blocks: tuple[DurableBlockView, ...]
     refusals_availability: Availability
     refusals: tuple[RefusalView, ...]
-    # intentions refusées à l'émission selon l'audit, sans commande et absentes de ``refusals`` ; ``None`` : inconnu
+    # intentions refusées à l'émission ou perdues selon l'audit, sans commande et absentes de ``refusals`` ;
+    # ``None`` : inconnu
     unrecorded_refusals: Annotated[int, Field(ge=0)] | None = None
+    # part, dans ce nombre, des intentions perdues (échues sans issue prouvée) sans refus au journal ; ``None`` :
+    # comptage indisponible ; zéro : aucune perte inscrite
+    lost_intents: Annotated[int, Field(ge=0)] | None = None
     audit_availability: Availability
     audit: tuple[AuditEntryView, ...]
 

@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-23, les intentions perdues sont comptées
+
+- Une intention perdue (échue sans issue prouvée, `entry_intent.lost` à l'audit) entre dans le nombre des refus non
+  enregistrés, et l'écran « Incidents » en dit la part : une perte n'est pas présentée comme un refus.
+- Tant que la base ne porte pas la table des issues d'entrée, l'écran dit que leur comptage est indisponible, jamais
+  qu'il n'y en a aucune. L'API cherche la table au catalogue : aucun droit nouveau, elle démarre aussi sans elle.
+
 ## [Non publié] — 2026-12-22, « aucun arrêt d'urgence » seulement quand le service de contrôle le confirme
 
 - Une ligne « aucun arrêt » en base n'est plus lue comme telle quand le service de contrôle ne bat plus, se déclare

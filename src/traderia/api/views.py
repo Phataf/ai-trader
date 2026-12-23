@@ -59,6 +59,7 @@ from traderia.api.service_sessions import service_sessions_response, unread_sess
 from traderia.api.simulation_chain import (
     SimulationReads,
     SimulationRows,
+    audited_losses,
     audited_refusals,
     chain_response,
     with_consumption,
@@ -335,11 +336,11 @@ class Assembler:
             return Read(None, Availability.NOT_DEPLOYED)
         return attempt("simulation_views", reader.simulation_rows)
 
-    def _audited_refusals(self) -> frozenset[UUID] | None:
-        """``None`` : journal illisible ou non démontré, le nombre de refus est inconnu."""
+    def _audited_outcomes(self) -> tuple[frozenset[UUID] | None, frozenset[UUID] | None]:
+        """Refus et pertes du journal ; ``None`` : journal illisible ou non démontré, les nombres sont inconnus."""
         chains = attempt("audit", self._repo.chains)
         events = None if chains.value is None else verified_audit_events(chains.value)
-        return None if events is None else audited_refusals(events)
+        return (None, None) if events is None else (audited_refusals(events), audited_losses(events))
 
     def simulation_chain(self) -> SimulationChainResponse:
         meta, _ = self._environment()
@@ -359,7 +360,7 @@ class Assembler:
         if self._simulation_reads is None:
             return incidents_response(meta)
         rows = self._simulation_rows(meta)
-        return simulation_incidents_response(meta, rows.value, rows.availability, self._audited_refusals())
+        return simulation_incidents_response(meta, rows.value, rows.availability, *self._audited_outcomes())
 
     def service_sessions(self) -> ServiceSessionsResponse:
         """Lues sur une base ``SIMULATION`` seulement : ailleurs, le journal n'est pas même ouvert."""
