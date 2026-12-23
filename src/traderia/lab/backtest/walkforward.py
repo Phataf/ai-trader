@@ -374,7 +374,7 @@ def run_walk_forward_experiment(
             equivalences=equivalences,
         )
         recorder.record_exposure(exposure)  # avant toute lecture, calendrier compris
-    except Exception as error:
+    except (Exception, KeyboardInterrupt, SystemExit) as error:  # même raison que dans ``run_prepared``
         recorder.record_result(aborted_result(backtest, opened, None, clock, error), run.run_id)
         raise
     try:
@@ -388,10 +388,10 @@ def run_walk_forward_experiment(
                 raise BacktestError(f"fenêtre {window.index} hors de la région exposée")
 
         outcome = run_walk_forward(windows, before_read=before_read, evaluate=evaluator, previously_exposed=check)
-    except Exception as error:
+        result = _result(request, outcome, evaluator=evaluator, opened=opened, clock=clock, bound=bound)
+    except (Exception, KeyboardInterrupt, SystemExit) as error:  # même raison que dans ``run_prepared``
         recorder.record_result(aborted_result(backtest, opened, None, clock, error), run.run_id)
         raise
-    result = _result(request, outcome, evaluator=evaluator, opened=opened, clock=clock, bound=bound)
     recorder.record_result(result, run.run_id)
     return WalkForwardReport(
         result=result,

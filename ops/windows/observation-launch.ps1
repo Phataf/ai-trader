@@ -93,9 +93,11 @@ function Get-ProjectPythonProcesses {
 # retiré. La ligne lue n'est écrite nulle part. Ce bloc n'exécute rien : une liste fermée et une fonction de filtre.
 #
 # HYPOTHÈSE H-OBS-1, NON VÉRIFIÉE (docs/runbook/xm-facts.md) : un python.exe du venv, enfant de uv, puis l'interpréteur
-# de base qu'il lance, avec les mêmes arguments. Gabarits : {racine} (racine du dépôt, sans barre finale),
-# {executable} (chemin de l'exécutable lu), {hors-racine} (exécutable lisible hors de la racine). Une forme différente
-# donne une nouvelle version de ce bloc, donc une nouvelle empreinte du lanceur, relue avant tout usage.
+# de base qu'il lance, avec les mêmes arguments. Relevé du 23/12 : la ligne de l'interpréteur de base porte deux
+# espaces après son exécutable, celle du venv un seul ; aucun espace n'est normalisé. Gabarits : {racine} (racine du
+# dépôt, sans barre finale), {executable} (chemin de l'exécutable lu), {hors-racine} (exécutable lisible hors de la
+# racine). Une forme différente donne une nouvelle version de ce bloc, donc une nouvelle empreinte du lanceur, relue
+# avant tout usage.
 $FormeApiServe = @(
     [ordered]@{
         role       = 'venv'
@@ -109,7 +111,7 @@ $FormeApiServe = @(
         image      = 'python.exe'
         executable = '{hors-racine}'
         parent     = 'venv'
-        ligne      = '"{executable}" "{racine}\.venv\Scripts\traderia.exe" api serve'
+        ligne      = '"{executable}"  "{racine}\.venv\Scripts\traderia.exe" api serve'
     }
 )
 
