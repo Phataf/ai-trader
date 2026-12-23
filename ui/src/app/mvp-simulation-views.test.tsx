@@ -86,6 +86,7 @@ function incidents(over: Partial<IncidentsResponse> = {}): IncidentsResponse {
     refusals_availability: "AVAILABLE",
     refusals: [],
     unrecorded_refusals: 0,
+    lost_intents: 0,
     audit_availability: "NOT_DEPLOYED",
     audit: [],
     ...over,

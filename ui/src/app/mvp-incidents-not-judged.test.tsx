@@ -25,6 +25,7 @@ function incidents(unrecorded: number | null): IncidentsResponse {
     refusals_availability: "AVAILABLE",
     refusals: [],
     unrecorded_refusals: unrecorded,
+    lost_intents: 0,
     audit_availability: "NOT_DEPLOYED",
     audit: [],
   };

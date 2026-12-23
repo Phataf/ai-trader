@@ -50,6 +50,7 @@ function incidents(over: Partial<IncidentsResponse> = {}): IncidentsResponse {
       },
     ],
     unrecorded_refusals: 0,
+    lost_intents: 0,
     audit_availability: "AVAILABLE",
     audit: [
       {
