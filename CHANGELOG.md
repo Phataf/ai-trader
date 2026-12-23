@@ -38,6 +38,14 @@
 - Le journal `runtime.integrity_unknown` donne le code de la base (`sqlstate`), jamais son texte.
 - Sessions simulées `sim-s03` et `sim-s04` déclarées. Aucune migration, aucun contrat, aucun droit.
 
+## [Non publié] — 2026-12-22, segment final scellé fermé et durée vérifiée
+
+- Laboratoire : une confirmation sur des données de marché est refusée avant tout enregistrement, en séance comme seule.
+  Aucune preuve de marché n'est définie pour le segment scellé : la lecture n'aurait rien pu confirmer et l'aurait
+  consommé. Aucun paramètre ne lève ce refus.
+- Sa durée minimale, 120 jours de trading, est vérifiée à l'enregistrement, puis dans les données avant l'exposition,
+  sans lire un prix. Aucun contrat, aucun schéma ni aucune migration ne change.
+
 ## [Non publié] — 2026-12-22, contrôles d'import HISTO-XM (adaptateur 1.3.0)
 
 - Laboratoire : sept contrôles (C1 à C7) avant l'import d'un jeu du compte de démo lu par HISTO-XM (séance de l'appel,
