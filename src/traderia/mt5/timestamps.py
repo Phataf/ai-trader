@@ -25,7 +25,8 @@ jusqu'à la décision du propriétaire, consignée dans ``docs/runbook/xm-facts.
 - Deux mesures concordantes qui se suivent, sur deux ticks distincts, à 60 s au moins et 15 min au plus l'une de
   l'autre, ouvrent une période. Elle va de la première des deux à la dernière mesure concordante, plus une marge de
   15 min. Une mesure seule n'ouvre rien ; après la fin d'une période, il faut de nouveau deux mesures.
-- Hors d'une période, rien n'est converti : ni une valeur brute, ni une borne de requête (``ClockError``).
+- Hors d'une période, rien n'est converti : ni une valeur brute, ni une borne de requête (``ClockError``). Une fenêtre
+  d'historique doit tenir dans une seule période, hors des heures ambiguës ; ``readable`` donne les morceaux lisibles.
 - Une mesure discordante met l'écart en *doute*. Le changement a pu avoir lieu dès la dernière mesure concordante : la
   période s'arrête là et ne retrouve jamais sa marge. Le doute ne s'éteint pas seul ; deux mesures concordantes le
   lèvent, de l'ancien écart ou d'un nouveau. Les heures du doute restent non converties.
@@ -39,7 +40,6 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from itertools import pairwise
-from math import inf
 from typing import Final
 
 from traderia.core.contracts.market import ServerClockSample
@@ -52,6 +52,7 @@ MAX_ABS_OFFSET_SECONDS: Final = 14 * 3600
 MIN_CONFIRMATIONS: Final = 2  # décision du propriétaire : jamais un écart sur une seule mesure
 MIN_SPACING: Final = timedelta(seconds=60)  # entre deux mesures concordantes, à l'heure du poste
 PERIOD_MARGIN: Final = timedelta(minutes=15)  # aucun changement d'heure du serveur supposé si tôt après une mesure
+_FAR: Final = 1 << 62  # secondes : au-delà de tout instant, pour un trou sans début ou sans fin
 
 
 class ClockError(ValueError):
@@ -243,16 +244,20 @@ class TimestampNormalizer:
         return offset
 
     def _possible_in_a_hole(self, raw_seconds: int, *, but: int) -> bool:
-        """Vrai si une donnée hors des périodes, à un autre écart que ``but``, porterait la même valeur brute : avant la
-        première, entre deux, ou après la dernière. Les écarts possibles sont ceux des périodes voisines et, pendant un
-        doute, les écarts discordants déjà mesurés."""
+        """Vrai si une donnée hors des périodes, à un autre écart que ``but``, porterait la même valeur brute."""
+        return any(
+            start < raw_seconds - offset < end for start, end, offsets in self._holes() for offset in offsets - {but}
+        )
+
+    def _holes(self) -> list[tuple[int, int, set[int]]]:
+        """Avant la première période, entre deux, après la dernière : instants exclus et écarts qui y sont possibles,
+        ceux des périodes voisines et, pendant un doute, les écarts discordants déjà mesurés."""
         first, last = self._periods[0], self._periods[-1]
-        holes: list[tuple[float, float, set[int]]] = [
-            (-inf, first.first, {first.offset}),
+        return [
+            (-_FAR, first.first, {first.offset}),
             *((before.last, after.first, {before.offset, after.offset}) for before, after in pairwise(self._periods)),
-            (last.last, inf, {last.offset} | self._rivals),
+            (last.last, _FAR, {last.offset} | self._rivals),
         ]
-        return any(start < raw_seconds - offset < end for start, end, offsets in holes for offset in offsets - {but})
 
     def to_utc(self, raw_seconds: int) -> datetime:
         return _from_msc((raw_seconds - self._offset_at(raw_seconds)) * 1000)
@@ -268,6 +273,44 @@ class TimestampNormalizer:
         if self._convention is TimestampConvention.UTC:
             return seconds
         return seconds + self._period_offset(seconds)
+
+    def raw_window(self, start: datetime, end: datetime) -> tuple[int, int]:
+        """Bornes brutes d'une fenêtre d'historique. Refus si elle n'est pas lisible d'un seul tenant, même quand ses
+        deux bornes ont le même écart : elle perdrait des données sans le dire, ou finirait avant de commencer."""
+        low, high = self.to_raw(start), self.to_raw(end)
+        if self.readable(start, end) != ((start, end),):
+            raise ClockError("fenêtre d'historique à cheval sur un trou de mesure ou sur des heures ambiguës")
+        return low, high
+
+    def readable(self, start: datetime, end: datetime) -> tuple[tuple[datetime, datetime], ...]:
+        """Morceaux d'une fenêtre, bornes comprises, dont chaque donnée se convertirait sans ambiguïté, chacun dans une
+        seule période. Deux morceaux ne se rejoignent jamais, même au même écart : rien ne dit ce qui les sépare."""
+        _require_utc(start, "début de fenêtre")
+        _require_utc(end, "fin de fenêtre")
+        if self._contradiction is not None:
+            return ()
+        if self._convention is TimestampConvention.UTC:
+            return ((start, end),)
+        pieces = (
+            (max(start, _from_msc(first * 1000)), min(end, _from_msc(last * 1000)))
+            for period in self._periods
+            for first, last in self._unambiguous(period)
+        )
+        return tuple((first, last) for first, last in pieces if first <= last)
+
+    def _unambiguous(self, period: _Period) -> list[tuple[int, int]]:
+        """La règle de ``_offset_at``, lue de l'instant vers la valeur brute : les instants de la période, moins ceux
+        dont la valeur brute s'explique aussi par une autre période ou par un trou, à un autre écart."""
+        others = [(p.first, p.last + p.margin, p.offset) for p in self._periods]
+        others += [(start + 1, end - 1, offset) for start, end, offsets in self._holes() for offset in offsets]
+        pieces = [(period.first, period.last + period.margin)]
+        for first, last, offset in others:
+            if offset == period.offset:
+                continue
+            low, high = first + offset - period.offset, last + offset - period.offset
+            cut = [part for a, b in pieces for part in ((a, min(b, low - 1)), (max(a, high + 1), b))]
+            pieces = [(a, b) for a, b in cut if a <= b]
+        return pieces
 
     def _period_offset(self, instant: int) -> int:
         """Écart de la période qui couvre un instant UTC : lui n'est jamais ambigu, seule une valeur brute l'est."""
