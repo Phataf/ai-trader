@@ -382,6 +382,7 @@ REQUEST_FIELDS = {
     "xm_measurement_absences",
     "server_day",
     "session_id",
+    "declared_xm_costs",
 }
 MINIMUM = "SEALED_TRADING_DAYS_MIN"
 SETTING_READERS = {"os", "environ", "getenv", "yaml", "tomllib", "json", "load_validation_config", "open", "read_text"}
