@@ -146,7 +146,8 @@ class SimulatedSteps:
 
     def decide_exits(self) -> bool:
         try:
-            states = [translate.position_state(p, self._parts.normalizer) for p in self._parts.broker.positions()]
+            broker, normalizer = self._parts.broker, self._parts.normalizer
+            states = [translate.position_state(p, normalizer, source=broker) for p in broker.positions()]
         except _READ_ERRORS as error:
             self._tell("simulated_steps.positions_unread", error)
             return False

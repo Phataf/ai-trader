@@ -16,6 +16,7 @@ import pytest
 
 from tests.fake_broker_support import fx_info
 from tests.mt5_support import ACCOUNT_REF, AuditTrail, build_service
+from tests.unit.test_mt5_clock_periods import measured
 from traderia.core.contracts.enums import DataOrigin, RequestCategory, TradingMode
 from traderia.core.contracts.market import SymbolSpec
 from traderia.core.ports import BrokerError, FixedClock
@@ -247,16 +248,19 @@ def test_the_collection_feed_reads_ticks_and_bars_through_the_service_with_recei
         server_now = sim.broker.server_time()
         for offset_ms in (0, 0, 250):  # deux ticks dans la même milliseconde
             sim.broker.push_tick("TESTFX", Decimal("1.1000"), Decimal("1.1002"), time_msc=server_now * 1000 + offset_ms)
+        start = datetime.fromtimestamp(server_now, tz=UTC)  # écart mesuré nul : valeur brute = UTC
+        normalizer = TimestampNormalizer(ACCOUNT_REF, TimestampConvention.SERVER_LOCAL)
+        for minutes in range(-60, 1, 10):  # source XM : son heure se mesure, même quand l'écart est nul
+            normalizer.assess(measured(start + timedelta(minutes=minutes), 0))
         feed = ConnectorFeed(
             svc,
             adapter,
-            TimestampNormalizer(ACCOUNT_REF, TimestampConvention.UTC),
+            normalizer,
             TradingMode.DEMO,
             ACCOUNT_REF,
             timeout_seconds=5,
         )
         assert feed.data_origin is XM
-        start = datetime.fromtimestamp(server_now, tz=UTC)  # convention UTC : valeur brute = UTC
         ticks = feed.ticks("TESTFX", start, start + timedelta(seconds=1))
         assert [t.time_msc - server_now * 1000 for t in ticks.rows] == [0, 0, 250]
         assert ticks.receipt is not None and ticks.receipt.operation == "copy_ticks_range"

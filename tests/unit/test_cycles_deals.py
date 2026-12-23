@@ -683,7 +683,7 @@ def test_the_register_follows_the_balance_of_the_fake_broker() -> None:
         added = write(register, *deals, at=at)
         assert write(register, *deals, at=at) == []
         read = book(*deals, as_of=at)
-        check_positions(read, [translate.position_state(p, normalizer) for p in broker.positions()])
+        check_positions(read, [translate.position_state(p, normalizer, source=broker) for p in broker.positions()])
         state = state_of(register, read, at=at)
         assert state.balance == broker.account_info().balance
         return added, state, read

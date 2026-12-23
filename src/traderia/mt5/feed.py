@@ -49,12 +49,14 @@ class ConnectorFeed:
 
     def readable(self, start: datetime, end: datetime) -> tuple[tuple[datetime, datetime], ...]:
         try:
+            self.normalizer.require_source(self.source)
             return self.normalizer.readable(start, end)
         except ClockError as exc:
             raise BrokerClockError("morceaux lisibles inconnus : bornes de la fenêtre refusées") from exc
 
     def _raw_window(self, start: datetime, end: datetime) -> tuple[int, int]:
         try:
+            self.normalizer.require_source(self.source)
             return self.normalizer.raw_window(start, end)
         except ClockError as exc:
             raise BrokerClockError("fenêtre refusée avant lecture : heure du serveur inconnue ou ambiguë") from exc

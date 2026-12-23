@@ -4,8 +4,9 @@
 - **Heure UTC** : la valeur brute interprétée selon la *convention* du compte. La documentation officielle du paquet
   Python indique que les heures des ticks et des barres (``copy_ticks_*``, ``copy_rates_*``) sont en UTC, sans
   décalage (hypothèse H-CLK-01, démentie pour un compte XM) ; sous cette convention AUCUNE conversion n'est
-  appliquée, pour éviter une double conversion. Les bornes des requêtes passent en entiers (secondes depuis l'époque),
-  jamais en ``datetime`` naïf, que le paquet interpréterait dans le fuseau local du poste.
+  appliquée, pour éviter une double conversion. Elle est réservée à la simulation (``require_source``) : l'heure de tout
+  autre compte se mesure, même si son serveur est en UTC. Les bornes des requêtes passent en entiers (secondes depuis
+  l'époque), jamais en ``datetime`` naïf, que le paquet interpréterait dans le fuseau local du poste.
 - **Heure de réception** : l'heure UTC du système (horloge injectée, synchronisée) à laquelle le connecteur a reçu la
   donnée. Elle sert de preuve, jamais d'heure de marché.
 - **Horaires de séance** (``TradingSession``) : exprimés en heure murale du serveur, une autre grandeur. Leur
@@ -42,7 +43,9 @@ from enum import StrEnum
 from itertools import pairwise
 from typing import Final
 
+from traderia.core.contracts.enums import DataOrigin
 from traderia.core.contracts.market import ServerClockSample
+from traderia.core.provenance import OriginSource
 
 QUARTER_HOUR_SECONDS: Final = 900
 DEFAULT_TOLERANCE_SECONDS: Final = 120.0
@@ -229,6 +232,14 @@ class TimestampNormalizer:
         return tuple(OffsetChange(from_raw_seconds=p.first + p.offset, offset_seconds=p.offset) for p in self._periods)
 
     # ----------------------------------------------------------------------------------------- conversion
+
+    def require_source(self, source: OriginSource) -> None:
+        """Refuse la convention UTC à toute source qui ne se déclare pas ``SIMULATED``, même après une mesure et même si
+        sa provenance est inconnue. Un serveur vraiment en UTC se déclare ``SERVER_LOCAL`` : deux mesures lui donnent
+        un écart nul. À appeler avant toute conversion d'une valeur de ``source``. La provenance n'est lue que sous
+        UTC ; une source pas encore vérifiée lève alors sa propre erreur."""
+        if self._convention is TimestampConvention.UTC and source.data_origin is not DataOrigin.SIMULATED:
+            raise ClockError("convention UTC réservée à la simulation : l'heure de ce compte se mesure")
 
     def _require_no_contradiction(self) -> None:
         if self._contradiction is not None:
