@@ -370,7 +370,9 @@ Ordre imposé :
    - scénarios majorés présents ;
    - paramètres d'instrument et jour du serveur identiques à ceux de la spécification ;
    - stratégie exécutée identique à celle de la spécification ;
-   - phase cohérente avec le but : une confirmation lit son seul segment scellé, une exploration ne le lit jamais ;
+   - phase cohérente avec le but : une confirmation lit son seul segment scellé, une exploration ne le lit jamais.
+     Sur des données autres que `SIMULATED`, toute confirmation est refusée : le segment scellé est fermé
+     (`docs/lab/validation.md`) ;
    - sources de prix et provenances des paramètres.
 2. Exécution consignée (`ResearchRun`), avec ses empreintes de reproductibilité (commit, état de l'arbre, verrou des
    dépendances, configuration, jeux, graine).
