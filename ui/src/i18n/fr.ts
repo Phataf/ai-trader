@@ -1021,7 +1021,27 @@ export const fr = {
       noDecision: "aucune décision enregistrée",
       approvedNoCommand: "approuvée, aucune commande émise",
       noOutcome: "aucune issue écrite au journal des commandes",
-      positionStatus: { OPEN: "ouverte", CLOSED: "fermée" },
+      positionStatus: {
+        OPEN: "ouverte",
+        CLOSED: "fermée",
+        LOST: "perdue avec la session",
+        UNCONFIRMED: "état non confirmé",
+      },
+      databaseDown: "Base de données injoignable : rien n'est lu.",
+      lost: {
+        atLeast: (session: string, n: number) =>
+          `${session} : au moins ${n} position${n > 1 ? "s" : ""} perdue${n > 1 ? "s" : ""} avec la session.`,
+        unknown: (session: string) => `${session} : session finie, nombre de positions perdues inconnu.`,
+        unconfirmed: (session: string, n: number | null) =>
+          n === null
+            ? `${session} : état non confirmé, nombre de positions inconnu.`
+            : `${session} : état non confirmé, au moins ${n} position${n > 1 ? "s" : ""}.`,
+        unsettled: (n: number) => `${n} commande${n > 1 ? "s" : ""} d'ouverture sans issue.`,
+        unrecorded: (n: number) => `${n} exécution${n > 1 ? "s" : ""} sans transaction écrite.`,
+        mismatch: "Le dernier relevé du compte et les transactions ne concordent pas.",
+        lastReading: "Dernier relevé du compte :",
+        unverified: "Journal des sessions non vérifié : aucune position n'est confirmée ouverte.",
+      },
     },
     exploratory: {
       title: "Résultats exploratoires",

@@ -8,7 +8,7 @@ l'horloge injectée, jamais sur ``now()`` de la base.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -55,8 +55,15 @@ from traderia.api.schemas import (
     SimulationsResponse,
     Source,
 )
-from traderia.api.service_sessions import service_sessions_response, unread_sessions, verified_audit_events
+from traderia.api.service_sessions import (
+    service_sessions_response,
+    unread_sessions,
+    verified_audit_events,
+    verified_sessions,
+)
 from traderia.api.simulation_chain import (
+    Reading,
+    SessionContext,
     SimulationReads,
     SimulationRows,
     audited_losses,
@@ -289,8 +296,11 @@ class Assembler:
         response = risk_response(meta, chains.value or (), chains.availability, stop, meta.generated_at)
         if self._simulation_reads is None:
             return response
+        control_ok = self._control_ok(meta)
         rows = self._simulation_rows(meta)
-        return with_consumption(response, rows.value, rows.availability, meta.generated_at.astimezone(UTC).date())
+        context = None if rows.value is None else self._session_context(control_ok, chains.value)
+        today = meta.generated_at.astimezone(UTC).date()
+        return with_consumption(response, rows.value, rows.availability, today, context)
 
     # --- séances simulées ---------------------------------------------------------------------------------------
 
@@ -332,9 +342,30 @@ class Assembler:
 
     def _simulation_rows(self, meta: ResponseMeta) -> Read[SimulationRows]:
         reader = self._simulation_reads
-        if reader is None or meta.environment is not EnvironmentKind.SIMULATION:
+        if reader is None:
+            return Read(None, Availability.NOT_DEPLOYED)
+        if meta.environment is None and meta.database is Availability.UNAVAILABLE:
+            return Read(None, Availability.UNAVAILABLE)  # base coupée : injoignable, pas « non déployée »
+        if meta.environment is not EnvironmentKind.SIMULATION:
             return Read(None, Availability.NOT_DEPLOYED)
         return attempt("simulation_views", reader.simulation_rows)
+
+    def _control_ok(self, meta: ResponseMeta) -> bool:
+        """Le service de contrôle bat-il en ordre ? Lu avant les lignes : il ne confirme jamais plus qu'elles."""
+        if meta.environment is not EnvironmentKind.SIMULATION:
+            return False
+        services = attempt("services", self._repo.services)
+        if services.value is None:
+            return False
+        return control_beat(derive_health(services.value, meta.generated_at, self._heartbeat)).healthy
+
+    def _session_context(self, control_ok: bool, streams: Sequence[r.ChainStream] | None) -> SessionContext:
+        snapshots = attempt("account_snapshots", self._repo.latest_snapshots)
+        return SessionContext(
+            sessions=None if streams is None else verified_sessions(streams),
+            control_ok=control_ok,
+            readings={row.account_ref: Reading(row.captured_at, row.open_positions) for row in snapshots.value or ()},
+        )
 
     def _audited_outcomes(self) -> tuple[frozenset[UUID] | None, frozenset[UUID] | None]:
         """Refus et pertes du journal ; ``None`` : journal illisible ou non démontré, les nombres sont inconnus."""
@@ -346,8 +377,12 @@ class Assembler:
         meta, _ = self._environment()
         if self._simulation_reads is None:
             return simulation_chain_response(meta)
+        control_ok = self._control_ok(meta)
         rows = self._simulation_rows(meta)
-        return chain_response(meta, rows.value, rows.availability)
+        context = None
+        if rows.value is not None:
+            context = self._session_context(control_ok, attempt("audit", self._repo.chains).value)
+        return chain_response(meta, rows.value, rows.availability, context)
 
     # --- écrans du MVP, phase 1 : aucun lecteur branché (NOT_DEPLOYED) ----------------------------------------
 
