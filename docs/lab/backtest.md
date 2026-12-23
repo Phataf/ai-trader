@@ -348,7 +348,9 @@ Ordre imposé :
    - scénarios majorés présents ;
    - paramètres d'instrument et jour du serveur identiques à ceux de la spécification ;
    - stratégie exécutée identique à celle de la spécification ;
-   - phase cohérente avec le but : une confirmation lit son seul segment scellé, une exploration ne le lit jamais ;
+   - phase cohérente avec le but : une confirmation lit son seul segment scellé, une exploration ne le lit jamais.
+     Sur des données autres que `SIMULATED`, toute confirmation est refusée : le segment scellé est fermé
+     (`docs/lab/validation.md`) ;
    - sources de prix et provenances des paramètres.
 2. Exécution consignée (`ResearchRun`), avec ses empreintes de reproductibilité (commit, état de l'arbre, verrou des
    dépendances, configuration, jeux, graine).
@@ -361,7 +363,19 @@ Ordre imposé :
 5. Simulations brute, réaliste et majorées, chacune avec une stratégie neuve et la graine de l'expérience. Journal
    Parquet par scénario, cité avec son empreinte dans `artifacts`.
 6. Résultat consigné, quel qu'il soit. Une interruption donne un résultat `ABORTED` (segment scellé compté comme
-   ouvert en confirmation), puis l'erreur remonte : aucune exécution ne reste ouverte.
+   ouvert en confirmation), puis l'erreur remonte. Le résultat garde le type de
+   l'erreur et la fonction où elle est survenue (`error_without_text`), jamais son texte : il peut citer un prix. Même
+   règle pour un walk-forward. L'erreur qui remonte garde son texte : la commande qui lance un backtest sur des barres
+   réelles ne doit pas l'afficher.
+
+   Un Ctrl-C ou une sortie du programme clôt aussi l'exécution en `ABORTED`, avec le type seul, puis repart tel quel ;
+   l'exposition consignée reste comptée. L'exécution reste pourtant ouverte dans trois cas :
+   - le processus est tué sans exception Python : coupure du poste, fenêtre fermée, Ctrl+Pause, `taskkill` ;
+   - la clôture échoue elle-même : registre injoignable, second Ctrl-C ;
+   - l'arrêt tombe entre l'ouverture de l'exécution et la consignation de l'exposition.
+
+   Le registre refuse alors tout nouvel essai de la même expérience tant qu'un résultat `ABORTED` ne l'a pas close.
+   `PgLabRegistry.open_runs()` liste ces exécutions ; aucune commande ne les clôt encore.
 
 Le résultat distingue la provenance des données de marché et la nature de l'exécution (ADR 0034 § 4 précisée) :
 
@@ -374,6 +388,22 @@ Le résultat distingue la provenance des données de marché et la nature de l'e
   (`replay_check` du jalon 2.2).
 
 Les intentions d'un backtest restent en mémoire : jamais écrites dans une base opérationnelle.
+
+### Lancement avec un écran sans prix (`backtest/launch.py`)
+
+`launch_backtest` lance une exploration et n'affiche que des agrégats. Le résultat complet, les journaux de trades et le
+texte d'une erreur vont dans un dossier de sortie, vide et hors de tout dépôt ; l'écran en donne le nom et l'empreinte.
+
+- Sous 30 trades dans un seul scénario, seuls les nombres de trades s'affichent.
+- Une erreur s'affiche par son type et sa fonction, jamais par son texte. Si le dossier de sortie ne s'écrit
+  plus, ce texte est perdu : l'écran dit « Fichiers de sortie incomplets ».
+- L'intégrité du jeu, sa correspondance avec la référence citée, son unité et la fenêtre sont vérifiées avant
+  l'exposition : un jeu altéré ne consomme pas la période.
+- Données `SIMULATED` seulement. Toute donnée de marché est refusée, sans option pour passer outre, tant que les coûts
+  et la base qui garde la trace ne sont pas décidés.
+- Deux lancements presque identiques permettent, par soustraction, de retrouver le gain d'un trade. La perte maximale
+  cumulée peut être celle d'un seul trade. Aucun contrôle ne l'empêche.
+- Aucune commande de la CLI ne l'appelle encore.
 
 ## 9. Préparation de l'automatisation (jalons 2.4 à 2.6)
 
