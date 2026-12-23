@@ -6,6 +6,8 @@
   mesures concordantes. Hors de cette période, ou si elle reste ambiguë, elle est refusée, jamais devinée.
 - La convention horaire d'un compte se déclare ; elle n'a plus de valeur par défaut. Un compte à l'heure du serveur,
   sans mesure, ne rend ni heure, ni prix, ni état, ni historique. Aucun compte XM n'a encore de convertisseur branché.
+- La convention UTC est réservée à la simulation : toute autre source est refusée sous cette
+  convention, même après une mesure nulle.
 - La collecte lit les parties dont l'heure est sûre et nomme les autres dans son compte rendu (`time_refused`). Une
   heure refusée sur un flux n'arrête plus les autres.
 - Documentation : une commande d'essai sur terminal nomme toujours le fichier que le propriétaire a accordé.
