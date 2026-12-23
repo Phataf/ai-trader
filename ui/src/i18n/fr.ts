@@ -1106,6 +1106,15 @@ export const fr = {
           ? "1 ordre refusé à l'émission selon le journal d'audit, sans décision de refus enregistrée."
           : `${count} ordres refusés à l'émission selon le journal d'audit, sans décision de refus enregistrée.`,
       unrecordedUnknown: "Refus à l'émission : journal d'audit non lu, leur nombre est inconnu.",
+      unrecordedWithLost: (count: number) =>
+        count === 1
+          ? "1 refus non enregistré selon le journal d'audit."
+          : `${count} refus non enregistrés selon le journal d'audit.`,
+      lost: (count: number) =>
+        count === 1
+          ? "Dont 1 intention perdue : échue sans issue prouvée, le journal ne dit pas pourquoi."
+          : `Dont ${count} intentions perdues : échues sans issue prouvée, le journal ne dit pas pourquoi.`,
+      lostUnavailable: "Intentions perdues : comptage indisponible sur cette base.",
       notJudged:
         "Une intention que le service n'a pas pu juger n'est ni listée ni comptée ici : elle reste sans décision enregistrée sur l'écran « Chaîne simulée ».",
       blockKind: { EVIDENCE_MISSING: "preuve manquante", LOSS_LOCK: "verrou de perte" },

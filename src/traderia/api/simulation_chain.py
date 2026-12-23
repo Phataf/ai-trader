@@ -77,6 +77,18 @@ class SimulationRows:
     executions: Sequence[Row] = ()
     positions: Sequence[Row] = ()
     blocks: Sequence[Row] = ()
+    # La base porte la table des issues d'entrée : les intentions perdues y sont inscrites. ``False`` : leur comptage
+    # est indisponible, ce qui n'est pas « aucune perte ».
+    outcomes_recorded: bool = False
+
+
+# Table de la preuve d'audit : cherchée au catalogue, jamais lue, pour que l'API démarre aussi sans elle.
+ENTRY_OUTCOMES = "tia.entry_outcomes"
+
+
+def relation_exists(connection: Connection, name: str) -> bool:
+    query = text("SELECT to_regclass(CAST(:name AS text)) IS NOT NULL")
+    return bool(connection.execute(query, {"name": name}).scalar())
 
 
 class SimulationReads(Protocol):
@@ -94,7 +106,7 @@ class PgSimulationReads(r.PgReadRepository):
                 if len(rows) > MAX_ROWS:
                     raise r.ReadUnavailableError("too_many_rows")
                 found[name] = rows
-            return SimulationRows(**found)
+            return SimulationRows(**found, outcomes_recorded=relation_exists(c, ENTRY_OUTCOMES))
 
         return self._run(work)
 
@@ -143,9 +155,19 @@ def _decision_of(rows: Sequence[Row], commands: Mapping[UUID, Row]) -> dict[UUID
 def audited_refusals(events: Sequence[AuditEvent]) -> frozenset[UUID] | None:
     """Intentions pour lesquelles l'audit compte un refus à l'émission, quel qu'en soit le motif. ``None`` : un refus
     sans intention lisible rend le nombre inconnu, jamais sous-estimé."""
+    return _audited_intents(events, "order_command.refused")
+
+
+def audited_losses(events: Sequence[AuditEvent]) -> frozenset[UUID] | None:
+    """Intentions échues sans issue prouvée (``entry_intent.lost``) : la trace dit la perte, pas son motif. ``None`` :
+    une perte sans intention lisible rend le nombre inconnu."""
+    return _audited_intents(events, "entry_intent.lost")
+
+
+def _audited_intents(events: Sequence[AuditEvent], action: str) -> frozenset[UUID] | None:
     found: set[UUID] = set()
     for event in events:
-        if event.action == "order_command.refused":
+        if event.action == action:
             try:
                 found.add(UUID(event.subject_id or ""))
             except ValueError:
@@ -310,13 +332,25 @@ def _block(row: Row) -> DurableBlockView:
 
 
 def incidents_response(
-    meta: ResponseMeta, rows: SimulationRows | None, availability: Availability, refused: frozenset[UUID] | None
+    meta: ResponseMeta,
+    rows: SimulationRows | None,
+    availability: Availability,
+    refused: frozenset[UUID] | None,
+    # Vide par défaut : un appelant sans journal des pertes n'en compte aucune ; ``views`` passe toujours les deux.
+    lost: frozenset[UUID] | None = frozenset(),
 ) -> IncidentsResponse:
     """Blocages et refus ; le journal d'audit reste ``NOT_DEPLOYED`` à l'écran des incidents. Le service simulé ne
-    publie aucun blocage durable : une vue vide est ``NOT_DEPLOYED``, jamais « aucun blocage »."""
+    publie aucun blocage durable : une vue vide est ``NOT_DEPLOYED``, jamais « aucun blocage ».
+
+    Les refus non enregistrés comptent les intentions perdues. ``lost_intents`` ne compte que les pertes sans refus au
+    journal : une intention refusée puis inscrite perdue garde son motif connu. Il reste ``None`` tant que rien
+    n'inscrit les pertes (table absente) et qu'aucune n'est écrite. Zéro veut dire « aucune perte inscrite », pas
+    « aucune perte » : une intention échue pendant que le service est arrêté n'est inscrite qu'à son démarrage
+    suivant."""
     blocks: tuple[DurableBlockView, ...] = ()
     refusals: tuple[RefusalView, ...] = ()
     unrecorded: int | None = None
+    lost_unrecorded: int | None = None
     blocks_availability = availability
     if rows is not None:
         try:
@@ -324,7 +358,10 @@ def incidents_response(
             refusals = _refusals(rows)
             # Une intention déjà commandée (représentée par la file) n'est pas un ordre refusé.
             settled = {item.intent_id for item in refusals} | {row["intent_id"] for row in rows.commands}
-            unrecorded = None if refused is None else len(refused - settled)
+            if refused is not None and lost is not None:
+                unrecorded = len((refused | lost) - settled)
+                if rows.outcomes_recorded or lost:
+                    lost_unrecorded = len(lost - refused - settled)
             blocks_availability = availability if blocks else Availability.NOT_DEPLOYED
         except ValidationError as exc:
             _invalid("incidents", exc)
@@ -337,6 +374,7 @@ def incidents_response(
         refusals_availability=availability,
         refusals=refusals,
         unrecorded_refusals=unrecorded,
+        lost_intents=lost_unrecorded,
         audit_availability=Availability.NOT_DEPLOYED,
         audit=(),
     )
@@ -389,12 +427,15 @@ def with_consumption(
 
 
 __all__ = [
+    "ENTRY_OUTCOMES",
     "MAX_ROWS",
     "PgSimulationReads",
     "SimulationReads",
     "SimulationRows",
+    "audited_losses",
     "audited_refusals",
     "chain_response",
     "incidents_response",
+    "relation_exists",
     "with_consumption",
 ]

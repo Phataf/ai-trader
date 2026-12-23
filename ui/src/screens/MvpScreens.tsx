@@ -726,7 +726,7 @@ function AuditTable({ audit }: { audit: AuditEntryView[] }) {
 }
 
 /** « No row » is never said while the audit counts a refusal, or while nothing tells how many there are. */
-function Refusals({ rows, unrecorded }: { rows: RefusalView[]; unrecorded?: number | null }) {
+function Refusals({ rows, unrecorded, lost }: RefusalsProps) {
   const { m } = useI18n();
   const t = m.mvp.incidents;
   return (
@@ -735,10 +735,21 @@ function Refusals({ rows, unrecorded }: { rows: RefusalView[]; unrecorded?: numb
         <RefusalsTable refusals={rows} />
       ) : null}
       {unrecorded === null ? <p className={s.note}>{t.unrecordedUnknown}</p> : null}
-      {unrecorded ? <p className={s.note}>{t.unrecorded(unrecorded)}</p> : null}
+      {unrecorded ? (
+        <p className={s.note}>{lost ? t.unrecordedWithLost(unrecorded) : t.unrecorded(unrecorded)}</p>
+      ) : null}
+      {lost ? <p className={s.note}>{t.lost(lost)}</p> : null}
+      {typeof unrecorded === "number" && lost === null ? <p className={s.note}>{t.lostUnavailable}</p> : null}
       {unrecorded !== undefined ? <p className={s.note}>{t.notJudged}</p> : null}
     </>
   );
+}
+
+interface RefusalsProps {
+  rows: RefusalView[];
+  unrecorded?: number | null;
+  /** Intentions perdues comprises dans ``unrecorded`` ; ``null`` : comptage indisponible. */
+  lost?: number | null;
 }
 
 function IncidentSections({
@@ -747,7 +758,7 @@ function IncidentSections({
   audit,
 }: {
   blocks: { availability: Availability; rows: DurableBlockView[]; missing?: string };
-  refusals: { availability: Availability; rows: RefusalView[]; unrecorded?: number | null };
+  refusals: { availability: Availability } & RefusalsProps;
   audit: { availability: Availability; rows: AuditEntryView[] };
 }) {
   const { m } = useI18n();
@@ -765,7 +776,7 @@ function IncidentSections({
       </SubSection>
       <SubSection id="incidents-refusals" title={t.refusals}>
         {refusals.availability === "AVAILABLE" ? (
-          <Refusals rows={refusals.rows} unrecorded={refusals.unrecorded} />
+          <Refusals rows={refusals.rows} unrecorded={refusals.unrecorded} lost={refusals.lost} />
         ) : (
           <NotRead availability={refusals.availability} />
         )}
@@ -910,6 +921,7 @@ function OperationalIncidents() {
               availability: data.refusals_availability,
               rows: data.refusals,
               unrecorded: data.unrecorded_refusals,
+              lost: data.lost_intents,
             }}
             audit={{ availability: data.audit_availability, rows: data.audit }}
           />
