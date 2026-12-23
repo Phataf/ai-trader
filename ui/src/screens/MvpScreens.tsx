@@ -18,6 +18,7 @@ import type {
   ExecutionStepView,
   ExploratoryResultView,
   FailedRuleView,
+  LostSessionView,
   ObservationResponse,
   ProvenanceView,
   RefusalView,
@@ -346,6 +347,44 @@ function ChainCard({ chain }: { chain: SimulationChainView }) {
   );
 }
 
+/** A position lost with its session, or not confirmed, stands out: it is neither open nor closed. */
+function PositionStatus({ status }: { status: SimulatedPositionView["status"] }) {
+  const { m } = useI18n();
+  if (status === null) return <Tag tone="warning">{m.mvp.unknownMasc}</Tag>;
+  const label = m.mvp.simulation.positionStatus[status];
+  return status === "LOST" || status === "UNCONFIRMED" ? <Tag tone="warning">{label}</Tag> : <>{label}</>;
+}
+
+/** What may be lost with a session: a minimum and its date, never zero, never « no position ». */
+function LostSessions({ sessions }: { sessions: LostSessionView[] | null }) {
+  const { m } = useI18n();
+  const t = m.mvp.simulation.lost;
+  if (!sessions) return <p className={s.note}>{t.unverified}</p>;
+  return (
+    <>
+      {sessions.map((x) => (
+        <div key={x.session_ref} data-lost-session={x.session_ref}>
+          <p className={s.note}>
+            {x.standing === "UNCONFIRMED"
+              ? t.unconfirmed(x.session_ref, x.positions_at_least)
+              : x.positions_at_least === null
+                ? t.unknown(x.session_ref)
+                : t.atLeast(x.session_ref, x.positions_at_least)}
+          </p>
+          {x.unsettled_openings > 0 ? <p className={s.note}>{t.unsettled(x.unsettled_openings)}</p> : null}
+          {x.unrecorded_fills > 0 ? <p className={s.note}>{t.unrecorded(x.unrecorded_fills)}</p> : null}
+          {x.reading_mismatch ? <p className={s.note}>{t.mismatch}</p> : null}
+          <p className={s.note}>
+            {t.lastReading}{" "}
+            {x.last_reading_at === null ? <Unread /> : <Time at={x.last_reading_at} seconds />}
+          </p>
+          <Provenance value={{ origin: "SIMULATED", basis: "OWN" }} />
+        </div>
+      ))}
+    </>
+  );
+}
+
 function PositionsTable({ positions }: { positions: SimulatedPositionView[] }) {
   const { m } = useI18n();
   const t = m.mvp.simulation;
@@ -376,7 +415,7 @@ function PositionsTable({ positions }: { positions: SimulatedPositionView[] }) {
             </th>
             <td>{p.side === null ? <Unread /> : t.side[p.side]}</td>
             <td>
-              {p.status === null ? <Tag tone="warning">{m.mvp.unknownMasc}</Tag> : t.positionStatus[p.status]}
+              <PositionStatus status={p.status} />
             </td>
             <td>{p.opened_at === null ? <Unread /> : <Time at={p.opened_at} />}</td>
             <td>
@@ -412,14 +451,18 @@ function SimulationBody({
   availability,
   chains,
   positions,
+  lost,
 }: {
   availability: Availability;
   chains: SimulationChainView[];
   positions: SimulatedPositionView[];
+  lost: LostSessionView[] | null;
 }) {
   const { m } = useI18n();
   const t = m.mvp.simulation;
   if (availability !== "AVAILABLE") return <NotRead availability={availability} />;
+  // « No position » is said only when nothing may have been lost or left unconfirmed.
+  const doubt = !lost || lost.length > 0;
   return (
     <>
       <h3 className={s.listTitle}>{t.chains}</h3>
@@ -428,7 +471,8 @@ function SimulationBody({
         <ChainCard key={c.intent.intent_id} chain={c} />
       ))}
       <h3 className={s.listTitle}>{t.positions}</h3>
-      <PositionsTable positions={positions} />
+      <LostSessions sessions={lost} />
+      {doubt && positions.length === 0 ? null : <PositionsTable positions={positions} />}
     </>
   );
 }
@@ -459,7 +503,7 @@ function MockSimulation() {
     <>
       <MockNote />
       <Panel title={m.mvp.simulation.panel} id="simulation-chain">
-        <SimulationBody availability="AVAILABLE" chains={MOCK_CHAINS} positions={MOCK_POSITIONS} />
+        <SimulationBody availability="AVAILABLE" chains={MOCK_CHAINS} positions={MOCK_POSITIONS} lost={[]} />
       </Panel>
     </>
   );
@@ -485,7 +529,15 @@ function OperationalSimulation() {
               },
             ]}
           />
-          <SimulationBody availability={data.availability} chains={data.chains} positions={data.positions} />
+          {data.meta.database === "UNAVAILABLE" ? (
+            <p className={s.note}>{m.mvp.simulation.databaseDown}</p>
+          ) : null}
+          <SimulationBody
+            availability={data.availability}
+            chains={data.chains}
+            positions={data.positions}
+            lost={data.lost_sessions}
+          />
         </>
       )}
     </ApiPanel>

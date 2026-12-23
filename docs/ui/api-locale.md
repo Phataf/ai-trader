@@ -128,6 +128,14 @@ uv run --no-sync traderia api serve-sim
 - **Intentions perdues** (échues sans issue prouvée). L'écran « Incidents » les compte avec les refus non enregistrés.
   Sans la table des issues d'entrée, leur comptage est dit indisponible. Aucune perte affichée veut dire « aucune perte
   inscrite » : une intention échue pendant que le service est arrêté n'est inscrite qu'à son démarrage suivant.
+- **Positions perdues avec la session.** Le courtier simulé disparaît avec le programme. Une position sans fermeture
+  écrite d'une session qui a une fin est « perdue avec la session ». Sans fin écrite, elle n'est « ouverte » que si le
+  service de contrôle bat en ordre et que sa session est la dernière commencée ; sinon « état non confirmé ». Le nombre
+  donné est un minimum, daté du dernier relevé. Une commande sans issue, une exécution sans transaction ou un relevé qui
+  ne concorde pas sont dits : « Aucune position lue » n'apparaît alors pas, et la part des limites est inconnue.
+  La fin constatée après coup n'est pas un relevé : sa date n'est pas montrée comme celle du dernier relevé.
+- **Limite.** Après un arrêt brutal du service, « ouverte » reste affichée jusqu'à ce que son dernier battement soit
+  trop ancien.
 
 L'interface la lit quand `TRADERIA_UI_API_PORT` vaut `8766` (absente ou `8765` : l'API du propriétaire ; toute autre
 valeur empêche le démarrage) :

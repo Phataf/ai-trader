@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-23, les positions perdues avec une session simulée sont dites perdues
+
+- Une position sans fermeture écrite d'une session finie est « perdue avec la session », jamais « ouverte », « fermée »
+  ni comptée zéro ; sans fin écrite ni service de contrôle en ordre, « état non confirmé ».
+- L'écran « Simulation » donne par session le nombre minimal de positions perdues et la date du dernier relevé, et dit
+  les commandes sans issue, les exécutions sans transaction et les relevés qui ne concordent pas.
+- Base coupée : la chaîne simulée, les refus et la part des limites sont « indisponibles », plus « non déployés ».
+
 ## [Non publié] — 2026-12-23, les intentions perdues sont comptées
 
 - Une intention perdue (échue sans issue prouvée, `entry_intent.lost` à l'audit) entre dans le nombre des refus non
