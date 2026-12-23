@@ -9,6 +9,7 @@ mesure, et de rien d'autre.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any, Final, cast
 
@@ -50,19 +51,20 @@ def test_no_time_of_an_unmeasured_account_is_converted(account_ref: str) -> None
     measure(first)
     value = raw(START, OFFSET_SECONDS)
     assert first.to_utc(value) == START  # A est mesuré : son écart ne sert qu'à lui
-    refused: list[Any] = [
-        lambda: other.to_utc(value),
-        lambda: other.to_utc_msc(value * 1000),
-        lambda: other.stamp(value * 1000),
-        lambda: other.to_raw(START),
-        lambda: other.raw_window(START - MINUTE, START),
+    conversions: list[tuple[Callable[[], object], object]] = [
+        (lambda: other.to_utc(value), START),
+        (lambda: other.to_utc_msc(value * 1000), START),
+        (lambda: other.stamp(value * 1000).utc, START),
+        (lambda: other.to_raw(START), value),
+        (lambda: other.raw_window(START - MINUTE, START), (raw(START - MINUTE, OFFSET_SECONDS), value)),
     ]
-    for convert in refused:
-        with pytest.raises(ClockError):
+    for convert, _ in conversions:
+        with pytest.raises(ClockError, match="aucun écart du serveur confirmé"):
             convert()
     assert other.readable(START - MINUTE, START) == ()
     measure(other)
-    assert other.to_utc(value) == START
+    for convert, expected in conversions:
+        assert convert() == expected
     assert other.readable(START - MINUTE, START) == ((START - MINUTE, START),)
 
 
