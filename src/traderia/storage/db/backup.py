@@ -56,6 +56,8 @@ _NAME_PATTERN_HINT: Final = "lettres minuscules, chiffres et _"
 _DESCRIBE: Final = ("--create", "--schema-only", "--file=-")
 """La structure en texte, sans aucune base ; ``--create`` y met les réglages attachés à la base."""
 _PROPERTIES: Final = re.compile(r"-- Name: .*; Type: DATABASE PROPERTIES; Schema: .*")
+_PROPERTIES_END: Final = re.compile(r"--.*|\\unrestrict \w+|\\connect .+")
+"""``pg_restore`` se reconnecte juste après les réglages ; sinon, l'objet suivant commence par ``--``."""
 _SQL_NAME: Final = r'(?:[a-z_][a-z0-9_.$]*|"(?:[^"]|"")+")'
 _SQL_TEXT: Final = r"'(?:[^']|'')*'"
 _SETTING: Final = re.compile(
@@ -256,7 +258,7 @@ def _settings(script: str, into: str) -> tuple[str, ...]:
         return ()
     next(lines, None)  # fin de l'en-tête
     statements = []
-    for line in takewhile(lambda line: not line.startswith("--"), lines):
+    for line in takewhile(lambda line: not _PROPERTIES_END.fullmatch(line), lines):
         if not line:
             continue
         found = _SETTING.fullmatch(line)
