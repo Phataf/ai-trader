@@ -75,7 +75,7 @@ const NO_COMMAND = "01890a5d-ac96-774b-bcce-b302099a8059";
 const NO_DECISION = "01890a5d-ac96-774b-bcce-b302099a8064";
 
 function chainsResponse(chains: SimulationChainView[]): SimulationChainResponse {
-  return { meta: META, availability: "AVAILABLE", chains, positions: [] };
+  return { meta: META, availability: "AVAILABLE", chains, positions: [], lost_sessions: [] };
 }
 
 function incidents(over: Partial<IncidentsResponse> = {}): IncidentsResponse {
