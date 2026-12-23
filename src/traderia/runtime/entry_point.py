@@ -24,7 +24,7 @@ import time
 import traceback
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import Annotated, Final
@@ -48,7 +48,12 @@ from traderia.core.ports import TIMEFRAME_SECONDS, Clock, SystemClock
 from traderia.mt5.guardian_bridge import GuardianFileError
 from traderia.mt5.simulation_gate import GUARDIAN_NOT_ASKED
 from traderia.mt5.simulation_stop import SIMULATION_STATE
-from traderia.observability.console import SESSION_JOURNALS, active_console, unblocked_console
+from traderia.observability.console import (
+    SESSION_JOURNALS,
+    JournalUnavailableError,
+    active_console,
+    unblocked_console,
+)
 from traderia.observability.logging import configure_logging, get_logger
 from traderia.storage.dataset_bars import DatasetBars, DatasetBarsError
 from traderia.storage.db.budget import LeaseError
@@ -62,6 +67,7 @@ from traderia.storage.db.simulation import (
 from traderia.storage.shifted_bars import ShiftedBars
 from traderia.storage.simulated_quotes import QuoteSourceError, SimulatedQuotes
 
+from .journal_guard import GuardedIntents
 from .simulated_facts import SimulatedFactsRefusedError
 from .simulated_service import RunningSession, SimulatedService, SimulatedSettings, SimulatedWorld
 from .simulated_stores import CONTROL_ROLE, EXECUTION_ROLE, pg_stores
@@ -91,6 +97,7 @@ _REFUSALS: Final = (
     ConfigError,
     DatasetBarsError,
     GuardianFileError,
+    JournalUnavailableError,
     LeaseError,
     QuoteSourceError,
     SessionBusyError,
@@ -173,6 +180,9 @@ def opened_service(
         execution = open_engine(database, EXECUTION_ROLE)
         try:
             stores = pg_stores(control, execution, database, clock)
+            console = active_console()
+            if console is not None:  # journal non écrit ou disque presque plein : aucune entrée, sorties libres
+                stores = replace(stores, intents=GuardedIntents(stores.intents, console.entries_held))
             yield SimulatedService(settings, stores, clock, partial(open_market, settings.market)), settings
         finally:
             execution.dispose()

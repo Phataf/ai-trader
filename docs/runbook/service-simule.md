@@ -94,6 +94,9 @@ texte sélectionné ou une fenêtre figée ne le met plus en pause. Le producteu
   (« [écran] … »), et la dernière ligne du fichier le compte (`screen.lines_dropped`).
 - Un nouveau démarrage écrit à la suite, après une ligne « ===== Démarrage : … ===== ».
 - Une erreur imprévue donne son type et l'endroit du code, sans son texte ni la trace de Python.
+- Fichier impossible à écrire, ou moins de 1 Go libre : le service ne prend plus aucune entrée, ses sorties continuent,
+  la fenêtre dit « [journal] fichier non écrit » et l'écran « Services et intégrité » passe à « Dégradé ». Tout reprend
+  dès que l'écriture reprend. Le producteur, lui, s'arrête. Dans le même état, un démarrage est refusé.
 - **Ne jamais copier ce fichier tel quel hors du poste** : il porte le chemin complet du dossier, donc le nom du compte
   Windows. Il n'entre ni dans le dépôt, ni dans un compte rendu.
 - Avant que la session soit connue (option oubliée, fichier de session refusé), le message ne va qu'à l'écran.

@@ -17,8 +17,15 @@ programme laisse ``SCREEN_WAIT_SECONDS`` à l'écran pour finir, puis part sans 
 Une erreur qui remonte jusqu'ici est dite en une ligne, avec son type et l'endroit, puis remonte sans la trace que
 Python écrirait lui-même : cette trace attendrait l'écran, et son texte peut citer la base.
 
-Une erreur d'écriture du fichier remonte à celui qui écrit, comme avant ce module. Une erreur de l'écran ne remonte
-jamais. Limite : le fichier lui-même est supposé rapide, donc sur un disque du poste.
+Ni l'écran ni le fichier ne lèvent jamais d'erreur chez celui qui écrit. Seule l'ouverture, dans ``keep_in``, refuse le
+démarrage. Ensuite, un fichier non écrit, ou moins de ``MIN_FREE_BYTES`` libres, se lit dans ``entries_held`` : le
+service ne prend plus aucune entrée et ses sorties continuent ; le producteur s'arrête. L'écran le dit une fois, chaque
+ligne suivante réessaie, et la première ligne écrite dit combien il en manque.
+
+Python peut ramasser un objet au milieu d'une écriture, et cet objet peut écrire lui aussi. Un seul verrou, réentrant,
+couvre donc tout le chemin, et le fil de l'écran ne le prend jamais : ce qu'il écrit ainsi attend la ligne suivante.
+
+Limite : le fichier lui-même est supposé rapide, donc sur un disque du poste.
 """
 
 from __future__ import annotations
@@ -26,6 +33,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
 import sys
 import threading
 import traceback
@@ -48,9 +56,18 @@ SCREEN_LINES: Final = 2000
 SCREEN_WAIT_SECONDS: float = 3.0
 """Temps laissé à l'écran pour finir à la sortie. Valeur choisie."""
 
+_UNWRITTEN: Final = "fichier non écrit : aucune nouvelle entrée, les sorties continuent"
+
+MIN_FREE_BYTES: Final = 1_000_000_000
+"""Place libre sous laquelle aucune entrée ne se prend. Valeur choisie : des journées entières de journal."""
+
 
 _ACTIVE: Final[list[UnblockedConsole]] = []
 """Au plus une sortie par programme ; la dernière posée est la bonne."""
+
+
+class JournalUnavailableError(OSError):
+    """Le journal de la session ne peut pas s'ouvrir : le programme ne démarre pas."""
 
 
 class _Output:
@@ -116,6 +133,9 @@ class _Screen:
         with self._ready:
             return self._dropped + self._showing + sum(_count(text) for _, text in self._waiting)
 
+    def is_current_thread(self) -> bool:
+        return threading.get_ident() == self._thread.ident
+
     def add(self, output: _Output, text: str) -> None:
         with self._ready:
             self._last = output
@@ -176,13 +196,15 @@ class _Lines(io.TextIOBase):
     def __init__(self, owner: UnblockedConsole, original: TextIO) -> None:
         self._owner = owner
         self._part = ""
-        self._lock = threading.Lock()
+        self._lock = owner.lock
         self.output = _Output(original)
 
     def writable(self) -> bool:
         return True
 
     def write(self, text: str) -> int:
+        if self._owner.postponed(self.output, text):
+            return len(text)
         with self._lock:
             whole, end, self._part = (self._part + text).rpartition("\n")
             if end:
@@ -197,15 +219,69 @@ class _Lines(io.TextIOBase):
                 self._owner.take(self.output, part + "\n")
 
 
+def free_bytes(folder: Path) -> int:
+    return shutil.disk_usage(folder).free
+
+
+def _append(raw: io.FileIO, data: bytes) -> None:
+    left = memoryview(data)
+    while left:
+        left = left[raw.write(left) :]
+
+
+class _Journal:
+    """Le fichier, sans tampon : une ligne rendue est écrite. Après un échec, il se rouvre à la ligne suivante."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.missing = 0
+        self._raw: io.FileIO | None = None
+
+    def keep(self, text: str) -> None:
+        try:
+            if self._raw is None:
+                self._open()
+            if self.missing:
+                self._write(_event("journal.lines_missing", "critical", self.missing))
+            self._write(text)
+        except OSError:
+            self.close()
+            self.missing += _count(text)
+            raise
+        self.missing = 0
+
+    def close(self) -> None:
+        raw, self._raw = self._raw, None
+        if raw is not None:
+            raw.close()
+
+    def _open(self) -> None:
+        torn = _ends_without_a_newline(self.path)
+        self._raw = io.FileIO(self.path, "a")
+        if torn:
+            self._write("\n")
+
+    def _write(self, text: str) -> None:
+        if self._raw is None:
+            raise OSError("journal fermé")
+        _append(self._raw, text.encode("utf-8", "replace"))
+
+
+def _event(event: str, level: str, count: int) -> str:
+    return json.dumps({"count": count, "event": event, "level": level}, sort_keys=True) + "\n"
+
+
 class UnblockedConsole:
     """Rendu par ``unblocked_console``. ``scrubber`` : à donner à ``configure_logging``, pour un seul filtre."""
 
     def __init__(self) -> None:
         self.scrubber = SecretScrubber()
         self._screen = _Screen()
-        self._file: TextIO | None = None
+        self._file: _Journal | None = None
         self._closed = False
-        self._lock = threading.Lock()
+        self._screen_ended = False
+        self._postponed: deque[tuple[_Output, str]] = deque()
+        self.lock = self._lock = threading.RLock()
 
     @property
     def dropped(self) -> int:
@@ -217,31 +293,59 @@ class UnblockedConsole:
 
     def keep_in(self, path: Path, *, title: str, at: datetime) -> None:
         """Ouvre le journal à la suite, jamais par-dessus, et y écrit une première ligne qui sépare deux passages."""
-        path.parent.mkdir(parents=True, exist_ok=True)
-        torn = _ends_without_a_newline(path)
-        self._file = path.open("a", encoding="utf-8", errors="replace", newline="\n")
-        if torn:
-            self._keep("\n")
         when = at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        sys.stdout.write(f"===== Démarrage : {title} ; {when} ; processus {os.getpid()} =====\n")
+        first = f"===== Démarrage : {title} ; {when} ; processus {os.getpid()} =====\n"
+        journal = _Journal(path)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            enough = free_bytes(path.parent) >= MIN_FREE_BYTES
+            if enough:
+                journal.keep(first)
+        except OSError as error:
+            raise JournalUnavailableError(f"journal impossible à écrire ({type(error).__name__})") from error
+        if not enough:
+            raise JournalUnavailableError("espace disque insuffisant pour le journal")
+        sys.stdout.write(first)
+        self._file = journal
+
+    def entries_held(self) -> str | None:
+        """Code de la retenue des entrées ; ``None`` : rien ne les retient. Se relit avant chaque entrée."""
+        with self._lock:
+            if self._file is None:
+                return None
+            if self._file.missing:
+                return "JOURNAL_UNWRITTEN"
+            try:
+                return None if free_bytes(self._file.path.parent) >= MIN_FREE_BYTES else "DISK_SPACE_LOW"
+            except OSError:
+                return "DISK_SPACE_UNKNOWN"
 
     def take(self, output: _Output, text: str) -> None:
+        """Des lignes entières. Ne lève jamais une erreur d'écriture."""
         clean = scrub_text(text, self.scrubber)
         with self._lock:
             if self._closed:
-                output.late(clean)
+                if self._screen_ended:  # sinon l'écran est bloqué : y écrire l'attendrait
+                    output.late(clean)
                 return
-            try:
-                self._keep(clean)
-            finally:
-                self._screen.add(output, clean)
+            self._keep(output, clean)
+            self._screen.add(output, clean)
+
+    def postponed(self, output: _Output, text: str) -> bool:
+        """Le fil de l'écran ne prend pas le verrou : celui qui le tient attend peut-être ce fil."""
+        if not self._screen.is_current_thread():
+            while self._postponed:
+                self.take(*self._postponed.popleft())
+            return False
+        self._postponed.append((output, text if text.endswith("\n") else text + "\n"))
+        return True
 
     def close(self, *streams: _Lines) -> None:
         for stream in streams:
             stream.finish()
         ended = self._screen.close(SCREEN_WAIT_SECONDS)
         with self._lock:
-            self._closed = True
+            self._closed, self._screen_ended = True, ended
             if ended:
                 for stream in streams:
                     stream.output.close()
@@ -249,15 +353,26 @@ class UnblockedConsole:
                 return
             try:
                 if self._screen.unseen:
-                    line = {"count": self._screen.unseen, "event": "screen.lines_dropped", "level": "warning"}
-                    self._keep(json.dumps(line, sort_keys=True) + "\n")
+                    self._file.keep(_event("screen.lines_dropped", "warning", self._screen.unseen))
+            except OSError:
+                return  # déjà dit à l'écran, et rien d'autre à prévenir
             finally:
                 self._file.close()
 
-    def _keep(self, text: str) -> None:
-        if self._file is not None:
-            self._file.write(text)
-            self._file.flush()
+    def _keep(self, output: _Output, text: str) -> None:
+        journal = self._file
+        if journal is None:
+            return
+        before = journal.missing
+        try:
+            journal.keep(text)
+        except OSError as error:
+            if not before:
+                kind = type(error).__name__
+                self._screen.add(output, f"[journal] {_UNWRITTEN} ({kind}).\n")
+            return
+        if before:
+            self._screen.add(output, f"[journal] écrit de nouveau ; {before} ligne(s) y manquent.\n")
 
 
 def _ends_without_a_newline(path: Path) -> bool:
@@ -317,10 +432,13 @@ def _silence_the_trace_of(error: BaseException) -> None:
 
 
 __all__ = [
+    "MIN_FREE_BYTES",
     "SCREEN_LINES",
     "SCREEN_WAIT_SECONDS",
     "SESSION_JOURNALS",
+    "JournalUnavailableError",
     "UnblockedConsole",
     "active_console",
+    "free_bytes",
     "unblocked_console",
 ]

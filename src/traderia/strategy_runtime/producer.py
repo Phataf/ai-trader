@@ -16,7 +16,13 @@ from traderia.config.simulation_session import SimulationSession, load_simulatio
 from traderia.config.strategy_sim import DEFAULT_STRATEGY_SIM_PATH, StrategySimConfig, load_strategy_sim_config
 from traderia.core.contracts import DataOrigin, TradingMode
 from traderia.core.ports import BarSource, Clock, SystemClock
-from traderia.observability.console import SESSION_JOURNALS, UnblockedConsole, unblocked_console
+from traderia.observability.console import (
+    SESSION_JOURNALS,
+    JournalUnavailableError,
+    UnblockedConsole,
+    active_console,
+    unblocked_console,
+)
 from traderia.observability.logging import configure_logging, get_logger
 from traderia.storage.dataset_bars import DatasetBars, DatasetBarsError
 from traderia.storage.db.intents import PgIntentPublisher
@@ -71,10 +77,20 @@ def open_producer(
     return producer
 
 
+def _require_journal() -> None:
+    """Le journal ne s'écrit plus, ou le disque est presque plein : le producteur s'arrête avant la passe suivante, donc
+    plus aucune intention ne se publie."""
+    console = active_console()
+    code = None if console is None else console.entries_held()
+    if code is not None:
+        raise JournalUnavailableError(f"journal du producteur non écrit ({code})")
+
+
 def run(producer: IntentProducer, poll_seconds: int, *, sleep: Callable[[float], None] = time.sleep) -> None:
     """Une passe, une attente, sans fin. Un échec remonte et arrête le processus : aucune reprise silencieuse."""
     log = get_logger(SERVICE)
     while True:
+        _require_journal()
         for intent in producer.step():
             log.info(
                 "intent_published",
@@ -86,10 +102,13 @@ def run(producer: IntentProducer, poll_seconds: int, *, sleep: Callable[[float],
         sleep(poll_seconds)
 
 
+_REFUSALS: Final = (ConfigError, DatasetBarsError, JournalUnavailableError, SimulationDatabaseRefusedError)
+
+
 def main() -> None:
     """``traderia-strategy-sim session [configuration]``. Ne vise que la base de simulation ; tout écart refuse le
     démarrage, comme une session absente. Le producteur n'attend jamais son écran."""
-    with unblocked_console(told=(ConfigError, DatasetBarsError, SimulationDatabaseRefusedError)) as console:
+    with unblocked_console(told=_REFUSALS) as console:
         _produce(console)
 
 
