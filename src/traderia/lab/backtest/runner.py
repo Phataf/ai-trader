@@ -22,6 +22,7 @@ des données (``BacktestRequest``), un registre injecté, aucun effet hors du re
 
 from __future__ import annotations
 
+import traceback
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -44,7 +45,7 @@ from traderia.core.contracts.lab import (
 from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
 from traderia.lab.data import DatasetCatalog, open_defects
-from traderia.lab.registry import DataExposure, InstrumentRef, ResearchRun, spec_digest
+from traderia.lab.registry import DataExposure, InstrumentRef, ResearchRun, confirms_on_market_data, spec_digest
 from traderia.lab.registry.canonical import unsigned_sha256
 from traderia.lab.registry.reproducibility import reproducibility_record
 from traderia.lab.registry.server_day import (
@@ -63,7 +64,7 @@ from traderia.lab.validation.primary import primary_test_outcome
 
 from .costs import RunScenario, scenarios
 from .engine import BacktestEngine, SizingPolicy, TargetRule
-from .errors import BacktestError
+from .errors import SEALED_SEGMENT_CLOSED, BacktestError
 from .feed import build_series, load_dataset_bars
 from .instruments import (
     EXECUTION_ONLY_FIELDS,
@@ -125,7 +126,7 @@ class BacktestRequest:
     server_day: ServerDay = UTC_MIDNIGHT
     """Début des journées ``D1`` agrégées, préenregistré ; jamais un paramètre de stratégie ni de variante."""
     session_id: UUID | None = None
-    """Séance du segment scellé (``run_sealed_session``) : les confirmations d'une même séance sont exposées ensemble
+    """Séance du segment scellé (``sealed.py``) : les confirmations d'une même séance sont exposées ensemble
     (``DataExposure.batch_id``). Attribuée par la séance seule ; jamais hors d'une confirmation."""
 
 
@@ -414,6 +415,16 @@ class OpenedRun:
     quality: tuple[DataQualityReport, ...]  # un rapport accepté par jeu cité, dans l'ordre de la spécification
 
 
+def _accepted_quality(
+    request: BacktestRequest, *, catalog: DatasetCatalog, clock: Clock
+) -> tuple[DataQualityReport, ...]:
+    """Vérifie la demande, puis la preuve de qualité de chaque jeu cité ; rien n'est consigné."""
+    check_request(request)
+    if any(a.consulted_at > clock.now() for a in request.xm_measurement_absences.values()):
+        raise BacktestError("absence de mesure déclarée après l'instant de l'exécution")
+    return tuple(catalog.require_quality(ref) for ref in request.spec.datasets)
+
+
 def open_run(
     request: BacktestRequest,
     *,
@@ -424,12 +435,24 @@ def open_run(
     config: Mapping[str, JsonValue],
 ) -> OpenedRun:
     """Vérifie la demande et la preuve de qualité de chaque jeu cité, consigne l'exécution et résout la fermeture des
-    jeux et des instruments ; aucune barre n'est lue."""
-    check_request(request)
-    if any(a.consulted_at > clock.now() for a in request.xm_measurement_absences.values()):
-        raise BacktestError("absence de mesure déclarée après l'instant de l'exécution")
+    jeux et des instruments ; aucune barre n'est lue. Une confirmation sur des données de marché est refusée avant tout
+    enregistrement, avec ou sans ``session_id`` (``SEALED_SEGMENT_CLOSED``)."""
+    quality = _accepted_quality(request, catalog=catalog, clock=clock)
+    if confirms_on_market_data(request.spec):
+        raise BacktestError(SEALED_SEGMENT_CLOSED)
+    return _record_run(request, quality, recorder=recorder, clock=clock, repository=repository, config=config)
+
+
+def _record_run(
+    request: BacktestRequest,
+    quality: tuple[DataQualityReport, ...],
+    *,
+    recorder: ExperimentRecorder,
+    clock: Clock,
+    repository: Path,
+    config: Mapping[str, JsonValue],
+) -> OpenedRun:
     spec = request.spec
-    quality = tuple(catalog.require_quality(ref) for ref in spec.datasets)
     reproducibility = reproducibility_record(
         spec, repository=repository, config=dict(config), dataset_sha256s=[ref.content_sha256 for ref in spec.datasets]
     )
@@ -462,18 +485,28 @@ class PreparedRun:
 def prepare_backtest(
     request: BacktestRequest, *, recorder: ExperimentRecorder, catalog: DatasetCatalog, clock: Clock, repository: Path
 ) -> PreparedRun:
-    """Vérifie la demande, ouvre l'exécution et prépare son exposition, sans la consigner ni rien lire."""
+    """Vérifie la demande, ouvre l'exécution et prépare son exposition, sans la consigner ni rien lire. Une confirmation
+    sur des données de marché est refusée (``open_run``)."""
     check_request(request)
+    config = run_config(request, *read_window(request.spec, request.phase))
+    opened = open_run(request, recorder=recorder, catalog=catalog, clock=clock, repository=repository, config=config)
+    return _with_exposure(request, opened, clock)
+
+
+def _prepare_sealed(
+    request: BacktestRequest, *, recorder: ExperimentRecorder, catalog: DatasetCatalog, clock: Clock, repository: Path
+) -> PreparedRun:
+    """Même préparation pour une finaliste du circuit interne de ``sealed.py``, seul appelant (liste fermée) : la seule
+    ouverture d'une confirmation sur des données de marché."""
+    quality = _accepted_quality(request, catalog=catalog, clock=clock)
+    config = run_config(request, *read_window(request.spec, request.phase))
+    opened = _record_run(request, quality, recorder=recorder, clock=clock, repository=repository, config=config)
+    return _with_exposure(request, opened, clock)
+
+
+def _with_exposure(request: BacktestRequest, opened: OpenedRun, clock: Clock) -> PreparedRun:
     spec = request.spec
     start, end = read_window(spec, request.phase)
-    opened = open_run(
-        request,
-        recorder=recorder,
-        catalog=catalog,
-        clock=clock,
-        repository=repository,
-        config=run_config(request, start, end),
-    )
     exposure = DataExposure(
         exposure_id=uuid7(),
         exposed_at=clock.now(),
@@ -492,7 +525,7 @@ def prepare_backtest(
     return PreparedRun(request=request, opened=opened, exposure=exposure, start=start, end=end)
 
 
-def abort_prepared(prepared: PreparedRun, *, recorder: ExperimentRecorder, clock: Clock, error: Exception) -> None:
+def abort_prepared(prepared: PreparedRun, *, recorder: ExperimentRecorder, clock: Clock, error: BaseException) -> None:
     """Exposition refusée : rien n'est lu, l'exécution est close par un résultat interrompu."""
     result = aborted_result(prepared.request, prepared.opened, None, clock, error)
     recorder.record_result(result, prepared.opened.run.run_id)
@@ -515,20 +548,21 @@ def run_prepared(
         outcomes, artifacts = _simulate(
             request, catalog=catalog, clock=clock, start=start, end=end, journal_root=journal_root, run_id=run.run_id
         )
-    except Exception as error:
+        result = _result(
+            request,
+            outcomes=outcomes,
+            artifacts=artifacts,
+            opened=opened,
+            holdout=holdout,
+            clock=clock,
+            start=start,
+            end=end,
+            bound=bound,
+        )
+    # Ctrl-C et sortie du programme compris : une exécution restée ouverte bloquerait tout nouvel essai.
+    except (Exception, KeyboardInterrupt, SystemExit) as error:
         recorder.record_result(aborted_result(request, opened, holdout, clock, error), run.run_id)
         raise
-    result = _result(
-        request,
-        outcomes=outcomes,
-        artifacts=artifacts,
-        opened=opened,
-        holdout=holdout,
-        clock=clock,
-        start=start,
-        end=end,
-        bound=bound,
-    )
     recorder.record_result(result, run.run_id)
     return BacktestReport(result=result, run=run, exposure=prepared.exposure, outcomes=outcomes)
 
@@ -544,13 +578,13 @@ def run_backtest_experiment(
     bound: BoundThresholds | None = None,
 ) -> BacktestReport:
     """``bound`` : seuils de validation en vigueur à l'enregistrement (``ValidationConfig.for_registration``), pour
-    le test principal ; absents, un test qui en dépend (bootstrap) est refusé et ``p_value`` reste vide. Une demande
-    d'une séance du segment scellé (``session_id``) passe par ``run_sealed_session`` : seule, son exposition est
-    refusée."""
+    le test principal ; absents, un test qui en dépend (bootstrap) est refusé et ``p_value`` reste vide. Une
+    confirmation sur des données de marché est refusée avant tout enregistrement, avec ou sans
+    ``session_id`` (``SEALED_SEGMENT_CLOSED``)."""
     prepared = prepare_backtest(request, recorder=recorder, catalog=catalog, clock=clock, repository=repository)
     try:
         recorder.record_exposure(prepared.exposure)  # avant toute lecture
-    except Exception as error:
+    except (Exception, KeyboardInterrupt, SystemExit) as error:  # même raison que dans ``run_prepared``
         abort_prepared(prepared, recorder=recorder, clock=clock, error=error)
         raise
     return run_prepared(
@@ -558,14 +592,27 @@ def run_backtest_experiment(
     )
 
 
+def error_without_text(error: BaseException) -> str:
+    """Type de l'erreur et dernière fonction de ``traderia`` traversée, jamais son texte : il peut citer un prix, et un
+    résultat se garde et s'affiche. Aucun numéro de ligne : un rejeu après une retouche du code donnerait un autre
+    résultat."""
+    place = "hors de traderia"
+    for frame, _ in traceback.walk_tb(error.__traceback__):
+        module = str(frame.f_globals.get("__name__", ""))
+        if module.startswith("traderia."):
+            place = f"{module}, {frame.f_code.co_qualname}"
+    return f"{type(error).__name__} ({place})"
+
+
 def aborted_result(
     request: BacktestRequest,
     opened: OpenedRun,
     holdout: SealedSegment | None,
     clock: Clock,
-    error: Exception,
+    error: BaseException,
 ) -> ExperimentResult:
-    """Résultat d'une exécution interrompue : conservé, jamais concluant ; l'erreur remonte ensuite."""
+    """Résultat d'une exécution interrompue : conservé, jamais concluant, sans le texte de l'erreur, qui remonte ensuite
+    entière à l'appelant. L'exposition consignée reste comptée : les données ont pu être lues."""
     spec = request.spec
     return ExperimentResult(
         result_id=uuid7(),
@@ -588,7 +635,7 @@ def aborted_result(
         opened_holdout=holdout,
         data_origins=spec.data_origins,
         reproducibility=opened.reproducibility,
-        analysis=_analysis(spec, request, opened, f"Interrompu : {type(error).__name__} : {error}"),
+        analysis=_analysis(spec, request, opened, f"Interrompu : {error_without_text(error)}. Texte non consigné."),
     )
 
 
