@@ -85,8 +85,21 @@ Le marché simulé doit être ouvert : sans prix à jour, le démarrage est refu
 17:00 à New York (22:00 UTC en hiver, 21:00 en été), et à chaque trou du jeu de prix. Empêcher la mise en veille du
 poste pendant toute la session : une veille est une coupure.
 
-Le journal technique du service, une ligne JSON par événement, s'affiche dans la première fenêtre seulement : aucun
-fichier ne le garde. Ce qui compte est en base : l'audit, les commandes, le registre et les transactions.
+Le journal technique du service, une ligne JSON par événement, et ses messages simples vont d'abord dans un fichier :
+`state/simulation/journaux/sim-s02-service.log`. La fenêtre les montre ensuite, sans jamais retenir le service : un
+texte sélectionné ou une fenêtre figée ne le met plus en pause. Le producteur fait de même, dans
+`sim-s02-producteur.log`.
+
+- Une ligne que la fenêtre n'a pas pu montrer est dans le fichier. La fenêtre dit combien il lui en manque
+  (« [écran] … »), et la dernière ligne du fichier le compte (`screen.lines_dropped`).
+- Un nouveau démarrage écrit à la suite, après une ligne « ===== Démarrage : … ===== ».
+- Une erreur imprévue donne son type et l'endroit du code, sans son texte ni la trace de Python.
+- **Ne jamais copier ce fichier tel quel hors du poste** : il porte le chemin complet du dossier, donc le nom du compte
+  Windows. Il n'entre ni dans le dépôt, ni dans un compte rendu.
+- Avant que la session soit connue (option oubliée, fichier de session refusé), le message ne va qu'à l'écran.
+- `stop` et `constate` s'adressent à une personne : elles écrivent à l'écran seulement.
+
+Ce qui compte reste en base : l'audit, les commandes, le registre et les transactions.
 
 Un refus au démarrage donne toutes ses raisons à la fois. Rien n'a alors commencé.
 

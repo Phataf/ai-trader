@@ -12,10 +12,14 @@ une demande d'arrêt. Le message d'un code 2 dit ce qui est fait et ce qui reste
 Un seul doute sort en code 1 : la base se perd pendant l'écriture même de « session commencée ». Rien ne tourne alors,
 mais l'événement est peut-être écrit ; le message demande de relancer la commande, qui dira si une fin est à constater.
 Aucun message ne donne l'adresse de la base, même quand une autre erreur enveloppe celle du pilote.
+
+``start`` n'attend jamais son écran : tout ce qu'elle dit va d'abord dans ``SESSION_JOURNALS``, puis à l'écran par un
+fil à part (``traderia.observability.console``). Avant que la session soit connue, il n'y a pas encore de fichier.
 """
 
 from __future__ import annotations
 
+import sys
 import time
 import traceback
 from collections.abc import Callable, Iterator
@@ -44,6 +48,7 @@ from traderia.core.ports import TIMEFRAME_SECONDS, Clock, SystemClock
 from traderia.mt5.guardian_bridge import GuardianFileError
 from traderia.mt5.simulation_gate import GUARDIAN_NOT_ASKED
 from traderia.mt5.simulation_stop import SIMULATION_STATE
+from traderia.observability.console import SESSION_JOURNALS, active_console, unblocked_console
 from traderia.observability.logging import configure_logging, get_logger
 from traderia.storage.dataset_bars import DatasetBars, DatasetBarsError
 from traderia.storage.db.budget import LeaseError
@@ -265,9 +270,16 @@ def report(account_ref: str, state: SessionState) -> bool:
 @runtime_app.command("start")
 def start(session: SessionOption) -> None:
     """Démarre la session et la suit jusqu'à sa fin. Exige un mandat signé pour elle et un marché simulé ouvert."""
-    configure_logging(service=SERVICE)
+    console = active_console()
+    configure_logging(service=SERVICE, scrubber=None if console is None else console.scrubber)
     with _told("Relancez la commande : elle dira si une session avait commencé.") as progress:
         account_ref = load_declared_session(session).account_ref
+        if console is not None:
+            console.keep_in(
+                SESSION_JOURNALS / f"{account_ref}-service.log",
+                title=f"{SERVICE}, session {account_ref}",
+                at=SystemClock().now(),
+            )
         with opened_service(SystemClock()) as (service, settings):
             running = service.start(account_ref)
             progress.done = _cut(account_ref, session)
@@ -327,7 +339,12 @@ def constate(session: SessionOption) -> None:
 
 
 def main() -> None:
-    runtime_app()
+    """``stop`` et ``constate`` parlent à une personne et rien ne tourne derrière elles : elles gardent leur écran."""
+    if sys.argv[1:2] != ["start"]:
+        runtime_app()
+        return
+    with unblocked_console(told=_REFUSALS):
+        runtime_app()
 
 
 __all__ = ["load_settings", "main", "normal_stop", "open_world", "opened_service", "report", "runtime_app"]
