@@ -39,14 +39,31 @@ def migration() -> ModuleType:
     return loaded("*/*entry_outcomes.py")
 
 
+def last_writer_before(migration: ModuleType) -> str:
+    """La dernière migration qui écrit ``tia.move_command``, hors celle-ci et celles qui la suivent."""
+    mine = Path(str(migration.__file__))
+    writers = [
+        path.name
+        for path in sorted((MIGRATIONS / "versions").glob("0*.py"))
+        if (mine.parent.name == "pending" or path.name < mine.name)
+        and "FUNCTION tia.move_command(" in path.read_text("utf-8")
+    ]
+    return writers[-1]
+
+
 @pytest.fixture(scope="module")
-def previous() -> str:
-    body: str = loaded("versions/0018_command_journal.py").MOVE
+def previous(migration: ModuleType) -> str:
+    body: str = loaded(f"versions/{last_writer_before(migration)}").MOVE
     return body
 
 
 def replaced(body: str) -> str:
     return body.replace("CREATE FUNCTION tia.move_command(", "CREATE OR REPLACE FUNCTION tia.move_command(", 1)
+
+
+def test_the_former_body_is_the_last_one_written(migration: ModuleType) -> None:
+    """Une migration arrivée avant celle-ci perdrait sinon sa règle, sans aucune erreur."""
+    assert last_writer_before(migration) == migration.FORMER
 
 
 def test_the_new_body_is_the_former_one_with_two_conditions(migration: ModuleType, previous: str) -> None:

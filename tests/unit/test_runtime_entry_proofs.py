@@ -25,6 +25,7 @@ from tests.unit.test_compliance_rules import risk
 from tests.unit.test_control_commands import _rejected_risk, compliance
 from tests.unit.test_control_service_loop import CLOSE
 from tests.unit.test_control_service_loop import Bench as LoopBench
+from traderia.control.entry_proofs import SWEEP_LIMIT
 from traderia.control_service.earlier_intents import EarlierIntents
 from traderia.control_service.loop import Intake, PassHealth
 from traderia.control_service.outcomes import Judged, NotJudged, NotJudgedCode, ReadPiece
@@ -264,6 +265,58 @@ def test_a_proof_the_base_refuses_for_good_ends_as_a_loss(bencher: Bencher) -> N
     bench.clock.advance(60)
     assert bench.sender.settle()
     assert bench.outcomes.of(wanted) is EntryOutcome.LOST
+
+
+def test_the_loss_is_recorded_as_soon_as_its_proof_is_given_up(bencher: Bencher) -> None:
+    """Le balayage vient d'avoir lieu : la perte s'inscrit quand même avant l'intention suivante."""
+    bench = bencher(wanted := intent(), fresh := intent(created_at=AT, expires_at=AT + timedelta(minutes=5)))
+    changed = wanted.model_copy(update={"account_ref": "xm-demo-b"})
+    bench.queue.ready = [bench.message(changed), bench.message(fresh)]
+    bench.clock.advance(57)
+    assert bench.sender.take() is Intake.FAILED
+    bench.clock.advance(3)  # moins qu'une période de balayage
+    assert bench.sender.take() is Intake.TAKEN
+    assert (bench.outcomes.of(wanted), bench.sent) == (EntryOutcome.LOST, [fresh.intent_id])
+
+
+def test_the_expiry_of_a_changed_message_is_never_believed(bencher: Bencher) -> None:
+    """L'échéance qui compte est celle de la base : un message ne retient pas le compte au-delà."""
+    bench = bencher(wanted := intent())
+    changed = wanted.model_copy(update={"account_ref": "xm-demo-b", "expires_at": NOW + timedelta(days=30)})
+    bench.queue.ready = [bench.message(changed)]
+    assert [bench.sender.take(), bench.sender.take()] == [Intake.FAILED, Intake.FAILED]
+    bench.clock.advance(60)
+    assert bench.sender.settle()
+    assert bench.outcomes.of(wanted) is EntryOutcome.LOST
+
+
+def test_a_message_that_names_the_intent_of_another_account_holds_nothing(bencher: Bencher) -> None:
+    bench = bencher(other := intent(account_ref="xm-demo-b"))
+    bench.queue.ready = [bench.message(other.model_copy(update={"account_ref": A}))]
+    assert [bench.sender.take(), bench.sender.take()] == [Intake.TAKEN, Intake.EMPTY]
+    assert (bench.outcomes.of(other), bench.sent) == (None, [])
+
+
+def test_a_refused_proof_stays_due_while_the_base_cannot_be_read(bencher: Bencher) -> None:
+    bench = bencher(wanted := intent())
+    bench.queue.ready = [bench.message(wanted.model_copy(update={"account_ref": "xm-demo-b"}))]
+    assert bench.sender.take() is Intake.FAILED
+    bench.clock.advance(60)
+    bench.outcomes.reads.fail = True
+    assert not bench.sender.settle()
+    assert not bench.acked(wanted)
+
+
+def test_many_losses_are_recorded_over_several_passes(bencher: Bencher) -> None:
+    """Une base ancienne ne retarde pas les sorties : un maximum par appel, et les entrées attendent la fin."""
+    lost = [intent() for _ in range(SWEEP_LIMIT + 1)]
+    bench = bencher(*lost)
+    bench.queue.ready = []
+    bench.clock.advance(60)
+    assert not bench.sender.settle()
+    assert len(bench.outcomes.rows) == SWEEP_LIMIT
+    assert bench.sender.settle()
+    assert len(bench.outcomes.rows) == SWEEP_LIMIT + 1
 
 
 def test_the_sweep_runs_at_the_start_then_at_its_period(bencher: Bencher) -> None:
