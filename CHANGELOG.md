@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-23, une base restaurée garde ses réglages
+
+- Sauvegardes : `traderia db restore` pose dans la base neuve les réglages attachés à l'ancienne (délais des rôles,
+  lecture seule par défaut de l'écran), lus dans la copie, avant les données. Un réglage non compris fait refuser la
+  restauration ; aucune base n'est alors créée. Aucun contrat ni migration.
+
 ## [Non publié] — 2026-12-23, boucle d'observation : ligne de l'API
 
 - Observation : la ligne de l'interpréteur de base de `traderia api serve` porte deux espaces après son exécutable.
