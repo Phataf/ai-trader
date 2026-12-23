@@ -427,6 +427,30 @@ texte d'une erreur vont dans un dossier de sortie, vide et hors de tout dépôt 
   cumulée peut être celle d'un seul trade. Aucun contrôle ne l'empêche.
 - Aucune commande de la CLI ne l'appelle encore.
 
+### Plusieurs hypothèses de coûts (`backtest/cost_hypotheses.py`)
+
+Tant que les coûts XM ne sont pas mesurés, un résultat ne vaut que pour les coûts supposés. `compare_cost_hypotheses`
+présente dans un même texte ce qu'il devient sous plusieurs hypothèses, dont des scénarios défavorables.
+
+- **Une hypothèse = une expérience** préenregistrée. `with_declared_costs` change des coûts et rien d'autre ;
+  `hypothesis_request` en fait une demande neuve, dont la référence est la parente. Chacune compte comme un essai de sa
+  famille : ajouter des hypothèses consomme le budget d'essais.
+- **La première est la référence**, suivie de deux autres au moins. Chaque autre est au moins aussi défavorable sur tous
+  les coûts, et plus défavorable sur un au moins. Une hypothèse plus favorable se met en
+  référence. L'heure des swaps ne se classe pas : la même pour toutes.
+- **Refus** si autre chose change : données, stratégie, paramètres, fenêtre, taille, graine, jour du serveur, code ou
+  environnement. Refus aussi d'un résultat interrompu ou produit par un code modifié depuis son commit.
+- **Étiquettes** : chaque coût affiché porte « déclaré, non mesuré ». Une phrase fixe dit qu'aucun n'est mesuré, certain
+  ni maximal. La source écrite avec un coût n'est pas recopiée.
+- **Aucune admission** : exploration seulement. Données `SIMULATED`, ou barres `XM_DEMO` de la voie à coûts déclarés
+  (§ 6) ; un historique externe est refusé, car la porte 2 en admet la source.
+- **Montants** : ceux du rapport exploratoire. Sur des barres XM, s'ils sont retenus pour une hypothèse, ils le sont
+  pour toutes.
+- Limites : le texte seul existe, pas encore de fichier pour l'écran du laboratoire. `with_declared_costs` ne compare
+  pas un swap à celui du terminal ; la référence construite par `from_declared_costs` l'est, et les autres hypothèses
+  sont au moins aussi défavorables qu'elle. Deux rapports presque identiques permettent, par soustraction, d'approcher
+  un trade.
+
 ## 9. Préparation de l'automatisation (jalons 2.4 à 2.6)
 
 Une expérience est entièrement décrite par des données (`BacktestRequest`) :

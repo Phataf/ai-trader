@@ -25,7 +25,7 @@ from __future__ import annotations
 import traceback
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Final, Literal, Protocol
@@ -180,7 +180,7 @@ def check_request(request: BacktestRequest) -> None:
     if spec.cost_stress is None:
         raise BacktestError("scénarios de coûts majorés absents de la spécification")
     _check_server_day(request)
-    if spec.cost_assumptions != cost_assumptions_text(request.instruments.values(), request.server_day):
+    if not costs_are_registered(request):
         raise BacktestError("paramètres d'instrument différents de ceux de la spécification (cost_assumptions)")
     check_rollover_minutes(request.instruments.values(), request.server_day, spec.registered_at)
     _check_phase(request)
@@ -290,6 +290,40 @@ def declared_costs_text(request: BacktestRequest) -> str:
     if not request.declared_xm_costs:
         return ""
     return f"Exploration : {', '.join(DECLARED_COSTS_MENTIONS)} ; swap inconnu, débit de prudence. "
+
+
+def costs_are_registered(request: BacktestRequest) -> bool:
+    """Vrai si les paramètres d'instrument de la demande sont ceux de l'expérience enregistrée."""
+    return request.spec.cost_assumptions == cost_assumptions_text(request.instruments.values(), request.server_day)
+
+
+def execution_conditions(request: BacktestRequest) -> tuple[object, ...]:
+    """Ce qui décide d'une exécution, hors spécification et paramètres d'instrument."""
+    return (
+        request.strategy_factory(request.spec.seed).ref,
+        dict(request.strategy_config),
+        request.execution_timeframe,
+        request.sizing,
+        request.server_day,
+        request.declared_xm_costs,
+    )
+
+
+def request_with_instruments(
+    request: BacktestRequest, instruments: Mapping[str, InstrumentParameters], *, spec_changes: Mapping[str, object]
+) -> BacktestRequest:
+    """La même demande avec d'autres paramètres d'instrument : une spécification neuve, à enregistrer. Tout le reste,
+    jour du serveur compris, vient de ``request``."""
+    values = {
+        **dict(request.spec),
+        **spec_changes,
+        "cost_assumptions": cost_assumptions_text(instruments.values(), request.server_day),
+        "spec_sha256": None,
+    }
+    spec = ExperimentSpec.model_validate(values)
+    check_rollover_minutes(instruments.values(), request.server_day, spec.registered_at)
+    registered = spec.model_copy(update={"spec_sha256": spec_digest(spec)})
+    return replace(request, spec=registered, instruments=instruments)
 
 
 def data_defects(spec: ExperimentSpec, quality: Sequence[DataQualityReport]) -> dict[str, JsonValue]:

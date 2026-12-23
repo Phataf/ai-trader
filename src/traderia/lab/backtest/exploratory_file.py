@@ -30,6 +30,7 @@ from typing import Final, get_args
 from pydantic import JsonValue
 
 from traderia.core.contracts import DataOrigin
+from traderia.core.contracts.lab import ExperimentResult
 from traderia.core.ports import Clock
 from traderia.lab.validation import TradingCalendar
 
@@ -83,6 +84,16 @@ def _xm_fields(
     }
 
 
+def exploratory_origins(request: BacktestRequest, result: ExperimentResult) -> frozenset[DataOrigin] | None:
+    """Provenances d'un résultat qu'un rapport exploratoire peut présenter : ``SIMULATED`` seule, ou ``XM_DEMO`` seule
+    par la voie à coûts déclarés ; ``None`` pour toute autre."""
+    origins = frozenset({*result.data_origins, *(ref.data_origin for ref in request.spec.datasets)})
+    declared_costs = request.declared_xm_costs and COSTS_BASIS_KEY in result.metrics
+    if origins == {DataOrigin.SIMULATED} or (origins == {DataOrigin.XM_DEMO} and declared_costs):
+        return origins
+    return None
+
+
 def exploratory_document(
     request: BacktestRequest, report: BacktestReport, calendar: TradingCalendar, *, clock: Clock
 ) -> dict[str, JsonValue]:
@@ -93,9 +104,8 @@ def exploratory_document(
         raise ExploratoryFileError(f"résultat {result.status} : seul un résultat complet s'écrit")
     if result.experiment_id != spec.experiment_id or code.spec_sha256 != spec.spec_sha256:
         raise ExploratoryFileError("la demande n'est pas celle qui a produit ce résultat")
-    origins = {*result.data_origins, *(ref.data_origin for ref in spec.datasets)}
-    declared_costs = request.declared_xm_costs and COSTS_BASIS_KEY in result.metrics
-    if origins != {DataOrigin.SIMULATED} and not (origins == {DataOrigin.XM_DEMO} and declared_costs):
+    origins = exploratory_origins(request, result)
+    if origins is None:
         raise ExploratoryFileError("données SIMULATED seulement, ou barres XM_DEMO à coûts déclarés")
     if result.status != "COMPLETED":
         raise ExploratoryFileError(f"résultat {result.status} : seul un résultat complet s'écrit")
@@ -170,5 +180,6 @@ __all__ = [
     "XM_EXPLORATORY_FILE_VERSION",
     "ExploratoryFileError",
     "exploratory_document",
+    "exploratory_origins",
     "write_exploratory_file",
 ]
