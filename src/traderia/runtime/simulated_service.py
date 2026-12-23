@@ -62,8 +62,9 @@ from traderia.control_service.simulated_start import (
 )
 from traderia.control_service.simulated_stops import emergency_stops
 from traderia.control_service.startup import ServiceAccounts, cycle_calendar
-from traderia.core.contracts import Mandate, SymbolSpec, TradingMode
+from traderia.core.contracts import ManagementCommand, Mandate, SymbolSpec, TradingMode
 from traderia.core.contracts.compliance import RateLimitPolicy
+from traderia.core.contracts.enums import ManagementAction
 from traderia.core.ids import order_comment
 from traderia.core.ports import BrokerTradeResult, Clock
 from traderia.core.provenance import EnvironmentKind
@@ -79,6 +80,7 @@ from traderia.mt5.simulation_gate import GUARDIAN_NOT_ASKED, SimulationEntryGate
 from traderia.mt5.simulation_settling import UnknownOutcomes
 from traderia.mt5.simulation_stop import simulation_kill_switch, simulation_stops
 from traderia.mt5.timestamps import TimestampNormalizer
+from traderia.mt5.undated_prices import PriceReader, ReadPrice
 from traderia.observability.logging import get_logger
 from traderia.storage.db.command_journal import CommandJournalError, nothing_was_written
 from traderia.storage.db.service_states import BeatStatus
@@ -201,6 +203,14 @@ class _Composition:
         self.keyring = ephemeral_keyring(self.scope)
         self.normalizer = TimestampNormalizer(self.ref)
         self.server_clock = partial(utc_server_clock, self.ref, self.clock)
+        self.prices = PriceReader(
+            self.broker,
+            account_ref=self.ref,
+            mode=TradingMode.DEMO,
+            normalizer=self.normalizer,
+            monotonic=world.monotonic,
+            max_age_seconds=settings.service.sending.quote_max_age_seconds,
+        )
         self.limits = RiskAssemblyLimits(**settings.service.reading.model_dump())
         self.facts = BrokerFactsReader(
             account_ref=self.ref,
@@ -325,8 +335,11 @@ class _Composition:
         return partial(self.broker.send, request)
 
     def _readings(self, command: Command) -> Readings:
-        """Ce que la passerelle lit juste avant d'envoyer, par le même courtier que l'envoi."""
+        """Ce que la passerelle lit juste avant d'envoyer, par le même courtier que l'envoi. Une annulation ne lit ni
+        prix, ni caractéristiques : rien ne doit la retenir."""
         at, info = self.clock.now(), self.broker.account_info()
+        cancels = isinstance(command, ManagementCommand) and command.action is ManagementAction.CANCEL_PENDING
+        price = ReadPrice() if cancels else self.prices.read(command.symbol)
         return Readings(
             read_at=at,
             account_ref=self.ref,
@@ -335,15 +348,9 @@ class _Composition:
             data_origin=self.broker.data_origin,
             positions=self.broker.positions(),
             orders=self.broker.open_orders(),
-            spec=self.spec(command.symbol),
-            tick=translate.tick(
-                self.broker.last_tick(command.symbol),
-                symbol=command.symbol,
-                normalizer=self.normalizer,
-                source=self.broker,
-                mode=TradingMode.DEMO,
-                account_ref=self.ref,
-            ),
+            spec=None if cancels else self.spec(command.symbol),
+            tick=price.tick,
+            undated=price.undated,
             now=self.clock.now(),
         )
 
@@ -446,6 +453,7 @@ class _Composition:
                     send=send,
                     read=outcomes,
                     clock=clock,
+                    price_ready=self.prices.ready,
                 ),
                 entry_sender=SignedEntrySender(
                     account_ref=self.ref,
