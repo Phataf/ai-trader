@@ -31,7 +31,7 @@ from traderia.mt5.adapter import Mt5Broker
 from traderia.mt5.feed import ConnectorFeed
 from traderia.mt5.scheduler import CallPriority
 from traderia.mt5.service import EnvironmentRefusedError
-from traderia.mt5.timestamps import TimestampNormalizer
+from traderia.mt5.timestamps import TimestampConvention, TimestampNormalizer
 
 pytestmark = pytest.mark.unit
 
@@ -248,7 +248,12 @@ def test_the_collection_feed_reads_ticks_and_bars_through_the_service_with_recei
         for offset_ms in (0, 0, 250):  # deux ticks dans la même milliseconde
             sim.broker.push_tick("TESTFX", Decimal("1.1000"), Decimal("1.1002"), time_msc=server_now * 1000 + offset_ms)
         feed = ConnectorFeed(
-            svc, adapter, TimestampNormalizer(ACCOUNT_REF), TradingMode.DEMO, ACCOUNT_REF, timeout_seconds=5
+            svc,
+            adapter,
+            TimestampNormalizer(ACCOUNT_REF, TimestampConvention.UTC),
+            TradingMode.DEMO,
+            ACCOUNT_REF,
+            timeout_seconds=5,
         )
         assert feed.data_origin is XM
         start = datetime.fromtimestamp(server_now, tz=UTC)  # convention UTC : valeur brute = UTC

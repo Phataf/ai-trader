@@ -117,7 +117,7 @@ from traderia.mt5.fake_broker import FakeBroker, FakeSymbol
 from traderia.mt5.guardian_bridge import GuardianFiles, guardian_config, write_config
 from traderia.mt5.prepare import PreparationLimits, Readings, prepare_request
 from traderia.mt5.reconcile import OutstandingBook
-from traderia.mt5.timestamps import TimestampNormalizer
+from traderia.mt5.timestamps import TimestampConvention, TimestampNormalizer
 
 D = Decimal
 MAGIC = 101
@@ -215,7 +215,7 @@ class Path:
         self.ask: Ask = lambda fn: fn(self.broker)
         self.hook: Callable[[str], None] = lambda step: None
         self.held_exits: list[HeldExit] = []  # sorties décidées que le juge doit voir (173-Q3) ; aucune par défaut
-        self.normalizer = TimestampNormalizer(self.account_ref)
+        self.normalizer = TimestampNormalizer(self.account_ref, TimestampConvention.UTC)
         self.journal = Journal(self.clock)
         self.entries: dict[UUID, OrderCommand] = {}
         self.comments: dict[str, UUID] = {}

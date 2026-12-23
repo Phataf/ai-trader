@@ -52,7 +52,7 @@ from traderia.cycles.ledger_view import LedgerCarry, last_loss_at, ledger_state
 from traderia.cycles.schedule import CycleWindow
 from traderia.mt5 import translate
 from traderia.mt5.fake_broker import FakeBroker
-from traderia.mt5.timestamps import TimestampNormalizer
+from traderia.mt5.timestamps import TimestampConvention, TimestampNormalizer
 
 pytestmark = pytest.mark.unit
 
@@ -657,7 +657,7 @@ def records(broker: FakeBroker, *, at: datetime, commands: dict[str, UUID]) -> l
             currency="USD",
             record_id=uuid7(),
             recorded_at=at,
-            normalizer=TimestampNormalizer(ACCOUNT.account_ref),
+            normalizer=TimestampNormalizer(ACCOUNT.account_ref, TimestampConvention.UTC),
             resolve_command=commands.get,
         )
         for raw in broker.history_deals(0, 2**33)
@@ -675,7 +675,7 @@ def test_the_register_follows_the_balance_of_the_fake_broker() -> None:
     )
     broker.connect(LOGIN, SERVER, PASSWORD)
     register = [opening()]
-    normalizer = TimestampNormalizer(ACCOUNT.account_ref)
+    normalizer = TimestampNormalizer(ACCOUNT.account_ref, TimestampConvention.UTC)
 
     def step() -> Any:
         at = clock.now()
