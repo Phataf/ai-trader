@@ -5,13 +5,14 @@ journal relu par la lecture vérifiée."""
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from tests.contract.test_lab_contracts import TEST, merged, spec_data
+from tests.contract.test_lab_contracts import SPLIT, TEST, merged, spec_data
 from tests.integration.test_lab_registry_rules import T0, Lab, ref_of
 from tests.pg_support import PgTestDatabase
 from tests.unit.test_lab_library import JUSTIFIED, NOW, strategy
@@ -23,6 +24,13 @@ from traderia.lab.registry import LabRegistryError, PgLabRegistry
 from traderia.strategies import TREND_BREAKOUT
 
 pytestmark = pytest.mark.integration
+
+SEALED_LONG_ENOUGH = merged(  # 27 semaines, soit 135 jours du lundi au vendredi : au-dessus du minimum de 120
+    SPLIT,
+    train_end=datetime(2026, 1, 5, tzinfo=UTC),
+    validation_end=datetime(2026, 3, 2, tzinfo=UTC),
+    end=datetime(2026, 9, 7, tzinfo=UTC),
+)
 
 
 @pytest.fixture
@@ -67,6 +75,7 @@ def test_library_round_trip_on_the_database(world: Lab) -> None:
         strategy_version="1.0.0",
         purpose="CONFIRMATORY",
         primary_test=merged(TEST, correction="HOLM"),
+        split=SEALED_LONG_ENOUGH,
     )
     run = world.run(confirmation)
     world.registry.record_exposure(world.exposure(confirmation, run))
