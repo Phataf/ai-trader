@@ -969,6 +969,7 @@ export const fr = {
         execution: "Exécution",
       },
       notReached: "non atteint",
+      notEstablished: "non établi",
       status: {
         APPROVED: "validé",
         REDUCED: "réduit",

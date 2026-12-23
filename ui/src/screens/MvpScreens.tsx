@@ -148,13 +148,27 @@ function MockNote() {
 
 // --- Simulation -----------------------------------------------------------------------------------------------
 
+/** A recorded Risk Engine decision that is neither an approval nor a reduction. */
+function refusedByRisk({ risk }: SimulationChainView): boolean {
+  return risk !== null && risk.status !== "APPROVED" && risk.status !== "REDUCED";
+}
+
+/** Only a recorded refusal upstream establishes that a later step was not reached; an absent row does not. */
+function stoppedByRefusal(c: SimulationChainView): boolean {
+  const { compliance } = c;
+  return (
+    refusedByRisk(c) ||
+    (compliance !== null && compliance.status !== "ALLOWED" && compliance.status !== "DELAYED")
+  );
+}
+
 /**
  * What the latest written outcome establishes. Cancelled, expired and failed are states of a command that executed
  * nothing; a filled volume or price next to one of them contradicts it, so nothing is claimed.
  */
 function executionState(c: SimulationChainView): StationState {
   const { command, execution } = c;
-  if (execution === null) return command === null ? "skipped" : "unknown";
+  if (execution === null) return command === null && stoppedByRefusal(c) ? "skipped" : "unknown";
   switch (execution.status) {
     case null:
       return "unknown";
@@ -187,7 +201,9 @@ function stationStates(c: SimulationChainView): DomainChain {
           : "refused";
   const compliance: StationState =
     c.compliance === null
-      ? "skipped"
+      ? refusedByRisk(c)
+        ? "skipped"
+        : "unknown"
       : c.compliance.status === "ALLOWED"
         ? "passed"
         : c.compliance.status === "DELAYED"
@@ -195,7 +211,13 @@ function stationStates(c: SimulationChainView): DomainChain {
           : "refused";
   // An unread signature (null) is not « unsigned »: the command was issued.
   const command: StationState =
-    c.command === null ? "skipped" : c.command.signed === false ? "pending" : "passed";
+    c.command === null
+      ? stoppedByRefusal(c)
+        ? "skipped"
+        : "unknown"
+      : c.command.signed === false
+        ? "pending"
+        : "passed";
   return { intent: "passed", risk, compliance, command, execution: executionState(c) };
 }
 
@@ -243,6 +265,8 @@ function ChainCard({ chain }: { chain: SimulationChainView }) {
     command === null &&
     (risk?.status === "APPROVED" || risk?.status === "REDUCED") &&
     compliance?.status === "ALLOWED";
+  // Without a refusal upstream, an absent step is « not established » rather than the default « not reached ».
+  const absent = stoppedByRefusal(chain) ? undefined : t.notEstablished;
   return (
     <article data-chain={intent.intent_id} aria-label={`${t.step.intent} ${intent.symbol}`}>
       <ControlChain chain={stationStates(chain)} compact />
@@ -295,6 +319,7 @@ function ChainCard({ chain }: { chain: SimulationChainView }) {
           name="compliance"
           title={t.step.compliance}
           reached={compliance !== null}
+          missing={refusedByRisk(chain) ? undefined : t.notEstablished}
           provenance={compliance ? <Provenance value={compliance.provenance} /> : null}
         >
           {compliance ? (
@@ -314,7 +339,7 @@ function ChainCard({ chain }: { chain: SimulationChainView }) {
           name="command"
           title={t.step.command}
           reached={command !== null}
-          missing={approvedWithoutCommand ? t.approvedNoCommand : undefined}
+          missing={approvedWithoutCommand ? t.approvedNoCommand : absent}
           provenance={command ? <Provenance value={command.provenance} /> : null}
         >
           {command ? (
@@ -333,7 +358,7 @@ function ChainCard({ chain }: { chain: SimulationChainView }) {
           name="execution"
           title={t.step.execution}
           reached={execution !== null}
-          missing={command ? t.noOutcome : undefined}
+          missing={command ? t.noOutcome : absent}
           provenance={
             execution ? <Provenance value={execution.provenance} executed={executedOnXm(execution)} /> : null
           }
