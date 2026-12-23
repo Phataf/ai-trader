@@ -23,7 +23,8 @@ service ne prend plus aucune entrée et ses sorties continuent ; le producteur s
 ligne suivante réessaie, et la première ligne écrite dit combien il en manque.
 
 Python peut ramasser un objet au milieu d'une écriture, et cet objet peut écrire lui aussi. Un seul verrou, réentrant,
-couvre donc tout le chemin, et le fil de l'écran ne le prend jamais : ce qu'il écrit ainsi attend la ligne suivante.
+couvre donc tout le chemin, et le fil de l'écran ne le prend jamais : ce qu'il écrit ainsi attend la ligne
+suivante, ou la fin du programme.
 
 Limite : le fichier lui-même est supposé rapide, donc sur un disque du poste.
 """
@@ -39,7 +40,7 @@ import threading
 import traceback
 from collections import deque
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from types import TracebackType
@@ -245,15 +246,17 @@ class _Journal:
                 self._write(_event("journal.lines_missing", "critical", self.missing))
             self._write(text)
         except OSError:
+            self.missing += _count(text)  # d'abord : c'est ce compte qui retient les entrées
             self.close()
-            self.missing += _count(text)
             raise
         self.missing = 0
 
     def close(self) -> None:
+        """Ne lève jamais : sans tampon, une ligne rendue est déjà écrite, et une ligne manquée est déjà comptée."""
         raw, self._raw = self._raw, None
         if raw is not None:
-            raw.close()
+            with suppress(OSError):
+                raw.close()
 
     def _open(self) -> None:
         torn = _ends_without_a_newline(self.path)
@@ -333,18 +336,28 @@ class UnblockedConsole:
 
     def postponed(self, output: _Output, text: str) -> bool:
         """Le fil de l'écran ne prend pas le verrou : celui qui le tient attend peut-être ce fil."""
-        if not self._screen.is_current_thread():
-            while self._postponed:
-                self.take(*self._postponed.popleft())
-            return False
-        self._postponed.append((output, text if text.endswith("\n") else text + "\n"))
-        return True
+        if self._screen.is_current_thread():
+            self._postponed.append((output, text if text.endswith("\n") else text + "\n"))
+            return True
+        self._take_postponed()
+        return False
+
+    def _take_postponed(self) -> None:
+        """Retirer sans demander d'abord : un autre fil, ou une écriture au milieu de celle-ci, a pu passer avant."""
+        while True:
+            try:
+                waiting = self._postponed.popleft()
+            except IndexError:
+                return
+            self.take(*waiting)
 
     def close(self, *streams: _Lines) -> None:
         for stream in streams:
             stream.finish()
+        self._take_postponed()
         ended = self._screen.close(SCREEN_WAIT_SECONDS)
         with self._lock:
+            self._take_postponed()  # ce que le fil de l'écran a écrit en finissant : pour le fichier, et compté
             self._closed, self._screen_ended = True, ended
             if ended:
                 for stream in streams:
