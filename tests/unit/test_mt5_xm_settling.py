@@ -100,8 +100,12 @@ class Broker:
         self.answer = PROOFS.NO_TRACE
         self.errors: dict[str, Exception] = {}  # par commentaire de commande
         self.asked: list[ReconcileQuery] = []
+        self.places: int | None = None  # questions que le quota permet encore ; ``None`` : sans limite
 
     def __call__(self, _reader: object, query: ReconcileQuery) -> ReconcileResult:
+        if self.places == 0:
+            raise QuotaBusyError("historique")
+        self.places = None if self.places is None else self.places - 1
         self.asked.append(query)
         if query.comment in self.errors:
             raise self.errors[query.comment]
@@ -317,6 +321,66 @@ def test_a_broken_link_writes_nothing(broker: Broker) -> None:
     bench = Bench(closed)
     assert [type(error) for error in bench.outcomes.run().failures] == [BrokerDisconnectedError]
     assert bench.settled == [] and bench.book.blocking
+
+
+# --- chacune son tour ------------------------------------------------------------------------------------------------
+
+
+def asked_in(bench: Bench, broker: Broker, *, places: int) -> set[str]:
+    """Les commandes relues pendant un passage où le quota permet ``places`` questions."""
+    broker.places = places
+    broker.asked.clear()
+    bench.outcomes.run()
+    return {query.comment for query in broker.asked}
+
+
+def test_a_close_held_by_the_quota_comes_first_at_the_next_pass(broker: Broker) -> None:
+    first, second, third = closing(), closing(), closing()
+    bench = Bench(first, second, third)
+    assert asked_in(bench, broker, places=2) == {first.comment, second.comment}
+    assert asked_in(bench, broker, places=2) == {third.comment, first.comment}
+    assert asked_in(bench, broker, places=2) == {second.comment, third.comment}
+
+
+def test_no_close_is_ever_left_behind(broker: Broker) -> None:
+    """Le quota le plus rare : une question par passage, pour quatre fermetures."""
+    closes = [closing() for _ in range(4)]
+    bench = Bench(*closes)
+    seen = [asked_in(bench, broker, places=1) for _ in range(8)]
+    assert seen == [{one.comment} for one in (*closes, *closes)]
+
+
+def test_a_close_that_cannot_be_read_never_takes_the_place_of_the_others(broker: Broker) -> None:
+    """Elle use le quota à chaque essai : la suivante passe donc avant elle."""
+    unreadable, second = closing(), closing()
+    bench = Bench(unreadable, second)
+    broker.errors[unreadable.comment] = BrokerDisconnectedError("liaison")
+    assert asked_in(bench, broker, places=1) == {unreadable.comment}
+    assert asked_in(bench, broker, places=1) == {second.comment}
+
+
+def test_every_entry_is_read_in_turn_too(broker: Broker) -> None:
+    entries = [entry() for _ in range(3)]
+    bench = Bench(*entries)
+    seen = asked_in(bench, broker, places=2)
+    bench.now += 60
+    assert len(seen) == 2 and seen | asked_in(bench, broker, places=2) == {one.comment for one in entries}
+
+
+def test_a_close_never_waits_behind_an_entry(broker: Broker) -> None:
+    opened, first, second = entry(), closing(), closing()
+    bench = Bench(opened, first, second)
+    for _ in range(3):
+        assert asked_in(bench, broker, places=2) == {first.comment, second.comment}
+
+
+def test_a_settled_close_is_forgotten(broker: Broker) -> None:
+    """Rien ne s'accumule pendant une longue session."""
+    command = closing()
+    bench = Bench(command)
+    broker.answer = PROOFS.FILLED
+    assert bench.outcomes.run().settled and bench.outcomes.run().settled
+    assert not bench.outcomes._asked
 
 
 # --- le rythme --------------------------------------------------------------------------------------------------------

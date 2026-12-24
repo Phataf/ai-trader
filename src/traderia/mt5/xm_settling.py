@@ -19,6 +19,9 @@ parti. Cinq choses changent sur XM :
   chaque passage, car elle retient la suivante.
 - **Une commande en échec ne cache pas les autres** (``OutcomesRead``) : une fermeture relue, même sans preuve, compte
   comme relue. Un quota occupé n'est pas notre panne : la fermeture qu'il retient compte aussi comme relue.
+- **Chacune son tour.** Un passage n'attend le quota que deux secondes, soit deux ou trois fermetures relues. Celles que
+  le quota a retenues passent donc les premières au passage suivant ; sinon la troisième ne serait jamais relue tant que
+  les deux premières restent sans réponse. Les entrées suivent la même règle entre elles.
 """
 
 from __future__ import annotations
@@ -153,25 +156,29 @@ class XmOutcomes:
     schedule: ProofSchedule
     clock: Clock
     _told: set[UUID] = field(default_factory=set, init=False, repr=False)  # déjà dites : aucune question ne les règle
+    _asked: dict[UUID, None] = field(default_factory=dict, init=False, repr=False)  # la plus récente à la fin
 
     def run(self) -> OutcomesRead:
         """Lève seulement si le journal ne dit pas quelles commandes attendent."""
         found = self.unsettled(self.account_ref)
+        entries = self.outstanding.entries()
+        for gone in set(self._asked) - set(found) - {entry.command_id for entry in entries}:
+            del self._asked[gone]
         unknown = [command_id for command_id, status in found.items() if status is CommandStatus.UNKNOWN]
         errors: dict[UUID, Exception] = {}
         read = [self._apart(errors, command_id, partial(self._read, command_id)) for command_id in unknown]
         known = [one for one in read if one is not None]
         settled = [
             self._apart(errors, one[0], partial(self._one, *one))
-            for one in known
+            for one in sorted(known, key=lambda one: self._turn(one[0]))
             if not isinstance(one[1], OrderCommand)
         ]
         ours = {key for key, error in errors.items() if not isinstance(error, QuotaBusyError)}
         unread = frozenset(ours | (set(found) - set(unknown)))  # une commande mise de côté n'est pas relue non plus
         spaced = {one[0]: partial(self._one, *one) for one in known if isinstance(one[1], OrderCommand)}
-        left = [entry for entry in self.outstanding.entries() if entry.command_id not in found]
+        left = [entry for entry in entries if entry.command_id not in found]
         spaced |= {entry.command_id: partial(self._already_written, entry) for entry in left}
-        settled += self._spaced(errors, spaced)
+        settled += self._spaced(errors, {key: spaced[key] for key in sorted(spaced, key=self._turn)})
         # ``SENDING`` attend une reconstruction ; une suite abîmée n'a pas d'état : ni l'un ni l'autre n'est réglé ici.
         proven = not errors and all(settled) and len(unknown) == len(found)
         failures = tuple(error for error in errors.values() if not isinstance(error, QuotaBusyError))
@@ -191,6 +198,24 @@ class XmOutcomes:
         )
         (self.schedule.failed if may_come or len(errors) > failures else self.schedule.read)(question)
         return settled
+
+    def _turn(self, command_id: UUID) -> int:
+        """Jamais demandée : avant toutes les autres. Puis celle dont la dernière réponse est la plus ancienne."""
+        return list(self._asked).index(command_id) if command_id in self._asked else -1
+
+    def _ask(self, command_id: UUID, query: ReconcileQuery) -> ReconcileResult:
+        """Une lecture en échec prend son tour aussi : elle a pu user le quota, et recommencerait à chaque passage. Un
+        quota occupé garde son rang."""
+        held = False
+        try:
+            return reconcile(self.broker, query)
+        except QuotaBusyError:
+            held = True
+            raise
+        finally:
+            if not held:
+                self._asked.pop(command_id, None)
+                self._asked[command_id] = None
 
     def _apart[T](self, errors: dict[UUID, Exception], command_id: UUID, run: Callable[[], T]) -> T | None:
         """Met une erreur de côté : les autres commandes sont réglées."""
@@ -220,7 +245,7 @@ class XmOutcomes:
             return False
         if known is None:
             self.outstanding.open(command_id, query, opened_at=self.clock.now(), stop_move_of=None)
-        result = traced_for(command, reconcile(self.broker, query))
+        result = traced_for(command, self._ask(command_id, query))
         if settled_status(result) is not CommandStatus.UNKNOWN:
             self.settle(command, result)
         elif known is not None and _same(known, result):
@@ -229,7 +254,7 @@ class XmOutcomes:
 
     def _already_written(self, entry: Outstanding) -> bool:
         """Le journal ne garde plus cette commande sans issue. Rien ne s'écrit ici, sauf la sortie du registre."""
-        written, result = self.status(entry.command_id), reconcile(self.broker, entry.query)
+        written, result = self.status(entry.command_id), self._ask(entry.command_id, entry.query)
         if written is None or written in TRANSITIONS or not settles(result) or settled_status(result) is not written:
             _log.critical(
                 "xm_settling.proofs_disagree",
