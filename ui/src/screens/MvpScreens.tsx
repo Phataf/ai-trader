@@ -10,7 +10,7 @@
  * - mock mode makes no request and marks its fixed examples « maquette ».
  */
 import type { UseQueryResult } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import type {
   AuditEntryView,
   Availability,
@@ -18,6 +18,7 @@ import type {
   ExecutionStepView,
   ExploratoryResultView,
   FailedRuleView,
+  LostSessionView,
   ObservationResponse,
   ProvenanceView,
   RefusalView,
@@ -54,6 +55,7 @@ import { ApiPanel } from "./HealthOverview";
 import { ServiceSessionsPanel } from "./ServiceSessionsPanel";
 import s from "./screens.module.css";
 import { SimulationStopNote, stopNotRead } from "./simulationStop";
+import { StopLevel, shownLevel, stopBeatItems } from "./stopReading";
 
 // --- provenance -----------------------------------------------------------------------------------------------
 
@@ -146,10 +148,48 @@ function MockNote() {
 
 // --- Simulation -----------------------------------------------------------------------------------------------
 
+/** A recorded refusal by the Risk Engine, named: a state added later must not read as a refusal. */
+function refusedByRisk({ risk }: SimulationChainView): boolean {
+  return risk?.status === "REJECTED";
+}
+
+/** Only a recorded refusal upstream establishes that a later step was not reached; an absent row does not. */
+function stoppedByRefusal(c: SimulationChainView): boolean {
+  return refusedByRisk(c) || c.compliance?.status === "REJECTED";
+}
+
+/**
+ * What the latest written outcome establishes. Cancelled, expired and failed are states of a command that executed
+ * nothing; a filled volume or price next to one of them contradicts it, so nothing is claimed.
+ */
+function executionState(c: SimulationChainView): StationState {
+  const { command, execution } = c;
+  if (execution === null) return command === null && stoppedByRefusal(c) ? "skipped" : "unknown";
+  switch (execution.status) {
+    case null:
+      return "unknown";
+    case "FILLED":
+    case "PARTIALLY_FILLED":
+      return "passed";
+    case "REJECTED":
+      return "refused";
+    case "CANCELLED":
+    case "EXPIRED":
+    case "FAILED":
+      return execution.fill_price === null && execution.filled_volume_lots === null
+        ? "not_executed"
+        : "unknown";
+    case "UNKNOWN":
+      return "uncertain";
+    default:
+      return "pending";
+  }
+}
+
 function stationStates(c: SimulationChainView): DomainChain {
   const risk: StationState =
     c.risk === null
-      ? "skipped"
+      ? "unknown"
       : c.risk.status === "APPROVED"
         ? "passed"
         : c.risk.status === "REDUCED"
@@ -157,7 +197,9 @@ function stationStates(c: SimulationChainView): DomainChain {
           : "refused";
   const compliance: StationState =
     c.compliance === null
-      ? "skipped"
+      ? refusedByRisk(c)
+        ? "skipped"
+        : "unknown"
       : c.compliance.status === "ALLOWED"
         ? "passed"
         : c.compliance.status === "DELAYED"
@@ -165,17 +207,14 @@ function stationStates(c: SimulationChainView): DomainChain {
           : "refused";
   // An unread signature (null) is not « unsigned »: the command was issued.
   const command: StationState =
-    c.command === null ? "skipped" : c.command.signed === false ? "pending" : "passed";
-  const outcome = c.execution?.status ?? null;
-  const execution: StationState =
-    c.execution === null
-      ? "skipped"
-      : outcome === "FILLED" || outcome === "PARTIALLY_FILLED"
-        ? "passed"
-        : outcome === "REJECTED" || outcome === "FAILED" || outcome === "CANCELLED" || outcome === "EXPIRED"
-          ? "refused"
-          : "pending";
-  return { intent: "passed", risk, compliance, command, execution };
+    c.command === null
+      ? stoppedByRefusal(c)
+        ? "skipped"
+        : "unknown"
+      : c.command.signed === false
+        ? "pending"
+        : "passed";
+  return { intent: "passed", risk, compliance, command, execution: executionState(c) };
 }
 
 /** An outcome that is not settled stands out; a null state is unknown, never « not sent ». */
@@ -222,6 +261,8 @@ function ChainCard({ chain }: { chain: SimulationChainView }) {
     command === null &&
     (risk?.status === "APPROVED" || risk?.status === "REDUCED") &&
     compliance?.status === "ALLOWED";
+  // Without a refusal upstream, an absent step is « not established » rather than the default « not reached ».
+  const absent = stoppedByRefusal(chain) ? undefined : t.notEstablished;
   return (
     <article data-chain={intent.intent_id} aria-label={`${t.step.intent} ${intent.symbol}`}>
       <ControlChain chain={stationStates(chain)} compact />
@@ -274,6 +315,7 @@ function ChainCard({ chain }: { chain: SimulationChainView }) {
           name="compliance"
           title={t.step.compliance}
           reached={compliance !== null}
+          missing={refusedByRisk(chain) ? undefined : t.notEstablished}
           provenance={compliance ? <Provenance value={compliance.provenance} /> : null}
         >
           {compliance ? (
@@ -293,7 +335,7 @@ function ChainCard({ chain }: { chain: SimulationChainView }) {
           name="command"
           title={t.step.command}
           reached={command !== null}
-          missing={approvedWithoutCommand ? t.approvedNoCommand : undefined}
+          missing={approvedWithoutCommand ? t.approvedNoCommand : absent}
           provenance={command ? <Provenance value={command.provenance} /> : null}
         >
           {command ? (
@@ -312,7 +354,7 @@ function ChainCard({ chain }: { chain: SimulationChainView }) {
           name="execution"
           title={t.step.execution}
           reached={execution !== null}
-          missing={command ? t.noOutcome : undefined}
+          missing={command ? t.noOutcome : absent}
           provenance={
             execution ? <Provenance value={execution.provenance} executed={executedOnXm(execution)} /> : null
           }
@@ -345,6 +387,61 @@ function ChainCard({ chain }: { chain: SimulationChainView }) {
   );
 }
 
+/** A position lost with its session, or not confirmed, stands out: it is neither open nor closed. */
+function PositionStatus({ status }: { status: SimulatedPositionView["status"] }) {
+  const { m } = useI18n();
+  if (status === null) return <Tag tone="warning">{m.mvp.unknownMasc}</Tag>;
+  const label = m.mvp.simulation.positionStatus[status];
+  return status === "LOST" || status === "UNCONFIRMED" ? <Tag tone="warning">{label}</Tag> : <>{label}</>;
+}
+
+/** « — » says an open position only; a position with no written closing says so; unread stays « non lu ». */
+function ClosedAt({ position }: { position: SimulatedPositionView }): ReactElement {
+  const { m } = useI18n();
+  const { status, closed_at } = position;
+  switch (status) {
+    case null:
+      return <Unread />;
+    case "OPEN":
+      return <span className="faint">—</span>;
+    case "CLOSED":
+      return closed_at === null ? <Unread /> : <Time at={closed_at} seconds />;
+    case "LOST":
+    case "UNCONFIRMED":
+      return <span className="faint">{m.mvp.simulation.noClosing}</span>;
+  }
+}
+
+/** What may be lost with a session: a minimum and its date, never zero, never « no position ». */
+function LostSessions({ sessions }: { sessions: LostSessionView[] | null }) {
+  const { m } = useI18n();
+  const t = m.mvp.simulation.lost;
+  if (!sessions) return <p className={s.note}>{t.unverified}</p>;
+  return (
+    <>
+      {sessions.map((x) => (
+        <div key={x.session_ref} data-lost-session={x.session_ref}>
+          <p className={s.note}>
+            {x.standing === "UNCONFIRMED"
+              ? t.unconfirmed(x.session_ref, x.positions_at_least)
+              : x.positions_at_least === null
+                ? t.unknown(x.session_ref)
+                : t.atLeast(x.session_ref, x.positions_at_least)}
+          </p>
+          {x.unsettled_openings > 0 ? <p className={s.note}>{t.unsettled(x.unsettled_openings)}</p> : null}
+          {x.unrecorded_fills > 0 ? <p className={s.note}>{t.unrecorded(x.unrecorded_fills)}</p> : null}
+          {x.reading_mismatch ? <p className={s.note}>{t.mismatch}</p> : null}
+          <p className={s.note}>
+            {t.lastReading}{" "}
+            {x.last_reading_at === null ? <Unread /> : <Time at={x.last_reading_at} seconds />}
+          </p>
+          <Provenance value={{ origin: "SIMULATED", basis: "OWN" }} />
+        </div>
+      ))}
+    </>
+  );
+}
+
 function PositionsTable({ positions }: { positions: SimulatedPositionView[] }) {
   const { m } = useI18n();
   const t = m.mvp.simulation;
@@ -357,6 +454,7 @@ function PositionsTable({ positions }: { positions: SimulatedPositionView[] }) {
           <th scope="col">{t.sideLabel}</th>
           <th scope="col">{t.statusLabel}</th>
           <th scope="col">{t.opened}</th>
+          <th scope="col">{t.closed}</th>
           <th scope="col">{t.volume}</th>
           <th scope="col">{t.entry}</th>
           <th scope="col">{t.exit}</th>
@@ -375,9 +473,12 @@ function PositionsTable({ positions }: { positions: SimulatedPositionView[] }) {
             </th>
             <td>{p.side === null ? <Unread /> : t.side[p.side]}</td>
             <td>
-              {p.status === null ? <Tag tone="warning">{m.mvp.unknownMasc}</Tag> : t.positionStatus[p.status]}
+              <PositionStatus status={p.status} />
             </td>
             <td>{p.opened_at === null ? <Unread /> : <Time at={p.opened_at} />}</td>
+            <td data-field="closed">
+              <ClosedAt position={p} />
+            </td>
             <td>
               <Value value={p.volume_lots} />
             </td>
@@ -411,14 +512,18 @@ function SimulationBody({
   availability,
   chains,
   positions,
+  lost,
 }: {
   availability: Availability;
   chains: SimulationChainView[];
   positions: SimulatedPositionView[];
+  lost: LostSessionView[] | null;
 }) {
   const { m } = useI18n();
   const t = m.mvp.simulation;
   if (availability !== "AVAILABLE") return <NotRead availability={availability} />;
+  // « No position » is said only when nothing may have been lost or left unconfirmed.
+  const doubt = !lost || lost.length > 0;
   return (
     <>
       <h3 className={s.listTitle}>{t.chains}</h3>
@@ -427,7 +532,8 @@ function SimulationBody({
         <ChainCard key={c.intent.intent_id} chain={c} />
       ))}
       <h3 className={s.listTitle}>{t.positions}</h3>
-      <PositionsTable positions={positions} />
+      <LostSessions sessions={lost} />
+      {doubt && positions.length === 0 ? null : <PositionsTable positions={positions} />}
     </>
   );
 }
@@ -458,7 +564,7 @@ function MockSimulation() {
     <>
       <MockNote />
       <Panel title={m.mvp.simulation.panel} id="simulation-chain">
-        <SimulationBody availability="AVAILABLE" chains={MOCK_CHAINS} positions={MOCK_POSITIONS} />
+        <SimulationBody availability="AVAILABLE" chains={MOCK_CHAINS} positions={MOCK_POSITIONS} lost={[]} />
       </Panel>
     </>
   );
@@ -484,7 +590,15 @@ function OperationalSimulation() {
               },
             ]}
           />
-          <SimulationBody availability={data.availability} chains={data.chains} positions={data.positions} />
+          {data.meta.database === "UNAVAILABLE" ? (
+            <p className={s.note}>{m.mvp.simulation.databaseDown}</p>
+          ) : null}
+          <SimulationBody
+            availability={data.availability}
+            chains={data.chains}
+            positions={data.positions}
+            lost={data.lost_sessions}
+          />
         </>
       )}
     </ApiPanel>
@@ -725,7 +839,7 @@ function AuditTable({ audit }: { audit: AuditEntryView[] }) {
 }
 
 /** « No row » is never said while the audit counts a refusal, or while nothing tells how many there are. */
-function Refusals({ rows, unrecorded }: { rows: RefusalView[]; unrecorded?: number | null }) {
+function Refusals({ rows, unrecorded, lost }: RefusalsProps) {
   const { m } = useI18n();
   const t = m.mvp.incidents;
   return (
@@ -734,9 +848,21 @@ function Refusals({ rows, unrecorded }: { rows: RefusalView[]; unrecorded?: numb
         <RefusalsTable refusals={rows} />
       ) : null}
       {unrecorded === null ? <p className={s.note}>{t.unrecordedUnknown}</p> : null}
-      {unrecorded ? <p className={s.note}>{t.unrecorded(unrecorded)}</p> : null}
+      {unrecorded ? (
+        <p className={s.note}>{lost ? t.unrecordedWithLost(unrecorded) : t.unrecorded(unrecorded)}</p>
+      ) : null}
+      {lost ? <p className={s.note}>{t.lost(lost)}</p> : null}
+      {typeof unrecorded === "number" && lost === null ? <p className={s.note}>{t.lostUnavailable}</p> : null}
+      {unrecorded !== undefined ? <p className={s.note}>{t.notJudged}</p> : null}
     </>
   );
+}
+
+interface RefusalsProps {
+  rows: RefusalView[];
+  unrecorded?: number | null;
+  /** Intentions perdues comprises dans ``unrecorded`` ; ``null`` : comptage indisponible. */
+  lost?: number | null;
 }
 
 function IncidentSections({
@@ -745,7 +871,7 @@ function IncidentSections({
   audit,
 }: {
   blocks: { availability: Availability; rows: DurableBlockView[]; missing?: string };
-  refusals: { availability: Availability; rows: RefusalView[]; unrecorded?: number | null };
+  refusals: { availability: Availability } & RefusalsProps;
   audit: { availability: Availability; rows: AuditEntryView[] };
 }) {
   const { m } = useI18n();
@@ -763,7 +889,7 @@ function IncidentSections({
       </SubSection>
       <SubSection id="incidents-refusals" title={t.refusals}>
         {refusals.availability === "AVAILABLE" ? (
-          <Refusals rows={refusals.rows} unrecorded={refusals.unrecorded} />
+          <Refusals rows={refusals.rows} unrecorded={refusals.unrecorded} lost={refusals.lost} />
         ) : (
           <NotRead availability={refusals.availability} />
         )}
@@ -792,6 +918,7 @@ function KillSwitchBody({ data }: { data: RiskResponse }) {
   const t = m.mvp.incidents;
   const ks = data.kill_switch;
   const unread = stopNotRead(data.meta, ks);
+  const level = shownLevel(ks);
   return (
     <>
       <KeyValues
@@ -800,8 +927,8 @@ function KillSwitchBody({ data }: { data: RiskResponse }) {
             label: t.level,
             value: unread ? (
               <strong>{m.health.simulationStop.value}</strong>
-            ) : ks.availability === "AVAILABLE" && ks.level !== null ? (
-              ((m.overview.killSwitchLevel as Record<string, string>)[ks.level] ?? ks.level)
+            ) : level !== null ? (
+              <StopLevel stop={ks} level={level} />
             ) : (
               <span className="faint">{m.health.availability[ks.availability]}</span>
             ),
@@ -810,6 +937,7 @@ function KillSwitchBody({ data }: { data: RiskResponse }) {
             label: t.since,
             value: !unread && ks.since ? <Time at={ks.since} /> : <span className="faint">—</span>,
           },
+          ...stopBeatItems(ks, m, unread),
           { label: m.mvp.provenance, value: <Provenance value={ownProvenance(ks.source.data_origin)} /> },
         ]}
       />
@@ -906,6 +1034,7 @@ function OperationalIncidents() {
               availability: data.refusals_availability,
               rows: data.refusals,
               unrecorded: data.unrecorded_refusals,
+              lost: data.lost_intents,
             }}
             audit={{ availability: data.audit_availability, rows: data.audit }}
           />

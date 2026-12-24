@@ -30,7 +30,14 @@ from traderia.storage.market import TIMEFRAMES
 
 from ..catalog import LabDataError
 from ..mt5_csv import TimeBasis
-from .h1 import FRIDAY_CLOSE, expected_offset_seconds
+from .h1 import (
+    DECLARABLE,
+    NEW_YORK_PLUS_7,
+    ServerBase,
+    expected_hours,
+    expected_offset_seconds,
+    is_complete,
+)
 
 TOLERANCE: Final = timedelta(seconds=60)
 _TOLERANCE_MS: Final = 60_000
@@ -124,7 +131,7 @@ def _check_freshness(timeframe: str, latest: datetime, start: datetime, end: dat
         )
 
 
-def _complete_weeks(times: Sequence[datetime]) -> list[tuple[date, datetime | None]]:
+def _complete_weeks(times: Sequence[datetime], base: ServerBase) -> list[tuple[date, datetime | None]]:
     """Semaines complètes du jeu au sens de la preuve 1 (semaines d'écart comprises), hors fêtes : dimanche et première
     barre."""
     by_week: dict[date, list[datetime]] = defaultdict(list)
@@ -134,11 +141,8 @@ def _complete_weeks(times: Sequence[datetime]) -> list[tuple[date, datetime | No
     weeks: list[tuple[date, datetime | None]] = []
     sunday = min(by_week)
     while sunday <= max(by_week):
-        complete = first_bar <= datetime.combine(sunday + timedelta(days=1), time(0)) and last_bar >= datetime.combine(
-            sunday + timedelta(days=5), FRIDAY_CLOSE
-        )
         days = (sunday + timedelta(days=offset) for offset in range(7))
-        if complete and not any((day.month, day.day) in _HOLIDAYS for day in days):
+        if is_complete(base, sunday, first_bar, last_bar) and not any((d.month, d.day) in _HOLIDAYS for d in days):
             bars = by_week.get(sunday)
             weeks.append((sunday, bars[0] if bars else None))
         sunday += timedelta(days=7)
@@ -149,8 +153,8 @@ def _opening(first: datetime | None) -> str:
     return "aucune barre" if first is None else f"{_WEEKDAYS[first.weekday()]} {first:%H:%M}"
 
 
-def _opens_at_midnight(sunday: date, first: datetime | None) -> bool:
-    return first == datetime.combine(sunday + timedelta(days=1), time(0))
+def _opens_on_time(base: ServerBase, sunday: date, first: datetime | None) -> bool:
+    return first == expected_hours(base, sunday)[0]
 
 
 def _missing_days(times: Sequence[datetime], weeks: Sequence[tuple[date, datetime | None]]) -> str:
@@ -167,13 +171,14 @@ def _missing_days(times: Sequence[datetime], weeks: Sequence[tuple[date, datetim
     return f"{text}."
 
 
-def _check_weeks(times: Sequence[datetime]) -> str:
+def _check_weeks(times: Sequence[datetime], base: ServerBase) -> str:
     """C6 : rend la note, ou refuse avec de quoi décider sans ouvrir un prix."""
-    weeks = _complete_weeks(times)
-    opened = [_opens_at_midnight(sunday, first) for sunday, first in weeks]
+    weeks = _complete_weeks(times, base)
+    opened = [_opens_on_time(base, sunday, first) for sunday, first in weeks]
     late = [sunday for (sunday, _), on_time in zip(weeks, opened, strict=True) if not on_time]
     saturdays = sum(1 for moment in times if moment.weekday() == 5)
-    count = f"{len(late)} semaine(s) sur {len(weeks)} n'ouvrent pas le lundi à 00:00"
+    when = "le lundi à 00:00" if base == NEW_YORK_PLUS_7 else "à l'heure attendue"
+    count = f"{len(late)} semaine(s) sur {len(weeks)} n'ouvrent pas {when}"
     if 10 * len(late) > _MAX_LATE_TENTHS * len(weeks):
         totals = Counter(sunday.year for sunday, _ in weeks)
         late_by_year = Counter(sunday.year for sunday in late)
@@ -225,7 +230,7 @@ def check_import(
     """Rend les phrases des notes, ou refuse l'import au premier contrôle en défaut. ``files`` porte l'entrée M15 et
     celle de l'unité importée si elle diffère : C3 à C5 jugent chacune, C6 la M15."""
     if price_source != f"{account_ref}-bid":
-        raise _refuse("C1", f"source de prix {price_source!r}, {account_ref}-bid attendue")
+        raise _refuse("C1", f"source de prix refusée : {account_ref}-bid attendue")
     inverted = False
     calls: list[tuple[BarsFile, datetime, datetime]] = []
     for file in files:
@@ -250,7 +255,7 @@ def check_import(
                 m15_times = times
         if not m15_times:
             raise _refuse("C2", "aucune entrée M15")
-        notes.append(_check_weeks(m15_times))
+        notes.append(_check_weeks(m15_times, DECLARABLE.get(time_basis, NEW_YORK_PLUS_7)))
     except OverflowError as error:
         raise _refuse("C2", "date du CSV hors de portée") from error
     notes.append(_check_quote(quote_time_server, *quote_call))

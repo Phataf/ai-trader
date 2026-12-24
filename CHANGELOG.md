@@ -1,5 +1,147 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-24, l'heure de fermeture d'une position simulée
+
+- Interface : l'écran « Simulation » donne l'heure de fermeture de chaque position, à la seconde. « — » pour une
+  position ouverte, « aucune fermeture écrite » pour une position perdue ou non confirmée, « non lu » sinon. La cause de
+  la fermeture n'est pas encore affichée. Aucun contrat ni migration.
+
+## [Non publié] — 2026-12-24, règle H1 2.0.0 : serveur à l'heure d'Europe de l'Est
+
+- Importeur HISTO-XM (adaptateur 1.4.0) : deux bases horaires déclarables, New York + 7 h et Europe de l'Est
+  (`--server-eastern-europe`), jamais choisies par le programme. Sur chaque base, toute barre hors des heures du marché
+  et toute ouverture décalée sont des fautes ; les trois autres bases doivent échouer ; un contrôle d'activité, sur le
+  seul nombre de ticks, doit conclure pour la base déclarée. Décision 10 du propriétaire : code et essais ; aucun jeu
+  réel n'a été contrôlé avec cette règle. Aucun contrat ni migration.
+
+## [Non publié] — 2026-12-23, un écran figé ne retient plus le service simulé
+
+- Service simulé et producteur : chaque ligne va dans un fichier (`state/simulation/journaux`), puis à l'écran par un
+  fil à part. Un texte sélectionné dans la fenêtre ne met plus le programme en pause. Les lignes que l'écran n'a pas
+  montrées sont comptées. Une erreur imprévue donne son type et l'endroit, sans la trace de Python. Aucun contrat ni
+  migration.
+- Journal impossible à écrire, ou moins de 1 Go libre : plus aucune entrée, sorties libres, battement dégradé.
+- Passerelle : le motif d'une commande refusée avant l'envoi garde son code fixe, par exemple `QUOTE_STALE`, sans texte ni
+  valeur.
+
+## [Non publié] — 2026-12-24, preuve d'audit des entrées
+
+- Contrôle : une ouverture ne part que si son événement d'audit et son issue sont écrits. Une intention refusée, non
+  jugée ou perdue garde aussi une trace. Tant qu'une issue manque, les entrées du compte attendent, même après un
+  redémarrage. Les fermetures n'attendent jamais cette preuve.
+- Base : la migration `0020` crée `tia.entry_outcomes` et `tia.record_entry_outcome`, et ajoute deux conditions à
+  `tia.move_command`. Elle ne s'applique qu'aux bases jetables de la CI. Le service exige une base à la révision du
+  code : une session lancée depuis cette version demande donc une base en `0020`.
+- Limites : une coupure totale de moins de 2 secondes peut ne pas arrêter le service. Après 30 secondes de coupure
+  partielle, la première fermeture peut attendre jusqu'à 42 secondes.
+
+## [Non publié] — 2026-12-22, rapport exploratoire sur barres XM
+
+- Laboratoire : le rapport exploratoire en fichier accepte les barres `XM_DEMO` de la voie à coûts déclarés (format
+  `2.0.0`), avec ses trois mentions. Sous 30 trades dans un scénario ou un tiers, tous les montants sont retenus. Le
+  format `1.0.0` ne change pas. Aucun contrat ni migration.
+- Laboratoire : les textes du rapport exploratoire et de la porte 2 suivent la même limite de 30 trades sur toute barre
+  XM, et portent les mentions des coûts déclarés.
+
+## [Non publié] — 2026-12-22, exploration de barres XM à coûts déclarés
+
+- Laboratoire : une exploration sur des barres `XM_DEMO` peut tourner avec des coûts tous « déclarés, non mesurés », si
+  elle le demande explicitement. Aucun coût n'y est nul ; un swap inconnu est un débit. Le résultat est non admissible
+  et ne tient jamais la porte 2. Sans cette demande, le refus d'avant ne change pas. Aucun contrat ni migration.
+
+## [Non publié] — 2026-12-23, essais de démo sur accord distinct
+
+- Documentation : `CLAUDE.md`, `docs/TESTING.md` et deux pages du runbook ne donnent plus de commande qui lance tous les
+  essais de démo. Chaque essai demande un accord distinct du propriétaire. Avancement et prochaines étapes à jour.
+
+## [Non publié] — 2026-12-23, des libellés qui ne disent que ce qui est établi
+
+- Interface : un refus se dit « refusé » sans nommer le courtier, le résumé de la chaîne distingue « non exécuté »,
+  « issue incertaine » et « non établi », et la page Risques ne dit plus positions et trades non lus quand ils sont comptés.
+
+## [Non publié] — 2026-12-23, boucle d'observation : ligne de l'API
+
+- Observation : la ligne de l'interpréteur de base de `traderia api serve` porte deux espaces après son exécutable.
+  La liste fermée des processus tolérés l'attend désormais ainsi, sans normaliser les espaces. Le constat
+  `h-obs-1.local.json` se refait depuis le runbook. Aucun code Python, aucun contrat, aucune migration.
+
+## [Non publié] — 2026-12-23, une base restaurée garde ses réglages
+
+- Sauvegardes : `traderia db restore` pose dans la base neuve les réglages attachés à l'ancienne (délais des rôles,
+  lecture seule par défaut de l'écran), lus dans la copie, avant les données. Un réglage non compris fait refuser la
+  restauration ; aucune base n'est alors créée. Aucun contrat ni migration.
+
+## [Non publié] — 2026-12-23, les positions perdues avec une session simulée sont dites perdues
+
+- Une position sans fermeture écrite d'une session finie est « perdue avec la session », jamais « ouverte », « fermée »
+  ni comptée zéro ; sans fin écrite ni service de contrôle en ordre, « état non confirmé ».
+- L'écran « Simulation » donne par session le nombre minimal de positions perdues et la date du dernier relevé, et dit
+  les commandes sans issue, les exécutions sans transaction et les relevés qui ne concordent pas.
+- Base coupée : la chaîne simulée, les refus et la part des limites sont « indisponibles », plus « non déployés ».
+
+## [Non publié] — 2026-12-23, les intentions perdues sont comptées
+
+- Une intention perdue (échue sans issue prouvée, `entry_intent.lost` à l'audit) entre dans le nombre des refus non
+  enregistrés, et l'écran « Incidents » en dit la part : une perte n'est pas présentée comme un refus.
+- Tant que la base ne porte pas la table des issues d'entrée, l'écran dit que leur comptage est indisponible, jamais
+  qu'il n'y en a aucune. L'API cherche la table au catalogue : aucun droit nouveau, elle démarre aussi sans elle.
+
+## [Non publié] — 2026-12-22, « aucun arrêt d'urgence » seulement quand le service de contrôle le confirme
+
+- Une ligne « aucun arrêt » en base n'est plus lue comme telle quand le service de contrôle ne bat plus, se déclare
+  dégradé ou ne peut pas être lu : l'état est alors « Inconnue ». Un arrêt actif reste affiché, marqué « Périmée »
+  quand le service ne le confirme plus.
+- Les écrans montrent « Confirmé à » (niveau lu) ou « Dernier signe du service » (arrêt ancien). En simulation,
+  « Inactif » n'apparaît qu'avec cette heure ; sans elle, « Non lu par cet écran ».
+- La veille des notifications suit la même règle : elle n'annonce pas un réarmement qu'aucun service ne confirme.
+
+## [Non publié] — 2026-12-22, ce que la liste des refus ne contient pas
+
+- Écran « Incidents » en simulation : une phrase dit qu'une intention non jugée par le service n'est ni listée ni
+  comptée parmi les refus, et qu'elle reste sans décision enregistrée sur la chaîne simulée. Le service ne l'écrit
+  nulle part en base : son nombre n'est pas lisible.
+
+## [Non publié] — 2026-12-22, rapport exploratoire en fichier
+
+- Laboratoire : un résultat `SIMULATED` peut s'écrire en rapport exploratoire, en texte ou dans un fichier JSON par
+  résultat (format `1.0.0`). Il ne porte aucun verdict et reste non admissible. Aucune commande ne l'écrit encore. Aucun
+  contrat ni migration.
+
+## [Non publié] — 2026-12-22, lancement d'un backtest sans prix à l'écran
+
+- Laboratoire : `launch_backtest` lance une exploration et n'affiche que des agrégats, ou le seul nombre de trades s'il
+  y en a moins de 30. Le reste va dans un dossier de sortie hors de tout dépôt. Données `SIMULATED` seulement ; aucune
+  commande de la CLI ne l'appelle encore. Aucun contrat ni migration.
+
+## [Non publié] — 2026-12-22, une interruption clôt l'exécution
+
+- Laboratoire : un Ctrl-C ou une sortie du programme pendant un backtest ou un walk-forward laisse un résultat `ABORTED`
+  au registre, avec le type seul. L'exposition reste comptée. Aucun contrat ni migration.
+
+## [Non publié] — 2026-12-22, aucun prix dans un résultat interrompu
+
+- Laboratoire : le résultat d'un backtest ou d'un walk-forward interrompu ne garde plus le texte de l'erreur, qui
+  pouvait citer un prix. Il garde son type et la fonction où elle est survenue. L'erreur remonte entière à l'appelant,
+  comme avant. Aucun contrat, aucun schéma, aucune migration.
+
+## [Non publié] — 2026-12-22, import : un refus ne recopie plus ce qu'il a lu
+
+- `traderia lab import-histo-xm` et les lecteurs de CSV nomment un fichier, une ligne ou un champ et un motif,
+  jamais la valeur lue (barre, manifeste, licence). Avant, un CSV sans en-tête, un manifeste ou une licence fautifs
+  pouvaient afficher des prix.
+- Un CSV à l'en-tête non reconnu est un refus traité (ligne 1), plus une trace Python.
+- Le constat `INVALID_ROW` du rapport de qualité ne cite plus les valeurs des lignes écartées.
+
+## [Non publié] — 2026-12-22, copie en base de l'arrêt d'urgence (pas encore branchée)
+
+- `control/kill_switch_copy_pg.py` recopie l'arrêt local dans `tia.kill_switch_commands` et `tia.kill_switch_states`,
+  tables déjà présentes : aucune migration. L'arrêt local reste la seule source ; la copie ne le pose, ne le lève ni
+  ne le retarde.
+- Une ligne d'état ne s'ajoute que si le niveau change. Au moindre doute, « aucun arrêt » n'est jamais écrit.
+- `confirmed(compte)` rend l'arrêt « tout fermer » dont la copie est relue identique en base : ce sera la seule source
+  d'une fermeture `KILL_SWITCH`.
+- Aucun service ne l'appelle encore : les écrans doivent d'abord savoir dire qu'une ligne est ancienne.
+
 ## [Non publié] — 2026-12-22, écrans de la chaîne simulée (migration 0019)
 
 - Migration `0019` : sept vues de lecture sur les tables de la simulation, sans texte libre ni identité ; `tia_ui` les
@@ -29,6 +171,14 @@
   demandent maintenant par numéro de colonne ; une réponse inconnue compte comme « cachée ».
 - Le journal `runtime.integrity_unknown` donne le code de la base (`sqlstate`), jamais son texte.
 - Sessions simulées `sim-s03` et `sim-s04` déclarées. Aucune migration, aucun contrat, aucun droit.
+
+## [Non publié] — 2026-12-22, segment final scellé fermé et durée vérifiée
+
+- Laboratoire : une confirmation sur des données de marché est refusée avant tout enregistrement, en séance comme seule.
+  Aucune preuve de marché n'est définie pour le segment scellé : la lecture n'aurait rien pu confirmer et l'aurait
+  consommé. Aucun paramètre ne lève ce refus.
+- Sa durée minimale, 120 jours de trading, est vérifiée à l'enregistrement, puis dans les données avant l'exposition,
+  sans lire un prix. Aucun contrat, aucun schéma ni aucune migration ne change.
 
 ## [Non publié] — 2026-12-22, contrôles d'import HISTO-XM (adaptateur 1.3.0)
 

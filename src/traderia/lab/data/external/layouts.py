@@ -104,13 +104,13 @@ class SideSeries:
     rows_read: int = 0
 
 
-def _decimal(text: str) -> Decimal:
+def _decimal(text: str, column: str) -> Decimal:
     try:
         value = Decimal(text.strip())
     except InvalidOperation as error:
-        raise ValueError(f"nombre illisible : {text!r}") from error
+        raise ValueError(f"nombre illisible (colonne {column})") from error
     if not value.is_finite():
-        raise ValueError(f"nombre non fini : {text!r}")
+        raise ValueError(f"nombre non fini (colonne {column})")
     return value
 
 
@@ -120,7 +120,7 @@ def _parse_time(text: str, formats: tuple[str, ...]) -> datetime:
             return datetime.strptime(text.strip(), pattern)  # noqa: DTZ007 - fuseau appliqué par la convention
         except ValueError:
             continue
-    raise ValueError(f"horodatage hors des formats déclarés : {text!r}")
+    raise ValueError("horodatage hors des formats déclarés")
 
 
 def _records(path: Path, layout: CsvLayout) -> Iterator[tuple[int, list[str]]]:
@@ -129,7 +129,7 @@ def _records(path: Path, layout: CsvLayout) -> Iterator[tuple[int, list[str]]]:
         if layout.header is not None:
             header = [name.strip() for name in next(reader, [])]
             if tuple(header) != layout.header:
-                raise CsvFormatError(f"{path.name} : en-tête {header} différent de l'attendu {list(layout.header)}")
+                raise CsvFormatError(f"{path.name} : ligne 1, en-tête différent de l'attendu {list(layout.header)}")
         for record in reader:
             if record:
                 yield reader.line_num, record
@@ -141,13 +141,13 @@ def _row(line: int, record: list[str], layout: CsvLayout, convention: TimeConven
     values = dict(zip(layout.columns, record, strict=True))
     moment = convention.to_utc(_parse_time(values["time"], layout.time_formats))
     if moment is None:
-        raise ValueError(f"heure inexistante dans la convention : {values['time']}")
-    o, h, low, c = (_decimal(values[name]) for name in ("open", "high", "low", "close"))
+        raise ValueError("heure inexistante dans la convention")
+    o, h, low, c = (_decimal(values[name], name) for name in ("open", "high", "low", "close"))
     if min(o, h, low, c) <= 0:
         raise ValueError("prix nul ou négatif")
     if not (low <= min(o, c) and h >= max(o, c)):
         raise ValueError("bougie incohérente (high/low)")
-    volume = _decimal(values["volume"]) if "volume" in values else Decimal(0)
+    volume = _decimal(values["volume"], "volume") if "volume" in values else Decimal(0)
     if volume < 0:
         raise ValueError("volume négatif")
     return SideRow(line=line, at=moment, open=o, high=h, low=low, close=c, volume=volume)

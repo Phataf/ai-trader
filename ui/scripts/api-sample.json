@@ -772,7 +772,8 @@
         "net_profit": null,
         "provenance": { "origin": "SIMULATED", "basis": "OWN" }
       }
-    ]
+    ],
+    "lost_sessions": []
   },
   "exploratory-results": {
     "meta": {

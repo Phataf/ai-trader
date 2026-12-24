@@ -12,10 +12,11 @@ bloquante, sur le modèle de ``import_mt5_csv`` :
    exclue ; écart du serveur mesuré par D12 présent ; heure et fenêtre de cotation contrôlées par leur type seulement ;
    unités ``M15`` et ``M1`` seulement, ``M15`` exigée ; aucun fichier en trop ni en moins ;
 3. **intégrité** : empreinte SHA-256 de chaque fichier égale à celle du manifeste ;
-4. **base horaire (règle H1, ``h1.py``)** : écart de la base déclarée, à la date de la mesure D12, égal à l'écart
-   mesuré ; mesure hors des fenêtres d'exclusion ; pour un jeu ``XM_DEMO``, base « New York + 7 h » seulement et
-   preuve 1 acquise sur les heures M15 du serveur, sinon refus nommé. Un jeu ``SIMULATED`` n'est pas soumis à la
-   preuve 1 et ses notes le disent ;
+4. **base horaire (règle H1 2.0.0, ``h1.py`` et ``h1_activity.py``)** : écart de la base déclarée, à la date de la
+   mesure D12, égal à l'écart mesuré ; mesure hors des fenêtres d'exclusion ; pour un jeu ``XM_DEMO``, base déclarée
+   parmi « New York + 7 h » et « Europe de l'Est », preuve 1 acquise sur les heures M15 du serveur et contrôle
+   d'activité concluant pour la même base, sinon refus nommé. La commande déclare la base, rien ne la choisit. Un jeu
+   ``SIMULATED`` n'est pas soumis à la preuve 1 et ses notes le disent ;
 4 bis. **contrôles d'import** (C1 à C7, ``histo_xm_checks.py``), jeu ``XM_DEMO`` : appel en séance, dernière barre
    fermée et récente, ouverture des semaines, heure de cotation. Avant toute écriture ; aucun paramètre ne les
    contourne. Un jeu ``SIMULATED`` n'y est pas soumis et ses notes le disent ;
@@ -33,6 +34,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+import re
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -62,14 +64,15 @@ from ..catalog import DatasetCatalog, IntegrityError, LabDataError, describe_fil
 from ..mt5_csv import TimeBasis, read_mt5_bars_csv
 from ..quality import CHECKER_VERSION, DEFAULT_THRESHOLDS, QualityThresholds, check_bars
 from ..xm_snapshot import LABEL_PREFIX, SOURCE_PREFIX, XM_MENTION
-from .h1 import expected_offset_seconds, measurement_excluded, prove, read_server_times
+from .h1 import DECLARABLE, decide, expected_offset_seconds, measurement_excluded, read_server_times
+from .h1_activity import activity, read_ticks
 from .histo_xm_checks import BarsFile, check_import
 from .importer import check_rights
 
 MANIFEST_NAME: Final = "manifest.json"
 MANIFEST_VERSION: Final = "2"
 ADAPTER_NAME: Final = "histo-xm-csv"
-ADAPTER_VERSION: Final = "1.3.0"  # import checks C1 to C7 before anything is written
+ADAPTER_VERSION: Final = "1.4.0"  # H1 2.0.0: two declarable server bases and the tick activity control
 TIMEFRAMES_ALLOWED: Final = ("M15", "M1")
 MANIFEST_KEYS: Final = frozenset(
     {
@@ -108,16 +111,33 @@ NOTES: Final = {
 }
 
 
+# Aucun refus ne recopie une valeur lue dans le manifeste : elle peut être un prix. Seules les deux formes ci-dessous,
+# qui ne peuvent pas en contenir, sont nommées.
+_COLLECTOR_FILE: Final = re.compile(r"[A-Z]{6}#?_[A-Z]{1,2}[0-9]{1,2}\.csv")
+_DEMO_LABEL: Final = re.compile(r"xm-demo-[a-z]")
+
+
+def _shown_files(names: Sequence[str]) -> str:
+    """Noms à la forme du collecteur ; les autres sont comptés."""
+    known = [name for name in names if _COLLECTOR_FILE.fullmatch(name)]
+    others = len(names) - len(known)
+    return f"{known}" + (f" et {others} au nom non conforme" if others else "")
+
+
+def _shown_account(account_ref: str) -> str:
+    return account_ref if _DEMO_LABEL.fullmatch(account_ref) else "ce compte"
+
+
 def _keys(mapping: Mapping[str, Any], expected: frozenset[str], where: str) -> None:
     unknown, missing = sorted(set(mapping) - expected), sorted(expected - set(mapping))
     if unknown or missing:
-        raise LabDataError(f"{where} : clé inconnue {unknown} ou manquante {missing}")
+        raise LabDataError(f"{where} : clé inconnue ({len(unknown)}) ou manquante {missing}")
 
 
 def _origin(value: object) -> DataOrigin:
     origins = {origin.value: origin for origin in LABEL_PREFIX}
     if not isinstance(value, str) or value not in origins:
-        raise LabDataError(f"origine {value!r} refusée : le collecteur déclare {sorted(origins)}")
+        raise LabDataError(f"origine refusée : le collecteur déclare {sorted(origins)}")
     return origins[value]
 
 
@@ -144,7 +164,7 @@ def _admitted_symbols(origin: DataOrigin, account_ref: str, declared: DeclaredSy
         return (SIMULATED_SYMBOL,) if model is None else (SIMULATED_SYMBOL, model)
     symbol = declared.name(account_ref, EUR_USD)
     if symbol is None:
-        raise LabDataError(f"aucun symbole déclaré pour {account_ref} ({SYMBOLS_PATH})")
+        raise LabDataError(f"aucun symbole déclaré pour {_shown_account(account_ref)} ({SYMBOLS_PATH})")
     return (symbol,)
 
 
@@ -160,9 +180,7 @@ def _read_manifest(directory: Path) -> tuple[dict[str, Any], str]:
         raise LabDataError(f"{MANIFEST_NAME} : objet attendu")
     _keys(manifest, MANIFEST_KEYS, MANIFEST_NAME)
     if manifest["manifest_version"] != MANIFEST_VERSION:
-        raise LabDataError(
-            f"manifest_version {manifest['manifest_version']!r} inconnue : lecteur de la version {MANIFEST_VERSION!r}"
-        )
+        raise LabDataError(f"manifest_version inconnue : lecteur de la version {MANIFEST_VERSION!r}")
     return manifest, describe_file(path, directory).sha256
 
 
@@ -170,9 +188,9 @@ def _check_quote(manifest: Mapping[str, Any]) -> None:
     """Type des deux clés de cotation seulement : l'heure n'est pas jugée ici."""
     quoted, window = manifest["quote_time_server"], manifest["quote_window_ms"]
     if quoted is not None and _count(quoted) is None:
-        raise LabDataError(f"quote_time_server {quoted!r} : entier ou null attendu")
+        raise LabDataError("quote_time_server : entier ou null attendu")
     if not isinstance(window, list) or len(window) != 2 or any(_count(bound) is None for bound in window):
-        raise LabDataError(f"quote_window_ms {window!r} : deux entiers attendus")
+        raise LabDataError("quote_window_ms : deux entiers attendus")
 
 
 def _check_manifest(
@@ -180,11 +198,9 @@ def _check_manifest(
 ) -> dict[str, Mapping[str, Any]]:
     """Contrôles du manifeste ; rend les entrées de fichiers par unité de temps."""
     if manifest["result"] != "OK":
-        raise LabDataError(f"result {manifest['result']!r} : seule une lecture « OK » s'importe")
+        raise LabDataError("result différent de « OK » : seule une lecture « OK » s'importe")
     if manifest["symbol"] not in admitted:
-        raise LabDataError(
-            f"symbole {manifest['symbol']!r} refusé pour {account_ref} : attendu {' ou '.join(admitted)}"
-        )
+        raise LabDataError(f"symbole refusé pour {_shown_account(account_ref)} : attendu {' ou '.join(admitted)}")
     if manifest["forming_bar_excluded"] is not True:
         raise LabDataError("la barre en formation doit être exclue par le collecteur")
     offset, measured = manifest["server_utc_offset_seconds"], manifest["server_offset_measured_at"]
@@ -193,7 +209,7 @@ def _check_manifest(
     _check_quote(manifest)
     digits = manifest["digits"]
     if isinstance(digits, bool) or not isinstance(digits, int) or not 0 <= digits <= 10:
-        raise LabDataError(f"digits {digits!r} invalide")
+        raise LabDataError("digits invalide")
     files = manifest["files"]
     if not isinstance(files, list) or not files:
         raise LabDataError("files : liste non vide attendue")
@@ -204,9 +220,9 @@ def _check_manifest(
         _keys(entry, FILE_KEYS, "entrée de files")
         timeframe = entry["timeframe"]
         if timeframe not in TIMEFRAMES_ALLOWED or timeframe in entries:
-            raise LabDataError(f"unité {timeframe!r} refusée : unités admises M15 et M1, une fois chacune")
+            raise LabDataError("unité refusée : unités admises M15 et M1, une fois chacune")
         if entry["path"] != f"{manifest['symbol']}_{timeframe}.csv":
-            raise LabDataError(f"fichier {entry['path']!r} : nom attendu {manifest['symbol']}_{timeframe}.csv")
+            raise LabDataError(f"fichier de l'unité {timeframe} : nom attendu {manifest['symbol']}_{timeframe}.csv")
         entries[timeframe] = entry
     return entries
 
@@ -226,11 +242,9 @@ def _check_counts(directory: Path, entry: Mapping[str, Any]) -> None:
     ou complété après la lecture est refusé."""
     returned, requested = _count(entry["returned"]), _count(entry["requested"])
     if returned is None or returned < 0:
-        raise LabDataError(f"{entry['path']} : returned {entry['returned']!r}, entier positif ou nul attendu")
+        raise LabDataError(f"{entry['path']} : returned, entier positif ou nul attendu")
     if requested is None or requested < returned:
-        raise LabDataError(
-            f"{entry['path']} : requested {entry['requested']!r}, entier au moins égal à returned attendu"
-        )
+        raise LabDataError(f"{entry['path']} : requested, entier au moins égal à returned attendu")
     lines = _data_lines(directory / str(entry["path"]))
     if lines != returned:
         raise LabDataError(f"{entry['path']} : {lines} lignes de données, différent de returned {returned}")
@@ -241,11 +255,13 @@ def _check_files(directory: Path, entries: Mapping[str, Mapping[str, Any]]) -> N
     expected = {MANIFEST_NAME, *(str(entry["path"]) for entry in entries.values())}
     extra, missing = sorted(present - expected), sorted(expected - present)
     if extra or missing:
-        raise LabDataError(f"fichiers en trop {extra} ou manquants {missing} par rapport au manifeste")
+        raise LabDataError(
+            f"fichiers en trop {_shown_files(extra)} ou manquants {_shown_files(missing)} par rapport au manifeste"
+        )
     for entry in entries.values():
         actual = describe_file(directory / str(entry["path"]), directory).sha256
         if actual != entry["sha256"]:
-            raise IntegrityError(f"{entry['path']} : empreinte {actual} différente du manifeste {entry['sha256']}")
+            raise IntegrityError(f"{entry['path']} : empreinte {actual} différente de celle du manifeste")
         _check_counts(directory, entry)
 
 
@@ -270,18 +286,19 @@ def _measured_at(text: object) -> datetime:
     try:
         moment = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
     except ValueError as error:
-        raise LabDataError(f"écart du serveur mesuré par D12 : date {text!r} illisible") from error
+        raise LabDataError("écart du serveur mesuré par D12 : date illisible") from error
     if moment.tzinfo is None:
-        raise LabDataError(f"écart du serveur mesuré par D12 : date {text!r} sans fuseau")
+        raise LabDataError("écart du serveur mesuré par D12 : date sans fuseau")
     return moment
 
 
 def _check_time_basis(origin: DataOrigin, manifest: Mapping[str, Any], time_basis: TimeBasis, m15_path: Path) -> str:
-    """Règle H1 (fiche HISTO-XM v2.1, § 5) : rend la phrase des notes, ou refuse l'import."""
+    """Règle H1 2.0.0 (fiche HISTO-XM v2.1, § 5) : rend les phrases des notes, ou refuse l'import."""
     measured_text = str(manifest["server_offset_measured_at"])
     measured, offset = _measured_at(measured_text), int(manifest["server_utc_offset_seconds"])
-    if origin is DataOrigin.XM_DEMO and (time_basis.kind != "SERVER_NY_OFFSET" or time_basis.offset_hours != 7):
-        raise LabDataError("jeu XM_DEMO : seule la base New York + 7 h se prouve par la règle H1")
+    declared = DECLARABLE.get(time_basis)
+    if origin is DataOrigin.XM_DEMO and declared is None:
+        raise LabDataError("jeu XM_DEMO : la règle H1 ne prouve que les bases New York + 7 h et Europe de l'Est")
     if measurement_excluded(measured):
         raise LabDataError(
             f"mesure D12 du {measured_text} dans une fenêtre d'exclusion autour d'un changement d'heure (K1)"
@@ -292,12 +309,19 @@ def _check_time_basis(origin: DataOrigin, manifest: Mapping[str, Any], time_basi
             f"convention horaire déclarée contredite par D12 : {expected} s attendus le {measured_text}, "
             f"{offset} s mesurés"
         )
-    if origin is DataOrigin.SIMULATED:
+    if origin is DataOrigin.SIMULATED or declared is None:
         return SIMULATED_BASIS_NOTE
-    result = prove(read_server_times(m15_path))
-    if not result.proved:
-        raise LabDataError(result.refusal())
-    return result.sentence(offset_seconds=offset, measured_at=measured_text)
+    verdict = decide(read_server_times(m15_path), declared)
+    if verdict.refusal_reason is not None:
+        raise LabDataError(verdict.refusal_reason)
+    observed = activity(read_ticks(m15_path))
+    lines = " ; ".join(observed.lines())
+    if observed.matched != declared:
+        raise LabDataError(
+            f"base horaire non prouvée (H1) : contrôle d'activité non concluant pour la base déclarée ; {lines}"
+        )
+    sentence = verdict.declared_result.sentence(offset_seconds=offset, measured_at=measured_text)
+    return f"{sentence} {lines}."
 
 
 def _raw_times(path: Path) -> list[str]:
@@ -367,10 +391,7 @@ def _write_server_times(target: Path, kept: list[Bar], raw: Mapping[datetime, st
     pq.write_table(pa.Table.from_pylist(rows, schema=SERVER_TIMES_SCHEMA), temporary, compression="zstd")
     os.replace(temporary, target)
     described = describe_file(target, target.parent.parent)
-    return described, (
-        f"Heures brutes du serveur gardées à côté de l'heure UTC, dans le fichier compagnon {described.path}, couvert "
-        "par l'empreinte du contenu."
-    )
+    return described, f"Heures brutes du serveur dans le fichier compagnon {described.path}, couvert par l'empreinte."
 
 
 def _notes_limit() -> int:
@@ -439,10 +460,10 @@ def import_histo_xm(
     symbol = str(manifest["symbol"])
     source_ref = f"{manifest['module']} {manifest['module_version']}, manifeste sha256 {manifest_sha256}"
     notes = (
-        f"{NOTES[origin]} Écart du serveur mesuré par D12 : {manifest['server_utc_offset_seconds']} s, le "
+        f"{NOTES[origin]} D12 : écart du serveur {manifest['server_utc_offset_seconds']} s, le "
         f"{manifest['server_offset_measured_at']} (mesure ponctuelle). Symbole déclaré par compte : {SYMBOLS_PATH}, "
         f"sha256 {declared.sha256}. Barre en formation exclue par le collecteur. "
-        "Aucune barre retirée : les barres de fermeture sont signalées par le contrôle qualité. "
+        "Aucune barre retirée ; fermetures signalées au contrôle qualité. "
         f"{basis_note} {checks_note}"
     )
     if origin is DataOrigin.SIMULATED and any(XM_MENTION.search(text) for text in (title, notes, source_ref)):

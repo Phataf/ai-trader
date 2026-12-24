@@ -154,8 +154,9 @@ powershell.exe -NoProfile -File .\ops\windows\histo-launch.ps1 -Accounts 'config
 - **L'import passe les contrôles C1 à C7** (adaptateur 1.3.0 au moins), dont la fraîcheur de la dernière barre et
   l'heure de cotation : en cas de refus, rien n'entre au catalogue et les fichiers restent sur le disque. Ne pas ouvrir
   les CSV dans un tableur : un enregistrement change leur empreinte, et l'import les refuse.
-- L'import (`import_histo_xm`) convertit les heures et refuse si la base horaire n'est pas prouvée, ou si le symbole
-  n'est pas exactement celui déclaré pour le compte.
+- L'import (`import_histo_xm`) convertit les heures et refuse si la base horaire déclarée (New York + 7 h ou Europe de
+  l'Est, règle H1 2.0.0) n'est pas prouvée par les ouvertures, les clôtures et l'activité, ou si le symbole n'est pas
+  exactement celui déclaré pour le compte. Le contrôle à blanc du vrai jeu demande un accord distinct du propriétaire.
 - La colonne `spread` des barres n'est pas une mesure de spread : aucune statistique de coût ne s'en déduit.
 - Un dossier sans manifeste (interruption, disque plein) reste en place et n'est jamais complété à la main.
 - On ne relance jamais HISTO-XM : une nouvelle lecture demande une nouvelle fiche et un nouvel accord.

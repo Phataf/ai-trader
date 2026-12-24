@@ -311,6 +311,79 @@
       "title": "IntentStepView",
       "type": "object"
     },
+    "LostSessionView": {
+      "additionalProperties": false,
+      "description": "Session simulée dont des positions sont perdues ou non confirmées. ``positions_at_least`` : minimum établi ; nul,\naucun nombre n'est établi, ce qui n'est pas zéro.",
+      "properties": {
+        "last_reading_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Reading At"
+        },
+        "positions_at_least": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Positions At Least"
+        },
+        "reading_mismatch": {
+          "default": false,
+          "title": "Reading Mismatch",
+          "type": "boolean"
+        },
+        "session_ref": {
+          "pattern": "^sim-s(0[1-9]|[1-9][0-9])$",
+          "title": "Session Ref",
+          "type": "string"
+        },
+        "standing": {
+          "enum": [
+            "LOST",
+            "UNCONFIRMED"
+          ],
+          "title": "Standing",
+          "type": "string"
+        },
+        "unrecorded_fills": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Unrecorded Fills",
+          "type": "integer"
+        },
+        "unsettled_openings": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Unsettled Openings",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "session_ref",
+        "standing",
+        "positions_at_least",
+        "last_reading_at",
+        "unsettled_openings",
+        "unrecorded_fills",
+        "reading_mismatch"
+      ],
+      "title": "LostSessionView",
+      "type": "object"
+    },
     "ProvenanceBasis": {
       "enum": [
         "OWN",
@@ -586,7 +659,9 @@
             {
               "enum": [
                 "OPEN",
-                "CLOSED"
+                "CLOSED",
+                "LOST",
+                "UNCONFIRMED"
               ],
               "type": "string"
             },
@@ -715,7 +790,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "Chaîne d'exécution simulée, lue dans les vues de la simulation par ``serve-sim`` ; ailleurs ``NOT_DEPLOYED``,\nlistes vides, aucune lecture.",
+  "description": "Chaîne d'exécution simulée, lue dans les vues de la simulation par ``serve-sim`` ; ailleurs ``NOT_DEPLOYED``,\nlistes vides, aucune lecture. ``lost_sessions`` : ``None`` quand rien ne permet de le dire (section non lue ou\njournal des sessions non vérifié).",
   "properties": {
     "availability": {
       "$ref": "#/$defs/Availability"
@@ -726,6 +801,21 @@
       },
       "title": "Chains",
       "type": "array"
+    },
+    "lost_sessions": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/LostSessionView"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Lost Sessions"
     },
     "meta": {
       "$ref": "#/$defs/ResponseMeta"
@@ -742,7 +832,8 @@
     "meta",
     "availability",
     "chains",
-    "positions"
+    "positions",
+    "lost_sessions"
   ],
   "title": "SimulationChainResponse",
   "type": "object"
