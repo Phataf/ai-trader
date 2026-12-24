@@ -35,6 +35,13 @@ Chaque bloc porte son état, sa source, sa provenance et l'instant de sa lecture
 | `UNAVAILABLE` | lecture impossible (base injoignable, droit refusé, délai dépassé) | « Indisponible » |
 | `NOT_DEPLOYED` | objet absent (vue non migrée, service jamais déclaré, fichier de comptes absent) | « Non déployée » |
 
+**Arrêt d'urgence.** La table ne gagne une ligne qu'à un changement de niveau : « aucun arrêt » y reste la dernière
+ligne même si le service de contrôle est mort depuis. Il n'est donc dit (`AVAILABLE`) que si le service `tia_control`
+bat et se déclare en ordre (seuils de `config/ops/heartbeat.yaml`) ; sinon `UNKNOWN`, sans niveau. Un arrêt actif
+reste montré dans tous les cas, `STALE` quand le service ne le confirme plus. `service_beat_at` porte le dernier
+battement : « Confirmé à » pour un niveau lu, « Dernier signe du service » pour un arrêt ancien. La veille des
+notifications (`traderia ops watch`) suit la même règle.
+
 Une panne ne devient **jamais** `SIMULATED`, ni zéro, ni une valeur de maquette. Une file n'est complétée à zéro que
 si la vue a bien été lue. Si l'API ne répond pas, chaque bloc affiche « API locale injoignable » et
 l'environnement est « Inconnu ». Quand aucune des quatre lectures n'aboutit, les priorités montrent un bandeau unique
@@ -118,6 +125,17 @@ uv run --no-sync traderia api serve-sim
   Le moindre écart, ou une lecture impossible, est un refus nommé : rien n'écoute.
 - **Jamais en même temps que la boucle d'observation sur le compte A.** La boucle s'arrête et son lanceur refuse tant
   que ce processus tourne, avec ou sans la levée de la règle D11.
+- **Intentions perdues** (échues sans issue prouvée). L'écran « Incidents » les compte avec les refus non enregistrés.
+  Sans la table des issues d'entrée, leur comptage est dit indisponible. Aucune perte affichée veut dire « aucune perte
+  inscrite » : une intention échue pendant que le service est arrêté n'est inscrite qu'à son démarrage suivant.
+- **Positions perdues avec la session.** Le courtier simulé disparaît avec le programme. Une position sans fermeture
+  écrite d'une session qui a une fin est « perdue avec la session ». Sans fin écrite, elle n'est « ouverte » que si le
+  service de contrôle bat en ordre et que sa session est la dernière commencée ; sinon « état non confirmé ». Le nombre
+  donné est un minimum, daté du dernier relevé. Une commande sans issue, une exécution sans transaction ou un relevé qui
+  ne concorde pas sont dits : « Aucune position lue » n'apparaît alors pas, et la part des limites est inconnue.
+  La fin constatée après coup n'est pas un relevé : sa date n'est pas montrée comme celle du dernier relevé.
+- **Limite.** Après un arrêt brutal du service, « ouverte » reste affichée jusqu'à ce que son dernier battement soit
+  trop ancien.
 
 L'interface la lit quand `TRADERIA_UI_API_PORT` vaut `8766` (absente ou `8765` : l'API du propriétaire ; toute autre
 valeur empêche le démarrage) :

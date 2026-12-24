@@ -29,6 +29,7 @@ REQUIRED: Final = ("datetime", "open", "high", "low", "close")
 OPTIONAL: Final = frozenset({"volume", "tick_volume", "spread", "real_volume"})
 _FORMATS: Final = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M")
 _NEW_YORK: Final = ZoneInfo("America/New_York")
+_EASTERN_EUROPE: Final = ZoneInfo("Europe/Athens")
 
 
 class CsvFormatError(ValueError):
@@ -42,21 +43,28 @@ class TimeBasis:
     - ``UTC`` : horodatages déjà en UTC ;
     - ``SERVER_NY_OFFSET`` : heure d'un serveur MT5 calée sur New York plus ``offset_hours`` (convention courante :
       +7 h, la semaine s'ouvrant à 00:00 serveur), changements d'heure américains compris. C'est le cas des données de
-      ``research/sim_v2`` (vérifié sur les ouvertures hebdomadaires, ``params.yaml``).
+      ``research/sim_v2`` (vérifié sur les ouvertures hebdomadaires, ``params.yaml``) ;
+    - ``SERVER_EASTERN_EUROPE`` : heure d'un serveur MT5 à l'heure d'Europe de l'Est (``Europe/Athens``), changements
+      d'heure européens compris (règle H1 2.0.0).
     """
 
-    kind: Literal["UTC", "SERVER_NY_OFFSET"]
+    kind: Literal["UTC", "SERVER_NY_OFFSET", "SERVER_EASTERN_EUROPE"]
     offset_hours: int = 0
 
     def __post_init__(self) -> None:
-        if self.kind == "UTC" and self.offset_hours:
-            raise ValueError("aucun décalage pour une source en UTC")
+        if self.kind != "SERVER_NY_OFFSET" and self.offset_hours:
+            raise ValueError("aucun décalage pour cette convention horaire")
         if not -12 <= self.offset_hours <= 14:
             raise ValueError("décalage hors plage")
 
     def describe(self) -> str:
         if self.kind == "UTC":
             return "horodatages de la source en UTC, sans conversion"
+        if self.kind == "SERVER_EASTERN_EUROPE":
+            return (
+                "heure du serveur = heure d'Europe de l'Est (Europe/Athens, changements d'heure européens), convertie "
+                "en UTC ; heure ambiguë : première occurrence ; heure inexistante : ligne écartée"
+            )
         return (
             f"heure du serveur = heure de New York {self.offset_hours:+d} h (changements d'heure américains), "
             "convertie en UTC ; heure ambiguë : première occurrence ; heure inexistante : ligne écartée"
@@ -66,8 +74,9 @@ class TimeBasis:
         """Convertit ; ``None`` si l'heure n'existe pas dans la convention (saut de printemps)."""
         if self.kind == "UTC":
             return naive.replace(tzinfo=UTC)
-        local = (naive - timedelta(hours=self.offset_hours)).replace(tzinfo=_NEW_YORK)
-        roundtrip = local.astimezone(UTC).astimezone(_NEW_YORK).replace(tzinfo=None)
+        zone = _EASTERN_EUROPE if self.kind == "SERVER_EASTERN_EUROPE" else _NEW_YORK
+        local = (naive - timedelta(hours=self.offset_hours)).replace(tzinfo=zone)
+        roundtrip = local.astimezone(UTC).astimezone(zone).replace(tzinfo=None)
         if roundtrip != local.replace(tzinfo=None):
             return None
         return local.astimezone(UTC)

@@ -24,6 +24,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from traderia.control.compliance.assemble import ComplianceReadings, RestingReading, compliance_context
 from traderia.control.compliance.engine import ComplianceEngine
+from traderia.control.compliance.instruments import DeclaredInstruments
 from traderia.control.compliance.ports import BudgetAvailabilityPort
 from traderia.control.compliance.rules import RestingOpening
 from traderia.control.readings import account_refusal
@@ -89,7 +90,10 @@ class EntryJudge:
         budget: BudgetAvailabilityPort,
         clock: Clock,
         settings: JudgeSettings,
+        instruments: DeclaredInstruments,
     ) -> None:
+        """``instruments`` n'a pas de valeur par défaut : un câblage oublié échoue ici, jamais en silence.
+        ``DeclaredInstruments`` seulement : la comparaison par nom n'est pas acceptée."""
         self._accounts = accounts
         self._broker = broker
         self._control = control
@@ -99,6 +103,7 @@ class EntryJudge:
         self._register = register
         self._clock = clock
         self._settings = settings
+        self._instruments = instruments
         self._risk = RiskEngine()
         self._compliance = ComplianceEngine(budget=budget)
         self.log = JudgementLog()
@@ -212,6 +217,7 @@ class EntryJudge:
                 policy=self._settings.policy,
                 expected_others=others,
                 limits=limits,
+                instruments=self._instruments,
             ),
         )
         if self._register.lock_seen(ref, mandate_id) and not update.reading.state.entries_locked_by_loss_budget:

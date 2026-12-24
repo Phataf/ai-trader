@@ -169,8 +169,9 @@ Le DDL est soumis à la coordination avant d'être écrit.
 - Elles ne dépendent pas de l'agent, du laboratoire ni de la passerelle de modèles. Le verrou de fichier se pose sans
   PostgreSQL ; le gardien MQL5 (ADR 0027, jalon 1.8), encore à écrire et à éprouver en démo, fermera les positions sans
   Python ni PostgreSQL. Le verrou seul ne ferme rien.
-- Aucune indisponibilité de ce mécanisme (table absente, décision périmée, base coupée) ne bloque une sortie
-  d'urgence. Un test le vérifiera : décision absente et base coupée, la fermeture d'urgence part quand même.
+- Aucune décision absente ou périmée ne bloque une sortie d'urgence. Base coupée, Python n'envoie plus rien : seuls le
+  stop du courtier et le gardien protègent les positions. L'arrêt d'urgence se demande sans la base. Un test le
+  vérifiera : base coupée, le verrou se pose, et rien n'est envoyé par Python.
 
 ### 7. Ce que cette ADR ne change pas
 
