@@ -2,7 +2,7 @@
 
 Même règle que la session simulée (``simulation_settling``) : on relit, on écrit au journal, puis seulement on libère
 le registre ; les sorties d'abord. Rien n'est jamais renvoyé, et une absence de trace ne prouve jamais que rien n'est
-parti. Quatre choses changent sur XM :
+parti. Cinq choses changent sur XM :
 
 - **La période se demande à l'heure du serveur.** L'écart connu sert, avec une heure de marge : il a pu changer depuis
   l'envoi (heure d'été). Écart en doute, par exemple marché fermé : la période couvre tous les écarts possibles. Un
@@ -11,6 +11,9 @@ parti. Quatre choses changent sur XM :
   stop touché ailleurs entre-temps ajouterait un doute pour rien.
 - **La liste d'avant l'envoi** vient du journal, telle quelle. Absente, elle reste absente : une liste vide dirait que
   rien n'était ouvert.
+- **La position qu'une fermeture vise** vient de la commande signée et de la base (``tia.position_tickets``), jamais
+  d'une lecture d'aujourd'hui : la position a pu disparaître. L'émetteur écrit un ticket changé avec la signature ; un
+  ticket sans trace est donc aussi l'identifiant. Un stop touché sur une autre position ne fait plus douter.
 - **Une entrée qui reste sans réponse se relit de moins en moins souvent** (``proof_schedule``) : le quota d'historique
   n'a pas de réserve pour les sorties. De même si le journal et le courtier se contredisent. Une fermeture se relit à
   chaque passage, car elle retient la suivante.
@@ -35,6 +38,7 @@ from traderia.observability.logging import get_logger
 
 from .dispatch import TRANSITIONS, Command, settled_status
 from .outcome_reports import traced_for
+from .position_numbers import RecordedNumbers
 from .quota_patience import QuotaBusyError
 from .reconcile import (
     Outstanding,
@@ -64,12 +68,15 @@ class XmQueries:
         self,
         *,
         numbers_before: Callable[[Iterable[UUID]], Mapping[UUID, frozenset[int] | None]],
+        recorded: RecordedNumbers,
         server_offset: Callable[[], int | None],
         clock_skew: timedelta,
     ) -> None:
-        """``numbers_before`` : ``PgCommandJournal.numbers_before``. ``server_offset`` : secondes de l'heure du serveur
-        en avance sur l'UTC, ``None`` si elle est en doute."""
+        """``numbers_before`` : ``PgCommandJournal.numbers_before``. ``recorded`` : ``PgRecordedNumbers`` ; en
+        échec, l'erreur remonte et la fermeture se relit au passage suivant. ``server_offset`` : secondes de l'heure du
+        serveur en avance sur l'UTC, ``None`` si elle est en doute."""
         self._numbers_before = numbers_before
+        self._recorded = recorded
         self._server_offset = server_offset
         self._skew = clock_skew
 
@@ -79,14 +86,16 @@ class XmQueries:
                 return None
             volume, kind, stop = command.volume_lots, _MARKET[command.side], command.stop_loss
             before = self._numbers_before((command.command_id,)).get(command.command_id)
+            identifiers = None
         else:
             closed = {
                 ManagementAction.CLOSE: command.position_volume_lots,
                 ManagementAction.PARTIAL_CLOSE: command.close_volume_lots,
             }.get(command.action)
-            if closed is None:
+            if closed is None or command.position_ticket is None:
                 return None
             volume, kind, stop, before = closed, None, None, None
+            identifiers = self._identifiers(command.account_ref, command.position_ticket)
         start, end = self._window(command)
         return ReconcileQuery(
             comment=command.comment,
@@ -98,7 +107,13 @@ class XmQueries:
             order_type=kind,
             stop_loss=stop,
             tickets_before=before,
+            position_identifiers=identifiers,
         )
+
+    def _identifiers(self, account_ref: str, ticket: int) -> frozenset[int]:
+        """Le ticket signé en fait partie : sans trace d'un changement, il est l'identifiant."""
+        pairs = self._recorded(account_ref, frozenset({ticket}))
+        return frozenset({ticket} | {identifier for one, identifier in pairs if one == ticket})
 
     def _window(self, command: Command) -> tuple[int, int]:
         """À l'heure du serveur, en secondes : [début, fin)."""

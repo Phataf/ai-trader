@@ -7,6 +7,7 @@ from datetime import timedelta
 from uuid import UUID
 
 import pytest
+from sqlalchemy.exc import OperationalError
 from structlog.testing import capture_logs
 
 from tests.dispatch_support import cancelling, closing, entry, moving_stop, partial_closing, pending_entry
@@ -14,6 +15,7 @@ from tests.factories import NOW
 from tests.fake_broker_support import make_broker
 from tests.mt5_support import AuditTrail
 from traderia.control.proof_schedule import ProofSchedule
+from traderia.core.contracts import ManagementCommand
 from traderia.core.contracts.enums import CommandStatus
 from traderia.core.ports import BrokerDisconnectedError, FixedClock
 from traderia.mt5 import xm_settling
@@ -37,6 +39,8 @@ class Bench:
         self.commands = {command.command_id: command for command in commands}
         self.states: dict[UUID, CommandStatus | None] = dict.fromkeys(self.commands, status)
         self.lists: dict[UUID, frozenset[int] | None] = {}
+        self.pairs: set[tuple[int, int]] = set()  # (ticket, identifiant), tels que la base les garde
+        self.pairs_failure: Exception | None = None
         self.offset: int | None = 2 * HOUR
         self.book = OutstandingBook(AuditTrail())
         self.settled: list[UUID] = []
@@ -44,6 +48,7 @@ class Bench:
         self.unreadable: set[UUID] = set()
         self.queries = XmQueries(
             numbers_before=self.numbers_before,
+            recorded=self.recorded,
             server_offset=lambda: self.offset,
             clock_skew=SKEW,
         )
@@ -62,6 +67,12 @@ class Bench:
 
     def numbers_before(self, command_ids: Iterable[UUID]) -> Mapping[UUID, frozenset[int] | None]:
         return {one: self.lists[one] for one in command_ids if one in self.lists}
+
+    def recorded(self, account_ref: str, numbers: frozenset[int]) -> frozenset[tuple[int, int]]:
+        assert account_ref == "xm-demo-a"
+        if self.pairs_failure is not None:
+            raise self.pairs_failure
+        return frozenset(pair for pair in self.pairs if numbers & set(pair))
 
     def command(self, command_id: UUID) -> Command | None:
         if command_id in self.unreadable:
@@ -153,6 +164,38 @@ def test_no_list_is_never_an_empty_one() -> None:
     for command in (entry(), closing(), partial_closing()):
         query = Bench(command).queries(command)
         assert query is not None and query.tickets_before is None
+
+
+@pytest.mark.parametrize("make", [closing, partial_closing])
+def test_a_close_names_every_identifier_its_position_may_carry(make: Callable[[], ManagementCommand]) -> None:
+    command = make()
+    ticket = command.position_ticket
+    assert ticket is not None
+    bench = Bench(command)
+    query = bench.queries(command)
+    assert query is not None and query.position_identifiers == frozenset({ticket})  # aucun changement écrit
+    bench.pairs = {(ticket, 900), (901, ticket), (902, 900)}  # seul le premier est ce ticket
+    query = bench.queries(command)
+    assert query is not None and query.position_identifiers == frozenset({ticket, 900})
+
+
+def test_an_entry_names_no_position() -> None:
+    command = entry()
+    bench = Bench(command)
+    bench.pairs_failure = CommandJournalError("lecture")  # jamais demandée pour une entrée
+    query = bench.queries(command)
+    assert query is not None and query.position_identifiers is None
+
+
+def test_a_close_whose_position_cannot_be_read_is_not_asked(broker: Broker) -> None:
+    """Sans ces numéros, un stop touché ailleurs ferait douter pour toujours : la question attend le passage suivant."""
+    command = closing()
+    bench = Bench(command)
+    bench.pairs_failure = OperationalError("SELECT", {}, OSError("base coupée"))  # telle que la base la lève
+    read = bench.outcomes.run()
+    assert not read.settled and read.unread == {command.command_id} and broker.asked == []
+    bench.pairs_failure, broker.answer = None, PROOFS.FILLED
+    assert bench.outcomes.run().settled
 
 
 @pytest.mark.parametrize("make", [pending_entry, moving_stop, cancelling])
