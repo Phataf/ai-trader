@@ -786,4 +786,28 @@ COMMAND_JOURNAL_REFUSALS: Final[Mapping[str, str]] = {
     "EXPIRED": "TJ007",
     "NOT_YET_EXPIRED": "TJ008",
     "CLOCK_BEFORE_COMMAND": "TJ009",
+    "OPENING_NOT_AUDITED": "TJ010",
+    "INTENT_WITHOUT_OUTCOME": "TJ011",
+}
+# Preuve d'audit des intentions d'entrée : une issue par intention, écrite par le contrôle avec son événement
+# d'audit, par la fonction seule. Personne ne modifie ni n'efface une ligne.
+ENTRY_OUTCOMES_TABLE: Final = "entry_outcomes"
+ENTRY_OUTCOME_READERS: Final[tuple[str, ...]] = ("tia_control",)
+ENTRY_OUTCOME_FUNCTION: Final = "record_entry_outcome(uuid, text, uuid, text, bigint, text)"
+ENTRY_OUTCOME_AUDIT_STREAM: Final = "services.audit"
+ENTRY_OUTCOME_ACTIONS: Final[Mapping[str, str]] = {  # issue, et action de l'événement d'audit qui la prouve
+    "ISSUED": "order_command.issued",
+    "REFUSED": "order_command.refused",
+    "NOT_JUDGED": "entry_intent.not_judged",
+    "LOST": "entry_intent.lost",
+}
+# Refus de ``tia.record_entry_outcome`` : classe ``TO``, inconnue de PostgreSQL. Rien n'est écrit.
+ENTRY_OUTCOME_REFUSALS: Final[Mapping[str, str]] = {
+    "UNKNOWN_INTENT": "TO001",
+    "OUTCOME_FIXED": "TO002",
+    "COMMAND_EXISTS": "TO003",
+    "COMMAND_MISMATCH": "TO004",
+    "EVIDENCE_REFUSED": "TO005",
+    "NOT_YET_EXPIRED": "TO006",
+    "DECISIONS_MISSING": "TO007",
 }

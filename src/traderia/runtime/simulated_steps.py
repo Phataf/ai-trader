@@ -4,6 +4,7 @@ Adaptation seulement : aucun seuil, aucun refus propre à ce module. Un échec c
 autre erreur remonte, et la boucle arrête le compte.
 
 - **Reconstruire** : le carnet des sorties d'abord, puis la passerelle.
+- **Décider les sorties** : une heure d'ouverture refusée ou un écart du serveur inconnu ne retient aucune autre sortie.
 - **Envoyer** (``GuardedSend``) : un journal refusé ou une passerelle fermée pendant l'envoi se dit, sans arrêter le
   compte. La passerelle s'est déjà fermée ou retient les entrées ; sa reconstruction reprendra. Rien n'est renvoyé.
 - **Régler les issues inconnues**, puis rouvrir aux entrées si plus rien ne reste au journal.
@@ -26,10 +27,9 @@ from traderia.control_service.loop import DueExit, Intake, QuoteReading, due_clo
 from traderia.control_service.outcomes import Refreshed, RefreshResult
 from traderia.control_service.ports import BrokerFacts
 from traderia.control_service.session_closing import SessionExits
-from traderia.core.contracts import AccountSnapshot, DealRecord, ServerClockSample
+from traderia.core.contracts import AccountSnapshot, DealRecord
 from traderia.core.ports import Clock
 from traderia.core.provenance import EnvironmentKind
-from traderia.mt5 import translate
 from traderia.mt5.dispatch import Command
 from traderia.mt5.fake_broker import FakeBroker
 from traderia.mt5.gateway import AccountGateway, GatewayClosedError
@@ -41,10 +41,11 @@ from traderia.storage.db.command_journal import CommandJournalError
 from traderia.storage.db.records import RecordConflictError
 from traderia.storage.db.service_states import BeatStatus
 
-from .broker import _READ_ERRORS
+from .broker import _PROVIDER_ERRORS, _READ_ERRORS, ServerClockProvider
 from .entry_sending import SignedEntrySender
 from .exit_sending import SignedExitSender
 from .exits import ExitPositionsFeed
+from .held_positions import HeldPositions
 from .simulated_facts import SimulatedIntegrity
 from .simulated_snapshot import SimulatedSnapshots, SnapshotStore
 from .simulated_stores import Heartbeat, LeasedAccount
@@ -87,7 +88,7 @@ class StepParts:
     push_quotes: Callable[[], QuoteReading]
     broker: FakeBroker
     normalizer: TimestampNormalizer
-    server_clock: Callable[[], ServerClockSample]
+    server_clock: ServerClockProvider
     facts: FactsReader
     recovery: ExitRecovery
     feed: ExitPositionsFeed
@@ -108,6 +109,7 @@ class SimulatedSteps:
         self._parts = parts
         self._ref = parts.account_ref
         self._account: AccountSnapshot | None = None
+        self._held = HeldPositions(parts.normalizer, account_ref=parts.account_ref)
         self._kept: set[int] = set()  # transactions déjà écrites ; un compte de session ne sert qu'une fois
         self._snapshots = SimulatedSnapshots(
             environment=EnvironmentKind.SIMULATION,
@@ -146,11 +148,20 @@ class SimulatedSteps:
 
     def decide_exits(self) -> bool:
         try:
-            states = [translate.position_state(p, self._parts.normalizer) for p in self._parts.broker.positions()]
+            positions = self._parts.broker.positions()
         except _READ_ERRORS as error:
             self._tell("simulated_steps.positions_unread", error)
             return False
-        return self._parts.exits.decide(states, server_offset_seconds=self._parts.server_clock().offset_seconds)
+        return self._parts.exits.decide(self._held.of(positions), server_offset_seconds=self._server_offset())
+
+    def _server_offset(self) -> int | None:
+        """``None`` : écart inconnu. Les règles du mandat disent quoi en faire ; l'arrêt demandé ne le lit pas."""
+        try:
+            sample = self._parts.server_clock()
+        except _PROVIDER_ERRORS as error:
+            self._tell("simulated_steps.server_offset_unread", error)
+            return None
+        return None if sample is None else sample.offset_seconds
 
     def act_on_exit(self, due: DueExit) -> bool:
         return self._parts.exit_sender.act(due)
@@ -177,10 +188,13 @@ class SimulatedSteps:
         return found is not None and found.allows_new_risk
 
     def refresh_register(self) -> bool:
+        """Le registre, puis les traces dues des intentions : à chaque passage, même sans prix ni nouvelle intention.
+        Une trace en retard fait échouer cette étape sans toucher à ``register_current`` ; sa cause est au journal
+        (``runtime.entry_proof_not_written``, ``runtime.lost_intents_not_recorded``)."""
         self.register_current = isinstance(self._parts.refresher.refresh(self._ref), Refreshed)
         if not self.register_current:
             self.register_missed = True
-        return self.register_current
+        return self._parts.entry_sender.settle() and self.register_current
 
     def take_intent(self) -> Intake:
         return self._parts.entry_sender.take()
