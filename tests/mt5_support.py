@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import random
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -41,6 +41,26 @@ class FakeTime:
     def sleep(self, seconds: float) -> None:
         self.sleeps.append(seconds)
         self.now += seconds
+
+
+class FreshLease:
+    """Preuve de bail toujours fraîche, pour les tests unitaires seulement.
+
+    Depuis le risque A, un connecteur en trading refuse tout envoi sans preuve de bail de moins de 20 s. Les doubles de
+    ces tests n'ont pas de base : ils ne prennent ni ne battent de bail. Cette preuve rend l'instant courant de leur
+    horloge simulée, pour que leurs envois soient jugés sur ce qu'ils testent. L'échéance elle-même se teste dans
+    ``tests/unit/test_mt5_lease_send_window.py`` et ``tests/unit/test_storage_lease_proof.py``. Elle n'entre pas dans
+    la suite de démo, où le connecteur reste en lecture seule et n'atteint jamais ``order_send``."""
+
+    def __init__(self, monotonic: Callable[[], float]) -> None:
+        self._monotonic = monotonic
+
+    def proven_at(self) -> float | None:
+        return self._monotonic()
+
+
+def fresh_lease_for_tests(monotonic: Callable[[], float]) -> FreshLease:
+    return FreshLease(monotonic)
 
 
 def policy() -> RateLimitPolicy:
@@ -83,6 +103,7 @@ def make_adapter(
         limiter,
         trading_enabled=trading_enabled,
         monotonic=clock.monotonic,
+        lease=fresh_lease_for_tests(clock.monotonic),
     )
     return adapter, sim, clock
 
