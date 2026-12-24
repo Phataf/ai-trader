@@ -55,7 +55,7 @@ from traderia.control_service.exit_alerts import ExitAlerts, WaitCause
 from traderia.control_service.exit_recovery import ExitRecovery
 from traderia.control_service.loop import DueExit
 from traderia.core.contracts import ManagementCommand, SymbolSpec
-from traderia.core.contracts.enums import CommandStatus, ManagementAction
+from traderia.core.contracts.enums import CommandStatus, ManagementAction, ManagementReason
 from traderia.core.ports import BrokerOrder, BrokerPosition, Clock
 from traderia.core.signing import SignatureError
 from traderia.observability.logging import get_logger
@@ -145,7 +145,10 @@ class SignedExitSender:
         clock: Clock,
         alerts: ExitAlerts | None = None,
         price_ready: Callable[[str], bool] | None = None,
+        under_the_stop: Callable[[], ExitIssuing | None] | None = None,
     ) -> None:
+        """``under_the_stop`` : l'émetteur qui cite l'arrêt d'urgence (``ExitIssuer.citing``), relu à chaque fermeture ;
+        ``None`` : arrêt levé, ou copie pas encore confirmée. Absent, l'émetteur ordinaire refuse ce motif."""
         self._ref = account_ref
         self._recovery = recovery
         self._broker = broker
@@ -156,6 +159,7 @@ class SignedExitSender:
         self._clock = clock
         self._alerts = alerts
         self._price_ready = price_ready
+        self._under_the_stop = under_the_stop
 
     def act(self, due: DueExit) -> bool:
         """``False`` : rien n'a été signé alors qu'il le fallait peut-être ; la sortie reste due."""
@@ -220,9 +224,10 @@ class SignedExitSender:
 
     def _closed(self, book: ExitBook, duty: ExitDuty, held: BrokerPosition, targets: _Targets) -> _Try:
         """Demande, signe et envoie une fermeture entière de cette position ; ``False`` si rien n'a été signé."""
+        others = [r for r in book.reasons(self._ref, duty.position_ticket) if r is not ManagementReason.KILL_SWITCH]
         request = ExitRequest(
             account_ref=self._ref,
-            reason=duty.reason,
+            reason=next(iter(others), duty.reason),
             action=ManagementAction.CLOSE,
             position_ticket=held.ticket,
         )
@@ -269,8 +274,13 @@ class SignedExitSender:
     def _signed(self, request: ExitRequest, targets: _Targets, held: BrokerPosition) -> ManagementCommand | WaitCause:
         if not self._priced(held):
             return WaitCause.BROKER_DOWN
+        emergency = self._under_the_stop if request.reason is ManagementReason.KILL_SWITCH else None
+        issuer = self._issuer if emergency is None else emergency()  # relu après le prix, juste avant de signer
+        if issuer is None:
+            _log.critical("runtime.exit_waits_for_the_stop", account_ref=self._ref, position_ticket=held.ticket)
+            return WaitCause.OTHER
         try:
-            return self._issuer.issue(
+            return issuer.issue(
                 request,
                 positions=targets.positions,
                 orders=targets.orders,

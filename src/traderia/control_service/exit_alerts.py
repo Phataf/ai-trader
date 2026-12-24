@@ -31,7 +31,7 @@ Aucune décision ne dépend de ce module : il ne retient ni ne presse aucune sor
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -91,6 +91,16 @@ class ExitAlerts:
         self._watched_at: float | None = None
         self._decided_at: float | None = None
 
+    @property
+    def why_waiting(self) -> Mapping[DueSince, WaitCause]:
+        """Pourquoi chaque fermeture due au dernier ``look`` attend, d'après son dernier essai. ``BASE_DOWN`` : son
+        inscription au carnet n'est pas écrite. ``PREVIOUS_UNSETTLED`` : une fermeture est déjà partie."""
+        unwritten = self._unwritten()
+        return {
+            key: WaitCause.BASE_DOWN if key in unwritten else self._causes.get(key, WaitCause.OTHER)
+            for key in self._waiting
+        }
+
     def held_back(self, due: DueSince, cause: WaitCause) -> None:
         """Cet essai n'a rien envoyé, ou rien ne prouve que la fermeture est partie ; voici pourquoi."""
         self._causes[due] = cause
@@ -108,8 +118,7 @@ class ExitAlerts:
     def look(self, due: Iterable[DueSince] | None) -> None:
         """À chaque passage, après les sorties. ``None`` : carnet illisible."""
         now = self._monotonic()
-        unseen = frozenset((e.position_ticket, e.at) for e in self._unconfirmed() if isinstance(e, ExitOpened))
-        known = unseen.union(due or ())
+        known = self._unwritten().union(due or ())
         if due is not None:
             self._forget(known)
         for key in known:
@@ -129,6 +138,9 @@ class ExitAlerts:
                 book_read=due is not None,
                 exits_decided=self._decided_at is not None and now - self._decided_at < DECIDED_WITHIN_SECONDS,
             )
+
+    def _unwritten(self) -> frozenset[DueSince]:
+        return frozenset((e.position_ticket, e.at) for e in self._unconfirmed() if isinstance(e, ExitOpened))
 
     def _forget(self, due: frozenset[DueSince]) -> None:
         """Ne garde que ce qui est encore dû."""
