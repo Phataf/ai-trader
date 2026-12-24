@@ -36,7 +36,10 @@ from .gate2 import AMOUNTS_WITHHELD, SPREAD_NOTE, mentions_lines
 from .instruments import (
     DECLARED_COST_MENTION,
     DECLARED_XM_COST_FIELDS,
+    SWAP_FIELDS,
+    SWAP_MODE_0_REFERENCE,
     InstrumentParameters,
+    assumes_swap_unit,
     declared,
     declared_cost_issues,
 )
@@ -79,16 +82,28 @@ def with_declared_costs(
     parameters: InstrumentParameters, changes: Mapping[str, Decimal], *, version: str, source: str
 ) -> InstrumentParameters:
     """Les mêmes caractéristiques avec d'autres coûts, chacun étiqueté « déclaré, non mesuré : source ». Tous les coûts
-    du résultat sont contrôlés (``declared_cost_issues``) : ni nul, ni crédit, ni sans source."""
+    du résultat sont contrôlés (``declared_cost_issues``) : ni nul, ni crédit, ni sans source. Un débit de nuit n'est
+    jamais plus favorable que celui de départ : le plancher lu au terminal ne se contourne pas ici."""
     if unknown := sorted(set(changes) - set(DECLARABLE)):
         raise CostHypothesesError(f"une hypothèse ne change que des coûts, jamais {', '.join(unknown)}")
     if version == parameters.version:
         raise CostHypothesesError(f"version {version} déjà donnée à d'autres coûts")
-    costs = {name: declared(value, f"{DECLARED_COST_MENTION} : {source}") for name, value in changes.items()}
+    current = parameters.sourced()
+    costs = {
+        name: declared(
+            value,
+            f"{SWAP_MODE_0_REFERENCE} {source}"
+            if name in SWAP_FIELDS and assumes_swap_unit(current[name])
+            else f"{DECLARED_COST_MENTION} : {source}",
+        )
+        for name, value in changes.items()
+    }
     values = {**dict(parameters), **costs, "version": version}
     found = InstrumentParameters.model_validate(values)
     if issues := declared_cost_issues(found):
         raise InstrumentParametersError("hypothèse de coûts : " + " ; ".join(issues))
+    if softer := [name for name in SWAP_FIELDS if name in changes and changes[name] > current[name].value]:
+        raise CostHypothesesError(f"débit de nuit plus favorable que celui de départ : {', '.join(softer)}")
     return found
 
 
@@ -151,7 +166,7 @@ class CostHypothesesReport:
             first.origin_line,
             EXPLORATORY_TITLE,
             NO_PROFITABILITY_PROOF,
-            *mentions_lines(DECLARED_COSTS_MENTIONS),
+            *mentions_lines(first.mentions or DECLARED_COSTS_MENTIONS),
             COSTS_NOTE,
             f"{len(self.hypotheses)} hypothèses de coûts sur les mêmes données et la même stratégie, du "
             f"{first.start.isoformat()} au {first.end.isoformat()}, {first.trading_days} jours de trading.",
@@ -207,6 +222,7 @@ def _conditions(request: BacktestRequest) -> tuple[object, ...]:
     return (
         request.spec.model_dump(exclude=_OWN_FIELDS),
         parameters.model_dump(exclude={"version", "notes", *DECLARABLE}),
+        [assumes_swap_unit(parameters.sourced()[name]) for name in SWAP_FIELDS],
         execution_conditions(request),
     )
 
