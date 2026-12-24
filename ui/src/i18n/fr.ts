@@ -170,6 +170,9 @@ export const fr = {
     reduced: "réduit",
     pending: "en attente",
     skipped: "non atteint",
+    not_executed: "non exécuté",
+    uncertain: "issue incertaine",
+    unknown: "non établi",
   },
   overview: {
     title: "Vue d'ensemble",
@@ -966,6 +969,7 @@ export const fr = {
         execution: "Exécution",
       },
       notReached: "non atteint",
+      notEstablished: "non établi",
       status: {
         APPROVED: "validé",
         REDUCED: "réduit",
@@ -979,7 +983,8 @@ export const fr = {
         SENT: "envoyé",
         FILLED: "exécuté",
         PARTIALLY_FILLED: "exécuté en partie",
-        REJECTED: "refusé par le courtier",
+        // A rejection may happen before anything is sent: the label names no one until the API says who refused.
+        REJECTED: "refusé",
         CANCELLED: "annulé",
         EXPIRED: "expiré",
         UNKNOWN: "issue incertaine",

@@ -217,6 +217,17 @@ function LimitsTable({ data }: { data: RiskResponse }) {
   );
 }
 
+/**
+ * « Positions et trades ne sont pas lus » is only true when no source gives them: a value that is read, or a source
+ * that failed to answer, already shows in its own cell.
+ */
+function positionsAndTradesUnsourced(data: RiskResponse): boolean {
+  const counted = data.mandates
+    .flatMap((mandate) => mandate.limits)
+    .filter((usage) => usage.limit === "max_positions" || usage.limit === "max_trades_per_day");
+  return counted.length > 0 && counted.every((usage) => usage.used_availability === "NOT_DEPLOYED");
+}
+
 export function RiskHealth() {
   const { m } = useI18n();
   const query = useApiRisk();
@@ -334,7 +345,7 @@ export function RiskHealth() {
                     <p className={s.note}>{m.governance.limitsNotDemonstrated}</p>
                   </div>
                 )}
-                <p className={s.note}>{m.governance.usedNote}</p>
+                {positionsAndTradesUnsourced(data) ? <p className={s.note}>{m.governance.usedNote}</p> : null}
               </>
             )}
           </ApiPanel>

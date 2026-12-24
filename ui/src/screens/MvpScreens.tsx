@@ -148,10 +148,48 @@ function MockNote() {
 
 // --- Simulation -----------------------------------------------------------------------------------------------
 
+/** A recorded refusal by the Risk Engine, named: a state added later must not read as a refusal. */
+function refusedByRisk({ risk }: SimulationChainView): boolean {
+  return risk?.status === "REJECTED";
+}
+
+/** Only a recorded refusal upstream establishes that a later step was not reached; an absent row does not. */
+function stoppedByRefusal(c: SimulationChainView): boolean {
+  return refusedByRisk(c) || c.compliance?.status === "REJECTED";
+}
+
+/**
+ * What the latest written outcome establishes. Cancelled, expired and failed are states of a command that executed
+ * nothing; a filled volume or price next to one of them contradicts it, so nothing is claimed.
+ */
+function executionState(c: SimulationChainView): StationState {
+  const { command, execution } = c;
+  if (execution === null) return command === null && stoppedByRefusal(c) ? "skipped" : "unknown";
+  switch (execution.status) {
+    case null:
+      return "unknown";
+    case "FILLED":
+    case "PARTIALLY_FILLED":
+      return "passed";
+    case "REJECTED":
+      return "refused";
+    case "CANCELLED":
+    case "EXPIRED":
+    case "FAILED":
+      return execution.fill_price === null && execution.filled_volume_lots === null
+        ? "not_executed"
+        : "unknown";
+    case "UNKNOWN":
+      return "uncertain";
+    default:
+      return "pending";
+  }
+}
+
 function stationStates(c: SimulationChainView): DomainChain {
   const risk: StationState =
     c.risk === null
-      ? "skipped"
+      ? "unknown"
       : c.risk.status === "APPROVED"
         ? "passed"
         : c.risk.status === "REDUCED"
@@ -159,7 +197,9 @@ function stationStates(c: SimulationChainView): DomainChain {
           : "refused";
   const compliance: StationState =
     c.compliance === null
-      ? "skipped"
+      ? refusedByRisk(c)
+        ? "skipped"
+        : "unknown"
       : c.compliance.status === "ALLOWED"
         ? "passed"
         : c.compliance.status === "DELAYED"
@@ -167,17 +207,14 @@ function stationStates(c: SimulationChainView): DomainChain {
           : "refused";
   // An unread signature (null) is not « unsigned »: the command was issued.
   const command: StationState =
-    c.command === null ? "skipped" : c.command.signed === false ? "pending" : "passed";
-  const outcome = c.execution?.status ?? null;
-  const execution: StationState =
-    c.execution === null
-      ? "skipped"
-      : outcome === "FILLED" || outcome === "PARTIALLY_FILLED"
-        ? "passed"
-        : outcome === "REJECTED" || outcome === "FAILED" || outcome === "CANCELLED" || outcome === "EXPIRED"
-          ? "refused"
-          : "pending";
-  return { intent: "passed", risk, compliance, command, execution };
+    c.command === null
+      ? stoppedByRefusal(c)
+        ? "skipped"
+        : "unknown"
+      : c.command.signed === false
+        ? "pending"
+        : "passed";
+  return { intent: "passed", risk, compliance, command, execution: executionState(c) };
 }
 
 /** An outcome that is not settled stands out; a null state is unknown, never « not sent ». */
@@ -224,6 +261,8 @@ function ChainCard({ chain }: { chain: SimulationChainView }) {
     command === null &&
     (risk?.status === "APPROVED" || risk?.status === "REDUCED") &&
     compliance?.status === "ALLOWED";
+  // Without a refusal upstream, an absent step is « not established » rather than the default « not reached ».
+  const absent = stoppedByRefusal(chain) ? undefined : t.notEstablished;
   return (
     <article data-chain={intent.intent_id} aria-label={`${t.step.intent} ${intent.symbol}`}>
       <ControlChain chain={stationStates(chain)} compact />
@@ -276,6 +315,7 @@ function ChainCard({ chain }: { chain: SimulationChainView }) {
           name="compliance"
           title={t.step.compliance}
           reached={compliance !== null}
+          missing={refusedByRisk(chain) ? undefined : t.notEstablished}
           provenance={compliance ? <Provenance value={compliance.provenance} /> : null}
         >
           {compliance ? (
@@ -295,7 +335,7 @@ function ChainCard({ chain }: { chain: SimulationChainView }) {
           name="command"
           title={t.step.command}
           reached={command !== null}
-          missing={approvedWithoutCommand ? t.approvedNoCommand : undefined}
+          missing={approvedWithoutCommand ? t.approvedNoCommand : absent}
           provenance={command ? <Provenance value={command.provenance} /> : null}
         >
           {command ? (
@@ -314,7 +354,7 @@ function ChainCard({ chain }: { chain: SimulationChainView }) {
           name="execution"
           title={t.step.execution}
           reached={execution !== null}
-          missing={command ? t.noOutcome : undefined}
+          missing={command ? t.noOutcome : absent}
           provenance={
             execution ? <Provenance value={execution.provenance} executed={executedOnXm(execution)} /> : null
           }
