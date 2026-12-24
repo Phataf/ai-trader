@@ -159,6 +159,11 @@ powershell.exe -NoProfile -File .\ops\windows\histo-launch.ps1 -Accounts 'config
   exactement celui déclaré pour le compte. Le contrôle à blanc du vrai jeu demande un accord distinct du propriétaire.
 - Une période peut rester hors du laboratoire : `--before` (voir `cli-administration.md`). Le dossier ne change pas ;
   il contient toujours ces barres, et aucun autre importeur ne doit le lire.
+- **Coupure à employer pour le vrai jeu** : `--before 2026-06-24T00:00:00Z`, début de la période scellée, au contrôle à
+  blanc comme à l'import réel. Le contrôle à blanc doit montrer : « Barres tenues à l'écart : N. » avec N supérieur à
+  zéro, cette date de coupure exacte dans les notes, et une période qui finit au plus tard le 2026-06-24 à 00:00 UTC.
+  L'import réel redonne les mêmes nombres. Un seul écart arrête l'opération : ne pas importer, ou ne pas employer le
+  jeu, et le signaler.
 - La colonne `spread` des barres n'est pas une mesure de spread : aucune statistique de coût ne s'en déduit.
 - Un dossier sans manifeste (interruption, disque plein) reste en place et n'est jamais complété à la main.
 - On ne relance jamais HISTO-XM : une nouvelle lecture demande une nouvelle fiche et un nouvel accord.
