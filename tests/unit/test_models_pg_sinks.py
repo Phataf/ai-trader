@@ -16,8 +16,10 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from structlog.testing import capture_logs
 
 from tests.unit.test_models_gateway import KEY_NAME, KEY_VALUE, Harness, entry, request
+from traderia.core.contracts.models import ModelRequest
 from traderia.core.ids import uuid7
 from traderia.models_gateway.pg_sinks import PostgresCallSink, PostgresCostSink, SinkConflictError
 
@@ -70,6 +72,14 @@ def run_one_call(database: Database, **over: Any) -> None:
         cost_sink=PostgresCostSink(database),  # type: ignore[arg-type]
     )
     assert harness.gateway.complete(request(**over)).status == "OK"
+
+
+def refused_by_a_conflict(harness: Harness, asked: ModelRequest) -> bool:
+    """La passerelle rend un statut fermé et journalise le seul type du conflit."""
+    with capture_logs() as logs:
+        response = harness.gateway.complete(asked)
+    kinds = [e["error_type"] for e in logs if e["event"] == "model_journal_unwritten"]
+    return response.status == "PROVIDER_ERROR" and set(kinds) == {SinkConflictError.__name__}
 
 
 def listed(sql: str) -> list[str]:
@@ -129,13 +139,11 @@ def test_the_same_call_written_again_changes_nothing() -> None:
     other = Database(rowcount=0, stored="0" * 64)
     harness_other = Harness()
     harness_other.gateway = harness_other.build(call_sink=PostgresCallSink(other))  # type: ignore[arg-type]
-    with pytest.raises(SinkConflictError):
-        harness_other.gateway.complete(request(request_id=uuid4()))
+    assert refused_by_a_conflict(harness_other, request(request_id=uuid4()))
 
 
 def test_a_cost_already_present_is_reported() -> None:
     database = Database(rowcount=0)
     harness = Harness()
     harness.gateway = harness.build(cost_sink=PostgresCostSink(database))  # type: ignore[arg-type]
-    with pytest.raises(SinkConflictError):
-        harness.gateway.complete(request())
+    assert refused_by_a_conflict(harness, request())
