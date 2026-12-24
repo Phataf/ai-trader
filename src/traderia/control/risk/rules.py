@@ -284,6 +284,8 @@ def _journal_status(
         return _no(RULE_STATUS, "statut vérifié d'une autre stratégie ou version")
     if status.degraded:
         return _no(RULE_STATUS, "intégrité du journal des statuts dégradée : entrées bloquées (ADR 0036)")
+    if status.entry_block:
+        return _no(RULE_STATUS, "preuve d'admission retirée : entrées bloquées (ADR 0036)")
     if status.status not in ENTRY_STATUSES:
         shown = "aucun" if status.status is None else status.status.value
         return _no(RULE_STATUS, f"statut vérifié {shown} : aucune entrée")
