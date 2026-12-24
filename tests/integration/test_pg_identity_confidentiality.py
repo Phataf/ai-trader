@@ -373,6 +373,9 @@ CLOSED_LIST: dict[str, tuple[str, ...]] = {
     "tia.move_command(uuid, uuid, text, text, text, timestamptz, bigint, bigint[], uuid, bigint)": ("tia_exec",),
     # 0020 : issue d'une intention d'entrée, avec sa preuve d'audit (roles.ENTRY_OUTCOME_FUNCTION)
     "tia.record_entry_outcome(uuid, text, uuid, text, bigint, text)": ("tia_control",),
+    # ADR 0048, amendement 1 : levée d'un déplacement de stop sans issue (roles.STOP_MOVE_RELEASE_FUNCTION)
+    "tia.release_stop_move(uuid, bigint, uuid, timestamptz, timestamptz, uuid, timestamptz, timestamptz, bigint, "
+    "uuid, bigint)": ("tia_exec",),
 }
 APPLICATION_ROLES = (*r.ALL_SERVICE_ROLES, r.SPEND_WRITER, "public")
 WATCHED_ROLES = {*r.ALL_SERVICE_ROLES, r.SPEND_WRITER}
