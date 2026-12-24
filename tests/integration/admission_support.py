@@ -4,12 +4,21 @@ Données fictives : une seule expérience, confirmatoire, dont l'exécution conc
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from tests.contract.test_lab_contracts import TEST, merged
+from tests.contract.test_lab_contracts import SPLIT, TEST, merged
 from tests.unit.test_lab_admission import GATE2, SCENARIOS
 from tests.unit.test_lab_gate2_record import REGION
 from traderia.core.contracts.lab import ExperimentSpec
+
+# segment scellé de 27 semaines, soit 135 jours du lundi au vendredi : le registre en exige 120
+SEALED_LONG_ENOUGH = merged(
+    SPLIT,
+    train_end=datetime(2026, 1, 5, tzinfo=UTC),
+    validation_end=datetime(2026, 3, 2, tzinfo=UTC),
+    end=datetime(2026, 9, 7, tzinfo=UTC),
+)
 
 if TYPE_CHECKING:
     from tests.integration.test_lab_registry_rules import Lab
@@ -17,7 +26,10 @@ if TYPE_CHECKING:
 
 def sound_experiment(world: Lab, *, strategy_version: str = "1.1.0") -> ExperimentSpec:
     spec = world.experiment(
-        purpose="CONFIRMATORY", primary_test=merged(TEST, correction="HOLM"), strategy_version=strategy_version
+        purpose="CONFIRMATORY",
+        primary_test=merged(TEST, correction="HOLM"),
+        strategy_version=strategy_version,
+        split=SEALED_LONG_ENOUGH,
     )
     run = world.run(spec)
     ((start, end),) = REGION

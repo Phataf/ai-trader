@@ -27,6 +27,12 @@ Un refus annule la transaction : rien n'est écrit. `SUSPENDED`, `RETIRED`, `DRA
 pas, jamais `NULL`. Aujourd'hui, `PgLabRegistry.verified_status` fait ce calcul en Python et remplit
 `VerifiedStatus.entry_block` ; le Risk Engine refuse alors toute nouvelle entrée, jamais une sortie.
 
+`tia.read_status_journal(strategy, version)` sert le service de contrôle, qui ne lit aucune table de `lab`. Elle rend
+une ligne par changement de statut : la ligne du journal, l'empreinte de la spécification, l'horizon enregistré et le
+blocage. Une seule requête `STABLE`, donc une seule image de la base. Une version inconnue ne rend aucune ligne ; une
+erreur dans le calcul du blocage fait échouer tout l'appel. La base ne vérifie aucune signature : c'est au lecteur de
+le faire.
+
 ## 4. Points d'attention
 
 - **`NULL` vaut refus** : une clé absente donne `NULL`. Toute condition finit par `IS TRUE` ou `IS NOT TRUE`.
@@ -34,13 +40,15 @@ pas, jamais `NULL`. Aujourd'hui, `PgLabRegistry.verified_status` fait ce calcul 
 - **Arrondi** : `lab.half_even` arrondit à huit décimales, demi vers le pair, comme le journal des trades. Le
   `round(numeric)` de PostgreSQL éloigne la demie de zéro.
 - **Fuseau** : les jours de la région et ses bornes en texte se calculent en UTC, quel que soit le fuseau de la session.
-- **Droits** : fonctions `SECURITY INVOKER`, `EXECUTE` retiré à `PUBLIC` et accordé à `tia_ops` seul.
+- **Droits** : les fonctions de `lab` sont `SECURITY INVOKER`, `EXECUTE` retiré à `PUBLIC` et accordé à `tia_ops` seul.
+  `tia.read_status_journal` est `SECURITY DEFINER`, exécutable par `tia_control` seul, qui ne reçoit aucun droit sur
+  `lab`.
+- **Durée** : une limite posée dans une fonction ne borne pas l'appel en cours. Le lecteur la pose avant l'appel.
 - **Montée** : refusée si une admission déjà enregistrée viole une règle (« reprise distincte requise »).
 
 ## 5. Ce qui manque
 
-- **Le service de contrôle ne peut pas encore lire un statut** : `tia_control` n'a aucun droit sur le schéma `lab`, déjà
-  avant cette migration. Il lui faut une fonction bornée. Sans elle, le statut est illisible et l'entrée refusée.
+- **Le service de contrôle ne lit pas encore ce statut** : la fonction existe, son adaptateur reste à écrire.
 - Un ordre d'entrée déjà en attente chez le courtier n'est pas annulé quand une preuve tombe.
 - La commande qui montre au propriétaire les résultats invalidés avant sa signature reste à écrire ; le refus donne
   déjà le nombre exact.

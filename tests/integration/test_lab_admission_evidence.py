@@ -22,6 +22,7 @@ from sqlalchemy.exc import DBAPIError
 
 from tests.contract.test_lab_contracts import (
     REPRO,
+    SPLIT,
     TEST,
     dataset,
     merged,
@@ -30,6 +31,7 @@ from tests.contract.test_lab_contracts import (
     spec_data,
     strategy_data,
 )
+from tests.integration.admission_support import SEALED_LONG_ENOUGH
 from tests.integration.test_lab_registry_rules import Lab, engine_metrics, equivalence, raw, ref_of
 from tests.pg_support import PgTestDatabase
 from tests.unit.test_lab_admission import GATE2, JUSTIFIED, SCENARIOS
@@ -38,6 +40,7 @@ from traderia.core.contracts import SignedEnvelope, StrategyStatusDecision, Vali
 from traderia.core.contracts.lab import ExperimentResult, ExperimentSpec, StrategySpec, StrategyStatusChange
 from traderia.core.provenance import EnvironmentKind
 from traderia.core.signing import seal
+from traderia.core.status_journal import JournalRow, verify_status_journal
 from traderia.lab.registry import DataExposure, OwnerDecisionRefusedError, PgLabRegistry, unsigned_sha256
 from traderia.lab.registry.gate2_record import rounded_money
 from traderia.lab.registry.store import insert_row
@@ -77,7 +80,10 @@ class Base:
 
     def experiment(self, purpose: str = "EXPLORATORY", **over: Any) -> UUID:
         correction = "HOLM" if purpose == "CONFIRMATORY" else "BENJAMINI_HOCHBERG"
-        spec = self.lab.experiment(purpose=purpose, primary_test=merged(TEST, correction=correction), **over)
+        split = SEALED_LONG_ENOUGH if purpose == "CONFIRMATORY" else SPLIT
+        spec = self.lab.experiment(
+            purpose=purpose, primary_test=merged(TEST, correction=correction), split=split, **over
+        )
         self.specs[spec.experiment_id] = spec
         return spec.experiment_id
 
@@ -350,7 +356,8 @@ def test_a_decision_without_a_sound_base_counts_only_to_refuse(base: Base) -> No
 def test_a_decision_falls_with_the_run_it_judges(base: Base) -> None:
     extra = base.experiment()
     run = base.result(extra, JUSTIFIED)
-    base.decide(run.result_id, extra)
+    first = base.decide(run.result_id, extra)
+    base.decide(first.result_id, extra)  # une décision qui en juge une autre ne la remplace pas
     base.invalidate(run)
     refused = base.both(S.DEMO_ADMITTED, base.explored, base.confirmed, extra)
     assert refused is not None and "aucun résultat" in refused
@@ -547,7 +554,7 @@ def test_suspending_and_retiring_stay_possible_with_refused_proofs(base: Base) -
     assert base.both(S.RETIRED) is None
 
 
-# --- course, droits, montée -----------------------------------------------------------------------------------------
+# --- course et droits -----------------------------------------------------------------------------------------------
 
 
 def test_an_invalidation_in_flight_is_waited_for_and_seen(base: Base) -> None:
@@ -587,6 +594,69 @@ def test_only_the_owner_connection_may_call_the_judgement(base: Base) -> None:
     for name, definer, config, public, ops, lab in rows:
         assert (definer, public, ops, lab) == (False, False, True, False), name
         assert config == ["search_path=pg_catalog, lab, pg_temp"], name
+
+
+# --- lecture du service de contrôle ---------------------------------------------------------------------------------
+
+READ = "SELECT * FROM tia.read_status_journal(:s, :v)"
+
+
+def journal_rows(engine: Engine, strategy: StrategySpec) -> list[Any]:
+    with engine.connect() as connection:
+        found = connection.execute(text(READ), {"s": strategy.strategy_id, "v": strategy.version})
+        return list(found.all())
+
+
+def test_the_control_service_reads_the_journal_and_its_block_in_one_call(base: Base) -> None:
+    base.admit()
+    control = base.db.as_role("tia_control")
+    rows = journal_rows(control, base.strategy)
+    assert [row.seq for row in rows] == [0, 1, 2]
+    assert {row.spec_sha256 for row in rows} == {unsigned_sha256(base.strategy)}
+    assert {row.registered_horizon for row in rows} == {base.strategy.horizon.value}
+    assert [row.entry_block for row in rows] == ["", "", ""]
+    journal = [
+        JournalRow(
+            change_id=row.change_id,
+            seq=row.seq,
+            previous_change_id=row.previous_change_id,
+            payload=row.payload,
+            owner_decision_id=row.owner_decision_id,
+            owner_envelope=row.owner_envelope,
+            owner_envelope_sha256=row.owner_envelope_sha256,
+        )
+        for row in rows
+    ]
+    status = verify_status_journal(base.strategy.strategy_id, base.strategy.version, journal, rows[0].spec_sha256, KEYS)
+    assert status.status is S.DEMO_ADMITTED and not status.degraded
+
+    base.invalidate(base.execution)  # la preuve tombe : le blocage paraît sans nouvelle ligne au journal
+    after = journal_rows(control, base.strategy)
+    assert [row.change_id for row in after] == [row.change_id for row in rows]
+    assert [bool(row.entry_block) for row in after] == [False, False, True]
+
+    unknown = base.strategy.model_copy(update={"version": "9.9.9"})
+    assert journal_rows(control, unknown) == []
+
+
+def test_only_the_control_service_reads_it_and_gains_nothing_else(base: Base) -> None:
+    with base.ops.connect() as connection:
+        definer, volatility, config = connection.execute(
+            text("SELECT p.prosecdef, p.provolatile::text, p.proconfig FROM pg_proc AS p"
+                 " WHERE p.oid = 'tia.read_status_journal(text, text)'::regprocedure")
+        ).one()  # fmt: skip
+        usage = connection.execute(text("SELECT has_schema_privilege('tia_control', 'lab', 'USAGE')")).scalar_one()
+    assert (definer, volatility, config) == (True, "s", ["search_path=pg_catalog, tia, pg_temp"])
+    assert usage is False
+    for role in ("tia_exec", "tia_ui", "tia_agent", "tia_strategy", "tia_lab", "tia_ops"):
+        with pytest.raises(DBAPIError, match="permission denied"):
+            journal_rows(base.db.as_role(role), base.strategy)
+    for query in ("SELECT 1 FROM lab.results", "SELECT 1 FROM lab.strategy_status_changes"):
+        with pytest.raises(DBAPIError, match="permission denied"), base.db.as_role("tia_control").connect() as c:
+            c.execute(text(query))
+
+
+# --- montée ---------------------------------------------------------------------------------------------------------
 
 
 def test_the_migration_refuses_a_base_that_already_holds_a_refused_admission(pg_db: PgTestDatabase) -> None:

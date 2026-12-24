@@ -22,8 +22,10 @@ satisfaisaient la porte 2 au moment de l'admission.
 Arrondi : ``round(numeric)`` de PostgreSQL éloigne la demie de zéro. ``lab.half_even`` reproduit celui du journal, demi
 vers le pair ; il ne sert qu'à comparer au scénario du résultat.
 
-Toutes les fonctions sont ``SECURITY INVOKER``, ``search_path`` figé, ``EXECUTE`` retiré à ``PUBLIC`` et accordé à
-``tia_ops``, seul rôle qui écrit une décision du propriétaire. Aucune table, aucune colonne, aucun rôle.
+Les fonctions de ``lab`` sont ``SECURITY INVOKER``, ``search_path`` figé, ``EXECUTE`` retiré à ``PUBLIC`` et accordé à
+``tia_ops``, seul rôle qui écrit une décision du propriétaire. ``tia.read_status_journal`` est ``SECURITY DEFINER``,
+exécutable par ``tia_control`` seul : elle lui rend le journal d'une version et son blocage, sans aucun droit sur
+``lab``. Aucune table, aucune colonne, aucun rôle.
 
 Montée refusée si une admission déjà enregistrée viole une règle : « reprise distincte requise ».
 
@@ -482,6 +484,21 @@ FUNCTIONS: dict[str, str] = {
     "lab.check_admission_evidence()": CHECK_EVIDENCE,
 }
 
+# Lecture bornée du service de contrôle : une requête, donc une seule image de la base pour les lignes, l'empreinte de
+# la spécification et le blocage. Dans ``tia`` : ``tia_control`` n'a ainsi aucun droit sur le schéma ``lab``.
+READ_JOURNAL_SIGNATURE = "tia.read_status_journal(text, text)"
+READ_JOURNAL = """CREATE FUNCTION tia.read_status_journal(p_strategy text, p_version text)
+    RETURNS TABLE (change_id uuid, seq integer, previous_change_id uuid, payload text, owner_decision_id uuid,
+                   owner_envelope text, owner_envelope_sha256 text, spec_sha256 text, registered_horizon text,
+                   entry_block text)
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, tia, pg_temp AS $$
+    SELECT c.change_id, c.seq, c.previous_change_id, c.payload, c.owner_decision_id, c.owner_envelope,
+           c.owner_envelope_sha256::text, s.payload_sha256::text, s.horizon, lab.entry_block(c.change_id)
+    FROM lab.strategy_status_changes AS c
+    JOIN lab.strategies AS s ON s.strategy_id = c.strategy_id AND s.version = c.version
+    WHERE c.strategy_id = p_strategy AND c.version = p_version
+    ORDER BY c.seq $$"""
+
 TRIGGER = (
     "CREATE CONSTRAINT TRIGGER y_admission_evidence AFTER INSERT ON lab.strategy_status_changes "
     "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW "
@@ -505,6 +522,9 @@ def upgrade() -> None:
         op.execute(statement)
         op.execute(f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC")
         op.execute(f"GRANT EXECUTE ON FUNCTION {signature} TO {', '.join(CALLERS)}")
+    op.execute(READ_JOURNAL)
+    op.execute(f"REVOKE ALL ON FUNCTION {READ_JOURNAL_SIGNATURE} FROM PUBLIC")
+    op.execute(f"GRANT EXECUTE ON FUNCTION {READ_JOURNAL_SIGNATURE} TO tia_control")
     op.execute(REFUSE_BAD_ADMISSIONS)
     op.execute(TRIGGER)
     op.execute("RESET ROLE")
@@ -513,6 +533,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute(f"SET LOCAL ROLE {r.OWNER_ROLE}")
     op.execute("DROP TRIGGER y_admission_evidence ON lab.strategy_status_changes")
+    op.execute(f"DROP FUNCTION {READ_JOURNAL_SIGNATURE}")
     for signature in reversed(FUNCTIONS):
         op.execute(f"DROP FUNCTION {signature}")
     op.execute("RESET ROLE")
