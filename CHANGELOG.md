@@ -1,5 +1,16 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-24, preuve d'audit des entrées
+
+- Contrôle : une ouverture ne part que si son événement d'audit et son issue sont écrits. Une intention refusée, non
+  jugée ou perdue garde aussi une trace. Tant qu'une issue manque, les entrées du compte attendent, même après un
+  redémarrage. Les fermetures n'attendent jamais cette preuve.
+- Base : la migration `0020` crée `tia.entry_outcomes` et `tia.record_entry_outcome`, et ajoute deux conditions à
+  `tia.move_command`. Elle ne s'applique qu'aux bases jetables de la CI. Le service exige une base à la révision du
+  code : une session lancée depuis cette version demande donc une base en `0020`.
+- Limites : une coupure totale de moins de 2 secondes peut ne pas arrêter le service. Après 30 secondes de coupure
+  partielle, la première fermeture peut attendre jusqu'à 42 secondes.
+
 ## [Non publié] — 2026-12-22, rapport exploratoire sur barres XM
 
 - Laboratoire : le rapport exploratoire en fichier accepte les barres `XM_DEMO` de la voie à coûts déclarés (format

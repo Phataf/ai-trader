@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from typing import Any
+from unittest.mock import create_autospec
 
 import pytest
 from sqlalchemy.exc import OperationalError
@@ -21,6 +22,7 @@ from tests.unit.test_control_commands import compliance
 from tests.unit.test_control_service_loop import CLOSE
 from tests.unit.test_control_service_loop import Bench as LoopBench
 from traderia.control.commands import CommandRefusedError
+from traderia.control.entry_proofs import EntryProofs, OwedProof
 from traderia.control.issuance import CommandReplayError, OpeningNotAuditedError
 from traderia.control_service.loop import Intake, PassHealth, Step
 from traderia.control_service.outcomes import Judged, Judgement, NotJudged, NotJudgedCode
@@ -89,6 +91,9 @@ class World:
         self.issue_error: Exception | None = None
         self.send_error: Exception | None = None
         self.kept: list[tuple[RiskDecision, ComplianceDecision]] = []
+        proofs = create_autospec(EntryProofs, instance=True)  # toujours écrites : pannes dans test_runtime_entry_proofs
+        proofs.settled.return_value, proofs.overdue.return_value = False, ()
+        proofs.refusal.return_value = proofs.not_judged.return_value = create_autospec(OwedProof, instance=True)
         self.sender = SignedEntrySender(
             account_ref=A,
             queue=self.queue,
@@ -97,6 +102,8 @@ class World:
             issuer=self,
             send=self.send,
             clock=FixedClock(NOW),
+            proofs=proofs,
+            sweep_period=timedelta(seconds=5),
         )
 
     def judge(self, wanted: TradeIntent) -> Judgement:
