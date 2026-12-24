@@ -320,6 +320,19 @@
     "blocks_availability": {
       "$ref": "#/$defs/Availability"
     },
+    "lost_intents": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Lost Intents"
+    },
     "meta": {
       "$ref": "#/$defs/ResponseMeta"
     },
@@ -354,6 +367,7 @@
     "refusals_availability",
     "refusals",
     "unrecorded_refusals",
+    "lost_intents",
     "audit_availability",
     "audit"
   ],

@@ -1,6 +1,7 @@
 # Explorer avec des coûts provisoires : conception
 
-Version 1, 2026-12-22. **Texte à approuver, aucun code écrit.** Code lu : `main` 336afa2.
+Version 1, 2026-12-22. **Remplacée le même jour** par la décision du propriétaire d'explorer des barres `XM_DEMO` à coûts
+déclarés : la règle en vigueur est dans `backtest.md`, § 6. Ce texte reste comme trace de la première étude.
 
 ## 1. En bref
 
