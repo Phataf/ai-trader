@@ -9,6 +9,8 @@ par typage structurel (``storage`` n'importe pas ``mt5``), et lecture des états
 - **Issue d'une entrée** (``move_entry``) : le compte rendu qui porte le numéro d'ordre s'écrit dans la même
   transaction, après le passage : les deux, ou aucun. Un numéro déjà rattaché à une autre entrée du compte ne s'écrit
   pas, ni un second numéro pour la même entrée ; l'issue s'écrit seule, et l'appelant l'apprend.
+- **Numéro retrouvé après coup** (``attach_number``) : pour une entrée dont l'issue est déjà écrite, sous le bail,
+  selon la même règle. L'issue ne change pas.
 - **Refus** (``CommandMoveRefusedError``) : certain, rien n'est écrit, jamais retenté.
 - **``SENDING`` peut-être écrit, jamais envoyé** : une coupure plus longue que le battement du bail fait refuser le
   rappel, même si le premier appel a tenu. Le journal critique ``command_journal.sending_written_not_sent`` le dit. Au
@@ -41,7 +43,7 @@ from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import DBAPIError, OperationalError, SQLAlchemyError
 
 from traderia.config.loading import ConfigError, read_yaml
-from traderia.core.contracts import ExecutionReport
+from traderia.core.contracts import ExecutionReport, OrderCommand
 from traderia.core.contracts.enums import ClockCheck, CommandStatus
 from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
@@ -49,7 +51,7 @@ from traderia.observability.logging import get_logger
 
 from . import roles as r
 from .budget import ConnectorLease, LeaseError
-from .records import ContractStore, RecordError
+from .records import ContractStore, RecordError, _load
 
 _log = get_logger(__name__)
 
@@ -206,12 +208,27 @@ _NUMBER_REFUSED: Final = text(
     "SELECT EXISTS (SELECT 1 FROM tia.execution_reports WHERE account_ref = :account_ref "
     "AND (order_ticket = :order_ticket) <> (command_id = :command_id)) AS refused"
 )
+_WITHOUT_NUMBER: Final = text(
+    "SELECT o.payload, o.payload_sha256 FROM tia.order_commands AS o WHERE o.command_id = ANY(:command_ids) "
+    "AND NOT EXISTS (SELECT 1 FROM tia.execution_reports AS r "
+    "WHERE r.command_id = o.command_id AND r.order_ticket IS NOT NULL) ORDER BY o.created_at, o.command_id"
+)
+_HOLD_LEASE: Final = text("SELECT tia.heartbeat_connector_lease(:terminal, :process, :generation)")
+_EXECUTED: Final = frozenset({CommandStatus.SENT, CommandStatus.FILLED, CommandStatus.PARTIALLY_FILLED})
 _LAST_STOP_MOVE: Final = text(
     "SELECT max(t.noted_at) FROM tia.command_transitions AS t "
     "JOIN tia.management_commands AS m ON m.command_id = t.command_id "
     "WHERE t.account_ref = :account_ref AND t.after_status = 'SENDING' AND m.action = 'MOVE_STOP' "
     "AND (m.payload::jsonb ->> 'position_ticket')::bigint = :ticket AND t.command_id <> :excluding"
 )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ExecutedEntry:
+    """Une entrée que le journal dit partie ou exécutée."""
+
+    command: OrderCommand
+    status: CommandStatus
 
 
 @dataclass(frozen=True, slots=True)
@@ -368,6 +385,43 @@ class PgCommandJournal:
             raise ValueError("compte rendu d'une autre commande ou d'un autre compte")
         return self._move(command_id, before, after, reason, noted_at=self._clock.now(), report=report)
 
+    # --- port ``NumberStore`` ---
+
+    def executed_without_number(self) -> tuple[ExecutedEntry, ...]:
+        """Entrées du compte parties ou exécutées, dont aucun numéro d'ordre n'est écrit. Une suite abîmée n'y est pas :
+        elle retient déjà les entrées par ailleurs (``unsettled``)."""
+        states = self._states._own(_BY_ACCOUNT, {"account_ref": self._lease.account_ref}).states
+        executed = {s.command_id: s.status for s in states if s.is_entry and s.status in _EXECUTED}
+        if not executed:
+            return ()
+        try:
+            with self._lease.engine.begin() as connection:
+                self._limits.apply(connection)
+                rows = connection.execute(_WITHOUT_NUMBER, {"command_ids": list(executed)}).all()
+            commands = [_load(OrderCommand, row.payload, row.payload_sha256, "order_commands") for row in rows]
+        except (SQLAlchemyError, RecordError) as error:
+            raise CommandJournalError("lecture des entrées sans numéro d'ordre impossible") from error
+        return tuple(ExecutedEntry(command=one, status=executed[one.command_id]) for one in commands)
+
+    def attach_number(self, report: ExecutionReport) -> bool:
+        """Écrit un numéro retrouvé. Le battement garde la ligne du bail jusqu'à la fin de la transaction : un programme
+        remplacé n'écrit rien. Il ne rafraîchit pas la preuve locale, et son refus n'exclut personne : après une attente
+        trop longue, la base rend le même code."""
+        if report.account_ref != self._lease.account_ref:
+            raise ValueError("compte rendu d'un autre compte")
+        try:
+            holder = {
+                "terminal": self._lease.terminal_ref,
+                "process": self._lease.process_id,
+                "generation": self._lease.token(),
+            }
+            with self._lease.engine.begin() as connection:
+                self._limits.apply(connection)
+                connection.execute(_HOLD_LEASE, holder)
+                return self._attach(connection, report)
+        except (LeaseError, SQLAlchemyError, RecordError) as error:
+            raise CommandJournalError("écriture d'un numéro d'ordre retrouvé impossible") from error
+
     # --- balayage ---
 
     def unsettled(self, account_ref: str) -> Mapping[UUID, CommandStatus | None]:
@@ -501,7 +555,7 @@ class PgCommandJournal:
         return recorded_at, attached
 
     def _attach(self, connection: Connection, report: ExecutionReport) -> bool:
-        """Le bail est tenu et la fonction vient de le vérifier : personne d'autre n'écrit de numéro pour ce compte."""
+        """Le bail est tenu et la base vient de le vérifier : personne d'autre n'écrit de numéro pour ce compte."""
         found = connection.execute(
             _NUMBER_REFUSED,
             {
@@ -589,6 +643,7 @@ __all__ = [
     "CommandJournalSettings",
     "CommandMoveRefusedError",
     "CommandState",
+    "ExecutedEntry",
     "MoveRefusal",
     "PgCommandJournal",
     "PgCommandStates",

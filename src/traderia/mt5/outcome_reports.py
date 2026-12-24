@@ -11,6 +11,8 @@ l'issue : les deux, ou aucun.
   devient ``UNKNOWN`` et la réconciliation refait le compte rendu ; s'il est encore mal formé, l'issue s'écrit seule.
 - **Une entrée a un seul numéro, et un numéro une seule entrée** : ce qui contredit la base ne s'écrit pas, l'issue
   s'écrit seule, avec un journal critique. La position reste alors inconnue : le bon côté.
+- **Un ordre exécuté sans stop reste une exécution** : son issue et son numéro s'écrivent, avec un journal critique. Le
+  nier laisserait l'issue inconnue sans protéger personne ; la fermeture « sans stop » ne dépend pas d'ici.
 - Le compte rendu se construit **une seule fois**, avant l'écriture : un nouvel essai porte le même identifiant.
 
 ``traced`` dit ce qu'une relecture du courtier prouve d'une entrée. Elle est plus stricte que ``reconcile``, dont les
@@ -121,6 +123,10 @@ class OutcomeReports:
             return EntryOutcome(status=CommandStatus.UNKNOWN if status in _NEEDS_A_NUMBER else status, reason=reason)
         if status is CommandStatus.UNKNOWN:
             return EntryOutcome(status=status, reason=reason)
+        if match.order is not None and match.order.stop_loss is None:
+            _log.critical(
+                "outcome_report.stop_missing", command_id=str(command.command_id), order_ticket=match.order_ticket
+            )
         report = self._report(
             command,
             status,
