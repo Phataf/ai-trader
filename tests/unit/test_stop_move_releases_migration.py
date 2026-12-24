@@ -106,6 +106,17 @@ def test_the_connector_alone_writes_and_no_role_reads_beyond_the_list(migration:
     assert migration.CALLERS == ("tia_exec",)
 
 
+def test_the_tickets_of_a_position_are_written_by_the_signer_alone_and_only_when_they_differ(
+    migration: ModuleType,
+) -> None:
+    assert (r.POSITION_TICKETS_TABLE, r.POSITION_TICKETS_WRITER) == ("position_tickets", "tia_control")
+    assert "PRIMARY KEY (account_ref, position_ticket)" in migration.POSITION_TICKETS
+    assert "CHECK (position_ticket <> position_identifier)" in migration.POSITION_TICKETS
+    for name in ("login", "server", "account_number"):
+        assert name not in migration.POSITION_TICKETS
+    assert "NEW.data_origin := CASE tia.environment_kind()" in migration.POSITION_TICKETS_GUARD  # jamais l'appelant
+
+
 def test_the_table_has_its_own_environment_guard(migration: ModuleType) -> None:
     """La garde commune lit ``payload``, que cette table n'a pas."""
     guard: str = migration.ENVIRONMENT_GUARD

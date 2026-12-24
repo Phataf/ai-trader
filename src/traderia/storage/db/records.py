@@ -577,6 +577,31 @@ class ContractStore:
         ).all()
         return tuple(_load(ManagementCommand, row.payload, row.payload_sha256, "management_commands") for row in rows)
 
+    def position_tickets(
+        self, account_ref: str, position_identifier: int, position_ticket: int, *, connection: Connection
+    ) -> frozenset[int]:
+        """Retient que cette position porte aujourd'hui ce ticket, et rend tous ceux que la base lui connaît (ADR 0048,
+        amendement 2). À n'appeler que si les deux numéros diffèrent, sous le verrou de l'identifiant
+        (``position_closes``). S'écrit dans la transaction fournie, donc avec la commande signée ou pas du tout."""
+        given = {"a": account_ref, "t": position_ticket, "i": position_identifier}
+        connection.execute(
+            text(
+                "INSERT INTO tia.position_tickets (account_ref, position_ticket, position_identifier) "
+                "VALUES (:a, :t, :i) ON CONFLICT (account_ref, position_ticket) DO NOTHING"
+            ),
+            given,
+        )
+        rows = connection.execute(
+            text(
+                "SELECT position_ticket FROM tia.position_tickets WHERE account_ref = :a AND position_identifier = :i"
+            ),
+            given,
+        ).all()
+        tickets = frozenset(int(row.position_ticket) for row in rows)
+        if position_ticket not in tickets:
+            raise RecordIntegrityError("position_tickets : ce ticket appartient déjà à une autre position")
+        return tickets
+
     def intent_history(self, account_ref: str, *, since: datetime, now: datetime) -> IntentRecords:
         """Intentions du compte créées depuis ``since`` **ou** encore valables à ``now``, dans l'ordre de création, et
         celles qu'une commande d'ouverture a consommées. Une seule requête : les deux viennent du même instantané.

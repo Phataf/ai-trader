@@ -1,4 +1,5 @@
-"""Levée d'un déplacement de stop sans issue dont la position a disparu (ADR 0048, amendement 1).
+"""Levée d'un déplacement de stop sans issue dont la position a disparu (ADR 0048, amendement 1), et tickets successifs
+d'une même position (amendement 2, partie A).
 
 **En attente** : Alembic ne lit que ``versions/``. Le numéro et ``down_revision`` se donnent à l'arrivée ; le fichier
 passe alors dans ``versions/``. Pour la CI et DEV-SIM seulement, jamais pour la base du propriétaire.
@@ -15,13 +16,17 @@ passe alors dans ``versions/``. Pour la CI et DEV-SIM seulement, jamais pour la 
 
 La commande reste ``UNKNOWN`` au journal. Une sortie ne lit rien de tout cela.
 
-Descente refusée si une ligne existe ; sinon elle remet le corps précédent, à l'identique.
+- ``tia.position_tickets`` : les tickets qu'une position a portés, quand ils diffèrent de son identifiant. L'émetteur
+  des sorties l'écrit dans la transaction de la commande signée, et y retrouve les fermetures signées sous un ancien
+  ticket. Vide tant que le courtier ne change aucun ticket. En ajout seul ; la base écrit elle-même la provenance.
+
+Descente refusée si une ligne existe dans l'une des deux tables ; sinon elle remet le corps précédent, à l'identique.
 
 **À faire à l'arrivée** :
 
 - le numéro ; ``FORMER``, si une autre migration a réécrit ``tia.move_command`` entre-temps ;
-- ``stop_move_releases`` dans ``roles.ENVIRONMENT_EXEMPT``, car la table a sa propre garde, avec les trois essais
-  existants qui figent cette liste ;
+- ``stop_move_releases`` et ``position_tickets`` dans ``roles.ENVIRONMENT_EXEMPT``, car chacune a sa propre garde, avec
+  les trois essais existants qui figent cette liste ;
 - les essais de montée (à vide, puis avec un déplacement déjà ``UNKNOWN``), de descente à vide et de descente refusée.
 """
 
@@ -87,6 +92,32 @@ ENVIRONMENT_GUARD = f"""CREATE FUNCTION tia.{GUARD_NAME}() RETURNS trigger LANGU
         END IF;
         RETURN NEW;
     END $$"""
+
+POSITION_TICKETS_GUARD_NAME = "position_tickets_environment"
+# La provenance vient de la base, jamais de l'appelant ; une base sans type refuse.
+POSITION_TICKETS_GUARD = f"""CREATE FUNCTION tia.{POSITION_TICKETS_GUARD_NAME}() RETURNS trigger LANGUAGE plpgsql
+    SET search_path = {SEARCH_PATH} AS $$
+    BEGIN
+        NEW.data_origin := CASE tia.environment_kind()
+            WHEN 'SIMULATION' THEN 'SIMULATED' WHEN 'OPERATIONAL' THEN 'XM_DEMO' END;
+        IF NEW.data_origin IS NULL THEN
+            RAISE EXCEPTION 'provenance inconnue dans tia.position_tickets (base sans type)'
+                USING ERRCODE = 'check_violation';
+        END IF;
+        RETURN NEW;
+    END $$"""
+POSITION_TICKETS = """CREATE TABLE tia.position_tickets (
+    account_ref text NOT NULL CHECK (length(account_ref) BETWEEN 1 AND 40),
+    position_ticket bigint NOT NULL CHECK (position_ticket > 0),
+    position_identifier bigint NOT NULL CHECK (position_identifier > 0),
+    data_origin text NOT NULL CHECK (data_origin IN ('XM_DEMO', 'SIMULATED')),
+    recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (account_ref, position_ticket),
+    CHECK (position_ticket <> position_identifier)
+)"""
+POSITION_TICKETS_INDEX = (
+    "CREATE INDEX position_tickets_identifier ON tia.position_tickets (account_ref, position_identifier)"
+)
 
 GAP = f"make_interval(secs => {r.RELEASE_MIN_GAP_SECONDS})"
 
@@ -214,6 +245,10 @@ REFUSE_DOWNGRADE = """DO $$
             RAISE EXCEPTION 'descente refusée : des levées de déplacement de stop sont écrites'
                 USING ERRCODE = 'object_not_in_prerequisite_state';
         END IF;
+        IF EXISTS (SELECT 1 FROM tia.position_tickets) THEN
+            RAISE EXCEPTION 'descente refusée : des tickets de position sont écrits'
+                USING ERRCODE = 'object_not_in_prerequisite_state';
+        END IF;
     END $$"""
 
 
@@ -229,16 +264,42 @@ def _rights_guard() -> str:
         WHERE has_table_privilege(o.oid, 'tia.stop_move_releases', p.priv)
             <> (p.priv = 'SELECT' AND o.name IN ({_texts(r.STOP_MOVE_RELEASE_READERS)}))
         UNION ALL
+        SELECT format('%s position_tickets %s', o.name, p.priv)
+        FROM others AS o CROSS JOIN unnest(ARRAY[{_texts(TABLE_PRIVILEGES)}]) AS p(priv)
+        WHERE has_table_privilege(o.oid, 'tia.position_tickets', p.priv)
+            <> (p.priv IN ('SELECT', 'INSERT') AND o.name = '{r.POSITION_TICKETS_WRITER}')
+        UNION ALL
         SELECT format('%s EXECUTE', o.name) FROM others AS o
         WHERE has_function_privilege(o.oid, 'tia.{r.STOP_MOVE_RELEASE_FUNCTION}', 'EXECUTE')
             <> (o.name IN ({_texts(CALLERS)}))
     )
     SELECT string_agg(d, ', ' ORDER BY d) INTO deviations FROM found;
     IF deviations IS NOT NULL THEN
-        RAISE EXCEPTION 'droits de tia.stop_move_releases différents de la liste : %', deviations
+        RAISE EXCEPTION 'droits différents de la liste : %', deviations
             USING ERRCODE = 'insufficient_privilege';
     END IF;
 END $$"""  # noqa: S608 - constantes de roles
+
+
+def _create_position_tickets() -> None:
+    op.execute(POSITION_TICKETS)
+    op.execute(POSITION_TICKETS_INDEX)
+    op.execute(POSITION_TICKETS_GUARD)
+    op.execute(f"REVOKE ALL ON FUNCTION tia.{POSITION_TICKETS_GUARD_NAME}() FROM PUBLIC")
+    op.execute(
+        "CREATE TRIGGER position_tickets_environment BEFORE INSERT ON tia.position_tickets "
+        f"FOR EACH ROW EXECUTE FUNCTION tia.{POSITION_TICKETS_GUARD_NAME}()"
+    )
+    op.execute(
+        "CREATE TRIGGER position_tickets_append_only BEFORE UPDATE OR DELETE ON tia.position_tickets "
+        "FOR EACH ROW EXECUTE FUNCTION tia.forbid_change()"
+    )
+    op.execute(
+        "CREATE TRIGGER position_tickets_no_truncate BEFORE TRUNCATE ON tia.position_tickets "
+        "FOR EACH STATEMENT EXECUTE FUNCTION tia.forbid_change()"
+    )
+    op.execute("REVOKE ALL ON tia.position_tickets FROM PUBLIC")
+    op.execute(f"GRANT SELECT, INSERT ON tia.position_tickets TO {r.POSITION_TICKETS_WRITER}")
 
 
 def upgrade() -> None:
@@ -265,16 +326,19 @@ def upgrade() -> None:
     op.execute(f"GRANT EXECUTE ON FUNCTION tia.{r.STOP_MOVE_RELEASE_FUNCTION} TO {', '.join(CALLERS)}")
     op.execute("REVOKE ALL ON tia.stop_move_releases FROM PUBLIC")
     op.execute(f"GRANT SELECT ON tia.stop_move_releases TO {', '.join(r.STOP_MOVE_RELEASE_READERS)}")
+    _create_position_tickets()
     op.execute(_rights_guard())
     op.execute("RESET ROLE")
 
 
 def downgrade() -> None:
     op.execute(f"SET LOCAL ROLE {r.OWNER_ROLE}")
-    op.execute("LOCK TABLE tia.stop_move_releases IN SHARE MODE")
+    op.execute("LOCK TABLE tia.stop_move_releases, tia.position_tickets IN SHARE MODE")
     op.execute(REFUSE_DOWNGRADE)
     op.execute(FORMER_MOVE)
     op.execute(f"DROP FUNCTION tia.{r.STOP_MOVE_RELEASE_FUNCTION}")
     op.execute("DROP TABLE tia.stop_move_releases")
     op.execute(f"DROP FUNCTION tia.{GUARD_NAME}()")
+    op.execute("DROP TABLE tia.position_tickets")
+    op.execute(f"DROP FUNCTION tia.{POSITION_TICKETS_GUARD_NAME}()")
     op.execute("RESET ROLE")

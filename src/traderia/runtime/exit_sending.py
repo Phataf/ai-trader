@@ -8,6 +8,11 @@ si l'avis n'est pas ``ISSUE``.
 - **Carnet non relu** : ``False``, rien n'est lu ni signé. **Sortie qui n'est plus due** : ``True``.
 - **Une lecture du courtier** par appel : positions, puis ordres en attente. Son début est ``positions_as_of`` pour
   l'émetteur. Une lecture en échec : ``False``, rien n'est signé, la sortie reste due.
+- **La position se reconnaît à ses deux numéros** (``traderia.control.position_identity``) : la fermeture vise le ticket
+  relu, même s'il a changé depuis la décision. Deux positions pour une seule sortie : ``False``, journal critique, rien
+  n'est signé.
+- **Une position inconnue**, peut-être déjà fermée sous d'autres numéros : ``BookNoter.may_be`` les donne à l'émetteur,
+  qui refuse tant que cette première fermeture est sans issue.
 - **Commande précédente illisible** : ``False``, journal critique, rien n'est signé. « Non lu » ne vaut jamais
   « aucune commande », qui signerait deux fois ; le passage suivant relit.
 - **Avis** : une alerte de ``next_step`` laisse un journal critique ; un avis autre que ``ISSUE`` ne signe rien et
@@ -29,7 +34,7 @@ par compte. Les journaux ne portent que le compte, le ticket, des codes et des t
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
@@ -39,7 +44,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from traderia.control.exit_book import ExitBookError
 from traderia.control.exit_issuance import ExitRefusedError, ExitRequest
-from traderia.control.exits import ExitStep, IssuedExit, PositionsReading, ReadCommand, next_step
+from traderia.control.exits import ExitDuty, ExitStep, IssuedExit, PositionsReading, ReadCommand, next_step
+from traderia.control.position_identity import AmbiguousPositionError, PositionNumbers, numbers_of, the_one
 from traderia.control_service.exit_recovery import ExitRecovery
 from traderia.control_service.loop import DueExit
 from traderia.core.contracts import ManagementCommand, SymbolSpec
@@ -80,7 +86,8 @@ class ExitIssuing(Protocol):
 
 
 class BookNoter:
-    """Le carnet des sorties vivant, réduit à la note d'une commande émise."""
+    """Le carnet des sorties vivant, réduit à ce que l'émetteur en demande : noter une commande émise, et dire ses
+    doutes sur une position."""
 
     def __init__(self, recovery: ExitRecovery) -> None:
         self._recovery = recovery
@@ -90,6 +97,12 @@ class BookNoter:
         if book is None:
             raise ExitBookError("carnet des sorties non relu")
         return book.issued(account_ref, position_ticket, command, now=now)
+
+    def may_be(self, account_ref: str, position: PositionNumbers, read: Iterable[PositionNumbers]) -> frozenset[int]:
+        """Un carnet non relu ne sait rien et ne retient aucune sortie ; ``SignedExitSender``, lui, ne signe rien sans
+        carnet."""
+        book = self._recovery.book
+        return frozenset() if book is None else book.may_be(account_ref, position, read)
 
 
 class SignedExitSender:
@@ -126,28 +139,50 @@ class SignedExitSender:
         if duty is None:
             return True
         targets = self._targets()
-        if targets is None:
+        step = None if targets is None else self._advised(duty, targets)
+        if targets is None or step is None:
             return False
+        numbers = targets.reading.numbers
+        book.learn(self._ref, numbers, orders=[order.ticket for order in targets.orders])
+        if step is not ExitStep.ISSUE:
+            return True
+        try:
+            held = the_one(duty.numbers, targets.positions)
+        except AmbiguousPositionError:
+            _log.critical("runtime.exit_target_ambiguous", account_ref=self._ref, position_ticket=ticket)
+            return False
+        return held is not None and self._closed(duty, held, targets)
+
+    def _advised(self, duty: ExitDuty, targets: _Targets) -> ExitStep | None:
+        """L'avis du suivi ; ``None`` : une commande précédente est illisible, donc rien ne se signe."""
         try:
             advice = next_step(duty, positions=targets.reading, read=self._read, now=self._clock.now())
         except CommandJournalError as error:
             _log.critical(
                 "runtime.exit_command_unread",
                 account_ref=self._ref,
-                position_ticket=ticket,
+                position_ticket=duty.position_ticket,
                 error_type=type(error).__name__,
             )
-            return False
+            return None
         if advice.alert:
             _log.critical(
-                "runtime.exit_advice_alert", account_ref=self._ref, position_ticket=ticket, step=advice.step.value
+                "runtime.exit_advice_alert",
+                account_ref=self._ref,
+                position_ticket=duty.position_ticket,
+                step=advice.step.value,
             )
-        if advice.step is not ExitStep.ISSUE:
-            return True
+        return advice.step
+
+    def _closed(self, duty: ExitDuty, held: BrokerPosition, targets: _Targets) -> bool:
+        """Demande, signe et envoie une fermeture entière de cette position ; ``False`` si rien n'a été signé."""
         request = ExitRequest(
-            account_ref=self._ref, reason=duty.reason, action=ManagementAction.CLOSE, position_ticket=ticket
+            account_ref=self._ref,
+            reason=duty.reason,
+            action=ManagementAction.CLOSE,
+            position_ticket=held.ticket,
         )
-        command = self._signed(request, targets)
+        command = self._signed(request, targets, held)
         if command is not None:
             self._send(command)
         return command is not None
@@ -161,30 +196,32 @@ class SignedExitSender:
         except _READ_ERRORS as error:
             _log.warning("runtime.exit_target_unread", account_ref=self._ref, error_type=type(error).__name__)
             return None
-        reading = PositionsReading(at=started, tickets=frozenset(position.ticket for position in positions))
+        reading = PositionsReading(
+            at=started,
+            tickets=frozenset(position.ticket for position in positions),
+            numbers=frozenset(numbers_of(position) for position in positions),
+        )
         return _Targets(reading=reading, positions=positions, orders=orders)
 
-    def _signed(self, request: ExitRequest, targets: _Targets) -> ManagementCommand | None:
-        ticket = request.position_ticket
-        held = next((position for position in targets.positions if position.ticket == ticket), None)
+    def _signed(self, request: ExitRequest, targets: _Targets, held: BrokerPosition) -> ManagementCommand | None:
         try:
             return self._issuer.issue(
                 request,
                 positions=targets.positions,
                 orders=targets.orders,
-                spec=None if held is None else self._spec(held.symbol),  # absente : l'émetteur refuse
+                spec=self._spec(held.symbol),  # absente : l'émetteur refuse
                 positions_as_of=targets.reading.at,
                 now=self._clock.now(),
             )
         except ExitRefusedError as refused:
             _log.warning(
-                "runtime.exit_not_signed", account_ref=self._ref, position_ticket=ticket, code=refused.code.value
+                "runtime.exit_not_signed", account_ref=self._ref, position_ticket=held.ticket, code=refused.code.value
             )
         except _READ_ERRORS + _SIGNING_ERRORS as error:
             _log.critical(
                 "runtime.exit_signing_failed",
                 account_ref=self._ref,
-                position_ticket=ticket,
+                position_ticket=held.ticket,
                 error_type=type(error).__name__,
             )
         return None

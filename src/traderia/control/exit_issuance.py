@@ -11,12 +11,16 @@ ne passe pas par une intention : le contrat interdit toute décision de risque o
 - une réduction est bornée au volume relu, arrondie vers le bas au pas de la fiche du symbole lue, et doit laisser un
   volume nul ou au moins égal au minimum ;
 - une fermeture n'est jamais signée de nouveau à l'aveugle : dans la transaction qui l'écrirait, l'émetteur relit en
-  base les dernières fermetures signées pour ce ticket, quel qu'en soit le motif, et leur état. Il ne signe que si la
-  règle ``next_step`` demande une nouvelle commande, pour la suite entière comme pour chacune : une horloge qui recule
-  change leur ordre, pas leur issue. Un état absent ou illisible refuse, sans jamais se résoudre avec le temps ; une
-  fermeture jamais remise n'est remplacée qu'une fois ``EXPIRED`` écrit au journal. La lecture des positions doit
+  base les dernières fermetures signées pour cette position, quel qu'en soit le motif, et leur état. Il ne signe que si
+  la règle ``next_step`` demande une nouvelle commande, pour la suite entière comme pour chacune : une horloge qui
+  recule change leur ordre, pas leur issue. Un état absent ou illisible refuse, sans jamais se résoudre avec le temps ;
+  une fermeture jamais remise n'est remplacée qu'une fois ``EXPIRED`` écrit au journal. La lecture des positions doit
   avoir commencé après la dernière issue. La base fait foi, jamais la mémoire ni le carnet : un redémarrage
-  n'oublie rien, et un verrou par ticket empêche deux émetteurs de signer à la fois ;
+  n'oublie rien, et un verrou par position empêche deux émetteurs de signer à la fois ;
+- **la position se reconnaît à ses deux numéros** (ADR 0048, amendement 2). Les fermetures se cherchent sous son
+  identifiant, puis sous chaque ticket qu'elle a porté : quand le courtier a changé son ticket, la base retient la
+  paire, dans la même transaction. Le carnet y ajoute les numéros d'une position disparue qui est peut-être celle-ci
+  (``DoubtingNoter``) : il ne peut que faire refuser, jamais faire signer ;
 - tout autre cas est refusé **avant la signature**, sous un code fermé (``ExitRefusal``), et la sortie reste due.
 
 La commande est signée par la clé active du même trousseau que les entrées (ADR 0023 : aucune clé nouvelle), vit
@@ -35,13 +39,13 @@ audité, et la sortie reste due chez l'appelant. Aucun décideur n'appelle encor
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Final, Protocol
+from typing import Final, Protocol, runtime_checkable
 from uuid import UUID
 
 from sqlalchemy import Connection, Engine
@@ -58,6 +62,7 @@ from traderia.control.exits import (
     next_step,
 )
 from traderia.control.keys import HmacKeyRing
+from traderia.control.position_identity import PositionNumbers, numbers_of
 from traderia.control.risk.sizing import floor_to_step
 from traderia.core.contracts import ManagementCommand, SymbolSpec, TradingMode
 from traderia.core.contracts.enums import CommandStatus, ManagementAction, ManagementReason
@@ -128,6 +133,16 @@ class ExitNoter(Protocol):
     """Le carnet des sorties, réduit à la note d'une commande émise (``ExitBook.issued``)."""
 
     def issued(self, account_ref: str, position_ticket: int, command: IssuedExit, *, now: datetime) -> object: ...
+
+
+@runtime_checkable
+class DoubtingNoter(ExitNoter, Protocol):
+    """Un carnet qui dit aussi sous quels numéros une position lue a peut-être déjà reçu une fermeture
+    (``ExitBook.may_be``). Le carnet vivant l'est toujours (``runtime.exit_sending.BookNoter``)."""
+
+    def may_be(
+        self, account_ref: str, position: PositionNumbers, read: Iterable[PositionNumbers]
+    ) -> frozenset[int]: ...
 
 
 def _check_parameters(request: ExitRequest) -> None:
@@ -281,7 +296,11 @@ class ExitIssuer:
         try:
             _check_admitted(request, self._binding)  # avant d'ouvrir une transaction
             with self._engine.begin() as tx:  # écrite avant tout envoi : la passerelle exige PENDING au journal
-                reading = PositionsReading(at=positions_as_of, tickets=frozenset(p.ticket for p in positions))
+                reading = PositionsReading(
+                    at=positions_as_of,
+                    tickets=frozenset(p.ticket for p in positions),
+                    numbers=frozenset(numbers_of(p) for p in positions),
+                )
                 self._check_previous(request, reading, now=now, connection=tx)
                 command = assemble_exit_command(
                     request,
@@ -322,15 +341,17 @@ class ExitIssuer:
     def _check_previous(
         self, request: ExitRequest, positions: PositionsReading, *, now: datetime, connection: Connection
     ) -> None:
-        """Refuse une fermeture tant qu'une de celles déjà signées pour ce ticket peut encore agir, ou que son issue est
-        inconnue. Une seule règle, celle du suivi des sorties (``next_step``) : aucune copie ici. La suite entière règle
-        l'attente entre deux essais ; chaque fermeture est aussi jugée seule, car leur ordre vient d'une date signée."""
+        """Refuse une fermeture tant qu'une de celles déjà signées pour cette position peut encore agir, ou que son
+        issue est inconnue. Une seule règle, celle du suivi des sorties (``next_step``) : aucune copie ici. La suite
+        entière règle l'attente entre deux essais ; chaque fermeture est aussi jugée seule, car leur ordre vient d'une
+        date signée."""
         ticket = request.position_ticket
         if request.action not in _CLOSES or ticket is None:
             return
-        if ticket not in positions.tickets:
+        held = next((numbers for numbers in positions.numbers if numbers.ticket == ticket), None)
+        if held is None:
             raise ExitRefusedError(ExitRefusal.TARGET_GONE)
-        signed = self._store.position_closes(request.account_ref, ticket, connection=connection)
+        signed = self._signed_closes(request.account_ref, held, positions.numbers, connection=connection)
         seen = {command.command_id: self._outcome(command) for command in signed}
         if any(positions.at <= outcome.at <= now for outcome in seen.values()):  # un instant futur : ``next_step``
             raise ExitRefusedError(ExitRefusal.PREVIOUS_UNSETTLED)
@@ -341,6 +362,26 @@ class ExitIssuer:
             )
             if next_step(duty, positions=positions, read=seen.get, now=now).step is not ExitStep.ISSUE:
                 raise ExitRefusedError(ExitRefusal.PREVIOUS_UNSETTLED)
+
+    def _signed_closes(
+        self, account_ref: str, held: PositionNumbers, read: frozenset[PositionNumbers], *, connection: Connection
+    ) -> tuple[ManagementCommand, ...]:
+        """Les fermetures signées pour cette position sous tous ses numéros, dans l'ordre de leur date signée. Le verrou
+        de l'identifiant se prend le premier : deux demandes sous deux tickets s'attendent."""
+        found, sought = dict[UUID, ManagementCommand](), set[int]()
+
+        def seek(numbers: frozenset[int]) -> None:
+            for number in sorted(numbers - sought):
+                sought.add(number)
+                closes = self._store.position_closes(account_ref, number, connection=connection)
+                found.update({command.command_id: command for command in closes})
+
+        seek(frozenset({held.identifier}))
+        if held.renumbered:
+            seek(self._store.position_tickets(account_ref, held.identifier, held.ticket, connection=connection))
+        if isinstance(self._book, DoubtingNoter):
+            seek(self._book.may_be(account_ref, held, read))
+        return tuple(sorted(found.values(), key=lambda command: (command.created_at, command.command_id)))
 
     def _outcome(self, command: ManagementCommand) -> CommandReading:
         """État d'une fermeture déjà écrite en base. Elle en a toujours un : absent ou illisible, il refuse. Jamais

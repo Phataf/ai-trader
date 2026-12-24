@@ -3,6 +3,8 @@
 La passerelle n'envoie une commande qu'une fois. Une fermeture peut donc finir refusée, expirée ou jamais prise en
 charge sans que la position soit fermée. La sortie reste alors due, et ``next_step`` dit quoi faire :
 
+- la position se reconnaît à ses deux numéros (``traderia.control.position_identity``) : un ticket changé ne termine
+  rien ;
 - une lecture où la position n'est plus là donne ``DONE`` : c'est un **avis**, pas une preuve d'absence. Rien ne part,
   et rien ne termine la sortie sur ce seul avis : seul ``ExitBook.done(gone=…)`` la termine, sur une preuve en deux
   lectures distinctes à 10 s au moins (``traderia.control.absence``, 1.7.3). Une liste vide trompeuse ne fait donc que
@@ -28,6 +30,7 @@ from enum import StrEnum
 from typing import Final
 from uuid import UUID
 
+from traderia.control.position_identity import PositionNumbers, is_present, known_numbers
 from traderia.control.risk.assemble import ExitsDue
 from traderia.core.contracts.enums import CommandStatus, ManagementReason
 
@@ -58,13 +61,18 @@ class ExitDuty:
     """Une sortie décidée et les commandes déjà émises pour elle, dans l'ordre."""
 
     account_ref: str
-    position_ticket: int
+    position_ticket: int  # à l'ouverture de la sortie ; le courtier a pu le changer depuis
     reason: ManagementReason
     commands: tuple[IssuedExit, ...]
+    position_identifier: int | None = None  # ``None`` : jamais noté
 
     def __post_init__(self) -> None:
         if self.reason is ManagementReason.INTENT:
             raise ValueError("sortie décidée par une intention : suivi impossible avant l'ADR 0039")
+
+    @property
+    def numbers(self) -> frozenset[int]:
+        return known_numbers(self.position_ticket, self.position_identifier)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -104,6 +112,7 @@ class PositionsReading:
 
     at: datetime
     tickets: frozenset[int]
+    numbers: frozenset[PositionNumbers] = frozenset()  # les deux numéros de chaque position lue
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -120,7 +129,7 @@ type ReadCommand = Callable[[UUID], CommandReading | None]
 def next_step(duty: ExitDuty, *, positions: PositionsReading | None, read: ReadCommand, now: datetime) -> ExitAdvice:
     """``positions`` vaut ``None`` si la lecture a échoué ; ``read`` rend ``None`` si la passerelle n'a jamais vu la
     commande."""
-    if positions is not None and duty.position_ticket not in positions.tickets:
+    if positions is not None and not is_present(duty.numbers, positions.tickets, positions.numbers):
         return _advice(ExitStep.DONE, "position absente de la lecture")
     if not duty.commands:
         advice = _advice(ExitStep.ISSUE, "première commande")

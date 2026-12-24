@@ -787,6 +787,10 @@ COMMAND_JOURNAL_REFUSALS: Final[Mapping[str, str]] = {
     "NOT_YET_EXPIRED": "TJ008",
     "CLOCK_BEFORE_COMMAND": "TJ009",
 }
+# Tickets successifs d'une position (ADR 0048, amendement 2, partie A) : écrits par l'émetteur des sorties seul, en
+# ajout seul.
+POSITION_TICKETS_TABLE: Final = "position_tickets"
+POSITION_TICKETS_WRITER: Final = "tia_control"
 # Levée d'un déplacement de stop sans issue (ADR 0048, amendement 1) : écrite par le connecteur, par la fonction
 # seule, sous son bail. Personne ne modifie ni n'efface une ligne.
 STOP_MOVE_RELEASES_TABLE: Final = "stop_move_releases"

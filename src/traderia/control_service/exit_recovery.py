@@ -54,7 +54,8 @@ from traderia.control.exit_book import (
     ExitOpened,
     ExitStoreError,
 )
-from traderia.control.exits import exits_due
+from traderia.control.exits import ExitDuty, exits_due
+from traderia.control.position_identity import PositionNumbers
 from traderia.control.risk.assemble import ExitsDue
 from traderia.core.contracts.enums import ManagementReason
 from traderia.core.ports import Clock
@@ -82,6 +83,8 @@ class ExitRecovery:
         self._early_unconfirmed: list[ExitEvent] = []  # ajouts précoces à issue inconnue, repris tels quels
         self._switched_after = 0  # dernier numéro relu au moment de la bascule
         self._absence = AbsenceWatch()  # première lecture sans la position, en attente de la seconde
+        self._numbers: dict[str, frozenset[PositionNumbers]] = {}  # dernière lecture complète de chaque compte
+        self._told: dict[tuple[str, int], frozenset[PositionNumbers]] = {}  # doutes déjà signalés
 
     @property
     def book(self) -> ExitBook | None:
@@ -141,13 +144,21 @@ class ExitRecovery:
                     error_type=type(error).__name__,
                 )
 
+    def _identifier(self, account_ref: str, position_ticket: int) -> int | None:
+        """L'identifiant de cette position dans la dernière lecture, s'il diffère du ticket. Celui qui décide ne connaît
+        que le ticket."""
+        read = self._numbers.get(account_ref, frozenset())
+        return next((n.identifier for n in read if n.ticket == position_ticket and n.renumbered), None)
+
     def _decide(self, account_ref: str, position_ticket: int, reason: ManagementReason) -> None:
         now = self._clock.now()
+        identifier = self._identifier(account_ref, position_ticket)
         with self._lock:
             book = self._book
         if book is not None:
             self._confirm(book, account_ref)
-            book.decide(account_ref, position_ticket, reason, now=now)
+            book.decide(account_ref, position_ticket, reason, now=now, identifier=identifier)
+            book.learn(account_ref, self._numbers.get(account_ref, frozenset()))  # celles lues avec elle
             return
         with self._lock:
             pending = [e for e in self._early_unconfirmed if e.account_ref == account_ref]
@@ -161,7 +172,13 @@ class ExitRecovery:
                 for _, e in self._early
             ):
                 return  # déjà écrit : la reprise l'a confirmé
-        event = ExitOpened(account_ref=account_ref, position_ticket=position_ticket, reason=reason, at=now)
+        event = ExitOpened(
+            account_ref=account_ref,
+            position_ticket=position_ticket,
+            position_identifier=identifier,
+            reason=reason,
+            at=now,
+        )
         try:
             number = self._store.append(event)
         except ExitStoreError:
@@ -192,7 +209,10 @@ class ExitRecovery:
         """Lecture complète des positions du compte : termine les sorties dont l'absence est prouvée par cette lecture
         et une précédente (deux lectures distinctes à 10 s au moins), puis ouvre le compte. ``False`` avant la
         relecture du journal ou pour un compte non attendu. Une écriture qui lève remonte : la sortie reste due, et la
-        lecture suivante la termine si l'absence est toujours prouvée."""
+        lecture suivante la termine si l'absence est toujours prouvée. Une position inconnue, peut-être la même sous
+        d'autres numéros, garde la sortie due (``ExitBook.doubtful``)."""
+        if account_ref in self._accounts and snapshot.account_ref == account_ref:
+            self._numbers[account_ref] = snapshot.numbers  # avant même la relecture : une décision précoce s'en sert
         book = self._book
         if book is None or account_ref not in self._accounts:
             return False
@@ -203,14 +223,38 @@ class ExitRecovery:
             return False
         with self._accounts_locks[account_ref]:
             self._confirm(book, account_ref)
+            book.learn(account_ref, snapshot.numbers)
             for duty in book.open_duties(account_ref):
-                gone = self._absence.observe(account_ref, duty.position_ticket, snapshot)
+                if self._in_doubt(book, duty, snapshot):
+                    continue
+                gone = self._absence.observe(
+                    account_ref, duty.position_ticket, snapshot, position_identifier=duty.position_identifier
+                )
                 if gone is not None:
                     book.done(account_ref, duty.position_ticket, gone=gone, now=self._clock.now())
                     self._absence.forget(account_ref, duty.position_ticket)
             if account_ref not in self._open:
                 self._open.add(account_ref)
                 _log.info("exit_account_open", account_ref=account_ref)
+        return True
+
+    def _in_doubt(self, book: ExitBook, duty: ExitDuty, snapshot: PositionsSnapshot) -> bool:
+        """La position n'est plus lue, et une position inconnue est ouverte : c'est peut-être la même. La sortie reste
+        due, donc les entrées du compte restent refusées ; une alerte par doute."""
+        key = (duty.account_ref, duty.position_ticket)
+        doubtful = book.doubtful(duty.account_ref, duty.position_ticket, snapshot.numbers)
+        if not doubtful:
+            self._told.pop(key, None)
+            return False
+        self._absence.forget(*key)
+        if self._told.get(key) != doubtful:
+            self._told[key] = doubtful
+            _log.critical(
+                "exit_position_unrecognised",
+                account_ref=duty.account_ref,
+                position_ticket=duty.position_ticket,
+                unknown_tickets=sorted(numbers.ticket for numbers in doubtful),
+            )
         return True
 
     def exits_due(self, account_ref: str, *, as_of: datetime) -> ExitsDue | None:
