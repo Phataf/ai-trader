@@ -1,4 +1,4 @@
-"""Preuves d'une admission jugées par la base (migration 0022, ADR 0036, amendement 1), sur des bases jetables.
+"""Preuves d'une admission jugées par la base (migration 0021, ADR 0036, amendement 1), sur des bases jetables.
 
 Chaque cas est présenté deux fois : au registre Python, puis à la base seule, par une écriture directe correctement
 signée. Les deux rendent le même verdict, celui qu'attend le cas. Les données sont fictives."""
@@ -9,6 +9,7 @@ import hashlib
 import importlib
 import threading
 from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -51,7 +52,7 @@ pytestmark = pytest.mark.integration
 S = ValidationStatus
 KEY = Ed25519PrivateKey.generate()  # clé d'essai, créée à chaque session
 KEYS = {"owner-2026": KEY.public_key()}
-MIGRATION = importlib.import_module("traderia.storage.db.migrations.versions.0022_admission_evidence")
+MIGRATION = importlib.import_module("traderia.storage.db.migrations.versions.0021_admission_evidence")
 BEFORE: str = MIGRATION.down_revision
 T0 = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=2)
 DECLARED = "DECLARED_NOT_MEASURED"
@@ -242,6 +243,14 @@ class Base:
             found = connection.execute(text("SELECT lab.entry_block(:c)"), {"c": self.head.change_id}).scalar_one()
         assert (found == "") == (status.entry_block == ()), (found, status.entry_block)
         return status.entry_block
+
+    def shown_block(self) -> str:
+        """Motif rendu par la base, le seul que lit le service de contrôle ; le verdict Python est comparé avant."""
+        assert self.head is not None
+        assert self.blocked() != ()
+        with self.ops.connect() as connection:
+            found = connection.execute(text("SELECT lab.entry_block(:c)"), {"c": self.head.change_id}).scalar_one()
+        return str(found)
 
     def admit(self) -> None:
         assert self.both(S.DEMO_ADMITTED, self.explored, self.confirmed) is None
@@ -547,6 +556,97 @@ def test_a_later_run_that_fails_the_gate_blocks_and_a_sound_one_does_not(base: B
     assert base.blocked() != ()
 
 
+def named(item: ExperimentResult) -> str:
+    return f"expérience {item.experiment_id} : résultat {item.result_id}"
+
+
+def withdrawn(proof: Callable[[Base], ExperimentResult]) -> Callable[[Base], str]:
+    """La preuve tombe et un résultat sain la remplace : le motif nomme celle qui est tombée."""
+
+    def act(base: Base) -> str:
+        item = proof(base)
+        base.invalidate(item)
+        decision = "SUPPORTED" if item is base.conclusion else "INCONCLUSIVE"
+        base.result(item.experiment_id, GATE2 if item is base.execution else JUSTIFIED, decision=decision)
+        return f"{named(item)} invalidé depuis l'admission"
+
+    return act
+
+
+def added(metrics: Mapping[str, Any], defect: str) -> Callable[[Base], str]:
+    return lambda base: f"{named(base.result(base.explored, metrics))} : {defect}"
+
+
+CAUSES: dict[str, Callable[[Base], str]] = {
+    "preuve de l'admission invalidée": withdrawn(lambda base: base.execution),
+    "preuve de la candidature invalidée": withdrawn(lambda base: base.conclusion),
+    "coûts déclarés": added({**GATE2, "costs_basis": DECLARED}, "coûts déclarés, non mesurés"),
+    "mesure non justifiée": added({**GATE2, "server_day_measured": False}, UNJUSTIFIED),
+    "porte 2 manquée": added(JUSTIFIED, "porte 2 non satisfaite"),
+}
+
+
+@pytest.mark.parametrize("cause", list(CAUSES))
+def test_the_base_names_the_result_that_blocks(base: Base, cause: str) -> None:
+    base.admit()
+    expected = CAUSES[cause](base)
+    assert base.shown_block() == expected
+    refused = base.both(S.OFFENSIVE_QUALIFIED, base.explored, base.confirmed)
+    assert refused is not None and expected in refused
+
+
+def test_a_defect_withdrawn_later_is_still_named(base: Base) -> None:
+    base.admit()
+    unsound = base.result(base.explored, {**GATE2, "costs_basis": DECLARED})
+    base.invalidate(unsound)
+    assert base.shown_block().startswith(named(unsound))
+
+
+def test_the_proof_of_a_qualification_is_named_too(base: Base) -> None:
+    extra = base.experiment()
+    proof = base.result(extra, JUSTIFIED)
+    base.admit()
+    assert base.both(S.OFFENSIVE_QUALIFIED, base.explored, base.confirmed, extra) is None
+    base.invalidate(proof)
+    assert base.shown_block() == f"{named(proof)} invalidé depuis l'admission"
+
+
+def unguarded_admission(base: Base, *cited: UUID, reason: str = "motif") -> None:
+    """Admission écrite avant que la règle ne se durcisse : le déclencheur est absent le temps de l'écrire."""
+    for state in ("DISABLE", "ENABLE"):
+        with base.db.engine.begin() as connection:
+            connection.execute(text(f"ALTER TABLE lab.strategy_status_changes {state} TRIGGER y_admission_evidence"))
+        if state == "DISABLE":
+            assert base.directly(S.DEMO_ADMITTED, *cited, reason=reason) is None
+
+
+@pytest.mark.parametrize(
+    ("metrics", "defect"),
+    [
+        ({**GATE2, "costs_basis": DECLARED}, "coûts déclarés, non mesurés"),
+        (without("server_day_measured"), UNJUSTIFIED),
+    ],
+)
+def test_a_rule_hardened_later_names_the_result_it_refuses(base: Base, metrics: Mapping[str, Any], defect: str) -> None:
+    extra = base.experiment()
+    unsound = base.result(extra, metrics)
+    unguarded_admission(base, base.explored, base.confirmed, extra)
+    assert base.shown_block() == f"{named(unsound)} : {defect}"
+
+
+def test_a_gate_hardened_later_names_the_run_that_misses_it(base: Base) -> None:
+    extra = base.experiment()
+    missed = base.result(extra, JUSTIFIED)
+    unguarded_admission(base, extra)
+    assert base.shown_block() == f"{named(missed)} : porte 2 non satisfaite"
+
+
+def test_a_missing_count_is_the_reason_when_nothing_happened_since(base: Base) -> None:
+    base.invalidate(base.result(base.explored, JUSTIFIED))
+    unguarded_admission(base, base.explored, base.confirmed)
+    assert base.shown_block() == "le motif signé doit porter la ligne « résultats invalidés : 1 »"
+
+
 def test_suspending_and_retiring_stay_possible_with_refused_proofs(base: Base) -> None:
     base.admit()
     base.invalidate(base.execution)
@@ -669,8 +769,44 @@ def test_the_migration_refuses_a_base_that_already_holds_a_refused_admission(pg_
         assert migrate.current_revision(engine) == BEFORE
 
 
+def test_the_migration_waits_for_an_admission_being_written_then_refuses_it(pg_db: PgTestDatabase) -> None:
+    """Sans verrou avant le compte, cette admission lui échapperait et resterait en base, jamais jugée."""
+    with pg_db.scratch() as engine:
+        migrate.upgrade(engine, BEFORE, environment_kind=EnvironmentKind.SIMULATION)
+        failures: list[BaseException] = []
+
+        def climb() -> None:
+            try:
+                migrate.upgrade(engine, MIGRATION.revision, environment_kind=EnvironmentKind.SIMULATION)
+            except DBAPIError as error:
+                failures.append(error)
+
+        climber = threading.Thread(target=climb)
+        with admission_being_written(engine):
+            climber.start()
+            climber.join(2)
+            assert climber.is_alive()
+        climber.join(60)
+        assert not climber.is_alive()
+        assert len(failures) == 1 and "reprise distincte requise" in str(failures[0])
+        assert migrate.current_revision(engine) == BEFORE
+
+
 def refused_admission(engine: Engine) -> int:
-    """Une admission sans preuve, possible avant cette migration ; écrite par le propriétaire des objets."""
+    with admission_being_written(engine):
+        pass
+    with engine.connect() as connection:
+        return int(
+            connection.execute(
+                text("SELECT count(*) FROM lab.strategy_status_changes WHERE to_status = 'DEMO_ADMITTED'")
+            ).scalar_one()
+        )
+
+
+@contextmanager
+def admission_being_written(engine: Engine) -> Iterator[None]:
+    """Une admission sans preuve, possible avant cette migration ; écrite par le propriétaire des objets. Sa
+    transaction reste ouverte pendant le bloc et se termine avec lui."""
     registry = PgLabRegistry(engine)
     strategy = StrategySpec.model_validate(strategy_data(version="1.0.0", parent_version=None))
     registry.add_dataset(dataset())
@@ -731,9 +867,4 @@ def refused_admission(engine: Engine) -> int:
                 text("INSERT INTO lab.strategy_status_evidence VALUES (:c, :e)"),
                 {"c": item.change_id, "e": spec.experiment_id},
             )
-    with engine.connect() as connection:
-        return int(
-            connection.execute(
-                text("SELECT count(*) FROM lab.strategy_status_changes WHERE to_status = 'DEMO_ADMITTED'")
-            ).scalar_one()
-        )
+            yield
