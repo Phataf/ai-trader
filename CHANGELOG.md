@@ -10,11 +10,77 @@
 - Passerelle : le motif d'une commande refusée avant l'envoi garde son code fixe, par exemple `QUOTE_STALE`, sans texte ni
   valeur.
 
+## [Non publié] — 2026-12-24, preuve d'audit des entrées
+
+- Contrôle : une ouverture ne part que si son événement d'audit et son issue sont écrits. Une intention refusée, non
+  jugée ou perdue garde aussi une trace. Tant qu'une issue manque, les entrées du compte attendent, même après un
+  redémarrage. Les fermetures n'attendent jamais cette preuve.
+- Base : la migration `0020` crée `tia.entry_outcomes` et `tia.record_entry_outcome`, et ajoute deux conditions à
+  `tia.move_command`. Elle ne s'applique qu'aux bases jetables de la CI. Le service exige une base à la révision du
+  code : une session lancée depuis cette version demande donc une base en `0020`.
+- Limites : une coupure totale de moins de 2 secondes peut ne pas arrêter le service. Après 30 secondes de coupure
+  partielle, la première fermeture peut attendre jusqu'à 42 secondes.
+
+## [Non publié] — 2026-12-22, rapport exploratoire sur barres XM
+
+- Laboratoire : le rapport exploratoire en fichier accepte les barres `XM_DEMO` de la voie à coûts déclarés (format
+  `2.0.0`), avec ses trois mentions. Sous 30 trades dans un scénario ou un tiers, tous les montants sont retenus. Le
+  format `1.0.0` ne change pas. Aucun contrat ni migration.
+- Laboratoire : les textes du rapport exploratoire et de la porte 2 suivent la même limite de 30 trades sur toute barre
+  XM, et portent les mentions des coûts déclarés.
+
+## [Non publié] — 2026-12-22, exploration de barres XM à coûts déclarés
+
+- Laboratoire : une exploration sur des barres `XM_DEMO` peut tourner avec des coûts tous « déclarés, non mesurés », si
+  elle le demande explicitement. Aucun coût n'y est nul ; un swap inconnu est un débit. Le résultat est non admissible
+  et ne tient jamais la porte 2. Sans cette demande, le refus d'avant ne change pas. Aucun contrat ni migration.
+
+## [Non publié] — 2026-12-23, essais de démo sur accord distinct
+
+- Documentation : `CLAUDE.md`, `docs/TESTING.md` et deux pages du runbook ne donnent plus de commande qui lance tous les
+  essais de démo. Chaque essai demande un accord distinct du propriétaire. Avancement et prochaines étapes à jour.
+
 ## [Non publié] — 2026-12-23, boucle d'observation : ligne de l'API
 
 - Observation : la ligne de l'interpréteur de base de `traderia api serve` porte deux espaces après son exécutable.
   La liste fermée des processus tolérés l'attend désormais ainsi, sans normaliser les espaces. Le constat
   `h-obs-1.local.json` se refait depuis le runbook. Aucun code Python, aucun contrat, aucune migration.
+
+## [Non publié] — 2026-12-23, une base restaurée garde ses réglages
+
+- Sauvegardes : `traderia db restore` pose dans la base neuve les réglages attachés à l'ancienne (délais des rôles,
+  lecture seule par défaut de l'écran), lus dans la copie, avant les données. Un réglage non compris fait refuser la
+  restauration ; aucune base n'est alors créée. Aucun contrat ni migration.
+
+## [Non publié] — 2026-12-23, les positions perdues avec une session simulée sont dites perdues
+
+- Une position sans fermeture écrite d'une session finie est « perdue avec la session », jamais « ouverte », « fermée »
+  ni comptée zéro ; sans fin écrite ni service de contrôle en ordre, « état non confirmé ».
+- L'écran « Simulation » donne par session le nombre minimal de positions perdues et la date du dernier relevé, et dit
+  les commandes sans issue, les exécutions sans transaction et les relevés qui ne concordent pas.
+- Base coupée : la chaîne simulée, les refus et la part des limites sont « indisponibles », plus « non déployés ».
+
+## [Non publié] — 2026-12-23, les intentions perdues sont comptées
+
+- Une intention perdue (échue sans issue prouvée, `entry_intent.lost` à l'audit) entre dans le nombre des refus non
+  enregistrés, et l'écran « Incidents » en dit la part : une perte n'est pas présentée comme un refus.
+- Tant que la base ne porte pas la table des issues d'entrée, l'écran dit que leur comptage est indisponible, jamais
+  qu'il n'y en a aucune. L'API cherche la table au catalogue : aucun droit nouveau, elle démarre aussi sans elle.
+
+## [Non publié] — 2026-12-22, « aucun arrêt d'urgence » seulement quand le service de contrôle le confirme
+
+- Une ligne « aucun arrêt » en base n'est plus lue comme telle quand le service de contrôle ne bat plus, se déclare
+  dégradé ou ne peut pas être lu : l'état est alors « Inconnue ». Un arrêt actif reste affiché, marqué « Périmée »
+  quand le service ne le confirme plus.
+- Les écrans montrent « Confirmé à » (niveau lu) ou « Dernier signe du service » (arrêt ancien). En simulation,
+  « Inactif » n'apparaît qu'avec cette heure ; sans elle, « Non lu par cet écran ».
+- La veille des notifications suit la même règle : elle n'annonce pas un réarmement qu'aucun service ne confirme.
+
+## [Non publié] — 2026-12-22, ce que la liste des refus ne contient pas
+
+- Écran « Incidents » en simulation : une phrase dit qu'une intention non jugée par le service n'est ni listée ni
+  comptée parmi les refus, et qu'elle reste sans décision enregistrée sur la chaîne simulée. Le service ne l'écrit
+  nulle part en base : son nombre n'est pas lisible.
 
 ## [Non publié] — 2026-12-22, rapport exploratoire en fichier
 
