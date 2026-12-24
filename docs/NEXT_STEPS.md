@@ -1,10 +1,56 @@
 # Prochaines étapes
 
-**Mis à jour le 2026-12-22 vers 21:17 UTC** (`main` = `212203e`). À lire après `docs/PROGRESS.md`. La version du
+**Mis à jour le 2026-12-23 au soir** (`main` = `7614e82`). À lire après `docs/PROGRESS.md`. La version du
 2026-12-08 (procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la
 procédure du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
 
-## Mise à jour du 2026-12-22 à 21:17 UTC (`main` = `212203e`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-23 au soir (`main` = `7614e82`) — prime sur les sections suivantes
+
+Heures UTC. Ce sont des échéances maximales, jamais des heures d'attente.
+
+| Quand | Quoi | Accord du jour demandé |
+| --- | --- | --- |
+| 23/12, après la sauvegarde de 22:30, ou 24/12 après `sim-s02` | Import HISTO-XM : contrôle à blanc, puis import | oui, deux fois |
+| 24/12 matin, lancement au plus tard à 09:50 | Séance de quatre passages sur A, lue à l'écran | oui |
+| 24/12, 11:30 | Tout est arrêté sur A et B | — |
+| 24/12, 12:00 à 16:00 | Session `sim-s02`, à la version `437a9e8b` | oui |
+| 24/12, après `sim-s02` | Comparaison de l'écran et de la base, puis déclaration de mise en service si M1 à M5 sont constatés | — |
+| 24/12 après `sim-s02`, ou ensuite | Première lecture de B | oui |
+| 25/12 | `sim-s03`, seulement si `sim-s02` ne finit pas normalement | oui, et un mandat signé |
+
+Pendant une séance, aucun autre programme Python du projet ne tourne, et un seul terminal de démo est ouvert.
+
+### Ordre des fusions
+
+Une à la fois, à jour sur `main`, verte en CI. Aucune fusion pendant la séance sur A, ni le 24/12 de 11:30 à la fin de
+la comparaison qui suit `sim-s02`.
+
+1. Sans dépendance : cette documentation ; les rapports exploratoires XM, après accord sur leurs essais modifiés.
+2. Écrans : incidents, arrêt d'urgence, intentions et positions perdues.
+3. Preuve d'audit et sa migration (0020).
+4. Correctif du service : console, journal, motif des refus. Il ouvre l'exploitation continue.
+5. Copie en base de l'arrêt d'urgence.
+6. Sorties quand l'heure du serveur est refusée, bail d'envoi, expositions par instrument, puis heure du serveur par
+   compte.
+7. ADR 0048, choix B, et sa migration (0021).
+8. Plan de phase ; pire prix ; libellés de l'interface ; garde du dernier compte.
+9. Ensuite : amendement 2 de l'ADR 0046, annulation des ordres en attente, branchement du pire prix, ADR 0036 renforcé.
+
+### Gestes du propriétaire
+
+1. Confirmer chaque séance le jour même.
+2. Fusionner, une PR à la fois, six contrôles verts sur le SHA final.
+3. Répondre aux textes présentés : admission des stratégies, identification des comptes, règle des swaps, courtier
+   simulé en exécution instantanée, conditions d'une première utilisation du fournisseur d'IA.
+
+### Points d'arrêt (23/12 au soir)
+
+- Aucune séance, aucun import et aucune lecture sans la confirmation du jour. Une session finie ou coupée ne reprend
+  pas.
+- Aucune migration de DEV-SIM ni de la base du propriétaire sans accord distinct.
+- Aucun ordre, aucun `order_check`, aucun accès au coffre, aucun gardien chargé, aucune fusion par une session.
+
+## Mise à jour du 2026-12-22 à 21:17 UTC (`main` = `212203e`)
 
 Cible : **le 24 décembre**, plateforme d'observation et de simulation avec interface. Heures UTC, visées, sans engagement.
 

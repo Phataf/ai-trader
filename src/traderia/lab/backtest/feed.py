@@ -15,7 +15,7 @@ from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Final
+from typing import Any, Final
 
 from traderia.core.contracts import Bar, DataOrigin, Tick
 from traderia.core.contracts.lab import DatasetRef
@@ -214,17 +214,19 @@ def build_series(
     return series
 
 
-def load_dataset_bars(
+def _select(
     catalog: DatasetCatalog,
     ref: DatasetRef,
     *,
+    columns: str,
+    order: str,
     start: datetime,
     end: datetime,
     clock: Clock,
     symbols: Sequence[str] = (),
-) -> list[Bar]:
-    """Barres d'une version exacte du catalogue, de provenance nommée, entièrement comprises dans ``[start, end)`` :
-    ouvertes à ``start`` ou après, closes à ``end`` au plus tard. L'intégrité est vérifiée avant toute lecture."""
+) -> list[tuple[Any, ...]]:
+    """Colonnes demandées des barres d'une version exacte du catalogue, de provenance nommée, entièrement comprises dans
+    ``[start, end)``. L'intégrité est vérifiée avant toute lecture."""
     descriptor = catalog.get(ref.dataset_id, ref.version)
     if descriptor.kind != "BARS":
         raise BacktestError("le backtest lit des barres")
@@ -241,9 +243,50 @@ def load_dataset_bars(
         params.append(list(symbols))
     with store.connect() as connection:
         connection.execute(f"SET memory_limit = '{DUCKDB_MEMORY_LIMIT}'")
-        columns = "account_ref, symbol, timeframe, open_time_utc, open, high, low, close, tick_volume, spread_points"
-        query = f"SELECT {columns}, real_volume FROM bars WHERE {where} ORDER BY symbol, open_time_utc"  # noqa: S608
-        rows = connection.execute(query, params).fetchall()  # clauses fixes ; toutes les valeurs sont liées
+        query = f"SELECT {columns} FROM bars WHERE {where} ORDER BY {order}"  # noqa: S608
+        return connection.execute(query, params).fetchall()  # clauses fixes ; toutes les valeurs sont liées
+
+
+def dataset_open_times(
+    catalog: DatasetCatalog, ref: DatasetRef, *, start: datetime, end: datetime, clock: Clock, symbol: str
+) -> list[datetime]:
+    """Heures d'ouverture des barres d'un instrument, sans aucune colonne de prix : de quoi compter les jours d'un
+    segment scellé sans le lire."""
+    rows = _select(
+        catalog,
+        ref,
+        columns="DISTINCT open_time_utc",
+        order="open_time_utc",
+        start=start,
+        end=end,
+        clock=clock,
+        symbols=(symbol,),
+    )
+    return [row[0] for row in rows]
+
+
+def load_dataset_bars(
+    catalog: DatasetCatalog,
+    ref: DatasetRef,
+    *,
+    start: datetime,
+    end: datetime,
+    clock: Clock,
+    symbols: Sequence[str] = (),
+) -> list[Bar]:
+    """Barres d'une version exacte du catalogue, de provenance nommée, entièrement comprises dans ``[start, end)`` :
+    ouvertes à ``start`` ou après, closes à ``end`` au plus tard. L'intégrité est vérifiée avant toute lecture."""
+    columns = "account_ref, symbol, timeframe, open_time_utc, open, high, low, close, tick_volume, spread_points"
+    rows = _select(
+        catalog,
+        ref,
+        columns=f"{columns}, real_volume",
+        order="symbol, open_time_utc",
+        start=start,
+        end=end,
+        clock=clock,
+        symbols=symbols,
+    )
     return [
         Bar(
             account_ref=row[0],
