@@ -453,7 +453,7 @@ def test_a_number_that_cannot_be_written_never_delays_a_close(
         assert bench.statuses(SESSION) == [("order", S.FILLED if failure is None else S.UNKNOWN)]
         waited.append(passes_to_close(bench, running))
         bench.failure = None
-        bench.run(running, 3)  # la passerelle attend cinq secondes pour se reconstruire
+        bench.run(running, 3)  # l'issue se relit, puis s'écrit avec son numéro
         [row] = bench.rows
         assert (row.order_ticket, row.status) == (held.identifier, S.FILLED)
         running.close()

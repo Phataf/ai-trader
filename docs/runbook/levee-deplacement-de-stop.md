@@ -1,7 +1,7 @@
 # Levée d'un déplacement de stop sans issue
 
 Règle : `docs/adr/0048-amendement-1-deplacement-de-stop.md`. Code : `src/traderia/mt5/stop_move_releases.py`. Aucun
-service ne l'utilise encore : personne ne déplace de stop.
+service ne l'utilise encore : personne ne déplace de stop. Migration `0021`, sur les bases jetables de la CI seulement.
 
 ## Avant de brancher un service qui déplace des stops
 
@@ -33,5 +33,7 @@ service ne l'utilise encore : personne ne déplace de stop.
 | `stop_move_release.reading_unproven` | avertissement | une lecture n'est pas valable ; l'attente recommence | rien, sauf si cela dure |
 | `stop_move_release.link_lost` | avertissement | liaison coupée entre deux lectures ; l'attente recommence | rien, sauf si cela dure |
 | `stop_move_release.base_unread` | avertissement | la base ne répond pas ; rien n'est levé | vérifier la base |
+| `stop_move_release.position_unrecognised` | critique | une position lue est peut-être celle qu'on attend, sous un autre ticket : rien n'est levé | regarder la position dans le terminal |
+| `stop_move_release.hold_ended` | information | deux lectures sans aucune position levée ni inconnue : les entrées ne sont plus retenues | rien |
 
 Personne n'écrit ni ne corrige une levée à la main.
