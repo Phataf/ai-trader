@@ -101,7 +101,7 @@ def test_the_constants_follow_the_conception() -> None:
 
 
 def test_only_control_and_exec_read_the_five_tables(pg_db: PgTestDatabase) -> None:
-    assert migrate.current_revision(pg_db.engine) == "0020"  # tête : la preuve d'audit suit les vues de la simulation
+    assert migrate.current_revision(pg_db.engine) == "0021"  # tête : les preuves d'une admission suivent la 0020
     assert writer_exists(pg_db.engine)  # à la tête, le rôle d'écriture est relu : la preuve ne tient pas au vide
     assert identity_rights(pg_db.engine) == {(role, table, "*") for role in READERS for table in TABLES}
 
