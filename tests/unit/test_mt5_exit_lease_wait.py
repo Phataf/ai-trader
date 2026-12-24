@@ -1,27 +1,27 @@
-"""Une sortie et la preuve du bail : ce qui la retient aujourd'hui, et ce que donnerait un renouvellement avant l'envoi.
+"""Une sortie et la preuve du bail : ce qui la retient aujourd'hui, et ce que donnerait un battement joint à l'envoi.
 
 Le connecteur n'envoie rien si la preuve du bail a 20 s ou plus. La règle évite qu'un programme réveillé trop tard
-agisse après son successeur ; elle retient aussi des sorties. Ces essais montrent :
+agisse après son successeur ; elle retient aussi des sorties. Trois versions passent les mêmes essais :
 
-1. **la règle** : rien ne part à 20 s, le refus est certain, et la sortie repart après un battement réussi ;
-2. **un défaut sans aucune panne** : dans un long passage, le quota espace les fermetures et la preuve vieillit ;
-3. **la solution proposée** (``Renewal``, écrite ici seulement : le connecteur ne change pas) : battre dans le même fil,
-   avant la préparation, pendant l'attente du quota et à la fin de la préparation. Le contrôle final reste ;
-4. **ce qu'elle ne change pas** : base coupée, bail repris par un successeur ;
-5. **pourquoi aucune exception** : ce que ferait un envoi tardif, action par action, sur le faux courtier.
+- ``BEFORE`` : sans la règle, comme avant elle ;
+- ``RULE`` : la règle, telle que le connecteur la porte ;
+- ``JOINT`` : la solution proposée, écrite ici seulement. Le passage à ``SENDING`` est déjà le dernier appel à la base
+  avant l'envoi ; il bat aussi le bail, dans la même transaction. Aucun appel de plus, et le contrôle final reste.
 
 Le bail et le quota sont ceux du service (``ConnectorLease``, ``PgSharedBudget``) ; la base est un modèle en mémoire des
-fonctions de la migration 0007. Ni PostgreSQL, ni XM : ``SIMULATED``.
+fonctions des migrations 0007 et 0018. Le nombre d'appels d'une fermeture est une hypothèse : le service XM n'existe
+pas. Ni PostgreSQL, ni XM : ``SIMULATED``.
 """
 
 from __future__ import annotations
 
 import importlib
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from decimal import Decimal
+from enum import StrEnum
 from typing import Any, cast
 from uuid import UUID, uuid4
 
@@ -54,8 +54,7 @@ STALE = float(
     importlib.import_module("traderia.storage.db.migrations.versions.0007_broker_budgets").LEASE_STALE_SECONDS
 )
 STATEMENT_LIMIT = 10.0  # durée maximale d'une requête, celle du service simulé
-RENEW_AFTER = 5.0  # solution proposée : âge de la preuve à partir duquel on bat
-SLICE = 5.0  # solution proposée : tranche d'attente du quota entre deux regards sur la preuve
+COMMAND_LIFE = 30.0  # échéance d'une fermeture signée, relue juste avant l'envoi
 VOLUME = Decimal("0.05")
 REFUSED = (BrokerDisconnectedError, SharedBudgetUnavailableError)  # rien n'a été transmis, c'est certain
 
@@ -88,6 +87,10 @@ class Database:
         self.reachable = True
         self.latency = 0.0
         self.heartbeats = 0
+        self.moves = 0  # passages à SENDING écrits
+        self.calls = 0
+        self.move_refused = False  # la base refuse le passage
+        self.answer_lost = False  # la transaction est validée, sa réponse se perd
 
     @contextmanager
     def begin(self) -> Iterator[Database]:
@@ -99,6 +102,7 @@ class Database:
             return Answer(0)
         if not self.reachable:
             raise DBAPIError(sql, params, SqlError(None))
+        self.calls += 1
         self.time.sleep(min(self.latency, STATEMENT_LIMIT))
         if self.latency > STATEMENT_LIMIT:
             raise DBAPIError(sql, params, SqlError("57014"))  # query_canceled
@@ -114,9 +118,22 @@ class Database:
         elif "reserve_broker_budget" in sql:
             if not mine or self.time.monotonic() - self.beaten_at >= STALE:
                 raise _lock_not_available(sql, given)
+        elif "move_command" in sql:
+            self._move(sql, given, mine=mine)
         else:
             raise NotImplementedError(sql)
         return Answer(0)
+
+    def _move(self, sql: str, given: Mapping[str, Any], *, mine: bool) -> None:
+        """Le passage à SENDING, et le battement joint s'il est demandé : une transaction, tout ou rien."""
+        stale = not given["joint"] and self.time.monotonic() - self.beaten_at >= STALE
+        if not mine or stale or self.move_refused:
+            raise _lock_not_available(sql, given)
+        self.moves += 1
+        if given["joint"]:
+            self.beaten_at = self.time.monotonic()
+        if self.answer_lost:
+            raise DBAPIError(sql, given, SqlError(None))
 
     def _acquire(self, given: Mapping[str, Any]) -> Answer:
         now = self.time.monotonic()
@@ -143,46 +160,53 @@ def new_lease(database: Database) -> ConnectorLease:
     )
 
 
-# ------------------------------------------------------------------------------------------------ solution proposée
+# ------------------------------------------------------------------------------------------------ banc
 
 
-class Renewal:
-    """Battre dans le fil qui envoie. Un battement réussi prouve que personne n'a pris le bail ; en échec, la preuve est
-    effacée et le contrôle final refuse. Figé avec ce fil, il ne bat plus : un successeur peut prendre le bail."""
+class Version(StrEnum):
+    BEFORE = "before"
+    RULE = "rule"
+    JOINT = "joint"
 
-    def __init__(self, lease: ConnectorLease, time: FakeTime) -> None:
-        self._lease = lease
+
+class _NoRule:
+    """Avant la règle : la preuve ne vieillit pas. La base garde ses propres refus, à 30 s."""
+
+    def __init__(self, time: FakeTime) -> None:
         self._time = time
 
-    def keep(self) -> None:
-        proven = self._lease.proven_at()
-        if proven is None or self._time.monotonic() - proven >= RENEW_AFTER:
-            with suppress(LeaseError):
-                self._lease.heartbeat()
+    def proven_at(self) -> float:
+        return self._time.monotonic()
 
-    def sleep(self, seconds: float) -> None:
-        """Remplace l'attente du limiteur, dont aucune règle ne change."""
-        while seconds > 0.0:
-            part = min(SLICE, seconds)
-            self._time.sleep(part)
-            seconds -= part
-            self.keep()
+
+@dataclass
+class Tally:
+    """Un passage : départs, et refus par cause. Aucun refus ne transmet quoi que ce soit."""
+
+    sent: int = 0
+    held: int = 0  # le bail ou le quota, avant tout envoi
+    late: int = 0  # commande échue avant l'envoi
+    order: list[int] = field(default_factory=list)
 
 
 class Bench:
     """Un connecteur en trading sur le faux courtier, son bail et son quota."""
 
-    def __init__(self, *, positions: int = 1, renewed: bool = False) -> None:
+    def __init__(
+        self, *, positions: int = 1, version: Version = Version.RULE, reads_before: int = 1, reads_after: int = 1
+    ) -> None:
         self.time = FakeTime()
         self.database = Database(self.time)
         self.lease = new_lease(self.database)
         self.lease.acquire()
-        self.renewal = Renewal(self.lease, self.time) if renewed else None
+        self.version = version
+        self.reads_before = reads_before
+        self.reads_after = reads_after
         self.broker: FakeBroker = make_broker(connect=False)
         limiter = RateLimiter(
             policy(),
             monotonic=self.time.monotonic,
-            sleep=self.time.sleep if self.renewal is None else self.renewal.sleep,
+            sleep=self.time.sleep,
             shared=PgSharedBudget(lease=self.lease, vps_ref="vps-a"),
             scope=BudgetScope("vps-a", "terminal-a", "xm-demo-a"),
             wall_clock=lambda: START,
@@ -193,7 +217,7 @@ class Bench:
             limiter,
             trading_enabled=True,
             monotonic=self.time.monotonic,
-            lease=self.lease,
+            lease=_NoRule(self.time) if version is Version.BEFORE else self.lease,
         )
         self.adapter.connect(LOGIN, SERVER, PASSWORD)
         quote(self.broker, "1.10000", "1.10010")
@@ -208,35 +232,69 @@ class Bench:
     def held(self, ticket: int) -> BrokerPosition:
         return next(p for p in self.broker.positions() if p.ticket == ticket)
 
-    def prepared(self, request: BrokerRequest, ticket: int) -> Callable[[], object]:
-        if self.renewal is not None:
-            self.renewal.keep()
-        call = self.adapter.prepare_send(request, closing=self.held(ticket))
-        if self.renewal is not None:
-            self.renewal.keep()
-        return call
+    def _read(self, times: int) -> None:
+        self.time.sleep(times * self.database.latency)
 
-    def close(self, ticket: int, *, writes: int = 0) -> bool:
-        """``False`` : refus certain, rien n'est parti. ``writes`` : appels à la base entre préparation et envoi."""
+    def write_sending(self) -> None:
+        """``SENDING``, dernier appel à la base avant l'envoi. ``JOINT`` : la même transaction bat le bail, et sa
+        réussite vaut preuve, datée d'avant l'appel comme celle d'un battement."""
+        started = self.time.monotonic()
+        parameters = {
+            "process": self.lease.process_id,
+            "generation": self.lease.token(),
+            "joint": self.version is Version.JOINT,
+        }
         try:
-            call = self.prepared(whole(ticket), ticket)
-            self.time.sleep(writes * self.database.latency)
+            with self.database.begin() as connection:
+                connection.execute("SELECT tia.move_command(...)", parameters)
+        except DBAPIError as error:
+            raise BrokerDisconnectedError("SENDING refusé : rien n'a été transmis") from error
+        if self.version is Version.JOINT:
+            with self.lease._lock:
+                self.lease._proven_at = started
+
+    def close(self, ticket: int, *, frozen: float = 0.0, tally: Tally | None = None) -> bool:
+        """Une fermeture entière ; ``False`` : refus certain, rien n'est parti. ``frozen`` : pause après SENDING."""
+        seen = Tally() if tally is None else tally
+        signed = self.time.monotonic()
+        try:
+            self._read(self.reads_before)
+            call = self.adapter.prepare_send(whole(ticket), closing=self.held(ticket))
+            self._read(self.reads_after)
+            if self.time.monotonic() - signed < COMMAND_LIFE:
+                self.write_sending()
+                self.time.sleep(frozen)
+            if self.time.monotonic() - signed >= COMMAND_LIFE:
+                seen.late += 1
+                return False
             call()
         except REFUSED:
+            seen.held += 1
             return False
+        seen.sent += 1
         self.left_at[ticket] = round(self.time.monotonic() - self.started)
         return True
 
     def departures(self) -> list[float]:
-        return [self.left_at[ticket] for ticket in self.tickets]
+        return [self.left_at[ticket] for ticket in self.tickets if ticket in self.left_at]
 
-    def one_pass(self, *, writes: int = 0) -> list[bool]:
+    def one_pass(self) -> Tally:
         """Un passage de la boucle : toutes les sorties dues, puis un seul battement, à la fin."""
-        due = [ticket for ticket in self.tickets if any(p.ticket == ticket for p in self.broker.positions())]
-        sent = [self.close(ticket, writes=writes) for ticket in due]
+        tally = Tally()
+        for ticket in [t for t in self.tickets if any(p.ticket == t for p in self.broker.positions())]:
+            self.close(ticket, tally=tally)
         with suppress(LeaseError):
             self.lease.heartbeat()
-        return sent
+        return tally
+
+    def passes(self, limit: int = 20) -> Tally:
+        """Des passages jusqu'à ce que tout soit fermé ; rend le premier."""
+        first = self.one_pass()
+        for _ in range(limit):
+            if not self.broker.positions():
+                break
+            self.one_pass()
+        return first
 
 
 def whole(ticket: int) -> BrokerRequest:
@@ -247,10 +305,10 @@ def whole(ticket: int) -> BrokerRequest:
 
 
 @pytest.mark.parametrize(("age", "sent"), [(19.999, True), (LEASE_SEND_WINDOW_SECONDS, False), (29.0, False)])
-def test_today_an_exit_is_held_once_the_proof_is_twenty_seconds_old(age: float, sent: bool) -> None:
+def test_an_exit_is_held_once_the_proof_is_twenty_seconds_old(age: float, sent: bool) -> None:
     bench = Bench()
     [ticket] = bench.tickets
-    call = bench.prepared(whole(ticket), ticket)
+    call = bench.adapter.prepare_send(whole(ticket), closing=bench.held(ticket))
     bench.lease.heartbeat()
     bench.time.sleep(age)
     if sent:
@@ -262,7 +320,7 @@ def test_today_an_exit_is_held_once_the_proof_is_twenty_seconds_old(age: float, 
     assert bench.broker.send_count == 0 and bench.held(ticket).stop_loss == Decimal("1.09000")  # le stop reste posé
 
 
-def test_today_the_held_exit_leaves_again_after_a_heartbeat_and_one_second() -> None:
+def test_the_held_exit_leaves_again_after_a_heartbeat_and_one_second() -> None:
     bench = Bench()
     [ticket] = bench.tickets
     bench.time.sleep(25)
@@ -287,95 +345,131 @@ def test_today_the_held_exit_leaves_again_after_a_heartbeat_and_one_second() -> 
 # ------------------------------------------------------------------------------------------------ 2. sans panne
 
 
-def test_today_a_long_pass_holds_exits_without_any_outage() -> None:
-    bench = Bench(positions=12)
-    assert bench.one_pass() == [True] * 6 + [False] * 6
-    assert len(bench.broker.positions()) == 6
-
-
-# ------------------------------------------------------------------------------------------------ 3. la solution
-
-
-def test_renewed_every_exit_of_a_long_pass_leaves() -> None:
-    bench = Bench(positions=12, renewed=True)
-    assert bench.one_pass() == [True] * 12
-    assert bench.broker.positions() == ()
-
-
 def test_when_each_of_twelve_exits_leaves() -> None:
-    """Le quota admet neuf demandes par minute, à 3 s d'écart. La septième fermeture part à 63 s au lieu de 21 s :
-    les six refusées ont pris leur place dans le quota sans rien envoyer."""
-    departures = {}
-    for renewed in (False, True):
-        bench = Bench(positions=12, renewed=renewed)
-        while bench.broker.positions():
-            bench.one_pass()
-        departures[renewed] = bench.departures()
-    assert departures[False] == [3, 6, 9, 12, 15, 18, 63, 66, 69, 72, 75, 78]
-    assert departures[True] == [3, 6, 9, 12, 15, 18, 21, 24, 27, 63, 66, 69]
+    """Le quota admet neuf demandes par minute, à 3 s d'écart. Sous la règle seule, la septième fermeture part à 63 s
+    au lieu de 21 s : les six refusées ont pris leur place dans le quota sans rien envoyer."""
+    left = {}
+    for version in Version:
+        bench = Bench(positions=12, version=version)
+        bench.passes()
+        left[version] = bench.departures()
+    assert left[Version.BEFORE] == [3, 6, 9, 12, 15, 18, 21, 24, 27, 63, 66, 69]
+    assert left[Version.RULE] == [3, 6, 9, 12, 15, 18, 63, 66, 69, 72, 75, 78]
+    assert left[Version.JOINT] == left[Version.BEFORE]
 
 
-@pytest.mark.parametrize("pause", [25.0, 31.0, 600.0])
-def test_renewed_an_exit_leaves_at_once_after_a_long_pause_nobody_used(pause: float) -> None:
-    bench = Bench(renewed=True)
-    [ticket] = bench.tickets
-    bench.time.sleep(pause)  # le programme était figé, aucun autre n'a pris le bail
-    assert bench.close(ticket)
-    with pytest.raises(LeaseError):
-        new_lease(bench.database).acquire()  # le bail est neuf : un autre programme ne peut plus le prendre
+# ------------------------------------------------------------------------------------------------ 3. base lente
+
+SLOW = [
+    # par appel, puis pour chaque version : départs du premier passage, instant du dernier départ (None : rien ne part)
+    (0.0, (9, 69), (6, 78), (9, 69)),
+    (1.0, (5, 87), (3, 146), (12, 77)),
+    (2.0, (2, 281), (1, 533), (12, 121)),
+    (3.0, (1, 708), (1, 708), (12, 180)),
+    (4.0, (1, 856), (0, None), (12, 240)),
+    (5.0, (1, 1015), (0, None), (12, 300)),
+    (6.0, (0, None), (0, None), (0, None)),
+    (7.0, (0, None), (0, None), (0, None)),
+]
 
 
-@pytest.mark.parametrize(
-    ("latency", "today", "proposed", "last"), [(0.0, 6, 12, 69), (1.0, 4, 12, 80), (3.0, 1, 12, 216), (6.5, 0, 12, 465)]
-)
-def test_renewed_with_a_slow_database_every_exit_leaves_later(
-    latency: float, today: int, proposed: int, last: int
+@pytest.mark.parametrize(("latency", "before", "rule", "joint"), SLOW)
+def test_twelve_exits_with_a_slow_database(
+    latency: float, before: tuple[int, int | None], rule: tuple[int, int | None], joint: tuple[int, int | None]
 ) -> None:
-    """Chaque appel à la base prend ``latency`` ; deux autres suivent la préparation (vérification, puis SENDING). Un
-    battement retarde les sorties suivantes d'un appel, comme la réservation du quota."""
-    sent = {}
-    for renewed in (False, True):
-        bench = Bench(positions=12, renewed=renewed)
+    """Chaque appel à la base prend ``latency``. Cinq par fermeture : une lecture, deux réservations de quota
+    (la demande et le contrôle de la liaison), une relecture, puis SENDING."""
+    seen = []
+    for version in (Version.BEFORE, Version.RULE, Version.JOINT):
+        bench = Bench(positions=12, version=version)
         bench.database.latency = latency
-        sent[renewed] = sum(bench.one_pass(writes=2))
-        assert bench.broker.send_count == sent[renewed]
-    assert (sent[False], sent[True]) == (today, proposed)
-    assert max(bench.left_at.values()) == last
+        first = bench.passes()
+        left = bench.departures()
+        assert len(left) == bench.broker.send_count and len(left) in (0, 12)
+        seen.append((first.sent, max(left) if left else None))
+    assert seen == [before, rule, joint]
 
 
-def test_renewed_a_database_slower_than_seven_seconds_a_call_still_holds_exits() -> None:
-    bench = Bench(renewed=True)
-    [ticket] = bench.tickets
-    bench.database.latency = 7.0
-    assert not bench.close(ticket, writes=2) and bench.broker.send_count == 0
-    bench.database.latency = 0.0
-    assert bench.close(ticket)
+@pytest.mark.parametrize(("reads_before", "reads_after"), [(1, 1), (2, 1), (1, 2), (6, 3)])
+@pytest.mark.parametrize("latency", [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 7.0, 9.0])
+@pytest.mark.parametrize("positions", [1, 12])
+def test_joint_no_exit_leaves_later_than_before_the_rule(
+    positions: int, latency: float, reads_before: int, reads_after: int
+) -> None:
+    """La comparaison qui compte, sortie par sortie : jamais plus tard qu'avant la règle, et rien de perdu."""
+    left = {}
+    for version in (Version.BEFORE, Version.JOINT):
+        bench = Bench(positions=positions, version=version, reads_before=reads_before, reads_after=reads_after)
+        bench.database.latency = latency
+        bench.passes()
+        left[version] = bench.departures()
+    assert len(left[Version.JOINT]) == len(left[Version.BEFORE])
+    assert all(joint <= before for joint, before in zip(left[Version.JOINT], left[Version.BEFORE], strict=True))
+
+
+def test_joint_adds_no_call_to_the_database() -> None:
+    calls = {}
+    for version in Version:
+        bench = Bench(version=version)
+        [ticket] = bench.tickets
+        already = bench.database.calls
+        assert bench.close(ticket)
+        calls[version] = (bench.database.calls - already, bench.database.moves, bench.database.heartbeats)
+    assert set(calls.values()) == {(3, 1, 1)}  # deux réservations, SENDING ; le seul battement est celui du démarrage
 
 
 # ---------------------------------------------------------------------------------------------- 4. ce qui ne change pas
 
 
-@pytest.mark.parametrize("renewed", [False, True])
-def test_with_the_database_down_no_exit_leaves_even_under_a_fresh_proof(renewed: bool) -> None:
-    """Le quota partagé vit en base : ce refus existait avant la règle des 20 s, et le renouvellement n'y peut rien."""
-    bench = Bench(renewed=renewed)
+@pytest.mark.parametrize("version", Version)
+def test_with_the_database_down_no_exit_leaves_even_under_a_fresh_proof(version: Version) -> None:
+    """Le quota partagé et SENDING vivent en base : ce refus existait avant la règle des 20 s."""
+    bench = Bench(version=version)
     [ticket] = bench.tickets
     bench.database.reachable = False
     with pytest.raises(SharedBudgetUnavailableError):
-        bench.prepared(whole(ticket), ticket)
+        bench.adapter.prepare_send(whole(ticket), closing=bench.held(ticket))
     assert bench.broker.send_count == 0
     bench.database.reachable = True
     bench.lease.heartbeat()
     assert bench.close(ticket)
 
 
-@pytest.mark.parametrize("renewed", [False, True])
-def test_a_program_awake_after_its_successor_never_sends(renewed: bool) -> None:
-    bench = Bench(renewed=renewed)
+@pytest.mark.parametrize(("version", "sent"), [(Version.BEFORE, True), (Version.RULE, False), (Version.JOINT, True)])
+def test_an_exit_whose_lease_was_silent_for_twenty_five_seconds(version: Version, sent: bool) -> None:
+    bench = Bench(version=version)
     [ticket] = bench.tickets
-    call = bench.prepared(whole(ticket), ticket)
+    bench.time.sleep(25.0)
+    assert bench.close(ticket) is sent
+
+
+@pytest.mark.parametrize("version", Version)
+@pytest.mark.parametrize("pause", [31.0, 600.0])
+def test_after_a_long_pause_nobody_used_the_exit_leaves_at_the_next_pass(pause: float, version: Version) -> None:
+    """La base refuse le quota d'un bail muet depuis 30 s, règle ou non ; le battement de fin de passage le rend."""
+    bench = Bench(version=version)
+    bench.time.sleep(pause)
+    assert (bench.one_pass().sent, bench.one_pass().sent) == (0, 1)
+
+
+@pytest.mark.parametrize(("version", "sent"), [(Version.BEFORE, True), (Version.RULE, False), (Version.JOINT, False)])
+def test_joint_a_program_frozen_after_sending_still_sends_nothing(version: Version, sent: bool) -> None:
+    """Le contrôle final reste : figé 20 s après SENDING, le programme ne sait plus si le bail est à lui."""
+    bench = Bench(version=version)
+    [ticket] = bench.tickets
+    assert bench.close(ticket, frozen=20.0) is sent
+    assert bench.broker.send_count == int(sent)
+
+
+@pytest.mark.parametrize("version", [Version.RULE, Version.JOINT])
+def test_a_program_awake_after_its_successor_never_sends(version: Version) -> None:
+    bench = Bench(version=version)
+    [ticket] = bench.tickets
+    call = bench.adapter.prepare_send(whole(ticket), closing=bench.held(ticket))
     bench.time.sleep(31)
     new_lease(bench.database).acquire()  # le successeur a pris le bail
+    with pytest.raises(BrokerDisconnectedError):
+        bench.write_sending()
     with pytest.raises(BrokerDisconnectedError):
         call()
     assert not bench.close(ticket)
@@ -383,6 +477,71 @@ def test_a_program_awake_after_its_successor_never_sends(renewed: bool) -> None:
         bench.lease.heartbeat()
     assert bench.lease.excluded() and not bench.close(ticket)
     assert bench.broker.send_count == 0
+
+
+@pytest.mark.parametrize("broken", ["base trop lente", "bail repris", "passage refusé", "réponse perdue"])
+def test_joint_renewal_and_sending_succeed_together_or_nothing_is_sent(broken: str) -> None:
+    """Une seule transaction. Sans réponse, le programme ignore si elle est validée : il n'a ni preuve, ni envoi."""
+    bench = Bench(version=Version.JOINT)
+    [ticket] = bench.tickets
+    call = bench.adapter.prepare_send(whole(ticket), closing=bench.held(ticket))
+    proven, beaten = bench.lease.proven_at(), bench.database.beaten_at
+    bench.time.sleep(20.0 if broken != "bail repris" else 31.0)
+    if broken == "base trop lente":
+        bench.database.latency = STATEMENT_LIMIT + 1
+    elif broken == "bail repris":
+        new_lease(bench.database).acquire()
+        beaten = bench.database.beaten_at
+    elif broken == "passage refusé":
+        bench.database.move_refused = True
+    else:
+        bench.database.answer_lost = True
+    with pytest.raises(BrokerDisconnectedError):
+        bench.write_sending()
+    assert bench.lease.proven_at() == proven
+    written = broken == "réponse perdue"
+    assert (bench.database.moves, bench.database.beaten_at != beaten) == (int(written), written)
+    with pytest.raises(BrokerDisconnectedError):  # même en passant outre le refus, le contrôle final retient
+        call()
+    assert bench.broker.send_count == 0
+
+
+def test_joint_the_proof_is_dated_before_the_call() -> None:
+    """Un appel de 9 s prouve le bail à l'instant où il part, pas à celui de la réponse : il reste 11 s, pas 20."""
+    bench = Bench(version=Version.JOINT)
+    [ticket] = bench.tickets
+    call = bench.adapter.prepare_send(whole(ticket), closing=bench.held(ticket))
+    bench.database.latency = 9.0
+    started = bench.time.monotonic()
+    bench.write_sending()
+    assert bench.lease.proven_at() == started
+    bench.time.sleep(11.0)
+    with pytest.raises(BrokerDisconnectedError):
+        call()
+
+
+def test_joint_the_quota_wait_comes_before_the_proof() -> None:
+    """Après une attente de quota de 25 s, l'envoi part : la preuve vient de SENDING, écrit ensuite."""
+    sent = {}
+    for version in (Version.RULE, Version.JOINT):
+        bench = Bench(version=version)
+        [ticket] = bench.tickets
+        call = bench.adapter.prepare_send(whole(ticket), closing=bench.held(ticket))
+        bench.time.sleep(25.0)
+        bench.write_sending()
+        with suppress(BrokerDisconnectedError):
+            call()
+        sent[version] = bench.broker.send_count
+    assert sent == {Version.RULE: 0, Version.JOINT: 1}
+
+
+def test_joint_nobody_takes_the_lease_just_renewed_by_sending() -> None:
+    bench = Bench(version=Version.JOINT)
+    bench.time.sleep(29)
+    bench.write_sending()
+    bench.time.sleep(29)
+    with pytest.raises(LeaseError):
+        new_lease(bench.database).acquire()
 
 
 # ------------------------------------------------------------------------------------------------ 5. aucune exception
