@@ -40,6 +40,7 @@ from traderia.control.risk.assemble import RiskAssemblyLimits
 from traderia.control.risk.rules import RiskSettings
 from traderia.control.simulation import SimulationStatus, ephemeral_keyring
 from traderia.control.stop_request import StopRequest
+from traderia.control_service.exit_alerts import ExitAlerts
 from traderia.control_service.exit_recovery import ExitRecovery, RecoveryPhase
 from traderia.control_service.judge import EntryJudge, JudgeSettings
 from traderia.control_service.loop import LoopSettings, SimulatedAccountLoop
@@ -232,6 +233,12 @@ class _Composition:
         )
         origins = None if stores.entries is None else BrokerOrigins(self.broker, stores.entries)
         self.recovery = ExitRecovery(stores.exits, self.clock, accounts=frozenset({self.ref}), origins=origins)
+        self.exit_alerts = ExitAlerts(
+            self.ref,
+            unconfirmed=lambda: self.recovery.unconfirmed(self.ref),
+            clock=self.clock,
+            monotonic=self.world.monotonic,
+        )
         self.binding = AccountBinding(
             account_ref=self.ref,
             mode=TradingMode.DEMO,
@@ -454,6 +461,7 @@ class _Composition:
                     send=send,
                     read=outcomes,
                     clock=clock,
+                    alerts=self.exit_alerts,
                 ),
                 entry_sender=SignedEntrySender(
                     account_ref=self.ref,
@@ -524,6 +532,7 @@ class _Composition:
             ),
             clock=self.clock,
             monotonic=self.world.monotonic,
+            alerts=self.exit_alerts,
         )
 
 

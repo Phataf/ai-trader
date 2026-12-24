@@ -1,0 +1,158 @@
+"""Alerte des fermetures dues qui attendent (demande du propriétaire, avant le premier ordre en démo XM).
+
+Ce module mesure et écrit ; la notification au propriétaire lit ces lignes ailleurs. Quatre événements, une ligne de
+journal chacun, avec le compte, le ticket d'origine de la sortie et l'instant où elle est devenue due :
+
+- ``exit_alert.overdue`` : la fermeture est due depuis 60 secondes. Répété toutes les 5 minutes tant qu'elle l'est, avec
+  la cause du moment ;
+- ``exit_alert.sent`` : une fermeture due depuis 60 secondes ou plus vient de partir. **L'alerte reste ouverte** :
+  partie n'est pas exécutée ;
+- ``exit_alert.cleared`` : la sortie n'est plus due. Le carnet ne la termine que sur la preuve que la position a
+  disparu (``ExitBook.done``) ;
+- ``exit_alert.watching`` : toutes les 60 secondes, même quand rien n'attend. Son silence est une alerte, car il dit que
+  la boucle ne tourne plus. ``exits_decided`` faux en est une autre : depuis 60 secondes, aucune décision de sortie
+  n'est allée au bout (positions illisibles, décision en échec). Une fermeture peut être due sans que personne le sache.
+
+**Le temps se compte depuis le moment où la fermeture est devenue due**, lu au carnet, jamais depuis le dernier essai :
+un redémarrage ne le remet pas à zéro, et chaque fermeture en retard se redit au premier passage. L'horloge monotone
+compte aussi, au cas où l'heure du poste reculerait.
+
+**Base coupée au moment de la décision** : la fermeture n'est pas encore au carnet, seulement parmi les événements que
+la base n'a pas confirmés (``unconfirmed``). Elle compte quand même, sous la même clé qu'après sa confirmation. Tant
+qu'il reste un tel événement, la cause est la base. Si le programme s'arrête avant que la base revienne, cette décision
+est perdue : la suivante repart de zéro.
+
+**Carnet illisible** (``look(None)``) : les fermetures déjà connues restent en retard et se répètent ; ``watching`` dit
+``book_read`` faux. « Illisible » ne vaut jamais « rien n'attend ». Après un redémarrage sur une base coupée, le carnet
+n'a pas encore été relu : aucune ligne ne nomme une position, et ``book_read`` faux est alors le seul signe.
+
+Aucune décision ne dépend de ce module : il ne retient ni ne presse aucune sortie.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+from typing import Final
+
+from traderia.control.exit_book import ExitEvent, ExitOpened
+from traderia.core.ports import Clock
+from traderia.observability.logging import get_logger
+
+_log = get_logger(__name__)
+
+OVERDUE_AFTER_SECONDS: Final = 60.0
+REPEAT_SECONDS: Final = 300.0
+WATCHING_SECONDS: Final = 60.0
+DECIDED_WITHIN_SECONDS: Final = 60.0
+POSITION_GONE: Final = "POSITION_GONE"
+
+
+class WaitCause(StrEnum):
+    BASE_SLOW = "BASE_SLOW"
+    BASE_DOWN = "BASE_DOWN"
+    BROKER_DOWN = "BROKER_DOWN"  # lecture du courtier ou prix en échec
+    MARKET_CLOSED = "MARKET_CLOSED"
+    PREVIOUS_UNSETTLED = "PREVIOUS_UNSETTLED"  # une fermeture est déjà partie : son issue reste à établir
+    POSITION_DOUBT = "POSITION_DOUBT"  # la position lue est peut-être une autre
+    OTHER = "OTHER"
+
+
+type DueSince = tuple[int, datetime]
+"""Ticket d'origine de la sortie, et instant où elle est devenue due : la clé d'une alerte."""
+
+
+@dataclass(slots=True)
+class _Waiting:
+    seen_at: float
+    told_at: float | None = None
+
+
+class ExitAlerts:
+    """Les fermetures dues d'un compte. Un seul fil : celui de sa boucle."""
+
+    def __init__(
+        self,
+        account_ref: str,
+        *,
+        unconfirmed: Callable[[], Sequence[ExitEvent]],
+        clock: Clock,
+        monotonic: Callable[[], float],
+    ) -> None:
+        """``unconfirmed`` : ``ExitRecovery.unconfirmed`` de ce compte."""
+        self._ref = account_ref
+        self._unconfirmed = unconfirmed
+        self._clock = clock
+        self._monotonic = monotonic
+        self._waiting: dict[DueSince, _Waiting] = {}
+        self._causes: dict[DueSince, WaitCause] = {}
+        self._watched_at: float | None = None
+        self._decided_at: float | None = None
+
+    def held_back(self, due: DueSince, cause: WaitCause) -> None:
+        """Cet essai n'a rien envoyé, ou rien ne prouve que la fermeture est partie ; voici pourquoi."""
+        self._causes[due] = cause
+
+    def left(self, due: DueSince) -> None:
+        """Une fermeture vient de partir ; la position reste à relire."""
+        self._causes[due] = WaitCause.PREVIOUS_UNSETTLED
+        if self._waited(due) >= OVERDUE_AFTER_SECONDS:
+            _log.warning("exit_alert.sent", **self._line(due))
+
+    def decided(self) -> None:
+        """Une décision de sortie est allée au bout, pour toutes les positions lues."""
+        self._decided_at = self._monotonic()
+
+    def look(self, due: Iterable[DueSince] | None) -> None:
+        """À chaque passage, après les sorties. ``None`` : carnet illisible."""
+        now = self._monotonic()
+        unseen = frozenset((e.position_ticket, e.at) for e in self._unconfirmed() if isinstance(e, ExitOpened))
+        known = unseen.union(due or ())
+        if due is not None:
+            self._forget(known)
+        for key in known:
+            self._waiting.setdefault(key, _Waiting(seen_at=now))
+        overdue = [key for key in sorted(self._waiting) if self._waited(key) >= OVERDUE_AFTER_SECONDS]
+        for key in overdue:
+            waiting = self._waiting[key]
+            if waiting.told_at is None or now - waiting.told_at >= REPEAT_SECONDS:
+                waiting.told_at = now
+                _log.critical("exit_alert.overdue", **self._line(key))
+        if self._watched_at is None or now - self._watched_at >= WATCHING_SECONDS:
+            self._watched_at = now
+            _log.info(
+                "exit_alert.watching",
+                account_ref=self._ref,
+                overdue_count=len(overdue),
+                book_read=due is not None,
+                exits_decided=self._decided_at is not None and now - self._decided_at < DECIDED_WITHIN_SECONDS,
+            )
+
+    def _forget(self, due: frozenset[DueSince]) -> None:
+        """Ne garde que ce qui est encore dû."""
+        for key in sorted(self._waiting.keys() - due):
+            if self._waited(key) >= OVERDUE_AFTER_SECONDS:
+                _log.warning("exit_alert.cleared", **self._line(key), outcome=POSITION_GONE)
+            del self._waiting[key]
+        self._causes = {key: cause for key, cause in self._causes.items() if key in due}
+
+    def _waited(self, due: DueSince) -> float:
+        waiting = self._waiting.get(due)
+        seen = 0.0 if waiting is None else self._monotonic() - waiting.seen_at
+        return max((self._clock.now() - due[1]).total_seconds(), seen)
+
+    def _line(self, due: DueSince) -> dict[str, str | int]:
+        ticket, since = due
+        cause = WaitCause.BASE_DOWN if self._unconfirmed() else self._causes.get(due, WaitCause.OTHER)
+        return {
+            "account_ref": self._ref,
+            "position_ticket": ticket,
+            "due_since": since.isoformat(),
+            "waited_seconds": int(self._waited(due)),
+            "cause": cause.value,
+        }
+
+
+__all__ = ["DueSince", "ExitAlerts", "WaitCause"]

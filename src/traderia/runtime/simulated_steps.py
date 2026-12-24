@@ -60,9 +60,10 @@ class GuardedSend:
         self._dispatch = dispatch
         self._ref = account_ref
 
-    def __call__(self, command: Command) -> None:
+    def __call__(self, command: Command) -> object:
+        """L'état rendu par le répartiteur ; ``None`` si le journal a manqué pendant l'envoi."""
         try:
-            self._dispatch(command)
+            return self._dispatch(command)
         except _JOURNAL_ERRORS as error:
             _log.critical(
                 "simulated_steps.sending_interrupted",
@@ -70,6 +71,7 @@ class GuardedSend:
                 command_id=str(command.command_id),
                 error_type=type(error).__name__,
             )
+            return None
 
 
 class Refresher(Protocol):

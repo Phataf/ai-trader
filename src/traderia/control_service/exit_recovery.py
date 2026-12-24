@@ -108,6 +108,13 @@ class ExitRecovery:
         """``None`` tant que le journal n'est pas relu."""
         return self._book
 
+    def unconfirmed(self, account_ref: str) -> tuple[ExitEvent, ...]:
+        """Événements du compte que la base n'a pas confirmés, avant ou après la relecture du journal. Une ouverture
+        parmi eux est une sortie due que le carnet ne montre pas encore."""
+        with self._lock:
+            book, early = self._book, tuple(e for e in self._early_unconfirmed if e.account_ref == account_ref)
+        return early if book is None else book.unconfirmed(account_ref)
+
     def phase(self, account_ref: str) -> RecoveryPhase:
         if self._book is None:
             return RecoveryPhase.REBUILDING
