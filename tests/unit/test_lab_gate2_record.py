@@ -62,7 +62,7 @@ def result(
     *,
     drop: str | None = None,
     raw: Any = ...,
-    origins: tuple[DataOrigin, ...] = (DataOrigin.XM_DEMO,),
+    origins: tuple[DataOrigin, ...] = (DataOrigin.EXTERNAL_HISTORICAL,),
     metrics: Mapping[str, Any] | None = None,
     realistic: Any = "30.00000000",
     stressed: Any = "10.50000000",
@@ -78,7 +78,10 @@ def result(
         experiment_id=uuid4(),
         status="COMPLETED",
         decision="INCONCLUSIVE",
+        completed_at=END,
         n_observations=observed,
+        n_unit="TRADES",
+        analysis="Résultat fictif.",
         metrics={GATE2_KEY: values if raw is ... else raw, **(metrics or {})},
         cost_scenarios=(
             scenario("REALISTIC", realistic, "1"),
@@ -89,7 +92,7 @@ def result(
 
 
 def nets(first: str, second: str, third: str) -> dict[str, Any]:
-    total = str(D(first) + D(second) + D(third))
+    total = format(D(first) + D(second) + D(third), "f")
     return {"changes": {"subperiod_net": [first, second, third], "net_realistic": total}, "realistic": rounded(total)}
 
 
@@ -136,7 +139,10 @@ def test_a_region_without_three_days_writes_a_fixed_refusal(base: BacktestReport
     """La recherche n'est pas gênée : le résultat s'enregistre, sans mesure, donc sans admission possible."""
     calendar = TradingCalendar(_calendar(base).days[:2])
     written: Any = gate2_metrics(base.outcomes, *_region(base), calendar)[GATE2_KEY]
-    assert written == {"criteria_version": GATE2_CRITERIA_VERSION, "refused": "aucune mesure possible sur la région lue"}
+    assert written == {
+        "criteria_version": GATE2_CRITERIA_VERSION,
+        "refused": "aucune mesure possible sur la région lue",
+    }
     assert gate2_refusals(result(raw=written), REGION) == [NOT_MET]
 
 
@@ -151,8 +157,8 @@ def _calendar(report: BacktestReport) -> TradingCalendar:
 
 def test_the_rounding_is_the_one_of_the_journal() -> None:
     """Demi vers le pair, comme le journal des trades et les scénarios."""
-    assert (rounded("0.000000005"), rounded("0.000000015")) == ("0.00000000", "0.00000002")
-    assert rounded("-0.000000025") == "-0.00000002"
+    assert (D(rounded("0.000000005")), D(rounded("0.000000015"))) == (D(0), D("0.00000002"))
+    assert D(rounded("-0.000000025")) == D("-0.00000002")
     assert trade_row.__globals__["_money"] is rounded_money
 
 
@@ -179,7 +185,7 @@ def test_a_coherent_measure_meets_the_gate() -> None:
         ({"changes": {"n_trades": 149}, "observed": 149}, NOT_MET + " (G4)"),
         ({"changes": {"trading_days": 519}}, NOT_MET + " (profondeur)"),
         ({"origins": (DataOrigin.SIMULATED,)}, NOT_MET + " (G5)"),
-        ({"origins": (DataOrigin.XM_DEMO, DataOrigin.SIMULATED)}, NOT_MET + " (G5)"),
+        ({"origins": (DataOrigin.EXTERNAL_HISTORICAL, DataOrigin.SIMULATED)}, NOT_MET + " (G5)"),
         ({"metrics": {"costs_basis": "DECLARED"}}, NOT_MET + " (G5)"),
         ({"metrics": {"costs_basis": None}}, NOT_MET + " (G5)"),
     ],
@@ -194,7 +200,6 @@ def test_each_criterion_missed_alone_is_refused(over: dict[str, Any], shown: str
         {"changes": {"trading_days": 520}},
         {"changes": {"spread_multiplier": "1.50"}},
         {**nets("0.00000001", "0.00000001", "-0.00000001")},
-        {"origins": (DataOrigin.EXTERNAL_HISTORICAL,)},
     ],
 )
 def test_each_bound_reached_is_accepted(over: dict[str, Any]) -> None:
@@ -222,7 +227,25 @@ def test_a_result_without_the_key_is_refused() -> None:
     assert gate2_refusals(bare, REGION) == [NOT_MET]
 
 
-BAD_NUMBERS = [None, True, 30, 30.5, "", "NaN", "Infinity", "1e3", "+30", " 30", "30\n", "٣٠", "30.", ".5", [], {}, "9" * 16]
+BAD_NUMBERS: list[Any] = [
+    None,
+    True,
+    30,
+    30.5,
+    "",
+    "NaN",
+    "Infinity",
+    "1e3",
+    "+30",
+    " 30",
+    "30\n",
+    "٣٠",
+    "30.",
+    ".5",
+    [],
+    {},
+    "9" * 16,
+]
 
 
 @pytest.mark.parametrize("bad", BAD_NUMBERS)
@@ -269,6 +292,8 @@ def test_every_weekday_of_the_region_may_count() -> None:
         {"realistic": "30.00000001"},
         {"realistic": None},
         {"realistic": 30},
+        {"realistic": "NaN"},
+        {"realistic": "3E+1"},
         {"stressed": "10.50000001"},
         {"stressed": None},
         {"multiplier": "2"},
@@ -285,6 +310,13 @@ def test_a_missing_scenario_is_refused(position: int) -> None:
     assert gate2_refusals(partial, REGION) == [NOT_MET]
 
 
+def test_a_scenario_written_with_an_exponent_is_read() -> None:
+    """Le journal écrit un montant minuscule avec un exposant ; la valeur compte, pas sa forme."""
+    over = nets("0.00000001", "0.00000002", "-0.00000001")
+    assert over["realistic"] == "2E-8"
+    assert gate2_refusals(result(**over), REGION) == []
+
+
 def test_thirds_whose_rounded_sum_differs_are_accepted() -> None:
     """Chaque tiers arrondi seul perdrait 0,000000004 ; la somme exacte est juste."""
     over = nets("10.000000004", "10.000000004", "10.000000004")
@@ -294,7 +326,7 @@ def test_thirds_whose_rounded_sum_differs_are_accepted() -> None:
 
 def test_an_exact_loss_that_the_rounding_hides_is_refused() -> None:
     over = nets("0.000000001", "0.000000001", "-0.000000003")
-    assert over["realistic"] == "-0.00000000"
+    assert D(over["realistic"]) == 0
     assert gate2_refusals(result(**over), REGION) == [NOT_MET]
 
 
@@ -325,6 +357,10 @@ def test_the_region_ends_before_the_period_already_seen(end: str, refused: bool)
 
 
 def test_no_reason_ever_shows_an_amount_or_a_verdict_on_a_gain() -> None:
-    for over in (nets("1234.5", "-9999.25", "1"), {"realistic": "77.00000000"}, {"changes": {"net_spread_stress": "-8"}}):
+    for over in (
+        nets("1234.5", "-9999.25", "1"),
+        {"realistic": "77.00000000"},
+        {"changes": {"net_spread_stress": "-8"}},
+    ):
         (reason,) = gate2_refusals(result(**over), REGION)
         assert reason == NOT_MET and not any(character.isdigit() for character in reason.replace("porte 2", ""))
