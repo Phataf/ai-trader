@@ -6,6 +6,7 @@ La passerelle écrit avec un fournisseur factice : aucun réseau, aucune dépens
 from __future__ import annotations
 
 from collections.abc import Iterator
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -29,7 +30,7 @@ def db(pg_db: PgTestDatabase, request: pytest.FixtureRequest) -> Iterator[PgTest
 
 def journal() -> tuple[InMemoryCallSink, InMemoryCostSink]:
     """Un appel réel de la passerelle, gardé en mémoire pour être écrit ensuite."""
-    harness = Harness()
+    harness = Harness(per_experiment={"trader-b": Decimal("1")})  # une expérience sans plafond est refusée
     assert harness.gateway.complete(request(experiment_id="trader-b")).status == "OK"
     return harness.calls, harness.costs
 
