@@ -145,8 +145,7 @@ class World:
         assert self.block() == ()
 
 
-@pytest.fixture
-def world() -> World:
+def sound_world() -> World:
     it = World()
     it.explored = it.experiment()
     it.result(it.explored, GATE2)
@@ -155,6 +154,11 @@ def world() -> World:
     it.move(DRAFT, by="LAB_AGENT")
     it.move(CANDIDATE, it.confirmed, by="LAB_AGENT")
     return it
+
+
+@pytest.fixture
+def world() -> World:
+    return sound_world()
 
 
 def execution(world: World, experiment: UUID) -> ExperimentResult:
