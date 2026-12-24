@@ -18,7 +18,8 @@ from __future__ import annotations
 import hashlib
 import re
 import threading
-from collections.abc import Iterable, Mapping
+import time
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -26,7 +27,7 @@ from typing import Final
 from uuid import UUID
 
 from sqlalchemy import Engine, text
-from sqlalchemy.exc import DBAPIError, SQLAlchemyError
+from sqlalchemy.exc import SQLAlchemyError
 
 from traderia.core.contracts.compliance import RateLimitPolicy
 from traderia.core.contracts.enums import RequestCategory
@@ -56,27 +57,101 @@ class LeaseError(RuntimeError):
     """Bail du terminal tenu par un autre processus, lié à un autre compte, ou perdu."""
 
 
+_LEASE_LOST: Final = "55P03"  # lock_not_available, levé par les fonctions SQL du bail et de la réservation
+_NO_LOCK_LIMIT: Final = text("SET LOCAL lock_timeout = 0")
+"""Première instruction de la prise et du battement. PostgreSQL rend le même code quand l'attente d'un verrou dépasse la
+limite de la connexion ; or chaque passage d'une commande verrouille la ligne du bail (migration 0018). Sans limite de
+verrou, ``55P03`` ne vient que des fonctions du bail. ``statement_timeout`` borne alors l'attente, sous un autre code,
+qui ne prouve aucune perte : la connexion du service simulé en pose un (10 s). Tout autre service doit poser le sien,
+sinon l'attente n'a pas de borne."""
+
+
+def _lease_lost(exc: BaseException) -> bool:
+    """Perte prouvée du bail : la prise ou le battement refusé par la fonction SQL (bail tenu par un autre processus,
+    génération dépassée). Ne se lit que sur ces deux chemins, où ``_NO_LOCK_LIMIT`` empêche une simple attente de
+    prendre ce code : elle passerait pour une perte et couperait les sorties sans raison."""
+    return getattr(getattr(exc, "orig", None), "sqlstate", None) == _LEASE_LOST
+
+
 @dataclass(slots=True)
 class ConnectorLease:
+    """Bail du terminal, et preuve locale pour la fenêtre d'envoi (``traderia.mt5.lease_window``, par typage
+    structurel). ``proven_at`` est l'instant monotone pris avant la dernière prise, le dernier battement ou le dernier
+    renouvellement réussis.
+    Tout échec l'efface ; le prochain battement réussi la rend (la fonction SQL contrôle la génération). Une perte
+    prouvée (refus du battement ou de la prise pour un processus qui tenait le bail) exclut le processus, qui ne fait
+    plus aucun appel à la base."""
+
     engine: Engine  # rôle tia_exec
     terminal_ref: str
     account_ref: str
     process_id: UUID
     generation: int | None = None
+    monotonic: Callable[[], float] = time.monotonic
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _proven_at: float | None = field(default=None, repr=False)
+    _excluded: bool = field(default=False, repr=False)
+    _released: bool = field(default=False, repr=False)  # un appel fini après la libération ne rend aucune preuve
+
+    def proven_at(self) -> float | None:
+        with self._lock:
+            return self._proven_at
+
+    def excluded(self) -> bool:
+        with self._lock:
+            return self._excluded
+
+    def record_failure(self, exc: BaseException, *, proves_loss: bool = False) -> None:
+        """Tout échec efface la preuve. Perte prouvée (``proves_loss`` : refus ``lock_not_available`` du battement ou
+        de la prise, pour un processus qui tenait le bail) : une autre génération tient le bail, le processus est
+        exclu et ne fait plus aucun appel. Un bail périmé seul ne fait jamais refuser un battement ; un refus de
+        réservation (battement périmé) n'efface donc que la preuve, comme une issue inconnue : le prochain battement
+        réussi la rend, la fonction SQL prouvant notre génération."""
+        with self._lock:
+            self._proven_at = None
+            if proves_loss and _lease_lost(exc) and self.generation is not None:
+                self._excluded = True
+
+    def renewed(self, proven_at: float, generation: int) -> None:
+        """Battement réussi dans l'instruction qui écrit le départ d'une sortie (``command_journal``). ``proven_at`` est
+        pris avant l'appel. La preuve ne recule jamais ; un processus exclu, un bail libéré ou une autre génération n'en
+        tirent rien."""
+        with self._lock:
+            if self._excluded or self._released or self.generation != generation:
+                return
+            self._proven_at = proven_at if self._proven_at is None else max(self._proven_at, proven_at)
+
+    def refuse_if_excluded(self, call: str) -> None:
+        """Processus exclu : aucun appel à la base, jamais (il ne peut ni rafraîchir ni disputer le bail d'un
+        successeur) ; seul un redémarrage, donc un nouveau processus, reprend."""
+        if self.excluded():
+            _log.critical(
+                "connector_lease_call_refused_excluded",
+                call=call,
+                terminal_ref=self.terminal_ref,
+                account_ref=self.account_ref,
+            )
+            raise LeaseError("bail perdu : processus exclu, redémarrage requis")
 
     def acquire(self) -> int:
-        """Prend le bail (ou le reprend s'il est périmé) ; ``LeaseError`` s'il est tenu par un autre processus."""
+        """Prend le bail (ou le reprend s'il est périmé) ; ``LeaseError`` s'il est tenu par un autre processus, ou
+        sans appel à la base si ce processus est exclu."""
+        self.refuse_if_excluded("acquire")
+        started = self.monotonic()
         try:
             with self.engine.begin() as connection:
+                connection.execute(_NO_LOCK_LIMIT)
                 generation = connection.execute(
                     text("SELECT tia.acquire_connector_lease(:terminal, :account, :process)"),
                     {"terminal": self.terminal_ref, "account": self.account_ref, "process": self.process_id},
                 ).scalar_one()
-        except DBAPIError as exc:
+        except SQLAlchemyError as exc:
+            self.record_failure(exc, proves_loss=True)
             raise LeaseError(f"bail du terminal {self.terminal_ref} refusé") from exc
         with self._lock:
             self.generation = int(generation)
+            self._proven_at = started
+            self._released = False
         return self.generation
 
     def token(self) -> int:
@@ -86,16 +161,30 @@ class ConnectorLease:
             return self.generation
 
     def heartbeat(self) -> None:
+        self.refuse_if_excluded("heartbeat")
+        started = self.monotonic()
         try:
             with self.engine.begin() as connection:
+                connection.execute(_NO_LOCK_LIMIT)
                 connection.execute(
                     text("SELECT tia.heartbeat_connector_lease(:terminal, :process, :generation)"),
                     {"terminal": self.terminal_ref, "process": self.process_id, "generation": self.token()},
                 )
-        except DBAPIError as exc:
+        except SQLAlchemyError as exc:
+            self.record_failure(exc, proves_loss=True)
             raise LeaseError(f"bail du terminal {self.terminal_ref} perdu") from exc
+        with self._lock:
+            if not self._released:
+                self._proven_at = started
 
     def release(self) -> None:
+        """Processus exclu : rien à libérer (le bail est à un successeur), aucun appel à la base."""
+        with self._lock:
+            self._proven_at = None  # avant l'appel : aucun envoi pendant ni après la libération
+            self._released = True
+        if self.excluded():
+            _log.warning("connector_lease_release_skipped_excluded", terminal_ref=self.terminal_ref)
+            return
         with self.engine.begin() as connection:
             connection.execute(
                 text("SELECT tia.release_connector_lease(:terminal, :process, :generation)"),
@@ -111,6 +200,7 @@ class PgSharedBudget:
     def reserve(self, ceilings: Mapping[str, int], at_utc: datetime) -> float:
         """Réserve une requête sous chaque clé (plafonds de la base) et rend 0, ou l'attente en secondes."""
         try:
+            self.lease.refuse_if_excluded("reserve")
             generation = self.lease.token()
             with self.lease.engine.begin() as connection:
                 wait = connection.execute(
@@ -129,6 +219,7 @@ class PgSharedBudget:
                     },
                 ).scalar_one()
         except (SQLAlchemyError, LeaseError) as exc:
+            self.lease.record_failure(exc)
             _log.error(
                 "shared_budget_unavailable",
                 terminal_ref=self.lease.terminal_ref,

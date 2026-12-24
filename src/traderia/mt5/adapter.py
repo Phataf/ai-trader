@@ -78,6 +78,7 @@ from .errors import (
     NotVerifiedError,
     WrongThreadError,
 )
+from .lease_window import LeaseProof, lease_fresh_at
 from .official import is_official_module
 from .rate_limit import RateLimiter, declares_exit, is_exit_request
 
@@ -361,7 +362,10 @@ class Mt5Broker:
         trading_enabled: bool = False,
         timeout_ms: int = DEFAULT_TIMEOUT_MS,
         monotonic: Callable[[], float] = time.monotonic,
+        lease: LeaseProof | None = None,
     ) -> None:
+        """``lease`` : preuve du bail du terminal, sur la même horloge que ``monotonic``. En trading, sans elle, aucun
+        envoi ne part (risque A) ; hors trading, rien ne s'envoie et elle peut manquer."""
         if not isinstance(expected, DemoAccountConfig):  # mypy ne protège pas un appelant non typé
             raise ConfigError("compte simulé, ou type inconnu : le connecteur XM exige un compte de démo XM")
         self._mt5 = module
@@ -370,6 +374,7 @@ class Mt5Broker:
         self._trading_enabled = trading_enabled
         self._timeout_ms = timeout_ms
         self._monotonic = monotonic
+        self._lease = lease
         self._official = is_official_module(module)
         self._session_open = False
         self._verified = False
@@ -804,6 +809,8 @@ class Mt5Broker:
             used = True
             if not (self._session_open and self._verified) or self._epoch != epoch:
                 raise BrokerDisconnectedError("session perdue ou renouvelée avant l'envoi : rien n'a été transmis")
+            if not lease_fresh_at(self._lease, self._monotonic):  # dernière instruction avant order_send (risque A)
+                raise BrokerDisconnectedError("bail du terminal non prouvé depuis 20 s : rien n'a été transmis")
             return self._order_send(request, payload)
 
         return call
