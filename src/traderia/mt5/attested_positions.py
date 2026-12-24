@@ -20,6 +20,7 @@ from __future__ import annotations
 from collections.abc import Callable, Hashable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from typing import Final, Protocol
 from uuid import UUID
 
@@ -145,22 +146,65 @@ class Attestation(Protocol):
     def account_ref(self) -> str: ...
 
 
-class AttestingBroker(OrderHistory, Protocol):
-    """Tout ce que la lecture demande au courtier : des lectures, et rien qui envoie. ``Mt5Broker`` y répond sans être
-    nommé ici."""
+class AttestedAccount(Protocol):
+    """Ce qui entoure une lecture valable : des lectures, et rien qui envoie. ``Mt5Broker`` y répond sans être nommé
+    ici."""
 
     @property
     def session_epoch(self) -> int: ...
 
     def terminal_info(self) -> BrokerTerminalInfo: ...
 
-    def positions(self) -> tuple[BrokerPosition, ...]: ...
-
     def account_info(self) -> BrokerAccountInfo: ...
 
     def attest(self, epoch: int) -> Attestation:
         """Lève si la session a changé depuis ``epoch`` ou si le compte n'est plus le même."""
         ...
+
+
+class AttestingBroker(AttestedAccount, OrderHistory, Protocol):
+    def positions(self) -> tuple[BrokerPosition, ...]: ...
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReadProof:
+    account_ref: str
+    session_epoch: int
+    lease_generation: int
+
+
+def prove_read[T](
+    broker: AttestedAccount,
+    *,
+    lease: Callable[[], int],
+    read: Callable[[], T],
+    positions: Callable[[T], tuple[BrokerPosition, ...]],
+) -> tuple[T, ReadProof]:
+    """``read``, entourée de toutes les conditions d'une lecture valable. ``positions`` : les positions complètes du
+    compte dans ce qu'elle rend. Au moindre doute, ``UnprovenReadingError`` ou l'erreur du courtier."""
+    generation, epoch = lease(), broker.session_epoch
+    _require_link(broker)
+    found = read()
+    held = positions(found)
+    _refuse_twice(held)
+    margin = broker.account_info().margin
+    if not held and margin != 0:  # une marge illisible n'est pas nulle
+        raise UnprovenReadingError("aucune position, mais une marge utilisée")
+    _require_link(broker)
+    attested = broker.attest(epoch)
+    if lease() != generation:
+        raise UnprovenReadingError("bail repris pendant la lecture")
+    return found, ReadProof(account_ref=attested.account_ref, session_epoch=epoch, lease_generation=generation)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Found:
+    started_at: datetime
+    ended_at: datetime
+    started: float
+    ended: float
+    held: tuple[BrokerPosition, ...]
+    seen: tuple[SeenPosition, ...]
 
 
 class AttestedReader:
@@ -192,36 +236,33 @@ class AttestedReader:
             raise UnprovenReadingError(f"lecture non attestée : {type(error).__name__}") from error
 
     def _read(self, entries: tuple[SignedEntry, ...]) -> AttestedPositions:
-        broker = self._broker
-        generation, epoch = self._lease(), broker.session_epoch
-        self._require_link()
-        started_at, started = self._clock.now(), self._monotonic()
-        positions = broker.positions()
-        ended_at, ended = self._clock.now(), self._monotonic()
-        _refuse_twice(positions)
-        seen = seen_positions(broker, positions, entries)
-        margin = broker.account_info().margin
-        if not positions and margin != 0:  # une marge illisible n'est pas nulle
-            raise UnprovenReadingError("aucune position, mais une marge utilisée")
-        self._require_link()
-        proof = broker.attest(epoch)
-        if self._lease() != generation:
-            raise UnprovenReadingError("bail repris pendant la lecture")
+        found, proof = prove_read(
+            self._broker, lease=self._lease, read=partial(self._found, entries), positions=lambda one: one.held
+        )
         return AttestedPositions(
             account_ref=proof.account_ref,
             reading_id=uuid7(),
-            started_at=started_at,
-            ended_at=ended_at,
-            started=started,
-            ended=ended,
-            session_epoch=epoch,
-            lease_generation=generation,
-            positions=seen,
+            started_at=found.started_at,
+            ended_at=found.ended_at,
+            started=found.started,
+            ended=found.ended,
+            session_epoch=proof.session_epoch,
+            lease_generation=proof.lease_generation,
+            positions=found.seen,
         )
 
-    def _require_link(self) -> None:
-        if not self._broker.terminal_info().connected:
-            raise UnprovenReadingError("terminal sans liaison au serveur")
+    def _found(self, entries: tuple[SignedEntry, ...]) -> _Found:
+        started_at, started = self._clock.now(), self._monotonic()
+        held = self._broker.positions()
+        ended_at, ended = self._clock.now(), self._monotonic()
+        _refuse_twice(held)  # avant l'historique : une lecture incomplète n'en vaut pas les requêtes
+        seen = seen_positions(self._broker, held, entries)
+        return _Found(started_at=started_at, ended_at=ended_at, started=started, ended=ended, held=held, seen=seen)
+
+
+def _require_link(broker: AttestedAccount) -> None:
+    if not broker.terminal_info().connected:
+        raise UnprovenReadingError("terminal sans liaison au serveur")
 
 
 def _refuse_twice(positions: tuple[BrokerPosition, ...]) -> None:
@@ -233,9 +274,12 @@ __all__ = [
     "MIN_GAP_SECONDS",
     "AbsencePairs",
     "Attestation",
+    "AttestedAccount",
     "AttestedPositions",
     "AttestedReader",
     "AttestingBroker",
     "ProvenAbsence",
+    "ReadProof",
     "UnprovenReadingError",
+    "prove_read",
 ]

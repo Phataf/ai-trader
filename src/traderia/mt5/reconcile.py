@@ -103,7 +103,9 @@ class ReconcileQuery:
     stop_loss: Decimal | None = None
     known_order_ticket: int | None = None  # tiré d'une réponse partielle, s'il y en a une
     known_deal_ticket: int | None = None
-    tickets_before: frozenset[int] = frozenset()  # tickets d'ordres et de positions vus avant l'envoi
+    tickets_before: frozenset[int] | None = frozenset()
+    """Numéros des ordres et des positions du compte juste avant l'envoi. ``None`` : liste absente (sortie, commande
+    ancienne) ; ce n'est pas une liste vide, qui prouve que rien n'était ouvert."""
 
     def __post_init__(self) -> None:
         if not self.comment.startswith(COMMENT_PREFIX) or self.window_end <= self.window_start or self.volume <= 0:
@@ -221,11 +223,14 @@ def _assess(
     evidence, conflicts = _attributes(query, order, deals, position)
     evidence += ["KNOWN_TICKET"] if ticket_known else []
     evidence += [f"COMMENT_{comment_match}"] if strong else []
-    evidence += ["NEW_TICKET"] if ticket not in query.tickets_before else []
+    before = query.tickets_before
+    already_there = before is not None and ticket in before
+    if not already_there:
+        evidence.append("TICKETS_BEFORE_UNKNOWN" if before is None else "NEW_TICKET")
     confidence: Confidence | None = None
     if ticket_known or strong:
         confidence = Confidence.CONFIRMED  # une contradiction éventuelle rendra le résultat AMBIGUOUS
-    elif comment_match is CommentMatch.NONE and not conflicts and {"NEW_TICKET", "IN_WINDOW"} <= set(evidence):
+    elif comment_match is CommentMatch.NONE and not conflicts and not already_there and "IN_WINDOW" in evidence:
         confidence = Confidence.PROBABLE if (order is not None or deals) else None
     return Candidate(
         order_ticket=ticket,

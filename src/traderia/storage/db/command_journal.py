@@ -215,7 +215,11 @@ _BY_ACCOUNT: Final = text(_STATES + "WHERE s.account_ref = :account_ref ORDER BY
 _BY_COMMAND: Final = text(_STATES + "WHERE s.command_id = ANY(:command_ids)")
 _MOVE: Final = text(
     "SELECT moved_seq, moved_recorded_at FROM tia.move_command(:transition_id, :command_id, :before, :after, :reason, "
-    ":noted_at, NULL, NULL, :process_id, :generation)"
+    ":noted_at, NULL, CAST(:tickets_before AS bigint[]), :process_id, :generation)"
+)
+_NUMBERS_BEFORE: Final = text(
+    "SELECT t.command_id, t.tickets_before FROM tia.command_transitions AS t "
+    "WHERE t.account_ref = :account_ref AND t.after_status = 'SENDING' AND t.command_id = ANY(:command_ids)"
 )
 # Une entrée a un seul numéro d'ordre, et un numéro une seule entrée. Une ligne sans numéro ne contredit rien.
 _NUMBER_REFUSED: Final = text(
@@ -401,6 +405,31 @@ class PgCommandJournal:
     def move(self, command_id: UUID, before: CommandStatus, after: CommandStatus, reason: str) -> None:
         self._move(command_id, before, after, reason, noted_at=self._clock.now())
 
+    # --- port ``StartJournal`` ---
+
+    def start_entry(self, command_id: UUID, reason: str, numbers_before: frozenset[int]) -> None:
+        """Écrit ``PENDING -> SENDING`` et, dans la même ligne, ce que le compte portait juste avant l'envoi."""
+        self._move(
+            command_id,
+            CommandStatus.PENDING,
+            CommandStatus.SENDING,
+            reason,
+            noted_at=self._clock.now(),
+            numbers_before=numbers_before,
+        )
+
+    def numbers_before(self, command_ids: Iterable[UUID]) -> Mapping[UUID, frozenset[int] | None]:
+        """Ce que le compte portait avant chaque envoi. ``None`` : cette ligne n'a pas de liste. Une commande jamais
+        partie est absente du résultat."""
+        wanted = {"account_ref": self._lease.account_ref, "command_ids": list(command_ids)}
+        try:
+            with self._lease.engine.begin() as connection:
+                self._limits.apply(connection)
+                rows = connection.execute(_NUMBERS_BEFORE, wanted).all()
+        except SQLAlchemyError as error:
+            raise CommandJournalError("lecture des numéros d'avant l'envoi impossible") from error
+        return {row.command_id: None if row.tickets_before is None else frozenset(row.tickets_before) for row in rows}
+
     # --- port ``EntryJournal`` ---
 
     def move_entry(
@@ -537,6 +566,7 @@ class PgCommandJournal:
         *,
         noted_at: datetime,
         report: ExecutionReport | None = None,
+        numbers_before: frozenset[int] | None = None,
     ) -> bool:
         """Tous les appels de cette boucle portent les mêmes paramètres, compte rendu compris : la base n'écrit qu'une
         ligne de chaque. Le bail se renouvelle avec le départ d'une sortie dont l'état vient d'être lu ; sinon, rien ne
@@ -554,6 +584,7 @@ class PgCommandJournal:
             "after": after.value,
             "reason": _reason(reason),
             "noted_at": noted_at,
+            "tickets_before": None if numbers_before is None else sorted(numbers_before),
             "process_id": self._lease.process_id,
             "generation": generation,
         }

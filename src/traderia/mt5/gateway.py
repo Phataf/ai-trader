@@ -49,6 +49,7 @@ from traderia.core.contracts.enums import CommandStatus
 from traderia.core.ports import Clock
 
 from .dispatch import CommandJournal
+from .entry_start import StartJournal
 from .outcome_reports import EntryJournal
 
 _log = structlog.get_logger(__name__)
@@ -82,7 +83,8 @@ class AccountGateway:
     contrôle d'entrée (``entry_gate.EntryGate``). ``nothing_written`` dit si une erreur du journal prouve que rien n'est
     écrit ; dans le doute, non. ``released`` : déplacements de stop levés (``stop_move_releases``) ; illisible, aucun
     ne l'est, et les sorties n'en dépendent pas. ``entries`` : le même journal, quand il garde aussi le numéro d'ordre
-    d'une entrée (``outcome_reports``)."""
+    d'une entrée (``outcome_reports``). ``starts`` : le même encore, quand il écrit ce que le compte portait juste
+    avant l'envoi (``entry_start``)."""
 
     def __init__(
         self,
@@ -96,6 +98,7 @@ class AccountGateway:
         clock: Clock,
         released: Callable[[], Collection[UUID]] = frozenset,
         entries: EntryJournal | None = None,
+        starts: StartJournal | None = None,
     ) -> None:
         self._journal = journal
         self._account_ref = account_ref
@@ -106,6 +109,7 @@ class AccountGateway:
         self._clock = clock
         self._released = released
         self._entries = entries
+        self._starts = starts
         self._exits_open = False
         self._entries_open = False
         self._thread: int | None = None  # fil de la première reconstruction
@@ -129,6 +133,17 @@ class AccountGateway:
 
     def move(self, command_id: UUID, before: CommandStatus, after: CommandStatus, reason: str) -> None:
         self._write(command_id, before, after, partial(self._journal.move, command_id, before, after, reason))
+
+    # --- port ``StartJournal`` des entrées ---
+
+    def start_entry(self, command_id: UUID, reason: str, numbers_before: frozenset[int]) -> None:
+        write = partial(self._start_entry, command_id, reason, numbers_before)
+        self._write(command_id, CommandStatus.PENDING, CommandStatus.SENDING, write)
+
+    def _start_entry(self, command_id: UUID, reason: str, numbers_before: frozenset[int]) -> None:
+        if self._starts is None:  # défaut de composition : rien n'est écrit, la passerelle se ferme
+            raise ValueError("aucun journal ne garde ce que le compte portait avant l'envoi")
+        self._starts.start_entry(command_id, reason, numbers_before)
 
     # --- port ``EntryJournal`` des comptes rendus ---
 
