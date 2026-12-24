@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Callable, Mapping, MutableMapping
 from datetime import timedelta
 from typing import Any
 
@@ -142,6 +142,19 @@ def test_before_the_weekend_five_minutes_are_enough(bench: Bench) -> None:
     assert bench.locks == 0
     bench.weekend = True
     bench.lost(PASS)
+    assert bench.locks == 1
+
+
+@pytest.mark.parametrize("slow", [False, True], ids=["coupure", "base-lente"])
+def test_a_shorter_limit_stops_nothing_while_the_market_is_closed(bench: Bench, slow: bool) -> None:
+    """Dix minutes comptées, puis le marché ferme pour le week-end : la limite tombe à cinq, et rien ne se fermerait."""
+    fail: Callable[[float], None] = bench.slow if slow else bench.lost
+    fail(10 * MINUTE)
+    bench.closed = bench.weekend = True
+    fail(5 * MINUTE)
+    assert bench.locks == 0
+    bench.closed = False
+    fail(PASS)
     assert bench.locks == 1
 
 
