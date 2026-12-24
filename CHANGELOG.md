@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-24, règle H1 2.0.0 : serveur à l'heure d'Europe de l'Est
+
+- Importeur HISTO-XM (adaptateur 1.4.0) : deux bases horaires déclarables, New York + 7 h et Europe de l'Est
+  (`--server-eastern-europe`), jamais choisies par le programme. Sur chaque base, toute barre hors des heures du marché
+  et toute ouverture décalée sont des fautes ; les trois autres bases doivent échouer ; un contrôle d'activité, sur le
+  seul nombre de ticks, doit conclure pour la base déclarée. Décision 10 du propriétaire : code et essais ; aucun jeu
+  réel n'a été contrôlé avec cette règle. Aucun contrat ni migration.
+
 ## [Non publié] — 2026-12-22, rapport exploratoire sur barres XM
 
 - Laboratoire : le rapport exploratoire en fichier accepte les barres `XM_DEMO` de la voie à coûts déclarés (format

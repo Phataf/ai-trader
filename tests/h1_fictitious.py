@@ -40,6 +40,12 @@ def _activity(moment: datetime, shape: str) -> float:
     return value + _bump(london, 16.0, 0.3, close)
 
 
+def new_york_server_ticks(when: datetime) -> int:
+    """Nombre de ticks sans bruit à cette heure d'un serveur New York + 7 h."""
+    moment = (when - timedelta(hours=7)).replace(tzinfo=NEW_YORK).astimezone(UTC)
+    return round(_activity(moment, "plain"))
+
+
 def sessions(start: date, end: date) -> list[datetime]:
     """Ouvertures (UTC) des barres M15, semaines dont le dimanche va de ``start`` à ``end`` inclus."""
     moments: list[datetime] = []

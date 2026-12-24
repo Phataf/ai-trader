@@ -162,8 +162,8 @@ def test_the_sentence_of_the_notes() -> None:
     europe = decide(times("eastern_europe"), EASTERN_EUROPE).declared_result
     new_york = decide(times("new_york_plus_7"), NEW_YORK_PLUS_7).declared_result
     text = europe.sentence(offset_seconds=7200, measured_at="2026-12-21T10:00:00Z")
-    assert "règle 2.0.0" in text and "dimanche entre 23:00 et 23:59" in text
+    assert "règle 2.0.0" in text and "Europe de l'Est" in text
     assert "Deuxième hypothèse, choisie après un refus." in text and "Déduit des barres" in text
     other = new_york.sentence(offset_seconds=7200, measured_at="2026-12-21T10:00:00Z")
-    assert "lundi entre 00:00 et 00:59" in other and "Déduit des barres" in other
+    assert "New York + 7 h" in other and "Déduit des barres" in other
     assert "Deuxième hypothèse" not in other
