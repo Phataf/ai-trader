@@ -17,12 +17,14 @@ from structlog.testing import capture_logs
 
 from tests import gateway_support as gateways
 from tests.command_journal_support import A, Fault, JournalBase, journal, refused, server_error
-from tests.dispatch_support import closing, entry
+from tests.dispatch_support import World, closing, entry
 from tests.factories import NOW
+from tests.modification_support import no_previous_modification
 from traderia.core.contracts import ExecutionReport, OrderCommand
 from traderia.core.contracts.enums import CommandStatus, DataOrigin
 from traderia.core.ids import uuid7
 from traderia.core.ports import FixedClock
+from traderia.mt5.dispatch import Dispatcher
 from traderia.mt5.gateway import AccountGateway, GatewayClosedError
 from traderia.storage.db.command_journal import CommandJournalError, CommandMoveRefusedError, MoveRefusal
 
@@ -192,7 +194,7 @@ class Entries:
     def __init__(self, memory: gateways.MemoryJournal) -> None:
         self.memory = memory
         self.told: list[ExecutionReport] = []
-        self.failure: Exception | None = None
+        self.failure: BaseException | None = None
 
     def move_entry(self, command_id: UUID, before: S, after: S, reason: str, told: ExecutionReport) -> bool:
         if self.failure is not None:
@@ -246,3 +248,73 @@ def test_a_failed_outcome_closes_the_gateway_until_it_is_rebuilt(kept: bool) -> 
     assert (the_gateway.exits_open, the_gateway.entries_open) == (True, False)
     the_gateway.move(exit_.command_id, S.PENDING, S.SENDING, "envoi")
     assert memory.states == {command.command_id: S.UNKNOWN, exit_.command_id: S.SENDING}
+
+
+def unknown_entry() -> tuple[OrderCommand, gateways.MemoryJournal, Entries, AccountGateway]:
+    """Une entrée sans issue, à réconcilier ; la passerelle est reconstruite."""
+    command = entry()
+    memory = gateways.MemoryJournal(command)
+    memory.states[command.command_id] = S.UNKNOWN
+    entries = Entries(memory)
+    return command, memory, entries, gateway(memory, entries)
+
+
+def test_a_reconciled_outcome_that_is_not_written_never_holds_an_exit() -> None:
+    """Aucun envoi n'attend cette écriture : la passerelle ne retient que les entrées."""
+    command, memory, entries, the_gateway = unknown_entry()
+    entries.failure = CommandJournalError("numéro refusé")
+    for _ in range(3):
+        with pytest.raises(CommandJournalError):
+            the_gateway.move_entry(command.command_id, S.UNKNOWN, S.SENT, "relu", report(command))
+        assert (the_gateway.exits_open, the_gateway.open_entries()) == (True, False)
+    entries.failure = None
+    assert the_gateway.move_entry(command.command_id, S.UNKNOWN, S.SENT, "relu", report(command))
+    assert not the_gateway.entries_open  # seule une relecture du journal rouvre
+    assert the_gateway.open_entries()
+    assert memory.states == {command.command_id: S.SENT}
+
+
+@pytest.mark.parametrize(
+    ("error", "held", "open_after"),
+    [(gateways.RefusedError, False, True), (gateways.LostError, False, False), (gateways.LostError, True, False)],
+    ids=["refus-certain", "ecriture-perdue", "ecriture-tenue-sans-reponse"],
+)
+def test_no_exit_leaves_when_the_journal_refuses_its_own_line_too(
+    error: type[Exception], held: bool, open_after: bool
+) -> None:
+    """La passerelle est restée ouverte aux sorties après l'échec d'une entrée. Pourtant, aucune ne part sans sa propre
+    ligne au journal, écrite avant l'envoi."""
+    command, memory, entries, the_gateway = unknown_entry()
+    entries.failure = CommandJournalError("numéro refusé")
+    with pytest.raises(CommandJournalError):
+        the_gateway.move_entry(command.command_id, S.UNKNOWN, S.SENT, "relu", report(command))
+    exit_ = closing()
+    memory.commands[exit_.command_id], memory.states[exit_.command_id] = exit_, S.PENDING
+    world = World(exit_)
+    world.states = memory.states
+    dispatcher = Dispatcher(
+        journal=the_gateway,
+        verify=world.verify,
+        prepare=world.prepare,
+        entry_doubts=the_gateway.entry_doubts,
+        stop_move_unknown=world.stop_move_unknown,
+        stop_state=world.stop_state,
+        clock=world.clock,
+        modifications=no_previous_modification(),
+    )
+    memory.plan["move:SENDING"] = (error(), held)
+    with pytest.raises(error):
+        dispatcher.dispatch(exit_)
+    assert (world.sends, the_gateway.exits_open) == (0, open_after)
+    assert memory.states[exit_.command_id] is (S.SENDING if held else S.PENDING)
+    if open_after:  # rien n'est parti : la même fermeture part dès que sa ligne s'écrit
+        assert dispatcher.dispatch(exit_) is S.FILLED
+        assert world.sends == 1
+
+
+def test_a_program_that_dies_while_reconciling_closes_the_gateway() -> None:
+    command, _, entries, the_gateway = unknown_entry()
+    entries.failure = KeyboardInterrupt()
+    with pytest.raises(KeyboardInterrupt):
+        the_gateway.move_entry(command.command_id, S.UNKNOWN, S.SENT, "relu", report(command))
+    assert not the_gateway.exits_open

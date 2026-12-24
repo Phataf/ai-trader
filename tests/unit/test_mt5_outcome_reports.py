@@ -433,11 +433,11 @@ def passes_to_close(bench: ReportingBench, running: RunningSession) -> int:
 
 
 @pytest.mark.parametrize("before", range(3))
-def test_a_number_that_cannot_be_written_delays_a_close_by_two_passes_at_most(
+def test_a_number_that_cannot_be_written_never_delays_a_close(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, before: int
 ) -> None:
-    """Le numéro est refusé à chaque passage, et l'issue avec lui. Chaque refus referme la passerelle, qui attend cinq
-    secondes pour se reconstruire : une fermeture attend deux passages au plus, quel que soit son moment."""
+    """Le numéro est refusé à chaque passage, et l'issue avec lui. La fermeture part au même passage que sans panne,
+    quel que soit le moment où elle devient due : la passerelle se reconstruit à un délai plus long qu'un passage."""
     waited = []
     for failure in (None, CommandJournalError("numéro refusé")):
         folder = tmp_path / ("sain" if failure is None else "en-panne")
@@ -457,7 +457,7 @@ def test_a_number_that_cannot_be_written_delays_a_close_by_two_passes_at_most(
         [row] = bench.rows
         assert (row.order_ticket, row.status) == (held.identifier, S.FILLED)
         running.close()
-    assert waited[1] <= waited[0] + 2
+    assert waited[0] == waited[1]
 
 
 def refused_close(command: ManagementCommand) -> BrokerOrder:

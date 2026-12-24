@@ -3,9 +3,10 @@
 ``AccountGateway`` se place entre le répartiteur (``dispatch.Dispatcher``) et le journal des commandes : le répartiteur
 la reçoit comme journal, et ``entry_doubts`` comme contrôle d'entrée.
 
-- **Fermée** : au démarrage, et après une écriture du journal en échec ou incertaine. Rien ne part et rien ne s'écrit,
-  sorties comprises : aucun envoi sans journal. Seule une reconstruction complète (``rebuild``) la rouvre. Tant qu'elle
-  échoue, le stop serveur et le gardien sont les seules protections du compte.
+- **Fermée** : au démarrage, et après une écriture du journal en échec ou incertaine, sauf l'issue d'une entrée
+  réconciliée (plus bas). Rien ne part et rien ne s'écrit, sorties comprises : aucun envoi sans journal. Seule une
+  reconstruction complète (``rebuild``) la rouvre. Tant qu'elle échoue, le stop serveur et le gardien sont les seules
+  protections du compte.
 - **Sorties seules** (``exits_open``) : une commande du compte est sans issue certaine, ou sa suite est abîmée. Une
   fermeture, une réduction, une annulation ou un stop resserré part ; une entrée est annulée, car gardée elle partirait
   plus tard à un ancien prix. Un déplacement de stop ``UNKNOWN`` levé en base ne compte plus (ADR 0048, amendement 1).
@@ -14,7 +15,10 @@ la reçoit comme journal, et ``entry_doubts`` comme contrôle d'entrée.
 
 Avant un envoi, un refus certain du journal (rien n'est écrit, rien n'est parti) ne retient que les entrées, jusqu'à la
 relecture du journal (``open_entries``) : une entrée refusée ne doit pas retenir une fermeture. Après un envoi, tout
-échec d'écriture ferme la passerelle, même un refus certain : la base garde ``SENDING``.
+échec d'écriture ferme la passerelle, même un refus certain : la base garde ``SENDING``. Une seule exception, l'issue
+d'une entrée **réconciliée** (``move_entry`` depuis ``UNKNOWN``) : aucun envoi n'attend cette écriture, la base garde
+``UNKNOWN`` ou l'issue réglée, et aucun des deux ne fait renvoyer l'ordre. Un échec ne retient alors que les entrées ;
+sinon, un numéro que la base refuse toujours retiendrait les sorties de passage en passage.
 
 Pendant une reconstruction, une commande qui refuse de façon certaine de passer ``UNKNOWN`` est **mise de côté** : elle
 reste ``SENDING``, ne repart jamais et retient les entrées, sans retenir aucune sortie. La reconstruction suivante la
@@ -132,7 +136,11 @@ class AccountGateway:
         self, command_id: UUID, before: CommandStatus, after: CommandStatus, reason: str, report: ExecutionReport
     ) -> bool:
         return self._write(
-            command_id, before, after, partial(self._move_entry, command_id, before, after, reason, report)
+            command_id,
+            before,
+            after,
+            partial(self._move_entry, command_id, before, after, reason, report),
+            settling=before is CommandStatus.UNKNOWN,
         )
 
     def _move_entry(
@@ -142,7 +150,15 @@ class AccountGateway:
             raise ValueError("aucun journal ne garde le numéro d'ordre d'une entrée")
         return self._entries.move_entry(command_id, before, after, reason, report)
 
-    def _write[T](self, command_id: UUID, before: CommandStatus, after: CommandStatus, write: Callable[[], T]) -> T:
+    def _write[T](
+        self,
+        command_id: UUID,
+        before: CommandStatus,
+        after: CommandStatus,
+        write: Callable[[], T],
+        *,
+        settling: bool = False,
+    ) -> T:
         self._check_thread()
         self._check_open()
         try:
@@ -150,6 +166,8 @@ class AccountGateway:
         except BaseException as error:  # un arrêt brutal laisse lui aussi l'écriture incertaine
             if before is CommandStatus.PENDING and isinstance(error, Exception) and self._certain(error):
                 self._hold_entries(command_id, "refus du journal avant l'envoi")
+            elif settling and isinstance(error, Exception):
+                self._hold_entries(command_id, "issue réconciliée non écrite")
             else:
                 self._close()
                 _log.critical(
