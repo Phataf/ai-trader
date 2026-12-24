@@ -397,9 +397,11 @@ Croisements : 2.7 utilise les sources de 3.2 (littérature) ; 3.3 lit les régim
 
 ## 7. Intégration
 
-- Une PR par jalon, courte ; rebase sur `origin/main` juste avant ; CI verte sur le dernier commit (cinq contrôles
-  requis) ; **fusion par le propriétaire**, ou par la file de fusion pour les seules PR de la liste qu'il a approuvée
-  (`docs/runbook/file-de-fusion.md`). Aucun commit sur une PR de la liste, sinon elle en sort jusqu'à un nouvel accord.
+- Une PR par jalon, courte ; rebase sur `origin/main` avant l'accord du propriétaire, jamais après ; CI verte sur le
+  dernier commit (cinq contrôles requis) ; **fusion par le propriétaire**, ou par la file de fusion pour les seules PR
+  de la liste qu'il a approuvée (`docs/runbook/file-de-fusion.md`). Aucun commit ni rebase sur une PR de la liste, sinon
+  elle en sort jusqu'à un nouvel accord. Aucune session ne touche à la liste, à `GEL`, à `FILE_DE_FUSION`, à
+  l'environnement `fusions`, à l'application GitHub ni à sa clé.
 - Ordre de fusion quand plusieurs PR sont prêtes : dépendances et contrats d'abord, puis chantier 1 (chemin
   critique), puis 2, 3, 4. Après chaque fusion, la coordination vérifie la CI de `main`, met à jour `PROGRESS`,
   `NEXT_STEPS`, `CHANGELOG`, et signale aux autres chantiers de se rebaser.

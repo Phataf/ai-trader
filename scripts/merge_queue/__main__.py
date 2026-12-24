@@ -5,8 +5,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
@@ -53,6 +54,10 @@ def _report_unusable(text: str, line: str, memory: str) -> None:
         Journal(_hub(writable=True), owner, digest(text), lambda: True).announce([Notice(line, memory)])
 
 
+def _silent(_line: str) -> None:
+    """File ouverte : voir ``run_pass``."""
+
+
 def _unfrozen() -> bool:
     """Seule la valeur exacte « non » ouvre la file : absente ou mal écrite, elle vaut gel."""
     return os.environ.get("GEL", "") == "non"
@@ -72,9 +77,10 @@ def run_pass() -> int:
     if now >= approval.validity.end:
         _report_unusable(text, "la liste a expiré : plus aucune fusion sans nouvelle liste", "expired")
         return 0
-    execute = _unfrozen() and approval.is_open(now)
-    if not execute:
-        print("Lecture seule : gel, ou liste pas encore valable.")
+    # Ces journaux sont publics et datés. File ouverte, ils ne disent donc rien de plus pendant un gel de la liste
+    # qu'en dehors : le ticket dit ce qui a été fait. Le détail ne s'affiche qu'en lecture seule, avec GEL.
+    unfrozen = _unfrozen()
+    execute = unfrozen and approval.is_open(now)
     Queue(
         hub=_hub(writable=execute),
         repository=Repository(ROOT),
@@ -83,31 +89,44 @@ def run_pass() -> int:
         clock=_now,
         owner=os.environ["GITHUB_REPOSITORY"].split("/", 1)[0],
         execute=execute,
+        say=_silent if unfrozen else print,
     ).run()
+    print("Passe terminée." if unfrozen else "Lecture seule (GEL) : rien n'a été écrit.")
     return 0
 
 
-def _proposed_lines(number: int, pulls: Mapping[int, Pull], git: Repository, main: str) -> list[str]:
+def _proposed_lines(
+    number: int, pulls: Mapping[int, Pull], git: Repository, main: str, *, listed: Collection[int], covered: set[int]
+) -> list[str]:
+    """Ligne d'une PR, précédée de ce qu'il faut savoir. ``covered`` : PR des lignes précédentes, celle-ci ajoutée."""
     pull = pulls.get(number)
     if pull is None:
         return [f"# {number} : pas de PR ouverte"]
+    if number in covered:
+        return [f"# {number} : déjà dans une ligne précédente"]
     tree = git.merged_tree(main, pull.head)
     if tree is None:
         return [f"# {number} : conflit avec main"]
     changes = git.changes(main, tree)
-    inside = [
-        other
-        for other, candidate in sorted(pulls.items())
-        if other != number and git.is_ancestor(candidate.head, pull.head) and not git.is_ancestor(candidate.head, main)
-    ]
-    labels = sorted(required_labels(changes))
-    areas = sorted(owner_only_areas(changes))
+    shared = git.shared_work(pull.head, {other.number: other.head for other in pulls.values() if other != pull}, main)
+    after = (shared.whole | shared.partial) & covered
+    inside = shared.whole - after
+    covered |= {number} | inside
     notes = ["brouillon"] if pull.draft else []
-    notes += [f"fusion par le propriétaire : {', '.join(areas)}"] if areas else []
-    fields = [f"{number} tete={pull.head}"]
-    fields += [f"inclut={','.join(map(str, inside))}"] if inside else []
-    fields += [f"sensible={','.join(labels)}"] if labels else []
-    return [*([f"# {number} : {' ; '.join(notes)}"] if notes else []), " ".join(fields)]
+    notes += [
+        f"bloquée, partage des commits avec la PR {other}, à mettre à jour ou à placer ensuite"
+        for other in sorted(shared.partial - set(listed))
+    ]
+    areas = owner_only_areas(changes)
+    notes += [f"fusion par le propriétaire : {_joined(areas)}"] if areas else []
+    fields = {"tete": pull.head, "inclut": _joined(inside), "apres": _joined(after)}
+    fields["sensible"] = _joined(required_labels(changes))
+    line = " ".join([str(number), *(f"{key}={value}" for key, value in fields.items() if value)])
+    return [*([f"# {number} : {' ; '.join(notes)}"] if notes else []), line]
+
+
+def _joined(values: Collection[int] | Collection[str]) -> str:
+    return ",".join(str(value) for value in sorted(values))
 
 
 def propose(options: argparse.Namespace) -> int:
@@ -117,10 +136,11 @@ def propose(options: argparse.Namespace) -> int:
     pulls = {pull.number: pull for pull in hub.open_pulls() if pull.same_repository}
     git.fetch(pulls)
     main_commit = git.commit(MAIN_REF)
-    lines = [HEADER, f"valable {options.start} a {options.end}"]
+    lines = [HEADER, f"alea {secrets.token_hex(16)}", f"valable {options.start} a {options.end}"]
     lines += [f"gel {start} a {end}" for start, end in options.freeze]
+    covered: set[int] = set()
     for number in options.numbers:
-        lines += _proposed_lines(number, pulls, git, main_commit)
+        lines += _proposed_lines(number, pulls, git, main_commit, listed=options.numbers, covered=covered)
     text = "\n".join(lines)
     print(text)
     print(f"# empreinte de la liste : {digest(text)}")

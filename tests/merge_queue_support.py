@@ -23,6 +23,7 @@ ROOT: Final = Path(__file__).resolve().parents[1]
 RULES: Final[Sequence[Rule]] = json.loads((ROOT / "ops/github/ruleset-main.json").read_text(encoding="utf-8"))["rules"]
 ACTIONS_APP: Final = 15368
 CHECKS: Final = ("quality (ubuntu-latest)", "quality (windows-latest)", "secrets-scan", "integration-pg", "ui")
+SALT: Final = "alea " + "0" * 32
 NOW: Final = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
 _SECONDS: Final = int(NOW.timestamp())
 
@@ -161,7 +162,7 @@ class Bench:
     def run(self, *entries: str, execute: bool = True, freeze: str = "") -> list[str]:
         """Une passe avec cette liste ; renvoie les seules actions de cette passe."""
         validity = f"valable {NOW - timedelta(hours=1):%Y-%m-%dT%H:%MZ} a {NOW + timedelta(hours=12):%Y-%m-%dT%H:%MZ}"
-        text = "\n".join(["LISTE-FUSIONS v1", validity, freeze, *entries])
+        text = "\n".join(["LISTE-FUSIONS v1", SALT, validity, freeze, *entries])
         before = len(self.hub.actions)
         self.said = []
         Queue(

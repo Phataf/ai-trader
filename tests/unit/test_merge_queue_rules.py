@@ -5,6 +5,8 @@ from __future__ import annotations
 import io
 import json
 import re
+import shutil
+import subprocess
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -19,9 +21,8 @@ from scripts.merge_queue import __main__ as command
 from scripts.merge_queue.approval import ApprovalError, digest, parse_approval
 from scripts.merge_queue.github_api import GitHub, GitHubError
 from scripts.merge_queue.policy import (
-    EXISTING_TESTS,
-    OWNER_ONLY,
-    SENSITIVE,
+    DOCUMENTS,
+    OWNER_PATHS,
     Change,
     Checks,
     evaluate_checks,
@@ -32,7 +33,7 @@ from scripts.merge_queue.policy import (
 )
 from scripts.merge_queue.repository import Repository
 
-from tests.merge_queue_support import ROOT, RULES, Bench
+from tests.merge_queue_support import ROOT, RULES, SALT, Bench
 
 pytestmark = pytest.mark.unit
 
@@ -42,7 +43,7 @@ VALID = "valable 2026-12-25T06:00Z a 2026-12-26T06:00Z"
 
 
 def listing(*lines: str) -> str:
-    return "\n".join(["LISTE-FUSIONS v1", *lines])
+    return "\n".join(["LISTE-FUSIONS v1", SALT, *lines])
 
 
 # Liste ---------------------------------------------------------------------------------------------------------------
@@ -88,11 +89,20 @@ def test_reads_a_complete_list() -> None:
         (VALID, f"1 tete={SHA}", "gel 2026-12-25T21:00Z a 2026-12-25T20:00Z"),
         ("valable 2026-12-25T06:00Z a 2027-01-25T06:00Z", f"1 tete={SHA}"),
         ("valable 2026-13-25T06:00Z a 2026-12-26T06:00Z", f"1 tete={SHA}"),
+        (VALID, f"1 tete={SHA}", SALT),
+        (VALID, f"1 tete={SHA}", "gel 2026-12-26T20:00Z a 2026-12-26T21:00Z"),
+        (VALID, f"1 tete={SHA}", "gel 2026-12-24T20:00Z a 2026-12-24T21:00Z"),
     ],
 )
 def test_a_doubtful_list_is_refused_whole(lines: tuple[str, ...]) -> None:
     with pytest.raises(ApprovalError):
         parse_approval(listing(*lines))
+
+
+@pytest.mark.parametrize("salt", ["", "alea", "alea 1234", "alea " + "g" * 32])
+def test_a_list_without_its_random_value_is_refused(salt: str) -> None:
+    with pytest.raises(ApprovalError):
+        parse_approval(listing(VALID, f"1 tete={SHA}").replace(SALT, salt))
 
 
 def test_an_unknown_header_is_refused() -> None:
@@ -115,24 +125,100 @@ def test_the_digest_ignores_layout_only() -> None:
 # Règles --------------------------------------------------------------------------------------------------------------
 
 
-def test_every_area_still_exists_in_the_repository() -> None:
+def test_every_reserved_path_still_exists_in_the_repository() -> None:
     """Un dossier renommé rendrait sa règle muette."""
-    for prefix in (prefix for areas in (OWNER_ONLY, SENSITIVE) for prefixes in areas.values() for prefix in prefixes):
+    for prefix in (prefix for prefixes in OWNER_PATHS.values() for prefix in prefixes):
         parent, _, stem = prefix.rstrip("/").rpartition("/")
         assert any((ROOT / parent).glob(f"{stem}*")), prefix
 
 
-def test_labels_and_owner_areas() -> None:
-    changes = [Change("M", "tests/unit/test_x.py"), Change("A", "src/traderia/vault/new.py"), Change("M", "uv.lock")]
-    assert required_labels(changes) == {"essais", "vault", "dependances"}
-    assert required_labels([Change("A", "tests/unit/test_new.py"), Change("M", "docs/TESTING.md")]) == frozenset()
-    assert required_labels([Change("M", "ui/src/app/App.test.tsx")]) == {"essais"}
-    assert required_labels([Change("D", "ui/src/test/setup.ts")]) == {"essais"}
-    assert owner_only_areas([Change("D", "docs/adr/0001.md"), Change("A", "scripts/merge_queue/x.py")]) == {
-        "adr",
-        "file",
-    }
-    assert OWNER_ONLY.keys().isdisjoint({*SENSITIVE, EXISTING_TESTS})
+def _seen(path: str, status: str = "A") -> tuple[set[str], set[str]]:
+    changes = [Change(status, path)]
+    return set(owner_only_areas(changes)), set(required_labels(changes))
+
+
+def test_every_file_of_the_repository_is_reserved_or_named() -> None:
+    git = shutil.which("git")
+    assert git is not None
+    listed = subprocess.run([git, "-C", str(ROOT), "ls-files", "-z"], capture_output=True, check=True).stdout  # noqa: S603
+    paths = [path for path in listed.decode().split("\0") if path]
+    silent = {path for path in paths if _seen(path, "M") == (set(), set())}
+    assert silent and all(path.startswith("docs/") or path in DOCUMENTS for path in silent)
+
+
+@pytest.mark.parametrize(
+    ("path", "area"),
+    [
+        ("docs/adr/0099.md", "adr"),
+        ("schemas/new.schema.json", "contrats"),
+        ("src/traderia/storage/db/migrations/versions/0099.py", "migrations"),
+        ("config/compliance.yaml", "limites"),
+        ("config/keys/owner.pub", "limites"),
+        ("docs/chantiers/COORDINATION.md", "regles"),
+        ("docs/runbook/protection-branche-main.md", "regles"),
+        ("src/traderia/lab/CLAUDE.md", "regles"),
+        (".claude/settings.json", "regles"),
+        ("ui/.claude/settings.json", "regles"),
+        ("docs/runbook/file-de-fusion.md", "file"),
+        ("tests/merge_queue_support.py", "file"),
+        ("pyproject.toml", "controles"),
+        ("pytest.ini", "controles"),
+        ("setup.cfg", "controles"),
+        ("un-outil-futur.toml", "controles"),
+        ("tests/conftest.py", "controles"),
+        ("tests/unit/Conftest.py", "controles"),
+        ("src/traderia/lab/ruff.toml", "controles"),
+        ("docs/.gitattributes", "controles"),
+        ("scripts/check_branch_coverage.py", "controles"),
+        ("ui/scripts/browser-check.mjs", "controles"),
+        ("ui/package.json", "controles"),
+        ("ui/vitest.config.ts", "controles"),
+        ("ui/.npmrc", "controles"),
+    ],
+)
+def test_a_new_file_that_changes_a_rule_or_a_check_is_reserved(path: str, area: str) -> None:
+    assert _seen(path) == ({area}, set())
+
+
+@pytest.mark.parametrize(
+    ("path", "label"),
+    [
+        ("src/traderia/core/signing.py", "core"),
+        ("src/traderia/dossier_futur/x.py", "dossier_futur"),
+        ("src/traderia/module_futur.py", "module_futur"),
+        ("config/calendar/x.yaml", "config"),
+        ("ui/src/app/App.tsx", "ui"),
+        ("ui/index.html", "ui"),
+        ("mql5/Guardian.mq5", "mql5"),
+        ("dossier_futur/x", "dossier_futur"),
+        ("uv.lock", "dependances"),
+    ],
+)
+def test_any_other_code_is_named_by_its_folder(path: str, label: str) -> None:
+    assert _seen(path) == (set(), {label})
+
+
+def test_only_documentation_and_new_tests_pass_unnamed() -> None:
+    for path in ("tests/unit/test_new.py", "ui/src/app/New.test.tsx"):
+        assert _seen(path) == (set(), set())
+        assert _seen(path, "M") == _seen(path, "D") == (set(), {"essais"})
+    assert _seen("ui/src/test/setup.ts", "M") == (set(), {"essais"})
+    for path in ("docs/changelog.d/x.md", "docs/reports/x.md", "README.md", "CHANGELOG.md"):
+        assert _seen(path, "M") == (set(), set())
+
+
+def test_every_script_run_by_the_checks_is_reserved() -> None:
+    package = json.loads((ROOT / "ui/package.json").read_text(encoding="utf-8"))["scripts"]
+    lines = [f"ui/{script}" for command in package.values() for script in re.findall(r"scripts/[\w./-]+", command)]
+    for workflow in (ROOT / ".github/workflows").glob("*.yml"):
+        steps = [
+            step
+            for job in yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"].values()
+            for step in job["steps"]
+        ]
+        lines += [script for step in steps for script in re.findall(r"scripts/[\w./-]+", step.get("run", ""))]
+    assert "scripts/check_branch_coverage.py" in lines
+    assert {path for path in lines if not _seen(path)[0]} == set()
 
 
 def test_no_required_check_is_never_green() -> None:
@@ -330,6 +416,10 @@ def test_a_proposed_list_can_be_read_back(
 ) -> None:
     bench = Bench(tmp_path)
     inside = bench.hub.open(1, {"tests/test_x.py": "2\n"})
+    old = bench.hub.open(5, {"docs/e.md": "e\n"})
+    bench.hub.open(6, {"docs/f.md": "f\n"}, parent=old)
+    bench.hub.push(5, bench.git.commit({"docs/g.md": "g\n"}, old))
+    bench.hub.open(7, {"docs/h.md": "h\n"}, parent=bench.hub.pulls[6].head)
     outside = bench.hub.open(2, {"src/traderia/control/new.py": "y\n"}, parent=inside)
     bench.hub.open(3, {"docs/adr/0099.md": "texte\n"}, draft=True)
     bench.hub.open(4, {"README.md": "autre\nb\nc\n"})
@@ -338,13 +428,41 @@ def test_a_proposed_list_can_be_read_back(
     monkeypatch.setattr(command, "Repository", lambda _path: Repository(tmp_path, remote=str(tmp_path)))
     period = ["--start", "2026-12-25T06:00Z", "--end", "2026-12-26T06:00Z"]
     freeze = ["--freeze", "2026-12-25T20:00Z", "2026-12-25T21:00Z"]
-    assert command.main(["propose", "2", "3", "4", "9", *period, *freeze]) == 0
+    assert command.main(["propose", "2", "1", "3", "4", "9", "5", "6", *period, *freeze]) == 0
     text = capsys.readouterr().out
-    first, second = parse_approval(text).entries
+    first, second, third, fourth = parse_approval(text).entries
     assert (first.head, first.includes, first.labels) == (outside, frozenset({1}), frozenset({"control", "essais"}))
     assert second.number == 3 and "# 3 : brouillon ; fusion par le propriétaire : adr" in text
     assert "# 4 : conflit avec main" in text and "# 9 : pas de PR ouverte" in text
+    assert (third.number, third.after) == (5, frozenset()) and (fourth.number, fourth.after) == (6, frozenset({5}))
+    assert "# 5 : bloquée, partage des commits avec la PR 7" in text and "avec la PR 6" not in text
+    assert "# 1 : déjà dans une ligne précédente" in text
     assert digest(text) in text and bench.hub.actions == []
+
+
+def test_the_public_log_is_the_same_during_a_freeze(
+    tmp_path: Path, environment: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bench = Bench(tmp_path)
+    head = bench.hub.open(1, {"docs/a.md": "a\n"})
+    waiting = bench.hub.open(2, {"docs/b.md": "b\n"})
+    bench.hub.runs[waiting] = ()
+    environment.setattr(command, "GitHub", lambda *_args, **_options: bench.hub)
+    environment.setattr(command, "Repository", lambda _path: Repository(tmp_path, remote=str(tmp_path)))
+    environment.setenv("JOURNAL", "3")
+    environment.setenv("APP_SLUG", "file")
+    environment.setenv("GEL", "non")
+    outputs = []
+    frozen = "gel 2026-12-25T11:00Z a 2026-12-25T13:00Z"
+    future = "valable 2026-12-25T18:00Z a 2026-12-26T06:00Z"
+    for lines in ((VALID, frozen, f"1 tete={head}"), (future, f"1 tete={head}"), (VALID, f"2 tete={waiting}")):
+        environment.setenv("LISTE_FUSIONS", listing(*lines))
+        assert command.main(["pass"]) == 0
+        outputs.append(capsys.readouterr().out)
+    assert bench.hub.actions == [] and outputs == ["Passe terminée.\n"] * 3
+    environment.setenv("GEL", "oui")
+    assert command.main(["pass"]) == 0
+    assert "PR 2 : contrôles en cours" in capsys.readouterr().out
 
 
 # Workflow ------------------------------------------------------------------------------------------------------------

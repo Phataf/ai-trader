@@ -12,6 +12,7 @@ HEADER: Final = "LISTE-FUSIONS v1"
 MAX_VALIDITY: Final = timedelta(days=7)
 _INSTANT: Final = r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)"
 _WINDOW: Final = re.compile(rf"(valable|gel)\s+{_INSTANT}\s+(?:a|à)\s+{_INSTANT}")
+_SALT: Final = re.compile(r"alea\s+[0-9a-f]{32}")
 _ENTRY: Final = re.compile(r"(\d{1,6})((?:\s+[a-z]+=\S+)+)")
 _SHA: Final = re.compile(r"[0-9a-f]{40}")
 _KEYS: Final = frozenset({"tete", "inclut", "apres", "sensible"})
@@ -25,9 +26,6 @@ class ApprovalError(ValueError):
 class Window:
     start: datetime
     end: datetime
-
-    def contains(self, now: datetime) -> bool:
-        return self.start <= now < self.end
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,9 +46,11 @@ class Approval:
     entries: tuple[Entry, ...]
     digest: str
 
-    def is_open(self, now: datetime) -> bool:
-        """Vrai si la liste est valable à cet instant et qu'aucun gel ne court."""
-        return self.validity.contains(now) and not any(freeze.contains(now) for freeze in self.freezes)
+    def is_open(self, now: datetime, lead: timedelta = timedelta(0)) -> bool:
+        """Vrai si la liste est valable de ``now`` à ``now + lead`` et qu'aucun gel ne touche cet intervalle."""
+        until = now + lead
+        frozen = any(freeze.start <= until and now < freeze.end for freeze in self.freezes)
+        return self.validity.start <= now and until < self.validity.end and not frozen
 
 
 def _meaningful_lines(text: str) -> list[str]:
@@ -59,7 +59,10 @@ def _meaningful_lines(text: str) -> list[str]:
 
 
 def digest(text: str) -> str:
-    """Empreinte des lignes utiles : les espaces, les fins de ligne et les commentaires ne la changent pas."""
+    """Empreinte des lignes utiles : les espaces, les fins de ligne et les commentaires ne la changent pas.
+
+    Elle est publique. La ligne ``alea`` empêche d'y retrouver les horaires en essayant toutes les heures possibles.
+    """
     return hashlib.sha256("\n".join(_meaningful_lines(text)).encode()).hexdigest()
 
 
@@ -109,6 +112,7 @@ def _check_numbers(entries: list[Entry]) -> None:
 
 def parse_approval(text: str) -> Approval:
     """Lit la liste entière ou la refuse entière."""
+    salts = 0
     lines = _meaningful_lines(text)
     if not lines or lines[0] != HEADER:
         raise ApprovalError(f"la première ligne doit être « {HEADER} »")
@@ -120,12 +124,19 @@ def parse_approval(text: str) -> Approval:
             (validity if window[1] == "valable" else freezes).append(_window(window, position))
         elif entry := _ENTRY.fullmatch(line):
             entries.append(_entry(entry, position))
+        elif _SALT.fullmatch(line):
+            salts += 1
         else:
             raise ApprovalError(f"ligne {position} illisible")
     if len(validity) != 1:
         raise ApprovalError("une seule ligne « valable » est attendue")
     if validity[0].end - validity[0].start > MAX_VALIDITY:
         raise ApprovalError(f"la liste vaut plus de {MAX_VALIDITY.days} jours")
+    if salts != 1:
+        raise ApprovalError("une seule ligne « alea » est attendue, suivie de 32 chiffres hexadécimaux au hasard")
+    if any(gel.end <= validity[0].start or gel.start >= validity[0].end for gel in freezes):
+        # Sans doute une faute de date : ce gel ne protégerait rien.
+        raise ApprovalError("un gel est entièrement hors de la période de validité")
     if not entries:
         raise ApprovalError("aucune PR dans la liste")
     _check_numbers(entries)

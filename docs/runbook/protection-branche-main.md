@@ -49,9 +49,10 @@ Compléments possibles, au choix du propriétaire :
 
 ## Absence de blocage définitif pour le propriétaire unique
 
-- Aucune approbation n'est requise. Le propriétaire fusionne lui-même dès que les quatre contrôles sont verts sur le
-  dernier commit et que la branche est à jour (bouton « Update branch » si `main` a avancé).
-- Les quatre contrôles tournent sur toute PR, sans filtre de chemin (`.github/workflows/ci.yml`) : un contrôle requis
+- Aucune approbation n'est requise. Le propriétaire fusionne lui-même, ou par la file de fusion (dernière section), dès que
+  les cinq contrôles sont verts sur le dernier commit et que la branche est à jour (bouton « Update branch » si `main` a
+  avancé).
+- Les cinq contrôles tournent sur toute PR, sans filtre de chemin (`.github/workflows/ci.yml`) : un contrôle requis
   ne peut pas rester indéfiniment en attente faute d'être lancé.
 - Si un nom de job change, ou si un contrôle est durablement indisponible (par exemple une action devenue
   inutilisable), la fusion reste bloquée jusqu'à la correction de l'ensemble de règles. Le propriétaire, administrateur
@@ -125,4 +126,7 @@ Claude Code ne fusionne jamais une PR et n'active pas la fusion automatique de G
 
 Seule exception, ouverte et fermée par le propriétaire : la file de fusion (`file-de-fusion.md`). Elle fusionne les PR
 d'une liste qu'il a approuvée, au commit approuvé, sans modifier ces protections. Les ADR, les contrats, les migrations,
-les règles de travail et les contrôles restent fusionnés par lui seul.
+les limites, les règles de travail et les contrôles restent fusionnés par lui seul.
+
+Les sessions agissent sous l'identité GitHub du propriétaire : seule cette règle les retient. Aucune ne touche à la liste,
+à `GEL`, à `FILE_DE_FUSION`, à l'environnement `fusions`, à l'application GitHub ni à sa clé.

@@ -1,4 +1,4 @@
-"""Règles pures : fichiers sensibles, contrôles obligatoires, protections de ``main``."""
+"""Règles pures : fichiers réservés ou à nommer, contrôles obligatoires, protections de ``main``."""
 
 from __future__ import annotations
 
@@ -7,25 +7,65 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Final
 
-# Fusion par le propriétaire seul : dans ce projet, fusionner une ADR vaut adoption de son texte. Les fichiers qui
-# définissent les contrôles, la file elle-même et les règles de travail en font partie.
-OWNER_ONLY: Final[Mapping[str, tuple[str, ...]]] = {
+# Fusion par le propriétaire seul. Dans ce projet, fusionner une ADR vaut adoption de son texte ; de même, les limites,
+# les règles de travail et tout ce qui définit les contrôles ne changent que de sa main.
+OWNER_PATHS: Final[Mapping[str, tuple[str, ...]]] = {
     "adr": ("docs/adr/",),
     "contrats": ("src/traderia/core/contracts/", "schemas/", "docs/contracts/"),
     "migrations": ("migrations/", "src/traderia/storage/db/migrations/"),
-    "regles": ("CLAUDE.md", "docs/DEV_RULES.md", ".gitattributes", ".gitleaks.toml", ".pre-commit-config.yaml"),
-    "file": (".github/", "ops/github/", "scripts/merge_queue/", "tests/unit/test_merge_queue"),
+    "limites": ("config/compliance.yaml", "config/control/", "config/keys/", "config/real/"),
+    "regles": (
+        "docs/ACCEPTANCE.md",
+        "docs/DEV_RULES.md",
+        "docs/chantiers/COORDINATION.md",
+        "docs/chantiers/README.md",
+        "docs/runbook/protection-branche-main.md",
+        "prompts/",
+    ),
+    "controles": (".github/", "ops/github/", "scripts/check_branch_coverage.py", "ui/scripts/"),
+    "file": (
+        "docs/runbook/file-de-fusion.md",
+        "scripts/merge_queue/",
+        "tests/merge_queue_support.py",
+        "tests/unit/test_merge_queue",
+    ),
 }
-# Fusion par la file, à condition que la ligne approuvée nomme chaque catégorie touchée.
-SENSITIVE: Final[Mapping[str, tuple[str, ...]]] = {
-    "control": ("src/traderia/control/", "src/traderia/control_service", "src/traderia/runtime/"),
-    "mt5": ("src/traderia/mt5/", "mql5/"),
-    "vault": ("src/traderia/vault/",),
-    "config": ("config/", "src/traderia/config/"),
-    "storage": ("src/traderia/storage/",),
-    "ops": ("ops/", "scripts/"),
-    "dependances": ("pyproject.toml", "uv.lock", "ui/package.json", "ui/package-lock.json", "ui/.npmrc"),
+# Réservés où qu'ils soient : un nouveau fichier de ce nom suffit à changer ou à taire un contrôle.
+OWNER_NAMES: Final[Mapping[str, frozenset[str]]] = {
+    "regles": frozenset({".claude", "claude.md"}),
+    "controles": frozenset(
+        {
+            ".coveragerc",
+            ".gitattributes",
+            ".gitleaks.toml",
+            ".gitleaksignore",
+            ".importlinter",
+            ".mypy.ini",
+            ".npmrc",
+            ".pre-commit-config.yaml",
+            ".pytest.ini",
+            ".pytest.toml",
+            ".ruff.toml",
+            "biome.json",
+            "biome.jsonc",
+            "conftest.py",
+            "mypy.ini",
+            "pyproject.toml",
+            "pytest.ini",
+            "pytest.toml",
+            "ruff.toml",
+            "setup.cfg",
+            "tox.ini",
+            "uv.toml",
+        }
+    ),
 }
+# Les outils lisent leurs réglages à la racine du dépôt et de ui/ : tout autre fichier y est réservé.
+TOOL_ROOTS: Final = frozenset({"", "ui"})
+DEPENDENCIES: Final = frozenset({"uv.lock", "ui/package-lock.json"})
+DOCUMENTS: Final = frozenset({"CHANGELOG.md", "README.md", "ui/README.md"})
+ORDINARY_AT_ROOT: Final = DEPENDENCIES | DOCUMENTS | {"ui/index.html"}
+PACKAGE: Final = "src/traderia/"
 EXISTING_TESTS: Final = "essais"
 
 
@@ -37,9 +77,17 @@ class Change:
     path: str
 
 
-def _touched(changes: Iterable[Change], areas: Mapping[str, tuple[str, ...]]) -> frozenset[str]:
-    paths = [change.path for change in changes]
-    return frozenset(name for name, prefixes in areas.items() if any(path.startswith(prefixes) for path in paths))
+def _owner_only_area(path: str) -> str | None:
+    # Windows ne distingue pas les majuscules : « Conftest.py » y vaut « conftest.py ».
+    folded = path.casefold()
+    for area, prefixes in OWNER_PATHS.items():
+        if folded.startswith(tuple(prefix.casefold() for prefix in prefixes)):
+            return area
+    for area, names in OWNER_NAMES.items():
+        if not names.isdisjoint(folded.split("/")):
+            return area
+    at_root = path.rpartition("/")[0] in TOOL_ROOTS
+    return "controles" if at_root and path not in ORDINARY_AT_ROOT else None
 
 
 def _is_test(path: str) -> bool:
@@ -47,15 +95,28 @@ def _is_test(path: str) -> bool:
     return interface or path.startswith("tests/")
 
 
-def owner_only_areas(changes: Sequence[Change]) -> frozenset[str]:
-    return _touched(changes, OWNER_ONLY)
+def _label(change: Change) -> str | None:
+    """Nom à écrire dans la liste. Tout chemin en a un, sauf la documentation et les essais neufs."""
+    path = change.path
+    if path.startswith("docs/") or path in DOCUMENTS:
+        return None
+    if path in DEPENDENCIES:
+        return "dependances"
+    if _is_test(path):
+        return None if change.status == "A" else EXISTING_TESTS
+    # Le nom du paquet ou du dossier : un dossier créé demain est à nommer sans que personne ait à y penser ici.
+    inside = path.removeprefix(PACKAGE)
+    return inside.partition("/")[0].removesuffix(".py")
 
 
-def required_labels(changes: Sequence[Change]) -> frozenset[str]:
-    labels = _touched(changes, SENSITIVE)
-    if any(change.status != "A" and _is_test(change.path) for change in changes):
-        labels |= {EXISTING_TESTS}
-    return labels
+def owner_only_areas(changes: Iterable[Change]) -> frozenset[str]:
+    return frozenset(area for change in changes if (area := _owner_only_area(change.path)))
+
+
+def required_labels(changes: Iterable[Change]) -> frozenset[str]:
+    """Catégories à nommer, hors fichiers réservés : le propriétaire voit ceux-là en fusionnant lui-même."""
+    ordinary = (change for change in changes if _owner_only_area(change.path) is None)
+    return frozenset(label for change in ordinary if (label := _label(change)))
 
 
 @dataclass(frozen=True, slots=True, order=True)

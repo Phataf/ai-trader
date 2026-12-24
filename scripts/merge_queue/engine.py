@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Final
@@ -26,6 +26,8 @@ from scripts.merge_queue.repository import MAIN_REF, Repository
 MAIN: Final = "main"
 CHECKS_START_DELAY: Final = timedelta(minutes=60)
 MAIN_HISTORY: Final = 10
+# Aucune action dans les minutes qui précèdent un gel : un envoi commencé a le temps de finir avant.
+FREEZE_LEAD: Final = timedelta(minutes=5)
 
 
 class Verdict(StrEnum):
@@ -47,6 +49,7 @@ class Assessment:
     verdict: Verdict
     reason: str = ""
     owner_only: bool = False
+    contained: tuple[Pull, ...] = ()
 
     def line(self) -> str:
         return f"PR {self.pull.number} : {self.verdict}" + (f" ({self.reason})" if self.reason else "")
@@ -93,6 +96,9 @@ class Queue:
         """Relu avant chaque écriture : un gel ou la fin de la liste peut survenir pendant la passe."""
         return self._execute and self._approval.is_open(self._clock())
 
+    def _may_act(self) -> bool:
+        return self._execute and self._approval.is_open(self._clock(), FREEZE_LEAD)
+
     def run(self) -> None:
         listed = _numbers([entry.number for entry in self._approval.entries])
         self._say(f"Liste {self._approval.digest[:12]}, PR {listed}")
@@ -109,6 +115,15 @@ class Queue:
         assessments = [self._assess(entry, view) for entry in self._approval.entries]
         for assessment in assessments:
             self._say(assessment.line())
+        # Lu sur GitHub, et non noté après l'envoi : une fusion que le journal a manquée y paraîtra plus tard.
+        self._journal.announce(
+            [
+                Notice(f"PR {assessment.pull.number} fusionnée", f"merged|{assessment.pull.number}")
+                for assessment in assessments
+                if assessment.verdict is Verdict.MERGED
+            ],
+            mention=False,
+        )
         self._journal.announce(
             [
                 Notice(assessment.line(), f"blocked|{assessment.pull.number}|{assessment.reason}")
@@ -141,24 +156,23 @@ class Queue:
             self._journal.announce([Notice(reason, f"protections|{gaps}")])
             return None
         view = View(self._repository.commit(MAIN_REF), pulls, required_checks(rules))
-        red = self._red_main(view.required)
-        if red is not None:
-            commit, names = red
-            reason = f"main est rouge au commit {commit[:12]} ({', '.join(names)}). La file s'arrête."
+        doubt = self._doubt_on_main(view.required)
+        if doubt:
+            reason = f"{doubt}. La file s'arrête."
             self._say(reason)
-            self._journal.announce([Notice(reason, f"main|{commit}")])
+            self._journal.announce([Notice(reason, f"main|{doubt}")])
             return None
         return view
 
-    def _red_main(self, required: frozenset[RequiredCheck]) -> tuple[str, tuple[str, ...]] | None:
-        """Dernier résultat connu de main. Un contrôle en cours renvoie au commit précédent."""
+    def _doubt_on_main(self, required: frozenset[RequiredCheck]) -> str:
+        """Vide si le dernier résultat connu de main est vert. Un contrôle en cours renvoie au commit précédent."""
         for commit in self._repository.recent_main(MAIN_HISTORY):
             state, names = evaluate_checks(required, self._hub.check_runs(commit))
             if state is Checks.RED:
-                return commit, names
+                return f"main est rouge au commit {commit[:12]} ({', '.join(names)})"
             if state is Checks.GREEN:
-                return None
-        return None
+                return ""
+        return f"aucun résultat complet sur les {MAIN_HISTORY} derniers commits de main"
 
     # Jugement ----------------------------------------------------------------------------------------------------
 
@@ -182,14 +196,14 @@ class Queue:
             return "ne vise pas main depuis ce dépôt"
         if pull.draft:
             return "brouillon"
-        if self._execute and self._journal.remembers(f"refused|{entry.number}"):
+        if self._journal.remembers(f"refused|{entry.number}"):
             return "refusée par GitHub, une nouvelle liste est nécessaire"
         return ""
 
     def _assess_content(self, entry: Entry, pull: Pull, view: View) -> Assessment:
-        contained = self._contained(entry, pull, view)
-        if contained is not None:
-            return contained
+        dependence = self._assess_shared_work(entry, pull, view)
+        if dependence is not None:
+            return dependence
         tree = self._repository.merged_tree(view.main, pull.head)
         if tree is None:
             return Assessment(pull, Verdict.BLOCKED, "conflit avec main, à résoudre par le chantier")
@@ -201,34 +215,41 @@ class Queue:
         waiting_for = {number for number in entry.after if not self._is_merged(number, view)}
         if waiting_for:
             return Assessment(pull, Verdict.HELD, f"PR {_numbers(waiting_for)}")
-        return self._assess_checks(pull, view, ", ".join(sorted(owner_only_areas(changes))))
+        assessment = self._assess_checks(pull, view, ", ".join(sorted(owner_only_areas(changes))))
+        inside = tuple(view.pulls[number] for number in sorted(entry.includes) if number in view.pulls)
+        return replace(assessment, contained=inside)
 
-    def _contained(self, entry: Entry, pull: Pull, view: View) -> Assessment | None:
+    def _assess_shared_work(self, entry: Entry, pull: Pull, view: View) -> Assessment | None:
         """Une PR contenue dans une autre est fusionnée avec elle : elle doit être annoncée et prête, elle aussi."""
-        inside = {
-            other.number: other
-            for other in view.pulls.values()
-            if other.number != pull.number and self._is_inside(other.number, pull.head, view.main)
+        others = {
+            number: self._repository.commit(self._repository.pull_ref(number))
+            for number in view.pulls
+            if number != pull.number
         }
-        undeclared = inside.keys() - entry.includes
-        earlier = {listed.number for listed in self._approval.entries[: self._approval.entries.index(entry)]}
-        if undeclared and undeclared <= earlier:
-            return Assessment(pull, Verdict.HELD, f"PR {_numbers(undeclared)}")
+        shared = self._repository.shared_work(pull.head, others, view.main)
+        # Une PR que la liste place après celle-ci (« apres ») a repris ses commits : ils sont bien à celle-ci.
+        built_on_it = {listed.number for listed in self._approval.entries if entry.number in listed.after}
+        partial = shared.partial - built_on_it
+        undeclared = shared.whole - entry.includes
+        previous = self._approval.entries[: self._approval.entries.index(entry)]
+        earlier = {number for listed in previous for number in {listed.number} | listed.includes}
+        if (partial or undeclared) and partial | undeclared <= earlier:
+            return Assessment(pull, Verdict.HELD, f"PR {_numbers(partial | undeclared)}")
+        if partial:
+            reason = f"partage des commits avec la PR {_numbers(partial)}, sans contenir sa version actuelle"
+            return Assessment(pull, Verdict.BLOCKED, reason)
         if undeclared:
             return Assessment(pull, Verdict.BLOCKED, f"contient la PR {_numbers(undeclared)}, non déclarée")
-        absent = {number for number in entry.includes - inside.keys() if not self._is_merged(number, view)}
+        absent = {number for number in entry.includes - shared.whole if not self._is_merged(number, view)}
         if absent:
             return Assessment(pull, Verdict.BLOCKED, f"ne contient pas la PR {_numbers(absent)}, déclarée incluse")
-        unready = {other.number for other in inside.values() if other.draft or other.base != MAIN}
+        inside = [view.pulls[number] for number in shared.whole]
+        unready = {other.number for other in inside if other.draft or other.base != MAIN}
         if unready:
             return Assessment(
                 pull, Verdict.BLOCKED, f"contient la PR {_numbers(unready)}, en brouillon ou hors de main"
             )
         return None
-
-    def _is_inside(self, number: int, head: str, main: str) -> bool:
-        other = self._repository.commit(self._repository.pull_ref(number))
-        return self._repository.is_ancestor(other, head) and not self._repository.is_ancestor(other, main)
 
     def _is_merged(self, number: int, view: View) -> bool:
         return number not in view.pulls and self._hub.pull(number).merged
@@ -258,34 +279,34 @@ class Queue:
     def _act(self, target: Assessment) -> bool | None:
         """``True`` : fusionnée. ``False`` : la passe s'arrête là. ``None`` : refus durable, à la suivante."""
         number, head = target.pull.number, target.pull.head
-        if not self._may_write():
-            self._say(f"Rien n'est fait : la prochaine action serait la PR {number}, {target.verdict}.")
+        if any(self._hub.pull(pull.number) != pull for pull in (target.pull, *target.contained)):
             return False
-        if self._hub.pull(number) != target.pull:
+        # Dernière lecture avant l'envoi : l'heure.
+        if not self._may_act():
+            self._say(f"Rien n'est fait : la prochaine action serait la PR {number}, {target.verdict}.")
             return False
         if target.verdict is Verdict.UPDATE:
             accepted = self._hub.update_branch(number, head)
         else:
             accepted = self._hub.merge(number, head)
-        if accepted and target.verdict is Verdict.UPDATE:
-            self._say(f"PR {number} : mise à jour demandée")
-            return False
-        if accepted:
-            self._journal.announce(
-                [Notice(f"PR {number} fusionnée au commit {head[:12]}", f"merged|{number}")], mention=False
-            )
-            return True
-        return self._refused(target)
+        return target.verdict is Verdict.READY if accepted else self._refused(target)
 
     def _refused(self, target: Assessment) -> bool | None:
-        """Un refus dû à un mouvement de main ou de la branche se rejoue ; tout autre demande une nouvelle liste."""
+        """Un mouvement de main ou de la branche se rejoue. Tout autre refus n'est retenu qu'à la deuxième passe."""
         number = target.pull.number
         before = self._repository.commit(MAIN_REF)
         self._repository.fetch([number])
         if self._repository.commit(MAIN_REF) != before or self._hub.pull(number) != target.pull:
             return False
         what = "la mise à jour" if target.verdict is Verdict.UPDATE else "la fusion"
+        first = Notice(
+            f"PR {number} : GitHub refuse {what}, nouvel essai à la prochaine passe",
+            f"refused once|{number}|{target.pull.head}|{what}",
+        )
+        if not self._journal.remembers(first.memory):
+            self._journal.announce([first], mention=False)
+            return False
         self._journal.announce(
-            [Notice(f"PR {number} : GitHub refuse {what}. À vérifier sur la PR.", f"refused|{number}")]
+            [Notice(f"PR {number} : GitHub refuse {what} deux fois. À vérifier sur la PR.", f"refused|{number}")]
         )
         return None

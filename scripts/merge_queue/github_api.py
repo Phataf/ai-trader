@@ -143,6 +143,8 @@ class GitHub:
 
     def journal(self) -> tuple[str, ...]:
         """Textes déjà écrits par la file. Le dépôt est public : le texte d'un autre auteur ne compte pas."""
+        if self._journal_issue is None:
+            return ()
         return tuple(
             str(comment["body"])
             for comment in self._pages(f"issues/{self._journal_issue}/comments")

@@ -8,7 +8,8 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
@@ -21,6 +22,14 @@ MAX_UPDATES: Final = 100
 
 class GitError(RuntimeError):
     """Commande git en échec : la passe s'arrête, rien n'est décidé sur une lecture douteuse."""
+
+
+@dataclass(frozen=True, slots=True)
+class Shared:
+    """Autres PR dont une branche contient du travail pas encore dans ``main``."""
+
+    whole: frozenset[int]
+    partial: frozenset[int]
 
 
 class Repository:
@@ -63,6 +72,24 @@ class Repository:
 
     def is_ancestor(self, older: str, newer: str) -> bool:
         return self._run("merge-base", "--is-ancestor", older, newer, accept=frozenset({0, 1}))[0] == 0
+
+    def shared_work(self, head: str, others: Mapping[int, str], main: str) -> Shared:
+        """``partial`` : des commits communs hors de ``main``, mais pas la version actuelle de l'autre PR.
+
+        C'est le cas quand l'autre PR a reçu un commit de plus : ses anciens commits sont toujours dans la branche.
+        Une PR qui contient déjà toute la branche ``head`` ne compte pas : c'est elle qui dépend de ``head``.
+        """
+        whole: set[int] = set()
+        partial: set[int] = set()
+        for number, other in others.items():
+            bases = self._run("merge-base", "--all", head, other, accept=frozenset({0, 1}))[1].split()
+            if all(self.is_ancestor(base, main) for base in bases):
+                continue
+            if other in bases:
+                whole.add(number)
+            elif head not in bases:
+                partial.add(number)
+        return Shared(frozenset(whole), frozenset(partial))
 
     def merged_tree(self, first: str, second: str) -> str | None:
         """Arbre de la fusion automatique, ou ``None`` en cas de conflit."""
