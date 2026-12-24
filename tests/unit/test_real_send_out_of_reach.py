@@ -356,7 +356,7 @@ def copy(tmp_path: Path) -> Path:
         '    mt5.order_send(); fail("order_send"); mt5.order_check(); fail("order_check")\n',
     )
     put(tmp_path, "src/traderia/mt5/official.py", "import importlib.metadata\n")
-    put(tmp_path, "src/traderia/mt5/session.py", "from .adapter import Module\n")
+    put(tmp_path, "src/traderia/mt5/service.py", "from .adapter import Module\n")
     put(tmp_path, "src/traderia/storage/__init__.py", "")
     put(tmp_path, "pyproject.toml", CONTRACT.replace('"traderia.runtime"]', '"traderia.runtime", "traderia.storage"]'))
     (tmp_path / "scripts").mkdir()
@@ -383,7 +383,7 @@ CHECKS: Final[tuple[Callable[[Path], object], ...]] = (
 
 def test_the_copy_is_accepted_before_any_witness(copy: Path) -> None:
     assert [check(copy) for check in CHECKS] == [[] for _ in CHECKS]
-    assert reaching_the_adapter(copy) == {"adapter", "session"}
+    assert reaching_the_adapter(copy) == {"adapter", "service"}
     assert order_mentions(copy) == {"mt5/adapter.py": Counter({"order_send": 3, "order_check": 3})}
 
 
@@ -546,7 +546,7 @@ def test_a_module_in_a_subfolder_of_the_connector_is_seen(copy: Path) -> None:
 
 def test_a_module_whose_name_only_looks_like_the_adapter_is_not_seen(copy: Path) -> None:
     put(copy, "src/traderia/mt5/neuf.py", "from .adapters_list import NAMES\nfrom ..sources.adapter import Item\n")
-    assert reaching_the_adapter(copy) == {"adapter", "session"}
+    assert reaching_the_adapter(copy) == {"adapter", "service"}
 
 
 @pytest.mark.parametrize(
