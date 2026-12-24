@@ -1,5 +1,10 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-24, service de trading XM
+
+- ADR 0058 acceptée : le service de trading XM se développe avec le faux courtier seul. Le brancher sur XM, même pour
+  lire, demandera un amendement.
+
 ## [Non publié] — 2026-12-23, un écran figé ne retient plus le service simulé
 
 - Service simulé et producteur : chaque ligne va dans un fichier (`state/simulation/journaux`), puis à l'écran par un
