@@ -18,6 +18,7 @@ import type {
   ExecutionStepView,
   ExploratoryResultView,
   FailedRuleView,
+  LostSessionView,
   ObservationResponse,
   ProvenanceView,
   RefusalView,
@@ -54,6 +55,7 @@ import { ApiPanel } from "./HealthOverview";
 import { ServiceSessionsPanel } from "./ServiceSessionsPanel";
 import s from "./screens.module.css";
 import { SimulationStopNote, stopNotRead } from "./simulationStop";
+import { StopLevel, shownLevel, stopBeatItems } from "./stopReading";
 
 // --- provenance -----------------------------------------------------------------------------------------------
 
@@ -345,6 +347,44 @@ function ChainCard({ chain }: { chain: SimulationChainView }) {
   );
 }
 
+/** A position lost with its session, or not confirmed, stands out: it is neither open nor closed. */
+function PositionStatus({ status }: { status: SimulatedPositionView["status"] }) {
+  const { m } = useI18n();
+  if (status === null) return <Tag tone="warning">{m.mvp.unknownMasc}</Tag>;
+  const label = m.mvp.simulation.positionStatus[status];
+  return status === "LOST" || status === "UNCONFIRMED" ? <Tag tone="warning">{label}</Tag> : <>{label}</>;
+}
+
+/** What may be lost with a session: a minimum and its date, never zero, never « no position ». */
+function LostSessions({ sessions }: { sessions: LostSessionView[] | null }) {
+  const { m } = useI18n();
+  const t = m.mvp.simulation.lost;
+  if (!sessions) return <p className={s.note}>{t.unverified}</p>;
+  return (
+    <>
+      {sessions.map((x) => (
+        <div key={x.session_ref} data-lost-session={x.session_ref}>
+          <p className={s.note}>
+            {x.standing === "UNCONFIRMED"
+              ? t.unconfirmed(x.session_ref, x.positions_at_least)
+              : x.positions_at_least === null
+                ? t.unknown(x.session_ref)
+                : t.atLeast(x.session_ref, x.positions_at_least)}
+          </p>
+          {x.unsettled_openings > 0 ? <p className={s.note}>{t.unsettled(x.unsettled_openings)}</p> : null}
+          {x.unrecorded_fills > 0 ? <p className={s.note}>{t.unrecorded(x.unrecorded_fills)}</p> : null}
+          {x.reading_mismatch ? <p className={s.note}>{t.mismatch}</p> : null}
+          <p className={s.note}>
+            {t.lastReading}{" "}
+            {x.last_reading_at === null ? <Unread /> : <Time at={x.last_reading_at} seconds />}
+          </p>
+          <Provenance value={{ origin: "SIMULATED", basis: "OWN" }} />
+        </div>
+      ))}
+    </>
+  );
+}
+
 function PositionsTable({ positions }: { positions: SimulatedPositionView[] }) {
   const { m } = useI18n();
   const t = m.mvp.simulation;
@@ -375,7 +415,7 @@ function PositionsTable({ positions }: { positions: SimulatedPositionView[] }) {
             </th>
             <td>{p.side === null ? <Unread /> : t.side[p.side]}</td>
             <td>
-              {p.status === null ? <Tag tone="warning">{m.mvp.unknownMasc}</Tag> : t.positionStatus[p.status]}
+              <PositionStatus status={p.status} />
             </td>
             <td>{p.opened_at === null ? <Unread /> : <Time at={p.opened_at} />}</td>
             <td>
@@ -411,14 +451,18 @@ function SimulationBody({
   availability,
   chains,
   positions,
+  lost,
 }: {
   availability: Availability;
   chains: SimulationChainView[];
   positions: SimulatedPositionView[];
+  lost: LostSessionView[] | null;
 }) {
   const { m } = useI18n();
   const t = m.mvp.simulation;
   if (availability !== "AVAILABLE") return <NotRead availability={availability} />;
+  // « No position » is said only when nothing may have been lost or left unconfirmed.
+  const doubt = !lost || lost.length > 0;
   return (
     <>
       <h3 className={s.listTitle}>{t.chains}</h3>
@@ -427,7 +471,8 @@ function SimulationBody({
         <ChainCard key={c.intent.intent_id} chain={c} />
       ))}
       <h3 className={s.listTitle}>{t.positions}</h3>
-      <PositionsTable positions={positions} />
+      <LostSessions sessions={lost} />
+      {doubt && positions.length === 0 ? null : <PositionsTable positions={positions} />}
     </>
   );
 }
@@ -458,7 +503,7 @@ function MockSimulation() {
     <>
       <MockNote />
       <Panel title={m.mvp.simulation.panel} id="simulation-chain">
-        <SimulationBody availability="AVAILABLE" chains={MOCK_CHAINS} positions={MOCK_POSITIONS} />
+        <SimulationBody availability="AVAILABLE" chains={MOCK_CHAINS} positions={MOCK_POSITIONS} lost={[]} />
       </Panel>
     </>
   );
@@ -484,7 +529,15 @@ function OperationalSimulation() {
               },
             ]}
           />
-          <SimulationBody availability={data.availability} chains={data.chains} positions={data.positions} />
+          {data.meta.database === "UNAVAILABLE" ? (
+            <p className={s.note}>{m.mvp.simulation.databaseDown}</p>
+          ) : null}
+          <SimulationBody
+            availability={data.availability}
+            chains={data.chains}
+            positions={data.positions}
+            lost={data.lost_sessions}
+          />
         </>
       )}
     </ApiPanel>
@@ -725,7 +778,7 @@ function AuditTable({ audit }: { audit: AuditEntryView[] }) {
 }
 
 /** « No row » is never said while the audit counts a refusal, or while nothing tells how many there are. */
-function Refusals({ rows, unrecorded }: { rows: RefusalView[]; unrecorded?: number | null }) {
+function Refusals({ rows, unrecorded, lost }: RefusalsProps) {
   const { m } = useI18n();
   const t = m.mvp.incidents;
   return (
@@ -734,9 +787,21 @@ function Refusals({ rows, unrecorded }: { rows: RefusalView[]; unrecorded?: numb
         <RefusalsTable refusals={rows} />
       ) : null}
       {unrecorded === null ? <p className={s.note}>{t.unrecordedUnknown}</p> : null}
-      {unrecorded ? <p className={s.note}>{t.unrecorded(unrecorded)}</p> : null}
+      {unrecorded ? (
+        <p className={s.note}>{lost ? t.unrecordedWithLost(unrecorded) : t.unrecorded(unrecorded)}</p>
+      ) : null}
+      {lost ? <p className={s.note}>{t.lost(lost)}</p> : null}
+      {typeof unrecorded === "number" && lost === null ? <p className={s.note}>{t.lostUnavailable}</p> : null}
+      {unrecorded !== undefined ? <p className={s.note}>{t.notJudged}</p> : null}
     </>
   );
+}
+
+interface RefusalsProps {
+  rows: RefusalView[];
+  unrecorded?: number | null;
+  /** Intentions perdues comprises dans ``unrecorded`` ; ``null`` : comptage indisponible. */
+  lost?: number | null;
 }
 
 function IncidentSections({
@@ -745,7 +810,7 @@ function IncidentSections({
   audit,
 }: {
   blocks: { availability: Availability; rows: DurableBlockView[]; missing?: string };
-  refusals: { availability: Availability; rows: RefusalView[]; unrecorded?: number | null };
+  refusals: { availability: Availability } & RefusalsProps;
   audit: { availability: Availability; rows: AuditEntryView[] };
 }) {
   const { m } = useI18n();
@@ -763,7 +828,7 @@ function IncidentSections({
       </SubSection>
       <SubSection id="incidents-refusals" title={t.refusals}>
         {refusals.availability === "AVAILABLE" ? (
-          <Refusals rows={refusals.rows} unrecorded={refusals.unrecorded} />
+          <Refusals rows={refusals.rows} unrecorded={refusals.unrecorded} lost={refusals.lost} />
         ) : (
           <NotRead availability={refusals.availability} />
         )}
@@ -792,6 +857,7 @@ function KillSwitchBody({ data }: { data: RiskResponse }) {
   const t = m.mvp.incidents;
   const ks = data.kill_switch;
   const unread = stopNotRead(data.meta, ks);
+  const level = shownLevel(ks);
   return (
     <>
       <KeyValues
@@ -800,8 +866,8 @@ function KillSwitchBody({ data }: { data: RiskResponse }) {
             label: t.level,
             value: unread ? (
               <strong>{m.health.simulationStop.value}</strong>
-            ) : ks.availability === "AVAILABLE" && ks.level !== null ? (
-              ((m.overview.killSwitchLevel as Record<string, string>)[ks.level] ?? ks.level)
+            ) : level !== null ? (
+              <StopLevel stop={ks} level={level} />
             ) : (
               <span className="faint">{m.health.availability[ks.availability]}</span>
             ),
@@ -810,6 +876,7 @@ function KillSwitchBody({ data }: { data: RiskResponse }) {
             label: t.since,
             value: !unread && ks.since ? <Time at={ks.since} /> : <span className="faint">—</span>,
           },
+          ...stopBeatItems(ks, m, unread),
           { label: m.mvp.provenance, value: <Provenance value={ownProvenance(ks.source.data_origin)} /> },
         ]}
       />
@@ -906,6 +973,7 @@ function OperationalIncidents() {
               availability: data.refusals_availability,
               rows: data.refusals,
               unrecorded: data.unrecorded_refusals,
+              lost: data.lost_intents,
             }}
             audit={{ availability: data.audit_availability, rows: data.audit }}
           />

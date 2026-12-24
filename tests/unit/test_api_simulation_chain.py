@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MODULE_FILE = ROOT / "src" / "traderia" / "api" / "mvp_screens.py"
 ROUTE = f"{API_PREFIX}/simulation-chain"
 
-BODY_FIELDS = {"meta", "availability", "chains", "positions"}
+BODY_FIELDS = {"meta", "availability", "chains", "positions", "lost_sessions"}
 CHAIN_FIELDS = {"intent", "risk", "compliance", "command", "execution"}
 PROVENANCE_FIELDS = {"origin", "basis"}
 INTENT_FIELDS = {"intent_id", "created_at", "symbol", "side", "order_type", "strategy_id", "provenance"}

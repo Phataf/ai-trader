@@ -452,7 +452,8 @@ def test_the_screens_show_what_the_base_holds(base: tuple[PgTestDatabase, Seeded
     assert approved["execution"]["status"] == "FILLED"
     assert approved["execution"]["broker_ticket_present"] == "UNREAD"  # jamais « faux » par défaut
     assert approved["execution"]["fill_price"] is None
-    assert [position["status"] for position in chain["positions"]] == ["OPEN", "CLOSED"]
+    # aucun battement du service de contrôle sur cette base : la position sans fermeture n'est pas confirmée ouverte
+    assert [position["status"] for position in chain["positions"]] == ["UNCONFIRMED", "CLOSED"]
 
     incidents = client.get(f"{API_PREFIX}/incidents").json()
     assert (incidents["refusals_availability"], incidents["unrecorded_refusals"]) == ("AVAILABLE", 0)
