@@ -29,7 +29,7 @@ class XmDevelopmentScope:
     """``None`` pour un fait qui n'a pas pu être lu.
 
     ``broker_origin`` : provenance du port des ordres, seulement s'il est exactement le faux courtier.
-    ``same_broker`` : les lectures viennent de cet objet-là, et non d'un autre qui lui ressemble.
+    ``same_broker`` : les lectures viennent de cet objet-là, pour ce compte, et non d'un autre qui lui ressemble.
     ``database_refusals`` : raisons de la garde des bases d'essai, vides si la base convient."""
 
     broker_origin: DataOrigin | None
@@ -40,7 +40,10 @@ class XmDevelopmentScope:
     def __post_init__(self) -> None:
         checks = (
             (self.broker_origin is DataOrigin.SIMULATED, "port des ordres autre que le faux courtier"),
-            (self.same_broker is True, "lectures et ordres ne passent pas par le même objet"),
+            (
+                self.same_broker is True,
+                "lectures et ordres ne passent pas par le même objet, ou pas pour le même compte",
+            ),
             (type(self.account) is SimulatedAccountConfig, "compte autre qu'un compte de session"),
             (self.database_refusals is not None, "base illisible"),
         )

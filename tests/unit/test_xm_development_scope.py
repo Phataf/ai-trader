@@ -23,6 +23,7 @@ from traderia.control.xm_development import XmDevelopmentError, XmDevelopmentSco
 from traderia.core.contracts import DataOrigin
 from traderia.core.ports import FixedClock
 from traderia.core.provenance import EnvironmentKind
+from traderia.mt5.account_reads import AccountReads
 from traderia.mt5.fake_broker import FakeAccount, FakeBroker
 from traderia.runtime.xm_scope import XmGround, open_development
 from traderia.storage.db.disposable import DisposableFacts, disposable_refusals
@@ -40,6 +41,10 @@ FACTS = {
 def broker(kind: type[FakeBroker] = FakeBroker) -> FakeBroker:
     account = FakeAccount(login=ACCOUNT.login, server=ACCOUNT.server, balance=Decimal(100))
     return kind(clock=FixedClock(START), account=account, symbols=())
+
+
+def reads_of(source: Any, account_ref: str = SESSION) -> AccountReads:
+    return AccountReads(source, account=session_account(account_ref), session_epoch=lambda: 1)
 
 
 class Derived(FakeBroker):
@@ -78,7 +83,7 @@ def opened(**over: Any) -> XmGround:
     same = broker()
     values: dict[str, Any] = {
         "orders": same,
-        "reads": same,
+        "reads": reads_of(same),
         "control": engine(CONTROL),
         "execution": engine(EXECUTION),
         "account": ACCOUNT,
@@ -90,9 +95,10 @@ def opened(**over: Any) -> XmGround:
 
 def test_the_fake_broker_and_a_test_database_open_the_scope() -> None:
     same = broker()
-    ground = opened(orders=same, reads=same)
+    mine = reads_of(same)
+    ground = opened(orders=same, reads=mine)
     assert ground.scope.account_ref == SESSION
-    assert ground.broker is same
+    assert ground.broker is same and ground.reads is mine
     assert require_development(ground.scope) is ground.scope
 
 
@@ -108,16 +114,29 @@ def test_any_other_gateway_refuses_the_start(other: Any) -> None:
 # --- barrière 2 : lectures et envois viennent du même objet -----------------------------------------------------------
 
 
-@pytest.mark.parametrize("reads", [broker(), broker(Derived), Claiming(), None])
+class DerivedReads(AccountReads):
+    """Une classe dérivée pourrait lire ailleurs."""
+
+
+@pytest.mark.parametrize("reads", [reads_of(broker()), reads_of(broker(Derived)), broker(), Claiming(), None])
 def test_reading_elsewhere_than_where_orders_go_refuses_the_start(reads: Any) -> None:
     with pytest.raises(XmDevelopmentError, match="même objet"):
         opened(reads=reads)
 
 
-def test_an_unknown_wrapper_that_says_it_holds_the_broker_is_refused() -> None:
+def test_only_the_known_reader_is_believed_when_it_says_what_it_reads() -> None:
+    """Le courtier lui-même est refusé aussi : le service lirait avec un objet qui sait envoyer."""
     same = broker()
-    with pytest.raises(XmDevelopmentError, match="même objet"):
-        opened(orders=same, reads=Containing(same))
+    derived = DerivedReads(same, account=ACCOUNT, session_epoch=lambda: 1)
+    for other in (Containing(same), derived, same):
+        with pytest.raises(XmDevelopmentError, match="même objet"):
+            opened(orders=same, reads=other)
+
+
+def test_reading_for_another_account_refuses_the_start() -> None:
+    same = broker()
+    with pytest.raises(XmDevelopmentError, match="même compte"):
+        opened(orders=same, reads=reads_of(same, "sim-s02"))
 
 
 # --- barrière 3 : une base d'essai, dite par elle-même ----------------------------------------------------------------
@@ -251,7 +270,17 @@ def test_a_scope_built_by_hand_keeps_the_same_refusals(over: dict[str, Any]) -> 
         XmDevelopmentScope(**{**facts, **over})
 
 
-@pytest.mark.parametrize("change", [{"scope": simulation()}, {"broker": broker(Derived)}, {"broker": Claiming()}])
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"scope": simulation()},
+        {"broker": broker(Derived)},
+        {"broker": Claiming()},
+        {"broker": broker()},
+        {"reads": reads_of(broker())},
+        {"reads": broker()},
+    ],
+)
 def test_a_ground_built_by_hand_keeps_the_same_refusals(change: dict[str, Any]) -> None:
     with pytest.raises(XmDevelopmentError):
         replace(opened(), **change)

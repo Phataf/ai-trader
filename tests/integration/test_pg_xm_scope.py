@@ -16,6 +16,7 @@ from tests.simulation_support import SESSION, session_account
 from traderia.control.xm_development import XmDevelopmentError
 from traderia.core.ports import FixedClock
 from traderia.core.provenance import EnvironmentKind
+from traderia.mt5.account_reads import AccountReads
 from traderia.mt5.fake_broker import FakeAccount, FakeBroker
 from traderia.runtime.xm_scope import XmGround, open_development
 from traderia.storage.db.disposable import DisposableFacts, read_disposable_facts
@@ -40,7 +41,7 @@ def ground(database: PgTestDatabase) -> XmGround:
     )
     return open_development(
         orders=broker,
-        reads=broker,
+        reads=AccountReads(broker, account=ACCOUNT, session_epoch=lambda: 1),
         control=database.as_role("tia_control"),
         execution=database.as_role("tia_exec"),
         account=ACCOUNT,
@@ -70,4 +71,10 @@ def test_the_administrator_is_not_a_service_role(pg_db: PgTestDatabase) -> None:
         symbols=(),
     )
     with pytest.raises(XmDevelopmentError, match="rôle"):
-        open_development(orders=broker, reads=broker, control=pg_db.engine, execution=pg_db.engine, account=ACCOUNT)
+        open_development(
+            orders=broker,
+            reads=AccountReads(broker, account=ACCOUNT, session_epoch=lambda: 1),
+            control=pg_db.engine,
+            execution=pg_db.engine,
+            account=ACCOUNT,
+        )
