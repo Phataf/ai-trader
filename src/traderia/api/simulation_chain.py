@@ -18,6 +18,7 @@ from pydantic import ValidationError
 from sqlalchemy import Connection, text
 
 from traderia.api import read as r
+from traderia.api.lost_positions import Reading, SessionContext, lost_sessions
 from traderia.api.schemas import (
     Availability,
     CommandStepView,
@@ -28,6 +29,7 @@ from traderia.api.schemas import (
     IncidentsResponse,
     IntentStepView,
     LimitUsageView,
+    LostSessionView,
     ProvenanceBasis,
     ProvenanceView,
     RefusalEngine,
@@ -77,6 +79,18 @@ class SimulationRows:
     executions: Sequence[Row] = ()
     positions: Sequence[Row] = ()
     blocks: Sequence[Row] = ()
+    # La base porte la table des issues d'entrée : les intentions perdues y sont inscrites. ``False`` : leur comptage
+    # est indisponible, ce qui n'est pas « aucune perte ».
+    outcomes_recorded: bool = False
+
+
+# Table de la preuve d'audit : cherchée au catalogue, jamais lue, pour que l'API démarre aussi sans elle.
+ENTRY_OUTCOMES = "tia.entry_outcomes"
+
+
+def relation_exists(connection: Connection, name: str) -> bool:
+    query = text("SELECT to_regclass(CAST(:name AS text)) IS NOT NULL")
+    return bool(connection.execute(query, {"name": name}).scalar())
 
 
 class SimulationReads(Protocol):
@@ -94,7 +108,7 @@ class PgSimulationReads(r.PgReadRepository):
                 if len(rows) > MAX_ROWS:
                     raise r.ReadUnavailableError("too_many_rows")
                 found[name] = rows
-            return SimulationRows(**found)
+            return SimulationRows(**found, outcomes_recorded=relation_exists(c, ENTRY_OUTCOMES))
 
         return self._run(work)
 
@@ -143,9 +157,19 @@ def _decision_of(rows: Sequence[Row], commands: Mapping[UUID, Row]) -> dict[UUID
 def audited_refusals(events: Sequence[AuditEvent]) -> frozenset[UUID] | None:
     """Intentions pour lesquelles l'audit compte un refus à l'émission, quel qu'en soit le motif. ``None`` : un refus
     sans intention lisible rend le nombre inconnu, jamais sous-estimé."""
+    return _audited_intents(events, "order_command.refused")
+
+
+def audited_losses(events: Sequence[AuditEvent]) -> frozenset[UUID] | None:
+    """Intentions échues sans issue prouvée (``entry_intent.lost``) : la trace dit la perte, pas son motif. ``None`` :
+    une perte sans intention lisible rend le nombre inconnu."""
+    return _audited_intents(events, "entry_intent.lost")
+
+
+def _audited_intents(events: Sequence[AuditEvent], action: str) -> frozenset[UUID] | None:
     found: set[UUID] = set()
     for event in events:
-        if event.action == "order_command.refused":
+        if event.action == action:
             try:
                 found.add(UUID(event.subject_id or ""))
             except ValueError:
@@ -236,14 +260,24 @@ def _chains(rows: SimulationRows) -> tuple[SimulationChainView, ...]:
     return tuple(chains)
 
 
-def _position(row: Row) -> SimulatedPositionView:
+def _status(row: Row, context: SessionContext | None) -> str | None:
+    """Volume non établi (transaction ou montant illisible) : état inconnu, jamais « ouverte » par défaut. Sans
+    fermeture écrite, « ouverte » seulement si la session le confirme encore."""
+    if row["volume_lots"] is None:
+        return None
+    if row["closed_at"] is not None:
+        return "CLOSED"
+    standing = "RUNNING" if context is None else context.standing(row["account_ref"])
+    return "OPEN" if standing == "RUNNING" else standing
+
+
+def _position(row: Row, context: SessionContext | None = None) -> SimulatedPositionView:
     return SimulatedPositionView.model_validate(
         {
             "trade_id": row["position_id"],
             "symbol": row["symbol"],
             "side": row["side"],
-            # Volume non établi (transaction ou montant illisible) : état inconnu, jamais « ouverte » par défaut.
-            "status": None if row["volume_lots"] is None else "OPEN" if row["closed_at"] is None else "CLOSED",
+            "status": _status(row, context),
             "opened_at": row["opened_at"],
             "closed_at": row["closed_at"],
             "volume_lots": _decimal(row["volume_lots"]),
@@ -262,8 +296,22 @@ def _invalid(section: str, exc: ValidationError) -> None:
     log.warning("api_simulation_row_refused", section=section, fields=fields)
 
 
+def _lost(rows: SimulationRows, context: SessionContext) -> tuple[LostSessionView, ...]:
+    return lost_sessions(
+        context,
+        intents=rows.intents,
+        commands=rows.commands,
+        executions=_latest(rows.executions, "command_id"),
+        positions=rows.positions,
+    )
+
+
 def chain_response(
-    meta: ResponseMeta, rows: SimulationRows | None, availability: Availability
+    meta: ResponseMeta,
+    rows: SimulationRows | None,
+    availability: Availability,
+    # ``None`` : aucune session à confronter, les positions gardent ce que disent les transactions ; ``views`` la donne.
+    context: SessionContext | None = None,
 ) -> SimulationChainResponse:
     """Une seule ligne non conforme rend la section indisponible : jamais une liste amputée sans le dire."""
     if rows is not None:
@@ -272,7 +320,8 @@ def chain_response(
                 meta=meta,
                 availability=Availability.AVAILABLE,
                 chains=_chains(rows),
-                positions=tuple(_position(row) for row in rows.positions),
+                positions=tuple(_position(row, context) for row in rows.positions),
+                lost_sessions=None if context is None or context.sessions is None else _lost(rows, context),
             )
         except ValidationError as exc:
             _invalid("chain", exc)
@@ -310,13 +359,25 @@ def _block(row: Row) -> DurableBlockView:
 
 
 def incidents_response(
-    meta: ResponseMeta, rows: SimulationRows | None, availability: Availability, refused: frozenset[UUID] | None
+    meta: ResponseMeta,
+    rows: SimulationRows | None,
+    availability: Availability,
+    refused: frozenset[UUID] | None,
+    # Vide par défaut : un appelant sans journal des pertes n'en compte aucune ; ``views`` passe toujours les deux.
+    lost: frozenset[UUID] | None = frozenset(),
 ) -> IncidentsResponse:
     """Blocages et refus ; le journal d'audit reste ``NOT_DEPLOYED`` à l'écran des incidents. Le service simulé ne
-    publie aucun blocage durable : une vue vide est ``NOT_DEPLOYED``, jamais « aucun blocage »."""
+    publie aucun blocage durable : une vue vide est ``NOT_DEPLOYED``, jamais « aucun blocage ».
+
+    Les refus non enregistrés comptent les intentions perdues. ``lost_intents`` ne compte que les pertes sans refus au
+    journal : une intention refusée puis inscrite perdue garde son motif connu. Il reste ``None`` tant que rien
+    n'inscrit les pertes (table absente) et qu'aucune n'est écrite. Zéro veut dire « aucune perte inscrite », pas
+    « aucune perte » : une intention échue pendant que le service est arrêté n'est inscrite qu'à son démarrage
+    suivant."""
     blocks: tuple[DurableBlockView, ...] = ()
     refusals: tuple[RefusalView, ...] = ()
     unrecorded: int | None = None
+    lost_unrecorded: int | None = None
     blocks_availability = availability
     if rows is not None:
         try:
@@ -324,7 +385,10 @@ def incidents_response(
             refusals = _refusals(rows)
             # Une intention déjà commandée (représentée par la file) n'est pas un ordre refusé.
             settled = {item.intent_id for item in refusals} | {row["intent_id"] for row in rows.commands}
-            unrecorded = None if refused is None else len(refused - settled)
+            if refused is not None and lost is not None:
+                unrecorded = len((refused | lost) - settled)
+                if rows.outcomes_recorded or lost:
+                    lost_unrecorded = len(lost - refused - settled)
             blocks_availability = availability if blocks else Availability.NOT_DEPLOYED
         except ValidationError as exc:
             _invalid("incidents", exc)
@@ -337,6 +401,7 @@ def incidents_response(
         refusals_availability=availability,
         refusals=refusals,
         unrecorded_refusals=unrecorded,
+        lost_intents=lost_unrecorded,
         audit_availability=Availability.NOT_DEPLOYED,
         audit=(),
     )
@@ -346,15 +411,24 @@ def incidents_response(
 
 
 def with_consumption(
-    response: RiskResponse, rows: SimulationRows | None, availability: Availability, today: date
+    response: RiskResponse,
+    rows: SimulationRows | None,
+    availability: Availability,
+    today: date,
+    context: SessionContext | None = None,
 ) -> RiskResponse:
     """Positions ouvertes et positions ouvertes ce jour (UTC, ``cycles.deals.limit_day``) des comptes de chaque mandat.
     Les autres limites restent non lues. Une position non conforme : rien n'est compté ; un état ou une date d'ouverture
-    inconnus sur un compte du mandat : sa part est inconnue, jamais un compte partiel."""
+    inconnus sur un compte du mandat : sa part est inconnue, jamais un compte partiel. Une position perdue ou non
+    confirmée n'est ni ouverte ni absente : la part est inconnue ; une ouverture peut-être non écrite rend de même
+    inconnus les trades du jour."""
+    doubts: dict[str, LostSessionView] = {}
     if rows is not None:
         try:
             for row in rows.positions:
                 _position(row)
+            if context is not None:
+                doubts = {view.session_ref: view for view in _lost(rows, context)}
         except ValidationError as exc:
             _invalid("risk", exc)
             rows, availability = None, Availability.UNAVAILABLE
@@ -366,7 +440,10 @@ def with_consumption(
             return usage.model_copy(update={"used": None, "used_availability": availability})
         mine = [row for row in rows.positions if row["account_ref"] in accounts]
         needed = "volume_lots" if usage.limit == "max_positions" else "opened_at"
-        if any(row[needed] is None for row in mine):
+        unsure = [doubts[account] for account in accounts if account in doubts]
+        if usage.limit == "max_trades_per_day":
+            unsure = [v for v in unsure if v.unsettled_openings or v.unrecorded_fills or v.reading_mismatch]
+        if unsure or any(row[needed] is None for row in mine):
             return usage.model_copy(update={"used": None, "used_availability": Availability.UNKNOWN})
         if usage.limit == "max_positions":
             count = sum(1 for row in mine if row["closed_at"] is None)
@@ -389,12 +466,17 @@ def with_consumption(
 
 
 __all__ = [
+    "ENTRY_OUTCOMES",
     "MAX_ROWS",
     "PgSimulationReads",
+    "Reading",
+    "SessionContext",
     "SimulationReads",
     "SimulationRows",
+    "audited_losses",
     "audited_refusals",
     "chain_response",
     "incidents_response",
+    "relation_exists",
     "with_consumption",
 ]
