@@ -1,24 +1,25 @@
-"""Règle H1 : preuve, par les barres M15 du jeu lui-même, que le serveur suit « New York + 7 h » (fiche HISTO-XM v2.1,
-§ 5 ; relecture du chantier 6, K1 à K4 ; complément sur la semaine partielle en bord de jeu). Fonctions pures, sur
-les heures du serveur telles que le CSV les porte, avant toute conversion.
+"""Règle H1 2.0.0 : preuve, par les barres M15 du jeu lui-même, de la base horaire du serveur (fiche HISTO-XM v2.1,
+§ 5 ; décision 10 du propriétaire du 24/12, règle v4). Fonctions pures, sur les heures du serveur telles que le CSV les
+porte, avant toute conversion.
 
-- **Semaines d'écart** : les États-Unis ont changé d'heure et pas encore l'Europe, du 2e au dernier dimanche de mars
-  et du dernier dimanche d'octobre au 1er dimanche de novembre. Les dates se calculent par la règle (K4), jamais par
-  une liste. Une semaine va du dimanche 00:00 au samedi, heure du serveur.
-- Sous New York + 7 h, le marché ouvre chaque lundi à 00:00, heure du serveur, et aucune barre ne tombe le dimanche.
-  Sous l'heure d'Europe de l'Est ou UTC+2 fixe, une semaine d'écart ouvre le dimanche vers 23:00.
-- Une semaine d'écart complète est **concordante** si elle n'a aucune barre le dimanche et si sa première barre tombe
-  le lundi entre 00:00 et 00:59 (K2) ; sinon c'est une **faute**. Une semaine d'écart partielle n'est jamais
-  concordante ; seule une barre le dimanche y est une faute.
-- **Ouverture vérifiée** : toute autre semaine complète, hors semaines du 25/12 et du 1/1, ouvre le lundi entre 00:00
-  et 00:59 ; une semaine complète sans barre est une faute.
+- **Bases**, liste fermée : New York + 7 h et Europe de l'Est, seules déclarables ; UTC+2 et UTC+3, contre-hypothèses.
+- **H-IMPORT-06** (hypothèse non vérifiée, ``docs/runbook/xm-facts.md``) : le marché ouvre le dimanche à 17:00 et ferme
+  le vendredi à 17:00, heure de New York. Chaque base en donne l'ouverture et la clôture de la semaine, à l'heure du
+  serveur. Une semaine va du dimanche 00:00 au samedi, heure du serveur.
+- **Fautes** : toute barre avant l'ouverture attendue ou à partir de la clôture attendue, même en semaine partielle ou
+  de fête ; une semaine complète, hors semaines du 25/12 et du 1/1 (les semaines d'écart comptent toujours), dont la
+  première barre ne tombe pas dans l'heure qui suit l'ouverture, ou sans barre. Une clôture anticipée n'est pas une
+  faute. Une semaine est complète si le jeu commence au plus tard à son ouverture et finit au plus tôt à sa dernière
+  barre attendue (clôture moins 15 min).
+- **Semaines d'écart** : les États-Unis ont changé d'heure et pas encore l'Europe, du 2e au dernier dimanche de mars et
+  du dernier dimanche d'octobre au 1er dimanche de novembre. Les dates se calculent par la règle (K4), jamais par une
+  liste. Une semaine d'écart complète et sans faute est **concordante**.
 - **Plancher** (K3) : au moins quatre semaines concordantes, dont une d'automne, et deux par année civile dont toutes
   les semaines d'écart sont complètes.
-- Une seule faute, ou une heure illisible, donne « non prouvé » : une valeur inconnue n'est jamais une preuve.
-
-**H-IMPORT-04** (hypothèse non vérifiée, ``docs/runbook/xm-facts.md``) : la clôture du vendredi est la barre M15 de
-23:45, heure du serveur. La semaine qui contient la dernière barre du jeu n'est complète que si cette barre tombe à
-23:45 ou après. Une erreur sur cette hypothèse retire une semaine de la preuve ; elle n'en forge jamais une.
+- **Preuve** (``decide``) : la base déclarée n'a aucune faute, plancher compris, chaque autre base a au moins une
+  semaine fautive, et une heure illisible refuse tout. Le contrôle d'activité (``h1_activity``) doit ensuite conclure
+  pour la même base. Une valeur inconnue n'est jamais une preuve ; le refus donne le nombre de fautes de chaque base et
+  n'en propose aucune.
 
 La preuve 2 (seconde mesure D12 dans une semaine d'écart) n'est pas codée : elle demandera une nouvelle version du
 manifeste.
@@ -39,15 +40,52 @@ from zoneinfo import ZoneInfo
 from ..catalog import LabDataError
 from ..mt5_csv import TimeBasis
 
-H1_RULE_VERSION: Final = "1.0.0"
+H1_RULE_VERSION: Final = "2.0.0"
 PROOF_PREFIX: Final = f"Base horaire prouvée (H1, preuve 1, règle {H1_RULE_VERSION}) : "
 REFUSAL_PREFIX: Final = "base horaire non prouvée (H1)"
-FRIDAY_CLOSE: Final = time(23, 45)  # H-IMPORT-04
 MIN_CONCORDANT: Final = 4
 MIN_PER_COMPLETE_YEAR: Final = 2
 _NEW_YORK: Final = ZoneInfo("America/New_York")
+_EASTERN_EUROPE: Final = ZoneInfo("Europe/Athens")
+_MARKET_EDGE: Final = time(17)  # H-IMPORT-06 : ouverture du dimanche et clôture du vendredi, à New York
+_LAST_BAR: Final = timedelta(minutes=15)
 
 Season = Literal["SPRING", "AUTUMN"]
+
+
+@dataclass(frozen=True)
+class ServerBase:
+    """Heure qu'un serveur pourrait suivre, pour la preuve seulement."""
+
+    key: str
+    label: str
+
+    def server_time(self, instant: datetime) -> datetime:
+        """Instant avec fuseau, lu à l'heure de ce serveur, sans fuseau."""
+        if self.key == "new-york-7":
+            return instant.astimezone(_NEW_YORK).replace(tzinfo=None) + timedelta(hours=7)
+        if self.key == "eastern-europe":
+            return instant.astimezone(_EASTERN_EUROPE).replace(tzinfo=None)
+        hours = {"utc+2": 2, "utc+3": 3}[self.key]
+        return instant.astimezone(UTC).replace(tzinfo=None) + timedelta(hours=hours)
+
+
+NEW_YORK_PLUS_7: Final = ServerBase("new-york-7", "New York + 7 h")
+EASTERN_EUROPE: Final = ServerBase("eastern-europe", "Europe de l'Est")
+UTC_PLUS_2: Final = ServerBase("utc+2", "UTC+2")
+UTC_PLUS_3: Final = ServerBase("utc+3", "UTC+3")
+BASES: Final = (NEW_YORK_PLUS_7, EASTERN_EUROPE, UTC_PLUS_2, UTC_PLUS_3)
+DECLARABLE: Final[dict[TimeBasis, ServerBase]] = {
+    TimeBasis("SERVER_NY_OFFSET", 7): NEW_YORK_PLUS_7,
+    TimeBasis("SERVER_EASTERN_EUROPE"): EASTERN_EUROPE,
+}
+
+
+def expected_hours(base: ServerBase, sunday: date) -> tuple[datetime, datetime]:
+    """Ouverture et clôture attendues de la semaine du ``sunday``, à l'heure du serveur (H-IMPORT-06)."""
+    opening = datetime.combine(sunday, _MARKET_EDGE, tzinfo=_NEW_YORK)
+    closing = datetime.combine(sunday + timedelta(days=5), _MARKET_EDGE, tzinfo=_NEW_YORK)
+    return base.server_time(opening), base.server_time(closing)
 
 
 @dataclass(frozen=True, order=True)
@@ -69,22 +107,20 @@ class H1Result:
     faults: tuple[H1Fault, ...]
     concordant: tuple[GapWeek, ...]
     open_checked_weeks: int
-    concordant_by_year: tuple[tuple[int, int], ...] = field(default=())
+    base: ServerBase = NEW_YORK_PLUS_7
 
     @property
     def proved(self) -> bool:
         return not self.faults
 
     def sentence(self, *, offset_seconds: int, measured_at: str) -> str:
-        """Phrase des notes du descripteur, quand la preuve est acquise."""
+        """Phrase des notes du descripteur, quand la preuve est acquise. La date de la mesure est déjà écrite par la
+        phrase de D12, les heures d'ouverture découlent de la base et de la version de la règle."""
         weeks = ", ".join(f"{week.sunday.isoformat()} ({_SEASON_FR[week.season]})" for week in self.concordant)
-        by_year = ", ".join(f"{year} : {count}" for year, count in self.concordant_by_year)
+        chosen = " Deuxième hypothèse, choisie après un refus." if self.base == EASTERN_EUROPE else ""
         return (
-            f"{PROOF_PREFIX}{len(self.concordant)} semaines d'écart concordantes, sans barre le dimanche et "
-            f"ouvertes le lundi entre 00:00 et 00:59 ({weeks}) ; par année : {by_year} ; ouverture du lundi "
-            f"vérifiée sur {self.open_checked_weeks} semaines complètes ; écart attendu à la date de la mesure "
-            f"({measured_at}) "
-            f"{offset_seconds} s, égal à l'écart mesuré."
+            f"{PROOF_PREFIX}{self.base.label} ; semaines d'écart concordantes : {weeks} ; {self.open_checked_weeks} "
+            f"autres vérifiées ; {offset_seconds} s attendus et mesurés.{chosen} Déduit des barres, jamais mesuré."
         )
 
     def refusal(self) -> str:
@@ -147,9 +183,10 @@ def expected_offset_seconds(basis: TimeBasis, at: datetime) -> int:
     """Écart heure du serveur moins UTC que donne la base déclarée à l'instant ``at``."""
     if basis.kind == "UTC":
         return 0
-    offset = at.astimezone(_NEW_YORK).utcoffset()
+    zone = _EASTERN_EUROPE if basis.kind == "SERVER_EASTERN_EUROPE" else _NEW_YORK
+    offset = at.astimezone(zone).utcoffset()
     if offset is None:  # pragma: no cover - zoneinfo donne toujours un écart
-        raise ValueError("écart de New York inconnu")
+        raise ValueError("écart du serveur inconnu")
     return int(offset.total_seconds()) + basis.offset_hours * 3600
 
 
@@ -164,10 +201,6 @@ def _gap_index(first: date, last: date) -> dict[date, GapWeek]:
 def _holiday_week(sunday: date) -> bool:
     days = {sunday + timedelta(days=offset) for offset in range(7)}
     return any((day.month, day.day) in ((12, 25), (1, 1)) for day in days)
-
-
-def _opens_on_monday(first: datetime | None, sunday: date) -> bool:
-    return first is not None and first.date() == sunday + timedelta(days=1) and first.hour == 0
 
 
 def count_faults(concordant: Sequence[GapWeek], complete_years: Collection[int]) -> list[H1Fault]:
@@ -187,9 +220,9 @@ def count_faults(concordant: Sequence[GapWeek], complete_years: Collection[int])
     return faults
 
 
-def prove(times: Iterable[datetime | None]) -> H1Result:
-    """Preuve 1 sur les heures d'ouverture des barres M15, à l'heure du serveur ; ``None`` marque une heure
-    illisible."""
+def judge(times: Iterable[datetime | None], base: ServerBase) -> H1Result:
+    """Ouvertures, clôtures et plancher d'une base, sur les heures d'ouverture des barres M15 à l'heure du serveur ;
+    ``None`` marque une heure illisible."""
     readable: list[datetime] = []
     unreadable = 0
     for moment in times:
@@ -203,21 +236,47 @@ def prove(times: Iterable[datetime | None]) -> H1Result:
         faults.append(H1Fault(None, f"{unreadable} heure(s) illisible(s) dans le fichier M15"))
     if not readable:
         faults.append(H1Fault(None, "aucune barre M15 lisible"))
-        return H1Result(faults=tuple(faults), concordant=(), open_checked_weeks=0)
+        return H1Result(faults=tuple(faults), concordant=(), open_checked_weeks=0, base=base)
 
-    scan = _scan_weeks(readable)
+    scan = _scan_weeks(readable, base)
     faults += scan.week_faults
     faults += count_faults(scan.concordant, scan.complete_years)
-    by_year = tuple(
-        (year, sum(1 for week in scan.concordant if week.sunday.year == year))
-        for year in sorted({week.sunday.year for week in scan.concordant})
-    )
     return H1Result(
         faults=tuple(faults),
         concordant=tuple(scan.concordant),
         open_checked_weeks=scan.open_checked,
-        concordant_by_year=by_year,
+        base=base,
     )
+
+
+def prove(times: Iterable[datetime | None]) -> H1Result:
+    """Ouvertures, clôtures et plancher de la base « New York + 7 h » ; la preuve d'un jeu passe par ``decide``."""
+    return judge(times, NEW_YORK_PLUS_7)
+
+
+@dataclass(frozen=True)
+class H1Verdict:
+    declared_result: H1Result
+    refusal_reason: str | None
+
+
+def decide(times: Sequence[datetime | None], declared: ServerBase) -> H1Verdict:
+    """La base déclarée est retenue si elle n'a aucune faute et si chaque autre base a une semaine fautive."""
+    results = {base: judge(times, base) for base in BASES}
+    chosen = results[declared]
+    others_clean = [
+        base for base, result in results.items() if base != declared and all(f.week is None for f in result.faults)
+    ]
+    if any(fault.week is not None for fault in chosen.faults):
+        reason = chosen.refusal()
+    elif others_clean:
+        reason = f"{REFUSAL_PREFIX} : plus d'une base sans semaine fautive, la preuve ne départage pas"
+    elif chosen.faults:
+        reason = chosen.refusal()
+    else:
+        return H1Verdict(chosen, None)
+    counts = ", ".join(f"{base.label} : {len(results[base].faults)}" for base in BASES)
+    return H1Verdict(chosen, f"{reason} ; fautes par base : {counts}")
 
 
 @dataclass
@@ -228,7 +287,13 @@ class _Scan:
     complete_years: set[int] = field(default_factory=set)
 
 
-def _scan_weeks(readable: list[datetime]) -> _Scan:
+def is_complete(base: ServerBase, sunday: date, first_bar: datetime, last_bar: datetime) -> bool:
+    """Le jeu couvre la semaine entière : de son ouverture attendue à sa dernière barre attendue."""
+    opening, closing = expected_hours(base, sunday)
+    return first_bar <= opening and last_bar >= closing - _LAST_BAR
+
+
+def _scan_weeks(readable: list[datetime], base: ServerBase) -> _Scan:
     """Parcourt chaque semaine de la première à la dernière barre (heures triées), y compris les semaines sans barre."""
     first_bar, last_bar = readable[0], readable[-1]
     by_week: dict[date, list[datetime]] = defaultdict(list)
@@ -241,18 +306,22 @@ def _scan_weeks(readable: list[datetime]) -> _Scan:
     sunday = first_week
     while sunday <= last_week:
         bars = by_week.get(sunday, [])
-        complete = first_bar <= datetime.combine(sunday + timedelta(days=1), time(0)) and last_bar >= datetime.combine(
-            sunday + timedelta(days=5), FRIDAY_CLOSE
-        )
+        complete = is_complete(base, sunday, first_bar, last_bar)
         gap = gaps.get(sunday)
-        if gap is not None:
-            if not complete:
-                incomplete_gap_years.add(sunday.year)
-            _gap_week(scan, gap, bars, complete=complete)
-        elif complete and not _holiday_week(sunday):
+        if gap is not None and not complete:
+            incomplete_gap_years.add(sunday.year)
+        opening, closing = expected_hours(base, sunday)
+        fault = _outside_hours(bars, opening, closing)
+        checked = complete and (gap is not None or not _holiday_week(sunday))
+        first = bars[0] if bars else None
+        if fault is None and checked and (first is None or first - opening >= timedelta(hours=1)):
+            fault = _late_opening(first, opening)
+        if fault is not None:
+            scan.week_faults.append(H1Fault(sunday, fault))
+        elif checked and gap is not None:
+            scan.concordant.append(gap)
+        if checked and gap is None:
             scan.open_checked += 1
-            if not _opens_on_monday(bars[0] if bars else None, sunday):
-                scan.week_faults.append(H1Fault(sunday, _opening(bars[0] if bars else None)))
         sunday += timedelta(days=7)
     scan.complete_years = {
         year
@@ -262,17 +331,27 @@ def _scan_weeks(readable: list[datetime]) -> _Scan:
     return scan
 
 
-def _gap_week(scan: _Scan, gap: GapWeek, bars: list[datetime], *, complete: bool) -> None:
-    """Semaine d'écart : une barre le dimanche est toujours une faute ; complète, elle est concordante (K2) ou fautive ;
-    partielle, elle n'est jamais concordante."""
-    sunday_bars = sum(1 for moment in bars if moment.date() == gap.sunday)
-    first = bars[0] if bars else None
-    if sunday_bars:
-        scan.week_faults.append(H1Fault(gap.sunday, f"{sunday_bars} barre(s) le dimanche, première à {bars[0]:%H:%M}"))
-    elif complete and _opens_on_monday(first, gap.sunday):
-        scan.concordant.append(gap)
-    elif complete:
-        scan.week_faults.append(H1Fault(gap.sunday, _opening(first)))
+def _outside_hours(bars: list[datetime], opening: datetime, closing: datetime) -> str | None:
+    early = [moment for moment in bars if moment < opening]
+    if early:
+        return f"{len(early)} barre(s) avant l'ouverture attendue, première le {_day_time(early[0])}"
+    late = [moment for moment in bars if moment >= closing]
+    if late:
+        return f"{len(late)} barre(s) après la clôture attendue, dernière le {_day_time(late[-1])}"
+    return None
+
+
+def _day_time(moment: datetime) -> str:
+    return f"{_DAYS_FR[moment.weekday()]} à {moment:%H:%M}"
+
+
+def _late_opening(first: datetime | None, opening: datetime) -> str:
+    if first is None:
+        return "aucune barre dans la semaine"
+    return (
+        f"ouverture le {_day_time(first)} au lieu du {_DAYS_FR[opening.weekday()]} entre {opening:%H}:00 et "
+        f"{opening:%H}:59"
+    )
 
 
 _SERVER_TIME: Final = re.compile(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?")
@@ -285,11 +364,11 @@ def read_server_times(path: Path) -> list[datetime | None]:
     with path.open(newline="", encoding="utf-8-sig") as handle:
         for row in csv.DictReader(handle):
             text = (row.get("datetime") or "").strip()
-            times.append(_server_time(text))
+            times.append(server_time_text(text))
     return times
 
 
-def _server_time(text: str) -> datetime | None:
+def server_time_text(text: str) -> datetime | None:
     """Heure au motif attendu et valide, sinon ``None`` : un 30 février, 24:00 ou une minute 60 sont illisibles.
     Une date de la première ou de la dernière année du calendrier est refusée : conversions et durées y débordent."""
     if not _SERVER_TIME.fullmatch(text):
@@ -301,12 +380,6 @@ def _server_time(text: str) -> datetime | None:
     if moment.year in (MINYEAR, MAXYEAR):
         raise LabDataError(f"date hors de portée dans le CSV : {text}")
     return moment
-
-
-def _opening(first: datetime | None) -> str:
-    if first is None:
-        return "aucune barre dans la semaine"
-    return f"ouverture le {_DAYS_FR[first.weekday()]} à {first:%H:%M} au lieu du lundi entre 00:00 et 00:59"
 
 
 _DAYS_FR: Final = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
