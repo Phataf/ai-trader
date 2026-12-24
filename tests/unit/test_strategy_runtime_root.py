@@ -27,9 +27,9 @@ def sources() -> list[Path]:
     return sorted(p for p in (SRC / "strategy_runtime").rglob("*.py") if "__pycache__" not in p.parts)
 
 
-def test_twenty_contracts_and_the_root_package_exist() -> None:
+def test_twenty_one_contracts_and_the_root_package_exist() -> None:
     assert ME in PACKAGES
-    assert len(contracts()) == 20
+    assert len(contracts()) == 21
 
 
 def test_no_package_may_import_the_strategy_root() -> None:
