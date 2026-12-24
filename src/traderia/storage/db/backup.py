@@ -6,6 +6,8 @@
 - Restauration : l'empreinte est vérifiée **avant** tout ; la restauration se fait dans une base **neuve** (jamais
   par-dessus la base en service), en une seule transaction : un arrêt en cours de route ne laisse aucune donnée
   partielle. La bascule vers la base restaurée est un geste du propriétaire, après vérification.
+- Réglages attachés à la base (délais d'un rôle, lecture seule par défaut) : lus dans la copie et posés sous le nouveau
+  nom, avant les données. ``pg_restore`` ne les pose qu'en recréant l'ancien nom.
 - Vérification : empreinte de chaque contrat, chaînes (registres, budget global, audit, points de contrôle), registre
   comptable de chaque (compte, mandat), puis comparaison aux points de contrôle **signés et extérieurs** : c'est ce
   dernier contrôle, et lui seul, qui détecte la restauration d'une sauvegarde antérieure — par exemple une remise à
@@ -20,16 +22,20 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
+import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from itertools import takewhile
 from pathlib import Path
-from typing import Any, Final, Protocol
+from typing import IO, Any, Final, Protocol
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
 
 from traderia.storage.chained_log import ChainIntegrityError, Checkpoint, Record
 from traderia.storage.checkpoints import (
@@ -47,6 +53,16 @@ from traderia.storage.db.streams import CHAIN_TABLES, PgChainedStream, migration
 
 _CHUNK: Final = 1 << 20
 _NAME_PATTERN_HINT: Final = "lettres minuscules, chiffres et _"
+_DESCRIBE: Final = ("--create", "--schema-only", "--file=-")
+"""La structure en texte, sans aucune base ; ``--create`` y met les réglages attachés à la base."""
+_PROPERTIES: Final = re.compile(r"-- Name: .*; Type: DATABASE PROPERTIES; Schema: .*")
+_PROPERTIES_END: Final = re.compile(r"--.*|\\unrestrict \w+|\\connect .+")
+"""``pg_restore`` se reconnecte juste après les réglages ; sinon, l'objet suivant commence par ``--``."""
+_SQL_NAME: Final = r'(?:[a-z_][a-z0-9_.$]*|"(?:[^"]|"")+")'
+_SQL_TEXT: Final = r"'(?:[^']|'')*'"
+_SETTING: Final = re.compile(
+    rf"ALTER (ROLE {_SQL_NAME} IN )?DATABASE {_SQL_NAME} SET ({_SQL_NAME} TO {_SQL_TEXT}(?:, {_SQL_TEXT})*);"
+)
 
 
 class BackupError(RuntimeError):
@@ -58,12 +74,19 @@ class PgTools(Protocol):
 
     def restore(self, database: str, source: Path) -> None: ...
 
+    def describe(self, source: Path) -> str: ...
+
 
 def _run(command: Sequence[str], *, env: Mapping[str, str] | None = None, **kw: Any) -> None:
     result = subprocess.run(list(command), capture_output=False, check=False, env=env, **kw)  # noqa: S603 - outils fixes
     if result.returncode != 0:
         detail = result.stderr.decode("utf-8", "replace")[-400:] if isinstance(result.stderr, bytes) else ""
         raise BackupError(f"{Path(command[0]).name} {command[1] if len(command) > 1 else ''} a échoué : {detail}")
+
+
+def _text(out: IO[bytes]) -> str:
+    out.seek(0)
+    return out.read().decode("utf-8").replace("\r\n", "\n")
 
 
 @dataclass(frozen=True)
@@ -93,6 +116,16 @@ class DockerTools:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
             )
+
+    def describe(self, source: Path) -> str:
+        with source.open("rb") as stream, tempfile.TemporaryFile() as out:
+            _run(
+                [self.docker, "exec", "-i", self.container, "pg_restore", *_DESCRIBE],
+                stdin=stream,
+                stdout=out,
+                stderr=subprocess.PIPE,
+            )
+            return _text(out)
 
 
 @dataclass(frozen=True)
@@ -134,6 +167,11 @@ class LocalTools:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
         )
+
+    def describe(self, source: Path) -> str:
+        with tempfile.TemporaryFile() as out:
+            _run([self._tool("pg_restore"), *_DESCRIBE, str(source)], stdout=out, stderr=subprocess.PIPE)
+            return _text(out)
 
 
 def sha256_file(path: Path) -> str:
@@ -213,19 +251,48 @@ def read_manifest(manifest: Path) -> dict[str, Any]:
     return dict(body)
 
 
+def _settings(script: str, into: str) -> tuple[str, ...]:
+    """Réglages de la copie, réécrits pour ``into``. Une ligne inconnue arrête tout : protection perdue sinon."""
+    lines = iter(script.split("\n"))
+    if not any(_PROPERTIES.fullmatch(line) for line in lines):
+        return ()
+    next(lines, None)  # fin de l'en-tête
+    statements = []
+    for line in takewhile(lambda line: not _PROPERTIES_END.fullmatch(line), lines):
+        if not line:
+            continue
+        found = _SETTING.fullmatch(line)
+        if found is None:
+            raise BackupError(
+                f"réglage de la base non compris, rien n'est restauré : {line.partition(' TO ')[0][:120]}"
+            )
+        statements.append(f'ALTER {found[1] or ""}DATABASE "{into}" SET {found[2]}')
+    return tuple(statements)
+
+
 def restore(tools: PgTools, manifest: Path, *, admin: Engine, into: str) -> None:
-    """Restaure dans une base **neuve** ``into`` après vérification de l'empreinte. Refuse une base existante."""
+    """Restaure dans une base **neuve** ``into`` après vérification de l'empreinte. Refuse une base existante.
+
+    Les réglages attachés à la base d'origine sont posés avant les données : si l'un est refusé, la base reste vide.
+    """
     if not into.replace("_", "").isalnum() or not into.islower():
         raise BackupError(f"nom de base refusé ({_NAME_PATTERN_HINT}) : {into!r}")
     body = read_manifest(manifest)
     dump = manifest.with_name(str(body["dump"]))
     if sha256_file(dump) != body["sha256"]:
         raise BackupError("empreinte de la sauvegarde invalide : fichier altéré ou incomplet, rien n'est restauré")
+    settings = _settings(tools.describe(dump), into)
     with admin.connect() as connection:
         exists = connection.execute(text("SELECT 1 FROM pg_database WHERE datname = :d"), {"d": into}).first()
         if exists is not None:
             raise BackupError(f"la base {into} existe déjà : restauration toujours dans une base neuve")
         connection.execute(text(f'CREATE DATABASE "{into}"'))
+        for statement in settings:
+            try:
+                connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+            except DBAPIError as exc:
+                refused = statement.partition(" TO ")[0]
+                raise BackupError(f"réglage refusé par le serveur, la base {into} reste vide : {refused}") from exc
     tools.restore(into, dump)
 
 
