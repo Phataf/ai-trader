@@ -1,9 +1,9 @@
 # ADR 0041 (numéro provisoire) — Autorisation de dépense d'IA signée par le propriétaire
 
-Statut : **proposée**, premier mode seulement. Texte du 2026-12-08, amendé le 2026-12-13, **révisé le 2026-12-14** à la
-demande du propriétaire, qui s'est dit favorable au premier mode et défavorable au fonctionnement 24 heures sur 24. Sa
-confirmation sur ce texte précis reste attendue. Les contrats, la migration et le code demandent ensuite un accord
-distinct : rien n'en dépend d'ici là. Le numéro est provisoire.
+Statut : **approuvée** par le propriétaire le 2026-12-15, pour le premier mode seulement. Texte du 2026-12-08, amendé le
+2026-12-13, **révisé le 2026-12-14** à la demande du propriétaire, qui s'est dit favorable au premier mode et défavorable
+au fonctionnement 24 heures sur 24. Le texte approuvé a l'empreinte SHA-256 `bc376f60…c632` ; seul ce paragraphe a changé
+depuis. Les contrats, la migration et le code demandent un accord distinct. Le numéro est provisoire.
 
 **Le fonctionnement continu n'est pas dans cette ADR.** Il est décrit à part, dans `projet-temoin-continu-ia.md`.
 Accepter le présent texte n'accepte rien de cet autre document.
