@@ -177,6 +177,7 @@ def test_a_coherent_measure_meets_the_gate() -> None:
     ("over", "shown"),
     [
         ({**nets("0", "0", "0")}, NOT_MET),  # G1 : gain nul
+        ({**nets("10", "10", "-20")}, NOT_MET),  # G1 : gain nul, deux tiers positifs
         ({**nets("1", "1", "-3")}, NOT_MET),
         ({"changes": {"net_spread_stress": "0"}, "stressed": "0.00000000"}, NOT_MET),  # G2 : gain nul
         ({**nets("40", "-5", "-5")}, NOT_MET),  # G3 : un seul tiers positif

@@ -65,7 +65,7 @@ def test_the_rule_names_its_own_reason_even_for_a_qualified_strategy(offensive: 
 
 def test_every_caller_of_the_journal_check_fills_the_block() -> None:
     """``verify_status_journal`` laisse ``entry_block`` vide sans lire aucune preuve : un nouvel appelant qui l'oublie
-    laisserait passer une entrée en silence. Toute entrée de plus ici prouve d'abord qu'elle remplit ce champ."""
+    laisserait passer une entrée en silence. Chaque fichier appelant écrit donc ce champ lui-même."""
     callers = {
         file.relative_to(SOURCE).as_posix()
         for file in SOURCE.rglob("*.py")
@@ -73,6 +73,11 @@ def test_every_caller_of_the_journal_check_fills_the_block() -> None:
         if isinstance(node, ast.Call)
         and (getattr(node.func, "id", None) or getattr(node.func, "attr", None)) == "verify_status_journal"
     }
-    assert callers == {"lab/registry/store.py"}
-    store = (SOURCE / "lab/registry/store.py").read_text(encoding="utf-8")
-    assert store.count("entry_block=") == 1
+    assert "lab/registry/store.py" in callers
+    fills = {
+        file.relative_to(SOURCE).as_posix()
+        for file in SOURCE.rglob("*.py")
+        for node in ast.walk(ast.parse(file.read_text(encoding="utf-8")))
+        if isinstance(node, ast.keyword) and node.arg == "entry_block"
+    }
+    assert callers <= fills, sorted(callers - fills)

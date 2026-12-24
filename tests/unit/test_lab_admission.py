@@ -463,6 +463,18 @@ def test_a_decision_without_a_sound_base_counts_only_to_refuse(world: World, bas
     assert any(refusal.startswith("candidature : ") for refusal in world.refusals())
 
 
+def test_a_decision_on_another_decision_never_stands(world: World) -> None:
+    """La première tombe avec l'exécution qu'elle juge ; la seconde, qui la cite, ne la remplace pas."""
+    extra = world.experiment("CONFIRMATORY")
+    run = world.result(extra, GATE2)
+    first = world.decide(run)
+    world.decide(first)
+    assert world.refusals(world.confirmed, extra) == []
+    world.invalidate(run)
+    refusals = world.refusals(world.explored, world.confirmed, extra, reason="résultats invalidés : 1")
+    assert named(refusals, extra, "aucun résultat")
+
+
 def test_a_decision_whose_base_is_invalidated_no_longer_stands(world: World) -> None:
     world.invalidate(execution(world, world.confirmed))
     refusals = world.refusals(world.explored, reason="résultats invalidés : 1")
@@ -488,6 +500,15 @@ def test_an_invalidated_proof_blocks_the_entries(world: World, proof: str) -> No
     world.admit()
     fallen = execution(world, getattr(world, proof))
     world.invalidate(fallen)
+    assert named(world.block(), fallen.experiment_id, f"résultat {fallen.result_id} invalidé depuis l'admission")
+
+
+def test_a_result_recorded_at_the_very_instant_of_the_admission_counts_as_later(world: World) -> None:
+    """À instant égal, l'ordre des deux écritures est inconnu : le blocage l'emporte."""
+    fallen = execution(world, world.explored)
+    world.move(ADMITTED, world.explored, world.confirmed, reason="résultats invalidés : 1")
+    late = world.invalidate(fallen)
+    world.results[-1] = RecordedResult(late, world.journal[-1].recorded_at)
     assert named(world.block(), fallen.experiment_id, f"résultat {fallen.result_id} invalidé depuis l'admission")
 
 
@@ -567,13 +588,6 @@ def test_the_proofs_of_the_qualification_count_too(world: World) -> None:
     assert world.block() == ()
     world.invalidate(item)
     assert named(world.block(), extra, "invalidé depuis l'admission")
-
-
-def test_a_result_recorded_at_the_very_instant_of_the_admission_counts_as_later(world: World) -> None:
-    world.admit()
-    late = world.invalidate(execution(world, world.explored))
-    world.results[-1] = RecordedResult(late, world.journal[-1].recorded_at)
-    assert world.block() != ()
 
 
 def test_an_admission_written_around_the_rules_is_blocked(world: World) -> None:
