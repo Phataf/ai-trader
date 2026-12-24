@@ -517,8 +517,9 @@ La fermeture est inscrite au premier passage de la boucle à partir de l'instant
 
 #### Ce que ces règles ne garantissent pas
 
-- **Décider n'est pas exécuter.** Une fermeture inscrite demande encore une connexion, un marché ouvert et un prix
-  vivant. Elle reste due et part dès que possible. D'ici là, seul le stop posé chez le courtier protège la position.
+- **Décider n'est pas exécuter.** Une fermeture inscrite demande encore une connexion et un marché ouvert. En
+  simulation, elle demande aussi un prix vivant. Elle reste due et part dès que possible. D'ici là, seul le stop posé
+  chez le courtier protège la position.
 - **Week-end traversé.** Si le service s'arrête avant d'inscrire la fermeture et ne repart que le lundi, cette règle
   ne ferme plus rien : la position a passé le week-end avec son seul stop. Une règle pour ce cas serait à proposer à
   part.
