@@ -33,7 +33,7 @@ les tests en démo. Aucun compte réel n'est visé : la configuration n'admet qu
    uv run traderia vault set xm-demo-a.password
    ```
 
-## Lancement (après accord)
+## Lancement (après un accord du propriétaire pour cet essai-là)
 
 ```powershell
 uv run pytest -m demo --demo-account xm-demo-a tests/demo/test_mt5_readonly.py -p no:cacheprovider --no-cov
@@ -47,7 +47,7 @@ stop-out en pourcentage) ; provenance `XM_DEMO` seulement avec le paquet officie
 catalogue des symboles (50 premiers) et d'un dernier prix (dont rien n'est déduit : il peut être ancien) ; attestation
 de la lecture (même session de bout en bout, compte relu et conforme) ; `shutdown`.
 
-## Deuxième étape (accord distinct, marché ouvert) : convention des horodatages
+## Deuxième étape (accord distinct du propriétaire, marché ouvert) : convention des horodatages
 
 **Jamais lancée sur un vrai terminal sans un accord du propriétaire donné pour cet essai-là.** L'accord de la première
 étape ne suffit pas. Une commande `-m demo` sans nom de fichier lancerait aussi cet essai : toujours nommer le fichier

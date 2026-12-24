@@ -45,6 +45,7 @@ import { formatUtc } from "@/lib/time";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import s from "./screens.module.css";
 import { SimulationStopNote, stopNotRead } from "./simulationStop";
+import { levelName, StopLevel, shownLevel, stopBeatItems } from "./stopReading";
 
 type Tone = "critical" | "warning" | "info";
 interface Issue {
@@ -120,9 +121,11 @@ export function collectIssues(
   const integrity = q.integrity.isError ? undefined : q.integrity.data;
   if (integrity) {
     const ks = integrity.kill_switch;
-    if (ks.availability === "AVAILABLE" && ks.level && ks.level !== "NONE") {
-      const level = (m.overview.killSwitchLevel as Record<string, string>)[ks.level] ?? ks.level;
-      out.push({ key: "ks", tone: "critical", text: m.health.issue.killSwitchActive(level) });
+    const level = shownLevel(ks);
+    if (level !== null && level !== "NONE") {
+      const old = ks.availability === "STALE" ? m.health.issue.killSwitchOld : "";
+      const text = `${m.health.issue.killSwitchActive(levelName(level, m))}${old}`;
+      out.push({ key: "ks", tone: "critical", text });
     } else if (stopNotRead(integrity.meta, ks)) {
       out.push({ key: "ks", tone: "warning", text: m.health.simulationStop.issue });
     } else if (ks.availability !== "AVAILABLE") {
@@ -668,10 +671,7 @@ function ProtectionsPanel({ query, quiet }: { query: UseQueryResult<IntegrityRes
     <ApiPanel title={m.health.protections} query={query} id="health-protections" quiet={quiet}>
       {(data) => {
         const ks = data.kill_switch;
-        const level =
-          ks.level === null
-            ? null
-            : ((m.overview.killSwitchLevel as Record<string, string>)[ks.level] ?? ks.level);
+        const level = shownLevel(ks);
         const unread = stopNotRead(data.meta, ks);
         return (
           <>
@@ -681,8 +681,8 @@ function ProtectionsPanel({ query, quiet }: { query: UseQueryResult<IntegrityRes
                   label: m.health.killSwitch,
                   value: unread ? (
                     <strong>{m.health.simulationStop.value}</strong>
-                  ) : ks.availability === "AVAILABLE" && level ? (
-                    <strong>{level}</strong>
+                  ) : level !== null ? (
+                    <StopLevel stop={ks} level={level} />
                   ) : (
                     <AvailabilityTag availability={ks.availability} />
                   ),
@@ -695,6 +695,7 @@ function ProtectionsPanel({ query, quiet }: { query: UseQueryResult<IntegrityRes
                   label: m.health.recordedAt,
                   value: !unread && ks.recorded_at ? <Time at={ks.recorded_at} seconds /> : "—",
                 },
+                ...stopBeatItems(ks, m, unread),
               ]}
             />
             <SimulationStopNote meta={data.meta} />

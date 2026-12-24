@@ -32,6 +32,8 @@ from traderia.config.simulation_market import SimulationMarket
 from traderia.config.simulation_service import SimulationService
 from traderia.control.boundaries import mandate_for_account
 from traderia.control.commands import AccountBinding, CommandSettings
+from traderia.control.compliance.instruments import DeclaredInstruments
+from traderia.control.entry_proofs import EntryProofs
 from traderia.control.exit_issuance import ExitIssuer
 from traderia.control.issuance import CommandIssuer
 from traderia.control.keys import HmacKeyRing
@@ -40,6 +42,7 @@ from traderia.control.risk.assemble import RiskAssemblyLimits
 from traderia.control.risk.rules import RiskSettings
 from traderia.control.simulation import SimulationStatus, ephemeral_keyring
 from traderia.control.stop_request import StopRequest
+from traderia.control_service.earlier_intents import EarlierIntents
 from traderia.control_service.exit_recovery import ExitRecovery, RecoveryPhase
 from traderia.control_service.judge import EntryJudge, JudgeSettings
 from traderia.control_service.loop import LoopSettings, SimulatedAccountLoop
@@ -62,8 +65,9 @@ from traderia.control_service.simulated_start import (
 )
 from traderia.control_service.simulated_stops import emergency_stops
 from traderia.control_service.startup import ServiceAccounts, cycle_calendar
-from traderia.core.contracts import Mandate, SymbolSpec, TradingMode
+from traderia.core.contracts import ManagementCommand, Mandate, SymbolSpec, TradingMode
 from traderia.core.contracts.compliance import RateLimitPolicy
+from traderia.core.contracts.enums import ManagementAction
 from traderia.core.ids import order_comment
 from traderia.core.ports import BrokerTradeResult, Clock
 from traderia.core.provenance import EnvironmentKind
@@ -79,6 +83,7 @@ from traderia.mt5.simulation_gate import GUARDIAN_NOT_ASKED, SimulationEntryGate
 from traderia.mt5.simulation_settling import UnknownOutcomes
 from traderia.mt5.simulation_stop import simulation_kill_switch, simulation_stops
 from traderia.mt5.timestamps import TimestampConvention, TimestampNormalizer
+from traderia.mt5.undated_prices import PriceReader, ReadPrice
 from traderia.observability.logging import get_logger
 from traderia.storage.db.command_journal import CommandJournalError, nothing_was_written
 from traderia.storage.db.service_states import BeatStatus
@@ -200,7 +205,16 @@ class _Composition:
         self.scope = stores.open_scope(self.broker, self.account)
         self.keyring = ephemeral_keyring(self.scope)
         self.normalizer = TimestampNormalizer(self.ref, TimestampConvention.UTC)  # le courtier factice est en UTC
+        self.normalizer.require_source(self.broker)  # au démarrage : ``HeldPositions`` convertit sans la source
         self.server_clock = partial(utc_server_clock, self.ref, self.clock)
+        self.prices = PriceReader(
+            self.broker,
+            account_ref=self.ref,
+            mode=TradingMode.DEMO,
+            normalizer=self.normalizer,
+            monotonic=world.monotonic,
+            max_age_seconds=settings.service.sending.quote_max_age_seconds,
+        )
         self.limits = RiskAssemblyLimits(**settings.service.reading.model_dump())
         self.facts = BrokerFactsReader(
             account_ref=self.ref,
@@ -304,6 +318,7 @@ class _Composition:
             budget=self.pace,
             clock=self.clock,
             settings=settings,
+            instruments=DeclaredInstruments({self.ref: self.settings.market.by_symbol}),
         )
         refresher = RegisterRefresher(
             accounts=accounts,
@@ -325,8 +340,11 @@ class _Composition:
         return partial(self.broker.send, request)
 
     def _readings(self, command: Command) -> Readings:
-        """Ce que la passerelle lit juste avant d'envoyer, par le même courtier que l'envoi."""
+        """Ce que la passerelle lit juste avant d'envoyer, par le même courtier que l'envoi. Une annulation ne lit ni
+        prix, ni caractéristiques : rien ne doit la retenir."""
         at, info = self.clock.now(), self.broker.account_info()
+        cancels = isinstance(command, ManagementCommand) and command.action is ManagementAction.CANCEL_PENDING
+        price = ReadPrice() if cancels else self.prices.read(command.symbol)
         return Readings(
             read_at=at,
             account_ref=self.ref,
@@ -335,15 +353,9 @@ class _Composition:
             data_origin=self.broker.data_origin,
             positions=self.broker.positions(),
             orders=self.broker.open_orders(),
-            spec=self.spec(command.symbol),
-            tick=translate.tick(
-                self.broker.last_tick(command.symbol),
-                symbol=command.symbol,
-                normalizer=self.normalizer,
-                source=self.broker,
-                mode=TradingMode.DEMO,
-                account_ref=self.ref,
-            ),
+            spec=None if cancels else self.spec(command.symbol),
+            tick=price.tick,
+            undated=price.undated,
             now=self.clock.now(),
         )
 
@@ -384,6 +396,39 @@ class _Composition:
                 last_stop_move=self.leased.journal.last_stop_move,
             ),
             sending_note=lambda command: note,
+        )
+
+    # --- entrées
+
+    def _entries(self, judge: EntryJudge, send: GuardedSend) -> SignedEntrySender:
+        """Le pas « intention » et ses preuves. Une intention d'avant cet instant sans issue retient les ouvertures."""
+        stores, started_at = self.stores, self.clock.now()
+        issuer = CommandIssuer(
+            stores.issuing,
+            audit=stores.audit,
+            keyring=self.keyring,
+            binding=self.binding,
+            settings=CommandSettings(),
+            outcomes=stores.outcomes,
+        )
+        proofs = EntryProofs(
+            account_ref=self.ref,
+            audit=stores.audit,
+            outcomes=stores.outcomes,
+            keep=issuer.keep_decisions,
+            clock=self.clock,
+        )
+        market_only = MarketEntriesOnly(judge.judge, judge.log).judge
+        return SignedEntrySender(
+            account_ref=self.ref,
+            queue=stores.intents,
+            worker=WORKER,
+            judge=EarlierIntents(market_only, waiting=partial(proofs.waiting_before, started_at)).judge,
+            issuer=issuer,
+            send=send,
+            clock=self.clock,
+            proofs=proofs,
+            sweep_period=timedelta(seconds=self.settings.loop.sweep_period_seconds),
         )
 
     # --- assemblage
@@ -446,22 +491,9 @@ class _Composition:
                     send=send,
                     read=outcomes,
                     clock=clock,
+                    price_ready=self.prices.ready,
                 ),
-                entry_sender=SignedEntrySender(
-                    account_ref=self.ref,
-                    queue=stores.intents,
-                    worker=WORKER,
-                    judge=MarketEntriesOnly(judge.judge, judge.log).judge,
-                    issuer=CommandIssuer(
-                        stores.issuing,
-                        audit=stores.audit,
-                        keyring=self.keyring,
-                        binding=self.binding,
-                        settings=CommandSettings(),
-                    ),
-                    send=send,
-                    clock=clock,
-                ),
+                entry_sender=self._entries(judge, send),
                 gateway=gateway,
                 account=self.leased,
                 unknown=UnknownOutcomes(

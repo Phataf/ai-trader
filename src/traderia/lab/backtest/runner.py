@@ -123,6 +123,9 @@ class BacktestRequest:
     xm_measurement_absences: Mapping[str, NoXmMeasurement] = field(default_factory=dict)
     """Déclaration explicite et vérifiable qu'aucune mesure n'existe ; sur historique XM avec une valeur d'exécution
     déclarée, l'une des deux est exigée (le silence est refusé) et le résultat est alors ``UNVERIFIED``."""
+    declared_xm_costs: bool = False
+    """Voie exploratoire sur barres XM à coûts tous déclarés, jamais mesurés : demandée ici, jamais déduite. Exploration
+    seulement ; le résultat est ``UNVERIFIED``, non admissible, et le dit (``declared_costs_record``)."""
     server_day: ServerDay = UTC_MIDNIGHT
     """Début des journées ``D1`` agrégées, préenregistré ; jamais un paramètre de stratégie ni de variante."""
     session_id: UUID | None = None
@@ -163,6 +166,8 @@ def _check_phase(request: BacktestRequest) -> None:
         raise BacktestError("une séance du segment scellé ne réunit que des confirmations")
     if (request.spec.purpose == "CONFIRMATORY") != (request.phase == "CONFIRMATION"):
         raise BacktestError("une confirmation lit son seul segment scellé ; une exploration ne le lit jamais")
+    if request.declared_xm_costs and request.spec.purpose != "EXPLORATORY":
+        raise BacktestError("voie à coûts déclarés : exploration seulement")
 
 
 def check_request(request: BacktestRequest) -> None:
@@ -192,7 +197,12 @@ def check_request(request: BacktestRequest) -> None:
         for source in sources:
             if parameters.price_source != source.price_source:
                 raise BacktestError(f"{symbol} : paramètres établis pour une autre source de prix")
-            check_parameters_for_origin(parameters, source.data_origin, measured=request.xm_measurements.get(symbol))
+            check_parameters_for_origin(
+                parameters,
+                source.data_origin,
+                measured=request.xm_measurements.get(symbol),
+                declared_costs=request.declared_xm_costs,
+            )
     if not set(request.instruments) <= symbols:
         raise BacktestError("instrument hors des jeux de données")
     _check_measurement_statements(request)
@@ -252,6 +262,34 @@ def tick_rules_record(request: BacktestRequest) -> dict[str, JsonValue]:
     elle, pour que les anciens résultats restent identiques."""
     version = engine_version(request)
     return {"engine_version": version} if version == TICK_RULES_ENGINE_VERSION else {}
+
+
+COSTS_BASIS_KEY: Final = "costs_basis"
+DECLARED_COSTS_MENTIONS: Final = (
+    "coûts déclarés, non mesurés",
+    "exécution simulée, pas une mesure XM",
+    "non admissible",
+)
+"""Mentions de tout résultat de la voie à coûts déclarés, dans cet ordre."""
+
+
+def declared_costs_record(request: BacktestRequest) -> dict[str, JsonValue]:
+    """Clés de la voie à coûts déclarés, dans tout résultat, terminé, interrompu ou de walk-forward ; rien ailleurs,
+    pour que les autres résultats restent identiques. La porte 2 lit ``COSTS_BASIS_KEY`` et ne peut alors être tenue."""
+    if not request.declared_xm_costs:
+        return {}
+    return {
+        COSTS_BASIS_KEY: "DECLARED_NOT_MEASURED",
+        "admissibility": "NOT_ADMISSIBLE",
+        "mentions": list[JsonValue](DECLARED_COSTS_MENTIONS),
+    }
+
+
+def declared_costs_text(request: BacktestRequest) -> str:
+    """Phrase d'analyse de la voie à coûts déclarés ; vide ailleurs."""
+    if not request.declared_xm_costs:
+        return ""
+    return f"Exploration : {', '.join(DECLARED_COSTS_MENTIONS)} ; swap inconnu, débit de prudence. "
 
 
 def data_defects(spec: ExperimentSpec, quality: Sequence[DataQualityReport]) -> dict[str, JsonValue]:
@@ -360,7 +398,7 @@ def execution_basis(request: BacktestRequest) -> dict[str, JsonValue]:
 def _analysis(spec: ExperimentSpec, request: BacktestRequest, opened: OpenedRun, extra: str) -> str:
     declared = sorted({name for p in request.instruments.values() for name in p.declared_fields()})
     origins = ", ".join(origin.value for origin in spec.data_origins)
-    text = (
+    text = declared_costs_text(request) + (
         f"Backtest à exécution simulée ({EXECUTION_KIND}) sur données de marché {origins} : mesure du passé, jamais "
         "une qualification prospective ni une mesure XM de l'exécution. Indicateurs descriptifs ; validation "
         "statistique au jalon 2.4. "
@@ -390,6 +428,8 @@ def run_config(request: BacktestRequest, start: datetime, end: datetime) -> dict
     """Configuration de l'exécution, comprise dans l'empreinte de reproductibilité."""
     day = request.server_day
     extra: dict[str, JsonValue] = {} if day.is_default else {"server_day": day.label}
+    if request.declared_xm_costs:
+        extra["declared_xm_costs"] = True
     return {
         **extra,
         "engine_version": engine_version(request),
@@ -631,6 +671,7 @@ def aborted_result(
             # Jamais vraie : fausse sur un historique XM au jour non mesuré, sinon absente (non mesuré).
             **({} if server_day_measured(request) else {"server_day_measured": False}),
             **aborted_quality_record(spec, opened.quality),
+            **declared_costs_record(request),
         },
         opened_holdout=holdout,
         data_origins=spec.data_origins,
@@ -780,6 +821,7 @@ def _result(
         "primary_test": primary,
         **server_day_record(request),
         **data_quality_record(spec, opened.quality),
+        **declared_costs_record(request),
     }
     p_value = primary.get("p_value")
     levels = "Brut : metrics.gross ; net : scénario REALISTIC ; coûts défavorables : SPREAD_STRESS, COST_MARKUP, "
