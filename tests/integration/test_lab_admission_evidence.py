@@ -90,7 +90,7 @@ class Base:
         return spec.experiment_id
 
     def simulated(self) -> UUID:
-        data = simulated_dataset()
+        data = simulated_dataset(dataset_id="sim-gbm-bars")  # le jeu externe du registre porte déjà le nom par défaut
         self.registry.add_dataset(data)
         self.registry.declare_equivalence(equivalence(data.price_source, "XAUUSD", "metal:XAU/USD"))
         return self.experiment(datasets=(ref_of(data),), data_origins=("SIMULATED",))
