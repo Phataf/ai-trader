@@ -321,6 +321,17 @@ ENVIRONMENT_EXEMPT: Final[Mapping[str, str]] = {
         "propre à la table, déclencheur ``command_transitions_environment`` : une base OPERATIONAL n'accepte que "
         "XM_DEMO, une base SIMULATION que SIMULATED, XM_REAL refusé par contrainte"
     ),
+    "stop_move_releases": (
+        "levées d'un déplacement de stop (ADR 0048, amendement 1) : la garde de la 0003 lit ``payload``, colonne que "
+        "la table n'a pas ; garde propre à la table, déclencheur ``stop_move_releases_environment`` : une base "
+        "OPERATIONAL n'accepte que XM_DEMO, une base SIMULATION que SIMULATED, XM_REAL refusé par contrainte"
+    ),
+    "position_tickets": (
+        "tickets successifs d'une position (ADR 0048, amendement 2) : la garde de la 0003 lit ``payload``, colonne que "
+        "la table n'a pas ; garde propre à la table, déclencheur ``position_tickets_environment`` : une base "
+        "OPERATIONAL n'accepte que XM_DEMO, une base SIMULATION que SIMULATED ; absente, l'étiquette est écrite par la "
+        "base ; XM_REAL refusé par contrainte"
+    ),
 }
 
 MODEL_LEASE_STALE_SECONDS: Final = 30  # un bail sans battement depuis 30 s peut être repris
@@ -810,4 +821,32 @@ ENTRY_OUTCOME_REFUSALS: Final[Mapping[str, str]] = {
     "EVIDENCE_REFUSED": "TO005",
     "NOT_YET_EXPIRED": "TO006",
     "DECISIONS_MISSING": "TO007",
+}
+# Tickets successifs d'une position (ADR 0048, amendement 2, partie A) : écrits par l'émetteur des sorties seul, en
+# ajout seul. Le connecteur les lit pour les déplacements de stop.
+POSITION_TICKETS_TABLE: Final = "position_tickets"
+POSITION_TICKETS_WRITER: Final = "tia_control"
+POSITION_TICKETS_READERS: Final[tuple[str, ...]] = ("tia_control", "tia_exec")
+POSITION_TICKETS_WRITTEN: Final[tuple[str, ...]] = ("account_ref", "position_ticket", "position_identifier")
+# Levée d'un déplacement de stop sans issue (ADR 0048, amendement 1) : écrite par le connecteur, par la fonction
+# seule, sous son bail. Personne ne modifie ni n'efface une ligne.
+STOP_MOVE_RELEASES_TABLE: Final = "stop_move_releases"
+STOP_MOVE_RELEASE_READERS: Final[tuple[str, ...]] = ("tia_exec", "tia_control")
+STOP_MOVE_RELEASE_FUNCTION: Final = (
+    "release_stop_move(uuid, bigint, uuid, timestamptz, timestamptz, uuid, timestamptz, timestamptz, bigint, uuid, "
+    "bigint)"
+)
+RELEASE_MIN_GAP_SECONDS: Final = 10  # égal à ``control.absence.GONE_MIN_SECONDS`` (test) : ``storage`` ne l'importe pas
+RELEASE_CLOCK_TOLERANCE_SECONDS: Final = 5  # avance admise de l'horloge du connecteur sur celle de la base
+# Refus de ``tia.release_stop_move`` : classe ``TS``, inconnue de PostgreSQL. Rien n'est écrit.
+STOP_MOVE_RELEASE_REFUSALS: Final[Mapping[str, str]] = {
+    "UNKNOWN_COMMAND": "TS001",
+    "NOT_A_STOP_MOVE": "TS002",
+    "OTHER_POSITION": "TS003",
+    "LEASE_NOT_HELD": "TS004",
+    "LEASE_STALE": "TS005",
+    "RELEASE_FIXED": "TS006",
+    "NOT_UNKNOWN": "TS007",
+    "READINGS_REFUSED": "TS008",
+    "READING_IN_THE_FUTURE": "TS009",
 }

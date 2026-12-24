@@ -13,8 +13,13 @@ Aucune règle n'est écrite ici. ``reconcile`` dit ce que le courtier prouve, ``
   registre. Elle n'en sort que sur **deux preuves concordantes** : le journal, relu, donne un état définitif, et le
   courtier prouve le même. Sinon elle bloque encore, avec un journal critique.
 - Le registre consigne une issue non prouvée quand elle change, pas à chaque passage.
+- **Les sorties d'abord, et toutes les commandes** : une entrée dont l'issue ne s'écrit pas peut refermer la passerelle,
+  et elle ne doit pas empêcher de régler une fermeture. Une erreur remonte à la fin : un défaut du programme d'abord,
+  sinon la première des erreurs que l'appelant attend (``expected``).
 - Une commande qui n'exécute rien elle-même (stop déplacé, annulation) n'est jamais réglée ici : le service simulé n'en
   émet aucune. S'il en trouvait une, elle resterait bloquante et l'étape le dirait.
+- ``judged`` peut être plus strict que ``reconcile`` (``outcome_reports.traced_for``) : une entrée attend alors que son
+  ordre soit lu. Une issue déjà écrite au journal n'est pas rejugée ainsi.
 
 Ce module exige une portée de simulation. Sur XM, la réconciliation appartient au connecteur (``service``).
 """
@@ -24,6 +29,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
+from functools import partial
 from uuid import UUID
 
 from traderia.control.simulation import SimulationScope, require_scope
@@ -64,6 +70,8 @@ class UnknownOutcomes:
     outstanding: OutstandingBook
     clock: Clock
     clock_skew: timedelta
+    judged: Callable[[Command, ReconcileResult], ReconcileResult] = lambda _command, result: result
+    expected: tuple[type[Exception], ...] = ()
 
     def __post_init__(self) -> None:
         require_scope(self.scope)
@@ -72,14 +80,32 @@ class UnknownOutcomes:
         """``False`` : au moins une commande n'a pas pu être lue ou reste sans issue prouvée."""
         found = self.unsettled(self.scope.account_ref)
         unknown = [command_id for command_id, status in found.items() if status is CommandStatus.UNKNOWN]
-        settled = [self._one(command_id) for command_id in unknown]  # toutes, même après un échec
+        errors: list[Exception] = []
+        read = [self._apart(errors, partial(self._read, command_id)) for command_id in unknown]
+        exits_first = sorted((one for one in read if one is not None), key=lambda one: isinstance(one[1], OrderCommand))
+        settled = [self._apart(errors, partial(self._one, *one)) for one in exits_first]
         left = [entry for entry in self.outstanding.entries() if entry.command_id not in found]
-        freed = [self._already_written(entry) for entry in left]
+        freed = [self._apart(errors, partial(self._already_written, entry)) for entry in left]
+        if errors:
+            raise next((error for error in errors if not isinstance(error, self.expected)), errors[0])
         # ``SENDING`` attend une reconstruction ; une suite abîmée n'a pas d'état : ni l'un ni l'autre n'est réglé ici.
         return all(settled) and all(freed) and len(unknown) == len(found)
 
-    def _one(self, command_id: UUID) -> bool:
-        command = self.command(command_id)
+    def _apart[T](self, errors: list[Exception], run: Callable[[], T]) -> T | None:
+        """Met une erreur de côté : les autres commandes sont réglées, puis ``run`` en lève une."""
+        try:
+            return run()
+        except Exception as error:  # levée à la fin de ``run``, jamais perdue
+            errors.append(error)
+            _log.error(
+                "simulation_settling.one_failed", account_ref=self.scope.account_ref, error_type=type(error).__name__
+            )
+            return None
+
+    def _read(self, command_id: UUID) -> tuple[UUID, Command | None]:
+        return command_id, self.command(command_id)
+
+    def _one(self, command_id: UUID, command: Command | None) -> bool:
         query = None if command is None else self._query(command)
         if command is None or query is None:
             _log.critical(
@@ -94,7 +120,7 @@ class UnknownOutcomes:
             self.outstanding.open(command_id, query, opened_at=self.clock.now(), stop_move_of=None)
         else:
             query = known.query
-        result = reconcile(self.broker, query)
+        result = self.judged(command, reconcile(self.broker, query))
         if settled_status(result) is not CommandStatus.UNKNOWN:
             self.settle(command, result)
         elif known is not None and _same(known, result):

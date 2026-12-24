@@ -62,6 +62,8 @@ def test_only_the_cost_tables_are_exempt_from_the_environment_guard() -> None:
         "source_items",
         "durable_readings",
         "command_transitions",
+        "stop_move_releases",
+        "position_tickets",
     }
     assert all(reason.strip() for reason in r.ENVIRONMENT_EXEMPT.values())
 

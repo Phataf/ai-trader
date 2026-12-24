@@ -43,6 +43,7 @@ from traderia.control.risk.rules import RiskSettings
 from traderia.control.simulation import SimulationStatus, ephemeral_keyring
 from traderia.control.stop_request import StopRequest
 from traderia.control_service.earlier_intents import EarlierIntents
+from traderia.control_service.exit_alerts import ExitAlerts
 from traderia.control_service.exit_recovery import ExitRecovery, RecoveryPhase
 from traderia.control_service.judge import EntryJudge, JudgeSettings
 from traderia.control_service.loop import LoopSettings, SimulatedAccountLoop
@@ -67,7 +68,7 @@ from traderia.control_service.simulated_stops import emergency_stops
 from traderia.control_service.startup import ServiceAccounts, cycle_calendar
 from traderia.core.contracts import ManagementCommand, Mandate, SymbolSpec, TradingMode
 from traderia.core.contracts.compliance import RateLimitPolicy
-from traderia.core.contracts.enums import ManagementAction
+from traderia.core.contracts.enums import DataOrigin, ManagementAction
 from traderia.core.ids import order_comment
 from traderia.core.ports import BrokerTradeResult, Clock
 from traderia.core.provenance import EnvironmentKind
@@ -77,6 +78,7 @@ from traderia.mt5.dispatch import Command, Dispatcher
 from traderia.mt5.fake_broker import FakeBroker
 from traderia.mt5.gateway import AccountGateway
 from traderia.mt5.modifications import Modifications, modification_interval
+from traderia.mt5.outcome_reports import OutcomeReports, traced_for
 from traderia.mt5.prepare import PreparationLimits, Readings, prepare_request
 from traderia.mt5.reconcile import OutstandingBook
 from traderia.mt5.simulation_gate import GUARDIAN_NOT_ASKED, SimulationEntryGate
@@ -94,12 +96,13 @@ from .control_facts import ControlFactsReader, RegisterFactsReader
 from .entry_sending import SignedEntrySender
 from .exit_sending import BookNoter, SignedExitSender
 from .exits import ExitPositionsFeed
+from .position_origins import BrokerOrigins
 from .register import Register
 from .signed_mandate import SimulatedLastMandate
 from .simulated_broker import QuotePump, QuoteSource, fake_symbols, open_fake_broker, utc_server_clock
 from .simulated_facts import ClosedBars, SimulatedCalendar, SimulatedIntegrity, SimulatedMeasures, check_same_market
 from .simulated_ports import SimulatedRun, SimulatedStart
-from .simulated_steps import GuardedSend, SimulatedSteps, StepParts
+from .simulated_steps import SETTLING_ERRORS, GuardedSend, SimulatedSteps, StepParts
 from .simulated_stores import CommandBase, LeasedAccount, SimulatedStores
 
 _log = get_logger(__name__)
@@ -240,7 +243,14 @@ class _Composition:
         self.register_facts = RegisterFactsReader(
             mandates=stores.mandates, owners=stores.register, clock=self.clock, measures=self.measures
         )
-        self.recovery = ExitRecovery(stores.exits, self.clock, accounts=frozenset({self.ref}))
+        origins = None if stores.entries is None else BrokerOrigins(self.broker, stores.entries)
+        self.recovery = ExitRecovery(stores.exits, self.clock, accounts=frozenset({self.ref}), origins=origins)
+        self.exit_alerts = ExitAlerts(
+            self.ref,
+            unconfirmed=lambda: self.recovery.unconfirmed(self.ref),
+            clock=self.clock,
+            monotonic=self.world.monotonic,
+        )
         self.binding = AccountBinding(
             account_ref=self.ref,
             mode=TradingMode.DEMO,
@@ -373,6 +383,7 @@ class _Composition:
             ),
             nothing_written=nothing_was_written,
             clock=self.clock,
+            entries=self.leased.entries,
         )
 
     def _dispatcher(self, gateway: AccountGateway, outstanding: OutstandingBook) -> Dispatcher:
@@ -395,6 +406,9 @@ class _Composition:
                 last_stop_move=self.leased.journal.last_stop_move,
             ),
             sending_note=lambda command: note,
+            outcomes=None
+            if self.leased.entries is None
+            else OutcomeReports(gateway, clock=self.clock, data_origin=DataOrigin.SIMULATED),
         )
 
     # --- entrées
@@ -490,6 +504,7 @@ class _Composition:
                     send=send,
                     read=outcomes,
                     clock=clock,
+                    alerts=self.exit_alerts,
                     price_ready=self.prices.ready,
                 ),
                 entry_sender=self._entries(judge, send),
@@ -505,6 +520,8 @@ class _Composition:
                     outstanding=outstanding,
                     clock=clock,
                     clock_skew=timedelta(seconds=service.sending.clock_skew_seconds),
+                    judged=traced_for,
+                    expected=SETTLING_ERRORS,
                 ),
                 integrity=self.integrity,
                 refresher=refresher,
@@ -547,6 +564,7 @@ class _Composition:
             ),
             clock=self.clock,
             monotonic=self.world.monotonic,
+            alerts=self.exit_alerts,
         )
 
 
