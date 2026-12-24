@@ -31,6 +31,7 @@ redémarrage).
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from decimal import Decimal
@@ -52,6 +53,7 @@ from traderia.core.ports import (
 )
 
 from .modifications import Modifications
+from .prepare import PreparationRefusedError
 from .reconcile import ReconcileResult, ReconcileStatus
 from .settlement import Settlement
 
@@ -63,6 +65,9 @@ type Refusal = tuple[CommandStatus | None, str]  # état de refus et motif ; Non
 
 _LATE: Final = "échéance dépassée"
 _CALLING: Final = "appel au terminal"
+
+REFUSAL_CODE: Final = re.compile(r"[A-Z][A-Z_]{2,39}")
+"""Forme d'un code de refus fixe : ni chiffre, ni espace, donc jamais une valeur lue."""
 
 TRANSITIONS: Final[Mapping[CommandStatus, frozenset[CommandStatus]]] = MappingProxyType(
     {
@@ -210,7 +215,8 @@ class Dispatcher:
             call = self._prepare(command)
         except Exception as exc:  # rien n'a été transmis : refus certain, jamais silencieux
             self._warn("dispatch.preparation_failed", command, exc)
-            return self._move(command, status, CommandStatus.REJECTED, f"préparation impossible : {_describe(exc)}")
+            why = f"préparation impossible : {_describe(exc)}{_coded(exc)}"
+            return self._move(command, status, CommandStatus.REJECTED, why)
         refused, reason = self._after_preparing(command)
         if refused is not None:
             return self._move(command, status, refused, reason)
@@ -346,9 +352,24 @@ class Dispatcher:
 
     @staticmethod
     def _warn(event: str, command: Command, exc: Exception) -> None:
-        _log.warning(event, command_id=str(command.command_id), error=type(exc).__name__)
+        code = _refusal_code(exc)
+        known = {} if code is None else {"code": code}
+        _log.warning(event, command_id=str(command.command_id), error=type(exc).__name__, **known)
 
 
 def _describe(exc: Exception) -> str:
     """Les messages du port courtier ne contiennent aucun secret ; ceux d'une autre exception ne sont pas repris."""
     return str(exc) if isinstance(exc, BrokerError) else type(exc).__name__
+
+
+def _refusal_code(exc: Exception) -> str | None:
+    """Code fixe d'une préparation refusée ; ``None`` pour toute autre exception ou un code hors de la forme admise. Le
+    texte qui suit le code n'est jamais repris."""
+    if isinstance(exc, PreparationRefusedError) and REFUSAL_CODE.fullmatch(exc.code):
+        return exc.code
+    return None
+
+
+def _coded(exc: Exception) -> str:
+    code = _refusal_code(exc)
+    return "" if code is None else f" {code}"

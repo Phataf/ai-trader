@@ -170,6 +170,9 @@ export const fr = {
     reduced: "réduit",
     pending: "en attente",
     skipped: "non atteint",
+    not_executed: "non exécuté",
+    uncertain: "issue incertaine",
+    unknown: "non établi",
   },
   overview: {
     title: "Vue d'ensemble",
@@ -256,6 +259,7 @@ export const fr = {
         `Chaîne ${table} non démontrée : un document inattendu est retenu par la base`,
       chains: (state: string) => `Chaînes d'audit : ${state}`,
       killSwitchActive: (level: string) => `Arrêt d'urgence actif : ${level}`,
+      killSwitchOld: " (lecture périmée)",
       killSwitch: (state: string) => `État de l'arrêt d'urgence : ${state}`,
       queues: (state: string) => `Files : ${state}`,
       dead: (queue: string, n: number) => `${queue} : ${n} message${n > 1 ? "s" : ""} en lettres mortes`,
@@ -299,6 +303,8 @@ export const fr = {
     level: "Niveau",
     since: "Depuis",
     recordedAt: "Enregistré",
+    stopConfirmedAt: "Confirmé à",
+    stopLastSign: "Dernier signe du service",
     unknownLevel: "Niveau inconnu",
     integrity: "Intégrité des journaux",
     chain: "Chaîne",
@@ -963,6 +969,7 @@ export const fr = {
         execution: "Exécution",
       },
       notReached: "non atteint",
+      notEstablished: "non établi",
       status: {
         APPROVED: "validé",
         REDUCED: "réduit",
@@ -976,7 +983,8 @@ export const fr = {
         SENT: "envoyé",
         FILLED: "exécuté",
         PARTIALLY_FILLED: "exécuté en partie",
-        REJECTED: "refusé par le courtier",
+        // A rejection may happen before anything is sent: the label names no one until the API says who refused.
+        REJECTED: "refusé",
         CANCELLED: "annulé",
         EXPIRED: "expiré",
         UNKNOWN: "issue incertaine",
@@ -1018,7 +1026,27 @@ export const fr = {
       noDecision: "aucune décision enregistrée",
       approvedNoCommand: "approuvée, aucune commande émise",
       noOutcome: "aucune issue écrite au journal des commandes",
-      positionStatus: { OPEN: "ouverte", CLOSED: "fermée" },
+      positionStatus: {
+        OPEN: "ouverte",
+        CLOSED: "fermée",
+        LOST: "perdue avec la session",
+        UNCONFIRMED: "état non confirmé",
+      },
+      databaseDown: "Base de données injoignable : rien n'est lu.",
+      lost: {
+        atLeast: (session: string, n: number) =>
+          `${session} : au moins ${n} position${n > 1 ? "s" : ""} perdue${n > 1 ? "s" : ""} avec la session.`,
+        unknown: (session: string) => `${session} : session finie, nombre de positions perdues inconnu.`,
+        unconfirmed: (session: string, n: number | null) =>
+          n === null
+            ? `${session} : état non confirmé, nombre de positions inconnu.`
+            : `${session} : état non confirmé, au moins ${n} position${n > 1 ? "s" : ""}.`,
+        unsettled: (n: number) => `${n} commande${n > 1 ? "s" : ""} d'ouverture sans issue.`,
+        unrecorded: (n: number) => `${n} exécution${n > 1 ? "s" : ""} sans transaction écrite.`,
+        mismatch: "Le dernier relevé du compte et les transactions ne concordent pas.",
+        lastReading: "Dernier relevé du compte :",
+        unverified: "Journal des sessions non vérifié : aucune position n'est confirmée ouverte.",
+      },
     },
     exploratory: {
       title: "Résultats exploratoires",
@@ -1103,6 +1131,17 @@ export const fr = {
           ? "1 ordre refusé à l'émission selon le journal d'audit, sans décision de refus enregistrée."
           : `${count} ordres refusés à l'émission selon le journal d'audit, sans décision de refus enregistrée.`,
       unrecordedUnknown: "Refus à l'émission : journal d'audit non lu, leur nombre est inconnu.",
+      unrecordedWithLost: (count: number) =>
+        count === 1
+          ? "1 refus non enregistré selon le journal d'audit."
+          : `${count} refus non enregistrés selon le journal d'audit.`,
+      lost: (count: number) =>
+        count === 1
+          ? "Dont 1 intention perdue : échue sans issue prouvée, le journal ne dit pas pourquoi."
+          : `Dont ${count} intentions perdues : échues sans issue prouvée, le journal ne dit pas pourquoi.`,
+      lostUnavailable: "Intentions perdues : comptage indisponible sur cette base.",
+      notJudged:
+        "Une intention que le service n'a pas pu juger n'est ni listée ni comptée ici : elle reste sans décision enregistrée sur l'écran « Chaîne simulée ».",
       blockKind: { EVIDENCE_MISSING: "preuve manquante", LOSS_LOCK: "verrou de perte" },
       engine: { RISK: "Risk Engine", COMPLIANCE: "Compliance" },
       account: "Compte",
