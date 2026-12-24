@@ -576,6 +576,57 @@ UI_VIEW_COLUMNS: Final[Mapping[str, tuple[str, ...]]] = {
     UI_SNAPSHOT_VIEW: UI_SNAPSHOT_COLUMNS,
     UI_REGISTRY_VIEW: _UI_CHAIN_COLUMNS,
 }
+# Vues de lecture de la simulation (migration 0019) : accordées à ``tia_ui`` sur une base ``SIMULATION`` seulement.
+# Elles ne sont pas dans ``UI_VIEW_COLUMNS`` : l'API du propriétaire ne les attend pas et sa liste exacte ne change pas.
+# Seule l'API de simulation les exige. Aucune ne rend un identifiant du courtier, un numéro, un serveur ni un texte
+# libre.
+UI_SIMULATION_VIEW_COLUMNS: Final[Mapping[str, tuple[str, ...]]] = {
+    "ui_sim_intents": (
+        "intent_id",
+        "account_ref",
+        "created_at",
+        "symbol",
+        "side",
+        "order_type",
+        "strategy_id",
+        "data_origin",
+    ),
+    "ui_sim_risk_decisions": (
+        "intent_id",
+        "decided_at",
+        "status",
+        "volume_lots",
+        "failed_rules",
+        "risk_amount",
+        "margin_required",
+        "ledger_equity_before",
+        "data_origin",
+    ),
+    "ui_sim_compliance_decisions": (
+        "intent_id",
+        "decided_at",
+        "status",
+        "not_before",
+        "failed_rules",
+        "data_origin",
+    ),
+    "ui_sim_commands": ("command_id", "intent_id", "created_at", "expires_at", "data_origin"),
+    "ui_sim_executions": ("command_id", "reported_at", "status", "data_origin"),
+    "ui_sim_positions": (
+        "position_id",
+        "account_ref",
+        "symbol",
+        "side",
+        "opened_at",
+        "closed_at",
+        "volume_lots",
+        "entry_price",
+        "exit_price",
+        "net_profit",
+        "data_origin",
+    ),
+    "ui_sim_blocks": ("account_ref", "kind", "posed_at", "first_seq", "last_seq", "data_origin"),
+}
 # Montant de la forme canonique (``core.signing``) : écriture positionnelle, jamais d'exposant ; 18 chiffres au plus de
 # chaque côté. Au-delà, la vue rend NULL, affiché « Inconnue ».
 UI_AMOUNT_RE: Final = r"^-?[0-9]{1,18}(\.[0-9]{1,18})?$"
@@ -735,4 +786,28 @@ COMMAND_JOURNAL_REFUSALS: Final[Mapping[str, str]] = {
     "EXPIRED": "TJ007",
     "NOT_YET_EXPIRED": "TJ008",
     "CLOCK_BEFORE_COMMAND": "TJ009",
+    "OPENING_NOT_AUDITED": "TJ010",
+    "INTENT_WITHOUT_OUTCOME": "TJ011",
+}
+# Preuve d'audit des intentions d'entrée : une issue par intention, écrite par le contrôle avec son événement
+# d'audit, par la fonction seule. Personne ne modifie ni n'efface une ligne.
+ENTRY_OUTCOMES_TABLE: Final = "entry_outcomes"
+ENTRY_OUTCOME_READERS: Final[tuple[str, ...]] = ("tia_control",)
+ENTRY_OUTCOME_FUNCTION: Final = "record_entry_outcome(uuid, text, uuid, text, bigint, text)"
+ENTRY_OUTCOME_AUDIT_STREAM: Final = "services.audit"
+ENTRY_OUTCOME_ACTIONS: Final[Mapping[str, str]] = {  # issue, et action de l'événement d'audit qui la prouve
+    "ISSUED": "order_command.issued",
+    "REFUSED": "order_command.refused",
+    "NOT_JUDGED": "entry_intent.not_judged",
+    "LOST": "entry_intent.lost",
+}
+# Refus de ``tia.record_entry_outcome`` : classe ``TO``, inconnue de PostgreSQL. Rien n'est écrit.
+ENTRY_OUTCOME_REFUSALS: Final[Mapping[str, str]] = {
+    "UNKNOWN_INTENT": "TO001",
+    "OUTCOME_FIXED": "TO002",
+    "COMMAND_EXISTS": "TO003",
+    "COMMAND_MISMATCH": "TO004",
+    "EVIDENCE_REFUSED": "TO005",
+    "NOT_YET_EXPIRED": "TO006",
+    "DECISIONS_MISSING": "TO007",
 }

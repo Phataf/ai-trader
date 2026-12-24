@@ -1,11 +1,137 @@
 # Avancement du projet
 
-À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-22 vers
-02:34 UTC** (`main` = `336afa2`, décisions du propriétaire du 21/12 et du 22/12 ; la section « Mise à jour du
-2026-12-22 à 02:34 » prime sur les suivantes). Les sections « Jalons » et suivantes gardent l'historique ; l'état
-courant est ici. L'état de chaque chantier est dans `docs/chantiers/etat-chantier-N.md`.
+À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-23 au
+soir** (`main` = `7614e82` ; la section « Mise à jour du 2026-12-23 au soir » prime sur les suivantes). Les sections
+« Jalons » et suivantes gardent l'historique ; l'état courant est ici. L'état de chaque chantier est dans
+`docs/chantiers/etat-chantier-N.md`.
 
-## Mise à jour du 2026-12-22 à 02:34 UTC (`main` = `336afa2`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-23 au soir (`main` = `7614e82`) — prime sur les sections suivantes
+
+| Élément | État |
+| --- | --- |
+| Cible | **24 décembre** : déclarer la première plateforme en service dès que cinq constats sont faits. M1 : une séance de quatre passages sur A, lue à l'écran. M2 : une session simulée finie normalement. M3 : l'écran et la base concordent. M4 : démarrage et arrêt. M5 : environnements séparés. M2, M3 et M4 sont atteints avec `sim-s01` et refaits avec `sim-s02` ; M1 et M5 restent à constater |
+| `main` | `7614e82`. PR fusionnées depuis `212203e` : n°195, 199, 200, 201, 202 et 203. Tête Alembic : **0019**. Aucune PR ouverte au moment de cette mise à jour |
+| Version de l'essai | `437a9e8b`, dossier séparé et figé. Depuis, `main` n'a changé ni son chemin, ni les migrations |
+| Session `sim-s01` (23/12, `SIMULATED`) | **Réussie**, de 12:49 à 17:21 UTC, fin ordinaire. Achat de 16:00 non exécuté : le service était arrêté par une sélection dans sa fenêtre (voir plus bas). Achats de 16:45 et 17:00 exécutés, celui de 17:15 refusé par la limite de positions. À la fin : aucune position, aucun ordre, aucune issue inconnue. L'écran et la base concordent sur quinze contrôles. Prix inventés : aucun gain ni perte n'y mesure la stratégie |
+| DEV-SIM | Révision **0019**, montée le 22/12. La base du propriétaire reste en 0016, jamais migrée |
+| HISTO-XM | **Lecture faite le 23/12**, une seule fois (`XM_DEMO`) : 99 999 barres M15 et 99 999 barres M1 d'`EURUSD#`. Aucune barre lue, affichée ni copiée par une session. Import non fait : il attend un contrôle à blanc conforme et la confirmation du propriétaire |
+| Observation de A | Lanceur corrigé (n°203). **Constat H-OBS-1 fait le 23/12** dans un dossier neuf, à `7614e82`, sans MT5 : tout conforme. Aucune séance encore lancée |
+| Lancement sans blocage d'écran | Le service écrit dans un fichier, lu par une autre fenêtre. Essayé à la main le 23/12 : attente la plus longue de 27,8 s avec l'ancienne forme, de 1,0 s avec la nouvelle. Le vrai service n'a jamais tourné plusieurs heures ainsi. Le correctif du code est en cours |
+| Comptes B et C | Aucune lecture. Première lecture de B acceptée dans son principe |
+| Sauvegarde D2 | **Première sauvegarde faite et relue le 22/12**, puis tâche quotidienne. Le dépôt y a été restauré à l'essai ; aucune copie de base ne l'a encore été. Le moratoire sur les worktrees est maintenu |
+| Budget d'exécution API | 0 USD. Réel verrouillé (ADR 0006). Aucun ordre, aucun `order_check` |
+
+**Correction.** La mise à jour du 22/12 disait le constat H-OBS-1 « fait ». Il ne l'était pas : le contrôle refusait
+alors une ligne de l'interpréteur (corrigé par la n°203). Il est fait depuis le 23/12.
+
+### Décisions du propriétaire du 23/12
+
+- **Rythme** : les dates sont des échéances maximales. Une tâche dont les prérequis sont réunis commence sans attendre.
+  Les confirmations du jour, les mandats datés et les réservations du poste restent obligatoires.
+- **Fusions** : aucune des branches en attente n'est requise pour la simulation supervisée. Chacune devient obligatoire
+  à un niveau précis : exploitation continue, premier ordre sur R, trading autonome sur A, B et C.
+- **Coupure totale de la base, en simulation** : le service s'arrête et rien n'est écrit. Le démarrage suivant attend
+  le constat de fin, puis un mandat signé. L'écran montre ces positions comme perdues, jamais comme fermées.
+- **Admission des stratégies** : ni résultat simulé, ni coût insuffisamment justifié ; porte 2 effective ; pas de
+  passage direct de `DRAFT` à `DEMO_ADMITTED` ; une preuve invalidée bloque les entrées, jamais les sorties. Texte en
+  relecture.
+- **Migrations** : permises sur les bases jetables de la CI. Toute base persistante, DEV-SIM comprise, demande un
+  accord distinct.
+- **Coûts XM** : voie exploratoire à coûts « déclarés, non mesurés », avec plusieurs hypothèses. Elle n'admet aucune
+  stratégie.
+- **Fournisseur d'IA** : préparation sans clé, sans appel et sans dépense. Aucune donnée de marché XM n'est envoyée à
+  un modèle.
+- **Essais de démo** : chacun demande un accord distinct.
+
+### Anomalies ouvertes (23/12 au soir)
+
+- **Le service attend sa console.** Une sélection dans sa fenêtre l'a arrêté 59 secondes le 23/12, et une demande
+  d'achat n'a pas été exécutée. Parade : la nouvelle forme de lancement. Correctif du code obligatoire avant tout
+  service de trading XM.
+- **Le motif exact d'un refus avant l'envoi n'est écrit nulle part.** Même correctif.
+- **Deux fermetures de `sim-s01`, bien exécutées, restent notées comme dues** dans le carnet des sorties. Sans effet
+  sur `sim-s02`, d'après la lecture du code.
+- **Trois libellés du résumé d'un ordre sont trompeurs** à l'écran « Simulation ». La carte détaillée dit juste.
+  Correctif prêt.
+- Ordre d'ouverture en attente non annulé à l'arrêt du service simulé : toujours ouvert.
+
+### À régler avant le premier ordre en démo XM
+
+Rien de cette liste ne concerne la simulation.
+
+1. Chaque position a un stop confirmé par le courtier, jamais seulement demandé.
+2. Une alerte de coupure parvient réellement au propriétaire.
+3. Une coupure longue a sa propre règle, par exemple la fermeture par le gardien, après sa qualification.
+4. Après une coupure, le service relit les positions chez XM et traite les fermetures dues avant toute entrée, sans
+   doublon.
+5. Une première liste de positions vide après la connexion n'est pas prise pour une absence de position.
+6. Les semaines qui finissent un jeudi, dont celles des 24 et 31 décembre, les jours fériés et l'heure de la clôture du
+   vendredi.
+7. L'heure du serveur : une heure refusée ne bloque aucune fermeture ; l'écart se mesure pendant que le service tourne
+   ; un compte XM déclaré en UTC est refusé au démarrage, avec la vraie raison.
+8. Le changement de nom d'un serveur XM ne perd ni le rattachement du compte, ni ses anciennes transactions.
+9. Les transactions d'un compte XM sont enregistrées. Le commentaire et le numéro de programme sont gardés par XM.
+10. Une fermeture exécutée ne reste pas « due » pour toujours.
+11. Le service n'attend jamais sa console, et le motif exact d'un refus est gardé.
+12. La règle du pire prix refuse toute entrée « au marché » : décision à prendre après la lecture du compte R.
+13. Les dix preuves exigées avant le premier ordre sur R sont closes, et le gardien est qualifié.
+
+## Mise à jour du 2026-12-22 à 21:17 UTC (`main` = `212203e`)
+
+| Élément | État |
+| --- | --- |
+| Cible | **24 décembre** au lieu du 26 : plateforme d'observation et de simulation, avec son interface. Trois preuves : observation de A lue à l'écran ; session simulée du 24/12 visible à l'écran ; démarrage, arrêt et reprise prouvés par une répétition le 23/12, au même SHA. Aucune qualification du trading XM n'en est un préalable |
+| `main` | `212203e`, six contrôles verts sur le même contenu avant la fusion. Quinze PR fusionnées par le propriétaire depuis `336afa2` (liste ci-dessous). Tête Alembic : **0019** |
+| Service de contrôle simulé | **Sur `main`** (n°192, ADR 0054) : `traderia-runtime start`, `stop` et `constate`, contrôles, passerelle et FakeBroker sur DEV-SIM. Éprouvé en mémoire et sur le PostgreSQL de la CI. Jamais lancé sur DEV-SIM |
+| Producteur de stratégie | Démarre désormais : la série journalière est livrée (n°184), le compte vient du fichier de session (n°189) |
+| Interface en simulation | API de lecture sur 8766 (n°186) et écran des sessions (n°190). Décisions, positions, exécutions et refus : écrans et sept vues sur `main` (n°197, migration 0019) ; visibles une fois DEV-SIM montée en 0019 |
+| DEV-SIM | Révision 0018, à monter en 0019 le 23/12 après le gel, avec l'accord du jour : sinon le service et l'API de simulation refusent de démarrer. Pré-vol fait le 22/12, API et interface démarrées sans session. Aucun service n'y a tourné. La base du propriétaire reste en 0016, jamais migrée |
+| Sessions simulées | `sim-s01` : répétition du 23/12. `sim-s02` : essai du 24/12. `sim-s03` : repli du 25/12. `sim-s04` : réserve. Leurs quatre fichiers sont sur `main` (les deux derniers par la n°194). Mandats `sim-s01` et `sim-s02` signés, non enregistrés |
+| HISTO-XM | Lanceur sur `main` (n°185), contrôles d'import C1 à C7 et adaptateur 1.3.0 (n°191). Lecture visée le 23/12 à 08:50 UTC, sur confirmation du jour. Aucun historique XM lu ni importé. Le fichier de licence est écrit par le propriétaire ; l'import attend une lecture conforme, un contrôle à blanc conforme et sa confirmation |
+| Observation de A | Code complet, jamais lancée en boucle. Première séance courte visée le 23/12 de 09:45 à 11:30 UTC. Constat H-OBS-1 fait. Restent : réouverture de A et confirmation du jour |
+| Comptes B et C | Lanceur par compte sur `main` (n°196). Aucune installation ni lecture |
+| Coûts XM | Fiche des coûts mesurés et spread de référence (n°193). Rien n'est mesuré sur XM : aucun backtest sur barres XM n'est possible avant des coûts signés |
+| Gardien MQL5 | Compilation d'essai faite le 22/12 : 0 erreur, 0 avertissement. **Ce n'est pas une qualification** : il n'est ni chargé, ni exécuté |
+| Sauvegarde D2 | Procédure et inventaire prêts, non faite. Prévue après l'essai ; clé et support à donner par le propriétaire. Moratoire sur les worktrees maintenu |
+| Budget d'exécution API | 0 USD. Réel verrouillé (ADR 0006). Aucun ordre, aucun `order_check` |
+
+La règle permanente sur le compte réel du propriétaire, énoncée plus bas, ne change pas.
+
+### PR fusionnées depuis `336afa2` (22/12)
+
+n°185 (lanceur HISTO-XM), n°184 (journée D1), n°188 (boucle du service simulé), n°186 (API de simulation), n°183
+(continuité), n°187 (expositions par sous-jacent), n°189 (compte de session), n°190 (écran des sessions), n°191
+(contrôles d'import), n°192 (service simulé), n°193 (coûts mesurés), n°194 (sessions `sim-s03` et `sim-s04`, correctif du
+contrôle d'intégrité), n°198 (décisions refusées), n°197 (vues et écrans de la simulation), n°196 (lanceur de B et C).
+
+### Décisions du propriétaire du 22/12, après 00:30
+
+- **Service simulé** : les conditions de son ADR sont acceptées. Le gardien n'y est pas demandé, avec le FakeBroker sur
+  DEV-SIM seulement. L'arrêt normal ferme les positions et attend 300 secondes au plus ; la fin et le rapport listent
+  toutes les limites touchées, même levées depuis. Rien ne change pour les comptes XM.
+- **À 15:54, accord de principe** : expositions comparées par instrument canonique ; simple avertissement entre comptes
+  de démo indépendants, sans affaiblir les protections de chaque compte ; risque consolidé affiché en démo, plafonds
+  maintenus ; migration de la preuve d'audit et migration des vues, en CI et sur DEV-SIM seulement ; montants simulés
+  affichés ; répétition le 23/12, essai le 24/12, lecture HISTO-XM le 23/12 ; sauvegarde D2 prioritaire.
+- **À 16:46 et 17:04** : tout changement d'un test existant est soumis au propriétaire, sur son diff exact.
+- **À 16:52** : aucune session n'affiche, ne lit ni ne copie les barres XM brutes ; contrôles, empreintes et agrégats
+  seulement.
+- **À 17:10** : l'import peut suivre la lecture le même jour, sous les conditions ci-dessus.
+- La garde commune entre processus reste un préalable à l'ouverture simultanée de plusieurs comptes XM de démo.
+- Un accord de principe ne remplace ni une confirmation du jour, ni une signature.
+
+### Anomalies ouvertes (22/12, 21:17)
+
+- Corrigés ce jour : décisions refusées non enregistrées (n°198) ; contrôle d'intégrité qui refusait toute intention
+  simulée sur DEV-SIM (n°194).
+- **Un calcul interrompu par Ctrl+C reste ouvert au registre** du laboratoire. Correctif prêt en local, à fusionner avant
+  tout backtest sur barres XM.
+- **Ordre d'ouverture en attente non annulé à l'arrêt** du service simulé. Il refuse donc toute intention qui n'est pas
+  au marché. Annulation prévue après l'essai.
+- Celles de la section suivante restent ouvertes, sauf la série D1 (livrée, n°184) et la reconnaissance d'un même
+  instrument sous plusieurs noms (n°187).
+
+## Mise à jour du 2026-12-22 à 02:34 UTC (`main` = `336afa2`)
 
 | Élément | État |
 | --- | --- |

@@ -23,13 +23,16 @@ borne de 480 minutes, arrêt du lanceur expiré, exclusion mutuelle des lectures
        {"role": "venv", "image": "python.exe", "executable": "{racine}\\.venv\\Scripts\\python.exe", "parent": "",
         "ligne": "\"{executable}\" \"{racine}\\.venv\\Scripts\\traderia.exe\" api serve"},
        {"role": "base", "image": "python.exe", "executable": "{hors-racine}", "parent": "venv",
-        "ligne": "\"{executable}\" \"{racine}\\.venv\\Scripts\\traderia.exe\" api serve"}
+        "ligne": "\"{executable}\"  \"{racine}\\.venv\\Scripts\\traderia.exe\" api serve"}
      ],
-     "forme_sha256": "b869d2c5e89c2e13b93ca6c04ec572d66ce2ec6bef9733d2a226831fe43870db"
+     "forme_sha256": "9bcb2d6f70109d5fab39c770848626068c0bef9200383e5af65142c093c1f7a3"
    }
    ```
 
-   forme_sha256 attendue : `b869d2c5e89c2e13b93ca6c04ec572d66ce2ec6bef9733d2a226831fe43870db`
+   forme_sha256 attendue : `9bcb2d6f70109d5fab39c770848626068c0bef9200383e5af65142c093c1f7a3`
+
+   Dans l'entrée `base`, **deux** espaces suivent `\"{executable}\"` ; dans l'entrée `venv`, un seul. Ces espaces sont
+   comparés un à un. Un constat écrit avec un seul espace dans l'entrée `base` est à refaire (`H_OBS_1_FORME`).
 
    Calcul à la main : une ligne par entrée de `forme`, dans l'ordre ; dans chaque ligne, les champs `role`, `image`,
    `executable`, `parent`, `ligne`, dans cet ordre, séparés par une tabulation ; les lignes jointes par un seul saut de
@@ -56,6 +59,10 @@ borne de 480 minutes, arrêt du lanceur expiré, exclusion mutuelle des lectures
    seul. La boucle, le lanceur, D12 et HISTO-XM s'excluent (§ Arrêts et refus).
 
 5. Aucune fenêtre PowerShell élevée ni d'un autre compte ouverte sur le poste (§ Lancement).
+
+6. Contrôle à l'écran par le propriétaire : le terminal affiche le compte de démo A, et sa liste de comptes ne contient
+   aucun compte hors démo. Sinon, ne rien lancer. **C'est la seule protection contre une erreur de compte avant le
+   rattachement** : le programme ne vérifie l'identité du compte qu'une fois rattaché.
 
 ## Lancement
 
@@ -176,4 +183,7 @@ pourquoi toute modification du lanceur change son empreinte et refuse le démarr
 ## Ce qui reste ouvert
 
 - H-OBS-1 n'est pas vérifiée (`xm-facts.md`) : sans constat, la boucle refuse de démarrer.
-- Extension aux comptes B et C : chantier 5, après la fusion de la boucle.
+- La boucle ne lit que le compte A. Pour B et C, seul existe le script d'une première lecture unique,
+  `ops/windows/account-observation-launch.ps1` ([`cli-administration.md`](cli-administration.md)). La boucle, D12,
+  HISTO-XM et le lanceur de A le tiennent pour une autre lecture, dès son attente de 60 secondes, s'il est lancé sous
+  la forme `powershell.exe -NoProfile -File` de sa notice. Deux terminaux en marche ensemble n'ont jamais été essayés.

@@ -97,7 +97,7 @@
       "properties": {
         "account_ref": {
           "maxLength": 40,
-          "pattern": "^xm-demo-[a-z0-9][a-z0-9-]*$",
+          "pattern": "^(xm-demo-[a-z0-9][a-z0-9-]*|sim-s(0[1-9]|[1-9][0-9]))$",
           "title": "Account Ref",
           "type": "string"
         },
@@ -208,12 +208,19 @@
           "$ref": "#/$defs/RefusalEngine"
         },
         "failed_rules": {
-          "items": {
-            "$ref": "#/$defs/FailedRuleView"
-          },
-          "minItems": 1,
-          "title": "Failed Rules",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/FailedRuleView"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Failed Rules"
         },
         "intent_id": {
           "format": "uuid",
@@ -313,6 +320,19 @@
     "blocks_availability": {
       "$ref": "#/$defs/Availability"
     },
+    "lost_intents": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Lost Intents"
+    },
     "meta": {
       "$ref": "#/$defs/ResponseMeta"
     },
@@ -325,6 +345,19 @@
     },
     "refusals_availability": {
       "$ref": "#/$defs/Availability"
+    },
+    "unrecorded_refusals": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Unrecorded Refusals"
     }
   },
   "required": [
@@ -333,6 +366,8 @@
     "blocks",
     "refusals_availability",
     "refusals",
+    "unrecorded_refusals",
+    "lost_intents",
     "audit_availability",
     "audit"
   ],

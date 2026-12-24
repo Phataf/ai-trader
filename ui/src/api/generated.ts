@@ -156,19 +156,18 @@ export type DurableBlockKind = "EVIDENCE_MISSING" | "LOSS_LOCK";
 export type LastSeq = number;
 export type PosedAt = string;
 export type Blocks = DurableBlockView[];
+export type LostIntents = number | null;
 export type DecidedAt = string;
 /**
  * This interface was referenced by `ApiIndex`'s JSON-Schema
  * via the `definition` "RefusalEngine".
  */
 export type RefusalEngine = "RISK" | "COMPLIANCE";
-/**
- * @minItems 1
- */
-export type FailedRules = [FailedRuleView, ...FailedRuleView[]];
+export type FailedRules = [FailedRuleView, ...FailedRuleView[]] | null;
 export type RuleId = string;
 export type IntentId = string;
 export type Refusals = RefusalView[];
+export type UnrecordedRefusals = number | null;
 export type HeadRecordedAt = string | null;
 export type Records = number | null;
 /**
@@ -181,6 +180,7 @@ export type Table = "audit_events" | "document_registry" | "loss_budget_journal"
 export type Chains = ChainView[];
 export type Level = string | null;
 export type RecordedAt = string | null;
+export type ServiceBeatAt = string | null;
 export type Since = string | null;
 export type Claimed = number;
 export type Dead = number;
@@ -386,16 +386,16 @@ export type Services = ServiceView[];
 export type StaleAfterSeconds1 = number;
 export type CreatedAt = string;
 export type ExpiresAt = string;
-export type Signed = boolean;
+export type Signed = boolean | null;
 export type DecidedAt1 = string;
-export type FailedRules1 = FailedRuleView[];
+export type FailedRules1 = FailedRuleView[] | null;
 export type NotBefore = string | null;
 export type Status1 = "ALLOWED" | "DELAYED" | "REJECTED";
 export type BrokerRetcode = number | null;
-export type BrokerTicketPresent = boolean;
+export type BrokerTicketPresent = boolean | "UNREAD";
 export type FillPrice = string | null;
 export type FilledVolumeLots = string | null;
-export type ReportedAt = string;
+export type ReportedAt = string | null;
 export type SlippagePoints = number | null;
 /**
  * This interface was referenced by `ApiIndex`'s JSON-Schema
@@ -419,24 +419,32 @@ export type Side = "BUY" | "SELL";
 export type StrategyId = string;
 export type Symbol = string;
 export type DecidedAt2 = string;
-export type FailedRules2 = FailedRuleView[];
+export type FailedRules2 = FailedRuleView[] | null;
 export type LedgerEquityBefore = string | null;
 export type MarginRequired = string | null;
 export type RiskAmount = string | null;
 export type Status2 = "APPROVED" | "REDUCED" | "REJECTED";
 export type VolumeLots = string | null;
 export type Chains1 = SimulationChainView[];
+export type LostSessions = LostSessionView[] | null;
+export type LastReadingAt = string | null;
+export type PositionsAtLeast = number | null;
+export type ReadingMismatch = boolean;
+export type SessionRef = string;
+export type Standing = "LOST" | "UNCONFIRMED";
+export type UnrecordedFills = number;
+export type UnsettledOpenings = number;
 export type ClosedAt = string | null;
-export type EntryPrice = string;
+export type EntryPrice = string | null;
 export type ExitPrice = string | null;
 export type NetProfit = string | null;
-export type OpenedAt = string;
+export type OpenedAt = string | null;
 export type RMultiple = string | null;
-export type Side1 = "BUY" | "SELL";
-export type Status3 = "OPEN" | "CLOSED";
-export type Symbol1 = string;
+export type Side1 = ("BUY" | "SELL") | null;
+export type Status3 = ("OPEN" | "CLOSED" | "LOST" | "UNCONFIRMED") | null;
+export type Symbol1 = string | null;
 export type TradeId = string;
-export type VolumeLots1 = string;
+export type VolumeLots1 = string | null;
 export type Positions = SimulatedPositionView[];
 export type IgnoredEntries = number;
 export type MaxFileBytes = number;
@@ -727,9 +735,11 @@ export interface IncidentsResponse {
   audit_availability: Availability;
   blocks: Blocks;
   blocks_availability: Availability;
+  lost_intents: LostIntents;
   meta: ResponseMeta;
   refusals: Refusals;
   refusals_availability: Availability;
+  unrecorded_refusals: UnrecordedRefusals;
 }
 /**
  * Événement d'audit : jamais sa charge ni ses empreintes de chaîne.
@@ -814,6 +824,7 @@ export interface KillSwitchView {
   availability: Availability;
   level: Level;
   recorded_at: RecordedAt;
+  service_beat_at: ServiceBeatAt;
   since: Since;
   source: Source;
 }
@@ -1137,7 +1148,9 @@ export interface ServiceView {
   version: Version3;
 }
 /**
- * Chaîne d'exécution simulée. Phase 1 : ``NOT_DEPLOYED``, listes vides, aucune base, aucun fichier.
+ * Chaîne d'exécution simulée, lue dans les vues de la simulation par ``serve-sim`` ; ailleurs ``NOT_DEPLOYED``,
+ * listes vides, aucune lecture. ``lost_sessions`` : ``None`` quand rien ne permet de le dire (section non lue ou
+ * journal des sessions non vérifié).
  *
  * This interface was referenced by `ApiIndex`'s JSON-Schema
  * via the `definition` "SimulationChainResponse".
@@ -1145,6 +1158,7 @@ export interface ServiceView {
 export interface SimulationChainResponse {
   availability: Availability;
   chains: Chains1;
+  lost_sessions: LostSessions;
   meta: ResponseMeta;
   positions: Positions;
 }
@@ -1162,7 +1176,8 @@ export interface SimulationChainView {
   risk: RiskStepView | null;
 }
 /**
- * Commande signée : « signée » et ses heures seulement ; ni signature, ni clé, ni identité, ni commentaire.
+ * Commande émise : ses heures seulement ; ni signature, ni clé, ni identité, ni commentaire. ``signed`` vaut
+ * ``None`` quand rien ne l'a lu (la vue des commandes ne lit pas la charge) : jamais supposé.
  *
  * This interface was referenced by `ApiIndex`'s JSON-Schema
  * via the `definition` "CommandStepView".
@@ -1185,7 +1200,9 @@ export interface ComplianceStepView {
   status: Status1;
 }
 /**
- * Exécution : si le courtier a rendu un ticket (booléen), jamais sa valeur.
+ * Exécution : l'issue écrite au journal des commandes. Du courtier, seulement si un ticket existe (booléen), jamais
+ * sa valeur. ``status`` à ``None`` : état inconnu, et son heure avec lui. ``UNREAD`` : rien n'a lu la présence d'un
+ * ticket.
  *
  * This interface was referenced by `ApiIndex`'s JSON-Schema
  * via the `definition` "ExecutionStepView".
@@ -1198,7 +1215,7 @@ export interface ExecutionStepView {
   provenance: ProvenanceView;
   reported_at: ReportedAt;
   slippage_points: SlippagePoints;
-  status: ExecutionStatus;
+  status: ExecutionStatus | null;
 }
 /**
  * This interface was referenced by `ApiIndex`'s JSON-Schema
@@ -1230,6 +1247,24 @@ export interface RiskStepView {
   volume_lots: VolumeLots;
 }
 /**
+ * Session simulée dont des positions sont perdues ou non confirmées. ``positions_at_least`` : minimum établi ; nul,
+ * aucun nombre n'est établi, ce qui n'est pas zéro.
+ *
+ * This interface was referenced by `ApiIndex`'s JSON-Schema
+ * via the `definition` "LostSessionView".
+ */
+export interface LostSessionView {
+  last_reading_at: LastReadingAt;
+  positions_at_least: PositionsAtLeast;
+  reading_mismatch: ReadingMismatch;
+  session_ref: SessionRef;
+  standing: Standing;
+  unrecorded_fills: UnrecordedFills;
+  unsettled_openings: UnsettledOpenings;
+}
+/**
+ * ``None`` : non lu. Une position dont une transaction est illisible reste montrée, état et résultat inconnus.
+ *
  * This interface was referenced by `ApiIndex`'s JSON-Schema
  * via the `definition` "SimulatedPositionView".
  */

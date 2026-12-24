@@ -40,6 +40,7 @@ from traderia.api.serve import (
     check_secret_strength,
     plan_serve,
 )
+from traderia.api.simulation_chain import PgSimulationReads
 from traderia.api.simulation_serve import (
     DEFAULT_SIMULATION_API_PATH,
     load_simulation_api_settings,
@@ -168,6 +169,7 @@ def serve(  # noqa: PLR0917 - options de la ligne de commande
             freshness=Freshness(snapshot_stale_after_seconds=snapshot_stale),
             simulations=SimulationsReader(sessions) if sessions is not None else None,
             observation=observation_reader(observed),
+            heartbeat=heartbeat,
         ),
         allowed_hosts=plan.allowed_hosts,
         ops=OpsHealth(repo, clock, heartbeat),
@@ -203,7 +205,13 @@ def serve_sim(
     repo = PgReadRepository(engine)
     clock = CheckedClock(SystemClock())
     app = create_app(
-        Assembler(repo, clock, lambda: DeclaredAccounts(Availability.NOT_DEPLOYED)),
+        Assembler(
+            repo,
+            clock,
+            lambda: DeclaredAccounts(Availability.NOT_DEPLOYED),
+            simulation_reads=PgSimulationReads(engine),
+            heartbeat=heartbeat,
+        ),
         allowed_hosts=plan.allowed_hosts,
         ops=OpsHealth(repo, clock, heartbeat),
     )

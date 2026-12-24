@@ -37,6 +37,14 @@ ALLOWED: dict[str, str] = {
         "paramètres tirés du rapport HISTO-XM : seul un rapport XM_DEMO donne des caractéristiques XM, provenance "
         "elle-même ; rapports fictifs, objets en mémoire, jamais présentés comme une mesure"
     ),
+    "unit/test_lab_declared_costs_xm.py": (
+        "voie exploratoire à coûts déclarés, réservée aux barres XM_DEMO : provenance elle-même ; barres fictives, "
+        "objets en mémoire ou dossier temporaire, jamais présentés comme une mesure"
+    ),
+    "unit/test_lab_exploratory_file_xm.py": (
+        "rapport exploratoire en fichier, format réservé aux barres XM_DEMO à coûts déclarés : provenance elle-même ; "
+        "barres et trades fabriqués, dossier temporaire, jamais présentés comme une mesure"
+    ),
     "unit/test_mt5_adapter.py": "l'adaptateur déclare XM_DEMO pour le seul paquet officiel",
     "demo/test_mt5_readonly.py": "terminal de démo réel (jamais en CI)",
     "unit/test_provenance_receipt.py": "reçu de provenance XM : un reçu fabriqué ou une étiquette ne prouvent rien",

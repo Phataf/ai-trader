@@ -3,22 +3,46 @@
 La commande lit le dossier du manifeste et le fichier de licence, rien d'autre : ni terminal, ni coffre-fort, ni base.
 Elle n'écrit que dans le catalogue donné, hors de tout dépôt. La licence vient d'un fichier que le propriétaire écrit ;
 la commande n'en compose aucun champ. ``--dry-run`` fait le même import dans un dossier temporaire qu'elle crée puis
-retire : tous les refus sont joués et le catalogue n'est pas écrit."""
+retire : tous les refus sont joués et le catalogue n'est pas écrit. Un refus ne recopie rien de ce que la commande a lu
+(barres, manifeste, licence) : il nomme un fichier, une ligne ou un champ, et le motif."""
 
 from __future__ import annotations
 
+import csv
 import tempfile
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
 import typer
 import yaml
 from pydantic import ValidationError
 
-from traderia.core.contracts.lab import DatasetLicence
+from traderia.core.contracts.lab import DatasetDescriptor, DatasetLicence
 from traderia.core.ports import CheckedClock, SystemClock
-from traderia.lab.data import DatasetCatalog, LabDataError, TimeBasis
+from traderia.lab.data import CsvFormatError, DatasetCatalog, LabDataError, TimeBasis
 from traderia.lab.data.external import import_histo_xm
+
+_FIELDS: Final = frozenset({*DatasetLicence.model_fields, *DatasetDescriptor.model_fields})
+
+
+def _reason(error: Exception) -> str:
+    """Motif d'un refus, sans aucune valeur lue dans les fichiers."""
+    if isinstance(error, ValidationError):  # ni valeur reçue, ni nom de champ inconnu : ils viennent du fichier
+        found = []
+        for item in error.errors(include_url=False, include_context=False, include_input=False):
+            names = [str(part) for part in item["loc"] if part in _FIELDS]
+            where = ".".join(names) or ("champ inconnu" if item["loc"] else "ensemble")
+            found.append(f"{where} ({item['type']})")
+        return f"{error.title} refusé : {', '.join(found)}"
+    if isinstance(error, yaml.YAMLError):
+        mark = getattr(error, "problem_mark", None)
+        where = f", ligne {mark.line + 1}, colonne {mark.column + 1}" if mark else ""
+        return f"fichier de licence illisible (YAML){where}"
+    if isinstance(error, UnicodeError):
+        return "fichier illisible : UTF-8 attendu"
+    if isinstance(error, LabDataError | CsvFormatError | csv.Error | OSError):
+        return str(error)  # nos messages, sans valeur lue ; ceux du système ne citent que des chemins
+    return f"valeur illisible ({type(error).__name__})"
 
 
 def _check_destination(catalog: Path, reading: Path) -> None:
@@ -73,8 +97,8 @@ def import_histo_xm_command(
                 licence=licence,
                 clock=CheckedClock(SystemClock()),
             )
-    except (LabDataError, ValidationError, yaml.YAMLError, UnicodeError, OSError) as error:
-        typer.echo(f"Refus : {error}", err=True)
+    except (LabDataError, ValueError, csv.Error, yaml.YAMLError, OSError) as error:
+        typer.echo(f"Refus : {_reason(error)}", err=True)
         if dry_run:
             typer.echo("Essai : rien n'a été importé.", err=True)
         raise typer.Exit(1) from error

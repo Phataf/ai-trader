@@ -153,14 +153,17 @@ def role_settings(engine: Engine) -> set[str]:
 
 
 def test_effective_rights_are_exactly_the_ten_objects(db: PgTestDatabase) -> None:
+    """Base de simulation : les dix objets, plus les sept vues de la simulation (0019), absentes ailleurs."""
+    assert len(r.UI_SIMULATION_VIEW_COLUMNS) == 7
+    views = {**r.UI_VIEW_COLUMNS, **r.UI_SIMULATION_VIEW_COLUMNS}
     assert effective_rights(db.engine) == {
         "columns": {
             f"tia.{relation}.{column}:SELECT"
-            for grants in (r.UI_COLUMN_GRANTS, r.UI_VIEW_COLUMNS)
+            for grants in (r.UI_COLUMN_GRANTS, views)
             for relation, columns in grants.items()
             for column in columns
         },
-        "tables": {f"tia.{view}:SELECT" for view in r.UI_VIEW_COLUMNS},
+        "tables": {f"tia.{view}:SELECT" for view in views},
         "sequences": set(),
         "functions": set(),
         "named_function_grants": set(),

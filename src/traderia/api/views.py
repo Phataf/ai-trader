@@ -8,11 +8,12 @@ l'horloge injectée, jamais sur ``now()`` de la base.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Final
+from uuid import UUID
 
 from traderia.api import read as r
 from traderia.api.account_units import account_units_response
@@ -22,6 +23,8 @@ from traderia.api.freshness import DEFAULT_SNAPSHOT_STALE_SECONDS
 from traderia.api.governance import mandates_response, risk_response
 from traderia.api.mvp_screens import exploratory_results_response, incidents_response, simulation_chain_response
 from traderia.api.observation_report import ObservationReader, observation_response
+from traderia.api.ops.health import HeartbeatSettings, derive_health
+from traderia.api.reading import Read, attempt
 from traderia.api.schemas import (
     AccountSnapshotView,
     AccountsResponse,
@@ -52,15 +55,29 @@ from traderia.api.schemas import (
     SimulationsResponse,
     Source,
 )
-from traderia.api.service_sessions import service_sessions_response, unread_sessions
+from traderia.api.service_sessions import (
+    service_sessions_response,
+    unread_sessions,
+    verified_audit_events,
+    verified_sessions,
+)
+from traderia.api.simulation_chain import (
+    Reading,
+    SessionContext,
+    SimulationReads,
+    SimulationRows,
+    audited_losses,
+    audited_refusals,
+    chain_response,
+    with_consumption,
+)
+from traderia.api.simulation_chain import incidents_response as simulation_incidents_response
 from traderia.api.simulations import NO_DIRECTORY, SimulationsReader
-from traderia.core.contracts.enums import DataOrigin
+from traderia.api.stop_reading import control_beat
+from traderia.core.contracts.enums import DataOrigin, KillSwitchLevel
 from traderia.core.ports import Clock
 from traderia.core.provenance import EnvironmentKind
-from traderia.observability.logging import get_logger
 from traderia.storage.db.roles import ALL_SERVICE_ROLES, QUEUES, UI_SNAPSHOT_VIEW
-
-log = get_logger("traderia.api")
 
 # Services attendus : tous les comptes de service sauf l'interface elle-même.
 # Tous les comptes de service, passerelle de modèles (0008) comprise : un service absent se lit « non déployé ».
@@ -76,26 +93,6 @@ _SNAPSHOT_SOURCE: Final = f"tia.{UI_SNAPSHOT_VIEW}"
 class Freshness:
     service_stale_after_seconds: int = 120
     snapshot_stale_after_seconds: int = DEFAULT_SNAPSHOT_STALE_SECONDS  # H-UI-SNAPSHOT-STALE, réglable
-
-
-@dataclass(frozen=True, slots=True)
-class Read[T]:
-    """Résultat d'une lecture : la valeur, ou l'état qui la remplace."""
-
-    value: T | None
-    availability: Availability
-
-
-def attempt[T](section: str, work: Callable[[], T]) -> Read[T]:
-    """Exécute une lecture ; journalise un échec par sa classe et son code SQLSTATE seulement."""
-    try:
-        return Read(work(), Availability.AVAILABLE)
-    except r.NotDeployedError as exc:
-        log.info("api_read_not_deployed", section=section, sqlstate=exc.sqlstate)
-        return Read(None, Availability.NOT_DEPLOYED)
-    except r.ReadError as exc:
-        log.warning("api_read_unavailable", section=section, error=exc.kind, sqlstate=exc.sqlstate)
-        return Read(None, Availability.UNAVAILABLE)
 
 
 def _age(now: datetime, at: datetime) -> int:
@@ -126,7 +123,11 @@ class Assembler:
         simulations: SimulationsReader | None = None,
         *,
         observation: ObservationReader | None = None,
+        simulation_reads: SimulationReads | None = None,  # ``serve-sim`` seulement : vues de la migration 0019
+        heartbeat: HeartbeatSettings | None = None,  # seuils de l'arrêt d'urgence confirmé ; défaut : valeurs livrées
     ) -> None:
+        self._simulation_reads = simulation_reads
+        self._heartbeat = heartbeat or HeartbeatSettings()
         self._repo = repository
         self._clock = clock
         self._declared = declared
@@ -220,12 +221,14 @@ class Assembler:
             meta=meta,
             chains=chain_views,
             chains_availability=chains_availability,
-            kill_switch=self._kill_switch(),
+            kill_switch=self._kill_switch(now),
             queues=self._queues(now),
         )
 
-    def _kill_switch(self) -> KillSwitchView:
+    def _kill_switch(self, now: datetime) -> KillSwitchView:
+        """Règle de ``stop_reading``. Le battement se lit avant la ligne : il ne confirme jamais plus qu'elle."""
         source = Source(name="tia.kill_switch_states")
+        services = attempt("services", self._repo.services)
         result = attempt("kill_switch", self._repo.kill_switch)
         if result.availability is not Availability.AVAILABLE:
             return KillSwitchView(availability=result.availability, source=source)
@@ -235,11 +238,19 @@ class Assembler:
         level = (
             row.level if row.level.isupper() and row.level.replace("_", "").isalpha() and len(row.level) <= 40 else None
         )
+        if level is None:
+            return KillSwitchView(
+                availability=Availability.UNKNOWN, since=row.since, recorded_at=row.recorded_at, source=source
+            )
+        beat = control_beat(derive_health(services.value, now, self._heartbeat))
+        if level == KillSwitchLevel.NONE and not beat.healthy:
+            return KillSwitchView(availability=Availability.UNKNOWN, service_beat_at=beat.last_beat, source=source)
         return KillSwitchView(
-            availability=Availability.AVAILABLE if level else Availability.UNKNOWN,
+            availability=Availability.AVAILABLE if beat.healthy else Availability.STALE,
             level=level,
             since=row.since,
             recorded_at=row.recorded_at,
+            service_beat_at=beat.last_beat,
             source=source,
         )
 
@@ -281,7 +292,15 @@ class Assembler:
     def risk(self) -> RiskResponse:
         meta, _ = self._environment()
         chains = attempt("chains", self._repo.chains)
-        return risk_response(meta, chains.value or (), chains.availability, self._kill_switch(), meta.generated_at)
+        stop = self._kill_switch(meta.generated_at)
+        response = risk_response(meta, chains.value or (), chains.availability, stop, meta.generated_at)
+        if self._simulation_reads is None:
+            return response
+        control_ok = self._control_ok(meta)
+        rows = self._simulation_rows(meta)
+        context = None if rows.value is None else self._session_context(control_ok, chains.value)
+        today = meta.generated_at.astimezone(UTC).date()
+        return with_consumption(response, rows.value, rows.availability, today, context)
 
     # --- séances simulées ---------------------------------------------------------------------------------------
 
@@ -319,11 +338,53 @@ class Assembler:
         meta, _ = self._environment()
         return observation_response(meta, self._observation)
 
-    # --- écrans du MVP, phase 1 : aucun lecteur branché (NOT_DEPLOYED) ----------------------------------------
+    # --- chaîne simulée : lue sur une base SIMULATION par ``serve-sim`` -----------------------------------------
+
+    def _simulation_rows(self, meta: ResponseMeta) -> Read[SimulationRows]:
+        reader = self._simulation_reads
+        if reader is None:
+            return Read(None, Availability.NOT_DEPLOYED)
+        if meta.environment is None and meta.database is Availability.UNAVAILABLE:
+            return Read(None, Availability.UNAVAILABLE)  # base coupée : injoignable, pas « non déployée »
+        if meta.environment is not EnvironmentKind.SIMULATION:
+            return Read(None, Availability.NOT_DEPLOYED)
+        return attempt("simulation_views", reader.simulation_rows)
+
+    def _control_ok(self, meta: ResponseMeta) -> bool:
+        """Le service de contrôle bat-il en ordre ? Lu avant les lignes : il ne confirme jamais plus qu'elles."""
+        if meta.environment is not EnvironmentKind.SIMULATION:
+            return False
+        services = attempt("services", self._repo.services)
+        if services.value is None:
+            return False
+        return control_beat(derive_health(services.value, meta.generated_at, self._heartbeat)).healthy
+
+    def _session_context(self, control_ok: bool, streams: Sequence[r.ChainStream] | None) -> SessionContext:
+        snapshots = attempt("account_snapshots", self._repo.latest_snapshots)
+        return SessionContext(
+            sessions=None if streams is None else verified_sessions(streams),
+            control_ok=control_ok,
+            readings={row.account_ref: Reading(row.captured_at, row.open_positions) for row in snapshots.value or ()},
+        )
+
+    def _audited_outcomes(self) -> tuple[frozenset[UUID] | None, frozenset[UUID] | None]:
+        """Refus et pertes du journal ; ``None`` : journal illisible ou non démontré, les nombres sont inconnus."""
+        chains = attempt("audit", self._repo.chains)
+        events = None if chains.value is None else verified_audit_events(chains.value)
+        return (None, None) if events is None else (audited_refusals(events), audited_losses(events))
 
     def simulation_chain(self) -> SimulationChainResponse:
         meta, _ = self._environment()
-        return simulation_chain_response(meta)
+        if self._simulation_reads is None:
+            return simulation_chain_response(meta)
+        control_ok = self._control_ok(meta)
+        rows = self._simulation_rows(meta)
+        context = None
+        if rows.value is not None:
+            context = self._session_context(control_ok, attempt("audit", self._repo.chains).value)
+        return chain_response(meta, rows.value, rows.availability, context)
+
+    # --- écrans du MVP, phase 1 : aucun lecteur branché (NOT_DEPLOYED) ----------------------------------------
 
     def exploratory_results(self) -> ExploratoryResultsResponse:
         meta, _ = self._environment()
@@ -331,7 +392,10 @@ class Assembler:
 
     def incidents(self) -> IncidentsResponse:
         meta, _ = self._environment()
-        return incidents_response(meta)
+        if self._simulation_reads is None:
+            return incidents_response(meta)
+        rows = self._simulation_rows(meta)
+        return simulation_incidents_response(meta, rows.value, rows.availability, *self._audited_outcomes())
 
     def service_sessions(self) -> ServiceSessionsResponse:
         """Lues sur une base ``SIMULATION`` seulement : ailleurs, le journal n'est pas même ouvert."""
