@@ -321,6 +321,17 @@ ENVIRONMENT_EXEMPT: Final[Mapping[str, str]] = {
         "propre à la table, déclencheur ``command_transitions_environment`` : une base OPERATIONAL n'accepte que "
         "XM_DEMO, une base SIMULATION que SIMULATED, XM_REAL refusé par contrainte"
     ),
+    "stop_move_releases": (
+        "levées d'un déplacement de stop (ADR 0048, amendement 1) : la garde de la 0003 lit ``payload``, colonne que "
+        "la table n'a pas ; garde propre à la table, déclencheur ``stop_move_releases_environment`` : une base "
+        "OPERATIONAL n'accepte que XM_DEMO, une base SIMULATION que SIMULATED, XM_REAL refusé par contrainte"
+    ),
+    "position_tickets": (
+        "tickets successifs d'une position (ADR 0048, amendement 2) : la garde de la 0003 lit ``payload``, colonne que "
+        "la table n'a pas ; garde propre à la table, déclencheur ``position_tickets_environment`` : une base "
+        "OPERATIONAL n'accepte que XM_DEMO, une base SIMULATION que SIMULATED ; absente, l'étiquette est écrite par la "
+        "base ; XM_REAL refusé par contrainte"
+    ),
 }
 
 MODEL_LEASE_STALE_SECONDS: Final = 30  # un bail sans battement depuis 30 s peut être repris

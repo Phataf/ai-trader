@@ -1,8 +1,7 @@
 """Levée d'un déplacement de stop sans issue dont la position a disparu (ADR 0048, amendement 1), et tickets successifs
 d'une même position (amendement 2, partie A).
 
-**En attente** : Alembic ne lit que ``versions/``. Le numéro et ``down_revision`` se donnent à l'arrivée ; le fichier
-passe alors dans ``versions/``. Pour la CI et DEV-SIM seulement, jamais pour la base du propriétaire.
+**Bases jetables de la CI seulement.** L'appliquer à une base persistante demande un accord distinct du propriétaire.
 
 - ``tia.stop_move_releases`` : une levée par commande, en ajout seul, avec ses deux lectures. Ni numéro de compte, ni
   serveur.
@@ -18,16 +17,15 @@ La commande reste ``UNKNOWN`` au journal. Une sortie ne lit rien de tout cela.
 
 - ``tia.position_tickets`` : les tickets qu'une position a portés, quand ils diffèrent de son identifiant. L'émetteur
   des sorties l'écrit dans la transaction de la commande signée, et y retrouve les fermetures signées sous un ancien
-  ticket. Vide tant que le courtier ne change aucun ticket. En ajout seul ; la base écrit elle-même la provenance.
+  ticket. Vide tant que le courtier ne change aucun ticket. En ajout seul. L'émetteur ne donne aucune provenance : la
+  base écrit la sienne, et refuse une étiquette donnée qui n'est pas la sienne.
 
 Descente refusée si une ligne existe dans l'une des deux tables ; sinon elle remet le corps précédent, à l'identique.
+Si une autre migration réécrit ``tia.move_command`` avant l'arrivée de celle-ci, ``FORMER`` et ``down_revision``
+changent ensemble.
 
-**À faire à l'arrivée** :
-
-- le numéro ; ``FORMER``, si une autre migration a réécrit ``tia.move_command`` entre-temps ;
-- ``stop_move_releases`` et ``position_tickets`` dans ``roles.ENVIRONMENT_EXEMPT``, car chacune a sa propre garde, avec
-  les trois essais existants qui figent cette liste ;
-- les essais de montée (à vide, puis avec un déplacement déjà ``UNKNOWN``), de descente à vide et de descente refusée.
+Revision ID: 0021
+Revises: 0020
 """
 
 from __future__ import annotations
@@ -39,12 +37,12 @@ from alembic import op
 
 from traderia.storage.db import roles as r
 
-revision = "stop_move_releases"
-down_revision = "a_donner_a_l_arrivee"
+revision = "0021"
+down_revision = "0020"
 branch_labels = None
 depends_on = None
 
-FORMER = "0018_command_journal.py"  # dernière migration qui écrit ``tia.move_command`` ; à relire à l'arrivée
+FORMER = "0020_entry_outcomes.py"  # dernière migration qui écrit ``tia.move_command``
 SEARCH_PATH = r.COMMAND_JOURNAL_FUNCTION_SEARCH_PATH
 CALLERS = ("tia_exec",)
 TABLE_PRIVILEGES = ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
@@ -94,15 +92,18 @@ ENVIRONMENT_GUARD = f"""CREATE FUNCTION tia.{GUARD_NAME}() RETURNS trigger LANGU
     END $$"""
 
 POSITION_TICKETS_GUARD_NAME = "position_tickets_environment"
-# La provenance vient de la base, jamais de l'appelant ; une base sans type refuse.
+# L'émetteur n'a pas le droit d'écrire la provenance : absente, la base écrit la sienne, et aucune sortie n'attend pour
+# elle. Donnée, elle doit être celle de la base : un écart est refusé, jamais corrigé. Une base sans type refuse tout.
 POSITION_TICKETS_GUARD = f"""CREATE FUNCTION tia.{POSITION_TICKETS_GUARD_NAME}() RETURNS trigger LANGUAGE plpgsql
     SET search_path = {SEARCH_PATH} AS $$
+    DECLARE
+        given text := NEW.data_origin;
     BEGIN
         NEW.data_origin := CASE tia.environment_kind()
             WHEN 'SIMULATION' THEN 'SIMULATED' WHEN 'OPERATIONAL' THEN 'XM_DEMO' END;
-        IF NEW.data_origin IS NULL THEN
-            RAISE EXCEPTION 'provenance inconnue dans tia.position_tickets (base sans type)'
-                USING ERRCODE = 'check_violation';
+        IF NEW.data_origin IS NULL OR given <> NEW.data_origin THEN
+            RAISE EXCEPTION 'provenance % refusée dans tia.position_tickets (base %)', coalesce(given, 'absente'),
+                coalesce(tia.environment_kind(), 'sans type') USING ERRCODE = 'check_violation';
         END IF;
         RETURN NEW;
     END $$"""
