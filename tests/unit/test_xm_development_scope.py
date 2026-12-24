@@ -192,12 +192,14 @@ def test_a_missing_fact_refuses_the_start(place: str) -> None:
 
 
 def _connections(annotation: ast.AST) -> int:
-    """Connexions qu'une annotation peut tenir. Une collection en tient plusieurs ; une fonction qui en prend une n'en
-    tient aucune."""
-    if isinstance(annotation, ast.Name):
-        return int(annotation.id in {"Engine", "Connection"})
+    """Connexions qu'une annotation peut tenir, nom court ou entier. Une collection en tient plusieurs. Une fonction
+    qui en prend une n'en tient aucune ; une fonction qui en rend une la donne."""
+    if isinstance(annotation, ast.Name | ast.Attribute):
+        return int(ast.unparse(annotation).rpartition(".")[2] in {"Engine", "Connection"})
     if isinstance(annotation, ast.Subscript):
-        return 0 if ast.unparse(annotation.value) == "Callable" else 2 * _connections(annotation.slice)
+        if ast.unparse(annotation.value).rpartition(".")[2] != "Callable":
+            return 2 * _connections(annotation.slice)
+        return _connections(annotation.slice.elts[-1]) if isinstance(annotation.slice, ast.Tuple) else 0
     return sum(_connections(part) for part in ast.iter_child_nodes(annotation))
 
 
@@ -234,6 +236,8 @@ def test_no_function_of_the_service_receives_both_connections() -> None:
         ("def f(both: tuple[Engine, Engine]): ...\n", ["f"]),
         ("def f(both: dict[str, Engine]): ...\n", ["f"]),
         ("async def f(a: Engine | None, b: Engine): ...\n", ["f"]),
+        ("def f(a: sqlalchemy.Engine, b: sqlalchemy.engine.Connection): ...\n", ["f"]),
+        ("def f(a: Engine, opens: Callable[[], Engine]): ...\n", ["f"]),
         ("class Held:\n    a: Engine\n    b: Engine\n", ["Held"]),
         ("def f(a: Engine, b: str): ...\n", []),
         ("def f(a: Engine, read: Callable[[Engine], str]): ...\n", []),
