@@ -575,6 +575,11 @@ La fermeture est inscrite au premier passage de la boucle à partir de l'instant
 6. Une fermeture inscrite reste due après le retour de l'heure. Aucune position d'un autre programme n'est fermée.
 7. **En CI sur PostgreSQL** : écriture, relecture après redémarrage et droits.
 
+##### Précision du 2026-12-24, approuvée par le propriétaire
+
+Le doute commence dès que l'une des deux horloges du poste, celle de l'heure ou celle qui ne recule jamais, a compté 15
+minutes depuis la dernière mesure retenue. La seconde ne peut que raccourcir l'attente, jamais l'allonger.
+
 ## Critères de réalisation, preuves attendues
 
 1. **Contrats.** Tests de contrat de `ScheduledRelease`, `ScheduledReleaseList` et `CalendarVerification`. Montée de
