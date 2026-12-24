@@ -1,18 +1,28 @@
-"""Le numéro d'ordre du courtier, écrit avec l'issue de chaque entrée (ADR 0048, amendement 2, partie A).
+"""L'issue d'une entrée et le numéro d'ordre du courtier, écrits ensemble (ADR 0048, amendement 2, partie A).
 
 L'identifiant d'une position est le numéro de l'ordre qui l'a ouverte. Sans ce numéro, le programme ne sait pas dire de
-quelle entrée signée elle vient. Le journal des commandes ne le garde pas : un compte rendu (``ExecutionReport``)
-l'écrit à côté, juste après l'issue.
+quelle entrée signée elle vient. Un compte rendu (``ExecutionReport``) le porte, écrit dans la **même transaction** que
+l'issue : les deux, ou aucun.
 
-- **Seulement pour une entrée** : une sortie n'attend jamais cette écriture.
-- **Jamais une condition** : un échec se journalise et ne change ni l'issue ni la suite. Le numéro manque alors, et la
-  position se reconnaît par son ordre d'ouverture, ou reste inconnue : le bon côté.
+- **Seulement pour une entrée** : une sortie ne passe jamais par ici.
+- **Une exécution annoncée sans numéro n'est pas une issue connue** : elle devient ``UNKNOWN``, et la réconciliation
+  cherche le numéro.
+- **Un compte rendu mal formé ne retient pas l'issue pour toujours**, avec un journal critique. À l'envoi, l'issue
+  devient ``UNKNOWN`` et la réconciliation refait le compte rendu ; s'il est encore mal formé, l'issue s'écrit seule.
+- **Une entrée a un seul numéro, et un numéro une seule entrée** : ce qui contredit la base ne s'écrit pas, l'issue
+  s'écrit seule, avec un journal critique. La position reste alors inconnue : le bon côté.
+- Le compte rendu se construit **une seule fois**, avant l'écriture : un nouvel essai porte le même identifiant.
+
+``traced`` dit ce qu'une relecture du courtier prouve d'une entrée. Elle est plus stricte que ``reconcile``, dont les
+réponses ne changent pas.
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal
-from typing import Protocol
+from typing import Final, Protocol
+from uuid import UUID
 
 from traderia.core.contracts import ExecutionReport, OrderCommand
 from traderia.core.contracts.enums import CommandStatus, DataOrigin
@@ -20,26 +30,72 @@ from traderia.core.ids import uuid7
 from traderia.core.ports import BrokerTradeResult, Clock
 from traderia.observability.logging import get_logger
 
-from .reconcile import Candidate, ReconcileResult
+from .dispatch import Command, EntryOutcome, settled_status
+from .reconcile import SETTLING_STATUSES, Candidate, ReconcileResult, ReconcileStatus
 
 _log = get_logger(__name__)
 
+_NEEDS_A_NUMBER: Final = frozenset({CommandStatus.SENT, CommandStatus.FILLED, CommandStatus.PARTIALLY_FILLED})
+_NO_NUMBER: Final = "sans numéro d'ordre"
+_MALFORMED: Final = "compte rendu mal formé"
+ORDER_NOT_READ: Final = "HISTORY_ORDER_MISSING"
+DEAL_WITHOUT_POSITION: Final = "DEAL_POSITION_MISSING"
+DEAL_OF_ANOTHER_POSITION: Final = "DEAL_POSITION_MISMATCH"
 
-class ReportStore(Protocol):
-    def put(self, model: ExecutionReport) -> object: ...
+
+class EntryJournal(Protocol):
+    """Journal qui écrit l'issue d'une entrée et son compte rendu dans une même transaction."""
+
+    def move_entry(
+        self, command_id: UUID, before: CommandStatus, after: CommandStatus, reason: str, report: ExecutionReport
+    ) -> bool:
+        """Comme ``CommandJournal.move``. ``False`` : l'issue est écrite sans le compte rendu, car ce numéro est à une
+        autre entrée du compte, ou celle-ci en a déjà un autre."""
+        ...
+
+
+def traced(result: ReconcileResult) -> ReconcileResult:
+    """La même relecture, jugée pour une entrée. Une preuve entière revient telle quelle ; juger deux fois ne change
+    rien.
+
+    - Une transaction de son ordre qui appartient à une autre position est une contradiction : décision humaine.
+    - Tant que l'ordre manque à l'historique, son stop n'a pas été comparé ; tant qu'une transaction ne nomme aucune
+      position, le lien n'est pas prouvé : rien n'est réglé, on relit plus tard."""
+    if result.status not in SETTLING_STATUSES:
+        return result
+    deals = [(candidate.order_ticket, deal.position_ticket) for candidate in result.matched for deal in candidate.deals]
+    if any(position is not None and position != order for order, position in deals):
+        return replace(result, status=ReconcileStatus.AMBIGUOUS, reasons=(DEAL_OF_ANOTHER_POSITION,), final=False)
+    missing = [ORDER_NOT_READ] if any(candidate.order is None for candidate in result.matched) else []
+    missing += [DEAL_WITHOUT_POSITION] if any(position is None for _, position in deals) else []
+    if missing:
+        return replace(result, status=ReconcileStatus.INCOMPLETE, reasons=tuple(missing), final=False)
+    return result
+
+
+def traced_for(command: Command, result: ReconcileResult) -> ReconcileResult:
+    """``traced`` pour une entrée ; le résultat tel quel pour une sortie."""
+    return traced(result) if isinstance(command, OrderCommand) else result
 
 
 class OutcomeReports:
-    def __init__(self, store: ReportStore, *, clock: Clock, data_origin: DataOrigin) -> None:
-        self._store = store
+    """Port ``dispatch.EntryOutcomes``. ``journal`` : la passerelle du compte (``gateway.AccountGateway``)."""
+
+    def __init__(self, journal: EntryJournal, *, clock: Clock, data_origin: DataOrigin) -> None:
+        self._journal = journal
         self._clock = clock
         self._origin = data_origin
 
-    def sent(self, command: OrderCommand, status: CommandStatus, result: BrokerTradeResult) -> None:
-        """Après la réponse du courtier. Sans numéro d'ordre, il n'y a rien à retenir."""
-        if result.order_ticket is None:
-            return
-        self._put(
+    def sent(
+        self, command: OrderCommand, status: CommandStatus, reason: str, result: BrokerTradeResult
+    ) -> EntryOutcome:
+        """Ce qu'il faut écrire après la réponse du courtier."""
+        if not result.order_ticket:
+            if status not in _NEEDS_A_NUMBER:
+                return EntryOutcome(status=status, reason=reason)
+            _log.critical("outcome_report.number_missing", command_id=str(command.command_id), status=status.value)
+            return EntryOutcome(status=CommandStatus.UNKNOWN, reason=f"{reason} ; {_NO_NUMBER}")
+        report = self._report(
             command,
             status,
             order_ticket=result.order_ticket,
@@ -49,23 +105,45 @@ class OutcomeReports:
             filled_volume_lots=result.volume,
             latency_ms=result.latency_ms,
         )
+        if report is None and status in _NEEDS_A_NUMBER:  # une issue réglée ne se relit plus : son numéro serait perdu
+            return EntryOutcome(status=CommandStatus.UNKNOWN, reason=f"{reason} ; {_MALFORMED}")
+        return EntryOutcome(status=status, reason=reason, report=report)
 
-    def found(self, command: OrderCommand, status: CommandStatus, result: ReconcileResult) -> None:
-        """Après une réconciliation : le numéro de l'ordre que la relecture attribue à cette commande, s'il est seul."""
-        if len({candidate.order_ticket for candidate in result.matched}) != 1:
-            return
-        found = result.matched[0]
-        self._put(
+    def found(self, command: OrderCommand, seen: ReconcileStatus | ReconcileResult) -> EntryOutcome:
+        """Ce qu'il faut écrire après une réconciliation ; ``UNKNOWN`` : rien. Un statut seul ne nomme aucun ordre : il
+        ne prouve donc aucune exécution."""
+        judged = traced(seen) if isinstance(seen, ReconcileResult) else seen
+        status = settled_status(judged)
+        name = judged.status if isinstance(judged, ReconcileResult) else judged
+        reason = f"réconciliation : {name.value}"
+        match = _only_match(judged)
+        if match is None:
+            return EntryOutcome(status=CommandStatus.UNKNOWN if status in _NEEDS_A_NUMBER else status, reason=reason)
+        if status is CommandStatus.UNKNOWN:
+            return EntryOutcome(status=status, reason=reason)
+        report = self._report(
             command,
             status,
-            order_ticket=found.order_ticket,
-            fill_price=_mean_price(found),
-            filled_volume_lots=result.filled_volume,
+            order_ticket=match.order_ticket,
+            fill_price=_mean_price(match),
+            filled_volume_lots=match.filled_volume,
         )
+        return EntryOutcome(status=status, reason=reason, report=report)
 
-    def _put(self, command: OrderCommand, status: CommandStatus, **known: object) -> None:
+    def write(
+        self, command: OrderCommand, before: CommandStatus, outcome: EntryOutcome, report: ExecutionReport
+    ) -> None:
+        """Écrit l'issue et le numéro ensemble. Une écriture en échec remonte : la passerelle retient déjà ce qu'il
+        faut."""
+        if not self._journal.move_entry(command.command_id, before, outcome.status, outcome.reason, report):
+            _log.critical(
+                "outcome_report.number_refused", command_id=str(command.command_id), order_ticket=report.order_ticket
+            )
+
+    def _report(self, command: OrderCommand, status: CommandStatus, **known: object) -> ExecutionReport | None:
+        """``None`` : compte rendu impossible à former, déjà signalé."""
         try:
-            report = ExecutionReport.model_validate(
+            return ExecutionReport.model_validate(
                 {
                     "report_id": uuid7(),
                     "command_id": command.command_id,
@@ -77,18 +155,32 @@ class OutcomeReports:
                     **{name: value for name, value in known.items() if value},
                 }
             )
-            self._store.put(report)
-        except Exception as error:  # l'issue est déjà écrite : rien n'en dépend, et rien ne se tait
+        except ValueError as error:  # ``ValidationError`` en est une ; l'issue s'écrit quand même
             _log.critical(
-                "outcome_report.not_written", command_id=str(command.command_id), error_type=type(error).__name__
+                "outcome_report.malformed", command_id=str(command.command_id), error_type=type(error).__name__
             )
+            return None
+
+
+def _only_match(seen: ReconcileStatus | ReconcileResult) -> Candidate | None:
+    if not isinstance(seen, ReconcileResult) or len({one.order_ticket for one in seen.matched}) != 1:
+        return None
+    return seen.matched[0]
 
 
 def _mean_price(found: Candidate) -> Decimal | None:
     volume = found.filled_volume
     if volume:
         return sum((deal.price * deal.volume for deal in found.deals), Decimal(0)) / volume
-    return None if found.position is None else found.position.open_price
+    return None
 
 
-__all__ = ["OutcomeReports", "ReportStore"]
+__all__ = [
+    "DEAL_OF_ANOTHER_POSITION",
+    "DEAL_WITHOUT_POSITION",
+    "ORDER_NOT_READ",
+    "EntryJournal",
+    "OutcomeReports",
+    "traced",
+    "traced_for",
+]

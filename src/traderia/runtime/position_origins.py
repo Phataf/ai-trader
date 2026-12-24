@@ -16,7 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from traderia.control.position_identity import PositionNumbers, numbers_of
 from traderia.control.position_origin import SeenPosition, SignedEntry, Sought
-from traderia.core.ports import BrokerOrder, BrokerPosition
+from traderia.core.ports import BrokerDeal, BrokerOrder, BrokerPosition
 from traderia.mt5.position_origin import seen_positions
 from traderia.observability.logging import get_logger
 from traderia.storage.db.records import RecordIntegrityError
@@ -32,6 +32,8 @@ class OriginBroker(Protocol):
     def positions(self) -> tuple[BrokerPosition, ...]: ...
 
     def history_orders(self, start: int, end: int) -> tuple[BrokerOrder, ...]: ...
+
+    def history_deals(self, start: int, end: int) -> tuple[BrokerDeal, ...]: ...
 
 
 class BrokerOrigins:

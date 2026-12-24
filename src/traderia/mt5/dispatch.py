@@ -33,6 +33,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager, nullcontext
+from dataclasses import dataclass
 from decimal import Decimal
 from functools import cache
 from types import MappingProxyType
@@ -41,7 +42,7 @@ from uuid import UUID
 
 import structlog
 
-from traderia.core.contracts import KillSwitchState, ManagementCommand, OrderCommand
+from traderia.core.contracts import ExecutionReport, KillSwitchState, ManagementCommand, OrderCommand
 from traderia.core.contracts.enums import CommandStatus, KillSwitchLevel, ManagementAction, OrderType
 from traderia.core.ports import (
     BrokerDisconnectedError,
@@ -113,13 +114,27 @@ class CommandJournal(Protocol):
         ...
 
 
-class EntryReports(Protocol):
-    """Numéro d'ordre du courtier, à côté de l'issue d'une entrée (``outcome_reports.OutcomeReports``). Ne lève
-    jamais : l'issue est déjà écrite."""
+@dataclass(frozen=True, slots=True, kw_only=True)
+class EntryOutcome:
+    """Issue d'une entrée à écrire. ``report`` porte son numéro d'ordre ; ``None`` : il n'y en a aucun à garder."""
 
-    def sent(self, command: OrderCommand, status: CommandStatus, result: BrokerTradeResult) -> None: ...
+    status: CommandStatus
+    reason: str
+    report: ExecutionReport | None = None
 
-    def found(self, command: OrderCommand, status: CommandStatus, result: ReconcileResult) -> None: ...
+
+class EntryOutcomes(Protocol):
+    """Issue d'une entrée et numéro d'ordre du courtier, écrits ensemble (``outcome_reports.OutcomeReports``)."""
+
+    def sent(
+        self, command: OrderCommand, status: CommandStatus, reason: str, result: BrokerTradeResult
+    ) -> EntryOutcome: ...
+
+    def found(self, command: OrderCommand, seen: ReconcileStatus | ReconcileResult) -> EntryOutcome: ...
+
+    def write(
+        self, command: OrderCommand, before: CommandStatus, outcome: EntryOutcome, report: ExecutionReport
+    ) -> None: ...
 
 
 def check_transition(before: CommandStatus, after: CommandStatus) -> None:
@@ -179,8 +194,9 @@ class Dispatcher:
     l'expédition d'une commande, le bloc où ses lectures prennent la réserve des sorties si elle en est une
     (``Mt5Broker.exit_reads``, D4) ; par défaut, un bloc sans effet. ``sending_note`` complète le motif du passage à
     ``SENDING``, écrit après la dernière vérification : une composition simulée y inscrit la clé qui a vérifié la
-    signature, car elle disparaît avec le processus. Sans elle, le motif ne change pas. ``reports`` garde le numéro
-    d'ordre rendu pour une entrée, une fois son issue écrite (``outcome_reports``) ; jamais appelé pour une sortie.
+    signature, car elle disparaît avec le processus. Sans elle, le motif ne change pas. ``outcomes`` écrit l'issue d'une
+    entrée avec son numéro d'ordre (``outcome_reports``) ; jamais appelé pour une sortie. Sans lui, l'issue s'écrit
+    seule.
     ``position`` rend tous les numéros de la position dont on déplace le stop (``position_numbers``), lus une seule fois
     par expédition ; jamais appelé pour une autre commande."""
 
@@ -197,7 +213,7 @@ class Dispatcher:
         modifications: Modifications,
         exit_reads: Callable[[Command], AbstractContextManager[None]] = lambda command: nullcontext(),
         sending_note: Callable[[Command], str] | None = None,
-        reports: EntryReports | None = None,
+        outcomes: EntryOutcomes | None = None,
         position: PositionReader = only_its_ticket,
     ) -> None:
         self._journal = journal
@@ -210,7 +226,7 @@ class Dispatcher:
         self._modifications = modifications
         self._exit_reads = exit_reads
         self._sending_note = sending_note
-        self._reports = reports
+        self._outcomes = outcomes
         self._position = position
 
     def dispatch(self, command: Command) -> CommandStatus:
@@ -245,11 +261,13 @@ class Dispatcher:
         hindrance = _LATE if self._expired(command) else self._hindrance(command, known)
         if hindrance:
             return self._move(command, status, CommandStatus.REJECTED, hindrance)
+        return self._send(command, status, call)
+
+    def _send(self, command: Command, status: CommandStatus, call: Call) -> CommandStatus:
         after, reason, result = self._call(command, call)
-        self._move(command, status, after, reason)
-        if result is not None and self._reports is not None and isinstance(command, OrderCommand):
-            self._reports.sent(command, after, result)
-        return after
+        if result is not None and self._outcomes is not None and isinstance(command, OrderCommand):
+            return self._conclude(command, status, self._outcomes.sent(command, after, reason, result))
+        return self._move(command, status, after, reason)
 
     def recover(self, command_id: UUID) -> CommandStatus | None:
         """Au démarrage : une commande restée en ``SENDING`` a pu partir, son issue est inconnue."""
@@ -264,15 +282,15 @@ class Dispatcher:
         d'un stop déplacé ni d'une annulation, qui restent ``UNKNOWN`` (voir ``apply``). Le résultat complet dit si une
         exécution partielle est définitive (``settled_status``)."""
         status = self._unknown(command)
+        if self._outcomes is not None and isinstance(command, OrderCommand):
+            outcome = self._outcomes.found(command, found)
+            return status if outcome.status is status else self._conclude(command, status, outcome)
         executes_nothing = isinstance(command, ManagementCommand) and _volume_to_execute(command) is None
         after = status if executes_nothing else settled_status(found)
         seen = found.status if isinstance(found, ReconcileResult) else found
         if after is status:
             return status
-        self._move(command, status, after, f"réconciliation : {seen.value}")
-        if isinstance(found, ReconcileResult) and self._reports is not None and isinstance(command, OrderCommand):
-            self._reports.found(command, after, found)
-        return after
+        return self._move(command, status, after, f"réconciliation : {seen.value}")
 
     def apply(self, command: Command, settlement: Settlement) -> CommandStatus:
         """Applique à une commande ``UNKNOWN`` la lecture qui suit un stop déplacé ou une annulation."""
@@ -291,6 +309,14 @@ class Dispatcher:
         check_transition(before, after)
         self._journal.move(command.command_id, before, after, reason)
         return after
+
+    def _conclude(self, command: OrderCommand, before: CommandStatus, outcome: EntryOutcome) -> CommandStatus:
+        """Écrit l'issue d'une entrée, avec son numéro d'ordre s'il y en a un : les deux, ou aucun."""
+        if outcome.report is None or self._outcomes is None:
+            return self._move(command, before, outcome.status, outcome.reason)
+        check_transition(before, outcome.status)
+        self._outcomes.write(command, before, outcome, outcome.report)
+        return outcome.status
 
     # --- refus avant l'envoi
 

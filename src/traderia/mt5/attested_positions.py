@@ -3,8 +3,8 @@
 **Une lecture est valable** si elle est complète (toutes les positions, aucun ticket en double), attestée par le
 connecteur (même session vérifiée, compte relu identique), reliée au serveur (``connected`` juste avant et juste après),
 faite sous un seul bail, et sans contradiction : une liste vide va avec une marge utilisée nulle. Une position dont le
-numéro ne dit pas l'entrée fait aussi relire son ordre d'ouverture. Au moindre doute, ``UnprovenReadingError`` : rien
-n'est lu.
+numéro ne dit pas l'entrée fait aussi relire son ordre d'ouverture et ses transactions. Au moindre doute,
+``UnprovenReadingError`` : rien n'est lu.
 
 **Une absence est prouvée** par deux lectures valables et distinctes sans la position, ni aucune autre qui pourrait
 être elle, rouverte sous d'autres numéros (``position_origin.Sought``, amendement 2) ; sous la même session et le même
@@ -20,16 +20,15 @@ from __future__ import annotations
 from collections.abc import Callable, Hashable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Final
+from typing import Final, Protocol
 from uuid import UUID
 
 from traderia.control.absence import GONE_MIN_SECONDS
 from traderia.control.position_origin import SeenPosition, SignedEntry, Sought
 from traderia.core.ids import uuid7
-from traderia.core.ports import BrokerPosition, Clock
+from traderia.core.ports import BrokerAccountInfo, BrokerPosition, BrokerTerminalInfo, Clock
 
-from .adapter import Mt5Broker
-from .position_origin import seen_positions
+from .position_origin import OrderHistory, seen_positions
 
 MIN_GAP_SECONDS: Final = GONE_MIN_SECONDS
 
@@ -141,11 +140,34 @@ def _still_counts(reading: AttestedPositions, sought: Sought, after: datetime | 
     return sought.absent_from(reading.positions) and (after is None or reading.started_at > after)
 
 
+class Attestation(Protocol):
+    @property
+    def account_ref(self) -> str: ...
+
+
+class AttestingBroker(OrderHistory, Protocol):
+    """Tout ce que la lecture demande au courtier : des lectures, et rien qui envoie. ``Mt5Broker`` y répond sans être
+    nommé ici."""
+
+    @property
+    def session_epoch(self) -> int: ...
+
+    def terminal_info(self) -> BrokerTerminalInfo: ...
+
+    def positions(self) -> tuple[BrokerPosition, ...]: ...
+
+    def account_info(self) -> BrokerAccountInfo: ...
+
+    def attest(self, epoch: int) -> Attestation:
+        """Lève si la session a changé depuis ``epoch`` ou si le compte n'est plus le même."""
+        ...
+
+
 class AttestedReader:
     """``lease`` rend la génération du bail tenu, et lève s'il ne l'est pas. Le fil est celui du connecteur."""
 
     def __init__(
-        self, broker: Mt5Broker, *, clock: Clock, monotonic: Callable[[], float], lease: Callable[[], int]
+        self, broker: AttestingBroker, *, clock: Clock, monotonic: Callable[[], float], lease: Callable[[], int]
     ) -> None:
         self._broker = broker
         self._clock = clock
@@ -210,8 +232,10 @@ def _refuse_twice(positions: tuple[BrokerPosition, ...]) -> None:
 __all__ = [
     "MIN_GAP_SECONDS",
     "AbsencePairs",
+    "Attestation",
     "AttestedPositions",
     "AttestedReader",
+    "AttestingBroker",
     "ProvenAbsence",
     "UnprovenReadingError",
 ]

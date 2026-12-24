@@ -6,6 +6,9 @@ par typage structurel (``storage`` n'importe pas ``mt5``), et lecture des états
   tout. Rien n'est relu pour conclure : une transaction de l'ancienne liaison peut encore être en cours de validation,
   et le rappel l'attend. **Une nouvelle tentative d'écriture n'envoie jamais rien au courtier** : ``move`` n'écrit que
   l'état ; sans confirmation, il lève, et l'appelant n'envoie pas.
+- **Issue d'une entrée** (``move_entry``) : le compte rendu qui porte le numéro d'ordre s'écrit dans la même
+  transaction, après le passage : les deux, ou aucun. Un numéro déjà rattaché à une autre entrée du compte ne s'écrit
+  pas, ni un second numéro pour la même entrée ; l'issue s'écrit seule, et l'appelant l'apprend.
 - **Refus** (``CommandMoveRefusedError``) : certain, rien n'est écrit, jamais retenté.
 - **``SENDING`` peut-être écrit, jamais envoyé** : une coupure plus longue que le battement du bail fait refuser le
   rappel, même si le premier appel a tenu. Le journal critique ``command_journal.sending_written_not_sent`` le dit. Au
@@ -38,6 +41,7 @@ from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import DBAPIError, OperationalError, SQLAlchemyError
 
 from traderia.config.loading import ConfigError, read_yaml
+from traderia.core.contracts import ExecutionReport
 from traderia.core.contracts.enums import ClockCheck, CommandStatus
 from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
@@ -45,6 +49,7 @@ from traderia.observability.logging import get_logger
 
 from . import roles as r
 from .budget import ConnectorLease, LeaseError
+from .records import ContractStore, RecordError
 
 _log = get_logger(__name__)
 
@@ -189,6 +194,11 @@ _BY_COMMAND: Final = text(_STATES + "WHERE s.command_id = ANY(:command_ids)")
 _MOVE: Final = text(
     "SELECT moved_seq, moved_recorded_at FROM tia.move_command(:transition_id, :command_id, :before, :after, :reason, "
     ":noted_at, NULL, NULL, :process_id, :generation)"
+)
+# Une entrée a un seul numéro d'ordre, et un numéro une seule entrée. Une ligne sans numéro ne contredit rien.
+_NUMBER_REFUSED: Final = text(
+    "SELECT EXISTS (SELECT 1 FROM tia.execution_reports WHERE account_ref = :account_ref "
+    "AND (order_ticket = :order_ticket) <> (command_id = :command_id)) AS refused"
 )
 _LAST_STOP_MOVE: Final = text(
     "SELECT max(t.noted_at) FROM tia.command_transitions AS t "
@@ -341,6 +351,17 @@ class PgCommandJournal:
     def move(self, command_id: UUID, before: CommandStatus, after: CommandStatus, reason: str) -> None:
         self._move(command_id, before, after, reason, noted_at=self._clock.now())
 
+    # --- port ``EntryJournal`` ---
+
+    def move_entry(
+        self, command_id: UUID, before: CommandStatus, after: CommandStatus, reason: str, report: ExecutionReport
+    ) -> bool:
+        """Écrit l'issue d'une entrée et son compte rendu dans la même transaction. ``False`` : l'issue est écrite sans
+        lui, car ce numéro est à une autre entrée du compte, ou celle-ci en a déjà un autre."""
+        if (report.command_id, report.account_ref) != (command_id, self._lease.account_ref):
+            raise ValueError("compte rendu d'une autre commande ou d'un autre compte")
+        return self._move(command_id, before, after, reason, noted_at=self._clock.now(), report=report)
+
     # --- balayage ---
 
     def unsettled(self, account_ref: str) -> Mapping[UUID, CommandStatus | None]:
@@ -418,9 +439,17 @@ class PgCommandJournal:
     # --- écriture ---
 
     def _move(
-        self, command_id: UUID, before: CommandStatus, after: CommandStatus, reason: str, *, noted_at: datetime
-    ) -> None:
-        """Tous les appels de cette boucle portent les mêmes paramètres : la base n'écrit qu'une ligne."""
+        self,
+        command_id: UUID,
+        before: CommandStatus,
+        after: CommandStatus,
+        reason: str,
+        *,
+        noted_at: datetime,
+        report: ExecutionReport | None = None,
+    ) -> bool:
+        """Tous les appels de cette boucle portent les mêmes paramètres, compte rendu compris : la base n'écrit qu'une
+        ligne de chaque. Rend ``False`` si le compte rendu n'a pas pu être rattaché."""
         try:
             generation = self._lease.token()
         except LeaseError as error:
@@ -438,7 +467,7 @@ class PgCommandJournal:
         started = self._clock.now()
         for attempt in range(1, self._settings.move_attempts + 1):
             try:
-                recorded_at = self._call(parameters)
+                recorded_at, attached = self._call(parameters, report)
             except DBAPIError as error:
                 refusal = _REFUSALS.get(_sqlstate(error))
                 if refusal is not None:
@@ -450,18 +479,36 @@ class PgCommandJournal:
                 if attempt == self._settings.move_attempts:
                     self._tell("command_journal.write_unconfirmed", parameters, attempts=attempt)
                     raise CommandJournalError("écriture du journal des commandes sans confirmation") from error
-            except SQLAlchemyError as error:
+            except (SQLAlchemyError, RecordError) as error:
                 raise CommandJournalError("écriture du journal des commandes impossible") from error
             else:
                 self._gaps.check(recorded_at, started=started, ended=self._clock.now())
-                return
+                return attached
+        raise CommandJournalError("aucune tentative d'écriture")  # exclu : ``move_attempts`` vaut au moins 1
 
-    def _call(self, parameters: Mapping[str, object]) -> datetime:
+    def _call(self, parameters: Mapping[str, object], report: ExecutionReport | None) -> tuple[datetime, bool]:
         with self._lease.engine.begin() as connection:
             self._limits.apply(connection)
             row = connection.execute(_MOVE, parameters).one()
+            attached = report is None or self._attach(connection, report)
         recorded_at: datetime = row.moved_recorded_at
-        return recorded_at
+        return recorded_at, attached
+
+    def _attach(self, connection: Connection, report: ExecutionReport) -> bool:
+        """Le bail est tenu et la fonction vient de le vérifier : personne d'autre n'écrit de numéro pour ce compte."""
+        found = connection.execute(
+            _NUMBER_REFUSED,
+            {
+                "account_ref": report.account_ref,
+                "order_ticket": report.order_ticket,
+                "command_id": report.command_id,
+            },
+        ).one()
+        if found.refused:
+            return False
+        # le même identifiant à chaque essai : une seule ligne
+        ContractStore(self._lease.engine).put(report, connection=connection)
+        return True
 
     def _tell(self, name: str, parameters: Mapping[str, object], *, attempts: int) -> None:
         _log.critical(

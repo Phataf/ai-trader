@@ -75,7 +75,7 @@ from traderia.mt5.dispatch import Command, Dispatcher
 from traderia.mt5.fake_broker import FakeBroker
 from traderia.mt5.gateway import AccountGateway
 from traderia.mt5.modifications import Modifications, modification_interval
-from traderia.mt5.outcome_reports import OutcomeReports
+from traderia.mt5.outcome_reports import OutcomeReports, traced_for
 from traderia.mt5.prepare import PreparationLimits, Readings, prepare_request
 from traderia.mt5.reconcile import OutstandingBook
 from traderia.mt5.simulation_gate import GUARDIAN_NOT_ASKED, SimulationEntryGate
@@ -98,7 +98,7 @@ from .signed_mandate import SimulatedLastMandate
 from .simulated_broker import QuotePump, QuoteSource, fake_symbols, open_fake_broker, utc_server_clock
 from .simulated_facts import ClosedBars, SimulatedCalendar, SimulatedIntegrity, SimulatedMeasures, check_same_market
 from .simulated_ports import SimulatedRun, SimulatedStart
-from .simulated_steps import GuardedSend, SimulatedSteps, StepParts
+from .simulated_steps import SETTLING_ERRORS, GuardedSend, SimulatedSteps, StepParts
 from .simulated_stores import CommandBase, LeasedAccount, SimulatedStores
 
 _log = get_logger(__name__)
@@ -373,11 +373,11 @@ class _Composition:
             ),
             nothing_written=nothing_was_written,
             clock=self.clock,
+            entries=self.leased.entries,
         )
 
     def _dispatcher(self, gateway: AccountGateway, outstanding: OutstandingBook) -> Dispatcher:
         note = f"signature vérifiée, clé {self.keyring.active_key_id}"
-        reports = self.stores.reports
         return Dispatcher(
             journal=gateway,
             verify=CommandVerifier(
@@ -396,9 +396,9 @@ class _Composition:
                 last_stop_move=self.leased.journal.last_stop_move,
             ),
             sending_note=lambda command: note,
-            reports=None
-            if reports is None
-            else OutcomeReports(reports, clock=self.clock, data_origin=DataOrigin.SIMULATED),
+            outcomes=None
+            if self.leased.entries is None
+            else OutcomeReports(gateway, clock=self.clock, data_origin=DataOrigin.SIMULATED),
         )
 
     # --- assemblage
@@ -490,6 +490,8 @@ class _Composition:
                     outstanding=outstanding,
                     clock=clock,
                     clock_skew=timedelta(seconds=service.sending.clock_skew_seconds),
+                    judged=traced_for,
+                    expected=SETTLING_ERRORS,
                 ),
                 integrity=self.integrity,
                 refresher=refresher,

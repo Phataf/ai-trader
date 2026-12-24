@@ -8,10 +8,12 @@
 
 from __future__ import annotations
 
+import ast
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -22,9 +24,23 @@ from tests.mt5_simulator import SimulatedMt5
 from tests.mt5_support import ACCOUNT_REF, demo_config, make_adapter
 from tests.stop_move_release_support import TICKET, Entry, entered, reading, sought
 from traderia.core.contracts.enums import Side
-from traderia.core.ports import FixedClock
+from traderia.core.ports import (
+    BrokerAccountInfo,
+    BrokerDeal,
+    BrokerOrder,
+    BrokerPosition,
+    BrokerTerminalInfo,
+    FixedClock,
+)
+from traderia.mt5 import attested_positions
 from traderia.mt5.adapter import Mt5Broker
-from traderia.mt5.attested_positions import AbsencePairs, AttestedReader, ProvenAbsence, UnprovenReadingError
+from traderia.mt5.attested_positions import (
+    AbsencePairs,
+    Attestation,
+    AttestedReader,
+    ProvenAbsence,
+    UnprovenReadingError,
+)
 from traderia.mt5.errors import Mt5LastError
 
 pytestmark = pytest.mark.unit
@@ -195,6 +211,51 @@ def test_a_reading_names_every_position_its_session_its_lease_and_its_two_clocks
     assert found.reading_id != connector.reader.read().reading_id
 
 
+class ReadsOnly:
+    """Un courtier réduit aux lectures annoncées : tout autre appel échoue."""
+
+    def __init__(self, broker: Mt5Broker) -> None:
+        self._broker = broker
+
+    @property
+    def session_epoch(self) -> int:
+        return self._broker.session_epoch
+
+    def terminal_info(self) -> BrokerTerminalInfo:
+        return self._broker.terminal_info()
+
+    def positions(self) -> tuple[BrokerPosition, ...]:
+        return self._broker.positions()
+
+    def account_info(self) -> BrokerAccountInfo:
+        return self._broker.account_info()
+
+    def history_orders(self, start: int, end: int) -> tuple[BrokerOrder, ...]:
+        return self._broker.history_orders(start, end)
+
+    def history_deals(self, start: int, end: int) -> tuple[BrokerDeal, ...]:
+        return self._broker.history_deals(start, end)
+
+    def attest(self, epoch: int) -> Attestation:
+        return self._broker.attest(epoch)
+
+
+def test_a_reading_needs_nothing_that_can_send(connector: Connector) -> None:
+    """Ni l'adaptateur ni le paquet officiel ne sont nommés par le module : il ne peut atteindre aucun envoi."""
+    ticket = connector.open_position()
+    reader = AttestedReader(
+        ReadsOnly(connector.adapter), clock=connector.clock, monotonic=lambda: connector.mono, lease=lambda: 3
+    )
+    [seen] = reader.read().positions
+    assert (seen.numbers.ticket, seen.opening is None, len(seen.deals)) == (ticket, False, 1)
+    tree = ast.parse(Path(attested_positions.__file__).read_text(encoding="utf-8"))
+    imports = [node for node in ast.walk(tree) if isinstance(node, ast.Import | ast.ImportFrom)]
+    paths = {f"{getattr(node, 'module', None) or ''}.{alias.name}" for node in imports for alias in node.names}
+    named = {part for path in paths for part in path.split(".")}
+    assert "seen_positions" in named  # les imports du même paquet sont bien lus
+    assert named.isdisjoint({"adapter", "official"})
+
+
 def test_an_empty_list_without_used_margin_is_a_reading(connector: Connector) -> None:
     assert connector.reader.read().tickets == frozenset()
 
@@ -302,6 +363,8 @@ def test_the_opening_order_is_read_only_for_a_position_no_entry_names(
     order = seen[lost].opening
     assert order is not None
     assert (order.ticket, order.volume_initial, order.order_type.side) == (lost, Decimal("0.10"), Side.BUY)
+    assert [(deal.order_ticket, deal.position_ticket) for deal in seen[lost].deals] == [(lost, lost)]
+    assert seen[named].deals == ()
     assert len(calls) == 1
     connector.reader.read([entered(named, lost)])
     assert len(calls) == 1  # toutes connues : l'historique ne se lit pas
@@ -317,9 +380,10 @@ def test_a_position_whose_opening_order_is_not_found_stays_unknown(
     assert not sought(TICKET).absent_from([seen])
 
 
-def test_an_unreadable_history_makes_no_reading(connector: Connector) -> None:
+@pytest.mark.parametrize("reading", ["history_orders_get", "history_deals_get"])
+def test_an_unreadable_history_makes_no_reading(connector: Connector, reading: str) -> None:
     connector.open_position()
-    connector.sim.fail_next("history_orders_get", int(Mt5LastError.RES_E_FAIL))
+    connector.sim.fail_next(reading, int(Mt5LastError.RES_E_FAIL))
     with pytest.raises(UnprovenReadingError):
         connector.reader.read()
 

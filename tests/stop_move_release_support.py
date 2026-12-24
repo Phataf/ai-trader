@@ -25,7 +25,17 @@ from traderia.control.position_origin import SeenPosition, SignedEntry, Sought
 from traderia.core.contracts import ManagementCommand, OrderCommand
 from traderia.core.contracts.enums import CommandStatus, ManagementAction, Side
 from traderia.core.ids import order_comment, uuid7
-from traderia.core.ports import BrokerOrder, BrokerOrderType, FillingPolicy, FixedClock, OrderState, TimePolicy
+from traderia.core.ports import (
+    BrokerDeal,
+    BrokerOrder,
+    BrokerOrderType,
+    DealEntryRaw,
+    DealTypeRaw,
+    FillingPolicy,
+    FixedClock,
+    OrderState,
+    TimePolicy,
+)
 from traderia.mt5.attested_positions import AttestedPositions, UnprovenReadingError
 from traderia.mt5.dispatch import Dispatcher
 from traderia.mt5.gateway import AccountGateway
@@ -102,11 +112,42 @@ def opening(number: int, entry: Entry | None = None, **over: Any) -> BrokerOrder
     return BrokerOrder(**{**base, **over})
 
 
+def entry_deal(order: int, **over: Any) -> BrokerDeal:
+    """Transaction d'entrée de cet ordre. Sa position porte le numéro de l'ordre, comme chez le courtier."""
+    base: dict[str, Any] = {
+        "ticket": 10_000 + order,
+        "order_ticket": order,
+        "position_ticket": order,
+        "time_msc": 0,
+        "type_raw": int(DealTypeRaw.BUY),
+        "entry_raw": int(DealEntryRaw.IN),
+        "reason_raw": 0,
+        "symbol": FX,
+        "volume": Decimal("0.05"),
+        "price": Decimal("1.10"),
+        "profit": Decimal(0),
+        "commission": Decimal(0),
+        "swap": Decimal(0),
+        "fee": Decimal(0),
+        "magic": 0,
+        "comment": "",
+    }
+    return BrokerDeal(**{**base, **over})
+
+
 def position(
-    ticket: int, identifier: int | None = None, *, comment: str = "", opened_by: BrokerOrder | None = None
+    ticket: int,
+    identifier: int | None = None,
+    *,
+    comment: str = "",
+    opened_by: BrokerOrder | None = None,
+    deals: tuple[BrokerDeal, ...] | None = None,
 ) -> SeenPosition:
+    """``deals`` : transactions lues avec l'ordre d'ouverture ; par défaut, celle qui ouvre cette position."""
     numbers = PositionNumbers(ticket=ticket, identifier=ticket if identifier is None else identifier)
-    return SeenPosition(numbers=numbers, comment=comment, opening=opened_by)
+    if deals is None:
+        deals = () if opened_by is None else (entry_deal(opened_by.ticket, position_ticket=numbers.identifier),)
+    return SeenPosition(numbers=numbers, comment=comment, opening=opened_by, deals=deals)
 
 
 def reading(

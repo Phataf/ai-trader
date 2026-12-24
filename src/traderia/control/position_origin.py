@@ -7,6 +7,7 @@ entrée signée elle vient :
 - par le numéro que le courtier a rendu pour cette entrée : c'est l'identifiant de la position ;
 - ou, si cette réponse s'est perdue, par son ordre d'ouverture relu chez le courtier : notre commentaire, et le même
   symbole, le même sens, le même volume et le même stop. Jamais par la position : son stop et son volume changent.
+  Les transactions de cet ordre doivent aussi nommer cette position ; sans elles, rien n'est prouvé.
 
 Pour l'entrée de la position cherchée, le moindre signe suffit : le numéro, ou le seul commentaire. Si l'on ne sait pas
 de quelle entrée vient la position cherchée, aucune position ouverte n'est reconnue comme une autre. Tout le reste est
@@ -26,7 +27,7 @@ from uuid import UUID
 from traderia.core.contracts.enums import Side
 from traderia.core.ids import order_comment
 from traderia.core.order_comments import NAMES_THE_COMMAND, classify_comment
-from traderia.core.ports import BrokerOrder, BrokerPosition
+from traderia.core.ports import BrokerDeal, BrokerOrder, BrokerPosition, DealEntryRaw
 
 from .position_identity import PositionNumbers, is_same, numbers_of
 
@@ -51,15 +52,18 @@ class SignedEntry(Protocol):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SeenPosition:
-    """Une position lue, et son ordre d'ouverture s'il a fallu le relire."""
+    """Une position lue ; son ordre d'ouverture et les transactions de cet ordre, s'il a fallu les relire."""
 
     numbers: PositionNumbers
     comment: str = ""
     opening: BrokerOrder | None = None
+    deals: tuple[BrokerDeal, ...] = ()
 
 
-def seen_position(position: BrokerPosition, opening: BrokerOrder | None = None) -> SeenPosition:
-    return SeenPosition(numbers=numbers_of(position), comment=position.comment, opening=opening)
+def seen_position(
+    position: BrokerPosition, opening: BrokerOrder | None = None, deals: tuple[BrokerDeal, ...] = ()
+) -> SeenPosition:
+    return SeenPosition(numbers=numbers_of(position), comment=position.comment, opening=opening, deals=deals)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -115,6 +119,15 @@ def _comes_from(entry: SignedEntry, seen: SeenPosition) -> bool:
         and _ours(opening.comment, entry)
         and (opening.symbol, opening.order_type.side, opening.volume_initial, opening.stop_loss)
         == (entry.symbol, entry.side, entry.volume_lots, entry.stop_loss)
+        and _opened_by_that_order(opening, seen)
+    )
+
+
+def _opened_by_that_order(opening: BrokerOrder, seen: SeenPosition) -> bool:
+    """Les transactions de l'ordre ouvrent toutes cette position. Aucune lue : rien n'est prouvé."""
+    own = [deal for deal in seen.deals if deal.order_ticket == opening.ticket]
+    return bool(own) and all(
+        (deal.entry_raw, deal.position_ticket) == (int(DealEntryRaw.IN), seen.numbers.identifier) for deal in own
     )
 
 

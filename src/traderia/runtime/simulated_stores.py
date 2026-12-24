@@ -37,7 +37,7 @@ from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
 from traderia.core.provenance import EnvironmentKind
 from traderia.mt5.gateway import AccountJournal
-from traderia.mt5.outcome_reports import ReportStore
+from traderia.mt5.outcome_reports import EntryJournal
 from traderia.storage.audit import AuditLog
 from traderia.storage.db.backup import IntegrityReport, verify_database
 from traderia.storage.db.budget import ConnectorLease
@@ -52,7 +52,7 @@ from traderia.storage.db.records import ContractStore
 from traderia.storage.db.register import PgRegisterStore
 from traderia.storage.db.service_states import BeatStatus, ServiceHeartbeat
 from traderia.storage.db.settings import DatabaseSettings
-from traderia.storage.db.signed_entries import PgOutcomeReportStore, PgSignedEntries
+from traderia.storage.db.signed_entries import PgSignedEntries
 from traderia.storage.db.simulation_lock import SimulationLock
 from traderia.storage.db.simulation_records import SimulationRecords
 from traderia.storage.db.streams import PgChainedStream
@@ -94,6 +94,8 @@ class LeasedAccount:
 
     lease: AccountLease
     journal: ServiceJournal
+    entries: EntryJournal | None = None
+    """Le même journal, quand il garde le numéro d'ordre avec l'issue d'une entrée ; ``pg_stores`` le donne."""
 
 
 class CommandBase(Protocol):
@@ -167,8 +169,6 @@ class SimulatedStores:
     heartbeats: tuple[Heartbeat, ...]
     entries: Callable[[str], Sequence[SignedEntry]] | None = None
     """Entrées signées d'un compte et leurs numéros d'ordre (``runtime.position_origins``) ; ``pg_stores`` le donne."""
-    reports: ReportStore | None = None
-    """Numéro d'ordre de chaque entrée, à côté de son issue (``mt5.outcome_reports``) ; ``pg_stores`` le donne."""
 
 
 def _leased(engine: Engine, clock: Clock, account_ref: str) -> LeasedAccount:
@@ -177,7 +177,7 @@ def _leased(engine: Engine, clock: Clock, account_ref: str) -> LeasedAccount:
     journal = PgCommandJournal(
         lease, clock=clock, settings=load_command_journal_settings(), clock_check=ClockCheck.UNQUALIFIED
     )
-    return LeasedAccount(lease=lease, journal=journal)
+    return LeasedAccount(lease=lease, journal=journal, entries=journal)
 
 
 def _scope(
@@ -204,7 +204,6 @@ def pg_stores(control: Engine, execution: Engine, settings: DatabaseSettings, cl
         exits=PgExitDutyStore(control),
         execution=ContractStore(execution),
         entries=PgSignedEntries(control),
-        reports=PgOutcomeReportStore(execution),
         audit=AuditLog(PgChainedStream(control, "audit_events", "services.audit"), clock, actor="control"),
         verify=partial(verify_database, control),
         hidden_tables=partial(hidden_contract_tables, control),

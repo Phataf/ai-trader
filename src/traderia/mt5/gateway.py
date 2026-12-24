@@ -34,15 +34,18 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Collection, Mapping
 from datetime import datetime
+from functools import partial
 from typing import Final, Protocol
 from uuid import UUID
 
 import structlog
 
+from traderia.core.contracts import ExecutionReport
 from traderia.core.contracts.enums import CommandStatus
 from traderia.core.ports import Clock
 
 from .dispatch import CommandJournal
+from .outcome_reports import EntryJournal
 
 _log = structlog.get_logger(__name__)
 
@@ -74,7 +77,8 @@ class AccountGateway:
     carnet des sorties est ouvert pour ce compte ; une lecture qui lève vaut « non ». ``entry_gate`` rend les doutes du
     contrôle d'entrée (``entry_gate.EntryGate``). ``nothing_written`` dit si une erreur du journal prouve que rien n'est
     écrit ; dans le doute, non. ``released`` : déplacements de stop levés (``stop_move_releases``) ; illisible, aucun
-    ne l'est, et les sorties n'en dépendent pas."""
+    ne l'est, et les sorties n'en dépendent pas. ``entries`` : le même journal, quand il garde aussi le numéro d'ordre
+    d'une entrée (``outcome_reports``)."""
 
     def __init__(
         self,
@@ -87,6 +91,7 @@ class AccountGateway:
         nothing_written: Callable[[Exception], bool],
         clock: Clock,
         released: Callable[[], Collection[UUID]] = frozenset,
+        entries: EntryJournal | None = None,
     ) -> None:
         self._journal = journal
         self._account_ref = account_ref
@@ -96,6 +101,7 @@ class AccountGateway:
         self._nothing_written = nothing_written
         self._clock = clock
         self._released = released
+        self._entries = entries
         self._exits_open = False
         self._entries_open = False
         self._thread: int | None = None  # fil de la première reconstruction
@@ -118,10 +124,29 @@ class AccountGateway:
         return self._journal.status(command_id)
 
     def move(self, command_id: UUID, before: CommandStatus, after: CommandStatus, reason: str) -> None:
+        self._write(command_id, before, after, partial(self._journal.move, command_id, before, after, reason))
+
+    # --- port ``EntryJournal`` des comptes rendus ---
+
+    def move_entry(
+        self, command_id: UUID, before: CommandStatus, after: CommandStatus, reason: str, report: ExecutionReport
+    ) -> bool:
+        return self._write(
+            command_id, before, after, partial(self._move_entry, command_id, before, after, reason, report)
+        )
+
+    def _move_entry(
+        self, command_id: UUID, before: CommandStatus, after: CommandStatus, reason: str, report: ExecutionReport
+    ) -> bool:
+        if self._entries is None:  # défaut de composition : rien n'est écrit, la passerelle se ferme
+            raise ValueError("aucun journal ne garde le numéro d'ordre d'une entrée")
+        return self._entries.move_entry(command_id, before, after, reason, report)
+
+    def _write[T](self, command_id: UUID, before: CommandStatus, after: CommandStatus, write: Callable[[], T]) -> T:
         self._check_thread()
         self._check_open()
         try:
-            self._journal.move(command_id, before, after, reason)
+            written = write()
         except BaseException as error:  # un arrêt brutal laisse lui aussi l'écriture incertaine
             if before is CommandStatus.PENDING and isinstance(error, Exception) and self._certain(error):
                 self._hold_entries(command_id, "refus du journal avant l'envoi")
@@ -138,6 +163,7 @@ class AccountGateway:
             raise
         if after is CommandStatus.UNKNOWN:
             self._hold_entries(command_id, "issue inconnue")
+        return written
 
     # --- ouverture ---
 

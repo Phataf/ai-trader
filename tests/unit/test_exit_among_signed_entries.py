@@ -28,7 +28,7 @@ from traderia.control.position_identity import PositionNumbers
 from traderia.control.position_origin import SignedEntry
 from traderia.control_service.exit_recovery import ExitRecovery
 from traderia.core.contracts.enums import CommandStatus, ManagementReason, Side
-from traderia.core.ports import BrokerError, TradeRetcode
+from traderia.core.ports import BrokerDeal, BrokerError, TradeRetcode
 from traderia.mt5.fake_broker import ForceRetcode, LoseResponse
 from traderia.runtime.position_origins import BrokerOrigins
 from traderia.runtime.simulated_stores import SimulatedStores
@@ -216,15 +216,37 @@ def test_entries_that_cannot_be_read_prove_nothing_then_the_next_pass_reads_them
     assert bench.closed() == [bench.identifier, second]
 
 
-def test_a_history_that_cannot_be_read_proves_nothing(bench: Entries, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("reading", ["history_orders", "history_deals"])
+def test_a_history_that_cannot_be_read_proves_nothing(
+    bench: Entries, monkeypatch: pytest.MonkeyPatch, reading: str
+) -> None:
     bench.lose_the_answer_of_an_executed_close()
     bench.open(bench.another())
 
     def refuse(*_: Any, **__: Any) -> Any:
         raise BrokerError("historique illisible")
 
-    monkeypatch.setattr(bench.path.broker, "history_orders", refuse)
+    monkeypatch.setattr(bench.path.broker, reading, refuse)
     held_back(bench)
+
+
+@pytest.mark.parametrize("elsewhere", [False, True], ids=["aucune-transaction", "autre-position"])
+def test_an_opening_order_whose_deals_do_not_name_the_position_proves_nothing(
+    bench: Entries, monkeypatch: pytest.MonkeyPatch, elsewhere: bool
+) -> None:
+    """Dès que la transaction se lit et nomme cette position, la fermeture part."""
+    bench.lose_the_answer_of_an_executed_close()
+    second = bench.open(bench.another())
+    genuine = bench.path.broker.history_deals
+
+    def altered(start: int, end: int) -> tuple[BrokerDeal, ...]:
+        return tuple(replace(deal, position_ticket=second + 1) for deal in genuine(start, end)) if elsewhere else ()
+
+    monkeypatch.setattr(bench.path.broker, "history_deals", altered)
+    held_back(bench)
+    monkeypatch.setattr(bench.path.broker, "history_deals", genuine)
+    bench.run(3)
+    assert bench.closed() == [bench.identifier, second]
 
 
 def test_only_the_positions_asked_about_are_told(bench: Entries) -> None:

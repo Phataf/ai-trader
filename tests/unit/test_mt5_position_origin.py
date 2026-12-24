@@ -21,13 +21,14 @@ from tests.stop_move_release_support import (
     TICKET,
     Entry,
     entered,
+    entry_deal,
     opening,
     position,
     sought,
 )
 from traderia.control.position_origin import SeenPosition, Sought, unnamed
 from traderia.core.contracts.enums import Side
-from traderia.core.ports import BrokerOrderType
+from traderia.core.ports import BrokerDeal, BrokerOrderType, DealEntryRaw
 
 pytestmark = pytest.mark.unit
 
@@ -83,6 +84,41 @@ def test_a_cut_comment_of_the_same_entry_is_still_a_sign(cut: int) -> None:
 
 def test_a_lost_answer_is_replaced_by_the_whole_opening_order() -> None:
     assert absent(position(900, opened_by=opening(900, LOST)), entries=WITH_LOST)
+
+
+def test_a_changed_ticket_never_hides_the_opening_order() -> None:
+    assert absent(position(950, 900, opened_by=opening(900, LOST)), entries=WITH_LOST)
+
+
+@pytest.mark.parametrize(
+    "deals",
+    [
+        (),
+        (entry_deal(900, position_ticket=901),),
+        (entry_deal(900, position_ticket=None),),
+        (entry_deal(901, position_ticket=900),),
+        (entry_deal(900, order_ticket=None),),
+        (entry_deal(900, entry_raw=int(DealEntryRaw.OUT)),),
+        (entry_deal(900), entry_deal(900, ticket=2, position_ticket=901)),
+    ],
+    ids=[
+        "aucune-transaction",
+        "autre-position",
+        "position-absente",
+        "autre-ordre",
+        "ordre-absent",
+        "fermeture",
+        "deux-transactions-en-desaccord",
+    ],
+)
+def test_the_opening_order_proves_nothing_unless_its_deals_name_the_position(deals: tuple[BrokerDeal, ...]) -> None:
+    """L'ordre, la transaction et la position se nomment l'un l'autre, ou rien n'est prouvé."""
+    assert not absent(position(900, opened_by=opening(900, LOST), deals=deals), entries=WITH_LOST)
+
+
+def test_the_deals_of_another_order_change_nothing() -> None:
+    deals = (entry_deal(900), entry_deal(17, position_ticket=16))
+    assert absent(position(900, opened_by=opening(900, LOST), deals=deals), entries=WITH_LOST)
 
 
 def test_the_position_itself_never_replaces_its_opening_order() -> None:
