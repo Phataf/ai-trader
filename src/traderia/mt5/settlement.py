@@ -29,6 +29,7 @@ from typing import Final
 from uuid import UUID
 
 from traderia.control.absence import GoneProof
+from traderia.control.position_identity import matching
 from traderia.core.contracts import ManagementCommand
 from traderia.core.contracts.enums import CommandStatus, ManagementAction, Side
 from traderia.core.ports import BrokerOrder, BrokerPosition, OrderState
@@ -58,19 +59,20 @@ def _open(reason: str) -> Settlement:
     return Settlement(status=CommandStatus.UNKNOWN, closes=False, reason=reason)
 
 
-def _find_position(command: ManagementCommand, positions: Iterable[BrokerPosition]) -> BrokerPosition | None:
-    return next((p for p in positions if p.ticket == command.position_ticket), None)
-
-
-def settle_stop_move(command: ManagementCommand, positions: Iterable[BrokerPosition]) -> Settlement:
-    """``positions`` : toutes les positions du compte, lues après l'envoi."""
+def settle_stop_move(
+    command: ManagementCommand, positions: Iterable[BrokerPosition], numbers: frozenset[int] = frozenset()
+) -> Settlement:
+    """``positions`` : toutes les positions du compte, lues après l'envoi. La position se reconnaît à ses deux numéros ;
+    ``numbers`` ajoute ceux que l'on connaît en plus du ticket de la commande (``position_numbers``)."""
     if command.action is not ManagementAction.MOVE_STOP or command.new_stop_loss is None:
         raise ValueError("cette lecture n'établit que l'issue d'un MOVE_STOP")
-    position = _find_position(command, positions)
-    if position is None:  # une seule lecture : la liste peut être vide avant la synchronisation (H-XM-POSITIONS-SYNC)
+    known = numbers if command.position_ticket is None else numbers | {command.position_ticket}
+    found = matching(known, positions)
+    if not found:  # une seule lecture : la liste peut être vide avant la synchronisation (H-XM-POSITIONS-SYNC)
         return _open("position absente d'une seule lecture : une seconde, à 10 s au moins, est nécessaire")
-    if position.symbol != command.symbol or position.side is not command.position_side:
-        return _open("la position lue contredit la commande (symbole ou côté)")
+    position, *others = found
+    if others or position.symbol != command.symbol or position.side is not command.position_side:
+        return _open("la lecture contredit la commande (plusieurs positions, symbole ou côté)")
     if position.stop_loss is None:
         return _open("position sans stop")
     if position.stop_loss == command.new_stop_loss:

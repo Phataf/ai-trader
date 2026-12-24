@@ -112,6 +112,7 @@ def test_the_tickets_of_a_position_are_written_by_the_signer_alone_and_only_when
     assert (r.POSITION_TICKETS_TABLE, r.POSITION_TICKETS_WRITER) == ("position_tickets", "tia_control")
     assert "PRIMARY KEY (account_ref, position_ticket, position_identifier)" in migration.POSITION_TICKETS
     assert r.POSITION_TICKETS_WRITTEN == ("account_ref", "position_ticket", "position_identifier")
+    assert set(r.POSITION_TICKETS_READERS) == {"tia_control", "tia_exec"}
     assert "CHECK (position_ticket <> position_identifier)" in migration.POSITION_TICKETS
     for name in ("login", "server", "account_number"):
         assert name not in migration.POSITION_TICKETS

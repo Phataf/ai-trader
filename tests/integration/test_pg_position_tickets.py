@@ -32,6 +32,7 @@ from traderia.core.contracts import ManagementCommand
 from traderia.core.contracts.enums import CommandStatus, ManagementAction, ManagementReason
 from traderia.core.ports import BrokerPosition
 from traderia.core.provenance import EnvironmentKind
+from traderia.storage.db.position_numbers import PgRecordedNumbers
 from traderia.storage.db.records import ContractStore, PositionTickets
 
 pytestmark = pytest.mark.integration
@@ -217,12 +218,29 @@ def test_the_signer_never_writes_the_date_nor_the_origin(db: PgTestDatabase, acc
 
 
 @pytest.mark.parametrize("role", ["tia_exec", "tia_ui", "tia_ops", "tia_strategy"])
-def test_no_other_role_reads_or_writes_the_table(db: PgTestDatabase, account: str, role: str) -> None:
+def test_no_other_role_writes_and_only_the_connector_reads(db: PgTestDatabase, account: str, role: str) -> None:
     insert = "INSERT INTO tia.position_tickets (account_ref, position_ticket, position_identifier) VALUES (:a, 2, 1)"
-    for sql in ("SELECT 1 FROM tia.position_tickets WHERE account_ref = :a", insert):
+    select = "SELECT 1 FROM tia.position_tickets WHERE account_ref = :a"
+    if role == "tia_exec":
+        with db.as_role(role).begin() as connection:
+            assert connection.execute(text(select), {"a": account}).all() == []
+    for sql in (insert,) if role == "tia_exec" else (select, insert):
         with pytest.raises(DBAPIError) as refused, db.as_role(role).begin() as connection:
             connection.execute(text(sql), {"a": account})
         assert getattr(refused.value.orig, "sqlstate", None) == "42501"
+
+
+@pytest.mark.parametrize("asked", [1, 2, 3], ids=["identifiant", "ancien-ticket", "ticket-actuel"])
+def test_the_connector_finds_every_ticket_of_one_position(db: PgTestDatabase, account: str, asked: int) -> None:
+    """Un seul numéro suffit ; ni une autre position, ni un autre compte n'y entrent."""
+    store = ContractStore(db.as_role("tia_control"))
+    with db.as_role("tia_control").begin() as connection:
+        for identifier, ticket in ((1, 2), (1, 3), (7, 8)):
+            store.position_tickets(account, identifier, ticket, connection=connection)
+        store.position_tickets(f"{account}-b", 9, 3, connection=connection)
+    read = PgRecordedNumbers(db.as_role("tia_exec"))
+    assert read(account, frozenset({asked})) == {(2, 1), (3, 1)}
+    assert read(account, frozenset({40})) == frozenset()
 
 
 def test_the_signer_only_adds_and_the_base_writes_the_origin(db: PgTestDatabase, account: str) -> None:

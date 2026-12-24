@@ -267,7 +267,7 @@ def _rights_guard() -> str:
         SELECT format('%s position_tickets %s', o.name, p.priv)
         FROM others AS o CROSS JOIN unnest(ARRAY[{_texts(TABLE_PRIVILEGES)}]) AS p(priv)
         WHERE has_table_privilege(o.oid, 'tia.position_tickets', p.priv)
-            <> (p.priv = 'SELECT' AND o.name = '{r.POSITION_TICKETS_WRITER}')
+            <> (p.priv = 'SELECT' AND o.name IN ({_texts(r.POSITION_TICKETS_READERS)}))
         UNION ALL
         SELECT format('%s position_tickets %s (%s)', o.name, p.priv, c.attname)
         FROM others AS o CROSS JOIN unnest(ARRAY['INSERT', 'UPDATE', 'REFERENCES']) AS p(priv)
@@ -307,7 +307,7 @@ def _create_position_tickets() -> None:
         "FOR EACH STATEMENT EXECUTE FUNCTION tia.forbid_change()"
     )
     op.execute("REVOKE ALL ON tia.position_tickets FROM PUBLIC")
-    op.execute(f"GRANT SELECT ON tia.position_tickets TO {r.POSITION_TICKETS_WRITER}")
+    op.execute(f"GRANT SELECT ON tia.position_tickets TO {', '.join(r.POSITION_TICKETS_READERS)}")
     columns = ", ".join(r.POSITION_TICKETS_WRITTEN)  # ni la provenance, ni l'heure : la base les écrit
     op.execute(f"GRANT INSERT ({columns}) ON tia.position_tickets TO {r.POSITION_TICKETS_WRITER}")
 

@@ -34,6 +34,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from decimal import Decimal
+from functools import cache
 from types import MappingProxyType
 from typing import Final, Protocol
 from uuid import UUID
@@ -52,12 +53,14 @@ from traderia.core.ports import (
 )
 
 from .modifications import Modifications
+from .position_numbers import KnownPosition, PositionReader, only_its_ticket
 from .reconcile import ReconcileResult, ReconcileStatus
 from .settlement import Settlement
 
 _log = structlog.get_logger(__name__)
 
 type Command = OrderCommand | ManagementCommand
+type Known = Callable[[], KnownPosition]
 type Call = Callable[[], BrokerTradeResult]
 type Refusal = tuple[CommandStatus | None, str]  # état de refus et motif ; None : la commande continue
 
@@ -177,7 +180,9 @@ class Dispatcher:
     (``Mt5Broker.exit_reads``, D4) ; par défaut, un bloc sans effet. ``sending_note`` complète le motif du passage à
     ``SENDING``, écrit après la dernière vérification : une composition simulée y inscrit la clé qui a vérifié la
     signature, car elle disparaît avec le processus. Sans elle, le motif ne change pas. ``reports`` garde le numéro
-    d'ordre rendu pour une entrée, une fois son issue écrite (``outcome_reports``) ; jamais appelé pour une sortie."""
+    d'ordre rendu pour une entrée, une fois son issue écrite (``outcome_reports``) ; jamais appelé pour une sortie.
+    ``position`` rend tous les numéros de la position dont on déplace le stop (``position_numbers``), lus une seule fois
+    par expédition ; jamais appelé pour une autre commande."""
 
     def __init__(
         self,
@@ -193,6 +198,7 @@ class Dispatcher:
         exit_reads: Callable[[Command], AbstractContextManager[None]] = lambda command: nullcontext(),
         sending_note: Callable[[Command], str] | None = None,
         reports: EntryReports | None = None,
+        position: PositionReader = only_its_ticket,
     ) -> None:
         self._journal = journal
         self._verify = verify
@@ -205,6 +211,7 @@ class Dispatcher:
         self._exit_reads = exit_reads
         self._sending_note = sending_note
         self._reports = reports
+        self._position = position
 
     def dispatch(self, command: Command) -> CommandStatus:
         """Envoie une commande ``PENDING``, au plus une fois, et rend son nouvel état."""
@@ -215,7 +222,8 @@ class Dispatcher:
         status = self._journal.status(command.command_id)
         if status is not CommandStatus.PENDING:
             raise TransitionError(f"seule une commande PENDING s'envoie (état : {status})")
-        refused, reason = self._before_preparing(command)
+        known = cache(lambda: self._known(command))  # une exception ne se garde pas : la suite est un refus
+        refused, reason = self._before_preparing(command, known)
         if refused is not None:
             return self._move(command, status, refused, reason)
         try:
@@ -228,13 +236,13 @@ class Dispatcher:
             return self._move(command, status, refused, reason)
         note = "" if self._sending_note is None else self._sending_note(command)
         sending = f"{_CALLING} ; {note}" if note else _CALLING
-        with self._position_lock(command):  # aucun verrou pour une sortie
-            too_soon = self._too_soon(command)
+        with self._position_lock(command, known):  # aucun verrou pour une sortie
+            too_soon = self._too_soon(command, known)
             if too_soon:
                 return self._move(command, status, CommandStatus.CANCELLED, too_soon)
             status = self._move(command, status, CommandStatus.SENDING, sending)
         # Rien ne doit s'intercaler entre cette relecture et l'appel.
-        hindrance = _LATE if self._expired(command) else self._hindrance(command)
+        hindrance = _LATE if self._expired(command) else self._hindrance(command, known)
         if hindrance:
             return self._move(command, status, CommandStatus.REJECTED, hindrance)
         after, reason, result = self._call(command, call)
@@ -286,13 +294,13 @@ class Dispatcher:
 
     # --- refus avant l'envoi
 
-    def _before_preparing(self, command: Command) -> Refusal:
+    def _before_preparing(self, command: Command, known: Known) -> Refusal:
         if self._expired(command):
             return CommandStatus.EXPIRED, _LATE
         mismatch = self._mismatch(command)
         if mismatch:
             return CommandStatus.REJECTED, mismatch
-        hindrance = self._hindrance(command)
+        hindrance = self._hindrance(command, known)
         return (CommandStatus.CANCELLED, hindrance) if hindrance else (None, "")
 
     def _after_preparing(self, command: Command) -> Refusal:
@@ -312,13 +320,13 @@ class Dispatcher:
             self._warn("dispatch.verification_failed", command, exc)
             return f"vérification impossible : {_describe(exc)}"
 
-    def _hindrance(self, command: Command) -> str:
+    def _hindrance(self, command: Command, known: Known) -> str:
         """Ce qui retient une commande conforme ; toujours vide pour une fermeture, une réduction ou une annulation,
         sans aucune lecture."""
         try:
             if adds_risk(command):
                 return ", ".join(self._entry_doubts(command.account_ref)) or self._stop(command)
-            return self._previous_stop_move(command) or self._too_soon(command)
+            return self._previous_stop_move(command, known) or self._too_soon(command, known)
         except Exception as exc:  # lecture impossible : doute, donc refus, jamais silencieux
             self._warn("dispatch.doubt_unreadable", command, exc)
             return f"contrôle illisible : {_describe(exc)}"
@@ -329,26 +337,30 @@ class Dispatcher:
             return "arrêt d'urgence inconnu"
         return "" if state.level is KillSwitchLevel.NONE else f"arrêt d'urgence : {state.level.value}"
 
-    def _previous_stop_move(self, command: Command) -> str:
+    def _known(self, command: Command) -> KnownPosition:
+        if not isinstance(command, ManagementCommand) or command.position_ticket is None:
+            raise ValueError("position du stop à déplacer inconnue")
+        return self._position(command.account_ref, command.position_ticket)
+
+    def _previous_stop_move(self, command: Command, known: Known) -> str:
         if not isinstance(command, ManagementCommand) or command.action is not ManagementAction.MOVE_STOP:
             return ""
-        if command.position_ticket is not None and not self._stop_move_unknown(command.position_ticket):
-            return ""
-        return "déplacement de stop précédent à l'issue inconnue"
+        position = known()
+        if position.doubt:
+            return position.doubt
+        if any(self._stop_move_unknown(number) for number in sorted(position.numbers)):
+            return "déplacement de stop précédent à l'issue inconnue"
+        return ""
 
-    def _too_soon(self, command: Command) -> str:
+    def _too_soon(self, command: Command, known: Known) -> str:
         """AC1-18 : vide pour toute commande qui n'est pas un déplacement de stop, sans aucune lecture."""
         if not isinstance(command, ManagementCommand) or command.action is not ManagementAction.MOVE_STOP:
             return ""
-        return self._modifications.too_soon(command, self._clock.now())
+        return self._modifications.too_soon(command, self._clock.now(), known().numbers)
 
-    def _position_lock(self, command: Command) -> AbstractContextManager[object]:
-        if (
-            isinstance(command, ManagementCommand)
-            and command.action is ManagementAction.MOVE_STOP
-            and command.position_ticket is not None
-        ):
-            return self._modifications.lock(command.account_ref, command.position_ticket)
+    def _position_lock(self, command: Command, known: Known) -> AbstractContextManager[object]:
+        if isinstance(command, ManagementCommand) and command.action is ManagementAction.MOVE_STOP:
+            return self._modifications.lock(command.account_ref, known().identifier)
         return nullcontext()
 
     # --- appel
