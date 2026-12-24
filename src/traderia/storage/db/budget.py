@@ -76,7 +76,8 @@ def _lease_lost(exc: BaseException) -> bool:
 @dataclass(slots=True)
 class ConnectorLease:
     """Bail du terminal, et preuve locale pour la fenêtre d'envoi (``traderia.mt5.lease_window``, par typage
-    structurel). ``proven_at`` est l'instant monotone pris avant la dernière prise ou le dernier battement réussis.
+    structurel). ``proven_at`` est l'instant monotone pris avant la dernière prise, le dernier battement ou le dernier
+    renouvellement réussis.
     Tout échec l'efface ; le prochain battement réussi la rend (la fonction SQL contrôle la génération). Une perte
     prouvée (refus du battement ou de la prise pour un processus qui tenait le bail) exclut le processus, qui ne fait
     plus aucun appel à la base."""
@@ -90,6 +91,7 @@ class ConnectorLease:
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _proven_at: float | None = field(default=None, repr=False)
     _excluded: bool = field(default=False, repr=False)
+    _released: bool = field(default=False, repr=False)  # un appel fini après la libération ne rend aucune preuve
 
     def proven_at(self) -> float | None:
         with self._lock:
@@ -109,6 +111,15 @@ class ConnectorLease:
             self._proven_at = None
             if proves_loss and _lease_lost(exc) and self.generation is not None:
                 self._excluded = True
+
+    def renewed(self, proven_at: float, generation: int) -> None:
+        """Battement réussi dans l'instruction qui écrit le départ d'une sortie (``command_journal``). ``proven_at`` est
+        pris avant l'appel. La preuve ne recule jamais ; un processus exclu, un bail libéré ou une autre génération n'en
+        tirent rien."""
+        with self._lock:
+            if self._excluded or self._released or self.generation != generation:
+                return
+            self._proven_at = proven_at if self._proven_at is None else max(self._proven_at, proven_at)
 
     def refuse_if_excluded(self, call: str) -> None:
         """Processus exclu : aucun appel à la base, jamais (il ne peut ni rafraîchir ni disputer le bail d'un
@@ -140,6 +151,7 @@ class ConnectorLease:
         with self._lock:
             self.generation = int(generation)
             self._proven_at = started
+            self._released = False
         return self.generation
 
     def token(self) -> int:
@@ -162,12 +174,14 @@ class ConnectorLease:
             self.record_failure(exc, proves_loss=True)
             raise LeaseError(f"bail du terminal {self.terminal_ref} perdu") from exc
         with self._lock:
-            self._proven_at = started
+            if not self._released:
+                self._proven_at = started
 
     def release(self) -> None:
         """Processus exclu : rien à libérer (le bail est à un successeur), aucun appel à la base."""
         with self._lock:
             self._proven_at = None  # avant l'appel : aucun envoi pendant ni après la libération
+            self._released = True
         if self.excluded():
             _log.warning("connector_lease_release_skipped_excluded", terminal_ref=self.terminal_ref)
             return

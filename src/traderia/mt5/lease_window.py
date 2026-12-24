@@ -3,8 +3,8 @@
 Un successeur ne peut reprendre le bail d'un terminal qu'après ``LEASE_STALE_SECONDS`` = 30 s sans battement (horloge de
 la base, migration 0007). Un envoi n'est donc admis que si la dernière preuve locale du bail a moins de
 ``LEASE_SEND_WINDOW_SECONDS`` = 20 s : 10 s de marge pour l'écart entre les horloges et le délai de la base. La preuve
-est l'instant monotone pris **avant** le dernier appel réussi de prise ou de battement ; il précède le ``heartbeat_at``
-écrit par la base.
+est l'instant monotone pris **avant** le dernier appel réussi de prise, de battement, ou de départ d'une sortie, qui bat
+le bail dans la même instruction (``storage.db.command_journal``) ; il précède le ``heartbeat_at`` écrit par la base.
 
 **Une seule horloge, la preuve d'abord.** La preuve de ``ConnectorLease`` et le contrôle de l'adaptateur lisent la même
 horloge monotone (``time.monotonic`` en production, injectée aux deux). ``lease_fresh_at`` lit la preuve, puis l'heure :
@@ -30,7 +30,8 @@ LEASE_SEND_WINDOW_SECONDS: Final = 20.0
 
 class LeaseProof(Protocol):
     def proven_at(self) -> float | None:
-        """Instant monotone pris avant la dernière prise ou le dernier battement réussis ; ``None`` sans preuve."""
+        """Instant monotone pris avant la dernière prise, le dernier battement ou le dernier renouvellement réussis ;
+        ``None`` sans preuve."""
         ...
 
 
