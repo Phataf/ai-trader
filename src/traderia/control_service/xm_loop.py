@@ -137,6 +137,10 @@ _RESUME: Final = _OUTAGE_OVER | {XmStep.NUMBERS, XmStep.OUTCOMES, XmStep.REGISTE
 """Étapes que la reprise doit réussir. Le prix, l'heure et l'intégrité ferment les entrées par ailleurs : un marché
 fermé ne fait pas durer la reprise."""
 
+_ONLY_SHOWN: Final = frozenset({XmStep.SNAPSHOT})
+"""La photographie sert à l'écran : en échec, elle ne dit rien du compte. Elle s'écrit après les intentions, donc
+``entry_doubts`` la dit au passage suivant."""
+
 
 class ExitAct(StrEnum):
     TRIED = "TRIED"  # envoyée, ou refusée de façon connue : pas deux fois dans un passage
@@ -305,8 +309,9 @@ class XmSteps(Protocol):
 
     def after_whole_pass(self, *, succeeded: bool) -> None:
         """Remet la durée de la coupure à zéro. Appelée après un passage entier qui a relu la base et examiné les
-        sorties (``_OUTAGE_OVER``), même si une autre étape a échoué. ``succeeded`` : aucune étape n'a échoué, et la
-        reprise est finie. Lui seul permet de croire le compte vide ou d'oublier un envoi commencé."""
+        sorties (``_OUTAGE_OVER``), même si une autre étape a échoué. ``succeeded`` : aucune étape n'a échoué, sauf
+        peut-être la photographie, et la reprise est finie. Lui seul permet de croire le compte vide ou d'oublier un
+        envoi commencé."""
         ...
 
     def watch_exits(self, *, decided: bool) -> None:
@@ -409,8 +414,12 @@ class XmAccountLoop:
             if current.stopping and not current.interrupted:
                 left, ended = self._towards_the_end(current)
             if current.examined and not self._owed & _OUTAGE_OVER:
-                done = partial(self._steps.after_whole_pass, succeeded=not (current.failed or self._owed))
+                failed = current.failed - _ONLY_SHOWN
+                done = partial(self._steps.after_whole_pass, succeeded=not (failed or self._owed))
                 self._told(current, XmStep.BASE_LOSS, done)
+        except TerminalLostError as error:  # après les étapes : battement, constat d'arrêt ou fin de passage
+            left = ended = None
+            self._interrupted(current, "xm_loop.terminal_lost", error)
         except BaseLostError as error:
             current.base_lost, left = True, None
             self._interrupted(current, "xm_loop.base_lost", error)

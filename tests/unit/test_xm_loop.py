@@ -628,14 +628,18 @@ def test_a_brief_return_of_the_base_is_not_a_whole_pass(running: Bench) -> None:
     assert running.calls[-1] == "after_whole_pass"
 
 
-def test_a_failure_foreign_to_the_base_does_not_keep_the_outage_counting(running: Bench) -> None:
-    """Sinon, deux coupures brèves à des heures d'écart finiraient par tout fermer."""
-    running.steps.does["write_snapshot"] = lambda: False
+@pytest.mark.parametrize(("step", "succeeded"), [("read_market", False), ("write_snapshot", True)])
+def test_a_failure_foreign_to_the_base_does_not_keep_the_outage_counting(
+    running: Bench, step: str, succeeded: bool
+) -> None:
+    """Sinon, deux coupures brèves à des heures d'écart finiraient par tout fermer. Croire le compte vide demande encore
+    que tout réussisse, sauf la photographie : elle ne dit rien du compte."""
+    running.steps.does[step] = lambda: False
     running.run()
     assert running.calls[-1] == "after_whole_pass"
     running.steps.does.clear()
     running.run()
-    assert running.steps.whole == [True, False, True]  # croire le compte vide demande encore que tout réussisse
+    assert running.steps.whole == [True, succeeded, True]
 
 
 def test_two_brief_outages_are_not_one_long_one_when_the_register_fails(running: Bench) -> None:
@@ -860,6 +864,30 @@ def test_a_stop_never_ends_on_an_interrupted_pass(running: Bench, error: Excepti
     running.steps.does["settle_unknown"] = raising(error)
     view = running.run()
     assert (view.ended, view.left) == (None, None)
+
+
+@pytest.mark.parametrize("step", ["beat", "left", "after_whole_pass"])
+def test_a_terminal_lost_after_the_steps_finishes_the_pass_without_an_end(running: Bench, step: str) -> None:
+    """Le terminal se perd après les étapes, pendant un arrêt demandé, alors que tout est à plat. Le passage finit et
+    se montre, les sorties restent surveillées, et la fin ne se prononce qu'après une reprise entière."""
+    running.loop.request_stop()
+    running.steps.does[step] = raising(TerminalLostError("terminal perdu"))
+    watched = len(running.steps.watched)
+    begun = running.seconds
+    view = running.run()
+    assert (view.finished_at, view.ended, view.left) == (begun, None, None)
+    assert running.loop.view is view and len(running.steps.watched) == watched + 1
+    assert running.steps.outages == []  # la base répond : sa règle ne compte pas
+    del running.steps.does[step]
+    assert running.run().ended == Ended(kind=EndKind.FLAT)
+    assert "rebuild" in running.calls and "reload" in running.calls
+
+
+def test_a_snapshot_never_written_does_not_hold_a_stop(running: Bench) -> None:
+    running.steps.does["write_snapshot"] = lambda: False
+    running.run()
+    running.loop.request_stop()
+    assert running.run().ended == Ended(kind=EndKind.FLAT)
 
 
 def test_positions_unread_never_end_a_stop(running: Bench) -> None:
