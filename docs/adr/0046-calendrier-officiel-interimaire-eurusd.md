@@ -386,6 +386,195 @@ va jusqu'à la prochaine fermeture forcée du week-end, la détention réellemen
 Chantier 1 : lecture par `control.risk`, horizon compris, tests d'abord (protection financière). Aucune migration,
 aucune dépendance nouvelle, aucun contrat figé changé, aucun type ajouté dans `core/contracts`.
 
+### Amendement 2 (2026-12-23) : durée de détention et fermeture du vendredi quand l'heure du serveur est en doute
+
+Statut : **approuvé** le 2026-12-23, décision du propriétaire du même jour. Documentation seule : le code vient ensuite,
+essais rouges d'abord. Complète l'amendement 1, dont le § A2 décrit la durée de détention et la fermeture du week-end.
+
+#### Contexte
+
+- L'heure du serveur se convertit en UTC avec un écart **mesuré**, confirmé par deux mesures concordantes. Sans écart
+  confirmé, l'heure est **en doute** : rien n'est converti ni deviné.
+- **Préalables.** Sur `main`, une seule heure d'ouverture refusée retient toutes les sorties, arrêt demandé compris,
+  et une heure plus ancienne que la première mesure peut être convertie avec une heure d'erreur. La branche
+  `lot1/sorties-heure-refusee` (`a76d9700`) corrige le premier défaut, la branche `lot1/heure-serveur-par-compte` le
+  second. Ce qui suit décrit l'état **avec** les deux.
+- Une phrase du § A2 est remplacée : « Si cette heure ou le décalage du serveur est inconnu, la fermeture intervient
+  dès le vendredi 00:00 UTC. » Elle reste vraie pour une heure limite inconnue. Pour un décalage en doute, A4
+  s'applique.
+- **Durée.** Un mandat peut fixer `max_holding_days`. Si l'heure d'ouverture d'une position est refusée, sa durée
+  n'est plus suivie : alerte critique, mais aucune fermeture. Le retard n'a pas de limite.
+- **Vendredi.** Sans détention permise le week-end, toutes les positions sont fermées à la première seconde de doute.
+  Or l'heure est en doute après chaque démarrage : un simple redémarrage le vendredi fermerait tout, sans retour.
+
+**Début d'un doute.** Le premier de ces instants : le démarrage du service ; la première mesure discordante ; 15
+minutes après la dernière mesure retenue. Jamais l'instant où le programme le remarque. **Fin d'un doute** : un écart
+confirmé par deux mesures concordantes, à 60 secondes au moins et 15 minutes au plus l'une de l'autre. Une seule
+mesure ne suffit pas, même récente.
+
+#### A3. Durée maximale de détention
+
+S'applique seulement si le mandat fixe `max_holding_days`, et seulement aux positions ouvertes par le programme.
+
+**1. D'où part la durée.** Le premier de ces cas qui s'applique :
+
+| Cas | Départ de la durée | Erreur possible |
+| --- | --- | --- |
+| a. L'heure d'ouverture se convertit, ou la base la contient déjà : relevé du compte, ou transaction d'ouverture | cette heure | aucune |
+| b. Sinon, l'ordre signé qui a ouvert la position est retrouvé, sans ambiguïté | l'heure UTC de cet ordre | fermeture en avance ; jamais en retard si l'horloge du poste est juste |
+| c. Ni l'un ni l'autre | aucun : la durée n'est **plus suivie** | voir le point 3 |
+
+Dans le cas a, le relevé se compare par le ticket, seul numéro qu'il garde, et la transaction par l'identifiant de la
+position. Si le ticket a changé, le relevé n'est pas retrouvé, et l'on passe à la transaction, puis au cas b.
+
+Après un redémarrage, l'heure d'une position plus ancienne que la première mesure reste refusée, même quand l'écart
+est confirmé. Le cas b sera donc courant s'il n'existe aucun relevé.
+
+**Lien entre la position et l'ordre.** Il passe par le commentaire de l'ordre, lu sur la position ou, à défaut, sur la
+transaction d'ouverture du courtier qui porte le même identifiant de position, puis comparé aux commandes du compte en
+base. Le ticket seul ne suffit jamais, car il peut changer. Si le courtier efface ou coupe ce commentaire, ou si deux
+commandes correspondent, l'ordre n'est pas retrouvé. **Le cas c peut donc toucher une position normale.** La façon
+dont XM garde ce commentaire se mesure avant tout emploi sur un compte XM.
+
+**2. Avance du cas b.** On retient toujours l'heure de l'ordre. Pour un ordre au marché, l'avance est d'environ **5
+minutes**, durée de vie maximale d'une commande, plus son délai d'exécution. Un ordre en attente peut attendre 31
+jours : **la position peut être fermée dès qu'elle s'ouvre.** Un relevé plus récent, sans la position, ne raccourcit
+pas cette avance : il ne garde pas les ordres en attente, et la liste des positions peut être vide juste après une
+connexion (`H-XM-POSITIONS-SYNC`). Il n'y a pas de retard si l'horloge du poste est juste.
+
+**3. Retard limité du cas c.** La position est fermée sous le motif `HOLDING_RULE` au plus **15 minutes** après la
+perte du suivi (`HOLDING_UNTRACKED_MAX_MINUTES = 15`). C'est une fermeture nouvelle.
+- La perte de suivi commence au premier passage où les cas a et b échouent. Cet instant est écrit une seule fois en
+  base, **par identifiant de position**, et ne bouge plus. Un redémarrage ne le remet pas à zéro. S'il est illisible,
+  non écrit ou incohérent (voir A4, point 4), il n'y a aucun délai.
+- Juste avant d'inscrire la fermeture, les cas a et b sont relus. Elle n'est inscrite que s'ils échouent encore. Si
+  l'heure redevient connue avant la limite, la durée exacte reprend.
+- Avec `max_holding_days = 0`, la fermeture est due aussitôt, sans lire aucune heure.
+
+**4. Alertes.**
+- Cas b : avertissement, avec l'heure de l'ordre retenue.
+- Cas c : alerte **critique** dès la perte du suivi, avec le ticket et l'heure de fermeture prévue, répétée toutes les
+  5 minutes, puis à la fin. L'écran affiche « Durée non suivie, fermeture prévue à HH:MM UTC ».
+
+**5. Sans effet ailleurs.** L'arrêt demandé, l'arrêt d'urgence et la fermeture du week-end ne lisent aucun de ces cas.
+Un défaut ici ne les retient pas, ne les retarde pas et ne les annule pas. Une durée non suivie n'autorise aucune
+entrée.
+
+#### A4. Fermeture du vendredi
+
+S'applique seulement si le mandat interdit la détention le week-end. « Vendredi » s'entend en UTC.
+
+**1. Entrées.** Refusées dès la première seconde de doute, jusqu'à ce que l'écart soit confirmé.
+
+**2. Fermeture.** Dans le doute, toutes les positions du programme sont fermées au **premier** de ces instants :
+- **5 minutes** après le début du doute (`FRIDAY_DOUBT_MAX_MINUTES = 5`) ;
+- dès que les doutes de ce vendredi totalisent **15 minutes** (`FRIDAY_DOUBT_TOTAL_MINUTES = 15`) ; tout nouveau doute
+  du même vendredi ferme alors aussitôt ;
+- à l'heure limite du vendredi, et **jamais après 18:00 UTC** (`FRIDAY_DOUBT_LATEST_UTC = 18:00`), même si le réglage
+  de l'heure limite est plus tardif. Un doute né après cet instant ferme aussitôt.
+
+Une position apparue pendant le doute n'a pas de délai propre : elle suit le doute en cours.
+
+**3. Redémarrages.** Le début et la fin de chaque doute, ainsi que la dernière mesure retenue, sont gardés en base. Le
+début est écrit avant toute autre action.
+- Doute déjà ouvert en base : le délai **continue** depuis son début, temps d'arrêt compris. Redémarrer ne le remet
+  jamais à zéro.
+- Aucun doute ouvert, car l'écart était confirmé avant l'arrêt : si le service repart moins de 15 minutes après la
+  dernière mesure retenue, un nouveau doute commence à ce démarrage. Sinon, le doute a commencé 15 minutes après cette
+  mesure, pendant l'arrêt.
+- Aucune trace en base, par exemple au tout premier démarrage : aucun délai.
+- Écart confirmé, puis panne avant que la fin du doute soit écrite : le doute paraît encore ouvert, et la fermeture
+  vient plus tôt.
+- Conséquence : un service arrêté le jeudi soir avec une position ouverte, puis relancé le vendredi, ferme tout au
+  démarrage.
+- Démarrages répétés avec, chaque fois, une courte confirmation : la limite totale de 15 minutes s'applique.
+- Doute commencé le jeudi : il compte depuis son vrai début. S'il a déjà 5 minutes le vendredi à 00:00 UTC, la
+  fermeture est immédiate.
+
+**4. Mémoire absente.** Si ces instants ne peuvent être ni lus ni écrits, ou sont incohérents (début dans le futur ou
+recul de l'horloge, au-delà de 2 secondes), il n'y a **aucun délai**. Si la base était indisponible et revient pendant
+un doute, la fermeture est inscrite aussitôt.
+
+**5. Inchangé.** Heure limite inconnue : fermeture dès le vendredi 00:00 UTC. **Hors du doute** : fermeture à l'heure
+limite réglée, 18:00 UTC par défaut, réglable de 12:00 à 20:00. Samedi et dimanche : fermeture due. Une fermeture
+inscrite n'est jamais retirée, même si l'heure revient. La couverture du calendrier (§ A2) ne change pas.
+
+**6. Alerte.** Dès le début du doute, un avertissement donne l'heure de fermeture prévue. La fermeture est journalisée
+avec son motif : délai, total, heure limite ou mémoire absente.
+
+##### Exemples, un vendredi, heure limite 18:00 UTC
+
+| Situation | Effet |
+| --- | --- |
+| Démarrage à 10:00 après un arrêt bref, écart confirmé à 10:02 | aucune fermeture ; entrées refusées pendant 2 minutes |
+| Doute à 10:00, redémarrages à 10:01 et à 10:03, aucune confirmation | fermeture à 10:05 |
+| Doute à 10:00, service arrêté de 10:01 à 10:20 | fermeture au redémarrage de 10:20 |
+| Écart confirmé, dernière mesure à 10:00, service arrêté de 10:01 à 10:40 | fermeture au redémarrage de 10:40 |
+| Quatre doutes de 4 minutes chacun, séparés par une confirmation | fermeture à la 3e minute du quatrième |
+| Doute à 17:58 | fermeture à 18:00 |
+
+La fermeture est inscrite au premier passage de la boucle à partir de l'instant indiqué, pas à la seconde exacte.
+
+#### Ce que ces règles ne garantissent pas
+
+- **Décider n'est pas exécuter.** Une fermeture inscrite demande encore une connexion, un marché ouvert et un prix
+  vivant. Elle reste due et part dès que possible. D'ici là, seul le stop posé chez le courtier protège la position.
+- **Week-end traversé.** Si le service s'arrête avant d'inscrire la fermeture et ne repart que le lundi, cette règle
+  ne ferme plus rien : la position a passé le week-end avec son seul stop. Une règle pour ce cas serait à proposer à
+  part.
+- **Arrêt d'urgence.** Aujourd'hui, il refuse les entrées, mais le service n'émet encore aucune fermeture sous ce
+  motif.
+- **Base indisponible.** Aucune fermeture ne peut être inscrite, comme aujourd'hui : alerte critique, entrées
+  refusées.
+- **Mandat absent, multiple ou illisible.** Ni A3 ni A4 ne décide rien : alerte critique. L'arrêt demandé, lui, ferme.
+- **Alertes.** Aujourd'hui, une alerte critique est une ligne de journal ; rien ne l'envoie au propriétaire. Cet
+  amendement exige l'alerte dans le journal et à l'écran. Un envoi serait à proposer à part.
+- **Entrées bloquées plus longtemps que le doute.** Après un redémarrage, une position dont l'heure reste refusée
+  empêche tout nouveau relevé du compte : aucune entrée n'est possible tant qu'elle est ouverte, jusqu'à 10 jours avec
+  les mandats d'exemple. D'anciennes transactions peuvent avoir le même effet, sans position ouverte. C'est prudent ;
+  en sortir demanderait une décision à part.
+- **Fermetures inutiles.** Un marché très calme, une connexion lente au démarrage ou une coupure de plus de 20 minutes
+  environ peuvent tout fermer un vendredi. Un redémarrage ordinaire demanderait un peu plus d'une minute : calculé,
+  pas mesuré chez XM.
+- **18:00 UTC est une hypothèse** (`H-XM-SESSION-FRI-CUTOFF`). Un vendredi férié ou une clôture avancée, comme les
+  25/12 et 01/01, ne sont pas couverts. Ces deux points se règlent **avant** le premier ordre en démo XM.
+
+#### Portée et réalisation
+
+- Simulation d'abord. La mesure de l'écart n'est encore appelée par aucun service, et la session simulée a toujours un
+  écart nul : seuls les essais montreront un doute, tant que cette étape n'est pas construite. L'emploi sur un compte
+  XM demande un accord distinct. Le mode réel reste verrouillé.
+- Aucun stop élargi, aucune limite de perte relevée, aucune entrée permise dans le doute. **Assouplissement
+  voulu :** un doute levé à temps ne ferme plus rien, et la position peut rester jusqu'à l'heure limite. Aujourd'hui, elle
+  serait fermée à la première seconde.
+- Les quatre nombres sont des plafonds écrits dans `control/risk`. Un réglage ne peut que les réduire.
+- Garder ces instants en base demande une **migration**, soumise à part. Elle porte aussi le droit de lecture dont
+  l'écran a besoin. Tant qu'elle n'est pas appliquée, A3-c et A4 ferment sans délai.
+- Aucun contrat figé ne change. Tout essai existant à modifier est soumis au propriétaire par son diff exact.
+- Rien n'est fusionné avant la fin de l'essai simulé.
+
+#### Essais exigés, en échec d'abord
+
+1. **A3** : cas a, b et c ; commentaire effacé, coupé, ou deux commandes qui correspondent ; ordre en attente, y
+   compris quand un relevé plus récent ne montre aucune position ; ticket changé, dans chacun des cas a, b et c ;
+   `max_holding_days = 0` ; aucune fermeture à 14 min 59 s, fermeture à 15 minutes ; retour de l'heure avant la limite
+   ; cas a et b relus avant de fermer ; alerte au début, répétée et à la fin ; redémarrage pendant le cas c ; mémoire
+   illisible.
+2. **A3 sans effet ailleurs** : l'arrêt demandé et le week-end ferment alors que le calcul de durée échoue. Un arrêt
+   d'urgence actif le reste et refuse les entrées, pendant un doute comme après sa fin. Dès que l'arrêt d'urgence émet
+   ses fermetures, elles partent aussi alors que ce calcul échoue : essai exigé avant tout ordre en démo XM.
+3. **A4** : entrée refusée à la première seconde ; aucune fermeture à 4 min 59 s, fermeture à 5 minutes ; total à 14
+   min 59 s puis 15 minutes ; une seule mesure ou un échantillon récent ne suffit pas ; doute à 17:58, doute né après
+   18:00, réglage à 19:00 ; position apparue pendant le doute ; mandat absent.
+4. **Redémarrages et mémoire** : chaque ligne des exemples ; dix redémarrages rapprochés ; premier démarrage sans
+   aucune trace ; panne avant l'écriture de la fin d'un doute ; doute venu du jeudi ; mémoire illisible, non écrite ou
+   dans le futur ; recul d'horloge de 1 seconde puis de 3 secondes ; base de retour pendant le doute ; arrêts de moins
+   de 15 minutes, de 15 à 20 minutes, puis de plus de 20 minutes ; redémarrage le lundi, pour fixer la limite dite
+   plus haut.
+5. **Réglages** : augmenter un des quatre nombres est refusé.
+6. Une fermeture inscrite reste due après le retour de l'heure. Aucune position d'un autre programme n'est fermée.
+7. **En CI sur PostgreSQL** : écriture, relecture après redémarrage et droits.
+
 ## Critères de réalisation, preuves attendues
 
 1. **Contrats.** Tests de contrat de `ScheduledRelease`, `ScheduledReleaseList` et `CalendarVerification`. Montée de

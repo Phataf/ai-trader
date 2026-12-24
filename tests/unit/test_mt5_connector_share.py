@@ -15,7 +15,7 @@ import pytest
 
 from tests.fake_broker_support import COMMENT, FX, LOGIN, MAGIC, PASSWORD, SERVER, close, make_broker, market, quote
 from tests.mt5_simulator import SimulatedMt5
-from tests.mt5_support import FakeTime, build_service, demo_config, policy
+from tests.mt5_support import FakeTime, build_service, demo_config, fresh_lease_for_tests, policy
 from traderia.core.contracts.enums import RequestCategory as Q
 from traderia.core.contracts.enums import Side
 from traderia.core.ports import BrokerOrderType, BrokerPosition, BrokerRequest, TradeAction
@@ -197,7 +197,14 @@ def ready_adapter() -> tuple[Mt5Broker, FakeBroker, FakeTime, RateLimiter]:
     broker = make_broker(connect=False)
     time = FakeTime()
     limiter = RateLimiter(policy(), monotonic=time.monotonic, sleep=time.sleep)
-    adapter = Mt5Broker(SimulatedMt5(broker), demo_config(), limiter, trading_enabled=True, monotonic=time.monotonic)
+    adapter = Mt5Broker(
+        SimulatedMt5(broker),
+        demo_config(),
+        limiter,
+        trading_enabled=True,
+        monotonic=time.monotonic,
+        lease=fresh_lease_for_tests(time.monotonic),
+    )
     adapter.connect(LOGIN, SERVER, PASSWORD)
     quote(broker, "1.10000", "1.10010")
     return adapter, broker, time, limiter
