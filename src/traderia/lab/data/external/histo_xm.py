@@ -21,7 +21,9 @@ bloquante, sur le modèle de ``import_mt5_csv`` :
    fermée et récente, ouverture des semaines, heure de cotation. Avant toute écriture ; aucun paramètre ne les
    contourne. Un jeu ``SIMULATED`` n'y est pas soumis et ses notes le disent ;
 5. **lecture et contrôle qualité** : ``read_mt5_bars_csv`` (horodatages du serveur convertis par la convention
-   déclarée), puis ``check_bars`` ; aucune barre n'est retirée, une barre de fermeture est signalée ;
+   déclarée), puis ``check_bars`` ; aucune barre n'est retirée, une barre de fermeture est signalée. Seule exception,
+   la date de coupure ``before`` : une barre qui finit après elle reste hors du jeu, ses prix ne sont pas lus. Les
+   étapes 2 à 4 bis jugent toujours le dossier entier ;
 6. **heures brutes** : chaque barre gardée garde l'heure du serveur, texte lu tel quel, à côté de son heure UTC, dans
    le fichier compagnon ``server_times/<symbole>_<unité>.parquet`` de la version, hors de ``data/`` : il est inscrit
    dans ``companion_files`` (ADR 0053), entre dans ``content_sha256`` et est contrôlé par ``catalog.verify``, mais
@@ -36,7 +38,7 @@ import json
 import os
 import re
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
@@ -430,10 +432,13 @@ def import_histo_xm(
     clock: Clock,
     expected_period: tuple[datetime, datetime] | None = None,
     thresholds: QualityThresholds = DEFAULT_THRESHOLDS,
+    before: datetime | None = None,
 ) -> tuple[DatasetDescriptor, DataQualityReport]:
     check_rights(licence)
     if time_basis is None:
         raise LabDataError("convention horaire déclarée exigée (résultat de D12) : aucune conversion supposée")
+    if before is not None and before.utcoffset() is None:
+        raise LabDataError("date de coupure sans fuseau : refusée")
     manifest, manifest_sha256 = _read_manifest(directory)
     origin = _origin(manifest["data_origin"])
     account_ref, price_source = _labels(origin, manifest["account_ref"], manifest["price_source"])
@@ -459,11 +464,17 @@ def import_histo_xm(
     )
     symbol = str(manifest["symbol"])
     source_ref = f"{manifest['module']} {manifest['module_version']}, manifeste sha256 {manifest_sha256}"
+    removed = (
+        "Aucune barre retirée"
+        if before is None
+        else f"Barres finissant après le {before.astimezone(UTC):%Y-%m-%d %H:%M} UTC gardées hors du jeu ; "
+        "aucune autre retirée"
+    )
     notes = (
         f"{NOTES[origin]} D12 : écart du serveur {manifest['server_utc_offset_seconds']} s, le "
         f"{manifest['server_offset_measured_at']} (mesure ponctuelle). Symbole déclaré par compte : {SYMBOLS_PATH}, "
         f"sha256 {declared.sha256}. Barre en formation exclue par le collecteur. "
-        "Aucune barre retirée ; fermetures signalées au contrôle qualité. "
+        f"{removed} ; fermetures signalées au contrôle qualité. "
         f"{basis_note} {checks_note}"
     )
     if origin is DataOrigin.SIMULATED and any(XM_MENTION.search(text) for text in (title, notes, source_ref)):
@@ -479,7 +490,10 @@ def import_histo_xm(
         account_ref=account_ref,
         time_basis=time_basis,
         data_origin=origin,
+        before=before,
     )
+    if before is not None:
+        notes = f"{notes} Barres tenues à l'écart : {parsed.held_back}."
     findings = check_bars(
         parsed.bars,
         symbol=symbol,

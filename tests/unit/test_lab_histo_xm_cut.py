@@ -23,7 +23,6 @@ from tests.unit.test_lab_histo_xm_import import (
     write_histo,
 )
 from traderia.cli.app import app
-from traderia.core.contracts.lab import QualityCheck
 from traderia.lab.data import DatasetCatalog, LabDataError
 
 pytestmark = pytest.mark.unit
@@ -87,8 +86,8 @@ def test_the_prices_held_back_are_never_read(tmp_path: Path) -> None:
     directory = _reading(tmp_path, lines)
     _, _, whole = _import(tmp_path, directory, "whole")
     _, descriptor, cut = _import(tmp_path, directory, "cut", before=CUT)
-    assert QualityCheck.INVALID_ROW in {finding.check for finding in whole.findings}
-    assert QualityCheck.INVALID_ROW not in {finding.check for finding in cut.findings}
+    assert "INVALID_ROW" in {finding.check for finding in whole.findings}
+    assert "INVALID_ROW" not in {finding.check for finding in cut.findings}
     assert descriptor.row_count == 8
 
 

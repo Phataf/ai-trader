@@ -157,6 +157,8 @@ powershell.exe -NoProfile -File .\ops\windows\histo-launch.ps1 -Accounts 'config
 - L'import (`import_histo_xm`) convertit les heures et refuse si la base horaire déclarée (New York + 7 h ou Europe de
   l'Est, règle H1 2.0.0) n'est pas prouvée par les ouvertures, les clôtures et l'activité, ou si le symbole n'est pas
   exactement celui déclaré pour le compte. Le contrôle à blanc du vrai jeu demande un accord distinct du propriétaire.
+- Une période peut rester hors du laboratoire : `--before` (voir `cli-administration.md`). Le dossier ne change pas ;
+  il contient toujours ces barres, et aucun autre importeur ne doit le lire.
 - La colonne `spread` des barres n'est pas une mesure de spread : aucune statistique de coût ne s'en déduit.
 - Un dossier sans manifeste (interruption, disque plein) reste en place et n'est jamais complété à la main.
 - On ne relance jamais HISTO-XM : une nouvelle lecture demande une nouvelle fiche et un nouvel accord.
