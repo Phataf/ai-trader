@@ -10,6 +10,11 @@ Fonction pure : l'appelant fournit ce qu'il vient de lire dans le terminal (``Re
 - L'âge de la **lecture** compte toujours ; l'âge de la **cotation** ne compte que pour une entrée. Sur un marché calme,
   relire rend le même vieux prix : l'exiger récent retiendrait une fermeture ou un stop plus serré, donc garderait un
   risque plus grand. Le serveur juge lui aussi ces demandes sur la dernière cotation.
+- **Prix sans heure** (``UndatedPrice``) : l'heure du serveur est refusée. Une fermeture part quand même, si le prix est
+  prouvé vivant : son repère brut a changé depuis moins que l'âge admis. Une entrée ou un déplacement de stop est
+  refusé ; l'ancien stop reste chez le courtier.
+- L'échéance d'un ordre en attente s'écrit à l'heure du serveur, avec l'écart d'aujourd'hui. Si l'heure change avant
+  elle, aux États-Unis ou en Europe, l'ordre est refusé ; il n'est jamais remplacé par un ordre sans échéance.
 - Une entrée que le symbole ne permettrait pas de fermer au marché est refusée, ordre en attente compris.
 - La position est comparée à celle que le contrôle a signée. Le stop ne compte que pour un déplacement de stop : un stop
   changé ne doit jamais retenir une fermeture.
@@ -28,6 +33,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Final
 
+from traderia.core.clock_changes import ClockRulesMissingError, crosses_clock_change
 from traderia.core.contracts import DataOrigin, ManagementCommand, OrderCommand, Side, SymbolSpec, Tick
 from traderia.core.contracts.enums import ExpirationMode, FillingMode, ManagementAction, OrderType
 from traderia.core.ports import (
@@ -57,6 +63,7 @@ _PENDING: Final = {
 }
 _BELOW_PRICE: Final = frozenset({BrokerOrderType.BUY_LIMIT, BrokerOrderType.SELL_STOP})
 _ACTIVE: Final = frozenset({OrderState.STARTED, OrderState.PLACED, OrderState.PARTIAL})
+_CLOSES: Final = frozenset({ManagementAction.CLOSE, ManagementAction.PARTIAL_CLOSE})
 
 
 class PreparationRefusedError(ValueError):
@@ -72,7 +79,7 @@ class PreparationLimits:
     """Âges admis, donnés par la configuration : aucun n'a de valeur par défaut."""
 
     read_max_age_seconds: int  # âge de la lecture du terminal, exigé pour toute action
-    quote_max_age_seconds: int  # âge de la dernière cotation, exigé pour une entrée seulement
+    quote_max_age_seconds: int  # âge de la dernière cotation, exigé pour une entrée, ou d'une fermeture sans heure
     spec_max_age_seconds: int
     clock_skew_seconds: int
 
@@ -85,6 +92,26 @@ class PreparationLimits:
         ):
             if not low <= getattr(self, name) <= high:
                 raise ValueError(f"{name} hors bornes [{low}, {high}]")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UndatedPrice:
+    """Dernier prix d'un symbole dont l'heure est refusée. Il ne sert qu'à fermer."""
+
+    account_ref: str
+    symbol: str
+    bid: Decimal
+    ask: Decimal
+    data_origin: DataOrigin
+    unchanged_seconds: float | None  # depuis le dernier changement du repère brut ; ``None`` : jamais vu changer
+
+    def __post_init__(self) -> None:
+        """Les contrôles d'un prix daté (``Tick``) : l'heure manque, le prix doit rester possible."""
+        if not (self.bid.is_finite() and self.ask.is_finite()) or self.bid <= 0 or self.ask < self.bid:
+            raise ValueError("prix sans heure impossible : nul, négatif, non fini ou croisé")
+
+    def lives(self, max_age_seconds: int) -> bool:
+        return self.unchanged_seconds is not None and 0 <= self.unchanged_seconds <= max_age_seconds
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -101,6 +128,7 @@ class Readings:
     tick: Tick | None
     positions: tuple[BrokerPosition, ...] | None
     orders: tuple[BrokerOrder, ...] | None
+    undated: UndatedPrice | None = None  # le prix, quand son heure est refusée ; ``tick`` est alors ``None``
 
 
 def prepare_request(
@@ -113,11 +141,13 @@ def prepare_request(
         return _cancellation(command, readings)  # ni prix ni caractéristiques : rien ne doit retenir une annulation
     market = _market(command, readings, limits)
     if isinstance(command, OrderCommand):
-        if not _recent(market.tick.time_utc, readings.now, limits.quote_max_age_seconds, limits):
+        tick = _dated(market)
+        if not _recent(tick.time_utc, readings.now, limits.quote_max_age_seconds, limits):
             raise PreparationRefusedError("QUOTE_STALE", "dernière cotation trop ancienne pour une entrée")
-        return _entry(command, market)
+        return _entry(command, market, tick, readings.now)
     position = _position(command, readings)
     if command.action is ManagementAction.MOVE_STOP:
+        _dated(market)
         return _stop_move(command, position, market)
     return _close(command, position, market)
 
@@ -130,7 +160,7 @@ class _Market:
     """Prix et caractéristiques vérifiés : présents, du bon compte et du bon symbole. Seul l'âge du prix est à part."""
 
     spec: SymbolSpec
-    tick: Tick
+    tick: Tick | UndatedPrice
 
     @property
     def minimum_distance(self) -> Decimal:
@@ -164,7 +194,7 @@ def _check_session(command: OrderCommand | ManagementCommand, readings: Readings
 
 
 def _market(command: OrderCommand | ManagementCommand, readings: Readings, limits: PreparationLimits) -> _Market:
-    spec, tick = readings.spec, readings.tick
+    spec, tick = readings.spec, readings.tick or readings.undated
     if spec is None:
         raise PreparationRefusedError("SPEC_MISSING", "caractéristiques du symbole absentes")
     if tick is None:
@@ -178,7 +208,19 @@ def _market(command: OrderCommand | ManagementCommand, readings: Readings, limit
         raise _not_simulated()
     if not _recent(spec.captured_at, readings.now, limits.spec_max_age_seconds, limits):
         raise PreparationRefusedError("SPEC_STALE", "caractéristiques périmées ou datées dans le futur")
+    if isinstance(tick, UndatedPrice) and _closes(command) and not tick.lives(limits.quote_max_age_seconds):
+        raise PreparationRefusedError("PRICE_UNPROVEN", "prix sans heure, dont aucun changement récent n'est constaté")
     return _Market(spec, tick)
+
+
+def _closes(command: OrderCommand | ManagementCommand) -> bool:
+    return isinstance(command, ManagementCommand) and command.action in _CLOSES
+
+
+def _dated(market: _Market) -> Tick:
+    if isinstance(market.tick, UndatedPrice):
+        raise PreparationRefusedError("PRICE_UNDATED", "heure du prix refusée : seule une fermeture peut partir")
+    return market.tick
 
 
 def _position(command: ManagementCommand, readings: Readings) -> BrokerPosition:
@@ -248,13 +290,13 @@ def _market_filling(spec: SymbolSpec) -> FillingPolicy:
 # --- entrées --------------------------------------------------------------------------------------------------------
 
 
-def _entry(command: OrderCommand, market: _Market) -> BrokerRequest:
+def _entry(command: OrderCommand, market: _Market, tick: Tick, now: datetime) -> BrokerRequest:
     if command.side not in _ENTRY_SIDES.get(market.spec.trade_mode, frozenset()):
         raise PreparationRefusedError("ENTRY_NOT_ALLOWED", "entrée interdite par le mode de négociation du symbole")
     _check_volume(command.volume_lots, market.spec)
     filling = _market_filling(market.spec)  # même pour un ordre en attente : il faudra pouvoir fermer au marché
     if command.order_type is not OrderType.MARKET:
-        return _pending(command, market)
+        return _pending(command, market, tick, now)
     reference = market.to_close(command.side)
     return BrokerRequest(
         action=TradeAction.DEAL,
@@ -271,7 +313,7 @@ def _entry(command: OrderCommand, market: _Market) -> BrokerRequest:
     )
 
 
-def _pending(command: OrderCommand, market: _Market) -> BrokerRequest:
+def _pending(command: OrderCommand, market: _Market, tick: Tick, now: datetime) -> BrokerRequest:
     assert command.price is not None  # noqa: S101 (garanti par OrderCommand)
     price, order_type = command.price, _PENDING[command.side, command.order_type]
     if _toward(price, upward=False, spec=market.spec) != price:
@@ -280,7 +322,7 @@ def _pending(command: OrderCommand, market: _Market) -> BrokerRequest:
     gap = current - price if order_type in _BELOW_PRICE else price - current
     if gap <= ZERO or gap < market.minimum_distance:
         raise PreparationRefusedError("PRICE_TOO_CLOSE", "prix d'entrée dépassé ou sous la distance minimale")
-    time_policy, expiration = _expiry(command, market)
+    time_policy, expiration = _expiry(command, market.spec, tick, now)
     return BrokerRequest(
         action=TradeAction.PENDING,
         symbol=command.symbol,
@@ -298,15 +340,28 @@ def _pending(command: OrderCommand, market: _Market) -> BrokerRequest:
     )
 
 
-def _expiry(command: OrderCommand, market: _Market) -> tuple[TimePolicy, int | None]:
-    """Échéance en heure du serveur, dont le décalage vient du prix lui-même (heure brute et heure UTC)."""
+def _expiry(command: OrderCommand, spec: SymbolSpec, tick: Tick, now: datetime) -> tuple[TimePolicy, int | None]:
+    """Échéance en heure du serveur, dont le décalage vient du prix lui-même (heure brute et heure UTC). Il ne vaut que
+    jusqu'au prochain changement d'heure."""
     assert command.pending_expires_at is not None  # noqa: S101 (garanti par OrderCommand)
-    if market.spec.accepts_server_side_expiry:
-        offset = round(market.tick.time_msc / 1000 - market.tick.time_utc.timestamp())
+    if spec.accepts_server_side_expiry:
+        _check_no_clock_change(now, command.pending_expires_at)
+        offset = round(tick.time_msc / 1000 - tick.time_utc.timestamp())
         return TimePolicy.SPECIFIED, int(command.pending_expires_at.timestamp()) + offset
-    if ExpirationMode.GTC in market.spec.expiration_modes:
+    if ExpirationMode.GTC in spec.expiration_modes:
         return TimePolicy.GTC, None  # le système l'annulera lui-même (ManagementReason.PENDING_EXPIRY)
     raise PreparationRefusedError("EXPIRY_UNAVAILABLE", "aucune échéance utilisable pour un ordre en attente")
+
+
+def _check_no_clock_change(now: datetime, expires_at: datetime) -> None:
+    try:
+        crosses = crosses_clock_change(now, expires_at)
+    except ClockRulesMissingError as error:
+        raise PreparationRefusedError("EXPIRY_CLOCK_UNKNOWN", "changements d'heure inconnus sur ce poste") from error
+    if crosses:
+        raise PreparationRefusedError(
+            "EXPIRY_CROSSES_CLOCK_CHANGE", "échéance après un changement d'heure aux États-Unis ou en Europe"
+        )
 
 
 # --- gestion --------------------------------------------------------------------------------------------------------

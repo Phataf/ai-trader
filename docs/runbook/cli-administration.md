@@ -101,15 +101,19 @@ n'écrit que dans le catalogue, hors de tout dépôt. **Un dossier de lecture n'
 dossier temporaire retiré à la fin, et rien n'est importé.
 
 ```powershell
-uv run traderia lab import-histo-xm <dossier de la lecture> --catalog <catalogue hors dépôt> --licence <licence.yaml> --dataset-id <identifiant> --version 1.0.0 --title "<titre>" --server-ny-offset <heures> --dry-run
+uv run traderia lab import-histo-xm <dossier de la lecture> --catalog <catalogue hors dépôt> --licence <licence.yaml> --dataset-id <identifiant> --version 1.0.0 --title "<titre>" (--server-ny-offset <heures> | --server-eastern-europe) --dry-run
 ```
 
 - `--server-ny-offset` : écart entre l'heure du serveur et l'heure de New York, en heures, tel que D12 l'a établi.
-  Sans lui, pas d'import : aucune conversion n'est supposée.
+  `--server-eastern-europe` déclare à la place un serveur à l'heure d'Europe de l'Est. Une base et une seule : sans
+  déclaration, pas d'import, aucune conversion n'est supposée et le programme n'en choisit aucune.
+- **Règle H1 2.0.0** (adaptateur 1.4.0), jeu du compte de démo : toutes les semaines ouvrent et ferment aux heures
+  de la base déclarée, les autres bases échouent, et l'activité (nombre de ticks seulement) se décale comme la base
+  le prévoit. Un refus donne le nombre de fautes de chaque base et n'en propose aucune.
 - `--timeframe M1` pour la seconde unité, sous un autre `--dataset-id`.
 - **Contrôles d'import C1 à C7** (adaptateur 1.3.0) : sur un jeu lu sur le compte de démo, avant toute écriture, l'appel
-  doit tomber en séance, la dernière barre être fermée et récente, les semaines ouvrir le lundi à 00:00 (10 % d'écarts
-  au plus) et l'heure de cotation ne pas venir après l'appel. Un refus nomme le contrôle (`contrôle d'import C<n>`), rien
+  doit tomber en séance, la dernière barre être fermée et récente, les semaines ouvrir à l'heure attendue de la base déclarée (10 %
+  d'écarts au plus) et l'heure de cotation ne pas venir après l'appel. Un refus nomme le contrôle (`contrôle d'import C<n>`), rien
   n'entre au catalogue et le dossier de lecture reste tel quel. Aucune option ne les contourne.
 - Un jeu du compte de démo importé par un adaptateur antérieur à 1.3.0 ne s'ouvre ni pour un backtest ni pour une
   lecture de barres : le réimporter sous une nouvelle version. **La lecture de A ne s'importe qu'avec la version 1.3.0 au moins.**

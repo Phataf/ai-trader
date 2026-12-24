@@ -6,7 +6,8 @@
   du gestionnaire de services Windows, chantier 6). Notificateur par défaut : le journal seul. Telegram ne sert que
   sur l'option explicite ``--telegram`` ; son activation réelle demande une autorisation distincte du propriétaire.
 - ``watch`` suit aussi l'arrêt d'urgence (tâche 4.11, E6) : niveau et instant de ``tia.kill_switch_states``, jamais
-  le motif ; une pause ou un arrêt est notifié avec la mention « origine non lue ».
+  le motif ; une pause ou un arrêt est notifié avec la mention « origine non lue ». « Aucun arrêt » n'est lu que d'un
+  service de contrôle en ordre.
 - Aucun secret en argument ni à l'écran ; aucune écriture en base.
 """
 
@@ -21,8 +22,9 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from traderia.api.ops import DEFAULT_HEARTBEAT_PATH, HeartbeatSettings, OpsHealth, load_heartbeat_settings
 from traderia.api.read import PgReadRepository, ReadRepository
+from traderia.api.reading import attempt
 from traderia.api.serve import DEFAULT_HOST, DEFAULT_PORT, ApiServeRefusedError, plan_serve
-from traderia.api.views import attempt
+from traderia.api.stop_reading import control_beat
 from traderia.cli.api import check_role, connect
 from traderia.config.loading import ConfigError
 from traderia.core.contracts import ClockCheck, OpsHealthReport, ServiceState
@@ -31,7 +33,7 @@ from traderia.core.ports import CheckedClock, Clock, SystemClock
 from traderia.notify.delivery import LogNotifier, Notifier
 from traderia.notify.messages import STATE_LABELS
 from traderia.notify.telegram import NotifierConfigurationError, TelegramNotifier, default_client
-from traderia.notify.watchdog import KillSwitchReading, Watchdog
+from traderia.notify.watchdog import KillSwitchReading, ReportSource, Watchdog
 from traderia.storage.db.environment import EnvironmentStartupRefusedError, check_startup
 from traderia.storage.db.settings import DEFAULT_SETTINGS_PATH, DatabaseSecretMissingError
 from traderia.vault import open_secret_store
@@ -75,17 +77,22 @@ def build_notifier(*, telegram: bool, store: Store, directory: Path, clock: Cloc
     return LogNotifier()
 
 
-def read_kill_switch(repo: ReadRepository) -> KillSwitchReading:
+def read_kill_switch(repo: ReadRepository, health: ReportSource | None = None) -> KillSwitchReading:
     """Niveau de l'arrêt d'urgence ; une lecture impossible, absente ou une valeur inconnue n'est pas un niveau.
 
+    « Aucun arrêt » n'est un niveau que si ``health`` montre un service de contrôle en ordre (``stop_reading``) ; un
+    arrêt actif est rendu dans tous les cas. Le battement se lit avant la ligne.
     Un échec n'est journalisé que par sa classe et son code SQLSTATE (``attempt``), jamais par son texte.
     """
+    confirmed = health is not None and control_beat(health()).healthy
     row = attempt("kill_switch", repo.kill_switch).value
     if row is None:
         return KillSwitchReading(level=None, since=None)
     try:
         level = KillSwitchLevel(row.level)
     except ValueError:
+        return KillSwitchReading(level=None, since=None)
+    if level is KillSwitchLevel.NONE and not confirmed:
         return KillSwitchReading(level=None, since=None)
     return KillSwitchReading(level=level, since=row.since)
 
@@ -163,7 +170,7 @@ def watch(  # noqa: PLR0917 - options de la ligne de commande
         notifier = build_notifier(telegram=telegram, store=store, directory=directory, clock=clock)
     except NotifierConfigurationError as exc:
         raise _fail(str(exc)) from None
-    dog = Watchdog(ops.health, notifier, clock, kill_switch=lambda: read_kill_switch(repo))
+    dog = Watchdog(ops.health, notifier, clock, kill_switch=lambda: read_kill_switch(repo, ops.health))
     typer.echo(
         f"Chien de garde {dog.instance_id} : il observe et notifie, il ne redémarre rien "
         f"({'Telegram' if telegram else 'journal seul'}, relevé toutes les {interval:g} s). Arrêt : Ctrl+C."

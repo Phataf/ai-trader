@@ -8,6 +8,9 @@ trades, R moyen. Il ne rend **aucun verdict** : ni critère tenu, ni seuil relâ
 Différence avec la porte 2 : il s'exécute aussi sous la profondeur de 520 jours de trading, et le dit. Une région de
 moins de trois jours de trading est refusée par ``assess_gate2``.
 
+Sur des barres XM, le texte retient les montants comme celui de la porte 2 : sous 30 trades dans un scénario ou dans un
+tiers, il n'en donne que le nombre. À coûts déclarés, il porte les trois mentions de la voie.
+
 Embargo : une région qui chevauche la période déjà vue par le cadrage (de ``GATE2_EXPOSED_FROM`` à ``SEEN_UNTIL``) est
 refusée avant toute mesure ; un backtest sur cette période serait une exposition nouvelle, qu'aucune base persistante
 n'enregistre ici. Les blocs d'avant et d'après restent lisibles, chacun séparément.
@@ -28,6 +31,7 @@ from traderia.lab.validation import TradingCalendar
 
 from .errors import BacktestError
 from .gate2 import (
+    AMOUNTS_WITHHELD,
     GATE2_EXPOSED_FROM,
     GATE2_MIN_DEPTH_TRADING_DAYS,
     GATE2_MIN_TRADES,
@@ -35,6 +39,7 @@ from .gate2 import (
     assess_gate2,
     gate2_depth,
     gate2_subperiods,
+    mentions_lines,
 )
 from .runner import BacktestReport
 
@@ -68,6 +73,8 @@ class ExploratoryReport:
     spread_multiplier: Decimal
     subperiod_net: tuple[Decimal, ...]
     mean_r: float | None
+    amounts_withheld: bool  # barres XM et trop peu de trades, comme la porte 2
+    mentions: tuple[str, ...]
 
     def text(self) -> str:
         """Rapport en français : la provenance, le titre fixe, puis la mention sur la rentabilité."""
@@ -77,20 +84,24 @@ class ExploratoryReport:
             if self.trading_days_before_seen < GATE2_MIN_DEPTH_TRADING_DAYS
             else "profondeur de la porte 2 atteinte"
         )
+        trades = f"Trades : {self.n_trades} trades ({GATE2_MIN_TRADES} exigés par la porte 2)"
+        amounts = [
+            f"{trades} ; R moyen : {mean_r}.",
+            f"Gain net après coûts : {self.net_realistic}.",
+            f"Gain net, spreads × {self.spread_multiplier} (1,5 au moins pour la porte 2) : {self.net_spread_stress}.",
+            "Gain net par tiers : " + " ; ".join(str(net) for net in self.subperiod_net) + ".",
+        ]
         return "\n".join(
             [
                 self.origin_line,
                 EXPLORATORY_TITLE,
                 NO_PROFITABILITY_PROOF,
+                *mentions_lines(self.mentions),
                 f"Expérience {self.experiment_id}, résultat {self.result_id} ; région du "
                 f"{self.start.isoformat()} au {self.end.isoformat()}.",
                 f"Profondeur : {self.trading_days} jours de trading lus, dont {self.trading_days_before_seen} avant le "
                 f"{GATE2_EXPOSED_FROM:%Y-%m-%d} ({GATE2_MIN_DEPTH_TRADING_DAYS} exigés par la porte 2) : {depth}.",
-                f"Trades : {self.n_trades} trades ({GATE2_MIN_TRADES} exigés par la porte 2) ; R moyen : {mean_r}.",
-                f"Gain net après coûts : {self.net_realistic}.",
-                f"Gain net, spreads × {self.spread_multiplier} (1,5 au moins pour la porte 2) : "
-                f"{self.net_spread_stress}.",
-                "Gain net par tiers : " + " ; ".join(str(net) for net in self.subperiod_net) + ".",
+                *([trades + ".", AMOUNTS_WITHHELD] if self.amounts_withheld else amounts),
                 SPREAD_NOTE + ".",
                 "Aucune admission : ce rapport ne décide rien ; l'entrée en démo passe par la porte 2 et par le "
                 "propriétaire.",
@@ -128,4 +139,6 @@ def explore(report: BacktestReport, calendar: TradingCalendar) -> ExploratoryRep
         spread_multiplier=gate.spread_multiplier,
         subperiod_net=gate.subperiod_net,
         mean_r=gate.mean_r,
+        amounts_withheld=gate.amounts_withheld,
+        mentions=gate.mentions,
     )
