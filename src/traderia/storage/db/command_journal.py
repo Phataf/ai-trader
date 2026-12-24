@@ -6,6 +6,11 @@ par typage structurel (``storage`` n'importe pas ``mt5``), et lecture des états
   tout. Rien n'est relu pour conclure : une transaction de l'ancienne liaison peut encore être en cours de validation,
   et le rappel l'attend. **Une nouvelle tentative d'écriture n'envoie jamais rien au courtier** : ``move`` n'écrit que
   l'état ; sans confirmation, il lève, et l'appelant n'envoie pas.
+- **Départ d'une sortie** : la même instruction écrit ``SENDING``, puis bat le bail. Tout ou rien ; sa réussite vaut
+  preuve du bail (``lease_window``), datée d'avant l'appel. Une seule exception : si la ligne du bail est occupée au
+  premier appel, la base annule tout, et le passage s'écrit seul, sans renouvellement ; une sortie n'attend donc pas la
+  fin d'une autre écriture. Un refus du battement, ou une réponse perdue avant, n'y mène jamais : rien ne part. Une
+  entrée ne renouvelle rien.
 - **Refus** (``CommandMoveRefusedError``) : certain, rien n'est écrit, jamais retenté.
 - **``SENDING`` peut-être écrit, jamais envoyé** : une coupure plus longue que le battement du bail fait refuser le
   rappel, même si le premier appel a tenu. Le journal critique ``command_journal.sending_written_not_sent`` le dit. Au
@@ -51,6 +56,8 @@ _log = get_logger(__name__)
 DEFAULT_SETTINGS_PATH: Final = Path("config/storage/command_journal.yaml")
 DEFAULT_LOCK_TIMEOUT: Final = timedelta(seconds=2)
 DEFAULT_STATEMENT_TIMEOUT: Final = timedelta(seconds=5)
+RENEWAL_LOCK_TIMEOUT: Final = timedelta(milliseconds=250)
+"""Attente de verrou du départ renouvelé, pour sa seule transaction. Au-delà, le passage s'écrit seul."""
 REASON_MAX: Final = 500  # contrainte de la table
 NO_REASON: Final = "motif absent"
 OVERDUE_REASON: Final = "échéance dépassée, jamais remise"
@@ -62,6 +69,13 @@ _BOUNDS: Final[Mapping[str, tuple[int, int]]] = {
 }
 _NO_OUTCOME: Final = frozenset({CommandStatus.SENDING, CommandStatus.UNKNOWN})
 _LOST_STATES: Final = frozenset({"57P01", "57P02", "57P03"})  # serveur arrêté, tombé ou en cours de démarrage
+_LOCK_NOT_AVAILABLE: Final = "55P03"  # verrou non obtenu à temps, ou refus du battement (0007)
+_LOCK_WAIT_CUT_BY: Final = "ProcessInterrupts"
+"""Fonction de PostgreSQL qui coupe une attente de verrou trop longue. Un refus écrit en PL/pgSQL en nomme une autre.
+
+**Une montée de version de PostgreSQL peut changer ce nom.** L'exception se ferme alors d'elle-même : une sortie attend
+de nouveau derrière une ligne occupée. ``test_pg_exit_renewal.py`` le voit, car il échoue sur une ligne vraiment occupée
+(``test_the_joint_statement_writes_nothing_while_the_row_is_held``)."""
 
 
 class CommandJournalError(RuntimeError):
@@ -196,6 +210,13 @@ _MOVE: Final = text(
     "SELECT moved_seq, moved_recorded_at FROM tia.move_command(:transition_id, :command_id, :before, :after, :reason, "
     ":noted_at, NULL, NULL, :process_id, :generation)"
 )
+_RENEWING_MOVE: Final = text(
+    "SELECT m.moved_seq, m.moved_recorded_at, tia.heartbeat_connector_lease(:terminal_ref, :process_id, :generation) "
+    "FROM tia.move_command(:transition_id, :command_id, :before, :after, :reason, :noted_at, NULL, NULL, :process_id, "
+    ":generation) AS m"
+)
+"""Une instruction, donc une transaction. Le passage donne la ligne sur laquelle le battement s'évalue : il vient
+d'abord, et un bail muet depuis 30 s est refusé comme avant, au lieu d'être rajeuni."""
 _LAST_STOP_MOVE: Final = text(
     "SELECT max(t.noted_at) FROM tia.command_transitions AS t "
     "JOIN tia.management_commands AS m ON m.command_id = t.command_id "
@@ -334,6 +355,8 @@ class PgCommandJournal:
         self._clock = clock
         self._settings = settings
         self._limits = _Limits(lock_timeout, statement_timeout)
+        self._renewal_limits = _Limits(min(lock_timeout, RENEWAL_LOCK_TIMEOUT), statement_timeout)
+        self._waiting_exits: set[UUID] = set()  # sorties lues ``PENDING``, dont le départ renouvelle le bail
         self._states = PgCommandStates(lease.engine, lock_timeout=lock_timeout, statement_timeout=statement_timeout)
         self._gaps = _ClockGaps(lease.account_ref, settings, clock_check)
 
@@ -342,7 +365,11 @@ class PgCommandJournal:
     def status(self, command_id: UUID) -> CommandStatus | None:
         """``None`` : la base ne connaît pas cette commande. Une suite abîmée lève, elle n'est jamais ``PENDING``."""
         state = self._states.states_of([command_id]).get(command_id)
-        return None if state is None else state.status
+        if state is None:
+            return None
+        if not state.is_entry and state.status is CommandStatus.PENDING:
+            self._waiting_exits.add(command_id)
+        return state.status
 
     def move(self, command_id: UUID, before: CommandStatus, after: CommandStatus, reason: str) -> None:
         self._move(command_id, before, after, reason, noted_at=self._clock.now())
@@ -426,7 +453,10 @@ class PgCommandJournal:
     def _move(
         self, command_id: UUID, before: CommandStatus, after: CommandStatus, reason: str, *, noted_at: datetime
     ) -> None:
-        """Tous les appels de cette boucle portent les mêmes paramètres : la base n'écrit qu'une ligne."""
+        """Tous les appels de cette boucle portent les mêmes paramètres : la base n'écrit qu'une ligne. Le bail se
+        renouvelle avec le départ d'une sortie dont l'état vient d'être lu ; sinon, rien ne change."""
+        exit_leaves = after is CommandStatus.SENDING and command_id in self._waiting_exits
+        self._waiting_exits.discard(command_id)
         try:
             generation = self._lease.token()
         except LeaseError as error:
@@ -444,7 +474,9 @@ class PgCommandJournal:
         started = self._clock.now()
         for attempt in range(1, self._settings.move_attempts + 1):
             try:
-                recorded_at = self._call(parameters)
+                recorded_at = (
+                    self._leave(parameters, generation, first=attempt == 1) if exit_leaves else self._call(parameters)
+                )
             except DBAPIError as error:
                 refusal = _REFUSALS.get(_sqlstate(error))
                 if refusal is not None:
@@ -452,6 +484,8 @@ class PgCommandJournal:
                         self._tell("command_journal.sending_written_not_sent", parameters, attempts=attempt)
                     raise CommandMoveRefusedError(refusal) from error
                 if not _lost(error):
+                    if exit_leaves and attempt > 1:  # un appel précédent, sans réponse, a peut-être tenu
+                        self._tell("command_journal.write_unconfirmed", parameters, attempts=attempt)
                     raise CommandJournalError("écriture du journal des commandes refusée par la base") from error
                 if attempt == self._settings.move_attempts:
                     self._tell("command_journal.write_unconfirmed", parameters, attempts=attempt)
@@ -463,9 +497,33 @@ class PgCommandJournal:
                 return
 
     def _call(self, parameters: Mapping[str, object]) -> datetime:
+        return self._execute(_MOVE, parameters, self._limits)
+
+    def _leave(self, parameters: Mapping[str, object], generation: int, *, first: bool) -> datetime:
+        """Départ d'une sortie : passage et battement ensemble. La ligne du bail occupée est le seul repli : la base a
+        annulé cet appel, le passage s'écrit seul, et la preuve d'avant reste celle que juge le contrôle final.
+        ``first`` : après une réponse perdue, « rien n'est écrit » n'est plus certain, donc aucun repli."""
+        asked_at = self._lease.monotonic()
+        try:
+            recorded_at = self._execute(
+                _RENEWING_MOVE, {**parameters, "terminal_ref": self._lease.terminal_ref}, self._renewal_limits
+            )
+        except DBAPIError as error:
+            if not first or not _lock_wait_cut(error):
+                raise
+            _log.warning(
+                "command_journal.exit_not_renewed",
+                command_id=str(parameters["command_id"]),
+                account_ref=self._lease.account_ref,
+            )
+            return self._call(parameters)
+        self._lease.renewed(asked_at, generation)
+        return recorded_at
+
+    def _execute(self, statement: Any, parameters: Mapping[str, object], limits: _Limits) -> datetime:
         with self._lease.engine.begin() as connection:
-            self._limits.apply(connection)
-            row = connection.execute(_MOVE, parameters).one()
+            limits.apply(connection)
+            row = connection.execute(statement, parameters).one()
         recorded_at: datetime = row.moved_recorded_at
         return recorded_at
 
@@ -526,6 +584,13 @@ def _reason(reason: str) -> str:
 
 def _sqlstate(error: DBAPIError) -> str:
     return str(getattr(error.orig, "sqlstate", None) or "")
+
+
+def _lock_wait_cut(error: DBAPIError) -> bool:
+    """La ligne est tenue ailleurs, à coup sûr. Le battement refuse sous le même code ; seule la fonction du serveur les
+    distingue. Absente ou inconnue : non."""
+    told_by = getattr(getattr(error.orig, "diag", None), "source_function", None)
+    return _sqlstate(error) == _LOCK_NOT_AVAILABLE and told_by == _LOCK_WAIT_CUT_BY
 
 
 def _lost(error: DBAPIError) -> bool:

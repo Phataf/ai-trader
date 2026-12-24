@@ -41,6 +41,7 @@ from tests.unit.test_risk_rules import event, status
 from traderia.config.accounts import ExpectedAccounts
 from traderia.control.commands import AccountBinding, CommandSettings, assemble_order_command
 from traderia.control.compliance.assemble import IntentHistory
+from traderia.control.compliance.instruments import DeclaredInstruments
 from traderia.control.exits import (
     CommandReading,
     ExitAdvice,
@@ -248,6 +249,9 @@ class Path:
             budget=self,
             clock=self.clock,
             settings=JudgeSettings(environment=EnvironmentKind.SIMULATION, policy=POLICY),
+            instruments=DeclaredInstruments(
+                {ref: {GOLD: "metal:XAU/USD", "EURUSD": "fx:EUR/USD"} for ref in self.settings.refs}
+            ),
         )
         self.quote("2000.00")
 
