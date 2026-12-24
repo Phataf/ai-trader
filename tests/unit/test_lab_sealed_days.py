@@ -24,7 +24,6 @@ from traderia.core.contracts import DataOrigin
 from traderia.core.contracts.enums import XM_ORIGINS
 from traderia.core.contracts.lab import DatasetLicence, DatasetRef
 from traderia.core.ports import FixedClock
-from traderia.core.provenance import EnvironmentKind
 from traderia.lab import research_period
 from traderia.lab.backtest import BacktestError, BacktestRequest, WalkForwardRequest, launch
 from traderia.lab.backtest.feed import dataset_open_times, load_dataset_bars
@@ -333,20 +332,22 @@ def test_a_market_dataset_past_the_limit_never_enters_the_catalogue(tmp_path: Pa
     assert descriptor.period_end == LIMIT and len(catalog.entries()) == 1
 
 
+DEMO = DataOrigin.XM_DEMO  # étiquette seule : barres fictives, catalogue temporaire, jamais une mesure
+
+
 def snapshot_until(catalog: DatasetCatalog, store: Path, end: datetime) -> None:
     """Instantané étiqueté compte de démo, d'un magasin fictif."""
-    operational = xm_snapshot.ROOT_ORIGIN[EnvironmentKind.OPERATIONAL]
     xm_snapshot.snapshot_xm_demo(
         catalog,
         store,
         dataset_id="fictitious-fx",
         version="1.0.0",
         title="barres fictives",
-        account_ref=f"{xm_snapshot.LABEL_PREFIX[operational]}fictif",
+        account_ref=f"{xm_snapshot.LABEL_PREFIX[DEMO]}fictif",
         symbols=("EURUSD",),
         timeframe="H1",
         period=(LIMIT - DAY, end),
-        price_source=f"{xm_snapshot.SOURCE_PREFIX[operational]}-fictif",
+        price_source=f"{xm_snapshot.SOURCE_PREFIX[DEMO]}-fictif",
         clock=FixedClock(NOW),
     )
 
@@ -355,11 +356,10 @@ def test_a_snapshot_past_the_limit_leaves_nothing_in_the_catalogue(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Magasin sans fichier de barres : le catalogue refuse seul."""
-    operational = xm_snapshot.ROOT_ORIGIN[EnvironmentKind.OPERATIONAL]
-    account = f"{xm_snapshot.LABEL_PREFIX[operational]}fictif"
+    account = f"{xm_snapshot.LABEL_PREFIX[DEMO]}fictif"
     seen = bar(LIMIT - DAY, "1.1", "1.2", "1.0", "1.1", symbol="EURUSD")
-    fictitious = seen.model_copy(update={"account_ref": account, "data_origin": operational})
-    monkeypatch.setattr(xm_snapshot, "_origin", lambda _: operational)
+    fictitious = seen.model_copy(update={"account_ref": account, "data_origin": DEMO})
+    monkeypatch.setattr(xm_snapshot, "_origin", lambda _: DEMO)
     monkeypatch.setattr(xm_snapshot, "_read_bars", lambda *_, **__: [fictitious])
     catalog = DatasetCatalog(tmp_path / "catalogue")
     with pytest.raises(LabDataError, match="jours scellés"):
@@ -377,7 +377,7 @@ def test_a_snapshot_past_the_limit_never_opens_a_store_that_holds_bars(
     def opened(*_: Any, **__: Any) -> None:
         raise ReachedError("magasin ouvert")
 
-    monkeypatch.setattr(xm_snapshot, "_origin", lambda _: xm_snapshot.ROOT_ORIGIN[EnvironmentKind.OPERATIONAL])
+    monkeypatch.setattr(xm_snapshot, "_origin", lambda _: DEMO)
     monkeypatch.setattr(xm_snapshot, "MarketStore", opened)
     catalog = DatasetCatalog(tmp_path / "catalogue")
     with pytest.raises(LabDataError, match="jours scellés"):

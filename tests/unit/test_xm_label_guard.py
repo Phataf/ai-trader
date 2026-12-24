@@ -29,6 +29,10 @@ ALLOWED: dict[str, str] = {
     "integration/test_pg_environment.py": "garde de provenance selon le type de la base (ADR 0034 § 3, migration 0003)",
     "unit/test_lab_data.py": "lecture du magasin filtrée par provenance XM",
     "unit/test_lab_exposures.py": "expositions de données non simulées (ADR 0035 § 2.7)",
+    "unit/test_lab_sealed_days.py": (
+        "jours scellés : un instantané ou un import XM_DEMO est refusé après la période de recherche, provenance "
+        "elle-même ; barres fictives, catalogue temporaire, jamais présentées comme une mesure"
+    ),
     "unit/test_lab_backtest_xm.py": (
         "paramètres d'instrument tirés d'une SymbolSpec XM ; hypothèses déclarées refusées sur historique XM "
         "(plan 2.3, condition 2)"
