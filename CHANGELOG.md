@@ -1,13 +1,33 @@
 # Journal des modifications
 
-## [Non publié] — 2026-12-23, journal des appels aux modèles : un échec d'écriture ne passe plus
+## [Non publié] — 2026-12-24, règle H1 2.0.0 : serveur à l'heure d'Europe de l'Est
 
-- Passerelle de modèles : PostgreSQL sait désormais écrire le journal des appels et des coûts (aucune migration). Aucun
-  service ne l'utilise encore, et aucun appel à un fournisseur n'est fait.
-- Si une écriture échoue (journal, coût, ou régularisation au grand livre), la passerelle se ferme : la réponse est un
-  statut, jamais une exception, et n'est pas rendue au demandeur ; le montant réservé ou inscrit reste compté ; plus
-  aucun appel ne part avant un redémarrage. Un appel déjà parti ne se rappelle pas. Ce verrou est en mémoire : il ne
-  survit pas au redémarrage. Un échec de réservation n'est pas encore couvert.
+- Importeur HISTO-XM (adaptateur 1.4.0) : deux bases horaires déclarables, New York + 7 h et Europe de l'Est
+  (`--server-eastern-europe`), jamais choisies par le programme. Sur chaque base, toute barre hors des heures du marché
+  et toute ouverture décalée sont des fautes ; les trois autres bases doivent échouer ; un contrôle d'activité, sur le
+  seul nombre de ticks, doit conclure pour la base déclarée. Décision 10 du propriétaire : code et essais ; aucun jeu
+  réel n'a été contrôlé avec cette règle. Aucun contrat ni migration.
+
+## [Non publié] — 2026-12-23, un écran figé ne retient plus le service simulé
+
+- Service simulé et producteur : chaque ligne va dans un fichier (`state/simulation/journaux`), puis à l'écran par un
+  fil à part. Un texte sélectionné dans la fenêtre ne met plus le programme en pause. Les lignes que l'écran n'a pas
+  montrées sont comptées. Une erreur imprévue donne son type et l'endroit, sans la trace de Python. Aucun contrat ni
+  migration.
+- Journal impossible à écrire, ou moins de 1 Go libre : plus aucune entrée, sorties libres, battement dégradé.
+- Passerelle : le motif d'une commande refusée avant l'envoi garde son code fixe, par exemple `QUOTE_STALE`, sans texte ni
+  valeur.
+
+## [Non publié] — 2026-12-24, preuve d'audit des entrées
+
+- Contrôle : une ouverture ne part que si son événement d'audit et son issue sont écrits. Une intention refusée, non
+  jugée ou perdue garde aussi une trace. Tant qu'une issue manque, les entrées du compte attendent, même après un
+  redémarrage. Les fermetures n'attendent jamais cette preuve.
+- Base : la migration `0020` crée `tia.entry_outcomes` et `tia.record_entry_outcome`, et ajoute deux conditions à
+  `tia.move_command`. Elle ne s'applique qu'aux bases jetables de la CI. Le service exige une base à la révision du
+  code : une session lancée depuis cette version demande donc une base en `0020`.
+- Limites : une coupure totale de moins de 2 secondes peut ne pas arrêter le service. Après 30 secondes de coupure
+  partielle, la première fermeture peut attendre jusqu'à 42 secondes.
 
 ## [Non publié] — 2026-12-22, rapport exploratoire sur barres XM
 
@@ -33,6 +53,42 @@
 - Observation : la ligne de l'interpréteur de base de `traderia api serve` porte deux espaces après son exécutable.
   La liste fermée des processus tolérés l'attend désormais ainsi, sans normaliser les espaces. Le constat
   `h-obs-1.local.json` se refait depuis le runbook. Aucun code Python, aucun contrat, aucune migration.
+
+## [Non publié] — 2026-12-23, une base restaurée garde ses réglages
+
+- Sauvegardes : `traderia db restore` pose dans la base neuve les réglages attachés à l'ancienne (délais des rôles,
+  lecture seule par défaut de l'écran), lus dans la copie, avant les données. Un réglage non compris fait refuser la
+  restauration ; aucune base n'est alors créée. Aucun contrat ni migration.
+
+## [Non publié] — 2026-12-23, les positions perdues avec une session simulée sont dites perdues
+
+- Une position sans fermeture écrite d'une session finie est « perdue avec la session », jamais « ouverte », « fermée »
+  ni comptée zéro ; sans fin écrite ni service de contrôle en ordre, « état non confirmé ».
+- L'écran « Simulation » donne par session le nombre minimal de positions perdues et la date du dernier relevé, et dit
+  les commandes sans issue, les exécutions sans transaction et les relevés qui ne concordent pas.
+- Base coupée : la chaîne simulée, les refus et la part des limites sont « indisponibles », plus « non déployés ».
+
+## [Non publié] — 2026-12-23, les intentions perdues sont comptées
+
+- Une intention perdue (échue sans issue prouvée, `entry_intent.lost` à l'audit) entre dans le nombre des refus non
+  enregistrés, et l'écran « Incidents » en dit la part : une perte n'est pas présentée comme un refus.
+- Tant que la base ne porte pas la table des issues d'entrée, l'écran dit que leur comptage est indisponible, jamais
+  qu'il n'y en a aucune. L'API cherche la table au catalogue : aucun droit nouveau, elle démarre aussi sans elle.
+
+## [Non publié] — 2026-12-22, « aucun arrêt d'urgence » seulement quand le service de contrôle le confirme
+
+- Une ligne « aucun arrêt » en base n'est plus lue comme telle quand le service de contrôle ne bat plus, se déclare
+  dégradé ou ne peut pas être lu : l'état est alors « Inconnue ». Un arrêt actif reste affiché, marqué « Périmée »
+  quand le service ne le confirme plus.
+- Les écrans montrent « Confirmé à » (niveau lu) ou « Dernier signe du service » (arrêt ancien). En simulation,
+  « Inactif » n'apparaît qu'avec cette heure ; sans elle, « Non lu par cet écran ».
+- La veille des notifications suit la même règle : elle n'annonce pas un réarmement qu'aucun service ne confirme.
+
+## [Non publié] — 2026-12-22, ce que la liste des refus ne contient pas
+
+- Écran « Incidents » en simulation : une phrase dit qu'une intention non jugée par le service n'est ni listée ni
+  comptée parmi les refus, et qu'elle reste sans décision enregistrée sur la chaîne simulée. Le service ne l'écrit
+  nulle part en base : son nombre n'est pas lisible.
 
 ## [Non publié] — 2026-12-22, rapport exploratoire en fichier
 
@@ -64,6 +120,16 @@
   pouvaient afficher des prix.
 - Un CSV à l'en-tête non reconnu est un refus traité (ligne 1), plus une trace Python.
 - Le constat `INVALID_ROW` du rapport de qualité ne cite plus les valeurs des lignes écartées.
+
+## [Non publié] — 2026-12-22, copie en base de l'arrêt d'urgence (pas encore branchée)
+
+- `control/kill_switch_copy_pg.py` recopie l'arrêt local dans `tia.kill_switch_commands` et `tia.kill_switch_states`,
+  tables déjà présentes : aucune migration. L'arrêt local reste la seule source ; la copie ne le pose, ne le lève ni
+  ne le retarde.
+- Une ligne d'état ne s'ajoute que si le niveau change. Au moindre doute, « aucun arrêt » n'est jamais écrit.
+- `confirmed(compte)` rend l'arrêt « tout fermer » dont la copie est relue identique en base : ce sera la seule source
+  d'une fermeture `KILL_SWITCH`.
+- Aucun service ne l'appelle encore : les écrans doivent d'abord savoir dire qu'une ligne est ancienne.
 
 ## [Non publié] — 2026-12-22, écrans de la chaîne simulée (migration 0019)
 

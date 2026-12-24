@@ -122,7 +122,7 @@ longtemps avant d'être envoyé meurt par `valid_until` ; un document envoyé t�
 | `scope` | `Literal["DEMO"]` | la démo seulement |
 | `account_ref` | contrat existant | compte du bail qui a vu la trace |
 | `kind`, `order_ticket`, `seen_state` | contrats du 1.7.3 | la contradiction exacte (clé de `outcome_contradictions`, sans login ni serveur) |
-| `contradiction_sha256` | `Sha256Hex` | empreinte de la ligne vue par le propriétaire, login et serveur compris |
+| `contradiction_sha256` | `Sha256Hex` | empreinte de la ligne vue par le propriétaire, où l'identifiant au hasard du compte (ADR 0055) remplace le login et le serveur |
 | `declared_action` | `CLOSED_BY_OWNER`, `ATTRIBUTED` ou `NO_EXPOSURE` | ce que le propriétaire a fait ou constaté : position fermée par lui, trace attribuée à une commande connue, trace sans exposition |
 | `evidence` | `ShortText`, non vide | la preuve consultée |
 
