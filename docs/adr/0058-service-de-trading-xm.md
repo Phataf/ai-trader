@@ -6,7 +6,9 @@ refuse de démarrer avec autre chose. Le brancher sur XM, même pour lire, deman
 
 Statut : **Acceptée** par le propriétaire le 2026-12-24. Question 1 : oui, en démo seulement. Questions 2 à 8 : oui aux
 réponses recommandées. **La clé de démo ne sert jamais à un compte réel. Le retour à deux services est obligatoire avant
-tout compte réel.**
+tout compte réel.** Cinq précisions, acceptées le même jour, sont inscrites aux § 7, 8 et 10 : remise à zéro de la durée
+d'une coupure, coupure juste après le lancement, sortie bloquée par une panne du programme, position sans stop dont
+l'entrée reste sans réponse, sortie sans prix du symbole.
 
 - **Met en œuvre** pour un compte XM les ADR 0005 (chaîne d'ordre), 0044 (racine de composition), 0046 avec son
   amendement 2 (délais quand l'heure est en doute), 0048 (issues inconnues), 0055 (mémoire de l'heure, comptes
@@ -215,7 +217,9 @@ Ensuite :
 - **Un second programme qui remplace un programme figé** suit le principe accepté par le propriétaire : seule attend
   la position dont une fermeture est peut-être en route. Les autres se ferment tout de suite. Ce principe demande que
   chaque position se reconnaisse à ses deux numéros.
-- Un retour bref de la base ne suffit pas : seul un passage complet réussi remet les compteurs à zéro.
+- Un retour bref de la base ne suffit pas. La durée de la coupure revient à zéro après un passage entier où la base a
+  répondu, reprise finie et sorties examinées, même si une autre étape a échoué. Tout le reste demande encore un
+  passage complet réussi.
 
 ### 8. Un passage, les entrées et les sorties
 
@@ -257,15 +261,20 @@ reste telle quelle.**
 | Terminal ou liaison perdus, marché fermé | le stop, sauf marché fermé |
 | Quota du courtier | une réserve gardée pour les sorties |
 
-- Un prix absent, un arrêt d'urgence, un registre bloqué ou un gardien absent ne retiennent jamais une sortie.
+- Un prix du symbole absent, non lu, ancien ou sans heure sûre, un arrêt d'urgence, un registre bloqué ou un gardien
+  absent ne retiennent jamais une sortie. Sans prix du symbole, elle part au dernier prix de la position, lu avec elle
+  à ce passage. Si ce prix manque ou n'est pas supérieur à zéro, ou si les caractéristiques du symbole manquent ou sont
+  périmées, rien ne part : la sortie reste due, le programme réessaie, l'alerte part à 60 secondes et le stop protège.
 - Un mandat illisible empêche seulement de décider les sorties qui en dépendent. Celles déjà dues partent.
 - **Coupure longue de la base : c'est le service qui pose l'arrêt d'urgence « tout fermer », après 15 minutes, et le
   gardien ferme.** Le gardien ne ferait rien de lui-même, car le signe de vie continue.
   - La durée se compte sur des échecs répétés. Marché fermé, elle s'arrête et garde sa valeur.
   - Le vendredi, **si le mandat interdit le week-end**, elle passe à 5 minutes dès l'heure où ces fermetures doivent
     partir. Si cette heure ou l'écart du serveur est inconnu, les 5 minutes valent dès 00:00 UTC.
-  - Un seul cas sans arrêt : le dernier passage réussi ne montrait ni position, ni ordre, ni issue inconnue, et aucun
-    envoi n'a commencé depuis.
+  - Deux cas sans arrêt : le dernier passage réussi ne montrait ni position, ni ordre, ni issue inconnue, et aucun
+    envoi n'a commencé depuis ; ou, depuis le lancement, la reprise n'a pas encore prouvé une première fois le bail et
+    le compte. Dans ce second cas, la durée ne court pas. Le service alerte aussitôt, répète l'alerte tant que la
+    coupure dure, n'écrit aucun signe « connecté » ni « dégradé », et reprend quand la base répond.
   - Pour repartir, il faut le document signé du propriétaire.
   - **Tant que le gardien n'est pas qualifié**, l'arrêt n'est pas posé ainsi : l'alerte part, et le propriétaire
     ferme.
@@ -273,6 +282,17 @@ reste telle quelle.**
   dont une après l'issue connue de son entrée, se ferme aussitôt, avec une alerte. Une seule lecture fausse ne coûte
   donc pas une fermeture réelle. Un stop illisible n'est pas un stop absent : alerte, sans fermeture. Position
   étrangère sans stop : alerte, entrées fermées. Stop plus large que le dernier confirmé : question 4.
+  - Si l'issue est encore inconnue 60 secondes après que le programme l'a vue sans stop, il la ferme aussi, par son
+    numéro. Une nouvelle lecture complète doit la montrer encore sans stop, et elle doit être reconnue comme la sienne.
+    Sinon : alerte, sans fermeture par ce cas. L'issue de l'entrée reste inconnue : aucun renvoi, entrées fermées. Le
+    service refuse de démarrer avec un numéro magique à 0.
+  - Elle est reconnue comme la sienne si toutes ces conditions sont vraies : le numéro magique du programme, jamais 0 ;
+    une entrée signée du même compte, sans issue connue, de même symbole et de même sens ; un volume qui ne dépasse pas
+    celui de cette entrée ; une position absente de la liste prise avant l'envoi, et dont l'identifiant n'appartient à
+    aucune autre entrée ; et chaque position du programme encore inexpliquée, avec ou sans stop, a sa propre entrée qui
+    peut l'expliquer.
+  - Les 60 secondes se comptent sur l'horloge sans recul du poste. Un redémarrage les remet à zéro ; l'alerte part quand
+    même. Une position qui est peut-être celle d'une fermeture déjà partie attend.
 - **Sous l'arrêt d'urgence**, le service ferme chaque position par son numéro et annule les ordres en attente, en
   seconde voie du gardien (ADR 0052). Ses conditions restent entières : la copie de l'arrêt est écrite en base **avant
   la première de ces fermetures**, sinon aucune d'elles ne part ; compte en couverture seulement ; jamais de fermeture
@@ -332,6 +352,12 @@ mandat le demande, il ferme tout quand ce signe manque trop longtemps, 10 minute
 - **Les sorties sont examinées si**, à ce passage, les positions ont été relues et chaque sortie due a été essayée, ou
   retenue pour une cause nommée. Sinon, l'état est « en pause » : le gardien croirait tout en ordre et personne ne
   fermerait.
+- Une sortie que notre propre panne empêche de partir n'est pas examinée : réponse précédente pas relue à ce passage,
+  ou journal, clé ou signature en échec. De même si les sorties nouvelles n'ont pas pu être décidées : carnet non écrit,
+  ou arrêt d'urgence non lu. L'état est alors « en pause ». Ne donnent pas cet état : un refus du courtier, un quota,
+  un marché fermé, une réponse relue mais encore inconnue, un mandat illisible, une heure en doute, un prix absent, une
+  position étrangère. Si c'est le quota qui empêche de relire la réponse, la sortie est seulement en attente : le
+  gardien ne prend pas le relais ; restent le stop et l'alerte à 60 secondes.
 - **Exception : base coupée.** L'état reste « dégradé », même si le terminal est injoignable en même temps, car la
   règle des 15 minutes court encore.
 - Une position ouverte à la main ou un mandat illisible ne font pas courir le compteur : sinon, le gardien fermerait
