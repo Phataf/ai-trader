@@ -6,7 +6,7 @@ agisse après son successeur ; elle retient aussi des sorties. Trois versions pa
 - ``BEFORE`` : sans la règle, comme avant elle ;
 - ``RULE`` : la règle, telle que le connecteur la porte ;
 - ``JOINT`` : la solution proposée, écrite ici seulement. Le passage à ``SENDING`` est déjà le dernier appel à la base
-  avant l'envoi ; il bat aussi le bail, dans la même transaction. Aucun appel de plus, et le contrôle final reste.
+  avant l'envoi ; la même instruction bat aussi le bail. Aucun appel de plus, et le contrôle final reste.
 
 Le bail et le quota sont ceux du service (``ConnectorLease``, ``PgSharedBudget``) ; la base est un modèle en mémoire des
 fonctions des migrations 0007 et 0018. Le nombre d'appels d'une fermeture est une hypothèse : le service XM n'existe
@@ -125,8 +125,9 @@ class Database:
         return Answer(0)
 
     def _move(self, sql: str, given: Mapping[str, Any], *, mine: bool) -> None:
-        """Le passage à SENDING, et le battement joint s'il est demandé : une transaction, tout ou rien."""
-        stale = not given["joint"] and self.time.monotonic() - self.beaten_at >= STALE
+        """Le passage à SENDING, puis le battement joint s'il est demandé : une instruction, tout ou rien. Le passage
+        vient d'abord : la base refuse un bail muet depuis 30 s, comme avant."""
+        stale = self.time.monotonic() - self.beaten_at >= STALE
         if not mine or stale or self.move_refused:
             raise _lock_not_available(sql, given)
         self.moves += 1
