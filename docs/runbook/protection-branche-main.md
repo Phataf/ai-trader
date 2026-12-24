@@ -7,7 +7,9 @@
 - `current_user_can_bypass: never` ;
 - **2026-12-06, jalon 1.2** : `integration-pg` ajouté aux contrôles requis, sur autorisation du propriétaire ; toutes
   les autres règles relues après la mise à jour et inchangées (nom, cible, application, conditions, aucun
-  contournement, suppression, force-push, PR, fils résolus, `strict`).
+  contournement, suppression, force-push, PR, fils résolus, `strict`) ;
+- **2026-12-24** : relevé par l'API, `ui` fait partie des contrôles requis, soit cinq en tout. `ops/github/ruleset-main.json`
+  l'ignorait encore ; il est aligné sur le réglage réel, sans rien changer sur GitHub.
 
 **Historique** : les PR n°1 et n°2 ont été fusionnées sans protection, la n°2 avant la fin du job Windows de son
 dernier commit. La PR n°3 a été fusionnée après la réussite des trois contrôles sur son dernier commit (`48574b2`).
@@ -118,5 +120,9 @@ versionné. Aucune configuration différente n'est appliquée sans votre choix.
 
 ## Règle de travail, indépendante du mécanisme
 
-Aucune fusion automatique. Claude Code ne fusionne jamais une PR et n'active pas la fusion automatique. Le
-propriétaire fusionne lui-même, après avoir consulté la CI du dernier commit et le rapport correspondant.
+Claude Code ne fusionne jamais une PR et n'active pas la fusion automatique de GitHub (`allow_auto_merge` reste à
+`false`). Le propriétaire fusionne lui-même, après avoir consulté la CI du dernier commit et le rapport correspondant.
+
+Seule exception, ouverte et fermée par le propriétaire : la file de fusion (`file-de-fusion.md`). Elle fusionne les PR
+d'une liste qu'il a approuvée, au commit approuvé, sans modifier ces protections. Les ADR, les contrats, les migrations,
+les règles de travail et les contrôles restent fusionnés par lui seul.

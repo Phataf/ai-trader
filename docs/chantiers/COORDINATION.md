@@ -96,6 +96,8 @@ propriétaire, puis l'intègre (ou autorise le chantier à le faire dans une PR 
 
 Les chantiers ne modifient pas `PROGRESS`, `NEXT_STEPS` ni `CHANGELOG` : ils tiennent leur fichier d'état, que la
 coordination reporte à chaque intégration (cela évite les conflits sur ces fichiers).
+Une ligne destinée au `CHANGELOG` s'écrit dans une fiche à part, `docs/changelog.d/<sujet>.md` (mode d'emploi dans ce
+dossier).
 
 ## 4. Registre des migrations
 
@@ -395,8 +397,9 @@ Croisements : 2.7 utilise les sources de 3.2 (littérature) ; 3.3 lit les régim
 
 ## 7. Intégration
 
-- Une PR par jalon, courte ; rebase sur `origin/main` juste avant ; CI verte sur le dernier commit (quatre contrôles
-  requis) ; **fusion par le propriétaire**, jamais automatique.
+- Une PR par jalon, courte ; rebase sur `origin/main` juste avant ; CI verte sur le dernier commit (cinq contrôles
+  requis) ; **fusion par le propriétaire**, ou par la file de fusion pour les seules PR de la liste qu'il a approuvée
+  (`docs/runbook/file-de-fusion.md`). Aucun commit sur une PR de la liste, sinon elle en sort jusqu'à un nouvel accord.
 - Ordre de fusion quand plusieurs PR sont prêtes : dépendances et contrats d'abord, puis chantier 1 (chemin
   critique), puis 2, 3, 4. Après chaque fusion, la coordination vérifie la CI de `main`, met à jour `PROGRESS`,
   `NEXT_STEPS`, `CHANGELOG`, et signale aux autres chantiers de se rebaser.
