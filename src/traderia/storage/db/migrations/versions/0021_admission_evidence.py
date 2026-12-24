@@ -9,7 +9,8 @@ pas à côté des règles que ``PgLabRegistry.record_owner_status`` applique ava
   chaque expérience en cause (``lab.experiment:``, le verrou de ``lab.check_result``) dans l'ordre des identifiants,
   puis lit dans une instruction séparée : un résultat concurrent attend, ou est vu.
 - **À la lecture** (``lab.entry_block``) : motif du blocage des entrées d'une version à l'une de ses lignes, texte vide
-  s'il n'y en a pas, jamais ``NULL``.
+  s'il n'y en a pas, jamais ``NULL``. Un résultat enregistré depuis l'admission se juge en premier : le motif nomme
+  l'expérience et le résultat en cause, pas l'effet de sa chute sur le compte des résultats invalidés.
 - ``SUSPENDED``, ``RETIRED``, ``DRAFT`` et ``LAB_CANDIDATE`` : aucune règle nouvelle.
 
 Écarts voulus avec Python : la base rend **un** motif, Python les rend tous ; le verdict est le même. Toute condition se
@@ -27,10 +28,11 @@ Les fonctions de ``lab`` sont ``SECURITY INVOKER``, ``search_path`` figé, ``EXE
 exécutable par ``tia_control`` seul : elle lui rend le journal d'une version et son blocage, sans aucun droit sur
 ``lab``. Aucune table, aucune colonne, aucun rôle.
 
-Montée refusée si une admission déjà enregistrée viole une règle : « reprise distincte requise ».
+Montée refusée si une admission déjà enregistrée viole une règle : « reprise distincte requise ». Le journal est
+verrouillé avant le compte : une admission en cours d'écriture est attendue, puis comptée.
 
-Revision ID: 0022
-Revises: 0019 (numéro provisoire : 0020 et 0021 sont réservés ; renuméroté à l'intégration, tête + 1)
+Revision ID: 0021
+Revises: 0020
 """
 
 from __future__ import annotations
@@ -39,8 +41,8 @@ from alembic import op
 
 from traderia.storage.db import roles as r
 
-revision = "0022"
-down_revision = "0019"
+revision = "0021"
+down_revision = "0020"
 branch_labels = None
 depends_on = None
 
@@ -253,8 +255,10 @@ CITATION = """CREATE FUNCTION lab.citation_refusal(experiment uuid, strategy tex
         IF ('SIMULATED' = ANY(spec.data_origins)) IS NOT FALSE THEN
             RETURN format('expérience %s : données simulées', experiment);
         END IF;
-        SELECT min(lab.evidence_defect(r.result_id)) INTO defect FROM lab.results AS r
-            WHERE r.experiment_id = experiment AND lab.result_standing(r.result_id, 'infinity') <> 'FALLEN';
+        SELECT min(format('résultat %s : %s', r.result_id, lab.evidence_defect(r.result_id))) INTO defect
+            FROM lab.results AS r
+            WHERE r.experiment_id = experiment AND lab.result_standing(r.result_id, 'infinity') <> 'FALLEN'
+              AND lab.evidence_defect(r.result_id) IS NOT NULL;
         IF defect IS NOT NULL THEN
             RETURN format('expérience %s : %s', experiment, defect);
         END IF;
@@ -342,7 +346,13 @@ ADMISSION = """CREATE FUNCTION lab.admission_refusal(change uuid) RETURNS text L
             END IF;
         END LOOP;
         IF NOT EXISTS (SELECT 1 FROM unnest(cited) AS e(id) WHERE lab.experiment_meets_gate2(e.id, 'infinity')) THEN
-            RETURN 'porte 2 non satisfaite';
+            SELECT min(format('expérience %s : résultat %s', r.experiment_id, r.result_id)) INTO refusal
+                FROM lab.results AS r
+                WHERE r.experiment_id = ANY(cited) AND r.status IN ('COMPLETED', 'FUTILE')
+                  AND ((r.payload::jsonb -> 'metrics') ? 'decides_result_id') IS NOT TRUE
+                  AND lab.result_standing(r.result_id, 'infinity') = 'STANDING'
+                  AND NOT lab.run_meets_gate2(r.result_id);
+            RETURN concat_ws(' : ', refusal, 'porte 2 non satisfaite');
         END IF;
         IF candidacy IS NULL THEN
             RETURN 'aucune candidature en vigueur au journal de cette version';
@@ -403,25 +413,8 @@ ENTRY_BLOCK = """CREATE FUNCTION lab.entry_block(change uuid) RETURNS text LANGU
         IF NOT FOUND THEN
             RETURN 'aucune admission au journal de cette version';
         END IF;
-        found_reason := lab.admission_refusal(admission.change_id);
-        IF found_reason IS NOT NULL THEN
-            RETURN found_reason;
-        END IF;
-        IF EXISTS (SELECT 1 FROM lab.strategy_status_changes AS p
-                   WHERE p.strategy_id = entry.strategy_id AND p.version = entry.version
-                     AND p.seq > admission.seq AND p.seq <= entry.seq
-                     AND cardinality(lab.cited_experiments(p.change_id)) = 0) THEN
-            RETURN 'aucune expérience citée';
-        END IF;
-        SELECT min(lab.citation_refusal(e.experiment_id, entry.strategy_id, entry.version)) INTO found_reason
-            FROM lab.strategy_status_evidence AS e
-            JOIN lab.strategy_status_changes AS p ON p.change_id = e.change_id
-            WHERE p.strategy_id = entry.strategy_id AND p.version = entry.version
-              AND p.seq > admission.seq AND p.seq <= entry.seq;
-        IF found_reason IS NOT NULL THEN
-            RETURN found_reason;
-        END IF;
-        -- Résultats enregistrés depuis l'admission : une fois vue, la raison ne disparaît plus.
+        -- Résultats enregistrés depuis l'admission : une fois vue, la raison ne disparaît plus. Jugés en premier :
+        -- eux seuls nomment le résultat en cause.
         SELECT min(CASE
             WHEN r.status = 'INVALIDATED' THEN
                 format('expérience %s : résultat %s invalidé depuis l''admission',
@@ -438,6 +431,24 @@ ENTRY_BLOCK = """CREATE FUNCTION lab.entry_block(change uuid) RETURNS text LANGU
             END) INTO found_reason
             FROM lab.results AS r
             WHERE r.experiment_id = ANY(lab.proof_experiments(change)) AND r.recorded_at >= admission.recorded_at;
+        IF found_reason IS NOT NULL THEN
+            RETURN found_reason;
+        END IF;
+        found_reason := lab.admission_refusal(admission.change_id);
+        IF found_reason IS NOT NULL THEN
+            RETURN found_reason;
+        END IF;
+        IF EXISTS (SELECT 1 FROM lab.strategy_status_changes AS p
+                   WHERE p.strategy_id = entry.strategy_id AND p.version = entry.version
+                     AND p.seq > admission.seq AND p.seq <= entry.seq
+                     AND cardinality(lab.cited_experiments(p.change_id)) = 0) THEN
+            RETURN 'aucune expérience citée';
+        END IF;
+        SELECT min(lab.citation_refusal(e.experiment_id, entry.strategy_id, entry.version)) INTO found_reason
+            FROM lab.strategy_status_evidence AS e
+            JOIN lab.strategy_status_changes AS p ON p.change_id = e.change_id
+            WHERE p.strategy_id = entry.strategy_id AND p.version = entry.version
+              AND p.seq > admission.seq AND p.seq <= entry.seq;
         RETURN coalesce(found_reason, '');
     END $$"""
 
@@ -510,13 +521,17 @@ REFUSE_BAD_ADMISSIONS = """DO $$ DECLARE n bigint; BEGIN
     SELECT count(*) INTO n FROM lab.strategy_status_changes AS c
         WHERE c.to_status IN ('DEMO_ADMITTED', 'OFFENSIVE_QUALIFIED') AND lab.entry_block(c.change_id) <> '';
     IF n > 0 THEN
-        RAISE EXCEPTION 'migration 0022 : % admissions reposent sur des preuves refusées ; reprise distincte requise', n
+        RAISE EXCEPTION 'migration 0021 : % admissions reposent sur des preuves refusées ; reprise distincte requise', n
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
 END $$"""
 
 
+LOCK_JOURNAL = "LOCK TABLE lab.strategy_status_changes IN SHARE ROW EXCLUSIVE MODE"
+
+
 def upgrade() -> None:
+    op.execute(LOCK_JOURNAL)
     op.execute(f"SET LOCAL ROLE {r.OWNER_ROLE}")
     for signature, statement in FUNCTIONS.items():
         op.execute(statement)

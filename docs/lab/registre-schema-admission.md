@@ -1,7 +1,7 @@
 # Preuves d'une admission, jugées par la base (ADR 0036, amendement 1)
 
-Migration `0022_admission_evidence.py`, numéro provisoire : elle prendra celui qui suit la tête de `main` à son
-intégration. Aucune table, aucune colonne, aucun rôle. Elle n'a tourné sur aucune base au moment où ce texte est écrit.
+Migration `0021_admission_evidence.py`, après la `0020` (issue d'une intention d'entrée). Aucune table, aucune colonne,
+aucun rôle. Elle n'a tourné sur aucune base au moment où ce texte est écrit.
 
 ## 1. Pourquoi une seconde écriture des règles
 
@@ -44,11 +44,21 @@ le faire.
   `tia.read_status_journal` est `SECURITY DEFINER`, exécutable par `tia_control` seul, qui ne reçoit aucun droit sur
   `lab`.
 - **Durée** : une limite posée dans une fonction ne borne pas l'appel en cours. Le lecteur la pose avant l'appel.
-- **Montée** : refusée si une admission déjà enregistrée viole une règle (« reprise distincte requise »).
+- **Motif du blocage** : un résultat enregistré depuis l'admission se juge en premier. Le motif nomme alors l'expérience
+  et le résultat en cause ; sinon, invalider une preuve donnerait seulement « le motif signé doit porter la ligne… ».
+  La base rend un seul motif, même quand plusieurs résultats sont en cause.
+- **Montée** : refusée si une admission déjà enregistrée viole une règle (« reprise distincte requise »). Le journal est
+  verrouillé avant le compte : une admission en cours d'écriture est attendue, puis comptée.
+- **Remontée après une descente** : le compte lit **toutes** les lignes du journal, comme le veut l'ADR. Une ancienne
+  admission bloquée suffit donc à refuser, même si une bonne admission l'a remplacée depuis.
 
 ## 5. Ce qui manque
 
-- **Le service de contrôle ne lit pas encore ce statut** : la fonction existe, son adaptateur reste à écrire.
+- **Le service de contrôle ne lit pas encore ce statut** : la fonction existe, son adaptateur reste à écrire. Elle rend
+  tout le journal de la version, décisions signées comprises, et non le seul statut proposé par l'ADR : le lecteur
+  vérifie lui-même chaque signature.
+- **Aucune alerte critique n'est encore émise** quand une preuve tombe (ADR 0036, amendement 1, § 4). Elle viendra avec
+  cet adaptateur et reprendra le motif de la base.
 - Un ordre d'entrée déjà en attente chez le courtier n'est pas annulé quand une preuve tombe.
 - La commande qui montre au propriétaire les résultats invalidés avant sa signature reste à écrire ; le refus donne
   déjà le nombre exact.
