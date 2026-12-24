@@ -6,9 +6,10 @@ impossible. Le refus nomme ce qui diffère, jamais la valeur lue.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import replace
+import ast
+from dataclasses import fields, replace
 from decimal import Decimal
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
@@ -25,7 +26,7 @@ from traderia.core.ports import FixedClock
 from traderia.core.provenance import EnvironmentKind
 from traderia.mt5.account_reads import AccountReads
 from traderia.mt5.fake_broker import FakeAccount, FakeBroker
-from traderia.runtime.xm_scope import XmGround, open_development
+from traderia.runtime.xm_scope import XmGround, open_development, read_database
 from traderia.storage.db.disposable import DisposableFacts, disposable_refusals
 
 pytestmark = pytest.mark.unit
@@ -36,6 +37,10 @@ CONTROL, EXECUTION = "tia_control", "tia_exec"
 FACTS = {
     role: DisposableFacts(database=NAME, role=role, kind=EnvironmentKind.SIMULATION) for role in (CONTROL, EXECUTION)
 }
+
+
+PLACE = {CONTROL: "control", EXECUTION: "execution"}
+SRC = Path(__file__).resolve().parents[2] / "src" / "traderia"
 
 
 def broker(kind: type[FakeBroker] = FakeBroker) -> FakeBroker:
@@ -64,30 +69,14 @@ class Containing:
         self.broker = self._broker = inside
 
 
-class Named:
-    """Tient lieu de moteur : seul son rôle sert, à la fausse lecture."""
-
-    def __init__(self, role: str) -> None:
-        self.role = role
-
-
-def engine(role: str) -> Engine:
-    return cast(Engine, Named(role))
-
-
-def reader(facts: dict[str, DisposableFacts]) -> Callable[[Engine], DisposableFacts]:
-    return lambda given: facts[cast(Named, given).role]
-
-
 def opened(**over: Any) -> XmGround:
     same = broker()
     values: dict[str, Any] = {
         "orders": same,
         "reads": reads_of(same),
-        "control": engine(CONTROL),
-        "execution": engine(EXECUTION),
+        "control": FACTS[CONTROL],
+        "execution": FACTS[EXECUTION],
         "account": ACCOUNT,
-        "read": reader(FACTS),
     }
     values.update(over)
     return open_development(**values)
@@ -160,9 +149,8 @@ def test_reading_for_another_account_refuses_the_start() -> None:
     ],
 )
 def test_each_fact_read_in_the_database_can_refuse(role: str, change: dict[str, Any], named: str) -> None:
-    facts = {**FACTS, role: replace(FACTS[role], **change)}
     with pytest.raises(XmDevelopmentError, match=named) as refused:
-        opened(read=lambda given: facts[cast(Named, given).role])
+        opened(**{PLACE[role]: replace(FACTS[role], **change)})
     value = next(iter(change.values()))
     if isinstance(value, str) and value.strip():
         assert value.strip() not in str(refused.value)  # jamais la valeur lue
@@ -172,30 +160,88 @@ def test_the_two_connections_must_reach_the_same_database() -> None:
     facts = {**FACTS, EXECUTION: replace(FACTS[EXECUTION], database=NAME + "_autre")}
     assert disposable_refusals(facts) == ("les deux connexions n'ouvrent pas la même base",)
     with pytest.raises(XmDevelopmentError, match="même base"):
-        opened(read=reader(facts))
+        opened(execution=facts[EXECUTION])
 
 
 def test_the_same_connection_twice_is_refused() -> None:
     """Deux connexions, une par rôle : la même donnée deux fois n'a qu'un des deux rôles."""
     with pytest.raises(XmDevelopmentError, match="rôle"):
-        opened(execution=engine(CONTROL))
+        opened(execution=FACTS[CONTROL])
 
 
 def test_no_database_at_all_is_a_refusal() -> None:
     assert disposable_refusals({}) == ("aucune base lue",)
 
 
-@pytest.mark.parametrize("role", [CONTROL, EXECUTION])
 @pytest.mark.parametrize("error", [OSError("adresse interne"), ValueError("adresse interne"), KeyError("adresse")])
-def test_an_unreadable_database_refuses_the_start(role: str, error: Exception) -> None:
-    def failing(given: Engine) -> DisposableFacts:
-        if cast(Named, given).role == role:
-            raise error
-        return FACTS[cast(Named, given).role]
+def test_an_unreadable_database_gives_no_fact(error: Exception) -> None:
+    def failing(engine: Engine) -> DisposableFacts:
+        raise error
 
-    with pytest.raises(XmDevelopmentError, match="illisible") as refused:
-        opened(read=failing)
-    assert "adresse" not in str(refused.value)
+    assert read_database(cast(Engine, object()), read=failing) is None
+    assert read_database(cast(Engine, object()), read=lambda engine: FACTS[CONTROL]) is FACTS[CONTROL]
+
+
+@pytest.mark.parametrize("place", ["control", "execution"])
+def test_a_missing_fact_refuses_the_start(place: str) -> None:
+    with pytest.raises(XmDevelopmentError, match="illisible"):
+        opened(**{place: None})
+
+
+# --- deux connexions, jamais dans les mêmes mains ---------------------------------------------------------------------
+
+
+def _connections(annotation: ast.AST) -> int:
+    """Connexions qu'une annotation peut tenir. Une collection en tient plusieurs ; une fonction qui en prend une n'en
+    tient aucune."""
+    if isinstance(annotation, ast.Name):
+        return int(annotation.id in {"Engine", "Connection"})
+    if isinstance(annotation, ast.Subscript):
+        return 0 if ast.unparse(annotation.value) == "Callable" else 2 * _connections(annotation.slice)
+    return sum(_connections(part) for part in ast.iter_child_nodes(annotation))
+
+
+def holding_both(source: str) -> list[str]:
+    """Fonctions qui reçoivent deux connexions, et classes qui en gardent deux."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            args = node.args
+            given = [one.annotation for one in (*args.posonlyargs, *args.args, *args.kwonlyargs)]
+        elif isinstance(node, ast.ClassDef):
+            given = [one.annotation for one in node.body if isinstance(one, ast.AnnAssign)]
+        else:
+            continue
+        if sum(_connections(one) for one in given if one is not None) > 1:
+            found.append(node.name)
+    return found
+
+
+def test_no_function_of_the_service_receives_both_connections() -> None:
+    """ADR 0058, § 2 : contrôle et exécution gardent chacun leur connexion. Le nom des fichiers suit les pièces du
+    service : une pièce neuve est lue sans rien ajouter ici."""
+    files = [*(SRC / "runtime").glob("xm_*.py"), *(SRC / "control_service").glob("xm_*.py")]
+    assert files
+    assert {path.name: holding_both(path.read_text(encoding="utf-8")) for path in files} == {p.name: [] for p in files}
+    assert not {"control", "execution"} & {field.name for field in fields(XmGround)}
+
+
+@pytest.mark.parametrize(
+    ("source", "seen"),
+    [
+        ("def f(a: Engine, b: Engine): ...\n", ["f"]),
+        ("def f(a: Engine, *, b: Connection | None): ...\n", ["f"]),
+        ("def f(both: tuple[Engine, Engine]): ...\n", ["f"]),
+        ("def f(both: dict[str, Engine]): ...\n", ["f"]),
+        ("async def f(a: Engine | None, b: Engine): ...\n", ["f"]),
+        ("class Held:\n    a: Engine\n    b: Engine\n", ["Held"]),
+        ("def f(a: Engine, b: str): ...\n", []),
+        ("def f(a: Engine, read: Callable[[Engine], str]): ...\n", []),
+        ("class Held:\n    a: Engine\n", []),
+    ],
+)
+def test_the_check_sees_two_connections_together(source: str, seen: list[str]) -> None:
+    assert holding_both(source) == seen
 
 
 # --- le compte --------------------------------------------------------------------------------------------------------
@@ -214,7 +260,7 @@ def test_only_a_session_account_is_accepted(other: Any) -> None:
 def test_every_refusal_is_named_at_once() -> None:
     facts = {role: replace(FACTS[role], database="traderia_dev", kind=None) for role in FACTS}
     with pytest.raises(XmDevelopmentError) as refused:
-        opened(orders=Claiming(), reads=None, account=None, read=reader(facts))
+        opened(orders=Claiming(), reads=None, account=None, control=facts[CONTROL], execution=facts[EXECUTION])
     text = str(refused.value)
     assert all(word in text for word in ("courtier", "même objet", "compte", "nom", "SIMULATION"))
     assert len(refused.value.refusals) == len(set(refused.value.refusals))
