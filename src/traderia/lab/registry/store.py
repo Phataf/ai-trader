@@ -52,6 +52,7 @@ from .exposure import (
 )
 from .futility import check_futility_rule
 from .records import ReplayCheck, ResearchRun
+from .sealed_segment import check_sealed_length
 from .server_day import engine_version_refusals
 from .status import (
     JournalRow,
@@ -327,6 +328,7 @@ class PgLabRegistry:
             raise LabRegistryError("spec_sha256 ne correspond pas à la spécification")
         spec = spec.model_copy(update={"spec_sha256": digest})
         check_futility_rule(spec)  # grammaire en vigueur à l'enregistrement ; aucun refus rétroactif
+        check_sealed_length(spec)  # majorant du calendrier ; le compte exact précède l'exposition
 
         def action(connection: Connection) -> None:
             if self._family_closed(connection, spec.family):

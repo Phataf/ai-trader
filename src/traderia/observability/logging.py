@@ -79,8 +79,8 @@ class SecretScrubber:
     """Liste des valeurs secrètes connues du processus, effacées de tout texte journalisé."""
 
     def __init__(self) -> None:
-        self._values: set[str] = set()
-        self._lock = threading.Lock()
+        self._values: tuple[str, ...] = ()  # du plus long au plus court ; remplacé, jamais modifié
+        self._lock = threading.RLock()
 
     def register(self, value: SecretValue | str | bytes) -> None:
         raw = value.reveal() if isinstance(value, SecretValue) else value
@@ -88,12 +88,10 @@ class SecretScrubber:
         if len(text) < MIN_REGISTERED_SECRET:
             raise ValueError("secret trop court pour être filtré sans masquer des textes ordinaires")
         with self._lock:
-            self._values.add(text)
+            self._values = tuple(sorted({*self._values, text}, key=len, reverse=True))
 
     def scrub(self, text: str) -> str:
-        with self._lock:
-            values = sorted(self._values, key=len, reverse=True)
-        for v in values:
+        for v in self._values:  # sans verrou : une écriture peut survenir au milieu d'une autre
             if v in text:
                 text = text.replace(v, "[REDACTED:registered]")
         return text

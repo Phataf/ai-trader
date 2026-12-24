@@ -130,7 +130,7 @@ et son entrée au registre des issues inconnues, qui bloque les entrées jusqu'�
 | `EvaluationWindows` | Propriétaire (`config/control/evaluation_windows.yaml`, revue de code) | Portes, laboratoire, rapports | Fichier, copie en table `evaluation_windows` | En jours de trading, trades ou heures, jamais en cycles ; planchers imposés |
 | `TargetEvent` | Gestionnaire de cycles (lot 1), enrichi par l'agent (lot 3) | Notifications, interface, audit | Table `target_events` | Action appliquée jamais un retrait ; options présentées au propriétaire |
 | `QualificationCertificate` | Évaluateur de la porte (lot 5), enveloppe signée par la clé de la porte | Risk Engine | Table `certificates` | Lié à l'artefact exact (empreintes du code et de la configuration, version, instruments, horizons, risque, base et multiple de dimensionnement, modèle de coûts) ; `covers()` exige aussi les règles de dimensionnement du mandat ; provenance XM seule ; au moins 150 trades ; p de Holm au plus alpha ; alpha au plus 5 % ; contrôle aléatoire battu et borne basse de l'avantage positive pour `PASSED` ; validité de 90 jours au plus ; le statut déclaré dans `StrategyRef` n'est jamais cru |
-| `KillSwitchState` | Contrôle | Tous | Table `kill_switch_state` | Réarmement par document signé du propriétaire |
+| `KillSwitchState` | Contrôle | Tous | Table `kill_switch_states`, copie du journal local | Réarmement par document signé du propriétaire |
 
 ## Gardien MQL5
 

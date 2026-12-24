@@ -22,6 +22,7 @@ from pydantic import ValidationError
 
 from traderia.control.keys import HmacKeyRing
 from traderia.core.contracts import (
+    AuditEvent,
     ComplianceDecision,
     ComplianceStatus,
     OrderCommand,
@@ -41,7 +42,11 @@ DEVIATION_HYPOTHESIS: Final = "H-XM-EXEC-DEVIATION"
 
 
 class CommandRefusedError(Exception):
-    """Aucune commande ne peut être émise pour cette intention."""
+    """Aucune commande ne peut être émise pour cette intention. L'émetteur y note son motif et, si l'audit a réussi,
+    l'événement écrit : la trace qui reste due reprend de là (``entry_proofs``)."""
+
+    reason: str = "unknown"
+    event: AuditEvent | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -24,6 +24,7 @@ import pytest
 from sqlalchemy import Connection, Engine
 
 from tests.factories import NOW
+from tests.simulated_outcomes_support import BaseOutcomes
 from tests.simulation_support import KEYS, OWNER, OWNER_KEY_ID, session_mandate
 from tests.unit.test_compliance_rules import POLICY
 from traderia.config.accounts import SimulatedAccountConfig
@@ -550,6 +551,7 @@ class Bench(Desk):
     def __init__(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         super().__init__(tmp_path)
         self.base = MemoryBase(self.clock)
+        self.outcomes = BaseOutcomes(self.base)
         self.exits = MemoryExitDutyStore()
         self.audit = AuditLog(tmp_path / "audit.jsonl", self.clock, actor="control")
         self.registry = mandate_registry(tmp_path / "mandates.jsonl", environment=EnvironmentKind.SIMULATION)
@@ -577,6 +579,7 @@ class Bench(Desk):
             records=base,
             history=base,
             intents=base,
+            outcomes=self.outcomes,
             exits=self.exits,
             execution=base,
             audit=self.audit,

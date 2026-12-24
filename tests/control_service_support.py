@@ -23,6 +23,7 @@ from tests.unit.test_risk_engine import FINGERPRINT, SPEC
 from tests.unit.test_risk_rules import event, status, tick
 from traderia.config.accounts import ExpectedAccounts
 from traderia.control.compliance.assemble import IntentHistory
+from traderia.control.compliance.instruments import DeclaredInstruments
 from traderia.control.compliance.ports import BudgetAvailability
 from traderia.control.exits import HeldExit, exits_due
 from traderia.control.risk.assemble import (
@@ -368,6 +369,7 @@ def judge_of(world: World, register: RegisterKeeper | None = None, *, refs: tupl
         budget=FakeBudget(PLENTY),
         clock=world.clock,
         settings=JudgeSettings(environment=EnvironmentKind.SIMULATION, policy=POLICY),
+        instruments=DeclaredInstruments({ref: {GOLD: "metal:XAU/USD", SILVER: "metal:XAG/USD"} for ref in refs}),
     )
 
 

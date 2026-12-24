@@ -23,13 +23,16 @@ borne de 480 minutes, arrêt du lanceur expiré, exclusion mutuelle des lectures
        {"role": "venv", "image": "python.exe", "executable": "{racine}\\.venv\\Scripts\\python.exe", "parent": "",
         "ligne": "\"{executable}\" \"{racine}\\.venv\\Scripts\\traderia.exe\" api serve"},
        {"role": "base", "image": "python.exe", "executable": "{hors-racine}", "parent": "venv",
-        "ligne": "\"{executable}\" \"{racine}\\.venv\\Scripts\\traderia.exe\" api serve"}
+        "ligne": "\"{executable}\"  \"{racine}\\.venv\\Scripts\\traderia.exe\" api serve"}
      ],
-     "forme_sha256": "b869d2c5e89c2e13b93ca6c04ec572d66ce2ec6bef9733d2a226831fe43870db"
+     "forme_sha256": "9bcb2d6f70109d5fab39c770848626068c0bef9200383e5af65142c093c1f7a3"
    }
    ```
 
-   forme_sha256 attendue : `b869d2c5e89c2e13b93ca6c04ec572d66ce2ec6bef9733d2a226831fe43870db`
+   forme_sha256 attendue : `9bcb2d6f70109d5fab39c770848626068c0bef9200383e5af65142c093c1f7a3`
+
+   Dans l'entrée `base`, **deux** espaces suivent `\"{executable}\"` ; dans l'entrée `venv`, un seul. Ces espaces sont
+   comparés un à un. Un constat écrit avec un seul espace dans l'entrée `base` est à refaire (`H_OBS_1_FORME`).
 
    Calcul à la main : une ligne par entrée de `forme`, dans l'ordre ; dans chaque ligne, les champs `role`, `image`,
    `executable`, `parent`, `ligne`, dans cet ordre, séparés par une tabulation ; les lignes jointes par un seul saut de

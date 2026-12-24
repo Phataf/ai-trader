@@ -18,6 +18,7 @@ from typer.testing import CliRunner
 from tests.unit.test_api_read import NOW, FakeRepository
 from tests.unit.test_notify_watchdog import Recorder, Script, report
 from traderia.api import read as r
+from traderia.api.ops import HeartbeatSettings, OpsHealth
 from traderia.cli import ops as cli_ops
 from traderia.core.contracts.enums import KillSwitchLevel, KillSwitchOrigin, ServiceState
 from traderia.core.ports import FixedClock
@@ -192,9 +193,11 @@ def test_without_a_kill_switch_source_nothing_changes() -> None:
 
 def test_reading_maps_known_levels_only() -> None:
     since = NOW - timedelta(minutes=3)
+    control = r.ServiceRow("tia_control", "running", NOW, 1)
     for level in KillSwitchLevel:
-        repo = FakeRepository(kill=r.KillSwitchRow(level.value, since, since))
-        assert cli_ops.read_kill_switch(repo) == KillSwitchReading(level=level, since=since)
+        repo = FakeRepository(kill=r.KillSwitchRow(level.value, since, since), service_rows=[control])
+        health = OpsHealth(repo, FixedClock(NOW), HeartbeatSettings()).health
+        assert cli_ops.read_kill_switch(repo, health) == KillSwitchReading(level=level, since=since)
     for raw in ("WEIRD", "pause_entries", ""):
         repo = FakeRepository(kill=r.KillSwitchRow(raw, since, since))
         assert cli_ops.read_kill_switch(repo) == KillSwitchReading(level=None, since=None)

@@ -225,7 +225,7 @@ def check_import(
     """Rend les phrases des notes, ou refuse l'import au premier contrôle en défaut. ``files`` porte l'entrée M15 et
     celle de l'unité importée si elle diffère : C3 à C5 jugent chacune, C6 la M15."""
     if price_source != f"{account_ref}-bid":
-        raise _refuse("C1", f"source de prix {price_source!r}, {account_ref}-bid attendue")
+        raise _refuse("C1", f"source de prix refusée : {account_ref}-bid attendue")
     inverted = False
     calls: list[tuple[BarsFile, datetime, datetime]] = []
     for file in files:

@@ -27,7 +27,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 # Empreinte SHA-256 du lanceur relu (C36) ; tout autre lanceur refuse le démarrage et arrête la boucle.
-$EmpreinteLanceur = '65ab71350a57d9cb9adfdfff825271e0804db267ce008dfde08fd4950850d418'
+$EmpreinteLanceur = 'a2cf5104d956346c8c058ec0aa1a372cccd48b1cf08dd87441c137d29c919291'
 
 $Racine = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Import-Module (Join-Path $PSScriptRoot 'observation-loop.psm1') -Force

@@ -32,6 +32,13 @@
 .station[data-state="pending"] {
   --tone: var(--warning);
 }
+.station[data-state="not_executed"] {
+  --tone: var(--text-3);
+}
+.station[data-state="uncertain"],
+.station[data-state="unknown"] {
+  --tone: var(--warning);
+}
 
 .node {
   position: relative;
@@ -45,10 +52,16 @@
   background: var(--surface);
   color: var(--tone);
 }
+/* The compact chain hides the icons: each outcome keeps its own fill and border. */
 .station[data-state="passed"] .node,
-.station[data-state="refused"] .node {
+.station[data-state="refused"] .node,
+.station[data-state="not_executed"] .node,
+.station[data-state="uncertain"] .node {
   background: var(--tone);
   color: var(--surface);
+}
+.station[data-state="unknown"] .node {
+  border-style: dashed;
 }
 .chain[data-compact] .node svg {
   display: none;

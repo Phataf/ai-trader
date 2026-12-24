@@ -108,7 +108,7 @@ def test_a_restored_backup_reproduces_every_contract_and_chain(
     populate(db)
     made = take(db, tmp_path / "backups")
     assert made.sha256 == sha256_file(made.dump) == read_manifest(made.manifest)["sha256"]
-    assert read_manifest(made.manifest)["schema_revision"] == "0019"
+    assert read_manifest(made.manifest)["schema_revision"] == "0020"
     name, keep = restored
     do_restore(db, made, name)
     engine = engine_for(db, name, keep)
@@ -153,13 +153,11 @@ def test_an_interrupted_restore_leaves_no_partial_data(
     body = read_manifest(made.manifest)
     body["sha256"] = sha256_file(made.dump)  # même si l'empreinte avait été recalculée sur la copie coupée
     made.manifest.write_text(json.dumps(body), encoding="utf-8")
-    name, keep = restored
+    name, _ = restored
     with pytest.raises(BackupError, match="pg_restore"):
         do_restore(db, made, name)
-    with engine_for(db, name, keep).connect() as connection:  # une seule transaction : rien de partiel
-        assert connection.execute(text("SELECT count(*) FROM pg_namespace WHERE nspname = 'tia'")).scalar_one() == 0
-    with pytest.raises(BackupError, match="existe déjà"):
-        do_restore(db, made, name)  # jamais par-dessus une base existante
+    with db.engine.connect() as connection:  # copie illisible, refusée avant toute création : pas même une base vide
+        assert connection.execute(text("SELECT 1 FROM pg_database WHERE datname = :d"), {"d": name}).first() is None
 
 
 def test_restoring_an_older_backup_that_resets_the_loss_budget_is_detected(

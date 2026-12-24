@@ -129,7 +129,16 @@ export interface Overview {
   sessions: MarketSession[];
 }
 
-export type StationState = "passed" | "reduced" | "refused" | "pending" | "skipped";
+/** ``skipped``: never reached. ``unknown``: nothing establishes what happened at this station. */
+export type StationState =
+  | "passed"
+  | "reduced"
+  | "refused"
+  | "pending"
+  | "skipped"
+  | "not_executed"
+  | "uncertain"
+  | "unknown";
 export type ChainStation = "intent" | "risk" | "compliance" | "command" | "execution";
 
 export interface ControlChain {

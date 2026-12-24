@@ -56,6 +56,7 @@ function integrity(level = "NONE"): IntegrityResponse {
       level,
       since: "2026-12-17T09:00:00Z",
       recorded_at: "2026-12-17T09:00:00Z",
+      service_beat_at: null,
       source: { name: "tia.kill_switch_states", data_origin: null },
     },
     queues: {

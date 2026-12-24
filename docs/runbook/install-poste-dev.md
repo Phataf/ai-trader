@@ -102,7 +102,8 @@ désactivé). Ils exposent la gestion d'ordres en local, hors de la chaîne de c
 
   Attendu : `True`, le build, et `trade_allowed` à `False` tant que le trading algorithmique est désactivé. La
   commande se rattache au compte déjà connecté dans le terminal, sans lire ni transmettre d'identifiant.
-- À partir du jalon 1.4 : `uv run pytest -m demo --demo-account xm-demo-a` sur le compte de démo.
+- Essais démo (`-m demo`) : jamais sans un accord distinct du propriétaire pour cet essai-là, compte de DÉMO seulement.
+  Aucune commande ne les lance tous à la fois.
 
 ### 1.7 Suite (chantier 1)
 

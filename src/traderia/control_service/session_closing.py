@@ -1,11 +1,12 @@
-"""Sorties d'une session **simulée** : celles du mandat, puis toutes, une fois l'arrêt demandé.
+"""Sorties d'une session **simulée** : toutes, une fois l'arrêt demandé ; et celles du mandat.
 
 L'arrêt demandé inscrit au carnet chaque position ouverte par le programme, sous le motif ``HOLDING_RULE``. Rien n'est
 émis ni envoyé ici : chaque fermeture suit ensuite le chemin de toutes les autres. La décision se refait à chaque
 passage, car une entrée partie juste avant la demande peut s'exécuter juste après.
 
 - Une position d'un autre programme n'est jamais fermée ; ``MandateExits`` la signale à chaque passage.
-- Un mandat illisible ne retient pas ces fermetures : elles ne le lisent pas.
+- **L'arrêt passe d'abord**, et ne dépend d'aucune règle du mandat. Un mandat illisible, un défaut de sa lecture ou une
+  heure d'ouverture refusée ne retient aucune de ces fermetures : il suffit du ticket et du numéro de programme.
 - ``ExitRecovery.exit_decided`` ne lève jamais ; le carnet est donc relu après elle, comme dans ``MandateExits``.
 """
 
@@ -14,8 +15,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from traderia.control_service.exit_recovery import ExitRecovery
-from traderia.control_service.mandate_exits import MandateExits
-from traderia.core.contracts.account import PositionState
+from traderia.control_service.mandate_exits import HeldPosition, MandateExits
 from traderia.core.contracts.enums import ManagementReason
 from traderia.observability.logging import get_logger
 
@@ -35,13 +35,13 @@ class SessionExits:
         """Définitif : une session dont l'arrêt est demandé ne reprend pas."""
         self._closing = True
 
-    def decide(self, positions: Iterable[PositionState], *, server_offset_seconds: int | None) -> bool:
+    def decide(self, positions: Iterable[HeldPosition], *, server_offset_seconds: int | None) -> bool:
         """``positions`` : la lecture complète de ce passage. ``False`` : quelque chose n'a pas pu être décidé."""
         read = tuple(positions)
-        done = self._mandate.decide(read, server_offset_seconds=server_offset_seconds)
-        return self._close(read) and done if self._closing else done
+        closed = self._close(read) if self._closing else True
+        return self._mandate.decide(read, server_offset_seconds=server_offset_seconds) and closed
 
-    def _close(self, read: tuple[PositionState, ...]) -> bool:
+    def _close(self, read: tuple[HeldPosition, ...]) -> bool:
         ours = [position.position_ticket for position in read if position.magic == self._magic]
         new = [ticket for ticket in ours if not self._noted(ticket)]
         for ticket in new:

@@ -24,6 +24,7 @@ from datetime import datetime, timedelta
 from uuid import UUID
 
 from traderia.control.compliance.engine import DEFAULT_SETTINGS, ComplianceContext
+from traderia.control.compliance.instruments import EXACT_NAMES, Instruments
 from traderia.control.compliance.rules import ComplianceSettings, IntentFootprint, RestingOpening
 from traderia.control.readings import AssemblyLimits, account_refusal, spec_refusal, tick_refusal
 from traderia.control.risk.assemble import UnsettledEntries
@@ -83,8 +84,10 @@ def compliance_context(
     expected_others: frozenset[str],
     limits: AssemblyLimits,
     settings: ComplianceSettings = DEFAULT_SETTINGS,
+    instruments: Instruments = EXACT_NAMES,
 ) -> ComplianceContext:
-    """``expected_others`` : comptes actifs autres que celui de l'intention, selon la configuration."""
+    """``expected_others`` : comptes actifs autres que celui de l'intention, selon la configuration. ``instruments`` :
+    déclaration des symboles ; sans elle, les règles comparent les noms exacts."""
     account = account_refusal(intent, intent.account_ref, readings.account, now, limits)
     resting = _resting_refusal(readings.resting, readings.account if account is None else None, now, limits)
     refusals = {
@@ -119,6 +122,7 @@ def compliance_context(
         ),
         other_accounts=others,
         settings=settings,
+        instruments=instruments,
     )
 
 

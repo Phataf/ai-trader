@@ -6,7 +6,8 @@ champ absent, ``null``, d'un autre type ou hors bornes est refusé par son nom, 
 
 Le rapport ne donne **ni la marge, ni la commission, ni le plancher de spread, ni la minute du passage des swaps** : ces
 quatre coûts viennent de ``MeasuredXmCosts``, qui refuse un coût non mesuré. ``margin_initial`` et la colonne ``spread``
-des barres n'y suppléent pas.
+des barres n'y suppléent pas. La voie exploratoire à coûts déclarés lit les mêmes caractéristiques
+(``read_characteristics``) et leur ajoute des coûts tous déclarés (``instruments.from_declared_costs``).
 """
 
 from __future__ import annotations
@@ -115,19 +116,9 @@ def _read_at(window: object) -> datetime:
     return _EPOCH + timedelta(milliseconds=window[1])
 
 
-def from_histo_report(
-    report: Path,
-    manifest: Path,
-    measured: MeasuredXmCosts,
-    *,
-    report_sha256: str,
-    parameters_id: str,
-    version: str,
-    account_currency: str,
-    execution_assumptions: Mapping[str, Sourced] | None = None,
-) -> InstrumentParameters:
-    """Paramètres d'un historique XM : rapport cité par ``report_sha256``, coûts ``measured`` mesurés
-    sur le même compte et le même symbole. La source de prix est celle du manifeste, jamais un paramètre."""
+def read_characteristics(report: Path, manifest: Path, *, report_sha256: str) -> XmCharacteristics:
+    """Caractéristiques du symbole, tirées du rapport cité par ``report_sha256`` et de son manifeste. Leur source de
+    prix est toujours ``bid_source(account_ref)`` : le manifeste est refusé s'il en porte une autre."""
     read, digest = _read(report, "rapport de lecture")
     if digest != report_sha256:
         raise InstrumentParametersError(f"empreinte du rapport {digest} différente de celle citée {report_sha256}")
@@ -153,32 +144,49 @@ def from_histo_report(
     if not found["digits"] == read.get("digits") == labels.get("digits"):
         raise InstrumentParametersError("digits : valeurs différentes dans le rapport et son manifeste")
     captured_at = _read_at(read.get("characteristics_window_ms"))
+    return XmCharacteristics(
+        account_ref=account,
+        symbol=symbol,
+        reference=f"rapport HISTO-XM {digest}, {symbol} {account} relevé le {captured_at.isoformat()}",
+        digits=int(found["digits"]),
+        point=found["point"],
+        tick_size=found["trade_tick_size"],
+        tick_value=found["trade_tick_value"],
+        contract_size=found["trade_contract_size"],
+        volume_min=found["volume_min"],
+        volume_max=found["volume_max"],
+        volume_step=found["volume_step"],
+        stops_level_points=int(found["trade_stops_level"]),
+        swap_mode=int(found["swap_mode"]),
+        swap_long=found["swap_long"],
+        swap_short=found["swap_short"],
+        swap_triple_weekday=int(found["swap_rollover3days"]),
+    )
+
+
+def from_histo_report(
+    report: Path,
+    manifest: Path,
+    measured: MeasuredXmCosts,
+    *,
+    report_sha256: str,
+    parameters_id: str,
+    version: str,
+    account_currency: str,
+    execution_assumptions: Mapping[str, Sourced] | None = None,
+) -> InstrumentParameters:
+    """Paramètres d'un historique XM : rapport cité par ``report_sha256``, coûts ``measured`` mesurés
+    sur le même compte et le même symbole. La source de prix est celle du manifeste, jamais un paramètre."""
+    read = read_characteristics(report, manifest, report_sha256=report_sha256)
     return from_characteristics(
-        XmCharacteristics(
-            account_ref=account,
-            symbol=symbol,
-            reference=f"rapport HISTO-XM {digest}, {symbol} {account} relevé le {captured_at.isoformat()}",
-            digits=int(found["digits"]),
-            point=found["point"],
-            tick_size=found["trade_tick_size"],
-            tick_value=found["trade_tick_value"],
-            contract_size=found["trade_contract_size"],
-            volume_min=found["volume_min"],
-            volume_max=found["volume_max"],
-            volume_step=found["volume_step"],
-            stops_level_points=int(found["trade_stops_level"]),
-            swap_mode=int(found["swap_mode"]),
-            swap_long=found["swap_long"],
-            swap_short=found["swap_short"],
-            swap_triple_weekday=int(found["swap_rollover3days"]),
-        ),
+        read,
         measured,
         parameters_id=parameters_id,
         version=version,
-        price_source=source,
+        price_source=bid_source(read.account_ref),
         account_currency=account_currency,
         execution_assumptions=execution_assumptions,
     )
 
 
-__all__ = ["REQUIRED_CHARACTERISTICS", "from_histo_report"]
+__all__ = ["REQUIRED_CHARACTERISTICS", "from_histo_report", "read_characteristics"]

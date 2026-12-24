@@ -101,7 +101,7 @@ uv run mypy                                  # src, tests et scripts, strict
 uv run lint-imports
 uv run python scripts/export_schemas.py      # après toute modification d'un contrat
 uv run traderia config check                 # CLI d'administration : docs/runbook/cli-administration.md
-uv run pytest -m demo --demo-account xm-demo-a   # sur le VPS seulement, compte de DÉMO
+# Essais demo (-m demo) : jamais sans un accord distinct du propriétaire pour cet essai-là, compte de DÉMO seulement
 ```
 
 ## Conventions

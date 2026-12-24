@@ -128,7 +128,7 @@ def api_serve_processes(
     tail = f'"{root}\\.venv\\Scripts\\traderia.exe" api serve'
     return [
         process(5100, "python.exe", f'"{venv}" {tail}', venv, parent=5090),
-        process(5101, "python.exe", f'"{base}" {tail}', base, parent=5100),
+        process(5101, "python.exe", f'"{base}"  {tail}', base, parent=5100),
     ]
 
 
@@ -370,7 +370,7 @@ def h_obs_1_form() -> list[dict[str, str]]:
             "image": "python.exe",
             "executable": "{hors-racine}",
             "parent": "venv",
-            "ligne": '"{executable}" ' + tail,
+            "ligne": '"{executable}"  ' + tail,
         },
     ]
 

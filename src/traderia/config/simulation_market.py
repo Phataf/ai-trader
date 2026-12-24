@@ -16,18 +16,21 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from traderia.core.contracts.market import Timeframe
 
 from .loading import load_yaml_model
+from .symbols import InstrumentName
 
 SIMULATION_MARKET_FILE: Final = "simulation-market.yaml"
 DEFAULT_SIMULATION_MARKET_PATH: Final = Path("config/ops") / SIMULATION_MARKET_FILE
 
 
 class SimulatedInstrument(BaseModel):
-    """Instrument du jeu simulé ; ``point`` convertit en prix le spread des barres."""
+    """Instrument du jeu simulé. ``point`` convertit en prix le spread des barres ; ``instrument`` est le nom canonique
+    que les règles comparent. Il est obligatoire : un compte simulé n'a aucune exemption."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     symbol: Annotated[str, Field(pattern=r"^[A-Za-z0-9._#\-]+$", max_length=32)]
     point: Annotated[str, Field(pattern=r"^0\.\d{0,8}[1-9]$|^1$")]
+    instrument: InstrumentName
 
 
 class SimulatedDataset(BaseModel):
@@ -57,11 +60,18 @@ class SimulationMarket(BaseModel):
     def _once(cls, value: tuple[SimulatedInstrument, ...]) -> tuple[SimulatedInstrument, ...]:
         if len({item.symbol for item in value}) != len(value):
             raise ValueError("symbole en double")
+        if len({item.instrument for item in value}) != len(value):
+            raise ValueError("instrument en double")
         return value
 
     @property
     def points(self) -> dict[str, Decimal]:
         return {item.symbol: Decimal(item.point) for item in self.instruments}
+
+    @property
+    def by_symbol(self) -> dict[str, str]:
+        """Symbole vers instrument canonique, pour tout compte de session."""
+        return {item.symbol: item.instrument for item in self.instruments}
 
     @property
     def directories(self) -> dict[Timeframe, Path]:

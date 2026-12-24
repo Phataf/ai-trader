@@ -16,6 +16,8 @@ si l'avis n'est pas ``ISSUE``.
   (``ExitRecovery.positions_read``, à chaque lecture) : elle n'attend rien.
 - **Commande précédente illisible** : ``False``, journal critique, rien n'est signé. « Non lu » ne vaut jamais
   « aucune commande », qui signerait deux fois ; le passage suivant relit.
+- **Prix** (``price_ready``) : demandé après l'avis et **avant** de signer. ``False``, ou un prix illisible : rien n'est
+  signé, la sortie reste due, et le passage suivant redemande. La préparation revérifie de son côté.
 - **Avis** : une alerte de ``next_step`` laisse un journal critique ; un avis autre que ``ISSUE`` ne signe rien et
   rend ``True``. ``RECONCILE`` revient à la réconciliation, jamais à un renvoi.
 - **Signature** : une fermeture entière, sous le motif que porte le carnet ; côté, volume et stop viennent de la
@@ -142,6 +144,7 @@ class SignedExitSender:
         read: ReadCommand,
         clock: Clock,
         alerts: ExitAlerts | None = None,
+        price_ready: Callable[[str], bool] | None = None,
     ) -> None:
         self._ref = account_ref
         self._recovery = recovery
@@ -152,6 +155,7 @@ class SignedExitSender:
         self._read = read
         self._clock = clock
         self._alerts = alerts
+        self._price_ready = price_ready
 
     def act(self, due: DueExit) -> bool:
         """``False`` : rien n'a été signé alors qu'il le fallait peut-être ; la sortie reste due."""
@@ -232,6 +236,20 @@ class SignedExitSender:
             return True, None
         return True, WaitCause.BASE_DOWN if status is None else WaitCause.OTHER
 
+    def _priced(self, held: BrokerPosition) -> bool:
+        if self._price_ready is None:
+            return True
+        try:
+            return self._price_ready(held.symbol)
+        except _READ_ERRORS as error:
+            _log.warning(
+                "runtime.exit_price_unread",
+                account_ref=self._ref,
+                position_ticket=held.ticket,
+                error_type=type(error).__name__,
+            )
+            return False
+
     def _targets(self) -> _Targets | None:
         """Une lecture : positions, puis ordres en attente ; son début vaut ``positions_as_of``."""
         started = self._clock.now()
@@ -249,6 +267,8 @@ class SignedExitSender:
         return _Targets(reading=reading, positions=positions, orders=orders)
 
     def _signed(self, request: ExitRequest, targets: _Targets, held: BrokerPosition) -> ManagementCommand | WaitCause:
+        if not self._priced(held):
+            return WaitCause.BROKER_DOWN
         try:
             return self._issuer.issue(
                 request,

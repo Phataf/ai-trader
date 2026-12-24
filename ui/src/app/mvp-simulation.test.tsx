@@ -134,6 +134,7 @@ function response(over: Partial<SimulationChainResponse> = {}): SimulationChainR
     availability: "AVAILABLE",
     chains: [chain(FILLED), refused],
     positions: [POSITION],
+    lost_sessions: [],
     ...over,
   };
 }

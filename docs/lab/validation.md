@@ -149,9 +149,9 @@ seuils gelés ont des bornes dans le type (une version qui les baisse est illisi
 - **Témoin sur sa distribution** : 199 graines dérivées de celle de l'expérience (`witness_seeds`), mêmes barres,
   mêmes fenêtres, mêmes coûts ; `p_témoin = (1 + #{témoins >= stratégie}) / 200`, au plus 0.05 (`witness_test`).
   L'écart ponctuel `min_margin` ne décide plus en version 2.
-- **Segment scellé** de 120 jours de trading au moins, lu en une seule séance pour les finalistes de toutes les
-  familles, gelées avant, avec Holm ; 30 trades au moins par finaliste, `INCONCLUSIVE` en dessous (valeur p comptée à
-  1, jamais retirée) ; R net moyen au plus nul : rejet R8 (`confirm_sealed_session`).
+- **Segment scellé** de 120 jours de trading au moins (durée vérifiée, voir plus bas), lu en une seule séance pour les
+  finalistes de toutes les familles, gelées avant, avec Holm ; 30 trades au moins par finaliste, `INCONCLUSIVE`
+  en dessous (valeur p comptée à 1, jamais retirée) ; R net moyen au plus nul : rejet R8 (`confirm_sealed_session`).
 - **Critères R1 à R8**, qui ne peuvent que rejeter (`rejection_criteria`, `rejection.py`).
 - **Branchement de R1 à R7 dans la décision** (`decide(..., rejection=...)`) : pour une affirmation `MARKET`
   d'exploration jugée en version 2, après le test principal corrigé (s'il échoue, `NOT_SUPPORTED` comme avant) :
@@ -166,7 +166,23 @@ seuils gelés ont des bornes dans le type (une version qui les baisse est illisi
   - Portée : les affirmations `MARKET` seulement, comme les refus de marché. Une affirmation `TECHNICAL` ou
     `SYNTHETIC` se juge comme avant : elle ne sert jamais de preuve à une affirmation `MARKET`, à un changement de
     statut de stratégie ni à un certificat (`core/contracts/lab.py`, règle du registre).
-- **Séance du segment scellé** (`run_sealed_session`, `backtest/sealed.py`) :
+- **Segment scellé fermé** (`SEALED_SEGMENT_CLOSED`) : aucune preuve de marché n'est définie pour lui. Une séance ne
+  peut donc pas confirmer ; elle peut seulement rejeter ou ne rien conclure, et elle consommerait le segment.
+  `run_sealed_session` refuse toujours, avant tout enregistrement. Une confirmation lancée seule
+  (`run_backtest_experiment`) sur des données autres que `SIMULATED` est refusée de même, quelle que soit son
+  affirmation, avec ou sans lot de séance (`session_id`). Aucun paramètre ni réglage ne lève ce refus. Le rouvrir
+  demande une preuve de marché définie, dans sa propre modification, sur décision du propriétaire.
+- **Durée du segment scellé, vérifiée deux fois** : `frozen.sealed_trading_days`, 120 jours de trading au moins ;
+  - à l'enregistrement (`check_sealed_length`, `registry/sealed_segment.py`), pour toute confirmation sur des données
+    autres que `SIMULATED` : les jours entiers du lundi au vendredi du segment. C'est un majorant : un jour férié ne se
+    voit que dans les barres. Sous 120, refus (`SealedSegmentTooShortError`). La date `registered_at` ne lève pas ce
+    contrôle, et la base la refuse si elle s'écarte de son horloge (migration 0010). La base refuse aussi une provenance
+    déclarée différente de celle du catalogue (migration 0002) ;
+  - avant l'exposition (`sealed_trading_days`, `backtest/sealed.py`) : les mêmes jours, comptés dans les barres de
+    chaque instrument. Seules leurs heures d'ouverture sont lues, jamais un prix. Sous 120, chaque exécution ouverte se
+    clôt et rien n'est exposé.
+- **Circuit de la séance** (fonction interne de `backtest/sealed.py`, appelée par les tests seulement ;
+  `tests/unit/test_lab_sealed_segment_closed.py` tient la liste fermée) :
   - admission de chaque finaliste **avant toute lecture** : la décision d'exploration qu'elle cite est un résultat de
     décision `SUPPORTED` (Q3), d'une affirmation `MARKET`, pour la même stratégie (identifiant et version) ; R7 y a été
     jugé sur la forme structurée du témoin (ADR 0047 § 5 : la forme consignée `witness_declaration` et la relecture
@@ -206,7 +222,7 @@ seuils gelés ont des bornes dans le type (une version qui les baisse est illisi
   suit le verdict : `NOT_SUPPORTED` (R8 ou Holm) et `INCONCLUSIVE` (moins de 30 trades) tels quels ; un verdict
   `SUPPORTED` passe par les refus de marché, et sans preuves de marché la décision reste `INCONCLUSIVE` (« preuves de
   marché absentes »). La décision consigne la forme admise (`witness_declaration`). **Limite** : aucune preuve de
-  marché n'est encore définie pour le segment scellé ; `run_sealed_session` n'en passe pas, donc aucune décision
+  marché n'est encore définie pour le segment scellé ; le circuit n'en passe pas, donc aucune décision
   scellée n'est `SUPPORTED`. Ces preuves feront l'objet d'une demande distincte. Une forme admise sans verdict, un
   verdict donné hors d'une confirmation `MARKET` en version 2, ou d'une autre expérience, sont refusés.
 - **Rapport du walk-forward** (`rejection_report`, `backtest/walkforward.py`) : les trades du test principal

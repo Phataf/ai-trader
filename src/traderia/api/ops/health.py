@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Final, Protocol
 
 from traderia.api.read import ServiceRow
-from traderia.api.views import attempt
+from traderia.api.reading import attempt
 from traderia.config.loading import ConfigError, read_yaml
 from traderia.core.contracts.enums import ClockCheck, ServiceState
 from traderia.core.contracts.ops import OPS_SERVICES, OpsHealthReport, OpsServiceName, ServiceHealth

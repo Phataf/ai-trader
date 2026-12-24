@@ -17,7 +17,7 @@ from datetime import date
 from pathlib import Path
 from typing import Annotated, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator
 
 from traderia.config.loading import ConfigError, parse_yaml
 from traderia.core.contracts.base import Symbol
@@ -26,7 +26,7 @@ EUR_USD: Final = "fx:EUR/USD"
 SYMBOLS_FILE: Final = Path(__file__).resolve().parents[3] / "config" / "demo" / "symbols.yaml"
 
 _DemoAccount = Annotated[str, StringConstraints(pattern=r"^xm-demo-[a-z0-9][a-z0-9\-]*$", max_length=40)]
-_Instrument = Annotated[str, StringConstraints(pattern=r"^(?:fx|metal):[A-Z]{3}/[A-Z]{3}$")]
+InstrumentName = Annotated[str, StringConstraints(pattern=r"^(?:fx|metal):[A-Z]{3}/[A-Z]{3}$")]
 
 
 class DeclaredSymbol(BaseModel):
@@ -44,8 +44,18 @@ class _SymbolsFile(BaseModel):
 
     version: Literal[1]
     accounts: Annotated[
-        dict[_DemoAccount, Annotated[dict[_Instrument, DeclaredSymbol], Field(min_length=1)]], Field(min_length=1)
+        dict[_DemoAccount, Annotated[dict[InstrumentName, DeclaredSymbol], Field(min_length=1)]], Field(min_length=1)
     ]
+
+    @field_validator("accounts")
+    @classmethod
+    def _one_instrument_per_symbol(
+        cls, value: dict[str, dict[str, DeclaredSymbol]]
+    ) -> dict[str, dict[str, DeclaredSymbol]]:
+        for declared in value.values():
+            if len({item.symbol for item in declared.values()}) != len(declared):
+                raise ValueError("un symbole déclaré pour deux instruments d'un même compte")
+        return value
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +67,11 @@ class DeclaredSymbols:
         """Nom exact déclaré, ou ``None`` : l'appelant refuse, il ne cherche pas un nom voisin."""
         declared = self.accounts.get(account_ref, {}).get(instrument)
         return None if declared is None else declared.symbol
+
+    @property
+    def by_symbol(self) -> dict[str, dict[str, str]]:
+        """La même déclaration lue dans l'autre sens : compte, puis symbole exact, puis instrument."""
+        return {ref: {item.symbol: name for name, item in declared.items()} for ref, declared in self.accounts.items()}
 
 
 def load_declared_symbols() -> DeclaredSymbols:

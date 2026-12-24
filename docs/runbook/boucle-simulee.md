@@ -54,6 +54,7 @@ Code : `traderia.control_service.mandate_exits`. Aucune règle nouvelle : le man
 | `mandate_exits.decided` | des sorties viennent d'être inscrites, avec leur motif | rien |
 | `mandate_exits.no_mandate` | aucun mandat, plusieurs, ou registre illisible : rien n'est décidé | lire `signed_mandate.unread` ou `register_mandate_ambiguous` ; sinon, faire signer un mandat |
 | `mandate_exits.foreign_position` | une position d'un autre programme : jamais fermée par ce service | dire au propriétaire laquelle, par son ticket |
+| `mandate_exits.holding_unknown` | l'heure d'ouverture est refusée, et le mandat fixe une durée maximale : elle ne se compte pas | surveiller ces positions ; voir « Quand l'heure du serveur est refusée » |
 
 - Le mandat lu est le dernier signé, **même expiré**. C'est admis pour la simulation seulement : la décision du
   propriétaire sur un mandat expiré ne couvre que la comptabilité. Pour XM, la question reste ouverte.
@@ -69,6 +70,7 @@ fermeture signée par l'émetteur des sorties et envoyée par le répartiteur. A
 | Événement | Sens | Que faire |
 | --- | --- | --- |
 | `runtime.exit_target_unread` | la lecture du courtier a échoué : rien n'est signé | rien ; la sortie reste due au passage suivant |
+| `runtime.exit_price_unread` | le prix n'a pas pu être lu, ou il est impossible (nul, négatif, croisé) : rien n'est signé | rien ; la sortie reste due au passage suivant |
 | `runtime.exit_command_unread` | l'état de la commande précédente n'a pas pu être lu : rien n'est signé | vérifier la base ; la sortie reste due, ne jamais fermer en renvoyant à la main |
 | `runtime.exit_advice_alert` | le suivi demande une alerte, par exemple une issue inconnue à réconcilier | lire la commande au journal ; ne jamais renvoyer à la main |
 | `runtime.exit_not_signed` | l'émetteur a refusé, avec son `code` | lire `management_command.refused` ; la sortie reste due |
@@ -100,6 +102,38 @@ porte un code.
 
 Deux démarrages au même instant sur le même compte, sous deux mandats différents, ne sont pas exclus par la base :
 une session, un compte.
+
+## Quand l'heure du serveur est refusée
+
+Une heure refusée bloque les entrées, pas les fermetures. Aucune heure n'est devinée.
+
+- **Arrêt demandé** : tout se ferme, avec le ticket, le volume et le prix. Aucune heure n'est lue.
+- **Fermeture due** : elle part si le prix est prouvé vivant. Son repère brut doit avoir changé, pour ce symbole, depuis
+  moins que `sending.quote_max_age_seconds`. La première lecture après un démarrage ne prouve rien. Rien n'est signé
+  avant cette preuve.
+- **Annulation** : elle ne lit ni prix, ni caractéristiques du symbole.
+- **Entrée** et **déplacement de stop** : refusés (`PRICE_UNDATED`). Le stop déjà posé reste chez le courtier.
+- **Durée maximale** : elle n'est pas comptée tant que l'heure d'ouverture est refusée. Le compte se dit dégradé.
+- **Vendredi, écart inconnu** : la règle du mandat ferme tout dès 00:00 UTC, comme dans le tableau plus haut. Une seule
+  lecture manquée de l'écart suffit, et une sortie inscrite ne s'efface pas. En simulation, l'écart est toujours connu.
+  Le propriétaire doit trancher cette règle avant tout service sur un compte XM.
+- **Ordre en attente** : refusé si son échéance tombe après un changement d'heure aux États-Unis ou en Europe
+  (`EXPIRY_CROSSES_CLOCK_CHANGE`), ou si la base des fuseaux manque sur le poste (`EXPIRY_CLOCK_UNKNOWN`).
+
+| Événement | Sens | Que faire |
+| --- | --- | --- |
+| `held_positions.opening_hour_refused` | l'heure d'ouverture de ces positions vient d'être refusée ; `opening_hour_back` nomme celles dont l'heure est de nouveau lue ; une position fermée entre-temps n'y figure pas | rien, sauf si cela dure |
+| `simulated_steps.server_offset_unread` | l'écart du serveur n'a pas pu être lu : il compte comme inconnu | rien, sauf si cela dure |
+| `undated_price.waiting` | une fermeture attend la preuve que son prix vit | rien pendant quelques passages |
+| `undated_price.still` | critique : ce prix n'a pas changé depuis `waited_seconds` ; redit chaque minute | vérifier la liaison et si le marché est ouvert ; la sortie reste due et part au premier changement |
+| `undated_price.alive` | l'attente est finie | rien |
+
+Un futur service XM doit brancher deux pièces : `PriceReader.ready` sur `SignedExitSender` (`price_ready`), et
+`HeldPositions` sur l'étape du mandat. Sans la première, la préparation refuse quand même un prix non prouvé, mais après
+avoir signé.
+
+Pas encore fait : compter la durée depuis notre propre ordre, attendre avant la fermeture du vendredi, suivre le budget
+de perte pendant le doute, et le dire à l'écran.
 
 ## Limites
 

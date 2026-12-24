@@ -5,8 +5,9 @@
   confirmation v2 reste ``INCONCLUSIVE`` : « R7 : déclaration du témoin non structurée » (texte du propriétaire du
   2026-12-17 à 23:51, ADR 0047). Le verdict est consigné, jamais présenté comme une décision. La levée du verrou, avec
   la forme admise, est prouvée par ``test_lab_r7_lift.py``.
-- ``run_sealed_session`` : admission des finalistes avant toute lecture (Q3 : décision d'exploration ``SUPPORTED`` de
-  la même stratégie, R7 jugé sur la forme structurée ; une finaliste par famille ; une graine de séance
+- ``_sealed_circuit``, le circuit de la séance (``run_sealed_session``, fermée, refuse toujours :
+  ``test_lab_sealed_segment_closed.py``) : admission des finalistes avant toute lecture (Q3 : décision d'exploration
+  ``SUPPORTED`` de la même stratégie, R7 jugé sur la forme structurée ; une finaliste par famille ; une graine de séance
   préenregistrée), puis une lecture ``CONFIRMATION`` par finaliste, ouvertes ensemble sous un même lot
   (``batch_id``), puis le jugement de la séance et une décision par finaliste. Une seconde séance sur le même segment
   est refusée par l'exposition.
@@ -43,6 +44,7 @@ from tests.unit.test_lab_validation_decision import executed
 from tests.unit.test_lab_validation_v2 import GOOD, V1, V2, confirmation, spec
 from traderia.core.contracts import DataOrigin
 from traderia.core.contracts.lab import DatasetDescriptor, DatasetLicence, ExperimentResult, ExperimentSpec
+from traderia.core.contracts.market import Timeframe
 from traderia.core.ports import FixedClock
 from traderia.lab.backtest import (
     BacktestError,
@@ -51,7 +53,7 @@ from traderia.lab.backtest import (
     Finalist,
     SealedSession,
     r_values,
-    run_sealed_session,
+    sealed,
 )
 from traderia.lab.data import CsvSource, DatasetCatalog, TimeBasis, generate_bars, import_mt5_csv
 from traderia.lab.data.simulated import SimulationParameters, VolatilityRegime
@@ -203,13 +205,15 @@ FACTORIES: dict[str, type[BreakoutWitness]] = {TrendLike.name: TrendLike, MeanLi
 EXTERNAL_FEED = "ext-sealed-feed"
 
 
-def external_dataset(catalog: DatasetCatalog, root: Path) -> DatasetDescriptor:
+def external_dataset(
+    catalog: DatasetCatalog, root: Path, *, timeframe: Timeframe = "M15", bars: int = 3000
+) -> DatasetDescriptor:
     """Barres fictives déterministes, écrites en CSV et importées comme historique externe de test."""
     params = SimulationParameters(
         symbol=SIM_SYMBOL,
-        timeframe="M15",
+        timeframe=timeframe,
         start=MONDAY,
-        bars=3000,
+        bars=bars,
         initial_price=Decimal("1.10000"),
         digits=5,
         spread_points=12,
@@ -240,7 +244,7 @@ def external_dataset(catalog: DatasetCatalog, root: Path) -> DatasetDescriptor:
         dataset_id="ext-sealed-m15",
         version="1.0.0",
         title="Barres M15 fictives",
-        timeframe="M15",
+        timeframe=timeframe,
         account_ref="ext-sealed",
         price_source=EXTERNAL_FEED,
         time_basis=TimeBasis("UTC"),
@@ -253,10 +257,10 @@ def external_dataset(catalog: DatasetCatalog, root: Path) -> DatasetDescriptor:
 
 
 class SealedLab(Lab):
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, *, timeframe: Timeframe = "M15", bars: int = 3000) -> None:
         super().__init__(root)
         self.clock = FixedClock(V2_AT + timedelta(hours=1))
-        self.descriptor = external_dataset(self.catalog, root)
+        self.descriptor = external_dataset(self.catalog, root, timeframe=timeframe, bars=bars)
         self.instrument = fx_parameters(EXTERNAL_FEED)
         declared = equivalence(
             EXTERNAL_FEED,
@@ -298,7 +302,14 @@ class SealedLab(Lab):
         return Finalist(request=request, exploration_spec=exploration, exploration=result)
 
     def session(self, finalists: Sequence[Finalist]) -> SealedSession:
-        return run_sealed_session(
+        """Segments fictifs de quelques jours : la durée minimale, neutralisée ici seulement, a ses propres essais."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(sealed, "check_sealed_length", lambda _: None)
+            patch.setattr(sealed, "SEALED_TRADING_DAYS_MIN", 1)
+            return self.circuit(finalists)
+
+    def circuit(self, finalists: Sequence[Finalist]) -> SealedSession:
+        return sealed._sealed_circuit(
             finalists,
             recorder=self.recorder,
             catalog=self.catalog,

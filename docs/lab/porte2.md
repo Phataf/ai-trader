@@ -72,3 +72,21 @@ préenregistrés de REFERENCE § 16, et rien n'est relâché.
 - variante d'import : barres **fictives** passées par `import_mt5_csv` ; elle prouve le circuit d'import seulement.
 
 Le branchement sur l'importeur commun des historiques externes viendra quand il sera publié.
+
+## 6. Rapport exploratoire, en texte et en fichier
+
+`exploratory.explore` présente les mêmes mesures sans verdict, y compris sous la profondeur de 520 jours.
+`exploratory_file.write_exploratory_file` les écrit dans un fichier `<result_id>.json`, que l'API de simulation
+lira pour l'écran du laboratoire.
+
+- Format `1.0.0` : données `SIMULATED` seulement. Format `2.0.0` : barres `XM_DEMO` de la voie à coûts déclarés
+  seulement (`backtest.md`, § 6). Toute autre provenance est refusée.
+- La `2.0.0` ajoute les trois mentions de la voie, le nombre de trades de chaque scénario et l'empreinte des coûts. Sous
+  30 trades dans un scénario ou dans un tiers de la région, tous les montants valent `null`, jamais une partie.
+- Les textes de `explore` et de `assess_gate2` suivent la même limite sur toute barre XM, même à coûts mesurés : ni
+  montant, ni R moyen, ni l'état de G1 à G3, qui dirait le signe d'un gain. Les champs du rapport gardent les valeurs.
+- `admissibility` vaut toujours `NOT_ADMISSIBLE` ; aucun champ ne porte de décision.
+- Montants en chaînes décimales ; `mean_r` est nul sans aucun trade, jamais zéro.
+- Refusés, sans rien écrire : résultat interrompu, code modifié depuis son commit, période déjà vue, rapport déjà écrit,
+  dossier absent ou situé dans un dépôt.
+- Une coupure peut laisser un fichier `.part` : il n'est jamais lu ni remplacé.

@@ -149,6 +149,19 @@
           "default": null,
           "title": "Recorded At"
         },
+        "service_beat_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Service Beat At"
+        },
         "since": {
           "anyOf": [
             {
@@ -171,6 +184,7 @@
         "level",
         "since",
         "recorded_at",
+        "service_beat_at",
         "source"
       ],
       "title": "KillSwitchView",

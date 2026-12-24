@@ -18,6 +18,7 @@ from uuid import UUID
 from sqlalchemy import Connection, Engine
 
 from traderia.config.accounts import SimulatedAccountConfig
+from traderia.control.entry_proofs import OutcomeStore
 from traderia.control.exit_book import ExitDutyStore
 from traderia.control.exit_store_pg import PgExitDutyStore
 from traderia.control.position_origin import SignedEntry
@@ -47,6 +48,7 @@ from traderia.storage.db.command_journal import (
     PgCommandStates,
     load_command_journal_settings,
 )
+from traderia.storage.db.entry_outcomes import PgEntryOutcomes
 from traderia.storage.db.queues import PgQueue
 from traderia.storage.db.records import ContractStore
 from traderia.storage.db.register import PgRegisterStore
@@ -161,6 +163,8 @@ class SimulatedStores:
     records: SessionRecords
     history: IntentRecordsSource
     intents: IntentQueue
+    outcomes: OutcomeStore
+    """Issue de chaque intention d'entrée, avec l'audit qui la prouve."""
     exits: ExitDutyStore
     execution: SnapshotStore
     audit: AuditLog
@@ -201,6 +205,7 @@ def pg_stores(control: Engine, execution: Engine, settings: DatabaseSettings, cl
         records=SimulationRecords(control),
         history=contracts,
         intents=PgQueue(control, INTENT_QUEUE, clock),
+        outcomes=PgEntryOutcomes(control),
         exits=PgExitDutyStore(control),
         execution=ContractStore(execution),
         entries=PgSignedEntries(control),

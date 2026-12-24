@@ -50,6 +50,7 @@ function incidents(over: Partial<IncidentsResponse> = {}): IncidentsResponse {
       },
     ],
     unrecorded_refusals: 0,
+    lost_intents: 0,
     audit_availability: "AVAILABLE",
     audit: [
       {
@@ -134,6 +135,7 @@ describe("/incidents: read-only incidents", () => {
           level: null,
           since: null,
           recorded_at: null,
+          service_beat_at: null,
           source: RISK.kill_switch.source,
         },
       },
