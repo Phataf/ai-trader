@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -18,7 +19,7 @@ from sqlalchemy.pool import NullPool
 
 from tests.pg_support import PgTestDatabase
 from traderia.storage.db import roles as r
-from traderia.storage.db.backup import BackupError, backup, restore
+from traderia.storage.db.backup import BackupError, backup, read_manifest, restore, sha256_file
 from traderia.storage.db.settings import url_for
 
 pytestmark = pytest.mark.integration
@@ -42,9 +43,14 @@ class Restoration:
     source: PgTestDatabase
     name: str
 
-    def run(self, directory: Path) -> str:
+    def run(self, directory: Path, *, cut: int = 0) -> str:
+        """``cut`` : octets perdus à la fin de la copie, dont l'empreinte est pourtant juste."""
         source = self.source
         made = backup(source.engine, source.tools(), source.name, directory, taken_at=TAKEN)
+        if cut:
+            made.dump.write_bytes(made.dump.read_bytes()[:-cut])
+            body = read_manifest(made.manifest) | {"sha256": sha256_file(made.dump)}
+            made.manifest.write_text(json.dumps(body), encoding="utf-8")
         admin = self.server.server()
         try:
             restore(source.tools(), made.manifest, admin=admin, into=self.name)
@@ -151,6 +157,21 @@ def test_a_property_the_program_does_not_know_refuses_before_any_database_exists
     with pytest.raises(BackupError, match="non compris"):
         restored.run(tmp_path)
     assert not exists(db.engine, restored.name)
+
+
+def test_a_copy_cut_in_its_data_leaves_an_empty_database_that_is_never_filled_again(
+    db: PgTestDatabase, restored: Restoration, tmp_path: Path
+) -> None:
+    """Le début de la copie se lit, donc la base est créée ; les données manquent. Une seule transaction : rien de
+    partiel, et jamais une seconde restauration par-dessus une base existante."""
+    with pytest.raises(BackupError, match="pg_restore"):
+        restored.run(tmp_path / "cut", cut=20)
+    assert exists(db.engine, restored.name)
+    engine = create_engine(db.url_for_database(restored.name), poolclass=NullPool)
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM pg_namespace WHERE nspname = 'tia'")).scalar_one() == 0
+    with pytest.raises(BackupError, match="existe déjà"):
+        restored.run(tmp_path / "whole")
 
 
 def test_no_right_is_attached_to_the_database_itself(db: PgTestDatabase) -> None:
