@@ -25,6 +25,7 @@ const NOT_DEPLOYED: KillSwitchView = {
   level: null,
   since: null,
   recorded_at: null,
+  service_beat_at: null,
   source: { name: "tia.kill_switch_states", data_origin: null },
 };
 
