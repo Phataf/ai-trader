@@ -5,8 +5,9 @@
 - **Rien n'est interprété.** Valeurs brutes du terminal, heures comprises. Toute erreur remonte telle quelle : c'est
   l'appelant qui sait si une information manquante ferme les entrées ou arrête le passage.
 - **La même session et le même compte.** ``session_epoch`` est le numéro que tient celui qui ouvre la connexion ; il
-  change à chaque connexion vérifiée. ``attest`` relit le compte à la fin d'une lecture. Un autre compte arrête toute
-  lecture de cette session, sorties comprises : elles pourraient toucher le mauvais compte.
+  change à chaque connexion vérifiée. ``attest`` relit le compte à la fin d'une lecture. Un autre compte, vu une seule
+  fois, arrête toute lecture pour la vie de ce lecteur, sorties comprises : elles pourraient toucher le mauvais compte.
+  Une session neuve ne l'efface pas ; seul un nouveau service repart.
 
 ``comes_from`` dit si toutes les lectures viennent d'un courtier donné : le démarrage compare ainsi l'objet qui lit et
 celui qui reçoit les ordres.
@@ -76,7 +77,7 @@ class AccountSource(Protocol):
 
 
 class AccountChangedError(AttestationError):
-    """Le terminal est connecté à un autre compte que celui déclaré : plus rien ne se lit dans cette session."""
+    """Le terminal est connecté à un autre compte que celui déclaré : plus rien ne se lit par ce lecteur."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -89,6 +90,7 @@ class AccountReads:
     __slots__ = (
         "_account",
         "_account_info",
+        "_changed",
         "_epoch",
         "_history_deals",
         "_history_orders",
@@ -96,7 +98,6 @@ class AccountReads:
         "_open_orders",
         "_origin",
         "_positions",
-        "_refused",
         "_symbol_info",
         "_terminal_info",
     )
@@ -109,7 +110,7 @@ class AccountReads:
             raise TypeError("le service en développement ne lit qu'un compte de session")
         self._account = account
         self._epoch = session_epoch
-        self._refused: int | None = None  # session où un autre compte a été vu
+        self._changed = False
         self._origin = source.data_origin
         self._terminal_info = source.terminal_info
         self._account_info = source.account_info
@@ -131,6 +132,11 @@ class AccountReads:
     @property
     def session_epoch(self) -> int:
         return self._epoch()
+
+    @property
+    def account_changed(self) -> bool:
+        """Un autre compte a été vu, ne serait-ce qu'une fois."""
+        return self._changed
 
     def comes_from(self, broker: object) -> bool:
         """Les huit lectures sont toutes des méthodes de cet objet-là."""
@@ -158,7 +164,7 @@ class AccountReads:
             or read.server != self._account.server
             or TRADE_MODE_BY_RAW.get(read.trade_mode_raw) is not ReportedTradeMode.DEMO
         ):
-            self._refused = epoch
+            self._changed = True
             _log.critical("account_reads.account_changed", account_ref=self.account_ref, session_epoch=epoch)
             raise AccountChangedError("le terminal n'est plus connecté au compte déclaré")
         return ReadAttestation(account_ref=self.account_ref, session_epoch=epoch)
@@ -168,8 +174,8 @@ class AccountReads:
             raise AttestationError("lecture non attestable : session perdue ou renouvelée pendant la lecture")
 
     def _require_account(self) -> None:
-        if self._refused is not None and self._refused == self.session_epoch:
-            raise NotVerifiedError("un autre compte a été vu dans cette session : aucune lecture avant la suivante")
+        if self._changed:
+            raise NotVerifiedError("un autre compte a été vu : plus aucune lecture sans un nouveau service")
 
     # ------------------------------------------------------------------------------------- lectures du courtier
 

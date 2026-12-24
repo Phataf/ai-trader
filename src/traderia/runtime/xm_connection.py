@@ -33,7 +33,7 @@ from traderia.core.contracts.compliance import ReconnectPolicy
 from traderia.core.ports import BrokerConnectionError, BrokerDisconnectedError, SecretValue
 from traderia.mt5.account_reads import AccountChangedError, AccountReads
 from traderia.mt5.accounts import check_account
-from traderia.mt5.errors import AccountVerificationError, ErrorKind, NotVerifiedError
+from traderia.mt5.errors import AccountVerificationError, ErrorKind
 from traderia.mt5.fake_broker import FakeBroker
 from traderia.mt5.session import ReconnectPendingError, SessionEvent, SessionState, SessionSupervisor
 from traderia.observability.logging import get_logger
@@ -196,11 +196,15 @@ class XmConnection:
     def _attest(self) -> None:
         try:
             self._reads.attest(self._session.session_epoch)
-        except (AccountChangedError, NotVerifiedError) as error:  # vu ici, ou plus tôt à la fin d'une autre lecture
+        except AccountChangedError as error:
             self._session.refuse(_CHANGED)
             raise AccountVerificationError(_CHANGED) from error
 
     def _require_never_refused(self) -> None:
+        """Se lit avant toute tentative. Une lecture a pu voir un autre compte, puis le terminal se perdre : une session
+        neuve l'effacerait."""
+        if self._reads.account_changed and self._session.refused is None:
+            self._session.refuse(_CHANGED)
         if self._session.refused is not None:
             raise AccountVerificationError(self._session.refused)
 

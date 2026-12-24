@@ -215,8 +215,28 @@ def test_an_account_that_changes_stops_everything(
         bench.connection.prove()
     assert refused.value.reasons == ("ACCOUNT_CHANGED",)
     assert bench.session.session_epoch == 0
-    with pytest.raises(BrokerDisconnectedError):
+    with pytest.raises(NotVerifiedError):
         bench.reads.positions()
+
+
+@pytest.mark.parametrize("lost_after", [True, False])
+@pytest.mark.parametrize("opening", [True, False])
+def test_another_account_seen_once_by_a_read_is_never_forgotten(bench: Bench, lost_after: bool, opening: bool) -> None:
+    """Une lecture voit un autre compte, puis le terminal se perd et montre de nouveau le compte déclaré : le service ne
+    se reconnecte pas."""
+    bench.connection.prove()
+    bench.shows(login=77)
+    with pytest.raises(AccountChangedError):
+        bench.reads.attest(1)
+    bench.shows(login=ACCOUNT.login)
+    if lost_after:
+        bench.broker.lose_terminal()
+    for _ in range(2):
+        with pytest.raises(AccountVerificationError) as refused:
+            bench.connection.open(max_wait_seconds=60) if opening else bench.connection.prove()
+        assert refused.value.reasons == ("ACCOUNT_CHANGED",)
+        bench.time.now += 700
+    assert bench.kinds == [SessionEventKind.CONNECTED] and bench.session.session_epoch == 0
 
 
 def test_the_declared_account_shown_again_does_not_reopen_the_service(bench: Bench) -> None:

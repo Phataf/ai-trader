@@ -46,7 +46,6 @@ REACH_THE_ADAPTER: Final = frozenset(
         "observation",
         "observation_launch",
         "service",
-        "session",
     }
 )
 """Modules du connecteur qui importent l'adaptateur ou le module officiel. Un nom de plus se demande au propriétaire ;

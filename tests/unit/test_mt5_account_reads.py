@@ -2,8 +2,8 @@
 
 - Le lecteur ne garde que des fonctions de lecture, toutes prises sur un seul courtier.
 - Toute erreur remonte telle quelle : le lecteur ne traduit, ne complète et ne devine rien.
-- Une lecture ne vaut que si la session et le compte n'ont pas changé. Un autre compte arrête toute lecture de cette
-  session.
+- Une lecture ne vaut que si la session et le compte n'ont pas changé. Un autre compte, vu une seule fois, arrête toute
+  lecture pour toujours.
 """
 
 from __future__ import annotations
@@ -103,7 +103,7 @@ def reads(broker: Any, session: Callable[[], int] | None = None) -> AccountReads
 
 def test_the_reader_offers_ten_reads_and_nothing_that_writes() -> None:
     public = {name for name, _ in inspect.getmembers(AccountReads) if not name.startswith("_")}
-    assert public == {*READS, "session_epoch", "attest", "data_origin", "account_ref", "comes_from"}
+    assert public == {*READS, "session_epoch", "attest", "data_origin", "account_ref", "account_changed", "comes_from"}
 
 
 def test_the_reader_does_not_keep_the_broker() -> None:
@@ -197,7 +197,7 @@ def test_a_session_renewed_while_the_account_is_read_again_is_not_attested() -> 
 @pytest.mark.parametrize(
     "change", [{"login": 99}, {"server": "autre-serveur"}, {"trade_mode_raw": 2}, {"trade_mode_raw": 1}]
 )
-def test_another_account_stops_every_read_of_this_session(change: dict[str, Any]) -> None:
+def test_another_account_stops_every_read_for_good(change: dict[str, Any]) -> None:
     """Un compte réel, un concours ou un autre numéro : plus rien ne se lit, sorties comprises, elles pourraient toucher
     le mauvais compte. Le connecteur réel ferme sa session au même constat."""
     session = Session()
@@ -213,16 +213,20 @@ def test_another_account_stops_every_read_of_this_session(change: dict[str, Any]
         mine.attest(1)
 
 
-def test_a_new_session_reads_again_and_is_judged_again() -> None:
+def test_a_new_session_on_the_declared_account_does_not_forget_it() -> None:
+    """Le terminal se perd, puis montre de nouveau le compte déclaré : ce lecteur ne lit plus jamais."""
     session = Session()
-    broker = connected(replace(FAKE, login=99))
+    broker = connected(replace(FAKE, login=77))
     mine = reads(broker, session)
+    assert not mine.account_changed
     with pytest.raises(AccountChangedError):
         mine.attest(1)
+    broker._account = FAKE
     session.epoch = 2
-    assert mine.positions() == ()
-    with pytest.raises(AccountChangedError):
-        mine.attest(2)
+    assert mine.account_changed
+    for ask in (mine.positions, lambda: mine.attest(2)):
+        with pytest.raises(NotVerifiedError):
+            ask()
 
 
 def test_an_unreadable_account_attests_nothing_and_blames_nobody() -> None:
