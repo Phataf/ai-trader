@@ -133,6 +133,17 @@ def _view(session: Session) -> ServiceSessionView:
     )
 
 
+def verified_sessions(streams: Sequence[r.ChainStream]) -> tuple[Session, ...] | None:
+    """Sessions du journal vérifié ; ``None`` au moindre écart : aucune position n'est alors confirmée."""
+    events = verified_audit_events(streams)
+    if events is None:
+        return None
+    try:
+        return _sessions(events)
+    except _RefusedError:
+        return None
+
+
 def service_sessions_response(meta: ResponseMeta, streams: Sequence[r.ChainStream]) -> ServiceSessionsResponse:
     audit = [item for item in streams if item.table == "audit_events" and item.stream == _STREAM]
     try:
@@ -147,4 +158,4 @@ def service_sessions_response(meta: ResponseMeta, streams: Sequence[r.ChainStrea
     )
 
 
-__all__ = ["service_sessions_response", "unread_sessions", "verified_audit_events"]
+__all__ = ["service_sessions_response", "unread_sessions", "verified_audit_events", "verified_sessions"]

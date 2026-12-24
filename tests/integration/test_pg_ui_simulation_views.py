@@ -25,6 +25,7 @@ from typer.testing import CliRunner
 from tests.control_service_support import deal
 from tests.factories import NOW, command, intent
 from tests.integration.pg_command_journal_support import journal
+from tests.integration.pg_entry_outcomes_support import proven
 from tests.pg_support import PgTestDatabase
 from traderia.api.accounts import DeclaredAccounts
 from traderia.api.app import API_PREFIX, create_app
@@ -149,18 +150,18 @@ def _seed(base: PgTestDatabase) -> Seeded:
     for item in (risk, compliance, rejected, later):
         control.put(item)
     seeded.command = uuid7()
-    control.put(
-        command(
-            command_id=seeded.command,
-            comment=order_comment(seeded.command),
-            intent_id=wanted.intent_id,
-            risk_decision_id=risk.decision_id,
-            compliance_decision_id=compliance.decision_id,
-            account_ref=ACCOUNT,
-            expected_login=LOGIN,
-            expected_server=SERVER,
-        )
+    order = command(
+        command_id=seeded.command,
+        comment=order_comment(seeded.command),
+        intent_id=wanted.intent_id,
+        risk_decision_id=risk.decision_id,
+        compliance_decision_id=compliance.decision_id,
+        account_ref=ACCOUNT,
+        expected_login=LOGIN,
+        expected_server=SERVER,
     )
+    control.put(order)
+    proven(base, order)  # sans sa preuve d'audit, une ouverture ne part pas (migration 0020)
     # L'issue comme le service l'écrit : par ``tia.move_command``, sous ``tia_exec``. Le motif est un témoin.
     connector = journal(base, ACCOUNT)
     connector.move(seeded.command, CommandStatus.PENDING, CommandStatus.SENDING, FREE_TEXT)
@@ -452,7 +453,8 @@ def test_the_screens_show_what_the_base_holds(base: tuple[PgTestDatabase, Seeded
     assert approved["execution"]["status"] == "FILLED"
     assert approved["execution"]["broker_ticket_present"] == "UNREAD"  # jamais « faux » par défaut
     assert approved["execution"]["fill_price"] is None
-    assert [position["status"] for position in chain["positions"]] == ["OPEN", "CLOSED"]
+    # aucun battement du service de contrôle sur cette base : la position sans fermeture n'est pas confirmée ouverte
+    assert [position["status"] for position in chain["positions"]] == ["UNCONFIRMED", "CLOSED"]
 
     incidents = client.get(f"{API_PREFIX}/incidents").json()
     assert (incidents["refusals_availability"], incidents["unrecorded_refusals"]) == ("AVAILABLE", 0)
