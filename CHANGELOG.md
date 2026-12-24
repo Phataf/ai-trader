@@ -9,6 +9,25 @@
   aucun appel ne part avant un redémarrage. Un appel déjà parti ne se rappelle pas. Ce verrou est en mémoire : il ne
   survit pas au redémarrage. Un échec de réservation n'est pas encore couvert.
 
+## [Non publié] — 2026-12-22, rapport exploratoire sur barres XM
+
+- Laboratoire : le rapport exploratoire en fichier accepte les barres `XM_DEMO` de la voie à coûts déclarés (format
+  `2.0.0`), avec ses trois mentions. Sous 30 trades dans un scénario ou un tiers, tous les montants sont retenus. Le
+  format `1.0.0` ne change pas. Aucun contrat ni migration.
+- Laboratoire : les textes du rapport exploratoire et de la porte 2 suivent la même limite de 30 trades sur toute barre
+  XM, et portent les mentions des coûts déclarés.
+
+## [Non publié] — 2026-12-22, exploration de barres XM à coûts déclarés
+
+- Laboratoire : une exploration sur des barres `XM_DEMO` peut tourner avec des coûts tous « déclarés, non mesurés », si
+  elle le demande explicitement. Aucun coût n'y est nul ; un swap inconnu est un débit. Le résultat est non admissible
+  et ne tient jamais la porte 2. Sans cette demande, le refus d'avant ne change pas. Aucun contrat ni migration.
+
+## [Non publié] — 2026-12-23, essais de démo sur accord distinct
+
+- Documentation : `CLAUDE.md`, `docs/TESTING.md` et deux pages du runbook ne donnent plus de commande qui lance tous les
+  essais de démo. Chaque essai demande un accord distinct du propriétaire. Avancement et prochaines étapes à jour.
+
 ## [Non publié] — 2026-12-23, boucle d'observation : ligne de l'API
 
 - Observation : la ligne de l'interpréteur de base de `traderia api serve` porte deux espaces après son exécutable.
