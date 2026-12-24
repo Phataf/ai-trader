@@ -1,8 +1,9 @@
 """Aucune entrée XM sans preuve que les alertes marchent (ADR 0058, question 7). Une sortie ne passe jamais par ici.
 
-Le propriétaire a accepté deux limites : une surveillance de moins de deux minutes, et un message accepté par un canal
-à distance depuis moins de treize heures. Trois contrôles s'y ajoutent, qui ne font que fermer plus d'entrées : le
-fichier parle bien de ce compte, un canal à distance marche en ce moment, l'horloge du poste n'a pas reculé.
+Le propriétaire a accepté trois limites : une surveillance de moins de deux minutes, un message accepté par un canal à
+distance depuis moins de treize heures, et moins de dix minutes sans aucun canal à distance qui marche. Deux contrôles
+s'y ajoutent, qui ne font que fermer plus d'entrées : le fichier parle bien de ce compte, l'horloge du poste n'a pas
+reculé.
 
 **Les âges.** L'heure du poste peut reculer : un vieux fichier paraîtrait neuf. Chaque heure du fichier vieillit donc
 aussi sur l'horloge sans recul, depuis la première lecture où elle a été vue ; le plus grand des deux âges compte. Un
@@ -29,7 +30,7 @@ from traderia.core.contracts.enums import DataOrigin
 
 WATCH_LIMIT: Final = timedelta(minutes=2)
 REMOTE_LIMIT: Final = timedelta(hours=13)
-FAILING_LIMIT: Final = timedelta(minutes=10)  # à confirmer par le propriétaire avant toute publication
+FAILING_LIMIT: Final = timedelta(minutes=10)  # aucun canal à distance ne marche
 CLOCK_MARGIN: Final = timedelta(seconds=2)
 _NO_AGE: Final = timedelta(0)
 
