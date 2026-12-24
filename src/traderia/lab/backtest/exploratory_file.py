@@ -1,9 +1,15 @@
 """Rapport exploratoire en fichier : un JSON par résultat, que l'API de simulation lit pour l'écran du laboratoire.
 
-Format ``1.0.0``, convenu avec le lecteur, qui refuse un champ inconnu ou un en-tête différent :
+Deux versions, convenues avec le lecteur, qui refuse un champ inconnu ou un en-tête différent. La provenance décide :
 
-- données ``SIMULATED`` seulement ; toute autre provenance est refusée ici, avant toute écriture, et demandera une
-  nouvelle version du format ;
+- ``1.0.0`` : données ``SIMULATED`` seulement ;
+- ``2.0.0`` : barres ``XM_DEMO`` de la voie à coûts déclarés seulement. Trois mentions fixes, l'empreinte des
+  coûts et le nombre de trades de chaque scénario s'y ajoutent. Sous 30 trades dans un scénario ou dans un tiers de la
+  région, tous les montants sont retenus (``amounts_withheld``) : jamais une partie seulement ;
+- toute autre provenance, ou un mélange, est refusée avant toute écriture.
+
+Règles communes :
+
 - ``admissibility`` vaut toujours ``NOT_ADMISSIBLE``, et les trois lignes de ``header`` sont celles du texte
   (``exploratory.py``). Aucun champ ``decision`` : ce rapport ne rend aucun verdict ;
 - montants, multiplicateur et R moyen en chaînes décimales, sans exposant ; ``mean_r`` est nul sans aucun trade ;
@@ -19,7 +25,7 @@ import json
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Final
+from typing import Final, get_args
 
 from pydantic import JsonValue
 
@@ -27,11 +33,16 @@ from traderia.core.contracts import DataOrigin
 from traderia.core.ports import Clock
 from traderia.lab.validation import TradingCalendar
 
+from .costs import RunScenario
 from .errors import BacktestError
-from .exploratory import EXPLORATORY_TITLE, NO_PROFITABILITY_PROOF, explore
-from .runner import BacktestReport, BacktestRequest
+from .exploratory import EXPLORATORY_TITLE, NO_PROFITABILITY_PROOF, ExploratoryReport, explore
+from .metrics import trade_count
+from .runner import COSTS_BASIS_KEY, DECLARED_COSTS_MENTIONS, BacktestReport, BacktestRequest
 
 EXPLORATORY_FILE_VERSION: Final = "1.0.0"
+XM_EXPLORATORY_FILE_VERSION: Final = "2.0.0"
+_SCENARIOS: Final = tuple(sorted(get_args(RunScenario)))
+_AMOUNTS: Final = ("net_realistic", "net_spread_stress", "subperiod_net", "mean_r")
 _MEAN_R_STEP: Final = Decimal("0.000001")
 
 
@@ -47,6 +58,31 @@ def _amount(value: Decimal) -> str:
     return format(value, "f")
 
 
+def _xm_fields(
+    request: BacktestRequest, report: BacktestReport, found: ExploratoryReport, common: dict[str, JsonValue]
+) -> dict[str, JsonValue]:
+    """Champs propres à la version ``2.0.0`` ; les montants y sont tous présents, ou tous nuls."""
+    if set(report.outcomes) != set(_SCENARIOS) or len(request.instruments) != 1:
+        raise ExploratoryFileError("barres XM : les cinq scénarios et un seul instrument par fichier")
+    counts: dict[str, int] = {name: trade_count(outcome) for name, outcome in sorted(report.outcomes.items())}
+    withheld = found.amounts_withheld  # la même décision que les deux rapports en texte
+    if not withheld and common["mean_r"] is None:
+        raise ExploratoryFileError("R moyen absent : montants incomplets")
+    (parameters,) = request.instruments.values()
+    return {
+        "schema_version": XM_EXPLORATORY_FILE_VERSION,
+        "mentions": list[JsonValue](DECLARED_COSTS_MENTIONS),
+        "scenario_trades": dict[str, JsonValue](counts),
+        "amounts_withheld": "UNDER_30_TRADES" if withheld else None,
+        "costs": {
+            "costs_id": parameters.parameters_id,
+            "version": parameters.version,
+            "content_sha256": parameters.sha256(),
+        },
+        **(dict.fromkeys(_AMOUNTS) if withheld else {}),
+    }
+
+
 def exploratory_document(
     request: BacktestRequest, report: BacktestReport, calendar: TradingCalendar, *, clock: Clock
 ) -> dict[str, JsonValue]:
@@ -57,8 +93,10 @@ def exploratory_document(
         raise ExploratoryFileError(f"résultat {result.status} : seul un résultat complet s'écrit")
     if result.experiment_id != spec.experiment_id or code.spec_sha256 != spec.spec_sha256:
         raise ExploratoryFileError("la demande n'est pas celle qui a produit ce résultat")
-    if {*result.data_origins, *(ref.data_origin for ref in spec.datasets)} != {DataOrigin.SIMULATED}:
-        raise ExploratoryFileError(f"format {EXPLORATORY_FILE_VERSION} : données SIMULATED seulement")
+    origins = {*result.data_origins, *(ref.data_origin for ref in spec.datasets)}
+    declared_costs = request.declared_xm_costs and COSTS_BASIS_KEY in result.metrics
+    if origins != {DataOrigin.SIMULATED} and not (origins == {DataOrigin.XM_DEMO} and declared_costs):
+        raise ExploratoryFileError("données SIMULATED seulement, ou barres XM_DEMO à coûts déclarés")
     if result.status != "COMPLETED":
         raise ExploratoryFileError(f"résultat {result.status} : seul un résultat complet s'écrit")
     if code.code_dirty:
@@ -68,7 +106,7 @@ def exploratory_document(
         raise ExploratoryFileError("un seul jeu de données et une seule devise par fichier")
     found, dataset = explore(report, calendar), spec.datasets[0]
     mean_r = None if found.mean_r is None else _amount(Decimal(repr(found.mean_r)).quantize(_MEAN_R_STEP))
-    return {
+    document: dict[str, JsonValue] = {
         "schema_version": EXPLORATORY_FILE_VERSION,
         "experiment_id": str(found.experiment_id),
         "result_id": str(found.result_id),
@@ -103,6 +141,7 @@ def exploratory_document(
         },
         "code_ref": code.code_ref,
     }
+    return document if origins == {DataOrigin.SIMULATED} else document | _xm_fields(request, report, found, document)
 
 
 def write_exploratory_file(
@@ -126,4 +165,10 @@ def write_exploratory_file(
     return path
 
 
-__all__ = ["EXPLORATORY_FILE_VERSION", "ExploratoryFileError", "exploratory_document", "write_exploratory_file"]
+__all__ = [
+    "EXPLORATORY_FILE_VERSION",
+    "XM_EXPLORATORY_FILE_VERSION",
+    "ExploratoryFileError",
+    "exploratory_document",
+    "write_exploratory_file",
+]

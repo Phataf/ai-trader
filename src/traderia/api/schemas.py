@@ -140,6 +140,8 @@ class KillSwitchView(ApiModel):
     level: Annotated[str, Field(pattern=r"^[A-Z_]{2,40}$")] | None = None
     since: datetime | None = None
     recorded_at: datetime | None = None
+    # dernier battement du service de contrôle : confirme un niveau ``AVAILABLE``, seulement daté quand ``STALE``
+    service_beat_at: datetime | None = None
     source: Source
 
 
@@ -757,7 +759,8 @@ class SimulatedPositionView(ApiModel):
     trade_id: UUID
     symbol: InstrumentText | None
     side: Literal["BUY", "SELL"] | None
-    status: Literal["OPEN", "CLOSED"] | None
+    # ``LOST`` : perdue avec la session, sans fermeture écrite ; ``UNCONFIRMED`` : ni ouverte ni perdue démontrée
+    status: Literal["OPEN", "CLOSED", "LOST", "UNCONFIRMED"] | None
     opened_at: datetime | None
     closed_at: datetime | None
     volume_lots: DecimalText | None
@@ -768,14 +771,29 @@ class SimulatedPositionView(ApiModel):
     provenance: ProvenanceView
 
 
+class LostSessionView(ApiModel):
+    """Session simulée dont des positions sont perdues ou non confirmées. ``positions_at_least`` : minimum établi ; nul,
+    aucun nombre n'est établi, ce qui n'est pas zéro."""
+
+    session_ref: SimulatedAccountText  # nom de la session simulée, déjà montré par l'écran des sessions
+    standing: Literal["LOST", "UNCONFIRMED"]
+    positions_at_least: Annotated[int, Field(ge=1)] | None = None
+    last_reading_at: datetime | None = None
+    unsettled_openings: Annotated[int, Field(ge=0)] = 0  # commandes d'ouverture sans issue certaine
+    unrecorded_fills: Annotated[int, Field(ge=0)] = 0  # exécutions sans transaction écrite
+    reading_mismatch: bool = False  # le dernier relevé et les transactions ne concordent pas
+
+
 class SimulationChainResponse(ApiModel):
     """Chaîne d'exécution simulée, lue dans les vues de la simulation par ``serve-sim`` ; ailleurs ``NOT_DEPLOYED``,
-    listes vides, aucune lecture."""
+    listes vides, aucune lecture. ``lost_sessions`` : ``None`` quand rien ne permet de le dire (section non lue ou
+    journal des sessions non vérifié)."""
 
     meta: ResponseMeta
     availability: Availability
     chains: tuple[SimulationChainView, ...]
     positions: tuple[SimulatedPositionView, ...]
+    lost_sessions: tuple[LostSessionView, ...] | None = None
 
 
 EXPLORATORY_NOTE: Final = "Résultat exploratoire : ni mesure XM, ni preuve pour la porte statistique (ADR 0009)."
@@ -857,8 +875,12 @@ class IncidentsResponse(ApiModel):
     blocks: tuple[DurableBlockView, ...]
     refusals_availability: Availability
     refusals: tuple[RefusalView, ...]
-    # intentions refusées à l'émission selon l'audit, sans commande et absentes de ``refusals`` ; ``None`` : inconnu
+    # intentions refusées à l'émission ou perdues selon l'audit, sans commande et absentes de ``refusals`` ;
+    # ``None`` : inconnu
     unrecorded_refusals: Annotated[int, Field(ge=0)] | None = None
+    # part, dans ce nombre, des intentions perdues (échues sans issue prouvée) sans refus au journal ; ``None`` :
+    # comptage indisponible ; zéro : aucune perte inscrite
+    lost_intents: Annotated[int, Field(ge=0)] | None = None
     audit_availability: Availability
     audit: tuple[AuditEntryView, ...]
 

@@ -42,6 +42,10 @@ class NotJudgedCode(StrEnum):
     )
     RISK_INPUT_UNKNOWN = "RISK_INPUT_UNKNOWN"  # cause : ``RiskInputCode``
     ORDER_TYPE_NOT_SIMULATED = "ORDER_TYPE_NOT_SIMULATED"  # service simulé : ouvertures au marché seulement
+    DECISIONS_MISMATCH = (
+        "DECISIONS_MISMATCH"  # décisions d'une autre intention, ou compte qui n'est pas celui du service
+    )
+    EARLIER_INTENT_UNPROVEN = "EARLIER_INTENT_UNPROVEN"  # une intention d'avant le démarrage n'a pas encore son issue
     SERVICE_ERROR = "SERVICE_ERROR"  # exception imprévue, journalisée
 
 
@@ -61,6 +65,7 @@ class ReadPiece(StrEnum):
     HORIZON = "HORIZON"
     POSITION_PRICE = "POSITION_PRICE"
     RESTING_MARGIN = "RESTING_MARGIN"
+    EARLIER_OUTCOMES = "EARLIER_OUTCOMES"
 
 
 class JudgementStoppedError(Exception):
