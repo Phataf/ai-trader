@@ -423,6 +423,7 @@ texte d'une erreur vont dans un dossier de sortie, vide et hors de tout dépôt 
   l'exposition : un jeu altéré ne consomme pas la période.
 - Données `SIMULATED` seulement. Toute donnée de marché est refusée, sans option pour passer outre, tant que les coûts
   et la base qui garde la trace ne sont pas décidés.
+- Une période qui touche les jours scellés a son propre refus, `SEALED_DAYS` (`docs/lab/validation.md` § 5).
 - Deux lancements presque identiques permettent, par soustraction, de retrouver le gain d'un trade. La perte maximale
   cumulée peut être celle d'un seul trade. Aucun contrôle ne l'empêche.
 - Aucune commande de la CLI ne l'appelle encore.
