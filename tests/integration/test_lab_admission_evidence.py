@@ -46,6 +46,7 @@ from traderia.lab.registry import DataExposure, OwnerDecisionRefusedError, PgLab
 from traderia.lab.registry.gate2_record import rounded_money
 from traderia.lab.registry.store import insert_row
 from traderia.storage.db import migrate
+from traderia.storage.db import roles as r
 
 pytestmark = pytest.mark.integration
 
@@ -739,6 +740,30 @@ def test_the_control_service_reads_the_journal_and_its_block_in_one_call(base: B
     assert journal_rows(control, unknown) == []
 
 
+# Tous les rôles du dépôt sauf le propriétaire du schéma : un rôle ajouté plus tard entre ici de lui-même.
+OTHER_ROLES = sorted({*r.ALL_SERVICE_ROLES, r.SPEND_WRITER} - {"tia_control"})
+
+
+def test_the_right_to_read_it_names_the_control_service_and_nobody_else(base: Base) -> None:
+    """Droits accordés (``PUBLIC`` y paraîtrait sous « - »), puis droits effectifs, appartenances comprises."""
+    with base.ops.connect() as connection:
+        granted = connection.execute(
+            text("SELECT a.grantee::regrole::text FROM pg_proc AS p, aclexplode(p.proacl) AS a"
+                 " WHERE p.oid = 'tia.read_status_journal(text, text)'::regprocedure ORDER BY 1")
+        ).scalars().all()  # fmt: skip
+        effective = {
+            role: connection.execute(
+                text("SELECT has_function_privilege(:role, 'tia.read_status_journal(text, text)', 'EXECUTE')"),
+                {"role": role},
+            ).scalar_one()
+            for role in ("public", "tia_control", *OTHER_ROLES)
+        }
+    assert sorted(granted) == ["tia_control", r.OWNER_ROLE]
+    assert [role for role, allowed in effective.items() if allowed] == ["tia_control"]
+    assert {"tia_exec", "tia_ui", "tia_agent", "tia_strategy", "tia_lab", "tia_ops", "tia_models", "tia_sources",
+            "tia_spend_admin"} <= set(OTHER_ROLES)  # fmt: skip
+
+
 def test_only_the_control_service_reads_it_and_gains_nothing_else(base: Base) -> None:
     with base.ops.connect() as connection:
         definer, volatility, config = connection.execute(
@@ -748,7 +773,7 @@ def test_only_the_control_service_reads_it_and_gains_nothing_else(base: Base) ->
         usage = connection.execute(text("SELECT has_schema_privilege('tia_control', 'lab', 'USAGE')")).scalar_one()
     assert (definer, volatility, config) == (True, "s", ["search_path=pg_catalog, tia, pg_temp"])
     assert usage is False
-    for role in ("tia_exec", "tia_ui", "tia_agent", "tia_strategy", "tia_lab", "tia_ops"):
+    for role in OTHER_ROLES:
         with pytest.raises(DBAPIError, match="permission denied"):
             journal_rows(base.db.as_role(role), base.strategy)
     for query in ("SELECT 1 FROM lab.results", "SELECT 1 FROM lab.strategy_status_changes"):
