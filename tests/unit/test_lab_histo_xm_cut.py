@@ -4,7 +4,7 @@ le dossier entier. Données fictives."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -107,8 +107,11 @@ def test_the_import_checks_and_the_proof_still_judge_the_whole_reading(tmp_path:
     [
         (datetime(2025, 1, 5, 22, 0, tzinfo=UTC), "aucune barre valide"),
         (CUT.replace(tzinfo=None), "sans fuseau"),
+        (CUT.replace(second=1), "avec des secondes"),
+        (CUT.replace(microsecond=1), "avec des secondes"),
+        (CUT.replace(tzinfo=timezone(timedelta(seconds=30))), "avec des secondes"),
     ],
-    ids=["before-the-first-bar", "naive"],
+    ids=["before-the-first-bar", "naive", "seconds", "microseconds", "offset-with-seconds"],
 )
 def test_a_cut_that_cannot_be_applied_is_refused(tmp_path: Path, before: datetime, reason: str) -> None:
     catalog = DatasetCatalog(tmp_path / "catalog")
@@ -131,7 +134,9 @@ def test_the_command_cuts_and_says_so(tmp_path: Path, extra: list[str]) -> None:
     assert (files_under(tmp_path) == before) == bool(extra)
 
 
-@pytest.mark.parametrize("value", ["2025-01-06T00:00:00", "demain"], ids=["naive", "unreadable"])
+@pytest.mark.parametrize(
+    "value", ["2025-01-06T00:00:00", "demain", "2025-01-06T00:00:30Z"], ids=["naive", "unreadable", "seconds"]
+)
 def test_the_command_refuses_a_date_it_cannot_apply(tmp_path: Path, value: str) -> None:
     licence_file(tmp_path)
     _reading(tmp_path)
@@ -140,3 +145,12 @@ def test_the_command_refuses_a_date_it_cannot_apply(tmp_path: Path, value: str) 
     assert result.exit_code == 1, result.output
     assert result.output.startswith("Refus : "), result.output
     assert files_under(tmp_path) == before
+
+
+def test_the_date_to_use_for_the_real_dataset_is_accepted(tmp_path: Path) -> None:
+    licence_file(tmp_path)
+    _reading(tmp_path)
+    result = runner.invoke(app, [*arguments(tmp_path, before="2026-06-24T00:00:00Z"), "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert "40 barres" in result.output  # la date est après ces données fictives : rien n'est tenu à l'écart
+    assert "Barres tenues à l'écart : 0." in result.output
