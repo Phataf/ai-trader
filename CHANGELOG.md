@@ -1,5 +1,15 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-23, un écran figé ne retient plus le service simulé
+
+- Service simulé et producteur : chaque ligne va dans un fichier (`state/simulation/journaux`), puis à l'écran par un
+  fil à part. Un texte sélectionné dans la fenêtre ne met plus le programme en pause. Les lignes que l'écran n'a pas
+  montrées sont comptées. Une erreur imprévue donne son type et l'endroit, sans la trace de Python. Aucun contrat ni
+  migration.
+- Journal impossible à écrire, ou moins de 1 Go libre : plus aucune entrée, sorties libres, battement dégradé.
+- Passerelle : le motif d'une commande refusée avant l'envoi garde son code fixe, par exemple `QUOTE_STALE`, sans texte ni
+  valeur.
+
 ## [Non publié] — 2026-12-24, preuve d'audit des entrées
 
 - Contrôle : une ouverture ne part que si son événement d'audit et son issue sont écrits. Une intention refusée, non
