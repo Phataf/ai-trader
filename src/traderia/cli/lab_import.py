@@ -96,7 +96,7 @@ def import_histo_xm_command(
     timeframe: Annotated[Literal["M15", "M1"], typer.Option("--timeframe")] = "M15",
     before: Annotated[
         str | None,
-        typer.Option("--before", help="Ne garder que les barres finies à cette date (ISO 8601 avec fuseau)."),
+        typer.Option("--before", help="Ne garder que les barres finies à cette date (à la minute, avec fuseau)."),
     ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Montre l'import sans écrire le catalogue.")] = False,
 ) -> None:

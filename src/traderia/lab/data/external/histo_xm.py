@@ -419,6 +419,17 @@ def _deduplicate(bars: list[Bar]) -> list[Bar]:
     return [kept[moment] for moment in sorted(kept)]
 
 
+def _check_cut(before: datetime | None) -> None:
+    """Date de coupure : avec un fuseau, et à la minute en UTC, seule précision que les notes écrivent."""
+    if before is None:
+        return
+    if before.utcoffset() is None:
+        raise LabDataError("date de coupure sans fuseau : refusée")
+    moment = before.astimezone(UTC)
+    if moment.second or moment.microsecond:
+        raise LabDataError("date de coupure avec des secondes : refusée, elle se donne à la minute")
+
+
 def import_histo_xm(
     catalog: DatasetCatalog,
     directory: Path,
@@ -437,8 +448,7 @@ def import_histo_xm(
     check_rights(licence)
     if time_basis is None:
         raise LabDataError("convention horaire déclarée exigée (résultat de D12) : aucune conversion supposée")
-    if before is not None and before.utcoffset() is None:
-        raise LabDataError("date de coupure sans fuseau : refusée")
+    _check_cut(before)
     manifest, manifest_sha256 = _read_manifest(directory)
     origin = _origin(manifest["data_origin"])
     account_ref, price_source = _labels(origin, manifest["account_ref"], manifest["price_source"])
