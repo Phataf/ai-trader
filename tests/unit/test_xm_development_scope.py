@@ -1,0 +1,257 @@
+"""Le service XM en développement ne démarre qu'avec le faux courtier et une base d'essai (ADR 0058, § 3).
+
+Les barrières 1 à 3 se vérifient en une fois, avant toute lecture du compte. Un essai par refus, et un par lecture
+impossible. Le refus nomme ce qui diffère, jamais la valeur lue.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import replace
+from decimal import Decimal
+from typing import Any, cast
+
+import pytest
+from sqlalchemy import Engine
+
+from tests.fake_broker_support import START
+from tests.mt5_support import demo_config
+from tests.simulation_support import SESSION, session_account
+from tests.simulation_support import scope as simulation
+from traderia.control.simulation import SimulationScopeError, ephemeral_keyring, require_scope
+from traderia.control.xm_development import XmDevelopmentError, XmDevelopmentScope, require_development
+from traderia.core.contracts import DataOrigin
+from traderia.core.ports import FixedClock
+from traderia.core.provenance import EnvironmentKind
+from traderia.mt5.fake_broker import FakeAccount, FakeBroker
+from traderia.runtime.xm_scope import XmGround, open_development
+from traderia.storage.db.disposable import DisposableFacts, disposable_refusals
+
+pytestmark = pytest.mark.unit
+
+ACCOUNT = session_account()
+NAME = "traderia_test_0123456789"
+CONTROL, EXECUTION = "tia_control", "tia_exec"
+FACTS = {
+    role: DisposableFacts(database=NAME, role=role, kind=EnvironmentKind.SIMULATION) for role in (CONTROL, EXECUTION)
+}
+
+
+def broker(kind: type[FakeBroker] = FakeBroker) -> FakeBroker:
+    account = FakeAccount(login=ACCOUNT.login, server=ACCOUNT.server, balance=Decimal(100))
+    return kind(clock=FixedClock(START), account=account, symbols=())
+
+
+class Derived(FakeBroker):
+    """Une classe dérivée pourrait envoyer ailleurs."""
+
+
+class Claiming:
+    """Se dit simulé, sans être le faux courtier."""
+
+    data_origin = DataOrigin.SIMULATED
+
+
+class Containing:
+    """Dit contenir le faux courtier : rien ne prouve qu'il lit chez lui."""
+
+    def __init__(self, inside: FakeBroker) -> None:
+        self.broker = self._broker = inside
+
+
+class Named:
+    """Tient lieu de moteur : seul son rôle sert, à la fausse lecture."""
+
+    def __init__(self, role: str) -> None:
+        self.role = role
+
+
+def engine(role: str) -> Engine:
+    return cast(Engine, Named(role))
+
+
+def reader(facts: dict[str, DisposableFacts]) -> Callable[[Engine], DisposableFacts]:
+    return lambda given: facts[cast(Named, given).role]
+
+
+def opened(**over: Any) -> XmGround:
+    same = broker()
+    values: dict[str, Any] = {
+        "orders": same,
+        "reads": same,
+        "control": engine(CONTROL),
+        "execution": engine(EXECUTION),
+        "account": ACCOUNT,
+        "read": reader(FACTS),
+    }
+    values.update(over)
+    return open_development(**values)
+
+
+def test_the_fake_broker_and_a_test_database_open_the_scope() -> None:
+    same = broker()
+    ground = opened(orders=same, reads=same)
+    assert ground.scope.account_ref == SESSION
+    assert ground.broker is same
+    assert require_development(ground.scope) is ground.scope
+
+
+# --- barrière 1 : le faux courtier, par son type exact ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("other", [broker(Derived), Claiming(), Containing(broker()), FakeBroker, None])
+def test_any_other_gateway_refuses_the_start(other: Any) -> None:
+    with pytest.raises(XmDevelopmentError, match="courtier"):
+        opened(orders=other, reads=other)
+
+
+# --- barrière 2 : lectures et envois viennent du même objet -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("reads", [broker(), broker(Derived), Claiming(), None])
+def test_reading_elsewhere_than_where_orders_go_refuses_the_start(reads: Any) -> None:
+    with pytest.raises(XmDevelopmentError, match="même objet"):
+        opened(reads=reads)
+
+
+def test_an_unknown_wrapper_that_says_it_holds_the_broker_is_refused() -> None:
+    same = broker()
+    with pytest.raises(XmDevelopmentError, match="même objet"):
+        opened(orders=same, reads=Containing(same))
+
+
+# --- barrière 3 : une base d'essai, dite par elle-même ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("role", [CONTROL, EXECUTION])
+@pytest.mark.parametrize(
+    ("change", "named"),
+    [
+        ({"database": "traderia_dev"}, "nom"),  # la base du propriétaire
+        ({"database": "traderia_sim"}, "nom"),  # DEV-SIM
+        ({"database": "copie_traderia_test_01"}, "nom"),
+        ({"database": "traderia_test"}, "nom"),
+        ({"database": "traderia_test_"}, "nom"),
+        ({"database": "Traderia_Test_01"}, "nom"),
+        ({"database": NAME + "\n"}, "nom"),
+        ({"database": ""}, "nom"),
+        ({"kind": EnvironmentKind.OPERATIONAL}, "SIMULATION"),
+        ({"kind": None}, "SIMULATION"),
+        ({"role": "tia_ops"}, "rôle"),
+    ],
+)
+def test_each_fact_read_in_the_database_can_refuse(role: str, change: dict[str, Any], named: str) -> None:
+    facts = {**FACTS, role: replace(FACTS[role], **change)}
+    with pytest.raises(XmDevelopmentError, match=named) as refused:
+        opened(read=lambda given: facts[cast(Named, given).role])
+    value = next(iter(change.values()))
+    if isinstance(value, str) and value.strip():
+        assert value.strip() not in str(refused.value)  # jamais la valeur lue
+
+
+def test_the_two_connections_must_reach_the_same_database() -> None:
+    facts = {**FACTS, EXECUTION: replace(FACTS[EXECUTION], database=NAME + "_autre")}
+    assert disposable_refusals(facts) == ("les deux connexions n'ouvrent pas la même base",)
+    with pytest.raises(XmDevelopmentError, match="même base"):
+        opened(read=reader(facts))
+
+
+def test_the_same_connection_twice_is_refused() -> None:
+    """Deux connexions, une par rôle : la même donnée deux fois n'a qu'un des deux rôles."""
+    with pytest.raises(XmDevelopmentError, match="rôle"):
+        opened(execution=engine(CONTROL))
+
+
+def test_no_database_at_all_is_a_refusal() -> None:
+    assert disposable_refusals({}) == ("aucune base lue",)
+
+
+@pytest.mark.parametrize("role", [CONTROL, EXECUTION])
+@pytest.mark.parametrize("error", [OSError("adresse interne"), ValueError("adresse interne"), KeyError("adresse")])
+def test_an_unreadable_database_refuses_the_start(role: str, error: Exception) -> None:
+    def failing(given: Engine) -> DisposableFacts:
+        if cast(Named, given).role == role:
+            raise error
+        return FACTS[cast(Named, given).role]
+
+    with pytest.raises(XmDevelopmentError, match="illisible") as refused:
+        opened(read=failing)
+    assert "adresse" not in str(refused.value)
+
+
+# --- le compte --------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("other", [demo_config(), None, SESSION])
+def test_only_a_session_account_is_accepted(other: Any) -> None:
+    """Aucun compte XM, même de démo : le brancher demande un autre texte. Un compte réel n'a pas de configuration."""
+    with pytest.raises(XmDevelopmentError, match="compte"):
+        opened(account=other)
+
+
+# --- une seule vérification, tous les refus ensemble ------------------------------------------------------------------
+
+
+def test_every_refusal_is_named_at_once() -> None:
+    facts = {role: replace(FACTS[role], database="traderia_dev", kind=None) for role in FACTS}
+    with pytest.raises(XmDevelopmentError) as refused:
+        opened(orders=Claiming(), reads=None, account=None, read=reader(facts))
+    text = str(refused.value)
+    assert all(word in text for word in ("courtier", "même objet", "compte", "nom", "SIMULATION"))
+    assert len(refused.value.refusals) == len(set(refused.value.refusals))
+
+
+def test_nothing_is_read_from_the_broker_before_the_scope_opens(monkeypatch: pytest.MonkeyPatch) -> None:
+    def never(*_: object, **__: object) -> Any:
+        raise AssertionError("aucune lecture du compte avant la vérification")
+
+    for name in ("connect", "account_info", "terminal_info", "positions", "open_orders", "check", "send"):
+        monkeypatch.setattr(FakeBroker, name, never)
+    assert opened().scope.account_ref == SESSION
+
+
+# --- une portée à part, qui n'ouvre pas les droits de la simulation ---------------------------------------------------
+
+
+def test_this_scope_opens_neither_the_simulation_status_nor_its_key() -> None:
+    mine: Any = opened().scope
+    with pytest.raises(SimulationScopeError):
+        require_scope(mine)
+    with pytest.raises(SimulationScopeError):
+        ephemeral_keyring(mine)
+
+
+@pytest.mark.parametrize("other", [None, object(), simulation(), {"account_ref": SESSION}])
+def test_only_this_scope_is_accepted_where_it_is_required(other: Any) -> None:
+    with pytest.raises(XmDevelopmentError, match="aucune portée"):
+        require_development(other)
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"broker_origin": None},
+        {"broker_origin": DataOrigin.EXTERNAL_HISTORICAL},
+        {"same_broker": False},
+        {"same_broker": 1},
+        {"account": None},
+        {"database_refusals": None},
+        {"database_refusals": ("nom",)},
+    ],
+)
+def test_a_scope_built_by_hand_keeps_the_same_refusals(over: dict[str, Any]) -> None:
+    facts: dict[str, Any] = {
+        "broker_origin": DataOrigin.SIMULATED,
+        "same_broker": True,
+        "account": ACCOUNT,
+        "database_refusals": (),
+    }
+    assert XmDevelopmentScope(**facts).account_ref == SESSION
+    with pytest.raises(XmDevelopmentError):
+        XmDevelopmentScope(**{**facts, **over})
+
+
+@pytest.mark.parametrize("change", [{"scope": simulation()}, {"broker": broker(Derived)}, {"broker": Claiming()}])
+def test_a_ground_built_by_hand_keeps_the_same_refusals(change: dict[str, Any]) -> None:
+    with pytest.raises(XmDevelopmentError):
+        replace(opened(), **change)
