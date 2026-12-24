@@ -45,7 +45,14 @@ from traderia.core.contracts.lab import (
 from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
 from traderia.lab.data import DatasetCatalog, open_defects
-from traderia.lab.registry import DataExposure, InstrumentRef, ResearchRun, confirms_on_market_data, spec_digest
+from traderia.lab.registry import (
+    DataExposure,
+    InstrumentRef,
+    ResearchRun,
+    confirms_on_market_data,
+    gate2_record,
+    spec_digest,
+)
 from traderia.lab.registry.canonical import unsigned_sha256
 from traderia.lab.registry.reproducibility import reproducibility_record
 from traderia.lab.registry.server_day import (
@@ -58,6 +65,7 @@ from traderia.lab.registry.server_day import (
     required_engine_version,
     server_day_metrics,
 )
+from traderia.lab.validation import TradingCalendar
 from traderia.lab.validation.config import BoundThresholds
 from traderia.lab.validation.errors import ValidationRuleError
 from traderia.lab.validation.primary import primary_test_outcome
@@ -66,6 +74,7 @@ from .costs import RunScenario, scenarios
 from .engine import BacktestEngine, SizingPolicy, TargetRule
 from .errors import SEALED_SEGMENT_CLOSED, BacktestError
 from .feed import build_series, load_dataset_bars
+from .gate2_measure import gate2_metrics
 from .instruments import (
     EXECUTION_ONLY_FIELDS,
     InstrumentParameters,
@@ -264,7 +273,7 @@ def tick_rules_record(request: BacktestRequest) -> dict[str, JsonValue]:
     return {"engine_version": version} if version == TICK_RULES_ENGINE_VERSION else {}
 
 
-COSTS_BASIS_KEY: Final = "costs_basis"
+COSTS_BASIS_KEY: Final = gate2_record.COSTS_BASIS_KEY
 DECLARED_COSTS_MENTIONS: Final = (
     "coûts déclarés, non mesurés",
     "exécution simulée, pas une mesure XM",
@@ -585,7 +594,7 @@ def run_prepared(
     opened, run = prepared.opened, prepared.opened.run
     holdout = request.spec.sealed_segment() if request.phase == "CONFIRMATION" else None  # ouvert dès l'exposition
     try:
-        outcomes, artifacts = _simulate(
+        outcomes, artifacts, calendar = _simulate(
             request, catalog=catalog, clock=clock, start=start, end=end, journal_root=journal_root, run_id=run.run_id
         )
         result = _result(
@@ -598,6 +607,7 @@ def run_prepared(
             start=start,
             end=end,
             bound=bound,
+            calendar=calendar,
         )
     # Ctrl-C et sortie du programme compris : une exécution restée ouverte bloquerait tout nouvel essai.
     except (Exception, KeyboardInterrupt, SystemExit) as error:
@@ -703,7 +713,7 @@ def _simulate(
     end: datetime,
     journal_root: Path,
     run_id: UUID,
-) -> tuple[dict[RunScenario, RunOutcome], tuple[str, ...]]:
+) -> tuple[dict[RunScenario, RunOutcome], tuple[str, ...], TradingCalendar]:
     spec = request.spec
     assert spec.cost_stress is not None  # noqa: S101 (vérifié par check_request)
     bars = load_request_bars(request, catalog=catalog, clock=clock, start=start, end=end)
@@ -730,7 +740,7 @@ def _simulate(
         target = directory / f"{scenario.name.lower()}-trades.parquet"
         digest = write_journal(outcome.trades, target)
         artifacts.append(f"{target.relative_to(journal_root).as_posix()} sha256:{digest}")
-    return outcomes, tuple(artifacts)
+    return outcomes, tuple(artifacts), TradingCalendar.from_timestamps(bar.open_time_utc for bar in bars)
 
 
 def primary_test_metrics(
@@ -779,6 +789,7 @@ def _result(
     start: datetime,
     end: datetime,
     bound: BoundThresholds | None,
+    calendar: TradingCalendar,
 ) -> ExperimentResult:
     spec = request.spec
     version = engine_version(request)
@@ -822,6 +833,7 @@ def _result(
         **server_day_record(request),
         **data_quality_record(spec, opened.quality),
         **declared_costs_record(request),
+        **gate2_metrics(outcomes, start, end, calendar),
     }
     p_value = primary.get("p_value")
     levels = "Brut : metrics.gross ; net : scénario REALISTIC ; coûts défavorables : SPREAD_STRESS, COST_MARKUP, "

@@ -21,14 +21,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 from typing import Final
-from uuid import UUID
 
-from traderia.core.contracts import DataOrigin
-from traderia.core.contracts.lab import ExperimentResult, ExperimentSpec, StrategySpec
-from traderia.lab.registry.conclusions import evidence_refusals
+from traderia.core.contracts.lab import StrategySpec
+from traderia.lab.registry.candidacy import candidate_refusals
 
 CREATED_BEFORE: Final = timedelta(minutes=5)
 CREATED_AFTER: Final = timedelta(minutes=1)
@@ -78,28 +76,12 @@ def version_refusals(spec: StrategySpec, existing: Iterable[StrategySpec]) -> li
     return refusals + signal_refusals(spec, existing)
 
 
-def candidate_refusals(
-    strategy: StrategySpec,
-    evidence_experiment_ids: Sequence[UUID],
-    cited: Mapping[UUID, ExperimentSpec],
-    results: Iterable[ExperimentResult],
-) -> list[str]:
-    """Raisons de refuser la candidature de ``strategy`` ; ``cited`` : spécifications enregistrées des expériences
-    citées, ``results`` : leurs résultats enregistrés."""
-    refusals: list[str] = []
-    if not evidence_experiment_ids:
-        return ["une candidature cite ses expériences"]
-    known = [cited[i] for i in dict.fromkeys(evidence_experiment_ids) if i in cited]
-    refusals.extend(f"expérience {i} inconnue du registre" for i in evidence_experiment_ids if i not in cited)
-    for spec in known:
-        where = f"expérience {spec.experiment_id}"
-        if (spec.strategy_id, spec.strategy_version) != (strategy.strategy_id, strategy.version):
-            refusals.append(f"{where} : porte sur une autre stratégie ou une autre version")
-        if spec.claim != "MARKET":
-            refusals.append(f"{where} : une candidature repose sur des affirmations MARKET")
-        if DataOrigin.SIMULATED in spec.data_origins:
-            refusals.append(f"{where} : données SIMULATED, jamais une preuve de marché")
-    if known and not any(spec.purpose == "CONFIRMATORY" for spec in known):
-        refusals.append("aucune confirmation préenregistrée sur segment scellé parmi les expériences citées")
-    refusals.extend(evidence_refusals(evidence_experiment_ids, results))
-    return refusals
+__all__ = [
+    "CREATED_AFTER",
+    "CREATED_BEFORE",
+    "candidate_refusals",
+    "date_refusals",
+    "signal_ids",
+    "signal_refusals",
+    "version_refusals",
+]
