@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-24, l'heure de fermeture d'une position simulée
+
+- Interface : l'écran « Simulation » donne l'heure de fermeture de chaque position, à la seconde. « — » pour une
+  position ouverte, « aucune fermeture écrite » pour une position perdue ou non confirmée, « non lu » sinon. La cause de
+  la fermeture n'est pas encore affichée. Aucun contrat ni migration.
+
 ## [Non publié] — 2026-12-23, un écran figé ne retient plus le service simulé
 
 - Service simulé et producteur : chaque ligne va dans un fichier (`state/simulation/journaux`), puis à l'écran par un
@@ -39,6 +45,11 @@
 
 - Documentation : `CLAUDE.md`, `docs/TESTING.md` et deux pages du runbook ne donnent plus de commande qui lance tous les
   essais de démo. Chaque essai demande un accord distinct du propriétaire. Avancement et prochaines étapes à jour.
+
+## [Non publié] — 2026-12-23, des libellés qui ne disent que ce qui est établi
+
+- Interface : un refus se dit « refusé » sans nommer le courtier, le résumé de la chaîne distingue « non exécuté »,
+  « issue incertaine » et « non établi », et la page Risques ne dit plus positions et trades non lus quand ils sont comptés.
 
 ## [Non publié] — 2026-12-23, boucle d'observation : ligne de l'API
 
