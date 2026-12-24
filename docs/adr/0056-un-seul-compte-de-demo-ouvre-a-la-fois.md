@@ -58,6 +58,11 @@ Précise l'ADR 0003 (un connecteur par terminal), l'ADR 0030 (expériences indé
   Ce repère est un fichier hors de la base **et hors de toute sauvegarde** : restauré avec elle, il dirait la même
   chose. Il s'écrit **avant** la première entrée de chaque génération. Il complète les points de contrôle signés de
   l'ADR 0033, qui détectent déjà une base restaurée ; il ne les remplace pas.
+- **Regard du propriétaire après une restauration (erratum 1).** À la bascule vers la base restaurée, qui est déjà son
+  geste, il regarde le terminal connecté de chaque compte de démo connu, un à la fois : ni position, ni ordre en
+  attente. Il le confirme par une commande locale, compte par compte, une fois la base reconnue comme restaurée. La
+  base garde chaque confirmation ; elle vaut pour cette restauration seulement. **Elle s'ajoute à la preuve du § 4 et
+  ne la remplace jamais.** Tant qu'il en manque une : aucune entrée, sur aucun compte. Les sorties partent.
 - Base de simulation : le droit ne s'y demande pas. La session simulée garde son propre verrou (ADR 0054).
 
 ### 3. Où la base le vérifie, et pourquoi l'ordre compte
@@ -123,7 +128,25 @@ suivant. Le service donne **deux lectures du courtier**, selon les règles de l'
 - **aucune position, aucun ordre en attente, marge utilisée nulle.** Une seule lecture ne suffit pas : la première liste
   peut être vide juste après la connexion (`H-XM-POSITIONS-SYNC`) ; La lecture attestée existante lit les positions et
   la marge, **pas les ordres en attente**, qui peuvent ne prendre aucune marge : cette lecture est à ajouter ;
-- la première **commence après** l'issue de la dernière commande du compte.
+- la première **commence après** l'issue de la dernière commande du compte ;
+- **tout ce que le compte a ouvert a sa preuve de fin**, lue dans l'historique après la seconde lecture (erratum 1).
+
+**Preuve de fin (erratum 1).** Deux listes vides peuvent manquer un achat exécuté que le courtier ne montre pas encore.
+La preuve porte donc sur deux sources réunies : chaque entrée acceptée que la base connaît, et chaque ordre d'ouverture
+que l'historique entier du compte montre, même passé à la main. « Acceptée » veut dire `SENT`, `FILLED` ou
+`PARTIALLY_FILLED`, même après un passage par `UNKNOWN`. Pour chacun :
+- l'ordre d'ouverture est lu dans l'historique comme **terminé** : un reliquat encore ouvert peut s'exécuter ensuite ;
+- soit rien n'a été exécuté : ordre annulé, expiré ou refusé, volume restant égal au volume demandé ;
+- soit ses transactions d'entrée donnent le même volume exécuté que lui, et les transactions de sortie de sa position
+  couvrent ce volume en entier. Une fermeture par une position opposée (`OUT_BY`) compte. Un ordre exécuté dont la
+  transaction n'est pas encore visible n'a pas sa preuve.
+
+Le lien se fait par le numéro d'ordre rendu par le courtier. Si la réponse s'est perdue, il se fait par le commentaire
+d'ordre, confirmé par le symbole, le sens, le volume et le stop. Sans l'un des deux, ou en cas de doute, il n'y a pas de
+preuve. Une erreur de lecture, ou une ligne que le programme ne sait pas classer, ne vaut jamais « rien trouvé ».
+
+La base garde chaque preuve de fin, en ajout seul. **S'il en manque une, le droit reste tenu et le service réessaie au
+passage suivant. Toutes les fermetures restent libres.**
 
 **Deux horloges, et une règle pour chacune.**
 - **L'ordre se juge sur l'horloge du poste seule.** Le journal garde déjà l'heure de l'issue notée par le connecteur
@@ -192,6 +215,11 @@ un autre. D'ici là, un seul terminal de démo est ouvert à la fois.
 - Si la base est injoignable, aucune entrée ne part, comme aujourd'hui.
 - Après une restauration, chaque compte de démo doit être prouvé à plat avant la première entrée. Un compte bloqué les
   retient donc toutes (question 2).
+- **Limites de la preuve « à plat » (erratum 1).** Le retard réel des listes et de l'historique chez XM n'est pas
+  mesuré. Une position ouverte à la main, que ni les listes ni l'historique ne montrent encore, passe toujours. On
+  suppose que XM garde le commentaire d'ordre : ce n'est pas constaté.
+- **Base restaurée et historique en retard (erratum 1)** : les deux sources se taisent, et un compte peut être déclaré
+  « à plat » à tort. Aucune lecture ne ferme ce cas : le regard du propriétaire (§ 2) le couvre.
 
 **Essais, rouges d'abord**
 
@@ -219,6 +247,21 @@ un autre. D'ici là, un seul terminal de démo est ouvert à la fois.
 | refus `OPENING_NOT_HELD` | la passerelle retient les entrées seules |
 | droit rendu avec une seule lecture, deux lectures à 9,9 s, une marge non nulle, une position, un ordre en attente | refus |
 | droit rendu avec une commande `SENDING` ou `UNKNOWN`, ou une lecture commencée avant l'issue de la dernière commande | refus |
+| achat exécuté, puis listes vides pendant 25 s, marge lue nulle ; remise demandée (erratum 1) | refus, le droit reste tenu ; une fermeture part sans attendre |
+| le même, avec un arrêt et un redémarrage du service juste après l'envoi (erratum 1) | refus, pareil |
+| le même, une fois la position fermée et sa transaction lue (erratum 1) | le droit se rend |
+| 0,02 demandés ; 0,01 exécuté puis fermé ; le reste attend encore ; listes vides (erratum 1) | refus : l'ordre n'est pas terminé |
+| position fermée à moitié, puis liste vide (erratum 1) | refus : les sorties ne couvrent pas tout le volume |
+| ordre lu comme exécuté, sa transaction pas encore visible (erratum 1) | refus |
+| ordre en attente expiré sans exécution, lu dans l'historique (erratum 1) | le droit se rend |
+| position ouverte à la main ; redémarrage ; listes vides ; l'historique la montre (erratum 1) | refus |
+| réponse du courtier perdue ; entrée retrouvée par son commentaire, puis fermée (erratum 1) | le droit se rend |
+| réponse perdue ; commentaire effacé, ou deux ordres possibles (erratum 1) | refus, le droit reste tenu |
+| erreur pendant la lecture de l'historique (erratum 1) | refus, le droit reste tenu |
+| base restaurée d'avant un achat ; l'historique montre cet achat, sans fermeture (erratum 1) | refus ; aucune entrée sur aucun compte |
+| base restaurée, preuves complètes, un compte pas encore confirmé (erratum 1) | aucune entrée sur aucun compte ; les fermetures partent |
+| base restaurée, tous les comptes confirmés, une preuve manquante (erratum 1) | aucune entrée sur aucun compte |
+| confirmation d'une restauration précédente (erratum 1) | ne compte pas |
 | preuve de plus de 60 minutes | refus : à refaire |
 | battement du droit, horloge du poste reculée | sans effet : l'heure de la base décide |
 | preuve « à plat » : horloges du poste et de la base à plus de 5 s, avant ou après les lectures ; heure de la base illisible | preuve refusée |
