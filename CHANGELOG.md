@@ -1,5 +1,14 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-24, preuves d'une admission en démo (ADR 0036, amendement 1)
+
+- ADR 0036, amendement 1, approuvé : une admission en démo repose sur des preuves recevables, porte 2 comprise, et ses
+  entrées se bloquent si une preuve tombe.
+- Laboratoire : un backtest terminé garde les valeurs exactes de la porte 2, jamais un verdict.
+- Registre : une décision signée vers `DEMO_ADMITTED` ou `OFFENSIVE_QUALIFIED` est refusée si ses preuves ne sont pas
+  recevables. Une migration, au numéro provisoire, applique les mêmes règles à une écriture directe.
+- Risk Engine : une preuve d'admission retirée refuse les nouvelles entrées sous son propre motif, jamais une sortie.
+
 ## [Non publié] — 2026-12-22, rapport exploratoire sur barres XM
 
 - Laboratoire : le rapport exploratoire en fichier accepte les barres `XM_DEMO` de la voie à coûts déclarés (format

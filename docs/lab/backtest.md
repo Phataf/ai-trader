@@ -184,7 +184,7 @@ Règles :
     `MEASURED` (rien de déclaré, tous les coûts mesurés ou observés chez XM, exécution prospective comprise).
     `NOT_APPLICABLE` avec `DECLARED` (données simulées : rien à juger) n'est jamais une preuve ; une clé absente,
     nulle, inconnue ou un couple incohérent non plus (échec fermé). Les résultats du walk-forward écrivent les deux
-    clés.
+    clés. Une admission en démo exige ce couple de chaque expérience citée (ADR 0036, amendement 1).
   Tant que la commission, la marge, le plancher de spread et le passage de jour XM ne sont pas mesurés, aucun backtest
   ne tourne sur un historique XM : un coût non mesuré n'a pas de valeur, jamais zéro. Seule exception, demandée
   explicitement : la voie exploratoire ci-dessous.
@@ -207,7 +207,7 @@ Règles :
     `admissibility = NOT_ADMISSIBLE` et trois mentions : « coûts déclarés, non mesurés », « exécution simulée, pas une
     mesure XM », « non admissible ». Il est `UNVERIFIED` et ne conclut rien. La porte 2 ne peut pas être tenue (G5).
   - Le rapport exploratoire et celui de la porte 2, en texte, portent ces mentions. Sur toute barre XM, ils ne donnent
-    que le nombre de trades s'il y en a moins de 30 dans un scénario ou dans un tiers (`porte2.md`, § 6).
+    que le nombre de trades s'il y en a moins de 30 dans un scénario ou dans un tiers (`porte2.md`, § 7).
   - Limite : des coûts supposés en 2026 s'appliquent à des barres plus anciennes. Un gain ne prouve aucune rentabilité.
 - **Rapport d'une lecture HISTO-XM** (`from_histo_report`). Entrées : le rapport et l'empreinte SHA-256 que l'appelant
   cite, le manifeste de la même lecture, les coûts mesurés, les hypothèses d'exécution déclarées. Le rapport donne les
