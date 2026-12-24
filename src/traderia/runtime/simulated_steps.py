@@ -188,10 +188,13 @@ class SimulatedSteps:
         return found is not None and found.allows_new_risk
 
     def refresh_register(self) -> bool:
+        """Le registre, puis les traces dues des intentions : à chaque passage, même sans prix ni nouvelle intention.
+        Une trace en retard fait échouer cette étape sans toucher à ``register_current`` ; sa cause est au journal
+        (``runtime.entry_proof_not_written``, ``runtime.lost_intents_not_recorded``)."""
         self.register_current = isinstance(self._parts.refresher.refresh(self._ref), Refreshed)
         if not self.register_current:
             self.register_missed = True
-        return self.register_current
+        return self._parts.entry_sender.settle() and self.register_current
 
     def take_intent(self) -> Intake:
         return self._parts.entry_sender.take()

@@ -32,6 +32,7 @@ from traderia.config.simulation_market import SimulationMarket
 from traderia.config.simulation_service import SimulationService
 from traderia.control.boundaries import mandate_for_account
 from traderia.control.commands import AccountBinding, CommandSettings
+from traderia.control.entry_proofs import EntryProofs
 from traderia.control.exit_issuance import ExitIssuer
 from traderia.control.issuance import CommandIssuer
 from traderia.control.keys import HmacKeyRing
@@ -40,6 +41,7 @@ from traderia.control.risk.assemble import RiskAssemblyLimits
 from traderia.control.risk.rules import RiskSettings
 from traderia.control.simulation import SimulationStatus, ephemeral_keyring
 from traderia.control.stop_request import StopRequest
+from traderia.control_service.earlier_intents import EarlierIntents
 from traderia.control_service.exit_recovery import ExitRecovery, RecoveryPhase
 from traderia.control_service.judge import EntryJudge, JudgeSettings
 from traderia.control_service.loop import LoopSettings, SimulatedAccountLoop
@@ -393,6 +395,39 @@ class _Composition:
             sending_note=lambda command: note,
         )
 
+    # --- entrées
+
+    def _entries(self, judge: EntryJudge, send: GuardedSend) -> SignedEntrySender:
+        """Le pas « intention » et ses preuves. Une intention d'avant cet instant sans issue retient les ouvertures."""
+        stores, started_at = self.stores, self.clock.now()
+        issuer = CommandIssuer(
+            stores.issuing,
+            audit=stores.audit,
+            keyring=self.keyring,
+            binding=self.binding,
+            settings=CommandSettings(),
+            outcomes=stores.outcomes,
+        )
+        proofs = EntryProofs(
+            account_ref=self.ref,
+            audit=stores.audit,
+            outcomes=stores.outcomes,
+            keep=issuer.keep_decisions,
+            clock=self.clock,
+        )
+        market_only = MarketEntriesOnly(judge.judge, judge.log).judge
+        return SignedEntrySender(
+            account_ref=self.ref,
+            queue=stores.intents,
+            worker=WORKER,
+            judge=EarlierIntents(market_only, waiting=partial(proofs.waiting_before, started_at)).judge,
+            issuer=issuer,
+            send=send,
+            clock=self.clock,
+            proofs=proofs,
+            sweep_period=timedelta(seconds=self.settings.loop.sweep_period_seconds),
+        )
+
     # --- assemblage
 
     def compose(self, pump: QuotePump) -> ComposedAccount:
@@ -455,21 +490,7 @@ class _Composition:
                     clock=clock,
                     price_ready=self.prices.ready,
                 ),
-                entry_sender=SignedEntrySender(
-                    account_ref=self.ref,
-                    queue=stores.intents,
-                    worker=WORKER,
-                    judge=MarketEntriesOnly(judge.judge, judge.log).judge,
-                    issuer=CommandIssuer(
-                        stores.issuing,
-                        audit=stores.audit,
-                        keyring=self.keyring,
-                        binding=self.binding,
-                        settings=CommandSettings(),
-                    ),
-                    send=send,
-                    clock=clock,
-                ),
+                entry_sender=self._entries(judge, send),
                 gateway=gateway,
                 account=self.leased,
                 unknown=UnknownOutcomes(

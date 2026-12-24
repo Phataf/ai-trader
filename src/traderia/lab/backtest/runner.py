@@ -22,6 +22,7 @@ des données (``BacktestRequest``), un registre injecté, aucun effet hors du re
 
 from __future__ import annotations
 
+import traceback
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -44,7 +45,7 @@ from traderia.core.contracts.lab import (
 from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
 from traderia.lab.data import DatasetCatalog, open_defects
-from traderia.lab.registry import DataExposure, InstrumentRef, ResearchRun, spec_digest
+from traderia.lab.registry import DataExposure, InstrumentRef, ResearchRun, confirms_on_market_data, spec_digest
 from traderia.lab.registry.canonical import unsigned_sha256
 from traderia.lab.registry.reproducibility import reproducibility_record
 from traderia.lab.registry.server_day import (
@@ -63,7 +64,7 @@ from traderia.lab.validation.primary import primary_test_outcome
 
 from .costs import RunScenario, scenarios
 from .engine import BacktestEngine, SizingPolicy, TargetRule
-from .errors import BacktestError
+from .errors import SEALED_SEGMENT_CLOSED, BacktestError
 from .feed import build_series, load_dataset_bars
 from .instruments import (
     EXECUTION_ONLY_FIELDS,
@@ -122,10 +123,13 @@ class BacktestRequest:
     xm_measurement_absences: Mapping[str, NoXmMeasurement] = field(default_factory=dict)
     """Déclaration explicite et vérifiable qu'aucune mesure n'existe ; sur historique XM avec une valeur d'exécution
     déclarée, l'une des deux est exigée (le silence est refusé) et le résultat est alors ``UNVERIFIED``."""
+    declared_xm_costs: bool = False
+    """Voie exploratoire sur barres XM à coûts tous déclarés, jamais mesurés : demandée ici, jamais déduite. Exploration
+    seulement ; le résultat est ``UNVERIFIED``, non admissible, et le dit (``declared_costs_record``)."""
     server_day: ServerDay = UTC_MIDNIGHT
     """Début des journées ``D1`` agrégées, préenregistré ; jamais un paramètre de stratégie ni de variante."""
     session_id: UUID | None = None
-    """Séance du segment scellé (``run_sealed_session``) : les confirmations d'une même séance sont exposées ensemble
+    """Séance du segment scellé (``sealed.py``) : les confirmations d'une même séance sont exposées ensemble
     (``DataExposure.batch_id``). Attribuée par la séance seule ; jamais hors d'une confirmation."""
 
 
@@ -162,6 +166,8 @@ def _check_phase(request: BacktestRequest) -> None:
         raise BacktestError("une séance du segment scellé ne réunit que des confirmations")
     if (request.spec.purpose == "CONFIRMATORY") != (request.phase == "CONFIRMATION"):
         raise BacktestError("une confirmation lit son seul segment scellé ; une exploration ne le lit jamais")
+    if request.declared_xm_costs and request.spec.purpose != "EXPLORATORY":
+        raise BacktestError("voie à coûts déclarés : exploration seulement")
 
 
 def check_request(request: BacktestRequest) -> None:
@@ -191,7 +197,12 @@ def check_request(request: BacktestRequest) -> None:
         for source in sources:
             if parameters.price_source != source.price_source:
                 raise BacktestError(f"{symbol} : paramètres établis pour une autre source de prix")
-            check_parameters_for_origin(parameters, source.data_origin, measured=request.xm_measurements.get(symbol))
+            check_parameters_for_origin(
+                parameters,
+                source.data_origin,
+                measured=request.xm_measurements.get(symbol),
+                declared_costs=request.declared_xm_costs,
+            )
     if not set(request.instruments) <= symbols:
         raise BacktestError("instrument hors des jeux de données")
     _check_measurement_statements(request)
@@ -251,6 +262,34 @@ def tick_rules_record(request: BacktestRequest) -> dict[str, JsonValue]:
     elle, pour que les anciens résultats restent identiques."""
     version = engine_version(request)
     return {"engine_version": version} if version == TICK_RULES_ENGINE_VERSION else {}
+
+
+COSTS_BASIS_KEY: Final = "costs_basis"
+DECLARED_COSTS_MENTIONS: Final = (
+    "coûts déclarés, non mesurés",
+    "exécution simulée, pas une mesure XM",
+    "non admissible",
+)
+"""Mentions de tout résultat de la voie à coûts déclarés, dans cet ordre."""
+
+
+def declared_costs_record(request: BacktestRequest) -> dict[str, JsonValue]:
+    """Clés de la voie à coûts déclarés, dans tout résultat, terminé, interrompu ou de walk-forward ; rien ailleurs,
+    pour que les autres résultats restent identiques. La porte 2 lit ``COSTS_BASIS_KEY`` et ne peut alors être tenue."""
+    if not request.declared_xm_costs:
+        return {}
+    return {
+        COSTS_BASIS_KEY: "DECLARED_NOT_MEASURED",
+        "admissibility": "NOT_ADMISSIBLE",
+        "mentions": list[JsonValue](DECLARED_COSTS_MENTIONS),
+    }
+
+
+def declared_costs_text(request: BacktestRequest) -> str:
+    """Phrase d'analyse de la voie à coûts déclarés ; vide ailleurs."""
+    if not request.declared_xm_costs:
+        return ""
+    return f"Exploration : {', '.join(DECLARED_COSTS_MENTIONS)} ; swap inconnu, débit de prudence. "
 
 
 def data_defects(spec: ExperimentSpec, quality: Sequence[DataQualityReport]) -> dict[str, JsonValue]:
@@ -359,7 +398,7 @@ def execution_basis(request: BacktestRequest) -> dict[str, JsonValue]:
 def _analysis(spec: ExperimentSpec, request: BacktestRequest, opened: OpenedRun, extra: str) -> str:
     declared = sorted({name for p in request.instruments.values() for name in p.declared_fields()})
     origins = ", ".join(origin.value for origin in spec.data_origins)
-    text = (
+    text = declared_costs_text(request) + (
         f"Backtest à exécution simulée ({EXECUTION_KIND}) sur données de marché {origins} : mesure du passé, jamais "
         "une qualification prospective ni une mesure XM de l'exécution. Indicateurs descriptifs ; validation "
         "statistique au jalon 2.4. "
@@ -389,6 +428,8 @@ def run_config(request: BacktestRequest, start: datetime, end: datetime) -> dict
     """Configuration de l'exécution, comprise dans l'empreinte de reproductibilité."""
     day = request.server_day
     extra: dict[str, JsonValue] = {} if day.is_default else {"server_day": day.label}
+    if request.declared_xm_costs:
+        extra["declared_xm_costs"] = True
     return {
         **extra,
         "engine_version": engine_version(request),
@@ -414,6 +455,16 @@ class OpenedRun:
     quality: tuple[DataQualityReport, ...]  # un rapport accepté par jeu cité, dans l'ordre de la spécification
 
 
+def _accepted_quality(
+    request: BacktestRequest, *, catalog: DatasetCatalog, clock: Clock
+) -> tuple[DataQualityReport, ...]:
+    """Vérifie la demande, puis la preuve de qualité de chaque jeu cité ; rien n'est consigné."""
+    check_request(request)
+    if any(a.consulted_at > clock.now() for a in request.xm_measurement_absences.values()):
+        raise BacktestError("absence de mesure déclarée après l'instant de l'exécution")
+    return tuple(catalog.require_quality(ref) for ref in request.spec.datasets)
+
+
 def open_run(
     request: BacktestRequest,
     *,
@@ -424,12 +475,24 @@ def open_run(
     config: Mapping[str, JsonValue],
 ) -> OpenedRun:
     """Vérifie la demande et la preuve de qualité de chaque jeu cité, consigne l'exécution et résout la fermeture des
-    jeux et des instruments ; aucune barre n'est lue."""
-    check_request(request)
-    if any(a.consulted_at > clock.now() for a in request.xm_measurement_absences.values()):
-        raise BacktestError("absence de mesure déclarée après l'instant de l'exécution")
+    jeux et des instruments ; aucune barre n'est lue. Une confirmation sur des données de marché est refusée avant tout
+    enregistrement, avec ou sans ``session_id`` (``SEALED_SEGMENT_CLOSED``)."""
+    quality = _accepted_quality(request, catalog=catalog, clock=clock)
+    if confirms_on_market_data(request.spec):
+        raise BacktestError(SEALED_SEGMENT_CLOSED)
+    return _record_run(request, quality, recorder=recorder, clock=clock, repository=repository, config=config)
+
+
+def _record_run(
+    request: BacktestRequest,
+    quality: tuple[DataQualityReport, ...],
+    *,
+    recorder: ExperimentRecorder,
+    clock: Clock,
+    repository: Path,
+    config: Mapping[str, JsonValue],
+) -> OpenedRun:
     spec = request.spec
-    quality = tuple(catalog.require_quality(ref) for ref in spec.datasets)
     reproducibility = reproducibility_record(
         spec, repository=repository, config=dict(config), dataset_sha256s=[ref.content_sha256 for ref in spec.datasets]
     )
@@ -462,18 +525,28 @@ class PreparedRun:
 def prepare_backtest(
     request: BacktestRequest, *, recorder: ExperimentRecorder, catalog: DatasetCatalog, clock: Clock, repository: Path
 ) -> PreparedRun:
-    """Vérifie la demande, ouvre l'exécution et prépare son exposition, sans la consigner ni rien lire."""
+    """Vérifie la demande, ouvre l'exécution et prépare son exposition, sans la consigner ni rien lire. Une confirmation
+    sur des données de marché est refusée (``open_run``)."""
     check_request(request)
+    config = run_config(request, *read_window(request.spec, request.phase))
+    opened = open_run(request, recorder=recorder, catalog=catalog, clock=clock, repository=repository, config=config)
+    return _with_exposure(request, opened, clock)
+
+
+def _prepare_sealed(
+    request: BacktestRequest, *, recorder: ExperimentRecorder, catalog: DatasetCatalog, clock: Clock, repository: Path
+) -> PreparedRun:
+    """Même préparation pour une finaliste du circuit interne de ``sealed.py``, seul appelant (liste fermée) : la seule
+    ouverture d'une confirmation sur des données de marché."""
+    quality = _accepted_quality(request, catalog=catalog, clock=clock)
+    config = run_config(request, *read_window(request.spec, request.phase))
+    opened = _record_run(request, quality, recorder=recorder, clock=clock, repository=repository, config=config)
+    return _with_exposure(request, opened, clock)
+
+
+def _with_exposure(request: BacktestRequest, opened: OpenedRun, clock: Clock) -> PreparedRun:
     spec = request.spec
     start, end = read_window(spec, request.phase)
-    opened = open_run(
-        request,
-        recorder=recorder,
-        catalog=catalog,
-        clock=clock,
-        repository=repository,
-        config=run_config(request, start, end),
-    )
     exposure = DataExposure(
         exposure_id=uuid7(),
         exposed_at=clock.now(),
@@ -492,7 +565,7 @@ def prepare_backtest(
     return PreparedRun(request=request, opened=opened, exposure=exposure, start=start, end=end)
 
 
-def abort_prepared(prepared: PreparedRun, *, recorder: ExperimentRecorder, clock: Clock, error: Exception) -> None:
+def abort_prepared(prepared: PreparedRun, *, recorder: ExperimentRecorder, clock: Clock, error: BaseException) -> None:
     """Exposition refusée : rien n'est lu, l'exécution est close par un résultat interrompu."""
     result = aborted_result(prepared.request, prepared.opened, None, clock, error)
     recorder.record_result(result, prepared.opened.run.run_id)
@@ -515,20 +588,21 @@ def run_prepared(
         outcomes, artifacts = _simulate(
             request, catalog=catalog, clock=clock, start=start, end=end, journal_root=journal_root, run_id=run.run_id
         )
-    except Exception as error:
+        result = _result(
+            request,
+            outcomes=outcomes,
+            artifacts=artifacts,
+            opened=opened,
+            holdout=holdout,
+            clock=clock,
+            start=start,
+            end=end,
+            bound=bound,
+        )
+    # Ctrl-C et sortie du programme compris : une exécution restée ouverte bloquerait tout nouvel essai.
+    except (Exception, KeyboardInterrupt, SystemExit) as error:
         recorder.record_result(aborted_result(request, opened, holdout, clock, error), run.run_id)
         raise
-    result = _result(
-        request,
-        outcomes=outcomes,
-        artifacts=artifacts,
-        opened=opened,
-        holdout=holdout,
-        clock=clock,
-        start=start,
-        end=end,
-        bound=bound,
-    )
     recorder.record_result(result, run.run_id)
     return BacktestReport(result=result, run=run, exposure=prepared.exposure, outcomes=outcomes)
 
@@ -544,13 +618,13 @@ def run_backtest_experiment(
     bound: BoundThresholds | None = None,
 ) -> BacktestReport:
     """``bound`` : seuils de validation en vigueur à l'enregistrement (``ValidationConfig.for_registration``), pour
-    le test principal ; absents, un test qui en dépend (bootstrap) est refusé et ``p_value`` reste vide. Une demande
-    d'une séance du segment scellé (``session_id``) passe par ``run_sealed_session`` : seule, son exposition est
-    refusée."""
+    le test principal ; absents, un test qui en dépend (bootstrap) est refusé et ``p_value`` reste vide. Une
+    confirmation sur des données de marché est refusée avant tout enregistrement, avec ou sans
+    ``session_id`` (``SEALED_SEGMENT_CLOSED``)."""
     prepared = prepare_backtest(request, recorder=recorder, catalog=catalog, clock=clock, repository=repository)
     try:
         recorder.record_exposure(prepared.exposure)  # avant toute lecture
-    except Exception as error:
+    except (Exception, KeyboardInterrupt, SystemExit) as error:  # même raison que dans ``run_prepared``
         abort_prepared(prepared, recorder=recorder, clock=clock, error=error)
         raise
     return run_prepared(
@@ -558,14 +632,27 @@ def run_backtest_experiment(
     )
 
 
+def error_without_text(error: BaseException) -> str:
+    """Type de l'erreur et dernière fonction de ``traderia`` traversée, jamais son texte : il peut citer un prix, et un
+    résultat se garde et s'affiche. Aucun numéro de ligne : un rejeu après une retouche du code donnerait un autre
+    résultat."""
+    place = "hors de traderia"
+    for frame, _ in traceback.walk_tb(error.__traceback__):
+        module = str(frame.f_globals.get("__name__", ""))
+        if module.startswith("traderia."):
+            place = f"{module}, {frame.f_code.co_qualname}"
+    return f"{type(error).__name__} ({place})"
+
+
 def aborted_result(
     request: BacktestRequest,
     opened: OpenedRun,
     holdout: SealedSegment | None,
     clock: Clock,
-    error: Exception,
+    error: BaseException,
 ) -> ExperimentResult:
-    """Résultat d'une exécution interrompue : conservé, jamais concluant ; l'erreur remonte ensuite."""
+    """Résultat d'une exécution interrompue : conservé, jamais concluant, sans le texte de l'erreur, qui remonte ensuite
+    entière à l'appelant. L'exposition consignée reste comptée : les données ont pu être lues."""
     spec = request.spec
     return ExperimentResult(
         result_id=uuid7(),
@@ -584,11 +671,12 @@ def aborted_result(
             # Jamais vraie : fausse sur un historique XM au jour non mesuré, sinon absente (non mesuré).
             **({} if server_day_measured(request) else {"server_day_measured": False}),
             **aborted_quality_record(spec, opened.quality),
+            **declared_costs_record(request),
         },
         opened_holdout=holdout,
         data_origins=spec.data_origins,
         reproducibility=opened.reproducibility,
-        analysis=_analysis(spec, request, opened, f"Interrompu : {type(error).__name__} : {error}"),
+        analysis=_analysis(spec, request, opened, f"Interrompu : {error_without_text(error)}. Texte non consigné."),
     )
 
 
@@ -733,6 +821,7 @@ def _result(
         "primary_test": primary,
         **server_day_record(request),
         **data_quality_record(spec, opened.quality),
+        **declared_costs_record(request),
     }
     p_value = primary.get("p_value")
     levels = "Brut : metrics.gross ; net : scénario REALISTIC ; coûts défavorables : SPREAD_STRESS, COST_MARKUP, "

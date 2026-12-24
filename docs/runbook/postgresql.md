@@ -198,6 +198,12 @@ restauration interrompue ne laisse aucune donnée partielle (une seule transacti
 uv run traderia db restore D:\TraderIA-Sauvegardes\pg\traderia_dev-20261207T180000Z.manifest.json --into traderia_restore_20261207
 ```
 
+Les rôles du projet doivent exister sur le serveur avant la restauration. Les réglages attachés à la base (délais des
+rôles, lecture seule par défaut de l'écran) sont lus dans la copie et posés avant les données. Si l'un n'est pas
+compris, aucune base n'est créée. Si le serveur en refuse un, la base neuve reste vide : relancer avec un autre nom,
+elle ne se réutilise pas. `db verify` ne contrôle pas ces réglages. Une base restaurée avant ce correctif ne les a pas :
+la restaurer de nouveau.
+
 ```powershell
 uv run traderia db verify --database traderia_restore_20261207 --manifest D:\TraderIA-Sauvegardes\pg\traderia_dev-20261207T180000Z.manifest.json --sink D:\TraderIA-Points --offsite-sink E:\TraderIA-Points
 ```
