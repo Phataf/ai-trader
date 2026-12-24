@@ -11,6 +11,16 @@
 - Base : la `0021` ne s'applique qu'aux bases jetables de la CI. Une session lancée depuis cette version demande une base
   en `0021`, et non plus en `0020`.
 
+## [Non publié] — 2026-12-23, un écran figé ne retient plus le service simulé
+
+- Service simulé et producteur : chaque ligne va dans un fichier (`state/simulation/journaux`), puis à l'écran par un
+  fil à part. Un texte sélectionné dans la fenêtre ne met plus le programme en pause. Les lignes que l'écran n'a pas
+  montrées sont comptées. Une erreur imprévue donne son type et l'endroit, sans la trace de Python. Aucun contrat ni
+  migration.
+- Journal impossible à écrire, ou moins de 1 Go libre : plus aucune entrée, sorties libres, battement dégradé.
+- Passerelle : le motif d'une commande refusée avant l'envoi garde son code fixe, par exemple `QUOTE_STALE`, sans texte ni
+  valeur.
+
 ## [Non publié] — 2026-12-24, preuve d'audit des entrées
 
 - Contrôle : une ouverture ne part que si son événement d'audit et son issue sont écrits. Une intention refusée, non
@@ -46,6 +56,12 @@
 - Observation : la ligne de l'interpréteur de base de `traderia api serve` porte deux espaces après son exécutable.
   La liste fermée des processus tolérés l'attend désormais ainsi, sans normaliser les espaces. Le constat
   `h-obs-1.local.json` se refait depuis le runbook. Aucun code Python, aucun contrat, aucune migration.
+
+## [Non publié] — 2026-12-23, une base restaurée garde ses réglages
+
+- Sauvegardes : `traderia db restore` pose dans la base neuve les réglages attachés à l'ancienne (délais des rôles,
+  lecture seule par défaut de l'écran), lus dans la copie, avant les données. Un réglage non compris fait refuser la
+  restauration ; aucune base n'est alors créée. Aucun contrat ni migration.
 
 ## [Non publié] — 2026-12-23, les positions perdues avec une session simulée sont dites perdues
 
@@ -107,6 +123,16 @@
   pouvaient afficher des prix.
 - Un CSV à l'en-tête non reconnu est un refus traité (ligne 1), plus une trace Python.
 - Le constat `INVALID_ROW` du rapport de qualité ne cite plus les valeurs des lignes écartées.
+
+## [Non publié] — 2026-12-22, copie en base de l'arrêt d'urgence (pas encore branchée)
+
+- `control/kill_switch_copy_pg.py` recopie l'arrêt local dans `tia.kill_switch_commands` et `tia.kill_switch_states`,
+  tables déjà présentes : aucune migration. L'arrêt local reste la seule source ; la copie ne le pose, ne le lève ni
+  ne le retarde.
+- Une ligne d'état ne s'ajoute que si le niveau change. Au moindre doute, « aucun arrêt » n'est jamais écrit.
+- `confirmed(compte)` rend l'arrêt « tout fermer » dont la copie est relue identique en base : ce sera la seule source
+  d'une fermeture `KILL_SWITCH`.
+- Aucun service ne l'appelle encore : les écrans doivent d'abord savoir dire qu'une ligne est ancienne.
 
 ## [Non publié] — 2026-12-22, écrans de la chaîne simulée (migration 0019)
 
