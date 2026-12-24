@@ -1,7 +1,6 @@
 """Preuve d'audit des intentions d'entrée : aucune ouverture sans audit, aucun refus sans trace.
 
-**En attente** : Alembic ne lit que ``versions/``. Le numéro et ``down_revision`` se donnent à l'arrivée ; le fichier
-passe alors dans ``versions/``. Pour la CI et DEV-SIM seulement, jamais pour la base du propriétaire.
+**Bases jetables de la CI seulement.** L'appliquer à une base persistante demande un accord distinct du propriétaire.
 
 - ``tia.entry_outcomes`` : une issue par intention d'entrée, en ajout seul, avec le rang et l'empreinte de l'événement
   d'audit qui la prouve.
@@ -16,6 +15,9 @@ passe alors dans ``versions/``. Pour la CI et DEV-SIM seulement, jamais pour la 
 ``audit_hash`` est l'empreinte de l'événement (``body ->> 'hash'``), que l'audit calcule sur son contenu.
 
 Descente refusée si une ligne existe ; sinon elle remet le corps précédent, à l'identique.
+
+Revision ID: 0020
+Revises: 0019
 """
 
 from __future__ import annotations
@@ -27,12 +29,12 @@ from alembic import op
 
 from traderia.storage.db import roles as r
 
-revision = "entry_outcomes"
-down_revision = "a_donner_a_l_arrivee"
+revision = "0020"
+down_revision = "0019"
 branch_labels = None
 depends_on = None
 
-FORMER = "0018_command_journal.py"  # dernière migration qui écrit ``tia.move_command`` ; à relire à l'arrivée
+FORMER = "0018_command_journal.py"  # dernière migration qui écrit ``tia.move_command``
 SEARCH_PATH = r.COMMAND_JOURNAL_FUNCTION_SEARCH_PATH
 TABLE_PRIVILEGES = ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
 
