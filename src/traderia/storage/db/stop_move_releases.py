@@ -23,6 +23,8 @@ from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from . import roles as r
 from .budget import ConnectorLease, LeaseError
 from .command_journal import DEFAULT_LOCK_TIMEOUT, DEFAULT_STATEMENT_TIMEOUT, _Limits, _sqlstate
+from .records import RecordIntegrityError
+from .signed_entries import SignedEntryRecord, read_signed_entries
 
 
 class ReleaseRefusal(StrEnum):
@@ -134,6 +136,15 @@ class PgStopMoveReleases:
                 for row in released
             ),
         )
+
+    def entries(self) -> tuple[SignedEntryRecord, ...]:
+        """Toutes les entrées signées du compte : elles disent de laquelle vient une position ouverte."""
+        try:
+            with self._lease.engine.begin() as connection:
+                self._limits.apply(connection)
+                return read_signed_entries(connection, self._lease.account_ref)
+        except (SQLAlchemyError, RecordIntegrityError) as error:
+            raise StopMoveReleaseError("lecture des entrées signées impossible") from error
 
     def release(
         self, command_id: UUID, position_ticket: int, *, first: PositionsReading, second: PositionsReading

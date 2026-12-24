@@ -276,6 +276,7 @@ class ExitIssuer:
         self._store = ContractStore(engine)
         self._audit = audit
         self._book = book
+        self._told_shared: set[tuple[str, PositionNumbers]] = set()
         self._read = read
         self._keyring = keyring
         self._binding = binding
@@ -378,10 +379,23 @@ class ExitIssuer:
 
         seek(frozenset({held.identifier}))
         if held.renumbered:
-            seek(self._store.position_tickets(account_ref, held.identifier, held.ticket, connection=connection))
+            known = self._store.position_tickets(account_ref, held.identifier, held.ticket, connection=connection)
+            if known.shared:
+                self._tell_shared(account_ref, held)
+            seek(known.numbers)
         if isinstance(self._book, DoubtingNoter):
             seek(self._book.may_be(account_ref, held, read))
         return tuple(sorted(found.values(), key=lambda command: (command.created_at, command.command_id)))
+
+    def _tell_shared(self, account_ref: str, held: PositionNumbers) -> None:
+        """La base connaît ce ticket pour une autre position : impossible chez MetaTrader 5, donc à regarder. La sortie
+        n'attend pas pour autant, sauf si une fermeture signée sous l'un de ces numéros est sans issue."""
+        if (account_ref, held) in self._told_shared:
+            return
+        self._told_shared.add((account_ref, held))
+        _log.critical(
+            "management_command_ticket_of_another_position", account_ref=account_ref, position_ticket=held.ticket
+        )
 
     def _outcome(self, command: ManagementCommand) -> CommandReading:
         """État d'une fermeture déjà écrite en base. Elle en a toujours un : absent ou illisible, il refuse. Jamais

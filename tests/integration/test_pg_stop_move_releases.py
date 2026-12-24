@@ -73,7 +73,7 @@ def seen(account: str, start: float, *, took: float = 0, **over: Any) -> Atteste
         "ended": start + took,
         "session_epoch": 1,
         "lease_generation": 1,
-        "tickets": frozenset(),
+        "positions": (),
     }
     return AttestedPositions(**{**base, **over})
 

@@ -2,10 +2,12 @@
 
 **Une lecture est valable** si elle est complète (toutes les positions, aucun ticket en double), attestée par le
 connecteur (même session vérifiée, compte relu identique), reliée au serveur (``connected`` juste avant et juste après),
-faite sous un seul bail, et sans contradiction : une liste vide va avec une marge utilisée nulle. Au moindre doute,
-``UnprovenReadingError`` : rien n'est lu.
+faite sous un seul bail, et sans contradiction : une liste vide va avec une marge utilisée nulle. Une position dont le
+numéro ne dit pas l'entrée fait aussi relire son ordre d'ouverture. Au moindre doute, ``UnprovenReadingError`` : rien
+n'est lu.
 
-**Une absence est prouvée** par deux lectures valables et distinctes sans la position, sous la même session et le même
+**Une absence est prouvée** par deux lectures valables et distinctes sans la position, ni aucune autre qui pourrait
+être elle, rouverte sous d'autres numéros (``position_origin.Sought``, amendement 2) ; sous la même session et le même
 bail, séparées d'au moins ``MIN_GAP_SECONDS``, de la fin de la première au début de la seconde, sur l'horloge murale
 **et** sur l'horloge monotone. Un doute oublie la première ; une lecture seulement trop proche la garde.
 
@@ -15,17 +17,19 @@ un redémarrage recommence l'attente.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Hashable
+from collections.abc import Callable, Hashable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Final
 from uuid import UUID
 
 from traderia.control.absence import GONE_MIN_SECONDS
+from traderia.control.position_origin import SeenPosition, SignedEntry, Sought
 from traderia.core.ids import uuid7
 from traderia.core.ports import BrokerPosition, Clock
 
 from .adapter import Mt5Broker
+from .position_origin import seen_positions
 
 MIN_GAP_SECONDS: Final = GONE_MIN_SECONDS
 
@@ -46,7 +50,16 @@ class AttestedPositions:
     ended: float
     session_epoch: int
     lease_generation: int
-    tickets: frozenset[int]
+    positions: tuple[SeenPosition, ...]
+
+    @property
+    def tickets(self) -> frozenset[int]:
+        return frozenset(seen.numbers.ticket for seen in self.positions)
+
+    @property
+    def numbers(self) -> frozenset[int]:
+        """Les deux numéros de chaque position lue."""
+        return frozenset(n for seen in self.positions for n in (seen.numbers.ticket, seen.numbers.identifier))
 
     def __post_init__(self) -> None:
         if self.ended_at < self.started_at or self.ended < self.started:
@@ -73,13 +86,13 @@ class AttestedPositions:
 class ProvenAbsence:
     """Deux lectures sans aucune de ces positions. Elle ne se construit pas sans ses conditions."""
 
-    tickets: frozenset[int]
+    sought: Sought
     first: AttestedPositions
     second: AttestedPositions
 
     def __post_init__(self) -> None:
-        present = self.tickets & (self.first.tickets | self.second.tickets)
-        if present or not self.second.follows(self.first) or not self.second.distant_from(self.first):
+        absent = all(self.sought.absent_from(reading.positions) for reading in (self.first, self.second))
+        if not absent or not self.second.follows(self.first) or not self.second.distant_from(self.first):
             raise ValueError("absence non prouvée : deux lectures valables, distinctes et espacées sont exigées")
 
 
@@ -87,32 +100,33 @@ class AbsencePairs:
     """Première lecture sans la position, pour chaque chose attendue, jusqu'à la preuve ou au premier doute."""
 
     def __init__(self) -> None:
-        self._first: dict[Hashable, tuple[frozenset[int], AttestedPositions]] = {}
+        self._first: dict[Hashable, tuple[Sought, AttestedPositions]] = {}
 
     @property
     def waiting(self) -> bool:
         return bool(self._first)
 
     def observe(
-        self, key: Hashable, tickets: frozenset[int], reading: AttestedPositions, *, after: datetime | None = None
+        self, key: Hashable, sought: Sought, reading: AttestedPositions, *, after: datetime | None = None
     ) -> ProvenAbsence | None:
         """``after`` : une lecture commencée à cet instant ou avant ne compte pas."""
-        if not _still_counts(reading, tickets, after):
+        if not _still_counts(reading, sought, after):
             self.forget(key)
             return None
-        _, first = self._first.get(key, (tickets, None))
+        _, first = self._first.get(key, (sought, None))
         if first is not None and first.reading_id == reading.reading_id:
             return None
-        if first is None or not _still_counts(first, tickets, after) or not reading.follows(first):
-            self._first[key] = tickets, reading
+        if first is None or not _still_counts(first, sought, after) or not reading.follows(first):
+            self._first[key] = sought, reading
             return None
         if not reading.distant_from(first):
             return None
-        return ProvenAbsence(tickets=tickets, first=first, second=reading)
+        return ProvenAbsence(sought=sought, first=first, second=reading)
 
-    def seen(self, tickets: frozenset[int]) -> None:
-        """Positions vues ouvertes par toute autre lecture : chaque attente qui vise l'une d'elles recommence."""
-        for key in [key for key, (awaited, _) in self._first.items() if awaited & tickets]:
+    def seen(self, numbers: frozenset[int]) -> None:
+        """Numéros des positions vues ouvertes par toute autre lecture : chaque attente qui vise l'une d'elles
+        recommence."""
+        for key in [key for key, (sought, _) in self._first.items() if sought.numbers & numbers]:
             self.forget(key)
 
     def forget(self, key: Hashable) -> None:
@@ -123,8 +137,8 @@ class AbsencePairs:
         self._first.clear()
 
 
-def _still_counts(reading: AttestedPositions, tickets: frozenset[int], after: datetime | None) -> bool:
-    return not tickets & reading.tickets and (after is None or reading.started_at > after)
+def _still_counts(reading: AttestedPositions, sought: Sought, after: datetime | None) -> bool:
+    return sought.absent_from(reading.positions) and (after is None or reading.started_at > after)
 
 
 class AttestedReader:
@@ -145,24 +159,27 @@ class AttestedReader:
         except Exception:  # l'adaptateur a déjà journalisé l'échec ; le doute suffit ici
             return False
 
-    def read(self) -> AttestedPositions:
+    def read(self, entries: Iterable[SignedEntry] = ()) -> AttestedPositions:
+        """``entries`` : entrées signées du compte. L'ordre d'ouverture d'une position qu'aucun de leurs numéros ne
+        nomme est relu dans l'historique ; introuvable, la position reste inconnue."""
         try:
-            return self._read()
+            return self._read(tuple(entries))
         except UnprovenReadingError:
             raise
         except Exception as error:  # le texte de l'erreur peut nommer un serveur : seul son type est gardé
             raise UnprovenReadingError(f"lecture non attestée : {type(error).__name__}") from error
 
-    def _read(self) -> AttestedPositions:
+    def _read(self, entries: tuple[SignedEntry, ...]) -> AttestedPositions:
         broker = self._broker
         generation, epoch = self._lease(), broker.session_epoch
         self._require_link()
         started_at, started = self._clock.now(), self._monotonic()
         positions = broker.positions()
         ended_at, ended = self._clock.now(), self._monotonic()
-        tickets = _tickets(positions)
+        _refuse_twice(positions)
+        seen = seen_positions(broker, positions, entries)
         margin = broker.account_info().margin
-        if not tickets and margin != 0:  # une marge illisible n'est pas nulle
+        if not positions and margin != 0:  # une marge illisible n'est pas nulle
             raise UnprovenReadingError("aucune position, mais une marge utilisée")
         self._require_link()
         proof = broker.attest(epoch)
@@ -177,7 +194,7 @@ class AttestedReader:
             ended=ended,
             session_epoch=epoch,
             lease_generation=generation,
-            tickets=tickets,
+            positions=seen,
         )
 
     def _require_link(self) -> None:
@@ -185,11 +202,9 @@ class AttestedReader:
             raise UnprovenReadingError("terminal sans liaison au serveur")
 
 
-def _tickets(positions: tuple[BrokerPosition, ...]) -> frozenset[int]:
-    found = frozenset(position.ticket for position in positions)
-    if len(found) != len(positions):
+def _refuse_twice(positions: tuple[BrokerPosition, ...]) -> None:
+    if len({position.ticket for position in positions}) != len(positions):
         raise UnprovenReadingError("ticket rendu deux fois : lecture incomplète")
-    return found
 
 
 __all__ = [

@@ -12,7 +12,8 @@ si l'avis n'est pas ``ISSUE``.
   relu, même s'il a changé depuis la décision. Deux positions pour une seule sortie : ``False``, journal critique, rien
   n'est signé.
 - **Une position inconnue**, peut-être déjà fermée sous d'autres numéros : ``BookNoter.may_be`` les donne à l'émetteur,
-  qui refuse tant que cette première fermeture est sans issue.
+  qui refuse tant que cette première fermeture est sans issue. Celle d'une autre entrée signée n'est pas inconnue
+  (``ExitRecovery.positions_read``, à chaque lecture) : elle n'attend rien.
 - **Commande précédente illisible** : ``False``, journal critique, rien n'est signé. « Non lu » ne vaut jamais
   « aucune commande », qui signerait deux fois ; le passage suivant relit.
 - **Avis** : une alerte de ``next_step`` laisse un journal critique ; un avis autre que ``ISSUE`` ne signe rien et
@@ -55,11 +56,12 @@ from traderia.core.signing import SignatureError
 from traderia.observability.logging import get_logger
 from traderia.runtime.broker import _READ_ERRORS
 from traderia.storage.db.command_journal import CommandJournalError
+from traderia.storage.db.records import RecordIntegrityError
 
 _log = get_logger(__name__)
 
-_SIGNING_ERRORS: tuple[type[Exception], ...] = (SignatureError, ValidationError, SQLAlchemyError)
-"""Rien n'est signé ni écrit : la sortie reste due. Tout autre défaut remonte."""
+_SIGNING_ERRORS: tuple[type[Exception], ...] = (SignatureError, ValidationError, SQLAlchemyError, RecordIntegrityError)
+"""Rien n'est signé ni écrit : la sortie reste due, et les autres continuent. Tout autre défaut remonte."""
 
 
 class ExitBroker(Protocol):

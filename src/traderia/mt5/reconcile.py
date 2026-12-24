@@ -33,6 +33,7 @@ from uuid import UUID
 
 from traderia.core.contracts.enums import CommandStatus, Side
 from traderia.core.ids import COMMENT_PREFIX
+from traderia.core.order_comments import MIN_COMMENT_PREFIX, CommentMatch, classify_comment
 from traderia.core.ports import (
     BrokerDeal,
     BrokerOrder,
@@ -45,7 +46,6 @@ from traderia.core.ports import (
 
 from .settlement import Settlement
 
-MIN_COMMENT_PREFIX: Final = len(COMMENT_PREFIX) + 6  # 30 bits du suffixe : collision fortuite négligeable
 _FINAL_WITHOUT_FILL: Final = frozenset({OrderState.CANCELED, OrderState.REJECTED, OrderState.EXPIRED})
 
 
@@ -84,14 +84,6 @@ class ReconcileStatus(StrEnum):
     PROBABLE = "PROBABLE"  # correspondance sur les seuls attributs : confirmation humaine
     NO_TRACE = "NO_TRACE"  # aucune trace dans la fenêtre consultée (jamais une preuve de non-transmission)
     AMBIGUOUS = "AMBIGUOUS"  # plusieurs candidats ou preuves contradictoires : intervention humaine
-
-
-class CommentMatch(StrEnum):
-    EXACT = "EXACT"
-    TRUNCATED = "TRUNCATED"
-    EXTENDED = "EXTENDED"
-    OTHER_COMMAND = "OTHER_COMMAND"  # commentaire d'une autre commande du système
-    NONE = "NONE"  # vide, modifié ou étranger : sans valeur de preuve
 
 
 class Confidence(StrEnum):
@@ -143,18 +135,6 @@ class ReconcileResult:
     filled_volume: Decimal = Decimal(0)
     final: bool = False  # vrai si l'état ne peut plus évoluer (relecture inutile)
     candidates: tuple[Candidate, ...] = field(default=(), repr=False)
-
-
-def classify_comment(observed: str, expected: str) -> CommentMatch:
-    if observed == expected:
-        return CommentMatch.EXACT
-    if observed.startswith(expected):
-        return CommentMatch.EXTENDED
-    if expected.startswith(observed):  # tronqué : preuve seulement au-delà de MIN_COMMENT_PREFIX caractères
-        return CommentMatch.TRUNCATED if len(observed) >= MIN_COMMENT_PREFIX else CommentMatch.NONE
-    if observed.startswith(COMMENT_PREFIX):
-        return CommentMatch.OTHER_COMMAND
-    return CommentMatch.NONE
 
 
 def _group(
@@ -521,3 +501,25 @@ class OutstandingBook:
         if entry is None:
             raise OutstandingError("commande absente du registre des issues inconnues")
         return entry
+
+
+__all__ = [
+    "MIN_COMMENT_PREFIX",
+    "OWNER_STATUSES",
+    "SETTLING_STATUSES",
+    "Candidate",
+    "CommentMatch",
+    "Confidence",
+    "OrderAuditRecorder",
+    "Outstanding",
+    "OutstandingBook",
+    "OutstandingError",
+    "OwnerResolution",
+    "ReconcileQuery",
+    "ReconcileResult",
+    "ReconcileStatus",
+    "TradeHistoryReader",
+    "classify_comment",
+    "reconcile",
+    "settles",
+]

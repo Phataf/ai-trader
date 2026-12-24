@@ -112,7 +112,7 @@ POSITION_TICKETS = """CREATE TABLE tia.position_tickets (
     position_identifier bigint NOT NULL CHECK (position_identifier > 0),
     data_origin text NOT NULL CHECK (data_origin IN ('XM_DEMO', 'SIMULATED')),
     recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-    PRIMARY KEY (account_ref, position_ticket),
+    PRIMARY KEY (account_ref, position_ticket, position_identifier),
     CHECK (position_ticket <> position_identifier)
 )"""
 POSITION_TICKETS_INDEX = (
@@ -267,7 +267,15 @@ def _rights_guard() -> str:
         SELECT format('%s position_tickets %s', o.name, p.priv)
         FROM others AS o CROSS JOIN unnest(ARRAY[{_texts(TABLE_PRIVILEGES)}]) AS p(priv)
         WHERE has_table_privilege(o.oid, 'tia.position_tickets', p.priv)
-            <> (p.priv IN ('SELECT', 'INSERT') AND o.name = '{r.POSITION_TICKETS_WRITER}')
+            <> (p.priv = 'SELECT' AND o.name = '{r.POSITION_TICKETS_WRITER}')
+        UNION ALL
+        SELECT format('%s position_tickets %s (%s)', o.name, p.priv, c.attname)
+        FROM others AS o CROSS JOIN unnest(ARRAY['INSERT', 'UPDATE', 'REFERENCES']) AS p(priv)
+        CROSS JOIN pg_attribute AS c
+        WHERE c.attrelid = 'tia.position_tickets'::regclass AND c.attnum > 0 AND NOT c.attisdropped
+            AND has_column_privilege(o.oid, c.attrelid, c.attnum, p.priv) IS DISTINCT FROM
+                (p.priv = 'INSERT' AND o.name = '{r.POSITION_TICKETS_WRITER}'
+                    AND c.attname IN ({_texts(r.POSITION_TICKETS_WRITTEN)}))
         UNION ALL
         SELECT format('%s EXECUTE', o.name) FROM others AS o
         WHERE has_function_privilege(o.oid, 'tia.{r.STOP_MOVE_RELEASE_FUNCTION}', 'EXECUTE')
@@ -299,7 +307,9 @@ def _create_position_tickets() -> None:
         "FOR EACH STATEMENT EXECUTE FUNCTION tia.forbid_change()"
     )
     op.execute("REVOKE ALL ON tia.position_tickets FROM PUBLIC")
-    op.execute(f"GRANT SELECT, INSERT ON tia.position_tickets TO {r.POSITION_TICKETS_WRITER}")
+    op.execute(f"GRANT SELECT ON tia.position_tickets TO {r.POSITION_TICKETS_WRITER}")
+    columns = ", ".join(r.POSITION_TICKETS_WRITTEN)  # ni la provenance, ni l'heure : la base les écrit
+    op.execute(f"GRANT INSERT ({columns}) ON tia.position_tickets TO {r.POSITION_TICKETS_WRITER}")
 
 
 def upgrade() -> None:

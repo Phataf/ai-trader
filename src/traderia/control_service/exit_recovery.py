@@ -41,8 +41,10 @@ réel avant l'accord sur la passerelle.
 from __future__ import annotations
 
 import threading
+from collections.abc import Sequence
 from datetime import datetime
 from enum import StrEnum
+from typing import Protocol
 
 from traderia.control.absence import AbsenceWatch, PositionsSnapshot
 from traderia.control.exit_book import (
@@ -70,9 +72,24 @@ class RecoveryPhase(StrEnum):
     OPEN = "OPEN"
 
 
+class PositionOrigins(Protocol):
+    def others(
+        self, account_ref: str, sought: Sequence[frozenset[int]], read: frozenset[PositionNumbers]
+    ) -> tuple[frozenset[PositionNumbers], ...]:
+        """Pour chaque position cherchée, donnée par tous ses numéros : parmi ``read``, celles qui viennent d'une autre
+        entrée signée, preuve à l'appui (``control.position_origin``). Une seule lecture pour toutes. Ne lève pas : une
+        lecture en échec ne prouve rien."""
+        ...
+
+
 class ExitRecovery:
-    def __init__(self, store: ExitDutyStore, clock: Clock, *, accounts: frozenset[str]) -> None:
+    """``origins`` : sans lui, une position jamais lue avec l'autre reste un doute."""
+
+    def __init__(
+        self, store: ExitDutyStore, clock: Clock, *, accounts: frozenset[str], origins: PositionOrigins | None = None
+    ) -> None:
         self._store = store
+        self._origins = origins
         self._clock = clock
         self._accounts = accounts
         self._book: ExitBook | None = None
@@ -224,6 +241,7 @@ class ExitRecovery:
         with self._accounts_locks[account_ref]:
             self._confirm(book, account_ref)
             book.learn(account_ref, snapshot.numbers)
+            self._recognise(book, account_ref, snapshot.numbers)
             for duty in book.open_duties(account_ref):
                 if self._in_doubt(book, duty, snapshot):
                     continue
@@ -237,6 +255,20 @@ class ExitRecovery:
                 self._open.add(account_ref)
                 _log.info("exit_account_open", account_ref=account_ref)
         return True
+
+    def _recognise(self, book: ExitBook, account_ref: str, read: frozenset[PositionNumbers]) -> None:
+        """Une position d'une autre entrée signée n'attend pas l'issue d'une première fermeture qui n'est pas la sienne.
+        Rien ne se lit sans un doute."""
+        if self._origins is None:
+            return
+        tickets = [duty.position_ticket for duty in book.open_duties(account_ref)]
+        doubts = {ticket: found for ticket in tickets if (found := book.doubtful(account_ref, ticket, read))}
+        if not doubts:
+            return
+        sought = [book.known(account_ref, ticket) for ticket in doubts]
+        others = self._origins.others(account_ref, sought, frozenset().union(*doubts.values()))
+        for ticket, proven in zip(doubts, others, strict=True):
+            book.recognised(account_ref, ticket, proven)
 
     def _in_doubt(self, book: ExitBook, duty: ExitDuty, snapshot: PositionsSnapshot) -> bool:
         """La position n'est plus lue, et une position inconnue est ouverte : c'est peut-être la même. La sortie reste

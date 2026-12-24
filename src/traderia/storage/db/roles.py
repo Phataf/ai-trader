@@ -791,6 +791,7 @@ COMMAND_JOURNAL_REFUSALS: Final[Mapping[str, str]] = {
 # ajout seul.
 POSITION_TICKETS_TABLE: Final = "position_tickets"
 POSITION_TICKETS_WRITER: Final = "tia_control"
+POSITION_TICKETS_WRITTEN: Final[tuple[str, ...]] = ("account_ref", "position_ticket", "position_identifier")
 # Levée d'un déplacement de stop sans issue (ADR 0048, amendement 1) : écrite par le connecteur, par la fonction
 # seule, sous son bail. Personne ne modifie ni n'efface une ligne.
 STOP_MOVE_RELEASES_TABLE: Final = "stop_move_releases"

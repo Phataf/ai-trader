@@ -7,7 +7,8 @@ doubles : le premier rend des lectures attestées ou les refuse, le second appli
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -15,13 +16,16 @@ from uuid import UUID, uuid4
 
 from tests.dispatch_support import World
 from tests.factories import NOW, command, management
+from tests.fake_broker_support import FX
 from tests.gateway_support import MemoryJournal
 from tests.modification_support import no_previous_modification
 from tests.mt5_support import AuditTrail
+from traderia.control.position_identity import PositionNumbers
+from traderia.control.position_origin import SeenPosition, SignedEntry, Sought
 from traderia.core.contracts import ManagementCommand, OrderCommand
-from traderia.core.contracts.enums import CommandStatus, ManagementAction
-from traderia.core.ids import uuid7
-from traderia.core.ports import FixedClock
+from traderia.core.contracts.enums import CommandStatus, ManagementAction, Side
+from traderia.core.ids import order_comment, uuid7
+from traderia.core.ports import BrokerOrder, BrokerOrderType, FillingPolicy, FixedClock, OrderState, TimePolicy
 from traderia.mt5.attested_positions import AttestedPositions, UnprovenReadingError
 from traderia.mt5.dispatch import Dispatcher
 from traderia.mt5.gateway import AccountGateway
@@ -39,10 +43,74 @@ from traderia.storage.db.stop_move_releases import (
 A = "xm-demo-a"
 S = CommandStatus
 TICKET = 555
+OPENED = 8  # une autre position du programme
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Entry:
+    """Une entrée signée, telle que la base la rend."""
+
+    command_id: UUID = field(default_factory=uuid7)
+    symbol: str = FX
+    side: Side = Side.BUY
+    volume_lots: Decimal = Decimal("0.05")
+    stop_loss: Decimal = Decimal("1.09")
+    order_tickets: frozenset[int] = frozenset()
+
+    @property
+    def comment(self) -> str:
+        return order_comment(self.command_id)
+
+
+def entered(*orders: int, **over: Any) -> Entry:
+    """Entrée dont le courtier a rendu ces numéros d'ordre ; sans numéro, sa réponse s'est perdue."""
+    return Entry(order_tickets=frozenset(orders), **over)
+
+
+SOUGHT_ENTRY, OTHER_ENTRY = entered(TICKET), entered(OPENED)
+ENTRIES = (SOUGHT_ENTRY, OTHER_ENTRY)
+
+
+def sought(*numbers: int, entries: tuple[SignedEntry, ...] = ENTRIES) -> Sought:
+    """Des positions dont on ne connaît qu'un numéro."""
+    return Sought(positions=tuple(frozenset({number}) for number in numbers), entries=entries)
+
+
+def opening(number: int, entry: Entry | None = None, **over: Any) -> BrokerOrder:
+    """Ordre d'ouverture dans l'historique ; ``entry`` : l'entrée signée dont il porte le commentaire et les valeurs."""
+    signed = entry or Entry()
+    base: dict[str, Any] = {
+        "ticket": number,
+        "symbol": signed.symbol,
+        "order_type": BrokerOrderType.BUY if signed.side is Side.BUY else BrokerOrderType.SELL,
+        "state": OrderState.FILLED,
+        "volume_initial": signed.volume_lots,
+        "volume_current": Decimal(0),
+        "price_open": Decimal("1.10"),
+        "stop_loss": signed.stop_loss,
+        "take_profit": None,
+        "setup_time_msc": 0,
+        "done_time_msc": 0,
+        "time_policy": TimePolicy.GTC,
+        "expiration": None,
+        "filling": FillingPolicy.IOC,
+        "magic": 0,
+        "comment": "" if entry is None else signed.comment,
+        "position_ticket": number,
+        "reason_raw": 0,
+    }
+    return BrokerOrder(**{**base, **over})
+
+
+def position(
+    ticket: int, identifier: int | None = None, *, comment: str = "", opened_by: BrokerOrder | None = None
+) -> SeenPosition:
+    numbers = PositionNumbers(ticket=ticket, identifier=ticket if identifier is None else identifier)
+    return SeenPosition(numbers=numbers, comment=comment, opening=opened_by)
 
 
 def reading(
-    *tickets: int, wall: float = 0, mono: float | None = None, took: float = 0, **over: Any
+    *seen: int | SeenPosition, wall: float = 0, mono: float | None = None, took: float = 0, **over: Any
 ) -> AttestedPositions:
     """Lecture valable commencée ``wall`` secondes après ``NOW`` et longue de ``took`` secondes."""
     started = wall if mono is None else mono
@@ -55,7 +123,7 @@ def reading(
         "ended": 100.0 + started + took,
         "session_epoch": 1,
         "lease_generation": 1,
-        "tickets": frozenset(tickets),
+        "positions": tuple(position(one) if isinstance(one, int) else one for one in seen),
     }
     return AttestedPositions(**{**base, **over})
 
@@ -65,18 +133,21 @@ class Terminal:
 
     def __init__(self, bench: ReleaseBench) -> None:
         self._bench = bench
-        self.tickets: set[int] = set()
+        self.tickets: set[int] = set()  # positions dont les deux numéros sont égaux
+        self.renumbered: list[SeenPosition] = []
         self.epoch = self.generation = 1
         self.connected = True
         self.unproven = False
         self.reads = self.probes = 0
+        self.given: list[tuple[SignedEntry, ...]] = []  # entrées reçues à chaque lecture
 
     def linked(self) -> bool:
         self.probes += 1
         return self.connected
 
-    def read(self) -> AttestedPositions:
+    def read(self, entries: Iterable[SignedEntry] = ()) -> AttestedPositions:
         self.reads += 1
+        self.given.append(tuple(entries))
         if self.unproven or not self.connected:
             raise UnprovenReadingError("texte-interne")
         now, mono = self._bench.clock.now(), self._bench.mono
@@ -89,7 +160,7 @@ class Terminal:
             ended=mono,
             session_epoch=self.epoch,
             lease_generation=self.generation,
-            tickets=frozenset(self.tickets),
+            positions=(*map(position, sorted(self.tickets)), *self.renumbered),
         )
 
 
@@ -102,6 +173,7 @@ class MemoryReleases:
         self.rows: dict[UUID, tuple[int, UUID, UUID]] = {}
         self.unreadable = self.unwritable = self.answer_lost = False
         self.late = 0.0  # retard de l'horloge de la base, en secondes
+        self.signed: tuple[Entry, ...] = ENTRIES
 
     def moves(self) -> StopMoves:
         if self.unreadable:
@@ -119,6 +191,11 @@ class MemoryReleases:
             ),
             released=tuple(ReleasedStopMove(key, row[0], (row[1], row[2])) for key, row in self.rows.items()),
         )
+
+    def entries(self) -> tuple[Entry, ...]:
+        if self.unreadable:
+            raise StopMoveReleaseError("texte-interne")
+        return self.signed
 
     def release(
         self, command_id: UUID, position_ticket: int, *, first: AttestedPositions, second: AttestedPositions

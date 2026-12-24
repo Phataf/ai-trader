@@ -42,7 +42,7 @@ from traderia.core.contracts.enums import CommandStatus, ManagementAction, Manag
 from traderia.core.ports import BrokerOrder, BrokerPosition, FixedClock, TradeRetcode
 from traderia.mt5.fake_broker import ForceRetcode, LoseResponse, Timeout
 from traderia.runtime.exit_sending import BookNoter
-from traderia.storage.db.records import ContractStore
+from traderia.storage.db.records import ContractStore, PositionTickets
 
 pytestmark = pytest.mark.unit
 
@@ -54,16 +54,20 @@ class TicketStore(MemoryStore):
 
     def __init__(self) -> None:
         super().__init__([])
-        self.tickets: dict[tuple[str, int], int] = {}
+        self.tickets: set[tuple[str, int, int]] = set()
 
     def position_tickets(
         self, account_ref: str, position_identifier: int, position_ticket: int, *, connection: Any
-    ) -> frozenset[int]:
-        self.tickets.setdefault((account_ref, position_ticket), position_identifier)
-        return frozenset(
-            ticket
-            for (account, ticket), identifier in self.tickets.items()
-            if (account, identifier) == (account_ref, position_identifier)
+    ) -> PositionTickets:
+        self.tickets.add((account_ref, position_ticket, position_identifier))
+        rows = [
+            (ticket, identifier)
+            for account, ticket, identifier in self.tickets
+            if account == account_ref and (identifier == position_identifier or ticket == position_ticket)
+        ]
+        return PositionTickets(
+            numbers=frozenset(number for row in rows for number in row),
+            shared=any(identifier != position_identifier for _, identifier in rows),
         )
 
 
@@ -184,7 +188,7 @@ def test_a_position_already_renumbered_is_closed_once(bench: Renumbered) -> None
 def test_a_ticket_that_never_changes_reads_no_other_ticket(bench: Renumbered) -> None:
     bench.run(12)
     assert [command.position_ticket for command in bench.sent] == [bench.identifier]
-    assert bench.tickets.tickets == {} and bench.due() == 0
+    assert bench.tickets.tickets == set() and bench.due() == 0
 
 
 @pytest.mark.parametrize("changed_before", [False, True], ids=["ticket-d-origine", "ticket-deja-change"])

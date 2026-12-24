@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
@@ -19,7 +20,7 @@ from tests.factories import NOW
 from tests.fake_broker_support import FX, PASSWORD, make_broker, quote
 from tests.mt5_simulator import SimulatedMt5
 from tests.mt5_support import ACCOUNT_REF, demo_config, make_adapter
-from tests.stop_move_release_support import TICKET, reading
+from tests.stop_move_release_support import TICKET, Entry, entered, reading, sought
 from traderia.core.contracts.enums import Side
 from traderia.core.ports import FixedClock
 from traderia.mt5.adapter import Mt5Broker
@@ -28,7 +29,7 @@ from traderia.mt5.errors import Mt5LastError
 
 pytestmark = pytest.mark.unit
 
-WANTED = frozenset({TICKET})
+WANTED = sought(TICKET)
 KEY = "commande"
 
 
@@ -115,8 +116,8 @@ def test_a_doubt_forgets_every_first_reading() -> None:
 def test_positions_added_to_the_watch_must_be_absent_from_both_readings() -> None:
     pairs = AbsencePairs()
     pairs.observe(KEY, WANTED, reading(8))
-    assert pairs.observe(KEY, frozenset({TICKET, 8}), reading(wall=11)) is None
-    assert pairs.observe(KEY, frozenset({TICKET, 8}), reading(wall=21)) is not None
+    assert pairs.observe(KEY, sought(TICKET, 8), reading(wall=11)) is None
+    assert pairs.observe(KEY, sought(TICKET, 8), reading(wall=21)) is not None
 
 
 @pytest.mark.parametrize(
@@ -132,7 +133,7 @@ def test_positions_added_to_the_watch_must_be_absent_from_both_readings() -> Non
 )
 def test_a_proof_is_never_built_without_its_conditions(second: Any) -> None:
     with pytest.raises(ValueError, match="non prouvée"):
-        ProvenAbsence(tickets=WANTED, first=reading(), second=second)
+        ProvenAbsence(sought=WANTED, first=reading(), second=second)
 
 
 @pytest.mark.parametrize("over", [{"ended_at": NOW - timedelta(seconds=1)}, {"ended": 99.0}], ids=["wall", "mono"])
@@ -274,6 +275,76 @@ def test_a_ticket_given_twice_makes_no_reading(connector: Connector, monkeypatch
     monkeypatch.setattr(Mt5Broker, "positions", lambda broker: genuine(broker) * 2)
     with pytest.raises(UnprovenReadingError):
         connector.reader.read()
+
+
+def test_a_reading_gives_both_numbers_of_a_position_renumbered_by_the_server(connector: Connector) -> None:
+    first = connector.open_position()
+    moved = connector.fake.change_ticket(first)
+    found = connector.reader.read()
+    assert (found.tickets, found.numbers) == (frozenset({moved}), frozenset({first, moved}))
+
+
+def test_the_opening_order_is_read_only_for_a_position_no_entry_names(
+    connector: Connector, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    named, lost = connector.open_position(), connector.open_position()
+    connector.fake.change_ticket(lost)
+    calls = []
+    genuine = Mt5Broker.history_orders
+
+    def history(broker: Mt5Broker, start: int, end: int, **over: Any) -> Any:
+        calls.append((start, end))
+        return genuine(broker, start, end, **over)
+
+    monkeypatch.setattr(Mt5Broker, "history_orders", history)
+    seen = {one.numbers.identifier: one for one in connector.reader.read([entered(named)]).positions}
+    assert seen[named].opening is None
+    order = seen[lost].opening
+    assert order is not None
+    assert (order.ticket, order.volume_initial, order.order_type.side) == (lost, Decimal("0.10"), Side.BUY)
+    assert len(calls) == 1
+    connector.reader.read([entered(named, lost)])
+    assert len(calls) == 1  # toutes connues : l'historique ne se lit pas
+
+
+def test_a_position_whose_opening_order_is_not_found_stays_unknown(
+    connector: Connector, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connector.open_position()
+    monkeypatch.setattr(Mt5Broker, "history_orders", lambda broker, start, end: ())
+    [seen] = connector.reader.read().positions
+    assert seen.opening is None
+    assert not sought(TICKET).absent_from([seen])
+
+
+def test_an_unreadable_history_makes_no_reading(connector: Connector) -> None:
+    connector.open_position()
+    connector.sim.fail_next("history_orders_get", int(Mt5LastError.RES_E_FAIL))
+    with pytest.raises(UnprovenReadingError):
+        connector.reader.read()
+
+
+def test_a_position_reopened_by_the_server_is_never_taken_for_another_one(connector: Connector) -> None:
+    """Les deux numéros changent. Avec ou sans notre commentaire, la position cherchée n'est pas prouvée absente."""
+    mine, other = entered(connector.open_position()), entered(connector.open_position())
+    [gone], entries = mine.order_tickets, (mine, other)
+    wanted = sought(gone, entries=entries)
+    reopened = connector.fake.reopen_position(gone, comment=mine.comment)
+    assert not wanted.absent_from(connector.reader.read(entries).positions)
+    connector.fake.reopen_position(reopened)
+    seen = connector.reader.read(entries)
+    assert gone not in seen.numbers
+    assert not wanted.absent_from(seen.positions)
+
+
+def test_a_lost_answer_is_recognised_in_the_history_after_the_stop_has_moved(connector: Connector) -> None:
+    gone, lost = entered(TICKET), Entry(volume_lots=Decimal("0.10"))
+    connector.fake.inject_position(FX, Side.BUY, Decimal("0.10"), stop_loss=lost.stop_loss, comment=lost.comment)
+    entries = (gone, lost)
+    before = connector.reader.read(entries).positions
+    assert sought(TICKET, entries=entries).absent_from(before)
+    [now] = (replace(one, numbers=replace(one.numbers, ticket=900)) for one in before)
+    assert sought(TICKET, entries=entries).absent_from([now])
 
 
 def test_a_lease_not_held_makes_no_reading(connector: Connector) -> None:

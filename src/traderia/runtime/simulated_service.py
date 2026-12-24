@@ -64,6 +64,7 @@ from traderia.control_service.simulated_stops import emergency_stops
 from traderia.control_service.startup import ServiceAccounts, cycle_calendar
 from traderia.core.contracts import Mandate, SymbolSpec, TradingMode
 from traderia.core.contracts.compliance import RateLimitPolicy
+from traderia.core.contracts.enums import DataOrigin
 from traderia.core.ids import order_comment
 from traderia.core.ports import BrokerTradeResult, Clock
 from traderia.core.provenance import EnvironmentKind
@@ -73,6 +74,7 @@ from traderia.mt5.dispatch import Command, Dispatcher
 from traderia.mt5.fake_broker import FakeBroker
 from traderia.mt5.gateway import AccountGateway
 from traderia.mt5.modifications import Modifications, modification_interval
+from traderia.mt5.outcome_reports import OutcomeReports
 from traderia.mt5.prepare import PreparationLimits, Readings, prepare_request
 from traderia.mt5.reconcile import OutstandingBook
 from traderia.mt5.simulation_gate import GUARDIAN_NOT_ASKED, SimulationEntryGate
@@ -89,6 +91,7 @@ from .control_facts import ControlFactsReader, RegisterFactsReader
 from .entry_sending import SignedEntrySender
 from .exit_sending import BookNoter, SignedExitSender
 from .exits import ExitPositionsFeed
+from .position_origins import BrokerOrigins
 from .register import Register
 from .signed_mandate import SimulatedLastMandate
 from .simulated_broker import QuotePump, QuoteSource, fake_symbols, open_fake_broker, utc_server_clock
@@ -227,7 +230,8 @@ class _Composition:
         self.register_facts = RegisterFactsReader(
             mandates=stores.mandates, owners=stores.register, clock=self.clock, measures=self.measures
         )
-        self.recovery = ExitRecovery(stores.exits, self.clock, accounts=frozenset({self.ref}))
+        origins = None if stores.entries is None else BrokerOrigins(self.broker, stores.entries)
+        self.recovery = ExitRecovery(stores.exits, self.clock, accounts=frozenset({self.ref}), origins=origins)
         self.binding = AccountBinding(
             account_ref=self.ref,
             mode=TradingMode.DEMO,
@@ -366,6 +370,7 @@ class _Composition:
 
     def _dispatcher(self, gateway: AccountGateway, outstanding: OutstandingBook) -> Dispatcher:
         note = f"signature vérifiée, clé {self.keyring.active_key_id}"
+        reports = self.stores.reports
         return Dispatcher(
             journal=gateway,
             verify=CommandVerifier(
@@ -384,6 +389,9 @@ class _Composition:
                 last_stop_move=self.leased.journal.last_stop_move,
             ),
             sending_note=lambda command: note,
+            reports=None
+            if reports is None
+            else OutcomeReports(reports, clock=self.clock, data_origin=DataOrigin.SIMULATED),
         )
 
     # --- assemblage

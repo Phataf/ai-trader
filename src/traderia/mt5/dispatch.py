@@ -110,6 +110,15 @@ class CommandJournal(Protocol):
         ...
 
 
+class EntryReports(Protocol):
+    """Numéro d'ordre du courtier, à côté de l'issue d'une entrée (``outcome_reports.OutcomeReports``). Ne lève
+    jamais : l'issue est déjà écrite."""
+
+    def sent(self, command: OrderCommand, status: CommandStatus, result: BrokerTradeResult) -> None: ...
+
+    def found(self, command: OrderCommand, status: CommandStatus, result: ReconcileResult) -> None: ...
+
+
 def check_transition(before: CommandStatus, after: CommandStatus) -> None:
     if after not in TRANSITIONS.get(before, frozenset()):
         raise TransitionError(f"transition interdite : {before.value} -> {after.value}")
@@ -167,7 +176,8 @@ class Dispatcher:
     l'expédition d'une commande, le bloc où ses lectures prennent la réserve des sorties si elle en est une
     (``Mt5Broker.exit_reads``, D4) ; par défaut, un bloc sans effet. ``sending_note`` complète le motif du passage à
     ``SENDING``, écrit après la dernière vérification : une composition simulée y inscrit la clé qui a vérifié la
-    signature, car elle disparaît avec le processus. Sans elle, le motif ne change pas."""
+    signature, car elle disparaît avec le processus. Sans elle, le motif ne change pas. ``reports`` garde le numéro
+    d'ordre rendu pour une entrée, une fois son issue écrite (``outcome_reports``) ; jamais appelé pour une sortie."""
 
     def __init__(
         self,
@@ -182,6 +192,7 @@ class Dispatcher:
         modifications: Modifications,
         exit_reads: Callable[[Command], AbstractContextManager[None]] = lambda command: nullcontext(),
         sending_note: Callable[[Command], str] | None = None,
+        reports: EntryReports | None = None,
     ) -> None:
         self._journal = journal
         self._verify = verify
@@ -193,6 +204,7 @@ class Dispatcher:
         self._modifications = modifications
         self._exit_reads = exit_reads
         self._sending_note = sending_note
+        self._reports = reports
 
     def dispatch(self, command: Command) -> CommandStatus:
         """Envoie une commande ``PENDING``, au plus une fois, et rend son nouvel état."""
@@ -225,8 +237,11 @@ class Dispatcher:
         hindrance = _LATE if self._expired(command) else self._hindrance(command)
         if hindrance:
             return self._move(command, status, CommandStatus.REJECTED, hindrance)
-        after, reason = self._call(command, call)
-        return self._move(command, status, after, reason)
+        after, reason, result = self._call(command, call)
+        self._move(command, status, after, reason)
+        if result is not None and self._reports is not None and isinstance(command, OrderCommand):
+            self._reports.sent(command, after, result)
+        return after
 
     def recover(self, command_id: UUID) -> CommandStatus | None:
         """Au démarrage : une commande restée en ``SENDING`` a pu partir, son issue est inconnue."""
@@ -244,7 +259,12 @@ class Dispatcher:
         executes_nothing = isinstance(command, ManagementCommand) and _volume_to_execute(command) is None
         after = status if executes_nothing else settled_status(found)
         seen = found.status if isinstance(found, ReconcileResult) else found
-        return status if after is status else self._move(command, status, after, f"réconciliation : {seen.value}")
+        if after is status:
+            return status
+        self._move(command, status, after, f"réconciliation : {seen.value}")
+        if isinstance(found, ReconcileResult) and self._reports is not None and isinstance(command, OrderCommand):
+            self._reports.found(command, after, found)
+        return after
 
     def apply(self, command: Command, settlement: Settlement) -> CommandStatus:
         """Applique à une commande ``UNKNOWN`` la lecture qui suit un stop déplacé ou une annulation."""
@@ -333,16 +353,16 @@ class Dispatcher:
 
     # --- appel
 
-    def _call(self, command: Command, call: Call) -> tuple[CommandStatus, str]:
+    def _call(self, command: Command, call: Call) -> tuple[CommandStatus, str, BrokerTradeResult | None]:
         try:
             result = call()
         except BrokerDisconnectedError as exc:  # garantie du port : constaté avant tout appel
             self._warn("dispatch.not_transmitted", command, exc)
-            return CommandStatus.REJECTED, _describe(exc)
+            return CommandStatus.REJECTED, _describe(exc), None
         except Exception as exc:  # la demande a pu partir
             self._warn("dispatch.outcome_unknown", command, exc)
-            return CommandStatus.UNKNOWN, _describe(exc)
-        return sent_status(command, result), f"code du courtier {result.retcode}"
+            return CommandStatus.UNKNOWN, _describe(exc), None
+        return sent_status(command, result), f"code du courtier {result.retcode}", result
 
     @staticmethod
     def _warn(event: str, command: Command, exc: Exception) -> None:

@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
+from structlog.testing import capture_logs
 
 from tests.integration.test_pg_issuance import AT, audit_log
 from tests.pg_support import PgTestDatabase
@@ -31,7 +32,7 @@ from traderia.core.contracts import ManagementCommand
 from traderia.core.contracts.enums import CommandStatus, ManagementAction, ManagementReason
 from traderia.core.ports import BrokerPosition
 from traderia.core.provenance import EnvironmentKind
-from traderia.storage.db.records import ContractStore, RecordIntegrityError
+from traderia.storage.db.records import ContractStore, PositionTickets
 
 pytestmark = pytest.mark.integration
 
@@ -100,7 +101,7 @@ def tickets(db: PgTestDatabase, account: str) -> list[tuple[Any, ...]]:
         rows = connection.execute(
             text(
                 "SELECT position_ticket, position_identifier, data_origin FROM tia.position_tickets "
-                "WHERE account_ref = :a ORDER BY recorded_at, position_ticket"
+                "WHERE account_ref = :a ORDER BY recorded_at, position_ticket, position_identifier"
             ),
             {"a": account},
         ).all()
@@ -180,14 +181,39 @@ def test_another_position_or_account_is_never_held(db: PgTestDatabase, account: 
     assert (signed(db, account), signed(db, f"{account}-b")) == (2, 1)
 
 
-def test_a_ticket_already_tied_to_another_position_is_refused(
-    db: PgTestDatabase, account: str, opened: BrokerPosition
+@pytest.mark.parametrize("settled", [False, True], ids=["sans-issue", "reglee"])
+def test_a_ticket_already_tied_to_another_position_is_told_and_keeps_both_pairs(
+    db: PgTestDatabase, account: str, opened: BrokerPosition, settled: bool
 ) -> None:
+    """Impossible chez MetaTrader 5. Une fermeture sans issue, signée sous ce ticket, retient quand même la suivante."""
     ask(db, account, under(opened, 1))
-    stolen = replace(opened, ticket=opened.ticket + 1, identifier=opened.ticket + 5)
-    with pytest.raises(RecordIntegrityError):
-        ask(db, account, stolen, at=LATER)
-    assert signed(db, account) == 1
+    other = replace(opened, ticket=opened.ticket + 1, identifier=opened.ticket + 5)
+    with capture_logs() as logs:
+        if settled:
+            ask(db, account, other, at=LATER, read=failed)
+        else:
+            with pytest.raises(ExitRefusedError) as refused:
+                ask(db, account, other, at=LATER)
+            assert refused.value.code is ExitRefusal.PREVIOUS_UNSETTLED
+    assert "management_command_ticket_of_another_position" in [log["event"] for log in logs]
+    pairs = [(other.ticket, opened.identifier, "SIMULATED"), (other.ticket, other.identifier, "SIMULATED")]
+    assert (signed(db, account), tickets(db, account)) == ((2, pairs) if settled else (1, pairs[:1]))
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "INSERT INTO tia.position_tickets (account_ref, position_ticket, position_identifier, recorded_at) "
+        "VALUES (:a, 2, 1, now())",
+        "INSERT INTO tia.position_tickets (account_ref, position_ticket, position_identifier, data_origin) "
+        "VALUES (:a, 2, 1, 'SIMULATED')",
+    ],
+    ids=["heure", "provenance"],
+)
+def test_the_signer_never_writes_the_date_nor_the_origin(db: PgTestDatabase, account: str, sql: str) -> None:
+    with pytest.raises(DBAPIError) as refused, db.as_role("tia_control").begin() as connection:
+        connection.execute(text(sql), {"a": account})
+    assert getattr(refused.value.orig, "sqlstate", None) == "42501"
 
 
 @pytest.mark.parametrize("role", ["tia_exec", "tia_ui", "tia_ops", "tia_strategy"])
@@ -202,10 +228,12 @@ def test_no_other_role_reads_or_writes_the_table(db: PgTestDatabase, account: st
 def test_the_signer_only_adds_and_the_base_writes_the_origin(db: PgTestDatabase, account: str) -> None:
     store = ContractStore(db.as_role("tia_control"))
     with db.as_role("tia_control").begin() as connection:
-        assert store.position_tickets(account, 1, 2, connection=connection) == {2}
-        assert store.position_tickets(account, 1, 3, connection=connection) == {2, 3}
-        assert store.position_tickets(account, 1, 3, connection=connection) == {2, 3}  # la même paire : rien de plus
-    assert tickets(db, account) == [(2, 1, "SIMULATED"), (3, 1, "SIMULATED")]
+        for ticket, known in ((2, {1, 2}), (3, {1, 2, 3}), (3, {1, 2, 3})):  # la même paire deux fois : rien de plus
+            found = store.position_tickets(account, 1, ticket, connection=connection)
+            assert found == PositionTickets(numbers=frozenset(known), shared=False)
+        found = store.position_tickets(account, 9, 3, connection=connection)
+        assert found == PositionTickets(numbers=frozenset({1, 3, 9}), shared=True)
+    assert tickets(db, account) == [(2, 1, "SIMULATED"), (3, 1, "SIMULATED"), (3, 9, "SIMULATED")]
     for sql in (
         "UPDATE tia.position_tickets SET position_identifier = 9",
         "DELETE FROM tia.position_tickets",

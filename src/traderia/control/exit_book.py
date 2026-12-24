@@ -10,7 +10,8 @@ Chaque changement s'écrit au journal (port ``ExitDutyStore``) avant de changer 
 pas n'a pas lieu. Une position se reconnaît à ses deux numéros (``traderia.control.position_identity``) : ``learn``
 rattache chaque nouveau ticket lu à la sortie ouverte, dont les événements gardent le ticket d'origine. Une position lue
 sous deux numéros inconnus, quand la première n'est plus lue, est peut-être la même, rouverte : ``doubtful`` et
-``may_be`` le disent, tant qu'elle n'a pas été lue **en même temps** que l'autre.
+``may_be`` le disent, tant qu'elle n'a pas été lue **en même temps** que l'autre, et que son ordre d'ouverture ne la
+rattache pas à une autre entrée signée (``recognised``).
 
 Un carnet relu depuis son journal est donc celui qui l'a écrit. Un journal qui enfreint ces règles n'est pas relu : sans
 carnet, ``exits_due`` reste absent et aucune entrée n'est jugée.
@@ -271,6 +272,20 @@ class ExitBook:
         with self._state:
             current = self._find(account_ref, position_ticket)
             return frozenset() if current is None else _doubtful(current, tuple(read))
+
+    def known(self, account_ref: str, position_ticket: int) -> frozenset[int]:
+        """Tous les numéros vus de la position de cette sortie."""
+        with self._state:
+            current = self._find(account_ref, position_ticket)
+            return frozenset() if current is None else frozenset(current.numbers)
+
+    def recognised(self, account_ref: str, position_ticket: int, others: Iterable[PositionNumbers]) -> None:
+        """Ces positions viennent d'une autre entrée signée, preuve à l'appui : elles ne sont pas celle de cette sortie.
+        En mémoire, comme ``learn`` : après un redémarrage, la preuve se refait."""
+        with self._state:
+            current = self._find(account_ref, position_ticket)
+            if current is not None:
+                current.others |= {n for numbers in others for n in (numbers.ticket, numbers.identifier)}
 
     def may_be(self, account_ref: str, position: PositionNumbers, read: Iterable[PositionNumbers]) -> frozenset[int]:
         """Les numéros sous lesquels cette position a peut-être déjà reçu une fermeture (``doubtful``, vu de l'autre

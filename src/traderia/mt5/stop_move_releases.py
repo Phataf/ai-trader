@@ -13,6 +13,9 @@ positions au plus une fois toutes les ``MIN_GAP_SECONDS``, écrire la levée pro
   processus n'a pas écrite avec succès, les retient jusqu'à deux lectures valables sans aucune des positions levées.
 - **Une position levée qui reparaît** retient toutes les entrées, avec un journal critique, jusqu'à deux nouvelles
   lectures valables. ``seen`` le constate aussi sur toute autre lecture des positions.
+- **Une position que l'on ne sait pas rattacher à une autre entrée signée** est peut-être celle que l'on croit disparue,
+  rouverte sous d'autres numéros (``position_origin``, amendement 2). Elle empêche toute levée, et retient les entrées
+  après une levée, avec un journal critique. Le propriétaire en sort en la fermant lui-même.
 - **Une sortie ne passe jamais ici** et n'attend rien d'ici.
 
 Entre deux lectures d'une même preuve, chaque passage vérifie la liaison au serveur. Une coupure plus brève qu'un
@@ -26,11 +29,13 @@ le service simulé ne déplace aucun stop.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from datetime import datetime
 from typing import Final, Protocol
 from uuid import UUID
 
+from traderia.control.position_identity import is_same
+from traderia.control.position_origin import SignedEntry, Sought
 from traderia.observability.logging import get_logger
 
 from .attested_positions import MIN_GAP_SECONDS, AbsencePairs, AttestedPositions
@@ -73,6 +78,10 @@ class ReleaseStore(Protocol):
 
     def moves(self) -> Moves: ...
 
+    def entries(self) -> Sequence[SignedEntry]:
+        """Toutes les entrées signées du compte, avec le numéro d'ordre que le courtier a rendu pour chacune."""
+        ...
+
     def release(
         self, command_id: UUID, position_ticket: int, *, first: AttestedPositions, second: AttestedPositions
     ) -> None: ...
@@ -81,7 +90,7 @@ class ReleaseStore(Protocol):
 class PositionsReading(Protocol):
     def linked(self) -> bool: ...
 
-    def read(self) -> AttestedPositions: ...
+    def read(self, entries: Iterable[SignedEntry]) -> AttestedPositions: ...
 
 
 class StopMoveReleases:
@@ -103,6 +112,7 @@ class StopMoveReleases:
         self._released: dict[UUID, int] = {}
         self._waiting: frozenset[int] | None = None  # positions en attente d'une levée ; ``None`` : base jamais lue
         self._told: set[UUID] = set()
+        self._unrecognised: frozenset[int] = frozenset()  # positions inconnues déjà signalées
         self._tried_at: float | None = None
         outstanding.hold()  # la base n'est pas encore lue : une levée existe peut-être
 
@@ -142,10 +152,11 @@ class StopMoveReleases:
             return self._still_linked()
         return self._read(moves.pending)
 
-    def seen(self, tickets: Collection[int]) -> None:
-        """Toute lecture complète des positions du compte, faite par qui que ce soit. Une position encore attendue
-        recommence son attente ; une position levée retient les entrées."""
-        found = frozenset(tickets)
+    def seen(self, numbers: Collection[int]) -> None:
+        """Toute lecture complète des positions du compte, faite par qui que ce soit : les deux numéros de chacune.
+        Une position encore attendue recommence son attente ; une position levée retient les entrées. Une position
+        inconnue se constate à la lecture suivante de ``run``, qui relit d'où elle vient."""
+        found = frozenset(numbers)
         self._pairs.seen(found)
         back = sorted(found & frozenset(self._released.values()))
         if not back:
@@ -186,30 +197,54 @@ class StopMoveReleases:
 
     def _read(self, pending: Sequence[WaitingMove]) -> bool:
         try:
-            reading = self._reader.read()
+            entries = tuple(self._store.entries())
+            reading = self._reader.read(entries)
         except Exception as error:  # signalé, jamais silencieux : le moindre doute recommence l'attente
             self._tried_at = self._monotonic()
             self._pairs.doubt()
             _log.warning("stop_move_release.reading_unproven", account_ref=self._ref, error_type=type(error).__name__)
             return False
         self._tried_at = reading.ended
-        self.seen(reading.tickets)
-        self._confirm(reading)
-        return all([self._settle(move, reading) for move in pending])  # toutes, même après un échec
+        self.seen(reading.numbers)
+        self._tell_unrecognised(pending, entries, reading)
+        self._confirm(entries, reading)
+        return all([self._settle(move, entries, reading) for move in pending])  # toutes, même après un échec
 
-    def _confirm(self, reading: AttestedPositions) -> None:
-        """Fin d'une retenue : deux lectures sans aucune des positions levées."""
+    def _tell_unrecognised(
+        self, pending: Sequence[WaitingMove], entries: tuple[SignedEntry, ...], reading: AttestedPositions
+    ) -> None:
+        """Une position inconnue est peut-être l'une de celles que l'on croit disparues : après une levée, elle retient
+        les entrées. Une alerte par changement."""
+        released = self._sought(entries).maybe_in(reading.positions)
+        if released:
+            self._hold()
+        waited = {seen for move in pending for seen in _sought(move, entries).maybe_in(reading.positions)}
+        expected = frozenset(self._released.values()) | {move.position_ticket for move in pending}
+        unknown = frozenset(
+            seen.numbers.ticket for seen in waited | set(released) if not is_same(expected, seen.numbers)
+        )
+        if unknown and unknown != self._unrecognised:
+            _log.critical(
+                "stop_move_release.position_unrecognised", account_ref=self._ref, position_tickets=sorted(unknown)
+            )
+        self._unrecognised = unknown
+
+    def _sought(self, entries: tuple[SignedEntry, ...]) -> Sought:
+        """Toutes les positions levées du compte."""
+        tickets = sorted(set(self._released.values()))
+        return Sought(positions=tuple(frozenset({ticket}) for ticket in tickets), entries=entries)
+
+    def _confirm(self, entries: tuple[SignedEntry, ...], reading: AttestedPositions) -> None:
+        """Fin d'une retenue : deux lectures sans aucune des positions levées, ni aucune position inconnue."""
         if not self._outstanding.held:
             return
-        if self._pairs.observe(_HOLD, frozenset(self._released.values()), reading) is not None:
+        if self._pairs.observe(_HOLD, self._sought(entries), reading) is not None:
             self._pairs.forget(_HOLD)
             self._outstanding.free()
             _log.info("stop_move_release.hold_ended", account_ref=self._ref)
 
-    def _settle(self, move: WaitingMove, reading: AttestedPositions) -> bool:
-        proof = self._pairs.observe(
-            move.command_id, frozenset({move.position_ticket}), reading, after=move.unknown_since
-        )
+    def _settle(self, move: WaitingMove, entries: tuple[SignedEntry, ...], reading: AttestedPositions) -> bool:
+        proof = self._pairs.observe(move.command_id, _sought(move, entries), reading, after=move.unknown_since)
         if proof is None:
             return True
         try:
@@ -233,6 +268,10 @@ class StopMoveReleases:
         entry = next((e for e in self._outstanding.entries() if e.command_id == command_id), None)
         if entry is not None and not entry.released:
             self._outstanding.apply(command_id, stop_move_released(reading_ids))
+
+
+def _sought(move: WaitingMove, entries: tuple[SignedEntry, ...]) -> Sought:
+    return Sought(positions=(frozenset({move.position_ticket}),), entries=entries)
 
 
 __all__ = ["Moves", "PositionsReading", "ReleaseStore", "ReleasedMove", "StopMoveReleases", "WaitingMove"]
