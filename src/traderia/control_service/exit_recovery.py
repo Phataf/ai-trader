@@ -263,6 +263,15 @@ class ExitRecovery:
                 _log.info("exit_account_open", account_ref=account_ref)
         return True
 
+    def recognise_again(self, account_ref: str) -> None:
+        """La même question, sans nouvelle lecture des positions : une preuve vient d'arriver (``SpacedOrigins``). Les
+        sorties que ce doute retenait peuvent partir au même passage."""
+        book, read = self._book, self._numbers.get(account_ref)
+        if book is None or read is None:
+            return
+        with self._accounts_locks[account_ref]:
+            self._recognise(book, account_ref, read)
+
     def _recognise(self, book: ExitBook, account_ref: str, read: frozenset[PositionNumbers]) -> None:
         """Une position d'une autre entrée signée n'attend pas l'issue d'une première fermeture qui n'est pas la sienne.
         Rien ne se lit sans un doute."""
