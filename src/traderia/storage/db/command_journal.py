@@ -410,6 +410,8 @@ class PgCommandJournal:
         lui, car ce numéro est à une autre entrée du compte, ou celle-ci en a déjà un autre."""
         if (report.command_id, report.account_ref) != (command_id, self._lease.account_ref):
             raise ValueError("compte rendu d'une autre commande ou d'un autre compte")
+        if after is CommandStatus.SENDING:  # le départ d'une sortie n'écrit aucun compte rendu : il serait perdu
+            raise ValueError("un départ n'a encore aucune issue à rapporter")
         return self._move(command_id, before, after, reason, noted_at=self._clock.now(), report=report)
 
     # --- port ``NumberStore`` ---
@@ -437,6 +439,7 @@ class PgCommandJournal:
         if report.account_ref != self._lease.account_ref:
             raise ValueError("compte rendu d'un autre compte")
         try:
+            self._lease.refuse_if_excluded("attach_number")
             holder = {
                 "terminal": self._lease.terminal_ref,
                 "process": self._lease.process_id,

@@ -81,6 +81,7 @@ def test_a_replaced_program_writes_no_number(db: PgTestDatabase, account: str) -
     successor = journal(db, account)
     with pytest.raises(CommandJournalError):
         the_journal.attach_number(report(command, 101))
+    assert not held.excluded()  # après une attente trop longue, la base rend le même code
     assert numbers(db, command) == []
     assert successor.attach_number(report(command, 101))
 
