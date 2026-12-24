@@ -16,6 +16,7 @@ from sqlalchemy import text
 
 from tests.command_journal_support import SETTINGS
 from tests.factories import NOW, command, intent, management
+from tests.integration.pg_entry_outcomes_support import proven
 from tests.integration.test_pg_records import decisions
 from tests.pg_support import PgTestDatabase
 from traderia.core.contracts import ManagementCommand, OrderCommand
@@ -59,7 +60,7 @@ def journal(db: PgTestDatabase, account: str, *, now: datetime = AT, held: Conne
 
 
 def ordered(db: PgTestDatabase, account: str, **over: Any) -> OrderCommand:
-    """Ordre d'entrée signé, écrit avec son intention et ses décisions."""
+    """Ordre d'entrée signé, avec son intention, ses décisions et sa preuve d'audit : sans elle, il ne part pas."""
     the_intent = intent(account_ref=account)
     ContractStore(db.as_role("tia_strategy")).put(the_intent)
     risk, compliance = decisions(the_intent.intent_id)
@@ -76,6 +77,7 @@ def ordered(db: PgTestDatabase, account: str, **over: Any) -> OrderCommand:
     control = ContractStore(db.as_role("tia_control"))
     for item in (risk, compliance, order):
         control.put(item)
+    proven(db, order)
     return order
 
 

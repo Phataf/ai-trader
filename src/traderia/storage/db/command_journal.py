@@ -98,6 +98,8 @@ class MoveRefusal(StrEnum):
     EXPIRED = "EXPIRED"
     NOT_YET_EXPIRED = "NOT_YET_EXPIRED"
     CLOCK_BEFORE_COMMAND = "CLOCK_BEFORE_COMMAND"
+    OPENING_NOT_AUDITED = "OPENING_NOT_AUDITED"
+    INTENT_WITHOUT_OUTCOME = "INTENT_WITHOUT_OUTCOME"
 
 
 _REFUSALS: Final = {sqlstate: MoveRefusal(name) for name, sqlstate in r.COMMAND_JOURNAL_REFUSALS.items()}
@@ -111,6 +113,8 @@ _NOTHING_WRITTEN: Final = frozenset(
         MoveRefusal.EXPIRED,
         MoveRefusal.NOT_YET_EXPIRED,
         MoveRefusal.CLOCK_BEFORE_COMMAND,
+        MoveRefusal.OPENING_NOT_AUDITED,
+        MoveRefusal.INTENT_WITHOUT_OUTCOME,
     }
 )
 """Refus qui prouvent que le passage voulu n'est pas écrit, même après une première tentative à la réponse perdue.
@@ -118,8 +122,10 @@ _NOTHING_WRITTEN: Final = frozenset(
 puis cherche le passage déjà écrit, puis fait les autres vérifications. Un refus du bail peut donc suivre une première
 tentative qui a tenu : il ne prouve rien. Les refus listés viennent après cette recherche, sauf ``UNKNOWN_COMMAND``, qui
 ne dépend pas de la tentative. ``JOURNAL_UNCERTAIN`` dépend de plus du **verrou des entrées du compte, pris avant toute
-lecture** : le rappel attend la fin de la première tentative, puis la voit. ``TRANSITION_REUSED`` est un défaut : il ne
-prouve rien. Si l'ordre ou ce verrou change, cette liste devient fausse. Un refus nouveau n'y entre pas de lui-même."""
+lecture** : le rappel attend la fin de la première tentative, puis la voit. ``OPENING_NOT_AUDITED`` et
+``INTENT_WITHOUT_OUTCOME`` viennent après ce verrou et cette recherche, comme lui. ``TRANSITION_REUSED`` est un défaut :
+il ne prouve rien. Si l'ordre ou ce verrou change, cette liste devient fausse. Un refus nouveau n'y entre pas de
+lui-même."""
 
 
 class CommandMoveRefusedError(CommandJournalError):

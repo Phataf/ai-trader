@@ -19,11 +19,11 @@ from uuid import uuid4
 
 import pytest
 
-from tests.lab_backtest_support import SIM_SYMBOL
+from tests.lab_backtest_support import SIM_SYMBOL, repository_root
 from tests.unit.test_lab_exposures import equivalence, ref
 from tests.unit.test_lab_validation_v2_sealed_session import EXTERNAL_FEED, MeanLike, SealedLab, TrendLike
 from traderia.core.contracts import DataOrigin
-from traderia.lab.backtest import BacktestError
+from traderia.lab.backtest import BacktestError, runner
 from traderia.lab.registry import (
     DataExposure,
     EquivalenceIndex,
@@ -147,8 +147,11 @@ def test_a_refused_session_reads_nothing_and_closes_its_runs(lab: SealedLab) -> 
 def test_a_confirmation_cannot_join_a_used_batch_alone(lab: SealedLab) -> None:
     session_ = lab.session([lab.finalist(TrendLike.name)])
     request = lab.confirmation_request(lab.confirmation(MeanLike.name), session_id=session_.batch_id)
+    prepared = runner._prepare_sealed(
+        request, recorder=lab.recorder, catalog=lab.catalog, clock=lab.clock, repository=repository_root()
+    )
     with pytest.raises(ExposureRefusedError, match="séance"):
-        lab.run(request)
+        lab.recorder.record_exposure(prepared.exposure)
     assert len(lab.recorder.exposures) == 1
 
 
