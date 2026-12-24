@@ -293,7 +293,8 @@ def test_risk_never_lists_a_real_or_not_demonstrated_mandate() -> None:
 
 def test_risk_reads_the_kill_switch_state_without_any_command() -> None:
     kill = r.KillSwitchRow("PAUSE_ENTRIES", NOW - timedelta(hours=1), NOW - timedelta(hours=1))
-    response = assembler(FakeRepository(kill=kill)).risk()
+    control = r.ServiceRow("tia_control", "running", NOW, 1)
+    response = assembler(FakeRepository(kill=kill, service_rows=[control])).risk()
     assert response.kill_switch.level == "PAUSE_ENTRIES"
     assert response.kill_switch.availability is Availability.AVAILABLE
 

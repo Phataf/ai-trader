@@ -12,10 +12,11 @@ bloquante, sur le modèle de ``import_mt5_csv`` :
    exclue ; écart du serveur mesuré par D12 présent ; heure et fenêtre de cotation contrôlées par leur type seulement ;
    unités ``M15`` et ``M1`` seulement, ``M15`` exigée ; aucun fichier en trop ni en moins ;
 3. **intégrité** : empreinte SHA-256 de chaque fichier égale à celle du manifeste ;
-4. **base horaire (règle H1, ``h1.py``)** : écart de la base déclarée, à la date de la mesure D12, égal à l'écart
-   mesuré ; mesure hors des fenêtres d'exclusion ; pour un jeu ``XM_DEMO``, base « New York + 7 h » seulement et
-   preuve 1 acquise sur les heures M15 du serveur, sinon refus nommé. Un jeu ``SIMULATED`` n'est pas soumis à la
-   preuve 1 et ses notes le disent ;
+4. **base horaire (règle H1 2.0.0, ``h1.py`` et ``h1_activity.py``)** : écart de la base déclarée, à la date de la
+   mesure D12, égal à l'écart mesuré ; mesure hors des fenêtres d'exclusion ; pour un jeu ``XM_DEMO``, base déclarée
+   parmi « New York + 7 h » et « Europe de l'Est », preuve 1 acquise sur les heures M15 du serveur et contrôle
+   d'activité concluant pour la même base, sinon refus nommé. La commande déclare la base, rien ne la choisit. Un jeu
+   ``SIMULATED`` n'est pas soumis à la preuve 1 et ses notes le disent ;
 4 bis. **contrôles d'import** (C1 à C7, ``histo_xm_checks.py``), jeu ``XM_DEMO`` : appel en séance, dernière barre
    fermée et récente, ouverture des semaines, heure de cotation. Avant toute écriture ; aucun paramètre ne les
    contourne. Un jeu ``SIMULATED`` n'y est pas soumis et ses notes le disent ;
@@ -63,14 +64,15 @@ from ..catalog import DatasetCatalog, IntegrityError, LabDataError, describe_fil
 from ..mt5_csv import TimeBasis, read_mt5_bars_csv
 from ..quality import CHECKER_VERSION, DEFAULT_THRESHOLDS, QualityThresholds, check_bars
 from ..xm_snapshot import LABEL_PREFIX, SOURCE_PREFIX, XM_MENTION
-from .h1 import expected_offset_seconds, measurement_excluded, prove, read_server_times
+from .h1 import DECLARABLE, decide, expected_offset_seconds, measurement_excluded, read_server_times
+from .h1_activity import activity, read_ticks
 from .histo_xm_checks import BarsFile, check_import
 from .importer import check_rights
 
 MANIFEST_NAME: Final = "manifest.json"
 MANIFEST_VERSION: Final = "2"
 ADAPTER_NAME: Final = "histo-xm-csv"
-ADAPTER_VERSION: Final = "1.3.0"  # import checks C1 to C7 before anything is written
+ADAPTER_VERSION: Final = "1.4.0"  # H1 2.0.0: two declarable server bases and the tick activity control
 TIMEFRAMES_ALLOWED: Final = ("M15", "M1")
 MANIFEST_KEYS: Final = frozenset(
     {
@@ -291,11 +293,12 @@ def _measured_at(text: object) -> datetime:
 
 
 def _check_time_basis(origin: DataOrigin, manifest: Mapping[str, Any], time_basis: TimeBasis, m15_path: Path) -> str:
-    """Règle H1 (fiche HISTO-XM v2.1, § 5) : rend la phrase des notes, ou refuse l'import."""
+    """Règle H1 2.0.0 (fiche HISTO-XM v2.1, § 5) : rend les phrases des notes, ou refuse l'import."""
     measured_text = str(manifest["server_offset_measured_at"])
     measured, offset = _measured_at(measured_text), int(manifest["server_utc_offset_seconds"])
-    if origin is DataOrigin.XM_DEMO and (time_basis.kind != "SERVER_NY_OFFSET" or time_basis.offset_hours != 7):
-        raise LabDataError("jeu XM_DEMO : seule la base New York + 7 h se prouve par la règle H1")
+    declared = DECLARABLE.get(time_basis)
+    if origin is DataOrigin.XM_DEMO and declared is None:
+        raise LabDataError("jeu XM_DEMO : la règle H1 ne prouve que les bases New York + 7 h et Europe de l'Est")
     if measurement_excluded(measured):
         raise LabDataError(
             f"mesure D12 du {measured_text} dans une fenêtre d'exclusion autour d'un changement d'heure (K1)"
@@ -306,12 +309,19 @@ def _check_time_basis(origin: DataOrigin, manifest: Mapping[str, Any], time_basi
             f"convention horaire déclarée contredite par D12 : {expected} s attendus le {measured_text}, "
             f"{offset} s mesurés"
         )
-    if origin is DataOrigin.SIMULATED:
+    if origin is DataOrigin.SIMULATED or declared is None:
         return SIMULATED_BASIS_NOTE
-    result = prove(read_server_times(m15_path))
-    if not result.proved:
-        raise LabDataError(result.refusal())
-    return result.sentence(offset_seconds=offset, measured_at=measured_text)
+    verdict = decide(read_server_times(m15_path), declared)
+    if verdict.refusal_reason is not None:
+        raise LabDataError(verdict.refusal_reason)
+    observed = activity(read_ticks(m15_path))
+    lines = " ; ".join(observed.lines())
+    if observed.matched != declared:
+        raise LabDataError(
+            f"base horaire non prouvée (H1) : contrôle d'activité non concluant pour la base déclarée ; {lines}"
+        )
+    sentence = verdict.declared_result.sentence(offset_seconds=offset, measured_at=measured_text)
+    return f"{sentence} {lines}."
 
 
 def _raw_times(path: Path) -> list[str]:
@@ -381,10 +391,7 @@ def _write_server_times(target: Path, kept: list[Bar], raw: Mapping[datetime, st
     pq.write_table(pa.Table.from_pylist(rows, schema=SERVER_TIMES_SCHEMA), temporary, compression="zstd")
     os.replace(temporary, target)
     described = describe_file(target, target.parent.parent)
-    return described, (
-        f"Heures brutes du serveur gardées à côté de l'heure UTC, dans le fichier compagnon {described.path}, couvert "
-        "par l'empreinte du contenu."
-    )
+    return described, f"Heures brutes du serveur dans le fichier compagnon {described.path}, couvert par l'empreinte."
 
 
 def _notes_limit() -> int:
@@ -453,10 +460,10 @@ def import_histo_xm(
     symbol = str(manifest["symbol"])
     source_ref = f"{manifest['module']} {manifest['module_version']}, manifeste sha256 {manifest_sha256}"
     notes = (
-        f"{NOTES[origin]} Écart du serveur mesuré par D12 : {manifest['server_utc_offset_seconds']} s, le "
+        f"{NOTES[origin]} D12 : écart du serveur {manifest['server_utc_offset_seconds']} s, le "
         f"{manifest['server_offset_measured_at']} (mesure ponctuelle). Symbole déclaré par compte : {SYMBOLS_PATH}, "
         f"sha256 {declared.sha256}. Barre en formation exclue par le collecteur. "
-        "Aucune barre retirée : les barres de fermeture sont signalées par le contrôle qualité. "
+        "Aucune barre retirée ; fermetures signalées au contrôle qualité. "
         f"{basis_note} {checks_note}"
     )
     if origin is DataOrigin.SIMULATED and any(XM_MENTION.search(text) for text in (title, notes, source_ref)):
