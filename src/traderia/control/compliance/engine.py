@@ -16,8 +16,9 @@ from typing import Final
 from uuid import UUID
 
 from traderia.control.compliance import rules
+from traderia.control.compliance.instruments import EXACT_NAMES, Instruments
 from traderia.control.compliance.ports import BudgetAvailability, BudgetAvailabilityPort
-from traderia.control.compliance.rules import ComplianceSettings, IntentFootprint
+from traderia.control.compliance.rules import ComplianceSettings, IntentFootprint, RestingOpening
 from traderia.core.contracts import (
     CheckResult,
     ComplianceDecision,
@@ -50,8 +51,11 @@ class ComplianceContext:
     tick: Tick | None
     recent_intents: tuple[IntentFootprint, ...] | None
     positions: tuple[PositionState, ...] | None  # positions du compte de l'intention
+    resting_orders: tuple[RestingOpening, ...] | None  # ordres en attente du même compte, lus avant ses positions
+    unsettled_entries: tuple[UUID, ...] | None  # entrées signées du même compte sans issue réconciliée
     other_accounts: Mapping[str, tuple[PositionState, ...]] | None
     settings: ComplianceSettings = DEFAULT_SETTINGS
+    instruments: Instruments = EXACT_NAMES  # le jugement des entrées donne toujours la déclaration des comptes
 
 
 def _unavailable(rule_id: str, what: str) -> CheckResult:
@@ -119,21 +123,56 @@ class ComplianceEngine:
             ),
             _run(rules.RULE_INTENT_WINDOW, lambda: rules.check_intent_window(intent=intent, now=ctx.now)),
             _run(
+                rules.RULE_INSTRUMENT,
+                lambda: rules.check_instrument(
+                    intent=intent,
+                    positions=ctx.positions,
+                    resting_orders=ctx.resting_orders,
+                    instruments=ctx.instruments,
+                ),
+            ),
+            _run(
                 rules.RULE_DUPLICATE,
-                lambda: rules.check_duplicate(intent=intent, recent=ctx.recent_intents, now=ctx.now, policy=ctx.policy),
+                lambda: rules.check_duplicate(
+                    intent=intent,
+                    recent=ctx.recent_intents,
+                    now=ctx.now,
+                    policy=ctx.policy,
+                    instruments=ctx.instruments,
+                ),
             ),
             _run(
                 rules.RULE_AVERAGING_DOWN,
-                lambda: rules.check_averaging_down(intent=intent, positions=ctx.positions),
+                lambda: rules.check_averaging_down(intent=intent, positions=ctx.positions, instruments=ctx.instruments),
             ),
             _run(
                 rules.RULE_SAME_ACCOUNT_HEDGING,
-                lambda: rules.check_same_account_hedging(intent=intent, positions=ctx.positions, settings=ctx.settings),
+                lambda: rules.check_same_account_hedging(
+                    intent=intent,
+                    positions=ctx.positions,
+                    resting_orders=ctx.resting_orders,
+                    unsettled_entries=ctx.unsettled_entries,
+                    settings=ctx.settings,
+                    instruments=ctx.instruments,
+                ),
             ),
             _run(
                 rules.RULE_INTER_ACCOUNT,
                 lambda: rules.check_inter_account_opposite(
-                    intent=intent, other_accounts=ctx.other_accounts, mode=intent.mode, policy=ctx.policy
+                    intent=intent,
+                    other_accounts=ctx.other_accounts,
+                    mode=intent.mode,
+                    policy=ctx.policy,
+                    instruments=ctx.instruments,
+                ),
+            ),
+            _run(
+                rules.RULE_INTER_AVERAGING,
+                lambda: rules.check_inter_account_averaging_down(
+                    intent=intent,
+                    other_accounts=ctx.other_accounts,
+                    mode=intent.mode,
+                    instruments=ctx.instruments,
                 ),
             ),
         ]

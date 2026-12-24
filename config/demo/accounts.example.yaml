@@ -10,7 +10,7 @@ accounts:
     portable: true                    # instance portable dédiée ; false : installation générique de MetaQuotes
     account_type: ULTRA_LOW_STANDARD   # informatif
     expected_currency: USD
-    expected_leverage: 1000           # valeur rapportée par account_info, à relever dans le terminal
+    expected_leverage: 100            # déclaré 1:100 par le propriétaire ; relever la valeur du terminal, elle est comparée
     secret_ref: xm-demo-a.password
   - account_ref: xm-demo-b            # approche B, hybride (lot 3)
     mode: DEMO
@@ -19,9 +19,9 @@ accounts:
     server: ""
     terminal_path: 'C:\TraderIA\terminals\xm-demo-b\terminal64.exe'
     portable: true                    # instance portable dédiée ; false : installation générique de MetaQuotes
-    account_type: STANDARD
+    account_type: ULTRA_LOW_STANDARD   # informatif
     expected_currency: USD
-    expected_leverage: 1000
+    expected_leverage: 100
     secret_ref: xm-demo-b.password
   - account_ref: xm-demo-c            # approche C, agent décisionnaire (lot 3)
     mode: DEMO
@@ -30,10 +30,21 @@ accounts:
     server: ""
     terminal_path: 'C:\TraderIA\terminals\xm-demo-c\terminal64.exe'
     portable: true                    # instance portable dédiée ; false : installation générique de MetaQuotes
-    account_type: STANDARD
+    account_type: ULTRA_LOW_STANDARD   # informatif
     expected_currency: USD
-    expected_leverage: 1000
+    expected_leverage: 100
     secret_ref: xm-demo-c.password
+  - account_ref: xm-demo-r            # recette technique seulement, jamais une comparaison ni une performance
+    mode: DEMO
+    approach: ACCEPTANCE_TEST
+    login: 0
+    server: ""
+    terminal_path: 'C:\TraderIA\terminals\xm-demo-r\terminal64.exe'
+    portable: true                    # instance portable dédiée ; false : installation générique de MetaQuotes
+    account_type: ULTRA_LOW_STANDARD   # informatif ; fictif, à relever
+    expected_currency: USD            # à relever dans le terminal
+    expected_leverage: 100            # fictif, à relever dans le terminal
+    secret_ref: xm-demo-r.password
   - account_ref: xm-demo-lab          # recherche libre (ADR 0031) : compte isolé, jamais dans une comparaison contrôlée
     mode: DEMO
     approach: HYBRID                  # approche déclarée par chaque campagne de recherche

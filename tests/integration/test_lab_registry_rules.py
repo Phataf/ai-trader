@@ -63,14 +63,28 @@ from traderia.lab.registry import (
     unsigned_sha256,
 )
 from traderia.lab.registry.reproducibility import replay_check
+from traderia.lab.registry.server_day import DEFAULT_ID, registered_server_day, required_engine_version
 from traderia.lab.registry.store import insert_row
 
 pytestmark = pytest.mark.integration
 
-T0 = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
+# Horloge des tests : deux minutes avant l'import. La base refuse un état enregistré avant sa publication :
+# un test qui publie à T0 + 30 s ne doit pas dépendre du temps écoulé depuis l'import. Une expérience est enregistrée à
+# l'heure courante (migration 0010 : registered_at à 5 minutes au plus de recorded_at, posé par la base) ; exécutions et
+# résultats suivent T0.
+T0 = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=2)
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 SHA = "e" * 64
 SEGMENT = (datetime(2025, 6, 1, tzinfo=UTC), datetime(2025, 9, 1, tzinfo=UTC))
+
+
+def engine_metrics(spec: ExperimentSpec, status: str) -> dict[str, Any]:
+    """Version du moteur qu'un vrai backtest écrirait (``record_result`` la vérifie) : seulement pour un backtest de
+    stratégie exécuté, jamais pour un essai abandonné ni une invalidation. Un test peut la remplacer par ``metrics``."""
+    if spec.kind != "STRATEGY_BACKTEST" or status in ("ABANDONED", "INVALIDATED"):
+        return {}
+    default_day = registered_server_day(spec.cost_assumptions) == DEFAULT_ID
+    return {"engine_version": required_engine_version(spec.registered_at, default_day=default_day)}
 
 
 @pytest.fixture
@@ -140,8 +154,14 @@ class Lab:
         registry.declare_equivalence(equivalence("ext-public-feed", "EURUSD", "fx:EUR/USD"))
 
     def experiment(self, claim: str = "MARKET", **over: Any) -> ExperimentSpec:
-        # une famille par expérience par défaut : une famille est fermée après une confirmation (jalon 2.4)
-        data = {"datasets": (ref_of(self.data),), "claim": claim, "family": f"fam-{uuid4().hex[:12]}", **over}
+        data = {
+            "datasets": (ref_of(self.data),),
+            "claim": claim,
+            "family": f"fam-{uuid4().hex[:12]}",  # une famille par expérience : fermée après une confirmation (2.4)
+            "registered_at": datetime.now(UTC),  # horodatage proche de celui de la base (0010)
+            "futility_rule": "none",  # grammaire version 1 en vigueur depuis le 2026-12-08
+            **over,
+        }
         spec = ExperimentSpec.model_validate(spec_data(**data))
         return self.registry.register_experiment(spec)
 
@@ -183,7 +203,8 @@ class Lab:
             completed_at=T0 + timedelta(hours=2),
             reproducibility={**REPRO, "spec_sha256": spec.spec_sha256},
         )
-        item = ExperimentResult.model_validate({**data, **over})
+        metrics = {**engine_metrics(spec, over.get("status", data["status"])), **over.pop("metrics", data["metrics"])}
+        item = ExperimentResult.model_validate({**data, **over, "metrics": metrics})
         self.registry.record_result(item, run.run_id if run else None)
         return item
 
@@ -325,10 +346,12 @@ def test_a_late_equivalence_hardens_the_control_and_undeclared_pairs_are_refused
 def test_a_family_opened_together_shares_its_segment_and_no_one_else_does(world: Lab) -> None:
     batch = uuid4()
     members = [world.experiment(family="orb-2026-batch") for _ in range(2)]  # tous enregistrés avant la confirmation
-    world.confirm(members[0], batch_id=batch)
-    world.confirm(members[1], batch_id=batch)
-    with pytest.raises(ExposureRefusedError):
-        world.confirm(batch_id=uuid4())
+    world.registry.record_session_exposures([world.exposure(spec, world.run(spec), batch_id=batch) for spec in members])
+    with pytest.raises(ExposureRefusedError, match="SAME_DATA"):
+        world.confirm()
+    other = world.experiment()
+    with pytest.raises(ExposureRefusedError, match="SAME_DATA"):
+        world.registry.record_session_exposures([world.exposure(other, world.run(other), batch_id=uuid4())])
 
 
 def test_a_derived_dataset_carries_its_ancestors_and_cannot_hide_them(world: Lab, db: Any) -> None:
@@ -933,7 +956,9 @@ def concluded(world: Lab, decision: str, **metrics: Any) -> ExperimentSpec:
     spec = world.experiment()
     run = world.run(spec)
     world.registry.record_exposure(world.exposure(spec, run, role="EXPLORATION"))
-    world.result(spec, run, decision=decision, metrics={"mean-r": 0.1, **(metrics or JUSTIFIED)})
+    # jour du serveur et qualité des données écrits explicitement
+    measured = {"mean-r": 0.1, "server_day_measured": True, "data_quality_resolved": True}
+    world.result(spec, run, decision=decision, metrics={**measured, **(metrics or JUSTIFIED)})
     return spec
 
 
@@ -942,7 +967,7 @@ def test_confirmed_market_knowledge_and_validated_regimes_need_a_supported_verif
     supported = concluded(world, "SUPPORTED")
     # NOT_APPLICABLE sur des coûts déclarés : rien n'a été jugé, ce n'est jamais une preuve (jalon 2.4)
     unjudged = concluded(world, "SUPPORTED", execution_prudence="NOT_APPLICABLE", execution_costs="DECLARED")
-    at = T0 + timedelta(hours=3)
+    at = T0  # updated_at <= recorded_at (0002) : jamais dans le futur de la base
 
     def entry(*cited: ExperimentSpec) -> Any:
         ids = tuple(spec.experiment_id for spec in cited)

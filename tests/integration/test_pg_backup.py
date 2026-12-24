@@ -17,6 +17,7 @@ from tests.factories import intent
 from tests.integration.test_pg_records import chain
 from tests.pg_support import PgTestDatabase
 from traderia.storage.checkpoints import CheckpointError, DirectoryCheckpointSink, sign_checkpoint
+from traderia.storage.db import roles as r
 from traderia.storage.db.backup import (
     Backup,
     BackupError,
@@ -83,8 +84,9 @@ def fingerprint(engine: Engine) -> dict[str, str]:
             )
         ).scalars()
         for table in list(tables):
+            # La vue expurgée du registre (droits de tia_ui) expose les colonnes de la chaîne : comparée sur ``hash``.
             column = "payload_sha256" if table not in {"document_registry", "loss_budget_journal", "audit_events",
-                                                       "checkpoint_log"} else "hash"  # fmt: skip
+                                                       "checkpoint_log", r.UI_REGISTRY_VIEW} else "hash"  # fmt: skip
             out[table] = connection.execute(
                 text(f"SELECT md5(coalesce(string_agg({column}, ',' ORDER BY {column}), '')) FROM tia.{table}")  # noqa: S608 - catalogue
             ).scalar_one()
@@ -106,7 +108,7 @@ def test_a_restored_backup_reproduces_every_contract_and_chain(
     populate(db)
     made = take(db, tmp_path / "backups")
     assert made.sha256 == sha256_file(made.dump) == read_manifest(made.manifest)["sha256"]
-    assert read_manifest(made.manifest)["schema_revision"] == "0009"
+    assert read_manifest(made.manifest)["schema_revision"] == "0020"
     name, keep = restored
     do_restore(db, made, name)
     engine = engine_for(db, name, keep)
@@ -114,6 +116,7 @@ def test_a_restored_backup_reproduces_every_contract_and_chain(
     assert report.ok, report.problems
     assert report.contracts_checked > 0 and report.streams_checked > 0 and report.ledgers_checked > 0
     assert fingerprint(engine) == fingerprint(db.engine)
+    assert {"document_registry", "loss_budget_journal", "audit_events", "checkpoint_log"} <= fingerprint(engine).keys()
 
 
 def test_backups_are_never_overwritten_and_history_is_kept(db: PgTestDatabase, tmp_path: Path) -> None:
@@ -150,13 +153,11 @@ def test_an_interrupted_restore_leaves_no_partial_data(
     body = read_manifest(made.manifest)
     body["sha256"] = sha256_file(made.dump)  # même si l'empreinte avait été recalculée sur la copie coupée
     made.manifest.write_text(json.dumps(body), encoding="utf-8")
-    name, keep = restored
+    name, _ = restored
     with pytest.raises(BackupError, match="pg_restore"):
         do_restore(db, made, name)
-    with engine_for(db, name, keep).connect() as connection:  # une seule transaction : rien de partiel
-        assert connection.execute(text("SELECT count(*) FROM pg_namespace WHERE nspname = 'tia'")).scalar_one() == 0
-    with pytest.raises(BackupError, match="existe déjà"):
-        do_restore(db, made, name)  # jamais par-dessus une base existante
+    with db.engine.connect() as connection:  # copie illisible, refusée avant toute création : pas même une base vide
+        assert connection.execute(text("SELECT 1 FROM pg_database WHERE datname = :d"), {"d": name}).first() is None
 
 
 def test_restoring_an_older_backup_that_resets_the_loss_budget_is_detected(

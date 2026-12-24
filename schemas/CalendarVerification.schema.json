@@ -1,0 +1,80 @@
+{
+  "additionalProperties": false,
+  "description": "Vérification quotidienne du calendrier officiel intérimaire, signée par une clé ``owner-*`` (ADR 0046, § 2\net 3). Elle engage, pour un jour, une version exacte de la liste et de la table d'importance (versions et\nempreintes SHA-256 des fichiers) et les risques résiduels que la liste déclare.\n\n``verified_at`` est déclarée par le propriétaire : elle n'ouvre qu'une fenêtre d'au plus 24 heures, jamais\ndavantage ; l'horloge du service reste seule juge de « maintenant », et une date dans l'avenir est refusée.",
+  "properties": {
+    "importance_table_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Importance Table Sha256",
+      "type": "string"
+    },
+    "importance_table_version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Importance Table Version",
+      "type": "string"
+    },
+    "list_id": {
+      "format": "uuid",
+      "title": "List Id",
+      "type": "string"
+    },
+    "list_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "List Sha256",
+      "type": "string"
+    },
+    "list_version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "List Version",
+      "type": "string"
+    },
+    "producers_checked": {
+      "items": {
+        "enum": [
+          "BLS",
+          "FED",
+          "ECB",
+          "EUROSTAT",
+          "BEA",
+          "CENSUS",
+          "DOL",
+          "DESTATIS",
+          "ISM",
+          "SPGLOBAL",
+          "IFO",
+          "ZEW"
+        ],
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Producers Checked",
+      "type": "array"
+    },
+    "statement": {
+      "title": "Statement",
+      "type": "string"
+    },
+    "verification_id": {
+      "format": "uuid",
+      "title": "Verification Id",
+      "type": "string"
+    },
+    "verified_at": {
+      "format": "date-time",
+      "title": "Verified At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "verification_id",
+    "verified_at",
+    "list_id",
+    "list_version",
+    "list_sha256",
+    "importance_table_version",
+    "importance_table_sha256",
+    "producers_checked",
+    "statement"
+  ],
+  "title": "CalendarVerification",
+  "type": "object"
+}

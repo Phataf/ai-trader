@@ -1,0 +1,840 @@
+{
+  "$defs": {
+    "Availability": {
+      "description": "État d'une donnée, distinct de l'état de l'objet qu'elle décrit.",
+      "enum": [
+        "AVAILABLE",
+        "STALE",
+        "UNKNOWN",
+        "UNAVAILABLE",
+        "NOT_DEPLOYED"
+      ],
+      "title": "Availability",
+      "type": "string"
+    },
+    "CommandStepView": {
+      "additionalProperties": false,
+      "description": "Commande émise : ses heures seulement ; ni signature, ni clé, ni identité, ni commentaire. ``signed`` vaut\n``None`` quand rien ne l'a lu (la vue des commandes ne lit pas la charge) : jamais supposé.",
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "provenance": {
+          "$ref": "#/$defs/ProvenanceView"
+        },
+        "signed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Signed"
+        }
+      },
+      "required": [
+        "created_at",
+        "expires_at",
+        "signed",
+        "provenance"
+      ],
+      "title": "CommandStepView",
+      "type": "object"
+    },
+    "ComplianceStepView": {
+      "additionalProperties": false,
+      "properties": {
+        "decided_at": {
+          "format": "date-time",
+          "title": "Decided At",
+          "type": "string"
+        },
+        "failed_rules": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/FailedRuleView"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Failed Rules"
+        },
+        "not_before": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Not Before"
+        },
+        "provenance": {
+          "$ref": "#/$defs/ProvenanceView"
+        },
+        "status": {
+          "enum": [
+            "ALLOWED",
+            "DELAYED",
+            "REJECTED"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "decided_at",
+        "status",
+        "not_before",
+        "failed_rules",
+        "provenance"
+      ],
+      "title": "ComplianceStepView",
+      "type": "object"
+    },
+    "EnvironmentKind": {
+      "description": "Type d'environnement d'une base (ADR 0034 §3), inscrit par la migration ``0003`` et jamais modifiable.",
+      "enum": [
+        "OPERATIONAL",
+        "SIMULATION"
+      ],
+      "title": "EnvironmentKind",
+      "type": "string"
+    },
+    "ExecutionStatus": {
+      "enum": [
+        "PENDING",
+        "SENDING",
+        "SENT",
+        "FILLED",
+        "PARTIALLY_FILLED",
+        "REJECTED",
+        "CANCELLED",
+        "EXPIRED",
+        "UNKNOWN",
+        "FAILED"
+      ],
+      "title": "ExecutionStatus",
+      "type": "string"
+    },
+    "ExecutionStepView": {
+      "additionalProperties": false,
+      "description": "Exécution : l'issue écrite au journal des commandes. Du courtier, seulement si un ticket existe (booléen), jamais\nsa valeur. ``status`` à ``None`` : état inconnu, et son heure avec lui. ``UNREAD`` : rien n'a lu la présence d'un\nticket.",
+      "properties": {
+        "broker_retcode": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Broker Retcode"
+        },
+        "broker_ticket_present": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "const": "UNREAD",
+              "type": "string"
+            }
+          ],
+          "title": "Broker Ticket Present"
+        },
+        "fill_price": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Fill Price"
+        },
+        "filled_volume_lots": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Filled Volume Lots"
+        },
+        "provenance": {
+          "$ref": "#/$defs/ProvenanceView"
+        },
+        "reported_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reported At"
+        },
+        "slippage_points": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Slippage Points"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExecutionStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "reported_at",
+        "status",
+        "broker_retcode",
+        "fill_price",
+        "filled_volume_lots",
+        "slippage_points",
+        "broker_ticket_present",
+        "provenance"
+      ],
+      "title": "ExecutionStepView",
+      "type": "object"
+    },
+    "FailedRuleView": {
+      "additionalProperties": false,
+      "description": "Le motif d'un refus : la règle citée. Le texte libre ``detail`` du contrat n'est jamais servi.",
+      "properties": {
+        "rule_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Rule Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rule_id"
+      ],
+      "title": "FailedRuleView",
+      "type": "object"
+    },
+    "IntentStepView": {
+      "additionalProperties": false,
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "intent_id": {
+          "format": "uuid",
+          "title": "Intent Id",
+          "type": "string"
+        },
+        "order_type": {
+          "enum": [
+            "MARKET",
+            "LIMIT",
+            "STOP"
+          ],
+          "title": "Order Type",
+          "type": "string"
+        },
+        "provenance": {
+          "$ref": "#/$defs/ProvenanceView"
+        },
+        "side": {
+          "enum": [
+            "BUY",
+            "SELL"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "strategy_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Strategy Id",
+          "type": "string"
+        },
+        "symbol": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._#-]{0,31}$",
+          "title": "Symbol",
+          "type": "string"
+        }
+      },
+      "required": [
+        "intent_id",
+        "created_at",
+        "symbol",
+        "side",
+        "order_type",
+        "strategy_id",
+        "provenance"
+      ],
+      "title": "IntentStepView",
+      "type": "object"
+    },
+    "LostSessionView": {
+      "additionalProperties": false,
+      "description": "Session simulée dont des positions sont perdues ou non confirmées. ``positions_at_least`` : minimum établi ; nul,\naucun nombre n'est établi, ce qui n'est pas zéro.",
+      "properties": {
+        "last_reading_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Reading At"
+        },
+        "positions_at_least": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Positions At Least"
+        },
+        "reading_mismatch": {
+          "default": false,
+          "title": "Reading Mismatch",
+          "type": "boolean"
+        },
+        "session_ref": {
+          "pattern": "^sim-s(0[1-9]|[1-9][0-9])$",
+          "title": "Session Ref",
+          "type": "string"
+        },
+        "standing": {
+          "enum": [
+            "LOST",
+            "UNCONFIRMED"
+          ],
+          "title": "Standing",
+          "type": "string"
+        },
+        "unrecorded_fills": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Unrecorded Fills",
+          "type": "integer"
+        },
+        "unsettled_openings": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Unsettled Openings",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "session_ref",
+        "standing",
+        "positions_at_least",
+        "last_reading_at",
+        "unsettled_openings",
+        "unrecorded_fills",
+        "reading_mismatch"
+      ],
+      "title": "LostSessionView",
+      "type": "object"
+    },
+    "ProvenanceBasis": {
+      "enum": [
+        "OWN",
+        "INTENT",
+        "UNKNOWN"
+      ],
+      "title": "ProvenanceBasis",
+      "type": "string"
+    },
+    "ProvenanceView": {
+      "additionalProperties": false,
+      "description": "Provenance d'un bloc : une origine inconnue va avec une base inconnue, et seulement alors.",
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/ProvenanceBasis"
+        },
+        "origin": {
+          "$ref": "#/$defs/ViewOrigin"
+        }
+      },
+      "required": [
+        "origin",
+        "basis"
+      ],
+      "title": "ProvenanceView",
+      "type": "object"
+    },
+    "ResponseMeta": {
+      "additionalProperties": false,
+      "properties": {
+        "api_version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Api Version",
+          "type": "string"
+        },
+        "database": {
+          "$ref": "#/$defs/Availability"
+        },
+        "environment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnvironmentKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "read_only": {
+          "const": true,
+          "default": true,
+          "title": "Read Only",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "api_version",
+        "generated_at",
+        "database",
+        "environment",
+        "read_only"
+      ],
+      "title": "ResponseMeta",
+      "type": "object"
+    },
+    "RiskStepView": {
+      "additionalProperties": false,
+      "description": "Décision du Risk Engine. Montants nuls tant que leur lecture n'est pas décidée (« non lus »).",
+      "properties": {
+        "decided_at": {
+          "format": "date-time",
+          "title": "Decided At",
+          "type": "string"
+        },
+        "failed_rules": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/FailedRuleView"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Failed Rules"
+        },
+        "ledger_equity_before": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ledger Equity Before"
+        },
+        "margin_required": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Margin Required"
+        },
+        "provenance": {
+          "$ref": "#/$defs/ProvenanceView"
+        },
+        "risk_amount": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Risk Amount"
+        },
+        "status": {
+          "enum": [
+            "APPROVED",
+            "REDUCED",
+            "REJECTED"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "volume_lots": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Volume Lots"
+        }
+      },
+      "required": [
+        "decided_at",
+        "status",
+        "volume_lots",
+        "failed_rules",
+        "risk_amount",
+        "margin_required",
+        "ledger_equity_before",
+        "provenance"
+      ],
+      "title": "RiskStepView",
+      "type": "object"
+    },
+    "SimulatedPositionView": {
+      "additionalProperties": false,
+      "description": "``None`` : non lu. Une position dont une transaction est illisible reste montrée, état et résultat inconnus.",
+      "properties": {
+        "closed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Closed At"
+        },
+        "entry_price": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Entry Price"
+        },
+        "exit_price": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Exit Price"
+        },
+        "net_profit": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Net Profit"
+        },
+        "opened_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Opened At"
+        },
+        "provenance": {
+          "$ref": "#/$defs/ProvenanceView"
+        },
+        "r_multiple": {
+          "anyOf": [
+            {
+              "maxLength": 12,
+              "pattern": "^-?\\d{1,6}\\.\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "R Multiple"
+        },
+        "side": {
+          "anyOf": [
+            {
+              "enum": [
+                "BUY",
+                "SELL"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Side"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "enum": [
+                "OPEN",
+                "CLOSED",
+                "LOST",
+                "UNCONFIRMED"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Status"
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._#-]{0,31}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Symbol"
+        },
+        "trade_id": {
+          "format": "uuid",
+          "title": "Trade Id",
+          "type": "string"
+        },
+        "volume_lots": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Volume Lots"
+        }
+      },
+      "required": [
+        "trade_id",
+        "symbol",
+        "side",
+        "status",
+        "opened_at",
+        "closed_at",
+        "volume_lots",
+        "entry_price",
+        "exit_price",
+        "r_multiple",
+        "net_profit",
+        "provenance"
+      ],
+      "title": "SimulatedPositionView",
+      "type": "object"
+    },
+    "SimulationChainView": {
+      "additionalProperties": false,
+      "description": "Une chaîne par intention ; une étape absente (chaîne arrêtée plus tôt) est nulle.",
+      "properties": {
+        "command": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CommandStepView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "compliance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ComplianceStepView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "execution": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExecutionStepView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "intent": {
+          "$ref": "#/$defs/IntentStepView"
+        },
+        "risk": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RiskStepView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "intent",
+        "risk",
+        "compliance",
+        "command",
+        "execution"
+      ],
+      "title": "SimulationChainView",
+      "type": "object"
+    },
+    "ViewOrigin": {
+      "description": "Provenance affichée d'une valeur. ``XM_REAL`` n'en fait pas partie : le réel reste verrouillé (règle 7).",
+      "enum": [
+        "SIMULATED",
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "UNKNOWN"
+      ],
+      "title": "ViewOrigin",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Chaîne d'exécution simulée, lue dans les vues de la simulation par ``serve-sim`` ; ailleurs ``NOT_DEPLOYED``,\nlistes vides, aucune lecture. ``lost_sessions`` : ``None`` quand rien ne permet de le dire (section non lue ou\njournal des sessions non vérifié).",
+  "properties": {
+    "availability": {
+      "$ref": "#/$defs/Availability"
+    },
+    "chains": {
+      "items": {
+        "$ref": "#/$defs/SimulationChainView"
+      },
+      "title": "Chains",
+      "type": "array"
+    },
+    "lost_sessions": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/LostSessionView"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Lost Sessions"
+    },
+    "meta": {
+      "$ref": "#/$defs/ResponseMeta"
+    },
+    "positions": {
+      "items": {
+        "$ref": "#/$defs/SimulatedPositionView"
+      },
+      "title": "Positions",
+      "type": "array"
+    }
+  },
+  "required": [
+    "meta",
+    "availability",
+    "chains",
+    "positions",
+    "lost_sessions"
+  ],
+  "title": "SimulationChainResponse",
+  "type": "object"
+}

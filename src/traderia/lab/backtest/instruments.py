@@ -4,8 +4,11 @@ Ce n'est jamais une ``SymbolSpec`` et jamais une étiquette XM : chaque valeur d
 
 - ``DECLARED_ASSUMPTION`` : hypothèse déclarée pour un test technique, avec sa référence (document, raisonnement) ;
   jamais présentée comme une observation du courtier ;
-- ``XM_SYMBOL_SPEC`` : lue dans une ``SymbolSpec`` ``XM_DEMO`` (référence : symbole et date du relevé) ;
-- ``XM_MEASURED_COSTS`` : coût mesuré sur le compte de démo (référence : mesure).
+- ``XM_SYMBOL_SPEC`` : caractéristique du symbole rendue par ``symbol_info`` sur un compte de démo XM, lue par le code,
+  et conservée soit dans une ``SymbolSpec`` ``XM_DEMO``, soit dans un rapport de lecture ``XM_DEMO`` cité par son
+  empreinte (``histo_report.py``) ; la référence nomme le symbole, le compte et l'heure du relevé, jamais le serveur ;
+- ``XM_MEASURED_COSTS`` : coût mesuré sur le compte de démo (référence : mesure), pour ce compte et ce symbole
+  seulement.
 
 Règles :
 
@@ -14,6 +17,8 @@ Règles :
   les valeurs propres à l'exécution (``EXECUTION_ONLY_FIELDS`` : glissement, liquidité) peuvent être déclarées tant
   qu'aucune mesure n'existe, et le résultat est alors marqué ``PARTIALLY_DECLARED`` (``check_parameters_for_origin``,
   ``execution_costs_status``) ;
+- seule exception, la voie exploratoire à coûts déclarés, demandée explicitement (``declared_costs``) : les sept coûts
+  de ``DECLARED_XM_COST_FIELDS`` sont tous déclarés, « déclaré, non mesuré », aucun nul, et le résultat n'admet rien ;
 - une hypothèse déclarée est au moins aussi prudente que la dernière mesure XM quand elle existe
   (``prudence_issues``, ``execution_prudence_issues``) ; plus favorable, elle est refusée ;
 - aucune valeur tirée des données FTMO (source abandonnée) : la référence le dit, la revue le vérifie ;
@@ -34,6 +39,8 @@ Conventions de calcul (hypothèses nommées, ``docs/lab/backtest.md``) :
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated, Final, Literal
 
@@ -41,6 +48,7 @@ from pydantic import Field, model_validator
 
 from traderia.core.contracts import DataOrigin, SymbolSpec
 from traderia.core.contracts.base import (
+    AccountRef,
     ContractModel,
     CurrencyCode,
     FiniteDecimal,
@@ -52,6 +60,7 @@ from traderia.core.contracts.base import (
 )
 from traderia.core.contracts.enums import Weekday
 from traderia.lab.registry.canonical import unsigned_sha256
+from traderia.lab.registry.server_day import UTC_MIDNIGHT, ServerDay
 
 from .errors import InstrumentParametersError
 
@@ -97,6 +106,18 @@ COST_FIELDS: Final = (
 EXECUTION_ONLY_FIELDS: Final = ("slippage_points", "liquidity_lots_per_fill")
 """Valeurs propres à l'exécution, absentes de toute ``SymbolSpec`` : seules déclarables sur un historique XM tant
 qu'aucune mesure XM n'existe (coordination, 2026-12-07)."""
+DECLARED_COST_MENTION: Final = "déclaré, non mesuré"
+DECLARED_XM_COST_FIELDS: Final = (
+    "margin_rate",
+    "spread_floor_points",
+    "commission_per_lot_per_side",
+    "slippage_points",
+    "swap_long_points",
+    "swap_short_points",
+    "rollover_utc_minute",
+)
+"""Coûts de la voie exploratoire sur historique XM (décision du propriétaire, 2026-12-22) : tous déclarés, aucun mesuré.
+Le jour de la nuit triple reste lu chez XM."""
 ExecutionCosts = Literal["MEASURED", "PARTIALLY_DECLARED", "DECLARED"]
 _POSITIVE: Final = ("point", "tick_size", "tick_value", "contract_size", "volume_min", "volume_max", "volume_step")
 _NON_NEGATIVE: Final = ("stops_level_points", "spread_floor_points", "commission_per_lot_per_side", "slippage_points")
@@ -188,13 +209,21 @@ def is_xm_history(parameters: InstrumentParameters, origin: DataOrigin) -> bool:
 
 
 def check_parameters_for_origin(
-    parameters: InstrumentParameters, origin: DataOrigin, *, measured: MeasuredXmCosts | None = None
+    parameters: InstrumentParameters,
+    origin: DataOrigin,
+    *,
+    measured: MeasuredXmCosts | None = None,
+    declared_costs: bool = False,
 ) -> None:
     """Sur un historique XM : ``SymbolSpec`` XM et coûts mesurés ; seules les valeurs propres à l'exécution peuvent
-    être déclarées, jamais plus favorables que la dernière mesure XM ``measured`` quand elle existe (condition 2)."""
-    if not is_xm_history(parameters, origin):
+    être déclarées, jamais plus favorables que la dernière mesure XM ``measured`` quand elle existe (condition 2).
+    ``declared_costs`` demande la voie exploratoire : coûts tous déclarés, caractéristiques toujours lues chez XM."""
+    if declared_costs:
+        _check_declared_costs(parameters, origin, measured)
+    elif not is_xm_history(parameters, origin):
         return
-    forbidden = [name for name in parameters.declared_fields() if name not in EXECUTION_ONLY_FIELDS]
+    declarable = (*DECLARED_XM_COST_FIELDS, *EXECUTION_ONLY_FIELDS) if declared_costs else EXECUTION_ONLY_FIELDS
+    forbidden = [name for name in parameters.declared_fields() if name not in declarable]
     if forbidden:
         raise InstrumentParametersError(
             "historique XM : caractéristiques et coûts tirés de la SymbolSpec XM et des mesures, jamais déclarés "
@@ -204,11 +233,56 @@ def check_parameters_for_origin(
         if parameters.sourced()[name].basis != "XM_SYMBOL_SPEC":
             raise InstrumentParametersError(f"historique XM : {name} vient de la SymbolSpec XM")
     if measured is not None:
+        _check_measured_for(measured, parameters.symbol, parameters.price_source)
         issues = execution_prudence_issues(parameters, measured)
         if issues:
             raise InstrumentParametersError(
                 "hypothèse d'exécution plus favorable que la dernière mesure XM : " + " ; ".join(issues)
             )
+
+
+def _check_declared_costs(
+    parameters: InstrumentParameters, origin: DataOrigin, measured: MeasuredXmCosts | None
+) -> None:
+    if origin is not DataOrigin.XM_DEMO or not parameters.price_source.startswith("xm-demo-"):
+        raise InstrumentParametersError("voie à coûts déclarés : barres lues sur un compte de démo XM seulement")
+    if measured is not None:
+        raise InstrumentParametersError(f"{parameters.symbol} : coûts mesurés, la voie à coûts déclarés est fermée")
+    if issues := declared_cost_issues(parameters):
+        raise InstrumentParametersError("voie à coûts déclarés : " + " ; ".join(issues))
+
+
+def declared_cost_issues(parameters: InstrumentParameters) -> list[str]:
+    """Raisons de refuser des coûts déclarés ; vide si chacun est déclaré, porte sa mention avec sa source et n'est pas
+    nul. Un swap inconnu est un débit de prudence : ni zéro, ni crédit."""
+    issues = []
+    start = f"{DECLARED_COST_MENTION} : "
+    found = parameters.sourced()
+    for name in (*DECLARED_XM_COST_FIELDS, "liquidity_lots_per_fill"):
+        item = found.get(name)
+        if item is None:  # liquidité absente : hypothèse « illimitée » du moteur, dite dans le résultat
+            continue
+        if item.basis != "DECLARED_ASSUMPTION":
+            issues.append(f"{name} : valeur {item.basis}, alors que chaque coût y est déclaré")
+        elif not item.reference.startswith(start) or not item.reference[len(start) :].strip():
+            issues.append(f"{name} : référence attendue « {start}source »")
+    for name in ("spread_floor_points", "commission_per_lot_per_side", "slippage_points"):
+        if found[name].value <= 0:
+            issues.append(f"{name} : un coût inconnu n'est jamais nul")
+    for name in ("swap_long_points", "swap_short_points"):
+        if found[name].value >= 0:
+            issues.append(f"{name} : swap inconnu, débit strictement négatif exigé")
+    return issues
+
+
+def _check_measured_for(measured: MeasuredXmCosts, symbol: str, price_source: str) -> None:
+    """Des coûts mesurés ne valent que pour leur compte et leur symbole : jamais étendus à un voisin."""
+    if measured.symbol != symbol:
+        raise InstrumentParametersError(f"coûts mesurés sur {measured.symbol}, donnés pour {symbol}")
+    if price_source not in (measured.account_ref, bid_source(measured.account_ref)):
+        raise InstrumentParametersError(
+            f"coûts mesurés sur {measured.account_ref}, donnés pour la source de prix {price_source}"
+        )
 
 
 def execution_prudence_issues(parameters: InstrumentParameters, measured: MeasuredXmCosts) -> list[str]:
@@ -287,11 +361,19 @@ def prudence_issues(assumed: InstrumentParameters, measured: InstrumentParameter
     return issues
 
 
-class MeasuredXmCosts(ContractModel):
-    """Coûts et paramètres de compte mesurés en démo (jamais déclarés), pour ``from_symbol_spec`` et pour juger la
-    prudence des hypothèses d'exécution. Le glissement et la liquidité n'existent qu'après des campagnes d'ordres :
-    absents, ils restent inconnus (jamais devinés)."""
+def bid_source(account_ref: str) -> str:
+    """Source de prix des barres (cours acheteur) lues sur ce compte."""
+    return f"{account_ref}-bid"
 
+
+class MeasuredXmCosts(ContractModel):
+    """Coûts et paramètres de compte mesurés en démo (jamais déclarés), pour un compte et un symbole : ils construisent
+    les paramètres et jugent la prudence des hypothèses d'exécution. Un coût non mesuré n'a pas de valeur, jamais zéro :
+    les quatre premiers sont exigés. Le glissement et la liquidité n'existent qu'après des campagnes d'ordres : absents,
+    ils restent inconnus (jamais devinés)."""
+
+    account_ref: AccountRef
+    symbol: Symbol
     margin_rate: Sourced
     spread_floor_points: Sourced
     commission_per_lot_per_side: Sourced
@@ -301,6 +383,8 @@ class MeasuredXmCosts(ContractModel):
 
     @model_validator(mode="after")
     def _measured(self) -> MeasuredXmCosts:
+        if not self.account_ref.startswith("xm-demo-"):
+            raise ValueError("coûts mesurés sur un compte de démo XM seulement")
         items = [self.margin_rate, self.spread_floor_points, self.commission_per_lot_per_side, self.rollover_utc_minute]
         items += [item for item in (self.slippage_points, self.liquidity_lots_per_fill) if item is not None]
         if any(item.basis != "XM_MEASURED_COSTS" for item in items):
@@ -318,6 +402,44 @@ class NoXmMeasurement(ContractModel):
     consulted_at: UtcDatetime
 
 
+class DeclaredXmCosts(ContractModel):
+    """Coûts déclarés, non mesurés, pour explorer des barres lues sur un compte de démo XM (``from_declared_costs``).
+    Rien n'a de valeur par défaut : un coût oublié est refusé, jamais remplacé."""
+
+    account_ref: AccountRef
+    symbol: Symbol
+    margin_rate: Sourced
+    spread_floor_points: Sourced
+    commission_per_lot_per_side: Sourced
+    slippage_points: Sourced
+    swap_long_points: Sourced
+    swap_short_points: Sourced
+    rollover_utc_minute: Sourced
+    liquidity_lots_per_fill: Sourced | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class XmCharacteristics:
+    """Caractéristiques d'un symbole rendues par ``symbol_info`` sur un compte de démo XM, et leur référence."""
+
+    account_ref: str
+    symbol: str
+    reference: str
+    digits: int
+    point: Decimal
+    tick_size: Decimal
+    tick_value: Decimal
+    contract_size: Decimal
+    volume_min: Decimal
+    volume_max: Decimal
+    volume_step: Decimal
+    stops_level_points: int
+    swap_mode: int
+    swap_long: Decimal
+    swap_short: Decimal
+    swap_triple_weekday: int  # numérotation MT5 : 0 = dimanche
+
+
 def from_symbol_spec(
     spec: SymbolSpec,
     measured: MeasuredXmCosts,
@@ -331,6 +453,58 @@ def from_symbol_spec(
     """Paramètres d'un historique XM : caractéristiques de la ``SymbolSpec`` ``XM_DEMO``, coûts mesurés ; le glissement
     et la liquidité peuvent venir d'hypothèses déclarées (``execution_assumptions``), jamais plus favorables que la
     mesure quand elle existe."""
+    if spec.data_origin is not DataOrigin.XM_DEMO:
+        raise InstrumentParametersError("caractéristiques XM : SymbolSpec XM_DEMO seulement")
+    read = XmCharacteristics(
+        account_ref=spec.account_ref,
+        symbol=spec.symbol,
+        reference=f"SymbolSpec {spec.symbol} {spec.account_ref} relevée le {spec.captured_at.isoformat()}",
+        digits=spec.digits,
+        point=spec.point,
+        tick_size=spec.tick_size,
+        tick_value=spec.tick_value,
+        contract_size=spec.contract_size,
+        volume_min=spec.volume_min,
+        volume_max=spec.volume_max,
+        volume_step=spec.volume_step,
+        stops_level_points=spec.stops_level_points,
+        swap_mode=spec.swap_mode,
+        swap_long=spec.swap_long,
+        swap_short=spec.swap_short,
+        swap_triple_weekday=list(Weekday).index(spec.swap_triple_day),
+    )
+    return from_characteristics(
+        read,
+        measured,
+        parameters_id=parameters_id,
+        version=version,
+        price_source=price_source,
+        account_currency=account_currency,
+        execution_assumptions=execution_assumptions,
+    )
+
+
+def _check_characteristics(read: XmCharacteristics, price_source: str) -> None:
+    if read.swap_mode != POINTS_SWAP_MODE:
+        raise InstrumentParametersError(f"swap_mode {read.swap_mode} non pris en charge (points seulement)")
+    if not price_source.startswith("xm-demo"):
+        raise InstrumentParametersError("des caractéristiques XM_DEMO s'appliquent à une source de prix xm-demo…")
+    if price_source not in (read.account_ref, bid_source(read.account_ref)):
+        raise InstrumentParametersError(f"source de prix {price_source} : autre que celle du compte {read.account_ref}")
+
+
+def from_characteristics(
+    read: XmCharacteristics,
+    measured: MeasuredXmCosts,
+    *,
+    parameters_id: str,
+    version: str,
+    price_source: str,
+    account_currency: str,
+    execution_assumptions: Mapping[str, Sourced] | None = None,
+) -> InstrumentParameters:
+    """Règles communes à une ``SymbolSpec`` et à un rapport de lecture : l'appelant a déjà établi que ``read`` vient
+    d'un compte de démo XM."""
     assumptions = dict(execution_assumptions or {})
     unknown = sorted(set(assumptions) - set(EXECUTION_ONLY_FIELDS))
     if unknown:
@@ -340,41 +514,35 @@ def from_symbol_spec(
     slippage = assumptions.get("slippage_points", measured.slippage_points)
     if slippage is None:
         raise InstrumentParametersError("glissement : mesure XM ou hypothèse déclarée, jamais deviné")
-    if spec.data_origin is not DataOrigin.XM_DEMO:
-        raise InstrumentParametersError("caractéristiques XM : SymbolSpec XM_DEMO seulement")
-    if spec.swap_mode != POINTS_SWAP_MODE:
-        raise InstrumentParametersError(f"mode de swap {spec.swap_mode} non pris en charge (points seulement)")
-    if not price_source.startswith("xm-demo"):
-        raise InstrumentParametersError("une SymbolSpec XM_DEMO s'applique à une source de prix xm-demo…")
-    reference = f"SymbolSpec {spec.symbol} {spec.server} relevée le {spec.captured_at.isoformat()}"
+    _check_characteristics(read, price_source)
+    _check_measured_for(measured, read.symbol, price_source)
 
     def spec_value(value: Decimal | int) -> Sourced:
-        return Sourced(value=Decimal(value), basis="XM_SYMBOL_SPEC", reference=reference)
+        return Sourced(value=Decimal(value), basis="XM_SYMBOL_SPEC", reference=read.reference)
 
-    triple = list(Weekday).index(spec.swap_triple_day)
     parameters = InstrumentParameters(
         parameters_id=parameters_id,
         version=version,
-        symbol=spec.symbol,
+        symbol=read.symbol,
         price_source=price_source,
         account_currency=account_currency,
-        digits=spec.digits,
-        point=spec_value(spec.point),
-        tick_size=spec_value(spec.tick_size),
-        tick_value=spec_value(spec.tick_value),
-        contract_size=spec_value(spec.contract_size),
-        volume_min=spec_value(spec.volume_min),
-        volume_max=spec_value(spec.volume_max),
-        volume_step=spec_value(spec.volume_step),
-        stops_level_points=spec_value(spec.stops_level_points),
+        digits=read.digits,
+        point=spec_value(read.point),
+        tick_size=spec_value(read.tick_size),
+        tick_value=spec_value(read.tick_value),
+        contract_size=spec_value(read.contract_size),
+        volume_min=spec_value(read.volume_min),
+        volume_max=spec_value(read.volume_max),
+        volume_step=spec_value(read.volume_step),
+        stops_level_points=spec_value(read.stops_level_points),
         margin_rate=measured.margin_rate,
         spread_floor_points=measured.spread_floor_points,
         commission_per_lot_per_side=measured.commission_per_lot_per_side,
         slippage_points=slippage,
-        swap_long_points=spec_value(spec.swap_long),
-        swap_short_points=spec_value(spec.swap_short),
+        swap_long_points=spec_value(read.swap_long),
+        swap_short_points=spec_value(read.swap_short),
         rollover_utc_minute=measured.rollover_utc_minute,
-        swap_triple_weekday=spec_value(triple),
+        swap_triple_weekday=spec_value(read.swap_triple_weekday),
         liquidity_lots_per_fill=assumptions.get("liquidity_lots_per_fill", measured.liquidity_lots_per_fill),
     )
     issues = execution_prudence_issues(parameters, measured)
@@ -383,14 +551,95 @@ def from_symbol_spec(
     return parameters
 
 
-def cost_assumptions_text(parameters: Iterable[InstrumentParameters]) -> str:
+def from_declared_costs(
+    read: XmCharacteristics,
+    costs: DeclaredXmCosts,
+    *,
+    parameters_id: str,
+    version: str,
+    price_source: str,
+    account_currency: str,
+) -> InstrumentParameters:
+    """Paramètres de la voie exploratoire : caractéristiques lues sur un compte de démo XM, coûts tous déclarés. Un swap
+    déclaré est au moins aussi défavorable que celui que le terminal annonçait le jour de la lecture."""
+    _check_characteristics(read, price_source)
+    if (costs.account_ref, costs.symbol) != (read.account_ref, read.symbol):
+        raise InstrumentParametersError(
+            f"coûts déclarés pour {costs.symbol} sur {costs.account_ref}, "
+            f"lecture de {read.symbol} sur {read.account_ref}"
+        )
+
+    def spec_value(value: Decimal | int) -> Sourced:
+        return Sourced(value=Decimal(value), basis="XM_SYMBOL_SPEC", reference=read.reference)
+
+    parameters = InstrumentParameters(
+        parameters_id=parameters_id,
+        version=version,
+        symbol=read.symbol,
+        price_source=price_source,
+        account_currency=account_currency,
+        digits=read.digits,
+        point=spec_value(read.point),
+        tick_size=spec_value(read.tick_size),
+        tick_value=spec_value(read.tick_value),
+        contract_size=spec_value(read.contract_size),
+        volume_min=spec_value(read.volume_min),
+        volume_max=spec_value(read.volume_max),
+        volume_step=spec_value(read.volume_step),
+        stops_level_points=spec_value(read.stops_level_points),
+        swap_triple_weekday=spec_value(read.swap_triple_weekday),
+        margin_rate=costs.margin_rate,
+        spread_floor_points=costs.spread_floor_points,
+        commission_per_lot_per_side=costs.commission_per_lot_per_side,
+        slippage_points=costs.slippage_points,
+        swap_long_points=costs.swap_long_points,
+        swap_short_points=costs.swap_short_points,
+        rollover_utc_minute=costs.rollover_utc_minute,
+        liquidity_lots_per_fill=costs.liquidity_lots_per_fill,
+    )
+    check_parameters_for_origin(parameters, DataOrigin.XM_DEMO, declared_costs=True)
+    for name, announced in (("swap_long_points", read.swap_long), ("swap_short_points", read.swap_short)):
+        if parameters.sourced()[name].value > announced:
+            raise InstrumentParametersError(f"{name} : débit déclaré plus favorable que le swap lu au terminal")
+    return parameters
+
+
+EARLIEST_DEFAULT_ROLLOVER_MINUTE: Final = 14 * 60
+ROLLOVER_RULE_ADOPTED_AT: Final = datetime(2026, 12, 14, tzinfo=UTC)
+"""Adoption de ``check_rollover_minutes`` (coordination, 2026-12-13) : jamais avancée ni retirée."""
+
+
+def check_rollover_minutes(
+    parameters: Iterable[InstrumentParameters], server_day: ServerDay, registered_at: datetime
+) -> None:
+    """Refuse, pour une expérience préenregistrée depuis ``ROLLOVER_RULE_ADOPTED_AT``, un passage des swaps avant
+    14 h UTC avec le jour par défaut : le moteur ``1.0.0`` y lit le mauvais jour de la semaine (nuit triple trop tôt).
+
+    **Tout code qui construit une spécification doit l'appeler avant ``register_experiment``** : le registre ne voit
+    que l'empreinte des paramètres. ``check_request`` la rappelle en dernier recours, avant tout effet ; l'expérience
+    refusée là est déjà enregistrée, et elle compte comme un essai de sa famille. ``registered_at`` décide, jamais
+    l'horloge de l'exécution : une expérience plus ancienne tourne et se rejoue sans changement."""
+    if not server_day.is_default or registered_at < ROLLOVER_RULE_ADOPTED_AT:
+        return
+    early = [p for p in parameters if p.rollover_utc_minute.value < EARLIEST_DEFAULT_ROLLOVER_MINUTE]
+    if early:
+        found = ", ".join(f"{p.symbol} à {p.rollover_utc_minute.value}" for p in early)
+        raise InstrumentParametersError(
+            f"passage des swaps avant 14 h UTC avec le jour par défaut ({found} minutes) : jour de la semaine faux"
+        )
+
+
+def cost_assumptions_text(parameters: Iterable[InstrumentParameters], server_day: ServerDay = UTC_MIDNIGHT) -> str:
     """Texte de ``ExperimentSpec.cost_assumptions`` : identifiants, versions et empreintes des paramètres utilisés,
-    donc compris dans ``spec_sha256``. Le moteur refuse de tourner avec d'autres paramètres."""
+    donc compris dans ``spec_sha256``. Le moteur refuse de tourner avec d'autres paramètres. Un jour du serveur autre
+    que le défaut s'y ajoute (``registered_server_day`` le relit) ; le défaut n'y laisse aucune trace."""
     items = sorted(parameters, key=lambda p: p.symbol)
     if not items:
         raise InstrumentParametersError("au moins un jeu de paramètres d'instrument")
     parts = [f"{p.symbol}={p.parameters_id}@{p.version}:{p.sha256()}" for p in items]
     text = "lab-instruments " + " ".join(parts)
+    if not server_day.is_default:
+        text += f" server-day {server_day.label}"
     if len(text) > 500:
         raise InstrumentParametersError("trop d'instruments pour cost_assumptions (500 caractères)")
     return text

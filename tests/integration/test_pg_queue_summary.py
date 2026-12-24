@@ -99,10 +99,10 @@ def test_tia_ui_reads_exact_aggregates_per_queue_and_status(db: PgTestDatabase) 
     assert ready["oldest_created_at"] == oldest
 
 
-# 2. La table reste invisible à tia_ui (aucune entrée dans tia.queue_acl).
-def test_tia_ui_still_sees_no_queue_message_directly(db: PgTestDatabase) -> None:
-    with db.as_role("tia_ui").connect() as connection:
-        assert connection.execute(text("SELECT count(*) FROM tia.queue_messages")).scalar_one() == 0
+# 2. La table est interdite à tia_ui, qui n'en lit que la vue.
+def test_tia_ui_cannot_read_the_queue_table(db: PgTestDatabase) -> None:
+    with db.as_role("tia_ui").connect() as connection, pytest.raises(DBAPIError, match="permission denied"):
+        connection.execute(text("SELECT count(*) FROM tia.queue_messages"))
 
 
 # 3. Colonnes exactement celles convenues : aucune colonne de contenu ajoutée sans qu'un test casse.
@@ -175,17 +175,18 @@ def test_view_owner_options_and_rls_dependency(db: PgTestDatabase) -> None:
     assert table.relforcerowsecurity is False  # sinon la vue rendrait zéro ligne sans erreur
 
 
-# 7. Une seule tête ; descente puis remontée propres.
+# 7. Une seule tête ; descente puis remontée propres, à une révision explicite.
 def test_single_head_and_clean_down_then_up(pg_db: PgTestDatabase) -> None:
     config = Config()
     config.set_main_option("script_location", str(migrate.MIGRATIONS_DIR))
-    assert ScriptDirectory.from_config(config).get_heads() == ["0009"]
+    heads = ScriptDirectory.from_config(config).get_heads()
+    assert len(heads) == 1
     with pg_db.scratch() as engine:
-        migrate.upgrade(engine, environment_kind=EnvironmentKind.SIMULATION)
+        migrate.upgrade(engine, "0009", environment_kind=EnvironmentKind.SIMULATION)
         migrate.downgrade(engine, "0008")
         with engine.connect() as connection:
             assert connection.execute(text("SELECT to_regclass(:v)"), {"v": VIEW}).scalar_one() is None
-        migrate.upgrade(engine, environment_kind=EnvironmentKind.SIMULATION)
+        migrate.upgrade(engine, "0009", environment_kind=EnvironmentKind.SIMULATION)
         assert migrate.current_revision(engine) == "0009"
         with engine.connect() as connection:
             assert connection.execute(text("SELECT to_regclass(:v)"), {"v": VIEW}).scalar_one() is not None

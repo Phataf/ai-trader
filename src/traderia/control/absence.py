@@ -1,0 +1,145 @@
+"""Deux lectures avant de tenir une position pour disparue (jalon 1.7.3, correction de S2 ; proposition 1.7.3 v3).
+
+Une seule lecture complète sans la position ne prouve rien : juste après une connexion, le terminal peut rendre une
+liste vide avant d'être synchronisé (H-XM-POSITIONS-SYNC, à vérifier en démo). L'absence n'est prouvée que par une
+seconde photographie **distincte** (autre identifiant de lecture), toujours sans la position, prise au moins
+``GONE_MIN_SECONDS`` après la première sur l'horloge murale **et** sur l'horloge monotone : une horloge rapide ne
+suffit pas à elle seule à faire paraître l'écart assez long.
+
+Ne prouvent rien : la même photographie relue ; un écart sous 10 s sur l'une ou l'autre horloge (la première reste
+alors la référence) ; une photographie où la position est là (l'attente s'efface). Une horloge qui recule fait de la
+photographie la nouvelle première. La preuve garde les deux identifiants.
+
+Chaque photographie porte le compte lu (``account_ref``, l'étiquette configurée, jamais un numéro de compte) :
+``read_snapshot`` le reçoit de l'appelant, qui a ouvert la session de ce compte. Une photographie d'un autre compte ne
+compte pour rien : elle n'efface pas l'attente, ne devient pas la première, et une preuve n'est jamais faite de deux
+comptes.
+
+Une photographie ne vient que de ``read_snapshot`` : une lecture complète, réussie et non filtrée du port courtier,
+sous un nouvel identifiant. Une lecture qui échoue ou s'interrompt lève et ne construit rien ; un ticket rendu deux
+fois rend la lecture incomplète. Rien n'est alors observé, et l'attente de la seconde lecture n'avance pas.
+
+Fonction pure et état en mémoire : un redémarrage recommence l'attente, ce qui ne peut que retarder la fin d'une
+sortie, jamais l'avancer.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Final, Protocol
+from uuid import UUID
+
+from traderia.core.ids import uuid7
+from traderia.core.ports import BrokerPosition, Clock
+
+GONE_MIN_SECONDS: Final = 10.0
+
+
+class PartialPositionsReadError(ValueError):
+    """Lecture des positions incomplète : aucune photographie n'en sort."""
+
+
+class PositionsReader(Protocol):
+    def positions(
+        self, *, symbol: str | None = None, magic: int | None = None, comment: str | None = None
+    ) -> tuple[BrokerPosition, ...]: ...
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PositionsSnapshot:
+    """Lecture réussie et complète des positions d'un compte, avec son identifiant et ses deux horloges. Ne se
+    construit, hors des tests, que par ``read_snapshot``."""
+
+    account_ref: str  # compte lu : l'étiquette configurée
+    reading_id: UUID
+    at: datetime  # horloge murale de la lecture
+    monotonic: float  # horloge monotone du processus qui a lu
+    tickets: frozenset[int]
+
+
+def read_snapshot(
+    reader: PositionsReader, *, account_ref: str, clock: Clock, monotonic: Callable[[], float]
+) -> PositionsSnapshot:
+    """Lit toutes les positions du compte ``account_ref``, sans aucun filtre, puis prend les deux horloges une fois la
+    lecture rendue. Une erreur de lecture remonte telle quelle ; un ticket en double lève
+    ``PartialPositionsReadError``."""
+    positions = reader.positions()
+    tickets = [p.ticket for p in positions]
+    if len(set(tickets)) != len(tickets):
+        raise PartialPositionsReadError("ticket rendu deux fois : lecture des positions incomplète")
+    return PositionsSnapshot(
+        account_ref=account_ref,
+        reading_id=uuid7(),
+        at=clock.now(),
+        monotonic=monotonic(),
+        tickets=frozenset(tickets),
+    )
+
+
+def _proves(position_ticket: int, first: PositionsSnapshot, second: PositionsSnapshot) -> bool:
+    return (
+        first.account_ref == second.account_ref
+        and position_ticket not in first.tickets
+        and position_ticket not in second.tickets
+        and first.reading_id != second.reading_id
+        and (second.at - first.at).total_seconds() >= GONE_MIN_SECONDS
+        and second.monotonic - first.monotonic >= GONE_MIN_SECONDS
+    )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class GoneProof:
+    """Preuve qu'une position a disparu : deux lectures distinctes sans elle, à 10 s au moins sur les deux horloges.
+    Elle ne se construit pas sans ses conditions."""
+
+    position_ticket: int
+    first: PositionsSnapshot
+    second: PositionsSnapshot
+
+    def __post_init__(self) -> None:
+        if self.first.account_ref != self.second.account_ref:
+            raise ValueError("deux lectures de comptes différents : absence non prouvée")
+        if not _proves(self.position_ticket, self.first, self.second):
+            raise ValueError("deux lectures distinctes sans la position, à 10 s au moins : absence non prouvée")
+
+    @property
+    def first_reading_id(self) -> UUID:
+        return self.first.reading_id
+
+    @property
+    def second_reading_id(self) -> UUID:
+        return self.second.reading_id
+
+    @property
+    def read_at(self) -> datetime:
+        """Instant de la seconde lecture : celui où l'absence est prouvée."""
+        return self.second.at
+
+
+class AbsenceWatch:
+    """Première lecture sans la position, par compte et par position, jusqu'à la preuve ou à sa réapparition."""
+
+    def __init__(self) -> None:
+        self._first: dict[tuple[str, int], PositionsSnapshot] = {}
+
+    def observe(self, account_ref: str, position_ticket: int, snapshot: PositionsSnapshot) -> GoneProof | None:
+        key = (account_ref, position_ticket)
+        if snapshot.account_ref != account_ref:
+            return None  # une lecture d'un autre compte ne compte pour rien
+        if position_ticket in snapshot.tickets:
+            self._first.pop(key, None)
+            return None
+        first = self._first.get(key)
+        if first is None or snapshot.at < first.at or snapshot.monotonic < first.monotonic:
+            self._first[key] = snapshot
+            return None
+        if not _proves(position_ticket, first, snapshot):
+            return None
+        return GoneProof(position_ticket=position_ticket, first=first, second=snapshot)
+
+    def forget(self, account_ref: str, position_ticket: int) -> None:
+        """À appeler une fois la fin écrite : jusque-là, la première lecture reste la référence, et une écriture qui
+        échoue ne fait pas recommencer l'attente."""
+        self._first.pop((account_ref, position_ticket), None)

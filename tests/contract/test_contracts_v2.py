@@ -31,10 +31,13 @@ from traderia.core.contracts import (
     CommandStatus,
     ContractModel,
     DataOrigin,
+    DatasetDescriptor,
     DealRecord,
     ExecutionReport,
+    ExperimentSpec,
     LedgerEntry,
     Mandate,
+    RateLimitPolicy,
     SignedEnvelope,
     StrategyStatusChange,
     StrategyStatusDecision,
@@ -67,6 +70,11 @@ V2_CONTRACTS: tuple[type[ContractModel], ...] = (
     SymbolSpec,
 )
 
+# Version 2 pour une autre raison que l'ADR 0034 : ADR 0040 et amendement de l'ADR 0024, approuvés le 2026-12-14 ;
+# ADR 0047 (accord du propriétaire du 2026-12-18) : ExperimentSpec, champ facultatif random_witness ;
+# ADR 0053 (option B) : DatasetDescriptor, champ companion_files.
+OTHER_V2: tuple[type[ContractModel], ...] = (RateLimitPolicy, ExperimentSpec, DatasetDescriptor)
+
 OWNER = Ed25519PrivateKey.generate()
 GATE = Ed25519PrivateKey.generate()
 KEYS = {"owner-2026": OWNER.public_key(), "gate-2026": GATE.public_key()}
@@ -79,8 +87,9 @@ HEAD = UUID("01900000-0000-7000-8000-000000000001")
 
 def test_exactly_the_seven_contracts_and_the_envelope_move_to_version_2() -> None:
     at_two = {model for model in FROZEN_V1 + DRAFT_V0 if model.CONTRACT_VERSION == 2}
-    assert at_two == {*V2_CONTRACTS, SignedEnvelope}
-    assert all(model.CONTRACT_VERSION in (1, 2) for model in FROZEN_V1 + DRAFT_V0)
+    assert at_two == {*V2_CONTRACTS, *OTHER_V2}
+    assert SignedEnvelope.CONTRACT_VERSION == 3  # ADR 0046 : type CalendarVerification admis, format signé inchangé
+    assert all(model.CONTRACT_VERSION in (1, 2) for model in FROZEN_V1 + DRAFT_V0 if model is not SignedEnvelope)
 
 
 def test_known_signed_versions_cover_every_signed_type_and_its_current_version() -> None:

@@ -125,7 +125,10 @@ def test_the_strategy_never_sees_a_bar_closed_after_now(tmp_path: Path) -> None:
     )
     spy = Spy()
     engine = BacktestEngine(
-        build_series(bars, ("H1",)), {SIM_SYMBOL: fx_parameters(descriptor.price_source)}, execution_timeframe="M15"
+        build_series(bars, ("H1",)),
+        {SIM_SYMBOL: fx_parameters(descriptor.price_source)},
+        execution_timeframe="M15",
+        target_rule="TOUCH",
     )
     engine.run(spy, scenario=REALISTIC, sizing=SizingPolicy())
     assert len(spy.calls) == 400
@@ -174,7 +177,10 @@ def simulated(seed: int, count: int = 1500) -> list[Bar]:
 def decisions(bars: list[Bar], strategy: BacktestStrategy) -> list[TradeIntent]:
     recording = Recording(strategy)
     engine = BacktestEngine(
-        build_series(bars, strategy.timeframes), {SIM_SYMBOL: fx_parameters("sim-test")}, execution_timeframe="M15"
+        build_series(bars, strategy.timeframes),
+        {SIM_SYMBOL: fx_parameters("sim-test")},
+        execution_timeframe="M15",
+        target_rule="TOUCH",
     )
     engine.run(recording, scenario=REALISTIC, sizing=SizingPolicy(initial_capital=Decimal(1000)))
     return recording.intents

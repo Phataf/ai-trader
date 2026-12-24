@@ -17,6 +17,10 @@ Règles d'enregistrement, après vérification par ``traderia.config`` (signatur
 
 Document en vigueur à l'instant t : la plus haute version dont la prise d'effet est passée, si elle est valide à t.
 Sinon aucun document : on ne retombe jamais sur une version antérieure.
+
+Dernier document signé à l'instant t (``last_signed``) : la même version la plus haute dont la prise d'effet est
+passée, **même expirée**, marquée comme telle. Il sert à compter les positions existantes sur le dernier mandat signé
+(décision du propriétaire), jamais à ouvrir une entrée : le chemin d'une entrée ne lit que ``active``.
 """
 
 from __future__ import annotations
@@ -40,6 +44,7 @@ from traderia.core.contracts import (
     mandate_change_is_tightening,
 )
 from traderia.core.ports import ClockRegressionError
+from traderia.core.provenance import EnvironmentKind
 from traderia.core.signing import Verified, canonical_json, sha256_hex
 from traderia.storage.chained_log import ChainedLog, ChainedStream, Record
 
@@ -63,6 +68,15 @@ class RegistryEntry[D]:
     received_at: datetime
     effective_at: datetime
     immediate: bool
+
+
+@dataclass(frozen=True, slots=True)
+class LastSigned[D]:
+    """Dernière version signée ayant pris effet, même expirée : elle sert à compter les positions existantes, jamais
+    à ouvrir une entrée."""
+
+    document: D
+    expired: bool
 
 
 def activation[D: Mandate | GlobalLossBudget](
@@ -103,7 +117,9 @@ class DocumentRegistry[D: Mandate | GlobalLossBudget]:
         id_of: Callable[[D], str],
         is_tightening: Callable[[D, D], bool],
         increase_delay: timedelta,
+        environment: EnvironmentKind = EnvironmentKind.OPERATIONAL,
     ) -> None:
+        """``environment`` : type lu dans la base qui porte ce registre (comptes qu'un mandat peut viser)."""
         if increase_delay < timedelta(hours=DEFAULT_EVALUATION_WINDOWS.mandate_increase_delay_hours):
             raise ValueError("le délai d'une hausse ne descend pas sous son plancher (24 heures)")
         self._log: ChainedStream = ChainedLog(path) if isinstance(path, Path) else path
@@ -111,6 +127,7 @@ class DocumentRegistry[D: Mandate | GlobalLossBudget]:
         self._id_of: Callable[[D], str] = id_of
         self._is_tightening: Callable[[D, D], bool] = is_tightening
         self._delay = increase_delay
+        self._environment = environment
 
     # --- lecture ----------------------------------------------------------------------------------------------------
 
@@ -140,24 +157,63 @@ class DocumentRegistry[D: Mandate | GlobalLossBudget]:
         return found[-1] if found else None
 
     @staticmethod
-    def _in_force(entries: list[RegistryEntry[D]], doc_id: str, now: datetime) -> D | None:
+    def _in_force_entry(entries: list[RegistryEntry[D]], doc_id: str, now: datetime) -> RegistryEntry[D] | None:
         effective = [e for e in entries if e.doc_id == doc_id and e.effective_at <= now]
         if not effective:
             return None
-        document = max(effective, key=lambda e: e.version).document
-        end = _valid_until(document)
-        if now < document.valid_from or (end is not None and now >= end):
+        entry = max(effective, key=lambda e: e.version)
+        end = _valid_until(entry.document)
+        if now < entry.document.valid_from or (end is not None and now >= end):
             return None
-        return document
+        return entry
+
+    @classmethod
+    def _in_force(cls, entries: list[RegistryEntry[D]], doc_id: str, now: datetime) -> D | None:
+        entry = cls._in_force_entry(entries, doc_id, now)
+        return entry.document if entry is not None else None
 
     def active(self, doc_id: str, now: datetime) -> D | None:
         return self._in_force(self.entries(), doc_id, now)
 
+    def active_entry(self, doc_id: str, now: datetime) -> RegistryEntry[D] | None:
+        """L'entrée du document que rend ``active``, avec l'empreinte de son enveloppe, lus dans une seule lecture du
+        registre. Même règle, même échec fermé : un registre altéré lève ``ChainIntegrityError``."""
+        return self._in_force_entry(self.entries(), doc_id, now)
+
+    def last_signed(self, doc_id: str, now: datetime) -> LastSigned[D] | None:
+        """Plus haute version ayant pris effet à ``now``, même expirée (décision du propriétaire : les positions
+        existantes sont comptées sur le dernier mandat signé, sans nouvelle entrée). Même lecture que ``active`` : un
+        registre altéré lève ``ChainIntegrityError``. Aucun repli sur une version antérieure ; ``None`` avant la prise
+        d'effet ou avant ``valid_from``. Jamais sur le chemin d'une entrée, qui ne lit que ``active``."""
+        return self._last_signed(self.entries(), doc_id, now)
+
+    def last_signed_entries(self, now: datetime) -> list[LastSigned[D]]:
+        """Ce que rend ``last_signed`` pour chaque identifiant, dans une seule lecture du registre et dans l'ordre des
+        identifiants. Même règle, même échec fermé. Pour le registre d'un compte, jamais pour le chemin d'une entrée."""
+        entries = self.entries()
+        found = (self._last_signed(entries, doc_id, now) for doc_id in sorted({e.doc_id for e in entries}))
+        return [last for last in found if last is not None]
+
+    @staticmethod
+    def _last_signed(entries: list[RegistryEntry[D]], doc_id: str, now: datetime) -> LastSigned[D] | None:
+        effective = [e for e in entries if e.doc_id == doc_id and e.effective_at <= now]
+        if not effective:
+            return None
+        document = max(effective, key=lambda e: e.version).document
+        if now < document.valid_from:
+            return None
+        end = _valid_until(document)
+        return LastSigned(document=document, expired=end is not None and now >= end)
+
     def in_force(self, now: datetime) -> list[D]:
         """Documents en vigueur à ``now``, un par identifiant, dans l'ordre des identifiants."""
+        return [entry.document for entry in self.in_force_entries(now)]
+
+    def in_force_entries(self, now: datetime) -> list[RegistryEntry[D]]:
+        """Entrées des documents que rend ``in_force``, dans le même ordre, avec l'empreinte de chaque enveloppe."""
         entries = self.entries()
-        found = (self._in_force(entries, doc_id, now) for doc_id in sorted({e.doc_id for e in entries}))
-        return [document for document in found if document is not None]
+        found = (self._in_force_entry(entries, doc_id, now) for doc_id in sorted({e.doc_id for e in entries}))
+        return [entry for entry in found if entry is not None]
 
     # --- enregistrement ---------------------------------------------------------------------------------------------
 
@@ -165,7 +221,9 @@ class DocumentRegistry[D: Mandate | GlobalLossBudget]:
         self, envelope: SignedEnvelope, public_keys: Mapping[str, Ed25519PublicKey], *, now: datetime
     ) -> RegistryEntry[D]:
         """Vérifie l'enveloppe (signature, forme canonique, mode, échéance) puis l'enregistre selon les règles."""
-        verified: Verified[D] = verify_document(envelope, self._type, public_keys, now=now)
+        verified: Verified[D] = verify_document(
+            envelope, self._type, public_keys, now=now, environment=self._environment
+        )
         document = verified.document
         doc_id = self._id_of(document)
 
@@ -209,13 +267,19 @@ class DocumentRegistry[D: Mandate | GlobalLossBudget]:
         return self._entry(self._log.append(build))
 
 
-def mandate_registry(path: Path | ChainedStream, increase_delay_hours: int = 24) -> DocumentRegistry[Mandate]:
+def mandate_registry(
+    path: Path | ChainedStream,
+    increase_delay_hours: int = 24,
+    *,
+    environment: EnvironmentKind = EnvironmentKind.OPERATIONAL,
+) -> DocumentRegistry[Mandate]:
     return DocumentRegistry(
         path,
         Mandate,
         id_of=lambda m: m.mandate_id,
         is_tightening=mandate_change_is_tightening,
         increase_delay=timedelta(hours=increase_delay_hours),
+        environment=environment,
     )
 
 

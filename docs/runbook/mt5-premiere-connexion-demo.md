@@ -9,10 +9,10 @@ les tests en démo. Aucun compte réel n'est visé : la configuration n'admet qu
 ## Préalables (propriétaire)
 
 1. Terminal MT5 du compte installé à l'emplacement de la configuration, connecté une première fois à la main au compte
-   de démo, bouton « Algo Trading » indifférent (aucun ordre n'est envoyé). Instance portable dédiée
-   (`C:\TraderIA\terminals\xm-demo-a\terminal64.exe`, `portable: true`) ; tant qu'elle n'est pas validée,
-   l'installation générique de MetaQuotes (`C:\Program Files\MetaTrader 5\terminal64.exe`, `portable: false`). Le
-   mot de passe investisseur (lecture seule) suffit : la vérification de session ne contrôle pas `trade_allowed`.
+   de démo, bouton « Algo Trading » indifférent (aucun ordre n'est envoyé). Seule une **instance portable dédiée au
+   compte** est admise (`C:\TraderIA\terminals\xm-demo-a\terminal64.exe`, `portable: true`), avec ce seul compte dans
+   sa liste : une installation partagée peut en contenir d'autres. Le mot de passe investisseur (lecture seule)
+   suffit : la vérification de session ne contrôle pas `trade_allowed`.
 2. **Serveurs MCP intégrés éteints** dans le terminal **et** dans MetaEditor (Outils > Options > MCP : décocher
    « Enable internal server » ; assistant IA : « Trading » désactivé). Ils exposeraient le passage d'ordres hors de la
    chaîne de contrôle. Tout test en démo échoue si quelque chose écoute sur `127.0.0.1:22345` ou `127.0.0.1:22346`
@@ -33,7 +33,7 @@ les tests en démo. Aucun compte réel n'est visé : la configuration n'admet qu
    uv run traderia vault set xm-demo-a.password
    ```
 
-## Lancement (après accord)
+## Lancement (après un accord du propriétaire pour cet essai-là)
 
 ```powershell
 uv run pytest -m demo --demo-account xm-demo-a tests/demo/test_mt5_readonly.py -p no:cacheprovider --no-cov
@@ -47,7 +47,7 @@ stop-out en pourcentage) ; provenance `XM_DEMO` seulement avec le paquet officie
 catalogue des symboles (50 premiers) et d'un dernier prix (dont rien n'est déduit : il peut être ancien) ; attestation
 de la lecture (même session de bout en bout, compte relu et conforme) ; `shutdown`.
 
-## Deuxième étape (même accord, marché ouvert) : convention des horodatages
+## Deuxième étape (accord distinct du propriétaire, marché ouvert) : convention des horodatages
 
 En semaine, hors fermeture quotidienne, pour que des ticks arrivent pendant la mesure :
 

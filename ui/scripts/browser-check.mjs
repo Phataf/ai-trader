@@ -57,10 +57,14 @@ const ROUTES = [
   { path: "/models", name: "09-modeles", title: "Modèles et fournisseurs" },
   { path: "/costs", name: "10-couts", title: "Coûts et abonnements" },
   { path: "/mandates", name: "11-mandats", title: "Mandats et autorisations" },
+  { path: "/accounts", name: "11b-comptes", title: "Comptes et verrous" },
   { path: "/audit", name: "12-audit", title: "Journal d'audit" },
   { path: "/system", name: "13-systeme", title: "Services et intégrité" },
   { path: "/settings", name: "14-preferences", title: "Préférences" },
   { path: "/design-system", name: "15-design-system", title: "Système de composants" },
+  { path: "/simulation", name: "16-simulation", title: "Simulation" },
+  { path: "/lab/results", name: "17-resultats-exploratoires", title: "Résultats exploratoires" },
+  { path: "/incidents", name: "18-incidents", title: "Incidents" },
 ];
 const DESKTOP = { width: 1440, height: 1000, mobile: false, scale: 1 };
 const PHONE = { width: 375, height: 812, mobile: true, scale: 2 };
@@ -592,7 +596,7 @@ async function captures(page, dir) {
 
 const API_PORT = 8765;
 const SAMPLE = JSON.parse(readFileSync(join(UI, "scripts", "api-sample.json"), "utf8"));
-const NO_SOURCE_ROUTES = ["/traders", "/trading", "/decisions", "/lab", "/risk", "/audit", "/system"];
+const NO_SOURCE_ROUTES = ["/traders", "/trading", "/decisions", "/lab", "/audit"];
 
 async function portIsFree(port) {
   return new Promise((ok) => {
@@ -656,6 +660,184 @@ async function operationalOverview(page, where) {
   if (state !== "ok") fail(where, state);
 }
 
+/**
+ * Operational /system (owner decision of 2026-12-17, 21:42): it reads /services and /integrity, and the D11 observation
+ * report from /observation (owner, RACCORD-A, 2026-12-20), always labelled historical, never a live connection. With
+ * the stub API each section shows its reading; without an API each section says « injoignable ». Never « non
+ * disponible », never mock content, never the accounts, never a read presented as fresh while the clock is not
+ * qualified (D3).
+ */
+async function operationalSystem(page, where, live) {
+  await operationalOverview(page, where);
+  const state = await page.eval(`(() => {
+    const t = document.body.innerText;
+    if (!/Services et intégrité/.test(document.querySelector("h1")?.innerText ?? "")) return "titre absent";
+    if (/Non disponible : aucune source opérationnelle/.test(t)) return "« non disponible » alors que l'écran a une source";
+    if (/Maquette — données fictives|Points de contrôle|Connecteur MT5/.test(t))
+      return "contenu de maquette en mode opérationnel";
+    if (!document.querySelector("section[aria-label='Horloge non qualifiée']")) return "bandeau d'horloge absent";
+    if (/À jour/.test(t)) return "lecture présentée comme fraîche, horloge non qualifiée";
+    if (document.querySelector("#health-accounts")) return "comptes affichés sur /system";
+    const expected = ${live}
+      ? {
+          "health-services": /En marche/,
+          "health-integrity": /Vérifiée/,
+          "health-queues": /control\\.intents/,
+          "health-observation": /Observation historique, pas une connexion active[\\s\\S]*Lecture complète[\\s\\S]*non disponible/,
+        }
+      : {
+          "health-protections": /injoignable/,
+          "health-services": /injoignable/,
+          "health-integrity": /injoignable/,
+          "health-queues": /injoignable/,
+          "health-observation": /injoignable/,
+        };
+    for (const [id, pattern] of Object.entries(expected)) {
+      const block = document.querySelector("#" + id);
+      if (!block) return id + " absent";
+      if (!pattern.test(block.innerText)) return id + " : attendu " + pattern;
+    }
+    if (!${live} && /En marche/.test(t)) return "valeur affichée sans lecture : En marche";
+    return "ok";
+  })()`);
+  if (state !== "ok") fail(where, state);
+}
+
+/**
+ * Operational /mandates and /risk (coordination ruling of 2026-12-18): they read /mandates and /risk only. With the
+ * stub API each section shows its reading; without an API each section says « injoignable ». Never « non disponible »,
+ * never mock content, no live action; drafts and incidents say they have no operational source; a usage not read is
+ * « Non lue », never zero.
+ */
+const GOVERNANCE = {
+  "/mandates": {
+    title: "Mandats et autorisations",
+    live: { "gov-mandates": "/m1-demo/", "gov-drafts": "/aucune source opérationnelle/" },
+    down: ["gov-mandates"],
+  },
+  "/risk": {
+    title: "Risques et incidents",
+    live: {
+      // The stub declares SIMULATION: its stop lives in a file the screen does not read, and it says where to look.
+      "gov-protections": "/Non lu par cet écran[\\s\\S]*traderia kill-switch status --simulation/",
+      "gov-limits": "/Non lue/",
+      "gov-budget": "/Aucun budget global enregistré/",
+      "gov-incidents": "/aucune source opérationnelle/",
+    },
+    down: ["gov-protections", "gov-limits", "gov-budget"],
+  },
+};
+
+async function operationalGovernance(page, path, where, live) {
+  const spec = GOVERNANCE[path];
+  const expected = live ? Object.entries(spec.live) : spec.down.map((id) => [id, "/injoignable/"]);
+  const state = await page.eval(`(() => {
+    const t = document.body.innerText;
+    if (!${JSON.stringify(spec.title)}.length || !(document.querySelector("h1")?.innerText ?? "").includes(${JSON.stringify(spec.title)}))
+      return "titre absent";
+    if (/Non disponible : aucune source opérationnelle/.test(t)) return "« non disponible » alors que l'écran a une source";
+    if (/Maquette — données fictives|dr-12|INC-007/.test(t)) return "contenu de maquette en mode opérationnel";
+    if (!document.querySelector("section[aria-label='Horloge non qualifiée']")) return "bandeau d'horloge absent";
+    const live = [...document.querySelectorAll("button")].filter((b) =>
+      /signer|envoyer|déclencher|acheter|vendre|clôturer|fermer|retirer|déposer|transférer|réarmer/i.test(b.textContent)
+      && !b.disabled && b.getAttribute("aria-disabled") !== "true");
+    if (live.length) return "action active : " + live[0].textContent;
+    for (const [id, source] of ${JSON.stringify(expected)}) {
+      const block = document.querySelector("#" + id);
+      if (!block) return id + " absent";
+      const pattern = new RegExp(source.slice(1, -1));
+      if (!pattern.test(block.innerText)) return id + " : attendu " + source;
+    }
+    if (!${live} && /En vigueur|m1-demo/.test(t)) return "valeur affichée sans lecture";
+    if (${live} && [...document.querySelectorAll("#gov-limits td")].some((c) => /^0([,.]0+)?\b/.test(c.innerText.trim())))
+      return "utilisation affichée à zéro";
+    return "ok";
+  })()`);
+  if (state !== "ok") fail(where, state);
+}
+
+/**
+ * Operational /accounts (option O1): read-only units A, B, C, R, lab and the real line. With the stub API: six unit
+ * cards, a single « Verrouillé » (the real line), no unlock wording. Without an API: « injoignable » and no unit.
+ * Always: no input, form, select, text area or button in the content, never mock content.
+ */
+async function operationalAccountUnits(page, where, live) {
+  const state = await page.eval(`(() => {
+    const main = document.querySelector("main");
+    if (!main) return "contenu absent";
+    if (!(document.querySelector("h1")?.innerText ?? "").includes("Comptes et verrous")) return "titre absent";
+    if (main.querySelector("input, form, select, textarea, button, [role='button']")) return "contrôle interactif présent";
+    const t = main.innerText;
+    if (/Maquette — données fictives/.test(t)) return "contenu de maquette en mode opérationnel";
+    if (/satisfait|déverrouill|procédure|unlock/i.test(t)) return "formulation de déverrouillage";
+    const units = main.querySelectorAll("article[data-unit]").length;
+    const locks = (t.match(/Verrouillé/g) ?? []).length;
+    if (${live}) {
+      if (units !== 6) return units + " unités au lieu de 6";
+      if (locks !== 1) return locks + " verrous au lieu de 1";
+    } else {
+      if (units !== 0 || locks !== 0) return "unité affichée sans lecture";
+      if (!/injoignable/.test(t)) return "échec de lecture non signalé";
+    }
+    return "ok";
+  })()`);
+  if (state !== "ok") fail(where, state);
+}
+
+/**
+ * Operational /lab: the simulated sessions read from /simulations, in R only, with the « aucune mesure XM » mention.
+ * With the stub API: the validated session and the refused file (name and reason, no figure); the rest of the lab
+ * stays « non disponible ». Without an API: the sessions block says « injoignable ». Never mock content.
+ */
+async function operationalLab(page, where, live) {
+  const state = await page.eval(`(() => {
+    const t = document.body.innerText;
+    if (!/aucune mesure XM/.test(t)) return "mention « aucune mesure XM » absente";
+    if (/Maquette — données fictives|exp-0/.test(t)) return "contenu de maquette en mode opérationnel";
+    const sessions = document.querySelector("#lab-sessions");
+    const rest = document.querySelector("#lab-rest");
+    if (!sessions || !rest) return "bloc des séances ou du reste du laboratoire absent";
+    if (!/Non disponible : aucune source opérationnelle/.test(rest.innerText)) return "reste du laboratoire sans « non disponible »";
+    if (!${live}) return /injoignable/.test(sessions.innerText) && !sessions.querySelector("table") ? "ok" : "séance affichée sans lecture";
+    if (!sessions.innerText.includes("seance-exemple.json")) return "séance validée absente";
+    if (!/[+]1,00[ ]R/.test(sessions.innerText.replace(/[\u00a0\u202f]/g, " "))) return "total en R absent";
+    if (!sessions.innerText.includes("Dernière clôture (heure simulée)")) return "colonne « Dernière clôture (heure simulée) » absente";
+    if (!sessions.innerText.includes("Fraîcheur du rapport inconnue")) return "« Fraîcheur du rapport inconnue » absente";
+    // The stub shifts every instant by the same amount: in the sample, the latest close is 30 min after generated_at.
+    const row = [...sessions.querySelectorAll("tr")].find((r) => r.innerText.includes("seance-exemple.json"));
+    const close = row?.querySelector("td:last-child time");
+    if (!close || !close.parentElement.innerText.includes("UTC")) return "heure de la dernière clôture absente";
+    const reads = [...sessions.querySelectorAll("time")].filter((x) => !row.contains(x)).map((x) => Date.parse(x.dateTime));
+    if (!reads.some((at) => Date.parse(close.dateTime) - at === 30 * 60 * 1000)) return "dernière clôture : pas la plus tardive";
+    const refused = [...sessions.querySelectorAll("table")].find((x) => x.innerText.includes("copie-modifiee.json"));
+    if (!refused) return "fichier refusé absent";
+    if (/[0-9]/.test(refused.innerText.replace("copie-modifiee.json", ""))) return "chiffre dans un refus";
+    return "ok";
+  })()`);
+  if (state !== "ok") fail(where, state);
+}
+
+const SIMULATED_STAMP = "Capture de référence — API factice SIMULATED — aucune mesure XM";
+
+/**
+ * Reference captures of the operational screens on the stub API (`--captures`), outside the repository. Each image
+ * carries a stamp, so that it can never be read as an XM measure, and its file name starts with `simulated-`.
+ */
+async function referenceShot(page, name) {
+  if (!capturesDir) return;
+  mkdirSync(capturesDir, { recursive: true });
+  await page.eval(`(() => {
+    const stamp = document.createElement("div");
+    stamp.id = "simulated-stamp";
+    stamp.textContent = ${JSON.stringify(SIMULATED_STAMP)};
+    stamp.setAttribute("style", "position:fixed;left:0;right:0;bottom:0;z-index:2147483647;padding:6px 12px;"
+      + "background:#7a1f1f;color:#fff;font:600 13px/1.4 system-ui,sans-serif;text-align:center;");
+    document.body.appendChild(stamp);
+  })()`);
+  await page.screenshot(join(capturesDir, `simulated-${name}.png`), "png");
+  await page.eval(`document.querySelector("#simulated-stamp")?.remove()`);
+}
+
 /** Targeted captures of the operational overview (`--captures`), outside the repository. */
 async function shot(page, name, full = false) {
   if (!capturesDir) return;
@@ -698,11 +880,37 @@ async function runOperational(page) {
       await axe(page, `axe ${where}`);
       await overflow(page, where);
       await shot(page, `op-sans-api-${theme}-${vp.width}`);
+      await page.goto("/system");
+      const system = `opérationnel sans API ${theme} ${vp.width} /system`;
+      await waitForText(page, /API locale injoignable/, system);
+      await operationalSystem(page, system, false);
+      await axe(page, `axe ${system}`);
+      await overflow(page, system);
+      for (const path of Object.keys(GOVERNANCE)) {
+        await page.goto(path);
+        const governance = `opérationnel sans API ${theme} ${vp.width} ${path}`;
+        await waitForText(page, /API locale injoignable/, governance);
+        await operationalGovernance(page, path, governance, false);
+        await axe(page, `axe ${governance}`);
+        await overflow(page, governance);
+      }
+      await page.goto("/lab");
+      const lab = `opérationnel sans API ${theme} ${vp.width} /lab`;
+      await waitForText(page, /API locale injoignable/, lab);
+      await operationalLab(page, lab, false);
+      await axe(page, `axe ${lab}`);
+      await overflow(page, lab);
+      await page.goto("/accounts");
+      const units = `opérationnel sans API ${theme} ${vp.width} /accounts`;
+      await waitForText(page, /API locale injoignable/, units);
+      await operationalAccountUnits(page, units, false);
+      await axe(page, `axe ${units}`);
+      await overflow(page, units);
     }
   }
   page.console.length = 0; // failed /api/ requests log network errors: expected without an API
   notes.push(
-    "opérationnel sans API : « injoignable » partout, environnement inconnu, aucun zéro ni maquette, axe 2 thèmes × 1440/375",
+    "opérationnel sans API : « injoignable » partout, environnement inconnu, aucun zéro ni maquette, axe 2 thèmes × 1440/375 ; /system, /mandates, /risk et /lab « injoignable » section par section",
   );
 
   // B. Stub API with SIMULATED responses.
@@ -716,8 +924,43 @@ async function runOperational(page) {
         const where = `opérationnel API factice ${theme} ${vp.width} /`;
         await waitForText(page, /En marche/, where);
         await operationalOverview(page, where);
+        if (
+          vp === DESKTOP &&
+          !(await page.eval(`document.body.innerText.includes("Aucune donnée XM n'est lue pour ce compte.")`))
+        )
+          fail(where, "compte sans relevé sans « aucune donnée XM »");
         await axe(page, `axe ${where}`);
         await shot(page, `op-api-factice-${theme}-${vp.width}`, vp.mobile);
+        await referenceShot(page, `vue-ensemble-${theme}-${vp.width}`);
+        await page.goto("/system");
+        const system = `opérationnel API factice ${theme} ${vp.width} /system`;
+        await waitForText(page, /En marche/, system);
+        await operationalSystem(page, system, true);
+        await axe(page, `axe ${system}`);
+        await overflow(page, system);
+        await referenceShot(page, `system-${theme}-${vp.width}`);
+        for (const path of Object.keys(GOVERNANCE)) {
+          await page.goto(path);
+          const governance = `opérationnel API factice ${theme} ${vp.width} ${path}`;
+          await waitForText(page, path === "/mandates" ? /m1-demo/ : /Non lue/, governance);
+          await operationalGovernance(page, path, governance, true);
+          await axe(page, `axe ${governance}`);
+          await overflow(page, governance);
+          await referenceShot(page, `${path.slice(1)}-${theme}-${vp.width}`);
+        }
+        await page.goto("/lab");
+        const lab = `opérationnel API factice ${theme} ${vp.width} /lab`;
+        await waitForText(page, /seance-exemple\.json/, lab);
+        await operationalLab(page, lab, true);
+        await axe(page, `axe ${lab}`);
+        await overflow(page, lab);
+        await referenceShot(page, `lab-${theme}-${vp.width}`);
+        await page.goto("/accounts");
+        const units = `opérationnel API factice ${theme} ${vp.width} /accounts`;
+        await waitForText(page, /Verrouillé/, units);
+        await operationalAccountUnits(page, units, true);
+        await axe(page, `axe ${units}`);
+        await overflow(page, units);
       }
     }
     await page.media("dark");
@@ -763,11 +1006,14 @@ async function runOperational(page) {
       await waitForText(page, /Non disponible : aucune source opérationnelle/, where);
       if (await page.eval(`/Maquette — données fictives|d-1042/.test(document.body.innerText)`))
         fail(where, "contenu de maquette en mode opérationnel");
+      if (!(await page.eval(`document.body.innerText.includes("Aucune donnée XM n'est lue par cette vue.")`)))
+        fail(where, "« aucune donnée XM » absent");
       await axe(page, `axe ${where}`);
+      if (path === NO_SOURCE_ROUTES[0]) await referenceShot(page, `sans-source-${path.slice(1)}`);
     }
     for (const line of page.console) fail("console opérationnel", line.slice(0, 200));
     notes.push(
-      `opérationnel API factice (SIMULATED) : priorités en tête, aucune commande, axe 2 thèmes × 1440/375, débordement ${WIDTHS.join("/")} px, clavier, ${NO_SOURCE_ROUTES.length} vues « non disponible »`,
+      `opérationnel API factice (SIMULATED) : priorités en tête, aucune commande, axe 2 thèmes × 1440/375, débordement ${WIDTHS.join("/")} px, clavier, /system lu sur /services, /integrity et /observation (D11 historique), /mandates et /risk lus sur leurs routes, /lab lu sur /simulations, « aucune donnée XM » sur le compte sans relevé et sur ${NO_SOURCE_ROUTES.length} vues « non disponible »${capturesDir ? `, captures de référence SIMULATED dans ${capturesDir}` : ""}`,
     );
   } finally {
     await new Promise((ok) => stub.close(ok));

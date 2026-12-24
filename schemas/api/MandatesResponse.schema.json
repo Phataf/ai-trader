@@ -1,0 +1,482 @@
+{
+  "$defs": {
+    "Availability": {
+      "description": "État d'une donnée, distinct de l'état de l'objet qu'elle décrit.",
+      "enum": [
+        "AVAILABLE",
+        "STALE",
+        "UNKNOWN",
+        "UNAVAILABLE",
+        "NOT_DEPLOYED"
+      ],
+      "title": "Availability",
+      "type": "string"
+    },
+    "ChainState": {
+      "enum": [
+        "VERIFIED",
+        "BROKEN",
+        "TOO_LONG",
+        "WITHHELD"
+      ],
+      "title": "ChainState",
+      "type": "string"
+    },
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "DocumentStatus": {
+      "description": "État d'un document signé à l'instant de la lecture, sur l'horloge de l'API.",
+      "enum": [
+        "IN_FORCE",
+        "PENDING",
+        "NOT_STARTED",
+        "EXPIRED",
+        "UNPROVEN",
+        "REAL_LOCKED"
+      ],
+      "title": "DocumentStatus",
+      "type": "string"
+    },
+    "EnvironmentKind": {
+      "description": "Type d'environnement d'une base (ADR 0034 §3), inscrit par la migration ``0003`` et jamais modifiable.",
+      "enum": [
+        "OPERATIONAL",
+        "SIMULATION"
+      ],
+      "title": "EnvironmentKind",
+      "type": "string"
+    },
+    "MandateView": {
+      "additionalProperties": false,
+      "description": "Une version d'un mandat signé, lue dans le registre expurgé. Un compte autre qu'un compte de démo n'est pas\nexposé (``account_refs`` vide pour un mandat réel).",
+      "properties": {
+        "account_refs": {
+          "items": {
+            "maxLength": 40,
+            "pattern": "^xm-demo-[a-z0-9][a-z0-9-]*$",
+            "type": "string"
+          },
+          "title": "Account Refs",
+          "type": "array"
+        },
+        "allowed_approaches": {
+          "items": {
+            "pattern": "^[A-Z][A-Z0-9_]{1,40}$",
+            "type": "string"
+          },
+          "title": "Allowed Approaches",
+          "type": "array"
+        },
+        "allowed_asset_classes": {
+          "items": {
+            "pattern": "^[A-Z][A-Z0-9_]{1,40}$",
+            "type": "string"
+          },
+          "title": "Allowed Asset Classes",
+          "type": "array"
+        },
+        "allowed_horizons": {
+          "items": {
+            "pattern": "^[A-Z][A-Z0-9_]{1,40}$",
+            "type": "string"
+          },
+          "title": "Allowed Horizons",
+          "type": "array"
+        },
+        "allowed_strategies": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 2,
+            "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+            "type": "string"
+          },
+          "title": "Allowed Strategies",
+          "type": "array"
+        },
+        "allowed_symbols": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 32,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9._#\\-]+$",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Allowed Symbols"
+        },
+        "capital_reference": {
+          "maxLength": 40,
+          "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+          "title": "Capital Reference",
+          "type": "string"
+        },
+        "effective_at": {
+          "format": "date-time",
+          "title": "Effective At",
+          "type": "string"
+        },
+        "envelope_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Envelope Sha256",
+          "type": "string"
+        },
+        "issued_at": {
+          "format": "date-time",
+          "title": "Issued At",
+          "type": "string"
+        },
+        "key_id": {
+          "pattern": "^[a-z0-9][a-z0-9\\-]{2,40}$",
+          "title": "Key Id",
+          "type": "string"
+        },
+        "limits": {
+          "$ref": "#/$defs/RiskLimitsView"
+        },
+        "loss_budget_per_cycle_usd": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Loss Budget Per Cycle Usd"
+        },
+        "loss_budget_total_usd": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Loss Budget Total Usd"
+        },
+        "mandate_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Mandate Id",
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "DEMO",
+            "REAL"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "received_at": {
+          "format": "date-time",
+          "title": "Received At",
+          "type": "string"
+        },
+        "signed_at": {
+          "format": "date-time",
+          "title": "Signed At",
+          "type": "string"
+        },
+        "simulated_account_refs": {
+          "default": [],
+          "items": {
+            "pattern": "^sim-s(0[1-9]|[1-9][0-9])$",
+            "type": "string"
+          },
+          "title": "Simulated Account Refs",
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/$defs/DocumentStatus"
+        },
+        "valid_from": {
+          "format": "date-time",
+          "title": "Valid From",
+          "type": "string"
+        },
+        "valid_until": {
+          "format": "date-time",
+          "title": "Valid Until",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "withheld_account_refs": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Withheld Account Refs",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mandate_id",
+        "version",
+        "mode",
+        "status",
+        "account_refs",
+        "simulated_account_refs",
+        "withheld_account_refs",
+        "valid_from",
+        "valid_until",
+        "issued_at",
+        "signed_at",
+        "received_at",
+        "effective_at",
+        "key_id",
+        "envelope_sha256",
+        "limits",
+        "capital_reference",
+        "loss_budget_total_usd",
+        "loss_budget_per_cycle_usd",
+        "allowed_asset_classes",
+        "allowed_approaches",
+        "allowed_horizons",
+        "allowed_strategies",
+        "allowed_symbols"
+      ],
+      "title": "MandateView",
+      "type": "object"
+    },
+    "ResponseMeta": {
+      "additionalProperties": false,
+      "properties": {
+        "api_version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Api Version",
+          "type": "string"
+        },
+        "database": {
+          "$ref": "#/$defs/Availability"
+        },
+        "environment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnvironmentKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "read_only": {
+          "const": true,
+          "default": true,
+          "title": "Read Only",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "api_version",
+        "generated_at",
+        "database",
+        "environment",
+        "read_only"
+      ],
+      "title": "ResponseMeta",
+      "type": "object"
+    },
+    "RiskLimitsView": {
+      "additionalProperties": false,
+      "description": "Limites signées d'un mandat (``RiskLimits``), montants et fractions en chaînes décimales exactes.",
+      "properties": {
+        "capital_floor": {
+          "maxLength": 40,
+          "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+          "title": "Capital Floor",
+          "type": "string"
+        },
+        "max_margin_fraction": {
+          "maxLength": 40,
+          "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+          "title": "Max Margin Fraction",
+          "type": "string"
+        },
+        "max_open_risk_multiple": {
+          "maxLength": 40,
+          "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+          "title": "Max Open Risk Multiple",
+          "type": "string"
+        },
+        "max_positions": {
+          "minimum": 1,
+          "title": "Max Positions",
+          "type": "integer"
+        },
+        "max_spread_multiple": {
+          "maxLength": 40,
+          "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+          "title": "Max Spread Multiple",
+          "type": "string"
+        },
+        "max_trades_per_day": {
+          "minimum": 1,
+          "title": "Max Trades Per Day",
+          "type": "integer"
+        },
+        "pause_after_consecutive_losses": {
+          "minimum": 1,
+          "title": "Pause After Consecutive Losses",
+          "type": "integer"
+        },
+        "pause_minutes": {
+          "minimum": 0,
+          "title": "Pause Minutes",
+          "type": "integer"
+        },
+        "risk_per_trade": {
+          "maxLength": 40,
+          "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+          "title": "Risk Per Trade",
+          "type": "string"
+        }
+      },
+      "required": [
+        "risk_per_trade",
+        "max_open_risk_multiple",
+        "max_positions",
+        "max_trades_per_day",
+        "pause_after_consecutive_losses",
+        "pause_minutes",
+        "capital_floor",
+        "max_margin_fraction",
+        "max_spread_multiple"
+      ],
+      "title": "RiskLimitsView",
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "description": "Provenance d'une donnée : la table ou le fichier lu, et la provenance déclarée des lignes s'il y en a une.",
+      "properties": {
+        "data_origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DataOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name": {
+          "maxLength": 80,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "data_origin"
+      ],
+      "title": "Source",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Mandats signés (flux ``control.mandates``). ``availability`` n'est ``AVAILABLE`` que si le flux est vérifié et\nchaque corps lisible ; sinon aucun mandat n'est « en vigueur ». Les brouillons n'ont aucune source\nopérationnelle.",
+  "properties": {
+    "availability": {
+      "$ref": "#/$defs/Availability"
+    },
+    "chain_state": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ChainState"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "drafts_availability": {
+      "$ref": "#/$defs/Availability"
+    },
+    "mandates": {
+      "items": {
+        "$ref": "#/$defs/MandateView"
+      },
+      "title": "Mandates",
+      "type": "array"
+    },
+    "meta": {
+      "$ref": "#/$defs/ResponseMeta"
+    },
+    "records": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Records"
+    },
+    "source": {
+      "$ref": "#/$defs/Source"
+    },
+    "unreadable_records": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Unreadable Records",
+      "type": "integer"
+    },
+    "withheld_records": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Withheld Records",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "meta",
+    "availability",
+    "chain_state",
+    "records",
+    "withheld_records",
+    "unreadable_records",
+    "mandates",
+    "drafts_availability",
+    "source"
+  ],
+  "title": "MandatesResponse",
+  "type": "object"
+}

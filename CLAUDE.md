@@ -76,6 +76,8 @@ src/traderia/models_gateway/ passerelle de modèles (lot 3)
 src/traderia/sources/     gestionnaire de sources (lot 3)
 src/traderia/agent/       AI Trader (lot 3)
 src/traderia/lab/         AI Research Lab (lot 2)
+src/traderia/runtime/     racine de composition : adaptateurs des ports, aucune décision (ADR 0044)
+src/traderia/strategy_runtime/ racine du producteur de stratégie, simulation seulement (ADR 0044, amendement 1)
 mql5/                     gardien MQL5
 ui/                       interface web (lot 4)
 config/                   configurations sans secret ; clés publiques
@@ -99,7 +101,7 @@ uv run mypy                                  # src, tests et scripts, strict
 uv run lint-imports
 uv run python scripts/export_schemas.py      # après toute modification d'un contrat
 uv run traderia config check                 # CLI d'administration : docs/runbook/cli-administration.md
-uv run pytest -m demo --demo-account xm-demo-a   # sur le VPS seulement, compte de DÉMO
+# Essais demo (-m demo) : jamais sans un accord distinct du propriétaire pour cet essai-là, compte de DÉMO seulement
 ```
 
 ## Conventions

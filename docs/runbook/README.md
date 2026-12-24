@@ -23,3 +23,25 @@ Déjà disponibles :
   restauration, import des chaînes du 1.1, tests), jalon 1.2.
 - `points-de-controle.md` : points de contrôle signés (dépôts local et indépendant, clé, fréquence, fraîcheur,
   vérification au démarrage et à la restauration, rotation, reprise après incident), jalon 1.2.
+- `arret-urgence.md` : arrêt d'urgence (arrêter, lire l'état, réarmer, fichiers perdus), jalon 1.8 ; outillage hors
+  ligne, fermeture réelle non prouvée tant que le gardien MQL5 n'est pas recetté en démo.
+- `demarrage-interface.md` : démarrage de l'interface en lecture seule (base, API de lecture, interface), ports,
+  prérequis, refus au démarrage et affichage quand un élément manque ; le démarrage réel de l'API reste un geste du
+  propriétaire, jalon 4.2.
+- `demonstration-lecture-seule.md` : démonstration réelle jouée par le propriétaire (origine, fraîcheur et limites
+  de chaque écran) et captures de référence `SIMULATED` de l'API factice, aux heures fictives, jalon 4.2.
+- `journal-des-sorties.md` : journal des sorties (tables, écriture par une fonction réservée à `tia_control`, écriture
+  idempotente, refus à la relecture, verrou par compte, délais qui bornent une attente), jalon 1.7.3, lots S4 et S5 ;
+  migration 0017 testée sur les bases jetables de la CI seulement.
+- `journal-des-commandes.md` : journal durable des commandes (états, écriture sous le bail et retentée sans jamais
+  renvoyer d'ordre, refus de la base, balayage des échéances, ce que la passerelle laisse partir, alertes), jalon 1.7.3 ;
+  migration 0018 testée sur les bases jetables de la CI seulement.
+- `faits-simules.md` : intégrité, calendrier et coûts du service de contrôle en simulation (ce qui est vérifié et ce qui
+  ne l'est pas, déclaration du calendrier d'une session, commission commune au courtier factice et au contrôle).
+- `boucle-simulee.md` : ordre d'un passage de la boucle du service de contrôle en simulation, alertes et limites.
+- `service-simule.md` : le service de contrôle en simulation (`traderia-runtime`) : mandat d'une session, démarrage,
+  arrêt normal, coupure, codes de sortie, limites.
+- `producteur-simulation.md` : producteur de stratégie en simulation (`traderia-strategy-sim`) : prérequis, contrôles
+  avant la première passe, écriture, arrêt et reprise, refus au démarrage ; il lui faut les séries M15 et D1.
+- `demarrage-arret-reprise.md` : ordre de démarrage, d'arrêt et de reprise de la première plateforme (observation de A
+  ou simulation, jamais les deux), garde du compte affiché avant chaque séance ; partie générale, pas encore éprouvée.

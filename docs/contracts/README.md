@@ -27,9 +27,9 @@ que le code impose ou que les composants doivent vérifier.
   (`MarketDataPort.data_origin`), jamais d'un paramètre ; une donnée simulée porte `SIMULATED`, jamais `XM_DEMO`
   (ADR 0034, test de garde `tests/unit/test_xm_label_guard.py`).
 
-## Versions et compatibilité (ADR 0034 et 0036)
+## Versions et compatibilité (ADR 0034, 0036 et 0046)
 
-Huit contrats sont en version 2. Leur forme ne change pas (mêmes champs, mêmes types, même sérialisation canonique ;
+Sept contrats sont en version 2 et `SignedEnvelope` en version 3. Leur forme ne change pas (mêmes champs, mêmes types, même sérialisation canonique ;
 schémas JSON identiques pour les sept contrats de l'ADR 0034) :
 
 | Contrat | v1 | v2 |
@@ -37,7 +37,7 @@ schémas JSON identiques pour les sept contrats de l'ADR 0034) :
 | `TradeIntent`, `ExecutionReport`, `AccountSnapshot`, `DealRecord`, `TradeRecord` | Démo : `XM_DEMO` ; réel : `XM_REAL` | Démo : `XM_DEMO` ou `SIMULATED` ; réel : `XM_REAL` ; `EXTERNAL_HISTORICAL` jamais (`execution_origin_allowed`) |
 | `LedgerEntry` | `XM_DEMO`, `XM_REAL` | `XM_DEMO`, `XM_REAL`, `SIMULATED` ; remise à niveau virtuelle jamais en `XM_REAL` |
 | `SymbolSpec` | `XM_DEMO`, `XM_REAL` | `XM_DEMO`, `XM_REAL`, `SIMULATED` |
-| `SignedEnvelope` | Cinq types de documents | Six : `StrategyStatusDecision` en plus ; `envelope_version` reste 1, format signé inchangé |
+| `SignedEnvelope` | Cinq types de documents | v2 (ADR 0036) : six, `StrategyStatusDecision` en plus ; v3 (ADR 0046) : sept, `CalendarVerification` en plus ; `envelope_version` reste 1, format signé inchangé, aucun document déjà signé n'est à resigner |
 
 Inchangés : `QualificationCertificate` (preuves XM seulement), `ExperimentCampaign` (`XM_DEMO`), tous les documents
 signés existants (version 1).
@@ -73,11 +73,16 @@ retirer.
 ```
 PENDING --(vérifications passerelle)--> SENDING --(order_send)--> SENT | FILLED | PARTIALLY_FILLED | REJECTED
 PENDING --(échéance, arrêt d'urgence, signature invalide)--> EXPIRED | CANCELLED | REJECTED
-SENDING --(coupure, délai, redémarrage)--> UNKNOWN --(réconciliation)--> FILLED | SENT | FAILED
+SENDING --(coupure, délai, redémarrage)--> UNKNOWN --(réconciliation)--> FILLED | SENT | FAILED | PARTIALLY_FILLED
 ```
 
 `SENDING` est validé en base avant l'appel au terminal. `UNKNOWN` n'est jamais renvoyé automatiquement. Un
 `command_id` ne produit jamais plus d'un ordre au courtier.
+
+`PARTIALLY_FILLED` est définitif : exécution partielle, reliquat clos chez le courtier. Depuis `UNKNOWN`, il ne
+s'atteint que par la réconciliation, sur un résultat définitif. Un reliquat encore ouvert laisse la commande `UNKNOWN`
+et son entrée au registre des issues inconnues, qui bloque les entrées jusqu'à sa clôture ; rien n'est renvoyé
+(ADR 0045).
 
 ### Journal des transactions (C2)
 
@@ -105,6 +110,8 @@ SENDING --(coupure, délai, redémarrage)--> UNKNOWN --(réconciliation)--> FILL
 | `Tick`, `Bar`, `SpreadSample` | Connecteur (collecte) | Stratégies, agent, laboratoire | Parquet `{origine}/{compte}/{nature}/{symbole}/{AAAA}/{MM}/{JJ}` | ask >= bid ; barres cohérentes ; heure serveur brute conservée |
 | `ServerClockSample` | Connecteur | Tous | Table `server_clock` | Décalage surveillé aux changements d'heure |
 | `CalendarEvent` | Gardien (export) puis connecteur | Risk Engine (fenêtres d'annonces), agent, laboratoire | Fichier puis table `calendar_events` | Source `MQL5_CALENDAR` |
+| `ScheduledReleaseList` (avec `ScheduledRelease`) | Propriétaire (saisie à la main depuis les calendriers des producteurs) | Producteur `traderia.collect.calendar`, puis lecture par `control.risk` (ADR 0046) | Fichier `config/calendar/eurusd-official.yaml`, non livré | `EXTERNAL_HISTORICAL`, `untrusted` ; `source_kind` par source (`OFFICIAL_SCHEDULE`, `PUBLISHER_SCHEDULE` pour un indice privé) ; validité de 93 jours au plus ; couverture déclarée pour chaque catégorie de la liste fermée ; fenêtres `EXACT`, `RANGE`, `DAY` dans le fuseau IANA de l'éditeur ; liste vide mais couverte valable |
+| `CalendarVerification` | Propriétaire (`SignedEnvelope`, clé `owner-*`) | Producteur du calendrier officiel | Enveloppe signée, une par jour de trading | Engage les versions et empreintes SHA-256 de la liste et de la table d'importance et les risques résiduels déclarés ; déclaration fixe ; `verified_at` jamais dans l'avenir, 24 h au plus ; la plus récente gouverne (ADR 0046) |
 | Marge par lot | Connecteur (`order_calc_margin`, toutes les 60 s) | Risk Engine | Table `margin_cache` | Prix et instant de calcul joints ; marge de sécurité de 10 % appliquée par le Risk Engine |
 
 ## Contrôle
@@ -123,7 +130,7 @@ SENDING --(coupure, délai, redémarrage)--> UNKNOWN --(réconciliation)--> FILL
 | `EvaluationWindows` | Propriétaire (`config/control/evaluation_windows.yaml`, revue de code) | Portes, laboratoire, rapports | Fichier, copie en table `evaluation_windows` | En jours de trading, trades ou heures, jamais en cycles ; planchers imposés |
 | `TargetEvent` | Gestionnaire de cycles (lot 1), enrichi par l'agent (lot 3) | Notifications, interface, audit | Table `target_events` | Action appliquée jamais un retrait ; options présentées au propriétaire |
 | `QualificationCertificate` | Évaluateur de la porte (lot 5), enveloppe signée par la clé de la porte | Risk Engine | Table `certificates` | Lié à l'artefact exact (empreintes du code et de la configuration, version, instruments, horizons, risque, base et multiple de dimensionnement, modèle de coûts) ; `covers()` exige aussi les règles de dimensionnement du mandat ; provenance XM seule ; au moins 150 trades ; p de Holm au plus alpha ; alpha au plus 5 % ; contrôle aléatoire battu et borne basse de l'avantage positive pour `PASSED` ; validité de 90 jours au plus ; le statut déclaré dans `StrategyRef` n'est jamais cru |
-| `KillSwitchState` | Contrôle | Tous | Table `kill_switch_state` | Réarmement par document signé du propriétaire |
+| `KillSwitchState` | Contrôle | Tous | Table `kill_switch_states`, copie du journal local | Réarmement par document signé du propriétaire |
 
 ## Gardien MQL5
 
@@ -225,7 +232,10 @@ Figés au jalon 2.1 (ADR 0035, huit contrats) : `DatasetDescriptor`, `DataQualit
 négatif, provenance la plus faible), `StrategySpec` (version figée), `StrategyStatusChange` (journal des statuts en
 ajout seul ; un changement décidé par le propriétaire est accompagné d'une `StrategyStatusDecision` signée, ADR 0036),
 `KnowledgeEntry` (connaissance avec preuves, `knowledge_as_of`, revendication `MARKET`, `TECHNICAL` ou `SYNTHETIC`) et
-`RegimeState` (`usable_at`, `INSUFFICIENT_DATA` motivé). Détail des invariants : ADR 0035 et `docs/lab/`. Rôles de
+`RegimeState` (`usable_at`, `INSUFFICIENT_DATA` motivé). ADR 0047 : `ExperimentSpec` passe en version 2 avec le
+champ facultatif `random_witness` (contrat figé `RandomWitnessDeclaration`, témoin aléatoire du critère R7), omis de
+toute forme sérialisée quand il est absent : aucune empreinte existante ne change. Détail des invariants : ADR 0035 et
+`docs/lab/`. Rôles de
 base : le laboratoire écrit dans le schéma `lab` ; il lit les données de marché et le journal des trades par des vues
 en lecture seule ; l'AI Trader lit les connaissances et les états de régime en lecture seule (rôle `tia_agent`).
 

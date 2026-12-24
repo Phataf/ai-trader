@@ -16,6 +16,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Final
 
+from traderia.control.simulation import NO_ADMISSION, SimulationStatus
 from traderia.core.contracts import (
     CalendarEvent,
     CheckResult,
@@ -257,9 +258,26 @@ def check_integrity(
 
 
 def check_strategy_status(
-    *, status: VerifiedStatus | None, source: StrategyRef, mandate: Mandate, certificate_verified: bool
+    *,
+    status: VerifiedStatus | SimulationStatus | None,
+    source: StrategyRef,
+    mandate: Mandate,
+    certificate_verified: bool,
+    intent_origin: DataOrigin | None = None,
+    account_ref: str | None = None,
 ) -> CheckResult:
-    """Statut recalculé depuis le journal vérifié ; ``source.declared_status`` n'est jamais cru (ADR 0022, C7)."""
+    """Statut recalculé depuis le journal vérifié ; ``source.declared_status`` n'est jamais cru (ADR 0022, C7).
+
+    ``intent_origin`` et ``account_ref`` : provenance et compte de l'intention. Seul le statut de simulation les lit ;
+    absents, il refuse."""
+    if isinstance(status, SimulationStatus):
+        return _simulation_status(status, source, mandate, intent_origin=intent_origin, account_ref=account_ref)
+    return _journal_status(status, source, mandate, certificate_verified=certificate_verified)
+
+
+def _journal_status(
+    status: VerifiedStatus | None, source: StrategyRef, mandate: Mandate, *, certificate_verified: bool
+) -> CheckResult:
     if status is None:
         return _no(RULE_STATUS, "statut vérifié indisponible")
     if (status.strategy_id, status.version) != (source.strategy_id, source.strategy_version):
@@ -272,6 +290,27 @@ def check_strategy_status(
     if mandate.offensive:
         return _offensive_status(status.status, certificate_verified=certificate_verified)
     return _ok(RULE_STATUS)
+
+
+def _simulation_status(
+    status: SimulationStatus,
+    source: StrategyRef,
+    mandate: Mandate,
+    *,
+    intent_origin: DataOrigin | None,
+    account_ref: str | None,
+) -> CheckResult:
+    """Stratégie non admise, déclarée pour une session simulée. Jamais offensif, quel que soit le certificat."""
+    ours = status.scope.account_ref
+    if intent_origin is not DataOrigin.SIMULATED:
+        return _no(RULE_STATUS, "statut de simulation : intention d'une autre provenance")
+    if account_ref != ours or mandate.account_refs != (ours,):
+        return _no(RULE_STATUS, "statut de simulation : intention ou mandat d'un autre compte")
+    if not status.names(source):
+        return _no(RULE_STATUS, "stratégie différente de celle déclarée pour la simulation")
+    if mandate.offensive:
+        return _no(RULE_STATUS, "risque offensif sous le statut de simulation")
+    return CheckResult(rule_id=RULE_STATUS, passed=True, detail=NO_ADMISSION)
 
 
 def _offensive_status(status: ValidationStatus | None, *, certificate_verified: bool) -> CheckResult:

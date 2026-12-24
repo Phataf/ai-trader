@@ -8,17 +8,27 @@ l'horloge injectée, jamais sur ``now()`` de la base.
 
 from __future__ import annotations
 
-import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
-from typing import Any, Final
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Final
+from uuid import UUID
 
 from traderia.api import read as r
+from traderia.api.account_units import account_units_response
 from traderia.api.accounts import DeclaredAccounts
+from traderia.api.chains import verify_chain
+from traderia.api.freshness import DEFAULT_SNAPSHOT_STALE_SECONDS
+from traderia.api.governance import mandates_response, risk_response
+from traderia.api.mvp_screens import exploratory_results_response, incidents_response, simulation_chain_response
+from traderia.api.observation_report import ObservationReader, observation_response
+from traderia.api.ops.health import HeartbeatSettings, derive_health
+from traderia.api.reading import Read, attempt
 from traderia.api.schemas import (
     AccountSnapshotView,
     AccountsResponse,
+    AccountUnitsResponse,
     AccountView,
     Availability,
     ChainState,
@@ -26,26 +36,48 @@ from traderia.api.schemas import (
     DeclaredAccount,
     EnvironmentResponse,
     EnvironmentView,
+    ExploratoryResultsResponse,
+    IncidentsResponse,
     IntegrityResponse,
     KillSwitchView,
+    MandatesResponse,
+    ObservationResponse,
     QueuesView,
     QueueView,
     ReportedStatus,
     ResponseMeta,
+    RiskResponse,
     ServerClockView,
+    ServiceSessionsResponse,
     ServicesResponse,
     ServiceView,
+    SimulationChainResponse,
+    SimulationsResponse,
     Source,
 )
-from traderia.core.contracts.enums import DataOrigin
+from traderia.api.service_sessions import (
+    service_sessions_response,
+    unread_sessions,
+    verified_audit_events,
+    verified_sessions,
+)
+from traderia.api.simulation_chain import (
+    Reading,
+    SessionContext,
+    SimulationReads,
+    SimulationRows,
+    audited_losses,
+    audited_refusals,
+    chain_response,
+    with_consumption,
+)
+from traderia.api.simulation_chain import incidents_response as simulation_incidents_response
+from traderia.api.simulations import NO_DIRECTORY, SimulationsReader
+from traderia.api.stop_reading import control_beat
+from traderia.core.contracts.enums import DataOrigin, KillSwitchLevel
 from traderia.core.ports import Clock
 from traderia.core.provenance import EnvironmentKind
-from traderia.core.signing import CanonicalizationError
-from traderia.observability.logging import get_logger
-from traderia.storage.chained_log import GENESIS, record_hash
-from traderia.storage.db.roles import ALL_SERVICE_ROLES, QUEUES
-
-log = get_logger("traderia.api")
+from traderia.storage.db.roles import ALL_SERVICE_ROLES, QUEUES, UI_SNAPSHOT_VIEW
 
 # Services attendus : tous les comptes de service sauf l'interface elle-même.
 # Tous les comptes de service, passerelle de modèles (0008) comprise : un service absent se lit « non déployé ».
@@ -54,33 +86,13 @@ _RUNNING: Final = frozenset({"running", "ok", "up", "ready"})
 _DEGRADED: Final = frozenset({"degraded", "warning"})
 _STOPPED: Final = frozenset({"stopped", "stopping", "down", "failed"})
 FUTURE_TOLERANCE: Final = timedelta(seconds=60)
-_DECIMAL_CHARS: Final = frozenset("-0123456789.")
+_SNAPSHOT_SOURCE: Final = f"tia.{UI_SNAPSHOT_VIEW}"
 
 
 @dataclass(frozen=True, slots=True)
 class Freshness:
     service_stale_after_seconds: int = 120
-    snapshot_stale_after_seconds: int = 300
-
-
-@dataclass(frozen=True, slots=True)
-class Read[T]:
-    """Résultat d'une lecture : la valeur, ou l'état qui la remplace."""
-
-    value: T | None
-    availability: Availability
-
-
-def attempt[T](section: str, work: Callable[[], T]) -> Read[T]:
-    """Exécute une lecture ; journalise un échec par sa classe et son code SQLSTATE seulement."""
-    try:
-        return Read(work(), Availability.AVAILABLE)
-    except r.NotDeployedError as exc:
-        log.info("api_read_not_deployed", section=section, sqlstate=exc.sqlstate)
-        return Read(None, Availability.NOT_DEPLOYED)
-    except r.ReadError as exc:
-        log.warning("api_read_unavailable", section=section, error=exc.kind, sqlstate=exc.sqlstate)
-        return Read(None, Availability.UNAVAILABLE)
+    snapshot_stale_after_seconds: int = DEFAULT_SNAPSHOT_STALE_SECONDS  # H-UI-SNAPSHOT-STALE, réglable
 
 
 def _age(now: datetime, at: datetime) -> int:
@@ -108,11 +120,20 @@ class Assembler:
         clock: Clock,
         declared: Callable[[], DeclaredAccounts],
         freshness: Freshness | None = None,
+        simulations: SimulationsReader | None = None,
+        *,
+        observation: ObservationReader | None = None,
+        simulation_reads: SimulationReads | None = None,  # ``serve-sim`` seulement : vues de la migration 0019
+        heartbeat: HeartbeatSettings | None = None,  # seuils de l'arrêt d'urgence confirmé ; défaut : valeurs livrées
     ) -> None:
+        self._simulation_reads = simulation_reads
+        self._heartbeat = heartbeat or HeartbeatSettings()
         self._repo = repository
         self._clock = clock
         self._declared = declared
         self._freshness = freshness or Freshness()
+        self._simulations = simulations
+        self._observation = observation
 
     # --- commun -------------------------------------------------------------------------------------------------
 
@@ -200,12 +221,14 @@ class Assembler:
             meta=meta,
             chains=chain_views,
             chains_availability=chains_availability,
-            kill_switch=self._kill_switch(),
+            kill_switch=self._kill_switch(now),
             queues=self._queues(now),
         )
 
-    def _kill_switch(self) -> KillSwitchView:
+    def _kill_switch(self, now: datetime) -> KillSwitchView:
+        """Règle de ``stop_reading``. Le battement se lit avant la ligne : il ne confirme jamais plus qu'elle."""
         source = Source(name="tia.kill_switch_states")
+        services = attempt("services", self._repo.services)
         result = attempt("kill_switch", self._repo.kill_switch)
         if result.availability is not Availability.AVAILABLE:
             return KillSwitchView(availability=result.availability, source=source)
@@ -215,11 +238,19 @@ class Assembler:
         level = (
             row.level if row.level.isupper() and row.level.replace("_", "").isalpha() and len(row.level) <= 40 else None
         )
+        if level is None:
+            return KillSwitchView(
+                availability=Availability.UNKNOWN, since=row.since, recorded_at=row.recorded_at, source=source
+            )
+        beat = control_beat(derive_health(services.value, now, self._heartbeat))
+        if level == KillSwitchLevel.NONE and not beat.healthy:
+            return KillSwitchView(availability=Availability.UNKNOWN, service_beat_at=beat.last_beat, source=source)
         return KillSwitchView(
-            availability=Availability.AVAILABLE if level else Availability.UNKNOWN,
+            availability=Availability.AVAILABLE if beat.healthy else Availability.STALE,
             level=level,
             since=row.since,
             recorded_at=row.recorded_at,
+            service_beat_at=beat.last_beat,
             source=source,
         )
 
@@ -250,6 +281,138 @@ class Assembler:
                 )
             )
         return QueuesView(availability=Availability.AVAILABLE, queues=tuple(views), read_at=now, source=source)
+
+    # --- mandats et risques (consultation) ----------------------------------------------------------------------
+
+    def mandates(self) -> MandatesResponse:
+        meta, _ = self._environment()
+        chains = attempt("chains", self._repo.chains)
+        return mandates_response(meta, chains.value or (), chains.availability, meta.generated_at)
+
+    def risk(self) -> RiskResponse:
+        meta, _ = self._environment()
+        chains = attempt("chains", self._repo.chains)
+        stop = self._kill_switch(meta.generated_at)
+        response = risk_response(meta, chains.value or (), chains.availability, stop, meta.generated_at)
+        if self._simulation_reads is None:
+            return response
+        control_ok = self._control_ok(meta)
+        rows = self._simulation_rows(meta)
+        context = None if rows.value is None else self._session_context(control_ok, chains.value)
+        today = meta.generated_at.astimezone(UTC).date()
+        return with_consumption(response, rows.value, rows.availability, today, context)
+
+    # --- séances simulées ---------------------------------------------------------------------------------------
+
+    def simulations(self) -> SimulationsResponse:
+        meta, _ = self._environment()
+        reader = self._simulations
+        if reader is None:
+            return SimulationsResponse(
+                meta=meta,
+                availability=Availability.NOT_DEPLOYED,
+                source=Source(name=NO_DIRECTORY, data_origin=DataOrigin.SIMULATED),
+                max_files=0,
+                max_file_bytes=0,
+                sessions=(),
+                refused=(),
+                unread_files=0,
+                ignored_entries=0,
+            )
+        read = reader.read()
+        return SimulationsResponse(
+            meta=meta,
+            availability=read.availability,
+            source=Source(name=reader.shown_as, data_origin=DataOrigin.SIMULATED),
+            max_files=reader.policy.max_files,
+            max_file_bytes=reader.policy.max_file_bytes,
+            sessions=read.sessions,
+            refused=read.refused,
+            unread_files=read.unread_files,
+            ignored_entries=read.ignored_entries,
+        )
+
+    # --- observation historique du compte de démo A (D11) -----------------------------------------------------
+
+    def observation(self) -> ObservationResponse:
+        meta, _ = self._environment()
+        return observation_response(meta, self._observation)
+
+    # --- chaîne simulée : lue sur une base SIMULATION par ``serve-sim`` -----------------------------------------
+
+    def _simulation_rows(self, meta: ResponseMeta) -> Read[SimulationRows]:
+        reader = self._simulation_reads
+        if reader is None:
+            return Read(None, Availability.NOT_DEPLOYED)
+        if meta.environment is None and meta.database is Availability.UNAVAILABLE:
+            return Read(None, Availability.UNAVAILABLE)  # base coupée : injoignable, pas « non déployée »
+        if meta.environment is not EnvironmentKind.SIMULATION:
+            return Read(None, Availability.NOT_DEPLOYED)
+        return attempt("simulation_views", reader.simulation_rows)
+
+    def _control_ok(self, meta: ResponseMeta) -> bool:
+        """Le service de contrôle bat-il en ordre ? Lu avant les lignes : il ne confirme jamais plus qu'elles."""
+        if meta.environment is not EnvironmentKind.SIMULATION:
+            return False
+        services = attempt("services", self._repo.services)
+        if services.value is None:
+            return False
+        return control_beat(derive_health(services.value, meta.generated_at, self._heartbeat)).healthy
+
+    def _session_context(self, control_ok: bool, streams: Sequence[r.ChainStream] | None) -> SessionContext:
+        snapshots = attempt("account_snapshots", self._repo.latest_snapshots)
+        return SessionContext(
+            sessions=None if streams is None else verified_sessions(streams),
+            control_ok=control_ok,
+            readings={row.account_ref: Reading(row.captured_at, row.open_positions) for row in snapshots.value or ()},
+        )
+
+    def _audited_outcomes(self) -> tuple[frozenset[UUID] | None, frozenset[UUID] | None]:
+        """Refus et pertes du journal ; ``None`` : journal illisible ou non démontré, les nombres sont inconnus."""
+        chains = attempt("audit", self._repo.chains)
+        events = None if chains.value is None else verified_audit_events(chains.value)
+        return (None, None) if events is None else (audited_refusals(events), audited_losses(events))
+
+    def simulation_chain(self) -> SimulationChainResponse:
+        meta, _ = self._environment()
+        if self._simulation_reads is None:
+            return simulation_chain_response(meta)
+        control_ok = self._control_ok(meta)
+        rows = self._simulation_rows(meta)
+        context = None
+        if rows.value is not None:
+            context = self._session_context(control_ok, attempt("audit", self._repo.chains).value)
+        return chain_response(meta, rows.value, rows.availability, context)
+
+    # --- écrans du MVP, phase 1 : aucun lecteur branché (NOT_DEPLOYED) ----------------------------------------
+
+    def exploratory_results(self) -> ExploratoryResultsResponse:
+        meta, _ = self._environment()
+        return exploratory_results_response(meta)
+
+    def incidents(self) -> IncidentsResponse:
+        meta, _ = self._environment()
+        if self._simulation_reads is None:
+            return incidents_response(meta)
+        rows = self._simulation_rows(meta)
+        return simulation_incidents_response(meta, rows.value, rows.availability, *self._audited_outcomes())
+
+    def service_sessions(self) -> ServiceSessionsResponse:
+        """Lues sur une base ``SIMULATION`` seulement : ailleurs, le journal n'est pas même ouvert."""
+        meta, view = self._environment()
+        if meta.environment is not EnvironmentKind.SIMULATION:
+            availability = view.availability if meta.environment is None else Availability.NOT_DEPLOYED
+            return unread_sessions(meta, availability)
+        result = attempt("service_sessions", self._repo.chains)
+        if result.value is None:
+            return unread_sessions(meta, result.availability)
+        return service_sessions_response(meta, result.value)
+
+    # --- unités de compte (option O1) : liste du code, observation de A reprise de /observation ---------------
+
+    def account_units(self) -> AccountUnitsResponse:
+        meta, _ = self._environment()
+        return account_units_response(meta, observation_response(meta, self._observation))
 
     # --- comptes ------------------------------------------------------------------------------------------------
 
@@ -294,29 +457,6 @@ def _reported(status: str) -> ReportedStatus:
     return ReportedStatus.UNRECOGNIZED
 
 
-def verify_chain(rows: Sequence[r.ChainRow], count: int) -> ChainState:  # noqa: PLR0911 - un refus par écart
-    """Recalcule les empreintes et le chaînage d'un flux complet, comme ``traderia.storage.db.streams``."""
-    if len(rows) != count:
-        return ChainState.BROKEN
-    prev = GENESIS
-    for position, row in enumerate(rows):
-        if row.seq != position or row.prev_hash != prev:
-            return ChainState.BROKEN
-        try:
-            body = json.loads(row.body_json)
-        except ValueError:
-            return ChainState.BROKEN
-        if not isinstance(body, dict):
-            return ChainState.BROKEN
-        try:
-            if record_hash(row.seq, row.prev_hash, body) != row.hash:
-                return ChainState.BROKEN
-        except CanonicalizationError:
-            return ChainState.BROKEN
-        prev = row.hash
-    return ChainState.VERIFIED
-
-
 def _chain_view(stream: r.ChainStream) -> ChainView:
     state = ChainState.TOO_LONG if stream.rows is None else verify_chain(stream.rows, stream.count)
     return ChainView(
@@ -326,7 +466,7 @@ def _chain_view(stream: r.ChainStream) -> ChainView:
         state=state,
         records=stream.count,
         head_recorded_at=stream.head_recorded_at,
-        source=Source(name=f"tia.{stream.table}"),
+        source=Source(name=f"tia.{r.CHAIN_RELATIONS[stream.table]}"),
     )
 
 
@@ -337,79 +477,38 @@ def _origin(value: str) -> DataOrigin | None:
         return None
 
 
-def _decimal(value: Any) -> str | None:
-    if isinstance(value, bool) or not isinstance(value, str | int):
-        return None  # un flottant n'est jamais un montant exact
-    text = str(value)
-    if not text or not set(text) <= _DECIMAL_CHARS or text.count(".") > 1 or "-" in text[1:]:
-        return None
-    return text
-
-
-def _upper_token(value: Any) -> str | None:
-    if isinstance(value, str) and 2 <= len(value) <= 40 and value.replace("_", "").isalpha() and value.isupper():
-        return value
-    return None
-
-
-def _currency(value: Any) -> str | None:
-    if isinstance(value, str) and len(value) == 3 and value.isalpha() and value.isupper():
-        return value
-    return None
-
-
-def _instant(value: Any) -> datetime | None:
-    if not isinstance(value, str) or len(value) > 40:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo is not None else None
-
-
-def _flag(value: Any) -> bool | None:
-    return value if isinstance(value, bool) else None
+def _amount(value: Decimal | None) -> str | None:
+    """Écriture positionnelle exacte, jamais d'exposant."""
+    return None if value is None else format(value, "f")
 
 
 def _snapshot_view(
     row: r.SnapshotRow | None, availability: Availability, now: datetime, stale: int
 ) -> AccountSnapshotView:
-    """Champs affichables d'une photographie, lus un à un dans son contenu : tout autre champ (numéro de compte,
-    serveur, levier…) est ignoré sans jamais être copié."""
+    """Dernière photographie, déjà réduite en base aux champs affichables. Un montant absent ou illisible rend le bloc
+    « Inconnu », jamais nul."""
     if availability is not Availability.AVAILABLE:
-        return AccountSnapshotView(availability=availability, source=Source(name="tia.account_snapshots"))
+        return AccountSnapshotView(availability=availability, source=Source(name=_SNAPSHOT_SOURCE))
     if row is None:
-        return AccountSnapshotView(availability=Availability.NOT_DEPLOYED, source=Source(name="tia.account_snapshots"))
-    source = Source(name="tia.account_snapshots", data_origin=_origin(row.data_origin))
-    try:
-        payload: Mapping[str, Any] = json.loads(row.payload)
-        if not isinstance(payload, dict):
-            raise ValueError
-    except ValueError:
-        return AccountSnapshotView(availability=Availability.UNKNOWN, captured_at=row.captured_at, source=source)
-    fields = {
-        "balance": _decimal(payload.get("balance")),
-        "equity": _decimal(payload.get("equity")),
-        "margin": _decimal(payload.get("margin")),
-        "free_margin": _decimal(payload.get("free_margin")),
-    }
-    complete = all(v is not None for v in fields.values()) and source.data_origin is not None
-    fresh = _fresh(now, row.captured_at, stale)
-    positions = payload.get("positions")
-    server_time = _instant(payload.get("server_time"))
+        return AccountSnapshotView(availability=Availability.NOT_DEPLOYED, source=Source(name=_SNAPSHOT_SOURCE))
+    source = Source(name=_SNAPSHOT_SOURCE, data_origin=_origin(row.data_origin))
+    amounts = (row.balance, row.equity, row.margin, row.free_margin)
+    complete = all(v is not None for v in amounts) and source.data_origin is not None
     return AccountSnapshotView(
-        availability=fresh if complete else Availability.UNKNOWN,
+        availability=_fresh(now, row.captured_at, stale) if complete else Availability.UNKNOWN,
         captured_at=row.captured_at,
-        server_time=server_time,
+        server_time=row.server_time,
         age_seconds=_age(now, row.captured_at),
-        currency=_currency(payload.get("currency")),
-        margin_mode=_upper_token(payload.get("margin_mode")),
-        terminal_connected=_flag(payload.get("terminal_connected")),
-        trade_allowed=_flag(payload.get("trade_allowed")),
-        open_positions=len(positions) if isinstance(positions, list) else None,
+        balance=_amount(row.balance),
+        equity=_amount(row.equity),
+        margin=_amount(row.margin),
+        free_margin=_amount(row.free_margin),
+        currency=row.currency,
+        margin_mode=row.margin_mode,
+        terminal_connected=row.terminal_connected,
+        trade_allowed=row.trade_allowed,
+        open_positions=row.open_positions,
         source=source,
-        **fields,
     )
 
 

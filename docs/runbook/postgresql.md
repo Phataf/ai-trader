@@ -10,7 +10,7 @@ de passe n'est saisi, affiché ou écrit : chacun est dans le coffre du compte (
 ## 1. Première installation (faite le 2026-12-06)
 
 ```powershell
-uv run traderia db secrets-init
+uv run traderia db role-secret traderia
 ```
 
 ```powershell
@@ -21,11 +21,38 @@ uv run traderia db up
 uv run traderia db migrate
 ```
 
-- `secrets-init` crée un mot de passe aléatoire par rôle sans secret (`db.traderia` pour l'administration,
-  `db.tia-exec`, `db.tia-control`, …) ; un secret existant est conservé.
+- `role-secret traderia` crée le mot de passe aléatoire d'administration (`db.traderia`) ; s'il existe, il est conservé.
 - `up` refuse de démarrer si le port 5434 est tenu par autre chose que le conteneur du projet, puis attend l'état
   `healthy`. Le mot de passe d'administration passe seulement par l'environnement du processus `docker compose`.
-- `migrate` applique les migrations (révision `0001`) puis ouvre la connexion des sept rôles de service.
+- `migrate` applique les migrations et **n'ouvre aucune connexion** : un rôle de service se connecte seulement après la
+  procédure ci-dessous.
+
+### Connexion d'un rôle de service : un seul à la fois
+
+Décision du propriétaire du 2026-12-12 : `secrets-init` n'existe plus, et `migrate` n'ouvre plus les rôles. Sur
+`traderia_dev`, ces commandes demandent l'accord du propriétaire, rôle par rôle. Exemple pour `tia_ui` :
+
+```powershell
+uv run traderia db role-secret tia_ui
+```
+
+```powershell
+uv run traderia db role-open tia_ui
+```
+
+```powershell
+uv run traderia db role-close tia_ui
+```
+
+- `role-secret` crée le secret du rôle dans le coffre et ne touche pas à la base. Un secret existant est conservé ;
+  `--replace` le remplace après confirmation, et la base garde l'ancien jusqu'au prochain `role-open`.
+- `role-open` ouvre la connexion de ce rôle avec le secret du coffre, puis liste les rôles ouverts et fermés. Elle refuse
+  un secret faible et tout rôle absent de `login_roles` (`config/storage/database.yaml`) : `tia_models` et `tia_sources`
+  restent donc sans connexion, même si un secret existe. En ajouter un à la liste demande l'accord du propriétaire.
+- `role-close` retire la connexion et le mot de passe, puis termine les sessions du rôle. Le secret reste au coffre.
+- Les rôles appartiennent à la grappe : ouvrir un rôle vaut pour toutes ses bases, dont les bases restaurées.
+- Le mot de passe en clair n'est jamais envoyé au serveur, seulement son vérificateur SCRAM-SHA-256. PostgreSQL recopie
+  dans son journal une commande `ALTER ROLE` refusée : l'ancienne méthode pouvait y écrire le mot de passe.
 
 ### Type d'environnement (migration `0003`, ADR 0034 § 3)
 
@@ -88,6 +115,22 @@ des mots de passe. Ses droits sont vérifiés par `tests/integration/test_model_
 l'autorisation ; une clé sans plafond est refusée. Les tables en ajout seul refusent `UPDATE`, `DELETE` et `TRUNCATE` à tous (droits
 et déclencheurs) ; les files et l'état des services sont limités colonne par colonne et ligne par ligne. Second
 verrou du réel : les tables d'ordres et de comptes n'acceptent que `mode = 'DEMO'` et aucune provenance `XM_REAL`.
+
+### Ouverture du rôle d'écriture du registre des dépenses d'IA (`tia_spend_admin`, E5d)
+
+Ce rôle reste sans connexion. Le propriétaire l'ouvre le temps d'une inscription, et seulement ainsi :
+
+1. ouverture par les instructions de `writer_open_statements(échéance, now=…)` de la migration du registre, exécutées
+   par l'administrateur de la base. Elles ferment d'abord tout (connexion, mot de passe, échéance, et fin de toute
+   session du rôle), puis ouvrent la connexion jusqu'à une échéance finie et future ;
+2. le mot de passe est posé par le propriétaire lui-même, jamais par un script ni dans un fichier ;
+3. inscription par les fonctions du registre, sous ce rôle (commande d'inscription quand elle sera livrée) ;
+4. fermeture par les instructions de `writer_close_statements()`, à la fin de chaque ouverture et au redémarrage après
+   un arrêt brutal.
+
+N'ouvrez jamais ce rôle par un `ALTER ROLE … LOGIN` manuel : une session d'une ouverture précédente, restée connectée,
+pourrait alors écrire de nouveau. C'est un risque résiduel nommé (`docs/intelligence/passerelle-modeles.md`, E5d).
+Aucune ouverture sur une base persistante sans autorisation du propriétaire.
 
 ## 4. Sauvegarde
 
@@ -154,6 +197,12 @@ restauration interrompue ne laisse aucune donnée partielle (une seule transacti
 ```powershell
 uv run traderia db restore D:\TraderIA-Sauvegardes\pg\traderia_dev-20261207T180000Z.manifest.json --into traderia_restore_20261207
 ```
+
+Les rôles du projet doivent exister sur le serveur avant la restauration. Les réglages attachés à la base (délais des
+rôles, lecture seule par défaut de l'écran) sont lus dans la copie et posés avant les données. Si l'un n'est pas
+compris, aucune base n'est créée. Si le serveur en refuse un, la base neuve reste vide : relancer avec un autre nom,
+elle ne se réutilise pas. `db verify` ne contrôle pas ces réglages. Une base restaurée avant ce correctif ne les a pas :
+la restaurer de nouveau.
 
 ```powershell
 uv run traderia db verify --database traderia_restore_20261207 --manifest D:\TraderIA-Sauvegardes\pg\traderia_dev-20261207T180000Z.manifest.json --sink D:\TraderIA-Points --offsite-sink E:\TraderIA-Points

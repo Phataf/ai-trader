@@ -11,6 +11,7 @@ import { EmptyState, KeyValues, Loaded, Meter, PageHeader, Panel, PendingAction 
 import {
   useAudit,
   useCosts,
+  useDataSource,
   useMandates,
   useModels,
   useOverview,
@@ -21,7 +22,10 @@ import {
 import type { AuditEvent, CostLine, IncidentView, ModelView, SubscriptionView } from "@/domain/types";
 import { useI18n } from "@/i18n";
 import { formatAmount, signOf, toNumberForGeometry } from "@/lib/decimal";
+import { MandatesHealth, RiskHealth } from "./GovernanceOperational";
 import g from "./governance.module.css";
+import { SystemHealth } from "./HealthOverview";
+import { killSwitchText } from "./killSwitchText";
 import s from "./screens.module.css";
 
 /* ---------------------------------------------------------------- Models */
@@ -245,7 +249,13 @@ export function CostsScreen() {
 
 /* ---------------------------------------------------------------- Risk */
 
+/** Mode opérationnel : la route /risk de l'API locale ; maquette : les données fictives. */
 export function RiskScreen() {
+  const { info } = useDataSource();
+  return info.mock ? <MockRiskScreen /> : <RiskHealth />;
+}
+
+function MockRiskScreen() {
   const { m } = useI18n();
   const risk = useRisk();
   const traders = useTraders();
@@ -378,7 +388,13 @@ export function RiskScreen() {
 
 /* ---------------------------------------------------------------- Mandates */
 
+/** Mode opérationnel : la route /mandates de l'API locale ; maquette : les données fictives. */
 export function MandatesScreen() {
+  const { info } = useDataSource();
+  return info.mock ? <MockMandatesScreen /> : <MandatesHealth />;
+}
+
+function MockMandatesScreen() {
   const { m, locale } = useI18n();
   const query = useMandates();
   return (
@@ -677,7 +693,13 @@ export function AuditScreen() {
 
 /* ---------------------------------------------------------------- System */
 
+/** Mode opérationnel : les routes /services et /integrity de l'API locale ; maquette : les données fictives. */
 export function SystemScreen() {
+  const { info } = useDataSource();
+  return info.mock ? <MockSystemScreen /> : <SystemHealth />;
+}
+
+function MockSystemScreen() {
   const { m } = useI18n();
   const services = useServices();
   const overview = useOverview();
@@ -754,7 +776,7 @@ export function SystemScreen() {
                         </span>
                       ),
                     },
-                    { label: "Arrêt d'urgence", value: m.overview.killSwitchLevel[data.kill_switch] },
+                    { label: "Arrêt d'urgence", value: killSwitchText(data.kill_switch, m) },
                   ]}
                 />
                 <p className={s.note}>

@@ -8,8 +8,9 @@ Périmètre (décision du propriétaire du 2026-12-08), dans UNE session vérifi
 1. identité et mode du compte sous son alias (jamais le numéro ni le nom du titulaire) : démo, serveur, devise, levier
    comparé à la valeur attendue de ``config/demo/accounts.yaml`` (écart : arrêt, jamais de correction), mode de marge,
    niveaux d'appel et de stop-out, droits (trading du compte, experts, ordres en attente au plus) ; droits de
-   négociation actifs juste après ``account_info`` (mot de passe maître probable) : arrêt avant toute autre lecture,
-   sinon ``account_password_kind = INVESTOR_EVIDENCED`` (``tests/demo/readonly_preflight.py``) ; type de compte
+   négociation actifs juste après ``account_info`` (mot de passe maître probable) : arrêt avant toute autre lecture ;
+   sinon deux faits distincts, droits de négociation inactifs constatés et mode d'authentification non prouvé par
+   l'API, déclaré par le propriétaire (``tests/demo/readonly_preflight.py``) ; type de compte
    (Ultra Low ou Standard) : non exposé par le paquet Python, rapporté comme NON VÉRIFIABLE ;
 2. terminal, lu EN PREMIER : version, liaison ; bouton « Algo Trading » relevé, jamais modifié, et arrêt s'il est
    actif (précondition du propriétaire) ;
@@ -193,7 +194,8 @@ def test_bounded_readonly_first_connection(demo_broker: Mt5Broker, demo_account_
                 "limit_orders": account.limit_orders,
             },
             "account_type": "NOT_VERIFIABLE_BY_API",
-            "account_password_kind": checked.account_password_kind,
+            "trading_capacity": checked.trading_capacity,
+            "authentication_mode": checked.authentication_mode,
         },
         "terminal": {"build": terminal.build, "connected": terminal.connected, "algo_trading": terminal.trade_allowed},
         "positions": len(positions),

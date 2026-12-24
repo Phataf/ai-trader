@@ -1,6 +1,428 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-24, l'heure de fermeture d'une position simulée
+
+- Interface : l'écran « Simulation » donne l'heure de fermeture de chaque position, à la seconde. « — » pour une
+  position ouverte, « aucune fermeture écrite » pour une position perdue ou non confirmée, « non lu » sinon. La cause de
+  la fermeture n'est pas encore affichée. Aucun contrat ni migration.
+
+## [Non publié] — 2026-12-24, règle H1 2.0.0 : serveur à l'heure d'Europe de l'Est
+
+- Importeur HISTO-XM (adaptateur 1.4.0) : deux bases horaires déclarables, New York + 7 h et Europe de l'Est
+  (`--server-eastern-europe`), jamais choisies par le programme. Sur chaque base, toute barre hors des heures du marché
+  et toute ouverture décalée sont des fautes ; les trois autres bases doivent échouer ; un contrôle d'activité, sur le
+  seul nombre de ticks, doit conclure pour la base déclarée. Décision 10 du propriétaire : code et essais ; aucun jeu
+  réel n'a été contrôlé avec cette règle. Aucun contrat ni migration.
+
+## [Non publié] — 2026-12-23, un écran figé ne retient plus le service simulé
+
+- Service simulé et producteur : chaque ligne va dans un fichier (`state/simulation/journaux`), puis à l'écran par un
+  fil à part. Un texte sélectionné dans la fenêtre ne met plus le programme en pause. Les lignes que l'écran n'a pas
+  montrées sont comptées. Une erreur imprévue donne son type et l'endroit, sans la trace de Python. Aucun contrat ni
+  migration.
+- Journal impossible à écrire, ou moins de 1 Go libre : plus aucune entrée, sorties libres, battement dégradé.
+- Passerelle : le motif d'une commande refusée avant l'envoi garde son code fixe, par exemple `QUOTE_STALE`, sans texte ni
+  valeur.
+
+## [Non publié] — 2026-12-24, preuve d'audit des entrées
+
+- Contrôle : une ouverture ne part que si son événement d'audit et son issue sont écrits. Une intention refusée, non
+  jugée ou perdue garde aussi une trace. Tant qu'une issue manque, les entrées du compte attendent, même après un
+  redémarrage. Les fermetures n'attendent jamais cette preuve.
+- Base : la migration `0020` crée `tia.entry_outcomes` et `tia.record_entry_outcome`, et ajoute deux conditions à
+  `tia.move_command`. Elle ne s'applique qu'aux bases jetables de la CI. Le service exige une base à la révision du
+  code : une session lancée depuis cette version demande donc une base en `0020`.
+- Limites : une coupure totale de moins de 2 secondes peut ne pas arrêter le service. Après 30 secondes de coupure
+  partielle, la première fermeture peut attendre jusqu'à 42 secondes.
+
+## [Non publié] — 2026-12-22, rapport exploratoire sur barres XM
+
+- Laboratoire : le rapport exploratoire en fichier accepte les barres `XM_DEMO` de la voie à coûts déclarés (format
+  `2.0.0`), avec ses trois mentions. Sous 30 trades dans un scénario ou un tiers, tous les montants sont retenus. Le
+  format `1.0.0` ne change pas. Aucun contrat ni migration.
+- Laboratoire : les textes du rapport exploratoire et de la porte 2 suivent la même limite de 30 trades sur toute barre
+  XM, et portent les mentions des coûts déclarés.
+
+## [Non publié] — 2026-12-22, exploration de barres XM à coûts déclarés
+
+- Laboratoire : une exploration sur des barres `XM_DEMO` peut tourner avec des coûts tous « déclarés, non mesurés », si
+  elle le demande explicitement. Aucun coût n'y est nul ; un swap inconnu est un débit. Le résultat est non admissible
+  et ne tient jamais la porte 2. Sans cette demande, le refus d'avant ne change pas. Aucun contrat ni migration.
+
+## [Non publié] — 2026-12-23, essais de démo sur accord distinct
+
+- Documentation : `CLAUDE.md`, `docs/TESTING.md` et deux pages du runbook ne donnent plus de commande qui lance tous les
+  essais de démo. Chaque essai demande un accord distinct du propriétaire. Avancement et prochaines étapes à jour.
+
+## [Non publié] — 2026-12-23, des libellés qui ne disent que ce qui est établi
+
+- Interface : un refus se dit « refusé » sans nommer le courtier, le résumé de la chaîne distingue « non exécuté »,
+  « issue incertaine » et « non établi », et la page Risques ne dit plus positions et trades non lus quand ils sont comptés.
+
+## [Non publié] — 2026-12-23, boucle d'observation : ligne de l'API
+
+- Observation : la ligne de l'interpréteur de base de `traderia api serve` porte deux espaces après son exécutable.
+  La liste fermée des processus tolérés l'attend désormais ainsi, sans normaliser les espaces. Le constat
+  `h-obs-1.local.json` se refait depuis le runbook. Aucun code Python, aucun contrat, aucune migration.
+
+## [Non publié] — 2026-12-23, une base restaurée garde ses réglages
+
+- Sauvegardes : `traderia db restore` pose dans la base neuve les réglages attachés à l'ancienne (délais des rôles,
+  lecture seule par défaut de l'écran), lus dans la copie, avant les données. Un réglage non compris fait refuser la
+  restauration ; aucune base n'est alors créée. Aucun contrat ni migration.
+
+## [Non publié] — 2026-12-23, les positions perdues avec une session simulée sont dites perdues
+
+- Une position sans fermeture écrite d'une session finie est « perdue avec la session », jamais « ouverte », « fermée »
+  ni comptée zéro ; sans fin écrite ni service de contrôle en ordre, « état non confirmé ».
+- L'écran « Simulation » donne par session le nombre minimal de positions perdues et la date du dernier relevé, et dit
+  les commandes sans issue, les exécutions sans transaction et les relevés qui ne concordent pas.
+- Base coupée : la chaîne simulée, les refus et la part des limites sont « indisponibles », plus « non déployés ».
+
+## [Non publié] — 2026-12-23, les intentions perdues sont comptées
+
+- Une intention perdue (échue sans issue prouvée, `entry_intent.lost` à l'audit) entre dans le nombre des refus non
+  enregistrés, et l'écran « Incidents » en dit la part : une perte n'est pas présentée comme un refus.
+- Tant que la base ne porte pas la table des issues d'entrée, l'écran dit que leur comptage est indisponible, jamais
+  qu'il n'y en a aucune. L'API cherche la table au catalogue : aucun droit nouveau, elle démarre aussi sans elle.
+
+## [Non publié] — 2026-12-22, « aucun arrêt d'urgence » seulement quand le service de contrôle le confirme
+
+- Une ligne « aucun arrêt » en base n'est plus lue comme telle quand le service de contrôle ne bat plus, se déclare
+  dégradé ou ne peut pas être lu : l'état est alors « Inconnue ». Un arrêt actif reste affiché, marqué « Périmée »
+  quand le service ne le confirme plus.
+- Les écrans montrent « Confirmé à » (niveau lu) ou « Dernier signe du service » (arrêt ancien). En simulation,
+  « Inactif » n'apparaît qu'avec cette heure ; sans elle, « Non lu par cet écran ».
+- La veille des notifications suit la même règle : elle n'annonce pas un réarmement qu'aucun service ne confirme.
+
+## [Non publié] — 2026-12-22, ce que la liste des refus ne contient pas
+
+- Écran « Incidents » en simulation : une phrase dit qu'une intention non jugée par le service n'est ni listée ni
+  comptée parmi les refus, et qu'elle reste sans décision enregistrée sur la chaîne simulée. Le service ne l'écrit
+  nulle part en base : son nombre n'est pas lisible.
+
+## [Non publié] — 2026-12-22, rapport exploratoire en fichier
+
+- Laboratoire : un résultat `SIMULATED` peut s'écrire en rapport exploratoire, en texte ou dans un fichier JSON par
+  résultat (format `1.0.0`). Il ne porte aucun verdict et reste non admissible. Aucune commande ne l'écrit encore. Aucun
+  contrat ni migration.
+
+## [Non publié] — 2026-12-22, lancement d'un backtest sans prix à l'écran
+
+- Laboratoire : `launch_backtest` lance une exploration et n'affiche que des agrégats, ou le seul nombre de trades s'il
+  y en a moins de 30. Le reste va dans un dossier de sortie hors de tout dépôt. Données `SIMULATED` seulement ; aucune
+  commande de la CLI ne l'appelle encore. Aucun contrat ni migration.
+
+## [Non publié] — 2026-12-22, une interruption clôt l'exécution
+
+- Laboratoire : un Ctrl-C ou une sortie du programme pendant un backtest ou un walk-forward laisse un résultat `ABORTED`
+  au registre, avec le type seul. L'exposition reste comptée. Aucun contrat ni migration.
+
+## [Non publié] — 2026-12-22, aucun prix dans un résultat interrompu
+
+- Laboratoire : le résultat d'un backtest ou d'un walk-forward interrompu ne garde plus le texte de l'erreur, qui
+  pouvait citer un prix. Il garde son type et la fonction où elle est survenue. L'erreur remonte entière à l'appelant,
+  comme avant. Aucun contrat, aucun schéma, aucune migration.
+
+## [Non publié] — 2026-12-22, import : un refus ne recopie plus ce qu'il a lu
+
+- `traderia lab import-histo-xm` et les lecteurs de CSV nomment un fichier, une ligne ou un champ et un motif,
+  jamais la valeur lue (barre, manifeste, licence). Avant, un CSV sans en-tête, un manifeste ou une licence fautifs
+  pouvaient afficher des prix.
+- Un CSV à l'en-tête non reconnu est un refus traité (ligne 1), plus une trace Python.
+- Le constat `INVALID_ROW` du rapport de qualité ne cite plus les valeurs des lignes écartées.
+
+## [Non publié] — 2026-12-22, copie en base de l'arrêt d'urgence (pas encore branchée)
+
+- `control/kill_switch_copy_pg.py` recopie l'arrêt local dans `tia.kill_switch_commands` et `tia.kill_switch_states`,
+  tables déjà présentes : aucune migration. L'arrêt local reste la seule source ; la copie ne le pose, ne le lève ni
+  ne le retarde.
+- Une ligne d'état ne s'ajoute que si le niveau change. Au moindre doute, « aucun arrêt » n'est jamais écrit.
+- `confirmed(compte)` rend l'arrêt « tout fermer » dont la copie est relue identique en base : ce sera la seule source
+  d'une fermeture `KILL_SWITCH`.
+- Aucun service ne l'appelle encore : les écrans doivent d'abord savoir dire qu'une ligne est ancienne.
+
+## [Non publié] — 2026-12-22, écrans de la chaîne simulée (migration 0019)
+
+- Migration `0019` : sept vues de lecture sur les tables de la simulation, sans texte libre ni identité ; `tia_ui` les
+  lit sur une base `SIMULATION` seulement. La liste des droits de l'API du propriétaire (port 8765) est inchangée.
+- `traderia api serve-sim` lit la chaîne simulée : « Simulation » (intentions, décisions, commandes, issues,
+  positions), « Incidents » (refus) et « Risques » (positions ouvertes et ouvertures du jour). Une valeur non lue
+  s'affiche « non lu » ou « inconnu », jamais zéro ; les montants portent « SIMULÉ ».
+- Non lus à cette version : signature, prix et volume d'exécution, code du courtier, glissement, ticket, résultat en R
+  et blocages durables du service simulé.
+- `traderia api serve --simulation` refuse une base à la tête `0019` : utiliser `serve-sim`.
+- API : nouveau champ `unrecorded_refusals` ; plusieurs champs de la chaîne simulée deviennent nullables.
+
+## [Non publié] — 2026-12-22, décisions d'une intention refusée enregistrées
+
+- Quand l'assemblage refuse une intention, l'émetteur enregistre aussi ses deux décisions (risque et conformité),
+  ensemble et sans commande. Jusqu'ici le refus n'était que dans le journal d'audit : la règle qui avait refusé ne se
+  relisait pas en base.
+- C'est au mieux, comme l'audit : un échec est journalisé (`order_command_refused_decisions_not_stored`) et le refus
+  reste un refus. Rien n'est enregistré sous une intention absente, modifiée ou déjà commandée.
+- Une décision sans commande ne consomme rien et ne compte ni au registre ni dans les trades du jour. Aucun contrat,
+  aucune migration, aucune limite ne change. Les refus déjà passés ne sont pas repris.
+
+## [Non publié] — 2026-12-22, vérification d'intégrité du service simulé
+
+- **Défaut corrigé** : la recherche des tables cachées au rôle de contrôle pouvait échouer selon le plan choisi par
+  PostgreSQL. La vérification n'aboutissait pas et toute entrée était refusée (`risk.integrity`). Les droits se
+  demandent maintenant par numéro de colonne ; une réponse inconnue compte comme « cachée ».
+- Le journal `runtime.integrity_unknown` donne le code de la base (`sqlstate`), jamais son texte.
+- Sessions simulées `sim-s03` et `sim-s04` déclarées. Aucune migration, aucun contrat, aucun droit.
+
+## [Non publié] — 2026-12-22, segment final scellé fermé et durée vérifiée
+
+- Laboratoire : une confirmation sur des données de marché est refusée avant tout enregistrement, en séance comme seule.
+  Aucune preuve de marché n'est définie pour le segment scellé : la lecture n'aurait rien pu confirmer et l'aurait
+  consommé. Aucun paramètre ne lève ce refus.
+- Sa durée minimale, 120 jours de trading, est vérifiée à l'enregistrement, puis dans les données avant l'exposition,
+  sans lire un prix. Aucun contrat, aucun schéma ni aucune migration ne change.
+
+## [Non publié] — 2026-12-22, contrôles d'import HISTO-XM (adaptateur 1.3.0)
+
+- Laboratoire : sept contrôles (C1 à C7) avant l'import d'un jeu du compte de démo lu par HISTO-XM (séance de l'appel,
+  dernière barre fermée et récente, ouverture des semaines, heure de cotation). Un jeu en défaut n'entre pas au
+  catalogue ; aucun paramètre ne les contourne. Un jeu `SIMULATED` n'y est pas soumis et ses notes le disent. Un jeu du
+  compte de démo importé avant la version 1.3.0 ne s'ouvre plus : le réimporter. Aucun contrat ni migration.
+- CLI : `traderia lab import-histo-xm` importe un dossier de lecture au catalogue, avec un essai `--dry-run`.
+
+## [Non publié] — 2026-12-22, sessions du service simulé à l'écran
+
+- L'écran « Simulation » liste les sessions du service de contrôle simulé, lues dans le journal d'audit d'une base
+  `SIMULATION` : nouvelle route `GET /api/v1/service-sessions`. Aucun droit, aucune requête et aucune migration de plus.
+- Une session sans événement de fin est « sans fin écrite » ; un journal rompu, trop long, retenu ou illisible ne donne
+  aucune session.
+- La fin d'une session montre les limites touchées pendant la session, même levées depuis, à part de celles encore
+  actives à la fin : champ `limits_touched`, « inconnues » distinct d'« aucune ». Un événement de fin sans ce champ ne
+  se lit pas.
+- La lecture des sessions est copiée dans `traderia.core.simulated_sessions`, que l'API peut importer.
+- Sur une base `SIMULATION`, l'arrêt d'urgence n'est plus dit « non déployé » : « Non lu par cet écran », avec la
+  commande qui le donne. Un arrêt enregistré en base reste montré. Hors simulation, rien ne change.
+- Sur une base `SIMULATION`, le compte `sim-sNN` d'un mandat est listé, marqué « SIMULÉ » ; un compte écarté est compté.
+  Deux champs de plus sur `/mandates` et `/risk` : `simulated_account_refs`, `withheld_account_refs`.
+
+## [Non publié] — 2026-12-22, écrans en simulation : environnement et séances
+
+- « Préférences » affiche l'environnement que l'API déclare, comme l'en-tête, au lieu de « Inconnu ».
+- « AI Research Lab » distingue un dossier de séances non configuré ou absent, un dossier lu sans séance et un dossier
+  illisible.
+- Runbook de l'interface : l'onglet resté ouvert après un changement d'API, et « Dégradé » après une fermeture.
+
+## [Non publié] — 2026-12-22, API de lecture de simulation sur 8766
+
+- Nouvelle commande `traderia api serve-sim` : lecture de DEV-SIM seulement, sous `tia_ui`, sans mot de passe ni
+  coffre ; toute différence d'hôte, de port, de base, de type, de rôle, de révision ou de droits est un refus nommé.
+  L'API du propriétaire refuse désormais le port 8766, et rien d'autre. Aucune migration.
+- Interface : `TRADERIA_UI_API_PORT` choisit 8765 (défaut) ou 8766 ; l'en-tête nomme l'API lue et un bandeau signale
+  une base d'un type inattendu pour elle.
+
+## [Non publié] — 2026-12-22, continuité à `336afa2`
+
+- Documentation : état au 22/12 (n°166 à n°182), décisions du propriétaire du 21/12 à 20:08 et du 22/12 à 00:30, cibles
+  du 26 et du 28 décembre, règle sur le compte réel. Nouveau runbook `docs/runbook/demarrage-arret-reprise.md`, partie
+  générale. Index des ADR : état de l'ADR 0043. Aucun code, aucun test, aucune migration.
+- Contrôle : lectures de positions vers le carnet des sorties (n°169), signataire des sorties (n°171), journal durable
+  des commandes (migration 0018, n°175), passerelle d'un compte fermée quand son journal n'est pas sûr (n°181), trace de
+  bout en bout dans les bancs (n°178). Rien n'est branché.
+- Lectures MT5 : verrou exclusif par session Windows (n°172) ; entrée d'exemple `xm-demo-r` (n°173) ; constats de D12
+  (n°179).
+- Stratégies : producteur en simulation (n°176), marché simulé rejoué à l'heure réelle et refus d'un démarrage
+  incomplet (n°180). Il ne démarre pas encore : la série D1 manque.
+- Laboratoire : évaluation de la porte 2 (n°168), test de fraîcheur de la tendance journalière (n°170).
+- Interface : écrans Simulation, Résultats exploratoires et Incidents, sans source branchée (n°174).
+- Tests : bancs PowerShell insensibles à la réutilisation d'un PID par Windows (n°182).
+
+## [Non publié] — 2026-12-21, fichiers compagnons d'un jeu de données (ADR 0053, option B)
+
+- Contrat `DatasetDescriptor` en version 2 : champ `companion_files`, facultatif, écrit même vide, sous la seule racine
+  `server_times/`. Il entre dans `content_sha256` (`dataset_content_digest(files, companions=())`, lignes préfixées
+  `companion:`) et reste hors de `row_count` ; sans compagnon, l'empreinte est celle d'avant. `catalog.verify` contrôle
+  `server_times/`. L'importateur HISTO-XM y inscrit le fichier des heures brutes et n'en copie plus l'empreinte dans
+  les notes. Un jeu importé avant ce changement n'est plus ouvert et se réimporte. Schéma exporté, contrats de
+  l'interface régénérés. Aucune migration.
+
+## [Non publié] — 2026-12-21, continuité à `b1b27ac`
+
+- Documentation : état au 21/12 (n°147 et n°149 à n°165), décisions du propriétaire du 21/12, cible du 26 décembre et
+  ses six résultats. Aucun code, aucun test, aucune migration.
+- Contrôle : journal durable des sorties sur PostgreSQL (migration 0017, n°158) ; le registre compte encore sous un
+  mandat expiré, sans rouvrir les entrées (n°149) ; lecteurs de faits pour la racine de composition (n°161) ; contrôle
+  d'entrée du gardien sur les bancs FakeBroker (n°164).
+- Observation de A : lanceur D11 tel qu'exécuté (n°151), boucle périodique et ses corrections (n°155, n°156, n°159),
+  lecture unique D12 (n°157). Code seul : ni la boucle ni D12 n'ont été lancées.
+- Interface : observation périodique dans `/system` (n°153), écran « Comptes et verrous » (n°160), arrêt d'urgence
+  « Non déployée » quand aucun état n'existe (n°165), démarrage sur une base antérieure à la 0012 (n°150).
+- Laboratoire : un objectif n'est exécuté qu'un pas au-delà du cours visé (moteur 1.3.0, n°152) ; importateur commun et
+  voie HISTO-XM avec garde H1 (n°162) ; générateur simulé 1.1.0 (n°163). ADR 0046, amendement 1 (n°154).
+
+## [Non publié] — 2026-12-20, continuité à `bc43a23`
+
+- Documentation : état au 20/12 (`main` = `bc43a23`, n°137 à n°143 fusionnées) ; première lecture XM réussie (D11,
+  quatre niveaux) et H-XM-PYTHON-API-KEY vérifiée sur A connecté, dans une nouvelle section de constats de
+  `docs/runbook/xm-facts.md`, avec l'avertissement « outdated server build » consigné sans conclusion ; ADR 0048
+  acceptée et ajoutée à l'index ; décision MANDAT-EXPIRÉ pas encore appliquée à son point d'usage ; droits de
+  `tia_ui` au niveau du schéma `public` et de la base à vérifier ; décisions du propriétaire du 19/12 (18:22,
+  reposté à 20:08) consignées dans `docs/PROGRESS.md`. Aucun code, aucun test, aucune migration.
+- Documentation : décisions du propriétaire du 20/12 consignées ; démarrage réel de l'interface sur le poste, après
+  sauvegarde et migration de la base locale jusqu'à 0016 sur autorisation écrite du propriétaire.
+
+## [Non publié] — 2026-12-20, calendrier officiel intérimaire EURUSD (ADR 0046, piste 2)
+
+- Contrats `ScheduledRelease`, `ScheduledReleaseList` et `CalendarVerification` en version 1 ; `SignedEnvelope` passe
+  en version 3 pour admettre le type `CalendarVerification`, format signé inchangé : rien n'est à resigner. Producteur
+  `collect/calendar` : il lit la liste saisie par le propriétaire, la table d'importance v1 et la vérification
+  quotidienne signée ; dans chaque cas de refus (14 motifs typés), aucune capture n'est produite, donc toute entrée est
+  refusée. Aucun accès réseau. Dépendance `tzdata==2026.6` épinglée (conversion identique sous Windows et Linux).
+  Aucune liste réelle n'est livrée. Runbook `docs/runbook/calendrier.md` ; hypothèses H-C5-CAL-SCOPE, -RIGHTS et -TZ.
+  AC1-23 reste « intérimaire, piste 2 », jamais « qualifié ». Aucune migration.
+
+## [Non publié] — 2026-12-19, continuité à `89a0d04`
+
+- Documentation : état au 19/12 à 08:20 UTC (`main` = `89a0d04`, n°130 à n°133 fusionnées). Le contrôle des droits
+  de `tia_ui` au démarrage n'a été prouvé que par la CI. D'ici la correction du runbook, l'interface démarre depuis une
+  copie de `main` distincte de l'arbre de D11. Effets des n°132 et n°133 sur le laboratoire ; chantier 1 injoignable.
+  `docs/runbook/xm-facts.md` reçoit l'hypothèse H-XM-LIMIT-TICK, non vérifiée. Aucun code, aucun contrat, aucune
+  migration.
+
+## [Non publié] — 2026-12-19, continuité
+
+- Documentation : état au 19/12 à 04:30 UTC (`main` = `2a4bd0e`, n°124 à n°129 fusionnées), décisions du propriétaire
+  du 19/12 à 04:07 UTC (dossier AppData de N2-e propre à cette instance, accord de principe sur la fiche D11, option (a)
+  hors couverture à titre provisoire), priorités opérationnelles (première lecture du compte A, interface locale,
+  sauvegarde). `docs/runbook/xm-facts.md` précise que le nom du dossier AppData est propre à chaque installation.
+  Aucun code, aucun contrat, aucune migration.
+
+## [Non publié] — 2026-12-18, continuité
+
+- Documentation : état au 18/12 à 21:10 UTC (`main` = `1ad1c4b`), décisions du propriétaire du 18/12 à 16:52 UTC,
+  résultat de la séance N2-e. Faits établis sur une instance MT5 portable vierge dans `docs/runbook/xm-facts.md` (clé
+  `Api` de `[Experts]`, dossier AppData en mode portable, isolation réseau, arrêt des blocs PowerShell) et hypothèse
+  nommée H-XM-PYTHON-API-KEY. Aucun code, aucun contrat, aucune migration.
+
+## [Non publié] — 2026-12-18, validation v2 du laboratoire
+
+- Validation v2, incrément A (PR n°111) : en version 2, une exploration `MARKET` de `trend-breakout` ou
+  `mean-reversion` n'est plus `SUPPORTED` sans les critères de rejet R1 à R7 ; un critère qui rejette donne
+  `NOT_SUPPORTED`, un rapport absent ou une autre stratégie `INCONCLUSIVE`. Le walk-forward produit le rapport des
+  critères. Le témoin aléatoire de R7 se déclare, en solution intérimaire, dans une ligne de `failure_criteria` au
+  format fermé. Les décisions ne deviennent que plus strictes ; aucun contrat figé, aucune migration.
+- Validation v2, incrément B : séance du segment final scellé (`run_sealed_session`) : admission avant toute lecture
+  (exploration `SUPPORTED` de la même stratégie, une finaliste par famille, une graine de séance), lectures exposées
+  sous un même lot (`batch_id`), jugement de Holm et R8. Toute confirmation v2 reste `INCONCLUSIVE` (« R7 :
+  déclaration du témoin non structurée ») tant que l'ADR 0047 n'est pas adoptée. Limite nommée : le registre ne
+  refuse pas la réutilisation d'un lot existant. Aucun contrat figé, aucune migration.
+- Garde applicative contre la réutilisation d'un lot d'exposition (texte du propriétaire du 2026-12-18 à 07:10),
+  dans le code des registres du laboratoire, et non une contrainte d'intégrité de la base : un lot est « déjà
+  employé » dès qu'une exposition le porte, et toute exposition ultérieure sous ce lot est refusée ; une séance
+  consigne toutes ses expositions en un seul appel (`record_session_exposures`), avant toute lecture ; une exposition
+  isolée n'ouvre jamais de lot. Avec `PgLabRegistry`, la vérification et les insertions se font dans une seule
+  transaction, sous le verrou consultatif existant. Limite nommée : une écriture SQL directe n'est pas arrêtée ; le
+  renfort en base demande une migration, après D11, sur demande distincte. Aucune migration ; le verrou R7 ne change
+  pas.
+- Inventaire des écrivains de `lab.data_exposures` (texte du propriétaire du 2026-12-18) : un test fige les modules
+  qui nomment la table, le seul écrivain (`lab/registry/store.py`) et ses deux méthodes d'écriture, chacune derrière
+  la garde applicative ; un nouvel écrivain échoue jusqu'à sa relecture.
+- ADR 0047, code : contrat figé `RandomWitnessDeclaration` (version 1) et champ facultatif
+  `ExperimentSpec.random_witness` ; `ExperimentSpec` passe en version 2. Absent, le champ est omis de toute forme
+  sérialisée : `spec_sha256` et `payload_sha256` d'une spécification existante sont inchangés (valeurs épinglées).
+  Schémas `ExperimentSpec` et `RandomWitnessDeclaration` exportés. R7 se lit sur le champ, sur la ligne de
+  `failure_criteria` ou sur les deux concordantes ; la décision d'exploration consigne la forme lue. Le verrou des
+  décisions scellées (`R7_UNSTRUCTURED`) reste en place. Aucune migration.
+- Levée du verrou R7 des décisions scellées (ADR 0047 § 5) : une finaliste n'entre dans la séance du segment scellé
+  que si sa décision d'exploration a jugé R7 sur la forme structurée du témoin (forme consignée
+  `witness_declaration` et relecture de la spécification d'exploration, toutes deux `random_witness`) ; sinon la
+  séance est refusée avant toute exposition, et le segment n'est pas consommé. Pour une finaliste admise, la décision
+  suit le verdict de la séance (`NOT_SUPPORTED` par R8 ou Holm, `INCONCLUSIVE` sous 30 trades) ; un verdict
+  `SUPPORTED` passe par les refus de marché. Limite nommée : aucune preuve de marché n'est encore définie pour le
+  segment scellé, donc aucune décision scellée n'est `SUPPORTED` (« preuves de marché absentes ») ; ces preuves
+  feront l'objet d'une demande distincte. Sans la forme admise, `decide(..., sealed=...)` garde le verrou
+  (`R7_UNSTRUCTURED`). Aucune décision consignée n'est réécrite ; aucun contrat, schéma ni migration.
+
+## [Non publié] — 2026-12-15, prompt V21-r1
+
+- PR n°67 (complément D12) et n°68 (continuité) fusionnées par le propriétaire ; `main` = `60182bd`, tête `0012`.
+- Confirmation du propriétaire de 22:56 UTC consignée : E1, E2, E3 (voie A), E4, E5a à E5d et la conservation de
+  `9af7a71` accordées ; D11 accordée, exécution suspendue jusqu'à la qualification des protections.
+- Feuille de route vers le premier ordre technique en démo, dans `docs/NEXT_STEPS.md`.
+- `trend-breakout` 1.1.0 : stop et objectif comptés depuis la cotation exécutable lue à la décision (demande pour un
+  achat, offre pour une vente), et non plus depuis la clôture ; aucune entrée sans cotation à jour. Composants
+  `range-stop` et `range-target` en `1.1.0` ; cotation du backtest = dernière clôture + spread du scénario ;
+  `mean-reversion` inchangée (identifiants et empreinte de code modifiés seulement). Aucun contrôle modifié.
+- Backtest : une cotation datée après l'instant de la décision lève `LookAheadError` (`MarketView.quote`). La
+  stratégie ancrée sur l'exécution reste inchangée : elle refuse toujours une cotation antérieure à la clôture. Une
+  limite est écrite pour l'appelant en direct : décider au premier tick reçu à la clôture ou après, en attendant au plus
+  `quote_max_age_seconds`. Empreinte de code des stratégies modifiée (docstring de `MarketReader.quote`).
+- `mean-reversion` : stop compté depuis la cotation exécutable lue à la décision (demande pour un achat, offre pour une
+  vente), et non plus depuis la clôture ; objectif inchangé, à la moyenne lue à la décision, porté comme niveau absolu
+  (`Proposal.target_price`). Aucune entrée sans cotation à jour, ni si la cotation a déjà atteint la moyenne.
+  Composant `deviation-stop` en `1.1.0`, `mean-target` inchangé. Les sorties à −1,32 R attribuées dans la PR n°95 au
+  biais d'ancrage viennent en fait du glissement au stop de la séance simulée (ticks espacés de 5 minutes). Aucun
+  contrôle modifié.
+
+## [Non publié] — 2026-12-15, prompt V20-r1
+
+- PR n°58, n°59, n°66 et n°64 fusionnées par le propriétaire ; `main` = `449887a`, tête Alembic `0012`.
+- Confirmation du propriétaire du 2026-12-15 à 20:40 UTC consignée : D11 (option A), D12, D13 et D13-b, D14 accordées ;
+  D9 favorable, erratum ciblé à présenter.
+- Registre des migrations : rang 2 garde du Lab (`0013`), rang 3 journal des lectures (D6), puis confidentialité,
+  registre des dépenses d'IA, gestion 0039, familles du laboratoire.
+
+## [Non publié] — 2026-12-15, prompt V19-r1
+
+- PR n°63 (identité du processus du terminal) et n°65 (codes de retour du n°11) fusionnées par le propriétaire ;
+  `main` = `b5e3ca2`, tête Alembic `0011`.
+- Confirmation V19 du propriétaire (17:32 UTC) consignée mot pour mot : D1, D4, D5, D6, D7 et D8 accordées ; D9 en
+  attente d'un addendum ; D10 fermée ; D2, D3, D11, D12 et D13 ouvertes.
+- Demande de feu vert de la première observation du compte A préparée par la coordination (hors dépôt).
+
+## [Non publié] — 2026-12-15, prompt V18-r2
+
+- Confirmation V17 du propriétaire consignée mot pour mot (« Oui » de 15:12 UTC, lecture confirmée à 15:46 UTC) :
+  V17-a, b, c, d, f, g, i, j, k et l accordées ; V17-e et V17-h à préciser ; partie B non décidée.
+- Historique Git local protégé (V17-d) : `gc.auto 0` et 110 références locales de conservation.
+
+## [Non publié] — 2026-12-15, prompt V17
+
+- Lignes V17 non remplies au relevé de 14:46 UTC : rien n'est autorisé de nouveau ; état et prochaines étapes mis à
+  jour pour la V17.
+- `gc.auto` non désactivé dans le dépôt local, faute de V17-d : risque signalé.
+
+## [Non publié] — 2026-12-15, prompt V16
+
+- PR n°62, n°60 et n°61 fusionnées par le propriétaire ; `main` = `b00757f`, tête Alembic `0011`.
+- Moratoire sur les worktrees et l'historique local après l'incident de 11:38 UTC (trois worktrees supprimés par un
+  nettoyage trop large, aucun commit perdu).
+- Registre des migrations : rangs d'atterrissage, pas de numéros ; versions suivantes de `SignedEnvelope` réservées
+  au N7-3 puis au n°6.
+- État et prochaines étapes mis à jour ; lignes V16 non remplies, donc non autorisées.
+
+## [Non publié] — 2026-12-15, décisions V13 et V14
+
+- PR n°56 (réparation de la n°55) et n°57 (mode observation du compte A) fusionnées par le propriétaire ; `main` =
+  `8c1ae7b`, tête Alembic `0011`.
+- Confirmation V13 consignée mot pour mot ; n°6 v3 refusé (v4 demandée) ; n°11 approuvé hors ligne ; sauvegarde
+  chiffrée en P0 ; contrôle `base-is-main` autorisé en brouillon.
+- Registre des réservations de migrations et de versions de `SignedEnvelope` (`COORDINATION.md` § 4) : `0012` réservé
+  aux droits de `tia_ui`.
+- Proposition de sauvegarde corrigée : deux archives chiffrées et essai de restauration.
+
+## [Non publié] — 2026-12-15, décisions V11 et V12
+
+- PR n°51 à n°54 fusionnées par le propriétaire (`main` = `2fd5edc`, tête Alembic `0011`).
+- PR n°56 (brouillon) : réparation de la n°55, fusionnée par erreur dans `lot1/pr-arret-urgence` ; PR n°57 (brouillon) :
+  mode observation du compte de démo A.
+- Décisions du propriétaire sur les textes n°1 à 10, avec leurs empreintes : `docs/reports/2026-12-15-decisions-du-proprietaire.md` ;
+  index des ADR et registre des migrations (`COORDINATION.md` § 4) mis à jour ; numéro de migration fixé à l'atterrissage.
+- Études et propositions, sans opération : horloge et PostgreSQL, protocole de recette 1.11, sauvegarde du code,
+  contrôle `base-is-main`, passage en privé.
+
 ## [Non publié] — contrats v2 et décisions de statut signées
+
+- `traderia db secrets-init` supprimée et `traderia db migrate` n'ouvre plus aucune connexion : `role-secret`,
+  `role-open` et `role-close` agissent sur un seul rôle, limité à `login_roles` ; le serveur ne reçoit plus de mot de
+  passe en clair (vérificateur SCRAM-SHA-256).
 
 - PR n°38 (jalon 4.2 : API de lecture locale, migration `0009`), n°37 (jalon 3.2-b), n°34 (jalon 2.4), n°36
   (coordination), n°40 (jalon 1.6 partie 2 : commandes signées, anti-rejeu), n°39 (proposition de calendrier, non

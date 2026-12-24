@@ -29,6 +29,7 @@ REQUIRED: Final = ("datetime", "open", "high", "low", "close")
 OPTIONAL: Final = frozenset({"volume", "tick_volume", "spread", "real_volume"})
 _FORMATS: Final = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M")
 _NEW_YORK: Final = ZoneInfo("America/New_York")
+_EASTERN_EUROPE: Final = ZoneInfo("Europe/Athens")
 
 
 class CsvFormatError(ValueError):
@@ -42,21 +43,28 @@ class TimeBasis:
     - ``UTC`` : horodatages déjà en UTC ;
     - ``SERVER_NY_OFFSET`` : heure d'un serveur MT5 calée sur New York plus ``offset_hours`` (convention courante :
       +7 h, la semaine s'ouvrant à 00:00 serveur), changements d'heure américains compris. C'est le cas des données de
-      ``research/sim_v2`` (vérifié sur les ouvertures hebdomadaires, ``params.yaml``).
+      ``research/sim_v2`` (vérifié sur les ouvertures hebdomadaires, ``params.yaml``) ;
+    - ``SERVER_EASTERN_EUROPE`` : heure d'un serveur MT5 à l'heure d'Europe de l'Est (``Europe/Athens``), changements
+      d'heure européens compris (règle H1 2.0.0).
     """
 
-    kind: Literal["UTC", "SERVER_NY_OFFSET"]
+    kind: Literal["UTC", "SERVER_NY_OFFSET", "SERVER_EASTERN_EUROPE"]
     offset_hours: int = 0
 
     def __post_init__(self) -> None:
-        if self.kind == "UTC" and self.offset_hours:
-            raise ValueError("aucun décalage pour une source en UTC")
+        if self.kind != "SERVER_NY_OFFSET" and self.offset_hours:
+            raise ValueError("aucun décalage pour cette convention horaire")
         if not -12 <= self.offset_hours <= 14:
             raise ValueError("décalage hors plage")
 
     def describe(self) -> str:
         if self.kind == "UTC":
             return "horodatages de la source en UTC, sans conversion"
+        if self.kind == "SERVER_EASTERN_EUROPE":
+            return (
+                "heure du serveur = heure d'Europe de l'Est (Europe/Athens, changements d'heure européens), convertie "
+                "en UTC ; heure ambiguë : première occurrence ; heure inexistante : ligne écartée"
+            )
         return (
             f"heure du serveur = heure de New York {self.offset_hours:+d} h (changements d'heure américains), "
             "convertie en UTC ; heure ambiguë : première occurrence ; heure inexistante : ligne écartée"
@@ -66,8 +74,9 @@ class TimeBasis:
         """Convertit ; ``None`` si l'heure n'existe pas dans la convention (saut de printemps)."""
         if self.kind == "UTC":
             return naive.replace(tzinfo=UTC)
-        local = (naive - timedelta(hours=self.offset_hours)).replace(tzinfo=_NEW_YORK)
-        roundtrip = local.astimezone(UTC).astimezone(_NEW_YORK).replace(tzinfo=None)
+        zone = _EASTERN_EUROPE if self.kind == "SERVER_EASTERN_EUROPE" else _NEW_YORK
+        local = (naive - timedelta(hours=self.offset_hours)).replace(tzinfo=zone)
+        roundtrip = local.astimezone(UTC).astimezone(zone).replace(tzinfo=None)
         if roundtrip != local.replace(tzinfo=None):
             return None
         return local.astimezone(UTC)
@@ -96,23 +105,23 @@ def _parse_time(text: str) -> datetime:
             return datetime.strptime(text.strip(), pattern)  # noqa: DTZ007 - fuseau appliqué par TimeBasis
         except ValueError:
             continue
-    raise ValueError(f"horodatage illisible : {text!r}")
+    raise ValueError("horodatage illisible (colonne datetime)")
 
 
-def _decimal(text: str) -> Decimal:
+def _decimal(text: str, column: str) -> Decimal:
     try:
         value = Decimal(text.strip())
     except InvalidOperation as error:
-        raise ValueError(f"nombre illisible : {text!r}") from error
+        raise ValueError(f"nombre illisible (colonne {column})") from error
     if not value.is_finite():
-        raise ValueError(f"nombre non fini : {text!r}")
+        raise ValueError(f"nombre non fini (colonne {column})")
     return value
 
 
-def _integer(text: str) -> int:
-    value = _decimal(text)
+def _integer(text: str, column: str) -> int:
+    value = _decimal(text, column)
     if value != value.to_integral_value():
-        raise ValueError(f"entier attendu : {text!r}")
+        raise ValueError(f"entier attendu (colonne {column})")
     return int(value)
 
 
@@ -121,13 +130,16 @@ def _rows(path: Path) -> Iterator[tuple[int, dict[str, str]]]:
         reader = csv.DictReader(handle)
         header = [name.strip() for name in (reader.fieldnames or [])]
         if not header:
-            raise CsvFormatError(f"{path.name} : en-tête absent")
+            raise CsvFormatError(f"{path.name} : ligne 1, en-tête absent")
         missing = [name for name in REQUIRED if name not in header]
         unknown = [name for name in header if name not in REQUIRED and name not in OPTIONAL]
         if missing or unknown or len(set(header)) != len(header):
-            raise CsvFormatError(f"{path.name} : colonnes manquantes {missing}, inconnues {unknown} ou en double")
+            raise CsvFormatError(  # les noms lus ne sont jamais recopiés : sans en-tête, ce sont des prix
+                f"{path.name} : ligne 1, en-tête non reconnu : colonnes manquantes {missing}, "
+                f"{len(unknown)} inconnue(s), ou une colonne en double"
+            )
         if "volume" in header and "tick_volume" in header:
-            raise CsvFormatError(f"{path.name} : volume et tick_volume à la fois")
+            raise CsvFormatError(f"{path.name} : ligne 1, volume et tick_volume à la fois")
         reader.fieldnames = header
         for row in reader:
             yield reader.line_num, row
@@ -155,20 +167,20 @@ def read_mt5_bars_csv(
             naive = _parse_time(row["datetime"])
             moment = time_basis.to_utc(naive)
             if moment is None:
-                result.issues.append(RowIssue(line, f"heure inexistante dans la convention : {row['datetime']}"))
+                result.issues.append(RowIssue(line, "heure inexistante dans la convention"))
                 continue
             bar = Bar(
                 account_ref=account_ref,
                 symbol=symbol,
                 timeframe=timeframe,
                 open_time_utc=moment,
-                open=_decimal(row["open"]),
-                high=_decimal(row["high"]),
-                low=_decimal(row["low"]),
-                close=_decimal(row["close"]),
-                tick_volume=_integer(row[volume_column]) if volume_column else 0,
-                spread_points=_integer(row["spread"]) if "spread" in row else 0,
-                real_volume=_integer(row["real_volume"]) if "real_volume" in row else 0,
+                open=_decimal(row["open"], "open"),
+                high=_decimal(row["high"], "high"),
+                low=_decimal(row["low"], "low"),
+                close=_decimal(row["close"], "close"),
+                tick_volume=_integer(row[volume_column], volume_column) if volume_column else 0,
+                spread_points=_integer(row["spread"], "spread") if "spread" in row else 0,
+                real_volume=_integer(row["real_volume"], "real_volume") if "real_volume" in row else 0,
                 data_origin=data_origin,
             )
         except ValidationError as error:

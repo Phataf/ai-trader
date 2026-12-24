@@ -19,6 +19,7 @@ from traderia.core.contracts.models import ModelRegistryEntry, ModelRequest
 MTOK = Decimal(1_000_000)
 OVERHEAD_TOKENS_PER_MESSAGE = 16
 OVERHEAD_TOKENS_PER_TOOL = 32
+OVERHEAD_TOKENS_TOOL_USE = 512  # consigne ajoutée par le fournisseur dès qu'un outil est proposé (286 à 406 relevés)
 OVERHEAD_TOKENS_STRUCTURED = 512  # consignes et schéma de sortie ajoutés par la passerelle
 CENT_FRACTION = Decimal("0.000001")
 
@@ -33,8 +34,14 @@ def price_unknown(entry: ModelRegistryEntry) -> bool:
     return entry.capabilities.prompt_caching and entry.price_cached_input_per_mtok_usd == 0
 
 
+def zero_remote_estimate(entry: ModelRegistryEntry, reservation: Decimal) -> bool:
+    """Vrai pour un modèle distant dont la réservation estimée n'est pas positive : un appel qui fait sortir des données
+    n'est jamais gratuit, et ne passe jamais à côté de la porte signée au motif d'un coût estimé nul."""
+    return entry.sends_data_off_host and reservation <= 0
+
+
 def input_token_bound(request: ModelRequest, schema_json: str | None = None) -> int:
-    total = 0
+    total = OVERHEAD_TOKENS_TOOL_USE if request.tools else 0
     for message in request.messages:
         total += len(message.content.encode("utf-8")) + OVERHEAD_TOKENS_PER_MESSAGE
         for call in message.tool_calls:

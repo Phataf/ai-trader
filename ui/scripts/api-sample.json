@@ -145,7 +145,7 @@
         "records": 6,
         "head_recorded_at": "2026-12-07T09:02:00Z",
         "source": {
-          "name": "tia.document_registry",
+          "name": "tia.document_registry_redacted",
           "data_origin": null
         }
       },
@@ -274,7 +274,7 @@
           "trade_allowed": true,
           "open_positions": 1,
           "source": {
-            "name": "tia.account_snapshots",
+            "name": "tia.account_snapshot_latest",
             "data_origin": "SIMULATED"
           }
         },
@@ -311,7 +311,7 @@
           "trade_allowed": true,
           "open_positions": 0,
           "source": {
-            "name": "tia.account_snapshots",
+            "name": "tia.account_snapshot_latest",
             "data_origin": "SIMULATED"
           }
         },
@@ -348,7 +348,7 @@
           "trade_allowed": null,
           "open_positions": null,
           "source": {
-            "name": "tia.account_snapshots",
+            "name": "tia.account_snapshot_latest",
             "data_origin": null
           }
         },
@@ -361,6 +361,816 @@
             "data_origin": null
           }
         }
+      }
+    ]
+  },
+  "mandates": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "availability": "AVAILABLE",
+    "chain_state": "VERIFIED",
+    "records": 2,
+    "withheld_records": 0,
+    "unreadable_records": 0,
+    "mandates": [
+      {
+        "mandate_id": "m1-demo",
+        "version": 1,
+        "mode": "DEMO",
+        "status": "IN_FORCE",
+        "account_refs": ["xm-demo-a"],
+        "simulated_account_refs": [],
+        "withheld_account_refs": 0,
+        "valid_from": "2026-12-02T00:00:00Z",
+        "valid_until": "2027-03-02T00:00:00Z",
+        "issued_at": "2026-12-01T00:00:00Z",
+        "signed_at": "2026-12-01T10:00:00Z",
+        "received_at": "2026-12-02T00:00:00Z",
+        "effective_at": "2026-12-02T00:00:00Z",
+        "key_id": "owner-2026",
+        "envelope_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+        "limits": {
+          "risk_per_trade": "0.02",
+          "max_open_risk_multiple": "1.5",
+          "max_positions": 2,
+          "max_trades_per_day": 10,
+          "pause_after_consecutive_losses": 3,
+          "pause_minutes": 30,
+          "capital_floor": "10",
+          "max_margin_fraction": "0.5",
+          "max_spread_multiple": "2"
+        },
+        "capital_reference": "100",
+        "loss_budget_total_usd": "100",
+        "loss_budget_per_cycle_usd": null,
+        "allowed_asset_classes": ["FX_MAJOR", "METAL"],
+        "allowed_approaches": ["DETERMINISTIC"],
+        "allowed_horizons": ["SCALP", "INTRADAY", "SWING"],
+        "allowed_strategies": ["xau-orb"],
+        "allowed_symbols": null
+      },
+      {
+        "mandate_id": "m0-recette",
+        "version": 1,
+        "mode": "DEMO",
+        "status": "EXPIRED",
+        "account_refs": ["xm-demo-a"],
+        "simulated_account_refs": [],
+        "withheld_account_refs": 0,
+        "valid_from": "2026-11-01T00:00:00Z",
+        "valid_until": "2026-12-01T00:00:00Z",
+        "issued_at": "2026-12-01T00:00:00Z",
+        "signed_at": "2026-12-01T10:00:00Z",
+        "received_at": "2026-12-02T00:00:00Z",
+        "effective_at": "2026-12-02T00:00:00Z",
+        "key_id": "owner-2026",
+        "envelope_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+        "limits": {
+          "risk_per_trade": "0.02",
+          "max_open_risk_multiple": "1.5",
+          "max_positions": 2,
+          "max_trades_per_day": 10,
+          "pause_after_consecutive_losses": 3,
+          "pause_minutes": 30,
+          "capital_floor": "10",
+          "max_margin_fraction": "0.5",
+          "max_spread_multiple": "2"
+        },
+        "capital_reference": "100",
+        "loss_budget_total_usd": "100",
+        "loss_budget_per_cycle_usd": null,
+        "allowed_asset_classes": ["FX_MAJOR", "METAL"],
+        "allowed_approaches": ["ACCEPTANCE_TEST"],
+        "allowed_horizons": ["SCALP", "INTRADAY", "SWING"],
+        "allowed_strategies": [],
+        "allowed_symbols": null
+      }
+    ],
+    "drafts_availability": "NOT_DEPLOYED",
+    "source": {
+      "name": "tia.document_registry_redacted",
+      "data_origin": null
+    }
+  },
+  "risk": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "mandates_availability": "AVAILABLE",
+    "mandates": [
+      {
+        "mandate_id": "m1-demo",
+        "version": 1,
+        "account_refs": ["xm-demo-a"],
+        "simulated_account_refs": [],
+        "withheld_account_refs": 0,
+        "limits": [
+          {
+            "limit": "risk_per_trade",
+            "max": "0.02",
+            "unit": "FRACTION",
+            "used": null,
+            "used_availability": "NOT_DEPLOYED"
+          },
+          {
+            "limit": "max_open_risk_multiple",
+            "max": "1.5",
+            "unit": "MULTIPLE",
+            "used": null,
+            "used_availability": "NOT_DEPLOYED"
+          },
+          {
+            "limit": "max_positions",
+            "max": "2",
+            "unit": "COUNT",
+            "used": null,
+            "used_availability": "NOT_DEPLOYED"
+          },
+          {
+            "limit": "max_trades_per_day",
+            "max": "10",
+            "unit": "COUNT",
+            "used": null,
+            "used_availability": "NOT_DEPLOYED"
+          },
+          {
+            "limit": "max_margin_fraction",
+            "max": "0.5",
+            "unit": "FRACTION",
+            "used": null,
+            "used_availability": "NOT_DEPLOYED"
+          },
+          {
+            "limit": "capital_floor",
+            "max": "10",
+            "unit": "USD",
+            "used": null,
+            "used_availability": "NOT_DEPLOYED"
+          },
+          {
+            "limit": "loss_budget_total_usd",
+            "max": "100",
+            "unit": "USD",
+            "used": null,
+            "used_availability": "NOT_DEPLOYED"
+          }
+        ]
+      }
+    ],
+    "kill_switch": {
+      "availability": "AVAILABLE",
+      "level": "NONE",
+      "since": "2026-12-07T09:00:00Z",
+      "recorded_at": "2026-12-07T09:00:00Z",
+      "source": {
+        "name": "tia.kill_switch_states",
+        "data_origin": null
+      }
+    },
+    "global_budget": {
+      "availability": "NOT_DEPLOYED",
+      "budget_id": null,
+      "version": null,
+      "status": null,
+      "total_usd": null,
+      "valid_from": null,
+      "effective_at": null,
+      "consumed_usd": null,
+      "open_risk_usd": null,
+      "consumed_availability": "NOT_DEPLOYED",
+      "exhausted_at": null,
+      "source": {
+        "name": "tia.document_registry_redacted",
+        "data_origin": null
+      },
+      "consumption_source": {
+        "name": "tia.loss_budget_journal",
+        "data_origin": null
+      }
+    },
+    "incidents_availability": "NOT_DEPLOYED"
+  },
+  "simulations": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "availability": "AVAILABLE",
+    "source": {
+      "name": "var/simulated-sessions",
+      "data_origin": "SIMULATED"
+    },
+    "max_files": 50,
+    "max_file_bytes": 262144,
+    "sessions": [
+      {
+        "file": "seance-exemple.json",
+        "header": "session simulée — aucune stratégie qualifiée, aucune mesure XM",
+        "data_origin": "SIMULATED",
+        "seed": 20261216,
+        "symbol": "EURUSD",
+        "timeframe": "M5",
+        "bar_count": 288,
+        "strategies": [
+          {
+            "strategy_id": "trend-breakout",
+            "version": "1.0.0"
+          }
+        ],
+        "intents": 4,
+        "signed": 3,
+        "sent": 2,
+        "refusals": [
+          {
+            "rule": "max-positions",
+            "count": 1
+          }
+        ],
+        "trades": [
+          {
+            "strategy_id": "trend-breakout",
+            "side": "BUY",
+            "opened_at": "2026-12-08T06:00:00Z",
+            "closed_at": "2026-12-08T06:30:00Z",
+            "exit_reason": "TARGET",
+            "r_multiple": "2.00"
+          },
+          {
+            "strategy_id": "trend-breakout",
+            "side": "BUY",
+            "opened_at": "2026-12-08T07:00:00Z",
+            "closed_at": "2026-12-08T07:30:00Z",
+            "exit_reason": "STOP",
+            "r_multiple": "-1.00"
+          }
+        ],
+        "trade_count": 2,
+        "total_r": "1.00",
+        "max_drawdown_r": "1.00",
+        "open_positions": 0,
+        "limits": [
+          "statut et horizon des stratégies répondus par le banc de test, pas par le journal de la bibliothèque",
+          "courtier factice : exécution au prix du tick, sans glissement ni requote",
+          "R calculé sur les prix d'entrée, de stop et de sortie, hors commissions"
+        ]
+      }
+    ],
+    "refused": [
+      {
+        "file": "copie-modifiee.json",
+        "reason": "INCONSISTENT"
+      }
+    ],
+    "unread_files": 0,
+    "ignored_entries": 0
+  },
+  "observation": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "availability": "AVAILABLE",
+    "label": "observation historique, pas une connexion active",
+    "source": {
+      "name": "rapport d'observation local (D11)",
+      "data_origin": "SIMULATED"
+    },
+    "report_file": "essai-observation-a.json",
+    "issue_file": "essai-observation-a.issue.json",
+    "report_sha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+    "issue_sha256": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+    "checksums": "NOT_PROVIDED",
+    "proof": "PROVEN",
+    "refusals": [],
+    "issue": {
+      "outcome": "terminé",
+      "exit_code": 0,
+      "started_at": "2026-12-07T21:00:12Z",
+      "ended_at": "2026-12-07T21:00:41Z"
+    },
+    "read": {
+      "result": "OBSERVED",
+      "level": "BALANCE_READ",
+      "complete": true,
+      "attached": true,
+      "account_checked": true,
+      "balance_read": true,
+      "balance_amount": "non disponible",
+      "account": "compte de démo A",
+      "launcher_tier": null,
+      "launcher_reasons": [],
+      "observed_at": "2026-12-07T21:00:41Z",
+      "age_seconds": 35959
+    }
+  },
+  "simulation-chain": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "availability": "AVAILABLE",
+    "chains": [
+      {
+        "intent": {
+          "intent_id": "01890a5d-ac96-774b-bcce-b302099a8057",
+          "created_at": "2026-12-08T06:40:00Z",
+          "symbol": "EURUSD",
+          "side": "BUY",
+          "order_type": "MARKET",
+          "strategy_id": "breakout-h1",
+          "provenance": { "origin": "SIMULATED", "basis": "OWN" }
+        },
+        "risk": {
+          "decided_at": "2026-12-08T06:40:01Z",
+          "status": "APPROVED",
+          "volume_lots": "0.01",
+          "failed_rules": [],
+          "risk_amount": "1.00",
+          "margin_required": "3.31",
+          "ledger_equity_before": "100.00",
+          "provenance": { "origin": "SIMULATED", "basis": "INTENT" }
+        },
+        "compliance": {
+          "decided_at": "2026-12-08T06:40:02Z",
+          "status": "ALLOWED",
+          "not_before": null,
+          "failed_rules": [],
+          "provenance": { "origin": "SIMULATED", "basis": "INTENT" }
+        },
+        "command": {
+          "created_at": "2026-12-08T06:40:03Z",
+          "expires_at": "2026-12-08T06:45:03Z",
+          "signed": true,
+          "provenance": { "origin": "SIMULATED", "basis": "INTENT" }
+        },
+        "execution": {
+          "reported_at": "2026-12-08T06:40:04Z",
+          "status": "FILLED",
+          "broker_retcode": 10009,
+          "fill_price": "1.08412",
+          "filled_volume_lots": "0.01",
+          "slippage_points": 2,
+          "broker_ticket_present": true,
+          "provenance": { "origin": "SIMULATED", "basis": "OWN" }
+        }
+      },
+      {
+        "intent": {
+          "intent_id": "01890a5d-ac96-774b-bcce-b302099a8059",
+          "created_at": "2026-12-08T06:50:00Z",
+          "symbol": "EURUSD",
+          "side": "SELL",
+          "order_type": "MARKET",
+          "strategy_id": "breakout-h1",
+          "provenance": { "origin": "SIMULATED", "basis": "OWN" }
+        },
+        "risk": {
+          "decided_at": "2026-12-08T06:50:01Z",
+          "status": "REJECTED",
+          "volume_lots": null,
+          "failed_rules": [{ "rule_id": "max-open-risk" }],
+          "risk_amount": null,
+          "margin_required": null,
+          "ledger_equity_before": null,
+          "provenance": { "origin": "SIMULATED", "basis": "INTENT" }
+        },
+        "compliance": null,
+        "command": null,
+        "execution": null
+      }
+    ],
+    "positions": [
+      {
+        "trade_id": "01890a5d-ac96-774b-bcce-b302099a8058",
+        "symbol": "EURUSD",
+        "side": "BUY",
+        "status": "OPEN",
+        "opened_at": "2026-12-08T06:40:04Z",
+        "closed_at": null,
+        "volume_lots": "0.01",
+        "entry_price": "1.08412",
+        "exit_price": null,
+        "r_multiple": null,
+        "net_profit": null,
+        "provenance": { "origin": "SIMULATED", "basis": "OWN" }
+      }
+    ],
+    "lost_sessions": []
+  },
+  "exploratory-results": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "availability": "AVAILABLE",
+    "results": [
+      {
+        "result_id": "01890a5d-ac96-774b-bcce-b302099a8060",
+        "experiment_id": "01890a5d-ac96-774b-bcce-b302099a8061",
+        "completed_at": "2026-12-07T18:00:00Z",
+        "status": "COMPLETED",
+        "decision": "INCONCLUSIVE",
+        "n_observations": 42,
+        "n_unit": "TRADES",
+        "trade_count": 42,
+        "depth_trading_days": 120,
+        "data_origins": ["SIMULATED"],
+        "provenance": { "origin": "SIMULATED", "basis": "OWN" },
+        "admissibility": "NOT_ADMISSIBLE"
+      },
+      {
+        "result_id": "01890a5d-ac96-774b-bcce-b302099a8062",
+        "experiment_id": "01890a5d-ac96-774b-bcce-b302099a8063",
+        "completed_at": "2026-12-07T19:00:00Z",
+        "status": "ABORTED",
+        "decision": "INCONCLUSIVE",
+        "n_observations": 0,
+        "n_unit": "OBSERVATIONS",
+        "trade_count": null,
+        "depth_trading_days": null,
+        "data_origins": ["SIMULATED"],
+        "provenance": { "origin": "SIMULATED", "basis": "OWN" },
+        "admissibility": "NOT_ADMISSIBLE"
+      }
+    ],
+    "note": "Résultat exploratoire : ni mesure XM, ni preuve pour la porte statistique (ADR 0009)."
+  },
+  "incidents": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "blocks_availability": "AVAILABLE",
+    "blocks": [
+      {
+        "account_ref": "xm-demo-a",
+        "kind": "EVIDENCE_MISSING",
+        "posed_at": "2026-12-08T06:30:00Z",
+        "first_seq": 12,
+        "last_seq": 14,
+        "provenance": { "origin": "SIMULATED", "basis": "OWN" }
+      }
+    ],
+    "refusals_availability": "AVAILABLE",
+    "refusals": [
+      {
+        "decided_at": "2026-12-08T06:50:01Z",
+        "engine": "RISK",
+        "intent_id": "01890a5d-ac96-774b-bcce-b302099a8059",
+        "failed_rules": [{ "rule_id": "max-open-risk" }],
+        "provenance": { "origin": "SIMULATED", "basis": "INTENT" }
+      }
+    ],
+    "audit_availability": "AVAILABLE",
+    "audit": [
+      {
+        "seq": 7,
+        "occurred_at": "2026-12-08T06:55:00Z",
+        "actor": "control",
+        "category": "KILL_SWITCH",
+        "action": "kill_switch.checked",
+        "subject_id": null,
+        "provenance": { "origin": "UNKNOWN", "basis": "UNKNOWN" }
+      }
+    ]
+  },
+  "account-units": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "units": [
+      {
+        "account_ref": "xm-demo-a",
+        "role": "COMPARISON_A",
+        "in_performance_view": true,
+        "observation": "OBSERVED",
+        "qualification": [
+          {
+            "criterion": "Q1",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q2",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q3",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q4",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q5",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q6",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q7",
+            "state": "NOT_EVALUATED"
+          }
+        ],
+        "mandate_state": "UNKNOWN",
+        "real_lock": null,
+        "budget_consumed": null
+      },
+      {
+        "account_ref": "xm-demo-b",
+        "role": "COMPARISON_B",
+        "in_performance_view": true,
+        "observation": "NOT_DEPLOYED",
+        "qualification": [
+          {
+            "criterion": "Q1",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q2",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q3",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q4",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q5",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q6",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q7",
+            "state": "NOT_EVALUATED"
+          }
+        ],
+        "mandate_state": "UNKNOWN",
+        "real_lock": null,
+        "budget_consumed": null
+      },
+      {
+        "account_ref": "xm-demo-c",
+        "role": "COMPARISON_C",
+        "in_performance_view": true,
+        "observation": "NOT_DEPLOYED",
+        "qualification": [
+          {
+            "criterion": "Q1",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q2",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q3",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q4",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q5",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q6",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q7",
+            "state": "NOT_EVALUATED"
+          }
+        ],
+        "mandate_state": "UNKNOWN",
+        "real_lock": null,
+        "budget_consumed": null
+      },
+      {
+        "account_ref": "xm-demo-r",
+        "role": "ACCEPTANCE",
+        "in_performance_view": false,
+        "observation": "NOT_DEPLOYED",
+        "qualification": [
+          {
+            "criterion": "Q1",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q2",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q3",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q4",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q5",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q6",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q7",
+            "state": "NOT_EVALUATED"
+          }
+        ],
+        "mandate_state": "UNKNOWN",
+        "real_lock": null,
+        "budget_consumed": null
+      },
+      {
+        "account_ref": "xm-demo-lab",
+        "role": "RESEARCH",
+        "in_performance_view": false,
+        "observation": "NOT_DEPLOYED",
+        "qualification": [
+          {
+            "criterion": "Q1",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q2",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q3",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q4",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q5",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q6",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q7",
+            "state": "NOT_EVALUATED"
+          }
+        ],
+        "mandate_state": "UNKNOWN",
+        "real_lock": null,
+        "budget_consumed": null
+      },
+      {
+        "account_ref": null,
+        "role": "REAL",
+        "in_performance_view": false,
+        "observation": "NOT_DEPLOYED",
+        "qualification": [
+          {
+            "criterion": "Q1",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q2",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q3",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q4",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q5",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q6",
+            "state": "NOT_EVALUATED"
+          },
+          {
+            "criterion": "Q7",
+            "state": "NOT_EVALUATED"
+          }
+        ],
+        "mandate_state": "UNKNOWN",
+        "real_lock": {
+          "locked": true,
+          "motives": [
+            {
+              "motive": "CODE_LOCK",
+              "state": "APPLIES"
+            },
+            {
+              "motive": "REAL_CONFIG",
+              "state": "NOT_EVALUATED"
+            },
+            {
+              "motive": "REAL_DOCUMENT",
+              "state": "NOT_EVALUATED"
+            },
+            {
+              "motive": "ACCOUNT_PASSWORD",
+              "state": "NOT_EVALUATED"
+            },
+            {
+              "motive": "INSTANCE_MODE",
+              "state": "NOT_EVALUATED"
+            },
+            {
+              "motive": "REAL_MANDATE",
+              "state": "NOT_EVALUATED"
+            },
+            {
+              "motive": "GLOBAL_LOSS_BUDGET",
+              "state": "NOT_EVALUATED"
+            },
+            {
+              "motive": "STATISTICAL_GATE",
+              "state": "NOT_EVALUATED"
+            }
+          ]
+        },
+        "budget_consumed": null
+      }
+    ],
+    "note": "La qualification n'est pas exigée par le contrôle aujourd'hui ; elle est affichée, pas appliquée."
+  },
+  "service-sessions": {
+    "meta": {
+      "api_version": "v1",
+      "generated_at": "2026-12-08T07:00:00Z",
+      "database": "AVAILABLE",
+      "environment": "SIMULATION",
+      "read_only": true
+    },
+    "availability": "AVAILABLE",
+    "source": { "name": "tia.audit_events", "data_origin": "SIMULATED" },
+    "problem": null,
+    "sessions": [
+      {
+        "account_ref": "sim-s01",
+        "data_origin": "SIMULATED",
+        "started_at": "2026-12-08T05:00:00Z",
+        "stop_requested_at": "2026-12-08T06:00:00Z",
+        "ended_at": "2026-12-08T06:01:00Z",
+        "end_kind": "ON_LIMIT",
+        "limits": ["risk.ledger.loss_budget"],
+        "limits_touched": ["risk.ledger.loss_budget", "risk.ledger.loss_pause"]
+      },
+      {
+        "account_ref": "sim-s02",
+        "data_origin": "SIMULATED",
+        "started_at": "2026-12-08T06:30:00Z",
+        "stop_requested_at": null,
+        "ended_at": null,
+        "end_kind": null,
+        "limits": null,
+        "limits_touched": null
       }
     ]
   }

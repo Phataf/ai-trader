@@ -22,7 +22,9 @@ de simulation nommés ``H-FAKE-*`` dans ``docs/runbook/xm-facts.md``, à confirm
 Simplifications assumées (chacune à confronter à la démo, puis à transformer en scénario si elle diffère) : les
 positions sont toujours tenues en couverture, même si le compte se déclare en compensation (seule la photographie du
 compte compte alors : le système refuse ce mode, H-ACC-01) ; une exécution partielle annule le reste, quelle que soit
-la politique IOC ou RETURN ; la marge d'un ordre en attente n'est contrôlée qu'à son déclenchement ; la marge par lot
+la politique IOC ou RETURN ; en exécution instantanée, une demande s'exécute au prix de son arrivée si l'écart avec le
+prix demandé le permet, et un prix devenu meilleur au-delà de cet écart est refusé aussi (``H-FAKE-06``) ; le mode sur
+demande n'est pas simulé ; la marge d'un ordre en attente n'est contrôlée qu'à son déclenchement ; la marge par lot
 et la valeur du tick sont fixes, fournies par le test.
 
 Les données servies portent la provenance ``SIMULATED`` : rien de ce qui sort d'ici n'est une mesure XM. Aucune
@@ -148,6 +150,15 @@ class Timeout:
 
 
 @dataclass(frozen=True, slots=True)
+class RefusalAfterExecution:
+    """Refus accompagné d'une exécution (texte n° 11) : le serveur exécute la demande, puis répond ce code. Sert à
+    prouver hors ligne qu'un code ambigu n'est jamais pris pour un refus certain. Ne prouve rien sur XM."""
+
+    retcode: int
+    comment: str = "scripted"
+
+
+@dataclass(frozen=True, slots=True)
 class DisconnectBeforeSend:
     """Le terminal est perdu, et cela est constaté avant tout appel : rien n'est transmis,
     ``BrokerDisconnectedError`` (seul cas où « rien transmis » est certain)."""
@@ -170,6 +181,7 @@ SendStep = (
     | Timeout
     | DisconnectBeforeSend
     | DisconnectDuringSend
+    | RefusalAfterExecution
 )
 
 
@@ -192,13 +204,15 @@ class FakeSession:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class FakeSymbol:
     """Symbole du faux terminal. ``trade_sessions`` absent : marché toujours ouvert. ``return_filling_allowed`` absent :
-    RETURN permis sauf en exécution au marché (hypothèse H-SYM-02, à confirmer en démo)."""
+    RETURN permis sauf en exécution au marché (hypothèse H-SYM-02, à confirmer en démo). ``price_required`` : en
+    exécution instantanée, une demande sans prix est refusée ; sinon elle s'exécute sans aucun plafond."""
 
     info: BrokerSymbolInfo
     margin_per_lot: Decimal
     commission_per_lot: Decimal = Decimal(0)
     trade_sessions: tuple[FakeSession, ...] | None = None
     return_filling_allowed: bool | None = None
+    price_required: bool = False
 
     def __post_init__(self) -> None:
         if self.margin_per_lot < 0 or self.commission_per_lot < 0:
@@ -308,6 +322,7 @@ class _Plan:
     lose_response: bool = False
     timeout: Timeout | None = None
     during: DisconnectDuringSend | None = None
+    after: RefusalAfterExecution | None = None
 
 
 class _Refusal(Exception):  # noqa: N818 - signal interne, jamais propagé hors du faux terminal
@@ -678,6 +693,8 @@ class FakeBroker:
             raise BrokerOutcomeUnknownError("réponse perdue après transmission")
         if plan.timeout is not None:
             return self._result(TradeRetcode.TIMEOUT, "Request timed out", plan)
+        if plan.after is not None:
+            return self._result(plan.after.retcode, plan.after.comment, plan)
         return result
 
     # ------------------------------------------------------------------------------------------------ validation
@@ -714,6 +731,7 @@ class FakeBroker:
         self._check_symbol_trade_mode(spec, side)
         self._check_market_open(spec)
         tick = self._tick_or_refusal(request.symbol)
+        self._check_price_given(spec, request.price)
         self._check_volume(spec, request.volume)
         self._check_filling(spec, request.filling)
         reference = tick.bid if side is Side.BUY else tick.ask
@@ -736,6 +754,7 @@ class FakeBroker:
             raise _Refusal(TradeRetcode.TRADE_DISABLED, "Trade disabled")
         self._check_market_open(spec)
         self._tick_or_refusal(request.symbol)
+        self._check_price_given(spec, request.price)
         if request.volume > position.volume:
             raise _Refusal(TradeRetcode.INVALID_CLOSE_VOLUME, "Invalid close volume")
         if request.volume % spec.info.volume_step != 0:
@@ -802,6 +821,11 @@ class FakeBroker:
     def _check_market_open(self, spec: FakeSymbol) -> None:
         if not self._market_open(spec, self._server_msc()):
             raise _Refusal(TradeRetcode.MARKET_CLOSED, "Market closed")
+
+    @staticmethod
+    def _check_price_given(spec: FakeSymbol, price: Decimal | None) -> None:
+        if spec.price_required and spec.info.execution_mode_raw == _EXECUTION_INSTANT and price is None:
+            raise _Refusal(TradeRetcode.INVALID_PRICE, "Invalid price")
 
     @staticmethod
     def _check_volume(spec: FakeSymbol, volume: Decimal) -> None:
@@ -1325,6 +1349,8 @@ class FakeBroker:
                     plan.timeout = step
                 case DisconnectDuringSend():
                     plan.during = step
+                case RefusalAfterExecution():
+                    plan.after = step
         return plan
 
     def _result(

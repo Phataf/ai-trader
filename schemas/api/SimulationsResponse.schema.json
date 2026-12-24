@@ -1,0 +1,450 @@
+{
+  "$defs": {
+    "Availability": {
+      "description": "État d'une donnée, distinct de l'état de l'objet qu'elle décrit.",
+      "enum": [
+        "AVAILABLE",
+        "STALE",
+        "UNKNOWN",
+        "UNAVAILABLE",
+        "NOT_DEPLOYED"
+      ],
+      "title": "Availability",
+      "type": "string"
+    },
+    "DataOrigin": {
+      "description": "Provenance obligatoire de toute donnée de marché, de tout trade et de tout résultat.",
+      "enum": [
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "XM_REAL",
+        "SIMULATED"
+      ],
+      "title": "DataOrigin",
+      "type": "string"
+    },
+    "EnvironmentKind": {
+      "description": "Type d'environnement d'une base (ADR 0034 §3), inscrit par la migration ``0003`` et jamais modifiable.",
+      "enum": [
+        "OPERATIONAL",
+        "SIMULATION"
+      ],
+      "title": "EnvironmentKind",
+      "type": "string"
+    },
+    "RefusedFileView": {
+      "additionalProperties": false,
+      "description": "Un fichier refusé : son nom (absent s'il est hors du motif) et un code, jamais un chiffre.",
+      "properties": {
+        "file": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,122}\\.json$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "File"
+        },
+        "reason": {
+          "$ref": "#/$defs/SimulationRefusal"
+        }
+      },
+      "required": [
+        "file",
+        "reason"
+      ],
+      "title": "RefusedFileView",
+      "type": "object"
+    },
+    "ResponseMeta": {
+      "additionalProperties": false,
+      "properties": {
+        "api_version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Api Version",
+          "type": "string"
+        },
+        "database": {
+          "$ref": "#/$defs/Availability"
+        },
+        "environment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnvironmentKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "read_only": {
+          "const": true,
+          "default": true,
+          "title": "Read Only",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "api_version",
+        "generated_at",
+        "database",
+        "environment",
+        "read_only"
+      ],
+      "title": "ResponseMeta",
+      "type": "object"
+    },
+    "RuleCountView": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "exclusiveMinimum": 0,
+          "title": "Count",
+          "type": "integer"
+        },
+        "rule": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Rule",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rule",
+        "count"
+      ],
+      "title": "RuleCountView",
+      "type": "object"
+    },
+    "SimulatedSessionView": {
+      "additionalProperties": false,
+      "description": "Une séance simulée revalidée : en-tête « session simulée », provenance ``SIMULATED``, en R seulement.",
+      "properties": {
+        "bar_count": {
+          "exclusiveMinimum": 0,
+          "title": "Bar Count",
+          "type": "integer"
+        },
+        "data_origin": {
+          "const": "SIMULATED",
+          "title": "Data Origin",
+          "type": "string"
+        },
+        "file": {
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,122}\\.json$",
+          "title": "File",
+          "type": "string"
+        },
+        "header": {
+          "maxLength": 200,
+          "title": "Header",
+          "type": "string"
+        },
+        "intents": {
+          "minimum": 0,
+          "title": "Intents",
+          "type": "integer"
+        },
+        "limits": {
+          "items": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "title": "Limits",
+          "type": "array"
+        },
+        "max_drawdown_r": {
+          "maxLength": 12,
+          "pattern": "^-?\\d{1,6}\\.\\d{2}$",
+          "title": "Max Drawdown R",
+          "type": "string"
+        },
+        "open_positions": {
+          "minimum": 0,
+          "title": "Open Positions",
+          "type": "integer"
+        },
+        "refusals": {
+          "items": {
+            "$ref": "#/$defs/RuleCountView"
+          },
+          "title": "Refusals",
+          "type": "array"
+        },
+        "seed": {
+          "minimum": 0,
+          "title": "Seed",
+          "type": "integer"
+        },
+        "sent": {
+          "minimum": 0,
+          "title": "Sent",
+          "type": "integer"
+        },
+        "signed": {
+          "minimum": 0,
+          "title": "Signed",
+          "type": "integer"
+        },
+        "strategies": {
+          "items": {
+            "$ref": "#/$defs/StrategyRefView"
+          },
+          "title": "Strategies",
+          "type": "array"
+        },
+        "symbol": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._#-]{0,31}$",
+          "title": "Symbol",
+          "type": "string"
+        },
+        "timeframe": {
+          "enum": [
+            "M1",
+            "M5",
+            "M15",
+            "H1",
+            "D1"
+          ],
+          "title": "Timeframe",
+          "type": "string"
+        },
+        "total_r": {
+          "maxLength": 12,
+          "pattern": "^-?\\d{1,6}\\.\\d{2}$",
+          "title": "Total R",
+          "type": "string"
+        },
+        "trade_count": {
+          "minimum": 0,
+          "title": "Trade Count",
+          "type": "integer"
+        },
+        "trades": {
+          "items": {
+            "$ref": "#/$defs/SimulatedTradeView"
+          },
+          "title": "Trades",
+          "type": "array"
+        }
+      },
+      "required": [
+        "file",
+        "header",
+        "data_origin",
+        "seed",
+        "symbol",
+        "timeframe",
+        "bar_count",
+        "strategies",
+        "intents",
+        "signed",
+        "sent",
+        "refusals",
+        "trades",
+        "trade_count",
+        "total_r",
+        "max_drawdown_r",
+        "open_positions",
+        "limits"
+      ],
+      "title": "SimulatedSessionView",
+      "type": "object"
+    },
+    "SimulatedTradeView": {
+      "additionalProperties": false,
+      "description": "Un trade fermé d'une séance simulée, en R : aucun prix, aucun volume, aucun montant.",
+      "properties": {
+        "closed_at": {
+          "format": "date-time",
+          "title": "Closed At",
+          "type": "string"
+        },
+        "exit_reason": {
+          "enum": [
+            "STOP",
+            "TARGET"
+          ],
+          "title": "Exit Reason",
+          "type": "string"
+        },
+        "opened_at": {
+          "format": "date-time",
+          "title": "Opened At",
+          "type": "string"
+        },
+        "r_multiple": {
+          "maxLength": 12,
+          "pattern": "^-?\\d{1,6}\\.\\d{2}$",
+          "title": "R Multiple",
+          "type": "string"
+        },
+        "side": {
+          "enum": [
+            "BUY",
+            "SELL"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "strategy_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Strategy Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "strategy_id",
+        "side",
+        "opened_at",
+        "closed_at",
+        "exit_reason",
+        "r_multiple"
+      ],
+      "title": "SimulatedTradeView",
+      "type": "object"
+    },
+    "SimulationRefusal": {
+      "description": "Raison codée du refus d'un fichier : jamais son contenu ni un chiffre.",
+      "enum": [
+        "BAD_NAME",
+        "NOT_REGULAR",
+        "TOO_LARGE",
+        "UNREADABLE",
+        "NOT_UTF8",
+        "NOT_JSON",
+        "NOT_SIMULATED_HEADER",
+        "NOT_SIMULATED_ORIGIN",
+        "INVALID",
+        "INCONSISTENT"
+      ],
+      "title": "SimulationRefusal",
+      "type": "string"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "description": "Provenance d'une donnée : la table ou le fichier lu, et la provenance déclarée des lignes s'il y en a une.",
+      "properties": {
+        "data_origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DataOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name": {
+          "maxLength": 80,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "data_origin"
+      ],
+      "title": "Source",
+      "type": "object"
+    },
+    "StrategyRefView": {
+      "additionalProperties": false,
+      "properties": {
+        "strategy_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Strategy Id",
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]{0,31}$",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "strategy_id",
+        "version"
+      ],
+      "title": "StrategyRefView",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Séances simulées lues dans le répertoire fixé par ``config/ui/simulations.yaml``, jamais une mesure XM.\n\n``NOT_DEPLOYED`` : aucun répertoire configuré ou répertoire absent, donc aucune séance. ``unread_files`` : fichiers\nau-delà du nombre maximal, dits et jamais tronqués en silence ; ``ignored_entries`` : autres entrées, non lues.",
+  "properties": {
+    "availability": {
+      "$ref": "#/$defs/Availability"
+    },
+    "ignored_entries": {
+      "minimum": 0,
+      "title": "Ignored Entries",
+      "type": "integer"
+    },
+    "max_file_bytes": {
+      "minimum": 0,
+      "title": "Max File Bytes",
+      "type": "integer"
+    },
+    "max_files": {
+      "minimum": 0,
+      "title": "Max Files",
+      "type": "integer"
+    },
+    "meta": {
+      "$ref": "#/$defs/ResponseMeta"
+    },
+    "refused": {
+      "items": {
+        "$ref": "#/$defs/RefusedFileView"
+      },
+      "title": "Refused",
+      "type": "array"
+    },
+    "sessions": {
+      "items": {
+        "$ref": "#/$defs/SimulatedSessionView"
+      },
+      "title": "Sessions",
+      "type": "array"
+    },
+    "source": {
+      "$ref": "#/$defs/Source"
+    },
+    "unread_files": {
+      "minimum": 0,
+      "title": "Unread Files",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "meta",
+    "availability",
+    "source",
+    "max_files",
+    "max_file_bytes",
+    "sessions",
+    "refused",
+    "unread_files",
+    "ignored_entries"
+  ],
+  "title": "SimulationsResponse",
+  "type": "object"
+}

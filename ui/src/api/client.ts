@@ -7,7 +7,21 @@
  * not declare itself read-only, has an unknown version, or carries a real-account provenance (`XM_REAL`): the real
  * mode stays locked (ADR 0006) and the interface does not display it.
  */
-import type { AccountsResponse, EnvironmentResponse, IntegrityResponse, ServicesResponse } from "./generated";
+import type {
+  AccountsResponse,
+  AccountUnitsResponse,
+  EnvironmentResponse,
+  ExploratoryResultsResponse,
+  IncidentsResponse,
+  IntegrityResponse,
+  MandatesResponse,
+  ObservationResponse,
+  RiskResponse,
+  ServiceSessionsResponse,
+  ServicesResponse,
+  SimulationChainResponse,
+  SimulationsResponse,
+} from "./generated";
 
 export const API_PREFIX = "/api/v1";
 const TIMEOUT_MS = 8_000;
@@ -97,4 +111,13 @@ export const api = {
   services: (f?: typeof fetch) => getJson<ServicesResponse>("services", f),
   integrity: (f?: typeof fetch) => getJson<IntegrityResponse>("integrity", f),
   accounts: (f?: typeof fetch) => getJson<AccountsResponse>("accounts", f),
+  mandates: (f?: typeof fetch) => getJson<MandatesResponse>("mandates", f),
+  risk: (f?: typeof fetch) => getJson<RiskResponse>("risk", f),
+  simulations: (f?: typeof fetch) => getJson<SimulationsResponse>("simulations", f),
+  observation: (f?: typeof fetch) => getJson<ObservationResponse>("observation", f),
+  simulationChain: (f?: typeof fetch) => getJson<SimulationChainResponse>("simulation-chain", f),
+  exploratoryResults: (f?: typeof fetch) => getJson<ExploratoryResultsResponse>("exploratory-results", f),
+  incidents: (f?: typeof fetch) => getJson<IncidentsResponse>("incidents", f),
+  serviceSessions: (f?: typeof fetch) => getJson<ServiceSessionsResponse>("service-sessions", f),
+  accountUnits: (f?: typeof fetch) => getJson<AccountUnitsResponse>("account-units", f),
 };

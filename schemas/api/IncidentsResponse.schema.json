@@ -1,0 +1,376 @@
+{
+  "$defs": {
+    "AuditEntryView": {
+      "additionalProperties": false,
+      "description": "Événement d'audit : jamais sa charge ni ses empreintes de chaîne.",
+      "properties": {
+        "action": {
+          "pattern": "^[a-z][a-z0-9_.]{2,60}$",
+          "title": "Action",
+          "type": "string"
+        },
+        "actor": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Actor",
+          "type": "string"
+        },
+        "category": {
+          "enum": [
+            "ORDER",
+            "RISK",
+            "COMPLIANCE",
+            "CONFIG",
+            "SECURITY",
+            "KILL_SWITCH",
+            "DATA",
+            "MODEL",
+            "LAB",
+            "CYCLE",
+            "SYSTEM"
+          ],
+          "title": "Category",
+          "type": "string"
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "title": "Occurred At",
+          "type": "string"
+        },
+        "provenance": {
+          "$ref": "#/$defs/ProvenanceView"
+        },
+        "seq": {
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "subject_id": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Subject Id"
+        }
+      },
+      "required": [
+        "seq",
+        "occurred_at",
+        "actor",
+        "category",
+        "action",
+        "subject_id",
+        "provenance"
+      ],
+      "title": "AuditEntryView",
+      "type": "object"
+    },
+    "Availability": {
+      "description": "État d'une donnée, distinct de l'état de l'objet qu'elle décrit.",
+      "enum": [
+        "AVAILABLE",
+        "STALE",
+        "UNKNOWN",
+        "UNAVAILABLE",
+        "NOT_DEPLOYED"
+      ],
+      "title": "Availability",
+      "type": "string"
+    },
+    "DurableBlockKind": {
+      "enum": [
+        "EVIDENCE_MISSING",
+        "LOSS_LOCK"
+      ],
+      "title": "DurableBlockKind",
+      "type": "string"
+    },
+    "DurableBlockView": {
+      "additionalProperties": false,
+      "description": "Blocage durable : son genre seulement, jamais son motif en texte libre.",
+      "properties": {
+        "account_ref": {
+          "maxLength": 40,
+          "pattern": "^(xm-demo-[a-z0-9][a-z0-9-]*|sim-s(0[1-9]|[1-9][0-9]))$",
+          "title": "Account Ref",
+          "type": "string"
+        },
+        "first_seq": {
+          "minimum": 1,
+          "title": "First Seq",
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/DurableBlockKind"
+        },
+        "last_seq": {
+          "minimum": 1,
+          "title": "Last Seq",
+          "type": "integer"
+        },
+        "posed_at": {
+          "format": "date-time",
+          "title": "Posed At",
+          "type": "string"
+        },
+        "provenance": {
+          "$ref": "#/$defs/ProvenanceView"
+        }
+      },
+      "required": [
+        "account_ref",
+        "kind",
+        "posed_at",
+        "first_seq",
+        "last_seq",
+        "provenance"
+      ],
+      "title": "DurableBlockView",
+      "type": "object"
+    },
+    "EnvironmentKind": {
+      "description": "Type d'environnement d'une base (ADR 0034 §3), inscrit par la migration ``0003`` et jamais modifiable.",
+      "enum": [
+        "OPERATIONAL",
+        "SIMULATION"
+      ],
+      "title": "EnvironmentKind",
+      "type": "string"
+    },
+    "FailedRuleView": {
+      "additionalProperties": false,
+      "description": "Le motif d'un refus : la règle citée. Le texte libre ``detail`` du contrat n'est jamais servi.",
+      "properties": {
+        "rule_id": {
+          "maxLength": 64,
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9_.\\-]+$",
+          "title": "Rule Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rule_id"
+      ],
+      "title": "FailedRuleView",
+      "type": "object"
+    },
+    "ProvenanceBasis": {
+      "enum": [
+        "OWN",
+        "INTENT",
+        "UNKNOWN"
+      ],
+      "title": "ProvenanceBasis",
+      "type": "string"
+    },
+    "ProvenanceView": {
+      "additionalProperties": false,
+      "description": "Provenance d'un bloc : une origine inconnue va avec une base inconnue, et seulement alors.",
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/ProvenanceBasis"
+        },
+        "origin": {
+          "$ref": "#/$defs/ViewOrigin"
+        }
+      },
+      "required": [
+        "origin",
+        "basis"
+      ],
+      "title": "ProvenanceView",
+      "type": "object"
+    },
+    "RefusalEngine": {
+      "enum": [
+        "RISK",
+        "COMPLIANCE"
+      ],
+      "title": "RefusalEngine",
+      "type": "string"
+    },
+    "RefusalView": {
+      "additionalProperties": false,
+      "properties": {
+        "decided_at": {
+          "format": "date-time",
+          "title": "Decided At",
+          "type": "string"
+        },
+        "engine": {
+          "$ref": "#/$defs/RefusalEngine"
+        },
+        "failed_rules": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/FailedRuleView"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Failed Rules"
+        },
+        "intent_id": {
+          "format": "uuid",
+          "title": "Intent Id",
+          "type": "string"
+        },
+        "provenance": {
+          "$ref": "#/$defs/ProvenanceView"
+        }
+      },
+      "required": [
+        "decided_at",
+        "engine",
+        "intent_id",
+        "failed_rules",
+        "provenance"
+      ],
+      "title": "RefusalView",
+      "type": "object"
+    },
+    "ResponseMeta": {
+      "additionalProperties": false,
+      "properties": {
+        "api_version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Api Version",
+          "type": "string"
+        },
+        "database": {
+          "$ref": "#/$defs/Availability"
+        },
+        "environment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnvironmentKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "read_only": {
+          "const": true,
+          "default": true,
+          "title": "Read Only",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "api_version",
+        "generated_at",
+        "database",
+        "environment",
+        "read_only"
+      ],
+      "title": "ResponseMeta",
+      "type": "object"
+    },
+    "ViewOrigin": {
+      "description": "Provenance affichée d'une valeur. ``XM_REAL`` n'en fait pas partie : le réel reste verrouillé (règle 7).",
+      "enum": [
+        "SIMULATED",
+        "EXTERNAL_HISTORICAL",
+        "XM_DEMO",
+        "UNKNOWN"
+      ],
+      "title": "ViewOrigin",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Incidents : chaque section a sa disponibilité. L'arrêt d'urgence et la boucle restent dans ``/risk`` et\n``/observation``.",
+  "properties": {
+    "audit": {
+      "items": {
+        "$ref": "#/$defs/AuditEntryView"
+      },
+      "title": "Audit",
+      "type": "array"
+    },
+    "audit_availability": {
+      "$ref": "#/$defs/Availability"
+    },
+    "blocks": {
+      "items": {
+        "$ref": "#/$defs/DurableBlockView"
+      },
+      "title": "Blocks",
+      "type": "array"
+    },
+    "blocks_availability": {
+      "$ref": "#/$defs/Availability"
+    },
+    "lost_intents": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Lost Intents"
+    },
+    "meta": {
+      "$ref": "#/$defs/ResponseMeta"
+    },
+    "refusals": {
+      "items": {
+        "$ref": "#/$defs/RefusalView"
+      },
+      "title": "Refusals",
+      "type": "array"
+    },
+    "refusals_availability": {
+      "$ref": "#/$defs/Availability"
+    },
+    "unrecorded_refusals": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Unrecorded Refusals"
+    }
+  },
+  "required": [
+    "meta",
+    "blocks_availability",
+    "blocks",
+    "refusals_availability",
+    "refusals",
+    "unrecorded_refusals",
+    "lost_intents",
+    "audit_availability",
+    "audit"
+  ],
+  "title": "IncidentsResponse",
+  "type": "object"
+}
