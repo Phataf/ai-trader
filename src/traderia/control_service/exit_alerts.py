@@ -25,6 +25,12 @@ la base n'a pas confirmés (``unconfirmed``). Elle compte quand même, sous la m
 qu'il reste un tel événement, la cause est la base. Si le programme s'arrête avant que la base revienne, cette décision
 est perdue : la suivante repart de zéro.
 
+**Décision mise de côté** (``put_off``) : la base refuse encore une écriture plus ancienne du compte, donc celle-ci
+n'est ni au carnet, ni parmi ``unconfirmed``. Elle se nomme comme les autres, avec l'heure de son premier refus, et la
+garde une fois écrite. **Elle n'entre pas dans ``why_waiting``** : la règle des longues coupures ne la compte pas. Quand
+plus aucune règle ne la demande, elle finit par ``NOT_DECIDED_AGAIN`` : rien n'est prouvé fermé. Si la base a tout
+accepté depuis et qu'une règle ne peut plus juger, elle attend encore, et la cause n'est plus la base.
+
 **Carnet illisible** (``look(None)``) : les fermetures déjà connues restent en retard et se répètent ; ``watching`` dit
 ``book_read`` faux. « Illisible » ne vaut jamais « rien n'attend ». Après un redémarrage sur une base coupée, le carnet
 n'a pas encore été relu : aucune ligne ne nomme une position, et ``book_read`` faux est alors le seul signe.
@@ -52,6 +58,7 @@ REPEAT_SECONDS: Final = 300.0
 WATCHING_SECONDS: Final = 60.0
 DECIDED_WITHIN_SECONDS: Final = 60.0
 POSITION_GONE: Final = "POSITION_GONE"
+NOT_DECIDED_AGAIN: Final = "NOT_DECIDED_AGAIN"
 _NOT_DECIDED: Final = "xm_exits.not_decided"
 
 
@@ -75,6 +82,7 @@ type DueSince = tuple[int, datetime]
 
 @dataclass(slots=True)
 class _Waiting:
+    since: datetime
     seen_at: float
     told_at: float | None = None
 
@@ -96,6 +104,7 @@ class ExitAlerts:
         self._clock = clock
         self._monotonic = monotonic
         self._waiting: dict[DueSince, _Waiting] = {}
+        self._put_off: frozenset[DueSince] = frozenset()  # parmi ``_waiting`` : ni au carnet, ni en attente d'écriture
         self._causes: dict[DueSince, WaitCause] = {}
         self._watched_at: float | None = None
         self._decided_at: float | None = None
@@ -105,11 +114,13 @@ class ExitAlerts:
     @property
     def why_waiting(self) -> Mapping[DueSince, WaitCause]:
         """Pourquoi chaque fermeture due au dernier ``look`` attend, d'après son dernier essai. ``BASE_DOWN`` : son
-        inscription au carnet n'est pas écrite. ``PREVIOUS_UNSETTLED`` : une fermeture est déjà partie."""
+        inscription au carnet n'est pas écrite. ``PREVIOUS_UNSETTLED`` : une fermeture est déjà partie. Les
+        décisions mises de côté n'y sont pas."""
         unwritten = self._unwritten()
         return {
             key: WaitCause.BASE_DOWN if key in unwritten else self._causes.get(key, WaitCause.OTHER)
             for key in self._waiting
+            if key not in self._put_off
         }
 
     def held_back(self, due: DueSince, cause: WaitCause) -> None:
@@ -142,14 +153,16 @@ class ExitAlerts:
         elif not quiet and self._undecided.due(_NOT_DECIDED):
             _log.critical(_NOT_DECIDED, account_ref=self._ref, waited_seconds=int(waited))
 
-    def look(self, due: Iterable[DueSince] | None) -> None:
-        """À chaque passage, après les sorties. ``None`` : carnet illisible."""
+    def look(self, due: Iterable[DueSince] | None, *, put_off: Iterable[DueSince] = ()) -> None:
+        """À chaque passage, après les sorties. ``None`` : carnet illisible. ``put_off`` : ``ExitRecovery.put_off``.
+        Un ticket déjà connu autrement ne se nomme pas deux fois."""
         now = self._monotonic()
         known = self._unwritten().union(due or ())
+        known |= self._set_aside(known, put_off)
         if due is not None:
             self._forget(known)
         for key in known:
-            self._waiting.setdefault(key, _Waiting(seen_at=now))
+            self._waiting.setdefault(key, _Waiting(since=key[1], seen_at=now))
         overdue = [key for key in sorted(self._waiting) if self._waited(key) >= OVERDUE_AFTER_SECONDS]
         for key in overdue:
             waiting = self._waiting[key]
@@ -169,6 +182,20 @@ class ExitAlerts:
     def _unwritten(self) -> frozenset[DueSince]:
         return frozenset((e.position_ticket, e.at) for e in self._unconfirmed() if isinstance(e, ExitOpened))
 
+    def _set_aside(self, known: frozenset[DueSince], put_off: Iterable[DueSince]) -> frozenset[DueSince]:
+        """Les décisions mises de côté à ce passage. Celle qui vient de s'écrire garde son attente et son heure : la
+        même alerte continue."""
+        written = {key[0]: key for key in known}
+        kept = frozenset(key for key in put_off if key[0] not in written)
+        for key in sorted(self._put_off - kept):
+            if key[0] not in written and self._waited(key) >= OVERDUE_AFTER_SECONDS:
+                _log.warning("exit_alert.cleared", **self._line(key), outcome=NOT_DECIDED_AGAIN)
+            waiting = self._waiting.pop(key)
+            if key[0] in written:
+                self._waiting.setdefault(written[key[0]], waiting)
+        self._put_off = kept
+        return kept
+
     def _forget(self, due: frozenset[DueSince]) -> None:
         """Ne garde que ce qui est encore dû."""
         for key in sorted(self._waiting.keys() - due):
@@ -177,13 +204,18 @@ class ExitAlerts:
             del self._waiting[key]
         self._causes = {key: cause for key, cause in self._causes.items() if key in due}
 
+    def _known(self, due: DueSince) -> _Waiting:
+        """Son attente. Écrite à ce passage après avoir été mise de côté, elle est encore sous son ancienne heure."""
+        aside = next((key for key in self._put_off if key[0] == due[0]), due)
+        fresh = _Waiting(since=due[1], seen_at=self._monotonic())
+        return self._waiting.get(due) or self._waiting.get(aside, fresh)
+
     def _waited(self, due: DueSince) -> float:
-        waiting = self._waiting.get(due)
-        seen = 0.0 if waiting is None else self._monotonic() - waiting.seen_at
-        return max((self._clock.now() - due[1]).total_seconds(), seen)
+        waiting = self._known(due)
+        return max((self._clock.now() - waiting.since).total_seconds(), self._monotonic() - waiting.seen_at)
 
     def _line(self, due: DueSince) -> dict[str, str | int]:
-        ticket, since = due
+        ticket, since = due[0], self._known(due).since
         cause = WaitCause.BASE_DOWN if self._unconfirmed() else self._causes.get(due, WaitCause.OTHER)
         return {
             "account_ref": self._ref,

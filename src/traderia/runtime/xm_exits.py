@@ -52,6 +52,9 @@ from .xm_reading import AccountReading, UnprovenListError
 
 _log = get_logger(__name__)
 
+_NOT_JUDGED: Final = frozenset({Undecided.NO_MANDATE, Undecided.HOLDING_UNKNOWN})
+"""Le mandat n'a pas jugé chaque position : une décision mise de côté attend peut-être toujours."""
+
 _OUTSIDE: Final = frozenset(
     {WaitCause.MARKET_CLOSED, WaitCause.NO_PRICE, WaitCause.QUOTA_BUSY, WaitCause.POSITION_DOUBT}
 )
@@ -390,8 +393,11 @@ class XmExits:
             parts.opening.keep(due)
         if decided:
             parts.alerts.decided()
+            if self._undecided.isdisjoint(_NOT_JUDGED):
+                parts.recovery.all_decided(self._ref)
         parts.alerts.say_undecided(quiet=self._cut_with_nothing_to_close(due))
-        parts.alerts.look(None if due is None else [key for one in due if (key := one.alert_key) is not None])
+        keys = None if due is None else [key for one in due if (key := one.alert_key) is not None]
+        parts.alerts.look(keys, put_off=parts.recovery.put_off(self._ref))
         if not self._base_lost:
             parts.outage.answered()
             parts.outage.exits_waiting(parts.alerts.why_waiting)
