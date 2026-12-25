@@ -132,16 +132,59 @@ ALLOWED: dict[str, str] = {
         "commande d'import HISTO-XM sur un manifeste XM_DEMO, le chemin de la vraie lecture : admis, puis refusé par "
         "un contrôle ; provenance elle-même ; barres fictives, catalogue temporaire"
     ),
+    "contract/test_sources_contracts.py": (
+        "contrat d'une source externe : chaque provenance de XM_ORIGINS est refusée, provenance elle-même ; aucun "
+        "objet construit"
+    ),
+    "integration/test_pg_ui_grants.py": (
+        "démarrage de l'API sur une vraie base : XM_ORIGINS donne les provenances admises d'une base OPERATIONAL, "
+        "provenance elle-même ; aucune donnée construite"
+    ),
+    "unit/test_api_serve.py": (
+        "commande de lancement de l'API : la provenance demandée par défaut est dans XM_ORIGINS, et jamais XM_REAL ; "
+        "aucune donnée construite"
+    ),
+    "unit/test_lab_histo_h1_import.py": (
+        "import HISTO-XM sous la règle H1 2.0.0 : manifeste aux étiquettes XM_DEMO_LABELS, provenance elle-même ; "
+        "barres fictives, catalogue temporaire"
+    ),
+    "unit/test_mt5_clock_sources.py": (
+        "heure d'un compte : une source qui déclare une provenance de XM_ORIGINS n'est datée qu'une fois son écart "
+        "mesuré ; provenance elle-même ; courtier factice, aucune donnée construite sous cette étiquette"
+    ),
+    "unit/test_notify_order_messages.py": (
+        "messages d'ordres : chaque provenance de DEMO_EXECUTION_ORIGINS a son libellé, provenance elle-même ; "
+        "événements fictifs en mémoire, aucun message envoyé"
+    ),
+    "unit/test_lab_server_day_key.py": (
+        "jour du serveur : témoins d'un historique XM et résultat prospectif, aides prises dans deux fichiers de cette "
+        "liste ; barres fictives, dossier temporaire, jamais présentées comme une mesure"
+    ),
 }
 
 
+FORMS: frozenset[str] = frozenset(
+    {
+        "XM_DEMO",
+        "XM_ORIGINS",
+        "XM_DEMO_LABELS",
+        "ROOT_ORIGIN",
+        "DEMO_EXECUTION_ORIGINS",
+        "expected_xm_origin",
+        "operational_origin",
+        "xm_lab",
+    }
+)
+"""L'étiquette, et les noms du code ou des essais qui la donnent sans l'écrire."""
+
+
 def _xm_demo_tokens(source: str) -> int:
-    """Nombre de constructions de l'étiquette : nom ``XM_DEMO`` ou chaîne exactement ``"XM_DEMO"``. Les mentions dans
-    un texte (docstring, commentaire) ne comptent pas."""
+    """Nombre d'emplois de l'étiquette : un nom de ``FORMS``, ou une chaîne qui est exactement l'un d'eux. Les mentions
+    dans un texte (docstring, commentaire) ne comptent pas."""
     count = 0
     for tok in tokenize.generate_tokens(io.StringIO(source).readline):
-        if (tok.type == tokenize.NAME and tok.string == "XM_DEMO") or (
-            tok.type == tokenize.STRING and tok.string.strip("'\"") == "XM_DEMO"
+        if (tok.type == tokenize.NAME and tok.string in FORMS) or (
+            tok.type == tokenize.STRING and tok.string.strip("'\"") in FORMS
         ):
             count += 1
     return count
@@ -170,3 +213,27 @@ def test_the_detector_ignores_prose_but_sees_constructions() -> None:
     assert _xm_demo_tokens('"""texte : XM_DEMO ou SIMULATED"""\n# XM_DEMO\n') == 0
     assert _xm_demo_tokens("x = DataOrigin.XM_DEMO\n") == 1
     assert _xm_demo_tokens("x = DataOrigin('XM_DEMO')\n") == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from traderia.core.contracts.enums import XM_ORIGINS\n",
+        "origins = sorted(enums.XM_ORIGINS)\n",
+        "write_histo(directory, lines, **XM_DEMO_LABELS)\n",
+        "origin = xm_snapshot.ROOT_ORIGIN[EnvironmentKind.OPERATIONAL]\n",
+        "others = DEMO_EXECUTION_ORIGINS - {DataOrigin.SIMULATED}\n",
+        "origin = expected_xm_origin(TradingMode.DEMO)\n",
+        "origin = operational_origin(source, TradingMode.DEMO)\n",
+        "descriptor, recorder, run = xm_lab(tmp_path)\n",
+        "origins = getattr(enums, 'XM_ORIGINS')\n",
+    ],
+)
+def test_the_detector_sees_the_label_given_by_another_name(source: str) -> None:
+    assert _xm_demo_tokens(source) == 1
+
+
+def test_the_detector_ignores_these_names_in_prose_and_inside_longer_ones() -> None:
+    prose = ", ".join(sorted(FORMS))
+    assert _xm_demo_tokens(f'"""{prose}"""\n# {prose}\n') == 0
+    assert _xm_demo_tokens("MY_XM_ORIGINS = ROOT_ORIGIN_NAME\n") == 0
