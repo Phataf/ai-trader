@@ -209,7 +209,7 @@ def test_the_opening_times_are_read_without_any_price_column(lab: SealedLab, mon
 
 def test_the_circuit_runs_on_a_segment_of_the_minimum_length(tmp_path: Path) -> None:
     """De bout en bout, durée comprise : 120 jours de barres H1 passent, 119 sont refusés avant l'exposition."""
-    lab = SealedLab(tmp_path, timeframe="H1", bars=24 * 125)
+    lab = SealedLab(tmp_path, timeframe="H1", bars=24 * 121)
     hourly = dataclasses.replace(BREAKOUT, timeframe="H1")
     first = lab.descriptor.period_start
     whole = lab.confirmation(TrendLike.name).split

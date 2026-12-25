@@ -15,7 +15,8 @@ Règles, chacune bloquante avant toute écriture :
    un jeu synthétique n'est jamais présenté comme venant de XM (E5c) ;
 3. **périmètre** : EURUSD d'abord (``FIRST_SYMBOLS``) ; l'or est exclu pour A, B et C ;
 4. **période** : ``[début, fin)`` close à l'instant de l'instantané ; seules les barres entièrement dans la période,
-   et connues du magasin à cet instant (base ``ingested``), sont figées ;
+   et connues du magasin à cet instant (base ``ingested``), sont figées. Des jours scellés d'un
+   magasin qui a des barres sont refusés avant de l'ouvrir ; le catalogue les refuse dans tous les cas ;
 5. **version** : une version enregistrée n'est jamais remplacée.
 
 Un rapport ``FAIL`` n'empêche pas l'enregistrement ; il empêche l'usage du jeu dans une expérience. Rien ici n'ouvre une
@@ -42,6 +43,7 @@ from traderia.core.contracts.market import Timeframe
 from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
 from traderia.core.provenance import EnvironmentKind
+from traderia.lab.research_period import PERIOD_REFUSALS, reaches_sealed_days
 from traderia.storage.market import TIMEFRAMES, MarketStore, read_root_kind
 
 from .catalog import DatasetCatalog, LabDataError, snapshot_files, write_bar_snapshot
@@ -77,6 +79,11 @@ def _origin(store_root: Path) -> DataOrigin:
     if kind is None:
         raise LabDataError("racine du magasin sans marqueur d'environnement : instantané refusé")
     return ROOT_ORIGIN[kind]
+
+
+def _holds_bars(store_root: Path) -> bool:
+    """Vrai si le magasin a un fichier de barres ; seuls les noms sont vus, aucun prix n'est lu."""
+    return any((store_root / "bars").rglob("*.parquet"))
 
 
 def _check_labels(origin: DataOrigin, account_ref: str, price_source: str, generator: GeneratorSpec | None) -> None:
@@ -181,6 +188,8 @@ def snapshot_xm_demo(
     start, end = period
     if not start < end <= acquired_at:
         raise LabDataError("période vide, ou pas encore close à l'instant de l'instantané")
+    if reaches_sealed_days((origin,), end) and _holds_bars(store_root):
+        raise LabDataError(PERIOD_REFUSALS["SEALED_DAYS"])
     catalog.prepare(dataset_id, version)  # refuse une version enregistrée, retire les restes
 
     store = MarketStore(store_root, clock)  # lecture seule : aucun type d'environnement donné
