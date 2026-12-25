@@ -14,6 +14,7 @@ from typing import Any
 import pyarrow.parquet as pq
 import pytest
 
+from tests.h1_fictitious import new_york_server_ticks
 from tests.lab_backtest_support import dataset_ref
 from traderia.core.contracts import DataOrigin
 from traderia.core.contracts.lab import DatasetLicence
@@ -21,7 +22,7 @@ from traderia.core.ports import FixedClock
 from traderia.lab.data import DatasetCatalog, IntegrityError, LabDataError, TimeBasis
 from traderia.lab.data.catalog import _HISTO_CHECKED_SINCE
 from traderia.lab.data.external import MANIFEST_NAME, histo_xm, import_histo_xm
-from traderia.lab.data.external.h1 import GapWeek, H1Result
+from traderia.lab.data.external.h1 import GapWeek, H1Result, H1Verdict
 from traderia.lab.data.external.histo_xm import ADAPTER_VERSION
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
@@ -243,7 +244,7 @@ XM_DEMO_LABELS: dict[str, Any] = {
     "account_ref": "xm-demo-a",
     "price_source": "xm-demo-a-bid",
 }
-H1_PREFIX = "Base horaire prouvée (H1, preuve 1, règle 1.0.0) : "
+H1_PREFIX = "Base horaire prouvée (H1, preuve 1, règle 2.0.0) : "
 
 
 def week_lines(
@@ -263,7 +264,9 @@ def week_lines(
                 moment = day + timedelta(minutes=15 * slot) - shift
                 o = 1.03 + 0.0001 * (index % 7)
                 c = o + 0.00005
-                lines.append(f"{moment:%Y-%m-%d %H:%M:%S},{o:.5f},{c + 0.00003:.5f},{o - 0.00003:.5f},{c:.5f},12,12,0")
+                ticks = new_york_server_ticks(moment)  # le contrôle d'activité de H1 2.0.0 lit ce nombre
+                prices = f"{o:.5f},{c + 0.00003:.5f},{o - 0.00003:.5f},{c:.5f}"
+                lines.append(f"{moment:%Y-%m-%d %H:%M:%S},{prices},{ticks},12,0")
                 index += 1
         day += timedelta(days=1)
     return lines
@@ -441,6 +444,9 @@ def test_the_notes_of_a_proved_import_stay_under_the_limit(tmp_path: Path) -> No
     directory = write_histo(tmp_path / "histo", week_lines(*YEAR_2024), **XM_DEMO_LABELS)
     descriptor, _ = import_sample(DatasetCatalog(tmp_path / "catalog"), directory, title="Barres M15 fictives")
     assert H1_PREFIX in descriptor.notes and XM_SERVER_TIMES in descriptor.notes
+    # La marge est courte pour ce jeu : une année prouvée de plus, la base Europe de l'Est, des semaines trouées à
+    # nommer ou une phrase de note plus longue la dépassent. Au-delà de NOTES_LIMIT, l'import refuse (erreur typée)
+    # et rien n'est importé : voir l'essai suivant.
     assert len(descriptor.notes) <= NOTES_LIMIT - 2500  # marge : environ 110 caractères par année prouvée
 
 
@@ -449,7 +455,7 @@ def test_notes_over_the_limit_give_a_typed_refusal(tmp_path: Path, monkeypatch: 
     ``ValidationError`` ; rien n'est enregistré."""
     weeks = tuple(GapWeek(date(1900 + year, 3, 10), "SPRING") for year in range(200))
     long_proof = H1Result(faults=(), concordant=weeks, open_checked_weeks=9999)
-    monkeypatch.setattr(histo_xm, "prove", lambda times: long_proof)
+    monkeypatch.setattr(histo_xm, "decide", lambda times, declared: H1Verdict(long_proof, None))
     directory = write_histo(tmp_path / "histo", week_lines(*YEAR_2024), **XM_DEMO_LABELS)
     with pytest.raises(LabDataError, match=r"notes du descripteur trop longues : \d+ caractères, 4000 au plus"):
         import_sample(DatasetCatalog(tmp_path / "catalog"), directory, title="Barres M15 fictives")

@@ -10,7 +10,7 @@
  * - mock mode makes no request and marks its fixed examples « maquette ».
  */
 import type { UseQueryResult } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import type {
   AuditEntryView,
   Availability,
@@ -395,6 +395,23 @@ function PositionStatus({ status }: { status: SimulatedPositionView["status"] })
   return status === "LOST" || status === "UNCONFIRMED" ? <Tag tone="warning">{label}</Tag> : <>{label}</>;
 }
 
+/** « — » says an open position only; a position with no written closing says so; unread stays « non lu ». */
+function ClosedAt({ position }: { position: SimulatedPositionView }): ReactElement {
+  const { m } = useI18n();
+  const { status, closed_at } = position;
+  switch (status) {
+    case null:
+      return <Unread />;
+    case "OPEN":
+      return <span className="faint">—</span>;
+    case "CLOSED":
+      return closed_at === null ? <Unread /> : <Time at={closed_at} seconds />;
+    case "LOST":
+    case "UNCONFIRMED":
+      return <span className="faint">{m.mvp.simulation.noClosing}</span>;
+  }
+}
+
 /** What may be lost with a session: a minimum and its date, never zero, never « no position ». */
 function LostSessions({ sessions }: { sessions: LostSessionView[] | null }) {
   const { m } = useI18n();
@@ -437,6 +454,7 @@ function PositionsTable({ positions }: { positions: SimulatedPositionView[] }) {
           <th scope="col">{t.sideLabel}</th>
           <th scope="col">{t.statusLabel}</th>
           <th scope="col">{t.opened}</th>
+          <th scope="col">{t.closed}</th>
           <th scope="col">{t.volume}</th>
           <th scope="col">{t.entry}</th>
           <th scope="col">{t.exit}</th>
@@ -458,6 +476,9 @@ function PositionsTable({ positions }: { positions: SimulatedPositionView[] }) {
               <PositionStatus status={p.status} />
             </td>
             <td>{p.opened_at === null ? <Unread /> : <Time at={p.opened_at} />}</td>
+            <td data-field="closed">
+              <ClosedAt position={p} />
+            </td>
             <td>
               <Value value={p.volume_lots} />
             </td>
