@@ -30,6 +30,7 @@ La liste du 23/12, dans `docs/PROGRESS.md`, reste entière. S'y ajoutent :
 - le cas du marché fermé, et une limite au temps de retenue du bail d'envoi ;
 - la réservation du terminal par le service XM ;
 - un essai PostgreSQL de l'admission en démo, et l'essai d'origine de l'agent.
+- la mesure en démo de `H-XM-ORDER-REMAINDER`, sur un ordre refusé et un ordre annulé (`docs/runbook/xm-facts.md`).
 
 ### Points d'arrêt (25/12)
 
