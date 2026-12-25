@@ -60,7 +60,8 @@ _NONE: Final = timedelta(0)
 
 
 class BaseLostError(RuntimeError):
-    """La base ne répond pas, ou pas assez vite pour écrire."""
+    """La liaison à la base est tombée, ou ne s'ouvre pas. Une base trop lente fait échouer l'étape, sans interrompre le
+    passage : chaque sortie s'essaie quand même."""
 
 
 class TerminalLostError(RuntimeError):

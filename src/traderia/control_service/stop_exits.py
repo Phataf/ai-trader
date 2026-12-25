@@ -5,11 +5,15 @@ n'envoie rien. La règle du doute garde la priorité : si une fermeture de cette
 l'émetteur refuse d'en signer une seconde.
 
 Chaque défaut se dit aussitôt, puis toutes les cinq minutes. ``stop_exits.cleared`` en dit la fin.
+
+**Entrées illisibles** (``unjudged``) : aucune position n'est dite expliquée, donc aucune ne se ferme par cette règle.
+La lecture compte quand même pour l'une des deux : à la première où les entrées se relisent, la fermeture est due.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from typing import Final
 
 from traderia.control.position_identity import PositionNumbers
 from traderia.control.unprotected import StopFault, StopReading, StopWatch
@@ -20,6 +24,7 @@ from traderia.core.contracts.enums import ManagementReason
 from traderia.observability.logging import get_logger
 
 _log = get_logger(__name__)
+_UNJUDGED: Final = "stop_exits.unjudged"
 
 
 class StopExits:
@@ -39,12 +44,25 @@ class StopExits:
     def decide(self, reading: StopReading) -> bool:
         """``False`` : une fermeture due n'a pas pu s'inscrire."""
         found = self._watch.look(reading)
+        self._alerts.over(_UNJUDGED)
         self._faulty = bool(found.faults)
         self._tell(found.faults)
         noted = note(self._recovery, self._ref, (one.ticket for one in found.due), ManagementReason.MISSING_STOP)
         if noted.written:
             _log.critical("stop_exits.closing", account_ref=self._ref, position_tickets=list(noted.written))
         return not noted.missed
+
+    def unjudged(self, reading: StopReading) -> bool:
+        """``reading`` sans aucune entrée connue. ``False`` : une position du programme est sans stop, et rien ne dit si
+        elle est à fermer."""
+        found = self._watch.look(reading)
+        self._faulty = True
+        bare = sorted(one.ticket for one, fault in found.faults.items() if fault is StopFault.UNEXPLAINED)
+        if not bare:
+            self._alerts.over(_UNJUDGED)
+        elif self._alerts.due(_UNJUDGED, bare):
+            _log.critical(_UNJUDGED, account_ref=self._ref, position_tickets=bare)
+        return not bare
 
     def _tell(self, faults: Mapping[PositionNumbers, StopFault]) -> None:
         for fault in StopFault:

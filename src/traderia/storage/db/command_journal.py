@@ -602,7 +602,7 @@ class PgCommandJournal:
                     if attempt > 1 and after is CommandStatus.SENDING and refusal in _LEASE_REFUSALS:
                         self._tell("command_journal.sending_written_not_sent", parameters, attempts=attempt)
                     raise CommandMoveRefusedError(refusal) from error
-                if not _lost(error):
+                if not connection_lost(error):
                     if exit_leaves and attempt > 1:  # un appel précédent, sans réponse, a peut-être tenu
                         self._tell("command_journal.write_unconfirmed", parameters, attempts=attempt)
                     raise CommandJournalError("écriture du journal des commandes refusée par la base") from error
@@ -732,7 +732,7 @@ def _lock_wait_cut(error: DBAPIError) -> bool:
     return _sqlstate(error) == _LOCK_NOT_AVAILABLE and told_by == _LOCK_WAIT_CUT_BY
 
 
-def _lost(error: DBAPIError) -> bool:
+def connection_lost(error: DBAPIError) -> bool:
     """La liaison est tombée : issue inconnue. Toute autre erreur vient du serveur, qui a annulé la transaction."""
     sqlstate = _sqlstate(error)
     if sqlstate:
@@ -750,6 +750,7 @@ __all__ = [
     "MoveRefusal",
     "PgCommandJournal",
     "PgCommandStates",
+    "connection_lost",
     "load_command_journal_settings",
     "nothing_was_written",
 ]

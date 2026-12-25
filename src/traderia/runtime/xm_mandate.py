@@ -1,0 +1,50 @@
+"""Dernier mandat signé qui cite un compte XM, même expiré, pour les fermetures qu'il exige (ADR 0058, question 3).
+
+Même choix et mêmes échecs connus que pour un compte simulé (``signed_mandate``) : un seul mandat cite le compte, sinon
+rien. Il se relit à **chaque passage** : un mandat remplacé ou retiré compte sans redémarrage.
+
+Illisible, il ne vaut plus : les sorties qui en dépendent ne se décident pas, celles déjà dues partent, et les entrées
+se ferment. Une base perdue interrompt le passage, comme partout.
+"""
+
+from __future__ import annotations
+
+from traderia.control_service.mandate_facts import register_mandate_for_account
+from traderia.core.contracts import Mandate
+from traderia.core.ports import Clock
+from traderia.observability.logging import get_logger
+
+from .control_facts import LastSignedMandates
+from .signed_mandate import KNOWN_READ_ERRORS
+from .xm_failures import XmFailures
+
+_log = get_logger(__name__)
+
+
+class XmLastMandate:
+    def __init__(self, registry: LastSignedMandates, *, account_ref: str, clock: Clock, failures: XmFailures) -> None:
+        self._registry = registry
+        self._ref = account_ref
+        self._clock = clock
+        self._failures = failures
+        self._current: Mandate | None = None
+
+    def read(self) -> bool:
+        """``False`` : illisible. Un compte sans mandat, ou avec deux, se lit très bien : ``current`` dit ``None``."""
+        self._current = None
+        try:
+            signed = self._registry.last_signed_entries(self._clock.now())
+        except KNOWN_READ_ERRORS as error:
+            self._failures.raise_if_interrupted(error)
+            _log.error("xm_mandate.unread", account_ref=self._ref, error_type=type(error).__name__)
+            return False
+        chosen = register_mandate_for_account(signed, self._ref)
+        self._current = None if chosen is None else chosen.mandate
+        return True
+
+    def current(self) -> Mandate | None:
+        """Celui de la dernière lecture, pour ``MandateExits``."""
+        return self._current
+
+
+__all__ = ["XmLastMandate"]

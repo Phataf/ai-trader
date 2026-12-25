@@ -160,3 +160,30 @@ class AbsenceWatch:
         """À appeler une fois la fin écrite : jusque-là, la première lecture reste la référence, et une écriture qui
         échoue ne fait pas recommencer l'attente."""
         self._first.pop((account_ref, position_ticket), None)
+
+
+class FlatWatch:
+    """Compte prouvé vide : deux lectures complètes sans aucune position, distinctes et espacées comme pour une
+    absence, toutes deux après le dernier envoi. Un seul fil, un seul compte."""
+
+    def __init__(self) -> None:
+        self._first: PositionsSnapshot | None = None
+        self._proven = False
+
+    @property
+    def proven(self) -> bool:
+        return self._proven
+
+    def forget(self) -> None:
+        """Un envoi commence, ou une lecture a manqué : la preuve recommence."""
+        self._first, self._proven = None, False
+
+    def look(self, snapshot: PositionsSnapshot) -> None:
+        if snapshot.tickets:
+            self.forget()
+            return
+        first = self._first
+        if first is None or snapshot.at < first.at or snapshot.monotonic < first.monotonic:
+            self._first, self._proven = snapshot, False
+            return
+        self._proven = _proves(frozenset(), first, snapshot)

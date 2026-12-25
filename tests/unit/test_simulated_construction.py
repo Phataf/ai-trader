@@ -1,9 +1,11 @@
 """Seul l'assemblage simulé construit les pièces de la boucle simulée (ADR 0044).
 
 ``MandateExits`` et ``SignedExitSender`` ne vérifient pas eux-mêmes le type de la base : l'un applique un mandat même
-expiré, l'autre retient une fermeture que l'avis fait attendre. Ces choix ne valent que pour la simulation. La garde est
-donc ici : liste fermée des modules de ``src`` qui les nomment, et un seul qui les construit. ``open_simulation`` a déjà
-refusé toute autre base avant que l'assemblage ne commence (``test_runtime_simulation_scope.py``).
+expiré, l'autre retient une fermeture que l'avis fait attendre. Le premier choix vaut aussi sur XM (ADR 0058,
+question 3) : ``runtime/xm_exits.py`` reçoit la pièce, sans la construire. Le second n'est admis, à ce jour, que dans la
+simulation : l'assemblage du service XM devra le demander à son tour. La garde est donc ici : liste fermée des modules
+de ``src`` qui les nomment, et un seul qui les construit. ``open_simulation`` a déjà refusé toute autre base avant que
+l'assemblage ne commence (``test_runtime_simulation_scope.py``).
 
 La portée elle-même se construit avec quatre faits que l'appelant lui donne : un seul module les lit et la construit.
 Ce qui en dépend, le contrôle d'entrée sans gardien, le règlement des issues, le statut et la clé éphémère, ne naît que
@@ -36,7 +38,7 @@ PIECES = {  # la classe ou la fonction, et le module qui la définit
 }
 BUILDERS = {**dict.fromkeys(PIECES, ASSEMBLY), "SimulationScope": SCOPE_READER}
 RECEIVERS = {  # reçoivent la pièce déjà construite : un type d'argument ou de champ, jamais un appel
-    "MandateExits": {"control_service/session_closing.py"},
+    "MandateExits": {"control_service/session_closing.py", "runtime/xm_exits.py"},
     "SignedExitSender": {"runtime/simulated_steps.py"},
     "SignedEntrySender": {"runtime/simulated_steps.py"},
     "SimulatedAccountLoop": set[str](),

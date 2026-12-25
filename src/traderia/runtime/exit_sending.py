@@ -43,13 +43,22 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Final, Protocol
+from uuid import UUID
 
 from pydantic import ValidationError
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from traderia.control.exit_book import ExitBook, ExitBookError
 from traderia.control.exit_issuance import ExitRefusal, ExitRefusedError, ExitRequest
-from traderia.control.exits import ExitDuty, ExitStep, IssuedExit, PositionsReading, ReadCommand, next_step
+from traderia.control.exits import (
+    CommandReading,
+    ExitDuty,
+    ExitStep,
+    IssuedExit,
+    PositionsReading,
+    ReadCommand,
+    next_step,
+)
 from traderia.control.position_identity import AmbiguousPositionError, PositionNumbers, numbers_of, the_one
 from traderia.control_service.exit_alerts import ExitAlerts, WaitCause
 from traderia.control_service.exit_recovery import ExitRecovery
@@ -58,8 +67,11 @@ from traderia.core.contracts import ManagementCommand, SymbolSpec
 from traderia.core.contracts.enums import CommandStatus, ManagementAction, ManagementReason
 from traderia.core.ports import BrokerOrder, BrokerPosition, Clock
 from traderia.core.signing import SignatureError
+from traderia.mt5.quota_patience import QuotaBusyError
+from traderia.mt5.rate_limit import BudgetJournalError
 from traderia.observability.logging import get_logger
 from traderia.runtime.broker import _READ_ERRORS
+from traderia.storage.db.budget import SharedBudgetUnavailableError
 from traderia.storage.db.command_journal import CommandJournalError, _sqlstate
 from traderia.storage.db.records import RecordIntegrityError
 
@@ -73,7 +85,19 @@ _LEFT: Final = frozenset(
 )
 """La fermeture est partie, ou a pu partir."""
 
+_NEVER_LEFT: Final = frozenset(
+    {
+        CommandStatus.PENDING,
+        CommandStatus.REJECTED,
+        CommandStatus.EXPIRED,
+        CommandStatus.CANCELLED,
+        CommandStatus.FAILED,
+    }
+)
+"""Rien n'a été exécuté, de façon certaine : ce n'est pas une issue à attendre."""
+
 _TOO_SLOW: Final = frozenset({"57014", "55P03"})  # délai d'une requête, délai d'un verrou
+_QUOTA_JOURNALS: Final = (SharedBudgetUnavailableError, BudgetJournalError)  # le quota partagé vit en base
 
 type _Try = tuple[bool, WaitCause | None]
 """Ce que ``act`` rend, et pourquoi rien n'est parti ; ``None`` : une fermeture est partie."""
@@ -81,9 +105,17 @@ type _Try = tuple[bool, WaitCause | None]
 
 def _base_cause(error: Exception) -> WaitCause:
     """Une base qui coupe la requête trop longue répond encore ; toute autre erreur la dit injoignable."""
-    inner = error.__cause__ if isinstance(error, CommandJournalError) else error
+    inner = error.__cause__ if isinstance(error, (CommandJournalError, *_QUOTA_JOURNALS)) else error
     slow = isinstance(inner, DBAPIError) and _sqlstate(inner) in _TOO_SLOW
     return WaitCause.BASE_SLOW if slow else WaitCause.BASE_DOWN
+
+
+def broker_cause(error: Exception) -> WaitCause:
+    """Pourquoi un appel au courtier n'a pas eu lieu. Un quota que la base refuse d'écrire est une panne de la base :
+    dite « courtier », elle ne compterait pas dans la durée au bout de laquelle le compte se ferme."""
+    if isinstance(error, _QUOTA_JOURNALS):
+        return _base_cause(error)
+    return WaitCause.QUOTA_BUSY if isinstance(error, QuotaBusyError) else WaitCause.BROKER_DOWN
 
 
 class ExitBroker(Protocol):
@@ -163,6 +195,10 @@ class SignedExitSender:
 
     def act(self, due: DueExit) -> bool:
         """``False`` : rien n'a été signé alors qu'il le fallait peut-être ; la sortie reste due."""
+        return self.attempt(due)[0]
+
+    def attempt(self, due: DueExit) -> tuple[bool, WaitCause | None]:
+        """Le même pas, avec la raison pour laquelle rien n'est parti ; ``None`` : une fermeture est partie."""
         done, cause = self._act(due)
         key = due.alert_key
         if self._alerts is not None and key is not None:
@@ -170,7 +206,7 @@ class SignedExitSender:
                 self._alerts.left(key)
             else:
                 self._alerts.held_back(key, cause)
-        return done
+        return done, cause
 
     def _act(self, due: DueExit) -> _Try:
         book = self._recovery.book
@@ -181,16 +217,18 @@ class SignedExitSender:
         if duty is None:
             return True, WaitCause.OTHER
         targets = self._targets()
-        return (False, WaitCause.BROKER_DOWN) if targets is None else self._follow(book, duty, targets)
+        return (False, targets) if isinstance(targets, WaitCause) else self._follow(book, duty, targets)
 
     def _follow(self, book: ExitBook, duty: ExitDuty, targets: _Targets) -> _Try:
         """Suit l'avis sur cette lecture ; signe et envoie au plus une fermeture."""
         ticket = duty.position_ticket
         step = self._advised(duty, targets)
-        if isinstance(step, WaitCause):
+        if isinstance(step, WaitCause) and step is not WaitCause.NEXT_TRY:
             return False, step
         numbers = targets.reading.numbers
         book.learn(self._ref, numbers, orders=[order.ticket for order in targets.orders])
+        if isinstance(step, WaitCause):
+            return True, step
         if step is not ExitStep.ISSUE:
             doubtful = step is ExitStep.DONE and book.doubtful(self._ref, ticket, numbers)
             return True, WaitCause.POSITION_DOUBT if doubtful else WaitCause.PREVIOUS_UNSETTLED
@@ -202,9 +240,16 @@ class SignedExitSender:
         return (False, WaitCause.OTHER) if held is None else self._closed(book, duty, held, targets)
 
     def _advised(self, duty: ExitDuty, targets: _Targets) -> ExitStep | WaitCause:
-        """L'avis du suivi ; une cause d'attente si une commande précédente est illisible : rien ne se signe."""
+        """L'avis du suivi ; une cause d'attente si une commande précédente est illisible, ou si la dernière n'est pas
+        partie et que la suivante attend son heure : rien ne se signe."""
+        seen: list[CommandReading | None] = []
+
+        def read(command_id: UUID) -> CommandReading | None:
+            seen.append(self._read(command_id))
+            return seen[-1]
+
         try:
-            advice = next_step(duty, positions=targets.reading, read=self._read, now=self._clock.now())
+            advice = next_step(duty, positions=targets.reading, read=read, now=self._clock.now())
         except CommandJournalError as error:
             _log.critical(
                 "runtime.exit_command_unread",
@@ -220,7 +265,9 @@ class SignedExitSender:
                 position_ticket=duty.position_ticket,
                 step=advice.step.value,
             )
-        return advice.step
+        last = next(iter(seen), None)  # ``next_step`` lit d'abord la dernière commande
+        waiting = advice.step is ExitStep.WAIT and bool(seen)
+        return WaitCause.NEXT_TRY if waiting and (last is None or last.status in _NEVER_LEFT) else advice.step
 
     def _closed(self, book: ExitBook, duty: ExitDuty, held: BrokerPosition, targets: _Targets) -> _Try:
         """Demande, signe et envoie une fermeture entière de cette position ; ``False`` si rien n'a été signé."""
@@ -237,15 +284,16 @@ class SignedExitSender:
             doubt = unsettled and book.may_be(self._ref, numbers_of(held), targets.reading.numbers)
             return False, WaitCause.POSITION_DOUBT if doubt else command
         status = self._send(command)
+        if isinstance(status, WaitCause):  # refusée chez nous, avant tout appel au courtier (``xm_sending``)
+            return False, status
         if status in _LEFT:
             return True, None
         return True, WaitCause.BASE_DOWN if status is None else WaitCause.OTHER
 
-    def _priced(self, held: BrokerPosition) -> bool:
-        if self._price_ready is None:
-            return True
+    def _no_price(self, held: BrokerPosition) -> WaitCause | None:
+        """``None`` : le prix est prêt, ou personne ne le demande ici."""
         try:
-            return self._price_ready(held.symbol)
+            ready = self._price_ready is None or self._price_ready(held.symbol)
         except _READ_ERRORS as error:
             _log.warning(
                 "runtime.exit_price_unread",
@@ -253,9 +301,10 @@ class SignedExitSender:
                 position_ticket=held.ticket,
                 error_type=type(error).__name__,
             )
-            return False
+            return broker_cause(error)
+        return None if ready else WaitCause.NO_PRICE
 
-    def _targets(self) -> _Targets | None:
+    def _targets(self) -> _Targets | WaitCause:
         """Une lecture : positions, puis ordres en attente ; son début vaut ``positions_as_of``."""
         started = self._clock.now()
         try:
@@ -263,7 +312,7 @@ class SignedExitSender:
             orders = self._broker.open_orders()
         except _READ_ERRORS as error:
             _log.warning("runtime.exit_target_unread", account_ref=self._ref, error_type=type(error).__name__)
-            return None
+            return broker_cause(error)
         reading = PositionsReading(
             at=started,
             tickets=frozenset(position.ticket for position in positions),
@@ -272,8 +321,9 @@ class SignedExitSender:
         return _Targets(reading=reading, positions=positions, orders=orders)
 
     def _signed(self, request: ExitRequest, targets: _Targets, held: BrokerPosition) -> ManagementCommand | WaitCause:
-        if not self._priced(held):
-            return WaitCause.BROKER_DOWN
+        unpriced = self._no_price(held)
+        if unpriced is not None:
+            return unpriced
         emergency = self._under_the_stop if request.reason is ManagementReason.KILL_SWITCH else None
         issuer = self._issuer if emergency is None else emergency()  # relu après le prix, juste avant de signer
         if issuer is None:
@@ -301,6 +351,8 @@ class SignedExitSender:
                 position_ticket=held.ticket,
                 error_type=type(error).__name__,
             )
+            if isinstance(error, QuotaBusyError):  # caractéristiques du symbole
+                return WaitCause.QUOTA_BUSY
             return _base_cause(error) if isinstance(error, SQLAlchemyError) else WaitCause.OTHER
 
 

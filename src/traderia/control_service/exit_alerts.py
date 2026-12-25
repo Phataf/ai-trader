@@ -55,7 +55,10 @@ class WaitCause(StrEnum):
     BASE_DOWN = "BASE_DOWN"
     BROKER_DOWN = "BROKER_DOWN"  # lecture du courtier ou prix en échec
     MARKET_CLOSED = "MARKET_CLOSED"
+    NO_PRICE = "NO_PRICE"  # aucun prix du symbole, ou heure refusée et prix immobile : l'ordre ne peut pas s'écrire
+    QUOTA_BUSY = "QUOTA_BUSY"  # la lecture qu'il faut attend une place
     PREVIOUS_UNSETTLED = "PREVIOUS_UNSETTLED"  # une fermeture est déjà partie : son issue reste à établir
+    NEXT_TRY = "NEXT_TRY"  # la dernière n'est pas partie : la suivante attend son heure, de 1 à 60 secondes
     POSITION_DOUBT = "POSITION_DOUBT"  # la position lue est peut-être une autre
     OTHER = "OTHER"
 
@@ -102,7 +105,11 @@ class ExitAlerts:
         }
 
     def held_back(self, due: DueSince, cause: WaitCause) -> None:
-        """Cet essai n'a rien envoyé, ou rien ne prouve que la fermeture est partie ; voici pourquoi."""
+        """Cet essai n'a rien envoyé, ou rien ne prouve que la fermeture est partie ; voici pourquoi. Entre deux essais,
+        la cause du dernier reste : la pause ne l'a pas réglée."""
+        known = self._causes.get(due)
+        if cause is WaitCause.NEXT_TRY and known not in (None, WaitCause.PREVIOUS_UNSETTLED):
+            return
         self._causes[due] = cause
 
     def left(self, due: DueSince) -> None:

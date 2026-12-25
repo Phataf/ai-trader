@@ -1,0 +1,338 @@
+"""Les sorties d'un compte XM : ce que la boucle lui demande de lire, de décider et de faire partir (ADR 0058, § 5 à 8).
+
+Assemblage seulement. Les règles vivent ailleurs : arrêt d'urgence (``emergency_exits``), stop absent (``stop_exits``),
+mandat (``mandate_exits``), durée d'une coupure (``base_outage``), retards (``exit_alerts``).
+
+- **Une lecture par passage** (``xm_reading``), la même pour toutes les règles. ``begin`` oublie celle d'avant : après
+  une lecture manquée, rien ne se décide.
+- **Chaque règle se juge**, même si une autre échoue ou tombe en panne : un arrêt d'urgence illisible n'empêche pas de
+  fermer une position sans stop.
+- **Deux sortes d'ennui.** Une sortie que le carnet ne porte pas est un échec : elle peut manquer. Tout le reste est un
+  doute, qui ferme les entrées et ne retient aucune sortie.
+- **Une sortie qui n'est pas partie** attend (``WAITS``) si la cause est dehors : marché fermé, aucun prix, quota
+  occupé, position peut-être autre, réponse relue à ce passage et toujours sans preuve. Elle est ``BLOCKED`` si la panne
+  est la nôtre, ou si la réponse précédente n'a pas été relue : le gardien doit alors pouvoir prendre le relais.
+- **Entre deux essais, la réponse du dernier reste** (``NEXT_TRY``) : sinon la pause effacerait une panne qui dure, et
+  la durée du gardien repartirait de zéro à chaque fois. Après un redémarrage, personne ne sait : ``BLOCKED``.
+- **Rien ne se garde sur disque ici.** Au redémarrage, le carnet et le courtier disent tout.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from functools import partial
+from typing import Final, Protocol
+from uuid import UUID
+
+from traderia.control.absence import FlatWatch
+from traderia.control.exit_book import ExitBookError, ExitStoreError
+from traderia.control_service.base_outage import BaseOutage
+from traderia.control_service.emergency_exits import EmergencyExits
+from traderia.control_service.exit_alerts import ExitAlerts, WaitCause
+from traderia.control_service.exit_recovery import ExitRecovery
+from traderia.control_service.loop import DueExit, due_closes
+from traderia.control_service.mandate_exits import HeldPosition, MandateExits, Undecided
+from traderia.control_service.stop_exits import StopExits
+from traderia.control_service.xm_loop import BaseLostError, ExitAct, ServiceHaltError, TerminalLostError
+from traderia.core.ports import BrokerOrder, BrokerPosition
+from traderia.observability.logging import get_logger
+
+from .xm_failures import KNOWN, XmFailures
+from .xm_reading import AccountReading
+
+_log = get_logger(__name__)
+
+_OUTSIDE: Final = frozenset(
+    {WaitCause.MARKET_CLOSED, WaitCause.NO_PRICE, WaitCause.QUOTA_BUSY, WaitCause.POSITION_DOUBT}
+)
+
+
+class ExitDoubt(StrEnum):
+    """Ce qui ferme les entrées, vu des positions et du carnet. S'y ajoutent les ``Undecided`` du mandat."""
+
+    POSITIONS_UNREAD = "POSITIONS_UNREAD"
+    BOOK_UNREAD = "BOOK_UNREAD"
+    BOOK_UNWRITTEN = "BOOK_UNWRITTEN"  # la fin d'une sortie n'a pas pu s'écrire
+    EXIT_DUE = "EXIT_DUE"
+    FOREIGN_POSITION = "FOREIGN_POSITION"
+    UNEXPLAINED_POSITION = "UNEXPLAINED_POSITION"
+    STOP_NOT_CONFIRMED = "STOP_NOT_CONFIRMED"
+    ENTRIES_UNREAD = "ENTRIES_UNREAD"  # rien ne dit quelles positions sont expliquées
+
+
+class Reading(Protocol):
+    def read(self) -> AccountReading: ...
+
+
+class ExitSending(Protocol):
+    def attempt(self, due: DueExit) -> tuple[bool, WaitCause | None]: ...
+
+
+class OriginProof(Protocol):
+    def prove(self) -> bool:
+        """``SpacedOrigins`` : ``True`` si une position est maintenant reconnue comme une autre."""
+        ...
+
+
+class OrderCancelling(Protocol):
+    """Annuler un ordre d'ouverture en attente : sa décision, puis son envoi, par le même chemin signé qu'une sortie."""
+
+    def decide(self, orders: Sequence[BrokerOrder], *, stopping: bool) -> bool:
+        """``orders`` : tous les ordres en attente du passage. ``stopping`` : arrêt demandé ; sinon, seul un arrêt
+        d'urgence « tout fermer » en annule. ``False`` : une annulation peut manquer."""
+        ...
+
+    def due(self) -> tuple[DueExit, ...]:
+        """De mémoire : ne lit ni la base ni le courtier, et ne lève pas."""
+        ...
+
+    def act(self, due: DueExit) -> ExitAct: ...
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ExitParts:
+    """Aucune n'est facultative. ``held`` : les positions réduites à ce que le mandat demande
+    (``held_positions.HeldPositions.of``). ``server_offset`` : l'écart de l'heure du serveur, ``None`` s'il est en
+    doute. ``hedging`` : le compte vérifié tient ses positions une à une."""
+
+    recovery: ExitRecovery
+    reader: Reading
+    sender: ExitSending
+    cancels: OrderCancelling
+    emergency: EmergencyExits
+    stops: StopExits
+    mandate: MandateExits
+    held: Callable[[Iterable[BrokerPosition]], Iterable[HeldPosition]]
+    server_offset: Callable[[], int | None]
+    hedging: Callable[[], bool]
+    origins: OriginProof
+    alerts: ExitAlerts
+    outage: BaseOutage
+    failures: XmFailures
+
+
+class XmExits:
+    """Un compte, un seul fil : celui de sa boucle."""
+
+    def __init__(self, parts: ExitParts, *, account_ref: str, magic: int) -> None:
+        self._parts = parts
+        self._ref = account_ref
+        self._magic = magic
+        self._reading: AccountReading | None = None
+        self._undecided: frozenset[Undecided] = frozenset()
+        self._unwritten = False  # la fin d'une sortie n'a pas pu s'écrire
+        self._unread: frozenset[UUID] | None = None  # réponses pas relues ; ``None`` : aucune ne l'a été à ce passage
+        self._base_lost = False
+        self._answers: dict[DueExit, ExitAct] = {}  # du dernier essai de chaque sortie encore due
+        self._stopping = False  # arrêt demandé : il ne se reprend pas
+        self._flat = FlatWatch()
+
+    # --- le passage
+
+    def begin(self) -> None:
+        """À la première étape de chaque passage."""
+        self._reading, self._unread, self._base_lost = None, None, False
+
+    def read(self) -> bool:
+        self._reading = None
+        if self._parts.failures.done("positions", self._read):
+            return True
+        self._flat.forget()
+        return False
+
+    def _read(self) -> bool:
+        reading = self._parts.reader.read()
+        self._reading = reading
+        self._flat.look(reading.snapshot)
+        self._unwritten = not self._noted(reading)
+        return True
+
+    def _noted(self, reading: AccountReading) -> bool:
+        """Le carnet termine les sorties dont l'absence est prouvée. Un échec ne retient pas celles qui restent dues."""
+        try:
+            return self._parts.recovery.positions_read(self._ref, reading.snapshot)
+        except (ExitStoreError, ExitBookError) as error:
+            self._parts.failures.raise_if_interrupted(error)
+            _log.critical("xm_exits.end_not_written", account_ref=self._ref, error_type=type(error).__name__)
+            return False
+
+    def positions(self) -> tuple[BrokerPosition, ...]:
+        """Celles de ce passage, pour ``SpacedOrigins``."""
+        return () if self._reading is None else self._reading.positions
+
+    # --- décider
+
+    def decide(self) -> bool:
+        """``False`` : une sortie peut manquer au carnet."""
+        reading = self._reading
+        if reading is None:
+            return False
+        done = True
+        broken: Exception | None = None
+        for rule in (self._emergency, self._missing_stops, self._mandate, self._orders):
+            try:
+                done = self._parts.failures.done(rule.__name__, partial(rule, reading)) and done
+            except (BaseLostError, TerminalLostError, ServiceHaltError):
+                raise
+            except Exception as error:  # levée après la dernière règle, jamais perdue
+                broken = broken or error
+        if broken is not None:
+            raise broken
+        return done
+
+    def _emergency(self, reading: AccountReading) -> bool:
+        return self._parts.emergency.decide(reading.numbers, hedging=self._parts.hedging())
+
+    def _missing_stops(self, reading: AccountReading) -> bool:
+        stops = self._parts.stops
+        return stops.unjudged(reading.stops) if reading.entries is None else stops.decide(reading.stops)
+
+    def _mandate(self, reading: AccountReading) -> bool:
+        held = self._parts.held(reading.positions)
+        found = self._parts.mandate.judge(held, server_offset_seconds=self._parts.server_offset())
+        self._undecided = found.undecided
+        return not found.unwritten
+
+    def _orders(self, reading: AccountReading) -> bool:
+        return self._parts.cancels.decide(reading.orders, stopping=self._stopping)
+
+    def cancel_resting_orders(self) -> bool:
+        """Arrêt demandé."""
+        self._stopping, reading = True, self._reading
+        return reading is not None and self._parts.failures.done("cancellations", partial(self._orders, reading))
+
+    def settle_doubts(self) -> bool:
+        """Cherche si une position inconnue vient d'une autre entrée signée ; les sorties retenues partent alors."""
+
+        def proven() -> bool:
+            if self._parts.origins.prove():
+                self._parts.recovery.recognise_again(self._ref)
+            return True
+
+        return self._reading is None or self._parts.failures.done("doubtful_positions", proven)
+
+    # --- faire partir
+
+    def due(self) -> tuple[DueExit, ...] | None:
+        """``None`` : carnet non relu. Ne lit ni la base ni le courtier."""
+        closes = due_closes(self._parts.recovery, self._ref)
+        return None if closes is None else closes + self._parts.cancels.due()
+
+    def act(self, due: DueExit) -> ExitAct:
+        last = self._answers.pop(due, ExitAct.BLOCKED)  # une interruption l'oublie
+        try:
+            if due.position_ticket is None:
+                return self._parts.cancels.act(due)
+            done, cause = self._parts.sender.attempt(due)
+        except TerminalLostError:
+            self._held_back(due, WaitCause.BROKER_DOWN)
+            raise
+        except BaseLostError:
+            self._held_back(due, WaitCause.BASE_DOWN)
+            raise
+        except KNOWN as error:
+            self._held_back(due, WaitCause.OTHER)
+            self._parts.failures.raise_if_interrupted(error)
+            _log.critical(
+                "xm_exits.not_sent",
+                account_ref=self._ref,
+                position_ticket=due.position_ticket,
+                order_ticket=due.order_ticket,
+                error_type=type(error).__name__,
+            )
+            return ExitAct.BLOCKED
+        if cause is WaitCause.PREVIOUS_UNSETTLED:  # ce n'est pas un essai : il attend la réponse du précédent
+            self._answers[due] = last
+            return ExitAct.WAITS if self._reread(due) else ExitAct.BLOCKED
+        answer = last if cause is WaitCause.NEXT_TRY else self._answer(cause, done=done)
+        self._answers[due] = answer
+        return answer
+
+    @staticmethod
+    def _answer(cause: WaitCause | None, *, done: bool) -> ExitAct:
+        """Toute cause qui n'est pas nommée ici est une panne de notre côté."""
+        if cause is None or (done and cause is WaitCause.OTHER):  # partie, refusée par le courtier, ou plus due
+            return ExitAct.TRIED
+        return ExitAct.WAITS if cause in _OUTSIDE else ExitAct.BLOCKED
+
+    def _reread(self, due: DueExit) -> bool:
+        """Les fermetures déjà parties pour cette sortie ont été relues à ce passage. Si l'une ne l'a pas été, une
+        sortie qui n'en porte aucune attend peut-être celle-là : dans ce doute, non."""
+        book = self._parts.recovery.book
+        if self._unread is None or book is None:
+            return False
+        duty = next((one for one in book.open_duties(self._ref) if one.position_ticket == due.position_ticket), None)
+        issued = frozenset(one.command_id for one in duty.commands) if duty is not None else frozenset()
+        return not self._unread or (bool(issued) and issued.isdisjoint(self._unread))
+
+    def _held_back(self, due: DueExit, cause: WaitCause) -> None:
+        key = due.alert_key
+        if key is not None:
+            self._parts.alerts.held_back(key, cause)
+
+    def sending(self) -> None:
+        """Juste avant chaque envoi, entrée ou sortie : le compte ne peut plus être cru vide."""
+        self._flat.forget()
+        self._parts.outage.sending()
+
+    def outcomes_read(self, unread: frozenset[UUID] = frozenset()) -> None:
+        """Les réponses attendues viennent d'être relues chez le courtier, prouvées ou non, sauf ``unread``."""
+        self._unread = unread
+
+    # --- dire
+
+    @property
+    def reading(self) -> AccountReading | None:
+        return self._reading
+
+    @property
+    def proven_flat(self) -> bool:
+        return self._reading is not None and self._flat.proven
+
+    def doubts(self) -> tuple[str, ...]:
+        """Ce qui ferme les entrées, vu d'ici ; rien ne se lit."""
+        due, reading = self.due(), self._reading
+        found: dict[ExitDoubt, object] = {
+            ExitDoubt.BOOK_UNREAD: due is None,
+            ExitDoubt.BOOK_UNWRITTEN: self._unwritten,
+            ExitDoubt.EXIT_DUE: due,
+            ExitDoubt.POSITIONS_UNREAD: reading is None,
+            ExitDoubt.STOP_NOT_CONFIRMED: self._parts.stops.faulty,
+        }
+        if reading is not None:
+            found[ExitDoubt.ENTRIES_UNREAD] = reading.entries is None
+            found[ExitDoubt.FOREIGN_POSITION] = reading.foreign(self._magic)
+            found[ExitDoubt.UNEXPLAINED_POSITION] = reading.unexplained(self._magic)
+        names = {doubt.value for doubt, seen in found.items() if seen} | {one.value for one in self._undecided}
+        return tuple(sorted(names))
+
+    # --- la base
+
+    def base_lost(self, *, account_proven: bool) -> None:
+        """Un passage sans base. N'a besoin ni d'elle, ni du terminal."""
+        self._base_lost = True
+        self._flat.forget()
+        self._parts.outage.lost(account_proven=account_proven)
+
+    def whole_pass(self, *, succeeded: bool, settled: bool) -> None:
+        """``settled`` : aucune issue inconnue."""
+        reading = self._reading
+        empty = reading is not None and not reading.positions and not reading.orders and settled
+        self._parts.outage.whole_pass(succeeded=succeeded, empty=empty)
+
+    def watch(self, *, decided: bool) -> None:
+        """À la fin de chaque passage, sans base ni terminal."""
+        parts, due = self._parts, self.due()
+        if due is not None:
+            self._answers = {one: answer for one, answer in self._answers.items() if one in due}
+        if decided:
+            parts.alerts.decided()
+        parts.alerts.look(None if due is None else [key for one in due if (key := one.alert_key) is not None])
+        if not self._base_lost:
+            parts.outage.answered()
+            parts.outage.exits_waiting(parts.alerts.why_waiting)
+
+
+__all__ = ["ExitDoubt", "ExitParts", "ExitSending", "OrderCancelling", "XmExits"]
