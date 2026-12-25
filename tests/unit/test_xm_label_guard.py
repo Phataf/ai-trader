@@ -136,6 +136,10 @@ ALLOWED: dict[str, str] = {
         "import HISTO-XM sous la règle H1 2.0.0 : manifeste aux étiquettes XM_DEMO_LABELS, provenance elle-même ; "
         "barres fictives, catalogue temporaire"
     ),
+    "unit/test_mt5_clock_sources.py": (
+        "heure d'un compte : une source qui déclare une provenance de XM_ORIGINS n'est datée qu'une fois son écart "
+        "mesuré ; provenance elle-même ; courtier factice, aucune donnée construite sous cette étiquette"
+    ),
     "unit/test_notify_order_messages.py": (
         "messages d'ordres : chaque provenance de DEMO_EXECUTION_ORIGINS a son libellé, provenance elle-même ; "
         "événements fictifs en mémoire, aucun message envoyé"
