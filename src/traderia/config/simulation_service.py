@@ -1,5 +1,6 @@
 """Réglages du service de contrôle **simulé** (ADR 0044), sans secret : l'arrêt, l'âge des lectures, la stratégie
-déclarée et le courtier factice. Chaque valeur est écrite, bornée et sans défaut.
+déclarée et le courtier factice. Chaque valeur est écrite, bornée et sans défaut, sauf le mode d'exécution d'un symbole,
+au marché s'il n'est pas écrit.
 
 - Le point de cotation n'est pas ici : il vient du marché simulé (``simulation-market.yaml``), et ``digits`` doit lui
   correspondre. La commission vient de ``simulation-control.yaml``. Une valeur n'a donc qu'une source.
@@ -17,12 +18,13 @@ from typing import Annotated, Final, Self
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
 from traderia.core.contracts.base import PositiveDecimal, Symbol
-from traderia.core.contracts.enums import StrategyHorizon
+from traderia.core.contracts.enums import ExecutionMode, StrategyHorizon
 
 from .loading import ConfigError, load_yaml_model
 from .simulation_session import SIMULATION_SESSION_PATTERN, SimulationSession, load_simulation_session
 
 DEFAULT_SIMULATION_SERVICE_PATH: Final = Path("config/ops/simulation-service.yaml")
+SIMULATED_EXECUTION_MODES: Final = frozenset({ExecutionMode.MARKET, ExecutionMode.INSTANT})
 SIMULATION_SESSIONS: Final = Path("config/ops/sessions")
 """Dossier des sessions déclarées, le seul que le service et l'arrêt d'urgence de la simulation connaissent."""
 
@@ -92,6 +94,16 @@ class FictitiousSymbol(BaseModel):
     stops_level_points: Annotated[int, Field(ge=0, le=1000)]
     freeze_level_points: Annotated[int, Field(ge=0, le=1000)]
     margin_per_lot: Exact
+    execution_mode: ExecutionMode = ExecutionMode.MARKET
+    """Mode du courtier factice, jamais une mesure XM ; il ne change aucune règle de contrôle. En ``INSTANT``, la
+    simulation n'exerce pas l'exécution « au marché », où rien ne plafonne le prix."""
+
+    @field_validator("execution_mode")
+    @classmethod
+    def _simulated(cls, value: ExecutionMode) -> ExecutionMode:
+        if value not in SIMULATED_EXECUTION_MODES:
+            raise ValueError("mode d'exécution non simulé")
+        return value
 
     @model_validator(mode="after")
     def _ordered(self) -> Self:

@@ -37,6 +37,7 @@ from traderia.mt5.timestamps import (
     LiveTickProbe,
     OffsetMeasurement,
     ProbeStatus,
+    TimestampConvention,
     TimestampNormalizer,
     measure_offset,
 )
@@ -89,7 +90,7 @@ def _row(symbol: str, measurement: OffsetMeasurement, status: ProbeStatus, offse
 def test_timestamp_convention_on_live_ticks(demo_broker: Mt5Broker, demo_account_ref: str) -> None:
     broker = demo_broker
     epoch = broker.session_epoch
-    normalizer = TimestampNormalizer(demo_account_ref)
+    normalizer = TimestampNormalizer(demo_account_ref, TimestampConvention.UTC)
     rows: list[dict[str, Any]] = []
     checks: list[dict[str, Any]] = []
     for symbol in _symbols(broker):

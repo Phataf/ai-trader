@@ -8,6 +8,9 @@
   collecte ne reste derrière. Une lecture plus ancienne que ``live_window_seconds`` est étiquetée ``BACKFILL``.
 - **Indisponibilité** (session perdue, reconnexion, budget épuisé ou indisponible : ``BrokerError``) : la relève
   s'arrête, rien n'est écrit ni enregistré pour la lecture en cause, l'erreur est rendue dans le compte rendu.
+- **Heure du serveur inconnue** (``BrokerClockError``) : seul le flux en cause est touché. Ce qui est lisible est lu,
+  morceau par morceau ; le reste est nommé dans le compte rendu et demeure « non lu » dans le registre, jamais comblé.
+  La frontière ne le dépasse que si une lecture plus récente a abouti ; il est alors nommé, même si la suite échoue.
 - **Historique** (``backfill``) : désactivé par défaut ; lots bornés, du plus récent au plus ancien, jusqu'à la
   profondeur configurée, et seulement sur les intervalles non couverts.
 
@@ -20,17 +23,18 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Final
 
-from traderia.core.ports import BrokerError, BrokerSymbolError, Clock
+from traderia.core.ports import BrokerClockError, BrokerError, BrokerSymbolError, Clock
 from traderia.observability.logging import get_logger
 from traderia.storage.market import Acquisition, MarketStore
 
-from .coverage import CoverageLedger, Window
-from .feed import MarketFeed
+from .coverage import CoverageLedger, Window, subtract
+from .feed import MarketFeed, TimedFeed
 from .settings import STREAM_TIMEFRAME, STREAMS, CollectionSettings, Stream
 
 _log = get_logger(__name__)
 MS: Final = timedelta(milliseconds=1)
 MINUTE: Final = timedelta(minutes=1)
+RESOLUTION: Final = timedelta(microseconds=1)
 
 
 class CollectionRefusedError(RuntimeError):
@@ -54,6 +58,9 @@ class StepReport:
     reads: list[ReadOutcome] = field(default_factory=list)
     unavailable: str | None = None  # type de l'erreur qui a arrêté la relève
     symbol_errors: dict[str, str] = field(default_factory=dict)  # symbole inconnu ou sans prix : les autres continuent
+    # intervalles non lus faute d'heure sûre du serveur, par flux : les autres flux continuent. Si la source ne dit pas
+    # ce qui est lisible (``TimedFeed``, facultatif), tout ce qui suit le premier lot refusé y figure
+    time_refused: dict[tuple[str, Stream], list[Window]] = field(default_factory=dict)
 
     @property
     def conflicts(self) -> int:
@@ -108,6 +115,19 @@ class Collector:
         poll = self._settings.poll
         return timedelta(seconds=poll.tick_overlap_seconds if stream == "ticks" else poll.bar_overlap_seconds)
 
+    def _readable(self, stream: Stream, window: Window) -> list[Window]:
+        """Morceaux dont la source connaît l'heure, ramenés vers l'intérieur à l'unité du flux : une barre se lit
+        entière ou pas du tout."""
+        if not isinstance(self._feed, TimedFeed):
+            return [window]
+        try:
+            pieces = self._feed.readable(window.start, window.end)
+        except BrokerClockError:  # la source ne sait pas même le dire : rien de lisible, pour ce flux seulement
+            return []
+        unit = self._unit(stream)
+        bounds = ((_floor(start + unit - RESOLUTION, unit), _floor(end, unit)) for start, end in pieces)
+        return [Window(start, end) for start, end in bounds if start < end]
+
     # ----------------------------------------------------------------------------------------------- lecture
 
     def _read(self, symbol: str, stream: Stream, window: Window) -> ReadOutcome:
@@ -130,7 +150,13 @@ class Collector:
         )
 
     def poll(self, symbol: str, stream: Stream) -> list[ReadOutcome]:
-        """Relève incrémentale d'un flux ; rattrapage borné depuis la frontière après une coupure."""
+        """Relève incrémentale d'un flux ; rattrapage borné depuis la frontière après une coupure. Ce que l'heure du
+        serveur empêche de lire est journalisé ; ``step`` le rend aussi dans son compte rendu."""
+        report = StepReport()
+        self._poll(symbol, stream, report)
+        return report.reads
+
+    def _poll(self, symbol: str, stream: Stream, report: StepReport) -> None:
         if symbol not in self._settings.universe.active:
             raise CollectionRefusedError(f"{symbol} hors de la phase {self._settings.universe.active_phase}")
         now = self._clock.now()
@@ -140,12 +166,29 @@ class Collector:
         first = end - self._settings.poll_interval(stream)
         start = _floor(first if frontier is None else frontier - self._overlap(stream), self._unit(stream))
         if start >= end:
-            return []
-        outcomes = []
-        for window in split(Window(start, end), self._batch(stream))[: self._settings.poll.max_catchup_batches]:
-            outcomes.append(self._read(symbol, stream, window))
+            return
+        pieces = self._readable(stream, Window(start, end))
+        lots = [lot for piece in pieces for lot in split(piece, self._batch(stream))]
+        fresh = start if frontier is None else max(start, frontier)  # avant elle : relu, et ses trous déjà nommés
+        again = sum(lot.end <= fresh for lot in lots)  # recouvrement coupé par un trou : hors du compte des lots
+        kept = lots[: again + self._settings.poll.max_catchup_batches]
+        reached = end if len(kept) == len(lots) else kept[-1].end
+        refused = subtract(Window(fresh, reached), pieces) if fresh < reached else []
+        for lot in kept:
+            try:
+                report.reads.append(self._read(symbol, stream, lot))
+            except BrokerClockError:  # douteuse depuis : la suite attend, pour que la frontière ne la dépasse pas
+                refused = [hole for hole in refused if hole.end <= lot.start] + [Window(lot.start, reached)]
+                break
+            # la frontière vient de dépasser ces trous : nommés maintenant, ou jamais si la lecture suivante échoue
+            self._refuse(symbol, stream, [hole for hole in refused if hole.end <= lot.start], report)
+        self._refuse(symbol, stream, refused, report)
         self._last_poll[(symbol, stream)] = now
-        return outcomes
+
+    def _refuse(self, symbol: str, stream: Stream, holes: list[Window], report: StepReport) -> None:
+        if holes and report.time_refused.get((symbol, stream)) != holes:
+            report.time_refused[(symbol, stream)] = holes
+            _log.warning("collect_server_time_unknown", symbol=symbol, stream=stream, windows=len(holes))
 
     def due(self, symbol: str, stream: Stream, now: datetime) -> bool:
         last = self._last_poll.get((symbol, stream))
@@ -161,7 +204,7 @@ class Collector:
                 if not self.due(symbol, stream, now):
                     continue
                 try:
-                    report.reads.extend(self.poll(symbol, stream))
+                    self._poll(symbol, stream, report)
                 except BrokerSymbolError as exc:  # propre au symbole (renommé, retiré) : les autres continuent
                     report.symbol_errors[symbol] = type(exc).__name__
                     _log.warning("collect_symbol_unavailable", symbol=symbol, stream=stream)
@@ -175,7 +218,8 @@ class Collector:
     # ---------------------------------------------------------------------------------------------- historique
 
     def backfill(self, symbol: str, stream: Stream) -> list[ReadOutcome]:
-        """Historique par lots bornés sur les seuls intervalles non couverts, du plus récent au plus ancien."""
+        """Historique par lots bornés sur les seuls intervalles non couverts, du plus récent au plus ancien. Ce que
+        l'heure du serveur empêche de lire est écarté avant de compter les lots : il n'use pas le passage."""
         settings = self._settings.backfill
         if not settings.enabled:
             raise CollectionRefusedError("historique désactivé : aucune collecte volumineuse sans décision explicite")
@@ -187,5 +231,8 @@ class Collector:
             return []
         span = Window(_floor(end - timedelta(days=days), self._unit(stream)), end)
         gaps = self._ledger.uncovered(self._feed.account_ref, symbol, stream, span)
-        pending = [part for gap in gaps for part in split(gap, self._batch(stream))]
+        pieces = [piece for gap in gaps for piece in self._readable(stream, gap)]
+        if holes := [hole for gap in gaps for hole in subtract(gap, pieces)]:
+            _log.info("collect_history_time_unknown", symbol=symbol, stream=stream, windows=len(holes))
+        pending = [part for piece in pieces for part in split(piece, self._batch(stream))]
         return [self._read(symbol, stream, window) for window in reversed(pending[-settings.max_batches_per_run :])]

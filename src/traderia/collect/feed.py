@@ -6,13 +6,14 @@ Intervalles [début, fin) en UTC. Une lecture de ticks commence au début d'une 
 source, TOUS les ticks de chaque milliseconde de l'intervalle (le rang dans la milliseconde en dépend). Une lecture de
 barres ne rend que des barres CLOSES. Une source XM joint le reçu de provenance des lignes rendues ; une source simulée
 n'en joint aucun. Toute indisponibilité (session perdue, reconnexion en cours, budget épuisé ou indisponible) lève une
-``BrokerError`` du noyau : rien n'est alors rendu ni écrit.
+``BrokerError`` du noyau : rien n'est alors rendu ni écrit. Une source dont l'heure n'est pas connue à tout instant
+refuse de même un intervalle qu'elle ne sait pas dater (``BrokerClockError``) ; ``TimedFeed`` dit ce qui reste lisible.
 """
 
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from traderia.core.contracts import DataOrigin
 from traderia.core.contracts.market import Bar, Tick, Timeframe
@@ -45,3 +46,12 @@ class MarketFeed(Protocol):
     def ticks(self, symbol: str, start: datetime, end: datetime) -> AttestedTicks: ...
 
     def bars(self, symbol: str, timeframe: Timeframe, start: datetime, end: datetime) -> AttestedBars: ...
+
+
+@runtime_checkable
+class TimedFeed(Protocol):
+    """Ce qu'ajoute une source dont l'heure n'est pas connue à tout instant. Facultatif : sans lui, un lot en partie
+    lisible est refusé en entier, jamais lu à tort. La relève de ce flux s'arrête alors devant lui, à chaque passage, et
+    le nomme dans ``StepReport.time_refused``."""
+
+    def readable(self, start: datetime, end: datetime) -> tuple[tuple[datetime, datetime], ...]: ...
