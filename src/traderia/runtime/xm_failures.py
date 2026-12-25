@@ -26,9 +26,9 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from traderia.control.exit_book import ExitBookError, ExitStoreError
 from traderia.control_service.xm_loop import BaseLostError, Halt, ServiceHaltError, TerminalLostError
-from traderia.core.ports import BrokerConnectionError, BrokerDisconnectedError, BrokerError
+from traderia.core.ports import BrokerError
 from traderia.mt5.attested_positions import UnprovenReadingError
-from traderia.mt5.errors import AccountVerificationError, AttestationError, NotVerifiedError, WrongThreadError
+from traderia.mt5.errors import TERMINAL_ERRORS, AccountVerificationError, WrongThreadError
 from traderia.mt5.gateway import GatewayClosedError, GatewayThreadError
 from traderia.mt5.rate_limit import BudgetJournalError
 from traderia.observability.logging import get_logger
@@ -60,7 +60,6 @@ KNOWN: Final[tuple[type[Exception], ...]] = (
 
 _THREADS: Final = (GatewayThreadError, WrongThreadError)
 _QUOTAS: Final = (SharedBudgetUnavailableError, BudgetJournalError)
-_TERMINAL: Final = (BrokerDisconnectedError, BrokerConnectionError, AttestationError, NotVerifiedError)
 
 
 class XmFailures:
@@ -80,7 +79,7 @@ class XmFailures:
             return ServiceHaltError(Halt.OTHER_ACCOUNT)
         if any(_base_is_lost(cause) for cause in causes):
             return BaseLostError(type(error).__name__)
-        if _any_is(causes, _TERMINAL) and not _any_is(causes, _QUOTAS):
+        if _any_is(causes, TERMINAL_ERRORS) and not _any_is(causes, _QUOTAS):
             return TerminalLostError(type(error).__name__)
         return None
 

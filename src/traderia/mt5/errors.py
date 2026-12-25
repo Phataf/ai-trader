@@ -12,7 +12,7 @@ from enum import IntEnum, StrEnum
 from types import MappingProxyType
 from typing import Final
 
-from traderia.core.ports import BrokerConnectionError, BrokerError, BrokerOrder
+from traderia.core.ports import BrokerConnectionError, BrokerDisconnectedError, BrokerError, BrokerOrder
 from traderia.core.provenance import ProvenanceError
 
 
@@ -104,6 +104,10 @@ class AttestationError(BrokerError, ProvenanceError):
     """Une lecture ne peut pas être attestée : session perdue ou renouvelée pendant la lecture, compte non vérifié, ou
     identité du compte différente au moment de l'attestation. Les données lues ne doivent pas être enregistrées comme
     une observation XM."""
+
+
+TERMINAL_ERRORS: Final = (BrokerDisconnectedError, BrokerConnectionError, AttestationError, NotVerifiedError)
+"""Le terminal, sa liaison, ou une session qui n'est plus celle qu'on a vérifiée : plus que l'appel manqué."""
 
 
 class UnsupportedBrokerValueError(BrokerError):

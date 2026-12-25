@@ -78,7 +78,8 @@ class AccountJournal(CommandJournal, Protocol):
 
 
 class AccountGateway:
-    """``reread`` relit les positions et les ordres du compte ; il lève s'il ne le peut pas. ``book_open`` dit si le
+    """``reread`` relit les positions du compte ; il lève s'il ne le peut pas. Il n'exige pas la liste des ordres en
+    attente : elle ne retient aucune sortie (ADR 0058, § 5, point 9), et chaque entrée la relit. ``book_open`` dit si le
     carnet des sorties est ouvert pour ce compte ; une lecture qui lève vaut « non ». ``entry_gate`` rend les doutes du
     contrôle d'entrée (``entry_gate.EntryGate``). ``nothing_written`` dit si une erreur du journal prouve que rien n'est
     écrit ; dans le doute, non. ``released`` : déplacements de stop levés (``stop_move_releases``) ; illisible, aucun
@@ -202,9 +203,9 @@ class AccountGateway:
 
     def rebuild(self) -> bool:
         """Refait tout depuis le journal et le courtier, dans cet ordre : une commande restée ``SENDING`` devient
-        ``UNKNOWN``, les commandes échues expirent, puis les positions et les ordres sont relus, après la dernière
-        écriture. Un échec laisse la passerelle fermée et rend ``False`` ; l'essai suivant reprend du début. Seule
-        exception : une commande mise de côté."""
+        ``UNKNOWN``, les commandes échues expirent, puis les positions sont relues, après la dernière écriture. Un échec
+        laisse la passerelle fermée et rend ``False`` ; l'essai suivant reprend du début. Seule exception : une commande
+        mise de côté."""
         if self._thread is None:
             self._thread = threading.get_ident()
         self._check_thread()
