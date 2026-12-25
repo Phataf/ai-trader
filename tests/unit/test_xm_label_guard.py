@@ -27,6 +27,7 @@ ALLOWED: dict[str, str] = {
     "factories.py": "certificat de qualification : preuves XM seulement, par contrat",
     "integration/test_pg_schema.py": "contraintes de provenance de la base",
     "integration/test_pg_environment.py": "garde de provenance selon le type de la base (ADR 0034 § 3, migration 0003)",
+    "integration/test_pg_part_a_provenance.py": "gardes propres à deux tables (ADR 0048) : étiquette XM refusée",
     "unit/test_lab_data.py": "lecture du magasin filtrée par provenance XM",
     "unit/test_lab_exposures.py": "expositions de données non simulées (ADR 0035 § 2.7)",
     "unit/test_lab_backtest_xm.py": (

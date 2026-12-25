@@ -101,7 +101,7 @@ def test_the_constants_follow_the_conception() -> None:
 
 
 def test_only_control_and_exec_read_the_five_tables(pg_db: PgTestDatabase) -> None:
-    assert migrate.current_revision(pg_db.engine) == "0020"  # tête : la preuve d'audit suit les vues de la simulation
+    assert migrate.current_revision(pg_db.engine) == "0021"  # tête : levées de stop et tickets successifs
     assert writer_exists(pg_db.engine)  # à la tête, le rôle d'écriture est relu : la preuve ne tient pas au vide
     assert identity_rights(pg_db.engine) == {(role, table, "*") for role in READERS for table in TABLES}
 
@@ -373,6 +373,9 @@ CLOSED_LIST: dict[str, tuple[str, ...]] = {
     "tia.move_command(uuid, uuid, text, text, text, timestamptz, bigint, bigint[], uuid, bigint)": ("tia_exec",),
     # 0020 : issue d'une intention d'entrée, avec sa preuve d'audit (roles.ENTRY_OUTCOME_FUNCTION)
     "tia.record_entry_outcome(uuid, text, uuid, text, bigint, text)": ("tia_control",),
+    # ADR 0048, amendement 1 : levée d'un déplacement de stop sans issue (roles.STOP_MOVE_RELEASE_FUNCTION)
+    "tia.release_stop_move(uuid, bigint, uuid, timestamptz, timestamptz, uuid, timestamptz, timestamptz, bigint, "
+    "uuid, bigint)": ("tia_exec",),
 }
 APPLICATION_ROLES = (*r.ALL_SERVICE_ROLES, r.SPEND_WRITER, "public")
 WATCHED_ROLES = {*r.ALL_SERVICE_ROLES, r.SPEND_WRITER}

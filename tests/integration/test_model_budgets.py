@@ -627,6 +627,8 @@ def test_call_journal_is_outside_the_environment_guard_and_server_stamped(db: Pg
         "source_items",
         "durable_readings",
         "command_transitions",
+        "stop_move_releases",
+        "position_tickets",
     }
 
 

@@ -104,6 +104,7 @@ seules protections du compte. Le service devra recommencer avec un délai et une
 | `gateway.command_set_aside` | critique | une commande reste `SENDING` : les entrées du compte sont retenues au moins jusqu'à la prochaine reconstruction ; ne rien corriger à la main, prévenir |
 | `gateway.entries_held` | avertissement | les entrées attendent une issue certaine ; les sorties partent |
 | `gateway.entries_unreadable` | avertissement | relecture du journal impossible : les entrées restent retenues |
+| `gateway.releases_unreadable` | avertissement | levées d'un déplacement de stop illisibles : aucune n'est crue, les entrées restent retenues ; les sorties partent |
 | `gateway.book_unreadable` | avertissement | carnet des sorties illisible : l'entrée est refusée |
 | `gateway.error_unjudged` | avertissement | erreur du journal impossible à classer : traitée comme incertaine |
 | `runtime.entries_unsettled` | avertissement | commandes qui retiennent les entrées du compte, avec leur état et leur âge |

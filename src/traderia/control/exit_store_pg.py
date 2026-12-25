@@ -11,11 +11,14 @@
 - **Droits** : ``tia_control`` écrit par la fonction seule ; ``tia_exec`` et ``tia_control`` lisent ; personne ne
   modifie ni n'efface une ligne.
 
-**Délais.** ``lock_timeout`` borne l'attente d'**acquisition** d'un verrou ; ``statement_timeout`` borne la durée
-d'**une** instruction. Ils ne bornent pas la durée pendant laquelle une autre transaction détient le verrou de tête
-(entre deux instructions, pendant sa validation, ou si son processus est suspendu) : cette durée, rien ne la borne.
-Ce qu'ils garantissent : une écriture **en attente** d'un verrou tenu ailleurs échoue en temps borné, avec
-``ExitStoreError`` ; la sortie reste alors due et les entrées refusées. Rien de plus.
+**Un programme figé ne retient aucune fermeture d'un autre.** Un ajout est **une** instruction, que la base valide
+elle-même : le verrou de tête est rendu avant que le programme reçoive la réponse. L'attente de ce verrou est bornée
+dans la même instruction ; sa durée totale l'est par le réglage de la connexion.
+
+**Délais.** ``lock_timeout`` borne l'attente d'**acquisition** d'un verrou. ``statement_timeout`` borne la durée d'une
+instruction de **relecture** ; un ajout garde celui de sa connexion. Ils ne bornent pas la durée pendant laquelle une
+**autre** transaction, écrite autrement, détiendrait le verrou de tête. Une écriture en attente échoue en temps borné,
+avec ``ExitStoreError`` ; la sortie reste alors due et les entrées refusées. Rien de plus.
 
 Toute erreur de la base devient ``ExitStoreError`` : l'appelant n'a pas à attraper d'autre erreur. Une écriture dont
 l'issue est inconnue (connexion perdue pendant la validation) lève aussi ; la reprise réécrit le même événement.
@@ -47,7 +50,12 @@ from traderia.core.contracts.enums import ManagementReason
 DEFAULT_LOCK_TIMEOUT: Final = timedelta(seconds=2)
 DEFAULT_STATEMENT_TIMEOUT: Final = timedelta(seconds=5)
 
-_APPEND = text("SELECT tia.exit_journal_append(:event_id, :account_ref, :kind, CAST(:body AS jsonb))")
+# La limite d'abord, lue par la condition : elle vaut avant l'appel, et pour cette seule instruction.
+_APPEND = text(
+    "WITH limits AS MATERIALIZED (SELECT set_config('lock_timeout', :lock_ms, true) AS lock_timeout) "
+    "SELECT tia.exit_journal_append(:event_id, :account_ref, :kind, CAST(:body AS jsonb)) "
+    "FROM limits WHERE limits.lock_timeout IS NOT NULL"
+)
 _HEAD = text("SELECT last_seq FROM tia.exit_journal_head WHERE id = 1")
 _ROWS = text("SELECT seq, event_id, account_ref, kind, body FROM tia.exit_journal WHERE seq > :after ORDER BY seq")
 
@@ -69,11 +77,16 @@ class PgExitDutyStore:
     def append(self, event: ExitEvent) -> int:
         kind, body = encode(event)
         try:
-            with self._engine.begin() as connection:
-                self._limits(connection)
+            with self._engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
                 number = connection.execute(
                     _APPEND,
-                    {"event_id": event.event_id, "account_ref": event.account_ref, "kind": kind, "body": body},
+                    {
+                        "lock_ms": str(self._lock_ms),
+                        "event_id": event.event_id,
+                        "account_ref": event.account_ref,
+                        "kind": kind,
+                        "body": body,
+                    },
                 ).scalar_one()
         except SQLAlchemyError as error:
             raise ExitStoreError("écriture du journal des sorties impossible") from error
@@ -127,6 +140,10 @@ def encode(event: ExitEvent) -> tuple[str, str]:
     """Nature et corps JSON d'un événement ; l'identifiant va dans sa colonne. Corps déterministe : le même événement
     donne le même corps, ce qui rend l'écriture idempotente."""
     body: dict[str, object] = {"account_ref": event.account_ref, "position_ticket": event.position_ticket}
+    if isinstance(event, ExitOpened | CommandIssued) and event.position_identifier is not None:
+        body["position_identifier"] = event.position_identifier  # absent : le corps d'avant, à l'identique
+    if isinstance(event, CommandIssued) and event.others:
+        body["others"] = sorted(event.others)
     if isinstance(event, ExitOpened | ReasonAdded):
         body["reason"] = event.reason.value
     elif isinstance(event, CommandIssued):
@@ -146,10 +163,13 @@ def decode(kind: str, body: Any, *, event_id: Any) -> ExitEvent:
         data = body if isinstance(body, dict) else json.loads(body)
         account_ref, ticket, at = _text(data["account_ref"]), _ticket(data["position_ticket"]), _when(data["at"])
         identifier = event_id if isinstance(event_id, UUID) else UUID(str(event_id))
+        noted = data.get("position_identifier")
+        position_identifier = None if noted is None else _ticket(noted)
         if kind == "ExitOpened":
             return ExitOpened(
                 account_ref=account_ref,
                 position_ticket=ticket,
+                position_identifier=position_identifier,
                 reason=ManagementReason(data["reason"]),
                 at=at,
                 event_id=identifier,
@@ -166,6 +186,8 @@ def decode(kind: str, body: Any, *, event_id: Any) -> ExitEvent:
             return CommandIssued(
                 account_ref=account_ref,
                 position_ticket=ticket,
+                position_identifier=position_identifier,
+                others=frozenset(_ticket(number) for number in data.get("others", ())),
                 command_id=UUID(_text(data["command_id"])),
                 expires_at=_when(data["expires_at"]),
                 at=at,

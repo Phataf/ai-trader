@@ -15,6 +15,9 @@ Chaque photographie porte le compte lu (``account_ref``, l'étiquette configuré
 compte pour rien : elle n'efface pas l'attente, ne devient pas la première, et une preuve n'est jamais faite de deux
 comptes.
 
+Une position se reconnaît à ses deux numéros (``traderia.control.position_identity``) : un ticket changé n'est pas une
+absence.
+
 Une photographie ne vient que de ``read_snapshot`` : une lecture complète, réussie et non filtrée du port courtier,
 sous un nouvel identifiant. Une lecture qui échoue ou s'interrompt lève et ne construit rien ; un ticket rendu deux
 fois rend la lecture incomplète. Rien n'est alors observé, et l'attente de la seconde lecture n'avance pas.
@@ -31,6 +34,7 @@ from datetime import datetime
 from typing import Final, Protocol
 from uuid import UUID
 
+from traderia.control.position_identity import PositionNumbers, is_present, known_numbers, numbers_of
 from traderia.core.ids import uuid7
 from traderia.core.ports import BrokerPosition, Clock
 
@@ -57,6 +61,7 @@ class PositionsSnapshot:
     at: datetime  # horloge murale de la lecture
     monotonic: float  # horloge monotone du processus qui a lu
     tickets: frozenset[int]
+    numbers: frozenset[PositionNumbers] = frozenset()  # les deux numéros de chaque position lue
 
 
 def read_snapshot(
@@ -75,14 +80,15 @@ def read_snapshot(
         at=clock.now(),
         monotonic=monotonic(),
         tickets=frozenset(tickets),
+        numbers=frozenset(numbers_of(p) for p in positions),
     )
 
 
-def _proves(position_ticket: int, first: PositionsSnapshot, second: PositionsSnapshot) -> bool:
+def _proves(known: frozenset[int], first: PositionsSnapshot, second: PositionsSnapshot) -> bool:
     return (
         first.account_ref == second.account_ref
-        and position_ticket not in first.tickets
-        and position_ticket not in second.tickets
+        and not is_present(known, first.tickets, first.numbers)
+        and not is_present(known, second.tickets, second.numbers)
         and first.reading_id != second.reading_id
         and (second.at - first.at).total_seconds() >= GONE_MIN_SECONDS
         and second.monotonic - first.monotonic >= GONE_MIN_SECONDS
@@ -97,11 +103,12 @@ class GoneProof:
     position_ticket: int
     first: PositionsSnapshot
     second: PositionsSnapshot
+    position_identifier: int | None = None  # ``None`` : jamais noté
 
     def __post_init__(self) -> None:
         if self.first.account_ref != self.second.account_ref:
             raise ValueError("deux lectures de comptes différents : absence non prouvée")
-        if not _proves(self.position_ticket, self.first, self.second):
+        if not _proves(known_numbers(self.position_ticket, self.position_identifier), self.first, self.second):
             raise ValueError("deux lectures distinctes sans la position, à 10 s au moins : absence non prouvée")
 
     @property
@@ -124,22 +131,59 @@ class AbsenceWatch:
     def __init__(self) -> None:
         self._first: dict[tuple[str, int], PositionsSnapshot] = {}
 
-    def observe(self, account_ref: str, position_ticket: int, snapshot: PositionsSnapshot) -> GoneProof | None:
+    def observe(
+        self,
+        account_ref: str,
+        position_ticket: int,
+        snapshot: PositionsSnapshot,
+        *,
+        position_identifier: int | None = None,
+    ) -> GoneProof | None:
         key = (account_ref, position_ticket)
+        known = known_numbers(position_ticket, position_identifier)
         if snapshot.account_ref != account_ref:
             return None  # une lecture d'un autre compte ne compte pour rien
-        if position_ticket in snapshot.tickets:
+        if is_present(known, snapshot.tickets, snapshot.numbers):
             self._first.pop(key, None)
             return None
         first = self._first.get(key)
         if first is None or snapshot.at < first.at or snapshot.monotonic < first.monotonic:
             self._first[key] = snapshot
             return None
-        if not _proves(position_ticket, first, snapshot):
+        if not _proves(known, first, snapshot):
             return None
-        return GoneProof(position_ticket=position_ticket, first=first, second=snapshot)
+        return GoneProof(
+            position_ticket=position_ticket, position_identifier=position_identifier, first=first, second=snapshot
+        )
 
     def forget(self, account_ref: str, position_ticket: int) -> None:
         """À appeler une fois la fin écrite : jusque-là, la première lecture reste la référence, et une écriture qui
         échoue ne fait pas recommencer l'attente."""
         self._first.pop((account_ref, position_ticket), None)
+
+
+class FlatWatch:
+    """Compte prouvé vide : deux lectures complètes sans aucune position, distinctes et espacées comme pour une
+    absence, toutes deux après le dernier envoi. Un seul fil, un seul compte."""
+
+    def __init__(self) -> None:
+        self._first: PositionsSnapshot | None = None
+        self._proven = False
+
+    @property
+    def proven(self) -> bool:
+        return self._proven
+
+    def forget(self) -> None:
+        """Un envoi commence, ou une lecture a manqué : la preuve recommence."""
+        self._first, self._proven = None, False
+
+    def look(self, snapshot: PositionsSnapshot) -> None:
+        if snapshot.tickets:
+            self.forget()
+            return
+        first = self._first
+        if first is None or snapshot.at < first.at or snapshot.monotonic < first.monotonic:
+            self._first, self._proven = snapshot, False
+            return
+        self._proven = _proves(frozenset(), first, snapshot)
