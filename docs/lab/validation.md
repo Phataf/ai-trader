@@ -270,6 +270,31 @@ Avec la version 2, cette limite a un effet : une expérience antidatée avant le
 la version 2. L'horodatage par la base à l'enregistrement est proposé avec le schéma du déclencheur des preuves
 (incrément 7) ; d'ici là, aucune expérience n'est enregistrée dans une base persistante.
 
+### Jours scellés et période de recherche (`research_period.py`)
+
+Sur des données de marché, la recherche lit du 2026-05-25 au 2026-06-24 à 00:00 UTC, et rien d'autre. Le premier
+segment scellé va du 2026-07-01 au 2026-12-22 compris, le second commence le 2027-01-01. Les dates sont écrites une
+seule fois dans le code, sans option ; seul le propriétaire les change.
+
+| Où | Refus sur des données de marché |
+| --- | --- |
+| Lancement (`backtest/launch.py`) | Période lue qui commence avant ou finit après ; walk-forward au découpage plus court que le protocole (`walk_forward_refusal`, sans appelant à ce jour) |
+| Registre (`check_exposure`) | Exploration, sélection ou suivi prospectif de prix qui finit après |
+| Lecture des prix (`load_dataset_bars`) | Toute lecture qui finit après |
+| Catalogue (`DatasetCatalog.register`) | Tout jeu qui finit après, par import ou par instantané ; rien ne reste sur le disque. L'oubli de la borne de fin d'un import y est arrêté |
+| Instantané (`snapshot_xm_demo`) | Période qui finit après, avant d'ouvrir un magasin qui a des barres |
+
+Restent permis : compter les jours sans lire de prix (`dataset_open_times`), déclarer une période déjà vue, étudier les
+coûts seuls, et toute donnée simulée. Une écriture directe dans la base, ou un programme hors du projet, n'est pas
+refusée ici. Aucun chemin d'ouverture n'existe : il demandera une décision d'architecture et l'accord du propriétaire.
+
+**Note d'origine d'une finaliste** (`registry/finalist_origin.py`) : un fichier par version dans `research/finalists/`
+dit qui l'a écrite ou réglée, avec quel modèle d'IA et jusqu'où vont ses connaissances. Une valeur inconnue s'écrit
+`inconnue` et interdit l'ouverture (`opening_refusals`). Toute autre façon de le dire (`inconnu`, `unknown`), une preuve
+absente ou un agent d'IA sans modèle sont refusés à la lecture. Si le fournisseur du modèle ne donne que le **mois** de fin
+de ses connaissances, écrire le dernier jour de ce mois : le premier cacherait des jours que le modèle a pu connaître.
+Rien n'appelle encore cette fonction.
+
 ## 6. Walk-forward, test principal et décision (`walkforward.py`, `primary.py`, `decision.py`, `backtest/walkforward.py`)
 
 ### Walk-forward d'une stratégie (`run_walk_forward_experiment`)

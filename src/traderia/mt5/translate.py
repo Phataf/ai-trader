@@ -6,7 +6,8 @@ Règles :
 - la provenance vient du PORT, jamais d'un paramètre (``contract_origin``) : adaptateur officiel vérifié ->
   ``operational_origin`` (``XM_DEMO`` en démo) ; ``FakeBroker`` ou module simulé -> ``SIMULATED`` (admis en démo
   seulement) ; tout autre cas est refusé ;
-- les heures passent par le ``TimestampNormalizer`` du compte (valeur brute conservée quand le contrat la porte) ;
+- les heures passent par le ``TimestampNormalizer`` du compte (valeur brute conservée quand le contrat la porte), qui
+  refuse d'abord une source non simulée déclarée en UTC (``require_source``) ;
 - chaque valeur brute est conservée à côté de sa forme décodée ; une valeur inconnue devient ``UNKNOWN`` / ``OTHER``,
   jamais une valeur plausible inventée ;
 - l'auteur d'une transaction (``ExecutionOrigin``) se déduit de sa raison, de son commentaire (rattaché à une commande
@@ -124,6 +125,12 @@ def contract_origin(source: OriginSource, mode: TradingMode) -> DataOrigin:
     return operational_origin(source, mode)
 
 
+def _dated_origin(source: OriginSource, mode: TradingMode, normalizer: TimestampNormalizer) -> DataOrigin:
+    """``contract_origin`` pour un contrat qui porte une heure : la convention du compte doit convenir à la source."""
+    normalizer.require_source(source)
+    return contract_origin(source, mode)
+
+
 # ----------------------------------------------------------------------------------------------- symboles
 
 
@@ -184,7 +191,8 @@ def symbol_spec(
 # --------------------------------------------------------------------------------------------------- compte
 
 
-def position_state(position: BrokerPosition, normalizer: TimestampNormalizer) -> PositionState:
+def position_state(position: BrokerPosition, normalizer: TimestampNormalizer, *, source: OriginSource) -> PositionState:
+    normalizer.require_source(source)
     return PositionState(
         position_ticket=position.ticket,
         symbol=position.symbol,
@@ -217,6 +225,7 @@ def account_snapshot(
     """``server_time_raw_msc`` : valeur brute du plus récent tick observé (jamais l'horloge du poste)."""
     if server_time_raw_msc <= 0:
         raise ValueError("heure du serveur inconnue : aucun tick observé")
+    data_origin = _dated_origin(source, mode, normalizer)
     return AccountSnapshot(
         snapshot_id=snapshot_id,
         captured_at=captured_at,
@@ -242,8 +251,8 @@ def account_snapshot(
         trade_expert=account.trade_expert,
         terminal_trade_allowed=terminal.trade_allowed,
         terminal_connected=terminal.connected,
-        positions=tuple(position_state(p, normalizer) for p in positions),
-        data_origin=contract_origin(source, mode),
+        positions=tuple(position_state(p, normalizer, source=source) for p in positions),
+        data_origin=data_origin,
     )
 
 
@@ -259,6 +268,7 @@ def tick(
     account_ref: str,
     normalizer: TimestampNormalizer,
 ) -> Tick:
+    data_origin = _dated_origin(source, mode, normalizer)
     return Tick(
         account_ref=account_ref,
         symbol=symbol,
@@ -269,7 +279,7 @@ def tick(
         last=raw.last,
         volume=raw.volume,
         flags=raw.flags,
-        data_origin=contract_origin(source, mode),
+        data_origin=data_origin,
     )
 
 
@@ -283,7 +293,7 @@ def ticks(
     normalizer: TimestampNormalizer,
 ) -> tuple[Tick, ...]:
     """Ticks d'un intervalle, dans l'ordre de la source (le rang dans la milliseconde en dépend)."""
-    origin = contract_origin(source, mode)
+    origin = _dated_origin(source, mode, normalizer)
     return tuple(
         Tick(
             account_ref=account_ref,
@@ -309,7 +319,7 @@ def bars(
     account_ref: str,
     normalizer: TimestampNormalizer,
 ) -> tuple[Bar, ...]:
-    origin = contract_origin(source, mode)
+    origin = _dated_origin(source, mode, normalizer)
     return tuple(
         Bar(
             account_ref=account_ref,
@@ -370,6 +380,7 @@ def deal_record(
     resolve_command: CommandResolver,
     guardian_magic: int | None = None,
 ) -> DealRecord:
+    data_origin = _dated_origin(source, mode, normalizer)
     kind = DEAL_KIND_BY_RAW.get(deal.type_raw, DealKind.OTHER)
     reason = DEAL_REASON_BY_RAW.get(deal.reason_raw, DealReason.OTHER)
     origin, command_id = execution_origin(
@@ -406,5 +417,5 @@ def deal_record(
         currency=currency,
         executed_at=normalizer.to_utc_msc(deal.time_msc),
         time_msc=deal.time_msc,
-        data_origin=contract_origin(source, mode),
+        data_origin=data_origin,
     )
