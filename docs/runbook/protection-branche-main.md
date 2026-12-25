@@ -18,10 +18,10 @@ verts sur le dernier commit.
 
 Fichier : `ops/github/ruleset-main.json`. Les ensembles de règles sont disponibles sans frais sur un dépôt public.
 
-
 **Écart relevé le 2026-12-25** : les règles appliquées sur GitHub exigent cinq contrôles, `ui` compris. Le fichier
 n'en liste que quatre. Le réappliquer tel quel retirerait `ui` des contrôles exigés : ajouter `ui` au fichier avant
 toute commande `PUT`.
+
 | Règle | Effet |
 | --- | --- |
 | `pull_request` | Toute modification de `main` passe par une PR ; les fils de discussion doivent être résolus. **Zéro approbation exigée** : GitHub n'accepte pas qu'un auteur approuve sa propre PR, et le propriétaire valide seul. `require_extra_approval_for_unattributed_changes`, activé d'office par GitHub, a été **désactivé** pour la même raison |
