@@ -45,6 +45,10 @@ ALLOWED: dict[str, str] = {
         "voie exploratoire à coûts déclarés, réservée aux barres XM_DEMO : provenance elle-même ; barres fictives, "
         "objets en mémoire ou dossier temporaire, jamais présentés comme une mesure"
     ),
+    "unit/test_lab_swap_mode_zero.py": (
+        "mode de swap 0, voie à coûts déclarés réservée aux barres XM_DEMO : provenance elle-même ; barres fictives, "
+        "objets en mémoire ou dossier temporaire, jamais présentés comme une mesure"
+    ),
     "unit/test_lab_exploratory_file_xm.py": (
         "rapport exploratoire en fichier, format réservé aux barres XM_DEMO à coûts déclarés : provenance elle-même ; "
         "barres et trades fabriqués, dossier temporaire, jamais présentés comme une mesure"
