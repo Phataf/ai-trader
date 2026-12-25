@@ -54,6 +54,8 @@ Sous `CLOSE_ALL_AND_LOCK`, le service de contrôle émet aussi des commandes de 
    - En simulation, un test de course avec le simulateur de gardien : le gardien ferme d'abord, et la fermeture de
      Python sur le ticket parti est refusée sans effet, sans position inverse.
    - Le cas inverse est aussi testé : Python ferme d'abord, et le gardien ne trouve plus rien.
+   - Précision acceptée par le propriétaire après ce texte : une annulation (`CANCEL_PENDING`) n'attend pas cette
+     preuve, car elle n'ouvre aucune position (ADR 0058, § 8).
 3. **La copie de l'arrêt en base est écrite avant la première commande `KILL_SWITCH`**, dans
    `tia.kill_switch_commands`, puisque la clé étrangère l'exige.
    - Son écrivain est une PR préalable distincte.
