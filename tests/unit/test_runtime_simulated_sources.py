@@ -16,7 +16,7 @@ from tests.unit.test_runtime_control_facts import SETTINGS, Sources
 from traderia.control.risk.assemble import ExitsDue, UnsettledEntries
 from traderia.core.contracts import TradingMode
 from traderia.core.ids import uuid7
-from traderia.mt5.timestamps import TimestampNormalizer
+from traderia.mt5.timestamps import TimestampConvention, TimestampNormalizer
 from traderia.runtime.broker import BrokerFactsReader
 from traderia.runtime.control_facts import ControlFactsReader
 from traderia.storage.db.service_states import BeatStatus, ServiceHeartbeat
@@ -77,7 +77,7 @@ def test_a_symbol_always_read_gives_an_idle_account_its_photograph(always: froze
         broker=cast(Any, port),
         clock=clock,
         mode=TradingMode.DEMO,
-        normalizer=TimestampNormalizer(REF),
+        normalizer=TimestampNormalizer(REF, TimestampConvention.UTC),
         resolve_command=NOTHING.get,
         guardian_magic=None,
         server_clock=None,
