@@ -316,7 +316,9 @@ def test_the_reference_needs_two_harder_hypotheses(study: Study, count: int) -> 
 @pytest.mark.parametrize("name", SOFTER)
 def test_a_hypothesis_softer_than_the_reference_is_refused(study: Study, name: str) -> None:
     """Un seul coût plus favorable suffit, même si tous les autres sont plus défavorables."""
-    request = study.variant(changed(study.base, "1.4.0", **{**HARDER, name: SOFTER[name]}))
+    harder = changed(study.base, "1.4.0", **HARDER)
+    softer = declared(SOFTER[name], f"{DECLARED_COST_MENTION} : {SOURCE}")
+    request = study.variant(harder.model_copy(update={name: softer}))
     with pytest.raises(CostHypothesesError, match=f"plus favorable que la référence : {name}"):
         study.compare([study.cases[0], (request, study.cases[1][1])])
 
@@ -332,8 +334,9 @@ def test_an_unlimited_liquidity_is_softer_than_a_bounded_one(study: Study) -> No
         study.compare([other, case])
 
 
-def test_another_swap_minute_is_neither_harder_nor_softer(study: Study) -> None:
-    request = study.variant(changed(study.base, "1.7.0", rollover_utc_minute="1260", slippage_points="3"))
+@pytest.mark.parametrize("minute", ["1260", "1380"])
+def test_another_swap_minute_is_neither_harder_nor_softer(study: Study, minute: str) -> None:
+    request = study.variant(changed(study.base, "1.7.0", rollover_utc_minute=minute, slippage_points="3"))
     with pytest.raises(CostHypothesesError, match="rollover_utc_minute"):
         study.compare([study.cases[0], (request, study.cases[1][1])])
 

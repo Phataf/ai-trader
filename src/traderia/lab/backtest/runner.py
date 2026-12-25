@@ -68,10 +68,13 @@ from .errors import SEALED_SEGMENT_CLOSED, BacktestError
 from .feed import build_series, load_dataset_bars
 from .instruments import (
     EXECUTION_ONLY_FIELDS,
+    SWAP_FIELDS,
+    SWAP_MODE_0_NOTE,
     InstrumentParameters,
     MeasuredXmCosts,
     NoXmMeasurement,
     Sourced,
+    assumes_swap_unit,
     check_parameters_for_origin,
     check_rollover_minutes,
     cost_assumptions_text,
@@ -272,6 +275,13 @@ DECLARED_COSTS_MENTIONS: Final = (
 )
 """Mentions de tout résultat de la voie à coûts déclarés, dans cet ordre."""
 
+SWAP_UNIT_KEY: Final = "swap_unit"
+"""Écrite sous le mode de swap 0 seulement : l'unité des deux swaps est supposée."""
+
+
+def _assumes_swap_unit(request: BacktestRequest) -> bool:
+    return any(assumes_swap_unit(p.sourced()[name]) for p in request.instruments.values() for name in SWAP_FIELDS)
+
 
 def declared_costs_record(request: BacktestRequest) -> dict[str, JsonValue]:
     """Clés de la voie à coûts déclarés, dans tout résultat, terminé, interrompu ou de walk-forward ; rien ailleurs,
@@ -282,6 +292,7 @@ def declared_costs_record(request: BacktestRequest) -> dict[str, JsonValue]:
         COSTS_BASIS_KEY: "DECLARED_NOT_MEASURED",
         "admissibility": "NOT_ADMISSIBLE",
         "mentions": list[JsonValue](DECLARED_COSTS_MENTIONS),
+        **({SWAP_UNIT_KEY: "ASSUMED_POINTS"} if _assumes_swap_unit(request) else {}),
     }
 
 
@@ -289,7 +300,8 @@ def declared_costs_text(request: BacktestRequest) -> str:
     """Phrase d'analyse de la voie à coûts déclarés ; vide ailleurs."""
     if not request.declared_xm_costs:
         return ""
-    return f"Exploration : {', '.join(DECLARED_COSTS_MENTIONS)} ; swap inconnu, débit de prudence. "
+    note = f" ; {SWAP_MODE_0_NOTE}" if _assumes_swap_unit(request) else ""
+    return f"Exploration : {', '.join(DECLARED_COSTS_MENTIONS)} ; swap inconnu, débit de prudence{note}. "
 
 
 def costs_are_registered(request: BacktestRequest) -> bool:
