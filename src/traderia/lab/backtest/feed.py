@@ -23,6 +23,7 @@ from traderia.core.contracts.market import Timeframe
 from traderia.core.ports import Clock
 from traderia.lab.data import DatasetCatalog
 from traderia.lab.registry.server_day import UTC_MIDNIGHT, ServerDay
+from traderia.lab.research_period import PERIOD_REFUSALS, reaches_sealed_days
 from traderia.storage.market import TIMEFRAMES
 
 from .errors import BacktestError, LookAheadError
@@ -275,7 +276,10 @@ def load_dataset_bars(
     symbols: Sequence[str] = (),
 ) -> list[Bar]:
     """Barres d'une version exacte du catalogue, de provenance nommée, entièrement comprises dans ``[start, end)`` :
-    ouvertes à ``start`` ou après, closes à ``end`` au plus tard. L'intégrité est vérifiée avant toute lecture."""
+    ouvertes à ``start`` ou après, closes à ``end`` au plus tard. L'intégrité est vérifiée avant toute lecture.
+    Aucun prix de marché n'est lu après la période de recherche ; ``dataset_open_times`` compte les jours sans prix."""
+    if reaches_sealed_days((ref.data_origin,), end):
+        raise BacktestError(PERIOD_REFUSALS["SEALED_DAYS"])
     columns = "account_ref, symbol, timeframe, open_time_utc, open, high, low, close, tick_volume, spread_points"
     rows = _select(
         catalog,
