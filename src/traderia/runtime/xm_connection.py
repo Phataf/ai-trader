@@ -6,15 +6,18 @@ Deux pièces :
   l'adaptateur réel) et donne un **numéro** à chaque connexion vérifiée. Une session perdue ne reprend jamais le sien :
   une lecture commencée avant la perte ne prouve plus rien. Le courtier factice ne prévient pas de sa perte ; elle se
   constate avant chaque tentative, en l'interrogeant ;
-- ``XmConnection`` en donne trois gestes au service : ``open`` au démarrage, ``prove`` au début de chaque passage et de
-  chaque reprise, ``close`` à l'arrêt.
+- ``XmConnection`` en donne trois gestes au service : ``open`` au démarrage, ``prove`` au début de chaque passage d'une
+  reprise, ``close`` à l'arrêt. Hors reprise, c'est la lecture des positions qui atteste le compte.
 
 **Le rythme des tentatives n'est pas recopié** : c'est ``SessionSupervisor``, du connecteur, tel quel. Attente
 croissante, pause et alerte au-delà de la limite. ``prove`` ne dort jamais.
 
-**Un autre compte arrête tout**, sorties comprises. Il peut se voir à la connexion, à la preuve d'un passage, ou plus
+**Un autre compte arrête tout**, sorties comprises. Il peut se voir à la connexion, à une preuve du compte, ou plus
 tôt, à la fin d'une lecture ; ``prove`` lève toujours la même erreur, et ne reconnecte plus. Seul un nouveau service
 repart.
+
+**Un terminal sans liaison n'est pas un autre compte.** Vu à la connexion, et seul écart, il se retente comme un
+terminal injoignable.
 
 Le courtier factice refuse une connexion sans dire pourquoi : ce refus est tenu pour passager. Sur XM, un identifiant
 refusé arrêtera les tentatives. Aucun secret n'est lu ici, et rien de ce module ne charge l'adaptateur réel.
@@ -44,6 +47,7 @@ _log = get_logger(__name__)
 
 _NOTHING: Final = SecretValue("aucun : courtier factice")
 _CHANGED: Final = ("ACCOUNT_CHANGED",)
+_NO_LINK: Final = ("TERMINAL_DISCONNECTED",)  # raison de ``check_account``
 
 
 class _UnreachableError(BrokerConnectionError):
@@ -100,6 +104,9 @@ class DevelopmentSession:
             reasons = check_account(self._broker.account_info(), self._broker.terminal_info(), self._account)
         except (BrokerConnectionError, BrokerDisconnectedError) as error:
             raise _UnreachableError("courtier factice injoignable") from error
+        if reasons == _NO_LINK:
+            self.disconnect()
+            raise _UnreachableError("terminal sans liaison au serveur")
         if reasons:
             self.refuse(reasons)
             raise AccountVerificationError(reasons)
