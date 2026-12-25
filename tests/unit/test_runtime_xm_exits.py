@@ -36,6 +36,7 @@ from traderia.core.ports import BrokerOrder, BrokerPosition, FixedClock
 from traderia.mt5.attested_positions import UnprovenReadingError
 from traderia.mt5.gateway import GatewayClosedError
 from traderia.runtime.held_positions import ReadPosition
+from traderia.runtime.opening_wait import OpeningWait
 from traderia.runtime.xm_exits import ExitDoubt, ExitParts, XmExits
 from traderia.runtime.xm_failures import XmFailures
 from traderia.runtime.xm_reading import AccountReading
@@ -95,6 +96,9 @@ class Bench:
         self.rule_error: Exception | None = None
         self.opened: datetime | None = THURSDAY
         self.locks = 0
+        self.closed: set[str] = set()  # symboles sûrement fermés
+        self.opening = OpeningWait(lambda symbol: symbol in self.closed)
+        self.tries = 0
         self.proven = False
         self.stops, self.cancels, self.store = Stops(), Cancels(), Journal()
         self.recovery = ExitRecovery(self.store, self.clock, accounts=frozenset({A}))
@@ -129,6 +133,7 @@ class Bench:
             hedging=lambda: True,
             origins=self,
             alerts=self.alerts,
+            opening=self.opening,
             outage=BaseOutage(
                 A,
                 lock=self.lock,
@@ -165,6 +170,7 @@ class Bench:
         )
 
     def attempt(self, due: DueExit) -> tuple[bool, WaitCause | None]:
+        self.tries += 1
         if self.send_error is not None:
             raise self.send_error
         key = due.alert_key
@@ -408,6 +414,32 @@ def test_what_an_attempt_tells_the_loop(bench: Bench, answer: tuple[bool, WaitCa
     assert bench.exits.act(due) is act
 
 
+def test_a_close_refused_market_closed_waits_for_the_opening_and_sends_nothing(bench: Bench) -> None:
+    due = bench.owe()
+    bench.closed, bench.answer = {BARE.symbol}, (False, WaitCause.MARKET_CLOSED)
+    assert bench.exits.act(due) is ExitAct.WAITS and bench.tries == 1  # un premier essai part toujours
+    for _ in range(40):
+        bench.later(60)
+        assert bench.look()
+        assert bench.exits.act(due) is ExitAct.WAITS
+        bench.exits.watch(decided=True)
+    assert bench.tries == 1 and set(bench.alerts.why_waiting.values()) == {WaitCause.MARKET_CLOSED}
+    bench.closed, bench.answer = set(), (True, None)
+    assert bench.exits.act(due) is ExitAct.TRIED and bench.tries == 2
+
+
+@pytest.mark.parametrize("case", ["horaire-inconnu", "position-non-relue", "autre-refus"])
+def test_without_a_sure_closing_the_spaced_tries_go_on(bench: Bench, case: str) -> None:
+    due = bench.owe()
+    bench.closed = set() if case == "horaire-inconnu" else {BARE.symbol}
+    bench.answer = (True, WaitCause.OTHER) if case == "autre-refus" else (False, WaitCause.MARKET_CLOSED)
+    if case == "position-non-relue":
+        bench.exits.begin()
+    for count in (1, 2, 3):
+        bench.exits.act(due)
+        assert bench.tries == count
+
+
 def test_a_previous_close_blocks_until_its_answer_is_read_in_this_pass(bench: Bench) -> None:
     due = bench.owe()
     bench.answer = (True, WaitCause.PREVIOUS_UNSETTLED)
@@ -514,6 +546,17 @@ def test_a_resting_order_leaves_by_its_own_path(bench: Bench) -> None:
     assert bench.due() == (cancel,)
     assert bench.exits.act(cancel) is ExitAct.TRIED and bench.cancels.acted == [cancel]
     assert ExitDoubt.EXIT_DUE in bench.exits.doubts()
+
+
+def test_a_cancellation_refused_market_closed_waits_for_the_opening_too(bench: Bench) -> None:
+    resting = order(5, done=False)
+    cancel = DueExit(position_ticket=None, order_ticket=resting.ticket, due_since=THURSDAY)
+    bench.orders, bench.cancels.waiting, bench.closed = (resting,), (cancel,), {resting.symbol}
+    assert bench.look()
+    bench.opening.refused(cancel)
+    assert bench.exits.act(cancel) is ExitAct.WAITS and bench.cancels.acted == []
+    bench.closed = set()
+    assert bench.exits.act(cancel) is ExitAct.TRIED and bench.cancels.acted == [cancel]
 
 
 # --- le compte vide ---------------------------------------------------------------------------------------------------

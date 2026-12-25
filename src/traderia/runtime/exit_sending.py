@@ -284,7 +284,7 @@ class SignedExitSender:
             doubt = unsettled and book.may_be(self._ref, numbers_of(held), targets.reading.numbers)
             return False, WaitCause.POSITION_DOUBT if doubt else command
         status = self._send(command)
-        if isinstance(status, WaitCause):  # refusée chez nous, avant tout appel au courtier (``xm_sending``)
+        if isinstance(status, WaitCause):  # refusée chez nous, ou marché fermé (``xm_sending``)
             return False, status
         if status in _LEFT:
             return True, None

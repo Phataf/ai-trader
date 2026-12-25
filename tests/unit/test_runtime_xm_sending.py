@@ -24,7 +24,7 @@ from traderia.control_service.loop import DueExit
 from traderia.control_service.xm_loop import ExitAct, ServiceHaltError
 from traderia.core.contracts import ManagementCommand
 from traderia.core.contracts.enums import CommandStatus
-from traderia.core.ports import BrokerError
+from traderia.core.ports import BrokerError, BrokerTradeResult, TradeRetcode
 from traderia.mt5.dispatch import Call, Command, Dispatcher
 from traderia.mt5.gateway import GatewayThreadError
 from traderia.mt5.prepare import PreparationRefusedError
@@ -90,6 +90,21 @@ def test_what_the_broker_answered_is_told_as_it_is(answer: Answer, status: Comma
     sending = Sending(closing(), answer)
     assert sending.close() is status
     assert sending.before == [0] and sending.world.sends == 1
+
+
+@pytest.mark.parametrize(
+    ("code", "answer"), [(TradeRetcode.MARKET_CLOSED, WaitCause.MARKET_CLOSED), (TradeRetcode.REJECT, S.REJECTED)]
+)
+def test_a_closed_market_is_the_only_refusal_with_a_name(
+    monkeypatch: pytest.MonkeyPatch, code: TradeRetcode, answer: CommandStatus | WaitCause
+) -> None:
+    sending = Sending(closing(), Answer.REFUSED)
+    monkeypatch.setattr(sending.world, "_result", lambda: BrokerTradeResult(retcode=int(code)))
+    with capture_logs() as logs:
+        assert sending.close() is answer
+    assert sending.world.current is S.REJECTED and sending.world.sends == 1
+    named = [(log["event"], log["log_level"]) for log in logs if log["event"].startswith("xm_sending.")]
+    assert named == ([("xm_sending.market_closed", "warning")] if answer is WaitCause.MARKET_CLOSED else [])
 
 
 def test_a_link_lost_at_the_call_is_no_answer_of_the_broker() -> None:

@@ -8,6 +8,9 @@ le courtier refuse, et quand rien ne lui a été demandé : signature, vérifica
 pendant l'écriture de « j'envoie », liaison perdue juste avant l'appel. ``BrokerAnswers`` les distingue : **le courtier
 a répondu, ou non**. « J'envoie » écrit au journal ne le prouve pas, et le texte du motif ne sert jamais.
 
+**Un seul refus du courtier est nommé** : marché fermé (``MARKET_CLOSED``), sur son code. Cette sortie attend alors
+l'ouverture (``opening_wait``).
+
 Sans réponse du courtier, la fermeture attend pour l'une de ces causes :
 
 - **pas de prix** (``NO_PRICE``) : aucun prix du symbole, ou heure refusée et prix immobile. L'ordre ne peut pas
@@ -33,7 +36,7 @@ from uuid import UUID
 from traderia.control_service.exit_alerts import WaitCause
 from traderia.core.contracts import ManagementCommand
 from traderia.core.contracts.enums import CommandStatus
-from traderia.core.ports import BrokerDisconnectedError, BrokerError, BrokerTradeResult
+from traderia.core.ports import BrokerDisconnectedError, BrokerError, BrokerTradeResult, TradeRetcode
 from traderia.mt5.dispatch import Call, Command
 from traderia.mt5.prepare import PreparationRefusedError
 from traderia.observability.logging import get_logger
@@ -52,7 +55,7 @@ class BrokerAnswers:
 
     def __init__(self, prepare: Callable[[Command], Call]) -> None:
         self._prepare = prepare
-        self._last: tuple[UUID, WaitCause | None] | None = None  # ``None`` : le courtier a répondu
+        self._last: tuple[UUID, WaitCause | None] | None = None  # sans cause : le courtier a répondu autre chose
 
     def prepare(self, command: Command) -> Call:
         try:
@@ -72,12 +75,13 @@ class BrokerAnswers:
         except BrokerDisconnectedError as error:  # garantie du port : rien n'est parti
             self._last = command_id, broker_cause(error)
             raise
-        self._last = command_id, None
+        closed = result.retcode == TradeRetcode.MARKET_CLOSED
+        self._last = command_id, WaitCause.MARKET_CLOSED if closed else None
         return result
 
     def held_here(self, command_id: UUID) -> WaitCause | None:
-        """Pourquoi le courtier n'a rien répondu sur cette commande, qui n'est pas partie ; ``None`` : il l'a
-        refusée."""
+        """Pourquoi cette commande n'est pas partie : le courtier n'a rien répondu, ou le marché est fermé ;
+        ``None`` : il l'a refusée pour une autre raison."""
         if self._last is None or self._last[0] != command_id:
             return WaitCause.OTHER
         return self._last[1]
@@ -102,18 +106,17 @@ class XmSend:
         self._failures = failures
 
     def close(self, command: ManagementCommand) -> CommandStatus | WaitCause | None:
-        """Pour ``SignedExitSender``. Une cause d'attente si la commande n'est pas partie et que le courtier n'a rien
-        répondu."""
+        """Pour ``SignedExitSender``. Une cause d'attente si la commande n'est pas partie, sans réponse du courtier ou
+        parce que le marché est fermé."""
         status = self(command)
         cause = self._held_here(command.command_id) if status in _NOT_LEFT else None
+        named = {"account_ref": self._ref, "command_id": str(command.command_id)}
         if cause is None:
             return status
-        _log.error(
-            "xm_sending.held_here",
-            account_ref=self._ref,
-            command_id=str(command.command_id),
-            cause=cause.value,
-        )
+        if cause is WaitCause.MARKET_CLOSED:  # le courtier a répondu : rien n'est en panne chez nous
+            _log.warning("xm_sending.market_closed", **named)
+        else:
+            _log.error("xm_sending.held_here", cause=cause.value, **named)
         return cause
 
     def __call__(self, command: Command) -> CommandStatus | None:

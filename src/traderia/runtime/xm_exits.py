@@ -12,6 +12,8 @@ mandat (``mandate_exits``), durée d'une coupure (``base_outage``), retards (``e
 - **Une sortie qui n'est pas partie** attend (``WAITS``) si la cause est dehors : marché fermé, aucun prix, quota
   occupé, position peut-être autre, réponse relue à ce passage et toujours sans preuve. Elle est ``BLOCKED`` si la panne
   est la nôtre, ou si la réponse précédente n'a pas été relue : le gardien doit alors pouvoir prendre le relais.
+- **Marché fermé** : après un premier refus du courtier, rien ne part tant que l'horaire le dit fermé
+  (``opening_wait``).
 - **Entre deux essais, la réponse du dernier reste** (``NEXT_TRY``) : sinon la pause effacerait une panne qui dure, et
   la durée du gardien repartirait de zéro à chaque fois. Après un redémarrage, personne ne sait : ``BLOCKED``.
 - **Rien ne se garde sur disque ici.** Au redémarrage, le carnet et le courtier disent tout.
@@ -39,6 +41,7 @@ from traderia.control_service.xm_loop import BaseLostError, ExitAct, ServiceHalt
 from traderia.core.ports import BrokerOrder, BrokerPosition
 from traderia.observability.logging import get_logger
 
+from .opening_wait import OpeningWait
 from .xm_failures import KNOWN, XmFailures
 from .xm_reading import AccountReading
 
@@ -109,6 +112,7 @@ class ExitParts:
     hedging: Callable[[], bool]
     origins: OriginProof
     alerts: ExitAlerts
+    opening: OpeningWait
     outage: BaseOutage
     failures: XmFailures
 
@@ -221,6 +225,9 @@ class XmExits:
         return None if closes is None else closes + self._parts.cancels.due()
 
     def act(self, due: DueExit) -> ExitAct:
+        if self._parts.opening.holds(due, self._symbol(due)):
+            self._held_back(due, WaitCause.MARKET_CLOSED)
+            return ExitAct.WAITS
         last = self._answers.pop(due, ExitAct.BLOCKED)  # une interruption l'oublie
         try:
             if due.position_ticket is None:
@@ -243,12 +250,22 @@ class XmExits:
                 error_type=type(error).__name__,
             )
             return ExitAct.BLOCKED
+        if cause is WaitCause.MARKET_CLOSED:
+            self._parts.opening.refused(due)
         if cause is WaitCause.PREVIOUS_UNSETTLED:  # ce n'est pas un essai : il attend la réponse du précédent
             self._answers[due] = last
             return ExitAct.WAITS if self._reread(due) else ExitAct.BLOCKED
         answer = last if cause is WaitCause.NEXT_TRY else self._answer(cause, done=done)
         self._answers[due] = answer
         return answer
+
+    def _symbol(self, due: DueExit) -> str | None:
+        """Celui de la lecture de ce passage ; ``None`` si la cible n'y est pas."""
+        if self._reading is None:
+            return None
+        targets = self._reading.positions if due.order_ticket is None else self._reading.orders
+        ticket = due.position_ticket if due.order_ticket is None else due.order_ticket
+        return next((one.symbol for one in targets if one.ticket == ticket), None)
 
     @staticmethod
     def _answer(cause: WaitCause | None, *, done: bool) -> ExitAct:
@@ -327,6 +344,7 @@ class XmExits:
         parts, due = self._parts, self.due()
         if due is not None:
             self._answers = {one: answer for one, answer in self._answers.items() if one in due}
+            parts.opening.keep(due)
         if decided:
             parts.alerts.decided()
         parts.alerts.look(None if due is None else [key for one in due if (key := one.alert_key) is not None])
