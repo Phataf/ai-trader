@@ -3,10 +3,10 @@
 - ``DeclaredStrategy`` rend le statut et l'horizon d'une **même** déclaration (``SimulationStatus``). Toute autre
   stratégie, ou toute autre version, n'a ni statut ni horizon : leurs règles refusent. Ce n'est pas un statut du
   laboratoire, et le journal des statuts n'est pas lu.
-- ``MarketEntriesOnly`` refuse une ouverture à cours limité ou à seuil, sans la juger, sous le code
-  ``ORDER_TYPE_NOT_SIMULATED``. Aucun ordre d'ouverture ne reste donc en attente chez le courtier factice. **Écart** :
-  l'annulation d'un tel ordre à l'arrêt, par commande signée, n'est pas écrite. S'il en existait un, la fin de la
-  session serait non constatée.
+- ``MarketEntriesOnly`` refuse une ouverture à cours limité ou à seuil, sans la juger, sous le code du service qui
+  l'emploie : ``ORDER_TYPE_NOT_SIMULATED`` ici, ``ORDER_TYPE_NOT_HANDLED`` au service XM. Aucun ordre d'ouverture ne
+  reste donc en attente chez le courtier factice. **Écart** : l'annulation d'un tel ordre à l'arrêt, par commande
+  signée, n'est pas écrite. S'il en existait un, la fin de la session serait non constatée.
 """
 
 from __future__ import annotations
@@ -40,16 +40,22 @@ class DeclaredStrategy:
 
 
 class MarketEntriesOnly:
-    """Le jugement du service simulé ; ``log`` est celui du juge, pour que le refus se compte avec les autres."""
+    """``log`` est celui du juge, pour que le refus se compte avec les autres. ``code`` : le service qui refuse."""
 
-    def __init__(self, judge: Callable[[TradeIntent], Judgement], log: JudgementLog) -> None:
+    def __init__(
+        self,
+        judge: Callable[[TradeIntent], Judgement],
+        log: JudgementLog,
+        code: NotJudgedCode = NotJudgedCode.ORDER_TYPE_NOT_SIMULATED,
+    ) -> None:
         self._judge = judge
         self._log = log
+        self._code = code
 
     def judge(self, intent: TradeIntent) -> Judgement:
         if intent.order_type is OrderType.MARKET:
             return self._judge(intent)
-        refused = NotJudged(intent.account_ref, intent.intent_id, NotJudgedCode.ORDER_TYPE_NOT_SIMULATED)
+        refused = NotJudged(intent.account_ref, intent.intent_id, self._code)
         self._log.record(refused)
         return refused
 
