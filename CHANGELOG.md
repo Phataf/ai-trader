@@ -1,5 +1,40 @@
 # Journal des modifications
 
+## [Non publié] — 2026-12-23, heure du serveur
+
+- L'heure d'un compte déclaré à l'heure du serveur ne se convertit en UTC que dans une période confirmée par deux
+  mesures concordantes. Hors de cette période, ou si elle reste ambiguë, elle est refusée, jamais devinée.
+- La convention horaire d'un compte se déclare ; elle n'a plus de valeur par défaut. Un compte à l'heure du serveur,
+  sans mesure, ne rend ni heure, ni prix, ni état, ni historique. Aucun compte XM n'a encore de convertisseur branché.
+- La convention UTC est réservée à la simulation : toute autre source est refusée sous cette
+  convention, même après une mesure nulle.
+- Service simulé : il vérifie au démarrage que sa source est bien simulée, avant toute conversion.
+- La collecte lit les parties dont l'heure est sûre et nomme les autres dans son compte rendu (`time_refused`). Une
+  heure refusée sur un flux n'arrête plus les autres.
+- Documentation : une commande d'essai sur terminal nomme toujours le fichier que le propriétaire a accordé.
+- Aucun contrat figé, aucune migration, aucune limite ne change.
+
+## [Non publié] — 2026-12-23, journal des appels aux modèles : un échec d'écriture ne passe plus
+
+- Passerelle de modèles : PostgreSQL sait désormais écrire le journal des appels et des coûts (aucune migration). Aucun
+  service ne l'utilise encore, et aucun appel à un fournisseur n'est fait.
+- Si une écriture échoue (journal, coût, ou régularisation au grand livre), la passerelle se ferme : la réponse est un
+  statut, jamais une exception, et n'est pas rendue au demandeur ; le montant réservé ou inscrit reste compté ; plus
+  aucun appel ne part avant un redémarrage. Un appel déjà parti ne se rappelle pas. Ce verrou est en mémoire : il ne
+  survit pas au redémarrage. Un échec de réservation n'est pas encore couvert.
+
+## [Non publié] — 2026-12-23, un symbole au mode de swap 0 s'explore avec un débit supposé
+
+- Laboratoire : la voie à coûts déclarés accepte un symbole dont le mode de swap est 0. Le coût de nuit y est inconnu, pas
+  nul : un débit des deux côtés, au moins aussi lourd que la pire valeur lue, avec la mention « déclaré, non mesuré ». Les
+  rapports en texte le disent ; le fichier exploratoire refuse ce mode. La voie mesurée aussi. Aucun contrat ni migration.
+
+## [Non publié] — 2026-12-23, plusieurs hypothèses de coûts dans un même rapport
+
+- Laboratoire : un rapport exploratoire compare le même backtest sous trois hypothèses de coûts au moins, une référence et
+  des hypothèses plus défavorables. Chaque hypothèse est une expérience préenregistrée. Chaque coût porte la mention
+  « déclaré, non mesuré », et aucune hypothèse n'admet une stratégie. Aucun contrat ni migration.
+
 ## [Non publié] — 2026-12-24, l'heure de fermeture d'une position simulée
 
 - Interface : l'écran « Simulation » donne l'heure de fermeture de chaque position, à la seconde. « — » pour une
