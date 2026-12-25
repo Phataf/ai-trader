@@ -171,6 +171,13 @@ def test_the_last_accepted_message_ages_on_the_steady_clock_too(reader: Reader) 
     assert R.REMOTE_STALE in reader.read(accepted)
 
 
+def test_a_failure_of_every_channel_ages_on_the_steady_clock_too(reader: Reader) -> None:
+    failing = facts(failing=timedelta(minutes=9))
+    assert reader.read(failing) == ()
+    reader.passes(timedelta(minutes=1), wall=timedelta(0))
+    assert R.REMOTE_FAILING in reader.read(failing)
+
+
 def test_a_clock_that_goes_back_closes_until_a_later_check_is_read(reader: Reader) -> None:
     old = facts()
     assert reader.read(old) == ()
