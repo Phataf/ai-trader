@@ -204,15 +204,21 @@ jugée.
 | 2 | Verrou des lectures MT5 du poste, sans attendre | refus : une autre lecture est en cours |
 | 3 | Configuration : compte attendu, heure du serveur déclarée | refus, avec la vraie raison. Un compte XM déclaré en UTC, ou non déclaré, est refusé |
 | 4 | Base : type, version, deux rôles ; limites de durée relues sur les connexions du service | refus |
-| 5 | Compte reconnu par la base, puis bail du compte | refus : mauvais compte, ou un autre programme le sert |
-| 6 | Terminal désigné : ouvert, seul, et réservé par son dossier pour toute la vie du service | refus, avant tout appel au terminal ; le bail est rendu |
-| 7 | Connexion, compte relu. Le signe de vie commence, à l'état « démarrage » | refus ; le bail est rendu |
+| 5 | Terminal désigné : réservé par son dossier pour toute la vie du service, puis ouvert et seul | refus, avant tout appel au terminal ; ni bail pris, ni base changée |
+| 6 | Compte reconnu par la base, puis bail du compte | refus : mauvais compte, ou un autre programme le sert ; le terminal est rendu |
+| 7 | Connexion, compte relu. Le signe de vie commence, à l'état « démarrage » | refus ; le bail et le terminal sont rendus |
 | 8 | Début du doute sur l'heure écrit en base | entrées fermées |
 | 9 | **Reprise**, ci-dessous | entrées fermées, sorties libres |
 | 10 | Sonde de l'heure ; arrêt d'urgence, mandat et plan de phase en vigueur ; points de contrôle signés ; gardien | entrées fermées |
 | 11 | Droit d'ouvrir du compte (ADR 0056) ; intentions d'avant le démarrage inscrites « perdues » | entrées fermées |
 
-- Dans les essais, les étapes 2, 6 et 11 emploient de faux verrous : aucun terminal n'est cherché sur le poste.
+- Les étapes 5 et 6 ont été échangées après l'acceptation de ce texte, avec l'accord du propriétaire : un programme
+  refusé à l'étape 5 n'a encore rien changé en base.
+- **Un programme figé garde son terminal.** Aucun autre ne démarre à sa place sur ce poste : le propriétaire le ferme
+  d'abord à la main, attend 30 secondes, puis relance. D'ici là, aucune sortie ne part ; le stop protège, puis le
+  gardien quand il est qualifié et si le mandat le demande. Le remplacement décrit plus bas commence donc après cette
+  fermeture.
+- Dans les essais, les étapes 2, 5 et 11 emploient de faux verrous : aucun terminal n'est cherché sur le poste.
   L'essai écrit lui-même l'état du gardien.
 - Aucune sortie n'attend les étapes 10 et 11.
 - Un refus alors que la base connaît une position ouverte le dit à l'écran, avec le geste à faire dans le terminal.
