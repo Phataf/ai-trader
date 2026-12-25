@@ -40,7 +40,7 @@ def live(created: datetime, offset_seconds: int = 0, *, poll_gap: float = 0.25) 
 
 def test_documented_convention_is_utc_and_applies_no_conversion() -> None:
     assert DOCUMENTED_CONVENTION is TimestampConvention.UTC
-    clock = TimestampNormalizer(ACCOUNT_REF)
+    clock = TimestampNormalizer(ACCOUNT_REF, TimestampConvention.UTC)
     raw = msc(T0) + 123
     stamped = clock.stamp(raw, received_at_utc=T0 + timedelta(seconds=1))
     assert stamped.raw_msc == raw  # valeur brute conservée
@@ -52,7 +52,7 @@ def test_documented_convention_is_utc_and_applies_no_conversion() -> None:
 
 
 def test_naive_times_are_refused() -> None:
-    clock = TimestampNormalizer(ACCOUNT_REF)
+    clock = TimestampNormalizer(ACCOUNT_REF, TimestampConvention.UTC)
     naive = datetime(2027, 3, 10, 9, 0)  # noqa: DTZ001 - cas refusé
     with pytest.raises(ClockError):
         clock.to_raw(naive)
@@ -86,7 +86,7 @@ def test_wide_arrival_window_is_too_imprecise() -> None:
 
 
 def test_live_tick_confirms_the_utc_convention() -> None:
-    clock = TimestampNormalizer(ACCOUNT_REF)
+    clock = TimestampNormalizer(ACCOUNT_REF, TimestampConvention.UTC)
     measurement = measure_offset(live(T0))
     assert measurement is not None and measurement.low_seconds <= 0 <= measurement.high_seconds
     result = clock.assess(measurement)
@@ -96,7 +96,7 @@ def test_live_tick_confirms_the_utc_convention() -> None:
 
 
 def test_contradiction_blocks_normalisation_without_switching_convention() -> None:
-    clock = TimestampNormalizer(ACCOUNT_REF)
+    clock = TimestampNormalizer(ACCOUNT_REF, TimestampConvention.UTC)
     measurement = measure_offset(live(T0, offset_seconds=7200))  # valeurs en heure murale du serveur (UTC+2)
     assert measurement is not None
     result = clock.assess(measurement)
@@ -114,7 +114,7 @@ def test_contradiction_blocks_normalisation_without_switching_convention() -> No
 
 
 def test_incoherent_measurement_is_inconclusive() -> None:
-    clock = TimestampNormalizer(ACCOUNT_REF, tolerance_seconds=60)
+    clock = TimestampNormalizer(ACCOUNT_REF, TimestampConvention.UTC, tolerance_seconds=60)
     measurement = measure_offset(live(T0, offset_seconds=450))  # entre deux quarts d'heure : incohérent
     assert measurement is not None
     result = clock.assess(measurement)
@@ -130,7 +130,10 @@ def test_server_local_convention_tracks_a_confirmed_dst_change() -> None:
         clock.to_utc(0)  # décalage inconnu tant qu'aucune mesure vivante
     winter = measure_offset(live(T0, offset_seconds=7200))
     assert winter is not None
-    assert clock.assess(winter).changed
+    assert clock.assess(winter).status is ProbeStatus.INCONCLUSIVE  # le premier écart aussi demande deux mesures
+    winter_again = measure_offset(live(T0 + timedelta(minutes=1), offset_seconds=7200))
+    assert winter_again is not None
+    assert clock.assess(winter_again).changed
     summer_day = T0 + timedelta(days=5)
     first = measure_offset(live(summer_day, offset_seconds=10800))
     assert first is not None
@@ -147,6 +150,6 @@ def test_server_local_convention_tracks_a_confirmed_dst_change() -> None:
 
 def test_invalid_parameters_are_refused() -> None:
     with pytest.raises(ValueError, match="confirmation"):
-        TimestampNormalizer(ACCOUNT_REF, confirmations=0)
+        TimestampNormalizer(ACCOUNT_REF, TimestampConvention.UTC, confirmations=0)
     with pytest.raises(ClockError):
         LiveTickEvidence(raw_msc=1, not_before_utc=T0, seen_at_utc=T0)
