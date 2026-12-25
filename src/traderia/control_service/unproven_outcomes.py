@@ -31,7 +31,7 @@ HELD: Final = "unproven_outcomes.entries_held"
 OVER: Final = "unproven_outcomes.over"
 NUMBERLESS_HELD: Final = "missing_numbers.entries_held"
 NUMBERLESS_OVER: Final = "missing_numbers.over"
-_EFFECT: Final = "plus aucune entrée sur ce compte ; les fermetures partent toujours"
+_EFFECT: Final = "plus aucune entrée sur ce compte ; une fermeture sans réponse retient la suivante sur sa position"
 
 _log = get_logger(__name__)
 

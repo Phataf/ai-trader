@@ -64,7 +64,7 @@ def test_it_is_said_after_a_minute_then_every_five() -> None:
         "held_seconds": 60,
         "commands": 3,
         "kinds": {"CLOSE": 2, "ENTRY": 1},
-        "effect": "plus aucune entrée sur ce compte ; les fermetures partent toujours",
+        "effect": "plus aucune entrée sur ce compte ; une fermeture sans réponse retient la suivante sur sa position",
     }
     assert alert.after(299, "ENTRY") == []
     (again,) = alert.after(1, "ENTRY")
