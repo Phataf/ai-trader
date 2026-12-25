@@ -36,6 +36,9 @@ une panne de notre côté. Une réconciliation en échec n'y change rien si aucu
 **Durées entre deux étapes** : comptées sur l'horloge sans recul. Une horloge remise à l'heure ne suspend ni le
 balayage, ni l'intégrité.
 
+**Fin d'un arrêt demandé** : ``xm_loop.ended``, une seule fois. Une boucle qui se tait sans cette ligne, ni
+``xm_loop.halted``, est en panne. Elle ne dit pas que le programme du service s'est bien fermé ensuite.
+
 ``view`` se lit d'un autre fil, sans attendre : c'est un objet figé, remplacé d'un seul coup. Le signe de vie s'en
 sert : une boucle figée ne peut pas se signaler elle-même.
 """
@@ -678,6 +681,8 @@ class XmAccountLoop:
         if view.state is not self._view.state:
             _log.info("xm_loop.state", account_ref=self._ref, before=self._view.state.value, after=view.state.value)
         self._view = view
+        if view.ended is not None and view.ended.kind is not EndKind.HALTED:  # ``xm_loop.halted`` l'a déjà dit
+            _log.info("xm_loop.ended", account_ref=self._ref, kind=view.ended.kind.value)
 
     def _tell_held(self, held: dict[DueExit, HoldReason]) -> None:
         now = self._clock.now()
