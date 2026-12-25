@@ -121,7 +121,9 @@ class Bench(Weekend):
         return super().push_quotes()
 
     def decide_exits(self) -> bool:
-        reading = StopReading.take(lambda: self.entries, self.path.broker.positions)
+        reading = StopReading.take(
+            lambda: self.entries, self.path.broker.positions, lambda: self.clock.now().timestamp()
+        )
         done = [
             self.emergency.decide([numbers_of(one) for one in reading.positions], hedging=True),
             self.missing.decide(reading),

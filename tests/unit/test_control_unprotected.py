@@ -42,6 +42,7 @@ class Bench:
         quote(self.broker, "1.10000", "1.10010")
         self.watch = StopWatch(magic=MAGIC)
         self.entries: list[EntryRecord] = []
+        self.now = 1000.0
 
     def open(self, *, stop: Decimal | None = None, side: Side = Side.BUY, magic: int = MAGIC) -> BrokerPosition:
         ticket = self.broker.inject_position(FX, side, Decimal("0.05"), stop_loss=stop, magic=magic)
@@ -49,7 +50,7 @@ class Bench:
 
     def reading(self, positions: Iterable[BrokerPosition] | None = None) -> StopReading:
         held = self.broker.positions() if positions is None else tuple(positions)
-        return StopReading.take(lambda: self.entries, lambda: held)
+        return StopReading.take(lambda: self.entries, lambda: held, lambda: self.now)
 
     def look(self, reading: StopReading | None = None) -> StopFindings:
         return self.watch.look(self.reading() if reading is None else reading)
@@ -118,7 +119,7 @@ def test_the_entries_are_read_before_the_positions(bench: Bench) -> None:
         bench.entries = [entry(of=held)]
         return bench.broker.positions()
 
-    assert bench.look(StopReading.take(lambda: bench.entries, positions)).due == ()
+    assert bench.look(StopReading.take(lambda: bench.entries, positions, lambda: bench.now)).due == ()
     assert bench.due() == [held.ticket]
 
 
@@ -135,6 +136,7 @@ def test_a_reading_that_fails_is_no_reading_at_all(bench: Bench, broken: str) ->
         StopReading.take(
             fails if broken == "base" else lambda: bench.entries,
             fails if broken == "terminal" else bench.broker.positions,
+            lambda: bench.now,
         )
     assert bench.due() == [held.ticket]  # la première lecture reste valable
 

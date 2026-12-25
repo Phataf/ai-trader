@@ -56,7 +56,12 @@ class AccountReading:
     def stops(self) -> StopReading:
         """Entrées illisibles : aucune n'est connue, donc aucune position n'est expliquée (``StopExits.unjudged``)."""
         entries = KnownEntries.of(()) if self.entries is None else self.entries
-        return StopReading(entries=entries, positions=self.positions, reading_id=self.snapshot.reading_id)
+        return StopReading(
+            entries=entries,
+            positions=self.positions,
+            read_at=self.snapshot.monotonic,
+            reading_id=self.snapshot.reading_id,
+        )
 
     @property
     def numbers(self) -> frozenset[PositionNumbers]:

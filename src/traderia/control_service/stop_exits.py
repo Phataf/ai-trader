@@ -2,7 +2,8 @@
 
 ``control.unprotected`` dit lesquelles ; ce module les inscrit au carnet, sous le motif ``MISSING_STOP``. Il n'émet et
 n'envoie rien. La règle du doute garde la priorité : si une fermeture de cette position est peut-être déjà partie,
-l'émetteur refuse d'en signer une seconde.
+l'émetteur refuse d'en signer une seconde. ``entry_unsettled`` : celles qui se ferment alors que l'issue de leur entrée
+reste inconnue. Rien ne se renvoie, et les entrées restent fermées.
 
 Chaque défaut se dit aussitôt, puis toutes les cinq minutes. ``stop_exits.cleared`` en dit la fin.
 
@@ -47,9 +48,16 @@ class StopExits:
         self._alerts.over(_UNJUDGED)
         self._faulty = bool(found.faults)
         self._tell(found.faults)
-        noted = note(self._recovery, self._ref, (one.ticket for one in found.due), ManagementReason.MISSING_STOP)
+        closing = (one.ticket for one in (*found.due, *found.overdue))
+        noted = note(self._recovery, self._ref, closing, ManagementReason.MISSING_STOP)
         if noted.written:
-            _log.critical("stop_exits.closing", account_ref=self._ref, position_tickets=list(noted.written))
+            unsettled = sorted({one.ticket for one in found.overdue} & set(noted.written))
+            _log.critical(
+                "stop_exits.closing",
+                account_ref=self._ref,
+                position_tickets=list(noted.written),
+                entry_unsettled=unsettled,
+            )
         return not noted.missed
 
     def unjudged(self, reading: StopReading) -> bool:

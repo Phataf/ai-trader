@@ -22,8 +22,8 @@
 
 Chacun de ces cas ferme les entrées. Une position se suit par son identifiant, qui ne change pas.
 
-**Limite.** Une issue inconnue sans fin retient cette fermeture sans fin. Le gardien et l'alerte restent. Fermer quand
-même, après un délai, est une question posée au propriétaire : rien n'en est codé ici.
+- **Issue toujours inconnue après 60 secondes** : la position se ferme aussi, si une nouvelle lecture complète la montre
+  encore sans stop et si tout prouve qu'elle est la nôtre (``overdue_outcomes``). Sinon elle attend, avec son alerte.
 
 Pur : aucune lecture, aucun envoi. Le suivi vit en mémoire ; après un redémarrage, deux lectures le refont.
 """
@@ -38,6 +38,7 @@ from enum import StrEnum
 from typing import Final, Self
 from uuid import UUID
 
+from traderia.control.overdue_outcomes import PATIENCE, surely_ours
 from traderia.control.position_identity import PositionNumbers, numbers_of
 from traderia.core.contracts.enums import CommandStatus, Side
 from traderia.core.ids import uuid7
@@ -68,6 +69,17 @@ class EntryRecord:
     """Le numéro de son ordre, et l'identifiant de la position que le programme lui a reconnue."""
 
     confirmed_stop: Decimal | None = None  # le dernier que le courtier a confirmé
+    volume: Decimal | None = None
+    numbers_before: frozenset[int] | None = None
+    """Les numéros que le compte portait juste avant l'envoi. ``None`` : inconnus, ce qui n'est pas une liste vide."""
+
+    @property
+    def unsettled(self) -> bool:
+        return self.status in _UNSETTLED
+
+    @property
+    def executed(self) -> bool:
+        return self.status in _EXECUTED
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -79,22 +91,24 @@ class KnownEntries:
     executed: Mapping[Market, int] = field(default_factory=dict)  # exécutées sans numéro : combien
     unsettled: Mapping[Market, int] = field(default_factory=dict)  # sans issue ni numéro : combien
     confirmed_stop: Mapping[int, Decimal] = field(default_factory=dict)  # par numéro
+    records: tuple[EntryRecord, ...] = ()
 
     @classmethod
     def of(cls, records: Iterable[EntryRecord]) -> Self:
+        read = tuple(records)
         settled: set[int] = set()
         waiting: set[int] = set()
         executed: Counter[Market] = Counter()
         unsettled: Counter[Market] = Counter()
         confirmed_stop: dict[int, Decimal] = {}
-        for one in records:
+        for one in read:
             if one.confirmed_stop is not None:
                 confirmed_stop |= dict.fromkeys(one.numbers, one.confirmed_stop)
             if one.numbers:
-                (waiting if one.status in _UNSETTLED else settled).update(one.numbers)
-            elif one.status in _UNSETTLED:
+                (waiting if one.unsettled else settled).update(one.numbers)
+            elif one.unsettled:
                 unsettled[one.symbol, one.side] += 1
-            elif one.status in _EXECUTED:
+            elif one.executed:
                 executed[one.symbol, one.side] += 1
         return cls(
             settled=frozenset(settled),
@@ -102,6 +116,7 @@ class KnownEntries:
             executed=executed,
             unsettled=unsettled,
             confirmed_stop=confirmed_stop,
+            records=read,
         )
 
     def explain(self, ours: Iterable[BrokerPosition]) -> Mapping[int, bool]:
@@ -127,20 +142,26 @@ class StopReading:
 
     entries: KnownEntries
     positions: Sequence[BrokerPosition]
+    read_at: float  # horloge sans recul du poste, une fois les positions rendues
     reading_id: UUID = field(default_factory=uuid7)
 
     @classmethod
     def take(
-        cls, entries: Callable[[], Iterable[EntryRecord]], positions: Callable[[], Sequence[BrokerPosition]]
+        cls,
+        entries: Callable[[], Iterable[EntryRecord]],
+        positions: Callable[[], Sequence[BrokerPosition]],
+        monotonic: Callable[[], float],
     ) -> Self:
         """Les entrées d'abord, les positions ensuite. Un échec de l'une se propage : il n'y a pas de lecture."""
         known = KnownEntries.of(entries())
-        return cls(entries=known, positions=positions())
+        held = positions()
+        return cls(entries=known, positions=held, read_at=monotonic())
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class StopFindings:
     due: tuple[PositionNumbers, ...]  # à fermer, dans l'ordre des tickets
+    overdue: tuple[PositionNumbers, ...] = ()  # celles dont l'entrée est restée trop longtemps sans issue
     faults: Mapping[PositionNumbers, StopFault]
     """Vide : chaque position a son stop. Sinon, aucune entrée."""
 
@@ -152,13 +173,15 @@ class StopWatch:
         if magic < 1:
             raise ValueError("numéro magique 0 : il désignerait les positions ouvertes à la main")
         self._magic = magic
-        self._bare: Mapping[int, UUID] = {}  # identifiant, et la première lecture qui l'a vue sans stop
+        self._bare: Mapping[int, StopReading] = {}  # identifiant, et la première lecture qui l'a vue sans stop
 
     def look(self, reading: StopReading) -> StopFindings:
-        explained = reading.entries.explain(one for one in reading.positions if one.magic == self._magic)
+        ours = [one for one in reading.positions if one.magic == self._magic]
+        explained, sure = reading.entries.explain(ours), surely_ours(reading.entries.records, ours)
         faults: dict[PositionNumbers, StopFault] = {}
         due: list[PositionNumbers] = []
-        bare: dict[int, UUID] = {}
+        overdue: list[PositionNumbers] = []
+        bare: dict[int, StopReading] = {}
         for position in sorted(reading.positions, key=lambda one: one.ticket):
             numbers = numbers_of(position)
             fault = self._fault(position, reading.entries, explained)
@@ -167,11 +190,15 @@ class StopWatch:
             faults[numbers] = fault
             if fault not in (StopFault.MISSING, StopFault.UNEXPLAINED):
                 continue  # une position inexpliquée se suit aussi : son entrée peut se retrouver
-            first = bare[numbers.identifier] = self._bare.get(numbers.identifier, reading.reading_id)
-            if first != reading.reading_id and explained.get(numbers.identifier, False):
+            first = bare[numbers.identifier] = self._bare.get(numbers.identifier, reading)
+            if first.reading_id == reading.reading_id:
+                continue
+            if explained.get(numbers.identifier, False):
                 due.append(numbers)
+            elif numbers.identifier in sure and reading.read_at - first.read_at >= PATIENCE.total_seconds():
+                overdue.append(numbers)
         self._bare = bare
-        return StopFindings(due=tuple(due), faults=faults)
+        return StopFindings(due=tuple(due), faults=faults, overdue=tuple(overdue))
 
     def _fault(
         self, position: BrokerPosition, entries: KnownEntries, explained: Mapping[int, bool]

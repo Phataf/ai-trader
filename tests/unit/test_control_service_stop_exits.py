@@ -62,7 +62,7 @@ class Bench:
     def decide(self) -> bool:
         self.now += PASS
         held = tuple(one for one in self.broker.positions() if one.ticket not in self.closed)
-        return self.exits.decide(StopReading.take(lambda: self.entries, lambda: held))
+        return self.exits.decide(StopReading.take(lambda: self.entries, lambda: held, lambda: self.now))
 
     def events(self) -> list[type[ExitEvent]]:
         return [type(event) for event in self.store.events()]

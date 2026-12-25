@@ -16,7 +16,7 @@ UNJUDGED = "stop_exits.unjudged"
 def unread(bench: Bench) -> tuple[bool, list[str]]:
     """Un passage : les positions, sans aucune entrée ; rend la réponse, et les lignes écrites."""
     bench.now += 2
-    reading = StopReading(entries=KnownEntries.of(()), positions=tuple(bench.broker.positions()))
+    reading = StopReading(entries=KnownEntries.of(()), positions=tuple(bench.broker.positions()), read_at=bench.now)
     with capture_logs() as logs:
         answer = bench.exits.unjudged(reading)
     return answer, [log["event"] for log in logs]
