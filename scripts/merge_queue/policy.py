@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from typing import Any, Final
 
@@ -30,6 +31,8 @@ OWNER_PATHS: Final[Mapping[str, tuple[str, ...]]] = {
         "tests/unit/test_merge_queue",
     ),
 }
+# Zones réservées que la liste peut adopter, PR par PR, en les nommant (« adopte »). Les autres, jamais.
+ADOPTABLE: Final = frozenset({"adr", "contrats", "migrations"})
 # Réservés où qu'ils soient : un nouveau fichier de ce nom suffit à changer ou à taire un contrôle.
 OWNER_NAMES: Final[Mapping[str, frozenset[str]]] = {
     "regles": frozenset({".claude", "claude.md"}),
@@ -132,6 +135,7 @@ class CheckRun:
     app_id: int
     status: str
     conclusion: str | None
+    started_at: datetime | None = None
 
 
 class Checks(StrEnum):
@@ -141,12 +145,56 @@ class Checks(StrEnum):
     RED = "red"
 
 
+def _latest(check: RequiredCheck, runs: Sequence[CheckRun]) -> CheckRun | None:
+    same = [run for run in runs if (run.name, run.app_id) == (check.name, check.app_id)]
+    return max(same, key=lambda run: run.id, default=None)
+
+
+def red_runs(required: Iterable[RequiredCheck], runs: Sequence[CheckRun]) -> tuple[CheckRun, ...]:
+    latest = [run for check in sorted(required) if (run := _latest(check, runs))]
+    return tuple(run for run in latest if run.status == "completed" and run.conclusion != "success")
+
+
+# Étapes de ``ci.yml`` antérieures à tout code du projet, comme le téléchargement de l'image PostgreSQL : leur échec ne
+# dit rien de la PR. Tout autre échec est un vrai échec, jamais relancé.
+PREPARATION: Final = frozenset({"Set up job", "Initialize containers", "PostgreSQL de test (Linux)"})
+MAX_ATTEMPTS: Final = 3
+
+
+@dataclass(frozen=True, slots=True)
+class Failure:
+    """Contrôle rouge lancé par GitHub Actions : son exécution et les étapes en échec."""
+
+    run: int
+    attempt: int
+    finished: bool
+    steps: frozenset[str]
+
+    @property
+    def is_preparation(self) -> bool:
+        return bool(self.steps) and self.steps <= PREPARATION and self.attempt < MAX_ATTEMPTS
+
+
+def broken_preparation(red: Iterable[CheckRun], failure_of: Callable[[CheckRun], Failure]) -> frozenset[int] | None:
+    """Exécutions à relancer si tous les contrôles rouges ont échoué avant le code du projet, sinon ``None``.
+
+    Une exécution pas encore terminée n'y figure pas : GitHub ne relance que ce qui est fini.
+    """
+    relaunch: set[int] = set()
+    for run in red:
+        failure = failure_of(run) if run.conclusion == "failure" else None
+        if failure is None or not failure.is_preparation:
+            return None
+        if failure.finished:
+            relaunch.add(failure.run)
+    return frozenset(relaunch)
+
+
 def evaluate_checks(required: Iterable[RequiredCheck], runs: Sequence[CheckRun]) -> tuple[Checks, tuple[str, ...]]:
     """État des contrôles exigés. Seul ``success`` compte : un contrôle ignoré ou neutre n'est pas une réussite."""
     states: dict[Checks, list[str]] = {state: [] for state in Checks}
     for check in sorted(required):
-        same = [run for run in runs if (run.name, run.app_id) == (check.name, check.app_id)]
-        latest = max(same, key=lambda run: run.id, default=None)
+        latest = _latest(check, runs)
         if latest is None:
             states[Checks.MISSING].append(check.name)
         elif latest.status != "completed":

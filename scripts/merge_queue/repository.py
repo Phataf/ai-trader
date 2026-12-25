@@ -96,6 +96,14 @@ class Repository:
         code, output = self._run("merge-tree", "--write-tree", first, second, accept=frozenset({0, 1}))
         return output.split("\n", 1)[0] if code == 0 else None
 
+    def trial_merge(self, first: str, second: str) -> str | None:
+        """Commit de cette fusion, gardé dans le seul dépôt local, ou ``None`` en cas de conflit."""
+        tree = self.merged_tree(first, second)
+        if tree is None:
+            return None
+        identity = ("-c", "user.name=merge-queue", "-c", "user.email=merge-queue@example.invalid")
+        return self._run(*identity, "commit-tree", tree, "-p", first, "-p", second, "-m", "essai")[1].strip()
+
     def changes(self, main: str, merged_tree: str) -> tuple[Change, ...]:
         """Ce que la fusion changera dans ``main``, et non ce que la branche dit avoir changé."""
         output = self._run("diff", "--name-status", "--no-renames", "-z", f"{main}^{{tree}}", merged_tree)[1]

@@ -19,12 +19,16 @@ import pytest
 import yaml
 from scripts.merge_queue import __main__ as command
 from scripts.merge_queue.approval import ApprovalError, digest, parse_approval
-from scripts.merge_queue.github_api import GitHub, GitHubError
+from scripts.merge_queue.github_api import GitHub, GitHubError, Pull, Reply
 from scripts.merge_queue.policy import (
     DOCUMENTS,
     OWNER_PATHS,
+    PREPARATION,
     Change,
+    CheckRun,
     Checks,
+    Failure,
+    RequiredCheck,
     evaluate_checks,
     owner_only_areas,
     protection_gaps,
@@ -56,13 +60,14 @@ def test_reads_a_complete_list() -> None:
             VALID,
             "gel 2026-12-25T20:00Z à 2026-12-25T21:00Z",
             f"221 tete={SHA} inclut=219,218 sensible=mt5,essais",
-            f"  207   tete={OTHER}  apres=219 ",
+            f"  207   tete={OTHER}  apres=219 brouillon=sortir adopte=adr,contrats ",
         )
     )
     first, second = approval.entries
     assert (first.number, first.head) == (221, SHA)
     assert first.includes == {219, 218} and first.labels == {"mt5", "essais"}
-    assert second.after == {219}
+    assert not first.leave_draft and first.adopts == frozenset()
+    assert second.after == {219} and second.leave_draft and second.adopts == {"adr", "contrats"}
     assert approval.is_open(datetime(2026, 12, 25, 19, 59, tzinfo=UTC))
     assert not approval.is_open(datetime(2026, 12, 25, 20, 0, tzinfo=UTC))
     assert approval.is_open(datetime(2026, 12, 25, 21, 0, tzinfo=UTC))
@@ -82,6 +87,10 @@ def test_reads_a_complete_list() -> None:
         (VALID, f"1 tete={SHA} force=oui"),
         (VALID, f"1 tete={SHA} tete={OTHER}"),
         (VALID, f"1 tete={SHA} inclut=2,"),
+        (VALID, f"1 tete={SHA} brouillon=oui"),
+        (VALID, f"1 tete={SHA} adopte=limites"),
+        (VALID, f"1 tete={SHA} adopte=adr,regles"),
+        (VALID, f"1 tete={SHA} adopte="),
         (VALID, f"1 tete={SHA}", f"1 tete={OTHER}"),
         (VALID, f"1 tete={SHA} inclut=2", f"2 tete={OTHER}"),
         (VALID, f"1 tete={SHA} apres=2", f"2 tete={OTHER}"),
@@ -221,6 +230,24 @@ def test_every_script_run_by_the_checks_is_reserved() -> None:
     assert {path for path in lines if not _seen(path)[0]} == set()
 
 
+def test_each_preparation_step_exists_and_runs_nothing_of_the_project() -> None:
+    """Une étape renommée ne serait plus relancée ; une étape qui lance le projet cacherait un vrai échec."""
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+    # GitHub ajoute ces deux étapes lui-même, la seconde quand la tâche déclare un service.
+    added = {"Set up job", "Initialize containers"}
+    assert "services" in jobs["integration-pg"]
+    named = {step["name"]: step["run"] for job in jobs.values() for step in job["steps"] if {"name", "run"} <= {*step}}
+    assert PREPARATION - added and PREPARATION - added <= named.keys()
+    for name in PREPARATION - added:
+        assert not re.search(r"\b(uv|python3?|pytest|npm|scripts)\b", named[name])
+
+
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "skipped", "neutral", "timed_out", None])
+def test_any_other_end_than_success_is_red(conclusion: str | None) -> None:
+    check = RequiredCheck("ui", 15368)
+    assert evaluate_checks([check], [CheckRun(1, "ui", 15368, "completed", conclusion)])[0] is Checks.RED
+
+
 def test_no_required_check_is_never_green() -> None:
     assert evaluate_checks((), ())[0] is Checks.MISSING
 
@@ -263,6 +290,7 @@ def test_an_equal_or_stricter_protection_is_accepted() -> None:
 # Client GitHub -------------------------------------------------------------------------------------------------------
 
 
+DRAFT = Pull(7, True, False, True, "main", SHA, True, "PR_7")
 Answer = Callable[[urllib.request.Request], tuple[int, Any]]
 
 
@@ -278,7 +306,8 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> tuple[list[urllib.request.Request],
         requests.append(request)
         status, body = answers[0](request)
         if status >= 400:
-            raise urllib.error.HTTPError(request.full_url, status, "refus", Message(), None)
+            detail = io.BytesIO(json.dumps(body).encode())
+            raise urllib.error.HTTPError(request.full_url, status, "refus", Message(), detail)
         response = Response(json.dumps(body).encode())
         response.status = status
         return response
@@ -293,6 +322,8 @@ def test_a_read_only_client_sends_no_write(sent: tuple[list[urllib.request.Reque
         lambda: hub.merge(1, SHA),
         lambda: hub.update_branch(1, SHA),
         lambda: hub.write_journal("texte"),
+        lambda: hub.mark_ready(DRAFT),
+        lambda: hub.rerun_failed_jobs(1),
     ):
         with pytest.raises(GitHubError):
             write()
@@ -302,15 +333,68 @@ def test_a_read_only_client_sends_no_write(sent: tuple[list[urllib.request.Reque
 def test_a_merge_carries_the_judged_commit(sent: tuple[list[urllib.request.Request], list[Answer]]) -> None:
     requests, answers = sent
     hub = GitHub("o/r", "jeton", writable=True)
-    assert hub.merge(7, SHA)
+    assert hub.merge(7, SHA).done
     data = requests[0].data
     assert isinstance(data, bytes) and json.loads(data) == {"sha": SHA, "merge_method": "merge"}
     assert (requests[0].method, requests[0].full_url) == ("PUT", "https://api.github.com/repos/o/r/pulls/7/merge")
     answers[0] = lambda _request: (409, None)
-    assert not hub.merge(7, SHA)
+    assert hub.merge(7, SHA) == Reply(False, "code 409")
     answers[0] = lambda _request: (502, None)
     with pytest.raises(GitHubError):
         hub.merge(7, SHA)
+
+
+def test_the_reason_of_a_refusal_is_plain_text(sent: tuple[list[urllib.request.Request], list[Answer]]) -> None:
+    """Il part dans un ticket public : ni mention, ni lien, ni page entière."""
+    sent[1][0] = lambda _request: (405, {"message": "Refus <b>de</b> @tous\n[ici](x) " + "z" * 500})
+    reason = GitHub("o/r", "jeton", writable=True).merge(7, SHA).reason
+    assert reason.startswith("Refus b") and len(reason) == 200
+    assert not set(reason) & set("@<>`[]#\n")
+
+
+def test_a_draft_is_left_through_the_only_door_github_offers(
+    sent: tuple[list[urllib.request.Request], list[Answer]],
+) -> None:
+    requests, answers = sent
+    hub = GitHub("o/r", "jeton", writable=True)
+    answers[0] = lambda _request: (200, {"data": {}})
+    assert hub.mark_ready(DRAFT) == Reply(True)
+    data = requests[0].data
+    assert isinstance(data, bytes) and requests[0].full_url == "https://api.github.com/graphql"
+    body = json.loads(data)
+    assert body["variables"] == {"id": "PR_7"} and "markPullRequestReadyForReview" in body["query"]
+    # GraphQL répond 200 même quand il refuse.
+    answers[0] = lambda _request: (200, {"errors": [{"message": "Resource not accessible"}]})
+    assert hub.mark_ready(DRAFT) == Reply(False, "Resource not accessible")
+
+
+def test_a_failed_check_is_read_from_its_job(sent: tuple[list[urllib.request.Request], list[Answer]]) -> None:
+    steps = [{"name": "Set up job", "conclusion": "success"}, {"name": "ui", "conclusion": "failure"}]
+    requests, answers = sent
+    red = CheckRun(5, "ui", 15368, "completed", "failure")
+
+    def answer(request: urllib.request.Request) -> tuple[int, Any]:
+        if request.full_url.endswith("/actions/jobs/5"):
+            return 200, {"run_id": 9, "steps": steps}
+        return 200, {"run_attempt": 2, "status": "completed"}
+
+    answers[0] = answer
+    hub = GitHub("o/r", "jeton", writable=True)
+    assert hub.failure(red) == Failure(9, 2, True, frozenset({"ui"}))
+    answers[0] = lambda _request: (404, None)
+    assert not hub.failure(red).is_preparation
+    answers[0] = lambda _request: (201, None)
+    assert hub.rerun_failed_jobs(9).done
+    assert requests[-1].full_url == "https://api.github.com/repos/o/r/actions/runs/9/rerun-failed-jobs"
+
+
+def test_an_unknown_number_is_a_closed_pull_request(sent: tuple[list[urllib.request.Request], list[Answer]]) -> None:
+    sent[1][0] = lambda _request: (404, None)
+    unknown = GitHub("o/r").pull(9999)
+    assert not unknown.is_open and not unknown.merged
+    sent[1][0] = lambda _request: (500, None)
+    with pytest.raises(GitHubError):
+        GitHub("o/r").pull(9999)
 
 
 def test_an_unreadable_answer_stops_the_pass(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -432,7 +516,8 @@ def test_a_proposed_list_can_be_read_back(
     text = capsys.readouterr().out
     first, second, third, fourth = parse_approval(text).entries
     assert (first.head, first.includes, first.labels) == (outside, frozenset({1}), frozenset({"control", "essais"}))
-    assert second.number == 3 and "# 3 : brouillon ; fusion par le propriétaire : adr" in text
+    assert second.number == 3 and "# 3 : bloquée, en brouillon" in text
+    assert "# 3 : à fusionner par le propriétaire : adr" in text
     assert "# 4 : conflit avec main" in text and "# 9 : pas de PR ouverte" in text
     assert (third.number, third.after) == (5, frozenset()) and (fourth.number, fourth.after) == (6, frozenset({5}))
     assert "# 5 : bloquée, partage des commits avec la PR 7" in text and "avec la PR 6" not in text
@@ -442,6 +527,36 @@ def test_a_proposed_list_can_be_read_back(
     assert command.main(["propose", "2", *period, *wrong_day]) == 1
     assert "LISTE INUTILISABLE : un gel est entièrement hors" in capsys.readouterr().out
     assert digest(text) in text and bench.hub.actions == []
+
+
+def test_a_proposal_shows_what_the_list_would_allow_and_what_would_suspend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bench = Bench(tmp_path)
+    bench.hub.open(1, {"docs/adr/0099.md": "texte\n", "schemas/A.schema.json": "{}\n"}, draft=True)
+    bench.hub.open(2, {"pytest.ini": "x\n", "docs/adr/0098.md": "texte\n"})
+    bench.hub.open(3, {"README.md": "a\ntrois\nc\n"})
+    bench.hub.open(4, {"README.md": "a\nquatre\nc\n"})
+    bench.hub.open(5, {"README.md": "a\ncinq\nc\n"}, draft=True)
+    bench.hub.break_preparation(bench.hub.pulls[3].head)
+    bench.finish_checks(4, ui="failure")
+    monkeypatch.setattr(command, "GitHub", lambda *_args: bench.hub)
+    monkeypatch.setattr(command, "Repository", lambda _path: Repository(tmp_path, remote=str(tmp_path)))
+    period = ["--start", "2026-12-25T06:00Z", "--end", "2026-12-26T06:00Z"]
+    grants = ["--ready", "1", "3", "--adopt", "1", "2", "3"]
+    assert command.main(["propose", "1", "2", "3", "4", "5", *grants, *period]) == 0
+    text = capsys.readouterr().out
+    entries = {entry.number: entry for entry in parse_approval(text).entries}
+    assert entries[1].leave_draft and entries[1].adopts == {"adr", "contrats"}
+    assert "# 1 : adoption par la liste : docs/adr/0099.md" in text
+    assert "# 1 : adoption par la liste : schemas/A.schema.json" in text
+    assert entries[2].adopts == {"adr"} and "# 2 : à fusionner par le propriétaire : controles" in text
+    # PR 3 n'est ni un brouillon ni un texte à adopter : les options n'écrivent rien pour elle.
+    assert not entries[3].leave_draft and entries[3].adopts == frozenset()
+    assert "# 3 : contrôle rouge, panne de préparation, la file la relancera : integration-pg" in text
+    assert "# 4 : conflit attendu avec une PR placée avant elle" in text
+    assert "# 4 : contrôle rouge, à corriger par le chantier : ui" in text
+    assert not entries[5].leave_draft and "# 5 : bloquée, en brouillon" in text and "# 5 : conflit" not in text
 
 
 def test_the_public_log_is_the_same_during_a_freeze(
@@ -490,4 +605,12 @@ def test_the_workflow_keeps_its_guards() -> None:
     assert uses and all(re.fullmatch(r"actions/[\w-]+@[0-9a-f]{40}", use) for use in uses)
     # Un événement ne s'écrit jamais dans un script : seules des variables d'environnement fixes y passent.
     assert "${{" not in "".join(step.get("run", "") for step in job["steps"])
+    rights = {name: value for name, value in job["steps"][1]["with"].items() if name.startswith("permission-")}
+    assert rights == {
+        "permission-actions": "write",
+        "permission-checks": "read",
+        "permission-contents": "write",
+        "permission-issues": "write",
+        "permission-pull-requests": "write",
+    }
     assert job["steps"][0]["with"] == {"fetch-depth": 0, "persist-credentials": False, "ref": "main"}

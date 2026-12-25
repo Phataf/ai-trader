@@ -15,8 +15,8 @@ from typing import Any, Final
 
 from scripts.merge_queue.approval import parse_approval
 from scripts.merge_queue.engine import Queue
-from scripts.merge_queue.github_api import Pull
-from scripts.merge_queue.policy import CheckRun, Rule
+from scripts.merge_queue.github_api import Pull, Reply
+from scripts.merge_queue.policy import CheckRun, Failure, Rule
 from scripts.merge_queue.repository import Repository
 
 ROOT: Final = Path(__file__).resolve().parents[1]
@@ -25,6 +25,7 @@ ACTIONS_APP: Final = 15368
 CHECKS: Final = ("quality (ubuntu-latest)", "quality (windows-latest)", "secrets-scan", "integration-pg", "ui")
 SALT: Final = "alea " + "0" * 32
 NOW: Final = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
+REFUSED: Final = Reply(False, "refus du banc")
 _SECONDS: Final = int(NOW.timestamp())
 
 
@@ -79,6 +80,7 @@ class FakeGitHub:
     comments: list[str] = field(default_factory=list)
     actions: list[str] = field(default_factory=list)
     refuse: set[int] = field(default_factory=set)
+    failures: dict[int, Failure] = field(default_factory=dict)
     ids: itertools.count[int] = field(default_factory=lambda: itertools.count(1))
 
     @property
@@ -90,7 +92,7 @@ class FakeGitHub:
 
     def open(self, number: int, files: Mapping[str, str | None], *, parent: str | None = None, **state: Any) -> str:
         head = self.git.commit(files, parent or self.main)
-        self.pulls[number] = replace(Pull(number, True, False, False, "main", head, True), **state)
+        self.pulls[number] = replace(Pull(number, True, False, False, "main", head, True, f"PR_{number}"), **state)
         self.push(number, head)
         self.report(head)
         return head
@@ -99,13 +101,20 @@ class FakeGitHub:
         self.git.run("update-ref", f"refs/pull/{number}/head", head)
         self.pulls[number] = replace(self.pulls[number], head=head)
 
+    def break_preparation(self, commit: str, *steps: str, attempt: int = 1, finished: bool = True) -> int:
+        """Contrôles rendus, sauf integration-pg dont ces étapes ont échoué ; renvoie son exécution."""
+        self.report(commit, integration_pg="failure")
+        red = next(run for run in reversed(self.runs[commit]) if run.conclusion == "failure")
+        self.failures[red.id] = Failure(red.id, attempt, finished, frozenset(steps or {"Initialize containers"}))
+        return red.id
+
     def report(self, commit: str, **conclusions: str | None) -> None:
         """Résultats des contrôles : tous verts, sauf ceux nommés (``None`` : en cours)."""
         by_name = {name: conclusions.get(name.split(" ")[0].replace("-", "_"), "success") for name in CHECKS}
         self.runs[commit] = (
             *self.runs.get(commit, ()),
             *(
-                CheckRun(next(self.ids), name, ACTIONS_APP, "completed" if result else "in_progress", result)
+                CheckRun(next(self.ids), name, ACTIONS_APP, "completed" if result else "in_progress", result, NOW)
                 for name, result in by_name.items()
             ),
         )
@@ -121,27 +130,47 @@ class FakeGitHub:
     def check_runs(self, commit: str) -> tuple[CheckRun, ...]:
         return self.runs.get(commit, ())
 
+    def failure(self, run: CheckRun) -> Failure:
+        return self.failures.get(run.id, Failure(run.id, 1, True, frozenset({"uv run --locked pytest"})))
+
     def main_rules(self) -> Sequence[Rule]:
         return self.rules
 
-    def update_branch(self, number: int, expected_head: str) -> bool:
+    def update_branch(self, number: int, expected_head: str) -> Reply:
         if number in self.refuse or self.pulls[number].head != expected_head:
-            return False
+            return REFUSED
         self.actions.append(f"update {number}")
         self.push(number, self.git.merge(expected_head, self.main))
-        return True
+        return Reply(True)
 
-    def merge(self, number: int, expected_head: str) -> bool:
+    def mark_ready(self, pull: Pull) -> Reply:
+        if pull.number in self.refuse:
+            return REFUSED
+        self.actions.append(f"ready {pull.number}")
+        self.pulls[pull.number] = replace(self.pulls[pull.number], draft=False)
+        return Reply(True)
+
+    def rerun_failed_jobs(self, run: int) -> Reply:
+        if run in self.refuse:
+            return REFUSED
+        self.actions.append(f"rerun {run}")
+        for commit, runs in self.runs.items():
+            if any(known.id == run for known in runs):
+                self.report(commit, integration_pg=None)
+                break
+        return Reply(True)
+
+    def merge(self, number: int, expected_head: str) -> Reply:
         head = self.pulls[number].head
         up_to_date = self.git.run("merge-base", self.main, head) == self.main
-        if number in self.refuse or head != expected_head or not up_to_date:
-            return False
+        if number in self.refuse or head != expected_head or not up_to_date or self.pulls[number].draft:
+            return REFUSED
         self.actions.append(f"merge {number}")
         self.set_main(self.git.merge(self.main, head))
         for pull in self.open_pulls():
             if self.git.run("merge-base", self.main, pull.head) == pull.head:
                 self.pulls[pull.number] = replace(pull, is_open=False, merged=True)
-        return True
+        return Reply(True)
 
     def journal(self) -> tuple[str, ...]:
         return tuple(self.comments)

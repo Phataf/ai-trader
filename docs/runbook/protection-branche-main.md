@@ -125,8 +125,9 @@ Claude Code ne fusionne jamais une PR et n'active pas la fusion automatique de G
 `false`). Le propriétaire fusionne lui-même, après avoir consulté la CI du dernier commit et le rapport correspondant.
 
 Seule exception, ouverte et fermée par le propriétaire : la file de fusion (`file-de-fusion.md`). Elle fusionne les PR
-d'une liste qu'il a approuvée, au commit approuvé, sans modifier ces protections. Les ADR, les contrats, les migrations,
-les limites, les règles de travail et les contrôles restent fusionnés par lui seul.
+d'une liste qu'il a approuvée, au commit approuvé, sans modifier ces protections. Elle n'en sort une du brouillon, et n'y
+fait entrer un ADR, un contrat ou une migration, que si la liste le dit pour cette PR. Les limites, les règles de travail
+et les contrôles restent fusionnés par lui seul.
 
 Les sessions agissent sous l'identité GitHub du propriétaire : seule cette règle les retient. Aucune ne touche à la liste,
 à `GEL`, à `FILE_DE_FUSION`, à l'environnement `fusions`, à l'application GitHub ni à sa clé.

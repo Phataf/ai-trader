@@ -7,17 +7,18 @@ import json
 import os
 import secrets
 import sys
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
 from scripts.merge_queue.approval import HEADER, ApprovalError, digest, parse_approval
 from scripts.merge_queue.engine import Queue
-from scripts.merge_queue.github_api import GitHub, Pull
+from scripts.merge_queue.github_api import GitHub
 from scripts.merge_queue.journal import Journal, Notice
-from scripts.merge_queue.policy import owner_only_areas, required_labels
-from scripts.merge_queue.repository import MAIN_REF, Repository
+from scripts.merge_queue.policy import required_checks
+from scripts.merge_queue.proposal import Proposal
+from scripts.merge_queue.repository import Repository
 
 ROOT: Final = Path(__file__).resolve().parents[2]
 DAYS: Final = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
@@ -96,52 +97,13 @@ def run_pass() -> int:
     return 0
 
 
-def _proposed_lines(
-    number: int, pulls: Mapping[int, Pull], git: Repository, main: str, *, listed: Collection[int], covered: set[int]
-) -> list[str]:
-    """Ligne d'une PR, précédée de ce qu'il faut savoir. ``covered`` : PR des lignes précédentes, celle-ci ajoutée."""
-    pull = pulls.get(number)
-    if pull is None:
-        return [f"# {number} : pas de PR ouverte"]
-    if number in covered:
-        return [f"# {number} : déjà dans une ligne précédente"]
-    tree = git.merged_tree(main, pull.head)
-    if tree is None:
-        return [f"# {number} : conflit avec main"]
-    changes = git.changes(main, tree)
-    shared = git.shared_work(pull.head, {other.number: other.head for other in pulls.values() if other != pull}, main)
-    after = (shared.whole | shared.partial) & covered
-    inside = shared.whole - after
-    covered |= {number} | inside
-    notes = ["brouillon"] if pull.draft else []
-    notes += [
-        f"bloquée, partage des commits avec la PR {other}, à mettre à jour ou à placer ensuite"
-        for other in sorted(shared.partial - set(listed))
-    ]
-    areas = owner_only_areas(changes)
-    notes += [f"fusion par le propriétaire : {_joined(areas)}"] if areas else []
-    fields = {"tete": pull.head, "inclut": _joined(inside), "apres": _joined(after)}
-    fields["sensible"] = _joined(required_labels(changes))
-    line = " ".join([str(number), *(f"{key}={value}" for key, value in fields.items() if value)])
-    return [*([f"# {number} : {' ; '.join(notes)}"] if notes else []), line]
-
-
-def _joined(values: Collection[int] | Collection[str]) -> str:
-    return ",".join(str(value) for value in sorted(values))
-
-
 def propose(options: argparse.Namespace) -> int:
     """Écrit une liste à relire : empreintes et catégories sont lues sur GitHub, jamais recopiées à la main."""
-    git = Repository(ROOT)
     hub = GitHub(options.repository, os.environ.get("GH_TOKEN"))
-    pulls = {pull.number: pull for pull in hub.open_pulls() if pull.same_repository}
-    git.fetch(pulls)
-    main_commit = git.commit(MAIN_REF)
+    proposal = Proposal(hub, Repository(ROOT), required_checks(expected_rules()), options)
     lines = [HEADER, f"alea {secrets.token_hex(16)}", f"valable {options.start} a {options.end}"]
     lines += [f"gel {start} a {end}" for start, end in options.freeze]
-    covered: set[int] = set()
-    for number in options.numbers:
-        lines += _proposed_lines(number, pulls, git, main_commit, listed=options.numbers, covered=covered)
+    lines += proposal.lines()
     text = "\n".join(lines)
     print(text)
     try:
@@ -166,6 +128,8 @@ def _parser() -> argparse.ArgumentParser:
     proposal.add_argument("--repository", default="Phataf/ai-trader")
     proposal.add_argument("--start", required=True, help="AAAA-MM-JJTHH:MMZ")
     proposal.add_argument("--end", required=True, help="AAAA-MM-JJTHH:MMZ")
+    proposal.add_argument("--ready", nargs="+", type=int, default=[], help="PR que la file peut sortir du brouillon")
+    proposal.add_argument("--adopt", nargs="+", type=int, default=[], help="PR dont la liste adopte les textes")
     proposal.add_argument("--freeze", nargs=2, action="append", default=[], metavar=("DEBUT", "FIN"))
     return parser
 

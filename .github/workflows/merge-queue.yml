@@ -43,6 +43,8 @@ jobs:
         with:
           client-id: ${{ vars.APP_CLIENT_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          # Sert seulement à relancer une CI qu'une panne de GitHub a interrompue avant le code du projet.
+          permission-actions: write
           permission-checks: read
           permission-contents: write
           permission-issues: write

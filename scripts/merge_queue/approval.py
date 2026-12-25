@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
+from scripts.merge_queue.policy import ADOPTABLE
+
 HEADER: Final = "LISTE-FUSIONS v1"
 MAX_VALIDITY: Final = timedelta(days=7)
 _INSTANT: Final = r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)"
@@ -15,7 +17,8 @@ _WINDOW: Final = re.compile(rf"(valable|gel)\s+{_INSTANT}\s+(?:a|à)\s+{_INSTANT
 _SALT: Final = re.compile(r"alea\s+[0-9a-f]{32}")
 _ENTRY: Final = re.compile(r"(\d{1,6})((?:\s+[a-z]+=\S+)+)")
 _SHA: Final = re.compile(r"[0-9a-f]{40}")
-_KEYS: Final = frozenset({"tete", "inclut", "apres", "sensible"})
+_KEYS: Final = frozenset({"tete", "inclut", "apres", "sensible", "brouillon", "adopte"})
+LEAVE_DRAFT: Final = "sortir"
 
 
 class ApprovalError(ValueError):
@@ -37,6 +40,8 @@ class Entry:
     includes: frozenset[int] = field(default_factory=frozenset)
     after: frozenset[int] = field(default_factory=frozenset)
     labels: frozenset[str] = field(default_factory=frozenset)
+    leave_draft: bool = False
+    adopts: frozenset[str] = field(default_factory=frozenset)
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,12 +95,19 @@ def _entry(match: re.Match[str], position: int) -> Entry:
         raise ApprovalError(f"ligne {position} : champ inconnu ou répété")
     if not _SHA.fullmatch(fields.get("tete", "")):
         raise ApprovalError(f"ligne {position} : « tete » demande une empreinte complète de 40 caractères")
+    if fields.get("brouillon", LEAVE_DRAFT) != LEAVE_DRAFT:
+        raise ApprovalError(f"ligne {position} : « brouillon » n'accepte que « {LEAVE_DRAFT} »")
+    adopts = frozenset(fields["adopte"].split(",")) if "adopte" in fields else frozenset()
+    if not adopts <= ADOPTABLE:
+        raise ApprovalError(f"ligne {position} : « adopte » n'accepte que {', '.join(sorted(ADOPTABLE))}")
     return Entry(
         number=int(match[1]),
         head=fields["tete"],
         includes=_numbers(fields["inclut"], position) if "inclut" in fields else frozenset(),
         after=_numbers(fields["apres"], position) if "apres" in fields else frozenset(),
         labels=frozenset(fields["sensible"].split(",")) if "sensible" in fields else frozenset(),
+        leave_draft="brouillon" in fields,
+        adopts=adopts,
     )
 
 

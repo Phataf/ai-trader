@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts.merge_queue.github_api import GitHubError
+from scripts.merge_queue.github_api import GitHubError, Pull, Reply
 
 from tests.merge_queue_support import NOW, RULES, Bench
 
@@ -56,6 +56,87 @@ def test_a_blocked_pull_request_stops_its_dependents_only(bench: Bench) -> None:
     actions = bench.run(f"1 tete={first}", f"2 tete={second} apres=1", f"3 tete={third}")
     assert actions == ["merge 3"]
     assert "PR 2 : attend une autre PR (PR 1)" in bench.said
+
+
+def test_an_unknown_number_does_not_stop_the_others(bench: Bench) -> None:
+    head = bench.hub.open(1, {"docs/a.md": "a\n"})
+    bench.hub.pulls[9] = Pull(9, False, False, True, "", "", False)
+    assert bench.run(f"9 tete={'9' * 40}", f"1 tete={head}") == ["merge 1"]
+    assert "PR 9 : bloquée (fermée sans fusion, ou introuvable)" in bench.journal
+
+
+def test_a_night_ends_with_one_summary(bench: Bench) -> None:
+    good = bench.hub.open(1, {"docs/a.md": "a\n"})
+    red = bench.hub.open(2, {"docs/b.md": "b\n"})
+    held = bench.hub.open(3, {"docs/c.md": "c\n"})
+    reserved = bench.hub.open(4, {"pytest.ini": "x\n"})
+    later = bench.hub.open(5, {"pytest.ini": "y\n"})
+    bench.finish_checks(2, ui="failure")
+    entries = (f"1 tete={good}", f"2 tete={red}", f"3 tete={held} apres=2", f"4 tete={reserved}", f"5 tete={later}")
+    assert bench.run(*entries) == ["merge 1", "update 4"]
+    assert "bilan" not in bench.journal
+    bench.finish_checks(4)
+    assert bench.run(*entries) == [] and bench.run(*entries) == []
+    assert bench.journal.count("bilan, plus rien n'avance sans vous") == 1
+    summary = (
+        "fusionnées : 1 ; suspendues : 2 ; en attente d'une autre : 3 ; "
+        "à fusionner par vous : 4 ; à fusionner par vous ensuite : 5"
+    )
+    assert summary in bench.journal and bench.hub.comments[-1].startswith("@proprietaire")
+
+
+# Brouillons ----------------------------------------------------------------------------------------------------------
+
+
+def test_an_allowed_draft_leaves_it_when_all_checks_are_green_then_merges(bench: Bench) -> None:
+    head = bench.hub.open(1, {"docs/a.md": "a\n"}, draft=True)
+    move_main(bench, {"docs/z.md": "z\n"})
+    entry = f"1 tete={head} brouillon=sortir"
+    assert bench.run(entry) == ["update 1"]
+    assert bench.run(entry) == [] and bench.hub.pulls[1].draft  # contrôles pas encore rendus
+    bench.finish_checks(1)
+    assert bench.run(entry) == ["ready 1", "merge 1"]
+    assert "PR 1 sortie du brouillon" in bench.journal
+
+
+def test_a_red_draft_stays_a_draft(bench: Bench) -> None:
+    head = bench.hub.open(1, {"docs/a.md": "a\n"}, draft=True)
+    bench.finish_checks(1, ui="failure")
+    assert bench.run(f"1 tete={head} brouillon=sortir") == [] and bench.hub.pulls[1].draft
+
+
+def test_a_chain_of_drafts_is_merged_one_after_the_other(bench: Bench) -> None:
+    first = bench.hub.open(1, {"docs/a.md": "a\n"}, draft=True)
+    second = bench.hub.open(2, {"docs/b.md": "b\n"}, parent=first, draft=True)
+    entries = (f"1 tete={first} brouillon=sortir", f"2 tete={second} apres=1 brouillon=sortir")
+    assert bench.run(*entries) == ["ready 1", "merge 1", "update 2"]
+    bench.finish_checks(2)
+    assert bench.run(*entries) == ["ready 2", "merge 2"]
+
+
+def test_a_pull_request_put_back_to_draft_is_not_taken_out_again(bench: Bench) -> None:
+    reserved = bench.hub.open(1, {"pytest.ini": "x\n"}, draft=True)
+    entry = f"1 tete={reserved} brouillon=sortir"
+    assert bench.run(entry) == ["ready 1"]
+    assert "à fusionner par vous : 1" in bench.journal
+    bench.hub.pulls[1] = replace(bench.hub.pulls[1], draft=True)
+    assert bench.run(entry) == [] and "remise en brouillon après sa sortie" in bench.journal
+
+
+def test_a_late_list_of_pull_requests_does_not_undo_the_exit(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> None:
+    head = bench.hub.open(1, {"docs/a.md": "a\n"}, draft=True)
+    late = bench.hub.open_pulls()
+    monkeypatch.setattr(bench.hub, "open_pulls", lambda: late)
+    assert bench.run(f"1 tete={head} brouillon=sortir") == ["ready 1", "merge 1"]
+
+
+def test_a_refused_exit_suspends_the_pull_request_only(bench: Bench) -> None:
+    draft = bench.hub.open(1, {"docs/a.md": "a\n"}, draft=True)
+    other = bench.hub.open(2, {"docs/b.md": "b\n"})
+    bench.hub.refuse = {1}
+    entries = (f"1 tete={draft} brouillon=sortir", f"2 tete={other}")
+    assert bench.run(*entries) == [] and bench.run(*entries) == ["merge 2"]
+    assert "GitHub refuse la sortie du brouillon deux fois (refus du banc)" in bench.journal
 
 
 # Ce que le propriétaire a approuvé -----------------------------------------------------------------------------------
@@ -242,8 +323,100 @@ def test_an_adr_a_contract_or_a_workflow_is_left_to_the_owner(bench: Bench, path
     assert bench.run(*entries) == ["merge 2", "update 1"]
     bench.finish_checks(1)
     assert bench.run(*entries) == [] and bench.run(*entries) == []
-    assert bench.journal.count("fusion par le propriétaire") == 1
+    assert bench.journal.count("à fusionner par vous : 1") == 1
     assert not bench.hub.pulls[1].merged
+
+
+def test_a_named_adoption_merges_an_adr_and_says_so(bench: Bench) -> None:
+    head = bench.hub.open(1, {"docs/adr/0061.md": "texte\n"})
+    assert bench.run(f"1 tete={head} adopte=adr") == ["merge 1"]
+    assert "PR 1 fusionnée, adoption par la liste : adr" in bench.journal
+
+
+def test_an_adoption_covers_only_what_it_names(bench: Bench) -> None:
+    head = bench.hub.open(1, {"docs/adr/0061.md": "texte\n", "schemas/A.schema.json": "{}\n"})
+    assert bench.run(f"1 tete={head} adopte=adr") == []
+    assert "à fusionner par vous : 1" in bench.journal and not bench.hub.pulls[1].merged
+
+
+# Pannes de préparation -----------------------------------------------------------------------------------------------
+
+
+def test_a_preparation_failure_is_rerun_and_must_still_turn_green(bench: Bench) -> None:
+    head = bench.hub.open(1, {"docs/a.md": "a\n"})
+    run = bench.hub.break_preparation(head)
+    assert bench.run(f"1 tete={head}") == [f"rerun {run}"]
+    assert bench.run(f"1 tete={head}") == []  # relance en cours
+    bench.finish_checks(1, integration_pg="failure")
+    assert bench.run(f"1 tete={head}") == [] and "contrôle rouge : integration-pg" in bench.journal
+
+
+@pytest.mark.parametrize(
+    ("steps", "attempt"),
+    [
+        (("uv run --locked pytest",), 1),
+        (("Initialize containers", "uv run --locked pytest"), 1),
+        (("Initialize containers",), 3),
+    ],
+)
+def test_a_real_or_repeated_failure_is_not_rerun(bench: Bench, steps: tuple[str, ...], attempt: int) -> None:
+    head = bench.hub.open(1, {"docs/a.md": "a\n"})
+    bench.hub.break_preparation(head, *steps, attempt=attempt)
+    assert bench.run(f"1 tete={head}") == [] and "contrôle rouge : integration-pg" in bench.journal
+
+
+def test_a_real_failure_beside_a_preparation_failure_is_not_rerun(bench: Bench) -> None:
+    head = bench.hub.open(1, {"docs/a.md": "a\n"})
+    bench.hub.break_preparation(head)
+    bench.hub.runs[head] = tuple(
+        replace(run, conclusion="failure") if run.name == "ui" else run for run in bench.hub.runs[head]
+    )
+    assert bench.run(f"1 tete={head}") == [] and "contrôle rouge" in bench.journal
+
+
+def test_a_preparation_failure_waits_for_the_end_of_the_run(bench: Bench) -> None:
+    head = bench.hub.open(1, {"docs/a.md": "a\n"})
+    bench.hub.break_preparation(head, finished=False)
+    assert bench.run(f"1 tete={head}") == [] and "bloquée" not in bench.journal
+    assert "PR 1 : contrôles en cours (panne de préparation : integration-pg)" in bench.said
+
+
+def test_a_late_branch_is_updated_rather_than_rerun(bench: Bench) -> None:
+    head = bench.hub.open(1, {"docs/a.md": "a\n"})
+    bench.hub.break_preparation(head)
+    move_main(bench, {"docs/z.md": "z\n"})
+    assert bench.run(f"1 tete={head}") == ["update 1"]
+
+
+def test_a_preparation_failure_on_main_is_rerun_and_the_queue_goes_on(bench: Bench) -> None:
+    bench.hub.set_main(bench.git.commit({"docs/z.md": "z\n"}, bench.hub.main))
+    run = bench.hub.break_preparation(bench.hub.main)
+    head = bench.hub.open(1, {"docs/a.md": "a\n"})
+    assert bench.run(f"1 tete={head}") == [f"rerun {run}", "merge 1"]
+
+
+def test_a_refused_rerun_of_main_stops_everything(bench: Bench) -> None:
+    head = bench.hub.open(1, {"docs/a.md": "a\n"})
+    bench.hub.refuse = {bench.hub.break_preparation(bench.hub.main)}
+    assert bench.run(f"1 tete={head}") == [] and "main est rouge" in bench.journal
+    assert "(integration-pg, relance refusée : refus du banc)" in bench.journal
+
+
+def test_a_refused_rerun_suspends_the_pull_request_only(bench: Bench) -> None:
+    first = bench.hub.open(1, {"docs/a.md": "a\n"})
+    second = bench.hub.open(2, {"docs/b.md": "b\n"})
+    bench.hub.refuse = {bench.hub.break_preparation(first)}
+    entries = (f"1 tete={first}", f"2 tete={second}")
+    assert bench.run(*entries) == [] and bench.run(*entries) == ["merge 2"]
+    assert "GitHub refuse la relance des contrôles deux fois (refus du banc)" in bench.journal
+
+
+def test_read_only_reruns_nothing(bench: Bench) -> None:
+    head = bench.hub.open(1, {"docs/a.md": "a\n"})
+    bench.hub.break_preparation(head)
+    bench.hub.set_main(bench.git.commit({"docs/z.md": "z\n"}, bench.hub.main))
+    bench.hub.break_preparation(bench.hub.main)
+    assert bench.run(f"1 tete={head}", execute=False) == [] and bench.hub.comments == []
 
 
 # Contrôles et protections --------------------------------------------------------------------------------------------
@@ -269,6 +442,21 @@ def test_checks_that_never_start_are_reported_after_an_hour(bench: Bench) -> Non
     assert bench.run(f"1 tete={head}") == [] and "jamais lancé" not in bench.journal
     bench.now = NOW + timedelta(minutes=61)
     assert bench.run(f"1 tete={head}") == [] and "contrôle jamais lancé" in bench.journal
+
+
+def test_a_check_that_never_ends_lets_the_others_pass(bench: Bench) -> None:
+    stuck = bench.hub.open(1, {"docs/a.md": "a\n"})
+    other = bench.hub.open(2, {"docs/b.md": "b\n"})
+    bench.finish_checks(1, ui=None)
+    entries = (f"1 tete={stuck}", f"2 tete={other}")
+    bench.now = NOW + timedelta(hours=3)
+    assert bench.run(*entries) == []
+    bench.now += timedelta(minutes=1)
+    assert bench.run(*entries) == ["merge 2"]
+    assert "contrôle sans résultat après 3 heures : ui" in bench.journal
+    bench.hub.report(bench.hub.main)
+    bench.finish_checks(1)
+    assert bench.run(*entries) == ["update 1"]
 
 
 def test_a_red_main_stops_everything(bench: Bench) -> None:
@@ -334,7 +522,7 @@ def test_a_freeze_that_starts_during_the_pass_stops_the_next_action(
     second = bench.hub.open(2, {"docs/b.md": "b\n"})
     merge = bench.hub.merge
 
-    def merge_then_freeze(number: int, expected_head: str) -> bool:
+    def merge_then_freeze(number: int, expected_head: str) -> Reply:
         done = merge(number, expected_head)
         bench.now = NOW + timedelta(minutes=30)
         return done
@@ -372,7 +560,7 @@ def test_a_merge_missing_from_the_journal_is_written_by_a_later_pass(
     with monkeypatch.context() as patch:
         merge = bench.hub.merge
 
-        def merge_then_fail(number: int, expected_head: str) -> bool:
+        def merge_then_fail(number: int, expected_head: str) -> Reply:
             patch.setattr(bench.hub, "write_journal", lambda _text: pytest.fail("journal injoignable"))
             return merge(number, expected_head)
 
@@ -394,13 +582,12 @@ def test_a_merge_whose_answer_is_lost_is_neither_repeated_nor_forgotten(
     with monkeypatch.context() as patch:
         merge = bench.hub.merge
 
-        def merge_without_answer(number: int, expected_head: str) -> bool:
+        def merge_without_answer(number: int, expected_head: str) -> Reply:
             merge(number, expected_head)
             raise GitHubError("délai dépassé")
 
         patch.setattr(bench.hub, "merge", merge_without_answer)
-        with pytest.raises(GitHubError):
-            bench.run(*entries)
+        assert bench.run(*entries) == ["merge 1"]
     assert bench.run(*entries) == ["update 2"]
     assert bench.hub.actions == ["merge 1", "update 2"] and bench.journal.count("PR 1 fusionnée") == 1
 
@@ -424,7 +611,7 @@ def test_a_main_that_moves_before_the_merge_leads_to_a_new_judgement(
     head = bench.hub.open(1, {"docs/a.md": "a\n"})
     merge = bench.hub.merge
 
-    def main_moves_first(number: int, expected_head: str) -> bool:
+    def main_moves_first(number: int, expected_head: str) -> Reply:
         monkeypatch.setattr(bench.hub, "merge", merge)
         move_main(bench, {"docs/z.md": "z\n"})
         return merge(number, expected_head)
@@ -451,7 +638,7 @@ def test_a_lasting_refusal_is_not_retried_and_the_next_one_goes(bench: Bench) ->
     assert bench.run(*entries) == ["merge 2"]
     bench.hub.refuse = set()
     assert bench.run(*entries) == []
-    assert bench.journal.count("GitHub refuse la fusion deux fois") == 1
+    assert bench.journal.count("GitHub refuse la fusion deux fois (refus du banc)") == 1
 
 
 def test_a_branch_that_moves_before_the_merge_is_judged_again(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -487,6 +674,6 @@ def test_the_same_fact_is_written_once_and_again_for_a_new_list(bench: Bench) ->
     head = bench.hub.open(1, {"docs/a.md": "a\n"}, draft=True)
     bench.run(f"1 tete={head}")
     bench.run(f"1 tete={head}")
-    assert bench.journal.count("PR 1 : bloquée (brouillon)") == 1
+    assert bench.journal.count("PR 1 : bloquée (brouillon") == 1
     bench.run(f"1 tete={head} sensible=mt5")
-    assert bench.journal.count("PR 1 : bloquée (brouillon)") == 2
+    assert bench.journal.count("PR 1 : bloquée (brouillon") == 2

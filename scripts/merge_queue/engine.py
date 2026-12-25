@@ -9,15 +9,18 @@ from enum import StrEnum
 from typing import Final
 
 from scripts.merge_queue.approval import Approval, Entry
-from scripts.merge_queue.github_api import Hub, Pull
+from scripts.merge_queue.github_api import GitHubError, Hub, Pull, Reply
 from scripts.merge_queue.journal import Journal, Notice
 from scripts.merge_queue.policy import (
+    CheckRun,
     Checks,
     RequiredCheck,
     Rule,
+    broken_preparation,
     evaluate_checks,
     owner_only_areas,
     protection_gaps,
+    red_runs,
     required_checks,
     required_labels,
 )
@@ -25,6 +28,8 @@ from scripts.merge_queue.repository import MAIN_REF, Repository
 
 MAIN: Final = "main"
 CHECKS_START_DELAY: Final = timedelta(minutes=60)
+# Trois fois la plus longue CI observée : au-delà, la file n'attend plus et passe à la suite.
+CHECKS_RUN_LIMIT: Final = timedelta(hours=3)
 MAIN_HISTORY: Final = 10
 # Aucune action dans les minutes qui précèdent un gel : un envoi commencé a le temps de finir avant.
 FREEZE_LEAD: Final = timedelta(minutes=5)
@@ -35,12 +40,16 @@ class Verdict(StrEnum):
     BLOCKED = "bloquée"
     HELD = "attend une autre PR"
     UPDATE = "à mettre à jour"
+    RERUN = "contrôles à relancer"
     WAITING = "contrôles en cours"
+    DRAFT = "à sortir du brouillon"
     READY = "prête à fusionner"
     OWNER = "prête, fusion par le propriétaire"
 
 
-ACTIONABLE: Final = frozenset({Verdict.UPDATE, Verdict.WAITING, Verdict.READY, Verdict.OWNER})
+ACTIONABLE: Final = frozenset(Verdict) - {Verdict.MERGED, Verdict.BLOCKED, Verdict.HELD}
+# Étapes possibles pour une PR dans une même passe : sortie du brouillon, puis fusion.
+STEPS_BY_PULL: Final = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +59,7 @@ class Assessment:
     reason: str = ""
     owner_only: bool = False
     contained: tuple[Pull, ...] = ()
+    runs: frozenset[int] = frozenset()
 
     def line(self) -> str:
         return f"PR {self.pull.number} : {self.verdict}" + (f" ({self.reason})" if self.reason else "")
@@ -66,6 +76,10 @@ class View:
 
 def _numbers(numbers: Sequence[int] | set[int] | frozenset[int]) -> str:
     return ", ".join(str(number) for number in sorted(numbers))
+
+
+def _adoption(entry: Entry) -> str:
+    return f", adoption par la liste : {', '.join(sorted(entry.adopts))}" if entry.adopts else ""
 
 
 class Queue:
@@ -103,12 +117,12 @@ class Queue:
         listed = _numbers([entry.number for entry in self._approval.entries])
         self._say(f"Liste {self._approval.digest[:12]}, PR {listed}")
         self._journal.announce([Notice(f"liste reçue, PR {listed}", "received")], mention=False)
-        for _ in range(len(self._approval.entries) + 1):
+        for _ in range(STEPS_BY_PULL * len(self._approval.entries) + 1):
             if not self._step():
                 return
 
     def _step(self) -> bool:
-        """Vrai si une PR vient d'être fusionnée : la suivante est traitée tout de suite."""
+        """Vrai si l'état vient de changer et que la suite peut être traitée tout de suite."""
         view = self._look()
         if view is None:
             return False
@@ -118,8 +132,8 @@ class Queue:
         # Lu sur GitHub, et non noté après l'envoi : une fusion que le journal a manquée y paraîtra plus tard.
         self._journal.announce(
             [
-                Notice(f"PR {assessment.pull.number} fusionnée", f"merged|{assessment.pull.number}")
-                for assessment in assessments
+                Notice(f"PR {entry.number} fusionnée{_adoption(entry)}", f"merged|{entry.number}")
+                for entry, assessment in zip(self._approval.entries, assessments, strict=True)
                 if assessment.verdict is Verdict.MERGED
             ],
             mention=False,
@@ -136,9 +150,12 @@ class Queue:
             return False
         # Les PR réservées au propriétaire passent en dernier : elles n'arrêtent pas les autres en attendant son geste.
         targets = [assessment for assessment in assessments if assessment.verdict in ACTIONABLE]
-        for target in sorted(targets, key=lambda assessment: assessment.owner_only):
+        targets.sort(key=lambda assessment: assessment.owner_only)
+        if not targets or targets[0].verdict is Verdict.OWNER:
+            self._announce_summary(assessments)
+            return False
+        for target in targets:
             if target.verdict in {Verdict.WAITING, Verdict.OWNER}:
-                self._announce_owner_turn(target)
                 return False
             done = self._act(target)
             if done is not None:
@@ -167,14 +184,33 @@ class Queue:
     def _doubt_on_main(self, required: frozenset[RequiredCheck]) -> str:
         """Vide si le dernier résultat connu de main est vert. Un contrôle en cours renvoie au commit précédent."""
         for commit in self._repository.recent_main(MAIN_HISTORY):
-            state, names = evaluate_checks(required, self._hub.check_runs(commit))
+            runs = self._hub.check_runs(commit)
+            state, names = evaluate_checks(required, runs)
             if state is Checks.RED:
-                return f"main est rouge au commit {commit[:12]} ({', '.join(names)})"
+                broken = broken_preparation(red_runs(required, runs), self._hub.failure)
+                reply = Reply(False) if broken is None else self._relaunch("main", broken)
+                if reply.done:
+                    continue
+                refusal = f", relance refusée : {reply.reason}" if reply.reason else ""
+                return f"main est rouge au commit {commit[:12]} ({', '.join(names)}{refusal})"
             if state is Checks.GREEN:
                 return ""
             if state is Checks.MISSING and self._is_late(commit):
                 return f"contrôles jamais lancés sur main au commit {commit[:12]} ({', '.join(names)})"
         return f"aucun résultat complet sur les {MAIN_HISTORY} derniers commits de main"
+
+    def _relaunch(self, what: str, runs: frozenset[int]) -> Reply:
+        """Relance les tâches en échec. Le résultat devra être vert, comme tout autre."""
+        for run in sorted(runs):
+            if not self._may_act():
+                self._say(f"Rien n'est fait : les contrôles de {what} seraient relancés (panne de préparation).")
+                return Reply(True)
+            reply = self._hub.rerun_failed_jobs(run)
+            if not reply.done:
+                return reply
+            line = f"contrôles de {what} relancés : panne de GitHub Actions avant le code du projet"
+            self._journal.announce([Notice(line, f"rerun|{run}|{self._clock():%Y-%m-%dT%H:%M}")], mention=False)
+        return Reply(True)
 
     def _is_late(self, commit: str) -> bool:
         return self._clock() - self._repository.committed_at(commit) > CHECKS_START_DELAY
@@ -182,7 +218,10 @@ class Queue:
     # Jugement ----------------------------------------------------------------------------------------------------
 
     def _assess(self, entry: Entry, view: View) -> Assessment:
-        pull = view.pulls.get(entry.number) or self._hub.pull(entry.number)
+        pull = view.pulls.get(entry.number)
+        if pull is None or pull.draft:
+            # La liste des PR ouvertes de GitHub peut être en retard sur une sortie du brouillon ou une fusion.
+            pull = self._hub.pull(entry.number)
         if pull.merged:
             return Assessment(pull, Verdict.MERGED)
         reason = self._not_mergeable_as_is(pull, entry)
@@ -196,11 +235,13 @@ class Queue:
 
     def _not_mergeable_as_is(self, pull: Pull, entry: Entry) -> str:
         if not pull.is_open:
-            return "fermée sans fusion"
+            return "fermée sans fusion, ou introuvable"
         if not pull.same_repository or pull.base != MAIN:
             return "ne vise pas main depuis ce dépôt"
-        if pull.draft:
-            return "brouillon"
+        if pull.draft and not entry.leave_draft:
+            return "brouillon, sortie non autorisée par la liste"
+        if pull.draft and self._journal.remembers(f"ready|{entry.number}"):
+            return "remise en brouillon après sa sortie, une nouvelle liste est nécessaire"
         if self._journal.remembers(f"refused|{entry.number}"):
             return "refusée par GitHub, une nouvelle liste est nécessaire"
         return ""
@@ -220,7 +261,8 @@ class Queue:
         waiting_for = {number for number in entry.after if not self._is_merged(number, view)}
         if waiting_for:
             return Assessment(pull, Verdict.HELD, f"PR {_numbers(waiting_for)}")
-        assessment = self._assess_checks(pull, view, ", ".join(sorted(owner_only_areas(changes))))
+        reserved = owner_only_areas(changes) - entry.adopts
+        assessment = self._assess_checks(pull, view, ", ".join(sorted(reserved)))
         inside = tuple(view.pulls[number] for number in sorted(entry.includes) if number in view.pulls)
         return replace(assessment, contained=inside)
 
@@ -260,57 +302,106 @@ class Queue:
         return number not in view.pulls and self._hub.pull(number).merged
 
     def _assess_checks(self, pull: Pull, view: View, owner_areas: str) -> Assessment:
-        reserved = bool(owner_areas)
-        state, names = evaluate_checks(view.required, self._hub.check_runs(pull.head))
+        runs = self._hub.check_runs(pull.head)
+        state, names = evaluate_checks(view.required, runs)
         listed = ", ".join(names)
-        if state is Checks.RED:
-            return Assessment(pull, Verdict.BLOCKED, f"contrôle rouge : {listed}", reserved)
-        if not self._repository.is_ancestor(view.main, pull.head):
-            return Assessment(pull, Verdict.UPDATE, "", reserved)
-        if state is Checks.MISSING:
+        broken = broken_preparation(red_runs(view.required, runs), self._hub.failure)
+        if broken is None:
+            verdict, reason = Verdict.BLOCKED, f"contrôle rouge : {listed}"
+        elif not self._repository.is_ancestor(view.main, pull.head):
+            verdict, reason = Verdict.UPDATE, ""
+        elif state is Checks.RED:
+            verdict, reason = Verdict.RERUN if broken else Verdict.WAITING, f"panne de préparation : {listed}"
+        elif state is Checks.MISSING:
             verdict = Verdict.BLOCKED if self._is_late(pull.head) else Verdict.WAITING
-            return Assessment(pull, verdict, f"contrôle jamais lancé : {listed}", reserved)
-        if state is Checks.PENDING:
-            return Assessment(pull, Verdict.WAITING, listed, reserved)
-        return Assessment(pull, Verdict.OWNER if reserved else Verdict.READY, owner_areas, reserved)
+            reason = f"contrôle jamais lancé : {listed}"
+        elif state is Checks.PENDING:
+            verdict, reason = self._judge_running(runs, listed)
+        elif pull.draft:
+            verdict, reason = Verdict.DRAFT, owner_areas
+        else:
+            verdict, reason = Verdict.OWNER if owner_areas else Verdict.READY, owner_areas
+        return Assessment(pull, verdict, reason, bool(owner_areas), runs=broken or frozenset())
+
+    def _judge_running(self, runs: Sequence[CheckRun], listed: str) -> tuple[Verdict, str]:
+        """Un contrôle qui ne finit pas suspend la PR, sans retenir les suivantes. S'il finit, elle est rejugée."""
+        now = self._clock()
+        started = max((run.started_at for run in runs if run.started_at), default=now)
+        if now - started > CHECKS_RUN_LIMIT:
+            hours = CHECKS_RUN_LIMIT // timedelta(hours=1)
+            return Verdict.BLOCKED, f"contrôle sans résultat après {hours} heures : {listed}"
+        return Verdict.WAITING, listed
 
     # Actions -----------------------------------------------------------------------------------------------------
 
-    def _announce_owner_turn(self, target: Assessment) -> None:
-        if target.verdict is Verdict.OWNER:
-            self._journal.announce([Notice(target.line(), f"owner|{target.pull.number}|{target.pull.head}")])
+    def _announce_summary(self, assessments: Sequence[Assessment]) -> None:
+        """Plus rien ne peut avancer sans une personne : dit où en est chaque PR, une fois par situation."""
+        groups = {
+            "fusionnées": {Verdict.MERGED},
+            "suspendues": {Verdict.BLOCKED},
+            "en attente d'une autre": {Verdict.HELD},
+            "à fusionner par vous": {Verdict.OWNER},
+            "à fusionner par vous ensuite": ACTIONABLE - {Verdict.OWNER},
+        }
+        parts = []
+        for name, verdicts in groups.items():
+            numbers = [str(assessment.pull.number) for assessment in assessments if assessment.verdict in verdicts]
+            parts += [f"{name} : {', '.join(numbers)}"] if numbers else []
+        text = f"bilan, plus rien n'avance sans vous. {' ; '.join(parts)}"
+        self._journal.announce([Notice(text, f"summary|{text}")])
 
     def _act(self, target: Assessment) -> bool | None:
-        """``True`` : fusionnée. ``False`` : la passe s'arrête là. ``None`` : refus durable, à la suivante."""
-        number, head = target.pull.number, target.pull.head
+        """``True`` : l'état a changé, relire tout. ``False`` : la passe s'arrête là. ``None`` : à la suivante."""
         if any(self._hub.pull(pull.number) != pull for pull in (target.pull, *target.contained)):
             return False
         # Dernière lecture avant l'envoi : l'heure.
         if not self._may_act():
-            self._say(f"Rien n'est fait : la prochaine action serait la PR {number}, {target.verdict}.")
+            self._say(f"Rien n'est fait : la prochaine action serait la PR {target.pull.number}, {target.verdict}.")
             return False
-        if target.verdict is Verdict.UPDATE:
-            accepted = self._hub.update_branch(number, head)
-        else:
-            accepted = self._hub.merge(number, head)
-        return target.verdict is Verdict.READY if accepted else self._refused(target)
+        if target.verdict is Verdict.RERUN:
+            reply = self._relaunch(f"la PR {target.pull.number}", target.runs)
+            return False if reply.done else self._refused(target, reply.reason)
+        try:
+            reply = self._send(target)
+        except GitHubError as error:
+            # Issue inconnue : ``_refused`` relit l'état réel avant toute autre décision.
+            reply = Reply(False, str(error))
+        if not reply.done:
+            return self._refused(target, reply.reason)
+        if target.verdict is Verdict.DRAFT:
+            number = target.pull.number
+            self._journal.announce([Notice(f"PR {number} sortie du brouillon", f"ready|{number}")], mention=False)
+        return target.verdict is not Verdict.UPDATE
 
-    def _refused(self, target: Assessment) -> bool | None:
+    def _send(self, target: Assessment) -> Reply:
+        number, head = target.pull.number, target.pull.head
+        if target.verdict is Verdict.UPDATE:
+            return self._hub.update_branch(number, head)
+        if target.verdict is Verdict.DRAFT:
+            return self._hub.mark_ready(target.pull)
+        return self._hub.merge(number, head)
+
+    def _refused(self, target: Assessment, reason: str) -> bool | None:
         """Un mouvement de main ou de la branche se rejoue. Tout autre refus n'est retenu qu'à la deuxième passe."""
         number = target.pull.number
         before = self._repository.commit(MAIN_REF)
         self._repository.fetch([number])
         if self._repository.commit(MAIN_REF) != before or self._hub.pull(number) != target.pull:
             return False
-        what = "la mise à jour" if target.verdict is Verdict.UPDATE else "la fusion"
+        what = {
+            Verdict.UPDATE: "la mise à jour",
+            Verdict.RERUN: "la relance des contrôles",
+            Verdict.DRAFT: "la sortie du brouillon",
+        }.get(target.verdict, "la fusion")
+        detail = f" ({reason})" if reason else ""
         first = Notice(
-            f"PR {number} : GitHub refuse {what}, nouvel essai à la prochaine passe",
+            f"PR {number} : GitHub refuse {what}{detail}, nouvel essai à la prochaine passe",
             f"refused once|{number}|{target.pull.head}|{what}",
         )
         if not self._journal.remembers(first.memory):
             self._journal.announce([first], mention=False)
             return False
         self._journal.announce(
-            [Notice(f"PR {number} : GitHub refuse {what} deux fois. À vérifier sur la PR.", f"refused|{number}")]
+            [Notice(f"PR {number} suspendue : GitHub refuse {what} deux fois{detail}", f"refused|{number}")]
         )
         return None
