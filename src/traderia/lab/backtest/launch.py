@@ -10,6 +10,7 @@
   sans passer par Python n'est pas retenue ici, ni un journal structuré configuré avant l'appel : il garde son flux.
 - **Refus** avant tout enregistrement et toute lecture de barre. Les données de marché en font partie, sans option pour
   passer outre : la décision sur les coûts et sur la base qui garde la trace n'est pas prise.
+  Une période qui touche les jours scellés a son propre refus, avant celui-là (``lab.research_period``).
 
 Ce module ne choisit ni la base ni les fichiers : l'appelant donne le registre, le catalogue et le dossier.
 """
@@ -23,7 +24,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime
 from itertools import pairwise
 from pathlib import Path
-from typing import Final
+from typing import Final, Literal
 
 from pydantic import JsonValue
 
@@ -31,6 +32,8 @@ from traderia.core.contracts import DataOrigin
 from traderia.core.ports import Clock
 from traderia.lab.data import DatasetCatalog
 from traderia.lab.data.catalog import file_sha256
+from traderia.lab.research_period import PERIOD_REFUSALS, PeriodRefusal, on_market_data, period_refusal
+from traderia.lab.validation.config import WalkForwardDefaults
 
 from .costs import RunScenario
 from .instruments import is_xm_history
@@ -43,6 +46,7 @@ from .runner import (
     read_window,
     run_backtest_experiment,
 )
+from .walkforward import WalkForwardRequest
 
 DONE: Final = 0
 STOPPED: Final = 1
@@ -55,6 +59,8 @@ REFUSALS: Final[Mapping[str, str]] = {
     "OUTPUT_IN_REPOSITORY": "dossier de sortie dans un dépôt",
     "OUTPUT_NOT_EMPTY": "dossier de sortie déjà rempli, ou qui n'est pas un dossier",
     "DATASET": "jeu altéré, différent de celui que cite l'expérience, d'une autre unité, ou plus court que la fenêtre",
+    "WALK_FORWARD_SHORT": "découpage plus court que celui du protocole de validation",
+    **PERIOD_REFUSALS,
 }
 COST_NAMES: Final[Mapping[str, str]] = {
     "margin_rate": "marge",
@@ -111,12 +117,43 @@ def launch_backtest(
     return code
 
 
+def _origins(request: BacktestRequest) -> set[DataOrigin]:
+    return {*request.spec.data_origins, *(ref.data_origin for ref in request.spec.datasets)}
+
+
+def _period_refusal(request: BacktestRequest) -> PeriodRefusal | None:
+    origins = _origins(request)
+    if not on_market_data(origins):
+        return None
+    return period_refusal(origins, *read_window(request.spec, request.phase))
+
+
+def walk_forward_refusal(
+    request: WalkForwardRequest, protocol: WalkForwardDefaults
+) -> PeriodRefusal | Literal["WALK_FORWARD_SHORT"] | None:
+    """Motif qui interdit un walk-forward sur des données de marché : la période, puis un découpage plus court que le
+    protocole. Aucun programme ne lance encore de walk-forward ; celui qui viendra appelle cette fonction d'abord."""
+    if not on_market_data(_origins(request.backtest)):
+        return None
+    if refusal := _period_refusal(request.backtest):
+        return refusal
+    scheme = request.scheme
+    asked = (scheme.train_trading_days, scheme.test_trading_days, scheme.embargo_trading_days)
+    required = (protocol.train_trading_days, protocol.test_trading_days, protocol.embargo_trading_days)
+    short = any(days < least for days, least in zip(asked, required, strict=True))
+    return "WALK_FORWARD_SHORT" if short else None
+
+
 def _check_request(request: BacktestRequest, output: Path) -> None:
-    origins = {*request.spec.data_origins, *(ref.data_origin for ref in request.spec.datasets)}
-    if origins != {DataOrigin.SIMULATED} or any(
+    period = _period_refusal(request)
+    if period == "SEALED_DAYS":
+        raise _RefusedError(period)
+    if _origins(request) != {DataOrigin.SIMULATED} or any(
         is_xm_history(parameters, DataOrigin.SIMULATED) for parameters in request.instruments.values()
     ):
         raise _RefusedError("MARKET_DATA")
+    if period is not None:  # sans effet tant que ``MARKET_DATA`` refuse tout ; tient le jour où il est levé
+        raise _RefusedError(period)
     if request.phase != "EXPLORATION":
         raise _RefusedError("CONFIRMATION")
     target = output.resolve()
