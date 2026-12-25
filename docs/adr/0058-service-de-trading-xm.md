@@ -6,9 +6,10 @@ refuse de démarrer avec autre chose. Le brancher sur XM, même pour lire, deman
 
 Statut : **Acceptée** par le propriétaire le 2026-12-24. Question 1 : oui, en démo seulement. Questions 2 à 8 : oui aux
 réponses recommandées. **La clé de démo ne sert jamais à un compte réel. Le retour à deux services est obligatoire avant
-tout compte réel.** Cinq précisions, acceptées le même jour, sont inscrites aux § 7, 8 et 10 : remise à zéro de la durée
-d'une coupure, coupure juste après le lancement, sortie bloquée par une panne du programme, position sans stop dont
-l'entrée reste sans réponse, sortie sans prix du symbole.
+tout compte réel.** Sept précisions, acceptées le même jour, sont inscrites aux § 7, 8 et 10 et à la question 7 : remise
+à zéro de la durée d'une coupure, coupure juste après le lancement, sortie bloquée par une panne du programme,
+position sans stop dont l'entrée reste sans réponse, sortie sans prix du symbole, délai après une fermeture en échec
+certain, entrées fermées après 10 minutes sans aucun canal d'alerte.
 
 - **Met en œuvre** pour un compte XM les ADR 0005 (chaîne d'ordre), 0044 (racine de composition), 0046 avec son
   amendement 2 (délais quand l'heure est en doute), 0048 (issues inconnues), 0055 (mémoire de l'heure, comptes
@@ -147,6 +148,23 @@ propre accord.
    continuent.
 8. **Une position que le programme n'a pas ouverte** n'est pas fermée par lui. Il alerte et retient les entrées. Une
    seule exception est proposée, sous l'arrêt d'urgence : question 8.
+9. **La liste des ordres en attente ne retient aucune fermeture.** Ce point a été ajouté après l'acceptation de ce
+   texte, avec l'accord du propriétaire. Une fermeture ne tire rien de cette liste : sa cible, son volume et la
+   protection contre un doublon viennent de la base et des positions.
+   - Les sorties se décident sur les positions attestées. Une fermeture part après une nouvelle lecture des positions,
+     jamais sur la liste des ordres. Une panne du terminal, de la session, du bail ou de la base interrompt toujours
+     le passage.
+   - Liste absente, ou incomplète parce qu'elle montre un ordre que le programme ne connaît pas : les entrées sont
+     fermées, un arrêt demandé ne finit pas, et une alerte critique le dit. Les sorties restent examinées, même si une
+     annulation ne peut pas se décider faute de liste : l'état écrit est « dégradé », jamais « en pause » pour cette
+     seule cause (§ 10).
+   - Le compte ne se prouve vide que sur une liste complète. Un ordre vu, même inconnu, efface une preuve d'avant ;
+     une liste absente ne l'efface pas (§ 8, coupure longue).
+   - Un ordre ne passe pour parti que sur une liste complète.
+   - **Le programme n'annule pas un ordre qu'il ne connaît pas, même sous l'arrêt d'urgence** (§ 8). Un ordre d'un type
+     inconnu se retire à la main. Un ordre en cours d'ajout, de modification ou de retrait attend de redevenir lisible.
+     Le gardien, quand il est qualifié, demande sous cet arrêt le retrait de tous les ordres.
+   - Une fermeture dont la précédente a une issue inconnue attend toujours sa preuve.
 
 **Les transactions**
 - La première lecture prend tout l'historique du compte. Les suivantes partent de la dernière transaction écrite, avec
@@ -186,15 +204,21 @@ jugée.
 | 2 | Verrou des lectures MT5 du poste, sans attendre | refus : une autre lecture est en cours |
 | 3 | Configuration : compte attendu, heure du serveur déclarée | refus, avec la vraie raison. Un compte XM déclaré en UTC, ou non déclaré, est refusé |
 | 4 | Base : type, version, deux rôles ; limites de durée relues sur les connexions du service | refus |
-| 5 | Compte reconnu par la base, puis bail du compte | refus : mauvais compte, ou un autre programme le sert |
-| 6 | Terminal désigné : ouvert, seul, et réservé par son dossier pour toute la vie du service | refus, avant tout appel au terminal ; le bail est rendu |
-| 7 | Connexion, compte relu. Le signe de vie commence, à l'état « démarrage » | refus ; le bail est rendu |
+| 5 | Terminal désigné : réservé par son dossier pour toute la vie du service, puis ouvert et seul | refus, avant tout appel au terminal ; ni bail pris, ni base changée |
+| 6 | Compte reconnu par la base, puis bail du compte | refus : mauvais compte, ou un autre programme le sert ; le terminal est rendu |
+| 7 | Connexion, compte relu. Le signe de vie commence, à l'état « démarrage » | refus ; le bail et le terminal sont rendus |
 | 8 | Début du doute sur l'heure écrit en base | entrées fermées |
 | 9 | **Reprise**, ci-dessous | entrées fermées, sorties libres |
 | 10 | Sonde de l'heure ; arrêt d'urgence, mandat et plan de phase en vigueur ; points de contrôle signés ; gardien | entrées fermées |
 | 11 | Droit d'ouvrir du compte (ADR 0056) ; intentions d'avant le démarrage inscrites « perdues » | entrées fermées |
 
-- Dans les essais, les étapes 2, 6 et 11 emploient de faux verrous : aucun terminal n'est cherché sur le poste.
+- Les étapes 5 et 6 ont été échangées après l'acceptation de ce texte, avec l'accord du propriétaire : un programme
+  refusé à l'étape 5 n'a encore rien changé en base.
+- **Un programme figé garde son terminal.** Aucun autre ne démarre à sa place sur ce poste : le propriétaire le ferme
+  d'abord à la main, attend 30 secondes, puis relance. D'ici là, aucune sortie ne part ; le stop protège, puis le
+  gardien quand il est qualifié et si le mandat le demande. Le remplacement décrit plus bas commence donc après cette
+  fermeture.
+- Dans les essais, les étapes 2, 5 et 11 emploient de faux verrous : aucun terminal n'est cherché sur le poste.
   L'essai écrit lui-même l'état du gardien.
 - Aucune sortie n'attend les étapes 10 et 11.
 - Un refus alors que la base connaît une position ouverte le dit à l'écran, avec le geste à faire dans le terminal.
@@ -260,12 +284,16 @@ reste telle quelle.**
 | Une fermeture de cette position est peut-être déjà partie, ou cette position, inconnue du carnet, est peut-être celle, renumérotée, d'une fermeture en route | le stop ; alerte à 60 secondes |
 | Terminal ou liaison perdus, marché fermé | le stop, sauf marché fermé |
 | Quota du courtier | une réserve gardée pour les sorties |
+| Fermeture d'avant en échec certain : refusée, échue, annulée ou en échec. L'essai suivant attend 1 seconde, puis 2, 4, 8, 16, 32, et 60 au plus, sans abandon | le stop ; alerte à 60 secondes |
 
 - Un prix du symbole absent, non lu, ancien ou sans heure sûre, un arrêt d'urgence, un registre bloqué ou un gardien
   absent ne retiennent jamais une sortie. Sans prix du symbole, elle part au dernier prix de la position, lu avec elle
   à ce passage. Si ce prix manque ou n'est pas supérieur à zéro, ou si les caractéristiques du symbole manquent ou sont
   périmées, rien ne part : la sortie reste due, le programme réessaie, l'alerte part à 60 secondes et le stop protège.
 - Un mandat illisible empêche seulement de décider les sorties qui en dépendent. Celles déjà dues partent.
+- **Le délai après un échec certain ne vaut jamais pour une issue inconnue** : elle est réconciliée, sans renvoi. Le
+  stop serveur reste sur chaque position. Avant le premier ordre XM, l'alerte de ces échecs doit atteindre le
+  propriétaire par un canal qui marche, et le marché fermé doit être traité.
 - **Coupure longue de la base : c'est le service qui pose l'arrêt d'urgence « tout fermer », après 15 minutes, et le
   gardien ferme.** Le gardien ne ferait rien de lui-même, car le signe de vie continue.
   - La durée se compte sur des échecs répétés. Marché fermé, elle s'arrête et garde sa valeur.
@@ -458,6 +486,16 @@ recommandations.
    **et** un canal à distance a accepté un message depuis moins de 13 heures. La seconde est nécessaire : une
    surveillance en marche ne prouve pas qu'un message peut partir. Le délai de 13 heures est une valeur proposée, pour
    deux messages « tout va bien » par jour. Aucune sortie n'est retenue.
+
+   **Alertes à distance en panne.** Le service XM n'ouvre plus de position dès qu'aucun canal d'alerte à distance ne
+   marche depuis 10 minutes. La limite est atteinte à 10 minutes justes.
+   - Un seul canal qui marche suffit : si le courriel de secours fonctionne, une panne de Telegram seul n'arrête rien.
+   - Les entrées reprennent d'elles-mêmes dès qu'un message est accepté.
+   - Les fermetures et les stops n'attendent jamais ce contrôle.
+   - La durée se compte aussi sur une horloge qui ne recule pas. La surveillance garde l'heure du début de panne à
+     travers ses redémarrages.
+   - Cette limite s'ajoute aux deux autres : une surveillance de moins de deux minutes, un message accepté depuis moins
+     de treize heures. Sans preuve lisible, les entrées restent fermées.
 8. **Sous l'arrêt d'urgence, le programme ferme-t-il aussi une position qu'il n'a pas ouverte ?** Recommandé : oui,
    sous cet arrêt seulement. La référence le définit par « tout fermer, tout bloquer ». Partout ailleurs, il n'y
    touche pas, **même si elle n'a pas de stop** : il alerte. Le gardien fait déjà ainsi sous cet arrêt : le oui aligne
