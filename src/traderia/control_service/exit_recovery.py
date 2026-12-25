@@ -134,6 +134,15 @@ class ExitRecovery:
                 self._put_off = {key: at for key, at in self._put_off.items() if book.due_since(*key) is None}
             return tuple((ticket, since) for (ref, ticket), since in self._put_off.items() if ref == account_ref)
 
+    def decided_unread(self, account_ref: str) -> frozenset[int]:
+        """Pour l'alerte seulement, tant que le journal n'est pas relu : tickets des sorties décidées depuis le
+        démarrage, écrites ou non. Celles d'avant sont dans ce journal, et personne ne les connaît."""
+        with self._lock:
+            early = [event for _, event in self._early] + self._early_unconfirmed
+            opened = {e.position_ticket for e in early if isinstance(e, ExitOpened) and e.account_ref == account_ref}
+            aside = {ticket for ref, ticket in self._put_off if ref == account_ref}
+            return frozenset(opened | aside)
+
     def all_decided(self, account_ref: str) -> None:
         """Toutes les règles sont allées au bout, et rien ne manque au carnet : une décision encore de côté n'a plus de
         motif."""
