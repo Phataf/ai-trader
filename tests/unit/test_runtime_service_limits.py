@@ -83,7 +83,7 @@ def test_only_the_entry_point_of_the_service_asks_for_them() -> None:
         or (isinstance(node, ast.alias) and node.name in names)
         or (isinstance(node, ast.Attribute) and node.attr in names)
     }
-    assert users == {"runtime/entry_point.py", "storage/db/simulation.py"}
+    assert users == {"runtime/entry_point.py", "runtime/xm_stores.py", "storage/db/simulation.py"}
 
 
 @pytest.mark.parametrize("store", [command_journal, exit_store_pg])

@@ -47,8 +47,9 @@ def test_the_connection_that_writes_the_book_carries_the_ten_second_limit(monkey
     assert LIMITS["statement_timeout"] == "10s"
 
 
-def test_only_one_place_names_the_book() -> None:
-    """Toute mention compte : un import renommé, ou ``partial(PgExitDutyStore, ...)``, construirait aussi un carnet."""
+def test_only_two_places_name_the_book() -> None:
+    """Toute mention compte : un import renommé, ou ``partial(PgExitDutyStore, ...)``, construirait aussi un carnet.
+    La limite de la connexion du service XM se prouve dans ``tests/unit/test_xm_stores.py``."""
     source, name = ROOT / "src/traderia", PgExitDutyStore.__name__
     users = {
         path.relative_to(source).as_posix()
@@ -58,7 +59,7 @@ def test_only_one_place_names_the_book() -> None:
         or (isinstance(node, ast.alias) and node.name == name)
         or (isinstance(node, ast.Attribute) and node.attr == name)
     }
-    assert users == {"runtime/simulated_stores.py"}
+    assert users == {"runtime/simulated_stores.py", "runtime/xm_stores.py"}
 
 
 def test_a_write_asks_for_no_duration_of_its_own() -> None:

@@ -104,7 +104,7 @@ def _connect(settings: DatabaseSettings, role: str) -> Engine:
 
 
 def connect_with_limits(settings: DatabaseSettings, role: str) -> Engine:
-    """Pour le service simulé seul : producteur, API et arrêt d'urgence gardent la connexion ordinaire."""
+    """Pour le service simulé et le service XM : producteur, API et arrêt d'urgence gardent la connexion ordinaire."""
     return make_engine(settings, role, None, options=SERVICE_LIMITS)
 
 
