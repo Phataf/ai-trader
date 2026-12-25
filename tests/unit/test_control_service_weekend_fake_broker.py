@@ -182,7 +182,8 @@ class Weekend:
         return due_closes(self.recovery, A)
 
     def decide_exits(self) -> bool:
-        states = (translate.position_state(p, self.path.normalizer) for p in self.path.broker.positions())
+        broker, normalizer = self.path.broker, self.path.normalizer
+        states = (translate.position_state(p, normalizer, source=broker) for p in broker.positions())
         return self.exits.decide(states, server_offset_seconds=OFFSET_SECONDS)
 
     def act_on_exit(self, due: DueExit) -> bool:
