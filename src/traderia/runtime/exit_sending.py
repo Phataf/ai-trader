@@ -71,7 +71,7 @@ from traderia.core.contracts import ManagementCommand, SymbolSpec
 from traderia.core.contracts.enums import CommandStatus, ManagementAction, ManagementReason
 from traderia.core.ports import BrokerOrder, BrokerPosition, Clock
 from traderia.core.signing import SignatureError
-from traderia.mt5.errors import TERMINAL_ERRORS, ErrorKind, Mt5Error, UnknownOrder, UnknownOrdersError
+from traderia.mt5.errors import TERMINAL_ERRORS, UnknownOrder, UnknownOrdersError
 from traderia.mt5.quota_patience import QuotaBusyError
 from traderia.mt5.rate_limit import BudgetJournalError
 from traderia.observability.logging import get_logger
@@ -362,8 +362,6 @@ class SignedExitSender:
         except TERMINAL_ERRORS:  # le quota partagé aussi : la base qui le refuse ne laisserait rien signer
             raise
         except _READ_ERRORS as error:
-            if isinstance(error, Mt5Error) and error.kind is ErrorKind.TRANSIENT:
-                raise  # l'adaptateur vient de tenir la session pour perdue : la fermeture ne pourrait pas partir
             _log.warning("runtime.exit_orders_unread", account_ref=self._ref, error_type=type(error).__name__)
             orders = ()
             if isinstance(error, UnknownOrdersError):

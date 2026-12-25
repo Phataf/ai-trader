@@ -55,11 +55,10 @@ MISSING = [
     BrokerError("lecture"),
     QuotaBusyError("occupé"),
     ValueError("ticket"),
-    Mt5Error("orders_get", Mt5LastError.RES_E_INVALID_PARAMS),
+    *(Mt5Error("orders_get", code) for code in (Mt5LastError.RES_E_INVALID_PARAMS, Mt5LastError.RES_E_FAIL)),
     INCOMPLETE,
 ]
 WIDER = [
-    Mt5Error("orders_get", Mt5LastError.RES_E_INTERNAL_FAIL_TIMEOUT),  # l'adaptateur tient alors la session pour perdue
     BrokerDisconnectedError("terminal"),
     BrokerConnectionError("liaison"),
     AttestationError("session"),

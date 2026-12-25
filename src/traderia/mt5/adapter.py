@@ -570,9 +570,9 @@ class Mt5Broker:
         if not self._verified:
             raise NotVerifiedError("compte non vérifié")
 
-    def _failure(self, operation: str) -> Mt5Error:
+    def _failure(self, operation: str, *, loses_session: bool = True) -> Mt5Error:
         error = Mt5Error(operation, self._last_error_code())
-        if error.kind is ErrorKind.TRANSIENT:
+        if loses_session and error.kind is ErrorKind.TRANSIENT:
             self.mark_lost()
         _log.warning("mt5_call_failed", operation=operation, code=error.code, kind=str(error.kind))
         return error
@@ -601,13 +601,21 @@ class Mt5Broker:
         """Quota d'une lecture : réserve des sorties dans le bloc d'une sortie signée, part ordinaire sinon."""
         self._limiter.acquire(category, symbol, for_exit=bool(self._exit_reads))
 
-    def _call(self, category: RequestCategory, operation: str, fn: Callable[[], Any], symbol: str | None = None) -> Any:
+    def _call(
+        self,
+        category: RequestCategory,
+        operation: str,
+        fn: Callable[[], Any],
+        symbol: str | None = None,
+        *,
+        loses_session: bool = True,
+    ) -> Any:
         self._check_thread()
         self._require_verified()
         self._take_read(category, symbol)
         result = fn()
         if result is None:
-            raise self._failure(operation)
+            raise self._failure(operation, loses_session=loses_session)
         return result
 
     # ------------------------------------------------------------------------------------------- compte
@@ -724,9 +732,14 @@ class Mt5Broker:
         self, *, symbol: str | None = None, magic: int | None = None, comment: str | None = None
     ) -> tuple[BrokerOrder, ...]:
         """Un ordre inconnu : ``UnknownOrdersError``, qui porte les autres. ``magic`` et ``comment`` ne filtrent que les
-        ordres rendus ; un inconnu compte toujours, car rien ne dit à qui il est."""
+        ordres rendus ; un inconnu compte toujours, car rien ne dit à qui il est.
+
+        Un échec passager de cette liste ne fait pas perdre la session : une fermeture n'a pas besoin d'elle (ADR 0058,
+        § 5, point 9). La lecture suivante, positions ou compte, juge le terminal."""
         kwargs = {} if symbol is None else {"symbol": symbol}
-        raw = self._call(RequestCategory.INFO, "orders_get", lambda: self._mt5.orders_get(**kwargs))
+        raw = self._call(
+            RequestCategory.INFO, "orders_get", lambda: self._mt5.orders_get(**kwargs), loses_session=False
+        )
         items: list[BrokerOrder] = []
         unknown: dict[int, UnknownOrder] = {}
         for row in _rows(raw):
