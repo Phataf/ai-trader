@@ -1,16 +1,16 @@
 # Avancement du projet
 
 À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-25**
-(`main` = `e215ade` ; la section « Mise à jour du 2026-12-25 » prime sur les suivantes). Les sections
+(`main` = `303eabf` ; la section « Mise à jour du 2026-12-25 » prime sur les suivantes). Les sections
 « Jalons » et suivantes gardent l'historique ; l'état courant est ici. L'état de chaque chantier est dans
 `docs/chantiers/etat-chantier-N.md`.
 
-## Mise à jour du 2026-12-25 (`main` = `e215ade`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-25 (`main` = `303eabf`) — prime sur les sections suivantes
 
 | Élément | État |
 | --- | --- |
 | Plateforme supervisée | **Déclarée fonctionnelle et acceptée par le propriétaire le 24/12**, avec douze réserves. Elle observe le compte de démo A en lecture seule et fait tourner la chaîne complète en simulation, sous surveillance. **Elle ne passe aucun ordre sur XM** |
-| `main` | `e215ade`. PR fusionnées depuis `7614e82` : n°204, 208, 205, 212, 223, 218, 217, 215, 213, 214, 224, 227 (avec 222, 225 et 226), 228, 229, 216, 211, 210, 219, 221, 220 et 206. Tête Alembic : **0020** |
+| `main` | `303eabf`. PR fusionnées depuis `7614e82` : n°204, 208, 205, 212, 223, 218, 217, 215, 213, 214, 224, 227 (avec 222, 225 et 226), 228, 229, 216, 211, 210, 219, 221, 220, 206 et 233. Tête Alembic : **0020** |
 | Observation de A | Une séance de quatre passages sur quatre, faite à la version `7614e82`. La fraîcheur des rapports à l'écran n'est pas prouvée |
 | Sessions simulées (`SIMULATED`) | `sim-s01` et `sim-s02` finies normalement, à la version `437a9e8b`. L'écran et la base concordent. Aucun résultat n'est une performance |
 | DEV-SIM | Révision **0020**, montée le 24/12. Sa copie a été restaurée avec succès à l'essai le 25/12. La base du propriétaire reste en 0016, jamais migrée |
