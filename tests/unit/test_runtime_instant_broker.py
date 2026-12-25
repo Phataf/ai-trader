@@ -50,9 +50,9 @@ def opened(declared: SimulationService) -> FakeSymbol:
 # --- le choix du mode -------------------------------------------------------------------------------------------------
 
 
-def test_the_shipped_service_runs_at_market() -> None:
+def test_the_shipped_service_runs_in_instant_execution() -> None:
     """Garde : changer le mode de la simulation est une décision à part, visible ici."""
-    assert load_simulation_service(SHIPPED).broker.symbols[0].execution_mode is ExecutionMode.MARKET
+    assert load_simulation_service(SHIPPED).broker.symbols[0].execution_mode is ExecutionMode.INSTANT
 
 
 def test_a_symbol_without_a_declared_mode_runs_at_market(tmp_path: Folder) -> None:
