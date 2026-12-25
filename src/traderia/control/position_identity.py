@@ -4,10 +4,13 @@ MetaTrader 5 donne deux numéros à une position. Le **ticket** peut changer pen
 serveur ; que XM le fasse n'est pas établi (``H-XM-POSITION-TICKET``). L'**identifiant** ne change pas : c'est le numéro
 de l'ordre qui l'a ouverte. Le ticket lui est égal tant qu'il n'a pas changé.
 
-Une position lue est celle que l'on cherche si l'un de ses deux numéros est l'un des deux que l'on connaît. Les quatre
-comparaisons comptent : un premier ticket noté sans son identifiant est l'identifiant de la position. Se tromper dans ce
-sens dit « présente » : une sortie reste due, rien ne se libère. Deux positions pour une seule recherche sont un doute,
-que l'appelant traite.
+- **L'identifiant de la position cherchée a été lu** : lui seul compte. Deux identifiants différents sont deux
+  positions, même si elles ont porté le même numéro.
+- **Il n'a jamais été lu** : une position lue est celle que l'on cherche si l'un de ses deux numéros est l'un de ceux
+  que l'on connaît. Un premier ticket noté sans son identifiant est peut-être l'identifiant de la position. Se tromper
+  dans ce sens dit « présente » : une sortie reste due, rien ne se libère.
+
+Deux positions pour une seule recherche sont un doute, que l'appelant traite.
 
 Fonctions pures. Une position rouverte par le serveur sous deux numéros neufs n'est pas reconnue ici : son ordre
 d'ouverture la rattache, ou non, à une entrée signée.
@@ -45,24 +48,39 @@ def known_numbers(ticket: int, identifier: int | None) -> frozenset[int]:
     return frozenset({ticket}) if identifier is None else frozenset({ticket, identifier})
 
 
-def is_same(known: frozenset[int], read: PositionNumbers) -> bool:
+def is_same(known: frozenset[int], read: PositionNumbers, identifier: int | None = None) -> bool:
+    """``identifier`` : celui de la position cherchée, s'il a été lu."""
+    if identifier is not None:
+        return read.identifier == identifier
     return read.ticket in known or read.identifier in known
 
 
-def is_present(known: frozenset[int], tickets: frozenset[int], numbers: Iterable[PositionNumbers]) -> bool:
+def is_present(
+    known: frozenset[int],
+    tickets: frozenset[int],
+    numbers: Iterable[PositionNumbers],
+    identifier: int | None = None,
+) -> bool:
     """La position est-elle dans cette lecture complète ? ``numbers`` vide : lecture faite avant cette règle, jugée sur
     ses seuls tickets."""
-    return bool(known & tickets) or any(is_same(known, read) for read in numbers)
+    seen = tuple(numbers)
+    if identifier is not None and seen:
+        return any(is_same(known, read, identifier) for read in seen)
+    return bool(known & tickets) or any(is_same(known, read) for read in seen)
 
 
-def matching(known: frozenset[int], positions: Iterable[BrokerPosition]) -> tuple[BrokerPosition, ...]:
+def matching(
+    known: frozenset[int], positions: Iterable[BrokerPosition], identifier: int | None = None
+) -> tuple[BrokerPosition, ...]:
     """Les positions lues qui répondent à ces numéros : aucune, une, ou plusieurs si la lecture est douteuse."""
-    return tuple(position for position in positions if is_same(known, numbers_of(position)))
+    return tuple(position for position in positions if is_same(known, numbers_of(position), identifier))
 
 
-def the_one(known: frozenset[int], positions: Iterable[BrokerPosition]) -> BrokerPosition | None:
+def the_one(
+    known: frozenset[int], positions: Iterable[BrokerPosition], identifier: int | None = None
+) -> BrokerPosition | None:
     """La position lue qui répond à ces numéros ; ``AmbiguousPositionError`` s'il y en a plusieurs."""
-    found = matching(known, positions)
+    found = matching(known, positions, identifier)
     if len(found) > 1:
         raise AmbiguousPositionError("plusieurs positions lues pour une seule recherche")
     return found[0] if found else None

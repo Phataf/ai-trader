@@ -101,7 +101,7 @@ class ExitRecovery:
         self._switched_after = 0  # dernier numéro relu au moment de la bascule
         self._absence = AbsenceWatch()  # première lecture sans la position, en attente de la seconde
         self._numbers: dict[str, frozenset[PositionNumbers]] = {}  # dernière lecture complète de chaque compte
-        self._told: dict[tuple[str, int], frozenset[PositionNumbers]] = {}  # doutes déjà signalés
+        self._told: dict[tuple[str, int, int | None], frozenset[PositionNumbers]] = {}  # doutes déjà signalés
 
     @property
     def book(self) -> ExitBook | None:
@@ -169,10 +169,10 @@ class ExitRecovery:
                 )
 
     def _identifier(self, account_ref: str, position_ticket: int) -> int | None:
-        """L'identifiant de cette position dans la dernière lecture, s'il diffère du ticket. Celui qui décide ne connaît
-        que le ticket."""
+        """L'identifiant de cette position dans la dernière lecture, même égal au ticket. Celui qui décide ne connaît
+        que le ticket. ``None`` : jamais lu."""
         read = self._numbers.get(account_ref, frozenset())
-        return next((n.identifier for n in read if n.ticket == position_ticket and n.renumbered), None)
+        return next((n.identifier for n in read if n.ticket == position_ticket), None)
 
     def _decide(self, account_ref: str, position_ticket: int, reason: ManagementReason) -> None:
         now = self._clock.now()
@@ -190,7 +190,7 @@ class ExitRecovery:
             self._keep_early(self._store.append(event), event)
         with self._lock:
             if self._book is None and any(
-                (e.account_ref, e.position_ticket) == (account_ref, position_ticket)
+                (e.account_ref, e.position_ticket, e.position_identifier) == (account_ref, position_ticket, identifier)
                 and isinstance(e, ExitOpened)
                 and e.reason is reason
                 for _, e in self._early
@@ -227,7 +227,7 @@ class ExitRecovery:
         """Reprend tels quels les événements du compte à issue inconnue ; ``ExitStoreError`` remonte."""
         while (event := book.confirm_next(account_ref)) is not None:
             if isinstance(event, ExitDone):
-                self._absence.forget(account_ref, event.position_ticket)
+                self._absence.forget(account_ref, event.position_ticket, event.position_identifier)
 
     def positions_read(self, account_ref: str, snapshot: PositionsSnapshot) -> bool:
         """Lecture complète des positions du compte : termine les sorties dont l'absence est prouvée par cette lecture
@@ -257,7 +257,7 @@ class ExitRecovery:
                 )
                 if gone is not None:
                     book.done(account_ref, duty.position_ticket, gone=gone, now=self._clock.now())
-                    self._absence.forget(account_ref, duty.position_ticket)
+                    self._absence.forget(account_ref, duty.position_ticket, duty.position_identifier)
             if account_ref not in self._open:
                 self._open.add(account_ref)
                 _log.info("exit_account_open", account_ref=account_ref)
@@ -268,20 +268,26 @@ class ExitRecovery:
         Rien ne se lit sans un doute."""
         if self._origins is None:
             return
-        tickets = [duty.position_ticket for duty in book.open_duties(account_ref)]
-        doubts = {ticket: found for ticket in tickets if (found := book.doubtful(account_ref, ticket, read))}
+        exits = [(duty.position_ticket, duty.position_identifier) for duty in book.open_duties(account_ref)]
+        doubts = {
+            (ticket, identifier): found
+            for ticket, identifier in exits
+            if (found := book.doubtful(account_ref, ticket, read, identifier=identifier))
+        }
         if not doubts:
             return
-        sought = [book.known(account_ref, ticket) for ticket in doubts]
+        sought = [book.known(account_ref, ticket, identifier=identifier) for ticket, identifier in doubts]
         others = self._origins.others(account_ref, sought, frozenset().union(*doubts.values()))
-        for ticket, proven in zip(doubts, others, strict=True):
-            book.recognised(account_ref, ticket, proven)
+        for (ticket, identifier), proven in zip(doubts, others, strict=True):
+            book.recognised(account_ref, ticket, proven, identifier=identifier)
 
     def _in_doubt(self, book: ExitBook, duty: ExitDuty, snapshot: PositionsSnapshot) -> bool:
         """La position n'est plus lue, et une position inconnue est ouverte : c'est peut-être la même. La sortie reste
         due, donc les entrées du compte restent refusées ; une alerte par doute."""
-        key = (duty.account_ref, duty.position_ticket)
-        doubtful = book.doubtful(duty.account_ref, duty.position_ticket, snapshot.numbers)
+        key = (duty.account_ref, duty.position_ticket, duty.position_identifier)
+        doubtful = book.doubtful(
+            duty.account_ref, duty.position_ticket, snapshot.numbers, identifier=duty.position_identifier
+        )
         if not doubtful:
             self._told.pop(key, None)
             return False

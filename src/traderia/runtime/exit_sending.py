@@ -8,9 +8,9 @@ si l'avis n'est pas ``ISSUE``.
 - **Carnet non relu** : ``False``, rien n'est lu ni signé. **Sortie qui n'est plus due** : ``True``.
 - **Une lecture du courtier** par appel : positions, puis ordres en attente. Son début est ``positions_as_of`` pour
   l'émetteur. Une lecture en échec : ``False``, rien n'est signé, la sortie reste due.
-- **La position se reconnaît à ses deux numéros** (``traderia.control.position_identity``) : la fermeture vise le ticket
-  relu, même s'il a changé depuis la décision. Deux positions pour une seule sortie : ``False``, journal critique, rien
-  n'est signé.
+- **La position se reconnaît à son identifiant**, s'il a été lu, sinon à l'un de ses deux numéros
+  (``traderia.control.position_identity``) : la fermeture vise le ticket relu, même s'il a changé depuis la décision.
+  Deux positions pour une seule sortie : ``False``, journal critique, rien n'est signé.
 - **Une position inconnue**, peut-être déjà fermée sous d'autres numéros : ``BookNoter.may_be`` les donne à l'émetteur,
   qui refuse tant que cette première fermeture est sans issue. Celle d'une autre entrée signée n'est pas inconnue
   (``ExitRecovery.positions_read``, à chaque lecture) : elle n'attend rien.
@@ -173,7 +173,15 @@ class SignedExitSender:
         ticket = due.position_ticket
         if book is None or ticket is None:  # une annulation d'ordre ne vient pas du carnet
             return False, WaitCause.BASE_DOWN
-        duty = next((d for d in book.open_duties(self._ref) if d.position_ticket == ticket), None)
+        named = due.position_identifier
+        duty = next(
+            (
+                d
+                for d in book.open_duties(self._ref)
+                if d.position_ticket == ticket and named in {None, d.position_identifier}
+            ),
+            None,
+        )
         if duty is None:
             return True, WaitCause.OTHER
         targets = self._targets()
@@ -188,10 +196,12 @@ class SignedExitSender:
         numbers = targets.reading.numbers
         book.learn(self._ref, numbers, orders=[order.ticket for order in targets.orders])
         if step is not ExitStep.ISSUE:
-            doubtful = step is ExitStep.DONE and book.doubtful(self._ref, ticket, numbers)
+            doubtful = step is ExitStep.DONE and book.doubtful(
+                self._ref, ticket, numbers, identifier=duty.position_identifier
+            )
             return True, WaitCause.POSITION_DOUBT if doubtful else WaitCause.PREVIOUS_UNSETTLED
         try:
-            held = the_one(duty.numbers, targets.positions)
+            held = the_one(duty.numbers, targets.positions, duty.position_identifier)
         except AmbiguousPositionError:
             _log.critical("runtime.exit_target_ambiguous", account_ref=self._ref, position_ticket=ticket)
             return False, WaitCause.POSITION_DOUBT

@@ -3,8 +3,8 @@
 La passerelle n'envoie une commande qu'une fois. Une fermeture peut donc finir refusée, expirée ou jamais prise en
 charge sans que la position soit fermée. La sortie reste alors due, et ``next_step`` dit quoi faire :
 
-- la position se reconnaît à ses deux numéros (``traderia.control.position_identity``) : un ticket changé ne termine
-  rien ;
+- la position se reconnaît à son identifiant, s'il a été lu, sinon à l'un de ses deux numéros
+  (``traderia.control.position_identity``) : un ticket changé ne termine rien ;
 - une lecture où la position n'est plus là donne ``DONE`` : c'est un **avis**, pas une preuve d'absence. Rien ne part,
   et rien ne termine la sortie sur ce seul avis : seul ``ExitBook.done(gone=…)`` la termine, sur une preuve en deux
   lectures distinctes à 10 s au moins (``traderia.control.absence``, 1.7.3). Une liste vide trompeuse ne fait donc que
@@ -64,7 +64,7 @@ class ExitDuty:
     position_ticket: int  # à l'ouverture de la sortie ; le courtier a pu le changer depuis
     reason: ManagementReason
     commands: tuple[IssuedExit, ...]
-    position_identifier: int | None = None  # ``None`` : jamais noté
+    position_identifier: int | None = None  # ``None`` : jamais lu
 
     def __post_init__(self) -> None:
         if self.reason is ManagementReason.INTENT:
@@ -129,7 +129,9 @@ type ReadCommand = Callable[[UUID], CommandReading | None]
 def next_step(duty: ExitDuty, *, positions: PositionsReading | None, read: ReadCommand, now: datetime) -> ExitAdvice:
     """``positions`` vaut ``None`` si la lecture a échoué ; ``read`` rend ``None`` si la passerelle n'a jamais vu la
     commande."""
-    if positions is not None and not is_present(duty.numbers, positions.tickets, positions.numbers):
+    if positions is not None and not is_present(
+        duty.numbers, positions.tickets, positions.numbers, duty.position_identifier
+    ):
         return _advice(ExitStep.DONE, "position absente de la lecture")
     if not duty.commands:
         advice = _advice(ExitStep.ISSUE, "première commande")

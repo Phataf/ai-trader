@@ -134,6 +134,7 @@ class DueExit:
     position_ticket: int | None
     order_ticket: int | None
     due_since: datetime  # instant où elle est devenue due, tel que son journal le porte
+    position_identifier: int | None = None  # deux positions peuvent avoir porté le même ticket ; ``None`` : jamais lu
 
     def __post_init__(self) -> None:
         if (self.position_ticket is None) == (self.order_ticket is None):
@@ -496,12 +497,17 @@ def due_closes(recovery: ExitRecovery, account_ref: str) -> tuple[DueExit, ...] 
     if book is None:
         return None
     dated = (
-        (duty.position_ticket, book.due_since(account_ref, duty.position_ticket))
+        (duty, book.due_since(account_ref, duty.position_ticket, identifier=duty.position_identifier))
         for duty in book.open_duties(account_ref)
     )
     return tuple(
-        DueExit(position_ticket=ticket, order_ticket=None, due_since=since)
-        for ticket, since in dated
+        DueExit(
+            position_ticket=duty.position_ticket,
+            position_identifier=duty.position_identifier,
+            order_ticket=None,
+            due_since=since,
+        )
+        for duty, since in dated
         if since is not None
     )
 
