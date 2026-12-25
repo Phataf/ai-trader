@@ -191,9 +191,16 @@ def test_the_close_carries_the_reason_of_the_book_and_the_start_of_the_reading()
 # --- lecture du courtier ----------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("error", [BrokerError("lecture"), BrokerDisconnectedError("terminal"), ValueError("ticket")])
-@pytest.mark.parametrize("read", ["positions", "orders"])
-def test_a_failed_broker_read_signs_nothing_and_keeps_the_exit_due(error: Exception, read: str) -> None:
+@pytest.mark.parametrize(
+    ("read", "error"),
+    [
+        ("positions", BrokerError("lecture")),
+        ("positions", BrokerDisconnectedError("terminal")),
+        ("positions", ValueError("ticket")),
+        ("orders", BrokerDisconnectedError("terminal")),
+    ],
+)
+def test_a_failed_broker_read_signs_nothing_and_keeps_the_exit_due(read: str, error: Exception) -> None:
     bench = Bench()
     if read == "positions":
         bench.broker.positions_error = error

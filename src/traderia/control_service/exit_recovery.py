@@ -33,6 +33,11 @@ son ``event_id``, au prochain passage du compte : le journal rend alors son num�
 événement n'est créé. Tant qu'une ouverture n'est pas confirmée, ``exits_due`` rend ``None`` pour ce compte (aucune
 entrée jugée) ; tant qu'une fin ne l'est pas, la sortie reste due.
 
+**Décision mise de côté** (``put_off``). Tant que la base refuse d'écrire, une décision peut n'avoir aucun événement,
+même en attente : une écriture plus ancienne du compte passe d'abord. Elle se reprend au passage suivant, avec une heure
+neuve. Son ticket et l'heure du premier refus se gardent ici **pour l'alerte seulement** : rien ne s'écrit, ne part, ne
+se retient ni ne se compte d'après eux.
+
 **Limites.** L'alerte au propriétaire n'est ici qu'un journal critique : ``control_service`` n'importe pas
 ``traderia.notify``, et le relais se branche avec l'émission des sorties. Rien ne branche ce module sur un adaptateur
 réel avant l'accord sur la passerelle.
@@ -102,6 +107,11 @@ class ExitRecovery:
         self._absence = AbsenceWatch()  # première lecture sans la position, en attente de la seconde
         self._numbers: dict[str, frozenset[PositionNumbers]] = {}  # dernière lecture complète de chaque compte
         self._told: dict[tuple[str, int], frozenset[PositionNumbers]] = {}  # doutes déjà signalés
+        self._put_off: dict[tuple[str, int], datetime] = {}  # décisions refusées par la base : heure du premier refus
+
+    def keeps(self, account_ref: str) -> bool:
+        """Ce carnet tient les sorties de ce compte. Faux : ``exit_decided`` les refuserait toutes, sans fin."""
+        return account_ref in self._accounts
 
     @property
     def book(self) -> ExitBook | None:
@@ -114,6 +124,21 @@ class ExitRecovery:
         with self._lock:
             book, early = self._book, tuple(e for e in self._early_unconfirmed if e.account_ref == account_ref)
         return early if book is None else book.unconfirmed(account_ref)
+
+    def put_off(self, account_ref: str) -> tuple[tuple[int, datetime], ...]:
+        """Pour l'alerte seulement : tickets dont une décision n'a pas pu s'écrire, et l'heure du premier refus. Chacun
+        en sort quand le carnet relu le porte. Il peut être aussi parmi ``unconfirmed``."""
+        with self._lock:
+            book = self._book
+            if book is not None:
+                self._put_off = {key: at for key, at in self._put_off.items() if book.due_since(*key) is None}
+            return tuple((ticket, since) for (ref, ticket), since in self._put_off.items() if ref == account_ref)
+
+    def all_decided(self, account_ref: str) -> None:
+        """Toutes les règles sont allées au bout, et rien ne manque au carnet : une décision encore de côté n'a plus de
+        motif."""
+        with self._lock:
+            self._put_off = {key: since for key, since in self._put_off.items() if key[0] != account_ref}
 
     def phase(self, account_ref: str) -> RecoveryPhase:
         if self._book is None:
@@ -161,6 +186,8 @@ class ExitRecovery:
             try:
                 self._decide(account_ref, position_ticket, reason)
             except ExitStoreError as error:
+                with self._lock:
+                    self._put_off.setdefault((account_ref, position_ticket), self._clock.now())
                 _log.critical(
                     "exit_duty_not_written",
                     account_ref=account_ref,

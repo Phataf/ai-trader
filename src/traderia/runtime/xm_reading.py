@@ -11,13 +11,17 @@
 - **Une fermeture relit** le courtier avant sa signature, puis avant son départ : elle ne se fie pas à cette lecture.
 - **Une position ou un ordre vu n'est jamais oublié**, même si la suite de la lecture échoue : ``UnprovenListError`` le
   dit, comme pour une liste vide que rien ne prouve. Le compte ne peut alors plus être cru vide.
+- **La liste des ordres en attente ne retient aucune sortie** (§ 5, point 9). Quota occupé, erreur du courtier, ordre
+  inconnu ou base trop lente : la lecture vaut quand même, et ``orders_error`` dit que la liste n'est pas complète.
+  « Non lus » ne devient jamais « aucun ». Terminal, session, bail ou base perdus interrompent toujours.
 
 Coût : six lectures ordinaires par passage (liaison deux fois, positions, ordres, marge, compte).
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from functools import partial
 from typing import Final, Protocol
@@ -25,18 +29,26 @@ from typing import Final, Protocol
 from traderia.control.absence import PositionsSnapshot, read_snapshot
 from traderia.control.position_identity import PositionNumbers
 from traderia.control.unprotected import EntryRecord, KnownEntries, StopReading
+from traderia.control_service.orders_watch import OrdersWatch
 from traderia.control_service.repeated_alerts import RepeatedAlerts
 from traderia.core.ports import BrokerOrder, BrokerPosition, Clock
 from traderia.mt5.attested_positions import AttestedAccount, UnprovenReadingError, prove_read
-from traderia.mt5.errors import AttestationError
+from traderia.mt5.errors import AttestationError, UnknownOrder, UnknownOrdersError
 from traderia.observability.logging import get_logger
 
+from .broker import _READ_ERRORS
 from .xm_failures import KNOWN, XmFailures
 
 _log = get_logger(__name__)
 _UNREAD: Final = "xm_reading.entries_unread"
 _FAILURES: Final[tuple[type[Exception], ...]] = (*KNOWN, ValueError)
 """``ValueError`` : ticket rendu deux fois, ou valeur du courtier hors de tout format."""
+_BY_HAND: Final = frozenset({UnknownOrder.STOP_LIMIT, UnknownOrder.OTHER})
+"""Ordres inconnus qui ne passeront pas tout seuls : le propriétaire les retire dans MetaTrader 5."""
+
+
+_ORDER_SHOWN: Final = (UnknownOrdersError, ValueError)
+"""Le courtier a rendu un ordre que le programme ne connaît pas, ou dont une valeur ne se lit pas."""
 
 
 class UnprovenListError(UnprovenReadingError):
@@ -64,8 +76,28 @@ class AccountReading:
 
     entries: KnownEntries | None  # ce que la base savait des entrées, juste avant ; ``None`` : illisibles
     positions: tuple[BrokerPosition, ...]
-    orders: tuple[BrokerOrder, ...]
+    orders: tuple[BrokerOrder, ...]  # ceux qui ont pu se lire ; « aucun » seulement si ``orders_whole``
     snapshot: PositionsSnapshot
+    orders_error: Exception | None = None  # pourquoi la liste des ordres n'est pas complète ; ``None`` : elle l'est
+
+    @property
+    def orders_whole(self) -> bool:
+        return self.orders_error is None
+
+    @property
+    def unknown_orders(self) -> Mapping[int, UnknownOrder]:
+        """Les ordres vus que le programme ne connaît pas. Vide aussi quand la liste manque."""
+        return self.orders_error.unknown if isinstance(self.orders_error, UnknownOrdersError) else {}
+
+    @property
+    def orders_missing(self) -> bool:
+        """Aucun ordre n'a pu se lire, et aucun numéro n'est connu : rien ne peut s'annuler."""
+        return not self.orders_whole and not self.unknown_orders
+
+    @property
+    def orders_seen(self) -> bool:
+        """Le courtier a montré un ordre, même illisible. Une liste absente ne montre rien."""
+        return bool(self.orders) or isinstance(self.orders_error, _ORDER_SHOWN)
 
     @property
     def stops(self) -> StopReading:
@@ -107,9 +139,11 @@ class AccountReader:
         clock: Clock,
         monotonic: Callable[[], float],
         failures: XmFailures,
+        brief: Callable[[], AbstractContextManager[None]] = nullcontext,
     ) -> None:
         """``lease`` : la génération du bail tenu ; il lève s'il ne l'est pas. ``entries`` : toutes les entrées du
-        compte, relues en base."""
+        compte, relues en base. ``brief`` : ``QuotaPatience.brief``, exigé d'un vrai terminal ; absent, un quota plein
+        ferait dormir la boucle pour la seule liste des ordres."""
         self._broker = broker
         self._ref = account_ref
         self._lease = lease
@@ -117,7 +151,9 @@ class AccountReader:
         self._clock = clock
         self._monotonic = monotonic
         self._failures = failures
+        self._brief = brief
         self._alerts = RepeatedAlerts(monotonic)
+        self._watch = OrdersWatch(account_ref, monotonic=monotonic)
 
     def read(self) -> AccountReading:
         """Au moindre doute sur le courtier, ``UnprovenReadingError`` ou son erreur. Une panne imprévue garde la
@@ -134,7 +170,27 @@ class AccountReader:
             if isinstance(error, ValueError):
                 raise UnprovenReadingError(f"lecture refusée : {kind}") from error
             raise
-        return AccountReading(entries=entries, positions=found.positions, orders=found.orders, snapshot=found.snapshot)
+        reading = AccountReading(
+            entries=entries,
+            positions=found.positions,
+            orders=found.orders,
+            snapshot=found.snapshot,
+            orders_error=found.orders_error,
+        )
+        self._tell_orders(reading)
+        return reading
+
+    def _tell_orders(self, reading: AccountReading) -> None:
+        """Seulement d'une lecture valable : une autre ne dit rien, et ne remet rien à zéro."""
+        if reading.orders_error is None:
+            self._watch.whole()
+            return
+        unknown = reading.unknown_orders
+        self._watch.missing(
+            type(reading.orders_error).__name__,
+            unknown={ticket: why.value for ticket, why in unknown.items()},
+            by_hand=[ticket for ticket, why in unknown.items() if why in _BY_HAND],
+        )
 
     def _proven(self, kept: _Kept) -> _Found:
         found, proof = prove_read(
@@ -159,7 +215,19 @@ class AccountReader:
 
     def _found(self, kept: _Kept) -> _Found:
         snapshot = read_snapshot(kept, account_ref=self._ref, clock=self._clock, monotonic=self._monotonic)
-        return _Found(positions=kept.last, orders=kept.open_orders(), snapshot=snapshot)
+        orders, missing = self._pending(kept)
+        return _Found(positions=kept.last, orders=orders, snapshot=snapshot, orders_error=missing)
+
+    def _pending(self, kept: _Kept) -> tuple[tuple[BrokerOrder, ...], Exception | None]:
+        """Les ordres lus, et pourquoi la liste n'est pas complète. Une panne plus large qu'elle remonte."""
+        try:
+            with self._brief():
+                orders = kept.open_orders()
+            return orders, None
+        except _READ_ERRORS as error:
+            if self._failures.interruption(error) is not None:
+                raise
+            return error.readable if isinstance(error, UnknownOrdersError) else (), error
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -167,6 +235,7 @@ class _Found:
     positions: tuple[BrokerPosition, ...]
     orders: tuple[BrokerOrder, ...]
     snapshot: PositionsSnapshot
+    orders_error: Exception | None
 
 
 class _Kept:
@@ -187,13 +256,17 @@ class _Kept:
         return self.last
 
     def open_orders(self) -> tuple[BrokerOrder, ...]:
-        orders = self._broker.open_orders()
+        try:
+            orders = self._broker.open_orders()
+        except _ORDER_SHOWN:
+            self._resting = True
+            raise
         self._resting = bool(orders)
         return orders
 
     @property
     def seen(self) -> bool:
-        """Une position ou un ordre en attente."""
+        """Une position ou un ordre en attente, connu ou non."""
         return bool(self.last) or self._resting
 
 

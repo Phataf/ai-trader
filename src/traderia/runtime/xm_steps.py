@@ -7,6 +7,8 @@ dans ``mt5.xm_settling``, et ce qui interrompt la boucle dans ``xm_failures``.
   autre compte interrompent le passage. Toute autre erreur est une panne imprévue : elle remonte telle quelle.
 - **Un doute n'est pas un échec.** Une issue inconnue, un numéro d'ordre introuvable, un mandat illisible ou un quota
   occupé ferment les entrées ; aucun ne dit les sorties « non examinées ».
+- **Une issue inconnue qui dure se dit** (``unproven_outcomes``) : elle retient les entrées sans fin, et aucune autre
+  alerte ne la nommerait une fois la position disparue.
 - **Les contrôles d'entrée** (``xm_checks``) sont les mêmes ici et juste avant l'envoi : un seul objet.
 - **Aucun envoi n'est fait ici** (``xm_sending``).
 """
@@ -20,6 +22,7 @@ from enum import StrEnum
 from typing import Protocol
 
 from traderia.control_service.loop import DueExit, Intake
+from traderia.control_service.unproven_outcomes import UnprovenOutcomes
 from traderia.control_service.xm_loop import ExitAct, Left, XmState
 from traderia.mt5.dispatch import TRANSITIONS
 from traderia.mt5.missing_numbers import NumberSearch
@@ -90,6 +93,8 @@ class XmStepParts:
     exits: XmExits
     numbers: Numbers
     outcomes: Outcomes
+    unproven: UnprovenOutcomes
+    numberless: UnprovenOutcomes
     brief: Callable[[], AbstractContextManager[None]]  # ``QuotaPatience.brief``
     register: Callable[[], bool]  # écrit les transactions, puis met le registre à jour
     market: Callable[[], bool]
@@ -169,6 +174,8 @@ class XmAccountSteps:
         self._numberless = True
         found = self._parts.numbers.run()
         self._numberless = bool(found.left)
+        if found.left or found.whole:  # une recherche en échec ne finit rien
+            self._parts.numberless.read("ENTRY" for _ in found.left)
         return found.whole
 
     def due_exits(self) -> tuple[DueExit, ...] | None:
@@ -198,6 +205,7 @@ class XmAccountSteps:
         with self._parts.brief():
             found = self._parts.outcomes.run()
         self._unknown = not found.settled
+        self._parts.unproven.read(found.unproven)
         self._parts.exits.outcomes_read(found.unread)
         failure = self._parts.failures.worst(found.failures)
         if failure is not None:
@@ -243,7 +251,7 @@ class XmAccountSteps:
 
     def left(self) -> Left | None:
         reading = self._parts.exits.reading
-        if reading is None:
+        if reading is None or not reading.orders_whole:  # un ordre en attente peut encore s'exécuter
             return None
         try:
             entries = self._parts.states.entries(self._ref)
@@ -267,7 +275,10 @@ class XmAccountSteps:
         self._parts.exits.whole_pass(succeeded=succeeded, settled=not self._unknown and not self._numberless)
 
     def watch_exits(self, *, decided: bool) -> None:
+        """La seule étape de tous les passages : ce qui retient les entrées s'y dit aussi."""
         self._parts.exits.watch(decided=decided)
+        self._parts.unproven.tell()
+        self._parts.numberless.tell()
 
 
 __all__ = ["StepDoubt", "XmAccountSteps", "XmStepParts"]

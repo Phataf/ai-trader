@@ -27,7 +27,12 @@ BRIEF: Final = timedelta(seconds=2)
 
 
 class QuotaBusyError(BrokerError):
-    """Quota occupé : la lecture n'a pas eu lieu. Ce n'est ni un échec du courtier, ni une réponse."""
+    """Quota occupé : la lecture n'a pas eu lieu. Ce n'est ni un échec du courtier, ni une réponse. ``wait`` : les
+    secondes que le quota demandait ; ``None`` si on ne les connaît pas."""
+
+    def __init__(self, message: str, *, wait: float | None = None) -> None:
+        super().__init__(message)
+        self.wait = wait
 
 
 class QuotaPatience:
@@ -40,7 +45,7 @@ class QuotaPatience:
     def __call__(self, seconds: float) -> None:
         if self._left is not None:
             if seconds > self._left:
-                raise QuotaBusyError("quota occupé : lecture remise à plus tard")
+                raise QuotaBusyError("quota occupé : lecture remise à plus tard", wait=seconds)
             self._left -= seconds
         self._sleep(seconds)
 

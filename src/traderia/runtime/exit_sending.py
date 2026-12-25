@@ -7,7 +7,10 @@ si l'avis n'est pas ``ISSUE``.
 
 - **Carnet non relu** : ``False``, rien n'est lu ni signé. **Sortie qui n'est plus due** : ``True``.
 - **Une lecture du courtier** par appel : positions, puis ordres en attente. Son début est ``positions_as_of`` pour
-  l'émetteur. Une lecture en échec : ``False``, rien n'est signé, la sortie reste due.
+  l'émetteur. Positions illisibles : ``False``, rien n'est signé, la sortie reste due.
+- **La liste des ordres ne retient aucune fermeture** (ADR 0058, § 5, point 9) : absente ou incomplète, la fermeture
+  part, car elle n'en tire rien. Quota occupé, elle ne se lit pas : elle ne prend ni la place des positions, ni le temps
+  de la boucle. Une panne plus large que cette liste, terminal, session ou base, retient encore la fermeture.
 - **La position se reconnaît à ses deux numéros** (``traderia.control.position_identity``) : la fermeture vise le ticket
   relu, même s'il a changé depuis la décision. Deux positions pour une seule sortie : ``False``, journal critique, rien
   n'est signé.
@@ -39,7 +42,8 @@ par compte. Les journaux ne portent que le compte, le ticket, des codes et des t
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Final, Protocol
@@ -67,6 +71,7 @@ from traderia.core.contracts import ManagementCommand, SymbolSpec
 from traderia.core.contracts.enums import CommandStatus, ManagementAction, ManagementReason
 from traderia.core.ports import BrokerOrder, BrokerPosition, Clock
 from traderia.core.signing import SignatureError
+from traderia.mt5.errors import TERMINAL_ERRORS, UnknownOrder, UnknownOrdersError
 from traderia.mt5.quota_patience import QuotaBusyError
 from traderia.mt5.rate_limit import BudgetJournalError
 from traderia.observability.logging import get_logger
@@ -95,6 +100,9 @@ _NEVER_LEFT: Final = frozenset(
     }
 )
 """Rien n'a été exécuté, de façon certaine : ce n'est pas une issue à attendre."""
+
+_WILL_BE_POSITIONS: Final = frozenset({UnknownOrder.STOP_LIMIT, UnknownOrder.CHANGING})
+"""Ordres inconnus dont le numéro sera celui de leur position. Pour les autres, rien ne le dit : le doute reste."""
 
 _TOO_SLOW: Final = frozenset({"57014", "55P03"})  # délai d'une requête, délai d'un verrou
 _QUOTA_JOURNALS: Final = (SharedBudgetUnavailableError, BudgetJournalError)  # le quota partagé vit en base
@@ -177,10 +185,18 @@ class SignedExitSender:
         clock: Clock,
         alerts: ExitAlerts | None = None,
         price_ready: Callable[[str], bool] | None = None,
+        room: Callable[[], bool] | None = None,
         under_the_stop: Callable[[], ExitIssuing | None] | None = None,
+        brief: Callable[[], AbstractContextManager[None]] = nullcontext,
     ) -> None:
-        """``under_the_stop`` : l'émetteur qui cite l'arrêt d'urgence (``ExitIssuer.citing``), relu à chaque fermeture ;
-        ``None`` : arrêt levé, ou copie pas encore confirmée. Absent, l'émetteur ordinaire refuse ce motif."""
+        """``room`` : ``SendQuota.room``, une place est libre dans le quota. Faux : rien ne se signe, donc aucun échec
+        ne compte, et la sortie repart au passage où une place se libère.
+
+        ``under_the_stop`` : l'émetteur qui cite l'arrêt d'urgence (``ExitIssuer.citing``), relu à chaque fermeture ;
+        ``None`` : arrêt levé, ou copie pas encore confirmée. Absent, l'émetteur ordinaire refuse ce motif.
+
+        ``brief`` : ``QuotaPatience.brief``, exigé d'un vrai terminal. Absent, un quota plein ferait dormir la fermeture
+        jusqu'à une minute, pour la seule liste des ordres."""
         self._ref = account_ref
         self._recovery = recovery
         self._broker = broker
@@ -191,7 +207,9 @@ class SignedExitSender:
         self._clock = clock
         self._alerts = alerts
         self._price_ready = price_ready
+        self._room = room
         self._under_the_stop = under_the_stop
+        self._brief = brief
 
     def act(self, due: DueExit) -> bool:
         """``False`` : rien n'a été signé alors qu'il le fallait peut-être ; la sortie reste due."""
@@ -226,7 +244,7 @@ class SignedExitSender:
         if isinstance(step, WaitCause) and step is not WaitCause.NEXT_TRY:
             return False, step
         numbers = targets.reading.numbers
-        book.learn(self._ref, numbers, orders=[order.ticket for order in targets.orders])
+        book.learn(self._ref, numbers, orders=targets.waiting)
         if isinstance(step, WaitCause):
             return True, step
         if step is not ExitStep.ISSUE:
@@ -304,12 +322,26 @@ class SignedExitSender:
             return broker_cause(error)
         return None if ready else WaitCause.NO_PRICE
 
+    def _no_room(self, held: BrokerPosition) -> WaitCause | None:
+        """``None`` : une place est libre, ou personne ne le demande ici."""
+        try:
+            free = self._room is None or self._room()
+        except _READ_ERRORS as error:
+            _log.warning(
+                "runtime.exit_room_unread",
+                account_ref=self._ref,
+                position_ticket=held.ticket,
+                error_type=type(error).__name__,
+            )
+            return broker_cause(error)
+        return None if free else WaitCause.QUOTA_BUSY
+
     def _targets(self) -> _Targets | WaitCause:
         """Une lecture : positions, puis ordres en attente ; son début vaut ``positions_as_of``."""
         started = self._clock.now()
         try:
             positions = self._broker.positions()
-            orders = self._broker.open_orders()
+            orders, waiting = self._pending()
         except _READ_ERRORS as error:
             _log.warning("runtime.exit_target_unread", account_ref=self._ref, error_type=type(error).__name__)
             return broker_cause(error)
@@ -318,12 +350,29 @@ class SignedExitSender:
             tickets=frozenset(position.ticket for position in positions),
             numbers=frozenset(numbers_of(position) for position in positions),
         )
-        return _Targets(reading=reading, positions=positions, orders=orders)
+        return _Targets(reading=reading, positions=positions, orders=orders, waiting=waiting)
+
+    def _pending(self) -> tuple[tuple[BrokerOrder, ...], frozenset[int]]:
+        """Les ordres lus, et les numéros que le carnet retient. Une liste absente rend les deux vides : la fermeture
+        n'en tire rien, et le carnet ne retient alors rien de neuf. Une panne plus large que la liste remonte."""
+        unknown: Mapping[int, UnknownOrder] = {}
+        try:
+            with self._brief():
+                orders = self._broker.open_orders()
+        except TERMINAL_ERRORS:  # le quota partagé aussi : la base qui le refuse ne laisserait rien signer
+            raise
+        except _READ_ERRORS as error:
+            _log.warning("runtime.exit_orders_unread", account_ref=self._ref, error_type=type(error).__name__)
+            orders = ()
+            if isinstance(error, UnknownOrdersError):
+                orders, unknown = error.readable, error.unknown
+        later = {ticket for ticket, why in unknown.items() if why in _WILL_BE_POSITIONS}
+        return orders, frozenset(order.ticket for order in orders) | later
 
     def _signed(self, request: ExitRequest, targets: _Targets, held: BrokerPosition) -> ManagementCommand | WaitCause:
-        unpriced = self._no_price(held)
-        if unpriced is not None:
-            return unpriced
+        unready = self._no_price(held) or self._no_room(held)
+        if unready is not None:
+            return unready
         emergency = self._under_the_stop if request.reason is ManagementReason.KILL_SWITCH else None
         issuer = self._issuer if emergency is None else emergency()  # relu après le prix, juste avant de signer
         if issuer is None:
@@ -362,7 +411,8 @@ class SignedExitSender:
 class _Targets:
     reading: PositionsReading
     positions: tuple[BrokerPosition, ...]
-    orders: tuple[BrokerOrder, ...]
+    orders: tuple[BrokerOrder, ...]  # ceux qui ont pu se lire ; vide ne veut pas dire « aucun »
+    waiting: frozenset[int]  # numéros d'ordres en attente, qui seront ceux de leurs positions
 
 
 __all__ = ["BookNoter", "ExitBroker", "ExitIssuing", "SignedExitSender"]

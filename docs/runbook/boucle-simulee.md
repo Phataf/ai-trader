@@ -69,7 +69,8 @@ fermeture signée par l'émetteur des sorties et envoyée par le répartiteur. A
 
 | Événement | Sens | Que faire |
 | --- | --- | --- |
-| `runtime.exit_target_unread` | la lecture du courtier a échoué : rien n'est signé | rien ; la sortie reste due au passage suivant |
+| `runtime.exit_target_unread` | les positions n'ont pas pu être lues, ou le terminal, la session ou la base du quota manque : rien n'est signé | rien ; la sortie reste due au passage suivant |
+| `runtime.exit_orders_unread` | la liste des ordres en attente manque, ou montre un ordre inconnu ; la fermeture part quand même, si le terminal répond encore | retirer à la main dans MetaTrader 5 un ordre que le programme ne connaît pas |
 | `runtime.exit_price_unread` | le prix n'a pas pu être lu, ou il est impossible (nul, négatif, croisé) : rien n'est signé | rien ; la sortie reste due au passage suivant |
 | `runtime.exit_command_unread` | l'état de la commande précédente n'a pas pu être lu : rien n'est signé | vérifier la base ; la sortie reste due, ne jamais fermer en renvoyant à la main |
 | `runtime.exit_advice_alert` | le suivi demande une alerte, par exemple une issue inconnue à réconcilier | lire la commande au journal ; ne jamais renvoyer à la main |

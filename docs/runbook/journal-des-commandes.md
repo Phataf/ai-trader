@@ -74,8 +74,9 @@ la compose encore.
 | ouverte aux entrées | toutes les commandes du compte ont une issue certaine | partent | partent si le carnet des sorties est ouvert et si le contrôle d'entrée n'a aucun doute |
 
 - **Reconstruction** (`rebuild`), dans cet ordre : `SENDING` devient `UNKNOWN`, les commandes échues expirent, les
-  positions et les ordres sont relus. Un échec laisse tout fermé ; l'essai suivant reprend du début. Une commande reçue
-  pendant ce temps reste `PENDING`, puis part ou expire.
+  positions sont relues. Un échec laisse tout fermé ; l'essai suivant reprend du début. Une commande reçue pendant ce
+  temps reste `PENDING`, puis part ou expire. La liste des ordres en attente n'y est pas exigée : elle ne retient aucune
+  sortie (ADR 0058, § 5, point 9), et chaque entrée la relit.
 - **Commande mise de côté** : si la base refuse, de façon certaine, qu'une commande passe `UNKNOWN`, la reconstruction
   continue sans elle. Cette commande reste `SENDING`, ne repart jamais et retient les entrées ; les sorties partent. La
   reconstruction suivante la réessaie. Un bail perdu ou une erreur incertaine laisse tout fermé.

@@ -9,6 +9,9 @@ mandat (``mandate_exits``), durée d'une coupure (``base_outage``), retards (``e
   liste vide que rien ne prouve (``not_empty``). Une panne qui ne dit rien du compte ne change rien.
 - **Chaque règle se juge**, même si une autre échoue ou tombe en panne : un arrêt d'urgence illisible n'empêche pas de
   fermer une position sans stop.
+- **Une liste des ordres incomplète ne retient aucune sortie** (§ 5, point 9) : elle ferme les entrées et retient la fin
+  d'un arrêt, et seuls les ordres lus peuvent s'annuler. Le passage reste « examiné », mais il ne prouve pas le compte
+  vide.
 - **Deux sortes d'ennui.** Une sortie que le carnet ne porte pas est un échec : elle peut manquer. Tout le reste est un
   doute, qui ferme les entrées et ne retient aucune sortie.
 - **Une sortie qui n'est pas partie** attend (``WAITS``) si la cause est dehors : marché fermé, aucun prix, quota
@@ -49,6 +52,9 @@ from .xm_reading import AccountReading, UnprovenListError
 
 _log = get_logger(__name__)
 
+_NOT_JUDGED: Final = frozenset({Undecided.NO_MANDATE, Undecided.HOLDING_UNKNOWN})
+"""Le mandat n'a pas jugé chaque position : une décision mise de côté attend peut-être toujours."""
+
 _OUTSIDE: Final = frozenset(
     {WaitCause.MARKET_CLOSED, WaitCause.NO_PRICE, WaitCause.QUOTA_BUSY, WaitCause.POSITION_DOUBT}
 )
@@ -65,6 +71,7 @@ class ExitDoubt(StrEnum):
     UNEXPLAINED_POSITION = "UNEXPLAINED_POSITION"
     STOP_NOT_CONFIRMED = "STOP_NOT_CONFIRMED"
     ENTRIES_UNREAD = "ENTRIES_UNREAD"  # rien ne dit quelles positions sont expliquées
+    ORDERS_UNREAD = "ORDERS_UNREAD"  # la liste des ordres en attente manque, ou montre un ordre inconnu
 
 
 class Reading(Protocol):
@@ -85,8 +92,9 @@ class OrderCancelling(Protocol):
     """Annuler un ordre d'ouverture en attente : sa décision, puis son envoi, par le même chemin signé qu'une sortie."""
 
     def decide(self, orders: Sequence[BrokerOrder], *, stopping: bool) -> bool:
-        """``orders`` : tous les ordres en attente du passage. ``stopping`` : arrêt demandé ; sinon, seul un arrêt
-        d'urgence « tout fermer » en annule. ``False`` : une annulation peut manquer."""
+        """``orders`` : les ordres en attente lus à ce passage. La liste peut être incomplète : un ordre qui n'y est pas
+        n'est pas pour autant parti. ``stopping`` : arrêt demandé ; sinon, seul un arrêt d'urgence « tout fermer » en
+        annule. ``False`` : une annulation peut manquer."""
         ...
 
     def due(self) -> tuple[DueExit, ...]:
@@ -98,9 +106,10 @@ class OrderCancelling(Protocol):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ExitParts:
-    """Aucune n'est facultative. ``held`` : les positions réduites à ce que le mandat demande
-    (``held_positions.HeldPositions.of``). ``server_offset`` : l'écart de l'heure du serveur, ``None`` s'il est en
-    doute. ``hedging`` : le compte vérifié tient ses positions une à une."""
+    """``held`` : les positions réduites à ce que le mandat demande (``held_positions.HeldPositions.of``).
+    ``server_offset`` : l'écart de l'heure du serveur, ``None`` s'il est en doute. ``hedging`` : le compte vérifié tient
+    ses positions une à une. ``link_proven`` : la session et la liaison au serveur l'étaient à la dernière réponse.
+    Seule pièce facultative : sans elle, une coupure sur un compte vide donne une alerte de trop, jamais un silence."""
 
     recovery: ExitRecovery
     reader: Reading
@@ -117,6 +126,7 @@ class ExitParts:
     opening: OpeningWait
     outage: BaseOutage
     failures: XmFailures
+    link_proven: Callable[[], bool] | None = None
 
 
 class XmExits:
@@ -161,7 +171,7 @@ class XmExits:
                 self.not_empty()
             raise
         self._reading = reading
-        if reading.positions or reading.orders:
+        if reading.positions or reading.orders_seen:
             self._parts.outage.sending()
         self._flat.look(reading.snapshot)
         self._unwritten = not self._noted(reading)
@@ -214,12 +224,16 @@ class XmExits:
         return not found.unwritten
 
     def _orders(self, reading: AccountReading) -> bool:
-        return self._parts.cancels.decide(reading.orders, stopping=self._stopping)
+        """Liste absente : aucune annulation ne se décide, et ce n'est pas une sortie qui manque. ``xm_reading`` le
+        dit."""
+        return reading.orders_missing or self._parts.cancels.decide(reading.orders, stopping=self._stopping)
 
     def cancel_resting_orders(self) -> bool:
-        """Arrêt demandé."""
+        """Arrêt demandé. ``False`` aussi quand la liste n'est pas complète : une annulation peut manquer."""
         self._stopping, reading = True, self._reading
-        return reading is not None and self._parts.failures.done("cancellations", partial(self._orders, reading))
+        if reading is None:
+            return False
+        return self._parts.failures.done("cancellations", partial(self._orders, reading)) and reading.orders_whole
 
     def settle_doubts(self) -> bool:
         """Cherche si une position inconnue vient d'une autre entrée signée ; les sorties retenues partent alors."""
@@ -234,9 +248,16 @@ class XmExits:
     # --- faire partir
 
     def due(self) -> tuple[DueExit, ...] | None:
-        """``None`` : carnet non relu. Ne lit ni la base ni le courtier."""
+        """``None`` : carnet non relu. Ne lit ni la base ni le courtier. Les fermetures jamais essayées d'abord : les
+        nouveaux essais des autres ne prennent pas leur place dans le quota."""
         closes = due_closes(self._parts.recovery, self._ref)
-        return None if closes is None else closes + self._parts.cancels.due()
+        return None if closes is None else tuple(sorted(closes, key=self._tried)) + self._parts.cancels.due()
+
+    def _tried(self, due: DueExit) -> bool:
+        """Une fermeture a déjà été signée pour cette sortie ; sans carnet relu, on ne sait pas."""
+        book = self._parts.recovery.book
+        duties = () if book is None else book.open_duties(self._ref)
+        return any(bool(one.commands) for one in duties if one.position_ticket == due.position_ticket)
 
     def act(self, due: DueExit) -> ExitAct:
         if self._parts.opening.holds(due, self._symbol(due)):
@@ -266,6 +287,8 @@ class XmExits:
             return ExitAct.BLOCKED
         if cause is WaitCause.MARKET_CLOSED:
             self._parts.opening.refused(due)
+        if done and cause is WaitCause.OTHER:  # la seule autre lecture, « plus due », n'a pas d'alerte
+            self._held_back(due, WaitCause.BROKER_REFUSED)
         if cause is WaitCause.PREVIOUS_UNSETTLED:  # ce n'est pas un essai : il attend la réponse du précédent
             self._answers[due] = last
             return ExitAct.WAITS if self._reread(due) else ExitAct.BLOCKED
@@ -340,6 +363,7 @@ class XmExits:
         }
         if reading is not None:
             found[ExitDoubt.ENTRIES_UNREAD] = reading.entries is None
+            found[ExitDoubt.ORDERS_UNREAD] = not reading.orders_whole
             found[ExitDoubt.FOREIGN_POSITION] = reading.foreign(self._magic)
             found[ExitDoubt.UNEXPLAINED_POSITION] = reading.unexplained(self._magic)
         names = {doubt.value for doubt, seen in found.items() if seen} | {one.value for one in self._undecided}
@@ -354,10 +378,12 @@ class XmExits:
         self._parts.outage.lost(account_proven=account_proven)
 
     def whole_pass(self, *, succeeded: bool, settled: bool) -> None:
-        """``settled`` : aucune issue inconnue."""
+        """``settled`` : aucune issue inconnue. Sans la liste complète des ordres, le passage ne compte pas comme
+        réussi : il ne prouve pas le compte vide, et n'efface pas une preuve d'avant."""
         reading = self._reading
+        whole = reading is not None and reading.orders_whole
         empty = reading is not None and not reading.positions and not reading.orders and settled
-        self._parts.outage.whole_pass(succeeded=succeeded, empty=empty)
+        self._parts.outage.whole_pass(succeeded=succeeded and whole, empty=empty)
 
     def watch(self, *, decided: bool) -> None:
         """À la fin de chaque passage, sans base ni terminal."""
@@ -367,10 +393,22 @@ class XmExits:
             parts.opening.keep(due)
         if decided:
             parts.alerts.decided()
-        parts.alerts.look(None if due is None else [key for one in due if (key := one.alert_key) is not None])
+            if self._undecided.isdisjoint(_NOT_JUDGED):
+                parts.recovery.all_decided(self._ref)
+        parts.alerts.say_undecided(quiet=self._cut_with_nothing_to_close(due))
+        keys = None if due is None else [key for one in due if (key := one.alert_key) is not None]
+        parts.alerts.look(keys, put_off=parts.recovery.put_off(self._ref))
         if not self._base_lost:
             parts.outage.answered()
             parts.outage.exits_waiting(parts.alerts.why_waiting)
+
+    def _cut_with_nothing_to_close(self, due: tuple[DueExit, ...] | None) -> bool:
+        """La base ou la liaison manque : une autre alerte le dit. Elle suffit si le carnet est relu, sans rien de dû,
+        et si le compte est vide. Sinon, une fermeture a pu devenir due pendant la coupure sans entrer au carnet : arrêt
+        d'urgence, échéance du mandat, stop absent."""
+        linked = self._parts.link_proven
+        cut = self._base_lost or (linked is not None and not linked())
+        return cut and due == () and self._parts.outage.account_empty
 
 
 __all__ = ["ExitDoubt", "ExitParts", "ExitSending", "OrderCancelling", "XmExits"]
