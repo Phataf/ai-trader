@@ -286,14 +286,17 @@ reste telle quelle.**
 | Quota du courtier | une réserve gardée pour les sorties |
 | Fermeture d'avant en échec certain : refusée, échue, annulée ou en échec. L'essai suivant attend 1 seconde, puis 2, 4, 8, 16, 32, et 60 au plus, sans abandon | le stop ; alerte à 60 secondes |
 
-- Un prix du symbole absent, non lu, ancien ou sans heure sûre, un arrêt d'urgence, un registre bloqué ou un gardien
-  absent ne retiennent jamais une sortie. Sans prix du symbole, elle part au dernier prix de la position, lu avec elle
-  à ce passage. Si ce prix manque ou n'est pas supérieur à zéro, ou si les caractéristiques du symbole manquent ou sont
+- Un prix du symbole absent, non lu, croisé, ancien ou sans heure sûre, un arrêt d'urgence, un registre bloqué ou un
+  gardien absent ne retiennent jamais une sortie. Une cotation croisée, où la vente dépasse l'achat, est inutilisable :
+  elle compte comme un prix absent. Sans prix du symbole, elle part au dernier prix de la position, lu avec elle à ce
+  passage. Si ce prix manque ou n'est pas supérieur à zéro, ou si les caractéristiques du symbole manquent ou sont
   périmées, rien ne part : la sortie reste due, le programme réessaie, l'alerte part à 60 secondes et le stop protège.
 - Un mandat illisible empêche seulement de décider les sorties qui en dépendent. Celles déjà dues partent.
 - **Le délai après un échec certain ne vaut jamais pour une issue inconnue** : elle est réconciliée, sans renvoi. Le
   stop serveur reste sur chaque position. Avant le premier ordre XM, l'alerte de ces échecs doit atteindre le
   propriétaire par un canal qui marche, et le marché fermé doit être traité.
+- **Une annulation d'ordre en attente suit le même délai** après un échec certain. Une issue inconnue se relit, sans
+  renvoi, comme pour une fermeture.
 - **Coupure longue de la base : c'est le service qui pose l'arrêt d'urgence « tout fermer », après 15 minutes, et le
   gardien ferme.** Le gardien ne ferait rien de lui-même, car le signe de vie continue.
   - La durée se compte sur des échecs répétés. Marché fermé, elle s'arrête et garde sa valeur.
@@ -327,8 +330,14 @@ reste telle quelle.**
   par symbole, ni partielle.
 - **Ces deux fermetures n'existent pas encore dans le code** : aujourd'hui, seul le gardien les fait. Sans gardien,
   comme dans la simulation, un arrêt d'urgence laisse les positions ouvertes, avec leur stop. Elles s'écrivent ici,
-  sur le faux courtier. Sur XM, la seconde voie attend toujours la preuve qu'une fermeture par numéro n'ouvre jamais
-  de position inverse (`H-XM-CLOSE-BY-TICKET`).
+  sur le faux courtier. Sur XM, les fermetures de la seconde voie attendent toujours la preuve qu'une fermeture par
+  numéro n'ouvre jamais de position inverse (`H-XM-CLOSE-BY-TICKET`).
+- **Les annulations n'attendent pas cette preuve** : annuler un ordre n'ouvre aucune position. La copie de l'arrêt en
+  base reste exigée avant elles aussi, et un ordre que le programme ne connaît pas ne s'annule toujours pas (§ 5,
+  point 9). Un ordre peut s'exécuter pendant son annulation : le courtier la refuse, et une position existe, avec son
+  stop. Cette voie ne la ferme pas avant la preuve ; le gardien la ferme quand il est qualifié, et d'ici là le
+  propriétaire le fait. **Avant tout usage, un essai prouve ce cas** : la position est vue au passage suivant, une
+  alerte part, et le compte n'est jamais dit vide sans avoir relu les ordres, les transactions et les positions.
 - Une fermeture qui échoue n'est jamais renvoyée. Une nouvelle décision est prise, une fois la précédente connue.
 
 **Trois cas arrêtent tout, sorties comprises** : la base dit qu'un autre programme a pris le bail ; le terminal montre
