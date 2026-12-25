@@ -92,6 +92,10 @@ ALLOWED: dict[str, str] = {
         "porte 2 : le critère de source admet un résultat XM_DEMO et le rapport le dit en tête ; provenance elle-même, "
         "objets en mémoire, jamais écrits (revue de coordination du 2026-12-20)"
     ),
+    "unit/test_lab_admission_guards.py": (
+        "preuves d'une admission : un backtest XM_DEMO passe la porte 2 et l'admission, provenance elle-même ; barres "
+        "fictives, dossier temporaire, jamais présentées comme une mesure"
+    ),
     "unit/test_mt5_d12_origin.py": (
         "rapport D12 : XM_DEMO pour le seul paquet officiel, SIMULATED sinon (D12-1) ; le rapport du test est "
         "fictif et n'est jamais présenté comme une mesure"
