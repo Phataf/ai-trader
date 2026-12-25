@@ -1,10 +1,10 @@
 # Prochaines étapes
 
-**Mis à jour le 2026-12-25** (`main` = `303eabf`). À lire après `docs/PROGRESS.md`. La version du
+**Mis à jour le 2026-12-25** (`main` = `eafa1b3`). À lire après `docs/PROGRESS.md`. La version du
 2026-12-08 (procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la
 procédure du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
 
-## Mise à jour du 2026-12-25 (`main` = `303eabf`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-25 (`main` = `eafa1b3`) — prime sur les sections suivantes
 
 Aucune date n'est une heure d'attente : une tâche dont les prérequis sont réunis commence.
 
@@ -13,10 +13,9 @@ Aucune date n'est une heure d'attente : une tâche dont les prérequis sont réu
 Une à la fois, par le propriétaire, à jour sur `main`, avec les contrôles requis verts. Une PR bloquée passe après la
 suivante prête. Aucune fusion pendant une séance.
 
-1. n°230, règlement d'une commande par les transactions.
-2. n°231, ADR 0036 renforcé et sa migration **0021**. DEV-SIM ne passe en 0021 que sur un accord distinct.
-3. n°209, plan de phase signé ; n°207, garde du dernier compte.
-4. Ensuite : n°234, 235, 236, 237, 238 (service XM), 239 (image PostgreSQL de la CI) et 240 (essai), puis le numéro
+1. n°231, ADR 0036 renforcé et sa migration **0021**. DEV-SIM ne passe en 0021 que sur un accord distinct.
+2. n°209, plan de phase signé ; n°207, garde du dernier compte.
+3. Ensuite : n°234, 235, 236, 237, 238 (service XM), 239 (image PostgreSQL de la CI) et 240 (essai), puis le numéro
    d'ordre des positions.
 
 La n°232 (file de fusion) reste en brouillon et inactive.
