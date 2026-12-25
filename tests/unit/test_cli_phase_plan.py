@@ -18,7 +18,7 @@ from cryptography.hazmat.primitives.serialization import (
 from typer.testing import CliRunner
 
 from tests.factories import NOW
-from tests.phase_plan_support import next_version, plan, second_phase
+from tests.phase_plan_support import next_version, plan, rank, second_phase
 from traderia.cli import app as cli
 from traderia.core.contracts import RecettePhasePlan
 from traderia.core.ports import FixedClock
@@ -68,8 +68,10 @@ def test_the_first_plan_shows_what_the_owner_signs(signer: Path) -> None:
     assert "résultat attendu EXECUTED" in out
     assert "Plafond TRADE_REQUESTS (CAMPAIGN) : 1000" in out
     assert "Plafond OPENS (PHASE) : 12" in out
-    assert "Rang 2 : BUY EURUSD" in out and "perte maximale 3 USD" in out
-    assert "Somme des pertes maximales des rangs : 6 USD" in out
+    assert "Horizon de la phase : SCALP." in out
+    assert "Rang 2 : BUY EURUSD" in out and "risque estimé au stop 3 USD" in out
+    assert "stop de 45 à 50 points, objectif de 495 à 500 points" in out
+    assert "Somme des risques estimés au stop des rangs : 6 USD" in out
     assert "Fin calculée de la campagne : 2026-12-21 14:35 UTC" in out
     assert "les plafonds et la durée de toute la campagne" in out
     code, out = verify(signer, "first")
@@ -99,6 +101,19 @@ def test_a_simulated_plan_never_serves_a_demo_account(signer: Path) -> None:
     assert sign(signer, plan(), "demo")[0] == 0
     code, out = verify(signer, "demo", "--simulation")
     assert (code, "compte de session" in out) == (1, True)
+
+
+def test_a_planned_exit_is_refused_before_the_passphrase(signer: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[str] = []
+
+    def ask(prompt: str) -> str:
+        asked.append(prompt)
+        return PHRASE
+
+    monkeypatch.setattr(cli, "ask_secret", ask)
+    code, out = sign(signer, plan(ranks=(rank(1, close_after_seconds=120),)), "exit")
+    assert (code, "sortie prévue non exécutable" in out, asked) == (1, True, []), out
+    assert not (signer / "exit.json").exists()
 
 
 @pytest.mark.parametrize("options", [(), ("--simulation",)], ids=["xm", "simulation"])

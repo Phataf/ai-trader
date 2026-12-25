@@ -1,5 +1,5 @@
-"""Contrat du plan de phase de recette (ADR 0049 et son amendement 1) : refus à la validation, resserrement, document
-signé et applicabilité."""
+"""Contrat du plan de phase de recette (ADR 0049 et ses amendements 1 et 2) : refus à la validation, resserrement,
+document signé et applicabilité."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from traderia.core.contracts import (
     campaign_change_is_tightening,
     campaign_end,
     phase_plan_change_is_tightening,
+    unsupported_exit_refusals,
 )
 from traderia.core.contracts.documents import SIGNER_ROLE_BY_DOC_TYPE
 from traderia.core.provenance import EnvironmentKind
@@ -99,7 +100,7 @@ def test_reserve_and_rank_count_stay_under_the_effective_limits() -> None:
 
 def test_budget_refusals() -> None:
     refused("budget de la campagne", campaign_loss_budget_usd=Decimal("29"))
-    refused("au-dessus du budget de phase", ranks=(rank(1, max_loss_usd=Decimal("31")),))
+    refused("au-dessus du budget de phase", ranks=(rank(1, estimated_stop_risk_usd=Decimal("31")),))
 
 
 @pytest.mark.parametrize(
@@ -110,12 +111,63 @@ def test_budget_refusals() -> None:
         ((rank(1, window_end=START + timedelta(hours=1)),), "fenêtre vide ou inversée"),
         ((rank(1, window_start=START - timedelta(seconds=1)),), "hors de la validité"),
         ((rank(1, window_end=END + timedelta(seconds=1)),), "hors de la validité"),
-        ((rank(1, take_profit=Decimal("1.0400")),), "côté opposé au stop"),
-        ((rank(1), rank(2, window_start=START + timedelta(hours=1, minutes=30))), "se chevauchent"),
+        ((rank(1, distance_tolerance_points=50),), "tolérance atteint"),
+        ((rank(1, target_distance_points=5),), "tolérance atteint"),
+        ((rank(1, tightened_stop_distance_points=50),), "pas plus proche"),
+        ((rank(1), rank(2, window_start=START + timedelta(hours=1, minutes=30))), "fenêtres partagées"),
+        (
+            (rank(1), rank(2, window_start=START + timedelta(hours=1, minutes=30), stop_distance_points=80)),
+            "fenêtres partagées",
+        ),
     ],
 )
 def test_rank_refusals(ranks: tuple[dict[str, Any], ...], match: str) -> None:
     refused(match, ranks=ranks)
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"distance_tolerance_points": 0},
+        {"stop_distance_points": 0},
+        {"target_distance_points": 0},
+        {"close_after_seconds": 0},
+        {"tightened_stop_distance_points": 0},
+        {"stop_loss": Decimal("1.0500")},  # un rang ne signe aucun prix
+    ],
+)
+def test_a_rank_signs_positive_distances_and_no_price(over: dict[str, Any]) -> None:
+    refused("ranks", ranks=(rank(1, **over),))
+
+
+def test_two_sides_may_share_a_window() -> None:
+    other = rank(2, side="SELL", window_start=START + timedelta(hours=1), window_end=START + timedelta(hours=2))
+    assert len(plan(ranks=(rank(1), other)).ranks) == 2
+
+
+@pytest.mark.parametrize("horizon", ["SWING", "POSITION", None])
+def test_the_plan_names_a_scalp_or_intraday_horizon(horizon: str | None) -> None:
+    refused("horizon", horizon=horizon)
+
+
+def test_a_next_phase_may_change_the_horizon() -> None:
+    first = plan()
+    assert campaign_change_is_tightening(first, second_phase(first, horizon="INTRADAY"))
+
+
+@pytest.mark.parametrize(
+    ("over", "match"),
+    [
+        ({"close_after_seconds": 120}, "fermeture après une durée"),
+        ({"tightened_stop_distance_points": 30}, "stop resserré"),
+    ],
+)
+def test_a_planned_exit_is_a_valid_field_but_never_applicable(over: dict[str, Any], match: str) -> None:
+    signed = plan(ranks=(rank(1, **over),))
+    assert [match in refusal for refusal in unsupported_exit_refusals(signed)] == [True]
+    with pytest.raises(DocumentRefusedError, match=match):
+        check_applicable(signed, NOW)
+    assert unsupported_exit_refusals(plan()) == []
 
 
 def test_identical_ranks_may_follow_each_other_without_overlap() -> None:
@@ -168,7 +220,10 @@ def test_a_version_may_only_tighten(over: dict[str, Any]) -> None:
         {"phase_loss_budget_usd": Decimal("31")},
         {"campaign_loss_budget_usd": Decimal("61")},
         {"closing_reserve_requests": 1},
-        {"ranks": (rank(1, max_loss_usd=Decimal("4")),)},
+        {"ranks": (rank(1, estimated_stop_risk_usd=Decimal("4")),)},
+        {"ranks": (rank(1, stop_distance_points=60),)},
+        {"ranks": (rank(1, distance_tolerance_points=6),)},
+        {"horizon": "INTRADAY"},
         {"ranks": (rank(1), rank(2), rank(3))},
         {"valid_until": END + timedelta(hours=1)},
         {"max_phase_trading_days": 4},

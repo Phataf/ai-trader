@@ -1817,6 +1817,7 @@ export type Limit = number;
 export type Measure = "TRADE_REQUESTS" | "OPEN_ATTEMPTS" | "OPENS" | "ACCEPTANCE_ORDERS";
 export type Scope2 = "PHASE" | "CAMPAIGN";
 export type ClosingReserveRequests = number;
+export type Horizon = "SCALP" | "INTRADAY";
 export type IssuedAt6 = string;
 export type MandateId9 = string;
 export type MandateVersion6 = number;
@@ -1832,14 +1833,17 @@ export type PreviousPhaseId = string | null;
  * @minItems 1
  */
 export type Ranks = [RecetteRank, ...RecetteRank[]];
+export type CloseAfterSeconds = number | null;
+export type DistanceTolerancePoints = number;
+export type EstimatedStopRiskUsd = number | string;
 export type ExpectedOutcome = "EXECUTED" | "BROKER_REFUSAL";
-export type MaxLossUsd = number | string;
 export type Note2 = string | null;
 export type OrderType1 = "MARKET";
 export type Rank = number;
-export type StopLoss2 = number | string;
+export type StopDistancePoints = number;
 export type Symbol10 = string;
-export type TakeProfit2 = number | string | null;
+export type TargetDistancePoints = number | null;
+export type TightenedStopDistancePoints = number | null;
 export type VolumeLots4 = number | string;
 export type WindowEnd1 = string;
 export type WindowStart1 = string;
@@ -3233,9 +3237,9 @@ export type ModelRefs1 = string[];
 export type PendingExpiresAt1 = string | null;
 export type Rationale3 = string;
 export type RequestedRiskFraction = number | string | null;
-export type StopLoss3 = number | string;
+export type StopLoss2 = number | string;
 export type Symbol15 = string;
-export type TakeProfit3 = number | string | null;
+export type TakeProfit2 = number | string | null;
 export type AccountRef25 = string;
 export type AvgEntryPrice = number | string;
 export type AvgExitPrice = number | string | null;
@@ -5374,6 +5378,7 @@ export interface RecettePhasePlan {
   campaign_loss_budget_usd: CampaignLossBudgetUsd;
   caps: Caps;
   closing_reserve_requests: ClosingReserveRequests;
+  horizon: Horizon;
   issued_at: IssuedAt6;
   mandate_id: MandateId9;
   mandate_version: MandateVersion6;
@@ -5401,21 +5406,25 @@ export interface RecetteCap {
   scope: Scope2;
 }
 /**
- * Une ouverture prévue : consommée une fois, jamais libérée (ADR 0049, § 2).
+ * Une ouverture prévue : consommée une fois, jamais libérée (ADR 0049, § 2). Les distances se comptent en points du
+ * symbole depuis le prix de référence, ``ask`` à l'achat et ``bid`` à la vente (amendement 2).
  *
  * This interface was referenced by `ContractIndex`'s JSON-Schema
  * via the `definition` "RecetteRank".
  */
 export interface RecetteRank {
+  close_after_seconds?: CloseAfterSeconds;
+  distance_tolerance_points: DistanceTolerancePoints;
+  estimated_stop_risk_usd: EstimatedStopRiskUsd;
   expected_outcome: ExpectedOutcome;
-  max_loss_usd: MaxLossUsd;
   note?: Note2;
   order_type: OrderType1;
   rank: Rank;
   side: Side;
-  stop_loss: StopLoss2;
+  stop_distance_points: StopDistancePoints;
   symbol: Symbol10;
-  take_profit?: TakeProfit2;
+  target_distance_points?: TargetDistancePoints;
+  tightened_stop_distance_points?: TightenedStopDistancePoints;
   volume_lots: VolumeLots4;
   window_end: WindowEnd1;
   window_start: WindowStart1;
@@ -5997,9 +6006,9 @@ export interface TradeIntent {
   requested_risk_fraction?: RequestedRiskFraction;
   side: Side;
   source: StrategyRef;
-  stop_loss: StopLoss3;
+  stop_loss: StopLoss2;
   symbol: Symbol15;
-  take_profit?: TakeProfit3;
+  take_profit?: TakeProfit2;
 }
 /**
  * Position reconstituée depuis ses transactions. Le résultat en R rapporte le net au risque initial, mesuré à

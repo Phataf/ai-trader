@@ -47,6 +47,7 @@ from traderia.core.contracts import (
     Mandate,
     RearmDocument,
     RecettePhasePlan,
+    RecetteRank,
     TradingMode,
     campaign_end,
 )
@@ -200,28 +201,38 @@ def _simulation_engine() -> Engine:
     return open_simulation_engine(load_strategy_sim_config().database, "tia_control")
 
 
+def _rank_line(rank: RecetteRank) -> str:
+    tolerance = rank.distance_tolerance_points
+    stop = f"de {rank.stop_distance_points - tolerance} à {rank.stop_distance_points} points"
+    target = "aucun"
+    if rank.target_distance_points is not None:
+        target = f"de {rank.target_distance_points - tolerance} à {rank.target_distance_points} points"
+    return (
+        f"Rang {rank.rank} : {rank.side.value} {rank.symbol}, {rank.volume_lots} lot, stop {stop}, objectif {target}, "
+        f"du {rank.window_start:%Y-%m-%d %H:%M} au {rank.window_end:%Y-%m-%d %H:%M} UTC, "
+        f"risque estimé au stop {rank.estimated_stop_risk_usd} USD, résultat attendu {rank.expected_outcome}"
+    )
+
+
 def _phase_plan_summary(plan: RecettePhasePlan) -> list[str]:
     """Ce que le propriétaire signe, à comparer au protocole avant de saisir la phrase de passe (ADR 0049)."""
     lines = [
         f"Plan {plan.campaign_id}/{plan.phase_id}, version {plan.version}, compte {plan.account_ref}, "
         f"du {plan.valid_from:%Y-%m-%d %H:%M} au {plan.valid_until:%Y-%m-%d %H:%M} UTC.",
         f"Rattaché au mandat {plan.mandate_id}, version {plan.mandate_version}.",
+        f"Horizon de la phase : {plan.horizon.value}.",
         f"Durées maximales : phase {plan.max_phase_trading_days} jours de trading, "
         f"campagne {plan.max_campaign_calendar_days} jours calendaires.",
     ]
     lines += [f"Plafond {cap.measure} ({cap.scope}) : {cap.limit}" for cap in plan.caps]
     lines.append(f"Réserve de fermeture : {plan.closing_reserve_requests} demandes.")
-    lines += [
-        f"Rang {r.rank} : {r.side.value} {r.symbol}, {r.volume_lots} lot, stop {r.stop_loss}, "
-        f"objectif {r.take_profit if r.take_profit is not None else 'aucun'}, "
-        f"du {r.window_start:%Y-%m-%d %H:%M} au {r.window_end:%Y-%m-%d %H:%M} UTC, "
-        f"perte maximale {r.max_loss_usd} USD, résultat attendu {r.expected_outcome}"
-        for r in plan.ranks
-    ]
+    lines.append("Distances en points depuis le prix de référence : ask à l'achat, bid à la vente.")
+    lines += [_rank_line(rank) for rank in plan.ranks]
     lines.append(
-        f"Somme des pertes maximales des rangs : {sum(r.max_loss_usd for r in plan.ranks)} USD. "
-        f"Budgets : phase {plan.phase_loss_budget_usd} USD, campagne {plan.campaign_loss_budget_usd} USD."
+        f"Somme des risques estimés au stop des rangs : {sum(r.estimated_stop_risk_usd for r in plan.ranks)} USD, "
+        "coûts compris. Un stop n'est pas garanti : la perte réelle peut dépasser cette estimation."
     )
+    lines.append(f"Budgets : phase {plan.phase_loss_budget_usd} USD, campagne {plan.campaign_loss_budget_usd} USD.")
     if plan.previous_phase_id is None and plan.version == 1:
         lines.append(f"Fin calculée de la campagne : {campaign_end(plan):%Y-%m-%d %H:%M} UTC.")
         lines.append("En signant la phase 1, vous signez aussi les plafonds et la durée de toute la campagne.")

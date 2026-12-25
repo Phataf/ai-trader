@@ -37,8 +37,9 @@ uv run traderia doc register --type Mandate --in mandat.signed.json --registry s
 
 - Types : `Mandate`, `GlobalLossBudget`, `RearmDocument`, `CalendarVerification`, `RecettePhasePlan`. Un document
   expiré n'est pas signé ; un mandat de démo ne vise que des comptes `xm-demo-*`.
-- **Plan de phase de recette** (ADR 0049 et son amendement 1) : `sign --type RecettePhasePlan` affiche, avant la phrase
-  de passe, le mandat cité, les durées maximales, chaque plafond, chaque rang et la somme des pertes maximales. La date
+- **Plan de phase de recette** (ADR 0049 et ses amendements 1 et 2) : `sign --type RecettePhasePlan` affiche, avant la
+  phrase de passe, le mandat cité, l'horizon, les durées maximales, chaque plafond, chaque rang en distances et la somme
+  des risques estimés au stop. Un plan qui signe une sortie prévue est refusé avant la phrase de passe. La date
   de fin de campagne n'est affichée qu'au premier plan : **en le signant, vous signez aussi les plafonds et la durée de
   toute la campagne**. Aucun plan réel. `--simulation` pour un compte de session `sim-sNN`. Le plan ne s'enregistre pas
   encore : `register` ne le prend pas, et aucune entrée de recette n'en dépend.

@@ -31,6 +31,7 @@ from traderia.core.contracts import (
     RecettePhasePlan,
     SignedEnvelope,
     TradingMode,
+    unsupported_exit_refusals,
 )
 from traderia.core.contracts.documents import MAX_CALENDAR_VERIFICATION_AGE
 from traderia.core.provenance import EnvironmentKind
@@ -93,6 +94,8 @@ def _check_phase_plan(plan: RecettePhasePlan, now: datetime, environment: Enviro
         raise DocumentRefusedError("base de simulation : un plan ne vise qu'un compte de session (sim-sNN)")
     if now >= plan.valid_until:
         raise DocumentRefusedError("plan de phase expiré")  # valid_from futur : plan en attente, admis
+    if refusals := unsupported_exit_refusals(plan):
+        raise DocumentRefusedError(" ; ".join(refusals))
 
 
 def check_applicable(

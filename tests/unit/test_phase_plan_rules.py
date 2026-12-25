@@ -1,5 +1,5 @@
-"""Règles pures du plan de phase (ADR 0049 et son amendement 1) : enregistrement sur les plans déjà enregistrés, et
-jugement d'une entrée sur les faits lus au journal."""
+"""Règles pures du plan de phase (ADR 0049 et ses amendements 1 et 2) : enregistrement sur les plans déjà enregistrés,
+et jugement d'une entrée sur les faits lus au journal."""
 
 from __future__ import annotations
 
@@ -228,8 +228,10 @@ def request(**over: Any) -> EntryRequest:
         symbol="EURUSD",
         side=Side.BUY,
         order_type=OrderType.MARKET,
-        stop_loss=Decimal("1.0500"),
-        take_profit=Decimal("1.1500"),
+        reference_price=Decimal("1.10000"),
+        point=Decimal("0.00001"),
+        stop_loss=Decimal("1.09950"),  # 50 points sous le prix
+        take_profit=Decimal("1.10500"),  # 500 points au-dessus
         volume_lots=Decimal("0.01"),
         symbol_min_lots=Decimal("0.01"),
         stop_loss_usd=Decimal("2"),
@@ -290,14 +292,69 @@ def assert_no_entry(verdict: EntryVerdict, match: str) -> None:
         {"symbol": "GBPUSD"},
         {"side": Side.SELL},
         {"order_type": OrderType.LIMIT},
-        {"stop_loss": Decimal("1.0490")},
+        {"stop_loss": Decimal("1.09949")},  # un point trop loin
+        {"stop_loss": Decimal("1.09956")},  # un point sous la tolérance
+        {"stop_loss": Decimal("1.10050")},  # du mauvais côté
         {"take_profit": None},
-        {"take_profit": Decimal("1.1600")},
+        {"take_profit": Decimal("1.10501")},
+        {"take_profit": Decimal("1.10494")},
+        {"reference_price": Decimal("1.10001")},  # le prix a bougé : 51 points de stop
         {"volume_lots": Decimal("0.02"), "symbol_min_lots": Decimal("0.02")},
     ],
 )
 def test_an_intent_that_differs_from_the_rank_is_refused(over: dict[str, Any]) -> None:
     assert_no_entry(judge(entry=request(**over)), "aucun rang")
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"stop_loss": Decimal("1.09955")},  # 45 points : la plus courte admise
+        {"take_profit": Decimal("1.10495")},
+        {"reference_price": Decimal("1.09998"), "take_profit": Decimal("1.10496")},  # le prix a un peu bougé
+    ],
+)
+def test_a_distance_within_the_tolerance_is_admitted(over: dict[str, Any]) -> None:
+    assert judge(entry=request(**over)).rank == 1
+
+
+@pytest.mark.parametrize(
+    ("stop", "target", "admitted"),
+    [
+        ("1.10050", "1.09500", True),
+        ("1.10045", "1.09505", True),
+        ("1.10051", "1.09500", False),
+        ("1.09950", "1.10500", False),  # les niveaux d'un achat
+    ],
+)
+def test_a_sell_measures_its_distances_from_the_bid(stop: str, target: str, admitted: bool) -> None:
+    sell = plan(ranks=(rank(1, side=Side.SELL),))
+    entry = request(side=Side.SELL, stop_loss=Decimal(stop), take_profit=Decimal(target))
+    assert judge(sell, entry).admitted is admitted
+
+
+def test_a_rank_without_target_refuses_an_order_with_one() -> None:
+    bare = plan(ranks=(rank(1, target_distance_points=None),))
+    assert judge(bare, request(take_profit=None)).rank == 1
+    assert_no_entry(judge(bare), "aucun rang")
+
+
+@pytest.mark.parametrize("over", [{"point": Decimal("0")}, {"reference_price": Decimal("0")}])
+def test_a_missing_reference_price_admits_nothing(over: dict[str, Any]) -> None:
+    assert_no_entry(judge(entry=request(**over)), "prix de référence")
+
+
+@pytest.mark.parametrize(
+    ("over", "match"),
+    [
+        ({"close_after_seconds": 120}, "fermeture après une durée"),
+        ({"tightened_stop_distance_points": 30}, "stop resserré"),
+    ],
+)
+def test_a_planned_exit_is_refused_at_registration_and_at_use(over: dict[str, Any], match: str) -> None:
+    signed = plan(ranks=(rank(1, **over),))
+    assert_refused(register(signed), match)
+    assert_no_entry(judge(signed), match)
 
 
 def test_an_entry_outside_the_signed_window_is_refused() -> None:

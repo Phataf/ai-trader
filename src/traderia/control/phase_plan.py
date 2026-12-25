@@ -1,4 +1,4 @@
-"""Règles pures du plan de phase de recette (ADR 0049 et son amendement 1) : enregistrement et usage.
+"""Règles pures du plan de phase de recette (ADR 0049 et ses amendements 1 et 2) : enregistrement et usage.
 
 Ni base, ni horloge, ni ordre : l'appelant (registre des documents, passerelle) lit le journal et le mandat sous le
 verrou du compte, puis passe les faits en paramètres. Les sorties ne sont jamais jugées ici : un plafond atteint ne
@@ -22,8 +22,8 @@ from traderia.core.contracts import (
     campaign_change_is_tightening,
     campaign_end,
     phase_plan_change_is_tightening,
+    unsupported_exit_refusals,
 )
-from traderia.core.contracts.phase import rank_shape
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,12 +71,16 @@ class PhaseJournal:
 
 @dataclass(frozen=True, slots=True)
 class EntryRequest:
-    """Ouverture à juger : l'ordre tel qu'il partirait, avec sa perte au stop calculée, coûts compris."""
+    """Ouverture à juger : l'ordre tel qu'il partirait. Le prix de référence (``ask`` à l'achat, ``bid`` à la vente) et
+    le ``point`` du symbole sont lus par le contrôle au moment de juger, jamais fournis par l'intention.
+    ``stop_loss_usd`` est la perte au stop calculée par le contrôle au pire prix permis, coûts compris."""
 
     account_ref: str
     symbol: str
     side: Side
     order_type: OrderType
+    reference_price: Decimal
+    point: Decimal
     stop_loss: Decimal
     take_profit: Decimal | None
     volume_lots: Decimal
@@ -144,7 +148,7 @@ def plan_registration_refusals(
 
     Limite : un mandat qui ne liste aucun symbole ne restreint ici aucun rang ; la classe d'actif relève du Risk
     Engine, qui juge chaque ordre."""
-    refusals = _mandate_refusals(plan, mandate)
+    refusals = unsupported_exit_refusals(plan) + _mandate_refusals(plan, mandate)
     phase = (plan.campaign_id, plan.phase_id)
     if any(p.plan_id == plan.plan_id and (p.campaign_id, p.phase_id) != phase for p in registered):
         refusals.append("plan_id déjà pris par une autre phase")
@@ -258,7 +262,7 @@ def _plan_in_force_refusals(
     mandate: Mandate,
     now: datetime,
 ) -> list[str]:
-    refusals: list[str] = []
+    refusals = unsupported_exit_refusals(plan)
     versions = [p for p in registered if (p.campaign_id, p.phase_id) == (plan.campaign_id, plan.phase_id)]
     if not versions or versions[-1] != plan:
         refusals.append("ce plan n'est pas la version en vigueur de sa phase")
@@ -275,20 +279,36 @@ def _plan_in_force_refusals(
     return refusals + _budget_refusals(plan, mandate)
 
 
+def _within(gap: Decimal, signed_points: int, tolerance_points: int, point: Decimal) -> bool:
+    """Écart de prix admis : jamais au-delà de la distance signée, plus court de la tolérance au plus."""
+    return (signed_points - tolerance_points) * point <= gap <= signed_points * point
+
+
+def _matches(rank: RecetteRank, request: EntryRequest) -> bool:
+    """L'ordre correspond au rang par le type, la taille et ses distances au prix de référence, sans arrondi."""
+    if (rank.order_type, rank.volume_lots) != (request.order_type, request.volume_lots):
+        return False
+    tolerance, point = rank.distance_tolerance_points, request.point
+    away = 1 if request.side is Side.BUY else -1  # sens de l'objectif vu du prix de référence
+    stop_gap = away * (request.reference_price - request.stop_loss)
+    if not _within(stop_gap, rank.stop_distance_points, tolerance, point):
+        return False
+    if rank.target_distance_points is None or request.take_profit is None:
+        return rank.target_distance_points is None and request.take_profit is None
+    target_gap = away * (request.take_profit - request.reference_price)
+    return _within(target_gap, rank.target_distance_points, tolerance, point)
+
+
 def _rank_refusals(
     plan: RecettePhasePlan, request: EntryRequest, journal: PhaseJournal, now: datetime
 ) -> tuple[RecetteRank | None, list[str]]:
-    shape = (
-        request.symbol,
-        request.side,
-        request.order_type,
-        request.stop_loss,
-        request.take_profit,
-        request.volume_lots,
-    )
-    # le contrat interdit deux rangs égaux aux fenêtres qui se chevauchent : un seul au plus convient à cet instant
+    # le contrat interdit deux rangs de même symbole et de même sens à un même instant : un seul au plus
     match = next(
-        (r for r in plan.ranks if rank_shape(r) == shape and r.window_start <= now <= r.window_end),
+        (
+            r
+            for r in plan.ranks
+            if (r.symbol, r.side) == (request.symbol, request.side) and r.window_start <= now <= r.window_end
+        ),
         None,
     )
     refusals: list[str] = []
@@ -296,13 +316,16 @@ def _rank_refusals(
         refusals.append("taille différente du volume minimal du symbole")
     if request.stop_loss_usd <= 0:
         refusals.append("perte au stop non calculée")
-    if match is None:
+    if request.reference_price <= 0 or request.point <= 0:
+        refusals.append("prix de référence ou point du symbole absent")
+        match = None
+    if match is None or not _matches(match, request):
         refusals.append("aucun rang du plan ne correspond à cette intention")
         return None, refusals
     if match.rank in journal.consumed_ranks:
         refusals.append(f"rang {match.rank} déjà consommé")
-    if request.stop_loss_usd > match.max_loss_usd:
-        refusals.append(f"perte au stop au-dessus de celle du rang {match.rank}")
+    if request.stop_loss_usd > match.estimated_stop_risk_usd:
+        refusals.append(f"perte au stop au-dessus du risque estimé signé au rang {match.rank}")
     return match, refusals
 
 

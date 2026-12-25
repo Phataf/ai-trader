@@ -1,23 +1,22 @@
-"""Plan de phase de recette signé (ADR 0049 et son amendement 1).
+"""Plan de phase de recette signé (ADR 0049 et ses amendements 1 et 2).
 
-Document distinct du mandat et rattaché à lui, signé par le propriétaire : plafonds de demandes par portée, budgets de
-perte et liste des ouvertures prévues (les « rangs »). Une version ne fait que resserrer la précédente ; une phase
-suivante ne relève rien de ce qui vaut pour la campagne. Les règles d'enregistrement et d'usage vivent dans
-``traderia.control.phase_plan``. Aucune valeur de plafond n'est écrite dans le code : le plan les porte.
+Document distinct du mandat et rattaché à lui, signé par le propriétaire : horizon de la phase, plafonds de demandes par
+portée, budgets de perte et liste des ouvertures prévues (les « rangs »). Un rang signe des distances en points, jamais
+un prix. Une version ne fait que resserrer la précédente ; une phase suivante ne relève rien de ce qui vaut pour la
+campagne. Les règles d'enregistrement et d'usage vivent dans ``traderia.control.phase_plan``. Aucune valeur de plafond
+n'est écrite dans le code : le plan les porte.
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from decimal import Decimal
 from typing import Annotated, Final, Literal, get_args
 from uuid import UUID
 
 from pydantic import Field, model_validator
 
 from .base import AccountRef, ContractModel, PositiveDecimal, Slug, Symbol, UtcDatetime
-from .enums import OrderType, Side, TradingMode
-from .orders import _check_levels
+from .enums import OrderType, Side, StrategyHorizon, TradingMode
 
 CapMeasure = Literal["TRADE_REQUESTS", "OPEN_ATTEMPTS", "OPENS", "ACCEPTANCE_ORDERS"]
 CapScope = Literal["PHASE", "CAMPAIGN"]
@@ -40,25 +39,24 @@ class RecetteCap(ContractModel):
 
 
 class RecetteRank(ContractModel):
-    """Une ouverture prévue : consommée une fois, jamais libérée (ADR 0049, § 2)."""
+    """Une ouverture prévue : consommée une fois, jamais libérée (ADR 0049, § 2). Les distances se comptent en points du
+    symbole depuis le prix de référence, ``ask`` à l'achat et ``bid`` à la vente (amendement 2)."""
 
     rank: Annotated[int, Field(ge=1)]
     symbol: Symbol
     side: Side
     order_type: Literal[OrderType.MARKET]  # tout autre type demandera une version suivante du contrat
-    stop_loss: PositiveDecimal
-    take_profit: PositiveDecimal | None = None  # comparé à l'identique, absence comprise
+    stop_distance_points: Annotated[int, Field(ge=1)]  # la plus longue admise
+    target_distance_points: Annotated[int, Field(ge=1)] | None = None  # son absence doit aussi correspondre
+    distance_tolerance_points: Annotated[int, Field(ge=1)]  # vers le plus court seulement
+    close_after_seconds: Annotated[int, Field(ge=1)] | None = None  # sortie prévue : refusée sans pièce
+    tightened_stop_distance_points: Annotated[int, Field(ge=1)] | None = None  # sortie prévue : refusée sans pièce
     volume_lots: PositiveDecimal  # à l'usage : égal au volume minimal du symbole
     window_start: UtcDatetime
     window_end: UtcDatetime
-    max_loss_usd: PositiveDecimal  # coûts compris ; vérifiée à l'usage
+    estimated_stop_risk_usd: PositiveDecimal  # risque estimé au stop, coûts compris ; vérifié à l'usage
     expected_outcome: ExpectedOutcome
     note: Annotated[str, Field(min_length=1, max_length=500, pattern=r"\S")] | None = None  # jamais lue
-
-
-def rank_shape(rank: RecetteRank) -> tuple[str, Side, OrderType, Decimal, Decimal | None, Decimal]:
-    """Ce qu'une intention peut comparer à un rang."""
-    return (rank.symbol, rank.side, rank.order_type, rank.stop_loss, rank.take_profit, rank.volume_lots)
 
 
 class RecettePhasePlan(ContractModel):
@@ -69,6 +67,7 @@ class RecettePhasePlan(ContractModel):
     campaign_id: Slug
     phase_id: Slug
     previous_phase_id: Slug | None = None  # None : première phase de la campagne
+    horizon: Literal[StrategyHorizon.SCALP, StrategyHorizon.INTRADAY]  # gardé par toutes les versions de la phase
     version: Annotated[int, Field(ge=1)]
     supersedes_version: Annotated[int, Field(ge=1)] | None = None
     issued_at: UtcDatetime
@@ -167,8 +166,8 @@ def _check_ranks(plan: RecettePhasePlan) -> None:
     for index, first in enumerate(plan.ranks):
         for second in plan.ranks[index + 1 :]:
             overlap = first.window_start <= second.window_end and second.window_start <= first.window_end
-            if overlap and rank_shape(first) == rank_shape(second):
-                raise ValueError(f"rangs {first.rank} et {second.rank} identiques aux fenêtres qui se chevauchent")
+            if overlap and (first.symbol, first.side) == (second.symbol, second.side):
+                raise ValueError(f"rangs {first.rank} et {second.rank} : même symbole, même sens, fenêtres partagées")
 
 
 def _check_rank(plan: RecettePhasePlan, rank: RecetteRank) -> None:
@@ -176,9 +175,31 @@ def _check_rank(plan: RecettePhasePlan, rank: RecetteRank) -> None:
         raise ValueError(f"rang {rank.rank} : fenêtre vide ou inversée")
     if rank.window_start < plan.valid_from or rank.window_end > plan.valid_until:
         raise ValueError(f"rang {rank.rank} : fenêtre hors de la validité du plan")
-    _check_levels(rank.side, None, rank.stop_loss, rank.take_profit)
-    if rank.max_loss_usd > plan.phase_loss_budget_usd:
-        raise ValueError(f"rang {rank.rank} : perte maximale au-dessus du budget de phase")
+    _check_distances(rank)
+    if rank.estimated_stop_risk_usd > plan.phase_loss_budget_usd:
+        raise ValueError(f"rang {rank.rank} : risque estimé au stop au-dessus du budget de phase")
+
+
+def _check_distances(rank: RecetteRank) -> None:
+    tolerance = rank.distance_tolerance_points
+    target = rank.target_distance_points
+    if tolerance >= rank.stop_distance_points or (target is not None and tolerance >= target):
+        raise ValueError(f"rang {rank.rank} : la tolérance atteint la distance du stop ou de l'objectif")
+    tightened = rank.tightened_stop_distance_points
+    if tightened is not None and tightened >= rank.stop_distance_points:
+        raise ValueError(f"rang {rank.rank} : le stop resserré n'est pas plus proche que le stop")
+
+
+def unsupported_exit_refusals(plan: RecettePhasePlan) -> list[str]:
+    """Aucune pièce ne ferme après une durée ni ne resserre un stop : un plan qui signe l'une de ces sorties est refusé
+    avant la phrase de passe, à l'enregistrement et à l'usage. Chaque refus tombe avec la pièce qui exécute la sortie,
+    jamais avant (ADR 0049, amendement 2)."""
+    refusals: list[str] = []
+    if any(rank.close_after_seconds is not None for rank in plan.ranks):
+        refusals.append("sortie prévue non exécutable : fermeture après une durée")
+    if any(rank.tightened_stop_distance_points is not None for rank in plan.ranks):
+        refusals.append("sortie prévue non exécutable : stop resserré")
+    return refusals
 
 
 def campaign_end(first: RecettePhasePlan) -> datetime:
@@ -203,6 +224,7 @@ _SAME_PHASE: Final = (
     "campaign_id",
     "phase_id",
     "previous_phase_id",
+    "horizon",
     "mandate_id",
     "mode",
     "account_ref",
@@ -260,6 +282,7 @@ _CAMPAIGN_CLASSIFIED: Final = frozenset(
         "plan_id",
         "phase_id",
         "previous_phase_id",
+        "horizon",
         "mandate_version",
         "valid_from",
         "valid_until",

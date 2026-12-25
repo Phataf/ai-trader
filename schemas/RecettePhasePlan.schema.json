@@ -37,17 +37,27 @@
     },
     "RecetteRank": {
       "additionalProperties": false,
-      "description": "Une ouverture prévue : consommée une fois, jamais libérée (ADR 0049, § 2).",
+      "description": "Une ouverture prévue : consommée une fois, jamais libérée (ADR 0049, § 2). Les distances se comptent en points du\nsymbole depuis le prix de référence, ``ask`` à l'achat et ``bid`` à la vente (amendement 2).",
       "properties": {
-        "expected_outcome": {
-          "enum": [
-            "EXECUTED",
-            "BROKER_REFUSAL"
+        "close_after_seconds": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
           ],
-          "title": "Expected Outcome",
-          "type": "string"
+          "default": null,
+          "title": "Close After Seconds"
         },
-        "max_loss_usd": {
+        "distance_tolerance_points": {
+          "minimum": 1,
+          "title": "Distance Tolerance Points",
+          "type": "integer"
+        },
+        "estimated_stop_risk_usd": {
           "anyOf": [
             {
               "exclusiveMinimum": 0.0,
@@ -57,7 +67,15 @@
               "type": "string"
             }
           ],
-          "title": "Max Loss Usd"
+          "title": "Estimated Stop Risk Usd"
+        },
+        "expected_outcome": {
+          "enum": [
+            "EXECUTED",
+            "BROKER_REFUSAL"
+          ],
+          "title": "Expected Outcome",
+          "type": "string"
         },
         "note": {
           "anyOf": [
@@ -87,17 +105,10 @@
         "side": {
           "$ref": "#/$defs/Side"
         },
-        "stop_loss": {
-          "anyOf": [
-            {
-              "exclusiveMinimum": 0.0,
-              "type": "number"
-            },
-            {
-              "type": "string"
-            }
-          ],
-          "title": "Stop Loss"
+        "stop_distance_points": {
+          "minimum": 1,
+          "title": "Stop Distance Points",
+          "type": "integer"
         },
         "symbol": {
           "maxLength": 32,
@@ -106,21 +117,31 @@
           "title": "Symbol",
           "type": "string"
         },
-        "take_profit": {
+        "target_distance_points": {
           "anyOf": [
             {
-              "exclusiveMinimum": 0.0,
-              "type": "number"
-            },
-            {
-              "type": "string"
+              "minimum": 1,
+              "type": "integer"
             },
             {
               "type": "null"
             }
           ],
           "default": null,
-          "title": "Take Profit"
+          "title": "Target Distance Points"
+        },
+        "tightened_stop_distance_points": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tightened Stop Distance Points"
         },
         "volume_lots": {
           "anyOf": [
@@ -150,11 +171,12 @@
         "symbol",
         "side",
         "order_type",
-        "stop_loss",
+        "stop_distance_points",
+        "distance_tolerance_points",
         "volume_lots",
         "window_start",
         "window_end",
-        "max_loss_usd",
+        "estimated_stop_risk_usd",
         "expected_outcome"
       ],
       "title": "RecetteRank",
@@ -210,6 +232,14 @@
       "minimum": 1,
       "title": "Closing Reserve Requests",
       "type": "integer"
+    },
+    "horizon": {
+      "enum": [
+        "SCALP",
+        "INTRADAY"
+      ],
+      "title": "Horizon",
+      "type": "string"
     },
     "issued_at": {
       "format": "date-time",
@@ -329,6 +359,7 @@
     "plan_id",
     "campaign_id",
     "phase_id",
+    "horizon",
     "version",
     "issued_at",
     "mandate_id",

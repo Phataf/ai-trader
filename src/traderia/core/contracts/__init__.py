@@ -182,6 +182,7 @@ from .phase import (
     campaign_change_is_tightening,
     campaign_end,
     phase_plan_change_is_tightening,
+    unsupported_exit_refusals,
 )
 from .portfolio import (
     COMPARED_APPROACHES,
@@ -502,4 +503,5 @@ __all__ = [
     "phase_plan_change_is_tightening",
     "real_loss_budget_refusals",
     "status_change_refusals",
+    "unsupported_exit_refusals",
 ]
