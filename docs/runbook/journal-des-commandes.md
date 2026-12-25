@@ -84,7 +84,10 @@ la compose encore.
 - **Refus certain avant l'envoi** : rien n'est écrit, rien n'est parti. Les sorties continuent ; les entrées attendent
   une relecture du journal (`open_entries`). Un refus du bail ou un identifiant déjà servi n'est pas un refus certain :
   une première tentative a pu tenir. Il ferme la passerelle.
-- **Refus après l'envoi** : la base garde `SENDING`. La passerelle se ferme, même si le refus est certain.
+- **Refus après l'envoi** : la base garde `SENDING`. La passerelle se ferme, même si le refus est certain. Une
+  exception : l'issue d'une **entrée** s'écrit avec son numéro d'ordre. Si cette écriture échoue, la passerelle écrit
+  aussitôt l'issue seule, `UNKNOWN`. Acceptée, seules les entrées attendent et les sorties partent ; refusée, tout se
+  ferme.
 
 **Tant que la reconstruction échoue, aucune sortie ne part de Python.** Le stop serveur et le gardien sont alors les
 seules protections du compte. Le service devra recommencer avec un délai et une alerte ; il n'existe pas encore.
@@ -101,6 +104,7 @@ seules protections du compte. Le service devra recommencer avec un délai et une
 | `command_journal.clock_gap` | avertissement | écart entre l'horloge du poste et celle de la base ; ne refuse rien |
 | `gateway.closed` | critique | écriture en échec ou incertaine : plus rien ne part du compte avant une reconstruction |
 | `gateway.rebuild_failed` | critique | la reconstruction a échoué, tout reste fermé : vérifier PostgreSQL, puis le terminal |
+| `gateway.unknown_not_written` | avertissement | après un envoi, l'issue seule n'a pas pu s'écrire non plus : `gateway.closed` suit |
 | `gateway.command_set_aside` | critique | une commande reste `SENDING` : les entrées du compte sont retenues au moins jusqu'à la prochaine reconstruction ; ne rien corriger à la main, prévenir |
 | `gateway.entries_held` | avertissement | les entrées attendent une issue certaine ; les sorties partent |
 | `gateway.entries_unreadable` | avertissement | relecture du journal impossible : les entrées restent retenues |

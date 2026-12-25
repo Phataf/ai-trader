@@ -20,6 +20,7 @@ réponses ne changent pas.
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Final, Protocol
 from uuid import UUID
@@ -38,6 +39,7 @@ _log = get_logger(__name__)
 _NEEDS_A_NUMBER: Final = frozenset({CommandStatus.SENT, CommandStatus.FILLED, CommandStatus.PARTIALLY_FILLED})
 _NO_NUMBER: Final = "sans numéro d'ordre"
 _MALFORMED: Final = "compte rendu mal formé"
+_REPEAT: Final = timedelta(minutes=5)  # une alerte dite une seule fois se perd
 ORDER_NOT_READ: Final = "HISTORY_ORDER_MISSING"
 DEAL_WITHOUT_POSITION: Final = "DEAL_POSITION_MISSING"
 DEAL_OF_ANOTHER_POSITION: Final = "DEAL_POSITION_MISMATCH"
@@ -85,6 +87,7 @@ class OutcomeReports:
         self._journal = journal
         self._clock = clock
         self._origin = data_origin
+        self._unwritten: dict[UUID, datetime] = {}  # entrées dont l'écriture a échoué, et quand cela s'est dit
 
     def sent(
         self, command: OrderCommand, status: CommandStatus, reason: str, result: BrokerTradeResult
@@ -133,11 +136,33 @@ class OutcomeReports:
     def write(
         self, command: OrderCommand, before: CommandStatus, outcome: EntryOutcome, report: ExecutionReport
     ) -> None:
-        """Écrit l'issue et le numéro ensemble. Une écriture en échec remonte : la passerelle retient déjà ce qu'il
-        faut."""
-        if not self._journal.move_entry(command.command_id, before, outcome.status, outcome.reason, report):
+        """Écrit l'issue et le numéro ensemble. Une écriture en échec se dit, puis remonte : la passerelle retient déjà
+        ce qu'il faut."""
+        command_id = command.command_id
+        try:
+            attached = self._journal.move_entry(command_id, before, outcome.status, outcome.reason, report)
+        except Exception as error:  # le texte de l'erreur peut nommer un serveur : seul son type est gardé
+            self._tell_unwritten(report, type(error).__name__)
+            raise
+        if self._unwritten.pop(command_id, None) is not None:
+            _log.warning("outcome_report.written_at_last", command_id=str(command_id))
+        if not attached:
             _log.critical(
                 "outcome_report.number_refused", command_id=str(command.command_id), order_ticket=report.order_ticket
+            )
+
+    def _tell_unwritten(self, report: ExecutionReport, error_type: str) -> None:
+        """Tout de suite, puis toutes les cinq minutes : la réconciliation réessaie à chaque passage. Le numéro et
+        l'état annoncés par le courtier ne sont plus nulle part ailleurs."""
+        now, last = self._clock.now(), self._unwritten.get(report.command_id)
+        if last is None or not timedelta(0) <= now - last < _REPEAT:
+            self._unwritten[report.command_id] = now
+            _log.critical(
+                "outcome_report.not_written",
+                command_id=str(report.command_id),
+                order_ticket=report.order_ticket,
+                status=report.status.value,
+                error_type=error_type,
             )
 
     def _report(self, command: OrderCommand, status: CommandStatus, **known: object) -> ExecutionReport | None:
