@@ -147,6 +147,23 @@ propre accord.
    continuent.
 8. **Une position que le programme n'a pas ouverte** n'est pas fermée par lui. Il alerte et retient les entrées. Une
    seule exception est proposée, sous l'arrêt d'urgence : question 8.
+9. **La liste des ordres en attente ne retient aucune fermeture.** Ce point a été ajouté après l'acceptation de ce
+   texte, avec l'accord du propriétaire. Une fermeture ne tire rien de cette liste : sa cible, son volume et la
+   protection contre un doublon viennent de la base et des positions.
+   - Les sorties se décident sur les positions attestées. Une fermeture part après une nouvelle lecture des positions,
+     jamais sur la liste des ordres. Une panne du terminal, de la session, du bail ou de la base interrompt toujours
+     le passage.
+   - Liste absente, ou incomplète parce qu'elle montre un ordre que le programme ne connaît pas : les entrées sont
+     fermées, un arrêt demandé ne finit pas, et une alerte critique le dit. Les sorties restent examinées, même si une
+     annulation ne peut pas se décider faute de liste : l'état écrit est « dégradé », jamais « en pause » pour cette
+     seule cause (§ 10).
+   - Le compte ne se prouve vide que sur une liste complète. Un ordre vu, même inconnu, efface une preuve d'avant ;
+     une liste absente ne l'efface pas (§ 8, coupure longue).
+   - Un ordre ne passe pour parti que sur une liste complète.
+   - **Le programme n'annule pas un ordre qu'il ne connaît pas, même sous l'arrêt d'urgence** (§ 8). Un ordre d'un type
+     inconnu se retire à la main. Un ordre en cours d'ajout, de modification ou de retrait attend de redevenir lisible.
+     Le gardien, quand il est qualifié, demande sous cet arrêt le retrait de tous les ordres.
+   - Une fermeture dont la précédente a une issue inconnue attend toujours sa preuve.
 
 **Les transactions**
 - La première lecture prend tout l'historique du compte. Les suivantes partent de la dernière transaction écrite, avec
