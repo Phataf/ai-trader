@@ -61,6 +61,7 @@ from traderia.control_service.exit_recovery import ExitRecovery, RecoveryPhase
 from traderia.control_service.loop import Intake
 from traderia.control_service.mandate_exits import MandateExits
 from traderia.control_service.stop_exits import StopExits
+from traderia.control_service.unproven_outcomes import NUMBERLESS_HELD, NUMBERLESS_OVER, UnprovenOutcomes
 from traderia.control_service.xm_loop import Halt, XmAccountLoop, XmLoopSettings, XmState
 from traderia.core.contracts import KillSwitchLevel, KillSwitchState, ManagementCommand, SymbolSpec, TradingMode
 from traderia.core.contracts.enums import CommandStatus, Side
@@ -623,6 +624,10 @@ class Program:
                 exits=self.exits,
                 numbers=NothingMissing(),
                 outcomes=outcomes,
+                unproven=UnprovenOutcomes(account_ref=A, monotonic=self.monotonic),
+                numberless=UnprovenOutcomes(
+                    account_ref=A, monotonic=self.monotonic, held=NUMBERLESS_HELD, over=NUMBERLESS_OVER
+                ),
                 brief=nullcontext,
                 register=self.done,
                 market=self.done,

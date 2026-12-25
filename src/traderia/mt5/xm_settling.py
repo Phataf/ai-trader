@@ -63,6 +63,7 @@ _MARKET: Final = {Side.BUY: BrokerOrderType.BUY, Side.SELL: BrokerOrderType.SELL
 _MAY_STILL_COME: Final = frozenset({ReconcileStatus.INCOMPLETE, ReconcileStatus.NO_TRACE})
 
 OFFSET_MARGIN: Final = timedelta(hours=1)  # changement d'heure entre l'envoi et la relecture ; réponse tardive
+_NOT_READ: Final = "NOT_READ"
 FARTHEST_WEST: Final = timedelta(hours=-12)
 FARTHEST_EAST: Final = timedelta(hours=14)
 HELD_TOO_LONG: Final = timedelta(minutes=1)  # une entrée due que le quota retient depuis ce temps passe devant
@@ -143,6 +144,10 @@ class OutcomesRead:
     failures: tuple[Exception, ...] = ()
     """Les erreurs mises de côté, sauf un quota qui a manqué. À lever par l'appelant, la plus grave d'abord."""
 
+    unproven: tuple[str, ...] = ()
+    """La sorte de chaque commande encore sans issue prouvée, pour l'alerte : ``ENTRY``, une action de gestion, ou
+    ``NOT_READ`` si la commande n'a pas été relue. Vide si et seulement si ``settled``."""
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class XmOutcomes:
@@ -180,19 +185,26 @@ class XmOutcomes:
         left = [entry for entry in entries if entry.command_id not in found]
         spaced |= {entry.command_id: partial(self._already_written, entry) for entry in left}
         question, first = frozenset(spaced), self._held_too_long(spaced)
-        settled = [] if first is None else [self._apart(errors, first, spaced.pop(first))]
-        settled += [
-            self._apart(errors, one[0], partial(self._one, *one))
+        settled: dict[UUID, bool | None] = {}
+        if first is not None:
+            settled[first] = self._apart(errors, first, spaced.pop(first))
+        settled |= {
+            one[0]: self._apart(errors, one[0], partial(self._one, *one))
             for one in sorted(known, key=lambda one: self._turn(one[0]))
             if not isinstance(one[1], OrderCommand)
-        ]
+        }
         ours = {key for key, error in errors.items() if key != first and not isinstance(error, QuotaBusyError)}
         unread = frozenset(ours | (set(found) - set(unknown)))  # une commande mise de côté n'est pas relue non plus
-        settled += self._spaced(errors, {key: spaced[key] for key in sorted(spaced, key=self._turn)}, question)
+        settled |= self._spaced(errors, {key: spaced[key] for key in sorted(spaced, key=self._turn)}, question)
         # ``SENDING`` attend une reconstruction ; une suite abîmée n'a pas d'état : ni l'un ni l'autre n'est réglé ici.
-        proven = not errors and all(settled) and len(unknown) == len(found)
-        failures = tuple(error for error in errors.values() if not isinstance(error, QuotaBusyError))
-        return OutcomesRead(settled=proven, unread=unread, failures=failures)
+        waiting = (set(found) | question) - {key for key, proven in settled.items() if proven}
+        kinds = {key: _kind(command) for key, command in known}
+        return OutcomesRead(
+            settled=not waiting,
+            unread=unread,
+            failures=tuple(error for error in errors.values() if not isinstance(error, QuotaBusyError)),
+            unproven=tuple(sorted(kinds.get(key, _NOT_READ) for key in waiting)),
+        )
 
     def _held_too_long(self, waiting: Iterable[UUID]) -> UUID | None:
         """La plus ancienne. Une heure qui recule ne prolonge pas l'attente : l'entrée passe aussi."""
@@ -208,12 +220,12 @@ class XmOutcomes:
 
     def _spaced(
         self, errors: dict[UUID, Exception], asked: Mapping[UUID, Callable[[], bool]], question: frozenset[UUID]
-    ) -> list[bool | None]:
+    ) -> dict[UUID, bool | None]:
         """Seulement quand c'est dû. Une commande de plus ou de moins est une question neuve."""
         if not asked or not self.schedule.due(question):
-            return [False for _ in asked]
+            return dict.fromkeys(asked, False)
         failures = len(errors)
-        settled = [self._apart(errors, command_id, one) for command_id, one in asked.items()]
+        settled = {command_id: self._apart(errors, command_id, one) for command_id, one in asked.items()}
         may_come = any(
             isinstance(entry.last, ReconcileResult) and entry.last.status in _MAY_STILL_COME
             for entry in self.outstanding.entries()
@@ -301,6 +313,12 @@ class XmOutcomes:
                 command_id=str(command_id),
                 known=read,
             )
+
+
+def _kind(command: Command | None) -> str:
+    if command is None:
+        return _NOT_READ
+    return "ENTRY" if isinstance(command, OrderCommand) else command.action.value
 
 
 def _seconds(moment: datetime) -> int:

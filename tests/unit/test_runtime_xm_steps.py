@@ -19,6 +19,7 @@ from tests.unit.test_runtime_xm_exits import BARE, BY_HAND, A
 from tests.unit.test_runtime_xm_exits import Bench as ExitBench
 from traderia.control_service.exit_alerts import WaitCause
 from traderia.control_service.loop import Intake
+from traderia.control_service.unproven_outcomes import NUMBERLESS_HELD, NUMBERLESS_OVER, UnprovenOutcomes
 from traderia.control_service.xm_loop import (
     BaseLostError,
     ExitAct,
@@ -80,6 +81,10 @@ class Case:
             exits=self.bench.exits,
             numbers=Numbers(self),
             outcomes=Outcomes(self),
+            unproven=UnprovenOutcomes(account_ref=A, monotonic=self.bench.monotonic),
+            numberless=UnprovenOutcomes(
+                account_ref=A, monotonic=self.bench.monotonic, held=NUMBERLESS_HELD, over=NUMBERLESS_OVER
+            ),
             brief=self.brief,
             register=lambda: self.say("register"),
             market=lambda: self.say("market"),
