@@ -1,7 +1,8 @@
 # ADR 0049 — amendement 2
 
-**Statut.** Proposé, à montrer au propriétaire avant adoption. Il prévaut sur l'ADR 0049 et sur l'amendement 1 pour les
-points ci-dessous.
+**Statut.** Approuvé par le propriétaire le 2026-12-25, texte approuvé SHA-256
+`4555cb782ff93e825977284ff64ae84d4ffbdd90da7c3fce89d3e19e99ffa0f6`. Il prévaut sur l'ADR 0049 et sur l'amendement 1 pour
+les points ci-dessous.
 
 Le propriétaire a accepté le 2026-12-25 les règles suivantes : une distance de stop et un risque estimé au stop au lieu
 d'un prix exact, et une sortie prévue, refusée tant que le programme ne sait pas l'exécuter. **Six points sont nouveaux
