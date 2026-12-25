@@ -7,10 +7,12 @@ boucler sur une erreur mal comprise (identifiants refusés, par exemple, qui pou
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from enum import IntEnum, StrEnum
+from types import MappingProxyType
 from typing import Final
 
-from traderia.core.ports import BrokerConnectionError, BrokerError
+from traderia.core.ports import BrokerConnectionError, BrokerError, BrokerOrder
 from traderia.core.provenance import ProvenanceError
 
 
@@ -102,6 +104,27 @@ class AttestationError(BrokerError, ProvenanceError):
     """Une lecture ne peut pas être attestée : session perdue ou renouvelée pendant la lecture, compte non vérifié, ou
     identité du compte différente au moment de l'attestation. Les données lues ne doivent pas être enregistrées comme
     une observation XM."""
+
+
+class UnsupportedBrokerValueError(BrokerError):
+    """Valeur rapportée par le terminal hors du périmètre du port (type d'ordre stop-limit posé à la main, par
+    exemple) : anomalie à remonter, jamais ignorée."""
+
+
+class UnknownOrder(StrEnum):
+    STOP_LIMIT = "STOP_LIMIT"  # se retire à la main ; exécuté, il donnera son numéro à sa position
+    CLOSE_BY = "CLOSE_BY"  # fermeture par une position opposée : ne deviendra pas une position
+    CHANGING = "CHANGING"  # en cours d'ajout, de modification ou de retrait : passager
+    OTHER = "OTHER"  # valeur que personne n'attend
+
+
+class UnknownOrdersError(UnsupportedBrokerValueError):
+    """La liste des ordres en attente en montre un que le programme ne connaît pas. Elle porte les autres."""
+
+    def __init__(self, *, readable: tuple[BrokerOrder, ...], unknown: Mapping[int, UnknownOrder]) -> None:
+        super().__init__(f"ordres en attente inconnus : {', '.join(map(str, sorted(unknown)))}")
+        self.readable = readable
+        self.unknown = MappingProxyType(dict(unknown))
 
 
 class WrongThreadError(RuntimeError):
