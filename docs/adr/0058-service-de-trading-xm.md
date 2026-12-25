@@ -6,9 +6,10 @@ refuse de démarrer avec autre chose. Le brancher sur XM, même pour lire, deman
 
 Statut : **Acceptée** par le propriétaire le 2026-12-24. Question 1 : oui, en démo seulement. Questions 2 à 8 : oui aux
 réponses recommandées. **La clé de démo ne sert jamais à un compte réel. Le retour à deux services est obligatoire avant
-tout compte réel.** Cinq précisions, acceptées le même jour, sont inscrites aux § 7, 8 et 10 : remise à zéro de la durée
-d'une coupure, coupure juste après le lancement, sortie bloquée par une panne du programme, position sans stop dont
-l'entrée reste sans réponse, sortie sans prix du symbole.
+tout compte réel.** Sept précisions, acceptées le même jour, sont inscrites aux § 7, 8 et 10 et à la question 7 : remise
+à zéro de la durée d'une coupure, coupure juste après le lancement, sortie bloquée par une panne du programme,
+position sans stop dont l'entrée reste sans réponse, sortie sans prix du symbole, délai après une fermeture en échec
+certain, entrées fermées après 10 minutes sans aucun canal d'alerte.
 
 - **Met en œuvre** pour un compte XM les ADR 0005 (chaîne d'ordre), 0044 (racine de composition), 0046 avec son
   amendement 2 (délais quand l'heure est en doute), 0048 (issues inconnues), 0055 (mémoire de l'heure, comptes
@@ -277,12 +278,16 @@ reste telle quelle.**
 | Une fermeture de cette position est peut-être déjà partie, ou cette position, inconnue du carnet, est peut-être celle, renumérotée, d'une fermeture en route | le stop ; alerte à 60 secondes |
 | Terminal ou liaison perdus, marché fermé | le stop, sauf marché fermé |
 | Quota du courtier | une réserve gardée pour les sorties |
+| Fermeture d'avant en échec certain : refusée, échue, annulée ou en échec. L'essai suivant attend 1 seconde, puis 2, 4, 8, 16, 32, et 60 au plus, sans abandon | le stop ; alerte à 60 secondes |
 
 - Un prix du symbole absent, non lu, ancien ou sans heure sûre, un arrêt d'urgence, un registre bloqué ou un gardien
   absent ne retiennent jamais une sortie. Sans prix du symbole, elle part au dernier prix de la position, lu avec elle
   à ce passage. Si ce prix manque ou n'est pas supérieur à zéro, ou si les caractéristiques du symbole manquent ou sont
   périmées, rien ne part : la sortie reste due, le programme réessaie, l'alerte part à 60 secondes et le stop protège.
 - Un mandat illisible empêche seulement de décider les sorties qui en dépendent. Celles déjà dues partent.
+- **Le délai après un échec certain ne vaut jamais pour une issue inconnue** : elle est réconciliée, sans renvoi. Le
+  stop serveur reste sur chaque position. Avant le premier ordre XM, l'alerte de ces échecs doit atteindre le
+  propriétaire par un canal qui marche, et le marché fermé doit être traité.
 - **Coupure longue de la base : c'est le service qui pose l'arrêt d'urgence « tout fermer », après 15 minutes, et le
   gardien ferme.** Le gardien ne ferait rien de lui-même, car le signe de vie continue.
   - La durée se compte sur des échecs répétés. Marché fermé, elle s'arrête et garde sa valeur.
@@ -475,6 +480,16 @@ recommandations.
    **et** un canal à distance a accepté un message depuis moins de 13 heures. La seconde est nécessaire : une
    surveillance en marche ne prouve pas qu'un message peut partir. Le délai de 13 heures est une valeur proposée, pour
    deux messages « tout va bien » par jour. Aucune sortie n'est retenue.
+
+   **Alertes à distance en panne.** Le service XM n'ouvre plus de position dès qu'aucun canal d'alerte à distance ne
+   marche depuis 10 minutes. La limite est atteinte à 10 minutes justes.
+   - Un seul canal qui marche suffit : si le courriel de secours fonctionne, une panne de Telegram seul n'arrête rien.
+   - Les entrées reprennent d'elles-mêmes dès qu'un message est accepté.
+   - Les fermetures et les stops n'attendent jamais ce contrôle.
+   - La durée se compte aussi sur une horloge qui ne recule pas. La surveillance garde l'heure du début de panne à
+     travers ses redémarrages.
+   - Cette limite s'ajoute aux deux autres : une surveillance de moins de deux minutes, un message accepté depuis moins
+     de treize heures. Sans preuve lisible, les entrées restent fermées.
 8. **Sous l'arrêt d'urgence, le programme ferme-t-il aussi une position qu'il n'a pas ouverte ?** Recommandé : oui,
    sous cet arrêt seulement. La référence le définit par « tout fermer, tout bloquer ». Partout ailleurs, il n'y
    touche pas, **même si elle n'a pas de stop** : il alerte. Le gardien fait déjà ainsi sous cet arrêt : le oui aligne
