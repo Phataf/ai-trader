@@ -29,6 +29,7 @@ from typing import Final, Protocol
 from traderia.control.absence import PositionsSnapshot, read_snapshot
 from traderia.control.position_identity import PositionNumbers
 from traderia.control.unprotected import EntryRecord, KnownEntries, StopReading
+from traderia.control_service.orders_watch import OrdersWatch
 from traderia.control_service.repeated_alerts import RepeatedAlerts
 from traderia.core.ports import BrokerOrder, BrokerPosition, Clock
 from traderia.mt5.attested_positions import AttestedAccount, UnprovenReadingError, prove_read
@@ -42,6 +43,8 @@ _log = get_logger(__name__)
 _UNREAD: Final = "xm_reading.entries_unread"
 _FAILURES: Final[tuple[type[Exception], ...]] = (*KNOWN, ValueError)
 """``ValueError`` : ticket rendu deux fois, ou valeur du courtier hors de tout format."""
+_BY_HAND: Final = frozenset({UnknownOrder.STOP_LIMIT, UnknownOrder.OTHER})
+"""Ordres inconnus qui ne passeront pas tout seuls : le propriétaire les retire dans MetaTrader 5."""
 
 
 _ORDER_SHOWN: Final = (UnknownOrdersError, ValueError)
@@ -150,6 +153,7 @@ class AccountReader:
         self._failures = failures
         self._brief = brief
         self._alerts = RepeatedAlerts(monotonic)
+        self._watch = OrdersWatch(account_ref, monotonic=monotonic)
 
     def read(self) -> AccountReading:
         """Au moindre doute sur le courtier, ``UnprovenReadingError`` ou son erreur. Une panne imprévue garde la
@@ -166,12 +170,26 @@ class AccountReader:
             if isinstance(error, ValueError):
                 raise UnprovenReadingError(f"lecture refusée : {kind}") from error
             raise
-        return AccountReading(
+        reading = AccountReading(
             entries=entries,
             positions=found.positions,
             orders=found.orders,
             snapshot=found.snapshot,
             orders_error=found.orders_error,
+        )
+        self._tell_orders(reading)
+        return reading
+
+    def _tell_orders(self, reading: AccountReading) -> None:
+        """Seulement d'une lecture valable : une autre ne dit rien, et ne remet rien à zéro."""
+        if reading.orders_error is None:
+            self._watch.whole()
+            return
+        unknown = reading.unknown_orders
+        self._watch.missing(
+            type(reading.orders_error).__name__,
+            unknown={ticket: why.value for ticket, why in unknown.items()},
+            by_hand=[ticket for ticket, why in unknown.items() if why in _BY_HAND],
         )
 
     def _proven(self, kept: _Kept) -> _Found:

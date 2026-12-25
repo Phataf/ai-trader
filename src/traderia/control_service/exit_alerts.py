@@ -13,6 +13,9 @@ journal chacun, avec le compte, le ticket d'origine de la sortie et l'instant o�
   la boucle ne tourne plus. ``exits_decided`` faux en est une autre : depuis 60 secondes, aucune décision de sortie
   n'est allée au bout (positions illisibles, décision en échec). Une fermeture peut être due sans que personne le sache.
 
+Le service XM le dit aussi par une ligne à part, critique (``say_undecided``) : ``xm_exits.not_decided``, répétée toutes
+les 5 minutes, puis ``xm_exits.decided_again``.
+
 **Le temps se compte depuis le moment où la fermeture est devenue due**, lu au carnet, jamais depuis le dernier essai :
 un redémarrage ne le remet pas à zéro, et chaque fermeture en retard se redit au premier passage. L'horloge monotone
 compte aussi, au cas où l'heure du poste reculerait.
@@ -38,6 +41,7 @@ from enum import StrEnum
 from typing import Final
 
 from traderia.control.exit_book import ExitEvent, ExitOpened
+from traderia.control_service.repeated_alerts import RepeatedAlerts
 from traderia.core.ports import Clock
 from traderia.observability.logging import get_logger
 
@@ -48,6 +52,7 @@ REPEAT_SECONDS: Final = 300.0
 WATCHING_SECONDS: Final = 60.0
 DECIDED_WITHIN_SECONDS: Final = 60.0
 POSITION_GONE: Final = "POSITION_GONE"
+_NOT_DECIDED: Final = "xm_exits.not_decided"
 
 
 class WaitCause(StrEnum):
@@ -94,6 +99,8 @@ class ExitAlerts:
         self._causes: dict[DueSince, WaitCause] = {}
         self._watched_at: float | None = None
         self._decided_at: float | None = None
+        self._started_at = monotonic()
+        self._undecided = RepeatedAlerts(monotonic)
 
     @property
     def why_waiting(self) -> Mapping[DueSince, WaitCause]:
@@ -122,6 +129,18 @@ class ExitAlerts:
     def decided(self) -> None:
         """Une décision de sortie est allée au bout, pour toutes les positions lues."""
         self._decided_at = self._monotonic()
+
+    def say_undecided(self, *, quiet: bool) -> None:
+        """À chaque passage du service XM : plus aucune sortie ne se décide depuis 60 secondes. Compté depuis la
+        dernière décision, ou depuis le démarrage s'il n'y en a encore eu aucune. ``quiet`` : une coupure, qui a sa
+        propre alerte, et aucune fermeture ne peut attendre ; le compteur continue."""
+        since = self._started_at if self._decided_at is None else self._decided_at
+        waited = self._monotonic() - since
+        if waited < DECIDED_WITHIN_SECONDS:
+            if self._undecided.over(_NOT_DECIDED):
+                _log.info("xm_exits.decided_again", account_ref=self._ref)
+        elif not quiet and self._undecided.due(_NOT_DECIDED):
+            _log.critical(_NOT_DECIDED, account_ref=self._ref, waited_seconds=int(waited))
 
     def look(self, due: Iterable[DueSince] | None) -> None:
         """À chaque passage, après les sorties. ``None`` : carnet illisible."""

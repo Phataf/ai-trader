@@ -89,6 +89,11 @@ class BaseOutage:
         self._locked = False
         self._alerts = RepeatedAlerts(monotonic)
 
+    @property
+    def account_empty(self) -> bool:
+        """Vide au dernier passage complet réussi, et rien n'a été envoyé ni vu depuis."""
+        return self._empty
+
     # --- ce que la boucle rapporte
 
     def sending(self) -> None:

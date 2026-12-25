@@ -103,9 +103,10 @@ class OrderCancelling(Protocol):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ExitParts:
-    """Aucune n'est facultative. ``held`` : les positions réduites à ce que le mandat demande
-    (``held_positions.HeldPositions.of``). ``server_offset`` : l'écart de l'heure du serveur, ``None`` s'il est en
-    doute. ``hedging`` : le compte vérifié tient ses positions une à une."""
+    """``held`` : les positions réduites à ce que le mandat demande (``held_positions.HeldPositions.of``).
+    ``server_offset`` : l'écart de l'heure du serveur, ``None`` s'il est en doute. ``hedging`` : le compte vérifié tient
+    ses positions une à une. ``link_proven`` : la session et la liaison au serveur l'étaient à la dernière réponse.
+    Seule pièce facultative : sans elle, une coupure sur un compte vide donne une alerte de trop, jamais un silence."""
 
     recovery: ExitRecovery
     reader: Reading
@@ -122,6 +123,7 @@ class ExitParts:
     opening: OpeningWait
     outage: BaseOutage
     failures: XmFailures
+    link_proven: Callable[[], bool] | None = None
 
 
 class XmExits:
@@ -388,10 +390,19 @@ class XmExits:
             parts.opening.keep(due)
         if decided:
             parts.alerts.decided()
+        parts.alerts.say_undecided(quiet=self._cut_with_nothing_to_close(due))
         parts.alerts.look(None if due is None else [key for one in due if (key := one.alert_key) is not None])
         if not self._base_lost:
             parts.outage.answered()
             parts.outage.exits_waiting(parts.alerts.why_waiting)
+
+    def _cut_with_nothing_to_close(self, due: tuple[DueExit, ...] | None) -> bool:
+        """La base ou la liaison manque : une autre alerte le dit. Elle suffit si le carnet est relu, sans rien de dû,
+        et si le compte est vide. Sinon, une fermeture a pu devenir due pendant la coupure sans entrer au carnet : arrêt
+        d'urgence, échéance du mandat, stop absent."""
+        linked = self._parts.link_proven
+        cut = self._base_lost or (linked is not None and not linked())
+        return cut and due == () and self._parts.outage.account_empty
 
 
 __all__ = ["ExitDoubt", "ExitParts", "ExitSending", "OrderCancelling", "XmExits"]
