@@ -26,7 +26,7 @@ source de prix, mais il cite le manifeste par son empreinte. Sortie : des `Instr
 | Empreinte différente de celle citée | Refus |
 | Source de prix différente de `<compte du rapport>-bid` (`xm-demo-a-bid`) | Refus |
 | Champ obligatoire absent, `null` ou hors bornes ; `trade_tick_value` nul | Refus, avec le nom du champ. Jamais de valeur de remplacement |
-| `swap_mode` autre que 1 (points) | Refus, comme aujourd'hui |
+| `swap_mode` autre que 1 (points) | Refus. Le mode 0 ne passe que par la voie à coûts déclarés (`backtest.md`, § 6) |
 | Une des quatre valeurs du § 4 manque | Refus |
 
 **Champs obligatoires** : le nom du symbole (clé `symbol` du rapport), `digits`, `point`, `trade_tick_size`,

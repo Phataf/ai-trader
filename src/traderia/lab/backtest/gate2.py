@@ -50,8 +50,9 @@ from traderia.lab.registry.gate2_record import (
 from traderia.lab.validation import Subperiod
 
 from .gate2_measure import Gate2Error, gate2_depth, gate2_region, gate2_subperiods, measure_gains
+from .instruments import SWAP_MODE_0_NOTE
 from .metrics import r_values, trade_count
-from .runner import COSTS_BASIS_KEY, DECLARED_COSTS_MENTIONS, BacktestReport
+from .runner import COSTS_BASIS_KEY, DECLARED_COSTS_MENTIONS, SWAP_UNIT_KEY, BacktestReport
 
 MIN_TRADES_FOR_AMOUNTS: Final = 30
 """Sous ce nombre de trades, un montant lu sur des barres XM laisserait approcher un trade isolé : il est retenu."""
@@ -162,6 +163,7 @@ def assess_gate2(report: BacktestReport, subperiods: Sequence[Subperiod]) -> Gat
     positive = sum(net > 0 for net in by_period)
     origin = weakest_origin(report.result.data_origins)
     declared_costs = COSTS_BASIS_KEY in report.result.metrics
+    reserve = (SWAP_MODE_0_NOTE,) if SWAP_UNIT_KEY in report.result.metrics else ()
     values = r_values(realistic_trades)
     fewest = min(*gains.subperiod_trades, *(trade_count(outcome) for outcome in report.outcomes.values()))
     on_xm_bars = not _XM_ORIGINS.isdisjoint(report.result.data_origins)  # une seule provenance XM suffit
@@ -194,7 +196,7 @@ def assess_gate2(report: BacktestReport, subperiods: Sequence[Subperiod]) -> Gat
         mean_r=sum(values) / len(values) if values else None,
         criteria=criteria,
         amounts_withheld=on_xm_bars and fewest < MIN_TRADES_FOR_AMOUNTS,
-        mentions=DECLARED_COSTS_MENTIONS if declared_costs else (),
+        mentions=(*DECLARED_COSTS_MENTIONS, *reserve) if declared_costs else (),
     )
 
 

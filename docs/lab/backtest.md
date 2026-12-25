@@ -219,7 +219,29 @@ Règles :
   pas vérifiée ; elle sera à établir avant le premier backtest sur un historique XM.
 - **H-SPREAD** : la colonne `spread` d'une barre XM n'est pas une mesure de coût ; elle sert au moteur comme spread de
   la barre, et ne fonde ni un plancher ni une statistique de coût.
-- Seul le mode de swap en points est converti ; les autres sont refusés, jamais devinés.
+- Le mode de swap en points est converti. Le mode 0 n'est admis que par la voie à coûts déclarés (paragraphe suivant).
+  Tout autre mode est refusé, jamais deviné.
+- **Mode de swap 0** (`EURUSD#`, lecture du 2026-12-23 : -7,69 à l'achat, 1,55 à la vente). Dans MQL5, ce mode veut dire
+  « pas de swap », et les deux valeurs n'ont alors aucune unité. Le coût de nuit est donc **inconnu, pas nul**.
+  - Voie mesurée : refus.
+  - Voie à coûts déclarés : un débit des deux côtés, au moins aussi lourd que la pire des deux valeurs lues. Le crédit de
+    1,55 n'est pas retenu. Sans débit lu, refus : il n'y a pas de plancher.
+  - La référence des deux swaps commence par « déclaré, non mesuré : swap_mode 0 au terminal, unité supposée en
+    points ; », suivi de sa source.
+  - Le résultat porte `swap_unit = ASSUMED_POINTS`. Son analyse et les rapports en texte disent « mode de swap 0 : coût
+    de nuit inconnu, unité supposée en points ». Le fichier exploratoire n'a pas de champ pour cette réserve :
+    sous le mode 0, il est refusé. Rien ne s'affiche donc à l'écran du laboratoire tant qu'il ne la porte pas.
+  - Trois hypothèses à présenter ensemble (`cost_hypotheses.py`, § 8), toutes « déclaré, non mesuré ». **Aucune n'est
+    mesurée, certaine ni maximale.**
+
+    | Hypothèse | Swap, points par lot et par nuit, des deux côtés | Commission, USD par lot et par côté | Justification |
+    | --- | --- | --- | --- |
+    | 1, référence | -7,69 | 3,50 | swap : pire valeur lue au terminal ; commission : tarif publié d'un autre type de compte (Zero) |
+    | 2, défavorable | -15,38 | 5,00 | swap doublé : écart de taux ou marge du courtier deux fois plus lourds ; commission : tarif le plus haut trouvé |
+    | 3, très défavorable | -30 | 7,00 | swap : -7,69 lu comme un pourcentage annuel sur 360 jours donne moins de 30 points tant que le cours est sous 1,40 ; commission doublée |
+
+    Les tarifs de commission viennent d'extraits de moteur de recherche, pas de pages lues. Le compte d'`EURUSD#`
+    n'annoncerait aucune commission ; un coût non mesuré n'est pourtant jamais nul ici.
 - Une hypothèse déclarée est au moins aussi prudente que la dernière mesure XM quand elle existe (`prudence_issues`).
 - Aucune valeur n'est tirée des données FTMO (source abandonnée).
 - Les paramètres sont versionnés. Leur empreinte entre dans `ExperimentSpec.cost_assumptions`
@@ -426,6 +448,30 @@ texte d'une erreur vont dans un dossier de sortie, vide et hors de tout dépôt 
 - Deux lancements presque identiques permettent, par soustraction, de retrouver le gain d'un trade. La perte maximale
   cumulée peut être celle d'un seul trade. Aucun contrôle ne l'empêche.
 - Aucune commande de la CLI ne l'appelle encore.
+
+### Plusieurs hypothèses de coûts (`backtest/cost_hypotheses.py`)
+
+Tant que les coûts XM ne sont pas mesurés, un résultat ne vaut que pour les coûts supposés. `compare_cost_hypotheses`
+présente dans un même texte ce qu'il devient sous plusieurs hypothèses, dont des scénarios défavorables.
+
+- **Une hypothèse = une expérience** préenregistrée. `with_declared_costs` change des coûts et rien d'autre ;
+  `hypothesis_request` en fait une demande neuve, dont la référence est la parente. Chacune compte comme un essai de sa
+  famille : ajouter des hypothèses consomme le budget d'essais.
+- **La première est la référence**, suivie de deux autres au moins. Chaque autre est au moins aussi défavorable sur tous
+  les coûts, et plus défavorable sur un au moins. Une hypothèse plus favorable se met en
+  référence. L'heure des swaps ne se classe pas : la même pour toutes.
+- **Refus** si autre chose change : données, stratégie, paramètres, fenêtre, taille, graine, jour du serveur, code ou
+  environnement. Refus aussi d'un résultat interrompu ou produit par un code modifié depuis son commit.
+- **Étiquettes** : chaque coût affiché porte « déclaré, non mesuré ». Une phrase fixe dit qu'aucun n'est mesuré, certain
+  ni maximal. La source écrite avec un coût n'est pas recopiée.
+- **Aucune admission** : exploration seulement. Données `SIMULATED`, ou barres `XM_DEMO` de la voie à coûts déclarés
+  (§ 6) ; un historique externe est refusé, car la porte 2 en admet la source.
+- **Montants** : ceux du rapport exploratoire. Sur des barres XM, s'ils sont retenus pour une hypothèse, ils le sont
+  pour toutes.
+- Limites : le texte seul existe, pas encore de fichier pour l'écran du laboratoire. `from_declared_costs`
+  compare le swap de la première déclaration à celui du terminal ; `with_declared_costs` refuse ensuite tout débit plus
+  favorable que celui de départ. Deux rapports presque identiques permettent, par soustraction, d'approcher
+  un trade.
 
 ## 9. Préparation de l'automatisation (jalons 2.4 à 2.6)
 
