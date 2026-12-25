@@ -234,9 +234,16 @@ class XmExits:
     # --- faire partir
 
     def due(self) -> tuple[DueExit, ...] | None:
-        """``None`` : carnet non relu. Ne lit ni la base ni le courtier."""
+        """``None`` : carnet non relu. Ne lit ni la base ni le courtier. Les fermetures jamais essayées d'abord : les
+        nouveaux essais des autres ne prennent pas leur place dans le quota."""
         closes = due_closes(self._parts.recovery, self._ref)
-        return None if closes is None else closes + self._parts.cancels.due()
+        return None if closes is None else tuple(sorted(closes, key=self._tried)) + self._parts.cancels.due()
+
+    def _tried(self, due: DueExit) -> bool:
+        """Une fermeture a déjà été signée pour cette sortie ; sans carnet relu, on ne sait pas."""
+        book = self._parts.recovery.book
+        duties = () if book is None else book.open_duties(self._ref)
+        return any(bool(one.commands) for one in duties if one.position_ticket == due.position_ticket)
 
     def act(self, due: DueExit) -> ExitAct:
         if self._parts.opening.holds(due, self._symbol(due)):
@@ -266,6 +273,8 @@ class XmExits:
             return ExitAct.BLOCKED
         if cause is WaitCause.MARKET_CLOSED:
             self._parts.opening.refused(due)
+        if done and cause is WaitCause.OTHER:  # la seule autre lecture, « plus due », n'a pas d'alerte
+            self._held_back(due, WaitCause.BROKER_REFUSED)
         if cause is WaitCause.PREVIOUS_UNSETTLED:  # ce n'est pas un essai : il attend la réponse du précédent
             self._answers[due] = last
             return ExitAct.WAITS if self._reread(due) else ExitAct.BLOCKED

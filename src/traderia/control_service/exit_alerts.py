@@ -54,6 +54,7 @@ class WaitCause(StrEnum):
     BASE_SLOW = "BASE_SLOW"
     BASE_DOWN = "BASE_DOWN"
     BROKER_DOWN = "BROKER_DOWN"  # lecture du courtier ou prix en échec
+    BROKER_REFUSED = "BROKER_REFUSED"  # le courtier a répondu non, pour une autre raison que le marché fermé
     MARKET_CLOSED = "MARKET_CLOSED"
     NO_PRICE = "NO_PRICE"  # aucun prix du symbole, ou heure refusée et prix immobile : l'ordre ne peut pas s'écrire
     QUOTA_BUSY = "QUOTA_BUSY"  # la lecture qu'il faut attend une place

@@ -177,9 +177,13 @@ class SignedExitSender:
         clock: Clock,
         alerts: ExitAlerts | None = None,
         price_ready: Callable[[str], bool] | None = None,
+        room: Callable[[], bool] | None = None,
         under_the_stop: Callable[[], ExitIssuing | None] | None = None,
     ) -> None:
-        """``under_the_stop`` : l'émetteur qui cite l'arrêt d'urgence (``ExitIssuer.citing``), relu à chaque fermeture ;
+        """``room`` : ``SendQuota.room``, une place est libre dans le quota. Faux : rien ne se signe, donc aucun échec
+        ne compte, et la sortie repart au passage où une place se libère.
+
+        ``under_the_stop`` : l'émetteur qui cite l'arrêt d'urgence (``ExitIssuer.citing``), relu à chaque fermeture ;
         ``None`` : arrêt levé, ou copie pas encore confirmée. Absent, l'émetteur ordinaire refuse ce motif."""
         self._ref = account_ref
         self._recovery = recovery
@@ -191,6 +195,7 @@ class SignedExitSender:
         self._clock = clock
         self._alerts = alerts
         self._price_ready = price_ready
+        self._room = room
         self._under_the_stop = under_the_stop
 
     def act(self, due: DueExit) -> bool:
@@ -304,6 +309,20 @@ class SignedExitSender:
             return broker_cause(error)
         return None if ready else WaitCause.NO_PRICE
 
+    def _no_room(self, held: BrokerPosition) -> WaitCause | None:
+        """``None`` : une place est libre, ou personne ne le demande ici."""
+        try:
+            free = self._room is None or self._room()
+        except _READ_ERRORS as error:
+            _log.warning(
+                "runtime.exit_room_unread",
+                account_ref=self._ref,
+                position_ticket=held.ticket,
+                error_type=type(error).__name__,
+            )
+            return broker_cause(error)
+        return None if free else WaitCause.QUOTA_BUSY
+
     def _targets(self) -> _Targets | WaitCause:
         """Une lecture : positions, puis ordres en attente ; son début vaut ``positions_as_of``."""
         started = self._clock.now()
@@ -321,9 +340,9 @@ class SignedExitSender:
         return _Targets(reading=reading, positions=positions, orders=orders)
 
     def _signed(self, request: ExitRequest, targets: _Targets, held: BrokerPosition) -> ManagementCommand | WaitCause:
-        unpriced = self._no_price(held)
-        if unpriced is not None:
-            return unpriced
+        unready = self._no_price(held) or self._no_room(held)
+        if unready is not None:
+            return unready
         emergency = self._under_the_stop if request.reason is ManagementReason.KILL_SWITCH else None
         issuer = self._issuer if emergency is None else emergency()  # relu après le prix, juste avant de signer
         if issuer is None:
