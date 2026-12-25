@@ -5,6 +5,8 @@ mandat (``mandate_exits``), durée d'une coupure (``base_outage``), retards (``e
 
 - **Une lecture par passage** (``xm_reading``), la même pour toutes les règles. ``begin`` oublie celle d'avant : après
   une lecture manquée, rien ne se décide.
+- **Un compte cru vide ne l'est plus** dès qu'une lecture, au début ou à la fin du passage, montre une position ou une
+  liste vide que rien ne prouve (``not_empty``). Une panne qui ne dit rien du compte ne change rien.
 - **Chaque règle se juge**, même si une autre échoue ou tombe en panne : un arrêt d'urgence illisible n'empêche pas de
   fermer une position sans stop.
 - **Deux sortes d'ennui.** Une sortie que le carnet ne porte pas est un échec : elle peut manquer. Tout le reste est un
@@ -43,7 +45,7 @@ from traderia.observability.logging import get_logger
 
 from .opening_wait import OpeningWait
 from .xm_failures import KNOWN, XmFailures
-from .xm_reading import AccountReading
+from .xm_reading import AccountReading, UnprovenListError
 
 _log = get_logger(__name__)
 
@@ -141,14 +143,26 @@ class XmExits:
 
     def read(self) -> bool:
         self._reading = None
-        if self._parts.failures.done("positions", self._read):
-            return True
-        self._flat.forget()
-        return False
+        done = False
+        try:
+            done = self._parts.failures.done("positions", self._read)
+        finally:  # un terminal perdu aussi : relié, il peut rendre une liste vide avant d'avoir tout reçu
+            if not done:
+                self._flat.forget()
+        return done
 
     def _read(self) -> bool:
-        reading = self._parts.reader.read()
+        try:
+            reading = self._parts.reader.read()
+        except (BaseLostError, TerminalLostError, ServiceHaltError):  # ne disent rien du compte
+            raise
+        except Exception as error:
+            if isinstance(error, UnprovenListError) or not isinstance(error, KNOWN):  # imprévue : a pu suivre la liste
+                self.not_empty()
+            raise
         self._reading = reading
+        if reading.positions or reading.orders:
+            self._parts.outage.sending()
         self._flat.look(reading.snapshot)
         self._unwritten = not self._noted(reading)
         return True
@@ -290,7 +304,13 @@ class XmExits:
             self._parts.alerts.held_back(key, cause)
 
     def sending(self) -> None:
-        """Juste avant chaque envoi, entrée ou sortie : le compte ne peut plus être cru vide."""
+        """Juste avant chaque envoi, entrée ou sortie."""
+        self.not_empty()
+
+    def not_empty(self) -> None:
+        """Le compte ne peut plus être cru vide : un envoi commence, ou une lecture montre une position, ou une liste
+        vide que rien ne prouve. Un ordre en attente seul ne touche que la règle des longues coupures : il n'est pas une
+        position, et retient déjà la fin d'un arrêt."""
         self._flat.forget()
         self._parts.outage.sending()
 

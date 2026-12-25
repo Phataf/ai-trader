@@ -9,6 +9,8 @@
 - **Une seule** : arrêt d'urgence, stops, règles du mandat, positions en doute et compte vide se jugent sur elle. Deux
   lectures d'un même passage pourraient se contredire.
 - **Une fermeture relit** le courtier avant sa signature, puis avant son départ : elle ne se fie pas à cette lecture.
+- **Une position ou un ordre vu n'est jamais oublié**, même si la suite de la lecture échoue : ``UnprovenListError`` le
+  dit, comme pour une liste vide que rien ne prouve. Le compte ne peut alors plus être cru vide.
 
 Coût : six lectures ordinaires par passage (liaison deux fois, positions, ordres, marge, compte).
 """
@@ -17,6 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from functools import partial
 from typing import Final, Protocol
 
 from traderia.control.absence import PositionsSnapshot, read_snapshot
@@ -25,12 +28,24 @@ from traderia.control.unprotected import EntryRecord, KnownEntries, StopReading
 from traderia.control_service.repeated_alerts import RepeatedAlerts
 from traderia.core.ports import BrokerOrder, BrokerPosition, Clock
 from traderia.mt5.attested_positions import AttestedAccount, UnprovenReadingError, prove_read
+from traderia.mt5.errors import AttestationError
 from traderia.observability.logging import get_logger
 
 from .xm_failures import KNOWN, XmFailures
 
 _log = get_logger(__name__)
 _UNREAD: Final = "xm_reading.entries_unread"
+_FAILURES: Final[tuple[type[Exception], ...]] = (*KNOWN, ValueError)
+"""``ValueError`` : ticket rendu deux fois, ou valeur du courtier hors de tout format."""
+
+
+class UnprovenListError(UnprovenReadingError):
+    """La liste montre une position ou un ordre, puis la lecture échoue ; ou elle est vide, et rien ne le prouve. La
+    cause est l'erreur d'origine : la boucle y reconnaît un terminal, un bail ou une base perdus."""
+
+
+class _ListThenSessionError(UnprovenListError, AttestationError):
+    """La session a changé après la liste : l'erreur garde aussi son propre nom."""
 
 
 class AccountPort(AttestedAccount, Protocol):
@@ -105,17 +120,29 @@ class AccountReader:
         self._alerts = RepeatedAlerts(monotonic)
 
     def read(self) -> AccountReading:
-        """Au moindre doute sur le courtier, ``UnprovenReadingError`` ou son erreur."""
-        entries = self._known()
+        """Au moindre doute sur le courtier, ``UnprovenReadingError`` ou son erreur. Une panne imprévue garde la
+        sienne."""
+        entries, kept = self._known(), _Kept(self._broker)
         try:
-            found, proof = prove_read(
-                self._broker, lease=self._lease, read=self._found, positions=lambda one: one.positions
-            )
-        except ValueError as error:  # ticket rendu deux fois, ou valeur du courtier hors de tout format
-            raise UnprovenReadingError(f"lecture refusée : {type(error).__name__}") from error
+            found = self._proven(kept)
+        except _FAILURES as error:
+            refused, kind = isinstance(error, (UnprovenReadingError, ValueError)), type(error).__name__
+            if kept.seen or (kept.listed and refused):
+                _log.warning("xm_reading.list_not_proven", account_ref=self._ref, error_type=kind)
+                unproven = _ListThenSessionError if isinstance(error, AttestationError) else UnprovenListError
+                raise unproven(f"liste rendue, puis {kind}") from error
+            if isinstance(error, ValueError):
+                raise UnprovenReadingError(f"lecture refusée : {kind}") from error
+            raise
+        return AccountReading(entries=entries, positions=found.positions, orders=found.orders, snapshot=found.snapshot)
+
+    def _proven(self, kept: _Kept) -> _Found:
+        found, proof = prove_read(
+            self._broker, lease=self._lease, read=partial(self._found, kept), positions=lambda one: one.positions
+        )
         if proof.account_ref != self._ref:
             raise UnprovenReadingError("lecture d'un autre compte que celui de cette boucle")
-        return AccountReading(entries=entries, positions=found.positions, orders=found.orders, snapshot=found.snapshot)
+        return found
 
     def _known(self) -> KnownEntries | None:
         try:
@@ -130,10 +157,9 @@ class AccountReader:
             _log.info("xm_reading.entries_read_again", account_ref=self._ref)
         return known
 
-    def _found(self) -> _Found:
-        kept = _Kept(self._broker)
+    def _found(self, kept: _Kept) -> _Found:
         snapshot = read_snapshot(kept, account_ref=self._ref, clock=self._clock, monotonic=self._monotonic)
-        return _Found(positions=kept.last, orders=self._broker.open_orders(), snapshot=snapshot)
+        return _Found(positions=kept.last, orders=kept.open_orders(), snapshot=snapshot)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -144,17 +170,31 @@ class _Found:
 
 
 class _Kept:
-    """Garde les positions que ``read_snapshot`` réduit à leurs numéros : l'heure prise est celle de cette lecture."""
+    """Garde les positions que ``read_snapshot`` réduit à leurs numéros : l'heure prise est celle de cette lecture. Dit
+    aussi ce que le courtier a montré, même si la suite échoue."""
 
     def __init__(self, broker: AccountPort) -> None:
         self._broker = broker
         self.last: tuple[BrokerPosition, ...] = ()
+        self.listed = False  # la liste des positions a été rendue, vide ou non
+        self._resting = False
 
     def positions(
         self, *, symbol: str | None = None, magic: int | None = None, comment: str | None = None
     ) -> tuple[BrokerPosition, ...]:
         self.last = self._broker.positions(symbol=symbol, magic=magic, comment=comment)
+        self.listed = True
         return self.last
 
+    def open_orders(self) -> tuple[BrokerOrder, ...]:
+        orders = self._broker.open_orders()
+        self._resting = bool(orders)
+        return orders
 
-__all__ = ["AccountPort", "AccountReader", "AccountReading"]
+    @property
+    def seen(self) -> bool:
+        """Une position ou un ordre en attente."""
+        return bool(self.last) or self._resting
+
+
+__all__ = ["AccountPort", "AccountReader", "AccountReading", "UnprovenListError"]

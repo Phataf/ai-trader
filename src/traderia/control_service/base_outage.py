@@ -85,14 +85,15 @@ class BaseOutage:
         self._cut = _Lasting()
         self._slow: dict[DueSince, _Lasting] = {}
         self._empty = False  # prouvé au dernier passage complet réussi
-        self._sent = False  # un envoi a commencé depuis ce passage
+        self._sent = False  # un envoi a commencé depuis ce passage, ou une lecture l'a contredit
         self._locked = False
         self._alerts = RepeatedAlerts(monotonic)
 
     # --- ce que la boucle rapporte
 
     def sending(self) -> None:
-        """Appelée avant chaque envoi : le compte ne peut plus être cru vide."""
+        """Appelée avant chaque envoi, et par toute lecture qui contredit un compte vide : il ne peut plus être cru
+        vide."""
         self._empty, self._sent = False, True
 
     def answered(self) -> None:
