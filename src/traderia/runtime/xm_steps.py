@@ -243,7 +243,7 @@ class XmAccountSteps:
 
     def left(self) -> Left | None:
         reading = self._parts.exits.reading
-        if reading is None:
+        if reading is None or not reading.orders_whole:  # un ordre en attente peut encore s'exécuter
             return None
         try:
             entries = self._parts.states.entries(self._ref)

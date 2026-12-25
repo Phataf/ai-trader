@@ -131,6 +131,10 @@ def test_a_list_that_nothing_proves_has_its_own_name(reading: Reading, doubt: Ca
 LATER = [BrokerError("courtier"), QuotaBusyError("occupé"), BrokerDisconnectedError("terminal")]
 
 
+WIDER = [BrokerDisconnectedError("terminal")]
+"""Parmi ces trois pannes, la seule qui dépasse la liste des ordres : les deux autres laissent la lecture valable."""
+
+
 def kind(error: Exception) -> str:
     return type(error).__name__
 
@@ -143,7 +147,7 @@ def test_a_position_seen_is_never_lost_by_a_later_failure(reading: Reading, erro
     assert caught.value.__cause__ is error
 
 
-@pytest.mark.parametrize("error", LATER, ids=kind)
+@pytest.mark.parametrize("error", WIDER, ids=kind)
 def test_a_position_seen_is_never_lost_by_unread_orders(reading: Reading, error: Exception) -> None:
     reading.account.orders_error = error
     with pytest.raises(UnprovenListError) as caught:
@@ -180,7 +184,7 @@ def test_an_empty_list_followed_by_a_failure_keeps_that_error(reading: Reading, 
     assert caught.value is error
 
 
-@pytest.mark.parametrize("error", LATER, ids=kind)
+@pytest.mark.parametrize("error", WIDER, ids=kind)
 def test_an_empty_list_followed_by_unread_orders_keeps_that_error(reading: Reading, error: Exception) -> None:
     reading.account.held, reading.account.orders_error = (), error
     with pytest.raises(type(error)) as caught:
