@@ -36,11 +36,7 @@ jobs:
       # compatibilité Windows ; PostgreSQL 16 fait foi sous Linux et dans integration-pg.
       - name: PostgreSQL de test (Linux)
         if: runner.os == 'Linux'
-        run: |
-          docker run -d --name traderia-ci-pg -e POSTGRES_HOST_AUTH_METHOD=trust -e TZ=UTC -p 127.0.0.1:5432:5432             public.ecr.aws/docker/library/postgres:16.15@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657
-          for i in $(seq 1 60); do docker exec traderia-ci-pg pg_isready -U postgres -h 127.0.0.1 && break; sleep 1; done
-          docker exec traderia-ci-pg pg_isready -U postgres -h 127.0.0.1
-          echo "TRADERIA_TEST_PG_CONTAINER=traderia-ci-pg" >> "$GITHUB_ENV"
+        run: bash scripts/start_ci_postgres.sh
       - name: PostgreSQL de test (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -73,22 +69,12 @@ jobs:
 
   # Contrôle obligatoire de main : ne pas renommer ce job sans mettre à jour la protection.
   # Tests d'intégration PostgreSQL 16 (jalon 1.2), dans un ordre fixe : même image, épinglée par empreinte, que le
-  # conteneur du poste (ops/dev/docker-compose.yml) ; pg_dump et pg_restore du conteneur de service (même version
+  # conteneur du poste (ops/dev/docker-compose.yml) ; pg_dump et pg_restore de ce même conteneur (même version
   # exacte que le serveur, indépendante de l'image du runner). Authentification locale sans mot de passe dans ce
   # conteneur jetable : aucun secret. TRADERIA_TEST_PG_REQUIRED=1 : une base absente, un test d'intégration ignoré
   # ou aucun test exécuté fait échouer le job (tests/conftest.py).
   integration-pg:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:16.15@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657
-        env:
-          POSTGRES_HOST_AUTH_METHOD: trust
-          TZ: UTC
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       TRADERIA_TEST_PG_TRUST: "1"
       TRADERIA_TEST_PG_REQUIRED: "1"
@@ -100,10 +86,9 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv python install 3.13
       - run: uv sync --locked --all-extras --group dev
-      # Le contexte job n'est disponible qu'au niveau des étapes : identifiant du conteneur de service.
+      - name: PostgreSQL de test
+        run: bash scripts/start_ci_postgres.sh
       - run: uv run --locked pytest -m integration -p no:randomly
-        env:
-          TRADERIA_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
