@@ -100,3 +100,6 @@ uv run pytest -m fault                              # pannes
 # Essais demo (-m demo) : jamais sans un accord distinct du propriétaire pour cet essai-là, compte de DÉMO seulement
 uv run lint-imports && uv run mypy && uv run ruff check .
 ```
+
+Un essai de démo nomme toujours le fichier que le propriétaire a accordé : sans nom, `-m demo` lance tous les essais sur
+terminal, dont `tests/demo/test_mt5_timestamps.py`, qui demande un accord distinct.
