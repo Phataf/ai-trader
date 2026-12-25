@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import timedelta
 
 import pytest
@@ -22,9 +23,9 @@ pytestmark = pytest.mark.unit
 A = "xm-demo-a"
 
 
-def reader(registry: Registry) -> XmLastMandate:
+def reader(registry: Registry, seconds: Callable[[], float] = lambda: 0.0) -> XmLastMandate:
     failures = XmFailures(account_ref=A, lease_taken=lambda: False)
-    return XmLastMandate(registry, account_ref=A, clock=FixedClock(NOW), failures=failures)
+    return XmLastMandate(registry, account_ref=A, clock=FixedClock(NOW), failures=failures, monotonic=seconds)
 
 
 @pytest.mark.parametrize("expired", [False, True])
@@ -62,6 +63,24 @@ def test_an_unreadable_registry_is_a_known_failure_and_keeps_no_mandate(error: E
         assert not last.read()
     assert last.current() is None
     assert [(log["event"], log["error_type"]) for log in logs] == [("xm_mandate.unread", type(error).__name__)]
+
+
+def test_an_unreadable_mandate_is_critical_at_once_then_every_five_minutes_and_says_its_end() -> None:
+    """Aucune autre alerte ne couvre une fermeture que ce mandat aurait exigée."""
+    registry, seconds = Registry(LastSigned(document=mandate(), expired=False)), [0.0]
+    last = reader(registry, lambda: seconds[0])
+    registry.error = LockTimeoutError("verrou")
+    with capture_logs() as logs:
+        for now in (0.0, 2.0, 299.0, 300.0):
+            seconds[0] = now
+            assert not last.read()
+        registry.error = None
+        assert last.read() and last.read()
+    assert [(log["event"], log["log_level"]) for log in logs] == [
+        ("xm_mandate.unread", "critical"),
+        ("xm_mandate.unread", "critical"),
+        ("xm_mandate.read_again", "info"),
+    ]
 
 
 def test_a_lost_base_interrupts_the_pass() -> None:

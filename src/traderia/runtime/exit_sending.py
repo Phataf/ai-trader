@@ -345,13 +345,15 @@ class SignedExitSender:
             previous = refused.code is ExitRefusal.PREVIOUS_UNSETTLED
             return WaitCause.PREVIOUS_UNSETTLED if previous else WaitCause.OTHER
         except _READ_ERRORS + _SIGNING_ERRORS as error:
-            _log.critical(
+            busy = isinstance(error, QuotaBusyError)  # caractéristiques du symbole : rien n'est en panne
+            tell = _log.warning if busy else _log.critical
+            tell(
                 "runtime.exit_signing_failed",
                 account_ref=self._ref,
                 position_ticket=held.ticket,
                 error_type=type(error).__name__,
             )
-            if isinstance(error, QuotaBusyError):  # caractéristiques du symbole
+            if busy:
                 return WaitCause.QUOTA_BUSY
             return _base_cause(error) if isinstance(error, SQLAlchemyError) else WaitCause.OTHER
 

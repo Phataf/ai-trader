@@ -52,10 +52,12 @@ from typing import Final, Protocol
 from uuid import UUID
 
 from traderia.control_service.loop import DueExit, Intake, LoopBusyError
+from traderia.control_service.repeated_alerts import RepeatedAlerts
 from traderia.core.ports import Clock
 from traderia.observability.logging import get_logger
 
 _log = get_logger(__name__)
+_ENTRIES_LOCKED: Final = "xm_loop.entries_locked"
 _NONE: Final = timedelta(0)
 
 
@@ -368,6 +370,8 @@ class XmAccountLoop:
         self._checked_at: float | None = None
         self._told_interruptions: set[str] = set()  # une coupure longue ne remplit pas le journal
         self._told_defects: set[tuple[XmStep, str]] = set()
+        self._last_defect = (XmStep.LOOP, "")
+        self._reminders = RepeatedAlerts(monotonic)
         self._busy = threading.Lock()
         self._stop = threading.Event()
         self._allowed: frozenset[int] = frozenset()
@@ -428,6 +432,7 @@ class XmAccountLoop:
         except ServiceHaltError as error:
             ended = self._halted(current, error)
         self._watch(current)
+        self._remind_locked()
         view = LoopView(
             state=self._state(current),
             finished_at=self._monotonic(),
@@ -652,10 +657,19 @@ class XmAccountLoop:
     def _defect(self, current: _Pass, step: XmStep, error: Exception) -> None:
         self._locked = True
         current.failed.add(step)
-        known = (step, type(error).__name__)
-        tell = _log.warning if known in self._told_defects else _log.critical
+        known = self._last_defect = (step, type(error).__name__)
+        if known in self._told_defects:
+            _log.warning(_ENTRIES_LOCKED, account_ref=self._ref, step=step.value, error=type(error).__name__)
+            return
         self._told_defects.add(known)
-        tell("xm_loop.entries_locked", account_ref=self._ref, step=step.value, error=type(error).__name__)
+        self._reminders.over(_ENTRIES_LOCKED)  # le rappel compte à partir d'ici
+        self._remind_locked()
+
+    def _remind_locked(self) -> None:
+        """Seul un redémarrage rouvre les entrées : dite une seule fois, la ligne se perdrait."""
+        if self._locked and self._reminders.due(_ENTRIES_LOCKED):
+            step, error = self._last_defect
+            _log.critical(_ENTRIES_LOCKED, account_ref=self._ref, step=step.value, error=error)
 
     def _due(self, last: float | None, period: timedelta) -> bool:
         return last is None or self._monotonic() - last >= period.total_seconds()

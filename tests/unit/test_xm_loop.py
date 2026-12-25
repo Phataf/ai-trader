@@ -975,6 +975,19 @@ def test_a_defect_is_critical_once_then_a_warning(running: Bench) -> None:
     assert "texte-du-serveur" not in str(logs)
 
 
+def test_locked_entries_are_told_again_every_five_minutes_even_without_a_new_defect(running: Bench) -> None:
+    """Seul un redémarrage les rouvre : le propriétaire doit pouvoir l'apprendre longtemps après la panne."""
+    running.steps.does["read_market"] = raising(TypeError("texte-du-serveur"))
+    with capture_logs() as logs:
+        running.run()
+        del running.steps.does["read_market"]
+        for _ in range(int(700 / PASS)):
+            running.run()
+    told = [(log["log_level"], log["step"], log["error"]) for log in logs if log["event"] == "xm_loop.entries_locked"]
+    assert told == [("critical", "MARKET", "TypeError")] * 3
+    assert running.loop.view.state is XmState.ENTRIES_LOCKED
+
+
 # --- les réglages -----------------------------------------------------------------------------------------------------
 
 
