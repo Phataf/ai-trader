@@ -1,11 +1,49 @@
 # Avancement du projet
 
-À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-23 au
-soir** (`main` = `7614e82` ; la section « Mise à jour du 2026-12-23 au soir » prime sur les suivantes). Les sections
+À lire en premier à chaque session (voir `CLAUDE.md`, « Continuité entre sessions »). **Mis à jour le 2026-12-25**
+(`main` = `a1c6463` ; la section « Mise à jour du 2026-12-25 » prime sur les suivantes). Les sections
 « Jalons » et suivantes gardent l'historique ; l'état courant est ici. L'état de chaque chantier est dans
 `docs/chantiers/etat-chantier-N.md`.
 
-## Mise à jour du 2026-12-23 au soir (`main` = `7614e82`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-25 (`main` = `a1c6463`) — prime sur les sections suivantes
+
+| Élément | État |
+| --- | --- |
+| Plateforme supervisée | **Déclarée fonctionnelle et acceptée par le propriétaire le 24/12**, avec douze réserves. Elle observe le compte de démo A en lecture seule et fait tourner la chaîne complète en simulation, sous surveillance. **Elle ne passe aucun ordre sur XM** |
+| `main` | `a1c6463`, tous les contrôles verts. PR fusionnées depuis `7614e82` : n°204, 208, 205, 212, 223, 218, 217, 215, 213, 214, 224, 227 (avec 222, 225 et 226), 228, 229, 216, 211, 210, 219 et 221. Tête Alembic : **0020** |
+| Observation de A | Une séance de quatre passages sur quatre, faite à la version `7614e82`. La fraîcheur des rapports à l'écran n'est pas prouvée |
+| Sessions simulées (`SIMULATED`) | `sim-s01` et `sim-s02` finies normalement, à la version `437a9e8b`. L'écran et la base concordent. Aucun résultat n'est une performance |
+| DEV-SIM | Révision **0020**, montée le 24/12. Sa copie a été restaurée avec succès à l'essai le 25/12. La base du propriétaire reste en 0016, jamais migrée |
+| HISTO-XM | Lecture faite le 23/12. Import non fait : il attend un contrôle à blanc conforme et la confirmation du propriétaire |
+| Service XM et sa boucle | Développés sur des branches, essayés sur faux courtier seulement. **Aucun n'a tourné sur XM** |
+| Sauvegarde D2 | Quotidienne. Celle du 24/12 couvre toutes les branches locales. Le moratoire sur les worktrees est maintenu |
+| Budget d'exécution API | 0 USD. Réel verrouillé (ADR 0006). Aucun ordre, aucun `order_check` |
+
+### Décisions du propriétaire des 24 et 25/12
+
+- **Essais déjà enregistrés** : tout changement demande son accord avant le commit, sur toutes les branches, locales
+  comprises.
+- **Journal des modifications** : une PR n'écrit plus dans `CHANGELOG.md`. Elle ajoute une fiche dans
+  `docs/changelog.d/`, reportée ensuite dans le journal par une PR de continuité.
+- **Alertes** : les entrées se ferment après 10 minutes sans aucun canal d'alerte. Les fermetures et les stops ne
+  l'attendent jamais.
+- **Sorties** : le programme ne retarde aucune sortie protectrice tant que la base répond. Base coupée, le stop du
+  courtier protège.
+- **Jours scellés** : aucune ouverture d'une période réservée sans une présentation de ce que cela change pour chaque
+  stratégie.
+- **Fusions** : elles restent manuelles, faites par le propriétaire.
+
+### Anomalies ouvertes (25/12)
+
+- **Une fermeture par stop ne laisse aucune ligne au journal du service**, et l'écran n'en donne pas la cause. À
+  corriger avant le premier ordre XM.
+- **La boucle d'observation de A dépend encore de sa fenêtre** : un clic peut la retenir.
+- **La CI ne peut parfois pas télécharger l'image PostgreSQL**, avant tout essai (`Data limit exceeded`). Le correctif
+  est prêt.
+- Une fermeture refusée parce que la position vient de l'être retient les entrées du compte. Règle décidée (ADR 0048,
+  amendement 2), code à écrire.
+
+## Mise à jour du 2026-12-23 au soir (`main` = `7614e82`)
 
 | Élément | État |
 | --- | --- |

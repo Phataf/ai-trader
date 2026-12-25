@@ -18,10 +18,14 @@ verts sur le dernier commit.
 
 Fichier : `ops/github/ruleset-main.json`. Les ensembles de règles sont disponibles sans frais sur un dépôt public.
 
+
+**Écart relevé le 2026-12-25** : les règles appliquées sur GitHub exigent cinq contrôles, `ui` compris. Le fichier
+n'en liste que quatre. Le réappliquer tel quel retirerait `ui` des contrôles exigés : ajouter `ui` au fichier avant
+toute commande `PUT`.
 | Règle | Effet |
 | --- | --- |
 | `pull_request` | Toute modification de `main` passe par une PR ; les fils de discussion doivent être résolus. **Zéro approbation exigée** : GitHub n'accepte pas qu'un auteur approuve sa propre PR, et le propriétaire valide seul. `require_extra_approval_for_unattributed_changes`, activé d'office par GitHub, a été **désactivé** pour la même raison |
-| `required_status_checks` (`strict`) | Le bouton de fusion reste **désactivé** tant que `quality (ubuntu-latest)`, `quality (windows-latest)`, `secrets-scan` et `integration-pg` ne sont pas terminés et verts **sur le dernier commit**, avec une branche à jour par rapport à `main` |
+| `required_status_checks` (`strict`) | Le bouton de fusion reste **désactivé** tant que `quality (ubuntu-latest)`, `quality (windows-latest)`, `secrets-scan`, `integration-pg` et `ui` ne sont pas terminés et verts **sur le dernier commit**, avec une branche à jour par rapport à `main` |
 | `non_fast_forward` | Aucun force-push sur `main` |
 | `deletion` | `main` ne peut pas être supprimée |
 | `bypass_actors` vide | Même le compte administrateur ne contourne pas les règles depuis l'interface ; seule une désactivation explicite de l'ensemble de règles le permet |
@@ -47,9 +51,9 @@ Compléments possibles, au choix du propriétaire :
 
 ## Absence de blocage définitif pour le propriétaire unique
 
-- Aucune approbation n'est requise. Le propriétaire fusionne lui-même dès que les quatre contrôles sont verts sur le
+- Aucune approbation n'est requise. Le propriétaire fusionne lui-même dès que les cinq contrôles sont verts sur le
   dernier commit et que la branche est à jour (bouton « Update branch » si `main` a avancé).
-- Les quatre contrôles tournent sur toute PR, sans filtre de chemin (`.github/workflows/ci.yml`) : un contrôle requis
+- Les cinq contrôles tournent sur toute PR, sans filtre de chemin (`.github/workflows/ci.yml`) : un contrôle requis
   ne peut pas rester indéfiniment en attente faute d'être lancé.
 - Si un nom de job change, ou si un contrôle est durablement indisponible (par exemple une action devenue
   inutilisable), la fusion reste bloquée jusqu'à la correction de l'ensemble de règles. Le propriétaire, administrateur
