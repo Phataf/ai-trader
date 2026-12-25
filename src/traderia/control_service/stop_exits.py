@@ -7,13 +7,17 @@ reste inconnue. Rien ne se renvoie, et les entrées restent fermées.
 
 Chaque défaut se dit aussitôt, puis toutes les cinq minutes. ``stop_exits.cleared`` en dit la fin.
 
+**Depuis quand.** ``stop_exits.missing`` porte aussi le nombre d'entrées sans issue qui ont pu ouvrir ces positions, et
+l'heure où la plus ancienne a été signée. Elle vient de la base : un service qui redémarre sans cesse ne présente donc
+pas chaque fois un incident neuf. Aucune fermeture n'en dépend.
+
 **Entrées illisibles** (``unjudged``) : aucune position n'est dite expliquée, donc aucune ne se ferme par cette règle.
 La lecture compte quand même pour l'une des deux : à la première où les entrées se relisent, la fermeture est due.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Final
 
 from traderia.control.position_identity import PositionNumbers
@@ -47,7 +51,7 @@ class StopExits:
         found = self._watch.look(reading)
         self._alerts.over(_UNJUDGED)
         self._faulty = bool(found.faults)
-        self._tell(found.faults)
+        self._tell(found.faults, reading)
         closing = (one.ticket for one in (*found.due, *found.overdue))
         noted = note(self._recovery, self._ref, closing, ManagementReason.MISSING_STOP)
         if noted.written:
@@ -72,19 +76,37 @@ class StopExits:
             _log.critical(_UNJUDGED, account_ref=self._ref, position_tickets=bare)
         return not bare
 
-    def _tell(self, faults: Mapping[PositionNumbers, StopFault]) -> None:
+    def _tell(self, faults: Mapping[PositionNumbers, StopFault], reading: StopReading) -> None:
         for fault in StopFault:
             event = f"stop_exits.{fault.value.lower()}"
             tickets = sorted(one.ticket for one, found in faults.items() if found is fault)
             if not tickets:
                 self._alerts.over(event)
             elif self._alerts.due(event, tickets):
-                _log.critical(event, account_ref=self._ref, position_tickets=tickets)
+                since = _unsettled_since(reading, tickets) if fault is StopFault.MISSING else {}
+                _log.critical(event, account_ref=self._ref, position_tickets=tickets, **since)
         still = {one.identifier for one in faults}
         cleared = sorted(one.ticket for one in self._told if one.identifier not in still)
         if cleared:
             _log.warning("stop_exits.cleared", account_ref=self._ref, position_tickets=cleared)
         self._told = frozenset(faults)
+
+
+def _unsettled_since(reading: StopReading, tickets: Collection[int]) -> dict[str, int | str | None]:
+    """Une heure illisible parmi elles : ``None``, jamais celle d'une autre."""
+    bare = [one for one in reading.positions if one.ticket in tickets]
+    found = [
+        entry.signed_at
+        for entry in reading.entries.records
+        if entry.unsettled
+        and any(
+            one.identifier in entry.numbers if entry.numbers else (one.symbol, one.side) == (entry.symbol, entry.side)
+            for one in bare
+        )
+    ]
+    known = [at for at in found if at is not None]
+    oldest = min(known).isoformat() if known and len(known) == len(found) else None
+    return {"entries_unsettled": len(found), "oldest_signed_at": oldest}
 
 
 __all__ = ["StopExits"]

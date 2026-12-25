@@ -16,7 +16,6 @@ from dataclasses import replace
 from uuid import UUID
 
 from traderia.control.unprotected import EntryRecord
-from traderia.core.contracts.enums import CommandStatus
 from traderia.storage.db.command_journal import CommandState
 from traderia.storage.db.records import RecordIntegrityError
 from traderia.storage.db.signed_entries import SignedEntryRecord
@@ -40,10 +39,10 @@ class EntryRecords:
 
     def __call__(self) -> tuple[EntryRecord, ...]:
         signed = self._signed(self._ref)
-        statuses = {state.command_id: state.status for state in self._states(self._ref)}
-        if any(one.command_id not in statuses for one in signed):
+        states = {state.command_id: state for state in self._states(self._ref)}
+        if any(one.command_id not in states for one in signed):
             raise RecordIntegrityError("order_commands : entrée sans état au journal")
-        bare = [_record(one, statuses[one.command_id], None) for one in signed]
+        bare = [_record(one, states[one.command_id], None) for one in signed]
         wanted = [
             one.command_id
             for one, record in zip(signed, bare, strict=True)
@@ -52,18 +51,19 @@ class EntryRecords:
         if not wanted:
             return tuple(bare)
         before = self._numbers_before(wanted)
-        return tuple(_record(one, statuses[one.command_id], before.get(one.command_id)) for one in signed)
+        return tuple(_record(one, states[one.command_id], before.get(one.command_id)) for one in signed)
 
 
-def _record(one: SignedEntryRecord, status: CommandStatus, before: frozenset[int] | None) -> EntryRecord:
+def _record(one: SignedEntryRecord, state: CommandState, before: frozenset[int] | None) -> EntryRecord:
     record = EntryRecord(
         symbol=one.symbol,
         side=one.side,
-        status=status,
+        status=state.status,
         numbers=one.order_tickets,
         volume=one.volume_lots,
         numbers_before=before,
         confirmed_stop=one.stop_loss,
+        signed_at=state.created_at,
     )
     return record if record.executed else replace(record, confirmed_stop=None)
 

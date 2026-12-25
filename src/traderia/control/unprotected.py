@@ -33,6 +33,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Final, Self
@@ -72,6 +73,10 @@ class EntryRecord:
     volume: Decimal | None = None
     numbers_before: frozenset[int] | None = None
     """Les numéros que le compte portait juste avant l'envoi. ``None`` : inconnus, ce qui n'est pas une liste vide."""
+
+    signed_at: datetime | None = field(default=None, compare=False)
+    """Quand l'ordre a été signé, quelques secondes au plus avant son envoi. Ne sert qu'à dire l'âge d'un incident :
+    aucune règle n'en dépend."""
 
     @property
     def unsettled(self) -> bool:
