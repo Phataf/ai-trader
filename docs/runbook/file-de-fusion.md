@@ -11,7 +11,8 @@ n'existent pas. Fusionner n'autorise ni une séance, ni la montée d'une base, n
 Une passe part à la fin de chaque CI, et environ toutes les 10 minutes en secours.
 
 1. Elle s'arrête si une protection de `main` manque par rapport à `ops/github/ruleset-main.json`, si le dernier résultat
-   connu de `main` est rouge, ou si aucun des 10 derniers commits de `main` n'a de résultat complet.
+   connu de `main` est rouge, ou si l'état de `main` est inconnu : contrôles jamais lancés depuis une heure, ou aucun
+   résultat complet sur les 10 derniers commits.
 2. Elle juge chaque PR de la liste.
 3. Elle agit sur la première PR possible : mise à jour de la branche, ou fusion si tout est vert. Après une fusion, elle
    passe tout de suite à la suivante. Une seule PR est en CI à la fois, puisque `main` exige une branche à jour.
@@ -71,6 +72,22 @@ La liste se prépare en lecture seule, sans recopier une empreinte à la main :
 uv run python -m scripts.merge_queue propose 221 211 216 --start 2030-01-07T06:00Z --end 2030-01-08T06:00Z
 ```
 
+Elle relit la liste comme le fera la file, et affiche chaque gel avec son jour en toutes lettres. Une faute de jour à
+l'intérieur de la période de validité ne peut pas être devinée : c'est cette ligne qu'il faut relire.
+
+## Démonstration, sans aucun droit
+
+Avant tout réglage, la file se montre depuis un poste, sans application, sans jeton et donc sans pouvoir écrire :
+
+```powershell
+$env:GITHUB_REPOSITORY = "Phataf/ai-trader"
+$env:LISTE_FUSIONS = Get-Content -Raw liste.txt
+uv run python -m scripts.merge_queue pass
+```
+
+Elle dit ce qu'elle ferait de chaque PR de la liste. Créer l'application lui donne un droit d'écriture sur le dépôt,
+même gelée : c'est un accord distinct, après cette démonstration. Mettre `GEL=non` en est un autre.
+
 ## Réglages, par le propriétaire
 
 Rien de tout cela ne touche aux protections de `main`.
@@ -90,7 +107,8 @@ Rien de tout cela ne touche aux protections de `main`.
 4. **Activation** : Settings → Secrets and variables → Actions → Variables → `FILE_DE_FUSION` avec la valeur `active`.
 
 Avec `GEL=oui`, chaque passe est une lecture seule, dont le détail se lit dans l'onglet Actions, workflow `merge-queue`.
-La file ne s'ouvre qu'avec `GEL=non`, écrit exactement ainsi. Actions n'affiche alors plus que « Passe terminée. » : ces journaux sont publics et datés, ils ne doivent pas dire quand un gel commence. Le ticket donne les faits.
+La file ne s'ouvre qu'avec `GEL=non`, écrit exactement ainsi. Actions n'affiche alors plus que « Passe terminée. » : ces
+journaux sont publics et datés, ils ne doivent pas dire quand un gel commence. Le ticket donne les faits.
 
 Ne jamais ajouter l'application à la liste de contournement (« Bypass list ») de `main-protegee` : la file ne le verrait
 pas, et GitHub ne refuserait plus rien.

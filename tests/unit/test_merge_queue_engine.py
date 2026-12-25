@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from scripts.merge_queue.github_api import GitHubError
 
 from tests.merge_queue_support import NOW, RULES, Bench
 
@@ -293,6 +294,15 @@ def test_a_main_without_any_result_stops_everything(bench: Bench) -> None:
     assert "aucun résultat complet" in bench.journal
 
 
+def test_a_main_whose_checks_never_start_stops_everything(bench: Bench) -> None:
+    move_main(bench, {"docs/z.md": "z\n"})
+    del bench.hub.runs[bench.hub.main]
+    head = bench.hub.open(1, {"docs/a.md": "a\n"})
+    bench.now = NOW + timedelta(minutes=61)
+    assert bench.run(f"1 tete={head}") == []
+    assert "contrôles jamais lancés sur main" in bench.journal
+
+
 @pytest.mark.parametrize("missing", ["pull_request", "required_status_checks", "non_fast_forward", "deletion"])
 def test_a_weakened_protection_stops_everything(bench: Bench, missing: str) -> None:
     head = bench.hub.open(1, {"docs/a.md": "a\n"})
@@ -373,6 +383,55 @@ def test_a_merge_missing_from_the_journal_is_written_by_a_later_pass(
     bench.run(*entries)
     bench.run(*entries)
     assert bench.journal.count("PR 1 fusionnée") == 1
+
+
+def test_a_merge_whose_answer_is_lost_is_neither_repeated_nor_forgotten(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = bench.hub.open(1, {"docs/a.md": "a\n"})
+    second = bench.hub.open(2, {"docs/b.md": "b\n"})
+    entries = (f"1 tete={first}", f"2 tete={second}")
+    with monkeypatch.context() as patch:
+        merge = bench.hub.merge
+
+        def merge_without_answer(number: int, expected_head: str) -> bool:
+            merge(number, expected_head)
+            raise GitHubError("délai dépassé")
+
+        patch.setattr(bench.hub, "merge", merge_without_answer)
+        with pytest.raises(GitHubError):
+            bench.run(*entries)
+    assert bench.run(*entries) == ["update 2"]
+    assert bench.hub.actions == ["merge 1", "update 2"] and bench.journal.count("PR 1 fusionnée") == 1
+
+
+def test_an_unreadable_journal_stops_the_queue_before_any_action(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> None:
+    head = bench.hub.open(1, {"docs/a.md": "a\n"})
+    bench.run(f"1 tete={head}", execute=False)
+
+    def unreadable() -> tuple[str, ...]:
+        raise GitHubError("journal injoignable")
+
+    monkeypatch.setattr(bench.hub, "journal", unreadable)
+    with pytest.raises(GitHubError):
+        bench.run(f"1 tete={head}")
+    assert bench.hub.actions == []
+
+
+def test_a_main_that_moves_before_the_merge_leads_to_a_new_judgement(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    head = bench.hub.open(1, {"docs/a.md": "a\n"})
+    merge = bench.hub.merge
+
+    def main_moves_first(number: int, expected_head: str) -> bool:
+        monkeypatch.setattr(bench.hub, "merge", merge)
+        move_main(bench, {"docs/z.md": "z\n"})
+        return merge(number, expected_head)
+
+    monkeypatch.setattr(bench.hub, "merge", main_moves_first)
+    assert bench.run(f"1 tete={head}") == [] and "refuse" not in bench.journal
+    assert bench.run(f"1 tete={head}") == ["update 1"]
 
 
 def test_a_passing_refusal_is_tried_again(bench: Bench) -> None:

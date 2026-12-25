@@ -20,6 +20,7 @@ from scripts.merge_queue.policy import owner_only_areas, required_labels
 from scripts.merge_queue.repository import MAIN_REF, Repository
 
 ROOT: Final = Path(__file__).resolve().parents[2]
+DAYS: Final = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 EXPECTED_RULES: Final = ROOT / "ops" / "github" / "ruleset-main.json"
 
 
@@ -143,7 +144,16 @@ def propose(options: argparse.Namespace) -> int:
         lines += _proposed_lines(number, pulls, git, main_commit, listed=options.numbers, covered=covered)
     text = "\n".join(lines)
     print(text)
-    print(f"# empreinte de la liste : {digest(text)}")
+    try:
+        approval = parse_approval(text)
+    except ApprovalError as error:
+        print(f"# LISTE INUTILISABLE : {error}")
+        return 1
+    # Une faute de jour dans un gel se voit mieux en toutes lettres.
+    for freeze in approval.freezes:
+        minutes = int((freeze.end - freeze.start).total_seconds() // 60)
+        print(f"# gel : {DAYS[freeze.start.weekday()]} {freeze.start:%d/%m/%Y à %H:%M} UTC, durée {minutes} minutes")
+    print(f"# empreinte de la liste : {approval.digest}")
     return 0
 
 

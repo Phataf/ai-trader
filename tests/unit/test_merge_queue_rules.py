@@ -437,6 +437,10 @@ def test_a_proposed_list_can_be_read_back(
     assert (third.number, third.after) == (5, frozenset()) and (fourth.number, fourth.after) == (6, frozenset({5}))
     assert "# 5 : bloquée, partage des commits avec la PR 7" in text and "avec la PR 6" not in text
     assert "# 1 : déjà dans une ligne précédente" in text
+    assert "# gel : vendredi 25/12/2026 à 20:00 UTC, durée 60 minutes" in text
+    wrong_day = ["--freeze", "2026-12-28T20:00Z", "2026-12-28T21:00Z"]
+    assert command.main(["propose", "2", *period, *wrong_day]) == 1
+    assert "LISTE INUTILISABLE : un gel est entièrement hors" in capsys.readouterr().out
     assert digest(text) in text and bench.hub.actions == []
 
 

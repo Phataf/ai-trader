@@ -172,7 +172,12 @@ class Queue:
                 return f"main est rouge au commit {commit[:12]} ({', '.join(names)})"
             if state is Checks.GREEN:
                 return ""
+            if state is Checks.MISSING and self._is_late(commit):
+                return f"contrôles jamais lancés sur main au commit {commit[:12]} ({', '.join(names)})"
         return f"aucun résultat complet sur les {MAIN_HISTORY} derniers commits de main"
+
+    def _is_late(self, commit: str) -> bool:
+        return self._clock() - self._repository.committed_at(commit) > CHECKS_START_DELAY
 
     # Jugement ----------------------------------------------------------------------------------------------------
 
@@ -263,8 +268,7 @@ class Queue:
         if not self._repository.is_ancestor(view.main, pull.head):
             return Assessment(pull, Verdict.UPDATE, "", reserved)
         if state is Checks.MISSING:
-            late = self._clock() - self._repository.committed_at(pull.head) > CHECKS_START_DELAY
-            verdict = Verdict.BLOCKED if late else Verdict.WAITING
+            verdict = Verdict.BLOCKED if self._is_late(pull.head) else Verdict.WAITING
             return Assessment(pull, verdict, f"contrôle jamais lancé : {listed}", reserved)
         if state is Checks.PENDING:
             return Assessment(pull, Verdict.WAITING, listed, reserved)
