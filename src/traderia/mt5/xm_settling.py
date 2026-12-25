@@ -22,6 +22,10 @@ parti. Cinq choses changent sur XM :
 - **Chacune son tour.** Un passage n'attend le quota que deux secondes, soit deux ou trois fermetures relues. Celles que
   le quota a retenues passent donc les premières au passage suivant ; sinon la troisième ne serait jamais relue tant que
   les deux premières restent sans réponse. Les entrées suivent la même règle entre elles.
+- **Une entrée n'attend pas sans fin derrière les fermetures.** Trois fermetures sans réponse prennent toutes les
+  places, à chaque passage. L'entrée que le quota retient depuis une minute passe alors devant elles, une seule par
+  passage, et jamais à deux passages de suite : à elle seule, elle peut user toute l'attente permise. Si le quota lui
+  manque quand même, elle attend de nouveau une minute : elle a pu user une lecture pour rien.
 """
 
 from __future__ import annotations
@@ -61,6 +65,7 @@ _MAY_STILL_COME: Final = frozenset({ReconcileStatus.INCOMPLETE, ReconcileStatus.
 OFFSET_MARGIN: Final = timedelta(hours=1)  # changement d'heure entre l'envoi et la relecture ; réponse tardive
 FARTHEST_WEST: Final = timedelta(hours=-12)
 FARTHEST_EAST: Final = timedelta(hours=14)
+HELD_TOO_LONG: Final = timedelta(minutes=1)  # une entrée due que le quota retient depuis ce temps passe devant
 
 
 class XmQueries:
@@ -157,36 +162,54 @@ class XmOutcomes:
     clock: Clock
     _told: set[UUID] = field(default_factory=set, init=False, repr=False)  # déjà dites : aucune question ne les règle
     _asked: dict[UUID, None] = field(default_factory=dict, init=False, repr=False)  # la plus récente à la fin
+    _held: dict[UUID, datetime] = field(default_factory=dict, init=False, repr=False)  # retenues par le quota, depuis
+    _ahead: set[UUID] = field(default_factory=set, init=False, repr=False)  # celle passée devant au dernier passage
 
     def run(self) -> OutcomesRead:
         """Lève seulement si le journal ne dit pas quelles commandes attendent."""
         found = self.unsettled(self.account_ref)
         entries = self.outstanding.entries()
-        for gone in set(self._asked) - set(found) - {entry.command_id for entry in entries}:
-            del self._asked[gone]
+        for gone in (set(self._asked) | set(self._held)) - set(found) - {entry.command_id for entry in entries}:
+            self._asked.pop(gone, None)
+            self._held.pop(gone, None)
         unknown = [command_id for command_id, status in found.items() if status is CommandStatus.UNKNOWN]
         errors: dict[UUID, Exception] = {}
         read = [self._apart(errors, command_id, partial(self._read, command_id)) for command_id in unknown]
         known = [one for one in read if one is not None]
-        settled = [
+        spaced = {one[0]: partial(self._one, *one) for one in known if isinstance(one[1], OrderCommand)}
+        left = [entry for entry in entries if entry.command_id not in found]
+        spaced |= {entry.command_id: partial(self._already_written, entry) for entry in left}
+        question, first = frozenset(spaced), self._held_too_long(spaced)
+        settled = [] if first is None else [self._apart(errors, first, spaced.pop(first))]
+        settled += [
             self._apart(errors, one[0], partial(self._one, *one))
             for one in sorted(known, key=lambda one: self._turn(one[0]))
             if not isinstance(one[1], OrderCommand)
         ]
-        ours = {key for key, error in errors.items() if not isinstance(error, QuotaBusyError)}
+        ours = {key for key, error in errors.items() if key != first and not isinstance(error, QuotaBusyError)}
         unread = frozenset(ours | (set(found) - set(unknown)))  # une commande mise de côté n'est pas relue non plus
-        spaced = {one[0]: partial(self._one, *one) for one in known if isinstance(one[1], OrderCommand)}
-        left = [entry for entry in entries if entry.command_id not in found]
-        spaced |= {entry.command_id: partial(self._already_written, entry) for entry in left}
-        settled += self._spaced(errors, {key: spaced[key] for key in sorted(spaced, key=self._turn)})
+        settled += self._spaced(errors, {key: spaced[key] for key in sorted(spaced, key=self._turn)}, question)
         # ``SENDING`` attend une reconstruction ; une suite abîmée n'a pas d'état : ni l'un ni l'autre n'est réglé ici.
         proven = not errors and all(settled) and len(unknown) == len(found)
         failures = tuple(error for error in errors.values() if not isinstance(error, QuotaBusyError))
         return OutcomesRead(settled=proven, unread=unread, failures=failures)
 
-    def _spaced(self, errors: dict[UUID, Exception], asked: Mapping[UUID, Callable[[], bool]]) -> list[bool | None]:
+    def _held_too_long(self, waiting: Iterable[UUID]) -> UUID | None:
+        """La plus ancienne. Une heure qui recule ne prolonge pas l'attente : l'entrée passe aussi."""
+        if self._ahead:  # ce passage est aux fermetures
+            self._ahead.clear()
+            return None
+        held = [command_id for command_id in waiting if command_id in self._held]
+        first = min(held, key=self._held.__getitem__, default=None)
+        if first is None or timedelta() <= self.clock.now() - self._held[first] < HELD_TOO_LONG:
+            return None
+        self._ahead.add(first)
+        return first
+
+    def _spaced(
+        self, errors: dict[UUID, Exception], asked: Mapping[UUID, Callable[[], bool]], question: frozenset[UUID]
+    ) -> list[bool | None]:
         """Seulement quand c'est dû. Une commande de plus ou de moins est une question neuve."""
-        question = frozenset(asked)
         if not asked or not self.schedule.due(question):
             return [False for _ in asked]
         failures = len(errors)
@@ -210,10 +233,12 @@ class XmOutcomes:
         try:
             return reconcile(self.broker, query)
         except QuotaBusyError:
-            held = True
+            held, now = True, self.clock.now()
+            self._held[command_id] = now if command_id in self._ahead else self._held.get(command_id, now)
             raise
         finally:
             if not held:
+                self._held.pop(command_id, None)
                 self._asked.pop(command_id, None)
                 self._asked[command_id] = None
 
