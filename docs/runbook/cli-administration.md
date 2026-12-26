@@ -117,6 +117,11 @@ uv run traderia lab import-histo-xm <dossier de la lecture> --catalog <catalogue
   de la base déclarée, les autres bases échouent, et l'activité (nombre de ticks seulement) se décale comme la base
   le prévoit. Un refus donne le nombre de fautes de chaque base et n'en propose aucune.
 - `--timeframe M1` pour la seconde unité, sous un autre `--dataset-id`.
+- `--before <date et heure à la minute, avec fuseau>` (par exemple `2026-01-01T00:00:00Z`, date d'exemple) : seules
+  les barres finies à cette date entrent au jeu ; les suivantes restent dans le dossier, leurs prix ne sont pas lus. Le
+  dossier entier passe toujours les empreintes, la règle H1 et les contrôles C1 à C7. La date s'écrit à chaque
+  commande, `--dry-run` compris : sans elle, tout entre. Le reste s'importe plus tard depuis le même dossier,
+  inchangé, sous une nouvelle version.
 - **Contrôles d'import C1 à C7** (adaptateur 1.3.0) : sur un jeu lu sur le compte de démo, avant toute écriture, l'appel
   doit tomber en séance, la dernière barre être fermée et récente, les semaines ouvrir à l'heure attendue de la base déclarée (10 %
   d'écarts au plus) et l'heure de cotation ne pas venir après l'appel. Un refus nomme le contrôle (`contrôle d'import C<n>`), rien
