@@ -34,7 +34,7 @@ Si un seul point manque, rien n'est lancé.
 
 | Ordre | Démarrer | État |
 | --- | --- | --- |
-| 1 | Base DEV-SIM (`127.0.0.1:5436`, base `traderia_sim`, type `SIMULATION`) | créée en `0018` ; à migrer en `0019` |
+| 1 | Base DEV-SIM (`127.0.0.1:5436`, base `traderia_sim`, type `SIMULATION`) | en `0020` depuis le 2026-12-24 |
 | 2 | API de simulation, port 8766 | sur `main` |
 | 3 | Interface | sur `main` ; lit cette API quand `TRADERIA_UI_API_PORT` vaut 8766 |
 | 4 | Service en simulation : contrôles, passerelle, FakeBroker | sur `main` |
