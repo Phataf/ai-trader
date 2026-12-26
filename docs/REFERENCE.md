@@ -405,7 +405,7 @@ l'exécution.
 
 | Porte ou décision | Règle | Données |
 | --- | --- | --- |
-| Entrée en démo (porte 2) | Critères préenregistrés, sans test de significativité : gain net positif après coûts, encore positif avec des spreads multipliés par 1,5, positif sur au moins deux sous-périodes sur trois, au moins 150 trades | Historique externe ou XM |
+| Entrée en démo (porte 2) | Critères préenregistrés, sans test de significativité : gain net positif après coûts, encore positif avec des spreads multipliés par 1,5, positif sur au moins deux sous-périodes sur trois, au moins 150 trades. Une admission exige aussi des coûts et des données justifiés (ADR 0036, amendement 1) | Historique externe ou XM |
 | Remplacement d'une approche | Test unilatéral, apparié quand c'est possible, au seuil de 10 %, au moins 150 trades par approche ; sans différence, la plus simple l'emporte | XM démo, prospectif |
 | Porte statistique du mandat offensif | Test unilatéral du gain net moyen > 0 au seuil de 5 %, correction de Holm sur les candidats évalués ensemble, au moins 150 trades, regards intermédiaires selon Haybittle-Peto (p < 0,001 avant la taille prévue), meilleur que son témoin ; certificat signé par l'évaluateur, vérifié par le Risk Engine | XM démo et réel, prospectif uniquement |
 | Futilité | Après 100 trades, borne haute de l'intervalle unilatéral à 90 % sous zéro | XM |
