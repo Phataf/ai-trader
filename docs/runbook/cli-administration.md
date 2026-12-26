@@ -208,7 +208,7 @@ vert : ce lanceur n'en lit aucun. La checklist de l'opérateur est dans
   de négociation présents » ou « absents », et « mot de passe principal déclaré par le propriétaire, non prouvé par
   l'API ». Aucun numéro de compte, serveur, nom, solde ni équité. Les journaux vont sur la sortie d'erreur.
 - **Refus.** Code de sortie 1, `"result": "refus"` et les codes des motifs (`INTERNAL_SERVER_LISTENING`,
-  `TERMINAL_NOT_RUNNING`, `TERMINAL_NOT_UNIQUE`, `UNEXPECTED_LAUNCH`, `TERMINAL_API_TRADING_NOT_OFF`, `ACCOUNT_LEVERAGE_MISMATCH`, `POSITION_OPEN`…). Un poste
+  `TERMINAL_NOT_RUNNING`, `TERMINAL_NOT_UNIQUE`, `UNEXPECTED_LAUNCH`, `LAST_ACCOUNT_MISMATCH`, `LAST_ACCOUNT_UNREADABLE`, `TERMINAL_API_TRADING_NOT_OFF`, `ACCOUNT_LEVERAGE_MISMATCH`, `POSITION_OPEN`…). Un poste
   illisible, un délai dépassé sur un port ou une panne imprévue valent un refus, jamais « rien d'ouvert ». Après un
   refus, aucune nouvelle lecture sans l'accord du propriétaire (critères d'arrêt du texte).
 
@@ -236,8 +236,10 @@ pendant son attente de 60 secondes.
   - Dans tous les cas, un nouvel essai demande un nouvel accord écrit du propriétaire et un autre nom de rapport ; on
     n'efface rien.
 - **Contrôle à l'écran par le propriétaire, avant de lancer** : le terminal affiche le compte de démo attendu, et sa
-  liste de comptes ne contient aucun compte hors démo. Sinon, ne rien lancer. C'est la seule protection contre une
-  erreur de compte avant le rattachement : le script ne vérifie l'identité qu'une fois rattaché au terminal.
+  liste de comptes ne contient aucun compte hors démo. Sinon, ne rien lancer. Ce contrôle reste obligatoire : avant le
+  rattachement, le programme ne compare que le dernier compte écrit dans le fichier de réglages du terminal
+  (`LAST_ACCOUNT_MISMATCH`, `LAST_ACCOUNT_UNREADABLE`). Il ne voit ni un compte présent dans la liste sans être connecté,
+  ni un changement que le terminal n'aurait pas encore écrit.
 - **Ce qui change pour B et C** :
   - le terminal du compte lu doit être le seul en marche (`TERMINAL_NOT_ALONE`) : fermer d'abord celui de A. Le
     programme ne voit pas un terminal que le compte Windows courant ne peut pas interroger : le propriétaire vérifie

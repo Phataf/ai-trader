@@ -46,6 +46,11 @@ autre terminal ne doit tourner (``TERMINAL_NOT_ALONE``) ; A garde sa règle. La 
 (``OBSERVABLE_ACCOUNTS``) : R et le laboratoire n'en font pas partie. Un terminal que le compte Windows courant ne peut
 pas interroger n'est pas vu.
 
+Dernier compte du terminal (``last_account``) : après le contrôle du poste et juste avant ``initialize``, le fichier de
+réglages du terminal désigné doit porter le compte déclaré. Un autre compte (``LAST_ACCOUNT_MISMATCH``), ou un fichier
+qui ne permet pas de le dire (``LAST_ACCOUNT_UNREADABLE``), arrête l'observation sans aucun appel. Tous les points
+d'entrée de ce mode en héritent, D12 et HISTO-XM compris. Ce contrôle ne remplace pas ceux du palier compte.
+
 Aucun de ces contrôles ne dit quel mot de passe a servi. Les droits du compte sont rapportés tels quels.
 """
 
@@ -137,6 +142,10 @@ class Machine(Protocol):
 
     def terminal_processes(self) -> tuple[ProcessIdentity, ...]:
         """Identité (chemin, PID, heure de démarrage) de chaque ``terminal64.exe`` en marche."""
+        ...
+
+    def holds_account(self, terminal_path: str, login: int, server: str) -> bool | None:
+        """Le dernier compte de ce terminal est-il celui-ci ? ``None`` si son fichier ne permet pas de le dire."""
         ...
 
 
@@ -344,6 +353,7 @@ class Observation:
     def _attach(self) -> ObservationFacts:
         self._limiter.acquire(RequestCategory.INFO, None)  # avant le contrôle : aucune attente entre lui et l'appel
         _tier("poste", self._check_machine)  # juste avant : ``initialize`` lancerait un terminal fermé
+        _tier("poste", self._check_last_account)  # un seul petit fichier local, aucune attente
         self._attached = self._called = True  # avant l'appel : un échec a pu ouvrir la liaison
         stopped: ObservationStoppedError | None = None
         try:
@@ -394,6 +404,15 @@ class Observation:
         if reasons:
             raise ObservationStoppedError(*reasons)
         self._same_terminal()
+
+    def _check_last_account(self) -> None:
+        """Refus avant ``initialize`` si le terminal désigné ne porte pas le compte déclaré ; aucune valeur ne sort."""
+        expected = self._expected
+        held = self._machine.holds_account(expected.terminal_path, expected.login, expected.server)
+        if held is None:
+            raise ObservationStoppedError("LAST_ACCOUNT_UNREADABLE")
+        if held is not True:
+            raise ObservationStoppedError("LAST_ACCOUNT_MISMATCH")
 
     def _same_terminal(self) -> None:
         """Le terminal fermé juste avant ``initialize`` est relancé par lui, au même chemin : seule l'instance le dit.

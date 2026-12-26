@@ -106,6 +106,7 @@ class Machine:
     terminals: tuple[str, ...] = (EXE, "C:\\Program Files\\MetaTrader 5\\terminal64.exe")
     started: int = 133_000_000_000_000_000  # démarrage du terminal contrôlé, en unités de 100 ns
     log: list[str] | None = None
+    held: bool | None = True  # le terminal porte le compte déclaré ; ``None`` : son fichier ne permet pas de le dire
 
     def open_ports(self) -> tuple[int, ...]:
         return self.ports
@@ -120,6 +121,9 @@ class Machine:
             ProcessIdentity(image=image, pid=4000 + 4 * rank, started=self.started)
             for rank, image in enumerate(self.terminals)
         )
+
+    def holds_account(self, terminal_path: str, login: int, server: str) -> bool | None:
+        return self.held
 
 
 def config_a(**over: Any) -> DemoAccountConfig:
