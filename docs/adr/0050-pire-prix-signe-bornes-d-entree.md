@@ -1,5 +1,13 @@
 # ADR 0050 — Pire prix signé : bornes d'entrée en v3 de `RiskDecision` et `OrderCommand` (v1.1)
 
+> **Erratum du 2026-12-23.** Ce texte dit que `RiskDecision` et `OrderCommand` sont en version 2 dans `main`, depuis
+> l'ADR 0034. C'est inexact : l'ADR 0034 a fait passer d'autres contrats en version 2, dont `TradeIntent` et
+> `ExecutionReport`, mais pas ces deux-là, restés en **version 1**. Partout où ce texte parle d'une ligne, d'une décision
+> ou d'une commande « v2 » déjà enregistrée, il faut lire « version 1 ». La règle ne change pas : la version 1 se relit
+> toujours, et ni l'émission ni l'envoi ne l'acceptent. Les deux contrats passent directement de la **version 1 à la
+> version 3**. Le numéro 2 reste inutilisé dans `main`. Aucune protection, aucun seuil et aucune donnée enregistrée ne
+> changent.
+
 **Statut.** Approuvée le 2026-12-21, texte-proprietaire-1135.txt, avec les trois propositions.
 Projet de texte de Principal, rédigé le 20/12 à partir de 23:42 UTC. La v1.1 intègre la relecture du
 chantier 1 (six remarques). Le texte va ensuite au propriétaire.
