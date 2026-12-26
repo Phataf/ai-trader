@@ -45,3 +45,5 @@ Déjà disponibles :
   avant la première passe, écriture, arrêt et reprise, refus au démarrage ; il lui faut les séries M15 et D1.
 - `demarrage-arret-reprise.md` : ordre de démarrage, d'arrêt et de reprise de la première plateforme (observation de A
   ou simulation, jamais les deux), garde du compte affiché avant chaque séance ; partie générale, pas encore éprouvée.
+- `file-de-fusion.md` : file de fusion des PR (liste approuvée, gel, réglages GitHub, arrêt, limites) ; inerte tant que
+  le propriétaire ne l'a pas réglée et ouverte.
