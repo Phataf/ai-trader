@@ -24,6 +24,10 @@ ALLOWED: dict[str, str] = {
     "contract/test_lab_contracts.py": "validateurs des contrats du laboratoire",
     "contract/test_global_budget_and_portfolio.py": "ExperimentCampaign reste XM_DEMO par contrat",
     "unit/test_provenance_separation.py": "barrières de séparation des provenances",
+    "unit/test_agent_decision_origins.py": (
+        "refus d'une option quand le dossier ou la preuve de l'option vient de l'historique externe : l'autre porte "
+        "XM_DEMO, seule provenance qui fait voir l'oubli de l'une des deux ; objets fictifs en mémoire"
+    ),
     "factories.py": "certificat de qualification : preuves XM seulement, par contrat",
     "integration/test_pg_schema.py": "contraintes de provenance de la base",
     "integration/test_pg_environment.py": "garde de provenance selon le type de la base (ADR 0034 § 3, migration 0003)",
