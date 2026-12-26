@@ -1,6 +1,6 @@
-"""Documents signés en Ed25519 (C6, ADR 0008, 0023, 0036 et 0046) : enveloppe, réarmement après arrêt d'urgence,
-déverrouillage du réel, décision du propriétaire sur le statut d'une stratégie, vérification quotidienne du
-calendrier officiel intérimaire.
+"""Documents signés en Ed25519 (C6, ADR 0008, 0023, 0036, 0046 et 0049) : enveloppe, réarmement après arrêt
+d'urgence, déverrouillage du réel, décision du propriétaire sur le statut d'une stratégie, vérification quotidienne du
+calendrier officiel intérimaire ; le type du plan de phase de recette, dont le contrat vit dans ``phase``.
 
 Un document circule toujours dans une ``SignedEnvelope`` : la signature couvre le type, la version, la clé, la date
 déclarée de signature et la charge canonique. Le service qui la reçoit vérifie la signature **avant** d'interpréter la
@@ -46,6 +46,7 @@ SignedDocumentType = Literal[
     "RealUnlockDocument",
     "StrategyStatusDecision",
     "CalendarVerification",
+    "RecettePhasePlan",
 ]
 
 SIGNER_ROLE_BY_DOC_TYPE: Final[dict[str, str]] = {
@@ -56,6 +57,7 @@ SIGNER_ROLE_BY_DOC_TYPE: Final[dict[str, str]] = {
     "QualificationCertificate": "gate",
     "StrategyStatusDecision": "owner",
     "CalendarVerification": "owner",
+    "RecettePhasePlan": "owner",
 }
 """Rôle de la clé autorisée à signer chaque type de document (ADR 0023). L'identifiant de clé commence par ce rôle
 (``owner-2026``, ``gate-2026``) : même si un trousseau mélangeait les clés publiques, la clé de la porte ne peut pas
@@ -69,6 +71,7 @@ KNOWN_SIGNED_VERSIONS: Final[Mapping[str, frozenset[int]]] = {
     "RealUnlockDocument": frozenset({1}),
     "StrategyStatusDecision": frozenset({1}),
     "CalendarVerification": frozenset({1}),
+    "RecettePhasePlan": frozenset({1}),
 }
 """Liste fermée des versions sous lesquelles chaque type de document a pu être signé (ADR 0034 §7). Elle sert à
 vérifier un document archivé contre la version de sa signature (``signing.verify_archived_envelope``), en lecture
@@ -93,10 +96,11 @@ class SignedEnvelope(ContractModel):
     """Enveloppe d'un document signé. ``payload`` est la forme canonique du document (``canonical_value``).
 
     Version 2 (ADR 0036) : la liste fermée des types admet ``StrategyStatusDecision``. Version 3 (ADR 0046) : elle
-    admet ``CalendarVerification``. Le format signé ne change pas (``envelope_version`` reste 1) : toute enveloppe
-    déjà signée reste valide et vérifiable telle quelle, sans nouvelle signature."""
+    admet ``CalendarVerification``. Version 4 (ADR 0049) : elle admet ``RecettePhasePlan``. Le format signé ne change
+    pas (``envelope_version`` reste 1) : toute enveloppe déjà signée reste valide et vérifiable telle quelle, sans
+    nouvelle signature."""
 
-    CONTRACT_VERSION: ClassVar[int] = 3
+    CONTRACT_VERSION: ClassVar[int] = 4
 
     envelope_version: Literal[1] = 1
     doc_type: SignedDocumentType

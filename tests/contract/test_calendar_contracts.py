@@ -66,7 +66,7 @@ def test_the_three_contracts_are_frozen_at_version_1_and_calendar_event_is_untou
 
 
 def test_the_envelope_moves_to_version_3_and_admits_the_owner_signed_verification() -> None:
-    assert SignedEnvelope.CONTRACT_VERSION == 3
+    assert SignedEnvelope.CONTRACT_VERSION == 4  # 4 depuis l'ADR 0049 (plan de phase)
     assert SIGNER_ROLE_BY_DOC_TYPE["CalendarVerification"] == "owner"
     assert KNOWN_SIGNED_VERSIONS["CalendarVerification"] == frozenset({1})
 
