@@ -1016,6 +1016,7 @@ export const fr = {
       strategy: "Stratégie",
       opened: "Ouverte",
       closed: "Fermée",
+      noClosing: "aucune fermeture écrite",
       entry: "Prix d'entrée",
       exit: "Prix de sortie",
       r: "Résultat (R)",

@@ -82,7 +82,7 @@ from traderia.mt5.reconcile import OutstandingBook
 from traderia.mt5.simulation_gate import GUARDIAN_NOT_ASKED, SimulationEntryGate
 from traderia.mt5.simulation_settling import UnknownOutcomes
 from traderia.mt5.simulation_stop import simulation_kill_switch, simulation_stops
-from traderia.mt5.timestamps import TimestampNormalizer
+from traderia.mt5.timestamps import TimestampConvention, TimestampNormalizer
 from traderia.mt5.undated_prices import PriceReader, ReadPrice
 from traderia.observability.logging import get_logger
 from traderia.storage.db.command_journal import CommandJournalError, nothing_was_written
@@ -204,7 +204,8 @@ class _Composition:
         )
         self.scope = stores.open_scope(self.broker, self.account)
         self.keyring = ephemeral_keyring(self.scope)
-        self.normalizer = TimestampNormalizer(self.ref)
+        self.normalizer = TimestampNormalizer(self.ref, TimestampConvention.UTC)  # le courtier factice est en UTC
+        self.normalizer.require_source(self.broker)  # au démarrage : ``HeldPositions`` convertit sans la source
         self.server_clock = partial(utc_server_clock, self.ref, self.clock)
         self.prices = PriceReader(
             self.broker,

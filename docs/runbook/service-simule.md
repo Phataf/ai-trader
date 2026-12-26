@@ -218,6 +218,10 @@ déjà enregistrée reste enregistrée ; le message le dit.
 - **Le gardien n'est pas demandé.** Le courtier factice n'a pas de terminal, et ses positions disparaissent avec le
   programme. Le service l'écrit au démarrage et dans l'événement de début de session. Une session simulée ne prouve rien
   sur le gardien.
+- **La simulation n'exerce pas l'exécution « au marché ».** Le courtier factice travaille en exécution instantanée : il
+  refuse un prix qui s'est éloigné de plus que l'écart signé. En exécution « au marché », le courtier donne son prix,
+  sans plafond. Une session simulée ne prouve donc rien sur ce mode, ni sur les prix que XM donnera. Le service lit le
+  prix et envoie dans le même passage : ce refus ne se produit pas de lui-même en session.
 - **Entrées au marché seulement.** Une intention avec un ordre en attente est refusée. S'il restait malgré tout un ordre
   en attente à la fin, elle serait « non constatée ».
 - **La clé des commandes ne vit qu'en mémoire.** Elle est neuve à chaque démarrage et jamais écrite. Aucune commande
