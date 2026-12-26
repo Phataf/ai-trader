@@ -17,7 +17,9 @@ les seuls attributs (commentaire perdu) : la conclusion revient alors à un huma
 mais symbole différent, plusieurs candidats) donne ``AMBIGUOUS``.
 
 L'historique de MT5 peut arriver en retard : des transactions sans ordre, un ordre exécuté sans transactions, une
-position sans transaction donnent ``INCOMPLETE`` (relire plus tard). ``NO_TRACE`` n'est jamais la preuve d'une
+position sans transaction donnent ``INCOMPLETE`` (relire plus tard). De même quand le volume que l'ordre dit exécuté
+(demandé moins restant) n'est pas celui des transactions lues : ni « rien exécuté », ni « partiel définitif » ne se
+conclut sur une transaction en retard (H-XM-ORDER-REMAINDER). ``NO_TRACE`` n'est jamais la preuve d'une
 absence de transmission : seulement l'absence de trace dans ce qui a été consulté.
 """
 
@@ -259,6 +261,17 @@ def _assess(
     )
 
 
+def _late_history(match: Candidate) -> str | None:
+    """Ce que l'ordre dit avoir exécuté n'est pas ce que montrent les transactions ou la position : motif."""
+    order = match.order
+    if order is None:
+        return None
+    if order.volume_initial - order.volume_current != match.filled_volume:
+        unseen = order.state is OrderState.FILLED and not match.deals
+        return "ORDER_DONE_WITHOUT_DEALS" if unseen else "DEALS_DISAGREE_WITH_ORDER"
+    return "POSITION_WITHOUT_DEALS" if match.position is not None and not match.deals else None
+
+
 def _without_fill(order: BrokerOrder | None) -> tuple[ReconcileStatus, bool, tuple[str, ...]]:
     if order is None:
         return ReconcileStatus.INCOMPLETE, False, ("POSITION_WITHOUT_ORDER_OR_DEALS",)
@@ -270,7 +283,9 @@ def _without_fill(order: BrokerOrder | None) -> tuple[ReconcileStatus, bool, tup
 
 
 def _outcome(query: ReconcileQuery, match: Candidate) -> tuple[ReconcileStatus, bool, tuple[str, ...]]:
-    filled, order = match.filled_volume, match.order
+    filled, order, late = match.filled_volume, match.order, _late_history(match)
+    if late is not None:
+        return ReconcileStatus.INCOMPLETE, False, (late,)
     if filled == 0:
         return _without_fill(order)
     if filled >= query.volume:
@@ -320,7 +335,8 @@ def reconcile(port: TradeHistoryReader, query: ReconcileQuery) -> ReconcileResul
 # - PARTIALLY_FILLED : clôture seulement si le résultat est ``final`` (reliquat clos chez le courtier). Un reliquat
 #   encore ouvert garde l'entrée ouverte et bloquante ; on relit plus tard, rien n'est renvoyé (ADR 0045) ;
 # - INCOMPLETE, NO_TRACE : reste ouverte, relire plus tard ; une absence de trace ne prouve jamais une absence
-#   d'exécution, aucun délai ne la transforme en « non transmis » ;
+#   d'exécution, aucun délai ne la transforme en « non transmis ». Si l'historique ne se complète jamais, l'entrée reste
+#   ``UNKNOWN`` sans fin : les entrées attendent, les sorties partent ;
 # - PROBABLE, AMBIGUOUS : reste ouverte et attend une décision humaine explicite (``OwnerResolution``), auditée, qui
 #   désigne le ticket retenu parmi les candidats observés et la preuve consultée.
 # ------------------------------------------------------------------------------------------------------------------

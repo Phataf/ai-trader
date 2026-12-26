@@ -33,6 +33,7 @@ from tests.contract.test_lab_contracts import (
     spec_data,
     strategy_data,
 )
+from tests.integration.admission_support import sound_experiment
 from tests.pg_support import PgTestDatabase
 from traderia.cli.lab import apply_plan, plan_declarations, read_declarations
 from traderia.core.contracts import SignedEnvelope, StrategyStatusDecision, ValidationStatus
@@ -716,7 +717,7 @@ def test_status_governance_in_the_database(world: Lab, db: Any) -> None:
     strategy = StrategySpec.model_validate(strategy_data())
     world.registry.add_strategy(strategy)
     spec_sha = unsigned_sha256(strategy)  # empreinte au registre (ADR 0036)
-    evidence = world.experiment()
+    evidence = sound_experiment(world)
     born = change()
     world.registry.propose_status(born, None)
     candidate = change(
@@ -800,7 +801,7 @@ def candidate_strategy(world: Lab) -> tuple[StrategyStatusChange, str]:
     """Une version au statut LAB_CANDIDATE, prête pour une décision du propriétaire."""
     strategy = StrategySpec.model_validate(strategy_data())
     world.registry.add_strategy(strategy)
-    evidence = world.experiment()
+    evidence = sound_experiment(world)
     born = change()
     world.registry.propose_status(born, None)
     candidate = change(
