@@ -27,9 +27,9 @@ que le code impose ou que les composants doivent vérifier.
   (`MarketDataPort.data_origin`), jamais d'un paramètre ; une donnée simulée porte `SIMULATED`, jamais `XM_DEMO`
   (ADR 0034, test de garde `tests/unit/test_xm_label_guard.py`).
 
-## Versions et compatibilité (ADR 0034, 0036 et 0046)
+## Versions et compatibilité (ADR 0034, 0036, 0046 et 0049)
 
-Sept contrats sont en version 2 et `SignedEnvelope` en version 3. Leur forme ne change pas (mêmes champs, mêmes types, même sérialisation canonique ;
+Sept contrats sont en version 2 et `SignedEnvelope` en version 4. Leur forme ne change pas (mêmes champs, mêmes types, même sérialisation canonique ;
 schémas JSON identiques pour les sept contrats de l'ADR 0034) :
 
 | Contrat | v1 | v2 |
@@ -37,7 +37,7 @@ schémas JSON identiques pour les sept contrats de l'ADR 0034) :
 | `TradeIntent`, `ExecutionReport`, `AccountSnapshot`, `DealRecord`, `TradeRecord` | Démo : `XM_DEMO` ; réel : `XM_REAL` | Démo : `XM_DEMO` ou `SIMULATED` ; réel : `XM_REAL` ; `EXTERNAL_HISTORICAL` jamais (`execution_origin_allowed`) |
 | `LedgerEntry` | `XM_DEMO`, `XM_REAL` | `XM_DEMO`, `XM_REAL`, `SIMULATED` ; remise à niveau virtuelle jamais en `XM_REAL` |
 | `SymbolSpec` | `XM_DEMO`, `XM_REAL` | `XM_DEMO`, `XM_REAL`, `SIMULATED` |
-| `SignedEnvelope` | Cinq types de documents | v2 (ADR 0036) : six, `StrategyStatusDecision` en plus ; v3 (ADR 0046) : sept, `CalendarVerification` en plus ; `envelope_version` reste 1, format signé inchangé, aucun document déjà signé n'est à resigner |
+| `SignedEnvelope` | Cinq types de documents | v2 (ADR 0036) : six, `StrategyStatusDecision` en plus ; v3 (ADR 0046) : sept, `CalendarVerification` en plus ; v4 (ADR 0049) : huit, `RecettePhasePlan` en plus ; `envelope_version` reste 1, format signé inchangé, aucun document déjà signé n'est à resigner |
 
 Inchangés : `QualificationCertificate` (preuves XM seulement), `ExperimentCampaign` (`XM_DEMO`), tous les documents
 signés existants (version 1).
@@ -121,7 +121,8 @@ et son entrée au registre des issues inconnues, qui bloque les entrées jusqu'�
 | `Mandate` | Propriétaire (`SignedEnvelope` Ed25519 hors du VPS) | Risk Engine, Compliance Engine, cycles | Fichier signé, copie en table `mandates` | Version et version remplacée chaînées ; échéance obligatoire (366 jours au plus) ; un seul compte en réel ; règles du gardien incluses ; changement autre qu'un resserrement : effet 24 h après réception (ADR 0023) ; réel offensif sans certificat refusé quelle que soit la signature ; réel sans budget total de perte refusé ; aucune remise à niveau automatique en réel ; plafond absolu de 50 % |
 | `GlobalLossBudget` | Propriétaire (`SignedEnvelope` Ed25519, clé `owner-*`) | Risk Engine | Fichier signé, copie en table `global_loss_budgets` | Ne nomme aucun mandat : couvre tous les mandats réels, présents et futurs ; versions chaînées ; baisse immédiate, toute autre modification après 24 h ; `real_loss_budget_refusals` : budget global exigé en réel, budget de chaque mandat et somme des budgets des mandats réels au plus égaux au plafond, un mandat réel par compte (ADR 0030) |
 | `GlobalLossBudgetState`, `MandateLossConsumption` | Risk Engine | Contrôle, rapports, interface | Table `global_loss_budget_states` | Consommation = somme des consommations de chaque mandat réel, mandats clos compris, sans compensation par les gains ; un mandat compté une fois ; plafond atteint : verrou `exhausted_at` sur tous les comptes réels |
-| `SignedEnvelope` | CLI du propriétaire | Tout service qui charge un document signé | Fichier | Type, version de contrat, clé et instant signés ; rôle de la clé imposé par type (`owner-*`, `gate-*`) ; charge déjà canonique ; signature vérifiée avant lecture ; charge identique au document validé ; version 2 : type `StrategyStatusDecision` admis |
+| `SignedEnvelope` | CLI du propriétaire | Tout service qui charge un document signé | Fichier | Type, version de contrat, clé et instant signés ; rôle de la clé imposé par type (`owner-*`, `gate-*`) ; charge déjà canonique ; signature vérifiée avant lecture ; charge identique au document validé ; version 2 : type `StrategyStatusDecision` admis ; version 3 : `CalendarVerification` ; version 4 : `RecettePhasePlan` |
+| `RecettePhasePlan` (avec `RecetteCap`, `RecetteRank`) | Propriétaire (`SignedEnvelope`, clé `owner-*`) | Registre des documents et passerelle (branchement à venir), règles `control.phase_plan` | Enveloppe signée, une par version de phase | Démo ou simulation seulement ; rattaché à la version du mandat en vigueur ; plafonds par portée, demandes et tentatives toujours plafonnées pour la campagne ; horizon de phase ; rangs au marché, en distances et en risque estimé au stop, jamais en prix, consommés une fois ; sortie prévue refusée tant qu'aucune pièce ne l'exécute ; budgets au plus égaux au budget total du mandat ; une version ne fait que resserrer, une phase suivante ne relève rien de la campagne ; campagne close à sa date calculée, une campagne restée sans demande n'empêche pas la suivante ; les sorties ne sont jamais refusées (ADR 0049 et ses amendements 1 et 2) |
 | `StrategyStatusDecision` | Propriétaire (`SignedEnvelope`, clé `owner-*`) | Registre des statuts du laboratoire (jalon 2.2) | Enveloppe signée, consommée une fois | Décision (`from_status` → `to_status`), stratégie, version exacte et empreinte de sa spécification au registre du laboratoire ; fenêtre de 7 jours au plus ; anti-rejeu : `decision_id` unique et `previous_change_id` égal à la tête du journal ; règles de transition du journal ; portée démo seulement, jamais une autorisation de trading réel ; `status_change_refusals` vérifie le `StrategyStatusChange` enregistré (ADR 0036) |
 | `RearmDocument` | Propriétaire | Contrôle | Enveloppe signée | Vise un arrêt d'urgence précis ; validité de 24 h au plus |
 | `RealUnlockDocument` | Propriétaire | Contrôle | Enveloppe signée | Contrat et refus seulement : inutilisable tant que `REAL_TRADING_AVAILABLE` est faux ; aucun exemplaire dans le dépôt (ADR 0026) |

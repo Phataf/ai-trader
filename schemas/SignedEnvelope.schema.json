@@ -3,7 +3,7 @@
     "JsonValue": {}
   },
   "additionalProperties": false,
-  "description": "Enveloppe d'un document signé. ``payload`` est la forme canonique du document (``canonical_value``).\n\nVersion 2 (ADR 0036) : la liste fermée des types admet ``StrategyStatusDecision``. Version 3 (ADR 0046) : elle\nadmet ``CalendarVerification``. Le format signé ne change pas (``envelope_version`` reste 1) : toute enveloppe\ndéjà signée reste valide et vérifiable telle quelle, sans nouvelle signature.",
+  "description": "Enveloppe d'un document signé. ``payload`` est la forme canonique du document (``canonical_value``).\n\nVersion 2 (ADR 0036) : la liste fermée des types admet ``StrategyStatusDecision``. Version 3 (ADR 0046) : elle\nadmet ``CalendarVerification``. Version 4 (ADR 0049) : elle admet ``RecettePhasePlan``. Le format signé ne change\npas (``envelope_version`` reste 1) : toute enveloppe déjà signée reste valide et vérifiable telle quelle, sans\nnouvelle signature.",
   "properties": {
     "algorithm": {
       "const": "ed25519",
@@ -19,7 +19,8 @@
         "RearmDocument",
         "RealUnlockDocument",
         "StrategyStatusDecision",
-        "CalendarVerification"
+        "CalendarVerification",
+        "RecettePhasePlan"
       ],
       "title": "Doc Type",
       "type": "string"
