@@ -159,7 +159,8 @@ def release_list(
     **overrides: Any,
 ) -> ScheduledReleaseList:
     items = core_monthly(date(2027, 1, 1), 3) if releases is None else releases
-    producers = sorted({r.producer for r in items} | {"BLS", "EUROSTAT"})
+    covered = {CALENDAR_CATEGORY_SCOPE[c.category][0] for c in coverage(residual) if c.status == "COVERED"}
+    producers = sorted({r.producer for r in items} | covered)
     fields: dict[str, Any] = {
         "list_id": LIST_ID,
         "version": "1.0.0",

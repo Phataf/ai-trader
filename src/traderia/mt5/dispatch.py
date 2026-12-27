@@ -8,11 +8,12 @@ Déroulement d'une commande ``PENDING`` :
    (``entry_doubts``), puis l'arrêt d'urgence ; pour un stop déplacé, un déplacement précédent à l'issue inconnue,
    puis l'intervalle minimal entre deux modifications de la position (AC1-18, ``modifications.py``) ;
 3. ``prepare`` : tout ce qui prend du temps (``order_check``, attente du quota, liaison), sans rien transmettre ; rend
-   l'appel prêt à partir. Un échec est un refus certain (``REJECTED``) ;
+   l'appel prêt à partir. Pour une entrée, la liste de ce que le compte porte juste avant l'envoi se lit ensuite
+   (``entry_start``). Un échec est un refus certain (``REJECTED``) ;
 4. ``verify`` de nouveau, car le compte peut changer dans le terminal pendant l'attente, puis échéance ;
-5. ``SENDING`` écrit durablement, par comparaison avec l'état attendu : un seul processus peut l'obtenir. Pour un stop
-   déplacé, l'intervalle est relu juste avant, sous le verrou de (compte, position) : de deux modifications
-   simultanées, une seule passe (``CANCELLED`` pour l'autre) ;
+5. ``SENDING`` écrit durablement, avec cette liste pour une entrée, par comparaison avec l'état attendu : un seul
+   processus peut l'obtenir. Pour un stop déplacé, l'intervalle est relu juste avant, sous le verrou de (compte,
+   position) : de deux modifications simultanées, une seule passe (``CANCELLED`` pour l'autre) ;
 6. échéance, puis point 2 relu, l'arrêt d'urgence en dernier. Rien ne s'intercale avant l'appel ; un refus reste certain
    (``REJECTED``) ;
 7. l'appel. Seuls un refus listé du courtier et ``BrokerDisconnectedError`` sont certains ; tout le reste est
@@ -142,6 +143,14 @@ class EntryOutcomes(Protocol):
     ) -> None: ...
 
 
+class EntryStarts(Protocol):
+    """Ce que le compte porte juste avant l'envoi d'une entrée, écrit avec ``SENDING`` (``entry_start.EntryStart``)."""
+
+    def numbers(self) -> frozenset[int]: ...
+
+    def write(self, command: OrderCommand, reason: str, numbers: frozenset[int]) -> None: ...
+
+
 def check_transition(before: CommandStatus, after: CommandStatus) -> None:
     if after not in TRANSITIONS.get(before, frozenset()):
         raise TransitionError(f"transition interdite : {before.value} -> {after.value}")
@@ -219,6 +228,7 @@ class Dispatcher:
         exit_reads: Callable[[Command], AbstractContextManager[None]] = lambda command: nullcontext(),
         sending_note: Callable[[Command], str] | None = None,
         outcomes: EntryOutcomes | None = None,
+        starts: EntryStarts | None = None,
         position: PositionReader = only_its_ticket,
     ) -> None:
         self._journal = journal
@@ -232,6 +242,7 @@ class Dispatcher:
         self._exit_reads = exit_reads
         self._sending_note = sending_note
         self._outcomes = outcomes
+        self._starts = starts
         self._position = position
 
     def dispatch(self, command: Command) -> CommandStatus:
@@ -249,6 +260,7 @@ class Dispatcher:
             return self._move(command, status, refused, reason)
         try:
             call = self._prepare(command)
+            numbers = self._numbers_before(command)
         except Exception as exc:  # rien n'a été transmis : refus certain, jamais silencieux
             self._warn("dispatch.preparation_failed", command, exc)
             why = f"préparation impossible : {_describe(exc)}{_coded(exc)}"
@@ -262,7 +274,7 @@ class Dispatcher:
             too_soon = self._too_soon(command, known)
             if too_soon:
                 return self._move(command, status, CommandStatus.CANCELLED, too_soon)
-            status = self._move(command, status, CommandStatus.SENDING, sending)
+            status = self._start(command, status, sending, numbers)
         # Rien ne doit s'intercaler entre cette relecture et l'appel.
         hindrance = _LATE if self._expired(command) else self._hindrance(command, known)
         if hindrance:
@@ -314,6 +326,20 @@ class Dispatcher:
     def _move(self, command: Command, before: CommandStatus, after: CommandStatus, reason: str) -> CommandStatus:
         check_transition(before, after)
         self._journal.move(command.command_id, before, after, reason)
+        return after
+
+    def _numbers_before(self, command: Command) -> frozenset[int] | None:
+        """``None`` : rien à écrire. Une sortie ne lit jamais cette liste."""
+        return self._starts.numbers() if self._starts is not None and isinstance(command, OrderCommand) else None
+
+    def _start(
+        self, command: Command, before: CommandStatus, reason: str, numbers: frozenset[int] | None
+    ) -> CommandStatus:
+        after = CommandStatus.SENDING
+        if self._starts is None or numbers is None or not isinstance(command, OrderCommand):
+            return self._move(command, before, after, reason)
+        check_transition(before, after)
+        self._starts.write(command, reason, numbers)
         return after
 
     def _conclude(self, command: OrderCommand, before: CommandStatus, outcome: EntryOutcome) -> CommandStatus:

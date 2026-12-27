@@ -5,7 +5,10 @@ ne passe pas par une intention : le contrat interdit toute décision de risque o
 ``INTENT``. L'émetteur est donc seul à borner ce qu'une telle sortie peut faire :
 
 - il ne signe que les couples (motif, action) de ``ADMITTED_ACTIONS``, table fermée, jamais un déplacement de stop.
-  ``INTENT`` (ADR 0039) et ``KILL_SWITCH`` (décision d'architecture à venir) n'y sont pas ;
+  ``INTENT`` (ADR 0039) n'y est pas ;
+- sous l'arrêt d'urgence (ADR 0052), il signe en plus la fermeture entière d'une position ou l'annulation d'un ordre,
+  motif ``KILL_SWITCH``, seulement si l'appelant lui donne l'arrêt copié en base (``stop_id``). Sans lui, ce motif est
+  refusé, comme avant ;
 - la commande est bâtie sur la position ou l'ordre **relu** : côté, volume et stop courant viennent de la lecture,
   jamais du carnet ni de la demande. La passerelle relit de toute façon avant l'envoi et refuse un écart ;
 - une réduction est bornée au volume relu, arrondie vers le bas au pas de la fiche du symbole lue, et doit laisser un
@@ -90,6 +93,9 @@ ADMITTED_ACTIONS: Final[Mapping[ManagementReason, frozenset[ManagementAction]]] 
 décision ne touche un stop."""
 
 
+_UNDER_THE_STOP: Final = frozenset({_A.CLOSE, _A.CANCEL_PENDING})
+"""Ce que le motif ``KILL_SWITCH`` signe, avec l'arrêt copié en base."""
+
 _CLOSES: Final = frozenset({_A.CLOSE, _A.PARTIAL_CLOSE})
 
 
@@ -145,6 +151,15 @@ class DoubtingNoter(ExitNoter, Protocol):
     ) -> frozenset[int]: ...
 
 
+@runtime_checkable
+class ReadsTogether(Protocol):
+    """Un ``ReadCommand`` qui lit aussi plusieurs commandes en une fois, sur la connexion de l'appelant."""
+
+    def many(
+        self, command_ids: Iterable[UUID], *, connection: Connection | None = None
+    ) -> Mapping[UUID, CommandReading]: ...
+
+
 def _check_parameters(request: ExitRequest) -> None:
     on_order = request.action is _A.CANCEL_PENDING
     if on_order and (request.order_ticket is None or request.position_ticket is not None):
@@ -158,12 +173,13 @@ def _check_parameters(request: ExitRequest) -> None:
         raise ExitRefusedError(ExitRefusal.PARAMETERS_INVALID)
 
 
-def _check_admitted(request: ExitRequest, binding: AccountBinding) -> None:
+def _check_admitted(request: ExitRequest, binding: AccountBinding, stop_id: UUID | None) -> None:
     if request.account_ref != binding.account_ref:
         raise ExitRefusedError(ExitRefusal.ACCOUNT_NOT_BOUND)
     if binding.mode is not TradingMode.DEMO:
         raise ExitRefusedError(ExitRefusal.MODE_NOT_ALLOWED)
-    actions = ADMITTED_ACTIONS.get(request.reason)
+    under_the_stop = request.reason is _R.KILL_SWITCH and stop_id is not None
+    actions = _UNDER_THE_STOP if under_the_stop else ADMITTED_ACTIONS.get(request.reason)
     if actions is None:
         raise ExitRefusedError(ExitRefusal.REASON_NOT_ADMITTED)
     if request.action not in actions:
@@ -226,15 +242,18 @@ def assemble_exit_command(
     now: datetime,
     settings: CommandSettings,
     command_id_factory: Callable[[], UUID] = uuid7,
+    stop_id: UUID | None = None,
 ) -> ManagementCommand:
-    """Commande de gestion signée pour une sortie protectrice, ou ``ExitRefusedError`` avant toute signature."""
-    _check_admitted(request, binding)
+    """Commande de gestion signée pour une sortie protectrice, ou ``ExitRefusedError`` avant toute signature.
+    ``stop_id`` : l'arrêt d'urgence copié en base ; seul le motif ``KILL_SWITCH`` le cite."""
+    _check_admitted(request, binding, stop_id)
     target = _target(request, positions, orders, spec)
     command_id = command_id_factory()
     command = ManagementCommand.model_validate(
         {
             "command_id": command_id,
             "reason": request.reason,
+            "kill_switch_command_id": stop_id if request.reason is _R.KILL_SWITCH else None,
             "created_at": now,
             "expires_at": now + timedelta(seconds=settings.command_ttl_seconds),
             "account_ref": binding.account_ref,
@@ -250,6 +269,34 @@ def assemble_exit_command(
         }
     )
     return keyring.sign(command)
+
+
+class CitingIssuer:
+    """L'émetteur d'un arrêt d'urgence (``ExitIssuer.citing``)."""
+
+    def __init__(self, issuer: ExitIssuer, stop_id: UUID) -> None:
+        self._issuer = issuer
+        self._stop_id = stop_id
+
+    def issue(
+        self,
+        request: ExitRequest,
+        *,
+        positions: Sequence[BrokerPosition],
+        orders: Sequence[BrokerOrder],
+        spec: SymbolSpec | None,
+        positions_as_of: datetime,
+        now: datetime,
+    ) -> ManagementCommand:
+        return self._issuer.issue(
+            request,
+            positions=positions,
+            orders=orders,
+            spec=spec,
+            positions_as_of=positions_as_of,
+            now=now,
+            stop_id=self._stop_id,
+        )
 
 
 def _target_ids(request: ExitRequest) -> dict[str, int]:
@@ -292,10 +339,11 @@ class ExitIssuer:
         spec: SymbolSpec | None,
         positions_as_of: datetime,
         now: datetime,
+        stop_id: UUID | None = None,
     ) -> ManagementCommand:
         """``positions_as_of`` : début de la lecture des positions, comparé à l'issue des fermetures précédentes."""
         try:
-            _check_admitted(request, self._binding)  # avant d'ouvrir une transaction
+            _check_admitted(request, self._binding, stop_id)  # avant d'ouvrir une transaction
             with self._engine.begin() as tx:  # écrite avant tout envoi : la passerelle exige PENDING au journal
                 reading = PositionsReading(
                     at=positions_as_of,
@@ -313,6 +361,7 @@ class ExitIssuer:
                     now=now,
                     settings=self._settings,
                     command_id_factory=self._command_id_factory,
+                    stop_id=stop_id,
                 )
                 self._store.put(command, connection=tx)
         except ExitRefusedError as refused:
@@ -339,6 +388,10 @@ class ExitIssuer:
         self._issued(command, request)
         return command
 
+    def citing(self, stop_id: UUID) -> CitingIssuer:
+        """Le même émetteur, pour les fermetures de cet arrêt d'urgence, déjà copié en base."""
+        return CitingIssuer(self, stop_id)
+
     def _check_previous(
         self, request: ExitRequest, positions: PositionsReading, *, now: datetime, connection: Connection
     ) -> None:
@@ -353,7 +406,7 @@ class ExitIssuer:
         if held is None:
             raise ExitRefusedError(ExitRefusal.TARGET_GONE)
         signed = self._signed_closes(request.account_ref, held, positions.numbers, connection=connection)
-        seen = {command.command_id: self._outcome(command) for command in signed}
+        seen = self._outcomes(signed, connection=connection)
         if any(positions.at <= outcome.at <= now for outcome in seen.values()):  # un instant futur : ``next_step``
             raise ExitRefusedError(ExitRefusal.PREVIOUS_UNSETTLED)
         issued = tuple(IssuedExit(command_id=c.command_id, expires_at=c.expires_at) for c in signed)
@@ -402,12 +455,30 @@ class ExitIssuer:
             "management_command_ticket_of_another_position", account_ref=account_ref, position_ticket=held.ticket
         )
 
-    def _outcome(self, command: ManagementCommand) -> CommandReading:
+    def _outcomes(self, signed: Sequence[ManagementCommand], *, connection: Connection) -> dict[UUID, CommandReading]:
+        """L'état de chaque fermeture déjà signée. **Une seule lecture, sur la connexion qui signe**, si le journal le
+        sait : lues une par une ailleurs, elles laissaient cette transaction sans instruction un temps qui grandit à
+        chaque échec, et la base coupe la signature au bout de ``LONGEST_IDLE``."""
+        read = self._read
+        if not signed or not isinstance(read, ReadsTogether):
+            return {command.command_id: self._outcome(command, read) for command in signed}
+        found: Mapping[UUID, CommandReading] | None = None
+
+        def together(command_id: UUID) -> CommandReading | None:
+            nonlocal found
+            if found is None:
+                found = read.many([command.command_id for command in signed], connection=connection)
+            return found.get(command_id)
+
+        return {command.command_id: self._outcome(command, together) for command in signed}
+
+    @staticmethod
+    def _outcome(command: ManagementCommand, read: ReadCommand) -> CommandReading:
         """État d'une fermeture déjà écrite en base. Elle en a toujours un : absent ou illisible, il refuse. Jamais
         remise, elle refuse aussi, même échue : une horloge reculée la laisserait partir. Seul ``EXPIRED``, écrit au
         journal et définitif, prouve le contraire."""
         try:
-            outcome = self._read(command.command_id)
+            outcome = read(command.command_id)
         except Exception as error:  # signalé ci-dessous, jamais silencieux ; sans état lisible, rien ne se signe
             _log.critical(
                 "management_command_previous_unreadable",

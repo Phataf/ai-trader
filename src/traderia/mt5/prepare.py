@@ -13,6 +13,10 @@ Fonction pure : l'appelant fournit ce qu'il vient de lire dans le terminal (``Re
 - **Prix sans heure** (``UndatedPrice``) : l'heure du serveur est refusée. Une fermeture part quand même, si le prix est
   prouvé vivant : son repère brut a changé depuis moins que l'âge admis. Une entrée ou un déplacement de stop est
   refusé ; l'ancien stop reste chez le courtier.
+- **Fermer au dernier prix connu** (``close_at_last_price``, ADR 0058, § 8) : option donnée à la construction d'un
+  service. Une fermeture part alors même si le prix du symbole est immobile et sans heure ; sans aucun prix du symbole,
+  elle part au dernier prix de la position, lu avec elle. Un prix de position nul, négatif ou non fini est un refus
+  nommé. Entrées et déplacements de stop gardent leurs refus. Sans l'option, rien ne change.
 - L'échéance d'un ordre en attente s'écrit à l'heure du serveur, avec l'écart d'aujourd'hui. Si l'heure change avant
   elle, aux États-Unis ou en Europe, l'ordre est refusé ; il n'est jamais remplacé par un ordre sans échéance.
 - Une entrée que le symbole ne permettrait pas de fermer au marché est refusée, ordre en attente compris.
@@ -132,14 +136,18 @@ class Readings:
 
 
 def prepare_request(
-    command: OrderCommand | ManagementCommand, readings: Readings, limits: PreparationLimits
+    command: OrderCommand | ManagementCommand,
+    readings: Readings,
+    limits: PreparationLimits,
+    *,
+    close_at_last_price: bool = False,
 ) -> BrokerRequest:
     if readings.data_origin is not DataOrigin.SIMULATED:
         raise _not_simulated()
     _check_session(command, readings, limits)
     if isinstance(command, ManagementCommand) and command.action is ManagementAction.CANCEL_PENDING:
         return _cancellation(command, readings)  # ni prix ni caractéristiques : rien ne doit retenir une annulation
-    market = _market(command, readings, limits)
+    market = _market(command, readings, limits, last_price=close_at_last_price and _closes(command))
     if isinstance(command, OrderCommand):
         tick = _dated(market)
         if not _recent(tick.time_utc, readings.now, limits.quote_max_age_seconds, limits):
@@ -193,24 +201,48 @@ def _check_session(command: OrderCommand | ManagementCommand, readings: Readings
         raise PreparationRefusedError("READ_STALE", "lecture du terminal périmée ou datée dans le futur")
 
 
-def _market(command: OrderCommand | ManagementCommand, readings: Readings, limits: PreparationLimits) -> _Market:
+def _market(
+    command: OrderCommand | ManagementCommand, readings: Readings, limits: PreparationLimits, *, last_price: bool
+) -> _Market:
+    """``last_price`` : le dernier prix connu suffit, sinon celui de la position. Les caractéristiques se jugent avant
+    ce dernier : leur absence est le motif le plus grave."""
     spec, tick = readings.spec, readings.tick or readings.undated
     if spec is None:
         raise PreparationRefusedError("SPEC_MISSING", "caractéristiques du symbole absentes")
-    if tick is None:
+    if tick is None and not last_price:
         raise PreparationRefusedError("PRICE_MISSING", "prix absent")
     target = (command.account_ref, command.symbol)
     if (spec.account_ref, spec.symbol) != target or spec.server != command.expected_server:
         raise PreparationRefusedError("SPEC_FOREIGN", "caractéristiques d'un autre compte, serveur ou symbole")
-    if (tick.account_ref, tick.symbol) != target:
+    if tick is not None and (tick.account_ref, tick.symbol) != target:
         raise PreparationRefusedError("PRICE_FOREIGN", "prix d'un autre compte ou symbole")
-    if {spec.data_origin, tick.data_origin} != {readings.data_origin}:
+    if {read.data_origin for read in (spec, tick) if read is not None} != {readings.data_origin}:
         raise _not_simulated()
     if not _recent(spec.captured_at, readings.now, limits.spec_max_age_seconds, limits):
         raise PreparationRefusedError("SPEC_STALE", "caractéristiques périmées ou datées dans le futur")
-    if isinstance(tick, UndatedPrice) and _closes(command) and not tick.lives(limits.quote_max_age_seconds):
+    if tick is None:
+        return _Market(spec, _last_price_of_the_position(command, readings))
+    proven = last_price or not isinstance(tick, UndatedPrice) or tick.lives(limits.quote_max_age_seconds)
+    if _closes(command) and not proven:
         raise PreparationRefusedError("PRICE_UNPROVEN", "prix sans heure, dont aucun changement récent n'est constaté")
     return _Market(spec, tick)
+
+
+def _last_price_of_the_position(command: OrderCommand | ManagementCommand, readings: Readings) -> UndatedPrice:
+    """Le terminal donne avec chaque position le prix qui la fermerait. Il n'a pas d'heure, et sert des deux côtés."""
+    if not isinstance(command, ManagementCommand):  # une entrée n'a pas de position
+        raise PreparationRefusedError("PRICE_MISSING", "prix absent")
+    price = _position(command, readings).current_price
+    if not price.is_finite() or price <= ZERO:
+        raise PreparationRefusedError("POSITION_PRICE_MISSING", "ni prix du symbole, ni prix de la position")
+    return UndatedPrice(
+        account_ref=command.account_ref,
+        symbol=command.symbol,
+        bid=price,
+        ask=price,
+        data_origin=readings.data_origin,
+        unchanged_seconds=None,
+    )
 
 
 def _closes(command: OrderCommand | ManagementCommand) -> bool:

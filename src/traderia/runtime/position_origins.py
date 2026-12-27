@@ -25,7 +25,7 @@ from .broker import _READ_ERRORS
 
 _log = get_logger(__name__)
 
-_UNREAD: tuple[type[Exception], ...] = (*_READ_ERRORS, SQLAlchemyError, RecordIntegrityError)
+UNREAD: tuple[type[Exception], ...] = (*_READ_ERRORS, SQLAlchemyError, RecordIntegrityError)
 
 
 class OriginBroker(Protocol):
@@ -50,7 +50,7 @@ class BrokerOrigins:
             entries = tuple(self._entries(account_ref))
             positions = [position for position in self._broker.positions() if numbers_of(position) in read]
             seen = seen_positions(self._broker, positions, entries)
-        except _UNREAD as error:
+        except UNREAD as error:
             _log.warning("runtime.position_origin_unread", account_ref=account_ref, error_type=type(error).__name__)
             return tuple(frozenset() for _ in sought)
         return tuple(self._others(Sought(positions=(known,), entries=entries), seen) for known in sought)
@@ -60,4 +60,4 @@ class BrokerOrigins:
         return frozenset(one.numbers for one in seen if sought.absent_from([one]))
 
 
-__all__ = ["BrokerOrigins", "OriginBroker"]
+__all__ = ["UNREAD", "BrokerOrigins", "OriginBroker"]

@@ -44,6 +44,8 @@ Déjà disponibles :
 - `boucle-simulee.md` : ordre d'un passage de la boucle du service de contrôle en simulation, alertes et limites.
 - `service-simule.md` : le service de contrôle en simulation (`traderia-runtime`) : mandat d'une session, démarrage,
   arrêt normal, coupure, codes de sortie, limites.
+- `service-xm.md` : le service de contrôle d'un compte XM, en développement et jamais démarré : démarrage, arrêt, chaque
+  ligne critique avec son sens et le geste à faire, limites.
 - `producteur-simulation.md` : producteur de stratégie en simulation (`traderia-strategy-sim`) : prérequis, contrôles
   avant la première passe, écriture, arrêt et reprise, refus au démarrage ; il lui faut les séries M15 et D1.
 - `demarrage-arret-reprise.md` : ordre de démarrage, d'arrêt et de reprise de la première plateforme (observation de A

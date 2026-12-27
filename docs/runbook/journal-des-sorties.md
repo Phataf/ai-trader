@@ -64,8 +64,9 @@ lève `ExitStoreError` si :
 - un événement est illisible.
 
 Le carnet vérifie aussi que les numéros relus se suivent depuis 1. Un journal refusé laisse la reconstruction en
-`REBUILDING`, avec un journal critique : aucune réponse pour les entrées, qui restent refusées. Les sorties décidées
-continuent de partir.
+`REBUILDING`, avec un journal critique, `exit_journal_unreadable` : aucune réponse pour les entrées, qui restent
+refusées. **Aucune fermeture ne part non plus de Python** : les boucles lisent les sorties dues au carnet, et ne signent
+rien sans lui. Protègent alors le stop serveur, le propriétaire, et le gardien s'il est qualifié.
 
 ## Verrou par compte
 
@@ -75,7 +76,7 @@ du même compte n'écrivent qu'une fin. Un compte n'attend jamais un autre.
 
 Une photographie des positions porte son compte. Une photographie d'un autre compte que celui annoncé est refusée :
 journal critique, rien ne change, et elle ne compte pas pour une preuve d'absence. Une sortie décidée pour un compte
-que la reconstruction ne tient pas n'est pas écrite (journal critique) ; la sortie part quand même.
+que la reconstruction ne tient pas n'est pas écrite (journal critique) ; absente du carnet, elle ne part pas non plus.
 
 ## Délais : ils bornent une attente
 

@@ -70,11 +70,12 @@ from traderia.core.contracts import ManagementCommand, Mandate, SymbolSpec, Trad
 from traderia.core.contracts.compliance import RateLimitPolicy
 from traderia.core.contracts.enums import DataOrigin, ManagementAction
 from traderia.core.ids import order_comment
-from traderia.core.ports import BrokerTradeResult, Clock
+from traderia.core.ports import BrokerOrder, BrokerTradeResult, Clock
 from traderia.core.provenance import EnvironmentKind
 from traderia.mt5 import translate
 from traderia.mt5.command_checks import CommandVerifier
 from traderia.mt5.dispatch import Command, Dispatcher
+from traderia.mt5.errors import UnknownOrdersError
 from traderia.mt5.fake_broker import FakeBroker
 from traderia.mt5.gateway import AccountGateway
 from traderia.mt5.modifications import Modifications, modification_interval
@@ -108,6 +109,8 @@ from .simulated_stores import CommandBase, LeasedAccount, SimulatedStores
 _log = get_logger(__name__)
 
 _SIMULATION: Final = EnvironmentKind.SIMULATION
+_RISK: Final = RiskSettings()  # un seul objet : les entrées et les fermetures du mandat suivent les mêmes réglages
+_CLOSES: Final = frozenset({ManagementAction.CLOSE, ManagementAction.PARTIAL_CLOSE})
 WORKER: Final = "simulated-control"
 
 
@@ -282,8 +285,9 @@ class _Composition:
         )
 
     def _reread(self) -> None:
+        """Les positions seules : la liste des ordres ne retient aucune sortie (ADR 0058, § 5, point 9). Une entrée
+        l'exige entière, à son contrôle puis juste avant son envoi."""
         self.broker.positions()
-        self.broker.open_orders()
 
     # --- registre et jugement
 
@@ -303,7 +307,7 @@ class _Composition:
         keeper = RegisterKeeper(
             port=self.register, clock=self.clock, calendar=self.cycles, limits=self.limits, marks=marks
         )
-        settings = JudgeSettings(environment=_SIMULATION, policy=self.settings.policy)
+        settings = JudgeSettings(environment=_SIMULATION, policy=self.settings.policy, risk=_RISK)
         declared = DeclaredStrategy(SimulationStatus(scope=self.scope, **self.settings.service.strategy.model_dump()))
         judge = EntryJudge(
             accounts=accounts,
@@ -362,12 +366,25 @@ class _Composition:
             server=info.server,
             data_origin=self.broker.data_origin,
             positions=self.broker.positions(),
-            orders=self.broker.open_orders(),
+            orders=self._pending(command),
             spec=None if cancels else self.spec(command.symbol),
             tick=price.tick,
             undated=price.undated,
             now=self.clock.now(),
         )
+
+    def _pending(self, command: Command) -> tuple[BrokerOrder, ...] | None:
+        """Une fermeture, entière ou partielle, n'en tire rien : « non lus ». Une annulation vise un ordre lu, même à
+        côté d'un ordre inconnu ; absent des ordres lus, il la fait refuser. Tout le reste exige la liste entière."""
+        action = command.action if isinstance(command, ManagementCommand) else None
+        if action in _CLOSES:
+            return None
+        try:
+            return self.broker.open_orders()
+        except UnknownOrdersError as error:
+            if action is not ManagementAction.CANCEL_PENDING:
+                raise
+            return error.readable
 
     def _gateway(self, outstanding: OutstandingBook) -> AccountGateway:
         return AccountGateway(
@@ -464,7 +481,7 @@ class _Composition:
                 account_ref=self.ref,
                 magic=self.binding.magic,
                 mandate=self.last_mandate.read,
-                settings=RiskSettings(),
+                settings=_RISK,
                 clock=clock,
             ),
             account_ref=self.ref,

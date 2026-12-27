@@ -9,6 +9,8 @@ par typage structurel (``storage`` n'importe pas ``mt5``), et lecture des états
 - **Issue d'une entrée** (``move_entry``) : le compte rendu qui porte le numéro d'ordre s'écrit dans la même
   transaction, après le passage : les deux, ou aucun. Un numéro déjà rattaché à une autre entrée du compte ne s'écrit
   pas, ni un second numéro pour la même entrée ; l'issue s'écrit seule, et l'appelant l'apprend.
+- **Numéro retrouvé après coup** (``attach_number``) : pour une entrée dont l'issue est déjà écrite, sous le bail,
+  selon la même règle. L'issue ne change pas.
 - **Départ d'une sortie** : la même instruction écrit ``SENDING``, puis bat le bail. Tout ou rien ; sa réussite vaut
   preuve du bail (``lease_window``), datée d'avant l'appel. Une seule exception : si la ligne du bail est occupée au
   premier appel, la base annule tout, et le passage s'écrit seul, sans renouvellement ; une sortie n'attend donc pas la
@@ -46,7 +48,7 @@ from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import DBAPIError, OperationalError, SQLAlchemyError
 
 from traderia.config.loading import ConfigError, read_yaml
-from traderia.core.contracts import ExecutionReport
+from traderia.core.contracts import ExecutionReport, OrderCommand
 from traderia.core.contracts.enums import ClockCheck, CommandStatus
 from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
@@ -54,7 +56,7 @@ from traderia.observability.logging import get_logger
 
 from . import roles as r
 from .budget import ConnectorLease, LeaseError
-from .records import ContractStore, RecordError
+from .records import ContractStore, RecordError, _load
 
 _log = get_logger(__name__)
 
@@ -213,13 +215,24 @@ _BY_ACCOUNT: Final = text(_STATES + "WHERE s.account_ref = :account_ref ORDER BY
 _BY_COMMAND: Final = text(_STATES + "WHERE s.command_id = ANY(:command_ids)")
 _MOVE: Final = text(
     "SELECT moved_seq, moved_recorded_at FROM tia.move_command(:transition_id, :command_id, :before, :after, :reason, "
-    ":noted_at, NULL, NULL, :process_id, :generation)"
+    ":noted_at, NULL, CAST(:tickets_before AS bigint[]), :process_id, :generation)"
+)
+_NUMBERS_BEFORE: Final = text(
+    "SELECT t.command_id, t.tickets_before FROM tia.command_transitions AS t "
+    "WHERE t.account_ref = :account_ref AND t.after_status = 'SENDING' AND t.command_id = ANY(:command_ids)"
 )
 # Une entrée a un seul numéro d'ordre, et un numéro une seule entrée. Une ligne sans numéro ne contredit rien.
 _NUMBER_REFUSED: Final = text(
     "SELECT EXISTS (SELECT 1 FROM tia.execution_reports WHERE account_ref = :account_ref "
     "AND (order_ticket = :order_ticket) <> (command_id = :command_id)) AS refused"
 )
+_WITHOUT_NUMBER: Final = text(
+    "SELECT o.payload, o.payload_sha256 FROM tia.order_commands AS o WHERE o.command_id = ANY(:command_ids) "
+    "AND NOT EXISTS (SELECT 1 FROM tia.execution_reports AS r "
+    "WHERE r.command_id = o.command_id AND r.order_ticket IS NOT NULL) ORDER BY o.created_at, o.command_id"
+)
+_HOLD_LEASE: Final = text("SELECT tia.heartbeat_connector_lease(:terminal, :process, :generation)")
+_EXECUTED: Final = frozenset({CommandStatus.SENT, CommandStatus.FILLED, CommandStatus.PARTIALLY_FILLED})
 _RENEWING_MOVE: Final = text(
     "SELECT m.moved_seq, m.moved_recorded_at, tia.heartbeat_connector_lease(:terminal_ref, :process_id, :generation) "
     "FROM tia.move_command(:transition_id, :command_id, :before, :after, :reason, :noted_at, NULL, NULL, :process_id, "
@@ -233,6 +246,14 @@ _LAST_STOP_MOVE: Final = text(
     "WHERE t.account_ref = :account_ref AND t.after_status = 'SENDING' AND m.action = 'MOVE_STOP' "
     "AND (m.payload::jsonb ->> 'position_ticket')::bigint = :ticket AND t.command_id <> :excluding"
 )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ExecutedEntry:
+    """Une entrée que le journal dit partie ou exécutée."""
+
+    command: OrderCommand
+    status: CommandStatus
 
 
 @dataclass(frozen=True, slots=True)
@@ -384,6 +405,31 @@ class PgCommandJournal:
     def move(self, command_id: UUID, before: CommandStatus, after: CommandStatus, reason: str) -> None:
         self._move(command_id, before, after, reason, noted_at=self._clock.now())
 
+    # --- port ``StartJournal`` ---
+
+    def start_entry(self, command_id: UUID, reason: str, numbers_before: frozenset[int]) -> None:
+        """Écrit ``PENDING -> SENDING`` et, dans la même ligne, ce que le compte portait juste avant l'envoi."""
+        self._move(
+            command_id,
+            CommandStatus.PENDING,
+            CommandStatus.SENDING,
+            reason,
+            noted_at=self._clock.now(),
+            numbers_before=numbers_before,
+        )
+
+    def numbers_before(self, command_ids: Iterable[UUID]) -> Mapping[UUID, frozenset[int] | None]:
+        """Ce que le compte portait avant chaque envoi. ``None`` : cette ligne n'a pas de liste. Une commande jamais
+        partie est absente du résultat."""
+        wanted = {"account_ref": self._lease.account_ref, "command_ids": list(command_ids)}
+        try:
+            with self._lease.engine.begin() as connection:
+                self._limits.apply(connection)
+                rows = connection.execute(_NUMBERS_BEFORE, wanted).all()
+        except SQLAlchemyError as error:
+            raise CommandJournalError("lecture des numéros d'avant l'envoi impossible") from error
+        return {row.command_id: None if row.tickets_before is None else frozenset(row.tickets_before) for row in rows}
+
     # --- port ``EntryJournal`` ---
 
     def move_entry(
@@ -393,7 +439,47 @@ class PgCommandJournal:
         lui, car ce numéro est à une autre entrée du compte, ou celle-ci en a déjà un autre."""
         if (report.command_id, report.account_ref) != (command_id, self._lease.account_ref):
             raise ValueError("compte rendu d'une autre commande ou d'un autre compte")
+        if after is CommandStatus.SENDING:  # le départ d'une sortie n'écrit aucun compte rendu : il serait perdu
+            raise ValueError("un départ n'a encore aucune issue à rapporter")
         return self._move(command_id, before, after, reason, noted_at=self._clock.now(), report=report)
+
+    # --- port ``NumberStore`` ---
+
+    def executed_without_number(self) -> tuple[ExecutedEntry, ...]:
+        """Entrées du compte parties ou exécutées, dont aucun numéro d'ordre n'est écrit. Une suite abîmée n'y est pas :
+        elle retient déjà les entrées par ailleurs (``unsettled``)."""
+        states = self._states._own(_BY_ACCOUNT, {"account_ref": self._lease.account_ref}).states
+        executed = {s.command_id: s.status for s in states if s.is_entry and s.status in _EXECUTED}
+        if not executed:
+            return ()
+        try:
+            with self._lease.engine.begin() as connection:
+                self._limits.apply(connection)
+                rows = connection.execute(_WITHOUT_NUMBER, {"command_ids": list(executed)}).all()
+            commands = [_load(OrderCommand, row.payload, row.payload_sha256, "order_commands") for row in rows]
+        except (SQLAlchemyError, RecordError) as error:
+            raise CommandJournalError("lecture des entrées sans numéro d'ordre impossible") from error
+        return tuple(ExecutedEntry(command=one, status=executed[one.command_id]) for one in commands)
+
+    def attach_number(self, report: ExecutionReport) -> bool:
+        """Écrit un numéro retrouvé. Le battement garde la ligne du bail jusqu'à la fin de la transaction : un programme
+        remplacé n'écrit rien. Il ne rafraîchit pas la preuve locale, et son refus n'exclut personne : après une attente
+        trop longue, la base rend le même code."""
+        if report.account_ref != self._lease.account_ref:
+            raise ValueError("compte rendu d'un autre compte")
+        try:
+            self._lease.refuse_if_excluded("attach_number")
+            holder = {
+                "terminal": self._lease.terminal_ref,
+                "process": self._lease.process_id,
+                "generation": self._lease.token(),
+            }
+            with self._lease.engine.begin() as connection:
+                self._limits.apply(connection)
+                connection.execute(_HOLD_LEASE, holder)
+                return self._attach(connection, report)
+        except (LeaseError, SQLAlchemyError, RecordError) as error:
+            raise CommandJournalError("écriture d'un numéro d'ordre retrouvé impossible") from error
 
     # --- balayage ---
 
@@ -480,6 +566,7 @@ class PgCommandJournal:
         *,
         noted_at: datetime,
         report: ExecutionReport | None = None,
+        numbers_before: frozenset[int] | None = None,
     ) -> bool:
         """Tous les appels de cette boucle portent les mêmes paramètres, compte rendu compris : la base n'écrit qu'une
         ligne de chaque. Le bail se renouvelle avec le départ d'une sortie dont l'état vient d'être lu ; sinon, rien ne
@@ -497,6 +584,7 @@ class PgCommandJournal:
             "after": after.value,
             "reason": _reason(reason),
             "noted_at": noted_at,
+            "tickets_before": None if numbers_before is None else sorted(numbers_before),
             "process_id": self._lease.process_id,
             "generation": generation,
         }
@@ -514,7 +602,7 @@ class PgCommandJournal:
                     if attempt > 1 and after is CommandStatus.SENDING and refusal in _LEASE_REFUSALS:
                         self._tell("command_journal.sending_written_not_sent", parameters, attempts=attempt)
                     raise CommandMoveRefusedError(refusal) from error
-                if not _lost(error):
+                if not connection_lost(error):
                     if exit_leaves and attempt > 1:  # un appel précédent, sans réponse, a peut-être tenu
                         self._tell("command_journal.write_unconfirmed", parameters, attempts=attempt)
                     raise CommandJournalError("écriture du journal des commandes refusée par la base") from error
@@ -563,7 +651,7 @@ class PgCommandJournal:
         return recorded_at, attached
 
     def _attach(self, connection: Connection, report: ExecutionReport) -> bool:
-        """Le bail est tenu et la fonction vient de le vérifier : personne d'autre n'écrit de numéro pour ce compte."""
+        """Le bail est tenu et la base vient de le vérifier : personne d'autre n'écrit de numéro pour ce compte."""
         found = connection.execute(
             _NUMBER_REFUSED,
             {
@@ -644,7 +732,7 @@ def _lock_wait_cut(error: DBAPIError) -> bool:
     return _sqlstate(error) == _LOCK_NOT_AVAILABLE and told_by == _LOCK_WAIT_CUT_BY
 
 
-def _lost(error: DBAPIError) -> bool:
+def connection_lost(error: DBAPIError) -> bool:
     """La liaison est tombée : issue inconnue. Toute autre erreur vient du serveur, qui a annulé la transaction."""
     sqlstate = _sqlstate(error)
     if sqlstate:
@@ -658,9 +746,11 @@ __all__ = [
     "CommandJournalSettings",
     "CommandMoveRefusedError",
     "CommandState",
+    "ExecutedEntry",
     "MoveRefusal",
     "PgCommandJournal",
     "PgCommandStates",
+    "connection_lost",
     "load_command_journal_settings",
     "nothing_was_written",
 ]
