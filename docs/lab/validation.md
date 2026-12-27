@@ -296,12 +296,13 @@ de ses connaissances, écrire le dernier jour de ce mois : le premier cacherait 
 Rien n'appelle encore cette fonction.
 
 **Modèle qui connaît le premier segment scellé** (décision du propriétaire) : une stratégie retouchée ou réglée par un
-modèle d'IA qui connaît le marché après le 2026-06-30 est jugée seulement sur le second segment scellé, jamais sur le
-premier. La date se lit dans `knowledge_cutoff`, étape par étape ; une seule étape plus tardive suffit. Une retouche
-d'un composant partagé compte pour chaque stratégie qui l'emploie. Une stratégie candidate ne se retouche donc pas sans
-une décision du propriétaire qui la nomme et accepte cette conséquence. Le cas d'une stratégie entièrement écrite par un
-tel modèle n'est pas tranché : d'ici là, elle n'est pas présentée au premier segment. La règle se tient à la relecture
-des notes : `opening_refusals` ne la vérifie pas encore, et le futur chemin d'ouverture devra le faire.
+modèle d'IA qui connaît le marché après le 2026-06-30 est jugée seulement sur le second segment scellé, au plus tôt en
+juin 2027, jamais sur le premier. La date se lit dans `knowledge_cutoff`, étape par étape ; une seule étape plus tardive
+suffit. Une retouche d'un composant partagé compte pour chaque stratégie qui l'emploie. Une stratégie candidate ne se
+retouche donc pas sans une décision du propriétaire qui la nomme et accepte cette conséquence. Le cas d'une stratégie
+entièrement écrite par un tel modèle n'est pas tranché : d'ici là, elle n'est pas présentée au premier segment. La règle
+se tient à la relecture des notes : `opening_refusals` ne la vérifie pas encore, et le futur chemin d'ouverture devra le
+faire.
 
 ## 6. Walk-forward, test principal et décision (`walkforward.py`, `primary.py`, `decision.py`, `backtest/walkforward.py`)
 
