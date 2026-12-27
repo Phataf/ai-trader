@@ -151,6 +151,15 @@ class DoubtingNoter(ExitNoter, Protocol):
     ) -> frozenset[int]: ...
 
 
+@runtime_checkable
+class ReadsTogether(Protocol):
+    """Un ``ReadCommand`` qui lit aussi plusieurs commandes en une fois, sur la connexion de l'appelant."""
+
+    def many(
+        self, command_ids: Iterable[UUID], *, connection: Connection | None = None
+    ) -> Mapping[UUID, CommandReading]: ...
+
+
 def _check_parameters(request: ExitRequest) -> None:
     on_order = request.action is _A.CANCEL_PENDING
     if on_order and (request.order_ticket is None or request.position_ticket is not None):
@@ -397,7 +406,7 @@ class ExitIssuer:
         if held is None:
             raise ExitRefusedError(ExitRefusal.TARGET_GONE)
         signed = self._signed_closes(request.account_ref, held, positions.numbers, connection=connection)
-        seen = {command.command_id: self._outcome(command) for command in signed}
+        seen = self._outcomes(signed, connection=connection)
         if any(positions.at <= outcome.at <= now for outcome in seen.values()):  # un instant futur : ``next_step``
             raise ExitRefusedError(ExitRefusal.PREVIOUS_UNSETTLED)
         issued = tuple(IssuedExit(command_id=c.command_id, expires_at=c.expires_at) for c in signed)
@@ -441,12 +450,30 @@ class ExitIssuer:
             "management_command_ticket_of_another_position", account_ref=account_ref, position_ticket=held.ticket
         )
 
-    def _outcome(self, command: ManagementCommand) -> CommandReading:
+    def _outcomes(self, signed: Sequence[ManagementCommand], *, connection: Connection) -> dict[UUID, CommandReading]:
+        """L'état de chaque fermeture déjà signée. **Une seule lecture, sur la connexion qui signe**, si le journal le
+        sait : lues une par une ailleurs, elles laissaient cette transaction sans instruction un temps qui grandit à
+        chaque échec, et la base coupe la signature au bout de ``LONGEST_IDLE``."""
+        read = self._read
+        if not signed or not isinstance(read, ReadsTogether):
+            return {command.command_id: self._outcome(command, read) for command in signed}
+        found: Mapping[UUID, CommandReading] | None = None
+
+        def together(command_id: UUID) -> CommandReading | None:
+            nonlocal found
+            if found is None:
+                found = read.many([command.command_id for command in signed], connection=connection)
+            return found.get(command_id)
+
+        return {command.command_id: self._outcome(command, together) for command in signed}
+
+    @staticmethod
+    def _outcome(command: ManagementCommand, read: ReadCommand) -> CommandReading:
         """État d'une fermeture déjà écrite en base. Elle en a toujours un : absent ou illisible, il refuse. Jamais
         remise, elle refuse aussi, même échue : une horloge reculée la laisserait partir. Seul ``EXPIRED``, écrit au
         journal et définitif, prouve le contraire."""
         try:
-            outcome = self._read(command.command_id)
+            outcome = read(command.command_id)
         except Exception as error:  # signalé ci-dessous, jamais silencieux ; sans état lisible, rien ne se signe
             _log.critical(
                 "management_command_previous_unreadable",

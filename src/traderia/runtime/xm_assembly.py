@@ -26,9 +26,11 @@ from functools import partial
 from typing import Final, Protocol
 from uuid import UUID
 
+from sqlalchemy import Connection
+
 from traderia.control.exit_book import ExitDutyStore
 from traderia.control.exit_issuance import CitingIssuer, ExitIssuer
-from traderia.control.exits import ReadCommand
+from traderia.control.exits import CommandReading, ReadCommand
 from traderia.control.keys import HmacKeyRing
 from traderia.control.kill_switch import KillSwitch
 from traderia.control.position_origin import SignedEntry
@@ -214,6 +216,22 @@ class EntryWay:
 
 
 # --- petites pièces de branchement
+
+
+class _WatchedOutcomes:
+    """``CommandOutcomeReader``, dont une erreur qui interrompt la boucle remonte sous le nom qu'elle attend. Il garde
+    la lecture groupée : la signature d'une fermeture en dépend (``ExitIssuer``)."""
+
+    def __init__(self, reader: CommandOutcomeReader, failures: XmFailures) -> None:
+        self._one, self._many = failures.watched(reader), failures.watched(reader.many)
+
+    def __call__(self, command_id: UUID) -> CommandReading | None:
+        return self._one(command_id)
+
+    def many(
+        self, command_ids: Iterable[UUID], *, connection: Connection | None = None
+    ) -> Mapping[UUID, CommandReading]:
+        return self._many(command_ids, connection=connection)
 
 
 class _WatchedTargets:
@@ -435,7 +453,7 @@ class _Assembly:
 
     def _sender(self, send: XmSend) -> SignedExitSender:
         watched = self.failures.watched
-        issuer = self.control.issuer(BookNoter(self.recovery), watched(self.outcomes_read))
+        issuer = self.control.issuer(BookNoter(self.recovery), _WatchedOutcomes(self.outcomes_read, self.failures))
 
         def under_the_stop() -> CitingIssuer | None:
             stop_id = self.emergency.citable()
