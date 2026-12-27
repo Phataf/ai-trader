@@ -6,6 +6,10 @@ base coupée. Si l'écriture échoue, l'alerte part quand même, et ``AlertJourn
 **Rien n'est abandonné.** Un message refusé se représente après 30 secondes, 1, 2, 5, puis 10 minutes, sans fin.
 « Accepté par un canal » ne veut pas dire « reçu par le propriétaire ».
 
+**Une longue panne ne remplit pas le journal**, relu en entier à chaque ajout. Une fois l'attente à dix minutes, un
+refus de plus se compte sans s'écrire. S'écrivent toujours : le premier refus, une cause nouvelle, un refus par heure et
+la reprise. Chaque ligne porte le nombre de refus non écrits : une panne ne ressemble donc pas à un programme arrêté.
+
 - Un **incident** dure, change et finit. Son état est son dernier ``OPENED``, ``QUIET``, ``TO_CHECK`` ou ``CLOSED``.
 - Un **message** le dit. Tant qu'il n'est pas parti, ce qui arrive ensuite au même incident s'y ajoute : un arrêt déjà
   fini se raconte en entier, en une fois.
@@ -30,6 +34,7 @@ from traderia.core.ports import Clock, SystemClock
 from traderia.observability.logging import get_logger
 from traderia.storage.chained_log import ChainedLog, ChainIntegrityError, LockTimeoutError, file_lock
 
+from .channel_texts import telegram_outage
 from .delivery import DeliveryOutcome, DeliveryStatus, FailureReason
 from .grouping import ALONE, NAMED, PERIOD, Grouping, Notice
 from .messages import Notification, NotificationKind, OffCoverageEpisode, render
@@ -48,6 +53,8 @@ EMAIL_SPACING_BUSY: Final = timedelta(minutes=5)
 _HOUR: Final = 3600.0
 _PARTS: Final = 4
 """Phrases gardées pour un incident qui change pendant une longue coupure : la première, puis les dernières."""
+_REFUSAL_EVERY: Final = timedelta(hours=1)
+"""Pendant une panne, au moins une ligne par heure. Une cause déjà écrite dans l'heure ne se réécrit pas."""
 _LOCK_SECONDS: Final = 5.0
 _BUSY: Final = 30.0
 _CHANNEL_DOWN: Final = frozenset({FailureReason.TRANSPORT, FailureReason.TIMEOUT})
@@ -65,6 +72,14 @@ class Nature(StrEnum):
     OFF_COVERAGE = "OFF_COVERAGE"
     ALERT_MEMORY_LOST = "ALERT_MEMORY_LOST"
     STOPPED_WITH_POSITIONS = "STOPPED_WITH_POSITIONS"  # arrêt demandé et fini ; ce n'est pas une urgence
+    TELEGRAM_DOWN = "TELEGRAM_DOWN"
+    EMAIL_DOWN = "EMAIL_DOWN"
+    EMAIL_CHECK = "EMAIL_CHECK"  # l'essai quotidien du courriel de secours
+    ALERTS_NOT_KEPT = "ALERTS_NOT_KEPT"  # ce journal ne s'écrit plus : disque plein, accès refusé
+
+
+_BY_EMAIL: Final = frozenset({Nature.TELEGRAM_DOWN, Nature.EMAIL_CHECK})
+"""Seul le courriel les prend, et il les sort de la file. Telegram en panne ne se dit pas dans Telegram."""
 
 
 class Event(StrEnum):
@@ -112,7 +127,7 @@ class Incident:
     line: str | None = None  # nom d'une ligne connue, jamais un nom lu tel quel
     counted: frozenset[str] = frozenset()  # empreintes des positions ou symboles en cours
     most: int = 0  # le plus grand nombre déjà dit
-    detail: str | None = None  # dernier état d'un service, en liste fermée
+    detail: str | None = None  # dernier état d'un service, en liste fermée ; ou le début d'une panne, puis sa fin
 
     @property
     def cases(self) -> int:
@@ -121,7 +136,7 @@ class Incident:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Pending:
-    """Un message que Telegram n'a pas encore accepté."""
+    """Un message que Telegram n'a pas encore accepté ; le courriel, pour ceux de ``_BY_EMAIL``."""
 
     message_id: str
     nature: Nature
@@ -150,9 +165,12 @@ class AlertJournal:
         self._clock: Clock = SystemClock() if clock is None else clock
         self._incidents: dict[str, Incident] = {}
         self._pending: dict[str, Pending] = {}
-        self._working: set[ChannelName] = set()  # canaux dont le dernier essai a réussi
-        self._accepted_at: datetime | None = None
+        self._accepted: dict[ChannelName, datetime] = {}
+        self._refusals: dict[ChannelName, int] = {}  # de suite, depuis le dernier message accepté
         self._failing_since: datetime | None = None
+        self._noted: dict[ChannelName, tuple[datetime, frozenset[str]]] = {}  # une heure, et ses causes
+        self._unwritten: dict[ChannelName, int] = {}  # refus comptés depuis, sans ligne
+        self._proven: set[ChannelName] = set()  # canaux qui ont accepté un message depuis le démarrage
         self.place: Place | None = None
         self.kept = True
         """Le dernier enregistrement est sur le disque. Faux : l'écran doit dire que rien n'est gardé."""
@@ -166,14 +184,27 @@ class AlertJournal:
     def waiting(self) -> tuple[Pending, ...]:
         return tuple(self._pending.values())
 
-    @property
-    def remote_accepted_at(self) -> datetime | None:
-        """Dernier message accepté par un canal à distance, quel qu'il soit."""
-        return self._accepted_at
+    def current(self, kind: str) -> Incident | None:
+        """Le dernier incident de cette sorte qui n'est pas fini."""
+        found = [one for one in self._incidents.values() if one.kind == kind and one.state is not Event.CLOSED]
+        return found[-1] if found else None
+
+    def accepted_at(self, channel: ChannelName) -> datetime | None:
+        """Dernier message accepté par ce canal."""
+        return self._accepted.get(channel)
+
+    def proven(self, channel: ChannelName) -> bool:
+        """Ce canal a accepté un message **depuis le démarrage**. Le journal relu ne suffit pas : si le disque refusait
+        d'écrire, une panne a pu commencer sans y laisser de ligne."""
+        return channel in self._proven
+
+    def refusals(self, channel: ChannelName) -> int:
+        return self._refusals.get(channel, 0)
 
     @property
     def remote_failing_since(self) -> datetime | None:
-        """Premier échec depuis que rien ne prouve qu'un canal marche. L'échec d'un second canal ne le retarde pas."""
+        """Premier message refusé **par Telegram** depuis le dernier qu'il a accepté. Ni un autre refus, ni un
+        courriel, ni un redémarrage ne le déplacent."""
         return self._failing_since
 
     @contextmanager
@@ -253,16 +284,52 @@ class AlertJournal:
 
     # --- envois -----------------------------------------------------------------------------------------------------
 
-    def sent(self, messages: Sequence[str], channel: ChannelName, at: datetime) -> None:
-        """Un canal a accepté le message. Seul Telegram le sort de la file : il continue après le courriel."""
-        self._deliver(messages, channel, Event.GROUPED if len(messages) > 1 else Event.SENT, at)
+    def sent(self, messages: Sequence[str], channel: ChannelName, at: datetime, *, proven: bool = True) -> None:
+        """Un canal a accepté le message. Seul Telegram le sort de la file : il continue après le courriel.
 
-    def failed(self, messages: Sequence[str], channel: ChannelName, at: datetime) -> None:
-        self._deliver(messages, channel, Event.FAILED, at)
+        ``proven`` faux : le canal l'avait déjà envoyé. Il sort, sans rien dire de l'état du canal maintenant."""
+        if proven:
+            self._proven.add(channel)
+        self._deliver(messages, channel, Event.GROUPED if len(messages) > 1 else Event.SENT, at, proven=proven)
 
-    def _deliver(self, messages: Sequence[str], channel: ChannelName, event: Event, at: datetime) -> None:
-        body = {"delivery": {"messages": list(messages), "channel": channel.value, "event": event.value}}
-        self._apply_and_append(body, at)
+    def failed(
+        self, messages: Sequence[str], channel: ChannelName, at: datetime, reason: FailureReason | None = None
+    ) -> None:
+        if self.kept and self._already_known(messages, channel, at, reason):
+            self._apply_delivery(_delivery(messages, channel, Event.FAILED, proven=True), at)
+            self._unwritten[channel] = self._unwritten.get(channel, 0) + 1
+        else:
+            self._deliver(messages, channel, Event.FAILED, at, proven=True, reason=reason)
+
+    def _already_known(
+        self, messages: Sequence[str], channel: ChannelName, at: datetime, reason: FailureReason | None
+    ) -> bool:
+        """La panne et sa cause sont écrites depuis moins d'une heure, et l'attente ne peut plus grandir."""
+        if (noted := self._noted.get(channel)) is None:
+            return False
+        written_at, causes = noted
+        if not timedelta(0) <= at - written_at < _REFUSAL_EVERY or _cause(reason) not in causes:
+            return False
+        if channel is ChannelName.EMAIL:
+            return self.refusals(channel) >= len(RETRY_DELAYS)
+        waiting = [self._pending[one] for one in messages if one in self._pending]
+        return all(one.attempts >= len(RETRY_DELAYS) for one in waiting)
+
+    def _deliver(
+        self,
+        messages: Sequence[str],
+        channel: ChannelName,
+        event: Event,
+        at: datetime,
+        *,
+        proven: bool,
+        reason: FailureReason | None = None,
+    ) -> None:
+        body = _delivery(messages, channel, event, proven=proven)
+        body["unwritten"] = self._unwritten.pop(channel, 0)
+        if event is Event.FAILED:
+            body["reason"] = _cause(reason)
+        self._apply_and_append({"delivery": body}, at)
 
     # --- écriture et relecture ----------------------------------------------------------------------------------------
 
@@ -287,6 +354,11 @@ class AlertJournal:
         else:
             self.kept = True
 
+    def retry(self) -> bool:
+        """Écrit une ligne qui ne dit rien. Vrai si le disque l'a prise. Ce que la mémoire seule tenait y reste."""
+        self._write([], None, None)
+        return self.kept
+
     def _append(self, body: Mapping[str, Any]) -> None:
         self._log_file.append(lambda _: body)
 
@@ -294,6 +366,7 @@ class AlertJournal:
         at = datetime.fromisoformat(body["at"])
         if "delivery" in body:
             self._apply_delivery(body["delivery"], at)
+            self._note(body["delivery"], at)
             return
         for raw in body["incidents"]:
             one = _incident(raw)
@@ -305,15 +378,26 @@ class AlertJournal:
             offset, head_bytes, head = body["place"]
             self.place = Place(offset=offset, head_bytes=head_bytes, head=head)
 
+    def _note(self, body: Mapping[str, Any], at: datetime) -> None:
+        """Ce que le journal dit déjà de la panne de ce canal. Un envoi accepté la finit."""
+        channel, cause = ChannelName(body["channel"]), body.get("reason")
+        if Event(body["event"]) is not Event.FAILED or cause is None:
+            self._noted.pop(channel, None)
+            return
+        begun, causes = self._noted.get(channel, (at, frozenset()))
+        fresh = timedelta(0) <= at - begun < _REFUSAL_EVERY
+        self._noted[channel] = (begun, causes | {cause}) if fresh else (at, frozenset({cause}))
+
     def _apply_delivery(self, body: Mapping[str, Any], at: datetime) -> None:
         channel, event = ChannelName(body["channel"]), Event(body["event"])
         if event is Event.FAILED:
-            self._working.discard(channel)
-            if not self._working and self._failing_since is None:
+            self._refusals[channel] = self.refusals(channel) + 1
+            if channel is ChannelName.TELEGRAM and self._failing_since is None:
                 self._failing_since = at
-        else:
-            self._working.add(channel)
-            self._accepted_at, self._failing_since = at, None
+        elif body["proven"]:
+            self._refusals[channel], self._accepted[channel] = 0, at
+            if channel is ChannelName.TELEGRAM:
+                self._failing_since = None
         for message_id in body["messages"]:
             message = self._pending.get(message_id)
             if message is None:
@@ -321,10 +405,12 @@ class AlertJournal:
             for incident_id in message.covers:
                 if (incident := self._incidents.get(incident_id)) is not None:
                     self._incidents[incident_id] = replace(incident, last_event=event)
-            if channel is ChannelName.EMAIL:
-                self._pending[message_id] = replace(message, emailed=event is not Event.FAILED)
-            elif event is Event.FAILED:
-                self._pending[message_id] = replace(message, attempts=message.attempts + 1)
+            by_email = channel is ChannelName.EMAIL
+            if event is Event.FAILED:
+                attempts = message.attempts if by_email else message.attempts + 1
+                self._pending[message_id] = replace(message, attempts=attempts)
+            elif by_email and message.nature not in _BY_EMAIL:
+                self._pending[message_id] = replace(message, emailed=True)
             else:
                 del self._pending[message_id]
 
@@ -356,9 +442,9 @@ class AlertJournal:
         return log_file
 
     def _forget(self) -> None:
-        for held in (self._incidents, self._pending, self._working):
+        for held in (self._incidents, self._pending, self._accepted, self._refusals, self._noted, self._unwritten):
             held.clear()
-        self._accepted_at = self._failing_since = self.place = None
+        self._failing_since = self.place = None
 
     def _memory_lost(self, which: str) -> None:
         kind = f"alert_memory_lost:{which}"
@@ -369,6 +455,14 @@ class AlertJournal:
             "être dits. Regardez l'état du compte à l'écran."
         )
         self.open(Notice(kind=kind, text=text, urgent=True), nature=Nature.ALERT_MEMORY_LOST)
+
+
+def _cause(reason: FailureReason | None) -> str:
+    return "UNKNOWN" if reason is None else reason.value
+
+
+def _delivery(messages: Sequence[str], channel: ChannelName, event: Event, *, proven: bool) -> dict[str, Any]:
+    return {"messages": list(messages), "channel": channel.value, "event": event.value, "proven": proven}
 
 
 def _incident_body(one: Incident) -> dict[str, Any]:
@@ -461,7 +555,7 @@ class DurableNotifier:
         if state is None:  # garanti par ``Notification``
             raise RuntimeError("notification incohérente")
         kind, text = f"state:{notification.service}", render(notification)
-        current = self._current(kind)
+        current = self._journal.current(kind)
         well = state is ServiceState.OK
         if current is None:
             serious = state in {ServiceState.STOPPED, ServiceState.UNKNOWN}
@@ -483,7 +577,7 @@ class DurableNotifier:
 
     def _off_coverage(self, notification: Notification) -> None:
         kind, text = f"off_coverage:{notification.account_ref}", render(notification)
-        current = self._current(kind)
+        current = self._journal.current(kind)
         if notification.episode is OffCoverageEpisode.ENDED:
             if current is None:
                 current = self._journal.open(Notice(kind=kind, text=text, urgent=False), nature=Nature.OFF_COVERAGE)
@@ -494,10 +588,6 @@ class DurableNotifier:
             self._journal.open(Notice(kind=kind, text=text, urgent=True), nature=Nature.OFF_COVERAGE)
         elif notification.episode is OffCoverageEpisode.REPEATED:
             self._journal.change([current], Event.REMINDED, text)
-
-    def _current(self, kind: str) -> Incident | None:
-        found = [one for one in self._journal.incidents() if one.kind == kind and one.state is not Event.CLOSED]
-        return found[-1] if found else None
 
 
 # --- l'envoi ----------------------------------------------------------------------------------------------------------
@@ -532,26 +622,34 @@ class Dispatcher:
         self._clock, self._monotonic = clock, monotonic
         self._named = named
         self._grouping = Grouping(monotonic=monotonic, alone=alone, period=period, named=named)
-        self._refused_at: dict[str, float] = {}  # premier refus vu par ce programme
+        self._refused_at: dict[str, float] = {}  # depuis quand Telegram ne le prend pas, vu par ce programme
+        self._down_from: float | None = None  # panne de Telegram en cours, vue par ce programme
         self._email_refusals = 0
         self._email_not_before = monotonic()  # après un refus : vaut pour tous
         self._email_spaced_until = monotonic()  # après un envoi : une urgence passe devant
         self._email_tries: list[float] = []  # essais de la dernière heure, acceptés ou non
 
     def run_once(self) -> None:
+        self._release()
         for one in self._journal.waiting():
+            if one.nature in _BY_EMAIL:
+                continue
             self._grouping.add(Notice(kind=one.message_id, text=one.text(), urgent=one.urgent))
         while (message := self._grouping.next()) is not None:
             outcome = self._telegram.send(message.text, at=self._monotonic(), key="+".join(message.kinds))
             if outcome.status in {DeliveryStatus.SENT, DeliveryStatus.DUPLICATE}:
-                self._journal.sent(message.kinds, ChannelName.TELEGRAM, self._clock.now())
+                proven = outcome.status is DeliveryStatus.SENT
+                self._journal.sent(message.kinds, ChannelName.TELEGRAM, self._clock.now(), proven=proven)
                 self._grouping.accepted(message)
                 continue
             asked = outcome.retry_after_seconds or 0
             if outcome.status is DeliveryStatus.RATE_LIMITED:  # notre propre limite : pas un échec du canal
                 self._grouping.refused(message, max(asked, _BUSY))
+                for one in self._journal.waiting():
+                    if one.urgent:  # notre limite ne la retient pas plus de deux minutes
+                        self._refused_at.setdefault(one.message_id, self._monotonic())
                 break
-            self._journal.failed(message.kinds, ChannelName.TELEGRAM, self._clock.now())
+            self._journal.failed(message.kinds, ChannelName.TELEGRAM, self._clock.now(), outcome.reason)
             for kind in message.kinds:
                 self._refused_at.setdefault(kind, self._monotonic())
             self._grouping.refused(message, max(asked, retry_delay_seconds(self._attempts(message.kinds))))
@@ -560,6 +658,19 @@ class Dispatcher:
                     self._refused_at.setdefault(one.message_id, self._monotonic())
                 break  # le canal entier est en panne : les autres messages attendent le tour suivant
         self._fall_back()
+
+    def _release(self) -> None:
+        """Telegram est revenu : ce qui attendait repart sans finir ses dix minutes. Pas après un refus isolé : un
+        message toujours refusé repartirait alors sans cesse."""
+        now, since = self._monotonic(), self._journal.remote_failing_since
+        if since is not None:
+            if self._down_from is None:  # déjà ancienne au démarrage, elle garde son âge
+                age = (self._clock.now() - since).total_seconds()
+                self._down_from = now - min(max(age, 0.0), EMAIL_AFTER.total_seconds())
+            return
+        if self._down_from is not None and now - self._down_from >= EMAIL_AFTER.total_seconds():
+            self._grouping.release()
+        self._down_from = None
 
     def _attempts(self, messages: Sequence[str]) -> int:
         return max((one.attempts for one in self._journal.waiting() if one.message_id in messages), default=1)
@@ -570,30 +681,52 @@ class Dispatcher:
         waiting = self._journal.waiting()
         for gone in self._refused_at.keys() - {one.message_id for one in waiting}:
             del self._refused_at[gone]
+        if self._down_from is not None and self._journal.remote_failing_since is not None:
+            # Telegram a pu demander d'attendre : rien n'est même essayé, et le secours part quand même.
+            for one in waiting:
+                first = self._refused_at.setdefault(one.message_id, now)
+                if one.urgent:  # la panne compte depuis son début, pas depuis cette alerte
+                    self._refused_at[one.message_id] = min(first, self._down_from)
         if self._email is None or now < self._email_not_before:
             return
         self._email_tries = [at for at in self._email_tries if now - at < _HOUR]
         late = [one for one in waiting if not one.emailed and self._needs_email(one, now)]
         if now < self._email_spaced_until:
             late = [one for one in late if one.urgent] if len(self._email_tries) < EMAIL_QUICK else []
-        late = sorted(late, key=lambda one: not one.urgent)[: self._named]  # les urgences en tête
+        late = sorted(late, key=lambda one: (one.nature is not Nature.TELEGRAM_DOWN, not one.urgent))[: self._named]
         if not late:
             return
         ids = [one.message_id for one in late]
         self._email_tries.append(now)
         busy = len(self._email_tries) >= EMAIL_QUICK
-        outcome = self._email.send("\n\n".join(one.text() for one in late), at=now, key="+".join(ids))
+        outcome = self._email.send("\n\n".join(self._mailed(one) for one in late), at=now, key="+".join(ids))
         if outcome.status in {DeliveryStatus.SENT, DeliveryStatus.DUPLICATE}:
-            self._journal.sent(ids, ChannelName.EMAIL, self._clock.now())
+            proven = outcome.status is DeliveryStatus.SENT
+            self._journal.sent(ids, ChannelName.EMAIL, self._clock.now(), proven=proven)
             self._email_refusals = 0
             self._email_spaced_until = now + (EMAIL_SPACING_BUSY if busy else EMAIL_SPACING).total_seconds()
             return
         self._email_refusals += 1
-        self._journal.failed(ids, ChannelName.EMAIL, self._clock.now())
+        self._journal.failed(ids, ChannelName.EMAIL, self._clock.now(), outcome.reason)
         wait = max(outcome.retry_after_seconds or 0, retry_delay_seconds(self._email_refusals))
         self._email_not_before = now + (max(wait, EMAIL_SPACING_BUSY.total_seconds()) if busy else wait)
 
+    def _mailed(self, one: Pending) -> str:
+        """Une panne de Telegram se raconte telle qu'elle est quand le courriel part, pas quand elle a été vue."""
+        if one.nature is not Nature.TELEGRAM_DOWN:
+            return one.text()
+        told = next(i.detail for i in self._journal.incidents() if i.incident_id in one.covers)
+        since, _, ended = (told or "").partition("/")
+        end = datetime.fromisoformat(ended) if ended else None
+        return telegram_outage(datetime.fromisoformat(since), end, self._clock.now())
+
     def _needs_email(self, one: Pending, now: float) -> bool:
+        if one.nature is Nature.EMAIL_DOWN:
+            return False  # « le courriel est en panne » ne se dit pas par courriel
+        if one.nature is Nature.EMAIL_CHECK:  # « rien à faire » serait faux pendant une panne de Telegram
+            return self._journal.remote_failing_since is None
+        if one.nature is Nature.TELEGRAM_DOWN:
+            return True
         since = self._refused_at.get(one.message_id)
         waited = since is not None and now - since >= EMAIL_AFTER.total_seconds()
         return one.attempts >= EMAIL_AFTER_REFUSALS or waited

@@ -29,6 +29,7 @@ from typing import Final
 from traderia.core.ports import Clock, SecretStore
 from traderia.observability.logging import SecretScrubber, get_logger
 
+from .channel_texts import CHECK_TEXT
 from .delivery import DeliveryOutcome, DeliveryStatus, FailureReason
 from .telegram import NotifierConfigurationError
 
@@ -36,6 +37,7 @@ PASSWORD_SECRET: Final = "notify.smtp.password"  # noqa: S105 - nom d'entrée du
 IMPLICIT_TLS_PORT: Final = 465
 STARTTLS_PORT: Final = 587
 SUBJECT: Final = "Trader IA : alerte"
+CHECK_SUBJECT: Final = "Trader IA : essai"
 PRESENTED_AS: Final = "[127.0.0.1]"
 """Nom donné au serveur à la place de celui du poste."""
 MESSAGE_ID_DOMAIN: Final = "traderia.invalid"
@@ -126,7 +128,7 @@ class MailChannel:
 
     def _message(self, text: str, *, key: str) -> EmailMessage:
         message = EmailMessage(policy=SMTP_POLICY)
-        message["Subject"] = SUBJECT
+        message["Subject"] = CHECK_SUBJECT if text == CHECK_TEXT else SUBJECT
         message["From"], message["To"] = self._settings.sender, self._settings.recipient
         message["Date"] = format_datetime(self._clock.now())
         identifier = hashlib.sha256(f"{key}\n{text}".encode()).hexdigest()[:32]
