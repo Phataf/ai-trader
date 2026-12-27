@@ -16,8 +16,7 @@ const OPERATIONAL: ResponseMeta = {
 };
 const SIMULATION: ResponseMeta = { ...OPERATIONAL, environment: "SIMULATION" };
 
-const DOUBT =
-  "Le service de contrôle ne confirme pas cet état : l'arrêt d'urgence réel peut être différent.";
+const DOUBT = "Le service de contrôle ne confirme pas cet état : l'arrêt d'urgence réel peut être différent.";
 
 function stop(over: Partial<KillSwitchView>): KillSwitchView {
   return {
