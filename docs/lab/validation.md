@@ -293,7 +293,8 @@ dit qui l'a écrite ou réglée, avec quel modèle d'IA et jusqu'où vont ses co
 `inconnue` et interdit l'ouverture (`opening_refusals`). Toute autre façon de le dire (`inconnu`, `unknown`), une preuve
 absente ou un agent d'IA sans modèle sont refusés à la lecture. Si le fournisseur du modèle ne donne que le **mois** de fin
 de ses connaissances, écrire le dernier jour de ce mois : le premier cacherait des jours que le modèle a pu connaître.
-Rien n'appelle encore cette fonction.
+La note porte aussi l'empreinte du code et celle des réglages de la stratégie (`artifact_sha256` et `config_sha256` de sa
+référence).
 
 **Modèle qui connaît le premier segment scellé** (décision du propriétaire) : une stratégie retouchée ou réglée par un
 modèle d'IA qui connaît le marché après le 2026-06-30 est jugée seulement sur le second segment scellé, au plus tôt en
@@ -301,8 +302,18 @@ juin 2027, jamais sur le premier. La date se lit dans `knowledge_cutoff`, étape
 suffit. Une retouche d'un composant partagé compte pour chaque stratégie qui l'emploie. Une stratégie candidate ne se
 retouche donc pas sans une décision du propriétaire qui la nomme et accepte cette conséquence. Le cas d'une stratégie
 entièrement écrite par un tel modèle n'est pas tranché : d'ici là, elle n'est pas présentée au premier segment. La règle
-se tient à la relecture des notes : `opening_refusals` ne la vérifie pas encore, et le futur chemin d'ouverture devra le
-faire.
+est vérifiée par `sealed_opening_refusals`, qui déduit le segment des dates ouvertes, compte chaque étape, écriture
+comprise, et refuse aussi une stratégie dont le code ou les réglages ont changé depuis sa note. Rien n'appelle encore
+cette fonction : le futur chemin d'ouverture devra le faire.
+
+Limites de cette vérification :
+
+- L'empreinte du code couvre trois fichiers : le module de la stratégie, `components.py` et `composition.py`. Une retouche
+  faite ailleurs, dans les contrats du noyau par exemple, ne se voit pas.
+- Pour le second segment, le code ne regarde pas la date des connaissances : elle se présente au propriétaire.
+- La règle ne parle que des modèles. Une étape sans modèle (`aucun`), faite par une personne qui a pu voir les prix du
+  segment, passe sans refus. La note, présentée au propriétaire avant toute ouverture, en donne la date (`done_on`).
+- Une étape oubliée dans une note neuve ne se voit qu'à la relecture.
 
 ## 6. Walk-forward, test principal et décision (`walkforward.py`, `primary.py`, `decision.py`, `backtest/walkforward.py`)
 
