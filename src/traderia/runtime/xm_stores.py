@@ -7,12 +7,15 @@ Personne ne reçoit les deux.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import NewType
 
 from sqlalchemy import Engine
 
 from traderia.config.accounts import SimulatedAccountConfig
 from traderia.control.commands import AccountBinding, CommandSettings
+from traderia.control.exit_book import ExitDutyStore
 from traderia.control.exit_issuance import ExitIssuer
 from traderia.control.exit_store_pg import PgExitDutyStore
 from traderia.control.exits import ReadCommand
@@ -33,7 +36,7 @@ from traderia.storage.db.position_numbers import PgRecordedNumbers
 from traderia.storage.db.records import ContractStore
 from traderia.storage.db.settings import DatabaseSettings
 from traderia.storage.db.signed_entries import PgSignedEntries
-from traderia.storage.db.simulation import connect_with_limits
+from traderia.storage.db.simulation import cap_idle_transactions, connect_with_limits
 from traderia.storage.db.simulation_records import SimulationRecords
 from traderia.storage.db.streams import SERVICE_RETRIES, PgChainedStream
 
@@ -46,8 +49,9 @@ connexion ordinaire à l'une des deux fonctions ci-dessous est alors une erreur 
 
 
 def service_connection(settings: DatabaseSettings, role: str) -> LimitedEngine:
-    """Sans limite de durée, une ligne occupée retiendrait la boucle, donc toutes les fermetures."""
-    return LimitedEngine(connect_with_limits(settings, role))
+    """Sans limite de durée, une ligne occupée, ou la transaction d'un programme figé, retiendrait la boucle, donc
+    toutes les fermetures."""
+    return LimitedEngine(cap_idle_transactions(connect_with_limits(settings, role), role))
 
 
 def control_side(
@@ -98,10 +102,24 @@ def control_side(
     )
 
 
-def execution_side(engine: LimitedEngine, *, account_ref: str, terminal_ref: str, clock: Clock) -> ExecutionSide:
+def exit_journal(engine: LimitedEngine) -> ExitDutyStore:
+    """Pour lire les fermetures dues avant que le service démarre. ``engine`` : sous ``tia_control``."""
+    return PgExitDutyStore(engine)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LeasedSide:
+    """Les ports de ``tia_exec``, et le geste qui rend leur bail : la boucle le prend et le prolonge, seul le démarrage
+    le rend."""
+
+    side: ExecutionSide
+    release: Callable[[], object]
+
+
+def execution_side(engine: LimitedEngine, *, account_ref: str, terminal_ref: str, clock: Clock) -> LeasedSide:
     """``engine`` : sous ``tia_exec``. Le bail n'est pas encore pris : le journal refuse toute écriture jusque-là."""
     lease = ConnectorLease(engine, terminal_ref=terminal_ref, account_ref=account_ref, process_id=uuid7())
-    return ExecutionSide(
+    side = ExecutionSide(
         lease=lease,
         journal=PgCommandJournal(
             lease, clock=clock, settings=load_command_journal_settings(), clock_check=ClockCheck.UNQUALIFIED
@@ -109,6 +127,7 @@ def execution_side(engine: LimitedEngine, *, account_ref: str, terminal_ref: str
         recorded=PgRecordedNumbers(engine),
         snapshots=ContractStore(engine),
     )
+    return LeasedSide(side=side, release=lease.release)
 
 
-__all__ = ["LimitedEngine", "control_side", "execution_side", "service_connection"]
+__all__ = ["LeasedSide", "LimitedEngine", "control_side", "execution_side", "exit_journal", "service_connection"]

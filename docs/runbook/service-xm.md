@@ -35,18 +35,27 @@ son démarrage. `started` ne dit pas encore que les fermetures sont surveillées
 minute.
 
 Un refus écrit `xm_service.start_refused`, avec l'étape. Tout ce qui était pris est rendu. **Des positions ouvertes ne
-sont alors suivies par personne** : les regarder, et fermer à la main ce qui doit l'être.
+sont alors suivies par personne** : les regarder, et fermer à la main ce qui doit l'être. L'écran le redit à chaque
+refus. Il ne vérifie jamais que le compte est vide ; quand la base connaît une position peut-être encore ouverte, il le
+dit juste après la cause. Une seule chose passe avant : chercher un autre programme qui surveille peut-être ce compte.
+
+La base doit fermer d'elle-même une transaction restée inactive. Les durées les plus longues permises sont écrites à un
+seul endroit, `LONGEST_IDLE` dans `storage/db/simulation.py` : 5 secondes pour `tia_exec`, 60 pour `tia_control` ; ces
+60 secondes attendent l'accord du propriétaire. Le service les demande à chaque connexion, seulement si aucune limite
+n'est en place ou si elle est plus longue : **une limite déjà plus courte n'est jamais allongée**. Il les relit ensuite.
+Personne n'a de réglage à poser. Si l'une manque quand même, il refuse à l'étape `DATABASE` et nomme
+`idle_in_transaction_session_timeout`.
 
 | Étape refusée | Sens | Que faire |
 | --- | --- | --- |
 | `SCOPE` | ce compte, cette base ou ce courtier ne sont pas ceux permis | ne pas insister : relire la configuration |
 | `READ_LOCK` | une autre lecture MetaTrader 5 est en cours sur ce poste | attendre sa fin |
-| `DECLARATION` | compte attendu ou heure du serveur absents, ou compte XM déclaré en UTC | corriger la déclaration |
+| `DECLARATION` | heure du serveur absente ou déclarée en UTC, ou numéro du programme hors des bornes (1 à 2 147 483 647) | corriger la déclaration |
 | `DATABASE` | mauvaise base, mauvaise version, rôles ou limites de durée absents | vérifier PostgreSQL (`postgresql.md`) |
-| `TERMINAL` | terminal fermé, lancé deux fois, ou tenu par un autre programme | ouvrir le bon, un seul |
-| `LEASE` | compte inconnu de la base, ou déjà servi par un autre programme | chercher l'autre service avant tout |
+| `TERMINAL` | terminal fermé, lancé deux fois, ou tenu par un autre programme | chercher l'autre programme avant tout, puis ouvrir le bon terminal, un seul ; après l'avoir arrêté, attendre 30 secondes |
+| `LEASE` | compte inconnu de la base, ou déjà servi par un autre programme | chercher l'autre service avant tout ; après l'avoir arrêté, attendre 30 secondes |
 | `CONNECTION` | le terminal ne montre pas le compte attendu, ou ne répond pas | vérifier le compte affiché |
-| `ASSEMBLY` | une pièce obligatoire manque, ou un compte déclaré en UTC est passé sans contrôle | aucun geste : c'est un défaut du programme |
+| `ASSEMBLY` | une pièce obligatoire manque, ou parle d'un autre compte, d'une autre heure ou d'un autre numéro | aucun geste : c'est un défaut du programme |
 
 ## Arrêter
 
