@@ -3,6 +3,7 @@
 **Statut.** Approuvé par le propriétaire le 2026-12-26, texte approuvé SHA-256
 `88eab275fbefb67e07f136baa5adb33f1599e4489d12bd862b4d2e9f6dff8b12`. Il prévaut sur l'ADR 0049 et sur les
 amendements 1 et 2 pour les points ci-dessous.
+La phrase sur la migration a été corrigée le 2026-12-27, avec l'approbation du propriétaire.
 
 ## 1. Point d'envoi et quota du courtier
 
@@ -26,7 +27,8 @@ Au point 3 de la décision, la puce de l'inscription et de l'étiquette devient 
 
 Dans « Conséquences », la première ligne de la puce de la migration devient, ses sous-puces inchangées :
 
-- **Une migration, certaine** : la table des étiquettes des commandes, et la table de `PHASE_CEILING`.
+- **Une migration, certaine** : la table des étiquettes des commandes, la table où le contrôle prépare chaque
+  étiquette (avant le départ d'une entrée, après celui d'une fermeture), et la table de `PHASE_CEILING`.
 
 ## 3. Budget de perte atteint
 
