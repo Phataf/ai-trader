@@ -271,8 +271,8 @@ commande déjà signée ne part que si la base l'accepte.
 **Une entrée** suit la chaîne sans raccourci : `TradeIntent`, Risk Engine, Compliance Engine, `OrderCommand` signée,
 passerelle. Elle part seulement si tout est vrai au jugement, puis de nouveau juste avant l'envoi :
 
-- mandat signé en vigueur, stratégie admise par une décision signée. Le statut de simulation n'est jamais accepté pour
-  un compte XM ;
+- mandat signé en vigueur, et stratégie admise par une décision signée ou, pour un ordre de recette seulement, statut de
+  recette de l'ADR 0059. Le statut de simulation n'est jamais accepté pour un compte XM ;
 - reprise finie, aucune sortie due, aucune issue inconnue, aucune position non reconnue ;
 - heure du serveur confirmée, prix récent, registre et transactions à jour ;
 - arrêt d'urgence lu et non posé, gardien vivant et conforme (`EntryGate`, jamais le contrôle de la simulation) ;
@@ -489,6 +489,7 @@ fusionnées ; la mémoire de l'heure en base, avec l'accord pour cette base ; le
 - mode d'exécution du symbole et autres caractéristiques du compte lus, puis arbitrage du propriétaire sur le pire prix
   en mode d'exécution « au marché » ; les deux refus du § 8 appelés avant chaque signature, avec un essai pour chacun ;
 - gardien compilé, chargé et qualifié, protocole 2 ; garde commune des comptes (ADR 0056) ;
+- statut de recette codé et prouvé (ADR 0059) ;
 - preuves de recette exigées ; plateforme continue en place ; mandat signé, et accord pour cet ordre.
 
 **Aucun de ces points n'est levé par ce texte.**
