@@ -9,7 +9,8 @@ réponses recommandées. **La clé de démo ne sert jamais à un compte réel. L
 tout compte réel.** Sept précisions, acceptées le même jour, sont inscrites aux § 7, 8 et 10 et à la question 7 : remise
 à zéro de la durée d'une coupure, coupure juste après le lancement, sortie bloquée par une panne du programme,
 position sans stop dont l'entrée reste sans réponse, sortie sans prix du symbole, délai après une fermeture en échec
-certain, entrées fermées après 10 minutes sans aucun canal d'alerte.
+certain, entrées fermées après 10 minutes sans aucun canal d'alerte. Cette dernière règle est remplacée, sur décision du
+propriétaire du 2026-12-25, par une règle plus stricte : 10 minutes sans Telegram suffisent.
 
 - **Met en œuvre** pour un compte XM les ADR 0005 (chaîne d'ordre), 0044 (racine de composition), 0046 avec son
   amendement 2 (délais quand l'heure est en doute), 0048 (issues inconnues), 0055 (mémoire de l'heure, comptes
@@ -517,19 +518,40 @@ recommandations.
    d'eux pourrait ouvrir une position que personne ne suit.
 7. **Sans voie d'alerte vivante, les entrées restent-elles fermées sur XM ?** Recommandé : oui. Le service lit un
    petit fichier du poste et exige deux choses : la surveillance a donné signe de vie depuis moins de 2 minutes,
-   **et** un canal à distance a accepté un message depuis moins de 13 heures. La seconde est nécessaire : une
-   surveillance en marche ne prouve pas qu'un message peut partir. Le délai de 13 heures est une valeur proposée, pour
-   deux messages « tout va bien » par jour. Aucune sortie n'est retenue.
+   **et** Telegram a accepté un message depuis moins de 13 heures. La seconde est nécessaire : une
+   surveillance en marche ne prouve pas qu'un message peut partir. Le délai de 13 heures est le dernier filet : un
+   message d'essai part déjà après 4 heures sans message accepté. Aucune sortie n'est retenue.
 
-   **Alertes à distance en panne.** Le service XM n'ouvre plus de position dès qu'aucun canal d'alerte à distance ne
-   marche depuis 10 minutes. La limite est atteinte à 10 minutes justes.
-   - Un seul canal qui marche suffit : si le courriel de secours fonctionne, une panne de Telegram seul n'arrête rien.
-   - Les entrées reprennent d'elles-mêmes dès qu'un message est accepté.
+   **Telegram en panne** (décision du 2026-12-25). Le service XM n'ouvre plus de position dès que Telegram refuse les
+   messages depuis 10 minutes, même si le courriel de secours fonctionne. La limite est atteinte à 10 minutes justes.
+   - Tout message que Telegram n'a pas confirmé compte comme un refus : réponse négative, absence de réponse, réponse
+     illisible. Les 10 minutes partent du premier refus depuis le dernier message accepté.
+   - Un appel léger, qui n'écrit rien au propriétaire, part toutes les 2 minutes. S'il échoue, un message d'essai
+     silencieux part aussitôt, puis toutes les 2 minutes tant que Telegram refuse. L'appel léger ne ferme rien et ne
+     rouvre rien : seul un message compte. Une panne vue par cet appel ferme les entrées en 13 minutes environ.
+   - Si l'appel léger échoue alors que les messages passent, les entrées restent ouvertes, et un message d'essai part au
+     plus toutes les 10 minutes. Une vraie panne ferme alors les entrées en 21 minutes environ.
+   - Si l'appel léger passe alors que les messages sont refusés, la panne ne se voit qu'au message d'essai suivant, qui
+     part après 4 heures sans message accepté : les entrées se ferment alors au plus tard en 4 heures et 10 minutes
+     environ.
+   - Les entrées reprennent d'elles-mêmes dès que Telegram accepte un message. Un courriel accepté ne les rouvre jamais.
+   - Le courriel dit la panne et sa fin. Une panne du courriel seul se dit par Telegram et ne ferme rien.
+   - Si Telegram demande d'attendre, aucun message ne part vers lui avant la fin du délai, une heure au plus. Les
+     alertes urgentes n'attendent pas : dès que la panne a 2 minutes, elles partent par le courriel, quand il est
+     libre.
    - Les fermetures et les stops n'attendent jamais ce contrôle.
    - La durée se compte aussi sur une horloge qui ne recule pas. La surveillance garde l'heure du début de panne à
      travers ses redémarrages.
-   - Cette limite s'ajoute aux deux autres : une surveillance de moins de deux minutes, un message accepté depuis moins
-     de treize heures. Sans preuve lisible, les entrées restent fermées.
+   - Après un redémarrage de la surveillance, aucun message ancien ne compte : les entrées restent fermées jusqu'à ce
+     que Telegram accepte un message. Le premier essai attend deux minutes, sauf au tout premier lancement. Une
+     surveillance qui redémarre sans cesse n'envoie donc pas plus d'un essai par canal et par deux minutes. Quand le
+     poste n'enregistre plus rien, une alerte peut, elle, repartir à chaque redémarrage : le lanceur espacera ceux-ci.
+   - Si le poste refuse d'enregistrer les alertes, cela se dit une fois par démarrage, deux minutes après le premier
+     refus, par Telegram, sinon par courriel. Sans rien à écrire, ce premier refus peut n'arriver qu'après quatre
+     heures. La fin se dit aussi, sauf si la surveillance a redémarré entre-temps. Un redémarrage ne rouvre pas les
+     entrées pour autant.
+   - Cette limite s'ajoute aux deux autres : une surveillance de moins de deux minutes, un message accepté par Telegram
+     depuis moins de treize heures. Sans preuve lisible, les entrées restent fermées.
 8. **Sous l'arrêt d'urgence, le programme ferme-t-il aussi une position qu'il n'a pas ouverte ?** Recommandé : oui,
    sous cet arrêt seulement. La référence le définit par « tout fermer, tout bloquer ». Partout ailleurs, il n'y
    touche pas, **même si elle n'a pas de stop** : il alerte. Le gardien fait déjà ainsi sous cet arrêt : le oui aligne
