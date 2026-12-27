@@ -441,6 +441,11 @@ class BrokerSymbolError(BrokerError):
     """Symbole inconnu du terminal."""
 
 
+class BrokerClockError(BrokerError):
+    """L'heure du serveur n'est pas connue sur tout l'intervalle demandé : rien n'est rendu. La source reste joignable,
+    et une autre lecture, sur un intervalle dont l'heure est connue, peut aboutir."""
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class BrokerAccountInfo:
     """``account_info()`` : valeurs brutes (modes), montants dans la devise du compte."""

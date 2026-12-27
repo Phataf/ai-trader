@@ -1,17 +1,18 @@
 # Journal des modifications
 
-## [Non publié] — 2026-12-24, une position reconnue à ses deux numéros
+## [Non publié] — 2026-12-24, l'heure de fermeture d'une position simulée
 
-- Contrôle et passerelle : une position se reconnaît à son ticket et à son identifiant. Si le courtier change le ticket,
-  une fermeture déjà partie n'est jamais suivie d'une seconde. Deux positions possibles pour une même sortie : rien
-  n'est signé, avec une alerte critique.
-- Passerelle : l'issue d'une entrée et son numéro d'ordre s'écrivent ensemble. Une exécution annoncée sans numéro reste
-  sans issue connue. Une écriture en échec ne retient que les entrées, jamais les sorties.
-- Service simulé : une fermeture due depuis 60 secondes se signale au journal, avec sa cause, puis toutes les 5 minutes.
-- Levée d'un déplacement de stop sans issue (ADR 0048, amendement 1) : code et base prêts ; aucun service ne s'en sert.
-- Base : la migration `0021` crée `tia.stop_move_releases`, `tia.position_tickets` et `tia.release_stop_move`, et change
-  une condition de `tia.move_command`. Chaque table a sa propre garde de provenance. Elle ne s'applique qu'aux bases
-  jetables de la CI. Le service exige une base à la révision du code, donc `0021` à partir de cette version.
+- Interface : l'écran « Simulation » donne l'heure de fermeture de chaque position, à la seconde. « — » pour une
+  position ouverte, « aucune fermeture écrite » pour une position perdue ou non confirmée, « non lu » sinon. La cause de
+  la fermeture n'est pas encore affichée. Aucun contrat ni migration.
+
+## [Non publié] — 2026-12-24, règle H1 2.0.0 : serveur à l'heure d'Europe de l'Est
+
+- Importeur HISTO-XM (adaptateur 1.4.0) : deux bases horaires déclarables, New York + 7 h et Europe de l'Est
+  (`--server-eastern-europe`), jamais choisies par le programme. Sur chaque base, toute barre hors des heures du marché
+  et toute ouverture décalée sont des fautes ; les trois autres bases doivent échouer ; un contrôle d'activité, sur le
+  seul nombre de ticks, doit conclure pour la base déclarée. Décision 10 du propriétaire : code et essais ; aucun jeu
+  réel n'a été contrôlé avec cette règle. Aucun contrat ni migration.
 
 ## [Non publié] — 2026-12-23, un écran figé ne retient plus le service simulé
 
@@ -52,6 +53,11 @@
 
 - Documentation : `CLAUDE.md`, `docs/TESTING.md` et deux pages du runbook ne donnent plus de commande qui lance tous les
   essais de démo. Chaque essai demande un accord distinct du propriétaire. Avancement et prochaines étapes à jour.
+
+## [Non publié] — 2026-12-23, des libellés qui ne disent que ce qui est établi
+
+- Interface : un refus se dit « refusé » sans nommer le courtier, le résumé de la chaîne distingue « non exécuté »,
+  « issue incertaine » et « non établi », et la page Risques ne dit plus positions et trades non lus quand ils sont comptés.
 
 ## [Non publié] — 2026-12-23, boucle d'observation : ligne de l'API
 

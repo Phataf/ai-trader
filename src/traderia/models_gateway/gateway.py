@@ -18,6 +18,12 @@ Ordre de traitement d'une requête :
    qualifié à l'avance (``qualified_fallbacks``) ; un refus du compte (clé, crédit, plafond) arrête la requête ;
 7. validation de la sortie structurée ; une sortie invalide est un statut, jamais une exception.
 
+Un échec de régularisation au grand livre, ou d'écriture du journal des appels ou des coûts (ligne impossible à
+construire comprise), ferme la passerelle : la requête rend un statut, jamais une exception, sa réponse n'est pas
+rendue, et plus aucun appel ne part avant un redémarrage. Le montant réservé ou inscrit reste compté. Un appel déjà
+parti ne se rappelle pas. Ce verrou est en mémoire : il ne survit pas au redémarrage. Un échec de réservation n'est pas
+encore couvert.
+
 Un modèle distant n'est utilisable que si sa famille figure dans ``remote_hosts`` (Anthropic seul aujourd'hui), vers
 l'hôte officiel seulement, et si un relevé de tarifs daté et valable couvre son prix. Une famille désactivée ne fait
 lire aucun secret et n'ouvre aucune connexion. Ajouter un fournisseur demande un adaptateur et un réglage, rien ici.
@@ -31,6 +37,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
+from functools import partial
 from types import MappingProxyType
 from typing import Any, Final
 from urllib.parse import urlsplit
@@ -73,6 +80,9 @@ from .spend_authorization import SpendGate
 from .tariffs import TariffSheet
 
 ZERO = Decimal("0")
+_CLOSED: Final = "aucun nouvel appel ne part avant correction et redémarrage de la passerelle"
+JOURNAL_DOWN: Final = f"journal des appels en échec : {_CLOSED}"
+LEDGER_DOWN: Final = f"grand livre en échec : {_CLOSED}"
 ENABLED_REMOTE_HOSTS: Final[Mapping[str, str]] = MappingProxyType({"anthropic": "api.anthropic.com"})
 """Familles distantes éligibles à une activation future, avec leur seul hôte admis. Éligible ne veut pas dire autorisé :
 le budget payant reste à zéro."""
@@ -106,6 +116,18 @@ class GatewaySettings:
     qualified_fallbacks: frozenset[tuple[str, str]] = frozenset()
     # niveau d'effort par rôle, le même pour tout modèle comparé dans ce rôle ; il entre dans l'empreinte des paramètres
     effort_by_role: Mapping[str, Effort] = field(default_factory=dict)
+
+
+class _ClosedError(ProviderError):
+    """Passerelle fermée : la requête s'arrête, sans rendre de réponse ni relancer. Rien n'est facturé quand elle
+    est levée avant l'envoi."""
+
+    billing = "NOT_BILLED"
+    stops_request = True
+
+    def __init__(self, reason: str) -> None:
+        super().__init__("gateway:closed")
+        self.reason = reason
 
 
 class _RefusalError(Exception):
@@ -151,7 +173,9 @@ class _Reserved:
 
 @dataclass(frozen=True, slots=True)
 class _Attempt:
-    record: ModelCallRecord
+    cost: Decimal
+    billing: Billing
+    record: ModelCallRecord | None = None  # None : ligne impossible à construire, la passerelle est alors fermée
     result: ProviderResult | None = None
     error: ProviderError | None = None
 
@@ -211,6 +235,7 @@ class ModelGateway:
         self._done: dict[UUID, tuple[str, ModelResponse]] = {}
         self._inflight: dict[UUID, _Inflight] = {}
         self._cancelled: set[UUID] = set()
+        self._down: str | None = None  # motif posé au premier échec d'écriture, sous verrou, jamais retiré
 
     def _key_for(self, entry: ModelRegistryEntry) -> SecretValue | None:
         """Clé du seul fournisseur de cette tentative. Le coffre n'est lu qu'ici, après une réservation acceptée et
@@ -305,6 +330,9 @@ class ModelGateway:
     def _process(self, request: ModelRequest, sha: str) -> ModelResponse:
         if request.temporal_mode == "DECISION_REPLAY":
             return self._replay(request, sha)
+        down = self._closed_reason()
+        if down is not None:
+            return self._blocked(request, sha, down)
         schema: dict[str, Any] | None = None
         schema_json: str | None = None
         schema_id = request.response_schema_id
@@ -422,7 +450,7 @@ class ModelGateway:
                 try:
                     api_key = self._key_for(entry)
                 except BaseException:  # coffre illisible : rien n'est parti, la réservation ne reste pas pendante
-                    self._ledger.settle(reserved.call_id, ZERO, "NOT_BILLED")
+                    self._settle(reserved.call_id, ZERO, "NOT_BILLED")
                     self._record_refusal(
                         ctx,
                         entry=entry,
@@ -437,13 +465,16 @@ class ModelGateway:
                 attempt = self._attempt(
                     ctx, entry=entry, call_id=reserved.call_id, reservation=reserved.amount, api_key=api_key
                 )
-                ctx.spent += attempt.record.cost_usd
+                ctx.spent += attempt.cost
                 if attempt.result is not None:
                     return self._success(ctx, entry=entry, attempt=attempt, result=attempt.result)
                 if attempt.error is None:
                     raise GatewayInvariantError("tentative sans résultat ni erreur")
-                last_status, last_reason = attempt.error.status, attempt.error.error_class
-                paid_twice = entry.sends_data_off_host and attempt.record.billing == "UNCERTAIN"
+                last_status = attempt.error.status
+                last_reason = (
+                    attempt.error.reason if isinstance(attempt.error, _ClosedError) else attempt.error.error_class
+                )
+                paid_twice = entry.sends_data_off_host and attempt.billing == "UNCERTAIN"
                 if attempt.error.stops_request or paid_twice:
                     return self._final(ctx, entry=entry, status=last_status, reason=last_reason)
                 if not attempt.error.retryable:
@@ -460,7 +491,7 @@ class ModelGateway:
         call_id = reserved.call_id
         violation = self._held_guard.violation(ctx.request)
         if violation is not None:
-            self._ledger.settle(call_id, ZERO, "NOT_BILLED")
+            self._settle(call_id, ZERO, "NOT_BILLED")
             self._record_refusal(
                 ctx, entry=entry, call_id=call_id, error_class="secret:held-value", status="SECRET_REFUSED"
             )
@@ -468,7 +499,7 @@ class ModelGateway:
         lapsed = self._lapsed_at_send(entry, reserved)
         if lapsed is None:
             return None
-        self._ledger.settle(call_id, ZERO, "NOT_BILLED")
+        self._settle(call_id, ZERO, "NOT_BILLED")
         error_class, reason = lapsed
         self._record_refusal(ctx, entry=entry, call_id=call_id, error_class=error_class)
         return self._final(ctx, entry=entry, status="BUDGET_REFUSED", reason=reason)
@@ -554,6 +585,10 @@ class ModelGateway:
             if entry.secret_ref is not None and api_key is None:
                 raise ProviderRejectedError("secret_absent")  # avant tout envoi : réservation libérée, non facturée
             adapter = self._adapters[entry.endpoint_family]
+            # dernière lecture avant l'envoi, sous le verrou qui la pose : un appel part avant l'échec ou pas du tout
+            down = self._closed_reason()
+            if down is not None:
+                raise _ClosedError(down)
             sent = True
             result = adapter.invoke(entry, ctx.request, ctx.call, api_key)
         except ProviderError as exc:
@@ -562,44 +597,67 @@ class ModelGateway:
             # annulation (KeyboardInterrupt, arrêt du service) ou erreur inattendue : la réservation ne reste jamais
             # pendante ; imputation entière si la demande a pu partir, puis journal, puis propagation
             cost = reservation if sent else ZERO
-            self._ledger.settle(call_id, cost, "UNCERTAIN" if sent else "NOT_BILLED")
-            self._calls.record_call(
-                self._call_record(
+            self._settle(call_id, cost, "UNCERTAIN" if sent else "NOT_BILLED")
+            self._journal_call(
+                call_id,
+                partial(
+                    self._call_record,
                     ctx,
                     entry=entry,
                     call_id=call_id,
                     timing=(started, t0),
                     money=(reservation, cost),
                     outcome=("CANCELLED", "UNCERTAIN" if sent else "NOT_BILLED", "interrupted"),
-                )
+                ),
             )
             raise
-        status: ResponseStatus
-        billing: Billing
-        if result is not None:
-            cost = actual_cost(entry, result.input_tokens, result.output_tokens, result.cached_input_tokens)
-            status, billing = "OK", "BILLED"
-        elif error is not None:
-            uncertain = error.billing == "UNCERTAIN" and sent
-            cost = reservation if uncertain else ZERO
-            status, billing = error.status, "UNCERTAIN" if uncertain else "NOT_BILLED"
-        else:
-            raise GatewayInvariantError("appel sans résultat ni erreur")
-        self._ledger.settle(call_id, cost, billing)
-        record = self._call_record(
-            ctx,
-            entry=entry,
-            call_id=call_id,
-            timing=(started, t0),
-            money=(reservation, cost),
-            outcome=(status, billing, error.error_class if error else ""),
-            result=result,
+        cost, status, billing, closed = self._outcome(
+            entry, call_id, reservation=reservation, sent=sent, result=result, error=error
         )
-        self._calls.record_call(record)
-        if cost > 0:
-            self._costs.record_cost(self._cost_entry(ctx.request, entry, record))
+        if not self._settle(call_id, cost, billing):
+            closed = LEDGER_DOWN
+        record = self._journal_call(
+            call_id,
+            partial(
+                self._call_record,
+                ctx,
+                entry=entry,
+                call_id=call_id,
+                timing=(started, t0),
+                money=(reservation, cost),
+                outcome=(status, billing, error.error_class if error else ""),
+                result=result,
+            ),
+        )
+        if record is None or (cost > 0 and not self._journal_cost(ctx.request, entry, record)):
+            closed = closed or JOURNAL_DOWN
         self._link_provider_ref(call_id, result, error)  # après le coût : il n'en dépend jamais
-        return _Attempt(record=record, result=result, error=error)
+        if closed is not None:  # ni rendue, ni relancée
+            return _Attempt(cost=cost, billing=billing, record=record, error=_ClosedError(closed))
+        return _Attempt(cost=cost, billing=billing, record=record, result=result, error=error)
+
+    def _outcome(
+        self,
+        entry: ModelRegistryEntry,
+        call_id: UUID,
+        *,
+        reservation: Decimal,
+        sent: bool,
+        result: ProviderResult | None,
+        error: ProviderError | None,
+    ) -> tuple[Decimal, ResponseStatus, Billing, str | None]:
+        """Coût, statut et facturation de la tentative ; le dernier champ est le motif de fermeture quand le coût d'une
+        réponse ne se calcule pas : la réservation entière est alors imputée, facturation incertaine."""
+        if result is None:
+            if error is None:
+                raise GatewayInvariantError("appel sans résultat ni erreur")
+            uncertain = error.billing == "UNCERTAIN" and sent
+            return reservation if uncertain else ZERO, error.status, "UNCERTAIN" if uncertain else "NOT_BILLED", None
+        step = partial(actual_cost, entry, result.input_tokens, result.output_tokens, result.cached_input_tokens)
+        cost, _ = self._guarded(step, call_id, JOURNAL_DOWN, "model_journal_unwritten")
+        if cost is None:
+            return reservation, "PROVIDER_ERROR", "UNCERTAIN", JOURNAL_DOWN
+        return cost, "OK", "BILLED", None
 
     def _link_provider_ref(self, call_id: UUID, result: ProviderResult | None, error: ProviderError | None) -> None:
         """Range l'identifiant de requête du fournisseur, s'il en a rendu un, à part du journal des appels.
@@ -634,6 +692,43 @@ class ModelGateway:
             self._log.warning("provider_ref_unknown_unrecorded", call_id=str(call_id), error_type=type(exc).__name__)
 
     # --- journal et coûts -------------------------------------------------------------------------------------------
+
+    def _closed_reason(self) -> str | None:
+        with self._lock:
+            return self._down
+
+    def _guarded[T](self, step: Callable[[], T], call_id: UUID, down: str, event: str) -> tuple[T | None, bool]:
+        """Exécute une écriture, ou la construction de ce qu'elle écrit. Un échec ferme la passerelle aux nouveaux
+        appels sans devenir une exception pour l'appelant ; son message, qui peut citer des valeurs, n'est pas
+        journalisé."""
+        try:
+            return step(), True
+        except Exception as exc:  # jamais silencieux : journalisé sans valeur ni message, puis appels bloqués
+            with self._lock:
+                self._down = self._down or down
+            self._log.error(event, call_id=str(call_id), error_type=type(exc).__name__)
+            return None, False
+
+    def _settle(self, call_id: UUID, cost: Decimal, billing: Billing) -> bool:
+        """Régularise la réservation. En échec, elle reste pendante et entièrement retenue."""
+        step = partial(self._ledger.settle, call_id, cost, billing)
+        return self._guarded(step, call_id, LEDGER_DOWN, "model_ledger_unsettled")[1]
+
+    def _journal_call(self, call_id: UUID, build: Callable[[], ModelCallRecord]) -> ModelCallRecord | None:
+        """Construit puis écrit la ligne. Rend la ligne construite et écrite, sinon ``None``."""
+
+        def write() -> ModelCallRecord:
+            record = build()
+            self._calls.record_call(record)
+            return record
+
+        return self._guarded(write, call_id, JOURNAL_DOWN, "model_journal_unwritten")[0]
+
+    def _journal_cost(self, request: ModelRequest, entry: ModelRegistryEntry, record: ModelCallRecord) -> bool:
+        def write() -> None:
+            self._costs.record_cost(self._cost_entry(request, entry, record))
+
+        return self._guarded(write, record.call_id, JOURNAL_DOWN, "model_journal_unwritten")[1]
 
     def _call_record(
         self,
@@ -693,15 +788,17 @@ class ModelGateway:
         error_class: str,
         status: ResponseStatus = "BUDGET_REFUSED",
     ) -> None:
-        self._calls.record_call(
-            self._call_record(
+        self._journal_call(
+            call_id,
+            partial(
+                self._call_record,
                 ctx,
                 entry=entry,
                 call_id=call_id,
                 timing=(self._clock.now(), time.perf_counter()),
                 money=(ZERO, ZERO),
                 outcome=(status, "NOT_BILLED", error_class),
-            )
+            ),
         )
 
     @staticmethod
@@ -731,6 +828,9 @@ class ModelGateway:
     def _success(
         self, ctx: _Context, *, entry: ModelRegistryEntry, attempt: _Attempt, result: ProviderResult
     ) -> ModelResponse:
+        record = attempt.record
+        if record is None:
+            raise GatewayInvariantError("réponse sans ligne de journal")
         status: ResponseStatus = "OK"
         parsed = None
         error = ""
@@ -745,7 +845,7 @@ class ModelGateway:
             created_at=self._clock.now(),
             model_ref=entry.model_ref,
             provider=entry.provider,
-            provider_model_id=attempt.record.provider_model_id,
+            provider_model_id=record.provider_model_id,
             model_knowledge_cutoff=entry.knowledge_cutoff,
             as_of=ctx.request.as_of,
             content=result.text,
@@ -755,7 +855,7 @@ class ModelGateway:
             output_tokens=result.output_tokens,
             cached_input_tokens=result.cached_input_tokens,
             cost_usd=ctx.spent,
-            latency_ms=attempt.record.latency_ms,
+            latency_ms=record.latency_ms,
             attempts=ctx.attempts,
             fallback_from=ctx.fallback_from(entry),
             finish_reason=result.finish_reason[:40],
@@ -765,7 +865,7 @@ class ModelGateway:
             temporal_mode=ctx.request.temporal_mode,
             temporal_guarantee=ctx.guarantee,
             request_sha256=ctx.sha,
-            parameters_sha256=attempt.record.parameters_sha256,
+            parameters_sha256=record.parameters_sha256,
         )
         if response.ok:
             self._archive.put(response)
@@ -799,9 +899,12 @@ class ModelGateway:
         entry = refusal.entry
         now = self._clock.now()
         params = parameters_sha256(entry, request, schema_json)
-        self._calls.record_call(
-            ModelCallRecord(
-                call_id=uuid7(),
+        call_id = uuid7()
+        self._journal_call(
+            call_id,
+            partial(
+                ModelCallRecord,
+                call_id=call_id,
                 request_id=request.request_id,
                 attempt=1,
                 started_at=now,
@@ -823,7 +926,7 @@ class ModelGateway:
                 request_sha256=sha,
                 parameters_sha256=params,
                 error_class=refusal.status.lower(),
-            )
+            ),
         )
         return ModelResponse(
             request_id=request.request_id,
@@ -840,6 +943,22 @@ class ModelGateway:
             temporal_guarantee=NOMINAL_GUARANTEE[request.temporal_mode],
             request_sha256=sha,
             parameters_sha256=params,
+        )
+
+    def _blocked(self, request: ModelRequest, sha: str, reason: str) -> ModelResponse:
+        """Passerelle fermée : rien n'est réservé, lu dans le coffre, envoyé ni journalisé."""
+        return ModelResponse(
+            request_id=request.request_id,
+            status="PROVIDER_ERROR",
+            created_at=self._clock.now(),
+            as_of=request.as_of,
+            error=reason,
+            shadow=request.shadow,
+            data_origin=request.data_origin,
+            temporal_mode=request.temporal_mode,
+            temporal_guarantee=NOMINAL_GUARANTEE[request.temporal_mode],
+            request_sha256=sha,
+            parameters_sha256=parameters_sha256(None, request, None),
         )
 
     def _replay(self, request: ModelRequest, sha: str) -> ModelResponse:

@@ -26,7 +26,7 @@ service ne l'utilise encore : personne ne déplace de stop. Migration `0021`, su
 
 | Événement | Niveau | Sens | À faire |
 | --- | --- | --- | --- |
-| `stop_move_release.position_back` | critique | une position levée reparaît : toutes les entrées du compte sont retenues | regarder la position dans le terminal ; les sorties partent toujours |
+| `stop_move_release.position_back` | critique | une position levée reparaît : toutes les entrées du compte sont retenues | regarder la position dans le terminal ; cette cause ne retient aucune fermeture |
 | `stop_move_release.not_in_book` | critique | la base dit une commande sans issue que le registre ignore : défaut du service | corriger le démarrage du service ; les déplacements de stop de cette position restent retenus |
 | `stop_move_release.refused` | critique | la base refuse la levée ; `refusal` dit pourquoi | `READING_IN_THE_FUTURE` : comparer les horloges du poste et de la base |
 | `stop_move_release.not_written` | critique | la base n'a pas confirmé l'écriture | rien : le passage suivant relit la base |

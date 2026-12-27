@@ -55,16 +55,18 @@ def order(
     done: bool = True,
     symbol: str = SYMBOL,
     volume: Decimal = VOLUME,
+    remaining: Decimal | None = None,
     order_type: BrokerOrderType = BrokerOrderType.BUY,
     setup_s: int = T0 + 5,
 ) -> BrokerOrder:
+    untouched = Decimal(0) if state is OrderState.FILLED else volume  # sauf avis contraire, rien n'est exécuté
     return BrokerOrder(
         ticket=ticket,
         symbol=symbol,
         order_type=order_type,
         state=state,
         volume_initial=volume,
-        volume_current=Decimal(0),
+        volume_current=untouched if remaining is None else remaining,
         price_open=Decimal("1.1"),
         stop_loss=Decimal("1.09"),
         take_profit=None,
@@ -224,10 +226,13 @@ def test_lagging_history_is_incomplete() -> None:
 def test_partial_fills() -> None:
     half = Decimal("0.01")
     open_rest = reconcile(
-        History(pending=(order(state=OrderState.PARTIAL, done=False),), deals=(deal(volume=half),)), query()
+        History(pending=(order(state=OrderState.PARTIAL, done=False, remaining=half),), deals=(deal(volume=half),)),
+        query(),
     )
     assert open_rest.status is ReconcileStatus.PARTIALLY_FILLED and not open_rest.final
-    cancelled_rest = reconcile(History(done=(order(state=OrderState.CANCELED),), deals=(deal(volume=half),)), query())
+    cancelled_rest = reconcile(
+        History(done=(order(state=OrderState.CANCELED, remaining=half),), deals=(deal(volume=half),)), query()
+    )
     assert cancelled_rest.status is ReconcileStatus.PARTIALLY_FILLED and cancelled_rest.final
     assert cancelled_rest.filled_volume == half
 

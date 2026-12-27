@@ -76,11 +76,11 @@ def unknown(make: Callable[[], Command]) -> tuple[World, Dispatcher, Outstanding
 
 
 def open_remainder() -> History:
-    return History(pending=(order(state=OrderState.PARTIAL, done=False),), deals=(deal(volume=HALF),))
+    return History(pending=(order(state=OrderState.PARTIAL, done=False, remaining=HALF),), deals=(deal(volume=HALF),))
 
 
 def closed_remainder() -> History:
-    return History(done=(order(state=OrderState.CANCELED),), deals=(deal(volume=HALF),))
+    return History(done=(order(state=OrderState.CANCELED, remaining=HALF),), deals=(deal(volume=HALF),))
 
 
 # ----------------------------------------------------------------------------------------------- machine à états

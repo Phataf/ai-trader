@@ -67,7 +67,8 @@ from .errors import InstrumentParametersError
 ValueBasis = Literal["DECLARED_ASSUMPTION", "XM_SYMBOL_SPEC", "XM_MEASURED_COSTS"]
 XM_BASES: Final = frozenset({"XM_SYMBOL_SPEC", "XM_MEASURED_COSTS"})
 POINTS_SWAP_MODE: Final = 1
-"""``SYMBOL_SWAP_MODE_POINTS`` : seul mode de swap converti ; les autres sont refusés (jamais deviné)."""
+"""``SYMBOL_SWAP_MODE_POINTS`` : seul mode de swap converti. La voie à coûts déclarés admet aussi le mode 0, dont le
+coût de nuit est inconnu, contre un débit de prudence ; tout autre mode est refusé (jamais deviné)."""
 
 
 class Sourced(ContractModel):
@@ -118,6 +119,12 @@ DECLARED_XM_COST_FIELDS: Final = (
 )
 """Coûts de la voie exploratoire sur historique XM (décision du propriétaire, 2026-12-22) : tous déclarés, aucun mesuré.
 Le jour de la nuit triple reste lu chez XM."""
+DISABLED_SWAP_MODE: Final = 0
+SWAP_FIELDS: Final = ("swap_long_points", "swap_short_points")
+SWAP_MODE_0_REFERENCE: Final = f"{DECLARED_COST_MENTION} : swap_mode 0 au terminal, unité supposée en points ;"
+"""Début exact de la référence des deux swaps sous le mode 0, suivi de la source. Le mode fixe aussi l'unité des valeurs
+lues : sous 0, elles n'en ont aucune, et les compter en points est une hypothèse."""
+SWAP_MODE_0_NOTE: Final = "mode de swap 0 : coût de nuit inconnu, unité supposée en points"
 ExecutionCosts = Literal["MEASURED", "PARTIALLY_DECLARED", "DECLARED"]
 _POSITIVE: Final = ("point", "tick_size", "tick_value", "contract_size", "volume_min", "volume_max", "volume_step")
 _NON_NEGATIVE: Final = ("stops_level_points", "spread_floor_points", "commission_per_lot_per_side", "slippage_points")
@@ -484,8 +491,8 @@ def from_symbol_spec(
     )
 
 
-def _check_characteristics(read: XmCharacteristics, price_source: str) -> None:
-    if read.swap_mode != POINTS_SWAP_MODE:
+def _check_characteristics(read: XmCharacteristics, price_source: str, *, declared_costs: bool = False) -> None:
+    if read.swap_mode != POINTS_SWAP_MODE and not (declared_costs and read.swap_mode == DISABLED_SWAP_MODE):
         raise InstrumentParametersError(f"swap_mode {read.swap_mode} non pris en charge (points seulement)")
     if not price_source.startswith("xm-demo"):
         raise InstrumentParametersError("des caractéristiques XM_DEMO s'appliquent à une source de prix xm-demo…")
@@ -561,8 +568,9 @@ def from_declared_costs(
     account_currency: str,
 ) -> InstrumentParameters:
     """Paramètres de la voie exploratoire : caractéristiques lues sur un compte de démo XM, coûts tous déclarés. Un swap
-    déclaré est au moins aussi défavorable que celui que le terminal annonçait le jour de la lecture."""
-    _check_characteristics(read, price_source)
+    déclaré est au moins aussi défavorable que celui que le terminal annonçait le jour de la lecture
+    (``_check_declared_swaps``)."""
+    _check_characteristics(read, price_source, declared_costs=True)
     if (costs.account_ref, costs.symbol) != (read.account_ref, read.symbol):
         raise InstrumentParametersError(
             f"coûts déclarés pour {costs.symbol} sur {costs.account_ref}, "
@@ -598,10 +606,35 @@ def from_declared_costs(
         liquidity_lots_per_fill=costs.liquidity_lots_per_fill,
     )
     check_parameters_for_origin(parameters, DataOrigin.XM_DEMO, declared_costs=True)
-    for name, announced in (("swap_long_points", read.swap_long), ("swap_short_points", read.swap_short)):
-        if parameters.sourced()[name].value > announced:
-            raise InstrumentParametersError(f"{name} : débit déclaré plus favorable que le swap lu au terminal")
+    _check_declared_swaps(read, parameters)
     return parameters
+
+
+def assumes_swap_unit(item: Sourced) -> bool:
+    """Vrai si la référence de ce swap dit que son unité est supposée (mode 0 au terminal)."""
+    return item.reference.startswith(SWAP_MODE_0_REFERENCE)
+
+
+def _check_declared_swaps(read: XmCharacteristics, parameters: InstrumentParameters) -> None:
+    """Mode 1 : chaque côté est au moins aussi défavorable que sa propre valeur lue. Mode 0 : chaque côté est au moins
+    aussi défavorable que la pire des deux, et sa référence dit que l'unité est supposée. Sans débit lu, le mode 0 n'a
+    pas de plancher : refus."""
+    floors = {"swap_long_points": read.swap_long, "swap_short_points": read.swap_short}
+    unknown = read.swap_mode == DISABLED_SWAP_MODE
+    if unknown:
+        worst = min(floors.values())
+        if worst >= 0:
+            raise InstrumentParametersError("swap_mode 0 : aucune valeur lue n'est un débit, donc aucun plancher")
+        floors = dict.fromkeys(floors, worst)
+    for name, floor in floors.items():
+        item = parameters.sourced()[name]
+        if item.value > floor:
+            raise InstrumentParametersError(f"{name} : débit déclaré plus favorable que le swap lu au terminal")
+        if not unknown and assumes_swap_unit(item):
+            raise InstrumentParametersError(f"{name} : unité lue au terminal, jamais supposée sous swap_mode 1")
+        source = item.reference.removeprefix(SWAP_MODE_0_REFERENCE).strip()
+        if unknown and not (assumes_swap_unit(item) and source):
+            raise InstrumentParametersError(f"{name} : référence attendue « {SWAP_MODE_0_REFERENCE} source »")
 
 
 EARLIEST_DEFAULT_ROLLOVER_MINUTE: Final = 14 * 60

@@ -21,7 +21,7 @@ from traderia.config.accounts import SimulatedAccountConfig
 from traderia.config.simulation_control import SimulationControl
 from traderia.config.simulation_service import FictitiousBroker, FictitiousSymbol
 from traderia.control_service.loop import QuoteReading, Quotes
-from traderia.core.contracts import ServerClockSample
+from traderia.core.contracts import ExecutionMode, ServerClockSample
 from traderia.core.ports import BrokerSymbolInfo, Clock, SecretValue
 from traderia.mt5.fake_broker import FakeAccount, FakeBroker, FakeSymbol
 from traderia.observability.logging import get_logger
@@ -33,6 +33,7 @@ _log = get_logger(__name__)
 _NO_PASSWORD: Final = SecretValue("aucun : courtier factice")
 _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 _MS: Final = timedelta(milliseconds=1)
+_EXECUTION_RAW: Final = {ExecutionMode.INSTANT: 1, ExecutionMode.MARKET: 2}
 
 
 def _fake_symbol(symbol: FictitiousSymbol, *, point: Decimal, commission: Decimal) -> FakeSymbol:
@@ -57,7 +58,7 @@ def _fake_symbol(symbol: FictitiousSymbol, *, point: Decimal, commission: Decima
         stops_level_points=symbol.stops_level_points,
         freeze_level_points=symbol.freeze_level_points,
         trade_mode=4,  # ouvertures et fermetures
-        execution_mode_raw=2,  # au marché
+        execution_mode_raw=_EXECUTION_RAW[symbol.execution_mode],
         filling_flags_raw=3,  # FOK et IOC
         expiration_flags_raw=15,
         order_flags_raw=127,
@@ -72,7 +73,12 @@ def _fake_symbol(symbol: FictitiousSymbol, *, point: Decimal, commission: Decima
         swap_rollover3days_raw=3,
         visible=True,
     )
-    return FakeSymbol(info=info, margin_per_lot=symbol.margin_per_lot, commission_per_lot=commission)
+    return FakeSymbol(
+        info=info,
+        margin_per_lot=symbol.margin_per_lot,
+        commission_per_lot=commission,
+        price_required=symbol.execution_mode is ExecutionMode.INSTANT,
+    )
 
 
 def fake_symbols(

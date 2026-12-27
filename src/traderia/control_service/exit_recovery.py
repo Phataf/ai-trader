@@ -12,12 +12,13 @@ première lecture complète ouvre le compte, car l'ouvrir ne conclut aucune abse
 
 ``None`` n'est jamais « aucune sortie due » : le juge des entrées refuse alors de juger (173-Q3).
 
-**Sortie décidée à tout moment** (``exit_decided``). Aucune sortie n'est retenue par l'état du carnet, ni par son
-absence : la sortie part toujours, et son émission ne lit jamais le carnet. Avant la bascule, le devoir s'écrit en ajout
-seul, sans lire, et se garde avec son numéro ; la relecture se fait par rattrapage (tout, puis les queues écrites
-entre-temps), sans verrou pendant les entrées-sorties ; la bascule, sous un verrou court et sans entrée-sortie, fusionne
-les ajouts gardés dont le numéro dépasse le dernier relu et ignore les autres, déjà relus. ``exit_decided`` n'attend
-donc jamais une relecture. Une écriture qui échoue ne retient pas la sortie : journal critique.
+**Sortie décidée à tout moment** (``exit_decided``). Décider n'attend jamais le carnet. **Envoyer, si** : les boucles
+lisent les fermetures dues au carnet et ne signent rien sans lui ; une décision pas encore écrite part donc une fois son
+écriture confirmée. Avant la bascule, le devoir s'écrit en ajout seul, sans lire, et se garde avec son numéro ; la
+relecture se fait par rattrapage (tout, puis les queues écrites entre-temps), sans verrou pendant les entrées-sorties ;
+la bascule, sous un verrou court et sans entrée-sortie, fusionne les ajouts gardés dont le numéro dépasse le dernier
+relu et ignore les autres, déjà relus. ``exit_decided`` n'attend donc jamais une relecture. Une écriture qui échoue
+laisse un journal critique et se reprend au passage suivant.
 
 **Verrou par compte** (S5). Les lectures des positions, les décisions de sortie et ``exits_due`` d'un même compte se
 font sous le verrou de ce compte : une passe d'entrée ne lit jamais le carnet pendant qu'une fin de sortie du compte
@@ -26,7 +27,7 @@ travail d'un compte ; il ne borne aucune durée : si le fil qui le tient est sus
 
 **Identité du compte.** Une photographie d'un autre compte que celui annoncé est refusée (journal critique, rien ne
 change, elle ne compte pas pour une preuve d'absence) ; une sortie décidée pour un compte non attendu n'est pas écrite
-(journal critique ; la sortie part quand même).
+(journal critique) : absente du carnet, elle ne part pas non plus.
 
 **Écriture à issue inconnue.** Une écriture qui lève a pu aboutir. L'événement est gardé et repris **tel quel**, avec
 son ``event_id``, au prochain passage du compte : le journal rend alors son numéro sans rien ajouter, et aucun second
@@ -183,8 +184,8 @@ class ExitRecovery:
         return True
 
     def exit_decided(self, account_ref: str, position_ticket: int, reason: ManagementReason) -> None:
-        """Inscrit le devoir de sortie ; ne lève jamais et n'attend jamais une relecture. La sortie part quoi qu'il
-        arrive ici."""
+        """Inscrit le devoir de sortie ; ne lève jamais et n'attend jamais une relecture. Pas encore inscrite,
+        la sortie ne part pas : les boucles lisent le carnet."""
         if reason is ManagementReason.INTENT:
             _log.critical("exit_duty_not_tracked", account_ref=account_ref, position_ticket=position_ticket)
             return

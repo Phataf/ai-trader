@@ -57,7 +57,10 @@ def _licence(path: Path) -> DatasetLicence:
     return DatasetLicence.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
-def _time_basis(server_ny_offset: int) -> TimeBasis:
+def _time_basis(server_ny_offset: int | None) -> TimeBasis:
+    """Base déclarée par la commande ; ``None`` désigne l'Europe de l'Est."""
+    if server_ny_offset is None:
+        return TimeBasis("SERVER_EASTERN_EUROPE")
     try:
         return TimeBasis("SERVER_NY_OFFSET", server_ny_offset)
     except ValueError as error:  # le seul refus de cette convention : un décalage hors plage
@@ -73,12 +76,18 @@ def import_histo_xm_command(
     version: Annotated[str, typer.Option("--version")],
     title: Annotated[str, typer.Option("--title")],
     server_ny_offset: Annotated[
-        int, typer.Option("--server-ny-offset", help="Heure du serveur moins heure de New York, en heures (D12).")
-    ],
+        int | None,
+        typer.Option("--server-ny-offset", help="Heure du serveur moins heure de New York, en heures (D12)."),
+    ] = None,
+    server_eastern_europe: Annotated[
+        bool, typer.Option("--server-eastern-europe", help="Le serveur est à l'heure d'Europe de l'Est.")
+    ] = False,
     timeframe: Annotated[Literal["M15", "M1"], typer.Option("--timeframe")] = "M15",
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Montre l'import sans écrire le catalogue.")] = False,
 ) -> None:
     """Importe une unité d'un dossier HISTO-XM (``--dry-run`` d'abord)."""
+    if (server_ny_offset is None) != server_eastern_europe:
+        raise typer.BadParameter("déclarer une base et une seule : --server-ny-offset ou --server-eastern-europe")
     try:
         _check_destination(catalog_root, directory)
         catalog = DatasetCatalog(catalog_root)
