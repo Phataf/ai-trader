@@ -295,6 +295,14 @@ absente ou un agent d'IA sans modèle sont refusés à la lecture. Si le fournis
 de ses connaissances, écrire le dernier jour de ce mois : le premier cacherait des jours que le modèle a pu connaître.
 Rien n'appelle encore cette fonction.
 
+**Modèle qui connaît le premier segment scellé** (décision du propriétaire) : une stratégie retouchée ou réglée par un
+modèle d'IA qui connaît le marché après le 2026-06-30 est jugée seulement sur le second segment scellé, jamais sur le
+premier. La date se lit dans `knowledge_cutoff`, étape par étape ; une seule étape plus tardive suffit. Une retouche
+d'un composant partagé compte pour chaque stratégie qui l'emploie. Une stratégie candidate ne se retouche donc pas sans
+une décision du propriétaire qui la nomme et accepte cette conséquence. Le cas d'une stratégie entièrement écrite par un
+tel modèle n'est pas tranché : d'ici là, elle n'est pas présentée au premier segment. La règle se tient à la relecture
+des notes : `opening_refusals` ne la vérifie pas encore, et le futur chemin d'ouverture devra le faire.
+
 ## 6. Walk-forward, test principal et décision (`walkforward.py`, `primary.py`, `decision.py`, `backtest/walkforward.py`)
 
 ### Walk-forward d'une stratégie (`run_walk_forward_experiment`)
