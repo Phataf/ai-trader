@@ -51,6 +51,7 @@ from functools import partial
 from typing import Final, Protocol
 from uuid import UUID
 
+from traderia.control_service.exit_alerts import DueSince, ExitAlerts, WaitCause
 from traderia.control_service.exit_recovery import ExitRecovery
 from traderia.core.ports import Clock
 from traderia.core.provenance import EnvironmentKind
@@ -119,6 +120,13 @@ class HoldReason(StrEnum):
     POSITIONS_UNREAD = "POSITIONS_UNREAD"
 
 
+_CAUSES: Final = {
+    HoldReason.GATEWAY_CLOSED: WaitCause.BASE_DOWN,  # journal des commandes à relire
+    HoldReason.NO_CURRENT_PRICE: WaitCause.BROKER_DOWN,
+    HoldReason.POSITIONS_UNREAD: WaitCause.BROKER_DOWN,
+}
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class DueExit:
     """Une sortie due : fermer ou réduire une position, ou annuler un ordre en attente."""
@@ -126,10 +134,16 @@ class DueExit:
     position_ticket: int | None
     order_ticket: int | None
     due_since: datetime  # instant où elle est devenue due, tel que son journal le porte
+    position_identifier: int | None = None  # deux positions peuvent avoir porté le même ticket ; ``None`` : jamais lu
 
     def __post_init__(self) -> None:
         if (self.position_ticket is None) == (self.order_ticket is None):
             raise ValueError("une sortie due a une seule cible : une position ou un ordre")
+
+    @property
+    def alert_key(self) -> DueSince | None:
+        """``None`` : annulation d'un ordre, qui ne protège aucune position ouverte."""
+        return None if self.position_ticket is None else (self.position_ticket, self.due_since)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -249,7 +263,9 @@ class SimulatedAccountLoop:
         settings: LoopSettings,
         clock: Clock,
         monotonic: Callable[[], float],
+        alerts: ExitAlerts | None = None,
     ) -> None:
+        """``alerts`` : mesure et dit les fermetures qui attendent ; aucune décision n'en dépend."""
         if environment is not EnvironmentKind.SIMULATION:
             raise LoopEnvironmentError("boucle simulée : base de type SIMULATION exigée")
         self._steps = steps
@@ -257,6 +273,7 @@ class SimulatedAccountLoop:
         self._settings = settings
         self._clock = clock
         self._monotonic = monotonic
+        self._alerts = alerts
         self._rebuilt_at: datetime | None = None  # dernier essai, réussi ou non
         self._swept_at: datetime | None = None
         self._checked_at: datetime | None = None
@@ -340,8 +357,11 @@ class SimulatedAccountLoop:
         first = self._steps.due_exits()
         done = first is not None and self._leave(current, first, quotes, positions=positions)
         if positions:
-            self._apart(current, partial(self._step, current, Step.DECISIONS, self._steps.decide_exits))
+            decided = self._apart(current, partial(self._step, current, Step.DECISIONS, self._steps.decide_exits))
+            if decided and self._alerts is not None:
+                self._alerts.decided()
             done = self._apart(current, partial(self._new_exits, current, first or (), quotes)) and done
+        self._watch()  # même si le compte s'arrête ensuite sur un défaut
         if current.defects:
             raise current.defects[0]
         self._tell_held(current.held)
@@ -359,9 +379,23 @@ class SimulatedAccountLoop:
             why = self._hold(item, quotes, positions=positions)
             if why is not None:
                 current.held.append(WaitingExit(due=item, why=why, waited=self._clock.now() - item.due_since))
+                self._held_back(item, why, quotes)
                 continue
             done = self._apart(current, partial(self._steps.act_on_exit, item)) and done
         return done
+
+    def _held_back(self, due: DueExit, why: HoldReason, quotes: QuoteReading) -> None:
+        key = due.alert_key
+        if self._alerts is None or key is None:
+            return
+        closed = why is HoldReason.NO_CURRENT_PRICE and quotes.state is Quotes.CLOSED
+        self._alerts.held_back(key, WaitCause.MARKET_CLOSED if closed else _CAUSES[why])
+
+    def _watch(self) -> None:
+        if self._alerts is None:
+            return
+        due = self._left(self._steps.due_exits)
+        self._alerts.look(None if due is None else [item.alert_key for item in due if item.alert_key is not None])
 
     def _apart(self, current: _Pass, run: Callable[[], bool]) -> bool:
         """Met un défaut de côté : le reste de l'étape des sorties a lieu, puis le compte s'arrête sur le premier."""
@@ -463,12 +497,17 @@ def due_closes(recovery: ExitRecovery, account_ref: str) -> tuple[DueExit, ...] 
     if book is None:
         return None
     dated = (
-        (duty.position_ticket, book.due_since(account_ref, duty.position_ticket))
+        (duty, book.due_since(account_ref, duty.position_ticket, identifier=duty.position_identifier))
         for duty in book.open_duties(account_ref)
     )
     return tuple(
-        DueExit(position_ticket=ticket, order_ticket=None, due_since=since)
-        for ticket, since in dated
+        DueExit(
+            position_ticket=duty.position_ticket,
+            position_identifier=duty.position_identifier,
+            order_ticket=None,
+            due_since=since,
+        )
+        for duty, since in dated
         if since is not None
     )
 

@@ -35,6 +35,7 @@ from uuid import UUID
 
 from traderia.core.contracts.enums import CommandStatus, Side
 from traderia.core.ids import COMMENT_PREFIX
+from traderia.core.order_comments import MIN_COMMENT_PREFIX, CommentMatch, classify_comment
 from traderia.core.ports import (
     BrokerDeal,
     BrokerOrder,
@@ -47,7 +48,6 @@ from traderia.core.ports import (
 
 from .settlement import Settlement
 
-MIN_COMMENT_PREFIX: Final = len(COMMENT_PREFIX) + 6  # 30 bits du suffixe : collision fortuite négligeable
 _FINAL_WITHOUT_FILL: Final = frozenset({OrderState.CANCELED, OrderState.REJECTED, OrderState.EXPIRED})
 
 
@@ -86,14 +86,6 @@ class ReconcileStatus(StrEnum):
     PROBABLE = "PROBABLE"  # correspondance sur les seuls attributs : confirmation humaine
     NO_TRACE = "NO_TRACE"  # aucune trace dans la fenêtre consultée (jamais une preuve de non-transmission)
     AMBIGUOUS = "AMBIGUOUS"  # plusieurs candidats ou preuves contradictoires : intervention humaine
-
-
-class CommentMatch(StrEnum):
-    EXACT = "EXACT"
-    TRUNCATED = "TRUNCATED"
-    EXTENDED = "EXTENDED"
-    OTHER_COMMAND = "OTHER_COMMAND"  # commentaire d'une autre commande du système
-    NONE = "NONE"  # vide, modifié ou étranger : sans valeur de preuve
 
 
 class Confidence(StrEnum):
@@ -145,18 +137,6 @@ class ReconcileResult:
     filled_volume: Decimal = Decimal(0)
     final: bool = False  # vrai si l'état ne peut plus évoluer (relecture inutile)
     candidates: tuple[Candidate, ...] = field(default=(), repr=False)
-
-
-def classify_comment(observed: str, expected: str) -> CommentMatch:
-    if observed == expected:
-        return CommentMatch.EXACT
-    if observed.startswith(expected):
-        return CommentMatch.EXTENDED
-    if expected.startswith(observed):  # tronqué : preuve seulement au-delà de MIN_COMMENT_PREFIX caractères
-        return CommentMatch.TRUNCATED if len(observed) >= MIN_COMMENT_PREFIX else CommentMatch.NONE
-    if observed.startswith(COMMENT_PREFIX):
-        return CommentMatch.OTHER_COMMAND
-    return CommentMatch.NONE
 
 
 def _group(
@@ -404,6 +384,7 @@ class Outstanding:
     last: ReconcileResult | Settlement | None = None
     stop_move_of: int | None = None  # position dont la commande déplaçait le stop
     decision: OwnerResolution | None = None  # décision du propriétaire (C11) : jamais un fait du courtier
+    released: bool = False  # levé (ADR 0048, amendement 1) : ne retient plus que les stops de sa position
 
     @property
     def needs_owner(self) -> bool:
@@ -417,13 +398,26 @@ class OutstandingBook:
     def __init__(self, audit: OrderAuditRecorder) -> None:
         self._audit = audit
         self._open: dict[UUID, Outstanding] = {}
+        self._held = False
 
     @property
     def blocking(self) -> bool:
         """Une entrée décidée par le propriétaire ne bloque plus le registre ; elle y reste jusqu'à une preuve du
         courtier (C11). Le calcul des risques ne la perd pas pour autant : sans issue certaine au journal, elle reste
-        une entrée sans issue (``ENTRY_UNSETTLED``)."""
-        return any(entry.decision is None for entry in self._open.values())
+        une entrée sans issue (``ENTRY_UNSETTLED``). Un déplacement de stop levé ne bloque plus non plus, et reste lui
+        aussi au registre. ``hold`` retient toutes les entrées, quel que soit le registre."""
+        return self._held or any(entry.decision is None and not entry.released for entry in self._open.values())
+
+    @property
+    def held(self) -> bool:
+        return self._held
+
+    def hold(self) -> None:
+        """Retient toutes les entrées du compte (``stop_move_releases``) : une levée est à revérifier."""
+        self._held = True
+
+    def free(self) -> None:
+        self._held = False
 
     def entries(self) -> tuple[Outstanding, ...]:
         return tuple(self._open.values())
@@ -431,7 +425,7 @@ class OutstandingBook:
     def stop_move_unknown(self, position_ticket: int) -> bool:
         """Un déplacement de stop de cette position est-il à l'issue inconnue ? Un second attendrait sa résolution : la
         première demande, en retard, pourrait sinon élargir le stop posé par la seconde. Une décision du propriétaire
-        n'y change rien : seule une preuve du courtier le libère (C11)."""
+        n'y change rien, ni une levée : seule une preuve du courtier le libère (C11)."""
         return any(entry.stop_move_of == position_ticket for entry in self._open.values())
 
     def open(self, command_id: UUID, query: ReconcileQuery, *, opened_at: datetime, stop_move_of: int | None) -> None:
@@ -470,16 +464,20 @@ class OutstandingBook:
 
     def apply(self, command_id: UUID, settlement: Settlement) -> bool:
         """Consigne la lecture qui suit un stop déplacé ou une annulation ; rend ``True`` si l'entrée cesse de bloquer.
-        L'audit distingue une issue établie d'une entrée fermée sans preuve."""
+        Une issue établie sort du registre. Sans preuve, la commande y **reste**, levée : elle ne retient plus les
+        entrées, et aucun autre déplacement de stop ne part sur sa position (ADR 0048, amendement 1). L'appelant a
+        d'abord écrit la levée en base ; sans elle, la base refuse toujours les entrées."""
         entry = self._require(command_id)
         payload = {"status": settlement.status.value, "reason": settlement.reason}
         if not settlement.closes:
             self._open[command_id] = replace(entry, last=settlement)
             action = "order.reconciliation.open"
+        elif settlement.status is CommandStatus.UNKNOWN:
+            self._open[command_id] = replace(entry, last=settlement, released=True)
+            action = "order.outcome.no_longer_blocking"
         else:
             del self._open[command_id]
-            unproven = settlement.status is CommandStatus.UNKNOWN
-            action = "order.outcome.no_longer_blocking" if unproven else "order.reconciled"
+            action = "order.reconciled"
         self._audit.record("ORDER", action, subject_id=str(command_id), payload=payload)
         return settlement.closes
 
@@ -519,3 +517,25 @@ class OutstandingBook:
         if entry is None:
             raise OutstandingError("commande absente du registre des issues inconnues")
         return entry
+
+
+__all__ = [
+    "MIN_COMMENT_PREFIX",
+    "OWNER_STATUSES",
+    "SETTLING_STATUSES",
+    "Candidate",
+    "CommentMatch",
+    "Confidence",
+    "OrderAuditRecorder",
+    "Outstanding",
+    "OutstandingBook",
+    "OutstandingError",
+    "OwnerResolution",
+    "ReconcileQuery",
+    "ReconcileResult",
+    "ReconcileStatus",
+    "TradeHistoryReader",
+    "classify_comment",
+    "reconcile",
+    "settles",
+]

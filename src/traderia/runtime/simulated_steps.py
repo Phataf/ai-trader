@@ -53,7 +53,7 @@ from .simulated_stores import Heartbeat, LeasedAccount
 _log = get_logger(__name__)
 
 _JOURNAL_ERRORS: Final[tuple[type[Exception], ...]] = (CommandJournalError, GatewayClosedError)
-_SETTLING_ERRORS: Final[tuple[type[Exception], ...]] = _JOURNAL_ERRORS + _READ_ERRORS + (SQLAlchemyError,)
+SETTLING_ERRORS: Final[tuple[type[Exception], ...]] = _JOURNAL_ERRORS + _READ_ERRORS + (SQLAlchemyError,)
 
 
 class GuardedSend:
@@ -61,9 +61,10 @@ class GuardedSend:
         self._dispatch = dispatch
         self._ref = account_ref
 
-    def __call__(self, command: Command) -> None:
+    def __call__(self, command: Command) -> object:
+        """L'état rendu par le répartiteur ; ``None`` si le journal a manqué pendant l'envoi."""
         try:
-            self._dispatch(command)
+            return self._dispatch(command)
         except _JOURNAL_ERRORS as error:
             _log.critical(
                 "simulated_steps.sending_interrupted",
@@ -71,6 +72,7 @@ class GuardedSend:
                 command_id=str(command.command_id),
                 error_type=type(error).__name__,
             )
+            return None
 
 
 class Refresher(Protocol):
@@ -169,7 +171,7 @@ class SimulatedSteps:
     def settle_unknown(self) -> bool:
         try:
             settled = self._parts.unknown.run()
-        except _SETTLING_ERRORS as error:
+        except SETTLING_ERRORS as error:
             self._tell("simulated_steps.not_settled", error)
             return False
         return self._parts.gateway.open_entries() and settled
@@ -240,4 +242,4 @@ class SimulatedSteps:
         _log.error(event, account_ref=self._ref, error_type=type(error).__name__)
 
 
-__all__ = ["GuardedSend", "SimulatedSteps", "StepParts"]
+__all__ = ["SETTLING_ERRORS", "GuardedSend", "SimulatedSteps", "StepParts"]

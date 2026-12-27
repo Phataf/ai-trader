@@ -253,6 +253,7 @@ class FakeAccount:
 @dataclass(slots=True, kw_only=True)
 class _Position:
     ticket: int
+    identifier: int  # ordre d'ouverture ; ne change jamais, contrairement au ticket
     symbol: str
     side: Side
     volume: Decimal
@@ -962,6 +963,32 @@ class FakeBroker:
         self._orders[order.ticket] = order
         return self._result(TradeRetcode.PLACED, "Request placed", plan, order_ticket=order.ticket)
 
+    def change_ticket(self, ticket: int) -> int:
+        """Le serveur donne un autre ticket à une position ouverte ; l'identifiant reste. MetaTrader 5 l'admet lors
+        d'une opération du serveur ; que XM le fasse n'est pas établi (``H-XM-POSITION-TICKET``)."""
+        position = self._positions.pop(ticket)
+        position.ticket = self._take_order_ticket()
+        self._positions[position.ticket] = position
+        return position.ticket
+
+    def reopen_position(self, ticket: int, *, comment: str = "") -> int:
+        """Le serveur ferme la position et la rouvre aussitôt : autre ticket, autre identifiant, même exposition. Rien
+        ne relie les deux chez le courtier, sauf ``comment`` s'il le garde."""
+        old = self._positions[ticket]
+        kept = replace(old)
+        tick = self._require_tick(old.symbol)
+        self._close_by_server(old, tick.bid if old.side is Side.BUY else tick.ask, DealReasonRaw.ROLLOVER, "")
+        return self.inject_position(
+            kept.symbol,
+            kept.side,
+            kept.volume,
+            stop_loss=kept.stop_loss,
+            take_profit=kept.take_profit,
+            magic=kept.magic,
+            comment=comment,
+            reason=DealReasonRaw.ROLLOVER,
+        )
+
     def _new_order(
         self,
         *,
@@ -1007,6 +1034,7 @@ class FakeBroker:
         now = self._server_msc()
         position = _Position(
             ticket=order.ticket,
+            identifier=order.ticket,
             symbol=order.symbol,
             side=side,
             volume=volume,
@@ -1019,7 +1047,7 @@ class FakeBroker:
             swap=Decimal(0),
             reason=reason,
         )
-        order.position_ticket = position.ticket
+        order.position_ticket = position.identifier
         self._positions[position.ticket] = position
         commission = -_money(spec.commission_per_lot * volume)
         self._record_deal(
@@ -1044,7 +1072,7 @@ class FakeBroker:
         swap = _money(position.swap * volume / position.volume)
         commission = -_money(spec.commission_per_lot * volume)
         closing_side = Side.SELL if position.side is Side.BUY else Side.BUY
-        order.position_ticket = position.ticket
+        order.position_ticket = position.identifier
         self._record_deal(
             order=order,
             position=position,
@@ -1081,7 +1109,7 @@ class FakeBroker:
         deal = BrokerDeal(
             ticket=self._next_deal,
             order_ticket=order.ticket,
-            position_ticket=position.ticket,
+            position_ticket=position.identifier,  # une transaction porte l'identifiant, jamais le ticket
             time_msc=self._server_msc() if time_msc is None else time_msc,
             type_raw=int(DealTypeRaw.BUY if side is Side.BUY else DealTypeRaw.SELL),
             entry_raw=int(entry),
@@ -1230,7 +1258,7 @@ class FakeBroker:
             comment=comment,
             filling=FillingPolicy.FOK,
             reason=reason,
-            position_ticket=position.ticket,
+            position_ticket=position.identifier,
         )
         self._close_position(position, position.volume, price, order, reason)
 
@@ -1263,7 +1291,7 @@ class FakeBroker:
         tick = self._ticks[position.symbol][-1]
         return BrokerPosition(
             ticket=position.ticket,
-            identifier=position.ticket,
+            identifier=position.identifier,
             symbol=position.symbol,
             side=position.side,
             volume=position.volume,

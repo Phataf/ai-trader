@@ -7,8 +7,19 @@ ensuite ouvre une nouvelle sortie, que les lectures suivantes termineront si la 
 protectrice n'est jamais refusée.
 
 Chaque changement s'écrit au journal (port ``ExitDutyStore``) avant de changer le carnet : un changement qui ne s'écrit
-pas n'a pas lieu. Un carnet relu depuis son journal est donc celui qui l'a écrit. Un journal qui enfreint ces règles
-n'est pas relu : sans carnet, ``exits_due`` reste absent et aucune entrée n'est jugée.
+pas n'a pas lieu. Une position se reconnaît à son identifiant, s'il a été lu, sinon à l'un de ses deux numéros
+(``traderia.control.position_identity``) : ``learn`` rattache chaque nouveau ticket lu à la sortie ouverte, dont les
+événements gardent le ticket d'origine. Une position lue sous deux numéros inconnus, quand la première n'est plus lue,
+est peut-être la même, rouverte : ``doubtful`` et ``may_be`` le disent, tant qu'elle n'a pas été lue **en même temps**
+que l'autre, et que son ordre d'ouverture ne la rattache pas à une autre entrée signée (``recognised``).
+
+**Deux sorties peuvent être ouvertes sous un même ticket**, pour deux identifiants différents : chaque événement porte
+donc l'identifiant, dès qu'il a été lu, même égal au ticket. Un événement sans identifiant veut dire « jamais lu ». Un
+événement se range d'après le journal seul, jamais d'après ce que le carnet a appris en mémoire : la relecture le range
+donc au même endroit.
+
+Un carnet relu depuis son journal est donc celui qui l'a écrit. Un journal qui enfreint ces règles n'est pas relu : sans
+carnet, ``exits_due`` reste absent et aucune entrée n'est jugée.
 
 Une sortie peut s'écrire avant la relecture du journal (S2 : aucune sortie n'est retenue par l'état du carnet). La
 relecture fusionne donc une ouverture sur une sortie déjà ouverte : sa raison rejoint la sortie ; une raison déjà portée
@@ -22,6 +33,7 @@ distinct du propriétaire ; la reconstruction au démarrage est le lot S2.
 from __future__ import annotations
 
 import threading
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
@@ -29,6 +41,7 @@ from uuid import UUID
 
 from traderia.control.absence import GoneProof
 from traderia.control.exits import ExitDuty, HeldExit, IssuedExit
+from traderia.control.position_identity import PositionNumbers, is_same, known_numbers
 from traderia.core.contracts.enums import ManagementReason
 from traderia.core.ids import uuid7
 
@@ -50,6 +63,7 @@ class ExitOpened:
     at: datetime
     # Fixé à la création : une reprise réécrit le même événement. Hors de l'égalité, qui compare le contenu.
     event_id: UUID = field(default_factory=uuid7, compare=False)
+    position_identifier: int | None = None  # ``None`` : jamais lu
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -59,6 +73,7 @@ class ReasonAdded:
     reason: ManagementReason
     at: datetime
     event_id: UUID = field(default_factory=uuid7, compare=False)
+    position_identifier: int | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -69,6 +84,8 @@ class CommandIssued:
     expires_at: datetime
     at: datetime
     event_id: UUID = field(default_factory=uuid7, compare=False)
+    position_identifier: int | None = None
+    others: frozenset[int] = frozenset()  # numéros lus en même temps qu'elle : d'autres positions, à coup sûr
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -80,6 +97,7 @@ class ExitDone:
     second_reading_id: UUID
     at: datetime
     event_id: UUID = field(default_factory=uuid7, compare=False)
+    position_identifier: int | None = None
 
 
 type ExitEvent = ExitOpened | ReasonAdded | CommandIssued | ExitDone
@@ -140,6 +158,11 @@ class _Exit:
     opened_at: datetime  # première décision, telle que le journal la porte
     commands: list[IssuedExit] = field(default_factory=list)
     done_at: datetime | None = None
+    identifier: int | None = None
+    numbers: set[int] = field(default_factory=set)  # tous les numéros vus de cette position
+    written: set[int] = field(default_factory=set)  # parmi eux, ceux que le journal donne
+    noted: int | None = None  # l'identifiant, tel que le journal le donne ; ``None`` : appris en mémoire, ou jamais lu
+    others: set[int] = field(default_factory=set)  # numéros d'autres positions, lus en même temps qu'elle
 
     def duty(self) -> ExitDuty:
         return ExitDuty(
@@ -147,20 +170,64 @@ class _Exit:
             position_ticket=self.position_ticket,
             reason=self.reasons[0],
             commands=tuple(self.commands),
+            position_identifier=self.identifier,
         )
+
+    def identified(self, identifier: int | None) -> None:
+        """Le premier identifiant lu reste : il ne change pas pendant la vie d'une position."""
+        if identifier is not None and self.identifier is None:
+            self.identifier = identifier
+            self.numbers.add(identifier)
+
+    def note(self, position_ticket: int, identifier: int | None) -> None:
+        """Ce qu'un événement du journal dit de cette position."""
+        self.written.add(position_ticket)
+        if identifier is not None:
+            self.written.add(identifier)
+            self.noted = identifier if self.noted is None else self.noted
+        self.identified(identifier)
+        self.numbers |= self.written
 
     def held(self) -> HeldExit:
         return HeldExit(duty=self.duty(), done_at=self.done_at)
 
 
-type _Key = tuple[str, int]
+def _doubtful(current: _Exit, read: tuple[PositionNumbers, ...]) -> frozenset[PositionNumbers]:
+    """Rouverte par le serveur, une position a **deux** numéros neufs : celle qui porte un numéro déjà vu, sous un autre
+    identifiant, est une autre position."""
+    known, others = frozenset(current.numbers), frozenset(current.others)
+    if any(is_same(known, numbers, current.identifier) for numbers in read):
+        return frozenset()
+    return frozenset(numbers for numbers in read if not is_same(known | others, numbers))
+
+
+def _pick(
+    number: int,
+    identifier: int | None,
+    exits: Iterable[tuple[_Exit, int | None, set[int]]],
+    *,
+    opened_as: bool = False,
+) -> _Exit | None:
+    """La sortie de la position ``number``, ``identifier``, parmi des sorties données chacune avec l'identifiant et les
+    numéros qu'on lui connaît. Un identifiant connu des deux côtés compte seul ; sinon un numéro commun suffit. De
+    plusieurs, d'abord celle du même identifiant, puis celle que ce numéro a ouverte ; ``opened_as`` : l'inverse, car
+    toute ligne qui suit une ouverture porte le ticket de cette ouverture."""
+    wanted, sure = known_numbers(number, identifier), number if identifier is None else identifier
+    found: list[tuple[tuple[bool, bool], _Exit]] = []
+    for current, its, numbers in exits:
+        same, own = its == sure, current.position_ticket == number
+        if same or (wanted & numbers and (identifier is None or its is None)):
+            found.append(((own, same) if opened_as else (same, own), current))
+    best = max(found, key=lambda one: one[0], default=None)  # à égalité, la plus ancienne
+    return None if best is None else best[1]
 
 
 class ExitBook:
     def __init__(self, store: ExitDutyStore) -> None:
         self._store = store
         self._exits: list[_Exit] = []  # dans l'ordre d'ouverture
-        self._open: dict[_Key, _Exit] = {}
+        self._open: list[_Exit] = []
+        self._read: dict[str, tuple[PositionNumbers, ...]] = {}  # par compte, la dernière lecture apprise
         self._last_read = 0
         self._unconfirmed: list[ExitEvent] = []  # écrits peut-être : repris tels quels, jamais refaits
         self._state = threading.Lock()  # état en mémoire seulement, jamais pendant une entrée-sortie
@@ -217,22 +284,152 @@ class ExitBook:
         with self._state:
             self._apply(event, replay=True)
 
-    def decide(self, account_ref: str, position_ticket: int, reason: ManagementReason, *, now: datetime) -> ExitDuty:
+    def learn(self, account_ref: str, read: Iterable[PositionNumbers], *, orders: Iterable[int] = ()) -> None:
+        """Une lecture complète des positions du compte : chaque sortie ouverte retient les numéros actuels de la
+        sienne, et ceux des positions lues avec elle. ``orders`` : ordres en attente, dont le ticket sera l'identifiant
+        de leur position. En mémoire ; la prochaine commande écrit le tout au journal. Deux positions pour une sortie
+        dont l'identifiant n'a jamais été lu : le doute reste, aucun identifiant n'est retenu."""
+        seen, waiting = tuple(read), frozenset(orders)
+        with self._state:
+            self._read[account_ref] = seen
+            for current in self._of_account(account_ref):
+                known = frozenset(current.numbers)
+                mine = [numbers for numbers in seen if is_same(known, numbers, current.identifier)]
+                for numbers in mine:
+                    current.numbers |= {numbers.ticket, numbers.identifier}
+                if len(mine) == 1:
+                    current.identified(mine[0].identifier)
+                if mine:
+                    current.others |= waiting
+                    for numbers in seen:
+                        if numbers not in mine:
+                            current.others |= {numbers.ticket, numbers.identifier}
+
+    def doubtful(
+        self, account_ref: str, position_ticket: int, read: Iterable[PositionNumbers], *, identifier: int | None = None
+    ) -> frozenset[PositionNumbers]:
+        """Les positions lues qui sont peut-être celle de cette sortie, rouverte par le serveur sous deux numéros
+        neufs : la sienne n'est plus lue, et rien ne prouve que celles-ci sont d'autres positions. Une fermeture déjà
+        partie ou non n'y change rien."""
+        with self._state:
+            current = self._find(account_ref, position_ticket, identifier)
+            return frozenset() if current is None else _doubtful(current, tuple(read))
+
+    def known(self, account_ref: str, position_ticket: int, *, identifier: int | None = None) -> frozenset[int]:
+        """Tous les numéros vus de la position de cette sortie."""
+        with self._state:
+            current = self._find(account_ref, position_ticket, identifier)
+            return frozenset() if current is None else frozenset(current.numbers)
+
+    def recognised(
+        self,
+        account_ref: str,
+        position_ticket: int,
+        others: Iterable[PositionNumbers],
+        *,
+        identifier: int | None = None,
+    ) -> None:
+        """Ces positions viennent d'une autre entrée signée, preuve à l'appui : elles ne sont pas celle de cette sortie.
+        En mémoire, comme ``learn`` : après un redémarrage, la preuve se refait."""
+        with self._state:
+            current = self._find(account_ref, position_ticket, identifier)
+            if current is not None:
+                current.others |= {n for numbers in others for n in (numbers.ticket, numbers.identifier)}
+
+    def may_be(self, account_ref: str, position: PositionNumbers, read: Iterable[PositionNumbers]) -> frozenset[int]:
+        """Les numéros sous lesquels cette position a peut-être déjà reçu une fermeture (``doubtful``, vu de l'autre
+        côté). L'émetteur y cherche les fermetures sans issue avant d'en signer une autre."""
+        seen = tuple(read)
+        with self._state:
+            return frozenset(
+                number
+                for current in self._of_account(account_ref)
+                if position in _doubtful(current, seen)
+                for number in current.numbers
+            )
+
+    def _of_account(self, account_ref: str) -> tuple[_Exit, ...]:
+        return tuple(current for current in self._open if current.account_ref == account_ref)
+
+    def _read_as(self, account_ref: str, ticket: int) -> int | None:
+        """L'identifiant que la dernière lecture donne à ce ticket."""
+        last = self._read.get(account_ref, ())
+        return next((read.identifier for read in last if read.ticket == ticket), None)
+
+    def _find(self, account_ref: str, number: int, identifier: int | None = None) -> _Exit | None:
+        """La sortie ouverte de cette position, d'après tout ce que le carnet a appris. ``identifier`` absent : celui
+        que la dernière lecture donne à ce ticket."""
+        known = self._read_as(account_ref, number) if identifier is None else identifier
+        return _pick(number, known, ((one, one.identifier, one.numbers) for one in self._of_account(account_ref)))
+
+    def decide(
+        self,
+        account_ref: str,
+        position_ticket: int,
+        reason: ManagementReason,
+        *,
+        now: datetime,
+        identifier: int | None = None,
+    ) -> ExitDuty:
         """Ouvre la sortie de la position, ou y ajoute la raison ; la même raison deux fois n'écrit rien."""
-        current = self._open.get((account_ref, position_ticket))
+        if identifier is None:
+            identifier = self._read_as(account_ref, position_ticket)
+        current = self._find(account_ref, position_ticket, identifier)
         if current is not None and reason in current.reasons:
             return current.duty()
-        event: ExitEvent
         if current is None:
-            event = ExitOpened(account_ref=account_ref, position_ticket=position_ticket, reason=reason, at=now)
-        else:
-            event = ReasonAdded(account_ref=account_ref, position_ticket=position_ticket, reason=reason, at=now)
-        return self._record(event).duty()
+            return self._opened(account_ref, position_ticket, identifier, reason, now)
+        return self._record(
+            ReasonAdded(
+                account_ref=account_ref,
+                position_ticket=current.position_ticket,
+                position_identifier=identifier if current.identifier is None else current.identifier,
+                reason=reason,
+                at=now,
+            )
+        ).duty()
 
-    def issued(self, account_ref: str, position_ticket: int, command: IssuedExit, *, now: datetime) -> ExitDuty:
-        event = CommandIssued(
+    def _opened(
+        self, account_ref: str, position_ticket: int, identifier: int | None, reason: ManagementReason, now: datetime
+    ) -> ExitDuty:
+        """Une sortie de plus. Si une autre a ce numéro au journal et que son identifiant n'a été appris qu'en mémoire,
+        il s'écrit d'abord, avec une raison qu'elle porte déjà : sans cette ligne, la relecture fondrait les deux
+        sorties. Une ligne qui échoue garde les suivantes, dans l'ordre : aucune décision ne se perd."""
+        numbers = known_numbers(position_ticket, identifier)
+        events: list[ExitEvent] = [
+            ReasonAdded(
+                account_ref=account_ref,
+                position_ticket=one.position_ticket,
+                position_identifier=one.identifier,
+                reason=one.reasons[0],
+                at=now,
+            )
+            for one in self._of_account(account_ref)
+            if one.identifier is not None and one.noted is None and numbers & one.written
+        ]
+        opening = ExitOpened(
             account_ref=account_ref,
             position_ticket=position_ticket,
+            position_identifier=identifier,
+            reason=reason,
+            at=now,
+        )
+        for done, event in enumerate(events):
+            try:
+                self._record(event)
+            except ExitStoreError:
+                for later in [*events[done + 1 :], opening]:
+                    self.adopt(later)
+                raise
+        return self._record(opening).duty()
+
+    def issued(self, account_ref: str, position_ticket: int, command: IssuedExit, *, now: datetime) -> ExitDuty:
+        current = self._find(account_ref, position_ticket)
+        event = CommandIssued(
+            account_ref=account_ref,
+            position_ticket=position_ticket if current is None else current.position_ticket,
+            position_identifier=None if current is None else current.identifier,
+            others=frozenset() if current is None else frozenset(current.others),
             command_id=command.command_id,
             expires_at=command.expires_at,
             at=now,
@@ -247,6 +444,7 @@ class ExitBook:
             ExitDone(
                 account_ref=account_ref,
                 position_ticket=position_ticket,
+                position_identifier=gone.position_identifier,
                 positions_read_at=gone.read_at,
                 first_reading_id=gone.first_reading_id,
                 second_reading_id=gone.second_reading_id,
@@ -262,10 +460,10 @@ class ExitBook:
                 if e.done_at is None and (account_ref is None or e.account_ref == account_ref)
             )
 
-    def due_since(self, account_ref: str, position_ticket: int) -> datetime | None:
+    def due_since(self, account_ref: str, position_ticket: int, *, identifier: int | None = None) -> datetime | None:
         """Instant de la première décision de la sortie ouverte, tel que le journal le porte ; ``None`` : rien de dû."""
         with self._state:
-            current = self._open.get((account_ref, position_ticket))
+            current = self._find(account_ref, position_ticket, identifier)
         return None if current is None else current.opened_at
 
     def held(self) -> tuple[HeldExit, ...]:
@@ -273,8 +471,10 @@ class ExitBook:
         with self._state:
             return tuple(e.held() for e in self._exits)
 
-    def reasons(self, account_ref: str, position_ticket: int) -> tuple[ManagementReason, ...]:
-        current = self._open.get((account_ref, position_ticket))
+    def reasons(
+        self, account_ref: str, position_ticket: int, *, identifier: int | None = None
+    ) -> tuple[ManagementReason, ...]:
+        current = self._find(account_ref, position_ticket, identifier)
         if current is None:
             raise ExitBookError("aucune sortie ouverte sur cette position")
         return tuple(current.reasons)
@@ -297,8 +497,7 @@ class ExitBook:
     def _check(self, event: ExitEvent, *, replay: bool) -> None:
         """À la relecture, une ouverture sur une sortie ouverte et une raison en double se fusionnent ; en écriture,
         elles ne se produisent pas."""
-        key = (event.account_ref, event.position_ticket)
-        current = self._open.get(key)
+        current = self._of(event)
         if isinstance(event, ExitOpened | ReasonAdded) and event.reason is ManagementReason.INTENT:
             raise ExitBookError("sortie décidée par une intention : suivi impossible avant l'ADR 0039")
         if isinstance(event, ExitOpened):
@@ -307,13 +506,13 @@ class ExitBook:
             return
         if current is None:
             raise ExitBookError("aucune sortie ouverte sur cette position")
-        if isinstance(event, ReasonAdded) and event.reason in current.reasons and not replay:
+        tells_apart = current.noted is None and event.position_identifier is not None
+        if isinstance(event, ReasonAdded) and event.reason in current.reasons and not (replay or tells_apart):
             raise ExitBookError("raison déjà portée par la sortie")
 
     def _apply(self, event: ExitEvent, *, replay: bool) -> _Exit:
         self._check(event, replay=replay)
-        key = (event.account_ref, event.position_ticket)
-        current = self._open.get(key)
+        current = self._of(event)
         if isinstance(event, ExitOpened) and current is None:
             opened = _Exit(
                 account_ref=event.account_ref,
@@ -321,17 +520,29 @@ class ExitBook:
                 reasons=[event.reason],
                 opened_at=event.at,
             )
+            opened.note(event.position_ticket, event.position_identifier)
             self._exits.append(opened)
-            self._open[key] = opened
+            self._open.append(opened)
             return opened
         if current is None:  # exclu par _check
             raise ExitBookError("aucune sortie ouverte sur cette position")
+        current.note(event.position_ticket, event.position_identifier)  # la même position, peut-être un autre ticket
         if isinstance(event, ExitOpened | ReasonAdded):
             if event.reason not in current.reasons:
                 current.reasons.append(event.reason)
         elif isinstance(event, CommandIssued):
+            current.others |= event.others
             current.commands.append(IssuedExit(command_id=event.command_id, expires_at=event.expires_at))
         else:
             current.done_at = event.positions_read_at
-            del self._open[key]
+            self._open = [other for other in self._open if other is not current]
         return current
+
+    def _of(self, event: ExitEvent) -> _Exit | None:
+        """D'après le journal seul : la relecture rangera cet événement au même endroit."""
+        return _pick(
+            event.position_ticket,
+            event.position_identifier,
+            ((one, one.noted, one.written) for one in self._of_account(event.account_ref)),
+            opened_as=not isinstance(event, ExitOpened),
+        )

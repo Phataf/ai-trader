@@ -32,7 +32,7 @@ la comparaison qui suit `sim-s02`.
 5. Copie en base de l'arrêt d'urgence.
 6. Sorties quand l'heure du serveur est refusée, bail d'envoi, expositions par instrument, puis heure du serveur par
    compte.
-7. ADR 0048, choix B, et sa migration (0021).
+7. ADR 0048, choix B, et sa migration (0022).
 8. Plan de phase ; pire prix ; libellés de l'interface ; garde du dernier compte.
 9. Ensuite : amendement 2 de l'ADR 0046, annulation des ordres en attente, branchement du pire prix, ADR 0036 renforcé.
 
