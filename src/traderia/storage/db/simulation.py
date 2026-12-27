@@ -58,8 +58,8 @@ LONGEST_IDLE: Final[Mapping[str, timedelta]] = {
 elle, un programme figé garde ses verrous sans fin, et retient les fermetures d'un autre.
 
 ``tia_exec`` n'attend jamais autre chose que la base pendant une transaction. ``tia_control`` lit ailleurs pendant qu'il
-signe une fermeture : trop courte, sa limite la couperait à tort. **Ses 60 secondes attendent l'accord du
-propriétaire.**"""
+signe une fermeture : trop courte, sa limite la couperait à tort. Ses 60 secondes valent **à condition qu'aucune
+fermeture ne soit coupée** : seul un essai sur PostgreSQL peut le montrer."""
 
 _IDLE: Final = "idle_in_transaction_session_timeout"
 _WAITS: Final = text("SELECT name, setting FROM pg_settings WHERE name = ANY(:names) AND unit = 'ms'")

@@ -20,6 +20,7 @@ certain, entrées fermées après 10 minutes sans aucun canal d'alerte.
 - **Précise** la référence, § 9, point 7 : « toute position sans stop est fermée » ne vise que les positions du
   programme. Celles que le propriétaire ouvre lui-même donnent une alerte (question 8).
 - **Ne change pas** les ADR 0006, 0009 et 0026 (réel verrouillé), ni aucun contrat figé.
+- **Précisions acceptées depuis** : § 5 (point 9), 7, 8 et 11.
 
 ## Contexte
 
@@ -251,6 +252,12 @@ Ensuite :
 positions en doute ; issues inconnues ; transactions et registre ; prix et heure ; intégrité ; intentions, une à la
 fois ; photographie du compte. Les sorties dues sont relues après l'intégrité et entre deux intentions.
 
+**Si le passage dure, le bail se prouve de nouveau pour une sortie. Cet ordre ne change pas.** L'âge de la preuve est
+regardé trois fois : avant de relire chez le courtier la position ou l'ordre visé, avant de signer, puis avant
+d'envoyer. À 20 secondes ou plus, la preuve est redemandée à la base. Si la base ne la donne pas, rien ne se signe : la
+sortie reste due, comme quand la base est trop lente pour écrire, et le passage suivant recommence par le bail. Une
+commande déjà signée ne part que si la base l'accepte.
+
 | État | Entrées | Sorties | On en sort quand |
 | --- | --- | --- | --- |
 | Démarrage | non | non | bail pris et compte vérifié |
@@ -272,14 +279,26 @@ passerelle. Elle part seulement si tout est vrai au jugement, puis de nouveau ju
 - voie d'alerte vivante (question 7) ;
 - preuve du bail récente, audit de l'entrée écrit d'abord.
 
-Une information illisible vaut un refus. **La règle du pire prix refuse aujourd'hui toute entrée « au marché » : elle
-reste telle quelle.**
+Une information illisible vaut un refus.
+
+**La règle du pire prix reste telle quelle** (ADR 0050). Le mot « marché » y désigne deux choses, et elle juge les deux,
+avant la signature :
+
+- **le type de l'ordre**, choisi par le programme. Seule une entrée « au marché » peut passer ; une entrée limite ou
+  stop est refusée ;
+- **le mode d'exécution du symbole**, fixé par le courtier pour ce compte. En mode « instantané » ou « sur demande », le
+  courtier refuse au-delà de l'écart envoyé : le prix est borné, l'entrée peut passer. En mode « au marché » ou « en
+  bourse », il ignore cet écart et rien ne borne le prix : l'entrée est refusée, même si l'ordre est de type « au
+  marché ». Un mode inconnu ou illisible vaut un refus.
+
+Le mode du compte de recette n'est pas encore lu. Que XM applique bien cet écart se vérifie en démo
+(`H-XM-EXECUTION-MODE`).
 
 **Les sorties** ne sont jamais retardées tant que la base répond. Seuls ces cas retiennent une sortie :
 
 | Cause | Ce qui protège |
 | --- | --- |
-| Base coupée, ou trop lente pour écrire | stop chez le courtier ; alerte ; puis la règle des coupures longues, ci-dessous |
+| Base coupée, trop lente pour écrire, ou qui refuse d'écrire | stop chez le courtier ; alerte ; puis la règle des coupures longues, ci-dessous |
 | Bail pris par un autre programme | l'autre programme, et le stop |
 | Une fermeture de cette position est peut-être déjà partie, ou cette position, inconnue du carnet, est peut-être celle, renumérotée, d'une fermeture en route | le stop ; alerte à 60 secondes |
 | Terminal ou liaison perdus, marché fermé | le stop, sauf marché fermé |
@@ -300,6 +319,11 @@ reste telle quelle.**
 - **Coupure longue de la base : c'est le service qui pose l'arrêt d'urgence « tout fermer », après 15 minutes, et le
   gardien ferme.** Le gardien ne ferait rien de lui-même, car le signe de vie continue.
   - La durée se compte sur des échecs répétés. Marché fermé, elle s'arrête et garde sa valeur.
+  - Une base qui répond compte aussi comme coupée quand, à cause d'elle, aucune fermeture ne peut être décidée ou
+    essayée : bail, preuve du compte ou quota refusés ou trop lents ; carnet non relu, compte non prouvé vide ;
+    passerelle fermée alors qu'une fermeture est due. Une fermeture qui attend derrière une écriture refusée compte de
+    même, tant que cette écriture reste refusée. Un terminal perdu, base saine, ne compte pas, ni une fermeture qui
+    attend seulement l'issue d'une précédente : la durée garde sa valeur.
   - Le vendredi, **si le mandat interdit le week-end**, elle passe à 5 minutes dès l'heure où ces fermetures doivent
     partir. Si cette heure ou l'écart du serveur est inconnu, les 5 minutes valent dès 00:00 UTC.
   - Deux cas sans arrêt : le dernier passage réussi ne montrait ni position, ni ordre, ni issue inconnue, et aucun
@@ -328,10 +352,10 @@ reste telle quelle.**
   seconde voie du gardien (ADR 0052). Ses conditions restent entières : la copie de l'arrêt est écrite en base **avant
   la première de ces fermetures**, sinon aucune d'elles ne part ; compte en couverture seulement ; jamais de fermeture
   par symbole, ni partielle.
-- **Ces deux fermetures n'existent pas encore dans le code** : aujourd'hui, seul le gardien les fait. Sans gardien,
-  comme dans la simulation, un arrêt d'urgence laisse les positions ouvertes, avec leur stop. Elles s'écrivent ici,
-  sur le faux courtier. Sur XM, les fermetures de la seconde voie attendent toujours la preuve qu'une fermeture par
-  numéro n'ouvre jamais de position inverse (`H-XM-CLOSE-BY-TICKET`).
+- **Ce service sait faire ces deux fermetures, essayées sur le faux courtier seulement.** Le service simulé ne les fait
+  pas : sans gardien, un arrêt d'urgence y laisse les positions ouvertes, avec leur stop. Aucun service ne décide
+  encore d'annuler un ordre en attente. Sur XM, les fermetures de la seconde voie attendent toujours la preuve qu'une
+  fermeture par numéro n'ouvre jamais de position inverse (`H-XM-CLOSE-BY-TICKET`).
 - **Les annulations n'attendent pas cette preuve** : annuler un ordre n'ouvre aucune position. La copie de l'arrêt en
   base reste exigée avant elles aussi, et un ordre que le programme ne connaît pas ne s'annule toujours pas (§ 5,
   point 9). Un ordre peut s'exécuter pendant son annulation : le courtier la refuse, et une position existe, avec son
@@ -425,7 +449,8 @@ fusionnées ; la mémoire de l'heure en base, avec l'accord pour cette base ; le
 - fermetures sous l'arrêt d'urgence et sans stop, codées et prouvées ; alerte réellement reçue par le propriétaire ;
   alerte des 60 secondes exigée au démarrage ;
 - semaines qui finissent un jeudi réglées dans le calendrier ;
-- caractéristiques d'exécution du compte lues, puis arbitrage du propriétaire sur le pire prix « au marché » ;
+- mode d'exécution du symbole et autres caractéristiques du compte lus, puis arbitrage du propriétaire sur le pire prix
+  en mode d'exécution « au marché » ; les deux refus du § 8 appelés avant chaque signature, avec un essai pour chacun ;
 - gardien compilé, chargé et qualifié, protocole 2 ; garde commune des comptes (ADR 0056) ;
 - preuves de recette exigées ; plateforme continue en place ; mandat signé, et accord pour cet ordre.
 

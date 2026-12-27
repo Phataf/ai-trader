@@ -40,9 +40,10 @@ refus. Il ne vérifie jamais que le compte est vide ; quand la base connaît une
 dit juste après la cause. Une seule chose passe avant : chercher un autre programme qui surveille peut-être ce compte.
 
 La base doit fermer d'elle-même une transaction restée inactive. Les durées les plus longues permises sont écrites à un
-seul endroit, `LONGEST_IDLE` dans `storage/db/simulation.py` : 5 secondes pour `tia_exec`, 60 pour `tia_control` ; ces
-60 secondes attendent l'accord du propriétaire. Le service les demande à chaque connexion, seulement si aucune limite
-n'est en place ou si elle est plus longue : **une limite déjà plus courte n'est jamais allongée**. Il les relit ensuite.
+seul endroit, `LONGEST_IDLE` dans `storage/db/simulation.py` : 5 secondes pour `tia_exec`, 60 pour `tia_control`. Les
+60 secondes sont acceptées à une condition : aucune fermeture ne doit être coupée par elles, et la CI le mesure. Le
+service les demande à chaque connexion, seulement si aucune limite n'est en place ou si elle est plus longue : **une
+limite déjà plus courte n'est jamais allongée**. Il les relit ensuite.
 Personne n'a de réglage à poser. Si l'une manque quand même, il refuse à l'étape `DATABASE` et nomme
 `idle_in_transaction_session_timeout`.
 
