@@ -296,21 +296,26 @@ de ses connaissances, écrire le dernier jour de ce mois : le premier cacherait 
 La note porte aussi l'empreinte du code et celle des réglages de la stratégie (`artifact_sha256` et `config_sha256` de sa
 référence).
 
-**Modèle qui connaît le premier segment scellé** (décision du propriétaire) : une stratégie retouchée ou réglée par un
-modèle d'IA qui connaît le marché après le 2026-06-30 est jugée seulement sur le second segment scellé, au plus tôt en
-juin 2027, jamais sur le premier. La date se lit dans `knowledge_cutoff`, étape par étape ; une seule étape plus tardive
-suffit. Une retouche d'un composant partagé compte pour chaque stratégie qui l'emploie. Une stratégie candidate ne se
-retouche donc pas sans une décision du propriétaire qui la nomme et accepte cette conséquence. Le cas d'une stratégie
-entièrement écrite par un tel modèle n'est pas tranché : d'ici là, elle n'est pas présentée au premier segment. La règle
-est vérifiée par `sealed_opening_refusals`, qui déduit le segment des dates ouvertes, compte chaque étape, écriture
-comprise, et refuse aussi une stratégie dont le code ou les réglages ont changé depuis sa note. Rien n'appelle encore
-cette fonction : le futur chemin d'ouverture devra le faire.
+**Modèle qui connaît un segment scellé** (décisions du propriétaire) : aucune étape d'une stratégie, écriture comprise,
+ne vient d'un modèle d'IA dont les connaissances atteignent le premier jour du segment ouvert. Ce jour est le 2026-07-01
+pour le premier segment et le 2027-01-01 pour le second, même si l'ouverture commence plus tard dans le segment.
+
+- Une stratégie écrite, retouchée ou réglée par un modèle qui connaît le marché après le 2026-06-30 est jugée seulement
+  sur le second segment, au plus tôt en juin 2027, jamais sur le premier.
+- Si les connaissances du modèle atteignent le 2027-01-01, elle n'est jugée sur aucun des deux segments.
+
+La date se lit dans `knowledge_cutoff`, étape par étape ; une seule étape plus tardive suffit. Une retouche d'un
+composant partagé compte pour chaque stratégie qui l'emploie. Une stratégie candidate ne se retouche donc pas sans une
+décision du propriétaire qui la nomme et accepte cette conséquence.
+
+La règle est vérifiée par `sealed_opening_refusals`, qui déduit le segment des dates ouvertes, compte chaque étape,
+écriture comprise, et refuse aussi une stratégie dont le code ou les réglages ont changé depuis sa note. Rien n'appelle
+encore cette fonction : le futur chemin d'ouverture devra le faire.
 
 Limites de cette vérification :
 
 - L'empreinte du code couvre trois fichiers : le module de la stratégie, `components.py` et `composition.py`. Une retouche
   faite ailleurs, dans les contrats du noyau par exemple, ne se voit pas.
-- Pour le second segment, le code ne regarde pas la date des connaissances : elle se présente au propriétaire.
 - La règle ne parle que des modèles. Une étape sans modèle (`aucun`), faite par une personne qui a pu voir les prix du
   segment, passe sans refus. La note, présentée au propriétaire avant toute ouverture, en donne la date (`done_on`).
 - Une étape oubliée dans une note neuve ne se voit qu'à la relecture.

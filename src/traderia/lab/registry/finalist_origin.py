@@ -9,8 +9,8 @@ a pu les connaître. Chaque finaliste porte donc une note d'origine, présentée
 - **Inconnu** : une valeur inconnue s'écrit ``inconnue``, jamais une supposition. Elle se lit, mais ``opening_refusals``
   refuse alors l'ouverture. ``aucun`` dit qu'aucun modèle n'a servi : c'est une affirmation, pas une ignorance.
   Toute autre façon d'écrire l'un ou l'autre est refusée à la lecture, comme une preuve absente.
-- **Connu mais tardif** : ``opening_refusals`` ne regarde pas la date. ``sealed_opening_refusals`` refuse le premier
-  scellé dès qu'une étape vient d'un modèle qui en connaît un jour. Pour le second, la date se présente au propriétaire.
+- **Connu mais tardif** : ``opening_refusals`` ne regarde pas la date. ``sealed_opening_refusals`` refuse un segment
+  scellé dès qu'une étape vient d'un modèle dont les connaissances en atteignent le premier jour.
 - **Changée depuis sa note** : la note porte l'empreinte du code et celle des réglages. Absente ou différente de la
   stratégie jugée, elle interdit l'ouverture. Une nouvelle version demande donc une nouvelle note.
 - **Mois seul** : si le fournisseur ne donne que le mois de fin des connaissances, en écrire le **dernier** jour.
@@ -144,7 +144,7 @@ def sealed_opening_refusals(
     """Raisons d'interdire l'ouverture des jours scellés ``[start, end)`` à cette stratégie ; vide si elle est permise.
 
     Le segment se déduit des dates : une période qui commence avant le second suit la règle du premier, même si elle
-    déborde sur le second. Toute étape compte, écriture comprise."""
+    déborde sur le second. Toute étape compte, écriture comprise, contre le premier jour de ce segment."""
     name = f"finaliste {strategy.strategy_id} {strategy.strategy_version}"
     refusals = list(
         opening_refusals(origin, strategy_id=strategy.strategy_id, strategy_version=strategy.strategy_version)
@@ -165,11 +165,12 @@ def sealed_opening_refusals(
             refusals.append(f"{name} : empreinte absente de la note ({what})")
         elif noted != judged:
             refusals.append(f"{name} : stratégie changée depuis sa note ({what})")
-    if start < SECOND_SEALED_START:
-        refusals += [
-            f"{name} : étape {number}, modèle qui connaît le marché jusqu'au {step.knowledge_cutoff:%Y-%m-%d} ; "
-            "second segment seulement"
-            for number, step in enumerate(origin.steps, start=1)
-            if isinstance(step.knowledge_cutoff, date) and step.knowledge_cutoff >= first_start.date()
-        ]
+    first_day, second_day = first_start.date(), SECOND_SEALED_START.date()
+    limit = first_day if start < SECOND_SEALED_START else second_day
+    refusals += [
+        f"{name} : étape {number}, modèle qui connaît le marché jusqu'au {step.knowledge_cutoff:%Y-%m-%d} ; "
+        + ("second segment seulement" if step.knowledge_cutoff < second_day else "aucun des deux segments")
+        for number, step in enumerate(origin.steps, start=1)
+        if isinstance(step.knowledge_cutoff, date) and step.knowledge_cutoff >= limit
+    ]
     return tuple(refusals)
