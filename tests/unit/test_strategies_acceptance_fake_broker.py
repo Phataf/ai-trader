@@ -21,7 +21,7 @@ from traderia.core.contracts.market import Timeframe
 from traderia.core.ports import FixedClock
 from traderia.mt5 import translate
 from traderia.mt5.fake_broker import FakeBroker
-from traderia.mt5.timestamps import TimestampNormalizer
+from traderia.mt5.timestamps import TimestampConvention, TimestampNormalizer
 from traderia.strategies import AcceptanceOrders, AcceptancePlan, IntentContext
 
 pytestmark = pytest.mark.unit
@@ -80,7 +80,7 @@ def read_bars(broker: FakeBroker) -> tuple[Bar, ...]:
         source=broker,
         mode=TradingMode.DEMO,
         account_ref=ACCOUNT,
-        normalizer=TimestampNormalizer(ACCOUNT),
+        normalizer=TimestampNormalizer(ACCOUNT, TimestampConvention.UTC),
     )
 
 

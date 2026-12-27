@@ -517,8 +517,9 @@ La fermeture est inscrite au premier passage de la boucle à partir de l'instant
 
 #### Ce que ces règles ne garantissent pas
 
-- **Décider n'est pas exécuter.** Une fermeture inscrite demande encore une connexion, un marché ouvert et un prix
-  vivant. Elle reste due et part dès que possible. D'ici là, seul le stop posé chez le courtier protège la position.
+- **Décider n'est pas exécuter.** Une fermeture inscrite demande encore une connexion et un marché ouvert. En
+  simulation, elle demande aussi un prix vivant. Elle reste due et part dès que possible. D'ici là, seul le stop posé
+  chez le courtier protège la position.
 - **Week-end traversé.** Si le service s'arrête avant d'inscrire la fermeture et ne repart que le lundi, cette règle
   ne ferme plus rien : la position a passé le week-end avec son seul stop. Une règle pour ce cas serait à proposer à
   part.
@@ -574,6 +575,11 @@ La fermeture est inscrite au premier passage de la boucle à partir de l'instant
 5. **Réglages** : augmenter un des quatre nombres est refusé.
 6. Une fermeture inscrite reste due après le retour de l'heure. Aucune position d'un autre programme n'est fermée.
 7. **En CI sur PostgreSQL** : écriture, relecture après redémarrage et droits.
+
+##### Précision du 2026-12-24, approuvée par le propriétaire
+
+Le doute commence dès que l'une des deux horloges du poste, celle de l'heure ou celle qui ne recule jamais, a compté 15
+minutes depuis la dernière mesure retenue. La seconde ne peut que raccourcir l'attente, jamais l'allonger.
 
 ## Critères de réalisation, preuves attendues
 

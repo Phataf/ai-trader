@@ -42,6 +42,7 @@ from traderia.control_service.exit_recovery import ExitRecovery
 from traderia.control_service.loop import DueExit, due_closes
 from traderia.control_service.mandate_exits import HeldPosition, MandateExits, Undecided
 from traderia.control_service.stop_exits import StopExits
+from traderia.control_service.unread_book import AccountSeen
 from traderia.control_service.xm_loop import BaseLostError, ExitAct, ServiceHaltError, TerminalLostError
 from traderia.core.ports import BrokerOrder, BrokerPosition
 from traderia.observability.logging import get_logger
@@ -369,6 +370,17 @@ class XmExits:
         names = {doubt.value for doubt, seen in found.items() if seen} | {one.value for one in self._undecided}
         return tuple(sorted(names))
 
+    def _seen(self) -> AccountSeen | None:
+        """Pour l'alerte : ce que la lecture de ce passage montre, ordres inconnus compris."""
+        reading = self._reading
+        if reading is None:
+            return None
+        return AccountSeen(
+            positions=frozenset(one.ticket for one in reading.positions),
+            orders=frozenset(one.ticket for one in reading.orders).union(reading.unknown_orders),
+            orders_whole=reading.orders_whole,
+        )
+
     # --- la base
 
     def base_lost(self, *, account_proven: bool) -> None:
@@ -391,6 +403,9 @@ class XmExits:
         if due is not None:
             self._answers = {one: answer for one, answer in self._answers.items() if one in due}
             parts.opening.keep(due)
+            parts.alerts.unread_book.read()
+        else:
+            parts.alerts.unread_book.unread(self._seen(), decided=parts.recovery.decided_unread(self._ref))
         if decided:
             parts.alerts.decided()
             if self._undecided.isdisjoint(_NOT_JUDGED):

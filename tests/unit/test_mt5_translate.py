@@ -33,7 +33,7 @@ from traderia.core.ids import uuid7
 from traderia.core.ports import BrokerDeal, DealEntryRaw, DealReasonRaw, DealTypeRaw
 from traderia.core.provenance import ProvenanceError
 from traderia.mt5 import translate
-from traderia.mt5.timestamps import TimestampNormalizer
+from traderia.mt5.timestamps import TimestampConvention, TimestampNormalizer
 
 pytestmark = pytest.mark.unit
 
@@ -52,7 +52,7 @@ EXTERNAL = Source(DataOrigin.EXTERNAL_HISTORICAL)
 
 
 def normalizer() -> TimestampNormalizer:
-    return TimestampNormalizer(ACCOUNT)
+    return TimestampNormalizer(ACCOUNT, TimestampConvention.UTC)
 
 
 def resolver(comment: str) -> UUID | None:

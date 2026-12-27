@@ -29,7 +29,7 @@ from traderia.core.ports import BrokerDisconnectedError, FixedClock
 from traderia.core.provenance import EnvironmentKind
 from traderia.mt5 import translate
 from traderia.mt5.fake_broker import FakeBroker
-from traderia.mt5.timestamps import TimestampNormalizer
+from traderia.mt5.timestamps import TimestampConvention, TimestampNormalizer
 from traderia.storage.disk import DiskGuard, DiskSpaceError, DiskUsage, measure
 from traderia.storage.market import MarketStore, MarketStoreEnvironmentError, initialize_root
 
@@ -58,7 +58,7 @@ class FakeFeed:
 
     def __init__(self, broker: FakeBroker) -> None:
         self.broker = broker
-        self.normalizer = TimestampNormalizer(ACCOUNT)
+        self.normalizer = TimestampNormalizer(ACCOUNT, TimestampConvention.UTC)
         self.reads = 0
 
     @property

@@ -81,6 +81,7 @@ Tant qu'un état dure, sa ligne se répète toutes les cinq minutes, sauf mentio
 | `exit_duty_not_written` | la fermeture décidée ne s'écrit pas au carnet | vérifier PostgreSQL |
 | `exit_duty_not_tracked`, `exit_duty_foreign_account` | une fermeture mal formée, ou pour un autre compte : elle ne s'inscrit pas | aucun geste : c'est un défaut du programme |
 | `exit_journal_unreadable` | le carnet des fermetures ne se relit pas : aucune entrée | vérifier PostgreSQL ; ne rien corriger à la main |
+| `xm_exits.none_can_leave` | depuis une minute ou plus après le démarrage, le carnet n'est pas encore relu : aucune fermeture ni annulation ne part, et celles d'avant l'arrêt ne sont pas connues. La ligne nomme les positions et les ordres vus. Fin : `xm_exits.can_leave_again` | vérifier PostgreSQL ; regarder chaque position dans le terminal, et la fermer à la main si besoin |
 | `exit_position_unrecognised` | une position inconnue est peut-être celle d'une fermeture en route : la fermeture reste due | regarder cette position |
 | `exit_positions_account_mismatch` | des positions d'un autre compte ont été lues, puis refusées | vérifier le compte affiché |
 

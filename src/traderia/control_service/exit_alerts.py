@@ -33,7 +33,7 @@ accepté depuis et qu'une règle ne peut plus juger, elle attend encore, et la c
 
 **Carnet illisible** (``look(None)``) : les fermetures déjà connues restent en retard et se répètent ; ``watching`` dit
 ``book_read`` faux. « Illisible » ne vaut jamais « rien n'attend ». Après un redémarrage sur une base coupée, le carnet
-n'a pas encore été relu : aucune ligne ne nomme une position, et ``book_read`` faux est alors le seul signe.
+n'a pas encore été relu : aucune ligne d'ici ne nomme une position. ``unread_book`` le fait, après 60 secondes.
 
 Aucune décision ne dépend de ce module : il ne retient ni ne presse aucune sortie.
 """
@@ -48,6 +48,7 @@ from typing import Final
 
 from traderia.control.exit_book import ExitEvent, ExitOpened
 from traderia.control_service.repeated_alerts import RepeatedAlerts
+from traderia.control_service.unread_book import UnreadBook
 from traderia.core.ports import Clock
 from traderia.observability.logging import get_logger
 
@@ -110,6 +111,7 @@ class ExitAlerts:
         self._decided_at: float | None = None
         self._started_at = monotonic()
         self._undecided = RepeatedAlerts(monotonic)
+        self.unread_book = UnreadBook(account_ref, monotonic)
 
     @property
     def why_waiting(self) -> Mapping[DueSince, WaitCause]:
