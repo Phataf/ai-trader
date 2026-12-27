@@ -314,11 +314,29 @@ Le mode du compte de recette n'est pas encore lu. Que XM applique bien cet écar
 - **Le délai après un échec certain ne vaut jamais pour une issue inconnue** : elle est réconciliée, sans renvoi. Le
   stop serveur reste sur chaque position. Avant le premier ordre XM, l'alerte de ces échecs doit atteindre le
   propriétaire par un canal qui marche, et le marché fermé doit être traité.
-- **Une annulation d'ordre en attente suit le même délai** après un échec certain. Une issue inconnue se relit, sans
-  renvoi, comme pour une fermeture.
+- **Marché fermé.** La sortie due part d'abord, même si l'horaire dit le symbole fermé : un horaire faux ne retient
+  jamais un premier essai. Si le courtier répond « marché fermé », elle attend sans nouvel envoi, tant que le marché est
+  fermé à coup sûr ; un prix neuf du symbole la fait repartir, même si l'horaire dit fermé. Sinon elle repart, avec le
+  délai ci-dessus. Après un redémarrage, ou si sa position n'a pas été relue, elle peut faire une demande de plus.
+  L'alerte des 60 secondes part comme pour toute sortie retenue.
+- **Une annulation d'ordre en attente suit le même délai** après un échec certain, et la même règle quand le marché est
+  fermé. Une issue inconnue se relit, sans renvoi, comme pour une fermeture.
+- **Fermé à coup sûr** demande tout ceci, et au moindre doute le marché n'est pas fermé :
+  - des horaires du symbole en cours de validité. Tant que le gardien ne les exporte pas, ce sont ceux que le
+    propriétaire a relevés à l'écran, compte par compte, datés et valables 92 jours au plus
+    (`config/demo/market_sessions.yaml`) ;
+  - aucune séance sur toute la plage que peut avoir l'heure du serveur, avec une heure de marge de chaque côté. Marché
+    fermé, le dernier écart confirmé sert à borner cette plage, jamais à convertir une donnée (ADR 0055) ; aucun écart
+    jamais mesuré, et rien n'est sûr ;
+  - un prix resté le même deux minutes au moins et relu depuis deux minutes au plus. Tant qu'une sortie attend, le prix
+    de son symbole se relit une fois par minute.
 - **Coupure longue de la base : c'est le service qui pose l'arrêt d'urgence « tout fermer », après 15 minutes, et le
   gardien ferme.** Le gardien ne ferait rien de lui-même, car le signe de vie continue.
-  - La durée se compte sur des échecs répétés. Marché fermé, elle s'arrête et garde sa valeur.
+  - La durée se compte sur des échecs répétés. Marché fermé à coup sûr, elle s'arrête et garde sa valeur.
+  - **Base perdue, cette règle ne tient que deux minutes.** Chaque lecture du terminal prend d'abord sa place dans le
+    quota commun, qui est en base (ADR 0024) : aucun prix ne se relit plus. Deux minutes après le dernier prix, le
+    marché n'est donc plus tenu pour fermé, et la durée avance comme un jour ouvert. L'arrêt peut ainsi se poser un
+    jour fermé. Le propriétaire le lève avant la réouverture ; sinon tout se ferme à la réouverture.
   - Une base qui répond compte aussi comme coupée quand, à cause d'elle, aucune fermeture ne peut être décidée ou
     essayée : bail, preuve du compte ou quota refusés ou trop lents ; carnet non relu, compte non prouvé vide ;
     passerelle fermée alors qu'une fermeture est due. Une fermeture qui attend derrière une écriture refusée compte de
